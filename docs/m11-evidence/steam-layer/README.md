@@ -718,3 +718,209 @@ read-only.
   `winISteamApps_STEAMAPPS_INTERFACE_VERSION006_vtable` and
   `winISteamUser_SteamUser017_vtable` were read through them, slot by slot,
   for the order only (read for behaviour, not copied).
+
+## The bridge plan's evidence (D1038)
+
+What slice S0 of `docs/steam-bridge-plan.md` gathered on 2026-12-22 for the
+slices after it. Everything was read from files on this machine; nothing was
+launched or downloaded, and Deadlock's files were only read. No disassembly
+is filed: it is Valve's code.
+
+Below, **observed** means that a file shows it, as named. **Inferred** marks
+the rest, which a later slice checks before it relies on it.
+
+### The tables
+
+Each table is `<Interface> <Method> <slot> [sret]`, one line per flat export,
+sorted. The hashes are the first 16 digits of the SHA-256; the ones the plan
+lists (its §3) are all unchanged.
+
+| table | file read | game (app id) | SHA-256 | client | rows |
+|---|---|---|---|---|---:|
+| `gow2018-flat-slots.txt` | `steam_api64.dll` | God of War (1593500) | `0f16cef53bba8ce2` | SteamClient020 | 906 |
+| `tlou-flat-slots.txt` | `steam_api64.dll` | The Last of Us Part I | `1db3fd414039d3e5` | SteamClient020 | 921 |
+| `clair-full-flat-slots.txt` | `steam_api64.dll` | Clair Obscur: Expedition 33 (1903340) | `4df999c0c8cb1258` | SteamClient020 | 915 |
+| `nier-flat-slots.txt` | `steam_api64.dll` | NieR Replicant (1113560) | `b8246e1a629b945f` | SteamClient017 | 696 |
+| `deadlock-reread-flat-slots.txt` | `steam_api64.dll` | Deadlock | `2a785780af426dfc` | SteamClient023 | 905 |
+| `sts2-linux-flat-slots.txt` | `libsteam_api.so` | Slay the Spire 2, the Linux build | `0ed3199107e021fa` | SteamClient021 | 933 |
+
+Every row of the six is resolved. The older tables stay: `hogwarts` (v165,
+`e6d9bafb9a41e42f`, the same DLL as The Witcher 3's), `gowr`
+(`1add7f151fa64487`), `clair` (three interfaces of the DLL above) and
+`deadlock`.
+
+**How they were read.** D1028's method, in a script: `objdump -d` from each
+`SteamAPI_ISteam*_*` export to the first `jmp`/`call *disp(%reg)`, or a
+`mov disp(%rax),%r10` then `jmp *%r10`; the slot is `disp / 8`. Run on the
+v165 DLL it gives `hogwarts-flat-slots.txt` byte for byte.
+
+**`sts2-linux` shows Itanium slots**, the ones `linux=` names. The plan did
+not list this file. It is a shipped binary, as D787's sources allow, and the
+only one here that shows a Linux overload order.
+
+**`flat-slot-versions.txt`** says which interface version each table shows,
+from the version strings of the same binary (NieR: of the game's executable).
+The test `named_slots_agree_with_the_flat_tables` (`xtask/src/steamgen.rs`)
+holds `api/steam/interfaces.txt` to the tables through it. No named slot
+disagrees.
+
+### Three cautions about the tables
+
+- **`sret` marks a body that passes a stack address in `rdx`, not always a
+  struct return.** Observed: in these the address is a copy of an argument:
+  `ISteamUser` `TrackAppUsageEvent`, `ISteamNetworking`
+  `CreateConnectionSocket`, `ISteamParties` `GetBeaconLocationData`, and
+  `ISteamNetworkingUtils` `SetConnectionConfigValueInt32`,
+  `SetConnectionConfigValueFloat` and the six `SetGlobalCallback_*`. The real
+  returns are the `CSteamID` ones, `ISteamGameServer` `GetPublicIP` (20 bytes)
+  and the input action data (D817).
+- **`deadlock-flat-slots.txt` is not to be used:** against the re-read of the
+  same file (the hash is unchanged), 59 of its 905 rows are unresolved and 46
+  have a wrong slot. No line of `interfaces.txt` came from a wrong one.
+- **`gowr-flat-slots.txt`** has five unresolved rows, all slot 0 in the other
+  tables (`RequestInternetServerList`, `SendMessageToUser`, `SendP2PPacket`,
+  `WriteScreenshot`, `CreateQueryUserUGCRequest`), and no `sret` marks.
+
+### Slot counts, from Proton's symbols
+
+Proton 11.0's `lsteamclient.dll` (`15326bfb9e342938`) keeps its symbols, and
+each word of a `win<Interface>_<version>_vtable` points at a named function.
+So the count is exact, not an upper bound: the table ends at the next
+vtable's RTTI word. Read for names, order and counts only, not copied.
+
+| version | flat table | lsteamclient | what the difference is |
+|---|---:|---:|---|
+| SteamInput007 | 48 | 48 | |
+| SteamGameServer012 | 44 | 44 | |
+| SteamGameServer014, 015 | 41 (1 to 41) | 44 | 0 `InitGameServer`; 42, 43 the deprecated heartbeat pair |
+| SteamGameServerStats001 | 10 | 10 | |
+| SteamMatchGameSearch001 | 14 | 14 | |
+| SteamNetworkingSockets011 | 45 | not there | |
+| SteamNetworkingSockets012, 013 | 47 | 48 | 47, the destructor |
+| SteamNetworkingMessages002 | 6 | 6 | |
+| SteamNetworkingUtils004 | 25 | 26 | 25, the destructor |
+| SteamNetworkingFakeUDPPort001 | 4 | 4 | not in God of War's DLL |
+| SteamParties002 | 12 | 12 | |
+| Remote Play 001, 002, 003, 004 | 7, 8, 15, 20 | the same | |
+| Timeline V001, V004 | 4, 18 | the same | |
+| UGC 015, 016, 020, 021 | 84, 86, 94, 99 | the same | Deadlock's older 021 stops at 96: 96 to 98 came without a new version |
+| HTML surface 005 | 37 (1 to 37) | 38 | 0, the destructor |
+| HTTP 003 | 25 | 25 | |
+| Inventory V003 | 38 | 38 | |
+| Video V007 | 4 | 4 | |
+
+SteamNetworkingSockets011 is the one uncertain count: a destructor at slot 45
+is inferred from 012.
+
+Versions `interfaces.txt` already has:
+
+- **SteamFriends017 has 80 slots, and the file describes 76.** 76 to 79 are
+  `RequestEquippedProfileItems`, `BHasEquippedProfileItem`,
+  `GetProfileItemPropertyString` and `GetProfileItemPropertyUint` (Ragnarok,
+  The Last of Us, `sts2-linux`, lsteamclient); God of War's and Clair's DLLs
+  stop at 76.
+- STEAMHTMLSURFACE_004 has 37 (36 is `FileLoadDialogResponse`), the file 36.
+- SteamClient020, 021 and 023 have one more than the file: 41, 39 and 37,
+  `DestroyAllInterfaces`.
+- SteamClient014 has 29 (the file 34), SteamUtils007 26 (30), SteamUser019 29
+  (32), SteamUtils009 34. The larger numbers are harmless margins.
+
+### Names for the anonymous slots
+
+Observed in lsteamclient's symbols, for the order only:
+
+- **SteamClient014**, 19 to 28: RunFrame, GetIPCCallCount,
+  SetWarningMessageHook, BShutdownIfAllPipesClosed, GetISteamHTTP,
+  GetISteamUnifiedMessages, GetISteamController, GetISteamUGC,
+  GetISteamAppList, GetISteamMusic.
+- **SteamClient017, 020, 021, 023:** RunFrame is 19, 20, 20, 19;
+  GetISteamUnifiedMessages is 24 in 017 and 25 in 020; the
+  Set/Remove_SteamAPI_CPostAPIResultInProcess pair is 31–32, 32–33, 30–31,
+  28–29.
+- **SteamUser017**, 3 to 23: InitiateGameConnection, TerminateGameConnection,
+  TrackAppUsageEvent, GetUserDataFolder, StartVoiceRecording,
+  StopVoiceRecording, GetAvailableVoice, GetVoice, DecompressVoice,
+  GetVoiceOptimalSampleRate, GetAuthSessionTicket, BeginAuthSession,
+  EndAuthSession, CancelAuthTicket, UserHasLicenseForApp, BIsBehindNAT,
+  AdvertiseGame, RequestEncryptedAppTicket, GetEncryptedAppTicket,
+  GetGameBadgeLevel, GetPlayerSteamLevel.
+- **SteamUtils007:** 0 to 25 are SteamUtils010's 0 to 25.
+- **SteamController006:** 26 ShowDigitalActionOrigins, 27
+  ShowAnalogActionOrigins.
+- **SteamNetworkingUtils004:** 7 CheckPingDataUpToDate, 14
+  GetIPv4FakeIPType, 16 SetConfigValue.
+
+### SteamInput007 against SteamInput006
+
+Observed: the same 48 names at the same slots, in the flat tables and in
+lsteamclient. 46 of the flat wrappers are identical; the two
+`Get*ActionOrigins` differ only in the register the compiler picked.
+lsteamclient's 48 functions for the two versions are the same instructions, so
+the arguments have the same number and width. It passes
+`SetDualSenseTriggerEffect`'s pointer through unconverted.
+
+### Networking structs
+
+| what | value | from |
+|---|---|---|
+| `SteamNetworkingMessage_t::m_pfnRelease` | 0xB8, Windows and Linux | `SteamAPI_SteamNetworkingMessage_t_Release` in both libraries |
+| `SteamNetworkingIPAddr` | 18 bytes, the `u16` port at 16 | the flat `SteamNetworkingIPAddr_*` helpers |
+| `SteamNetworkingIdentity` | 136 bytes: type 0, size 4, a 128-byte union at 8 | the flat `SteamNetworkingIdentity_*` helpers |
+| the message's other members | 0 data (8 bytes), 8, 0xC (4 each), 0x10 the identity, 0x98, 0xA0, 0xA8 (8 each), 0xC0, 0xC4 (4 each), 0xC8 (8), 0xD0 (2) | the copy in lsteamclient's `AllocateMessage`: the same offsets on both sides |
+
+Inferred: which member each of the other offsets is (by the reference's
+order: size, connection, identity, connection user data, time received,
+message number, channel, flags, user data, lane), 0xB0 as the free function,
+and the whole size, 216 bytes on Windows and 212 with Linux's 4-byte packing.
+
+### Overloads
+
+MSVC places an overload set in reverse, so its Linux slots differ. Observed in
+`sts2-linux`, against `gowr` and `gow2018`:
+
+| interface | methods | Windows | Linux |
+|---|---|---|---|
+| UserStats012 | the pairs `linux=` names, which D790 had inferred | as the file | as the file |
+| GameServerStats001 | GetUserStat, SetUserStat | 1/2, 4/5 | 2/1, 5/4 |
+| Inventory V003 | SetProperty (float, int64, bool, string) | 32, 33, 34, 35 | 35, 34, 33, 32 |
+| UGC 015 and later | CreateQueryAllUGCRequest (cursor, page) | 1, 2 | 2, 1 |
+| UGC 015 and later | GetQueryUGCKeyValueTag (by key, by index) | 16, 17 | 17, 16 |
+
+UserStats011 and 013 and Inventory V002 follow by analogy (inferred: no Linux
+library of their SDKs is here). UGC010 has no overload. The HTML surface has
+no overload either, but every Linux slot after the destructor is one higher
+than the Windows one: `Init` is 1 on Windows and 2 on Linux.
+
+### Arguments that a later slice needs
+
+Observed in the flat wrappers or in lsteamclient's argument handling; the
+types behind the widths are not shown.
+
+- `ISteamClient` `SetLocalIPBinding`: `(u32 by value, u16)` in 014, 015 and
+  017; `(pointer, u16)` in 020, 021 and 023.
+- `ISteamParties` `GetBeaconLocationData`: Windows passes the address of a
+  16-byte copy; Linux takes **12 bytes on the stack**, the struct packed by 4.
+- `ISteamMatchmakingServers003` `ServerFriends`: `(u32, u16, object) -> i32`;
+  the object's `AddFriendToList` takes an 8-byte id, a string and a byte.
+- `ISteamNetworkingSockets013` `SendMessages` has a fourth, one-byte argument
+  that 012 lacks; `SteamGameServer015` `GetAuthSessionTicket` has an identity
+  pointer that 014 lacks.
+- `STEAMAPPS009` `SetGamePerformanceSetting(u32)` and
+  `SetGameRenderResolution(u32, u32)` return nothing; `SteamUtils011`
+  `GetSteamHardwareDefaultConfig()` returns 32 bits.
+
+### The clients and the accessors
+
+- **`steamclient-so-interface-versions.txt`** was dumped again from the
+  current `steamclient.so` (`e02b6ee230fa34ac`): the same versions, so the
+  file is unchanged.
+- **`accessors.txt`** lists three things: the versioned accessors each
+  `steam_api64.dll` exports, the Steam names each game binary imports from it,
+  and the version strings in each game binary. No game here imports a
+  versioned accessor: they go through `SteamInternal_FindOrCreateUserInterface`
+  and the version string. A binary that loads the DLL late shows no imports.
+- **The 28 unbridged exports of `steamclient64.dll`:** none of the
+  `steam_api64.dll` files names one or imports the DLL. They name
+  `Steam_BGetCallback`, `Steam_FreeLastCallback`, `Steam_GetAPICallResult`
+  and `Steam_ReleaseThreadLocalMemory`, and the newer ones
+  `Steam_IsKnownInterface` and `Steam_NotifyMissingInterface`.

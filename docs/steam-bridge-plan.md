@@ -260,28 +260,34 @@ Absent versions (27), with slot evidence. "flat" = the flat-slot tables in
 `lsteamclient.dll` divided by 8 — an **upper bound**, usually one more than
 the slot count (RTTI word); it never decides a count alone.
 
+**Corrected by S0 (2026-12-22):** each word of an lsteamclient vtable points
+at a named function, so its count is exact once the RTTI word is left out.
+The counts below are S0's; "+d" is a destructor slot without a flat export.
+Evidence: `docs/m11-evidence/steam-layer/README.md`, "The bridge plan's
+evidence".
+
 | absent version | asked by | slots: evidence | family slice |
 |---|---|---|---|
-| **SteamInput007** | **L W3, Hogwarts** (NULL today, `[obs]` logs) | 48: hogwarts flat (0–47, same names and slots as 006); ls 48 | S1 |
-| SteamGameServer012 | S NieR DLL | NieR flat (S0) | S15 |
-| SteamGameServer014 | S GoW 2018, TLOU, Clair | GoW 2018 flat (S0); ls 45 | S15 |
-| SteamGameServer015 | S GoWR, v165, Deadlock | hogwarts flat 1–41 (0 = InitGameServer, no flat export); ls 45 → check 42–44 | S15 |
-| SteamGameServerStats001 | S all modern | 10: hogwarts flat; ls 11 | S15 |
-| SteamMatchGameSearch001 | S GoW 2018, TLOU, Clair, GoWR | 14: gowr flat; ls 15 | S17 |
-| SteamNetworkingSockets011 | S GoW 2018 | GoW 2018 flat (S0); **not in lsteamclient 11.0** | S14 |
-| SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | gowr / deadlock flat (47); ls 49 | S14 |
-| SteamNetworkingSockets013 | S v165 | 47: hogwarts flat; ls 48 | S14 |
-| SteamNetworkingMessages002 | S all modern | 6: flat; ls 7 | S14 |
-| SteamNetworkingUtils004 | S all modern | hogwarts flat 0–24 (slot 7 and 14 resolved twice, 16 is `SetConfigValue` reached by inline wrappers); ls 27 → 25 or 26 | S13 |
-| SteamNetworkingFakeUDPPort001 (no version string in the API: returned by `CreateFakeUDPPort`) | S all modern | 4: flat; ls 5 | S14 |
-| SteamParties002 | S all modern | 12: flat; ls 13 | S17 |
-| STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | ? / 8 gowr / 15 deadlock / 20 hogwarts; ls 8 / 9 / 16 / 20 | S17 |
-| STEAMTIMELINE_INTERFACE_V001 / V004 | S GoWR / v165, Deadlock | 4 gowr / 18 hogwarts; ls 5 / 18 | S9 |
-| STEAMUGC_INTERFACE_VERSION015 / 016 / 020 / 021 | S GoW 2018 / TLOU-Clair / GoWR / v165-Deadlock | ? / ? / 94 gowr / 99 hogwarts (96 in Deadlock's table: re-read); ls 85 / 87 / 95 / 100 | S11 |
-| STEAMHTMLSURFACE_INTERFACE_VERSION_005 | S all modern | hogwarts flat 1–37, slot 0 the destructor; ls 38 | S16 |
+| **SteamInput007** | **L W3, Hogwarts** (NULL today, `[obs]` logs) | 48: hogwarts flat (0–47, same names and slots as 006); ls 48 (S0: confirmed) | S1 |
+| SteamGameServer012 | S NieR DLL | 44: nier flat, slot 0 included; ls 44 (corrected by S0) | S15 |
+| SteamGameServer014 | S GoW 2018, TLOU, Clair | 44: gow2018 flat 1–41; ls 44 (corrected by S0) | S15 |
+| SteamGameServer015 | S GoWR, v165, Deadlock | 44: hogwarts flat 1–41 (0 = InitGameServer, no flat export); ls 44: 42, 43 = the deprecated heartbeat pair, no slot 44 (corrected by S0) | S15 |
+| SteamGameServerStats001 | S all modern | 10: hogwarts flat; ls 10 (corrected by S0) | S15 |
+| SteamMatchGameSearch001 | S GoW 2018, TLOU, Clair, GoWR | 14: gowr flat; ls 14 (corrected by S0) | S17 |
+| SteamNetworkingSockets011 | S GoW 2018 | 45: gow2018 flat (0–44), and probably +d at 45 [inf]; **not in lsteamclient 11.0** (corrected by S0) | S14 |
+| SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | 48: gowr / deadlock flat (47) +d; ls 48 (corrected by S0) | S14 |
+| SteamNetworkingSockets013 | S v165 | 48: hogwarts flat (47) +d; ls 48 (corrected by S0) | S14 |
+| SteamNetworkingMessages002 | S all modern | 6: flat; ls 6 (corrected by S0) | S14 |
+| SteamNetworkingUtils004 | S all modern | hogwarts flat 0–24 (slot 7 and 14 resolved twice, 16 is `SetConfigValue` reached by inline wrappers); ls 26: 25 +d (corrected by S0) | S13 |
+| SteamNetworkingFakeUDPPort001 (no version string in the API: returned by `CreateFakeUDPPort`) | S all modern but GoW 2018 (corrected by S0) | 4: flat; ls 4 (corrected by S0) | S14 |
+| SteamParties002 | S all modern | 12: flat; ls 12 (corrected by S0) | S17 |
+| STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | 7 gow2018 / 8 gowr / 15 deadlock / 20 hogwarts; ls the same (corrected by S0) | S17 |
+| STEAMTIMELINE_INTERFACE_V001 / V004 | S GoWR / v165, Deadlock | 4 gowr / 18 hogwarts; ls the same (corrected by S0) | S9 |
+| STEAMUGC_INTERFACE_VERSION015 / 016 / 020 / 021 | S GoW 2018 / TLOU-Clair / GoWR / v165-Deadlock | 84 gow2018 / 86 tlou / 94 gowr / 99 hogwarts; ls the same. Deadlock's older 021 really stops at 96: 96–98 came without a new version (corrected by S0) | S11 |
+| STEAMHTMLSURFACE_INTERFACE_VERSION_005 | S all modern | 38: hogwarts flat 1–37, slot 0 the destructor; ls 38 (S0: confirmed) | S16 |
 | STEAMHTTP_INTERFACE_VERSION003 | S all modern | 25: flat; ls 25 | S10 |
 | STEAMINVENTORY_INTERFACE_V003 | S all modern | 38: flat; ls 38 | S12 |
-| STEAMVIDEO_INTERFACE_V007 | S GoWR, v165, Deadlock | 4: flat; ls 5 | S9 |
+| STEAMVIDEO_INTERFACE_V007 | S GoWR, v165, Deadlock | 4: flat; ls 4 (corrected by S0) | S9 |
 | (object) ISteamMatchmakingServerFriendsResponse | MMS003 slot 16's argument | 3: v165 flat | S17 |
 
 Versions the current Linux client knows but no installed game uses (e.g.
@@ -493,13 +499,15 @@ SteamController006: 4 ShowBindingPanel (U:Q8), 29 GetGlyphForActionOrigin
 
 - 7 `SetLocalIPBinding(const SteamIPAddress_t &, uint16)`: the file says
   `ptr int`; fix to `ptr u16` → F (a dedicated server binds before
-  `CreateLocalUser`).
+  `CreateLocalUser`). **Corrected by S0 (2026-12-22) [obs]:** that is right
+  for 020, 021 and 023; 014, 015 and 017 take the address as a `u32` by value.
 - Anonymous deprecated slots (017: 19, 24, 31, 32; 020: 20, 25, 32, 33;
-  021: 20, 30, 31; 023: 19, 28, 29; 014: 19–33): names from lsteamclient's
-  vtables (S0). The `DEPRECATED_Set/Remove_SteamAPI_CPostAPIResultInProcess`
+  021: 20, 30, 31; 023: 19, 28, 29; 014: 19–28, corrected by S0 from 19–33,
+  as 014 has 29 slots): names from lsteamclient's vtables (S0). The
+  `DEPRECATED_Set/Remove_SteamAPI_CPostAPIResultInProcess`
   pair (023's 28, 29) takes a function pointer: lsteamclient makes them no-ops
-  (D787 "Behaviour read") → `refuse` with `why=deprecated-noop`. Accessors
-  among 014's 19–33 → F (`interface:<n>`).
+  (D787 "Behaviour read") → `refuse` with `why=deprecated` (D1038's tag).
+  Accessors among 014's 19–28 → F (`interface:<n>`).
 
 ### 4.10 Interfaces with every slot anonymous or absent
 
@@ -530,10 +538,13 @@ the flat tables (§3). The default class of a slot in those families:
 
 ### 4.11 Classification counts for the 278 unbridged + 334 anonymous (by S0's report)
 
-S0's `steam-gen --report` produces the exact counts per class once the `why=`
-tags are in. Rough totals from §4.2–4.10 for the slots in the file: F ≈ 175,
-N ≈ 60, U ≈ 80, K ≈ 15, and the 237 slots of the ten D1001 all-anonymous
-versions, classed in S9–S16.
+**Corrected by S0 (2026-12-22):** `cargo xtask steam-gen --report` counts the
+278 unbridged slots as F (forward) 125, N (convert) 34, U (user) 113 and
+K (kept-out) 6. This replaces the estimate of F ≈ 175, N ≈ 60, U ≈ 80 and
+K ≈ 15, which also covered part of the anonymous slots. The 334 anonymous
+slots have no line and so no class: 237 are the ten D1001 all-anonymous
+versions, classed in S9–S16; the other 97 are in versions that have named
+slots too.
 
 ### 4.12 The legacy exports
 
@@ -772,6 +783,9 @@ inline `Release()`; a sent message may carry the **game's** MSVC free function.
 
 `GetBeaconLocationData(SteamPartyBeaconLocation_t, …)` passes a 16-byte
 struct by value: MSVC passes its address, System V two INTEGER registers [inf].
+**Corrected by S0 (2026-12-22) [obs]:** the Linux struct is packed by 4, so
+System V takes its **12 bytes on the stack**, not in registers. The method
+needs the struct converted as well as moved.
 `mem-<n>` covers 17–64 only; extend `mem-` to 9–16 with the register rule.
 
 ### C11. Game-server initialisation and policy
@@ -1308,8 +1322,8 @@ Each with options and a recommendation. Until answered, the slots stay
   41 exports (7 bridge, 6 stub, 28 unbridged); 44 callback layouts.
 - Absent from the file but in shipped binaries here: **27** versions (one of
   them, SteamInput007, asked by two games) and one response object;
-  estimated **≈ 820** more slots (flat tables and lsteamclient gaps, §3; S0
-  fixes the numbers).
+  **933** more slots (corrected by S0; the estimate was ≈ 820), or 934 if
+  SteamNetworkingSockets011 has a destructor slot [inf].
 - Asked by games and still missing [obs]: SteamInput007 (W3, Hogwarts);
   SteamUtils010 slot 13 (Clair); SteamUser023 slot 21 (W3); SteamUtils011
   slot 0 (W3); SteamFriends015 slot 43 (NieR); layouts 154, 168.

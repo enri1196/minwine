@@ -1,12 +1,14 @@
-//! `cargo xtask steam-gen [--check]`: the Steam client bridge's tables
+//! `cargo xtask steam-gen [--check|--report]`: the Steam client bridge's tables
 //! (D787) from minwine's own description, `api/steam/interfaces.txt`.
 //!
 //! It writes the shared table (`steam_abi`, D837), the guest DLL's thunks
 //! and its `exports.def`. Interfaces and slots keep the order of the file:
 //! an interface's index is its position, so a new version is appended.
 //! Callback structs (D788) get both layouts: 8-byte packing (Windows) and
-//! 4-byte packing (Linux).
+//! 4-byte packing (Linux). `--report` counts the slots per interface and per
+//! class of the `why=` tags (D1038); it writes nothing.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -21,12 +23,17 @@ pub const DEF: &str = "guest-dlls/steamclient64/exports.def";
 const MAX_ARGS: usize = 14;
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
-    let check = match args {
-        [] => false,
-        [flag] if flag == "--check" => true,
-        _ => return Err(format!("usage: steam-gen [--check], not {args:?}")),
+    let (check, report) = match args {
+        [] => (false, false),
+        [flag] if flag == "--check" => (true, false),
+        [flag] if flag == "--report" => (false, true),
+        _ => return Err(format!("usage: steam-gen [--check|--report], not {args:?}")),
     };
     let desc = parse(&util::read(&root.join(INPUT))?)?;
+    if report {
+        print!("{}", render_report(&desc));
+        return Ok(());
+    }
     let outputs = [(TABLE, render_table(&desc)), (THUNKS, render_thunks(&desc)), (DEF, render_def(&desc))];
     if check {
         for (path, text) in &outputs {
@@ -136,6 +143,35 @@ struct Method {
     conv: &'static str,
     ret: String,
     args: Vec<String>,
+    /// The `why=` tag: on every `unbridged` and `refuse` method, on no other
+    /// (D1038).
+    why: Option<String>,
+}
+
+/// The classes of the `why=` tags, in the report's order.
+const CLASSES: [&str; 4] = ["forward", "convert", "user", "kept-out"];
+
+/// The class of a `why=` tag (D1038): what the slot waits for. `None` for a
+/// tag the description's header does not define.
+fn why_class(tag: &str) -> Option<&'static str> {
+    // Written as the plan numbers them: no sign, no leading zero.
+    let number = |s: &str, max: u8| s.parse::<u8>().is_ok_and(|n| (1..=max).contains(&n) && n.to_string() == s);
+    Some(match tag {
+        "planned" | "unchecked-args" => "forward",
+        "deprecated" | "windows-answer" | "sync-guest-call" => "kept-out",
+        _ => {
+            if tag.strip_prefix("needs-c").is_some_and(|k| number(k, 11)) {
+                "convert"
+            } else if tag
+                .strip_prefix('q')
+                .is_some_and(|k| number(k, 22) || matches!(k, "11a" | "11b" | "11c" | "11d" | "11e" | "11f"))
+            {
+                "user"
+            } else {
+                return None;
+            }
+        }
+    })
 }
 
 fn conv(word: &str) -> Option<&'static str> {
@@ -257,12 +293,21 @@ fn parse(text: &str) -> Result<Desc> {
                 let ret = ret(r).ok_or_else(|| bad("unknown return kind"))?;
                 let mut linux = slot;
                 let mut args = Vec::new();
+                let mut why = None;
                 for w in rest {
                     if let Some(l) = w.strip_prefix("linux=") {
                         linux = l.parse().map_err(|_| bad("bad linux slot"))?;
+                    } else if let Some(tag) = w.strip_prefix("why=") {
+                        why_class(tag).ok_or_else(|| bad("unknown why= tag"))?;
+                        if why.replace(tag.to_string()).is_some() {
+                            return Err(bad("two why= tags"));
+                        }
                     } else {
                         args.push(arg(w).ok_or_else(|| bad("unknown argument kind"))?);
                     }
+                }
+                if why.is_some() != matches!(conv, "Unbridged" | "Refuse") {
+                    return Err(bad("an unbridged or refuse method takes one why=<tag>, and no other method does"));
                 }
                 // A struct return's guest pointer takes one more block slot.
                 if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS || linux_slots(&args) > MAX_ARGS {
@@ -293,7 +338,7 @@ fn parse(text: &str) -> Result<Desc> {
                 if conv == "LocalFileChange" && (args != ["Int", "Ptr", "Ptr"] || ret != "U64") {
                     return Err(bad("local-file-change is u64 int ptr ptr"));
                 }
-                iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args });
+                iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args, why });
             }
         }
     }
@@ -348,6 +393,61 @@ fn render_table(d: &Desc) -> String {
         s.push_str("    ] },\n");
     }
     s.push_str("];\n");
+    s
+}
+
+/// The slot counts of `--report` (D1038): one line per interface, the
+/// totals, then each tag's count. A slot without a line is anonymous.
+fn render_report(d: &Desc) -> String {
+    // slots, bridged, unbridged, refuse, anonymous, then CLASSES.
+    let mut total = [0usize; 9];
+    let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut s = format!("{:<44}", "interface");
+    for head in ["slots", "bridged", "unbridged", "refuse", "anonymous"].iter().chain(&CLASSES) {
+        let _ = write!(s, "{head:>10}");
+    }
+    s.push('\n');
+    let line = |name: &str, n: &[usize; 9]| {
+        let cells: String = n.iter().map(|c| format!("{c:>10}")).collect();
+        format!("{name:<44}{cells}\n")
+    };
+    for i in &d.interfaces {
+        let mut n = [0usize; 9];
+        n[0] = usize::from(i.slots);
+        n[4] = n[0] - i.methods.len();
+        for m in &i.methods {
+            n[match m.conv {
+                "Unbridged" => 2,
+                "Refuse" => 3,
+                _ => 1,
+            }] += 1;
+            if let Some(tag) = &m.why {
+                *tags.entry(tag).or_default() += 1;
+                if let Some(c) = why_class(tag).and_then(|c| CLASSES.iter().position(|k| *k == c)) {
+                    n[5 + c] += 1;
+                }
+            }
+        }
+        for (t, c) in total.iter_mut().zip(n) {
+            *t += c;
+        }
+        s.push_str(&line(&i.version, &n));
+    }
+    s.push_str(&line(&format!("total ({} interfaces)", d.interfaces.len()), &total));
+    s.push('\n');
+    for (tag, n) in &tags {
+        let _ = writeln!(s, "why={tag:<20}{:<10}{n:>4}", why_class(tag).unwrap_or("?"));
+    }
+    let exports = |kind: &str| d.exports.iter().filter(|(_, k)| *k == kind).count();
+    let _ = writeln!(
+        s,
+        "\nexports: {} ({} bridge, {} stub, {} unbridged); callback layouts: {}",
+        d.exports.len(),
+        exports("Bridge"),
+        exports("Stub"),
+        exports("Unbridged"),
+        d.callbacks.len()
+    );
     s
 }
 
@@ -515,7 +615,7 @@ callback 11 Empty_t
             "interface A 2\n0 X forward u64 int mem-16",
             "interface A 2\n0 X forward u64 int mem-65",
             "interface A 2\n0 X forward void list-response",
-            "interface A 2\n0 X refuse u64 list-response",
+            "interface A 2\n0 X refuse u64 list-response why=planned",
             "interface A 2\n0 X forward u64 list-response ping-response",
             "interface A 2\n0 X release-request void int int",
             "interface A 2\n0 X cancel-query i32 int",
@@ -557,5 +657,240 @@ callback 11 Empty_t
         assert_eq!(util::read(&root.join(TABLE)).unwrap(), render_table(&d), "run `cargo xtask steam-gen`");
         assert_eq!(util::read(&root.join(THUNKS)).unwrap(), render_thunks(&d));
         assert_eq!(util::read(&root.join(DEF)).unwrap(), render_def(&d));
+    }
+
+    /// D1038: the `why=` tag is parsed, required on every unbridged or
+    /// refused method and on no other, and known; it does not reach the
+    /// generated files.
+    #[test]
+    fn every_unbridged_method_says_why() {
+        let text = "interface A 5\n\
+                    0 First unbridged u32 int why=planned\n\
+                    1 Second refuse bool str linux=2 why=q11a\n\
+                    2 Third unbridged void why=needs-c7 linux=1\n\
+                    3 Fourth forward u32\n";
+        let d = parse(text).unwrap();
+        let whys: Vec<_> = d.interfaces[0].methods.iter().map(|m| m.why.as_deref()).collect();
+        assert_eq!(whys, [Some("planned"), Some("q11a"), Some("needs-c7"), None]);
+        assert_eq!((d.interfaces[0].methods[1].linux, d.interfaces[0].methods[2].linux), (2, 1));
+        assert_eq!(d.interfaces[0].methods[0].args, ["Int"], "the tag is not an argument");
+        for out in [render_table(&d), render_thunks(&d)] {
+            assert!(!out.contains("why") && !out.contains("planned"));
+        }
+        for bad in [
+            "0 X unbridged void",
+            "0 X refuse void int",
+            "0 X forward void why=planned",
+            "0 X callback-check void fnptr why=planned",
+            "0 X unbridged void why=",
+            "0 X unbridged void why=later",
+            "0 X unbridged void why=planned why=planned",
+            "0 X unbridged void why=q0",
+            "0 X unbridged void why=q23",
+            "0 X unbridged void why=q01",
+            "0 X unbridged void why=q+1",
+            "0 X unbridged void why=q2a",
+            "0 X unbridged void why=needs-c",
+            "0 X unbridged void why=needs-c12",
+        ] {
+            assert!(parse(&format!("interface A 5\n{bad}\n")).is_err(), "{bad}");
+        }
+        assert!(parse("export A unbridged why=planned").is_err(), "an export takes no tag");
+    }
+
+    #[test]
+    fn the_report_counts_every_slot_once() {
+        let d = parse(
+            "export A unbridged\n\
+             interface One 6\n\
+             0 A forward void\n\
+             1 B unbridged void why=planned\n\
+             2 C unbridged void why=needs-c3\n\
+             4 D refuse void why=deprecated\n\
+             interface Two 3\n\
+             2 E unbridged void why=q2\n",
+        )
+        .unwrap();
+        let report = render_report(&d);
+        let row = |name: &str| -> Vec<usize> {
+            let line = report.lines().find(|l| l.starts_with(name)).unwrap();
+            line.split_whitespace().filter_map(|w| w.parse().ok()).collect()
+        };
+        // slots, bridged, unbridged, refuse, anonymous; forward, convert,
+        // user, kept-out.
+        assert_eq!(row("One"), [6, 1, 2, 1, 2, 1, 1, 0, 1]);
+        assert_eq!(row("Two"), [3, 0, 1, 0, 2, 0, 0, 1, 0]);
+        assert_eq!(row("total"), [9, 1, 3, 1, 4, 1, 1, 1, 1]);
+        assert_eq!(row("why=needs-c3"), [1]);
+        assert!(report.contains("1 unbridged); callback layouts: 0"));
+    }
+
+    const EVIDENCE: &str = "docs/m11-evidence/steam-layer";
+
+    /// What `flat-slot-versions.txt` says (its header has the format).
+    #[derive(Default)]
+    struct Map {
+        /// Table name, and whether its slots are the Linux ones.
+        tables: Vec<(String, bool)>,
+        replaced: Vec<String>,
+        /// Table, prefix, version (`None` for `unversioned`).
+        prefixes: Vec<(String, String, Option<String>)>,
+        /// Table, version, slot, name.
+        excepts: Vec<(String, String, u16, String)>,
+        /// Table, version, slots.
+        longer: Vec<(String, String, u16)>,
+        overloads: Vec<String>,
+    }
+
+    fn slot_map(text: &str) -> Map {
+        let mut map = Map::default();
+        for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let w: Vec<&str> = line.split(' ').collect();
+            let s = |i: usize| w[i].to_string();
+            let known = |t: &str| assert!(map.tables.iter().any(|(k, _)| k == t), "{line}: no such table");
+            match w[..] {
+                ["table", _, "windows" | "linux"] => map.tables.push((s(1), w[2] == "linux")),
+                ["replaced", _, by, _, ..] => {
+                    assert!(text.contains(&format!("\ntable {by} ")), "{line}");
+                    map.replaced.push(s(1));
+                }
+                ["map", t, _, _] => {
+                    known(t);
+                    map.prefixes.push((s(1), s(2), Some(s(3))));
+                }
+                ["unversioned", t, _, _, ..] => {
+                    known(t);
+                    map.prefixes.push((s(1), s(2), None));
+                }
+                ["except", t, _, slot, _, _, ..] => {
+                    known(t);
+                    map.excepts.push((s(1), s(2), slot.parse().unwrap(), s(4)));
+                }
+                ["longer", t, _, slots, _, ..] => {
+                    known(t);
+                    map.longer.push((s(1), s(2), slots.parse().unwrap()));
+                }
+                ["overloads", _, _, ..] => map.overloads.push(s(1)),
+                _ => panic!("flat-slot-versions.txt: {line}"),
+            }
+        }
+        map
+    }
+
+    /// The differences between the description and the flat-slot tables that
+    /// `map` does not list, and the listed ones that are not there.
+    /// `read` gives a table's text.
+    fn disagreements(d: &Desc, map: &Map, read: impl Fn(&str) -> String) -> Vec<String> {
+        let mut out = Vec::new();
+        let (mut excepts, mut longer) = (Vec::new(), Vec::new());
+        let mut linux_checked = Vec::new();
+        for (table, linux) in &map.tables {
+            // Prefix, name, slot (`None` where the reader found none).
+            let text = read(table);
+            let rows: Vec<(&str, &str, Option<u16>)> = text
+                .lines()
+                .map(|l| {
+                    let w: Vec<&str> = l.split_whitespace().collect();
+                    let slot = if w[2] == "?" { None } else { Some(w[2].parse().unwrap()) };
+                    (w[0], w[1], slot)
+                })
+                .collect();
+            for (prefix, ..) in &rows {
+                let n = map.prefixes.iter().filter(|(t, p, _)| t == table && p == prefix).count();
+                if n != 1 {
+                    out.push(format!("{table}: {prefix} is mapped {n} times"));
+                }
+            }
+            for (_, prefix, version) in map.prefixes.iter().filter(|(t, ..)| t == table) {
+                let rows: Vec<_> = rows.iter().filter(|(p, ..)| p == prefix).collect();
+                if rows.is_empty() {
+                    out.push(format!("{table}: no rows for {prefix}"));
+                }
+                let Some(i) = d.interfaces.iter().find(|i| Some(&i.version) == version.as_ref()) else { continue };
+                if *linux {
+                    linux_checked.push(&i.version);
+                }
+                let end = rows.iter().filter_map(|r| r.2).max().map_or(0, |s| s + 1);
+                if end > i.slots {
+                    longer.push((table.clone(), i.version.clone(), end));
+                }
+                for m in &i.methods {
+                    let slot = if *linux { m.linux } else { m.slot };
+                    if !rows.iter().any(|r| r.1 == m.name && r.2 == Some(slot)) {
+                        excepts.push((table.clone(), i.version.clone(), m.slot, m.name.clone()));
+                    }
+                }
+            }
+        }
+        for e in excepts.iter().filter(|e| !map.excepts.contains(e)) {
+            out.push(format!("{} {} slot {} {}: not in the table there", e.0, e.1, e.2, e.3));
+        }
+        for e in map.excepts.iter().filter(|e| !excepts.contains(e)) {
+            out.push(format!("except {} {} {} {}: not needed", e.0, e.1, e.2, e.3));
+        }
+        for l in longer.iter().filter(|l| !map.longer.contains(l)) {
+            out.push(format!("{} {}: the table has {} slots", l.0, l.1, l.2));
+        }
+        for l in map.longer.iter().filter(|l| !longer.contains(l)) {
+            out.push(format!("longer {} {} {}: not needed", l.0, l.1, l.2));
+        }
+        for i in &d.interfaces {
+            let moved = i.methods.iter().any(|m| m.linux != m.slot);
+            let listed = map.overloads.contains(&i.version);
+            if listed != (moved && !linux_checked.contains(&&i.version)) {
+                out.push(format!("{}: linux= slots, a Linux table and `overloads` do not fit", i.version));
+            }
+        }
+        out
+    }
+
+    /// D1038: every named slot is where the shipped binaries' flat exports
+    /// have it, but for the exceptions flat-slot-versions.txt lists.
+    #[test]
+    fn named_slots_agree_with_the_flat_tables() {
+        let root = util::root();
+        let dir = root.join(EVIDENCE);
+        let d = parse(&util::read(&root.join(INPUT)).unwrap()).unwrap();
+        let map = slot_map(&util::read(&dir.join("flat-slot-versions.txt")).unwrap());
+        let out = disagreements(&d, &map, |t| util::read(&dir.join(format!("{t}-flat-slots.txt"))).unwrap());
+        assert!(out.is_empty(), "{}", out.join("\n"));
+
+        // No table lies unused.
+        for f in std::fs::read_dir(&dir).unwrap() {
+            let f = f.unwrap().file_name().into_string().unwrap();
+            if let Some(t) = f.strip_suffix("-flat-slots.txt") {
+                let used = map.tables.iter().any(|(k, _)| k == t);
+                assert!(used != map.replaced.iter().any(|k| k == t), "{f} is neither a table nor replaced");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrong_slot_or_a_stale_exception_is_found() {
+        let d = parse(
+            "interface Foo001 3\n\
+             0 GetFloat forward void linux=1\n\
+             1 GetInt forward void linux=0\n\
+             2 Run forward void\n",
+        )
+        .unwrap();
+        let windows = "SteamFoo GetFloat 0\nSteamFoo GetInt 1\n";
+        let check = |map: &str, windows: &str, linux: &str| {
+            disagreements(&d, &slot_map(map), |t| if t == "win" { windows.into() } else { linux.into() })
+        };
+        let base = "table win windows\nmap win SteamFoo Foo001\n";
+        let good = format!("{base}except win Foo001 2 Run no flat export\noverloads Foo001 no Linux table\n");
+        assert_eq!(check(&good, windows, ""), [""; 0]);
+        // Not listed: the slot without a row, and the linux= slots.
+        assert_eq!(check(base, windows, "").len(), 2);
+        // A stale exception, a swapped pair, a longer table, an unknown prefix.
+        assert_eq!(check(&good, "SteamFoo GetFloat 0\nSteamFoo GetInt 1\nSteamFoo Run 2\n", "").len(), 1);
+        assert_eq!(check(&good, "SteamFoo GetFloat 1\nSteamFoo GetInt 0\n", "").len(), 2);
+        assert_eq!(check(&good, &format!("{windows}SteamFoo New 3\n"), "").len(), 1);
+        assert_eq!(check(&good, &format!("{windows}SteamBar New 0\n"), "").len(), 1);
+        // A Linux table checks the linux= slots instead of the exception.
+        let both = format!("{base}except win Foo001 2 Run no flat export\ntable so linux\nmap so SteamFoo Foo001\n");
+        assert_eq!(check(&both, windows, "SteamFoo GetFloat 1\nSteamFoo GetInt 0\nSteamFoo Run 2\n"), [""; 0]);
+        assert_eq!(check(&both, windows, "SteamFoo GetFloat 0\nSteamFoo GetInt 1\nSteamFoo Run 2\n").len(), 2);
     }
 }

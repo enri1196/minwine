@@ -1,0 +1,379 @@
+# Which interface version each *-flat-slots.txt table shows (D1038), for the
+# test `named_slots_agree_with_the_flat_tables` (xtask/src/steamgen.rs): every
+# named slot of a described version (api/steam/interfaces.txt) must be at its
+# slot in each table that shows the version. Every exception is a line here
+# with its reason; an exception that is not needed fails the test as well.
+#
+# table <table> windows|linux
+#     <table>-flat-slots.txt gives MSVC slots (the description's slot) or
+#     Itanium ones (its linux= slot)
+# replaced <table> <by> <reason>
+#     a table the test does not use
+# map <table> <prefix> <version>
+#     the version behind the table's rows of an interface prefix: the one
+#     version string of that interface in the same binary (nier: in the
+#     game's executable). Versions the description lacks are mapped too.
+# unversioned <table> <prefix> <reason>
+#     rows that belong to no version
+# except <table> <version> <slot> <Name> <reason>
+#     a named slot the table does not show under that name
+# longer <table> <version> <slots> <reason>
+#     the table has slots past the description's count
+# overloads <version> <reason>
+#     linux= slots that no Linux table checks
+#
+# SteamClient017 is also in every newer DLL's strings: it is the legacy
+# accessor's object (D787), not what the flat exports call.
+
+replaced deadlock deadlock-reread 59 rows unresolved and 46 wrong (README)
+
+table hogwarts windows
+map hogwarts SteamApps STEAMAPPS_INTERFACE_VERSION009
+map hogwarts SteamClient SteamClient023
+map hogwarts SteamController SteamController008
+map hogwarts SteamFriends SteamFriends018
+map hogwarts SteamGameServer SteamGameServer015
+map hogwarts SteamGameServerStats SteamGameServerStats001
+map hogwarts SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map hogwarts SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map hogwarts SteamInput SteamInput007
+map hogwarts SteamInventory STEAMINVENTORY_INTERFACE_V003
+map hogwarts SteamMatchmaking SteamMatchMaking009
+unversioned hogwarts SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned hogwarts SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned hogwarts SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned hogwarts SteamMatchmakingServerFriendsResponse the game's own response object, which has no version string
+unversioned hogwarts SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map hogwarts SteamMatchmakingServers SteamMatchMakingServers003
+map hogwarts SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map hogwarts SteamNetworking SteamNetworking006
+map hogwarts SteamNetworkingFakeUDPPort SteamNetworkingFakeUDPPort001
+map hogwarts SteamNetworkingMessages SteamNetworkingMessages002
+map hogwarts SteamNetworkingSockets SteamNetworkingSockets013
+map hogwarts SteamNetworkingUtils SteamNetworkingUtils004
+map hogwarts SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map hogwarts SteamParties SteamParties002
+map hogwarts SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION004
+map hogwarts SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map hogwarts SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map hogwarts SteamTimeline STEAMTIMELINE_INTERFACE_V004
+map hogwarts SteamUGC STEAMUGC_INTERFACE_VERSION021
+map hogwarts SteamUser SteamUser023
+map hogwarts SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION013
+map hogwarts SteamUtils SteamUtils011
+map hogwarts SteamVideo STEAMVIDEO_INTERFACE_V007
+except hogwarts SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamUtils011 13 RunFrame no flat export; interfaces.txt says where the slot is from
+
+table deadlock-reread windows
+map deadlock-reread SteamApps STEAMAPPS_INTERFACE_VERSION008
+map deadlock-reread SteamClient SteamClient023
+map deadlock-reread SteamController SteamController008
+map deadlock-reread SteamFriends SteamFriends018
+map deadlock-reread SteamGameServer SteamGameServer015
+map deadlock-reread SteamGameServerStats SteamGameServerStats001
+map deadlock-reread SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map deadlock-reread SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map deadlock-reread SteamInput SteamInput006
+map deadlock-reread SteamInventory STEAMINVENTORY_INTERFACE_V003
+map deadlock-reread SteamMatchmaking SteamMatchMaking009
+unversioned deadlock-reread SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned deadlock-reread SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned deadlock-reread SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned deadlock-reread SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map deadlock-reread SteamMatchmakingServers SteamMatchMakingServers002
+map deadlock-reread SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map deadlock-reread SteamNetworking SteamNetworking006
+map deadlock-reread SteamNetworkingFakeUDPPort SteamNetworkingFakeUDPPort001
+map deadlock-reread SteamNetworkingMessages SteamNetworkingMessages002
+map deadlock-reread SteamNetworkingSockets SteamNetworkingSockets012
+map deadlock-reread SteamNetworkingUtils SteamNetworkingUtils004
+map deadlock-reread SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map deadlock-reread SteamParties SteamParties002
+map deadlock-reread SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION003
+map deadlock-reread SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map deadlock-reread SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map deadlock-reread SteamTimeline STEAMTIMELINE_INTERFACE_V004
+map deadlock-reread SteamUGC STEAMUGC_INTERFACE_VERSION021
+map deadlock-reread SteamUser SteamUser023
+map deadlock-reread SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION013
+map deadlock-reread SteamUtils SteamUtils010
+map deadlock-reread SteamVideo STEAMVIDEO_INTERFACE_V007
+except deadlock-reread SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+
+table gowr windows
+map gowr SteamApps STEAMAPPS_INTERFACE_VERSION008
+map gowr SteamClient SteamClient021
+map gowr SteamController SteamController008
+map gowr SteamFriends SteamFriends017
+map gowr SteamGameSearch SteamMatchGameSearch001
+map gowr SteamGameServer SteamGameServer015
+map gowr SteamGameServerStats SteamGameServerStats001
+map gowr SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map gowr SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map gowr SteamInput SteamInput006
+map gowr SteamInventory STEAMINVENTORY_INTERFACE_V003
+map gowr SteamMatchmaking SteamMatchMaking009
+unversioned gowr SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned gowr SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned gowr SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned gowr SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map gowr SteamMatchmakingServers SteamMatchMakingServers002
+map gowr SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map gowr SteamMusicRemote STEAMMUSICREMOTE_INTERFACE_VERSION001
+map gowr SteamNetworking SteamNetworking006
+map gowr SteamNetworkingFakeUDPPort SteamNetworkingFakeUDPPort001
+map gowr SteamNetworkingMessages SteamNetworkingMessages002
+map gowr SteamNetworkingSockets SteamNetworkingSockets012
+map gowr SteamNetworkingUtils SteamNetworkingUtils004
+map gowr SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map gowr SteamParties SteamParties002
+map gowr SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION002
+map gowr SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map gowr SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map gowr SteamTimeline STEAMTIMELINE_INTERFACE_V001
+map gowr SteamUGC STEAMUGC_INTERFACE_VERSION020
+map gowr SteamUser SteamUser023
+map gowr SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
+map gowr SteamUtils SteamUtils010
+map gowr SteamVideo STEAMVIDEO_INTERFACE_V007
+longer gowr SteamFriends017 80 the slots 76 to 79 (the equipped profile items) came without a new version; S2 widens the description
+except gowr SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except gowr SteamMatchMakingServers002 0 RequestInternetServerList the older reader left it unresolved (?); the other tables have it here
+except gowr SteamNetworking006 0 SendP2PPacket the older reader left it unresolved (?); the other tables have it here
+except gowr SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+
+table clair windows
+map clair SteamMatchmaking SteamMatchMaking009
+unversioned clair SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned clair SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned clair SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned clair SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map clair SteamMatchmakingServers SteamMatchMakingServers002
+map clair SteamNetworking SteamNetworking006
+map clair SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+
+table clair-full windows
+map clair-full SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
+map clair-full SteamApps STEAMAPPS_INTERFACE_VERSION008
+map clair-full SteamClient SteamClient020
+map clair-full SteamController SteamController008
+map clair-full SteamFriends SteamFriends017
+map clair-full SteamGameSearch SteamMatchGameSearch001
+map clair-full SteamGameServer SteamGameServer014
+map clair-full SteamGameServerStats SteamGameServerStats001
+map clair-full SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map clair-full SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map clair-full SteamInput SteamInput006
+map clair-full SteamInventory STEAMINVENTORY_INTERFACE_V003
+map clair-full SteamMatchmaking SteamMatchMaking009
+unversioned clair-full SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned clair-full SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned clair-full SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned clair-full SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map clair-full SteamMatchmakingServers SteamMatchMakingServers002
+map clair-full SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map clair-full SteamMusicRemote STEAMMUSICREMOTE_INTERFACE_VERSION001
+map clair-full SteamNetworking SteamNetworking006
+map clair-full SteamNetworkingFakeUDPPort SteamNetworkingFakeUDPPort001
+map clair-full SteamNetworkingMessages SteamNetworkingMessages002
+map clair-full SteamNetworkingSockets SteamNetworkingSockets012
+map clair-full SteamNetworkingUtils SteamNetworkingUtils004
+map clair-full SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map clair-full SteamParties SteamParties002
+map clair-full SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION001
+map clair-full SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map clair-full SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map clair-full SteamUGC STEAMUGC_INTERFACE_VERSION016
+map clair-full SteamUser SteamUser021
+map clair-full SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
+map clair-full SteamUtils SteamUtils010
+map clair-full SteamVideo STEAMVIDEO_INTERFACE_V002
+except clair-full STEAMAPPS_INTERFACE_VERSION008 29 SetDlcContext this SDK is older: the slot was added without a new version
+except clair-full STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
+except clair-full STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
+except clair-full STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except clair-full SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except clair-full SteamInput006 47 SetDualSenseTriggerEffect this SDK is older: the slot was added without a new version
+except clair-full SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+except clair-full SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
+
+table tlou windows
+map tlou SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
+map tlou SteamApps STEAMAPPS_INTERFACE_VERSION008
+map tlou SteamClient SteamClient020
+map tlou SteamController SteamController008
+map tlou SteamFriends SteamFriends017
+map tlou SteamGameSearch SteamMatchGameSearch001
+map tlou SteamGameServer SteamGameServer014
+map tlou SteamGameServerStats SteamGameServerStats001
+map tlou SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map tlou SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map tlou SteamInput SteamInput006
+map tlou SteamInventory STEAMINVENTORY_INTERFACE_V003
+map tlou SteamMatchmaking SteamMatchMaking009
+unversioned tlou SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned tlou SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned tlou SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned tlou SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map tlou SteamMatchmakingServers SteamMatchMakingServers002
+map tlou SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map tlou SteamMusicRemote STEAMMUSICREMOTE_INTERFACE_VERSION001
+map tlou SteamNetworking SteamNetworking006
+map tlou SteamNetworkingFakeUDPPort SteamNetworkingFakeUDPPort001
+map tlou SteamNetworkingMessages SteamNetworkingMessages002
+map tlou SteamNetworkingSockets SteamNetworkingSockets012
+map tlou SteamNetworkingUtils SteamNetworkingUtils004
+map tlou SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map tlou SteamParties SteamParties002
+map tlou SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION001
+map tlou SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map tlou SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map tlou SteamUGC STEAMUGC_INTERFACE_VERSION016
+map tlou SteamUser SteamUser021
+map tlou SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
+map tlou SteamUtils SteamUtils010
+map tlou SteamVideo STEAMVIDEO_INTERFACE_V002
+longer tlou SteamFriends017 80 the slots 76 to 79 (the equipped profile items) came without a new version; S2 widens the description
+except tlou STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
+except tlou STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
+except tlou STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except tlou SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except tlou SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+except tlou SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
+
+table gow2018 windows
+map gow2018 SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
+map gow2018 SteamApps STEAMAPPS_INTERFACE_VERSION008
+map gow2018 SteamClient SteamClient020
+map gow2018 SteamController SteamController008
+map gow2018 SteamFriends SteamFriends017
+map gow2018 SteamGameSearch SteamMatchGameSearch001
+map gow2018 SteamGameServer SteamGameServer014
+map gow2018 SteamGameServerStats SteamGameServerStats001
+map gow2018 SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map gow2018 SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map gow2018 SteamInput SteamInput005
+map gow2018 SteamInventory STEAMINVENTORY_INTERFACE_V003
+map gow2018 SteamMatchmaking SteamMatchMaking009
+unversioned gow2018 SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned gow2018 SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned gow2018 SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned gow2018 SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map gow2018 SteamMatchmakingServers SteamMatchMakingServers002
+map gow2018 SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map gow2018 SteamMusicRemote STEAMMUSICREMOTE_INTERFACE_VERSION001
+map gow2018 SteamNetworking SteamNetworking006
+map gow2018 SteamNetworkingMessages SteamNetworkingMessages002
+map gow2018 SteamNetworkingSockets SteamNetworkingSockets011
+map gow2018 SteamNetworkingUtils SteamNetworkingUtils004
+map gow2018 SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map gow2018 SteamParties SteamParties002
+map gow2018 SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION001
+map gow2018 SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map gow2018 SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map gow2018 SteamUGC STEAMUGC_INTERFACE_VERSION015
+map gow2018 SteamUser SteamUser021
+map gow2018 SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
+map gow2018 SteamUtils SteamUtils010
+map gow2018 SteamVideo STEAMVIDEO_INTERFACE_V002
+except gow2018 STEAMAPPS_INTERFACE_VERSION008 29 SetDlcContext this SDK is older: the slot was added without a new version
+except gow2018 STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
+except gow2018 STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
+except gow2018 STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except gow2018 SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamUtils010 37 DismissFloatingGamepadTextInput this SDK is older: the slot was added without a new version
+except gow2018 SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
+
+table nier windows
+map nier SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
+map nier SteamApps STEAMAPPS_INTERFACE_VERSION008
+map nier SteamClient SteamClient017
+map nier SteamController SteamController006
+map nier SteamFriends SteamFriends015
+map nier SteamGameServer SteamGameServer012
+unversioned nier SteamGameServerStats the DLL and the executable hold no version string for it
+map nier SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_004
+map nier SteamHTTP STEAMHTTP_INTERFACE_VERSION002
+map nier SteamInventory STEAMINVENTORY_INTERFACE_V002
+map nier SteamMatchmaking SteamMatchMaking009
+unversioned nier SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned nier SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned nier SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned nier SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map nier SteamMatchmakingServers SteamMatchMakingServers002
+map nier SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map nier SteamMusicRemote STEAMMUSICREMOTE_INTERFACE_VERSION001
+map nier SteamNetworking SteamNetworking005
+map nier SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map nier SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION014
+map nier SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map nier SteamUGC STEAMUGC_INTERFACE_VERSION010
+map nier SteamUser SteamUser019
+map nier SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION011
+map nier SteamUtils SteamUtils009
+map nier SteamVideo STEAMVIDEO_INTERFACE_V002
+except nier STEAMAPPS_INTERFACE_VERSION008 26 GetLaunchCommandLine this SDK is older: the slot was added without a new version
+except nier STEAMAPPS_INTERFACE_VERSION008 27 BIsSubscribedFromFamilySharing this SDK is older: the slot was added without a new version
+except nier STEAMAPPS_INTERFACE_VERSION008 28 BIsTimedTrial this SDK is older: the slot was added without a new version
+except nier STEAMAPPS_INTERFACE_VERSION008 29 SetDlcContext this SDK is older: the slot was added without a new version
+except nier STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
+except nier STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
+except nier STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except nier SteamClient017 33 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 1 GetStatFloat an overload: the flat name here is GetStat0
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 2 GetStatInt32 an overload: the flat name here is GetStat
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 3 SetStatFloat an overload: the flat name here is SetStat0
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 4 SetStatInt32 an overload: the flat name here is SetStat
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 17 GetUserStatFloat an overload: the flat name here is GetUserStat0
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 18 GetUserStatInt32 an overload: the flat name here is GetUserStat
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 39 GetGlobalStatDouble an overload: the flat name here is GetGlobalStat0
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 40 GetGlobalStatInt64 an overload: the flat name here is GetGlobalStat
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 41 GetGlobalStatHistoryDouble an overload: the flat name here is GetGlobalStatHistory0
+except nier STEAMUSERSTATS_INTERFACE_VERSION011 42 GetGlobalStatHistoryInt64 an overload: the flat name here is GetGlobalStatHistory
+except nier SteamUtils009 14 RunFrame no flat export; interfaces.txt says where the slot is from
+
+table sts2-linux linux
+map sts2-linux SteamApps STEAMAPPS_INTERFACE_VERSION008
+map sts2-linux SteamClient SteamClient021
+map sts2-linux SteamController SteamController008
+map sts2-linux SteamFriends SteamFriends017
+map sts2-linux SteamGameSearch SteamMatchGameSearch001
+map sts2-linux SteamGameServer SteamGameServer015
+map sts2-linux SteamGameServerStats SteamGameServerStats001
+map sts2-linux SteamHTMLSurface STEAMHTMLSURFACE_INTERFACE_VERSION_005
+map sts2-linux SteamHTTP STEAMHTTP_INTERFACE_VERSION003
+map sts2-linux SteamInput SteamInput006
+map sts2-linux SteamInventory STEAMINVENTORY_INTERFACE_V003
+map sts2-linux SteamMatchmaking SteamMatchMaking009
+unversioned sts2-linux SteamMatchmakingPingResponse the game's own response object, which has no version string
+unversioned sts2-linux SteamMatchmakingPlayersResponse the game's own response object, which has no version string
+unversioned sts2-linux SteamMatchmakingRulesResponse the game's own response object, which has no version string
+unversioned sts2-linux SteamMatchmakingServerListResponse the game's own response object, which has no version string
+map sts2-linux SteamMatchmakingServers SteamMatchMakingServers002
+map sts2-linux SteamMusic STEAMMUSIC_INTERFACE_VERSION001
+map sts2-linux SteamMusicRemote STEAMMUSICREMOTE_INTERFACE_VERSION001
+map sts2-linux SteamNetworking SteamNetworking006
+map sts2-linux SteamNetworkingFakeUDPPort SteamNetworkingFakeUDPPort001
+map sts2-linux SteamNetworkingMessages SteamNetworkingMessages002
+map sts2-linux SteamNetworkingSockets SteamNetworkingSockets012
+map sts2-linux SteamNetworkingUtils SteamNetworkingUtils004
+map sts2-linux SteamParentalSettings STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+map sts2-linux SteamParties SteamParties002
+map sts2-linux SteamRemotePlay STEAMREMOTEPLAY_INTERFACE_VERSION002
+map sts2-linux SteamRemoteStorage STEAMREMOTESTORAGE_INTERFACE_VERSION016
+map sts2-linux SteamScreenshots STEAMSCREENSHOTS_INTERFACE_VERSION003
+map sts2-linux SteamTimeline STEAMTIMELINE_INTERFACE_V001
+map sts2-linux SteamUGC STEAMUGC_INTERFACE_VERSION020
+map sts2-linux SteamUser SteamUser023
+map sts2-linux SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
+map sts2-linux SteamUtils SteamUtils010
+map sts2-linux SteamVideo STEAMVIDEO_INTERFACE_V007
+longer sts2-linux SteamFriends017 80 the slots 76 to 79 (the equipped profile items) came without a new version; S2 widens the description
+except sts2-linux SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+
+overloads STEAMUSERSTATS_INTERFACE_VERSION011 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUSERSTATS_INTERFACE_VERSION012
+overloads STEAMUSERSTATS_INTERFACE_VERSION013 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUSERSTATS_INTERFACE_VERSION012

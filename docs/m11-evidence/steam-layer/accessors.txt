@@ -1,0 +1,543 @@
+# Read on 2026-12-22 by S0 (D1038); README, "The bridge plan's evidence".
+# accessor <table> <export>   a versioned flat accessor steam_api64.dll exports
+# import <game> <binary> <name>   a Steam name the game binary imports from steam_api64.dll
+# version <game> <binary> <version>   a NUL-ended interface version string in the game binary
+accessor v165 SteamAPI_SteamApps_v009
+accessor v165 SteamAPI_SteamController_v008
+accessor v165 SteamAPI_SteamFriends_v018
+accessor v165 SteamAPI_SteamGameServerHTTP_v003
+accessor v165 SteamAPI_SteamGameServerInventory_v003
+accessor v165 SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002
+accessor v165 SteamAPI_SteamGameServerNetworkingSockets_SteamAPI_v013
+accessor v165 SteamAPI_SteamGameServerNetworking_v006
+accessor v165 SteamAPI_SteamGameServerStats_v001
+accessor v165 SteamAPI_SteamGameServerUGC_v021
+accessor v165 SteamAPI_SteamGameServerUtils_v011
+accessor v165 SteamAPI_SteamGameServer_v015
+accessor v165 SteamAPI_SteamHTMLSurface_v005
+accessor v165 SteamAPI_SteamHTTP_v003
+accessor v165 SteamAPI_SteamInput_v007
+accessor v165 SteamAPI_SteamInventory_v003
+accessor v165 SteamAPI_SteamMatchmakingServers_v003
+accessor v165 SteamAPI_SteamMatchmaking_v009
+accessor v165 SteamAPI_SteamMusic_v001
+accessor v165 SteamAPI_SteamNetworkingMessages_SteamAPI_v002
+accessor v165 SteamAPI_SteamNetworkingSockets_SteamAPI_v013
+accessor v165 SteamAPI_SteamNetworkingUtils_SteamAPI_v004
+accessor v165 SteamAPI_SteamNetworking_v006
+accessor v165 SteamAPI_SteamParentalSettings_v001
+accessor v165 SteamAPI_SteamParties_v002
+accessor v165 SteamAPI_SteamRemotePlay_v004
+accessor v165 SteamAPI_SteamRemoteStorage_v016
+accessor v165 SteamAPI_SteamScreenshots_v003
+accessor v165 SteamAPI_SteamTimeline_v004
+accessor v165 SteamAPI_SteamUGC_v021
+accessor v165 SteamAPI_SteamUserStats_v013
+accessor v165 SteamAPI_SteamUser_v023
+accessor v165 SteamAPI_SteamUtils_v011
+accessor v165 SteamAPI_SteamVideo_v007
+accessor gowr SteamAPI_SteamApps_v008
+accessor gowr SteamAPI_SteamController_v008
+accessor gowr SteamAPI_SteamFriends_v017
+accessor gowr SteamAPI_SteamGameSearch_v001
+accessor gowr SteamAPI_SteamGameServerHTTP_v003
+accessor gowr SteamAPI_SteamGameServerInventory_v003
+accessor gowr SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002
+accessor gowr SteamAPI_SteamGameServerNetworkingSockets_SteamAPI_v012
+accessor gowr SteamAPI_SteamGameServerNetworking_v006
+accessor gowr SteamAPI_SteamGameServerStats_v001
+accessor gowr SteamAPI_SteamGameServerUGC_v020
+accessor gowr SteamAPI_SteamGameServerUtils_v010
+accessor gowr SteamAPI_SteamGameServer_v015
+accessor gowr SteamAPI_SteamHTMLSurface_v005
+accessor gowr SteamAPI_SteamHTTP_v003
+accessor gowr SteamAPI_SteamInput_v006
+accessor gowr SteamAPI_SteamInventory_v003
+accessor gowr SteamAPI_SteamMatchmakingServers_v002
+accessor gowr SteamAPI_SteamMatchmaking_v009
+accessor gowr SteamAPI_SteamMusicRemote_v001
+accessor gowr SteamAPI_SteamMusic_v001
+accessor gowr SteamAPI_SteamNetworkingMessages_SteamAPI_v002
+accessor gowr SteamAPI_SteamNetworkingSockets_SteamAPI_v012
+accessor gowr SteamAPI_SteamNetworkingUtils_SteamAPI_v004
+accessor gowr SteamAPI_SteamNetworking_v006
+accessor gowr SteamAPI_SteamParentalSettings_v001
+accessor gowr SteamAPI_SteamParties_v002
+accessor gowr SteamAPI_SteamRemotePlay_v002
+accessor gowr SteamAPI_SteamRemoteStorage_v016
+accessor gowr SteamAPI_SteamScreenshots_v003
+accessor gowr SteamAPI_SteamTimeline_v001
+accessor gowr SteamAPI_SteamUGC_v020
+accessor gowr SteamAPI_SteamUserStats_v012
+accessor gowr SteamAPI_SteamUser_v023
+accessor gowr SteamAPI_SteamUtils_v010
+accessor gowr SteamAPI_SteamVideo_v007
+accessor deadlock SteamAPI_SteamApps_v008
+accessor deadlock SteamAPI_SteamController_v008
+accessor deadlock SteamAPI_SteamFriends_v018
+accessor deadlock SteamAPI_SteamGameServerHTTP_v003
+accessor deadlock SteamAPI_SteamGameServerInventory_v003
+accessor deadlock SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002
+accessor deadlock SteamAPI_SteamGameServerNetworkingSockets_SteamAPI_v012
+accessor deadlock SteamAPI_SteamGameServerNetworking_v006
+accessor deadlock SteamAPI_SteamGameServerStats_v001
+accessor deadlock SteamAPI_SteamGameServerUGC_v021
+accessor deadlock SteamAPI_SteamGameServerUtils_v010
+accessor deadlock SteamAPI_SteamGameServer_v015
+accessor deadlock SteamAPI_SteamHTMLSurface_v005
+accessor deadlock SteamAPI_SteamHTTP_v003
+accessor deadlock SteamAPI_SteamInput_v006
+accessor deadlock SteamAPI_SteamInventory_v003
+accessor deadlock SteamAPI_SteamMatchmakingServers_v002
+accessor deadlock SteamAPI_SteamMatchmaking_v009
+accessor deadlock SteamAPI_SteamMusic_v001
+accessor deadlock SteamAPI_SteamNetworkingMessages_SteamAPI_v002
+accessor deadlock SteamAPI_SteamNetworkingSockets_SteamAPI_v012
+accessor deadlock SteamAPI_SteamNetworkingUtils_SteamAPI_v004
+accessor deadlock SteamAPI_SteamNetworking_v006
+accessor deadlock SteamAPI_SteamParentalSettings_v001
+accessor deadlock SteamAPI_SteamParties_v002
+accessor deadlock SteamAPI_SteamRemotePlay_v003
+accessor deadlock SteamAPI_SteamRemoteStorage_v016
+accessor deadlock SteamAPI_SteamScreenshots_v003
+accessor deadlock SteamAPI_SteamTimeline_v004
+accessor deadlock SteamAPI_SteamUGC_v021
+accessor deadlock SteamAPI_SteamUserStats_v013
+accessor deadlock SteamAPI_SteamUser_v023
+accessor deadlock SteamAPI_SteamUtils_v010
+accessor deadlock SteamAPI_SteamVideo_v007
+accessor clair SteamAPI_SteamAppList_v001
+accessor clair SteamAPI_SteamApps_v008
+accessor clair SteamAPI_SteamController_v008
+accessor clair SteamAPI_SteamFriends_v017
+accessor clair SteamAPI_SteamGameSearch_v001
+accessor clair SteamAPI_SteamGameServerHTTP_v003
+accessor clair SteamAPI_SteamGameServerInventory_v003
+accessor clair SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002
+accessor clair SteamAPI_SteamGameServerNetworkingSockets_SteamAPI_v012
+accessor clair SteamAPI_SteamGameServerNetworking_v006
+accessor clair SteamAPI_SteamGameServerStats_v001
+accessor clair SteamAPI_SteamGameServerUGC_v016
+accessor clair SteamAPI_SteamGameServerUtils_v010
+accessor clair SteamAPI_SteamGameServer_v014
+accessor clair SteamAPI_SteamHTMLSurface_v005
+accessor clair SteamAPI_SteamHTTP_v003
+accessor clair SteamAPI_SteamInput_v006
+accessor clair SteamAPI_SteamInventory_v003
+accessor clair SteamAPI_SteamMatchmakingServers_v002
+accessor clair SteamAPI_SteamMatchmaking_v009
+accessor clair SteamAPI_SteamMusicRemote_v001
+accessor clair SteamAPI_SteamMusic_v001
+accessor clair SteamAPI_SteamNetworkingMessages_SteamAPI_v002
+accessor clair SteamAPI_SteamNetworkingSockets_SteamAPI_v012
+accessor clair SteamAPI_SteamNetworkingUtils_SteamAPI_v004
+accessor clair SteamAPI_SteamNetworking_v006
+accessor clair SteamAPI_SteamParentalSettings_v001
+accessor clair SteamAPI_SteamParties_v002
+accessor clair SteamAPI_SteamRemotePlay_v001
+accessor clair SteamAPI_SteamRemoteStorage_v016
+accessor clair SteamAPI_SteamScreenshots_v003
+accessor clair SteamAPI_SteamUGC_v016
+accessor clair SteamAPI_SteamUserStats_v012
+accessor clair SteamAPI_SteamUser_v021
+accessor clair SteamAPI_SteamUtils_v010
+accessor clair SteamAPI_SteamVideo_v002
+accessor tlou SteamAPI_SteamAppList_v001
+accessor tlou SteamAPI_SteamApps_v008
+accessor tlou SteamAPI_SteamController_v008
+accessor tlou SteamAPI_SteamFriends_v017
+accessor tlou SteamAPI_SteamGameSearch_v001
+accessor tlou SteamAPI_SteamGameServerHTTP_v003
+accessor tlou SteamAPI_SteamGameServerInventory_v003
+accessor tlou SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002
+accessor tlou SteamAPI_SteamGameServerNetworkingSockets_SteamAPI_v012
+accessor tlou SteamAPI_SteamGameServerNetworking_v006
+accessor tlou SteamAPI_SteamGameServerStats_v001
+accessor tlou SteamAPI_SteamGameServerUGC_v016
+accessor tlou SteamAPI_SteamGameServerUtils_v010
+accessor tlou SteamAPI_SteamGameServer_v014
+accessor tlou SteamAPI_SteamHTMLSurface_v005
+accessor tlou SteamAPI_SteamHTTP_v003
+accessor tlou SteamAPI_SteamInput_v006
+accessor tlou SteamAPI_SteamInventory_v003
+accessor tlou SteamAPI_SteamMatchmakingServers_v002
+accessor tlou SteamAPI_SteamMatchmaking_v009
+accessor tlou SteamAPI_SteamMusicRemote_v001
+accessor tlou SteamAPI_SteamMusic_v001
+accessor tlou SteamAPI_SteamNetworkingMessages_SteamAPI_v002
+accessor tlou SteamAPI_SteamNetworkingSockets_SteamAPI_v012
+accessor tlou SteamAPI_SteamNetworkingUtils_SteamAPI_v004
+accessor tlou SteamAPI_SteamNetworking_v006
+accessor tlou SteamAPI_SteamParentalSettings_v001
+accessor tlou SteamAPI_SteamParties_v002
+accessor tlou SteamAPI_SteamRemotePlay_v001
+accessor tlou SteamAPI_SteamRemoteStorage_v016
+accessor tlou SteamAPI_SteamScreenshots_v003
+accessor tlou SteamAPI_SteamUGC_v016
+accessor tlou SteamAPI_SteamUserStats_v012
+accessor tlou SteamAPI_SteamUser_v021
+accessor tlou SteamAPI_SteamUtils_v010
+accessor tlou SteamAPI_SteamVideo_v002
+accessor gow2018 SteamAPI_SteamAppList_v001
+accessor gow2018 SteamAPI_SteamApps_v008
+accessor gow2018 SteamAPI_SteamController_v008
+accessor gow2018 SteamAPI_SteamFriends_v017
+accessor gow2018 SteamAPI_SteamGameSearch_v001
+accessor gow2018 SteamAPI_SteamGameServerHTTP_v003
+accessor gow2018 SteamAPI_SteamGameServerInventory_v003
+accessor gow2018 SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002
+accessor gow2018 SteamAPI_SteamGameServerNetworkingSockets_SteamAPI_v011
+accessor gow2018 SteamAPI_SteamGameServerNetworking_v006
+accessor gow2018 SteamAPI_SteamGameServerStats_v001
+accessor gow2018 SteamAPI_SteamGameServerUGC_v015
+accessor gow2018 SteamAPI_SteamGameServerUtils_v010
+accessor gow2018 SteamAPI_SteamGameServer_v014
+accessor gow2018 SteamAPI_SteamHTMLSurface_v005
+accessor gow2018 SteamAPI_SteamHTTP_v003
+accessor gow2018 SteamAPI_SteamInput_v005
+accessor gow2018 SteamAPI_SteamInventory_v003
+accessor gow2018 SteamAPI_SteamMatchmakingServers_v002
+accessor gow2018 SteamAPI_SteamMatchmaking_v009
+accessor gow2018 SteamAPI_SteamMusicRemote_v001
+accessor gow2018 SteamAPI_SteamMusic_v001
+accessor gow2018 SteamAPI_SteamNetworkingMessages_SteamAPI_v002
+accessor gow2018 SteamAPI_SteamNetworkingSockets_SteamAPI_v011
+accessor gow2018 SteamAPI_SteamNetworkingUtils_SteamAPI_v004
+accessor gow2018 SteamAPI_SteamNetworking_v006
+accessor gow2018 SteamAPI_SteamParentalSettings_v001
+accessor gow2018 SteamAPI_SteamParties_v002
+accessor gow2018 SteamAPI_SteamRemotePlay_v001
+accessor gow2018 SteamAPI_SteamRemoteStorage_v016
+accessor gow2018 SteamAPI_SteamScreenshots_v003
+accessor gow2018 SteamAPI_SteamUGC_v015
+accessor gow2018 SteamAPI_SteamUserStats_v012
+accessor gow2018 SteamAPI_SteamUser_v021
+accessor gow2018 SteamAPI_SteamUtils_v010
+accessor gow2018 SteamAPI_SteamVideo_v002
+# accessor nier: none (the DLL has no versioned flat accessor)
+import gow2018 GoW.exe SteamAPI_GetHSteamUser
+import gow2018 GoW.exe SteamAPI_Init
+import gow2018 GoW.exe SteamAPI_RegisterCallback
+import gow2018 GoW.exe SteamAPI_RestartAppIfNecessary
+import gow2018 GoW.exe SteamAPI_RunCallbacks
+import gow2018 GoW.exe SteamAPI_Shutdown
+import gow2018 GoW.exe SteamAPI_UnregisterCallback
+import gow2018 GoW.exe SteamInternal_ContextInit
+import gow2018 GoW.exe SteamInternal_FindOrCreateUserInterface
+version gow2018 GoW.exe STEAMAPPS_INTERFACE_VERSION008
+version gow2018 GoW.exe STEAMUSERSTATS_INTERFACE_VERSION012
+version gow2018 GoW.exe SteamFriends017
+version gow2018 GoW.exe SteamInput005
+version gow2018 GoW.exe SteamUser021
+version gow2018 GoW.exe SteamUtils010
+version tlou EOSSDK-Win64-Shipping.dll STEAMAPPS_INTERFACE_VERSION008
+version tlou EOSSDK-Win64-Shipping.dll SteamFriends017
+version tlou EOSSDK-Win64-Shipping.dll SteamUser020
+version tlou EOSSDK-Win64-Shipping.dll SteamUtils009
+import tlou PSNAccountLinking.dll SteamAPI_GetHSteamUser
+import tlou PSNAccountLinking.dll SteamAPI_IsSteamRunning
+import tlou PSNAccountLinking.dll SteamAPI_RegisterCallback
+import tlou PSNAccountLinking.dll SteamAPI_UnregisterCallback
+import tlou PSNAccountLinking.dll SteamInternal_ContextInit
+import tlou PSNAccountLinking.dll SteamInternal_FindOrCreateUserInterface
+version tlou PSNAccountLinking.dll SteamUser021
+import tlou tlou-i-l.exe SteamAPI_GetHSteamUser
+import tlou tlou-i-l.exe SteamAPI_Init
+import tlou tlou-i-l.exe SteamAPI_RegisterCallback
+import tlou tlou-i-l.exe SteamAPI_ReleaseCurrentThreadMemory
+import tlou tlou-i-l.exe SteamAPI_RestartAppIfNecessary
+import tlou tlou-i-l.exe SteamAPI_RunCallbacks
+import tlou tlou-i-l.exe SteamAPI_Shutdown
+import tlou tlou-i-l.exe SteamAPI_UnregisterCallback
+import tlou tlou-i-l.exe SteamInternal_ContextInit
+import tlou tlou-i-l.exe SteamInternal_FindOrCreateUserInterface
+version tlou tlou-i-l.exe STEAMAPPS_INTERFACE_VERSION008
+version tlou tlou-i-l.exe STEAMUSERSTATS_INTERFACE_VERSION012
+version tlou tlou-i-l.exe SteamFriends017
+version tlou tlou-i-l.exe SteamInput006
+version tlou tlou-i-l.exe SteamUser021
+version tlou tlou-i-l.exe SteamUtils010
+import tlou tlou-i.exe SteamAPI_GetHSteamUser
+import tlou tlou-i.exe SteamAPI_Init
+import tlou tlou-i.exe SteamAPI_RegisterCallback
+import tlou tlou-i.exe SteamAPI_ReleaseCurrentThreadMemory
+import tlou tlou-i.exe SteamAPI_RestartAppIfNecessary
+import tlou tlou-i.exe SteamAPI_RunCallbacks
+import tlou tlou-i.exe SteamAPI_Shutdown
+import tlou tlou-i.exe SteamAPI_UnregisterCallback
+import tlou tlou-i.exe SteamInternal_ContextInit
+import tlou tlou-i.exe SteamInternal_FindOrCreateUserInterface
+version tlou tlou-i.exe STEAMAPPS_INTERFACE_VERSION008
+version tlou tlou-i.exe STEAMUSERSTATS_INTERFACE_VERSION012
+version tlou tlou-i.exe SteamFriends017
+version tlou tlou-i.exe SteamInput006
+version tlou tlou-i.exe SteamUser021
+version tlou tlou-i.exe SteamUtils010
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_GetHSteamPipe
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_GetHSteamUser
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_Init
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_RegisterCallback
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_RestartAppIfNecessary
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_RunCallbacks
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_Shutdown
+import nier NieR_Replicant_ver.1.22474487139.exe SteamAPI_UnregisterCallback
+import nier NieR_Replicant_ver.1.22474487139.exe SteamInternal_ContextInit
+import nier NieR_Replicant_ver.1.22474487139.exe SteamInternal_CreateInterface
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMAPPLIST_INTERFACE_VERSION001
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMAPPS_INTERFACE_VERSION008
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMHTMLSURFACE_INTERFACE_VERSION_004
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMHTTP_INTERFACE_VERSION002
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMINVENTORY_INTERFACE_V002
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMMUSICREMOTE_INTERFACE_VERSION001
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMMUSIC_INTERFACE_VERSION001
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMREMOTESTORAGE_INTERFACE_VERSION014
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMSCREENSHOTS_INTERFACE_VERSION003
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMUGC_INTERFACE_VERSION010
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMUSERSTATS_INTERFACE_VERSION011
+version nier NieR_Replicant_ver.1.22474487139.exe STEAMVIDEO_INTERFACE_V002
+version nier NieR_Replicant_ver.1.22474487139.exe SteamClient017
+version nier NieR_Replicant_ver.1.22474487139.exe SteamController006
+version nier NieR_Replicant_ver.1.22474487139.exe SteamFriends015
+version nier NieR_Replicant_ver.1.22474487139.exe SteamMatchMaking009
+version nier NieR_Replicant_ver.1.22474487139.exe SteamMatchMakingServers002
+version nier NieR_Replicant_ver.1.22474487139.exe SteamNetworking005
+version nier NieR_Replicant_ver.1.22474487139.exe SteamUser019
+version nier NieR_Replicant_ver.1.22474487139.exe SteamUtils009
+import gowr GoWR.exe SteamAPI_GetHSteamUser
+import gowr GoWR.exe SteamAPI_RegisterCallback
+import gowr GoWR.exe SteamAPI_RestartAppIfNecessary
+import gowr GoWR.exe SteamAPI_RunCallbacks
+import gowr GoWR.exe SteamAPI_Shutdown
+import gowr GoWR.exe SteamAPI_UnregisterCallback
+import gowr GoWR.exe SteamInternal_ContextInit
+import gowr GoWR.exe SteamInternal_FindOrCreateUserInterface
+import gowr GoWR.exe SteamInternal_SteamAPI_Init
+version gowr GoWR.exe STEAMAPPS_INTERFACE_VERSION008
+version gowr GoWR.exe STEAMHTMLSURFACE_INTERFACE_VERSION_005
+version gowr GoWR.exe STEAMHTTP_INTERFACE_VERSION003
+version gowr GoWR.exe STEAMINVENTORY_INTERFACE_V003
+version gowr GoWR.exe STEAMMUSICREMOTE_INTERFACE_VERSION001
+version gowr GoWR.exe STEAMMUSIC_INTERFACE_VERSION001
+version gowr GoWR.exe STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+version gowr GoWR.exe STEAMREMOTEPLAY_INTERFACE_VERSION002
+version gowr GoWR.exe STEAMREMOTESTORAGE_INTERFACE_VERSION016
+version gowr GoWR.exe STEAMSCREENSHOTS_INTERFACE_VERSION003
+version gowr GoWR.exe STEAMUGC_INTERFACE_VERSION020
+version gowr GoWR.exe STEAMUSERSTATS_INTERFACE_VERSION012
+version gowr GoWR.exe STEAMVIDEO_INTERFACE_V007
+version gowr GoWR.exe SteamController008
+version gowr GoWR.exe SteamFriends017
+version gowr GoWR.exe SteamInput006
+version gowr GoWR.exe SteamMatchGameSearch001
+version gowr GoWR.exe SteamMatchMaking009
+version gowr GoWR.exe SteamMatchMakingServers002
+version gowr GoWR.exe SteamNetworking006
+version gowr GoWR.exe SteamNetworkingMessages002
+version gowr GoWR.exe SteamNetworkingSockets012
+version gowr GoWR.exe SteamNetworkingUtils004
+version gowr GoWR.exe SteamParties002
+version gowr GoWR.exe SteamUser023
+version gowr GoWR.exe SteamUtils010
+version clair SandFall-Win64-Shipping.exe STEAMAPPS_INTERFACE_VERSION008
+version clair SandFall-Win64-Shipping.exe STEAMREMOTESTORAGE_INTERFACE_VERSION016
+version clair SandFall-Win64-Shipping.exe STEAMSCREENSHOTS_INTERFACE_VERSION003
+version clair SandFall-Win64-Shipping.exe STEAMUSERSTATS_INTERFACE_VERSION012
+version clair SandFall-Win64-Shipping.exe SteamFriends017
+version clair SandFall-Win64-Shipping.exe SteamGameServer015
+version clair SandFall-Win64-Shipping.exe SteamGameServerStats001
+version clair SandFall-Win64-Shipping.exe SteamMatchMaking009
+version clair SandFall-Win64-Shipping.exe SteamMatchMakingServers002
+version clair SandFall-Win64-Shipping.exe SteamNetworking006
+version clair SandFall-Win64-Shipping.exe SteamUser023
+version clair SandFall-Win64-Shipping.exe SteamUtils010
+version hogwarts HogwartsLegacy.exe STEAMAPPS_INTERFACE_VERSION006
+version hogwarts HogwartsLegacy.exe STEAMAPPS_INTERFACE_VERSION009
+version hogwarts HogwartsLegacy.exe STEAMHTMLSURFACE_INTERFACE_VERSION_005
+version hogwarts HogwartsLegacy.exe STEAMHTTP_INTERFACE_VERSION003
+version hogwarts HogwartsLegacy.exe STEAMINVENTORY_INTERFACE_V003
+version hogwarts HogwartsLegacy.exe STEAMMUSIC_INTERFACE_VERSION001
+version hogwarts HogwartsLegacy.exe STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+version hogwarts HogwartsLegacy.exe STEAMREMOTEPLAY_INTERFACE_VERSION004
+version hogwarts HogwartsLegacy.exe STEAMREMOTESTORAGE_INTERFACE_VERSION016
+version hogwarts HogwartsLegacy.exe STEAMSCREENSHOTS_INTERFACE_VERSION003
+version hogwarts HogwartsLegacy.exe STEAMUGC_INTERFACE_VERSION021
+version hogwarts HogwartsLegacy.exe STEAMUSERSTATS_INTERFACE_VERSION013
+version hogwarts HogwartsLegacy.exe STEAMVIDEO_INTERFACE_V007
+version hogwarts HogwartsLegacy.exe SteamClient015
+version hogwarts HogwartsLegacy.exe SteamController008
+version hogwarts HogwartsLegacy.exe SteamFriends018
+version hogwarts HogwartsLegacy.exe SteamGameServer015
+version hogwarts HogwartsLegacy.exe SteamGameServerStats001
+version hogwarts HogwartsLegacy.exe SteamInput007
+version hogwarts HogwartsLegacy.exe SteamMatchMaking009
+version hogwarts HogwartsLegacy.exe SteamMatchMakingServers003
+version hogwarts HogwartsLegacy.exe SteamNetworking006
+version hogwarts HogwartsLegacy.exe SteamNetworkingMessages002
+version hogwarts HogwartsLegacy.exe SteamNetworkingSockets013
+version hogwarts HogwartsLegacy.exe SteamNetworkingUtils004
+version hogwarts HogwartsLegacy.exe SteamParties002
+version hogwarts HogwartsLegacy.exe SteamUser017
+version hogwarts HogwartsLegacy.exe SteamUser023
+version hogwarts HogwartsLegacy.exe SteamUtils011
+import deadlock engine2.dll SteamAPI_GetHSteamUser
+import deadlock engine2.dll SteamAPI_InitAnonymousUser
+import deadlock engine2.dll SteamAPI_RegisterCallResult
+import deadlock engine2.dll SteamAPI_RegisterCallback
+import deadlock engine2.dll SteamAPI_RunCallbacks
+import deadlock engine2.dll SteamAPI_SetBreakpadAppID
+import deadlock engine2.dll SteamAPI_SetMiniDumpComment
+import deadlock engine2.dll SteamAPI_SetTryCatchCallbacks
+import deadlock engine2.dll SteamAPI_Shutdown
+import deadlock engine2.dll SteamAPI_UnregisterCallResult
+import deadlock engine2.dll SteamAPI_UnregisterCallback
+import deadlock engine2.dll SteamAPI_UseBreakpadCrashHandler
+import deadlock engine2.dll SteamAPI_WriteMiniDump
+import deadlock engine2.dll SteamGameServer_GetHSteamUser
+import deadlock engine2.dll SteamGameServer_RunCallbacks
+import deadlock engine2.dll SteamGameServer_Shutdown
+import deadlock engine2.dll SteamInternal_ContextInit
+import deadlock engine2.dll SteamInternal_CreateInterface
+import deadlock engine2.dll SteamInternal_FindOrCreateGameServerInterface
+import deadlock engine2.dll SteamInternal_FindOrCreateUserInterface
+import deadlock engine2.dll SteamInternal_GameServer_Init_V2
+import deadlock engine2.dll SteamInternal_SteamAPI_Init
+version deadlock engine2.dll STEAMAPPS_INTERFACE_VERSION008
+version deadlock engine2.dll STEAMHTMLSURFACE_INTERFACE_VERSION_005
+version deadlock engine2.dll STEAMHTTP_INTERFACE_VERSION003
+version deadlock engine2.dll STEAMINVENTORY_INTERFACE_V003
+version deadlock engine2.dll STEAMMUSIC_INTERFACE_VERSION001
+version deadlock engine2.dll STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+version deadlock engine2.dll STEAMREMOTEPLAY_INTERFACE_VERSION003
+version deadlock engine2.dll STEAMREMOTESTORAGE_INTERFACE_VERSION016
+version deadlock engine2.dll STEAMSCREENSHOTS_INTERFACE_VERSION003
+version deadlock engine2.dll STEAMUGC_INTERFACE_VERSION021
+version deadlock engine2.dll STEAMUSERSTATS_INTERFACE_VERSION013
+version deadlock engine2.dll STEAMVIDEO_INTERFACE_V002
+version deadlock engine2.dll SteamClient023
+version deadlock engine2.dll SteamController008
+version deadlock engine2.dll SteamFriends017
+version deadlock engine2.dll SteamGameServer014
+version deadlock engine2.dll SteamGameServerStats001
+version deadlock engine2.dll SteamInput006
+version deadlock engine2.dll SteamMatchMaking009
+version deadlock engine2.dll SteamMatchMakingServers002
+version deadlock engine2.dll SteamNetworking006
+version deadlock engine2.dll SteamNetworkingMessages002
+version deadlock engine2.dll SteamNetworkingSockets012
+version deadlock engine2.dll SteamNetworkingUtils004
+version deadlock engine2.dll SteamParties002
+version deadlock engine2.dll SteamUser023
+version deadlock engine2.dll SteamUtils010
+import deadlock filesystem_stdio.dll SteamAPI_GetHSteamUser
+import deadlock filesystem_stdio.dll SteamInternal_ContextInit
+import deadlock filesystem_stdio.dll SteamInternal_FindOrCreateUserInterface
+version deadlock filesystem_stdio.dll STEAMAPPS_INTERFACE_VERSION008
+version deadlock filesystem_stdio.dll STEAMUGC_INTERFACE_VERSION021
+import deadlock localize.dll SteamInternal_ContextInit
+import deadlock localize.dll SteamInternal_FindOrCreateUserInterface
+version deadlock localize.dll SteamUtils010
+import deadlock networksystem.dll SteamAPI_GetHSteamPipe
+import deadlock networksystem.dll SteamAPI_GetHSteamUser
+import deadlock networksystem.dll SteamAPI_RegisterCallResult
+import deadlock networksystem.dll SteamAPI_RegisterCallback
+import deadlock networksystem.dll SteamAPI_UnregisterCallResult
+import deadlock networksystem.dll SteamAPI_UnregisterCallback
+import deadlock networksystem.dll SteamGameServer_GetHSteamPipe
+import deadlock networksystem.dll SteamGameServer_GetHSteamUser
+import deadlock networksystem.dll SteamInternal_ContextInit
+import deadlock networksystem.dll SteamInternal_CreateInterface
+import deadlock networksystem.dll SteamInternal_FindOrCreateGameServerInterface
+import deadlock networksystem.dll SteamInternal_FindOrCreateUserInterface
+version deadlock networksystem.dll SteamGameServer014
+version deadlock networksystem.dll SteamNetworking006
+version deadlock networksystem.dll SteamNetworkingMessages002
+version deadlock networksystem.dll SteamNetworkingSockets012
+version deadlock networksystem.dll SteamNetworkingUtils004
+version deadlock networksystem.dll SteamUser023
+version deadlock networksystem.dll SteamUtils010
+import deadlock panorama.dll SteamAPI_GetHSteamUser
+import deadlock panorama.dll SteamAPI_RegisterCallResult
+import deadlock panorama.dll SteamAPI_UnregisterCallResult
+import deadlock panorama.dll SteamInternal_ContextInit
+import deadlock panorama.dll SteamInternal_FindOrCreateUserInterface
+version deadlock panorama.dll STEAMHTMLSURFACE_INTERFACE_VERSION_005
+version deadlock panorama.dll STEAMHTTP_INTERFACE_VERSION003
+version deadlock panorama.dll SteamUtils010
+import deadlock panoramauiclient.dll SteamAPI_GetHSteamUser
+import deadlock panoramauiclient.dll SteamAPI_RegisterCallResult
+import deadlock panoramauiclient.dll SteamAPI_RegisterCallback
+import deadlock panoramauiclient.dll SteamAPI_UnregisterCallResult
+import deadlock panoramauiclient.dll SteamAPI_UnregisterCallback
+import deadlock panoramauiclient.dll SteamInternal_ContextInit
+import deadlock panoramauiclient.dll SteamInternal_FindOrCreateUserInterface
+version deadlock panoramauiclient.dll SteamController008
+import deadlock resourcecompiler.dll SteamAPI_GetHSteamUser
+import deadlock resourcecompiler.dll SteamAPI_IsSteamRunning
+import deadlock resourcecompiler.dll SteamAPI_SetBreakpadAppID
+import deadlock resourcecompiler.dll SteamAPI_Shutdown
+import deadlock resourcecompiler.dll SteamAPI_UseBreakpadCrashHandler
+import deadlock resourcecompiler.dll SteamAPI_WriteMiniDump
+import deadlock resourcecompiler.dll SteamInternal_ContextInit
+import deadlock resourcecompiler.dll SteamInternal_FindOrCreateUserInterface
+import deadlock resourcecompiler.dll SteamInternal_SteamAPI_Init
+version deadlock resourcecompiler.dll STEAMAPPS_INTERFACE_VERSION008
+version deadlock resourcecompiler.dll STEAMHTMLSURFACE_INTERFACE_VERSION_005
+version deadlock resourcecompiler.dll STEAMHTTP_INTERFACE_VERSION003
+version deadlock resourcecompiler.dll STEAMINVENTORY_INTERFACE_V003
+version deadlock resourcecompiler.dll STEAMMUSIC_INTERFACE_VERSION001
+version deadlock resourcecompiler.dll STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+version deadlock resourcecompiler.dll STEAMREMOTEPLAY_INTERFACE_VERSION003
+version deadlock resourcecompiler.dll STEAMREMOTESTORAGE_INTERFACE_VERSION016
+version deadlock resourcecompiler.dll STEAMSCREENSHOTS_INTERFACE_VERSION003
+version deadlock resourcecompiler.dll STEAMUGC_INTERFACE_VERSION021
+version deadlock resourcecompiler.dll STEAMUSERSTATS_INTERFACE_VERSION013
+version deadlock resourcecompiler.dll STEAMVIDEO_INTERFACE_V002
+version deadlock resourcecompiler.dll SteamController008
+version deadlock resourcecompiler.dll SteamFriends017
+version deadlock resourcecompiler.dll SteamInput006
+version deadlock resourcecompiler.dll SteamMatchMaking009
+version deadlock resourcecompiler.dll SteamMatchMakingServers002
+version deadlock resourcecompiler.dll SteamNetworking006
+version deadlock resourcecompiler.dll SteamNetworkingMessages002
+version deadlock resourcecompiler.dll SteamNetworkingSockets012
+version deadlock resourcecompiler.dll SteamNetworkingUtils004
+version deadlock resourcecompiler.dll SteamParties002
+version deadlock resourcecompiler.dll SteamUser023
+version deadlock resourcecompiler.dll SteamUtils010
+version deadlock steamnetworkingsockets.dll STEAMHTTP_INTERFACE_VERSION003
+version deadlock steamnetworkingsockets.dll SteamClient020
+version deadlock steamnetworkingsockets.dll SteamGameServer015
+version deadlock steamnetworkingsockets.dll SteamNetworkingSocketsSerialized003
+version deadlock steamnetworkingsockets.dll SteamNetworkingSocketsSerialized005
+version deadlock steamnetworkingsockets.dll SteamUser023
+version deadlock steamnetworkingsockets.dll SteamUtils010
+import deadlock vconsole2.exe SteamAPI_RegisterCallback
+import deadlock vconsole2.exe SteamAPI_RunCallbacks
+import deadlock vconsole2.exe SteamAPI_Shutdown
+import deadlock vconsole2.exe SteamAPI_UnregisterCallback
+import deadlock vconsole2.exe SteamInternal_SteamAPI_Init
+version deadlock vconsole2.exe STEAMAPPS_INTERFACE_VERSION008
+version deadlock vconsole2.exe STEAMHTMLSURFACE_INTERFACE_VERSION_005
+version deadlock vconsole2.exe STEAMHTTP_INTERFACE_VERSION003
+version deadlock vconsole2.exe STEAMINVENTORY_INTERFACE_V003
+version deadlock vconsole2.exe STEAMMUSIC_INTERFACE_VERSION001
+version deadlock vconsole2.exe STEAMPARENTALSETTINGS_INTERFACE_VERSION001
+version deadlock vconsole2.exe STEAMREMOTEPLAY_INTERFACE_VERSION003
+version deadlock vconsole2.exe STEAMREMOTESTORAGE_INTERFACE_VERSION016
+version deadlock vconsole2.exe STEAMSCREENSHOTS_INTERFACE_VERSION003
+version deadlock vconsole2.exe STEAMUGC_INTERFACE_VERSION021
+version deadlock vconsole2.exe STEAMUSERSTATS_INTERFACE_VERSION013
+version deadlock vconsole2.exe STEAMVIDEO_INTERFACE_V002
+version deadlock vconsole2.exe SteamController008
+version deadlock vconsole2.exe SteamFriends017
+version deadlock vconsole2.exe SteamInput006
+version deadlock vconsole2.exe SteamMatchMaking009
+version deadlock vconsole2.exe SteamMatchMakingServers002
+version deadlock vconsole2.exe SteamNetworking006
+version deadlock vconsole2.exe SteamNetworkingMessages002
+version deadlock vconsole2.exe SteamNetworkingSockets012
+version deadlock vconsole2.exe SteamNetworkingUtils004
+version deadlock vconsole2.exe SteamParties002
+version deadlock vconsole2.exe SteamUser023
+version deadlock vconsole2.exe SteamUtils010

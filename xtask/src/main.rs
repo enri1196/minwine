@@ -66,7 +66,8 @@ API coverage
   gamepad-db [--check] [--commit <sha> --sha256 <hash>]
                                               the pinned SDL_GameControllerDB's Linux mappings into crates/sys/data (D455)
   vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
-  steam-gen [--check]                         the Steam bridge's tables from api/steam/interfaces.txt (D787)
+  steam-gen [--check|--report]                the Steam bridge's tables from api/steam/interfaces.txt (D787); --report
+                                              counts its slots per interface and why= class (D1038)
   steam-check                                 SteamAPI_Init as app 480 under minwine, with the user's Steam (D787)
 
 Builds
