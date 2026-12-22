@@ -6412,7 +6412,7 @@ Two diagnostics, off unless minwine's host environment sets them.
 - **Override**: the values of the prefix key
   `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) replace
   the class keys' values of the same name for that vendor's cards, or are
-  added; read when the runtime starts (D846).
+  added (D846); read at the process's first open of a device key (D1062).
 - **Hidden System32 files** (D848): `atiadlxx.dll` without an AMD card,
   `nvapi64.dll` without an NVIDIA card under NVIDIA's driver. In
   `System32` such a name opens and stats as `STATUS_OBJECT_NAME_NOT_FOUND`,

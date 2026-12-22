@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1062
 - **Superseded by:** —
 
 An AMD card's class key (D845) and `atiadlxx.dll` answer as AMD Software:

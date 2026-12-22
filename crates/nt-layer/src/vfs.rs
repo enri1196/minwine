@@ -317,7 +317,34 @@ pub struct Vfs {
     run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
     /// The `C:\Windows\System32` files this process does not see (D848):
     /// a vendor's driver DLLs on a host without that vendor's card.
-    hidden: Vec<String>,
+    hidden: Hidden,
+}
+
+/// Which of some `System32` names are hidden (D848), decided once, when one
+/// of them is looked up or `System32` is listed (D1062).
+#[derive(Default)]
+struct Hidden {
+    /// The names it can decide about: any other is never hidden.
+    candidates: Vec<String>,
+    decide: Option<Box<dyn Fn() -> Vec<String> + Send + Sync>>,
+    names: std::sync::OnceLock<Vec<String>>,
+}
+
+impl std::fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hidden").field("candidates", &self.candidates).field("names", &self.names).finish()
+    }
+}
+
+impl Hidden {
+    fn names(&self) -> &[String] {
+        self.names.get_or_init(|| self.decide.as_ref().map(|d| d()).unwrap_or_default())
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        let has = |names: &[String]| names.iter().any(|h| eq_fold(h, name));
+        has(&self.candidates) && has(self.names())
+    }
 }
 
 #[derive(Debug)]
@@ -368,21 +395,24 @@ impl Vfs {
             pipes: std::sync::OnceLock::new(),
             sections: std::sync::OnceLock::new(),
             run: std::sync::OnceLock::new(),
-            hidden: Vec::new(),
+            hidden: Hidden::default(),
         })
     }
 
-    /// Hide these `C:\Windows\System32` file names (D848): an open or a
-    /// query of one finds nothing, a create is denied, and a listing of
-    /// `System32` leaves it out.
-    pub fn hide_system32(&mut self, names: Vec<String>) {
-        self.hidden = names;
+    /// Hide the `C:\Windows\System32` file names that `decide` returns, all
+    /// among `candidates` (D848): an open or a query of one finds nothing, a
+    /// create is denied, and a listing of `System32` leaves it out. `decide`
+    /// runs at most once, the first time a candidate is looked up or
+    /// `System32` is listed (D1062), on whichever thread asks and without the
+    /// NT layer's lock: it must not call the NT layer.
+    pub fn hide_system32(&mut self, candidates: Vec<String>, decide: impl Fn() -> Vec<String> + Send + Sync + 'static) {
+        self.hidden = Hidden { candidates, decide: Some(Box::new(decide)), names: Default::default() };
     }
 
     /// Is `components` (below `root`) a hidden `System32` file?
     fn hidden(&self, root: Root, components: &[String]) -> bool {
         matches!((root, components), (Root::C, [w, s, n])
-            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.iter().any(|h| eq_fold(h, n)))
+            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.contains(n))
     }
 
     /// The hidden names of the directory `dir`: [`Vfs::hide_system32`]'s
@@ -390,7 +420,7 @@ impl Vfs {
     pub fn hidden_in(&self, dir: &NtPath) -> &[String] {
         match dir {
             NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if eq_fold(w, "Windows") && eq_fold(s, "System32")) => {
-                &self.hidden
+                self.hidden.names()
             }
             _ => &[],
         }
@@ -1304,7 +1334,7 @@ mod tests {
         assert_eq!(content(vfs.open(&deep, &mode(FILE_OPEN)).unwrap()), "x");
         // The listing: the overlay's names, then the prefix's others, in
         // NTFS order; a hidden name stays hidden (the open is checked first).
-        vfs.hide_system32(vec!["nvapi64.dll".into()]);
+        vfs.hide_system32(vec!["nvapi64.dll".into()], || vec!["nvapi64.dll".into()]);
         assert_eq!(vfs.stat(&sys("nvapi64.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         let dir = file(Root::C, &["Windows", "System32"]);
         let mut listed = Vfs::list(&File::open(d.join("sys32")).unwrap()).unwrap();
@@ -1449,7 +1479,13 @@ mod tests {
         }
         std::fs::write(d.join("c/nvapi64.dll"), b"MZ").unwrap();
         let mut vfs = Vfs::new(&Roots { drive_c: &d.join("c"), system32: Some(&d.join("sys32")), work: None }).unwrap();
-        vfs.hide_system32(vec!["nvapi64.dll".into()]);
+        let decided = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let count = decided.clone();
+        vfs.hide_system32(vec!["atiadlxx.dll".into(), "nvapi64.dll".into()], move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            vec!["nvapi64.dll".into()]
+        });
+        let decisions = || decided.load(std::sync::atomic::Ordering::Relaxed);
         let mode = |disposition| OpenMode {
             disposition,
             directory: false,
@@ -1459,7 +1495,15 @@ mod tests {
             keep_name: false,
         };
         let sys = |n: &str| file(Root::C, &["Windows", "System32", n]);
+        // Nothing is decided for another name, there or elsewhere (D1062).
+        assert!(vfs.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).is_ok());
+        assert!(vfs.stat(&sys("absent.dll")).is_err());
+        assert!(vfs.stat(&file(Root::C, &["nvapi64.dll"])).is_ok());
+        assert!(vfs.hidden_in(&file(Root::C, &["Windows"])).is_empty());
+        assert_eq!(decisions(), 0);
+        // A candidate that is not hidden opens.
         assert!(vfs.open(&sys("atiadlxx.dll"), &mode(FILE_OPEN)).is_ok());
+        assert_eq!(decisions(), 1);
         assert_eq!(vfs.open(&sys("NVAPI64.DLL"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         assert_eq!(vfs.open(&sys("nvapi64.dll"), &mode(FILE_OVERWRITE)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         for create in [FILE_CREATE, FILE_OPEN_IF, FILE_SUPERSEDE, FILE_OVERWRITE_IF] {
@@ -1472,6 +1516,10 @@ mod tests {
         assert_eq!(vfs.hidden_in(&file(Root::C, &["windows", "SYSTEM32"])), ["nvapi64.dll".to_string()]);
         assert!(vfs.hidden_in(&file(Root::C, &["Windows"])).is_empty());
         assert!(vfs.hidden_in(&file(Root::Z, &["Windows", "System32"])).is_empty());
+        assert_eq!(decisions(), 1, "decided once");
+        // A listing decides too.
+        vfs.hide_system32(vec!["nvapi64.dll".into()], || vec!["nvapi64.dll".into()]);
+        assert_eq!(vfs.hidden_in(&file(Root::C, &["Windows", "System32"])), ["nvapi64.dll".to_string()]);
         std::fs::remove_dir_all(d).unwrap();
     }
 

@@ -497,7 +497,7 @@ fn hidden_system32_files_are_not_listed() {
     t.put("system32/nvapi64.dll", b"MZ");
     t.put("system32/atiadlxx.dll", b"MZ");
     t.put("work/nvapi64.dll", b"MZ");
-    t.b.hide_system32_files(vec!["NVAPI64.dll".into()]);
+    t.b.hide_system32_files(vec!["NVAPI64.dll".into()], || vec!["NVAPI64.dll".into()]);
     let class = ic::FILE_NAMES_INFORMATION;
     let d = t.dir(r"\??\C:\Windows\System32", acc::FILE_LIST_DIRECTORY);
     assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::SUCCESS);

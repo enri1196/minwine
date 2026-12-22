@@ -59,6 +59,20 @@ pub struct DeviceKey {
     pub values: Vec<(String, u32, Vec<u8>)>,
 }
 
+/// The last component of a monitor's key.
+const DEVICE_PARAMETERS: &str = "Device Parameters";
+
+/// What computes the device keys, until an open needs them (D1062).
+struct DeviceSource(Box<ComputeDevices>);
+
+type ComputeDevices = dyn FnOnce(&mut Registry) -> Vec<DeviceKey> + Send;
+
+impl std::fmt::Debug for DeviceSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DeviceSource")
+    }
+}
+
 impl std::fmt::Debug for DeviceKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let values: Vec<(&str, u32, usize)> = self.values.iter().map(|(n, t, d)| (n.as_str(), *t, d.len())).collect();
@@ -70,6 +84,32 @@ impl DeviceKey {
     /// The key's full NT name.
     pub fn nt_name(&self) -> String {
         format!(r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\{}", self.path)
+    }
+
+    /// Can `path`, below `CurrentControlSet`, name a device key: a monitor's
+    /// `Device Parameters` or a display adapter's class key? Any case.
+    pub fn may_name(path: &str) -> bool {
+        const DISPLAY_CLASS: &str = "{4d36e968-e325-11ce-bfc1-08002be10318}";
+        let comps: Vec<&str> = path.split('\\').collect();
+        let is = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        match comps[..] {
+            [e, d, _, _, leaf] => is(e, "Enum") && is(d, "DISPLAY") && is(leaf, DEVICE_PARAMETERS),
+            [c, k, class, n] => {
+                is(c, "Control") && is(k, "Class") && is(class, DISPLAY_CLASS) && Self::is_instance_number(n)
+            }
+            _ => false,
+        }
+    }
+
+    /// Can `leaf` be the last component of a name [`DeviceKey::may_name`]
+    /// accepts?
+    fn may_be_leaf(leaf: &str) -> bool {
+        Self::is_instance_number(leaf) || leaf.eq_ignore_ascii_case(DEVICE_PARAMETERS)
+    }
+
+    /// `NNNN`.
+    fn is_instance_number(s: &str) -> bool {
+        s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit())
     }
 
     /// The last component of its path.
@@ -161,8 +201,12 @@ pub struct Registry {
     /// Set the first time a request is armed: the runtime starts the
     /// watcher thread (D306).
     pub(crate) watcher_wanted: bool,
-    /// The devices' in-memory keys (D825).
+    /// The devices' in-memory keys (D825): empty while `device_source` is
+    /// set.
     pub(crate) devices: Vec<DeviceKey>,
+    /// Computes `devices` at the first open of a name that can be a device
+    /// key (D1062). A [`Node::Device`] exists only after that.
+    device_source: Option<DeviceSource>,
 }
 
 /// The user name a store is created with when `minwine run` did not make
@@ -291,6 +335,28 @@ impl Registry {
         }
     }
 
+    /// The values of the prefix key `HKLM\<path>` (name, type, data), in
+    /// creation order; none when the key or the store is absent. For the
+    /// runtime's prefix settings (D846).
+    pub fn machine_values(&mut self, path: &[&str]) -> Vec<(String, u32, Vec<u8>)> {
+        let comps: Vec<Vec<u16>> = path.iter().map(|c| c.encode_utf16().collect()).collect();
+        let comps: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let read = self.read(HiveRef::Store(HiveKind::Machine), |t| {
+            let key = t.key(t.lookup(registry::tree::ROOT, &comps)?)?;
+            Some(key.values().iter().map(|v| (String::from_utf16_lossy(&v.name), v.ty, v.data.clone())).collect())
+        });
+        read.ok().flatten().unwrap_or_default()
+    }
+
+    /// Serve the device keys `keys` returns. It runs once, at the first open
+    /// of a name that can be one ([`DeviceKey::may_name`], which every key it
+    /// returns must satisfy), so a process that opens none pays nothing for
+    /// them (D1062). It may read the prefix ([`Registry::machine_values`]).
+    pub(crate) fn set_device_keys(&mut self, keys: impl FnOnce(&mut Registry) -> Vec<DeviceKey> + Send + 'static) {
+        self.devices = Vec::new();
+        self.device_source = Some(DeviceSource(Box::new(keys)));
+    }
+
     /// The device key `name` names (relative to `root`, else absolute):
     /// `\REGISTRY\MACHINE\SYSTEM`, then `CurrentControlSet` or a
     /// `ControlSetNNN`, then the key's path, in any case (D825, D845).
@@ -298,7 +364,12 @@ impl Registry {
         let last = String::from_utf16(name.rsplit(|&c| c == b'\\' as u16).find(|c| !c.is_empty())?).ok()?;
         // Most opens name no device key: only those whose last component
         // is a device key's go on to the full name.
-        if !self.devices.iter().any(|d| d.leaf().eq_ignore_ascii_case(&last)) {
+        let computed = self.device_source.is_none();
+        let known = match computed {
+            true => self.devices.iter().any(|d| d.leaf().eq_ignore_ascii_case(&last)),
+            false => DeviceKey::may_be_leaf(&last),
+        };
+        if !known {
             return None;
         }
         let mut full = match root {
@@ -318,6 +389,14 @@ impl Registry {
             return None;
         }
         let rest = rest.join("\\");
+        if !computed && !DeviceKey::may_name(&rest) {
+            return None;
+        }
+        // Taken before it runs: nothing it does can start it again.
+        if let Some(DeviceSource(keys)) = self.device_source.take() {
+            self.devices = keys(self);
+            debug_assert!(self.devices.iter().all(|d| DeviceKey::may_name(&d.path)), "{:?}", self.devices);
+        }
         self.devices.iter().position(|d| d.path.to_ascii_uppercase() == rest).map(|i| i as u32)
     }
 
