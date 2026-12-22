@@ -144,6 +144,14 @@ impl Host for SysHost {
         steam_sys::net_callback_fn(n, size)
     }
 
+    fn message_function(&self, function: u64, message: u64) {
+        steam_sys::running("SteamNetworkingMessage_t", || steam_sys::message_function(function, message));
+    }
+
+    fn message_buffer(&self, size: usize) -> Option<(u64, u64)> {
+        steam_sys::message_buffer(size)
+    }
+
     fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped) {
         steam_sys::next_call(kinds)
     }

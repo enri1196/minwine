@@ -18,6 +18,8 @@
 //!   generated table first.
 //! - [`call_method_by_class`]: the same for a method with floats, whose
 //!   arguments come by register class (D1042).
+//! - [`message_function`], [`message_buffer`]: the client's functions for a
+//!   networking message, and a buffer it frees by itself (D1053).
 //! - [`callback_registered`]: the host function passed in place of the
 //!   game's "is this callback registered?" function (D787 §6).
 //! - [`Client::get_callback`], [`Client::free_last_callback`],
@@ -531,6 +533,36 @@ pub fn net_callback_fn(n: usize, size: u16) -> Option<u64> {
     Some(f as *const () as u64)
 }
 
+/// Call `function`, a `void (*)(SteamNetworkingMessage_t *)` of the client's or
+/// [`message_buffer`]'s, for `message` (D1053).
+pub fn message_function(function: u64, message: u64) {
+    // SAFETY: the guest DLL took the function from the message when the client
+    // gave it, or from message_buffer; both are functions of this type.
+    let f = unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(u64)>(function as usize) };
+    // SAFETY: the message is the client's own, given to the game, which gives it
+    // back with this call; it is in the state the client gave it in.
+    unsafe { f(message) }
+}
+
+/// The `m_pfnFreeData` of a message whose data is [`message_buffer`]'s: the
+/// client calls it on any of its threads. `m_pData` is the first member.
+unsafe extern "C" fn free_message_buffer(message: *const *mut c_void) {
+    // SAFETY: the client passes the message it frees the data of.
+    let data = unsafe { *message };
+    // SAFETY: the data is a buffer of malloc's (message_buffer), freed once: the
+    // client calls a message's function once, before the message is gone.
+    unsafe { libc::free(data) };
+}
+
+/// A buffer of `size` bytes for a message's data, zeroed, and the function that
+/// frees it as the message's `m_pfnFreeData` (D1053); `None` when there is no
+/// memory.
+pub fn message_buffer(size: usize) -> Option<(u64, u64)> {
+    // SAFETY: calloc takes any size; NULL is handled below.
+    let data = unsafe { libc::calloc(size.max(1), 1) };
+    (!data.is_null()).then_some((data as u64, free_message_buffer as *const () as u64))
+}
+
 /// The host's answer to "is callback `n` registered?": always yes (D787
 /// §6). A callback the game has no handler for is then delivered and
 /// ignored by steam_api64.dll's dispatcher.
@@ -965,6 +997,31 @@ mod tests {
         b.0[0] = get(this) as u32;
         b.0[9] = a as u32;
         b
+    }
+
+    static MESSAGES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+    extern "C" fn release(message: u64) {
+        MESSAGES.lock().unwrap().push(message);
+    }
+
+    /// D1053: a message's function gets the message; the one of a buffer frees
+    /// what `m_pData`, the first member, points to.
+    #[test]
+    fn a_messages_functions_are_called_with_it() {
+        message_function(std::hint::black_box(release as *const () as usize) as u64, 0x5678);
+        assert_eq!(*MESSAGES.lock().unwrap(), [0x5678]);
+
+        let (data, free) = message_buffer(512 << 10).unwrap();
+        let (other, same) = message_buffer(1).unwrap();
+        assert!(data != other && free == same);
+        // SAFETY: the buffer above, zeroed by message_buffer.
+        let bytes = unsafe { core::slice::from_raw_parts(data as *const u8, 512 << 10) };
+        assert!(bytes.iter().all(|&b| b == 0));
+        for m in [[data, 512 << 10], [other, 1], [0, 0]] {
+            message_function(free, m.as_ptr() as u64);
+        }
+        assert_eq!(message_buffer(usize::MAX), None, "no memory");
     }
 
     /// D1045: Steam Input's analog data, 13 bytes packed to one.

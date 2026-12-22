@@ -157,6 +157,7 @@ except gowr SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no 
 except gowr SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
 except gowr SteamMatchMakingServers002 0 RequestInternetServerList the older reader left it unresolved (?); the other tables have it here
 except gowr SteamNetworking006 0 SendP2PPacket the older reader left it unresolved (?); the other tables have it here
+except gowr SteamNetworkingMessages002 0 SendMessageToUser the older reader left it unresolved (?); the other tables have it here
 except gowr STEAMSCREENSHOTS_INTERFACE_VERSION003 0 WriteScreenshot the older reader left it unresolved (?); the other tables have it here
 except gowr STEAMUGC_INTERFACE_VERSION020 0 CreateQueryUserUGCRequest the older reader left it unresolved (?); the other tables have it here
 except gowr SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
@@ -325,6 +326,7 @@ except gow2018 SteamFriends017 76 RequestEquippedProfileItems this SDK is older:
 except gow2018 SteamFriends017 77 BHasEquippedProfileItem this SDK is older: the slot was added without a new version
 except gow2018 SteamFriends017 78 GetProfileItemPropertyString this SDK is older: the slot was added without a new version
 except gow2018 SteamFriends017 79 GetProfileItemPropertyUint this SDK is older: the slot was added without a new version
+except gow2018 SteamNetworkingSockets011 45 CreateFakeUDPPort no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamUtils010 35 ShowFloatingGamepadTextInput this SDK is older: the slot was added without a new version

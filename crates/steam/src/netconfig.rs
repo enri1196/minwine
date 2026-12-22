@@ -1,4 +1,6 @@
-//! The functions a game gives the client as networking config values (D1052).
+//! The functions a game gives the client as networking config values (D1052),
+//! with `SetConfigValue` or in the options a connection or a listen socket
+//! starts with (D1053).
 //!
 //! The client keeps such a function where it was set (the process, a listen
 //! socket, a connection), works out which one a connection uses when it raises a
@@ -8,7 +10,7 @@
 //! guest function it wanted. A closed connection leaves nothing here, and a game
 //! that sets the same functions for every connection takes no more of them.
 
-use steam_abi::{Method, net_config};
+use steam_abi::{Arg, Method, net_config};
 
 use crate::{CallError, Engine, Host, Memory};
 
@@ -19,6 +21,25 @@ pub(crate) struct NetFunction {
     value: i32,
     pub(crate) guest: u64,
     host: u64,
+}
+
+/// What the client gets for a method's option array (`Arg::NetOptions`, D1053).
+#[derive(Debug)]
+pub(crate) enum NetOptions {
+    /// The guest's own: there is none, or no function is in it.
+    AsTheyAre,
+    /// A copy with the host's functions, alive until the call is over.
+    Copied(CopiedOptions),
+    /// One of its functions cannot be given to the client: the method is not
+    /// called and returns 0, the invalid handle.
+    Refused,
+}
+
+/// A method's arguments with the address of the copy among them.
+#[derive(Debug)]
+pub(crate) struct CopiedOptions {
+    pub(crate) args: Vec<u64>,
+    _options: Vec<[u64; net_config::OPTION_WORDS]>,
 }
 
 impl Engine {
@@ -58,6 +79,53 @@ impl Engine {
     /// The callback that host function `n` gets.
     pub(crate) fn net_callback_id(&self, n: usize) -> Option<i32> {
         self.lock().net_functions.get(n).and_then(|f| net_config::callback(f.value))
+    }
+
+    /// The option array among the arguments of `m`. NULL and a count of 0 or less
+    /// are the client's to answer; more than [`net_config::MAX_OPTIONS`], and an
+    /// array the guest cannot read, is a fault before the client is called.
+    pub(crate) fn net_options(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        log: &dyn Fn(&str),
+        m: &Method,
+        args: &[u64],
+    ) -> Result<NetOptions, CallError> {
+        let Some((at, count)) = m.args.iter().enumerate().find_map(|(i, a)| match a {
+            Arg::NetOptions(n) => Some((i, usize::from(*n))),
+            _ => None,
+        }) else {
+            return Ok(NetOptions::AsTheyAre);
+        };
+        let guest = *args.get(at).ok_or(CallError::NotBridged)?;
+        let count = *args.get(count).ok_or(CallError::NotBridged)? as i32;
+        if guest == 0 || count <= 0 {
+            return Ok(NetOptions::AsTheyAre);
+        }
+        if count as u32 > net_config::MAX_OPTIONS {
+            return Err(CallError::Fault);
+        }
+        let mut bytes = vec![0u8; count as usize * net_config::OPTION_SIZE];
+        mem.read(guest, &mut bytes).map_err(|_| CallError::Fault)?;
+        let mut options: Vec<[u64; net_config::OPTION_WORDS]> =
+            bytes.as_chunks::<8>().0.as_chunks().0.iter().map(|o| o.map(u64::from_le_bytes)).collect();
+        let mut copied = false;
+        for [head, data] in &mut options {
+            // The value in the low half, its data type in the high one.
+            let (value, kind) = (*head as i32, (*head >> 32) as i32);
+            if kind == net_config::TYPE_PTR {
+                let Some(f) = self.net_function(host, log, value, *data) else { return Ok(NetOptions::Refused) };
+                *data = f;
+                copied = true;
+            }
+        }
+        if !copied {
+            return Ok(NetOptions::AsTheyAre);
+        }
+        let mut args = args.to_vec();
+        args[at] = options.as_ptr() as u64;
+        Ok(NetOptions::Copied(CopiedOptions { args, _options: options }))
     }
 
     /// Whether `scope` is a sockets interface, logged once: the client takes the

@@ -177,6 +177,9 @@ struct Method {
     pump: Option<&'static str>,
     /// The `social` flag (D1046): the call reaches other people.
     social: bool,
+    /// The guest DLL's function the thunk calls instead of `forward`, for a
+    /// conversion made there (D1053).
+    guest: Option<&'static str>,
 }
 
 /// The classes of the `why=` tags, in the report's order.
@@ -220,6 +223,20 @@ fn conv(word: &str) -> Option<&'static str> {
         "net-debug" => "NetDebug",
         "net-config-set" => "NetConfigSet",
         "net-config-get" => "NetConfigGet",
+        "net-receive" | "net-send" | "net-allocate" => "Forward",
+        "destroys-this" => "Destroy",
+        _ => return None,
+    })
+}
+
+/// The guest DLL's function for a conversion word whose work is done there
+/// (D1053): the host forwards the method, or forgets its object.
+fn guest_conv(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "net-receive" => "receive_messages",
+        "net-send" => "send_messages",
+        "net-allocate" => "allocate_message",
+        "destroys-this" => "destroy_object",
         _ => return None,
     })
 }
@@ -262,6 +279,9 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
         "players-response" => "Response(Responder::Players)".into(),
         "rules-response" => "Response(Responder::Rules)".into(),
         w if w.starts_with("path-out:") => format!("PathOut({})", w["path-out:".len()..].parse::<u8>().ok()?),
+        w if w.starts_with("net-options:") => {
+            format!("NetOptions({})", w["net-options:".len()..].parse::<u8>().ok()?)
+        }
         w => {
             let n = w.strip_prefix("mem-")?.parse::<u8>().ok().filter(|n| (17..=64).contains(n))?;
             format!("Mem({n})")
@@ -308,8 +328,12 @@ fn stack_words(ret: &str, args: &[String]) -> usize {
     stack
 }
 
-/// The `Ret` expression of a return word.
-fn ret(word: &str) -> Option<String> {
+/// The `Ret` expression of a return word; `interfaces` are the ones described
+/// before it.
+fn ret(word: &str, interfaces: &[Iface]) -> Option<String> {
+    if let Some(version) = word.strip_prefix("object:") {
+        return Some(format!("Object({})", interfaces.iter().position(|i| i.version == version)?));
+    }
     Some(match word {
         "void" => "Void".into(),
         "bool" => "Bool".into(),
@@ -384,14 +408,15 @@ fn parse(text: &str) -> Result<Desc> {
                 desc.interfaces.push(Iface { version: version.into(), slots, methods: Vec::new() });
             }
             _ => {
-                let iface = desc.interfaces.last_mut().ok_or_else(|| bad("a slot before any interface"))?;
                 let [slot, name, c, r, rest @ ..] = &words[..] else { return Err(bad("<slot> <Name> <conv> <ret>")) };
+                let ret = ret(r, &desc.interfaces).ok_or_else(|| bad("unknown return kind"))?;
+                let iface = desc.interfaces.last_mut().ok_or_else(|| bad("a slot before any interface"))?;
                 let slot = slot.parse::<u16>().map_err(|_| bad("bad slot"))?;
                 if slot >= iface.slots || iface.methods.last().is_some_and(|m| m.slot >= slot) {
                     return Err(bad("slot out of range or out of order"));
                 }
+                let guest = guest_conv(c);
                 let conv = conv(c).ok_or_else(|| bad("unknown conversion"))?;
-                let ret = ret(r).ok_or_else(|| bad("unknown return kind"))?;
                 let mut linux = slot;
                 let mut args = Vec::new();
                 let mut why = None;
@@ -461,6 +486,33 @@ fn parse(text: &str) -> Result<Desc> {
                 if !net.is_empty() && (args != shape || ret != returns) {
                     return Err(bad(net));
                 }
+                // The messages' conversions (D1053): what the guest DLL's function
+                // finds its arguments by.
+                let shape: Vec<&str> = args.iter().map(String::as_str).collect();
+                let fits = match *c {
+                    "net-receive" => ret == "I32" && matches!(shape[..], ["Ptr", "Int"] | ["Int", "Ptr", "Int"]),
+                    "net-send" => {
+                        ret == "Void" && matches!(shape[..], ["Int", "Ptr", "Ptr"] | ["Int", "Ptr", "Ptr", "Bool"])
+                    }
+                    "net-allocate" => ret == "U64" && shape == ["Int"],
+                    "destroys-this" => ret == "Void" && shape.is_empty(),
+                    _ => true,
+                };
+                if !fits {
+                    return Err(bad("net-receive is i32 [int] ptr int, net-send void int ptr ptr [bool], \
+                                    net-allocate u64 int, destroys-this void"));
+                }
+                if ret.starts_with("Object(") && !matches!(conv, "Forward" | "Unbridged") {
+                    return Err(bad("an object is a forwarded method's return"));
+                }
+                let mut options = args.iter().filter_map(|a| sized(a, "NetOptions("));
+                if let Some(n) = options.next()
+                    && (options.next().is_some()
+                        || args.get(n).map(String::as_str) != Some("Int")
+                        || !matches!(conv, "Forward" | "Unbridged" | "Refuse"))
+                {
+                    return Err(bad("one net-options:<n> in a forwarded method, counted by the int argument <n>"));
+                }
                 let responses = args.iter().filter(|a| a.starts_with("Response(")).count();
                 if responses > 1 || (responses == 1 && !matches!(conv, "Forward" | "Unbridged")) {
                     return Err(bad("one response object, in a forwarded method"));
@@ -481,7 +533,7 @@ fn parse(text: &str) -> Result<Desc> {
                     return Err(bad("host-path is a forwarded method's return"));
                 }
                 let paths = args.iter().filter(|a| *a == "PathIn" || a.starts_with("PathOut(")).count();
-                let plain = !(ret.starts_with("Sret") || ret.starts_with("Interface(") || ret == "F32");
+                let plain = !["Sret", "Interface(", "Object("].iter().any(|r| ret.starts_with(r)) && ret != "F32";
                 if paths > 0 && !(plain && matches!(conv, "Forward" | "Unbridged")) {
                     return Err(bad("a path goes to a forwarded method with a plain return"));
                 }
@@ -511,7 +563,7 @@ fn parse(text: &str) -> Result<Desc> {
                 {
                     return Err(bad("the count of in:<Name>*<n> and out:<Name>*<n> is the int argument <n>"));
                 }
-                if pumped.is_some() && !(conv == "Forward" && ret == "Void" && paths == 0) {
+                if pumped.is_some() && !(conv == "Forward" && ret == "Void" && paths == 0 && guest.is_none()) {
                     return Err(bad("pump goes on a forwarded method that returns void and takes no path"));
                 }
                 if social && conv != "Forward" {
@@ -527,6 +579,7 @@ fn parse(text: &str) -> Result<Desc> {
                     why,
                     pump: pumped,
                     social,
+                    guest,
                 });
             }
         }
@@ -539,10 +592,18 @@ fn parse(text: &str) -> Result<Desc> {
     Ok(desc)
 }
 
-/// The described interface versions, in the file's order (steam-check's
-/// `--bridge`, D1039).
+/// The described interface versions a game asks for by name, in the file's order
+/// (steam-check's `--bridge`, D1039): not the ones only a method's `object:`
+/// return gives (D1053).
 pub fn versions(root: &Path) -> Result<Vec<String>> {
-    Ok(parse(&util::read(&root.join(INPUT))?)?.interfaces.into_iter().map(|i| i.version).collect())
+    Ok(asked_for(parse(&util::read(&root.join(INPUT))?)?))
+}
+
+fn asked_for(d: Desc) -> Vec<String> {
+    let given: Vec<usize> =
+        d.interfaces.iter().flat_map(|i| &i.methods).filter_map(|m| sized(&m.ret, "Object(")).collect();
+    let named = d.interfaces.into_iter().enumerate().filter(|(n, _)| !given.contains(n));
+    named.map(|(_, i)| i.version).collect()
 }
 
 const HEADER: &str = "@generated by `cargo xtask steam-gen` from api/steam/interfaces.txt. Do not edit.";
@@ -687,7 +748,9 @@ fn render_thunks(d: &Desc) -> String {
          #![allow(non_snake_case, clippy::too_many_arguments)]\n\n\
          use steam_abi::client_call;\n\n\
          use crate::{\n    \
-         forward, forward_paths, forward_pump, interface, sret, sret_struct, stub_export, unbridged, unbridged_export,\n\
+         allocate_message, destroy_object, forward, forward_paths, forward_pump, interface, receive_messages, \
+         send_messages, sret,\n    \
+         sret_struct, stub_export, unbridged, unbridged_export,\n\
          };\n\n",
     );
     for (n, i) in d.interfaces.iter().enumerate() {
@@ -722,13 +785,14 @@ fn render_thunks(d: &Desc) -> String {
                         format!(
                             "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    forward_pump({n}, {slot}, this, {kinds}, &[{a}])\n}}"
                         )
-                    } else if m.ret.starts_with("Interface") {
+                    } else if m.ret.starts_with("Interface(") || m.ret.starts_with("Object(") {
                         format!(
                             "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    interface({n}, {slot}, this, &[{a}])\n}}"
                         )
                     } else {
                         // The guest makes a path-in name absolute (D1043).
-                        let with = if m.args.iter().any(|a| a == "PathIn") { "forward_paths" } else { "forward" };
+                        let paths = m.args.iter().any(|a| a == "PathIn");
+                        let with = m.guest.unwrap_or(if paths { "forward_paths" } else { "forward" });
                         format!(
                             "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    {with}({n}, {slot}, this, &[{a}])\n}}"
                         )
@@ -958,6 +1022,84 @@ callback 11 Empty_t
         }
     }
 
+    /// D1053: the messages' conversions, whose work the guest DLL does and which
+    /// are plain forwards for the host; option arrays; an object that no version
+    /// string asks for.
+    #[test]
+    fn networking_messages_and_objects() {
+        let d = parse(
+            "interface Port001 3\n\
+             0 DestroyPort destroys-this void\n\
+             1 Send forward i32 ptr ptr int int social\n\
+             2 Receive net-receive i32 ptr int\n\
+             interface Sockets001 7\n\
+             0 Listen forward u32 ptr int net-options:1\n\
+             1 SendAll net-send void int ptr ptr bool social\n\
+             2 SendOld net-send void int ptr ptr\n\
+             3 Receive net-receive i32 int ptr int\n\
+             4 Allocate net-allocate u64 int\n\
+             5 CreatePort forward object:Port001 int\n\
+             6 Signal refuse u32 ptr int int net-options:2 why=sync-guest-call\n",
+        )
+        .unwrap();
+        let table = render_table(&d);
+        for want in [
+            "name: \"DestroyPort\", conv: Conv::Destroy, ret: Ret::Void, args: &[] }",
+            "name: \"Listen\", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] }",
+            "name: \"SendAll\", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Bool] }",
+            "name: \"Receive\", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] }",
+            "name: \"CreatePort\", conv: Conv::Forward, ret: Ret::Object(0), args: &[Arg::Int] }",
+            "    (0, 1), // Port001::Send\n    (1, 1), // Sockets001::SendAll\n",
+        ] {
+            assert!(table.contains(want), "{want}");
+        }
+        let thunks = render_thunks(&d);
+        for want in [
+            "fn s0_0(this: u64) -> u64 {\n    destroy_object(0, 0, this, &[])\n}",
+            "    receive_messages(0, 2, this, &[a0, a1])",
+            "    forward(1, 0, this, &[a0, a1, a2])",
+            "    send_messages(1, 1, this, &[a0, a1, a2, a3])",
+            "    send_messages(1, 2, this, &[a0, a1, a2])",
+            "    receive_messages(1, 3, this, &[a0, a1, a2])",
+            "    allocate_message(1, 4, this, &[a0])",
+            "    interface(1, 5, this, &[a0])",
+        ] {
+            assert!(thunks.contains(want), "{want}");
+        }
+        assert_eq!(asked_for(d), ["Sockets001"], "a game cannot ask for a port by name");
+        for bad in [
+            "net-receive i32 int ptr",
+            "net-receive u32 ptr int",
+            "net-receive i32 int int ptr int",
+            "net-receive i32 int ptr u16",
+            "net-send void int ptr",
+            "net-send i32 int ptr ptr",
+            "net-send void int ptr ptr int",
+            "net-send void int ptr ptr bool pump",
+            "net-send void int ptr ptr why=planned",
+            "net-allocate u64",
+            "net-allocate i32 int",
+            "destroys-this void int",
+            "destroys-this i32",
+            "destroys-this void social",
+            "destroys-this void pump",
+            "forward object:B int",
+            "forward object: int",
+            "forward object:A path-in",
+            "forward object:A in:S",
+            "refuse object:A int why=planned",
+            "forward u32 net-options",
+            "forward u32 net-options:0",
+            "forward u32 int net-options:2",
+            "forward u32 u16 net-options:0",
+            "forward u32 int net-options:0 net-options:0",
+            "net-config-set bool int int int int net-options:0",
+        ] {
+            assert!(parse(&format!("struct S x:i32\ninterface A 1\n0 X {bad}\n")).is_err(), "{bad}");
+        }
+        assert!(parse("interface A 1\n0 X forward object:B\ninterface B 1").is_err(), "described after its use");
+    }
+
     /// D1044: in the committed description every RunFrame that raises action
     /// events or runs in `SteamAPI_RunCallbacks` pumps, nothing else does, and
     /// no method waits for this conversion.
@@ -969,13 +1111,14 @@ callback 11 Empty_t
                 let want = match i.version.trim_end_matches(|c: char| c.is_ascii_digit()) {
                     "SteamInput" if m.name == "RunFrame" => pump("pump=action-event"),
                     "SteamUtils" if m.name == "RunFrame" => pump("pump"),
+                    "SteamNetworkingSockets" if m.name == "RunCallbacks" => pump("pump=net-callbacks"),
                     _ => None,
                 };
                 assert_eq!(m.pump, want, "{} {}", i.version, m.name);
                 assert_ne!(m.why.as_deref(), Some("needs-c7"), "{} {}", i.version, m.name);
             }
         }
-        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4);
+        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4 + 3);
     }
 
     /// D1046: the flag of the calls that reach other people, in a list of its
@@ -1018,10 +1161,10 @@ callback 11 Empty_t
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
         let tags: BTreeSet<&str> = methods().filter_map(|m| m.why.as_deref()).collect();
-        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "needs-c8", "needs-c9", "windows-answer"]));
+        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "needs-c9", "sync-guest-call", "windows-answer"]));
         let refused: BTreeSet<&str> =
             methods().filter(|m| m.conv == "Refuse").filter_map(|m| m.why.as_deref()).collect();
-        assert!(refused.into_iter().eq(["bridge-objects", "deprecated"]));
+        assert!(refused.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call"]));
     }
 
     /// D1040: the narrow argument and return kinds.

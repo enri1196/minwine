@@ -274,12 +274,12 @@ evidence".
 | SteamGameServer015 | S GoWR, v165, Deadlock | 44: hogwarts flat 1–41 (0 = InitGameServer, no flat export); ls 44: 42, 43 = the deprecated heartbeat pair, no slot 44 (corrected by S0) | S15 |
 | SteamGameServerStats001 | S all modern | 10: hogwarts flat; ls 10 (corrected by S0) | S15 |
 | SteamMatchGameSearch001 | S GoW 2018, TLOU, Clair, GoWR | 14: gowr flat; ls 14 (corrected by S0) | S17 |
-| SteamNetworkingSockets011 | S GoW 2018 | 45: gow2018 flat (0–44), and probably +d at 45 [inf]; **not in lsteamclient 11.0** (corrected by S0) | S14 |
-| SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | 48: gowr / deadlock flat (47) +d; ls 48 (corrected by S0) | S14 |
-| SteamNetworkingSockets013 | S v165 | 48: hogwarts flat (47) +d; ls 48 (corrected by S0) | S14 |
-| SteamNetworkingMessages002 | S all modern | 6: flat; ls 6 (corrected by S0) | S14 |
+| SteamNetworkingSockets011 | S GoW 2018 | 46: gow2018 flat (0–44), and CreateFakeUDPPort at 45 in both clients (corrected by S14); **not in lsteamclient 11.0** | S14 (D1053) |
+| SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | 47: gowr / deadlock flat; ls 48, its last not the clients' (corrected by S14) | S14 (D1053) |
+| SteamNetworkingSockets013 | S v165 | 47: hogwarts flat; ls 48, its last not the clients' (corrected by S14) | S14 (D1053) |
+| SteamNetworkingMessages002 | S all modern | 6: flat; ls 6 (corrected by S0) | S14 (D1053) |
 | SteamNetworkingUtils004 | S all modern | hogwarts flat 0–24 (slot 7 and 14 resolved twice, 16 is `SetConfigValue` reached by inline wrappers); ls 26: 25 +d (corrected by S0) | S13 (D1052) |
-| SteamNetworkingFakeUDPPort001 (no version string in the API: returned by `CreateFakeUDPPort`) | S all modern but GoW 2018 (corrected by S0) | 4: flat; ls 4 (corrected by S0) | S14 |
+| SteamNetworkingFakeUDPPort001 (no version string in the API: returned by `CreateFakeUDPPort`) | S all modern but GoW 2018 (corrected by S0) | 4: flat; ls 4 (corrected by S0) | S14 (D1053) |
 | SteamParties002 | S all modern | 12: flat; ls 12 (corrected by S0) | S17 |
 | STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | 7 gow2018 / 8 gowr / 15 deadlock / 20 hogwarts; ls the same (corrected by S0) | S17 |
 | STEAMTIMELINE_INTERFACE_V001 / V004 | S GoWR / v165, Deadlock | 4 gowr / 18 hogwarts; ls the same (corrected by S0) | S9 |
@@ -718,6 +718,11 @@ threading, tests. All host code stays in `crates/steam`, `crates/steam-sys`,
   records; generator refuses `fnptr` except in these kinds.
 
 ### C8. Networking messages (`SteamNetworkingMessage_t`)
+
+**As built (D1053):** no wrapper. The struct has the same offsets on both sides, so
+the game gets the client's own message with the guest DLL's two functions in it, and
+there is no table and no bound. The game's own data is copied at the send, and its
+free function runs then. What follows is the plan as it was.
 
 The hard case: a received message carries **System V function pointers**
 (`m_pfnFreeData`, `m_pfnRelease`) that the game calls directly through the
@@ -1197,6 +1202,10 @@ would destroy objects the bridge holds). The probe makes none of these calls.
   sessions; callbacks 1251, 1252.
 - Verify: probe `sockets.pair`, `sockets.send-receive`,
   `sockets.status-callback` (loopback only: no relay, no account write).
+- Done (D1053): all but the two custom signaling methods of each version. The
+  probe has six `sockets.*` lines, and does not ask for Messages002, whose
+  first use starts the relay network. No live run reached a fake UDP port,
+  `ISteamNetworkingMessages`, P2P or a hosted server.
 
 ### S15. The game-server interfaces — D1054
 
@@ -1341,8 +1350,8 @@ Each with options and a recommendation. Until answered, the slots stay
   41 exports (7 bridge, 6 stub, 28 unbridged); 44 callback layouts.
 - Absent from the file but in shipped binaries here: **27** versions (one of
   them, SteamInput007, asked by two games) and one response object;
-  **933** more slots (corrected by S0; the estimate was ≈ 820), or 934 if
-  SteamNetworkingSockets011 has a destructor slot [inf].
+  **933** more slots (corrected by S0; the estimate was ≈ 820), and one more
+  that S14 found: SteamNetworkingSockets011's 46th, CreateFakeUDPPort.
 - Asked by games and still missing [obs]: SteamInput007 (W3, Hogwarts);
   SteamUtils010 slot 13 (Clair); SteamUser023 slot 21 (W3); SteamUtils011
   slot 0 (W3); SteamFriends015 slot 43 (NieR); layouts 154, 168.

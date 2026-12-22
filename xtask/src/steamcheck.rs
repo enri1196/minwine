@@ -17,7 +17,8 @@
 //! `cargo xtask steam-check --bridge` (D1039) runs `m11_steam_bridge.exe`
 //! instead, against the same client and skipped for the same reasons. It uses
 //! no `steam_api64.dll`: the program loads the bridge itself, asks it for
-//! every interface version `api/steam/interfaces.txt` describes, and makes
+//! every interface version `api/steam/interfaces.txt` describes but
+//! [`NOT_ASKED`]'s, and makes
 //! the calls of [`BRIDGE_CHECKS`]. `--only <name>...` behind it (D1050) makes
 //! only the calls named, for work on one of them: a name, or the start of some
 //! and `*`; no version is asked for then.
@@ -71,7 +72,7 @@ const EXPECTED: [&str; 24] = [
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 49] = [
+const BRIDGE_CHECKS: [&str; 55] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -154,12 +155,27 @@ const BRIDGE_CHECKS: [&str; 49] = [
     "netutils.identities: round-trip",
     "netutils.config: read-and-put-back",
     "netutils.functions: the-programs-own",
+    // D1053: messages between two connections of the program itself, in the
+    // client's buffers or over 127.0.0.1: nothing leaves the computer, and the
+    // first, the fifth and the last line show that no relay and no certificate
+    // was asked for.
+    "sockets.pair: both-ways",
+    "sockets.own-buffers: freed-once",
+    "sockets.poll-group: from-both-ends",
+    "sockets.status: in-the-structs",
+    "sockets.options: functions-run",
+    "sockets.callback: windows-layout",
     "netutils.relay-status: not-started",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with
 /// the run that showed it: a game asking for one gets NULL too.
 const CLIENT_NULL: [&str; 0] = [];
+
+/// Described versions the probe does not ask for, because the client does more
+/// than answer. It makes a P2P listen socket for its messages interface, which
+/// starts its access to Valve's relays (D1053).
+const NOT_ASKED: [&str; 1] = ["SteamNetworkingMessages002"];
 
 /// How long one run may take.
 const TIMEOUT: Duration = Duration::from_secs(90);
@@ -206,7 +222,14 @@ fn way(version: &str) -> &'static str {
     if version.starts_with("SteamClient") { "client" } else { "generic" }
 }
 
-/// The probe's `versions.txt`: every described version, in the file's order.
+/// The described versions the probe asks for: all but [`NOT_ASKED`].
+fn asked_versions(root: &Path) -> Result<Vec<String>> {
+    let mut versions = crate::steamgen::versions(root)?;
+    versions.retain(|v| !NOT_ASKED.contains(&v.as_str()));
+    Ok(versions)
+}
+
+/// The probe's `versions.txt`: each of `versions`, in the file's order.
 fn versions_file(versions: &[String]) -> String {
     versions.iter().map(|v| format!("{} {v}\n", way(v))).collect()
 }
@@ -261,7 +284,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         return skip("the Steam client is in another network namespace");
     }
     if bridge {
-        let versions = crate::steamgen::versions(root)?;
+        let versions = asked_versions(root)?;
         build(root)?;
         let (app, exe) = app_folder(root, "bridge", "m11_steam_bridge.exe")?;
         util::write(&app.join("versions.txt"), &versions_file(&versions))?;
@@ -400,11 +423,17 @@ mod tests {
         assert!(!verdict("a.b: some\nshutdown: done\nmore\n"), "a line too many");
     }
 
-    /// D1039: every described version is asked for, and wanted, once.
+    /// D1039: every described version is asked for, and wanted, once, but the ones
+    /// that are not to be asked for (D1053).
     #[test]
     fn the_bridge_probe_asks_for_every_described_version() {
-        let versions = crate::steamgen::versions(&util::root()).unwrap();
+        let described = crate::steamgen::versions(&util::root()).unwrap();
+        let versions = asked_versions(&util::root()).unwrap();
         assert!(versions.iter().any(|v| v == "SteamInput007"));
+        for v in NOT_ASKED {
+            assert!(described.iter().any(|d| d == v), "{v} is not described");
+        }
+        assert_eq!(versions.len(), described.len() - NOT_ASKED.len());
         let asked = versions_file(&versions);
         let expected = bridge_expected(&versions);
         assert_eq!(asked.lines().count(), versions.len());

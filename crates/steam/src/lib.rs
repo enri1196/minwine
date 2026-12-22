@@ -17,7 +17,8 @@
 //!   action events, D1044, and the networking functions, D1052) a guest
 //!   thread runs, in `pumps`' limits.
 //! - `netconfig` (D1052): the functions a game sets as networking config
-//!   values, swapped for host ones and back.
+//!   values or in a connection's options (D1053), swapped for host ones and
+//!   back.
 //! - `paths` (D1043): file names converted both ways, through the
 //!   runtime's `PathMap`.
 //! - `structs` (D1045): the structs a method's arguments point to, given to the
@@ -49,9 +50,10 @@ use std::sync::{Mutex, MutexGuard};
 use nt_types::abi::Plain;
 use runtime::extension::PathMap;
 
+use netconfig::NetOptions;
 use steam_abi::{
     self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, Field, Layout, MAX_VERSION, Method,
-    Responder, Ret, Returns, Role, SysvArgs, client_call, object, op,
+    Responder, Ret, Returns, Role, SysvArgs, client_call, net_message, object, op,
 };
 pub use steam_sys::{Callee, Dropped, QueuedCall};
 
@@ -111,6 +113,11 @@ pub trait Host {
     /// Networking callback function `n` for the client, which passes it a
     /// struct of `size` bytes; `None` when there is no `n`th (D1052).
     fn net_callback_fn(&self, n: usize, size: u16) -> Option<u64>;
+    /// Call the client's `function` for a networking message (D1053).
+    fn message_function(&self, function: u64, message: u64);
+    /// A buffer of `size` bytes for a message's data and the host function that
+    /// frees it; `None` when there is no memory (D1053).
+    fn message_buffer(&self, size: usize) -> Option<(u64, u64)>;
     /// The oldest call the client made for the guest that this thread may
     /// run, of the kinds asked for ([`client_call::of`], 0 for every kind),
     /// and how many were dropped since, by kind (D1044).
@@ -193,7 +200,8 @@ const MAX_OBJECTS: usize = 4096;
 struct State {
     /// `Some(Ok)` once loaded, `Some(Err)` once loading failed.
     loaded: Option<Result<Option<u32>, String>>,
-    /// Client objects by number: address and interface.
+    /// Client objects by number: address and interface. The address of one the
+    /// game destroyed is 0, and its number is the next new object's (D1053).
     objects: Vec<(u64, u16)>,
     /// What was reported already (once per process).
     reported: BTreeSet<String>,
@@ -369,7 +377,14 @@ fn linux_args(mem: &dyn Memory, m: &Method, args: &[u64], responder: u64) -> Res
     let (mut regs, mut floats, mut stack) = (Vec::new(), Vec::new(), Vec::new());
     for (&a, kind) in args.iter().zip(m.args) {
         let v = match *kind {
-            Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::PathIn | Arg::PathOut(_) | Arg::Struct { .. } => a,
+            Arg::Int
+            | Arg::Ptr
+            | Arg::Str
+            | Arg::FnPtr
+            | Arg::PathIn
+            | Arg::PathOut(_)
+            | Arg::Struct { .. }
+            | Arg::NetOptions(_) => a,
             Arg::Bool => u64::from(a & 0xff != 0),
             Arg::U8 => a & 0xff,
             Arg::U16 => a & 0xffff,
@@ -442,7 +457,7 @@ fn masked(ret: Ret, rax: u64) -> u64 {
         Ret::U16 => rax & 0xffff,
         Ret::I16 => u64::from(i32::from(rax as i16) as u32),
         Ret::I32 | Ret::U32 | Ret::F32 => u64::from(rax as u32),
-        Ret::U64 | Ret::SretU64 | Ret::Interface(_) | Ret::HostPath => rax,
+        Ret::U64 | Ret::SretU64 | Ret::Interface(_) | Ret::Object(_) | Ret::HostPath => rax,
         Ret::Sret(_) => 0,
     }
 }
@@ -477,6 +492,10 @@ impl Engine {
         if let Some(n) = st.objects.iter().position(|&o| o == (address, interface)) {
             return Some(n as u32);
         }
+        if let Some(n) = st.objects.iter().position(|o| o.0 == 0) {
+            st.objects[n] = (address, interface);
+            return Some(n as u32);
+        }
         if st.objects.len() >= MAX_OBJECTS {
             return None;
         }
@@ -484,12 +503,22 @@ impl Engine {
         Some(st.objects.len() as u32 - 1)
     }
 
+    /// Forget the object `encoded` names, which the client is about to destroy
+    /// (D1053): its address, to one caller only.
+    fn forget(&self, encoded: u64) -> Result<u64, CallError> {
+        let (interface, number) = object::decode(encoded).ok_or(CallError::UnknownObject)?;
+        match self.lock().objects.get_mut(number as usize) {
+            Some(o) if o.0 != 0 && o.1 == interface => Ok(std::mem::take(o).0),
+            _ => Err(CallError::UnknownObject),
+        }
+    }
+
     /// The object `encoded` names: its address and interface.
     fn object(&self, encoded: u64) -> Result<(u64, u16), CallError> {
         let (interface, number) = object::decode(encoded).ok_or(CallError::UnknownObject)?;
         let st = self.lock();
         match st.objects.get(number as usize) {
-            Some(&(address, i)) if i == interface => Ok((address, i)),
+            Some(&(address, i)) if i == interface && address != 0 => Ok((address, i)),
             _ => Err(CallError::UnknownObject),
         }
     }
@@ -532,6 +561,17 @@ impl Engine {
         operation: u64,
         block: &[u64; BLOCK_SLOTS],
     ) -> Result<u64, CallError> {
+        // A networked game releases thousands of messages a second, and a function
+        // of the client's for one touches nothing the rest is about: no lock, no
+        // look at the environment (D1053).
+        if operation == op::MESSAGE_FUNCTION {
+            let (function, message) = (block[0], block[1]);
+            if function == 0 || message == 0 {
+                return Err(CallError::Fault);
+            }
+            host.message_function(function, message);
+            return Ok(0);
+        }
         let r = self.dispatch(host, mem, paths, log, operation, block);
         // The client may have changed the host environment during the call
         // (D804): put it back before anything else reads it. The names not
@@ -595,6 +635,16 @@ impl Engine {
             }
             op::NEXT_CLIENT_CALL => self.next_client_call(host, mem, log, &block[..4]),
             op::CLIENT => client(host, mem, block[0], block[1]),
+            op::MESSAGE_BUFFER => {
+                if !(1..=net_message::MAX_SEND).contains(&block[0]) {
+                    return Err(CallError::Fault);
+                }
+                // Written first, so that a bad address leaves no buffer behind.
+                mem.write(block[1], &[0; 8]).map_err(|_| CallError::Fault)?;
+                let Some((buffer, free)) = host.message_buffer(block[0] as usize) else { return Ok(0) };
+                mem.write(block[1], &free.to_le_bytes()).map_err(|_| CallError::Fault)?;
+                Ok(buffer)
+            }
             _ => Err(CallError::NotBridged),
         }
     }
@@ -676,6 +726,10 @@ impl Engine {
                 host.call(m.name, address, m.linux, &[args[0], f]);
                 Ok(0)
             }
+            Conv::Destroy => {
+                host.call(m.name, self.forget(block[0])?, m.linux, args);
+                Ok(0)
+            }
             Conv::NetConfigSet => self.net_config_set(host, mem, log, m, address, args),
             Conv::NetConfigGet => self.net_config_get(host, mem, log, m, address, args),
             Conv::ReleaseRequest | Conv::CancelQuery => {
@@ -725,6 +779,13 @@ impl Engine {
                 // Its structs, alive until then too.
                 let structs = structs::ClientStructs::read(mem, m, args)?;
                 let args = structs.as_ref().map_or(args, |s| &s.args[..]);
+                // Its networking options with the host's functions, too (D1053).
+                let options = match self.net_options(host, mem, log, m, args)? {
+                    NetOptions::AsTheyAre => None,
+                    NetOptions::Copied(o) => Some(o),
+                    NetOptions::Refused => return Ok(0),
+                };
+                let args = options.as_ref().map_or(args, |o| &o.args[..]);
                 let Some((id, host_object)) = self.responder(host, log, m, args, version) else { return Ok(0) };
                 let linux = match linux_args(mem, m, args, host_object) {
                     Ok(l) => l,
@@ -746,6 +807,10 @@ impl Engine {
                 if let Ret::Interface(n) = m.ret {
                     let wanted = read_cstr(mem, args[usize::from(n)])?;
                     let Some(i) = self.bridged(log, &wanted) else { return Ok(0) };
+                    let address = linux.call(host, m, address, Returns::Rax) as u64;
+                    return Ok(self.wrap(log, address, i));
+                }
+                if let Ret::Object(i) = m.ret {
                     let address = linux.call(host, m, address, Returns::Rax) as u64;
                     return Ok(self.wrap(log, address, i));
                 }

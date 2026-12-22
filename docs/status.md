@@ -1219,6 +1219,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The Steam bridge carries ISteamNetworkingUtils 004: ping locations, relay status,
   timestamps, addresses and identities as text, and the networking options with a
   game's own callback functions and debug output (M11, D1052).
+- The Steam bridge carries ISteamNetworkingSockets 011, 012 and 013,
+  ISteamNetworkingMessages 002 and fake UDP ports: listen sockets, connections by
+  address and by Steam ID, lanes, poll groups and relayed traffic, with the client's
+  own messages and no copy of what is received. A game's own signaling for a
+  peer-to-peer connection is not carried (M11, D1053).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

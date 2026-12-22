@@ -477,7 +477,7 @@ by a `u32` id. The runtime knows no extension by name.
   (`STATUS_NOT_IMPLEMENTED`), and its number is never reused.
 - **The Steam extension** (id 1, `crates/steam`, enabled only by
   `--steam`) takes a 128-byte block of 16 slots. Its operations and their
-  slots are `steam_abi::op`'s (D787, D788). Operation 10, `CLIENT`, is the
+  slots are `steam_abi::op`'s (D787, D788, D1053). Operation 10, `CLIENT`, is the
   `steam.exe` helper's: slot 0 a buffer of UTF-16 units, slot 1 its
   length. The result is 1 with the client DLL's Windows path written there,
   NUL-terminated, or 0 when no Linux Steam client runs.
@@ -6186,8 +6186,9 @@ that function. Everything else takes syscall 159 as above.
     the host's in its place; NULL clears both. Each event is queued for
     `NEXT_CLIENT_CALL`. After a method the description marks `pump` the thunk
     drains that queue: `ISteamUtils::RunFrame` every kind,
-    `ISteamInput::RunFrame` only the action events, and a method marked
-    `pump=net-callbacks` kinds 4 and 5 (D1052; no method has it yet).
+    `ISteamInput::RunFrame` only the action events, and
+    `ISteamNetworkingSockets::RunCallbacks`, marked `pump=net-callbacks`, kinds 4
+    and 5 (D1052, D1053).
     `NetDebug` (D1052, `ISteamNetworkingUtils::SetDebugOutputFunction`) does the
     same with its second argument, one function per process. `NetConfigSet` and
     `NetConfigGet` (D1052, `SetConfigValue` and `GetConfigValue`) forward, but a
@@ -6198,6 +6199,24 @@ that function. Everything else takes syscall 159 as above.
     outside `steam_abi::net_config::callback`, past the 256 and for scope 2 (a
     sockets interface). `GetConfigValue` returns -2 for scope 2. Data that
     cannot be read or written is `STATUS_ACCESS_VIOLATION`.
+    A `NetOptions(n)` argument (D1053) is an array of `SteamNetworkingConfigValue_t`,
+    as many as argument `n` (i32) says: 16 bytes each, the value (i32), its type
+    (i32) and 8 bytes of data. With a function (type 5) in it the client gets a copy
+    with host functions, by the rules above; a function it may not have makes the
+    method answer 0 uncalled. Otherwise the client gets the guest's pointer. More
+    than 1024 options, or an array that cannot be read, is
+    `STATUS_ACCESS_VIOLATION` without a call.
+    An `Object(i)` return (D1053) is an object of interface `i`, which has no
+    version string of its own: `CreateFakeUDPPort`'s. `Destroy`
+    (`DestroyFakeUDPPort`) forgets the object, then calls the client: the object is
+    `STATUS_INVALID_HANDLE` from then on, and its number is given out again.
+    Networking messages (D1053) are the client's own, at the client's address.
+    `SteamNetworkingMessage_t` has the same offsets on both sides. While the game
+    has one, `m_pfnFreeData` (0xB0, unless NULL) and `m_pfnRelease` (0xB8) are
+    functions of the guest DLL, `void (SteamNetworkingMessage_t *)`; the host
+    methods read and write the client's. The thunks of the receive methods, of
+    `SendMessages` and of `AllocateMessage` exchange them, and call the host with
+    arrays of their own of at most 64 messages to receive and 16 to send.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
@@ -6278,6 +6297,15 @@ that function. Everything else takes syscall 159 as above.
     a callback and again after.
   - `CLIENT` (10, D837): the `steam.exe` helper's question ("Host
     extensions" above). The library is not loaded for it.
+  - `MESSAGE_FUNCTION` (11, D1053): slot 0 a host function that a message came
+    with, or that `MESSAGE_BUFFER` gave, slot 1 the message. The function is called
+    with the message; the result is 0. Either slot 0 is `STATUS_ACCESS_VIOLATION`.
+    Nothing else happens in this call: it may come from any thread at any time.
+  - `MESSAGE_BUFFER` (12, D1053): slot 0 a size from 1 to 524288, slot 1 the
+    address of a `u64`. The result is a zeroed host buffer of that size for a
+    message's `m_pData`, with the function for its `m_pfnFreeData` written at slot
+    1, or 0 without memory. Another size, or an address that cannot be written, is
+    `STATUS_ACCESS_VIOLATION`.
   - Pointers passed to the client unread are not checked: a bad one faults
     in host code and ends the process after a line naming the library and
     the method (`sys::signals::in_host_call`; D787, D761's exception to

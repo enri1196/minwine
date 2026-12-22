@@ -1295,6 +1295,56 @@ same on both sides, 1252 too.
 **The live client** (app 480): the status is 272 zero bytes with the answer 0, before and
 after two seconds of callbacks, while the other `netutils.*` checks had run.
 
+### ISteamNetworkingSockets and messages (slice S14, D1053)
+
+Read on 2026-12-22 in the code of the Linux `steamclient.so` (`e02b6ee230fa34ac`) and of
+Windows' `steamclient64.dll` (`2c61298adc6d354c`), and in Proton 11.0's `lsteamclient.so`
+for behaviour only.
+
+**Slots.** 46 in `SteamNetworkingSockets011`, 47 in 012 and 013, 6 in
+`SteamNetworkingMessages002`, 4 in the fake UDP port. No vtable has a destructor. Both
+clients have the same methods at the same slots, without overloads. `lsteamclient`'s 48th
+slot for 012 and 013 is its own. In 011 slot 45 is `CreateFakeUDPPort`; God of War 2018's
+DLL has no flat export for it.
+
+**The message.** Both clients use the same offsets: `m_pData` 0, `m_cbSize` 8, `m_conn` 12,
+`m_identityPeer` 16, `m_nConnUserData` 0x98, `m_usecTimeReceived` 0xA0, `m_nMessageNumber`
+0xA8, `m_pfnFreeData` 0xB0, `m_pfnRelease` 0xB8, `m_nChannel` 0xC0, `m_nFlags` 0xC4,
+`m_nUserData` 0xC8, `m_idxLane` 0xD0. The object is 0x108 bytes on Linux; the members of
+its lists begin at 0xD8. So the 216 bytes of Windows' struct lie in the object and hold
+nothing else.
+
+- One release function is used for all messages, and two free the data: the one of
+  `AllocateMessage` and one on the path of `ISteamNetworkingMessages`. The first frees
+  `m_pData` and leaves the pointer.
+- `AllocateMessage` gives a negative size to its allocator, answers NULL without memory, and
+  leaves `m_nUserData` as it is.
+- `SendMessages` takes stack space for the whole count. It answers -8 for NULL and for a
+  message without a connection, and for one longer than the limit by `m_cbSize` alone,
+  before it looks at the data. With the last argument false it sets the entries of sent
+  messages to NULL and leaves the others; otherwise it releases those itself.
+
+**Structs.** The same offsets and sizes on both sides: the real-time status (120 bytes, 64
+for a lane; confirmed live with guard bytes), a relay ticket (2984 bytes), a hosted server's
+address (132), a game coordinator login. A count of lanes below 0 or above the connection's
+answers 8.
+
+**Without authentication.** A listen socket by address asks for a certificate unless
+config value 23, `IP_AllowWithoutAuth`, is 2. A connection is asked the same.
+
+**Custom signaling.** `ConnectP2PCustomSignaling` stores the signaling object in the
+connection it makes. Connections are worked on by the client's own thread. That this thread
+calls the object is inferred.
+
+**Asking for the messages interface.** The client makes the object when it is first asked for.
+That makes a P2P listen socket on virtual port 0x7FFFFFFF at once. In a full run of the
+probe, which asked for every described version, the relay network's status was no longer 0 at
+the end. Asked for all of them but `SteamNetworkingMessages002`, the client left it at 0.
+
+**The live client** (app 480): `GetAuthenticationStatus` answers 1 (never tried) and
+`GetRelayNetworkStatus` 0, before and after every `sockets.*` check. `ss` showed UDP sockets
+of the process on 127.0.0.1 only. The 1221 callback of a closed pair has 704 bytes.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

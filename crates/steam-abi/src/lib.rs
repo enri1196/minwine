@@ -13,6 +13,7 @@
 
 #![no_std]
 
+pub mod net_message;
 #[rustfmt::skip]
 mod table;
 
@@ -95,8 +96,17 @@ pub mod op {
     /// there, NUL-terminated (`CLIENT_DIR\CLIENT_DLL`),
     /// or 0 when no client runs (nothing written).
     pub const CLIENT: u64 = 10;
+    /// Call a function of the client's for a networking message (D1053): slot 0
+    /// the function, a `void (*)(SteamNetworkingMessage_t *)` the message came
+    /// with or [`MESSAGE_BUFFER`] gave, slot 1 the message. The result is 0.
+    pub const MESSAGE_FUNCTION: u64 = 11;
+    /// A host buffer for a networking message's data (D1053): slot 0 its size,
+    /// 1 to [`super::net_message::MAX_SEND`], slot 1 a guest `u64` that gets the
+    /// host function which frees it, for the message's `m_pfnFreeData`. The
+    /// result is its address, 0 when there is no memory.
+    pub const MESSAGE_BUFFER: u64 = 12;
     /// One past the last operation.
-    pub const COUNT: u64 = 11;
+    pub const COUNT: u64 = 13;
 }
 
 /// A queued client-to-guest call as [`op::NEXT_CLIENT_CALL`] writes it
@@ -165,6 +175,13 @@ pub mod net_config {
     pub const SCOPE_SOCKETS: i32 = 2;
     /// `k_ESteamNetworkingConfig_Ptr`: the data type of a function's value.
     pub const TYPE_PTR: i32 = 5;
+    /// The size of a `SteamNetworkingConfigValue_t` in words, the same on both
+    /// sides: the value (i32) and its data type (i32), then the data: an i32, an
+    /// i64, a float, or a pointer to a text or a function.
+    pub const OPTION_WORDS: usize = 2;
+    pub const OPTION_SIZE: usize = 8 * OPTION_WORDS;
+    /// The most options one call takes; the client has fewer than 100 values.
+    pub const MAX_OPTIONS: u32 = 1024;
     /// `k_ESteamNetworkingGetConfigValue_BadScopeObj`.
     pub const BAD_SCOPE_OBJ: i32 = -2;
     /// `k_ESteamNetworkingGetConfigValue_OK` and `_OKInherited`: the value was
@@ -348,6 +365,9 @@ pub enum Conv {
     /// pOutDataType, pResult, cbResult)` (D1052): forwarded; a function comes
     /// back as the guest's own.
     NetConfigGet,
+    /// `ISteamNetworkingFakeUDPPort::DestroyFakeUDPPort()` (D1053): forwarded,
+    /// and the object is gone on both sides before the client is called.
+    Destroy,
 }
 
 /// A method's return kind.
@@ -367,6 +387,9 @@ pub enum Ret {
     U64,
     /// An interface pointer whose version string is argument `n`.
     Interface(u8),
+    /// A pointer to an object of interface `n` of [`INTERFACES`], which no
+    /// version string asks for (D1053).
+    Object(u16),
     /// An 8-byte class: through a hidden pointer after `this` on Windows,
     /// in `rax` on Linux.
     SretU64,
@@ -444,6 +467,12 @@ pub enum Arg {
     /// guest gets back what the client changed there, whatever the method
     /// returned (D1049). NULL stays NULL.
     Struct { layout: u8, count: Option<u8>, out: bool },
+    /// The networking options a connection or listen socket starts with: as
+    /// many `SteamNetworkingConfigValue_t` ([`net_config::OPTION_SIZE`]) as
+    /// argument `n` says (D1053). An array with a function in it goes to the
+    /// client as a host copy, in which each is as `SetConfigValue` gives it;
+    /// any other as it is. The guest's array is never written.
+    NetOptions(u8),
 }
 
 /// The most structs behind one [`Arg::Struct`] with a count.
@@ -1422,7 +1451,7 @@ mod tests {
         let named = |v: &str, name: &str| interface(i(v)).unwrap().methods.iter().find(|m| m.name == name).copied();
         for f in INTERFACES {
             for m in f.methods {
-                let waits = matches!(m.name, "IsRunningUnderProton" | "ServerFriends" | "AllocateMessage");
+                let waits = matches!(m.name, "IsRunningUnderProton" | "ServerFriends");
                 assert_eq!(m.conv == Conv::Unbridged, waits, "{} {}", f.version, m.name);
             }
         }
@@ -1549,6 +1578,26 @@ mod tests {
                     "SetUserPublishedFileAction",
                 ],
             ),
+            // D1053: a connection's other end is somebody's program.
+            (
+                "SteamNetworkingSockets",
+                &[
+                    "ConnectByIPAddress",
+                    "ConnectP2P",
+                    "AcceptConnection",
+                    "CloseConnection",
+                    "CloseListenSocket",
+                    "SendMessageToConnection",
+                    "SendMessages",
+                    "FlushMessagesOnConnection",
+                    "ConnectToHostedDedicatedServer",
+                ],
+            ),
+            (
+                "SteamNetworkingMessages",
+                &["SendMessageToUser", "AcceptSessionWithUser", "CloseSessionWithUser", "CloseChannelWithUser"],
+            ),
+            ("SteamNetworkingFakeUDPPort", &["SendMessageToFakeIP"]),
             ("Steam", &[]),
             ("STEAM", &[]),
         ] {
@@ -1561,6 +1610,9 @@ mod tests {
                 "STEAMINVENTORY_",
                 "STEAMUGC_",
                 "STEAMREMOTESTORAGE_",
+                "SteamNetworkingSockets",
+                "SteamNetworkingMessages",
+                "SteamNetworkingFakeUDPPort",
             ];
             for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
@@ -2029,7 +2081,9 @@ mod tests {
         const S: Arg = Arg::Str;
         const F: Arg = Arg::PathIn;
         const B: Arg = Arg::Bool;
+        // The two of a signaling object wait for the game's answer (D1053).
         let refused = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::Refuse);
+        let refused = refused.filter(|m| !m.name.contains("P2PCustomSignal"));
         assert_eq!(refused.clone().count(), 17);
         for m in refused {
             // Deprecated by Valve; the last would destroy objects the bridge holds.
@@ -2108,7 +2162,6 @@ mod tests {
         for m in i.methods {
             assert_eq!(m.linux, m.slot, "{}", m.name);
             let conv = match m.name {
-                "AllocateMessage" => Conv::Unbridged,
                 "SetDebugOutputFunction" => Conv::NetDebug,
                 "SetConfigValue" => Conv::NetConfigSet,
                 "GetConfigValue" => Conv::NetConfigGet,
@@ -2146,6 +2199,58 @@ mod tests {
         assert_eq!((info.windows_size, info.same_layout()), (696, true));
         let offsets = [0, 4, 8, 136, 144, 148, 164, 166, 168, 172, 176, 180, 184, 312, 440];
         assert!(info.fields.iter().map(|f| f.windows).eq(offsets));
+    }
+
+    /// D1053: every slot of the three sockets versions, of the messages and of the
+    /// fake UDP port, and what differs between them.
+    #[test]
+    fn the_interfaces_of_d1053() {
+        let index = |v: &str| interface_index(v.as_bytes()).unwrap();
+        let port = index("SteamNetworkingFakeUDPPort001");
+        let rows = [
+            ("SteamNetworkingSockets011", 46, 2),
+            ("SteamNetworkingSockets012", 47, 2),
+            ("SteamNetworkingSockets013", 47, 2),
+            ("SteamNetworkingMessages002", 6, 0),
+            ("SteamNetworkingFakeUDPPort001", 4, 0),
+        ];
+        for (version, slots, refused) in rows {
+            let i = interface(index(version)).unwrap();
+            assert_eq!((i.slots, i.methods.len()), (slots, usize::from(slots)), "{version}: every slot named");
+            assert!(i.methods.iter().all(|m| m.linux == m.slot), "{version}: the same order");
+            assert_eq!(i.methods.iter().filter(|m| m.conv == Conv::Refuse).count(), refused, "{version}");
+            assert!(i.methods.iter().all(|m| m.conv != Conv::Unbridged), "{version}");
+        }
+        let names = |v: &str| interface(index(v)).unwrap().methods.iter().map(|m| (m.name, m.args, m.ret));
+        // 012 gave a connection lanes; 013 gave SendMessages an argument.
+        let changed = ["GetQuickConnectionStatus", "GetConnectionRealTimeStatus", "ConfigureConnectionLanes"];
+        let same = |v: &'static str| names(v).filter(move |m| !changed.contains(&m.0));
+        assert!(same("SteamNetworkingSockets011").eq(same("SteamNetworkingSockets012")));
+        let both = || names("SteamNetworkingSockets012").zip(names("SteamNetworkingSockets013"));
+        for (old, new) in both().filter(|(a, b)| a != b) {
+            assert_eq!((old.0, old.1.len(), new.1.len()), ("SendMessages", 3, 4));
+            assert_eq!(new.1[3], Arg::Bool);
+        }
+        assert_eq!(both().filter(|(a, b)| a != b).count(), 1);
+
+        let sockets = index("SteamNetworkingSockets013");
+        let at = |slot| method(sockets, slot).unwrap();
+        assert_eq!(at(3).args, &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)]);
+        assert_eq!((at(46).name, at(46).ret), ("CreateFakeUDPPort", Ret::Object(port)));
+        assert_eq!(method(port, 0).unwrap().conv, Conv::Destroy);
+        for i in INTERFACES {
+            for m in i.methods {
+                for a in m.args {
+                    if let Arg::NetOptions(n) = a {
+                        assert_eq!(m.args[usize::from(*n)], Arg::Int, "{}: the count", m.name);
+                    }
+                }
+            }
+        }
+        // One call each, the struct in the Windows layout before the game sees it.
+        assert_eq!((op::MESSAGE_FUNCTION, op::MESSAGE_BUFFER, op::COUNT), (11, 12, 13));
+        assert_eq!(net_message::WORDS * 8, 216);
+        assert_eq!(net_config::OPTION_SIZE, 8 * net_config::OPTION_WORDS);
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

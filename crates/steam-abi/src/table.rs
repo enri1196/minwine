@@ -2178,7 +2178,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 37, linux: 37, name: "InspectItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
     ] },
     Interface { version: "SteamNetworkingUtils004", slots: 26, methods: &[
-        Method { slot: 0, linux: 0, name: "AllocateMessage", conv: Conv::Unbridged, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 0, linux: 0, name: "AllocateMessage", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
         Method { slot: 1, linux: 1, name: "GetRelayNetworkStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
         Method { slot: 2, linux: 2, name: "GetLocalPingLocation", conv: Conv::Forward, ret: Ret::F32, args: &[Arg::Ptr] },
         Method { slot: 3, linux: 3, name: "EstimatePingTimeBetweenTwoLocations", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr] },
@@ -2203,6 +2203,166 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 22, linux: 22, name: "SteamNetworkingIPAddr_GetFakeIPType", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
         Method { slot: 23, linux: 23, name: "SteamNetworkingIdentity_ToString", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
         Method { slot: 24, linux: 24, name: "SteamNetworkingIdentity_ParseString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
+    ] },
+    Interface { version: "SteamNetworkingFakeUDPPort001", slots: 4, methods: &[
+        Method { slot: 0, linux: 0, name: "DestroyFakeUDPPort", conv: Conv::Destroy, ret: Ret::Void, args: &[] },
+        Method { slot: 1, linux: 1, name: "SendMessageToFakeIP", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Int] },
+        Method { slot: 2, linux: 2, name: "ReceiveMessages", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 3, linux: 3, name: "ScheduleCleanup", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr] },
+    ] },
+    Interface { version: "SteamNetworkingSockets011", slots: 46, methods: &[
+        Method { slot: 0, linux: 0, name: "CreateListenSocketIP", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 1, linux: 1, name: "ConnectByIPAddress", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 2, linux: 2, name: "CreateListenSocketP2P", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 3, linux: 3, name: "ConnectP2P", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)] },
+        Method { slot: 4, linux: 4, name: "AcceptConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "CloseConnection", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Bool] },
+        Method { slot: 6, linux: 6, name: "CloseListenSocket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 7, linux: 7, name: "SetConnectionUserData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 8, linux: 8, name: "GetConnectionUserData", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 9, linux: 9, name: "SetConnectionName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Str] },
+        Method { slot: 10, linux: 10, name: "GetConnectionName", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 11, linux: 11, name: "SendMessageToConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Int, Arg::Ptr] },
+        Method { slot: 12, linux: 12, name: "SendMessages", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 13, linux: 13, name: "FlushMessagesOnConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 14, linux: 14, name: "ReceiveMessagesOnConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 15, linux: 15, name: "GetConnectionInfo", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 16, linux: 16, name: "GetQuickConnectionStatus", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 17, linux: 17, name: "GetDetailedConnectionStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 18, linux: 18, name: "GetListenSocketAddress", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 19, linux: 19, name: "CreateSocketPair", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Bool, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 20, linux: 20, name: "GetIdentity", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 21, linux: 21, name: "InitAuthentication", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 22, linux: 22, name: "GetAuthenticationStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 23, linux: 23, name: "CreatePollGroup", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 24, linux: 24, name: "DestroyPollGroup", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 25, linux: 25, name: "SetConnectionPollGroup", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 26, linux: 26, name: "ReceiveMessagesOnPollGroup", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 27, linux: 27, name: "ReceivedRelayAuthTicket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 28, linux: 28, name: "FindRelayAuthTicketForServer", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 29, linux: 29, name: "ConnectToHostedDedicatedServer", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)] },
+        Method { slot: 30, linux: 30, name: "GetHostedDedicatedServerPort", conv: Conv::Forward, ret: Ret::U16, args: &[] },
+        Method { slot: 31, linux: 31, name: "GetHostedDedicatedServerPOPID", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 32, linux: 32, name: "GetHostedDedicatedServerAddress", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 33, linux: 33, name: "CreateHostedDedicatedServerListenSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 34, linux: 34, name: "GetGameCoordinatorServerLogin", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 35, linux: 35, name: "ConnectP2PCustomSignaling", conv: Conv::Refuse, ret: Ret::U32, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(3)] },
+        Method { slot: 36, linux: 36, name: "ReceivedP2PCustomSignal", conv: Conv::Refuse, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 37, linux: 37, name: "GetCertificateRequest", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 38, linux: 38, name: "SetCertificate", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 39, linux: 39, name: "ResetIdentity", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr] },
+        Method { slot: 40, linux: 40, name: "RunCallbacks", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 41, linux: 41, name: "BeginAsyncRequestFakeIP", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 42, linux: 42, name: "GetFakeIP", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 43, linux: 43, name: "CreateListenSocketP2PFakeIP", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 44, linux: 44, name: "GetRemoteFakeIPForConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 45, linux: 45, name: "CreateFakeUDPPort", conv: Conv::Forward, ret: Ret::Object(56), args: &[Arg::Int] },
+    ] },
+    Interface { version: "SteamNetworkingSockets012", slots: 47, methods: &[
+        Method { slot: 0, linux: 0, name: "CreateListenSocketIP", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 1, linux: 1, name: "ConnectByIPAddress", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 2, linux: 2, name: "CreateListenSocketP2P", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 3, linux: 3, name: "ConnectP2P", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)] },
+        Method { slot: 4, linux: 4, name: "AcceptConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "CloseConnection", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Bool] },
+        Method { slot: 6, linux: 6, name: "CloseListenSocket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 7, linux: 7, name: "SetConnectionUserData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 8, linux: 8, name: "GetConnectionUserData", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 9, linux: 9, name: "SetConnectionName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Str] },
+        Method { slot: 10, linux: 10, name: "GetConnectionName", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 11, linux: 11, name: "SendMessageToConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Int, Arg::Ptr] },
+        Method { slot: 12, linux: 12, name: "SendMessages", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 13, linux: 13, name: "FlushMessagesOnConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 14, linux: 14, name: "ReceiveMessagesOnConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 15, linux: 15, name: "GetConnectionInfo", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 16, linux: 16, name: "GetConnectionRealTimeStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 17, linux: 17, name: "GetDetailedConnectionStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 18, linux: 18, name: "GetListenSocketAddress", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 19, linux: 19, name: "CreateSocketPair", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Bool, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 20, linux: 20, name: "ConfigureConnectionLanes", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 21, linux: 21, name: "GetIdentity", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 22, linux: 22, name: "InitAuthentication", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 23, linux: 23, name: "GetAuthenticationStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 24, linux: 24, name: "CreatePollGroup", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 25, linux: 25, name: "DestroyPollGroup", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 26, linux: 26, name: "SetConnectionPollGroup", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 27, linux: 27, name: "ReceiveMessagesOnPollGroup", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 28, linux: 28, name: "ReceivedRelayAuthTicket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 29, linux: 29, name: "FindRelayAuthTicketForServer", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 30, linux: 30, name: "ConnectToHostedDedicatedServer", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)] },
+        Method { slot: 31, linux: 31, name: "GetHostedDedicatedServerPort", conv: Conv::Forward, ret: Ret::U16, args: &[] },
+        Method { slot: 32, linux: 32, name: "GetHostedDedicatedServerPOPID", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 33, linux: 33, name: "GetHostedDedicatedServerAddress", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 34, linux: 34, name: "CreateHostedDedicatedServerListenSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 35, linux: 35, name: "GetGameCoordinatorServerLogin", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 36, linux: 36, name: "ConnectP2PCustomSignaling", conv: Conv::Refuse, ret: Ret::U32, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(3)] },
+        Method { slot: 37, linux: 37, name: "ReceivedP2PCustomSignal", conv: Conv::Refuse, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 38, linux: 38, name: "GetCertificateRequest", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 39, linux: 39, name: "SetCertificate", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 40, linux: 40, name: "ResetIdentity", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr] },
+        Method { slot: 41, linux: 41, name: "RunCallbacks", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 42, linux: 42, name: "BeginAsyncRequestFakeIP", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 43, linux: 43, name: "GetFakeIP", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 44, linux: 44, name: "CreateListenSocketP2PFakeIP", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 45, linux: 45, name: "GetRemoteFakeIPForConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 46, linux: 46, name: "CreateFakeUDPPort", conv: Conv::Forward, ret: Ret::Object(56), args: &[Arg::Int] },
+    ] },
+    Interface { version: "SteamNetworkingSockets013", slots: 47, methods: &[
+        Method { slot: 0, linux: 0, name: "CreateListenSocketIP", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 1, linux: 1, name: "ConnectByIPAddress", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 2, linux: 2, name: "CreateListenSocketP2P", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 3, linux: 3, name: "ConnectP2P", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)] },
+        Method { slot: 4, linux: 4, name: "AcceptConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "CloseConnection", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Bool] },
+        Method { slot: 6, linux: 6, name: "CloseListenSocket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 7, linux: 7, name: "SetConnectionUserData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 8, linux: 8, name: "GetConnectionUserData", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 9, linux: 9, name: "SetConnectionName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Str] },
+        Method { slot: 10, linux: 10, name: "GetConnectionName", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 11, linux: 11, name: "SendMessageToConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Int, Arg::Ptr] },
+        Method { slot: 12, linux: 12, name: "SendMessages", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Bool] },
+        Method { slot: 13, linux: 13, name: "FlushMessagesOnConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 14, linux: 14, name: "ReceiveMessagesOnConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 15, linux: 15, name: "GetConnectionInfo", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 16, linux: 16, name: "GetConnectionRealTimeStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 17, linux: 17, name: "GetDetailedConnectionStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 18, linux: 18, name: "GetListenSocketAddress", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 19, linux: 19, name: "CreateSocketPair", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Bool, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 20, linux: 20, name: "ConfigureConnectionLanes", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 21, linux: 21, name: "GetIdentity", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 22, linux: 22, name: "InitAuthentication", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 23, linux: 23, name: "GetAuthenticationStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 24, linux: 24, name: "CreatePollGroup", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 25, linux: 25, name: "DestroyPollGroup", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 26, linux: 26, name: "SetConnectionPollGroup", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 27, linux: 27, name: "ReceiveMessagesOnPollGroup", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 28, linux: 28, name: "ReceivedRelayAuthTicket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 29, linux: 29, name: "FindRelayAuthTicketForServer", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 30, linux: 30, name: "ConnectToHostedDedicatedServer", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)] },
+        Method { slot: 31, linux: 31, name: "GetHostedDedicatedServerPort", conv: Conv::Forward, ret: Ret::U16, args: &[] },
+        Method { slot: 32, linux: 32, name: "GetHostedDedicatedServerPOPID", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 33, linux: 33, name: "GetHostedDedicatedServerAddress", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 34, linux: 34, name: "CreateHostedDedicatedServerListenSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 35, linux: 35, name: "GetGameCoordinatorServerLogin", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 36, linux: 36, name: "ConnectP2PCustomSignaling", conv: Conv::Refuse, ret: Ret::U32, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(3)] },
+        Method { slot: 37, linux: 37, name: "ReceivedP2PCustomSignal", conv: Conv::Refuse, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 38, linux: 38, name: "GetCertificateRequest", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 39, linux: 39, name: "SetCertificate", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 40, linux: 40, name: "ResetIdentity", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr] },
+        Method { slot: 41, linux: 41, name: "RunCallbacks", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 42, linux: 42, name: "BeginAsyncRequestFakeIP", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 43, linux: 43, name: "GetFakeIP", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 44, linux: 44, name: "CreateListenSocketP2PFakeIP", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::NetOptions(1)] },
+        Method { slot: 45, linux: 45, name: "GetRemoteFakeIPForConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 46, linux: 46, name: "CreateFakeUDPPort", conv: Conv::Forward, ret: Ret::Object(56), args: &[Arg::Int] },
+    ] },
+    Interface { version: "SteamNetworkingMessages002", slots: 6, methods: &[
+        Method { slot: 0, linux: 0, name: "SendMessageToUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Int, Arg::Int] },
+        Method { slot: 1, linux: 1, name: "ReceiveMessagesOnChannel", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 2, linux: 2, name: "AcceptSessionWithUser", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 3, linux: 3, name: "CloseSessionWithUser", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 4, linux: 4, name: "CloseChannelWithUser", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 5, linux: 5, name: "GetSessionConnectionInfo", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
     ] },
 ];
 
@@ -2355,6 +2515,38 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (53, 88), // STEAMUGC_INTERFACE_VERSION021::RemoveAppDependency
     (53, 90), // STEAMUGC_INTERFACE_VERSION021::DeleteItem
     (54, 19), // STEAMINVENTORY_INTERFACE_V003::TradeItems
+    (56, 1), // SteamNetworkingFakeUDPPort001::SendMessageToFakeIP
+    (57, 1), // SteamNetworkingSockets011::ConnectByIPAddress
+    (57, 3), // SteamNetworkingSockets011::ConnectP2P
+    (57, 4), // SteamNetworkingSockets011::AcceptConnection
+    (57, 5), // SteamNetworkingSockets011::CloseConnection
+    (57, 6), // SteamNetworkingSockets011::CloseListenSocket
+    (57, 11), // SteamNetworkingSockets011::SendMessageToConnection
+    (57, 12), // SteamNetworkingSockets011::SendMessages
+    (57, 13), // SteamNetworkingSockets011::FlushMessagesOnConnection
+    (57, 29), // SteamNetworkingSockets011::ConnectToHostedDedicatedServer
+    (58, 1), // SteamNetworkingSockets012::ConnectByIPAddress
+    (58, 3), // SteamNetworkingSockets012::ConnectP2P
+    (58, 4), // SteamNetworkingSockets012::AcceptConnection
+    (58, 5), // SteamNetworkingSockets012::CloseConnection
+    (58, 6), // SteamNetworkingSockets012::CloseListenSocket
+    (58, 11), // SteamNetworkingSockets012::SendMessageToConnection
+    (58, 12), // SteamNetworkingSockets012::SendMessages
+    (58, 13), // SteamNetworkingSockets012::FlushMessagesOnConnection
+    (58, 30), // SteamNetworkingSockets012::ConnectToHostedDedicatedServer
+    (59, 1), // SteamNetworkingSockets013::ConnectByIPAddress
+    (59, 3), // SteamNetworkingSockets013::ConnectP2P
+    (59, 4), // SteamNetworkingSockets013::AcceptConnection
+    (59, 5), // SteamNetworkingSockets013::CloseConnection
+    (59, 6), // SteamNetworkingSockets013::CloseListenSocket
+    (59, 11), // SteamNetworkingSockets013::SendMessageToConnection
+    (59, 12), // SteamNetworkingSockets013::SendMessages
+    (59, 13), // SteamNetworkingSockets013::FlushMessagesOnConnection
+    (59, 30), // SteamNetworkingSockets013::ConnectToHostedDedicatedServer
+    (60, 0), // SteamNetworkingMessages002::SendMessageToUser
+    (60, 2), // SteamNetworkingMessages002::AcceptSessionWithUser
+    (60, 3), // SteamNetworkingMessages002::CloseSessionWithUser
+    (60, 4), // SteamNetworkingMessages002::CloseChannelWithUser
 ];
 
 pub static STRUCTS: &[Layout] = &[

@@ -51,6 +51,10 @@ struct FakeHost {
     /// and whether there are no more.
     net_sizes: RefCell<Vec<u16>>,
     net_full: Cell<bool>,
+    /// D1053: the message functions called, and the buffers' sizes.
+    messages: RefCell<Vec<(u64, u64)>>,
+    buffers: RefCell<Vec<usize>>,
+    no_memory: Cell<bool>,
 }
 
 /// One call by register class: the object, the slot, the integers, the
@@ -164,6 +168,13 @@ impl Host for FakeHost {
             self.net_sizes.borrow_mut().push(size);
             0x6000 + n as u64
         })
+    }
+    fn message_function(&self, function: u64, message: u64) {
+        self.messages.borrow_mut().push((function, message));
+    }
+    fn message_buffer(&self, size: usize) -> Option<(u64, u64)> {
+        self.buffers.borrow_mut().push(size);
+        (!self.no_memory.get()).then_some((0x7100, 0x7200))
     }
     fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped) {
         let mut q = self.queued.borrow_mut();
@@ -3241,9 +3252,9 @@ fn the_interfaces_of_d1052_are_bridged() {
         }
         forwarded += 1;
     }
-    assert_eq!(forwarded, 21);
+    assert_eq!(forwarded, 22);
     assert!(r.h.calls.borrow().is_empty() && r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
-    for slot in [0, 25, 26] {
+    for slot in [25, 26] {
         assert_eq!(r.call(op::METHOD, &[utils, slot, 0, 0]), Err(CallError::NotBridged), "{slot}");
     }
 
@@ -3435,6 +3446,206 @@ fn the_callbacks_of_d1052_are_converted() {
     for (id, n) in [(1222, 260), (1223, 160), (1251, 136), (1252, 696), (1281, 272)] {
         deliver(id, bytes[..n].to_vec(), bytes[..n].to_vec());
     }
+}
+
+/// D1053: every method of the networking interfaces that is forwarded reaches the
+/// client at its slot with its arguments as they are, and the two whose answer
+/// the client waits for on its own thread do not.
+#[test]
+fn the_interfaces_of_d1053_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    let versions = [
+        ("SteamNetworkingSockets011", 44, 9),
+        ("SteamNetworkingSockets012", 45, 9),
+        ("SteamNetworkingSockets013", 45, 9),
+        ("SteamNetworkingMessages002", 6, 4),
+        ("SteamNetworkingFakeUDPPort001", 3, 1),
+    ];
+    for (version, want, social) in versions {
+        let mut r = Run::new();
+        r.m.put(0xE00, format!("{version}\0").as_bytes());
+        r.m.put(0xE80, b"text\0");
+        r.call(op::INIT, &[1, 480]).unwrap();
+        let sockets = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+        let object = 0x1000 + *r.h.next.borrow();
+        let i = steam::interface_index(version.as_bytes()).unwrap();
+        *r.h.rax.borrow_mut() = JUNK | 0x1_FF01;
+        let mut forwarded = 0;
+        for m in steam::interface(i).unwrap().methods {
+            let given: Vec<u64> = (0u64..)
+                .zip(m.args)
+                .map(|(n, a)| match a {
+                    Arg::Str => 0xE80,
+                    Arg::NetOptions(_) => 0,
+                    _ => JUNK | (0x4001 + n * 0x100),
+                })
+                .collect();
+            let want: Vec<u64> = given.iter().zip(m.args).map(|(&v, a)| if *a == Arg::Bool { 1 } else { v }).collect();
+            if m.conv == Conv::Destroy {
+                continue;
+            }
+            let answer = r.call(op::METHOD, &[&[sockets, u64::from(m.slot)], &given[..]].concat());
+            if m.conv == Conv::Refuse {
+                assert!(m.name.contains("P2PCustomSignal"), "{}", m.name);
+                assert_eq!(answer, Ok(0), "{}", m.name);
+                assert!(r.h.calls.borrow().is_empty(), "{}", m.name);
+                continue;
+            }
+            let answered = match m.ret {
+                Ret::Void => 0,
+                Ret::Bool => 1,
+                Ret::U16 => 0xFF01,
+                Ret::U64 => JUNK | 0x1_FF01,
+                Ret::I32 | Ret::U32 => 0x1_FF01,
+                Ret::Object(o) => object::encode(o, 1),
+                other => panic!("{}: {other:?}", m.name),
+            };
+            assert_eq!(answer, Ok(answered), "{}", m.name);
+            assert_eq!(r.h.calls.borrow_mut().pop(), Some((object, m.slot, want)), "{}", m.name);
+            forwarded += 1;
+        }
+        assert_eq!(forwarded, want, "{version}");
+        let lines = r.lines.borrow();
+        let reaching = lines.iter().filter(|l| l.contains("reaches other people")).count();
+        assert_eq!(reaching, social, "{version}: {lines:?}");
+        assert_eq!(lines.len() - reaching, if version.contains("Sockets") { 2 } else { 0 }, "{lines:?}");
+    }
+}
+
+/// An option as the client reads it: the value, its type, the data.
+type Option16 = (i32, i32, u64);
+
+thread_local! {
+    /// The connections made: the options each was given, and where they were.
+    static CONNECTED: RefCell<Vec<(i32, Vec<Option16>, u64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// ConnectByIPAddress as the client has it.
+extern "C" fn connect(_this: u64, _address: u64, n: i32, options: Option<&[[u64; 2]; 2]>) -> u32 {
+    let read = options.map_or(vec![], |o| {
+        o.iter().take(n.max(0) as usize).map(|o| (o[0] as i32, (o[0] >> 32) as i32, o[1])).collect()
+    });
+    let at = options.map_or(0, |o| o as *const _ as u64);
+    CONNECTED.with_borrow_mut(|c| c.push((n, read, at)));
+    7
+}
+
+/// Two options as they lie in memory.
+fn two_options(options: [Option16; 2]) -> Vec<u8> {
+    options
+        .iter()
+        .flat_map(|&(value, kind, data)| {
+            [&value.to_le_bytes()[..], &kind.to_le_bytes()[..], &data.to_le_bytes()[..]].concat()
+        })
+        .collect()
+}
+
+/// D1053: a function among the options of a connection is a host one for the
+/// client, in a copy of the array; the guest's stays as it is. Without a function
+/// the client gets the guest's array itself.
+#[test]
+fn a_function_among_a_connections_options_is_swapped() {
+    CONNECTED.take();
+    let (r, sockets) = with_real(b"SteamNetworkingSockets012\0", &[(1, connect as *const () as usize)]);
+    let connect =
+        |count: u64, options: u64| (r.call(op::METHOD, &[sockets, 1, OUT + 0x800, count, options]), CONNECTED.take());
+    let (a, b) = (0x1_4000_1000u64, 0x1_4000_2000u64);
+    let given = two_options([(23, 1, 2), (201, 5, a)]);
+    r.m.write(OUT, &given).unwrap();
+    let (answer, calls) = connect(2, OUT);
+    assert_eq!(answer, Ok(7));
+    assert_eq!(calls[0].1, [(23, 1, 2), (201, 5, 0x6000)]);
+    assert_ne!(calls[0].2, OUT, "a copy");
+    assert_eq!(r.m.get(OUT, 32), given, "the guest's array is not changed");
+    // The same functions as SetConfigValue gives (D1052), NULL as NULL.
+    r.m.write(OUT, &two_options([(201, 5, b), (204, 5, 0)])).unwrap();
+    assert_eq!(connect(2, OUT).1[0].1, [(201, 5, 0x6001), (204, 5, 0)]);
+    assert_eq!(connect(1, OUT).1[0].1, [(201, 5, 0x6001)], "as many as the count");
+    assert_eq!(*r.h.net_sizes.borrow(), [704, 704]);
+
+    // The guest's own array when there is no function in it: this one is the
+    // test's, for the client reads it there.
+    let plain: Box<[[u64; 2]; 2]> = Box::new([[23 | 1 << 32, 2], [9 | 1 << 32, 512 << 10]]);
+    let at = &raw const *plain as u64;
+    let mut r = r;
+    r.m.put(at, &two_options([(23, 1, 2), (9, 1, 512 << 10)]));
+    let connect =
+        |count: u64, options: u64| (r.call(op::METHOD, &[sockets, 1, OUT + 0x800, count, options]), CONNECTED.take());
+    assert_eq!(connect(2, at).1, [(2, vec![(23, 1, 2), (9, 1, 512 << 10)], at)]);
+    // No array, and no options, are the client's to answer.
+    assert_eq!(connect(2, 0), (Ok(7), vec![(2, vec![], 0)]));
+    assert_eq!(connect(0, at), (Ok(7), vec![(0, vec![], at)]));
+    assert_eq!(connect(0xFFFF_FFFF, at), (Ok(7), vec![(-1, vec![], at)]));
+    // More than any game sets, and an array that is not all there.
+    assert_eq!(connect(1025, OUT), (Err(CallError::Fault), vec![]));
+    assert_eq!(connect(2, 0xDEAD_0000), (Err(CallError::Fault), vec![]));
+    assert_eq!(connect(3, OUT + 0x400), (Err(CallError::Fault), vec![]));
+    assert!(r.lines.borrow().iter().all(|l| l.contains("reaches other people")));
+    r.lines.borrow_mut().clear();
+    // The signaling function's answer the client waits for: no connection.
+    r.m.write(OUT, &two_options([(201, 5, a), (206, 5, b)])).unwrap();
+    assert_eq!(connect(2, OUT), (Ok(0), vec![]));
+    let lines = r.lines.borrow();
+    assert!(lines.len() == 1 && lines[0].contains("value 206 takes no function here"), "{lines:?}");
+}
+
+/// D1053: an object the game destroys is gone for the engine before the client
+/// is asked, and its number is used again.
+#[test]
+fn a_destroyed_objects_number_is_used_again() {
+    let mut r = Run::new();
+    r.m.put(0xE00, b"SteamNetworkingSockets013\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let sockets = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+    let port = |address: u64| {
+        *r.h.rax.borrow_mut() = address;
+        r.call(op::METHOD, &[sockets, 46, 0]).unwrap()
+    };
+    let i = steam::interface_index(b"SteamNetworkingFakeUDPPort001").unwrap();
+    let (a, b) = (port(0x7000), port(0x7008));
+    assert_eq!((a, b), (object::encode(i, 1), object::encode(i, 2)));
+    assert_eq!(port(0), 0, "no port");
+    r.h.calls.borrow_mut().clear();
+    assert_eq!(r.call(op::METHOD, &[a, 0]), Ok(0));
+    assert_eq!(*r.h.calls.borrow(), [(0x7000, 0, vec![])]);
+    for slot in [0, 2, 3] {
+        assert_eq!(r.call(op::METHOD, &[a, slot, 0, 0]), Err(CallError::UnknownObject), "{slot}");
+    }
+    assert_eq!(r.h.calls.borrow().len(), 1, "the client destroys it once");
+    assert_eq!(r.call(op::METHOD, &[b, 3, 0]), Ok(0), "the other lives");
+    assert_eq!(port(0x7010), a, "the number again");
+    for n in 0..1000 {
+        let p = port(0x8000 + n);
+        assert_eq!(r.call(op::METHOD, &[p, 0]), Ok(0));
+        assert_ne!(p, 0);
+    }
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// D1053: a message's function is called with nothing around it; its buffer has
+/// a size the client could send, and the guest gets the function that frees it.
+#[test]
+fn a_messages_function_and_its_buffer() {
+    let r = Run::new();
+    assert_eq!(r.call(op::MESSAGE_FUNCTION, &[0x5550, 0x9000]), Ok(0));
+    assert_eq!(*r.h.messages.borrow(), [(0x5550, 0x9000)]);
+    assert_eq!(*r.h.env_checks.borrow(), 0, "not a call of the client's API");
+    assert_eq!(r.call(op::MESSAGE_FUNCTION, &[0, 0x9000]), Err(CallError::Fault));
+    assert_eq!(r.call(op::MESSAGE_FUNCTION, &[0x5550, 0]), Err(CallError::Fault));
+    assert_eq!(r.h.messages.borrow().len(), 1);
+
+    let free = || u64::from_le_bytes(r.m.get(OUT, 8).try_into().unwrap());
+    assert_eq!(r.call(op::MESSAGE_BUFFER, &[1, OUT]), Ok(0x7100));
+    assert_eq!(free(), 0x7200);
+    assert_eq!(r.call(op::MESSAGE_BUFFER, &[net_message::MAX_SEND, OUT]), Ok(0x7100));
+    assert_eq!(*r.h.buffers.borrow(), [1, 512 << 10]);
+    for (size, at) in [(0, OUT), (net_message::MAX_SEND + 1, OUT), (u64::MAX, OUT), (1, 0), (1, 0x100)] {
+        assert_eq!(r.call(op::MESSAGE_BUFFER, &[size, at]), Err(CallError::Fault), "{size:#x} {at:#x}");
+    }
+    assert_eq!(r.h.buffers.borrow().len(), 2, "nothing is allocated for a bad call");
+    r.h.no_memory.set(true);
+    assert_eq!(r.call(op::MESSAGE_BUFFER, &[1, OUT]), Ok(0));
+    assert_eq!(free(), 0);
 }
 
 /// D915: GetLocalFileChange answers a name of the absolute path type (a host

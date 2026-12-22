@@ -2110,6 +2110,592 @@ static const char *net_functions(void) {
     return wrong ? wrong : net_runs ? "one-was-run" : "the-programs-own";
 }
 
+// D1053: ISteamNetworkingSockets, between two connections of this program and never
+// beyond the computer: a pair the client makes (its buffers, or 127.0.0.1), or a
+// listen socket on 127.0.0.1 and a connection to it. Never call here:
+// InitRelayNetworkAccess, InitAuthentication, a P2P method, a relay ticket, a
+// certificate, a hosted server or a fake IP; and never ask for
+// SteamNetworkingMessages002: its first use alone starts the relay network
+// (observed, D1053; steam-check leaves it out of versions.txt). The slots are 012's
+// and 013's, which are the same.
+typedef struct Message Message;
+struct Message {
+    void *data;
+    int32_t size;
+    uint32_t connection;
+    uint8_t peer[136];
+    int64_t connection_data, received, number;
+    void (*free_data)(Message *);
+    void (*release)(Message *);
+    int32_t channel, flags;
+    int64_t user_data;
+    uint16_t lane, unused;
+};
+_Static_assert(offsetof(Message, free_data) == 0xB0 && offsetof(Message, user_data) == 0xC8, "as in the clients");
+_Static_assert(sizeof(Message) == 216, "SteamNetworkingMessage_t is 216 bytes on Windows");
+typedef struct {
+    int32_t value, type;
+    union {
+        int32_t number;
+        void (*function)(void *);
+    } data;
+} Option;
+_Static_assert(sizeof(Option) == 16, "SteamNetworkingConfigValue_t is 16 bytes");
+enum { SEND_UNRELIABLE = 0, SEND_NO_NAGLE = 1, SEND_RELIABLE = 8, RESULT_OK = 1, RESULT_INVALID_PARAM = 8 };
+static const char *const SOCKETS[] = {"SteamNetworkingSockets012", "SteamNetworkingSockets013"};
+
+// Whether the client asked Valve for something since `before` was taken, or 0 to
+// take it: the relay network's and the authentication's status.
+typedef struct {
+    int relay, authentication;
+} Network;
+static Network network(void *n) {
+    // SteamNetworkingUtils004 1 GetRelayNetworkStatus, 23 GetAuthenticationStatus.
+    void *u = netutils();
+    return (Network){SLOT(u, 1, int (*)(void *, void *))(u, NULL), SLOT(n, 23, int (*)(void *, void *))(n, NULL)};
+}
+static const char *quiet(void *n, Network before, const char *answer) {
+    Network now = network(n);
+    return now.relay != before.relay ? "relay-access-started"
+           : now.authentication != before.authentication ? "authentication-started"
+                                                         : answer;
+}
+
+// 19 CreateSocketPair(out, out, over 127.0.0.1, identities).
+static int new_pair(void *n, uint32_t c[2], int loopback) {
+    typedef uint8_t (*Create)(void *, uint32_t *, uint32_t *, uint8_t, void *, void *);
+    uint32_t one[2] = {0, GUARD}, two[2] = {0, GUARD};
+    int ok = SLOT(n, 19, Create)(n, one, two, (uint8_t)loopback, NULL, NULL);
+    c[0] = one[0], c[1] = two[0];
+    return ok && c[0] && c[1] && c[0] != c[1] && one[1] == GUARD && two[1] == GUARD;
+}
+// 5 CloseConnection(connection, reason, text, linger).
+static int close_connection(void *n, uint32_t c, int reason, const char *text) {
+    typedef uint8_t (*Close)(void *, uint32_t, int, const char *, uint8_t);
+    return SLOT(n, 5, Close)(n, c, reason, text, 0);
+}
+// 11 SendMessageToConnection(connection, data, size, flags, number).
+static int send_bytes(void *n, uint32_t c, const void *data, uint32_t size, int flags, int64_t *number) {
+    typedef int (*Send)(void *, uint32_t, const void *, uint32_t, int, int64_t *);
+    return SLOT(n, 11, Send)(n, c, data, size, flags, number);
+}
+// 14 ReceiveMessagesOnConnection or 27 ReceiveMessagesOnPollGroup, of `from`, until
+// there are `want` messages or 5 seconds are over: how many. `out` has a place
+// more, which must stay as it is.
+static int receive(void *n, int slot, uint32_t from, Message **out, int want) {
+    typedef int (*Receive)(void *, uint32_t, Message **, int);
+    int got = 0;
+    memset(out, 0xEE, sizeof *out * (want + 1));
+    for (int t = 0; t < 500 && got < want; t++) {
+        int more = SLOT(n, slot, Receive)(n, from, out + got, want - got);
+        if (more < 0 || more > want - got) {
+            return -1;
+        }
+        got += more;
+        if (!more) {
+            Sleep(10);
+        }
+    }
+    return untouched(out + got, sizeof *out * (want + 1 - got)) ? got : -1;
+}
+
+static DWORD WINAPI release_there(void *message) {
+    ((Message *)message)->release(message);
+    return 0;
+}
+// A message main releases when the pipe is gone.
+static Message *kept;
+
+// Messages both ways: two reliable ones, the second in many packets, and a small
+// unreliable one. The sender's buffer is written over as soon as a call is back.
+static const char *exchange(void *n, uint32_t from, uint32_t to) {
+    enum { LARGE = 100000 };
+    static uint8_t buffer[LARGE];
+    static const uint32_t SIZES[3] = {5, LARGE, 700};
+    static const int FLAGS[3] = {SEND_RELIABLE, SEND_RELIABLE | SEND_NO_NAGLE, SEND_UNRELIABLE | SEND_NO_NAGLE};
+    // 7 SetConnectionUserData, 8 GetConnectionUserData.
+    int64_t tag = 0x1234567800000000 + to, number[3];
+    if (!SLOT(n, 7, uint8_t(*)(void *, uint32_t, int64_t))(n, to, tag) ||
+        SLOT(n, 8, int64_t(*)(void *, uint32_t))(n, to) != tag) {
+        return "no-user-data";
+    }
+    for (int m = 0; m < 3; m++) {
+        for (uint32_t i = 0; i < SIZES[m]; i++) {
+            buffer[i] = (uint8_t)(i * 7 + m);
+        }
+        if (send_bytes(n, from, buffer, SIZES[m], FLAGS[m], &number[m]) != RESULT_OK) {
+            return "not-sent";
+        }
+        memset(buffer, 0xCC, SIZES[m]);
+    }
+    if (SLOT(n, 13, int (*)(void *, uint32_t))(n, from) != RESULT_OK) { // FlushMessagesOnConnection
+        return "not-flushed";
+    }
+    Message *got[4];
+    if (receive(n, 14, to, got, 3) != 3) {
+        return "not-received";
+    }
+    int seen = 0;
+    for (int i = 0; i < 3; i++) {
+        const Message *g = got[i];
+        int m = g->size == (int)SIZES[0] ? 0 : g->size == (int)SIZES[1] ? 1 : 2;
+        if (g->size != (int)SIZES[m] || g->number != number[m]) {
+            return "another-number";
+        }
+        for (uint32_t b = 0; b < SIZES[m]; b++) {
+            if (((const uint8_t *)g->data)[b] != (uint8_t)(b * 7 + m)) {
+                return "another-text";
+            }
+        }
+        if (g->connection != to || g->connection_data != tag || g->received <= 0 || g->lane ||
+            !(g->flags & SEND_RELIABLE) != !(FLAGS[m] & SEND_RELIABLE)) {
+            return "another-header";
+        }
+        seen |= 1 << m;
+    }
+    // One is the program's a while longer, one goes on another thread.
+    if (kept) {
+        got[0]->release(got[0]);
+    } else {
+        kept = got[0];
+    }
+    HANDLE thread = CreateThread(NULL, 0, release_there, got[1], 0, NULL);
+    if (!thread || WaitForSingleObject(thread, 5000)) {
+        return "no-thread";
+    }
+    CloseHandle(thread);
+    got[2]->release(got[2]);
+    return seen == 7 ? NULL : "one-came-twice";
+}
+static const char *sockets_pair(void) {
+    for (int v = 0; v < 2; v++) {
+        void *n = interface_of(SOCKETS[v]);
+        if (!n) {
+            return "null";
+        }
+        Network before = network(n);
+        for (int loopback = 0; loopback < 2; loopback++) {
+            uint32_t c[2];
+            if (!new_pair(n, c, loopback)) {
+                return "no-pair";
+            }
+            const char *wrong = exchange(n, c[0], c[1]);
+            wrong = wrong ? wrong : exchange(n, c[1], c[0]);
+            int closed = close_connection(n, c[0], 0, NULL) && close_connection(n, c[1], 0, NULL);
+            wrong = quiet(n, before, wrong ? wrong : !closed ? "not-closed" : NULL);
+            if (wrong) {
+                return wrong;
+            }
+            if (close_connection(n, c[0], 0, NULL) || send_bytes(n, c[0], "x", 1, 0, NULL) == RESULT_OK) {
+                return "closed-twice";
+            }
+        }
+    }
+    return "both-ways";
+}
+
+// SteamNetworkingUtils004 0, AllocateMessage, and 12 SendMessages: with the client's
+// buffer, and with this program's own, which its function frees once, on this
+// thread. 013's fourth argument leaves a message that is not sent to the caller.
+static struct {
+    int calls, wrong;
+    DWORD thread;
+    uint8_t *data;
+} freed;
+static void free_own(Message *m) {
+    freed.calls++;
+    freed.wrong |= m->data != freed.data || GetCurrentThreadId() != freed.thread || m->user_data != 0x77 ||
+                   memcmp(m->data, "own data", 9);
+    memset(m->data, 0xDD, 9);
+}
+static Message *new_message(uint32_t to, int own) {
+    void *u = netutils();
+    Message *m = SLOT(u, 0, Message * (*)(void *, int))(u, own ? 0 : 64);
+    if (!m || !m->release || (own ? m->data || m->size : !m->data || m->size != 64)) {
+        return NULL;
+    }
+    m->connection = to;
+    m->flags = SEND_RELIABLE | SEND_NO_NAGLE;
+    if (own) {
+        freed.data = malloc(9);
+        freed.thread = GetCurrentThreadId();
+        freed.calls = freed.wrong = 0;
+        memcpy(freed.data, "own data", 9);
+        m->data = freed.data;
+        m->size = 9;
+        m->free_data = free_own;
+        m->user_data = 0x77;
+    } else {
+        memset(m->data, 0x5A, 64);
+    }
+    return m;
+}
+static const char *own_buffers(void *n, int v, const uint32_t c[2]) {
+    typedef void (*Send2)(void *, int, Message **, int64_t *);
+    typedef void (*Send3)(void *, int, Message **, int64_t *, uint8_t);
+    for (int own = 0; own < 2; own++) {
+        // One for the other end, one for no connection.
+        Message *m[2] = {new_message(c[0], own), new_message(0, 0)}, *got[2];
+        int64_t numbers[3] = {0, 0, GUARD};
+        if (!m[0] || !m[1]) {
+            return "no-message";
+        }
+        Message *unsent = m[1];
+        if (v) {
+            SLOT(n, 12, Send3)(n, 2, m, numbers, 0);
+        } else {
+            SLOT(n, 12, Send2)(n, 2, m, numbers);
+        }
+        if (numbers[0] <= 0 || numbers[1] != -RESULT_INVALID_PARAM || numbers[2] != GUARD) {
+            return "another-result";
+        }
+        if (v && (m[0] || m[1] != unsent)) {
+            return "not-given-back";
+        }
+        if (v) {
+            unsent->release(unsent);
+        }
+        if (receive(n, 14, c[1], got, 1) != 1) {
+            return "not-received";
+        }
+        int same = own ? got[0]->size == 9 && !memcmp(got[0]->data, "own data", 9)
+                       : got[0]->size == 64 && ((uint8_t *)got[0]->data)[63] == 0x5A;
+        if (!same || got[0]->number != numbers[0]) {
+            return "another-text";
+        }
+        got[0]->release(got[0]);
+        if (own) {
+            free(freed.data);
+            if (freed.calls != 1 || freed.wrong) {
+                return "not-freed-once";
+            }
+        }
+    }
+    // Not sent at all; and one the client refuses, which 012 frees itself.
+    Message *m = new_message(0, 1);
+    int64_t number = 0;
+    if (!m) {
+        return "no-message";
+    }
+    if (v) {
+        SLOT(n, 12, Send3)(n, 1, &m, &number, 0);
+        if (!m || m->data != freed.data || m->free_data != free_own || freed.calls) {
+            return "not-as-it-was";
+        }
+        m->release(m);
+    } else {
+        SLOT(n, 12, Send2)(n, 1, &m, &number);
+    }
+    free(freed.data);
+    return number != -RESULT_INVALID_PARAM ? "another-result" : freed.calls != 1 || freed.wrong ? "not-freed-once" : NULL;
+}
+static const char *sockets_buffers(void) {
+    void *u = netutils();
+    if (!u || SLOT(u, 0, void *(*)(void *, int))(u, -1)) {
+        return "a-negative-size";
+    }
+    for (int v = 0; v < 2; v++) {
+        void *n = interface_of(SOCKETS[v]);
+        uint32_t c[2];
+        if (!n || !new_pair(n, c, 0)) {
+            return "no-pair";
+        }
+        const char *wrong = own_buffers(n, v, c);
+        close_connection(n, c[0], 0, NULL);
+        close_connection(n, c[1], 0, NULL);
+        if (wrong) {
+            return wrong;
+        }
+    }
+    return "freed-once";
+}
+
+// 24 CreatePollGroup, 26 SetConnectionPollGroup, 27 ReceiveMessagesOnPollGroup, 25
+// DestroyPollGroup: both ends of a pair in one group.
+static const char *sockets_poll_group(void) {
+    void *n = interface_of(SOCKETS[0]);
+    uint32_t c[2];
+    if (!n || !new_pair(n, c, 0)) {
+        return "no-pair";
+    }
+    typedef uint8_t (*Set)(void *, uint32_t, uint32_t);
+    uint32_t group = SLOT(n, 24, uint32_t(*)(void *))(n);
+    if (!group || !SLOT(n, 26, Set)(n, c[0], group) || !SLOT(n, 26, Set)(n, c[1], group)) {
+        return "no-group";
+    }
+    // More than the bridge asks the client for at a time.
+    enum { EACH = 50 };
+    static Message *got[2 * EACH + 1];
+    int count[2] = {0, 0};
+    for (int i = 0; i < 2 * EACH; i++) {
+        uint8_t text = (uint8_t)(i / 2);
+        if (send_bytes(n, c[i % 2], &text, 1, SEND_RELIABLE | SEND_NO_NAGLE, NULL) != RESULT_OK) {
+            return "not-sent";
+        }
+    }
+    if (receive(n, 27, group, got, 2 * EACH) != 2 * EACH) {
+        return "not-received";
+    }
+    int ordered = 1;
+    for (int i = 0; i < 2 * EACH; i++) {
+        int end = got[i]->connection == c[0] ? 0 : 1;
+        ordered &= got[i]->connection == c[end] && *(uint8_t *)got[i]->data == count[end]++;
+        got[i]->release(got[i]);
+    }
+    int gone = SLOT(n, 25, uint8_t(*)(void *, uint32_t))(n, group) && !SLOT(n, 26, Set)(n, c[0], group);
+    close_connection(n, c[0], 0, NULL);
+    close_connection(n, c[1], 0, NULL);
+    return !ordered || count[0] != EACH ? "another-order" : gone ? "from-both-ends" : "not-destroyed";
+}
+
+// 15 GetConnectionInfo, 16 GetConnectionRealTimeStatus with its lanes, 20
+// ConfigureConnectionLanes, 17 GetDetailedConnectionStatus, 9 and 10, the name: each
+// writes its struct and nothing behind it.
+typedef struct {
+    uint8_t identity[136];
+    int64_t user_data;
+    uint32_t listen_socket;
+    uint8_t address[18], pad[2];
+    uint32_t pop_remote, pop_relay;
+    int32_t state, end_reason;
+    char end_text[128], description[128];
+    int32_t flags;
+    uint32_t reserved[63];
+} Info;
+_Static_assert(sizeof(Info) == 696 && offsetof(Info, state) == 176, "SteamNetConnectionInfo_t (D1052)");
+enum { STATE_CONNECTING = 1, STATE_CONNECTED = 3, STATE_CLOSED_BY_PEER = 4 };
+static const char *sockets_status(void) {
+    typedef int (*RealTime)(void *, uint32_t, void *, int, void *);
+    typedef int (*Lanes)(void *, uint32_t, int, const int *, const uint16_t *);
+    typedef int (*Detailed)(void *, uint32_t, char *, int);
+    typedef uint8_t (*GetName)(void *, uint32_t, char *, int);
+    void *n = interface_of(SOCKETS[1]);
+    uint32_t c[2];
+    if (!n || !new_pair(n, c, 1)) {
+        return "no-pair";
+    }
+    struct {
+        Info info;
+        uint8_t guard[16];
+    } i;
+    memset(&i, 0xEE, sizeof i);
+    if (!SLOT(n, 15, uint8_t(*)(void *, uint32_t, void *))(n, c[0], &i) || i.info.state != STATE_CONNECTED ||
+        !memchr(i.info.description, 0, 128) || !untouched(i.guard, 16)) {
+        return "no-info";
+    }
+    char name[40];
+    memset(name, 0xEE, sizeof name);
+    SLOT(n, 9, void (*)(void *, uint32_t, const char *))(n, c[0], "one end of a pair");
+    if (!SLOT(n, 10, GetName)(n, c[0], name, 8) || memcmp(name, "one end", 8) || !untouched(name + 8, 32)) {
+        return "another-name";
+    }
+
+    // Two lanes, and a message on the second.
+    static const int PRIORITIES[2] = {0, 1};
+    static const uint16_t WEIGHTS[2] = {1, 1};
+    if (SLOT(n, 20, Lanes)(n, c[0], 2, PRIORITIES, WEIGHTS) != RESULT_OK) {
+        return "no-lanes";
+    }
+    Message *m = new_message(c[0], 0), *got[2];
+    if (!m) {
+        return "no-message";
+    }
+    m->lane = 1;
+    int64_t number = 0;
+    SLOT(n, 12, void (*)(void *, int, Message **, int64_t *, uint8_t))(n, 1, &m, &number, 1);
+    if (number <= 0 || receive(n, 14, c[1], got, 1) != 1 || got[0]->lane != 1) {
+        return "another-lane";
+    }
+    got[0]->release(got[0]);
+    struct {
+        int32_t state, ping;
+        float quality[2], rates[4];
+        int32_t rate, pending[3];
+        int64_t queued;
+        uint32_t reserved[16];
+        uint8_t guard[16];
+    } status;
+    _Static_assert(offsetof(__typeof__(status), guard) == 120, "SteamNetConnectionRealTimeStatus_t");
+    struct {
+        int32_t pending[4];
+        int64_t queued;
+        uint32_t reserved[10];
+    } lanes[3];
+    _Static_assert(sizeof lanes[0] == 64, "SteamNetConnectionRealTimeLaneStatus_t");
+    memset(&status, 0xEE, sizeof status);
+    memset(lanes, 0xEE, sizeof lanes);
+    if (SLOT(n, 16, RealTime)(n, c[0], &status, 0, NULL) != RESULT_OK || status.state != STATE_CONNECTED ||
+        untouched(&status, 120) || !untouched(status.guard, 16)) {
+        return "no-real-time-status";
+    }
+    if (SLOT(n, 16, RealTime)(n, c[0], NULL, 2, lanes) != RESULT_OK || untouched(&lanes[1], 24) ||
+        !untouched(&lanes[2], 64) || SLOT(n, 16, RealTime)(n, c[0], &status, 3, lanes) != RESULT_INVALID_PARAM) {
+        return "no-lane-status";
+    }
+
+    char text[2048];
+    memset(text, 0xEE, sizeof text);
+    int needed = SLOT(n, 17, Detailed)(n, c[0], text, 16);
+    if (needed <= 16 || !memchr(text, 0, 16) || !untouched(text + 16, sizeof text - 16)) {
+        return "no-short-text";
+    }
+    if (needed <= 1500 && (SLOT(n, 17, Detailed)(n, c[0], text, 2000) || !strstr(text, "one end of a pair"))) {
+        return "no-text";
+    }
+    close_connection(n, c[0], 0, NULL);
+    close_connection(n, c[1], 0, NULL);
+    return SLOT(n, 17, Detailed)(n, c[0], text, 2000) == -1 ? "in-the-structs" : "of-a-closed-one";
+}
+
+// SteamNetConnectionStatusChangedCallback_t (1221), 712 bytes on Windows.
+typedef struct {
+    uint32_t connection;
+    Info info;
+    int32_t old_state;
+} StatusChanged;
+_Static_assert(sizeof(StatusChanged) == 712 && offsetof(StatusChanged, old_state) == 704, "in the Windows layout");
+
+// A listen socket and a connection to it, each with a function among its options:
+// config values 201, the status changes, which arrive in 41 RunCallbacks, on this
+// thread; and 23, IP_AllowWithoutAuth, 2, or the client would ask Valve for a
+// certificate.
+static struct {
+    void *sockets;
+    DWORD thread;
+    uint32_t listen, server, client;
+    int connected, closed, wrong;
+} link;
+static void link_status(int end, const StatusChanged *s) {
+    link.wrong |= GetCurrentThreadId() != link.thread;
+    if (s->info.state == STATE_CONNECTING && end == 0) {
+        link.server = s->connection;
+        link.wrong |= s->info.listen_socket != link.listen;
+        // 4 AcceptConnection, from inside the callback, as games do.
+        link.wrong |= SLOT(link.sockets, 4, int (*)(void *, uint32_t))(link.sockets, s->connection) != RESULT_OK;
+    } else if (s->info.state == STATE_CONNECTED) {
+        link.connected |= 1 << end;
+    } else if (s->info.state == STATE_CLOSED_BY_PEER && end == 0) {
+        link.closed = s->connection == link.server && s->old_state == STATE_CONNECTED && s->info.end_reason == 1234 &&
+                              !strncmp(s->info.end_text, "over", 5)
+                          ? 1
+                          : -1;
+    }
+}
+static void server_status(void *s) { link_status(0, s); }
+static void client_status(void *s) { link_status(1, s); }
+static void run_link(const int *until, int value) {
+    for (int t = 0; t < 500 && *until != value; t++) {
+        SLOT(link.sockets, 41, void (*)(void *))(link.sockets);
+        Sleep(10);
+    }
+}
+static const char *link_and_close(void *n) {
+    typedef uint32_t (*Open)(void *, const Address *, int, const Option *);
+    Option options[2][2] = {{{23, NET_INT32, {2}}, {201, NET_FUNCTION, {.function = server_status}}},
+                            {{23, NET_INT32, {2}}, {201, NET_FUNCTION, {.function = client_status}}}};
+    Option given[2][2];
+    memcpy(given, options, sizeof options);
+    Address at = {.ip = {[10] = 0xFF, 0xFF, 127, 0, 0, 1}}, bound;
+    // 0 CreateListenSocketIP, on a port nobody has; 1 ConnectByIPAddress.
+    for (int t = 0; t < 20 && !link.listen; t++) {
+        at.port = (uint16_t)(20000 + (GetCurrentProcessId() * 7 + t * 131) % 12000);
+        link.listen = SLOT(n, 0, Open)(n, &at, 2, options[0]);
+    }
+    if (!link.listen) {
+        return "no-listen-socket";
+    }
+    memset(&bound, 0xEE, sizeof bound);
+    // 18 GetListenSocketAddress.
+    if (!SLOT(n, 18, uint8_t(*)(void *, uint32_t, Address *))(n, link.listen, &bound) || memcmp(&bound, &at, 18) ||
+        !untouched(bound.guard, sizeof bound.guard)) {
+        return "another-address";
+    }
+    link.client = SLOT(n, 1, Open)(n, &at, 2, options[1]);
+    if (!link.client) {
+        return "no-connection";
+    }
+    run_link(&link.connected, 3);
+    if (link.connected != 3) {
+        return "not-connected";
+    }
+    Message *got[2];
+    if (send_bytes(n, link.server, "hello", 6, SEND_RELIABLE | SEND_NO_NAGLE, NULL) != RESULT_OK ||
+        receive(n, 14, link.client, got, 1) != 1 || strcmp(got[0]->data, "hello")) {
+        return "not-received";
+    }
+    // Released when its connection is gone.
+    int ok = close_connection(n, link.client, 1234, "over");
+    link.client = 0;
+    run_link(&link.closed, 1);
+    got[0]->release(got[0]);
+    return !ok || link.closed != 1 ? "no-reason"
+           : link.wrong            ? "another-status"
+           : memcmp(given, options, sizeof given) ? "options-changed"
+                                                  : NULL;
+}
+static const char *sockets_options(void) {
+    void *n = interface_of(SOCKETS[1]);
+    if (!n) {
+        return "null";
+    }
+    memset(&link, 0, sizeof link);
+    link.sockets = n;
+    link.thread = GetCurrentThreadId();
+    Network before = network(n);
+    const char *wrong = link_and_close(n);
+    if (link.client) {
+        close_connection(n, link.client, 0, NULL);
+    }
+    if (link.server) {
+        close_connection(n, link.server, 0, NULL);
+    }
+    if (link.listen) {
+        SLOT(n, 6, uint8_t(*)(void *, uint32_t))(n, link.listen); // CloseListenSocket
+    }
+    return quiet(n, before, wrong ? wrong : "functions-run");
+}
+
+// Without a function the same change is callback 1221.
+typedef struct {
+    uint32_t connection;
+    int seen, size;
+    StatusChanged last;
+} Changes;
+static void on_change(const CallbackMsg *msg, void *context) {
+    Changes *c = context;
+    if (msg->id == 1221) {
+        c->size = msg->size;
+        if (msg->size == sizeof c->last && *(uint32_t *)msg->param == c->connection) {
+            memcpy(&c->last, msg->param, sizeof c->last);
+            c->seen++;
+        }
+    }
+}
+static const char *sockets_callback(void) {
+    void *n = interface_of(SOCKETS[0]);
+    uint32_t c[2];
+    if (!n || !new_pair(n, c, 0)) {
+        return "no-pair";
+    }
+    Changes changes = {.connection = c[1]};
+    if (!close_connection(n, c[0], 1235, "gone")) {
+        return "not-closed";
+    }
+    for (int t = 0; t < 100 && changes.last.info.state != STATE_CLOSED_BY_PEER; t++) {
+        pump(on_change, &changes);
+        Sleep(20);
+    }
+    close_connection(n, c[1], 0, NULL);
+    const StatusChanged *s = &changes.last;
+    if (!changes.seen) {
+        return changes.size ? "another-size" : "no-callback";
+    }
+    return s->info.state == STATE_CLOSED_BY_PEER && s->old_state == STATE_CONNECTED && s->info.end_reason == 1235 &&
+                   !strncmp(s->info.end_text, "gone", 5)
+               ? "windows-layout"
+               : "another-status";
+}
+
 // 1 GetRelayNetworkStatus, a read: the same before and after two seconds of
 // pumping, so that neither it nor a check above started the relay network.
 static const char *net_relay_status(void) {
@@ -2203,6 +2789,12 @@ static const struct {
     {"netutils.identities", "round-trip", net_identities},
     {"netutils.config", "read-and-put-back", net_config},
     {"netutils.functions", "the-programs-own", net_functions},
+    {"sockets.pair", "both-ways", sockets_pair},
+    {"sockets.own-buffers", "freed-once", sockets_buffers},
+    {"sockets.poll-group", "from-both-ends", sockets_poll_group},
+    {"sockets.status", "in-the-structs", sockets_status},
+    {"sockets.options", "functions-run", sockets_options},
+    {"sockets.callback", "windows-layout", sockets_callback},
     {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };
@@ -2328,6 +2920,9 @@ int main(int argc, char **argv) {
     }
     SLOT(client, 4, void (*)(void *, int, int))(client, pipe_handle, user_handle);
     SLOT(client, 1, uint8_t(*)(void *, int))(client, pipe_handle);
+    if (kept) { // sockets.pair's: a message needs no pipe (D1053).
+        kept->release(kept);
+    }
     SLOT(client, 22, uint8_t(*)(void *))(client);
     if (all) {
         printf("shutdown: done\n");

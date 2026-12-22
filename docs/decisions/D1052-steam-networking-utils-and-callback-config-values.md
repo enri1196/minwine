@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1053
 - **Superseded by:** —
 
 `SteamNetworkingUtils004` is bridged: 24 of its 25 methods reach the user's client.

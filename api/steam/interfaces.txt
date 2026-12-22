@@ -62,6 +62,21 @@
 #                       Neither forwards a sockets interface as the scope
 #                       object: the client would take the address for that
 #                       of an object of its own
+#       net-receive     a method giving messages (D1053), i32 [int] ptr int:
+#                       the array and its room last. The game gets the client's
+#                       own messages, with guest functions in m_pfnFreeData and
+#                       m_pfnRelease
+#       net-send        SendMessages(count, messages, results[, delete failed])
+#                       (D1053), void int ptr ptr [bool]: the messages have the
+#                       client's functions again; data with a free function of
+#                       the game's is copied, and that function runs before the
+#                       method returns
+#       net-allocate    AllocateMessage(size) (D1053), u64 int: a message as
+#                       net-receive gives one
+#                       These three are the guest DLL's work; the host forwards
+#                       them.
+#       destroys-this   DestroyFakeUDPPort() (D1053), void: forward; the object
+#                       is gone on both sides before the client is called
 #     return: void bool u8 u16 i16 i32 u32 u64 f32
 #       bool u8 u16 i16  the callee sets only al or ax: the host clears or
 #                       sign-extends the rest (D1040)
@@ -69,6 +84,9 @@
 #       interface:<n>   an interface pointer whose version is argument <n>
 #                       (a string); wrapped in a guest object, NULL for a
 #                       version this file does not describe
+#       object:<version>
+#                       an object no version string asks for, wrapped as the
+#                       interface <version> described above it (D1053)
 #       sret-u64        Windows returns the 8-byte class through a hidden
 #                       pointer after `this`, Linux in rax (D787 §5)
 #       sret-<n>        a struct of n bytes (1 to 64) the same way on
@@ -117,6 +135,12 @@
 #                       an int, says: at most 4096 of them. For a forwarded
 #                       method with a plain return, no path and no response
 #                       object.
+#       net-options:<n> a const SteamNetworkingConfigValue_t * to as many
+#                       options, 16 bytes each on both sides, as argument <n>,
+#                       an int, says (D1053): at most 1024. A function in one
+#                       goes to the client as net-config-set gives it, in a
+#                       copy of the array; one that cannot be given to the
+#                       client makes the method return 0 uncalled
 #       list-response ping-response players-response rules-response
 #                       a guest ISteamMatchmaking*Response object the
 #                       client calls back: the client gets a host object
@@ -3069,9 +3093,8 @@ interface STEAMINVENTORY_INTERFACE_V003 38
 # exports have more names than there are slots: InitRelayNetworkAccess is
 # CheckPingDataUpToDate with an endless age, IsFakeIPv4 is GetIPv4FakeIPType, and
 # SetConfigValueStruct, SetGlobal... and SetConnection... are SetConfigValue.
-# A message's memory and its release function are the client's (C8, slice S14).
 interface SteamNetworkingUtils004 26
-0  AllocateMessage                       unbridged u64 int why=needs-c8
+0  AllocateMessage                       net-allocate u64 int
 1  GetRelayNetworkStatus                 forward   i32 ptr
 2  GetLocalPingLocation                  forward   f32 ptr
 3  EstimatePingTimeBetweenTwoLocations   forward   i32 ptr ptr
@@ -3096,3 +3119,176 @@ interface SteamNetworkingUtils004 26
 22 SteamNetworkingIPAddr_GetFakeIPType   forward   i32 ptr
 23 SteamNetworkingIdentity_ToString      forward   void ptr ptr int
 24 SteamNetworkingIdentity_ParseString   forward   bool ptr str
+
+# D1053: the peer-to-peer UDP port CreateFakeUDPPort gives, which has no version
+# string: SteamNetworkingFakeUDPPort001 is this file's name for it. The slots are
+# from the flat exports of v153's DLL and later; the arguments of its methods,
+# which the reference does not have, from what lsteamclient passes.
+interface SteamNetworkingFakeUDPPort001 4
+0  DestroyFakeUDPPort                    destroys-this void
+1  SendMessageToFakeIP                   forward   i32 ptr ptr int int social
+2  ReceiveMessages                       net-receive i32 ptr int
+3  ScheduleCleanup                       forward   void ptr
+
+# D1053: ISteamNetworkingSockets 011 (GoW 2018's), 012 and 013, asked for with
+# GetISteamGenericInterface. None of the three vtables has a destructor in either
+# client. 011's last slot has no flat export in GoW 2018's DLL; its name is the
+# method both clients have there. RunCallbacks, the certificates' three methods,
+# the custom signals' two and SendMessages' fourth argument are not in the
+# reference: their arguments are what lsteamclient passes and the client reads.
+# A signaling object would be called by the client on its own thread, for an answer
+# it waits for (C9, D1052).
+interface SteamNetworkingSockets011 46
+0  CreateListenSocketIP                  forward   u32 ptr int net-options:1
+1  ConnectByIPAddress                    forward   u32 ptr int net-options:1 social
+2  CreateListenSocketP2P                 forward   u32 int int net-options:1
+3  ConnectP2P                            forward   u32 ptr int int net-options:2 social
+4  AcceptConnection                      forward   i32 int social
+5  CloseConnection                       forward   bool int int str bool social
+6  CloseListenSocket                     forward   bool int social
+7  SetConnectionUserData                 forward   bool int int
+8  GetConnectionUserData                 forward   u64 int
+9  SetConnectionName                     forward   void int str
+10 GetConnectionName                     forward   bool int ptr int
+11 SendMessageToConnection               forward   i32 int ptr int int ptr social
+12 SendMessages                          net-send  void int ptr ptr social
+13 FlushMessagesOnConnection             forward   i32 int social
+14 ReceiveMessagesOnConnection           net-receive i32 int ptr int
+15 GetConnectionInfo                     forward   bool int ptr
+16 GetQuickConnectionStatus              forward   bool int ptr
+17 GetDetailedConnectionStatus           forward   i32 int ptr int
+18 GetListenSocketAddress                forward   bool int ptr
+19 CreateSocketPair                      forward   bool ptr ptr bool ptr ptr
+20 GetIdentity                           forward   bool ptr
+21 InitAuthentication                    forward   i32
+22 GetAuthenticationStatus               forward   i32 ptr
+23 CreatePollGroup                       forward   u32
+24 DestroyPollGroup                      forward   bool int
+25 SetConnectionPollGroup                forward   bool int int
+26 ReceiveMessagesOnPollGroup            net-receive i32 int ptr int
+27 ReceivedRelayAuthTicket               forward   bool ptr int ptr
+28 FindRelayAuthTicketForServer          forward   i32 ptr int ptr
+29 ConnectToHostedDedicatedServer        forward   u32 ptr int int net-options:2 social
+30 GetHostedDedicatedServerPort          forward   u16
+31 GetHostedDedicatedServerPOPID         forward   u32
+32 GetHostedDedicatedServerAddress       forward   i32 ptr
+33 CreateHostedDedicatedServerListenSocket forward   u32 int int net-options:1
+34 GetGameCoordinatorServerLogin         forward   i32 ptr ptr ptr
+35 ConnectP2PCustomSignaling             refuse    u32 ptr ptr int int net-options:3 why=sync-guest-call
+36 ReceivedP2PCustomSignal               refuse    bool ptr int ptr why=sync-guest-call
+37 GetCertificateRequest                 forward   bool ptr ptr ptr
+38 SetCertificate                        forward   bool ptr int ptr
+39 ResetIdentity                         forward   void ptr
+40 RunCallbacks                          forward   void pump=net-callbacks
+41 BeginAsyncRequestFakeIP               forward   bool int
+42 GetFakeIP                             forward   void int ptr
+43 CreateListenSocketP2PFakeIP           forward   u32 int int net-options:1
+44 GetRemoteFakeIPForConnection          forward   i32 int ptr
+45 CreateFakeUDPPort                     forward   object:SteamNetworkingFakeUDPPort001 int
+
+interface SteamNetworkingSockets012 47
+0  CreateListenSocketIP                  forward   u32 ptr int net-options:1
+1  ConnectByIPAddress                    forward   u32 ptr int net-options:1 social
+2  CreateListenSocketP2P                 forward   u32 int int net-options:1
+3  ConnectP2P                            forward   u32 ptr int int net-options:2 social
+4  AcceptConnection                      forward   i32 int social
+5  CloseConnection                       forward   bool int int str bool social
+6  CloseListenSocket                     forward   bool int social
+7  SetConnectionUserData                 forward   bool int int
+8  GetConnectionUserData                 forward   u64 int
+9  SetConnectionName                     forward   void int str
+10 GetConnectionName                     forward   bool int ptr int
+11 SendMessageToConnection               forward   i32 int ptr int int ptr social
+12 SendMessages                          net-send  void int ptr ptr social
+13 FlushMessagesOnConnection             forward   i32 int social
+14 ReceiveMessagesOnConnection           net-receive i32 int ptr int
+15 GetConnectionInfo                     forward   bool int ptr
+16 GetConnectionRealTimeStatus           forward   i32 int ptr int ptr
+17 GetDetailedConnectionStatus           forward   i32 int ptr int
+18 GetListenSocketAddress                forward   bool int ptr
+19 CreateSocketPair                      forward   bool ptr ptr bool ptr ptr
+20 ConfigureConnectionLanes              forward   i32 int int ptr ptr
+21 GetIdentity                           forward   bool ptr
+22 InitAuthentication                    forward   i32
+23 GetAuthenticationStatus               forward   i32 ptr
+24 CreatePollGroup                       forward   u32
+25 DestroyPollGroup                      forward   bool int
+26 SetConnectionPollGroup                forward   bool int int
+27 ReceiveMessagesOnPollGroup            net-receive i32 int ptr int
+28 ReceivedRelayAuthTicket               forward   bool ptr int ptr
+29 FindRelayAuthTicketForServer          forward   i32 ptr int ptr
+30 ConnectToHostedDedicatedServer        forward   u32 ptr int int net-options:2 social
+31 GetHostedDedicatedServerPort          forward   u16
+32 GetHostedDedicatedServerPOPID         forward   u32
+33 GetHostedDedicatedServerAddress       forward   i32 ptr
+34 CreateHostedDedicatedServerListenSocket forward   u32 int int net-options:1
+35 GetGameCoordinatorServerLogin         forward   i32 ptr ptr ptr
+36 ConnectP2PCustomSignaling             refuse    u32 ptr ptr int int net-options:3 why=sync-guest-call
+37 ReceivedP2PCustomSignal               refuse    bool ptr int ptr why=sync-guest-call
+38 GetCertificateRequest                 forward   bool ptr ptr ptr
+39 SetCertificate                        forward   bool ptr int ptr
+40 ResetIdentity                         forward   void ptr
+41 RunCallbacks                          forward   void pump=net-callbacks
+42 BeginAsyncRequestFakeIP               forward   bool int
+43 GetFakeIP                             forward   void int ptr
+44 CreateListenSocketP2PFakeIP           forward   u32 int int net-options:1
+45 GetRemoteFakeIPForConnection          forward   i32 int ptr
+46 CreateFakeUDPPort                     forward   object:SteamNetworkingFakeUDPPort001 int
+
+interface SteamNetworkingSockets013 47
+0  CreateListenSocketIP                  forward   u32 ptr int net-options:1
+1  ConnectByIPAddress                    forward   u32 ptr int net-options:1 social
+2  CreateListenSocketP2P                 forward   u32 int int net-options:1
+3  ConnectP2P                            forward   u32 ptr int int net-options:2 social
+4  AcceptConnection                      forward   i32 int social
+5  CloseConnection                       forward   bool int int str bool social
+6  CloseListenSocket                     forward   bool int social
+7  SetConnectionUserData                 forward   bool int int
+8  GetConnectionUserData                 forward   u64 int
+9  SetConnectionName                     forward   void int str
+10 GetConnectionName                     forward   bool int ptr int
+11 SendMessageToConnection               forward   i32 int ptr int int ptr social
+12 SendMessages                          net-send  void int ptr ptr bool social
+13 FlushMessagesOnConnection             forward   i32 int social
+14 ReceiveMessagesOnConnection           net-receive i32 int ptr int
+15 GetConnectionInfo                     forward   bool int ptr
+16 GetConnectionRealTimeStatus           forward   i32 int ptr int ptr
+17 GetDetailedConnectionStatus           forward   i32 int ptr int
+18 GetListenSocketAddress                forward   bool int ptr
+19 CreateSocketPair                      forward   bool ptr ptr bool ptr ptr
+20 ConfigureConnectionLanes              forward   i32 int int ptr ptr
+21 GetIdentity                           forward   bool ptr
+22 InitAuthentication                    forward   i32
+23 GetAuthenticationStatus               forward   i32 ptr
+24 CreatePollGroup                       forward   u32
+25 DestroyPollGroup                      forward   bool int
+26 SetConnectionPollGroup                forward   bool int int
+27 ReceiveMessagesOnPollGroup            net-receive i32 int ptr int
+28 ReceivedRelayAuthTicket               forward   bool ptr int ptr
+29 FindRelayAuthTicketForServer          forward   i32 ptr int ptr
+30 ConnectToHostedDedicatedServer        forward   u32 ptr int int net-options:2 social
+31 GetHostedDedicatedServerPort          forward   u16
+32 GetHostedDedicatedServerPOPID         forward   u32
+33 GetHostedDedicatedServerAddress       forward   i32 ptr
+34 CreateHostedDedicatedServerListenSocket forward   u32 int int net-options:1
+35 GetGameCoordinatorServerLogin         forward   i32 ptr ptr ptr
+36 ConnectP2PCustomSignaling             refuse    u32 ptr ptr int int net-options:3 why=sync-guest-call
+37 ReceivedP2PCustomSignal               refuse    bool ptr int ptr why=sync-guest-call
+38 GetCertificateRequest                 forward   bool ptr ptr ptr
+39 SetCertificate                        forward   bool ptr int ptr
+40 ResetIdentity                         forward   void ptr
+41 RunCallbacks                          forward   void pump=net-callbacks
+42 BeginAsyncRequestFakeIP               forward   bool int
+43 GetFakeIP                             forward   void int ptr
+44 CreateListenSocketP2PFakeIP           forward   u32 int int net-options:1
+45 GetRemoteFakeIPForConnection          forward   i32 int ptr
+46 CreateFakeUDPPort                     forward   object:SteamNetworkingFakeUDPPort001 int
+
+# D1053: ISteamNetworkingMessages, asked for the same way.
+interface SteamNetworkingMessages002 6
+0  SendMessageToUser                     forward   i32 ptr ptr int int int social
+1  ReceiveMessagesOnChannel              net-receive i32 int ptr int
+2  AcceptSessionWithUser                 forward   bool ptr social
+3  CloseSessionWithUser                  forward   bool ptr social
+4  CloseChannelWithUser                  forward   bool ptr int social
+5  GetSessionConnectionInfo              forward   i32 ptr ptr ptr

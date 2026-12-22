@@ -13,7 +13,8 @@
 //!   `steam_appid.txt` in its current directory (the host library reads
 //!   the host's, which are not the guest's).
 //! - Objects live in a fixed pool and are never freed: the client keeps
-//!   its interfaces for the process's life.
+//!   its interfaces for the process's life. The one exception is an object the
+//!   game destroys itself (a fake UDP port, D1053), whose place is used again.
 //! - `Steam_IsKnownInterface`, `Steam_NotifyMissingInterface` and
 //!   `Steam_ReleaseThreadLocalMemory` are forwarded; the other exports
 //!   are generated logging thunks (`api/steam/interfaces.txt`).
@@ -27,6 +28,8 @@
 //! - File names (D1043): a name the client opens is made absolute here, on
 //!   the calling thread, for the current directory is the guest's; the host
 //!   resolves it. What the client answers with a path the host has converted.
+//! - Networking messages (D1053): the game gets the client's own message, with
+//!   two functions of this DLL in it; [`net_message`] has the rules.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -43,7 +46,9 @@ use nt_types::abi::Plain;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::{NtStatus, RawCall, Sysno};
 use steam_abi::{
-    self as st, Arg, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call, object, op,
+    self as st, Arg, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call,
+    net_message::{self, Messages, Problem},
+    object, op,
 };
 
 use imports::HeapBlock;
@@ -261,15 +266,20 @@ fn wrap(encoded: u64) -> u64 {
     0
 }
 
-/// The host object of the guest object `this`, if it is one of the pool's.
-fn handle_of(this: u64) -> Option<u64> {
+/// The pool's entry at `this`, if it is one.
+fn entry(this: u64) -> Option<&'static Obj> {
     let base = OBJECTS.as_ptr() as u64;
     let size = core::mem::size_of::<Obj>() as u64;
     let off = this.checked_sub(base)?;
     if !off.is_multiple_of(size) || off / size >= POOL as u64 {
         return None;
     }
-    let h = OBJECTS[(off / size) as usize].handle.load(Ordering::Acquire);
+    Some(&OBJECTS[(off / size) as usize])
+}
+
+/// The host object of the guest object `this`, if it is one of the pool's.
+fn handle_of(this: u64) -> Option<u64> {
+    let h = entry(this)?.handle.load(Ordering::Acquire);
     (h != 0 && h != u64::MAX).then_some(h)
 }
 
@@ -311,6 +321,11 @@ pub(crate) fn forward(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
         }
         return 0;
     };
+    forward_to(index, slot, h, args)
+}
+
+/// [`forward`] on the host's object `h`.
+fn forward_to(index: u16, slot: u16, h: u64, args: &[u64]) -> u64 {
     let mut block = [0u64; BLOCK_SLOTS];
     block[0] = h;
     block[1] = u64::from(slot);
@@ -410,6 +425,137 @@ pub(crate) fn sret_struct(index: u16, slot: u16, this: u64, ret: u64, size: usiz
         ptr::fill(ret, size as u64, 0);
     }
     ret
+}
+
+/// A method that destroys its object (D1053): the pool's entry is claimed
+/// before the host is asked, so that a second call, or one on another thread,
+/// finds no object, and free for the next object after it.
+pub(crate) fn destroy_object(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    let claimed = handle_of(this)
+        .zip(entry(this))
+        .filter(|(h, o)| o.handle.compare_exchange(*h, u64::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok());
+    let Some((h, o)) = claimed else { return forward(index, slot, this, args) };
+    let r = forward_to(index, slot, h, args);
+    o.handle.store(0, Ordering::Release);
+    r
+}
+
+// ------------------------------------------------------------- networking messages
+
+static MESSAGES: Messages = Messages::new();
+
+/// `m_pfnRelease` of a message the game has.
+extern "system" fn release_message(message: u64) {
+    MESSAGES.release(&Game, message);
+}
+
+/// `m_pfnFreeData` of a message whose data the client's function `K` frees.
+extern "system" fn free_message_data<const K: usize>(message: u64) {
+    MESSAGES.free_data(&Game, K, message);
+}
+
+type MessageFn = extern "system" fn(u64);
+static RELEASE_MESSAGE: MessageFn = release_message;
+static FREE_MESSAGE_DATA: [MessageFn; net_message::FREE_FUNCTIONS] = [
+    free_message_data::<0>,
+    free_message_data::<1>,
+    free_message_data::<2>,
+    free_message_data::<3>,
+    free_message_data::<4>,
+    free_message_data::<5>,
+    free_message_data::<6>,
+    free_message_data::<7>,
+];
+
+static MESSAGE_LINES: Once = Once::new();
+
+/// The process as [`Messages`] needs it.
+struct Game;
+
+impl net_message::Guest for Game {
+    fn read(&self, at: u64) -> u64 {
+        ptr::read_u64(at)
+    }
+    fn write(&self, at: u64, value: u64) {
+        ptr::write_u64(at, value);
+    }
+    fn copy(&self, to: u64, from: u64, len: u64) {
+        ptr::copy(to, from, len);
+    }
+    fn release_fn(&self) -> u64 {
+        RELEASE_MESSAGE as usize as u64
+    }
+    fn free_fn(&self, k: usize) -> u64 {
+        FREE_MESSAGE_DATA[k] as usize as u64
+    }
+    fn lend(&self, copy: &mut [u64; net_message::WORDS]) -> u64 {
+        ptr::addr_of(copy)
+    }
+    fn call_game(&self, function: u64, message: u64) {
+        ptr::call1(function, message);
+    }
+    fn call_client(&self, function: u64, message: u64) {
+        let _ = call(op::MESSAGE_FUNCTION, &[function, message]);
+    }
+    fn buffer(&self, len: u64) -> Option<(u64, u64)> {
+        let mut free = 0u64;
+        let buffer = call(op::MESSAGE_BUFFER, &[len, ptr::addr_of(&mut free)]).ok()?;
+        (buffer != 0).then_some((buffer, free))
+    }
+    fn report(&self, problem: Problem) {
+        let (bit, line): (u64, &[u8]) = match problem {
+            Problem::TooManyFunctions => {
+                (1, b"the client frees messages in more ways than 8; some data is never freed")
+            }
+            Problem::AnotherRelease => (2, b"the client has a second release function; the first is used"),
+            Problem::ReleasedTwice => (4, b"the game released a message twice; the second time does nothing"),
+            Problem::NotTheClients => (8, b"the game sends a message that is not the client's; it is not sent"),
+            Problem::NoMemory => (16, b"no memory for a message's data; it is not sent"),
+        };
+        MESSAGE_LINES.log(bit, &[b"steamclient64: networking messages: ", line, b" (D1053)"]);
+    }
+}
+
+/// A method that gives the game messages: its last two arguments are the
+/// game's array and the array's length.
+pub(crate) fn receive_messages(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    let mut given = [0u64; BLOCK_SLOTS - 2];
+    given[..args.len()].copy_from_slice(args);
+    let at = args.len() - 2;
+    let (array, max) = (args[at], args[at + 1] as i32);
+    let n = MESSAGES.receive(&Game, array, max, |room, n| {
+        given[at] = ptr::addr_of(&mut room[0]);
+        given[at + 1] = n as u32 as u64;
+        forward(index, slot, this, &given[..args.len()]) as i32
+    });
+    n as u32 as u64
+}
+
+/// `SendMessages(nMessages, pMessages, pOutMessageNumberOrResult[,
+/// bDeleteFailedMessages])`; without the last argument failed messages are
+/// deleted.
+pub(crate) fn send_messages(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    if handle_of(this).is_none() {
+        return forward(index, slot, this, args);
+    }
+    let delete = args.get(3).is_none_or(|v| v & 0xff != 0);
+    MESSAGES.send(&Game, (args[0] as i32, args[1], args[2]), delete, |messages, results| {
+        let part =
+            [messages.len() as u64, ptr::addr_of(&mut messages[0]), ptr::addr_of(&mut results[0]), delete.into()];
+        forward(index, slot, this, &part[..args.len()]);
+    });
+    0
+}
+
+/// `ISteamNetworkingUtils::AllocateMessage(int cbAllocateBuffer)`. The client
+/// gives a negative size to its allocator, so it is not asked for one.
+pub(crate) fn allocate_message(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    if (args[0] as i32) < 0 {
+        return 0;
+    }
+    let message = forward(index, slot, this, args);
+    MESSAGES.give(&Game, message);
+    message
 }
 
 /// A slot the description does not convert.
