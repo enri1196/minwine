@@ -158,7 +158,7 @@ fn why_class(tag: &str) -> Option<&'static str> {
     let number = |s: &str, max: u8| s.parse::<u8>().is_ok_and(|n| (1..=max).contains(&n) && n.to_string() == s);
     Some(match tag {
         "planned" | "unchecked-args" => "forward",
-        "deprecated" | "windows-answer" | "sync-guest-call" => "kept-out",
+        "deprecated" | "windows-answer" | "sync-guest-call" | "bridge-objects" => "kept-out",
         _ => {
             if tag.strip_prefix("needs-c").is_some_and(|k| number(k, 11)) {
                 "convert"
@@ -199,6 +199,8 @@ fn arg(word: &str) -> Option<String> {
         "bool" => "Bool".into(),
         "u8" => "U8".into(),
         "u16" => "U16".into(),
+        "i8" => "I8".into(),
+        "i16" => "I16".into(),
         "list-response" => "Response(Responder::List)".into(),
         "ping-response" => "Response(Responder::Ping)".into(),
         "players-response" => "Response(Responder::Players)".into(),
@@ -231,6 +233,9 @@ fn ret(word: &str) -> Option<String> {
     Some(match word {
         "void" => "Void".into(),
         "bool" => "Bool".into(),
+        "u8" => "U8".into(),
+        "u16" => "U16".into(),
+        "i16" => "I16".into(),
         "i32" => "I32".into(),
         "u32" => "U32".into(),
         "u64" => "U64".into(),
@@ -630,6 +635,28 @@ callback 11 Empty_t
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+    }
+
+    /// D1040: the narrow argument and return kinds.
+    #[test]
+    fn narrow_kinds() {
+        let d = parse(
+            "interface A 4\n\
+             0 W forward u8 u8 i8\n\
+             1 X forward u16 u16 i16\n\
+             2 Y forward i16 bool\n\
+             3 Z refuse void why=bridge-objects\n",
+        )
+        .unwrap();
+        let m = &d.interfaces[0].methods;
+        assert_eq!([&m[0].ret, &m[1].ret, &m[2].ret], ["U8", "U16", "I16"]);
+        assert_eq!(
+            (&m[0].args[..], &m[1].args[..]),
+            (&["U8", "I8"].map(String::from)[..], &["U16", "I16"].map(String::from)[..])
+        );
+        assert_eq!(linux_slots(&m[0].args), 2);
+        assert!(render_table(&d).contains("ret: Ret::I16, args: &[Arg::Bool] }"));
+        assert!(parse("interface A 1\n0 X forward i8").is_err(), "no method returns one");
     }
 
     #[test]

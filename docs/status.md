@@ -1168,6 +1168,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   converted to the Windows layout. `cargo xtask steam-check --bridge` asks
   the running client for every described interface through the bridge
   itself (M11, D1039).
+- The Steam bridge forwards every method of SteamUser, SteamUtils,
+  SteamApps, SteamFriends and SteamClient that needs no conversion and no
+  choice of the user's, in every version it carries, with 35 more callback
+  layouts. Voice, text input, invites and the calls that write to the
+  account still wait. `bool`, 8-bit and 16-bit arguments reach the client
+  with their own width (M11, D1040).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

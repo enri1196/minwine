@@ -39,7 +39,9 @@
 #       local-file-change  forward; a name whose path type (argument 2)
 #                       comes back absolute is a host path: logged once,
 #                       and the method returns NULL (D915)
-#     return: void bool i32 u32 u64
+#     return: void bool u8 u16 i16 i32 u32 u64
+#       bool u8 u16 i16  the callee sets only al or ax: the host clears or
+#                       sign-extends the rest (D1040)
 #       interface:<n>   an interface pointer whose version is argument <n>
 #                       (a string); wrapped in a guest object, NULL for a
 #                       version this file does not describe
@@ -53,6 +55,10 @@
 #       bool u8 u16     a C++ bool, uint8 or uint16: MSVC leaves the upper
 #                       bits of its register undefined; the host passes it
 #                       zero-extended, as the System V callee expects (D915)
+#       i8 i16          a char or int8, an int16: the same, sign-extended to
+#                       32 bits (D1040)
+#                       Every argument narrower than 32 bits has its own
+#                       kind, never int (D1040).
 #       mem-<n>         a struct of n bytes (17 to 64) by value: MSVC
 #                       passes the address of a copy, System V the bytes
 #                       on the stack; the host reads them and places them
@@ -84,6 +90,8 @@
 #         windows-answer  the zero it returns is the Windows client's answer
 #         sync-guest-call the client would call guest code on its own thread
 #                         and use the result (C9)
+#         bridge-objects  it would destroy client objects the bridge still
+#                         holds for the guest (D1040)
 #
 # export <Name> <kind>
 #     bridge     written by hand in guest-dlls/steamclient64/src/lib.rs
@@ -156,7 +164,24 @@ export Steam_TerminateGameConnection                           unbridged
 # its only client version and calls its methods: slots from its flat
 # exports (each `jmp *off(%rax)`), 33 from its init code (0x3b4089c5, a
 # function pointer through slot 33). 19, 24, 31 and 32 have no flat export
-# there and stay anonymous.
+# there; lsteamclient's vtables name them (Proton 11.0, D1038's evidence,
+# read for names and order only, D1040), as they name the flat exports'
+# gaps of the other client versions. In every version:
+# - RunFrame is forwarded; what the client does with it is its own.
+# - SetLocalIPBinding takes the address as a u32 by value in 014, 015 and
+#   017 and as a SteamIPAddress_t pointer in 020, 021 and 023, then a
+#   uint16 port (lsteamclient's argument handling, D1038).
+# - Set_ and Remove_SteamAPI_CPostAPIResultInProcess are refused: they take
+#   a guest function pointer, lsteamclient makes them no-ops, and calls the
+#   pair deprecated, as it does GetISteamUnifiedMessages from 017 on
+#   (D1040). 014 and 015 have that accessor too, not marked deprecated: it
+#   is forwarded, and no such interface is described, so the game gets NULL.
+# - DestroyAllInterfaces, the last slot of 020, 021 and 023, is refused: it
+#   destroys every interface object of the client library in this process,
+#   and the bridge still holds them, by number, for the guest. None of
+#   Ragnarok's, The Last of Us' and v165's steam_api64.dll calls it: their
+#   shutdown is ReleaseUser, BReleaseSteamPipe, BShutdownIfAllPipesClosed
+#   (D1040).
 interface SteamClient017 37
 0  CreateSteamPipe                       forward   i32
 1  BReleaseSteamPipe                     forward   bool int
@@ -165,7 +190,7 @@ interface SteamClient017 37
 4  ReleaseUser                           forward   void int int
 5  GetISteamUser                         forward   interface:2 int int str
 6  GetISteamGameServer                   forward   interface:2 int int str
-7  SetLocalIPBinding                     unbridged void ptr int why=planned
+7  SetLocalIPBinding                     forward   void int u16
 8  GetISteamFriends                      forward   interface:2 int int str
 9  GetISteamUtils                        forward   interface:1 int str
 10 GetISteamMatchmaking                  forward   interface:2 int int str
@@ -177,25 +202,29 @@ interface SteamClient017 37
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
+19 RunFrame                              forward   void
 20 GetIPCCallCount                       forward   u32
 21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
 23 GetISteamHTTP                         forward   interface:2 int int str
+24 GetISteamUnifiedMessages              refuse    interface:2 int int str why=deprecated
 25 GetISteamController                   forward   interface:2 int int str
 26 GetISteamUGC                          forward   interface:2 int int str
 27 GetISteamAppList                      forward   interface:2 int int str
 28 GetISteamMusic                        forward   interface:2 int int str
 29 GetISteamMusicRemote                  forward   interface:2 int int str
 30 GetISteamHTMLSurface                  forward   interface:2 int int str
+31 Set_SteamAPI_CPostAPIResultInProcess  refuse    void fnptr why=deprecated
+32 Remove_SteamAPI_CPostAPIResultInProcess refuse    void fnptr why=deprecated
 33 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
 34 GetISteamInventory                    forward   interface:2 int int str
 35 GetISteamVideo                        forward   interface:2 int int str
 36 GetISteamParentalSettings             forward   interface:2 int int str
 
 # Deadlock's steam_api64.dll (SDK with SteamClient023): slots 0 to 36 from
-# its flat exports, 30 from its init code. 19, 28 and 29 have no flat
-# export there and stay anonymous.
-interface SteamClient023 37
+# its flat exports, 30 from its init code; 19, 28, 29 and 37 from
+# lsteamclient's vtable (SteamClient017 above, D1040).
+interface SteamClient023 38
 0  CreateSteamPipe                       forward   i32
 1  BReleaseSteamPipe                     forward   bool int
 2  ConnectToGlobalUser                   forward   i32 int
@@ -203,7 +232,7 @@ interface SteamClient023 37
 4  ReleaseUser                           forward   void int int
 5  GetISteamUser                         forward   interface:2 int int str
 6  GetISteamGameServer                   forward   interface:2 int int str
-7  SetLocalIPBinding                     unbridged void ptr int why=planned
+7  SetLocalIPBinding                     forward   void ptr u16
 8  GetISteamFriends                      forward   interface:2 int int str
 9  GetISteamUtils                        forward   interface:1 int str
 10 GetISteamMatchmaking                  forward   interface:2 int int str
@@ -215,6 +244,7 @@ interface SteamClient023 37
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
+19 RunFrame                              forward   void
 20 GetIPCCallCount                       forward   u32
 21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
@@ -223,6 +253,8 @@ interface SteamClient023 37
 25 GetISteamUGC                          forward   interface:2 int int str
 26 GetISteamMusic                        forward   interface:2 int int str
 27 GetISteamHTMLSurface                  forward   interface:2 int int str
+28 Set_SteamAPI_CPostAPIResultInProcess  refuse    void fnptr why=deprecated
+29 Remove_SteamAPI_CPostAPIResultInProcess refuse    void fnptr why=deprecated
 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
 31 GetISteamInventory                    forward   interface:2 int int str
 32 GetISteamVideo                        forward   interface:2 int int str
@@ -230,41 +262,62 @@ interface SteamClient023 37
 34 GetISteamInput                        forward   interface:2 int int str
 35 GetISteamParties                      forward   interface:2 int int str
 36 GetISteamRemotePlay                   forward   interface:2 int int str
+37 DestroyAllInterfaces                  refuse    void why=bridge-objects
 
 # Slots 0 to 2 from Deadlock's flat exports and init code; the other names
-# are the flat exports whose slot the match resolved alone (5 and 19 were
-# ambiguous there).
+# are the flat exports whose slot the match resolved alone. 3, 5, 10, 11,
+# 13 and 19, ambiguous there, are from the v165 DLL's flat exports
+# (hogwarts-flat-slots.txt) and D1038's re-read of Deadlock's (D1040).
+# D1040, for every SteamUser version: the signatures are Valve's public API
+# reference's, each argument's width checked against lsteamclient's
+# argument handling (read for behaviour only); GetMarketEligibility is not
+# on that page: no arguments and a SteamAPICall_t, from lsteamclient alone.
+# The arguments are integers, strings and buffers the client reads or
+# writes in place. An auth ticket, an encrypted app ticket and a store URL
+# are the user's own Linux client's, issued for the logged-in account;
+# minwine never builds or alters one. TerminateGameConnection pairs with
+# InitiateGameConnection (q11a) and TrackAppUsageEvent is deprecated: both
+# are refused. TrackAppUsageEvent takes its CGameID by reference on both
+# sides (ptr).
 interface SteamUser023 33
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-4  TerminateGameConnection_DEPRECATED    unbridged void why=deprecated
+3  InitiateGameConnection_DEPRECATED     unbridged i32 ptr int int int u16 bool why=q11a
+4  TerminateGameConnection_DEPRECATED    refuse    void int u16 why=deprecated
+5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
 6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
-9  GetAvailableVoice                     unbridged i32 why=q4
-12 GetVoiceOptimalSampleRate             unbridged u32 why=planned
+9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
+10 GetVoice                              unbridged i32 bool ptr int ptr bool ptr int ptr int why=q4
+11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
+12 GetVoiceOptimalSampleRate             forward   u32
+13 GetAuthSessionTicket                  forward   u32 ptr int ptr ptr
 14 GetAuthTicketForWebApi                forward   u32 ptr
-15 BeginAuthSession                      unbridged i32 why=planned
-16 EndAuthSession                        unbridged void why=planned
-17 CancelAuthTicket                      unbridged void why=planned
-18 UserHasLicenseForApp                  unbridged i32 why=planned
-20 AdvertiseGame                         unbridged void why=q5
-21 RequestEncryptedAppTicket             unbridged u64 why=planned
-22 GetEncryptedAppTicket                 unbridged bool why=planned
-23 GetGameBadgeLevel                     unbridged i32 why=planned
-24 GetPlayerSteamLevel                   unbridged i32 why=planned
-25 RequestStoreAuthURL                   unbridged u64 why=planned
-26 BIsPhoneVerified                      unbridged bool why=planned
-27 BIsTwoFactorEnabled                   unbridged bool why=planned
-28 BIsPhoneIdentifying                   unbridged bool why=planned
-29 BIsPhoneRequiringVerification         unbridged bool why=planned
-30 GetMarketEligibility                  unbridged u64 why=planned
-31 GetDurationControl                    unbridged u64 why=planned
-32 BSetDurationControlOnlineState        unbridged bool why=planned
+15 BeginAuthSession                      forward   i32 ptr int int
+16 EndAuthSession                        forward   void int
+17 CancelAuthTicket                      forward   void int
+18 UserHasLicenseForApp                  forward   i32 int int
+19 BIsBehindNAT                          forward   bool
+20 AdvertiseGame                         unbridged void int int u16 why=q5
+21 RequestEncryptedAppTicket             forward   u64 ptr int
+22 GetEncryptedAppTicket                 forward   bool ptr int ptr
+23 GetGameBadgeLevel                     forward   i32 int bool
+24 GetPlayerSteamLevel                   forward   i32
+25 RequestStoreAuthURL                   forward   u64 str
+26 BIsPhoneVerified                      forward   bool
+27 BIsTwoFactorEnabled                   forward   bool
+28 BIsPhoneIdentifying                   forward   bool
+29 BIsPhoneRequiringVerification         forward   bool
+30 GetMarketEligibility                  forward   u64
+31 GetDurationControl                    forward   u64
+32 BSetDurationControlOnlineState        forward   bool int
 
 # Slot 9 from Deadlock's init code and flat exports; the other names as for
-# SteamUser023 (33 was ambiguous there).
+# SteamUser023; 13, 20, 32, 33 and 35 from D1038's tables, 7 (without a
+# flat export in any DLL with this version) from lsteamclient's vtable
+# (D1040).
 # Slot 14 has no flat export in either DLL; a target program calls it
 # (D790, observed under minwine). lsteamclient's SteamUtils010 names it
 # RunFrame, between GetAPICallFailureReason and GetIPCCallCount (read for
@@ -277,46 +330,60 @@ interface SteamUser023 33
 # D842: GetSteamUILanguage is forwarded the same way (the client's
 # language name, read in place; inferred to be Windows' answer for the
 # same account, as D817's country).
+# D1040, for every SteamUtils version: the reads and local actions are
+# forwarded, with the public API reference's signatures, the widths checked
+# as SteamUser023's. Not on the page, from lsteamclient's argument handling
+# alone: GetIPv6ConnectivityState (an int, returning one),
+# GetAPICallResult, the two Dismiss methods (no arguments, a bool), and
+# InitFilterText's 32-bit argument, which 009 lacks. GetImageRGBA and
+# FilterText write the guest's buffer in place. Left: what the overlay
+# shows or answers (q9) and GetAPICallResult (C5).
 interface SteamUtils010 39
-0  GetSecondsSinceAppActive              unbridged u32 why=planned
-1  GetSecondsSinceComputerActive         unbridged u32 why=planned
-2  GetConnectedUniverse                  unbridged i32 why=planned
-3  GetServerRealTime                     unbridged u32 why=planned
+0  GetSecondsSinceAppActive              forward   u32
+1  GetSecondsSinceComputerActive         forward   u32
+2  GetConnectedUniverse                  forward   i32
+3  GetServerRealTime                     forward   u32
 4  GetIPCountry                          forward   u64
-5  GetImageSize                          unbridged bool why=planned
-6  GetImageRGBA                          unbridged bool why=planned
-8  GetCurrentBatteryPower                unbridged u32 why=planned
+5  GetImageSize                          forward   bool int ptr ptr
+6  GetImageRGBA                          forward   bool int ptr int
+7  GetCSERIPPort                         forward   bool ptr ptr
+8  GetCurrentBatteryPower                forward   u8
 9  GetAppID                              forward   u32
-10 SetOverlayNotificationPosition        unbridged void why=planned
+10 SetOverlayNotificationPosition        forward   void int
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
+13 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
 14 RunFrame                              forward   void
-15 GetIPCCallCount                       unbridged u32 why=planned
+15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
 18 BOverlayNeedsPresent                  unbridged bool why=q9
 19 CheckFileSignature                    forward   u64 path
-21 GetEnteredGamepadTextLength           unbridged u32 why=planned
-22 GetEnteredGamepadTextInput            unbridged bool why=planned
+20 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
+21 GetEnteredGamepadTextLength           forward   u32
+22 GetEnteredGamepadTextInput            forward   bool ptr int
 23 GetSteamUILanguage                    forward   u64
-24 IsSteamRunningInVR                    unbridged bool why=planned
-25 SetOverlayNotificationInset           unbridged void why=planned
-26 IsSteamInBigPictureMode               unbridged bool why=planned
-27 StartVRDashboard                      unbridged void why=planned
-28 IsVRHeadsetStreamingEnabled           unbridged bool why=planned
-29 SetVRHeadsetStreamingEnabled          unbridged void why=planned
-30 IsSteamChinaLauncher                  unbridged bool why=planned
-31 InitFilterText                        unbridged bool why=planned
+24 IsSteamRunningInVR                    forward   bool
+25 SetOverlayNotificationInset           forward   void int int
+26 IsSteamInBigPictureMode               forward   bool
+27 StartVRDashboard                      forward   void
+28 IsVRHeadsetStreamingEnabled           forward   bool
+29 SetVRHeadsetStreamingEnabled          forward   void bool
+30 IsSteamChinaLauncher                  forward   bool
+31 InitFilterText                        forward   bool int
+32 FilterText                            forward   i32 int int str ptr int
+33 GetIPv6ConnectivityState              forward   i32 int
 34 IsSteamRunningOnSteamDeck             forward   bool
-36 SetGameLauncherMode                   unbridged void why=planned
-37 DismissFloatingGamepadTextInput       unbridged bool why=planned
-38 DismissGamepadTextInput               unbridged bool why=planned
+35 ShowFloatingGamepadTextInput          unbridged bool int int int int int why=q9
+36 SetGameLauncherMode                   forward   void bool
+37 DismissFloatingGamepadTextInput       forward   bool
+38 DismissGamepadTextInput               forward   bool
 
 # a target program's steam_api64.dll (SDK with SteamClient021, D789):
 # slots 0 to 38 from its flat exports, 32 from its init code
-# (0x13b406ed5). 20, 30 and 31 have no flat export there and stay
-# anonymous. No overloads: the Linux slots are the same.
-interface SteamClient021 39
+# (0x13b406ed5); 20, 30, 31 and 39 from lsteamclient's vtable
+# (SteamClient017 above, D1040). No overloads: the Linux slots are the same.
+interface SteamClient021 40
 0  CreateSteamPipe                       forward   i32
 1  BReleaseSteamPipe                     forward   bool int
 2  ConnectToGlobalUser                   forward   i32 int
@@ -324,7 +391,7 @@ interface SteamClient021 39
 4  ReleaseUser                           forward   void int int
 5  GetISteamUser                         forward   interface:2 int int str
 6  GetISteamGameServer                   forward   interface:2 int int str
-7  SetLocalIPBinding                     unbridged void ptr int why=planned
+7  SetLocalIPBinding                     forward   void ptr u16
 8  GetISteamFriends                      forward   interface:2 int int str
 9  GetISteamUtils                        forward   interface:1 int str
 10 GetISteamMatchmaking                  forward   interface:2 int int str
@@ -337,6 +404,7 @@ interface SteamClient021 39
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
 19 GetISteamGameSearch                   forward   interface:2 int int str
+20 RunFrame                              forward   void
 21 GetIPCCallCount                       forward   u32
 22 SetWarningMessageHook                 warning-hook void fnptr
 23 BShutdownIfAllPipesClosed             forward   bool
@@ -346,6 +414,8 @@ interface SteamClient021 39
 27 GetISteamMusic                        forward   interface:2 int int str
 28 GetISteamMusicRemote                  forward   interface:2 int int str
 29 GetISteamHTMLSurface                  forward   interface:2 int int str
+30 Set_SteamAPI_CPostAPIResultInProcess  refuse    void fnptr why=deprecated
+31 Remove_SteamAPI_CPostAPIResultInProcess refuse    void fnptr why=deprecated
 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
 33 GetISteamInventory                    forward   interface:2 int int str
 34 GetISteamVideo                        forward   interface:2 int int str
@@ -353,6 +423,7 @@ interface SteamClient021 39
 36 GetISteamInput                        forward   interface:2 int int str
 37 GetISteamParties                      forward   interface:2 int int str
 38 GetISteamRemotePlay                   forward   interface:2 int int str
+39 DestroyAllInterfaces                  refuse    void why=bridge-objects
 
 # a target program's SteamStub payload asks for SteamClient017 and then
 # SteamClient014; given NULL for SteamClient014 it looks for steam.exe in
@@ -361,7 +432,8 @@ interface SteamClient021 39
 # slot 0 first. No shipped DLL here has its flat exports: slots 0 to 18
 # are those SteamClient021 and SteamClient023 share above (their flat
 # exports agree on all of them), and lsteamclient's SteamClient014 lists
-# the same order (read for behaviour only, D790). The rest stay anonymous.
+# the same order (read for behaviour only, D790). D1040: 19 to 28 from the
+# same vtable, which ends there; 29 to 33 are a margin.
 interface SteamClient014 34
 0  CreateSteamPipe                       forward   i32
 1  BReleaseSteamPipe                     forward   bool int
@@ -370,7 +442,7 @@ interface SteamClient014 34
 4  ReleaseUser                           forward   void int int
 5  GetISteamUser                         forward   interface:2 int int str
 6  GetISteamGameServer                   forward   interface:2 int int str
-7  SetLocalIPBinding                     unbridged void ptr int why=planned
+7  SetLocalIPBinding                     forward   void int u16
 8  GetISteamFriends                      forward   interface:2 int int str
 9  GetISteamUtils                        forward   interface:1 int str
 10 GetISteamMatchmaking                  forward   interface:2 int int str
@@ -382,24 +454,57 @@ interface SteamClient014 34
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
+19 RunFrame                              forward   void
+20 GetIPCCallCount                       forward   u32
+21 SetWarningMessageHook                 warning-hook void fnptr
+22 BShutdownIfAllPipesClosed             forward   bool
+23 GetISteamHTTP                         forward   interface:2 int int str
+24 GetISteamUnifiedMessages              forward   interface:2 int int str
+25 GetISteamController                   forward   interface:2 int int str
+26 GetISteamUGC                          forward   interface:2 int int str
+27 GetISteamAppList                      forward   interface:2 int int str
+28 GetISteamMusic                        forward   interface:2 int int str
 
 # a target program's SteamStub payload asks SteamClient014 for
 # SteamUtils007 and calls slots 2 and 9 (D790, observed under minwine). No
 # shipped DLL here has its flat exports: those two are where SteamUtils010
 # has them above, and lsteamclient's SteamUtils007 lists the same order
-# (read for behaviour only). The rest stay anonymous, but for D1036's
-# GetIPCountry at 4, where lsteamclient's SteamUtils007 has it as well
-# (Proton 11.0, read for the order only), forwarded as SteamUtils010's.
+# (read for behaviour only). D1036: GetIPCountry at 4, where lsteamclient's
+# SteamUtils007 has it as well (Proton 11.0, read for the order only).
+# D1040: its 26 slots are all named from that vtable, which ends there (26
+# to 29 are a margin), and take SteamUtils010's conversions.
 interface SteamUtils007 30
+0  GetSecondsSinceAppActive              forward   u32
+1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
+3  GetServerRealTime                     forward   u32
 4  GetIPCountry                          forward   u64
+5  GetImageSize                          forward   bool int ptr ptr
+6  GetImageRGBA                          forward   bool int ptr int
+7  GetCSERIPPort                         forward   bool ptr ptr
+8  GetCurrentBatteryPower                forward   u8
 9  GetAppID                              forward   u32
+10 SetOverlayNotificationPosition        forward   void int
+11 IsAPICallCompleted                    forward   bool int ptr
+12 GetAPICallFailureReason               forward   i32 int
+13 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
+14 RunFrame                              forward   void
+15 GetIPCCallCount                       forward   u32
+16 SetWarningMessageHook                 warning-hook void fnptr
+17 IsOverlayEnabled                      unbridged bool why=q9
+18 BOverlayNeedsPresent                  unbridged bool why=q9
+19 CheckFileSignature                    forward   u64 path
+20 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
+21 GetEnteredGamepadTextLength           forward   u32
+22 GetEnteredGamepadTextInput            forward   bool ptr int
+23 GetSteamUILanguage                    forward   u64
+24 IsSteamRunningInVR                    forward   bool
+25 SetOverlayNotificationInset           forward   void int int
 
 # a target program's SteamStub payload, past SteamUtils007, asks
 # SteamClient014 for SteamUser017 (D790, observed under minwine). Slots 0
 # to 2 are where SteamUser023 has them above, and lsteamclient's
-# SteamUser017 lists the same first three (read for behaviour only). The
-# rest stay anonymous. D1028: Hogwarts Legacy's executable, past
+# SteamUser017 lists the same first three (read for behaviour only). D1028: Hogwarts Legacy's executable, past
 # SteamAPI_Init, asks SteamClient015 for SteamUser017 and calls slot 20
 # (observed under minwine), then polls its callbacks for the answer.
 # lsteamclient's SteamUser017 vtable (read for behaviour only) names slot
@@ -407,13 +512,33 @@ interface SteamUtils007 30
 # before SteamUser023's (which adds GetAuthTicketForWebApi at 14); the
 # signatures are Valve's public API reference's.
 # The ticket is the user's own Linux client's, issued for the logged-in
-# account; minwine never builds or alters one.
+# account; minwine never builds or alters one. D1040: slots 3 to 19, 22 and
+# 23 from the same vtable, with SteamUser021's conversions.
 interface SteamUser017 24
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
+3  InitiateGameConnection                unbridged i32 ptr int int int u16 bool why=q11a
+4  TerminateGameConnection               refuse    void int u16 why=deprecated
+5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
+6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
+7  StartVoiceRecording                   unbridged void why=q4
+8  StopVoiceRecording                    unbridged void why=q4
+9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
+10 GetVoice                              unbridged i32 bool ptr int ptr bool ptr int ptr int why=q4
+11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
+12 GetVoiceOptimalSampleRate             forward   u32
+13 GetAuthSessionTicket                  forward   u32 ptr int ptr
+14 BeginAuthSession                      forward   i32 ptr int int
+15 EndAuthSession                        forward   void int
+16 CancelAuthTicket                      forward   void int
+17 UserHasLicenseForApp                  forward   i32 int int
+18 BIsBehindNAT                          forward   bool
+19 AdvertiseGame                         unbridged void int int u16 why=q5
 20 RequestEncryptedAppTicket             forward   u64 ptr int
 21 GetEncryptedAppTicket                 forward   bool ptr int ptr
+22 GetGameBadgeLevel                     forward   i32 int bool
+23 GetPlayerSteamLevel                   forward   i32
 
 # The SteamStub payload then asks for the app-ticket interface (D790,
 # observed under minwine). Its one method, GetAppOwnershipTicketData, is
@@ -448,7 +573,7 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 13 UninstallDLC                          unbridged void int why=q6
 14 RequestAppProofOfPurchaseKey          unbridged void int why=q6
 15 GetCurrentBetaName                    forward   bool ptr int
-16 MarkContentCorrupt                    unbridged bool int why=q6
+16 MarkContentCorrupt                    unbridged bool bool why=q6
 17 GetInstalledDepots                    forward   u32 int ptr int
 18 GetAppInstallDir                      unbridged u32 int ptr int why=needs-c3
 19 BIsAppInstalled                       forward   bool int
@@ -498,7 +623,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 18 GetUserStatInt32                      forward   bool int str ptr linux=17
 19 GetUserAchievement                    forward   bool int str ptr
 20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
-21 ResetAllStats                         unbridged bool int why=q7
+21 ResetAllStats                         unbridged bool bool why=q7
 22 FindOrCreateLeaderboard               unbridged u64 str int int why=q7
 23 FindLeaderboard                       forward   u64 str
 24 GetLeaderboardName                    forward   u64 int
@@ -526,9 +651,10 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 # a target program's steam_api64.dll (SDK with SteamClient020, D791):
 # slots 0 to 40 from its flat exports (target/steam-layer/gow, the "flat
 # slots" table), 34 from its init code (0x13b406e0d, the same call
-# SteamClient021's 32 is). 20, 25, 32 and 33 have no flat export there
-# and stay anonymous. No overloads: the Linux slots are the same.
-interface SteamClient020 41
+# SteamClient021's 32 is); 20, 25, 32, 33 and 41 from lsteamclient's
+# vtable (SteamClient017 above, D1040). No overloads: the Linux slots are
+# the same.
+interface SteamClient020 42
 0  CreateSteamPipe                       forward   i32
 1  BReleaseSteamPipe                     forward   bool int
 2  ConnectToGlobalUser                   forward   i32 int
@@ -536,7 +662,7 @@ interface SteamClient020 41
 4  ReleaseUser                           forward   void int int
 5  GetISteamUser                         forward   interface:2 int int str
 6  GetISteamGameServer                   forward   interface:2 int int str
-7  SetLocalIPBinding                     unbridged void ptr int why=planned
+7  SetLocalIPBinding                     forward   void ptr u16
 8  GetISteamFriends                      forward   interface:2 int int str
 9  GetISteamUtils                        forward   interface:1 int str
 10 GetISteamMatchmaking                  forward   interface:2 int int str
@@ -549,16 +675,20 @@ interface SteamClient020 41
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
 19 GetISteamGameSearch                   forward   interface:2 int int str
+20 RunFrame                              forward   void
 21 GetIPCCallCount                       forward   u32
 22 SetWarningMessageHook                 warning-hook void fnptr
 23 BShutdownIfAllPipesClosed             forward   bool
 24 GetISteamHTTP                         forward   interface:2 int int str
+25 GetISteamUnifiedMessages              refuse    interface:2 int int str why=deprecated
 26 GetISteamController                   forward   interface:2 int int str
 27 GetISteamUGC                          forward   interface:2 int int str
 28 GetISteamAppList                      forward   interface:2 int int str
 29 GetISteamMusic                        forward   interface:2 int int str
 30 GetISteamMusicRemote                  forward   interface:2 int int str
 31 GetISteamHTMLSurface                  forward   interface:2 int int str
+32 Set_SteamAPI_CPostAPIResultInProcess  refuse    void fnptr why=deprecated
+33 Remove_SteamAPI_CPostAPIResultInProcess refuse    void fnptr why=deprecated
 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
 35 GetISteamInventory                    forward   interface:2 int int str
 36 GetISteamVideo                        forward   interface:2 int int str
@@ -566,11 +696,10 @@ interface SteamClient020 41
 38 GetISteamInput                        forward   interface:2 int int str
 39 GetISteamParties                      forward   interface:2 int int str
 40 GetISteamRemotePlay                   forward   interface:2 int int str
+41 DestroyAllInterfaces                  refuse    void why=bridge-objects
 
 # a target program's steam_api64.dll (D791): slots 0 to 31 from its flat
-# exports, all resolved. As for SteamUser023, only the user handle, the
-# logged-on state and the user's id are forwarded; the rest is named and
-# left unbridged (auth tickets, voice, encrypted app tickets, licences).
+# exports, all resolved. Conversions as for SteamUser023 (D1040).
 # D842: GetAuthSessionTicket(pTicket, cbMaxTicket, pcbTicket) is forwarded:
 # SteamUser021 predates the identity argument SteamUser023 added (Valve's
 # API reference), its arguments are a buffer, an int and a ULONG pointer,
@@ -579,35 +708,35 @@ interface SteamUser021 32
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-3  InitiateGameConnection_DEPRECATED     unbridged i32 why=q11a
-4  TerminateGameConnection_DEPRECATED    unbridged void why=deprecated
-5  TrackAppUsageEvent                    unbridged void why=deprecated
+3  InitiateGameConnection_DEPRECATED     unbridged i32 ptr int int int u16 bool why=q11a
+4  TerminateGameConnection_DEPRECATED    refuse    void int u16 why=deprecated
+5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
 6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
-9  GetAvailableVoice                     unbridged i32 why=q4
-10 GetVoice                              unbridged i32 why=q4
-11 DecompressVoice                       unbridged i32 why=planned
-12 GetVoiceOptimalSampleRate             unbridged u32 why=planned
+9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
+10 GetVoice                              unbridged i32 bool ptr int ptr bool ptr int ptr int why=q4
+11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
+12 GetVoiceOptimalSampleRate             forward   u32
 13 GetAuthSessionTicket                  forward   u32 ptr int ptr
-14 BeginAuthSession                      unbridged i32 why=planned
-15 EndAuthSession                        unbridged void why=planned
-16 CancelAuthTicket                      unbridged void why=planned
-17 UserHasLicenseForApp                  unbridged i32 why=planned
-18 BIsBehindNAT                          unbridged bool why=planned
-19 AdvertiseGame                         unbridged void why=q5
-20 RequestEncryptedAppTicket             unbridged u64 why=planned
-21 GetEncryptedAppTicket                 unbridged bool why=planned
-22 GetGameBadgeLevel                     unbridged i32 why=planned
-23 GetPlayerSteamLevel                   unbridged i32 why=planned
-24 RequestStoreAuthURL                   unbridged u64 why=planned
-25 BIsPhoneVerified                      unbridged bool why=planned
-26 BIsTwoFactorEnabled                   unbridged bool why=planned
-27 BIsPhoneIdentifying                   unbridged bool why=planned
-28 BIsPhoneRequiringVerification         unbridged bool why=planned
-29 GetMarketEligibility                  unbridged u64 why=planned
-30 GetDurationControl                    unbridged u64 why=planned
-31 BSetDurationControlOnlineState        unbridged bool why=planned
+14 BeginAuthSession                      forward   i32 ptr int int
+15 EndAuthSession                        forward   void int
+16 CancelAuthTicket                      forward   void int
+17 UserHasLicenseForApp                  forward   i32 int int
+18 BIsBehindNAT                          forward   bool
+19 AdvertiseGame                         unbridged void int int u16 why=q5
+20 RequestEncryptedAppTicket             forward   u64 ptr int
+21 GetEncryptedAppTicket                 forward   bool ptr int ptr
+22 GetGameBadgeLevel                     forward   i32 int bool
+23 GetPlayerSteamLevel                   forward   i32
+24 RequestStoreAuthURL                   forward   u64 str
+25 BIsPhoneVerified                      forward   bool
+26 BIsTwoFactorEnabled                   forward   bool
+27 BIsPhoneIdentifying                   forward   bool
+28 BIsPhoneRequiringVerification         forward   bool
+29 GetMarketEligibility                  forward   u64
+30 GetDurationControl                    forward   u64
+31 BSetDurationControlOnlineState        forward   bool int
 
 # a target program's steam_api64.dll (D791): slots 0 to 46 from its flat
 # exports, all resolved. No overloads; lsteamclient's parameter structs
@@ -624,11 +753,11 @@ interface SteamUser021 32
 # would call) and ShowBindingPanel (Steam's binding editor in the overlay,
 # a configuration write; D817).
 interface SteamInput005 47
-0  Init                                  forward   bool int
+0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
-3  RunFrame                              forward   void int
-4  BWaitForData                          forward   bool int int
+3  RunFrame                              forward   void bool
+4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
@@ -654,12 +783,12 @@ interface SteamInput005 47
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
 29 GetMotionData                         forward   sret-40 int
-30 TriggerVibration                      forward   void int int int
-31 TriggerVibrationExtended              forward   void int int int int int
-32 TriggerSimpleHapticEvent              forward   void int int int int int int
-33 SetLEDColor                           forward   void int int int int int
-34 Legacy_TriggerHapticPulse             forward   void int int int
-35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
+30 TriggerVibration                      forward   void int u16 u16
+31 TriggerVibrationExtended              forward   void int u16 u16 u16 u16
+32 TriggerSimpleHapticEvent              forward   void int int u8 i8 u8 i8
+33 SetLEDColor                           forward   void int u8 u8 u8 int
+34 Legacy_TriggerHapticPulse             forward   void int int u16
+35 Legacy_TriggerRepeatedHapticPulse     forward   void int int u16 u16 u16 int
 36 ShowBindingPanel                      unbridged bool int why=q8
 37 GetInputTypeForHandle                 forward   i32 int
 38 GetControllerForGamepadIndex          forward   u64 int
@@ -670,14 +799,54 @@ interface SteamInput005 47
 43 TranslateActionOrigin                 forward   i32 int int
 44 GetDeviceBindingRevision              forward   bool int ptr ptr
 45 GetRemotePlaySessionID                forward   u32 int
-46 GetSessionInputConfigurationSettings  forward   u32
+46 GetSessionInputConfigurationSettings  forward   u16
 
 # ------------------------------------------------------------- callbacks
+# ISteamUser's, ISteamFriends', ISteamUtils' and ISteamApps' callbacks and
+# call results (D1040), the bases 100, 300, 700 and 1000: members from the
+# public API reference's callback sections. The ids are the base plus each
+# one's offset, inferred but for these, which runs show with the size
+# below: 154, 163, 167, 168, 344, 345, 346, 351 and 1023 (steam-check
+# --bridge and a trial program as app 480, D1040; 154 also in Hogwarts
+# Legacy's runs, 168 in Ragnarok's). lsteamclient has a converter for 152
+# (24 and 16 bytes) and 1023 (40 and 36), the sizes computed here, and for
+# none of the others: their layout is the same on both sides, as here.
+# Left out, as no reference page has their members: 166
+# MarketEligibilityResponse_t (20 bytes, observed), 347 to 349 and 739. The
+# reference may lag behind the client: a struct that comes with another
+# size is passed as it is, logged once.
+callback 101 SteamServersConnected_t
+callback 102 SteamServerConnectFailure_t m_eResult:enum m_bStillRetrying:bool
+callback 103 SteamServersDisconnected_t m_eResult:enum
+callback 113 ClientGameServerDeny_t m_uAppID:u32 m_unGameServerIP:u32 m_usGameServerPort:u16 m_bSecure:u16 m_uReason:u32
+callback 117 IPCFailure_t m_eFailureType:u8
+callback 125 LicensesUpdated_t
+callback 143 ValidateAuthTicketResponse_t m_SteamID:steamid m_eAuthSessionResponse:enum m_OwnerSteamID:steamid
+callback 152 MicroTxnAuthorizationResponse_t m_unAppID:u32 m_ulOrderID:u64 m_bAuthorized:u8
+callback 154 EncryptedAppTicketResponse_t m_eResult:enum
+callback 163 GetAuthSessionTicketResponse_t m_hAuthTicket:u32 m_eResult:enum
+callback 164 GameWebCallback_t m_szURL:u8*256
+callback 165 StoreAuthURLResponse_t m_szURL:u8*512
+callback 167 DurationControl_t m_eResult:enum m_appid:u32 m_bApplicable:bool m_csecsLast5h:i32 m_progress:enum m_notification:enum
+callback 168 GetTicketForWebApiResponse_t m_hAuthTicket:u32 m_eResult:enum m_cubTicket:i32 m_rgubTicket:u8*2560
 # ISteamFriends' PersonaStateChange_t and FriendRichPresenceUpdate_t
 # (D817): members from the public API reference; the ids are what God of
 # War (2018)'s runs show (the "no layout" lines of D815's runs).
 callback 304 PersonaStateChange_t m_ulSteamID:u64 m_nChangeFlags:i32
+callback 331 GameOverlayActivated_t m_bActive:u8
+callback 332 GameServerChangeRequested_t m_rgchServer:u8*64 m_rgchPassword:u8*64
+callback 333 GameLobbyJoinRequested_t m_steamIDLobby:steamid m_steamIDFriend:steamid
+callback 334 AvatarImageLoaded_t m_steamID:steamid m_iImage:i32 m_iWide:i32 m_iTall:i32
 callback 336 FriendRichPresenceUpdate_t m_steamIDFriend:steamid m_nAppID:u32
+callback 337 GameRichPresenceJoinRequested_t m_steamIDFriend:steamid m_rgchConnect:u8*256
+callback 344 FriendsGetFollowerCount_t m_eResult:enum m_steamID:steamid m_nCount:i32
+callback 345 FriendsIsFollowing_t m_eResult:enum m_steamID:steamid m_bIsFollowing:bool
+callback 346 FriendsEnumerateFollowingList_t m_eResult:enum m_rgSteamID:steamid*50 m_nResultsReturned:i32 m_nTotalResultCount:i32
+callback 350 EquippedProfileItemsChanged_t m_steamID:steamid
+# The reference's table gives m_bHasAnimatedAvatar the type CSteamID: it
+# lost a member's name. Observed (m11_steam_bridge.c): 20 bytes, with the
+# asked user's id after the result, so the five bools follow it.
+callback 351 EquippedProfileItems_t m_eResult:enum m_steamID:steamid m_bHasAnimatedAvatar:bool m_bHasAvatarFrame:bool m_bHasProfileModifier:bool m_bHasProfileBackground:bool m_bHasMiniProfileBackground:bool
 # ISteamMatchmaking's callbacks and call results (D915): members from the
 # public API reference (ISteamMatchmaking's callbacks section); the ids are
 # the Steamworks numbers (the matchmaking base, 500, plus each one's
@@ -695,14 +864,25 @@ callback 510 LobbyMatchList_t m_nLobbiesMatching:u32
 callback 512 LobbyKicked_t m_ulSteamIDLobby:u64 m_ulSteamIDAdmin:u64 m_bKickedDueToDisconnect:u8
 callback 513 LobbyCreated_t m_eResult:enum m_ulSteamIDLobby:u64
 callback 516 FavoritesListAccountsUpdated_t m_eResult:enum
+callback 701 IPCountry_t
+callback 702 LowBatteryPower_t m_nMinutesBatteryLeft:u8
 # The id is what steam_api64.dll's dispatcher registers its own handler
 # for (Deadlock's, 0x13b403d9d: `mov $0x2bf,%edx`); the handler reads the
 # call handle at offset 0.
 callback 703 SteamAPICallCompleted_t m_hAsyncCall:u64 m_iCallback:callback-id m_cubParam:callback-size
+callback 704 SteamShutdown_t
 # ISteamUtils::CheckFileSignature's call result; the id is the
 # m_iCallback of the SteamAPICallCompleted_t that steam-check's run gets
 # for that call.
 callback 705 CheckFileSignature_t m_eCheckFileSignature:enum
+callback 714 GamepadTextInputDismissed_t m_bSubmitted:bool m_unSubmittedText:u32
+callback 736 AppResumingFromSuspend_t
+callback 738 FloatingGamepadTextInputDismissed_t
+callback 1005 DlcInstalled_t m_nAppID:u32
+callback 1014 NewUrlLaunchParameters_t
+callback 1021 AppProofOfPurchaseKeyResponse_t m_eResult:enum m_nAppID:u32 m_cchKeyLength:u32 m_rgchKey:u8*240
+callback 1023 FileDetailsResult_t m_eResult:enum m_ulFileSize:u64 m_FileSHA:u8*20 m_unFlags:u32
+callback 1030 TimedTrialStatus_t m_unAppID:u32 m_bIsOffline:bool m_unSecondsAllowed:u32 m_unSecondsPlayed:u32
 # ISteamUserStats' UserStatsReceived_t (D817): members from the public API
 # reference; the id is what a target program's runs show.
 callback 1101 UserStatsReceived_t m_nGameID:u64 m_eResult:enum m_steamIDUser:steamid
@@ -754,7 +934,11 @@ callback 2804 SteamInputGamepadSlotChange_t m_unAppID:u32 m_ulDeviceHandle:u64 m
 
 # a target program's steam_api64.dll (D808): slots 0 to 75 from its flat
 # exports (target/steam-layer/gow, the "flat slots" table), all resolved;
-# no overloads, so the Linux slots are the same. A CSteamID argument is
+# D1040: 76 to 79, the equipped profile items, came without a new version
+# (Ragnarok's, The Last of Us' and sts2-linux's tables and lsteamclient
+# have them, D1038), with SteamFriends018's signatures. A game whose DLL is
+# older never calls them.
+# No overloads, so the Linux slots are the same. A CSteamID argument is
 # an 8-byte class passed in a register on both sides (int); one returned
 # is sret-u64. FriendGameInfo_t (GetFriendGamePlayed) has no padding, so
 # its 8-byte and 4-byte packings agree. Reads of the user's and friends'
@@ -762,8 +946,9 @@ callback 2804 SteamInputGamepadSlotChange_t m_unAppID:u32 m_ulDeviceHandle:u64 m
 # reaches other people (SetPersonaName, rich presence, invites, played-
 # with, clan chat and friend messages, following), the overlay (the Steam
 # overlay layer is not loaded into minwine's Vulkan, D804) and the
-# overlay browser's protocol.
-interface SteamFriends017 76
+# overlay browser's protocol. A FriendsGroupID_t is an int16 (the public
+# API reference's typedefs; D1040).
+interface SteamFriends017 80
 0  GetPersonaName                        forward   u64
 1  SetPersonaName                        unbridged u64 str why=q3
 2  GetPersonaState                       forward   i32
@@ -777,10 +962,10 @@ interface SteamFriends017 76
 10 GetFriendSteamLevel                   forward   i32 int
 11 GetPlayerNickname                     forward   u64 int
 12 GetFriendsGroupCount                  forward   i32
-13 GetFriendsGroupIDByIndex              forward   i32 int
-14 GetFriendsGroupName                   forward   u64 int
-15 GetFriendsGroupMembersCount           forward   i32 int
-16 GetFriendsGroupMembersList            forward   void int ptr int
+13 GetFriendsGroupIDByIndex              forward   i16 int
+14 GetFriendsGroupName                   forward   u64 i16
+15 GetFriendsGroupMembersCount           forward   i32 i16
+16 GetFriendsGroupMembersList            forward   void i16 ptr int
 17 HasFriend                             forward   bool int int
 18 GetClanCount                          forward   i32
 19 GetClanByIndex                        forward   sret-u64 int
@@ -791,7 +976,7 @@ interface SteamFriends017 76
 24 GetFriendCountFromSource              forward   i32 int
 25 GetFriendFromSourceByIndex            forward   sret-u64 int int
 26 IsUserInSource                        forward   bool int int
-27 SetInGameVoiceSpeaking                unbridged void int int why=q1
+27 SetInGameVoiceSpeaking                unbridged void int bool why=q1
 28 ActivateGameOverlay                   unbridged void str why=q1
 29 ActivateGameOverlayToUser             unbridged void str int why=q1
 30 ActivateGameOverlayToWebPage          unbridged void str int why=q1
@@ -801,7 +986,7 @@ interface SteamFriends017 76
 34 GetSmallFriendAvatar                  forward   i32 int
 35 GetMediumFriendAvatar                 forward   i32 int
 36 GetLargeFriendAvatar                  forward   i32 int
-37 RequestUserInformation                forward   bool int int
+37 RequestUserInformation                forward   bool int bool
 38 RequestClanOfficerList                forward   u64 int
 39 GetClanOwner                          forward   sret-u64 int
 40 GetClanOfficerCount                   forward   i32 int
@@ -828,7 +1013,7 @@ interface SteamFriends017 76
 61 IsClanChatWindowOpenInSteam           forward   bool int
 62 OpenClanChatWindowInSteam             unbridged bool int why=q2
 63 CloseClanChatWindowInSteam            unbridged bool int why=q2
-64 SetListenForFriendsMessages           unbridged bool int why=q2
+64 SetListenForFriendsMessages           unbridged bool bool why=q2
 65 ReplyToFriendMessage                  unbridged bool int str why=q2
 66 GetFriendMessage                      unbridged i32 int int ptr int ptr why=q2
 67 GetFollowerCount                      forward   u64 int
@@ -840,6 +1025,10 @@ interface SteamFriends017 76
 73 ActivateGameOverlayRemotePlayTogetherInviteDialog unbridged void int why=q1
 74 RegisterProtocolInOverlayBrowser      unbridged bool str why=q1
 75 ActivateGameOverlayInviteDialogConnectString unbridged void str why=q1
+76 RequestEquippedProfileItems           forward   u64 int
+77 BHasEquippedProfileItem               forward   bool int int
+78 GetProfileItemPropertyString          forward   u64 int int int
+79 GetProfileItemPropertyUint            forward   u32 int int int
 
 # SteamInput006 (D817): a target program's steam_api64.dll asks for it;
 # slots 0 to 47 from its flat exports (target/steam-layer/gowr, the "flat
@@ -856,11 +1045,11 @@ interface SteamFriends017 76
 # API reference's example sets are integers. Inferred from that: the
 # struct's layout is the same on both sides.
 interface SteamInput006 48
-0  Init                                  forward   bool int
+0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
-3  RunFrame                              forward   void int
-4  BWaitForData                          forward   bool int int
+3  RunFrame                              forward   void bool
+4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
@@ -886,12 +1075,12 @@ interface SteamInput006 48
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
 29 GetMotionData                         forward   sret-40 int
-30 TriggerVibration                      forward   void int int int
-31 TriggerVibrationExtended              forward   void int int int int int
-32 TriggerSimpleHapticEvent              forward   void int int int int int int
-33 SetLEDColor                           forward   void int int int int int
-34 Legacy_TriggerHapticPulse             forward   void int int int
-35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
+30 TriggerVibration                      forward   void int u16 u16
+31 TriggerVibrationExtended              forward   void int u16 u16 u16 u16
+32 TriggerSimpleHapticEvent              forward   void int int u8 i8 u8 i8
+33 SetLEDColor                           forward   void int u8 u8 u8 int
+34 Legacy_TriggerHapticPulse             forward   void int int u16
+35 Legacy_TriggerRepeatedHapticPulse     forward   void int int u16 u16 u16 int
 36 ShowBindingPanel                      unbridged bool int why=q8
 37 GetInputTypeForHandle                 forward   i32 int
 38 GetControllerForGamepadIndex          forward   u64 int
@@ -902,7 +1091,7 @@ interface SteamInput006 48
 43 TranslateActionOrigin                 forward   i32 int int
 44 GetDeviceBindingRevision              forward   bool int ptr ptr
 45 GetRemotePlaySessionID                forward   u32 int
-46 GetSessionInputConfigurationSettings  forward   u32
+46 GetSessionInputConfigurationSettings  forward   u16
 47 SetDualSenseTriggerEffect             forward   void int ptr
 
 # SteamController008 (D817): both a target program games' steam_api64.dll ask
@@ -933,10 +1122,10 @@ interface SteamController008 34
 18 GetStringForActionOrigin              forward   u64 int
 19 StopAnalogActionMomentum              forward   void int int
 20 GetMotionData                         forward   sret-40 int
-21 TriggerHapticPulse                    forward   void int int int
-22 TriggerRepeatedHapticPulse            forward   void int int int int int int
-23 TriggerVibration                      forward   void int int int
-24 SetLEDColor                           forward   void int int int int int
+21 TriggerHapticPulse                    forward   void int int u16
+22 TriggerRepeatedHapticPulse            forward   void int int u16 u16 u16 int
+23 TriggerVibration                      forward   void int u16 u16
+24 SetLEDColor                           forward   void int u8 u8 u8 int
 25 ShowBindingPanel                      unbridged bool int why=q8
 26 GetInputTypeForHandle                 forward   i32 int
 27 GetControllerForGamepadIndex          forward   u64 int
@@ -1132,74 +1321,81 @@ interface SteamNetworking006 22
 # D1001: NieR Replicant ver.1.22474487139's steam_api64.dll asks
 # SteamClient017 for SteamUser019. Slots 0 to 28 from its flat exports, all
 # resolved; conversions as for SteamUser021, whose first 29 slots have the
-# same names in the same order. Slots 29 to 31 are a margin: the version's
-# own count is not known from a flat export, and a call there logs.
+# same names in the same order. Slots 29 to 31 are a margin: lsteamclient's
+# vtable ends at 29 (D1038), and a call there logs.
 interface SteamUser019 32
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-3  InitiateGameConnection                unbridged i32 why=q11a
-4  TerminateGameConnection               unbridged void why=deprecated
-5  TrackAppUsageEvent                    unbridged void why=deprecated
+3  InitiateGameConnection                unbridged i32 ptr int int int u16 bool why=q11a
+4  TerminateGameConnection               refuse    void int u16 why=deprecated
+5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
 6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
-9  GetAvailableVoice                     unbridged i32 why=q4
-10 GetVoice                              unbridged i32 why=q4
-11 DecompressVoice                       unbridged i32 why=planned
-12 GetVoiceOptimalSampleRate             unbridged u32 why=planned
+9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
+10 GetVoice                              unbridged i32 bool ptr int ptr bool ptr int ptr int why=q4
+11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
+12 GetVoiceOptimalSampleRate             forward   u32
 13 GetAuthSessionTicket                  forward   u32 ptr int ptr
-14 BeginAuthSession                      unbridged i32 why=planned
-15 EndAuthSession                        unbridged void why=planned
-16 CancelAuthTicket                      unbridged void why=planned
-17 UserHasLicenseForApp                  unbridged i32 why=planned
-18 BIsBehindNAT                          unbridged bool why=planned
-19 AdvertiseGame                         unbridged void why=q5
-20 RequestEncryptedAppTicket             unbridged u64 why=planned
-21 GetEncryptedAppTicket                 unbridged bool why=planned
-22 GetGameBadgeLevel                     unbridged i32 why=planned
-23 GetPlayerSteamLevel                   unbridged i32 why=planned
-24 RequestStoreAuthURL                   unbridged u64 why=planned
-25 BIsPhoneVerified                      unbridged bool why=planned
-26 BIsTwoFactorEnabled                   unbridged bool why=planned
-27 BIsPhoneIdentifying                   unbridged bool why=planned
-28 BIsPhoneRequiringVerification         unbridged bool why=planned
+14 BeginAuthSession                      forward   i32 ptr int int
+15 EndAuthSession                        forward   void int
+16 CancelAuthTicket                      forward   void int
+17 UserHasLicenseForApp                  forward   i32 int int
+18 BIsBehindNAT                          forward   bool
+19 AdvertiseGame                         unbridged void int int u16 why=q5
+20 RequestEncryptedAppTicket             forward   u64 ptr int
+21 GetEncryptedAppTicket                 forward   bool ptr int ptr
+22 GetGameBadgeLevel                     forward   i32 int bool
+23 GetPlayerSteamLevel                   forward   i32
+24 RequestStoreAuthURL                   forward   u64 str
+25 BIsPhoneVerified                      forward   bool
+26 BIsTwoFactorEnabled                   forward   bool
+27 BIsPhoneIdentifying                   forward   bool
+28 BIsPhoneRequiringVerification         forward   bool
 
 # D1001: the same DLL's SteamUtils009. Slots 0 to 29 from its flat
 # exports, except 14 (no flat export): RunFrame, where SteamUtils010 has
-# it, as slots 0 to 13 and 15 to 29 agree with SteamUtils010's. 13
-# (GetAPICallResult) stays anonymous as there. Conversions as for
-# SteamUtils010; 30 to 33 are a margin, as for SteamUser019.
+# it, as slots 0 to 13 and 15 to 29 agree with SteamUtils010's. D1040: 13
+# and 30 to 33 from lsteamclient's vtable, which ends there. Conversions as
+# for SteamUtils010. Two methods are older here, by lsteamclient's argument
+# handling: InitFilterText has no argument, and FilterText takes the output
+# buffer, its size, the text and a bool (legal filtering only).
 interface SteamUtils009 34
-0  GetSecondsSinceAppActive              unbridged u32 why=planned
-1  GetSecondsSinceComputerActive         unbridged u32 why=planned
+0  GetSecondsSinceAppActive              forward   u32
+1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
-3  GetServerRealTime                     unbridged u32 why=planned
+3  GetServerRealTime                     forward   u32
 4  GetIPCountry                          forward   u64
-5  GetImageSize                          unbridged bool why=planned
-6  GetImageRGBA                          unbridged bool why=planned
-7  GetCSERIPPort                         unbridged bool why=planned
-8  GetCurrentBatteryPower                unbridged u32 why=planned
+5  GetImageSize                          forward   bool int ptr ptr
+6  GetImageRGBA                          forward   bool int ptr int
+7  GetCSERIPPort                         forward   bool ptr ptr
+8  GetCurrentBatteryPower                forward   u8
 9  GetAppID                              forward   u32
-10 SetOverlayNotificationPosition        unbridged void why=planned
+10 SetOverlayNotificationPosition        forward   void int
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
+13 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
 14 RunFrame                              forward   void
-15 GetIPCCallCount                       unbridged u32 why=planned
+15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
 18 BOverlayNeedsPresent                  unbridged bool why=q9
 19 CheckFileSignature                    forward   u64 path
-20 ShowGamepadTextInput                  unbridged bool why=q9
-21 GetEnteredGamepadTextLength           unbridged u32 why=planned
-22 GetEnteredGamepadTextInput            unbridged bool why=planned
+20 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
+21 GetEnteredGamepadTextLength           forward   u32
+22 GetEnteredGamepadTextInput            forward   bool ptr int
 23 GetSteamUILanguage                    forward   u64
-24 IsSteamRunningInVR                    unbridged bool why=planned
-25 SetOverlayNotificationInset           unbridged void why=planned
-26 IsSteamInBigPictureMode               unbridged bool why=planned
-27 StartVRDashboard                      unbridged void why=planned
-28 IsVRHeadsetStreamingEnabled           unbridged bool why=planned
-29 SetVRHeadsetStreamingEnabled          unbridged void why=planned
+24 IsSteamRunningInVR                    forward   bool
+25 SetOverlayNotificationInset           forward   void int int
+26 IsSteamInBigPictureMode               forward   bool
+27 StartVRDashboard                      forward   void
+28 IsVRHeadsetStreamingEnabled           forward   bool
+29 SetVRHeadsetStreamingEnabled          forward   void bool
+30 IsSteamChinaLauncher                  forward   bool
+31 InitFilterText                        forward   bool
+32 FilterText                            forward   i32 ptr int str bool
+33 GetIPv6ConnectivityState              forward   i32 int
 
 # D1001: NieR Replicant ver.1.22474487139's steam_api64.dll asks for
 # SteamFriends015. Slots 0 to 71 from its flat exports, all resolved; they
@@ -1219,10 +1415,10 @@ interface SteamFriends015 72
 10 GetFriendSteamLevel                   forward   i32 int
 11 GetPlayerNickname                     forward   u64 int
 12 GetFriendsGroupCount                  forward   i32
-13 GetFriendsGroupIDByIndex              forward   i32 int
-14 GetFriendsGroupName                   forward   u64 int
-15 GetFriendsGroupMembersCount           forward   i32 int
-16 GetFriendsGroupMembersList            forward   void int ptr int
+13 GetFriendsGroupIDByIndex              forward   i16 int
+14 GetFriendsGroupName                   forward   u64 i16
+15 GetFriendsGroupMembersCount           forward   i32 i16
+16 GetFriendsGroupMembersList            forward   void i16 ptr int
 17 HasFriend                             forward   bool int int
 18 GetClanCount                          forward   i32
 19 GetClanByIndex                        forward   sret-u64 int
@@ -1233,7 +1429,7 @@ interface SteamFriends015 72
 24 GetFriendCountFromSource              forward   i32 int
 25 GetFriendFromSourceByIndex            forward   sret-u64 int int
 26 IsUserInSource                        forward   bool int int
-27 SetInGameVoiceSpeaking                unbridged void int int why=q1
+27 SetInGameVoiceSpeaking                unbridged void int bool why=q1
 28 ActivateGameOverlay                   unbridged void str why=q1
 29 ActivateGameOverlayToUser             unbridged void str int why=q1
 30 ActivateGameOverlayToWebPage          unbridged void str int why=q1
@@ -1243,7 +1439,7 @@ interface SteamFriends015 72
 34 GetSmallFriendAvatar                  forward   i32 int
 35 GetMediumFriendAvatar                 forward   i32 int
 36 GetLargeFriendAvatar                  forward   i32 int
-37 RequestUserInformation                forward   bool int int
+37 RequestUserInformation                forward   bool int bool
 38 RequestClanOfficerList                forward   u64 int
 39 GetClanOwner                          forward   sret-u64 int
 40 GetClanOfficerCount                   forward   i32 int
@@ -1270,7 +1466,7 @@ interface SteamFriends015 72
 61 IsClanChatWindowOpenInSteam           forward   bool int
 62 OpenClanChatWindowInSteam             unbridged bool int why=q2
 63 CloseClanChatWindowInSteam            unbridged bool int why=q2
-64 SetListenForFriendsMessages           unbridged bool int why=q2
+64 SetListenForFriendsMessages           unbridged bool bool why=q2
 65 ReplyToFriendMessage                  unbridged bool int str why=q2
 66 GetFriendMessage                      unbridged i32 int int ptr int ptr why=q2
 67 GetFollowerCount                      forward   u64 int
@@ -1308,7 +1504,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION011 43
 18 GetUserStatInt32                      forward   bool int str ptr linux=17
 19 GetUserAchievement                    forward   bool int str ptr
 20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
-21 ResetAllStats                         unbridged bool int why=q7
+21 ResetAllStats                         unbridged bool bool why=q7
 22 FindOrCreateLeaderboard               unbridged u64 str int int why=q7
 23 FindLeaderboard                       forward   u64 str
 24 GetLeaderboardName                    forward   u64 int
@@ -1442,10 +1638,10 @@ interface SteamController006 31
 16 GetAnalogActionData                   forward   sret-16 int int
 17 GetAnalogActionOrigins                forward   i32 int int int ptr
 18 StopAnalogActionMomentum              forward   void int int
-19 TriggerHapticPulse                    forward   void int int int
-20 TriggerRepeatedHapticPulse            forward   void int int int int int int
-21 TriggerVibration                      forward   void int int int
-22 SetLEDColor                           forward   void int int int int int
+19 TriggerHapticPulse                    forward   void int int u16
+20 TriggerRepeatedHapticPulse            forward   void int int u16 u16 u16 int
+21 TriggerVibration                      forward   void int u16 u16
+22 SetLEDColor                           forward   void int u8 u8 u8 int
 23 GetGamepadIndexForController          forward   i32 int
 24 GetControllerForGamepadIndex          forward   u64 int
 25 GetMotionData                         forward   sret-40 int
@@ -1483,46 +1679,50 @@ interface STEAMPARENTALSETTINGS_INTERFACE_VERSION001 6
 # IsRunningOnSteamHardware is forwarded as 010's IsSteamRunningOnSteamDeck
 # is. IsRunningUnderProton stays unbridged: it returns false, the answer
 # of the Windows client. No overloads: the Linux slots are the same.
+# D1040: IsRunningOnSteamHardware returns a 32-bit ESteamHardwareType, not
+# the bool D1028 gave it, and GetSteamHardwareDefaultConfig a 32-bit
+# ESteamHardwareDefaultConfig, without arguments (the public API reference;
+# lsteamclient stores 32 bits of each).
 interface SteamUtils011 40
-0  GetSecondsSinceAppActive              unbridged u32 why=planned
-1  GetSecondsSinceComputerActive         unbridged u32 why=planned
+0  GetSecondsSinceAppActive              forward   u32
+1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
-3  GetServerRealTime                     unbridged u32 why=planned
+3  GetServerRealTime                     forward   u32
 4  GetIPCountry                          forward   u64
-5  GetImageSize                          unbridged bool why=planned
-6  GetImageRGBA                          unbridged bool why=planned
-7  GetCurrentBatteryPower                unbridged u32 why=planned
+5  GetImageSize                          forward   bool int ptr ptr
+6  GetImageRGBA                          forward   bool int ptr int
+7  GetCurrentBatteryPower                forward   u8
 8  GetAppID                              forward   u32
-9  SetOverlayNotificationPosition        unbridged void why=planned
+9  SetOverlayNotificationPosition        forward   void int
 10 IsAPICallCompleted                    forward   bool int ptr
 11 GetAPICallFailureReason               forward   i32 int
-12 GetAPICallResult                      unbridged bool why=needs-c5
+12 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
 13 RunFrame                              forward   void
-14 GetIPCCallCount                       unbridged u32 why=planned
+14 GetIPCCallCount                       forward   u32
 15 SetWarningMessageHook                 warning-hook void fnptr
 16 IsOverlayEnabled                      unbridged bool why=q9
 17 BOverlayNeedsPresent                  unbridged bool why=q9
 18 CheckFileSignature                    forward   u64 path
-19 ShowGamepadTextInput                  unbridged bool why=q9
-20 GetEnteredGamepadTextLength           unbridged u32 why=planned
-21 GetEnteredGamepadTextInput            unbridged bool why=planned
+19 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
+20 GetEnteredGamepadTextLength           forward   u32
+21 GetEnteredGamepadTextInput            forward   bool ptr int
 22 GetSteamUILanguage                    forward   u64
-23 IsSteamRunningInVR                    unbridged bool why=planned
-24 SetOverlayNotificationInset           unbridged void why=planned
-25 IsSteamInBigPictureMode               unbridged bool why=planned
-26 StartVRDashboard                      unbridged void why=planned
-27 IsVRHeadsetStreamingEnabled           unbridged bool why=planned
-28 SetVRHeadsetStreamingEnabled          unbridged void why=planned
-29 IsSteamChinaLauncher                  unbridged bool why=planned
-30 InitFilterText                        unbridged bool why=planned
-31 FilterText                            unbridged i32 why=planned
-32 GetIPv6ConnectivityState              unbridged i32 why=planned
-33 ShowFloatingGamepadTextInput          unbridged bool why=q9
-34 SetGameLauncherMode                   unbridged void why=planned
-35 DismissFloatingGamepadTextInput       unbridged bool why=planned
-36 DismissGamepadTextInput               unbridged bool why=planned
-37 IsRunningOnSteamHardware              forward   bool
-38 GetSteamHardwareDefaultConfig         unbridged bool why=unchecked-args
+23 IsSteamRunningInVR                    forward   bool
+24 SetOverlayNotificationInset           forward   void int int
+25 IsSteamInBigPictureMode               forward   bool
+26 StartVRDashboard                      forward   void
+27 IsVRHeadsetStreamingEnabled           forward   bool
+28 SetVRHeadsetStreamingEnabled          forward   void bool
+29 IsSteamChinaLauncher                  forward   bool
+30 InitFilterText                        forward   bool int
+31 FilterText                            forward   i32 int int str ptr int
+32 GetIPv6ConnectivityState              forward   i32 int
+33 ShowFloatingGamepadTextInput          unbridged bool int int int int int why=q9
+34 SetGameLauncherMode                   forward   void bool
+35 DismissFloatingGamepadTextInput       forward   bool
+36 DismissGamepadTextInput               forward   bool
+37 IsRunningOnSteamHardware              forward   i32
+38 GetSteamHardwareDefaultConfig         forward   i32
 39 IsRunningUnderProton                  unbridged bool why=windows-answer
 
 # D1028: Hogwarts Legacy's executable asks steamclient64.dll for
@@ -1540,7 +1740,7 @@ interface SteamClient015 30
 4  ReleaseUser                           forward   void int int
 5  GetISteamUser                         forward   interface:2 int int str
 6  GetISteamGameServer                   forward   interface:2 int int str
-7  SetLocalIPBinding                     unbridged void ptr int why=planned
+7  SetLocalIPBinding                     forward   void int u16
 8  GetISteamFriends                      forward   interface:2 int int str
 9  GetISteamUtils                        forward   interface:1 int str
 10 GetISteamMatchmaking                  forward   interface:2 int int str
@@ -1567,8 +1767,9 @@ interface SteamClient015 30
 # D1028: the same executable's STEAMAPPS_INTERFACE_VERSION006.
 # lsteamclient's vtable for it (read for behaviour only) names 22 slots,
 # the same names in the same order as STEAMAPPS_INTERFACE_VERSION008's
-# slots 0 to 21 above, so the conversions are 008's. GetInstalledDepots
-# stays unbridged as well: its arguments in this version are not checked.
+# slots 0 to 21 above, so the conversions are 008's. D1040:
+# GetInstalledDepots too, whose three arguments in this version have the
+# widths of 008's (lsteamclient's argument handling).
 interface STEAMAPPS_INTERFACE_VERSION006 22
 0  BIsSubscribed                         forward   bool
 1  BIsLowViolence                        forward   bool
@@ -1586,8 +1787,8 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 13 UninstallDLC                          unbridged void int why=q6
 14 RequestAppProofOfPurchaseKey          unbridged void int why=q6
 15 GetCurrentBetaName                    forward   bool ptr int
-16 MarkContentCorrupt                    unbridged bool int why=q6
-17 GetInstalledDepots                    unbridged u32 why=unchecked-args
+16 MarkContentCorrupt                    unbridged bool bool why=q6
+17 GetInstalledDepots                    forward   u32 int ptr int
 18 GetAppInstallDir                      unbridged u32 int ptr int why=needs-c3
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
@@ -1600,8 +1801,12 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 # its flat exports (hogwarts-flat-slots.txt, all resolved): 0 to 32 name
 # the same methods in the same order as 008's, so they take 008's
 # conversions; 33 SetGamePerformanceSetting and 34 SetGameRenderResolution
-# are new. Their arguments were not checked, and they hand the client
-# settings rather than ask it anything: unbridged, they return 0.
+# are new. D1040: both are forwarded, void methods of one and two 32-bit
+# integers (the public API reference's parameter tables; lsteamclient's
+# argument handling): the game tells the client what it renders at. And
+# 009's GetBetaInfo has an eighth argument, punLastUpdated, which 008 lacks
+# (the reference's parameter table, lsteamclient's argument handling);
+# D1036 had left it out, so the client wrote through an undefined pointer.
 interface STEAMAPPS_INTERFACE_VERSION009 35
 0  BIsSubscribed                         forward   bool
 1  BIsLowViolence                        forward   bool
@@ -1619,7 +1824,7 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 13 UninstallDLC                          unbridged void int why=q6
 14 RequestAppProofOfPurchaseKey          unbridged void int why=q6
 15 GetCurrentBetaName                    forward   bool ptr int
-16 MarkContentCorrupt                    unbridged bool int why=q6
+16 MarkContentCorrupt                    unbridged bool bool why=q6
 17 GetInstalledDepots                    forward   u32 int ptr int
 18 GetAppInstallDir                      unbridged u32 int ptr int why=needs-c3
 19 BIsAppInstalled                       forward   bool int
@@ -1634,10 +1839,10 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 28 BIsTimedTrial                         forward   bool ptr ptr
 29 SetDlcContext                         forward   bool int
 30 GetNumBetas                           forward   i32 ptr ptr
-31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int
+31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int ptr
 32 SetActiveBeta                         unbridged bool str why=q6
-33 SetGamePerformanceSetting             unbridged bool why=unchecked-args
-34 SetGameRenderResolution               unbridged bool why=unchecked-args
+33 SetGamePerformanceSetting             forward   void int
+34 SetGameRenderResolution               forward   void int int
 
 # D1036: the same steam_api64.dll asks for SteamFriends018 (the user asked
 # for it on 2026-12-22). Slots 0 to 77 from its flat exports
@@ -1668,10 +1873,10 @@ interface SteamFriends018 78
 9  GetFriendSteamLevel                   forward   i32 int
 10 GetPlayerNickname                     forward   u64 int
 11 GetFriendsGroupCount                  forward   i32
-12 GetFriendsGroupIDByIndex              forward   i32 int
-13 GetFriendsGroupName                   forward   u64 int
-14 GetFriendsGroupMembersCount           forward   i32 int
-15 GetFriendsGroupMembersList            forward   void int ptr int
+12 GetFriendsGroupIDByIndex              forward   i16 int
+13 GetFriendsGroupName                   forward   u64 i16
+14 GetFriendsGroupMembersCount           forward   i32 i16
+15 GetFriendsGroupMembersList            forward   void i16 ptr int
 16 HasFriend                             forward   bool int int
 17 GetClanCount                          forward   i32
 18 GetClanByIndex                        forward   sret-u64 int
@@ -1692,7 +1897,7 @@ interface SteamFriends018 78
 33 GetSmallFriendAvatar                  forward   i32 int
 34 GetMediumFriendAvatar                 forward   i32 int
 35 GetLargeFriendAvatar                  forward   i32 int
-36 RequestUserInformation                forward   bool int int
+36 RequestUserInformation                forward   bool int bool
 37 RequestClanOfficerList                forward   u64 int
 38 GetClanOwner                          forward   sret-u64 int
 39 GetClanOfficerCount                   forward   i32 int
@@ -1718,7 +1923,7 @@ interface SteamFriends018 78
 59 IsClanChatWindowOpenInSteam           forward   bool int
 60 OpenClanChatWindowInSteam             unbridged bool int why=q2
 61 CloseClanChatWindowInSteam            unbridged bool int why=q2
-62 SetListenForFriendsMessages           unbridged bool int why=q2
+62 SetListenForFriendsMessages           unbridged bool bool why=q2
 63 ReplyToFriendMessage                  unbridged bool int str why=q2
 64 GetFriendMessage                      unbridged i32 int int ptr int ptr why=q2
 65 GetFollowerCount                      forward   u64 int
@@ -1764,7 +1969,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 17 GetUserStatInt32                      forward   bool int str ptr linux=16
 18 GetUserAchievement                    forward   bool int str ptr
 19 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
-20 ResetAllStats                         unbridged bool int why=q7
+20 ResetAllStats                         unbridged bool bool why=q7
 21 FindOrCreateLeaderboard               unbridged u64 str int int why=q7
 22 FindLeaderboard                       forward   u64 str
 23 GetLeaderboardName                    forward   u64 int
@@ -1824,11 +2029,11 @@ interface SteamMatchMakingServers003 18
 # and the API reference's signatures fit both. So every method has 006's
 # conversion.
 interface SteamInput007 48
-0  Init                                  forward   bool int
+0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
-3  RunFrame                              forward   void int
-4  BWaitForData                          forward   bool int int
+3  RunFrame                              forward   void bool
+4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
@@ -1854,12 +2059,12 @@ interface SteamInput007 48
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
 29 GetMotionData                         forward   sret-40 int
-30 TriggerVibration                      forward   void int int int
-31 TriggerVibrationExtended              forward   void int int int int int
-32 TriggerSimpleHapticEvent              forward   void int int int int int int
-33 SetLEDColor                           forward   void int int int int int
-34 Legacy_TriggerHapticPulse             forward   void int int int
-35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
+30 TriggerVibration                      forward   void int u16 u16
+31 TriggerVibrationExtended              forward   void int u16 u16 u16 u16
+32 TriggerSimpleHapticEvent              forward   void int int u8 i8 u8 i8
+33 SetLEDColor                           forward   void int u8 u8 u8 int
+34 Legacy_TriggerHapticPulse             forward   void int int u16
+35 Legacy_TriggerRepeatedHapticPulse     forward   void int int u16 u16 u16 int
 36 ShowBindingPanel                      unbridged bool int why=q8
 37 GetInputTypeForHandle                 forward   i32 int
 38 GetControllerForGamepadIndex          forward   u64 int
@@ -1870,5 +2075,5 @@ interface SteamInput007 48
 43 TranslateActionOrigin                 forward   i32 int int
 44 GetDeviceBindingRevision              forward   bool int ptr ptr
 45 GetRemotePlaySessionID                forward   u32 int
-46 GetSessionInputConfigurationSettings  forward   u32
+46 GetSessionInputConfigurationSettings  forward   u16
 47 SetDualSenseTriggerEffect             forward   void int ptr

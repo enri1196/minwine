@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1040
 - **Superseded by:** —
 
 In `api/steam/interfaces.txt`, every method line whose conversion is

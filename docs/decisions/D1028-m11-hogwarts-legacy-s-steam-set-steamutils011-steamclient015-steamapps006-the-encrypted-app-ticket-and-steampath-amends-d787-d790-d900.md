@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1040
 - **Superseded by:** —
 
 The Steam bridge carries what Hogwarts Legacy (app 990080, Steamworks

@@ -180,11 +180,23 @@ static const char *lobby_list(void) {
 }
 static const char *lobby_data_count(void) {
     void *mm = interface_of("SteamMatchMaking009");
-    if (!mm || !lobby) {
-        return mm ? "no-lobby" : "null";
+    if (!mm) {
+        return "null";
     }
-    // 21 GetLobbyDataCount.
+    // 21 GetLobbyDataCount. A search that found no lobby leaves the ID 0, of
+    // which the client knows no data: the call is made all the same (D1040).
     return SLOT(mm, 21, int (*)(void *, uint64_t))(mm, lobby) >= 0 ? "number" : "negative";
+}
+
+// The user's own ID, never printed: SteamUser023 2, GetSteamID, a CSteamID
+// through MSVC's hidden pointer.
+static uint64_t own_id(void) {
+    void *user = interface_of("SteamUser023");
+    uint64_t me = 0;
+    if (user) {
+        SLOT(user, 2, uint64_t * (*)(void *, uint64_t *))(user, &me);
+    }
+    return me;
 }
 
 // D915: SteamNetworking006 6, GetP2PSessionState, about the user's own ID: a
@@ -193,13 +205,10 @@ static const char *lobby_data_count(void) {
 // call that failed in the bridge.
 static const char *p2p_session_state(void) {
     void *net = interface_of("SteamNetworking006");
-    void *user = interface_of("SteamUser023");
-    if (!net || !user) {
+    uint64_t me = own_id();
+    if (!net || !me) {
         return "null";
     }
-    uint64_t me = 0;
-    // SteamUser023 2, GetSteamID: a CSteamID through MSVC's hidden pointer.
-    SLOT(user, 2, uint64_t * (*)(void *, uint64_t *))(user, &me);
     uint8_t state[20], unwritten[20]; // P2PSessionState_t
     memset(state, 0xEE, sizeof state);
     memset(unwritten, 0xEE, sizeof unwritten);
@@ -251,6 +260,204 @@ static const char *lan_servers(void) {
     return lan.completed > 0 ? "refresh-complete" : lan.completed ? "wrong-call" : "timeout";
 }
 
+// D1040: reads that answer without the servers. A method that is not bridged
+// returns 0, so each check wants what a 0 is not, where the method allows it.
+
+// SteamUtils011 3, GetServerRealTime: Steam's clock, within a day of this
+// machine's.
+static const char *server_time(void) {
+    void *u = interface_of("SteamUtils011");
+    if (!u) {
+        return "null";
+    }
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    int64_t local = (((int64_t)now.dwHighDateTime << 32 | now.dwLowDateTime) - 116444736000000000) / 10000000;
+    int64_t off = (int64_t)SLOT(u, 3, uint32_t(*)(void *))(u) - local;
+    return off > -86400 && off < 86400 ? "near-local-time" : "far";
+}
+
+// SteamUtils011 0, GetSecondsSinceAppActive, of a program that just started:
+// 0 is a good answer, so this shows only that it is not garbage.
+static const char *app_active(void) {
+    void *u = interface_of("SteamUtils011");
+    if (!u) {
+        return "null";
+    }
+    return SLOT(u, 0, uint32_t(*)(void *))(u) < 3600 ? "under-an-hour" : "over-an-hour";
+}
+
+// A uint8 return, read as 32 bits: SteamUtils010 8, GetCurrentBatteryPower, a
+// percentage or 255 on mains.
+static const char *battery(void) {
+    uint32_t v = SLOT(utils, 8, uint32_t(*)(void *))(utils);
+    return v == 255 || (v > 0 && v <= 100) ? "percent-or-mains" : v ? "garbage" : "zero";
+}
+
+// An int16 argument and return: SteamFriends018 12, GetFriendsGroupIDByIndex,
+// past the end is k_FriendsGroupID_Invalid, -1; 13, GetFriendsGroupName, of
+// that group is NULL, whatever the register's upper bits hold.
+static const char *friends_group(void) {
+    void *f = interface_of("SteamFriends018");
+    if (!f) {
+        return "null";
+    }
+    int id = SLOT(f, 12, int (*)(void *, int))(f, 100000);
+    const char *name = SLOT(f, 13, const char *(*)(void *, uint64_t))(f, 0xEEEEEEEEEEEEFFFF);
+    return id != -1 ? "not-invalid" : name ? "named" : "invalid";
+}
+
+// The user's own small avatar: SteamFriends018 33, GetSmallFriendAvatar, then
+// SteamUtils011 5 and 6, GetImageSize and GetImageRGBA, which write in place.
+static const char *avatar_pixels(void) {
+    void *f = interface_of("SteamFriends018"), *u = interface_of("SteamUtils011");
+    uint64_t me = own_id();
+    if (!f || !u || !me) {
+        return "null";
+    }
+    int image = SLOT(f, 33, int (*)(void *, uint64_t))(f, me);
+    uint32_t w = 0, h = 0;
+    if (!SLOT(u, 5, uint8_t(*)(void *, int, uint32_t *, uint32_t *))(u, image, &w, &h) || !w || w > 64 || !h || h > 64) {
+        return "no-size";
+    }
+    static uint8_t rgba[64 * 64 * 4 + 1];
+    memset(rgba, 0xEE, sizeof rgba);
+    uint32_t bytes = w * h * 4, written = 0;
+    if (!SLOT(u, 6, uint8_t(*)(void *, int, void *, int))(u, image, rgba, (int)bytes)) {
+        return "no-pixels";
+    }
+    for (uint32_t i = 0; i < bytes; i++) {
+        written |= rgba[i] != 0xEE;
+    }
+    return !written ? "not-written" : rgba[bytes] != 0xEE ? "past-the-end" : "written";
+}
+
+// SteamUtils011 30 and 31, InitFilterText(options) and FilterText(context,
+// source, in, out, size), and SteamUtils009's older pair: InitFilterText()
+// and FilterText(out, size, in, legal only). Harmless words come back as they
+// are.
+static const char *filter_text(void) {
+    static const char WORDS[] = "plain words";
+    char a[64] = "", b[64] = "";
+    void *n = interface_of("SteamUtils011"), *o = interface_of("SteamUtils009");
+    if (!n || !o) {
+        return "null";
+    }
+    SLOT(n, 30, uint8_t(*)(void *, uint32_t))(n, 0);
+    SLOT(n, 31, int (*)(void *, int, uint64_t, const char *, char *, uint32_t))(n, 0, own_id(), WORDS, a, sizeof a);
+    SLOT(o, 31, uint8_t(*)(void *))(o);
+    SLOT(o, 32, int (*)(void *, char *, uint32_t, const char *, uint8_t))(o, b, sizeof b, WORDS, 0);
+    return strcmp(a, WORDS) ? "changed-by-011" : strcmp(b, WORDS) ? "changed-by-009" : "unchanged";
+}
+
+// The user's level, compared, not printed: SteamUser023 24, SteamUser017 23,
+// GetPlayerSteamLevel.
+static const char *user_level(void) {
+    void *n = interface_of("SteamUser023"), *o = interface_of("SteamUser017");
+    if (!n || !o) {
+        return "null";
+    }
+    int level = SLOT(n, 24, int (*)(void *))(n);
+    return level < 0 ? "negative" : level != SLOT(o, 23, int (*)(void *))(o) ? "differs-in-017" : "same-in-017";
+}
+
+// STEAMAPPS_INTERFACE_VERSION009 31, GetBetaInfo of the first branch, with the
+// eighth argument 008 lacks (the time of the last update).
+static const char *beta_info(void) {
+    void *apps = interface_of("STEAMAPPS_INTERFACE_VERSION009");
+    if (!apps) {
+        return "null";
+    }
+    uint32_t flags = 0, build = 0, updated = 0xEEEEEEEE;
+    char name[64] = "", text[64] = "";
+    typedef uint8_t (*BetaInfo)(void *, int, uint32_t *, uint32_t *, char *, int, char *, int, uint32_t *);
+    if (!SLOT(apps, 31, BetaInfo)(apps, 0, &flags, &build, name, sizeof name, text, sizeof text, &updated)) {
+        return "no";
+    }
+    return !name[0] ? "no-name" : updated == 0xEEEEEEEE ? "time-not-written" : "name-and-time";
+}
+
+// D1040: call results and a callback. What Steam's servers answer is not the
+// bridge's: a call that ran and failed is delivered all the same.
+static const char *delivered(const char *answer) {
+    return !strcmp(answer, CALL_OK) || !strcmp(answer, "failed") ? "delivered" : answer;
+}
+
+// SteamUser023 21, RequestEncryptedAppTicket: The Witcher 3's call. The
+// ticket stays in the client; EncryptedAppTicketResponse_t (154) holds an
+// EResult, never 0 (once a minute it is a refusal, k_EResultLimitExceeded).
+static const char *encrypted_ticket(void) {
+    void *user = interface_of("SteamUser023");
+    if (!user) {
+        return "null";
+    }
+    int32_t result = -1;
+    uint64_t call = SLOT(user, 21, uint64_t(*)(void *, void *, int))(user, NULL, 0);
+    const char *r = delivered(wait_call(call, 154, &result, sizeof result));
+    return result ? r : "zero-result";
+}
+
+// STEAMAPPS_INTERFACE_VERSION009 25, GetFileDetails of a file Spacewar has
+// not: FileDetailsResult_t (1023), 36 bytes on Linux, 40 on Windows.
+static const char *file_details(void) {
+    void *apps = interface_of("STEAMAPPS_INTERFACE_VERSION009");
+    if (!apps) {
+        return "null";
+    }
+    uint8_t details[40];
+    uint64_t call = SLOT(apps, 25, uint64_t(*)(void *, const char *))(apps, "minwine-no-such-file");
+    return delivered(wait_call(call, 1023, details, sizeof details));
+}
+
+// SteamFriends017 76, RequestEquippedProfileItems of the user's own profile:
+// EquippedProfileItems_t (351), whose ID, after the EResult, is the user's.
+static const char *equipped_items(void) {
+    void *f = interface_of("SteamFriends017");
+    uint64_t me = own_id(), id = 0;
+    if (!f || !me) {
+        return "null";
+    }
+    uint8_t items[20] = {0};
+    const char *r = delivered(wait_call(SLOT(f, 76, uint64_t(*)(void *, uint64_t))(f, me), 351, items, sizeof items));
+    memcpy(&id, items + 4, 8);
+    return strcmp(r, "delivered") ? r : id == me ? "own-id" : "another-id";
+}
+
+// SteamUser023 13, GetAuthSessionTicket(buffer, size, written, identity): the
+// callback GetAuthSessionTicketResponse_t (163) names the ticket's handle; 17,
+// CancelAuthTicket, takes it back. Nobody is given the ticket.
+typedef struct {
+    uint32_t ticket;
+    int seen;
+} Ticket;
+static void ticket_response(const CallbackMsg *msg, void *context) {
+    Ticket *t = context;
+    uint32_t handle;
+    if (msg->id == 163 && msg->size == 8) {
+        memcpy(&handle, msg->param, 4);
+        t->seen |= handle == t->ticket;
+    }
+}
+static const char *session_ticket(void) {
+    void *user = interface_of("SteamUser023");
+    if (!user) {
+        return "null";
+    }
+    static uint8_t bytes[1024];
+    uint32_t written = 0;
+    typedef uint32_t (*GetTicket)(void *, void *, int, uint32_t *, void *);
+    Ticket t = {SLOT(user, 13, GetTicket)(user, bytes, sizeof bytes, &written, NULL), 0};
+    if (!t.ticket || !written || written > sizeof bytes) {
+        return "no-ticket";
+    }
+    for (int i = 0; i < 200 && !t.seen; i++) {
+        pump(ticket_response, &t);
+        Sleep(50);
+    }
+    SLOT(user, 17, void (*)(void *, uint32_t))(user, t.ticket);
+    return t.seen ? "callback" : "timeout";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -261,6 +468,18 @@ static const struct {
     {"mm.lobby-data-count", "number", lobby_data_count},
     {"net.p2p-session-state", "done", p2p_session_state},
     {"servers.lan", "refresh-complete", lan_servers},
+    {"utils.server-time", "near-local-time", server_time},
+    {"utils.app-active", "under-an-hour", app_active},
+    {"utils.battery", "percent-or-mains", battery},
+    {"utils.avatar-pixels", "written", avatar_pixels},
+    {"utils.filter-text", "unchanged", filter_text},
+    {"friends.no-group", "invalid", friends_group},
+    {"friends.equipped-items", "own-id", equipped_items},
+    {"apps.beta-info", "name-and-time", beta_info},
+    {"apps.file-details", "delivered", file_details},
+    {"user.level", "same-in-017", user_level},
+    {"user.encrypted-ticket", "delivered", encrypted_ticket},
+    {"user.session-ticket", "callback", session_ticket},
 };
 
 // --------------------------------------------------------------------- main

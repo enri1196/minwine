@@ -924,3 +924,30 @@ types behind the widths are not shown.
   `Steam_BGetCallback`, `Steam_FreeLastCallback`, `Steam_GetAPICallResult`
   and `Steam_ReleaseThreadLocalMemory`, and the newer ones
   `Steam_IsKnownInterface` and `Steam_NotifyMissingInterface`.
+
+## Slice S2's readings (D1040)
+
+Read on 2026-12-22 from the files above, and from the running client as
+Spacewar (app 480). Relations and sizes only.
+
+- **Corrections to the section above.** SteamFriends017 is described with 80
+  slots, and SteamClient020, 021 and 023 with 42, 40 and 38.
+  `SteamUtils009::InitFilterText` takes no argument, and its `FilterText`
+  takes `(ptr, u32, str, bool)`; 010 and 011 take the newer forms.
+  `SteamApps009::GetBetaInfo` takes eight arguments, 008's seven.
+- **How the widths were read.** Each `ISteam<X>_<version>_<Method>` function
+  of Proton 11.0's `lsteamclient.so` loads its arguments from a parameter
+  struct: `movzbl` or `movsbl` for 8 bits, `movzwl` or `movswl` for 16, `mov`
+  for 32 or 64. The store after the call shows the result's width.
+- **Callback sizes the Linux client sent:**
+
+| id | bytes | id | bytes |
+|---:|---:|---:|---:|
+| 154 | 4 | 344 | 16 |
+| 163 | 8 | 345 | 16 |
+| 166 | 20 | 346 | 412 |
+| 167 | 24 | 351 | 20 |
+| 168 | 2572 | 1023 | 36 (40 on Windows) |
+
+- **`DestroyAllInterfaces`** is called by none of the shutdown paths in
+  `steam_api64.dll` of God of War Ragnarök, The Last of Us and The Witcher 3.

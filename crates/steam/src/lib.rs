@@ -264,8 +264,8 @@ fn env_notices(names: &[String]) -> Vec<String> {
 }
 
 /// The System V integer slots of a call whose guest arguments are `args`
-/// of `kinds` (D915): narrow integers zero-extended, a `bool` 0 or 1, a
-/// response object replaced by `responder` (the host's object, or 0), and
+/// of `kinds` (D915): narrow integers extended to 32 bits by their sign
+/// (D1040), a `bool` 0 or 1, a response object replaced by `responder` (the host's object, or 0), and
 /// a struct by value read from the guest's copy. The first five integers
 /// after `this` go in registers; struct words and later integers go on
 /// the stack in argument order, so the registers are padded to five when
@@ -278,6 +278,8 @@ fn linux_args(mem: &dyn Memory, kinds: &[Arg], args: &[u64], responder: u64) -> 
             Arg::Bool => u64::from(a & 0xff != 0),
             Arg::U8 => a & 0xff,
             Arg::U16 => a & 0xffff,
+            Arg::I8 => u64::from(i32::from(a as i8) as u32),
+            Arg::I16 => u64::from(i32::from(a as i16) as u32),
             Arg::Response(_) => responder,
             Arg::Mem(n) => {
                 let mut bytes = vec![0u8; usize::from(n).div_ceil(8) * 8];
@@ -336,6 +338,9 @@ fn masked(ret: Ret, rax: u64) -> u64 {
     match ret {
         Ret::Void => 0,
         Ret::Bool => u64::from(rax & 0xff != 0),
+        Ret::U8 => rax & 0xff,
+        Ret::U16 => rax & 0xffff,
+        Ret::I16 => u64::from(i32::from(rax as i16) as u32),
         Ret::I32 | Ret::U32 => u64::from(rax as u32),
         Ret::U64 | Ret::SretU64 | Ret::Interface(_) => rax,
         Ret::Sret(_) => 0,

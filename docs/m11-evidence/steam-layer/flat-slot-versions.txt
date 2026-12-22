@@ -62,7 +62,11 @@ map hogwarts SteamUser SteamUser023
 map hogwarts SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION013
 map hogwarts SteamUtils SteamUtils011
 map hogwarts SteamVideo STEAMVIDEO_INTERFACE_V007
+except hogwarts SteamClient023 19 RunFrame no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamClient023 28 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamClient023 29 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except hogwarts SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamClient023 37 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
 except hogwarts SteamUtils011 13 RunFrame no flat export; interfaces.txt says where the slot is from
 
 table deadlock-reread windows
@@ -99,7 +103,12 @@ map deadlock-reread SteamUser SteamUser023
 map deadlock-reread SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION013
 map deadlock-reread SteamUtils SteamUtils010
 map deadlock-reread SteamVideo STEAMVIDEO_INTERFACE_V007
+except deadlock-reread SteamClient023 19 RunFrame no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamClient023 28 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamClient023 29 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamClient023 37 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 
 table gowr windows
@@ -138,10 +147,14 @@ map gowr SteamUser SteamUser023
 map gowr SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
 map gowr SteamUtils SteamUtils010
 map gowr SteamVideo STEAMVIDEO_INTERFACE_V007
-longer gowr SteamFriends017 80 the slots 76 to 79 (the equipped profile items) came without a new version; S2 widens the description
+except gowr SteamClient021 20 RunFrame no flat export; interfaces.txt says where the slot is from
+except gowr SteamClient021 30 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except gowr SteamClient021 31 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except gowr SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except gowr SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
 except gowr SteamMatchMakingServers002 0 RequestInternetServerList the older reader left it unresolved (?); the other tables have it here
 except gowr SteamNetworking006 0 SendP2PPacket the older reader left it unresolved (?); the other tables have it here
+except gowr SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gowr SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 
 table clair windows
@@ -194,8 +207,18 @@ except clair-full STEAMAPPS_INTERFACE_VERSION008 29 SetDlcContext this SDK is ol
 except clair-full STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
 except clair-full STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
 except clair-full STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except clair-full SteamClient020 20 RunFrame no flat export; interfaces.txt says where the slot is from
+except clair-full SteamClient020 25 GetISteamUnifiedMessages no flat export; interfaces.txt says where the slot is from
+except clair-full SteamClient020 32 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except clair-full SteamClient020 33 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except clair-full SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except clair-full SteamClient020 41 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except clair-full SteamFriends017 76 RequestEquippedProfileItems this SDK is older: the slot was added without a new version
+except clair-full SteamFriends017 77 BHasEquippedProfileItem this SDK is older: the slot was added without a new version
+except clair-full SteamFriends017 78 GetProfileItemPropertyString this SDK is older: the slot was added without a new version
+except clair-full SteamFriends017 79 GetProfileItemPropertyUint this SDK is older: the slot was added without a new version
 except clair-full SteamInput006 47 SetDualSenseTriggerEffect this SDK is older: the slot was added without a new version
+except clair-full SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except clair-full SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except clair-full SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
 
@@ -235,11 +258,16 @@ map tlou SteamUser SteamUser021
 map tlou SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
 map tlou SteamUtils SteamUtils010
 map tlou SteamVideo STEAMVIDEO_INTERFACE_V002
-longer tlou SteamFriends017 80 the slots 76 to 79 (the equipped profile items) came without a new version; S2 widens the description
 except tlou STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
 except tlou STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
 except tlou STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except tlou SteamClient020 20 RunFrame no flat export; interfaces.txt says where the slot is from
+except tlou SteamClient020 25 GetISteamUnifiedMessages no flat export; interfaces.txt says where the slot is from
+except tlou SteamClient020 32 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except tlou SteamClient020 33 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except tlou SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except tlou SteamClient020 41 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except tlou SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except tlou SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except tlou SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
 
@@ -282,8 +310,19 @@ except gow2018 STEAMAPPS_INTERFACE_VERSION008 29 SetDlcContext this SDK is older
 except gow2018 STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
 except gow2018 STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
 except gow2018 STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except gow2018 SteamClient020 20 RunFrame no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamClient020 25 GetISteamUnifiedMessages no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamClient020 32 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamClient020 33 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamClient020 41 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamFriends017 76 RequestEquippedProfileItems this SDK is older: the slot was added without a new version
+except gow2018 SteamFriends017 77 BHasEquippedProfileItem this SDK is older: the slot was added without a new version
+except gow2018 SteamFriends017 78 GetProfileItemPropertyString this SDK is older: the slot was added without a new version
+except gow2018 SteamFriends017 79 GetProfileItemPropertyUint this SDK is older: the slot was added without a new version
+except gow2018 SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamUtils010 35 ShowFloatingGamepadTextInput this SDK is older: the slot was added without a new version
 except gow2018 SteamUtils010 37 DismissFloatingGamepadTextInput this SDK is older: the slot was added without a new version
 except gow2018 SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
 
@@ -322,6 +361,10 @@ except nier STEAMAPPS_INTERFACE_VERSION008 29 SetDlcContext this SDK is older: t
 except nier STEAMAPPS_INTERFACE_VERSION008 30 GetNumBetas this SDK is older: the slot was added without a new version
 except nier STEAMAPPS_INTERFACE_VERSION008 31 GetBetaInfo this SDK is older: the slot was added without a new version
 except nier STEAMAPPS_INTERFACE_VERSION008 32 SetActiveBeta this SDK is older: the slot was added without a new version
+except nier SteamClient017 19 RunFrame no flat export; interfaces.txt says where the slot is from
+except nier SteamClient017 24 GetISteamUnifiedMessages no flat export; interfaces.txt says where the slot is from
+except nier SteamClient017 31 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except nier SteamClient017 32 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except nier SteamClient017 33 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 1 GetStatFloat an overload: the flat name here is GetStat0
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 2 GetStatInt32 an overload: the flat name here is GetStat
@@ -334,6 +377,10 @@ except nier STEAMUSERSTATS_INTERFACE_VERSION011 40 GetGlobalStatInt64 an overloa
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 41 GetGlobalStatHistoryDouble an overload: the flat name here is GetGlobalStatHistory0
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 42 GetGlobalStatHistoryInt64 an overload: the flat name here is GetGlobalStatHistory
 except nier SteamUtils009 14 RunFrame no flat export; interfaces.txt says where the slot is from
+except nier SteamUtils009 30 IsSteamChinaLauncher this SDK is older: the slot was added without a new version
+except nier SteamUtils009 31 InitFilterText this SDK is older: the slot was added without a new version
+except nier SteamUtils009 32 FilterText this SDK is older: the slot was added without a new version
+except nier SteamUtils009 33 GetIPv6ConnectivityState this SDK is older: the slot was added without a new version
 
 table sts2-linux linux
 map sts2-linux SteamApps STEAMAPPS_INTERFACE_VERSION008
@@ -371,8 +418,12 @@ map sts2-linux SteamUser SteamUser023
 map sts2-linux SteamUserStats STEAMUSERSTATS_INTERFACE_VERSION012
 map sts2-linux SteamUtils SteamUtils010
 map sts2-linux SteamVideo STEAMVIDEO_INTERFACE_V007
-longer sts2-linux SteamFriends017 80 the slots 76 to 79 (the equipped profile items) came without a new version; S2 widens the description
+except sts2-linux SteamClient021 20 RunFrame no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamClient021 30 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamClient021 31 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 
 overloads STEAMUSERSTATS_INTERFACE_VERSION011 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUSERSTATS_INTERFACE_VERSION012

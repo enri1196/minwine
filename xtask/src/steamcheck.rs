@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 5] = [
+const BRIDGE_CHECKS: [&str; 17] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D915's interfaces, live: a lobby search, a P2P question, a LAN list.
@@ -75,6 +75,22 @@ const BRIDGE_CHECKS: [&str; 5] = [
     "mm.lobby-data-count: number",
     "net.p2p-session-state: done",
     "servers.lan: refresh-complete",
+    // D1040: reads of SteamUtils, SteamFriends, SteamApps and SteamUser, with
+    // the narrow kinds and an older version of three of them.
+    "utils.server-time: near-local-time",
+    "utils.app-active: under-an-hour",
+    "utils.battery: percent-or-mains",
+    "utils.avatar-pixels: written",
+    "utils.filter-text: unchanged",
+    "friends.no-group: invalid",
+    "friends.equipped-items: own-id",
+    "apps.beta-info: name-and-time",
+    "apps.file-details: delivered",
+    "user.level: same-in-017",
+    // Tickets of the user's own client as app 480: the first stays in the
+    // client, the second is cancelled, and nobody is given either.
+    "user.encrypted-ticket: delivered",
+    "user.session-ticket: callback",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

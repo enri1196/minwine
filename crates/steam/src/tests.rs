@@ -315,7 +315,7 @@ fn interfaces_are_kept_by_number_and_version() {
 
 #[test]
 fn methods_follow_the_table() {
-    let r = Run::new();
+    let mut r = Run::new();
     r.call(op::INIT, &[1, 480]).unwrap();
     let client = r.call(op::CREATE_INTERFACE, &[CLIENT]).unwrap();
     // CreateSteamPipe returns an int: the high half of rax is dropped.
@@ -336,9 +336,12 @@ fn methods_follow_the_table() {
     assert_eq!(r.call(op::METHOD, &[client, 21, 0x1234]), Ok(0));
     assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 21, vec![0x4000]));
     let calls = r.h.calls.borrow().len();
-    // Anonymous, unbridged and out-of-range slots never reach the client.
-    assert_eq!(r.call(op::METHOD, &[client, 19]), Err(CallError::NotBridged));
-    assert_eq!(r.call(op::METHOD, &[client, 7, 0, 0]), Err(CallError::NotBridged));
+    // Unbridged, anonymous and out-of-range slots never reach the client.
+    let user = r.call(op::CREATE_INTERFACE, &[USER]).unwrap();
+    assert_eq!(r.call(op::METHOD, &[user, 7]), Err(CallError::NotBridged), "StartVoiceRecording");
+    r.m.put(0xD00, b"SteamUser019\0");
+    let older = r.call(op::CREATE_INTERFACE, &[0xD00]).unwrap();
+    assert_eq!(r.call(op::METHOD, &[older, 29]), Err(CallError::NotBridged), "past its vtable's end");
     assert_eq!(r.call(op::METHOD, &[client, 99]), Err(CallError::NotBridged));
     assert_eq!(r.call(op::METHOD, &[client, 1 << 20]), Err(CallError::NotBridged));
     assert_eq!(r.h.calls.borrow().len(), calls);
@@ -779,7 +782,9 @@ fn the_interfaces_of_d1036_are_bridged() {
     let apps = object(APPS);
     r.call(op::METHOD, &[apps, 17, 292030, 0x2000, 8]).unwrap();
     assert_eq!(last(), (0x1001, 17, vec![292030, 0x2000, 8]));
-    assert_eq!(r.call(op::METHOD, &[apps, 34, 1920, 1080]), Err(CallError::NotBridged));
+    // SetGameRenderResolution(width, height), forwarded since D1040.
+    assert_eq!(r.call(op::METHOD, &[apps, 34, 1920, 1080]), Ok(0), "void");
+    assert_eq!(last(), (0x1001, 34, vec![1920, 1080]));
 
     // SetInGameVoiceSpeaking(steamid, bool): only the bool's low byte.
     let friends = object(FRIENDS);
@@ -850,24 +855,27 @@ fn the_interfaces_of_d1039_are_bridged() {
     assert_eq!(r.h.calls.borrow().len(), made, "nothing reached the client");
 }
 
+/// Callback `id`, `linux` bytes from the client, reaches the game as
+/// `windows`, without a line in the log.
+fn deliver(id: i32, linux: Vec<u8>, windows: Vec<u8>) {
+    let r = Run::new();
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    let raw = RawCallback { user: 1, id, param: 0xCCCC, size: linux.len() as i32 };
+    r.h.callbacks.borrow_mut().push((raw, linux));
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
+    assert_eq!((msg.id, msg.size), (id, windows.len() as i32));
+    let st = r.e.lock();
+    let buf = &st.pending[0].1;
+    let off = (msg.param - buf.as_ptr() as u64) as usize;
+    assert_eq!(&buf[off..off + windows.len()], &windows[..], "callback {id}");
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
 /// D1039: Steam Input's two callbacks whose packings differ reach the game
 /// in the Windows layout.
 #[test]
 fn the_steam_input_callbacks_are_converted() {
-    let deliver = |id, linux: Vec<u8>, windows: Vec<u8>| {
-        let r = Run::new();
-        r.call(op::INIT, &[1, 292030]).unwrap();
-        let raw = RawCallback { user: 1, id, param: 0xCCCC, size: linux.len() as i32 };
-        r.h.callbacks.borrow_mut().push((raw, linux));
-        assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
-        let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
-        assert_eq!((msg.id, msg.size), (id, windows.len() as i32));
-        let st = r.e.lock();
-        let buf = &st.pending[0].1;
-        let off = (msg.param - buf.as_ptr() as u64) as usize;
-        assert_eq!(&buf[off..off + windows.len()], &windows[..], "callback {id}");
-        assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
-    };
     let (app, device, creator) =
         (292030u32.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes(), 0x99AA_BBCC_DDEE_FF00u64.to_le_bytes());
     let int = |v: i32| v.to_le_bytes();
@@ -885,6 +893,178 @@ fn the_steam_input_callbacks_are_converted() {
     deliver(2804, [&app[..], &device, &rest].concat(), [&app[..], &[0; 4], &device, &rest, &[0; 4]].concat());
     // SteamInputDeviceConnected_t is a handle, as it came.
     deliver(2801, device.to_vec(), device.to_vec());
+}
+
+/// D1040: User, Utils, Apps, Friends and Client methods reach the client at
+/// their slots with each argument's own width; pointers go as they are; the
+/// refused ones never do.
+#[test]
+fn the_interfaces_of_d1040_are_bridged() {
+    let versions: [&[u8]; 9] = [
+        b"SteamUser017\0",
+        b"SteamUser023\0",
+        b"SteamUtils009\0",
+        b"SteamUtils011\0",
+        b"STEAMAPPS_INTERFACE_VERSION006\0",
+        b"STEAMAPPS_INTERFACE_VERSION009\0",
+        b"SteamFriends017\0",
+        b"SteamClient014\0",
+        b"SteamClient023\0",
+    ];
+    let mut r = Run::new();
+    for (n, v) in versions.iter().enumerate() {
+        r.m.put(0x1_0000 + n as u64 * 64, v);
+    }
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    let [user17, user23, utils9, utils11, apps6, apps9, friends, client14, client23] =
+        std::array::from_fn(|n| r.call(op::CREATE_INTERFACE, &[0x1_0000 + n as u64 * 64]).unwrap());
+    // What a method returns when the client leaves `rax`, and what it got.
+    let run = |object: u64, slot: u64, args: &[u64], rax: u64| {
+        *r.h.rax.borrow_mut() = rax;
+        let result = r.call(op::METHOD, &[&[object, slot], args].concat()).unwrap();
+        let (_, linux, got) = r.h.calls.borrow().last().unwrap().clone();
+        assert_eq!(u64::from(linux), slot, "no overloads");
+        (result, got)
+    };
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const ID: u64 = 0x0110_0001_0000_0042;
+
+    // The Witcher 3's two: RequestEncryptedAppTicket(data, size) and
+    // GetSecondsSinceAppActive.
+    assert_eq!(run(user23, 21, &[0, 0], 0x1234_5678_9ABC_DEF0), (0x1234_5678_9ABC_DEF0, vec![0, 0]));
+    assert_eq!(run(utils11, 0, &[], JUNK | 7), (7, vec![]));
+    // GetAuthSessionTicket: 023 takes an identity, 017 does not.
+    assert_eq!(run(user23, 13, &[OUT, 1024, OUT + 8, 0], JUNK | 5), (5, vec![OUT, 1024, OUT + 8, 0]));
+    assert_eq!(run(user17, 13, &[OUT, 1024, OUT + 8], JUNK | 5), (5, vec![OUT, 1024, OUT + 8]));
+    // GetGameBadgeLevel(int, bool): one byte of the bool's register.
+    assert_eq!(run(user23, 23, &[1, 0xFFFF_FF00], JUNK | 2), (2, vec![1, 0]));
+    assert_eq!(run(user17, 22, &[1, 0xFFFF_FF05], JUNK | 2), (2, vec![1, 1]));
+    // DecompressVoice's six arguments: the sixth past the five registers.
+    let six = [OUT, 64, OUT + 64, 4096, OUT + 8, 24000];
+    assert_eq!(run(user23, 11, &six, JUNK | 1), (1, six.to_vec()));
+    // GetEncryptedAppTicket is a bool: al, whatever is above it.
+    assert_eq!(run(user23, 22, &[OUT, 1024, OUT + 8], JUNK | 0xFF00).0, 0);
+
+    // GetCurrentBatteryPower is a uint8.
+    assert_eq!(run(utils11, 7, &[], JUNK | 0x1_00FF), (255, vec![]));
+    assert_eq!(run(utils9, 8, &[], JUNK | 0xAA64), (100, vec![]));
+    // SetGameLauncherMode(bool), IsRunningOnSteamHardware (32 bits, no bool).
+    assert_eq!(run(utils11, 34, &[0xAB00], 1), (0, vec![0]));
+    assert_eq!(run(utils11, 37, &[], JUNK | 0x100), (0x100, vec![]));
+    assert_eq!(run(utils11, 38, &[], JUNK | 5), (5, vec![]));
+    // FilterText: 011's five arguments, 009's four with a bool.
+    assert_eq!(run(utils11, 31, &[4, ID, 0x3000, OUT, 64], 0).1, [4, ID, 0x3000, OUT, 64]);
+    assert_eq!(run(utils9, 32, &[OUT, 64, 0x3000, 0xFF01], 0).1, [OUT, 64, 0x3000, 1]);
+    // GetImageRGBA: the client writes the guest's buffer; NULL is the
+    // client's to refuse.
+    assert_eq!(run(utils11, 6, &[3, OUT, 4096], 0xFF01), (1, vec![3, OUT, 4096]));
+    assert_eq!(run(utils11, 6, &[3, 0, 4096], 0), (0, vec![3, 0, 4096]));
+
+    // GetInstalledDepots in 006; GetBetaInfo's eighth argument in 009.
+    assert_eq!(run(apps6, 17, &[480, OUT, 8], JUNK | 1), (1, vec![480, OUT, 8]));
+    let beta = [0, OUT, OUT + 4, OUT + 8, 64, OUT + 72, 64, OUT + 136];
+    assert_eq!(run(apps9, 31, &beta, 1), (1, beta.to_vec()));
+
+    // A FriendsGroupID_t is an int16, both ways; RequestUserInformation's
+    // bool; the profile items of slots 76 to 79.
+    assert_eq!(run(friends, 13, &[0], JUNK | 0xFFFF), (0xFFFF_FFFF, vec![0]));
+    assert_eq!(run(friends, 13, &[0], JUNK | 0x1_0007), (7, vec![0]));
+    assert_eq!(run(friends, 15, &[JUNK | 0x5555_FFFF], 0).1, [0xFFFF_FFFF]);
+    assert_eq!(run(friends, 37, &[ID, 0xCC00], 0).1, [ID, 0]);
+    assert_eq!(run(friends, 76, &[ID], JUNK), (JUNK, vec![ID]));
+    assert_eq!(run(friends, 79, &[ID, 1, 5], JUNK | 9), (9, vec![ID, 1, 5]));
+
+    // SetLocalIPBinding: an address by value in 014, by reference in 023;
+    // the port is 16 bits.
+    assert_eq!(run(client14, 7, &[0x7F00_0001, 0xABCD_6987], 0), (0, vec![0x7F00_0001, 0x6987]));
+    assert_eq!(run(client23, 7, &[OUT, 0xABCD_6987], 0), (0, vec![OUT, 0x6987]));
+    assert_eq!(run(client23, 19, &[], 0), (0, vec![]), "RunFrame");
+
+    // Refused: nothing reaches the client, each logged once.
+    let calls = r.h.calls.borrow().len();
+    for _ in 0..2 {
+        for (object, slot, args) in [
+            (client23, 37, &[][..]),
+            (client23, 28, &[0x1_4000_1000]),
+            (client23, 29, &[0x1_4000_1000]),
+            (user23, 4, &[1, 2]),
+            (user23, 5, &[OUT, 1, 0x3000]),
+        ] {
+            assert_eq!(r.call(op::METHOD, &[&[object, slot], args].concat()), Ok(0));
+        }
+    }
+    assert_eq!(r.h.calls.borrow().len(), calls);
+    let refused =
+        |name: &str| r.lines.borrow().iter().filter(|l| l.contains(name) && l.contains("not forwarded")).count();
+    assert_eq!(refused("SteamClient023::DestroyAllInterfaces"), 1);
+    assert_eq!(refused("SteamUser023::TerminateGameConnection_DEPRECATED"), 1);
+    assert_eq!(r.lines.borrow().len(), 5);
+    // The user's own questions and the missing conversions wait: voice, the
+    // secure flag, the user's folder, GetAPICallResult, the overlay.
+    for (object, slot) in
+        [(user23, 3), (user23, 6), (user23, 10), (user23, 20), (utils11, 12), (utils11, 16), (utils11, 39)]
+    {
+        assert_eq!(r.call(op::METHOD, &[object, slot]), Err(CallError::NotBridged), "slot {slot}");
+    }
+    assert_eq!(r.h.calls.borrow().len(), calls);
+}
+
+/// D1040: a small signed argument keeps its sign in 32 bits, as the System V
+/// callee expects it; a uint16 result loses the register's upper bits.
+#[test]
+fn signed_and_short_kinds_of_steam_input() {
+    let mut r = Run::new();
+    r.m.put(0xD00, b"SteamInput007\0");
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    let input = r.call(op::CREATE_INTERFACE, &[0xD00]).unwrap();
+    let last = || r.h.calls.borrow().last().unwrap().2.clone();
+    // TriggerSimpleHapticEvent(handle, location, uint8, char, uint8, char).
+    r.call(op::METHOD, &[input, 32, 7, 1, 0xEE80, 0xEEFE, 0xEEFF, 0xEE05]).unwrap();
+    assert_eq!(last(), [7, 1, 0x80, 0xFFFF_FFFE, 0xFF, 5]);
+    // TriggerVibrationExtended: four uint16.
+    r.call(op::METHOD, &[input, 31, 7, 0xE_FFFF, 0xE_0001, 0xE_8000, 0xE_0000]).unwrap();
+    assert_eq!(last(), [7, 0xFFFF, 1, 0x8000, 0]);
+    // BWaitForData(bool, uint32); SetLEDColor(handle, r, g, b, flags).
+    r.call(op::METHOD, &[input, 4, 0xEE00, 100]).unwrap();
+    assert_eq!(last(), [0, 100]);
+    r.call(op::METHOD, &[input, 33, 7, 0x101, 0x1FF, 0x100, 1]).unwrap();
+    assert_eq!(last(), [7, 1, 0xFF, 0, 1]);
+    // GetSessionInputConfigurationSettings.
+    *r.h.rax.borrow_mut() = 0xDEAD_BEEF;
+    assert_eq!(r.call(op::METHOD, &[input, 46]), Ok(0xBEEF));
+}
+
+/// D1040: the callbacks of User, Utils, Apps and Friends reach the game in
+/// the Windows layout without a log line: MicroTxnAuthorizationResponse_t and
+/// FileDetailsResult_t moved, the others as they came.
+#[test]
+fn the_callbacks_of_d1040_are_converted() {
+    let (app, order) = (292030u32.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes());
+    deliver(
+        152,
+        [&app[..], &order, &[1, 0xEE, 0xEE, 0xEE]].concat(),
+        [&app[..], &[0; 4], &order, &[1, 0, 0, 0, 0, 0, 0, 0]].concat(),
+    );
+    // GetTicketForWebApiResponse_t, whole; SteamServersConnected_t, empty.
+    let ticket: Vec<u8> = (0..2572).map(|i| i as u8).collect();
+    deliver(168, ticket.clone(), ticket);
+    deliver(101, vec![0], vec![0]);
+
+    // GetFileDetails' result, asked with Windows' 40 bytes.
+    let sha: Vec<u8> = (1..=20).collect();
+    let linux = [&1u32.to_le_bytes()[..], &order, &sha, &4u32.to_le_bytes()].concat();
+    let r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 40, 1023, 0]), Ok(1));
+    let want = [&1u32.to_le_bytes()[..], &[0; 4], &order, &sha, &4u32.to_le_bytes()].concat();
+    assert_eq!(r.m.get(OUT, 40), want);
+    // The guest's bad pointer is a fault.
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, 0x10, 40, 1023, 0]), Err(CallError::Fault));
+    // EncryptedAppTicketResponse_t is the same on both sides: the client
+    // writes the guest's own buffer.
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 4, 154, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
 /// D915: a queued response call reaches the guest's buffer after the

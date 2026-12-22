@@ -263,6 +263,12 @@ pub enum Ret {
     Void,
     /// A C++ `bool`: `al`.
     Bool,
+    /// A `uint8`: `al`, the rest of the register undefined (D1040).
+    U8,
+    /// A `uint16`: `ax` (D1040).
+    U16,
+    /// An `int16`: `ax`, given sign-extended to 32 bits (D1040).
+    I16,
     I32,
     U32,
     U64,
@@ -306,6 +312,10 @@ pub enum Arg {
     U8,
     /// A `uint16`, passed zero-extended (D915).
     U16,
+    /// A `char` or `int8`, passed sign-extended to 32 bits (D1040).
+    I8,
+    /// An `int16`, passed sign-extended to 32 bits (D1040).
+    I16,
     /// A struct of `n` bytes (17 to 64) by value (D915): the guest passes
     /// the address of a copy (MSVC), System V takes the bytes on the stack
     /// in eight-byte words, after the integers that fit in registers.
@@ -637,7 +647,7 @@ mod tests {
         let sig = callback(705).unwrap();
         assert_eq!((sig.windows_size, sig.linux_size), (4, 4));
         assert!(sig.same_layout());
-        assert_eq!(callback(704), None);
+        assert_eq!(callback(706), None);
     }
 
     #[test]
@@ -651,7 +661,7 @@ mod tests {
         assert_eq!(method(client, 21).unwrap().conv, Conv::WarningHook);
         assert_eq!(method(user, 2).unwrap().ret, Ret::SretU64);
         assert_eq!(method(utils, 9).unwrap().name, "GetAppID");
-        assert_eq!(method(client, 19), None);
+        assert_eq!(method(client, 38), None);
         assert_eq!(interface_index(b"SteamUser024"), None);
     }
 
@@ -668,9 +678,7 @@ mod tests {
         assert_eq!(at(client, 27).unwrap().name, "GetISteamAppList");
         assert_eq!(at(client, 33).unwrap().conv, Conv::CallbackCheck);
         assert_eq!(at(client, 36).unwrap().name, "GetISteamParentalSettings");
-        for anonymous in [19, 24, 31, 32] {
-            assert_eq!(at(client, anonymous), None);
-        }
+        assert_eq!(at(client, 24).unwrap().conv, Conv::Refuse, "deprecated (D1040)");
         let user = b"SteamUser019";
         assert_eq!(at(user, 2).unwrap().ret, Ret::SretU64);
         assert_eq!(at(user, 13).unwrap().name, "GetAuthSessionTicket");
@@ -680,7 +688,7 @@ mod tests {
         assert_eq!(at(utils, 9).unwrap().name, "GetAppID");
         assert_eq!(at(utils, 14).unwrap().name, "RunFrame");
         assert_eq!(at(utils, 16).unwrap().conv, Conv::WarningHook);
-        assert_eq!(at(utils, 13), None);
+        assert_eq!(at(utils, 13).unwrap().conv, Conv::Unbridged, "GetAPICallResult");
         assert!(interface_index(b"STEAMUGC_INTERFACE_VERSION010").is_some());
         // steamclient64's vtable words (its `WORDS`): every slot fits.
         let words: usize = INTERFACES.iter().map(|i| usize::from(i.slots)).sum();
@@ -706,6 +714,7 @@ mod tests {
         assert_eq!(at(18).args, &[Arg::Path]);
         assert_eq!(at(22).name, "GetSteamUILanguage");
         assert_eq!((at(37).name, at(37).conv), ("IsRunningOnSteamHardware", Conv::Forward));
+        assert_eq!((at(37).ret, at(38).ret), (Ret::I32, Ret::I32), "enums, not bools (D1040)");
         assert_eq!((at(39).name, at(39).conv), ("IsRunningUnderProton", Conv::Unbridged));
         assert!(i.methods.iter().all(|m| m.linux == m.slot), "no overloads");
         // The executable's own set: SteamClient015, SteamUser017's encrypted
@@ -727,11 +736,9 @@ mod tests {
         for m in interface(interface_index(apps).unwrap()).unwrap().methods {
             let same = method(eight, m.slot).unwrap();
             assert_eq!(m.name, same.name, "008's slot {}", m.slot);
-            if m.name != "GetInstalledDepots" {
-                assert_eq!((m.conv, m.ret, m.args), (same.conv, same.ret, same.args), "{}", m.name);
-            }
+            assert_eq!((m.conv, m.ret, m.args), (same.conv, same.ret, same.args), "{}", m.name);
         }
-        assert_eq!(at(apps, 17).conv, Conv::Unbridged);
+        assert_eq!((at(apps, 17).name, at(apps, 17).conv), ("GetInstalledDepots", Conv::Forward));
     }
 
     /// D1036: The Witcher 3's (and Hogwarts Legacy's) v165 set:
@@ -761,13 +768,14 @@ mod tests {
 
         let apps = b"STEAMAPPS_INTERFACE_VERSION009";
         assert_eq!(slots(apps), 35);
-        assert_eq!(same_as(apps, b"STEAMAPPS_INTERFACE_VERSION008", &[]), 33);
+        // GetBetaInfo has one more argument (D1040).
+        assert_eq!(same_as(apps, b"STEAMAPPS_INTERFACE_VERSION008", &["GetBetaInfo"]), 33);
         for slot in 0..33 {
             assert_eq!(at(apps, slot).name, at(b"STEAMAPPS_INTERFACE_VERSION008", slot).name, "008's order");
         }
         assert_eq!((at(apps, 17).name, at(apps, 17).conv), ("GetInstalledDepots", Conv::Forward));
-        assert_eq!((at(apps, 33).name, at(apps, 33).conv), ("SetGamePerformanceSetting", Conv::Unbridged));
-        assert_eq!((at(apps, 34).name, at(apps, 34).conv), ("SetGameRenderResolution", Conv::Unbridged));
+        assert_eq!((at(apps, 33).name, at(apps, 33).conv), ("SetGamePerformanceSetting", Conv::Forward));
+        assert_eq!((at(apps, 34).name, at(apps, 34).conv), ("SetGameRenderResolution", Conv::Forward));
 
         let friends = b"SteamFriends018";
         assert_eq!(slots(friends), 78);
@@ -786,7 +794,7 @@ mod tests {
             "RegisterProtocolInOverlayBrowser",
             "ActivateGameOverlayInviteDialogConnectString",
         ];
-        assert_eq!(same_as(friends, b"SteamFriends017", &forwarded_now), 74);
+        assert_eq!(same_as(friends, b"SteamFriends017", &forwarded_now), 78);
         assert_eq!(at(friends, 1).name, "GetPersonaState", "SetPersonaName is gone");
         assert_eq!(at(friends, 3).ret, Ret::SretU64, "GetFriendByIndex");
         assert_eq!(at(friends, 41).name, "SetRichPresence", "GetUserRestrictions is gone");
@@ -873,6 +881,109 @@ mod tests {
             |id, want: &[(u16, u16)]| of(id).fields.iter().map(|f| (f.windows, f.linux)).eq(want.iter().copied());
         assert!(offsets(2803, &[(0, 0), (8, 4), (16, 12), (24, 20), (28, 24), (32, 28), (33, 29)]));
         assert!(offsets(2804, &[(0, 0), (8, 4), (16, 12), (20, 16), (24, 20)]));
+    }
+
+    /// D1040: the User, Utils, Apps, Friends and Client versions: every slot
+    /// named, the versions of a family agree by name but where an argument
+    /// changed, no plain forward is left, and the callbacks' sizes.
+    #[test]
+    fn the_interfaces_of_d1040() {
+        let i = |v: &str| interface(interface_index(v.as_bytes()).unwrap()).unwrap();
+        // The vtable lengths of lsteamclient (D1038), past which a described
+        // slot is only a margin.
+        for (v, named) in [
+            ("SteamClient014", 29),
+            ("SteamClient015", 30),
+            ("SteamClient017", 37),
+            ("SteamClient020", 42),
+            ("SteamClient021", 40),
+            ("SteamClient023", 38),
+            ("SteamUser017", 24),
+            ("SteamUser019", 29),
+            ("SteamUser021", 32),
+            ("SteamUser023", 33),
+            ("SteamUtils007", 26),
+            ("SteamUtils009", 34),
+            ("SteamUtils010", 39),
+            ("SteamUtils011", 40),
+            ("STEAMAPPS_INTERFACE_VERSION006", 22),
+            ("STEAMAPPS_INTERFACE_VERSION008", 33),
+            ("STEAMAPPS_INTERFACE_VERSION009", 35),
+            ("SteamFriends015", 72),
+            ("SteamFriends017", 80),
+            ("SteamFriends018", 78),
+        ] {
+            let slots = i(v).methods.iter().map(|m| m.slot);
+            assert!(slots.eq(0..named), "{v} has {named} slots");
+        }
+        // Method for method, by name: the older versions' differences.
+        let bare = |n: &'static str| n.strip_suffix("_DEPRECATED").unwrap_or(n);
+        let agree = |old: &str, new: &str, except: &[&str]| {
+            for m in i(old).methods {
+                let Some(n) = i(new).methods.iter().find(|n| bare(n.name) == bare(m.name)) else { continue };
+                let same = (m.conv, m.ret, m.args) == (n.conv, n.ret, n.args);
+                assert_eq!(same, !except.contains(&m.name), "{old} {}", m.name);
+            }
+        };
+        agree("SteamUser017", "SteamUser023", &["GetAuthSessionTicket"]);
+        agree("SteamUser019", "SteamUser021", &[]);
+        agree("SteamUser021", "SteamUser023", &["GetAuthSessionTicket"]);
+        agree("SteamUtils007", "SteamUtils010", &[]);
+        agree("SteamUtils009", "SteamUtils010", &["InitFilterText", "FilterText"]);
+        agree("SteamUtils010", "SteamUtils011", &[]);
+        agree("SteamClient014", "SteamClient015", &[]);
+        agree("SteamClient015", "SteamClient017", &["GetISteamUnifiedMessages"]);
+        agree("SteamClient017", "SteamClient020", &["SetLocalIPBinding"]);
+        agree("SteamClient020", "SteamClient021", &[]);
+        agree("SteamClient021", "SteamClient023", &[]);
+        let at = |v: &str, slot: usize| &i(v).methods[slot];
+        assert_eq!(at("SteamClient017", 7).args, &[Arg::Int, Arg::U16]);
+        assert_eq!(at("SteamClient023", 7).args, &[Arg::Ptr, Arg::U16]);
+        for (v, slot) in [("SteamClient020", 41), ("SteamClient021", 39), ("SteamClient023", 37)] {
+            assert_eq!((at(v, slot).name, at(v, slot).conv), ("DestroyAllInterfaces", Conv::Refuse));
+        }
+        assert_eq!(at("SteamUser023", 23).args, &[Arg::Int, Arg::Bool]);
+        assert_eq!(at("SteamUtils011", 34).args, &[Arg::Bool]);
+        assert_eq!((at("SteamUtils011", 7).ret, at("SteamUtils007", 8).ret), (Ret::U8, Ret::U8));
+        assert_eq!(at("STEAMAPPS_INTERFACE_VERSION009", 31).args.len(), 8);
+        for v in ["SteamInput005", "SteamInput006", "SteamInput007"] {
+            assert_eq!(at(v, 46).ret, Ret::U16);
+            assert_eq!(at(v, 32).args, &[Arg::Int, Arg::Int, Arg::U8, Arg::I8, Arg::U8, Arg::I8]);
+        }
+        // A group id is an int16 in every version.
+        for v in ["SteamFriends015", "SteamFriends017", "SteamFriends018"] {
+            let of = |name| i(v).methods.iter().find(|m| m.name == name).unwrap();
+            assert_eq!(of("GetFriendsGroupIDByIndex").ret, Ret::I16);
+            assert_eq!(of("GetFriendsGroupMembersList").args, &[Arg::I16, Arg::Ptr, Arg::Int]);
+        }
+
+        let sizes = |id| callback(id).map(|c| (c.windows_size, c.linux_size));
+        for (id, windows, linux) in [
+            (101, 1, 1),
+            (113, 16, 16),
+            (143, 20, 20),
+            (152, 24, 16),
+            (154, 4, 4),
+            (163, 8, 8),
+            (167, 24, 24),
+            (168, 2572, 2572),
+            (333, 16, 16),
+            (337, 264, 264),
+            (345, 16, 16),
+            (346, 412, 412),
+            (351, 20, 20),
+            (704, 1, 1),
+            (1021, 252, 252),
+            (1023, 40, 36),
+            (1030, 16, 16),
+        ] {
+            assert_eq!(sizes(id), Some((windows, linux)), "callback {id}");
+            assert_eq!(callback(id).unwrap().same_layout(), windows == linux);
+        }
+        // No reference page has their members.
+        for id in [166, 347, 348, 349, 739] {
+            assert_eq!(callback(id), None);
+        }
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'
