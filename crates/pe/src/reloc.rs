@@ -8,7 +8,8 @@ use core::mem::{offset_of, size_of};
 
 use pe_core::image::ImageBaseRelocation;
 
-use crate::{ALLOCATION_GRANULARITY, Image, PeError, u16_at, u32_at, u64_at};
+use crate::bytes::{u16_at, u32_at, u64_at};
+use crate::{ALLOCATION_GRANULARITY, Image, ImageBytes, PeError};
 
 pub const REL_ABSOLUTE: u8 = 0;
 pub const REL_DIR64: u8 = 10;
@@ -19,7 +20,7 @@ const BLOCK_HEADER: u32 = size_of::<ImageBaseRelocation>() as u32;
 
 /// Every DIR64 site of the image's relocation directory, in directory order.
 /// The whole directory is validated before anything is returned.
-pub fn reloc_sites(mapped: &[u8], image: &Image) -> Result<Vec<u32>, PeError> {
+pub fn reloc_sites(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Vec<u32>, PeError> {
     let Some(dir) = image.dirs.base_reloc else { return Ok(Vec::new()) };
     let mut sites = Vec::new();
     let mut off = 0u32;
@@ -47,7 +48,7 @@ pub fn reloc_sites(mapped: &[u8], image: &Image) -> Result<Vec<u32>, PeError> {
                 REL_ABSOLUTE => {}
                 REL_DIR64 => {
                     let fits =
-                        page.checked_add((entry & 0xFFF) as u32).is_some_and(|r| r as u64 + 8 <= mapped.len() as u64);
+                        page.checked_add((entry & 0xFFF) as u32).is_some_and(|r| r as u64 + 8 <= mapped.size() as u64);
                     if !fits {
                         return Err(PeError::RelocOutOfImage { rva });
                     }
@@ -65,7 +66,7 @@ pub fn reloc_sites(mapped: &[u8], image: &Image) -> Result<Vec<u32>, PeError> {
 /// by field in order; `None` if a field is cut short. The caller checked
 /// that the directory holds the whole header, so `block + offset` cannot
 /// overflow.
-fn block_header(mapped: &[u8], block: u32) -> Option<ImageBaseRelocation> {
+fn block_header(mapped: &(impl ImageBytes + ?Sized), block: u32) -> Option<ImageBaseRelocation> {
     let at = |offset: usize| block + offset as u32;
     Some(ImageBaseRelocation {
         virtual_address: u32_at(mapped, at(offset_of!(ImageBaseRelocation, virtual_address)))?,

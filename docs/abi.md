@@ -916,7 +916,8 @@ layouts and the matching rules are D165's; D168 fixes the rest.
 ## Guest DLL preferred bases
 
 All guest DLLs are relocatable; these are only preferences. They are set in
-each DLL's `build.rs`.
+each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
+`SectionAlignment`, so the loader can map the sections from the file (D1064).
 
 | DLL | preferred base |
 |---|---|

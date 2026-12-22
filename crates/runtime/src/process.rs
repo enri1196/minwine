@@ -138,26 +138,30 @@ pub fn image_page_protections(image: &Image) -> Vec<Protect> {
         .collect()
 }
 
+/// Reserve an image's address range at its preferred base; `None` when that
+/// is not free, or no base an image can have.
+pub fn reserve_preferred<H: Host>(vm: &mut Vm<H>, image: &Image) -> Result<Option<u64>, RunError> {
+    if !image.preferred_base.is_multiple_of(ALLOCATION_GRANULARITY) {
+        return Ok(None);
+    }
+    match vm.reserve(Some(image.preferred_base), image.size_of_image as u64, MemType::Image, Protect::ReadOnly) {
+        Ok(b) => Ok(Some(b)),
+        Err(VmError::Conflict { .. } | VmError::OutOfRange { .. }) => Ok(None),
+        Err(e) => Err(RunError::Vm { what: "image", err: e }),
+    }
+}
+
 /// Reserve an image's address range: at its preferred base if that is
 /// free, otherwise anywhere, with relocations applied to `mapped`. Returns
 /// the base.
 pub fn reserve_image<H: Host>(vm: &mut Vm<H>, image: &Image, mapped: &mut [u8]) -> Result<u64, RunError> {
-    let size = image.size_of_image as u64;
-    let at_preferred = if image.preferred_base.is_multiple_of(ALLOCATION_GRANULARITY) {
-        match vm.reserve(Some(image.preferred_base), size, MemType::Image, Protect::ReadOnly) {
-            Ok(b) => Some(b),
-            Err(VmError::Conflict { .. } | VmError::OutOfRange { .. }) => None,
-            Err(e) => return Err(RunError::Vm { what: "image", err: e }),
-        }
-    } else {
-        None
-    };
-    let base = match at_preferred {
+    let base = match reserve_preferred(vm, image)? {
         Some(b) => b,
         None => {
             if image.relocs_stripped {
                 return Err(LoadError::Pe(PeError::RelocsStripped).into());
             }
+            let size = image.size_of_image as u64;
             let b = vm.reserve(None, size, MemType::Image, Protect::ReadOnly).map_err(vm_err("image"))?;
             if let Err(e) = pe::relocate(mapped, image, b) {
                 let _ = vm.release(b);

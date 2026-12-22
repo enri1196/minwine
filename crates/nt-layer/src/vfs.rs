@@ -266,6 +266,9 @@ pub struct Opened {
     pub information: u64,
     /// With [`OpenMode::keep_name`], unless it is a root.
     pub host: Option<HostName>,
+    /// A file of the `--system32` overlay itself, opened to read: minwine's
+    /// own, which no open through this layer changes (D928).
+    pub overlay: bool,
 }
 
 /// A directory [`Vfs::walk_dir`] reached: one of the Vfs's own bases,
@@ -706,7 +709,7 @@ impl Vfs {
             }
             let file = self.walk(*root, components)?;
             let meta = metadata(&file)?;
-            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host: None });
+            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host: None, overlay: false });
         };
         let mut parent_dir = self.walk_dir(*root, parents)?;
         // The probe below, tried first with the exact name: when it opens,
@@ -769,7 +772,7 @@ impl Vfs {
                 let host = keep(parent, name);
                 let file = File::from(fd);
                 let meta = metadata(&file)?;
-                return Ok(Opened { file, meta, is_dir: true, information: FILE_CREATED, host });
+                return Ok(Opened { file, meta, is_dir: true, information: FILE_CREATED, host, overlay: false });
             }
             let flags = O_CREAT | O_EXCL | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
             let fd = sys::fs::open_at(parent.as_fd(), name, flags, 0o666)
@@ -777,7 +780,7 @@ impl Vfs {
             let host = keep(parent, name);
             let file = File::from(fd);
             let meta = metadata(&file)?;
-            return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
+            return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host, overlay: false });
         };
 
         if mode.disposition == FILE_CREATE {
@@ -801,7 +804,7 @@ impl Vfs {
                         return Err(NtStatus::ACCESS_DENIED);
                     }
                     let host = keep(parent, &host_name);
-                    return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
+                    return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host, overlay: false });
                 }
                 // A directory link whose target is a file (D833; run
                 // 48995863837 `symlink-file-with-directory-flag
@@ -829,7 +832,7 @@ impl Vfs {
             let host = keep(parent, &host_name);
             let file = File::from(fd);
             let meta = metadata(&file)?;
-            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host });
+            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host, overlay: false });
         }
         if !kind.is_file() {
             return Err(NtStatus::ACCESS_DENIED);
@@ -847,7 +850,9 @@ impl Vfs {
         // nothing (`truncates` makes `access` writable).
         if access == O_RDONLY {
             let host = keep(parent, &host_name);
-            return Ok(Opened { file: probe, meta: probe_meta, is_dir: false, information: FILE_OPENED, host });
+            let overlay = matches!((&parent_dir, &self.system32), (Dir::Base(d), Some(s)) if std::ptr::eq(*d, s));
+            let information = FILE_OPENED;
+            return Ok(Opened { file: probe, meta: probe_meta, is_dir: false, information, host, overlay });
         }
         drop(probe);
         // The NT layer checks sharing before applying the truncation.
@@ -866,7 +871,7 @@ impl Vfs {
             _ => FILE_OPENED,
         };
         let host = keep(parent, &host_name);
-        Ok(Opened { file, meta, is_dir: false, information, host })
+        Ok(Opened { file, meta, is_dir: false, information, host, overlay: false })
     }
 
     /// Copy the overlay's regular file `from_name` (in `from`) into the
@@ -1128,7 +1133,7 @@ impl Vfs {
             .then(|| parent.try_clone().ok().map(|p| HostName { parent: p, name: name.clone() }))
             .flatten();
         let information = nt_types::file::created::FILE_OPENED;
-        Ok(Some(Opened { file, meta, is_dir: link.directory, information, host }))
+        Ok(Some(Opened { file, meta, is_dir: link.directory, information, host, overlay: false }))
     }
 
     /// The directory and host name of `path` (a [`NtPath::File`] below a
@@ -1319,6 +1324,9 @@ mod tests {
         // The overlay wins for its names; the prefix answers for the rest.
         assert_eq!(content(vfs.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap()), "overlay");
         assert_eq!(content(vfs.open(&sys("MFC140U.DLL"), &mode(FILE_OPEN)).unwrap()), "mfc");
+        // Only the overlay's own files are marked as minwine's (D1064).
+        assert!(vfs.open(&sys("KERNEL32.dll"), &mode(FILE_OPEN)).unwrap().overlay);
+        assert!(!vfs.open(&sys("mfc140u.dll"), &mode(FILE_OPEN)).unwrap().overlay);
         assert_eq!(content(vfs.open(&sys("mfc140u.dll"), &mode(FILE_OPEN_IF)).unwrap()), "mfc");
         assert_eq!(vfs.open(&sys("mfc140u.dll"), &mode(FILE_CREATE)).unwrap_err(), NtStatus::OBJECT_NAME_COLLISION);
         assert_eq!(vfs.stat(&sys("mfc140u.dll")).unwrap().len(), 3);
@@ -1348,6 +1356,7 @@ mod tests {
         // Without an overlay, C:\Windows\System32 is the prefix's own.
         let plain = Vfs::new(&Roots { drive_c: &d.join("c"), system32: None, work: None }).unwrap();
         assert_eq!(content(plain.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap()), "prefix");
+        assert!(!plain.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap().overlay);
         let mut none = Vec::new();
         plain.add_prefix_system32(&dir, &mut none).unwrap();
         assert!(none.is_empty());
@@ -1402,6 +1411,7 @@ mod tests {
         // A second change opens the prefix's copy (either spelling).
         let o = vfs.open(&sys("msvcp140_2.dll"), &mode(FILE_OPEN, true, true, false)).unwrap();
         assert_eq!(content(&o), "microsoft");
+        assert!(!o.overlay, "the prefix's copy");
 
         // A write open in place copies the overlay's bytes first.
         let o = vfs.open(&sys("edit.dll"), &mode(FILE_OPEN, true, true, false)).unwrap();

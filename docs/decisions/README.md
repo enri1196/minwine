@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1023 entries: 1010 active, 13 superseded.
+1024 entries: 1011 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -843,7 +843,7 @@ is in `claude.md`, section "Decisions".
 | D828 | M9 Task 47: API scope, status and the M9 ledger reconciled; the ledger generated and checked by api-status (amends D224, D245, D246, D738, D798) | active | M9 | — | — | [D828-m9-task-47-api-scope-status-and-the-m9-ledger-reconciled-the-ledger-generated-and-checked-by-api-status-amends-d224-d245-d246-d738-d798.md](D828-m9-task-47-api-scope-status-and-the-m9-ledger-reconciled-the-ledger-generated-and-checked-by-api-status-amends-d224-d245-d246-d738-d798.md) |
 | D829 | Fixed-point maths fast paths for log, pow, exp2, trig and inverse trig; God of War (2018) gameplay ahead of Proton (amends D99, D827) | active | M11 | D830 | — | [D829-fixed-point-maths-fast-paths-for-log-pow-exp2-trig-and-inverse-trig-god-of-war-2018-gameplay-ahead-of-proton-amends-d99-d827.md](D829-fixed-point-maths-fast-paths-for-log-pow-exp2-trig-and-inverse-trig-god-of-war-2018-gameplay-ahead-of-proton-amends-d99-d827.md) |
 | D830 | Device-level Vulkan commands call the driver directly, and a 64-bit first tier for binary64 maths (amends D99, D754, D761, D827, D829) | active | M11 | — | — | [D830-device-level-vulkan-commands-call-the-driver-directly-and-a-64-bit-first-tier-for-binary64-maths-amends-d99-d754-d761-d827-d829.md](D830-device-level-vulkan-commands-call-the-driver-directly-and-a-64-bit-first-tier-for-binary64-maths-amends-d99-d754-d761-d827-d829.md) |
-| D831 | Image files have no 256 MiB read limit: the loader reads up to 4 GiB of an image, and SizeOfImage stays at 2 GiB | active | M11 | D840 | — | [D831-image-files-have-no-256-mib-read-limit-the-loader-reads-up-to-4-gib-of-an-image-and-sizeofimage-stays-at-2-gib.md](D831-image-files-have-no-256-mib-read-limit-the-loader-reads-up-to-4-gib-of-an-image-and-sizeofimage-stays-at-2-gib.md) |
+| D831 | Image files have no 256 MiB read limit: the loader reads up to 4 GiB of an image, and SizeOfImage stays at 2 GiB | active | M11 | D840, D1064 | — | [D831-image-files-have-no-256-mib-read-limit-the-loader-reads-up-to-4-gib-of-an-image-and-sizeofimage-stays-at-2-gib.md](D831-image-files-have-no-256-mib-read-limit-the-loader-reads-up-to-4-gib-of-an-image-and-sizeofimage-stays-at-2-gib.md) |
 | D832 | Processor records, process lists, performance counts and kernel32's registry entries for the three games (amends D738) | active | M11 | — | — | [D832-processor-records-process-lists-performance-counts-and-kernel32-registry-entries-for-the-three-games-amends-d738.md](D832-processor-records-process-lists-performance-counts-and-kernel32-registry-entries-for-the-three-games-amends-d738.md) |
 | D833 | ReOpenFile and symbolic links: marked host symlinks as reparse points, and a token without the symlink privilege (amends D282, D302) | active | M11 | — | — | [D833-reopenfile-and-symbolic-links-marked-host-symlinks-as-reparse-points-and-a-token-without-the-symlink-privilege-amends-d282-d302.md](D833-reopenfile-and-symbolic-links-marked-host-symlinks-as-reparse-points-and-a-token-without-the-symlink-privilege-amends-d282-d302.md) |
 | D834 | GetFileVersionInfo reads only the headers and the resource section, so files of any size answer, and a missing resource directory is ERROR_RESOURCE_TYPE_NOT_FOUND (amends D197) | active | M11 | — | — | [D834-getfileversioninfo-reads-only-the-headers-and-the-resource-section-so-files-of-any-size-answer-and-a-missing-resource-directory-is-error-resource-type-not-found-amends-d197.md](D834-getfileversioninfo-reads-only-the-headers-and-the-resource-section-so-files-of-any-size-answer-and-a-missing-resource-directory-is-error-resource-type-not-found-amends-d197.md) |
@@ -1048,5 +1048,6 @@ is in `claude.md`, section "Decisions".
 | D1061 | M11: an unchanged CA bundle is imported once per prefix (amends D863) | active | M11 | — | — | [D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md](D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md) |
 | D1062 | M11: display devices read at the first use that needs them (amends D845, D846, D848, D856) | active | M11 | — | — | [D1062-m11-display-devices-read-at-the-first-use-that-needs-them-amends-d845-d846-d848-d856.md](D1062-m11-display-devices-read-at-the-first-use-that-needs-them-amends-d845-d846-d848-d856.md) |
 | D1063 | A blit between DIB sections copies once | active | M11 | — | — | [D1063-a-blit-between-dib-sections-copies-once.md](D1063-a-blit-between-dib-sections-copies-once.md) |
+| D1064 | minwine's own DLLs are mapped from their files | active | M11 | — | — | [D1064-minwines-own-dlls-are-mapped-from-their-files.md](D1064-minwines-own-dlls-are-mapped-from-their-files.md) |
 
 <!-- index:end -->

@@ -21,6 +21,25 @@ pub fn write(path: &Path, contents: &str) -> Result<()> {
     std::fs::write(path, contents).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Put a new file at `dst`: `make` writes it beside `dst`, and a rename puts
+/// it in place. A running minwine maps the System32 files it loaded (D1064):
+/// the file it has must not change under it.
+pub fn replace_file(dst: &Path, make: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<()> {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(dst.file_name().ok_or_else(|| format!("{}: no file name", dst.display()))?);
+    name.push(".new");
+    let new = dst.with_file_name(name);
+    make(&new).and_then(|()| std::fs::rename(&new, dst)).map_err(|e| {
+        let _ = std::fs::remove_file(&new);
+        format!("{}: {e}", dst.display())
+    })
+}
+
+/// Copy `src` to `dst` as a new file ([`replace_file`]).
+pub fn copy_new(src: &Path, dst: &Path) -> Result<()> {
+    replace_file(dst, |new| std::fs::copy(src, new).map(|_| ())).map_err(|e| format!("{}: {e}", src.display()))
+}
+
 /// Run a command, inheriting stdio; fail on a non-zero exit.
 pub fn run(cmd: &mut Command) -> Result<()> {
     let desc = format!("{cmd:?}");
@@ -105,6 +124,27 @@ mod tests {
         assert!(glob("Rtl?nicode*", "RtlUnicodeStringToAnsiString"));
         assert!(glob("NtClose|ZwClose", "ZwClose"));
         assert!(!glob("NtClose|ZwClose", "NtCloseObjectAuditAlarm"));
+    }
+
+    #[test]
+    fn a_replaced_file_is_a_new_file() {
+        use std::io::Read as _;
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = std::env::temp_dir().join(format!("minwine-xtask-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dst) = (dir.join("src"), dir.join("a.dll"));
+        std::fs::write(&src, "new").unwrap();
+        std::fs::write(&dst, "old").unwrap();
+        let mut held = std::fs::File::open(&dst).unwrap();
+        copy_new(&src, &dst).unwrap();
+        assert_ne!(held.metadata().unwrap().ino(), std::fs::metadata(&dst).unwrap().ino());
+        let mut old = String::new();
+        held.read_to_string(&mut old).unwrap();
+        assert_eq!((old.as_str(), read(&dst).unwrap().as_str()), ("old", "new"));
+        assert!(copy_new(&dir.join("none"), &dst).is_err());
+        let left = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, 2, "no temporary file stays");
     }
 
     #[test]

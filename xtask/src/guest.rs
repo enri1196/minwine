@@ -211,7 +211,7 @@ pub fn build_dlls_into(
                 None => installed_name(&ws, &p),
             };
             let dst = sys32.join(&name);
-            std::fs::copy(&p, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+            util::copy_new(&p, &dst)?;
             written.push(name.to_string_lossy().into_owned());
         }
     }
@@ -221,7 +221,7 @@ pub fn build_dlls_into(
     // or a package carries them as one set.
     for exe in GUEST_EXES {
         let (src, dst) = (out_dir.join(exe), sys32.join(exe));
-        std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+        util::copy_new(&src, &dst)?;
         written.push((*exe).to_string());
     }
     let absent = write_absent_dlls(&sys32)?;
@@ -474,7 +474,7 @@ fn write_absent_dlls(sys32: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for name in loader::thunks::absent_dlls() {
         let dst = sys32.join(name);
-        std::fs::write(&dst, pe::absent_dll_image(name)).map_err(|e| format!("{}: {e}", dst.display()))?;
+        util::replace_file(&dst, |new| std::fs::write(new, pe::absent_dll_image(name)))?;
         names.push(name.to_string());
     }
     Ok(names)

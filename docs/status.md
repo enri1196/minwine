@@ -1073,6 +1073,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   shows, `SizeOfImage` 0x7FFFF000 and above is `STATUS_INVALID_IMAGE_FORMAT`
   (193), and an image file of 4 GiB or more is
   `STATUS_INVALID_FILE_FOR_SECTION` (193), neither read.
+- minwine's own DLLs mapped from their files (M11, D1064): the DLLs of the
+  `--system32` overlay go in copy-on-write, and only the pages the loader
+  changes are copied. A process start takes about a third less time.
 - `ReOpenFile` and symbolic links (M11, D833), from native run 48995863837:
   a reopen through the handle with Windows' sharing and error answers;
   `CreateSymbolicLinkW`/`A` make `IO_REPARSE_TAG_SYMLINK` links (marked

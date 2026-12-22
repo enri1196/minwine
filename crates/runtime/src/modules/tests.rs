@@ -7,6 +7,7 @@ use nt_types::abi::UnicodeString;
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
+use crate::image::tests::{fixture, loader_file, page_aligned, u32_at};
 use crate::testing::MockHost;
 use crate::vm::{MemType, State};
 
@@ -17,13 +18,16 @@ struct Env {
     reads: Vec<String>,
     logs: Vec<String>,
     misses: Vec<String>,
+    /// Give every file as an open file of the `--system32` overlay (D1064).
+    overlay: bool,
 }
 
 impl ModuleEnv for Env {
     type H = MockHost;
-    fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
+    fn open_image(&mut self, nt_path: &str) -> Result<ImageFile, NtStatus> {
         self.reads.push(nt_path.to_string());
-        self.files.get(nt_path).cloned().ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
+        let bytes = self.files.get(nt_path).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        Ok(if self.overlay { loader_file(bytes, true) } else { ImageFile::Bytes(bytes.clone()) })
     }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<MockHost>) -> R) -> R {
         f(&mut self.vm)
@@ -75,15 +79,6 @@ impl Env {
     }
 }
 
-fn fixture(name: &str) -> Vec<u8> {
-    let path = format!("{}/../../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
-fn u32_at(b: &[u8], o: usize) -> usize {
-    u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize
-}
-
 /// min.exe with IMAGE_FILE_DLL set: a DLL with no imports or exports.
 fn plain_dll() -> Vec<u8> {
     let mut b = fixture("min.exe");
@@ -118,6 +113,7 @@ fn env() -> Env {
         reads: Vec::new(),
         logs: Vec::new(),
         misses: Vec::new(),
+        overlay: false,
     };
     e.sys("fixdll.dll", fixture("fixdll.dll"));
     e.sys("ntdll.dll", plain_dll());
@@ -908,4 +904,49 @@ fn the_altered_search_path_finds_dependencies_in_the_dlls_directory() {
     let l = m.load_dynamic(&mut e, &req, Search::from_flags(0x8)).unwrap();
     assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\work\plug\fixdll.dll");
     assert_eq!(m.get("p.dll").unwrap().base, l.base);
+}
+
+/// D1064: a DLL mapped from its file is, byte for byte and page for page,
+/// the one laid out in a buffer: headers, code, bound imports, relocated or
+/// not.
+#[test]
+fn a_mapped_dll_is_the_copied_one() {
+    // `taken`: something lies at the importing DLL's preferred base.
+    let load = |overlay: bool, taken: bool| {
+        let (mut e, mut m) = (env(), modules());
+        e.overlay = overlay;
+        e.sys("fixdll.dll", page_aligned(&fixture("fixdll.dll")));
+        e.sys("kernel32.dll", page_aligned(&plain_dll()));
+        e.sys("kernelbase.dll", page_aligned(&plain_dll()));
+        let importer = page_aligned(&dll_importing_fixdll());
+        let preferred = pe::parse(&importer).unwrap().preferred_base;
+        if taken {
+            e.vm.reserve(Some(preferred), 0x1000, MemType::Private, Protect::ReadWrite).unwrap();
+        }
+        e.app("p.dll", importer);
+        let base = m.load_dll(&mut e, "p.dll", "").unwrap();
+        assert_eq!(base != preferred, taken);
+        let mut out = Vec::new();
+        for name in ["p.dll", "fixdll.dll", "kernelbase.dll"] {
+            let Some(l) = m.get(name) else { continue };
+            let (base, end) = (l.base, l.base + l.size);
+            let mut at = base;
+            while at < end {
+                let q = e.vm.query(at).unwrap();
+                out.push((name, q, e.vm.host().prot(at), e.vm.host().peek(at, q.region_size as usize)));
+                at += q.region_size;
+            }
+        }
+        (out, e.vm.host().views.len())
+    };
+    for taken in [false, true] {
+        let (copied, none) = load(false, taken);
+        let (mapped, views) = load(true, taken);
+        assert_eq!(none, 0);
+        assert!(views > 4, "mapped from the files");
+        assert_eq!(copied.len(), mapped.len());
+        for (c, m) in copied.iter().zip(&mapped) {
+            assert!(c == m, "{} at {:#x}", c.0, c.1.base);
+        }
+    }
 }

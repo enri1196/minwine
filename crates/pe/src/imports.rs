@@ -6,7 +6,8 @@
 //! table is absent the IAT itself is read, as Windows does. The delay-load
 //! directory is a different structure and is not read here.
 
-use crate::{Image, PeError, Symbol, name_at, u32_at, u64_at};
+use crate::bytes::{name_at, u32_at, u64_at};
+use crate::{Image, ImageBytes, PeError, Symbol};
 
 /// `IMAGE_IMPORT_DESCRIPTOR`.
 const DESCRIPTOR_SIZE: u32 = 20;
@@ -32,7 +33,7 @@ pub struct Import {
 }
 
 /// Parse the import directory of a mapped image.
-pub fn imports(mapped: &[u8], image: &Image) -> Result<Vec<ImportDll>, PeError> {
+pub fn imports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Vec<ImportDll>, PeError> {
     let Some(dir) = image.dirs.import else { return Ok(Vec::new()) };
     let bad = |reason| PeError::BadImportDirectory { reason };
     let mut out = Vec::new();
@@ -64,7 +65,7 @@ pub fn imports(mapped: &[u8], image: &Image) -> Result<Vec<ImportDll>, PeError> 
                 return Err(bad("too many imports from one DLL"));
             }
             let slot_rva = at(iat)?;
-            if slot_rva as u64 + 8 > mapped.len() as u64 {
+            if slot_rva as u64 + 8 > mapped.size() as u64 {
                 return Err(bad("IAT slot outside the image"));
             }
             let symbol = if thunk & ORDINAL_FLAG != 0 {

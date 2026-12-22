@@ -7,7 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Image, PeError, Symbol, name_at, u16_at, u32_at};
+use crate::bytes::{name_at, u16_at, u32_at};
+use crate::{Image, ImageBytes, PeError, Symbol};
 
 /// `IMAGE_EXPORT_DIRECTORY`.
 const DIR_SIZE: u32 = 40;
@@ -95,7 +96,7 @@ fn parse_forwarder(s: &str) -> Option<Forwarder> {
 }
 
 /// Parse the export directory of a mapped image. `Ok(None)` if it has none.
-pub fn exports(mapped: &[u8], image: &Image) -> Result<Option<Exports>, PeError> {
+pub fn exports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Option<Exports>, PeError> {
     let Some(dir) = image.dirs.export else { return Ok(None) };
     let bad = |reason| PeError::BadExportDirectory { reason };
     if dir.size < DIR_SIZE {
@@ -112,7 +113,7 @@ pub fn exports(mapped: &[u8], image: &Image) -> Result<Option<Exports>, PeError>
     if n_funcs > 0 && base + n_funcs - 1 > u16::MAX as u32 {
         return Err(bad("ordinals above 65535"));
     }
-    let table_fits = |rva: u32, len: u32, width: u32| rva as u64 + len as u64 * width as u64 <= mapped.len() as u64;
+    let table_fits = |rva: u32, len: u32, width: u32| rva as u64 + len as u64 * width as u64 <= mapped.size() as u64;
     if !table_fits(funcs_rva, n_funcs, 4) || !table_fits(names_rva, n_names, 4) || !table_fits(ords_rva, n_names, 2) {
         return Err(bad("table outside the image"));
     }
@@ -130,7 +131,7 @@ pub fn exports(mapped: &[u8], image: &Image) -> Result<Option<Exports>, PeError>
                 let s = name_at(mapped, rva)?;
                 Some(ExportTarget::Forward(parse_forwarder(&s).ok_or(PeError::BadForwarder { ordinal })?))
             }
-            rva if rva as usize >= mapped.len() => return Err(PeError::ExportOutOfImage { ordinal }),
+            rva if rva as usize >= mapped.size() => return Err(PeError::ExportOutOfImage { ordinal }),
             rva => Some(ExportTarget::Rva(rva)),
         });
     }

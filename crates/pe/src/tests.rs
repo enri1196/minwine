@@ -888,3 +888,63 @@ fn an_absent_dll_image_is_a_dll_with_nothing_in_it() {
     }
     assert_eq!(absent_dll_image("a.dll"), absent_dll_image("a.dll"), "the same bytes every time");
 }
+
+/// D1064: an image read from its file holds the bytes [`map`] lays out,
+/// wherever a reader starts, also across the chunks.
+#[test]
+fn an_image_read_from_its_file_is_the_mapped_one() {
+    let mut b = Builder::default();
+    b.sections[0].vsize = 0x9100;
+    b.sections[0].data = (0..0x9100u32).map(|i| (i * 7 % 251) as u8).collect();
+    b.sections[1].rva = 0xB000;
+    b.sections[1].data = vec![0xD7; 0x1234];
+    for fa in [0x200, 0x1000] {
+        b.file_alignment = fa;
+        b.size_of_headers = fa.max(0x400);
+        let bytes = b.build();
+        let img = parse(&bytes).unwrap();
+        let whole = map(&bytes, &img);
+        let read = |at: usize, buf: &mut [u8]| {
+            buf.copy_from_slice(&bytes[at..at + buf.len()]);
+            true
+        };
+        let mut f = FileBytes::new(&img, bytes.len(), read);
+        assert_eq!((f.size(), whole.size()), (whole.len(), whole.len()));
+        for (rva, len) in [(0, 0x40), (0x3FFE, 9), (0x3FF0, 0x5000), (0, whole.len()), (whole.len() - 1, 1)] {
+            assert_eq!(bytes_at(&f, rva as u32, len).unwrap(), whole[rva..rva + len], "{rva:#x}+{len:#x}");
+        }
+        for bad in [(whole.len() as u32, 1), (0, whole.len() + 1), (u32::MAX, 8), (4, usize::MAX)] {
+            assert_eq!((bytes_at(&f, bad.0, bad.1), bytes_at(&whole, bad.0, bad.1)), (None, None), "{bad:?}");
+        }
+        assert!(f.intact());
+        // A change is seen by the readers, in the file it is not made.
+        assert!(f.write(0x3FFD, &[1, 2, 3, 4, 5, 6, 7]));
+        assert_eq!(bytes_at(&f, 0x3FFC, 9).unwrap()[1..8], [1, 2, 3, 4, 5, 6, 7]);
+        assert!(!f.write(whole.len() - 1, &[1, 2]));
+    }
+}
+
+/// D1064: a read that fails gives zeros and is not forgotten.
+#[test]
+fn a_failed_read_of_the_file_is_remembered() {
+    let bytes = Builder::default().build();
+    let img = parse(&bytes).unwrap();
+    let f = FileBytes::new(&img, bytes.len(), |_: usize, _: &mut [u8]| false);
+    assert!(f.intact());
+    assert_eq!(bytes_at(&f, 0, 2).unwrap(), [0, 0]);
+    assert!(!f.intact());
+}
+
+/// D1064: the first bytes of a file give the image the whole file gives,
+/// or an error.
+#[test]
+fn the_start_of_a_file_is_enough_for_its_headers() {
+    let bytes = Builder::default().build();
+    let whole = describe(&parse(&bytes).unwrap());
+    assert_eq!(describe(&parse_start(&bytes[..0x400], bytes.len()).unwrap()), whole);
+    for n in 0..SECTION_TABLE + 80 {
+        assert!(parse_start(&bytes[..n], bytes.len()).is_err(), "{n:#x} bytes");
+    }
+    // The file's length still counts.
+    assert!(parse_start(&bytes[..0x400], bytes.len() - 1).is_err());
+}

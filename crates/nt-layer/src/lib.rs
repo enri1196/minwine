@@ -2269,6 +2269,7 @@ impl NtLayer {
                     | opt::FILE_DELETE_ON_CLOSE;
                 let io = self.io_locks.for_key((meta.dev(), meta.ino()));
                 let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                object.overlay = opened.overlay;
                 object.opened_access = access;
                 object.share_access = cf.share_access;
                 object.io = io;

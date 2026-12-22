@@ -53,6 +53,7 @@ mod ctrl;
 pub mod dispatch;
 pub mod extension;
 pub mod identity;
+mod image;
 pub mod image_section;
 pub mod io;
 pub mod launch;
@@ -211,6 +212,14 @@ impl Host for LinuxHost {
         shared: bool,
     ) -> Result<(), HostError> {
         source.map_into_guest(addr, len, host_prot(prot), offset, shared).map_err(view_os)
+    }
+
+    fn map_over(&mut self, source: &Self::Source, pieces: &[(u64, u64, u64, Protect)]) -> Result<(), HostError> {
+        let pieces: Vec<sys::mm::FilePiece> = pieces
+            .iter()
+            .map(|&(addr, len, offset, p)| sys::mm::FilePiece { addr, len, offset, prot: host_prot(p) })
+            .collect();
+        source.map_over(&pieces).map_err(view_os)
     }
 
     fn sync_view(source: &Self::Source, offset: u64, len: u64) -> Result<(), HostError> {

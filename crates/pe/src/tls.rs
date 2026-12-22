@@ -9,7 +9,8 @@ use core::mem::{offset_of, size_of};
 
 use pe_core::image::ImageTlsDirectory64;
 
-use crate::{Image, PeError, u32_at, u64_at};
+use crate::bytes::{u32_at, u64_at};
+use crate::{Image, ImageBytes, PeError};
 
 /// `IMAGE_TLS_DIRECTORY64`'s size.
 const DIR_SIZE: u32 = size_of::<ImageTlsDirectory64>() as u32;
@@ -38,7 +39,7 @@ pub struct Tls {
 
 /// Parse the TLS directory of a mapped image whose pointers are relative to
 /// `base`. `Ok(None)` if the image has none.
-pub fn tls(mapped: &[u8], image: &Image, base: u64) -> Result<Option<Tls>, PeError> {
+pub fn tls(mapped: &(impl ImageBytes + ?Sized), image: &Image, base: u64) -> Result<Option<Tls>, PeError> {
     let Some(dir) = image.dirs.tls else { return Ok(None) };
     let bad = |reason| PeError::BadTlsDirectory { reason };
     if dir.size < DIR_SIZE {
@@ -52,7 +53,7 @@ pub fn tls(mapped: &[u8], image: &Image, base: u64) -> Result<Option<Tls>, PeErr
     // VA -> RVA, requiring `len` bytes from there to be inside the image.
     let rva = |va: u64, len: u64| -> Option<u32> {
         let r = va.checked_sub(base)?;
-        (r.checked_add(len)? <= mapped.len() as u64).then_some(r as u32)
+        (r.checked_add(len)? <= mapped.size() as u64).then_some(r as u32)
     };
 
     let (template_rva, template_size) = if start == 0 && end == 0 {
@@ -73,7 +74,7 @@ pub fn tls(mapped: &[u8], image: &Image, base: u64) -> Result<Option<Tls>, PeErr
 
 /// The `IMAGE_TLS_DIRECTORY64` at `rva` of the mapped image, read field by
 /// field in order; `None` if a field is cut short.
-fn directory(mapped: &[u8], rva: u32) -> Option<ImageTlsDirectory64> {
+fn directory(mapped: &(impl ImageBytes + ?Sized), rva: u32) -> Option<ImageTlsDirectory64> {
     // `parse` checked that the directory lies inside the image, so
     // `rva + offset` cannot overflow.
     let at = |offset: usize| rva + offset as u32;
