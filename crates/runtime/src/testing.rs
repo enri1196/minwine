@@ -143,6 +143,16 @@ impl Host for MockHost {
         Ok(())
     }
 
+    fn conflict_end(&self, addr: u64, len: u64) -> Option<u64> {
+        let end = addr.saturating_add(len);
+        let occ = self.occupied.iter().filter(|r| r.start < end && addr < r.end).map(|r| r.end).max();
+        let page = self.pages.range(addr..end).next_back().map(|(&p, _)| p + PAGE_SIZE);
+        match (occ, page) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
     fn protect(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
         for p in Self::each_page(addr, len) {
             self.page(p)?;

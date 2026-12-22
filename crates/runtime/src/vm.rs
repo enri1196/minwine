@@ -249,6 +249,15 @@ pub trait Host: Send + 'static {
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
 
+    /// Highest end address of any host mapping intersecting
+    /// `addr..addr + len`, if known. Used when placement gets
+    /// [`HostError::Occupied`] so large allocations jump past the
+    /// conflicting host mapping in one step instead of stepping one granule
+    /// at a time.
+    fn conflict_end(&self, _addr: u64, _len: u64) -> Option<u64> {
+        None
+    }
+
     /// Map `len` bytes of `source` from `offset` at exactly `addr` with
     /// `prot`, shared or copy-on-write, without replacing anything
     /// (`MAP_FIXED_NOREPLACE`). Released with [`Host::release`].
@@ -550,7 +559,7 @@ impl<H: Host> Vm<H> {
     /// The lowest free, granule-aligned base at or above `from` with room
     /// for `size` bytes.
     fn find_free(&self, from: u64, size: u64) -> Option<u64> {
-        let mut cursor = from.max(self.start).next_multiple_of(ALLOCATION_GRANULARITY);
+        let mut cursor = from.max(self.start).checked_next_multiple_of(ALLOCATION_GRANULARITY)?;
         for r in self.regions.values() {
             if r.granule_end() <= cursor {
                 continue;
@@ -561,6 +570,18 @@ impl<H: Host> Vm<H> {
             cursor = r.granule_end();
         }
         (cursor.checked_add(size)? <= self.end).then_some(cursor)
+    }
+
+    /// The next search start after `base..base + size` failed with
+    /// [`HostError::Occupied`]: advances at least `step` and past the end
+    /// of any conflicting host mapping in `base..base + size`. No valid
+    /// `size`-byte placement can begin before that end without still
+    /// intersecting the same mapping.
+    fn next_after_conflict(&self, base: u64, size: u64, step: u64) -> Option<u64> {
+        let min_next = base.checked_add(step)?;
+        let len = base.saturating_add(size) - base;
+        let conflict = self.host.conflict_end(base, len).unwrap_or(min_next);
+        Some(conflict.max(min_next))
     }
 
     /// Reserve `size` bytes, at `addr` (rounded down to 64 KiB, as
@@ -659,9 +680,12 @@ impl<H: Host> Vm<H> {
                             self.insert(base, size, kind, alloc_protect, commit, watch);
                             return Ok(base);
                         }
-                        // Something of the host's is there: try the next
-                        // granule.
-                        Err(HostError::Occupied) => from = base + ALLOCATION_GRANULARITY,
+                        // Something of the host's is there: jump past it.
+                        Err(HostError::Occupied) => {
+                            from = self
+                                .next_after_conflict(base, size, ALLOCATION_GRANULARITY)
+                                .ok_or(VmError::NoMemory { size })?;
+                        }
                         Err(e) => return Err(e.into()),
                     }
                 }
@@ -710,7 +734,9 @@ impl<H: Host> Vm<H> {
                     self.insert(base, size, MemType::Private, protect.to_win32(), commit, false);
                     return Ok(base);
                 }
-                Err(HostError::Occupied) => from = base + align,
+                Err(HostError::Occupied) => {
+                    from = self.next_after_conflict(base, size, align).ok_or(VmError::NoMemory { size })?;
+                }
                 Err(e) => return Err(e.into()),
             }
         }
@@ -809,7 +835,11 @@ impl<H: Host> Vm<H> {
             let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
             match map(self, base) {
                 Ok(()) => return Ok(base),
-                Err(HostError::Occupied) => from = base + ALLOCATION_GRANULARITY,
+                Err(HostError::Occupied) => {
+                    from = self
+                        .next_after_conflict(base, size, ALLOCATION_GRANULARITY)
+                        .ok_or(VmError::NoMemory { size })?;
+                }
                 Err(HostError::Denied) => return Err(VmError::AccessDenied { addr: base }),
                 Err(e) => return Err(e.into()),
             }
