@@ -1,0 +1,7 @@
+# cargo xtask m9-check --profile nested-wayland --start-compositor m9_dpi gdi_display m9_platform_video m11_gdi_vulkan_handover, on 26048c5e plus the D1035 port (worktree dirty), cosmic-comp 1.12.0 nested (exit 0).
+gdi_display: pass (local)
+m11_gdi_vulkan_handover: pass (local)
+m9_dpi: pass (local)
+m9_platform_video: pass (local)
+m9-check nested-wayland: pass (results in target/m9/task-05/check/nested-wayland/results.json)
+exit=0
