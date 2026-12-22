@@ -291,6 +291,11 @@ pub struct LoadedModule {
     /// Initialization in progress: a `DllMain` that loads its own DLL gets
     /// the handle, not a second call.
     pub initializing: bool,
+    /// [`Modules::release`] gave it up; [`Modules::finish_unload`] follows
+    /// (D1078).
+    unloading: bool,
+    /// Its `DLL_PROCESS_DETACH` has begun: it gets no other (D1078).
+    detached: bool,
     /// `LdrDisableThreadCalloutsForDll` (M6 skips its thread notifications).
     pub thread_calls: bool,
     /// The exception directory (`.pdata`): RVA and size in bytes (M7).
@@ -977,6 +982,8 @@ impl Modules {
             pinned: self.pin_new || is_exe,
             attached: false,
             initializing: false,
+            unloading: false,
+            detached: false,
             thread_calls: true,
             exception: (0, 0),
             slot,
@@ -1387,6 +1394,14 @@ impl Modules {
         steps
     }
 
+    /// The detach of the module at `base` is starting. False if it began
+    /// before: a detach that ends the process leaves its module in the
+    /// shutdown's steps, and is not to run twice (D1078).
+    pub fn begin_detach(&mut self, base: u64) -> bool {
+        let Some(m) = self.loaded.iter_mut().find(|m| m.base == base) else { return false };
+        !std::mem::replace(&mut m.detached, true)
+    }
+
     /// The thread notifications (M6): for `DLL_THREAD_ATTACH`, every
     /// initialized module that takes thread calls, in initialization order,
     /// then the exe's TLS callbacks; for `DLL_THREAD_DETACH` the modules in
@@ -1423,7 +1438,9 @@ impl Modules {
     /// `LdrUnloadDll`: drop a reference to the module at `base`. If it was
     /// the last, the module and the dependencies only it held are to be
     /// unloaded: returns their detach steps (to call first) and their keys
-    /// (for [`Modules::finish_unload`]). Pinned modules stay.
+    /// (for [`Modules::finish_unload`]). Pinned modules stay, and a module
+    /// given up already is not given up again, whatever references its
+    /// detach takes and drops (D1078).
     ///
     /// Once the process is shutting down nothing is given up (D1077): the
     /// caller may be the module itself, in its detach, and
@@ -1438,13 +1455,14 @@ impl Modules {
         let mut work = vec![root.name.clone()];
         while let Some(name) = work.pop() {
             let Some(m) = self.get_mut(&name) else { continue };
-            if m.pinned {
+            if m.pinned || m.unloading {
                 continue;
             }
             m.refs = m.refs.saturating_sub(1);
-            if m.refs > 0 || go.contains(&name) {
+            if m.refs > 0 {
                 continue;
             }
+            m.unloading = true;
             work.extend(m.deps.clone());
             go.push(name);
         }

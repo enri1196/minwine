@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1059 entries: 1046 active, 13 superseded.
+1060 entries: 1047 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -79,7 +79,7 @@ is in `claude.md`, section "Decisions".
 | D52 | Guest calls from inside a gate call (M4) | active | M4 | — | — | [D52-guest-calls-from-inside-a-gate-call-m4.md](D52-guest-calls-from-inside-a-gate-call-m4.md) |
 | D53 | The live `KUSER_SHARED_DATA` page and time (M4) | active | M4 | — | — | [D53-the-live-kuser_shared_data-page-and-time-m4.md](D53-the-live-kuser_shared_data-page-and-time-m4.md) |
 | D54 | Fail-closed thunks and synthesized modules (M4) | active | M4 | — | — | [D54-fail-closed-thunks-and-synthesized-modules-m4.md](D54-fail-closed-thunks-and-synthesized-modules-m4.md) |
-| D55 | The loader, complete for M4 (M4) | active | M4 | D1077 | — | [D55-the-loader-complete-for-m4-m4.md](D55-the-loader-complete-for-m4-m4.md) |
+| D55 | The loader, complete for M4 (M4) | active | M4 | D1077, D1078 | — | [D55-the-loader-complete-for-m4-m4.md](D55-the-loader-complete-for-m4-m4.md) |
 | D56 | DOS paths follow Windows 10 (M4) | active | M4 | — | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
 | D57 | No console object (M4) | active | M4 | D665 | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
 | D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302, D303 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
@@ -1084,5 +1084,6 @@ is in `claude.md`, section "Decisions".
 | D1074 | The Winsock protocol and service lookups, over compiled-in tables (amends D749, D801, D806) | active | M11 | — | — | [D1074-the-winsock-protocol-and-service-lookups-over-compiled-in-tables.md](D1074-the-winsock-protocol-and-service-lookups-over-compiled-in-tables.md) |
 | D1075 | WSAAddressToStringW and WSAStringToAddressW write and read one text form (amends D749) | active | M11 | — | — | [D1075-wsaaddresstostringw-and-wsastringtoaddressw-write-and-read-one-text-form.md](D1075-wsaaddresstostringw-and-wsastringtoaddressw-write-and-read-one-text-form.md) |
 | D1077 | A DLL freed while the process exits stays loaded (amends D55) | active | M11 | — | — | [D1077-a-dll-freed-while-the-process-exits-stays-loaded.md](D1077-a-dll-freed-while-the-process-exits-stays-loaded.md) |
+| D1078 | A DLL detaches once, whatever its detach does (amends D55) | active | M11 | — | — | [D1078-a-dll-detaches-once-whatever-its-detach-does.md](D1078-a-dll-detaches-once-whatever-its-detach-does.md) |
 
 <!-- index:end -->

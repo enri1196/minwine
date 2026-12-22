@@ -2002,6 +2002,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   loaded (D1077, case `m11_exit_unload`): `FreeLibrary` succeeds and unmaps
   nothing. DLLs built with GCC that have a `thread_local` object with a
   destructor do this, and ended the program with 0xC0000005.
+- Each DLL gets `DLL_PROCESS_DETACH` once (D1078, case `m11_unload_exit`),
+  also when its detach ends the process or takes and drops a reference to
+  itself.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

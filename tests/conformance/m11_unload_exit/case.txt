@@ -1,0 +1,12 @@
+# M11, D1078 (tests/guest-progs/m11_unload_exit.c, m11_unload_exit_dll.c,
+# m11_exit_unload_dep.c): a DLL that FreeLibrary is unloading takes and drops
+# a reference to itself in its DllMain, then ends the process there. Each DLL
+# detaches once: the DLL with lpReserved NULL, and its dependency, whose turn
+# had not come, with it set. Before D1078 the reference detached the DLL
+# again, without end, and the exit a second time. No native run: the golden
+# is Wine's.
+exe = m11_unload_exit.exe
+files = m11_unload_exit_dll.dll m11_exit_unload_dep.dll
+since = M11
+timeout-seconds = 60
+profiles = no-display

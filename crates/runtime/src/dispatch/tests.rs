@@ -374,6 +374,54 @@ fn an_unload_during_shutdown_changes_nothing() {
     assert_eq!(*caller.log.lock().unwrap(), expected);
 }
 
+/// A DLL whose detach takes a reference to itself and drops it, then ends
+/// the process, as `ExitProcess` from its `DllMain` does.
+struct Exiting {
+    rt: std::sync::Weak<T>,
+    log: Mutex<Vec<(u64, u64)>>,
+}
+
+impl GuestCaller for Exiting {
+    fn call(&self, _: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
+        let (base, reserved) = (frame.arguments()[0], frame.arguments()[2]);
+        let calls = {
+            let mut log = self.log.lock().unwrap();
+            log.push((base, reserved));
+            log.len()
+        };
+        // The first call is the unload's; the rest are the shutdown's.
+        if calls > 1 {
+            return Ok(GuestReturn::Returned(1));
+        }
+        let t = self.rt.upgrade().unwrap();
+        for nr in [RawCall::new(Sysno::LdrAddRefDll, &[0, base]), RawCall::new(Sysno::LdrUnloadDll, &[base])] {
+            assert_eq!(t.status(nr), NtStatus::SUCCESS);
+        }
+        assert_eq!(self.log.lock().unwrap().len(), 1, "its own free detaches nothing");
+        assert_ne!(t.rt.with_vm(|vm| vm.query(base).unwrap().state), crate::vm::State::Free, "still mapped");
+        assert_eq!(t.status(RawCall::new(Sysno::LdrShutdownProcess, &[])), NtStatus::SUCCESS);
+        Ok(GuestReturn::Exited(9))
+    }
+}
+
+/// D1078: a DLL whose detach has begun is not detached again, by a free of
+/// itself or by the process exit it starts; the other DLLs are.
+#[test]
+fn an_exit_during_an_unload_detaches_once() {
+    let t = Arc::new(T::new("unloadexit"));
+    t.mock();
+    let out = t.page + 0x400;
+    let [other, dll] = ["appdll.dll", "fixdll.dll"].map(|n| {
+        assert_eq!(t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode(n), out])), NtStatus::SUCCESS);
+        t.mem.read_u64(out).unwrap()
+    });
+    let caller = Arc::new(Exiting { rt: Arc::downgrade(&t), log: Mutex::default() });
+    t.rt.set_caller(caller.clone());
+    assert_eq!(t.call(RawCall::new(Sysno::LdrUnloadDll, &[dll])), GateResult::Exit(9));
+    let bases: Vec<u64> = caller.log.lock().unwrap().iter().map(|c| c.0).collect();
+    assert_eq!(bases, [dll, other, other, other], "the DLL once, then the other's callbacks and DllMain");
+}
+
 #[test]
 fn loader_bookkeeping_calls() {
     let t = T::new("addref");

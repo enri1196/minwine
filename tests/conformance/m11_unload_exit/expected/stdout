@@ -1,0 +1,18 @@
+dep: DllMain reason 1 reserved=null
+exe: LoadLibrary yes
+dll: tls callback detach
+dll: DllMain detach reserved=null
+dll: the handle is ours yes
+dll: dep still runs yes
+dep: DllMain reason 0 reserved=null
+exe: FreeLibrary yes
+exe: dll still loaded no
+exe: dep still loaded no
+dep: DllMain reason 1 reserved=null
+exe: loaded again yes
+dll: tls callback detach
+dll: DllMain detach reserved=null
+dll: the handle is ours yes
+dll: dep still runs yes
+dll: ExitProcess
+dep: DllMain reason 0 reserved=set

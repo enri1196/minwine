@@ -946,9 +946,13 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Detach modules: their TLS callbacks, then `DllMain` with
-    /// `DLL_PROCESS_DETACH`.
+    /// `DLL_PROCESS_DETACH`. One whose detach began before is passed over
+    /// (D1078).
     pub(crate) fn run_detach(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
         for s in steps {
+            if !self.with_modules(|m, _| m.begin_detach(s.base)) {
+                continue;
+            }
             self.call_tls_callbacks(&s, DLL_PROCESS_DETACH)?;
             if let Some(entry) = s.entry {
                 self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;

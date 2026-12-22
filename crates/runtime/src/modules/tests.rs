@@ -732,6 +732,27 @@ fn a_release_during_shutdown_unloads_nothing() {
     assert_eq!(m.release(0x1234).unwrap_err(), NtStatus::DLL_NOT_FOUND);
 }
 
+/// D1078: a module being unloaded is not given up again by a reference taken
+/// and dropped in its detach.
+#[test]
+fn a_module_being_unloaded_is_given_up_once() {
+    let (mut e, mut m) = (env(), modules());
+    m.end_process_start();
+    let a = m.load_dynamic(&mut e, &Request::Name("fixdll.dll".into()), Search::DEFAULT).unwrap();
+    m.begin_init(&mut e, "fixdll.dll");
+    m.end_init(&mut e, "fixdll.dll");
+    let (steps, names) = m.release(a.base).unwrap();
+    assert_eq!((steps.len(), names.len()), (1, 1));
+    m.add_ref(0, a.base).unwrap();
+    assert_eq!(m.release(a.base), Ok((Vec::new(), Vec::new())));
+    m.finish_unload(&mut e, &names);
+    assert!(m.get("fixdll.dll").is_none());
+    // Loaded again, it starts afresh.
+    let b = m.load_dynamic(&mut e, &Request::Name("fixdll.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(b.steps.len(), 1);
+    assert_eq!(m.release(b.base).unwrap().1, ["fixdll.dll"]);
+}
+
 #[test]
 fn the_inverted_function_table_follows_loads_and_unloads() {
     use nt_types::abi::{InvertedFunctionTable as T, InvertedFunctionTableEntry};

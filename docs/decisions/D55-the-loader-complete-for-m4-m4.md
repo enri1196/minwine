@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M4
-- **Amended by:** D1077
+- **Amended by:** D1077, D1078
 - **Superseded by:** —
 
 - **Search order.** A DLL named without a path, by a static import or `LdrLoadDll`, is looked for in `C:\app`, then `C:\Windows\System32`. API set hosts come from System32 only. `LoadLibraryEx`'s search flags select those two directories; there are no user directories (`AddDllDirectory` fails closed, `SetDllDirectory` takes only the default).
