@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1051, D1052, D1053
+- **Amended by:** D1051, D1052, D1053, D1054
 - **Superseded by:** —
 
 No method of an interface that the Steam bridge describes waits for a decision

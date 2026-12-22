@@ -269,10 +269,10 @@ evidence".
 | absent version | asked by | slots: evidence | family slice |
 |---|---|---|---|
 | **SteamInput007** | **L W3, Hogwarts** (NULL today, `[obs]` logs) | 48: hogwarts flat (0–47, same names and slots as 006); ls 48 (S0: confirmed) | S1 |
-| SteamGameServer012 | S NieR DLL | 44: nier flat, slot 0 included; ls 44 (corrected by S0) | S15 |
-| SteamGameServer014 | S GoW 2018, TLOU, Clair | 44: gow2018 flat 1–41; ls 44 (corrected by S0) | S15 |
-| SteamGameServer015 | S GoWR, v165, Deadlock | 44: hogwarts flat 1–41 (0 = InitGameServer, no flat export); ls 44: 42, 43 = the deprecated heartbeat pair, no slot 44 (corrected by S0) | S15 |
-| SteamGameServerStats001 | S all modern | 10: hogwarts flat; ls 10 (corrected by S0) | S15 |
+| SteamGameServer012 | S NieR DLL | 44: nier flat, slot 0 included; ls 44 (corrected by S0) | S15 (D1054) |
+| SteamGameServer014 | S GoW 2018, TLOU, Clair | 44: gow2018 flat 1–41; ls 44 (corrected by S0) | S15 (D1054) |
+| SteamGameServer015 | S GoWR, v165, Deadlock | 44: hogwarts flat 1–41 (0 = InitGameServer, no flat export); ls 44: 42, 43 = the deprecated heartbeat pair, no slot 44 (corrected by S0) | S15 (D1054) |
+| SteamGameServerStats001 | S all modern | 10: hogwarts flat; ls 10 (corrected by S0) | S15 (D1054) |
 | SteamMatchGameSearch001 | S GoW 2018, TLOU, Clair, GoWR | 14: gowr flat; ls 14 (corrected by S0) | S17 |
 | SteamNetworkingSockets011 | S GoW 2018 | 46: gow2018 flat (0–44), and CreateFakeUDPPort at 45 in both clients (corrected by S14); **not in lsteamclient 11.0** | S14 (D1053) |
 | SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | 47: gowr / deadlock flat; ls 48, its last not the clients' (corrected by S14) | S14 (D1053) |
@@ -803,6 +803,9 @@ conversion `gs-init`: it applies the user's answer to Q11a for the secure flag
 (`k_unServerFlagSecure` [ref]); `SetAdvertiseServerActive(bool)` gets
 `gs-advertise`, applying Q11c. Both log once what they did.
 
+As built (D1054): neither exists. The answers are to forward, so both methods are
+plain forwards, and the second is `social`.
+
 ### C12. Description bookkeeping
 
 - `why=<tag>` on every `unbridged` and `refuse` line (tags: `q<k>`,
@@ -1269,6 +1272,12 @@ interfaces.
   insecure, unadvertised server for app 480, logged off at once). No game here
   is known to start a server in single player; GoWR/W3 runs confirm nothing
   regressed.
+- Done (D1054): every slot forwarded. Corrections to the above: a server's
+  pipe comes from `CreateLocalUser`, without `CreateSteamPipe`; the interface
+  comes from `GetISteamGenericInterface` in v165; and the second pipe did need
+  changes: the release of a pipe frees its objects, and only the `RunFrame`
+  methods run the server browser's answers. The probe has seven `gs.*` lines. No
+  game was launched.
 
 ### S16. ISteamHTMLSurface 004, 005 — D1055 (gated by Q12)
 

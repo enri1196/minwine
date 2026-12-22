@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1052
+- **Amended by:** D1052, D1054
 - **Superseded by:** —
 
 `EnableActionEventCallbacks` of SteamInput005, 006 and 007 is bridged. The

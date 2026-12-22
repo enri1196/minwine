@@ -77,6 +77,9 @@
 #                       them.
 #       destroys-this   DestroyFakeUDPPort() (D1053), void: forward; the object
 #                       is gone on both sides before the client is called
+#       release-pipe    BReleaseSteamPipe(pipe) (D1054), bool int: forward; the
+#                       interface objects asked for on the pipe are gone on both
+#                       sides before the client is called, which frees its own
 #     return: void bool u8 u16 i16 i32 u32 u64 f32
 #       bool u8 u16 i16  the callee sets only al or ax: the host clears or
 #                       sign-extends the rest (D1040)
@@ -145,12 +148,13 @@
 #                       a guest ISteamMatchmaking*Response object the
 #                       client calls back: the client gets a host object
 #                       whose methods queue each call; the guest's runs on
-#                       the thread that next asks for a callback (D915)
+#                       the thread that next calls RunFrame (D915, D1054)
 #     linux=<slot>: the Itanium slot when it differs from the MSVC one
 #       (overloads: STEAMUSERSTATS_INTERFACE_VERSION012's, D790)
 #     pump: after the method the guest thunk runs the calls the client queued
 #       for the game's functions and objects, on the calling thread (D1044),
-#       as Steam_BGetCallback does; pump=action-event runs only the action
+#       those Steam_BGetCallback runs and the server browser's answers;
+#       pump=action-event runs only the action
 #       events, pump=net-callbacks only the networking callbacks and debug
 #       messages (D1052). For a forwarded void method without paths, where Windows'
 #       client calls the game.
@@ -287,7 +291,8 @@ struct SteamNetConnectionInfo_t m_identityRemote:SteamNetworkingIdentity m_nUser
 # there; lsteamclient's vtables name them (Proton 11.0, D1038's evidence,
 # read for names and order only, D1040), as they name the flat exports'
 # gaps of the other client versions. In every version:
-# - RunFrame is forwarded; what the client does with it is its own.
+# - RunFrame pumps (D1054): it is the function behind ISteamUtils::RunFrame in
+#   the client, which gives the answers of every pipe's server browser.
 # - SetLocalIPBinding takes the address as a u32 by value in 014, 015 and
 #   017 and as a SteamIPAddress_t pointer in 020, 021 and 023, then a
 #   uint16 port (lsteamclient's argument handling, D1038).
@@ -304,7 +309,7 @@ struct SteamNetConnectionInfo_t m_identityRemote:SteamNetworkingIdentity m_nUser
 #   (D1040).
 interface SteamClient017 37
 0  CreateSteamPipe                       forward   i32
-1  BReleaseSteamPipe                     forward   bool int
+1  BReleaseSteamPipe                     release-pipe bool int
 2  ConnectToGlobalUser                   forward   i32 int
 3  CreateLocalUser                       forward   i32 ptr int
 4  ReleaseUser                           forward   void int int
@@ -322,7 +327,7 @@ interface SteamClient017 37
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
-19 RunFrame                              forward   void
+19 RunFrame                              forward   void pump
 20 GetIPCCallCount                       forward   u32
 21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
@@ -346,7 +351,7 @@ interface SteamClient017 37
 # lsteamclient's vtable (SteamClient017 above, D1040).
 interface SteamClient023 38
 0  CreateSteamPipe                       forward   i32
-1  BReleaseSteamPipe                     forward   bool int
+1  BReleaseSteamPipe                     release-pipe bool int
 2  ConnectToGlobalUser                   forward   i32 int
 3  CreateLocalUser                       forward   i32 ptr int
 4  ReleaseUser                           forward   void int int
@@ -364,7 +369,7 @@ interface SteamClient023 38
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
-19 RunFrame                              forward   void
+19 RunFrame                              forward   void pump
 20 GetIPCCallCount                       forward   u32
 21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
@@ -509,7 +514,7 @@ interface SteamUtils010 39
 # (SteamClient017 above, D1040). No overloads: the Linux slots are the same.
 interface SteamClient021 40
 0  CreateSteamPipe                       forward   i32
-1  BReleaseSteamPipe                     forward   bool int
+1  BReleaseSteamPipe                     release-pipe bool int
 2  ConnectToGlobalUser                   forward   i32 int
 3  CreateLocalUser                       forward   i32 ptr int
 4  ReleaseUser                           forward   void int int
@@ -528,7 +533,7 @@ interface SteamClient021 40
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
 19 GetISteamGameSearch                   forward   interface:2 int int str
-20 RunFrame                              forward   void
+20 RunFrame                              forward   void pump
 21 GetIPCCallCount                       forward   u32
 22 SetWarningMessageHook                 warning-hook void fnptr
 23 BShutdownIfAllPipesClosed             forward   bool
@@ -560,7 +565,7 @@ interface SteamClient021 40
 # same vtable, which ends there; 29 to 33 are a margin.
 interface SteamClient014 34
 0  CreateSteamPipe                       forward   i32
-1  BReleaseSteamPipe                     forward   bool int
+1  BReleaseSteamPipe                     release-pipe bool int
 2  ConnectToGlobalUser                   forward   i32 int
 3  CreateLocalUser                       forward   i32 ptr int
 4  ReleaseUser                           forward   void int int
@@ -578,7 +583,7 @@ interface SteamClient014 34
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
-19 RunFrame                              forward   void
+19 RunFrame                              forward   void pump
 20 GetIPCCallCount                       forward   u32
 21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
@@ -782,7 +787,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 # the same.
 interface SteamClient020 42
 0  CreateSteamPipe                       forward   i32
-1  BReleaseSteamPipe                     forward   bool int
+1  BReleaseSteamPipe                     release-pipe bool int
 2  ConnectToGlobalUser                   forward   i32 int
 3  CreateLocalUser                       forward   i32 ptr int
 4  ReleaseUser                           forward   void int int
@@ -801,7 +806,7 @@ interface SteamClient020 42
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
 19 GetISteamGameSearch                   forward   interface:2 int int str
-20 RunFrame                              forward   void
+20 RunFrame                              forward   void pump
 21 GetIPCCallCount                       forward   u32
 22 SetWarningMessageHook                 warning-hook void fnptr
 23 BShutdownIfAllPipesClosed             forward   bool
@@ -948,6 +953,7 @@ callback 101 SteamServersConnected_t
 callback 102 SteamServerConnectFailure_t m_eResult:enum m_bStillRetrying:bool
 callback 103 SteamServersDisconnected_t m_eResult:enum
 callback 113 ClientGameServerDeny_t m_uAppID:u32 m_unGameServerIP:u32 m_usGameServerPort:u16 m_bSecure:u16 m_uReason:u32
+callback 115 GSPolicyResponse_t m_bSecure:u8
 callback 117 IPCFailure_t m_eFailureType:u8
 callback 125 LicensesUpdated_t
 callback 143 ValidateAuthTicketResponse_t m_SteamID:steamid m_eAuthSessionResponse:enum m_OwnerSteamID:steamid
@@ -958,6 +964,21 @@ callback 164 GameWebCallback_t m_szURL:u8*256
 callback 165 StoreAuthURLResponse_t m_szURL:u8*512
 callback 167 DurationControl_t m_eResult:enum m_appid:u32 m_bApplicable:bool m_csecsLast5h:i32 m_progress:enum m_notification:enum
 callback 168 GetTicketForWebApiResponse_t m_hAuthTicket:u32 m_eResult:enum m_cubTicket:i32 m_rgubTicket:u8*2560
+# ISteamGameServer's and ISteamGameServerStats' (D1054): members from their
+# reference pages; ids and sizes from the client's code that posts each one, where
+# the sizes are the ones computed here: 115 (1 byte), 201 (16), 202 (140), 203
+# (12), 206 (140), 207 (16), 208 (18), 209 (32), 210 (4), 211 (24), 1800 and 1801
+# (12). 101 to 103 and 143 above go to a server too. GSStatsUnloaded_t has the id
+# and the member of UserStatsUnloaded_t, 1108: the client posts one for both.
+callback 201 GSClientApprove_t m_SteamID:steamid m_OwnerSteamID:steamid
+callback 202 GSClientDeny_t m_SteamID:steamid m_eDenyReason:enum m_rgchOptionalText:u8*128
+callback 203 GSClientKick_t m_SteamID:steamid m_eDenyReason:enum
+callback 206 GSClientAchievementStatus_t m_SteamID:u64 m_pchAchievement:u8*128 m_bUnlocked:bool
+callback 207 GSGameplayStats_t m_eResult:enum m_nRank:i32 m_unTotalConnects:u32 m_unTotalMinutesPlayed:u32
+callback 208 GSClientGroupStatus_t m_SteamIDUser:steamid m_SteamIDGroup:steamid m_bMember:bool m_bOfficer:bool
+callback 209 GSReputation_t m_eResult:enum m_unReputationScore:u32 m_bBanned:bool m_unBannedIP:u32 m_usBannedPort:u16 m_ulBannedGameID:u64 m_unBanExpires:u32
+callback 210 AssociateWithClanResult_t m_eResult:enum
+callback 211 ComputeNewPlayerCompatibilityResult_t m_eResult:enum m_cPlayersThatDontLikeCandidate:i32 m_cPlayersThatCandidateDoesntLike:i32 m_cClanPlayersThatDontLikeCandidate:i32 m_SteamIDCandidate:steamid
 # ISteamFriends' PersonaStateChange_t and FriendRichPresenceUpdate_t
 # (D817): members from the public API reference; the ids are what God of
 # War (2018)'s runs show (the "no layout" lines of D815's runs).
@@ -1094,6 +1115,8 @@ callback 1330 RemoteStoragePublishedFileUpdated_t m_nPublishedFileId:u64 m_nAppI
 callback 1331 RemoteStorageFileWriteAsyncComplete_t m_eResult:enum
 callback 1332 RemoteStorageFileReadAsyncComplete_t m_hFileReadAsync:u64 m_eResult:enum m_nOffset:u32 m_cubRead:u32
 callback 1333 RemoteStorageLocalFileChange_t
+callback 1800 GSStatsReceived_t m_eResult:enum m_steamIDUser:steamid
+callback 1801 GSStatsStored_t m_eResult:enum m_steamIDUser:steamid
 # ISteamHTTP's callbacks (D1048), the base 2100: members from the reference
 # page; the ids and both sizes (32, 16 and 24 on Windows, 24, 12 and 20 on Linux)
 # are in the two clients' own code, which posts 2102 and 2103 and answers the
@@ -2254,7 +2277,7 @@ interface SteamUtils011 40
 # lsteamclient.dll symbols, read for behaviour only, D790).
 interface SteamClient015 30
 0  CreateSteamPipe                       forward   i32
-1  BReleaseSteamPipe                     forward   bool int
+1  BReleaseSteamPipe                     release-pipe bool int
 2  ConnectToGlobalUser                   forward   i32 int
 3  CreateLocalUser                       forward   i32 ptr int
 4  ReleaseUser                           forward   void int int
@@ -2272,7 +2295,7 @@ interface SteamClient015 30
 16 GetISteamNetworking                   forward   interface:2 int int str
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
-19 RunFrame                              forward   void
+19 RunFrame                              forward   void pump
 20 GetIPCCallCount                       forward   u32
 21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
@@ -3292,3 +3315,169 @@ interface SteamNetworkingMessages002 6
 3  CloseSessionWithUser                  forward   bool ptr social
 4  CloseChannelWithUser                  forward   bool ptr int social
 5  GetSessionConnectionInfo              forward   i32 ptr ptr ptr
+
+# D1054: ISteamGameServer, which steam_api64.dll asks for on a second pipe with a
+# user of the account type 3 (its SteamGameServer_Init). Names and signatures from
+# the reference page; slots from the flat exports, all 44 in NieR's
+# SteamGameServer012 and 1 to 41 in 014 and 015. Slot 0 has no flat export there:
+# the init code calls it. 42 and 43 are lsteamclient's (names and order only),
+# and both clients' adapters send them to the methods behind 012's 40 and 41.
+# - A CSteamID argument is 8 bytes by value (int), the token of LogOn a string.
+# - GetPublicIP returns a u32 in 012 and a SteamIPAddress_t of 20 bytes since.
+# - 015's GetAuthSessionTicket has an identity pointer after 014's arguments.
+# - Everything is forwarded, a secure InitGameServer too (Q11a to Q11f). social:
+#   what lists the server, joins it to a clan or tells about its players.
+interface SteamGameServer012 44
+0  InitGameServer                        forward   bool int u16 u16 int int str
+1  SetProduct                            forward   void str
+2  SetGameDescription                    forward   void str
+3  SetModDir                             forward   void str
+4  SetDedicatedServer                    forward   void bool
+5  LogOn                                 forward   void str
+6  LogOnAnonymous                        forward   void
+7  LogOff                                forward   void
+8  BLoggedOn                             forward   bool
+9  BSecure                               forward   bool
+10 GetSteamID                            forward   sret-u64
+11 WasRestartRequested                   forward   bool
+12 SetMaxPlayerCount                     forward   void int
+13 SetBotPlayerCount                     forward   void int
+14 SetServerName                         forward   void str
+15 SetMapName                            forward   void str
+16 SetPasswordProtected                  forward   void bool
+17 SetSpectatorPort                      forward   void u16
+18 SetSpectatorServerName                forward   void str
+19 ClearAllKeyValues                     forward   void
+20 SetKeyValue                           forward   void str str
+21 SetGameTags                           forward   void str
+22 SetGameData                           forward   void str
+23 SetRegion                             forward   void str
+24 SendUserConnectAndAuthenticate        forward   bool int ptr int ptr social
+25 CreateUnauthenticatedUserConnection   forward   sret-u64
+26 SendUserDisconnect                    forward   void int social
+27 BUpdateUserData                       forward   bool int str int social
+28 GetAuthSessionTicket                  forward   u32 ptr int ptr
+29 BeginAuthSession                      forward   i32 ptr int int
+30 EndAuthSession                        forward   void int
+31 CancelAuthTicket                      forward   void int
+32 UserHasLicenseForApp                  forward   i32 int int
+33 RequestUserGroupStatus                forward   bool int int
+34 GetGameplayStats                      forward   void
+35 GetServerReputation                   forward   u64
+36 GetPublicIP                           forward   u32
+37 HandleIncomingPacket                  forward   bool ptr int int u16
+38 GetNextOutgoingPacket                 forward   i32 ptr int ptr ptr
+39 EnableHeartbeats                      forward   void bool social
+40 SetHeartbeatInterval                  forward   void int
+41 ForceHeartbeat                        forward   void
+42 AssociateWithClan                     forward   u64 int social
+43 ComputeNewPlayerCompatibility         forward   u64 int
+
+interface SteamGameServer014 44
+0  InitGameServer                        forward   bool int u16 u16 int int str
+1  SetProduct                            forward   void str
+2  SetGameDescription                    forward   void str
+3  SetModDir                             forward   void str
+4  SetDedicatedServer                    forward   void bool
+5  LogOn                                 forward   void str
+6  LogOnAnonymous                        forward   void
+7  LogOff                                forward   void
+8  BLoggedOn                             forward   bool
+9  BSecure                               forward   bool
+10 GetSteamID                            forward   sret-u64
+11 WasRestartRequested                   forward   bool
+12 SetMaxPlayerCount                     forward   void int
+13 SetBotPlayerCount                     forward   void int
+14 SetServerName                         forward   void str
+15 SetMapName                            forward   void str
+16 SetPasswordProtected                  forward   void bool
+17 SetSpectatorPort                      forward   void u16
+18 SetSpectatorServerName                forward   void str
+19 ClearAllKeyValues                     forward   void
+20 SetKeyValue                           forward   void str str
+21 SetGameTags                           forward   void str
+22 SetGameData                           forward   void str
+23 SetRegion                             forward   void str
+24 SetAdvertiseServerActive              forward   void bool social
+25 GetAuthSessionTicket                  forward   u32 ptr int ptr
+26 BeginAuthSession                      forward   i32 ptr int int
+27 EndAuthSession                        forward   void int
+28 CancelAuthTicket                      forward   void int
+29 UserHasLicenseForApp                  forward   i32 int int
+30 RequestUserGroupStatus                forward   bool int int
+31 GetGameplayStats                      forward   void
+32 GetServerReputation                   forward   u64
+33 GetPublicIP                           forward   sret-20
+34 HandleIncomingPacket                  forward   bool ptr int int u16
+35 GetNextOutgoingPacket                 forward   i32 ptr int ptr ptr
+36 AssociateWithClan                     forward   u64 int social
+37 ComputeNewPlayerCompatibility         forward   u64 int
+38 SendUserConnectAndAuthenticate_DEPRECATED forward   bool int ptr int ptr social
+39 CreateUnauthenticatedUserConnection   forward   sret-u64
+40 SendUserDisconnect_DEPRECATED         forward   void int social
+41 BUpdateUserData                       forward   bool int str int social
+42 SetMasterServerHeartbeatInterval_DEPRECATED forward   void int
+43 ForceMasterServerHeartbeat_DEPRECATED forward   void
+
+interface SteamGameServer015 44
+0  InitGameServer                        forward   bool int u16 u16 int int str
+1  SetProduct                            forward   void str
+2  SetGameDescription                    forward   void str
+3  SetModDir                             forward   void str
+4  SetDedicatedServer                    forward   void bool
+5  LogOn                                 forward   void str
+6  LogOnAnonymous                        forward   void
+7  LogOff                                forward   void
+8  BLoggedOn                             forward   bool
+9  BSecure                               forward   bool
+10 GetSteamID                            forward   sret-u64
+11 WasRestartRequested                   forward   bool
+12 SetMaxPlayerCount                     forward   void int
+13 SetBotPlayerCount                     forward   void int
+14 SetServerName                         forward   void str
+15 SetMapName                            forward   void str
+16 SetPasswordProtected                  forward   void bool
+17 SetSpectatorPort                      forward   void u16
+18 SetSpectatorServerName                forward   void str
+19 ClearAllKeyValues                     forward   void
+20 SetKeyValue                           forward   void str str
+21 SetGameTags                           forward   void str
+22 SetGameData                           forward   void str
+23 SetRegion                             forward   void str
+24 SetAdvertiseServerActive              forward   void bool social
+25 GetAuthSessionTicket                  forward   u32 ptr int ptr ptr
+26 BeginAuthSession                      forward   i32 ptr int int
+27 EndAuthSession                        forward   void int
+28 CancelAuthTicket                      forward   void int
+29 UserHasLicenseForApp                  forward   i32 int int
+30 RequestUserGroupStatus                forward   bool int int
+31 GetGameplayStats                      forward   void
+32 GetServerReputation                   forward   u64
+33 GetPublicIP                           forward   sret-20
+34 HandleIncomingPacket                  forward   bool ptr int int u16
+35 GetNextOutgoingPacket                 forward   i32 ptr int ptr ptr
+36 AssociateWithClan                     forward   u64 int social
+37 ComputeNewPlayerCompatibility         forward   u64 int
+38 SendUserConnectAndAuthenticate_DEPRECATED forward   bool int ptr int ptr social
+39 CreateUnauthenticatedUserConnection   forward   sret-u64
+40 SendUserDisconnect_DEPRECATED         forward   void int social
+41 BUpdateUserData                       forward   bool int str int social
+42 SetMasterServerHeartbeatInterval_DEPRECATED forward   void int
+43 ForceMasterServerHeartbeat_DEPRECATED forward   void
+
+# D1054: ISteamGameServerStats, a player's stats and achievements for the server
+# they play on. The Get and Set overloads are the other way round on Linux, as
+# STEAMUSERSTATS_INTERFACE_VERSION012's are (D790): observed in both clients'
+# adapters, where slot 4 takes a float on Windows and an int on Linux. Only
+# StoreUserStats sends what was set, so it alone is social.
+interface SteamGameServerStats001 10
+0  RequestUserStats                      forward   u64 int
+1  GetUserStatFloat                      forward   bool int str ptr linux=2
+2  GetUserStatInt32                      forward   bool int str ptr linux=1
+3  GetUserAchievement                    forward   bool int str ptr
+4  SetUserStatFloat                      forward   bool int str f32 linux=5
+5  SetUserStatInt32                      forward   bool int str int linux=4
+6  UpdateUserAvgRateStat                 forward   bool int str f32 f64
+7  SetUserAchievement                    forward   bool int str
+8  ClearUserAchievement                  forward   bool int str
+9  StoreUserStats                        forward   u64 int social

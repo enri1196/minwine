@@ -162,6 +162,10 @@ pub mod client_call {
     }
     /// Every kind, the same.
     pub const EVERY: u64 = 0;
+    /// The kinds `Steam_BGetCallback` runs, which any pipe's thread may: all but
+    /// the server browser's answers. Those the client gives from inside
+    /// `RunFrame` alone, for every pipe of the process (D1054).
+    pub const WITH_A_CALLBACK: u64 = of(WARNING_HOOK) | of(ACTION_EVENT) | of(NET_DEBUG) | of(NET_CALLBACK);
     /// A ping response's `gameserveritem_t`: the same on both sides.
     pub const SERVER_ITEM: usize = 372;
 }
@@ -368,6 +372,10 @@ pub enum Conv {
     /// `ISteamNetworkingFakeUDPPort::DestroyFakeUDPPort()` (D1053): forwarded,
     /// and the object is gone on both sides before the client is called.
     Destroy,
+    /// `ISteamClient::BReleaseSteamPipe(hSteamPipe)` (D1054): forwarded, and the
+    /// interface objects asked for on the pipe are gone on both sides before the
+    /// client is called, which frees its own.
+    ReleasePipe,
 }
 
 /// A method's return kind.
@@ -632,6 +640,13 @@ pub fn interface(index: u16) -> Option<&'static Interface> {
 /// The named method at Windows `slot` of interface `index`.
 pub fn method(index: u16, slot: u16) -> Option<&'static Method> {
     interface(index)?.methods.iter().find(|m| m.slot == slot)
+}
+
+/// The pipe an interface is asked for on (D1054): the argument before the version
+/// string, in every method that returns one by it. `None` for any other method.
+pub fn pipe_of(m: &Method, args: &[u64]) -> Option<i32> {
+    let Ret::Interface(version) = m.ret else { return None };
+    args.get(usize::from(version).checked_sub(1)?).map(|&pipe| pipe as i32)
 }
 
 /// Whether the method at Windows `slot` of interface `index` reaches other
@@ -1439,7 +1454,8 @@ mod tests {
             assert_eq!(of(2), Some(("GetMotionData", Ret::Sret(40))), "{v}");
         }
         let structs = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| matches!(m.ret, Ret::Sret(_)));
-        assert_eq!(structs.count(), 5 * 3, "no other struct return");
+        // And GetPublicIP's address, since D1054.
+        assert_eq!(structs.count(), 5 * 3 + 2, "no other struct return");
     }
 
     /// D1046: the user's answers: that only two methods (and since D1052 a
@@ -1598,6 +1614,22 @@ mod tests {
                 &["SendMessageToUser", "AcceptSessionWithUser", "CloseSessionWithUser", "CloseChannelWithUser"],
             ),
             ("SteamNetworkingFakeUDPPort", &["SendMessageToFakeIP"]),
+            // D1054: the player who joins, the server lists, a clan's page, and
+            // the stats stored for a player.
+            (
+                "SteamGameServer0",
+                &[
+                    "SendUserConnectAndAuthenticate",
+                    "SendUserConnectAndAuthenticate_DEPRECATED",
+                    "SendUserDisconnect",
+                    "SendUserDisconnect_DEPRECATED",
+                    "BUpdateUserData",
+                    "EnableHeartbeats",
+                    "SetAdvertiseServerActive",
+                    "AssociateWithClan",
+                ],
+            ),
+            ("SteamGameServerStats", &["StoreUserStats"]),
             ("Steam", &[]),
             ("STEAM", &[]),
         ] {
@@ -1613,6 +1645,7 @@ mod tests {
                 "SteamNetworkingSockets",
                 "SteamNetworkingMessages",
                 "SteamNetworkingFakeUDPPort",
+                "SteamGameServer",
             ];
             for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
@@ -2251,6 +2284,87 @@ mod tests {
         assert_eq!((op::MESSAGE_FUNCTION, op::MESSAGE_BUFFER, op::COUNT), (11, 12, 13));
         assert_eq!(net_message::WORDS * 8, 216);
         assert_eq!(net_config::OPTION_SIZE, 8 * net_config::OPTION_WORDS);
+    }
+
+    /// D1054: the game-server interfaces, every slot forwarded; the pipe an
+    /// interface belongs to; the release of a pipe; and the calls any pipe's
+    /// thread may run.
+    #[test]
+    fn the_interfaces_of_d1054() {
+        let of = |v: &str| interface(interface_index(v.as_bytes()).unwrap()).unwrap();
+        for (version, slots) in [
+            ("SteamGameServer012", 44),
+            ("SteamGameServer014", 44),
+            ("SteamGameServer015", 44),
+            ("SteamGameServerStats001", 10),
+        ] {
+            let i = of(version);
+            assert_eq!((i.slots, i.methods.len()), (slots, usize::from(slots)), "{version}: every slot named");
+            assert!(i.methods.iter().all(|m| m.conv == Conv::Forward), "{version}: nothing refused");
+        }
+        let server = |v: &str| of(v).methods.iter();
+        for v in ["SteamGameServer012", "SteamGameServer014", "SteamGameServer015"] {
+            assert!(server(v).all(|m| m.linux == m.slot), "{v}: the same order");
+            assert_eq!(
+                (of(v).methods[0].name, of(v).methods[0].args),
+                ("InitGameServer", &[Arg::Int, Arg::U16, Arg::U16, Arg::Int, Arg::Int, Arg::Str][..])
+            );
+            assert_eq!(of(v).methods[10].ret, Ret::SretU64, "{v}: a CSteamID by value");
+        }
+        // 015 gave a ticket the identity it is for, and nothing else.
+        let both = || server("SteamGameServer014").zip(server("SteamGameServer015")).filter(|(a, b)| a != b);
+        assert_eq!(both().count(), 1);
+        let (old, new) = both().next().unwrap();
+        assert_eq!((new.name, old.args.len(), new.args.len()), ("GetAuthSessionTicket", 3, 4));
+        // GetPublicIP gives a number in 012 and a SteamIPAddress_t since.
+        assert_eq!(of("SteamGameServer012").methods[36].ret, Ret::U32);
+        assert_eq!(of("SteamGameServer015").methods[33].ret, Ret::Sret(20));
+        // The overloads of the stats are the other way round on Linux.
+        assert!(server("SteamGameServerStats001").map(|m| m.linux).eq([0, 2, 1, 3, 5, 4, 6, 7, 8, 9]));
+
+        for (id, name, windows, linux) in [
+            (115, "GSPolicyResponse_t", 1, 1),
+            (201, "GSClientApprove_t", 16, 16),
+            (202, "GSClientDeny_t", 140, 140),
+            (203, "GSClientKick_t", 12, 12),
+            (206, "GSClientAchievementStatus_t", 144, 140),
+            (207, "GSGameplayStats_t", 16, 16),
+            (208, "GSClientGroupStatus_t", 18, 18),
+            (209, "GSReputation_t", 40, 32),
+            (210, "AssociateWithClanResult_t", 4, 4),
+            (211, "ComputeNewPlayerCompatibilityResult_t", 24, 24),
+            (1800, "GSStatsReceived_t", 12, 12),
+            (1801, "GSStatsStored_t", 12, 12),
+        ] {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+        }
+
+        // Every interface is asked for on a pipe, the argument before its version.
+        for i in INTERFACES {
+            let client = i.version.starts_with("SteamClient0");
+            for m in i.methods {
+                let args: [u64; 16] = core::array::from_fn(|n| 0xFFFF_FFFF_0000_0010 + n as u64);
+                match m.ret {
+                    Ret::Interface(n) => {
+                        assert!(client && n >= 1, "{} {}", i.version, m.name);
+                        assert_eq!(m.args[usize::from(n)], Arg::Str, "{}", m.name);
+                        assert!(m.args[..usize::from(n)].iter().all(|a| *a == Arg::Int), "{}", m.name);
+                        assert_eq!(pipe_of(m, &args), Some(0x0F + i32::from(n)), "{}", m.name);
+                        assert_eq!(pipe_of(m, &[]), None);
+                    }
+                    _ => assert_eq!(pipe_of(m, &args), None, "{}", m.name),
+                }
+                let releases = client && m.name == "BReleaseSteamPipe";
+                assert_eq!(m.conv == Conv::ReleasePipe, releases, "{} {}", i.version, m.name);
+            }
+        }
+
+        let any = client_call::WITH_A_CALLBACK;
+        for kind in 1..64 {
+            let runs = (1..=client_call::NET_CALLBACK).contains(&kind) && kind != client_call::RESPONSE;
+            assert_eq!(any & client_call::of(kind) != 0, runs, "kind {kind}");
+        }
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

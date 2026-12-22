@@ -25,7 +25,7 @@
 // or the start of some with `*` behind it (`inventory.*`). versions.txt is then
 // not read. Two checks use what an earlier one left and need it named too:
 // input.action-events needs input.init, and mm.lobby-data-count mm.lobby-list;
-// likewise ugc.older-result needs ugc.query.
+// likewise ugc.older-result needs ugc.query, and every gs check needs gs.init.
 //
 // To add a check: write its function, add its row to CHECKS, and add its line
 // to BRIDGE_CHECKS in xtask/src/steamcheck.rs (a test compares the two).
@@ -47,6 +47,10 @@
 // - ISteamRemoteStorage: PublishWorkshopFile, CommitPublishedFileUpdate,
 //   DeletePublishedFile, UpdateUserPublishedItemVote, PublishVideo,
 //   SetUserPublishedFileAction.
+// - ISteamGameServer (D1054), whose server the gs checks start: InitGameServer
+//   with the secure flag or a query port, LogOn, SetAdvertiseServerActive and
+//   EnableHeartbeats, AssociateWithClan, SendUserConnectAndAuthenticate,
+//   BeginAuthSession; ISteamGameServerStats: every Set and Store method.
 // The unit tests cover those against a fake host. D1050's and D1052's lists are
 // below.
 //
@@ -2736,6 +2740,220 @@ static const char *net_relay_status(void) {
     return !answer[0] && !memcmp(&s[0], &NOTHING, offsetof(Status, guard)) ? "not-started" : "started";
 }
 
+// D1054: a game server of Spacewar (Q11d, the user's yes): anonymous, insecure,
+// never advertised, logged off as soon as it was logged on. It has a pipe and a
+// user of its own, made as SteamGameServer_Init makes them. What the client does
+// for it on the network (read in its code first): with 0xFFFF as the query port it
+// opens no socket for the server lists, the game port is a number it keeps, and
+// the logon is this process's own way out to Steam: TCP connections and small UDP pings
+// to its connection managers, and a listener on 127.0.0.1 (observed).
+static int gs_pipe, gs_user, gs_logon, gs_connected, gs_strangers;
+static void *gs; // SteamGameServer015
+
+// The object of an interface version for the server's user, on its pipe.
+static void *server_interface(const char *version) {
+    return SLOT(client, 12, void *(*)(void *, int, int, const char *))(client, gs_user, gs_pipe, version);
+}
+
+// The client's pipe meanwhile gives nothing of the server's logon: neither
+// SteamServersConnected_t (101) nor its failure or end (102, 103), nor
+// GSPolicyResponse_t (115). Its own user was connected before.
+static void gs_not_ours(const CallbackMsg *msg, void *context) {
+    (void)context;
+    gs_strangers += (msg->id >= 101 && msg->id <= 103) || msg->id == 115;
+}
+
+// One turn of both pumps: the server's as SteamGameServer_RunCallbacks makes it,
+// without a RunFrame.
+static void gs_pump(void) {
+    CallbackMsg msg;
+    void *unused = NULL;
+    for (int i = 0; i < 4096 && get_callback(gs_pipe, &msg, &unused); i++) {
+        gs_connected |= msg.id == 101;
+        free_last_callback(gs_pipe);
+    }
+    pump(gs_not_ours, NULL);
+    Sleep(50);
+}
+
+// 8 BLoggedOn.
+static int gs_logged_on(void) { return SLOT(gs, 8, uint8_t(*)(void *))(gs); }
+
+// Log the server off and release its user, then its pipe, whatever was reached:
+// SteamGameServer_Shutdown's steps. Main calls it too, for a run without gs.logoff.
+static int gs_stop(void) {
+    int off = 1, released = 1;
+    if (gs_logon) {
+        SLOT(gs, 7, void (*)(void *))(gs); // LogOff
+        for (int i = 0; i < 100 && gs_logged_on(); i++) {
+            gs_pump();
+        }
+        off = !gs_logged_on();
+        gs_logon = 0;
+    }
+    if (gs_user) {
+        SLOT(client, 4, void (*)(void *, int, int))(client, gs_pipe, gs_user);
+    }
+    if (gs_pipe) {
+        released = SLOT(client, 1, uint8_t(*)(void *, int))(client, gs_pipe);
+    }
+    gs = NULL;
+    gs_pipe = gs_user = 0;
+    return off && released;
+}
+
+// SteamClient023 3, CreateLocalUser(&pipe, k_EAccountTypeGameServer), makes the
+// pipe and the user; then every game-server version is an object, and the
+// server's Utils are not the client's.
+static const char *gs_start(void) {
+    gs_user = SLOT(client, 3, int (*)(void *, int *, int))(client, &gs_pipe, 3);
+    if (!gs_user || !gs_pipe) {
+        return "no-user";
+    }
+    // The client numbers the users of each pipe from 1, so the pipe alone tells
+    // the server's from the client's (observed).
+    if (gs_pipe == pipe_handle) {
+        return "the-clients-pipe";
+    }
+    static const char *const VERSIONS[] = {"SteamGameServer012", "SteamGameServer014", "SteamGameServer015",
+                                           "SteamGameServerStats001", "SteamUtils010"};
+    void *objects[5];
+    for (int i = 0; i < 5; i++) {
+        objects[i] = server_interface(VERSIONS[i]);
+        for (int j = 0; j < i; j++) {
+            if (objects[i] == objects[j]) {
+                return "same-object";
+            }
+        }
+        if (!objects[i]) {
+            return "null";
+        }
+    }
+    if (objects[4] == utils) {
+        return "the-clients-utils";
+    }
+    gs = objects[2];
+    // 0 InitGameServer(ip, game port, query port, flags, app, version): no flag is
+    // an insecure server (0x02 is the secure one).
+    typedef uint8_t (*InitServer)(void *, uint32_t, uint16_t, uint16_t, uint32_t, uint32_t, const char *);
+    if (!SLOT(gs, 0, InitServer)(gs, 0, 27015, 0xFFFF, 0, APP, "1.0.0.0")) {
+        return "no";
+    }
+    // 1 SetProduct, 2 SetGameDescription, 4 SetDedicatedServer: a logon needs them.
+    SLOT(gs, 1, void (*)(void *, const char *))(gs, "spacewar");
+    SLOT(gs, 2, void (*)(void *, const char *))(gs, "minwine bridge check");
+    SLOT(gs, 4, void (*)(void *, uint8_t))(gs, 1);
+    return SLOT(gs, 9, uint8_t(*)(void *))(gs) ? "secure" : "yes"; // BSecure
+}
+static const char *gs_init(void) {
+    const char *r = gs_start();
+    if (strcmp(r, "yes")) {
+        gs_stop();
+    }
+    return r;
+}
+
+// 6 LogOnAnonymous: the callback on the server's pipe, and BLoggedOn.
+static const char *gs_log_on(void) {
+    if (!gs) {
+        return "no-server";
+    }
+    gs_logon = 1;
+    SLOT(gs, 6, void (*)(void *))(gs);
+    for (int i = 0; i < 400 && !(gs_connected && gs_logged_on()); i++) {
+        gs_pump();
+    }
+    return gs_logged_on() ? gs_connected ? "yes" : "no-callback" : gs_connected ? "callback-only" : "no";
+}
+
+// 10 GetSteamID, a CSteamID through MSVC's hidden pointer: its account type (bits
+// 52 to 55) is a game server's, 3, or an anonymous one's, 4; never the user's.
+static const char *gs_steam_id(void) {
+    if (!gs) {
+        return "no-server";
+    }
+    uint64_t id = 0;
+    SLOT(gs, 10, uint64_t * (*)(void *, uint64_t *))(gs, &id);
+    int type = (int)(id >> 52 & 15);
+    return id == own_id() ? "the-users" : type == 3 || type == 4 ? "yes" : "no";
+}
+
+// 33 GetPublicIP, a SteamIPAddress_t (20 bytes) through the hidden pointer: only
+// whether Steam said one.
+static const char *gs_public_ip(void) {
+    if (!gs) {
+        return "no-server";
+    }
+    struct {
+        uint8_t address[16];
+        int32_t type;
+        uint8_t guard[16];
+    } ip;
+    static const uint8_t ZERO[16];
+    for (int i = 0; i < 60; i++) {
+        memset(&ip, 0xEE, sizeof ip);
+        void *r = SLOT(gs, 33, void *(*)(void *, void *))(gs, &ip);
+        if (r != &ip || (ip.type & ~1) || !untouched(ip.guard, sizeof ip.guard)) {
+            return r != &ip ? "another-pointer" : (ip.type & ~1) ? "no-type" : "past-the-end";
+        }
+        if (memcmp(ip.address, ZERO, sizeof ZERO)) {
+            return "known";
+        }
+        gs_pump();
+    }
+    return "not-known";
+}
+
+// 7 LogOff and the release of the user and the pipe; no callback went to the wrong
+// pipe in all this time.
+static const char *gs_log_off(void) {
+    if (!gs) {
+        return "no-server";
+    }
+    return !gs_stop() ? "not-off" : gs_strangers ? "callbacks-mixed" : "done";
+}
+
+// The client's own pipe after the server's is gone: its objects answer, and a call
+// of its own completes.
+static const char *gs_client_after(void) {
+    if (gs_pipe) {
+        return "server-still-there";
+    }
+    void *user = interface_of("SteamUser023");
+    if (!user || !SLOT(user, 1, uint8_t(*)(void *))(user)) { // BLoggedOn
+        return "not-logged-on";
+    }
+    return !strcmp(player_count(), "counted") ? "works" : "no-call-result";
+}
+
+// Pipes with a user of the client's and five interfaces each, as many as a game
+// server that starts and stops for hours would make: the bridge's places for
+// objects (256) come back with each pipe. No server is started here.
+static const char *gs_pipes(void) {
+    static const char *const VERSIONS[] = {"SteamUser023", "SteamUtils010", "SteamFriends018",
+                                           "STEAMAPPS_INTERFACE_VERSION009", "STEAMUSERSTATS_INTERFACE_VERSION013"};
+    const char *answer = "objects-every-time";
+    for (int i = 0; i < 100 && !strcmp(answer, "objects-every-time"); i++) {
+        int pipe = SLOT(client, 0, int (*)(void *))(client);
+        int user = pipe ? SLOT(client, 2, int (*)(void *, int))(client, pipe) : 0;
+        for (int v = 0; user && v < 5; v++) {
+            typedef void *(*Generic)(void *, int, int, const char *);
+            if (!SLOT(client, 12, Generic)(client, user, pipe, VERSIONS[v])) {
+                answer = "null";
+            }
+        }
+        if (user) {
+            SLOT(client, 4, void (*)(void *, int, int))(client, pipe, user);
+        } else {
+            answer = "no-user";
+        }
+        if (pipe && !SLOT(client, 1, uint8_t(*)(void *, int))(client, pipe)) {
+            answer = "not-released";
+        }
+    }
+    return answer;
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -2795,6 +3013,13 @@ static const struct {
     {"sockets.status", "in-the-structs", sockets_status},
     {"sockets.options", "functions-run", sockets_options},
     {"sockets.callback", "windows-layout", sockets_callback},
+    {"gs.init", "yes", gs_init},
+    {"gs.logged-on", "yes", gs_log_on},
+    {"gs.steam-id-is-a-game-server", "yes", gs_steam_id},
+    {"gs.public-ip", "known", gs_public_ip},
+    {"gs.logoff", "done", gs_log_off},
+    {"gs.client-after", "works", gs_client_after},
+    {"gs.pipes", "objects-every-time", gs_pipes},
     {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };
@@ -2915,6 +3140,7 @@ int main(int argc, char **argv) {
         bad = bad ? bad : !is_good(answer, CHECKS[i].good);
     }
 
+    gs_stop();
     if (input) {
         SLOT(input, 1, uint8_t(*)(void *))(input);
     }

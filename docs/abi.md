@@ -6185,7 +6185,8 @@ that function. Everything else takes syscall 159 as above.
     guest's function, one per process for every version and object, and passes
     the host's in its place; NULL clears both. Each event is queued for
     `NEXT_CLIENT_CALL`. After a method the description marks `pump` the thunk
-    drains that queue: `ISteamUtils::RunFrame` every kind,
+    drains that queue: `ISteamUtils::RunFrame` and `ISteamClient::RunFrame`, one
+    function of the client (D1054), every kind,
     `ISteamInput::RunFrame` only the action events, and
     `ISteamNetworkingSockets::RunCallbacks`, marked `pump=net-callbacks`, kinds 4
     and 5 (D1052, D1053).
@@ -6210,6 +6211,13 @@ that function. Everything else takes syscall 159 as above.
     version string of its own: `CreateFakeUDPPort`'s. `Destroy`
     (`DestroyFakeUDPPort`) forgets the object, then calls the client: the object is
     `STATUS_INVALID_HANDLE` from then on, and its number is given out again.
+    `ReleasePipe` (D1054, `ISteamClient::BReleaseSteamPipe`) does so with every
+    object asked for on the pipe in its argument, and drops the pipe's current
+    callback, then calls the client and gives its `bool`. An object's pipe is the
+    argument before the version string of the method that gave it
+    (`steam_abi::pipe_of`); SteamClient itself, from `CREATE_INTERFACE`, has none
+    and stays. The users of each pipe are numbered from 1, so a game server's
+    `HSteamUser` may be the client's number: only the pipe tells them apart.
     Networking messages (D1053) are the client's own, at the client's address.
     `SteamNetworkingMessage_t` has the same offsets on both sides. While the game
     has one, `m_pfnFreeData` (0xB0, unless NULL) and `m_pfnRelease` (0xB8) are
@@ -6293,8 +6301,10 @@ that function. Everything else takes syscall 159 as above.
     calls of each kind and 16384 of kind 2; later ones are dropped and counted in a log
     line. The result is also 0 for a pump that ran 256 calls, those of pumps
     nested in it included, and for a fifth pump nested on a thread.
-    `Steam_BGetCallback` drains every kind on its own thread before it asks for
-    a callback and again after.
+    `Steam_BGetCallback` drains every kind but 2 on its own thread before it asks
+    for a callback and again after (`client_call::WITH_A_CALLBACK`, D1054). Kind 2
+    is run by the `RunFrame` methods alone, as in the client: a game server's thread
+    asks for callbacks too and never runs the game's response objects.
   - `CLIENT` (10, D837): the `steam.exe` helper's question ("Host
     extensions" above). The library is not loaded for it.
   - `MESSAGE_FUNCTION` (11, D1053): slot 0 a host function that a message came

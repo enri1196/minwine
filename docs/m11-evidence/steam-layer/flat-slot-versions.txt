@@ -67,6 +67,9 @@ except hogwarts SteamClient023 28 Set_SteamAPI_CPostAPIResultInProcess no flat e
 except hogwarts SteamClient023 29 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except hogwarts SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
 except hogwarts SteamClient023 37 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamGameServer015 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamGameServer015 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamGameServer015 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except hogwarts SteamUtils011 13 RunFrame no flat export; interfaces.txt says where the slot is from
 
 table deadlock-reread windows
@@ -108,6 +111,9 @@ except deadlock-reread SteamClient023 28 Set_SteamAPI_CPostAPIResultInProcess no
 except deadlock-reread SteamClient023 29 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamClient023 37 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamGameServer015 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamGameServer015 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamGameServer015 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except deadlock-reread STEAMUGC_INTERFACE_VERSION021 96 MarkDownloadedItemAsUnused this SDK is older: the slot was added without a new version
@@ -155,6 +161,9 @@ except gowr SteamClient021 30 Set_SteamAPI_CPostAPIResultInProcess no flat expor
 except gowr SteamClient021 31 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except gowr SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
 except gowr SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except gowr SteamGameServer015 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except gowr SteamGameServer015 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except gowr SteamGameServer015 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except gowr SteamMatchMakingServers002 0 RequestInternetServerList the older reader left it unresolved (?); the other tables have it here
 except gowr SteamNetworking006 0 SendP2PPacket the older reader left it unresolved (?); the other tables have it here
 except gowr SteamNetworkingMessages002 0 SendMessageToUser the older reader left it unresolved (?); the other tables have it here
@@ -223,6 +232,9 @@ except clair-full SteamFriends017 76 RequestEquippedProfileItems this SDK is old
 except clair-full SteamFriends017 77 BHasEquippedProfileItem this SDK is older: the slot was added without a new version
 except clair-full SteamFriends017 78 GetProfileItemPropertyString this SDK is older: the slot was added without a new version
 except clair-full SteamFriends017 79 GetProfileItemPropertyUint this SDK is older: the slot was added without a new version
+except clair-full SteamGameServer014 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except clair-full SteamGameServer014 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except clair-full SteamGameServer014 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except clair-full SteamInput006 47 SetDualSenseTriggerEffect this SDK is older: the slot was added without a new version
 except clair-full SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except clair-full SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
@@ -273,6 +285,9 @@ except tlou SteamClient020 32 Set_SteamAPI_CPostAPIResultInProcess no flat expor
 except tlou SteamClient020 33 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except tlou SteamClient020 34 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
 except tlou SteamClient020 41 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except tlou SteamGameServer014 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except tlou SteamGameServer014 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except tlou SteamGameServer014 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except tlou SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except tlou SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except tlou SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
@@ -326,6 +341,9 @@ except gow2018 SteamFriends017 76 RequestEquippedProfileItems this SDK is older:
 except gow2018 SteamFriends017 77 BHasEquippedProfileItem this SDK is older: the slot was added without a new version
 except gow2018 SteamFriends017 78 GetProfileItemPropertyString this SDK is older: the slot was added without a new version
 except gow2018 SteamFriends017 79 GetProfileItemPropertyUint this SDK is older: the slot was added without a new version
+except gow2018 SteamGameServer014 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamGameServer014 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamGameServer014 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamNetworkingSockets011 45 CreateFakeUDPPort no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gow2018 SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
@@ -434,6 +452,9 @@ except sts2-linux SteamClient021 30 Set_SteamAPI_CPostAPIResultInProcess no flat
 except sts2-linux SteamClient021 31 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamGameServer015 0 InitGameServer no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamGameServer015 42 SetMasterServerHeartbeatInterval_DEPRECATED no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamGameServer015 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 

@@ -1345,6 +1345,67 @@ the end. Asked for all of them but `SteamNetworkingMessages002`, the client left
 `GetRelayNetworkStatus` 0, before and after every `sockets.*` check. `ss` showed UDP sockets
 of the process on 127.0.0.1 only. The 1221 callback of a closed pair has 704 bytes.
 
+### The game-server interfaces (slice S15, D1054)
+
+Read on 2026-12-22 in the code of the Linux `steamclient.so` (`e02b6ee230fa34ac`), of Windows'
+`steamclient64.dll` (`2c61298adc6d354c`) and of installed `steam_api64.dll` files, and in Proton
+11.0's `lsteamclient.so` for behaviour only.
+
+**How a server starts.** `SteamInternal_GameServer_Init_V2` of the v165 DLL
+(`e6d9bafb9a41e42f`), in order:
+
+1. `CreateInterface("SteamClient023")`.
+2. ISteamClient 7, `SetLocalIPBinding(&ip, 0)`.
+3. ISteamClient 3, `CreateLocalUser(&pipe, 3)`: the server's pipe and user in one call.
+4. `Steam_IsKnownInterface` for each version of its list.
+5. ISteamClient 12 for `SteamGameServer015` on that user and pipe, and for `SteamUtils011` with
+   user 0; an app ID of 0 there ends the start.
+6. ISteamGameServer 0, `InitGameServer(ip, game port, query port, flags, app, version)`. The
+   flags are 2 for mode 3 (secure), 0x20 for mode 1 (no authentication), else 0.
+
+`SteamGameServer_RunCallbacks` calls `Steam_BGetCallback` with the server's pipe and no
+`RunFrame`. `SteamGameServer_Shutdown` calls `BLoggedOn`, `LogOff`, `ReleaseUser`,
+`BReleaseSteamPipe` and `BShutdownIfAllPipesClosed`. The older `SteamInternal_GameServer_Init`
+in NieR's DLL does the same with SteamClient017, `GetISteamGameServer` and SteamUtils009.
+
+**Slots.** 44 in each ISteamGameServer version and 10 in the stats, in the same order in both
+clients but for the four stats overloads. Slot 0 and the two deprecated heartbeat methods have
+other names in the flat exports, or none.
+
+**The network.** `InitGameServer` binds a UDP socket for query ports 1 to 0xFFFE and none for 0
+and 0xFFFF. It stores the game port. The heartbeat to the server list and the relay ping location
+it asks for run only with the advertise flag set and the server logged on.
+
+**Objects.** `GetISteamGenericInterface` keeps an adapter for each user, pipe and version.
+`BReleaseSteamPipe` deletes those of its pipe whatever their user. `ReleaseUser` deletes those of
+its user and pipe when the user is not valid any more. A program that made 20 pipes, one after the
+other, with six interfaces each, was given new addresses nearly every time.
+
+**RunFrame.** `ISteamClient::RunFrame` and `ISteamUtils::RunFrame` lead to one function,
+`CSteamClient::RunFrame`, which goes through every user of the process and calls the server
+browser's response objects there. `RunCallbacks` in the DLLs of NieR, God of War 2018 and v165
+calls it through ISteamUtils of the client's pipe only.
+
+**Callback sizes** the Linux client posts: 115 1, 201 16, 202 140, 203 12, 206 140, 207 16, 208 18,
+209 32, 210 4, 211 24, 1800 12, 1801 12.
+
+**The live client** (app 480; anonymous, insecure, query port 0xFFFF, never advertised). Both
+pipes' users had the number 1. The process's sockets, by `ss` every 20 ms and once by `strace`:
+
+| when | what |
+|---|---|
+| before a server | one TCP connection to the Steam client, on 127.0.0.1 |
+| after `InitGameServer` | also one TCP connection out; no listener and no UDP socket |
+| after `LogOnAnonymous` | TCP connections out to connection managers (ports 270xx and 443), a TCP listener on 127.0.0.1, one UDP socket that was never bound and sent 4-byte datagrams to port 270xx |
+
+The UDP socket existed for about 0.6 seconds. `GetPublicIP` answered an address. The relay
+network's status was 0 after the logoff.
+
+| `gs.pipes` (100 pipes, five objects each) | answer |
+|---|---|
+| `BReleaseSteamPipe` forwarded as any method | `null` |
+| with `release-pipe` | `objects-every-time` |
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

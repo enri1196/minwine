@@ -1224,6 +1224,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   address and by Steam ID, lanes, poll groups and relayed traffic, with the client's
   own messages and no copy of what is received. A game's own signaling for a
   peer-to-peer connection is not carried (M11, D1053).
+- The Steam bridge carries game servers: ISteamGameServer 012, 014 and 015 and
+  ISteamGameServerStats 001, with every method forwarded, a secure server and the
+  public server list included. A server has its own pipe beside the game's, and may
+  start and stop for as long as the game runs (M11, D1054).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

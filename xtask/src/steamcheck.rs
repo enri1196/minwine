@@ -72,7 +72,7 @@ const EXPECTED: [&str; 24] = [
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 55] = [
+const BRIDGE_CHECKS: [&str; 62] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -165,6 +165,16 @@ const BRIDGE_CHECKS: [&str; 55] = [
     "sockets.status: in-the-structs",
     "sockets.options: functions-run",
     "sockets.callback: windows-layout",
+    // D1054: one Spacewar game server (Q11d, the user's yes), anonymous,
+    // insecure and never advertised, logged off at once; the client's own pipe
+    // after it; and a hundred pipes, whose objects are given back.
+    "gs.init: yes",
+    "gs.logged-on: yes",
+    "gs.steam-id-is-a-game-server: yes",
+    "gs.public-ip: known",
+    "gs.logoff: done",
+    "gs.client-after: works",
+    "gs.pipes: objects-every-time",
     "netutils.relay-status: not-started",
 ];
 
@@ -172,10 +182,17 @@ const BRIDGE_CHECKS: [&str; 55] = [
 /// the run that showed it: a game asking for one gets NULL too.
 const CLIENT_NULL: [&str; 0] = [];
 
-/// Described versions the probe does not ask for, because the client does more
-/// than answer. It makes a P2P listen socket for its messages interface, which
-/// starts its access to Valve's relays (D1053).
-const NOT_ASKED: [&str; 1] = ["SteamNetworkingMessages002"];
+/// Described versions the probe does not ask for with the others. The client
+/// makes a P2P listen socket for its messages interface, which starts its access
+/// to Valve's relays (D1053): nothing asks for that one. The game-server ones are
+/// for a server's user, and `gs.init` asks for them on the server's pipe (D1054).
+const NOT_ASKED: [&str; 5] = [
+    "SteamNetworkingMessages002",
+    "SteamGameServer012",
+    "SteamGameServer014",
+    "SteamGameServer015",
+    "SteamGameServerStats001",
+];
 
 /// How long one run may take.
 const TIMEOUT: Duration = Duration::from_secs(90);

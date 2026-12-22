@@ -17,6 +17,10 @@ struct FakeHost {
     next: RefCell<u64>,
     /// Callbacks `get_callback` hands out, with their Linux bytes.
     callbacks: RefCell<Vec<(RawCallback, Vec<u8>)>>,
+    /// D1054: the pipe of each callback, by its `param`, for a client with more
+    /// than one: the client numbers the users of each pipe from 1, so the user
+    /// says nothing. A callback that is not here is any pipe's.
+    pipes: RefCell<HashMap<u64, i32>>,
     freed: RefCell<Vec<i32>>,
     /// What `get_api_call_result` writes into a host buffer, and the
     /// targets it was given (`None` for a host buffer).
@@ -55,6 +59,14 @@ struct FakeHost {
     messages: RefCell<Vec<(u64, u64)>>,
     buffers: RefCell<Vec<usize>>,
     no_memory: Cell<bool>,
+}
+
+impl FakeHost {
+    /// The place of the first callback for `pipe`.
+    fn first_of(&self, pipe: i32) -> Option<usize> {
+        let pipes = self.pipes.borrow();
+        self.callbacks.borrow().iter().position(|(raw, _)| pipes.get(&raw.param).is_none_or(|p| *p == pipe))
+    }
 }
 
 /// One call by register class: the object, the slot, the integers, the
@@ -123,21 +135,19 @@ impl Host for FakeHost {
     fn callback_registered_fn(&self) -> u64 {
         0xC0DE
     }
-    fn get_callback(&self, _pipe: i32) -> Option<RawCallback> {
-        let c = self.callbacks.borrow();
-        c.first().map(|(raw, _)| *raw)
+    fn get_callback(&self, pipe: i32) -> Option<RawCallback> {
+        self.first_of(pipe).map(|n| self.callbacks.borrow()[n].0)
     }
     fn payload(&self, param: u64, size: i32) -> Vec<u8> {
         let c = self.callbacks.borrow();
-        let (raw, bytes) = c.first().expect("a callback is out");
+        let (raw, bytes) = c.iter().find(|(raw, _)| raw.param == param).expect("a callback is out");
         assert_eq!((raw.param, raw.size), (param, size));
         bytes.clone()
     }
     fn free_last_callback(&self, pipe: i32) -> bool {
         self.freed.borrow_mut().push(pipe);
-        let mut c = self.callbacks.borrow_mut();
-        if !c.is_empty() {
-            c.remove(0);
+        if let Some(n) = self.first_of(pipe) {
+            self.callbacks.borrow_mut().remove(n);
         }
         true
     }
@@ -3620,6 +3630,239 @@ fn a_destroyed_objects_number_is_used_again() {
         assert_ne!(p, 0);
     }
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// D1054: the game-server interfaces reach the client at their Linux slots with
+/// each argument's own width, a secure start, a token, a clan and a stats write
+/// included; pointers go as they are, NULL too; what other people see is named
+/// once.
+#[test]
+fn the_interfaces_of_d1054_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    let versions = [
+        ("SteamGameServer012", 44, 5),
+        ("SteamGameServer014", 44, 5),
+        ("SteamGameServer015", 44, 5),
+        ("SteamGameServerStats001", 10, 1),
+    ];
+    for (version, methods, social) in versions {
+        let mut r = Run::new();
+        r.m.put(0xE00, format!("{version}\0").as_bytes());
+        r.m.put(0xE80, b"text\0");
+        r.call(op::INIT, &[1, 480]).unwrap();
+        let server = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+        let object = 0x1000 + *r.h.next.borrow();
+        let i = steam::interface_index(version.as_bytes()).unwrap();
+        *r.h.rax.borrow_mut() = JUNK | 0x1_FF01;
+        let table = steam::interface(i).unwrap().methods;
+        assert_eq!(table.len(), methods);
+        // With values, then with every pointer NULL.
+        for null in [false, true] {
+            for m in table {
+                let struct_return = matches!(m.ret, Ret::Sret(_));
+                let given: Vec<u64> = (0u64..)
+                    .zip(m.args)
+                    .map(|(n, a)| match a {
+                        Arg::Ptr | Arg::Str if null => 0,
+                        Arg::Str => 0xE80,
+                        _ => JUNK | (0x4001 + n * 0x100),
+                    })
+                    .collect();
+                let floats = m.args.iter().any(|a| matches!(a, Arg::F32 | Arg::F64));
+                let out: &[u64] = if struct_return { &[OUT] } else { &[] };
+                let answer = r.call(op::METHOD, &[&[server, u64::from(m.slot)], &given[..], out].concat());
+                let want: Vec<u64> = given
+                    .iter()
+                    .zip(m.args)
+                    .map(|(&v, a)| match a {
+                        Arg::Bool => 1,
+                        Arg::U16 => v & 0xFFFF,
+                        Arg::F32 => v & 0xFFFF_FFFF,
+                        _ => v,
+                    })
+                    .collect();
+                if floats {
+                    let c = r.h.by_class.borrow_mut().pop().unwrap();
+                    let class = |float: bool| {
+                        let of = want.iter().zip(m.args);
+                        of.filter(|(_, a)| matches!(a, Arg::F32 | Arg::F64) == float)
+                            .map(|(v, _)| *v)
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(c, (object, m.linux, class(false), class(true), vec![], "rax".into()), "{}", m.name);
+                    assert_eq!(answer, Ok(1), "{}", m.name);
+                    continue;
+                }
+                let answered = match m.ret {
+                    Ret::Void => 0,
+                    Ret::Bool => 1,
+                    Ret::I32 | Ret::U32 => 0x1_FF01,
+                    // The guest thunk writes a CSteamID where the game wants it.
+                    Ret::U64 | Ret::SretU64 => JUNK | 0x1_FF01,
+                    Ret::Sret(_) => OUT,
+                    other => panic!("{}: {other:?}", m.name),
+                };
+                assert_eq!(answer, Ok(answered), "{version} {}", m.name);
+                assert_eq!(r.h.calls.borrow_mut().pop(), Some((object, m.linux, want)), "{}", m.name);
+            }
+        }
+        let lines = r.lines.borrow();
+        assert_eq!(lines.len(), social, "{version}: once each: {lines:?}");
+        assert!(lines.iter().all(|l| l.contains("reaches other people") && !l.contains("text")), "{lines:?}");
+    }
+}
+
+/// D1054: the callbacks of a server; the two whose packings differ arrive in the
+/// Windows layout.
+#[test]
+fn the_callbacks_of_d1054_are_converted() {
+    let (player, group) = (0x0110_0001_1122_3344u64.to_le_bytes(), 0x0170_0000_5566_7788u64.to_le_bytes());
+    let int = |v: i32| v.to_le_bytes();
+    let same = |id, bytes: Vec<u8>| deliver(id, bytes.clone(), bytes);
+    let text = [b'a'; 128];
+    same(115, vec![1]);
+    same(201, [player, player].concat());
+    same(202, [&player[..], &int(2), &text].concat());
+    same(203, [&player[..], &int(5)].concat());
+    deliver(206, [&player[..], &text, &[1, 0xEE, 0xEE, 0xEE]].concat(), [&player[..], &text, &[1], &[0; 7]].concat());
+    same(207, [int(1), int(2), int(3), int(4)].concat());
+    same(208, [&player[..], &group, &[1, 0]].concat());
+    // GSReputation_t: the game's ID at 20 on Linux, at 24 on Windows.
+    let (before, game) = ([&int(1)[..], &int(99), &[1]].concat(), 480u64.to_le_bytes());
+    deliver(
+        209,
+        [&before[..], &[0xEE; 3], &int(7), &[0x87, 0x69, 0xEE, 0xEE], &game, &int(60)].concat(),
+        [&before[..], &[0; 3], &int(7), &[0x87, 0x69], &[0; 6], &game, &int(60), &[0; 4]].concat(),
+    );
+    same(210, int(1).to_vec());
+    same(211, [&int(1)[..], &int(2), &int(3), &int(4), &player].concat());
+    same(1800, [&int(1)[..], &player].concat());
+    same(1801, [&int(1)[..], &player].concat());
+}
+
+/// D1054: a game with a server has two pipes. Each has its own objects, current
+/// callback and call results; the release of the server's leaves the client's
+/// as they are, and the server's numbers are used again.
+#[test]
+fn a_server_pipe_and_the_clients_are_apart() {
+    const SERVER: u64 = 0xE00;
+    let (client_pipe, server_pipe) = (1u64, 2u64);
+    let mut r = Run::new();
+    r.m.put(SERVER, b"SteamGameServer015\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let client = r.call(op::CREATE_INTERFACE, &[CLIENT]).unwrap();
+    r.h.pipes.replace([(0xAA, 2), (0xBB, 1), (0xCC, 2)].into());
+    // GetISteamGenericInterface(user, pipe, version), GetISteamUtils(pipe, version).
+    // The first user of either pipe is 1.
+    let generic = |address: u64, pipe: u64, version: u64| {
+        *r.h.rax.borrow_mut() = address;
+        r.call(op::METHOD, &[client, 12, 1, pipe, version]).unwrap()
+    };
+    let utils = |address: u64, pipe: u64| {
+        *r.h.rax.borrow_mut() = address;
+        r.call(op::METHOD, &[client, 9, pipe, UTILS]).unwrap()
+    };
+    let mine = [generic(0x7000, client_pipe, USER), utils(0x7008, client_pipe)];
+    let its = [generic(0x7100, server_pipe, SERVER), utils(0x7108, server_pipe)];
+    assert_eq!(generic(0x7000, client_pipe, USER), mine[0], "the same object again");
+    let mut all = [mine, its].concat();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 4, "no object is both pipes'");
+    // Each reaches its own object of the client's.
+    let reached = |object: u64, slot: u64| {
+        r.h.calls.borrow_mut().clear();
+        r.call(op::METHOD, &[object, slot]).map(|_| r.h.calls.borrow()[0].0)
+    };
+    assert_eq!((reached(mine[1], 9), reached(its[1], 9)), (Ok(0x7008), Ok(0x7108)));
+
+    // A callback out on each pipe at once, both with bytes the engine keeps.
+    let one = |param: u64, score: u8| {
+        let raw = RawCallback { user: 1, id: 209, param, size: 32 };
+        (raw, vec![score; 32])
+    };
+    r.h.callbacks.replace(vec![one(0xAA, 2), one(0xBB, 1)]);
+    let next = |pipe: u64, out: u64| r.call(op::BGET_CALLBACK, &[pipe, out]);
+    let msg = |out: u64| CallbackMsg::read_from(&r.m.get(out, CallbackMsg::SIZE)).unwrap();
+    assert_eq!((next(client_pipe, OUT), next(server_pipe, OUT + 0x40)), (Ok(1), Ok(1)));
+    let kept = |pipe: i32| {
+        let st = r.e.lock();
+        st.pending.iter().filter(|(p, _)| *p == pipe).map(|(_, b)| b.contains(&(pipe as u8))).collect::<Vec<_>>()
+    };
+    assert_eq!((kept(1), kept(2)), (vec![true], vec![true]));
+    // Freeing the server's leaves the client's out.
+    assert_eq!(r.call(op::FREE_LAST_CALLBACK, &[server_pipe]), Ok(1));
+    assert_eq!((kept(1), kept(2)), (vec![true], vec![]));
+    assert_eq!(next(server_pipe, OUT + 0x40), Ok(0), "nothing of the client's");
+    r.h.callbacks.borrow_mut().push(one(0xCC, 2));
+    assert_eq!(next(server_pipe, OUT + 0x40), Ok(1));
+
+    // BReleaseSteamPipe(server): the server's objects and bytes are gone, and
+    // what the client answers is the game's.
+    let release = |pipe: u64| {
+        *r.h.rax.borrow_mut() = 0xAA01;
+        r.call(op::METHOD, &[client, 1, pipe])
+    };
+    r.h.calls.borrow_mut().clear();
+    assert_eq!(release(server_pipe), Ok(1));
+    assert_eq!(*r.h.calls.borrow(), [(0x1001, 1, vec![server_pipe])], "the client releases it");
+    assert_eq!((kept(1), kept(2)), (vec![true], vec![]));
+    for object in its {
+        assert_eq!(reached(object, 9), Err(CallError::UnknownObject));
+    }
+    assert_eq!((reached(mine[1], 9), reached(mine[0], 1)), (Ok(0x7008), Ok(0x7000)), "the client's work on");
+    {
+        let st = r.e.lock();
+        let at = st.pending[0].1.as_ptr_range();
+        assert!((at.start as u64..at.end as u64).contains(&msg(OUT).param), "its callback is where it was");
+    }
+    assert_eq!(r.call(op::FREE_LAST_CALLBACK, &[client_pipe]), Ok(1));
+
+    // Pipe 0 is none: ISteamClient itself, asked for on no pipe, stays.
+    assert_eq!(release(0), Ok(1));
+    assert_eq!(release(0xFFFF_FFFF), Ok(1));
+    assert_eq!(reached(client, 1), Ok(0x1001));
+
+    // A server that starts and stops for as long as the game runs.
+    for n in 0..5000 {
+        let server = generic(0x9000 + n * 8, server_pipe, SERVER);
+        assert_ne!(server, 0, "{n}");
+        assert_eq!(release(server_pipe), Ok(1));
+    }
+    assert_eq!(r.e.lock().objects.len(), 5);
+    assert_eq!(reached(mine[1], 9), Ok(0x7008));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// D1054: a call's result is asked for on the pipe the game names, and by the
+/// Utils object of the pipe.
+#[test]
+fn a_call_result_is_asked_for_on_its_own_pipe() {
+    let mut r = Run { h: FakeHost { result: vec![1; 12], ..FakeHost::default() }, ..Run::new() };
+    r.m.put(0xF00, &[0; 16]);
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let client = r.call(op::CREATE_INTERFACE, &[CLIENT]).unwrap();
+    let [mine, its] = [(1u64, 0x7000u64), (2, 0x7100)].map(|(pipe, address)| {
+        *r.h.rax.borrow_mut() = address;
+        r.call(op::METHOD, &[client, 9, pipe, UTILS]).unwrap()
+    });
+    let slot = {
+        let i = steam::interface_index(b"SteamUtils010").unwrap();
+        steam::interface(i).unwrap().methods.iter().find(|m| m.name == "GetAPICallResult").unwrap().slot
+    };
+    for utils in [mine, its] {
+        r.call(op::METHOD, &[utils, u64::from(slot), 0x55, OUT, 12, 1800, OUT + 0x100]).unwrap();
+    }
+    let asked: Vec<u64> =
+        r.h.asked
+            .borrow()
+            .iter()
+            .map(|a| match a.0 {
+                ResultFrom::Method { object, .. } => object,
+                ResultFrom::Export { pipe } => pipe as u64,
+            })
+            .collect();
+    assert_eq!(asked, [0x7000, 0x7100]);
 }
 
 /// D1053: a message's function is called with nothing around it; its buffer has

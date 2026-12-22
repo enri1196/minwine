@@ -51,7 +51,7 @@ pub static EXPORTS: &[Export] = &[
 pub static INTERFACES: &[Interface] = &[
     Interface { version: "SteamClient017", slots: 37, methods: &[
         Method { slot: 0, linux: 0, name: "CreateSteamPipe", conv: Conv::Forward, ret: Ret::I32, args: &[] },
-        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] },
         Method { slot: 2, linux: 2, name: "ConnectToGlobalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
         Method { slot: 3, linux: 3, name: "CreateLocalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 4, linux: 4, name: "ReleaseUser", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
@@ -90,7 +90,7 @@ pub static INTERFACES: &[Interface] = &[
     ] },
     Interface { version: "SteamClient023", slots: 38, methods: &[
         Method { slot: 0, linux: 0, name: "CreateSteamPipe", conv: Conv::Forward, ret: Ret::I32, args: &[] },
-        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] },
         Method { slot: 2, linux: 2, name: "ConnectToGlobalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
         Method { slot: 3, linux: 3, name: "CreateLocalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 4, linux: 4, name: "ReleaseUser", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
@@ -206,7 +206,7 @@ pub static INTERFACES: &[Interface] = &[
     ] },
     Interface { version: "SteamClient021", slots: 40, methods: &[
         Method { slot: 0, linux: 0, name: "CreateSteamPipe", conv: Conv::Forward, ret: Ret::I32, args: &[] },
-        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] },
         Method { slot: 2, linux: 2, name: "ConnectToGlobalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
         Method { slot: 3, linux: 3, name: "CreateLocalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 4, linux: 4, name: "ReleaseUser", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
@@ -248,7 +248,7 @@ pub static INTERFACES: &[Interface] = &[
     ] },
     Interface { version: "SteamClient014", slots: 34, methods: &[
         Method { slot: 0, linux: 0, name: "CreateSteamPipe", conv: Conv::Forward, ret: Ret::I32, args: &[] },
-        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] },
         Method { slot: 2, linux: 2, name: "ConnectToGlobalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
         Method { slot: 3, linux: 3, name: "CreateLocalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 4, linux: 4, name: "ReleaseUser", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
@@ -418,7 +418,7 @@ pub static INTERFACES: &[Interface] = &[
     ] },
     Interface { version: "SteamClient020", slots: 42, methods: &[
         Method { slot: 0, linux: 0, name: "CreateSteamPipe", conv: Conv::Forward, ret: Ret::I32, args: &[] },
-        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] },
         Method { slot: 2, linux: 2, name: "ConnectToGlobalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
         Method { slot: 3, linux: 3, name: "CreateLocalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 4, linux: 4, name: "ReleaseUser", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
@@ -1420,7 +1420,7 @@ pub static INTERFACES: &[Interface] = &[
     ] },
     Interface { version: "SteamClient015", slots: 30, methods: &[
         Method { slot: 0, linux: 0, name: "CreateSteamPipe", conv: Conv::Forward, ret: Ret::I32, args: &[] },
-        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "BReleaseSteamPipe", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] },
         Method { slot: 2, linux: 2, name: "ConnectToGlobalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
         Method { slot: 3, linux: 3, name: "CreateLocalUser", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 4, linux: 4, name: "ReleaseUser", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
@@ -2364,6 +2364,156 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 4, linux: 4, name: "CloseChannelWithUser", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int] },
         Method { slot: 5, linux: 5, name: "GetSessionConnectionInfo", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr] },
     ] },
+    Interface { version: "SteamGameServer012", slots: 44, methods: &[
+        Method { slot: 0, linux: 0, name: "InitGameServer", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::U16, Arg::U16, Arg::Int, Arg::Int, Arg::Str] },
+        Method { slot: 1, linux: 1, name: "SetProduct", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 2, linux: 2, name: "SetGameDescription", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 3, linux: 3, name: "SetModDir", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 4, linux: 4, name: "SetDedicatedServer", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 5, linux: 5, name: "LogOn", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 6, linux: 6, name: "LogOnAnonymous", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 7, linux: 7, name: "LogOff", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 8, linux: 8, name: "BLoggedOn", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 9, linux: 9, name: "BSecure", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 10, linux: 10, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
+        Method { slot: 11, linux: 11, name: "WasRestartRequested", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 12, linux: 12, name: "SetMaxPlayerCount", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 13, linux: 13, name: "SetBotPlayerCount", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 14, linux: 14, name: "SetServerName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 15, linux: 15, name: "SetMapName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 16, linux: 16, name: "SetPasswordProtected", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 17, linux: 17, name: "SetSpectatorPort", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::U16] },
+        Method { slot: 18, linux: 18, name: "SetSpectatorServerName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 19, linux: 19, name: "ClearAllKeyValues", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 20, linux: 20, name: "SetKeyValue", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str, Arg::Str] },
+        Method { slot: 21, linux: 21, name: "SetGameTags", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 22, linux: 22, name: "SetGameData", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 23, linux: 23, name: "SetRegion", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 24, linux: 24, name: "SendUserConnectAndAuthenticate", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 25, linux: 25, name: "CreateUnauthenticatedUserConnection", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
+        Method { slot: 26, linux: 26, name: "SendUserDisconnect", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 27, linux: 27, name: "BUpdateUserData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Int] },
+        Method { slot: 28, linux: 28, name: "GetAuthSessionTicket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 29, linux: 29, name: "BeginAuthSession", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int] },
+        Method { slot: 30, linux: 30, name: "EndAuthSession", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 31, linux: 31, name: "CancelAuthTicket", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 32, linux: 32, name: "UserHasLicenseForApp", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 33, linux: 33, name: "RequestUserGroupStatus", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 34, linux: 34, name: "GetGameplayStats", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 35, linux: 35, name: "GetServerReputation", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 36, linux: 36, name: "GetPublicIP", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 37, linux: 37, name: "HandleIncomingPacket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::U16] },
+        Method { slot: 38, linux: 38, name: "GetNextOutgoingPacket", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 39, linux: 39, name: "EnableHeartbeats", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 40, linux: 40, name: "SetHeartbeatInterval", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 41, linux: 41, name: "ForceHeartbeat", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 42, linux: 42, name: "AssociateWithClan", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 43, linux: 43, name: "ComputeNewPlayerCompatibility", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+    ] },
+    Interface { version: "SteamGameServer014", slots: 44, methods: &[
+        Method { slot: 0, linux: 0, name: "InitGameServer", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::U16, Arg::U16, Arg::Int, Arg::Int, Arg::Str] },
+        Method { slot: 1, linux: 1, name: "SetProduct", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 2, linux: 2, name: "SetGameDescription", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 3, linux: 3, name: "SetModDir", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 4, linux: 4, name: "SetDedicatedServer", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 5, linux: 5, name: "LogOn", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 6, linux: 6, name: "LogOnAnonymous", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 7, linux: 7, name: "LogOff", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 8, linux: 8, name: "BLoggedOn", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 9, linux: 9, name: "BSecure", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 10, linux: 10, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
+        Method { slot: 11, linux: 11, name: "WasRestartRequested", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 12, linux: 12, name: "SetMaxPlayerCount", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 13, linux: 13, name: "SetBotPlayerCount", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 14, linux: 14, name: "SetServerName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 15, linux: 15, name: "SetMapName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 16, linux: 16, name: "SetPasswordProtected", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 17, linux: 17, name: "SetSpectatorPort", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::U16] },
+        Method { slot: 18, linux: 18, name: "SetSpectatorServerName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 19, linux: 19, name: "ClearAllKeyValues", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 20, linux: 20, name: "SetKeyValue", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str, Arg::Str] },
+        Method { slot: 21, linux: 21, name: "SetGameTags", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 22, linux: 22, name: "SetGameData", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 23, linux: 23, name: "SetRegion", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 24, linux: 24, name: "SetAdvertiseServerActive", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 25, linux: 25, name: "GetAuthSessionTicket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 26, linux: 26, name: "BeginAuthSession", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int] },
+        Method { slot: 27, linux: 27, name: "EndAuthSession", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 28, linux: 28, name: "CancelAuthTicket", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 29, linux: 29, name: "UserHasLicenseForApp", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 30, linux: 30, name: "RequestUserGroupStatus", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 31, linux: 31, name: "GetGameplayStats", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 32, linux: 32, name: "GetServerReputation", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 33, linux: 33, name: "GetPublicIP", conv: Conv::Forward, ret: Ret::Sret(20), args: &[] },
+        Method { slot: 34, linux: 34, name: "HandleIncomingPacket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::U16] },
+        Method { slot: 35, linux: 35, name: "GetNextOutgoingPacket", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 36, linux: 36, name: "AssociateWithClan", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 37, linux: 37, name: "ComputeNewPlayerCompatibility", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 38, linux: 38, name: "SendUserConnectAndAuthenticate_DEPRECATED", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 39, linux: 39, name: "CreateUnauthenticatedUserConnection", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
+        Method { slot: 40, linux: 40, name: "SendUserDisconnect_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 41, linux: 41, name: "BUpdateUserData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Int] },
+        Method { slot: 42, linux: 42, name: "SetMasterServerHeartbeatInterval_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 43, linux: 43, name: "ForceMasterServerHeartbeat_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+    ] },
+    Interface { version: "SteamGameServer015", slots: 44, methods: &[
+        Method { slot: 0, linux: 0, name: "InitGameServer", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::U16, Arg::U16, Arg::Int, Arg::Int, Arg::Str] },
+        Method { slot: 1, linux: 1, name: "SetProduct", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 2, linux: 2, name: "SetGameDescription", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 3, linux: 3, name: "SetModDir", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 4, linux: 4, name: "SetDedicatedServer", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 5, linux: 5, name: "LogOn", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 6, linux: 6, name: "LogOnAnonymous", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 7, linux: 7, name: "LogOff", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 8, linux: 8, name: "BLoggedOn", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 9, linux: 9, name: "BSecure", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 10, linux: 10, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
+        Method { slot: 11, linux: 11, name: "WasRestartRequested", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 12, linux: 12, name: "SetMaxPlayerCount", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 13, linux: 13, name: "SetBotPlayerCount", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 14, linux: 14, name: "SetServerName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 15, linux: 15, name: "SetMapName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 16, linux: 16, name: "SetPasswordProtected", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 17, linux: 17, name: "SetSpectatorPort", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::U16] },
+        Method { slot: 18, linux: 18, name: "SetSpectatorServerName", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 19, linux: 19, name: "ClearAllKeyValues", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 20, linux: 20, name: "SetKeyValue", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str, Arg::Str] },
+        Method { slot: 21, linux: 21, name: "SetGameTags", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 22, linux: 22, name: "SetGameData", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 23, linux: 23, name: "SetRegion", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Str] },
+        Method { slot: 24, linux: 24, name: "SetAdvertiseServerActive", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Bool] },
+        Method { slot: 25, linux: 25, name: "GetAuthSessionTicket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 26, linux: 26, name: "BeginAuthSession", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int] },
+        Method { slot: 27, linux: 27, name: "EndAuthSession", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 28, linux: 28, name: "CancelAuthTicket", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 29, linux: 29, name: "UserHasLicenseForApp", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 30, linux: 30, name: "RequestUserGroupStatus", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 31, linux: 31, name: "GetGameplayStats", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 32, linux: 32, name: "GetServerReputation", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 33, linux: 33, name: "GetPublicIP", conv: Conv::Forward, ret: Ret::Sret(20), args: &[] },
+        Method { slot: 34, linux: 34, name: "HandleIncomingPacket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::U16] },
+        Method { slot: 35, linux: 35, name: "GetNextOutgoingPacket", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 36, linux: 36, name: "AssociateWithClan", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 37, linux: 37, name: "ComputeNewPlayerCompatibility", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 38, linux: 38, name: "SendUserConnectAndAuthenticate_DEPRECATED", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Ptr] },
+        Method { slot: 39, linux: 39, name: "CreateUnauthenticatedUserConnection", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
+        Method { slot: 40, linux: 40, name: "SendUserDisconnect_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 41, linux: 41, name: "BUpdateUserData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Int] },
+        Method { slot: 42, linux: 42, name: "SetMasterServerHeartbeatInterval_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 43, linux: 43, name: "ForceMasterServerHeartbeat_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+    ] },
+    Interface { version: "SteamGameServerStats001", slots: 10, methods: &[
+        Method { slot: 0, linux: 0, name: "RequestUserStats", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 1, linux: 2, name: "GetUserStatFloat", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Ptr] },
+        Method { slot: 2, linux: 1, name: "GetUserStatInt32", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Ptr] },
+        Method { slot: 3, linux: 3, name: "GetUserAchievement", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Ptr] },
+        Method { slot: 4, linux: 5, name: "SetUserStatFloat", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::F32] },
+        Method { slot: 5, linux: 4, name: "SetUserStatInt32", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Int] },
+        Method { slot: 6, linux: 6, name: "UpdateUserAvgRateStat", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::F32, Arg::F64] },
+        Method { slot: 7, linux: 7, name: "SetUserAchievement", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str] },
+        Method { slot: 8, linux: 8, name: "ClearUserAchievement", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str] },
+        Method { slot: 9, linux: 9, name: "StoreUserStats", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+    ] },
 ];
 
 pub static SOCIAL: &[(u16, u16)] = &[
@@ -2547,6 +2697,22 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (60, 2), // SteamNetworkingMessages002::AcceptSessionWithUser
     (60, 3), // SteamNetworkingMessages002::CloseSessionWithUser
     (60, 4), // SteamNetworkingMessages002::CloseChannelWithUser
+    (61, 24), // SteamGameServer012::SendUserConnectAndAuthenticate
+    (61, 26), // SteamGameServer012::SendUserDisconnect
+    (61, 27), // SteamGameServer012::BUpdateUserData
+    (61, 39), // SteamGameServer012::EnableHeartbeats
+    (61, 42), // SteamGameServer012::AssociateWithClan
+    (62, 24), // SteamGameServer014::SetAdvertiseServerActive
+    (62, 36), // SteamGameServer014::AssociateWithClan
+    (62, 38), // SteamGameServer014::SendUserConnectAndAuthenticate_DEPRECATED
+    (62, 40), // SteamGameServer014::SendUserDisconnect_DEPRECATED
+    (62, 41), // SteamGameServer014::BUpdateUserData
+    (63, 24), // SteamGameServer015::SetAdvertiseServerActive
+    (63, 36), // SteamGameServer015::AssociateWithClan
+    (63, 38), // SteamGameServer015::SendUserConnectAndAuthenticate_DEPRECATED
+    (63, 40), // SteamGameServer015::SendUserDisconnect_DEPRECATED
+    (63, 41), // SteamGameServer015::BUpdateUserData
+    (64, 9), // SteamGameServerStats001::StoreUserStats
 ];
 
 pub static STRUCTS: &[Layout] = &[
@@ -2659,6 +2825,9 @@ pub static CALLBACKS: &[Callback] = &[
         Field { windows: 10, linux: 10, size: 2, role: Role::Plain },
         Field { windows: 12, linux: 12, size: 4, role: Role::Plain },
     ] } },
+    Callback { id: 115, layout: Layout { name: "GSPolicyResponse_t", windows_size: 1, linux_size: 1, fields: &[
+        Field { windows: 0, linux: 0, size: 1, role: Role::Plain },
+    ] } },
     Callback { id: 117, layout: Layout { name: "IPCFailure_t", windows_size: 1, linux_size: 1, fields: &[
         Field { windows: 0, linux: 0, size: 1, role: Role::Plain },
     ] } },
@@ -2700,6 +2869,55 @@ pub static CALLBACKS: &[Callback] = &[
         Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
         Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
         Field { windows: 12, linux: 12, size: 2560, role: Role::Plain },
+    ] } },
+    Callback { id: 201, layout: Layout { name: "GSClientApprove_t", windows_size: 16, linux_size: 16, fields: &[
+        Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 8, role: Role::Plain },
+    ] } },
+    Callback { id: 202, layout: Layout { name: "GSClientDeny_t", windows_size: 140, linux_size: 140, fields: &[
+        Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 128, role: Role::Plain },
+    ] } },
+    Callback { id: 203, layout: Layout { name: "GSClientKick_t", windows_size: 12, linux_size: 12, fields: &[
+        Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 206, layout: Layout { name: "GSClientAchievementStatus_t", windows_size: 144, linux_size: 140, fields: &[
+        Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 128, role: Role::Plain },
+        Field { windows: 136, linux: 136, size: 1, role: Role::Plain },
+    ] } },
+    Callback { id: 207, layout: Layout { name: "GSGameplayStats_t", windows_size: 16, linux_size: 16, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 208, layout: Layout { name: "GSClientGroupStatus_t", windows_size: 18, linux_size: 18, fields: &[
+        Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 8, role: Role::Plain },
+        Field { windows: 16, linux: 16, size: 1, role: Role::Plain },
+        Field { windows: 17, linux: 17, size: 1, role: Role::Plain },
+    ] } },
+    Callback { id: 209, layout: Layout { name: "GSReputation_t", windows_size: 40, linux_size: 32, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 1, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 4, role: Role::Plain },
+        Field { windows: 16, linux: 16, size: 2, role: Role::Plain },
+        Field { windows: 24, linux: 20, size: 8, role: Role::Plain },
+        Field { windows: 32, linux: 28, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 210, layout: Layout { name: "AssociateWithClanResult_t", windows_size: 4, linux_size: 4, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 211, layout: Layout { name: "ComputeNewPlayerCompatibilityResult_t", windows_size: 24, linux_size: 24, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 4, role: Role::Plain },
+        Field { windows: 16, linux: 16, size: 8, role: Role::Plain },
     ] } },
     Callback { id: 304, layout: Layout { name: "PersonaStateChange_t", windows_size: 16, linux_size: 12, fields: &[
         Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
@@ -3171,6 +3389,14 @@ pub static CALLBACKS: &[Callback] = &[
         Field { windows: 16, linux: 16, size: 4, role: Role::Plain },
     ] } },
     Callback { id: 1333, layout: Layout { name: "RemoteStorageLocalFileChange_t", windows_size: 1, linux_size: 1, fields: &[
+    ] } },
+    Callback { id: 1800, layout: Layout { name: "GSStatsReceived_t", windows_size: 12, linux_size: 12, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 8, role: Role::Plain },
+    ] } },
+    Callback { id: 1801, layout: Layout { name: "GSStatsStored_t", windows_size: 12, linux_size: 12, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 8, role: Role::Plain },
     ] } },
     Callback { id: 2101, layout: Layout { name: "HTTPRequestCompleted_t", windows_size: 32, linux_size: 24, fields: &[
         Field { windows: 0, linux: 0, size: 4, role: Role::Plain },

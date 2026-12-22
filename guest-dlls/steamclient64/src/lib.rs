@@ -12,9 +12,9 @@
 //!   process has: `SteamAppId` from its environment, else the number in
 //!   `steam_appid.txt` in its current directory (the host library reads
 //!   the host's, which are not the guest's).
-//! - Objects live in a fixed pool and are never freed: the client keeps
-//!   its interfaces for the process's life. The one exception is an object the
-//!   game destroys itself (a fake UDP port, D1053), whose place is used again.
+//! - Objects live in a fixed pool until the game releases the pipe it asked for
+//!   them on (D1054) or destroys one itself (a fake UDP port, D1053); the place is
+//!   then used again.
 //! - `Steam_IsKnownInterface`, `Steam_NotifyMissingInterface` and
 //!   `Steam_ReleaseThreadLocalMemory` are forwarded; the other exports
 //!   are generated logging thunks (`api/steam/interfaces.txt`).
@@ -22,9 +22,9 @@
 //!   `Steam_GetAPICallResult` are forwarded; the host converts each struct
 //!   to the Windows layout by callback id. Before and after it asks for a
 //!   callback, `Steam_BGetCallback` runs the client-to-guest calls the host
-//!   queued (the warning hooks, the server browser's calls on the game's
-//!   response objects, D915, and Steam Input's action events) on its own
-//!   thread; the `RunFrame` methods do so after the client's (D1044).
+//!   queued (the warning hooks, Steam Input's action events) on its own thread;
+//!   the `RunFrame` methods do so after the client's (D1044), and they alone run
+//!   the server browser's calls on the game's response objects (D915, D1054).
 //! - File names (D1043): a name the client opens is made absolute here, on
 //!   the calling thread, for the current directory is the guest's; the host
 //!   resolves it. What the client answers with a path the host has converted.
@@ -198,18 +198,19 @@ fn file_app_id() -> Option<u32> {
 
 /// A guest object: the vtable, then the host's object (as
 /// `steam_abi::object` encodes it). 0 is a free slot, `u64::MAX` one
-/// being claimed.
+/// being claimed. `pipe` is the one it was asked for on, 0 for none.
 #[repr(C)]
 struct Obj {
     vtable: AtomicU64,
     handle: AtomicU64,
+    pipe: AtomicU32,
 }
 
-/// The most objects a process holds (one per interface version and user).
+/// The most objects a process holds (one per interface version, user and pipe).
 const POOL: usize = 256;
 
 #[allow(clippy::declare_interior_mutable_const)]
-const FREE: Obj = Obj { vtable: AtomicU64::new(0), handle: AtomicU64::new(0) };
+const FREE: Obj = Obj { vtable: AtomicU64::new(0), handle: AtomicU64::new(0), pipe: AtomicU32::new(0) };
 static OBJECTS: [Obj; POOL] = [FREE; POOL];
 
 /// The vtables, one after another, in interface order.
@@ -245,8 +246,9 @@ fn vtable(index: u16) -> Option<u64> {
 
 static POOL_FULL: Once = Once::new();
 
-/// The guest object of the host's object `encoded` (0 for none).
-fn wrap(encoded: u64) -> u64 {
+/// The guest object of the host's object `encoded` (0 for none), asked for on
+/// `pipe`.
+fn wrap(encoded: u64, pipe: u32) -> u64 {
     let Some((index, _)) = object::decode(encoded) else { return 0 };
     if let Some(o) = OBJECTS.iter().find(|o| o.handle.load(Ordering::Acquire) == encoded) {
         return o as *const Obj as u64;
@@ -255,6 +257,7 @@ fn wrap(encoded: u64) -> u64 {
     for o in &OBJECTS {
         if o.handle.compare_exchange(0, u64::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
             o.vtable.store(vt, Ordering::Relaxed);
+            o.pipe.store(pipe, Ordering::Relaxed);
             o.handle.store(encoded, Ordering::Release);
             return o as *const Obj as u64;
         }
@@ -403,7 +406,8 @@ fn full_name(text: u64) -> Option<HeapBlock> {
 
 /// A method returning an interface: the guest object, or NULL.
 pub(crate) fn interface(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    wrap(forward(index, slot, this, args))
+    let pipe = st::method(index, slot).and_then(|m| st::pipe_of(m, args));
+    wrap(forward(index, slot, this, args), pipe.unwrap_or(0) as u32)
 }
 
 /// A method returning an 8-byte class through `ret` (MSVC's hidden
@@ -437,6 +441,28 @@ pub(crate) fn destroy_object(index: u16, slot: u16, this: u64, args: &[u64]) -> 
     let Some((h, o)) = claimed else { return forward(index, slot, this, args) };
     let r = forward_to(index, slot, h, args);
     o.handle.store(0, Ordering::Release);
+    r
+}
+
+/// `ISteamClient::BReleaseSteamPipe(hSteamPipe)` (D1054): the client frees the
+/// interface objects of the pipe, so their places here are claimed before the host
+/// is asked, and free for the next objects after it.
+pub(crate) fn release_pipe(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    let pipe = args[0] as u32;
+    let mut claimed = [false; POOL];
+    if handle_of(this).is_some() && pipe != 0 {
+        for (o, claimed) in OBJECTS.iter().zip(&mut claimed) {
+            let h = o.handle.load(Ordering::Acquire);
+            *claimed = h != 0
+                && h != u64::MAX
+                && o.pipe.load(Ordering::Relaxed) == pipe
+                && o.handle.compare_exchange(h, u64::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok();
+        }
+    }
+    let r = forward(index, slot, this, args);
+    for (o, _) in OBJECTS.iter().zip(claimed).filter(|(_, claimed)| *claimed) {
+        o.handle.store(0, Ordering::Release);
+    }
     r
 }
 
@@ -592,7 +618,7 @@ pub(crate) fn unbridged_export(e: usize) -> u64 {
 /// interface object, or NULL (`*pReturnCode` 0 or 1 when given).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateInterface(name: u64, return_code: u64) -> u64 {
-    let o = if ensure_init() { call(op::CREATE_INTERFACE, &[name]).map_or(0, wrap) } else { 0 };
+    let o = if ensure_init() { call(op::CREATE_INTERFACE, &[name]).map_or(0, |o| wrap(o, 0)) } else { 0 };
     if return_code != 0 {
         ptr::write_u32(return_code, u32::from(o == 0));
     }
@@ -719,11 +745,10 @@ pub extern "system" fn Steam_BGetCallback(pipe: u32, msg: u64, _unused: u64) -> 
     if INIT.load(Ordering::Acquire) != 2 {
         return 0;
     }
-    run_client_calls(client_call::EVERY);
+    run_client_calls(client_call::WITH_A_CALLBACK);
     let got = call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).map_or(0, |v| u32::from(v != 0));
-    // What the client queued while it was asked (a server browser's answers,
-    // D915) runs now, not a frame later.
-    run_client_calls(client_call::EVERY);
+    // What the client queued while it was asked runs now, not a frame later.
+    run_client_calls(client_call::WITH_A_CALLBACK);
     got
 }
 

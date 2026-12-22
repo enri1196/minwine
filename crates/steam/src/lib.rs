@@ -200,9 +200,11 @@ const MAX_OBJECTS: usize = 4096;
 struct State {
     /// `Some(Ok)` once loaded, `Some(Err)` once loading failed.
     loaded: Option<Result<Option<u32>, String>>,
-    /// Client objects by number: address and interface. The address of one the
-    /// game destroyed is 0, and its number is the next new object's (D1053).
-    objects: Vec<(u64, u16)>,
+    /// Client objects by number: address, interface and the pipe it was asked
+    /// for on (0 for none). The address of one the game destroyed (D1053), or
+    /// whose pipe it released (D1054), is 0, and its number is the next new
+    /// object's.
+    objects: Vec<(u64, u16, i32)>,
     /// What was reported already (once per process).
     reported: BTreeSet<String>,
     /// The methods reaching other people that were called and reported
@@ -485,21 +487,22 @@ impl Engine {
         }
     }
 
-    /// The number of the client object `address` of `interface`, kept
+    /// The number of the client object `address` of `interface` on `pipe`, kept
     /// once; `None` when the process holds too many.
-    fn keep(&self, address: u64, interface: u16) -> Option<u32> {
+    fn keep(&self, address: u64, interface: u16, pipe: i32) -> Option<u32> {
+        let object = (address, interface, pipe);
         let mut st = self.lock();
-        if let Some(n) = st.objects.iter().position(|&o| o == (address, interface)) {
+        if let Some(n) = st.objects.iter().position(|&o| o == object) {
             return Some(n as u32);
         }
         if let Some(n) = st.objects.iter().position(|o| o.0 == 0) {
-            st.objects[n] = (address, interface);
+            st.objects[n] = object;
             return Some(n as u32);
         }
         if st.objects.len() >= MAX_OBJECTS {
             return None;
         }
-        st.objects.push((address, interface));
+        st.objects.push(object);
         Some(st.objects.len() as u32 - 1)
     }
 
@@ -513,23 +516,31 @@ impl Engine {
         }
     }
 
+    /// Forget what the process has of `pipe`, which the client is about to
+    /// release (D1054): its objects and its current callback's bytes.
+    fn forget_pipe(&self, pipe: i32) {
+        let mut st = self.lock();
+        st.objects.iter_mut().filter(|o| o.2 == pipe && pipe != 0).for_each(|o| *o = (0, 0, 0));
+        st.pending.retain(|(p, _)| *p != pipe);
+    }
+
     /// The object `encoded` names: its address and interface.
     fn object(&self, encoded: u64) -> Result<(u64, u16), CallError> {
         let (interface, number) = object::decode(encoded).ok_or(CallError::UnknownObject)?;
         let st = self.lock();
         match st.objects.get(number as usize) {
-            Some(&(address, i)) if i == interface && address != 0 => Ok((address, i)),
+            Some(&(address, i, _)) if i == interface && address != 0 => Ok((address, i)),
             _ => Err(CallError::UnknownObject),
         }
     }
 
-    /// An interface pointer the client returned for `version` (index
-    /// `interface`), as the guest's object; 0 for NULL.
-    fn wrap(&self, log: &dyn Fn(&str), address: u64, interface: u16) -> u64 {
+    /// An interface pointer the client returned on `pipe` (0 for none) for
+    /// `version` (index `interface`), as the guest's object; 0 for NULL.
+    fn wrap(&self, log: &dyn Fn(&str), address: u64, interface: u16, pipe: i32) -> u64 {
         if address == 0 {
             return 0;
         }
-        match self.keep(address, interface) {
+        match self.keep(address, interface, pipe) {
             Some(n) => object::encode(interface, n),
             None => {
                 self.once(log, format!("steam: more than {MAX_OBJECTS} client objects; no more are bridged"));
@@ -602,7 +613,7 @@ impl Engine {
                 let version = read_cstr(mem, block[0])?;
                 self.loaded()?;
                 let Some(i) = self.bridged(log, &version) else { return Ok(0) };
-                Ok(self.wrap(log, host.create_interface(&version), i))
+                Ok(self.wrap(log, host.create_interface(&version), i, 0))
             }
             op::METHOD => self.method(host, mem, paths, log, block),
             op::RELEASE_THREAD_LOCAL_MEMORY => {
@@ -730,6 +741,10 @@ impl Engine {
                 host.call(m.name, self.forget(block[0])?, m.linux, args);
                 Ok(0)
             }
+            Conv::ReleasePipe => {
+                self.forget_pipe(args[0] as i32);
+                Ok(masked(m.ret, host.call(m.name, address, m.linux, args)))
+            }
             Conv::NetConfigSet => self.net_config_set(host, mem, log, m, address, args),
             Conv::NetConfigGet => self.net_config_get(host, mem, log, m, address, args),
             Conv::ReleaseRequest | Conv::CancelQuery => {
@@ -808,11 +823,12 @@ impl Engine {
                     let wanted = read_cstr(mem, args[usize::from(n)])?;
                     let Some(i) = self.bridged(log, &wanted) else { return Ok(0) };
                     let address = linux.call(host, m, address, Returns::Rax) as u64;
-                    return Ok(self.wrap(log, address, i));
+                    let pipe = steam::pipe_of(m, args).unwrap_or(0);
+                    return Ok(self.wrap(log, address, i, pipe));
                 }
                 if let Ret::Object(i) = m.ret {
                     let address = linux.call(host, m, address, Returns::Rax) as u64;
-                    return Ok(self.wrap(log, address, i));
+                    return Ok(self.wrap(log, address, i, 0));
                 }
                 let returns = if m.ret == Ret::F32 { Returns::Xmm0 } else { Returns::Rax };
                 let r = masked(m.ret, linux.call(host, m, address, returns) as u64);

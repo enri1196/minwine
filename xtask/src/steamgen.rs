@@ -225,18 +225,20 @@ fn conv(word: &str) -> Option<&'static str> {
         "net-config-get" => "NetConfigGet",
         "net-receive" | "net-send" | "net-allocate" => "Forward",
         "destroys-this" => "Destroy",
+        "release-pipe" => "ReleasePipe",
         _ => return None,
     })
 }
 
 /// The guest DLL's function for a conversion word whose work is done there
-/// (D1053): the host forwards the method, or forgets its object.
+/// (D1053): the host forwards the method, or forgets its object or its pipe's.
 fn guest_conv(word: &str) -> Option<&'static str> {
     Some(match word {
         "net-receive" => "receive_messages",
         "net-send" => "send_messages",
         "net-allocate" => "allocate_message",
         "destroys-this" => "destroy_object",
+        "release-pipe" => "release_pipe",
         _ => return None,
     })
 }
@@ -523,6 +525,9 @@ fn parse(text: &str) -> Result<Desc> {
                 if matches!(conv, "ReleaseRequest" | "CancelQuery") && (args != ["Int"] || ret != "Void") {
                     return Err(bad("release-request and cancel-query take one int and return void"));
                 }
+                if conv == "ReleasePipe" && (args != ["Int"] || ret != "Bool") {
+                    return Err(bad("release-pipe is bool int"));
+                }
                 if conv == "LocalFileChange" && (args != ["Int", "Ptr", "Ptr"] || ret != "U64") {
                     return Err(bad("local-file-change is u64 int ptr ptr"));
                 }
@@ -749,7 +754,7 @@ fn render_thunks(d: &Desc) -> String {
          use steam_abi::client_call;\n\n\
          use crate::{\n    \
          allocate_message, destroy_object, forward, forward_paths, forward_pump, interface, receive_messages, \
-         send_messages, sret,\n    \
+         release_pipe, send_messages, sret,\n    \
          sret_struct, stub_export, unbridged, unbridged_export,\n\
          };\n\n",
     );
@@ -1083,6 +1088,11 @@ callback 11 Empty_t
             "destroys-this i32",
             "destroys-this void social",
             "destroys-this void pump",
+            "release-pipe void int",
+            "release-pipe bool",
+            "release-pipe bool ptr",
+            "release-pipe bool int int",
+            "release-pipe bool int social",
             "forward object:B int",
             "forward object: int",
             "forward object:A path-in",
@@ -1100,9 +1110,19 @@ callback 11 Empty_t
         assert!(parse("interface A 1\n0 X forward object:B\ninterface B 1").is_err(), "described after its use");
     }
 
+    /// D1054: the release of a pipe, whose objects both sides let go of.
+    #[test]
+    fn the_release_of_a_pipe() {
+        let d = parse("interface Client001 1\n0 Release release-pipe bool int\n").unwrap();
+        let method = "name: \"Release\", conv: Conv::ReleasePipe, ret: Ret::Bool, args: &[Arg::Int] }";
+        assert!(render_table(&d).contains(method));
+        assert!(render_thunks(&d).contains("    release_pipe(0, 0, this, &[a0])"));
+    }
+
     /// D1044: in the committed description every RunFrame that raises action
-    /// events or runs in `SteamAPI_RunCallbacks` pumps, nothing else does, and
-    /// no method waits for this conversion.
+    /// events, runs in `SteamAPI_RunCallbacks` or is the same function of the client
+    /// (ISteamClient's, D1054) pumps, nothing else does, and no method waits for
+    /// this conversion.
     #[test]
     fn the_run_frames_pump() {
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
@@ -1110,7 +1130,7 @@ callback 11 Empty_t
             for m in &i.methods {
                 let want = match i.version.trim_end_matches(|c: char| c.is_ascii_digit()) {
                     "SteamInput" if m.name == "RunFrame" => pump("pump=action-event"),
-                    "SteamUtils" if m.name == "RunFrame" => pump("pump"),
+                    "SteamUtils" | "SteamClient" if m.name == "RunFrame" => pump("pump"),
                     "SteamNetworkingSockets" if m.name == "RunCallbacks" => pump("pump=net-callbacks"),
                     _ => None,
                 };
@@ -1118,7 +1138,7 @@ callback 11 Empty_t
                 assert_ne!(m.why.as_deref(), Some("needs-c7"), "{} {}", i.version, m.name);
             }
         }
-        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4 + 3);
+        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4 + 6 + 3);
     }
 
     /// D1046: the flag of the calls that reach other people, in a list of its
