@@ -290,6 +290,9 @@ pub enum Ret {
     /// the bytes at the guest's pointer, which follows the arguments in
     /// the block.
     Sret(u8),
+    /// A `float` (D1042): `xmm0` on both sides, its bits in the low half of
+    /// the result.
+    F32,
 }
 
 /// The largest [`Ret::Sret`] struct.
@@ -329,6 +332,45 @@ pub enum Arg {
     /// gets a host object whose methods queue each call for a guest thread
     /// (NULL stays NULL).
     Response(Responder),
+    /// A `float` (D1042): its bits in the low half of the block's word (the
+    /// upper half is not read). MSVC passes it in the XMM register of its
+    /// position, System V in the next free one.
+    F32,
+    /// A `double` (D1042): its bits, the same.
+    F64,
+}
+
+/// The integer registers System V has after `this`; one less when a hidden
+/// struct pointer comes before it.
+pub const SYSV_INTS: usize = 5;
+/// Its registers for floats, `xmm0` to `xmm7`.
+pub const SYSV_FLOATS: usize = 8;
+/// The most stack words of a call: with [`SYSV_INTS`], [`MAX_METHOD_ARGS`].
+pub const SYSV_STACK: usize = MAX_METHOD_ARGS - SYSV_INTS;
+
+/// The arguments after `this` by System V class (D1042): the integer
+/// registers in order, `xmm0` up (each a float's or a double's bits), and
+/// the stack words in argument order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SysvArgs<'a> {
+    pub ints: &'a [u64],
+    pub floats: &'a [u64],
+    pub stack: &'a [u64],
+}
+
+/// Where a System V method leaves its result (D1042).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Returns<'a> {
+    /// `rax`, or nothing.
+    Rax,
+    /// `rax` (the low half) and `rdx`: a struct of 9 to 16 bytes with
+    /// integer-class members.
+    RaxRdx,
+    /// `xmm0`: a float or a double.
+    Xmm0,
+    /// This buffer, through the hidden pointer before `this`: a struct of
+    /// more than 16 bytes.
+    Memory(&'a mut [u8]),
 }
 
 /// The ABI value of `ISteamRemoteStorage`'s
@@ -1005,6 +1047,36 @@ mod tests {
             let found = i.methods.iter().filter(|m| m.name == "GetAPICallResult" || m.conv == Conv::ApiCallResult);
             assert_eq!(found.count(), usize::from(i.version.starts_with("SteamUtils")), "{}", i.version);
         }
+    }
+
+    /// D1042: the methods with float arguments of the UserStats versions and
+    /// SteamController006, at the float overload's Linux slot.
+    #[test]
+    fn the_interfaces_of_d1042() {
+        const RATE: &[Arg] = &[Arg::Str, Arg::F32, Arg::F64];
+        const SHOW: &[Arg] = &[Arg::Int, Arg::Int, Arg::F32, Arg::F32, Arg::F32];
+        let want = [
+            ("STEAMUSERSTATS_INTERFACE_VERSION012", 3, 4, "SetStatFloat", &RATE[..2]),
+            ("STEAMUSERSTATS_INTERFACE_VERSION012", 5, 5, "UpdateAvgRateStat", RATE),
+            ("STEAMUSERSTATS_INTERFACE_VERSION011", 3, 4, "SetStatFloat", &RATE[..2]),
+            ("STEAMUSERSTATS_INTERFACE_VERSION011", 5, 5, "UpdateAvgRateStat", RATE),
+            ("SteamController006", 26, 26, "ShowDigitalActionOrigins", SHOW),
+            ("SteamController006", 27, 27, "ShowAnalogActionOrigins", SHOW),
+            ("STEAMUSERSTATS_INTERFACE_VERSION013", 2, 3, "SetStatFloat", &RATE[..2]),
+            ("STEAMUSERSTATS_INTERFACE_VERSION013", 4, 4, "UpdateAvgRateStat", RATE),
+        ];
+        let float = |m: &&Method| m.ret == Ret::F32 || m.args.iter().any(|a| matches!(a, Arg::F32 | Arg::F64));
+        let mut found = 0;
+        for i in INTERFACES.iter().filter(|i| want.iter().any(|w| w.0 == i.version)) {
+            for m in i.methods.iter().filter(float) {
+                assert!(want.contains(&(i.version, m.slot, m.linux, m.name, m.args)), "{} {}", i.version, m.name);
+                assert_eq!((m.conv, m.ret), (Conv::Forward, Ret::Bool), "{}", m.name);
+                found += 1;
+            }
+        }
+        assert_eq!(found, want.len());
+        let controller = interface(interface_index(b"SteamController006").unwrap()).unwrap();
+        assert_eq!(controller.methods.len(), 31, "every slot named");
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

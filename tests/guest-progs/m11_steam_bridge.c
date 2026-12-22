@@ -514,6 +514,96 @@ static const char *session_ticket(void) {
     return t.seen ? "callback" : "timeout";
 }
 
+// D1042: float arguments, on Spacewar's own stat MaxFeetTraveled (the user's
+// yes to stat writes: Q20), then StoreStats, whose UserStatsStored_t (1102)
+// says that Steam took it.
+//
+// Spacewar's float stats are increment-only (its schema in the client's
+// cache), so a higher value could never be taken back, and none is written.
+// The rule makes a test of its own: the client compares what it gets with the
+// user's value. In each UserStats version SetStatFloat of a lower value is
+// refused and changes nothing, which no zero or stale register would be, and
+// of the user's own is taken and reads back bit for bit. That is what is
+// stored: the account ends as it began.
+#define FEET "MaxFeetTraveled"
+typedef struct {
+    int result; // the EResult, 0 until it comes
+} Stored;
+static void stats_stored(const CallbackMsg *msg, void *context) {
+    uint64_t game;
+    // The game's ID (its app is the low 24 bits), then the EResult.
+    if (msg->id == 1102 && msg->size >= 12) {
+        memcpy(&game, msg->param, 8);
+        if ((game & 0xFFFFFF) == APP) {
+            memcpy(&((Stored *)context)->result, (char *)msg->param + 8, 4);
+        }
+    }
+}
+static const char *set_float(void) {
+    static const struct {
+        const char *version;
+        int get, set; // GetStatFloat, SetStatFloat
+    } STATS[] = {{"STEAMUSERSTATS_INTERFACE_VERSION011", 1, 3},
+                 {"STEAMUSERSTATS_INTERFACE_VERSION012", 1, 3},
+                 {"STEAMUSERSTATS_INTERFACE_VERSION013", 0, 2}};
+    enum { VERSIONS = sizeof STATS / sizeof *STATS };
+    typedef uint8_t (*Get)(void *, const char *, float *);
+    typedef uint8_t (*Set)(void *, const char *, float);
+    void *stats[VERSIONS];
+    for (int i = 0; i < VERSIONS; i++) {
+        stats[i] = interface_of(STATS[i].version);
+        if (!stats[i]) {
+            return "null";
+        }
+    }
+    void *last = stats[VERSIONS - 1];
+    Get get = SLOT(last, STATS[VERSIONS - 1].get, Get);
+    Set set = SLOT(last, STATS[VERSIONS - 1].set, Set);
+
+    // 011's 0, RequestCurrentStats; the user's stats are here once one reads.
+    SLOT(stats[0], 0, uint8_t(*)(void *))(stats[0]);
+    float own = 0, now;
+    int ready = 0;
+    for (int i = 0; i < 200 && !(ready = get(last, FEET, &own)); i++) {
+        pump(NULL, NULL);
+        Sleep(50);
+    }
+    if (!ready) {
+        return "no-stat";
+    }
+    const char *wrong = NULL;
+    for (int i = 0; i < VERSIONS && !wrong; i++) {
+        Set set_one = SLOT(stats[i], STATS[i].set, Set);
+        if (set_one(stats[i], FEET, own * 0.75f - 1.625f)) {
+            wrong = "lower-taken";
+        } else if (!set_one(stats[i], FEET, own)) {
+            wrong = "not-set";
+        } else if (!SLOT(stats[i], STATS[i].get, Get)(stats[i], FEET, &now) || memcmp(&now, &own, 4)) {
+            wrong = "another-value";
+        }
+    }
+    // The user's value, whatever happened, before anything is stored.
+    if (!set(last, FEET, own) || !get(last, FEET, &now) || memcmp(&now, &own, 4)) {
+        return "not-restored";
+    }
+    if (wrong) {
+        return wrong;
+    }
+    // 013's 9, StoreStats.
+    Stored s = {0};
+    if (!SLOT(last, 9, uint8_t(*)(void *))(last)) {
+        return "no-store";
+    }
+    for (int i = 0; i < 400 && !s.result; i++) {
+        pump(stats_stored, &s);
+        Sleep(50);
+    }
+    if (!get(last, FEET, &now) || memcmp(&now, &own, 4)) {
+        return "changed-by-the-store";
+    }
+    return s.result == 1 ? "stored" : s.result ? "refused" : "no-callback";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -537,6 +627,7 @@ static const struct {
     {"user.level", "same-in-017", user_level},
     {"user.encrypted-ticket", "delivered", encrypted_ticket},
     {"user.session-ticket", "callback", session_ticket},
+    {"stats.set-float", "stored", set_float},
 };
 
 // --------------------------------------------------------------------- main

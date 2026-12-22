@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** D1040
+- **Amended by:** D1040, D1042
 - **Superseded by:** —
 
 The Steam bridge describes the interface versions NieR Replicant

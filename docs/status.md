@@ -1177,6 +1177,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `ISteamUtils::GetAPICallResult` gives a game its call results in the
   Windows layout, as `Steam_GetAPICallResult` does, in every SteamUtils
   version the bridge carries (M11, D1041).
+- The Steam bridge passes `float` and `double` arguments: a game's float stats
+  and average rates reach Steam (`SetStat`, `UpdateAvgRateStat`) in every
+  ISteamUserStats version it carries (M11, D1042).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

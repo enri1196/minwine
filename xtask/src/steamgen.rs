@@ -21,6 +21,11 @@ pub const DEF: &str = "guest-dlls/steamclient64/exports.def";
 
 /// The most arguments after `this` (`steam_abi::MAX_METHOD_ARGS`).
 const MAX_ARGS: usize = 14;
+/// `steam_abi::SYSV_INTS`, `SYSV_FLOATS` and `SYSV_STACK`: the registers of
+/// each class after `this`, and the stack words, that the host's callers have.
+const SYSV_INTS: usize = 5;
+const SYSV_FLOATS: usize = 8;
+const SYSV_STACK: usize = MAX_ARGS - SYSV_INTS;
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let (check, report) = match args {
@@ -202,6 +207,8 @@ fn arg(word: &str) -> Option<String> {
         "u16" => "U16".into(),
         "i8" => "I8".into(),
         "i16" => "I16".into(),
+        "f32" => "F32".into(),
+        "f64" => "F64".into(),
         "list-response" => "Response(Responder::List)".into(),
         "ping-response" => "Response(Responder::Ping)".into(),
         "players-response" => "Response(Responder::Players)".into(),
@@ -213,20 +220,31 @@ fn arg(word: &str) -> Option<String> {
     })
 }
 
-/// How many integer slots the System V call takes for `args` after `this`
-/// (D915): the first five integers in registers, then every `Mem` struct's
-/// eight-byte words and the integers past the fifth on the stack, the
-/// registers padded to five when the stack is used.
-fn linux_slots(args: &[String]) -> usize {
-    let (mut regs, mut stack) = (0usize, 0usize);
+/// The number in `word` between `prefix` and a `)`.
+fn sized(word: &str, prefix: &str) -> Option<usize> {
+    word.strip_prefix(prefix)?.strip_suffix(')')?.parse().ok()
+}
+
+/// How many stack words the System V call of a method returning `ret` takes
+/// for `args` after `this` (D915, D1042): every `Mem` struct's eight-byte
+/// words, and the integers and floats that find no register of their class
+/// left. A struct of more than 16 bytes comes back through a hidden pointer,
+/// which takes an integer register.
+fn stack_words(ret: &str, args: &[String]) -> usize {
+    let room = SYSV_INTS - usize::from(sized(ret, "Sret(").is_some_and(|n| n > 16));
+    let (mut ints, mut floats, mut stack) = (0usize, 0usize, 0usize);
     for a in args {
-        match a.strip_prefix("Mem(").and_then(|n| n.strip_suffix(')')).and_then(|n| n.parse::<usize>().ok()) {
+        let (class, room) = match a.as_str() {
+            "F32" | "F64" => (&mut floats, SYSV_FLOATS),
+            _ => (&mut ints, room),
+        };
+        match sized(a, "Mem(") {
             Some(n) => stack += n.div_ceil(8),
-            None if regs < 5 => regs += 1,
+            None if *class < room => *class += 1,
             None => stack += 1,
         }
     }
-    if stack == 0 { regs } else { 5 + stack }
+    stack
 }
 
 /// The `Ret` expression of a return word.
@@ -240,6 +258,7 @@ fn ret(word: &str) -> Option<String> {
         "i32" => "I32".into(),
         "u32" => "U32".into(),
         "u64" => "U64".into(),
+        "f32" => "F32".into(),
         "sret-u64" => "SretU64".into(),
         w if w.starts_with("sret-") => {
             let n = w["sret-".len()..].parse::<u8>().ok().filter(|n| (1..=64).contains(n))?;
@@ -316,7 +335,9 @@ fn parse(text: &str) -> Result<Desc> {
                     return Err(bad("an unbridged or refuse method takes one why=<tag>, and no other method does"));
                 }
                 // A struct return's guest pointer takes one more block slot.
-                if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS || linux_slots(&args) > MAX_ARGS {
+                if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS
+                    || stack_words(&ret, &args) > SYSV_STACK
+                {
                     return Err(bad("too many arguments"));
                 }
                 if let Some(i) = r.strip_prefix("interface:").and_then(|i| i.parse::<usize>().ok())
@@ -466,11 +487,21 @@ fn render_report(d: &Desc) -> String {
     s
 }
 
-/// A thunk's parameters and argument list for `n` arguments.
-fn params(n: usize) -> (String, String) {
-    let p: Vec<String> = (0..n).map(|i| format!(", a{i}: u64")).collect();
-    let a: Vec<String> = (0..n).map(|i| format!("a{i}")).collect();
-    (p.concat(), a.join(", "))
+/// A thunk's parameters and argument list for `args`. A float parameter has
+/// its own type, so that it is read from the XMM register of its position,
+/// and goes on as its bits (D1042).
+fn params(args: &[String]) -> (String, String) {
+    let (mut p, mut a) = (String::new(), Vec::new());
+    for (i, kind) in args.iter().enumerate() {
+        let (ty, word) = match kind.as_str() {
+            "F32" => ("f32", format!("u64::from(a{i}.to_bits())")),
+            "F64" => ("f64", format!("a{i}.to_bits()")),
+            _ => ("u64", format!("a{i}")),
+        };
+        let _ = write!(p, ", a{i}: {ty}");
+        a.push(word);
+    }
+    (p, a.join(", "))
 }
 
 fn render_thunks(d: &Desc) -> String {
@@ -488,16 +519,24 @@ fn render_thunks(d: &Desc) -> String {
             let m = i.methods.iter().find(|m| m.slot == slot);
             let body = match m {
                 None => format!("pub extern \"system\" fn {f}(_this: u64) -> u64 {{\n    unbridged({n}, {slot})\n}}"),
+                Some(m) if m.conv == "Unbridged" && m.ret == "F32" => format!(
+                    "pub extern \"system\" fn {f}(_this: u64) -> f32 {{\n    f32::from_bits(unbridged({n}, {slot}) as u32)\n}}"
+                ),
                 Some(m) if m.conv == "Unbridged" => {
                     format!("pub extern \"system\" fn {f}(_this: u64) -> u64 {{\n    unbridged({n}, {slot})\n}}")
                 }
                 Some(m) => {
-                    let (p, a) = params(m.args.len());
+                    let (p, a) = params(&m.args);
                     if m.ret == "SretU64" {
                         format!(
                             "pub extern \"system\" fn {f}(this: u64, ret: u64{p}) -> u64 {{\n    sret({n}, {slot}, this, ret, &[{a}])\n}}"
                         )
-                    } else if let Some(size) = m.ret.strip_prefix("Sret(").and_then(|r| r.strip_suffix(')')) {
+                    } else if m.ret == "F32" {
+                        // A float comes back in xmm0, not in rax.
+                        format!(
+                            "pub extern \"system\" fn {f}(this: u64{p}) -> f32 {{\n    f32::from_bits(forward({n}, {slot}, this, &[{a}]) as u32)\n}}"
+                        )
+                    } else if let Some(size) = sized(&m.ret, "Sret(") {
                         format!(
                             "pub extern \"system\" fn {f}(this: u64, ret: u64{p}) -> u64 {{\n    sret_struct({n}, {slot}, this, ret, {size}, &[{a}])\n}}"
                         )
@@ -615,11 +654,11 @@ callback 11 Empty_t
         assert_eq!(m[0].args, ["Int", "Mem(20)", "U16", "Bool"]);
         assert_eq!(m[1].args[3], "Response(Responder::List)");
         assert_eq!((m[2].conv, m[3].conv), ("ReleaseRequest", "LocalFileChange"));
-        // int, u16, bool in registers, padded to five, then three words.
-        assert_eq!(linux_slots(&m[0].args), 8);
-        assert_eq!(linux_slots(&m[1].args), 4);
+        // int, u16, bool in registers, and the struct's three words.
+        assert_eq!(stack_words("U32", &m[0].args), 3);
+        assert_eq!(stack_words("U64", &m[1].args), 0);
         let many: Vec<String> = (0..7).map(|_| "Int".to_string()).chain(["Mem(17)".to_string()]).collect();
-        assert_eq!(linux_slots(&many), 5 + 2 + 3);
+        assert_eq!(stack_words("U64", &many), 2 + 3);
         assert!(render_table(&d).contains("args: &[Arg::Int, Arg::Mem(20), Arg::U16, Arg::Bool] }"));
         assert!(render_thunks(&d).contains("forward(0, 2, this, &[a0])"), "a converted slot has a thunk");
         let [fail, status] = &d.callbacks[..] else { panic!("two callbacks") };
@@ -658,9 +697,73 @@ callback 11 Empty_t
             (&m[0].args[..], &m[1].args[..]),
             (&["U8", "I8"].map(String::from)[..], &["U16", "I16"].map(String::from)[..])
         );
-        assert_eq!(linux_slots(&m[0].args), 2);
+        assert_eq!(stack_words("U8", &m[0].args), 0);
         assert!(render_table(&d).contains("ret: Ret::I16, args: &[Arg::Bool] }"));
         assert!(parse("interface A 1\n0 X forward i8").is_err(), "no method returns one");
+    }
+
+    /// D1042: floats: the thunk's own types and bits, the words past a
+    /// class's registers, and what is refused.
+    #[test]
+    fn float_kinds() {
+        let d = parse(
+            "interface A 7\n\
+             0 Rate forward bool str f32 f64 linux=1\n\
+             1 Get forward f32\n\
+             2 Show refuse f32 f32 int why=deprecated\n\
+             3 Struct forward sret-20 mem-20 f32 int\n\
+             4 Mixed forward sret-u64 int f64\n\
+             5 Later unbridged f32 f32 why=needs-c4\n\
+             6 Plain forward bool str int\n",
+        )
+        .unwrap();
+        let table = render_table(&d);
+        assert!(table.contains("ret: Ret::Bool, args: &[Arg::Str, Arg::F32, Arg::F64] }"));
+        assert!(table.contains("name: \"Get\", conv: Conv::Forward, ret: Ret::F32, args: &[] }"));
+        let thunks = render_thunks(&d);
+        for want in [
+            "fn s0_0(this: u64, a0: u64, a1: f32, a2: f64) -> u64 {\n    forward(0, 0, this, &[a0, u64::from(a1.to_bits()), a2.to_bits()])\n}",
+            "fn s0_1(this: u64) -> f32 {\n    f32::from_bits(forward(0, 1, this, &[]) as u32)\n}",
+            "fn s0_2(this: u64, a0: f32, a1: u64) -> f32 {\n    f32::from_bits(forward(0, 2, this, &[u64::from(a0.to_bits()), a1]) as u32)\n}",
+            "fn s0_3(this: u64, ret: u64, a0: u64, a1: f32, a2: u64) -> u64 {\n    sret_struct(0, 3, this, ret, 20, &[a0, u64::from(a1.to_bits()), a2])\n}",
+            "fn s0_4(this: u64, ret: u64, a0: u64, a1: f64) -> u64 {\n    sret(0, 4, this, ret, &[a0, a1.to_bits()])\n}",
+            "fn s0_5(_this: u64) -> f32 {\n    f32::from_bits(unbridged(0, 5) as u32)\n}",
+            "fn s0_6(this: u64, a0: u64, a1: u64) -> u64 {\n    forward(0, 6, this, &[a0, a1])\n}",
+        ] {
+            assert!(thunks.contains(want), "{want}");
+        }
+        // Each class has its registers, and what is left goes on the stack.
+        let args = |s: &str| s.split_whitespace().map(|w| arg(w).unwrap()).collect::<Vec<_>>();
+        for (ret, list, words) in [
+            ("Bool", "str f32 f64 int int int int", 0),
+            ("Bool", "f32 f32 f32 f32 f32 f32 f32 f32 int int int int int", 0),
+            ("Bool", "f32 f32 f32 f32 f32 f32 f32 f32 f64", 1),
+            ("Bool", "int int int int int int f32 mem-20", 1 + 3),
+            // Up to 16 bytes come back in registers; past that the hidden
+            // pointer takes one.
+            ("Sret(16)", "int int int int int f32", 0),
+            ("Sret(17)", "int int int int int f32", 1),
+        ] {
+            assert_eq!(stack_words(ret, &args(list)), words, "{ret} {list}");
+        }
+        assert!(
+            parse("interface A 1\n0 X forward void f32 mem-64 int int int int int int").is_ok(),
+            "nine stack words"
+        );
+        for bad in [
+            "forward void f32 mem-64 int int int int int int int",
+            "forward sret-17 f32 mem-64 int int int int int int",
+            "forward void f32 f32 f32 f32 f32 f32 f32 f32 f32 f32 f32 f32 f32 f32 f32",
+            "forward f64",
+            "forward sret-f32",
+            "forward void f16",
+            "forward interface:0 f32",
+            "warning-hook void f32",
+            "release-request void f32",
+            "api-call-result bool int ptr f32 int ptr",
+        ] {
+            assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
+        }
     }
 
     /// D1041: `api-call-result` is GetAPICallResult's shape and no other.

@@ -40,7 +40,14 @@ struct FakeHost {
     released: RefCell<Vec<u64>>,
     responses: RefCell<Vec<ResponseCall>>,
     responders_full: bool,
+    /// D1042: the calls by register class, and what they leave in `xmm0`.
+    by_class: RefCell<Vec<ByClass>>,
+    xmm0: RefCell<u64>,
 }
+
+/// One call by register class: the object, the slot, the integers, the
+/// floats, the stack words, and where the result is ("memory" with its size).
+type ByClass = (u64, u16, Vec<u64>, Vec<u64>, Vec<u64>, String);
 
 impl Host for FakeHost {
     fn open(&self, app_id: Option<u32>) -> Result<(), String> {
@@ -59,6 +66,28 @@ impl Host for FakeHost {
     fn call(&self, _name: &'static str, object: u64, slot: u16, args: &[u64]) -> u64 {
         self.calls.borrow_mut().push((object, slot, args.to_vec()));
         *self.rax.borrow()
+    }
+    fn call_by_class(
+        &self,
+        _name: &'static str,
+        object: u64,
+        slot: u16,
+        args: SysvArgs<'_>,
+        returns: Returns<'_>,
+    ) -> u128 {
+        let rax = u128::from(*self.rax.borrow());
+        let (place, result) = match returns {
+            Returns::Rax => ("rax".into(), rax),
+            Returns::RaxRdx => ("rax:rdx".into(), rax | 0xD << 64),
+            Returns::Xmm0 => ("xmm0".into(), u128::from(*self.xmm0.borrow())),
+            Returns::Memory(out) => {
+                out.fill(0x5A);
+                (format!("memory {}", out.len()), 0)
+            }
+        };
+        let (ints, floats, stack) = (args.ints.to_vec(), args.floats.to_vec(), args.stack.to_vec());
+        self.by_class.borrow_mut().push((object, slot, ints, floats, stack, place));
+        result
     }
     fn callback_registered_fn(&self) -> u64 {
         0xC0DE
@@ -1097,6 +1126,127 @@ fn the_interfaces_of_d1040_are_bridged() {
         assert_eq!(r.call(op::METHOD, &[object, slot]), Err(CallError::NotBridged), "slot {slot}");
     }
     assert_eq!(r.h.calls.borrow().len(), calls);
+}
+
+/// D1042: the methods with floats reach the client at their Linux slots, each
+/// float's bits in the float registers and the rest in the integer ones.
+#[test]
+fn the_interfaces_of_d1042_are_bridged() {
+    let versions: [&[u8]; 4] = [
+        b"STEAMUSERSTATS_INTERFACE_VERSION011\0",
+        b"STEAMUSERSTATS_INTERFACE_VERSION012\0",
+        b"STEAMUSERSTATS_INTERFACE_VERSION013\0",
+        b"SteamController006\0",
+    ];
+    let mut r = Run::new();
+    for (n, v) in versions.iter().enumerate() {
+        r.m.put(0x1_0000 + n as u64 * 64, v);
+    }
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let [s11, s12, s13, controller] =
+        std::array::from_fn(|n| r.call(op::CREATE_INTERFACE, &[0x1_0000 + n as u64 * 64]).unwrap());
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    let run = |object: u64, slot: u64, args: &[u64], rax: u64| {
+        *r.h.rax.borrow_mut() = rax;
+        let result = r.call(op::METHOD, &[&[object, slot], args].concat()).unwrap();
+        let (_, linux, ints, floats, stack, place) = r.h.by_class.borrow().last().unwrap().clone();
+        assert_eq!((stack, place.as_str()), (vec![], "rax"));
+        (result, linux, ints, floats)
+    };
+    let b32 = |v: f32| u64::from(v.to_bits());
+    // SetStatFloat(name, value) and UpdateAvgRateStat(name, count, seconds):
+    // the float overload is the Linux client's second, one slot on.
+    let seconds = 0.1f64.to_bits();
+    for (object, set, rate) in [(s11, 3, 5), (s12, 3, 5), (s13, 2, 4)] {
+        let got = run(object, set, &[0x3000, JUNK | b32(-1.5)], JUNK | 0xFF01);
+        assert_eq!(got, (1, set as u16 + 1, vec![0x3000], vec![b32(-1.5)]), "a bool, and only the float's half");
+        let got = run(object, rate, &[0x3000, b32(12.25), seconds], JUNK | 0xFF00);
+        assert_eq!(got, (0, rate as u16, vec![0x3000], vec![b32(12.25), seconds]));
+    }
+    // A NaN goes as it is: quiet, signalling, negative, with its payload.
+    for bits in [0x7FC0_0000, 0x7F80_0001, 0xFFC1_2345] {
+        assert_eq!(run(s13, 2, &[0x3000, bits], 1).3, [bits]);
+    }
+    let nan = 0xFFF0_0000_0000_0001;
+    assert_eq!(run(s13, 4, &[0x3000, 0, nan], 1).3, [0, nan]);
+    // Show*ActionOrigins(controller, action, scale, x, y).
+    for slot in [26, 27] {
+        let args = [0x7_0000_0001, 0x9_0000_0002, b32(1.0), b32(0.25), b32(0.75)];
+        let got = run(controller, slot, &args, 1);
+        assert_eq!(got, (1, slot as u16, args[..2].to_vec(), args[2..].to_vec()));
+    }
+    // A NULL name is the client's to refuse.
+    assert_eq!(run(s13, 2, &[0, b32(1.0)], 0).2, [0]);
+    // The methods without floats keep the integer caller.
+    assert!(r.h.calls.borrow().is_empty());
+    let calls = r.h.by_class.borrow().len();
+    r.call(op::METHOD, &[s13, 3, 0x3000, 5]).unwrap();
+    r.call(op::METHOD, &[s13, 0, 0x3000, OUT]).unwrap();
+    let got: Vec<_> = r.h.calls.borrow().iter().map(|(_, slot, args)| (*slot, args.clone())).collect();
+    assert_eq!(got, [(2, vec![0x3000, 5]), (1, vec![0x3000, OUT])], "SetStatInt32, GetStatFloat");
+    assert_eq!(r.h.by_class.borrow().len(), calls);
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// D1042: which words a method's arguments become, and which caller takes
+/// them, for the shapes no bridged method has yet.
+#[test]
+fn arguments_go_by_register_class_with_floats() {
+    let mut m = mem();
+    let ip: Vec<u8> = (1..=20).collect();
+    m.put(0x1000, &ip);
+    let ip = [0x0807_0605_0403_0201, 0x100F_0E0D_0C0B_0A09, 0x1413_1211];
+    let method = |ret, args| Method { slot: 0, linux: 0, name: "X", conv: Conv::Forward, ret, args };
+    use Arg::{Bool, F32, F64, Int, Mem, U16};
+    let words = |ret, kinds, args: &[u64]| linux_args(&m, &method(ret, kinds), args, 0);
+    let class = |ints: &[u64], floats: &[u64], stack: &[u64]| {
+        Ok(LinuxArgs::ByClass { ints: ints.to_vec(), floats: floats.to_vec(), stack: stack.to_vec() })
+    };
+
+    // Only the registers in use are given, and nothing is padded.
+    let got = words(Ret::Void, &[F32, U16, Bool, F64], &[!0, 0x1_6987, 0xFF00, 5]);
+    assert_eq!(got, class(&[0x6987, 0], &[0xFFFF_FFFF, 5], &[]));
+    // A struct and a sixth integer go on the stack, in argument order.
+    let got = words(Ret::U64, &[Int, F32, Mem(20), Int, Int, Int, Int, Int], &[1, 2, 0x1000, 3, 4, 5, 6, 7]);
+    assert_eq!(got, class(&[1, 3, 4, 5, 6], &[2], &[ip[0], ip[1], ip[2], 7]));
+    // The ninth float is a stack word like any other.
+    let got = words(Ret::Void, &[F32, F32, F32, F32, F32, F32, F32, F32, F64, Int], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(got, class(&[10], &[1, 2, 3, 4, 5, 6, 7, 8], &[9]));
+    // The hidden pointer of a struct past 16 bytes takes a register.
+    let five: &'static [Arg] = &[Int, Int, Int, Int, Int, F32];
+    assert_eq!(words(Ret::Sret(16), five, &[1, 2, 3, 4, 5, 6]), class(&[1, 2, 3, 4, 5], &[6], &[]));
+    assert_eq!(words(Ret::Sret(17), five, &[1, 2, 3, 4, 5, 6]), class(&[1, 2, 3, 4], &[6], &[5]));
+    // So does it before a struct by value, floats or none.
+    let got = words(Ret::Sret(40), &[Int, Mem(20)], &[1, 0x1000]);
+    assert_eq!(got, class(&[1], &[], &ip));
+    // A float return has no other caller; integers alone keep theirs.
+    assert_eq!(words(Ret::F32, &[Int], &[1]), class(&[1], &[], &[]));
+    assert_eq!(words(Ret::Sret(40), &[Int], &[1]), Ok(LinuxArgs::Ints(vec![1])));
+    let got = words(Ret::U32, &[Int, Mem(20)], &[1, 0x1000]);
+    assert_eq!(got, Ok(LinuxArgs::Ints(vec![1, 0, 0, 0, 0, ip[0], ip[1], ip[2]])));
+    // A bad copy is a fault; more stack words than the callers have, refused.
+    assert_eq!(words(Ret::Void, &[F32, Mem(20)], &[1, 0]), Err(CallError::Fault));
+    assert_eq!(words(Ret::Void, &[F32, Mem(24)], &[1, 0x1000]), Err(CallError::Fault), "past the mapping");
+    let many: &'static [Arg] = &[Mem(20), Mem(20), Mem(20), F32, Int, Int, Int, Int, Int, Int];
+    assert_eq!(words(Ret::Void, &many[..9], &[0x1000; 9]).map(|_| ()), Ok(()), "nine");
+    assert_eq!(words(Ret::Void, many, &[0x1000; 10]), Err(CallError::NotBridged));
+
+    // Each return kind by class: its place, and what the guest gets.
+    let h = FakeHost::default();
+    *h.rax.borrow_mut() = 0xEEEE_EEEE_0000_0101;
+    *h.xmm0.borrow_mut() = 0xEEEE_EEEE_7F80_0001;
+    let run = |ret, returns: Returns<'_>| {
+        let m = method(ret, &[F32]);
+        let v = linux_args(&FakeMem::default(), &m, &[7], 0).unwrap().call(&h, &m, 0x9000, returns);
+        (v, h.by_class.borrow().last().unwrap().5.clone())
+    };
+    let (v, place) = run(Ret::F32, Returns::Xmm0);
+    assert_eq!((masked(Ret::F32, v as u64), place.as_str()), (0x7F80_0001, "xmm0"));
+    assert_eq!(run(Ret::Sret(16), Returns::RaxRdx), (0xEEEE_EEEE_0000_0101 | 0xD << 64, "rax:rdx".into()));
+    let mut out = [0u8; 20];
+    assert_eq!(run(Ret::Sret(20), Returns::Memory(&mut out)).1, "memory 20");
+    assert_eq!(out, [0x5A; 20]);
+    assert!(h.calls.borrow().is_empty());
 }
 
 /// D1040: a small signed argument keeps its sign in 32 bits, as the System V

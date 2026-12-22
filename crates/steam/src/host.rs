@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use steam_abi::Ret;
+use steam_abi::{Ret, Returns, SysvArgs};
 
 use crate::{HookCall, Host, Out, RawCallback, ResponseCall, ResultFrom, masked};
 
@@ -76,6 +76,18 @@ impl Host for SysHost {
 
     fn call_sret(&self, name: &'static str, object: u64, linux_slot: u16, out: &mut [u8], args: &[u64]) {
         steam_sys::running(name, || steam_sys::call_method_sret(object, linux_slot, out, args))
+            .expect("the generated table bounds every argument count")
+    }
+
+    fn call_by_class(
+        &self,
+        name: &'static str,
+        object: u64,
+        linux_slot: u16,
+        args: SysvArgs<'_>,
+        returns: Returns<'_>,
+    ) -> u128 {
+        steam_sys::running(name, || steam_sys::call_method_by_class(object, linux_slot, args, returns))
             .expect("the generated table bounds every argument count")
     }
 

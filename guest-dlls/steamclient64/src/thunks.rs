@@ -1276,16 +1276,16 @@ pub extern "system" fn s10_2(this: u64, a0: u64, a1: u64) -> u64 {
     forward(10, 2, this, &[a0, a1])
 }
 
-pub extern "system" fn s10_3(_this: u64) -> u64 {
-    unbridged(10, 3)
+pub extern "system" fn s10_3(this: u64, a0: u64, a1: f32) -> u64 {
+    forward(10, 3, this, &[a0, u64::from(a1.to_bits())])
 }
 
 pub extern "system" fn s10_4(this: u64, a0: u64, a1: u64) -> u64 {
     forward(10, 4, this, &[a0, a1])
 }
 
-pub extern "system" fn s10_5(_this: u64) -> u64 {
-    unbridged(10, 5)
+pub extern "system" fn s10_5(this: u64, a0: u64, a1: f32, a2: f64) -> u64 {
+    forward(10, 5, this, &[a0, u64::from(a1.to_bits()), a2.to_bits()])
 }
 
 pub extern "system" fn s10_6(this: u64, a0: u64, a1: u64) -> u64 {
@@ -3712,16 +3712,16 @@ pub extern "system" fn s24_2(this: u64, a0: u64, a1: u64) -> u64 {
     forward(24, 2, this, &[a0, a1])
 }
 
-pub extern "system" fn s24_3(_this: u64) -> u64 {
-    unbridged(24, 3)
+pub extern "system" fn s24_3(this: u64, a0: u64, a1: f32) -> u64 {
+    forward(24, 3, this, &[a0, u64::from(a1.to_bits())])
 }
 
 pub extern "system" fn s24_4(this: u64, a0: u64, a1: u64) -> u64 {
     forward(24, 4, this, &[a0, a1])
 }
 
-pub extern "system" fn s24_5(_this: u64) -> u64 {
-    unbridged(24, 5)
+pub extern "system" fn s24_5(this: u64, a0: u64, a1: f32, a2: f64) -> u64 {
+    forward(24, 5, this, &[a0, u64::from(a1.to_bits()), a2.to_bits()])
 }
 
 pub extern "system" fn s24_6(this: u64, a0: u64, a1: u64) -> u64 {
@@ -4290,12 +4290,12 @@ pub extern "system" fn s27_25(this: u64, ret: u64, a0: u64) -> u64 {
     sret_struct(27, 25, this, ret, 40, &[a0])
 }
 
-pub extern "system" fn s27_26(_this: u64) -> u64 {
-    unbridged(27, 26)
+pub extern "system" fn s27_26(this: u64, a0: u64, a1: u64, a2: f32, a3: f32, a4: f32) -> u64 {
+    forward(27, 26, this, &[a0, a1, u64::from(a2.to_bits()), u64::from(a3.to_bits()), u64::from(a4.to_bits())])
 }
 
-pub extern "system" fn s27_27(_this: u64) -> u64 {
-    unbridged(27, 27)
+pub extern "system" fn s27_27(this: u64, a0: u64, a1: u64, a2: f32, a3: f32, a4: f32) -> u64 {
+    forward(27, 27, this, &[a0, a1, u64::from(a2.to_bits()), u64::from(a3.to_bits()), u64::from(a4.to_bits())])
 }
 
 pub extern "system" fn s27_28(this: u64, a0: u64) -> u64 {
@@ -6118,16 +6118,16 @@ pub extern "system" fn s43_1(this: u64, a0: u64, a1: u64) -> u64 {
     forward(43, 1, this, &[a0, a1])
 }
 
-pub extern "system" fn s43_2(_this: u64) -> u64 {
-    unbridged(43, 2)
+pub extern "system" fn s43_2(this: u64, a0: u64, a1: f32) -> u64 {
+    forward(43, 2, this, &[a0, u64::from(a1.to_bits())])
 }
 
 pub extern "system" fn s43_3(this: u64, a0: u64, a1: u64) -> u64 {
     forward(43, 3, this, &[a0, a1])
 }
 
-pub extern "system" fn s43_4(_this: u64) -> u64 {
-    unbridged(43, 4)
+pub extern "system" fn s43_4(this: u64, a0: u64, a1: f32, a2: f64) -> u64 {
+    forward(43, 4, this, &[a0, u64::from(a1.to_bits()), a2.to_bits()])
 }
 
 pub extern "system" fn s43_5(this: u64, a0: u64, a1: u64) -> u64 {

@@ -6125,6 +6125,13 @@ that function. Everything else takes syscall 159 as above.
     handle, the guest's buffer, its size, the expected callback id and the
     guest's `bool *pbFailed` in slots 2 to 6, and follows
     `GET_API_CALL_RESULT`'s rules, asking the object's own method.
+    D1042 adds floats. An `F32` or `F64` argument is its bits in the block
+    slot (an `F32`'s in the low half; the upper is not read); the thunk's
+    parameter is a `float` or a `double`, so it is read where MSVC passes it.
+    A method with one is called by register class: integers in the registers
+    after `this`, floats in `xmm0` to `xmm7`, and what is left of either, with
+    a `Mem(n)`'s words, on the stack in argument order (at most nine words).
+    An `F32` return is the bits of `xmm0`, and the thunk returns a `float`.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:

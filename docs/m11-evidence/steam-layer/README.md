@@ -891,6 +891,33 @@ library of their SDKs is here). UGC010 has no overload. The HTML surface has
 no overload either, but every Linux slot after the destructor is one higher
 than the Windows one: `Init` is 1 on Windows and 2 on Linux.
 
+### Floats by value (slice S4, D1042)
+
+Observed 2026-12-22 in Proton 11.0's `lsteamclient.so`: the functions that load
+a scalar XMM register before the client's virtual call, or store `xmm0` after
+it, in the versions `interfaces.txt` has or will have.
+
+| interface | Linux slot: method |
+|---|---|
+| UserStats011, 012 | 4 SetStat (float), 5 UpdateAvgRateStat (float, double) |
+| UserStats013 | 3, 4: the same |
+| SteamController006 | 26 ShowDigitalActionOrigins, 27 ShowAnalogActionOrigins (three floats) |
+| Music001 | 7 SetVolume, 8 GetVolume (returns one) |
+| MusicRemote001 | 15 UpdateVolume |
+| HTML surface 004 | 32 SetPageScaleFactor, 34 SetDPIScalingFactor |
+| Inventory V002 | 35 SetProperty (float) |
+
+Versions not described yet, by method: GameServerStats SetUserStat (float) and
+UpdateUserAvgRateStat, Inventory V003 SetProperty, HTML surface 005's two, Remote
+Play 003 and 004 SetMousePosition, NetworkingUtils GetLocalPingLocation (returns
+one) and CheckPingDataUpToDate, and the Timeline's events, tooltips and state
+descriptions. None returns a double.
+
+Spacewar's stats, in the schema the client caches
+(`appcache/stats/UserGameStatsSchema_480.bin`): `FeetTraveled` and
+`MaxFeetTraveled` are FLOAT and increment-only, `AverageSpeed` is AVGRATE over
+3600 seconds, and the integer ones are increment-only.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

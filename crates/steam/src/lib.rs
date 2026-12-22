@@ -38,7 +38,7 @@ use nt_types::abi::Plain;
 
 use steam_abi::{
     self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Responder, Ret,
-    Role, client_call, object, op,
+    Returns, Role, SysvArgs, client_call, object, op,
 };
 
 /// The client library, as the engine uses it.
@@ -63,6 +63,17 @@ pub trait Host {
         let _ = (name, object, linux_slot, args);
         out.fill(0);
     }
+    /// The same with the arguments given by register class (D1042), for a
+    /// method with floats: what it leaves where `returns` says, 0 for a
+    /// struct written to memory.
+    fn call_by_class(
+        &self,
+        name: &'static str,
+        object: u64,
+        linux_slot: u16,
+        args: SysvArgs<'_>,
+        returns: Returns<'_>,
+    ) -> u128;
     /// The host function answering "registered" (D787 §6).
     fn callback_registered_fn(&self) -> u64;
     /// `Steam_BGetCallback(pipe)`: the next callback, if any.
@@ -275,16 +286,66 @@ fn env_notices(names: &[String]) -> Vec<String> {
     lines
 }
 
-/// The System V integer slots of a call whose guest arguments are `args`
-/// of `kinds` (D915): narrow integers extended to 32 bits by their sign
-/// (D1040), a `bool` 0 or 1, a response object replaced by `responder` (the host's object, or 0), and
-/// a struct by value read from the guest's copy. The first five integers
-/// after `this` go in registers; struct words and later integers go on
-/// the stack in argument order, so the registers are padded to five when
-/// the stack is used.
-fn linux_args(mem: &dyn Memory, kinds: &[Arg], args: &[u64], responder: u64) -> Result<Vec<u64>, CallError> {
-    let (mut regs, mut stack) = (Vec::new(), Vec::new());
-    for (&a, kind) in args.iter().zip(kinds) {
+/// A call's arguments after `this` for the Linux method ([`linux_args`]).
+#[derive(Debug, PartialEq, Eq)]
+enum LinuxArgs {
+    /// Integers only: the registers, then the stack words, the registers
+    /// padded to five when the stack is used.
+    Ints(Vec<u64>),
+    /// By register class (D1042), for the methods [`by_class`] names.
+    ByClass { ints: Vec<u64>, floats: Vec<u64>, stack: Vec<u64> },
+}
+
+impl LinuxArgs {
+    /// Call the Linux method of `m` at `address` with them.
+    fn call(&self, host: &dyn Host, m: &Method, address: u64, returns: Returns<'_>) -> u128 {
+        match self {
+            LinuxArgs::Ints(args) => match returns {
+                Returns::RaxRdx => host.call_wide(m.name, address, m.linux, args),
+                Returns::Memory(out) => {
+                    host.call_sret(m.name, address, m.linux, out, args);
+                    0
+                }
+                // A float return is always by class.
+                Returns::Rax | Returns::Xmm0 => u128::from(host.call(m.name, address, m.linux, args)),
+            },
+            LinuxArgs::ByClass { ints, floats, stack } => {
+                host.call_by_class(m.name, address, m.linux, SysvArgs { ints, floats, stack }, returns)
+            }
+        }
+    }
+}
+
+/// Whether `ret` comes back through a hidden pointer before `this`, which
+/// takes one of the integer registers.
+fn hidden_pointer(ret: Ret) -> bool {
+    matches!(ret, Ret::Sret(17..))
+}
+
+/// Whether the arguments of `m` go by register class (D1042): it has a float,
+/// or a struct by value after a hidden pointer, whose place on the stack
+/// depends on the register the pointer took.
+fn by_class(m: &Method) -> bool {
+    m.ret == Ret::F32
+        || m.args.iter().any(|a| match a {
+            Arg::F32 | Arg::F64 => true,
+            Arg::Mem(_) => hidden_pointer(m.ret),
+            _ => false,
+        })
+}
+
+/// The System V arguments of `m` called with the guest's `args` (D915):
+/// narrow integers extended to 32 bits by their sign (D1040), a `bool` 0 or
+/// 1, a response object replaced by `responder` (the host's object, or 0),
+/// and a struct by value read from the guest's copy. The integers that fit
+/// go in the registers after `this`, and floats in `xmm0` to `xmm7` (D1042);
+/// struct words and what is left of either class go on the stack in argument
+/// order.
+fn linux_args(mem: &dyn Memory, m: &Method, args: &[u64], responder: u64) -> Result<LinuxArgs, CallError> {
+    let by_class = by_class(m);
+    let room = steam::SYSV_INTS - usize::from(by_class && hidden_pointer(m.ret));
+    let (mut regs, mut floats, mut stack) = (Vec::new(), Vec::new(), Vec::new());
+    for (&a, kind) in args.iter().zip(m.args) {
         let v = match *kind {
             Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::Path => a,
             Arg::Bool => u64::from(a & 0xff != 0),
@@ -302,17 +363,29 @@ fn linux_args(mem: &dyn Memory, kinds: &[Arg], args: &[u64], responder: u64) -> 
                 stack.extend(bytes.as_chunks::<8>().0.iter().map(|w| u64::from_le_bytes(*w)));
                 continue;
             }
+            Arg::F32 | Arg::F64 => {
+                let bits = if *kind == Arg::F32 { u64::from(a as u32) } else { a };
+                if floats.len() < steam::SYSV_FLOATS {
+                    floats.push(bits)
+                } else {
+                    stack.push(bits)
+                }
+                continue;
+            }
         };
-        if regs.len() < 5 { regs.push(v) } else { stack.push(v) }
+        if regs.len() < room { regs.push(v) } else { stack.push(v) }
     }
-    if !stack.is_empty() {
-        regs.resize(5, 0);
-        regs.extend(stack);
-    }
-    if regs.len() > steam::MAX_METHOD_ARGS {
+    if stack.len() > steam::SYSV_STACK {
         return Err(CallError::NotBridged);
     }
-    Ok(regs)
+    if by_class {
+        return Ok(LinuxArgs::ByClass { ints: regs, floats, stack });
+    }
+    if !stack.is_empty() {
+        regs.resize(steam::SYSV_INTS, 0);
+        regs.extend(stack);
+    }
+    Ok(LinuxArgs::Ints(regs))
 }
 
 /// The number of the leading `u64`s of a block a call reads.
@@ -345,7 +418,7 @@ fn read_cstr_max(mem: &dyn Memory, addr: u64, max: usize) -> Result<CString, Cal
     Err(CallError::Fault)
 }
 
-/// The value a method's `rax` gives, by its return kind.
+/// The value a method's `rax` (`xmm0` for a float) gives, by its return kind.
 fn masked(ret: Ret, rax: u64) -> u64 {
     match ret {
         Ret::Void => 0,
@@ -353,7 +426,7 @@ fn masked(ret: Ret, rax: u64) -> u64 {
         Ret::U8 => rax & 0xff,
         Ret::U16 => rax & 0xffff,
         Ret::I16 => u64::from(i32::from(rax as i16) as u32),
-        Ret::I32 | Ret::U32 => u64::from(rax as u32),
+        Ret::I32 | Ret::U32 | Ret::F32 => u64::from(rax as u32),
         Ret::U64 | Ret::SretU64 | Ret::Interface(_) => rax,
         Ret::Sret(_) => 0,
     }
@@ -621,7 +694,7 @@ impl Engine {
                     }
                 }
                 let Some((id, host_object)) = self.responder(host, log, m, args, version) else { return Ok(0) };
-                let linux = match linux_args(mem, m.args, args, host_object) {
+                let linux = match linux_args(mem, m, args, host_object) {
                     Ok(l) => l,
                     Err(e) => {
                         if id != 0 {
@@ -636,10 +709,11 @@ impl Engine {
                 if let Ret::Interface(n) = m.ret {
                     let wanted = read_cstr(mem, args[usize::from(n)])?;
                     let Some(i) = self.bridged(log, &wanted) else { return Ok(0) };
-                    let address = host.call(m.name, address, m.linux, &linux);
+                    let address = linux.call(host, m, address, Returns::Rax) as u64;
                     return Ok(self.wrap(log, address, i));
                 }
-                let r = masked(m.ret, host.call(m.name, address, m.linux, &linux));
+                let returns = if m.ret == Ret::F32 { Returns::Xmm0 } else { Returns::Rax };
+                let r = masked(m.ret, linux.call(host, m, address, returns) as u64);
                 if id != 0 {
                     self.keep_responder(host, m.ret, r, id);
                 }
@@ -709,7 +783,7 @@ impl Engine {
         mem: &dyn Memory,
         m: &Method,
         address: u64,
-        args: &[u64],
+        args: &LinuxArgs,
         block: &[u64; BLOCK_SLOTS],
         n: usize,
     ) -> Result<u64, CallError> {
@@ -722,16 +796,12 @@ impl Engine {
         let wide;
         let mut buf = [0u8; steam::MAX_SRET];
         let bytes: &[u8] = if n <= 16 {
-            wide = if n <= 8 {
-                u128::from(host.call(m.name, address, m.linux, args))
-            } else {
-                host.call_wide(m.name, address, m.linux, args)
-            }
-            .to_le_bytes();
+            let returns = if n <= 8 { Returns::Rax } else { Returns::RaxRdx };
+            wide = args.call(host, m, address, returns).to_le_bytes();
             wide.get(..n).ok_or(CallError::Fault)?
         } else {
             let out = buf.get_mut(..n).ok_or(CallError::Fault)?;
-            host.call_sret(m.name, address, m.linux, out, args);
+            args.call(host, m, address, Returns::Memory(out));
             out
         };
         mem.write(ret, bytes).map_err(|_| CallError::Fault)?;

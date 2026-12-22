@@ -16,6 +16,8 @@
 //!   arguments, through a client object's vtable slot. There is no
 //!   per-method code; the `steam` crate checks each call against the
 //!   generated table first.
+//! - [`call_method_by_class`]: the same for a method with floats, whose
+//!   arguments come by register class (D1042).
 //! - [`callback_registered`]: the host function passed in place of the
 //!   game's "is this callback registered?" function (D787 §6).
 //! - [`Client::get_callback`], [`Client::free_last_callback`],
@@ -35,6 +37,8 @@
 use core::ffi::{CStr, c_char, c_void};
 use std::collections::VecDeque;
 use std::sync::Mutex;
+
+use steam_abi::{Returns, SYSV_FLOATS, SYSV_INTS, SYSV_STACK, SysvArgs};
 
 /// The guest DLL the client's calls serve, as the fault line names it.
 const OWNER: &str = "steamclient64.dll";
@@ -693,6 +697,106 @@ pub fn call_method_sret(object: u64, slot: u16, out: &mut [u8], args: &[u64]) ->
     Some(())
 }
 
+/// What System V returns a `{ u64, f64 }` in: `rax` and `xmm0`, the two
+/// registers a plain result can be in.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RaxXmm0 {
+    rax: u64,
+    xmm0: f64,
+}
+
+/// Every argument register and stack word of a [`call_method_by_class`] call.
+struct Frame {
+    ints: [u64; SYSV_INTS + 1],
+    floats: [f64; SYSV_FLOATS],
+    stack: [u64; SYSV_STACK],
+}
+
+/// Calls the function at `f`, which returns an `R`, with `a` in `rdi` to
+/// `r9`, `xmm0` to `xmm7` and on the stack.
+///
+/// The compiler places them, aligns the stack and writes the unwind
+/// information, so there is no assembly: System V fills the registers of each
+/// class in order whatever the other class does, and with all of them given
+/// the remaining words are the stack's, in order. A callee reads only what
+/// its own signature has there. The type is variadic because the callee's
+/// signature is not known here: such a call also sets `al`, the number of
+/// vector registers used, as System V asks of it.
+///
+/// # Safety
+/// `f` must be a System V function returning an `R` (or less than its
+/// registers), whose arguments `a` gives by class.
+unsafe fn call_frame<R>(f: usize, a: &Frame) -> R {
+    let (i, x, s) = (&a.ints, &a.floats, &a.stack);
+    // SAFETY: f is a function address (the caller's promise). System V passes
+    // the arguments below as the function's own signature would.
+    let g = unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(u64, ...) -> R>(f) };
+    // SAFETY: as above.
+    unsafe {
+        g(
+            i[0], i[1], i[2], i[3], i[4], i[5], x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], s[0], s[1], s[2], s[3],
+            s[4], s[5], s[6], s[7], s[8],
+        )
+    }
+}
+
+/// [`call_method`] for a method with floats (D1042): `args` by register
+/// class. The result is what the method leaves where `returns` says: `rax`,
+/// `rdx:rax`, the bits of `xmm0` (a float's in the low 32), or 0 with the
+/// struct in the buffer. `None` for more arguments than a class or the stack
+/// has room for.
+pub fn call_method_by_class(object: u64, slot: u16, args: SysvArgs<'_>, mut returns: Returns<'_>) -> Option<u128> {
+    if object == 0 {
+        return None;
+    }
+    // The hidden struct pointer goes before `this`, and takes a register.
+    let hidden = match &mut returns {
+        Returns::Memory(out) => Some(out.as_mut_ptr() as u64),
+        _ => None,
+    };
+    let first = usize::from(hidden.is_some()) + 1;
+    let mut a = Frame { ints: [0; SYSV_INTS + 1], floats: [0.0; SYSV_FLOATS], stack: [0; SYSV_STACK] };
+    a.ints[0] = hidden.unwrap_or(object);
+    a.ints[first - 1] = object;
+    a.ints.get_mut(first..first + args.ints.len())?.copy_from_slice(args.ints);
+    for (x, &bits) in a.floats.get_mut(..args.floats.len())?.iter_mut().zip(args.floats) {
+        // The same bits in the register's low half: loads and moves keep them,
+        // a signalling NaN's too.
+        *x = f64::from_bits(bits);
+    }
+    a.stack.get_mut(..args.stack.len())?.copy_from_slice(args.stack);
+    // SAFETY: object is an interface object the client returned and the steam
+    // crate keeps; its first word is its vtable.
+    let vtable = unsafe { *(object as *const *const usize) };
+    // SAFETY: slot is a slot the generated table describes for the object's
+    // interface version, so inside its vtable.
+    let entry = unsafe { vtable.add(usize::from(slot)) };
+    // SAFETY: as above: a slot of the vtable holds a function address.
+    let f = unsafe { *entry };
+    Some(match returns {
+        Returns::RaxRdx => {
+            // SAFETY: f is the method, a holds its arguments by class as the
+            // table describes them, and it returns in rax and rdx.
+            unsafe { call_frame::<u128>(f, &a) }
+        }
+        Returns::Xmm0 => {
+            // SAFETY: as above, returning in xmm0; rax is whatever it left.
+            u128::from(unsafe { call_frame::<RaxXmm0>(f, &a) }.xmm0.to_bits())
+        }
+        Returns::Rax => {
+            // SAFETY: as above, returning in rax or nothing.
+            u128::from(unsafe { call_frame::<RaxXmm0>(f, &a) }.rax)
+        }
+        Returns::Memory(_) => {
+            // SAFETY: as above; the method writes its struct through the
+            // hidden pointer, to a live buffer of at least the struct's size.
+            unsafe { call_frame::<RaxXmm0>(f, &a) };
+            0
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -833,6 +937,264 @@ mod tests {
         let w = |i: usize| u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
         let got = call_method(o, 0, &[5, 6, 1, 0, 0, w(0), w(8), w(16)]);
         assert_eq!(got, Some(1 + 5 + 2 + 3000 + 400_000 + 6_000_000 + 1_000_000_000));
+    }
+
+    std::thread_local! {
+        /// The bits of the arguments the last callee below got.
+        static SEEN: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn seen(words: &[u64]) {
+        SEEN.with_borrow_mut(|s| *s = words.to_vec());
+    }
+
+    /// A float's bits, as an argument word.
+    fn b32(v: f32) -> u64 {
+        u64::from(v.to_bits())
+    }
+
+    // System V callees with signatures of their own: the compiler decides
+    // where each reads its arguments.
+    extern "sysv64" fn set_stat(this: u64, name: u64, value: f32) -> bool {
+        seen(&[get(this), name, b32(value)]);
+        true
+    }
+    extern "sysv64" fn avg_rate(this: u64, name: u64, count: f32, seconds: f64) -> bool {
+        seen(&[get(this), name, b32(count), seconds.to_bits()]);
+        true
+    }
+    extern "sysv64" fn show(this: u64, n: i32, scale: f32, x: f32, y: f32) {
+        seen(&[get(this), n as u64, b32(scale), b32(x), b32(y)]);
+    }
+    #[allow(clippy::too_many_arguments)]
+    extern "sysv64" fn alternating(
+        this: u64,
+        a: f32,
+        b: u64,
+        c: f64,
+        d: u64,
+        e: f32,
+        f: u64,
+        g: u64,
+        h: u64,
+        i: u64,
+        j: u8,
+    ) -> u64 {
+        seen(&[get(this), b32(a), b, c.to_bits(), d, b32(e), f, g, h, i, u64::from(j)]);
+        0x1_0000_0001
+    }
+    #[allow(clippy::too_many_arguments)]
+    extern "sysv64" fn nine_floats(
+        this: u64,
+        a: f32,
+        b: f32,
+        c: f32,
+        d: f64,
+        e: f32,
+        f: f32,
+        g: f32,
+        h: f32,
+        i: f32,
+    ) -> u64 {
+        seen(&[get(this), b32(a), b32(b), b32(c), d.to_bits(), b32(e), b32(f), b32(g), b32(h), b32(i)]);
+        9
+    }
+    /// Both classes past their registers: the stack holds an integer, a
+    /// double, a struct, a float and an integer, in this order.
+    #[allow(clippy::too_many_arguments)]
+    extern "sysv64" fn all_full(
+        this: u64,
+        i1: u64,
+        i2: u64,
+        i3: u64,
+        i4: u64,
+        i5: u64,
+        x1: f32,
+        x2: f32,
+        x3: f32,
+        x4: f32,
+        x5: f32,
+        x6: f32,
+        x7: f32,
+        x8: f32,
+        i6: u64,
+        x9: f64,
+        ip: Ip,
+        x10: f32,
+        i7: u64,
+    ) -> u64 {
+        let kind = ip.kind;
+        let ends = [u64::from(ip.bytes[0]), u64::from(ip.bytes[15]), u64::from(kind)];
+        seen(
+            &[
+                &[get(this), i1, i2, i3, i4, i5][..],
+                &[x1, x2, x3, x4, x5, x6, x7, x8].map(b32),
+                &[i6, x9.to_bits()],
+                &ends,
+                &[b32(x10), i7],
+            ]
+            .concat(),
+        );
+        10
+    }
+    extern "sysv64" fn float_and_struct(this: u64, ip: Ip, volume: f32, port: u16) -> u32 {
+        let kind = ip.kind;
+        seen(&[get(this), u64::from(ip.bytes[0]), u64::from(ip.bytes[15]), kind.into(), b32(volume), port.into()]);
+        3
+    }
+    extern "sysv64" fn volume(this: u64) -> f32 {
+        get(this) as f32 / 4.0
+    }
+    extern "sysv64" fn age(this: u64, a: f32) -> f64 {
+        get(this) as f64 + f64::from(a)
+    }
+    extern "sysv64" fn nan(_this: u64, a: f32) -> f32 {
+        a
+    }
+    extern "sysv64" fn pair_of(this: u64, scale: f32, a: u64) -> Pair {
+        seen(&[b32(scale)]);
+        Pair(get(this), a)
+    }
+    /// The hidden pointer and `this` leave four registers: `e` is on the
+    /// stack, before the struct.
+    #[allow(clippy::too_many_arguments)]
+    extern "sysv64" fn big_of(this: u64, a: u64, b: u64, c: u64, d: u64, x: f32, e: u64, ip: Ip) -> Big {
+        let kind = ip.kind;
+        seen(&[get(this), a, b, c, d, b32(x), e, kind.into()]);
+        let mut big = Big([0; 10]);
+        (big.0[0], big.0[9]) = (1, 2);
+        big
+    }
+    /// What the caller left at the callee's entry: `rsp` and, in the high
+    /// half, `al`.
+    #[unsafe(naked)]
+    extern "sysv64" fn entry(_this: u64) -> u128 {
+        core::arch::naked_asm!("movzx edx, al", "mov rax, rsp", "ret")
+    }
+
+    /// An object whose one method is the function at `f`.
+    fn with_method<R>(f: usize, run: impl FnOnce(u64) -> R) -> R {
+        // Through black_box, as in struct_returns_by_size_class.
+        let vtable = [std::hint::black_box(f)];
+        let object = Object { vtable: vtable.as_ptr(), value: 7 };
+        run(&object as *const Object as u64)
+    }
+
+    fn by_class(f: usize, ints: &[u64], floats: &[u64], stack: &[u64], returns: Returns<'_>) -> Option<u128> {
+        with_method(f, |o| call_method_by_class(o, 0, SysvArgs { ints, floats, stack }, returns))
+    }
+
+    /// The three words of an [`Ip`] with 2 and 3 at its ends and the type 4.
+    fn ip_words() -> [u64; 3] {
+        [2, 3 << 56, 4]
+    }
+
+    /// D1042: integers, floats and stack words given by class are what a
+    /// System V callee of each signature reads.
+    #[test]
+    fn floats_arrive_by_register_class() {
+        let took = || SEEN.with_borrow(Clone::clone);
+        let r = by_class(set_stat as *const () as usize, &[0x5000], &[b32(-1.5)], &[], Returns::Rax);
+        assert_eq!(r.map(|r| r & 0xff), Some(1));
+        assert_eq!(took(), [7, 0x5000, b32(-1.5)]);
+
+        let minutes = 0.1f64.to_bits();
+        by_class(avg_rate as *const () as usize, &[0x5000], &[b32(0.1), minutes], &[], Returns::Rax).unwrap();
+        assert_eq!(took(), [7, 0x5000, b32(0.1), minutes]);
+
+        let three = [1.0, 0.25, -0.0].map(b32);
+        by_class(show as *const () as usize, &[3], &three, &[], Returns::Rax).unwrap();
+        assert_eq!(took(), [&[7, 3][..], &three].concat());
+
+        // f32 u64 f64 u64 f32 u64 u64 u64 u64 u8: the sixth integer after
+        // `this` is on the stack, whatever the floats took.
+        let (a, c, e) = (b32(1.5), 2.5f64.to_bits(), b32(3.5));
+        let f = alternating as *const () as usize;
+        let r = by_class(f, &[1, 2, 3, 4, 5], &[a, c, e], &[6, 0xEE07], Returns::Rax);
+        assert_eq!(r, Some(0x1_0000_0001), "all of rax");
+        assert_eq!(took(), [7, a, 1, c, 2, e, 3, 4, 5, 6, 7]);
+
+        // The ninth float is on the stack, in the low half of its word.
+        let mut nine: Vec<u64> = (1..=9).map(|i| b32(i as f32 * 1.5)).collect();
+        nine[3] = (-6.25f64).to_bits();
+        by_class(nine_floats as *const () as usize, &[], &nine[..8], &nine[8..], Returns::Rax).unwrap();
+        assert_eq!(took(), [&[7], &nine[..]].concat());
+
+        let floats: Vec<u64> = (1..=8).map(|i| b32(i as f32)).collect();
+        let ip = ip_words();
+        let stack = [6, 9.5f64.to_bits(), ip[0], ip[1], ip[2], b32(10.5), 11];
+        by_class(all_full as *const () as usize, &[1, 2, 3, 4, 5], &floats, &stack, Returns::Rax).unwrap();
+        let want = [&[7, 1, 2, 3, 4, 5], &floats[..], &[6, 9.5f64.to_bits(), 2, 3, 4, b32(10.5), 11]].concat();
+        assert_eq!(took(), want);
+
+        // A 20-byte struct beside a float and an integer.
+        by_class(float_and_struct as *const () as usize, &[27015], &[b32(0.5)], &ip, Returns::Rax).unwrap();
+        assert_eq!(took(), [7, 2, 3, 4, b32(0.5), 27015]);
+    }
+
+    /// D1042: a result in `xmm0`, in `rax:rdx` and through the hidden pointer.
+    #[test]
+    fn results_of_methods_with_floats() {
+        let r = by_class(volume as *const () as usize, &[], &[], &[], Returns::Xmm0).unwrap();
+        assert_eq!(r as u32, 1.75f32.to_bits());
+        let r = by_class(age as *const () as usize, &[], &[b32(0.5)], &[], Returns::Xmm0);
+        assert_eq!(r, Some(u128::from(7.5f64.to_bits())));
+        // A NaN's payload, quiet or signalling, both ways.
+        for bits in [0x7FC1_2345, 0xFFA0_0001, 0x7F80_0001] {
+            let r = by_class(nan as *const () as usize, &[], &[bits], &[], Returns::Xmm0).unwrap();
+            assert_eq!(r as u32, bits as u32);
+        }
+        let r = by_class(pair_of as *const () as usize, &[9], &[b32(2.0)], &[], Returns::RaxRdx);
+        assert_eq!(r, Some(7 | 9 << 64));
+        assert_eq!(SEEN.with_borrow(Clone::clone), [b32(2.0)]);
+        let mut out = [0u8; 40];
+        let stack = [&[5], &ip_words()[..]].concat();
+        let f = big_of as *const () as usize;
+        assert_eq!(by_class(f, &[1, 2, 3, 4], &[b32(2.5)], &stack, Returns::Memory(&mut out)), Some(0));
+        assert_eq!(SEEN.with_borrow(Clone::clone), [7, 1, 2, 3, 4, b32(2.5), 5, 4]);
+        assert_eq!((out[0], out[36]), (1, 2));
+    }
+
+    /// D1042: the stack is 16-byte aligned at the call (the return address
+    /// makes it 8 at the entry) and `al` says that eight vector registers are
+    /// used, for every number of stack words. A C callee, snprintf, reads its
+    /// variable arguments by that.
+    #[test]
+    fn the_call_is_a_system_v_call() {
+        let words = [0u64; SYSV_STACK];
+        for n in 0..=SYSV_STACK {
+            let r = by_class(entry as *const () as usize, &[], &[], &words[..n], Returns::RaxRdx).unwrap();
+            assert_eq!((r as u64 % 16, (r >> 64) as u8), (8, 8), "{n} stack words");
+        }
+        // snprintf(this, size, format, ...) writes over the object, whose
+        // vtable was read before the call.
+        let vtable = [std::hint::black_box(libc::snprintf as *const () as usize)];
+        let mut object = [0u64; 16];
+        object[0] = vtable.as_ptr() as u64;
+        let format = c"%d %.2f %d %d %.1f %d %d";
+        let args = SysvArgs {
+            ints: &[128, format.as_ptr() as u64, 1, 3, 4],
+            floats: &[2.25f64.to_bits(), 5.5f64.to_bits()],
+            stack: &[6, 7],
+        };
+        let n = call_method_by_class(object.as_mut_ptr() as u64, 0, args, Returns::Rax).unwrap();
+        let text: Vec<u8> = object.iter().flat_map(|w| w.to_le_bytes()).take(n as u32 as usize).collect();
+        assert_eq!(String::from_utf8(text).unwrap(), "1 2.25 3 4 5.5 6 7");
+    }
+
+    /// D1042: more than a class or the stack holds is not called.
+    #[test]
+    fn a_call_by_class_has_limits() {
+        let f = volume as *const () as usize;
+        let w = [0u64; 10];
+        assert!(by_class(f, &w[..5], &w[..8], &w[..9], Returns::Rax).is_some());
+        assert_eq!(by_class(f, &w[..6], &[], &[], Returns::Rax), None);
+        assert_eq!(by_class(f, &[], &w[..9], &[], Returns::Rax), None);
+        assert_eq!(by_class(f, &[], &[], &w[..10], Returns::Rax), None);
+        let mut out = [0u8; 40];
+        assert_eq!(by_class(f, &w[..5], &[], &[], Returns::Memory(&mut out)), None, "the pointer took one");
+        let args = SysvArgs { ints: &[], floats: &[], stack: &[] };
+        assert_eq!(call_method_by_class(0, 0, args, Returns::Rax), None);
     }
 
     /// D915: a response object's methods, called as the client calls them,
