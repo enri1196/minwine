@@ -7,7 +7,10 @@
 //!
 //! Every present is `attach`, damage and `commit` in one call, with no SDL
 //! call between them, so the presenter never leaves state pending on SDL's
-//! surface (D1031). Everything runs on the SDL owner thread.
+//! surface (D1031). Commits follow the window's frame callbacks: at most one
+//! per compositor frame, the frame drawn last winning, never waiting longer
+//! than SDL's own GLES swap does ([`plan::Pace`], D1034). Everything runs on
+//! the SDL owner thread.
 
 pub(crate) mod copy;
 pub(crate) mod pixels;
@@ -20,10 +23,11 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::ptr::NonNull;
+use std::time::Instant;
 
 use copy::{Source, Target};
 use pixels::Pixels;
-use plan::{Mapping, Pick, Rect};
+use plan::{Gate, Mapping, Pace, Pick, Rect};
 
 /// What a present did (D1031).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,8 +37,10 @@ pub enum Presented {
     /// Nothing to show: the window is hidden, held by Vulkan, empty, or its
     /// presents keep failing after the first failure was reported.
     Skipped,
-    /// Every buffer of the window is still the compositor's: present again
-    /// after the next pump (the frame's dirty rectangle stays dirty).
+    /// Every buffer of the window is still the compositor's, or the
+    /// compositor has not drawn the window's last commit yet (its frame
+    /// callback, D1034): present again after the next pump (the frame's
+    /// dirty rectangle stays dirty).
     Deferred,
 }
 
@@ -52,6 +58,7 @@ pub(crate) trait Wire {
     type Surface;
     type Pool;
     type Buffer;
+    type Callback;
 
     /// A handle on SDL's `wl_surface` at `ptr`, which stays SDL's.
     ///
@@ -68,13 +75,22 @@ pub(crate) trait Wire {
     fn buffer(&mut self, pool: &Self::Pool, width: i32, height: i32, alpha: bool, key: u64) -> Self::Buffer;
     fn destroy_buffer(&mut self, buffer: Self::Buffer);
     fn destroy_pool(&mut self, pool: Self::Pool);
+    /// `wl_surface.frame` on the presenter's queue; its `done` is reported
+    /// under `key`. Asked right before the commit that carries it.
+    fn frame(&mut self, surface: &Self::Surface, key: u64) -> Self::Callback;
+    /// Let go of a callback whose `done` has not come: `wl_callback` has no
+    /// request, so only our proxy goes, and a `done` that still comes is
+    /// dropped by libwayland.
+    fn drop_callback(&mut self, callback: Self::Callback);
     /// `attach(buffer, 0, 0)`, the damage, `commit`.
     fn commit(&mut self, surface: &Self::Surface, buffer: &Self::Buffer, damage: Damage);
     /// Send what is queued; a full socket is not an error.
     fn flush(&mut self) -> Result<(), String>;
     /// Run the events already read for the presenter's queue (never
-    /// blocks); the keys of released buffers go to `released`.
-    fn dispatch(&mut self, released: &mut Vec<u64>) -> Result<(), String>;
+    /// blocks); the keys of released buffers go to `released`, those of
+    /// done frame callbacks to `done` (their proxies are gone then: `done`
+    /// is `wl_callback`'s destructor).
+    fn dispatch(&mut self, released: &mut Vec<u64>, done: &mut Vec<u64>) -> Result<(), String>;
     /// Release `wl_shm` before the wire is dropped.
     fn close(&mut self);
 }
@@ -125,6 +141,20 @@ struct Window<W: Wire> {
     reset: bool,
     /// The size of the last commit.
     size: (i32, i32),
+    /// Whether the compositor drew the last commit (D1034).
+    pace: Pace,
+    /// The frame callback `pace` waits for.
+    callback: Option<W::Callback>,
+}
+
+impl<W: Wire> Window<W> {
+    /// Stop waiting for the pending frame callback, if any (D1034).
+    fn cancel(&mut self, wire: &mut W) {
+        self.pace.cancel();
+        if let Some(c) = self.callback.take() {
+            wire.drop_callback(c);
+        }
+    }
 }
 
 /// The presenter of one process's windows (D1031).
@@ -138,6 +168,7 @@ pub(crate) struct Presenter<W: Wire> {
     failures: HashMap<u64, u32>,
     next_key: u64,
     released: Vec<u64>,
+    done: Vec<u64>,
 }
 
 impl<W: Wire> std::fmt::Debug for Presenter<W> {
@@ -159,6 +190,7 @@ impl<W: Wire> Default for Presenter<W> {
             failures: HashMap::new(),
             next_key: 1,
             released: Vec::new(),
+            done: Vec::new(),
         }
     }
 }
@@ -185,9 +217,9 @@ fn retire<W: Wire>(wire: &mut W, slots: &mut Vec<Slot<W>>, which: impl Fn(&plan:
 }
 
 impl<W: Wire> Presenter<W> {
-    /// Present `frame` on window `id`, opening the wire with `open` at the
-    /// first present. The first failure of a window is returned; later
-    /// ones are counted and reported by [`Presenter::forget`].
+    /// Present `frame` on window `id` at `now`, opening the wire with `open`
+    /// at the first present. The first failure of a window is returned;
+    /// later ones are counted and reported by [`Presenter::forget`].
     ///
     /// # Safety
     ///
@@ -200,9 +232,10 @@ impl<W: Wire> Presenter<W> {
         open: impl FnOnce() -> Result<W, String>,
         surface: Surface,
         frame: Frame<'_>,
+        now: Instant,
     ) -> Result<Presented, String> {
         // SAFETY: the caller's contract, passed on.
-        match unsafe { self.present_once(id, open, surface, frame) } {
+        match unsafe { self.present_once(id, open, surface, frame, now) } {
             Ok(p) => Ok(p),
             Err(e) => match self.failures.get_mut(&id) {
                 Some(n) => {
@@ -226,6 +259,7 @@ impl<W: Wire> Presenter<W> {
         open: impl FnOnce() -> Result<W, String>,
         surface: Surface,
         frame: Frame<'_>,
+        now: Instant,
     ) -> Result<Presented, String> {
         let (dw, dh) = (surface.width, surface.height);
         let (fw, fh) = (frame.source.width, frame.source.height);
@@ -246,7 +280,8 @@ impl<W: Wire> Presenter<W> {
         let Some(wire) = self.wire.as_mut() else { return Err("wl_shm presenter: not open".into()) };
 
         let stale = self.windows.get(&id).is_some_and(|w| w.ptr != surface.ptr || w.alpha != surface.transparent);
-        if stale && let Some(w) = self.windows.remove(&id) {
+        if stale && let Some(mut w) = self.windows.remove(&id) {
+            w.cancel(wire);
             for s in w.slots {
                 destroy(wire, s);
             }
@@ -266,6 +301,8 @@ impl<W: Wire> Presenter<W> {
                     suspended: false,
                     reset: true,
                     size: (0, 0),
+                    pace: Pace::default(),
+                    callback: None,
                 })
             }
         };
@@ -280,6 +317,13 @@ impl<W: Wire> Presenter<W> {
         let damage = if whole { Rect::full(dw, dh) } else { m.destination(frame.dirty) };
         if damage.is_empty() {
             return Ok(Presented::Skipped);
+        }
+        // One commit per compositor frame (D1034): until the last one is
+        // drawn, or SDL's timeout passed, the present waits.
+        match w.pace.gate(now) {
+            Gate::Wait => return Ok(Presented::Deferred),
+            Gate::Go { dropped: Some(_) } => w.cancel(wire),
+            Gate::Go { dropped: None } => {}
         }
 
         let plans: Vec<plan::Slot> = w.slots.iter().map(|s| s.plan).collect();
@@ -328,6 +372,10 @@ impl<W: Wire> Presenter<W> {
         }
         w.slots[i].plan.busy = true;
         let d = if wire.version(&w.surface) < 4 { Damage::Everything } else { Damage::Buffer(damage) };
+        let key = self.next_key;
+        self.next_key += 1;
+        w.callback = Some(wire.frame(&w.surface, key));
+        w.pace.requested(key, now);
         wire.commit(&w.surface, &w.slots[i].buffer, d);
         w.reset = false;
         w.size = (dw, dh);
@@ -338,17 +386,36 @@ impl<W: Wire> Presenter<W> {
         Ok(Presented::Shown)
     }
 
-    /// Collect the compositor's releases (never blocks): released slots are
-    /// free again, released retired ones destroyed. A connection failure is
+    /// Window `id` waits for its last commit's frame callback (D1034): a
+    /// present at `now` would be deferred. The callbacks already read are
+    /// dispatched first; never blocks.
+    pub(crate) fn waiting(&mut self, id: u64, now: Instant) -> bool {
+        // A broken connection is reported by the window's next present.
+        let _ = self.dispatch();
+        self.broken.is_none() && self.windows.get(&id).is_some_and(|w| !w.suspended && w.pace.gate(now) == Gate::Wait)
+    }
+
+    /// Collect the compositor's releases and frame callbacks (never blocks):
+    /// released slots are free again, released retired ones destroyed, a
+    /// window whose callback is done may commit. A connection failure is
     /// returned once, then reported by each window's next present.
     pub(crate) fn dispatch(&mut self) -> Result<(), String> {
         if self.broken.is_some() {
             return Ok(());
         }
         let Some(wire) = self.wire.as_mut() else { return Ok(()) };
-        if let Err(e) = wire.dispatch(&mut self.released) {
+        if let Err(e) = wire.dispatch(&mut self.released, &mut self.done) {
             self.broken = Some(e.clone());
             return Err(e);
+        }
+        for key in self.done.drain(..) {
+            // The proxy is gone with its `done`: only the handle is dropped.
+            for w in self.windows.values_mut() {
+                if w.pace.done(key) {
+                    w.callback = None;
+                    break;
+                }
+            }
         }
         for key in self.released.drain(..) {
             for w in self.windows.values_mut() {
@@ -364,18 +431,24 @@ impl<W: Wire> Presenter<W> {
         Ok(())
     }
 
-    /// The next commit of `id` damages the whole buffer: the window was
-    /// shown or exposed, or its pixel size changed.
+    /// The next commit of `id` damages the whole buffer, and goes without
+    /// waiting for a frame callback that may never come (D1034): the window
+    /// was shown or exposed, or its pixel size changed.
     pub(crate) fn reset(&mut self, id: u64) {
         if let Some(w) = self.windows.get_mut(&id) {
             w.reset = true;
+            if let Some(wire) = self.wire.as_mut() {
+                w.cancel(wire);
+            }
         }
     }
 
     /// Window `id` was hidden: of its free slots only the one lacking the
-    /// least stays.
+    /// least stays, and its pending frame callback is dropped (an unmapped
+    /// surface is not drawn, D1034).
     pub(crate) fn hide(&mut self, id: u64) {
         let (Some(wire), Some(w)) = (self.wire.as_mut(), self.windows.get_mut(&id)) else { return };
+        w.cancel(wire);
         let keep = w
             .slots
             .iter()
@@ -399,6 +472,9 @@ impl<W: Wire> Presenter<W> {
     pub(crate) fn suspend(&mut self, id: u64) {
         let (Some(wire), Some(w)) = (self.wire.as_mut(), self.windows.get_mut(&id)) else { return };
         w.suspended = true;
+        // The driver's commits may draw it, or not: the first GDI commit
+        // after the release does not wait for it (D1034).
+        w.cancel(wire);
         retire(wire, &mut w.slots, |_| true);
     }
 
@@ -410,19 +486,21 @@ impl<W: Wire> Presenter<W> {
         w.suspended = false;
         w.reset = true;
         if let Some(wire) = self.wire.as_mut() {
+            w.cancel(wire);
             for s in w.slots.drain(..) {
                 destroy(wire, s);
             }
         }
     }
 
-    /// Window `id` is being destroyed: its buffers go, and the handle on its
-    /// surface, before SDL destroys the surface. The count of failures after
-    /// the reported one, if any.
+    /// Window `id` is being destroyed: its frame callback and buffers go,
+    /// and the handle on its surface, before SDL destroys the surface. The
+    /// count of failures after the reported one, if any.
     pub(crate) fn forget(&mut self, id: u64) -> Option<String> {
-        if let Some(w) = self.windows.remove(&id)
+        if let Some(mut w) = self.windows.remove(&id)
             && let Some(wire) = self.wire.as_mut()
         {
+            w.cancel(wire);
             for s in w.slots {
                 destroy(wire, s);
             }

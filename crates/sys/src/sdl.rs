@@ -351,8 +351,9 @@ impl Owner {
     /// scaled by nearest pixels: stretched to it, or with `fit` (a fullscreen
     /// window of an emulated mode, D342) at the largest size that keeps its
     /// aspect, centred on black. A hidden window, or one a Vulkan surface
-    /// holds, presents nothing; with every buffer still the compositor's the
-    /// present is deferred.
+    /// holds, presents nothing; with every buffer still the compositor's, or
+    /// before the compositor drew the window's last commit (its frame
+    /// callback, at most 50 ms, D1034), the present is deferred.
     #[allow(clippy::too_many_arguments)]
     pub fn present(
         &mut self,
@@ -421,7 +422,13 @@ impl Owner {
         // SAFETY: SDL's live wl_surface of window `id` on that display;
         // `destroy_window` forgets the window before `SDL_DestroyWindow`,
         // and `shutdown` tears the presenter down before video quits.
-        unsafe { self.shm.present(id, open, target, frame) }
+        unsafe { self.shm.present(id, open, target, frame, std::time::Instant::now()) }
+    }
+
+    /// Window `id`'s last commit is not drawn yet and SDL's 50 ms are not
+    /// over (D1034): [`Owner::present`] would be deferred now. Never blocks.
+    pub fn waiting(&mut self, id: u64) -> bool {
+        self.shm.waiting(id, std::time::Instant::now())
     }
 
     /// Resize window `id` to `width` by `height` logical units (the

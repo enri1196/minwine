@@ -1,7 +1,9 @@
 //! The wl_shm presenter's pure parts (D1031, plan §10.1).
 
 use super::copy::{BLACK, Source, Target, render};
-use super::plan::{MAX_SLOTS, Mapping, Pick, Rect, Slot, buffer_bytes, capacity_for, pick, region, written};
+use super::plan::{
+    FRAME_TIMEOUT, Gate, MAX_SLOTS, Mapping, Pace, Pick, Rect, Slot, buffer_bytes, capacity_for, pick, region, written,
+};
 
 /// A small deterministic generator (xorshift64*).
 struct Rng(u64);
@@ -343,12 +345,47 @@ fn every_write_covers_what_the_slot_lacks_in_any_order_of_releases() {
     }
 }
 
+// Frame pacing (D1034).
+
+#[test]
+fn a_commit_waits_for_its_frame_callback_or_sdls_timeout() {
+    let t = std::time::Instant::now();
+    let ms = |n| t + std::time::Duration::from_millis(n);
+    let mut p = Pace::default();
+    assert_eq!(p.gate(t), Gate::Go { dropped: None }, "nothing pending: commit");
+    p.requested(1, t);
+    assert_eq!(p.gate(ms(1)), Gate::Wait);
+    assert_eq!(p.gate(ms(49)), Gate::Wait);
+    // Another callback's done (a dropped one) changes nothing.
+    assert!(!p.done(9));
+    assert_eq!(p.gate(ms(20)), Gate::Wait);
+    // Its own: the next commit goes at once.
+    assert!(p.done(1));
+    assert_eq!(p.gate(ms(20)), Gate::Go { dropped: None });
+    // No callback for 50 ms (an occluded window): commit anyway, dropping
+    // the old callback for the new commit's, so 20 commits a second at most.
+    p.requested(2, ms(20));
+    assert_eq!(p.gate(ms(20) + FRAME_TIMEOUT - std::time::Duration::from_nanos(1)), Gate::Wait);
+    assert_eq!(p.gate(ms(20) + FRAME_TIMEOUT), Gate::Go { dropped: Some(2) });
+    p.requested(3, ms(70));
+    assert_eq!(p.gate(ms(71)), Gate::Wait, "the clock starts again at each commit");
+    // A clock that went back never commits early nor waits forever.
+    assert_eq!(p.gate(t), Gate::Wait);
+    // Cancelled (hidden, reset, held, destroyed): the key goes to the
+    // caller and nothing is pending.
+    assert_eq!(p.cancel(), Some(3));
+    assert_eq!(p.cancel(), None);
+    assert_eq!(p.gate(ms(71)), Gate::Go { dropped: None });
+    assert!(!p.done(3), "a cancelled callback's done is not this window's");
+}
+
 // The presenter over a recording wire (plan §10.1's wire-order tests).
 
 mod wire {
     use std::ffi::c_void;
     use std::os::fd::BorrowedFd;
     use std::ptr::NonNull;
+    use std::time::{Duration, Instant};
 
     use super::super::copy::Source;
     use super::super::{Damage, Frame, Presented, Presenter, Surface, Wire};
@@ -362,6 +399,8 @@ mod wire {
         version: u32,
         objects: u32,
         releases: Vec<u64>,
+        /// Frame callbacks done.
+        dones: Vec<u64>,
         fail: Option<String>,
     }
 
@@ -381,6 +420,8 @@ mod wire {
         type Pool = u32;
         /// The object and its key.
         type Buffer = (u32, u64);
+        /// Its key.
+        type Callback = u64;
 
         unsafe fn surface(&mut self, ptr: NonNull<c_void>) -> Result<usize, String> {
             self.log.push(format!("wrap surface {}", ptr.as_ptr() as usize));
@@ -415,6 +456,15 @@ mod wire {
             self.log.push(format!("destroy pool {p}"));
         }
 
+        fn frame(&mut self, _: &usize, key: u64) -> u64 {
+            self.log.push("frame".into());
+            key
+        }
+
+        fn drop_callback(&mut self, _: u64) {
+            self.log.push("drop callback".into());
+        }
+
         fn commit(&mut self, s: &usize, b: &(u32, u64), damage: Damage) {
             let d = match damage {
                 Damage::Buffer(r) => format!("damage_buffer {},{} {}x{}", r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0),
@@ -427,11 +477,12 @@ mod wire {
             Ok(())
         }
 
-        fn dispatch(&mut self, released: &mut Vec<u64>) -> Result<(), String> {
+        fn dispatch(&mut self, released: &mut Vec<u64>, done: &mut Vec<u64>) -> Result<(), String> {
             if let Some(e) = self.fail.take() {
                 return Err(e);
             }
             released.append(&mut self.releases);
+            done.append(&mut self.dones);
             Ok(())
         }
 
@@ -446,10 +497,33 @@ mod wire {
         Surface { ptr: NonNull::new(std::ptr::without_provenance_mut(SURFACE)).unwrap(), width, height, transparent }
     }
 
+    /// A present after the compositor drew window 7's last commit.
     fn present(p: &mut Presenter<Fake>, s: Surface, pixels: &[u8], w: u32, h: u32, dirty: [i32; 4]) -> Presented {
+        drawn(p);
+        present_at(p, Instant::now(), s, pixels, w, h, dirty)
+    }
+
+    /// A present at `now`, its frame callbacks as they are.
+    fn present_at(
+        p: &mut Presenter<Fake>,
+        now: Instant,
+        s: Surface,
+        pixels: &[u8],
+        w: u32,
+        h: u32,
+        dirty: [i32; 4],
+    ) -> Presented {
         let f = Frame { source: Source { pixels, width: w, height: h }, dirty, fit: false, alpha: false };
         // SAFETY: the fake wire never reaches the pointer.
-        unsafe { p.present(7, || Ok(Fake::new(4)), s, f) }.expect("presented")
+        unsafe { p.present(7, || Ok(Fake::new(4)), s, f, now) }.expect("presented")
+    }
+
+    /// The compositor drew window 7: its pending frame callback is done.
+    fn drawn(p: &mut Presenter<Fake>) {
+        if let Some(key) = p.windows.get(&7).and_then(|w| w.callback) {
+            p.wire.as_mut().unwrap().dones.push(key);
+            p.dispatch().unwrap();
+        }
     }
 
     /// The requests since the last call.
@@ -482,6 +556,7 @@ mod wire {
                 "wrap surface 4096",
                 "pool 1 of 48",
                 "buffer 2 on pool 1 4x2 xrgb",
+                "frame",
                 "commit surface 4096 buffer 2 damage_buffer 0,0 4x2"
             ]
         );
@@ -491,18 +566,23 @@ mod wire {
         assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 1, 1]), Presented::Shown);
         assert_eq!(
             log(&mut p),
-            ["pool 3 of 48", "buffer 4 on pool 3 4x2 xrgb", "commit surface 4096 buffer 4 damage_buffer 0,0 1x1"]
+            [
+                "pool 3 of 48",
+                "buffer 4 on pool 3 4x2 xrgb",
+                "frame",
+                "commit surface 4096 buffer 4 damage_buffer 0,0 1x1"
+            ]
         );
         assert_eq!(shown(&mut p, 1), f, "a new slot gets the whole frame");
         // Buffer 2 released: reused, with what it lacked and the change.
         release(&mut p, 2);
         f[28..32].copy_from_slice(&[9, 9, 9, 9]);
         assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [3, 1, 4, 2]), Presented::Shown);
-        assert_eq!(log(&mut p), ["commit surface 4096 buffer 2 damage_buffer 3,1 1x1"]);
+        assert_eq!(log(&mut p), ["frame", "commit surface 4096 buffer 2 damage_buffer 3,1 1x1"]);
         assert_eq!(shown(&mut p, 0), f);
         // A third slot, then every slot busy: the present waits.
         assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, full), Presented::Shown);
-        assert_eq!(log(&mut p).len(), 3, "pool, buffer, commit");
+        assert_eq!(log(&mut p).len(), 4, "pool, buffer, frame, commit");
         assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, full), Presented::Deferred);
         assert!(log(&mut p).is_empty(), "nothing sent for a deferred present");
         // An empty change sends nothing.
@@ -519,9 +599,10 @@ mod wire {
         present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
         release(&mut p, 2);
         log(&mut p);
-        // Buffer 2 free, buffer 4 on screen.
+        // Buffer 2 free, buffer 4 on screen; its frame callback is dropped:
+        // the driver's commits may draw it or not (D1034).
         p.suspend(7);
-        assert_eq!(log(&mut p), ["destroy buffer 2", "destroy pool 1"]);
+        assert_eq!(log(&mut p), ["drop callback", "destroy buffer 2", "destroy pool 1"]);
         assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]), Presented::Skipped);
         assert!(log(&mut p).is_empty(), "no commit while held");
         // Back to GDI with buffer 4 never released (explicit sync): it goes,
@@ -533,7 +614,7 @@ mod wire {
         assert_eq!(l.last().unwrap(), "commit surface 4096 buffer 6 damage_buffer 0,0 4x2");
         // A retired slot released while held goes at its release.
         p.suspend(7);
-        assert!(log(&mut p).is_empty(), "the busy slot waits");
+        assert_eq!(log(&mut p), ["drop callback"], "the busy slot waits");
         release(&mut p, 6);
         assert_eq!(log(&mut p), ["destroy buffer 6", "destroy pool 5"]);
     }
@@ -547,13 +628,18 @@ mod wire {
         log(&mut p);
         p.reset(7);
         present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 1, 1]);
-        assert_eq!(log(&mut p), ["commit surface 4096 buffer 2 damage_buffer 0,0 4x2"]);
+        assert_eq!(log(&mut p), ["drop callback", "frame", "commit surface 4096 buffer 2 damage_buffer 0,0 4x2"]);
         release(&mut p, 2);
         // Smaller: a new buffer on the same pool, whole damage.
         present(&mut p, surface(3, 2, false), &f, 4, 2, [0, 0, 1, 1]);
         assert_eq!(
             log(&mut p),
-            ["buffer 3 on pool 1 3x2 xrgb", "destroy buffer 2", "commit surface 4096 buffer 3 damage_buffer 0,0 3x2"]
+            [
+                "buffer 3 on pool 1 3x2 xrgb",
+                "destroy buffer 2",
+                "frame",
+                "commit surface 4096 buffer 3 damage_buffer 0,0 3x2"
+            ]
         );
         release(&mut p, 3);
         // Larger than the pool: the slot goes, a new one is made.
@@ -565,6 +651,7 @@ mod wire {
                 "destroy pool 1",
                 "pool 4 of 384",
                 "buffer 5 on pool 4 8x8 xrgb",
+                "frame",
                 "commit surface 4096 buffer 5 damage_buffer 0,0 8x8"
             ]
         );
@@ -574,7 +661,7 @@ mod wire {
         let fr =
             Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 1, 1], fit: false, alpha: false };
         // SAFETY: the fake wire never reaches the pointer.
-        unsafe { p.present(7, || Ok(Fake::new(3)), s, fr) }.unwrap();
+        unsafe { p.present(7, || Ok(Fake::new(3)), s, fr, Instant::now()) }.unwrap();
         assert_eq!(log(&mut p).last().unwrap(), "commit surface 4096 buffer 2 damage everything");
     }
 
@@ -588,8 +675,9 @@ mod wire {
         // A frame with alpha (a layered window's) goes as it is.
         let fr =
             Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 4, 2], fit: false, alpha: true };
+        drawn(&mut p);
         // SAFETY: the fake wire never reaches the pointer.
-        unsafe { p.present(7, || unreachable!("open"), surface(4, 2, true), fr) }.unwrap();
+        unsafe { p.present(7, || unreachable!("open"), surface(4, 2, true), fr, Instant::now()) }.unwrap();
         assert_eq!(shown(&mut p, 1), f);
         // The window's format changing (it never does in SDL) starts over.
         release(&mut p, 2);
@@ -616,14 +704,18 @@ mod wire {
         let fr =
             Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 4, 2], fit: false, alpha: false };
         // SAFETY: the fake wire never reaches the pointer.
-        let first = unsafe { p.present(7, || unreachable!("open"), big, fr) };
+        let first = unsafe { p.present(7, || unreachable!("open"), big, fr, Instant::now()) };
         assert!(first.unwrap_err().contains("40000x40000"));
         for _ in 0..3 {
             // SAFETY: as above.
-            assert_eq!(unsafe { p.present(7, || unreachable!("open"), big, fr) }, Ok(Presented::Skipped));
+            let r = unsafe { p.present(7, || unreachable!("open"), big, fr, Instant::now()) };
+            assert_eq!(r, Ok(Presented::Skipped));
         }
         assert_eq!(p.forget(7).as_deref(), Some("wl_shm presenter: 3 later presents failed too"));
-        assert_eq!(log(&mut p), ["destroy buffer 2", "destroy pool 1", "destroy buffer 4", "destroy pool 3"]);
+        assert_eq!(
+            log(&mut p),
+            ["drop callback", "destroy buffer 2", "destroy pool 1", "destroy buffer 4", "destroy pool 3"]
+        );
         assert_eq!(p.forget(7), None, "counted once");
         // Teardown: the windows go, then wl_shm.
         present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
@@ -640,12 +732,12 @@ mod wire {
             Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 4, 2], fit: false, alpha: false };
         let s = surface(4, 2, false);
         // SAFETY: the fake wire never reaches the pointer.
-        let r = unsafe { p.present(7, || Err("no wl_shm".into()), s, fr) };
+        let r = unsafe { p.present(7, || Err("no wl_shm".into()), s, fr, Instant::now()) };
         assert_eq!(r, Err("no wl_shm".into()));
         // SAFETY: as above; opened only once.
-        assert_eq!(unsafe { p.present(7, || unreachable!("open"), s, fr) }, Ok(Presented::Skipped));
+        assert_eq!(unsafe { p.present(7, || unreachable!("open"), s, fr, Instant::now()) }, Ok(Presented::Skipped));
         // SAFETY: as above.
-        assert_eq!(unsafe { p.present(8, || unreachable!("open"), s, fr) }, Err("no wl_shm".into()));
+        assert_eq!(unsafe { p.present(8, || unreachable!("open"), s, fr, Instant::now()) }, Err("no wl_shm".into()));
         assert_eq!(p.teardown(), [(7, "wl_shm presenter: 1 later presents failed too".to_string())]);
         // After a teardown the next present opens again; a broken
         // connection is reported by the dispatch and each window once.
@@ -653,7 +745,8 @@ mod wire {
         p.wire.as_mut().unwrap().fail = Some("protocol error".into());
         assert_eq!(p.dispatch(), Err("protocol error".into()));
         // SAFETY: as above.
-        assert_eq!(unsafe { p.present(7, || unreachable!("open"), s, fr) }, Err("protocol error".into()));
+        let r = unsafe { p.present(7, || unreachable!("open"), s, fr, Instant::now()) };
+        assert_eq!(r, Err("protocol error".into()));
         assert_eq!(p.dispatch(), Ok(()), "reported once");
     }
 
@@ -669,7 +762,96 @@ mod wire {
         log(&mut p);
         p.hide(7);
         // Both free slots lack the last (whole) present: the first stays.
-        assert_eq!(log(&mut p), ["destroy buffer 4", "destroy pool 3"]);
+        assert_eq!(log(&mut p), ["drop callback", "destroy buffer 4", "destroy pool 3"]);
         assert_eq!(p.windows[&7].slots.len(), 2, "the free one and the one on screen");
+    }
+
+    /// D1034: one commit per compositor frame; between frame callbacks a
+    /// present is deferred and sends nothing; without a callback for SDL's
+    /// 50 ms the present goes anyway, dropping the old callback.
+    #[test]
+    fn commits_follow_frame_callbacks_with_sdls_timeout() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 7);
+        let s = surface(4, 2, false);
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        assert_eq!(present_at(&mut p, t, s, &f, 4, 2, [0, 0, 4, 2]), Presented::Shown);
+        let l = log(&mut p);
+        assert_eq!(l[l.len() - 2..], ["frame", "commit surface 4096 buffer 2 damage_buffer 0,0 4x2"], "frame first");
+        // A free buffer, but the compositor has not drawn the last commit.
+        assert!(p.waiting(7, ms(5)) && !p.waiting(8, ms(5)), "only window 7 waits");
+        assert_eq!(present_at(&mut p, ms(5), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Deferred);
+        assert!(log(&mut p).is_empty(), "nothing sent while waiting");
+        // A done for another (dropped) callback changes nothing.
+        p.wire.as_mut().unwrap().dones.push(999);
+        p.dispatch().unwrap();
+        assert_eq!(present_at(&mut p, ms(6), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Deferred);
+        // Drawn: the next present goes, with a new callback.
+        drawn(&mut p);
+        assert!(!p.waiting(7, ms(16)));
+        assert!(p.windows[&7].callback.is_none(), "the done callback's handle is let go");
+        assert_eq!(present_at(&mut p, ms(16), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Shown);
+        assert_eq!(log(&mut p)[2..], ["frame", "commit surface 4096 buffer 4 damage_buffer 0,0 1x1"]);
+        // No callback (an occluded window): 50 ms later the present goes,
+        // the old callback dropped for the new one.
+        assert_eq!(present_at(&mut p, ms(65), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Deferred);
+        assert!(p.waiting(7, ms(65)) && !p.waiting(7, ms(66)));
+        assert_eq!(present_at(&mut p, ms(66), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Shown);
+        let l = log(&mut p);
+        assert_eq!(l[0], "drop callback");
+        assert_eq!(l[l.len() - 2..], ["frame", "commit surface 4096 buffer 6 damage_buffer 0,0 1x1"]);
+        // A deferred present that has no buffer either stays deferred.
+        assert_eq!(present_at(&mut p, ms(67), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Deferred);
+        drawn(&mut p);
+        assert_eq!(present_at(&mut p, ms(68), s, &f, 4, 2, [0, 0, 1, 1]), Presented::Deferred, "three busy");
+        assert!(log(&mut p).is_empty());
+    }
+
+    /// D1034: a pending frame callback that may never come is dropped when
+    /// the window is hidden, reset (shown, exposed, resized), given to
+    /// Vulkan or destroyed, and at teardown; the next present after each
+    /// goes at once.
+    #[test]
+    fn hide_reset_hold_and_destroy_drop_the_pending_callback() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 8);
+        let s = surface(4, 2, false);
+        let t = Instant::now();
+        let go = |p: &mut Presenter<Fake>, at| present_at(p, at, s, &f, 4, 2, [0, 0, 4, 2]);
+        let release_all = |p: &mut Presenter<Fake>| {
+            let keys: Vec<u64> = p.windows[&7].slots.iter().map(|s| s.buffer.1).collect();
+            p.wire.as_mut().unwrap().releases.extend(keys);
+            p.dispatch().unwrap();
+        };
+        assert_eq!(go(&mut p, t), Presented::Shown);
+        // Hidden, then shown: no wait for the unmapped surface's callback.
+        assert!(p.waiting(7, t));
+        p.hide(7);
+        assert!(!p.waiting(7, t));
+        assert_eq!(log(&mut p).iter().filter(|l| *l == "drop callback").count(), 1);
+        release_all(&mut p);
+        assert_eq!(go(&mut p, t), Presented::Shown);
+        // Reset (SDL's show, expose, a new pixel size).
+        p.reset(7);
+        release_all(&mut p);
+        assert_eq!(go(&mut p, t), Presented::Shown);
+        assert_eq!(log(&mut p).iter().filter(|l| *l == "drop callback").count(), 1);
+        // Held by Vulkan and given back: the first GDI commit goes at once.
+        p.suspend(7);
+        assert!(!p.waiting(7, t), "held: presents are skipped, not deferred");
+        assert_eq!(log(&mut p)[0], "drop callback");
+        assert_eq!(go(&mut p, t), Presented::Skipped, "held");
+        p.resume(7);
+        assert!(!log(&mut p).contains(&"drop callback".to_string()), "dropped once");
+        assert_eq!(go(&mut p, t), Presented::Shown);
+        // Destroyed: the callback goes before the buffers.
+        assert_eq!(p.forget(7), None);
+        assert_eq!(log(&mut p).iter().rev().find(|l| !l.starts_with("destroy")).unwrap(), "drop callback");
+        // Teardown forgets each window (as above) before wl_shm goes.
+        assert_eq!(go(&mut p, t), Presented::Shown);
+        assert!(p.windows[&7].callback.is_some());
+        assert!(p.teardown().is_empty());
+        assert!(p.wire.is_none() && p.windows.is_empty());
     }
 }

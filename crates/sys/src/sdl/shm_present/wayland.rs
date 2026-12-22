@@ -14,13 +14,16 @@
 //! - `ObjectId::from_ptr` on a proxy it does not manage (SDL's `wl_surface`)
 //!   only reads the proxy's class, id and listener; it sets no listener and
 //!   no queue, and the proxy is never destroyed through it.
+//! - A request that makes an object (`wl_surface.frame`) is sent through a
+//!   proxy wrapper set on its queue (`send_request`), so the frame
+//!   callbacks are the presenter's, never SDL's (D1034).
 
 use std::ffi::c_void;
 use std::os::fd::BorrowedFd;
 use std::ptr::NonNull;
 
 use wayland_client::backend::{Backend, ObjectId, WaylandError};
-use wayland_client::protocol::{wl_buffer, wl_registry, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_buffer, wl_callback, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 
 use super::{Damage, Wire};
@@ -34,6 +37,8 @@ pub(crate) struct Events {
     xrgb: bool,
     /// The keys of buffers the compositor released.
     released: Vec<u64>,
+    /// The keys of frame callbacks done.
+    done: Vec<u64>,
 }
 
 /// The connection, the queue and `wl_shm`, for the process (D1031).
@@ -90,6 +95,7 @@ impl Wire for Wayland {
     type Surface = wl_surface::WlSurface;
     type Pool = wl_shm_pool::WlShmPool;
     type Buffer = wl_buffer::WlBuffer;
+    type Callback = wl_callback::WlCallback;
 
     unsafe fn surface(&mut self, ptr: NonNull<c_void>) -> Result<Self::Surface, String> {
         // SAFETY: the caller's contract: `ptr` is SDL's live `wl_surface`
@@ -121,6 +127,15 @@ impl Wire for Wayland {
         pool.destroy();
     }
 
+    fn frame(&mut self, surface: &Self::Surface, key: u64) -> Self::Callback {
+        surface.frame(&self.qh, key)
+    }
+
+    fn drop_callback(&mut self, callback: Self::Callback) {
+        // A callback already done is no longer known: nothing to do then.
+        let _ = self.conn.backend().destroy_object(&callback.id());
+    }
+
     fn commit(&mut self, surface: &Self::Surface, buffer: &Self::Buffer, damage: Damage) {
         surface.attach(Some(buffer), 0, 0);
         match damage {
@@ -138,9 +153,10 @@ impl Wire for Wayland {
         }
     }
 
-    fn dispatch(&mut self, released: &mut Vec<u64>) -> Result<(), String> {
+    fn dispatch(&mut self, released: &mut Vec<u64>, done: &mut Vec<u64>) -> Result<(), String> {
         let r = self.queue.dispatch_pending(&mut self.events);
         released.append(&mut self.events.released);
+        done.append(&mut self.events.done);
         r.map(|_| ()).map_err(|e| failed("the connection", e))
     }
 
@@ -206,6 +222,21 @@ impl Dispatch<wl_buffer::WlBuffer, u64> for Events {
     ) {
         if let wl_buffer::Event::Release = event {
             e.released.push(*key);
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, u64> for Events {
+    fn event(
+        e: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        key: &u64,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            e.done.push(*key);
         }
     }
 }

@@ -1,7 +1,8 @@
 //! The wl_shm presenter's pure decisions (D1031): where a frame goes in
 //! the window's buffer and which buffer pixel shows which frame pixel, the
-//! destination of a dirty rectangle, each buffer's stale region, and which
-//! buffer a present writes or whether it waits.
+//! destination of a dirty rectangle, each buffer's stale region, which
+//! buffer a present writes or whether it waits, and whether the window's
+//! last commit was drawn yet (its frame callback, [`Pace`]).
 
 /// A rectangle of whole pixels, `[x0, x1) x [y0, y1)`; empty when either
 /// side has no pixel.
@@ -235,4 +236,64 @@ pub(crate) fn written(slots: &mut [Slot], written: usize, damage: Rect) {
 /// buffer.
 pub(crate) fn region(s: &Slot, damage: Rect, width: i32, height: i32) -> Rect {
     s.stale.union(&damage).intersect(&Rect::full(width, height))
+}
+
+/// How long a commit waits for the window's frame callback before it goes
+/// anyway: SDL 3.4.20's own wait for a GLES swap (`Wayland_GLES_SwapWindow`,
+/// `src/video/wayland/SDL_waylandopengles.c`: `SDL_NS_PER_SECOND / 20`,
+/// "20hz, so we'll progress even if throttled to zero"). A window the
+/// compositor does not draw (occluded, minimized, on another workspace)
+/// gets no callback; its presents then go at 20 a second at most.
+pub(crate) const FRAME_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// A window's frame pacing: at most one commit per compositor frame
+/// (`wl_surface.frame`), never waiting longer than [`FRAME_TIMEOUT`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Pace {
+    /// The callback the last commit asked for, not yet done, and when.
+    pending: Option<(u64, std::time::Instant)>,
+}
+
+/// What a present may do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gate {
+    /// Commit, with a new frame callback; the callback that timed out, if
+    /// any, is dropped first.
+    Go { dropped: Option<u64> },
+    /// The compositor has not drawn the last commit yet: defer, so the
+    /// frame drawn meanwhile goes with the next callback.
+    Wait,
+}
+
+impl Pace {
+    /// Whether a present at `now` commits or waits.
+    pub(crate) fn gate(&self, now: std::time::Instant) -> Gate {
+        match self.pending {
+            None => Gate::Go { dropped: None },
+            Some((key, at)) if now.saturating_duration_since(at) >= FRAME_TIMEOUT => Gate::Go { dropped: Some(key) },
+            Some(_) => Gate::Wait,
+        }
+    }
+
+    /// A commit at `now` asked for callback `key`.
+    pub(crate) fn requested(&mut self, key: u64, now: std::time::Instant) {
+        self.pending = Some((key, now));
+    }
+
+    /// Callback `key` is done; whether it was this window's.
+    pub(crate) fn done(&mut self, key: u64) -> bool {
+        if self.pending.is_some_and(|(k, _)| k == key) {
+            self.pending = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The window was hidden, reset, given to Vulkan or destroyed: the
+    /// callback still pending may never come, so the next present does not
+    /// wait for it. Its key, for the caller to drop it.
+    pub(crate) fn cancel(&mut self) -> Option<u64> {
+        self.pending.take().map(|(k, _)| k)
+    }
 }

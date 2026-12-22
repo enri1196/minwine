@@ -328,9 +328,16 @@ pub trait Backend {
         Vec::new()
     }
     /// Copy `frame`'s dirty part to window `id` and show it; `Deferred`
-    /// when the window has no free buffer yet (D1031).
+    /// when the window has no free buffer yet (D1031) or its last present
+    /// is not drawn yet (D1034).
     fn present(&mut self, _id: u64, _frame: &crate::video::Frame) -> Result<crate::video::Presented, String> {
         Err("window backend unavailable".into())
+    }
+    /// Window `id`'s last present is not drawn yet (its frame callback,
+    /// D1034): a present now would be deferred, so the owner does not copy
+    /// the frame for it.
+    fn waiting(&mut self, _id: u64) -> bool {
+        false
     }
     /// A gamepad command (D454); the payload is the command's.
     fn gamepad(&mut self, _command: crate::gamepad::Command) -> Result<Vec<u8>, String> {
@@ -480,6 +487,9 @@ impl Backend for SdlBackend {
             Some(s) => self.owner.present(id, f.width, f.height, &s.argb(f), d, f.fit, true),
             None => self.owner.present(id, f.width, f.height, &f.pixels, d, f.fit, false),
         }
+    }
+    fn waiting(&mut self, id: u64) -> bool {
+        self.owner.waiting(id)
     }
     fn tid(&self) -> u32 {
         sys::thread::gettid()
@@ -736,6 +746,16 @@ impl<B: Backend> Owner<B> {
     /// window events for the runtime to log.
     fn present_frame(&mut self, id: u64, all: bool) {
         let Some(frame) = lock(&self.client.shared.state).frames.get(&id).cloned() else { return };
+        // The compositor has not drawn the window's last present (D1034):
+        // nothing is copied; the frame stays dirty, as it is, and is
+        // presented again after the next pump, with what is drawn meanwhile.
+        if self.backend.waiting(id) {
+            if all {
+                lock(&frame).mark_all();
+            }
+            self.deferred.insert(id);
+            return;
+        }
         let mut f = lock(&frame);
         if all {
             f.mark_all();
@@ -1111,6 +1131,68 @@ mod tests {
         assert_eq!(got.len(), 1, "one present, unasked");
         let at = lock(&marked).expect("marked");
         assert!(got[0].1.duration_since(at) >= STALE - Duration::from_millis(1), "not before it is stale");
+    }
+
+    /// D1034: while the backend waits for the window's last present to be
+    /// drawn, the owner copies nothing and presents nothing; the frame stays
+    /// dirty and is presented after a later pump, with what was drawn
+    /// meanwhile.
+    #[test]
+    fn a_window_waiting_for_its_frame_is_not_copied_until_it_is_drawn() {
+        type Log = Arc<Mutex<Vec<([i32; 4], u64)>>>;
+        struct Frames {
+            log: Log,
+            pumps: u64,
+            asked: u64,
+        }
+        impl Backend for Frames {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {
+                self.pumps += 1;
+            }
+            fn shutdown(&mut self) {}
+            fn waiting(&mut self, _: u64) -> bool {
+                self.asked += 1;
+                // Drawn after the third pump.
+                self.pumps < 3
+            }
+            fn present(&mut self, _: u64, f: &crate::video::Frame) -> Result<crate::video::Presented, String> {
+                lock(&self.log).push((f.dirty.expect("dirty"), self.pumps));
+                Ok(crate::video::Presented::Shown)
+            }
+        }
+        let log: Log = Arc::new(Mutex::new(Vec::new()));
+        let (mut owner, c) = Owner::new(Frames { log: log.clone(), pumps: 0, asked: 0 });
+        let frame: crate::video::SharedFrame = Arc::new(Mutex::new(crate::video::Frame::new(4, 3)));
+        c.attach_frame(7, frame.clone());
+        let cc = c.clone();
+        let l = log.clone();
+        let f = frame.clone();
+        let worker = std::thread::spawn(move || {
+            cc.submit(cc.generation(), Command::InitializeVideo).unwrap().wait(Duration::from_secs(2)).unwrap();
+            lock(&f).mark([0, 0, 1, 1]);
+            cc.present(7);
+            lock(&f).mark([2, 2, 3, 3]);
+            cc.present(7);
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while lock(&l).is_empty() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        let got = lock(&log).clone();
+        assert_eq!(got.len(), 1, "one present, once drawn: {got:?}");
+        assert!(got[0].1 >= 3, "not before the backend stopped waiting: {got:?}");
+        assert_eq!(got[0].0, [0, 0, 3, 3], "everything drawn while it waited");
+        assert!(owner.backend.asked >= 2, "asked at each retry");
+        assert!(lock(&frame).dirty.is_none(), "clean once shown");
     }
 
     /// D1031: a present the backend defers keeps its rectangle dirty and is
