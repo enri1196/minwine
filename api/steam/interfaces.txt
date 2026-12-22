@@ -20,7 +20,7 @@
 #     the vtable of one interface version, slots 0 to <slots> - 1. A slot
 #     not listed is anonymous: its thunk logs "not bridged" and returns 0.
 # <slot> <Name> <conversion> <return> [<argument> ...] [linux=<slot>]
-#        [why=<tag>]
+#        [pump[=action-event]] [why=<tag>]
 #     conversion:
 #       forward         call the Linux object's method with the arguments
 #       refuse          logged once, not forwarded, returns 0
@@ -32,6 +32,10 @@
 #                       gets a host function that queues each message; the
 #                       guest's function runs on the thread that next asks
 #                       for a callback
+#       action-event    EnableActionEventCallbacks(fnptr) (D1044), always
+#                       void fnptr: the client gets a host function that
+#                       queues each event; the guest's function runs on the
+#                       thread whose call raised it, one for the process
 #       release-request forward, then free the host response object of the
 #                       server-list request argument 0 names, dropping its
 #                       queued calls (D915)
@@ -89,6 +93,11 @@
 #                       the thread that next asks for a callback (D915)
 #     linux=<slot>: the Itanium slot when it differs from the MSVC one
 #       (overloads: STEAMUSERSTATS_INTERFACE_VERSION012's, D790)
+#     pump: after the method the guest thunk runs the calls the client queued
+#       for the game's functions and objects, on the calling thread (D1044),
+#       as Steam_BGetCallback does; pump=action-event runs only the action
+#       events. For a forwarded void method without paths, where Windows'
+#       client calls the game.
 #     why=<tag>: what the slot waits for (D1038). Every unbridged and refuse
 #       line has one, no other line has; the generated files leave it out.
 #       `cargo xtask steam-gen --report` counts them by class. <k> numbers
@@ -358,6 +367,8 @@ interface SteamUser023 33
 # place. Left: what the overlay shows or answers (q9).
 # D1041: GetAPICallResult is on the page; the same signature in every version
 # here (lsteamclient calls slot 13, in SteamUtils011 12, with it).
+# D1044: RunFrame pumps in every version here: steam_api64.dll calls it from
+# SteamAPI_RunCallbacks, on the thread that asks for callbacks.
 interface SteamUtils010 39
 0  GetSecondsSinceAppActive              forward   u32
 1  GetSecondsSinceComputerActive         forward   u32
@@ -373,7 +384,7 @@ interface SteamUtils010 39
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
 13 GetAPICallResult                      api-call-result bool int ptr int int ptr
-14 RunFrame                              forward   void
+14 RunFrame                              forward   void pump
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
@@ -508,7 +519,7 @@ interface SteamUtils007 30
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
 13 GetAPICallResult                      api-call-result bool int ptr int int ptr
-14 RunFrame                              forward   void
+14 RunFrame                              forward   void pump
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
@@ -768,20 +779,21 @@ interface SteamUser021 32
 # before the call, the struct read through rax after), hence sret-n;
 # D791's u32 for GetDigitalActionData was wrong. BWaitForData is
 # forwarded (it blocks in the client, holding no bridge lock). Left
-# unbridged: the action-event callback (a guest function the client would
-# call) and ShowBindingPanel (Steam's binding editor in the overlay, a
+# unbridged: ShowBindingPanel (Steam's binding editor in the overlay, a
 # configuration write; D817). The manifest path and the glyphs' file names
-# are converted (D1043).
+# are converted (D1043). D1044, for every SteamInput version: the action-event
+# callback runs from RunFrame, as the API reference says, and RunFrame pumps
+# only that kind: a game may run it on a thread of its own.
 interface SteamInput005 47
 0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        forward   bool path-in
-3  RunFrame                              forward   void bool
+3  RunFrame                              forward   void bool pump=action-event
 4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
-8  EnableActionEventCallbacks            unbridged void fnptr why=needs-c7
+8  EnableActionEventCallbacks            action-event void fnptr
 9  GetActionSetHandle                    forward   u64 str
 10 ActivateActionSet                     forward   void int int
 11 GetCurrentActionSet                   forward   u64 int
@@ -1055,9 +1067,8 @@ interface SteamFriends017 80
 # slots" table), no overloads. The same methods as SteamInput005 at the
 # same slots, with SetDualSenseTriggerEffect at 47, and the same rules:
 # reads and action queries forwarded, the action-data structs through
-# MSVC's hidden pointer (sret-n). Unbridged: the action-event callback (a
-# guest function) and ShowBindingPanel (Steam's binding editor in the
-# overlay: the configuration write).
+# MSVC's hidden pointer (sret-n). Unbridged: ShowBindingPanel (Steam's
+# binding editor in the overlay: the configuration write).
 # D1039: SetDualSenseTriggerEffect's ScePadTriggerEffectParam passes as it
 # is. lsteamclient hands the pointer on unconverted, for 32-bit programs
 # too, which a struct with a pointer in it could not take; the members the
@@ -1067,12 +1078,12 @@ interface SteamInput006 48
 0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        forward   bool path-in
-3  RunFrame                              forward   void bool
+3  RunFrame                              forward   void bool pump=action-event
 4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
-8  EnableActionEventCallbacks            unbridged void fnptr why=needs-c7
+8  EnableActionEventCallbacks            action-event void fnptr
 9  GetActionSetHandle                    forward   u64 str
 10 ActivateActionSet                     forward   void int int
 11 GetCurrentActionSet                   forward   u64 int
@@ -1394,7 +1405,7 @@ interface SteamUtils009 34
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
 13 GetAPICallResult                      api-call-result bool int ptr int int ptr
-14 RunFrame                              forward   void
+14 RunFrame                              forward   void pump
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
@@ -1718,7 +1729,7 @@ interface SteamUtils011 40
 10 IsAPICallCompleted                    forward   bool int ptr
 11 GetAPICallFailureReason               forward   i32 int
 12 GetAPICallResult                      api-call-result bool int ptr int int ptr
-13 RunFrame                              forward   void
+13 RunFrame                              forward   void pump
 14 GetIPCCallCount                       forward   u32
 15 SetWarningMessageHook                 warning-hook void fnptr
 16 IsOverlayEnabled                      unbridged bool why=q9
@@ -2053,12 +2064,12 @@ interface SteamInput007 48
 0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        forward   bool path-in
-3  RunFrame                              forward   void bool
+3  RunFrame                              forward   void bool pump=action-event
 4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
-8  EnableActionEventCallbacks            unbridged void fnptr why=needs-c7
+8  EnableActionEventCallbacks            action-event void fnptr
 9  GetActionSetHandle                    forward   u64 str
 10 ActivateActionSet                     forward   void int int
 11 GetCurrentActionSet                   forward   u64 int

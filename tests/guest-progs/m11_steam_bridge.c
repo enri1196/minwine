@@ -247,24 +247,90 @@ static void list_complete(ListResponse *self, void *request, int response) {
 }
 static const ListResponseVtbl LIST_VTBL = {list_server, list_server, list_complete};
 
-static const char *lan_servers(void) {
+// `frames`: only SteamUtils010 14, RunFrame, runs here, and no callback is asked
+// for: the answers then arrive through that method alone (D1044).
+static const char *lan_list(int frames) {
     void *servers = interface_of("SteamMatchMakingServers003");
     if (!servers) {
         return "null";
     }
-    static ListResponse lan = {&LIST_VTBL, NULL, 0, 0};
-    lan.thread = GetCurrentThreadId();
+    static ListResponse lists[2] = {{&LIST_VTBL, NULL, 0, 0}, {&LIST_VTBL, NULL, 0, 0}};
+    ListResponse *lan = &lists[frames];
+    lan->thread = GetCurrentThreadId();
     // 1 RequestLANServerList, 6 ReleaseRequest.
-    lan.request = SLOT(servers, 1, void *(*)(void *, uint32_t, ListResponse *))(servers, APP, &lan);
-    if (!lan.request) {
+    lan->request = SLOT(servers, 1, void *(*)(void *, uint32_t, ListResponse *))(servers, APP, lan);
+    if (!lan->request) {
         return "no-request";
     }
-    for (int i = 0; i < 400 && !lan.completed; i++) {
-        pump(NULL, NULL);
+    for (int i = 0; i < 400 && !lan->completed; i++) {
+        if (frames) {
+            SLOT(utils, 14, void (*)(void *))(utils);
+        } else {
+            pump(NULL, NULL);
+        }
         Sleep(50);
     }
-    SLOT(servers, 6, void (*)(void *, void *))(servers, lan.request);
-    return lan.completed > 0 ? "refresh-complete" : lan.completed ? "wrong-call" : "timeout";
+    SLOT(servers, 6, void (*)(void *, void *))(servers, lan->request);
+    return lan->completed > 0 ? "refresh-complete" : lan->completed ? "wrong-call" : "timeout";
+}
+static const char *lan_servers(void) { return lan_list(0); }
+static const char *lan_by_frames(void) { return lan_list(1); }
+
+// D1044: SteamInput 8, EnableActionEventCallbacks, set through SteamInput007,
+// replaced through 005 and cleared with NULL, with 3, RunFrame, after each. An
+// event comes only from a controller whose action changed, so without one this
+// shows that the calls are taken, not that an event arrives; one that does is
+// checked, from a callback that runs RunFrame itself, and counted on stderr.
+#pragma pack(push, 1)
+typedef struct { // SteamInputActionEvent_t
+    uint64_t controller;
+    int32_t type;
+    uint64_t action;
+    uint8_t data[13];
+} ActionEvent;
+#pragma pack(pop)
+_Static_assert(sizeof(ActionEvent) == 33, "SteamInputActionEvent_t is 33 bytes");
+static DWORD event_thread;
+static int events[2], bad_events;
+static void on_event(int which, const ActionEvent *e) {
+    static int inside;
+    events[which]++;
+    bad_events += !event_thread || GetCurrentThreadId() != event_thread || !e->controller || (e->type & ~1);
+    if (!inside++) {
+        SLOT(input, 3, void (*)(void *, uint8_t))(input, 1);
+    }
+    inside--;
+}
+static void first_event(ActionEvent *e) { on_event(0, e); }
+static void second_event(ActionEvent *e) { on_event(1, e); }
+
+static const char *action_events(void) {
+    void *five = interface_of("SteamInput005");
+    if (!input || !five) {
+        return "null";
+    }
+    static const struct {
+        int old;
+        void (*callback)(ActionEvent *);
+    } STEPS[] = {{0, first_event}, {1, second_event}, {0, NULL}};
+    for (int s = 0; s < 3; s++) {
+        void *i = STEPS[s].old ? five : input;
+        int before[2] = {events[0], events[1]};
+        SLOT(i, 8, void (*)(void *, void (*)(ActionEvent *)))(i, STEPS[s].callback);
+        event_thread = GetCurrentThreadId();
+        for (int n = 0; n < 10; n++) {
+            SLOT(i, 3, void (*)(void *, uint8_t))(i, 1);
+            Sleep(10);
+        }
+        event_thread = 0;
+        if ((s != 0 && events[0] != before[0]) || (s != 1 && events[1] != before[1])) {
+            return "wrong-callback";
+        }
+    }
+    if (events[0] + events[1]) {
+        fprintf(stderr, "input.action-events: %d arrived\n", events[0] + events[1]);
+    }
+    return bad_events ? "wrong-event" : "accepted";
 }
 
 // D1040: reads that answer without the servers. A method that is not bridged
@@ -698,10 +764,12 @@ static const struct {
     const char *(*run)(void);
 } CHECKS[] = {
     {"input.init", "yes", input_init},
+    {"input.action-events", "accepted", action_events},
     {"mm.lobby-list", CALL_OK, lobby_list},
     {"mm.lobby-data-count", "number", lobby_data_count},
     {"net.p2p-session-state", "done", p2p_session_state},
     {"servers.lan", "refresh-complete", lan_servers},
+    {"servers.lan-by-run-frame", "refresh-complete", lan_by_frames},
     {"utils.server-time", "near-local-time", server_time},
     {"utils.app-active", "under-an-hour", app_active},
     {"utils.battery", "percent-or-mains", battery},

@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use steam_abi::{Ret, Returns, SysvArgs};
 
-use crate::{HookCall, Host, Out, RawCallback, ResponseCall, ResultFrom, masked};
+use crate::{Dropped, Host, Out, QueuedCall, RawCallback, ResultFrom, masked};
 
 /// The loaded client library, for the process's life.
 static CLIENT: OnceLock<steam_sys::Client> = OnceLock::new();
@@ -132,9 +132,12 @@ impl Host for SysHost {
         steam_sys::warning_hook_fn(k)
     }
 
-    fn next_hook_call(&self) -> (Option<HookCall>, u64) {
-        let (call, dropped) = steam_sys::next_hook_call();
-        (call.map(|c| HookCall { hook: c.hook, severity: c.severity, text: c.text }), dropped)
+    fn action_event_fn(&self) -> u64 {
+        steam_sys::action_event_fn()
+    }
+
+    fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped) {
+        steam_sys::next_call(kinds)
     }
 
     fn restore_environment(&self) -> Vec<String> {
@@ -146,19 +149,10 @@ impl Host for SysHost {
     }
 
     fn new_responder(&self, kind: steam_abi::Responder, guest: u64) -> Option<(u64, u64)> {
-        steam_sys::new_responder(kind.code(), guest)
+        steam_sys::new_responder(kind, guest)
     }
 
     fn release_responder(&self, id: u64) {
         steam_sys::release_responder(id);
-    }
-
-    fn next_response_call(&self) -> (Option<ResponseCall>, u64) {
-        let (call, dropped) = steam_sys::next_response_call();
-        let call = call.and_then(|c| {
-            let kind = steam_abi::Responder::from_code(c.kind)?;
-            Some(ResponseCall { kind, slot: c.slot, guest: c.guest, payload: c.payload })
-        });
-        (call, dropped)
     }
 }

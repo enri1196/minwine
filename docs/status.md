@@ -1184,6 +1184,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   a workshop download), and Steam's paths reach the game as DOS paths in the
   form of its own module names (the install folder, the user data folder,
   button pictures, changed cloud files) (M11, D1043).
+- Steam Input's action events reach the game: the function given to
+  `EnableActionEventCallbacks` runs from `RunFrame`, on the calling thread, in
+  every SteamInput version the bridge carries (M11, D1044).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

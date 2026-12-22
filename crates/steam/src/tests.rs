@@ -27,8 +27,9 @@ struct FakeHost {
     /// result to give.
     asked: RefCell<Vec<(ResultFrom, u64, i32, u64)>>,
     no_result: bool,
-    hook_calls: RefCell<Vec<HookCall>>,
-    dropped: RefCell<u64>,
+    /// The client's calls for the guest, and how many were dropped (D1044).
+    queued: RefCell<Vec<QueuedCall>>,
+    dropped: RefCell<Dropped>,
     /// Names `restore_environment` reports once, as if the client had
     /// changed them; and how often it was asked.
     changed_env: RefCell<Vec<String>>,
@@ -36,11 +37,9 @@ struct FakeHost {
     /// Whether the Linux client runs, for CLIENT (D837).
     running: bool,
     /// D915: the response objects made (kind, guest object), the ones
-    /// released, the calls queued for the guest, and whether no more can
-    /// be made.
+    /// released, and whether no more can be made.
     responders: RefCell<Vec<(Responder, u64)>>,
     released: RefCell<Vec<u64>>,
-    responses: RefCell<Vec<ResponseCall>>,
     responders_full: bool,
     /// D1042: the calls by register class, and what they leave in `xmm0`.
     by_class: RefCell<Vec<ByClass>>,
@@ -136,10 +135,13 @@ impl Host for FakeHost {
     fn warning_hook_fn(&self, k: usize) -> Option<u64> {
         (k < 4).then_some(0x4000 + k as u64)
     }
-    fn next_hook_call(&self) -> (Option<HookCall>, u64) {
-        let mut q = self.hook_calls.borrow_mut();
-        let call = (!q.is_empty()).then(|| q.remove(0));
-        (call, std::mem::take(&mut *self.dropped.borrow_mut()))
+    fn action_event_fn(&self) -> u64 {
+        0x5000
+    }
+    fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped) {
+        let mut q = self.queued.borrow_mut();
+        let i = q.iter().position(|c| kinds == 0 || kinds & client_call::of(c.kind) != 0);
+        (i.map(|i| q.remove(i)), std::mem::take(&mut *self.dropped.borrow_mut()))
     }
     fn restore_environment(&self) -> Vec<String> {
         *self.env_checks.borrow_mut() += 1;
@@ -159,10 +161,6 @@ impl Host for FakeHost {
     }
     fn release_responder(&self, id: u64) {
         self.released.borrow_mut().push(id);
-    }
-    fn next_response_call(&self) -> (Option<ResponseCall>, u64) {
-        let mut q = self.responses.borrow_mut();
-        ((!q.is_empty()).then(|| q.remove(0)), 0)
     }
 }
 
@@ -674,30 +672,59 @@ fn the_method_is_called_through_the_objects_vtable() {
     assert_eq!(*GOT.lock().unwrap(), [[object, 1, 0x2000, 0xFFFF_FFFF, 705, 0x3000], [object, 2, addr, 36, 1023, 0]]);
 }
 
+/// The client calls warning hook `k`.
+fn warning(k: usize, arg: i32, text: &[u8]) -> QueuedCall {
+    QueuedCall { kind: client_call::WARNING_HOOK, callee: Callee::Function(k), arg, data: text.to_vec() }
+}
+
+/// The client calls the method `slot` of a guest's response object.
+fn response(kind: Responder, guest: u64, slot: i32, data: Vec<u8>) -> QueuedCall {
+    let callee = Callee::Object { guest, kind, id: 1 };
+    QueuedCall { kind: client_call::RESPONSE, callee, arg: slot, data }
+}
+
+/// An action event of `n`s.
+fn event(n: u8) -> QueuedCall {
+    let data = vec![n; client_call::ACTION_EVENT_SIZE];
+    QueuedCall { kind: client_call::ACTION_EVENT, callee: Callee::Function(0), arg: 0, data }
+}
+
+/// A pump's first question, with a buffer of 1048 bytes at `addr`, and the
+/// ones that follow; for every kind of call.
+fn begin(r: &Run, addr: u64) -> Result<u64, CallError> {
+    r.call(op::NEXT_CLIENT_CALL, &[addr, 1048, client_call::EVERY, 1])
+}
+fn go_on(r: &Run, addr: u64) -> Result<u64, CallError> {
+    r.call(op::NEXT_CLIENT_CALL, &[addr, 1048, client_call::EVERY, 0])
+}
+
 #[test]
 fn warning_hooks_are_queued_for_a_guest_thread() {
     let (r, client, utils) = with_utils();
     assert_eq!(r.call(op::METHOD, &[client, 21, 0x1_4000_1000]), Ok(0));
     assert_eq!(r.call(op::METHOD, &[utils, 16, 0x1_4000_2000]), Ok(0));
     assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x8000, 16, vec![0x4001]));
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Ok(0), "nothing queued");
-    r.h.hook_calls.borrow_mut().push(HookCall { hook: 1, severity: 1, text: b"warning text".to_vec() });
-    *r.h.dropped.borrow_mut() = 2;
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Ok(1));
+    let next = |size| r.call(op::NEXT_CLIENT_CALL, &[OUT, size, client_call::EVERY, 1]);
+    assert_eq!(next(64), Ok(0), "nothing queued");
+    r.h.queued.borrow_mut().push(warning(1, 1, b"warning text"));
+    *r.h.dropped.borrow_mut() = [0, 2, 3, 4];
+    assert_eq!(next(64), Ok(1));
     let rec = r.m.get(OUT, client_call::HEADER + 13);
     let header = ClientCall::read_from(&rec).unwrap();
-    assert_eq!(header, ClientCall { kind: 1, arg: 1, function: 0x1_4000_2000, text_len: 12, reserved: 0 });
+    assert_eq!(header, ClientCall { kind: 1, arg: 1, function: 0x1_4000_2000, len: 12, object: 0 });
     assert_eq!(&rec[client_call::HEADER..], b"warning text\0");
-    assert!(r.lines.borrow().iter().any(|l| l.contains("2 warning-hook messages were dropped")));
+    for want in ["2 warning-hook messages", "3 server-browser responses", "4 Steam Input action events"] {
+        assert!(r.lines.borrow().iter().any(|l| l.contains(&format!(" {want} were dropped"))), "{want}");
+    }
     // A long text is cut to the buffer; a cleared hook's message is skipped.
-    r.h.hook_calls.borrow_mut().push(HookCall { hook: 0, severity: 0, text: vec![b'a'; 100] });
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 34]), Ok(1));
-    assert_eq!(ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap().text_len, 9);
+    r.h.queued.borrow_mut().push(warning(0, 0, &[b'a'; 100]));
+    assert_eq!(next(34), Ok(1));
+    assert_eq!(ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap().len, 9);
     assert_eq!(r.call(op::METHOD, &[client, 21, 0]), Ok(0));
     assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0], "NULL clears the client's hook");
-    r.h.hook_calls.borrow_mut().push(HookCall { hook: 0, severity: 0, text: b"x".to_vec() });
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Ok(0));
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, client_call::HEADER as u64]), Err(CallError::Fault));
+    r.h.queued.borrow_mut().push(warning(0, 0, b"x"));
+    assert_eq!(next(64), Ok(0));
+    assert_eq!(next(client_call::HEADER as u64), Err(CallError::Fault));
 }
 
 /// The guest's `name` as its thunk gives it: NUL-terminated UTF-16.
@@ -1285,7 +1312,7 @@ fn the_interfaces_of_d1039_are_bridged() {
         assert_eq!(r.call(op::METHOD, &[input, 17, 7, 9, bad]), Err(CallError::Fault));
     }
     let made = r.h.calls.borrow().len();
-    for slot in [8, 36, 48, 0x1_0000] {
+    for slot in [36, 48, 0x1_0000] {
         assert_eq!(r.call(op::METHOD, &[input, slot, 7]), Err(CallError::NotBridged), "slot {slot}");
     }
     assert_eq!(r.h.calls.borrow().len(), made, "nothing reached the client");
@@ -1622,38 +1649,170 @@ fn the_callbacks_of_d1040_are_converted() {
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
-/// D915: a queued response call reaches the guest's buffer after the
-/// warning hooks: the object, the slot, the kind and the arguments.
+/// D915: a queued response call reaches the guest's buffer: the object, the
+/// slot, the kind and the arguments.
 #[test]
 fn response_calls_are_written_for_a_guest_thread() {
     let r = with_d915();
     let mut payload = 0x7_0000_BEEFu64.to_le_bytes().to_vec();
     payload.extend(3i32.to_le_bytes());
     payload.extend([0; 4]);
-    r.h.responses.borrow_mut().push(ResponseCall {
-        kind: Responder::List,
-        slot: 0,
-        guest: 0x1_4000_5000,
-        payload: payload.clone(),
-    });
-    r.h.hook_calls.borrow_mut().push(HookCall { hook: 0, severity: 0, text: b"x".to_vec() });
     // A hook with no guest function is skipped; the response follows.
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 1048]), Ok(1));
+    let queued = [warning(0, 0, b"x"), response(Responder::List, 0x1_4000_5000, 0, payload.clone())];
+    r.h.queued.borrow_mut().extend(queued);
+    assert_eq!(begin(&r, OUT), Ok(1));
     let header = ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap();
-    assert_eq!(
-        header,
-        ClientCall { kind: client_call::RESPONSE, arg: 0, function: 0x1_4000_5000, text_len: 16, reserved: 1 }
-    );
+    assert_eq!(header, ClientCall { kind: client_call::RESPONSE, arg: 0, function: 0x1_4000_5000, len: 16, object: 1 });
     assert_eq!(r.m.get(OUT + client_call::HEADER as u64, 16), payload);
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 1048]), Ok(0));
+    assert_eq!(go_on(&r, OUT), Ok(0));
     // A ping answer's server item does not fit a short buffer: a fault.
-    r.h.responses.borrow_mut().push(ResponseCall {
-        kind: Responder::Ping,
-        slot: 0,
-        guest: 0x1_4000_7000,
-        payload: vec![0; client_call::SERVER_ITEM],
-    });
-    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Err(CallError::Fault));
+    let item = vec![0; client_call::SERVER_ITEM];
+    r.h.queued.borrow_mut().push(response(Responder::Ping, 0x1_4000_7000, 0, item));
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64, 0, 1]), Err(CallError::Fault));
+}
+
+/// A run with SteamInput006 and SteamInput007 objects.
+fn with_input() -> (Run, u64, u64) {
+    let mut r = Run::new();
+    r.m.put(0xE80, b"SteamInput006\0");
+    r.m.put(0xEC0, b"SteamInput007\0");
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    let object = |v| r.call(op::CREATE_INTERFACE, &[v]).unwrap();
+    let (six, seven) = (object(0xE80), object(0xEC0));
+    (r, six, seven)
+}
+
+/// D1044: EnableActionEventCallbacks gives the client the host's function and
+/// keeps the guest's, one for the process: a second call replaces it, from
+/// another object and version too, and NULL clears it.
+#[test]
+fn the_interfaces_of_d1044_are_bridged() {
+    let (r, six, seven) = with_input();
+    let last = || r.h.calls.borrow().last().unwrap().clone();
+    let function = || ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap().function;
+    r.h.queued.borrow_mut().push(event(1));
+    assert_eq!(begin(&r, OUT), Ok(0), "no function yet: skipped");
+    assert_eq!(r.call(op::METHOD, &[seven, 8, 0x1_4000_1000]), Ok(0), "void");
+    assert_eq!(last(), (0x1002, 8, vec![0x5000]));
+    // The event whole, after its header.
+    r.h.queued.borrow_mut().push(event(2));
+    assert_eq!(begin(&r, OUT), Ok(1));
+    let rec = r.m.get(OUT, client_call::HEADER + 33);
+    let want = ClientCall { kind: client_call::ACTION_EVENT, arg: 0, function: 0x1_4000_1000, len: 33, object: 0 };
+    assert_eq!(ClientCall::read_from(&rec), Some(want));
+    assert_eq!(rec[client_call::HEADER..], [2; 33]);
+    // Replaced through the other version: what waits goes to the new one.
+    r.h.queued.borrow_mut().push(event(3));
+    r.call(op::METHOD, &[six, 8, 0x1_4000_2000]).unwrap();
+    assert_eq!(last(), (0x1001, 8, vec![0x5000]));
+    assert_eq!((begin(&r, OUT), function()), (Ok(1), 0x1_4000_2000));
+    // Cleared: what waits is skipped, and the client has no function.
+    r.h.queued.borrow_mut().push(event(4));
+    r.call(op::METHOD, &[seven, 8, 0]).unwrap();
+    assert_eq!(last(), (0x1002, 8, vec![0]));
+    assert_eq!(begin(&r, OUT), Ok(0));
+    assert!(r.h.queued.borrow().is_empty() && r.lines.borrow().is_empty());
+    // An event is never cut.
+    r.call(op::METHOD, &[seven, 8, 0x1_4000_1000]).unwrap();
+    r.h.queued.borrow_mut().push(event(5));
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 24 + 33, 0, 1]), Err(CallError::Fault));
+}
+
+/// D1044: the kinds come out in the order the client called; a pump for one
+/// kind takes only that one and leaves the rest as they were.
+#[test]
+fn a_pump_takes_the_kinds_it_asks_for_in_order() {
+    let (r, _, seven) = with_input();
+    r.m.0.borrow_mut().extend(b"SteamClient023\0".iter().enumerate().map(|(i, &b)| (0xF00 + i as u64, b)));
+    let client = r.call(op::CREATE_INTERFACE, &[0xF00]).unwrap();
+    r.call(op::METHOD, &[client, 21, 0x1_4000_1000]).unwrap();
+    r.call(op::METHOD, &[seven, 8, 0x1_4000_2000]).unwrap();
+    let list = |n| response(Responder::List, 0x1_4000_3000, n, vec![0; 16]);
+    r.h.queued.borrow_mut().extend([warning(0, 0, b"a"), event(1), list(1), event(2), warning(0, 3, b"b")]);
+    let kind = || ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).map(|c| (c.kind, c.arg)).unwrap();
+    let events = client_call::of(client_call::ACTION_EVENT);
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 1048, events, 1]), Ok(1));
+    assert_eq!((kind(), r.m.get(OUT + 24, 1)), ((client_call::ACTION_EVENT, 0), vec![1]));
+    let mut got = Vec::new();
+    let mut more = begin(&r, OUT);
+    while more == Ok(1) {
+        got.push(kind());
+        more = go_on(&r, OUT);
+    }
+    let (hook, response, event) = (client_call::WARNING_HOOK, client_call::RESPONSE, client_call::ACTION_EVENT);
+    assert_eq!((got, more), (vec![(hook, 0), (response, 1), (event, 0), (hook, 3)], Ok(0)));
+}
+
+/// D1044: a guest function that pumps again gets the next calls in order, down
+/// to four pumps inside each other; what the last may not take stays queued
+/// for the ones around it.
+#[test]
+fn pumps_inside_a_callback_nest_to_a_depth() {
+    /// Runs the queued events as the guest does, each event's callback pumping
+    /// again at a lower stack address.
+    fn pump(r: &Run, addr: u64, depth: usize, ran: &mut Vec<(u8, usize)>) {
+        let mut more = begin(r, addr);
+        while more == Ok(1) {
+            assert!(r.e.state.try_lock().is_ok(), "no lock while the guest runs");
+            ran.push((r.m.get(addr + 24, 1)[0], depth));
+            pump(r, addr - 0x800, depth + 1, ran);
+            more = go_on(r, addr);
+        }
+        assert_eq!(more, Ok(0));
+    }
+    let (r, _, seven) = with_input();
+    r.call(op::METHOD, &[seven, 8, 0x1_4000_1000]).unwrap();
+    r.h.queued.borrow_mut().extend((0..7).map(event));
+    let mut ran = Vec::new();
+    pump(&r, OUT, 1, &mut ran);
+    assert_eq!(ran, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 4), (5, 4), (6, 4)]);
+}
+
+/// D1044: a guest function whose call makes the client call again: the pump
+/// stops after 256, and the next goes on.
+#[test]
+fn a_pump_ends_when_every_call_brings_another() {
+    let (r, _, seven) = with_input();
+    r.call(op::METHOD, &[seven, 8, 0x1_4000_1000]).unwrap();
+    let refill = || r.h.queued.borrow_mut().push(event(1));
+    let run = |addr| {
+        refill();
+        let (mut n, mut more) = (0, begin(&r, addr));
+        while more == Ok(1) {
+            n += 1;
+            refill();
+            more = go_on(&r, addr);
+        }
+        n
+    };
+    assert_eq!(run(OUT), 256);
+    // Inside another pump a callback that waits for one still gets some, and
+    // the pump around it is then at its limit.
+    assert_eq!(begin(&r, OUT), Ok(1));
+    assert_eq!(run(OUT - 0x800), 256);
+    assert_eq!(go_on(&r, OUT), Ok(0));
+    assert_eq!(begin(&r, OUT), Ok(1), "a new pump");
+}
+
+/// D1044: pumps an exception left are forgotten once the thread pumps from
+/// where they were or above; another thread's do not count.
+#[test]
+fn pumps_an_exception_left_do_not_stay() {
+    let (r, _, seven) = with_input();
+    r.call(op::METHOD, &[seven, 8, 0x1_4000_1000]).unwrap();
+    r.h.queued.borrow_mut().extend((0..9).map(event));
+    let nested = |n: u64| OUT + 0x4000 - n * 0x800;
+    for _ in 0..2 {
+        // Four nested pumps; the fifth gets nothing.
+        for n in 0..4 {
+            assert_eq!(begin(&r, nested(n)), Ok(1));
+        }
+        assert_eq!(begin(&r, nested(4)), Ok(0));
+        // The exception unwinds all four: the thread pumps again from the top.
+    }
+    assert_eq!(begin(&r, nested(0)), Ok(1));
+    assert_eq!(r.h.queued.borrow().len(), 0);
+    assert!(std::thread::spawn(move || super::pumps::enter(OUT, true)).join().unwrap());
 }
 
 /// D915: GetLocalFileChange answers a name of the absolute path type (a host

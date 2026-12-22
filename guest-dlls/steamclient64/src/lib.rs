@@ -21,8 +21,9 @@
 //!   `Steam_GetAPICallResult` are forwarded; the host converts each struct
 //!   to the Windows layout by callback id. Before and after it asks for a
 //!   callback, `Steam_BGetCallback` runs the client-to-guest calls the host
-//!   queued (the warning hooks, and the server browser's calls on the
-//!   game's response objects, D915) on its own thread.
+//!   queued (the warning hooks, the server browser's calls on the game's
+//!   response objects, D915, and Steam Input's action events) on its own
+//!   thread; the `RunFrame` methods do so after the client's (D1044).
 //! - File names (D1043): a name the client opens is made absolute here, on
 //!   the calling thread, for the current directory is the guest's; the host
 //!   resolves it. What the client answers with a path the host has converted.
@@ -349,6 +350,14 @@ pub(crate) fn forward_paths(index: u16, slot: u16, this: u64, args: &[u64]) -> u
     forward(index, slot, this, &given[..args.len()])
 }
 
+/// [`forward`] for a method that runs the client's callbacks (D1044): what it
+/// queued of `kinds` runs before the method returns, on this thread.
+pub(crate) fn forward_pump(index: u16, slot: u16, this: u64, kinds: u64, args: &[u64]) -> u64 {
+    let r = forward(index, slot, this, args);
+    run_client_calls(kinds);
+    r
+}
+
 /// The absolute name of the UTF-8 file name at `text`, as NUL-terminated
 /// UTF-16: `RtlGetFullPathName_U` over this process's current directory, as
 /// `CreateFile` applies it. An invalid sequence becomes U+FFFD; an empty name
@@ -474,38 +483,45 @@ pub extern "system" fn Steam_ReleaseThreadLocalMemory(thread_exit: u32) {
 /// A queued call's buffer: 8-byte aligned, so that a `gameserveritem_t`
 /// after the header is aligned for the guest's reference (D915).
 #[repr(C, align(8))]
-struct CallBuf([u8; client_call::HEADER + client_call::MAX_TEXT + 1]);
+struct CallBuf([u8; client_call::HEADER + client_call::MAX_DATA + 1]);
 
-/// Run the client-to-guest calls the host queued, oldest first, on this
-/// thread (D788, D915).
-fn run_client_calls() {
-    let mut buf = CallBuf([0u8; client_call::HEADER + client_call::MAX_TEXT + 1]);
-    // A bound, so that a hook that makes the client warn again, or a
-    // response that makes it answer again, cannot keep this thread here.
-    for _ in 0..256 {
-        let addr = ptr::addr_of(&mut buf);
-        match call(op::NEXT_CLIENT_CALL, &[addr, buf.0.len() as u64]) {
-            Ok(1) => {}
-            _ => return,
-        }
+/// Run the client-to-guest calls of `kinds` (`client_call::of`) the host
+/// queued, oldest first, on this thread (D788, D915, D1044). A guest function
+/// may call back into the client and pump again; the host bounds the calls of
+/// a pump and the pumps inside each other, which it tells apart by the
+/// buffer's address.
+fn run_client_calls(kinds: u64) {
+    let mut buf = CallBuf([0u8; client_call::HEADER + client_call::MAX_DATA + 1]);
+    let addr = ptr::addr_of(&mut buf);
+    let mut first = 1;
+    while call(op::NEXT_CLIENT_CALL, &[addr, buf.0.len() as u64, kinds, first]) == Ok(1) {
+        first = 0;
         let Some(c) = ClientCall::read_from(&buf.0) else { return };
         let data = addr + client_call::HEADER as u64;
-        if c.kind == client_call::WARNING_HOOK && c.function != 0 {
+        match c.kind {
             // `void __cdecl hook(int nSeverity, const char *pchDebugText)`.
-            ptr::call2(c.function, c.arg as i64 as u64, data);
-        } else if c.kind == client_call::RESPONSE && c.function != 0 {
-            let n = (c.text_len as usize).min(client_call::MAX_TEXT);
-            respond(c, data, &buf.0[client_call::HEADER..client_call::HEADER + n]);
+            client_call::WARNING_HOOK => {
+                ptr::call2(c.function, c.arg as i64 as u64, data);
+            }
+            client_call::RESPONSE => {
+                let n = (c.len as usize).min(client_call::MAX_DATA);
+                respond(c, data, &buf.0[client_call::HEADER..client_call::HEADER + n]);
+            }
+            // `void __cdecl callback(SteamInputActionEvent_t *)`.
+            client_call::ACTION_EVENT => {
+                ptr::call1(c.function, data);
+            }
+            _ => {}
         }
     }
 }
 
 /// Call the method a response call names on the guest's response object
-/// (D915): `c.function` is the object, `c.arg` the slot, `c.reserved` its
+/// (D915): `c.function` is the object, `c.arg` the slot, `c.object` its
 /// kind; `payload` (at `data`) the arguments as `client_call::RESPONSE`
 /// lays them out.
 fn respond(c: ClientCall, data: u64, payload: &[u8]) {
-    let Some(kind) = Responder::from_code(c.reserved) else { return };
+    let Some(kind) = Responder::from_code(c.object) else { return };
     let slot = c.arg as u32;
     if slot >= kind.slots() {
         return;
@@ -554,11 +570,11 @@ pub extern "system" fn Steam_BGetCallback(pipe: u32, msg: u64, _unused: u64) -> 
     if INIT.load(Ordering::Acquire) != 2 {
         return 0;
     }
-    run_client_calls();
+    run_client_calls(client_call::EVERY);
     let got = call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).map_or(0, |v| u32::from(v != 0));
     // What the client queued while it was asked (a server browser's answers,
     // D915) runs now, not a frame later.
-    run_client_calls();
+    run_client_calls(client_call::EVERY);
     got
 }
 

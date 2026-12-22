@@ -6068,7 +6068,7 @@ that function. Everything else takes syscall 159 as above.
 - **The table** is `steam_abi::INTERFACES` (generated): per
   interface version its vtable length and its named slots, each with its
   Linux slot, conversion (`Forward`, `Refuse`, `CallbackCheck`,
-  `Unbridged`, `WarningHook`), return kind and argument kinds (`Int`,
+  `Unbridged`, `WarningHook`, `ActionEvent` and those below), return kind and argument kinds (`Int`,
   `Ptr`, `Str`, `FnPtr`, `PathIn`, `PathOut` and those below). An interface's index is
   its position; versions are appended. A slot that is not named, or is
   `Unbridged`, never reaches the host: its thunk logs once and returns 0.
@@ -6160,6 +6160,12 @@ that function. Everything else takes syscall 159 as above.
     after `this`, floats in `xmm0` to `xmm7`, and what is left of either, with
     a `Mem(n)`'s words, on the stack in argument order (at most nine words).
     An `F32` return is the bits of `xmm0`, and the thunk returns a `float`.
+    `ActionEvent` (D1044, `ISteamInput::EnableActionEventCallbacks`) keeps the
+    guest's function, one per process for every version and object, and passes
+    the host's in its place; NULL clears both. Each event is queued for
+    `NEXT_CLIENT_CALL`. After a method the description marks `pump` the thunk
+    drains that queue: `ISteamUtils::RunFrame` every kind,
+    `ISteamInput::RunFrame` only the action events.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
@@ -6191,28 +6197,45 @@ that function. Everything else takes syscall 159 as above.
     the client's `bool`. The host buffer's bytes that cannot be written to
     the guest are `STATUS_ACCESS_VIOLATION`; the client has given the result
     by then and gives it only once (D1041).
-  - `NEXT_CLIENT_CALL` (9): slot 0 a guest buffer, slot 1 its size (more
-    than 24). The result is 0 when nothing is queued, else 1 with
-    a `steam_abi::ClientCall` header written: kind (u32, 1 = the
-    warning hook) at 0, the first argument (i32, the severity) at 4, the
-    guest function at 8, the text's length (u32) at 16, the text at 24
-    and its NUL (at most 1023 bytes, cut to the buffer). A queued message
-    whose hook was cleared since is skipped. The host keeps at most 256
-    messages; later ones are dropped and counted in a log line. When no
-    hook message waits, the oldest response call (D915) is written: kind
-    2, the method's vtable slot at 4, the guest's response object at 8,
-    the payload's length at 16, the kind of response object at 20 (1 the
-    server list, 2 ping, 3 players, 4 rules), and the payload at 24, whole
-    or not at all (`STATUS_ACCESS_VIOLATION` when the buffer is short): a
-    list call's request (u64) and int; the ping answer's 372-byte
-    `gameserveritem_t`; a player's score (i32), time (f32) and name; a
-    rule and its value, each NUL-terminated; nothing for the other
-    methods. The host keeps at most 16384 response calls.
-    `Steam_BGetCallback` drains this queue on its own thread before it
-    asks for a callback and again after, calling each hook function
-    (`void __cdecl (int, const char *)`) or the response object's method
-    through its vtable (the ping answer's struct by reference into its
-    8-byte aligned buffer, a player's time in `xmm3`).
+  - `NEXT_CLIENT_CALL` (9, D788, D915, D1044): slot 0 a guest buffer, slot 1
+    its size (more than 24), slot 2 the kinds asked for (bit `1 << kind` each,
+    0 for every kind), slot 3 is 1 in a pump's first call and 0 in the ones that
+    continue it. A pump makes these calls with one buffer on its stack until
+    the result is 0. The result is 1 with the oldest queued call of those kinds
+    written: a `steam_abi::ClientCall` header, then `len` bytes at 24 and a
+    NUL. The calls of every kind are in one queue, in the order the client made
+    them. A record holds at most 1023 bytes.
+
+    | offset | field | what it holds |
+    |---:|---|---|
+    | 0 | `kind` (u32) | 1 warning hook, 2 response call, 3 action event |
+    | 4 | `arg` (i32) | the severity (1), the method's vtable slot (2), 0 (3) |
+    | 8 | `function` (u64) | the guest function, or the guest's response object (2) |
+    | 16 | `len` (u32) | the bytes at 24, without the NUL |
+    | 20 | `object` (u32) | 0, or the kind of response object (2): 1 the server list, 2 ping, 3 players, 4 rules |
+
+    - Kind 1: the text, cut to the record and to the buffer. Called as `void
+      __cdecl (int, const char *)`.
+    - Kind 2: a list call's request (u64) and int; the ping answer's 372-byte
+      `gameserveritem_t`, passed by reference into the 8-byte aligned buffer;
+      a player's score (i32), time (f32, in `xmm3`) and name; a rule and its
+      value, each NUL-terminated; nothing for the other methods. Called through
+      the object's vtable.
+    - Kind 3: `SteamInputActionEvent_t`, 33 bytes, packed to one byte and the
+      same on both sides: the controller (u64) at 0, the type (i32, 0 digital,
+      1 analog) at 8, the action (u64) at 12; then at 20 the source mode (i32),
+      x, y (f32) and `bActive` of an analog action, or `bState` and `bActive`
+      of a digital one. Called as `void __cdecl (SteamInputActionEvent_t *)`.
+
+    Kinds 2 and 3 are written whole or not at all (`STATUS_ACCESS_VIOLATION`
+    when the buffer is short). A call whose guest function was cleared since is
+    skipped. An action event raised inside a bridge call is given only to the
+    thread that made that call. The host keeps at most 4096 calls of kinds 1
+    and 3 each and 16384 of kind 2; later ones are dropped and counted in a log
+    line. The result is also 0 for a pump that ran 256 calls, those of pumps
+    nested in it included, and for a fifth pump nested on a thread.
+    `Steam_BGetCallback` drains every kind on its own thread before it asks for
+    a callback and again after.
   - `CLIENT` (10, D837): the `steam.exe` helper's question ("Host
     extensions" above). The library is not loaded for it.
   - Pointers passed to the client unread are not checked: a bad one faults

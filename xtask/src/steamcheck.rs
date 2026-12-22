@@ -67,14 +67,18 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 21] = [
+const BRIDGE_CHECKS: [&str; 23] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
+    // D1044: the callback is set, replaced and cleared, in this process alone.
+    "input.action-events: accepted",
     // D915's interfaces, live: a lobby search, a P2P question, a LAN list.
     "mm.lobby-list: call-result-ok",
     "mm.lobby-data-count: number",
     "net.p2p-session-state: done",
     "servers.lan: refresh-complete",
+    // D1044: the same list with RunFrame alone, no callback asked for.
+    "servers.lan-by-run-frame: refresh-complete",
     // D1040: reads of SteamUtils, SteamFriends, SteamApps and SteamUser, with
     // the narrow kinds and an older version of three of them.
     "utils.server-time: near-local-time",

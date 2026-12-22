@@ -23,9 +23,10 @@
 //! - [`Client::get_callback`], [`Client::free_last_callback`],
 //!   [`Client::get_api_call_result`], [`payload`]: the callback exports
 //!   and the client's callback bytes (D788).
-//! - [`warning_hook_fn`], [`next_hook_call`]: the host functions the client
-//!   gets for `SetWarningMessageHook`; each message is queued here for a
-//!   guest thread (D788).
+//! - [`warning_hook_fn`], [`action_event_fn`], [`new_responder`]: the host
+//!   functions and objects the client gets in place of the guest's. Each call
+//!   it makes on one waits in one queue, in the order made, for a guest thread
+//!   to take with [`next_call`] (D788, D915, D1044).
 //!
 //! The arguments are the guest's own values, pointers included: the guest
 //! runs in the host's address space (D89). A bad pointer that reaches the
@@ -36,9 +37,10 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::thread::ThreadId;
 
-use steam_abi::{Returns, SYSV_FLOATS, SYSV_INTS, SYSV_STACK, SysvArgs};
+use steam_abi::{Responder, Returns, SYSV_FLOATS, SYSV_INTS, SYSV_STACK, SysvArgs, client_call};
 
 /// The guest DLL the client's calls serve, as the fault line names it.
 const OWNER: &str = "steamclient64.dll";
@@ -298,53 +300,111 @@ pub fn payload(param: u64, size: i32) -> Vec<u8> {
     unsafe { core::slice::from_raw_parts(param as *const u8, n) }.to_vec()
 }
 
-/// One queued call of a warning hook.
+/// What a queued call is for on the guest's side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callee {
+    /// The guest function given for the kind's host function of this number
+    /// ([`warning_hook_fn`]; the action-event callback is 0). Which one that
+    /// is is looked up when the call is taken: a cleared function is skipped.
+    Function(usize),
+    /// The guest's response object at `guest`, of this kind (D915); `id` is
+    /// the host object's ([`new_responder`]).
+    Object { guest: u64, kind: Responder, id: u64 },
+}
+
+/// One call the client made that a guest thread has to run (D788, D1044).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HookCall {
-    /// Which of [`warning_hook_fn`]'s functions the client called.
-    pub hook: usize,
-    pub severity: i32,
-    /// The text, without its NUL, cut at [`MAX_HOOK_TEXT`].
-    pub text: Vec<u8>,
+pub struct QueuedCall {
+    /// `steam_abi::client_call`'s kind.
+    pub kind: u32,
+    pub callee: Callee,
+    /// The severity, or the method's slot, as the kind says.
+    pub arg: i32,
+    /// What follows the header, without a text's NUL.
+    pub data: Vec<u8>,
+}
+
+/// How many calls of each kind were dropped, by the kind's number.
+pub type Dropped = [u64; client_call::KINDS];
+
+/// The most calls of `kind` waiting for a guest thread; later ones are
+/// dropped and counted. A server list answers thousands of servers (D915).
+const fn bound(kind: u32) -> usize {
+    match kind {
+        client_call::RESPONSE => 16384,
+        _ => 4096,
+    }
+}
+
+/// The client's calls of every kind, in the order it made them, each with
+/// the one thread it is for (`None`: any).
+struct Calls {
+    calls: VecDeque<(Option<ThreadId>, QueuedCall)>,
+    waiting: [usize; client_call::KINDS],
+    dropped: Dropped,
+}
+
+impl Calls {
+    const fn new() -> Calls {
+        Calls { calls: VecDeque::new(), waiting: [0; client_call::KINDS], dropped: [0; client_call::KINDS] }
+    }
+
+    fn push(&mut self, thread: Option<ThreadId>, call: QueuedCall) {
+        let k = call.kind as usize;
+        if self.waiting[k] >= bound(call.kind) {
+            self.dropped[k] += 1;
+            return;
+        }
+        self.waiting[k] += 1;
+        self.calls.push_back((thread, call));
+    }
+
+    /// The oldest call for `thread` of the kinds asked for (`client_call::of`).
+    fn take(&mut self, kinds: u64, thread: ThreadId) -> Option<QueuedCall> {
+        let wanted = |kind| kinds == client_call::EVERY || kinds & client_call::of(kind) != 0;
+        let i = self.calls.iter().position(|(t, c)| t.is_none_or(|t| t == thread) && wanted(c.kind))?;
+        let (_, call) = self.calls.remove(i)?;
+        self.waiting[call.kind as usize] -= 1;
+        Some(call)
+    }
+
+    /// Drop what waits for response object `id`.
+    fn forget(&mut self, id: u64) {
+        self.calls.retain(|(_, c)| {
+            let of_it = matches!(c.callee, Callee::Object { id: i, .. } if i == id);
+            if of_it {
+                self.waiting[c.kind as usize] -= 1;
+            }
+            !of_it
+        });
+    }
+}
+
+/// Locked after [`RESPONDERS`] where both are held.
+static CALLS: Mutex<Calls> = Mutex::new(Calls::new());
+
+fn calls() -> MutexGuard<'static, Calls> {
+    CALLS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The oldest queued call this thread may run of the kinds asked for
+/// (`steam_abi::client_call::of`, 0 for every kind), and how many were
+/// dropped since the last call.
+pub fn next_call(kinds: u64) -> (Option<QueuedCall>, Dropped) {
+    let mut q = calls();
+    let dropped = core::mem::take(&mut q.dropped);
+    (q.take(kinds, std::thread::current().id()), dropped)
 }
 
 /// The number of distinct warning-hook functions.
 pub const HOOKS: usize = 4;
-/// The most text bytes kept per message.
-pub const MAX_HOOK_TEXT: usize = 4096;
-/// The most messages waiting for a guest thread; later ones are dropped
-/// and counted.
-const MAX_QUEUED: usize = 256;
 
-struct HookQueue {
-    calls: VecDeque<HookCall>,
-    dropped: u64,
-}
-
-static HOOK_QUEUE: Mutex<HookQueue> = Mutex::new(HookQueue { calls: VecDeque::new(), dropped: 0 });
-
-fn hook_queue() -> std::sync::MutexGuard<'static, HookQueue> {
-    HOOK_QUEUE.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// Queue a message of hook `hook`. Called by the client, on any of its
-/// threads.
+/// Queue a message of hook `hook`, cut to what a call carries. Called by the
+/// client, on any of its threads.
 fn queue_hook(hook: usize, severity: i32, text: *const c_char) {
-    let bytes = if text.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: the client passes a NUL-terminated string; strnlen reads
-        // at most MAX_HOOK_TEXT bytes of it.
-        let n = unsafe { libc::strnlen(text, MAX_HOOK_TEXT) };
-        // SAFETY: the n bytes strnlen read.
-        unsafe { core::slice::from_raw_parts(text.cast::<u8>(), n) }.to_vec()
-    };
-    let mut q = hook_queue();
-    if q.calls.len() >= MAX_QUEUED {
-        q.dropped += 1;
-        return;
-    }
-    q.calls.push_back(HookCall { hook, severity, text: bytes });
+    let data = c_bytes(text, client_call::MAX_DATA);
+    let callee = Callee::Function(hook);
+    calls().push(None, QueuedCall { kind: client_call::WARNING_HOOK, callee, arg: severity, data });
 }
 
 extern "C" fn hook0(severity: i32, text: *const c_char) {
@@ -367,12 +427,25 @@ pub fn warning_hook_fn(k: usize) -> Option<u64> {
     f.get(k).map(|f| *f as *const () as u64)
 }
 
-/// The oldest queued hook call, and how many were dropped since the last
-/// call that reported a drop.
-pub fn next_hook_call() -> (Option<HookCall>, u64) {
-    let mut q = hook_queue();
-    let dropped = core::mem::take(&mut q.dropped);
-    (q.calls.pop_front(), dropped)
+/// The client's `SteamInputActionEventCallbackPointer` (D1044): queue the
+/// event. One raised inside a bridge call is for the thread that made the
+/// call, where the game expects it; one from a client thread is for any.
+extern "C" fn action_event(event: *const u8) {
+    if event.is_null() {
+        return;
+    }
+    // SAFETY: the client passes a SteamInputActionEvent_t, ACTION_EVENT_SIZE
+    // bytes, for the call's length.
+    let data = unsafe { core::slice::from_raw_parts(event, client_call::ACTION_EVENT_SIZE) }.to_vec();
+    let thread = sys::signals::host_call().map(|_| std::thread::current().id());
+    let callee = Callee::Function(0);
+    calls().push(thread, QueuedCall { kind: client_call::ACTION_EVENT, callee, arg: 0, data });
+}
+
+/// The address of the function passed to the client in place of a guest's
+/// action-event callback (D1044).
+pub fn action_event_fn() -> u64 {
+    action_event as *const () as u64
 }
 
 /// The host's answer to "is callback `n` registered?": always yes (D787
@@ -398,23 +471,8 @@ struct ResponseObject {
     id: u64,
 }
 
-/// One call the client made on a response object.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResponseCall {
-    pub id: u64,
-    /// `steam_abi::Responder::code`.
-    pub kind: u32,
-    pub guest: u64,
-    pub slot: u32,
-    /// The arguments, as `steam_abi::client_call::RESPONSE` lays them out.
-    pub payload: Vec<u8>,
-}
-
 /// The most live response objects; a request past it is refused.
 pub const MAX_RESPONDERS: usize = 1024;
-/// The most queued response calls (a server list can answer thousands of
-/// servers); later ones are dropped and counted.
-const MAX_RESPONSE_CALLS: usize = 16384;
 /// The longest rule or player name kept; a longer one is cut.
 const MAX_NAME: usize = 255;
 
@@ -423,19 +481,16 @@ const MAX_NAME: usize = 255;
 #[allow(clippy::vec_box)]
 struct Responders {
     /// Live objects: number, guest object, kind, the object.
-    live: Vec<(u64, u64, u32, Box<ResponseObject>)>,
+    live: Vec<(u64, u64, Responder, Box<ResponseObject>)>,
     /// Objects the client called for the last time, freed at the next new
     /// one (the client may still be returning from that call).
     retired: Vec<Box<ResponseObject>>,
     next: u64,
-    calls: VecDeque<ResponseCall>,
-    dropped: u64,
 }
 
-static RESPONDERS: Mutex<Responders> =
-    Mutex::new(Responders { live: Vec::new(), retired: Vec::new(), next: 1, calls: VecDeque::new(), dropped: 0 });
+static RESPONDERS: Mutex<Responders> = Mutex::new(Responders { live: Vec::new(), retired: Vec::new(), next: 1 });
 
-fn responders() -> std::sync::MutexGuard<'static, Responders> {
+fn responders() -> MutexGuard<'static, Responders> {
     RESPONDERS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -475,9 +530,9 @@ static PING_VTBL: PingVtbl = PingVtbl { responded: ping_responded, failed: ping_
 static PLAYERS_VTBL: PlayersVtbl = PlayersVtbl { add: players_add, failed: players_failed, complete: players_complete };
 static RULES_VTBL: RulesVtbl = RulesVtbl { responded: rules_responded, failed: rules_failed, complete: rules_complete };
 
-/// Queue the client's call of `slot` on `this` with `payload`; the object's
-/// last call retires it.
-fn queue_response(this: *const ResponseObject, slot: u32, payload: Vec<u8>) {
+/// Queue the client's call of `slot` on `this` with the arguments `data`; the
+/// object's last call retires it.
+fn queue_response(this: *const ResponseObject, slot: u32, data: Vec<u8>) {
     if this.is_null() {
         return;
     }
@@ -487,15 +542,13 @@ fn queue_response(this: *const ResponseObject, slot: u32, payload: Vec<u8>) {
     let mut r = responders();
     let Some(i) = r.live.iter().position(|o| o.0 == id) else { return };
     let (guest, kind) = (r.live[i].1, r.live[i].2);
-    if steam_abi::Responder::from_code(kind).is_some_and(|k| k.last(slot)) {
+    if kind.last(slot) {
         let gone = r.live.remove(i);
         r.retired.push(gone.3);
     }
-    if r.calls.len() >= MAX_RESPONSE_CALLS {
-        r.dropped += 1;
-        return;
-    }
-    r.calls.push_back(ResponseCall { id, kind, guest, slot, payload });
+    // Still under the lock: a release drops what is queued before it.
+    let callee = Callee::Object { guest, kind, id };
+    calls().push(None, QueuedCall { kind: client_call::RESPONSE, callee, arg: slot as i32, data });
 }
 
 /// The bytes of the NUL-terminated `text`, at most `max` (none for NULL).
@@ -529,11 +582,11 @@ extern "C" fn list_complete(this: *const ResponseObject, request: u64, response:
 
 extern "C" fn ping_responded(this: *const ResponseObject, server: *const u8) {
     if server.is_null() {
-        return queue_response(this, 0, vec![0; steam_abi::client_call::SERVER_ITEM]);
+        return queue_response(this, 0, vec![0; client_call::SERVER_ITEM]);
     }
     // SAFETY: the client passes a gameserveritem_t, SERVER_ITEM bytes, by
     // reference for the call's length.
-    let item = unsafe { core::slice::from_raw_parts(server, steam_abi::client_call::SERVER_ITEM) }.to_vec();
+    let item = unsafe { core::slice::from_raw_parts(server, client_call::SERVER_ITEM) }.to_vec();
     queue_response(this, 0, item);
 }
 extern "C" fn ping_failed(this: *const ResponseObject) {
@@ -557,7 +610,7 @@ extern "C" fn players_complete(this: *const ResponseObject) {
 extern "C" fn rules_responded(this: *const ResponseObject, rule: *const c_char, value: *const c_char) {
     let mut p = c_bytes(rule, MAX_NAME);
     p.push(0);
-    let room = steam_abi::client_call::MAX_TEXT - p.len() - 1;
+    let room = client_call::MAX_DATA - p.len() - 1;
     p.extend(c_bytes(value, room));
     p.push(0);
     queue_response(this, 0, p);
@@ -569,16 +622,15 @@ extern "C" fn rules_complete(this: *const ResponseObject) {
     queue_response(this, 2, Vec::new());
 }
 
-/// A new response object of `kind` (`steam_abi::Responder::code`) for the
-/// guest's object `guest`: its number and its address, which the client
-/// gets in place of the guest's. `None` for an unknown kind or past
-/// [`MAX_RESPONDERS`].
-pub fn new_responder(kind: u32, guest: u64) -> Option<(u64, u64)> {
-    let vtable = match steam_abi::Responder::from_code(kind)? {
-        steam_abi::Responder::List => &LIST_VTBL as *const ListVtbl as usize,
-        steam_abi::Responder::Ping => &PING_VTBL as *const PingVtbl as usize,
-        steam_abi::Responder::Players => &PLAYERS_VTBL as *const PlayersVtbl as usize,
-        steam_abi::Responder::Rules => &RULES_VTBL as *const RulesVtbl as usize,
+/// A new response object of `kind` for the guest's object `guest`: its
+/// number and its address, which the client gets in place of the guest's.
+/// `None` past [`MAX_RESPONDERS`].
+pub fn new_responder(kind: Responder, guest: u64) -> Option<(u64, u64)> {
+    let vtable = match kind {
+        Responder::List => &LIST_VTBL as *const ListVtbl as usize,
+        Responder::Ping => &PING_VTBL as *const PingVtbl as usize,
+        Responder::Players => &PLAYERS_VTBL as *const PlayersVtbl as usize,
+        Responder::Rules => &RULES_VTBL as *const RulesVtbl as usize,
     };
     let mut r = responders();
     r.retired.clear();
@@ -597,19 +649,11 @@ pub fn new_responder(kind: u32, guest: u64) -> Option<(u64, u64)> {
 /// (`ReleaseRequest`, `CancelServerQuery`), and drop its queued calls.
 pub fn release_responder(id: u64) {
     let mut r = responders();
-    r.calls.retain(|c| c.id != id);
+    calls().forget(id);
     if let Some(i) = r.live.iter().position(|o| o.0 == id) {
         let gone = r.live.remove(i);
         r.retired.push(gone.3);
     }
-}
-
-/// The oldest queued response call, and how many were dropped since the
-/// last call that reported a drop.
-pub fn next_response_call() -> (Option<ResponseCall>, u64) {
-    let mut r = responders();
-    let dropped = core::mem::take(&mut r.dropped);
-    (r.calls.pop_front(), dropped)
 }
 
 /// `u64` for one argument of a shape.
@@ -894,19 +938,142 @@ mod tests {
         assert_eq!(sys::signals::host_call(), None);
     }
 
+    /// The queue is the process's: the tests that use it take turns, each
+    /// with an empty one.
+    fn empty_queue() -> MutexGuard<'static, ()> {
+        static TURN: Mutex<()> = Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        *calls() = Calls::new();
+        turn
+    }
+
+    fn hook(k: usize) -> extern "C" fn(i32, *const c_char) {
+        // SAFETY: the address is one of the hook functions.
+        unsafe { core::mem::transmute::<u64, extern "C" fn(i32, *const c_char)>(warning_hook_fn(k).unwrap()) }
+    }
+
     #[test]
     fn warning_hooks_queue_their_messages() {
-        let f = |k| {
-            // SAFETY: the address is one of the hook functions.
-            unsafe { core::mem::transmute::<u64, extern "C" fn(i32, *const c_char)>(warning_hook_fn(k).unwrap()) }
-        };
+        let _turn = empty_queue();
         assert_eq!(warning_hook_fn(HOOKS), None);
-        while next_hook_call().0.is_some() {}
-        f(2)(1, c"low disk".as_ptr());
-        f(0)(0, core::ptr::null());
-        assert_eq!(next_hook_call().0, Some(HookCall { hook: 2, severity: 1, text: b"low disk".to_vec() }));
-        assert_eq!(next_hook_call().0, Some(HookCall { hook: 0, severity: 0, text: Vec::new() }));
-        assert_eq!(next_hook_call().0, None);
+        hook(2)(1, c"low disk".as_ptr());
+        hook(0)(0, core::ptr::null());
+        let message = |k, arg, data: &[u8]| {
+            let callee = Callee::Function(k);
+            Some(QueuedCall { kind: client_call::WARNING_HOOK, callee, arg, data: data.to_vec() })
+        };
+        assert_eq!(next_call(client_call::EVERY).0, message(2, 1, b"low disk"));
+        assert_eq!(next_call(client_call::EVERY).0, message(0, 0, b""));
+        assert_eq!(next_call(client_call::EVERY), (None, [0; client_call::KINDS]));
+        // A text is cut to what a call carries.
+        let long = std::ffi::CString::new(vec![b'a'; 2000]).unwrap();
+        hook(1)(0, long.as_ptr());
+        assert_eq!(next_call(client_call::EVERY).0.unwrap().data, [b'a'; client_call::MAX_DATA]);
+    }
+
+    /// `SteamInputActionEvent_t` as Valve's reference lists its members,
+    /// packed to one byte (D1044): the analog arm and the digital one.
+    #[repr(C, packed)]
+    struct Analog {
+        controller: u64,
+        kind: i32,
+        action: u64,
+        mode: i32,
+        x: f32,
+        y: f32,
+        active: bool,
+    }
+    #[repr(C, packed)]
+    struct Digital {
+        controller: u64,
+        kind: i32,
+        action: u64,
+        state: bool,
+        active: bool,
+        rest: [u8; 11],
+    }
+
+    /// Calls the host's action-event callback as the client does.
+    fn raise<T>(event: &T) {
+        assert_eq!(size_of::<T>(), client_call::ACTION_EVENT_SIZE);
+        // SAFETY: the address is action_event's.
+        let f = unsafe { core::mem::transmute::<u64, extern "C" fn(*const T)>(action_event_fn()) };
+        f(event);
+    }
+
+    /// D1044: an event is queued byte for byte, whichever its action.
+    #[test]
+    fn action_events_queue_their_bytes() {
+        let _turn = empty_queue();
+        let (controller, action) = (0x1122_3344_5566_7788u64, 0x99AA_BBCC_DDEE_FF00u64);
+        raise(&Analog { controller, kind: 1, action, mode: 6, x: -0.5, y: 1.0, active: true });
+        raise(&Digital { controller, kind: 0, action, state: true, active: false, rest: [0xCC; 11] });
+        // SAFETY: as in raise.
+        let f = unsafe { core::mem::transmute::<u64, extern "C" fn(*const u8)>(action_event_fn()) };
+        f(core::ptr::null());
+        let head = |kind: i32| [&controller.to_le_bytes()[..], &kind.to_le_bytes(), &action.to_le_bytes()].concat();
+        let floats = [(-0.5f32).to_le_bytes(), 1f32.to_le_bytes()].concat();
+        let c = next_call(client_call::of(client_call::ACTION_EVENT)).0.unwrap();
+        assert_eq!((c.kind, c.callee, c.arg), (client_call::ACTION_EVENT, Callee::Function(0), 0));
+        assert_eq!(c.data, [&head(1)[..], &6i32.to_le_bytes(), &floats, &[1]].concat());
+        let c = next_call(client_call::EVERY).0.unwrap();
+        assert_eq!(c.data, [&head(0)[..], &[1, 0], &[0xCC; 11]].concat());
+        assert_eq!(next_call(client_call::EVERY).0, None, "no event at NULL");
+    }
+
+    /// D1044: an event raised inside a bridge call is for the thread that made
+    /// the call; one from a thread of the client's is for the first that asks.
+    #[test]
+    fn an_action_event_is_for_the_thread_that_raised_it() {
+        let _turn = empty_queue();
+        let event = |n: u8| [n; client_call::ACTION_EVENT_SIZE];
+        let next = || next_call(client_call::EVERY).0.map(|c| c.data[0]);
+        running("RunFrame", || raise(&event(1)));
+        std::thread::spawn(move || raise(&event(2))).join().unwrap();
+        hook(0)(0, c"3".as_ptr());
+        std::thread::spawn(move || assert_eq!([next(), next(), next()], [Some(2), Some(b'3'), None])).join().unwrap();
+        assert_eq!([next(), next()], [Some(1), None]);
+    }
+
+    /// D1044: one queue: the kinds come out in the order the client called,
+    /// and a pump that asks for some leaves the others in theirs.
+    #[test]
+    fn calls_of_every_kind_keep_their_order() {
+        let mut q = Calls::new();
+        let me = std::thread::current().id();
+        let call = |kind, arg| QueuedCall { kind, callee: Callee::Function(0), arg, data: Vec::new() };
+        let (hook, response, event) = (client_call::WARNING_HOOK, client_call::RESPONSE, client_call::ACTION_EVENT);
+        for (i, kind) in [hook, event, response, event, hook].into_iter().enumerate() {
+            q.push(None, call(kind, i as i32));
+        }
+        let mut next = |kinds| q.take(kinds, me).map(|c| c.arg);
+        assert_eq!(next(client_call::of(event)), Some(1));
+        assert_eq!(next(client_call::EVERY), Some(0));
+        assert_eq!(next(client_call::of(event) | client_call::of(hook)), Some(3));
+        assert_eq!(next(client_call::of(event)), None);
+        assert_eq!([next(0), next(0), next(0)], [Some(2), Some(4), None]);
+        assert_eq!(q.waiting, [0; client_call::KINDS]);
+    }
+
+    /// D1044: each kind has its bound and its count of drops; a flood of one
+    /// takes no room from another.
+    #[test]
+    fn each_kind_is_bounded_by_itself() {
+        let mut q = Calls::new();
+        let me = std::thread::current().id();
+        let call = |kind| QueuedCall { kind, callee: Callee::Function(0), arg: 0, data: Vec::new() };
+        for (kind, most) in
+            [(client_call::ACTION_EVENT, 4096), (client_call::WARNING_HOOK, 4096), (client_call::RESPONSE, 16384)]
+        {
+            for _ in 0..most + 3 {
+                q.push(None, call(kind));
+            }
+            assert_eq!((q.waiting[kind as usize], q.dropped[kind as usize]), (most, 3), "kind {kind}");
+        }
+        // Room again once one is taken.
+        assert!(q.take(client_call::of(client_call::ACTION_EVENT), me).is_some());
+        q.push(None, call(client_call::ACTION_EVENT));
+        assert_eq!(q.dropped, [0, 3, 3, 3]);
     }
 
     /// SteamIPAddress_t: 20 bytes, by value on the System V stack.
@@ -1208,8 +1375,8 @@ mod tests {
     /// retires the object, and a release drops what is queued.
     #[test]
     fn response_objects_queue_the_clients_calls() {
-        while next_response_call().0.is_some() {}
-        let code = |r: steam_abi::Responder| r.code();
+        let _turn = empty_queue();
+        let next = || next_call(client_call::EVERY).0;
         let vt = |address: u64, slot: usize| {
             // SAFETY: address is a ResponseObject whose first word is its
             // vtable.
@@ -1219,25 +1386,26 @@ mod tests {
             // SAFETY: as above.
             unsafe { *entry }
         };
-        let (list, la) = new_responder(code(steam_abi::Responder::List), 0x1_4000_5000).unwrap();
+        let (list, la) = new_responder(Responder::List, 0x1_4000_5000).unwrap();
         // SAFETY: slot 0 of a list object is ServerResponded(this, request, int).
         let responded = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, u64, i32)>(vt(la, 0)) };
         responded(la, 0xBEEF, 3);
         // SAFETY: slot 2 is RefreshComplete, of the same shape.
         let complete = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, u64, i32)>(vt(la, 2)) };
         complete(la, 0xBEEF, 0);
-        let (c, dropped) = next_response_call();
-        assert_eq!(dropped, 0);
-        let c = c.unwrap();
-        assert_eq!((c.id, c.kind, c.guest, c.slot), (list, 1, 0x1_4000_5000, 0));
-        assert_eq!(c.payload, [0xEF, 0xBE, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(next_response_call().0.unwrap().slot, 2);
+        let c = next().unwrap();
+        let callee = Callee::Object { guest: 0x1_4000_5000, kind: Responder::List, id: list };
+        assert_eq!((c.kind, c.callee, c.arg), (client_call::RESPONSE, callee, 0));
+        assert_eq!(c.data, [0xEF, 0xBE, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(next().unwrap().arg, 2);
         // A list object lives on after RefreshComplete: it still queues.
         responded(la, 0xBEEF, 4);
+        hook(0)(0, c"kept".as_ptr());
         release_responder(list);
-        assert_eq!(next_response_call().0, None, "dropped by the release");
+        assert_eq!(next().unwrap().data, b"kept", "another kind's call stays");
+        assert_eq!(next(), None, "dropped by the release");
 
-        let (players, pa) = new_responder(code(steam_abi::Responder::Players), 0x1_4000_6000).unwrap();
+        let (players, pa) = new_responder(Responder::Players, 0x1_4000_6000).unwrap();
         // SAFETY: slot 0 of a players object is AddPlayerToList(this, name, score, time).
         let add = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, *const c_char, i32, f32)>(vt(pa, 0)) };
         add(pa, c"Gordon".as_ptr(), 12, 1.5);
@@ -1245,31 +1413,31 @@ mod tests {
         let done = unsafe { core::mem::transmute::<usize, extern "C" fn(u64)>(vt(pa, 2)) };
         done(pa);
         done(pa);
-        let c = next_response_call().0.unwrap();
-        assert_eq!(c.id, players);
+        let c = next().unwrap();
+        assert!(matches!(c.callee, Callee::Object { id, .. } if id == players));
         let mut want = 12i32.to_le_bytes().to_vec();
         want.extend(1.5f32.to_bits().to_le_bytes());
         want.extend(b"Gordon\0");
-        assert_eq!(c.payload, want);
-        assert_eq!(next_response_call().0.unwrap().slot, 2);
-        assert_eq!(next_response_call().0, None, "retired after its last call");
+        assert_eq!(c.data, want);
+        assert_eq!(next().unwrap().arg, 2);
+        assert_eq!(next(), None, "retired after its last call");
 
-        let (_, ra) = new_responder(code(steam_abi::Responder::Rules), 0x1_4000_7000).unwrap();
+        let (_, ra) = new_responder(Responder::Rules, 0x1_4000_7000).unwrap();
         // SAFETY: slot 0 of a rules object is RulesResponded(this, rule, value).
         let rule =
             unsafe { core::mem::transmute::<usize, extern "C" fn(u64, *const c_char, *const c_char)>(vt(ra, 0)) };
         rule(ra, c"map".as_ptr(), c"de_dust".as_ptr());
-        assert_eq!(next_response_call().0.unwrap().payload, b"map\0de_dust\0");
+        assert_eq!(next().unwrap().data, b"map\0de_dust\0");
 
-        let (_, pa) = new_responder(code(steam_abi::Responder::Ping), 0x1_4000_8000).unwrap();
-        let mut item = [0u8; steam_abi::client_call::SERVER_ITEM];
+        let (_, pa) = new_responder(Responder::Ping, 0x1_4000_8000).unwrap();
+        let mut item = [0u8; client_call::SERVER_ITEM];
         item[364] = 0x42;
         // SAFETY: slot 0 of a ping object is ServerResponded(this, gameserveritem_t &).
         let ping = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, *const u8)>(vt(pa, 0)) };
         ping(pa, item.as_ptr());
-        let c = next_response_call().0.unwrap();
-        assert_eq!((c.kind, c.payload.len(), c.payload[364]), (2, 372, 0x42));
-        assert_eq!(new_responder(9, 1), None, "an unknown kind");
+        let c = next().unwrap();
+        assert!(matches!(c.callee, Callee::Object { kind: Responder::Ping, .. }));
+        assert_eq!((c.data.len(), c.data[364]), (372, 0x42));
     }
 
     #[test]

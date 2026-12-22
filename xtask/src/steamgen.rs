@@ -151,6 +151,9 @@ struct Method {
     /// The `why=` tag: on every `unbridged` and `refuse` method, on no other
     /// (D1038).
     why: Option<String>,
+    /// The `pump` flag (D1044): the queued calls the thunk runs after the
+    /// method, as the guest DLL's `forward_pump` takes them.
+    pump: Option<&'static str>,
 }
 
 /// The classes of the `why=` tags, in the report's order.
@@ -186,6 +189,7 @@ fn conv(word: &str) -> Option<&'static str> {
         "callback-check" => "CallbackCheck",
         "unbridged" => "Unbridged",
         "warning-hook" => "WarningHook",
+        "action-event" => "ActionEvent",
         "release-request" => "ReleaseRequest",
         "cancel-query" => "CancelQuery",
         "local-file-change" => "LocalFileChange",
@@ -219,6 +223,15 @@ fn arg(word: &str) -> Option<String> {
             format!("Mem({n})")
         }
     })
+}
+
+/// The calls a `pump` word asks for (D1044): every kind, or those of one.
+fn pump(word: &str) -> Option<&'static str> {
+    match word {
+        "pump" => Some("client_call::EVERY"),
+        "pump=action-event" => Some("client_call::of(client_call::ACTION_EVENT)"),
+        _ => None,
+    }
 }
 
 /// The number in `word` between `prefix` and a `)`.
@@ -321,6 +334,7 @@ fn parse(text: &str) -> Result<Desc> {
                 let mut linux = slot;
                 let mut args = Vec::new();
                 let mut why = None;
+                let mut pumped = None;
                 for w in rest {
                     if let Some(l) = w.strip_prefix("linux=") {
                         linux = l.parse().map_err(|_| bad("bad linux slot"))?;
@@ -328,6 +342,11 @@ fn parse(text: &str) -> Result<Desc> {
                         why_class(tag).ok_or_else(|| bad("unknown why= tag"))?;
                         if why.replace(tag.to_string()).is_some() {
                             return Err(bad("two why= tags"));
+                        }
+                    } else if w.starts_with("pump") {
+                        let kinds = pump(w).ok_or_else(|| bad("pump, or pump=action-event"))?;
+                        if pumped.replace(kinds).is_some() {
+                            return Err(bad("one pump flag"));
                         }
                     } else {
                         args.push(arg(w).ok_or_else(|| bad("unknown argument kind"))?);
@@ -347,12 +366,15 @@ fn parse(text: &str) -> Result<Desc> {
                 {
                     return Err(bad("an interface return names a str argument"));
                 }
-                let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook");
+                let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook" | "ActionEvent");
                 if args.iter().any(|a| a == "FnPtr") && !fn_ok {
                     return Err(bad("a guest function pointer is never forwarded"));
                 }
                 if matches!(conv, "CallbackCheck" | "WarningHook") && args != ["FnPtr"] {
                     return Err(bad("callback-check and warning-hook take one fnptr"));
+                }
+                if conv == "ActionEvent" && (args != ["FnPtr"] || ret != "Void") {
+                    return Err(bad("action-event is void fnptr"));
                 }
                 let responses = args.iter().filter(|a| a.starts_with("Response(")).count();
                 if responses > 1 || (responses == 1 && !matches!(conv, "Forward" | "Unbridged")) {
@@ -386,7 +408,10 @@ fn parse(text: &str) -> Result<Desc> {
                 {
                     return Err(bad("one path-out:<n>, whose size is the int argument <n>, returning bool or u32"));
                 }
-                iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args, why });
+                if pumped.is_some() && !(conv == "Forward" && ret == "Void" && paths == 0) {
+                    return Err(bad("pump goes on a forwarded method that returns void and takes no path"));
+                }
+                iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args, why, pump: pumped });
             }
         }
     }
@@ -528,7 +553,10 @@ fn render_thunks(d: &Desc) -> String {
         "//! The interfaces' vtable thunks and the unbridged exports (D787):\n\
          //! each thunk makes one Steam extension call (D837) or logs.\n\n\
          #![allow(non_snake_case, clippy::too_many_arguments)]\n\n\
-         use crate::{forward, forward_paths, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};\n\n",
+         use steam_abi::client_call;\n\n\
+         use crate::{\n    \
+         forward, forward_paths, forward_pump, interface, sret, sret_struct, stub_export, unbridged, unbridged_export,\n\
+         };\n\n",
     );
     for (n, i) in d.interfaces.iter().enumerate() {
         let _ = writeln!(s, "// {} ({n})\n", i.version);
@@ -557,6 +585,10 @@ fn render_thunks(d: &Desc) -> String {
                     } else if let Some(size) = sized(&m.ret, "Sret(") {
                         format!(
                             "pub extern \"system\" fn {f}(this: u64, ret: u64{p}) -> u64 {{\n    sret_struct({n}, {slot}, this, ret, {size}, &[{a}])\n}}"
+                        )
+                    } else if let Some(kinds) = m.pump {
+                        format!(
+                            "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    forward_pump({n}, {slot}, this, {kinds}, &[{a}])\n}}"
                         )
                     } else if m.ret.starts_with("Interface") {
                         format!(
@@ -698,6 +730,76 @@ callback 11 Empty_t
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+    }
+
+    /// D1044: the action-event callback's one shape, and the pump flag's
+    /// thunk and its place.
+    #[test]
+    fn action_events_and_pumps() {
+        let d = parse(
+            "interface A 4\n\
+             0 Enable action-event void fnptr\n\
+             1 Input forward void bool pump=action-event\n\
+             2 Frame forward void pump linux=3\n\
+             3 Plain forward void\n",
+        )
+        .unwrap();
+        let m = &d.interfaces[0].methods;
+        assert_eq!((m[0].conv, m[2].linux, m[3].pump), ("ActionEvent", 3, None));
+        assert!(render_table(&d).contains("conv: Conv::ActionEvent, ret: Ret::Void, args: &[Arg::FnPtr] }"));
+        let thunks = render_thunks(&d);
+        for want in [
+            "fn s0_0(this: u64, a0: u64) -> u64 {\n    forward(0, 0, this, &[a0])\n}",
+            "forward_pump(0, 1, this, client_call::of(client_call::ACTION_EVENT), &[a0])",
+            "fn s0_2(this: u64) -> u64 {\n    forward_pump(0, 2, this, client_call::EVERY, &[])\n}",
+            "forward(0, 3, this, &[])",
+        ] {
+            assert!(thunks.contains(want), "{want}");
+        }
+        for bad in [
+            "action-event void",
+            "action-event void ptr",
+            "action-event void fnptr fnptr",
+            "action-event void fnptr int",
+            "action-event bool fnptr",
+            "action-event void fnptr why=needs-c7",
+            "action-event void fnptr pump",
+            "forward void fnptr",
+            "forward bool pump",
+            "forward u64 int list-response pump",
+            "forward void path-in pump",
+            "forward sret-u64 pump",
+            "forward void pump pump",
+            "forward void pump pump=action-event",
+            "forward void pump=warning-hook",
+            "forward void pump=",
+            "forward void pumps",
+            "refuse void pump why=planned",
+            "unbridged void pump why=needs-c7",
+            "warning-hook void fnptr pump",
+        ] {
+            assert!(parse(&format!("interface A 1\n0 X {bad}")).is_err(), "{bad}");
+        }
+    }
+
+    /// D1044: in the committed description every RunFrame that raises action
+    /// events or runs in `SteamAPI_RunCallbacks` pumps, nothing else does, and
+    /// no method waits for this conversion.
+    #[test]
+    fn the_run_frames_pump() {
+        let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
+        for i in &d.interfaces {
+            for m in &i.methods {
+                let want = match i.version.trim_end_matches(|c: char| c.is_ascii_digit()) {
+                    "SteamInput" if m.name == "RunFrame" => pump("pump=action-event"),
+                    "SteamUtils" if m.name == "RunFrame" => pump("pump"),
+                    _ => None,
+                };
+                assert_eq!(m.pump, want, "{} {}", i.version, m.name);
+                assert_ne!(m.why.as_deref(), Some("needs-c7"), "{} {}", i.version, m.name);
+            }
+        }
+        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4);
     }
 
     /// D1040: the narrow argument and return kinds.

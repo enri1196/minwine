@@ -80,9 +80,14 @@ pub mod op {
     /// cubCallback, iCallbackExpected, pbFailed)`: slots 0 to 5. The
     /// result is the client's `bool`; `pCallback` holds the Windows layout.
     pub const GET_API_CALL_RESULT: u64 = 8;
-    /// The next queued client-to-guest call (D788): slot 0 a guest buffer,
-    /// slot 1 its size (at least [`super::client_call::HEADER`] + 1). The
-    /// result is 1 with the buffer written, 0 when the queue is empty.
+    /// The next queued client-to-guest call (D788, D1044): slot 0 a guest
+    /// buffer, slot 1 its size (at least [`super::client_call::HEADER`] + 1),
+    /// slot 2 the kinds asked for ([`super::client_call::of`], 0 for every
+    /// kind), slot 3 is 1 in the first call of a pump and 0 in the calls that
+    /// continue it. A pump makes these calls with one buffer on its stack
+    /// until the result is 0. The result is 1 with the buffer written, 0 when
+    /// nothing of those kinds waits for this thread or the pump is at its
+    /// limit.
     pub const NEXT_CLIENT_CALL: u64 = 9;
     /// The helper's question (D837): is the user's Linux Steam client
     /// running? Slot 0 a guest buffer of UTF-16 units, slot 1 its length in
@@ -95,18 +100,23 @@ pub mod op {
 }
 
 /// A queued client-to-guest call as [`op::NEXT_CLIENT_CALL`] writes it
-/// (D788): a [`ClientCall`] header, then the text and its NUL.
+/// (D788, D1044): a [`ClientCall`] header, then the call's bytes and a NUL.
+/// The calls of every kind wait in one queue and run in the order the client
+/// made them. A new kind is a number here, a host function that queues its
+/// bytes (`steam_sys`), and an arm in the guest's `run_client_calls`.
 pub mod client_call {
-    /// The header's size ([`super::ClientCall`]); the text follows it.
+    /// The header's size ([`super::ClientCall`]); the bytes follow it.
     pub const HEADER: usize = 24;
-    /// The longest text passed; a longer one is cut.
-    pub const MAX_TEXT: usize = 1023;
-    /// `void __cdecl hook(int nSeverity, const char *pchDebugText)`.
+    /// The most bytes a call carries, without the NUL. A longer text is cut;
+    /// a longer struct is not delivered.
+    pub const MAX_DATA: usize = 1023;
+    /// `void __cdecl hook(int nSeverity, const char *pchDebugText)`: `arg`
+    /// is the severity, the bytes the text.
     pub const WARNING_HOOK: u32 = 1;
     /// A method of a guest `ISteamMatchmaking*Response` object (D915):
     /// `function` is the guest object, `arg` the method's vtable slot,
-    /// `reserved` the [`super::Responder`] (its [`super::Responder::code`]),
-    /// and the `text_len` bytes after the header its arguments:
+    /// `object` the [`super::Responder`] (its [`super::Responder::code`]),
+    /// and the `len` bytes after the header its arguments:
     ///
     /// - a server-list response, every slot: the request (u64) at 0 and
     ///   the server index or the response code (i32) at 8;
@@ -118,6 +128,23 @@ pub mod client_call {
     ///   the value and its NUL;
     /// - every other slot: nothing.
     pub const RESPONSE: u32 = 2;
+    /// `void __cdecl callback(SteamInputActionEvent_t *)` (D1044): the bytes
+    /// are the event, [`ACTION_EVENT_SIZE`] of them, passed by address.
+    pub const ACTION_EVENT: u32 = 3;
+    /// One past the last kind.
+    pub const KINDS: usize = 4;
+    /// `SteamInputActionEvent_t`, packed to one byte and so the same on both
+    /// sides (D1044): the controller (u64) at 0, the event type (i32) at 8,
+    /// the action (u64) at 12, then the action's data at 20. For an analog
+    /// action (type 1) that is the source mode (i32), x and y (f32 each) and
+    /// `bActive`; for a digital one (type 0) `bState` and `bActive`.
+    pub const ACTION_EVENT_SIZE: usize = 33;
+    /// `kind` as [`super::op::NEXT_CLIENT_CALL`] takes the kinds asked for.
+    pub const fn of(kind: u32) -> u64 {
+        1 << kind
+    }
+    /// Every kind, the same.
+    pub const EVERY: u64 = 0;
     /// A ping response's `gameserveritem_t`: the same on both sides.
     pub const SERVER_ITEM: usize = 372;
 }
@@ -142,7 +169,7 @@ pub enum Responder {
 }
 
 impl Responder {
-    /// Its number in a [`ClientCall`]'s `reserved`.
+    /// Its number in a [`ClientCall`]'s `object`.
     pub const fn code(self) -> u32 {
         match self {
             Responder::List => 1,
@@ -187,15 +214,16 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ClientCall {
-        /// [`client_call::WARNING_HOOK`].
+        /// [`client_call::WARNING_HOOK`] and the others.
         pub kind: u32 = 0,
-        /// The first argument: the warning hook's severity.
+        /// What the kind says: the warning hook's severity, a method's slot.
         pub arg: i32 = 4,
-        /// The guest function to call.
+        /// The guest function to call, or the guest object.
         pub function: u64 = 8,
-        /// The text's length, without the NUL.
-        pub text_len: u32 = 16,
-        pub reserved: u32 = 20,
+        /// The length of the bytes after the header, without the NUL.
+        pub len: u32 = 16,
+        /// What the object in `function` is, 0 for a function (D1044).
+        pub object: u32 = 20,
     }
 }
 
@@ -251,6 +279,11 @@ pub enum Conv {
     /// `ISteamMatchmakingServers::CancelServerQuery(hQuery)` (D915): the
     /// same for a query.
     CancelQuery,
+    /// `ISteamInput::EnableActionEventCallbacks(pCallback)` (D1044): the
+    /// client gets a host function that queues each event; the guest's
+    /// function runs on the thread whose call raised it. One function per
+    /// process: a later call replaces it, NULL clears it.
+    ActionEvent,
     /// `ISteamRemoteStorage::GetLocalFileChange(iFile, pEChangeType,
     /// pEFilePathType)` (D915): forwarded; a name of the absolute path type
     /// is a host path and comes back as [`Ret::HostPath`] does (D1043), any
@@ -924,7 +957,7 @@ mod tests {
         assert_eq!((at(47).name, at(47).conv), ("SetDualSenseTriggerEffect", Conv::Forward));
         assert_eq!((at(47).ret, at(47).args), (Ret::Void, &[Arg::Int, Arg::Ptr][..]));
         let mut unbridged = seven.methods.iter().filter(|m| m.conv == Conv::Unbridged).map(|m| m.slot);
-        assert!(unbridged.by_ref().eq([8, 36]));
+        assert!(unbridged.by_ref().eq([36]), "slot 8 since D1044");
         // 005 stops before the trigger effect.
         let five = interface(interface_index(b"SteamInput005").unwrap()).unwrap();
         assert!(five.slots == 47 && five.methods.iter().all(|m| m.name != "SetDualSenseTriggerEffect"));
@@ -1153,6 +1186,24 @@ mod tests {
         for (versions, _) in families {
             assert!(versions.iter().all(|v| interface_index(v.as_bytes()).is_some()), "{versions:?}");
         }
+    }
+
+    /// D1044: the action-event callback of every Steam Input version, and the
+    /// record that carries an event.
+    #[test]
+    fn the_interfaces_of_d1044() {
+        for v in ["SteamInput005", "SteamInput006", "SteamInput007"] {
+            let m = method(interface_index(v.as_bytes()).unwrap(), 8).unwrap();
+            assert_eq!((m.name, m.linux, m.conv), ("EnableActionEventCallbacks", 8, Conv::ActionEvent), "{v}");
+            assert_eq!((m.ret, m.args), (Ret::Void, &[Arg::FnPtr][..]), "{v}");
+        }
+        let all = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::ActionEvent);
+        assert_eq!(all.count(), 3, "no other method");
+        // u64, i32, u64, then the larger arm: i32, two f32 and a bool.
+        assert_eq!(client_call::ACTION_EVENT_SIZE, 8 + 4 + 8 + (4 + 4 + 4 + 1));
+        const { assert!(client_call::SERVER_ITEM <= client_call::MAX_DATA) };
+        let kinds = [client_call::WARNING_HOOK, client_call::RESPONSE, client_call::ACTION_EVENT];
+        assert!(kinds.iter().all(|&k| (k as usize) < client_call::KINDS && client_call::of(k) != client_call::EVERY));
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

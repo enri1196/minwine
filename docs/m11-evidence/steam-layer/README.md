@@ -918,6 +918,24 @@ Spacewar's stats, in the schema the client caches
 `MaxFeetTraveled` are FLOAT and increment-only, `AverageSpeed` is AVGRATE over
 3600 seconds, and the integer ones are increment-only.
 
+### The action event struct (slice S6, D1044)
+
+Read on 2026-12-22, for `SteamInputActionEvent_t`.
+
+- **Proton 11.0's `lsteamclient.so`:** the `EnableActionEventCallbacks`
+  functions of SteamInput005, 006 and 007 (slot 8) store the game's pointer in
+  one variable and pass the client one function of their own, or NULL for NULL.
+  That function queues 0x21 (33) bytes of the event as they are, for 64-bit and
+  32-bit programs. It queues nothing when the variable is NULL.
+- **Members** (Valve's reference): controller (u64), type (enum), then a union
+  of `{action (u64), analog data}` and `{action (u64), digital data}`. The
+  analog data is an enum, two floats and a bool, the digital data two bools.
+- **Packing (inferred):** 8 + 4 + 8 + 13 is 33, so nothing is padded. Packed by
+  8 or by 4 the struct would be 40 or 36 bytes.
+- **`InputAnalogActionData_t` is 13 bytes** in both files read: v165's
+  `steam_api64.dll` copies it in moves of 8, 4 and 1 bytes, and `lsteamclient`
+  writes 13.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

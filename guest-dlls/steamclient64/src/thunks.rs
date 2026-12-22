@@ -4,7 +4,11 @@
 
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
-use crate::{forward, forward_paths, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};
+use steam_abi::client_call;
+
+use crate::{
+    forward, forward_paths, forward_pump, interface, sret, sret_struct, stub_export, unbridged, unbridged_export,
+};
 
 // SteamClient017 (0)
 
@@ -503,7 +507,7 @@ pub extern "system" fn s3_13(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: 
 }
 
 pub extern "system" fn s3_14(this: u64) -> u64 {
-    forward(3, 14, this, &[])
+    forward_pump(3, 14, this, client_call::EVERY, &[])
 }
 
 pub extern "system" fn s3_15(this: u64) -> u64 {
@@ -961,7 +965,7 @@ pub extern "system" fn s6_13(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: 
 }
 
 pub extern "system" fn s6_14(this: u64) -> u64 {
-    forward(6, 14, this, &[])
+    forward_pump(6, 14, this, client_call::EVERY, &[])
 }
 
 pub extern "system" fn s6_15(this: u64) -> u64 {
@@ -1759,7 +1763,7 @@ pub extern "system" fn s13_2(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s13_3(this: u64, a0: u64) -> u64 {
-    forward(13, 3, this, &[a0])
+    forward_pump(13, 3, this, client_call::of(client_call::ACTION_EVENT), &[a0])
 }
 
 pub extern "system" fn s13_4(this: u64, a0: u64, a1: u64) -> u64 {
@@ -1778,8 +1782,8 @@ pub extern "system" fn s13_7(this: u64) -> u64 {
     forward(13, 7, this, &[])
 }
 
-pub extern "system" fn s13_8(_this: u64) -> u64 {
-    unbridged(13, 8)
+pub extern "system" fn s13_8(this: u64, a0: u64) -> u64 {
+    forward(13, 8, this, &[a0])
 }
 
 pub extern "system" fn s13_9(this: u64, a0: u64) -> u64 {
@@ -2271,7 +2275,7 @@ pub extern "system" fn s15_2(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s15_3(this: u64, a0: u64) -> u64 {
-    forward(15, 3, this, &[a0])
+    forward_pump(15, 3, this, client_call::of(client_call::ACTION_EVENT), &[a0])
 }
 
 pub extern "system" fn s15_4(this: u64, a0: u64, a1: u64) -> u64 {
@@ -2290,8 +2294,8 @@ pub extern "system" fn s15_7(this: u64) -> u64 {
     forward(15, 7, this, &[])
 }
 
-pub extern "system" fn s15_8(_this: u64) -> u64 {
-    unbridged(15, 8)
+pub extern "system" fn s15_8(this: u64, a0: u64) -> u64 {
+    forward(15, 8, this, &[a0])
 }
 
 pub extern "system" fn s15_9(this: u64, a0: u64) -> u64 {
@@ -3329,7 +3333,7 @@ pub extern "system" fn s22_13(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4:
 }
 
 pub extern "system" fn s22_14(this: u64) -> u64 {
-    forward(22, 14, this, &[])
+    forward_pump(22, 14, this, client_call::EVERY, &[])
 }
 
 pub extern "system" fn s22_15(this: u64) -> u64 {
@@ -5333,7 +5337,7 @@ pub extern "system" fn s38_12(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4:
 }
 
 pub extern "system" fn s38_13(this: u64) -> u64 {
-    forward(38, 13, this, &[])
+    forward_pump(38, 13, this, client_call::EVERY, &[])
 }
 
 pub extern "system" fn s38_14(this: u64) -> u64 {
@@ -6375,7 +6379,7 @@ pub extern "system" fn s45_2(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s45_3(this: u64, a0: u64) -> u64 {
-    forward(45, 3, this, &[a0])
+    forward_pump(45, 3, this, client_call::of(client_call::ACTION_EVENT), &[a0])
 }
 
 pub extern "system" fn s45_4(this: u64, a0: u64, a1: u64) -> u64 {
@@ -6394,8 +6398,8 @@ pub extern "system" fn s45_7(this: u64) -> u64 {
     forward(45, 7, this, &[])
 }
 
-pub extern "system" fn s45_8(_this: u64) -> u64 {
-    unbridged(45, 8)
+pub extern "system" fn s45_8(this: u64, a0: u64) -> u64 {
+    forward(45, 8, this, &[a0])
 }
 
 pub extern "system" fn s45_9(this: u64, a0: u64) -> u64 {

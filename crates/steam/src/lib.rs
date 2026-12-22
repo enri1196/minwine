@@ -13,7 +13,8 @@
 //!   `Steam_GetAPICallResult` and of its twin `ISteamUtils::GetAPICallResult`
 //!   (D1041) converted from the Linux layout to the Windows one by
 //!   callback id ([`convert`]), and the queue of client-to-guest calls
-//!   (the warning hooks) a guest thread drains.
+//!   (the warning hooks, the server browser's answers, D915, and Steam
+//!   Input's action events, D1044) a guest thread runs, in `pumps`' limits.
 //! - `paths` (D1043): file names converted both ways, through the
 //!   runtime's `PathMap`.
 //! - [`discover`]: the host's running Steam client (`~/.steam/steam.pid`,
@@ -31,6 +32,7 @@ pub mod common_redist;
 pub mod extension;
 pub mod host;
 mod paths;
+mod pumps;
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -44,6 +46,7 @@ use steam_abi::{
     self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Responder, Ret,
     Returns, Role, SysvArgs, client_call, object, op,
 };
+pub use steam_sys::{Callee, Dropped, QueuedCall};
 
 /// The client library, as the engine uses it.
 pub trait Host {
@@ -94,8 +97,12 @@ pub trait Host {
     fn get_api_call_result(&self, from: ResultFrom, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool;
     /// Warning-hook function `k` for the client, if there is a `k`th.
     fn warning_hook_fn(&self, k: usize) -> Option<u64>;
-    /// The oldest queued hook call, and how many were dropped since.
-    fn next_hook_call(&self) -> (Option<HookCall>, u64);
+    /// The host's action-event callback, for the client (D1044).
+    fn action_event_fn(&self) -> u64;
+    /// The oldest call the client made for the guest that this thread may
+    /// run, of the kinds asked for ([`client_call::of`], 0 for every kind),
+    /// and how many were dropped since, by kind (D1044).
+    fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped);
     /// Put back the host environment variables the client changed since it
     /// was loaded; their names (D804).
     fn restore_environment(&self) -> Vec<String> {
@@ -112,21 +119,6 @@ pub trait Host {
     /// Free response object `id` (unknown or freed: nothing) and drop the
     /// calls queued for it.
     fn release_responder(&self, id: u64);
-    /// The oldest queued response call, and how many were dropped since.
-    fn next_response_call(&self) -> (Option<ResponseCall>, u64);
-}
-
-/// One call the client made on a host response object, queued for the
-/// guest's object (D915).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResponseCall {
-    pub kind: Responder,
-    /// The method's vtable slot.
-    pub slot: u32,
-    /// The guest's object.
-    pub guest: u64,
-    /// The arguments, laid out as [`client_call::RESPONSE`] says.
-    pub payload: Vec<u8>,
 }
 
 /// A callback as the Linux client gives it.
@@ -136,15 +128,6 @@ pub struct RawCallback {
     pub id: i32,
     pub param: u64,
     pub size: i32,
-}
-
-/// One message a warning hook received, queued by the host.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HookCall {
-    /// Which of the host's hook functions.
-    pub hook: usize,
-    pub severity: i32,
-    pub text: Vec<u8>,
 }
 
 /// Which of the client's two entry points gives a call's result (D1041):
@@ -208,6 +191,9 @@ struct State {
     /// The guest function of each host hook function, by the
     /// `(interface, slot)` that set it.
     hooks: Vec<(u16, u16, u64)>,
+    /// The guest's action-event callback, 0 for none: one for every Steam
+    /// Input version and object (D1044).
+    action_event: u64,
     /// The host response object of each live server-list request and
     /// server query (D915), until `ReleaseRequest` or `CancelServerQuery`.
     requests: Vec<(u64, u64)>,
@@ -575,7 +561,7 @@ impl Engine {
                 self.loaded()?;
                 self.get_api_call_result(host, mem, log, ResultFrom::Export { pipe: block[0] as i32 }, &block[1..6])
             }
-            op::NEXT_CLIENT_CALL => self.next_client_call(host, mem, log, block[0], block[1]),
+            op::NEXT_CLIENT_CALL => self.next_client_call(host, mem, log, &block[..4]),
             op::CLIENT => client(host, mem, block[0], block[1]),
             _ => Err(CallError::NotBridged),
         }
@@ -643,6 +629,12 @@ impl Engine {
                     );
                     return Ok(0);
                 };
+                host.call(m.name, address, m.linux, &[f]);
+                Ok(0)
+            }
+            Conv::ActionEvent => {
+                self.lock().action_event = args[0];
+                let f = if args[0] == 0 { 0 } else { host.action_event_fn() };
                 host.call(m.name, address, m.linux, &[f]);
                 Ok(0)
             }
@@ -824,6 +816,17 @@ impl Engine {
         st.hooks.len() - 1
     }
 
+    /// The guest function that queued calls of `kind` made on the kind's host
+    /// function `n` are for, 0 when it was cleared or never set.
+    fn guest_function(&self, kind: u32, n: usize) -> u64 {
+        let st = self.lock();
+        match kind {
+            client_call::WARNING_HOOK => st.hooks.get(n).map_or(0, |h| h.2),
+            client_call::ACTION_EVENT => st.action_event,
+            _ => 0,
+        }
+    }
+
     /// The Windows bytes of callback `id` from the client's `linux` bytes:
     /// converted when the table has it and the sizes agree, else as they
     /// are, reported once per id.
@@ -945,82 +948,83 @@ impl Engine {
         Ok(u64::from(ok))
     }
 
-    /// NEXT_CLIENT_CALL: the oldest queued hook call whose hook still has
-    /// a guest function, written to the guest's buffer.
+    /// NEXT_CLIENT_CALL (D788, D1044): the oldest queued call of the kinds
+    /// asked for that still has a guest function or object, written to the
+    /// guest's buffer. `args`: the buffer, its size, the kinds, and whether
+    /// this is a pump's first call. No lock is held once it returns: the
+    /// guest then runs the call, which may come back here ([`pumps`]).
     fn next_client_call(
         &self,
         host: &dyn Host,
         mem: &dyn Memory,
         log: &dyn Fn(&str),
-        addr: u64,
-        size: u64,
+        args: &[u64],
     ) -> Result<u64, CallError> {
+        let &[addr, size, kinds, first] = args else { return Err(CallError::NotBridged) };
         let room = usize::try_from(size).unwrap_or(usize::MAX);
         if addr == 0 || room <= client_call::HEADER {
             return Err(CallError::Fault);
         }
-        loop {
-            let (call, dropped) = host.next_hook_call();
-            if dropped != 0 {
-                log(&format!(
-                    "steam: {dropped} warning-hook messages were dropped: no guest thread asked for callbacks"
-                ));
-            }
-            let Some(call) = call else { return self.next_response(host, mem, log, addr, room) };
-            let guest = self.lock().hooks.get(call.hook).map_or(0, |h| h.2);
-            if guest == 0 {
-                continue;
-            }
-            let n = call.text.len().min(client_call::MAX_TEXT).min(room - client_call::HEADER - 1);
-            let header = ClientCall {
-                kind: client_call::WARNING_HOOK,
-                arg: call.severity,
-                function: guest,
-                text_len: n as u32,
-                reserved: 0,
-            };
-            let mut out = vec![0u8; client_call::HEADER];
-            header.write_to(&mut out);
-            out.extend_from_slice(&call.text[..n]);
-            out.push(0);
-            mem.write(addr, &out).map_err(|_| CallError::Fault)?;
-            return Ok(1);
+        if !pumps::enter(addr, first != 0) {
+            return Ok(0);
         }
+        let r = self.write_client_call(host, mem, log, addr, room, kinds);
+        match r {
+            Ok(1) => pumps::took(),
+            _ => pumps::leave(addr),
+        }
+        r
     }
 
-    /// The oldest queued response call (D915), written to the guest's
-    /// buffer of `room` bytes: its payload whole, or a fault.
-    fn next_response(
+    fn write_client_call(
         &self,
         host: &dyn Host,
         mem: &dyn Memory,
         log: &dyn Fn(&str),
         addr: u64,
         room: usize,
+        kinds: u64,
     ) -> Result<u64, CallError> {
-        let (call, dropped) = host.next_response_call();
-        if dropped != 0 {
-            log(&format!(
-                "steam: {dropped} server-browser responses were dropped: no guest thread asked for callbacks"
-            ));
+        loop {
+            let (call, dropped) = host.next_call(kinds);
+            for (kind, n) in dropped.iter().enumerate().filter(|(_, n)| **n != 0) {
+                log(&format!("steam: {n} {} were dropped: no guest thread asked for callbacks", calls_of(kind as u32)));
+            }
+            let Some(mut call) = call else { return Ok(0) };
+            let (function, object) = match call.callee {
+                Callee::Function(n) => (self.guest_function(call.kind, n), 0),
+                Callee::Object { guest, kind, .. } => (guest, kind.code()),
+            };
+            if function == 0 {
+                continue;
+            }
+            // A text is cut to the buffer; anything else goes whole.
+            let most = client_call::MAX_DATA.min(room - client_call::HEADER - 1);
+            if call.kind == client_call::WARNING_HOOK {
+                call.data.truncate(most);
+            }
+            if call.data.len() > most {
+                return Err(CallError::Fault);
+            }
+            let len = call.data.len() as u32;
+            let header = ClientCall { kind: call.kind, arg: call.arg, function, len, object };
+            let mut out = vec![0u8; client_call::HEADER];
+            header.write_to(&mut out);
+            out.append(&mut call.data);
+            out.push(0);
+            mem.write(addr, &out).map_err(|_| CallError::Fault)?;
+            return Ok(1);
         }
-        let Some(call) = call else { return Ok(0) };
-        let n = call.payload.len();
-        if n > client_call::MAX_TEXT || client_call::HEADER + n > room {
-            return Err(CallError::Fault);
-        }
-        let header = ClientCall {
-            kind: client_call::RESPONSE,
-            arg: call.slot as i32,
-            function: call.guest,
-            text_len: n as u32,
-            reserved: call.kind.code(),
-        };
-        let mut out = vec![0u8; client_call::HEADER];
-        header.write_to(&mut out);
-        out.extend_from_slice(&call.payload);
-        mem.write(addr, &out).map_err(|_| CallError::Fault)?;
-        Ok(1)
+    }
+}
+
+/// What the calls of `kind` are, for the log.
+fn calls_of(kind: u32) -> &'static str {
+    match kind {
+        client_call::WARNING_HOOK => "warning-hook messages",
+        client_call::RESPONSE => "server-browser responses",
+        client_call::ACTION_EVENT => "Steam Input action events",
+        _ => "calls",
     }
 }
 
