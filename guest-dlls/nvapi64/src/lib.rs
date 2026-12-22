@@ -29,12 +29,17 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!();
 
-type NvStatus = i32;
-const NVAPI_OK: NvStatus = 0;
+mod d3d12;
+mod imports;
+
+pub(crate) type NvStatus = i32;
+pub(crate) const NVAPI_OK: NvStatus = 0;
+pub(crate) const NVAPI_ERROR: NvStatus = -1;
 const NVAPI_API_NOT_INITIALIZED: NvStatus = -4;
-const NVAPI_INVALID_ARGUMENT: NvStatus = -5;
+pub(crate) const NVAPI_INVALID_ARGUMENT: NvStatus = -5;
 const NVAPI_NVIDIA_DEVICE_NOT_FOUND: NvStatus = -6;
-const NVAPI_NOT_SUPPORTED: NvStatus = -104;
+pub(crate) const NVAPI_INCOMPATIBLE_STRUCT_VERSION: NvStatus = -9;
+pub(crate) const NVAPI_NOT_SUPPORTED: NvStatus = -104;
 const NVAPI_EXPECTED_PHYSICAL_GPU_HANDLE: NvStatus = -101;
 
 /// `NVAPI_SHORT_STRING_MAX`.
@@ -255,6 +260,9 @@ pub extern "system" fn nvapi_QueryInterface(id: u32) -> u64 {
         GPU_GET_FULL_NAME => guest_common::fn_addr!(GpuGetFullName),
         GPU_GET_PCI_IDENTIFIERS => guest_common::fn_addr!(GpuGetPciIdentifiers),
         GPU_GET_PHYSICAL_FRAME_BUFFER_SIZE => guest_common::fn_addr!(GpuGetPhysicalFrameBufferSize),
+        d3d12::GET_RAYTRACING_CAPS => guest_common::fn_addr!(d3d12::get_raytracing_caps),
+        d3d12::GET_RAYTRACING_AS_PREBUILD_INFO_EX => guest_common::fn_addr!(d3d12::get_raytracing_as_prebuild_info_ex),
+        d3d12::BUILD_RAYTRACING_AS_EX => guest_common::fn_addr!(d3d12::build_raytracing_as_ex),
         _ => {
             log_unknown(id);
             0

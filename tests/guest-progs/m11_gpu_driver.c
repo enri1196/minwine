@@ -424,7 +424,235 @@ typedef void *(*QueryInterface)(unsigned);
 typedef int (*Nv0)(void);
 typedef int (*Nv1)(void *);
 typedef int (*Nv2)(void *, void *);
+typedef int (*Nv4Caps)(void *, unsigned, void *, unsigned long long);
 typedef int (*Nv5)(void *, void *, void *, void *, void *);
+
+// Mock D3D12 raytracing interfaces to test NVAPI's D3D12 raytracing
+// pass-through without requiring a real GPU/vkd3d-proton device.
+typedef struct {
+    unsigned type;
+    unsigned flags;
+    unsigned num_descs;
+    unsigned descs_layout;
+    unsigned long long descs;
+} D3d12AsInputs;
+
+typedef struct {
+    unsigned long long dest;
+    D3d12AsInputs inputs;
+    unsigned long long source;
+    unsigned long long scratch;
+} D3d12AsBuildDesc;
+
+typedef struct {
+    unsigned long long result_size;
+    unsigned long long scratch_size;
+    unsigned long long update_scratch_size;
+} D3d12AsPrebuildInfo;
+
+typedef struct {
+    unsigned type;
+    unsigned flags;
+    unsigned num_descs;
+    unsigned descs_layout;
+    unsigned geom_stride;
+    unsigned pad;
+    unsigned long long descs;
+} NvAsInputsEx;
+
+typedef struct {
+    unsigned version;
+    unsigned pad;
+    const NvAsInputsEx *desc;
+    D3d12AsPrebuildInfo *info;
+} NvPrebuildExParams;
+
+typedef struct {
+    unsigned long long dest;
+    NvAsInputsEx inputs;
+    unsigned long long source;
+    unsigned long long scratch;
+} NvAsBuildDescEx;
+
+typedef struct {
+    unsigned version;
+    unsigned pad;
+    const NvAsBuildDescEx *desc;
+    unsigned num_postbuild;
+    unsigned pad2;
+    const void *postbuild;
+} NvBuildExParams;
+
+typedef struct {
+    unsigned type;
+    unsigned flags;
+    unsigned char payload[0x60]; // total 0x68 bytes (NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX)
+} NvGeomDescEx;
+
+static const unsigned char IID_DEV5[16] = {0x3b, 0x17, 0x4f, 0x8b, 0xea, 0x2f, 0x80, 0x4b, 0x8f, 0x58, 0x43, 0x07, 0x19, 0x1a, 0xb9, 0x5d};
+static const unsigned char IID_CL4[16] = {0x8e, 0x31, 0x54, 0x87, 0xa9, 0xd3, 0x41, 0x45, 0x98, 0xcf, 0x64, 0x5b, 0x50, 0xdc, 0x48, 0x74};
+
+typedef struct {
+    void **vtbl;
+    const unsigned char *iid;
+    int refs;
+    int calls;
+    D3d12AsInputs last_inputs;
+    D3d12AsBuildDesc last_build;
+    unsigned last_num_postbuild;
+    const void *last_postbuild;
+    unsigned long long last_first_ptr;
+    unsigned long long last_last_ptr;
+} MockD3dObj;
+
+static int guid_eq(const void *a, const unsigned char *b) {
+    const unsigned char *pa = (const unsigned char *)a;
+    for (int i = 0; i < 16; i++)
+        if (pa[i] != b[i])
+            return 0;
+    return 1;
+}
+
+static long __stdcall mock_qi(MockD3dObj *self, const void *riid, void **out) {
+    if (self->iid && guid_eq(riid, self->iid)) {
+        self->refs++;
+        *out = self;
+        return 0;
+    }
+    *out = 0;
+    return (long)0x80004002u; // E_NOINTERFACE
+}
+
+static unsigned long __stdcall mock_addref(MockD3dObj *self) {
+    return (unsigned long)++self->refs;
+}
+
+static unsigned long __stdcall mock_release(MockD3dObj *self) {
+    return (unsigned long)--self->refs;
+}
+
+static void __stdcall mock_prebuild(MockD3dObj *self, const D3d12AsInputs *in, D3d12AsPrebuildInfo *out) {
+    self->calls++;
+    self->last_inputs = *in;
+    self->last_first_ptr = 0;
+    self->last_last_ptr = 0;
+    if (in->type == 1 && in->descs_layout == 1 && in->num_descs > 0 && in->descs) {
+        const unsigned long long *ptrs = (const unsigned long long *)in->descs;
+        self->last_first_ptr = ptrs[0];
+        self->last_last_ptr = ptrs[in->num_descs - 1];
+    }
+    out->result_size = 0x1000 + in->num_descs;
+    out->scratch_size = 0x2000;
+    out->update_scratch_size = 0x400;
+}
+
+static void __stdcall mock_build(MockD3dObj *self, const D3d12AsBuildDesc *desc, unsigned num_pb, const void *pb) {
+    self->calls++;
+    self->last_build = *desc;
+    self->last_num_postbuild = num_pb;
+    self->last_postbuild = pb;
+    self->last_first_ptr = 0;
+    self->last_last_ptr = 0;
+    if (desc->inputs.type == 1 && desc->inputs.descs_layout == 1 && desc->inputs.num_descs > 0 && desc->inputs.descs) {
+        const unsigned long long *ptrs = (const unsigned long long *)desc->inputs.descs;
+        self->last_first_ptr = ptrs[0];
+        self->last_last_ptr = ptrs[desc->inputs.num_descs - 1];
+    }
+}
+
+static void nvapi_d3d12_rt(QueryInterface q) {
+    Nv4Caps rt_caps = (Nv4Caps)q(0x85a6c2a0);
+    Nv2 prebuild_ex = (Nv2)q(0x8d025b77);
+    Nv2 build_ex = (Nv2)q(0xe24ead45);
+    fail_if(!rt_caps || !prebuild_ex || !build_ex, "D3D12 raytracing NVAPI ids");
+    if (!rt_caps || !prebuild_ex || !build_ex)
+        return;
+
+    static void *dev_vtbl[65];
+    static void *cl_vtbl[77];
+    dev_vtbl[0] = (void *)mock_qi;
+    dev_vtbl[1] = (void *)mock_addref;
+    dev_vtbl[2] = (void *)mock_release;
+    dev_vtbl[63] = (void *)mock_prebuild;
+    cl_vtbl[0] = (void *)mock_qi;
+    cl_vtbl[1] = (void *)mock_addref;
+    cl_vtbl[2] = (void *)mock_release;
+    cl_vtbl[72] = (void *)mock_build;
+
+    MockD3dObj dev = {dev_vtbl, IID_DEV5, 1, 0, {0, 0, 0, 0, 0}, {0, {0, 0, 0, 0, 0}, 0, 0}, 0, 0, 0, 0};
+    MockD3dObj cl = {cl_vtbl, IID_CL4, 1, 0, {0, 0, 0, 0, 0}, {0, {0, 0, 0, 0, 0}, 0, 0}, 0, 0, 0, 0};
+    MockD3dObj no_iface = {dev_vtbl, 0, 1, 0, {0, 0, 0, 0, 0}, {0, {0, 0, 0, 0, 0}, 0, 0}, 0, 0, 0, 0};
+
+    // GetRaytracingCaps: SER (0), OMM (1), DMM (2) report 0 (NONE).
+    unsigned cap = 0xdeadbeefu;
+    fail_if(rt_caps(&dev, 0, &cap, 4) != 0 || cap != 0, "GetRaytracingCaps(SER)");
+    cap = 0xdeadbeefu;
+    fail_if(rt_caps(&dev, 1, &cap, 4) != 0 || cap != 0, "GetRaytracingCaps(OMM)");
+    cap = 0xdeadbeefu;
+    fail_if(rt_caps(&dev, 2, &cap, 4) != 0 || cap != 0, "GetRaytracingCaps(DMM)");
+    fail_if(rt_caps(&dev, 0, &cap, 8) != -5 || rt_caps(0, 0, &cap, 4) != -5, "GetRaytracingCaps invalid arg");
+    fail_if(rt_caps(&dev, 99, &cap, 4) != -104, "GetRaytracingCaps unknown cap");
+
+    // PrebuildInfoEx: top-level pass-through (GPU VA not dereferenced).
+    NvAsInputsEx tl = {0, 0x04, 12, 0, 0, 0, 0xfeedface0000ULL};
+    D3d12AsPrebuildInfo info = {0, 0, 0};
+    NvPrebuildExParams p = {0x00010018, 0, &tl, &info};
+    fail_if(prebuild_ex(&dev, &p) != 0 || dev.refs != 1 || dev.calls != 1, "PrebuildInfoEx TLAS");
+    fail_if(dev.last_inputs.type != 0 || dev.last_inputs.flags != 0x04 || dev.last_inputs.num_descs != 12 || dev.last_inputs.descs != 0xfeedface0000ULL,
+            "PrebuildInfoEx TLAS fields");
+    fail_if(info.result_size != 0x100c || info.scratch_size != 0x2000 || info.update_scratch_size != 0x400, "PrebuildInfoEx TLAS output");
+
+    // PrebuildInfoEx: BLAS with ARRAY_OF_POINTERS (Cyberpunk 2077 path).
+    static NvGeomDescEx geoms[80];
+    for (int i = 0; i < 80; i++) {
+        geoms[i].type = (unsigned)(i & 1);
+        geoms[i].flags = 1;
+    }
+    const NvGeomDescEx *geom_ptrs[2] = {&geoms[0], &geoms[1]};
+    NvAsInputsEx bl_ptrs = {1, 0x05, 2, 1, sizeof(NvGeomDescEx), 0, (unsigned long long)geom_ptrs};
+    p.desc = &bl_ptrs;
+    fail_if(prebuild_ex(&dev, &p) != 0 || dev.refs != 1 || dev.calls != 2, "PrebuildInfoEx BLAS ptrs");
+    fail_if(dev.last_inputs.descs_layout != 1 || dev.last_inputs.descs != (unsigned long long)geom_ptrs, "PrebuildInfoEx BLAS ptrs zero-copy");
+
+    // PrebuildInfoEx: BLAS with strided ARRAY (stack path <= 64 and heap path > 64).
+    NvAsInputsEx bl_arr = {1, 0x01, 2, 0, sizeof(NvGeomDescEx), 0, (unsigned long long)geoms};
+    p.desc = &bl_arr;
+    fail_if(prebuild_ex(&dev, &p) != 0 || dev.refs != 1 || dev.calls != 3, "PrebuildInfoEx BLAS array stack");
+    fail_if(dev.last_inputs.descs_layout != 1 || dev.last_first_ptr != (unsigned long long)&geoms[0] ||
+                dev.last_last_ptr != (unsigned long long)&geoms[1],
+            "PrebuildInfoEx BLAS array stack pointers");
+    bl_arr.num_descs = 80;
+    fail_if(prebuild_ex(&dev, &p) != 0 || dev.refs != 1 || dev.calls != 4, "PrebuildInfoEx BLAS array heap");
+    fail_if(dev.last_first_ptr != (unsigned long long)&geoms[0] || dev.last_last_ptr != (unsigned long long)&geoms[79],
+            "PrebuildInfoEx BLAS array heap pointers");
+
+    // PrebuildInfoEx error handling: bad version, extended geometry, extended flags, unsupported interface.
+    p.version = 0x00020018;
+    fail_if(prebuild_ex(&dev, &p) != -9, "PrebuildInfoEx bad version");
+    p.version = 0x00010018;
+    geoms[1].type = 2; // OMM_TRIANGLES
+    bl_arr.num_descs = 2;
+    fail_if(prebuild_ex(&dev, &p) != -104 || dev.calls != 4, "PrebuildInfoEx rejects OMM geometry");
+    geoms[1].type = 1;
+    bl_arr.flags = 0x40;
+    fail_if(prebuild_ex(&dev, &p) != -104 || dev.calls != 4, "PrebuildInfoEx rejects extended build flags");
+    bl_arr.flags = 0x01;
+    fail_if(prebuild_ex(&no_iface, &p) != -104 || no_iface.refs != 1, "PrebuildInfoEx missing ID3D12Device5");
+
+    // BuildRaytracingAccelerationStructureEx: strided ARRAY + postbuild info.
+    NvAsBuildDescEx bdesc = {0x11110000ULL, bl_arr, 0x22220000ULL, 0x33330000ULL};
+    unsigned pb_dummy = 0;
+    NvBuildExParams bp = {0x00010020, 0, &bdesc, 1, 0, &pb_dummy};
+    fail_if(build_ex(&cl, &bp) != 0 || cl.refs != 1 || cl.calls != 1, "BuildASEx BLAS");
+    fail_if(cl.last_build.dest != 0x11110000ULL || cl.last_build.source != 0x22220000ULL || cl.last_build.scratch != 0x33330000ULL ||
+                cl.last_num_postbuild != 1 || cl.last_postbuild != &pb_dummy || cl.last_first_ptr != (unsigned long long)&geoms[0] ||
+                cl.last_last_ptr != (unsigned long long)&geoms[1],
+            "BuildASEx fields");
+    bp.version = 0x00010018;
+    fail_if(build_ex(&cl, &bp) != -9, "BuildASEx bad version");
+    bp.version = 0x00010020;
+    fail_if(build_ex(&no_iface, &bp) != -104 || no_iface.refs != 1, "BuildASEx missing ID3D12GraphicsCommandList4");
+}
 
 static void nvapi(void) {
     HMODULE m = LoadLibraryA("nvapi64.dll");
@@ -497,6 +725,7 @@ static void nvapi(void) {
         fail_if(rp != 0 || (id & 0xFFFF) != 0x10DE || ext != id >> 16, "PCI identifiers");
     }
     fail_if(full_name(lhandles[0], text) != -101 || full_name((void *)8, text) != -101, "NVAPI_EXPECTED_PHYSICAL_GPU_HANDLE");
+    nvapi_d3d12_rt(q);
     num("unload", unload());
     fail_if(unload() != -4, "a second unload");
 }

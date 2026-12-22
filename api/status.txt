@@ -5571,7 +5571,7 @@ atiadlxx.dll ADL2_Display_FreeSync_Cap                     stub          # ADL_E
 
 # nvapi64 (M11, D845, D847, D848). Not a Windows DLL: NVIDIA's, installed with
 # its driver; present only under NVIDIA's own Linux driver.
-nvapi64.dll nvapi_QueryInterface                       partial      tests=conformance:m11_gpu_driver   # Initialize, Unload, GetInterfaceVersionString, SYS_GetDriverAndBranchVersion, EnumPhysical/LogicalGPUs, GPU_GetFullName, GetPCIIdentifiers, GetPhysicalFrameBufferSize; any other id NULL, logged once (D848)
+nvapi64.dll nvapi_QueryInterface                       partial      tests=conformance:m11_gpu_driver   # Initialize, Unload, GetInterfaceVersionString, SYS_GetDriverAndBranchVersion, EnumPhysical/LogicalGPUs, GPU_GetFullName, GetPCIIdentifiers, GetPhysicalFrameBufferSize, D3D12_GetRaytracingCaps, D3D12_GetRaytracingAccelerationStructurePrebuildInfoEx, D3D12_BuildRaytracingAccelerationStructureEx; any other id NULL, logged once (D848)
 
 # amdxc64 (M11, D857). Not a Windows DLL: AMD's D3D12 user-mode driver,
 # installed with its driver; present only with an AMD card. minwine's has only
