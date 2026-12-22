@@ -2419,6 +2419,177 @@ fn the_callbacks_of_d1049_are_converted() {
     assert_eq!(r.m.get(OUT, 153), [&[1, 0, 0, 0], &zeros[..], &item, &rest, &[0xEE]].concat());
 }
 
+/// D1050: every ISteamInventory method, in both versions, reaches the client at its
+/// Linux slot with each argument at its place: 64-bit ids and prices whole, the
+/// guest's own pointers, NULL too, a bool by its low byte, a float in a float
+/// register. Only the trade is reported, once for each version.
+#[test]
+fn the_interfaces_of_d1050_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const RESULT: u64 = JUNK | 7; // As MSVC may leave an int32's upper half.
+    const NONE: u64 = 0xFFFF_FFFF; // k_SteamInventoryResultInvalid.
+    const ITEM: u64 = 0x1122_3344_5566_7788;
+    const UPDATE: u64 = 0x99AA_BBCC_DDEE_FF00;
+    const PLAYER: u64 = 0x0110_0001_0000_0001; // Not a real account.
+    const DEF: u64 = JUNK | 100;
+    const COUNT: u64 = JUNK | 2;
+    const A: u64 = 0x4000;
+    const B: u64 = 0x4100;
+    const C: u64 = 0x4200;
+    const D: u64 = 0x4300;
+    const NAME: u64 = 0x4400;
+    const FALSE: u64 = 0xFFFF_FF00;
+    const TRUE: u64 = 0xAB01;
+    // What the method answers when the client leaves 0x1FF01 under junk.
+    const BOOL: u64 = 1;
+    const INT: u64 = 0x1_FF01;
+    const LONG: u64 = JUNK | INT;
+    // Answer and arguments, by slot; 32, the float, is apart.
+    let slots = |newer: bool| -> Vec<(u64, Vec<u64>)> {
+        let mut rows = vec![
+            (INT, vec![RESULT]),
+            (BOOL, vec![RESULT, A, B]),
+            (BOOL, vec![RESULT, 3, NAME, A, B]),
+            (INT, vec![RESULT]),
+            (BOOL, vec![RESULT, PLAYER]),
+            (0, vec![RESULT]),
+            (BOOL, vec![OUT]),
+            (BOOL, vec![OUT, A, COUNT]),
+            (BOOL, vec![RESULT, A, B]),
+            (BOOL, vec![OUT, A, COUNT, TRUE]),
+            (BOOL, vec![OUT, A, B, COUNT]),
+            (BOOL, vec![OUT]),
+            (BOOL, vec![OUT, DEF]),
+            (BOOL, vec![OUT, A, COUNT]),
+            (BOOL, vec![OUT, ITEM, COUNT]),
+            (BOOL, vec![OUT, A, B, COUNT, C, D, COUNT]),
+            (BOOL, vec![OUT, ITEM, COUNT, !ITEM]),
+            (0, vec![]),
+            (BOOL, vec![OUT, DEF]),
+            (BOOL, vec![OUT, PLAYER, A, B, COUNT, C, D, COUNT]),
+            (BOOL, vec![]),
+            (BOOL, vec![A, B]),
+            (BOOL, vec![DEF, NAME, A, B]),
+            (LONG, vec![PLAYER]),
+            (BOOL, vec![PLAYER, A, B]),
+            (LONG, vec![A, B, COUNT]),
+            (LONG, vec![]),
+            (INT, vec![]),
+            (BOOL, if newer { vec![A, B, C, COUNT] } else { vec![A, B, COUNT] }),
+            (BOOL, if newer { vec![DEF, A, B] } else { vec![DEF, A] }),
+            (LONG, vec![]),
+            (BOOL, vec![UPDATE, ITEM, NAME]),
+            (BOOL, vec![UPDATE, ITEM, NAME, 0]),
+            (BOOL, vec![UPDATE, ITEM, NAME, i64::MIN as u64 | 5]),
+            (BOOL, vec![UPDATE, ITEM, NAME, FALSE]),
+            (BOOL, vec![UPDATE, ITEM, NAME, A]),
+            (BOOL, vec![UPDATE, OUT]),
+        ];
+        if newer {
+            rows.push((BOOL, vec![OUT, NAME]));
+        }
+        rows
+    };
+    let mut r = Run::new();
+    r.m.put(0x3000, b"STEAMINVENTORY_INTERFACE_V002\0");
+    r.m.put(0x3100, b"STEAMINVENTORY_INTERFACE_V003\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    for (version, newer) in [(0x3000, false), (0x3100, true)] {
+        r.lines.borrow_mut().clear();
+        let object = r.call(op::CREATE_INTERFACE, &[version]).unwrap();
+        let run = |slot: usize, args: &[u64], rax: u64| {
+            *r.h.rax.borrow_mut() = rax;
+            let made = r.h.calls.borrow().len();
+            let result = r.call(op::METHOD, &[&[object, slot as u64], args].concat()).unwrap();
+            assert_eq!(r.h.calls.borrow().len(), made + 1, "slot {slot} is one call");
+            let (_, linux, got) = r.h.calls.borrow().last().unwrap().clone();
+            (result, linux, got)
+        };
+        let rows = slots(newer);
+        assert_eq!(rows.len(), if newer { 38 } else { 37 });
+        for (slot, (answer, args)) in rows.iter().enumerate().filter(|&(slot, _)| slot != 32) {
+            let mut want = args.clone();
+            match slot {
+                9 => want[3] = 1,
+                34 => want[3] = 0,
+                _ => {}
+            }
+            let linux = if matches!(slot, 33..=35) { 67 - slot } else { slot } as u16;
+            let (result, at, got) = run(slot, args, LONG);
+            assert_eq!((result, at, got), (*answer, linux, want), "slot {slot}");
+            let no = run(slot, args, JUNK | 0xFF00).0;
+            let want = match *answer {
+                BOOL | 0 => 0,
+                INT => 0xFF00,
+                _ => JUNK | 0xFF00,
+            };
+            assert_eq!(no, want, "slot {slot}");
+        }
+
+        // SetProperty's float, slot 32 here and 35 there.
+        r.h.by_class.borrow_mut().clear();
+        *r.h.rax.borrow_mut() = LONG;
+        let bits = u64::from((-1.5f32).to_bits());
+        assert_eq!(r.call(op::METHOD, &[object, 32, UPDATE, ITEM, NAME, JUNK | bits]), Ok(1));
+        let (_, linux, ints, floats, stack, place) = r.h.by_class.borrow().last().unwrap().clone();
+        assert_eq!((linux, ints, floats, stack), (35, vec![UPDATE, ITEM, NAME], vec![bits], vec![]));
+        assert_eq!(place, "rax");
+
+        // Reads whose pointers may be NULL, and an invalid handle: the client's
+        // to answer.
+        assert_eq!(run(1, &[7, 0, B], 1).2, [7, 0, B], "only the count");
+        assert_eq!(run(2, &[7, 0, 0, A, B], 1).2, [7, 0, 0, A, B], "the property names");
+        assert_eq!(run(8, &[7, 0, B], 1).2, [7, 0, B], "only the size");
+        assert_eq!(run(21, &[0, B], 1).2, [0, B], "only the count");
+        assert_eq!(run(22, &[100, 0, A, B], 1).2, [100, 0, A, B], "the property names");
+        assert_eq!(run(6, &[0], 0), (0, 6, vec![0]), "no place for the handle");
+        assert_eq!(run(0, &[NONE], 8), (8, 0, vec![NONE]));
+
+        // Past the last slot.
+        let made = r.h.calls.borrow().len();
+        for slot in [rows.len() as u64, 0x1_0000] {
+            assert_eq!(r.call(op::METHOD, &[object, slot, OUT, NAME]), Err(CallError::NotBridged));
+        }
+        assert_eq!(r.h.calls.borrow().len(), made, "nothing reached the client");
+        let name = if newer { "V003" } else { "V002" };
+        assert_eq!(
+            *r.lines.borrow(),
+            [format!(
+                "steam: STEAMINVENTORY_INTERFACE_{name}::TradeItems reaches other people; it is forwarded (D1046)"
+            )]
+        );
+    }
+}
+
+/// D1050: ISteamInventory's callbacks: a purchase's two numbers move from 4 to 8
+/// in the Windows layout, and the rest are the same on both sides.
+#[test]
+fn the_callbacks_of_d1050_are_converted() {
+    for (id, size) in [(4700, 8), (4701, 4), (4702, 1), (4703, 20), (4705, 8)] {
+        let bytes: Vec<u8> = (1..=size).collect();
+        deliver(id, bytes.clone(), bytes);
+    }
+    let (ok, order, transaction) =
+        (1i32.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes(), 0x99AA_BBCC_DDEE_FF00u64.to_le_bytes());
+    let linux = [&ok[..], &order, &transaction].concat();
+    let windows = [&ok[..], &[0; 4], &order, &transaction].concat();
+    let call = 0x55u64.to_le_bytes();
+    let done = |size: u32| [&call[..], &4704i32.to_le_bytes(), &size.to_le_bytes()].concat();
+    deliver(703, done(20), done(24));
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    r.m.put(OUT, &[0xEE; 32]);
+    assert_eq!(call_result(&mut r, [0x55, OUT, 24, 4704, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 25), [&windows[..], &[0xEE]].concat());
+    assert_eq!(call_result(&mut r, [0x55, 0x10, 24, 4704, 0]), Err(CallError::Fault), "a bad pointer");
+    // The two whose layouts agree go into the guest's own buffer.
+    for (id, size) in [(4703, 20), (4705, 8)] {
+        assert_eq!(call_result(&mut r, [0x55, OUT, size, id, 0]), Ok(1));
+        assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, size as i32)));
+    }
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
 /// D1042: the methods with floats reach the client at their Linux slots, each
 /// float's bits in the float registers and the rest in the integer ones.
 #[test]

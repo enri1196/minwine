@@ -5090,152 +5090,152 @@ pub extern "system" fn s34_35(_this: u64) -> u64 {
 
 // STEAMINVENTORY_INTERFACE_V002 (35)
 
-pub extern "system" fn s35_0(_this: u64) -> u64 {
-    unbridged(35, 0)
+pub extern "system" fn s35_0(this: u64, a0: u64) -> u64 {
+    forward(35, 0, this, &[a0])
 }
 
-pub extern "system" fn s35_1(_this: u64) -> u64 {
-    unbridged(35, 1)
+pub extern "system" fn s35_1(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 1, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_2(_this: u64) -> u64 {
-    unbridged(35, 2)
+pub extern "system" fn s35_2(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
+    forward(35, 2, this, &[a0, a1, a2, a3, a4])
 }
 
-pub extern "system" fn s35_3(_this: u64) -> u64 {
-    unbridged(35, 3)
+pub extern "system" fn s35_3(this: u64, a0: u64) -> u64 {
+    forward(35, 3, this, &[a0])
 }
 
-pub extern "system" fn s35_4(_this: u64) -> u64 {
-    unbridged(35, 4)
+pub extern "system" fn s35_4(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(35, 4, this, &[a0, a1])
 }
 
-pub extern "system" fn s35_5(_this: u64) -> u64 {
-    unbridged(35, 5)
+pub extern "system" fn s35_5(this: u64, a0: u64) -> u64 {
+    forward(35, 5, this, &[a0])
 }
 
-pub extern "system" fn s35_6(_this: u64) -> u64 {
-    unbridged(35, 6)
+pub extern "system" fn s35_6(this: u64, a0: u64) -> u64 {
+    forward(35, 6, this, &[a0])
 }
 
-pub extern "system" fn s35_7(_this: u64) -> u64 {
-    unbridged(35, 7)
+pub extern "system" fn s35_7(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 7, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_8(_this: u64) -> u64 {
-    unbridged(35, 8)
+pub extern "system" fn s35_8(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 8, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_9(_this: u64) -> u64 {
-    unbridged(35, 9)
+pub extern "system" fn s35_9(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 9, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_10(_this: u64) -> u64 {
-    unbridged(35, 10)
+pub extern "system" fn s35_10(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 10, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_11(_this: u64) -> u64 {
-    unbridged(35, 11)
+pub extern "system" fn s35_11(this: u64, a0: u64) -> u64 {
+    forward(35, 11, this, &[a0])
 }
 
-pub extern "system" fn s35_12(_this: u64) -> u64 {
-    unbridged(35, 12)
+pub extern "system" fn s35_12(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(35, 12, this, &[a0, a1])
 }
 
-pub extern "system" fn s35_13(_this: u64) -> u64 {
-    unbridged(35, 13)
+pub extern "system" fn s35_13(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 13, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_14(_this: u64) -> u64 {
-    unbridged(35, 14)
+pub extern "system" fn s35_14(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 14, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_15(_this: u64) -> u64 {
-    unbridged(35, 15)
+pub extern "system" fn s35_15(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
+    forward(35, 15, this, &[a0, a1, a2, a3, a4, a5, a6])
 }
 
-pub extern "system" fn s35_16(_this: u64) -> u64 {
-    unbridged(35, 16)
+pub extern "system" fn s35_16(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 16, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_17(_this: u64) -> u64 {
-    unbridged(35, 17)
+pub extern "system" fn s35_17(this: u64) -> u64 {
+    forward(35, 17, this, &[])
 }
 
-pub extern "system" fn s35_18(_this: u64) -> u64 {
-    unbridged(35, 18)
+pub extern "system" fn s35_18(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(35, 18, this, &[a0, a1])
 }
 
-pub extern "system" fn s35_19(_this: u64) -> u64 {
-    unbridged(35, 19)
+pub extern "system" fn s35_19(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> u64 {
+    forward(35, 19, this, &[a0, a1, a2, a3, a4, a5, a6, a7])
 }
 
-pub extern "system" fn s35_20(_this: u64) -> u64 {
-    unbridged(35, 20)
+pub extern "system" fn s35_20(this: u64) -> u64 {
+    forward(35, 20, this, &[])
 }
 
-pub extern "system" fn s35_21(_this: u64) -> u64 {
-    unbridged(35, 21)
+pub extern "system" fn s35_21(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(35, 21, this, &[a0, a1])
 }
 
-pub extern "system" fn s35_22(_this: u64) -> u64 {
-    unbridged(35, 22)
+pub extern "system" fn s35_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 22, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_23(_this: u64) -> u64 {
-    unbridged(35, 23)
+pub extern "system" fn s35_23(this: u64, a0: u64) -> u64 {
+    forward(35, 23, this, &[a0])
 }
 
-pub extern "system" fn s35_24(_this: u64) -> u64 {
-    unbridged(35, 24)
+pub extern "system" fn s35_24(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 24, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_25(_this: u64) -> u64 {
-    unbridged(35, 25)
+pub extern "system" fn s35_25(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 25, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_26(_this: u64) -> u64 {
-    unbridged(35, 26)
+pub extern "system" fn s35_26(this: u64) -> u64 {
+    forward(35, 26, this, &[])
 }
 
-pub extern "system" fn s35_27(_this: u64) -> u64 {
-    unbridged(35, 27)
+pub extern "system" fn s35_27(this: u64) -> u64 {
+    forward(35, 27, this, &[])
 }
 
-pub extern "system" fn s35_28(_this: u64) -> u64 {
-    unbridged(35, 28)
+pub extern "system" fn s35_28(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 28, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_29(_this: u64) -> u64 {
-    unbridged(35, 29)
+pub extern "system" fn s35_29(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(35, 29, this, &[a0, a1])
 }
 
-pub extern "system" fn s35_30(_this: u64) -> u64 {
-    unbridged(35, 30)
+pub extern "system" fn s35_30(this: u64) -> u64 {
+    forward(35, 30, this, &[])
 }
 
-pub extern "system" fn s35_31(_this: u64) -> u64 {
-    unbridged(35, 31)
+pub extern "system" fn s35_31(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(35, 31, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s35_32(_this: u64) -> u64 {
-    unbridged(35, 32)
+pub extern "system" fn s35_32(this: u64, a0: u64, a1: u64, a2: u64, a3: f32) -> u64 {
+    forward(35, 32, this, &[a0, a1, a2, u64::from(a3.to_bits())])
 }
 
-pub extern "system" fn s35_33(_this: u64) -> u64 {
-    unbridged(35, 33)
+pub extern "system" fn s35_33(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 33, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_34(_this: u64) -> u64 {
-    unbridged(35, 34)
+pub extern "system" fn s35_34(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 34, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_35(_this: u64) -> u64 {
-    unbridged(35, 35)
+pub extern "system" fn s35_35(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(35, 35, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s35_36(_this: u64) -> u64 {
-    unbridged(35, 36)
+pub extern "system" fn s35_36(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(35, 36, this, &[a0, a1])
 }
 
 // STEAMVIDEO_INTERFACE_V002 (36)
@@ -8230,6 +8230,160 @@ pub extern "system" fn s53_98(this: u64, a0: u64, a1: u64) -> u64 {
     forward(53, 98, this, &[a0, a1])
 }
 
+// STEAMINVENTORY_INTERFACE_V003 (54)
+
+pub extern "system" fn s54_0(this: u64, a0: u64) -> u64 {
+    forward(54, 0, this, &[a0])
+}
+
+pub extern "system" fn s54_1(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 1, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_2(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
+    forward(54, 2, this, &[a0, a1, a2, a3, a4])
+}
+
+pub extern "system" fn s54_3(this: u64, a0: u64) -> u64 {
+    forward(54, 3, this, &[a0])
+}
+
+pub extern "system" fn s54_4(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(54, 4, this, &[a0, a1])
+}
+
+pub extern "system" fn s54_5(this: u64, a0: u64) -> u64 {
+    forward(54, 5, this, &[a0])
+}
+
+pub extern "system" fn s54_6(this: u64, a0: u64) -> u64 {
+    forward(54, 6, this, &[a0])
+}
+
+pub extern "system" fn s54_7(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 7, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_8(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 8, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_9(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 9, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_10(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 10, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_11(this: u64, a0: u64) -> u64 {
+    forward(54, 11, this, &[a0])
+}
+
+pub extern "system" fn s54_12(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(54, 12, this, &[a0, a1])
+}
+
+pub extern "system" fn s54_13(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 13, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_14(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 14, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_15(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
+    forward(54, 15, this, &[a0, a1, a2, a3, a4, a5, a6])
+}
+
+pub extern "system" fn s54_16(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 16, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_17(this: u64) -> u64 {
+    forward(54, 17, this, &[])
+}
+
+pub extern "system" fn s54_18(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(54, 18, this, &[a0, a1])
+}
+
+pub extern "system" fn s54_19(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> u64 {
+    forward(54, 19, this, &[a0, a1, a2, a3, a4, a5, a6, a7])
+}
+
+pub extern "system" fn s54_20(this: u64) -> u64 {
+    forward(54, 20, this, &[])
+}
+
+pub extern "system" fn s54_21(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(54, 21, this, &[a0, a1])
+}
+
+pub extern "system" fn s54_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 22, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_23(this: u64, a0: u64) -> u64 {
+    forward(54, 23, this, &[a0])
+}
+
+pub extern "system" fn s54_24(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 24, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_25(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 25, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_26(this: u64) -> u64 {
+    forward(54, 26, this, &[])
+}
+
+pub extern "system" fn s54_27(this: u64) -> u64 {
+    forward(54, 27, this, &[])
+}
+
+pub extern "system" fn s54_28(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 28, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_29(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 29, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_30(this: u64) -> u64 {
+    forward(54, 30, this, &[])
+}
+
+pub extern "system" fn s54_31(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(54, 31, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s54_32(this: u64, a0: u64, a1: u64, a2: u64, a3: f32) -> u64 {
+    forward(54, 32, this, &[a0, a1, a2, u64::from(a3.to_bits())])
+}
+
+pub extern "system" fn s54_33(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 33, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_34(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 34, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_35(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(54, 35, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s54_36(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(54, 36, this, &[a0, a1])
+}
+
+pub extern "system" fn s54_37(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(54, 37, this, &[a0, a1])
+}
+
 /// The thunk of `slot` of interface `index`, or 0.
 pub fn thunk(index: u16, slot: u16) -> u64 {
     match (index, slot) {
@@ -10261,6 +10415,44 @@ pub fn thunk(index: u16, slot: u16) -> u64 {
         (53, 96) => guest_common::fn_addr!(s53_96),
         (53, 97) => guest_common::fn_addr!(s53_97),
         (53, 98) => guest_common::fn_addr!(s53_98),
+        (54, 0) => guest_common::fn_addr!(s54_0),
+        (54, 1) => guest_common::fn_addr!(s54_1),
+        (54, 2) => guest_common::fn_addr!(s54_2),
+        (54, 3) => guest_common::fn_addr!(s54_3),
+        (54, 4) => guest_common::fn_addr!(s54_4),
+        (54, 5) => guest_common::fn_addr!(s54_5),
+        (54, 6) => guest_common::fn_addr!(s54_6),
+        (54, 7) => guest_common::fn_addr!(s54_7),
+        (54, 8) => guest_common::fn_addr!(s54_8),
+        (54, 9) => guest_common::fn_addr!(s54_9),
+        (54, 10) => guest_common::fn_addr!(s54_10),
+        (54, 11) => guest_common::fn_addr!(s54_11),
+        (54, 12) => guest_common::fn_addr!(s54_12),
+        (54, 13) => guest_common::fn_addr!(s54_13),
+        (54, 14) => guest_common::fn_addr!(s54_14),
+        (54, 15) => guest_common::fn_addr!(s54_15),
+        (54, 16) => guest_common::fn_addr!(s54_16),
+        (54, 17) => guest_common::fn_addr!(s54_17),
+        (54, 18) => guest_common::fn_addr!(s54_18),
+        (54, 19) => guest_common::fn_addr!(s54_19),
+        (54, 20) => guest_common::fn_addr!(s54_20),
+        (54, 21) => guest_common::fn_addr!(s54_21),
+        (54, 22) => guest_common::fn_addr!(s54_22),
+        (54, 23) => guest_common::fn_addr!(s54_23),
+        (54, 24) => guest_common::fn_addr!(s54_24),
+        (54, 25) => guest_common::fn_addr!(s54_25),
+        (54, 26) => guest_common::fn_addr!(s54_26),
+        (54, 27) => guest_common::fn_addr!(s54_27),
+        (54, 28) => guest_common::fn_addr!(s54_28),
+        (54, 29) => guest_common::fn_addr!(s54_29),
+        (54, 30) => guest_common::fn_addr!(s54_30),
+        (54, 31) => guest_common::fn_addr!(s54_31),
+        (54, 32) => guest_common::fn_addr!(s54_32),
+        (54, 33) => guest_common::fn_addr!(s54_33),
+        (54, 34) => guest_common::fn_addr!(s54_34),
+        (54, 35) => guest_common::fn_addr!(s54_35),
+        (54, 36) => guest_common::fn_addr!(s54_36),
+        (54, 37) => guest_common::fn_addr!(s54_37),
         _ => 0,
     }
 }

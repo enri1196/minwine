@@ -1104,6 +1104,17 @@ callback 4604 BroadcastUploadStart_t
 callback 4605 BroadcastUploadStop_t m_eResult:enum
 callback 4611 GetVideoURLResult_t m_eResult:enum m_unVideoAppID:u32 m_rgchURL:u8*256
 callback 4624 GetOPFSettingsResult_t m_eResult:enum m_unVideoAppID:u32
+# ISteamInventory's (D1050), the base 4700: members from the reference page; the ids
+# and both sizes are in the two clients' own code, which posts 4700 to 4702 and
+# answers calls with the rest. 4703 is 20 bytes on both sides, as its CSteamID is
+# aligned to 1. 4705's four characters follow from its size.
+callback 4700 SteamInventoryResultReady_t m_handle:i32 m_result:enum
+callback 4701 SteamInventoryFullUpdate_t m_handle:i32
+callback 4702 SteamInventoryDefinitionUpdate_t
+callback 4703 SteamInventoryEligiblePromoItemDefIDs_t m_result:enum m_steamID:steamid m_numEligiblePromoItemDefs:i32 m_bCachedData:bool
+callback 4704 SteamInventoryStartPurchaseResult_t m_result:enum m_ulOrderID:u64 m_ulTransID:u64
+callback 4705 SteamInventoryRequestPricesResult_t m_result:enum m_rgchCurrency:u8*4
+# 5001 to 6002: with ISteamMusic's above (D1047).
 callback 5001 SteamParentalSettingsChanged_t
 callback 6001 SteamTimelineGamePhaseRecordingExists_t m_rgchPhaseID:u8*64 m_ulRecordingMS:u64 m_ulLongestClipMS:u64 m_unClipCount:u32 m_unScreenshotCount:u32
 callback 6002 SteamTimelineEventRecordingExists_t m_ulEventID:u64 m_bRecordingExists:bool
@@ -2046,7 +2057,62 @@ interface STEAMMUSICREMOTE_INTERFACE_VERSION001 32
 30 SetCurrentPlaylistEntry               forward   bool int
 31 PlaylistDidChange                     forward   bool
 interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 36
+# D1050: ISteamInventory. V002 is what NieR Replicant's DLL asks for; V003 is at the
+# end of the file. Names and slots: the flat exports, and both clients' vtables,
+# which have as many slots. In both versions:
+# - Signatures are the reference page's (it describes V002). Not on the page:
+#   TradeItems and InspectItem, and the second price of V003's GetItemsWithPrices
+#   and GetItemPrice. Their arguments are what lsteamclient loads and the clients'
+#   code uses.
+# - A result handle is an int32 and the client writes four bytes through a pointer
+#   to one; an item id, an update handle and a price are u64, an item definition an
+#   int32, a count a uint32. SteamItemDetails_t (u64, i32, u16, u16) is 16 bytes on
+#   both sides, so an array of them is ptr.
+# - SetProperty is four overloads: MSVC lays them out the other way round (sts2-linux
+#   shows it for V003, both clients' vtables for both versions). The flat names of
+#   V002 are SetProperty2, 1, 0 and SetProperty.
+# - Every method is forwarded, the writes and the purchase too: the user's answer
+#   (2026-12-22, D1050).
+# - TradeItems reaches another player: social. What the others change is the user's
+#   own inventory.
 interface STEAMINVENTORY_INTERFACE_V002 37
+0  GetResultStatus                       forward   i32 int
+1  GetResultItems                        forward   bool int ptr ptr
+2  GetResultItemProperty                 forward   bool int int str ptr ptr
+3  GetResultTimestamp                    forward   u32 int
+4  CheckResultSteamID                    forward   bool int int
+5  DestroyResult                         forward   void int
+6  GetAllItems                           forward   bool ptr
+7  GetItemsByID                          forward   bool ptr ptr int
+8  SerializeResult                       forward   bool int ptr ptr
+9  DeserializeResult                     forward   bool ptr ptr int bool
+10 GenerateItems                         forward   bool ptr ptr ptr int
+11 GrantPromoItems                       forward   bool ptr
+12 AddPromoItem                          forward   bool ptr int
+13 AddPromoItems                         forward   bool ptr ptr int
+14 ConsumeItem                           forward   bool ptr int int
+15 ExchangeItems                         forward   bool ptr ptr ptr int ptr ptr int
+16 TransferItemQuantity                  forward   bool ptr int int int
+17 SendItemDropHeartbeat                 forward   void
+18 TriggerItemDrop                       forward   bool ptr int
+19 TradeItems                            forward   bool ptr int ptr ptr int ptr ptr int social
+20 LoadItemDefinitions                   forward   bool
+21 GetItemDefinitionIDs                  forward   bool ptr ptr
+22 GetItemDefinitionProperty             forward   bool int str ptr ptr
+23 RequestEligiblePromoItemDefinitionsIDs forward   u64 int
+24 GetEligiblePromoItemDefinitionIDs     forward   bool int ptr ptr
+25 StartPurchase                         forward   u64 ptr ptr int
+26 RequestPrices                         forward   u64
+27 GetNumItemsWithPrices                 forward   u32
+28 GetItemsWithPrices                    forward   bool ptr ptr int
+29 GetItemPrice                          forward   bool int ptr
+30 StartUpdateProperties                 forward   u64
+31 RemoveProperty                        forward   bool int int str
+32 SetPropertyFloat                      forward   bool int int str f32 linux=35
+33 SetPropertyInt64                      forward   bool int int str int linux=34
+34 SetPropertyBool                       forward   bool int int str bool linux=33
+35 SetPropertyString                     forward   bool int int str str linux=32
+36 SubmitUpdateProperties                forward   bool int ptr
 interface STEAMVIDEO_INTERFACE_V002 4
 0  GetVideoURL                           forward   void int
 1  IsBroadcasting                        forward   bool ptr
@@ -2919,3 +2985,46 @@ interface STEAMUGC_INTERFACE_VERSION021 99
 96 MarkDownloadedItemAsUnused            forward   bool int
 97 GetNumDownloadedItems                 forward   u32
 98 GetDownloadedItems                    forward   u32 ptr int
+
+# D1050: ISteamInventory V003, what every newer DLL here asks for: V002 with a second
+# price in GetItemsWithPrices and GetItemPrice, and InspectItem, which looks an item
+# up by a token and changes nothing.
+interface STEAMINVENTORY_INTERFACE_V003 38
+0  GetResultStatus                       forward   i32 int
+1  GetResultItems                        forward   bool int ptr ptr
+2  GetResultItemProperty                 forward   bool int int str ptr ptr
+3  GetResultTimestamp                    forward   u32 int
+4  CheckResultSteamID                    forward   bool int int
+5  DestroyResult                         forward   void int
+6  GetAllItems                           forward   bool ptr
+7  GetItemsByID                          forward   bool ptr ptr int
+8  SerializeResult                       forward   bool int ptr ptr
+9  DeserializeResult                     forward   bool ptr ptr int bool
+10 GenerateItems                         forward   bool ptr ptr ptr int
+11 GrantPromoItems                       forward   bool ptr
+12 AddPromoItem                          forward   bool ptr int
+13 AddPromoItems                         forward   bool ptr ptr int
+14 ConsumeItem                           forward   bool ptr int int
+15 ExchangeItems                         forward   bool ptr ptr ptr int ptr ptr int
+16 TransferItemQuantity                  forward   bool ptr int int int
+17 SendItemDropHeartbeat                 forward   void
+18 TriggerItemDrop                       forward   bool ptr int
+19 TradeItems                            forward   bool ptr int ptr ptr int ptr ptr int social
+20 LoadItemDefinitions                   forward   bool
+21 GetItemDefinitionIDs                  forward   bool ptr ptr
+22 GetItemDefinitionProperty             forward   bool int str ptr ptr
+23 RequestEligiblePromoItemDefinitionsIDs forward   u64 int
+24 GetEligiblePromoItemDefinitionIDs     forward   bool int ptr ptr
+25 StartPurchase                         forward   u64 ptr ptr int
+26 RequestPrices                         forward   u64
+27 GetNumItemsWithPrices                 forward   u32
+28 GetItemsWithPrices                    forward   bool ptr ptr ptr int
+29 GetItemPrice                          forward   bool int ptr ptr
+30 StartUpdateProperties                 forward   u64
+31 RemoveProperty                        forward   bool int int str
+32 SetPropertyFloat                      forward   bool int int str f32 linux=35
+33 SetPropertyInt64                      forward   bool int int str int linux=34
+34 SetPropertyBool                       forward   bool int int str bool linux=33
+35 SetPropertyString                     forward   bool int int str str linux=32
+36 SubmitUpdateProperties                forward   bool int ptr
+37 InspectItem                           forward   bool ptr str

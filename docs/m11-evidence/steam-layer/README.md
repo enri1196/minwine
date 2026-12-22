@@ -1169,6 +1169,59 @@ explain:
   does write an entry for an index past the last. The line now asks only that nothing
   is written behind the struct.
 
+### ISteamInventory (slice S12, D1050)
+
+Read on 2026-12-22 in the same two libraries.
+
+**One check alone:** `cargo xtask steam-check --bridge --only 'inventory.*'` makes only
+the probe's checks of those names.
+
+**Adapters.** `CAdapterSteamInventory002` and `003` have 37 and 38 methods in both, as
+`lsteamclient` and the flat tables have. In the Windows library each name is one
+function in both versions, but for `GetItemsWithPrices` and `GetItemPrice`: 003's take
+a second price pointer, and 002's pass NULL for it.
+
+**Overloads.** Slots 32 to 35 are `SetProperty` with a float, an int64, a bool and a
+string on Windows, and with a string, a bool, an int64 and a float on Linux, in both
+versions. The flat names of NieR's DLL for V002 are `SetProperty2`, `1`, `0` and
+`SetProperty`.
+
+**Results.**
+
+- A handle is an index into the client's list. A handle that is not in it has the
+  status 8 (invalid parameter).
+- `GetResultItems` copies 16 bytes for each item. It writes the count whenever it finds
+  the handle, and answers false for an array that is too short. With no items it
+  answers true only for the statuses 1 and 27 (expired).
+- `GetItemDefinitionIDs` and `GetEligiblePromoItemDefinitionIDs` read the count they are
+  given before anything else, with a NULL array too.
+- `InspectItem` reads its token and either builds a result from it or asks Steam about
+  the item. It changes nothing in the inventory.
+
+**Widths.** `lsteamclient` loads 32 bits for a handle, a definition and a count, 64 for
+an id, an update handle, an int64 value and a pointer, a byte for a bool.
+`TradeItems` takes the result, the other player's id, then twice an array of ids,
+one of quantities and a count.
+
+**Callbacks.** 4700, 4701 and 4702 are posted, the others answer calls, and no other
+number of the 4700s is in either library. 4704 is 20 bytes on Linux and 24 on Windows;
+the rest have one size: 8, 4, 1, 20 and 8.
+
+**The probe** (app 480). Before S12 V002 was a slot count alone and V003 was NULL. The
+same reads by a Linux program on the client itself, without minwine, gave the same:
+
+| read | answer |
+|---|---|
+| `GetAllItems` | status 1, no items; 4700 with 8 bytes |
+| `LoadItemDefinitions` | true; no 4702 and no definition in 20 seconds |
+| `RequestPrices` | 4705 with 8 bytes, result 15 (access denied); no prices |
+
+The Linux program also got 4701, with 4 bytes. `GetResultItems` with an item in it was
+not seen, so the 16 bytes are from the libraries' code and the reference.
+
+**No game asks here.** No minwine log under `target/` shows a game that calls the
+interface; Proton's traces show Hogwarts Legacy asking for V003 by name.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

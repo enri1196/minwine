@@ -18,7 +18,9 @@
 //! instead, against the same client and skipped for the same reasons. It uses
 //! no `steam_api64.dll`: the program loads the bridge itself, asks it for
 //! every interface version `api/steam/interfaces.txt` describes, and makes
-//! the calls of [`BRIDGE_CHECKS`].
+//! the calls of [`BRIDGE_CHECKS`]. `--only <name>...` behind it (D1050) makes
+//! only the calls named, for work on one of them: a name, or the start of some
+//! and `*`; no version is asked for then.
 //!
 //! The programs print relations only (never the Steam ID or the account),
 //! and so does this runner. It is a manual check: CI has no Steam.
@@ -66,8 +68,10 @@ const EXPECTED: [&str; 24] = [
 
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
-/// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 42] = [
+/// compares them), with `|` between a check's good answers where the account or
+/// the app decides which it is. Each reads only, unless its entry says who
+/// allowed what.
+const BRIDGE_CHECKS: [&str; 45] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -138,6 +142,13 @@ const BRIDGE_CHECKS: [&str; 42] = [
     "ugc.older-result: cut-to-its-size",
     "ugc.subscribed: same-in-every-version",
     "ugc.refused: nothing-done",
+    // D1050: Spacewar's items of the user's own inventory, its item definitions
+    // and their prices, read through both ISteamInventory versions. Nothing is
+    // granted, used up, traded or bought. The second answer of each says that
+    // there was nothing of the kind to read.
+    "inventory.all-items: same-in-both-versions|none-owned",
+    "inventory.definitions: same-in-both-versions|none-loaded",
+    "inventory.prices: same-in-both-versions|access-denied",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with
@@ -162,13 +173,23 @@ fn find_dll(home: &Path) -> Option<PathBuf> {
     KNOWN.iter().map(|k| library.join(k)).find(|p| p.is_file())
 }
 
+/// Whether `line` is the `expected` one, or one of its answers when it is
+/// `<name>: <answer>|<answer>`.
+fn is_wanted(expected: &str, line: &str) -> bool {
+    match (expected.split_once(": "), line.split_once(": ")) {
+        (Some((name, good)), Some((n, answer))) => name == n && good.split('|').any(|g| g == answer),
+        _ => expected == line,
+    }
+}
+
 /// Whether the lines of a run's output are exactly the `expected` ones.
 fn verdict(expected: &[&str], stdout: &str) -> std::result::Result<(), String> {
     let lines: Vec<&str> = stdout.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
-    if lines == expected {
+    if lines.len() == expected.len() && expected.iter().zip(&lines).all(|(e, l)| is_wanted(e, l)) {
         return Ok(());
     }
-    let first_bad = expected.iter().zip(&lines).position(|(e, l)| e != l).unwrap_or(lines.len().min(expected.len()));
+    let first_bad =
+        expected.iter().zip(&lines).position(|(e, l)| !is_wanted(e, l)).unwrap_or(lines.len().min(expected.len()));
     Err(format!("expected {:?} at line {}", expected.get(first_bad), first_bad + 1))
 }
 
@@ -192,6 +213,19 @@ fn bridge_expected(versions: &[String]) -> Vec<String> {
     objects.chain(BRIDGE_CHECKS.map(String::from)).chain(["shutdown: done".to_string()]).collect()
 }
 
+/// The lines a good `--bridge --only` run prints: those of the checks `only`
+/// names, each once and in the program's order, as the program picks them.
+fn only_expected(only: &[String]) -> Result<Vec<String>> {
+    let names = |want: &str, line: &str| {
+        let name = line.split_once(": ").map_or(line, |(n, _)| n);
+        want.strip_suffix('*').map_or(want == name, |start| name.starts_with(start))
+    };
+    if let Some(bad) = only.iter().find(|w| !BRIDGE_CHECKS.iter().any(|l| names(w, l))) {
+        return Err(format!("--only: no check is named {bad:?} (BRIDGE_CHECKS in xtask/src/steamcheck.rs)"));
+    }
+    Ok(BRIDGE_CHECKS.iter().filter(|l| only.iter().any(|w| names(w, l))).map(|l| l.to_string()).collect())
+}
+
 /// A minwine line about the bridge, with no long number in it (a Steam
 /// ID is 17 digits).
 fn bridge_line(l: &str) -> bool {
@@ -204,7 +238,16 @@ fn skip(why: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn run(root: &Path, bridge: bool) -> Result<()> {
+/// `cargo xtask steam-check [--bridge [--only <name>...]]`.
+pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    let (bridge, only) = match args {
+        [] => (false, None),
+        [b] if b == "--bridge" => (true, None),
+        [b, o, names @ ..] if b == "--bridge" && o == "--only" && !names.is_empty() => {
+            (true, Some((names, only_expected(names)?)))
+        }
+        _ => return Err("usage: steam-check [--bridge [--only <name>...]]".into()),
+    };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let Some(pid) = steam_pid(&home) else { return skip("no Steam client is running (~/.steam/steam.pid)") };
     let ns = |p: &str| std::fs::read_link(p).ok();
@@ -216,8 +259,8 @@ pub fn run(root: &Path, bridge: bool) -> Result<()> {
         build(root)?;
         let (app, exe) = app_folder(root, "bridge", "m11_steam_bridge.exe")?;
         util::write(&app.join("versions.txt"), &versions_file(&versions))?;
-        let expected = bridge_expected(&versions);
-        return launch(root, &app, &exe, &expected.iter().map(String::as_str).collect::<Vec<_>>());
+        let (names, expected) = only.unwrap_or_else(|| (&[], bridge_expected(&versions)));
+        return launch(root, &app, &exe, names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
     }
     let Some(dll) = find_dll(&home) else {
         return skip("no steam_api64.dll (set MINWINE_STEAM_API64 to one)");
@@ -230,7 +273,7 @@ pub fn run(root: &Path, bridge: bool) -> Result<()> {
     perms.set_readonly(true);
     std::fs::set_permissions(&copy, perms).map_err(|e| e.to_string())?;
     println!("steam-check: {} copied read-only into {}", dll.display(), app.display());
-    launch(root, &app, &exe, &EXPECTED)
+    launch(root, &app, &exe, &[], &EXPECTED)
 }
 
 /// Build what a run uses: the CLI, the guest DLLs and the guest programs.
@@ -253,9 +296,9 @@ fn app_folder(root: &Path, name: &str, exe: &str) -> Result<(PathBuf, PathBuf)> 
     Ok((app, copy))
 }
 
-/// Run `exe` in `app` under `minwine run --steam` as app 480, show its lines
-/// and want exactly the `expected` ones.
-fn launch(root: &Path, app: &Path, exe: &Path, expected: &[&str]) -> Result<()> {
+/// Run `exe` with `args` in `app` under `minwine run --steam` as app 480, show
+/// its lines and want exactly the `expected` ones.
+fn launch(root: &Path, app: &Path, exe: &Path, args: &[String], expected: &[&str]) -> Result<()> {
     let mut child = Command::new(root.join("target/debug/minwine"))
         .arg("run")
         .arg("--steam")
@@ -266,6 +309,7 @@ fn launch(root: &Path, app: &Path, exe: &Path, expected: &[&str]) -> Result<()> 
         .arg(root.join("target/guest/system32"))
         .args(["--env", "SteamAppId=480"])
         .arg(exe)
+        .args(args)
         .current_dir(app)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -338,6 +382,18 @@ mod tests {
         assert!(verdict("").is_err());
     }
 
+    /// D1050: any one of a check's good answers will do, and nothing else.
+    #[test]
+    fn a_check_may_have_two_good_answers() {
+        let verdict = |out: &str| verdict(&["a.b: some|none-owned", "shutdown: done"], out).is_ok();
+        assert!(verdict("a.b: some\nshutdown: done\n") && verdict("a.b: none-owned\nshutdown: done\n"));
+        for bad in ["a.b: some|none-owned", "a.b: none", "a.b: ", "a.c: some", "a.b"] {
+            assert!(!verdict(&format!("{bad}\nshutdown: done\n")), "{bad:?}");
+        }
+        assert!(!verdict("a.b: some\n"), "a line is missing");
+        assert!(!verdict("a.b: some\nshutdown: done\nmore\n"), "a line too many");
+    }
+
     /// D1039: every described version is asked for, and wanted, once.
     #[test]
     fn the_bridge_probe_asks_for_every_described_version() {
@@ -375,6 +431,26 @@ mod tests {
             })
             .collect();
         assert_eq!(lines, BRIDGE_CHECKS);
+    }
+
+    /// D1050: `--only` wants the lines of the checks it names, in the
+    /// program's order, and refuses a name that is none.
+    #[test]
+    fn only_the_named_bridge_checks_are_wanted() {
+        let only = |names: &[&str]| only_expected(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        assert_eq!(only(&["ugc.query"]).unwrap(), ["ugc.query: same-in-every-version"]);
+        assert_eq!(
+            only(&["net.*", "mm.*", "net.p2p-session-state"]).unwrap(),
+            ["mm.lobby-list: call-result-ok", "mm.lobby-data-count: number", "net.p2p-session-state: done"]
+        );
+        assert_eq!(only(&["*"]).unwrap(), BRIDGE_CHECKS);
+        for bad in ["ugc", "ugc.quer", "nothing.*", "ugc.query: same-in-every-version", ""] {
+            assert!(only(&["ugc.query", bad]).is_err(), "{bad:?}");
+        }
+        for bad in [&["--only", "ugc.query"][..], &["--bridge", "--only"], &["--bridge", "ugc.query"]] {
+            let args: Vec<String> = bad.iter().map(|a| a.to_string()).collect();
+            assert!(run(Path::new("/nonexistent"), &args).unwrap_err().starts_with("usage"), "{bad:?}");
+        }
     }
 
     #[test]

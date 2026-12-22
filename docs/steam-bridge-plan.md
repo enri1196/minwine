@@ -525,7 +525,7 @@ the flat tables (§3). The default class of a slot in those families:
 | Timeline V001/V004 | most | float arguments (C1) | Q19 |
 | HTTP | all 25 | callbacks 2101–2103 (C4/§6) | Q21 (probe only) |
 | UGC | queries, item state, downloads, playtime | SteamUGCDetails_t (C4), SetItemContent/SetItemPreview/AddItemPreviewFile/UpdateItemPreviewFile/BInitWorkshopForGameServer (C2), GetItemInstallInfo (C3), overloads `linux=` | CreateItem, SubmitItemUpdate, DeleteItem, votes, favourites, subscribe, dependencies, ShowWorkshopEULA (Q13) |
-| Inventory | GetResult*, GetAllItems, GetItemsByID, Serialize/DeserializeResult, LoadItemDefinitions, GetItemDefinition*, RequestPrices, GetItemsWithPrices, GetItemPrice, InspectItem | SetPropertyFloat (C1) | StartPurchase, GenerateItems, GrantPromoItems, AddPromoItem(s), ConsumeItem, ExchangeItems, TransferItemQuantity, TriggerItemDrop, TradeItems, Start/SubmitUpdateProperties, SendItemDropHeartbeat (Q14) |
+| Inventory | GetResult*, GetAllItems, GetItemsByID, Serialize/DeserializeResult, LoadItemDefinitions, GetItemDefinition*, RequestPrices, GetItemsWithPrices, GetItemPrice, InspectItem | SetPropertyFloat (C1) | StartPurchase, GenerateItems, GrantPromoItems, AddPromoItem(s), ConsumeItem, ExchangeItems, TransferItemQuantity, TriggerItemDrop, TradeItems, Start/SubmitUpdateProperties, SendItemDropHeartbeat (Q14: all forwarded, D1050) |
 | NetworkingUtils | GetRelayNetworkStatus (C4), ping location reads, GetLocalTimestamp, GetConfigValue(Info), IPAddr/Identity ToString/Parse | AllocateMessage (C8), SetDebugOutputFunction (C7), SetConfigValue / SetConfigValueStruct / IterateGenericEditableConfigValues with callback ids (C7) | InitRelayNetworkAccess (Q10) |
 | NetworkingSockets | handles, names, user data, poll groups, CreateSocketPair, Get*Status (C4) | Receive* / SendMessages (C8), CreateFakeUDPPort (C6), RunCallbacks (C7 pump), option arrays (C7) | ConnectP2P, CreateListenSocketP2P, FakeIP, relay tickets, hosted dedicated server, certificates (Q10); ConnectP2PCustomSignaling / ReceivedP2PCustomSignal (K: the signaling object is called synchronously from the client's thread, §5 C9) |
 | NetworkingMessages | GetSessionConnectionInfo (C4), Accept/Close* | ReceiveMessagesOnChannel (C8) | SendMessageToUser (Q10) |
@@ -1148,10 +1148,12 @@ probe GET after Q21's yes.
 
 ### S12. ISteamInventory V002, V003 — D1050
 
-Reads F (SteamItemDetails_t has the same layout on both sides [inf]);
-SetPropertyFloat C1; writes and purchases per Q14 (default refuse).
-Callbacks S12's row. Verify: probe `inventory.all-items: result-ready`
-(Spacewar has test items; GetAllItems is a read).
+Every method F, writes and purchases too (Q14); SteamItemDetails_t has the same
+layout on both sides; the four SetProperty overloads need `linux=`, and
+SetPropertyFloat is C1. Callbacks S12's row; only 4704 differs. Verify: probe
+`inventory.all-items`, `inventory.definitions` and `inventory.prices`, reads only
+(the test account has no Spacewar item, and the client gives app 480 no
+definitions and no prices).
 
 ### S13. ISteamNetworkingUtils004, unversioned objects, networking callbacks (C6, C7) — D1051
 
@@ -1303,7 +1305,7 @@ Each with options and a recommendation. Until answered, the slots stay
 | Q11f | AssociateWithClan | refuse / forward | **decided: forward** (a server joining its clan is multiplayer, D1037) |
 | Q12 | ISteamHTMLSurface in scope? (no game here calls it; the Linux client's browser renders frames the game draws) | yes / later / no | **decided: yes, last (S16)** (recommendation accepted) |
 | Q13 | Workshop (UGC) writes: CreateItem, SubmitItemUpdate, DeleteItem, Subscribe/Unsubscribe, votes, favourites, dependencies, ShowWorkshopEULA, playtime tracking | per group | **decided as recommended:** subscribe/unsubscribe and playtime forward; publishing, deleting, votes, favourites ask per game |
-| Q14 | Inventory writes and purchases: StartPurchase, GenerateItems, GrantPromoItems, AddPromoItem(s), ConsumeItem, ExchangeItems, TransferItemQuantity, TriggerItemDrop, TradeItems, property updates, SendItemDropHeartbeat | a) refuse all; b) forward all but StartPurchase; c) forward | **decided: refuse all by default** (recommendation accepted) |
+| Q14 | Inventory writes and purchases: StartPurchase, GenerateItems, GrantPromoItems, AddPromoItem(s), ConsumeItem, ExchangeItems, TransferItemQuantity, TriggerItemDrop, TradeItems, property updates, SendItemDropHeartbeat | a) refuse all; b) forward all but StartPurchase; c) forward | **decided: forward all** (c, the user, 2026-12-22, D1050; it replaces the first answer, "refuse all"): a game makes these calls as on Windows, compatibility comes first, and minwine is no sandbox (D89). The probe never makes one |
 | Q15 | — (MicroTxn has no method, only callback 152: layout added, nothing to decide) | | |
 | Q16 | Parties (CreateBeacon, JoinParty), Remote Play Together invites, MatchGameSearch | — | **decided: forward** (D1037) |
 | Q17 | Screenshots into the user's Steam library (WriteScreenshot, AddScreenshotToLibrary, TriggerScreenshot) | forward / refuse | **decided: forward** (recommendation accepted) |

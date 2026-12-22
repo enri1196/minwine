@@ -16,8 +16,16 @@
 //    api/steam/interfaces.txt, so this program has no list of its own. Ways:
 //      client   CreateInterface(version), SteamClient's own
 //      generic  ISteamClient::GetISteamGenericInterface(user, pipe, version)
-// 2. `<name>: <answer>`, for each row of CHECKS below.
+// 2. `<name>: <answer>`, for each row of CHECKS below. A row may have more than
+//    one good answer, with `|` between them, where what the account or the app
+//    has decides how much there is to read; the line says which it was.
 // 3. `shutdown: done`.
+//
+// With arguments, only 2, and only the checks they name: each is a check's name,
+// or the start of some with `*` behind it (`inventory.*`). versions.txt is then
+// not read. Two checks use what an earlier one left and need it named too:
+// input.action-events needs input.init, and mm.lobby-data-count mm.lobby-list;
+// likewise ugc.older-result needs ugc.query.
 //
 // To add a check: write its function, add its row to CHECKS, and add its line
 // to BRIDGE_CHECKS in xtask/src/steamcheck.rs (a test compares the two).
@@ -29,11 +37,12 @@
 //
 // Exit code: 0 when every CHECKS row gave its good answer, 1 when one did not,
 // 2 when there is no pipe or no signed-in user, 3 when the DLL, an export or
-// versions.txt is missing. A `null` object does not change it: steam-check
+// versions.txt is missing, or an argument names no check. A `null` object does not change it: steam-check
 // knows which ones to expect.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
@@ -1583,6 +1592,298 @@ static const char *ugc_refused(void) {
     return "nothing-done";
 }
 
+// D1050: ISteamInventory, reads alone. Never call here what changes the user's
+// inventory, starts a purchase or reaches another player: GenerateItems,
+// GrantPromoItems, AddPromoItem(s), ConsumeItem, ExchangeItems,
+// TransferItemQuantity, SendItemDropHeartbeat, TriggerItemDrop, TradeItems,
+// StartPurchase, StartUpdateProperties, SetProperty, RemoveProperty and
+// SubmitUpdateProperties. The unit tests cover those against a fake host.
+enum { INVENTORY_V002, INVENTORY_V003, INVENTORY_VERSIONS };
+static void *inventory[INVENTORY_VERSIONS];
+static int inventories(void) {
+    inventory[INVENTORY_V002] = interface_of("STEAMINVENTORY_INTERFACE_V002");
+    inventory[INVENTORY_V003] = interface_of("STEAMINVENTORY_INTERFACE_V003");
+    return inventory[INVENTORY_V002] && inventory[INVENTORY_V003];
+}
+
+typedef struct { // SteamItemDetails_t
+    uint64_t id;
+    int32_t definition;
+    uint16_t quantity, flags;
+} Item;
+_Static_assert(sizeof(Item) == 16, "SteamItemDetails_t is 16 bytes");
+
+// A 32-bit answer and the four bytes behind it.
+typedef struct {
+    int32_t value;
+    uint32_t guard;
+} Guarded;
+#define GUARD 0xEEEEEEEEu
+
+// SteamInventoryResultReady_t (4700), a handle and its result, of `handle`.
+typedef struct {
+    int32_t handle;
+    int seen, wrong;
+    int32_t result;
+} Ready;
+static void on_ready(const CallbackMsg *msg, void *context) {
+    Ready *r = context;
+    int32_t got[2];
+    if (msg->id != 4700) {
+        return;
+    }
+    if (msg->size != sizeof got) {
+        r->wrong = 1;
+        return;
+    }
+    memcpy(got, msg->param, sizeof got);
+    if (got[0] == r->handle) {
+        r->seen++;
+        r->result = got[1];
+    }
+}
+
+// 6 GetAllItems, 0 GetResultStatus, 1 GetResultItems, 3 GetResultTimestamp, 4
+// CheckResultSteamID and 5 DestroyResult, asked through V003 and read through
+// both versions, which share the handle.
+#define MAX_ITEMS 4096
+static const char *read_items(int32_t handle, int *none) {
+    static Item items[INVENTORY_VERSIONS][MAX_ITEMS + 1];
+    typedef uint8_t (*Items)(void *, int32_t, Item *, Guarded *);
+    int32_t count = -1;
+    uint32_t stamp = 0;
+    uint64_t me = own_id();
+    memset(items, 0xEE, sizeof items);
+    for (int v = 0; v < INVENTORY_VERSIONS; v++) {
+        void *i = inventory[v];
+        Items get = SLOT(i, 1, Items);
+        Guarded n = {-1, GUARD};
+        if (!get(i, handle, NULL, &n) || n.value < 0 || n.guard != GUARD) {
+            return "no-count";
+        }
+        if (n.value > MAX_ITEMS) {
+            return "too-many-items";
+        }
+        if (v && n.value != count) {
+            return "versions-differ";
+        }
+        count = n.value;
+        // The array one short: false, and the count it needs.
+        if (count) {
+            n.value = count - 1;
+            if (get(i, handle, items[v], &n) || n.value != count) {
+                return "a-short-array";
+            }
+            memset(items[v], 0xEE, sizeof items[v]);
+        }
+        n.value = count;
+        if (!get(i, handle, items[v], &n) || n.value != count || n.guard != GUARD) {
+            return "no-items-read";
+        }
+        for (size_t at = 0; at < sizeof(Item); at++) {
+            if (((uint8_t *)&items[v][count])[at] != 0xEE) {
+                return "past-the-end";
+            }
+        }
+        for (int k = 0; k < count; k++) {
+            if (!items[v][k].id || items[v][k].definition <= 0) {
+                return "not-the-layout";
+            }
+        }
+        uint32_t t = SLOT(i, 3, uint32_t(*)(void *, int32_t))(i, handle);
+        if (v && t != stamp) {
+            return "versions-differ";
+        }
+        stamp = t;
+        typedef uint8_t (*CheckId)(void *, int32_t, uint64_t);
+        CheckId check = SLOT(i, 4, CheckId);
+        if (!check(i, handle, me) || check(i, handle, me ^ 1)) {
+            return "not-the-users";
+        }
+    }
+    if (memcmp(items[0], items[1], sizeof items[0])) {
+        return "versions-differ";
+    }
+    // Seconds since 1970, of a result that was just made.
+    int64_t now = (int64_t)SLOT(utils, 3, uint32_t(*)(void *))(utils);
+    if (llabs(now - (int64_t)stamp) > 3600) {
+        return "a-time-not-near-now";
+    }
+    *none = !count;
+    return NULL;
+}
+static const char *inventory_items(void) {
+    enum { OK = 1, INVALID_PARAM = 8, PENDING = 22 };
+    typedef int32_t (*Status)(void *, int32_t);
+    if (!inventories()) {
+        return "null";
+    }
+    void *i = inventory[INVENTORY_V003];
+    Guarded handle = {-1, GUARD};
+    if (!SLOT(i, 6, uint8_t(*)(void *, Guarded *))(i, &handle)) {
+        return "refused";
+    }
+    if (handle.value == -1 || handle.guard != GUARD) {
+        return "no-handle";
+    }
+    Ready ready = {handle.value, 0, 0, 0};
+    int32_t status = PENDING;
+    for (int t = 0; t < 400 && (status == PENDING || !ready.seen); t++) {
+        pump(on_ready, &ready);
+        status = SLOT(i, 0, Status)(i, handle.value);
+        Sleep(status == PENDING || !ready.seen ? 50 : 0);
+    }
+    int none = 0;
+    const char *wrong = NULL;
+    if (status == PENDING) {
+        wrong = "timeout";
+    } else if (!ready.seen || ready.wrong) {
+        wrong = "no-callback";
+    } else if (status != OK || ready.result != status) {
+        wrong = "not-ok";
+    } else if (SLOT(inventory[INVENTORY_V002], 0, Status)(inventory[INVENTORY_V002], handle.value) != status) {
+        wrong = "versions-differ";
+    } else {
+        wrong = read_items(handle.value, &none);
+    }
+    SLOT(i, 5, void (*)(void *, int32_t))(i, handle.value);
+    if (!wrong && SLOT(i, 0, Status)(i, handle.value) != INVALID_PARAM) {
+        wrong = "not-destroyed";
+    }
+    return wrong ? wrong : none ? "none-owned" : "same-in-both-versions";
+}
+
+// 20 LoadItemDefinitions, 21 GetItemDefinitionIDs and 22
+// GetItemDefinitionProperty of the first definition: Spacewar's item list, which
+// is public.
+static int32_t definitions[INVENTORY_VERSIONS][MAX_ITEMS + 1];
+static const char *inventory_definitions(void) {
+    typedef uint8_t (*Ids)(void *, int32_t *, Guarded *);
+    typedef uint8_t (*Property)(void *, int32_t, const char *, char *, Guarded *);
+    if (!inventories()) {
+        return "null";
+    }
+    void *i = inventory[INVENTORY_V003];
+    if (!SLOT(i, 20, uint8_t(*)(void *))(i)) {
+        return "not-loaded";
+    }
+    Guarded n = {0, GUARD};
+    int loaded = 0;
+    for (int t = 0; t < 100 && !loaded; t++) {
+        pump(NULL, NULL);
+        Sleep(50);
+        n.value = 0;
+        loaded = SLOT(i, 21, Ids)(i, NULL, &n) && n.value;
+    }
+    int32_t count = n.value;
+    if (!loaded) {
+        // Nothing in five seconds: both versions say so, and write no more than
+        // the count and the size.
+        for (int v = 0; v < INVENTORY_VERSIONS; v++) {
+            char text[16];
+            memset(text, 0xEE, sizeof text);
+            n = (Guarded){0, GUARD};
+            Guarded size = {8, GUARD};
+            if (SLOT(inventory[v], 21, Ids)(inventory[v], NULL, &n) || n.value || n.guard != GUARD ||
+                SLOT(inventory[v], 22, Property)(inventory[v], 100, "name", text, &size) || size.guard != GUARD ||
+                (uint8_t)text[8] != 0xEE) {
+                return "versions-differ";
+            }
+        }
+        return "none-loaded";
+    }
+    if (count > MAX_ITEMS) {
+        return "too-many";
+    }
+    static char names[INVENTORY_VERSIONS][1024];
+    memset(definitions, 0xEE, sizeof definitions);
+    memset(names, 0xEE, sizeof names);
+    for (int v = 0; v < INVENTORY_VERSIONS; v++) {
+        i = inventory[v];
+        n = (Guarded){count, GUARD};
+        if (!SLOT(i, 21, Ids)(i, definitions[v], &n) || n.value != count || n.guard != GUARD) {
+            return "no-ids";
+        }
+        if ((uint32_t)definitions[v][count] != GUARD) {
+            return "past-the-end";
+        }
+        n = (Guarded){sizeof names[v], GUARD};
+        if (!SLOT(i, 22, Property)(i, definitions[v][0], "name", names[v], &n) || n.guard != GUARD) {
+            return "no-name";
+        }
+        if (!names[v][0] || !memchr(names[v], 0, sizeof names[v])) {
+            return "not-a-text";
+        }
+    }
+    if (memcmp(definitions[0], definitions[1], sizeof definitions[0]) || strcmp(names[0], names[1])) {
+        return "versions-differ";
+    }
+    return "same-in-both-versions";
+}
+
+// 26 RequestPrices, whose result is SteamInventoryRequestPricesResult_t (4705), a
+// result and a currency; then 27 GetNumItemsWithPrices, 28 GetItemsWithPrices and
+// 29 GetItemPrice, where V003 gives a second price. Nothing is bought.
+static const char *inventory_prices(void) {
+    static int32_t ids[INVENTORY_VERSIONS][MAX_ITEMS + 1];
+    static uint64_t prices[INVENTORY_VERSIONS][MAX_ITEMS + 1], base[MAX_ITEMS + 1];
+    if (!inventories()) {
+        return "null";
+    }
+    void *two = inventory[INVENTORY_V002], *three = inventory[INVENTORY_V003];
+    struct {
+        int32_t result;
+        char currency[4];
+        uint32_t guard;
+    } done = {0, {0}, GUARD};
+    const char *r = wait_call(SLOT(three, 26, uint64_t(*)(void *))(three), 4705, &done, 8);
+    if (strcmp(r, CALL_OK)) {
+        return r;
+    }
+    if (done.guard != GUARD) {
+        return "past-the-end";
+    }
+    uint32_t count = SLOT(three, 27, uint32_t(*)(void *))(three);
+    if (count != SLOT(two, 27, uint32_t(*)(void *))(two)) {
+        return "versions-differ";
+    }
+    if (done.result == 15 && !count) { // k_EResultAccessDenied: an app without prices.
+        return "access-denied";
+    }
+    if (done.result != 1 || strnlen(done.currency, 4) != 3) {
+        return "no-currency";
+    }
+    if (!count || count > MAX_ITEMS) {
+        return count ? "too-many" : "no-prices";
+    }
+    memset(ids, 0xEE, sizeof ids);
+    memset(prices, 0xEE, sizeof prices);
+    memset(base, 0xEE, sizeof base);
+    typedef uint8_t (*Prices2)(void *, int32_t *, uint64_t *, uint32_t);
+    typedef uint8_t (*Prices3)(void *, int32_t *, uint64_t *, uint64_t *, uint32_t);
+    if (!SLOT(two, 28, Prices2)(two, ids[0], prices[0], count) ||
+        !SLOT(three, 28, Prices3)(three, ids[1], prices[1], base, count)) {
+        return "no-list";
+    }
+    if (memcmp(ids[0], ids[1], sizeof ids[0]) || memcmp(prices[0], prices[1], sizeof prices[0])) {
+        return "versions-differ";
+    }
+    uint64_t end = 0xEEEEEEEEEEEEEEEE;
+    if ((uint32_t)ids[0][count] != GUARD || prices[0][count] != end || base[count] != end) {
+        return "past-the-end";
+    }
+    if (base[0] == end) {
+        return "no-second-price";
+    }
+    uint64_t one[3] = {end, end, end};
+    typedef uint8_t (*Price2)(void *, int32_t, uint64_t *);
+    typedef uint8_t (*Price3)(void *, int32_t, uint64_t *, uint64_t *);
+    if (!SLOT(two, 29, Price2)(two, ids[0][0], &one[0]) || !SLOT(three, 29, Price3)(three, ids[0][0], &one[1], &one[2])) {
+        return "no-price";
+    }
+    return one[0] == prices[0][0] && one[1] == one[0] && one[2] == base[0] ? "same-in-both-versions" : "another-price";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -1630,7 +1931,28 @@ static const struct {
     {"ugc.older-result", "cut-to-its-size", ugc_old_result},
     {"ugc.subscribed", "same-in-every-version", ugc_subscribed},
     {"ugc.refused", "nothing-done", ugc_refused},
+    {"inventory.all-items", "same-in-both-versions|none-owned", inventory_items},
+    {"inventory.definitions", "same-in-both-versions|none-loaded", inventory_definitions},
+    {"inventory.prices", "same-in-both-versions|access-denied", inventory_prices},
 };
+enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };
+
+// Whether `answer` is one of the answers in `good`, which `|` separates.
+static int is_good(const char *answer, const char *good) {
+    size_t n = strlen(answer);
+    for (const char *g = good; g; g = strchr(g, '|') ? strchr(g, '|') + 1 : NULL) {
+        if (!strncmp(g, answer, n) && (!g[n] || g[n] == '|')) {
+            return n != 0;
+        }
+    }
+    return 0;
+}
+
+// Whether argument `want` names check `name`: the name, or its start and `*`.
+static int names_check(const char *want, const char *name) {
+    size_t n = strlen(want);
+    return n && want[n - 1] == '*' ? !strncmp(want, name, n - 1) : !strcmp(want, name);
+}
 
 // --------------------------------------------------------------------- main
 
@@ -1673,7 +1995,21 @@ static int objects(void) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    int chosen[CHECK_COUNT] = {0};
+    for (int a = 1; a < argc; a++) {
+        int found = 0;
+        for (int i = 0; i < CHECK_COUNT; i++) {
+            int named = names_check(argv[a], CHECKS[i].name);
+            chosen[i] |= named;
+            found |= named;
+        }
+        if (!found) {
+            printf("no such check: %s\n", argv[a]);
+            return 3;
+        }
+    }
+    int all = argc < 2;
     HMODULE dll = LoadLibraryA(CLIENT_DLL);
     if (!dll) {
         printf("load: failed, error %lu\n", GetLastError());
@@ -1705,13 +2041,16 @@ int main(void) {
         return 2;
     }
 
-    int bad = objects();
+    int bad = all ? objects() : 0;
     fflush(stdout);
-    for (size_t i = 0; i < sizeof CHECKS / sizeof *CHECKS; i++) {
+    for (int i = 0; i < CHECK_COUNT; i++) {
+        if (!all && !chosen[i]) {
+            continue;
+        }
         const char *answer = CHECKS[i].run();
         printf("%s: %s\n", CHECKS[i].name, answer);
         fflush(stdout);
-        bad = bad ? bad : strcmp(answer, CHECKS[i].good) != 0;
+        bad = bad ? bad : !is_good(answer, CHECKS[i].good);
     }
 
     if (input) {
@@ -1720,6 +2059,8 @@ int main(void) {
     SLOT(client, 4, void (*)(void *, int, int))(client, pipe_handle, user_handle);
     SLOT(client, 1, uint8_t(*)(void *, int))(client, pipe_handle);
     SLOT(client, 22, uint8_t(*)(void *))(client);
-    printf("shutdown: done\n");
+    if (all) {
+        printf("shutdown: done\n");
+    }
     return bad;
 }

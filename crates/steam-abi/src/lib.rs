@@ -1442,10 +1442,19 @@ mod tests {
                     "SendDataOnSocket",
                 ],
             ),
+            // D1050.
+            ("STEAMINVENTORY_", &["TradeItems"]),
             ("Steam", &[]),
             ("STEAM", &[]),
         ] {
-            let known = ["SteamFriends", "SteamUser0", "STEAMUSERSTATS_", "SteamMatchMaking0", "SteamNetworking0"];
+            let known = [
+                "SteamFriends",
+                "SteamUser0",
+                "STEAMUSERSTATS_",
+                "SteamMatchMaking0",
+                "SteamNetworking0",
+                "STEAMINVENTORY_",
+            ];
             for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
                     continue;
@@ -1820,6 +1829,117 @@ mod tests {
             assert_eq!(c.same_layout(), windows == linux, "{name}");
         }
         assert_eq!(callback(3419), None, "in neither client's code");
+    }
+
+    /// D1050: ISteamInventory in two versions: every slot named and forwarded,
+    /// the four overloads at their Linux slots, what V003 changes, the arguments
+    /// that need their own width, and the callbacks' layouts.
+    #[test]
+    fn the_interfaces_of_d1050() {
+        const NAMES: [&str; 38] = [
+            "GetResultStatus",
+            "GetResultItems",
+            "GetResultItemProperty",
+            "GetResultTimestamp",
+            "CheckResultSteamID",
+            "DestroyResult",
+            "GetAllItems",
+            "GetItemsByID",
+            "SerializeResult",
+            "DeserializeResult",
+            "GenerateItems",
+            "GrantPromoItems",
+            "AddPromoItem",
+            "AddPromoItems",
+            "ConsumeItem",
+            "ExchangeItems",
+            "TransferItemQuantity",
+            "SendItemDropHeartbeat",
+            "TriggerItemDrop",
+            "TradeItems",
+            "LoadItemDefinitions",
+            "GetItemDefinitionIDs",
+            "GetItemDefinitionProperty",
+            "RequestEligiblePromoItemDefinitionsIDs",
+            "GetEligiblePromoItemDefinitionIDs",
+            "StartPurchase",
+            "RequestPrices",
+            "GetNumItemsWithPrices",
+            "GetItemsWithPrices",
+            "GetItemPrice",
+            "StartUpdateProperties",
+            "RemoveProperty",
+            "SetPropertyFloat",
+            "SetPropertyInt64",
+            "SetPropertyBool",
+            "SetPropertyString",
+            "SubmitUpdateProperties",
+            "InspectItem",
+        ];
+        const I: Arg = Arg::Int;
+        const P: Arg = Arg::Ptr;
+        const S: Arg = Arg::Str;
+        let of = |v: &str| {
+            let index = interface_index(v.as_bytes()).unwrap();
+            let i = interface(index).unwrap();
+            assert_eq!(i.methods.len(), usize::from(i.slots), "{v}: every slot named");
+            assert!(i.methods.iter().map(|m| m.name).eq(NAMES[..i.methods.len()].iter().copied()), "{v}");
+            for m in i.methods {
+                let linux = if matches!(m.slot, 32..=35) { 67 - m.slot } else { m.slot };
+                assert_eq!((m.conv, m.linux), (Conv::Forward, linux), "{v} {}", m.name);
+                assert_eq!(social(index, m.slot), m.name == "TradeItems", "{v} {}", m.name);
+            }
+            i.methods
+        };
+        let (two, three) = (of("STEAMINVENTORY_INTERFACE_V002"), of("STEAMINVENTORY_INTERFACE_V003"));
+        assert_eq!((two.len(), three.len()), (37, 38));
+        for (a, b) in two.iter().zip(three) {
+            assert!(a == b || matches!(a.slot, 28 | 29), "{}", a.name);
+        }
+        // A second price beside the first.
+        assert_eq!((two[28].args, three[28].args), (&[P, P, I][..], &[P, P, P, I][..]));
+        assert_eq!((two[29].args, three[29].args), (&[I, P][..], &[I, P, P][..]));
+
+        for (slot, ret, args) in [
+            (0, Ret::I32, &[I][..]),
+            (3, Ret::U32, &[I]),
+            (5, Ret::Void, &[I]),
+            (6, Ret::Bool, &[P]),
+            (9, Ret::Bool, &[P, P, I, Arg::Bool]),
+            (10, Ret::Bool, &[P, P, P, I]),
+            (14, Ret::Bool, &[P, I, I]),
+            (15, Ret::Bool, &[P, P, P, I, P, P, I]),
+            (16, Ret::Bool, &[P, I, I, I]),
+            (17, Ret::Void, &[]),
+            (19, Ret::Bool, &[P, I, P, P, I, P, P, I]),
+            (25, Ret::U64, &[P, P, I]),
+            (26, Ret::U64, &[]),
+            (27, Ret::U32, &[]),
+            (30, Ret::U64, &[]),
+            (31, Ret::Bool, &[I, I, S]),
+            (32, Ret::Bool, &[I, I, S, Arg::F32]),
+            (33, Ret::Bool, &[I, I, S, I]),
+            (34, Ret::Bool, &[I, I, S, Arg::Bool]),
+            (35, Ret::Bool, &[I, I, S, S]),
+            (36, Ret::Bool, &[I, P]),
+            (37, Ret::Bool, &[P, S]),
+        ] {
+            assert_eq!((three[slot].ret, three[slot].args), (ret, args), "{}", three[slot].name);
+        }
+
+        for (id, name, windows, linux) in [
+            (4700, "SteamInventoryResultReady_t", 8, 8),
+            (4701, "SteamInventoryFullUpdate_t", 4, 4),
+            (4702, "SteamInventoryDefinitionUpdate_t", 1, 1),
+            (4703, "SteamInventoryEligiblePromoItemDefIDs_t", 20, 20),
+            (4704, "SteamInventoryStartPurchaseResult_t", 24, 20),
+            (4705, "SteamInventoryRequestPricesResult_t", 8, 8),
+        ] {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+            assert_eq!(c.same_layout(), windows == linux, "{name}");
+        }
+        assert_eq!((callback(4699), callback(4706)), (None, None), "in neither client's code");
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

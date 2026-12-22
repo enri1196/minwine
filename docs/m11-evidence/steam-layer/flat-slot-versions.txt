@@ -371,6 +371,10 @@ except nier SteamClient017 24 GetISteamUnifiedMessages no flat export; interface
 except nier SteamClient017 31 Set_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except nier SteamClient017 32 Remove_SteamAPI_CPostAPIResultInProcess no flat export; interfaces.txt says where the slot is from
 except nier SteamClient017 33 Set_SteamAPI_CCheckCallbackRegisteredInProcess no flat export; interfaces.txt says where the slot is from
+except nier STEAMINVENTORY_INTERFACE_V002 32 SetPropertyFloat an overload: the flat name here is SetProperty2
+except nier STEAMINVENTORY_INTERFACE_V002 33 SetPropertyInt64 an overload: the flat name here is SetProperty1
+except nier STEAMINVENTORY_INTERFACE_V002 34 SetPropertyBool an overload: the flat name here is SetProperty0
+except nier STEAMINVENTORY_INTERFACE_V002 35 SetPropertyString an overload: the flat name here is SetProperty
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 1 GetStatFloat an overload: the flat name here is GetStat0
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 2 GetStatInt32 an overload: the flat name here is GetStat
 except nier STEAMUSERSTATS_INTERFACE_VERSION011 3 SetStatFloat an overload: the flat name here is SetStat0
@@ -436,3 +440,4 @@ overloads STEAMUSERSTATS_INTERFACE_VERSION013 no Linux library of its SDK is her
 overloads STEAMUGC_INTERFACE_VERSION015 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUGC_INTERFACE_VERSION020, and both clients' vtables in every version (D1049)
 overloads STEAMUGC_INTERFACE_VERSION016 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUGC_INTERFACE_VERSION020, and both clients' vtables in every version (D1049)
 overloads STEAMUGC_INTERFACE_VERSION021 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUGC_INTERFACE_VERSION020, and both clients' vtables in every version (D1049)
+overloads STEAMINVENTORY_INTERFACE_V002 no Linux library of its SDK is here; sts2-linux shows the same four reversed in STEAMINVENTORY_INTERFACE_V003, and both clients' vtables in both versions (D1050)

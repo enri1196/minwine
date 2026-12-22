@@ -1324,6 +1324,43 @@ pub static INTERFACES: &[Interface] = &[
     Interface { version: "STEAMHTMLSURFACE_INTERFACE_VERSION_004", slots: 36, methods: &[
     ] },
     Interface { version: "STEAMINVENTORY_INTERFACE_V002", slots: 37, methods: &[
+        Method { slot: 0, linux: 0, name: "GetResultStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "GetResultItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 2, linux: 2, name: "GetResultItemProperty", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 3, linux: 3, name: "GetResultTimestamp", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "CheckResultSteamID", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 5, linux: 5, name: "DestroyResult", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 6, linux: 6, name: "GetAllItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 7, linux: 7, name: "GetItemsByID", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 8, linux: 8, name: "SerializeResult", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 9, linux: 9, name: "DeserializeResult", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Bool] },
+        Method { slot: 10, linux: 10, name: "GenerateItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 11, linux: 11, name: "GrantPromoItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 12, linux: 12, name: "AddPromoItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 13, linux: 13, name: "AddPromoItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 14, linux: 14, name: "ConsumeItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int] },
+        Method { slot: 15, linux: 15, name: "ExchangeItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 16, linux: 16, name: "TransferItemQuantity", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::Int] },
+        Method { slot: 17, linux: 17, name: "SendItemDropHeartbeat", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 18, linux: 18, name: "TriggerItemDrop", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 19, linux: 19, name: "TradeItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 20, linux: 20, name: "LoadItemDefinitions", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 21, linux: 21, name: "GetItemDefinitionIDs", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr] },
+        Method { slot: 22, linux: 22, name: "GetItemDefinitionProperty", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 23, linux: 23, name: "RequestEligiblePromoItemDefinitionsIDs", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 24, linux: 24, name: "GetEligiblePromoItemDefinitionIDs", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 25, linux: 25, name: "StartPurchase", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 26, linux: 26, name: "RequestPrices", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 27, linux: 27, name: "GetNumItemsWithPrices", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 28, linux: 28, name: "GetItemsWithPrices", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 29, linux: 29, name: "GetItemPrice", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 30, linux: 30, name: "StartUpdateProperties", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 31, linux: 31, name: "RemoveProperty", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str] },
+        Method { slot: 32, linux: 35, name: "SetPropertyFloat", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::F32] },
+        Method { slot: 33, linux: 34, name: "SetPropertyInt64", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Int] },
+        Method { slot: 34, linux: 33, name: "SetPropertyBool", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Bool] },
+        Method { slot: 35, linux: 32, name: "SetPropertyString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Str] },
+        Method { slot: 36, linux: 36, name: "SubmitUpdateProperties", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
     ] },
     Interface { version: "STEAMVIDEO_INTERFACE_V002", slots: 4, methods: &[
         Method { slot: 0, linux: 0, name: "GetVideoURL", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
@@ -2100,6 +2137,46 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 97, linux: 97, name: "GetNumDownloadedItems", conv: Conv::Forward, ret: Ret::U32, args: &[] },
         Method { slot: 98, linux: 98, name: "GetDownloadedItems", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int] },
     ] },
+    Interface { version: "STEAMINVENTORY_INTERFACE_V003", slots: 38, methods: &[
+        Method { slot: 0, linux: 0, name: "GetResultStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "GetResultItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 2, linux: 2, name: "GetResultItemProperty", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 3, linux: 3, name: "GetResultTimestamp", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "CheckResultSteamID", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 5, linux: 5, name: "DestroyResult", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int] },
+        Method { slot: 6, linux: 6, name: "GetAllItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 7, linux: 7, name: "GetItemsByID", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 8, linux: 8, name: "SerializeResult", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 9, linux: 9, name: "DeserializeResult", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Bool] },
+        Method { slot: 10, linux: 10, name: "GenerateItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 11, linux: 11, name: "GrantPromoItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 12, linux: 12, name: "AddPromoItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 13, linux: 13, name: "AddPromoItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 14, linux: 14, name: "ConsumeItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int] },
+        Method { slot: 15, linux: 15, name: "ExchangeItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 16, linux: 16, name: "TransferItemQuantity", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::Int] },
+        Method { slot: 17, linux: 17, name: "SendItemDropHeartbeat", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 18, linux: 18, name: "TriggerItemDrop", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 19, linux: 19, name: "TradeItems", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 20, linux: 20, name: "LoadItemDefinitions", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 21, linux: 21, name: "GetItemDefinitionIDs", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr] },
+        Method { slot: 22, linux: 22, name: "GetItemDefinitionProperty", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Str, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 23, linux: 23, name: "RequestEligiblePromoItemDefinitionsIDs", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 24, linux: 24, name: "GetEligiblePromoItemDefinitionIDs", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 25, linux: 25, name: "StartPurchase", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 26, linux: 26, name: "RequestPrices", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 27, linux: 27, name: "GetNumItemsWithPrices", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 28, linux: 28, name: "GetItemsWithPrices", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 29, linux: 29, name: "GetItemPrice", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 30, linux: 30, name: "StartUpdateProperties", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 31, linux: 31, name: "RemoveProperty", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str] },
+        Method { slot: 32, linux: 35, name: "SetPropertyFloat", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::F32] },
+        Method { slot: 33, linux: 34, name: "SetPropertyInt64", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Int] },
+        Method { slot: 34, linux: 33, name: "SetPropertyBool", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Bool] },
+        Method { slot: 35, linux: 32, name: "SetPropertyString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Str, Arg::Str] },
+        Method { slot: 36, linux: 36, name: "SubmitUpdateProperties", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 37, linux: 37, name: "InspectItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
+    ] },
 ];
 
 pub static SOCIAL: &[(u16, u16)] = &[
@@ -2169,6 +2246,7 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (26, 9), // SteamNetworking005::CreateP2PConnectionSocket
     (26, 10), // SteamNetworking005::CreateConnectionSocket
     (26, 13), // SteamNetworking005::SendDataOnSocket
+    (35, 19), // STEAMINVENTORY_INTERFACE_V002::TradeItems
     (42, 31), // SteamFriends018::SetPlayedWith
     (42, 32), // SteamFriends018::ActivateGameOverlayInviteDialog
     (42, 41), // SteamFriends018::SetRichPresence
@@ -2185,6 +2263,7 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (43, 21), // STEAMUSERSTATS_INTERFACE_VERSION013::FindOrCreateLeaderboard
     (43, 30), // STEAMUSERSTATS_INTERFACE_VERSION013::UploadLeaderboardScore
     (43, 31), // STEAMUSERSTATS_INTERFACE_VERSION013::AttachLeaderboardUGC
+    (54, 19), // STEAMINVENTORY_INTERFACE_V003::TradeItems
 ];
 
 pub static STRUCTS: &[Layout] = &[
@@ -2908,6 +2987,30 @@ pub static CALLBACKS: &[Callback] = &[
         Field { windows: 8, linux: 8, size: 256, role: Role::Plain },
     ] } },
     Callback { id: 4624, layout: Layout { name: "GetOPFSettingsResult_t", windows_size: 8, linux_size: 8, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 4700, layout: Layout { name: "SteamInventoryResultReady_t", windows_size: 8, linux_size: 8, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 4701, layout: Layout { name: "SteamInventoryFullUpdate_t", windows_size: 4, linux_size: 4, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 4702, layout: Layout { name: "SteamInventoryDefinitionUpdate_t", windows_size: 1, linux_size: 1, fields: &[
+    ] } },
+    Callback { id: 4703, layout: Layout { name: "SteamInventoryEligiblePromoItemDefIDs_t", windows_size: 20, linux_size: 20, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 8, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 4, role: Role::Plain },
+        Field { windows: 16, linux: 16, size: 1, role: Role::Plain },
+    ] } },
+    Callback { id: 4704, layout: Layout { name: "SteamInventoryStartPurchaseResult_t", windows_size: 24, linux_size: 20, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 4, size: 8, role: Role::Plain },
+        Field { windows: 16, linux: 12, size: 8, role: Role::Plain },
+    ] } },
+    Callback { id: 4705, layout: Layout { name: "SteamInventoryRequestPricesResult_t", windows_size: 8, linux_size: 8, fields: &[
         Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
         Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
     ] } },

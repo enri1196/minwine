@@ -1211,6 +1211,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   playtime. Publishing and deleting items, votes, favourites and dependencies are
   refused until the user allows them for a game. A game built with an older Steam
   SDK gets each call result in its own size (M11, D1049).
+- The Steam bridge carries ISteamInventory V002 and V003: a game reads, grants, uses
+  up, exchanges and trades the user's Steam items and starts purchases as on Windows
+  (M11, D1050).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
