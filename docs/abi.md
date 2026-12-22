@@ -2035,7 +2035,10 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY7`, layout version 7 since D655: a member slot is 40 bytes, its
+  (`MWFAMLY8`, layout version 8 since D1067: header words 160 to 184 hold
+  the marks of the member, object, waiter, association, name, window and
+  posted-record tables, the end of the part in use, where every walk of the
+  table stops; since D655 a member slot is 40 bytes, its
   words 28 and 32 the descriptor numbers + 1 of the member's console record
   and terminal, 0 for none, which `AttachConsole` opens again through
   `/proc/<host pid>/fd/<n>`), joined by every root process at startup

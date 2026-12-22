@@ -35,13 +35,13 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY7`: the arena with the window table (D538), the members' image
-/// paths (D543), inbox lists (D548), inbox doorbells (D600) and the
-/// members' console descriptors (D655).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY7");
+/// `MWFAMLY8`: the arena with the window table (D538), the members' image
+/// paths (D543), inbox lists (D548), inbox doorbells (D600), the members'
+/// console descriptors (D655) and the tables' marks (D1067).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY8");
 /// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
-/// D543, 5 since D548, 6 since D600, 7 since D655).
-pub const VERSION: u32 = 7;
+/// D543, 5 since D548, 6 since D600, 7 since D655, 8 since D1067).
+pub const VERSION: u32 = 8;
 /// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -98,7 +98,14 @@ nt_types::abi_struct! {
         post_seq: u64 = 144,
         images: u32 = 152,
         free_post: u32 = 156,
-        _r1: [u8; 3936] = 160,
+        members_mark: u32 = 160,
+        objects_mark: u32 = 164,
+        waiters_mark: u32 = 168,
+        assocs_mark: u32 = 172,
+        names_mark: u32 = 176,
+        windows_mark: u32 = 180,
+        posts_mark: u32 = 184,
+        _r1: [u8; 3908] = 188,
     }
 }
 
@@ -548,6 +555,51 @@ const IM_UNITS: usize = offset_of!(ImageEntry, units);
 
 pub const SIZE: usize = size_of::<Arena>();
 
+/// A table with a mark in the header (D1067): no entry at or past the mark is
+/// in use, so a walk of the table stops there and does not touch the rest.
+/// The mark is raised before an entry past it is taken and lowered by the
+/// sweep, both under the arena lock.
+#[derive(Clone, Copy)]
+struct Table {
+    mark: usize,
+    cap: usize,
+    /// The table's place and entry size, and the state word of an entry.
+    base: usize,
+    entry: usize,
+    state: usize,
+}
+
+const T_MEMBERS: Table = Table {
+    mark: offset_of!(Header, members_mark),
+    cap: MEMBER_CAP,
+    base: MEMBERS,
+    entry: MEMBER_SIZE,
+    state: M_STATE,
+};
+const T_OBJECTS: Table =
+    Table { mark: offset_of!(Header, objects_mark), cap: OBJECT_CAP, base: OBJECTS, entry: OBJECT_SIZE, state: O_KIND };
+const T_WAITERS: Table = Table {
+    mark: offset_of!(Header, waiters_mark),
+    cap: WAITER_CAP,
+    base: WAITERS,
+    entry: WAITER_SIZE,
+    state: W_STATE,
+};
+const T_ASSOCS: Table =
+    Table { mark: offset_of!(Header, assocs_mark), cap: ASSOC_CAP, base: ASSOCS, entry: ASSOC_SIZE, state: A_STATE };
+const T_NAMES: Table =
+    Table { mark: offset_of!(Header, names_mark), cap: NAME_CAP, base: NAMES, entry: NAME_SIZE, state: N_STATE };
+const T_WINDOWS: Table = Table {
+    mark: offset_of!(Header, windows_mark),
+    cap: WINDOW_CAP,
+    base: WINDOWS,
+    entry: WINDOW_SIZE,
+    state: WN_STATE,
+};
+const T_POSTS: Table =
+    Table { mark: offset_of!(Header, posts_mark), cap: POST_CAP, base: POSTS, entry: POST_SIZE, state: PR_STATE };
+const TABLES: [Table; 7] = [T_MEMBERS, T_OBJECTS, T_WAITERS, T_ASSOCS, T_NAMES, T_WINDOWS, T_POSTS];
+
 /// What a member's inbox holds (D539, D540).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Incoming {
@@ -896,6 +948,7 @@ impl Family {
         };
         f.take_liveness(0)?;
         let m = f.member_off(0);
+        f.raise(T_MEMBERS, 0);
         f.map.u32_at(m + M_PID).store(pid, Ordering::Relaxed);
         f.map.u32_at(m + M_HOST_PID).store(sys::shm::host_pid(), Ordering::Relaxed);
         f.map.u32_at(m + M_PARENT).store(NO_MEMBER, Ordering::Relaxed);
@@ -978,6 +1031,7 @@ impl Family {
             }
             f.w64(H_NEXT_ID).store(next + 8, Ordering::Relaxed);
             let m = f.member_off(i);
+            f.raise(T_MEMBERS, i as usize);
             f.put(m + M_PID, next as u32);
             f.put(m + M_HOST_PID, sys::shm::host_pid());
             f.put(m + M_PARENT, NO_MEMBER);
@@ -1096,6 +1150,36 @@ impl Family {
         self.w32(off).store(v, Ordering::Relaxed)
     }
 
+    /// How many entries of `t` a walk looks at (D1067): the mark, never past
+    /// the table whatever a damaged region says (D537).
+    fn used(&self, t: Table) -> usize {
+        (self.w32(t.mark).load(Ordering::SeqCst) as usize).min(t.cap)
+    }
+
+    /// Entry `i` of `t` is about to be taken (D1067), under the arena lock.
+    /// `SeqCst`, because [`release_removers`](Self::release_removers) reads
+    /// the waiters' mark without the lock: a call that misses the raise
+    /// comes before the remover's own look at the port.
+    fn raise(&self, t: Table, i: usize) {
+        if self.get(t.mark) as usize <= i {
+            self.w32(t.mark).store(i as u32 + 1, Ordering::SeqCst);
+        }
+    }
+
+    /// Lower every mark past the free entries at its table's end (D1067).
+    fn lower_marks(&self, _g: &Guard<'_>) {
+        for t in TABLES {
+            let was = self.used(t);
+            let mut n = was;
+            while n > 0 && self.get(t.base + (n - 1) * t.entry + t.state) == FREE {
+                n -= 1;
+            }
+            if n != was {
+                self.w32(t.mark).store(n as u32, Ordering::SeqCst);
+            }
+        }
+    }
+
     /// Take the arena lock. If its last owner died holding it, the lock is
     /// made consistent and every dead member is reaped before this returns.
     pub fn lock(&self) -> Guard<'_> {
@@ -1146,6 +1230,7 @@ impl Family {
         }
         self.reserved.lock().unwrap_or_else(|p| p.into_inner()).insert(i);
         let m = self.member_off(i);
+        self.raise(T_MEMBERS, i as usize);
         self.put(m + M_PID, pid);
         self.put(m + M_HOST_PID, 0);
         self.put(m + M_PARENT, self.member);
@@ -1232,7 +1317,7 @@ impl Family {
     /// member.
     pub fn image_path_of_pid(&self, pid: u32) -> Result<Option<Vec<u16>>, NtStatus> {
         let _g = self.lock();
-        let i = (0..MEMBER_CAP as u32)
+        let i = (0..self.used(T_MEMBERS) as u32)
             .find(|&i| self.get(self.member_off(i) + M_STATE) != FREE && self.get(self.member_off(i) + M_PID) == pid)
             .ok_or(NtStatus::INVALID_PARAMETER)?;
         let o = self.image_off(i);
@@ -1256,7 +1341,7 @@ impl Family {
     /// The member with Windows process id `pid`, if one is in the table.
     pub fn member_of_pid(&self, pid: u32) -> Option<u32> {
         let _g = self.lock();
-        (0..MEMBER_CAP as u32)
+        (0..self.used(T_MEMBERS) as u32)
             .find(|&i| self.get(self.member_off(i) + M_STATE) != FREE && self.get(self.member_off(i) + M_PID) == pid)
     }
 
@@ -1265,7 +1350,7 @@ impl Family {
     /// parent's Windows process id (0 for the root).
     pub fn live_member_of_pid(&self, pid: u32) -> Option<MemberRef> {
         let _g = self.lock();
-        let i = (0..MEMBER_CAP as u32).find(|&i| {
+        let i = (0..self.used(T_MEMBERS) as u32).find(|&i| {
             let m = self.member_off(i);
             i != self.member && self.get(m + M_STATE) == LIVE && self.get(m + M_PID) == pid
         })?;
@@ -1311,7 +1396,7 @@ impl Family {
     /// `Err(STATUS_INVALID_PARAMETER)` for no such member.
     pub fn console_of_pid(&self, pid: u32) -> Result<Option<(u32, u32, Option<u32>)>, NtStatus> {
         let _g = self.lock();
-        let i = (0..MEMBER_CAP as u32)
+        let i = (0..self.used(T_MEMBERS) as u32)
             .find(|&i| {
                 let m = self.member_off(i);
                 self.get(m + M_STATE) == LIVE && self.get(m + M_PID) == pid
@@ -1347,7 +1432,7 @@ impl Family {
     pub fn live_members(&self) -> Vec<(u32, u32, Vec<u16>)> {
         let _g = self.lock();
         let mut out = Vec::new();
-        for i in 0..MEMBER_CAP as u32 {
+        for i in 0..self.used(T_MEMBERS) as u32 {
             let m = self.member_off(i);
             if self.get(m + M_STATE) != LIVE {
                 continue;
@@ -1400,6 +1485,7 @@ impl Family {
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let o = WINDOWS + slot * WINDOW_SIZE;
         let generation = self.get(o + WN_GEN).max(1);
+        self.raise(T_WINDOWS, slot);
         let pid = self.get(self.member_off(self.member) + M_PID);
         self.put(o + WN_GEN, generation);
         self.put(o + WN_MEMBER, self.member);
@@ -1573,7 +1659,7 @@ impl Family {
     /// (D538): what `FindWindow` and `EnumWindows` add to this process's.
     pub fn foreign_top_level(&self) -> Vec<ForeignWindow> {
         let _g = self.lock();
-        (0..WINDOW_CAP)
+        (0..self.used(T_WINDOWS))
             .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
             .filter_map(|w| self.foreign_at(w))
             .filter(|f| f.top_level)
@@ -1585,7 +1671,7 @@ impl Family {
     /// process's.
     pub fn foreign_message_only(&self) -> Vec<ForeignWindow> {
         let _g = self.lock();
-        (0..WINDOW_CAP)
+        (0..self.used(T_WINDOWS))
             .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
             .filter_map(|w| self.foreign_at(w))
             .filter(|f| f.message_only)
@@ -1762,6 +1848,7 @@ impl Family {
             return None;
         }
         let r = first as usize - 1;
+        self.raise(T_POSTS, r);
         self.put(H_FREE_POST, self.get(POSTS + r * POST_SIZE + PR_NEXT));
         self.put(POSTS + r * POST_SIZE + PR_NEXT, 0);
         Some(r)
@@ -2046,23 +2133,28 @@ impl Family {
     fn reap_dead(&self, g: &Guard<'_>) {
         self.w64(H_LAST_SWEEP).store(sys::shm::monotonic_ns(), Ordering::Relaxed);
         self.w64(H_SWEEPS).fetch_add(1, Ordering::Relaxed);
-        for i in 0..MEMBER_CAP as u32 {
+        let mut reaped = false;
+        for i in 0..self.used(T_MEMBERS) as u32 {
             if self.get(self.member_off(i) + M_STATE) != FREE && !self.alive(i) {
                 self.reap(g, i);
+                reaped = true;
             }
+        }
+        if reaped {
+            self.lower_marks(g);
         }
     }
 
     /// Member `i` is gone: abandon its mutexes, drop its references and
     /// waiter slots, free its slot.
     fn reap(&self, g: &Guard<'_>, i: u32) {
-        for w in 0..WAITER_CAP as u32 {
+        for w in 0..self.used(T_WAITERS) as u32 {
             let off = self.waiter_off(w);
             if self.get(off + W_STATE) != FREE && self.get(off + W_MEMBER) == i {
                 self.free_waiter_slot(g, w);
             }
         }
-        for slot in 0..OBJECT_CAP as u32 {
+        for slot in 0..self.used(T_OBJECTS) as u32 {
             let o = self.obj_off(slot);
             if self.get(o + O_KIND) == 0 {
                 continue;
@@ -2089,7 +2181,7 @@ impl Family {
             self.drop_ref(g, slot, i);
         }
         // Its threads no longer count as active on any port.
-        for e in 0..ASSOC_CAP {
+        for e in 0..self.used(T_ASSOCS) {
             let a = ASSOCS + e * ASSOC_SIZE;
             if self.get(a + A_STATE) != FREE && self.get(a + A_MEMBER) == i {
                 let n = self.w32(a + A_COUNT).swap(0, Ordering::SeqCst);
@@ -2113,7 +2205,7 @@ impl Family {
         self.put(ib + IB_STATE, FREE);
         self.put(ib + IB_HEAD, 0);
         self.put(ib + IB_TAIL, 0);
-        for r in 0..POST_CAP {
+        for r in 0..self.used(T_POSTS) {
             let o = POSTS + r * POST_SIZE;
             let state = self.get(o + PR_STATE);
             if matches!(state, LIVE | TAKEN | WITHDRAWN) && self.get(o + PR_MEMBER) == i {
@@ -2126,7 +2218,7 @@ impl Family {
             }
         }
         // Its windows go (D538).
-        for w in 0..WINDOW_CAP {
+        for w in 0..self.used(T_WINDOWS) {
             let o = WINDOWS + w * WINDOW_SIZE;
             if self.get(o + WN_STATE) == LIVE && self.get(o + WN_MEMBER) == i {
                 self.free_window_at(o);
@@ -2146,6 +2238,7 @@ impl Family {
             .find(|&s| self.get(self.obj_off(s) + O_KIND) == 0)
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let o = self.obj_off(slot);
+        self.raise(T_OBJECTS, slot as usize);
         for w in 0..BITMAP_WORDS {
             for base in [O_REFS, O_WAITERS, O_HANDLES] {
                 self.w64(o + base + 8 * w).store(0, Ordering::Relaxed);
@@ -2267,7 +2360,7 @@ impl Family {
     /// Abandon every family mutex thread `tid` owns (its exit, D272).
     pub fn abandon_owner(&self, tid: u32) {
         let g = self.lock();
-        for slot in 0..OBJECT_CAP as u32 {
+        for slot in 0..self.used(T_OBJECTS) as u32 {
             let o = self.obj_off(slot);
             if self.get(o + O_KIND) == ObjKind::Mutex as u32 && self.get(o + O_A) == tid {
                 self.put(o + O_A, 0);
@@ -2320,7 +2413,7 @@ impl Family {
         if self.bit_clear(o + O_REFS, member) && self.get(o + O_KIND) != 0 {
             if self.get(o + O_KIND) == ObjKind::Port as u32 {
                 self.discard_packets(g, slot);
-                for e in 0..ASSOC_CAP {
+                for e in 0..self.used(T_ASSOCS) {
                     let a = ASSOCS + e * ASSOC_SIZE;
                     if self.get(a + A_STATE) != FREE && self.get(a + A_PORT) == slot {
                         self.put(a + A_STATE, FREE);
@@ -2404,6 +2497,7 @@ impl Family {
     pub fn register_waiter(&self, _g: &Guard<'_>, tid: u32) -> Option<u32> {
         let w = (0..WAITER_CAP as u32).find(|&w| self.get(self.waiter_off(w) + W_STATE) == FREE)?;
         let off = self.waiter_off(w);
+        self.raise(T_WAITERS, w as usize);
         self.put(off + W_MEMBER, self.member);
         self.put(off + W_TID, tid);
         self.w32(off + W_PORT).store(0, Ordering::SeqCst);
@@ -2435,7 +2529,7 @@ impl Family {
     /// A dead member's waiter slot: its objects are unknown, so every
     /// object forgets it.
     fn free_waiter_slot(&self, _g: &Guard<'_>, w: u32) {
-        for slot in 0..OBJECT_CAP as u32 {
+        for slot in 0..self.used(T_OBJECTS) as u32 {
             self.unwatch(slot, w);
         }
         self.w32(self.waiter_off(w) + W_PORT).store(0, Ordering::SeqCst);
@@ -2654,7 +2748,7 @@ impl Family {
     pub fn assoc_entry(&self, _g: &Guard<'_>, id: ObjId) -> Result<u32, SyncError> {
         self.valid(id).ok_or(SyncError::Invalid)?;
         let mut free = None;
-        for e in 0..ASSOC_CAP {
+        for e in 0..self.used(T_ASSOCS) {
             let a = ASSOCS + e * ASSOC_SIZE;
             if self.get(a + A_STATE) == FREE {
                 free = free.or(Some(e));
@@ -2662,7 +2756,10 @@ impl Family {
                 return Ok(e as u32);
             }
         }
-        let e = free.ok_or(SyncError::Resources)?;
+        // None in the part that was ever used: the first one past it.
+        let next = || Some(self.used(T_ASSOCS)).filter(|&e| e < ASSOC_CAP);
+        let e = free.or_else(next).ok_or(SyncError::Resources)?;
+        self.raise(T_ASSOCS, e);
         let a = ASSOCS + e * ASSOC_SIZE;
         self.put(a + A_PORT, id.slot);
         self.put(a + A_MEMBER, self.member);
@@ -2716,7 +2813,7 @@ impl Family {
             return;
         }
         let mut best: Option<(u32, u32)> = None;
-        for w in 0..WAITER_CAP as u32 {
+        for w in 0..self.used(T_WAITERS) as u32 {
             let off = self.waiter_off(w);
             if self.w32(off + W_PORT).load(Ordering::SeqCst) == slot + 1 && self.get(off + W_STATE) != FREE {
                 let seq = self.w32(off + W_SEQ).load(Ordering::SeqCst);
@@ -2765,7 +2862,7 @@ impl Family {
             self.put(o + O_C, 1);
             self.discard_packets(g, slot);
             self.poke_object(g, slot);
-            for w in 0..WAITER_CAP as u32 {
+            for w in 0..self.used(T_WAITERS) as u32 {
                 let off = self.waiter_off(w);
                 if self.get(off + W_STATE) != FREE && self.w32(off + W_PORT).load(Ordering::SeqCst) == slot + 1 {
                     self.poke(w);
@@ -2789,7 +2886,7 @@ impl Family {
             return None;
         }
         let hash = name_hash(name);
-        for n in 0..NAME_CAP as u32 {
+        for n in 0..self.used(T_NAMES) as u32 {
             let off = self.name_off(n);
             if self.get(off + N_STATE) == FREE
                 || self.get(off + N_HASH) != hash
@@ -2832,6 +2929,7 @@ impl Family {
             .find(|&n| self.get(self.name_off(n) + N_STATE) == FREE)
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let off = self.name_off(n);
+        self.raise(T_NAMES, n as usize);
         for (i, pair) in name.chunks(2).enumerate() {
             let w = pair[0] as u32 | (pair.get(1).copied().unwrap_or(0) as u32) << 16;
             self.put(off + N_UNITS + 4 * i, w);

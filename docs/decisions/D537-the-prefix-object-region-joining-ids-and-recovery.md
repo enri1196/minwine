@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M10
-- **Amended by:** D538
+- **Amended by:** D538, D1067
 - **Superseded by:** —
 
 **Decision.** D532's prefix region is built as follows:

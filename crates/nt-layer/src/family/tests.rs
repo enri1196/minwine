@@ -567,3 +567,52 @@ fn members_image_paths_are_read_by_process_id() {
     assert_eq!(f.image_path_of_pid(40).unwrap().map(|p| p.len()), Some(IMAGE_UNITS));
     assert_eq!(f.image_path_of_pid(41), Err(NtStatus::INVALID_PARAMETER), "no such member");
 }
+
+/// The tables' marks (D1067): raised with the highest entry taken, lowered by
+/// the sweep that reaps a member, and never past the table.
+#[test]
+fn a_table_is_walked_only_up_to_its_highest_entry() {
+    let f = Family::create(8, 12).unwrap();
+    assert_eq!((f.used(T_MEMBERS), f.used(T_OBJECTS), f.used(T_WINDOWS)), (1, 0, 0));
+    let child = f.reserve_member(16).unwrap();
+    let g = f.lock();
+    let mine = f.create_object(&g, event(false)).unwrap();
+    let theirs: Vec<ObjId> = (0..3)
+        .map(|_| {
+            let id = f.create_object(&g, event(false)).unwrap();
+            assert!(f.add_ref(&g, id, child));
+            id
+        })
+        .collect();
+    let name: Vec<u16> = r"\BaseNamedObjects\Theirs".encode_utf16().collect();
+    f.insert_name(&g, &name, theirs[2]).unwrap();
+    let port = f.create_object(&g, ObjState::Port { concurrency: 1, closed: false }).unwrap();
+    assert_eq!(f.assoc_entry(&g, port), Ok(0));
+    assert_eq!(f.assoc_entry(&g, port), Ok(0), "found again below the mark");
+    let w = f.register_waiter(&g, 12).unwrap();
+    drop(g);
+    let (slot, _) = f.alloc_window(12).unwrap();
+    assert_eq!(f.used(T_WINDOWS), slot as usize + 1);
+    assert_eq!((f.used(T_MEMBERS), f.used(T_OBJECTS), f.used(T_NAMES)), (2, 5, 1));
+    assert_eq!((f.used(T_ASSOCS), f.used(T_WAITERS)), (1, 1));
+    // The child dies, and its objects are its alone.
+    for &id in &theirs {
+        f.release(id);
+    }
+    f.release(port);
+    assert_eq!(f.objects_in_use(), 4, "the child still holds three");
+    assert_eq!(f.used(T_OBJECTS), 5, "a release lowers nothing");
+    f.release_reservation(child);
+    f.sweep();
+    assert_eq!(f.objects_in_use(), 1);
+    assert_eq!((f.used(T_MEMBERS), f.used(T_OBJECTS), f.used(T_NAMES)), (1, 1, 0));
+    assert_eq!((f.used(T_ASSOCS), f.used(T_WAITERS), f.used(T_WINDOWS)), (0, 1, slot as usize + 1));
+    let g = f.lock();
+    assert!(f.valid(mine).is_some());
+    f.unregister_waiter(&g, w, &[]);
+    // A damaged mark never takes a walk past the table (D537).
+    f.put(T_OBJECTS.mark, u32::MAX);
+    assert_eq!(f.used(T_OBJECTS), OBJECT_CAP);
+    let next = f.create_object(&g, event(false)).unwrap();
+    assert_eq!(next.slot, mine.slot + 1);
+}

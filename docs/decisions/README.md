@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1026 entries: 1013 active, 13 superseded.
+1027 entries: 1014 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -296,7 +296,7 @@ is in `claude.md`, section "Decisions".
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
 | D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274, D275, D276, D282, D328 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
-| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276, D532, D537 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
+| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276, D532, D537, D1067 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
 | D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | D276, D284, D532, D537 | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
 | D274 | M9 Task 13: bootstrap details settled in implementation (amends D271) | active | M9 | — | — | [D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md](D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md) |
 | D275 | M9 Task 13: native evidence: inheritable completion ports and waitable timers reach the child (amends D271) | active | M9 | D276 | — | [D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md](D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md) |
@@ -550,7 +550,7 @@ is in `claude.md`, section "Decisions".
 | D534 | OpenProcess for every family member, and member exit codes | active | M9 | D535 | — | [D534-openprocess-for-every-family-member-and-member-exit-codes.md](D534-openprocess-for-every-family-member-and-member-exit-codes.md) |
 | D535 | Family sections as arena objects, and the arena version in D532 and D534 | active | M9 | — | — | [D535-family-sections-as-arena-objects-and-the-arena-version-in-d532-and-d534.md](D535-family-sections-as-arena-objects-and-the-arena-version-in-d532-and-d534.md) |
 | D536 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D536-win32-named-object-names-are-case-sensitive.md](D536-win32-named-object-names-are-case-sensitive.md) |
-| D537 | The prefix object region: joining, ids and recovery | active | M10 | D538 | — | [D537-the-prefix-object-region-joining-ids-and-recovery.md](D537-the-prefix-object-region-joining-ids-and-recovery.md) |
+| D537 | The prefix object region: joining, ids and recovery | active | M10 | D538, D1067 | — | [D537-the-prefix-object-region-joining-ids-and-recovery.md](D537-the-prefix-object-region-joining-ids-and-recovery.md) |
 | D538 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | D539, D540, D543 | — | [D538-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D538-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
 | D539 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | D540, D548, D600 | — | [D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
 | D540 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D541, D548, D600 | — | [D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
@@ -1051,5 +1051,6 @@ is in `claude.md`, section "Decisions".
 | D1064 | minwine's own DLLs are mapped from their files | active | M11 | — | — | [D1064-minwines-own-dlls-are-mapped-from-their-files.md](D1064-minwines-own-dlls-are-mapped-from-their-files.md) |
 | D1065 | A module's export names lie in one text | active | M11 | — | — | [D1065-a-modules-export-names-lie-in-one-text.md](D1065-a-modules-export-names-lie-in-one-text.md) |
 | D1066 | The system default activation context is compiled at build time | active | M11 | — | — | [D1066-the-system-default-activation-context-is-compiled-at-build-time.md](D1066-the-system-default-activation-context-is-compiled-at-build-time.md) |
+| D1067 | The shared tables are walked only as far as they are used | active | M11 | — | — | [D1067-the-shared-tables-are-walked-only-as-far-as-they-are-used.md](D1067-the-shared-tables-are-walked-only-as-far-as-they-are-used.md) |
 
 <!-- index:end -->

@@ -258,6 +258,9 @@ pub struct Catalog {
     /// object closes, or a pending delete unlinks a name. Process-local,
     /// not in the shared map.
     events: AtomicU64,
+    /// This process's live records (D1067), changed under the catalog lock:
+    /// never less than there are, so its leave stops at the last one.
+    records: AtomicU32,
 }
 
 fn not_ready<E>(_: E) -> NtStatus {
@@ -336,8 +339,15 @@ impl Catalog {
         init(&file)?;
         let map = SharedMap::map(file.as_fd(), LEN).map_err(not_ready)?;
         let mine = sys::shm::reopen(file.as_fd()).map_err(not_ready)?;
-        let mut cat =
-            Catalog { map, file, mine, slot: u32::MAX, left: AtomicBool::new(false), events: AtomicU64::new(0) };
+        let mut cat = Catalog {
+            map,
+            file,
+            mine,
+            slot: u32::MAX,
+            left: AtomicBool::new(false),
+            events: AtomicU64::new(0),
+            records: AtomicU32::new(0),
+        };
         let slot = {
             let g = cat.lock()?;
             g.sweep_all();
@@ -498,7 +508,14 @@ impl Catalog {
             return;
         }
         if let Ok(g) = self.lock() {
-            for r in 0..RECORDS {
+            // From the newest record back, and no further than its last one
+            // (D1067): a short-lived process's are all among the newest.
+            let newest = g.get(H_NEXT_RECORD) % RECORDS;
+            for k in 1..=RECORDS {
+                if self.records.load(Ordering::Relaxed) == 0 {
+                    break;
+                }
+                let r = (newest + RECORDS - k) % RECORDS;
                 let o = Locked::r(r);
                 if g.get(o + R_FLAGS) & R_LIVE != 0 && g.get(o + R_PROC) == self.slot {
                     g.release(r);
@@ -704,6 +721,7 @@ impl Locked<'_> {
             self.set(o + R_FLAGS, flags);
             self.set(Self::e(i) + F_HEAD, r + 1);
             self.set(H_NEXT_RECORD, (r + 1) % RECORDS);
+            self.0.records.fetch_add(1, Ordering::Relaxed);
             Ok(r)
         })();
         if r.is_err() && self.get(Self::e(i) + F_HEAD) == 0 {
@@ -777,6 +795,9 @@ impl Locked<'_> {
         let flags = self.get(o + R_FLAGS);
         if flags & R_LIVE == 0 {
             return;
+        }
+        if self.get(o + R_PROC) == self.0.slot {
+            self.0.records.fetch_sub(1, Ordering::Relaxed);
         }
         let i = self.get(o + R_FILE);
         if i >= FILES || !self.used(i) {
@@ -1138,6 +1159,38 @@ mod tests {
         assert!(!b.image_mapped(id).unwrap());
         drop((appender, deleter));
         b.open(id, acc::FILE_WRITE_DATA, sh::VALID, None).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The leave stops at the member's last record (D1067), wherever its
+    /// records are: before and after the table's end, among another's.
+    #[test]
+    fn a_leave_removes_every_record_of_the_member_and_no_other() {
+        let dir = std::env::temp_dir().join(format!("minwine-share-leave-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("share-catalog");
+        let open = || std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path);
+        let (a, b) = (Catalog::attach(open().unwrap()).unwrap(), Catalog::attach(open().unwrap()).unwrap());
+        // The next record is near the table's end, so the records wrap.
+        a.lock().unwrap().set(H_NEXT_RECORD, RECORDS - 3);
+        let read = |c: &Arc<Catalog>, ino| c.open((1, ino), acc::FILE_READ_DATA, sh::VALID, None).unwrap();
+        let (mut mine, mut others) = (Vec::new(), Vec::new());
+        for ino in 0..5 {
+            mine.push(read(&a, ino));
+            others.push(read(&b, ino));
+        }
+        drop(mine.remove(1));
+        assert_eq!((a.census(), b.census()), ((4, 9), (5, 9)));
+        assert_eq!(a.records.load(Ordering::Relaxed), 4);
+        a.leave();
+        assert_eq!(a.records.load(Ordering::Relaxed), 0);
+        assert_eq!(b.census(), (5, 5));
+        // Its file objects close after the leave: nothing more to remove.
+        drop(mine);
+        assert_eq!(b.census(), (5, 5));
+        drop(others);
+        assert_eq!(b.census(), (0, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
