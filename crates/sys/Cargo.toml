@@ -15,6 +15,7 @@ sdl3-sys.workspace = true
 ffmpeg-next.workspace = true
 wayland-client.workspace = true
 wayland-sys.workspace = true
+wayland-scanner.workspace = true
 
 [features]
 default = []

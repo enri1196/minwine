@@ -2614,6 +2614,7 @@ dependencies = [
  "rustix",
  "sdl3-sys",
  "wayland-client",
+ "wayland-scanner",
  "wayland-sys",
 ]
 

@@ -42,6 +42,11 @@ ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec
 # `log` (so no C shim). wayland-sys is named only for `is_lib_available`.
 wayland-client = { version = "=0.31.15", default-features = false, features = ["system", "dlopen"] }
 wayland-sys = { version = "=0.31.11", default-features = false, features = ["client", "dlopen"] }
+# KDE's output order (D947) through the same wayland-rs (D1035):
+# `kde_output_order_v1`'s client code is generated at build time from the
+# XML vendored in `crates/sys/protocols` (no wayland-protocols-plasma).
+# Already in the lock as wayland-client's own scanner.
+wayland-scanner = "=0.31.11"
 
 # Text output (M9 Task 26, D385): font discovery, shaping and rasterizing,
 # pure Rust; fontconfig off (fontdb scans the font folders itself).

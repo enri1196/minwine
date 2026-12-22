@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1035
 - **Superseded by:** —
 
 The `sys` crate depends on `wayland-client` 0.31.15 with the features
