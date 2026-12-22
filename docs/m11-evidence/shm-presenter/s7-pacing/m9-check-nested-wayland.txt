@@ -1,0 +1,28 @@
+# cargo xtask m9-check --profile nested-wayland --start-compositor --reference <the S6-era run's m11_gdi_pixels cases folder> <its 19 cases> m9_focus, on d16a8242 (exit 1).
+cc_tab: pass (local)
+cc_toolbar: pass (local)
+cc_tooltip: pass (local)
+gdi_display: pass (local)
+m10_d3d11_window: pass (local)
+m10_d3d12_window: pass (local)
+m10_vulkan_window: pass (local)
+m11_closewindow: pass (local)
+m11_gdi_pixels: fail (local)
+  capture opaque: differs from the reference (mean 0.064, 48508 pixels)
+  capture layered: differs from the reference (mean 0.128, 77366 pixels)
+m11_gdi_vulkan_handover: pass (local)
+m11_vulkan_shared_window: pass (local)
+m9_dpi: pass (local)
+m9_focus: fail (local)
+  exit 4 (expected 0), stdout: "observe identity derived-app-id=minwine.m9_focus\nNOISE act-show-hidden-again-trace\nNOISE state-after-show-hidden-again\nNOISE act-setactive-skipdef\nNOISE act-setactive-skipdef-trace\nNOISE state-after-setactive-skipdef\nNOISE act-setfocus-from-child-to-a\nNOISE act-setfocus-from-child-to-a-trace\nNOISE act-destroy-active-trace\nprobe activate: noise\nFAIL probe observe thr-setforeground-other 1 0 | want "...
+  stdout prints absolute values ["0x20001897", "0x20001897"]; print relations instead
+m9_gdi: pass (local)
+m9_mouse_controls: pass (local)
+m9_platform_video: pass (local)
+m9_shape: pass (local)
+m9_window: pass (local)
+m9_wnd_state: pass (local)
+t46_comdlg32: pass (local)
+m9-check nested-wayland: fail (results in target/m9/task-05/check/nested-wayland/results.json)
+xtask: m9-check nested-wayland: fail
+exit=1

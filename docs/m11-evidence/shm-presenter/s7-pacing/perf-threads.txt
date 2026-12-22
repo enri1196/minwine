@@ -1,0 +1,13 @@
+# perf record -e cycles of one pinned gdi-window-present run per build (owned headless sway, gles2): cycles per thread.
+## before (03df890d)
+     823307951  guest-main     
+     851644245  minwine        
+         22057  minwine-clock  
+         29807  minwine-inbox  
+       1281494  wl_cursor_surfa
+## after (d16a8242)
+     726113224  guest-main     
+      26926569  minwine        
+           792  minwine-clock  
+         28818  minwine-inbox  
+         19686  wl_cursor_surfa

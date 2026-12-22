@@ -1,0 +1,17 @@
+# Medians and IQRs of the interleaved files (warmup rounds left out), computed with a short Python script over the files as filed.
+## interleaved-window-present.txt
+A ns-per-op=129232.6(IQR 15890.0,n=25) task-clock-ms=412.0(IQR 61.0,n=25) page-faults=8623.0(IQR 10.0,n=25) sway-ticks=22.0(IQR 5.0,n=25)
+B ns-per-op=68485.4(IQR 991.5,n=25) task-clock-ms=152.0(IQR 3.0,n=25) page-faults=7723.0(IQR 5.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+D ns-per-op=70437.4(IQR 1050.6,n=25) task-clock-ms=266.0(IQR 6.0,n=25) page-faults=7626.0(IQR 8.0,n=25) sway-ticks=0.0(IQR 1.0,n=25)
+## interleaved-gdi-bitblt.txt
+A ns-per-op=39397.6(IQR 304.4,n=25) task-clock-ms=84.0(IQR 1.0,n=25) page-faults=3439.0(IQR 5.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+B ns-per-op=39270.8(IQR 412.5,n=25) task-clock-ms=84.0(IQR 1.0,n=25) page-faults=3523.0(IQR 4.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+## interleaved-gdi-stretchdib.txt
+A ns-per-op=93581.9(IQR 488.4,n=25) task-clock-ms=194.0(IQR 2.0,n=25) page-faults=3054.0(IQR 8.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+B ns-per-op=93418.5(IQR 246.2,n=25) task-clock-ms=193.0(IQR 1.0,n=25) page-faults=3142.0(IQR 4.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+## interleaved-peek-message-empty.txt
+A ns-per-op=173.3(IQR 5.8,n=25) task-clock-ms=185.0(IQR 5.0,n=25) page-faults=6257.0(IQR 5.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+B ns-per-op=169.8(IQR 3.4,n=25) task-clock-ms=181.0(IQR 3.0,n=25) page-faults=5358.0(IQR 5.0,n=25) sway-ticks=0.0(IQR 0.0,n=25)
+## interleaved-startup.txt
+A lifetime-us=6899.0(IQR 560.0,n=25)
+B lifetime-us=6937.0(IQR 173.0,n=25)

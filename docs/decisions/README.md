@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1016 entries: 1003 active, 13 superseded.
+1017 entries: 1004 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1038,8 +1038,9 @@ is in `claude.md`, section "Decisions".
 | D1028 | M11: Hogwarts Legacy's Steam set: SteamUtils011, SteamClient015, STEAMAPPS_INTERFACE_VERSION006, the encrypted app ticket, and SteamPath (amends D787, D790, D900) | active | M11 | — | — | [D1028-m11-hogwarts-legacy-s-steam-set-steamutils011-steamclient015-steamapps006-the-encrypted-app-ticket-and-steampath-amends-d787-d790-d900.md](D1028-m11-hogwarts-legacy-s-steam-set-steamutils011-steamclient015-steamapps006-the-encrypted-app-ticket-and-steampath-amends-d787-d790-d900.md) |
 | D1029 | ntdll's system call exports have Windows' stub shape and jump to the Rust body (amends D953, D1010) | active | M11 | — | — | [D1029-ntdll-s-system-call-exports-have-windows-stub-shape-and-jump-to-the-rust-body.md](D1029-ntdll-s-system-call-exports-have-windows-stub-shape-and-jump-to-the-rust-body.md) |
 | D1030 | M11: SystemFirmwareTableInformation takes its room from the buffer length, and ucrtbase's _time32 and _ctime32 (amends D797) | active | M11 | — | — | [D1030-m11-systemfirmwaretableinformation-takes-its-room-from-the-buffer-length-and-ucrtbase-time32-ctime32-amends-d797.md](D1030-m11-systemfirmwaretableinformation-takes-its-room-from-the-buffer-length-and-ucrtbase-time32-ctime32-amends-d797.md) |
-| D1031 | M11: GDI frames on Wayland are presented through minwine's own wl_shm buffers on SDL's wl_surface (amends D237, D337, D340, D754, D947, D949, D1026) | active | M11 | D1032 | — | [D1031-m11-gdi-frames-on-wayland-are-presented-through-minwines-own-wl-shm-buffers-on-sdls-wl-surface.md](D1031-m11-gdi-frames-on-wayland-are-presented-through-minwines-own-wl-shm-buffers-on-sdls-wl-surface.md) |
+| D1031 | M11: GDI frames on Wayland are presented through minwine's own wl_shm buffers on SDL's wl_surface (amends D237, D337, D340, D754, D947, D949, D1026) | active | M11 | D1032, D1034 | — | [D1031-m11-gdi-frames-on-wayland-are-presented-through-minwines-own-wl-shm-buffers-on-sdls-wl-surface.md](D1031-m11-gdi-frames-on-wayland-are-presented-through-minwines-own-wl-shm-buffers-on-sdls-wl-surface.md) |
 | D1032 | M11: the wl_shm presenter speaks Wayland through wayland-rs on SDL's wl_display (amends D1031) | active | M11 | — | — | [D1032-m11-the-wl-shm-presenter-speaks-wayland-through-wayland-rs-on-sdls-wl-display-amends-d1031.md](D1032-m11-the-wl-shm-presenter-speaks-wayland-through-wayland-rs-on-sdls-wl-display-amends-d1031.md) |
 | D1033 | M11: SDL is built without OpenGL ES and without PR 31's patch (supersedes D237, D1026; amends D225, D497) | active | M11 | — | — | [D1033-m11-sdl-is-built-without-opengl-es-and-without-pr-31s-patch-supersedes-d237-d1026.md](D1033-m11-sdl-is-built-without-opengl-es-and-without-pr-31s-patch-supersedes-d237-d1026.md) |
+| D1034 | M11: GDI presents on Wayland follow the window's frame callbacks (amends D1031) | active | M11 | — | — | [D1034-m11-gdi-presents-on-wayland-follow-the-windows-frame-callbacks-amends-d1031.md](D1034-m11-gdi-presents-on-wayland-follow-the-windows-frame-callbacks-amends-d1031.md) |
 
 <!-- index:end -->

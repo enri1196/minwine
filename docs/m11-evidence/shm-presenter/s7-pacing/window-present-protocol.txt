@@ -1,0 +1,3 @@
+# gdi-window-present under WAYLAND_DEBUG=client, one run per build, same sway; counts of the full streams.
+A MWBENCH 1 gdi-window-present operations=2000 ticks=2611982 frequency=10000000 checksum=2000 buffer-attach=1584 presenter-frame-requests=0 sdl-frame-requests=18 buffer-releases=1584 full-damage=1584 protocol-lines=6839 errors=0
+B MWBENCH 1 gdi-window-present operations=2000 ticks=1356969 frequency=10000000 checksum=2000 buffer-attach=11 presenter-frame-requests=11 sdl-frame-requests=10 buffer-releases=11 full-damage=11 protocol-lines=543 errors=0

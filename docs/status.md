@@ -1864,9 +1864,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Vulkan surface destroyed before its swapchain keeps the window from GDI
   until the swapchain goes. Pixels are identical to the SDL texture path
   under headless sway (`docs/m11-evidence/shm-presenter/`).
-  Presentation is not paced on frame callbacks, so a program that blits
-  as fast as it can presents more often than before (the
-  `gdi-window-present` workload is about 70% slower per operation, S5).
+  Commits follow the window's frame callbacks, at most one per
+  compositor frame and never more than 50 ms apart (SDL's own GLES swap
+  wait), without blocking the program: `gdi-window-present` went from
+  129 to 68 us per operation, faster than the old GLES path (D1034).
 - HID passthrough (M11, D940 to D944): every `/dev/hidraw*` node the user
   can open for reading is a set of HID top-level collections, parsed from
   its report descriptor by the new `hid-descriptor` crate (D941):

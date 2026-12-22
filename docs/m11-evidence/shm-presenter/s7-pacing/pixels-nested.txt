@@ -1,0 +1,31 @@
+# m11_gdi_pixels grabs (nested cosmic-comp, m9-check capture step) compared pixel by pixel: count of differing pixels, largest channel difference, their bounding box.
+# ref = the S6-era run left in target/m9/task-05 (7fb88464 + worktree changes); run1 = the full run in m9-check-nested-wayland.txt; run2, run3 = two more runs of the case on d16a8242.
+# sha256 of the grabs:
+96f4ab32e464a3e3d97496b3ac56fa2005261fe534aae375d3ab3fafab926808  ref-s6/opaque.ppm
+20191facc8cd228b0d8d2daab7a7ebc1e64d5441c97cea2a8f556e01a2c77c06  ref-s6/layered.ppm
+adffd4ffa0f3c885cca00706313c1c2801bb62b3aeb8ceb534eab8c88196add3  ref-s6/fit.ppm
+fbd100821bb7e1d309b1ad8bf7942e41d726cd330bb4ea9f58d503b39910371b  run1/opaque.ppm
+47ece625f8cfdd30f2492b81e83ba4157061f695ebd0d993f576aa85743d1c33  run1/layered.ppm
+adffd4ffa0f3c885cca00706313c1c2801bb62b3aeb8ceb534eab8c88196add3  run1/fit.ppm
+96f4ab32e464a3e3d97496b3ac56fa2005261fe534aae375d3ab3fafab926808  run2/opaque.ppm
+afb764d17f1a4861fb982feaef7f75808ac58520ff7c7bec2b6976c26b8a899b  run2/layered.ppm
+adffd4ffa0f3c885cca00706313c1c2801bb62b3aeb8ceb534eab8c88196add3  run2/fit.ppm
+fbd100821bb7e1d309b1ad8bf7942e41d726cd330bb4ea9f58d503b39910371b  run3/opaque.ppm
+47ece625f8cfdd30f2492b81e83ba4157061f695ebd0d993f576aa85743d1c33  run3/layered.ppm
+adffd4ffa0f3c885cca00706313c1c2801bb62b3aeb8ceb534eab8c88196add3  run3/fit.ppm
+## ref-s6 vs run1
+opaque 1280 800 differing 48508 max 4 bbox (291, 76, 988, 533)
+layered 1280 800 differing 77366 max 21 bbox (291, 76, 1036, 533)
+fit 1280 800 differing 0 max 0 bbox None
+## ref-s6 vs run2
+opaque 1280 800 differing 0 max 0 bbox None
+layered 1280 800 differing 29489 max 21 bbox (651, 117, 1036, 387)
+fit 1280 800 differing 0 max 0 bbox None
+## run1 vs run2
+opaque 1280 800 differing 48508 max 4 bbox (291, 76, 988, 533)
+layered 1280 800 differing 48935 max 4 bbox (291, 76, 994, 533)
+fit 1280 800 differing 0 max 0 bbox None
+## run1 vs run3
+opaque 1280 800 differing 0 max 0 bbox None
+layered 1280 800 differing 0 max 0 bbox None
+fit 1280 800 differing 0 max 0 bbox None

@@ -1,0 +1,6 @@
+# The same four cases under build A (03df890d, unpaced), same sway, full-stream counts, for comparison with counts.tsv.
+case	protocol_lines	wl_compositor.create_surface	wl_surface.destroy	xdg_toplevel.destroy	wl_surface.attach	wl_surface.commit	wl_surface.damage_buffer	wl_display.sync	zwp_linux_buffer_params_v1.create_immed	wl_shm.create_pool	wl_shm_pool.create_buffer	wl_buffer.destroy	wl_surface.frame (presenter)	wl_surface.frame (SDL)	wl_callback.done (presenter frames)	protocol errors
+cc_tooltip	468	2	2	1	8	9	5	13	0	3	3	3	0	1	0	0
+m11_gdi_vulkan_handover	1496	1	1	1	19	20	30	35	10	6	6	16	0	14	0	0
+m9_shape	1516	11	11	10	45	55	28	52	0	22	24	24	0	13	0	0
+m9_window	517	4	4	1	6	7	6	11	0	4	4	4	0	3	0	0
