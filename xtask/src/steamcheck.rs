@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 27] = [
+const BRIDGE_CHECKS: [&str; 31] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -112,6 +112,13 @@ const BRIDGE_CHECKS: [&str; 27] = [
     "stats.leaderboard: entries-read",
     // D1045: no byte behind a struct return, without a controller.
     "input.action-data: in-the-struct",
+    // D1046: the overlay's state and the voice waiting, with nothing recorded;
+    // what a refused method's 0 stands for; and two refused methods, which the
+    // unit tests show never reach the client.
+    "utils.overlay: same-in-every-version",
+    "user.available-voice: not-recording",
+    "utils.no-call: failed",
+    "apps.refused: nothing-done",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

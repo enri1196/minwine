@@ -978,6 +978,37 @@ wrapper.
   results it answers true, and it writes as many bytes as it was asked for. A
   second question about the same call is false.
 
+### The user's answers: arguments and chat callbacks (slice S8, D1046)
+
+Read on 2026-12-22.
+
+**Arguments.** For the 131 methods the answers cover, the widths `lsteamclient`
+loads from its parameter block agree with the description but for one:
+`ActivateGameOverlayToWebPage` passes one pointer in SteamFriends015, and a
+pointer and 32 bits in 017 and 018. `GetVoice` passes nine arguments: a byte, a
+pointer, 32 bits, a pointer and a byte in registers, then a pointer, 32 bits, a
+pointer and 32 bits on the stack. `lsteamclient` runs the page's address through
+its DOS-to-Unix path function, which changes only an address that begins with
+`file://`.
+
+**Chat callbacks.** The Linux client's own code (`steamclient.so`) puts each id
+next to a size:
+
+| id | size | id | size |
+|---:|---:|---:|---:|
+| 335 | 0x10 | 341 | 0x1 |
+| 338 | 0x14 | 342 | 0xc |
+| 339 | 0x10 | 343 | 0xc |
+| 340 | 0x12 | | |
+
+338, 339, 340 and 343 are passed in one argument order, 335, 341 and 342 in
+another. The library also holds the type names `GameConnectedClanChatMsg_t`,
+`GameConnectedChatJoin_t`, `GameConnectedChatLeave_t` and
+`GameConnectedFriendChatMsg_t`, in that order.
+
+**The call handle 0.** `IsAPICallCompleted(0, &failed)` answers true with
+`failed` true, in SteamUtils010 and 011 (`steam-check --bridge`, app 480).
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1046
 - **Superseded by:** —
 
 minwine's Steam layer bridges the Steamworks interfaces that multiplayer

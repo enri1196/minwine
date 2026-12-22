@@ -1192,6 +1192,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   that interface's calls arrive in the Windows layout. A stick's or trigger's
   data (`GetAnalogActionData`) no longer overwrites the three bytes behind it
   (M11, D1045).
+- Games reach Steam's social and account features through the bridge: invites,
+  chat rooms, friend messages, rich presence, voice, advertised servers,
+  leaderboards, DLC installs, text input and the controller binding panel, in
+  every interface version it carries. Five kinds of call stay refused: renaming
+  the user, resetting stats, clearing an achievement, marking the files corrupt
+  and changing the beta branch. Each method that reaches other people is named
+  once in the log, without what was sent (M11, D1046).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

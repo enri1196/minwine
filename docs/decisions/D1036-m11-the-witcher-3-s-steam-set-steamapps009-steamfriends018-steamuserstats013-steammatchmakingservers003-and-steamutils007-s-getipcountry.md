@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1037, D1040, D1043
+- **Amended by:** D1037, D1040, D1043, D1046
 - **Superseded by:** —
 
 The Steam bridge carries the interface versions of Steamworks v165's

@@ -432,7 +432,10 @@ fn methods_follow_the_table() {
     let calls = r.h.calls.borrow().len();
     // Unbridged, anonymous and out-of-range slots never reach the client.
     let user = r.call(op::CREATE_INTERFACE, &[USER]).unwrap();
-    assert_eq!(r.call(op::METHOD, &[user, 7]), Err(CallError::NotBridged), "StartVoiceRecording");
+    assert_eq!(r.call(op::METHOD, &[user, 33]), Err(CallError::NotBridged), "past its vtable");
+    r.m.put(0xD40, b"SteamUtils011\0");
+    let utils = r.call(op::CREATE_INTERFACE, &[0xD40]).unwrap();
+    assert_eq!(r.call(op::METHOD, &[utils, 39]), Err(CallError::NotBridged), "IsRunningUnderProton");
     r.m.put(0xD00, b"SteamUser019\0");
     let older = r.call(op::CREATE_INTERFACE, &[0xD00]).unwrap();
     assert_eq!(r.call(op::METHOD, &[older, 29]), Err(CallError::NotBridged), "past its vtable's end");
@@ -1046,8 +1049,6 @@ fn struct_returns_are_written_at_the_guests_pointer() {
     // No pointer, or one the guest cannot write: a fault, nothing written.
     assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, 0]), Err(CallError::Fault));
     assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, 0x10]), Err(CallError::Fault));
-    // ShowBindingPanel stays unbridged.
-    assert_eq!(r.call(op::METHOD, &[ctrl, 25, 7]), Err(CallError::NotBridged));
 }
 
 /// The three structs of Steam Input as the Linux client returns them (D1045):
@@ -1323,10 +1324,9 @@ fn the_interfaces_of_d1036_are_bridged() {
     let friends = object(FRIENDS);
     r.call(op::METHOD, &[friends, 26, 0x0110_0001_0000_0042, 0xFFFF_FF01]).unwrap();
     assert_eq!(last(), (0x1002, 26, vec![0x0110_0001_0000_0042, 1]));
-    // SetRichPresence(key, value) is forwarded; InviteUserToGame is not.
+    // SetRichPresence(key, value).
     r.call(op::METHOD, &[friends, 41, 0x3000, 0x3100]).unwrap();
     assert_eq!(last(), (0x1002, 41, vec![0x3000, 0x3100]));
-    assert_eq!(r.call(op::METHOD, &[friends, 47, 1, 0x3000]), Err(CallError::NotBridged));
 
     // GetStatInt32 is MSVC's slot 1 and the Linux client's 0.
     let stats = object(STATS);
@@ -1351,8 +1351,7 @@ fn the_interfaces_of_d1036_are_bridged() {
     assert_eq!(last(), (0x1005, 4, vec![]));
 }
 
-/// D1039: SteamInput007 reaches the client at its slots; the slots that wait
-/// for a conversion do not.
+/// D1039: SteamInput007 reaches the client at its slots, and nowhere else.
 #[test]
 fn the_interfaces_of_d1039_are_bridged() {
     const INPUT: u64 = 0xE40;
@@ -1382,7 +1381,7 @@ fn the_interfaces_of_d1039_are_bridged() {
         assert_eq!(r.call(op::METHOD, &[input, 17, 7, 9, bad]), Err(CallError::Fault));
     }
     let made = r.h.calls.borrow().len();
-    for slot in [36, 48, 0x1_0000] {
+    for slot in [48, 0x1_0000] {
         assert_eq!(r.call(op::METHOD, &[input, slot, 7]), Err(CallError::NotBridged), "slot {slot}");
     }
     assert_eq!(r.h.calls.borrow().len(), made, "nothing reached the client");
@@ -1520,7 +1519,6 @@ fn the_interfaces_of_d1040_are_bridged() {
             (client23, 37, &[][..]),
             (client23, 28, &[0x1_4000_1000]),
             (client23, 29, &[0x1_4000_1000]),
-            (user23, 4, &[1, 2]),
             (user23, 5, &[OUT, 1, 0x3000]),
         ] {
             assert_eq!(r.call(op::METHOD, &[&[object, slot], args].concat()), Ok(0));
@@ -1530,14 +1528,206 @@ fn the_interfaces_of_d1040_are_bridged() {
     let refused =
         |name: &str| r.lines.borrow().iter().filter(|l| l.contains(name) && l.contains("not forwarded")).count();
     assert_eq!(refused("SteamClient023::DestroyAllInterfaces"), 1);
-    assert_eq!(refused("SteamUser023::TerminateGameConnection_DEPRECATED"), 1);
-    assert_eq!(r.lines.borrow().len(), 5);
-    // The user's own questions and the missing conversions wait: voice, the
-    // secure flag, the overlay.
-    for (object, slot) in [(user23, 3), (user23, 10), (user23, 20), (utils11, 16), (utils11, 39)] {
-        assert_eq!(r.call(op::METHOD, &[object, slot]), Err(CallError::NotBridged), "slot {slot}");
+    assert_eq!(refused("SteamUser023::TrackAppUsageEvent"), 1);
+    assert_eq!(r.lines.borrow().len(), 4);
+    // IsRunningUnderProton gives the Windows client's answer uncalled.
+    assert_eq!(r.call(op::METHOD, &[utils11, 39]), Err(CallError::NotBridged));
+    assert_eq!(r.h.calls.borrow().len(), calls);
+}
+
+/// D1046: what the user decided: the voice, chat, invite, account and overlay
+/// methods reach the client with each argument at its place, the refused ones
+/// never do, and a method that reaches other people is logged once by name.
+#[test]
+fn the_interfaces_of_d1046_are_bridged() {
+    let versions: [&[u8]; 18] = [
+        b"SteamUser017\0",
+        b"SteamUser019\0",
+        b"SteamUser021\0",
+        b"SteamUser023\0",
+        b"SteamFriends015\0",
+        b"SteamFriends017\0",
+        b"SteamFriends018\0",
+        b"STEAMUSERSTATS_INTERFACE_VERSION011\0",
+        b"STEAMUSERSTATS_INTERFACE_VERSION012\0",
+        b"STEAMUSERSTATS_INTERFACE_VERSION013\0",
+        b"STEAMAPPS_INTERFACE_VERSION006\0",
+        b"STEAMAPPS_INTERFACE_VERSION008\0",
+        b"STEAMAPPS_INTERFACE_VERSION009\0",
+        b"SteamUtils007\0",
+        b"SteamUtils010\0",
+        b"SteamUtils011\0",
+        b"SteamInput005\0",
+        b"SteamController006\0",
+    ];
+    let mut r = Run::new();
+    for (n, v) in versions.iter().enumerate() {
+        r.m.put(0x1_0000 + n as u64 * 64, v);
+    }
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let o: [u64; 18] = std::array::from_fn(|n| r.call(op::CREATE_INTERFACE, &[0x1_0000 + n as u64 * 64]).unwrap());
+    let (users, friends, stats, apps, utils) = (&o[..4], &o[4..7], &o[7..10], &o[10..13], &o[13..16]);
+    let run = |object: u64, slot: u64, args: &[u64], rax: u64| {
+        *r.h.rax.borrow_mut() = rax;
+        let before = r.h.calls.borrow().len();
+        let result = r.call(op::METHOD, &[&[object, slot], args].concat()).unwrap();
+        assert_eq!(r.h.calls.borrow().len(), before + 1, "one call");
+        let (_, linux, got) = r.h.calls.borrow().last().unwrap().clone();
+        assert_eq!(u64::from(linux), slot, "no overload here");
+        (result, got)
+    };
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const ID: u64 = 0x0110_0001_0000_0042;
+    const TEXT: u64 = 0x3000;
+
+    for (n, &user) in users.iter().enumerate() {
+        // GetVoice: five registers, then the pointer, the size, the pointer
+        // and the rate on the stack; both bools by their low byte.
+        let voice = [0xFFFF_FF01, OUT, 8192, OUT + 8, 0xEE00, 0, 0, 0, 0];
+        let want = [1, OUT, 8192, OUT + 8, 0, 0, 0, 0, 0];
+        assert_eq!(run(user, 10, &voice, JUNK | 3), (3, want.to_vec()));
+        let voice = [0xAB00, 0, 0, 0, 0x1_0002, OUT + 16, 4096, OUT + 24, 11025];
+        assert_eq!(run(user, 10, &voice, 0).1, [0, 0, 0, 0, 1, OUT + 16, 4096, OUT + 24, 11025]);
+        assert_eq!(run(user, 9, &[OUT, 0, 0], JUNK | 2), (2, vec![OUT, 0, 0]), "GetAvailableVoice");
+        assert_eq!((run(user, 7, &[], 9), run(user, 8, &[], 9)), ((0, vec![]), (0, vec![])), "void");
+        // InitiateGameConnection: the port's 16 bits, the bool on the stack.
+        let connect = [OUT, 2048, ID, 0x7F00_0001, 0xABCD_6987, 0xFFFF_FF00];
+        assert_eq!(run(user, 3, &connect, JUNK | 234), (234, vec![OUT, 2048, ID, 0x7F00_0001, 0x6987, 0]));
+        assert_eq!(run(user, 4, &[0x7F00_0001, 0xABCD_6987], 5), (0, vec![0x7F00_0001, 0x6987]));
+        let advertise = if n == 3 { 20 } else { 19 };
+        assert_eq!(run(user, advertise, &[ID, 0x7F00_0001, 0xF_0050], 5), (0, vec![ID, 0x7F00_0001, 0x50]));
+    }
+
+    for (n, &f) in friends.iter().enumerate() {
+        // 018 has no SetPersonaName, and past 41 no GetUserRestrictions.
+        let (one, two) = if n == 2 { (1, 2) } else { (0, 0) };
+        assert_eq!(run(f, 49 - two, &[ID, TEXT], JUNK | 0xFF01), (1, vec![ID, TEXT]), "InviteUserToGame");
+        assert_eq!(run(f, 54 - two, &[ID], ID + 1), (ID + 1, vec![ID]), "JoinClanChatRoom");
+        assert_eq!(run(f, 58 - two, &[ID, TEXT], JUNK | 0xFF00), (0, vec![ID, TEXT]), "SendClanChatMessage");
+        // GetClanChatMessage's CSteamID pointer is the sixth argument.
+        let message = [ID, 3, OUT, 256, OUT + 256, OUT + 264];
+        assert_eq!(run(f, 59 - two, &message, JUNK | 12), (12, message.to_vec()));
+        assert_eq!(run(f, 64 - two, &[0xFF00], 1), (1, vec![0]), "SetListenForFriendsMessages");
+        assert_eq!(run(f, 65 - two, &[ID, TEXT], 1), (1, vec![ID, TEXT]), "ReplyToFriendMessage");
+        let message = [ID, 3, OUT, 256, OUT + 256];
+        assert_eq!(run(f, 66 - two, &message, JUNK | 12), (12, message.to_vec()));
+        assert_eq!(run(f, 43 - two, &[TEXT, TEXT + 8], 1), (1, vec![TEXT, TEXT + 8]), "SetRichPresence");
+        // 015 passes the page alone, whatever the next register holds.
+        let page = run(f, 30 - one, &[TEXT, 1], 1);
+        assert_eq!(page, (0, if n == 0 { vec![TEXT] } else { vec![TEXT, 1] }));
+    }
+
+    for (n, &s) in stats.iter().enumerate() {
+        let down = u64::from(n == 2);
+        assert_eq!(run(s, 22 - down, &[TEXT, 2, 1], ID), (ID, vec![TEXT, 2, 1]), "FindOrCreateLeaderboard");
+        // UploadLeaderboardScore(board, method, score, details, count).
+        let score = [7, 1, 0xFFFF_FFFF, OUT, 4];
+        assert_eq!(run(s, 31 - down, &score, ID), (ID, score.to_vec()));
+        assert_eq!(run(s, 32 - down, &[7, ID], ID), (ID, vec![7, ID]), "AttachLeaderboardUGC");
+    }
+    for (n, &a) in apps.iter().enumerate() {
+        for slot in [12, 13, 14] {
+            assert_eq!(run(a, slot, &[480], 9), (0, vec![480]), "a DLC, or its key");
+        }
+        if n > 0 {
+            assert_eq!(run(a, 24, &[], 9), (0, vec![]), "RequestAllProofOfPurchaseKeys");
+        }
+    }
+    for (n, &u) in utils.iter().enumerate() {
+        let down = u64::from(n == 2);
+        // IsOverlayEnabled and BOverlayNeedsPresent: the client's bool.
+        for slot in [17, 18] {
+            assert_eq!(run(u, slot - down, &[], JUNK | 0xFF00), (0, vec![]));
+            assert_eq!(run(u, slot - down, &[], JUNK | 0xFF01), (1, vec![]));
+        }
+        let input = [0, 1, TEXT, 32, 0];
+        assert_eq!(run(u, 20 - down, &input, 1), (1, input.to_vec()), "ShowGamepadTextInput");
+        assert_eq!(run(u, 21 - down, &[], JUNK | 6), (6, vec![]), "a uint32");
+        assert_eq!(run(u, 22 - down, &[OUT, 6], 0xFF01), (1, vec![OUT, 6]));
+    }
+    for (object, slot) in [(o[16], 36), (o[17], 4)] {
+        assert_eq!(run(object, slot, &[ID], 1), (1, vec![ID]), "ShowBindingPanel");
+    }
+
+    // Each method that reaches other people once by its name, with nothing it
+    // was called with; no other line.
+    let social: Vec<String> = r.lines.borrow_mut().drain(..).collect();
+    assert_eq!(social.len(), 4 * 3 + 3 * 5 + 3 * 3, "{social:?}");
+    assert_eq!(
+        social.iter().filter(|l| l.contains("SteamUser021::AdvertiseGame reaches other people")).count(),
+        1,
+        "{social:?}"
+    );
+    for l in &social {
+        assert!(l.ends_with(" reaches other people; it is forwarded (D1046)"), "{l}");
+        assert!(!l.contains("Voice") && !l.contains("::Get"), "{l}");
+    }
+
+    // Refused: 0, nothing reaches the client, a line for each.
+    let calls = r.h.calls.borrow().len();
+    *r.h.rax.borrow_mut() = 1;
+    let refused = [
+        (friends[0], 1),
+        (friends[1], 1),
+        (apps[0], 16),
+        (apps[1], 16),
+        (apps[2], 16),
+        (apps[1], 32),
+        (apps[2], 32),
+        (stats[0], 8),
+        (stats[1], 8),
+        (stats[2], 7),
+        (stats[0], 21),
+        (stats[1], 21),
+        (stats[2], 20),
+    ];
+    for _ in 0..2 {
+        for (object, slot) in refused {
+            assert_eq!(r.call(op::METHOD, &[object, slot, TEXT]), Ok(0), "slot {slot}");
+        }
     }
     assert_eq!(r.h.calls.borrow().len(), calls);
+    assert!(r.h.by_class.borrow().is_empty());
+    assert_eq!(r.lines.borrow().len(), refused.len());
+    assert!(r.lines.borrow().iter().all(|l| l.contains(" is not forwarded")));
+}
+
+/// D1046: a call that does not reach the client is not reported as one that
+/// reached other people, and a lobby's method, forwarded since D915, is.
+#[test]
+fn only_a_call_that_is_made_is_reported() {
+    let r = with_d915();
+    let net = r.call(op::CREATE_INTERFACE, &[NETWORKING]).unwrap();
+    // CreateConnectionSocket(address by value, port, timeout), a NULL copy.
+    let slot = steam::interface(steam::interface_index(b"SteamNetworking006").unwrap())
+        .and_then(|i| i.methods.iter().find(|m| m.name == "CreateConnectionSocket"))
+        .unwrap()
+        .slot;
+    assert_eq!(r.call(op::METHOD, &[net, u64::from(slot), 0, 27015, 5]), Err(CallError::Fault));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    let lobbies = r.call(op::CREATE_INTERFACE, &[MATCHMAKING]).unwrap();
+    for _ in 0..2 {
+        r.call(op::METHOD, &[lobbies, 14, 0x3000]).unwrap();
+    }
+    assert_eq!(
+        *r.lines.borrow(),
+        ["steam: SteamMatchMaking009::JoinLobby reaches other people; it is forwarded (D1046)"]
+    );
+}
+
+/// D1046: the clan chat and friend message callbacks reach the game as they
+/// came, and JoinClanChatRoom's result goes into the guest's own buffer.
+#[test]
+fn the_callbacks_of_d1046_are_converted() {
+    for (id, size) in [(335, 16), (338, 20), (339, 16), (340, 18), (341, 1), (343, 12)] {
+        let bytes: Vec<u8> = (1..=size).collect();
+        deliver(id, bytes.clone(), bytes);
+    }
+    let mut r = Run::new();
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x55, OUT, 12, 342, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 12)));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
 /// D1042: the methods with floats reach the client at their Linux slots, each

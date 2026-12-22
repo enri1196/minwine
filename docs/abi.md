@@ -6107,7 +6107,9 @@ that function. Everything else takes syscall 159 as above.
     `this` above that), writes the `n` bytes, the struct's exact size (13 for
     `GetAnalogActionData`, D1045), at the pointer and answers it; a
     NULL or unwritable pointer is `STATUS_ACCESS_VIOLATION` and the thunk
-    zeroes the struct. `Refuse` is logged once and answers 0. `CallbackCheck`
+    zeroes the struct. `Refuse` is logged once and answers 0, without a call.
+    A forwarded method in `steam_abi::SOCIAL` reaches other people: its first
+    call is logged by its name alone (D1046). `CallbackCheck`
     passes the host's own function, which answers "registered", in place
     of the guest's. `WarningHook` (D788) passes one of the host's hook
     functions, one per such slot, in place of the guest's (NULL stays

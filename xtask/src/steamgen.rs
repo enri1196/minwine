@@ -175,6 +175,8 @@ struct Method {
     /// The `pump` flag (D1044): the queued calls the thunk runs after the
     /// method, as the guest DLL's `forward_pump` takes them.
     pump: Option<&'static str>,
+    /// The `social` flag (D1046): the call reaches other people.
+    social: bool,
 }
 
 /// The classes of the `why=` tags, in the report's order.
@@ -187,7 +189,7 @@ fn why_class(tag: &str) -> Option<&'static str> {
     let number = |s: &str, max: u8| s.parse::<u8>().is_ok_and(|n| (1..=max).contains(&n) && n.to_string() == s);
     Some(match tag {
         "planned" | "unchecked-args" => "forward",
-        "deprecated" | "windows-answer" | "sync-guest-call" | "bridge-objects" => "kept-out",
+        "user-refused" | "deprecated" | "windows-answer" | "sync-guest-call" | "bridge-objects" => "kept-out",
         _ => {
             if tag.strip_prefix("needs-c").is_some_and(|k| number(k, 11)) {
                 "convert"
@@ -388,6 +390,7 @@ fn parse(text: &str) -> Result<Desc> {
                 let mut args = Vec::new();
                 let mut why = None;
                 let mut pumped = None;
+                let mut social = false;
                 for w in rest {
                     if let Some(l) = w.strip_prefix("linux=") {
                         linux = l.parse().map_err(|_| bad("bad linux slot"))?;
@@ -400,6 +403,10 @@ fn parse(text: &str) -> Result<Desc> {
                         let kinds = pump(w).ok_or_else(|| bad("pump, or pump=action-event"))?;
                         if pumped.replace(kinds).is_some() {
                             return Err(bad("one pump flag"));
+                        }
+                    } else if *w == "social" {
+                        if std::mem::replace(&mut social, true) {
+                            return Err(bad("one social flag"));
                         }
                     } else {
                         args.push(arg(w, &desc.structs).ok_or_else(|| bad("unknown argument kind"))?);
@@ -480,7 +487,20 @@ fn parse(text: &str) -> Result<Desc> {
                 if pumped.is_some() && !(conv == "Forward" && ret == "Void" && paths == 0) {
                     return Err(bad("pump goes on a forwarded method that returns void and takes no path"));
                 }
-                iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args, why, pump: pumped });
+                if social && conv != "Forward" {
+                    return Err(bad("social goes on a forwarded method"));
+                }
+                iface.methods.push(Method {
+                    slot,
+                    linux,
+                    name: name.to_string(),
+                    conv,
+                    ret,
+                    args,
+                    why,
+                    pump: pumped,
+                    social,
+                });
             }
         }
     }
@@ -527,6 +547,12 @@ fn render_table(d: &Desc) -> String {
             );
         }
         s.push_str("    ] },\n");
+    }
+    s.push_str("];\n\npub static SOCIAL: &[(u16, u16)] = &[\n");
+    for (n, i) in d.interfaces.iter().enumerate() {
+        for m in i.methods.iter().filter(|m| m.social) {
+            let _ = writeln!(s, "    ({n}, {}), // {}::{}", m.slot, i.version, m.name);
+        }
     }
     s.push_str("];\n\npub static STRUCTS: &[Layout] = &[\n");
     for l in &d.structs {
@@ -879,6 +905,58 @@ callback 11 Empty_t
             }
         }
         assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4);
+    }
+
+    /// D1046: the flag of the calls that reach other people, in a list of its
+    /// own, and its place.
+    #[test]
+    fn social_methods() {
+        let d = parse(
+            "interface A 1\n\
+             0 Read forward void\n\
+             interface B 4\n\
+             1 Invite forward bool int str social\n\
+             2 Frame forward void social pump linux=3\n\
+             3 Reset refuse bool bool why=user-refused\n",
+        )
+        .unwrap();
+        let m = &d.interfaces[1].methods;
+        assert_eq!([m[0].social, m[1].social, m[2].social], [true, true, false]);
+        assert_eq!(m[0].args, ["Int", "Str"], "the flag is not an argument");
+        assert!(render_table(&d).contains(
+            "pub static SOCIAL: &[(u16, u16)] = &[\n    (1, 1), // B::Invite\n    (1, 2), // B::Frame\n];\n"
+        ));
+        assert!(!render_thunks(&d).contains("social"), "the host logs, not the guest");
+        assert!(render_table(&parse(SMALL).unwrap()).contains("SOCIAL: &[(u16, u16)] = &[\n];\n"));
+        for bad in [
+            "forward void social social",
+            "forward void social=1",
+            "refuse void social why=user-refused",
+            "unbridged void social why=planned",
+            "cancel-query void int social",
+            "forward void why=user-refused",
+        ] {
+            assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
+        }
+    }
+
+    /// D1046: no interface described here waits for an answer of the user's,
+    /// and the refused methods are the ones the user or Valve decided.
+    #[test]
+    fn no_question_is_open() {
+        let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
+        for i in &d.interfaces {
+            for m in i.methods.iter().filter(|m| m.why.is_some()) {
+                let tag = m.why.as_deref().unwrap();
+                assert_ne!(why_class(tag), Some("user"), "{} {}", i.version, m.name);
+                let named = matches!(
+                    m.name.as_str(),
+                    "SetPersonaName" | "MarkContentCorrupt" | "SetActiveBeta" | "ClearAchievement" | "ResetAllStats"
+                );
+                assert_eq!(tag == "user-refused", named, "{} {}", i.version, m.name);
+                assert!(!named || m.conv == "Refuse", "{} {}", i.version, m.name);
+            }
+        }
     }
 
     /// D1040: the narrow argument and return kinds.

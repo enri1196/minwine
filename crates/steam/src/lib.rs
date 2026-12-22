@@ -188,6 +188,9 @@ struct State {
     objects: Vec<(u64, u16)>,
     /// What was reported already (once per process).
     reported: BTreeSet<String>,
+    /// The methods reaching other people that were called and reported
+    /// (interface, slot), so that a later call builds no line (D1046).
+    social: BTreeSet<(u16, u16)>,
     /// The Windows bytes of each pipe's current callback, until
     /// `Steam_FreeLastCallback`: the guest reads them where they are.
     pending: Vec<(i32, Vec<u8>)>,
@@ -707,6 +710,11 @@ impl Engine {
                         return Err(e);
                     }
                 };
+                // Never what it is called with: a name, a text or an id is
+                // the user's or a friend's (D1037).
+                if steam::social(interface, slot) && self.lock().social.insert((interface, slot)) {
+                    log(&format!("steam: {version}::{} reaches other people; it is forwarded (D1046)", m.name));
+                }
                 if let Ret::Sret(n) = m.ret {
                     return self.struct_return(host, mem, m, address, &linux, block, usize::from(n));
                 }

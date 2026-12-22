@@ -923,6 +923,99 @@ static const char *action_data(void) {
     return "in-the-struct";
 }
 
+// D1046: reads and refusals of what the user's answers opened. Nothing here
+// records, invites, writes or opens anything.
+
+// IsOverlayEnabled and BOverlayNeedsPresent, the client's own answer in each
+// SteamUtils version. No overlay is in this process, so both are most likely
+// false, which is also what a call that was not made returns: that it was made
+// is what the log's missing "not bridged" line says.
+static const char *overlay_state(void) {
+    static const struct {
+        const char *version;
+        int enabled, present;
+    } UTILS[] = {{"SteamUtils007", 17, 18}, {"SteamUtils009", 17, 18}, {"SteamUtils010", 17, 18}, {"SteamUtils011", 16, 17}};
+    int first = -1;
+    for (size_t i = 0; i < sizeof UTILS / sizeof *UTILS; i++) {
+        void *u = interface_of(UTILS[i].version);
+        if (!u) {
+            return "null";
+        }
+        int enabled = SLOT(u, UTILS[i].enabled, uint8_t(*)(void *))(u);
+        int present = SLOT(u, UTILS[i].present, uint8_t(*)(void *))(u);
+        if (enabled > 1 || present > 1) {
+            return "not-a-bool";
+        }
+        if (first >= 0 && first != (enabled << 1 | present)) {
+            return "differs-by-version";
+        }
+        first = enabled << 1 | present;
+    }
+    return "same-in-every-version";
+}
+
+// SteamUser 9, GetAvailableVoice(compressed, uncompressed, rate), in each
+// version, without StartVoiceRecording: k_EVoiceResultNotRecording (2), which
+// no unmade call returns, and no bytes. The microphone stays closed.
+static const char *available_voice(void) {
+    static const char *const USERS[] = {"SteamUser017", "SteamUser019", "SteamUser021", "SteamUser023"};
+    for (size_t i = 0; i < sizeof USERS / sizeof *USERS; i++) {
+        void *user = interface_of(USERS[i]);
+        if (!user) {
+            return "null";
+        }
+        uint32_t bytes = 0;
+        int r = SLOT(user, 9, int (*)(void *, uint32_t *, uint32_t *, uint32_t))(user, &bytes, NULL, 0);
+        if (r != 2 || bytes) {
+            return r == 0 ? "ok" : r == 1 ? "not-initialized" : r == 2 ? "bytes" : r == 3 ? "no-data" : "another-result";
+        }
+    }
+    return "not-recording";
+}
+
+// SteamUtils 11 (10 in 011), IsAPICallCompleted(0, failed): what a program
+// that keeps a refused method's 0, k_uAPICallInvalid, learns from asking.
+static const char *no_call(void) {
+    void *u = interface_of("SteamUtils011");
+    if (!u) {
+        return "null";
+    }
+    uint8_t failed = 0xEE;
+    uint8_t completed = SLOT(utils, 11, uint8_t(*)(void *, uint64_t, uint8_t *))(utils, 0, &failed);
+    uint8_t failed_too = 0xEE;
+    if (SLOT(u, 10, uint8_t(*)(void *, uint64_t, uint8_t *))(u, 0, &failed_too) != completed || failed != failed_too) {
+        return "differs-in-011";
+    }
+    return completed ? (failed == 1 ? "failed" : "completed") : failed == 1 ? "failed-not-completed" : "not-completed";
+}
+
+// STEAMAPPS_INTERFACE_VERSION 006, 008 and 009: 16, MarkContentCorrupt(missing
+// files only), and 32, SetActiveBeta(name), are refused in the bridge: false,
+// and 15, GetCurrentBetaName, tells of the same branch after.
+static const char *refused(void) {
+    static const char *const APPS[] = {"STEAMAPPS_INTERFACE_VERSION006", "STEAMAPPS_INTERFACE_VERSION008",
+                                       "STEAMAPPS_INTERFACE_VERSION009"};
+    for (int i = 0; i < 3; i++) {
+        void *apps = interface_of(APPS[i]);
+        if (!apps) {
+            return "null";
+        }
+        typedef uint8_t (*BetaName)(void *, char *, int);
+        char before[64] = "", after[64] = "";
+        uint8_t had = SLOT(apps, 15, BetaName)(apps, before, sizeof before);
+        if (SLOT(apps, 16, uint8_t(*)(void *, uint8_t))(apps, 1)) {
+            return "marked";
+        }
+        if (i && SLOT(apps, 32, uint8_t(*)(void *, const char *))(apps, "minwine-no-such-branch")) {
+            return "another-branch";
+        }
+        if (SLOT(apps, 15, BetaName)(apps, after, sizeof after) != had || strcmp(before, after)) {
+            return "changed";
+        }
+    }
+    return "nothing-done";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -955,6 +1048,10 @@ static const struct {
     {"stats.global", "delivered", global_stats},
     {"stats.leaderboard", "entries-read", leaderboard},
     {"input.action-data", "in-the-struct", action_data},
+    {"utils.overlay", "same-in-every-version", overlay_state},
+    {"user.available-voice", "not-recording", available_voice},
+    {"utils.no-call", "failed", no_call},
+    {"apps.refused", "nothing-done", refused},
 };
 
 // --------------------------------------------------------------------- main
