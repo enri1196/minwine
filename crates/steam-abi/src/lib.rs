@@ -1512,6 +1512,55 @@ mod tests {
         }
     }
 
+    /// D1048: ISteamHTTP 002 and 003, one table: 25 methods, all forwarded at
+    /// their own Linux slot, none social; and its three callbacks, whose layouts
+    /// all differ.
+    #[test]
+    fn the_interfaces_of_d1048() {
+        let index = |v: &str| interface_index(v.as_bytes()).unwrap();
+        let (two, three) = (index("STEAMHTTP_INTERFACE_VERSION002"), index("STEAMHTTP_INTERFACE_VERSION003"));
+        let methods = interface(three).unwrap().methods;
+        assert_eq!(interface(two).unwrap().methods, methods);
+        for i in [two, three] {
+            assert_eq!(interface(i).unwrap().slots, 25);
+            assert!((0..25).all(|slot| !social(i, slot)));
+        }
+        assert!(methods.iter().map(|m| m.slot).eq(0..25), "every slot named");
+        assert!(methods.iter().all(|m| (m.conv, m.linux) == (Conv::Forward, m.slot)));
+        // Two methods make a 32-bit handle; the rest answer a bool.
+        assert!(
+            methods.iter().filter(|m| m.ret != Ret::Bool).map(|m| (m.slot, m.ret)).eq([(0, Ret::U32), (17, Ret::U32)])
+        );
+        // The bools by value; the progress is a pointer to a float, no float.
+        let bools = methods.iter().filter(|m| m.args.contains(&Arg::Bool)).map(|m| m.name);
+        assert!(bools.eq(["CreateCookieContainer", "SetHTTPRequestRequiresVerifiedCertificate"]));
+        for (slot, name, args) in [
+            (0, "CreateHTTPRequest", &[Arg::Int, Arg::Str][..]),
+            (10, "GetHTTPResponseHeaderValue", &[Arg::Int, Arg::Str, Arg::Ptr, Arg::Int]),
+            (13, "GetHTTPStreamingResponseBodyData", &[Arg::Int, Arg::Int, Arg::Ptr, Arg::Int]),
+            (15, "GetHTTPDownloadProgressPct", &[Arg::Int, Arg::Ptr]),
+            (16, "SetHTTPRequestRawPostBody", &[Arg::Int, Arg::Str, Arg::Ptr, Arg::Int]),
+            (19, "SetCookie", &[Arg::Int, Arg::Str, Arg::Str, Arg::Str]),
+            (22, "SetHTTPRequestRequiresVerifiedCertificate", &[Arg::Int, Arg::Bool]),
+        ] {
+            assert_eq!((methods[slot].name, methods[slot].args), (name, args));
+        }
+
+        // (Windows, Linux) offsets: the context value behind a 32-bit handle.
+        type Row = (i32, &'static str, u16, u16, &'static [(u16, u16)]);
+        let rows: [Row; 3] = [
+            (2101, "HTTPRequestCompleted_t", 32, 24, &[(0, 0), (8, 4), (16, 12), (20, 16), (24, 20)]),
+            (2102, "HTTPRequestHeadersReceived_t", 16, 12, &[(0, 0), (8, 4)]),
+            (2103, "HTTPRequestDataReceived_t", 24, 20, &[(0, 0), (8, 4), (16, 12), (20, 16)]),
+        ];
+        for (id, name, windows, linux, offsets) in rows {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+            assert!(c.fields.iter().map(|f| (f.windows, f.linux)).eq(offsets.iter().copied()), "{name}");
+            assert!(!c.same_layout());
+        }
+    }
+
     /// D915: the four versions Clair Obscur asks for, at its flat exports'
     /// slots, and the layouts of their callbacks.
     #[test]

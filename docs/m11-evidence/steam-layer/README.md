@@ -1058,6 +1058,56 @@ the slot.
 | `screenshots.hooked` | no (not bridged) | no |
 | `timeline.recordings` | null | nothing-recorded |
 
+### ISteamHTTP (slice S10, D1048)
+
+Read on 2026-12-22 in the same two libraries.
+
+**Adapters.** `CAdapterSteamHTTP001`, `002` and `003` have 15, 25 and 25 methods in
+both. Each calls the client's inner interface, `IClientHTTP`.
+
+- **Slot 0 of 002** (and 001) calls the inner `CreateHTTPRequest`, then the inner
+  method that slot 22 of 003 calls, with false. Slot 0 of 003 makes only the
+  first call.
+- **Slot 22 of 002** is a constant true in the Linux library. In the Windows one it
+  is the same function as 003's.
+- The other slots of 002 and 003 call the same inner methods.
+
+**No pointer is kept.** The inner object is a proxy (`IClientHTTPMap`). A method
+writes a 32-bit number the object holds, the request's handle and its arguments
+into a message, sends it, waits, and copies the answer out.
+
+- `SetHTTPRequestRawPostBody` writes the content type, the length and then that many
+  bytes of the body. Windows' does the same.
+- Bytes copied to the caller: 8 for `SendHTTPRequest`'s call, 4 for the header
+  size, the body size and the progress, 1 for the timed-out flag, and the given
+  size for a header, a body and a chunk. NULL is skipped. Where the answer holds
+  fewer bytes than that, the whole buffer is filled with zeros.
+
+**Widths.** `lsteamclient` 002 and 003 load the same for every slot: 32 bits for a
+handle, a timeout, an offset, a size and the method, 64 for the context value and
+each pointer, a byte for the arguments of `CreateCookieContainer` and
+`SetHTTPRequestRequiresVerifiedCertificate`. It returns 32 bits from
+`CreateHTTPRequest` and `CreateCookieContainer` and a byte from the rest.
+
+**Callbacks.** Each client's code puts the id next to a size:
+
+| id | Linux | Windows |
+|---:|---:|---:|
+| 2101 | 0x18 | 0x20 |
+| 2102 | 0xc | 0x10 |
+| 2103 | 0x14 | 0x18 |
+
+2101 is given to the function that answers a call, 2102 and 2103 to the ones that
+post a callback.
+
+**The probe:** `http.completed` is `windows-layout`, at the first run. Before
+S10 003 was NULL, so no request could be made; the probe was not run for that.
+
+**For the game server (S15).** Six of the DLLs read have
+`SteamAPI_SteamGameServerHTTP_v003`. It is the same version; the object is the
+client's for the server's user and pipe (inferred), so 2101 is read on that pipe
+and 2102 and 2103 arrive there.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

@@ -1172,6 +1172,136 @@ static const char *timeline(void) {
     return event.event != EVENT ? "another-event" : event.exists ? "recorded" : "nothing-recorded";
 }
 
+// D1048: STEAMHTTP_INTERFACE_VERSION003, one GET, and one only, to a public
+// address of Valve's that takes no key (the user's yes: Q21). Nothing about the
+// user is in it, and nothing of the answer is printed. 002 has the same methods
+// over the same requests, so it reads the answer a second time.
+
+// What needs no network and sends nothing: 0, CreateHTTPRequest of a POST (3),
+// 16, SetHTTPRequestRawPostBody, once and no second time (the reference), 17 and
+// 18, CreateCookieContainer and ReleaseCookieContainer, 14, ReleaseHTTPRequest.
+typedef uint32_t (*Create)(void *, int, const char *);
+typedef uint8_t (*OfHandle)(void *, uint32_t);
+static const char *unsent_post(void *http) {
+    typedef uint8_t (*PostBody)(void *, uint32_t, const char *, const uint8_t *, uint32_t);
+    static const uint8_t BODY[] = "{}";
+    uint32_t post = SLOT(http, 0, Create)(http, 3, "https://api.steampowered.com/");
+    int first = SLOT(http, 16, PostBody)(http, post, "application/json", BODY, 2);
+    int second = SLOT(http, 16, PostBody)(http, post, "application/json", BODY, 2);
+    uint32_t cookies = SLOT(http, 17, uint32_t(*)(void *, uint8_t))(http, 0);
+    int released = SLOT(http, 18, OfHandle)(http, cookies) + SLOT(http, 14, OfHandle)(http, post);
+    return !post || !cookies ? "no-handle" : first != 1 || second ? "post-body" : released != 2 ? "not-released" : NULL;
+}
+
+// The answer to a completed request: 11, GetHTTPResponseBodySize, 15,
+// GetHTTPDownloadProgressPct (one float), 24, GetHTTPRequestWasTimedOut (one
+// bool), 9 and 10, GetHTTPResponseHeaderSize and Value, 12,
+// GetHTTPResponseBodyData, each with bytes behind what it may write. NULL when
+// all is as the reference says.
+static const char *read_answer(void *http, uint32_t request, uint32_t size) {
+    typedef uint8_t (*Number)(void *, uint32_t, void *);
+    typedef uint8_t (*HeaderSize)(void *, uint32_t, const char *, uint32_t *);
+    typedef uint8_t (*Header)(void *, uint32_t, const char *, uint8_t *, uint32_t);
+    typedef uint8_t (*Body)(void *, uint32_t, uint8_t *, uint32_t);
+    static uint8_t body[4096 + 8], value[256 + 8], guard[8];
+    memset(guard, 0xEE, sizeof guard);
+    struct {
+        uint32_t value;
+        uint8_t guard[8];
+    } n;
+    memset(&n, 0xEE, sizeof n);
+    if (!SLOT(http, 11, Number)(http, request, &n) || n.value != size || memcmp(n.guard, guard, 8)) {
+        return "another-size";
+    }
+    float percent;
+    memset(&n, 0xEE, sizeof n);
+    int known = SLOT(http, 15, Number)(http, request, &n);
+    memcpy(&percent, &n, sizeof percent);
+    if (!known || !(percent >= 0 && percent <= 100) || memcmp(n.guard, guard, 8)) {
+        return "not-a-progress";
+    }
+    memset(&n, 0xEE, sizeof n);
+    if (!SLOT(http, 24, Number)(http, request, &n) || n.value != 0xEEEEEE00) {
+        return "timed-out-flag";
+    }
+    static const char TYPE[] = "Content-Type";
+    memset(&n, 0xEE, sizeof n);
+    memset(value, 0xEE, sizeof value);
+    if (!SLOT(http, 9, HeaderSize)(http, request, TYPE, &n.value) || !n.value || n.value > sizeof value - 8 ||
+        !SLOT(http, 10, Header)(http, request, TYPE, value, n.value) || memcmp(value + n.value, guard, 8)) {
+        return "no-header";
+    }
+    if (size > sizeof body - 8) {
+        return "too-long";
+    }
+    memset(body, 0xEE, sizeof body);
+    if (!SLOT(http, 12, Body)(http, request, body, size)) {
+        return "no-body";
+    }
+    return memcmp(body + size, guard, 8) ? "past-the-end" : body[0] != '{' ? "another-body" : NULL;
+}
+
+// 1, SetHTTPRequestContextValue, 2 and 23, the timeouts in seconds and in
+// milliseconds, 5, SendHTTPRequest(request, call), then HTTPRequestCompleted_t
+// (2101), 32 bytes here and 24 on Linux. Without a network the client says that
+// the request got no answer, and so does this line.
+static const char *http_get(void) {
+    static const uint64_t CONTEXT = 0x1122334455667788;
+    void *http = interface_of("STEAMHTTP_INTERFACE_VERSION003"), *old = interface_of("STEAMHTTP_INTERFACE_VERSION002");
+    if (!http || !old) {
+        return "null";
+    }
+    const char *wrong = unsent_post(http);
+    if (wrong) {
+        return wrong;
+    }
+    uint32_t request =
+        SLOT(http, 0, Create)(http, 1, "https://api.steampowered.com/ISteamWebAPIUtil/GetServerInfo/v1/");
+    if (!request) {
+        return "no-request";
+    }
+    typedef uint8_t (*SetNumber)(void *, uint32_t, uint32_t);
+    uint64_t call = 0;
+    if (!SLOT(http, 1, uint8_t(*)(void *, uint32_t, uint64_t))(http, request, CONTEXT) ||
+        !SLOT(http, 2, SetNumber)(http, request, 10) || !SLOT(http, 23, SetNumber)(http, request, 15000)) {
+        wrong = "not-set";
+    } else if (!SLOT(http, 5, uint8_t(*)(void *, uint32_t, uint64_t *))(http, request, &call) || !call) {
+        wrong = "not-sent";
+    }
+    struct {
+        uint32_t request, unused;
+        uint64_t context;
+        uint8_t successful, unused2[3];
+        int32_t status;
+        uint32_t size, unused3;
+    } done;
+    _Static_assert(sizeof done == 32 && offsetof(__typeof__(done), status) == 20, "the Windows layout");
+    memset(&done, 0xEE, sizeof done);
+    if (!wrong) {
+        const char *r = wait_call(call, 2101, &done, sizeof done);
+        wrong = strcmp(r, CALL_OK) ? r : NULL;
+    }
+    if (!wrong) {
+        wrong = done.request != request || done.context != CONTEXT || done.successful > 1 ? "not-the-windows-layout"
+                : !done.successful                                                         ? "network-not-reachable"
+                : done.status != 200                                                       ? "another-status"
+                : !done.size                                                               ? "empty"
+                                                                                           : NULL;
+    }
+    if (!wrong) {
+        wrong = read_answer(http, request, done.size);
+    }
+    if (!wrong && read_answer(old, request, done.size)) {
+        wrong = "differs-in-002";
+    }
+    // A request is released once.
+    int released = SLOT(http, 14, OfHandle)(http, request);
+    if (!released || SLOT(http, 14, OfHandle)(http, request)) {
+        return wrong ? wrong : "not-released";
+    }
+    return wrong ? wrong : "windows-layout";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -1214,6 +1344,7 @@ static const struct {
     {"video.read", "same-in-both-versions", video},
     {"screenshots.hooked", "no", screenshots_hooked},
     {"timeline.recordings", "nothing-recorded", timeline},
+    {"http.completed", "windows-layout", http_get},
 };
 
 // --------------------------------------------------------------------- main

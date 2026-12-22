@@ -1901,6 +1901,109 @@ fn the_callbacks_of_d1047_are_converted() {
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
+/// D1048: every ISteamHTTP method, in both versions, reaches the client with its
+/// arguments at their places and the guest's own pointers, NULL too; a bool
+/// is its low byte, a handle 32 bits; nothing is logged, not even once.
+#[test]
+fn the_interfaces_of_d1048_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const REQUEST: u64 = JUNK | 7; // As MSVC may leave a uint32's upper half.
+    const CONTEXT: u64 = 0x1122_3344_5566_7788;
+    const TEXT: u64 = 0x4000;
+    // The arguments of each slot. 17's bool and 22's have junk above the low
+    // byte, which the client does not get.
+    let slots: [&[u64]; 25] = [
+        &[1, TEXT],
+        &[REQUEST, CONTEXT],
+        &[REQUEST, 10],
+        &[REQUEST, TEXT, TEXT + 8],
+        &[REQUEST, TEXT, TEXT + 8],
+        &[REQUEST, OUT],
+        &[REQUEST, OUT],
+        &[REQUEST],
+        &[REQUEST],
+        &[REQUEST, TEXT, OUT],
+        &[REQUEST, TEXT, OUT, 64],
+        &[REQUEST, OUT],
+        &[REQUEST, OUT, 64],
+        &[REQUEST, 128, OUT, 64],
+        &[REQUEST],
+        &[REQUEST, OUT],
+        &[REQUEST, TEXT, OUT, 64],
+        &[0xFF01],
+        &[REQUEST],
+        &[REQUEST, TEXT, TEXT + 8, TEXT + 16],
+        &[REQUEST, 9],
+        &[REQUEST, TEXT],
+        &[REQUEST, 0xFF00],
+        &[REQUEST, 15_000],
+        &[REQUEST, OUT],
+    ];
+    let mut r = Run::new();
+    r.m.put(0x3000, b"STEAMHTTP_INTERFACE_VERSION002\0");
+    r.m.put(0x3100, b"STEAMHTTP_INTERFACE_VERSION003\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    for version in [0x3000, 0x3100] {
+        let http = r.call(op::CREATE_INTERFACE, &[version]).unwrap();
+        let run = |slot: usize, args: &[u64], rax: u64| {
+            *r.h.rax.borrow_mut() = rax;
+            let result = r.call(op::METHOD, &[&[http, slot as u64], args].concat()).unwrap();
+            let (_, linux, got) = r.h.calls.borrow().last().unwrap().clone();
+            assert_eq!(usize::from(linux), slot);
+            (result, got)
+        };
+        for (slot, args) in slots.iter().enumerate() {
+            let mut want = args.to_vec();
+            match slot {
+                17 => want[0] = 1,
+                22 => want[1] = 0,
+                _ => {}
+            }
+            let handle = matches!(slot, 0 | 17);
+            let (result, got) = run(slot, args, JUNK | 0x1FF01);
+            assert_eq!((result, got), (if handle { 0x1FF01 } else { 1 }, want), "slot {slot}");
+            assert_eq!(run(slot, args, JUNK | 0xFF00).0, if handle { 0xFF00 } else { 0 }, "slot {slot}");
+        }
+        // What the reference allows to be NULL, and what it answers false to,
+        // is the client's to see.
+        assert_eq!(run(21, &[7, 0], 1), (1, vec![7, 0]), "no user agent info");
+        assert_eq!(run(5, &[7, 0], 0), (0, vec![7, 0]), "no place for the call");
+        assert_eq!(run(16, &[7, TEXT, 0, 0], 0), (0, vec![7, TEXT, 0, 0]), "no body");
+        // 25 is past the last slot.
+        assert_eq!(r.call(op::METHOD, &[http, 25, 7]), Err(CallError::NotBridged));
+    }
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// D1048: ISteamHTTP's callbacks in the Windows layout: the context value moves
+/// from 4 to 8, what follows with it, and the bytes between are zero.
+#[test]
+fn the_callbacks_of_d1048_are_converted() {
+    let (request, context) = (7u32.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes());
+    let head = [&request[..], &[0; 4], &context].concat();
+    let numbers = [&128u32.to_le_bytes()[..], &64u32.to_le_bytes()].concat();
+    deliver(2102, [&request[..], &context].concat(), head.clone());
+    deliver(2103, [&request[..], &context, &numbers].concat(), [&head[..], &numbers].concat());
+
+    // The result of a call is announced with the size the game gives for it.
+    let call = 0x55u64.to_le_bytes();
+    let done = |size: u32| [&call[..], &2101i32.to_le_bytes(), &size.to_le_bytes()].concat();
+    deliver(703, done(24), done(32));
+
+    let answer = [&200u32.to_le_bytes()[..], &81u32.to_le_bytes()].concat();
+    let linux = [&request[..], &context, &[1, 0xEE, 0xEE, 0xEE], &answer].concat();
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x55, OUT, 32, 2101, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 33), [&head[..], &[1, 0, 0, 0], &answer, &[0, 0, 0, 0, 0xEE]].concat());
+    assert_eq!(call_result(&mut r, [0x55, 0x10, 32, 2101, 0]), Err(CallError::Fault), "a bad pointer");
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    // A size that is not Windows' passes as the client lays it out, and says so.
+    assert_eq!(call_result(&mut r, [0x55, OUT, 24, 2101, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 24)));
+    assert_eq!(r.lines.borrow().len(), 1);
+}
+
 /// D1042: the methods with floats reach the client at their Linux slots, each
 /// float's bits in the float registers and the rest in the integer ones.
 #[test]

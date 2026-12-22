@@ -1024,6 +1024,13 @@ callback 1330 RemoteStoragePublishedFileUpdated_t m_nPublishedFileId:u64 m_nAppI
 callback 1331 RemoteStorageFileWriteAsyncComplete_t m_eResult:enum
 callback 1332 RemoteStorageFileReadAsyncComplete_t m_hFileReadAsync:u64 m_eResult:enum m_nOffset:u32 m_cubRead:u32
 callback 1333 RemoteStorageLocalFileChange_t
+# ISteamHTTP's callbacks (D1048), the base 2100: members from the reference
+# page; the ids and both sizes (32, 16 and 24 on Windows, 24, 12 and 20 on Linux)
+# are in the two clients' own code, which posts 2102 and 2103 and answers the
+# call with 2101. A run shows 2101 (steam-check --bridge, D1048).
+callback 2101 HTTPRequestCompleted_t m_hRequest:u32 m_ulContextValue:u64 m_bRequestSuccessful:bool m_eStatusCode:enum m_unBodySize:u32
+callback 2102 HTTPRequestHeadersReceived_t m_hRequest:u32 m_ulContextValue:u64
+callback 2103 HTTPRequestDataReceived_t m_hRequest:u32 m_ulContextValue:u64 m_cOffset:u32 m_cBytesReceived:u32
 # ISteamScreenshots' callbacks (D1047), the base 2300: members from the
 # reference page; the ids and both sizes (8 and 1) are in the Linux
 # steamclient.so's own code, which posts them. No run has shown one: a check
@@ -1810,7 +1817,40 @@ interface STEAMSCREENSHOTS_INTERFACE_VERSION003 9
 6  TagPublishedFile                      forward   bool int int
 7  IsScreenshotsHooked                   forward   bool
 8  AddVRScreenshotToLibrary              forward   u32 int path-in path-in
+# D1048: names from the flat exports, one order in every table and in
+# lsteamclient's vtables; signatures from the reference page (ISteamHTTP), widths
+# as lsteamclient loads them. No overloads. A request, a cookie container and a
+# timeout are 32 bits, the context value 64; each pointer is to bytes or to one
+# number, the same on both sides (the progress to one float). The client copies
+# every text, and the body of a POST, inside the call, and writes no pointer
+# after it (observed in its code). Not social: a request goes to a server the
+# game names, not to another player.
 interface STEAMHTTP_INTERFACE_VERSION002 25
+0  CreateHTTPRequest                     forward   u32 int str
+1  SetHTTPRequestContextValue            forward   bool int int
+2  SetHTTPRequestNetworkActivityTimeout  forward   bool int int
+3  SetHTTPRequestHeaderValue             forward   bool int str str
+4  SetHTTPRequestGetOrPostParameter      forward   bool int str str
+5  SendHTTPRequest                       forward   bool int ptr
+6  SendHTTPRequestAndStreamResponse      forward   bool int ptr
+7  DeferHTTPRequest                      forward   bool int
+8  PrioritizeHTTPRequest                 forward   bool int
+9  GetHTTPResponseHeaderSize             forward   bool int str ptr
+10 GetHTTPResponseHeaderValue            forward   bool int str ptr int
+11 GetHTTPResponseBodySize               forward   bool int ptr
+12 GetHTTPResponseBodyData               forward   bool int ptr int
+13 GetHTTPStreamingResponseBodyData      forward   bool int int ptr int
+14 ReleaseHTTPRequest                    forward   bool int
+15 GetHTTPDownloadProgressPct            forward   bool int ptr
+16 SetHTTPRequestRawPostBody             forward   bool int str ptr int
+17 CreateCookieContainer                 forward   u32 bool
+18 ReleaseCookieContainer                forward   bool int
+19 SetCookie                             forward   bool int str str str
+20 SetHTTPRequestCookieContainer         forward   bool int int
+21 SetHTTPRequestUserAgentInfo           forward   bool int str
+22 SetHTTPRequestRequiresVerifiedCertificate forward bool int bool
+23 SetHTTPRequestAbsoluteTimeoutMS       forward   bool int int
+24 GetHTTPRequestWasTimedOut             forward   bool int ptr
 interface STEAMUGC_INTERFACE_VERSION010 74
 # Both clients, Windows' and Linux', answer it with constants (observed in
 # their code): no apps, build 0, -1 for a name or a folder, with a NUL in the
@@ -2329,3 +2369,34 @@ interface STEAMTIMELINE_INTERFACE_V004 18
 15 SetGamePhaseAttribute                 forward   void str str int
 16 OpenOverlayToGamePhase                forward   void str
 17 OpenOverlayToTimelineEvent            forward   void int
+
+# D1048: STEAMHTTP_INTERFACE_VERSION003, what every DLL here but NieR's asks
+# for: 002's methods at 002's slots. In both clients 002's CreateHTTPRequest
+# also turns the check of the server's certificate off for the new request. In
+# the Linux one 002's slot 22 is a constant true.
+interface STEAMHTTP_INTERFACE_VERSION003 25
+0  CreateHTTPRequest                     forward   u32 int str
+1  SetHTTPRequestContextValue            forward   bool int int
+2  SetHTTPRequestNetworkActivityTimeout  forward   bool int int
+3  SetHTTPRequestHeaderValue             forward   bool int str str
+4  SetHTTPRequestGetOrPostParameter      forward   bool int str str
+5  SendHTTPRequest                       forward   bool int ptr
+6  SendHTTPRequestAndStreamResponse      forward   bool int ptr
+7  DeferHTTPRequest                      forward   bool int
+8  PrioritizeHTTPRequest                 forward   bool int
+9  GetHTTPResponseHeaderSize             forward   bool int str ptr
+10 GetHTTPResponseHeaderValue            forward   bool int str ptr int
+11 GetHTTPResponseBodySize               forward   bool int ptr
+12 GetHTTPResponseBodyData               forward   bool int ptr int
+13 GetHTTPStreamingResponseBodyData      forward   bool int int ptr int
+14 ReleaseHTTPRequest                    forward   bool int
+15 GetHTTPDownloadProgressPct            forward   bool int ptr
+16 SetHTTPRequestRawPostBody             forward   bool int str ptr int
+17 CreateCookieContainer                 forward   u32 bool
+18 ReleaseCookieContainer                forward   bool int
+19 SetCookie                             forward   bool int str str str
+20 SetHTTPRequestCookieContainer         forward   bool int int
+21 SetHTTPRequestUserAgentInfo           forward   bool int str
+22 SetHTTPRequestRequiresVerifiedCertificate forward bool int bool
+23 SetHTTPRequestAbsoluteTimeoutMS       forward   bool int int
+24 GetHTTPRequestWasTimedOut             forward   bool int ptr
