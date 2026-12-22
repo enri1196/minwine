@@ -854,6 +854,12 @@ impl NtLayer {
         self.topology.get_or_init(|| topology::Topology::flat(self.system.number_of_processors))
     }
 
+    /// The file namespace, shared: its host work needs no NT-layer lock
+    /// (D1043).
+    pub fn vfs(&self) -> Arc<Vfs> {
+        self.vfs.clone()
+    }
+
     pub fn startup_info(&self) -> StartupInfo {
         StartupInfo {
             main_thread: CallCtx { pid: self.process_id as u32, tid: self.main_thread_id as u32 },

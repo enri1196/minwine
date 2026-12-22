@@ -604,6 +604,94 @@ static const char *set_float(void) {
     return s.result == 1 ? "stored" : s.result ? "refused" : "no-callback";
 }
 
+// D1043: what the client says of files, in the process's own form. A path is
+// UTF-8 (Valve's); the W functions take it.
+
+// The path as the W functions want it, or 0 when it is no whole DOS path: a
+// letter of the prefix's two drives, backslashes only, none at the end.
+static int dos_form(const char *path, WCHAR *wide, int room) {
+    size_t n = strlen(path);
+    if (n < 4 || (path[0] != 'C' && path[0] != 'Z') || path[1] != ':' || path[2] != '\\' || path[n - 1] == '\\' ||
+        strchr(path, '/')) {
+        return 0;
+    }
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, room);
+}
+
+// STEAMAPPS_INTERFACE_VERSION009 18, GetAppInstallDir(app, buffer, size), of
+// the first app below that 19, BIsAppInstalled, says is here: Spacewar, else
+// tools of Steam's own and games minwine is tried with. The answer counts the
+// NUL, a short buffer is cut and ended without another count (D1043), and the
+// folder opens under the very name GetFinalPathNameByHandle has for it, as a
+// game that compares it with its own module's path needs.
+static const char *install_dir(void) {
+    static const int32_t APPS[] = {APP, 228980, 1070560, 1628350, 1493710, 292030, 1593500, 1903340};
+    void *apps = interface_of("STEAMAPPS_INTERFACE_VERSION009");
+    if (!apps) {
+        return "null";
+    }
+    size_t i = 0, count = sizeof APPS / sizeof *APPS;
+    while (i < count && !SLOT(apps, 19, uint8_t(*)(void *, int32_t))(apps, APPS[i])) {
+        i++;
+    }
+    if (i == count) {
+        return "no-app-here";
+    }
+    typedef uint32_t (*InstallDir)(void *, int32_t, char *, uint32_t);
+    static char path[4096], cut[9];
+    static WCHAR wide[4096], final[4096 + 4];
+    memset(cut, 0x7E, sizeof cut);
+    uint32_t n = SLOT(apps, 18, InstallDir)(apps, APPS[i], path, sizeof path);
+    if (!n || n > sizeof path || n != strlen(path) + 1) {
+        return n ? "wrong-count" : "empty";
+    }
+    if (!dos_form(path, wide, 4096)) {
+        return "not-dos";
+    }
+    if (SLOT(apps, 18, InstallDir)(apps, APPS[i], cut, 8) != n || memcmp(cut, path, 7) || cut[7] || cut[8] != 0x7E) {
+        return "short-buffer";
+    }
+    HANDLE dir = CreateFileW(wide, 0, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (dir == INVALID_HANDLE_VALUE) {
+        return "does-not-open";
+    }
+    DWORD len = GetFinalPathNameByHandleW(dir, final, sizeof final / sizeof *final, 0);
+    CloseHandle(dir);
+    return len <= 4 || wcscmp(final + 4, wide) ? "another-name" : "dos-path";
+}
+
+// SteamInput007's pictures of a button, 23, GetGlyphPNGForActionOrigin(origin,
+// size, flags), and 41, GetGlyphForXboxOrigin(origin): strings the client
+// owns, so the same pointer each time, and files a game opens.
+static const char *glyph(void) {
+    if (!input) {
+        return "null";
+    }
+    static WCHAR wide[4096];
+    for (int i = 0; i < 2; i++) {
+        const char *path[2];
+        for (int j = 0; j < 2; j++) {
+            path[j] = i ? SLOT(input, 41, const char *(*)(void *, int))(input, 0)
+                        : SLOT(input, 23, const char *(*)(void *, int, int, uint32_t))(input, 1, 1, 0);
+        }
+        if (!path[0]) {
+            return "no-path";
+        }
+        if (path[0] != path[1]) {
+            return "another-pointer";
+        }
+        if (!dos_form(path[0], wide, 4096)) {
+            return "not-dos";
+        }
+        HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        if (file == INVALID_HANDLE_VALUE) {
+            return i ? "xbox-does-not-open" : "png-does-not-open";
+        }
+        CloseHandle(file);
+    }
+    return "dos-path";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -628,6 +716,8 @@ static const struct {
     {"user.encrypted-ticket", "delivered", encrypted_ticket},
     {"user.session-ticket", "callback", session_ticket},
     {"stats.set-float", "stored", set_float},
+    {"apps.install-dir", "dos-path", install_dir},
+    {"input.glyph", "dos-path", glyph},
 };
 
 // --------------------------------------------------------------------- main

@@ -201,7 +201,7 @@ fn arg(word: &str) -> Option<String> {
         "ptr" => "Ptr".into(),
         "str" => "Str".into(),
         "fnptr" => "FnPtr".into(),
-        "path" => "Path".into(),
+        "path-in" => "PathIn".into(),
         "bool" => "Bool".into(),
         "u8" => "U8".into(),
         "u16" => "U16".into(),
@@ -213,6 +213,7 @@ fn arg(word: &str) -> Option<String> {
         "ping-response" => "Response(Responder::Ping)".into(),
         "players-response" => "Response(Responder::Players)".into(),
         "rules-response" => "Response(Responder::Rules)".into(),
+        w if w.starts_with("path-out:") => format!("PathOut({})", w["path-out:".len()..].parse::<u8>().ok()?),
         w => {
             let n = w.strip_prefix("mem-")?.parse::<u8>().ok().filter(|n| (17..=64).contains(n))?;
             format!("Mem({n})")
@@ -260,6 +261,7 @@ fn ret(word: &str) -> Option<String> {
         "u64" => "U64".into(),
         "f32" => "F32".into(),
         "sret-u64" => "SretU64".into(),
+        "host-path" => "HostPath".into(),
         w if w.starts_with("sret-") => {
             let n = w["sret-".len()..].parse::<u8>().ok().filter(|n| (1..=64).contains(n))?;
             format!("Sret({n})")
@@ -367,6 +369,22 @@ fn parse(text: &str) -> Result<Desc> {
                 }
                 if conv == "ApiCallResult" && (args != ["Int", "Ptr", "Int", "Int", "Ptr"] || ret != "Bool") {
                     return Err(bad("api-call-result is bool int ptr int int ptr"));
+                }
+                if ret == "HostPath" && !matches!(conv, "Forward" | "Unbridged") {
+                    return Err(bad("host-path is a forwarded method's return"));
+                }
+                let paths = args.iter().filter(|a| *a == "PathIn" || a.starts_with("PathOut(")).count();
+                let plain = !(ret.starts_with("Sret") || ret.starts_with("Interface(") || ret == "F32");
+                if paths > 0 && !(plain && matches!(conv, "Forward" | "Unbridged")) {
+                    return Err(bad("a path goes to a forwarded method with a plain return"));
+                }
+                let mut outs = args.iter().filter_map(|a| sized(a, "PathOut("));
+                if let Some(n) = outs.next()
+                    && (outs.next().is_some()
+                        || args.get(n).map(String::as_str) != Some("Int")
+                        || !matches!(ret.as_str(), "Bool" | "U32"))
+                {
+                    return Err(bad("one path-out:<n>, whose size is the int argument <n>, returning bool or u32"));
                 }
                 iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args, why });
             }
@@ -510,7 +528,7 @@ fn render_thunks(d: &Desc) -> String {
         "//! The interfaces' vtable thunks and the unbridged exports (D787):\n\
          //! each thunk makes one Steam extension call (D837) or logs.\n\n\
          #![allow(non_snake_case, clippy::too_many_arguments)]\n\n\
-         use crate::{forward, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};\n\n",
+         use crate::{forward, forward_paths, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};\n\n",
     );
     for (n, i) in d.interfaces.iter().enumerate() {
         let _ = writeln!(s, "// {} ({n})\n", i.version);
@@ -545,8 +563,10 @@ fn render_thunks(d: &Desc) -> String {
                             "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    interface({n}, {slot}, this, &[{a}])\n}}"
                         )
                     } else {
+                        // The guest makes a path-in name absolute (D1043).
+                        let with = if m.args.iter().any(|a| a == "PathIn") { "forward_paths" } else { "forward" };
                         format!(
-                            "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    forward({n}, {slot}, this, &[{a}])\n}}"
+                            "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    {with}({n}, {slot}, this, &[{a}])\n}}"
                         )
                     }
                 }
@@ -791,6 +811,56 @@ callback 11 Empty_t
             "bool int ptr int int ptr why=needs-c5",
         ] {
             assert!(parse(&format!("interface A 1\n0 X api-call-result {bad}\n")).is_err(), "{bad}");
+        }
+    }
+
+    /// D1043: file names both ways: the kinds, which thunks make a name
+    /// absolute, and the shapes with no meaning.
+    #[test]
+    fn path_kinds() {
+        let d = parse(
+            "interface A 5\n\
+             0 Check forward u64 path-in\n\
+             1 Dir forward u32 int path-out:2 int\n\
+             2 Glyph forward host-path int int\n\
+             3 Both forward bool path-in path-out:2 int\n\
+             4 Later unbridged bool path-in why=planned\n",
+        )
+        .unwrap();
+        let table = render_table(&d);
+        assert!(table.contains("ret: Ret::U32, args: &[Arg::Int, Arg::PathOut(2), Arg::Int] }"));
+        assert!(table.contains("ret: Ret::HostPath, args: &[Arg::Int, Arg::Int] }"));
+        let thunks = render_thunks(&d);
+        for want in [
+            "forward_paths(0, 0, this, &[a0])",
+            "    forward(0, 1, this, &[a0, a1, a2])",
+            "    forward(0, 2, this, &[a0, a1])",
+            "forward_paths(0, 3, this, &[a0, a1, a2])",
+            "    unbridged(0, 4)",
+        ] {
+            assert!(thunks.contains(want), "{want}");
+        }
+        assert_eq!(stack_words("HostPath", &d.interfaces[0].methods[3].args), 0);
+        for bad in [
+            "forward u64 path",
+            "forward path-in int",
+            "forward bool path-out int",
+            "forward bool path-out: int",
+            "forward bool path-out:1",
+            "forward bool path-out:0 int",
+            "forward bool path-out:1 ptr",
+            "forward u64 path-out:1 int",
+            "forward i32 path-out:1 int",
+            "forward bool path-out:2 path-out:2 int",
+            "forward sret-20 path-in",
+            "forward sret-u64 path-in",
+            "forward interface:1 path-in str",
+            "forward f32 path-in",
+            "refuse bool path-in why=deprecated",
+            "refuse host-path int why=deprecated",
+            "api-call-result bool int path-in int int ptr",
+        ] {
+            assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
         }
     }
 

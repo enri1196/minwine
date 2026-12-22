@@ -14,6 +14,8 @@
 //!   (D1041) converted from the Linux layout to the Windows one by
 //!   callback id ([`convert`]), and the queue of client-to-guest calls
 //!   (the warning hooks) a guest thread drains.
+//! - `paths` (D1043): file names converted both ways, through the
+//!   runtime's `PathMap`.
 //! - [`discover`]: the host's running Steam client (`~/.steam/steam.pid`,
 //!   checked against the Steam root), which the guest `steam.exe` helper
 //!   asks about before it names itself the Steam process (D837).
@@ -28,6 +30,7 @@
 pub mod common_redist;
 pub mod extension;
 pub mod host;
+mod paths;
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -35,6 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use nt_types::abi::Plain;
+use runtime::extension::PathMap;
 
 use steam_abi::{
     self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Responder, Ret,
@@ -80,6 +84,9 @@ pub trait Host {
     fn get_callback(&self, pipe: i32) -> Option<RawCallback>;
     /// A copy of a callback's bytes ([`RawCallback::param`], `size`).
     fn payload(&self, param: u64, size: i32) -> Vec<u8>;
+    /// The bytes of the client's string at `text`, a method's result, without
+    /// the NUL: at most `max` (D1043).
+    fn string(&self, text: u64, max: usize) -> Vec<u8>;
     /// `Steam_FreeLastCallback(pipe)`.
     fn free_last_callback(&self, pipe: i32) -> bool;
     /// The result of API call `call` into `out`, asked where `from` says;
@@ -205,6 +212,8 @@ struct State {
     /// server query (D915), until `ReleaseRequest` or `CancelServerQuery`.
     requests: Vec<(u64, u64)>,
     queries: Vec<(u32, u64)>,
+    /// The client's file names in the guest's form (D1043).
+    names: paths::Names,
 }
 
 /// The most request and query entries kept (D915): a query whose object
@@ -251,11 +260,6 @@ pub fn convert(cb: &Callback, linux: &[u8], lookup: &dyn Fn(i32) -> Option<&'sta
         }
     }
     out
-}
-
-/// Whether `name` is a bare file name: no drive, no separator.
-fn bare_name(name: &[u8]) -> bool {
-    !name.is_empty() && !name.iter().any(|b| matches!(b, b'\\' | b'/' | b':'))
 }
 
 /// The longest notice line: `MinwineLog`'s bound, past which the runtime
@@ -340,14 +344,14 @@ fn by_class(m: &Method) -> bool {
 /// and a struct by value read from the guest's copy. The integers that fit
 /// go in the registers after `this`, and floats in `xmm0` to `xmm7` (D1042);
 /// struct words and what is left of either class go on the stack in argument
-/// order.
+/// order. File names are the client's already ([`Engine::client_args`]).
 fn linux_args(mem: &dyn Memory, m: &Method, args: &[u64], responder: u64) -> Result<LinuxArgs, CallError> {
     let by_class = by_class(m);
     let room = steam::SYSV_INTS - usize::from(by_class && hidden_pointer(m.ret));
     let (mut regs, mut floats, mut stack) = (Vec::new(), Vec::new(), Vec::new());
     for (&a, kind) in args.iter().zip(m.args) {
         let v = match *kind {
-            Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::Path => a,
+            Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::PathIn | Arg::PathOut(_) => a,
             Arg::Bool => u64::from(a & 0xff != 0),
             Arg::U8 => a & 0xff,
             Arg::U16 => a & 0xffff,
@@ -396,18 +400,11 @@ fn arg_slice<'a>(block: &'a [u64; BLOCK_SLOTS], m: &Method) -> &'a [u64] {
 /// A guest string of at most [`MAX_VERSION`] bytes, read a byte at a time
 /// so a string that ends just before an unmapped page reads.
 fn read_cstr(mem: &dyn Memory, addr: u64) -> Result<CString, CallError> {
-    read_cstr_max(mem, addr, MAX_VERSION)
-}
-
-/// The longest file name a `path` argument may be (`MAX_PATH`).
-const MAX_PATH: usize = 260;
-
-fn read_cstr_max(mem: &dyn Memory, addr: u64, max: usize) -> Result<CString, CallError> {
     if addr == 0 {
         return Err(CallError::Fault);
     }
     let mut out = Vec::new();
-    for i in 0..max as u64 {
+    for i in 0..MAX_VERSION as u64 {
         let mut b = [0u8];
         mem.read(addr.checked_add(i).ok_or(CallError::Fault)?, &mut b).map_err(|_| CallError::Fault)?;
         if b[0] == 0 {
@@ -427,7 +424,7 @@ fn masked(ret: Ret, rax: u64) -> u64 {
         Ret::U16 => rax & 0xffff,
         Ret::I16 => u64::from(i32::from(rax as i16) as u32),
         Ret::I32 | Ret::U32 | Ret::F32 => u64::from(rax as u32),
-        Ret::U64 | Ret::SretU64 | Ret::Interface(_) => rax,
+        Ret::U64 | Ret::SretU64 | Ret::Interface(_) | Ret::HostPath => rax,
         Ret::Sret(_) => 0,
     }
 }
@@ -512,11 +509,12 @@ impl Engine {
         &self,
         host: &dyn Host,
         mem: &dyn Memory,
+        paths: &dyn PathMap,
         log: &dyn Fn(&str),
         operation: u64,
         block: &[u64; BLOCK_SLOTS],
     ) -> Result<u64, CallError> {
-        let r = self.dispatch(host, mem, log, operation, block);
+        let r = self.dispatch(host, mem, paths, log, operation, block);
         // The client may have changed the host environment during the call
         // (D804): put it back before anything else reads it. The names not
         // reported before go in one line, or a few long ones (D851).
@@ -535,6 +533,7 @@ impl Engine {
         &self,
         host: &dyn Host,
         mem: &dyn Memory,
+        paths: &dyn PathMap,
         log: &dyn Fn(&str),
         operation: u64,
         block: &[u64; BLOCK_SLOTS],
@@ -547,7 +546,7 @@ impl Engine {
                 let Some(i) = self.bridged(log, &version) else { return Ok(0) };
                 Ok(self.wrap(log, host.create_interface(&version), i))
             }
-            op::METHOD => self.method(host, mem, log, block),
+            op::METHOD => self.method(host, mem, paths, log, block),
             op::RELEASE_THREAD_LOCAL_MEMORY => {
                 if self.loaded().is_ok() {
                     host.release_thread_local_memory(block[0] & 0xff != 0);
@@ -615,6 +614,7 @@ impl Engine {
         &self,
         host: &dyn Host,
         mem: &dyn Memory,
+        paths: &dyn PathMap,
         log: &dyn Fn(&str),
         block: &[u64; BLOCK_SLOTS],
     ) -> Result<u64, CallError> {
@@ -671,11 +671,7 @@ impl Engine {
                     && mem.read(args[2], &mut kind).is_ok()
                     && u32::from_le_bytes(kind) == steam::FILE_PATH_ABSOLUTE
                 {
-                    self.once(
-                        log,
-                        format!("steam: {version}::{} named a host path; paths are not converted yet (D788, D915); it returns NULL", m.name),
-                    );
-                    return Ok(0);
+                    return Ok(self.kept_name(host, paths, log, m, version, name));
                 }
                 Ok(name)
             }
@@ -684,15 +680,16 @@ impl Engine {
                 self.get_api_call_result(host, mem, log, from, args)
             }
             Conv::Forward => {
-                for (a, kind) in args.iter().zip(m.args) {
-                    if *kind == Arg::Path && !bare_name(read_cstr_max(mem, *a, MAX_PATH)?.as_bytes()) {
-                        self.once(
-                            log,
-                            format!("steam: {version}::{} got a path; file names are not converted yet (D788); it returns 0", m.name),
-                        );
-                        return Ok(0);
+                // The client's own file names, alive until the call is over.
+                let names = if paths::has_names(m) {
+                    match self.client_args(mem, paths, log, m, args, version)? {
+                        Some(n) => Some(n),
+                        None => return Ok(0),
                     }
-                }
+                } else {
+                    None
+                };
+                let args = names.as_ref().map_or(args, |n| &n.args[..]);
                 let Some((id, host_object)) = self.responder(host, log, m, args, version) else { return Ok(0) };
                 let linux = match linux_args(mem, m, args, host_object) {
                     Ok(l) => l,
@@ -717,7 +714,13 @@ impl Engine {
                 if id != 0 {
                     self.keep_responder(host, m.ret, r, id);
                 }
-                Ok(r)
+                if m.ret == Ret::HostPath {
+                    return Ok(self.kept_name(host, paths, log, m, version, r));
+                }
+                match &names {
+                    Some(n) => self.write_path(mem, paths, log, m, version, (n, r)),
+                    None => Ok(r),
+                }
             }
         }
     }

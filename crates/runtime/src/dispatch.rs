@@ -1416,6 +1416,7 @@ impl<H: Host> Runtime<H> {
                 self.extensions.get(),
                 &|m| self.log(m),
                 mem,
+                &crate::extension::VfsPaths::new(self.in_process.as_deref()),
                 (extension, operation, &block),
                 result,
             )),

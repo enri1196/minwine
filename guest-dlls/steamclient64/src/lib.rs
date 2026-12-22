@@ -23,6 +23,9 @@
 //!   callback, `Steam_BGetCallback` runs the client-to-guest calls the host
 //!   queued (the warning hooks, and the server browser's calls on the
 //!   game's response objects, D915) on its own thread.
+//! - File names (D1043): a name the client opens is made absolute here, on
+//!   the calling thread, for the current directory is the guest's; the host
+//!   resolves it. What the client answers with a path the host has converted.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -39,8 +42,10 @@ use nt_types::abi::Plain;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::{NtStatus, RawCall, Sysno};
 use steam_abi::{
-    self as st, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call, object, op,
+    self as st, Arg, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call, object, op,
 };
+
+use imports::HeapBlock;
 
 guest_common::dll_entry!();
 
@@ -317,6 +322,58 @@ pub(crate) fn forward(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
             0
         }
     }
+}
+
+/// [`forward`] for a method with file names (D1043): each `Arg::PathIn` goes
+/// to the host as the absolute UTF-16 name, NULL as NULL. A name that cannot
+/// be made one (too long, no memory) returns 0 uncalled.
+pub(crate) fn forward_paths(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    let mut given = [0u64; BLOCK_SLOTS - 2];
+    given[..args.len()].copy_from_slice(args);
+    // The names live until the host has answered.
+    let mut names = [const { None::<HeapBlock> }; BLOCK_SLOTS - 2];
+    let kinds = st::method(index, slot).map_or(&[][..], |m| m.args);
+    for ((arg, name), kind) in given.iter_mut().zip(&mut names).zip(kinds) {
+        if *kind != Arg::PathIn || *arg == 0 {
+            continue;
+        }
+        let Some(full) = full_name(*arg) else {
+            if first_time(index, slot) {
+                say(index, slot, b"got a file name that has no absolute form; it returns 0 (D1043)");
+            }
+            return 0;
+        };
+        *arg = full.addr();
+        *name = Some(full);
+    }
+    forward(index, slot, this, &given[..args.len()])
+}
+
+/// The absolute name of the UTF-8 file name at `text`, as NUL-terminated
+/// UTF-16: `RtlGetFullPathName_U` over this process's current directory, as
+/// `CreateFile` applies it. An invalid sequence becomes U+FFFD; an empty name
+/// stays empty. On the heap: a name can be 64 KiB, more than a small thread
+/// stack should give.
+fn full_name(text: u64) -> Option<HeapBlock> {
+    const ROOM: u32 = 2 * (st::MAX_PATH_UNITS as u32 + 1);
+    // Nothing longer in UTF-8 fits a name's units.
+    let bytes = ptr::GuestPtr::<u8>::new(text);
+    let len = (0..=3 * st::MAX_PATH_UNITS).find(|&i| bytes.add(i).read() == 0)?;
+    let full = HeapBlock::new(u64::from(ROOM))?;
+    if len == 0 {
+        ptr::write_u16(full.addr(), 0);
+        return Some(full);
+    }
+    // No byte gives more than one unit.
+    let wide = HeapBlock::new(2 * (len as u64 + 1))?;
+    let mut size = 0u32;
+    let s = imports::RtlUTF8ToUnicodeN(wide.addr(), 2 * len as u32, ptr::addr_of(&mut size), text, len as u32);
+    if NtStatus(s).is_error() {
+        return None;
+    }
+    ptr::GuestPtr::<u16>::new(wide.addr()).add(size as usize / 2).write(0);
+    let n = imports::RtlGetFullPathName_U(wide.addr(), ROOM, full.addr(), 0);
+    (n != 0 && n < ROOM).then_some(full)
 }
 
 /// A method returning an interface: the guest object, or NULL.

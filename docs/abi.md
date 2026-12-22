@@ -462,6 +462,17 @@ by a `u32` id. The runtime knows no extension by name.
   - A misaligned or unwritable `Result`: the pointer checks' status.
   - The extension's own failure status passes through unchanged, and
     `Result` is not written.
+- **What an extension is given** (`runtime::extension::Call`): the
+  operation, the block, the guest's memory, the log, and `paths` (D1043), which
+  converts file names over the process's namespace. `host_path` takes an
+  absolute DOS name in UTF-16 and gives the host path it names, whether or not
+  the file is there; `dos_path` takes an absolute host path and gives its DOS
+  name in the form the process's module names have (links resolved, `C:`
+  inside the prefix, `Z:` outside, no separator at the end). A name that is
+  not absolute is `STATUS_OBJECT_PATH_SYNTAX_BAD`, a drive that is not mapped
+  or a UNC name `STATUS_OBJECT_PATH_NOT_FOUND`, a device
+  `STATUS_OBJECT_TYPE_MISMATCH`, a name NT refuses
+  `STATUS_OBJECT_NAME_INVALID`. No lock is held when either returns.
 - **Number 162** (`MinwineSteam`, D787) is retired: it decodes as unknown
   (`STATUS_NOT_IMPLEMENTED`), and its number is never reused.
 - **The Steam extension** (id 1, `crates/steam`, enabled only by
@@ -6058,7 +6069,7 @@ that function. Everything else takes syscall 159 as above.
   interface version its vtable length and its named slots, each with its
   Linux slot, conversion (`Forward`, `Refuse`, `CallbackCheck`,
   `Unbridged`, `WarningHook`), return kind and argument kinds (`Int`,
-  `Ptr`, `Str`, `FnPtr`, `Path`). An interface's index is
+  `Ptr`, `Str`, `FnPtr`, `PathIn`, `PathOut` and those below). An interface's index is
   its position; versions are appended. A slot that is not named, or is
   `Unbridged`, never reaches the host: its thunk logs once and returns 0.
 - **The call** is `MinwineExtension(1, op, block, 128, result)` (syscall
@@ -6100,9 +6111,25 @@ that function. Everything else takes syscall 159 as above.
     of the guest's. `WarningHook` (D788) passes one of the host's hook
     functions, one per such slot, in place of the guest's (NULL stays
     NULL); each message the client sends it is queued for
-    `NEXT_CLIENT_CALL`. A `Path` argument (at most 260 bytes) is
-    forwarded only when it is a bare name with no `\`, `/` or `:`; any
-    other is logged once and the method answers 0 without a call.
+    `NEXT_CLIENT_CALL`.
+    D1043 converts file names. A `PathIn` argument is the guest's `const
+    char *` name in UTF-8. The thunk makes it absolute with
+    `RtlGetFullPathName_U` on the calling thread, and the block slot holds the
+    address of that name in UTF-16, NUL-terminated, at most 32766 units; the
+    client gets the host path it names. NULL stays NULL and an empty name
+    empty. A name with no host path (a drive that is not mapped, UNC, a
+    device, too long) is logged once and the method answers 0 without a call.
+    A `PathOut(n)` argument is the guest's buffer, whose size in bytes is
+    argument `n`. The client writes a host buffer of 4096 bytes, and the guest
+    gets the DOS path in UTF-8, cut and NUL-terminated when its buffer is
+    short. A `u32` result is the bytes the whole DOS path takes with its NUL,
+    whatever fitted, also for a NULL buffer or a size of 0; a `bool` is the
+    client's, which is asked with size 0 when the guest gives no room. A call
+    that fails leaves the buffer as it was. A `HostPath` return is the
+    client's string: the guest gets its DOS path in UTF-8, in host memory that
+    is kept per string and never moves or goes. NULL, and a string that is no
+    absolute path, stay as they are. At most 4096 are kept; past that the
+    method answers NULL (logged once).
     D915 adds argument kinds and conversions. A `Bool` argument reaches
     the client as 0 or 1, `U8` and `U16` zero-extended. A `Mem(n)`
     argument (a struct of 17 to 64 bytes by value; the guest passes the
@@ -6119,8 +6146,9 @@ that function. Everything else takes syscall 159 as above.
     either release drops the calls still queued for it, and a request
     that fails (0, or `HSERVERQUERY_INVALID`) frees it at once. At most
     1024 live host objects; past that the method answers 0 without a
-    call. `LocalFileChange` (`GetLocalFileChange`) answers NULL when the
-    path type the client wrote is absolute (1): that name is a host path.
+    call. `LocalFileChange` (`GetLocalFileChange`) answers the
+    client's name; when the path type the client wrote is absolute (1), that
+    name is a host path and is given as a `HostPath` return is.
     `ApiCallResult` (D1041, `ISteamUtils::GetAPICallResult`) takes the call
     handle, the guest's buffer, its size, the expected callback id and the
     guest's `bool *pbFailed` in slots 2 to 6, and follows

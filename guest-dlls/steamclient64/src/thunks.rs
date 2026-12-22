@@ -4,7 +4,7 @@
 
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
-use crate::{forward, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};
+use crate::{forward, forward_paths, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};
 
 // SteamClient017 (0)
 
@@ -336,8 +336,8 @@ pub extern "system" fn s2_5(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(2, 5, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s2_6(_this: u64) -> u64 {
-    unbridged(2, 6)
+pub extern "system" fn s2_6(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(2, 6, this, &[a0, a1])
 }
 
 pub extern "system" fn s2_7(_this: u64) -> u64 {
@@ -523,7 +523,7 @@ pub extern "system" fn s3_18(_this: u64) -> u64 {
 }
 
 pub extern "system" fn s3_19(this: u64, a0: u64) -> u64 {
-    forward(3, 19, this, &[a0])
+    forward_paths(3, 19, this, &[a0])
 }
 
 pub extern "system" fn s3_20(_this: u64) -> u64 {
@@ -981,7 +981,7 @@ pub extern "system" fn s6_18(_this: u64) -> u64 {
 }
 
 pub extern "system" fn s6_19(this: u64, a0: u64) -> u64 {
-    forward(6, 19, this, &[a0])
+    forward_paths(6, 19, this, &[a0])
 }
 
 pub extern "system" fn s6_20(_this: u64) -> u64 {
@@ -1050,8 +1050,8 @@ pub extern "system" fn s7_5(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(7, 5, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s7_6(_this: u64) -> u64 {
-    unbridged(7, 6)
+pub extern "system" fn s7_6(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(7, 6, this, &[a0, a1])
 }
 
 pub extern "system" fn s7_7(_this: u64) -> u64 {
@@ -1202,8 +1202,8 @@ pub extern "system" fn s9_17(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(9, 17, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s9_18(_this: u64) -> u64 {
-    unbridged(9, 18)
+pub extern "system" fn s9_18(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(9, 18, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s9_19(this: u64, a0: u64) -> u64 {
@@ -1231,7 +1231,7 @@ pub extern "system" fn s9_24(_this: u64) -> u64 {
 }
 
 pub extern "system" fn s9_25(this: u64, a0: u64) -> u64 {
-    forward(9, 25, this, &[a0])
+    forward_paths(9, 25, this, &[a0])
 }
 
 pub extern "system" fn s9_26(this: u64, a0: u64, a1: u64) -> u64 {
@@ -1640,8 +1640,8 @@ pub extern "system" fn s12_5(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(12, 5, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s12_6(_this: u64) -> u64 {
-    unbridged(12, 6)
+pub extern "system" fn s12_6(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(12, 6, this, &[a0, a1])
 }
 
 pub extern "system" fn s12_7(_this: u64) -> u64 {
@@ -1754,8 +1754,8 @@ pub extern "system" fn s13_1(this: u64) -> u64 {
     forward(13, 1, this, &[])
 }
 
-pub extern "system" fn s13_2(_this: u64) -> u64 {
-    unbridged(13, 2)
+pub extern "system" fn s13_2(this: u64, a0: u64) -> u64 {
+    forward_paths(13, 2, this, &[a0])
 }
 
 pub extern "system" fn s13_3(this: u64, a0: u64) -> u64 {
@@ -1838,16 +1838,16 @@ pub extern "system" fn s13_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> 
     forward(13, 22, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s13_23(_this: u64) -> u64 {
-    unbridged(13, 23)
+pub extern "system" fn s13_23(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(13, 23, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s13_24(_this: u64) -> u64 {
-    unbridged(13, 24)
+pub extern "system" fn s13_24(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(13, 24, this, &[a0, a1])
 }
 
-pub extern "system" fn s13_25(_this: u64) -> u64 {
-    unbridged(13, 25)
+pub extern "system" fn s13_25(this: u64, a0: u64) -> u64 {
+    forward(13, 25, this, &[a0])
 }
 
 pub extern "system" fn s13_26(this: u64, a0: u64) -> u64 {
@@ -1910,8 +1910,8 @@ pub extern "system" fn s13_40(this: u64, a0: u64) -> u64 {
     forward(13, 40, this, &[a0])
 }
 
-pub extern "system" fn s13_41(_this: u64) -> u64 {
-    unbridged(13, 41)
+pub extern "system" fn s13_41(this: u64, a0: u64) -> u64 {
+    forward(13, 41, this, &[a0])
 }
 
 pub extern "system" fn s13_42(this: u64, a0: u64, a1: u64) -> u64 {
@@ -2266,8 +2266,8 @@ pub extern "system" fn s15_1(this: u64) -> u64 {
     forward(15, 1, this, &[])
 }
 
-pub extern "system" fn s15_2(_this: u64) -> u64 {
-    unbridged(15, 2)
+pub extern "system" fn s15_2(this: u64, a0: u64) -> u64 {
+    forward_paths(15, 2, this, &[a0])
 }
 
 pub extern "system" fn s15_3(this: u64, a0: u64) -> u64 {
@@ -2350,16 +2350,16 @@ pub extern "system" fn s15_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> 
     forward(15, 22, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s15_23(_this: u64) -> u64 {
-    unbridged(15, 23)
+pub extern "system" fn s15_23(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(15, 23, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s15_24(_this: u64) -> u64 {
-    unbridged(15, 24)
+pub extern "system" fn s15_24(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(15, 24, this, &[a0, a1])
 }
 
-pub extern "system" fn s15_25(_this: u64) -> u64 {
-    unbridged(15, 25)
+pub extern "system" fn s15_25(this: u64, a0: u64) -> u64 {
+    forward(15, 25, this, &[a0])
 }
 
 pub extern "system" fn s15_26(this: u64, a0: u64) -> u64 {
@@ -2422,8 +2422,8 @@ pub extern "system" fn s15_40(this: u64, a0: u64) -> u64 {
     forward(15, 40, this, &[a0])
 }
 
-pub extern "system" fn s15_41(_this: u64) -> u64 {
-    unbridged(15, 41)
+pub extern "system" fn s15_41(this: u64, a0: u64) -> u64 {
+    forward(15, 41, this, &[a0])
 }
 
 pub extern "system" fn s15_42(this: u64, a0: u64, a1: u64) -> u64 {
@@ -2520,8 +2520,8 @@ pub extern "system" fn s16_16(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> 
     forward(16, 16, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s16_17(_this: u64) -> u64 {
-    unbridged(16, 17)
+pub extern "system" fn s16_17(this: u64, a0: u64) -> u64 {
+    forward(16, 17, this, &[a0])
 }
 
 pub extern "system" fn s16_18(this: u64, a0: u64) -> u64 {
@@ -2572,8 +2572,8 @@ pub extern "system" fn s16_29(this: u64, a0: u64) -> u64 {
     forward(16, 29, this, &[a0])
 }
 
-pub extern "system" fn s16_30(_this: u64) -> u64 {
-    unbridged(16, 30)
+pub extern "system" fn s16_30(this: u64, a0: u64) -> u64 {
+    forward(16, 30, this, &[a0])
 }
 
 pub extern "system" fn s16_31(this: u64, a0: u64, a1: u64) -> u64 {
@@ -2806,8 +2806,8 @@ pub extern "system" fn s17_53(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4:
     forward(17, 53, this, &[a0, a1, a2, a3, a4, a5])
 }
 
-pub extern "system" fn s17_54(_this: u64) -> u64 {
-    unbridged(17, 54)
+pub extern "system" fn s17_54(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward_paths(17, 54, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s17_55(this: u64) -> u64 {
@@ -3166,8 +3166,8 @@ pub extern "system" fn s21_5(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(21, 5, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s21_6(_this: u64) -> u64 {
-    unbridged(21, 6)
+pub extern "system" fn s21_6(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(21, 6, this, &[a0, a1])
 }
 
 pub extern "system" fn s21_7(_this: u64) -> u64 {
@@ -3349,7 +3349,7 @@ pub extern "system" fn s22_18(_this: u64) -> u64 {
 }
 
 pub extern "system" fn s22_19(this: u64, a0: u64) -> u64 {
-    forward(22, 19, this, &[a0])
+    forward_paths(22, 19, this, &[a0])
 }
 
 pub extern "system" fn s22_20(_this: u64) -> u64 {
@@ -4090,8 +4090,8 @@ pub extern "system" fn s25_53(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4:
     forward(25, 53, this, &[a0, a1, a2, a3, a4, a5])
 }
 
-pub extern "system" fn s25_54(_this: u64) -> u64 {
-    unbridged(25, 54)
+pub extern "system" fn s25_54(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward_paths(25, 54, this, &[a0, a1, a2])
 }
 
 // SteamNetworking005 (26)
@@ -4302,8 +4302,8 @@ pub extern "system" fn s27_28(this: u64, a0: u64) -> u64 {
     forward(27, 28, this, &[a0])
 }
 
-pub extern "system" fn s27_29(_this: u64) -> u64 {
-    unbridged(27, 29)
+pub extern "system" fn s27_29(this: u64, a0: u64) -> u64 {
+    forward(27, 29, this, &[a0])
 }
 
 pub extern "system" fn s27_30(this: u64, a0: u64) -> u64 {
@@ -5353,7 +5353,7 @@ pub extern "system" fn s38_17(_this: u64) -> u64 {
 }
 
 pub extern "system" fn s38_18(this: u64, a0: u64) -> u64 {
-    forward(38, 18, this, &[a0])
+    forward_paths(38, 18, this, &[a0])
 }
 
 pub extern "system" fn s38_19(_this: u64) -> u64 {
@@ -5636,8 +5636,8 @@ pub extern "system" fn s40_17(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(40, 17, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s40_18(_this: u64) -> u64 {
-    unbridged(40, 18)
+pub extern "system" fn s40_18(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(40, 18, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s40_19(this: u64, a0: u64) -> u64 {
@@ -5726,8 +5726,8 @@ pub extern "system" fn s41_17(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(41, 17, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s41_18(_this: u64) -> u64 {
-    unbridged(41, 18)
+pub extern "system" fn s41_18(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(41, 18, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s41_19(this: u64, a0: u64) -> u64 {
@@ -5755,7 +5755,7 @@ pub extern "system" fn s41_24(_this: u64) -> u64 {
 }
 
 pub extern "system" fn s41_25(this: u64, a0: u64) -> u64 {
-    forward(41, 25, this, &[a0])
+    forward_paths(41, 25, this, &[a0])
 }
 
 pub extern "system" fn s41_26(this: u64, a0: u64, a1: u64) -> u64 {
@@ -6370,8 +6370,8 @@ pub extern "system" fn s45_1(this: u64) -> u64 {
     forward(45, 1, this, &[])
 }
 
-pub extern "system" fn s45_2(_this: u64) -> u64 {
-    unbridged(45, 2)
+pub extern "system" fn s45_2(this: u64, a0: u64) -> u64 {
+    forward_paths(45, 2, this, &[a0])
 }
 
 pub extern "system" fn s45_3(this: u64, a0: u64) -> u64 {
@@ -6454,16 +6454,16 @@ pub extern "system" fn s45_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> 
     forward(45, 22, this, &[a0, a1, a2, a3])
 }
 
-pub extern "system" fn s45_23(_this: u64) -> u64 {
-    unbridged(45, 23)
+pub extern "system" fn s45_23(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(45, 23, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s45_24(_this: u64) -> u64 {
-    unbridged(45, 24)
+pub extern "system" fn s45_24(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(45, 24, this, &[a0, a1])
 }
 
-pub extern "system" fn s45_25(_this: u64) -> u64 {
-    unbridged(45, 25)
+pub extern "system" fn s45_25(this: u64, a0: u64) -> u64 {
+    forward(45, 25, this, &[a0])
 }
 
 pub extern "system" fn s45_26(this: u64, a0: u64) -> u64 {
@@ -6526,8 +6526,8 @@ pub extern "system" fn s45_40(this: u64, a0: u64) -> u64 {
     forward(45, 40, this, &[a0])
 }
 
-pub extern "system" fn s45_41(_this: u64) -> u64 {
-    unbridged(45, 41)
+pub extern "system" fn s45_41(this: u64, a0: u64) -> u64 {
+    forward(45, 41, this, &[a0])
 }
 
 pub extern "system" fn s45_42(this: u64, a0: u64, a1: u64) -> u64 {

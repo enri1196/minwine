@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use guest_mem::GuestMemory;
 use nt_types::NtStatus;
-use runtime::extension::{Call, Extension};
+use runtime::extension::{Call, Extension, PathMap};
 use steam_abi::{BLOCK_SIZE, BLOCK_SLOTS, EXTENSION_ID};
 
 use crate::host::SysHost;
@@ -56,12 +56,13 @@ pub fn serve(
     engine: &Engine,
     host: &dyn Host,
     mem: &dyn Memory,
+    paths: &dyn PathMap,
     log: &dyn Fn(&str),
     operation: u64,
     block: &[u8],
 ) -> Result<u64, NtStatus> {
     let block = block_of(block)?;
-    engine.call(host, mem, log, operation, &block).map_err(|e| status_of(&e))
+    engine.call(host, mem, paths, log, operation, &block).map_err(|e| status_of(&e))
 }
 
 /// The Steam extension of one process.
@@ -72,7 +73,7 @@ pub struct Steam {
 
 impl Extension for Steam {
     fn call(&self, c: &Call<'_>) -> Result<u64, NtStatus> {
-        serve(&self.engine, &SysHost, &Guest(c.mem), c.log, c.operation, c.block)
+        serve(&self.engine, &SysHost, &Guest(c.mem), c.paths, c.log, c.operation, c.block)
     }
 }
 

@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 19] = [
+const BRIDGE_CHECKS: [&str; 21] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D915's interfaces, live: a lobby search, a P2P question, a LAN list.
@@ -97,6 +97,9 @@ const BRIDGE_CHECKS: [&str; 19] = [
     // D1042: float arguments, on Spacewar's own stat (Q20, the user's yes). The
     // stat only ever goes up, so what is set and stored is the value it has.
     "stats.set-float: stored",
+    // D1043: paths the client gives, which open under that name.
+    "apps.install-dir: dos-path",
+    "input.glyph: dos-path",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

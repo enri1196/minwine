@@ -253,7 +253,8 @@ pub enum Conv {
     CancelQuery,
     /// `ISteamRemoteStorage::GetLocalFileChange(iFile, pEChangeType,
     /// pEFilePathType)` (D915): forwarded; a name of the absolute path type
-    /// is a host path, so the method answers NULL (logged once).
+    /// is a host path and comes back as [`Ret::HostPath`] does (D1043), any
+    /// other as it is.
     LocalFileChange,
     /// `ISteamUtils::GetAPICallResult(hSteamAPICall, pCallback, cubCallback,
     /// iCallbackExpected, pbFailed)` (D1041): [`op::GET_API_CALL_RESULT`] on
@@ -293,6 +294,10 @@ pub enum Ret {
     /// A `float` (D1042): `xmm0` on both sides, its bits in the low half of
     /// the result.
     F32,
+    /// A `const char *` to a host path the client owns (D1043): the guest
+    /// gets its DOS path in UTF-8, in memory the host keeps for the
+    /// process's life, the same pointer for the same path. NULL is NULL.
+    HostPath,
 }
 
 /// The largest [`Ret::Sret`] struct.
@@ -310,9 +315,15 @@ pub enum Arg {
     Str,
     /// A guest function pointer.
     FnPtr,
-    /// A file name (D788): forwarded only when it is a bare name, without
-    /// a drive or a separator; Windows paths are not converted yet.
-    Path,
+    /// A file name the client opens (D1043). The guest thunk makes it
+    /// absolute and passes its UTF-16 text, NUL-terminated, at most
+    /// [`MAX_PATH_UNITS`] long; the client gets the host path it names. NULL
+    /// stays NULL and an empty name empty.
+    PathIn,
+    /// A buffer the client writes a host path to (D1043); its size in bytes
+    /// is argument `n`. The guest gets the DOS path in UTF-8. The method
+    /// returns a `bool`, or the bytes the whole path takes with its NUL.
+    PathOut(u8),
     /// A C++ `bool` (D915): MSVC sets only the low byte of its register;
     /// passed as 0 or 1.
     Bool,
@@ -377,6 +388,10 @@ pub enum Returns<'a> {
 /// `k_ERemoteStorageFilePathType_Absolute`: a name that is a full path
 /// (D915).
 pub const FILE_PATH_ABSOLUTE: u32 = 1;
+
+/// The longest [`Arg::PathIn`] name, in UTF-16 units without the NUL: what a
+/// `UNICODE_STRING` holds.
+pub const MAX_PATH_UNITS: usize = 32766;
 
 /// One named slot of an interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -758,7 +773,7 @@ mod tests {
         assert_eq!(at(10).args, &[Arg::Int, Arg::Ptr]);
         assert_eq!((at(13).name, at(13).conv), ("RunFrame", Conv::Forward));
         assert_eq!(at(15).conv, Conv::WarningHook);
-        assert_eq!(at(18).args, &[Arg::Path]);
+        assert_eq!(at(18).args, &[Arg::PathIn]);
         assert_eq!(at(22).name, "GetSteamUILanguage");
         assert_eq!((at(37).name, at(37).conv), ("IsRunningOnSteamHardware", Conv::Forward));
         assert_eq!((at(37).ret, at(38).ret), (Ret::I32, Ret::I32), "enums, not bools (D1040)");
@@ -909,7 +924,7 @@ mod tests {
         assert_eq!((at(47).name, at(47).conv), ("SetDualSenseTriggerEffect", Conv::Forward));
         assert_eq!((at(47).ret, at(47).args), (Ret::Void, &[Arg::Int, Arg::Ptr][..]));
         let mut unbridged = seven.methods.iter().filter(|m| m.conv == Conv::Unbridged).map(|m| m.slot);
-        assert!(unbridged.by_ref().eq([2, 8, 23, 24, 25, 36, 41]));
+        assert!(unbridged.by_ref().eq([8, 36]));
         // 005 stops before the trigger effect.
         let five = interface(interface_index(b"SteamInput005").unwrap()).unwrap();
         assert!(five.slots == 47 && five.methods.iter().all(|m| m.name != "SetDualSenseTriggerEffect"));
@@ -1079,6 +1094,67 @@ mod tests {
         assert_eq!(controller.methods.len(), 31, "every slot named");
     }
 
+    /// D1043: every method that takes or gives a file name, in every version
+    /// that has it, and no other.
+    #[test]
+    fn the_interfaces_of_d1043() {
+        const IN: &[Arg] = &[Arg::PathIn];
+        const DOWNLOAD: &[Arg] = &[Arg::Int, Arg::PathIn, Arg::Int];
+        const FOLDER: &[Arg] = &[Arg::PathOut(1), Arg::Int];
+        const INSTALL: &[Arg] = &[Arg::Int, Arg::PathOut(2), Arg::Int];
+        const INTS: &[Arg] = &[Arg::Int; 3];
+        type Row = (&'static str, u16, Ret, &'static [Arg]);
+        let families: [(&[&str], &[Row]); 9] = [
+            (
+                &["SteamInput005", "SteamInput006", "SteamInput007"],
+                &[
+                    ("SetInputActionManifestFilePath", 2, Ret::Bool, IN),
+                    ("GetGlyphPNGForActionOrigin", 23, Ret::HostPath, INTS),
+                    ("GetGlyphSVGForActionOrigin", 24, Ret::HostPath, INTS.split_at(2).0),
+                    ("GetGlyphForActionOrigin_Legacy", 25, Ret::HostPath, INTS.split_at(1).0),
+                    ("GetGlyphForXboxOrigin", 41, Ret::HostPath, INTS.split_at(1).0),
+                ],
+            ),
+            (&["SteamController006"], &[("GetGlyphForActionOrigin", 29, Ret::HostPath, INTS.split_at(1).0)]),
+            (
+                &["SteamController008"],
+                &[
+                    ("GetGlyphForActionOrigin", 17, Ret::HostPath, INTS.split_at(1).0),
+                    ("GetGlyphForXboxOrigin", 30, Ret::HostPath, INTS.split_at(1).0),
+                ],
+            ),
+            (
+                &["SteamUser017", "SteamUser019", "SteamUser021", "SteamUser023"],
+                &[("GetUserDataFolder", 6, Ret::Bool, FOLDER)],
+            ),
+            (&["STEAMAPPS_INTERFACE_VERSION006"], &[("GetAppInstallDir", 18, Ret::U32, INSTALL)]),
+            (
+                &["STEAMAPPS_INTERFACE_VERSION008", "STEAMAPPS_INTERFACE_VERSION009"],
+                &[("GetAppInstallDir", 18, Ret::U32, INSTALL), ("GetFileDetails", 25, Ret::U64, IN)],
+            ),
+            (
+                &["STEAMREMOTESTORAGE_INTERFACE_VERSION014", "STEAMREMOTESTORAGE_INTERFACE_VERSION016"],
+                &[("UGCDownloadToLocation", 54, Ret::U64, DOWNLOAD)],
+            ),
+            (&["SteamUtils007", "SteamUtils009", "SteamUtils010"], &[("CheckFileSignature", 19, Ret::U64, IN)]),
+            (&["SteamUtils011"], &[("CheckFileSignature", 18, Ret::U64, IN)]),
+        ];
+        for i in INTERFACES {
+            let want = families.iter().find(|(v, _)| v.contains(&i.version)).map_or(&[][..], |(_, rows)| rows);
+            let named = |m: &&Method| {
+                m.ret == Ret::HostPath || m.args.iter().any(|a| matches!(a, Arg::PathIn | Arg::PathOut(_)))
+            };
+            let mut found = i.methods.iter().filter(named).map(|m| {
+                assert_eq!((m.conv, m.linux), (Conv::Forward, m.slot), "{} {}", i.version, m.name);
+                (m.name, m.slot, m.ret, m.args)
+            });
+            assert!(found.by_ref().eq(want.iter().copied()), "{}", i.version);
+        }
+        for (versions, _) in families {
+            assert!(versions.iter().all(|v| interface_index(v.as_bytes()).is_some()), "{versions:?}");
+        }
+    }
+
     /// D915: the four versions Clair Obscur asks for, at its flat exports'
     /// slots, and the layouts of their callbacks.
     #[test]
@@ -1088,7 +1164,7 @@ mod tests {
         assert_eq!(interface(interface_index(storage).unwrap()).unwrap().slots, 59);
         assert_eq!(at(storage, 0).name, "FileWrite");
         assert_eq!(at(storage, 0).args, &[Arg::Str, Arg::Ptr, Arg::Int], "a cloud name is not a path");
-        assert_eq!(at(storage, 54).conv, Conv::Unbridged);
+        assert_eq!(at(storage, 54).args, &[Arg::Int, Arg::PathIn, Arg::Int]);
         assert_eq!(at(storage, 56).conv, Conv::LocalFileChange);
         assert_eq!(at(storage, 58).name, "EndFileWriteBatch");
         let mm = b"SteamMatchMaking009";

@@ -104,6 +104,10 @@ impl Host for SysHost {
         steam_sys::payload(param, size)
     }
 
+    fn string(&self, text: u64, max: usize) -> Vec<u8> {
+        steam_sys::c_string(text, max)
+    }
+
     fn free_last_callback(&self, pipe: i32) -> bool {
         steam_sys::running("Steam_FreeLastCallback", || self.client().free_last_callback(pipe))
     }

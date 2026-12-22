@@ -275,6 +275,12 @@ impl Client {
     }
 }
 
+/// The bytes of the client's NUL-terminated string at `text`, a method's
+/// result, without the NUL (D1043): at most `max` of them, none for NULL.
+pub fn c_string(text: u64, max: usize) -> Vec<u8> {
+    c_bytes(text as *const c_char, max)
+}
+
 /// The most bytes [`payload`] copies: no callback struct is near it.
 pub const MAX_PAYLOAD: usize = 1 << 20;
 

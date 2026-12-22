@@ -18,6 +18,11 @@ use nt_types::NtStatus;
 
 use crate::modules::ExportRedirect;
 
+mod paths;
+
+pub use paths::PathMap;
+pub(crate) use paths::VfsPaths;
+
 /// One call of an extension.
 pub struct Call<'a> {
     /// The operation, as the extension defines it.
@@ -27,6 +32,8 @@ pub struct Call<'a> {
     pub block: &'a [u8],
     /// The process's memory, for what the block points at.
     pub mem: &'a dyn GuestMemory,
+    /// The process's file names, for a path the block carries (D1043).
+    pub paths: &'a dyn PathMap,
     /// The runtime's diagnostic log (`MinwineLog`'s, D66).
     pub log: &'a dyn Fn(&str),
 }
@@ -117,11 +124,12 @@ pub(crate) fn call(
     table: Option<&Table>,
     log: &dyn Fn(&str),
     mem: &dyn GuestMemory,
+    paths: &dyn PathMap,
     (extension, operation, block): (u32, u64, &[u8]),
     result: GuestPtr<u64>,
 ) -> NtStatus {
     let Some(e) = table.and_then(|t| t.get(extension)) else { return NtStatus::NOT_IMPLEMENTED };
-    match e.call(&Call { operation, block, mem, log }) {
+    match e.call(&Call { operation, block, mem, paths, log }) {
         Ok(v) => match mem.write_u64(result.addr(), v) {
             Ok(()) => NtStatus::SUCCESS,
             Err(_) => NtStatus::ACCESS_VIOLATION,

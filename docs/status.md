@@ -1145,8 +1145,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   SteamUser021's `GetAuthSessionTicket` (M11, D842).
 - The Steam bridge carries SteamRemoteStorage016 (Steam Cloud),
   SteamMatchMaking009, SteamMatchMakingServers002 and SteamNetworking006,
-  every method but `UGCDownloadToLocation` (a Windows path), with their
-  callback layouts. The server browser's response objects are the game's:
+  every method, with their callback layouts. The server browser's response objects are the game's:
   the client calls host objects, whose calls run on the game's objects on
   the thread that next asks for a callback (M11, D915).
 - Hogwarts Legacy's Steam set (M11, D1028):
@@ -1180,6 +1179,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The Steam bridge passes `float` and `double` arguments: a game's float stats
   and average rates reach Steam (`SetStat`, `UpdateAvgRateStat`) in every
   ISteamUserStats version it carries (M11, D1042).
+- The Steam bridge converts file paths both ways: a game's names reach Steam as
+  the host files they name (a file's signature or details, an action manifest,
+  a workshop download), and Steam's paths reach the game as DOS paths in the
+  form of its own module names (the install folder, the user data folder,
+  button pictures, changed cloud files) (M11, D1043).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

@@ -37,8 +37,9 @@
 #                       queued calls (D915)
 #       cancel-query    the same for the server query argument 0 names
 #       local-file-change  forward; a name whose path type (argument 2)
-#                       comes back absolute is a host path: logged once,
-#                       and the method returns NULL (D915)
+#                       comes back absolute is a host path, given as
+#                       host-path gives one; any other is an API name, as
+#                       it is (D915, D1043)
 #       api-call-result GetAPICallResult(call, buffer, size, expected id,
 #                       failed), always bool int ptr int int ptr: the result
 #                       is written in the Windows layout of the expected id,
@@ -52,13 +53,24 @@
 #                       version this file does not describe
 #       sret-u64        Windows returns the 8-byte class through a hidden
 #                       pointer after `this`, Linux in rax (D787 §5)
+#       host-path       a const char * the client owns, naming a host path:
+#                       the guest gets the DOS path in UTF-8, in memory the
+#                       host keeps, one per path; NULL is NULL (D1043)
 #     argument: int ptr str fnptr
 #       f32 f64         a float or a double by value, never int: Windows
 #                       passes it in the XMM register of its position, Linux
 #                       in the next free one (D1042). A pointer to one is ptr.
-#       path            a file name: forwarded only when it is a bare name
-#                       (no drive, no separator); Windows paths are not
-#                       converted yet (D788), so such a call returns 0
+#       path-in         a const char * file name the client opens: the
+#                       guest makes it absolute against its own current
+#                       directory, the client gets the host path it names.
+#                       NULL and "" stay; a name without a host path (a
+#                       drive minwine has not, a UNC name, a device) returns
+#                       0 uncalled (D1043)
+#       path-out:<n>    a buffer the client writes a host path to, whose
+#                       size in bytes is argument <n> (an int); the method
+#                       returns bool, or as u32 the bytes the path takes
+#                       with its NUL. The guest gets the DOS path in UTF-8,
+#                       cut and terminated in a short buffer (D1043)
 #       bool u8 u16     a C++ bool, uint8 or uint16: MSVC leaves the upper
 #                       bits of its register undefined; the host passes it
 #                       zero-extended, as the System V callee expects (D915)
@@ -293,7 +305,7 @@ interface SteamUser023 33
 3  InitiateGameConnection_DEPRECATED     unbridged i32 ptr int int int u16 bool why=q11a
 4  TerminateGameConnection_DEPRECATED    refuse    void int u16 why=deprecated
 5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
-6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
+6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
 9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
@@ -366,7 +378,7 @@ interface SteamUtils010 39
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
 18 BOverlayNeedsPresent                  unbridged bool why=q9
-19 CheckFileSignature                    forward   u64 path
+19 CheckFileSignature                    forward   u64 path-in
 20 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
 21 GetEnteredGamepadTextLength           forward   u32
 22 GetEnteredGamepadTextInput            forward   bool ptr int
@@ -501,7 +513,7 @@ interface SteamUtils007 30
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
 18 BOverlayNeedsPresent                  unbridged bool why=q9
-19 CheckFileSignature                    forward   u64 path
+19 CheckFileSignature                    forward   u64 path-in
 20 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
 21 GetEnteredGamepadTextLength           forward   u32
 22 GetEnteredGamepadTextInput            forward   bool ptr int
@@ -529,7 +541,7 @@ interface SteamUser017 24
 3  InitiateGameConnection                unbridged i32 ptr int int int u16 bool why=q11a
 4  TerminateGameConnection               refuse    void int u16 why=deprecated
 5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
-6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
+6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
 9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
@@ -562,8 +574,8 @@ interface STEAMAPPTICKET_INTERFACE_VERSION001 1
 # STEAMAPPS_INTERFACE_VERSION008 lists the same order (read for behaviour
 # only). Left unbridged: what changes the installation or the account
 # (installing, uninstalling, marking content corrupt, proof-of-purchase
-# keys, the active beta), and GetAppInstallDir, whose answer is a Linux
-# path (paths are not converted yet, D788).
+# keys, the active beta). GetAppInstallDir's count includes the NUL, and is
+# the whole path's whatever the buffer holds (observed, D1043).
 interface STEAMAPPS_INTERFACE_VERSION008 33
 0  BIsSubscribed                         forward   bool
 1  BIsLowViolence                        forward   bool
@@ -583,14 +595,14 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 15 GetCurrentBetaName                    forward   bool ptr int
 16 MarkContentCorrupt                    unbridged bool bool why=q6
 17 GetInstalledDepots                    forward   u32 int ptr int
-18 GetAppInstallDir                      unbridged u32 int ptr int why=needs-c3
+18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
 21 GetLaunchQueryParam                   forward   u64 str
 22 GetDlcDownloadProgress                forward   bool int ptr ptr
 23 GetAppBuildId                         forward   i32
 24 RequestAllProofOfPurchaseKeys         unbridged void why=q6
-25 GetFileDetails                        forward   u64 path
+25 GetFileDetails                        forward   u64 path-in
 26 GetLaunchCommandLine                  forward   i32 ptr int
 27 BIsSubscribedFromFamilySharing        forward   bool
 28 BIsTimedTrial                         forward   bool ptr ptr
@@ -719,7 +731,7 @@ interface SteamUser021 32
 3  InitiateGameConnection_DEPRECATED     unbridged i32 ptr int int int u16 bool why=q11a
 4  TerminateGameConnection_DEPRECATED    refuse    void int u16 why=deprecated
 5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
-6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
+6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
 9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
@@ -756,14 +768,14 @@ interface SteamUser021 32
 # before the call, the struct read through rax after), hence sret-n;
 # D791's u32 for GetDigitalActionData was wrong. BWaitForData is
 # forwarded (it blocks in the client, holding no bridge lock). Left
-# unbridged: what returns a file path (the glyphs: Linux paths, D788), the
-# manifest path, the action-event callback (a guest function the client
-# would call) and ShowBindingPanel (Steam's binding editor in the overlay,
-# a configuration write; D817).
+# unbridged: the action-event callback (a guest function the client would
+# call) and ShowBindingPanel (Steam's binding editor in the overlay, a
+# configuration write; D817). The manifest path and the glyphs' file names
+# are converted (D1043).
 interface SteamInput005 47
 0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
-2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
+2  SetInputActionManifestFilePath        forward   bool path-in
 3  RunFrame                              forward   void bool
 4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
@@ -784,9 +796,9 @@ interface SteamInput005 47
 20 GetAnalogActionHandle                 forward   u64 str
 21 GetAnalogActionData                   forward   sret-16 int int
 22 GetAnalogActionOrigins                forward   i32 int int int ptr
-23 GetGlyphPNGForActionOrigin            unbridged u64 int int int why=needs-c3
-24 GetGlyphSVGForActionOrigin            unbridged u64 int int why=needs-c3
-25 GetGlyphForActionOrigin_Legacy        unbridged u64 int why=needs-c3
+23 GetGlyphPNGForActionOrigin            forward   host-path int int int
+24 GetGlyphSVGForActionOrigin            forward   host-path int int
+25 GetGlyphForActionOrigin_Legacy        forward   host-path int
 26 GetStringForActionOrigin              forward   u64 int
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
@@ -802,7 +814,7 @@ interface SteamInput005 47
 38 GetControllerForGamepadIndex          forward   u64 int
 39 GetGamepadIndexForController          forward   i32 int
 40 GetStringForXboxOrigin                forward   u64 int
-41 GetGlyphForXboxOrigin                 unbridged u64 int why=needs-c3
+41 GetGlyphForXboxOrigin                 forward   host-path int
 42 GetActionOriginFromXboxOrigin         forward   i32 int int
 43 TranslateActionOrigin                 forward   i32 int int
 44 GetDeviceBindingRevision              forward   bool int ptr ptr
@@ -1043,9 +1055,8 @@ interface SteamFriends017 80
 # slots" table), no overloads. The same methods as SteamInput005 at the
 # same slots, with SetDualSenseTriggerEffect at 47, and the same rules:
 # reads and action queries forwarded, the action-data structs through
-# MSVC's hidden pointer (sret-n). Unbridged: the manifest path (a host
-# path, D788), the action-event callback (a guest function), the glyphs
-# (host file paths) and ShowBindingPanel (Steam's binding editor in the
+# MSVC's hidden pointer (sret-n). Unbridged: the action-event callback (a
+# guest function) and ShowBindingPanel (Steam's binding editor in the
 # overlay: the configuration write).
 # D1039: SetDualSenseTriggerEffect's ScePadTriggerEffectParam passes as it
 # is. lsteamclient hands the pointer on unconverted, for 32-bit programs
@@ -1055,7 +1066,7 @@ interface SteamFriends017 80
 interface SteamInput006 48
 0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
-2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
+2  SetInputActionManifestFilePath        forward   bool path-in
 3  RunFrame                              forward   void bool
 4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
@@ -1076,9 +1087,9 @@ interface SteamInput006 48
 20 GetAnalogActionHandle                 forward   u64 str
 21 GetAnalogActionData                   forward   sret-16 int int
 22 GetAnalogActionOrigins                forward   i32 int int int ptr
-23 GetGlyphPNGForActionOrigin            unbridged u64 int int int why=needs-c3
-24 GetGlyphSVGForActionOrigin            unbridged u64 int int why=needs-c3
-25 GetGlyphForActionOrigin_Legacy        unbridged u64 int why=needs-c3
+23 GetGlyphPNGForActionOrigin            forward   host-path int int int
+24 GetGlyphSVGForActionOrigin            forward   host-path int int
+25 GetGlyphForActionOrigin_Legacy        forward   host-path int
 26 GetStringForActionOrigin              forward   u64 int
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
@@ -1094,7 +1105,7 @@ interface SteamInput006 48
 38 GetControllerForGamepadIndex          forward   u64 int
 39 GetGamepadIndexForController          forward   i32 int
 40 GetStringForXboxOrigin                forward   u64 int
-41 GetGlyphForXboxOrigin                 unbridged u64 int why=needs-c3
+41 GetGlyphForXboxOrigin                 forward   host-path int
 42 GetActionOriginFromXboxOrigin         forward   i32 int int
 43 TranslateActionOrigin                 forward   i32 int int
 44 GetDeviceBindingRevision              forward   bool int ptr ptr
@@ -1106,8 +1117,7 @@ interface SteamInput006 48
 # for it; slots 0 to 33 from their flat exports (the "flat slots" tables),
 # no overloads; signatures from the public API reference
 # (ISteamController). The same rules as SteamInput006:
-# GetGlyphForActionOrigin and GetGlyphForXboxOrigin return host file
-# paths, and ShowBindingPanel is the configuration write.
+# ShowBindingPanel, the configuration write, is left out.
 interface SteamController008 34
 0  Init                                  forward   bool
 1  Shutdown                              forward   bool
@@ -1126,7 +1136,7 @@ interface SteamController008 34
 14 GetAnalogActionHandle                 forward   u64 str
 15 GetAnalogActionData                   forward   sret-16 int int
 16 GetAnalogActionOrigins                forward   i32 int int int ptr
-17 GetGlyphForActionOrigin               unbridged u64 int why=needs-c3
+17 GetGlyphForActionOrigin               forward   host-path int
 18 GetStringForActionOrigin              forward   u64 int
 19 StopAnalogActionMomentum              forward   void int int
 20 GetMotionData                         forward   sret-40 int
@@ -1139,7 +1149,7 @@ interface SteamController008 34
 27 GetControllerForGamepadIndex          forward   u64 int
 28 GetGamepadIndexForController          forward   i32 int
 29 GetStringForXboxOrigin                forward   u64 int
-30 GetGlyphForXboxOrigin                 unbridged u64 int why=needs-c3
+30 GetGlyphForXboxOrigin                 forward   host-path int
 31 GetActionOriginFromXboxOrigin         forward   i32 int int
 32 TranslateActionOrigin                 forward   i32 int int
 33 GetControllerBindingRevision          forward   bool int ptr ptr
@@ -1158,10 +1168,10 @@ interface SteamController008 34
 # paths, so they pass as they are (str); the client reads and writes only
 # its own storage, never the prefix. UGCHandle_t, PublishedFileId_t and
 # the update handle are u64 (int). SteamParamStringArray_t is read through
-# its pointer; its two members are at 0 and 8 on both sides. Left
-# unbridged: UGCDownloadToLocation, whose location is a Windows path the
-# Linux client cannot use (paths are not converted, D788). GetLocalFileChange
-# returns NULL for a name of the absolute path type (a host path).
+# its pointer; its two members are at 0 and 8 on both sides. The one path
+# the game gives is UGCDownloadToLocation's, a file that need not exist
+# yet; the one it gets, GetLocalFileChange's name of the absolute path type
+# (D1043).
 interface STEAMREMOTESTORAGE_INTERFACE_VERSION016 59
 0  FileWrite                             forward   bool str ptr int
 1  FileRead                              forward   i32 str ptr int
@@ -1217,7 +1227,7 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION016 59
 51 SetUserPublishedFileAction            forward   u64 int int
 52 EnumeratePublishedFilesByUserAction   forward   u64 int int
 53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
-54 UGCDownloadToLocation                 unbridged u64 int str int why=needs-c2
+54 UGCDownloadToLocation                 forward   u64 int path-in int
 55 GetLocalFileChangeCount               forward   i32
 56 GetLocalFileChange                    local-file-change u64 int ptr ptr
 57 BeginFileWriteBatch                   forward   bool
@@ -1338,7 +1348,7 @@ interface SteamUser019 32
 3  InitiateGameConnection                unbridged i32 ptr int int int u16 bool why=q11a
 4  TerminateGameConnection               refuse    void int u16 why=deprecated
 5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
-6  GetUserDataFolder                     unbridged bool ptr int why=needs-c3
+6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   unbridged void why=q4
 8  StopVoiceRecording                    unbridged void why=q4
 9  GetAvailableVoice                     unbridged i32 ptr ptr int why=q4
@@ -1389,7 +1399,7 @@ interface SteamUtils009 34
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool why=q9
 18 BOverlayNeedsPresent                  unbridged bool why=q9
-19 CheckFileSignature                    forward   u64 path
+19 CheckFileSignature                    forward   u64 path-in
 20 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
 21 GetEnteredGamepadTextLength           forward   u32
 22 GetEnteredGamepadTextInput            forward   bool ptr int
@@ -1593,7 +1603,7 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION014 55
 51 SetUserPublishedFileAction            forward   u64 int int
 52 EnumeratePublishedFilesByUserAction   forward   u64 int int
 53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
-54 UGCDownloadToLocation                 unbridged u64 int str int why=needs-c2
+54 UGCDownloadToLocation                 forward   u64 int path-in int
 
 # D1001: the same DLL. Slots 0 to 21 from its flat exports, the same names
 # in the same order as SteamNetworking006, whose conversions are taken.
@@ -1657,7 +1667,7 @@ interface SteamController006 31
 26 ShowDigitalActionOrigins              forward   bool int int f32 f32 f32
 27 ShowAnalogActionOrigins               forward   bool int int f32 f32 f32
 28 GetStringForActionOrigin              forward   u64 int
-29 GetGlyphForActionOrigin               unbridged u64 int why=needs-c3
+29 GetGlyphForActionOrigin               forward   host-path int
 30 GetInputTypeForHandle                 forward   i32 int
 
 # D1001: the other versions NieR Replicant ver.1.22474487139 asks for at
@@ -1713,7 +1723,7 @@ interface SteamUtils011 40
 15 SetWarningMessageHook                 warning-hook void fnptr
 16 IsOverlayEnabled                      unbridged bool why=q9
 17 BOverlayNeedsPresent                  unbridged bool why=q9
-18 CheckFileSignature                    forward   u64 path
+18 CheckFileSignature                    forward   u64 path-in
 19 ShowGamepadTextInput                  unbridged bool int int str int str why=q9
 20 GetEnteredGamepadTextLength           forward   u32
 21 GetEnteredGamepadTextInput            forward   bool ptr int
@@ -1800,7 +1810,7 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 15 GetCurrentBetaName                    forward   bool ptr int
 16 MarkContentCorrupt                    unbridged bool bool why=q6
 17 GetInstalledDepots                    forward   u32 int ptr int
-18 GetAppInstallDir                      unbridged u32 int ptr int why=needs-c3
+18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
 21 GetLaunchQueryParam                   forward   u64 str
@@ -1837,14 +1847,14 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 15 GetCurrentBetaName                    forward   bool ptr int
 16 MarkContentCorrupt                    unbridged bool bool why=q6
 17 GetInstalledDepots                    forward   u32 int ptr int
-18 GetAppInstallDir                      unbridged u32 int ptr int why=needs-c3
+18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
 21 GetLaunchQueryParam                   forward   u64 str
 22 GetDlcDownloadProgress                forward   bool int ptr ptr
 23 GetAppBuildId                         forward   i32
 24 RequestAllProofOfPurchaseKeys         unbridged void why=q6
-25 GetFileDetails                        forward   u64 path
+25 GetFileDetails                        forward   u64 path-in
 26 GetLaunchCommandLine                  forward   i32 ptr int
 27 BIsSubscribedFromFamilySharing        forward   bool
 28 BIsTimedTrial                         forward   bool ptr ptr
@@ -2042,7 +2052,7 @@ interface SteamMatchMakingServers003 18
 interface SteamInput007 48
 0  Init                                  forward   bool bool
 1  Shutdown                              forward   bool
-2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
+2  SetInputActionManifestFilePath        forward   bool path-in
 3  RunFrame                              forward   void bool
 4  BWaitForData                          forward   bool bool int
 5  BNewDataAvailable                     forward   bool
@@ -2063,9 +2073,9 @@ interface SteamInput007 48
 20 GetAnalogActionHandle                 forward   u64 str
 21 GetAnalogActionData                   forward   sret-16 int int
 22 GetAnalogActionOrigins                forward   i32 int int int ptr
-23 GetGlyphPNGForActionOrigin            unbridged u64 int int int why=needs-c3
-24 GetGlyphSVGForActionOrigin            unbridged u64 int int why=needs-c3
-25 GetGlyphForActionOrigin_Legacy        unbridged u64 int why=needs-c3
+23 GetGlyphPNGForActionOrigin            forward   host-path int int int
+24 GetGlyphSVGForActionOrigin            forward   host-path int int
+25 GetGlyphForActionOrigin_Legacy        forward   host-path int
 26 GetStringForActionOrigin              forward   u64 int
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
@@ -2081,7 +2091,7 @@ interface SteamInput007 48
 38 GetControllerForGamepadIndex          forward   u64 int
 39 GetGamepadIndexForController          forward   i32 int
 40 GetStringForXboxOrigin                forward   u64 int
-41 GetGlyphForXboxOrigin                 unbridged u64 int why=needs-c3
+41 GetGlyphForXboxOrigin                 forward   host-path int
 42 GetActionOriginFromXboxOrigin         forward   i32 int int
 43 TranslateActionOrigin                 forward   i32 int int
 44 GetDeviceBindingRevision              forward   bool int ptr ptr

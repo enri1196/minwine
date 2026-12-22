@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use nt_types::NtStatus;
+
 use super::*;
 use steam_abi::{Field, client_call};
 
@@ -43,6 +45,9 @@ struct FakeHost {
     /// D1042: the calls by register class, and what they leave in `xmm0`.
     by_class: RefCell<Vec<ByClass>>,
     xmm0: RefCell<u64>,
+    /// D1043: an object with a vtable of test functions; a call goes to it
+    /// as the real host makes it, `CreateInterface` gives it.
+    real: Option<u64>,
 }
 
 /// One call by register class: the object, the slot, the integers, the
@@ -56,16 +61,22 @@ impl Host for FakeHost {
     }
     fn create_interface(&self, _version: &CString) -> u64 {
         *self.next.borrow_mut() += 1;
-        0x1000 + *self.next.borrow()
+        self.real.unwrap_or(0x1000 + *self.next.borrow())
     }
     fn is_known_interface(&self, version: &CString) -> bool {
         version.as_bytes().starts_with(b"Steam")
     }
     fn release_thread_local_memory(&self, _thread_exit: bool) {}
     fn notify_missing_interface(&self, _pipe: i32, _version: &CString) {}
-    fn call(&self, _name: &'static str, object: u64, slot: u16, args: &[u64]) -> u64 {
+    fn call(&self, name: &'static str, object: u64, slot: u16, args: &[u64]) -> u64 {
         self.calls.borrow_mut().push((object, slot, args.to_vec()));
+        if self.real == Some(object) {
+            return crate::host::SysHost.call(name, object, slot, args);
+        }
         *self.rax.borrow()
+    }
+    fn string(&self, text: u64, max: usize) -> Vec<u8> {
+        crate::host::SysHost.string(text, max)
     }
     fn call_by_class(
         &self,
@@ -196,12 +207,42 @@ impl Memory for FakeMem {
     }
 }
 
+/// A `C:` at `/c` and a `Z:` at `/`; `/none` has no DOS name. It checks that
+/// the engine holds no lock while a name is converted (D1043).
+struct FakePaths<'a> {
+    engine: &'a Engine,
+    asked: &'a RefCell<Vec<String>>,
+}
+
+impl PathMap for FakePaths<'_> {
+    fn host_path(&self, dos: &[u16]) -> Result<Vec<u8>, NtStatus> {
+        assert!(self.engine.state.try_lock().is_ok(), "no engine lock");
+        let dos = String::from_utf16_lossy(dos);
+        self.asked.borrow_mut().push(dos.clone());
+        let host = match dos.split_at_checked(3) {
+            Some(("C:\\", rest)) => format!("/c/{rest}"),
+            Some(("Z:\\", rest)) => format!("/{rest}"),
+            _ => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
+        };
+        Ok(host.replace('\\', "/").into_bytes())
+    }
+    fn dos_path(&self, host: &[u8]) -> Result<Vec<u16>, NtStatus> {
+        assert!(self.engine.state.try_lock().is_ok(), "no engine lock");
+        let host = std::str::from_utf8(host).unwrap();
+        self.asked.borrow_mut().push(host.to_string());
+        let dos = match host.strip_prefix("/c/") {
+            Some(rest) => format!("C:/{rest}"),
+            None if host.starts_with("/none") => return Err(NtStatus::ACCESS_DENIED),
+            None => format!("Z:{host}"),
+        };
+        Ok(dos.replace('/', "\\").encode_utf16().collect())
+    }
+}
+
 const CLIENT: u64 = 0x100;
 const USER: u64 = 0x200;
 const UNKNOWN: u64 = 0x300;
 const UNTERMINATED: u64 = 0x400;
-const BARE: u64 = 0x500;
-const DOS_PATH: u64 = 0x600;
 const UTILS: u64 = 0x700;
 const OUT: u64 = 0x20_0000;
 
@@ -211,8 +252,6 @@ fn mem() -> FakeMem {
     m.put(USER, b"SteamUser023\0");
     m.put(UNKNOWN, b"SteamFriends014\0");
     m.put(UNTERMINATED, &[b'x'; 80]);
-    m.put(BARE, b"minwine-steam-check.bin\0");
-    m.put(DOS_PATH, b"C:\\Games\\a.exe\0");
     m.put(UTILS, b"SteamUtils010\0");
     m
 }
@@ -228,15 +267,24 @@ struct Run {
     h: FakeHost,
     m: FakeMem,
     lines: RefCell<Vec<String>>,
+    /// The names converted, both ways (D1043).
+    paths: RefCell<Vec<String>>,
 }
 
 impl Run {
     fn new() -> Run {
-        Run { e: Engine::new(), h: FakeHost::default(), m: mem(), lines: RefCell::new(Vec::new()) }
+        Run {
+            e: Engine::new(),
+            h: FakeHost::default(),
+            m: mem(),
+            lines: RefCell::new(Vec::new()),
+            paths: RefCell::new(Vec::new()),
+        }
     }
     fn call(&self, op: u64, args: &[u64]) -> Result<u64, CallError> {
         let log = |l: &str| self.lines.borrow_mut().push(l.to_string());
-        self.e.call(&self.h, &self.m, &log, op, &block(args))
+        let paths = FakePaths { engine: &self.e, asked: &self.paths };
+        self.e.call(&self.h, &self.m, &paths, &log, op, &block(args))
     }
 }
 
@@ -652,17 +700,283 @@ fn warning_hooks_are_queued_for_a_guest_thread() {
     assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, client_call::HEADER as u64]), Err(CallError::Fault));
 }
 
+/// The guest's `name` as its thunk gives it: NUL-terminated UTF-16.
+fn wide(name: &str) -> Vec<u8> {
+    name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+/// D1043: every version of the methods with file names reaches the client,
+/// with the name converted on the way there or back.
 #[test]
-fn a_path_argument_must_be_a_bare_name() {
-    let (r, _, utils) = with_utils();
+fn the_interfaces_of_d1043_are_bridged() {
+    let mut r = Run::new();
+    r.m.put(0x3000, &wide(r"C:\Games\a.vdf"));
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let mut open = |version: &str| {
+        r.m.put(0x1_0000, format!("{version}\0").as_bytes());
+        r.call(op::CREATE_INTERFACE, &[0x1_0000]).unwrap()
+    };
+    let input = ["SteamInput005", "SteamInput006", "SteamInput007"].map(&mut open);
+    let (c6, c8) = (open("SteamController006"), open("SteamController008"));
+    let user = ["SteamUser017", "SteamUser019", "SteamUser021", "SteamUser023"].map(&mut open);
+    let apps = ["006", "008", "009"].map(|v| open(&format!("STEAMAPPS_INTERFACE_VERSION{v}")));
+    let storage = ["014", "016"].map(|v| open(&format!("STEAMREMOTESTORAGE_INTERFACE_VERSION{v}")));
+    let utils = ["007", "009", "010", "011"].map(|v| open(&format!("SteamUtils{v}")));
+    let last = || r.h.calls.borrow().last().unwrap().clone();
+
+    // A name to the client: another pointer than the guest's, the method's
+    // other arguments as they are.
     *r.h.rax.borrow_mut() = 0x77;
-    assert_eq!(r.call(op::METHOD, &[utils, 19, BARE]), Ok(0x77));
-    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x8000, 19, vec![BARE]));
-    let calls = r.h.calls.borrow().len();
-    assert_eq!(r.call(op::METHOD, &[utils, 19, DOS_PATH]), Ok(0));
-    assert_eq!(r.h.calls.borrow().len(), calls, "not forwarded");
-    assert!(r.lines.borrow().iter().any(|l| l.contains("CheckFileSignature got a path")));
-    assert_eq!(r.call(op::METHOD, &[utils, 19, 0]), Err(CallError::Fault));
+    let mut to: Vec<_> = input.iter().map(|&o| (o, 2, vec![0x3000], 0)).collect();
+    to.extend(utils.iter().enumerate().map(|(n, &o)| (o, if n == 3 { 18 } else { 19 }, vec![0x3000], 0)));
+    to.extend(apps[1..].iter().map(|&o| (o, 25, vec![0x3000], 0)));
+    to.extend(storage.iter().map(|&o| (o, 54, vec![0x7_0000_0001, 0x3000, 5], 1)));
+    assert_eq!(to.len(), 11);
+    for (object, slot, args, at) in to {
+        let bridged = if slot == 2 { 1 } else { 0x77 };
+        assert_eq!(r.call(op::METHOD, &[&[object, slot], &args[..]].concat()), Ok(bridged));
+        let (_, linux, mut got) = last();
+        assert_ne!(std::mem::replace(&mut got[at], args[at]), args[at]);
+        assert_eq!((u64::from(linux), got), (slot, args));
+        assert_eq!(r.paths.borrow_mut().pop().as_deref(), Some(r"C:\Games\a.vdf"));
+    }
+
+    // A string from the client.
+    let text = c"/c/icons/a.png".as_ptr() as u64;
+    *r.h.rax.borrow_mut() = text;
+    let mut from: Vec<(u64, u64, Vec<u64>)> = Vec::new();
+    for o in input {
+        from.extend([(o, 23, vec![1, 0, 0]), (o, 24, vec![1, 0]), (o, 25, vec![1]), (o, 41, vec![1])]);
+    }
+    from.extend([(c6, 29, vec![1]), (c8, 17, vec![1]), (c8, 30, vec![1])]);
+    for (object, slot, args) in from {
+        let dos = r.call(op::METHOD, &[&[object, slot], &args[..]].concat()).unwrap();
+        assert_eq!(r.h.string(dos, 100), br"C:\icons\a.png");
+        assert_eq!((u64::from(last().1), last().2), (slot, args));
+    }
+    assert_eq!(r.paths.borrow().len(), 1, "converted once");
+
+    // A buffer the client fills: never the guest's. This client writes
+    // nothing, so the guest gets an empty string and its length.
+    for o in user {
+        *r.h.rax.borrow_mut() = 0xFF01;
+        r.m.put(OUT, &[0xEE; 2]);
+        assert_eq!(r.call(op::METHOD, &[o, 6, OUT, 260]), Ok(1));
+        assert_eq!((last().1, last().2[1], r.m.get(OUT, 2)), (6, 4096, vec![0, 0xEE]));
+        assert_ne!(last().2[0], OUT);
+    }
+    for o in apps {
+        *r.h.rax.borrow_mut() = 0xDEAD_0000_0001;
+        assert_eq!(r.call(op::METHOD, &[o, 18, 480, OUT, 260]), Ok(1));
+        assert_eq!((last().1, last().2[0], last().2[2]), (18, 480, 4096));
+    }
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+thread_local! {
+    /// The names the test object's method got; `None` for NULL.
+    static NAMES: RefCell<Vec<Option<Vec<u8>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A client method that takes a file name.
+extern "C" fn takes_name(_this: u64, name: u64) -> u64 {
+    NAMES.with_borrow_mut(|n| n.push((name != 0).then(|| steam_sys::c_string(name, 1 << 20))));
+    7
+}
+
+/// A run whose client object has `methods` in its vtable, by slot, and that
+/// object as the interface `version`.
+fn with_real(version: &[u8], methods: &[(usize, usize)]) -> (Run, u64) {
+    extern "C" fn other() {
+        panic!("another slot was called");
+    }
+    let mut slots = [other as *const () as usize; 64];
+    for &(slot, f) in methods {
+        slots[slot] = f;
+    }
+    // The object and its vtable live as long as the test's process, as the
+    // client's do.
+    let vtable: &'static [usize] = Box::leak(Box::new(std::hint::black_box(slots)));
+    let object: &'static [u64; 1] = Box::leak(Box::new([vtable.as_ptr() as u64]));
+    let h = FakeHost { real: Some(object.as_ptr() as u64), ..FakeHost::default() };
+    let mut r = Run { h, ..Run::new() };
+    r.m.put(0x1_0000, version);
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let o = r.call(op::CREATE_INTERFACE, &[0x1_0000]).unwrap();
+    (r, o)
+}
+
+/// D1043: the client gets the host path of the guest's name, NUL-terminated;
+/// NULL as NULL and an empty name empty. A name with no host path never
+/// reaches it.
+#[test]
+fn a_file_name_reaches_the_client_as_its_host_path() {
+    let (mut r, utils) = with_real(b"SteamUtils010\0", &[(19, takes_name as *const () as usize)]);
+    let mut ask = |bytes: &[u8]| {
+        r.m = mem();
+        r.m.put(0x3000, bytes);
+        r.call(op::METHOD, &[utils, 19, 0x3000])
+    };
+    let names = || NAMES.take();
+    assert_eq!(ask(&wide(r"C:\Games\a.vdf")), Ok(7));
+    assert_eq!(ask(&wide("Z:\\lib\\Caf\u{e9} \u{1F600}.vdf")), Ok(7));
+    assert_eq!(ask(&wide("")), Ok(7));
+    let want: [&[u8]; 3] = [b"/c/Games/a.vdf", "/lib/Caf\u{e9} \u{1F600}.vdf".as_bytes(), b""];
+    assert_eq!(names(), want.map(|n| Some(n.to_vec())));
+    // The longest name there is, and one past it.
+    let long = format!("C:\\{}", "a".repeat(steam::MAX_PATH_UNITS - 3));
+    assert_eq!(ask(&wide(&long)), Ok(7));
+    assert_eq!(names(), [Some(format!("/c/{}", &long[3..]).into_bytes())]);
+    assert_eq!(ask(&wide(&(long + "a"))), Err(CallError::Fault));
+    // A name that runs into an unmapped page; a bad pointer.
+    assert_eq!(ask(&wide("C:\\a")[..8]), Err(CallError::Fault));
+    assert_eq!(ask(&wide("C:\\a")[..7]), Err(CallError::Fault), "half a unit");
+    assert_eq!(r.call(op::METHOD, &[utils, 19, 0xdead_0000]), Err(CallError::Fault));
+    // No host path: logged once, without the name.
+    for _ in 0..2 {
+        r.m.put(0x3000, &wide(r"Q:\secret.vdf"));
+        assert_eq!(r.call(op::METHOD, &[utils, 19, 0x3000]), Ok(0));
+    }
+    assert!(names().is_empty());
+    assert_eq!(r.lines.borrow().len(), 1);
+    let line = r.lines.borrow()[0].clone();
+    assert!(line.contains("SteamUtils010::CheckFileSignature got a name with no host path"), "{line}");
+    assert!(!line.contains("secret"));
+    assert_eq!(r.call(op::METHOD, &[utils, 19, 0]), Ok(7));
+    assert_eq!(names(), [None]);
+}
+
+/// What the test object's methods below write.
+static DIR: Mutex<&str> = Mutex::new("");
+
+/// As the Linux client's GetAppInstallDir and GetUserDataFolder write a path
+/// (observed, D1043): cut and terminated in a short buffer.
+fn write_dir(out: &mut [u8; 4096], size: u64) -> u64 {
+    let dir = *DIR.lock().unwrap();
+    let n = dir.len().min((size as u32 as usize).saturating_sub(1));
+    if size as u32 != 0 {
+        out[..n].copy_from_slice(&dir.as_bytes()[..n]);
+        out[n] = 0;
+    }
+    dir.len() as u64
+}
+
+extern "C" fn install_dir(_this: u64, app: u64, out: &mut [u8; 4096], size: u64) -> u64 {
+    // Junk above the uint32; 0 for an app it does not know.
+    0xDEAD_BEEF_0000_0000 | if app == 480 { write_dir(out, size) + 1 } else { 0 }
+}
+
+extern "C" fn data_folder(_this: u64, out: &mut [u8; 4096], size: u64) -> u64 {
+    write_dir(out, size);
+    0xFF00 | u64::from(size as u32 != 0)
+}
+
+/// D1043: a path the client writes reaches the guest's buffer in DOS form;
+/// the count is the DOS path's, NUL included, whatever fitted; a bool stays
+/// the client's.
+#[test]
+fn a_path_the_client_writes_is_given_in_dos_form() {
+    let (r, apps) = with_real(b"STEAMAPPS_INTERFACE_VERSION008\0", &[(18, install_dir as *const () as usize)]);
+    let (u, user) = with_real(b"SteamUser021\0", &[(6, data_folder as *const () as usize)]);
+    let set = |d| *DIR.lock().unwrap() = d;
+    // The guest's bytes after the call, 0xEE where nothing was written.
+    let after = |r: &Run| -> String {
+        let got = r.m.get(OUT, 40);
+        String::from_utf8(got.into_iter().take_while(|&b| b != 0xEE).collect()).unwrap()
+    };
+    let install = |app: u64, at: u64, size: u64| {
+        r.m.write(OUT, &[0xEE; 40]).unwrap();
+        let n = r.call(op::METHOD, &[apps, 18, app, at, size]);
+        (n, after(&r))
+    };
+    let folder = |at: u64, size: u64| {
+        u.m.write(OUT, &[0xEE; 40]).unwrap();
+        let b = u.call(op::METHOD, &[user, 6, at, size]);
+        (b, after(&u))
+    };
+    set("/c/Games/My Game");
+    assert_eq!(install(480, OUT, 1024), (Ok(17), "C:\\Games\\My Game\0".into()));
+    // Longer than the client's own count: Z: stands before the whole path.
+    set("/library/Game");
+    assert_eq!(install(480, OUT, 1024), (Ok(16), "Z:\\library\\Game\0".into()));
+    assert_eq!(install(480, OUT, 0xFFFF_FFFF), (Ok(16), "Z:\\library\\Game\0".into()));
+    // It just fits, or is one byte short: cut, terminated, the count whole.
+    assert_eq!(install(480, OUT, 16), (Ok(16), "Z:\\library\\Game\0".into()));
+    assert_eq!(install(480, OUT, 15), (Ok(16), "Z:\\library\\Gam\0".into()));
+    assert_eq!(install(480, OUT, 1), (Ok(16), "\0".into()));
+    // No room or no buffer: the count, nothing written.
+    assert_eq!(install(480, OUT, 0), (Ok(16), "".into()));
+    assert_eq!(install(480, 0, 1024), (Ok(16), "".into()));
+    // An app the client does not know: 0, the buffer as it was.
+    assert_eq!(install(481, OUT, 1024), (Ok(0), "".into()));
+    assert_eq!(install(480, 0x100, 1024).0, Err(CallError::Fault), "an unwritable buffer");
+
+    assert_eq!(folder(OUT, 1024), (Ok(1), "Z:\\library\\Game\0".into()));
+    assert_eq!(folder(OUT, 5), (Ok(1), "Z:\\l\0".into()));
+    assert_eq!(folder(OUT, 0), (Ok(0), "".into()));
+    assert_eq!(folder(0, 1024), (Ok(0), "".into()));
+    assert_eq!(folder(OUT, 0xFFFF_FFFF), (Ok(0), "".into()), "a negative int");
+    // Beyond ASCII the count is UTF-8's.
+    set("/c/Caf\u{e9}");
+    assert_eq!(install(480, OUT, 1024), (Ok(9), "C:\\Caf\u{e9}\0".into()));
+    // What is no path stays; an empty answer is empty.
+    set("relative");
+    assert_eq!(install(480, OUT, 1024), (Ok(9), "relative\0".into()));
+    set("");
+    assert_eq!(install(480, OUT, 1024), (Ok(1), "\0".into()));
+    assert!(r.lines.borrow().is_empty() && u.lines.borrow().is_empty());
+    // A path without a DOS name: 0, nothing written, logged once.
+    set("/none/secret");
+    for _ in 0..2 {
+        assert_eq!(install(480, OUT, 1024), (Ok(0), "".into()));
+        assert_eq!(folder(OUT, 1024), (Ok(0), "".into()));
+    }
+    for (lines, name) in [(&r.lines, "GetAppInstallDir"), (&u.lines, "GetUserDataFolder")] {
+        assert_eq!(lines.borrow().len(), 1);
+        assert!(lines.borrow()[0].contains(name) && !lines.borrow()[0].contains("secret"));
+    }
+}
+
+/// D1043: a string the client owns becomes one the engine keeps: the same
+/// pointer for the same path, never moved, at most MAX_NAMES of them.
+#[test]
+fn the_clients_strings_are_kept_once_in_dos_form() {
+    let mut r = Run::new();
+    r.m.put(0xD00, b"SteamInput007\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let input = r.call(op::CREATE_INTERFACE, &[0xD00]).unwrap();
+    let glyph = |text: &std::ffi::CStr| {
+        *r.h.rax.borrow_mut() = text.as_ptr() as u64;
+        r.call(op::METHOD, &[input, 25, 1]).unwrap()
+    };
+    let first = glyph(c"/lib/icons/a.png");
+    assert_eq!(r.h.string(first, 100), br"Z:\lib\icons\a.png");
+    // The same text at another address is the same path.
+    assert_eq!(glyph(&CString::new("/lib/icons/a.png").unwrap()), first);
+    assert_eq!(r.paths.borrow().len(), 1);
+    let other = glyph(c"/lib/icons/\xC3\xA9.png");
+    assert_ne!(other, first);
+    assert_eq!(r.h.string(other, 100), "Z:\\lib\\icons\\\u{e9}.png".as_bytes());
+    // NULL, an empty string and what is no path stay the client's.
+    *r.h.rax.borrow_mut() = 0;
+    assert_eq!(r.call(op::METHOD, &[input, 25, 1]), Ok(0));
+    for text in [c"", c"glyph.png"] {
+        assert_eq!(glyph(text), text.as_ptr() as u64);
+    }
+    assert!(r.lines.borrow().is_empty());
+    // No DOS name, and a path longer than any: NULL, once in the log each.
+    assert_eq!(glyph(c"/none/a.png"), 0);
+    assert_eq!(glyph(&CString::new(format!("/{}", "a".repeat(5000))).unwrap()), 0);
+    assert_eq!(r.lines.borrow().len(), 2);
+    // Full: what is kept is still given, nothing new is.
+    for n in 2..paths::MAX_NAMES {
+        assert_ne!(glyph(&CString::new(format!("/g/{n}")).unwrap()), 0);
+    }
+    assert_eq!((glyph(c"/one/more"), glyph(c"/and/more")), (0, 0));
+    assert_eq!(glyph(c"/lib/icons/a.png"), first);
+    assert_eq!(r.h.string(first, 100), br"Z:\lib\icons\a.png", "not moved");
+    assert_eq!(r.lines.borrow().len(), 3);
+    assert!(r.lines.borrow()[2].contains("more than 4096 different file names"));
 }
 
 /// D817: a struct return is written at the guest's pointer after the
@@ -734,12 +1048,13 @@ fn the_extension_maps_failures_to_distinct_statuses_and_wants_a_whole_block() {
     }
     let r = Run::new();
     let log = |_: &str| {};
+    let p = FakePaths { engine: &r.e, asked: &r.paths };
     // Before INIT a method is "not loaded"; an unknown operation is not
     // implemented; a short block is refused before the engine runs.
     let b: Vec<u8> = block(&[CLIENT]).iter().flat_map(|v| v.to_le_bytes()).collect();
-    assert_eq!(serve(&r.e, &r.h, &r.m, &log, op::IS_KNOWN_INTERFACE, &b), Err(nt_types::NtStatus::DLL_NOT_FOUND));
-    assert_eq!(serve(&r.e, &r.h, &r.m, &log, op::COUNT, &b), Err(nt_types::NtStatus::NOT_IMPLEMENTED));
-    assert_eq!(serve(&r.e, &r.h, &r.m, &log, op::INIT, &b[..8]), Err(nt_types::NtStatus::INVALID_PARAMETER));
+    assert_eq!(serve(&r.e, &r.h, &r.m, &p, &log, op::IS_KNOWN_INTERFACE, &b), Err(nt_types::NtStatus::DLL_NOT_FOUND));
+    assert_eq!(serve(&r.e, &r.h, &r.m, &p, &log, op::COUNT, &b), Err(nt_types::NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(serve(&r.e, &r.h, &r.m, &p, &log, op::INIT, &b[..8]), Err(nt_types::NtStatus::INVALID_PARAMETER));
     assert!(r.h.opened.borrow().is_empty());
     // The provider knows only the Steam id.
     assert!(provide(steam_abi::EXTENSION_ID).is_some());
@@ -970,7 +1285,7 @@ fn the_interfaces_of_d1039_are_bridged() {
         assert_eq!(r.call(op::METHOD, &[input, 17, 7, 9, bad]), Err(CallError::Fault));
     }
     let made = r.h.calls.borrow().len();
-    for slot in [2, 8, 23, 24, 25, 36, 41, 48, 0x1_0000] {
+    for slot in [8, 36, 48, 0x1_0000] {
         assert_eq!(r.call(op::METHOD, &[input, slot, 7]), Err(CallError::NotBridged), "slot {slot}");
     }
     assert_eq!(r.h.calls.borrow().len(), made, "nothing reached the client");
@@ -1121,8 +1436,8 @@ fn the_interfaces_of_d1040_are_bridged() {
     assert_eq!(refused("SteamUser023::TerminateGameConnection_DEPRECATED"), 1);
     assert_eq!(r.lines.borrow().len(), 5);
     // The user's own questions and the missing conversions wait: voice, the
-    // secure flag, the user's folder, the overlay.
-    for (object, slot) in [(user23, 3), (user23, 6), (user23, 10), (user23, 20), (utils11, 16), (utils11, 39)] {
+    // secure flag, the overlay.
+    for (object, slot) in [(user23, 3), (user23, 10), (user23, 20), (utils11, 16), (utils11, 39)] {
         assert_eq!(r.call(op::METHOD, &[object, slot]), Err(CallError::NotBridged), "slot {slot}");
     }
     assert_eq!(r.h.calls.borrow().len(), calls);
@@ -1341,27 +1656,33 @@ fn response_calls_are_written_for_a_guest_thread() {
     assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Err(CallError::Fault));
 }
 
-/// D915: GetLocalFileChange answers NULL for a name of the absolute path
-/// type (a host path), logged once, and the client's name otherwise.
+/// D915: GetLocalFileChange answers a name of the absolute path type (a host
+/// path) by its DOS name (D1043), and the client's name otherwise.
 #[test]
-fn a_local_file_change_with_a_host_path_is_null() {
+fn a_local_file_change_names_a_host_path_in_dos_form() {
     let mut r = with_d915();
     let storage = r.call(op::CREATE_INTERFACE, &[STORAGE]).unwrap();
-    *r.h.rax.borrow_mut() = 0x7777_0000;
+    let host_path = c"/c/saves/slot1.sav".as_ptr() as u64;
+    *r.h.rax.borrow_mut() = host_path;
     r.m.put(WRITABLE + 0x100, &1u32.to_le_bytes());
-    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, WRITABLE + 0x100]), Ok(0));
+    let dos = r.call(op::METHOD, &[storage, 56, 0, WRITABLE, WRITABLE + 0x100]).unwrap();
+    assert_eq!(r.h.string(dos, 100), br"C:\saves\slot1.sav");
     assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0, WRITABLE, WRITABLE + 0x100]);
-    assert!(r.lines.borrow().iter().any(|l| l.contains("GetLocalFileChange named a host path")));
+    // The API's own name, whatever it looks like; and with no type pointer
+    // nothing says it is a path.
     r.m.put(WRITABLE + 0x100, &2u32.to_le_bytes());
-    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, WRITABLE + 0x100]), Ok(0x7777_0000));
-    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, 0]), Ok(0x7777_0000), "no type pointer");
+    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, WRITABLE + 0x100]), Ok(host_path));
+    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, 0]), Ok(host_path), "no type pointer");
+    // No change at that index.
+    *r.h.rax.borrow_mut() = 0;
+    r.m.put(WRITABLE + 0x100, &1u32.to_le_bytes());
+    assert_eq!(r.call(op::METHOD, &[storage, 56, 9, WRITABLE, WRITABLE + 0x100]), Ok(0));
+    assert!(r.lines.borrow().is_empty());
     // Cloud file names pass as they are, separators and all.
     r.m.put(0x1000, b"saves/slot1.sav\0");
     *r.h.rax.borrow_mut() = 1;
     assert_eq!(r.call(op::METHOD, &[storage, 0, 0x1000, 0x2000, 64]), Ok(1));
     assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0x1000, 0x2000, 64]);
-    // UGCDownloadToLocation takes a Windows path: unbridged.
-    assert_eq!(r.call(op::METHOD, &[storage, 54, 1, 0x1000, 0]), Err(CallError::NotBridged));
 }
 
 /// D915: LobbyEnter_t (504) comes from the client in 20 bytes and reaches

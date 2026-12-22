@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1040
+- **Amended by:** D1040, D1043
 - **Superseded by:** —
 
 The Steam bridge carries SteamInput007 (48 slots). It forwards
