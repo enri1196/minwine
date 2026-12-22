@@ -1076,6 +1076,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - minwine's own DLLs mapped from their files (M11, D1064): the DLLs of the
   `--system32` overlay go in copy-on-write, and only the pages the loader
   changes are copied. A process start takes about a third less time.
+- Process start and `CreateProcess` in half the time (M11, D1064 to D1070):
+  against the build before D1064, `minwine run` of a small program takes
+  1.67 ms instead of 3.47 ms, and a child process 1.52 ms instead of
+  3.29 ms. Export names lie in one text and are found by the import's hint,
+  the system default activation context is compiled at build time, the
+  prefix's shared tables are walked only as far as they are used, a complete
+  prefix is recognised by one look per directory, and a path spelled as on
+  the host is walked in one open, which also makes a file open and close
+  nine directories deep three times faster.
 - `ReOpenFile` and symbolic links (M11, D833), from native run 48995863837:
   a reopen through the handle with Windows' sharing and error answers;
   `CreateSymbolicLinkW`/`A` make `IO_REPARSE_TAG_SYMLINK` links (marked
