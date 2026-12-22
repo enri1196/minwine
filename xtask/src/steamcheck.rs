@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 38] = [
+const BRIDGE_CHECKS: [&str; 42] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -130,6 +130,14 @@ const BRIDGE_CHECKS: [&str; 38] = [
     // D1048: the user allowed one GET to a public Valve address in each run
     // (Q21).
     "http.completed: windows-layout",
+    // D1049: a public query for Spacewar's workshop items, read through every
+    // ISteamUGC version; one item's details, in the size of an older SDK too;
+    // the number subscribed to; and two refused methods, which the unit tests
+    // show never reach the client.
+    "ugc.query: same-in-every-version",
+    "ugc.older-result: cut-to-its-size",
+    "ugc.subscribed: same-in-every-version",
+    "ugc.refused: nothing-done",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

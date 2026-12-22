@@ -110,6 +110,9 @@ except deadlock-reread SteamClient023 30 Set_SteamAPI_CCheckCallbackRegisteredIn
 except deadlock-reread SteamClient023 37 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except deadlock-reread SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
+except deadlock-reread STEAMUGC_INTERFACE_VERSION021 96 MarkDownloadedItemAsUnused this SDK is older: the slot was added without a new version
+except deadlock-reread STEAMUGC_INTERFACE_VERSION021 97 GetNumDownloadedItems this SDK is older: the slot was added without a new version
+except deadlock-reread STEAMUGC_INTERFACE_VERSION021 98 GetDownloadedItems this SDK is older: the slot was added without a new version
 
 table gowr windows
 map gowr SteamApps STEAMAPPS_INTERFACE_VERSION008
@@ -155,6 +158,7 @@ except gowr SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.tx
 except gowr SteamMatchMakingServers002 0 RequestInternetServerList the older reader left it unresolved (?); the other tables have it here
 except gowr SteamNetworking006 0 SendP2PPacket the older reader left it unresolved (?); the other tables have it here
 except gowr STEAMSCREENSHOTS_INTERFACE_VERSION003 0 WriteScreenshot the older reader left it unresolved (?); the other tables have it here
+except gowr STEAMUGC_INTERFACE_VERSION020 0 CreateQueryUserUGCRequest the older reader left it unresolved (?); the other tables have it here
 except gowr SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gowr SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 
@@ -429,3 +433,6 @@ except sts2-linux SteamUtils010 14 RunFrame no flat export; interfaces.txt says 
 
 overloads STEAMUSERSTATS_INTERFACE_VERSION011 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUSERSTATS_INTERFACE_VERSION012
 overloads STEAMUSERSTATS_INTERFACE_VERSION013 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUSERSTATS_INTERFACE_VERSION012
+overloads STEAMUGC_INTERFACE_VERSION015 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUGC_INTERFACE_VERSION020, and both clients' vtables in every version (D1049)
+overloads STEAMUGC_INTERFACE_VERSION016 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUGC_INTERFACE_VERSION020, and both clients' vtables in every version (D1049)
+overloads STEAMUGC_INTERFACE_VERSION021 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUGC_INTERFACE_VERSION020, and both clients' vtables in every version (D1049)

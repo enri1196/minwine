@@ -24,6 +24,9 @@
 #     conversion:
 #       forward         call the Linux object's method with the arguments
 #       refuse          logged once, not forwarded, returns 0
+#       refuse-handle   the same for a method that returns a handle (u64):
+#                       it returns all ones, the API's invalid handle, not 0
+#                       (D1049)
 #       callback-check  the argument is a guest function the client would
 #                       call; the host passes its own, which answers "the
 #                       callback is registered" (D787 §6)
@@ -97,8 +100,8 @@
 #                       a pointer to a struct a `struct` line above
 #                       describes (D1045). Where the layouts differ the
 #                       client gets a copy in its own; with out: the guest
-#                       gets back what the client left in it, but not when a
-#                       bool method returned false. NULL stays NULL. With
+#                       gets back what the client changed in it, whatever the
+#                       method returned (D1049). NULL stays NULL. With
 #                       *<n> a pointer to as many structs as argument <n>,
 #                       an int, says: at most 4096 of them. For a forwarded
 #                       method with a plain return, no path and no response
@@ -120,8 +123,8 @@
 #       is logged, once per method and without its arguments (D1037, D1046).
 #       For a forwarded method. A read is not social, nor is a window the
 #       user acts in.
-#     why=<tag>: what the slot waits for (D1038). Every unbridged and refuse
-#       line has one, no other line has; the generated files leave it out.
+#     why=<tag>: what the slot waits for (D1038). Every unbridged, refuse
+#       and refuse-handle line has one, no other line has; the generated files leave it out.
 #       `cargo xtask steam-gen --report` counts them by class. <k> numbers
 #       are docs/steam-bridge-plan.md's (§5 and §10).
 #       class forward:
@@ -139,6 +142,9 @@
 #       class kept-out:
 #         user-refused    the user decided that the bridge does not forward
 #                         it (2026-12-22, D1046)
+#         ask-per-game    the user decides it for each game that needs it,
+#                         and until then the bridge does not forward it
+#                         (2026-12-22, D1049)
 #         deprecated      Valve deprecated it, and the bridge leaves it out
 #         windows-answer  the zero it returns is the Windows client's answer
 #         sync-guest-call the client would call guest code on its own thread
@@ -221,6 +227,14 @@ export Steam_TerminateGameConnection                           unbridged
 # of ISteamUserStats. m_hUGC lies at 24 on Windows and at 20 on Linux, where
 # lsteamclient's converter has it too (read for behaviour only).
 struct LeaderboardEntry_t m_steamIDUser:steamid m_nGlobalRank:i32 m_nScore:i32 m_cDetails:i32 m_hUGC:u64
+# GetQueryUGCResult's (D1049): the members from the reference page of ISteamUGC,
+# where a title takes 129 bytes, a description 8000, a tag list 1025, a file name
+# 260 and a URL 256, as in the remote storage callbacks. Both clients' code
+# copies 9776 bytes on Windows and 9764 on Linux to a caller of the interface's
+# versions up to 016 (the name here is minwine's), and 9784 and 9772 to one of
+# 020 and 021. The eight bytes added at the end are not on the page.
+struct SteamUGCDetailsV016_t m_nPublishedFileId:u64 m_eResult:enum m_eFileType:enum m_nCreatorAppID:u32 m_nConsumerAppID:u32 m_rgchTitle:u8*129 m_rgchDescription:u8*8000 m_ulSteamIDOwner:u64 m_rtimeCreated:u32 m_rtimeUpdated:u32 m_rtimeAddedToUserList:u32 m_eVisibility:enum m_bBanned:bool m_bAcceptedForUse:bool m_bTagsTruncated:bool m_rgchTags:u8*1025 m_hFile:u64 m_hPreviewFile:u64 m_pchFileName:u8*260 m_nFileSize:i32 m_nPreviewFileSize:i32 m_rgchURL:u8*256 m_unVotesUp:u32 m_unVotesDown:u32 m_flScore:f32 m_unNumChildren:u32
+struct SteamUGCDetails_t m_nPublishedFileId:u64 m_eResult:enum m_eFileType:enum m_nCreatorAppID:u32 m_nConsumerAppID:u32 m_rgchTitle:u8*129 m_rgchDescription:u8*8000 m_ulSteamIDOwner:u64 m_rtimeCreated:u32 m_rtimeUpdated:u32 m_rtimeAddedToUserList:u32 m_eVisibility:enum m_bBanned:bool m_bAcceptedForUse:bool m_bTagsTruncated:bool m_rgchTags:u8*1025 m_hFile:u64 m_hPreviewFile:u64 m_pchFileName:u8*260 m_nFileSize:i32 m_nPreviewFileSize:i32 m_rgchURL:u8*256 m_unVotesUp:u32 m_unVotesDown:u32 m_flScore:f32 m_unNumChildren:u32 undocumented:u64
 
 # ------------------------------------------------------------ interfaces
 # The object steam_api64.dll keeps for its legacy SteamClient() accessor
@@ -1047,6 +1061,34 @@ callback 2801 SteamInputDeviceConnected_t m_ulConnectedDeviceHandle:u64
 callback 2802 SteamInputDeviceDisconnected_t m_ulDisconnectedDeviceHandle:u64
 callback 2803 SteamInputConfigurationLoaded_t m_unAppID:u32 m_ulDeviceHandle:u64 m_ulMappingCreator:steamid m_unMajorRevision:u32 m_unMinorRevision:u32 m_bUsesSteamInputAPI:bool m_bUsesGamepadAPI:bool
 callback 2804 SteamInputGamepadSlotChange_t m_unAppID:u32 m_ulDeviceHandle:u64 m_eDeviceType:enum m_nOldGamepadSlot:i32 m_nNewGamepadSlot:i32
+# ISteamUGC's callbacks and call results (D1049), the base 3400: members from
+# the reference page; the ids and both sizes are in the two clients' own code,
+# which posts 3405, 3406 and 3418 and answers calls with the rest. A member
+# called `undocumented` is not on the page: the size and the copies in that code
+# show it (3401's 256 bytes hold the next page's cursor). 3416's array
+# length follows from its size. A game built with an older SDK asks for 3401 with
+# 24 bytes, 3402 with 9784, 9776 or 9768: it gets that much of the struct, as from
+# Windows' client. Neither client's code names 3419. Subscribing answers with
+# 1313 and 1315.
+callback 3401 SteamUGCQueryCompleted_t m_handle:u64 m_eResult:enum m_unNumResultsReturned:u32 m_unTotalMatchingResults:u32 m_bCachedData:bool undocumented:u8*256
+callback 3402 SteamUGCRequestUGCDetailsResult_t m_details:SteamUGCDetails_t m_bCachedData:bool
+callback 3403 CreateItemResult_t m_eResult:enum m_nPublishedFileId:u64 m_bUserNeedsToAcceptWorkshopLegalAgreement:bool
+callback 3404 SubmitItemUpdateResult_t m_eResult:enum m_bUserNeedsToAcceptWorkshopLegalAgreement:bool undocumented:u64
+callback 3405 ItemInstalled_t m_unAppID:u32 m_nPublishedFileId:u64 undocumented:u64*2
+callback 3406 DownloadItemResult_t m_unAppID:u32 m_nPublishedFileId:u64 m_eResult:enum
+callback 3407 UserFavoriteItemsListChanged_t m_nPublishedFileId:u64 m_eResult:enum m_bWasAddRequest:bool
+callback 3408 SetUserItemVoteResult_t m_nPublishedFileId:u64 m_eResult:enum m_bVoteUp:bool
+callback 3409 GetUserItemVoteResult_t m_nPublishedFileId:u64 m_eResult:enum m_bVotedUp:bool m_bVotedDown:bool m_bVoteSkipped:bool
+callback 3410 StartPlaytimeTrackingResult_t m_eResult:enum
+callback 3411 StopPlaytimeTrackingResult_t m_eResult:enum
+callback 3412 AddUGCDependencyResult_t m_eResult:enum m_nPublishedFileId:u64 m_nChildPublishedFileId:u64
+callback 3413 RemoveUGCDependencyResult_t m_eResult:enum m_nPublishedFileId:u64 m_nChildPublishedFileId:u64
+callback 3414 AddAppDependencyResult_t m_eResult:enum m_nPublishedFileId:u64 m_nAppID:u32
+callback 3415 RemoveAppDependencyResult_t m_eResult:enum m_nPublishedFileId:u64 m_nAppID:u32
+callback 3416 GetAppDependenciesResult_t m_eResult:enum m_nPublishedFileId:u64 m_rgAppIDs:u32*32 m_nNumAppDependencies:u32 m_nTotalNumAppDependencies:u32
+callback 3417 DeleteItemResult_t m_eResult:enum m_nPublishedFileId:u64
+callback 3418 UserSubscribedItemsListChanged_t m_nAppID:u32
+callback 3420 WorkshopEULAStatus_t m_eResult:enum m_nAppID:u32 m_unVersion:u32 m_rtAction:u32 m_bAccepted:bool m_bNeedsAction:bool
 # ISteamMusic's, ISteamVideo's, ISteamParentalSettings' and ISteamTimeline's
 # (D1047), the bases 4000, 4600, 5000 and 6000: members from the reference
 # pages; the ids and the Linux sizes are in steamclient.so's own code, which
@@ -1851,7 +1893,104 @@ interface STEAMHTTP_INTERFACE_VERSION002 25
 22 SetHTTPRequestRequiresVerifiedCertificate forward bool int bool
 23 SetHTTPRequestAbsoluteTimeoutMS       forward   bool int int
 24 GetHTTPRequestWasTimedOut             forward   bool int ptr
+# D1049: ISteamUGC, the workshop. 010 is what NieR Replicant's DLL asks for; 015,
+# 016, 020 and 021 are at the end of the file. Names and slots: the flat exports
+# (nier, gow2018, tlou, gowr and hogwarts), and both clients' vtables, which have
+# as many slots. In every version:
+# - Signatures are the reference page's (its version is 015). Not on the page:
+#   SetAllowLegacyUpload, RemoveAllItemKeyValueTags, the two date ranges, the
+#   cursor form of CreateQueryAllUGCRequest, GetQueryFirstUGCKeyValueTag and
+#   the methods new in 020 and 021. Their arguments, and SetItemTags' third one
+#   and the bool of GetNumSubscribedItems and GetSubscribedItems, are what
+#   lsteamclient loads and the clients' code uses.
+# - 015, 016, 020 and 021 have two overloads, CreateQueryAllUGCRequest (1 and 2)
+#   and GetQueryUGCKeyValueTag (16 and 17): MSVC lays them out the other way
+#   round (sts2-linux shows it for 020, both clients' vtables for all four).
+# - A SteamParamStringArray_t (SetItemTags, AddRequiredTagGroup) is a pointer and
+#   an int32, the same on both sides: ptr.
+# - What the user did not leave to the game is refused, why=ask-per-game (Q13):
+#   creating, changing and deleting items, votes, favourites, dependencies. The
+#   file names of SetItemContent, SetItemPreview, AddItemPreviewFile and
+#   UpdateItemPreviewFile are str there, for the client never gets them; a line
+#   that forwards one needs path-in.
+# - StartItemUpdate gives the page's k_UGCUpdateHandleInvalid, all ones.
+# - Nothing is social: a subscription, a download or the time an item is played
+#   sends nothing to anyone.
 interface STEAMUGC_INTERFACE_VERSION010 74
+0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
+1  CreateQueryAllUGCRequest              forward   u64 int int int int int
+2  CreateQueryUGCDetailsRequest          forward   u64 ptr int
+3  SendQueryUGCRequest                   forward   u64 int
+4  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetailsV016_t
+5  GetQueryUGCPreviewURL                 forward   bool int int ptr int
+6  GetQueryUGCMetadata                   forward   bool int int ptr int
+7  GetQueryUGCChildren                   forward   bool int int ptr int
+8  GetQueryUGCStatistic                  forward   bool int int int ptr
+9  GetQueryUGCNumAdditionalPreviews      forward   u32 int int
+10 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
+11 GetQueryUGCNumKeyValueTags            forward   u32 int int
+12 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int
+13 ReleaseQueryUGCRequest                forward   bool int
+14 AddRequiredTag                        forward   bool int str
+15 AddExcludedTag                        forward   bool int str
+16 SetReturnOnlyIDs                      forward   bool int bool
+17 SetReturnKeyValueTags                 forward   bool int bool
+18 SetReturnLongDescription              forward   bool int bool
+19 SetReturnMetadata                     forward   bool int bool
+20 SetReturnChildren                     forward   bool int bool
+21 SetReturnAdditionalPreviews           forward   bool int bool
+22 SetReturnTotalOnly                    forward   bool int bool
+23 SetReturnPlaytimeStats                forward   bool int int
+24 SetLanguage                           forward   bool int str
+25 SetAllowCachedResponse                forward   bool int int
+26 SetCloudFileNameFilter                forward   bool int str
+27 SetMatchAnyTag                        forward   bool int bool
+28 SetSearchText                         forward   bool int str
+29 SetRankedByTrendDays                  forward   bool int int
+30 AddRequiredKeyValueTag                forward   bool int str str
+31 RequestUGCDetails                     forward   u64 int int
+32 CreateItem                            refuse    u64 int int why=ask-per-game
+33 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
+34 SetItemTitle                          refuse    bool int str why=ask-per-game
+35 SetItemDescription                    refuse    bool int str why=ask-per-game
+36 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
+37 SetItemMetadata                       refuse    bool int str why=ask-per-game
+38 SetItemVisibility                     refuse    bool int int why=ask-per-game
+39 SetItemTags                           refuse    bool int ptr why=ask-per-game
+40 SetItemContent                        refuse    bool int str why=ask-per-game
+41 SetItemPreview                        refuse    bool int str why=ask-per-game
+42 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
+43 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
+44 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
+45 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
+46 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
+47 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
+48 RemoveItemPreview                     refuse    bool int int why=ask-per-game
+49 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+50 GetItemUpdateProgress                 forward   i32 int ptr ptr
+51 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+52 GetUserItemVote                       forward   u64 int
+53 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
+54 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+55 SubscribeItem                         forward   u64 int
+56 UnsubscribeItem                       forward   u64 int
+57 GetNumSubscribedItems                 forward   u32
+58 GetSubscribedItems                    forward   u32 ptr int
+59 GetItemState                          forward   u32 int
+60 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
+61 GetItemDownloadInfo                   forward   bool int ptr ptr
+62 DownloadItem                          forward   bool int bool
+63 BInitWorkshopForGameServer            forward   bool int path-in
+64 SuspendDownloads                      forward   void bool
+65 StartPlaytimeTracking                 forward   u64 ptr int
+66 StopPlaytimeTracking                  forward   u64 ptr int
+67 StopPlaytimeTrackingForAllItems       forward   u64
+68 AddDependency                         refuse    u64 int int why=ask-per-game
+69 RemoveDependency                      refuse    u64 int int why=ask-per-game
+70 AddAppDependency                      refuse    u64 int int why=ask-per-game
+71 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+72 GetAppDependencies                    forward   u64 int
+73 DeleteItem                            refuse    u64 int why=ask-per-game
 # Both clients, Windows' and Linux', answer it with constants (observed in
 # their code): no apps, build 0, -1 for a name or a folder, with a NUL in the
 # folder's buffer. It is forwarded all the same: the answer is the client's.
@@ -2400,3 +2539,383 @@ interface STEAMHTTP_INTERFACE_VERSION003 25
 22 SetHTTPRequestRequiresVerifiedCertificate forward bool int bool
 23 SetHTTPRequestAbsoluteTimeoutMS       forward   bool int int
 24 GetHTTPRequestWasTimedOut             forward   bool int ptr
+
+# D1049: ISteamUGC 015, what God of War (2018)'s DLL asks for.
+interface STEAMUGC_INTERFACE_VERSION015 84
+0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
+1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
+2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
+3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
+4  SendQueryUGCRequest                   forward   u64 int
+5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetailsV016_t
+6  GetQueryUGCNumTags                    forward   u32 int int
+7  GetQueryUGCTag                        forward   bool int int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
+10 GetQueryUGCMetadata                   forward   bool int int ptr int
+11 GetQueryUGCChildren                   forward   bool int int ptr int
+12 GetQueryUGCStatistic                  forward   bool int int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
+14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 int int
+16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
+18 ReleaseQueryUGCRequest                forward   bool int
+19 AddRequiredTag                        forward   bool int str
+20 AddRequiredTagGroup                   forward   bool int ptr
+21 AddExcludedTag                        forward   bool int str
+22 SetReturnOnlyIDs                      forward   bool int bool
+23 SetReturnKeyValueTags                 forward   bool int bool
+24 SetReturnLongDescription              forward   bool int bool
+25 SetReturnMetadata                     forward   bool int bool
+26 SetReturnChildren                     forward   bool int bool
+27 SetReturnAdditionalPreviews           forward   bool int bool
+28 SetReturnTotalOnly                    forward   bool int bool
+29 SetReturnPlaytimeStats                forward   bool int int
+30 SetLanguage                           forward   bool int str
+31 SetAllowCachedResponse                forward   bool int int
+32 SetCloudFileNameFilter                forward   bool int str
+33 SetMatchAnyTag                        forward   bool int bool
+34 SetSearchText                         forward   bool int str
+35 SetRankedByTrendDays                  forward   bool int int
+36 AddRequiredKeyValueTag                forward   bool int str str
+37 RequestUGCDetails                     forward   u64 int int
+38 CreateItem                            refuse    u64 int int why=ask-per-game
+39 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
+40 SetItemTitle                          refuse    bool int str why=ask-per-game
+41 SetItemDescription                    refuse    bool int str why=ask-per-game
+42 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
+43 SetItemMetadata                       refuse    bool int str why=ask-per-game
+44 SetItemVisibility                     refuse    bool int int why=ask-per-game
+45 SetItemTags                           refuse    bool int ptr why=ask-per-game
+46 SetItemContent                        refuse    bool int str why=ask-per-game
+47 SetItemPreview                        refuse    bool int str why=ask-per-game
+48 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
+49 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
+50 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
+51 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
+52 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
+53 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
+54 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
+55 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
+56 RemoveItemPreview                     refuse    bool int int why=ask-per-game
+57 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+58 GetItemUpdateProgress                 forward   i32 int ptr ptr
+59 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+60 GetUserItemVote                       forward   u64 int
+61 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
+62 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+63 SubscribeItem                         forward   u64 int
+64 UnsubscribeItem                       forward   u64 int
+65 GetNumSubscribedItems                 forward   u32
+66 GetSubscribedItems                    forward   u32 ptr int
+67 GetItemState                          forward   u32 int
+68 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
+69 GetItemDownloadInfo                   forward   bool int ptr ptr
+70 DownloadItem                          forward   bool int bool
+71 BInitWorkshopForGameServer            forward   bool int path-in
+72 SuspendDownloads                      forward   void bool
+73 StartPlaytimeTracking                 forward   u64 ptr int
+74 StopPlaytimeTracking                  forward   u64 ptr int
+75 StopPlaytimeTrackingForAllItems       forward   u64
+76 AddDependency                         refuse    u64 int int why=ask-per-game
+77 RemoveDependency                      refuse    u64 int int why=ask-per-game
+78 AddAppDependency                      refuse    u64 int int why=ask-per-game
+79 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+80 GetAppDependencies                    forward   u64 int
+81 DeleteItem                            refuse    u64 int why=ask-per-game
+82 ShowWorkshopEULA                      forward   bool
+83 GetWorkshopEULAStatus                 forward   u64
+
+# D1049: ISteamUGC 016, what The Last of Us Part I's and Clair Obscur's ask for: 015 and the two
+# date ranges.
+interface STEAMUGC_INTERFACE_VERSION016 86
+0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
+1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
+2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
+3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
+4  SendQueryUGCRequest                   forward   u64 int
+5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetailsV016_t
+6  GetQueryUGCNumTags                    forward   u32 int int
+7  GetQueryUGCTag                        forward   bool int int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
+10 GetQueryUGCMetadata                   forward   bool int int ptr int
+11 GetQueryUGCChildren                   forward   bool int int ptr int
+12 GetQueryUGCStatistic                  forward   bool int int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
+14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 int int
+16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
+18 ReleaseQueryUGCRequest                forward   bool int
+19 AddRequiredTag                        forward   bool int str
+20 AddRequiredTagGroup                   forward   bool int ptr
+21 AddExcludedTag                        forward   bool int str
+22 SetReturnOnlyIDs                      forward   bool int bool
+23 SetReturnKeyValueTags                 forward   bool int bool
+24 SetReturnLongDescription              forward   bool int bool
+25 SetReturnMetadata                     forward   bool int bool
+26 SetReturnChildren                     forward   bool int bool
+27 SetReturnAdditionalPreviews           forward   bool int bool
+28 SetReturnTotalOnly                    forward   bool int bool
+29 SetReturnPlaytimeStats                forward   bool int int
+30 SetLanguage                           forward   bool int str
+31 SetAllowCachedResponse                forward   bool int int
+32 SetCloudFileNameFilter                forward   bool int str
+33 SetMatchAnyTag                        forward   bool int bool
+34 SetSearchText                         forward   bool int str
+35 SetRankedByTrendDays                  forward   bool int int
+36 SetTimeCreatedDateRange               forward   bool int int int
+37 SetTimeUpdatedDateRange               forward   bool int int int
+38 AddRequiredKeyValueTag                forward   bool int str str
+39 RequestUGCDetails                     forward   u64 int int
+40 CreateItem                            refuse    u64 int int why=ask-per-game
+41 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
+42 SetItemTitle                          refuse    bool int str why=ask-per-game
+43 SetItemDescription                    refuse    bool int str why=ask-per-game
+44 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
+45 SetItemMetadata                       refuse    bool int str why=ask-per-game
+46 SetItemVisibility                     refuse    bool int int why=ask-per-game
+47 SetItemTags                           refuse    bool int ptr why=ask-per-game
+48 SetItemContent                        refuse    bool int str why=ask-per-game
+49 SetItemPreview                        refuse    bool int str why=ask-per-game
+50 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
+51 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
+52 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
+53 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
+54 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
+55 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
+56 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
+57 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
+58 RemoveItemPreview                     refuse    bool int int why=ask-per-game
+59 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+60 GetItemUpdateProgress                 forward   i32 int ptr ptr
+61 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+62 GetUserItemVote                       forward   u64 int
+63 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
+64 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+65 SubscribeItem                         forward   u64 int
+66 UnsubscribeItem                       forward   u64 int
+67 GetNumSubscribedItems                 forward   u32
+68 GetSubscribedItems                    forward   u32 ptr int
+69 GetItemState                          forward   u32 int
+70 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
+71 GetItemDownloadInfo                   forward   bool int ptr ptr
+72 DownloadItem                          forward   bool int bool
+73 BInitWorkshopForGameServer            forward   bool int path-in
+74 SuspendDownloads                      forward   void bool
+75 StartPlaytimeTracking                 forward   u64 ptr int
+76 StopPlaytimeTracking                  forward   u64 ptr int
+77 StopPlaytimeTrackingForAllItems       forward   u64
+78 AddDependency                         refuse    u64 int int why=ask-per-game
+79 RemoveDependency                      refuse    u64 int int why=ask-per-game
+80 AddAppDependency                      refuse    u64 int int why=ask-per-game
+81 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+82 GetAppDependencies                    forward   u64 int
+83 DeleteItem                            refuse    u64 int why=ask-per-game
+84 ShowWorkshopEULA                      forward   bool
+85 GetWorkshopEULAStatus                 forward   u64
+
+# D1049: ISteamUGC 020, what God of War Ragnarok's asks for, with the details struct
+# that has eight more bytes. The flat reader left its slot 0 open; sts2-linux has
+# it.
+interface STEAMUGC_INTERFACE_VERSION020 94
+0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
+1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
+2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
+3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
+4  SendQueryUGCRequest                   forward   u64 int
+5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetails_t
+6  GetQueryUGCNumTags                    forward   u32 int int
+7  GetQueryUGCTag                        forward   bool int int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
+10 GetQueryUGCMetadata                   forward   bool int int ptr int
+11 GetQueryUGCChildren                   forward   bool int int ptr int
+12 GetQueryUGCStatistic                  forward   bool int int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
+14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 int int
+16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
+18 GetNumSupportedGameVersions           forward   u32 int int
+19 GetSupportedGameVersionData           forward   bool int int int ptr ptr int
+20 GetQueryUGCContentDescriptors         forward   u32 int int ptr int
+21 ReleaseQueryUGCRequest                forward   bool int
+22 AddRequiredTag                        forward   bool int str
+23 AddRequiredTagGroup                   forward   bool int ptr
+24 AddExcludedTag                        forward   bool int str
+25 SetReturnOnlyIDs                      forward   bool int bool
+26 SetReturnKeyValueTags                 forward   bool int bool
+27 SetReturnLongDescription              forward   bool int bool
+28 SetReturnMetadata                     forward   bool int bool
+29 SetReturnChildren                     forward   bool int bool
+30 SetReturnAdditionalPreviews           forward   bool int bool
+31 SetReturnTotalOnly                    forward   bool int bool
+32 SetReturnPlaytimeStats                forward   bool int int
+33 SetLanguage                           forward   bool int str
+34 SetAllowCachedResponse                forward   bool int int
+35 SetAdminQuery                         forward   bool int bool
+36 SetCloudFileNameFilter                forward   bool int str
+37 SetMatchAnyTag                        forward   bool int bool
+38 SetSearchText                         forward   bool int str
+39 SetRankedByTrendDays                  forward   bool int int
+40 SetTimeCreatedDateRange               forward   bool int int int
+41 SetTimeUpdatedDateRange               forward   bool int int int
+42 AddRequiredKeyValueTag                forward   bool int str str
+43 RequestUGCDetails                     forward   u64 int int
+44 CreateItem                            refuse    u64 int int why=ask-per-game
+45 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
+46 SetItemTitle                          refuse    bool int str why=ask-per-game
+47 SetItemDescription                    refuse    bool int str why=ask-per-game
+48 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
+49 SetItemMetadata                       refuse    bool int str why=ask-per-game
+50 SetItemVisibility                     refuse    bool int int why=ask-per-game
+51 SetItemTags                           refuse    bool int ptr bool why=ask-per-game
+52 SetItemContent                        refuse    bool int str why=ask-per-game
+53 SetItemPreview                        refuse    bool int str why=ask-per-game
+54 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
+55 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
+56 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
+57 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
+58 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
+59 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
+60 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
+61 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
+62 RemoveItemPreview                     refuse    bool int int why=ask-per-game
+63 AddContentDescriptor                  refuse    bool int int why=ask-per-game
+64 RemoveContentDescriptor               refuse    bool int int why=ask-per-game
+65 SetRequiredGameVersions               refuse    bool int str str why=ask-per-game
+66 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+67 GetItemUpdateProgress                 forward   i32 int ptr ptr
+68 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+69 GetUserItemVote                       forward   u64 int
+70 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
+71 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+72 SubscribeItem                         forward   u64 int
+73 UnsubscribeItem                       forward   u64 int
+74 GetNumSubscribedItems                 forward   u32
+75 GetSubscribedItems                    forward   u32 ptr int
+76 GetItemState                          forward   u32 int
+77 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
+78 GetItemDownloadInfo                   forward   bool int ptr ptr
+79 DownloadItem                          forward   bool int bool
+80 BInitWorkshopForGameServer            forward   bool int path-in
+81 SuspendDownloads                      forward   void bool
+82 StartPlaytimeTracking                 forward   u64 ptr int
+83 StopPlaytimeTracking                  forward   u64 ptr int
+84 StopPlaytimeTrackingForAllItems       forward   u64
+85 AddDependency                         refuse    u64 int int why=ask-per-game
+86 RemoveDependency                      refuse    u64 int int why=ask-per-game
+87 AddAppDependency                      refuse    u64 int int why=ask-per-game
+88 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+89 GetAppDependencies                    forward   u64 int
+90 DeleteItem                            refuse    u64 int why=ask-per-game
+91 ShowWorkshopEULA                      forward   bool
+92 GetWorkshopEULAStatus                 forward   u64
+93 GetUserContentDescriptorPreferences   forward   u32 ptr int
+
+# D1049: ISteamUGC 021, what Hogwarts Legacy's asks for: 020 and five methods; a bool in
+# GetNumSubscribedItems and GetSubscribedItems. An older DLL of this version
+# (deadlock-reread) stops at 96.
+interface STEAMUGC_INTERFACE_VERSION021 99
+0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
+1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
+2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
+3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
+4  SendQueryUGCRequest                   forward   u64 int
+5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetails_t
+6  GetQueryUGCNumTags                    forward   u32 int int
+7  GetQueryUGCTag                        forward   bool int int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
+10 GetQueryUGCMetadata                   forward   bool int int ptr int
+11 GetQueryUGCChildren                   forward   bool int int ptr int
+12 GetQueryUGCStatistic                  forward   bool int int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
+14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 int int
+16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
+18 GetNumSupportedGameVersions           forward   u32 int int
+19 GetSupportedGameVersionData           forward   bool int int int ptr ptr int
+20 GetQueryUGCContentDescriptors         forward   u32 int int ptr int
+21 ReleaseQueryUGCRequest                forward   bool int
+22 AddRequiredTag                        forward   bool int str
+23 AddRequiredTagGroup                   forward   bool int ptr
+24 AddExcludedTag                        forward   bool int str
+25 SetReturnOnlyIDs                      forward   bool int bool
+26 SetReturnKeyValueTags                 forward   bool int bool
+27 SetReturnLongDescription              forward   bool int bool
+28 SetReturnMetadata                     forward   bool int bool
+29 SetReturnChildren                     forward   bool int bool
+30 SetReturnAdditionalPreviews           forward   bool int bool
+31 SetReturnTotalOnly                    forward   bool int bool
+32 SetReturnPlaytimeStats                forward   bool int int
+33 SetLanguage                           forward   bool int str
+34 SetAllowCachedResponse                forward   bool int int
+35 SetAdminQuery                         forward   bool int bool
+36 SetCloudFileNameFilter                forward   bool int str
+37 SetMatchAnyTag                        forward   bool int bool
+38 SetSearchText                         forward   bool int str
+39 SetRankedByTrendDays                  forward   bool int int
+40 SetTimeCreatedDateRange               forward   bool int int int
+41 SetTimeUpdatedDateRange               forward   bool int int int
+42 AddRequiredKeyValueTag                forward   bool int str str
+43 RequestUGCDetails                     forward   u64 int int
+44 CreateItem                            refuse    u64 int int why=ask-per-game
+45 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
+46 SetItemTitle                          refuse    bool int str why=ask-per-game
+47 SetItemDescription                    refuse    bool int str why=ask-per-game
+48 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
+49 SetItemMetadata                       refuse    bool int str why=ask-per-game
+50 SetItemVisibility                     refuse    bool int int why=ask-per-game
+51 SetItemTags                           refuse    bool int ptr bool why=ask-per-game
+52 SetItemContent                        refuse    bool int str why=ask-per-game
+53 SetItemPreview                        refuse    bool int str why=ask-per-game
+54 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
+55 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
+56 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
+57 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
+58 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
+59 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
+60 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
+61 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
+62 RemoveItemPreview                     refuse    bool int int why=ask-per-game
+63 AddContentDescriptor                  refuse    bool int int why=ask-per-game
+64 RemoveContentDescriptor               refuse    bool int int why=ask-per-game
+65 SetRequiredGameVersions               refuse    bool int str str why=ask-per-game
+66 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+67 GetItemUpdateProgress                 forward   i32 int ptr ptr
+68 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+69 GetUserItemVote                       forward   u64 int
+70 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
+71 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+72 SubscribeItem                         forward   u64 int
+73 UnsubscribeItem                       forward   u64 int
+74 GetNumSubscribedItems                 forward   u32 bool
+75 GetSubscribedItems                    forward   u32 ptr int bool
+76 GetItemState                          forward   u32 int
+77 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
+78 GetItemDownloadInfo                   forward   bool int ptr ptr
+79 DownloadItem                          forward   bool int bool
+80 BInitWorkshopForGameServer            forward   bool int path-in
+81 SuspendDownloads                      forward   void bool
+82 StartPlaytimeTracking                 forward   u64 ptr int
+83 StopPlaytimeTracking                  forward   u64 ptr int
+84 StopPlaytimeTrackingForAllItems       forward   u64
+85 AddDependency                         refuse    u64 int int why=ask-per-game
+86 RemoveDependency                      refuse    u64 int int why=ask-per-game
+87 AddAppDependency                      refuse    u64 int int why=ask-per-game
+88 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+89 GetAppDependencies                    forward   u64 int
+90 DeleteItem                            refuse    u64 int why=ask-per-game
+91 ShowWorkshopEULA                      forward   bool
+92 GetWorkshopEULAStatus                 forward   u64
+93 GetUserContentDescriptorPreferences   forward   u32 ptr int
+94 SetItemsDisabledLocally               forward   bool ptr int bool
+95 SetSubscriptionsLoadOrder             forward   bool ptr int
+96 MarkDownloadedItemAsUnused            forward   bool int
+97 GetNumDownloadedItems                 forward   u32
+98 GetDownloadedItems                    forward   u32 ptr int

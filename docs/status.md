@@ -1206,6 +1206,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The Steam bridge carries ISteamHTTP, Steam's HTTP client for games, versions
   002 and 003, with streamed answers and cookies: the user's Steam client makes the
   requests (M11, D1048).
+- Games can use the Steam Workshop through the bridge: ISteamUGC 010, 015, 016, 020
+  and 021, with queries, subscriptions, downloads, installed items' folders and
+  playtime. Publishing and deleting items, votes, favourites and dependencies are
+  refused until the user allows them for a game. A game built with an older Steam
+  SDK gets each call result in its own size (M11, D1049).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

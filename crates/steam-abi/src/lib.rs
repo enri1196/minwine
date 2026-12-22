@@ -263,6 +263,9 @@ pub enum Conv {
     Forward,
     /// Not forwarded; logged once; returns 0.
     Refuse,
+    /// The same for a method that returns a handle: it returns
+    /// [`INVALID_HANDLE`] (D1049).
+    RefuseHandle,
     /// The argument is a guest function the client would call; the host
     /// passes its own, which answers "registered".
     CallbackCheck,
@@ -295,6 +298,10 @@ pub enum Conv {
     /// rules.
     ApiCallResult,
 }
+
+/// The invalid handle of the APIs that have one, all ones
+/// (`k_UGCUpdateHandleInvalid`, D1049).
+pub const INVALID_HANDLE: u64 = u64::MAX;
 
 /// A method's return kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -387,8 +394,8 @@ pub enum Arg {
     /// A pointer to a struct of [`STRUCTS`], or to as many as argument `count`
     /// says (D1045). When the layouts agree the pointer is passed as it is.
     /// Else the client gets a host copy in its own layout, and with `out` the
-    /// guest gets back what the client left there, unless the method is a
-    /// `bool` that returned false. NULL stays NULL.
+    /// guest gets back what the client changed there, whatever the method
+    /// returned (D1049). NULL stays NULL.
     Struct { layout: u8, count: Option<u8>, out: bool },
 }
 
@@ -1161,8 +1168,10 @@ mod tests {
         const INTS: &[Arg] = &[Arg::Int; 3];
         const SHOT: &[Arg] = &[Arg::PathIn, Arg::PathIn, Arg::Int, Arg::Int];
         const VR_SHOT: &[Arg] = &[Arg::Int, Arg::PathIn, Arg::PathIn];
+        const ITEM: &[Arg] = &[Arg::Int, Arg::Ptr, Arg::PathOut(3), Arg::Int, Arg::Ptr];
+        const SERVER: &[Arg] = &[Arg::Int, Arg::PathIn];
         type Row = (&'static str, u16, Ret, &'static [Arg]);
-        let families: [(&[&str], &[Row]); 11] = [
+        let families: [(&[&str], &[Row]); 15] = [
             (
                 &["SteamInput005", "SteamInput006", "SteamInput007"],
                 &[
@@ -1202,6 +1211,23 @@ mod tests {
                 &[("AddScreenshotToLibrary", 1, Ret::U32, SHOT), ("AddVRScreenshotToLibrary", 8, Ret::U32, VR_SHOT)],
             ),
             (&["STEAMAPPLIST_INTERFACE_VERSION001"], &[("GetAppInstallDir", 3, Ret::I32, INSTALL)]),
+            // Since D1049.
+            (
+                &["STEAMUGC_INTERFACE_VERSION010"],
+                &[("GetItemInstallInfo", 60, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 63, Ret::Bool, SERVER)],
+            ),
+            (
+                &["STEAMUGC_INTERFACE_VERSION015"],
+                &[("GetItemInstallInfo", 68, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 71, Ret::Bool, SERVER)],
+            ),
+            (
+                &["STEAMUGC_INTERFACE_VERSION016"],
+                &[("GetItemInstallInfo", 70, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 73, Ret::Bool, SERVER)],
+            ),
+            (
+                &["STEAMUGC_INTERFACE_VERSION020", "STEAMUGC_INTERFACE_VERSION021"],
+                &[("GetItemInstallInfo", 77, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 80, Ret::Bool, SERVER)],
+            ),
         ];
         for i in INTERFACES {
             let want = families.iter().find(|(v, _)| v.contains(&i.version)).map_or(&[][..], |(_, rows)| rows);
@@ -1238,7 +1264,7 @@ mod tests {
     }
 
     /// D1045: GetDownloadedLeaderboardEntry in every UserStats version with
-    /// LeaderboardEntry_t in both layouts, no other struct argument; the
+    /// LeaderboardEntry_t in both layouts, which no other method takes; the
     /// UserStats callbacks; and the sizes of the action data in every Steam
     /// Input and Steam Controller version.
     #[test]
@@ -1253,7 +1279,7 @@ mod tests {
             &[Arg::Int, Arg::Int, Arg::Struct { layout: 0, count: None, out: true }, Arg::Ptr, Arg::Int];
         let mut entries = 0;
         for i in INTERFACES {
-            for m in i.methods.iter().filter(|m| m.args.iter().any(|a| matches!(a, Arg::Struct { .. }))) {
+            for m in i.methods.iter().filter(|m| m.args.iter().any(|a| matches!(a, Arg::Struct { layout: 0, .. }))) {
                 assert_eq!((m.name, m.conv, m.ret), ("GetDownloadedLeaderboardEntry", Conv::Forward, Ret::Bool));
                 assert_eq!((m.args, m.linux), (ENTRY, m.slot));
                 let slot = match i.version {
@@ -1559,6 +1585,241 @@ mod tests {
             assert!(c.fields.iter().map(|f| (f.windows, f.linux)).eq(offsets.iter().copied()), "{name}");
             assert!(!c.same_layout());
         }
+    }
+
+    /// D1049: ISteamUGC in five versions: every slot named, the two overloads at
+    /// their Linux slots, what is refused, the arguments that differ between the
+    /// versions, both details structs, and the callbacks' sizes.
+    #[test]
+    fn the_interfaces_of_d1049() {
+        const NAMES: [&str; 99] = [
+            "CreateQueryUserUGCRequest",
+            "CreateQueryAllUGCRequestCursor",
+            "CreateQueryAllUGCRequestPage",
+            "CreateQueryUGCDetailsRequest",
+            "SendQueryUGCRequest",
+            "GetQueryUGCResult",
+            "GetQueryUGCNumTags",
+            "GetQueryUGCTag",
+            "GetQueryUGCTagDisplayName",
+            "GetQueryUGCPreviewURL",
+            "GetQueryUGCMetadata",
+            "GetQueryUGCChildren",
+            "GetQueryUGCStatistic",
+            "GetQueryUGCNumAdditionalPreviews",
+            "GetQueryUGCAdditionalPreview",
+            "GetQueryUGCNumKeyValueTags",
+            "GetQueryFirstUGCKeyValueTag",
+            "GetQueryUGCKeyValueTag",
+            "GetNumSupportedGameVersions",
+            "GetSupportedGameVersionData",
+            "GetQueryUGCContentDescriptors",
+            "ReleaseQueryUGCRequest",
+            "AddRequiredTag",
+            "AddRequiredTagGroup",
+            "AddExcludedTag",
+            "SetReturnOnlyIDs",
+            "SetReturnKeyValueTags",
+            "SetReturnLongDescription",
+            "SetReturnMetadata",
+            "SetReturnChildren",
+            "SetReturnAdditionalPreviews",
+            "SetReturnTotalOnly",
+            "SetReturnPlaytimeStats",
+            "SetLanguage",
+            "SetAllowCachedResponse",
+            "SetAdminQuery",
+            "SetCloudFileNameFilter",
+            "SetMatchAnyTag",
+            "SetSearchText",
+            "SetRankedByTrendDays",
+            "SetTimeCreatedDateRange",
+            "SetTimeUpdatedDateRange",
+            "AddRequiredKeyValueTag",
+            "RequestUGCDetails",
+            "CreateItem",
+            "StartItemUpdate",
+            "SetItemTitle",
+            "SetItemDescription",
+            "SetItemUpdateLanguage",
+            "SetItemMetadata",
+            "SetItemVisibility",
+            "SetItemTags",
+            "SetItemContent",
+            "SetItemPreview",
+            "SetAllowLegacyUpload",
+            "RemoveAllItemKeyValueTags",
+            "RemoveItemKeyValueTags",
+            "AddItemKeyValueTag",
+            "AddItemPreviewFile",
+            "AddItemPreviewVideo",
+            "UpdateItemPreviewFile",
+            "UpdateItemPreviewVideo",
+            "RemoveItemPreview",
+            "AddContentDescriptor",
+            "RemoveContentDescriptor",
+            "SetRequiredGameVersions",
+            "SubmitItemUpdate",
+            "GetItemUpdateProgress",
+            "SetUserItemVote",
+            "GetUserItemVote",
+            "AddItemToFavorites",
+            "RemoveItemFromFavorites",
+            "SubscribeItem",
+            "UnsubscribeItem",
+            "GetNumSubscribedItems",
+            "GetSubscribedItems",
+            "GetItemState",
+            "GetItemInstallInfo",
+            "GetItemDownloadInfo",
+            "DownloadItem",
+            "BInitWorkshopForGameServer",
+            "SuspendDownloads",
+            "StartPlaytimeTracking",
+            "StopPlaytimeTracking",
+            "StopPlaytimeTrackingForAllItems",
+            "AddDependency",
+            "RemoveDependency",
+            "AddAppDependency",
+            "RemoveAppDependency",
+            "GetAppDependencies",
+            "DeleteItem",
+            "ShowWorkshopEULA",
+            "GetWorkshopEULAStatus",
+            "GetUserContentDescriptorPreferences",
+            "SetItemsDisabledLocally",
+            "SetSubscriptionsLoadOrder",
+            "MarkDownloadedItemAsUnused",
+            "GetNumDownloadedItems",
+            "GetDownloadedItems",
+        ];
+        // What each version lacks of the next.
+        let since = |name: &str| match name {
+            "SetItemsDisabledLocally"
+            | "SetSubscriptionsLoadOrder"
+            | "MarkDownloadedItemAsUnused"
+            | "GetNumDownloadedItems"
+            | "GetDownloadedItems" => 21,
+            "GetNumSupportedGameVersions"
+            | "GetSupportedGameVersionData"
+            | "GetQueryUGCContentDescriptors"
+            | "SetAdminQuery"
+            | "AddContentDescriptor"
+            | "RemoveContentDescriptor"
+            | "SetRequiredGameVersions"
+            | "GetUserContentDescriptorPreferences" => 20,
+            "SetTimeCreatedDateRange" | "SetTimeUpdatedDateRange" => 16,
+            "CreateQueryAllUGCRequestCursor"
+            | "GetQueryUGCNumTags"
+            | "GetQueryUGCTag"
+            | "GetQueryUGCTagDisplayName"
+            | "GetQueryFirstUGCKeyValueTag"
+            | "AddRequiredTagGroup"
+            | "SetAllowLegacyUpload"
+            | "RemoveAllItemKeyValueTags"
+            | "ShowWorkshopEULA"
+            | "GetWorkshopEULAStatus" => 15,
+            _ => 10,
+        };
+        let refused = |name: &str| {
+            let chain = name != "SetItemsDisabledLocally"
+                && ["SetItem", "AddItem", "UpdateItem", "RemoveItem", "RemoveAllItem"]
+                    .iter()
+                    .any(|p| name.starts_with(p));
+            let dependency = name.ends_with("Dependency");
+            chain
+                || dependency
+                || matches!(
+                    name,
+                    "CreateItem"
+                        | "StartItemUpdate"
+                        | "SubmitItemUpdate"
+                        | "DeleteItem"
+                        | "SetUserItemVote"
+                        | "SetAllowLegacyUpload"
+                        | "AddContentDescriptor"
+                        | "RemoveContentDescriptor"
+                        | "SetRequiredGameVersions"
+                )
+        };
+        for (n, version, slots) in [
+            (10, "STEAMUGC_INTERFACE_VERSION010", 74),
+            (15, "STEAMUGC_INTERFACE_VERSION015", 84),
+            (16, "STEAMUGC_INTERFACE_VERSION016", 86),
+            (20, "STEAMUGC_INTERFACE_VERSION020", 94),
+            (21, "STEAMUGC_INTERFACE_VERSION021", 99),
+        ] {
+            let index = interface_index(version.as_bytes()).unwrap();
+            let i = interface(index).unwrap();
+            assert_eq!((i.slots, i.methods.len()), (slots, usize::from(slots)), "{version}: every slot named");
+            let names = NAMES.iter().copied().filter(|name| since(name) <= n);
+            // 010 has one CreateQueryAllUGCRequest, the one with a page.
+            let names = names.map(|name| match (n, name) {
+                (10, "CreateQueryAllUGCRequestPage") => "CreateQueryAllUGCRequest",
+                _ => name,
+            });
+            assert!(i.methods.iter().map(|m| m.name).eq(names), "{version}");
+            for m in i.methods {
+                let linux = match (m.name, m.slot) {
+                    ("CreateQueryAllUGCRequestCursor" | "GetQueryFirstUGCKeyValueTag", s) => s + 1,
+                    ("CreateQueryAllUGCRequestPage", s) => s - 1,
+                    ("GetQueryUGCKeyValueTag", s) if n > 10 => s - 1,
+                    (_, s) => s,
+                };
+                assert_eq!(m.linux, linux, "{version} {}", m.name);
+                let conv = match m.name {
+                    "StartItemUpdate" => Conv::RefuseHandle,
+                    name if refused(name) => Conv::Refuse,
+                    _ => Conv::Forward,
+                };
+                assert_eq!(m.conv, conv, "{version} {}", m.name);
+                assert!(!social(index, m.slot), "{version} {}", m.name);
+            }
+            let args = |name: &str| i.methods.iter().find(|m| m.name == name).unwrap().args;
+            let details = args("GetQueryUGCResult");
+            let layout = if n >= 20 { 2 } else { 1 };
+            assert_eq!(details, [Arg::Int, Arg::Int, Arg::Struct { layout, count: None, out: true }], "{version}");
+            assert_eq!(args("SetItemTags").len(), if n >= 20 { 3 } else { 2 }, "{version}");
+            assert_eq!(args("GetNumSubscribedItems").len(), usize::from(n >= 21), "{version}");
+            assert_eq!(args("GetSubscribedItems").len(), if n >= 21 { 3 } else { 2 }, "{version}");
+            assert_eq!(args("GetItemInstallInfo"), [Arg::Int, Arg::Ptr, Arg::PathOut(3), Arg::Int, Arg::Ptr]);
+            assert_eq!(args("BInitWorkshopForGameServer"), [Arg::Int, Arg::PathIn]);
+        }
+
+        for (layout, name, windows, linux, fields) in
+            [(1, "SteamUGCDetailsV016_t", 0x2630, 0x2624, 26), (2, "SteamUGCDetails_t", 0x2638, 0x262C, 27)]
+        {
+            let s = &STRUCTS[layout];
+            assert_eq!((s.name, s.windows_size, s.linux_size, s.fields.len()), (name, windows, linux, fields));
+            assert_eq!(s.fields[..26], STRUCTS[1].fields[..26], "one struct, longer");
+        }
+
+        for (id, name, windows, linux) in [
+            (3401, "SteamUGCQueryCompleted_t", 280, 280),
+            (3402, "SteamUGCRequestUGCDetailsResult_t", 9792, 9776),
+            (3403, "CreateItemResult_t", 24, 16),
+            (3404, "SubmitItemUpdateResult_t", 16, 16),
+            (3405, "ItemInstalled_t", 32, 28),
+            (3406, "DownloadItemResult_t", 24, 16),
+            (3407, "UserFavoriteItemsListChanged_t", 16, 16),
+            (3408, "SetUserItemVoteResult_t", 16, 16),
+            (3409, "GetUserItemVoteResult_t", 16, 16),
+            (3410, "StartPlaytimeTrackingResult_t", 4, 4),
+            (3411, "StopPlaytimeTrackingResult_t", 4, 4),
+            (3412, "AddUGCDependencyResult_t", 24, 20),
+            (3413, "RemoveUGCDependencyResult_t", 24, 20),
+            (3414, "AddAppDependencyResult_t", 24, 16),
+            (3415, "RemoveAppDependencyResult_t", 24, 16),
+            (3416, "GetAppDependenciesResult_t", 152, 148),
+            (3417, "DeleteItemResult_t", 16, 12),
+            (3418, "UserSubscribedItemsListChanged_t", 4, 4),
+            (3420, "WorkshopEULAStatus_t", 20, 20),
+        ] {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+            assert_eq!(c.same_layout(), windows == linux, "{name}");
+        }
+        assert_eq!(callback(3419), None, "in neither client's code");
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

@@ -216,6 +216,10 @@ const MAX_RESPONDERS: usize = 1024;
 /// or `ServerRules` returns.
 const INVALID_QUERY: u32 = u32::MAX;
 
+/// How long the client makes a result that is shorter than the size a game
+/// asks for (D1049): zeros follow the struct, up to here.
+const RESULT_GROWS_TO: usize = 1024;
+
 /// The process's bridge state.
 #[derive(Debug, Default)]
 pub struct Engine {
@@ -626,9 +630,9 @@ impl Engine {
         let args = arg_slice(block, m);
         match m.conv {
             Conv::Unbridged => Err(CallError::NotBridged),
-            Conv::Refuse => {
+            Conv::Refuse | Conv::RefuseHandle => {
                 self.once(log, format!("steam: {version}::{} is not forwarded (D787); it did nothing", m.name));
-                Ok(0)
+                Ok(if m.conv == Conv::RefuseHandle { steam::INVALID_HANDLE } else { 0 })
             }
             Conv::CallbackCheck => {
                 host.call(m.name, address, m.linux, &[host.callback_registered_fn()]);
@@ -729,8 +733,7 @@ impl Engine {
                 if id != 0 {
                     self.keep_responder(host, m.ret, r, id);
                 }
-                // A bool method that failed leaves the guest's memory alone.
-                if let Some(s) = structs.filter(|_| m.ret != Ret::Bool || r != 0) {
+                if let Some(s) = structs {
                     s.write(mem)?;
                 }
                 if m.ret == Ret::HostPath {
@@ -933,6 +936,10 @@ impl Engine {
     /// from `ISteamUtils::GetAPICallResult` (D1041), which differ only in
     /// `from`. `args`: the call, the guest's buffer, its size, the expected
     /// id and the `bool *` failed.
+    ///
+    /// The size may be another than the struct's: a game built with an older
+    /// or a newer SDK. It then gets what the Windows client gives it, the
+    /// first bytes of the struct or the struct and zeros (D1049).
     fn get_api_call_result(
         &self,
         host: &dyn Host,
@@ -954,23 +961,22 @@ impl Engine {
                 "steam: call result {expected} has no layout in the description (D788); passed as the client lays it out"
             )));
         };
-        if i32::from(cb.windows_size) != size {
-            return direct(Some(format!(
-                "steam: call result {expected} ({}) was asked with {size} bytes, not {}; passed as the client lays it out",
-                cb.name, cb.windows_size
-            )));
-        }
+        // The client cuts and grows its own struct by itself.
         if cb.same_layout() {
             return direct(None);
         }
+        let size = usize::try_from(size).map_err(|_| CallError::Fault)?;
         let mut buf = Vec::new();
         let n = usize::from(cb.linux_size);
         let off = aligned(&mut buf, n);
         let linux = &mut buf[off..off + n];
         let ok = host.get_api_call_result(from, call, Out::Host(linux), expected, failed);
         if ok {
-            let windows = convert(cb, &buf[off..off + n], &steam::callback);
-            mem.write(addr, &windows).map_err(|_| CallError::Fault)?;
+            let mut windows = convert(cb, &buf[off..off + n], &steam::callback);
+            windows.resize(size.min(windows.len().max(RESULT_GROWS_TO)), 0);
+            if !windows.is_empty() {
+                mem.write(addr, &windows).map_err(|_| CallError::Fault)?;
+            }
         }
         Ok(u64::from(ok))
     }

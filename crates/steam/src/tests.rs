@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use nt_types::NtStatus;
@@ -626,12 +626,13 @@ fn call_results_use_the_guest_buffer_when_the_layouts_agree() {
     assert_eq!(call_result(&mut r, [0x55, OUT, 4, 705, OUT + 8]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
     assert!(r.lines.borrow().is_empty());
-    // Unknown id, or another size: as it is, reported once for all entry
-    // points.
-    assert_eq!(call_result(&mut r, [0x55, OUT, 12, 9999, 0]), Ok(1));
+    // Another size is the client's to cut or grow; an unknown id goes as it
+    // is, reported once for all entry points.
     assert_eq!(call_result(&mut r, [0x55, OUT, 8, 705, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 8)));
-    assert_eq!(r.lines.borrow().len(), 2);
+    assert!(r.lines.borrow().is_empty());
+    assert_eq!(call_result(&mut r, [0x55, OUT, 12, 9999, 0]), Ok(1));
+    assert_eq!(r.lines.borrow().len(), 1);
     // A struct the converter rewrites goes through a host buffer.
     let mut r = Run { h: FakeHost { result: completed(0x66, 705, 99), ..FakeHost::default() }, ..Run::new() };
     r.call(op::INIT, &[1, 480]).unwrap();
@@ -642,9 +643,40 @@ fn call_results_use_the_guest_buffer_when_the_layouts_agree() {
     for bad in [0x100, 0] {
         assert_eq!(call_result(&mut r, [0x66, bad, 16, 703, 0]), Err(CallError::Fault));
     }
-    // Asked with another size: the guest's buffer, not converted.
-    assert_eq!(call_result(&mut r, [0x66, OUT, 12, 703, 0]), Ok(1));
-    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 12)));
+    assert!(r.lines.borrow().is_empty());
+}
+
+/// D1049: a game built with another SDK asks for a result with another size, and
+/// gets what Windows' client gives: the first bytes of the Windows struct, or
+/// the struct and zeros, at most 1024 bytes in all.
+#[test]
+fn a_call_result_is_cut_or_grown_to_the_size_asked_for() {
+    // HTTPRequestCompleted_t: 24 bytes on Linux, 32 on Windows.
+    let linux: Vec<u8> = (1..=24).collect();
+    let windows = [&linux[..4], &[0; 4], &linux[4..13], &[0; 3], &linux[16..24], &[0; 4]].concat();
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    r.m.put(OUT, &[0xEE; 1100]);
+    for size in [1, 12, 24, 31, 32] {
+        assert_eq!(call_result(&mut r, [0x55, OUT, size, 2101, 0]), Ok(1));
+        let n = size as usize;
+        assert_eq!(r.m.get(OUT, 40), [&windows[..n], &vec![0xEE; 40 - n]].concat(), "{size}");
+    }
+    for (size, end) in [(33, 33), (1023, 1023), (1024, 1024), (1025, 1024), (0x7FFF_FFFF, 1024)] {
+        assert_eq!(call_result(&mut r, [0x55, OUT, size, 2101, 0]), Ok(1));
+        let want = [&windows[..], &vec![0; end - 32], &vec![0xEE; 1100 - end]].concat();
+        assert_eq!(r.m.get(OUT, 1100), want, "{size}");
+        r.m.put(OUT, &[0xEE; 1100]);
+    }
+    // No room asked for: the result is taken, nothing is written, not even at NULL.
+    assert_eq!(call_result(&mut r, [0x55, 0, 0, 2101, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 32), [0xEE; 32]);
+    // A negative size is a fault before the client is asked, so that the result
+    // is still there.
+    let asked = r.h.asked.borrow().len();
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 0xFFFF_FFFF, 2101, 0]), Err(CallError::Fault));
+    assert_eq!(r.h.asked.borrow().len(), asked);
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
 /// D1041: a call that has no result yet is false at both entry points, with
@@ -834,7 +866,7 @@ fn with_real(version: &[u8], methods: &[(usize, usize)]) -> (Run, u64) {
     extern "C" fn other() {
         panic!("another slot was called");
     }
-    let mut slots = [other as *const () as usize; 64];
+    let mut slots = [other as *const () as usize; 100];
     for &(slot, f) in methods {
         slots[slot] = f;
     }
@@ -1998,10 +2030,393 @@ fn the_callbacks_of_d1048_are_converted() {
     assert_eq!(r.m.get(OUT, 33), [&head[..], &[1, 0, 0, 0], &answer, &[0, 0, 0, 0, 0xEE]].concat());
     assert_eq!(call_result(&mut r, [0x55, 0x10, 32, 2101, 0]), Err(CallError::Fault), "a bad pointer");
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
-    // A size that is not Windows' passes as the client lays it out, and says so.
-    assert_eq!(call_result(&mut r, [0x55, OUT, 24, 2101, 0]), Ok(1));
-    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 24)));
-    assert_eq!(r.lines.borrow().len(), 1);
+}
+
+/// D1049: every method of the five ISteamUGC versions: the forwarded ones reach
+/// the client at their Linux slots with each argument at its place, a bool by
+/// its low byte; the refused ones never do.
+#[test]
+fn the_interfaces_of_d1049_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const QUERY: u64 = 0x1122_3344_5566_7788;
+    const ITEM: u64 = 0x99AA_BBCC;
+    const TEXT: u64 = 0x4000;
+    const FALSE: u64 = 0xFFFF_FF00;
+    const TRUE: u64 = 0xAB01;
+    // What the method answers when the client leaves 0x1FF01 under junk.
+    const BOOL: u64 = 1;
+    const INT: u64 = 0x1_FF01;
+    const LONG: u64 = JUNK | INT;
+    let query = |last: u64| vec![QUERY, 3, last];
+    // Name, answer, arguments. A bool's junk is what the client does not get.
+    let rows: Vec<(&str, u64, Vec<u64>)> = vec![
+        ("CreateQueryUserUGCRequest", LONG, vec![42, 0, 1, 2, 480, 481, 1]),
+        ("CreateQueryAllUGCRequest", LONG, vec![0, 1, 480, 481, 1]),
+        ("CreateQueryAllUGCRequestPage", LONG, vec![0, 1, 480, 481, 1]),
+        ("CreateQueryAllUGCRequestCursor", LONG, vec![0, 1, 480, 481, TEXT]),
+        ("CreateQueryUGCDetailsRequest", LONG, vec![OUT, 2]),
+        ("SendQueryUGCRequest", LONG, vec![QUERY]),
+        ("GetQueryUGCNumTags", INT, vec![QUERY, 3]),
+        ("GetQueryUGCTag", BOOL, vec![QUERY, 3, 1, OUT, 64]),
+        ("GetQueryUGCTagDisplayName", BOOL, vec![QUERY, 3, 1, OUT, 64]),
+        ("GetQueryUGCPreviewURL", BOOL, vec![QUERY, 3, OUT, 64]),
+        ("GetQueryUGCMetadata", BOOL, vec![QUERY, 3, OUT, 64]),
+        ("GetQueryUGCChildren", BOOL, vec![QUERY, 3, OUT, 64]),
+        ("GetQueryUGCStatistic", BOOL, vec![QUERY, 3, 1, OUT]),
+        ("GetQueryUGCNumAdditionalPreviews", INT, vec![QUERY, 3]),
+        ("GetQueryUGCAdditionalPreview", BOOL, vec![QUERY, 3, 1, OUT, 64, OUT + 64, 32, OUT + 96]),
+        ("GetQueryUGCNumKeyValueTags", INT, vec![QUERY, 3]),
+        ("GetQueryFirstUGCKeyValueTag", BOOL, vec![QUERY, 3, TEXT, OUT, 64]),
+        ("GetQueryUGCKeyValueTag", BOOL, vec![QUERY, 3, 1, OUT, 64, OUT + 64, 32]),
+        ("GetNumSupportedGameVersions", INT, vec![QUERY, 3]),
+        ("GetSupportedGameVersionData", BOOL, vec![QUERY, 3, 1, OUT, OUT + 64, 64]),
+        ("GetQueryUGCContentDescriptors", INT, vec![QUERY, 3, OUT, 8]),
+        ("ReleaseQueryUGCRequest", BOOL, vec![QUERY]),
+        ("AddRequiredTag", BOOL, vec![QUERY, TEXT]),
+        ("AddRequiredTagGroup", BOOL, vec![QUERY, OUT]),
+        ("AddExcludedTag", BOOL, vec![QUERY, TEXT]),
+        ("SetReturnOnlyIDs", BOOL, vec![QUERY, FALSE]),
+        ("SetReturnKeyValueTags", BOOL, vec![QUERY, TRUE]),
+        ("SetReturnLongDescription", BOOL, vec![QUERY, FALSE]),
+        ("SetReturnMetadata", BOOL, vec![QUERY, TRUE]),
+        ("SetReturnChildren", BOOL, vec![QUERY, FALSE]),
+        ("SetReturnAdditionalPreviews", BOOL, vec![QUERY, TRUE]),
+        ("SetReturnTotalOnly", BOOL, vec![QUERY, FALSE]),
+        ("SetReturnPlaytimeStats", BOOL, vec![QUERY, 7]),
+        ("SetLanguage", BOOL, vec![QUERY, TEXT]),
+        ("SetAllowCachedResponse", BOOL, vec![QUERY, 60]),
+        ("SetAdminQuery", BOOL, vec![QUERY, FALSE]),
+        ("SetCloudFileNameFilter", BOOL, vec![QUERY, TEXT]),
+        ("SetMatchAnyTag", BOOL, vec![QUERY, TRUE]),
+        ("SetSearchText", BOOL, vec![QUERY, TEXT]),
+        ("SetRankedByTrendDays", BOOL, vec![QUERY, 7]),
+        ("SetTimeCreatedDateRange", BOOL, query(4)),
+        ("SetTimeUpdatedDateRange", BOOL, query(5)),
+        ("AddRequiredKeyValueTag", BOOL, vec![QUERY, TEXT, TEXT + 8]),
+        ("RequestUGCDetails", LONG, vec![ITEM, 60]),
+        ("GetItemUpdateProgress", INT, vec![QUERY, OUT, OUT + 8]),
+        ("GetUserItemVote", LONG, vec![ITEM]),
+        ("SubscribeItem", LONG, vec![ITEM]),
+        ("UnsubscribeItem", LONG, vec![ITEM]),
+        ("GetItemState", INT, vec![ITEM]),
+        ("GetItemDownloadInfo", BOOL, vec![ITEM, OUT, OUT + 8]),
+        ("DownloadItem", BOOL, vec![ITEM, FALSE]),
+        ("SuspendDownloads", 0, vec![TRUE]),
+        ("StartPlaytimeTracking", LONG, vec![OUT, 2]),
+        ("StopPlaytimeTracking", LONG, vec![OUT, 2]),
+        ("StopPlaytimeTrackingForAllItems", LONG, vec![]),
+        ("GetAppDependencies", LONG, vec![ITEM]),
+        ("ShowWorkshopEULA", BOOL, vec![]),
+        ("GetWorkshopEULAStatus", LONG, vec![]),
+        ("GetUserContentDescriptorPreferences", INT, vec![OUT, 8]),
+        ("SetItemsDisabledLocally", BOOL, vec![OUT, 2, FALSE]),
+        ("SetSubscriptionsLoadOrder", BOOL, vec![OUT, 2]),
+        ("MarkDownloadedItemAsUnused", BOOL, vec![ITEM]),
+        ("GetNumDownloadedItems", INT, vec![]),
+        ("GetDownloadedItems", INT, vec![OUT, 8]),
+    ];
+    // Three with a test of their own, and the user's to allow for a game.
+    let other = ["GetQueryUGCResult", "GetItemInstallInfo", "BInitWorkshopForGameServer"];
+    let refused = [
+        "CreateItem",
+        "StartItemUpdate",
+        "SetItemTitle",
+        "SetItemDescription",
+        "SetItemUpdateLanguage",
+        "SetItemMetadata",
+        "SetItemVisibility",
+        "SetItemTags",
+        "SetItemContent",
+        "SetItemPreview",
+        "SetAllowLegacyUpload",
+        "RemoveAllItemKeyValueTags",
+        "RemoveItemKeyValueTags",
+        "AddItemKeyValueTag",
+        "AddItemPreviewFile",
+        "AddItemPreviewVideo",
+        "UpdateItemPreviewFile",
+        "UpdateItemPreviewVideo",
+        "RemoveItemPreview",
+        "AddContentDescriptor",
+        "RemoveContentDescriptor",
+        "SetRequiredGameVersions",
+        "SubmitItemUpdate",
+        "SetUserItemVote",
+        "AddItemToFavorites",
+        "RemoveItemFromFavorites",
+        "AddDependency",
+        "RemoveDependency",
+        "AddAppDependency",
+        "RemoveAppDependency",
+        "DeleteItem",
+    ];
+    for (n, slots, writes) in [(10, 74, 26), (15, 84, 28), (16, 86, 28), (20, 94, 31), (21, 99, 31)] {
+        let version = format!("STEAMUGC_INTERFACE_VERSION{n:03}\0");
+        let mut r = Run::new();
+        r.m.put(0x1_0000, version.as_bytes());
+        r.m.put(0x3000, &wide(r"C:\Workshop\48"));
+        r.m.put(0x3100, &wide(r"Q:\nowhere"));
+        r.call(op::INIT, &[1, 480]).unwrap();
+        let ugc = r.call(op::CREATE_INTERFACE, &[0x1_0000]).unwrap();
+        let (i, _) = object::decode(ugc).unwrap();
+        *r.h.rax.borrow_mut() = LONG;
+        let run = |slot: u16, args: &[u64]| {
+            let before = r.h.calls.borrow().len();
+            let result = r.call(op::METHOD, &[&[ugc, u64::from(slot)], args].concat());
+            (result, r.h.calls.borrow()[before..].to_vec())
+        };
+        let mut seen = 0;
+        for slot in 0..slots {
+            let m = steam::method(i, slot).unwrap();
+            if refused.contains(&m.name) {
+                seen += 1;
+                // Not even a bad pointer is looked at.
+                let answer = if m.name == "StartItemUpdate" { u64::MAX } else { 0 };
+                for _ in 0..2 {
+                    assert_eq!(run(slot, &[ITEM, 0xDEAD_0000, 0xDEAD_0000, 1]), (Ok(answer), vec![]), "{n} {}", m.name);
+                }
+                continue;
+            }
+            // The pairs MSVC lays out the other way round.
+            let linux = match (n, slot) {
+                (10, _) => slot,
+                (_, 1 | 16) => slot + 1,
+                (_, 2 | 17) => slot - 1,
+                _ => slot,
+            };
+            assert_eq!(m.linux, linux, "{n} {}", m.name);
+            let (answer, args) = match m.name {
+                "GetNumSubscribedItems" if n == 21 => (INT, vec![TRUE]),
+                "GetNumSubscribedItems" => (INT, vec![]),
+                "GetSubscribedItems" if n == 21 => (INT, vec![OUT, 8, FALSE]),
+                "GetSubscribedItems" => (INT, vec![OUT, 8]),
+                name if other.contains(&name) => continue,
+                name => {
+                    let row = rows.iter().find(|r| r.0 == name).unwrap_or_else(|| panic!("{n} {name}"));
+                    (row.1, row.2.clone())
+                }
+            };
+            let want = args
+                .iter()
+                .map(|&a| {
+                    if a == FALSE {
+                        0
+                    } else if a == TRUE {
+                        1
+                    } else {
+                        a
+                    }
+                })
+                .collect();
+            let object = 0x1000 + *r.h.next.borrow();
+            assert_eq!(run(slot, &args), (Ok(answer), vec![(object, linux, want)]), "{n} {}", m.name);
+        }
+        assert_eq!(seen, writes, "{n}");
+        // One line for each refused method, none that says it reaches others.
+        assert_eq!(r.lines.borrow().len(), writes);
+        assert!(r.lines.borrow_mut().drain(..).all(|l| l.contains("STEAMUGC") && l.contains(" is not forwarded")));
+
+        // The game server's workshop folder: its host path, NULL as NULL, a
+        // name without one uncalled.
+        let named = |name| (0..slots).find(|&s| steam::method(i, s).unwrap().name == name).unwrap();
+        let init = named("BInitWorkshopForGameServer");
+        let (answer, calls) = run(init, &[480, 0x3000]);
+        assert_eq!((answer, calls.len(), calls[0].2[0]), (Ok(1), 1, 480));
+        assert!(![0, 0x3000].contains(&calls[0].2[1]), "the host's own name");
+        assert_eq!(*r.paths.borrow(), [r"C:\Workshop\48"]);
+        assert_eq!(run(init, &[480, 0]).1[0].2, [480, 0]);
+        assert_eq!(run(init, &[480, 0x3100]), (Ok(0), vec![]));
+        assert_eq!(run(init, &[480, 0xDEAD_0000]), (Err(CallError::Fault), vec![]));
+        assert_eq!(r.lines.borrow().len(), 1, "the name without a host path");
+        assert_eq!(r.call(op::METHOD, &[ugc, u64::from(slots)]), Err(CallError::NotBridged), "past the last slot");
+    }
+}
+
+/// The offsets of SteamUGCDetails_t's members on Windows and on Linux, and their
+/// sizes, neighbours without a gap in one row; the last is not in the versions
+/// up to 016. From the clients' code (D1049), not from the generated table.
+const DETAILS: [(usize, usize, usize); 10] = [
+    (0, 0, 8 + 4 * 4 + 129 + 8000),
+    (0x1FE0, 0x1FDC, 8),
+    (0x1FE8, 0x1FE4, 4 * 4),
+    (0x1FF8, 0x1FF4, 3 + 1025),
+    (0x2400, 0x23F8, 2 * 8),
+    (0x2410, 0x2408, 260),
+    (0x2514, 0x250C, 2 * 4),
+    (0x251C, 0x2514, 256),
+    (0x261C, 0x2614, 4 * 4),
+    (0x2630, 0x2624, 8),
+];
+
+/// Every byte of the client's struct, its padding too.
+fn details_bytes(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i * 7 + i / 256 + 1) as u8).collect()
+}
+
+/// GetQueryUGCResult as the client's adapter of the versions up to 016 answers
+/// (observed, D1049): the struct is written whatever it returns, all zeros
+/// when it is false. Item 0 exists.
+extern "C" fn old_details(_this: u64, _query: u64, index: u64, out: Option<&mut [u8; 0x2624]>) -> u64 {
+    let Some(out) = out else { return 0xFF00 };
+    out.fill(0);
+    if index == 0 {
+        out.copy_from_slice(&details_bytes(0x2624));
+    }
+    0xFF00 | u64::from(index == 0)
+}
+
+/// The same from 020 on: written only when it is true.
+extern "C" fn new_details(_this: u64, _query: u64, index: u64, out: Option<&mut [u8; 0x262C]>) -> u64 {
+    let Some(out) = out else { return 0xFF00 };
+    if index == 0 {
+        out.copy_from_slice(&details_bytes(0x262C));
+    }
+    0xFF00 | u64::from(index == 0)
+}
+
+/// D1049: GetQueryUGCResult in every version writes that version's struct in the
+/// Windows layout and not a byte more, and what the client wrote with an answer
+/// of false reaches the game as well.
+#[test]
+fn the_details_are_as_long_as_the_versions_struct() {
+    const QUERY: u64 = 0x1122_3344_5566_7788;
+    const AFTER: usize = 64;
+    for (n, slot) in [(10, 4), (15, 5), (16, 5), (20, 5), (21, 5)] {
+        let old = n < 20;
+        let (size, client, members) = if old {
+            (0x2630, old_details as *const () as usize, &DETAILS[..9])
+        } else {
+            (0x2638, new_details as *const () as usize, &DETAILS[..])
+        };
+        let version = format!("STEAMUGC_INTERFACE_VERSION{n:03}\0");
+        let (mut r, ugc) = with_real(version.as_bytes(), &[(slot as usize, client)]);
+        let guest = vec![0xEE; size + AFTER];
+        let mut get = |index: u64, at: u64| {
+            r.m.put(OUT, &guest);
+            let answer = r.call(op::METHOD, &[ugc, slot, QUERY, index, at]);
+            (answer, r.m.get(OUT, size + AFTER))
+        };
+        // The padding and what is behind the struct stay the game's.
+        let from = |linux: Vec<u8>| {
+            let mut want = guest.clone();
+            for &(w, l, len) in members {
+                want[w..w + len].copy_from_slice(&linux[l..l + len]);
+            }
+            want
+        };
+        let (answer, got) = get(0, OUT);
+        assert_eq!(answer, Ok(1));
+        assert!(got == from(details_bytes(0x262C)), "{n}");
+        assert_eq!(got[size..], [0xEE; AFTER], "{n}: past the struct");
+        let (answer, got) = get(1, OUT);
+        assert_eq!(answer, Ok(0));
+        assert!(got == if old { from(vec![0; 0x262C]) } else { guest.clone() }, "{n}: false");
+        // NULL is the client's to answer; a struct the game cannot read whole is
+        // a fault before the call, one it cannot write after it.
+        assert_eq!(get(0, 0), (Ok(0), guest.clone()));
+        let end = OUT + (size + AFTER) as u64;
+        for bad in [0xDEAD_0000, end - size as u64 + 1, u64::MAX - 8] {
+            assert!(get(0, bad) == (Err(CallError::Fault), guest.clone()), "{n} {bad:#x}");
+        }
+        r.m.put(0x3000, &guest);
+        assert_eq!(r.call(op::METHOD, &[ugc, slot, QUERY, 0, 0x3000]), Err(CallError::Fault));
+        assert!(r.m.get(0x3000, size) == guest[..size]);
+        assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    }
+}
+
+/// GetItemInstallInfo of an item that is there, 7, and of any other.
+extern "C" fn install_info(
+    _this: u64,
+    item: u64,
+    size: &mut u64,
+    out: &mut [u8; 4096],
+    room: u64,
+    time: &mut u32,
+) -> u64 {
+    if item != 7 {
+        return 0xFF00;
+    }
+    (*size, *time) = (0x1_0000_0002, 1_700_000_000);
+    let folder = b"/c/workshop/content/480/7\0";
+    let n = folder.len().min(room as usize);
+    out[..n].copy_from_slice(&folder[..n]);
+    out[n - 1] = 0;
+    0xFF01
+}
+
+/// D1049: GetItemInstallInfo's folder comes in DOS form, its size and time go to
+/// the game's own memory; false leaves them.
+#[test]
+fn an_items_folder_is_given_in_dos_form() {
+    for (n, slot) in [(10, 60), (15, 68), (16, 70), (20, 77), (21, 77)] {
+        let version = format!("STEAMUGC_INTERFACE_VERSION{n:03}\0");
+        let (r, ugc) = with_real(version.as_bytes(), &[(slot as usize, install_info as *const () as usize)]);
+        let info = |item: u64, room: u64| {
+            r.m.write(OUT, &[0xEE; 40]).unwrap();
+            let (size, time) = (Cell::new(5u64), Cell::new(6u32));
+            let (at, when) = (size.as_ptr() as u64, time.as_ptr() as u64);
+            let answer = r.call(op::METHOD, &[ugc, slot, item, at, OUT, room, when]);
+            let folder: Vec<u8> = r.m.get(OUT, 40).into_iter().take_while(|&b| b != 0xEE).collect();
+            (answer, String::from_utf8(folder).unwrap(), size.get(), time.get())
+        };
+        let whole = "C:\\workshop\\content\\480\\7\0".to_string();
+        assert_eq!(info(7, 1024), (Ok(1), whole, 0x1_0000_0002, 1_700_000_000), "{n}");
+        assert_eq!(info(7, 5).1, "C:\\w\0");
+        assert_eq!(info(8, 1024), (Ok(0), String::new(), 5, 6), "{n}: not installed");
+        assert!(r.lines.borrow().is_empty());
+    }
+}
+
+/// D1049: ISteamUGC's callbacks reach the game in the Windows layout, and a call
+/// result as long as the game's SDK has it.
+#[test]
+fn the_callbacks_of_d1049_are_converted() {
+    let (app, item) = (480u32.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes());
+    let zeros = [0u8; 4];
+    // ItemInstalled_t with its two later members, and DownloadItemResult_t.
+    let later: Vec<u8> = (1..=16).collect();
+    deliver(3405, [&app[..], &item, &later].concat(), [&app[..], &zeros, &item, &later].concat());
+    deliver(3406, [&app[..], &item, &[9, 0, 0, 0]].concat(), [&app[..], &zeros, &item, &[9, 0, 0, 0], &zeros].concat());
+    deliver(3418, app.to_vec(), app.to_vec());
+
+    // SteamUGCQueryCompleted_t is the same on both sides, short as the older
+    // SDKs have it too: the client writes the game's own buffer.
+    let mut r = Run::new();
+    r.call(op::INIT, &[1, 480]).unwrap();
+    for size in [280, 24] {
+        assert_eq!(call_result(&mut r, [0x55, OUT, size, 3401, 0]), Ok(1));
+        assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, size as i32)));
+    }
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+
+    // SteamUGCRequestUGCDetailsResult_t: the details and a bool. An older game's
+    // struct ends sooner, and what is behind it stays.
+    let linux = [&details_bytes(0x262C)[..], &[1, 0xEE, 0xEE, 0xEE]].concat();
+    let mut windows = vec![0; 9792];
+    for &(w, l, len) in &DETAILS {
+        windows[w..w + len].copy_from_slice(&linux[l..l + len]);
+    }
+    windows[0x2638] = 1;
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    for size in [9792usize, 9784, 9776, 9768, 10_000] {
+        r.m.put(OUT, &[0xEE; 10_100]);
+        assert_eq!(call_result(&mut r, [0x55, OUT, size as u64, 3402, 0]), Ok(1));
+        let n = size.min(9792);
+        assert!(r.m.get(OUT, 10_100) == [&windows[..n], &vec![0xEE; 10_100 - n]].concat(), "{size}");
+    }
+    assert_eq!(call_result(&mut r, [0x55, 0x10, 9792, 3402, 0]), Err(CallError::Fault), "a bad pointer");
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+
+    // GetAppDependenciesResult_t: 32 apps between the item and the two counts.
+    let rest: Vec<u8> = (0..136).collect();
+    let linux = [&[1, 0, 0, 0], &item[..], &rest].concat();
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    r.m.put(OUT, &[0xEE; 160]);
+    assert_eq!(call_result(&mut r, [0x55, OUT, 152, 3416, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 153), [&[1, 0, 0, 0], &zeros[..], &item, &rest, &[0xEE]].concat());
 }
 
 /// D1042: the methods with floats reach the client at their Linux slots, each
@@ -2215,9 +2630,9 @@ extern "C" fn leaderboard_entry(
 }
 
 /// D1045: GetDownloadedLeaderboardEntry in every UserStats version: the entry
-/// in the Windows layout, the details as they are; nothing written when the
-/// client answers false; the client not called about memory the guest cannot
-/// read.
+/// in the Windows layout, the details as they are; the client not called about
+/// memory the guest cannot read. D1049: what the client writes comes back with
+/// an answer of false too, and memory it did not touch is not written.
 #[test]
 fn the_interfaces_of_d1045_are_bridged() {
     const ENTRIES: u64 = 0x7_0000_0055;
@@ -2243,8 +2658,9 @@ fn the_interfaces_of_d1045_are_bridged() {
         assert_eq!(got[8..20], [7, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0]);
         assert_eq!((&got[20..24], &got[24..32], &got[32..]), (&guest[20..24], &[0xAB; 8][..], &guest[32..]));
         assert_eq!(ASKED.take(), [(0, Some(before), DETAILS, 64)], "the guest's own values, and its details pointer");
-        // False: the client's writes stay with the host.
-        assert_eq!(get(1, OUT, 0, 0), (Ok(0), guest.clone()));
+        // False, and what the client wrote all the same.
+        let (answer, wrote) = get(1, OUT, 0, 0);
+        assert_eq!((answer, wrote), (Ok(0), got));
         // What the client leaves is the guest's own.
         assert_eq!(get(2, OUT, 0, 0), (Ok(1), guest.clone()));
         let (answer, got) = get(3, OUT, 0, 0);
@@ -2261,7 +2677,9 @@ fn the_interfaces_of_d1045_are_bridged() {
         r.m.put(0x3000, &guest);
         assert_eq!(r.call(op::METHOD, &[stats, slot, ENTRIES, 0, 0x3000, 0, 0]), Err(CallError::Fault));
         assert_eq!(r.m.get(0x3000, 40), guest);
-        assert_eq!(ASKED.take().len(), 1);
+        // Nothing to write, no fault.
+        assert_eq!(r.call(op::METHOD, &[stats, slot, ENTRIES, 2, 0x3000, 0, 0]), Ok(1));
+        assert_eq!(ASKED.take().len(), 2);
         assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
     }
 }
@@ -2290,10 +2708,25 @@ fn struct_arrays_go_through_a_host_copy() {
         let (l, w) = (&host[n * 28..][..28], &guest[n * 32..][..32]);
         assert_eq!((&l[..20], &l[20..]), (&w[..20], &w[24..]), "{n}");
     }
-    // Back as they were, the padding included.
+    // Unchanged, they are not written (D1049).
     m.put(OUT, &[0; 96]);
     s.write(&m).unwrap();
-    assert_eq!(m.get(OUT, 96), guest);
+    assert_eq!(m.get(OUT, 96), [0; 96]);
+    m.put(OUT, &guest);
+    // Changed, each goes back to its place, with the guest's own padding.
+    extern "C" fn invert(_this: u64, list: &mut [u8; 3 * 28], _count: u64) -> u64 {
+        list.iter_mut().for_each(|b| *b = !*b);
+        0
+    }
+    let slots = [invert as *const () as usize].map(std::hint::black_box);
+    let object = [slots.as_ptr() as u64];
+    let s = ClientStructs::read(&m, &list, &[OUT, 3]).unwrap().unwrap();
+    crate::host::SysHost.call("X", object.as_ptr() as u64, 0, &s.args);
+    s.write(&m).unwrap();
+    let padding = |at: usize| (20..24).contains(&(at % 32));
+    let want: Vec<u8> = guest.iter().enumerate().map(|(at, &b)| if padding(at) { b } else { !b }).collect();
+    assert_eq!(m.get(OUT, 96), want);
+    m.put(OUT, &guest);
 
     // No struct, no pointer: the guest's own pointer.
     assert_eq!(read(&m, OUT, 0), Ok(None));

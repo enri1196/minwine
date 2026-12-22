@@ -829,7 +829,7 @@ remembered here [inf]; the slice re-derives it from the page.
 | S7 | UserStats: 1102 UserStatsStored_t ✱ (trailing), 1103 UserAchievementStored_t ✱, 1104 LeaderboardFindResult_t ✱, 1105 LeaderboardScoresDownloaded_t ✱, 1106 LeaderboardScoreUploaded_t ✱, 1107 NumberOfCurrentPlayers_t, 1108 UserStatsUnloaded_t, 1109 UserAchievementIconFetched_t ✱, 1110 GlobalAchievementPercentagesReady_t ✱, 1111 LeaderboardUGCSet_t ✱, 1112 GlobalStatsReceived_t ✱. |
 | S9 | 2301 ScreenshotReady_t, 2302 ScreenshotRequested_t; 4611 GetVideoURLResult_t, 4624 GetOPFSettingsResult_t; 5001 SteamParentalSettingsChanged_t; Music 4001–4002, MusicRemote 4101–4114; Timeline call results (event / game-phase recording exists ✱ u64 ids) |
 | S10 | 2101 HTTPRequestCompleted_t ✱, 2102 HTTPRequestHeadersReceived_t ✱, 2103 HTTPRequestDataReceived_t ✱ |
-| S11 | 3401 SteamUGCQueryCompleted_t ✱, 3402 SteamUGCRequestUGCDetailsResult_t ✱ (holds SteamUGCDetails_t), 3403 CreateItemResult_t ✱, 3404 SubmitItemUpdateResult_t ✱, 3405 ItemInstalled_t ✱, 3406 DownloadItemResult_t ✱, 3407–3420 (favourites, votes, playtime, dependencies, delete, EULA) |
+| S11 | 3401 SteamUGCQueryCompleted_t ✱, 3402 SteamUGCRequestUGCDetailsResult_t ✱ (holds SteamUGCDetails_t), 3403 CreateItemResult_t ✱, 3404 SubmitItemUpdateResult_t ✱, 3405 ItemInstalled_t ✱, 3406 DownloadItemResult_t ✱, 3407–3418 and 3420 (favourites, votes, playtime, dependencies, delete, EULA; neither client knows 3419, D1049) |
 | S12 | 4700 SteamInventoryResultReady_t, 4701 SteamInventoryFullUpdate_t, 4702 SteamInventoryDefinitionUpdate_t, 4703 SteamInventoryEligiblePromoItemDefIDs_t, 4704 SteamInventoryStartPurchaseResult_t ✱, 4705 SteamInventoryRequestPricesResult_t |
 | S13–S14 | 1221 SteamNetConnectionStatusChangedCallback_t ✱ (SteamNetConnectionInfo_t holds an int64 after a 4-byte handle), 1222 SteamNetAuthenticationStatus_t, 1223 SteamNetworkingFakeIPResult_t, 1251 SteamNetworkingMessagesSessionRequest_t, 1252 SteamNetworkingMessagesSessionFailed_t ✱, 1281 SteamRelayNetworkStatus_t |
 | S15 | 115 GSPolicyResponse_t, 201 GSClientApprove_t, 202 GSClientDeny_t, 203 GSClientKick_t, 206 GSClientAchievementStatus_t ✱, 207 GSGameplayStats_t, 208 GSClientGroupStatus_t, 209 GSReputation_t ✱, 210 AssociateWithClanResult_t, 211 ComputeNewPlayerCompatibilityResult_t, 1800 GSStatsReceived_t, 1801 GSStatsStored_t (101–103 and 143 shared with S2) |
@@ -1140,10 +1140,11 @@ probe GET after Q21's yes.
   SetItemPreview, AddItemPreviewFile, UpdateItemPreviewFile,
   BInitWorkshopForGameServer; C3 GetItemInstallInfo (folder) and the
   `uint64 *` size out.
-- Writes per Q13.
+- Writes per Q13 (`why=ask-per-game`); the C2 file names of refused methods
+  wait for the line that forwards one.
 - Callbacks: S11's row.
-- Verify: probe `ugc.query: call-result-ok` (a public Workshop query for
-  app 480, read only).
+- Verify: probe `ugc.query`, `ugc.older-result`, `ugc.subscribed` and
+  `ugc.refused` (a public Workshop query for app 480, read only).
 
 ### S12. ISteamInventory V002, V003 — D1050
 

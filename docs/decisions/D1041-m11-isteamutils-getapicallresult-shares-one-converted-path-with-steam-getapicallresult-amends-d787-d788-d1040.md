@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1049
 - **Superseded by:** —
 
 `ISteamUtils::GetAPICallResult` is bridged in SteamUtils007, 009, 010 (slot

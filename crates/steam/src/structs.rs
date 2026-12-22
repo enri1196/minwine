@@ -72,15 +72,20 @@ impl ClientStructs {
         Ok((!given.held.is_empty()).then_some(given))
     }
 
-    /// The `out` structs to the guest, in the Windows layout. A member the
-    /// client left has the guest's own value, and so has the padding.
+    /// The `out` structs the client changed to the guest, in the Windows
+    /// layout, whatever the method returned (D1049): a client may write and
+    /// answer false. A member the client left has the guest's own value, and so
+    /// has the padding.
     pub(crate) fn write(self, mem: &dyn Memory) -> Result<(), CallError> {
-        for mut h in self.held.into_iter().filter(|h| h.out) {
+        for h in self.held.into_iter().filter(|h| h.out) {
             let (w, l) = (usize::from(h.layout.windows_size), usize::from(h.layout.linux_size));
-            for (w, l) in h.windows.chunks_mut(w).zip(h.linux[h.start..].chunks(l)) {
+            let mut windows = h.windows.clone();
+            for (w, l) in windows.chunks_mut(w).zip(h.linux[h.start..].chunks(l)) {
                 copy_fields(h.layout, l, w, |f| (f.linux, f.windows));
             }
-            mem.write(h.guest, &h.windows).map_err(|_| CallError::Fault)?;
+            if windows != h.windows {
+                mem.write(h.guest, &windows).map_err(|_| CallError::Fault)?;
+            }
         }
         Ok(())
     }

@@ -1108,6 +1108,67 @@ S10 003 was NULL, so no request could be made; the probe was not run for that.
 client's for the server's user and pipe (inferred), so 2101 is read on that pipe
 and 2102 and 2103 arrive there.
 
+### ISteamUGC (slice S11, D1049)
+
+Read on 2026-12-22 in the same two libraries (`steamclient.so` `e02b6ee230fa34ac`,
+`steamclient64.dll` `2c61298adc6d354c`, the first 16 digits of their SHA-256).
+
+**Adapters.** `CAdapterSteamUGC010`, `015`, `016`, `020` and `021` have 74, 84, 86, 94
+and 99 methods in both, as `lsteamclient` and the flat tables have. In the Windows
+library a name is one function in every version, but for these:
+
+- `GetQueryUGCResult`: one function up to 016, another in 020 and 021;
+- `SetItemTags`: the same split. The older one passes false as the third argument;
+- `GetNumSubscribedItems` and `GetSubscribedItems`: 021 has its own, with the `bool`.
+
+**Overloads.** From 015 on, slots 1 and 2 are the query by cursor and by page on
+Windows, and by page and by cursor on Linux; 16 and 17 are the key-value tag by key
+and by index on Windows, and the reverse on Linux.
+
+**SteamUGCDetails_t.** Bytes copied to the caller:
+
+| versions | Linux | Windows | when |
+|---|---:|---:|---|
+| up to 016 | 0x2624 | 0x2630 | always; zeros after a false |
+| 020, 021 | 0x262C | 0x2638 | the inner method writes it |
+
+**GetDownloadedLeaderboardEntry on Windows.** The three adapters are one jump to the
+inner proxy (`IClientUserStatsMap`), which reads the answer in order: one byte (the
+`bool`), 0x20 bytes into the caller's entry, `4 * max` bytes into its details. It
+does not look at the `bool` before it copies.
+
+**The size of a call result.** The Windows function that holds the text "Larger
+callback requested by GetAPICallResult() than data exists for (this Steam client may
+be older than your API version)" appends zero bytes to a result shorter than the
+size asked, to at most 0x400 in all, then copies the smaller of the size asked and
+the result's length. The Linux one does the same.
+
+**Callbacks.** 3405, 3406 and 3418 are posted, the others answer calls, and 3419 is
+in neither library. The sizes that the members on the reference page do not
+explain:
+
+| id | on the page (Windows) | in the libraries (Windows) |
+|---:|---:|---:|
+| 3401 | 24 | 280 |
+| 3402 | 9784 | 9792 |
+| 3404 | 8 | 16 |
+| 3405 | 16 | 32 |
+
+**The probe.** Before S11 010 had a slot count alone and the others were NULL.
+
+- Items whose details are gone come with their ID and result 9, among whole ones.
+- Behind a string's end the client leaves what its memory held, and it is not the same
+  from one read to the next.
+- `ReleaseQueryUGCRequest` answers true for a handle that was released before, as the
+  reference says.
+- A query by cursor fills the last 256 bytes of 3401 and one by page does not. The two
+  do not begin with the same item.
+- `RequestUGCDetails`, which the reference calls deprecated, answered 9 for an item
+  that the query had described.
+- `stats.leaderboard` failed as soon as D1045's rule about false was gone: the client
+  does write an entry for an index past the last. The line now asks only that nothing
+  is written behind the struct.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

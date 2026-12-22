@@ -797,8 +797,9 @@ static const char *global_stats(void) {
 // Spacewar's leaderboard "Feet Traveled": found, never created, and nothing is
 // uploaded. Its first three entries are asked for, and each UserStats version's
 // GetDownloadedLeaderboardEntry(entries, index, entry, details, max) reads them.
-// An entry names a player: it is compared, never printed. False, about an index
-// past the last, leaves the program's memory as it was.
+// An entry names a player: it is compared, never printed. About an index past
+// the last the client answers false and writes an entry all the same, the
+// Windows client too (D1049): no byte behind the struct either way.
 typedef struct {
     uint64_t player;
     int32_t rank, score, details;
@@ -857,9 +858,13 @@ static const char *leaderboard(void) {
             GetEntry get = SLOT(stats, STATS[v].slot, GetEntry);
             e = blank;
             memset(details, 0xEE, sizeof details);
-            if (get(stats, scores.entries, scores.count, &e, details, DETAILS) || memcmp(&e, &blank, sizeof e)) {
-                return "written-by-a-false";
+            if (get(stats, scores.entries, scores.count, &e, details, DETAILS)) {
+                return "an-entry-too-many";
             }
+            if (memcmp(e.guard, blank.guard, sizeof e.guard)) {
+                return "past-the-end";
+            }
+            e = blank;
             // Without a details array its size is 0 (the reference).
             if (!get(stats, scores.entries, i, &e, v ? details : NULL, v ? DETAILS : 0)) {
                 return "no-entry";
@@ -1302,6 +1307,282 @@ static const char *http_get(void) {
     return wrong ? wrong : "windows-layout";
 }
 
+// D1049: ISteamUGC, reads only. An item, its owner and its votes are compared,
+// never printed, and nothing is subscribed to, downloaded, voted on or made.
+//
+// SteamUGCDetails_t in the Windows layout, and room behind it: the struct of
+// 010, 015 and 016 ends at 0x2630, that of 020 and 021 eight bytes later.
+typedef struct {
+    uint64_t id;
+    int32_t result, type;
+    uint32_t creator_app, consumer_app;
+    char title[129], description[8000];
+    uint64_t owner;
+    uint32_t created, updated, added;
+    int32_t visibility;
+    uint8_t banned, accepted, truncated;
+    char tags[1025];
+    uint64_t file, preview_file;
+    char file_name[260];
+    int32_t file_size, preview_size;
+    char url[256];
+    uint32_t up, down;
+    float score;
+    uint32_t children;
+    uint8_t guard[24];
+} Details;
+_Static_assert(offsetof(Details, owner) == 8160 && offsetof(Details, tags) == 8187 && offsetof(Details, guard) == 0x262C,
+               "the Windows layout");
+enum { OLD_DETAILS = 0x2630, NEW_DETAILS = 0x2638 };
+
+// SteamUGCQueryCompleted_t (3401). The page ends at `cached`; the client's own
+// struct goes on for 256 bytes, which hold the cursor of the next page.
+typedef struct {
+    uint64_t query;
+    int32_t result;
+    uint32_t returned, total;
+    uint8_t cached;
+    char next[256];
+} QueryDone;
+_Static_assert(offsetof(QueryDone, next) == 21 && sizeof(QueryDone) == 280, "the Windows layout");
+
+static const struct {
+    const char *version;
+    int cursor, page, send, result, release, subscribed, state, update, submit; // slots
+    int size;                                                                   // of SteamUGCDetails_t
+} UGC[] = {{"STEAMUGC_INTERFACE_VERSION010", -1, 1, 3, 4, 13, 57, 59, 33, 49, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION015", 1, 2, 4, 5, 18, 65, 67, 39, 57, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION016", 1, 2, 4, 5, 18, 67, 69, 41, 59, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION020", 1, 2, 4, 5, 21, 74, 76, 45, 66, NEW_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION021", 1, 2, 4, 5, 21, 74, 76, 45, 66, NEW_DETAILS}};
+enum { UGC_VERSIONS = sizeof UGC / sizeof *UGC };
+static void *ugc[UGC_VERSIONS];
+static uint64_t ugc_item; // one the query found, with its details
+static int ugc_objects(void) {
+    for (int i = 0; i < UGC_VERSIONS; i++) {
+        ugc[i] = interface_of(UGC[i].version);
+        if (!ugc[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// CreateQueryAllUGCRequest(by publication date, every kind, creator, consumer,
+// page or cursor) of Spacewar's public items. An invalid handle is all ones.
+typedef uint64_t (*QueryPage)(void *, int, int, uint32_t, uint32_t, uint32_t);
+typedef uint64_t (*QueryCursor)(void *, int, int, uint32_t, uint32_t, const char *);
+
+// One item of a query, through version `i`: written to the end of its own
+// struct and no further, with the members where Windows has them.
+static const char *read_details(int i, uint64_t query, uint32_t index, Details *d) {
+    typedef uint8_t (*Result)(void *, uint64_t, uint32_t, Details *);
+    memset(d, 0xEE, sizeof *d);
+    int got = SLOT(ugc[i], UGC[i].result, Result)(ugc[i], query, index, d);
+    for (size_t at = UGC[i].size; at < sizeof *d; at++) {
+        if (((uint8_t *)d)[at] != 0xEE) {
+            return "past-the-end";
+        }
+    }
+    if (!got) {
+        return "no-details";
+    }
+    // An item whose details are no longer there has its ID and why not (9, no
+    // such file, is common).
+    if (d->id && d->result > 1) {
+        return NULL;
+    }
+    // The owner is an individual's Steam ID of the public universe.
+    int good = d->id && d->result == 1 && (d->consumer_app == APP || d->creator_app == APP) &&
+               memchr(d->title, 0, sizeof d->title) && memchr(d->description, 0, sizeof d->description) &&
+               d->owner >> 32 == 0x01100001 && d->created && d->updated >= d->created && d->visibility == 0 &&
+               d->banned <= 1 && d->accepted <= 1 && d->truncated <= 1 && memchr(d->tags, 0, sizeof d->tags) &&
+               memchr(d->file_name, 0, sizeof d->file_name) && memchr(d->url, 0, sizeof d->url) && d->score >= 0 &&
+               d->score <= 1;
+    return good ? NULL : "not-the-windows-layout";
+}
+
+// Whether two answers about an item agree. Behind a string's end the client
+// leaves whatever its memory held, which another answer need not repeat.
+static int same_details(const Details *a, const Details *b) {
+#define TO(from, end) !memcmp(&a->from, &b->from, offsetof(Details, end) - offsetof(Details, from))
+    return TO(id, title) && !strcmp(a->title, b->title) && !strcmp(a->description, b->description) && TO(owner, tags) &&
+           !strcmp(a->tags, b->tags) && TO(file, file_name) && !strcmp(a->file_name, b->file_name) && TO(file_size, url) &&
+           !strcmp(a->url, b->url) && TO(up, guard);
+#undef TO
+}
+
+// A query sent through version `i`, whose first items every version then reads.
+static const char *run_query(int i, uint64_t query, QueryDone *done) {
+    static Details d[2];
+    const char *r = wait_call(SLOT(ugc[i], UGC[i].send, uint64_t(*)(void *, uint64_t))(ugc[i], query), 3401, done, sizeof *done);
+    if (strcmp(r, CALL_OK)) {
+        return r;
+    }
+    if (done->query != query || done->cached > 1 || done->returned > done->total || !memchr(done->next, 0, sizeof done->next)) {
+        return "not-the-windows-layout";
+    }
+    if (done->result != 1 || !done->returned) {
+        return done->result != 1 ? "no-answer" : "no-items";
+    }
+    int whole = 0; // items with their details
+    for (int v = 0; v < UGC_VERSIONS; v++) {
+        for (uint32_t n = 0; n < done->returned && n < 10; n++) {
+            const char *wrong = read_details(v, query, n, &d[0]);
+            wrong = wrong ? wrong : read_details(0, query, n, &d[1]);
+            if (wrong) {
+                return wrong;
+            }
+            if (!same_details(&d[0], &d[1])) {
+                return "versions-differ";
+            }
+            if (d[0].result == 1) {
+                ugc_item = d[0].id;
+                whole++;
+            }
+        }
+        // An item past the last: false, and no byte past the version's struct.
+        if (!read_details(v, query, done->returned, &d[0])) {
+            return "an-item-too-many";
+        }
+        for (size_t at = UGC[v].size; at < sizeof d[0]; at++) {
+            if (((uint8_t *)&d[0])[at] != 0xEE) {
+                return "past-the-end";
+            }
+        }
+    }
+    return whole ? NULL : "no-whole-item";
+}
+
+static const char *ugc_query(void) {
+    static const uint64_t INVALID = UINT64_MAX;
+    if (!ugc_objects()) {
+        return "null";
+    }
+    QueryDone done;
+    const char *wrong = NULL;
+    // A page query through each version, which releases it. Page 0 is no page
+    // (the reference), and tells the page's form from the cursor's.
+    for (int i = 0; i < UGC_VERSIONS && !wrong; i++) {
+        typedef uint8_t (*Release)(void *, uint64_t);
+        QueryPage page = SLOT(ugc[i], UGC[i].page, QueryPage);
+        Release release = SLOT(ugc[i], UGC[i].release, Release);
+        if (page(ugc[i], 1, -1, APP, APP, 0) != INVALID) {
+            return "page-zero-taken";
+        }
+        uint64_t query = page(ugc[i], 1, -1, APP, APP, 1);
+        if (query == INVALID || !query) {
+            return "no-query";
+        }
+        // The two ends of the list are sent; between them the handle is enough.
+        if (i == 0 || i == UGC_VERSIONS - 1) {
+            wrong = run_query(i, query, &done);
+        }
+        // Always true (the reference); what is gone has no items to read.
+        static Details gone;
+        if (!release(ugc[i], query) || !read_details(i, query, 0, &gone)) {
+            wrong = wrong ? wrong : "not-released";
+        }
+        if (wrong || UGC[i].cursor < 0) {
+            continue;
+        }
+        query = SLOT(ugc[i], UGC[i].cursor, QueryCursor)(ugc[i], 1, -1, APP, APP, "*");
+        if (query == INVALID || !query) {
+            return "no-cursor-query";
+        }
+        if (i == UGC_VERSIONS - 1) {
+            // The items need not be the page's: the servers rank them apart.
+            wrong = run_query(i, query, &done);
+            wrong = wrong ? wrong : !done.next[0] ? "no-next-cursor" : NULL;
+        }
+        release(ugc[i], query);
+    }
+    return wrong ? wrong : "same-in-every-version";
+}
+
+// RequestUGCDetails(item, 0) of one item the query found, 020's 43:
+// SteamUGCRequestUGCDetailsResult_t (3402), the details and a bool. A game built
+// before 020 asks for eight bytes less and gets the first bytes of today's
+// result, and no more (D1049).
+static const char *ugc_old_result(void) {
+    enum { OLD = OLD_DETAILS + 8, NEW = NEW_DETAILS + 8 };
+    static uint8_t old[NEW + 8], now[NEW + 8], guard[16];
+    if (!ugc[0] || !ugc_item) {
+        return "null";
+    }
+    memset(old, 0xEE, sizeof old);
+    memset(now, 0xEE, sizeof now);
+    memset(guard, 0xEE, sizeof guard);
+    for (int i = 0; i < 2; i++) {
+        // The client's own size is asked of 703, whatever the game's is.
+        uint64_t call = SLOT(ugc[3], 43, uint64_t(*)(void *, uint64_t, uint32_t))(ugc[3], ugc_item, 0);
+        const char *r = wait_completed(call, 3402, NEW);
+        if (strcmp(r, CALL_OK)) {
+            return r;
+        }
+        uint8_t failed = 1;
+        if (!get_call_result(pipe_handle, call, i ? now : old, i ? NEW : OLD, 3402, &failed) || failed) {
+            return "no-result";
+        }
+    }
+    if (memcmp(old + OLD, guard, 16) || memcmp(now + NEW, guard, 8)) {
+        return "past-the-end";
+    }
+    const Details *a = (Details *)old, *b = (Details *)now;
+    // This old method may not know (9) an item the query described.
+    int good = a->id == ugc_item && a->result && same_details(a, b) && now[NEW_DETAILS] <= 1 &&
+               !memcmp(old + OLD_DETAILS, now + OLD_DETAILS, 8) && (a->result == 1 || a->file == UINT64_MAX);
+    return good ? "cut-to-its-size" : "not-the-windows-layout";
+}
+
+// GetNumSubscribedItems and, after it, GetSubscribedItems(ids, max), 021's with
+// one bool more, and GetItemState of an item that does not exist, 0: the number
+// is compared, not printed, and what is subscribed to stays as it is.
+static const char *ugc_subscribed(void) {
+    if (!ugc_objects()) {
+        return "null";
+    }
+    static uint64_t ids[256 + 1];
+    uint32_t count = 0;
+    for (int i = 0; i < UGC_VERSIONS; i++) {
+        uint32_t n = SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *, uint8_t))(ugc[i], 0);
+        if (i && n != count) {
+            return "versions-differ";
+        }
+        count = n;
+        uint32_t room = n < 256 ? n : 256;
+        memset(ids, 0xEE, sizeof ids);
+        typedef uint32_t (*Subscribed)(void *, uint64_t *, uint32_t, uint8_t);
+        uint32_t written = SLOT(ugc[i], UGC[i].subscribed + 1, Subscribed)(ugc[i], ids, room, 0);
+        if (written != room || ids[room] != 0xEEEEEEEEEEEEEEEE) {
+            return "wrong-count";
+        }
+        if (SLOT(ugc[i], UGC[i].state, uint32_t(*)(void *, uint64_t))(ugc[i], 0x1122334455667788)) {
+            return "a-state";
+        }
+    }
+    return "same-in-every-version";
+}
+
+// What publishing answers while no game may: StartItemUpdate(app, item) gives
+// the reference's invalid handle, all ones, and SubmitItemUpdate(handle, note)
+// of it no call. The unit tests show that neither reaches the client.
+static const char *ugc_refused(void) {
+    if (!ugc_objects()) {
+        return "null";
+    }
+    for (int i = 0; i < UGC_VERSIONS; i++) {
+        uint64_t update = SLOT(ugc[i], UGC[i].update, uint64_t(*)(void *, uint32_t, uint64_t))(ugc[i], APP, 0);
+        if (update != UINT64_MAX) {
+            return "a-handle";
+        }
+        if (SLOT(ugc[i], UGC[i].submit, uint64_t(*)(void *, uint64_t, const char *))(ugc[i], update, NULL)) {
+            return "a-call";
+        }
+    }
+    return "nothing-done";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -1345,6 +1626,10 @@ static const struct {
     {"screenshots.hooked", "no", screenshots_hooked},
     {"timeline.recordings", "nothing-recorded", timeline},
     {"http.completed", "windows-layout", http_get},
+    {"ugc.query", "same-in-every-version", ugc_query},
+    {"ugc.older-result", "cut-to-its-size", ugc_old_result},
+    {"ugc.subscribed", "same-in-every-version", ugc_subscribed},
+    {"ugc.refused", "nothing-done", ugc_refused},
 };
 
 // --------------------------------------------------------------------- main

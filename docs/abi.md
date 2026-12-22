@@ -6107,7 +6107,9 @@ that function. Everything else takes syscall 159 as above.
     `this` above that), writes the `n` bytes, the struct's exact size (13 for
     `GetAnalogActionData`, D1045), at the pointer and answers it; a
     NULL or unwritable pointer is `STATUS_ACCESS_VIOLATION` and the thunk
-    zeroes the struct. `Refuse` is logged once and answers 0, without a call.
+    zeroes the struct. `Refuse` is logged once and answers 0, without a call;
+    `RefuseHandle` is the same and answers all ones, the invalid value of a
+    handle (D1049, `ISteamUGC::StartItemUpdate`).
     A forwarded method in `steam_abi::SOCIAL` reaches other people: its first
     call is logged by its name alone (D1046). `CallbackCheck`
     passes the host's own function, which answers "registered", in place
@@ -6169,14 +6171,16 @@ that function. Everything else takes syscall 159 as above.
     of `steam_abi::STRUCTS`, or to as many as the `int` argument `count` says.
     When its two layouts agree the pointer goes to the client as it is.
     Otherwise the client gets an 8-byte aligned host copy in the Linux layout,
-    made from the guest's bytes. An `out` struct is written back after the call,
-    with the guest's own padding and whatever the client left unwritten, unless
-    the method is a `bool` that answered false. NULL stays NULL, and a count of 0
-    keeps the guest's pointer. Memory the guest cannot read, or a count above
+    made from the guest's bytes. An `out` struct the client changed is written
+    back after the call, whatever the method returned (D1049), with the guest's
+    own padding and whatever the client left unwritten. NULL stays NULL, and a
+    count of 0 keeps the guest's pointer. Memory the guest cannot read, or a count above
     4096, is `STATUS_ACCESS_VIOLATION` without a call; memory it cannot write is
     the same status after it. `GetDownloadedLeaderboardEntry` is the first
     method with one: `LeaderboardEntry_t` has 32 bytes on Windows and 28 on
-    Linux, its last member (u64) at 24 and at 20.
+    Linux, its last member (u64) at 24 and at 20. `ISteamUGC::GetQueryUGCResult`
+    has one whose size follows the interface version (D1049): 9776 bytes
+    on Windows and 9764 on Linux up to 016, 9784 and 9772 in 020 and 021.
     `ActionEvent` (D1044, `ISteamInput::EnableActionEventCallbacks`) keeps the
     guest's function, one per process for every version and object, and passes
     the host's in its place; NULL clears both. Each event is queued for
@@ -6206,11 +6210,14 @@ that function. Everything else takes syscall 159 as above.
   - `FREE_LAST_CALLBACK` (7): slot 0 the pipe; the client's `bool`.
   - `GET_API_CALL_RESULT` (8): slots 0 to 5 the pipe, the call handle,
     the guest's buffer, its size (i32), the expected callback id (i32)
-    and the guest's `bool *pbFailed`. When the table has the id, the size
-    is its Windows size and the layouts differ, the client writes a host
-    buffer of the Linux size and the host writes the Windows bytes to the
-    guest's buffer; otherwise the client writes the guest's buffer
-    directly (an unknown id or another size logged once). The result is
+    and the guest's `bool *pbFailed`. When the table has the id and the
+    layouts differ, the client writes a host buffer of the Linux size and
+    the host writes the Windows bytes to the guest's buffer, in the size it
+    asked for (D1049): the first bytes when that is less than the struct's,
+    and zeros behind the struct, up to 1024 bytes in all, when it is more. A
+    negative size is `STATUS_ACCESS_VIOLATION` without a call. Otherwise the
+    client writes the guest's buffer directly (an unknown id logged once),
+    and cuts or grows its result by the same rule. The result is
     the client's `bool`. The host buffer's bytes that cannot be written to
     the guest are `STATUS_ACCESS_VIOLATION`; the client has given the result
     by then and gives it only once (D1041).
