@@ -364,9 +364,12 @@ interface SteamClient014 34
 # SteamUtils007 and calls slots 2 and 9 (D790, observed under minwine). No
 # shipped DLL here has its flat exports: those two are where SteamUtils010
 # has them above, and lsteamclient's SteamUtils007 lists the same order
-# (read for behaviour only). The rest stay anonymous.
+# (read for behaviour only). The rest stay anonymous, but for D1036's
+# GetIPCountry at 4, where lsteamclient's SteamUtils007 has it as well
+# (Proton 11.0, read for the order only), forwarded as SteamUtils010's.
 interface SteamUtils007 30
 2  GetConnectedUniverse                  forward   i32
+4  GetIPCountry                          forward   u64
 9  GetAppID                              forward   u32
 
 # a target program's SteamStub payload, past SteamUtils007, asks
@@ -1552,3 +1555,226 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
 21 GetLaunchQueryParam                   forward   u64 str
+
+# D1036: The Witcher 3's steam_api64.dll (the same file as Hogwarts
+# Legacy's, Steamworks v165, sha256 first 16 e6d9bafb9a41e42f) asks for
+# STEAMAPPS_INTERFACE_VERSION009 through GetISteamApps (observed under
+# minwine: NULL there faults in the game's Steam.dll). Slots 0 to 34 from
+# its flat exports (hogwarts-flat-slots.txt, all resolved): 0 to 32 name
+# the same methods in the same order as 008's, so they take 008's
+# conversions; 33 SetGamePerformanceSetting and 34 SetGameRenderResolution
+# are new. Their arguments were not checked, and they hand the client
+# settings rather than ask it anything: unbridged, they return 0.
+interface STEAMAPPS_INTERFACE_VERSION009 35
+0  BIsSubscribed                         forward   bool
+1  BIsLowViolence                        forward   bool
+2  BIsCybercafe                          forward   bool
+3  BIsVACBanned                          forward   bool
+4  GetCurrentGameLanguage                forward   u64
+5  GetAvailableGameLanguages             forward   u64
+6  BIsSubscribedApp                      forward   bool int
+7  BIsDlcInstalled                       forward   bool int
+8  GetEarliestPurchaseUnixTime           forward   u32 int
+9  BIsSubscribedFromFreeWeekend          forward   bool
+10 GetDLCCount                           forward   i32
+11 BGetDLCDataByIndex                    forward   bool int ptr ptr ptr int
+12 InstallDLC                            unbridged void int
+13 UninstallDLC                          unbridged void int
+14 RequestAppProofOfPurchaseKey          unbridged void int
+15 GetCurrentBetaName                    forward   bool ptr int
+16 MarkContentCorrupt                    unbridged bool int
+17 GetInstalledDepots                    forward   u32 int ptr int
+18 GetAppInstallDir                      unbridged u32 int ptr int
+19 BIsAppInstalled                       forward   bool int
+20 GetAppOwner                           forward   sret-u64
+21 GetLaunchQueryParam                   forward   u64 str
+22 GetDlcDownloadProgress                forward   bool int ptr ptr
+23 GetAppBuildId                         forward   i32
+24 RequestAllProofOfPurchaseKeys         unbridged void
+25 GetFileDetails                        forward   u64 path
+26 GetLaunchCommandLine                  forward   i32 ptr int
+27 BIsSubscribedFromFamilySharing        forward   bool
+28 BIsTimedTrial                         forward   bool ptr ptr
+29 SetDlcContext                         forward   bool int
+30 GetNumBetas                           forward   i32 ptr ptr
+31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int
+32 SetActiveBeta                         unbridged bool str
+33 SetGamePerformanceSetting             unbridged bool
+34 SetGameRenderResolution               unbridged bool
+
+# D1036: the same steam_api64.dll asks for SteamFriends018 (the user asked
+# for it on 2026-12-22). Slots 0 to 77 from its flat exports
+# (hogwarts-flat-slots.txt, all resolved); lsteamclient's SteamFriends018
+# vtable (Proton 11.0, read for the order only) lists the same 78. Against
+# SteamFriends017, SetPersonaName (017's 1) and GetUserRestrictions (017's
+# 42) are gone, so 017's 2 to 41 are 1 to 40 here and its 43 to 75 are 41
+# to 73; the conversions are 017's for the same name. The four new reads
+# at 74 to 77 (the equipped profile items: a call, a bool, a string and a
+# uint32, taking the CSteamID and the item type and property enums as
+# ints) are forwarded, with the signatures of Valve's public API reference.
+# Unlike 017, what a game shows through the client is forwarded: the
+# overlay calls (27 to 30, 32, 71 to 73), rich presence (41, 42), "played
+# with" (31) and voice speaking (26, its bool by the D915 rule). Left
+# unbridged: what reaches other people as a message or a chat membership
+# (InviteUserToGame, the clan chat rooms and their messages, the friend
+# messages, opening or closing Steam's own chat window).
+interface SteamFriends018 78
+0  GetPersonaName                        forward   u64
+1  GetPersonaState                       forward   i32
+2  GetFriendCount                        forward   i32 int
+3  GetFriendByIndex                      forward   sret-u64 int int
+4  GetFriendRelationship                 forward   i32 int
+5  GetFriendPersonaState                 forward   i32 int
+6  GetFriendPersonaName                  forward   u64 int
+7  GetFriendGamePlayed                   forward   bool int ptr
+8  GetFriendPersonaNameHistory           forward   u64 int int
+9  GetFriendSteamLevel                   forward   i32 int
+10 GetPlayerNickname                     forward   u64 int
+11 GetFriendsGroupCount                  forward   i32
+12 GetFriendsGroupIDByIndex              forward   i32 int
+13 GetFriendsGroupName                   forward   u64 int
+14 GetFriendsGroupMembersCount           forward   i32 int
+15 GetFriendsGroupMembersList            forward   void int ptr int
+16 HasFriend                             forward   bool int int
+17 GetClanCount                          forward   i32
+18 GetClanByIndex                        forward   sret-u64 int
+19 GetClanName                           forward   u64 int
+20 GetClanTag                            forward   u64 int
+21 GetClanActivityCounts                 forward   bool int ptr ptr ptr
+22 DownloadClanActivityCounts            forward   u64 ptr int
+23 GetFriendCountFromSource              forward   i32 int
+24 GetFriendFromSourceByIndex            forward   sret-u64 int int
+25 IsUserInSource                        forward   bool int int
+26 SetInGameVoiceSpeaking                forward   void int bool
+27 ActivateGameOverlay                   forward   void str
+28 ActivateGameOverlayToUser             forward   void str int
+29 ActivateGameOverlayToWebPage          forward   void str int
+30 ActivateGameOverlayToStore            forward   void int int
+31 SetPlayedWith                         forward   void int
+32 ActivateGameOverlayInviteDialog       forward   void int
+33 GetSmallFriendAvatar                  forward   i32 int
+34 GetMediumFriendAvatar                 forward   i32 int
+35 GetLargeFriendAvatar                  forward   i32 int
+36 RequestUserInformation                forward   bool int int
+37 RequestClanOfficerList                forward   u64 int
+38 GetClanOwner                          forward   sret-u64 int
+39 GetClanOfficerCount                   forward   i32 int
+40 GetClanOfficerByIndex                 forward   sret-u64 int int
+41 SetRichPresence                       forward   bool str str
+42 ClearRichPresence                     forward   void
+43 GetFriendRichPresence                 forward   u64 int str
+44 GetFriendRichPresenceKeyCount         forward   i32 int
+45 GetFriendRichPresenceKeyByIndex       forward   u64 int int
+46 RequestFriendRichPresence             forward   void int
+47 InviteUserToGame                      unbridged bool int str
+48 GetCoplayFriendCount                  forward   i32
+49 GetCoplayFriend                       forward   sret-u64 int
+50 GetFriendCoplayTime                   forward   i32 int
+51 GetFriendCoplayGame                   forward   u32 int
+52 JoinClanChatRoom                      unbridged u64 int
+53 LeaveClanChatRoom                     unbridged bool int
+54 GetClanChatMemberCount                forward   i32 int
+55 GetChatMemberByIndex                  forward   sret-u64 int int
+56 SendClanChatMessage                   unbridged bool int str
+57 GetClanChatMessage                    unbridged i32 int int ptr int ptr ptr
+58 IsClanChatAdmin                       forward   bool int int
+59 IsClanChatWindowOpenInSteam           forward   bool int
+60 OpenClanChatWindowInSteam             unbridged bool int
+61 CloseClanChatWindowInSteam            unbridged bool int
+62 SetListenForFriendsMessages           unbridged bool int
+63 ReplyToFriendMessage                  unbridged bool int str
+64 GetFriendMessage                      unbridged i32 int int ptr int ptr
+65 GetFollowerCount                      forward   u64 int
+66 IsFollowing                           forward   u64 int
+67 EnumerateFollowingList                forward   u64 int
+68 IsClanPublic                          forward   bool int
+69 IsClanOfficialGameGroup               forward   bool int
+70 GetNumChatsWithUnreadPriorityMessages forward   i32
+71 ActivateGameOverlayRemotePlayTogetherInviteDialog forward   void int
+72 RegisterProtocolInOverlayBrowser      forward   bool str
+73 ActivateGameOverlayInviteDialogConnectString forward   void str
+74 RequestEquippedProfileItems           forward   u64 int
+75 BHasEquippedProfileItem               forward   bool int int
+76 GetProfileItemPropertyString          forward   u64 int int int
+77 GetProfileItemPropertyUint            forward   u32 int int int
+
+# D1036: the same steam_api64.dll's STEAMUSERSTATS_INTERFACE_VERSION013.
+# Slots 0 to 43 from its flat exports (hogwarts-flat-slots.txt, all
+# resolved). Against 012, RequestCurrentStats (012's 0) is gone, so 012's
+# 1 to 44 are 0 to 43 here, with the same conversions and the same
+# overloads: lsteamclient's 013 vtable (read for the order only) puts each
+# float/double overload first, as MSVC does, and the Linux client's
+# declaration order puts the int one first, hence the linux= slots, as
+# 012's (D790). Achievements and stats may be sent (the user's yes, D790).
+interface STEAMUSERSTATS_INTERFACE_VERSION013 44
+0  GetStatFloat                          forward   bool str ptr linux=1
+1  GetStatInt32                          forward   bool str ptr linux=0
+2  SetStatFloat                          unbridged bool str int linux=3
+3  SetStatInt32                          forward   bool str int linux=2
+4  UpdateAvgRateStat                     unbridged bool str int int
+5  GetAchievement                        forward   bool str ptr
+6  SetAchievement                        forward   bool str
+7  ClearAchievement                      unbridged bool str
+8  GetAchievementAndUnlockTime           forward   bool str ptr ptr
+9  StoreStats                            forward   bool
+10 GetAchievementIcon                    forward   i32 str
+11 GetAchievementDisplayAttribute        forward   u64 str str
+12 IndicateAchievementProgress           forward   bool str int int
+13 GetNumAchievements                    forward   u32
+14 GetAchievementName                    forward   u64 int
+15 RequestUserStats                      forward   u64 int
+16 GetUserStatFloat                      forward   bool int str ptr linux=17
+17 GetUserStatInt32                      forward   bool int str ptr linux=16
+18 GetUserAchievement                    forward   bool int str ptr
+19 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
+20 ResetAllStats                         unbridged bool int
+21 FindOrCreateLeaderboard               unbridged u64 str int int
+22 FindLeaderboard                       forward   u64 str
+23 GetLeaderboardName                    forward   u64 int
+24 GetLeaderboardEntryCount              forward   i32 int
+25 GetLeaderboardSortMethod              forward   i32 int
+26 GetLeaderboardDisplayType             forward   i32 int
+27 DownloadLeaderboardEntries            forward   u64 int int int int
+28 DownloadLeaderboardEntriesForUsers    forward   u64 int ptr int
+29 GetDownloadedLeaderboardEntry         unbridged bool int int ptr ptr int
+30 UploadLeaderboardScore                unbridged u64 int int int ptr int
+31 AttachLeaderboardUGC                  unbridged u64 int int
+32 GetNumberOfCurrentPlayers             forward   u64
+33 RequestGlobalAchievementPercentages   forward   u64
+34 GetMostAchievedAchievementInfo        forward   i32 ptr int ptr ptr
+35 GetNextMostAchievedAchievementInfo    forward   i32 int ptr int ptr ptr
+36 GetAchievementAchievedPercent         forward   bool str ptr
+37 RequestGlobalStats                    forward   u64 int
+38 GetGlobalStatDouble                   forward   bool str ptr linux=39
+39 GetGlobalStatInt64                    forward   bool str ptr linux=38
+40 GetGlobalStatHistoryDouble            forward   i32 str ptr int linux=41
+41 GetGlobalStatHistoryInt64             forward   i32 str ptr int linux=40
+42 GetAchievementProgressLimitsFloat     forward   bool str ptr ptr linux=43
+43 GetAchievementProgressLimitsInt32     forward   bool str ptr ptr linux=42
+
+# D1036: the same steam_api64.dll's SteamMatchMakingServers003. Slots 0 to
+# 17 from its flat exports (hogwarts-flat-slots.txt), the same order as
+# lsteamclient's 003 vtable (read for the order only). 0 to 15 are 002's
+# methods at 002's slots, with 002's conversions and response objects
+# (D915); ServerFriends is new at 16, so CancelServerQuery moves to 17.
+# ServerFriends has no entry in Valve's public API reference and its
+# arguments were not checked: unbridged, it returns 0.
+interface SteamMatchMakingServers003 18
+0  RequestInternetServerList             forward   u64 int ptr int list-response
+1  RequestLANServerList                  forward   u64 int list-response
+2  RequestFriendsServerList              forward   u64 int ptr int list-response
+3  RequestFavoritesServerList            forward   u64 int ptr int list-response
+4  RequestHistoryServerList              forward   u64 int ptr int list-response
+5  RequestSpectatorServerList            forward   u64 int ptr int list-response
+6  ReleaseRequest                        release-request void int
+7  GetServerDetails                      forward   u64 int int
+8  CancelQuery                           forward   void int
+9  RefreshQuery                          forward   void int
+10 IsRefreshing                          forward   bool int
+11 GetServerCount                        forward   i32 int
+12 RefreshServer                         forward   void int int
+13 PingServer                            forward   i32 int u16 ping-response
+14 PlayerDetails                         forward   i32 int u16 players-response
+15 ServerRules                           forward   i32 int u16 rules-response
+16 ServerFriends                         unbridged i32
+17 CancelServerQuery                     cancel-query void int

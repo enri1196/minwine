@@ -734,6 +734,104 @@ mod tests {
         assert_eq!(at(apps, 17).conv, Conv::Unbridged);
     }
 
+    /// D1036: The Witcher 3's (and Hogwarts Legacy's) v165 set:
+    /// STEAMAPPS_INTERFACE_VERSION009, SteamFriends018,
+    /// STEAMUSERSTATS_INTERFACE_VERSION013 and SteamMatchMakingServers003,
+    /// each its older version's methods by name, and SteamUtils007's
+    /// GetIPCountry.
+    #[test]
+    fn the_interfaces_of_d1036() {
+        let index = |v: &[u8]| interface_index(v).unwrap();
+        let at = |v: &[u8], slot| method(index(v), slot).unwrap();
+        let slots = |v: &[u8]| interface(index(v)).unwrap().slots;
+        // Each method of `new` that `old` has (by name) keeps its
+        // conversion, return and arguments.
+        let same_as = |new: &[u8], old: &[u8], except: &[&str]| {
+            let old = interface(index(old)).unwrap();
+            let mut shared = 0;
+            for m in interface(index(new)).unwrap().methods {
+                let Some(o) = old.methods.iter().find(|o| o.name == m.name) else { continue };
+                if !except.contains(&m.name) {
+                    assert_eq!((m.conv, m.ret, m.args), (o.conv, o.ret, o.args), "{}", m.name);
+                }
+                shared += 1;
+            }
+            shared
+        };
+
+        let apps = b"STEAMAPPS_INTERFACE_VERSION009";
+        assert_eq!(slots(apps), 35);
+        assert_eq!(same_as(apps, b"STEAMAPPS_INTERFACE_VERSION008", &[]), 33);
+        for slot in 0..33 {
+            assert_eq!(at(apps, slot).name, at(b"STEAMAPPS_INTERFACE_VERSION008", slot).name, "008's order");
+        }
+        assert_eq!((at(apps, 17).name, at(apps, 17).conv), ("GetInstalledDepots", Conv::Forward));
+        assert_eq!((at(apps, 33).name, at(apps, 33).conv), ("SetGamePerformanceSetting", Conv::Unbridged));
+        assert_eq!((at(apps, 34).name, at(apps, 34).conv), ("SetGameRenderResolution", Conv::Unbridged));
+
+        let friends = b"SteamFriends018";
+        assert_eq!(slots(friends), 78);
+        assert_eq!(interface(index(friends)).unwrap().methods.len(), 78, "every slot named");
+        let forwarded_now = [
+            "SetInGameVoiceSpeaking",
+            "ActivateGameOverlay",
+            "ActivateGameOverlayToUser",
+            "ActivateGameOverlayToWebPage",
+            "ActivateGameOverlayToStore",
+            "SetPlayedWith",
+            "ActivateGameOverlayInviteDialog",
+            "SetRichPresence",
+            "ClearRichPresence",
+            "ActivateGameOverlayRemotePlayTogetherInviteDialog",
+            "RegisterProtocolInOverlayBrowser",
+            "ActivateGameOverlayInviteDialogConnectString",
+        ];
+        assert_eq!(same_as(friends, b"SteamFriends017", &forwarded_now), 74);
+        assert_eq!(at(friends, 1).name, "GetPersonaState", "SetPersonaName is gone");
+        assert_eq!(at(friends, 3).ret, Ret::SretU64, "GetFriendByIndex");
+        assert_eq!(at(friends, 41).name, "SetRichPresence", "GetUserRestrictions is gone");
+        for name in forwarded_now {
+            let m = interface(index(friends)).unwrap().methods.iter().find(|m| m.name == name).unwrap();
+            assert_eq!(m.conv, Conv::Forward, "{name}");
+        }
+        assert_eq!(at(friends, 26).args, &[Arg::Int, Arg::Bool], "SetInGameVoiceSpeaking's bool");
+        for slot in [47, 52, 53, 56, 57, 60, 61, 62, 63, 64] {
+            assert_eq!(at(friends, slot).conv, Conv::Unbridged, "{}: messages and chats", at(friends, slot).name);
+        }
+        assert_eq!((at(friends, 74).name, at(friends, 74).ret), ("RequestEquippedProfileItems", Ret::U64));
+        assert_eq!(at(friends, 75).args, &[Arg::Int, Arg::Int]);
+        assert_eq!((at(friends, 76).ret, at(friends, 77).ret), (Ret::U64, Ret::U32));
+        assert!(interface(index(friends)).unwrap().methods.iter().all(|m| m.linux == m.slot), "no overloads");
+
+        let stats = b"STEAMUSERSTATS_INTERFACE_VERSION013";
+        let twelve = b"STEAMUSERSTATS_INTERFACE_VERSION012";
+        assert_eq!(slots(stats), 44);
+        assert_eq!(same_as(stats, twelve, &[]), 44);
+        for m in interface(index(stats)).unwrap().methods {
+            // 012's RequestCurrentStats (0) is gone: one slot down, the
+            // overloads' Linux slots too.
+            let old = method(index(twelve), m.slot + 1).unwrap();
+            assert_eq!((m.name, m.linux + 1), (old.name, old.linux), "{}", m.name);
+        }
+        assert_eq!((at(stats, 0).name, at(stats, 0).linux), ("GetStatFloat", 1));
+        assert_eq!((at(stats, 6).name, at(stats, 6).conv), ("SetAchievement", Conv::Forward));
+        assert_eq!((at(stats, 9).name, at(stats, 9).conv), ("StoreStats", Conv::Forward));
+
+        let servers = b"SteamMatchMakingServers003";
+        assert_eq!(slots(servers), 18);
+        assert_eq!(same_as(servers, b"SteamMatchMakingServers002", &[]), 17);
+        for slot in 0..16 {
+            assert_eq!(at(servers, slot), at(b"SteamMatchMakingServers002", slot), "002's slot {slot}");
+        }
+        assert_eq!((at(servers, 16).name, at(servers, 16).conv), ("ServerFriends", Conv::Unbridged));
+        assert_eq!((at(servers, 17).name, at(servers, 17).conv), ("CancelServerQuery", Conv::CancelQuery));
+
+        let utils = b"SteamUtils007";
+        assert_eq!((at(utils, 4).name, at(utils, 4).conv, at(utils, 4).ret), ("GetIPCountry", Conv::Forward, Ret::U64));
+        assert_eq!(at(b"SteamUtils010", 34).name, "IsSteamRunningOnSteamDeck");
+        assert_eq!(at(b"SteamUtils010", 34).conv, Conv::Forward);
+    }
+
     /// D915: the four versions Clair Obscur asks for, at its flat exports'
     /// slots, and the layouts of their callbacks.
     #[test]

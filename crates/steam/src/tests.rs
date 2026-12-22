@@ -752,6 +752,67 @@ fn response_objects_live_as_long_as_their_request() {
     assert!(r.lines.borrow().iter().any(|l| l.contains("no more host response objects")));
 }
 
+/// D1036: the v165 versions reach the client at their Linux slots, with
+/// their arguments converted as their older versions' are.
+#[test]
+fn the_interfaces_of_d1036_are_bridged() {
+    const APPS: u64 = 0xD00;
+    const FRIENDS: u64 = 0xD40;
+    const STATS: u64 = 0xD80;
+    const SERVERS3: u64 = 0xDC0;
+    const UTILS7: u64 = 0xE00;
+    let mut r = Run::new();
+    r.m.put(APPS, b"STEAMAPPS_INTERFACE_VERSION009\0");
+    r.m.put(FRIENDS, b"SteamFriends018\0");
+    r.m.put(STATS, b"STEAMUSERSTATS_INTERFACE_VERSION013\0");
+    r.m.put(SERVERS3, b"SteamMatchMakingServers003\0");
+    r.m.put(UTILS7, b"SteamUtils007\0");
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    let object = |v| {
+        let o = r.call(op::CREATE_INTERFACE, &[v]).unwrap();
+        assert_ne!(o, 0);
+        o
+    };
+    let last = || r.h.calls.borrow().last().unwrap().clone();
+
+    // GetInstalledDepots(appid, depots, max), forwarded as 008's.
+    let apps = object(APPS);
+    r.call(op::METHOD, &[apps, 17, 292030, 0x2000, 8]).unwrap();
+    assert_eq!(last(), (0x1001, 17, vec![292030, 0x2000, 8]));
+    assert_eq!(r.call(op::METHOD, &[apps, 34, 1920, 1080]), Err(CallError::NotBridged));
+
+    // SetInGameVoiceSpeaking(steamid, bool): only the bool's low byte.
+    let friends = object(FRIENDS);
+    r.call(op::METHOD, &[friends, 26, 0x0110_0001_0000_0042, 0xFFFF_FF01]).unwrap();
+    assert_eq!(last(), (0x1002, 26, vec![0x0110_0001_0000_0042, 1]));
+    // SetRichPresence(key, value) is forwarded; InviteUserToGame is not.
+    r.call(op::METHOD, &[friends, 41, 0x3000, 0x3100]).unwrap();
+    assert_eq!(last(), (0x1002, 41, vec![0x3000, 0x3100]));
+    assert_eq!(r.call(op::METHOD, &[friends, 47, 1, 0x3000]), Err(CallError::NotBridged));
+
+    // GetStatInt32 is MSVC's slot 1 and the Linux client's 0.
+    let stats = object(STATS);
+    r.call(op::METHOD, &[stats, 1, 0x3000, 0x2000]).unwrap();
+    assert_eq!(last(), (0x1003, 0, vec![0x3000, 0x2000]));
+
+    // ServerRules keeps its response object until CancelServerQuery, now 17.
+    let servers = object(SERVERS3);
+    *r.h.rax.borrow_mut() = 9;
+    assert_eq!(r.call(op::METHOD, &[servers, 15, 1, 2, 0x1_4000_8000]), Ok(9));
+    assert_eq!(r.h.responders.borrow().last(), Some(&(Responder::Rules, 0x1_4000_8000)));
+    assert_eq!(r.call(op::METHOD, &[servers, 16, 1, 2, 0x1_4000_9000]), Err(CallError::NotBridged));
+    r.call(op::METHOD, &[servers, 17, 9]).unwrap();
+    assert_eq!(last(), (0x1004, 17, vec![9]));
+    assert_eq!(*r.h.released.borrow(), vec![1]);
+    assert!(r.e.lock().queries.is_empty());
+
+    // GetIPCountry: the client's own string, its address as it gives it.
+    let utils = object(UTILS7);
+    *r.h.rax.borrow_mut() = 0x7F00_1234_5678;
+    assert_eq!(r.call(op::METHOD, &[utils, 4]), Ok(0x7F00_1234_5678));
+    assert_eq!(last(), (0x1005, 4, vec![]));
+}
+
 /// D915: a queued response call reaches the guest's buffer after the
 /// warning hooks: the object, the slot, the kind and the arguments.
 #[test]

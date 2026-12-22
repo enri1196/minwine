@@ -1158,6 +1158,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     client runs.
   - The game passes `SteamAPI_Init` and gets its ticket and DLC data. It
     then faults in its own code after shutting down its Steam pipe.
+- The Steam bridge carries Steamworks v165's STEAMAPPS_INTERFACE_VERSION009,
+  SteamFriends018 (with the overlay calls and rich presence, but no
+  invites or messages), STEAMUSERSTATS_INTERFACE_VERSION013 and
+  SteamMatchMakingServers003, and SteamUtils007's `GetIPCountry`. The
+  Witcher 3 plays its intro under `--steam` (M11, D1036).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
