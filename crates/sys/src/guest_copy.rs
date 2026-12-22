@@ -252,6 +252,84 @@ impl GuestAccess {
         if result == 0 { Ok(()) } else { Err(CopyError::Fault) }
     }
 
+    /// Copy `runs` from guest memory to guest memory in order, without a
+    /// buffer between (D1063), where the result is that of reading `source`
+    /// (`addr`, `len`), which holds every run's source, whole first and
+    /// writing the runs after. `None`: not done, nothing written, and the
+    /// caller reads, then writes.
+    ///
+    /// That holds when no store of the copy can change a byte still to be
+    /// read, and no read can fail once something is written:
+    ///
+    /// - the source is private anonymous memory and no destination overlaps
+    ///   it, so no other address reaches it (a view's bytes can have two);
+    /// - under one ownership lease, with protection changes held off, every
+    ///   page of the source is read once before the first store. Nothing the
+    ///   guest does can make one unreadable until the copy ends.
+    ///
+    /// A destination that faults stops the copy, as in
+    /// [`GuestAccess::write_parts`]: what was written stays.
+    pub fn copy_direct(&self, source: (u64, u64), runs: &[Run]) -> Option<Result<(), CopyError>> {
+        let (from, len) = source;
+        let to = from.checked_add(len)?;
+        let total: u64 = runs.iter().map(|r| r.len as u64).sum();
+        // The check must not cost more than the copies it saves.
+        let gaps = (runs.len() as u64).checked_mul(DIRECT_GAP)?;
+        if total == 0 || len > total.saturating_add(gaps) || from < self.start || to > self.end {
+            return None;
+        }
+        if !crate::signals::copy_ready() || ACTIVE.with(|s| s.active.load(Ordering::Relaxed)) {
+            return None;
+        }
+        for r in runs {
+            let (src_end, dst_end) = (r.src.checked_add(r.len as u64)?, r.dst.checked_add(r.len as u64)?);
+            let inside = r.src >= from && src_end <= to && r.dst >= self.start && dst_end <= self.end;
+            if !inside || (r.dst < to && dst_end > from) {
+                return None;
+            }
+        }
+        let regions = crate::mm::lease().ok()?;
+        leased(&regions, (0, 0), from, usize::try_from(len).ok()?).ok()?;
+        if !crate::mm::private_memory(from, to) {
+            return None;
+        }
+        let mut owned = (0, 0);
+        for r in runs {
+            owned = leased(&regions, owned, r.dst, r.len).ok()?;
+        }
+        let _protection = crate::mm::hold_protection().ok()?;
+        let first = from & !(PAGE - 1);
+        let pages = (to - first).div_ceil(PAGE);
+        {
+            let _active = ActiveGuard::enter(Active { guest: first, host: 0, len: pages * PAGE, write: false }).ok()?;
+            // SAFETY: it reads one byte of each page of an owned guest range
+            // under the lease, forming no reference; a page that cannot be
+            // read faults at the one load, which the handler recovers.
+            if unsafe { minwine_guest_probe(first, pages) } != 0 {
+                return None;
+            }
+        }
+        for r in runs {
+            let mut done = 0;
+            while done < r.len {
+                let (dst, src, len) = (r.dst + done as u64, r.src + done as u64, (r.len - done).min(PIECE));
+                done += len;
+                let _active = match ActiveGuard::enter(Active { guest: dst, host: src, len: len as u64, write: true }) {
+                    Ok(a) => a,
+                    Err(e) => return Some(Err(e)),
+                };
+                // SAFETY: both ranges are owned guest storage under the lease
+                // and do not overlap (checked above), and no reference to
+                // either is formed. A fault of either is recovered at the
+                // copy instruction.
+                if unsafe { minwine_guest_copy(dst as *mut u8, src as *const u8, len) } != 0 {
+                    return Some(Err(CopyError::Fault));
+                }
+            }
+        }
+        Some(Ok(()))
+    }
+
     /// Read up to `len` bytes of `fd` at `offset` straight into guest
     /// memory at `addr`, if the page cache already holds them (D827):
     /// `preadv2` with `RWF_NOWAIT`, so the ownership lease, held across the
@@ -293,6 +371,26 @@ impl GuestAccess {
             }
         }
     }
+}
+
+const PAGE: u64 = 0x1000;
+
+/// The most bytes of a [`GuestAccess::copy_direct`] source that lie between
+/// its runs, per run: their pages are read once each, which for eight pages
+/// costs less than a run's second copy.
+const DIRECT_GAP: u64 = 32 << 10;
+
+/// The most bytes [`GuestAccess::copy_direct`] copies with one instruction.
+/// On the measured Zen 5 host a `rep movsb` of 4 MiB or more goes past the
+/// caches and takes up to twice the time of the same bytes in pieces (D1063).
+const PIECE: usize = 256 << 10;
+
+/// One run of a [`GuestAccess::copy_direct`]: guest addresses and bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub dst: u64,
+    pub src: u64,
+    pub len: usize,
 }
 
 /// What [`GuestAccess::read_fd_cached`] did.
@@ -399,9 +497,14 @@ impl Drop for ActiveGuard {
 
 /// Called only by the fault handler, after excluding nested SEH delivery.
 /// Require both cursors to agree with the interrupted REP iteration and the
-/// fault to name its guest byte. Never accept a host operand fault.
+/// fault to name its guest byte. Never accept a host operand fault. In a
+/// direct copy both operands are guest memory: its "host" operand lies in the
+/// guest range, where [`GuestAccess::check`] lets no host buffer be.
 pub(crate) fn recovery(sig: i32, code: i32, addr: u64, rip: u64, dst: u64, src: u64, left: u64) -> Option<u64> {
-    if !matches!((sig, code), (11, 1 | 2) | (7, 1..=3)) || rip != minwine_guest_copy_fault as *const () as u64 {
+    let probe = rip == minwine_guest_probe as *const () as u64;
+    if !matches!((sig, code), (11, 1 | 2) | (7, 1..=3))
+        || !(probe || rip == minwine_guest_copy_fault as *const () as u64)
+    {
         return None;
     }
     ACTIVE.with(|s| {
@@ -409,12 +512,18 @@ pub(crate) fn recovery(sig: i32, code: i32, addr: u64, rip: u64, dst: u64, src: 
             return None;
         }
         let a = s.descriptor.get();
+        if probe {
+            // The page address is in RDI, `minwine_guest_copy`'s destination.
+            let read = a.host == 0 && !a.write && addr == dst && (a.guest..a.guest + a.len).contains(&addr);
+            return read.then_some(minwine_guest_copy_recover as *const () as u64);
+        }
         if left == 0 || left > a.len {
             return None;
         }
         let done = a.len - left;
         let (guest, host) = if a.write { (dst, src) } else { (src, dst) };
-        (guest == a.guest + done && host == a.host + done && addr == guest)
+        let both = || crate::mm::guest_range().is_some_and(|(start, end)| (start..end).contains(&a.host));
+        (guest == a.guest + done && host == a.host + done && (addr == guest || (addr == host && both())))
             .then_some(minwine_guest_copy_recover as *const () as u64)
     })
 }
@@ -445,10 +554,27 @@ core::arch::global_asm!(
     "ret",
     ".cfi_endproc",
     ".size minwine_guest_copy, .-minwine_guest_copy",
+    // Read one byte of each of RSI (at least 1) pages from RDI on. The load
+    // is the first instruction; a fault there resumes at the copy's recovery,
+    // whose CLD, EAX and RET are this function's too.
+    ".global minwine_guest_probe",
+    ".hidden minwine_guest_probe",
+    ".type minwine_guest_probe,@function",
+    "minwine_guest_probe:",
+    ".cfi_startproc",
+    "mov al, byte ptr [rdi]",
+    "add rdi, 4096",
+    "dec rsi",
+    "jnz minwine_guest_probe",
+    "xor eax, eax",
+    "ret",
+    ".cfi_endproc",
+    ".size minwine_guest_probe, .-minwine_guest_probe",
 );
 
 unsafe extern "C" {
     fn minwine_guest_copy(dst: *mut u8, src: *const u8, len: usize) -> u32;
+    fn minwine_guest_probe(first: u64, pages: u64) -> u32;
     fn minwine_guest_copy_fault();
     fn minwine_guest_copy_recover();
 }

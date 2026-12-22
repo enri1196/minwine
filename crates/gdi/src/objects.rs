@@ -321,7 +321,15 @@ pub type Failed = u32;
 
 /// How a drawing operation gathers its source for the destination format
 /// and area.
-type SourceFn<'a> = &'a dyn Fn(&Gdi, &Pixel, Rect) -> Result<Gather, Fault>;
+type SourceFn<'a> = &'a dyn Fn(&Gdi, &Pixel, Rect) -> Result<DrawSource<'a>, Fault>;
+
+/// A draw's source.
+pub(crate) enum DrawSource<'a> {
+    /// Read: nothing about it can fail any more.
+    Read(Gather),
+    /// A same-format SRCCOPY's, still in guest memory (D1063).
+    InGuest(blit::GuestCopy<'a>),
+}
 
 /// The largest copy buffer kept between draws (D741).
 const COPY_BUF_KEEP: usize = 64 << 20;
@@ -1213,10 +1221,14 @@ impl Gdi {
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
                 let clip = within(Self::clip_region(&dc, b.layout.bounds()));
-                let mut gathered = match src {
-                    Some(f) => Some(f(self, &b.pixel, area).map_err(|_| err::INVALID_PARAMETER)?),
-                    None => None,
-                };
+                let source = src.map(|f| f(self, &b.pixel, area)).transpose().map_err(|_| err::INVALID_PARAMETER)?;
+                if let (Some(DrawSource::InGuest(copy)), Store::Guest { base, len }) = (&source, &b.store) {
+                    let to = GuestBits { mem, base: *base, len: *len };
+                    if let Some(drawn) = copy.draw(&to, &b.layout, area, &clip) {
+                        return drawn.map(|_| ()).map_err(|_| err::INVALID_PARAMETER);
+                    }
+                }
+                let mut gathered = source.map(|s| self.read_source(s)).transpose()?;
                 let b = self.bitmap_mut(dc.bitmap).expect("bitmap");
                 let (layout, pixel) = (b.layout, b.pixel.clone());
                 let result = match &mut b.store {
@@ -1240,7 +1252,8 @@ impl Gdi {
                 // has its origin in its top-level frame).
                 let mut gathered = match src {
                     Some(f) => {
-                        let mut g = f(self, &Pixel::Rgb32, area).map_err(|_| err::INVALID_PARAMETER)?;
+                        let source = f(self, &Pixel::Rgb32, area).map_err(|_| err::INVALID_PARAMETER)?;
+                        let mut g = self.read_source(source)?;
                         match &mut g {
                             Gather::Vals(v) => v.area = v.area.offset(ox, oy),
                             Gather::Rows(rows) => rows.area = rows.area.offset(ox, oy),
@@ -1266,6 +1279,16 @@ impl Gdi {
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),
                     Some(Ok(_)) => Ok(()),
                 }
+            }
+        }
+    }
+
+    /// `source` read, if it is not yet: before anything is drawn.
+    fn read_source(&self, source: DrawSource) -> Result<Gather, Failed> {
+        match source {
+            DrawSource::Read(g) => Ok(g),
+            DrawSource::InGuest(copy) => {
+                copy.read(self.take_copy_buf()).map(Gather::Rows).map_err(|_| err::INVALID_PARAMETER)
             }
         }
     }
@@ -1298,31 +1321,38 @@ impl Gdi {
     }
 
     /// [`Gdi::gather_source`] from a DC: a memory DC's bitmap, or a
-    /// window's client (gathered as values).
+    /// window's client (gathered as values). A same-format SRCCOPY from a
+    /// DIB section stays in guest memory (D1063).
     #[allow(clippy::too_many_arguments)]
-    fn gather_dc_source(
+    fn gather_dc_source<'m>(
         &self,
         r: u8,
         hdc: Handle,
-        mem: &dyn GuestMemory,
+        mem: &'m dyn GuestMemory,
         frames: &dyn Frames,
         plan: &Plan,
         dst: &Pixel,
         area: Rect,
-    ) -> Result<Gather, Fault> {
+    ) -> Result<DrawSource<'m>, Fault> {
         let dc = self.dc(hdc).ok_or(Fault)?;
-        match (&dc.kind, self.bitmap(dc.bitmap)) {
+        let gathered = match (&dc.kind, self.bitmap(dc.bitmap)) {
             (DcKind::Memory, Some(b)) => match &b.store {
                 Store::Owned(v) => {
                     self.gather_source(r, plan, &Source { layout: b.layout, pixel: &b.pixel, bits: v }, dst, area)
                 }
                 Store::Guest { base, len } => {
                     let g = GuestBits { mem, base: *base, len: *len };
+                    if r == 0xCC
+                        && let Some(part) = blit::copied_part(plan, &b.layout, &b.pixel, dst, area)
+                    {
+                        return Ok(DrawSource::InGuest(blit::GuestCopy { part, layout: b.layout, bits: g }));
+                    }
                     self.gather_source(r, plan, &Source { layout: b.layout, pixel: &b.pixel, bits: &g }, dst, area)
                 }
             },
             _ => self.gather_dc(hdc, mem, frames, plan, dst, area).map(Gather::Vals),
-        }
+        };
+        gathered.map(DrawSource::Read)
     }
 
     /// Read a DC's surface for a source: a memory DC's bitmap or a
@@ -1549,7 +1579,8 @@ impl Gdi {
         let bits_len = part.size();
         let g = GuestBits { mem, base: bits, len: bits_len };
         let f = |gdi: &Gdi, px: &Pixel, area: Rect| {
-            gdi.gather_source(0xCC, &plan, &Source { layout: part, pixel: &pixel, bits: &g }, px, area)
+            let src = Source { layout: part, pixel: &pixel, bits: &g };
+            gdi.gather_source(0xCC, &plan, &src, px, area).map(DrawSource::Read)
         };
         // Bits that cannot be read draw nothing and still count (run r3,
         // noaccess-setdibits 3 with no error).
@@ -1608,7 +1639,7 @@ impl Gdi {
         }
         let g = GuestBits { mem, base: bits, len: layout.size() };
         let f = |gdi: &Gdi, px: &Pixel, area: Rect| {
-            gdi.gather_source(r, &plan, &Source { layout, pixel: &pixel, bits: &g }, px, area)
+            gdi.gather_source(r, &plan, &Source { layout, pixel: &pixel, bits: &g }, px, area).map(DrawSource::Read)
         };
         // Unreadable bits: nothing drawn, the height answered (run r3,
         // noaccess-stretchdib).

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** D821
+- **Amended by:** D821, D1063
 - **Superseded by:** —
 
 **Decision.** `cargo xtask targets run --engine minwine` builds and runs the

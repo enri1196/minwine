@@ -64,7 +64,7 @@ impl std::fmt::Debug for GuestBits<'_> {
 }
 
 impl GuestBits<'_> {
-    fn addr(&self, at: u64, n: usize) -> Result<u64, Fault> {
+    pub(crate) fn addr(&self, at: u64, n: usize) -> Result<u64, Fault> {
         let end = at.checked_add(n as u64).ok_or(Fault)?;
         if end > self.len {
             return Err(Fault);

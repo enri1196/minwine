@@ -70,6 +70,8 @@ scenarios! {
     abi_and_direction_flag => false,
     host_mapping_in_guest_hole_is_not_guest_storage => false,
     cached_file_reads_go_straight_to_guest_pages => false,
+    direct_copies => false,
+    direct_copies_see_no_protection_change => false,
 }
 
 #[test]
@@ -133,6 +135,137 @@ fn child() {
             mm::protect(BASE + PAGE, PAGE, Prot::R).unwrap();
             assert_eq!(m.read_fd_cached(f.as_fd(), BASE + PAGE, 16, 0), ReadInto::Fault);
             let _ = std::fs::remove_file(&path);
+        }
+        "direct_copies" => {
+            let (src, dst) = (BASE + 0x10_0000, BASE + 0x20_0000);
+            const N: u64 = 16;
+            let size = (N * PAGE) as usize;
+            mm::map_fixed_noreplace(src, N * PAGE, Prot::RW).unwrap();
+            mm::map_fixed_noreplace(dst, N * PAGE, Prot::RW).unwrap();
+            let data: Vec<u8> = (0..size).map(|i| ((i * 31) >> 3) as u8).collect();
+            m.write(src, &data).unwrap();
+            let bytes = |at: u64| {
+                let mut b = vec![0; size];
+                m.read(at, &mut b).unwrap();
+                b
+            };
+            let whole = [Run { dst, src, len: size }];
+            assert_eq!(m.copy_direct((src, N * PAGE), &whole), Some(Ok(())));
+            assert_eq!(bytes(dst), data);
+            // Unaligned rows in descending order, with gaps, as a bottom-up
+            // bitmap's; the source given exactly.
+            m.write(dst, &vec![0; size]).unwrap();
+            let rows: Vec<Run> =
+                (0..30u64).rev().map(|y| Run { dst: dst + 3 + y * 2000, src: src + 5 + y * 1500, len: 1201 }).collect();
+            assert_eq!(m.copy_direct((src + 5, 29 * 1500 + 1201), &rows), Some(Ok(())));
+            let mut want = vec![0u8; size];
+            for r in &rows {
+                let (d, s) = ((r.dst - dst) as usize, (r.src - src) as usize);
+                want[d..d + r.len].copy_from_slice(&data[s..s + r.len]);
+            }
+            assert_eq!(bytes(dst), want);
+            // Declined with nothing written: no bytes, too sparse, a run
+            // outside the source, an overlap, memory that is not owned.
+            let declined = |source, runs: &[Run]| {
+                let before = bytes(dst);
+                assert_eq!(m.copy_direct(source, runs), None, "{source:x?} {runs:x?}");
+                assert_eq!(bytes(dst), before);
+            };
+            let half = size / 2;
+            declined((src, N * PAGE), &[Run { dst, src, len: 0 }]);
+            declined((src, N * PAGE), &[Run { dst, src, len: PAGE as usize }]);
+            declined((src, 1 << 32), &whole);
+            declined((src, PAGE), &whole);
+            declined((src, N * PAGE), &[Run { dst: src + PAGE, src, len: half }]);
+            declined((src, N * PAGE), &[Run { dst: src + 1, src, len: half }]);
+            declined((dst + 2 * N * PAGE, N * PAGE), &[Run { dst, src: dst + 2 * N * PAGE, len: size }]);
+            declined((src, N * PAGE), &[Run { dst: dst + N * PAGE - 1, src, len: size }]);
+            declined((src, N * PAGE), &[Run { dst: u64::MAX - 1, src, len: size }]);
+            declined((u64::MAX, N * PAGE), &whole);
+            assert_eq!(m.copy_direct((src, 0), &[]), None);
+            // One unreadable page anywhere in the source: nothing written.
+            for bad in [0, 7, N - 1] {
+                mm::protect(src + bad * PAGE, PAGE, Prot::NONE).unwrap();
+                declined((src, N * PAGE), &whole);
+                mm::protect(src + bad * PAGE, PAGE, Prot::RW).unwrap();
+            }
+            assert!(!ACTIVE.with(|s| s.active.load(Ordering::Relaxed)));
+            // A read-only source is fine. A destination that faults part way
+            // stops the copy where separate writes would.
+            mm::protect(src, N * PAGE, Prot::R).unwrap();
+            m.write(dst, &vec![0; size]).unwrap();
+            mm::protect(dst + 9 * PAGE, PAGE, Prot::R).unwrap();
+            assert_eq!(m.copy_direct((src, N * PAGE), &whole), Some(Err(CopyError::Fault)));
+            let nine = 9 * PAGE as usize;
+            assert_eq!(bytes(dst)[..nine], data[..nine]);
+            assert!(bytes(dst)[nine..].iter().all(|&b| b == 0));
+            assert!(!ACTIVE.with(|s| s.active.load(Ordering::Relaxed)));
+            mm::protect(dst + 9 * PAGE, PAGE, Prot::RW).unwrap();
+            // Two views of one section: the addresses differ, the bytes are
+            // the same, so a view is never a source.
+            let section = mm::Backing::anonymous(2 * N * PAGE).unwrap();
+            let (v1, v2) = (BASE + 0x40_0000, BASE + 0x50_0000);
+            section.map_into_guest(v1, 2 * N * PAGE, Prot::RW, 0, true).unwrap();
+            section.map_into_guest(v2, 2 * N * PAGE, Prot::RW, 0, true).unwrap();
+            declined((v1, N * PAGE), &[Run { dst: v2 + PAGE, src: v1, len: size }]);
+            declined((v1, N * PAGE), &[Run { dst, src: v1, len: size }]);
+            // Private memory into a view cannot alias.
+            assert_eq!(m.copy_direct((src, N * PAGE), &[Run { dst: v1, src, len: size }]), Some(Ok(())));
+            assert_eq!(bytes(v2), data);
+            // A run longer than one instruction's piece.
+            let long = 2 * PIECE + 0x1801;
+            let (a, b) = (BASE + 0x100_0000, BASE + 0x200_0000);
+            mm::map_fixed_noreplace(a, 4 * PIECE as u64, Prot::RW).unwrap();
+            mm::map_fixed_noreplace(b, 4 * PIECE as u64, Prot::RW).unwrap();
+            let data: Vec<u8> = (0..long).map(|i| ((i * 7) >> 5) as u8).collect();
+            m.write(a + 1, &data).unwrap();
+            assert_eq!(m.copy_direct((a + 1, long as u64), &[Run { dst: b + 9, src: a + 1, len: long }]), Some(Ok(())));
+            let mut got = vec![0; long + 2];
+            m.read(b + 8, &mut got).unwrap();
+            assert_eq!((got[0], &got[1..=long], got[long + 1]), (0, &data[..], 0));
+        }
+        "direct_copies_see_no_protection_change" => {
+            // The guarantee under a race: while another thread takes away
+            // and gives back a page near the source's end, a copy is whole
+            // or not done; it never stops half way.
+            let (src, dst) = (BASE + 0x10_0000, BASE + 0x20_0000);
+            const N: u64 = 32;
+            let size = (N * PAGE) as usize;
+            mm::map_fixed_noreplace(src, N * PAGE, Prot::RW).unwrap();
+            mm::map_fixed_noreplace(dst, N * PAGE, Prot::RW).unwrap();
+            m.write(src, &vec![0xAB; size]).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            let job = std::thread::spawn(move || {
+                let last = src + (N - 1) * PAGE;
+                while !stopped.load(Ordering::Acquire) {
+                    mm::protect(last, PAGE, Prot::NONE).unwrap();
+                    mm::protect(last, PAGE, Prot::RW).unwrap();
+                    std::hint::spin_loop();
+                }
+            });
+            let (mut done, mut declined) = (0, 0);
+            let start = Instant::now();
+            while (done < 200 || declined < 200) && start.elapsed() < Duration::from_secs(10) {
+                m.write(dst, &vec![0; size]).unwrap();
+                let r = m.copy_direct((src, N * PAGE), &[Run { dst, src, len: size }]);
+                let mut b = vec![0; size];
+                m.read(dst, &mut b).unwrap();
+                match r {
+                    Some(Ok(())) => {
+                        done += 1;
+                        assert!(b.iter().all(|&b| b == 0xAB));
+                    }
+                    None => {
+                        declined += 1;
+                        assert!(b.iter().all(|&b| b == 0));
+                    }
+                    Some(Err(e)) => panic!("{e:?} after a write"),
+                }
+            }
+            stop.store(true, Ordering::Release);
+            job.join().unwrap();
+            assert!(done > 0 && declined > 0, "both seen: {done} {declined}");
         }
         "abi_and_direction_flag" => {
             let bytes = [0x5A; 8];
@@ -285,6 +418,23 @@ fn child() {
                 assert!(recovery(sig, code, addr, rip, dst, src, left).is_none());
             }
             std::thread::spawn(move || assert!(recovery(11, 1, BASE, pc, a.host, BASE, 8).is_none())).join().unwrap();
+            // A copy's descriptor does not cover the probe.
+            let probe = minwine_guest_probe as *const () as u64;
+            assert!(recovery(11, 1, BASE, probe, BASE, 0, 0).is_none());
+            drop(active);
+            // The probe (D1063): a page of its range, in RDI.
+            let active = ActiveGuard::enter(Active { guest: BASE, host: 0, len: 2 * PAGE, write: false }).unwrap();
+            assert!(recovery(11, 2, BASE + PAGE, probe, BASE + PAGE, 1, 0).is_some());
+            assert!(recovery(11, 1, BASE + 2 * PAGE, probe, BASE + 2 * PAGE, 1, 0).is_none());
+            assert!(recovery(11, 1, BASE, probe, BASE + PAGE, 1, 0).is_none());
+            assert!(recovery(11, 1, BASE, probe + 1, BASE, 1, 0).is_none());
+            drop(active);
+            // A direct copy: either operand is the guest's.
+            let both = Active { guest: BASE, host: BASE + PAGE, len: 8, write: true };
+            let active = ActiveGuard::enter(both).unwrap();
+            assert!(recovery(11, 1, BASE, pc, BASE, BASE + PAGE, 8).is_some());
+            assert!(recovery(11, 1, BASE + PAGE, pc, BASE, BASE + PAGE, 8).is_some());
+            assert!(recovery(11, 1, BASE + PAGE + 1, pc, BASE, BASE + PAGE, 8).is_none());
             drop(active);
             assert!(!ACTIVE.with(|s| s.active.load(Ordering::Relaxed)));
             m.write(BASE, &[1]).unwrap();

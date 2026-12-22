@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1022 entries: 1009 active, 13 superseded.
+1023 entries: 1010 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -753,7 +753,7 @@ is in `claude.md`, section "Decisions".
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747, D794, D798, D828, D832 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
 | D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | D863, D1012, D1015, D1027 | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
 | D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | D798 | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
-| D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | D821 | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
+| D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | D821, D1063 | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
 | D743 | M9 Task 46 step 4: comctl32's trackbar class, and gdiplus.dll absent (amends D440, D735) | active | M9 | D744 | — | [D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md](D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md) |
 | D744 | M9 Task 46: gdiplus.dll, the 35 functions SumatraPDF 3.6.1 reaches (amends D335, D735, D743) | active | M9 | D746 | — | [D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md](D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md) |
@@ -1047,5 +1047,6 @@ is in `claude.md`, section "Decisions".
 | D1060 | M11: the processors' layout read at the first query, in every process, child processes included (amends D777, D778) | active | M11 | — | — | [D1060-m11-the-processors-layout-read-at-the-first-query-in-every-process-child-processes-included-amends-d777-d778.md](D1060-m11-the-processors-layout-read-at-the-first-query-in-every-process-child-processes-included-amends-d777-d778.md) |
 | D1061 | M11: an unchanged CA bundle is imported once per prefix (amends D863) | active | M11 | — | — | [D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md](D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md) |
 | D1062 | M11: display devices read at the first use that needs them (amends D845, D846, D848, D856) | active | M11 | — | — | [D1062-m11-display-devices-read-at-the-first-use-that-needs-them-amends-d845-d846-d848-d856.md](D1062-m11-display-devices-read-at-the-first-use-that-needs-them-amends-d845-d846-d848-d856.md) |
+| D1063 | A blit between DIB sections copies once | active | M11 | — | — | [D1063-a-blit-between-dib-sections-copies-once.md](D1063-a-blit-between-dib-sections-copies-once.md) |
 
 <!-- index:end -->
