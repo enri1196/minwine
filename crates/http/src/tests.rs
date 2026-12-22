@@ -186,8 +186,11 @@ fn answer(g: &Got, w: &mut impl Write) {
     let path =
         path.rsplit_once("://").map_or(path.clone(), |(_, rest)| rest[rest.find('/').unwrap_or(0)..].to_string());
     let simple = |w: &mut dyn Write, status: &str, extra: &str, body: &[u8]| {
-        let _ = write!(w, "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}\r\n", body.len());
-        let _ = w.write_all(body);
+        // One write: `write!` on a socket sends each piece on its own, and a
+        // client could then see the headers before the body.
+        let mut out = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}\r\n", body.len()).into_bytes();
+        out.extend_from_slice(body);
+        let _ = w.write_all(&out);
     };
     match path.as_str() {
         "/plain" => simple(w, "200 OK", "Content-Type: text/plain\r\nX-Twice: a\r\nX-Twice: b\r\n", b"hello"),
