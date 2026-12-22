@@ -4905,7 +4905,7 @@ api-ms-win-crt-time-l1-1-0.dll	__daylight	core	M8	implemented	POST	post-M9	tier-
 api-ms-win-crt-time-l1-1-0.dll	__dstbias	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	__timezone	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	__tzname	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-time-l1-1-0.dll	_ctime32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-time-l1-1-0.dll	_ctime32	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_ctime32_s	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_ctime64	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_ctime64_s	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4940,7 +4940,7 @@ api-ms-win-crt-time-l1-1-0.dll	_strdate_s	core	M11	tested	POST	post-M9	tier-defa
 api-ms-win-crt-time-l1-1-0.dll	_strftime_l	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_strtime	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_strtime_s	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-time-l1-1-0.dll	_time32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-time-l1-1-0.dll	_time32	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_time64	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_timespec32_get	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-time-l1-1-0.dll	_timespec64_get	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21523,7 +21523,7 @@ ucrtbase.dll	_creat	core	M11	tested	POST	post-M9	tier-default-post-m9	post-track
 ucrtbase.dll	_create_locale	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_crt_at_quick_exit	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_crt_atexit	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_ctime32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_ctime32	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ctime32_s	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ctime64	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ctime64_s	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -23145,7 +23145,7 @@ ucrtbase.dll	_swab	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracke
 ucrtbase.dll	_tell	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_telli64	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_tempnam	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_time32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_time32	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_time64	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_timespec32_get	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_timespec64_get	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked

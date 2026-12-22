@@ -458,6 +458,10 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _putenv_s M11
 # (the user's request, 2026-12-15); D674 had left them later.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__initialize_onexit_table|_o__register_onexit_function M11
 
+# ------------------------------------------------------- M11 a target program CRT, 32-bit times
+# D1030: _time32 and _ctime32, so their later lines go.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _ctime32|_time32 M11
+
 # ------------------------------------------------------- M11 CRT OS-mode twins (K1, K2)
 # D887: the OS-mode twins of an existing plain function in classes K1
 # (aliases) and K2 (adapters over the plain core), less the wide ctype,
@@ -1632,7 +1636,6 @@ plan ucrtbase.dll __wcsncnt later
 plan ucrtbase.dll _assert later
 plan ucrtbase.dll _byteswap_uint64 later
 plan ucrtbase.dll _chmod later
-plan ucrtbase.dll _ctime32 later
 plan ucrtbase.dll _ctime64 later
 plan ucrtbase.dll _expand later
 plan ucrtbase.dll _filelengthi64 later
@@ -1727,7 +1730,6 @@ plan ucrtbase.dll _strtoumax_l later
 plan ucrtbase.dll _strupr later
 plan ucrtbase.dll _telli64 later
 plan ucrtbase.dll _tempnam later
-plan ucrtbase.dll _time32 later
 plan ucrtbase.dll _ui64tow_s later
 plan ucrtbase.dll _ultow_s later
 plan ucrtbase.dll _unlock_locales later
