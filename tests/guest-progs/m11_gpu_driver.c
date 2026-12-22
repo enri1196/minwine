@@ -626,7 +626,8 @@ static void nvapi_d3d12_rt(QueryInterface q) {
     fail_if(dev.last_first_ptr != (unsigned long long)&geoms[0] || dev.last_last_ptr != (unsigned long long)&geoms[79],
             "PrebuildInfoEx BLAS array heap pointers");
 
-    // PrebuildInfoEx error handling: bad version, extended geometry, extended flags, unsupported interface.
+    // PrebuildInfoEx error handling: bad version, extended geometry, extended flags,
+    // invalid stride/overflow, empty BLAS, and unsupported interface.
     p.version = 0x00020018;
     fail_if(prebuild_ex(&dev, &p) != -9, "PrebuildInfoEx bad version");
     p.version = 0x00010018;
@@ -637,6 +638,16 @@ static void nvapi_d3d12_rt(QueryInterface q) {
     bl_arr.flags = 0x40;
     fail_if(prebuild_ex(&dev, &p) != -104 || dev.calls != 4, "PrebuildInfoEx rejects extended build flags");
     bl_arr.flags = 0x01;
+    bl_arr.geom_stride = 48;
+    fail_if(prebuild_ex(&dev, &p) != -5 || dev.calls != 4, "PrebuildInfoEx rejects short stride");
+    bl_arr.geom_stride = sizeof(NvGeomDescEx);
+    NvAsInputsEx bl_overflow = {1, 0x01, 4, 1, sizeof(NvGeomDescEx), 0, 0xfffffffffffffff0ULL};
+    p.desc = &bl_overflow;
+    fail_if(prebuild_ex(&dev, &p) != -5 || dev.calls != 4, "PrebuildInfoEx rejects pointer table overflow");
+    NvAsInputsEx bl_empty = {1, 0x01, 0, 0, 0, 0, 0};
+    p.desc = &bl_empty;
+    fail_if(prebuild_ex(&dev, &p) != 0 || dev.calls != 5 || dev.last_inputs.num_descs != 0, "PrebuildInfoEx empty BLAS");
+    p.desc = &bl_arr;
     fail_if(prebuild_ex(&no_iface, &p) != -104 || no_iface.refs != 1, "PrebuildInfoEx missing ID3D12Device5");
 
     // BuildRaytracingAccelerationStructureEx: strided ARRAY + postbuild info.

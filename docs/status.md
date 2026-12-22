@@ -1259,7 +1259,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   AMD GPU Services 6.1 its adapters, memory and versions (ASIC, Overdrive
   and display functions answer `ADL_ERR_NOT_SUPPORTED`); `nvapi64.dll`'s
   `nvapi_QueryInterface` gives the driver version, the GPUs, their names,
-  PCI ids and memory. Each DLL is in `System32` only when its vendor's card
+  PCI ids, memory, and D3D12 raytracing caps and standard acceleration
+  structure prebuild/build pass-through to `ID3D12Device5` and
+  `ID3D12GraphicsCommandList4`. Each DLL is in `System32` only when its vendor's card
   is present. gdi32's `D3DKMTEnumAdapters`, `D3DKMTEnumAdapters2` and
   `D3DKMTQueryAdapterInfo` list the same cards in LUID order and answer ten
   query types (address, type, driver model and versions, PCI ids, segment

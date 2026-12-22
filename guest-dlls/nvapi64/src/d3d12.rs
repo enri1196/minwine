@@ -15,6 +15,8 @@
 //! NVAPI's public headers (`nvapi.h`, `nvapi_interface.h`, MIT) and
 //! Direct3D 12's headers (`d3d12.h`).
 
+use core::num::NonZeroU64;
+
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
@@ -32,10 +34,6 @@ pub const BUILD_RAYTRACING_AS_EX: u32 = 0xe24e_ad45;
 const CAPS_TYPE_THREAD_REORDERING: u32 = 0;
 const CAPS_TYPE_OPACITY_MICROMAP: u32 = 1;
 const CAPS_TYPE_DISPLACED_MICROMESH: u32 = 2;
-
-// `MAKE_NVAPI_VERSION(T, 1)` = `(1 << 16) | sizeof(T)` (nvapi.h).
-const PREBUILD_INFO_EX_PARAMS_VER1: u32 = 0x0001_0018;
-const BUILD_AS_EX_PARAMS_VER1: u32 = 0x0001_0020;
 
 // Standard Direct3D 12 raytracing constants (d3d12.h).
 const AS_TYPE_TOP_LEVEL: u32 = 0;
@@ -56,6 +54,11 @@ const IID_ID3D12_GRAPHICS_COMMAND_LIST4: [u8; 16] =
     [0x8e, 0x31, 0x54, 0x87, 0xa9, 0xd3, 0x41, 0x45, 0x98, 0xcf, 0x64, 0x5b, 0x50, 0xdc, 0x48, 0x74];
 
 const STACK_PTRS: usize = 64;
+
+/// `MAKE_NVAPI_VERSION(T, ver)` (nvapi_lite_common.h).
+const fn nvapi_version<T>(ver: u32) -> u32 {
+    (ver << 16) | (size_of::<T>() as u32)
+}
 
 /// `IUnknownVtbl` (d3d12.h).
 #[repr(C)]
@@ -79,6 +82,13 @@ struct ID3D12Device5Vtbl {
 struct ID3D12GraphicsCommandList4Vtbl {
     _head: [u64; 72],
     build_rt_as: u64,
+}
+
+/// Leading field of `NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX` (nvapi.h) and
+/// `D3D12_RAYTRACING_GEOMETRY_DESC` (d3d12.h).
+#[repr(C)]
+struct GeometryHeader {
+    geom_type: u32,
 }
 
 /// `NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_EX` (nvapi.h).
@@ -142,26 +152,110 @@ struct D3D12BuildDesc {
     scratch: u64,
 }
 
-/// `IUnknown::QueryInterface(obj, iid)`.
-fn query_interface(obj: u64, iid: &[u8; 16]) -> Option<u64> {
-    let vt = ptr::vtbl::<IUnknownVtbl>(obj);
-    if vt.addr() == 0 {
-        return None;
+const PREBUILD_INFO_EX_PARAMS_VER1: u32 = nvapi_version::<NvPrebuildInfoExParams>(1);
+const BUILD_AS_EX_PARAMS_VER1: u32 = nvapi_version::<NvBuildAsExParams>(1);
+
+// Struct sizes and version words given by nvapi.h and d3d12.h.
+const _: () = assert!(size_of::<NvBuildInputsEx>() == 32);
+const _: () = assert!(size_of::<NvPrebuildInfoExParams>() == 24);
+const _: () = assert!(size_of::<NvBuildDescEx>() == 56);
+const _: () = assert!(size_of::<NvBuildAsExParams>() == 32);
+const _: () = assert!(size_of::<D3D12BuildInputs>() == 24);
+const _: () = assert!(size_of::<D3D12BuildDesc>() == 48);
+const _: () = assert!(PREBUILD_INFO_EX_PARAMS_VER1 == 0x0001_0018);
+const _: () = assert!(BUILD_AS_EX_PARAMS_VER1 == 0x0001_0020);
+
+/// Owned COM interface reference released on drop.
+struct ComPtr(NonZeroU64);
+
+impl ComPtr {
+    fn query(obj: u64, iid: &[u8; 16]) -> Option<Self> {
+        let vt = ptr::vtbl::<IUnknownVtbl>(obj);
+        if vt.addr() == 0 {
+            return None;
+        }
+        let qi = field!(vt, IUnknownVtbl.query_interface).read();
+        let mut guid = *iid;
+        let mut out = 0u64;
+        let hr = ptr::call3(qi, obj, ptr::addr_of(&mut guid), ptr::addr_of(&mut out)) as i32;
+        if hr < 0 {
+            return None;
+        }
+        NonZeroU64::new(out).map(Self)
     }
-    let qi = field!(vt, IUnknownVtbl.query_interface).read();
-    let mut guid = *iid;
-    let mut out = 0u64;
-    let hr = ptr::call3(qi, obj, ptr::addr_of(&mut guid), ptr::addr_of(&mut out)) as i32;
-    (hr >= 0 && out != 0).then_some(out)
+
+    fn raw(&self) -> u64 {
+        self.0.get()
+    }
 }
 
-/// `IUnknown::Release(obj)`.
-fn release(obj: u64) {
-    let vt = ptr::vtbl::<IUnknownVtbl>(obj);
-    if vt.addr() != 0 {
-        let rel = field!(vt, IUnknownVtbl.release).read();
-        ptr::call1(rel, obj);
+impl Drop for ComPtr {
+    fn drop(&mut self) {
+        let vt = ptr::vtbl::<IUnknownVtbl>(self.0.get());
+        if vt.addr() != 0 {
+            ptr::call1(field!(vt, IUnknownVtbl.release).read(), self.0.get());
+        }
     }
+}
+
+fn check_geometry_type(addr: u64) -> Result<(), NvStatus> {
+    let geom_type = field!(GuestPtr::<GeometryHeader>::new(addr), GeometryHeader.geom_type).read();
+    if geom_type > GEOM_TYPE_AABBS { Err(NVAPI_NOT_SUPPORTED) } else { Ok(()) }
+}
+
+fn validate_geometry_ptrs(descs: u64, count: u32) -> Result<(), NvStatus> {
+    let bytes = u64::from(count).checked_mul(8).ok_or(NVAPI_INVALID_ARGUMENT)?;
+    descs.checked_add(bytes).ok_or(NVAPI_INVALID_ARGUMENT)?;
+    let table = GuestPtr::<u64>::new(descs);
+    for i in 0..count as usize {
+        let elem = table.add(i).read();
+        if elem == 0 {
+            return Err(NVAPI_INVALID_ARGUMENT);
+        }
+        check_geometry_type(elem)?;
+    }
+    Ok(())
+}
+
+fn validate_geometry_array(descs: u64, count: u32, stride: u32) -> Result<(), NvStatus> {
+    if stride < D3D12_GEOMETRY_DESC_SIZE {
+        return Err(NVAPI_INVALID_ARGUMENT);
+    }
+    let stride = u64::from(stride);
+    let last_offset = u64::from(count - 1).checked_mul(stride).ok_or(NVAPI_INVALID_ARGUMENT)?;
+    descs
+        .checked_add(last_offset)
+        .and_then(|end| end.checked_add(u64::from(D3D12_GEOMETRY_DESC_SIZE)))
+        .ok_or(NVAPI_INVALID_ARGUMENT)?;
+    for i in 0..u64::from(count) {
+        check_geometry_type(descs + i * stride)?;
+    }
+    Ok(())
+}
+
+/// Build an `ARRAY_OF_POINTERS` table pointing at each strided element of
+/// `descs` and pass its guest address to `f`.
+fn with_strided_ptrs(descs: u64, count: u32, stride: u32, f: impl FnOnce(u64) -> NvStatus) -> NvStatus {
+    let stride = u64::from(stride);
+    let n = count as usize;
+    if n <= STACK_PTRS {
+        let mut ptrs = [0u64; STACK_PTRS];
+        for (i, slot) in ptrs[..n].iter_mut().enumerate() {
+            *slot = descs + (i as u64) * stride;
+        }
+        return f(ptr::addr_of(&mut ptrs));
+    }
+    let Some(bytes) = u64::from(count).checked_mul(8) else {
+        return NVAPI_INVALID_ARGUMENT;
+    };
+    let Some(buf) = imports::HeapBlock::new(bytes) else {
+        return NVAPI_ERROR;
+    };
+    let dst = GuestPtr::<u64>::new(buf.addr());
+    for i in 0..n {
+        dst.add(i).write(descs + (i as u64) * stride);
+    }
+    f(buf.addr())
 }
 
 /// Translate `NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_EX`
@@ -183,92 +277,38 @@ fn with_d3d12_inputs(ex: GuestPtr<NvBuildInputsEx>, f: impl FnOnce(D3D12BuildInp
     if flags & !STANDARD_BUILD_FLAGS != 0 {
         return NVAPI_NOT_SUPPORTED;
     }
-
-    match as_type {
-        AS_TYPE_TOP_LEVEL => {
-            if descs_layout > LAYOUT_ARRAY_OF_POINTERS {
-                return NVAPI_INVALID_ARGUMENT;
-            }
-            f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout, descs })
-        }
-        AS_TYPE_BOTTOM_LEVEL => {
-            if num_descs == 0 {
-                if descs_layout > LAYOUT_ARRAY_OF_POINTERS {
-                    return NVAPI_INVALID_ARGUMENT;
-                }
-                return f(D3D12BuildInputs { as_type, flags, num_descs: 0, descs_layout, descs: 0 });
-            }
-            if descs == 0 {
-                return NVAPI_INVALID_ARGUMENT;
-            }
-            match descs_layout {
-                LAYOUT_ARRAY_OF_POINTERS => {
-                    let table = GuestPtr::<u64>::new(descs);
-                    for i in 0..num_descs as usize {
-                        let elem = table.add(i).read();
-                        if elem == 0 {
-                            return NVAPI_INVALID_ARGUMENT;
-                        }
-                        if ptr::read_u32(elem) > GEOM_TYPE_AABBS {
-                            return NVAPI_NOT_SUPPORTED;
-                        }
-                    }
-                    f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout, descs })
-                }
-                LAYOUT_ARRAY => {
-                    if geom_stride < D3D12_GEOMETRY_DESC_SIZE {
-                        return NVAPI_INVALID_ARGUMENT;
-                    }
-                    let stride = u64::from(geom_stride);
-                    for i in 0..u64::from(num_descs) {
-                        let Some(elem) = i.checked_mul(stride).and_then(|o| descs.checked_add(o)) else {
-                            return NVAPI_INVALID_ARGUMENT;
-                        };
-                        if ptr::read_u32(elem) > GEOM_TYPE_AABBS {
-                            return NVAPI_NOT_SUPPORTED;
-                        }
-                    }
-                    if geom_stride == D3D12_GEOMETRY_DESC_SIZE {
-                        return f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout: LAYOUT_ARRAY, descs });
-                    }
-                    let count = num_descs as usize;
-                    if count <= STACK_PTRS {
-                        let mut ptrs = [0u64; STACK_PTRS];
-                        for (i, slot) in ptrs[..count].iter_mut().enumerate() {
-                            *slot = descs + (i as u64) * stride;
-                        }
-                        f(D3D12BuildInputs {
-                            as_type,
-                            flags,
-                            num_descs,
-                            descs_layout: LAYOUT_ARRAY_OF_POINTERS,
-                            descs: ptr::addr_of(&mut ptrs),
-                        })
-                    } else {
-                        let Some(bytes) = u64::from(num_descs).checked_mul(8) else {
-                            return NVAPI_INVALID_ARGUMENT;
-                        };
-                        let Some(buf) = imports::HeapBlock::new(bytes) else {
-                            return NVAPI_ERROR;
-                        };
-                        let dst = GuestPtr::<u64>::new(buf.addr());
-                        for i in 0..count {
-                            dst.add(i).write(descs + (i as u64) * stride);
-                        }
-                        f(D3D12BuildInputs {
-                            as_type,
-                            flags,
-                            num_descs,
-                            descs_layout: LAYOUT_ARRAY_OF_POINTERS,
-                            descs: buf.addr(),
-                        })
-                    }
-                }
-                _ => NVAPI_INVALID_ARGUMENT,
-            }
-        }
-        _ => NVAPI_NOT_SUPPORTED,
+    if descs_layout > LAYOUT_ARRAY_OF_POINTERS {
+        return NVAPI_INVALID_ARGUMENT;
     }
+    if as_type == AS_TYPE_TOP_LEVEL {
+        return f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout, descs });
+    }
+    if as_type != AS_TYPE_BOTTOM_LEVEL {
+        return NVAPI_NOT_SUPPORTED;
+    }
+    if num_descs == 0 {
+        return f(D3D12BuildInputs { as_type, flags, num_descs: 0, descs_layout, descs: 0 });
+    }
+    if descs == 0 {
+        return NVAPI_INVALID_ARGUMENT;
+    }
+
+    if descs_layout == LAYOUT_ARRAY_OF_POINTERS {
+        if let Err(status) = validate_geometry_ptrs(descs, num_descs) {
+            return status;
+        }
+        return f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout, descs });
+    }
+
+    if let Err(status) = validate_geometry_array(descs, num_descs, geom_stride) {
+        return status;
+    }
+    if geom_stride == D3D12_GEOMETRY_DESC_SIZE {
+        return f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout: LAYOUT_ARRAY, descs });
+    }
+    with_strided_ptrs(descs, num_descs, geom_stride, |ptrs| {
+        f(D3D12BuildInputs { as_type, flags, num_descs, descs_layout: LAYOUT_ARRAY_OF_POINTERS, descs: ptrs })
+    })
 }
 
 /// `NvAPI_Status NvAPI_D3D12_GetRaytracingCaps(ID3D12Device *pDevice,
@@ -307,12 +347,12 @@ pub extern "system" fn get_raytracing_as_prebuild_info_ex(device: u64, params: u
         return NVAPI_INVALID_ARGUMENT;
     }
     with_d3d12_inputs(GuestPtr::new(desc), |mut inputs| {
-        let Some(dev5) = query_interface(device, &IID_ID3D12_DEVICE5) else {
+        let Some(dev5) = ComPtr::query(device, &IID_ID3D12_DEVICE5) else {
             return NVAPI_NOT_SUPPORTED;
         };
-        let prebuild = field!(ptr::vtbl::<ID3D12Device5Vtbl>(dev5), ID3D12Device5Vtbl.get_rt_as_prebuild_info).read();
-        ptr::call3(prebuild, dev5, ptr::addr_of(&mut inputs), info);
-        release(dev5);
+        let prebuild =
+            field!(ptr::vtbl::<ID3D12Device5Vtbl>(dev5.raw()), ID3D12Device5Vtbl.get_rt_as_prebuild_info).read();
+        ptr::call3(prebuild, dev5.raw(), ptr::addr_of(&mut inputs), info);
         NVAPI_OK
     })
 }
@@ -339,14 +379,14 @@ pub extern "system" fn build_raytracing_as_ex(cmd_list: u64, params: u64) -> NvS
     let source = field!(desc, NvBuildDescEx.source).read();
     let scratch = field!(desc, NvBuildDescEx.scratch).read();
     with_d3d12_inputs(field!(desc, NvBuildDescEx.inputs), |inputs| {
-        let Some(cl4) = query_interface(cmd_list, &IID_ID3D12_GRAPHICS_COMMAND_LIST4) else {
+        let Some(cl4) = ComPtr::query(cmd_list, &IID_ID3D12_GRAPHICS_COMMAND_LIST4) else {
             return NVAPI_NOT_SUPPORTED;
         };
         let mut d3d_desc = D3D12BuildDesc { dest, inputs, source, scratch };
         let build =
-            field!(ptr::vtbl::<ID3D12GraphicsCommandList4Vtbl>(cl4), ID3D12GraphicsCommandList4Vtbl.build_rt_as).read();
-        ptr::call4(build, cl4, ptr::addr_of(&mut d3d_desc), u64::from(num_postbuild), postbuild);
-        release(cl4);
+            field!(ptr::vtbl::<ID3D12GraphicsCommandList4Vtbl>(cl4.raw()), ID3D12GraphicsCommandList4Vtbl.build_rt_as)
+                .read();
+        ptr::call4(build, cl4.raw(), ptr::addr_of(&mut d3d_desc), u64::from(num_postbuild), postbuild);
         NVAPI_OK
     })
 }
