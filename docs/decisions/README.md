@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1024 entries: 1011 active, 13 superseded.
+1025 entries: 1012 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1049,5 +1049,6 @@ is in `claude.md`, section "Decisions".
 | D1062 | M11: display devices read at the first use that needs them (amends D845, D846, D848, D856) | active | M11 | — | — | [D1062-m11-display-devices-read-at-the-first-use-that-needs-them-amends-d845-d846-d848-d856.md](D1062-m11-display-devices-read-at-the-first-use-that-needs-them-amends-d845-d846-d848-d856.md) |
 | D1063 | A blit between DIB sections copies once | active | M11 | — | — | [D1063-a-blit-between-dib-sections-copies-once.md](D1063-a-blit-between-dib-sections-copies-once.md) |
 | D1064 | minwine's own DLLs are mapped from their files | active | M11 | — | — | [D1064-minwines-own-dlls-are-mapped-from-their-files.md](D1064-minwines-own-dlls-are-mapped-from-their-files.md) |
+| D1065 | A module's export names lie in one text | active | M11 | — | — | [D1065-a-modules-export-names-lie-in-one-text.md](D1065-a-modules-export-names-lie-in-one-text.md) |
 
 <!-- index:end -->

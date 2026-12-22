@@ -776,9 +776,9 @@ impl Modules {
         self.table.insert(Module::from_image(key, base, &mapped, image)?)?;
         let target_base = self.load_dll_inner(env, &target_req, key, search, depth + 1, false, added)?;
         let target_exports = self.table.get(&target_key).map(|m| m.exports.clone()).unwrap_or_default();
-        let named: std::collections::BTreeMap<u16, &String> = exports.names.iter().map(|(n, &i)| (i, n)).collect();
+        let named: std::collections::BTreeMap<u16, &str> = exports.names().map(|(n, i)| (i, n)).collect();
         let mut sites = Vec::new();
-        for (index, target) in exports.functions.iter().enumerate() {
+        for (index, target) in exports.targets().enumerate() {
             let Some(target) = target else { continue };
             let pe::ExportTarget::Rva(rva) = target else {
                 return Err(RunError::Status {
@@ -786,9 +786,9 @@ impl Modules {
                     status: NtStatus::INVALID_IMAGE_FORMAT,
                 });
             };
-            let name = named.get(&(index as u16)).map(|n| n.as_str());
+            let name = named.get(&(index as u16)).copied();
             let to = match name.and_then(|n| target_exports.by_name(n)) {
-                Some(pe::ExportTarget::Rva(r)) => target_base + *r as u64,
+                Some(pe::ExportTarget::Rva(r)) => target_base + r as u64,
                 _ => {
                     let what = match name {
                         Some(n) => format!("{key}!{n}"),
@@ -798,7 +798,7 @@ impl Modules {
                     env.vm(|vm| pool.get(vm, what)).map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
                 }
             };
-            sites.push((*rva, to));
+            sites.push((rva, to));
         }
         let sites = export_jump_sites(image, sites).map_err(|why| RunError::Status {
             what: format!("{path}: {why} (D790, D837)"),

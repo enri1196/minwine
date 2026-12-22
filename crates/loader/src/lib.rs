@@ -240,20 +240,20 @@ impl ModuleTable {
         dll: &str,
         symbol: &Symbol,
     ) -> Result<(&'a str, u64), LoadError> {
-        let mut current = symbol;
+        let mut current = std::borrow::Cow::Borrowed(symbol);
         for _ in 0..=MAX_FORWARDER_DEPTH {
             let target = module
                 .exports
-                .get(current)
-                .ok_or_else(|| LoadError::ExportNotFound { dll: module.name.clone(), symbol: current.clone() })?;
+                .get(&current)
+                .ok_or_else(|| LoadError::ExportNotFound { dll: module.name.clone(), symbol: (*current).clone() })?;
             match target {
-                ExportTarget::Rva(rva) => return Ok((&module.name, module.base.wrapping_add(*rva as u64))),
+                ExportTarget::Rva(rva) => return Ok((&module.name, module.base.wrapping_add(rva as u64))),
                 // The forwarding module is the importer for API set
                 // exceptions (kernel32 forwarding to an API set reaches
                 // kernelbase, not itself).
                 ExportTarget::Forward(f) => {
                     module = self.find_dll(&module.name, &forwarder_module(&f.dll))?;
-                    current = &f.symbol;
+                    current = std::borrow::Cow::Owned(f.symbol);
                 }
             }
         }

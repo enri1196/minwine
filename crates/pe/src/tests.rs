@@ -347,17 +347,17 @@ fn parses_exports_by_name_ordinal_and_forwarder() {
     let e = exports(&m, &img).unwrap().unwrap();
     assert_eq!(e.dll_name, "test.dll");
     assert_eq!(e.ordinal_base, 10);
-    assert_eq!(e.by_name("Alpha"), Some(&ExportTarget::Rva(0x1000)));
-    assert_eq!(e.by_ordinal(10), Some(&ExportTarget::Rva(0x1000)));
+    assert_eq!(e.by_name("Alpha"), Some(ExportTarget::Rva(0x1000)));
+    assert_eq!(e.by_ordinal(10), Some(ExportTarget::Rva(0x1000)));
     assert_eq!(e.by_ordinal(11), None, "unused slot");
-    assert_eq!(e.by_ordinal(12), Some(&ExportTarget::Rva(0x1008)), "ordinal-only export");
-    assert_eq!(e.by_name("Data"), Some(&ExportTarget::Rva(0x2000)));
+    assert_eq!(e.by_ordinal(12), Some(ExportTarget::Rva(0x1008)), "ordinal-only export");
+    assert_eq!(e.by_name("Data"), Some(ExportTarget::Rva(0x2000)));
     let fwd = |dll: &str, symbol| Some(ExportTarget::Forward(Forwarder { dll: dll.into(), symbol }));
-    assert_eq!(e.by_name("Fwd").cloned(), fwd("other", Symbol::Name("Target".into())));
-    assert_eq!(e.by_name("FwdOrd").cloned(), fwd("other", Symbol::Ordinal(7)));
+    assert_eq!(e.by_name("Fwd"), fwd("other", Symbol::Name("Target".into())));
+    assert_eq!(e.by_name("FwdOrd"), fwd("other", Symbol::Ordinal(7)));
     assert_eq!(e.by_ordinal(9), None);
     assert_eq!(e.by_ordinal(16), None);
-    assert_eq!(e.names.len(), 4);
+    assert_eq!(e.names().len(), 4);
 }
 
 #[test]
@@ -396,8 +396,8 @@ fn export_names_that_are_no_names_are_left_out() {
         let (img, mut m) = export_image();
         f(&mut m);
         let e = exports(&m, &img).unwrap().unwrap();
-        assert_eq!(e.by_ordinal(10), Some(&ExportTarget::Rva(0x1000)), "Alpha's export, by ordinal");
-        e.names.into_iter().collect::<Vec<_>>()
+        assert_eq!(e.by_ordinal(10), Some(ExportTarget::Rva(0x1000)), "Alpha's export, by ordinal");
+        e.names().map(|(n, i)| (n.to_string(), i)).collect::<Vec<_>>()
     };
     let rest = || vec![("Data".to_string(), 5), ("Fwd".to_string(), 3), ("FwdOrd".to_string(), 4)];
     assert_eq!(names(&|m| m[0x2240] = 0), rest(), "zeroed, as PsPcSdkAppMgr.exe's packer leaves 13 of its names");
@@ -411,6 +411,18 @@ fn export_names_that_are_no_names_are_left_out() {
     // `Data` again for index 3: the first entry, index 5, stays.
     let dup = names(&|m| put32(m, 0x2168, 0x2250));
     assert_eq!(dup, vec![("Alpha".to_string(), 0), ("Data".to_string(), 5), ("FwdOrd".to_string(), 4)]);
+    // Out of order (D1065): still found, and the first `Data` still stays.
+    let swap = names(&|m| {
+        put32(m, 0x2160, 0x2270);
+        put32(m, 0x216C, 0x2240);
+    });
+    let (alpha, data, fwd, fwd_ord) = ("Alpha", "Data", "Fwd", "FwdOrd");
+    assert_eq!(swap, [(alpha, 4), (data, 5), (fwd, 3), (fwd_ord, 0)].map(|(n, i)| (n.to_string(), i)));
+    let dup = names(&|m| {
+        put32(m, 0x2160, 0x2270);
+        put32(m, 0x216C, 0x2250);
+    });
+    assert_eq!(dup, [(data, 5), (fwd, 3), (fwd_ord, 0)].map(|(n, i)| (n.to_string(), i)));
     // The directory's own Name is not the loader's business either.
     let (img, mut m) = export_image();
     m[0x2280] = 0;

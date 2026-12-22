@@ -80,9 +80,22 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     let mut mapped = pe::map(data, &image);
-    let _ = pe::exports(&mapped, &image);
-    let _ = pe::imports(&mapped, &image);
-    let _ = pe::tls(&mapped, &image, image.preferred_base);
+    let exports = pe::exports(&mapped, &image);
+    if let Ok(Some(e)) = &exports {
+        assert!(e.names().is_sorted_by(|a, b| a.0 < b.0));
+        assert!(e.names().all(|(n, i)| e.by_name(n) == e.targets().nth(i.into()).flatten()));
+    }
+    let imports = pe::imports(&mapped, &image);
+    let tls = pe::tls(&mapped, &image, image.preferred_base);
+    // The same directories read from the file (D1064).
+    let read = |at: usize, buf: &mut [u8]| {
+        buf.copy_from_slice(&data[at..at + buf.len()]);
+        true
+    };
+    let file = pe::FileBytes::new(&image, data.len(), read);
+    assert_eq!(pe::exports(&file, &image), exports);
+    assert_eq!(pe::imports(&file, &image), imports);
+    assert_eq!(pe::tls(&file, &image, image.preferred_base), tls);
     // Move the image by a 64 KiB multiple derived from the input, so both
     // directions and large deltas get exercised.
     let base = image.preferred_base.wrapping_add((data.len() as u64) << 32) & !0xFFFF;

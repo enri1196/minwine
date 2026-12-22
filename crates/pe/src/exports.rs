@@ -5,10 +5,8 @@
 //! address that points back inside the export directory is a forwarder
 //! string, `dll.Name` or `dll.#ordinal`.
 
-use std::collections::BTreeMap;
-
-use crate::bytes::{name_at, u16_at, u32_at};
-use crate::{Image, ImageBytes, PeError, Symbol};
+use crate::bytes::{append_name, name_at, u16_at, u32_at};
+use crate::{Image, ImageBytes, MAX_NAME_LEN, PeError, Symbol};
 
 /// `IMAGE_EXPORT_DIRECTORY`.
 const DIR_SIZE: u32 = 40;
@@ -33,18 +31,64 @@ pub struct Forwarder {
     pub symbol: Symbol,
 }
 
-/// The parsed export directory of one module.
+/// The parsed export directory of one module. The names and the forwarder
+/// strings lie in one text (D1065): a system DLL has thousands of them, and a
+/// process asks for a few hundred.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Exports {
     /// The `Name` field: the DLL's own idea of its file name (may be empty).
     pub dll_name: String,
-    /// Ordinal of `functions[0]`.
+    /// The first entry's ordinal.
     pub ordinal_base: u16,
-    /// The address table, indexed by `ordinal - ordinal_base`. Unused slots
-    /// (address 0) are `None`.
-    pub functions: Vec<Option<ExportTarget>>,
-    /// Exported name -> index into `functions`.
-    pub names: BTreeMap<String, u16>,
+    /// The address table, indexed by `ordinal - ordinal_base`.
+    slots: Vec<Slot>,
+    /// Sorted by name, each name once.
+    names: Vec<Name>,
+    text: Vec<u8>,
+}
+
+/// An entry of the address table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    /// Address 0.
+    Unused,
+    Rva(u32),
+    /// A valid forwarder string.
+    Forward(Text),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Name {
+    text: Text,
+    /// Its entry in the address table.
+    index: u16,
+}
+
+/// A string in `Exports::text`. Both numbers fit: there are at most 65536
+/// names and as many forwarders, of at most [`MAX_NAME_LEN`] bytes each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Text {
+    at: u32,
+    len: u16,
+}
+
+const _: () = assert!(MAX_NAME_LEN <= u16::MAX as usize);
+const _: () = assert!(2 * MAX_ENTRIES as u64 * MAX_NAME_LEN as u64 <= u32::MAX as u64);
+
+impl Text {
+    fn of(self, text: &[u8]) -> &[u8] {
+        &text[self.at as usize..][..self.len as usize]
+    }
+
+    /// What was appended to `text` since it was `from` long.
+    fn since(from: usize, text: &[u8]) -> Text {
+        Text { at: from as u32, len: (text.len() - from) as u16 }
+    }
+}
+
+/// A string of the text: `append_name` took only ASCII, and `push` a `str`.
+fn str_of(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).unwrap_or_default()
 }
 
 impl Exports {
@@ -54,44 +98,96 @@ impl Exports {
     }
 
     /// Append an export at the next ordinal (named or not) and return the
-    /// ordinal. Panics past 65535 ordinals; meant for tests and mocks.
+    /// ordinal. A name already there leads to the new export. Panics past
+    /// 65535 ordinals; meant for tests, mocks and synthesized modules.
     pub fn push(&mut self, name: Option<&str>, target: ExportTarget) -> u16 {
-        let index = u16::try_from(self.functions.len()).expect("too many exports");
-        self.functions.push(Some(target));
+        let index = u16::try_from(self.slots.len()).expect("too many exports");
+        let slot = match target {
+            ExportTarget::Rva(rva) => Slot::Rva(rva),
+            ExportTarget::Forward(f) => Slot::Forward(self.append(&match f.symbol {
+                Symbol::Name(n) => format!("{}.{n}", f.dll),
+                Symbol::Ordinal(o) => format!("{}.#{o}", f.dll),
+            })),
+        };
+        self.slots.push(slot);
         if let Some(n) = name {
-            self.names.insert(n.to_string(), index);
+            match self.find(n.as_bytes()) {
+                Ok(i) => self.names[i].index = index,
+                Err(i) => {
+                    let text = self.append(n);
+                    self.names.insert(i, Name { text, index });
+                }
+            }
         }
         self.ordinal_base.checked_add(index).expect("ordinal overflow")
     }
 
-    pub fn by_ordinal(&self, ordinal: u16) -> Option<&ExportTarget> {
+    fn append(&mut self, s: &str) -> Text {
+        assert!(s.len() <= MAX_NAME_LEN, "name too long");
+        let from = self.text.len();
+        self.text.extend_from_slice(s.as_bytes());
+        Text::since(from, &self.text)
+    }
+
+    fn find(&self, name: &[u8]) -> Result<usize, usize> {
+        self.names.binary_search_by(|n| n.text.of(&self.text).cmp(name))
+    }
+
+    fn target(&self, slot: Slot) -> Option<ExportTarget> {
+        match slot {
+            Slot::Unused => None,
+            Slot::Rva(rva) => Some(ExportTarget::Rva(rva)),
+            Slot::Forward(t) => parse_forwarder(str_of(t.of(&self.text))).map(ExportTarget::Forward),
+        }
+    }
+
+    pub fn by_ordinal(&self, ordinal: u16) -> Option<ExportTarget> {
         let index = ordinal.checked_sub(self.ordinal_base)?;
-        self.functions.get(index as usize)?.as_ref()
+        self.target(*self.slots.get(index as usize)?)
     }
 
     /// Exact, case-sensitive lookup, as `GetProcAddress` does.
-    pub fn by_name(&self, name: &str) -> Option<&ExportTarget> {
-        self.functions.get(*self.names.get(name)? as usize)?.as_ref()
+    pub fn by_name(&self, name: &str) -> Option<ExportTarget> {
+        let i = self.find(name.as_bytes()).ok()?;
+        self.target(*self.slots.get(self.names[i].index as usize)?)
     }
 
-    pub fn get(&self, symbol: &Symbol) -> Option<&ExportTarget> {
+    pub fn get(&self, symbol: &Symbol) -> Option<ExportTarget> {
         match symbol {
             Symbol::Name(n) => self.by_name(n),
             Symbol::Ordinal(o) => self.by_ordinal(*o),
         }
     }
+
+    /// The address table; an unused entry (address 0) is `None`.
+    pub fn targets(&self) -> impl Iterator<Item = Option<ExportTarget>> {
+        self.slots.iter().map(|&s| self.target(s))
+    }
+
+    /// The names in ascending order, with their entries in the address table.
+    pub fn names(&self) -> impl ExactSizeIterator<Item = (&str, u16)> {
+        self.names.iter().map(|n| (str_of(n.text.of(&self.text)), n.index))
+    }
 }
 
-fn parse_forwarder(s: &str) -> Option<Forwarder> {
+/// A forwarder string's module, symbol, and the ordinal if the symbol is
+/// one (`#12`).
+fn split_forwarder(s: &str) -> Option<(&str, &str, Option<u16>)> {
     let (dll, sym) = s.rsplit_once('.')?;
     if dll.is_empty() || sym.is_empty() {
         return None;
     }
-    let symbol = match sym.strip_prefix('#') {
-        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Symbol::Ordinal(n.parse().ok()?),
+    let ordinal = match sym.strip_prefix('#') {
+        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse().ok()?),
         Some(_) => return None,
-        None => Symbol::Name(sym.to_string()),
+        None => None,
     };
+    Some((dll, sym, ordinal))
+}
+
+fn parse_forwarder(s: &str) -> Option<Forwarder> {
+    let (dll, sym, ordinal) = split_forwarder(s)?;
+    let symbol = ordinal.map_or_else(|| Symbol::Name(sym.to_string()), Symbol::Ordinal);
     Some(Forwarder { dll: dll.to_string(), symbol })
 }
 
@@ -121,18 +217,26 @@ pub fn exports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Opt
     // Not read by Windows' loader either: no name when it is no name (D969).
     let dll_name = if name_rva == 0 { String::new() } else { name_at(mapped, name_rva).unwrap_or_default() };
     let in_dir = |rva: u32| rva >= dir.rva && (rva as u64) < dir.rva as u64 + dir.size as u64;
-    let mut functions = Vec::with_capacity(n_funcs as usize);
+    // Room for what a system DLL holds; a table of garbage grows it.
+    let mut text = Vec::with_capacity((dir.size as usize).min(mapped.size()));
+    let mut slots = Vec::with_capacity(n_funcs as usize);
     for i in 0..n_funcs {
         let ordinal = (base + i) as u16;
         let rva = u32_at(mapped, funcs_rva + 4 * i).ok_or(bad("truncated"))?;
-        functions.push(match rva {
-            0 => None,
+        slots.push(match rva {
+            0 => Slot::Unused,
             rva if in_dir(rva) => {
-                let s = name_at(mapped, rva)?;
-                Some(ExportTarget::Forward(parse_forwarder(&s).ok_or(PeError::BadForwarder { ordinal })?))
+                let from = text.len();
+                append_name(mapped, rva, &mut text)?;
+                // Split when it is asked for; what no split gives is refused
+                // here.
+                if split_forwarder(str_of(&text[from..])).is_none() {
+                    return Err(PeError::BadForwarder { ordinal });
+                }
+                Slot::Forward(Text::since(from, &text))
             }
             rva if rva as usize >= mapped.size() => return Err(PeError::ExportOutOfImage { ordinal }),
-            rva => Some(ExportTarget::Rva(rva)),
+            rva => Slot::Rva(rva),
         });
     }
 
@@ -141,18 +245,28 @@ pub fn exports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Opt
     // name (empty, unterminated, too long or not printable ASCII: a packer
     // zeroed it) cannot be asked for here, so it is left out, and a
     // repeated name keeps its first entry.
-    let mut names = BTreeMap::new();
+    let mut names: Vec<Name> = Vec::with_capacity(n_names as usize);
+    let mut ascending = true;
     for i in 0..n_names {
         let nrva = u32_at(mapped, names_rva + 4 * i).ok_or(bad("truncated"))?;
         let index = u16_at(mapped, ords_rva + 2 * i).ok_or(bad("truncated"))?;
         if index as u32 >= n_funcs {
             return Err(bad("name ordinal outside the address table"));
         }
-        if let Ok(name) = name_at(mapped, nrva) {
-            names.entry(name).or_insert(index);
+        let from = text.len();
+        if append_name(mapped, nrva, &mut text).is_ok() {
+            let name = Name { text: Text::since(from, &text), index };
+            ascending &= names.last().is_none_or(|last| last.text.of(&text) < name.text.of(&text));
+            names.push(name);
         }
     }
-    Ok(Some(Exports { dll_name, ordinal_base, functions, names }))
+    if !ascending {
+        // The format asks for this order; nothing makes a file keep it. The
+        // sort is stable, so the first of equal names comes first.
+        names.sort_by(|a, b| a.text.of(&text).cmp(b.text.of(&text)));
+        names.dedup_by(|b, a| a.text.of(&text) == b.text.of(&text));
+    }
+    Ok(Some(Exports { dll_name, ordinal_base, slots, names, text }))
 }
 
 #[cfg(test)]
@@ -179,10 +293,18 @@ mod tests {
         let mut e = Exports::new("x.dll", 5);
         assert_eq!(e.push(Some("A"), ExportTarget::Rva(0x1000)), 5);
         assert_eq!(e.push(None, ExportTarget::Rva(0x2000)), 6);
-        assert_eq!(e.by_name("A"), Some(&ExportTarget::Rva(0x1000)));
+        assert_eq!(e.by_name("A"), Some(ExportTarget::Rva(0x1000)));
         assert_eq!(e.by_name("a"), None, "names are case-sensitive");
-        assert_eq!(e.by_ordinal(6), Some(&ExportTarget::Rva(0x2000)));
+        assert_eq!(e.by_ordinal(6), Some(ExportTarget::Rva(0x2000)));
         assert_eq!(e.by_ordinal(4), None);
         assert_eq!(e.by_ordinal(7), None);
+        // Pushed in any order, found by name; a repeated name moves.
+        let to = Forwarder { dll: "ntdll".into(), symbol: Symbol::Ordinal(12) };
+        e.push(Some("0"), ExportTarget::Forward(to.clone()));
+        e.push(Some("A"), ExportTarget::Rva(0x3000));
+        assert_eq!(e.by_name("0"), Some(ExportTarget::Forward(to)));
+        assert_eq!(e.by_name("A"), Some(ExportTarget::Rva(0x3000)));
+        assert_eq!(e.names().collect::<Vec<_>>(), [("0", 2), ("A", 3)]);
+        assert_eq!(e.targets().count(), 4);
     }
 }
