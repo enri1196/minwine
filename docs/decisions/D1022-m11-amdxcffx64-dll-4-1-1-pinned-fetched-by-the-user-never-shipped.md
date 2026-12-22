@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** D1023
+- **Amended by:** D1023, D1056
 - **Superseded by:** —
 
 AMD's FSR 4 provider DLL, `amdxcffx64.dll` version 4.1.1, is a pinned,

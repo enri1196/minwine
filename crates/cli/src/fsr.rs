@@ -2,8 +2,10 @@
 //! pinned (D1022), behind our `amdxc64.dll`'s `IAmdExtFfxApi` (D1021).
 //!
 //! The DLL is AMD's, under AMD's driver licence, which grants no
-//! redistribution: minwine never ships it. The user installs it into
-//! minwine's per-user data directory, outside every prefix, and each run
+//! redistribution: minwine never ships it. It goes into minwine's per-user
+//! data directory, outside every prefix: a `--steam` run on an AMD host
+//! copies it from the user's own Proton, which Valve ships it with (D1056),
+//! or the user installs it with the command. Each run
 //! links it into the prefix's `System32`; the runtime shows it there only
 //! on a host with an AMD card, and hides it when a run turns the upgrade
 //! off (`MINWINE_FSR_UPGRADE=0`).
@@ -275,6 +277,44 @@ pub fn installed(dir: &Path) -> Option<PathBuf> {
     fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == DLL_SIZE).then_some(path)
 }
 
+/// Whether `MINWINE_FSR_UPGRADE`'s `value` leaves the upgrade on: the
+/// runtime's rule (D1021), `0` and `off` turn it off.
+pub fn upgrade_on(value: Option<&str>) -> bool {
+    !matches!(value.map(str::trim), Some("0" | "off"))
+}
+
+/// Install the provider into `dir` from the first of `copies` (the files of
+/// the user's Proton installations) that matches `pins` (D1056). Returns the
+/// installed path, if any, and what to tell the user. A copy of another size
+/// is not read.
+pub fn install_from_proton(dir: &Path, copies: &[PathBuf], pins: &Pins<'_>) -> (Option<PathBuf>, String) {
+    let how = "without it games keep their own FSR; install \"Proton Experimental\" from Steam's library (Tools), or \
+               run `minwine fsr4 install`";
+    if copies.is_empty() {
+        return (None, format!("AMD's FSR 4 provider {DLL} is in no Proton of this Steam; {how} (D1056)"));
+    }
+    let same_size = |p: &&PathBuf| fs::metadata(p).is_ok_and(|m| m.len() == pins.dll_size);
+    for copy in copies.iter().filter(same_size) {
+        let Ok(bytes) = fs::read(copy) else { continue };
+        if check_pin(DLL, &bytes, pins.dll_size, pins.dll_sha256).is_err() {
+            continue;
+        }
+        return match write_dll(dir, &bytes) {
+            Ok(path) => {
+                let line = format!(
+                    "installed AMD's FSR 4 provider {DLL} {VERSION} from {} as {}, for this user only; it is a \
+                     component of AMD's Windows display driver, under AMD's driver licence (D1056)",
+                    copy.display(),
+                    path.display()
+                );
+                (Some(path), line)
+            }
+            Err(e) => (None, format!("{}: {e}; the FSR upgrade is off for this run", dir.display())),
+        };
+    }
+    (None, format!("the {DLL} of this Steam's Proton is not the pinned {VERSION}; {how} (D1056)"))
+}
+
 /// Keep the prefix's `system32/amdxcffx64.dll` a link to the installed
 /// provider: made or corrected when one is installed, removed when none is
 /// and the name is a link (minwine's). A regular file of that name is the
@@ -529,6 +569,49 @@ mod tests {
         assert_eq!(sha256_hex(&fs::read(&path).unwrap()), DLL_SHA256);
         assert_eq!(installed(&d.join("fsr4")), Some(path));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// D1056: the first copy that matches the pin is installed; another
+    /// version, the right size with other bytes, or no copy installs nothing
+    /// and says how to get it.
+    #[test]
+    fn the_provider_comes_from_proton_only_when_it_is_the_pinned_one() {
+        let d = tmp("proton");
+        let (dll, xz) = sample();
+        let sums = (sha256_hex(&xz), sha256_hex(&dll));
+        let pins = pins_for(&dll, &xz, &sums);
+        let put = |name: &str, bytes: &[u8]| {
+            fs::write(d.join(name), bytes).unwrap();
+            d.join(name)
+        };
+        let newer = put("newer", b"another version");
+        let mut other = dll.clone();
+        other[7] ^= 1;
+        let altered = put("altered", &other);
+        let good = put("good", &dll);
+        let dir = d.join("fsr4");
+
+        let (path, line) = install_from_proton(&dir, &[], &pins);
+        assert!(path.is_none() && line.contains("Proton Experimental") && line.contains("fsr4 install"), "{line}");
+        let (path, line) = install_from_proton(&dir, &[newer.clone(), altered.clone(), d.join("gone")], &pins);
+        assert!(path.is_none() && line.contains("not the pinned 4.1.1"), "{line}");
+        assert!(!dir.exists(), "nothing made without the pinned copy");
+
+        let (path, line) = install_from_proton(&dir, &[newer, altered, good.clone()], &pins);
+        assert_eq!(path, Some(dir.join(DLL)));
+        assert!(line.contains(&good.display().to_string()) && line.contains("AMD's driver licence"), "{line}");
+        assert_eq!(fs::read(dir.join(DLL)).unwrap(), dll);
+        assert_eq!(fs::read(&good).unwrap(), dll, "Proton's file is only read");
+        // A data directory that cannot be made: the run goes on without it.
+        let (path, line) = install_from_proton(&good.join("fsr4"), std::slice::from_ref(&good), &pins);
+        assert!(path.is_none() && line.contains("off for this run"), "{line}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_switch_is_the_runtimes() {
+        assert!(upgrade_on(None) && upgrade_on(Some("1")) && upgrade_on(Some("")));
+        assert!(!upgrade_on(Some("0")) && !upgrade_on(Some(" off ")));
     }
 
     /// D1022: the prefix's System32 links to the installed provider, the

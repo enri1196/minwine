@@ -84,7 +84,10 @@ fsr4 install puts AMD's FSR 4 provider, amdxcffx64.dll 4.1.1, in
 $HOME/.local/share/minwine/fsr4 after checking its pinned SHA-256 (D1022).
 It names the file, its source, its size and AMD's licence first. Without
 --from it downloads the pinned xz file and checks the xz's and the DLL's
-SHA-256 (D1024); --from FILE installs a copy you have. Each run then links it into the prefix's System32, where it is shown
+SHA-256 (D1024); --from FILE installs a copy you have. A game started from
+Steam on an AMD card needs no command: the first run copies the DLL from the
+Proton Experimental or Proton Hotfix in your Steam library, when it is there
+(D1056). Each run then links it into the prefix's System32, where it is shown
 only on a host with an AMD card, and amdxc64.dll hands games that use the
 FidelityFX API (FSR 3.1 and later) the newest FSR it offers (D1021).
 MINWINE_FSR_UPGRADE=0 (or off) hides it for a run, so each game keeps its
@@ -401,7 +404,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     }
     // D1022: the installed FSR 4 provider, linked into System32 (the
     // runtime shows it only on an AMD host, D1021).
-    let provider = fsr::data_dir(std::env::var_os("HOME").map(PathBuf::from)).ok().and_then(|d| fsr::installed(&d));
+    let provider = fsr_provider(o.steam);
     match fsr::link_into(prefix.system32(), provider.as_deref()) {
         Ok(Some(line)) => eprintln!("minwine: {line}"),
         Ok(None) => {}
@@ -470,6 +473,25 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         new_console_terminal: new_console_terminal(o.new_console_terminal.clone(), std::env::current_exe().ok()),
         host,
     })
+}
+
+/// The installed FSR 4 provider (D1022). When none is, a `--steam` run on a
+/// host with an AMD card, with the upgrade on, installs the one the user's
+/// own Proton carries (D1056).
+fn fsr_provider(steam: bool) -> Option<PathBuf> {
+    let dir = fsr::data_dir(std::env::var_os("HOME").map(PathBuf::from)).ok()?;
+    let installed = fsr::installed(&dir);
+    if installed.is_some()
+        || !steam
+        || !fsr::upgrade_on(std::env::var("MINWINE_FSR_UPGRADE").ok().as_deref())
+        || !platform::gpu::host().0.iter().any(|c| c.vendor == 0x1002)
+    {
+        return installed;
+    }
+    let copies = steam::common_redist::find_proton_contrib(fsr::DLL);
+    let (path, line) = fsr::install_from_proton(&dir, &copies, &fsr::PINS);
+    eprintln!("minwine: fsr4: {line}");
+    path
 }
 
 /// The host extensions this embedder provides (D837): Steam's (D787) and

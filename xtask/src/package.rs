@@ -652,6 +652,22 @@ minwine test build with a game, choose minwine again in the game's
 Properties, under Compatibility: Steam lists this build as a new tool.
 
 
+FSR 4 on AMD cards
+------------------
+
+On an AMD card, Direct3D 12 games with FSR 3.1 or later can use FSR 4. That
+needs a file of AMD's, amdxcffx64.dll, which minwine may not include. Valve
+includes it in Proton Experimental, and minwine takes it from there:
+
+1. In your Steam library, under Tools, install \"Proton Experimental\". You
+   may have it already. Keep minwine as the game's compatibility tool.
+2. Start the game with minwine. The first start copies the file for you.
+
+Without Steam's Proton, `bin/minwine fsr4 install` downloads the same file.
+The game's log says whether the file was found. To turn FSR 4 off for a game,
+set its launch options to: MINWINE_FSR_UPGRADE=0 %command%
+
+
 Logs
 ----
 
@@ -2122,6 +2138,7 @@ mod tests {
             "pfx/drive_c/users/steamuser",
             "backup/steamuser-<date>",
             "Never send your Steam account name, your Steam ID",
+            "MINWINE_FSR_UPGRADE=0 %command%",
             "Remove it",
             "minwine-abc123-x86_64.tar.xz",
         ] {

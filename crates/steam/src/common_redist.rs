@@ -1,7 +1,8 @@
 //! Where the user's Steam keeps the Steamworks Common Redistributables
 //! (D444 item 2, D859): the installers Steam downloads for games into
 //! `steamapps/common/Steamworks Shared/_CommonRedist` of a library folder.
-//! Only read: Steam's files are never changed.
+//! Also the files Valve's Proton builds carry in their `contrib` folder
+//! (D1056). Only read: Steam's files are never changed.
 //!
 //! The Steam roots are the compatibility tool's
 //! `STEAM_COMPAT_CLIENT_INSTALL_PATH`, then `~/.steam/root` (the link the
@@ -105,6 +106,32 @@ pub fn find_vc_redist_x64() -> Option<PathBuf> {
     vc_redist_x64(&library_folders(&roots(compat.as_deref(), home.as_deref())))
 }
 
+/// `contrib/<file>` of every Proton Valve ships as a Steam tool
+/// (`steamapps/common/Proton*`: Experimental, Hotfix and the numbered ones)
+/// in `libraries`, by library and then by name (D1056).
+pub fn proton_contrib(libraries: &[PathBuf], file: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for lib in libraries {
+        let Ok(apps) = std::fs::read_dir(lib.join("steamapps/common")) else { continue };
+        let mut found: Vec<PathBuf> = apps
+            .flatten()
+            .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("Proton")))
+            .map(|e| e.path().join("contrib").join(file))
+            .filter(|p| p.is_file())
+            .collect();
+        found.sort();
+        out.append(&mut found);
+    }
+    out
+}
+
+/// [`proton_contrib`] in the libraries of the environment's roots.
+pub fn find_proton_contrib(file: &str) -> Vec<PathBuf> {
+    let compat = std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH").map(PathBuf::from);
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    proton_contrib(&library_folders(&roots(compat.as_deref(), home.as_deref())), file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +167,28 @@ mod tests {
             [PathBuf::from("/home/u/.local/share/Steam"), PathBuf::from("/mnt/games/Steam\\Library")]
         );
         assert!(library_paths("\"path\"\t\"\"\n").is_empty());
+    }
+
+    /// D1056: only a Proton folder's own `contrib` file counts.
+    #[test]
+    fn proton_contrib_files_of_every_library() {
+        let t = temp("contrib");
+        let (a, b) = (t.0.join("a"), t.0.join("b"));
+        let put = |lib: &Path, app: &str, file: &str| {
+            let p = lib.join("steamapps/common").join(app).join(file);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+            p
+        };
+        let libs = [a.clone(), t.0.join("absent"), b.clone()];
+        assert!(proton_contrib(&libs, "x.dll").is_empty());
+        put(&a, "Some Game", "contrib/x.dll");
+        put(&a, "Proton 11.0", "files/x.dll");
+        put(&a, "Proton 11.0", "contrib/y.dll");
+        let hotfix = put(&a, "Proton Hotfix", "contrib/x.dll");
+        let experimental = put(&a, "Proton - Experimental", "contrib/x.dll");
+        let other = put(&b, "Proton 12.0", "contrib/x.dll");
+        assert_eq!(proton_contrib(&libs, "x.dll"), [experimental, hotfix, other]);
     }
 
     #[test]

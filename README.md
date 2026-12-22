@@ -95,8 +95,10 @@ with the first process's exit code (D841), so a launcher that exits early
 does not end the run.
 
 On an AMD card, games that use the FidelityFX API (FSR 3.1 and later) get
-FSR 4 once you install AMD's provider DLL with `minwine fsr4 install`
-(minwine never ships it; `MINWINE_FSR_UPGRADE=0` turns it off for a run).
+FSR 4 through AMD's provider DLL, which minwine never ships: a game started
+from Steam takes it from your installed Proton Experimental, and
+`minwine fsr4 install` downloads it otherwise (`MINWINE_FSR_UPGRADE=0` turns
+it off for a run).
 Everything else that works, feature by feature, is in
 [`docs/status.md`](docs/status.md).
 

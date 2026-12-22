@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1038 entries: 1025 active, 13 superseded.
+1039 entries: 1026 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1029,7 +1029,7 @@ is in `claude.md`, section "Decisions".
 | D1019 | A topmost monitor-sized window is fullscreen, and Steam's virtual gamepad info reaches SDL | active | M11 | — | — | [D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md](D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md) |
 | D1020 | A fullscreen window moved to another display leaves fullscreen first | active | M11 | — | — | [D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md](D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md) |
 | D1021 | M11: FSR through AMD's driver provider override in amdxc64.dll (amends D857) | active | M11 | D1023 | — | [D1021-m11-fsr-through-amd-s-driver-provider-override-in-amdxc64-dll-amends-d857.md](D1021-m11-fsr-through-amd-s-driver-provider-override-in-amdxc64-dll-amends-d857.md) |
-| D1022 | M11: amdxcffx64.dll 4.1.1, pinned, fetched by the user, never shipped | active | M11 | D1023 | — | [D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md](D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md) |
+| D1022 | M11: amdxcffx64.dll 4.1.1, pinned, fetched by the user, never shipped | active | M11 | D1023, D1056 | — | [D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md](D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md) |
 | D1023 | M11: only UpdateFfxApiProvider is forwarded; the provider reaches System32 through a per-run link (amends D1021, D1022) | active | M11 | D1024 | — | [D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md](D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md) |
 | D1024 | M11: lzma-rs 0.3.0 decodes the FSR 4 provider's xz download (amends D1023) | active | M11 | — | — | [D1024-m11-lzma-rs-0-3-0-decodes-the-fsr-4-provider-s-xz-download-amends-d1023.md](D1024-m11-lzma-rs-0-3-0-decodes-the-fsr-4-provider-s-xz-download-amends-d1023.md) |
 | D1025 | M11: asynchronous WinHTTP completes inline when the answer is ready, and never waits (amends D1017) | active | M11 | — | — | [D1025-m11-asynchronous-winhttp-completes-inline-when-the-answer-is-ready-and-never-waits-amends-d1017.md](D1025-m11-asynchronous-winhttp-completes-inline-when-the-answer-is-ready-and-never-waits-amends-d1017.md) |
@@ -1063,5 +1063,6 @@ is in `claude.md`, section "Decisions".
 | D1053 | M11: ISteamNetworkingSockets 011 to 013, messages and fake UDP ports: a game gets the client's own message, with two functions of the bridge in it (amends D787, D1046, D1051, D1052) | active | M11 | — | — | [D1053-steam-networking-sockets-and-messages.md](D1053-steam-networking-sockets-and-messages.md) |
 | D1054 | M11: the Steam game-server interfaces, and what a second pipe needs: a pipe's objects go with it, and only RunFrame runs the server browser's answers (amends D787, D915, D1037, D1044, D1046) | active | M11 | — | — | [D1054-steam-game-server-interfaces.md](D1054-steam-game-server-interfaces.md) |
 | D1055 | A pushed version tag builds and publishes a GitHub release (amends D823, D877, D899) | active | M11 | — | — | [D1055-a-pushed-version-tag-builds-and-publishes-a-github-release.md](D1055-a-pushed-version-tag-builds-and-publishes-a-github-release.md) |
+| D1056 | The FSR 4 provider is taken from the user's own Proton (amends D1022) | active | M11 | — | — | [D1056-the-fsr-4-provider-is-taken-from-the-user-s-own-proton.md](D1056-the-fsr-4-provider-is-taken-from-the-user-s-own-proton.md) |
 
 <!-- index:end -->
