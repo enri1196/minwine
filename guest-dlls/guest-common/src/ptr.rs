@@ -670,6 +670,8 @@ pod!(
     // memory (D749).
     nt_types::abi::WsaData,
     nt_types::abi::HostEnt,
+    nt_types::abi::ProtoEnt,
+    nt_types::abi::ServEnt,
     nt_types::abi::AddrInfo,
     nt_types::abi::SockAddrIn,
     nt_types::abi::SockAddrIn6,

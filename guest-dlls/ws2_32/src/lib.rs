@@ -15,8 +15,8 @@
 //!   byte-order and `inet_*` helpers, the error pair, the event wrappers
 //!   and `__WSAFDIsSet`.
 //! - [`sock`]: sockets and their calls; [`wait`]: `select`, `WSAPoll` and
-//!   the event calls; [`names`]: the resolver, `gethost*` and the text
-//!   forms of addresses.
+//!   the event calls; [`names`]: the resolver, `gethost*`, `getproto*`,
+//!   `getserv*` and the text forms of addresses.
 //! - Each export is at Windows' ordinal (`exports.def`), so each is an
 //!   assembly label of [`guest_common::own_entry!`] jumping to its
 //!   function here.
@@ -72,11 +72,16 @@ guest_common::own_entry! {
     FreeAddrInfoW => names::freeaddrinfo,
     GetAddrInfoW => names::GetAddrInfoW,
     GetNameInfoW => names::GetNameInfoW,
+    WSAAddressToStringW => names::WSAAddressToStringW,
     WSACloseEvent => wait::WSACloseEvent,
     WSAConnect => sock::WSAConnect,
     WSACreateEvent => wait::WSACreateEvent,
     gethostbyaddr => names::gethostbyaddr,
     gethostbyname => names::gethostbyname,
+    getprotobyname => names::getprotobyname,
+    getprotobynumber => names::getprotobynumber,
+    getservbyname => names::getservbyname,
+    getservbyport => names::getservbyport,
     gethostname => names::gethostname,
     WSADuplicateSocketW => sock::WSADuplicateSocketW,
     WSAEnumNetworkEvents => wait::WSAEnumNetworkEvents,
@@ -94,6 +99,7 @@ guest_common::own_entry! {
     WSACleanup => WSACleanup,
     WSASocketA => sock::WSASocketA,
     WSASocketW => sock::WSASocketW,
+    WSAStringToAddressW => names::WSAStringToAddressW,
     WSAWaitForMultipleEvents => wait::WSAWaitForMultipleEvents,
     __WSAFDIsSet => wait::__WSAFDIsSet,
     freeaddrinfo => names::freeaddrinfo,
@@ -216,12 +222,13 @@ extern "system" fn swap_u16(v: u16) -> u16 {
     v.swap_bytes()
 }
 
-/// The per-thread buffers of `gethostbyname`/`gethostbyaddr` and
-/// `inet_ntoa` (D749 item 8): one process-heap block per thread in a TLS
+/// The per-thread buffers of `gethostbyname`/`gethostbyaddr`,
+/// `inet_ntoa` (D749 item 8), `getprotoby*` and `getservby*` (D1074): one process-heap block per thread in a TLS
 /// slot, made at first use and freed at `DLL_THREAD_DETACH`. A result stays
 /// valid until the same thread's next call of its family.
 pub(crate) mod thread {
     use super::*;
+    use winsock::database::ENTRY_SIZE;
 
     /// The `hostent` area: the structure, its two pointer arrays, the
     /// addresses and the name.
@@ -229,7 +236,11 @@ pub(crate) mod thread {
     pub const HOSTENT_SIZE: u64 = 1024;
     /// `inet_ntoa`'s 16 bytes.
     pub const NTOA: u64 = HOSTENT + HOSTENT_SIZE;
-    const SIZE: u64 = NTOA + 16;
+    /// The `protoent` area, then the `servent` one: each the structure, its
+    /// alias list and its strings.
+    pub const PROTOENT: u64 = NTOA + 16;
+    pub const SERVENT: u64 = PROTOENT + ENTRY_SIZE as u64;
+    const SIZE: u64 = SERVENT + ENTRY_SIZE as u64;
 
     static SLOT: AtomicU32 = AtomicU32::new(u32::MAX);
 

@@ -1,0 +1,9 @@
+# M11 (D1075), self-checking (tests/guest-progs/m11_winsock_address_text.c):
+# WSAAddressToStringW and WSAStringToAddressW for IPv4 and IPv6, with and
+# without a port and a scope; the lengths written back, buffers too small,
+# text that is no address, and ordinals 43 and 122. Learn's rules and the
+# observed ordinals; what D1075 marks inferred prints as observe lines for a
+# native run. No goldens.
+exe = m11_winsock_address_text.exe
+since = M10
+oracle = no

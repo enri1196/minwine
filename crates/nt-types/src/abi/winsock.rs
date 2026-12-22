@@ -40,6 +40,32 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 24, plain)]
+    /// `protoent`: `p_proto` is a `short` in host order.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProtoEnt {
+        pub name: u64 = 0,
+        pub aliases: u64 = 8,
+        pub proto: i16 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, plain)]
+    /// `servent` on Win64: `s_proto` comes before `s_port`, the reverse of
+    /// the 32-bit order. The port is in network order.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ServEnt {
+        pub name: u64 = 0,
+        pub aliases: u64 = 8,
+        pub proto: u64 = 16,
+        pub port: [u8; 2] = 24,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 48, plain)]
     /// `ADDRINFOA` and `ADDRINFOW`: `ai_addrlen` is a `size_t`, and
     /// `ai_canonname` comes before `ai_addr` (glibc has the reverse).

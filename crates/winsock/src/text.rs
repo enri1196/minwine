@@ -1,5 +1,9 @@
 //! Address text: `inet_addr`, `inet_ntoa`, `inet_pton` and `inet_ntop`
-//! (D749). No allocation: answers are written into the caller's buffers.
+//! (D749), and `WSAAddressToString`'s and `WSAStringToAddress`'s forms with
+//! a scope and a port (D1075). No allocation: answers are written into the
+//! caller's buffers.
+
+use nt_types::socket::{Addr, family};
 
 /// `INADDR_NONE`.
 pub const INADDR_NONE: u32 = 0xFFFF_FFFF;
@@ -86,6 +90,17 @@ impl W<'_> {
             self.byte(b'0' + (v / 10) % 10);
         }
         self.byte(b'0' + v % 10);
+    }
+
+    fn dec32(&mut self, v: u32) {
+        let mut div = 1_000_000_000;
+        while div > 1 && v / div == 0 {
+            div /= 10;
+        }
+        while div > 0 {
+            self.byte(b'0' + (v / div % 10) as u8);
+            div /= 10;
+        }
     }
 
     fn hex(&mut self, v: u16) {
@@ -254,6 +269,89 @@ pub fn pton6(s: &[u8]) -> Option<[u8; 16]> {
     Some(out)
 }
 
+/// The bytes of the longest [`sockaddr_text`]: `[`, 45 of IPv6 text, `%`
+/// and a scope of 10 digits, `]:`, a port of 5 digits, and the NUL.
+pub const SOCKADDR_TEXT: usize = 65;
+
+/// `WSAAddressToString`'s text of `a` with its NUL, and its length without
+/// it: `a.b.c.d` or `a.b.c.d:port`; `v6%scope` or `[v6%scope]:port`. A port
+/// or scope of 0 is left out. `None` for another family.
+pub fn sockaddr_text(a: &Addr) -> Option<([u8; SOCKADDR_TEXT], usize)> {
+    let mut out = [0u8; SOCKADDR_TEXT];
+    let bracket = a.family == family::V6 && a.port != 0;
+    let at = usize::from(bracket);
+    let n = match a.family {
+        family::V4 => ntop4(a.v4_ip(), &mut out)?,
+        family::V6 => ntop6(a.ip, &mut out[at..])?,
+        _ => return None,
+    };
+    let mut w = W { b: &mut out, n: at + n, ok: true };
+    if a.family == family::V6 && a.scope_id != 0 {
+        w.byte(b'%');
+        w.dec32(a.scope_id);
+    }
+    if bracket {
+        w.b[0] = b'[';
+        w.byte(b']');
+    }
+    if a.port != 0 {
+        w.byte(b':');
+        w.dec32(a.port.into());
+    }
+    let n = w.n;
+    w.byte(0);
+    w.ok.then_some((out, n))
+}
+
+/// The port after an address: decimal, `0x` hex or leading-`0` octal.
+fn port(s: &[u8]) -> Option<u16> {
+    // `bsd_part` takes a bare `0x` as 0, as `inet_addr` does.
+    if matches!(s, b"0x" | b"0X") {
+        return None;
+    }
+    u16::try_from(bsd_part(s)?).ok()
+}
+
+/// `WSAStringToAddress`'s address of neutral family `fam` in `s`: the forms
+/// of [`sockaddr_text`], and `[v6]` without a port. The address itself is
+/// `inet_pton`'s strict text (inferred).
+pub fn sockaddr_parse(s: &[u8], fam: u32) -> Option<Addr> {
+    if fam == family::V4 {
+        let (ip, p) = match s.iter().position(|&c| c == b':') {
+            Some(i) => (&s[..i], port(&s[i + 1..])?),
+            None => (s, 0),
+        };
+        return Some(Addr::v4(pton4(ip)?, p));
+    }
+    if fam != family::V6 {
+        return None;
+    }
+    let (ip, p) = match s.strip_prefix(b"[") {
+        Some(rest) => {
+            let end = rest.iter().position(|&c| c == b']')?;
+            let p = match &rest[end + 1..] {
+                [] => 0,
+                [b':', digits @ ..] => port(digits)?,
+                _ => return None,
+            };
+            (&rest[..end], p)
+        }
+        None => (s, 0),
+    };
+    let (ip, scope) = match ip.iter().position(|&c| c == b'%') {
+        Some(i) => {
+            let digits = &ip[i + 1..];
+            if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            let v = digits.iter().try_fold(0u32, |v, &c| v.checked_mul(10)?.checked_add(u32::from(c - b'0')))?;
+            (&ip[..i], v)
+        }
+        None => (ip, 0),
+    };
+    Some(Addr::v6(pton6(ip)?, p, 0, scope))
+}
+
 fn find(s: &[u8], pat: &[u8]) -> Option<usize> {
     s.windows(pat.len()).position(|w| w == pat)
 }
@@ -296,6 +394,49 @@ mod tests {
         let mut b = [0u8; 46];
         let n = ntop6(ip, &mut b).unwrap();
         String::from_utf8(b[..n].to_vec()).unwrap()
+    }
+
+    fn full(a: &Addr) -> String {
+        let (b, n) = sockaddr_text(a).unwrap();
+        assert_eq!(b[n], 0);
+        String::from_utf8(b[..n].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn socket_addresses_round_trip_with_scope_and_port() {
+        let six = |t: &str, port, scope| Addr::v6(pton6(t.as_bytes()).unwrap(), port, 0, scope);
+        let longest = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
+        for (a, text) in [
+            (Addr::v4([10, 0, 100, 7], 0), "10.0.100.7"),
+            (Addr::v4([255, 255, 255, 255], 65535), "255.255.255.255:65535"),
+            (six("::1", 0, 0), "::1"),
+            (six("::1", 80, 0), "[::1]:80"),
+            (six("fe80::1", 0, 12), "fe80::1%12"),
+            (six("fe80::1", 443, 10), "[fe80::1%10]:443"),
+            (six(longest, 65535, u32::MAX), "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535"),
+            (six("::ffff:255.255.255.255", 65535, u32::MAX), "[::ffff:255.255.255.255%4294967295]:65535"),
+        ] {
+            assert_eq!(full(&a), text);
+            assert_eq!(sockaddr_parse(text.as_bytes(), a.family), Some(a), "{text}");
+        }
+        assert_eq!(sockaddr_text(&Addr { family: family::UNSPEC, ..Addr::v4([0; 4], 0) }), None);
+    }
+
+    #[test]
+    fn socket_address_text_is_strict() {
+        let v4 = |s: &str| sockaddr_parse(s.as_bytes(), family::V4);
+        assert_eq!(v4("1.2.3.4:0x50"), Some(Addr::v4([1, 2, 3, 4], 80)));
+        assert_eq!(v4("1.2.3.4:0"), Some(Addr::v4([1, 2, 3, 4], 0)));
+        for bad in ["", "1.2.3", "1.2.3.4:", "1.2.3.4:0x", "1.2.3.4:65536", "1.2.3.4:x", "1.2.3.4:1:2", "::1", "host"] {
+            assert_eq!(v4(bad), None, "{bad}");
+        }
+        let v6 = |s: &str| sockaddr_parse(s.as_bytes(), family::V6);
+        assert_eq!(v6("[::1]"), v6("::1"));
+        assert!(v6("::1").is_some());
+        for bad in ["", "[]", "[::1", "::1]", "[::1]80", "[::1]:", "::1%", "::1%eth0", "::1%4294967296", "1.2.3.4"] {
+            assert_eq!(v6(bad), None, "{bad}");
+        }
+        assert_eq!(sockaddr_parse(b"1.2.3.4", family::UNSPEC), None);
     }
 
     #[test]

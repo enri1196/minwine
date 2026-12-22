@@ -111,8 +111,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
 | wintrust.dll | 158 | 2 | 0 | 2 | 0 | 154 | 0 | 1.3% |
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
-| ws2_32.dll | 197 | 1 | 0 | 55 | 0 | 141 | 0 | 0.5% |
-| wsock32.dll | 75 | 2 | 2 | 27 | 0 | 44 | 0 | 2.7% |
+| ws2_32.dll | 197 | 1 | 0 | 61 | 0 | 135 | 0 | 0.5% |
+| wsock32.dll | 75 | 2 | 2 | 31 | 0 | 40 | 0 | 2.7% |
 | wtsapi32.dll | 68 | 0 | 0 | 2 | 0 | 66 | 0 | 0.0% |
 | x3daudio1_7.dll | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0.0% |
 | xapofx1_5.dll | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0.0% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 570 | 145 | 1371 | 19 | 12410 | 559 | 3.9% |
+| **total** | 14515 | 570 | 145 | 1381 | 19 | 12400 | 559 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -131,8 +131,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
-| M11 | 323 | 68 | 4 | 242 | 4 | 5 |
-| later | 12021 | 30 | 23 | 128 | 0 | 11840 |
+| M11 | 329 | 68 | 4 | 248 | 4 | 5 |
+| later | 12015 | 30 | 23 | 132 | 0 | 11830 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 559 | 0 | 0 | 0 | 0 | 559 |
 

@@ -1,0 +1,9 @@
+# M11 (D1074), self-checking (tests/guest-progs/m11_winsock_database.c):
+# getprotobyname, getprotobynumber, getservbyname and getservbyport, their
+# structures, errors before WSAStartup and for NULL names, and ordinals 53
+# to 56 in ws2_32 and wsock32. Learn's rules and the observed ordinals;
+# what D1074 marks inferred prints as observe lines for a native run. No
+# goldens.
+exe = m11_winsock_database.exe
+since = M10
+oracle = no

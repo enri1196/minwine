@@ -1,7 +1,9 @@
 //! Names (D749 items 8 and 10): the resolver (`getaddrinfo`,
 //! `GetAddrInfoW`, `getnameinfo`, `GetNameInfoW`, `freeaddrinfo`), the
-//! old `gethostbyname`/`gethostbyaddr`, `gethostname`, and the text forms
-//! of addresses (`inet_addr`, `inet_ntoa`, `inet_ntop`, `inet_pton`).
+//! old `gethostbyname`/`gethostbyaddr`, `gethostname`, the protocol and
+//! service lookups (D1074), and the text forms of addresses (`inet_addr`,
+//! `inet_ntoa`, `inet_ntop`, `inet_pton`, `WSAAddressToStringW`,
+//! `WSAStringToAddressW`).
 //!
 //! A lookup is one `op::RESOLVE` or `op::NAME_INFO` request, run by the NT
 //! layer off its lock with the host's glibc. Its answer is a flat neutral
@@ -15,8 +17,9 @@ use alloc::vec::Vec;
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{AddrInfo, HostEnt, Plain};
+use nt_types::abi::{AddrInfo, HostEnt, Plain, ProtoEnt, ServEnt};
 use nt_types::socket::{self as ns, Addr, HOST_NAME, MAX_TRANSFER, ai, family, kind, ni, op, proto as np};
+use winsock::database::{self, Protocol, Service};
 use winsock::error::*;
 use winsock::proto::{self, AF_INET, AF_INET6, SOCKADDR_IN6_SIZE};
 use winsock::text;
@@ -440,6 +443,89 @@ pub extern "system" fn gethostbyaddr(addr: u64, len: i32, ty: i32) -> u64 {
     }))
 }
 
+/// Write `aliases`' pointers and their NULL at `list`, then `name`,
+/// `proto` and the aliases' text: the addresses of `name` and `proto`. The
+/// caller's area is `ENTRY_SIZE` bytes, which holds every entry (a test of
+/// `winsock::database`).
+fn entry_strings(list: ptr::GuestPtr<u64>, name: &str, proto: &str, aliases: &[&str]) -> (u64, u64) {
+    let mut at = list.add(aliases.len() + 1).cast::<u8>();
+    let mut put = |s: &str| {
+        let start = at;
+        ptr::write_bytes(start, s.as_bytes());
+        start.add(s.len()).write(0);
+        at = start.add(s.len() + 1);
+        start.addr()
+    };
+    let found = (put(name), put(proto));
+    for (i, a) in aliases.iter().enumerate() {
+        list.add(i).write(put(a));
+    }
+    list.add(aliases.len()).write(0);
+    found
+}
+
+/// This thread's `protoent` of `found`; `WSANO_DATA` for none (inferred).
+fn protoent(found: Option<&Protocol>) -> R<u64> {
+    let e = found.ok_or(WSANO_DATA)?;
+    let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::PROTOENT;
+    let entry = ptr::GuestPtr::<ProtoEnt>::new(base);
+    let aliases = entry.add(1).cast::<u64>();
+    let (name, _) = entry_strings(aliases, e.name, "", e.aliases);
+    entry.write(ProtoEnt { name, aliases: aliases.addr(), proto: e.number });
+    Ok(base)
+}
+
+/// This thread's `servent` of `found`; `WSANO_DATA` for none (inferred).
+fn servent(found: Option<&Service>) -> R<u64> {
+    let e = found.ok_or(WSANO_DATA)?;
+    let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::SERVENT;
+    let entry = ptr::GuestPtr::<ServEnt>::new(base);
+    let aliases = entry.add(1).cast::<u64>();
+    let (name, proto) = entry_strings(aliases, e.name, e.proto, e.aliases);
+    entry.write(ServEnt { name, aliases: aliases.addr(), proto, port: e.port.to_be_bytes() });
+    Ok(base)
+}
+
+/// The protocol a service lookup names: NULL is any (Learn).
+fn service_proto(proto: u64) -> R<Option<Bytes>> {
+    if proto == 0 { Ok(None) } else { c_string(proto).map(Some) }
+}
+
+/// `getprotobyname(name)`: a NULL name is `WSAEFAULT`.
+pub extern "system" fn getprotobyname(name: u64) -> u64 {
+    pointer(started().and_then(|()| {
+        if name == 0 {
+            return Err(WSAEFAULT);
+        }
+        protoent(database::protocol_by_name(&c_string(name)?))
+    }))
+}
+
+/// `getprotobynumber(number)`: the number in host order.
+pub extern "system" fn getprotobynumber(number: i32) -> u64 {
+    pointer(started().and_then(|()| protoent(database::protocol_by_number(number))))
+}
+
+/// `getservbyname(name, proto)`: a NULL name is `WSAEFAULT`.
+pub extern "system" fn getservbyname(name: u64, proto: u64) -> u64 {
+    pointer(started().and_then(|()| {
+        if name == 0 {
+            return Err(WSAEFAULT);
+        }
+        let (name, proto) = (c_string(name)?, service_proto(proto)?);
+        servent(database::service_by_name(&name, proto.as_deref()))
+    }))
+}
+
+/// `getservbyport(port, proto)`: the port in network order, in the low 16
+/// bits (the rest is not looked at, inferred).
+pub extern "system" fn getservbyport(port: i32, proto: u64) -> u64 {
+    pointer(started().and_then(|()| {
+        let proto = service_proto(proto)?;
+        servent(database::service_by_port(u16::from_be(port as u16), proto.as_deref()))
+    }))
+}
+
 /// The bytes of the NUL-terminated text at `at`, at most `N`; `None` when
 /// no NUL comes within `N` bytes.
 fn short_text<const N: usize>(at: u64) -> Option<([u8; N], usize)> {
@@ -553,4 +639,72 @@ pub extern "system" fn InetNtopW(af: i32, addr: u64, buf: u64, size: u64) -> u64
         }
         Ok(buf)
     })())
+}
+
+/// `WSAAddressToStringW(lpsaAddress, dwAddressLength, lpProtocolInfo,
+/// lpszAddressString, lpdwAddressStringLength)` (D1075): the text of an
+/// IPv4 or IPv6 `sockaddr` with its scope and port. The length, in
+/// characters with the NUL, is written back, also when the buffer is too
+/// small (`WSAEFAULT`, Learn). The protocol information is not looked at:
+/// every provider here writes the same text.
+pub extern "system" fn WSAAddressToStringW(sa: u64, salen: u32, _info: u64, buf: u64, len: u64) -> i32 {
+    int(started().and_then(|()| {
+        if len == 0 {
+            return Err(WSAEFAULT);
+        }
+        let salen = i32::try_from(salen).unwrap_or(i32::MAX);
+        let a = crate::sock::sockaddr_in(sa, salen).map_err(not_supported_is_invalid)?;
+        let (text, n) = text::sockaddr_text(&a).ok_or(WSAEINVAL)?;
+        let len = ptr::GuestPtr::<u32>::new(len);
+        let room = len.read();
+        len.write(n as u32 + 1);
+        if buf == 0 || (room as usize) < n + 1 {
+            return Err(WSAEFAULT);
+        }
+        let to = ptr::GuestPtr::<u16>::new(buf);
+        for (i, &c) in text[..n + 1].iter().enumerate() {
+            to.add(i).write(u16::from(c));
+        }
+        Ok(0)
+    }))
+}
+
+/// Both calls give `WSAEINVAL` for a family no provider has (Learn).
+fn not_supported_is_invalid(e: u32) -> u32 {
+    if e == WSAEAFNOSUPPORT { WSAEINVAL } else { e }
+}
+
+/// `WSAStringToAddressW(AddressString, AddressFamily, lpProtocolInfo,
+/// lpAddress, lpAddressLength)` (D1075): the `sockaddr` of a numeric
+/// address with an optional scope and port; anything else is `WSAEINVAL`.
+/// The length is written back, also when the buffer is too small
+/// (`WSAEFAULT`, Learn).
+pub extern "system" fn WSAStringToAddressW(string: u64, af: i32, _info: u64, sa: u64, salen: u64) -> i32 {
+    int(started().and_then(|()| {
+        if string == 0 || salen == 0 {
+            return Err(WSAEFAULT);
+        }
+        let family = match af {
+            AF_INET => family::V4,
+            AF_INET6 => family::V6,
+            _ => return Err(WSAEINVAL),
+        };
+        let units = ptr::wide_str(ptr::GuestPtr::new(string));
+        let mut b = [0u8; 2 * text::SOCKADDR_TEXT];
+        let mut n = 0;
+        for u in units.iter() {
+            *b.get_mut(n).ok_or(WSAEINVAL)? = u8::try_from(u).map_err(|_| WSAEINVAL)?;
+            n += 1;
+        }
+        let a = text::sockaddr_parse(&b[..n], family).ok_or(WSAEINVAL)?;
+        let (bytes, size) = proto::sockaddr_to(&a);
+        let len = ptr::GuestPtr::<i32>::new(salen);
+        let room = len.read();
+        len.write(size as i32);
+        if sa == 0 || room < size as i32 {
+            return Err(WSAEFAULT);
+        }
+        ptr::write_out(sa, &bytes[..size]);
+        Ok(0)
+    }))
 }

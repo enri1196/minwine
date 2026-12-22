@@ -832,6 +832,10 @@ plan ntdll.dll DbgBreakPoint|DbgUserBreakPoint|DbgUiRemoteBreakin|DbgUiIssueRemo
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
 plan ws2_32.dll InetNtopW M11
+# D1074: the protocol and service lookups a target's online SDK imports.
+plan ws2_32.dll getprotobyname|getprotobynumber|getservbyname|getservbyport M11
+# D1075: socket addresses as text, for the same SDK.
+plan ws2_32.dll WSAAddressToStringW|WSAStringToAddressW M11
 plan vcruntime140.dll __RTtypeid M11
 plan setupapi.dll SetupDiGetClassDevsExW|SetupDiGetDevicePropertyW|CM_Get_Device_IDW M11
 plan iphlpapi.dll IcmpCreateFile|IcmpCloseHandle|IcmpSendEcho M11

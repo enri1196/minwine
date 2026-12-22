@@ -7128,3 +7128,11 @@ mfplat.dll MFCreateMemoryBuffer                         partial  # system-memory
 mfplat.dll MFCreateAlignedMemoryBuffer                  partial  # system-memory IMFMediaBuffer, data aligned (D1005)
 mfplat.dll MFCreateDXGISurfaceBuffer                    partial  # ID3D11Texture2D only; IMFDXGIBuffer GetResource/GetSubresourceIndex; Lock E_NOTIMPL, logged (D1006)
 mfreadwrite.dll MFCreateSourceReaderFromByteStream      partial  # IMFSourceReader over the program's byte stream, decoded by the media host extension (asf, mov; wmv2, wmav2, h264, aac); uncompressed outputs only; D3D manager gives texture samples (D1005, D1006)
+
+# M11 (D1074): the protocol and service lookups; wsock32 forwards to them.
+ws2_32.dll getprotobyname                               partial  tests=winsock::database,conformance:m11_winsock_database   # compiled-in table, not drivers\etc\protocol; its entries and WSANO_DATA inferred (D1074)
+ws2_32.dll getprotobynumber                             partial  tests=winsock::database,conformance:m11_winsock_database   # as getprotobyname (D1074)
+ws2_32.dll getservbyname                                partial  tests=winsock::database,conformance:m11_winsock_database   # compiled-in table, shorter than Windows' drivers\etc\services; entries inferred (D1074)
+ws2_32.dll getservbyport                                partial  tests=winsock::database,conformance:m11_winsock_database   # as getservbyname; the low 16 bits of the port (D1074)
+ws2_32.dll WSAAddressToStringW                          partial  tests=winsock::text,conformance:m11_winsock_address_text   # IPv4 and IPv6 with scope and port; lpProtocolInfo not looked at; the IPv6 forms inferred (D1075)
+ws2_32.dll WSAStringToAddressW                          partial  tests=winsock::text,conformance:m11_winsock_address_text   # strict numeric text, port and numeric scope; short IPv4 forms refused, inferred (D1075)

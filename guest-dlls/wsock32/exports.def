@@ -8,7 +8,7 @@
 ; Sockets 1.1 IPPROTO_IP option numbers of winsock.h to ws2_32's, recv and
 ; recvfrom call ws2_32's. Only the ws2_32 functions minwine has are listed;
 ; the rest of wsock32 (the WSAAsync* lookups, the blocking hooks,
-; getprotoby*, getservby*, TransmitFile, AcceptEx, the name-space and
+; TransmitFile, AcceptEx, the name-space and
 ; service functions, and MSWSOCK's forwards from 24 and 1100 to 1142)
 ; is absent (D54) until minwine has their targets.
 LIBRARY wsock32.dll
@@ -38,6 +38,10 @@ shutdown = ws2_32.shutdown @22
 socket = ws2_32.socket @23
 gethostbyaddr = ws2_32.gethostbyaddr @51
 gethostbyname = ws2_32.gethostbyname @52
+getprotobyname = ws2_32.getprotobyname @53
+getprotobynumber = ws2_32.getprotobynumber @54
+getservbyname = ws2_32.getservbyname @55
+getservbyport = ws2_32.getservbyport @56
 gethostname = ws2_32.gethostname @57
 WSAGetLastError = ws2_32.WSAGetLastError @111
 WSASetLastError = ws2_32.WSASetLastError @112

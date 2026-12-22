@@ -26546,7 +26546,7 @@ ws2_32.dll	WPUCompleteOverlappedRequest	later	later	missing	POST	post-M9	tier-de
 ws2_32.dll	WPUGetProviderPathEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAAccept	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAAddressToStringA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ws2_32.dll	WSAAddressToStringW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	WSAAddressToStringW	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAAdvertiseProvider	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAAsyncGetHostByAddr	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAAsyncGetHostByName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -26617,7 +26617,7 @@ ws2_32.dll	WSASocketA	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	WSASocketW	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	WSAStartup	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	WSAStringToAddressA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ws2_32.dll	WSAStringToAddressW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	WSAStringToAddressW	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAUnadvertiseProvider	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAUnhookBlockingHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAWaitForMultipleEvents	later	M9	partial	T46	M9	target-blockers	t46-winsock
@@ -26699,10 +26699,10 @@ ws2_32.dll	gethostbyname	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	gethostname	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	getnameinfo	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	getpeername	later	M9	partial	T46	M9	target-blockers	t46-winsock
-ws2_32.dll	getprotobyname	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ws2_32.dll	getprotobynumber	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ws2_32.dll	getservbyname	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ws2_32.dll	getservbyport	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	getprotobyname	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	getprotobynumber	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	getservbyname	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	getservbyport	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	getsockname	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	getsockopt	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	htonl	later	M9	partial	T46	M9	target-blockers	t46-winsock
@@ -26770,10 +26770,10 @@ wsock32.dll	gethostbyname	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m
 wsock32.dll	gethostname	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
 wsock32.dll	getnetbyname	later	later	missing	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
 wsock32.dll	getpeername	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
-wsock32.dll	getprotobyname	later	later	missing	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
-wsock32.dll	getprotobynumber	later	later	missing	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
-wsock32.dll	getservbyname	later	later	missing	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
-wsock32.dll	getservbyport	later	later	missing	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
+wsock32.dll	getprotobyname	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
+wsock32.dll	getprotobynumber	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
+wsock32.dll	getservbyname	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
+wsock32.dll	getservbyport	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
 wsock32.dll	getsockname	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
 wsock32.dll	getsockopt	later	M11	tested	POST	post-M9	wsock32-m11-post-m9	m11-wsock32
 wsock32.dll	htonl	later	later	partial	POST	post-M9	wsock32-m11-post-m9	m11-wsock32

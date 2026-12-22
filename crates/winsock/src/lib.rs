@@ -6,6 +6,7 @@
 //! what each Windows value means; the NT layer's `sockets` module uses the
 //! errno table and the event record. The pieces:
 //!
+//! - [`database`]: the protocol and service lookups (D1074);
 //! - [`error`]: the Winsock error codes and the Linux errno, glibc
 //!   resolver and NTSTATUS tables (item 9);
 //! - [`proto`]: families, types, protocols, `sockaddr`, socket options,
@@ -21,6 +22,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod database;
 pub mod error;
 pub mod events;
 pub mod overlapped;

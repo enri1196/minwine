@@ -1004,7 +1004,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `WSARecv`, `WSASend` and `WSAGetOverlappedResult` (M11, D914) scatter and
   gather, and complete overlapped calls by event or completion routine
   (an APC) through a worker thread. `WSAConnect` (M11, D979) is `connect`
-  for a socket without connection data or quality of service. Not
+  for a socket without connection data or quality of service.
+  `getprotobyname`, `getprotobynumber`, `getservbyname` and
+  `getservbyport` (M11, D1074; Hogwarts Legacy's online SDK) answer from
+  compiled-in tables of the usual protocols and services.
+  `WSAAddressToStringW` and `WSAStringToAddressW` (M11, D1075) turn IPv4
+  and IPv6 socket addresses into text and back. Not
   implemented: completion ports, AcceptEx/ConnectEx,
   WSAAsyncSelect, raw sockets, cross-process WSADuplicateSocket, port
   stealing, ReadFile/WriteFile on a socket; every other export is absent
