@@ -364,8 +364,8 @@ pub struct NtLayer {
     vfs: Arc<Vfs>,
     system: SystemInfo,
     /// The processors' layout (D777): the host's, read at the first
-    /// query and kept for the process.
-    topology: std::sync::OnceLock<topology::Topology>,
+    /// query and kept for the process (D1060).
+    topology: topology::Layout,
     exit_status: Option<u32>,
     process_id: u64,
     main_thread_id: u64,
@@ -521,7 +521,7 @@ impl NtLayer {
             streams,
             vfs: Arc::new(vfs),
             system,
-            topology: std::sync::OnceLock::new(),
+            topology: topology::Layout::default(),
             exit_status: None,
             process_id,
             main_thread_id,
@@ -843,15 +843,16 @@ impl NtLayer {
     }
 
     /// Typed setup, without bootstrap serialization or guessed handles.
-    /// Set the processors' layout (D777), once: the runtime reads the
-    /// host's at start-up. A second call is ignored.
-    pub fn set_topology(&self, t: topology::Topology) {
-        let _ = self.topology.set(t);
+    /// Where the processors' layout comes from (D777, D1060): the runtime
+    /// installs the host's, before the first query.
+    pub fn set_topology_source(&mut self, source: topology::Source) {
+        self.topology.source = source;
     }
 
-    /// The processors' layout: the one set, else the processor count alone.
+    /// The processors' layout, read at the first call: the source's, else
+    /// the processor count alone.
     pub fn topology(&self) -> &topology::Topology {
-        self.topology.get_or_init(|| topology::Topology::flat(self.system.number_of_processors))
+        self.topology.get(self.system.number_of_processors)
     }
 
     pub fn startup_info(&self) -> StartupInfo {

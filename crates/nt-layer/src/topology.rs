@@ -3,7 +3,8 @@
 //! `NtQuerySystemInformationEx`.
 //!
 //! The layout is the host's (D607: the values bare-metal Windows on this
-//! machine would report), read once from sysfs (`sys::cpu`) and limited to
+//! machine would report), read once from sysfs (`sys::cpu`), at the first
+//! query (D1060, through the runtime's [`Source`]), and limited to
 //! the `n` processors minwine reports everywhere else (SystemBasicInformation,
 //! the affinity masks, `GetActiveProcessorCount`). The logical processors
 //! are numbered as Windows numbers them: core by core in package, die and
@@ -12,7 +13,7 @@
 //! process may run on. When sysfs does not describe `n` CPUs, the layout
 //! is the processor count alone: one package, die and NUMA node, one core
 //! per logical processor and no caches (a restriction, logged once by the
-//! caller).
+//! source).
 //!
 //! minwine reports at most 64 processors, all in group 0, so every record
 //! has one `GROUP_AFFINITY`. What Learn does not say is inferred, and
@@ -85,7 +86,7 @@ pub struct Lp {
     /// Linux's CPU number, for the frequencies (D778); `None` in the
     /// count-only layout.
     pub host: Option<u32>,
-    /// The clock rates and idle states read at start-up (D778).
+    /// The clock rates and idle states, read with the layout (D778).
     pub power: Power,
 }
 
@@ -146,6 +147,45 @@ pub struct Topology {
     pub caches: Vec<Cache>,
     /// Whether sysfs described the processors (false: the count alone).
     pub from_host: bool,
+}
+
+/// Where a process's layout comes from (D1060): given the processor count,
+/// called once, at the first query. The runtime installs the host's in
+/// every process; without one the layout is [`Topology::flat`], as in the
+/// NT layer's tests.
+#[derive(Clone)]
+pub struct Source(std::sync::Arc<dyn Fn(u32) -> Topology + Send + Sync>);
+
+impl Source {
+    pub fn new(read: impl Fn(u32) -> Topology + Send + Sync + 'static) -> Source {
+        Source(std::sync::Arc::new(read))
+    }
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Source::new(Topology::flat)
+    }
+}
+
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Source")
+    }
+}
+
+/// The processors' layout behind [`Source`], read at the first query and
+/// kept for the process.
+#[derive(Debug, Default)]
+pub(crate) struct Layout {
+    pub source: Source,
+    read: std::sync::OnceLock<Topology>,
+}
+
+impl Layout {
+    pub fn get(&self, processors: u32) -> &Topology {
+        self.read.get_or_init(|| (self.source.0)(processors))
+    }
 }
 
 /// A sysfs CPU list ("0-3,8,10-11").

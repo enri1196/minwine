@@ -1896,6 +1896,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
   The device names, the statuses Learn does not give and the report
   padding are inferred, not observed yet.
+- Child processes report the host's processor layout, as the first process
+  does (cores, SMT, caches, CPU sets, clock rates): every process reads it at
+  its first query (D1060, case `m11_child_topology`).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

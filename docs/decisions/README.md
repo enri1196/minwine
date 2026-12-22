@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1019 entries: 1006 active, 13 superseded.
+1020 entries: 1007 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -789,8 +789,8 @@ is in `claude.md`, section "Decisions".
 | D774 | M10: dbghelp's symbol handler for a crash reporter, from exports and x64 unwind data | active | M10 | D778, D782 | — | [D774-m10-dbghelp-s-symbol-handler-for-a-crash-reporter-exports-and-x64-unwind-data.md](D774-m10-dbghelp-s-symbol-handler-for-a-crash-reporter-exports-and-x64-unwind-data.md) |
 | D775 | M10: witcher3.exe's user32 calls: ghosting, the ANSI layout name and device notifications | active | M10 | D781 | — | [D775-m10-witcher3-s-user32-calls-ghosting-the-ansi-layout-name-and-device-notifications.md](D775-m10-witcher3-s-user32-calls-ghosting-the-ansi-layout-name-and-device-notifications.md) |
 | D776 | M10: shell32's SHCreateDirectoryExW | active | M10 | D781 | — | [D776-m10-shell32-s-shcreatedirectoryexw.md](D776-m10-shell32-s-shcreatedirectoryexw.md) |
-| D777 | M10: the processors' layout from the host's sysfs: GetLogicalProcessorInformationEx and the CPU sets | active | M10 | D781 | — | [D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md](D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md) |
-| D778 | M10: what Witcher 3's native run 48516471360 observed (amends D769, D770, D771, D774) | active | M10 | D781, D942 | — | [D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md](D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md) |
+| D777 | M10: the processors' layout from the host's sysfs: GetLogicalProcessorInformationEx and the CPU sets | active | M10 | D781, D1060 | — | [D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md](D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md) |
+| D778 | M10: what Witcher 3's native run 48516471360 observed (amends D769, D770, D771, D774) | active | M10 | D781, D942, D1060 | — | [D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md](D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md) |
 | D779 | M10: secur32 as a guest DLL whose SSPI tables have no security packages (amends D735) | active | M10 | D784, D786 | — | [D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md](D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md) |
 | D780 | M10: what Witcher 3's launches 16 to 22 stopped on | active | M10 | D784 | — | [D780-m10-what-witcher-3-s-launches-16-to-22-stopped-on.md](D780-m10-what-witcher-3-s-launches-16-to-22-stopped-on.md) |
 | D781 | M10: what Witcher 3's native run 48535403403 observed (amends D775, D776, D777, D778) | active | M10 | D784 | — | [D781-m10-what-witcher-3-s-native-run-48535403403-observed-amends-d775-d776-d777-d778.md](D781-m10-what-witcher-3-s-native-run-48535403403-observed-amends-d775-d776-d777-d778.md) |
@@ -1044,5 +1044,6 @@ is in `claude.md`, section "Decisions".
 | D1034 | M11: GDI presents on Wayland follow the window's frame callbacks (amends D1031) | active | M11 | — | — | [D1034-m11-gdi-presents-on-wayland-follow-the-windows-frame-callbacks-amends-d1031.md](D1034-m11-gdi-presents-on-wayland-follow-the-windows-frame-callbacks-amends-d1031.md) |
 | D1035 | M11: the KDE output order is read through wayland-rs, its protocol generated from the vendored XML (amends D947, D1032) | active | M11 | — | — | [D1035-m11-the-kde-output-order-is-read-through-wayland-rs-its-protocol-generated-from-the-vendored-xml-amends-d947-d1032.md](D1035-m11-the-kde-output-order-is-read-through-wayland-rs-its-protocol-generated-from-the-vendored-xml-amends-d947-d1032.md) |
 | D1036 | M11: The Witcher 3's Steam set: STEAMAPPS_INTERFACE_VERSION009, SteamFriends018, STEAMUSERSTATS_INTERFACE_VERSION013, SteamMatchMakingServers003, and SteamUtils007's GetIPCountry (amends D787, D817) | active | M11 | — | — | [D1036-m11-the-witcher-3-s-steam-set-steamapps009-steamfriends018-steamuserstats013-steammatchmakingservers003-and-steamutils007-s-getipcountry.md](D1036-m11-the-witcher-3-s-steam-set-steamapps009-steamfriends018-steamuserstats013-steammatchmakingservers003-and-steamutils007-s-getipcountry.md) |
+| D1060 | M11: the processors' layout read at the first query, in every process, child processes included (amends D777, D778) | active | M11 | — | — | [D1060-m11-the-processors-layout-read-at-the-first-query-in-every-process-child-processes-included-amends-d777-d778.md](D1060-m11-the-processors-layout-read-at-the-first-query-in-every-process-child-processes-included-amends-d777-d778.md) |
 
 <!-- index:end -->

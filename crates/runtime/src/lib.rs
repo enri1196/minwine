@@ -414,15 +414,8 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let log = diagnostics.line_writer();
     nt_layer.set_diagnostics(diagnostics);
     nt_layer.set_cookie(random_u32());
-    // The processors' layout (D777), read from sysfs once for the process.
-    let topology = ::nt_layer::topology::Topology::from_host(sys::cpu::read().as_ref(), number_of_processors);
-    if !topology.from_host {
-        eprintln!(
-            "minwine: restriction cpu-layout-count-only: sysfs does not describe the {number_of_processors} \
-             processors; one core each, no caches"
-        );
-    }
-    nt_layer.set_topology(topology);
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(log);
+    nt_layer.set_topology_source(host_cpu::topology(log.clone()));
     // The prefix's object region (D537): before any id is handed out.
     nt_layer
         .join_prefix()
@@ -438,7 +431,7 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     // memory only, and the vendor driver DLLs its cards have (D825, D845,
     // D848).
     display_devices::set_up(&mut nt_layer);
-    set_up_hid(&mut nt_layer, Arc::new(log));
+    set_up_hid(&mut nt_layer, log);
     // The host's TPM behind `\Device\TPM` (D955); one that cannot be
     // opened is a PC without a TPM.
     nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
@@ -580,11 +573,14 @@ pub fn run_child(
     let diagnostics = guest_diagnostics();
     let log = diagnostics.line_writer();
     nt_layer.set_diagnostics(diagnostics);
+    // The host's processor layout too (D1060).
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(log);
+    nt_layer.set_topology_source(host_cpu::topology(log.clone()));
     // The same display devices as the creator's (D825, D845, D848).
     display_devices::set_up(&mut nt_layer);
     // The same HID collections (D942): a game Steam starts runs as the
     // `steam.exe` helper's child.
-    set_up_hid(&mut nt_layer, Arc::new(log));
+    set_up_hid(&mut nt_layer, log);
     // And the host's TPM (D955).
     nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
@@ -852,6 +848,7 @@ mod gdi_dc;
 mod gdiplus;
 mod geometry;
 mod hooks;
+mod host_cpu;
 mod imm;
 mod keyboard;
 mod menu;
