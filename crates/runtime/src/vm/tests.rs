@@ -677,3 +677,117 @@ fn an_image_the_host_does_not_map_can_still_be_committed() {
     assert_eq!(vm.query(base).unwrap().state, State::Reserved);
     vm.commit(base, 0x2000, ReadOnly).unwrap();
 }
+
+/// Lightweight host double for huge reservations (e.g. 4 GiB) without
+/// allocating per-page backing vectors.
+#[derive(Default)]
+struct RangeHost {
+    occupied: Vec<Range<u64>>,
+    attempts: usize,
+    /// How often a search asked what is in the way.
+    asked: std::cell::Cell<usize>,
+}
+
+impl Host for RangeHost {
+    type Source = ();
+    fn source(_: std::sync::Arc<sys::mm::Backing>) {}
+    fn source_is_anonymous(_: &()) -> bool {
+        true
+    }
+    fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        self.attempts += 1;
+        let end = addr + len;
+        if self.occupied.iter().any(|r| r.start < end && addr < r.end) {
+            return Err(HostError::Occupied);
+        }
+        Ok(())
+    }
+    fn conflict_end(&self, addr: u64, len: u64) -> Option<u64> {
+        self.asked.set(self.asked.get() + 1);
+        let end = addr.saturating_add(len);
+        self.occupied.iter().filter(|r| r.start < end && addr < r.end).map(|r| r.end).max()
+    }
+    fn map_view(&mut self, addr: u64, len: u64, _: Protect, _: &(), _: u64, _: bool) -> Result<(), HostError> {
+        self.reserve(addr, len)
+    }
+    fn sync_view(_: &(), _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn protect(&mut self, _: u64, _: u64, _: Protect) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn decommit(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn release(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn read(&self, _: u64, _: &mut [u8]) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn write_watch_ready(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn watch(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn rewatch(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn unwatch(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn written(&mut self, _: u64, _: u64, _: u64, _: bool, _: &mut Vec<u64>) -> Result<(), HostError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn large_allocation_jumps_past_distant_host_mapping() {
+    let mut host = RangeHost::default();
+    // A host mapping 512 MiB into the guest range (well beyond 1024 * 64 KiB
+    // = 64 MiB of granule-by-granule retries) and another at 2 GiB + 4 KiB.
+    host.occupied.push(0x2000_0000..0x2010_0000);
+    host.occupied.push(0x8000_0000..0x8000_1000);
+    let mut vm = Vm::new(host, 0x1_0000, 0x10_0000_0000);
+    let gib4 = 0x1_0000_0000;
+    let base = vm.reserve(None, gib4, MemType::Private, Protect::ReadWrite).unwrap();
+    // The cheap steps, then straight past the highest overlapping mapping
+    // (rounded up to 64 KiB).
+    assert_eq!(base, 0x8001_0000);
+    assert_eq!((vm.host().attempts, vm.host().asked.get()), (CHEAP_PLACEMENT_STEPS + 2, 1));
+
+    // Same for reserve_in with an explicit 2 MiB alignment: the host mapping
+    // is 3 GiB past the first candidate, more than the cheap steps cover.
+    let align = 0x20_0000;
+    vm.host_mut_for_tests().occupied.push(0x2_4020_0000..0x2_4020_1000);
+    let base2 = vm.reserve_in((0x10_0000, 0x10_0000_0000, align), gib4, Protect::ReadWrite, None).unwrap();
+    assert_eq!(base2, 0x2_4040_0000);
+    assert_eq!(vm.host().asked.get(), 2);
+
+    // And for map_view when a host mapping sits far inside the window.
+    let mut host = RangeHost::default();
+    host.occupied.push(0x3000_0000..0x3000_2000);
+    let mut vm = Vm::new(host, 0x1_0000, 0x10_0000_0000);
+    let (vbase, _) = vm.map_view(None, gib4, Protect::ReadOnly, (), 0, false).unwrap();
+    assert_eq!(vbase, 0x3001_0000);
+    assert_eq!((vm.host().attempts, vm.host().asked.get()), (CHEAP_PLACEMENT_STEPS + 2, 1));
+}
+
+/// Every search starts from the bottom, so a small host mapping there is met
+/// by each of them: passing it never asks the host, which reads
+/// `/proc/self/maps`.
+#[test]
+fn a_small_host_mapping_is_passed_without_asking_the_host() {
+    let mut host = RangeHost::default();
+    host.occupied.push(0x10_0000..0x20_0000);
+    let mut vm = Vm::new(host, 0x10_0000, 0x10_0000_0000);
+    for i in 0..100 {
+        let base = vm.reserve(None, 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap();
+        assert_eq!(base, 0x20_0000 + i * 0x1_0000);
+    }
+    assert_eq!((vm.host().attempts, vm.host().asked.get()), (100 * 17, 0));
+}

@@ -346,6 +346,27 @@ pub fn find_conflict(maps: &str, start: u64, end: u64) -> Option<(u64, u64, Stri
     })
 }
 
+/// Highest end address of any mapping in `/proc/self/maps` text `maps` that
+/// intersects `start..end`, or `None` when the range is clear.
+pub fn max_conflict_end(maps: &str, start: u64, end: u64) -> Option<u64> {
+    maps.lines()
+        .filter_map(|line| {
+            let (range, _) = line.split_once(' ').unwrap_or((line, ""));
+            let (a, b) = range.split_once('-')?;
+            let (a, b) = (u64::from_str_radix(a, 16).ok()?, u64::from_str_radix(b, 16).ok()?);
+            (a < end && b > start).then_some(b)
+        })
+        .max()
+}
+
+/// Highest end address of any current host mapping intersecting
+/// `start..end`, read from `/proc/self/maps`: tens of microseconds, and
+/// hundreds in a process with thousands of mappings.
+pub fn host_conflict_end(start: u64, end: u64) -> Option<u64> {
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    max_conflict_end(&maps, start, end)
+}
+
 /// Claim `start..end` for the guest. Fails if any host mapping intersects
 /// it. Claiming the same range again succeeds; a different one fails.
 /// The interval must be a subset of the fixed low guest range (D26, D92),
@@ -1011,6 +1032,34 @@ pub(crate) mod tests {
         let (_, _, what) = find_conflict(maps, 0x5555_0000_0000, 0x5556_0000_0000).unwrap();
         assert!(what.ends_with("/usr/bin/minwine"));
         assert_eq!(find_conflict("garbage\n\n", 0, u64::MAX), None);
+    }
+
+    #[test]
+    fn max_conflict_end_returns_highest_overlapping_end() {
+        let maps = "\
+00010000-00020000 r--p 00000000 00:00 0
+20000000-25000000 rw-p 00000000 00:00 0
+80000000-80010000 rw-p 00000000 00:00 0
+200000000-200010000 rw-p 00000000 00:00 0
+";
+        assert_eq!(max_conflict_end(maps, 0x1_0000, 0x1_0001_0000), Some(0x8001_0000));
+        assert_eq!(max_conflict_end(maps, 0x8001_0000, 0x2_0000_0000), None);
+        assert_eq!(max_conflict_end(maps, 0x8001_0000, 0x2_0000_1000), Some(0x2_0001_0000));
+    }
+
+    #[test]
+    fn host_conflict_end_sees_the_live_mappings() {
+        claim();
+        // Addresses no other test uses.
+        let a = 0x3100_0000_0000;
+        assert_eq!(host_conflict_end(a, a + 0x100_0000), None);
+        map_fixed_noreplace(a + 0x10_0000, 2 * PAGE, Prot::RW).unwrap();
+        map_fixed_noreplace(a + 0x80_0000, PAGE, Prot::NONE).unwrap();
+        assert_eq!(host_conflict_end(a, a + 0x100_0000), Some(a + 0x80_0000 + PAGE));
+        assert_eq!(host_conflict_end(a, a + 0x20_0000), Some(a + 0x10_0000 + 2 * PAGE));
+        assert_eq!(host_conflict_end(a + 0x10_0000 + 2 * PAGE, a + 0x80_0000), None);
+        unmap(a + 0x10_0000, 2 * PAGE).unwrap();
+        unmap(a + 0x80_0000, PAGE).unwrap();
     }
 
     #[test]
