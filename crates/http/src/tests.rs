@@ -733,6 +733,30 @@ fn a_name_is_looked_up_on_a_short_lived_thread() {
 }
 
 #[test]
+fn the_tls_configuration_is_built_once_off_the_executor_and_only_for_https() {
+    // D1060: plain HTTP builds none; a session's first HTTPS request builds
+    // it on its own thread, and the next one finds it.
+    let e = exec();
+    let p = pki(&["localhost"], false);
+    let port = tls_server(p.server.clone());
+    let s = session();
+    s.add_root(&p.ca_der);
+    let builds = || e.stats.tls_builds.load(Ordering::Relaxed);
+    fetch_with(&e, &s, target(false, "127.0.0.1", http_server(), "GET", "/redirect"), "", b"").unwrap();
+    assert_eq!(builds(), 0);
+    for _ in 0..2 {
+        let (_, body) = fetch_with(&e, &s, target(true, "localhost", port, "GET", "/plain"), "", b"").unwrap();
+        assert_eq!(body, b"hello");
+        assert_eq!(builds(), 1);
+    }
+    // A root added later: the next request builds it again.
+    s.add_root(&p.ca_der);
+    fetch_with(&e, &s, target(true, "localhost", port, "GET", "/plain"), "", b"").unwrap();
+    assert_eq!(builds(), 2);
+    assert_eq!(e.stats.poll_threads(), 1, "every task polled on the reactor's thread");
+}
+
+#[test]
 fn cancelling_a_read_mid_body_closes_the_connection() {
     // D751 item 5: WinHttpCloseHandle drops the operation's future; the
     // connection closes and no task is left.

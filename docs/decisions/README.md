@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1042 entries: 1029 active, 13 superseded.
+1043 entries: 1030 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -763,7 +763,7 @@ is in `claude.md`, section "Decisions".
 | D748 | M9 Task 46 follow-up: SHAddToRecentDocs writes a shell link (MS-SHLLINK) into the Recent folder (amends D224, D325) | active | M9 | — | — | [D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md](D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md) |
 | D749 | M9 Task 46: ws2_32 (Winsock 2) over host sockets and the io_uring reactor (amends D735) | active | M9 | D914 | — | [D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md](D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md) |
 | D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | D751, D835 | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
-| D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | D1025, D1059 | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
+| D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | D1025, D1059, D1060 | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
 | D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | D756 | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
 | D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | D761, D763, D825, D827, D830, D938, D948, D949, D1031 | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
@@ -1067,5 +1067,6 @@ is in `claude.md`, section "Decisions".
 | D1057 | M11: ISteamHTMLSurface 004 and 005, a list of file names, X11 keysyms for keys, and the game's own answer to "is this callback registered?" (amends D787, D1043) | active | M11 | D1058 | — | [D1057-steam-html-surface-interfaces.md](D1057-steam-html-surface-interfaces.md) |
 | D1058 | M11: Steam Parties, Remote Play, game search and the server browser's friends query; a described struct by value; and what started the probe's relay access (amends D787, D915, D1045, D1046, D1053, D1057) | active | M11 | — | — | [D1058-steam-parties-remote-play-and-friends-query.md](D1058-steam-parties-remote-play-and-friends-query.md) |
 | D1059 | M11: a WinHTTP request closed on the callback thread ends with its last callback (amends D751) | active | M11 | — | — | [D1059-winhttp-close-on-the-callback-thread-ends-with-the-last-callback.md](D1059-winhttp-close-on-the-callback-thread-ends-with-the-last-callback.md) |
+| D1060 | M11: WinHTTP builds a session's TLS configuration on a host thread, when an HTTPS connection needs it (amends D751) | active | M11 | — | — | [D1060-winhttp-builds-its-tls-configuration-on-a-host-thread-when-https-needs-it.md](D1060-winhttp-builds-its-tls-configuration-on-a-host-thread-when-https-needs-it.md) |
 
 <!-- index:end -->

@@ -115,6 +115,8 @@ pub struct Stats {
     pub refused: AtomicU64,
     /// Host threads made for name lookups (an IP literal makes none).
     pub lookups: AtomicU64,
+    /// Host threads made to build a session's TLS configuration.
+    pub tls_builds: AtomicU64,
     /// The distinct threads that polled tasks.
     threads: Mutex<Vec<std::thread::ThreadId>>,
 }
@@ -727,6 +729,42 @@ impl Signal {
         *lock(&self.waker) = Some(cx.waker().clone());
         if self.is_set() { Poll::Ready(()) } else { Poll::Pending }
     }
+}
+
+/// `f`, which may block, on a short-lived host thread named `name` whose
+/// result wakes the task; `Err` when the thread cannot be made.
+pub fn off_thread<T: Send + 'static>(
+    name: &'static str,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = io::Result<T>> + Send {
+    let slot: Arc<Mutex<(Option<T>, Option<Waker>)>> = Arc::new(Mutex::new((None, None)));
+    let mut start = Some(f);
+    std::future::poll_fn(move |cx| {
+        {
+            let mut g = lock(&slot);
+            if let Some(r) = g.0.take() {
+                return Poll::Ready(Ok(r));
+            }
+            g.1 = Some(cx.waker().clone());
+        }
+        if let Some(f) = start.take() {
+            let s = slot.clone();
+            let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+                let r = f();
+                let mut g = lock(&s);
+                g.0 = Some(r);
+                let waker = g.1.take();
+                drop(g);
+                if let Some(w) = waker {
+                    w.wake();
+                }
+            });
+            if let Err(e) = spawned {
+                return Poll::Ready(Err(e));
+            }
+        }
+        Poll::Pending
+    })
 }
 
 /// `fut`, unless `cancel` is set first.

@@ -71,7 +71,6 @@ pub struct Slot {
     id: u64,
     tag: u64,
     asynchronous: bool,
-    session: Arc<Session>,
     cancel: Arc<Signal>,
     st: Mutex<SlotState>,
 }
@@ -343,14 +342,13 @@ pub(crate) fn request(
                 referrer: (!referrer.is_empty()).then_some(referrer),
                 accept: (!accept.is_empty()).then_some(accept),
             };
-            return match Request::open(session.clone(), t) {
+            return match Request::open(session, t) {
                 Ok(r) => {
                     let id = b.http.next + 1;
                     let slot = Slot {
                         id,
                         tag: h.tag,
                         asynchronous: h.flags & request_flags::ASYNC != 0,
-                        session,
                         cancel: r.canceller(),
                         st: Mutex::new(SlotState { req: Some(r), ..SlotState::default() }),
                     };
@@ -615,11 +613,6 @@ impl Wait {
             }
             Job::Submit { engine, owner, queue, slot, operation, op } => {
                 let Some(exec) = exec else { return answer(failed(error::INTERNAL_ERROR), &[]) };
-                // The one step that may block before the future runs: the
-                // session's TLS configuration (D751 item 1).
-                if matches!(op, Op::Send { .. } | Op::Receive) {
-                    slot.session.tls_config();
-                }
                 let src = (!slot.asynchronous).then(|| engine.ready_source());
                 // An asynchronous AVAILABLE or READ whose output can hold
                 // DRAIN's record is polled once now, on this thread (D1025).

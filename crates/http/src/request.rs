@@ -89,20 +89,19 @@ impl Session {
 
     /// Trust `der` too.
     pub fn add_root(&self, der: &[u8]) {
-        lock(&self.roots).push(CertificateDer::from(der.to_vec()));
+        let mut roots = lock(&self.roots);
+        roots.push(CertificateDer::from(der.to_vec()));
         *lock(&self.tls) = None;
     }
 
-    /// The session's rustls configuration, built at the first call (the
-    /// host bundle is read once per process). Callers that must not block
-    /// call it before an operation starts (D751 item 1).
-    pub fn tls_config(&self) -> Arc<ClientConfig> {
-        let mut g = lock(&self.tls);
-        if let Some(c) = g.as_ref() {
-            return c.clone();
-        }
-        let c = tls::client_config(&lock(&self.roots), self.host_roots);
-        *g = Some(c.clone());
+    /// Build and keep the rustls configuration (the host bundle is read once
+    /// per process). It may block: never on the reactor's thread. `roots`
+    /// stays locked, so that a root added meanwhile drops this result; `tls`,
+    /// which the reactor's thread takes, is locked only to store it.
+    fn build_tls(&self) -> Arc<ClientConfig> {
+        let roots = lock(&self.roots);
+        let c = tls::client_config(&roots, self.host_roots);
+        *lock(&self.tls) = Some(c.clone());
         c
     }
 }
@@ -427,42 +426,26 @@ fn literal(host: &str) -> Option<Addr> {
 
 /// glibc's resolver on a short-lived host thread (D750 item 3); `MINWINE`
 /// is the host's own node name, then loopback (D749 item 10).
-fn resolve(exec: &Arc<Exec>, host: &str) -> impl Future<Output = Result<Vec<Addr>, u32>> + Send + use<> {
-    type Slot = Arc<Mutex<(Option<Result<Vec<Addr>, u32>>, Option<std::task::Waker>)>>;
-    let slot: Slot = Arc::default();
-    let mut started = false;
+async fn resolve(exec: &Arc<Exec>, host: &str) -> Result<Vec<Addr>, u32> {
+    if let Some(a) = literal(host) {
+        return Ok(vec![a]);
+    }
+    exec.stats.lookups.fetch_add(1, Ordering::Relaxed);
     let host = host.to_string();
-    let lit = literal(&host);
-    let exec = exec.clone();
-    std::future::poll_fn(move |cx| {
-        if let Some(a) = lit {
-            return Poll::Ready(Ok(vec![a]));
-        }
-        let mut g = lock(&slot);
-        if let Some(r) = g.0.take() {
-            return Poll::Ready(r);
-        }
-        g.1 = Some(cx.waker().clone());
-        drop(g);
-        if !started {
-            started = true;
-            let s = slot.clone();
-            let h = host.clone();
-            exec.stats.lookups.fetch_add(1, Ordering::Relaxed);
-            let spawned = std::thread::Builder::new().name("winhttp-resolve".into()).spawn(move || {
-                let r = lookup(&h);
-                let mut g = lock(&s);
-                g.0 = Some(r);
-                if let Some(w) = g.1.take() {
-                    w.wake();
-                }
-            });
-            if spawned.is_err() {
-                return Poll::Ready(Err(error::INTERNAL_ERROR));
-            }
-        }
-        Poll::Pending
-    })
+    rt::off_thread("winhttp-resolve", move || lookup(&host)).await.unwrap_or(Err(error::INTERNAL_ERROR))
+}
+
+/// `session`'s rustls configuration. The first one is built on a
+/// short-lived host thread (D1060): it reads the host's CA bundle, which
+/// neither the calling guest thread nor the reactor's waits for.
+async fn tls_config(exec: &Arc<Exec>, session: &Arc<Session>) -> Result<Arc<ClientConfig>, Fail> {
+    let built = lock(&session.tls).clone();
+    if let Some(c) = built {
+        return Ok(c);
+    }
+    exec.stats.tls_builds.fetch_add(1, Ordering::Relaxed);
+    let s = session.clone();
+    rt::off_thread("winhttp-tls", move || s.build_tls()).await.map_err(|_| Fail::err(error::INTERNAL_ERROR))
 }
 
 fn lookup(host: &str) -> Result<Vec<Addr>, u32> {
@@ -749,8 +732,8 @@ impl Request {
         let io = match (self.url.secure, &proxy) {
             (false, _) => Io::Plain(tcp),
             (true, None) => {
-                let mut s =
-                    TlsStream::new(tcp, self.session.tls_config(), &self.url.host).map_err(|e| handshake_fail(&e))?;
+                let config = tls_config(exec, &self.session).await?;
+                let mut s = TlsStream::new(tcp, config, &self.url.host).map_err(|e| handshake_fail(&e))?;
                 timed(exec, t.send, std::future::poll_fn(|cx| s.poll_handshake(cx)))
                     .await?
                     .map_err(|e| handshake_fail(&e))?;
@@ -759,8 +742,8 @@ impl Request {
             (true, Some(_)) => {
                 let agent = self.session.agent.clone();
                 let up = tunnel(exec, &group, tcp, t, self.url.host_port(), agent).await?;
-                let mut s =
-                    TlsStream::new(up, self.session.tls_config(), &self.url.host).map_err(|e| handshake_fail(&e))?;
+                let config = tls_config(exec, &self.session).await?;
+                let mut s = TlsStream::new(up, config, &self.url.host).map_err(|e| handshake_fail(&e))?;
                 timed(exec, t.send, std::future::poll_fn(|cx| s.poll_handshake(cx)))
                     .await?
                     .map_err(|e| handshake_fail(&e))?;

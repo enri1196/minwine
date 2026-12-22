@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** D1025, D1059
+- **Amended by:** D1025, D1059, D1060
 - **Superseded by:** —
 
 **Decision.** A WinHTTP operation is a future that minwine's per-process
