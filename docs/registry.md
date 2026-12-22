@@ -22,6 +22,7 @@ it is present. Checksums are CRC-32C (Castagnoli, reflected polynomial
 | `machine.hive`, `machine.log` | `\REGISTRY\MACHINE` (`HKEY_LOCAL_MACHINE`) |
 | `user.hive`, `user.log` | `\REGISTRY\USER\<SID>` (`HKEY_CURRENT_USER`) |
 | `classes.hive`, `classes.log` | `\REGISTRY\USER\<SID>_Classes`, the user's half of `HKEY_CLASSES_ROOT` |
+| `authroot.stamp` | which CA bundle the `AuthRoot` store was imported from ([D1061](decisions/D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md)); not part of the format |
 | `*.hive.tmp`, `*.log.tmp` | a checkpoint being written; a leftover is deleted by the next process that locks its hive |
 
 `HKEY_CLASSES_ROOT` is the classes hive layered over the machine hive's

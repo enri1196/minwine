@@ -890,8 +890,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   registry, offline (revocation is never fetched). Notepad++'s and
   SumatraPDF's own signatures verify. Since D863 every root of the host's
   CA bundle is trusted too: `minwine run` copies the bundle into the
-  prefix's `AuthRoot` store, so a target program's DigiCert-signed
-  `steam_api64.dll` verifies. Then (D740): version.dll's
+  prefix's `AuthRoot` store (again only when the bundle changes, D1061), so
+  a target program's DigiCert-signed `steam_api64.dll` verifies. Then (D740): version.dll's
   GetFileVersionInfoW/SizeW and VerQueryValueW, GetPrivateProfileSectionNamesW
   and GetPrivateProfileIntW, the application-restart registration,
   PathMatchSpecW, AssocQueryStringW (the command string) and

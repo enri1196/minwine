@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1020 entries: 1007 active, 13 superseded.
+1021 entries: 1008 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -875,7 +875,7 @@ is in `claude.md`, section "Decisions".
 | D860 | M11: kernel32 exports code where Windows' kernel32 has code, and forwarders with Windows' targets (amends D682) | active | M11 | — | — | [D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md](D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md) |
 | D861 | M11: GetProcessMitigationPolicy answers Windows' defaults for a default process | active | M11 | — | — | [D861-m11-getprocessmitigationpolicy-answers-windows-defaults-for-a-default-process.md](D861-m11-getprocessmitigationpolicy-answers-windows-defaults-for-a-default-process.md) |
 | D862 | M11: mfc140u's KERNEL32 imports: the win.ini profile forms, atom tables and the thread locale | active | M11 | — | — | [D862-m11-mfc140u-kernel32-imports-win-ini-profile-forms-atom-tables-and-the-thread-locale.md](D862-m11-mfc140u-kernel32-imports-win-ini-profile-forms-atom-tables-and-the-thread-locale.md) |
-| D863 | M11: the host's CA bundle becomes the prefix's AuthRoot store, trusted for code signing (amends D739) | active | M11 | — | — | [D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md](D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md) |
+| D863 | M11: the host's CA bundle becomes the prefix's AuthRoot store, trusted for code signing (amends D739) | active | M11 | D1061 | — | [D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md](D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md) |
 | D864 | M11: UCRT's T size prefix with s and c takes the format string's width | active | M11 | — | — | [D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md](D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md) |
 | D865 | M11: the CRT functions mfc140u imports: heap in place, wide and multibyte strings, wide stream text, secure conversions | active | M11 | — | — | [D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md](D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md) |
 | D866 | Each Steam launch writes minwine's output to a log file in the prefix, and vkd3d-proton logs beside DXVK (amends D813, D823) | active | M11 | — | — | [D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md](D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md) |
@@ -1045,5 +1045,6 @@ is in `claude.md`, section "Decisions".
 | D1035 | M11: the KDE output order is read through wayland-rs, its protocol generated from the vendored XML (amends D947, D1032) | active | M11 | — | — | [D1035-m11-the-kde-output-order-is-read-through-wayland-rs-its-protocol-generated-from-the-vendored-xml-amends-d947-d1032.md](D1035-m11-the-kde-output-order-is-read-through-wayland-rs-its-protocol-generated-from-the-vendored-xml-amends-d947-d1032.md) |
 | D1036 | M11: The Witcher 3's Steam set: STEAMAPPS_INTERFACE_VERSION009, SteamFriends018, STEAMUSERSTATS_INTERFACE_VERSION013, SteamMatchMakingServers003, and SteamUtils007's GetIPCountry (amends D787, D817) | active | M11 | — | — | [D1036-m11-the-witcher-3-s-steam-set-steamapps009-steamfriends018-steamuserstats013-steammatchmakingservers003-and-steamutils007-s-getipcountry.md](D1036-m11-the-witcher-3-s-steam-set-steamapps009-steamfriends018-steamuserstats013-steammatchmakingservers003-and-steamutils007-s-getipcountry.md) |
 | D1060 | M11: the processors' layout read at the first query, in every process, child processes included (amends D777, D778) | active | M11 | — | — | [D1060-m11-the-processors-layout-read-at-the-first-query-in-every-process-child-processes-included-amends-d777-d778.md](D1060-m11-the-processors-layout-read-at-the-first-query-in-every-process-child-processes-included-amends-d777-d778.md) |
+| D1061 | M11: an unchanged CA bundle is imported once per prefix (amends D863) | active | M11 | — | — | [D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md](D1061-m11-an-unchanged-ca-bundle-is-imported-once-per-prefix-amends-d863.md) |
 
 <!-- index:end -->

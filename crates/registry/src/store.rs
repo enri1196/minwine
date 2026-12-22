@@ -384,6 +384,15 @@ impl Store {
         r
     }
 
+    /// The random id the machine hive of `prefix` got when its store was
+    /// created, without opening the store: another id, or `None` (no hive,
+    /// or not one of ours), is another store (D1061).
+    pub fn machine_hive_id(prefix: &Path) -> Option<[u8; 16]> {
+        let mut head = [0u8; format::CHECKPOINT_ID_END];
+        File::open(files(&Self::dir(prefix), HiveKind::Machine)[0].as_path()).ok()?.read_exact(&mut head).ok()?;
+        format::checkpoint_hive_id(&head, HiveKind::Machine)
+    }
+
     /// Open (creating if needed) the store of `prefix`.
     pub fn open(prefix: &Path, user: &str) -> Result<Store, Error> {
         Self::open_at_boot(prefix, user, boot_id()?)
