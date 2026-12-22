@@ -149,18 +149,9 @@ pub fn setting(blob: &[u8], namespace: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&b.units(v).collect::<Vec<u16>>()))
 }
 
-/// The system default context: Common-Controls 5.82 (D316).
-pub fn system_default() -> Vec<u8> {
-    let none = |_: &str| -> Result<Vec<u8>, NtStatus> { Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
-    let mut src = HostSource { read: &none, app_dir: String::new(), items: Vec::new() };
-    src.items.push(Item {
-        text: store::COMCTL5.to_string(),
-        dir: store::FILES_DIR.to_string(),
-        manifest: format!(r"{}\{}", store::DIR, store::FILES[1].0),
-        flags: ASM_STORE,
-    });
-    build(&mut src).expect("the built-in 5.82 manifest compiles")
-}
+/// The system default context: Common-Controls 5.82 (D316), compiled by the
+/// build script (D1066).
+pub const SYSTEM_DEFAULT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/system_default.actctx"));
 
 #[cfg(test)]
 mod tests {
@@ -218,10 +209,24 @@ mod tests {
 
     #[test]
     fn the_system_default_redirects_comctl32_to_5_82() {
-        let b = system_default();
-        let blob = Blob::new(&b).unwrap();
+        let blob = Blob::new(SYSTEM_DEFAULT).unwrap();
         assert_eq!(blob.assembly(0).version, [5, 82, 19041, 1]);
         assert!(blob.find(blob::S_DLL, "comctl32.dll".encode_utf16()).is_some());
         assert!(blob.find(blob::S_CLASS, "Button".encode_utf16()).is_some());
+    }
+
+    /// D1066: the built context is the one the store's manifest compiles to
+    /// here.
+    #[test]
+    fn the_built_system_default_is_the_compiled_one() {
+        let none = |_: &str| -> Result<Vec<u8>, NtStatus> { Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
+        let mut src = HostSource { read: &none, app_dir: String::new(), items: Vec::new() };
+        src.items.push(Item {
+            text: store::COMCTL5.to_string(),
+            dir: store::FILES_DIR.to_string(),
+            manifest: format!(r"{}\{}", store::DIR, store::FILES[1].0),
+            flags: ASM_STORE,
+        });
+        assert!(build(&mut src).unwrap() == SYSTEM_DEFAULT);
     }
 }

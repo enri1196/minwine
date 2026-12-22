@@ -766,8 +766,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         runtime_data: startup.runtime_data.clone(),
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
-    let system = actctx::system_default();
-    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), &system))?;
+    let system = actctx::SYSTEM_DEFAULT;
+    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
     rt.image_started(image_path);
