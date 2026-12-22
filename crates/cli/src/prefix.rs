@@ -36,6 +36,12 @@ pub fn valid_component(name: &str) -> bool {
 
 /// Reuse existing Windows-spelled directories, including case variants.
 fn ensure_dir(base: &Path, relative: &str) -> io::Result<PathBuf> {
+    // The exact names win below, so a directory that is there under them is
+    // the answer: one look instead of a listing per component (D1068).
+    let exact = base.join(relative);
+    if exact.is_dir() {
+        return Ok(exact);
+    }
     let mut dir = base.to_path_buf();
     for part in relative.split('/') {
         let mut names = fs::read_dir(&dir)?.map(|e| e.map(|e| e.file_name())).collect::<io::Result<Vec<_>>>()?;
@@ -84,11 +90,16 @@ fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 fn write_store(drive_c: &Path) -> io::Result<()> {
     let dir = ensure_dir(drive_c, "Windows/WinSxS/Manifests")?;
     for (name, text) in manifest::store::FILES {
-        if !present(&dir, name)? {
-            publish(&dir, name, text.as_bytes())?;
-        } else if let Ok(old) = fs::read(dir.join(name))
-            && manifest::store::SUPERSEDED.iter().any(|(n, t)| n == name && t.as_bytes() == old)
-        {
+        let path = dir.join(name);
+        let Ok(found) = fs::metadata(&path) else {
+            if !present(&dir, name)? {
+                publish(&dir, name, text.as_bytes())?;
+            }
+            continue;
+        };
+        // Read only when its size is an older text's (D1068).
+        let mut older = manifest::store::SUPERSEDED.iter().filter(|(n, t)| n == name && t.len() as u64 == found.len());
+        if older.any(|(_, t)| fs::read(&path).is_ok_and(|old| old == t.as_bytes())) {
             replace(&dir, name, text.as_bytes())?;
         }
     }
@@ -735,6 +746,31 @@ mod tests {
             fs::create_dir(&path).unwrap();
             assert!(p.dos_path(&path).is_err());
         }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// A complete prefix is recognised, and one that lost a directory or has
+    /// one in another case is repaired as a new one is (D1068).
+    #[test]
+    fn a_later_start_makes_what_is_missing_and_reuses_other_cases() {
+        let base = std::env::temp_dir().join(format!("minwine-prefix-repair-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let c = Prefix::new(&base, Some("tester")).unwrap().drive_c;
+        fs::remove_dir(c.join("Windows/Temp")).unwrap();
+        fs::remove_dir_all(c.join("Users/tester/AppData/Local")).unwrap();
+        let store = c.join("Windows/WinSxS/Manifests");
+        fs::remove_file(store.join(manifest::store::FILES[0].0)).unwrap();
+        fs::rename(c.join("ProgramData"), c.join("PROGRAMDATA")).unwrap();
+        fs::rename(c.join("Windows/System32"), c.join("Windows/system32")).unwrap();
+        let p = Prefix::new(&base, Some("tester")).unwrap();
+        assert!(c.join("Windows/Temp").is_dir() && c.join("Users/tester/AppData/Local/Temp").is_dir());
+        assert_eq!(fs::read_to_string(store.join(manifest::store::FILES[0].0)).unwrap(), manifest::store::FILES[0].1);
+        assert!(!c.join("ProgramData").exists() && !c.join("Windows/System32").exists());
+        assert_eq!(p.system32(), c.join("Windows/system32"));
+        // A file where a directory belongs is still an error.
+        fs::remove_dir(c.join("work")).unwrap();
+        fs::write(c.join("work"), b"").unwrap();
+        assert!(Prefix::new(&base, Some("tester")).is_err());
         fs::remove_dir_all(base).unwrap();
     }
 

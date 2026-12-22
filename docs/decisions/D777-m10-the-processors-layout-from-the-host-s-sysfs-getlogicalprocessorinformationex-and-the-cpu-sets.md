@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** D781
+- **Amended by:** D781, D1072
 - **Superseded by:** —
 
 **Decision.** Launch 14 of The Witcher 3 stops at

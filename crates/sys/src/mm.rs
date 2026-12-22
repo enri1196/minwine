@@ -82,6 +82,19 @@ static GUEST_RANGE: OnceLock<(u64, u64)> = OnceLock::new();
 /// No callbacks/VM lock acquisition occur under a copy's read lease.
 static OWNED: Line<RwLock<BTreeMap<u64, u64>>> = Line(RwLock::new(BTreeMap::new()));
 
+/// The parts of the owned mappings that are not private anonymous memory:
+/// views of a section or a file, and minwine's shared pages. Other addresses,
+/// or other processes, can reach the same bytes, and a file view can stop
+/// being readable when the file is truncated (D1063). Changed only under
+/// [`OWNED`]'s write lock, so a lease pins it too.
+static SHARED: RwLock<BTreeMap<u64, u64>> = RwLock::new(BTreeMap::new());
+
+/// Held shared by every protection change of guest pages, and exclusively by
+/// a direct copy ([`crate::guest_copy::GuestAccess::copy_direct`]) from its
+/// check of the source to its last byte (D1063). Taken after the ownership
+/// lease, never the other way round.
+static PROTECTION: Line<RwLock<()>> = Line(RwLock::new(()));
+
 /// A static on cache lines of its own (128 bytes: adjacent-line prefetch).
 /// Every leased copy writes the ownership lock's word and every copy reads
 /// the version, so neither may share a line with the other or with
@@ -266,6 +279,31 @@ fn forget(regions: &mut BTreeMap<u64, u64>, addr: u64, end: u64) {
     }
 }
 
+fn shared_map() -> std::sync::RwLockWriteGuard<'static, BTreeMap<u64, u64>> {
+    SHARED.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `addr..end` is a view now (the caller holds the ownership write lock).
+fn mark_shared(addr: u64, end: u64) {
+    let mut shared = shared_map();
+    forget(&mut shared, addr, end);
+    shared.insert(addr, end);
+}
+
+/// Is all of `addr..end`, owned under the caller's lease, private anonymous
+/// memory: reached through no other address?
+pub(crate) fn private_memory(addr: u64, end: u64) -> bool {
+    let shared = SHARED.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The ranges never overlap: the last one that starts before `end` ends last.
+    shared.range(..end).next_back().is_none_or(|(_, &e)| e <= addr)
+}
+
+/// Keep every guest page's protection as it is until the guard drops. The
+/// caller holds an ownership lease.
+pub(crate) fn hold_protection() -> io::Result<std::sync::RwLockWriteGuard<'static, ()>> {
+    PROTECTION.write().map_err(|_| io::Error::other("guest protection lock poisoned"))
+}
+
 /// Why [`claim_guest_range`] failed.
 #[derive(Debug)]
 pub enum ClaimError {
@@ -392,6 +430,7 @@ pub fn protect(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
 }
 
 fn protect_owned(addr: u64, len: u64, flags: MprotectFlags) -> io::Result<()> {
+    let _changing = PROTECTION.read().map_err(|_| io::Error::other("guest protection lock poisoned"))?;
     // SAFETY: the caller holds an ownership lease over these mapped guest
     // bytes. Unmap/host reuse cannot invalidate it; no Rust object lives here.
     Ok(unsafe { rustix::mm::mprotect(addr as *mut _, len as usize, flags) }?)
@@ -421,6 +460,7 @@ pub fn unmap(addr: u64, len: u64) -> io::Result<()> {
     // Fail conservatively too: never leave ownership of an uncertain mapping
     // available to safe copies. Other threads cannot copy until we unlock.
     forget(&mut regions, addr, addr + len);
+    forget(&mut shared_map(), addr, addr + len);
     Ok(r?)
 }
 
@@ -523,6 +563,7 @@ impl SharedPage {
             forget(&mut regions, addr, addr + PAGE);
             return Err(e.into());
         }
+        mark_shared(addr, addr + PAGE);
         Ok(())
     }
 }
@@ -621,6 +662,7 @@ impl SharedRegion {
             forget(&mut regions, addr, addr + self.len);
             return Err(e.into());
         }
+        mark_shared(addr, addr + self.len);
         Ok(())
     }
 }
@@ -632,6 +674,16 @@ impl Drop for SharedRegion {
         // borrow `self`, so none outlives it.
         let _ = unsafe { rustix::mm::munmap(self.host as *mut _, self.len as usize) };
     }
+}
+
+/// A part of a file laid over guest pages by [`Backing::map_over`]: `len`
+/// bytes from `offset` at `addr`, all page multiples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilePiece {
+    pub addr: u64,
+    pub len: u64,
+    pub offset: u64,
+    pub prot: Prot,
 }
 
 /// The host object behind a file section and its views (D170): a private
@@ -734,6 +786,55 @@ impl Backing {
             return Err(err(EEXIST));
         }
         regions.insert(addr, addr + len);
+        mark_shared(addr, addr + len);
+        Ok(())
+    }
+
+    /// Read `buf.len()` bytes at `offset`; a file that ends first is an
+    /// error (`UnexpectedEof`). A `pread`, so a truncated file never faults
+    /// the host.
+    pub fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
+        self.file.read_exact_at(buf, offset)
+    }
+
+    /// Lay parts of the backing over guest pages the caller's VA manager
+    /// reserved itself (`MAP_FIXED | MAP_PRIVATE`: copy-on-write, the file is
+    /// never written): a DLL's sections, each at its place in the image
+    /// (D1064). Every piece must lie in owned guest memory; its pages lose
+    /// their contents. The pieces enter the ledger of non-private memory in
+    /// the same write lease (D1063).
+    ///
+    /// `EPERM` and `EACCES` (an executable piece of a `noexec` mount) leave
+    /// the piece and the ones after it as they were: the kernel checks them
+    /// before it replaces anything.
+    pub fn map_over(&self, pieces: &[FilePiece]) -> io::Result<()> {
+        for p in pieces {
+            check_guest(p.addr, p.len)?;
+            if i64::try_from(p.offset).is_err() || !p.offset.is_multiple_of(PAGE) {
+                return Err(err(EINVAL));
+            }
+        }
+        let mut regions = owned_write()?;
+        if !pieces.iter().all(|p| covers(&regions, p.addr, p.addr + p.len)) {
+            return Err(err(EINVAL));
+        }
+        let flags = MapFlags::PRIVATE | MapFlags::FIXED;
+        for p in pieces {
+            let prot = p.prot.map_flags();
+            // SAFETY: the piece lies inside the claimed guest range, where no
+            // Rust object lives, on pages this module owns (checked under the
+            // write lease, which excludes copies); replacing them affects only
+            // guest memory. The descriptor is our own.
+            let r = unsafe { rustix::mm::mmap(p.addr as *mut _, p.len as usize, prot, flags, &self.file, p.offset) };
+            if let Err(e) = r {
+                if !matches!(e, Errno::PERM | Errno::ACCESS) {
+                    forget(&mut regions, p.addr, p.addr + p.len);
+                }
+                return Err(e.into());
+            }
+            mark_shared(p.addr, p.addr + p.len);
+        }
         Ok(())
     }
 
@@ -865,6 +966,35 @@ pub(crate) mod tests {
         assert!(covers(&regions, 0x3800, 0x4000));
         forget(&mut regions, 0, 0x5800);
         assert_eq!(regions, BTreeMap::from([(0x5800, 0x6000)]));
+    }
+
+    /// Private anonymous memory is told from views, and an address mapped
+    /// again is what it is now (D1063).
+    #[test]
+    fn views_are_not_private_memory() {
+        claim();
+        let a = 0x2000_00A0_0000;
+        map_fixed_noreplace(a, 3 * PAGE, Prot::RW).unwrap();
+        map_fixed_noreplace(a + 4 * PAGE, PAGE, Prot::RW).unwrap();
+        assert!(private_memory(a, a + 3 * PAGE));
+        // A page of it replaced by a shared one.
+        let page = SharedPage::new().unwrap();
+        page.map_into_guest(a + PAGE).unwrap();
+        assert!(!private_memory(a, a + 3 * PAGE));
+        assert!(!private_memory(a + 2 * PAGE - 1, a + 2 * PAGE));
+        assert!(private_memory(a, a + PAGE) && private_memory(a + 2 * PAGE, a + 3 * PAGE));
+        // A view of a section, between two private mappings.
+        let section = Backing::anonymous(PAGE).unwrap();
+        section.map_into_guest(a + 3 * PAGE, PAGE, Prot::RW, 0, true).unwrap();
+        assert!(!private_memory(a + 2 * PAGE, a + 5 * PAGE));
+        assert!(private_memory(a + 4 * PAGE, a + 5 * PAGE));
+        // A failed mapping marks nothing; an unmap forgets.
+        assert!(section.map_into_guest(a + 4 * PAGE, PAGE, Prot::RW, 0, true).is_err());
+        assert!(private_memory(a + 4 * PAGE, a + 5 * PAGE));
+        unmap(a, 5 * PAGE).unwrap();
+        map_fixed_noreplace(a, 5 * PAGE, Prot::RW).unwrap();
+        assert!(private_memory(a, a + 5 * PAGE));
+        unmap(a, 5 * PAGE).unwrap();
     }
 
     #[test]
@@ -1100,6 +1230,44 @@ pub(crate) mod tests {
             assert_eq!(protect(addr, len, Prot::R).unwrap_err().raw_os_error(), Some(EINVAL), "{addr:#x}+{len:#x}");
         }
         unmap(a, 0x1000).unwrap();
+    }
+
+    #[test]
+    fn file_pieces_lie_copy_on_write_over_owned_pages() {
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        let backing = Backing::anonymous(0x3000).unwrap();
+        for page in 0..3u8 {
+            backing.write_at(page as u64 * PAGE, &[page + 1; PAGE as usize]).unwrap();
+        }
+        let a = 0x2000_1050_0000;
+        map_fixed_noreplace(a, 0x4000, Prot::NONE).unwrap();
+        let piece = |at, len, offset, prot| FilePiece { addr: a + at, len, offset, prot };
+        backing.map_over(&[piece(0x1000, 0x1000, 0x2000, Prot::RW), piece(0x3000, 0x1000, 0, Prot::R)]).unwrap();
+        let mut b = [0u8; 1];
+        mem.read(a + 0x1FFF, &mut b).unwrap();
+        assert_eq!(b, [3]);
+        mem.read(a + 0x3000, &mut b).unwrap();
+        assert_eq!(b, [1]);
+        assert!(mem.read(a, &mut b).is_err() && mem.read(a + 0x2000, &mut b).is_err(), "the gaps stay as they were");
+        assert!(mem.write(a + 0x3000, &[9]).is_err(), "read-only");
+        // A write stays out of the file.
+        mem.write(a + 0x1000, &[9]).unwrap();
+        backing.read_at(0x2000, &mut b).unwrap();
+        assert_eq!(b, [3]);
+        // Pages that are not owned, or a bad offset: nothing is mapped.
+        for bad in [piece(0x4000, 0x1000, 0, Prot::R), piece(0x3000, 0x2000, 0, Prot::R), piece(0, 0x1000, 1, Prot::R)]
+        {
+            let e = backing.map_over(&[piece(0, 0x1000, 0, Prot::R), bad]).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(EINVAL), "{bad:?}");
+            assert!(mem.read(a, &mut b).is_err());
+        }
+        // A file cut short: a copy fails, it does not end the process.
+        backing.file.set_len(0).unwrap();
+        assert!(mem.read(a + 0x3000, &mut b).is_err());
+        assert_eq!(backing.read_at(0, &mut b).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        unmap(a, 0x4000).unwrap();
     }
 
     #[test]

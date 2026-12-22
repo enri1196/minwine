@@ -123,12 +123,20 @@ fn xaudio_wrapper_name(name: &str) -> bool {
         || lower.contains("xaudio_")
 }
 
+/// `p` with its symbolic links resolved (`p` itself when it does not
+/// exist): a worktree whose `target/deps` links to another checkout's holds
+/// a build that recorded that checkout's paths.
+fn real(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
 /// `cargo xtask faudio-check` (D552 item 5): the errors, after printing what
 /// was checked.
 pub fn check(root: &Path) -> Result<Vec<String>> {
     let mut errs = Vec::new();
     let build = root.join(FAUDIO_BUILD);
-    let tree = root.join("target/deps").join(FAUDIO_TREE);
+    let tree = real(&root.join("target/deps").join(FAUDIO_TREE));
+    let sdl_prefix = real(&root.join(SDL_PREFIX));
     let core = root.join(FAUDIO_PREFIX).join("lib").join(FAUDIO_CORE_LIB);
     let upstream = build.join("libFAudio.a");
     let sdl = root.join(SDL_PREFIX).join("lib/libSDL3.a");
@@ -183,7 +191,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             None => errs.push(format!("{member}: no build edge in {}", build.join("build.ninja").display())),
             Some(e) => {
                 let head = e.lines().next().unwrap_or("");
-                if !head.split_whitespace().any(|w| Path::new(w) == source) {
+                if !head.split_whitespace().any(|w| real(Path::new(w)) == source) {
                     errs.push(format!("{member}: not compiled from {}", source.display()));
                 }
                 let defines = e.lines().find_map(|l| l.trim().strip_prefix("DEFINES = ")).unwrap_or("");
@@ -203,14 +211,14 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
         }
         let mut first = true;
         for dep in deps.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()) {
-            let p = Path::new(dep);
+            let p = real(Path::new(dep));
             if first && p != source {
                 errs.push(format!("{member}: its first input is {dep}, not {}", source.display()));
             }
             first = false;
             if let Ok(rel) = p.strip_prefix(&tree) {
                 faudio_files.insert(rel.to_string_lossy().into_owned());
-            } else if !(p.starts_with(root.join(SDL_PREFIX)) || p.starts_with("/usr/")) {
+            } else if !(p.starts_with(&sdl_prefix) || p.starts_with("/usr/")) {
                 errs.push(format!("{member}: read {dep}, outside FAudio's tree, the SDL3 prefix and /usr"));
             }
         }

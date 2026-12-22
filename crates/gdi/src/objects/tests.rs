@@ -673,3 +673,138 @@ fn d737_gradient_fill_draws_rects_and_triangles() {
     assert_eq!(g.gradient_fill(&m, &NoFrames, dc, &t, &[[0, 1, 5]], 2), Err(err::INVALID_PARAMETER));
     assert_eq!(g.gradient_fill(&m, &NoFrames, dc, &t, &[], 2), Ok(()));
 }
+
+/// Guest memory that counts the direct copies it made (D1063), or declines
+/// them all, so that every blit takes D741's buffer.
+struct Counted {
+    mem: VecMemory,
+    direct: Option<std::sync::atomic::AtomicUsize>,
+}
+
+impl GuestMemory for Counted {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), guest_mem::MemError> {
+        self.mem.read(addr, buf)
+    }
+    fn write(&self, addr: u64, data: &[u8]) -> Result<(), guest_mem::MemError> {
+        self.mem.write(addr, data)
+    }
+    fn copy_direct(&self, source: (u64, u64), runs: &[guest_mem::CopyRun]) -> Option<Result<(), guest_mem::MemError>> {
+        let n = self.direct.as_ref()?;
+        let r = self.mem.copy_direct(source, runs);
+        n.fetch_add(r.is_some() as usize, std::sync::atomic::Ordering::Relaxed);
+        r
+    }
+}
+
+/// A DIB section's shape: width, height (negative: top-down), bits per
+/// pixel and the address of its bits.
+type Section = (i32, i32, u16, u64);
+
+/// One BitBlt between two DIB sections, clipped to a region of two
+/// rectangles.
+#[derive(Clone, Copy, Debug)]
+struct Copy {
+    dst: Section,
+    src: Section,
+    /// Selected into one DC, drawn onto itself.
+    same: bool,
+    /// x, y, w, h, sx, sy.
+    at: [i32; 6],
+    clip: [Rect; 2],
+}
+
+const DST_BITS: u64 = 0x10_0000;
+const SRC_BITS: u64 = 0x20_0000;
+
+/// What `c` answers and leaves in both bitmaps' memory, of which the first
+/// `mapped` bytes exist; and the number of direct copies.
+fn run_copy(c: &Copy, mapped: (usize, usize), direct: bool) -> (Result<(), Failed>, Vec<u8>, Vec<u8>, usize) {
+    let mem = VecMemory::new();
+    let fill = |n: usize, k: usize| (0..n).map(|i| ((i * 37 + k) >> 2) as u8).collect::<Vec<_>>();
+    mem.map_bytes(DST_BITS, &fill(mapped.0, 5)).map_bytes(SRC_BITS, &fill(mapped.1, 900)).map(0x1000, 40 + 1024);
+    let m = Counted { mem, direct: direct.then(Default::default) };
+    let mut g = Gdi::new();
+    let dc_of = |g: &mut Gdi, (w, h, bpp, bits): Section| {
+        let mut hdr = [0u8; 40];
+        hdr[0..4].copy_from_slice(&40u32.to_le_bytes());
+        hdr[4..8].copy_from_slice(&w.to_le_bytes());
+        hdr[8..12].copy_from_slice(&h.to_le_bytes());
+        hdr[12..14].copy_from_slice(&1u16.to_le_bytes());
+        hdr[14..16].copy_from_slice(&bpp.to_le_bytes());
+        m.write(0x1000, &hdr).unwrap();
+        let s = dib::section(&Info::read(&m, 0x1000).unwrap(), 0, None).unwrap();
+        let bm = g.add_section(s, bits).unwrap();
+        let dc = g.create_compatible_dc(0, TID).unwrap();
+        g.select(dc, bm).unwrap();
+        dc
+    };
+    let dst = dc_of(&mut g, c.dst);
+    let src = if c.same { dst } else { dc_of(&mut g, c.src) };
+    let [a, b] = c.clip.map(|r| g.create_rect_rgn(r.left, r.top, r.right, r.bottom).unwrap());
+    g.combine_rgn(a, a, b, dc::RGN_OR).unwrap();
+    g.select_clip(dst, a, dc::RGN_COPY).unwrap();
+    let [x, y, w, h, sx, sy] = c.at;
+    let r = g.stretch_blt(&m, &NoFrames, dst, (x, y, w, h), src, (sx, sy, w, h), rop::SRCCOPY, false);
+    let n = m.direct.as_ref().map_or(0, |n| n.load(std::sync::atomic::Ordering::Relaxed));
+    (r, m.mem.read_vec(DST_BITS, mapped.0).unwrap(), m.mem.read_vec(SRC_BITS, mapped.1).unwrap(), n)
+}
+
+/// D1063: a blit between DIB sections without the buffer gives what it gives
+/// with it: over strides, orientations, offsets, clips, formats, bitmaps
+/// that overlap, and bits that cannot be read or written.
+#[test]
+fn a_direct_copy_draws_what_the_buffered_one_does() {
+    const ALL: usize = 0x8000;
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |n: i32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as i32
+    };
+    let (mut directly, mut overlapping, mut unread, mut unwritten) = (0, 0, 0, 0);
+    for i in 0..4000 {
+        let bpp = [8, 16, 24, 32][next(4) as usize];
+        let mut section = |bits| {
+            let h = 2 + next(30);
+            (2 + next(40), if next(2) == 0 { h } else { -h }, bpp, bits)
+        };
+        let (dst, mut src) = (section(DST_BITS), section(SRC_BITS));
+        // Every fourth pair shares memory: another bitmap over part of it.
+        let shared = i % 4 == 1;
+        if shared {
+            src.3 = DST_BITS + 4 * next(600) as u64;
+        }
+        let mut rect = || {
+            let (l, t) = (next(30), next(20));
+            Rect::new(l, t, l + 1 + next(40), t + 1 + next(30))
+        };
+        let clip = [rect(), rect()];
+        let mut c = Copy { dst, src, same: i % 16 == 2, at: [0; 6], clip };
+        c.at = [1 + next(8), next(8), 1 + next(30), 1 + next(24), next(4), next(4)];
+        // Whole surfaces now and then: their rows make one run.
+        if i % 8 == 3 {
+            c.src = (dst.0, dst.1, bpp, src.3);
+            c.at = [0, 0, dst.0, dst.1.abs(), 0, 0];
+            c.clip = [Rect::new(0, 0, 100, 100); 2];
+        }
+        let mapped = match i % 8 {
+            // Bits that end early: the source's, the destination's.
+            4 if !c.same => (ALL, 1 + next(4000) as usize),
+            6 => (1 + next(4000) as usize, ALL),
+            _ => (ALL, ALL),
+        };
+        let old = run_copy(&c, mapped, false);
+        let new = run_copy(&c, mapped, true);
+        assert_eq!((&old.0, &old.1, &old.2), (&new.0, &new.1, &new.2), "{i}: {c:?} {mapped:?}");
+        directly += new.3;
+        overlapping += (shared && old.0.is_ok() && new.3 == 0) as usize;
+        if old.0.is_err() && mapped.1 < ALL {
+            assert_eq!(new.1, run_copy(&Copy { at: [0; 6], ..c }, mapped, false).1, "nothing drawn: {c:?}");
+            unread += 1;
+        }
+        unwritten += (old.0.is_err() && new.3 == 1) as usize;
+    }
+    let seen = (directly, overlapping, unread, unwritten);
+    assert!(directly > 500 && overlapping > 500 && unread > 50 && unwritten > 5, "{seen:?}");
+}

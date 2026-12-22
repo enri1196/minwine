@@ -43,6 +43,7 @@ fn launch(name: &str, exe: &Path, channel: &str) -> (Child, Option<std::io::Pipe
     // inherited fd 3, then restore a separate guest stdout destination.
     let mut command = Command::new("/bin/sh");
     command
+        .env("HOME", common::empty_home())
         .args(["-c", "exec 3>&1; exec 1>\"$1\"; shift; exec \"$@\"", "status-test"])
         .arg(&stdout)
         .arg(env!("CARGO_BIN_EXE_minwine"))

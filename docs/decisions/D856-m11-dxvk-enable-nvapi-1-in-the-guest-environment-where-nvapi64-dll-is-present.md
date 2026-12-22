@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1062
 - **Superseded by:** —
 
 When minwine provides `nvapi64.dll` (D848: an NVIDIA card under NVIDIA's

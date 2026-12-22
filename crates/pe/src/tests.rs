@@ -347,17 +347,39 @@ fn parses_exports_by_name_ordinal_and_forwarder() {
     let e = exports(&m, &img).unwrap().unwrap();
     assert_eq!(e.dll_name, "test.dll");
     assert_eq!(e.ordinal_base, 10);
-    assert_eq!(e.by_name("Alpha"), Some(&ExportTarget::Rva(0x1000)));
-    assert_eq!(e.by_ordinal(10), Some(&ExportTarget::Rva(0x1000)));
+    assert_eq!(e.by_name("Alpha"), Some(ExportTarget::Rva(0x1000)));
+    assert_eq!(e.by_ordinal(10), Some(ExportTarget::Rva(0x1000)));
     assert_eq!(e.by_ordinal(11), None, "unused slot");
-    assert_eq!(e.by_ordinal(12), Some(&ExportTarget::Rva(0x1008)), "ordinal-only export");
-    assert_eq!(e.by_name("Data"), Some(&ExportTarget::Rva(0x2000)));
+    assert_eq!(e.by_ordinal(12), Some(ExportTarget::Rva(0x1008)), "ordinal-only export");
+    assert_eq!(e.by_name("Data"), Some(ExportTarget::Rva(0x2000)));
     let fwd = |dll: &str, symbol| Some(ExportTarget::Forward(Forwarder { dll: dll.into(), symbol }));
-    assert_eq!(e.by_name("Fwd").cloned(), fwd("other", Symbol::Name("Target".into())));
-    assert_eq!(e.by_name("FwdOrd").cloned(), fwd("other", Symbol::Ordinal(7)));
+    assert_eq!(e.by_name("Fwd"), fwd("other", Symbol::Name("Target".into())));
+    assert_eq!(e.by_name("FwdOrd"), fwd("other", Symbol::Ordinal(7)));
     assert_eq!(e.by_ordinal(9), None);
     assert_eq!(e.by_ordinal(16), None);
-    assert_eq!(e.names.len(), 4);
+    assert_eq!(e.names().len(), 4);
+}
+
+/// The strings are found wherever they are (D1069): in the directory, past
+/// its end, and across it.
+#[test]
+fn export_strings_need_not_lie_in_the_directory() {
+    let (mut img, m) = export_image();
+    let read = |img: &Image, m: &Vec<u8>| {
+        let e = exports(m, img).unwrap().unwrap();
+        let names: Vec<_> = e.names().map(|(n, i)| (n.to_string(), i)).collect();
+        (names, e.targets().collect::<Vec<_>>())
+    };
+    let whole = read(&img, &m);
+    assert_eq!(whole.0.len(), 4);
+    // To 0x2230, 0x2242 (in `Alpha`), 0x2245 (at its NUL) and 0x2250.
+    for size in [0x130, 0x142, 0x145, 0x150] {
+        img.dirs.export = Some(Dir { rva: 0x2100, size });
+        assert_eq!(read(&img, &m), whole, "{size:#x}");
+    }
+    // One that ends past the image.
+    img.dirs.export = Some(Dir { rva: 0x2100, size: u32::MAX });
+    assert_eq!(read(&img, &m).0, whole.0);
 }
 
 #[test]
@@ -396,8 +418,8 @@ fn export_names_that_are_no_names_are_left_out() {
         let (img, mut m) = export_image();
         f(&mut m);
         let e = exports(&m, &img).unwrap().unwrap();
-        assert_eq!(e.by_ordinal(10), Some(&ExportTarget::Rva(0x1000)), "Alpha's export, by ordinal");
-        e.names.into_iter().collect::<Vec<_>>()
+        assert_eq!(e.by_ordinal(10), Some(ExportTarget::Rva(0x1000)), "Alpha's export, by ordinal");
+        e.names().map(|(n, i)| (n.to_string(), i)).collect::<Vec<_>>()
     };
     let rest = || vec![("Data".to_string(), 5), ("Fwd".to_string(), 3), ("FwdOrd".to_string(), 4)];
     assert_eq!(names(&|m| m[0x2240] = 0), rest(), "zeroed, as PsPcSdkAppMgr.exe's packer leaves 13 of its names");
@@ -411,6 +433,18 @@ fn export_names_that_are_no_names_are_left_out() {
     // `Data` again for index 3: the first entry, index 5, stays.
     let dup = names(&|m| put32(m, 0x2168, 0x2250));
     assert_eq!(dup, vec![("Alpha".to_string(), 0), ("Data".to_string(), 5), ("FwdOrd".to_string(), 4)]);
+    // Out of order (D1065): still found, and the first `Data` still stays.
+    let swap = names(&|m| {
+        put32(m, 0x2160, 0x2270);
+        put32(m, 0x216C, 0x2240);
+    });
+    let (alpha, data, fwd, fwd_ord) = ("Alpha", "Data", "Fwd", "FwdOrd");
+    assert_eq!(swap, [(alpha, 4), (data, 5), (fwd, 3), (fwd_ord, 0)].map(|(n, i)| (n.to_string(), i)));
+    let dup = names(&|m| {
+        put32(m, 0x2160, 0x2270);
+        put32(m, 0x216C, 0x2250);
+    });
+    assert_eq!(dup, [(data, 5), (fwd, 3), (fwd_ord, 0)].map(|(n, i)| (n.to_string(), i)));
     // The directory's own Name is not the loader's business either.
     let (img, mut m) = export_image();
     m[0x2280] = 0;
@@ -434,6 +468,7 @@ fn import_image() -> (Image, Vec<u8>) {
         put64(&mut m, table + 8, entries[1]);
     }
     put64(&mut m, 0x2480, 0x2510);
+    put16(&mut m, 0x2500, 0x1234);
     put_str(&mut m, 0x2502, "Foo");
     put_str(&mut m, 0x2512, "Bar");
     put_str(&mut m, 0x2520, "one.dll");
@@ -452,13 +487,13 @@ fn parses_imports_by_name_and_ordinal() {
             ImportDll {
                 dll: "one.dll".into(),
                 entries: vec![
-                    Import { slot_rva: 0x2460, symbol: Symbol::Name("Foo".into()) },
-                    Import { slot_rva: 0x2468, symbol: Symbol::Ordinal(7) },
+                    Import { slot_rva: 0x2460, symbol: Symbol::Name("Foo".into()), hint: 0x1234 },
+                    Import { slot_rva: 0x2468, symbol: Symbol::Ordinal(7), hint: 0 },
                 ],
             },
             ImportDll {
                 dll: "TWO.DLL".into(),
-                entries: vec![Import { slot_rva: 0x2480, symbol: Symbol::Name("Bar".into()) }],
+                entries: vec![Import { slot_rva: 0x2480, symbol: Symbol::Name("Bar".into()), hint: 0 }],
             },
         ]
     );
@@ -887,4 +922,64 @@ fn an_absent_dll_image_is_a_dll_with_nothing_in_it() {
         assert_eq!(g.image_base, ABSENT_DLL_BASE);
     }
     assert_eq!(absent_dll_image("a.dll"), absent_dll_image("a.dll"), "the same bytes every time");
+}
+
+/// D1064: an image read from its file holds the bytes [`map`] lays out,
+/// wherever a reader starts, also across the chunks.
+#[test]
+fn an_image_read_from_its_file_is_the_mapped_one() {
+    let mut b = Builder::default();
+    b.sections[0].vsize = 0x9100;
+    b.sections[0].data = (0..0x9100u32).map(|i| (i * 7 % 251) as u8).collect();
+    b.sections[1].rva = 0xB000;
+    b.sections[1].data = vec![0xD7; 0x1234];
+    for fa in [0x200, 0x1000] {
+        b.file_alignment = fa;
+        b.size_of_headers = fa.max(0x400);
+        let bytes = b.build();
+        let img = parse(&bytes).unwrap();
+        let whole = map(&bytes, &img);
+        let read = |at: usize, buf: &mut [u8]| {
+            buf.copy_from_slice(&bytes[at..at + buf.len()]);
+            true
+        };
+        let mut f = FileBytes::new(&img, bytes.len(), read);
+        assert_eq!((f.size(), whole.size()), (whole.len(), whole.len()));
+        for (rva, len) in [(0, 0x40), (0x3FFE, 9), (0x3FF0, 0x5000), (0, whole.len()), (whole.len() - 1, 1)] {
+            assert_eq!(bytes_at(&f, rva as u32, len).unwrap(), whole[rva..rva + len], "{rva:#x}+{len:#x}");
+        }
+        for bad in [(whole.len() as u32, 1), (0, whole.len() + 1), (u32::MAX, 8), (4, usize::MAX)] {
+            assert_eq!((bytes_at(&f, bad.0, bad.1), bytes_at(&whole, bad.0, bad.1)), (None, None), "{bad:?}");
+        }
+        assert!(f.intact());
+        // A change is seen by the readers, in the file it is not made.
+        assert!(f.write(0x3FFD, &[1, 2, 3, 4, 5, 6, 7]));
+        assert_eq!(bytes_at(&f, 0x3FFC, 9).unwrap()[1..8], [1, 2, 3, 4, 5, 6, 7]);
+        assert!(!f.write(whole.len() - 1, &[1, 2]));
+    }
+}
+
+/// D1064: a read that fails gives zeros and is not forgotten.
+#[test]
+fn a_failed_read_of_the_file_is_remembered() {
+    let bytes = Builder::default().build();
+    let img = parse(&bytes).unwrap();
+    let f = FileBytes::new(&img, bytes.len(), |_: usize, _: &mut [u8]| false);
+    assert!(f.intact());
+    assert_eq!(bytes_at(&f, 0, 2).unwrap(), [0, 0]);
+    assert!(!f.intact());
+}
+
+/// D1064: the first bytes of a file give the image the whole file gives,
+/// or an error.
+#[test]
+fn the_start_of_a_file_is_enough_for_its_headers() {
+    let bytes = Builder::default().build();
+    let whole = describe(&parse(&bytes).unwrap());
+    assert_eq!(describe(&parse_start(&bytes[..0x400], bytes.len()).unwrap()), whole);
+    for n in 0..SECTION_TABLE + 80 {
+        assert!(parse_start(&bytes[..n], bytes.len()).is_err(), "{n:#x} bytes");
+    }
+    // The file's length still counts.
+    assert!(parse_start(&bytes[..0x400], bytes.len() - 1).is_err());
 }

@@ -534,10 +534,17 @@ enum Ended {
     Retry,
 }
 
+/// The processors this process may use, at least 1: the host is asked once
+/// (its answer reads the affinity mask and every level of the cgroup's CPU
+/// quota, D1070).
+pub fn host_processors() -> usize {
+    static COUNT: OnceLock<usize> = OnceLock::new();
+    *COUNT.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
 /// Is there more than one processor to spin on?
 pub fn multiprocessor() -> bool {
-    static MP: OnceLock<bool> = OnceLock::new();
-    *MP.get_or_init(|| std::thread::available_parallelism().is_ok_and(|n| n.get() > 1))
+    host_processors() > 1
 }
 
 #[derive(Debug, Default)]

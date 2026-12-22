@@ -765,10 +765,11 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     let p = Prefix::new("devices");
     let mut r = R::new(&p);
     let edid: Vec<u8> = (0u8..128).collect();
-    r.b.set_device_keys(vec![crate::registry::DeviceKey {
+    let key = crate::registry::DeviceKey {
         path: r"Enum\DISPLAY\MWX1234\4&10027a11&0&UID4352\Device Parameters".into(),
         values: vec![("EDID".into(), 3, edid.clone())],
-    }]);
+    };
+    r.b.set_device_keys(move |_| vec![key]);
     let name =
         r"\Registry\Machine\SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027a11&0&UID4352\Device Parameters";
     let (s, k) = r.open(Handle::NULL, name, ka::READ, 0);
@@ -797,7 +798,7 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
 }
 
-/// `NtLayer::machine_values` (D846's prefix override): a prefix key's
+/// `Registry::machine_values` (D846's prefix override): a prefix key's
 /// values in creation order, none for an absent key.
 #[test]
 fn machine_values_read_a_prefix_key() {
@@ -814,13 +815,13 @@ fn machine_values_read_a_prefix_key() {
     }
     assert_eq!(r.set(k, "RadeonSoftwareVersion", 1, &sz("26.12.1")), NtStatus::SUCCESS);
     assert_eq!(r.set(k, "DriverVersion", 1, &sz("32.0.1")), NtStatus::SUCCESS);
-    let v = r.b.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "ven_1002"]);
+    let v = r.b.registry.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "ven_1002"]);
     assert_eq!(
         v,
         [("RadeonSoftwareVersion".to_string(), 1, sz("26.12.1")), ("DriverVersion".to_string(), 1, sz("32.0.1"))]
     );
-    assert!(r.b.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_10DE"]).is_empty());
-    assert!(r.b.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_1002", "Absent"]).is_empty());
+    assert!(r.b.registry.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_10DE"]).is_empty());
+    assert!(r.b.registry.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_1002", "Absent"]).is_empty());
 }
 
 /// A display adapter's class key (D845) is a device key too: served from
@@ -830,7 +831,7 @@ fn display_class_keys_are_in_memory_and_read_only() {
     let p = Prefix::new("class-keys");
     let mut r = R::new(&p);
     let class = r"Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-    r.b.set_device_keys(vec![
+    let keys = vec![
         crate::registry::DeviceKey {
             path: format!(r"{class}\0000"),
             values: vec![
@@ -839,7 +840,8 @@ fn display_class_keys_are_in_memory_and_read_only() {
             ],
         },
         crate::registry::DeviceKey { path: format!(r"{class}\0001"), values: vec![("DriverDesc".into(), 1, sz("B"))] },
-    ]);
+    ];
+    r.b.set_device_keys(move |_| keys);
     let name = format!(r"\Registry\Machine\SYSTEM\CurrentControlSet\{class}\0000");
     let (s, k) = r.open(Handle::NULL, &name, ka::READ, 0);
     assert_eq!(s, NtStatus::SUCCESS);
@@ -874,6 +876,73 @@ fn display_class_keys_are_in_memory_and_read_only() {
     assert_eq!(r.set(k2, "DriverDesc", 1, &sz("C")), NtStatus::ACCESS_DENIED);
     assert_eq!(r.close(k), NtStatus::SUCCESS);
     assert_eq!(r.query_value(k, "DriverVersion", vc::PARTIAL, 256).0, NtStatus::INVALID_HANDLE, "a stale handle");
+}
+
+/// The device keys are computed at the first open of a name that can be one
+/// (D1062): opens of other keys, and of the same names elsewhere, compute
+/// nothing and do not open the prefix's store for it; the computation may
+/// read the prefix; it runs once.
+#[test]
+fn device_keys_are_computed_at_the_first_open_that_can_name_one() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let p = Prefix::new("device-keys-lazy");
+    let mut r = R::new(&p);
+    let class = r"Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let runs = Arc::new(AtomicU32::new(0));
+    let (count, path) = (runs.clone(), format!(r"{class}\0000"));
+    r.b.set_device_keys(move |registry| {
+        count.fetch_add(1, Ordering::Relaxed);
+        let mut values = vec![("DriverDesc".to_string(), 1, sz("A"))];
+        values.extend(registry.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_1002"]));
+        vec![crate::registry::DeviceKey { path, values }]
+    });
+    assert!(r.b.registry.opened_store().is_none(), "installing the keys reads nothing");
+    let m = machine(&mut r);
+    let mut path = String::from("SOFTWARE");
+    let mut k = Handle::NULL;
+    for c in ["minwine", "DisplayDriver", "VEN_1002"] {
+        path = format!(r"{path}\{c}");
+        k = r.create(m, &path, ka::ALL, 0).1;
+    }
+    assert_eq!(r.set(k, "Extra", 4, &7u32.to_le_bytes()), NtStatus::SUCCESS);
+    for other in [
+        r"SYSTEM\CurrentControlSet".to_string(),
+        r"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\0000".into(),
+        format!(r"SYSTEM\CurrentControlSet\{class}"),
+        format!(r"SYSTEM\CurrentControlSet\{class}\Properties"),
+        format!(r"SOFTWARE\{class}\0000"),
+        r"SYSTEM\CurrentControlSet\Enum\USB\A\B\Device Parameters".into(),
+        r"SYSTEM\CurrentControlSet\Enum\DISPLAY\Device Parameters".into(),
+        r"SOFTWARE\0000".into(),
+    ] {
+        r.open(m, &other, ka::READ, 0);
+        assert_eq!(runs.load(Ordering::Relaxed), 0, "{other}");
+    }
+    // A device name computes them, found or not.
+    let (s, _) = r.open(m, &format!(r"SYSTEM\CurrentControlSet\{class}\0001"), ka::READ, 0);
+    assert_eq!((s, runs.load(Ordering::Relaxed)), (NtStatus::OBJECT_NAME_NOT_FOUND, 1));
+    let (s, k) = r.open(m, &format!(r"system\ControlSet001\{}\0000", class.to_uppercase()), ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.query_value(k, "DriverDesc", vc::PARTIAL, 256).0, NtStatus::SUCCESS);
+    assert_eq!(r.query_value(k, "extra", vc::PARTIAL, 256).0, NtStatus::SUCCESS, "the prefix's value");
+    assert_eq!(runs.load(Ordering::Relaxed), 1);
+}
+
+/// A device name as the first registry call of a process: the computation
+/// opens the prefix's store itself.
+#[test]
+fn a_device_key_can_be_the_first_registry_use() {
+    let p = Prefix::new("device-keys-first");
+    let mut r = R::new(&p);
+    r.b.set_device_keys(|registry| {
+        let system = registry.machine_values(&["SYSTEM"]);
+        let path = r"Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000".to_string();
+        vec![crate::registry::DeviceKey { path, values: system }]
+    });
+    let name = r"\Registry\Machine\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000";
+    assert_eq!(r.open(Handle::NULL, name, ka::READ, 0).0, NtStatus::SUCCESS);
+    assert!(r.b.registry.opened_store().is_some());
 }
 
 /// `NtQuerySecurityObject` and `NtSetSecurityObject` on files and

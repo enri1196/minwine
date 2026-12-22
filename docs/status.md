@@ -892,8 +892,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   registry, offline (revocation is never fetched). Notepad++'s and
   SumatraPDF's own signatures verify. Since D863 every root of the host's
   CA bundle is trusted too: `minwine run` copies the bundle into the
-  prefix's `AuthRoot` store, so a target program's DigiCert-signed
-  `steam_api64.dll` verifies. Then (D740): version.dll's
+  prefix's `AuthRoot` store (again only when the bundle changes, D1061), so
+  a target program's DigiCert-signed `steam_api64.dll` verifies. Then (D740): version.dll's
   GetFileVersionInfoW/SizeW and VerQueryValueW, GetPrivateProfileSectionNamesW
   and GetPrivateProfileIntW, the application-restart registration,
   PathMatchSpecW, AssocQueryStringW (the command string) and
@@ -1075,6 +1075,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   shows, `SizeOfImage` 0x7FFFF000 and above is `STATUS_INVALID_IMAGE_FORMAT`
   (193), and an image file of 4 GiB or more is
   `STATUS_INVALID_FILE_FOR_SECTION` (193), neither read.
+- minwine's own DLLs mapped from their files (M11, D1064): the DLLs of the
+  `--system32` overlay go in copy-on-write, and only the pages the loader
+  changes are copied. A process start takes about a third less time.
+- Process start and `CreateProcess` in half the time (M11, D1064 to D1070):
+  against the build before D1064, `minwine run` of a small program takes
+  1.67 ms instead of 3.47 ms, and a child process 1.52 ms instead of
+  3.29 ms. Export names lie in one text and are found by the import's hint,
+  the system default activation context is compiled at build time, the
+  prefix's shared tables are walked only as far as they are used, a complete
+  prefix is recognised by one look per directory, and a path spelled as on
+  the host is walked in one open, which also makes a file open and close
+  nine directories deep three times faster.
 - `ReOpenFile` and symbolic links (M11, D833), from native run 48995863837:
   a reopen through the handle with Windows' sharing and error answers;
   `CreateSymbolicLinkW`/`A` make `IO_REPARSE_TAG_SYMLINK` links (marked
@@ -1974,6 +1986,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
   The device names, the statuses Learn does not give and the report
   padding are inferred, not observed yet.
+- Child processes report the host's processor layout, as the first process
+  does (cores, SMT, caches, CPU sets, clock rates): every process reads it at
+  its first query (D1072, case `m11_child_topology`).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

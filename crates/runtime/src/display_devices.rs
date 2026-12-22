@@ -221,29 +221,45 @@ pub(crate) fn driver_environment(cards: &[platform::gpu::Card], nvidia_version: 
 }
 
 /// [`driver_environment`] of the host's cards (a test file's under
-/// `MINWINE_TEST_GPUS`).
+/// `MINWINE_TEST_GPUS`). `nvapi64.dll` needs an NVIDIA driver with a
+/// version (D847), so without one the cards are not read (D1062).
 pub(crate) fn host_driver_environment() -> Vec<(String, String)> {
+    let test_file = std::env::var_os(platform::gpu::TEST_GPUS_VAR).is_some();
+    if !test_file && platform::gpu::nvidia_version(std::path::Path::new("/")).is_none() {
+        return Vec::new();
+    }
     let (cards, nvidia_version) = host_cards();
     driver_environment(cards, nvidia_version.as_deref())
 }
 
 /// A process's view of the host's display devices: the monitors' and the
 /// display adapters' in-memory keys (D825, D845) and the vendor driver
-/// DLLs its cards make present (D848).
+/// DLLs its cards make present (D848). Neither the host's devices nor the
+/// prefix is read here, but at the first open that needs them (D1062).
 pub(crate) fn set_up(nt: &mut nt_layer::NtLayer) {
-    let (cards, nvidia_version) = host_cards();
-    let mut keys = registry_keys();
-    keys.extend(class_keys(cards, nvidia_version.as_deref(), |vendor| {
-        let mut name = String::new();
-        let _ = gpu_driver::override_name(vendor, &mut name);
-        let mut path: Vec<&str> = gpu_driver::OVERRIDE_PARENT.to_vec();
-        path.push(&name);
-        nt.machine_values(&path)
-    }));
-    nt.set_device_keys(keys);
-    let mut hidden = hidden_driver_files(cards, nvidia_version.as_deref());
-    hidden.extend(fsr_hidden(std::env::var(FSR_UPGRADE_VAR).ok().as_deref()));
-    nt.hide_system32_files(hidden);
+    set_up_from(nt, host_cards);
+}
+
+fn set_up_from(nt: &mut nt_layer::NtLayer, host: fn() -> &'static (Vec<platform::gpu::Card>, Option<String>)) {
+    nt.set_device_keys(move |registry| {
+        let (cards, nvidia_version) = host();
+        let mut keys = registry_keys();
+        keys.extend(class_keys(cards, nvidia_version.as_deref(), |vendor| {
+            let mut name = String::new();
+            let _ = gpu_driver::override_name(vendor, &mut name);
+            let mut path: Vec<&str> = gpu_driver::OVERRIDE_PARENT.to_vec();
+            path.push(&name);
+            registry.machine_values(&path)
+        }));
+        keys
+    });
+    let candidates = gpu_driver::DRIVER_FILES.iter().map(|(_, f)| f.to_string()).collect();
+    nt.hide_system32_files(candidates, move || {
+        let (cards, nvidia_version) = host();
+        let mut hidden = hidden_driver_files(cards, nvidia_version.as_deref());
+        hidden.extend(fsr_hidden(std::env::var(FSR_UPGRADE_VAR).ok().as_deref()));
+        hidden
+    });
 }
 
 /// The device instance id of a monitor without an EDID (a headless or
@@ -504,6 +520,40 @@ mod tests {
         assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
         let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
         assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));
+        // The NT layer computes the keys only for names it takes for one
+        // (D1062): each key's own must be.
+        for key in keys.iter().chain(&k) {
+            assert!(nt_layer::registry::DeviceKey::may_name(&key.path), "{}", key.path);
+        }
+    }
+
+    /// D1062: a monitor's key too, and every hidden file is a candidate.
+    #[test]
+    fn device_names_and_candidates_cover_what_is_served() {
+        let conns = [Connector { card: 1, name: "DP-1".into(), edid: edid("A") }];
+        let path = format!(r"Enum\{}\Device Parameters", monitors_of(&conns, &[])[0].instance);
+        assert!(nt_layer::registry::DeviceKey::may_name(&path), "{path}");
+        let candidate = |f: &String| gpu_driver::DRIVER_FILES.iter().any(|(_, c)| c == f);
+        assert!(hidden_driver_files(&[], None).iter().all(candidate));
+        assert!(fsr_hidden(Some("0")).iter().all(candidate));
+    }
+
+    /// D1062: setting a process up reads neither the cards nor the prefix.
+    #[test]
+    fn set_up_reads_no_card() {
+        fn never() -> &'static (Vec<platform::gpu::Card>, Option<String>) {
+            panic!("the cards were read at set-up")
+        }
+        let dir = std::env::temp_dir().join(format!("minwine-display-set-up-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vfs = nt_layer::Vfs::new(&nt_layer::Roots { drive_c: &dir, system32: None, work: None }).unwrap();
+        let system = nt_layer::SystemInfo {
+            number_of_processors: 1,
+            physical_pages: nt_layer::SystemInfo::DEFAULT_PHYSICAL_PAGES,
+        };
+        let mut nt = nt_layer::NtLayer::new(nt_layer::Streams::host(), vfs, system);
+        set_up_from(&mut nt, never);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// D856: DXVK's NVAPI switch is set exactly when nvapi64.dll is present

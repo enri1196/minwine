@@ -1668,3 +1668,28 @@ fn stores_hold_a_machine_guid_of_their_own() {
     let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
     assert_eq!(k.value(&u("MachineGuid")).unwrap().data, seed::sz("set-by-a-program"));
 }
+
+/// D1061: a store's identity without opening it: kept by a checkpoint,
+/// new with a new store.
+#[test]
+fn the_machine_hive_id_tells_a_store_from_the_next() {
+    let dir = scratch("machine-id");
+    assert_eq!(Store::machine_hive_id(&dir), None, "no store");
+    let store = Store::open(&dir, "u").unwrap();
+    let id = Store::machine_hive_id(&dir).expect("a store");
+    store.hive(HiveKind::Machine).write_checkpoint().unwrap();
+    assert_eq!(Store::machine_hive_id(&dir), Some(id));
+    drop(store);
+    let hive = Store::dir(&dir).join("machine.hive");
+    let good = std::fs::read(&hive).unwrap();
+    for bad in [&good[..31], &b"junk junk junk junk junk junk junk junk"[..]] {
+        std::fs::write(&hive, bad).unwrap();
+        assert_eq!(Store::machine_hive_id(&dir), None);
+    }
+    std::fs::copy(Store::dir(&dir).join("user.hive"), &hive).unwrap();
+    assert_eq!(Store::machine_hive_id(&dir), None, "another hive's file");
+    std::fs::remove_file(&hive).unwrap();
+    drop(Store::open(&dir, "u").unwrap());
+    assert!(Store::machine_hive_id(&dir).is_some_and(|new| new != id));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

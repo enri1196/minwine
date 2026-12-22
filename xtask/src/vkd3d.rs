@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::m9;
-use crate::util::Result;
+use crate::util::{Result, copy_new};
 
 /// Where `guest-dlls` puts minwine's DLLs and the conformance runs find
 /// System32 (`--system32`).
@@ -60,7 +60,7 @@ pub fn stage_into(root: &Path, dst: &Path, lic: &Path) -> Result<()> {
     }
     std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
     for (name, _) in DLLS {
-        std::fs::copy(src.join(name), dst.join(name)).map_err(|e| format!("{}: {e}", dst.join(name).display()))?;
+        copy_new(&src.join(name), &dst.join(name))?;
     }
     std::fs::create_dir_all(lic).map_err(|e| format!("{}: {e}", lic.display()))?;
     for (name, _) in LICENSE_FILES {

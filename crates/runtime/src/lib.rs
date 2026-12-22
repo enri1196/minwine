@@ -53,6 +53,7 @@ mod ctrl;
 pub mod dispatch;
 pub mod extension;
 pub mod identity;
+mod image;
 pub mod image_section;
 pub mod io;
 pub mod launch;
@@ -211,6 +212,14 @@ impl Host for LinuxHost {
         shared: bool,
     ) -> Result<(), HostError> {
         source.map_into_guest(addr, len, host_prot(prot), offset, shared).map_err(view_os)
+    }
+
+    fn map_over(&mut self, source: &Self::Source, pieces: &[(u64, u64, u64, Protect)]) -> Result<(), HostError> {
+        let pieces: Vec<sys::mm::FilePiece> = pieces
+            .iter()
+            .map(|&(addr, len, offset, p)| sys::mm::FilePiece { addr, len, offset, prot: host_prot(p) })
+            .collect();
+        source.map_over(&pieces).map_err(view_os)
     }
 
     fn sync_view(source: &Self::Source, offset: u64, len: u64) -> Result<(), HostError> {
@@ -380,7 +389,7 @@ fn live_fast_sync(rt: &Arc<Runtime<LinuxHost>>) -> Result<(), RunError> {
 
 /// The host's processor count, as the guest sees it (D37).
 pub fn number_of_processors() -> u32 {
-    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
+    ::nt_layer::sync::host_processors() as u32
 }
 
 /// Claim the guest range and start the VA manager (D26).
@@ -414,15 +423,8 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let log = diagnostics.line_writer();
     nt_layer.set_diagnostics(diagnostics);
     nt_layer.set_cookie(random_u32());
-    // The processors' layout (D777), read from sysfs once for the process.
-    let topology = ::nt_layer::topology::Topology::from_host(sys::cpu::read().as_ref(), number_of_processors);
-    if !topology.from_host {
-        eprintln!(
-            "minwine: restriction cpu-layout-count-only: sysfs does not describe the {number_of_processors} \
-             processors; one core each, no caches"
-        );
-    }
-    nt_layer.set_topology(topology);
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(log);
+    nt_layer.set_topology_source(host_cpu::topology(log.clone()));
     // The prefix's object region (D537): before any id is handed out.
     nt_layer
         .join_prefix()
@@ -438,7 +440,7 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     // memory only, and the vendor driver DLLs its cards have (D825, D845,
     // D848).
     display_devices::set_up(&mut nt_layer);
-    set_up_hid(&mut nt_layer, Arc::new(log));
+    set_up_hid(&mut nt_layer, log);
     // The host's TPM behind `\Device\TPM` (D955); one that cannot be
     // opened is a PC without a TPM.
     nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
@@ -580,11 +582,14 @@ pub fn run_child(
     let diagnostics = guest_diagnostics();
     let log = diagnostics.line_writer();
     nt_layer.set_diagnostics(diagnostics);
+    // The host's processor layout too (D1072).
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(log);
+    nt_layer.set_topology_source(host_cpu::topology(log.clone()));
     // The same display devices as the creator's (D825, D845, D848).
     display_devices::set_up(&mut nt_layer);
     // The same HID collections (D942): a game Steam starts runs as the
     // `steam.exe` helper's child.
-    set_up_hid(&mut nt_layer, Arc::new(log));
+    set_up_hid(&mut nt_layer, log);
     // And the host's TPM (D955).
     nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
@@ -761,8 +766,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         runtime_data: startup.runtime_data.clone(),
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
-    let system = actctx::system_default();
-    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), &system))?;
+    let system = actctx::SYSTEM_DEFAULT;
+    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
     rt.image_started(image_path);
@@ -852,6 +857,7 @@ mod gdi_dc;
 mod gdiplus;
 mod geometry;
 mod hooks;
+mod host_cpu;
 mod imm;
 mod keyboard;
 mod menu;

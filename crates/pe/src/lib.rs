@@ -15,7 +15,8 @@
 //! - [`relocate`]: apply `.reloc` (DIR64 and ABSOLUTE only) for any base.
 //! - [`exports`], [`imports`], [`tls`]: the export, import and TLS
 //!   directories. Binding imports against other modules is the loader's job
-//!   (`crates/loader`); [`write_u64`] patches an IAT slot.
+//!   (`crates/loader`); [`write_iat_slot`] patches an IAT slot. They read
+//!   any [`ImageBytes`]: a laid-out image, or its file ([`FileBytes`]).
 //!
 //! Delay-load imports are never parsed or bound here: the image's own
 //! `__delayLoadHelper2` resolves them (plan M1).
@@ -27,6 +28,7 @@ use goblin::pe::optional_header::{MAGIC_32, MAGIC_64};
 use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
 use nt_types::abi::SectionImageInformation;
 
+mod bytes;
 mod exports;
 mod headers;
 mod imports;
@@ -37,6 +39,7 @@ mod tls;
 /// `pe_core` (D682 item 5).
 pub use pe_core::{resource_file, resource_write};
 
+pub use bytes::{FileBytes, ImageBytes, bytes_at};
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
 pub use headers::{ABSENT_DLL_BASE, absent_dll_image, has_pe_signature, synthetic_header};
 pub use imports::{Import, ImportDll, imports};
@@ -318,7 +321,14 @@ fn section_name(raw: &[u8; 8]) -> String {
 
 /// Parse and validate a PE32+ x86-64 image.
 pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
-    parse_with(bytes, Mode::Loader)
+    parse_with(bytes, bytes.len(), Mode::Loader)
+}
+
+/// [`parse`] of a file of `file_len` bytes from its first bytes alone. The
+/// answer is [`parse`]'s of the whole file, but an error may only mean that
+/// the headers go on past `start`: ask [`parse`] then (D1064).
+pub fn parse_start(start: &[u8], file_len: usize) -> Result<Image, PeError> {
+    parse_with(start, file_len, Mode::Loader)
 }
 
 /// Parse and validate a file as the memory manager does for an image
@@ -337,10 +347,10 @@ pub fn parse_image_file(bytes: &[u8]) -> Result<Image, ImageFileError> {
     if !has_pe_signature(bytes) {
         return Err(ImageFileError::NotPe);
     }
-    parse_with(bytes, Mode::Section).map_err(ImageFileError::Bad)
+    parse_with(bytes, bytes.len(), Mode::Section).map_err(ImageFileError::Bad)
 }
 
-fn parse_with(bytes: &[u8], mode: Mode) -> Result<Image, PeError> {
+fn parse_with(bytes: &[u8], file_len: usize, mode: Mode) -> Result<Image, PeError> {
     let header = Header::parse(bytes).map_err(|e| PeError::Malformed(e.to_string()))?;
     let coff = header.coff_header;
     let wide = match (mode, coff.machine) {
@@ -380,7 +390,7 @@ fn parse_with(bytes: &[u8], mode: Mode) -> Result<Image, PeError> {
         return Err(PeError::BadSizeOfImage(size_of_image));
     }
     let size_of_headers = w.size_of_headers;
-    if size_of_headers == 0 || size_of_headers > size_of_image || size_of_headers as usize > bytes.len() {
+    if size_of_headers == 0 || size_of_headers > size_of_image || size_of_headers as usize > file_len {
         return Err(PeError::BadSizeOfHeaders(size_of_headers));
     }
 
@@ -418,7 +428,7 @@ fn parse_with(bytes: &[u8], mode: Mode) -> Result<Image, PeError> {
             let raw_end = s.pointer_to_raw_data.checked_add(s.size_of_raw_data).ok_or_else(|| {
                 PeError::SizeOverflow { what: format!("section {name:?} PointerToRawData + SizeOfRawData") }
             })?;
-            if raw_end as usize > bytes.len() {
+            if raw_end as usize > file_len {
                 return Err(PeError::SectionDataOutOfFile { name });
             }
         }
@@ -726,38 +736,6 @@ pub fn write_iat_slot(mapped: &mut [u8], rva: u32, value: u64) -> Result<(), PeE
         .ok_or(PeError::BadImportDirectory { reason: "IAT slot outside the image" })?;
     slot.copy_from_slice(&value.to_le_bytes());
     Ok(())
-}
-
-// Bounds-checked readers over a mapped image (RVA == offset).
-
-fn bytes_at(m: &[u8], rva: u32, len: usize) -> Option<&[u8]> {
-    m.get(rva as usize..)?.get(..len)
-}
-
-fn u16_at(m: &[u8], rva: u32) -> Option<u16> {
-    bytes_at(m, rva, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))
-}
-
-fn u32_at(m: &[u8], rva: u32) -> Option<u32> {
-    bytes_at(m, rva, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-}
-
-fn u64_at(m: &[u8], rva: u32) -> Option<u64> {
-    let b = bytes_at(m, rva, 8)?;
-    Some(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
-}
-
-/// A NUL-terminated, non-empty name of printable ASCII, at most
-/// [`MAX_NAME_LEN`] bytes.
-fn name_at(m: &[u8], rva: u32) -> Result<String, PeError> {
-    let bad = PeError::BadName { rva };
-    let tail = m.get(rva as usize..).ok_or(bad.clone())?;
-    let len = tail.iter().take(MAX_NAME_LEN + 1).position(|&b| b == 0).ok_or(bad.clone())?;
-    let s = &tail[..len];
-    if s.is_empty() || !s.iter().all(u8::is_ascii_graphic) {
-        return Err(bad);
-    }
-    Ok(s.iter().map(|&b| b as char).collect())
 }
 
 /// A stable, human-readable summary used by golden tests and `minwine inspect`.

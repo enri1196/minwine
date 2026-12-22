@@ -107,6 +107,25 @@ impl Host for MockHost {
         Ok(())
     }
 
+    /// The bytes of the backing a production source holds, copied: the
+    /// pages are private either way.
+    fn map_over(&mut self, source: &MockSource, pieces: &[(u64, u64, u64, Protect)]) -> Result<(), HostError> {
+        if let Some(e) = self.fail_map.take() {
+            return Err(e);
+        }
+        let held = source.held.as_ref().ok_or(HostError::Other("no backing".into()))?;
+        for &(addr, len, offset, prot) in pieces {
+            for (i, p) in Self::each_page(addr, len).enumerate() {
+                let page = self.pages.get_mut(&p).ok_or(HostError::Other(format!("{p:#x} unmapped")))?;
+                held.read_at(offset + i as u64 * PAGE_SIZE, &mut page.1)
+                    .map_err(|e| HostError::Other(e.to_string()))?;
+                page.0 = Some(prot);
+            }
+            self.views.push((addr, len, prot, source.tag, offset, false));
+        }
+        Ok(())
+    }
+
     fn sync_view(_: &MockSource, _: u64, _: u64) -> Result<(), HostError> {
         Ok(())
     }

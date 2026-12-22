@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use pe::{ExportTarget, Exports, Image, PeError, Symbol};
+use pe::{ExportTarget, Exports, Image, ImageBytes, Import, ImportDll, PeError, Symbol};
 
 pub mod apiset;
 mod apiset_table;
@@ -144,7 +144,12 @@ pub struct Module {
 
 impl Module {
     /// A module from a mapped, relocated image.
-    pub fn from_image(name: &str, base: u64, mapped: &[u8], image: &Image) -> Result<Module, LoadError> {
+    pub fn from_image(
+        name: &str,
+        base: u64,
+        mapped: &(impl ImageBytes + ?Sized),
+        image: &Image,
+    ) -> Result<Module, LoadError> {
         let exports = pe::exports(mapped, image)?.unwrap_or_default();
         Ok(Module { name: module_key(name), base, exports })
     }
@@ -225,21 +230,37 @@ impl ModuleTable {
     /// The address of `symbol` in `dll` as `importer` sees it, following
     /// forwarders. Returns the providing module's name and the address.
     pub fn resolve(&self, importer: &str, dll: &str, symbol: &Symbol) -> Result<(&str, u64), LoadError> {
-        let mut module = self.find_dll(importer, dll)?;
-        let mut current = symbol;
+        self.resolve_in(self.find_dll(importer, dll)?, dll, symbol, 0)
+    }
+
+    /// [`ModuleTable::resolve`] from the module `dll` leads to. `hint` is
+    /// the import's ([`Import::hint`]).
+    fn resolve_in<'a>(
+        &'a self,
+        mut module: &'a Module,
+        dll: &str,
+        symbol: &Symbol,
+        hint: u16,
+    ) -> Result<(&'a str, u64), LoadError> {
+        let mut hint = Some(hint);
+        let mut current = std::borrow::Cow::Borrowed(symbol);
         for _ in 0..=MAX_FORWARDER_DEPTH {
-            let target = module
-                .exports
-                .get(current)
-                .ok_or_else(|| LoadError::ExportNotFound { dll: module.name.clone(), symbol: current.clone() })?;
+            // The hint is about the DLL the image names, not about one its
+            // export leads to.
+            let target = match (&*current, hint.take()) {
+                (Symbol::Name(n), Some(hint)) => module.exports.by_hint(n, hint),
+                (symbol, _) => module.exports.get(symbol),
+            };
+            let target = target
+                .ok_or_else(|| LoadError::ExportNotFound { dll: module.name.clone(), symbol: (*current).clone() })?;
             match target {
-                ExportTarget::Rva(rva) => return Ok((&module.name, module.base.wrapping_add(*rva as u64))),
+                ExportTarget::Rva(rva) => return Ok((&module.name, module.base.wrapping_add(rva as u64))),
                 // The forwarding module is the importer for API set
                 // exceptions (kernel32 forwarding to an API set reaches
                 // kernelbase, not itself).
                 ExportTarget::Forward(f) => {
                     module = self.find_dll(&module.name, &forwarder_module(&f.dll))?;
-                    current = &f.symbol;
+                    current = std::borrow::Cow::Owned(f.symbol);
                 }
             }
         }
@@ -307,20 +328,57 @@ pub fn bind_imports_with(
     mut missing: impl FnMut(LoadError) -> Result<u64, LoadError>,
 ) -> Result<Vec<Binding>, LoadError> {
     let mut bindings = Vec::new();
-    for imp in pe::imports(mapped, image)? {
-        for e in imp.entries {
-            let (provider, address) = match table.resolve(importer, &imp.dll, &e.symbol) {
-                Ok((p, a)) => (p.to_string(), a),
-                Err(err @ LoadError::ExportNotFound { .. }) => (String::new(), missing(err)?),
-                Err(err) => return Err(err),
-            };
-            bindings.push(Binding { slot_rva: e.slot_rva, dll: imp.dll.clone(), symbol: e.symbol, provider, address });
-        }
-    }
+    let imports = pe::imports(mapped, image)?;
+    each_import(&imports, importer, table, &mut missing, |imp, e, provider, address| {
+        let (dll, symbol) = (imp.dll.clone(), e.symbol.clone());
+        bindings.push(Binding { slot_rva: e.slot_rva, dll, symbol, provider: provider.to_string(), address });
+    })?;
     for b in &bindings {
         pe::write_iat_slot(mapped, b.slot_rva, b.address)?;
     }
     Ok(bindings)
+}
+
+/// The IAT slots of a module's static imports with the address each gets, in
+/// the image's order, or the first error: [`bind_imports_with`] without the
+/// writing, for imports parsed before (D1064).
+pub fn resolve_imports(
+    imports: &[ImportDll],
+    importer: &str,
+    table: &ModuleTable,
+    mut missing: impl FnMut(LoadError) -> Result<u64, LoadError>,
+) -> Result<Vec<(u32, u64)>, LoadError> {
+    let mut slots = Vec::with_capacity(imports.iter().map(|i| i.entries.len()).sum());
+    each_import(imports, importer, table, &mut missing, |_, e, _, address| slots.push((e.slot_rva, address)))?;
+    Ok(slots)
+}
+
+/// Resolve every import in order and give it to `bound` with its provider
+/// (empty when `missing` answered) and address.
+fn each_import(
+    imports: &[ImportDll],
+    importer: &str,
+    table: &ModuleTable,
+    missing: &mut dyn FnMut(LoadError) -> Result<u64, LoadError>,
+    mut bound: impl FnMut(&ImportDll, &Import, &str, u64),
+) -> Result<(), LoadError> {
+    for imp in imports {
+        // The DLL's module once, not for each symbol. One that imports
+        // nothing is not looked for.
+        let mut module = None;
+        for e in &imp.entries {
+            let from = match module {
+                Some(m) => m,
+                None => *module.insert(table.find_dll(importer, &imp.dll)?),
+            };
+            match table.resolve_in(from, &imp.dll, &e.symbol, e.hint) {
+                Ok((provider, address)) => bound(imp, e, provider, address),
+                Err(err @ LoadError::ExportNotFound { .. }) => bound(imp, e, "", missing(err)?),
+                Err(err) => return Err(err),
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

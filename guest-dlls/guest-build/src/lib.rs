@@ -278,6 +278,10 @@ pub fn syscall_stubs_asm(stubs: &[(String, String)]) -> String {
     s
 }
 
+/// Every section page aligned in the file too, so that the loader maps the
+/// image from it (D1064).
+const PAGE_ALIGNED: &str = "-Wl,--file-alignment,4096";
+
 pub fn configure(dll: Dll) {
     configure_dll(dll, false);
 }
@@ -312,6 +316,7 @@ fn configure_dll(dll: Dll, with_syscall_stubs: bool) {
     for arg in [
         "-nostdlib".to_string(),
         "-Wl,--entry=DllMainCRTStartup".into(),
+        PAGE_ALIGNED.into(),
         format!("-Wl,--image-base={:#x}", dll.image_base),
         "-Wl,--no-insert-timestamp".into(),
     ] {
@@ -343,6 +348,7 @@ pub fn configure_exe(exe: Exe) {
         "-nostdlib".to_string(),
         "-Wl,--entry=mainCRTStartup".into(),
         "-Wl,--subsystem,console".into(),
+        PAGE_ALIGNED.into(),
         format!("-Wl,--image-base={:#x}", exe.image_base),
         "-Wl,--no-insert-timestamp".into(),
     ] {

@@ -266,6 +266,9 @@ pub struct Opened {
     pub information: u64,
     /// With [`OpenMode::keep_name`], unless it is a root.
     pub host: Option<HostName>,
+    /// A file of the `--system32` overlay itself, opened to read: minwine's
+    /// own, which no open through this layer changes (D928).
+    pub overlay: bool,
 }
 
 /// A directory [`Vfs::walk_dir`] reached: one of the Vfs's own bases,
@@ -317,7 +320,34 @@ pub struct Vfs {
     run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
     /// The `C:\Windows\System32` files this process does not see (D848):
     /// a vendor's driver DLLs on a host without that vendor's card.
-    hidden: Vec<String>,
+    hidden: Hidden,
+}
+
+/// Which of some `System32` names are hidden (D848), decided once, when one
+/// of them is looked up or `System32` is listed (D1062).
+#[derive(Default)]
+struct Hidden {
+    /// The names it can decide about: any other is never hidden.
+    candidates: Vec<String>,
+    decide: Option<Box<dyn Fn() -> Vec<String> + Send + Sync>>,
+    names: std::sync::OnceLock<Vec<String>>,
+}
+
+impl std::fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hidden").field("candidates", &self.candidates).field("names", &self.names).finish()
+    }
+}
+
+impl Hidden {
+    fn names(&self) -> &[String] {
+        self.names.get_or_init(|| self.decide.as_ref().map(|d| d()).unwrap_or_default())
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        let has = |names: &[String]| names.iter().any(|h| eq_fold(h, name));
+        has(&self.candidates) && has(self.names())
+    }
 }
 
 #[derive(Debug)]
@@ -368,21 +398,24 @@ impl Vfs {
             pipes: std::sync::OnceLock::new(),
             sections: std::sync::OnceLock::new(),
             run: std::sync::OnceLock::new(),
-            hidden: Vec::new(),
+            hidden: Hidden::default(),
         })
     }
 
-    /// Hide these `C:\Windows\System32` file names (D848): an open or a
-    /// query of one finds nothing, a create is denied, and a listing of
-    /// `System32` leaves it out.
-    pub fn hide_system32(&mut self, names: Vec<String>) {
-        self.hidden = names;
+    /// Hide the `C:\Windows\System32` file names that `decide` returns, all
+    /// among `candidates` (D848): an open or a query of one finds nothing, a
+    /// create is denied, and a listing of `System32` leaves it out. `decide`
+    /// runs at most once, the first time a candidate is looked up or
+    /// `System32` is listed (D1062), on whichever thread asks and without the
+    /// NT layer's lock: it must not call the NT layer.
+    pub fn hide_system32(&mut self, candidates: Vec<String>, decide: impl Fn() -> Vec<String> + Send + Sync + 'static) {
+        self.hidden = Hidden { candidates, decide: Some(Box::new(decide)), names: Default::default() };
     }
 
     /// Is `components` (below `root`) a hidden `System32` file?
     fn hidden(&self, root: Root, components: &[String]) -> bool {
         matches!((root, components), (Root::C, [w, s, n])
-            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.iter().any(|h| eq_fold(h, n)))
+            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.contains(n))
     }
 
     /// The hidden names of the directory `dir`: [`Vfs::hide_system32`]'s
@@ -390,7 +423,7 @@ impl Vfs {
     pub fn hidden_in(&self, dir: &NtPath) -> &[String] {
         match dir {
             NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if eq_fold(w, "Windows") && eq_fold(s, "System32")) => {
-                &self.hidden
+                self.hidden.names()
             }
             _ => &[],
         }
@@ -605,9 +638,23 @@ impl Vfs {
         skip > 0 && skip == components.len()
     }
 
+    /// The directory at `components` below `base` when every name is there as
+    /// spelled, in one open (D1070): what [`Vfs::walk`] finds then, since the
+    /// exact name goes before any other. `None` says nothing about why.
+    fn exact_dir(base: &File, components: &[String]) -> Option<File> {
+        // Each component is one validated name: no separator, no `..`.
+        let fd = sys::fs::open_at(base.as_fd(), components.join("/").as_bytes(), O_RDONLY | O_DIRECTORY, 0).ok()?;
+        Some(File::from(fd))
+    }
+
     /// Open the directory at `components` under `root`.
     fn walk(&self, root: Root, components: &[String]) -> Result<File, NtStatus> {
         let (base, skip) = self.base(root, components);
+        if components.len() > skip
+            && let Some(dir) = Self::exact_dir(base, &components[skip..])
+        {
+            return Ok(dir);
+        }
         let mut dir = base.try_clone().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
         for (i, c) in components[skip..].iter().enumerate() {
             let name = match self.find(&dir, c)? {
@@ -676,7 +723,7 @@ impl Vfs {
             }
             let file = self.walk(*root, components)?;
             let meta = metadata(&file)?;
-            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host: None });
+            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host: None, overlay: false });
         };
         let mut parent_dir = self.walk_dir(*root, parents)?;
         // The probe below, tried first with the exact name: when it opens,
@@ -739,7 +786,7 @@ impl Vfs {
                 let host = keep(parent, name);
                 let file = File::from(fd);
                 let meta = metadata(&file)?;
-                return Ok(Opened { file, meta, is_dir: true, information: FILE_CREATED, host });
+                return Ok(Opened { file, meta, is_dir: true, information: FILE_CREATED, host, overlay: false });
             }
             let flags = O_CREAT | O_EXCL | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
             let fd = sys::fs::open_at(parent.as_fd(), name, flags, 0o666)
@@ -747,7 +794,7 @@ impl Vfs {
             let host = keep(parent, name);
             let file = File::from(fd);
             let meta = metadata(&file)?;
-            return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
+            return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host, overlay: false });
         };
 
         if mode.disposition == FILE_CREATE {
@@ -771,7 +818,7 @@ impl Vfs {
                         return Err(NtStatus::ACCESS_DENIED);
                     }
                     let host = keep(parent, &host_name);
-                    return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
+                    return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host, overlay: false });
                 }
                 // A directory link whose target is a file (D833; run
                 // 48995863837 `symlink-file-with-directory-flag
@@ -799,7 +846,7 @@ impl Vfs {
             let host = keep(parent, &host_name);
             let file = File::from(fd);
             let meta = metadata(&file)?;
-            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host });
+            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host, overlay: false });
         }
         if !kind.is_file() {
             return Err(NtStatus::ACCESS_DENIED);
@@ -817,7 +864,9 @@ impl Vfs {
         // nothing (`truncates` makes `access` writable).
         if access == O_RDONLY {
             let host = keep(parent, &host_name);
-            return Ok(Opened { file: probe, meta: probe_meta, is_dir: false, information: FILE_OPENED, host });
+            let overlay = matches!((&parent_dir, &self.system32), (Dir::Base(d), Some(s)) if std::ptr::eq(*d, s));
+            let information = FILE_OPENED;
+            return Ok(Opened { file: probe, meta: probe_meta, is_dir: false, information, host, overlay });
         }
         drop(probe);
         // The NT layer checks sharing before applying the truncation.
@@ -836,7 +885,7 @@ impl Vfs {
             _ => FILE_OPENED,
         };
         let host = keep(parent, &host_name);
-        Ok(Opened { file, meta, is_dir: false, information, host })
+        Ok(Opened { file, meta, is_dir: false, information, host, overlay: false })
     }
 
     /// Copy the overlay's regular file `from_name` (in `from`) into the
@@ -1098,7 +1147,7 @@ impl Vfs {
             .then(|| parent.try_clone().ok().map(|p| HostName { parent: p, name: name.clone() }))
             .flatten();
         let information = nt_types::file::created::FILE_OPENED;
-        Ok(Some(Opened { file, meta, is_dir: link.directory, information, host }))
+        Ok(Some(Opened { file, meta, is_dir: link.directory, information, host, overlay: false }))
     }
 
     /// The directory and host name of `path` (a [`NtPath::File`] below a
@@ -1257,6 +1306,37 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// D1070: the walk that takes the whole path at once reaches the same
+    /// directory as the one that looks at each name: the exact name goes
+    /// before another case, at every level, and a link is followed.
+    #[test]
+    fn a_walk_reaches_the_same_directory_in_one_open_or_in_many() {
+        let d = std::env::temp_dir().join(format!("minwine-vfs-walk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for p in ["one/Two/three", "one/TWO/three", "ONE/two"] {
+            std::fs::create_dir_all(d.join(p)).unwrap();
+        }
+        std::os::unix::fs::symlink("one/Two", d.join("link")).unwrap();
+        std::fs::write(d.join("one/file"), b"x").unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &d, system32: None, work: None }).unwrap();
+        let walk = |c: &[&str]| {
+            let c: Vec<String> = c.iter().map(|s| s.to_string()).collect();
+            vfs.walk(Root::C, &c).map(|f| f.metadata().unwrap().ino())
+        };
+        let ino = |p: &str| Ok(std::fs::metadata(d.join(p)).unwrap().ino());
+        assert_eq!(walk(&[]), ino("."));
+        assert_eq!(walk(&["one", "Two", "three"]), ino("one/Two/three"));
+        assert_eq!(walk(&["one", "TWO", "three"]), ino("one/TWO/three"));
+        assert_eq!(walk(&["one", "two", "THREE"]), ino("one/TWO/three"), "the smallest other case");
+        assert_eq!(walk(&["ONE", "two"]), ino("ONE/two"));
+        assert_eq!(walk(&["ONE", "two", "three"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "no way back from ONE");
+        assert_eq!(walk(&["link", "three"]), ino("one/Two/three"));
+        assert_eq!(walk(&["one", "file"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(walk(&["one", "file", "x"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(walk(&["one", "none"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// Under an overlay, the prefix's own System32 answers for names the
     /// overlay lacks (D859); the overlay wins for its own names.
     #[test]
@@ -1289,6 +1369,9 @@ mod tests {
         // The overlay wins for its names; the prefix answers for the rest.
         assert_eq!(content(vfs.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap()), "overlay");
         assert_eq!(content(vfs.open(&sys("MFC140U.DLL"), &mode(FILE_OPEN)).unwrap()), "mfc");
+        // Only the overlay's own files are marked as minwine's (D1064).
+        assert!(vfs.open(&sys("KERNEL32.dll"), &mode(FILE_OPEN)).unwrap().overlay);
+        assert!(!vfs.open(&sys("mfc140u.dll"), &mode(FILE_OPEN)).unwrap().overlay);
         assert_eq!(content(vfs.open(&sys("mfc140u.dll"), &mode(FILE_OPEN_IF)).unwrap()), "mfc");
         assert_eq!(vfs.open(&sys("mfc140u.dll"), &mode(FILE_CREATE)).unwrap_err(), NtStatus::OBJECT_NAME_COLLISION);
         assert_eq!(vfs.stat(&sys("mfc140u.dll")).unwrap().len(), 3);
@@ -1304,7 +1387,7 @@ mod tests {
         assert_eq!(content(vfs.open(&deep, &mode(FILE_OPEN)).unwrap()), "x");
         // The listing: the overlay's names, then the prefix's others, in
         // NTFS order; a hidden name stays hidden (the open is checked first).
-        vfs.hide_system32(vec!["nvapi64.dll".into()]);
+        vfs.hide_system32(vec!["nvapi64.dll".into()], || vec!["nvapi64.dll".into()]);
         assert_eq!(vfs.stat(&sys("nvapi64.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         let dir = file(Root::C, &["Windows", "System32"]);
         let mut listed = Vfs::list(&File::open(d.join("sys32")).unwrap()).unwrap();
@@ -1318,6 +1401,7 @@ mod tests {
         // Without an overlay, C:\Windows\System32 is the prefix's own.
         let plain = Vfs::new(&Roots { drive_c: &d.join("c"), system32: None, work: None }).unwrap();
         assert_eq!(content(plain.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap()), "prefix");
+        assert!(!plain.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap().overlay);
         let mut none = Vec::new();
         plain.add_prefix_system32(&dir, &mut none).unwrap();
         assert!(none.is_empty());
@@ -1372,6 +1456,7 @@ mod tests {
         // A second change opens the prefix's copy (either spelling).
         let o = vfs.open(&sys("msvcp140_2.dll"), &mode(FILE_OPEN, true, true, false)).unwrap();
         assert_eq!(content(&o), "microsoft");
+        assert!(!o.overlay, "the prefix's copy");
 
         // A write open in place copies the overlay's bytes first.
         let o = vfs.open(&sys("edit.dll"), &mode(FILE_OPEN, true, true, false)).unwrap();
@@ -1449,7 +1534,13 @@ mod tests {
         }
         std::fs::write(d.join("c/nvapi64.dll"), b"MZ").unwrap();
         let mut vfs = Vfs::new(&Roots { drive_c: &d.join("c"), system32: Some(&d.join("sys32")), work: None }).unwrap();
-        vfs.hide_system32(vec!["nvapi64.dll".into()]);
+        let decided = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let count = decided.clone();
+        vfs.hide_system32(vec!["atiadlxx.dll".into(), "nvapi64.dll".into()], move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            vec!["nvapi64.dll".into()]
+        });
+        let decisions = || decided.load(std::sync::atomic::Ordering::Relaxed);
         let mode = |disposition| OpenMode {
             disposition,
             directory: false,
@@ -1459,7 +1550,15 @@ mod tests {
             keep_name: false,
         };
         let sys = |n: &str| file(Root::C, &["Windows", "System32", n]);
+        // Nothing is decided for another name, there or elsewhere (D1062).
+        assert!(vfs.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).is_ok());
+        assert!(vfs.stat(&sys("absent.dll")).is_err());
+        assert!(vfs.stat(&file(Root::C, &["nvapi64.dll"])).is_ok());
+        assert!(vfs.hidden_in(&file(Root::C, &["Windows"])).is_empty());
+        assert_eq!(decisions(), 0);
+        // A candidate that is not hidden opens.
         assert!(vfs.open(&sys("atiadlxx.dll"), &mode(FILE_OPEN)).is_ok());
+        assert_eq!(decisions(), 1);
         assert_eq!(vfs.open(&sys("NVAPI64.DLL"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         assert_eq!(vfs.open(&sys("nvapi64.dll"), &mode(FILE_OVERWRITE)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         for create in [FILE_CREATE, FILE_OPEN_IF, FILE_SUPERSEDE, FILE_OVERWRITE_IF] {
@@ -1472,6 +1571,10 @@ mod tests {
         assert_eq!(vfs.hidden_in(&file(Root::C, &["windows", "SYSTEM32"])), ["nvapi64.dll".to_string()]);
         assert!(vfs.hidden_in(&file(Root::C, &["Windows"])).is_empty());
         assert!(vfs.hidden_in(&file(Root::Z, &["Windows", "System32"])).is_empty());
+        assert_eq!(decisions(), 1, "decided once");
+        // A listing decides too.
+        vfs.hide_system32(vec!["nvapi64.dll".into()], || vec!["nvapi64.dll".into()]);
+        assert_eq!(vfs.hidden_in(&file(Root::C, &["Windows", "System32"])), ["nvapi64.dll".to_string()]);
         std::fs::remove_dir_all(d).unwrap();
     }
 

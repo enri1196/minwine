@@ -10,9 +10,13 @@ pub fn invariant() -> bool {
 
 /// Is the kernel's clocksource the TSC? Then the kernel has checked that
 /// the TSCs of all CPUs are synchronized and keeps `CLOCK_MONOTONIC` on it.
+/// Asked once per process, so every clock of it gets the same answer.
 pub fn is_clocksource() -> bool {
-    std::fs::read_to_string("/sys/devices/system/clocksource/clocksource0/current_clocksource")
-        .is_ok_and(|s| s.trim() == "tsc")
+    static TSC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TSC.get_or_init(|| {
+        std::fs::read_to_string("/sys/devices/system/clocksource/clocksource0/current_clocksource")
+            .is_ok_and(|s| s.trim() == "tsc")
+    })
 }
 
 /// The TSC, read after every earlier instruction has completed (`lfence;

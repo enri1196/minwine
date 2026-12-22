@@ -37,6 +37,7 @@ use sys::gate::GateResult;
 
 use crate::client::{Client, SCRATCH_SIZE};
 use crate::clock::{Clock, TimeBase};
+use crate::image::ImageFile;
 use crate::modules::{
     self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DLL_THREAD_ATTACH, DllPath, InitStep, ModuleEnv, Modules, Search,
 };
@@ -245,8 +246,8 @@ pub(crate) struct Env<'a, H: Host> {
 
 impl<H: Host> ModuleEnv for Env<'_, H> {
     type H = H;
-    fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
-        self.rt.read_image(nt_path)
+    fn open_image(&mut self, nt_path: &str) -> Result<ImageFile, NtStatus> {
+        self.rt.open_image(nt_path)
     }
     fn log(&mut self, msg: &str) {
         self.rt.log(msg);
@@ -711,9 +712,33 @@ impl<H: Host> Runtime<H> {
         self.with_client(|c| c.read_file(nt_path))
     }
 
-    /// Read an image file through the broker ([`Client::read_image`], D831).
-    pub fn read_image(&self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
-        self.with_client(|c| c.read_image(nt_path))
+    /// Read an image file whole through the NT layer
+    /// ([`Client::read_image`], D831).
+    pub(crate) fn read_image(&self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.with_client(|c| c.with_file(nt_path, |h| c.read_image(h)))
+    }
+
+    /// Open an image file for the loader through the NT layer, with an
+    /// ordinary open (its path, sharing and statuses), and take the file
+    /// itself: the loader reads what it needs of it, or maps it (D1064).
+    pub(crate) fn open_image(&self, nt_path: &str) -> Result<ImageFile, NtStatus> {
+        use nt_layer::{Object, sections::LoaderFile};
+        self.with_client(|c| {
+            c.with_file(nt_path, |h| {
+                let object = self.in_process.as_ref().map(|gw| {
+                    gw.with_nt_layer(|nt| match &nt.handles().get(h)?.object {
+                        Object::File(f) => Ok::<_, NtStatus>(Some(f.clone())),
+                        _ => Ok(None),
+                    })
+                });
+                match object.transpose()?.flatten() {
+                    Some(f) => LoaderFile::of(&f).map(ImageFile::File),
+                    // Not a file of the drives, or a gateway without a typed
+                    // side: its bytes, as any program reads them.
+                    None => c.read_image(h).map(ImageFile::Bytes),
+                }
+            })
+        })
     }
 
     /// Open a directory through the broker; the handle stays open.

@@ -6,10 +6,13 @@
 //! source were copied first (run r1, bitblt-overlap-*), and a source in
 //! guest memory is read once, by guarded copies.
 
-use crate::format::{Bits, Fault, Layout, Pixel, dither_mono, read_row, read_row_into, write_row, write_row_with};
+use crate::format::{
+    Bits, Fault, GuestBits, Layout, Pixel, dither_mono, read_row, read_row_into, write_row, write_row_with,
+};
 use crate::rect::Rect;
 use crate::rop;
 use crate::stretch;
+use guest_mem::CopyRun;
 use std::sync::Arc;
 
 /// A bitmap to draw on.
@@ -325,26 +328,28 @@ pub fn copy_offset(plan: &Plan) -> Option<(i32, i32)> {
     Some((axis(&plan.cols, plan.dest.left)?, axis(&plan.rows, plan.dest.top)?))
 }
 
-/// SRCCOPY's source as bytes (D741), when the source and destination
-/// formats are the same and of whole bytes per pixel, `plan` copies
-/// ([`copy_offset`]) and every pixel of `area` (a part of `plan.dest`)
+/// The part of a source bitmap a same-format copy takes ([`copied_part`]):
+/// `area` of the destination comes from `from` of the source.
+#[derive(Clone, Copy, Debug)]
+pub struct CopiedPart {
+    pub area: Rect,
+    from: Rect,
+    pixel_bytes: usize,
+    row_bytes: usize,
+}
+
+/// What a SRCCOPY through `plan` copies as bytes (D741), when the source and
+/// destination formats are the same and of whole bytes per pixel, `plan`
+/// copies ([`copy_offset`]) and every pixel of `area` (a part of `plan.dest`)
 /// has its source inside the source bitmap: then [`gather`] would convert
 /// nothing and leave no pixel absent, and its rows' bytes are the
-/// destination's. Every row is read into the buffer from `buf` (a reused one,
-/// grown when short) before anything is drawn, so unreadable bits draw
-/// nothing, as with [`gather`]. `None` where these do not hold.
-pub fn gather_rows(
-    plan: &Plan,
-    src: &Source,
-    dst: &Pixel,
-    area: Rect,
-    buf: impl FnOnce() -> Vec<u8>,
-) -> Option<Result<Rows, Fault>> {
+/// destination's. `None` where these do not hold.
+pub fn copied_part(plan: &Plan, layout: &Layout, src: &Pixel, dst: &Pixel, area: Rect) -> Option<CopiedPart> {
     let pixel_bytes = match dst.bpp() {
         b @ (8 | 16 | 24 | 32) => b as usize / 8,
         _ => return None,
     };
-    if src.pixel != dst {
+    if src != dst {
         return None;
     }
     let area = area.intersect(&plan.dest);
@@ -358,23 +363,97 @@ pub fn gather_rows(
         area.right.checked_add(ox)?,
         area.bottom.checked_add(oy)?,
     );
-    if from.intersect(&src.layout.bounds()) != from {
+    if from.intersect(&layout.bounds()) != from {
         return None;
     }
-    let row_bytes = area.width() as usize * pixel_bytes;
+    Some(CopiedPart { area, from, pixel_bytes, row_bytes: area.width() as usize * pixel_bytes })
+}
+
+/// [`copied_part`]'s bytes, where it applies: every row is read into the
+/// buffer from `buf` (a reused one, grown when short) before anything is
+/// drawn, so unreadable bits draw nothing, as with [`gather`].
+pub fn gather_rows(
+    plan: &Plan,
+    src: &Source,
+    dst: &Pixel,
+    area: Rect,
+    buf: impl FnOnce() -> Vec<u8>,
+) -> Option<Result<Rows, Fault>> {
+    let part = copied_part(plan, &src.layout, src.pixel, dst, area)?;
+    Some(read_part(&part, &src.layout, src.bits, buf()))
+}
+
+fn read_part(part: &CopiedPart, layout: &Layout, bits: &dyn Bits, mut buf: Vec<u8>) -> Result<Rows, Fault> {
+    let CopiedPart { area, from, pixel_bytes, row_bytes } = *part;
     let need = row_bytes * area.height() as usize;
-    let mut buf = buf();
     if buf.len() < need {
         buf.resize(need, 0);
     }
     let at = from.left as u64 * pixel_bytes as u64;
     for (j, y) in (from.top..from.bottom).enumerate() {
-        let row = &mut buf[j * row_bytes..(j + 1) * row_bytes];
-        if let Err(e) = src.bits.read(src.layout.row(y as u32) + at, row) {
-            return Some(Err(e));
-        }
+        bits.read(layout.row(y as u32) + at, &mut buf[j * row_bytes..(j + 1) * row_bytes])?;
     }
-    Some(Ok(Rows { area, pixel_bytes, row_bytes, bytes: buf }))
+    Ok(Rows { area, pixel_bytes, row_bytes, bytes: buf })
+}
+
+/// A same-format copy whose source is still in guest memory (D1063): copied
+/// straight to a destination there ([`GuestCopy::draw`]) or read like
+/// [`gather_rows`] ([`GuestCopy::read`]).
+#[derive(Clone, Copy, Debug)]
+pub struct GuestCopy<'a> {
+    pub part: CopiedPart,
+    pub layout: Layout,
+    pub bits: GuestBits<'a>,
+}
+
+impl GuestCopy<'_> {
+    pub fn read(&self, buf: Vec<u8>) -> Result<Rows, Fault> {
+        read_part(&self.part, &self.layout, &self.bits, buf)
+    }
+
+    /// [`put_rows`] onto `dst`, without the buffer: each clipped row, in the
+    /// same order. `None` (nothing drawn) where that could differ from
+    /// reading the whole source first, which [`GuestMemory::copy_direct`]
+    /// decides, or where a row lies outside its bitmap's bits.
+    ///
+    /// [`GuestMemory::copy_direct`]: guest_mem::GuestMemory::copy_direct
+    pub fn draw(&self, dst: &GuestBits, layout: &Layout, area: Rect, clip: &[Rect]) -> Option<Result<Rect, Fault>> {
+        let CopiedPart { area: whole, from, pixel_bytes, row_bytes } = self.part;
+        let pb = pixel_bytes as u64;
+        let (dx, dy) = (from.left - whole.left, from.top - whole.top);
+        let bounds = layout.bounds();
+        let mut runs: Vec<CopyRun> = Vec::with_capacity(whole.height() as usize);
+        let mut changed = Rect::default();
+        for c in clip {
+            let part = area.intersect(c).intersect(&bounds).intersect(&whole);
+            if part.is_empty() {
+                continue;
+            }
+            changed = changed.union(&part);
+            let len = part.width() as usize * pixel_bytes;
+            for y in part.top..part.bottom {
+                let run = CopyRun {
+                    dst: dst.addr(layout.row(y as u32) + part.left as u64 * pb, len).ok()?,
+                    src: self.bits.addr(self.layout.row((y + dy) as u32) + (part.left + dx) as u64 * pb, len).ok()?,
+                    len,
+                };
+                match runs.last_mut() {
+                    // Rows that follow each other in both are one run.
+                    Some(r) if r.dst + r.len as u64 == run.dst && r.src + r.len as u64 == run.src => r.len += len,
+                    _ => runs.push(run),
+                }
+            }
+        }
+        if runs.is_empty() {
+            return None;
+        }
+        // The rows [`GuestCopy::read`] reads, clipped or not, and what lies
+        // between them.
+        let (a, b) = (self.layout.row(from.top as u32), self.layout.row(from.bottom as u32 - 1));
+        let len = a.abs_diff(b) + row_bytes as u64;
+        let start = self.bits.addr(a.min(b) + from.left as u64 * pb, usize::try_from(len).ok()?).ok()?;
+        Some(dst.mem.copy_direct((start, len), &runs)?.map(|()| changed).map_err(|_| Fault))
+    }
 }
 
 /// [`apply`] of SRCCOPY with a source gathered by [`gather_rows`]: each

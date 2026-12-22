@@ -262,6 +262,14 @@ pub trait Host: Send + 'static {
         shared: bool,
     ) -> Result<(), HostError>;
 
+    /// Lay parts of `source`, copy-on-write, over pages reserved before
+    /// (address, length, offset in the source, protection): a DLL's sections
+    /// (D1064). [`HostError::Denied`] when the host cannot, with the pages
+    /// still usable.
+    fn map_over(&mut self, _source: &Self::Source, _pieces: &[(u64, u64, u64, Protect)]) -> Result<(), HostError> {
+        Err(HostError::Denied)
+    }
+
     /// Write `len` bytes of `source` from `offset` back to its file and wait
     /// for that. Called without any lock (D170).
     fn sync_view(source: &Self::Source, offset: u64, len: u64) -> Result<(), HostError>;
@@ -857,6 +865,94 @@ impl<H: Host> Vm<H> {
         };
         self.regions.insert(base, region);
         Ok((base, id))
+    }
+
+    /// Commit the whole image reservation at `base` with `pages[i]` as page
+    /// `i`'s protection. Its contents are the `pieces` of `source` (offset in
+    /// the image, offset in the source, length: page multiples, ascending,
+    /// not overlapping), laid over it copy-on-write, then the `patches`
+    /// (offset in the image, bytes); every other byte is zero (D1064). The
+    /// guest sees what committing the image and writing those bytes gives,
+    /// but a page no patch touches stays the source's until it is written.
+    ///
+    /// [`VmError::AccessDenied`] when the host refuses the file (a `noexec`
+    /// mount) or a patch lies in an executable page: the image can still be
+    /// committed and written.
+    pub fn map_image_file(
+        &mut self,
+        base: u64,
+        pages: &[Protect],
+        pieces: &[(u64, u64, u64)],
+        patches: &[(u64, Vec<u8>)],
+        source: &H::Source,
+    ) -> Result<(), VmError> {
+        let size = pages.len() as u64 * PAGE_SIZE;
+        let r = self.regions.get(&base).ok_or(VmError::NotAtBase { addr: base })?;
+        if r.size != size || r.kind != MemType::Image || r.view.is_some() {
+            return Err(VmError::InvalidParameter);
+        }
+        let span = |at: u64, len: u64| -> Result<Range<usize>, VmError> {
+            let end = at.checked_add(len).filter(|&e| len != 0 && e <= size).ok_or(VmError::InvalidParameter)?;
+            Ok((at / PAGE_SIZE) as usize..end.div_ceil(PAGE_SIZE) as usize)
+        };
+        let mut patched = vec![false; pages.len()];
+        for (at, bytes) in patches {
+            patched[span(*at, bytes.len() as u64)?].fill(true);
+        }
+        if patched.iter().zip(pages).any(|(&patched, p)| patched && p.executable()) {
+            return Err(VmError::AccessDenied { addr: base });
+        }
+        // What the host gives each page before the last step.
+        let mut now = vec![Protect::NoAccess; pages.len()];
+        let mut maps: Vec<(u64, u64, u64, Protect)> = Vec::with_capacity(pieces.len());
+        for &(at, offset, len) in pieces {
+            if ![at, offset, len].iter().all(|v| v.is_multiple_of(PAGE_SIZE)) {
+                return Err(VmError::InvalidParameter);
+            }
+            let range = span(at, len)?;
+            let first = pages[range.start];
+            // Writable until it is patched, in one map: splitting it would
+            // cost a call for each part.
+            let write = !first.writable() && !first.executable() && patched[range.clone()].contains(&true);
+            let prot = if write { Protect::ReadWrite } else { first };
+            now[range].fill(prot);
+            match maps.last_mut() {
+                Some(m) if m.0 + m.1 == base + at && m.2 + m.1 == offset && m.3 == prot => m.1 += len,
+                _ => maps.push((base + at, len, offset, prot)),
+            }
+        }
+        // Executable parts first: a host that refuses them has replaced
+        // nothing yet.
+        maps.sort_by_key(|m| !m.3.executable());
+        match self.host.map_over(source, &maps) {
+            Ok(()) => {}
+            Err(HostError::Denied) => return Err(VmError::AccessDenied { addr: base }),
+            Err(e) => return Err(e.into()),
+        }
+        let ready: Vec<Protect> =
+            now.iter().zip(&patched).map(|(&p, &w)| if w && !p.writable() { Protect::ReadWrite } else { p }).collect();
+        self.protect_changed(base, &now, &ready)?;
+        for (at, bytes) in patches {
+            self.host.write(base + at, bytes)?;
+        }
+        self.protect_changed(base, &ready, pages)?;
+        self.region_mut(base).pages = Pages::from_states(pages.iter().map(|&p| Some(p)));
+        Ok(())
+    }
+
+    /// Give each run of the pages from `base` whose host protection changes
+    /// its new one.
+    fn protect_changed(&mut self, base: u64, old: &[Protect], new: &[Protect]) -> Result<(), HostError> {
+        let mut i = 0;
+        while i < new.len() {
+            let run =
+                (i..new.len()).take_while(|&k| new[k] == new[i] && (old[k] == new[k]) == (old[i] == new[i])).count();
+            if old[i] != new[i] {
+                self.host.protect(base + i as u64 * PAGE_SIZE, run as u64 * PAGE_SIZE, new[i])?;
+            }
+            i += run;
+        }
+        Ok(())
     }
 
     /// The view holding `addr`: its base, its size and the view.

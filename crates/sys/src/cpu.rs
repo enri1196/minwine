@@ -1,5 +1,5 @@
 //! The host's processors as Linux lists them under
-//! `/sys/devices/system/cpu` (M10, D777): the CPUs the calling thread may
+//! `/sys/devices/system/cpu` (M10, D777): the CPUs the process may
 //! run on, and each one's topology, NUMA node, capacity and cache
 //! attribute files, read and nothing else. `nt_layer::topology` turns them
 //! into Windows' processor records.
@@ -64,7 +64,7 @@ pub struct Cpu {
 /// What [`read`] found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Host {
-    /// The CPUs the calling thread may run on, in Linux's order.
+    /// The CPUs asked for, in the caller's order.
     pub cpus: Vec<Cpu>,
     /// The hybrid core types' CPU lists that exist: ("cpu_core", "0-7").
     pub core_types: Attributes,
@@ -160,14 +160,15 @@ pub fn allowed() -> Option<Vec<u32>> {
     Some((0..rustix::thread::CpuSet::MAX_CPU).filter(|&i| set.is_set(i)).map(|i| i as u32).collect())
 }
 
-/// The host's processors: those the calling thread may run on, read from
-/// [`CPU`] and [`DEVICES`]; `None` when the affinity cannot be read.
-pub fn read() -> Option<Host> {
-    let mut host = read_at(Path::new(CPU), Path::new(DEVICES), &allowed()?);
+/// The host's processors `allowed` (from [`allowed`], which the caller
+/// takes while its thread still has the process's affinity: this may run
+/// much later, on any thread, D1072), read from [`CPU`] and [`DEVICES`].
+pub fn read(allowed: &[u32]) -> Host {
+    let mut host = read_at(Path::new(CPU), Path::new(DEVICES), allowed);
     if host.cpus.iter().any(|c| !c.attributes.iter().any(|(n, _)| n.starts_with("cpufreq/"))) {
         host.cpuinfo_mhz = parse_cpuinfo_mhz(&fs::read_to_string(CPUINFO).unwrap_or_default());
     }
-    Some(host)
+    host
 }
 
 #[cfg(test)]
@@ -239,5 +240,24 @@ mod tests {
     #[test]
     fn the_calling_thread_may_run_somewhere() {
         assert!(!allowed().unwrap().is_empty());
+    }
+
+    /// The CPUs read are the ones given, whichever the reading thread may
+    /// run on (D1072).
+    #[test]
+    fn a_later_affinity_of_the_reading_thread_does_not_change_the_processors() {
+        let all = allowed().unwrap();
+        let ids = std::thread::scope(|s| {
+            s.spawn(|| {
+                let mut one = rustix::thread::CpuSet::new();
+                one.set(all[0] as usize);
+                rustix::thread::sched_setaffinity(None, &one).unwrap();
+                assert_eq!(allowed().unwrap(), [all[0]]);
+                read(&all).cpus.iter().map(|c| c.id).collect::<Vec<_>>()
+            })
+            .join()
+            .unwrap()
+        });
+        assert_eq!(ids, all);
     }
 }

@@ -1,0 +1,13 @@
+# M11, D1072, self-checking (tests/guest-progs/m11_child_topology.c): a
+# process and the child it starts with CreateProcessW see the same processor
+# layout: GetSystemInfo's count, GetLogicalProcessorInformationEx's cores,
+# SMT flags, caches and every RelationAll byte, and
+# GetSystemCpuSetInformation. Before D1072 a child reported the count alone:
+# one core per processor, no SMT, no caches (D777). Only relations are
+# printed, never the machine's counts. Both sides are this machine's, which
+# is what Windows gives; no native run.
+exe = m11_child_topology.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

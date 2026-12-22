@@ -54,6 +54,16 @@ pub trait GuestMemory: Send + Sync {
     fn read_parts(&self, parts: &mut [(u64, &mut [u8])]) -> Result<(), MemError> {
         parts.iter_mut().try_for_each(|(addr, buf)| self.read(*addr, buf))
     }
+    /// Copy `runs` from guest memory to guest memory in order, without a
+    /// buffer between, where that gives what reading `source` (address and
+    /// length, holding every run's source) whole first and then writing the
+    /// runs gives (D1063). `None`: nothing was written, and the caller reads,
+    /// then writes. An error is a destination's: what was written before it
+    /// stays.
+    fn copy_direct(&self, source: (u64, u64), runs: &[CopyRun]) -> Option<Result<(), MemError>> {
+        let _ = (source, runs);
+        None
+    }
     /// Read up to `len` bytes of the file `fd` at `offset` straight into
     /// guest memory at `addr` when the host's page cache holds them (D827).
     /// Memory that cannot do so answers [`ReadInto::WouldBlock`], and the
@@ -64,7 +74,7 @@ pub trait GuestMemory: Send + Sync {
     }
 }
 
-pub use sys::guest_copy::ReadInto;
+pub use sys::guest_copy::{ReadInto, Run as CopyRun};
 
 /// Convenience readers. Implemented for every [`GuestMemory`].
 pub trait GuestMemoryExt: GuestMemory {
@@ -251,6 +261,19 @@ impl GuestMemory for VecMemory {
         }
         self.with_range(addr, data.len(), |s| s.copy_from_slice(data))
     }
+    /// Whatever the size: a source in one region and no run onto it. No two
+    /// addresses share a byte here.
+    fn copy_direct(&self, (from, len): (u64, u64), runs: &[CopyRun]) -> Option<Result<(), MemError>> {
+        let to = from.checked_add(len)?;
+        self.with_range(from, usize::try_from(len).ok()?, |_| ()).ok()?;
+        for r in runs {
+            let (src_end, dst_end) = (end_of(r.src, r.len).ok()?, end_of(r.dst, r.len).ok()?);
+            if r.src < from || src_end > to || (r.dst < to && dst_end > from) {
+                return None;
+            }
+        }
+        Some(runs.iter().try_for_each(|r| self.write(r.dst, &self.read_vec(r.src, r.len)?)))
+    }
 }
 
 /// Production local memory (D92). Construction requires the `sys::mm` guest
@@ -291,6 +314,11 @@ impl GuestMemory for DirectMemory {
         let len = parts.iter().map(|p| p.1.len()).sum();
         let addr = parts.first().map_or(0, |p| p.0);
         self.0.read_parts(parts).map_err(|e| Self::error(addr, len, e))
+    }
+    fn copy_direct(&self, source: (u64, u64), runs: &[CopyRun]) -> Option<Result<(), MemError>> {
+        let len = runs.iter().map(|r| r.len).sum();
+        let addr = runs.first().map_or(0, |r| r.dst);
+        Some(self.0.copy_direct(source, runs)?.map_err(|e| Self::error(addr, len, e)))
     }
     fn read_fd_cached(&self, fd: std::os::fd::BorrowedFd<'_>, addr: u64, len: usize, offset: u64) -> ReadInto {
         self.0.read_fd_cached(fd, addr, len, offset)

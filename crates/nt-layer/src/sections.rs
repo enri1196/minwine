@@ -578,6 +578,34 @@ struct ImageRequest {
 /// The longest file an image section is made of (D840): 4 GiB less a byte.
 pub const MAX_IMAGE_FILE: u64 = u32::MAX as u64;
 
+/// An image file the loader reads and maps itself (D1064).
+#[derive(Debug)]
+pub struct LoaderFile {
+    /// The file, whatever becomes of its handle.
+    pub backing: Arc<Backing>,
+    /// Its length now.
+    pub len: u64,
+    /// A file of the `--system32` overlay itself, which nothing writes in
+    /// place: it is replaced by renaming a new file over it.
+    pub overlay: bool,
+}
+
+impl LoaderFile {
+    /// `f`'s file, for the loader (typed host access, D93). As for an image
+    /// section, its bytes are the file's, whatever byte ranges are locked in
+    /// it. `STATUS_INVALID_FILE_FOR_SECTION` for a file of 4 GiB or more, as
+    /// for a section of it (D840). Host work: call it without the NT-layer
+    /// lock.
+    pub fn of(f: &FileObject) -> Result<LoaderFile, NtStatus> {
+        let m = f.file.metadata().map_err(|e| host_status(&e))?;
+        if !m.is_file() || m.len() > MAX_IMAGE_FILE {
+            return Err(NtStatus::INVALID_FILE_FOR_SECTION);
+        }
+        let backing = Arc::new(Backing::of_file(&f.file).map_err(|e| host_status(&e))?);
+        Ok(LoaderFile { backing, len: m.len(), overlay: f.overlay })
+    }
+}
+
 /// Phase 2 of an image section: read, validate, lay out in a memfd, record
 /// in the catalog (D445).
 fn image_core(

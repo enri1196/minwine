@@ -28,8 +28,8 @@
 //!   dynamic load counts one reference for the caller and one per importer,
 //!   and `LdrUnloadDll` unloads a module and the dependencies it alone held.
 //!
-//! Image bytes come from the broker ([`ModuleEnv::read_file`]), never from
-//! host files.
+//! Image files are opened through the NT layer ([`ModuleEnv::open_image`]),
+//! never by a host path; [`crate::image`] reads or maps them.
 
 use std::mem::{offset_of, size_of};
 
@@ -43,6 +43,7 @@ use nt_types::layout::PAGE_SIZE;
 use pe::{Image, Symbol};
 
 use crate::RunError;
+use crate::image::{Contents, ImageFile, Opened};
 use crate::process::{reserve_image, write_image};
 use crate::vm::{Host, MemType, Protect, Vm, VmError};
 
@@ -74,9 +75,9 @@ const _: () = assert!(TLS_ARRAY_SIZE as usize >= 8 * MAX_MODULES);
 /// What the loader needs from the process.
 pub trait ModuleEnv {
     type H: Host;
-    /// The bytes of the image file (a DLL) at an NT path, through the
-    /// broker (`Client::read_image`, D831).
-    fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus>;
+    /// The image file (a DLL) at an NT path, through the NT layer
+    /// (`Runtime::open_image`, D831, D1064).
+    fn open_image(&mut self, nt_path: &str) -> Result<ImageFile, NtStatus>;
     /// Run `f` on the VA manager. Not called while a broker call is in
     /// progress, so implementations may lock.
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<Self::H>) -> R) -> R;
@@ -580,8 +581,8 @@ impl Modules {
         let mut added = Vec::new();
         let path = image_path.to_string();
         let key = module_key(file_name);
-        let r =
-            self.map_and_bind(env, &key, &path, &image, pe::map(bytes, &image), Search::DEFAULT, 0, &mut added, true);
+        let contents = Contents::Laid(pe::map(bytes, &image));
+        let r = self.map_and_bind(env, &key, &path, &image, contents, Search::DEFAULT, 0, &mut added, true);
         match r {
             Ok(base) => {
                 self.commit_refs(&added, None);
@@ -710,25 +711,25 @@ impl Modules {
         if depth > MAX_FORWARDER_DEPTH {
             return Err(LoadError::TooManyModules.into());
         }
-        let (path, bytes) = match self.read_dll(env, req, &key, search) {
+        let (path, file) = match self.open_dll(env, req, &key, search) {
             Ok(found) => found,
             Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
                 return self.synthesize(env, &key, added);
             }
             Err(e) => return Err(e),
         };
-        let image = pe::parse(&bytes).map_err(LoadError::Pe)?;
-        loader::process::check_image(&image, &key, true)?;
-        // The file's bytes go before the imports load, which may read more
-        // files: only the laid-out image stays (D831).
-        let mapped = pe::map(&bytes, &image);
-        drop(bytes);
-        if let Some(target) =
-            self.redirects.iter().find(|r| path.eq_ignore_ascii_case(&r.module)).map(|r| r.target.clone())
-        {
-            return self.map_redirected(env, &key, &path, &image, mapped, &target, search, depth, added);
+        let file = Opened::new(file)?;
+        loader::process::check_image(&file.image, &key, true)?;
+        let target = self.redirects.iter().find(|r| path.eq_ignore_ascii_case(&r.module)).map(|r| r.target.clone());
+        // Nothing of the file stays but the laid-out image, or its mapping,
+        // while the imports load, which may read more files (D831).
+        let (image, contents) = file.contents(target.is_none())?;
+        match (target, contents) {
+            (Some(target), Contents::Laid(mapped)) => {
+                self.map_redirected(env, &key, &path, &image, mapped, &target, search, depth, added)
+            }
+            (_, contents) => self.map_and_bind(env, &key, &path, &image, contents, search, depth, added, false),
         }
-        self.map_and_bind(env, &key, &path, &image, mapped, search, depth, added, false)
     }
 
     /// D790, D837: map a redirected DLL so that none of its code runs. No
@@ -775,9 +776,9 @@ impl Modules {
         self.table.insert(Module::from_image(key, base, &mapped, image)?)?;
         let target_base = self.load_dll_inner(env, &target_req, key, search, depth + 1, false, added)?;
         let target_exports = self.table.get(&target_key).map(|m| m.exports.clone()).unwrap_or_default();
-        let named: std::collections::BTreeMap<u16, &String> = exports.names.iter().map(|(n, &i)| (i, n)).collect();
+        let named: std::collections::BTreeMap<u16, &str> = exports.names().map(|(n, i)| (i, n)).collect();
         let mut sites = Vec::new();
-        for (index, target) in exports.functions.iter().enumerate() {
+        for (index, target) in exports.targets().enumerate() {
             let Some(target) = target else { continue };
             let pe::ExportTarget::Rva(rva) = target else {
                 return Err(RunError::Status {
@@ -785,9 +786,9 @@ impl Modules {
                     status: NtStatus::INVALID_IMAGE_FORMAT,
                 });
             };
-            let name = named.get(&(index as u16)).map(|n| n.as_str());
+            let name = named.get(&(index as u16)).copied();
             let to = match name.and_then(|n| target_exports.by_name(n)) {
-                Some(pe::ExportTarget::Rva(r)) => target_base + *r as u64,
+                Some(pe::ExportTarget::Rva(r)) => target_base + r as u64,
                 _ => {
                     let what = match name {
                         Some(n) => format!("{key}!{n}"),
@@ -797,7 +798,7 @@ impl Modules {
                     env.vm(|vm| pool.get(vm, what)).map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
                 }
             };
-            sites.push((*rva, to));
+            sites.push((rva, to));
         }
         let sites = export_jump_sites(image, sites).map_err(|why| RunError::Status {
             what: format!("{path}: {why} (D790, D837)"),
@@ -815,14 +816,14 @@ impl Modules {
         Ok(base)
     }
 
-    /// Find and read a DLL: its DOS path and bytes.
-    fn read_dll<E: ModuleEnv>(
+    /// Find and open a DLL: its DOS path and file.
+    fn open_dll<E: ModuleEnv>(
         &mut self,
         env: &mut E,
         req: &Request,
         key: &str,
         search: Search,
-    ) -> Result<(String, Vec<u8>), RunError> {
+    ) -> Result<(String, ImageFile), RunError> {
         let not_found = |s: NtStatus| {
             matches!(
                 s,
@@ -878,8 +879,8 @@ impl Modules {
             if dos.encode_utf16().count() > ldr::MAX_FULL_NAME {
                 return Err(RunError::Status { what: format!("module name {dos}"), status: NtStatus::NAME_TOO_LONG });
             }
-            match env.read_file(&nt) {
-                Ok(bytes) => return Ok((dos, bytes)),
+            match env.open_image(&nt) {
+                Ok(file) => return Ok((dos, file)),
                 Err(s) if not_found(s) => continue,
                 Err(status) => return Err(RunError::Status { what: format!("reading {dos}"), status }),
             }
@@ -1025,7 +1026,7 @@ impl Modules {
     }
 
     /// Reserve, relocate, assign TLS, register, load the imports (searched
-    /// as `search` says), bind, write.
+    /// as `search` says), bind, write or map.
     #[allow(clippy::too_many_arguments)]
     fn map_and_bind<E: ModuleEnv>(
         &mut self,
@@ -1033,7 +1034,7 @@ impl Modules {
         key: &str,
         path: &str,
         image: &Image,
-        mut mapped: Vec<u8>,
+        mut mapped: Contents,
         search: Search,
         depth: u32,
         added: &mut Vec<String>,
@@ -1045,7 +1046,7 @@ impl Modules {
         if self.get(key).is_some() {
             return Err(LoadError::DuplicateModule(key.to_string()).into());
         }
-        let base = env.vm(|vm| reserve_image(vm, image, &mut mapped))?;
+        let base = env.vm(|vm| mapped.reserve(vm, image))?;
         let entry = (image.entry_rva != 0).then(|| base + image.entry_rva as u64);
         let (tls, callbacks) = match self.assign_tls(&mut mapped, image, base) {
             Ok(t) => t,
@@ -1090,10 +1091,10 @@ impl Modules {
         // A forwarder can lead to a DLL nothing imports yet (kernel32 to
         // kernelbase): load it, as Windows does, and bind again. Each round
         // loads one more module, so this ends.
-        loop {
+        let slots = loop {
             let (table, thunk_pool) = (&self.table, &mut self.thunks);
             let r = env.vm(|vm| {
-                loader::bind_imports_with(&mut mapped, image, key, table, |e| match e {
+                loader::resolve_imports(&imports, key, table, |e| match e {
                     LoadError::ExportNotFound { dll, symbol } => {
                         thunk_pool.get(vm, format!("{dll}!{symbol}")).map_err(|_| LoadError::TooManyModules)
                     }
@@ -1101,7 +1102,7 @@ impl Modules {
                 })
             });
             match r {
-                Ok(_) => break,
+                Ok(slots) => break slots,
                 Err(LoadError::DllNotFound(dll)) if self.get(&dll).is_none() => {
                     self.load_dll_inner(env, &Request::Name(dll.clone()), key, search, depth + 1, false, added)?;
                     // It initializes before the module that needed it.
@@ -1113,8 +1114,12 @@ impl Modules {
                 }
                 Err(e) => return Err(e.into()),
             }
+        };
+        for (rva, address) in slots {
+            // `pe::imports` checked that every slot lies in the image.
+            mapped.write(rva, &address.to_le_bytes());
         }
-        env.vm(|vm| write_image(vm, image, base, &mapped))?;
+        env.vm(|vm| mapped.place(vm, image, base))?;
         Ok(base)
     }
 
@@ -1123,11 +1128,11 @@ impl Modules {
     /// callback array's address.
     fn assign_tls(
         &mut self,
-        mapped: &mut [u8],
+        mapped: &mut Contents,
         image: &Image,
         base: u64,
     ) -> Result<(Option<TlsInfo>, Option<u64>), RunError> {
-        let Some(t) = pe::tls(mapped, image, base).map_err(LoadError::Pe)? else { return Ok((None, None)) };
+        let Some(t) = pe::tls(&*mapped, image, base).map_err(LoadError::Pe)? else { return Ok((None, None)) };
         if t.template_size as u64 + t.zero_fill as u64 > MAX_TLS_BLOCK {
             return Err(LoadError::Pe(pe::PeError::BadTlsDirectory { reason: "TLS block too large" }).into());
         }
@@ -1136,10 +1141,9 @@ impl Modules {
         }
         let index = self.tls_used.iter().position(|u| !u).ok_or(LoadError::TooManyModules)?;
         self.tls_used[index] = true;
-        let slot = t.index_rva as usize;
-        mapped[slot..slot + 4].copy_from_slice(&(index as u32).to_le_bytes());
-        let start = t.template_rva as usize;
-        let template = mapped[start..start + t.template_size as usize].to_vec();
+        // `pe::tls` checked that both lie in the image.
+        mapped.write(t.index_rva, &(index as u32).to_le_bytes());
+        let template = pe::bytes_at(&*mapped, t.template_rva, t.template_size as usize).expect("in the image");
         let callbacks = t.callbacks_rva.map(|rva| base + rva as u64);
         Ok((Some(TlsInfo { index: index as u32, template, zero_fill: t.zero_fill }), callbacks))
     }

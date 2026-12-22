@@ -146,18 +146,23 @@ impl Client<'_> {
         self.read_with(path, |size| if size > MAX_FILE { Err(NtStatus::INSUFFICIENT_RESOURCES) } else { Ok(size) })
     }
 
-    /// Read an image file (an exe or a DLL) for the loader: the whole file,
-    /// at most [`MAX_IMAGE_FILE`] bytes (D831, D840).
-    pub fn read_image(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
-        self.read_with(path, image_len)
+    /// Read an open image file (an exe or a DLL) for the loader: the whole
+    /// file, at most [`MAX_IMAGE_FILE`] bytes (D831, D840).
+    pub fn read_image(&self, h: Handle) -> Result<Vec<u8>, NtStatus> {
+        self.size(h).and_then(image_len).and_then(|size| self.read_all(h, size))
+    }
+
+    /// Open the file `path` to read, run `f` on it, close.
+    pub fn with_file<R>(&self, path: &str, f: impl FnOnce(Handle) -> Result<R, NtStatus>) -> Result<R, NtStatus> {
+        let h = self.open(path, access::FILE_GENERIC_READ, options::FILE_NON_DIRECTORY_FILE)?;
+        let r = f(h);
+        let _ = self.close(h);
+        r
     }
 
     /// Open `path`, read the number of bytes `len` makes of its size, close.
     fn read_with(&self, path: &str, len: impl FnOnce(u64) -> Result<u64, NtStatus>) -> Result<Vec<u8>, NtStatus> {
-        let h = self.open(path, access::FILE_GENERIC_READ, options::FILE_NON_DIRECTORY_FILE)?;
-        let r = self.size(h).and_then(len).and_then(|size| self.read_all(h, size));
-        let _ = self.close(h);
-        r
+        self.with_file(path, |h| self.size(h).and_then(len).and_then(|size| self.read_all(h, size)))
     }
 
     /// The first `size` bytes of `h`, fewer if it ends first.
@@ -293,7 +298,7 @@ mod tests {
         let n = (256 << 20) + 0x1000;
         sparse_image(&dir.join("a/Big.exe"), n);
         let c = Client { gw: &gw, mem: &*mem, ctx: CallCtx { pid: 1, tid: 1 }, scratch: SCRATCH };
-        let bytes = c.read_image(r"\??\C:\a\big.exe").unwrap();
+        let bytes = c.with_file(r"\??\C:\a\big.exe", |h| c.read_image(h)).unwrap();
         assert_eq!(bytes.len() as u64, 0x600 + u64::from(n));
         assert!(bytes.len() as u64 > MAX_FILE);
         assert_eq!(&bytes[bytes.len() - 8..], b"BIGIMAGE");
@@ -308,7 +313,7 @@ mod tests {
         sparse_image(&dir.join("a/Over.exe"), 0x1000);
         let f = std::fs::OpenOptions::new().write(true).open(dir.join("a/Over.exe")).unwrap();
         f.set_len(1 << 32).unwrap();
-        assert_eq!(c.read_image(r"\??\C:\a\over.exe"), Err(NtStatus::INVALID_FILE_FOR_SECTION));
+        assert_eq!(c.with_file(r"\??\C:\a\over.exe", |h| c.read_image(h)), Err(NtStatus::INVALID_FILE_FOR_SECTION));
         drop(f);
         assert_eq!(super::image_len(MAX_IMAGE_FILE), Ok(MAX_IMAGE_FILE));
         assert_eq!(super::image_len(MAX_IMAGE_FILE + 1), Err(NtStatus::INVALID_FILE_FOR_SECTION));

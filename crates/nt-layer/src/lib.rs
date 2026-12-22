@@ -364,8 +364,8 @@ pub struct NtLayer {
     vfs: Arc<Vfs>,
     system: SystemInfo,
     /// The processors' layout (D777): the host's, read at the first
-    /// query and kept for the process.
-    topology: std::sync::OnceLock<topology::Topology>,
+    /// query and kept for the process (D1072).
+    topology: topology::Layout,
     exit_status: Option<u32>,
     process_id: u64,
     main_thread_id: u64,
@@ -521,7 +521,7 @@ impl NtLayer {
             streams,
             vfs: Arc::new(vfs),
             system,
-            topology: std::sync::OnceLock::new(),
+            topology: topology::Layout::default(),
             exit_status: None,
             process_id,
             main_thread_id,
@@ -843,15 +843,16 @@ impl NtLayer {
     }
 
     /// Typed setup, without bootstrap serialization or guessed handles.
-    /// Set the processors' layout (D777), once: the runtime reads the
-    /// host's at start-up. A second call is ignored.
-    pub fn set_topology(&self, t: topology::Topology) {
-        let _ = self.topology.set(t);
+    /// Where the processors' layout comes from (D777, D1072): the runtime
+    /// installs the host's, before the first query.
+    pub fn set_topology_source(&mut self, source: topology::Source) {
+        self.topology.source = source;
     }
 
-    /// The processors' layout: the one set, else the processor count alone.
+    /// The processors' layout, read at the first call: the source's, else
+    /// the processor count alone.
     pub fn topology(&self) -> &topology::Topology {
-        self.topology.get_or_init(|| topology::Topology::flat(self.system.number_of_processors))
+        self.topology.get(self.system.number_of_processors)
     }
 
     /// The file namespace, shared: its host work needs no NT-layer lock
@@ -1071,30 +1072,27 @@ impl NtLayer {
 
     /// The host's devices' in-memory registry keys (D825, D845): each
     /// monitor's `Device Parameters` with its `EDID`, and each display
-    /// adapter's class key, which only this process's own reads see.
-    pub fn set_device_keys(&mut self, keys: Vec<registry::DeviceKey>) {
-        self.registry.devices = keys;
+    /// adapter's class key, which only this process's own reads see. `keys`
+    /// runs at the first open of a name that can be one (D1062).
+    pub fn set_device_keys(
+        &mut self,
+        keys: impl FnOnce(&mut registry::Registry) -> Vec<registry::DeviceKey> + Send + 'static,
+    ) {
+        self.registry.set_device_keys(keys);
     }
 
-    /// Hide these `C:\Windows\System32` file names from the process (D848):
-    /// a vendor's driver DLLs on a host without that vendor's card.
-    pub fn hide_system32_files(&mut self, names: Vec<String>) {
+    /// Hide `C:\Windows\System32` file names from the process (D848): a
+    /// vendor's driver DLLs on a host without that vendor's card, among
+    /// `candidates` ([`Vfs::hide_system32`]).
+    pub fn hide_system32_files(
+        &mut self,
+        candidates: Vec<String>,
+        decide: impl Fn() -> Vec<String> + Send + Sync + 'static,
+    ) {
         // At set-up, before any guest thread runs: no path query holds a
         // clone of the namespace yet.
-        Arc::get_mut(&mut self.vfs).expect("hidden names are set before the guest runs").hide_system32(names);
-    }
-
-    /// The values of the prefix key `HKLM\<path>` (name, type, data), in
-    /// creation order; none when the key or the store is absent. For the
-    /// runtime's prefix settings (D846).
-    pub fn machine_values(&mut self, path: &[&str]) -> Vec<(String, u32, Vec<u8>)> {
-        let comps: Vec<Vec<u16>> = path.iter().map(|c| c.encode_utf16().collect()).collect();
-        let comps: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
-        let read = self.registry.read(registry::HiveRef::Store(::registry::HiveKind::Machine), |t| {
-            let key = t.key(t.lookup(::registry::tree::ROOT, &comps)?)?;
-            Some(key.values().iter().map(|v| (String::from_utf16_lossy(&v.name), v.ty, v.data.clone())).collect())
-        });
-        read.ok().flatten().unwrap_or_default()
+        let vfs = Arc::get_mut(&mut self.vfs).expect("hidden names are set before the guest runs");
+        vfs.hide_system32(candidates, decide);
     }
 
     /// Publish the registry notifications that changes completed (D306),
@@ -2277,6 +2275,7 @@ impl NtLayer {
                     | opt::FILE_DELETE_ON_CLOSE;
                 let io = self.io_locks.for_key((meta.dev(), meta.ino()));
                 let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                object.overlay = opened.overlay;
                 object.opened_access = access;
                 object.share_access = cf.share_access;
                 object.io = io;

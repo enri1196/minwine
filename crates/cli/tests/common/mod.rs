@@ -58,8 +58,18 @@ pub fn minwine() -> Command {
 /// [`minwine`] in `prefix`.
 pub fn minwine_in(prefix: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_minwine"));
+    c.env("HOME", empty_home());
     c.args(["run", "--prefix"]).arg(prefix).arg("--system32").arg(system32());
     c
+}
+
+/// The `HOME` of every run in a test prefix: nothing is installed there. With
+/// the user's own, an installed FSR 4 provider (D1022) is linked into the
+/// prefix by whichever run comes first, which says so on its stderr.
+pub fn empty_home() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("empty-home");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
 }
 
 /// `jmp $`: a guest that computes forever without calling the broker.

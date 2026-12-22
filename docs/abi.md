@@ -927,7 +927,8 @@ layouts and the matching rules are D165's; D168 fixes the rest.
 ## Guest DLL preferred bases
 
 All guest DLLs are relocatable; these are only preferences. They are set in
-each DLL's `build.rs`.
+each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
+`SectionAlignment`, so the loader can map the sections from the file (D1064).
 
 | DLL | preferred base |
 |---|---|
@@ -2045,7 +2046,10 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY7`, layout version 7 since D655: a member slot is 40 bytes, its
+  (`MWFAMLY8`, layout version 8 since D1067: header words 160 to 184 hold
+  the marks of the member, object, waiter, association, name, window and
+  posted-record tables, the end of the part in use, where every walk of the
+  table stops; since D655 a member slot is 40 bytes, its
   words 28 and 32 the descriptor numbers + 1 of the member's console record
   and terminal, 0 for none, which `AttachConsole` opens again through
   `/proc/<host pid>/fd/<n>`), joined by every root process at startup
@@ -6576,7 +6580,7 @@ Two diagnostics, off unless minwine's host environment sets them.
 - **Override**: the values of the prefix key
   `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) replace
   the class keys' values of the same name for that vendor's cards, or are
-  added; read when the runtime starts (D846).
+  added (D846); read at the process's first open of a device key (D1062).
 - **Hidden System32 files** (D848): `atiadlxx.dll` without an AMD card,
   `nvapi64.dll` without an NVIDIA card under NVIDIA's driver. In
   `System32` such a name opens and stats as `STATUS_OBJECT_NAME_NOT_FOUND`,

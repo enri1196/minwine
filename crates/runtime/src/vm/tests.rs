@@ -617,3 +617,63 @@ fn pages_match_a_per_page_model() {
         assert_eq!(from.runs, pages.runs);
     }
 }
+
+/// Three pages of a file, page `i` filled with `i + 1`.
+fn three_pages() -> crate::testing::MockSource {
+    let b = sys::mm::Backing::anonymous(0x3000).unwrap();
+    for i in 0..3u8 {
+        b.write_at(i as u64 * PAGE_SIZE, &[i + 1; PAGE_SIZE as usize]).unwrap();
+    }
+    MockHost::source(std::sync::Arc::new(b))
+}
+
+/// D1064: the pieces, the patches and the zero pages, each with its final
+/// protection, as committing and writing the image gives.
+#[test]
+fn an_image_mapped_from_its_file_has_its_pages_protections_and_patches() {
+    use Protect::{ExecuteRead, ReadOnly, WriteCopy};
+    let (mut vm, source) = (vm(), three_pages());
+    let base = vm.reserve(None, 0x5000, MemType::Image, ReadOnly).unwrap();
+    let pages = [ReadOnly, ExecuteRead, ReadOnly, WriteCopy, WriteCopy];
+    let pieces = [(0, 0, 0x1000), (0x1000, 0x1000, 0x1000), (0x2000, 0x2000, 0x1000)];
+    let patches = [(0x2008, vec![0xAA; 8]), (0x3FFC, vec![0xBB; 8])];
+    vm.map_image_file(base, &pages, &pieces, &patches, &source).unwrap();
+    for (i, p) in pages.iter().enumerate() {
+        let at = base + i as u64 * PAGE_SIZE;
+        assert_eq!(vm.host.prot(at), Some(Some(*p)), "page {i}");
+        assert_eq!(vm.query(at).unwrap().state, State::Committed(*p), "page {i}");
+    }
+    assert_eq!(vm.query(base).unwrap().kind, Some(MemType::Image));
+    assert_eq!((vm.host.peek(base, 1), vm.host.peek(base + 0x1000, 1)), (vec![1], vec![2]));
+    assert_eq!(vm.host.peek(base + 0x2007, 10), [&[3][..], &[0xAA; 8], &[3]].concat());
+    assert_eq!(vm.host.peek(base + 0x3FFB, 10), [&[0][..], &[0xBB; 8], &[0]].concat());
+    assert_eq!(vm.host.views[0].2, ExecuteRead, "the executable part is mapped first");
+    vm.release(base).unwrap();
+}
+
+#[test]
+fn an_image_the_host_does_not_map_can_still_be_committed() {
+    use Protect::{ExecuteRead, ReadOnly};
+    let (mut vm, source) = (vm(), three_pages());
+    let base = vm.reserve(None, 0x2000, MemType::Image, ReadOnly).unwrap();
+    let (pages, pieces) = ([ReadOnly, ExecuteRead], [(0, 0, 0x2000)]);
+    let refused = Err(VmError::AccessDenied { addr: base });
+    vm.host.fail_map = Some(HostError::Denied);
+    assert_eq!(vm.map_image_file(base, &pages, &pieces, &[], &source), refused);
+    // No page is made writable and executable to patch it.
+    assert_eq!(vm.map_image_file(base, &pages, &pieces, &[(0x1000, vec![1])], &source), refused);
+    // Pieces and patches outside the image, or off the pages.
+    for (pieces, patches) in [
+        (vec![(0x1000, 0, 0x2000)], vec![]),
+        (vec![(0, 0x200, 0x1000)], vec![]),
+        (vec![(0, 0, 0x800)], vec![]),
+        (vec![(0, 0, 0)], vec![]),
+        (vec![], vec![(0x1FFF, vec![0; 2])]),
+        (vec![], vec![(u64::MAX, vec![0; 2])]),
+    ] {
+        let r = vm.map_image_file(base, &pages, &pieces, &patches, &source);
+        assert_eq!(r, Err(VmError::InvalidParameter), "{pieces:x?} {patches:x?}");
+    }
+    assert_eq!(vm.query(base).unwrap().state, State::Reserved);
+    vm.commit(base, 0x2000, ReadOnly).unwrap();
+}

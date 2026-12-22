@@ -380,6 +380,20 @@ pub struct Checkpoint {
     pub identity: Vec<u16>,
 }
 
+/// The bytes [`checkpoint_hive_id`] needs.
+pub const CHECKPOINT_ID_END: usize = 32;
+
+/// The hive id of a checkpoint that starts with `b`: a hive kind's file,
+/// checked no further than its magic, version and kind.
+pub fn checkpoint_hive_id(b: &[u8; CHECKPOINT_ID_END], kind: HiveKind) -> Option<[u8; 16]> {
+    if &b[..8] != HIVE_MAGIC {
+        return None;
+    }
+    let mut i = In::new(&b[8..], "checkpoint");
+    let known = (1..=VERSION).contains(&i.u32().ok()?) && i.u32().ok()? == kind as u32;
+    known.then(|| i.boot().ok()).flatten()
+}
+
 /// A checkpoint's bytes.
 pub fn encode_checkpoint(c: &Checkpoint, tree: &Tree) -> Vec<u8> {
     let mut o = Out(Vec::new());

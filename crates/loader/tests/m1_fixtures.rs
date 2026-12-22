@@ -181,15 +181,15 @@ fn dll_exports_match_the_file() {
                 ExportTarget::Forward(Forwarder { dll: lib.to_string(), symbol: Symbol::Ordinal(*ordinal as u16) })
             }
         };
-        assert_eq!(ours.by_name(name), Some(&expected), "{name}");
+        assert_eq!(ours.by_name(name), Some(expected), "{name}");
     }
-    assert_eq!(ours.names.len(), named);
+    assert_eq!(ours.names().len(), named);
     // The ordinal-only export and the pinned ordinals.
     let (by_name, by_ord) = dll_export_rvas(&bytes);
-    assert!(!ours.names.values().any(|&i| i == 3 - ours.ordinal_base), "#3 has no name");
-    assert_eq!(ours.by_ordinal(3), Some(&ExportTarget::Rva(by_ord[&3])));
-    assert_eq!(ours.by_ordinal(1), Some(&ExportTarget::Rva(by_name["fix_add"])));
-    assert_eq!(ours.by_ordinal(4), Some(&ExportTarget::Rva(by_name["fix_data"])));
+    assert!(!ours.names().any(|(_, i)| i == 3 - ours.ordinal_base), "#3 has no name");
+    assert_eq!(ours.by_ordinal(3), Some(ExportTarget::Rva(by_ord[&3])));
+    assert_eq!(ours.by_ordinal(1), Some(ExportTarget::Rva(by_name["fix_add"])));
+    assert_eq!(ours.by_ordinal(4), Some(ExportTarget::Rva(by_name["fix_data"])));
 }
 
 #[test]
