@@ -25,6 +25,11 @@
 //   only a few levels deep (D1025's bound is minwine's: four inline
 //   completions per request), and some completions run on the callback
 //   thread past the bound.
+// - (e) A close on the callback thread, inside its HEADERS_AVAILABLE, while
+//   the app thread is inside an inline callback of the same request (D1059):
+//   the close returns, and HANDLE_CLOSING comes once, with neither callback
+//   still running. With a read in flight, its REQUEST_ERROR (cancelled)
+//   comes first, also with neither running.
 //
 // Thread identity under Wine is Wine's, not Windows': no golden, oracle =
 // no. Self-checking (D49): "FAIL <name> got <value> want <value>" for each
@@ -260,6 +265,59 @@ static void CALLBACK cb(HINTERNET h, DWORD_PTR ctx, DWORD st, LPVOID info, DWORD
     --*depth;
 }
 
+// (e): the callbacks of the raced request running now, and what the close
+// and the last callbacks saw.
+static int race_pending;
+static HANDLE race_in_cb, race_closed, race_ended;
+static volatile LONG race_running;
+static LONG race_running_at_error, race_running_at_closing;
+static int race_errors, race_errors_at_closing, race_closings;
+static DWORD race_error, race_wait_in, race_wait_closed;
+static BOOL race_close_result;
+static char race_buf[16];
+
+static void CALLBACK race_cb(HINTERNET h, DWORD_PTR ctx, DWORD st, LPVOID info, DWORD len) {
+    (void)ctx;
+    (void)len;
+    switch (st) {
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        WinHttpReceiveResponse(h, 0);
+        return;
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+        // The callback thread: close once the app thread is in its callback.
+        InterlockedIncrement(&race_running);
+        SetEvent(ev_headers);
+        race_wait_in = WaitForSingleObject(race_in_cb, 20000);
+        race_close_result = WinHttpCloseHandle(h);
+        SetEvent(race_closed);
+        InterlockedDecrement(&race_running);
+        return;
+    case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+        // The app thread, inline: stay in here until the close returned.
+        InterlockedIncrement(&race_running);
+        if (race_pending) {
+            // The four bytes there, then a read that must wait.
+            WinHttpReadData(h, race_buf, 4, 0);
+            WinHttpReadData(h, race_buf, 4, 0);
+        }
+        SetEvent(race_in_cb);
+        race_wait_closed = WaitForSingleObject(race_closed, 20000);
+        InterlockedDecrement(&race_running);
+        return;
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+        race_errors++;
+        race_error = ((WINHTTP_ASYNC_RESULT *)info)->dwError;
+        race_running_at_error = race_running;
+        return;
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+        race_closings++;
+        race_errors_at_closing = race_errors;
+        race_running_at_closing = race_running;
+        SetEvent(race_ended);
+        return;
+    }
+}
+
 static HINTERNET session, connect_h;
 
 /// An asynchronous GET of `path`, sent, its headers received.
@@ -411,6 +469,36 @@ static void chain_tests(void) {
     expect("d.close", WinHttpCloseHandle(r), 1);
 }
 
+static void close_race_tests(int pending) {
+    race_pending = pending;
+    race_errors = race_errors_at_closing = race_closings = 0;
+    race_error = 0;
+    race_running_at_error = race_running_at_closing = -1;
+    HINTERNET r = WinHttpOpenRequest(connect_h, L"GET", pending ? L"/later" : L"/small", 0, 0, 0, 0);
+    WinHttpSetStatusCallback(r, race_cb, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+    ResetEvent(ev_headers);
+    expect("e.send", WinHttpSendRequest(r, 0, 0, 0, 0, 0, 1), 1);
+    expect("e.headers", WaitForSingleObject(ev_headers, 20000), WAIT_OBJECT_0);
+    DWORD avail = 99;
+    expect("e.query", WinHttpQueryDataAvailable(r, &avail), 1);
+    expect("e.count", avail, pending ? 4 : 10);
+    expect("e.ended", WaitForSingleObject(race_ended, 20000), WAIT_OBJECT_0);
+    expect("e.app_thread_in_callback", race_wait_in, WAIT_OBJECT_0);
+    expect("e.close_returned", race_wait_closed, WAIT_OBJECT_0);
+    expect("e.close", race_close_result, 1);
+    expect("e.running_at_closing", race_running_at_closing, 0);
+    expect("e.errors", race_errors, pending);
+    expect("e.errors_before_closing", race_errors_at_closing, pending);
+    if (pending) {
+        expect("e.error", race_error, ERROR_WINHTTP_OPERATION_CANCELLED);
+        expect("e.running_at_error", race_running_at_error, 0);
+        SetEvent(later_go);
+    }
+    Sleep(50);
+    expect("e.closings", race_closings, 1);
+    expect("e.closed_twice", WinHttpCloseHandle(r), 0);
+}
+
 void entry(void) {
     start_server();
     main_tid = GetCurrentThreadId();
@@ -418,6 +506,9 @@ void entry(void) {
     ev_data = CreateEventW(0, FALSE, FALSE, 0);
     ev_read = CreateEventW(0, FALSE, FALSE, 0);
     ev_done = CreateEventW(0, FALSE, FALSE, 0);
+    race_in_cb = CreateEventW(0, FALSE, FALSE, 0);
+    race_closed = CreateEventW(0, FALSE, FALSE, 0);
+    race_ended = CreateEventW(0, FALSE, FALSE, 0);
     session = WinHttpOpen(L"m11-winhttp-inline/1", WINHTTP_ACCESS_TYPE_NO_PROXY, 0, 0, WINHTTP_FLAG_ASYNC);
     WinHttpSetStatusCallback(session, cb, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
     WinHttpSetTimeouts(session, 20000, 20000, 20000, 20000);
@@ -426,6 +517,10 @@ void entry(void) {
     buffered_tests();
     pending_tests();
     chain_tests();
+    for (int i = 0; i < 10; i++) {
+        close_race_tests(0);
+        close_race_tests(1);
+    }
     WinHttpCloseHandle(connect_h);
     WinHttpCloseHandle(session);
     out(failures ? "m11_winhttp_inline failed\n" : "m11_winhttp_inline ok\n");

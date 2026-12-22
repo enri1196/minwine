@@ -178,8 +178,17 @@ struct Inet {
     /// The threads completing an operation inline now, one entry per
     /// nested call, 0 for a free entry (D1025): at most [`MAX_INLINE`].
     inline: [u32; MAX_INLINE],
+    /// One of [`Inet::calling`] is a completion the callback thread took
+    /// from the queue, not one inline.
+    drained: bool,
     /// `WinHttpCloseHandle` was called: the handle is no longer live.
     closing: bool,
+    /// The close found an asynchronous operation in flight: its
+    /// `REQUEST_ERROR` comes before `HANDLE_CLOSING`.
+    cancelled: bool,
+    /// The callback thread closed the handle while another thread ran a
+    /// callback for it: the last callback to end finishes the close (D1059).
+    deferred: bool,
     /// `HANDLE_CLOSING` was delivered: no callback follows (Learn).
     ended: bool,
     /// `MinwineHttp`'s `HEADERS` answer after the response arrived.
@@ -215,7 +224,10 @@ impl Inet {
             calling: 0,
             waiter: 0,
             inline: [0; MAX_INLINE],
+            drained: false,
             closing: false,
+            cancelled: false,
+            deferred: false,
             ended: false,
             headers: None,
             timeouts: nh::Timeouts::DEFAULT,
@@ -223,6 +235,13 @@ impl Inet {
             redirects: nh::redirect::NOT_TO_HTTP,
             added: bytes(),
         }
+    }
+
+    /// Does a thread other than `me` run a callback for this handle?
+    /// `callback_tid` is the callback thread's id.
+    fn called_elsewhere(&self, me: u32, callback_tid: u32) -> bool {
+        let inline = self.inline.iter().filter(|&&t| t == me).count() as u32;
+        self.calling > inline + u32::from(self.drained && me == callback_tid)
     }
 }
 
@@ -548,7 +567,7 @@ extern "system" fn callback_thread(event: u64) -> u32 {
                     if data.try_reserve_exact(rest.len() - Completion::SIZE).is_ok() {
                         data.extend_from_slice(&rest[Completion::SIZE..]);
                     }
-                    deliver(o, c, data);
+                    deliver(o, c, data, true);
                 }
                 Err(_) => {
                     // Out of memory: try again shortly.
@@ -574,8 +593,9 @@ fn api_of(operation: u32) -> u64 {
 /// One completion's callbacks, in D750 item 9's order, if its handle is
 /// still that request, not closing, with the operation in flight. The busy
 /// flag is cleared before the callbacks, so they may start the next
-/// operation (as OpenTTD does).
-fn deliver(o: Outcome, c: Completion, data: Bytes) {
+/// operation (as OpenTTD does). `drained`: the callback thread took it from
+/// the queue; else it completes inline on the calling thread (D1025).
+fn deliver(o: Outcome, c: Completion, data: Bytes, drained: bool) {
     let h = c.tag;
     let mut data = Some(data);
     // An asynchronous write's next piece goes to the host before any
@@ -589,6 +609,7 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
         }
         x.busy = false;
         x.calling += 1;
+        x.drained |= drained;
         if c.operation == op::WRITE && o.error != 0 {
             x.write_left = 0;
             x.write_done = 0;
@@ -645,19 +666,30 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
             }
         }
     }
-    with_any(h, |x| {
-        if x.host == c.id {
-            end_call(x);
-        }
-    });
+    end_call(h, c.id, drained);
 }
 
-/// One callback for `x` ended: a closing thread re-checks what it waits
-/// for.
-fn end_call(x: &mut Inet) {
-    x.calling -= 1;
-    if x.waiter != 0 {
-        k::NtSetEvent(x.waiter, 0);
+/// One callback for the request `id` behind `h` ended, unless it closed the
+/// request itself (`h` may be another object's by now). A closing thread
+/// re-checks what it waits for; a close left to the last callback (D1059)
+/// finishes here.
+fn end_call(h: u64, id: u64, drained: bool) {
+    let last = with_any(h, |x| {
+        if x.host != id {
+            return false;
+        }
+        x.calling -= 1;
+        if drained {
+            x.drained = false;
+        }
+        if x.waiter != 0 {
+            k::NtSetEvent(x.waiter, 0);
+        }
+        // Nothing starts a callback on a closing handle: 0 comes once.
+        x.deferred && x.calling == 0
+    });
+    if last == Some(true) {
+        finish_close(h);
     }
 }
 
@@ -680,7 +712,7 @@ fn submit_inline(h: u64, operation: u32, input: &[u8], arg: u64, out_hint: usize
     let hint = if frame.is_some() { out_hint } else { Outcome::SIZE };
     let r = match start(h, operation, input, arg, hint) {
         Ok(Some((o, c, data))) => {
-            deliver(o, c, data);
+            deliver(o, c, data, false);
             Ok(())
         }
         Ok(None) => Ok(()),
@@ -720,7 +752,7 @@ fn write_on(h: u64, id: u64, n: u32) -> bool {
     let Some(Some((host, at, len))) = next else { return next.is_none() };
     let mut piece = bytes();
     if piece.try_reserve_exact(len as usize).is_err() {
-        refused_write(h, ERROR_NOT_ENOUGH_MEMORY);
+        refused_write(h, id, ERROR_NOT_ENOUGH_MEMORY);
         return true;
     }
     piece.resize(len as usize, 0);
@@ -730,26 +762,30 @@ fn write_on(h: u64, id: u64, n: u32) -> bool {
         Ok((r, _)) => r.error,
         Err(e) => e,
     };
-    refused_write(h, e);
+    refused_write(h, id, e);
     true
 }
 
 /// The host refused an asynchronous write's later piece: the write ends
-/// with that error.
-fn refused_write(h: u64, e: u32) {
+/// with that error. On the callback thread, for a completion it drained.
+fn refused_write(h: u64, id: u64, e: u32) {
     let live = with_any(h, |x| {
+        if x.host != id {
+            return false;
+        }
         x.write_left = 0;
         x.write_done = 0;
         let live = x.busy && !x.closing;
         x.busy = false;
         if live {
             x.calling += 1;
+            x.drained = true;
         }
         live
     });
     if live == Some(true) {
         notify_error(h, api::WRITE_DATA, e);
-        with_any(h, end_call);
+        end_call(h, id, true);
     }
 }
 
@@ -870,13 +906,15 @@ fn insert(o: Inet, host: u64) -> Result<u64, u32> {
 }
 
 /// `BOOL WinHttpCloseHandle(HINTERNET hInternet)` (D750 item 9, D751
-/// item 5).
+/// item 5, D1059).
 #[unsafe(no_mangle)]
 pub extern "system" fn WinHttpCloseHandle(h: u64) -> u32 {
     let me = k::GetCurrentThreadId();
-    let Ok((kind, host, busy, operation, asynchronous, calling)) = with(h, |o| {
+    let callbacks = callback_tid();
+    let Ok((kind, host)) = with(h, |o| {
         o.closing = true;
-        (o.kind, o.host, o.busy, o.op, o.asynchronous, o.calling)
+        o.cancelled = o.asynchronous && o.busy;
+        (o.kind, o.host)
     }) else {
         return fail(ERROR_INVALID_HANDLE);
     };
@@ -884,33 +922,59 @@ pub extern "system" fn WinHttpCloseHandle(h: u64) -> u32 {
         // The request's future goes, with its connection; a completion
         // still queued for it is discarded.
         let _ = call(host, op::CLOSE, &[], Outcome::SIZE);
-        if calling > 0 && me != callback_tid() {
-            // A callback for the handle runs on another thread: it returns
-            // before HANDLE_CLOSING, the last callback (Learn). This
-            // thread's own inline callbacks (D1025), which this close runs
-            // inside, are not waited for.
-            let mut ev = 0u64;
-            // A SynchronizationEvent (auto-reset): set at each callback's end.
-            if k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 1, 0) == 0 {
-                loop {
-                    let wait = with_any(h, |o| {
-                        let own = o.inline.iter().filter(|&&t| t == me).count() as u32;
-                        let w = o.calling > own;
-                        o.waiter = if w { ev } else { 0 };
-                        w
-                    });
-                    if wait != Some(true) {
-                        break;
-                    }
-                    k::NtWaitForSingleObject(ev, 0, 0);
-                }
-                with_any(h, |o| o.waiter = 0);
-                k::NtClose(ev);
+        if me == callbacks {
+            // Another thread is inside an inline callback for the handle
+            // (D1025). Waiting for it here would stop every other request's
+            // callbacks, and for good if it needs what this callback holds:
+            // the last callback to end finishes the close (D1059).
+            let deferred = with_any(h, |o| {
+                o.deferred = o.called_elsewhere(me, callbacks);
+                o.deferred
+            });
+            if deferred == Some(true) {
+                return 1;
             }
+        } else {
+            wait_for_callbacks(h, me, callbacks);
         }
-        if asynchronous && busy {
-            notify_error(h, api_of(operation), ERROR_WINHTTP_OPERATION_CANCELLED);
+    }
+    finish_close(h);
+    1
+}
+
+/// Wait until no other thread runs a callback for `h`: it returns before
+/// `HANDLE_CLOSING`, the last callback (Learn). This thread's own inline
+/// callbacks (D1025), which the close runs inside, are not waited for.
+fn wait_for_callbacks(h: u64, me: u32, callbacks: u32) {
+    if with_any(h, |o| o.called_elsewhere(me, callbacks)) != Some(true) {
+        return;
+    }
+    let mut ev = 0u64;
+    // A SynchronizationEvent (auto-reset): set at each callback's end.
+    if k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 1, 0) != 0 {
+        return;
+    }
+    loop {
+        let wait = with_any(h, |o| {
+            let w = o.called_elsewhere(me, callbacks);
+            o.waiter = if w { ev } else { 0 };
+            w
+        });
+        if wait != Some(true) {
+            break;
         }
+        k::NtWaitForSingleObject(ev, 0, 0);
+    }
+    k::NtClose(ev);
+}
+
+/// The end of a close, once no other thread runs a callback for `h`: the
+/// cancelled operation's `REQUEST_ERROR`, `HANDLE_CLOSING`, and the handle
+/// goes.
+fn finish_close(h: u64) {
+    let Some((kind, host, cancelled, operation)) = with_any(h, |o| (o.kind, o.host, o.cancelled, o.op)) else { return };
+    if cancelled {
+        notify_error(h, api_of(operation), ERROR_WINHTTP_OPERATION_CANCELLED);
     }
     notify_handle(h, status::HANDLE_CLOSING);
     with_any(h, |o| o.ended = true);
@@ -918,7 +982,6 @@ pub extern "system" fn WinHttpCloseHandle(h: u64) -> u32 {
         let _ = call(host, op::CLOSE, &[], Outcome::SIZE);
     }
     drop(HANDLES.remove(h));
-    1
 }
 
 /// `HINTERNET WinHttpConnect(HINTERNET hSession, LPCWSTR pswzServerName,

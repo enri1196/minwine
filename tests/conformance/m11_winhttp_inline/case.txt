@@ -11,7 +11,9 @@
 # returns; a read before the server sends more returns at once and
 # completes later on the callback thread; a READ_COMPLETE chain over a
 # 256 KiB body nests a bounded number of levels and continues on the
-# callback thread. Thread identity is not checked against Wine (oracle =
+# callback thread; a close on the callback thread while the app thread is
+# inside an inline callback returns, and HANDLE_CLOSING (after a cancelled
+# read's REQUEST_ERROR) comes once no callback runs (D1059). Thread identity is not checked against Wine (oracle =
 # no); D1025's inferred parts and minwine's bound print as observe lines.
 # No golden; no native run.
 exe = m11_winhttp_inline.exe

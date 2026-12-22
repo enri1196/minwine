@@ -1752,8 +1752,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the calling thread before it returns; one that is not ready returns at
   once and completes on the callback thread. The calling thread never
   waits; at most four completions nest inline per request (minwine's
-  bound), past which a ready one goes to the callback thread. Not observed
-  natively. Self-checking case `m11_winhttp_inline`.
+  bound), past which a ready one goes to the callback thread. A request
+  closed on the callback thread while such a callback runs on another
+  thread gets `HANDLE_CLOSING` when the last callback returns (D1059). Not
+  observed natively. Self-checking case `m11_winhttp_inline`.
 - A local RPC runtime in rpcrt4 (M11, D963 to D967), for God of War
   Ragnarök's PS PC SDK and its helper processes, over the new `crates/rpc`:
   - `ncalrpc` endpoints are named pipes `\\.\pipe\minwine-lrpc\<port>`
