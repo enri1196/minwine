@@ -1,0 +1,123 @@
+name: release
+
+# Runs only when a new version tag is pushed (D1055): `v0.1.0`, `0.1.0`, or
+# a prerelease such as `v0.1.0-alpha.1`. It builds the package of the tagged
+# commit with the tag's version as its label, runs `package-check` on it, and
+# publishes a GitHub release holding the tarball and SHA256SUMS. A version
+# with a `-` is marked as a prerelease. Moving an existing tag does nothing.
+#
+#   git tag -a v0.1.0 -m "minwine 0.1.0" && git push origin v0.1.0
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+      - "[0-9]*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned toolchain for guest DLLs and test programs (docs/decisions/README.md, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  package:
+    name: build and check the package
+    if: github.event.created
+    # The binaries need this image's glibc (2.39) or newer.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # The same rule as `package --version` (D1055), before the long builds.
+      - name: Take the version from the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not a version (v0.1.0 or v0.1.0-alpha.1)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      # SDL3 is always linked (D228); ffmpeg-sys-next's bindgen needs libclang (D1007).
+      - name: Install the build packages (D228, D1007)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
+            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev \
+            libclang-dev
+      - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask sdl-build
+      - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask faudio-build
+      - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
+        run: |
+          timeout 1200s cargo xtask nasm-build
+          timeout 2400s cargo xtask ffmpeg-build
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+      # `package` collects the crates' licences with `cargo metadata --offline`,
+      # which needs every crate of both lock files, not only the built ones.
+      - name: Fetch every crate of both workspaces
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path guest-dlls/Cargo.toml
+      # The privacy scan (D823) looks for $USER. The runner's is `runner`, an
+      # ordinary word that is no one's name; its home path is still scanned for.
+      - name: Build the package
+        env:
+          USER: minwine-release-builder
+          VERSION: ${{ steps.version.outputs.version }}
+        run: timeout 5400s cargo xtask package --version "$VERSION"
+      - name: Build the test programs (package-check runs hello.exe)
+        run: cargo xtask guest-progs
+      - name: Check the package
+        env:
+          USER: minwine-release-builder
+          VERSION: ${{ steps.version.outputs.version }}
+        run: timeout 600s cargo xtask package-check "target/package/minwine-$VERSION-x86_64.tar.xz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: |
+            target/package/minwine-*.tar.xz
+            target/package/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+
+  # The only job that may write to the repository; it runs no project code.
+  release:
+    name: publish the GitHub release
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: package
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          (cd package && sha256sum --check SHA256SUMS)
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" package/minwine-*.tar.xz package/SHA256SUMS \
+            --verify-tag --title "minwine $VERSION" --generate-notes "${flags[@]}"

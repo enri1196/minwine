@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1055
 - **Superseded by:** —
 
 **Decision.** `cargo xtask package --label NAME` builds a package labelled

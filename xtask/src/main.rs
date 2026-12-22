@@ -152,11 +152,13 @@ Checks
                                               build in <steam root>/compatibilitytools.d/minwine; restart Steam;
                                               install takes only a release guest DLL set, status names its profile
                                               and commit (D821)
-  package [--allow-dirty] [--label NAME]      a tarball for outside testers (D823): release host binaries and guest DLLs
+  package [--allow-dirty] [--label NAME | --version VERSION]
+                                              a tarball for outside testers (D823): release host binaries and guest DLLs
                                               built with build paths remapped, laid out as compat-tool's folder with a
                                               glibc-checking bin/minwine, README, notices and every third-party licence;
-                                              scanned for private values; target/package/minwine-<commit>-x86_64.tar.xz
-                                              and SHA256SUMS; a dirty tree is refused unless --allow-dirty (`-dirty`)
+                                              scanned for private values; target/package/minwine-<label>-x86_64.tar.xz
+                                              and SHA256SUMS; a dirty tree is refused unless --allow-dirty (`-dirty`);
+                                              --version makes a release's version the label (D1055)
   package-check [TARBALL]                     extract a package under target/package-work/check and run its bin/minwine:
                                               --version, hello.exe with a scratch HOME, Steam's path verbs from a scratch
                                               compatibilitytools.d, the launcher's refusal of an older glibc

@@ -64,6 +64,7 @@ fn shipped_lib(soname: &str) -> bool {
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut allow_dirty = false;
     let mut named: Option<String> = None;
+    let mut release: Option<String> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -72,8 +73,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 let n = it.next().ok_or("package: --label needs a name")?;
                 named = Some(label_name(n)?.to_string());
             }
-            other => return Err(format!("usage: package [--allow-dirty] [--label NAME], not {other:?}")),
+            "--version" => {
+                let v = it.next().ok_or("package: --version needs a version")?;
+                release = Some(release_version(v)?.to_string());
+            }
+            other => {
+                return Err(format!(
+                    "usage: package [--allow-dirty] [--label NAME | --version VERSION], not {other:?}"
+                ));
+            }
         }
+    }
+    if named.is_some() && release.is_some() {
+        return Err("package: --label and --version exclude each other".into());
     }
     let src = Source::of(root)?;
     if src.dirty && !allow_dirty {
@@ -86,12 +98,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let work = root.join(WORK);
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("package: no HOME")?);
     // D877: the label is the workspace version and this build's count; D899:
-    // or the name given with --label, which leaves the count alone.
+    // or the name given with --label; D1055: or a release's --version. Those
+    // two leave the count alone.
     let version = workspace_version(root)?;
     let count = read_count(&home, &version) + 1;
-    let label = match &named {
-        Some(n) => named_label(&version, n, src.dirty),
-        None => package_label(&version, count, src.dirty),
+    let label = match (&release, &named) {
+        (Some(v), _) => release_label(v, src.dirty),
+        (None, Some(n)) => named_label(&version, n, src.dirty),
+        (None, None) => package_label(&version, count, src.dirty),
     };
     let name = format!("minwine-{label}-{ARCH}");
     let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(|| home.join(".cargo"), PathBuf::from);
@@ -246,8 +260,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     )?;
     std::fs::rename(&partial, &tarball).map_err(|e| format!("{}: {e}", tarball.display()))?;
     // D877: the count goes up only for a package that was written, and
-    // only for a counted one (D899).
-    if named.is_none() {
+    // only for a counted one (D899, D1055).
+    if named.is_none() && release.is_none() {
         util::write(&count_path(&home), &format!("{version} {count}\n"))?;
     }
     let sums = write_sums(&out)?;
@@ -360,6 +374,35 @@ fn label_name(name: &str) -> Result<&str> {
 /// `<version>-<name>`, with D823's `-dirty` stamp (D899).
 fn named_label(version: &str, name: &str, dirty: bool) -> String {
     if dirty { format!("{version}-{name}-dirty") } else { format!("{version}-{name}") }
+}
+
+/// A `--version` (D1055): `X.Y.Z`, or `X.Y.Z-PRE` with PRE of lowercase ASCII
+/// letters, digits, dots and hyphens, not ending in `dirty`. It becomes the
+/// whole label.
+fn release_version(v: &str) -> Result<&str> {
+    let (core, pre) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p)));
+    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    let ok = v.len() <= 32
+        && core.split('.').count() == 3
+        && core.split('.').all(number)
+        && pre.is_none_or(|p| {
+            !p.ends_with("dirty")
+                && p.split(['.', '-'])
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+        });
+    if ok {
+        Ok(v)
+    } else {
+        Err(format!(
+            "package: --version {v:?} is not a release version: X.Y.Z or X.Y.Z-PRE, up to 32 characters, PRE of \
+             lowercase letters, digits, dots and hyphens, not ending in `dirty` (D1055)"
+        ))
+    }
+}
+
+/// A release's version, with D823's `-dirty` stamp (D1055).
+fn release_label(version: &str, dirty: bool) -> String {
+    if dirty { format!("{version}-dirty") } else { version.to_string() }
 }
 
 /// The one package tarball of the latest count (D877).
@@ -1798,6 +1841,31 @@ mod tests {
             assert!(label_name(bad).is_err(), "{bad:?}");
         }
         assert!(label_name(&"a".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn a_release_version_is_the_whole_label() {
+        for ok in ["0.1.0", "1.20.3", "0.1.0-alpha.1", "0.1.0-rc-2"] {
+            assert_eq!(release_version(ok), Ok(ok));
+        }
+        assert_eq!(release_label("0.1.0", false), "0.1.0");
+        assert_eq!(release_label("0.1.0", true), "0.1.0-dirty");
+        for bad in [
+            "",
+            "v0.1.0",
+            "0.1",
+            "0.1.0.0",
+            "0..1",
+            "0.1.0-",
+            "0.1.0-RC1",
+            "0.1.0-a..b",
+            "0.1.0-dirty",
+            "0.1.0+b",
+            "0.1.0/x",
+        ] {
+            assert!(release_version(bad).is_err(), "{bad:?}");
+        }
+        assert!(release_version(&format!("0.1.0-{}", "a".repeat(27))).is_err());
     }
 
     fn temp(name: &str) -> PathBuf {

@@ -145,7 +145,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   from the command line, behind a launcher that refuses an older glibc,
   with a README, a testing-only notice and every third-party licence,
   built with its paths remapped and scanned for private values;
-  `cargo xtask package-check` runs an extracted copy (D823).
+  `cargo xtask package-check` runs an extracted copy (D823). Pushing a
+  new version tag (`v0.1.0`) builds, checks and publishes that package as
+  a GitHub release (`.github/workflows/release.yml`, D1055).
   Each launch from Steam writes minwine's whole output, guest messages
   and crash reports included, to its own
   `compatdata/<appid>/minwine/logs/minwine-<UTC date-time>.log` (the 10

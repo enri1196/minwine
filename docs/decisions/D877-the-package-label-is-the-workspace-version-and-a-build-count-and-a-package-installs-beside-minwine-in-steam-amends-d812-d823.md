@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** D899, D980
+- **Amended by:** D899, D980, D1055
 - **Superseded by:** —
 
 **Decision.** A package's label is the workspace version, `0.0.0` today, followed by `-N`, where N counts the packages built at that version: `0.0.0-1`, `0.0.0-2`, and so on. A label built from a tree with uncommitted changes keeps D823's `-dirty` stamp: `0.0.0-1-dirty`. The count is kept outside the repository, in `~/.local/share/minwine/package-count`, as one line `<version> <N>`. `cargo xtask package` raises it by one after a successful build. When the version changes, the count restarts at 1. The count sits outside the repository so that a package can be built from a clean tree, and so that `cargo clean` does not reset it.
