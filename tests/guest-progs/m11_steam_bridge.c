@@ -113,10 +113,11 @@ static void completed(const CallbackMsg *msg, void *context) {
 
 #define CALL_OK "call-result-ok"
 
-// Wait up to 20 seconds for a call's result, the struct of callback `id`,
-// `size` bytes in the Windows layout: CALL_OK with it in `out`, or what went
-// wrong.
-static const char *wait_call(uint64_t call, int id, void *out, int size) {
+// Wait up to 20 seconds for a call to complete with the struct of callback
+// `id`, `size` bytes in the Windows layout: CALL_OK, or what went wrong. The
+// result can then be read, once: the client keeps it for no second reader
+// (D1041).
+static const char *wait_completed(uint64_t call, int id, int size) {
     if (!call) {
         return "no-call";
     }
@@ -130,8 +131,14 @@ static const char *wait_call(uint64_t call, int id, void *out, int size) {
     if (!c.completed) {
         return "timeout";
     }
-    if (c.id != id || c.size != (uint32_t)size) {
-        return "another-struct";
+    return c.id != id || c.size != (uint32_t)size ? "another-struct" : CALL_OK;
+}
+
+// The same, with the result read into `out`.
+static const char *wait_call(uint64_t call, int id, void *out, int size) {
+    const char *r = wait_completed(call, id, size);
+    if (strcmp(r, CALL_OK)) {
+        return r;
     }
     uint8_t failed = 1;
     if (!get_call_result(pipe_handle, call, out, size, id, &failed)) {
@@ -350,6 +357,55 @@ static const char *filter_text(void) {
     return strcmp(a, WORDS) ? "changed-by-011" : strcmp(b, WORDS) ? "changed-by-009" : "unchanged";
 }
 
+// D1041: GetAPICallResult(call, buffer, size, id, failed) of each SteamUtils
+// version gives what Steam_GetAPICallResult gives, in the Windows layout. The
+// client gives a result once, so each entry point reads a call of its own.
+// The calls: STEAMREMOTESTORAGE_INTERFACE_VERSION016 39,
+// GetPublishedFileDetails(id, max age), about a workshop item that does not
+// exist, a read. RemoteStorageGetPublishedFileDetailsResult_t (1318), 9760
+// bytes on Windows, 9748 on Linux, repeats the ID it was asked, at 8 on
+// Windows and at 4 on Linux. The members after it are not the item's, which
+// has none, but whatever the client's memory held: they are not compared.
+static const char *api_call_result(void) {
+    static const struct {
+        const char *version;
+        int slot;
+    } UTILS[] = {{"SteamUtils007", 13}, {"SteamUtils009", 13}, {"SteamUtils010", 13}, {"SteamUtils011", 12}};
+    enum { WAYS = 1 + sizeof UTILS / sizeof *UTILS, SIZE = 9760, HEAD = 16 };
+    static const uint64_t ITEM = 0x1122334455667788;
+    static uint8_t out[WAYS][SIZE + 1];
+    void *storage = interface_of("STEAMREMOTESTORAGE_INTERFACE_VERSION016");
+    if (!storage) {
+        return "null";
+    }
+    for (int i = 0; i < WAYS; i++) {
+        uint64_t call = SLOT(storage, 39, uint64_t(*)(void *, uint64_t, uint32_t))(storage, ITEM, 0);
+        const char *r = wait_completed(call, 1318, SIZE);
+        if (strcmp(r, CALL_OK)) {
+            return r;
+        }
+        memset(out[i], 0xEE, sizeof out[i]);
+        uint8_t got, failed = 0xEE;
+        if (!i) {
+            got = get_call_result(pipe_handle, call, out[i], SIZE, 1318, &failed);
+        } else {
+            void *u = interface_of(UTILS[i - 1].version);
+            typedef uint8_t (*GetResult)(void *, uint64_t, void *, int, int, uint8_t *);
+            got = u ? SLOT(u, UTILS[i - 1].slot, GetResult)(u, call, out[i], SIZE, 1318, &failed) : 0;
+        }
+        if (!got || failed) {
+            return !got ? "no-result" : "failed";
+        }
+        if (memcmp(out[i] + 8, &ITEM, 8) || out[i][SIZE] != 0xEE) {
+            return "not-the-windows-layout";
+        }
+        if (memcmp(out[i], out[0], HEAD)) {
+            return "not-the-exports";
+        }
+    }
+    return "same-as-export";
+}
+
 // The user's level, compared, not printed: SteamUser023 24, SteamUser017 23,
 // GetPlayerSteamLevel.
 static const char *user_level(void) {
@@ -473,6 +529,7 @@ static const struct {
     {"utils.battery", "percent-or-mains", battery},
     {"utils.avatar-pixels", "written", avatar_pixels},
     {"utils.filter-text", "unchanged", filter_text},
+    {"utils.get-api-call-result", "same-as-export", api_call_result},
     {"friends.no-group", "invalid", friends_group},
     {"friends.equipped-items", "own-id", equipped_items},
     {"apps.beta-info", "name-and-time", beta_info},

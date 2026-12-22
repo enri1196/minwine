@@ -6121,6 +6121,10 @@ that function. Everything else takes syscall 159 as above.
     1024 live host objects; past that the method answers 0 without a
     call. `LocalFileChange` (`GetLocalFileChange`) answers NULL when the
     path type the client wrote is absolute (1): that name is a host path.
+    `ApiCallResult` (D1041, `ISteamUtils::GetAPICallResult`) takes the call
+    handle, the guest's buffer, its size, the expected callback id and the
+    guest's `bool *pbFailed` in slots 2 to 6, and follows
+    `GET_API_CALL_RESULT`'s rules, asking the object's own method.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
@@ -6149,7 +6153,9 @@ that function. Everything else takes syscall 159 as above.
     buffer of the Linux size and the host writes the Windows bytes to the
     guest's buffer; otherwise the client writes the guest's buffer
     directly (an unknown id or another size logged once). The result is
-    the client's `bool`.
+    the client's `bool`. The host buffer's bytes that cannot be written to
+    the guest are `STATUS_ACCESS_VIOLATION`; the client has given the result
+    by then and gives it only once (D1041).
   - `NEXT_CLIENT_CALL` (9): slot 0 a guest buffer, slot 1 its size (more
     than 24). The result is 0 when nothing is queued, else 1 with
     a `steam_abi::ClientCall` header written: kind (u32, 1 = the

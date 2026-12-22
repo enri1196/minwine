@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1041
 - **Superseded by:** —
 
 Every method of SteamUser, SteamUtils, SteamApps, SteamFriends and

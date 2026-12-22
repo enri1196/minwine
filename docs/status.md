@@ -1174,6 +1174,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   layouts. Voice, text input, invites and the calls that write to the
   account still wait. `bool`, 8-bit and 16-bit arguments reach the client
   with their own width (M11, D1040).
+- `ISteamUtils::GetAPICallResult` gives a game its call results in the
+  Windows layout, as `Steam_GetAPICallResult` does, in every SteamUtils
+  version the bridge carries (M11, D1041).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

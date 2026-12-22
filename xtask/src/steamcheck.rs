@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 17] = [
+const BRIDGE_CHECKS: [&str; 18] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D915's interfaces, live: a lobby search, a P2P question, a LAN list.
@@ -82,6 +82,9 @@ const BRIDGE_CHECKS: [&str; 17] = [
     "utils.battery: percent-or-mains",
     "utils.avatar-pixels: written",
     "utils.filter-text: unchanged",
+    // D1041: one question about a workshop item that does not exist, asked
+    // once for each entry point.
+    "utils.get-api-call-result: same-as-export",
     "friends.no-group: invalid",
     "friends.equipped-items: own-id",
     "apps.beta-info: name-and-time",

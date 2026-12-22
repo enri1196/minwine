@@ -39,6 +39,10 @@
 #       local-file-change  forward; a name whose path type (argument 2)
 #                       comes back absolute is a host path: logged once,
 #                       and the method returns NULL (D915)
+#       api-call-result GetAPICallResult(call, buffer, size, expected id,
+#                       failed), always bool int ptr int int ptr: the result
+#                       is written in the Windows layout of the expected id,
+#                       as Steam_GetAPICallResult's is (D1041)
 #     return: void bool u8 u16 i16 i32 u32 u64
 #       bool u8 u16 i16  the callee sets only al or ax: the host clears or
 #                       sign-extends the rest (D1040)
@@ -333,11 +337,12 @@ interface SteamUser023 33
 # D1040, for every SteamUtils version: the reads and local actions are
 # forwarded, with the public API reference's signatures, the widths checked
 # as SteamUser023's. Not on the page, from lsteamclient's argument handling
-# alone: GetIPv6ConnectivityState (an int, returning one),
-# GetAPICallResult, the two Dismiss methods (no arguments, a bool), and
-# InitFilterText's 32-bit argument, which 009 lacks. GetImageRGBA and
-# FilterText write the guest's buffer in place. Left: what the overlay
-# shows or answers (q9) and GetAPICallResult (C5).
+# alone: GetIPv6ConnectivityState (an int, returning one), the two Dismiss
+# methods (no arguments, a bool), and InitFilterText's 32-bit argument,
+# which 009 lacks. GetImageRGBA and FilterText write the guest's buffer in
+# place. Left: what the overlay shows or answers (q9).
+# D1041: GetAPICallResult is on the page; the same signature in every version
+# here (lsteamclient calls slot 13, in SteamUtils011 12, with it).
 interface SteamUtils010 39
 0  GetSecondsSinceAppActive              forward   u32
 1  GetSecondsSinceComputerActive         forward   u32
@@ -352,7 +357,7 @@ interface SteamUtils010 39
 10 SetOverlayNotificationPosition        forward   void int
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
-13 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
+13 GetAPICallResult                      api-call-result bool int ptr int int ptr
 14 RunFrame                              forward   void
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
@@ -487,7 +492,7 @@ interface SteamUtils007 30
 10 SetOverlayNotificationPosition        forward   void int
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
-13 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
+13 GetAPICallResult                      api-call-result bool int ptr int int ptr
 14 RunFrame                              forward   void
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
@@ -1375,7 +1380,7 @@ interface SteamUtils009 34
 10 SetOverlayNotificationPosition        forward   void int
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
-13 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
+13 GetAPICallResult                      api-call-result bool int ptr int int ptr
 14 RunFrame                              forward   void
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
@@ -1696,7 +1701,7 @@ interface SteamUtils011 40
 9  SetOverlayNotificationPosition        forward   void int
 10 IsAPICallCompleted                    forward   bool int ptr
 11 GetAPICallFailureReason               forward   i32 int
-12 GetAPICallResult                      unbridged bool int ptr int int ptr why=needs-c5
+12 GetAPICallResult                      api-call-result bool int ptr int int ptr
 13 RunFrame                              forward   void
 14 GetIPCCallCount                       forward   u32
 15 SetWarningMessageHook                 warning-hook void fnptr

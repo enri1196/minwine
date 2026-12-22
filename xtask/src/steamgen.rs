@@ -184,6 +184,7 @@ fn conv(word: &str) -> Option<&'static str> {
         "release-request" => "ReleaseRequest",
         "cancel-query" => "CancelQuery",
         "local-file-change" => "LocalFileChange",
+        "api-call-result" => "ApiCallResult",
         _ => return None,
     })
 }
@@ -342,6 +343,9 @@ fn parse(text: &str) -> Result<Desc> {
                 }
                 if conv == "LocalFileChange" && (args != ["Int", "Ptr", "Ptr"] || ret != "U64") {
                     return Err(bad("local-file-change is u64 int ptr ptr"));
+                }
+                if conv == "ApiCallResult" && (args != ["Int", "Ptr", "Int", "Int", "Ptr"] || ret != "Bool") {
+                    return Err(bad("api-call-result is bool int ptr int int ptr"));
                 }
                 iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args, why });
             }
@@ -657,6 +661,34 @@ callback 11 Empty_t
         assert_eq!(linux_slots(&m[0].args), 2);
         assert!(render_table(&d).contains("ret: Ret::I16, args: &[Arg::Bool] }"));
         assert!(parse("interface A 1\n0 X forward i8").is_err(), "no method returns one");
+    }
+
+    /// D1041: `api-call-result` is GetAPICallResult's shape and no other.
+    #[test]
+    fn an_api_call_result_has_one_shape() {
+        let d = parse("interface A 2\n1 GetAPICallResult api-call-result bool int ptr int int ptr linux=0\n").unwrap();
+        let m = &d.interfaces[0].methods[0];
+        assert_eq!((m.conv, m.slot, m.linux), ("ApiCallResult", 1, 0));
+        assert!(render_table(&d).contains(
+            "conv: Conv::ApiCallResult, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Int, Arg::Ptr] }"
+        ));
+        assert!(render_thunks(&d).contains("forward(0, 1, this, &[a0, a1, a2, a3, a4])"));
+        for bad in [
+            "void int ptr int int ptr",
+            "i32 int ptr int int ptr",
+            "u8 int ptr int int ptr",
+            "bool int ptr int int",
+            "bool int ptr int int ptr int",
+            "bool ptr int int int ptr",
+            "bool int str int int ptr",
+            "bool int ptr u16 int ptr",
+            "bool int ptr int int bool",
+            "bool int int ptr int int ptr",
+            "bool",
+            "bool int ptr int int ptr why=needs-c5",
+        ] {
+            assert!(parse(&format!("interface A 1\n0 X api-call-result {bad}\n")).is_err(), "{bad}");
+        }
     }
 
     #[test]

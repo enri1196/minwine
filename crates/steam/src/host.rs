@@ -9,7 +9,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::{HookCall, Host, Out, RawCallback, ResponseCall};
+use steam_abi::Ret;
+
+use crate::{HookCall, Host, Out, RawCallback, ResponseCall, ResultFrom, masked};
 
 /// The loaded client library, for the process's life.
 static CLIENT: OnceLock<steam_sys::Client> = OnceLock::new();
@@ -94,14 +96,20 @@ impl Host for SysHost {
         steam_sys::running("Steam_FreeLastCallback", || self.client().free_last_callback(pipe))
     }
 
-    fn get_api_call_result(&self, pipe: i32, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool {
+    fn get_api_call_result(&self, from: ResultFrom, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool {
         let (buffer, size) = match out {
             Out::Guest { addr, size } => (addr, size),
             Out::Host(buf) => (buf.as_mut_ptr() as u64, i32::try_from(buf.len()).unwrap_or(i32::MAX)),
         };
-        steam_sys::running("Steam_GetAPICallResult", || {
-            self.client().get_api_call_result(pipe, call, buffer, size, expected, failed)
-        })
+        match from {
+            ResultFrom::Export { pipe } => steam_sys::running("Steam_GetAPICallResult", || {
+                self.client().get_api_call_result(pipe, call, buffer, size, expected, failed)
+            }),
+            ResultFrom::Method { name, object, linux_slot } => {
+                let args = [call, buffer, u64::from(size as u32), u64::from(expected as u32), failed];
+                masked(Ret::Bool, self.call(name, object, linux_slot, &args)) != 0
+            }
+        }
     }
 
     fn warning_hook_fn(&self, k: usize) -> Option<u64> {

@@ -9,8 +9,9 @@
 //!   runs each method call through the generated table (`steam_abi`): a
 //!   forwarded call, a refused one, the callback check, an interface
 //!   wrapped by its version, a warning hook.
-//! - Callbacks (D788): `Steam_BGetCallback`'s and `Steam_GetAPICallResult`'s
-//!   structs converted from the Linux layout to the Windows one by
+//! - Callbacks (D788): the structs of `Steam_BGetCallback`, of
+//!   `Steam_GetAPICallResult` and of its twin `ISteamUtils::GetAPICallResult`
+//!   (D1041) converted from the Linux layout to the Windows one by
 //!   callback id ([`convert`]), and the queue of client-to-guest calls
 //!   (the warning hooks) a guest thread drains.
 //! - [`discover`]: the host's running Steam client (`~/.steam/steam.pid`,
@@ -70,9 +71,9 @@ pub trait Host {
     fn payload(&self, param: u64, size: i32) -> Vec<u8>;
     /// `Steam_FreeLastCallback(pipe)`.
     fn free_last_callback(&self, pipe: i32) -> bool;
-    /// `Steam_GetAPICallResult` into `out`; `failed` is the guest's
-    /// `bool *` (or 0).
-    fn get_api_call_result(&self, pipe: i32, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool;
+    /// The result of API call `call` into `out`, asked where `from` says;
+    /// `failed` is the guest's `bool *` (or 0).
+    fn get_api_call_result(&self, from: ResultFrom, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool;
     /// Warning-hook function `k` for the client, if there is a `k`th.
     fn warning_hook_fn(&self, k: usize) -> Option<u64>;
     /// The oldest queued hook call, and how many were dropped since.
@@ -128,7 +129,18 @@ pub struct HookCall {
     pub text: Vec<u8>,
 }
 
-/// Where `Steam_GetAPICallResult` writes.
+/// Which of the client's two entry points gives a call's result (D1041):
+/// the one the game called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultFrom {
+    /// The export `Steam_GetAPICallResult`, for a pipe.
+    Export { pipe: i32 },
+    /// `ISteamUtils::GetAPICallResult`, at `linux_slot` of the client's
+    /// `object`; `name` as for [`Host::call`].
+    Method { name: &'static str, object: u64, linux_slot: u16 },
+}
+
+/// Where a call's result is written.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Out<'a> {
     /// The guest's buffer, as the guest passed it: the layouts agree.
@@ -487,7 +499,10 @@ impl Engine {
                 self.lock().pending.retain(|(p, _)| *p != pipe);
                 Ok(u64::from(host.free_last_callback(pipe)))
             }
-            op::GET_API_CALL_RESULT => self.get_api_call_result(host, mem, log, block),
+            op::GET_API_CALL_RESULT => {
+                self.loaded()?;
+                self.get_api_call_result(host, mem, log, ResultFrom::Export { pipe: block[0] as i32 }, &block[1..6])
+            }
             op::NEXT_CLIENT_CALL => self.next_client_call(host, mem, log, block[0], block[1]),
             op::CLIENT => client(host, mem, block[0], block[1]),
             _ => Err(CallError::NotBridged),
@@ -590,6 +605,10 @@ impl Engine {
                     return Ok(0);
                 }
                 Ok(name)
+            }
+            Conv::ApiCallResult => {
+                let from = ResultFrom::Method { name: m.name, object: address, linux_slot: m.linux };
+                self.get_api_call_result(host, mem, log, from, args)
             }
             Conv::Forward => {
                 for (a, kind) in args.iter().zip(m.args) {
@@ -807,23 +826,25 @@ impl Engine {
         Ok(1)
     }
 
-    /// GET_API_CALL_RESULT: slots pipe, call, buffer, size, expected id,
-    /// `bool *` failed.
+    /// The result of an API call for the guest, from GET_API_CALL_RESULT or
+    /// from `ISteamUtils::GetAPICallResult` (D1041), which differ only in
+    /// `from`. `args`: the call, the guest's buffer, its size, the expected
+    /// id and the `bool *` failed.
     fn get_api_call_result(
         &self,
         host: &dyn Host,
         mem: &dyn Memory,
         log: &dyn Fn(&str),
-        block: &[u64; BLOCK_SLOTS],
+        from: ResultFrom,
+        args: &[u64],
     ) -> Result<u64, CallError> {
-        self.loaded()?;
-        let (pipe, call, addr, size, expected, failed) =
-            (block[0] as i32, block[1], block[2], block[3] as i32, block[4] as i32, block[5]);
+        let &[call, addr, size, expected, failed] = args else { return Err(CallError::NotBridged) };
+        let (size, expected) = (size as i32, expected as i32);
         let direct = |what: Option<String>| {
             if let Some(line) = what {
                 self.once(log, line);
             }
-            Ok(u64::from(host.get_api_call_result(pipe, call, Out::Guest { addr, size }, expected, failed)))
+            Ok(u64::from(host.get_api_call_result(from, call, Out::Guest { addr, size }, expected, failed)))
         };
         let Some(cb) = steam::callback(expected) else {
             return direct(Some(format!(
@@ -843,7 +864,7 @@ impl Engine {
         let n = usize::from(cb.linux_size);
         let off = aligned(&mut buf, n);
         let linux = &mut buf[off..off + n];
-        let ok = host.get_api_call_result(pipe, call, Out::Host(linux), expected, failed);
+        let ok = host.get_api_call_result(from, call, Out::Host(linux), expected, failed);
         if ok {
             let windows = convert(cb, &buf[off..off + n], &steam::callback);
             mem.write(addr, &windows).map_err(|_| CallError::Fault)?;

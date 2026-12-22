@@ -20,6 +20,11 @@ struct FakeHost {
     /// targets it was given (`None` for a host buffer).
     result: Vec<u8>,
     results: RefCell<Vec<Option<(u64, i32)>>>,
+    /// D1041: which entry point each was asked at, with the call, the
+    /// expected id and the failed pointer; and whether the client has no
+    /// result to give.
+    asked: RefCell<Vec<(ResultFrom, u64, i32, u64)>>,
+    no_result: bool,
     hook_calls: RefCell<Vec<HookCall>>,
     dropped: RefCell<u64>,
     /// Names `restore_environment` reports once, as if the client had
@@ -76,7 +81,8 @@ impl Host for FakeHost {
         }
         true
     }
-    fn get_api_call_result(&self, _pipe: i32, _call: u64, out: Out<'_>, _expected: i32, _failed: u64) -> bool {
+    fn get_api_call_result(&self, from: ResultFrom, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool {
+        self.asked.borrow_mut().push((from, call, expected, failed));
         match out {
             Out::Guest { addr, size } => self.results.borrow_mut().push(Some((addr, size))),
             Out::Host(buf) => {
@@ -85,7 +91,7 @@ impl Host for FakeHost {
                 self.results.borrow_mut().push(None);
             }
         }
-        true
+        !self.no_result
     }
     fn warning_hook_fn(&self, k: usize) -> Option<u64> {
         (k < 4).then_some(0x4000 + k as u64)
@@ -484,25 +490,111 @@ fn a_layout_with_different_offsets_is_converted() {
     assert!(!cb.same_layout());
 }
 
+/// Every SteamUtils version and its GetAPICallResult slot (D1041).
+const RESULT_SLOTS: [(&[u8], u16); 4] =
+    [(b"SteamUtils007\0", 13), (b"SteamUtils009\0", 13), (b"SteamUtils010\0", 13), (b"SteamUtils011\0", 12)];
+
+/// A call's result `[call, buffer, size, expected, failed]` at each entry
+/// point (D1041): Steam_GetAPICallResult of pipe 1, then GetAPICallResult of
+/// every SteamUtils version. All must answer the same, write the same bytes
+/// at OUT and hand the client the same kind of buffer, each at the entry
+/// point the game used.
+fn call_result(r: &mut Run, args: [u64; 5]) -> Result<u64, CallError> {
+    const SPACE: usize = 64;
+    let mut first = None;
+    for entry in 0..=RESULT_SLOTS.len() {
+        let (op, head, from) = match entry.checked_sub(1).map(|n| RESULT_SLOTS[n]) {
+            None => (op::GET_API_CALL_RESULT, vec![1], ResultFrom::Export { pipe: 1 }),
+            Some((version, slot)) => {
+                r.m.put(0xF00, version);
+                let utils = r.call(op::CREATE_INTERFACE, &[0xF00]).unwrap();
+                let object = 0x1000 + *r.h.next.borrow();
+                let from = ResultFrom::Method { name: "GetAPICallResult", object, linux_slot: slot };
+                (op::METHOD, vec![utils, u64::from(slot)], from)
+            }
+        };
+        r.m.put(OUT, &[0xEE; SPACE]);
+        let (calls, asked) = (r.h.calls.borrow().len(), r.h.asked.borrow().len());
+        // The two ints as MSVC may leave them: junk in the upper halves.
+        let junk = 0xDEAD_BEEF_0000_0000;
+        let passed = [args[0], args[1], args[2] | junk, args[3] | junk, args[4]];
+        let answer = r.call(op, &[&head[..], &passed].concat());
+        assert_eq!(r.h.calls.borrow().len(), calls, "no other call");
+        assert_eq!(r.h.asked.borrow()[asked..], [(from, args[0], args[3] as i32, args[4])]);
+        let got = (answer, r.m.get(OUT, SPACE), *r.h.results.borrow().last().unwrap());
+        assert_eq!(first.get_or_insert_with(|| got.clone()), &got, "{from:?}");
+    }
+    first.unwrap().0
+}
+
 #[test]
 fn call_results_use_the_guest_buffer_when_the_layouts_agree() {
-    let (r, _, _) = with_utils();
+    let (mut r, _, _) = with_utils();
     // CheckFileSignature_t: the same on both sides.
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 4, 705, OUT + 8]), Ok(1));
+    assert_eq!(call_result(&mut r, [0x55, OUT, 4, 705, OUT + 8]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
     assert!(r.lines.borrow().is_empty());
-    // Unknown id, or another size: as it is, reported.
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 12, 9999, 0]), Ok(1));
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 8, 705, 0]), Ok(1));
+    // Unknown id, or another size: as it is, reported once for all entry
+    // points.
+    assert_eq!(call_result(&mut r, [0x55, OUT, 12, 9999, 0]), Ok(1));
+    assert_eq!(call_result(&mut r, [0x55, OUT, 8, 705, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 8)));
     assert_eq!(r.lines.borrow().len(), 2);
     // A struct the converter rewrites goes through a host buffer.
-    let r = Run { h: FakeHost { result: completed(0x66, 705, 99), ..FakeHost::default() }, ..Run::new() };
+    let mut r = Run { h: FakeHost { result: completed(0x66, 705, 99), ..FakeHost::default() }, ..Run::new() };
     r.call(op::INIT, &[1, 480]).unwrap();
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x66, OUT, 16, 703, 0]), Ok(1));
+    assert_eq!(call_result(&mut r, [0x66, OUT, 16, 703, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &None);
     assert_eq!(r.m.get(OUT, 16), completed(0x66, 705, 4));
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x66, 0x100, 16, 703, 0]), Err(CallError::Fault));
+    // Its buffer the guest cannot write, or NULL: a fault.
+    for bad in [0x100, 0] {
+        assert_eq!(call_result(&mut r, [0x66, bad, 16, 703, 0]), Err(CallError::Fault));
+    }
+    // Asked with another size: the guest's buffer, not converted.
+    assert_eq!(call_result(&mut r, [0x66, OUT, 12, 703, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 12)));
+}
+
+/// D1041: a call that has no result yet is false at both entry points, with
+/// nothing written; before INIT and on another object neither runs.
+#[test]
+fn a_missing_call_result_writes_nothing() {
+    let h = FakeHost { result: completed(0x66, 705, 99), no_result: true, ..FakeHost::default() };
+    let mut r = Run { h, ..Run::new() };
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x66, OUT, 16, 703, 0]), Err(CallError::NotLoaded));
+    let utils = object::encode(steam::interface_index(b"SteamUtils010").unwrap(), 0);
+    assert_eq!(r.call(op::METHOD, &[utils, 13, 0x66, OUT, 16, 703, 0]), Err(CallError::UnknownObject));
+    assert!(r.h.asked.borrow().is_empty());
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x66, OUT, 16, 703, OUT + 32]), Ok(0));
+    assert_eq!(r.m.get(OUT, 16), [0xEE; 16]);
+    assert_eq!(call_result(&mut r, [0x66, 0, 16, 703, 0]), Ok(0), "no result, so no write to fail");
+}
+
+/// D1041: the host asks the object's own method for the result: the Linux
+/// slot of its vtable, the arguments in the public order, only al of the
+/// answer.
+#[test]
+fn the_method_is_called_through_the_objects_vtable() {
+    static GOT: Mutex<Vec<[u64; 6]>> = Mutex::new(Vec::new());
+    extern "C" fn result(this: u64, call: u64, out: u64, size: u64, expected: u64, failed: u64) -> u64 {
+        GOT.lock().unwrap().push([this, call, out, size, expected, failed]);
+        // True for the first call, false with junk above al for the second.
+        if call == 1 { 0xFF01 } else { 0xFF00 }
+    }
+    extern "C" fn other() -> u64 {
+        panic!("another slot was called");
+    }
+    let slots = [other as *const () as usize, result as *const () as usize].map(std::hint::black_box);
+    let object = [slots.as_ptr() as u64];
+    let object = object.as_ptr() as u64;
+    let from = ResultFrom::Method { name: "GetAPICallResult", object, linux_slot: 1 };
+    let h = crate::host::SysHost;
+    assert!(h.get_api_call_result(from, 1, Out::Guest { addr: 0x2000, size: -1 }, 705, 0x3000));
+    let mut buf = [0u8; 36];
+    let addr = buf.as_ptr() as u64;
+    assert!(!h.get_api_call_result(from, 2, Out::Host(&mut buf), 1023, 0));
+    assert_eq!(*GOT.lock().unwrap(), [[object, 1, 0x2000, 0xFFFF_FFFF, 705, 0x3000], [object, 2, addr, 36, 1023, 0]]);
 }
 
 #[test]
@@ -1000,10 +1092,8 @@ fn the_interfaces_of_d1040_are_bridged() {
     assert_eq!(refused("SteamUser023::TerminateGameConnection_DEPRECATED"), 1);
     assert_eq!(r.lines.borrow().len(), 5);
     // The user's own questions and the missing conversions wait: voice, the
-    // secure flag, the user's folder, GetAPICallResult, the overlay.
-    for (object, slot) in
-        [(user23, 3), (user23, 6), (user23, 10), (user23, 20), (utils11, 12), (utils11, 16), (utils11, 39)]
-    {
+    // secure flag, the user's folder, the overlay.
+    for (object, slot) in [(user23, 3), (user23, 6), (user23, 10), (user23, 20), (utils11, 16), (utils11, 39)] {
         assert_eq!(r.call(op::METHOD, &[object, slot]), Err(CallError::NotBridged), "slot {slot}");
     }
     assert_eq!(r.h.calls.borrow().len(), calls);
@@ -1053,16 +1143,16 @@ fn the_callbacks_of_d1040_are_converted() {
     // GetFileDetails' result, asked with Windows' 40 bytes.
     let sha: Vec<u8> = (1..=20).collect();
     let linux = [&1u32.to_le_bytes()[..], &order, &sha, &4u32.to_le_bytes()].concat();
-    let r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
     r.call(op::INIT, &[1, 292030]).unwrap();
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 40, 1023, 0]), Ok(1));
+    assert_eq!(call_result(&mut r, [0x55, OUT, 40, 1023, 0]), Ok(1));
     let want = [&1u32.to_le_bytes()[..], &[0; 4], &order, &sha, &4u32.to_le_bytes()].concat();
     assert_eq!(r.m.get(OUT, 40), want);
     // The guest's bad pointer is a fault.
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, 0x10, 40, 1023, 0]), Err(CallError::Fault));
+    assert_eq!(call_result(&mut r, [0x55, 0x10, 40, 1023, 0]), Err(CallError::Fault));
     // EncryptedAppTicketResponse_t is the same on both sides: the client
     // writes the guest's own buffer.
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 4, 154, 0]), Ok(1));
+    assert_eq!(call_result(&mut r, [0x55, OUT, 4, 154, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
@@ -1155,8 +1245,8 @@ fn the_new_callbacks_are_converted() {
     result.extend(1u32.to_le_bytes());
     result.extend(0u32.to_le_bytes());
     result.extend(64u32.to_le_bytes());
-    let r = Run { h: FakeHost { result, ..FakeHost::default() }, ..with_d915() };
-    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 24, 1332, 0]), Ok(1));
+    let mut r = Run { h: FakeHost { result, ..FakeHost::default() }, ..with_d915() };
+    assert_eq!(call_result(&mut r, [0x55, OUT, 24, 1332, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &None, "through a host buffer");
     let w = r.m.get(OUT, 24);
     assert_eq!(&w[..8], &0x55u64.to_le_bytes());

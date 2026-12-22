@@ -255,6 +255,11 @@ pub enum Conv {
     /// pEFilePathType)` (D915): forwarded; a name of the absolute path type
     /// is a host path, so the method answers NULL (logged once).
     LocalFileChange,
+    /// `ISteamUtils::GetAPICallResult(hSteamAPICall, pCallback, cubCallback,
+    /// iCallbackExpected, pbFailed)` (D1041): [`op::GET_API_CALL_RESULT`] on
+    /// an object. The result is converted by the expected id, by the same
+    /// rules.
+    ApiCallResult,
 }
 
 /// A method's return kind.
@@ -688,7 +693,7 @@ mod tests {
         assert_eq!(at(utils, 9).unwrap().name, "GetAppID");
         assert_eq!(at(utils, 14).unwrap().name, "RunFrame");
         assert_eq!(at(utils, 16).unwrap().conv, Conv::WarningHook);
-        assert_eq!(at(utils, 13).unwrap().conv, Conv::Unbridged, "GetAPICallResult");
+        assert_eq!(at(utils, 13).unwrap().conv, Conv::ApiCallResult, "GetAPICallResult (D1041)");
         assert!(interface_index(b"STEAMUGC_INTERFACE_VERSION010").is_some());
         // steamclient64's vtable words (its `WORDS`): every slot fits.
         let words: usize = INTERFACES.iter().map(|i| usize::from(i.slots)).sum();
@@ -983,6 +988,22 @@ mod tests {
         // No reference page has their members.
         for id in [166, 347, 348, 349, 739] {
             assert_eq!(callback(id), None);
+        }
+    }
+
+    /// D1041: GetAPICallResult in every SteamUtils version, one slot lower in
+    /// 011, which has no GetCSERIPPort; no other method has its conversion.
+    #[test]
+    fn the_interfaces_of_d1041() {
+        for (v, slot) in [("SteamUtils007", 13), ("SteamUtils009", 13), ("SteamUtils010", 13), ("SteamUtils011", 12)] {
+            let m = method(interface_index(v.as_bytes()).unwrap(), slot).unwrap();
+            assert_eq!((m.name, m.conv, m.ret), ("GetAPICallResult", Conv::ApiCallResult, Ret::Bool), "{v}");
+            assert_eq!(m.args, &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Int, Arg::Ptr], "{v}");
+            assert_eq!(m.linux, slot, "no overloads");
+        }
+        for i in INTERFACES {
+            let found = i.methods.iter().filter(|m| m.name == "GetAPICallResult" || m.conv == Conv::ApiCallResult);
+            assert_eq!(found.count(), usize::from(i.version.starts_with("SteamUtils")), "{}", i.version);
         }
     }
 
