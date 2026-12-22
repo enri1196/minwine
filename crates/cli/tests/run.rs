@@ -184,6 +184,7 @@ fn ntdll_is_required() {
     let empty = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("system32-empty");
     std::fs::create_dir_all(&empty).unwrap();
     let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+        .env("HOME", common::empty_home())
         .args(["run", "--prefix"])
         .arg(common::test_prefix())
         .arg("--system32")
