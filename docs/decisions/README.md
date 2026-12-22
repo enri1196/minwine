@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1027 entries: 1014 active, 13 superseded.
+1028 entries: 1015 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1052,5 +1052,6 @@ is in `claude.md`, section "Decisions".
 | D1065 | A module's export names lie in one text | active | M11 | — | — | [D1065-a-modules-export-names-lie-in-one-text.md](D1065-a-modules-export-names-lie-in-one-text.md) |
 | D1066 | The system default activation context is compiled at build time | active | M11 | — | — | [D1066-the-system-default-activation-context-is-compiled-at-build-time.md](D1066-the-system-default-activation-context-is-compiled-at-build-time.md) |
 | D1067 | The shared tables are walked only as far as they are used | active | M11 | — | — | [D1067-the-shared-tables-are-walked-only-as-far-as-they-are-used.md](D1067-the-shared-tables-are-walked-only-as-far-as-they-are-used.md) |
+| D1068 | A complete prefix is recognised by one look per directory | active | M11 | — | — | [D1068-a-complete-prefix-is-recognised-by-one-look-per-directory.md](D1068-a-complete-prefix-is-recognised-by-one-look-per-directory.md) |
 
 <!-- index:end -->
