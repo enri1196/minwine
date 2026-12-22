@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acl-text"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "rtl",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "certs"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "const-oid",
  "crypto-bigint",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "certs",
  "gateway",
@@ -455,7 +455,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "cng"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -514,14 +514,14 @@ dependencies = [
 
 [[package]]
 name = "com"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "commdlg"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "shell",
 ]
@@ -534,7 +534,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "controls"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -626,7 +626,7 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "crt"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "pe-core",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "display"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -827,7 +827,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "dpapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "aes",
  "cipher",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "dsound"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -870,7 +870,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dxbc"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "gateway"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "nt-abi",
@@ -1070,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "gdi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "nt-types",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "gdiplus"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "gdi",
  "zeno",
@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "gpu-driver"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -1154,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "guest-mem"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "sys",
@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "heap-core"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "hermit-abi"
@@ -1185,7 +1185,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hid-descriptor"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -1243,7 +1243,7 @@ dependencies = [
 
 [[package]]
 name = "http-client"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "bytes",
  "http",
@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "inet"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "inout"
@@ -1391,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "keyboard"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "lazy_static"
@@ -1435,7 +1435,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "loader"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "goblin",
  "nt-types",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "manifest"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "rtl",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "media"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "mfcore",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "mfcore"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "minimal-lexical"
@@ -1589,11 +1589,11 @@ dependencies = [
 
 [[package]]
 name = "msi-engine"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "msi-install"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "msi-engine",
  "msi-package",
@@ -1601,7 +1601,7 @@ dependencies = [
 
 [[package]]
 name = "msi-package"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "msi",
  "nt-types",
@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "nt-abi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "nt-types",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "nt-layer"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "controls",
  "display",
@@ -1660,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "nt-types"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "num-bigint"
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "pe"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "goblin",
  "nt-types",
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "pe-core"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "goblin",
 ]
@@ -1849,7 +1849,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "sys",
 ]
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "redist"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "pe-core",
@@ -2045,7 +2045,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "registry"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "rtl",
@@ -2078,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "rpc"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "rsa"
@@ -2100,7 +2100,7 @@ dependencies = [
 
 [[package]]
 name = "rtl"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "md-5",
  "nt-types",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "runtime"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "controls",
  "display",
@@ -2409,7 +2409,7 @@ dependencies = [
 
 [[package]]
 name = "shell"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "spn"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "winsock",
 ]
@@ -2526,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "steam"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "nt-types",
@@ -2538,14 +2538,14 @@ dependencies = [
 
 [[package]]
 name = "steam-abi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "steam-sys"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "libc",
  "nt-types",
@@ -2605,7 +2605,7 @@ dependencies = [
 
 [[package]]
 name = "sys"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "ffmpeg-next",
  "io-uring",
@@ -2629,14 +2629,14 @@ dependencies = [
 
 [[package]]
 name = "tbs-core"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "text"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "cosmic-text",
  "harfrust",
@@ -2762,7 +2762,7 @@ checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
 
 [[package]]
 name = "uniscribe"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "unicode-bidi",
@@ -2817,7 +2817,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vulkan"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -2833,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "wasapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -3037,14 +3037,14 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "winmm"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "winsock"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -3092,7 +3092,7 @@ dependencies = [
 
 [[package]]
 name = "xaudio2"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -3105,7 +3105,7 @@ checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "goblin",
  "loader",

@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "guest-mem"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "sys",
@@ -168,7 +168,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "manifest"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "rtl",
@@ -187,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "minwine-fuzz"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "libfuzzer-sys",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "nt-abi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-mem",
  "nt-types",
@@ -208,11 +208,11 @@ dependencies = [
 
 [[package]]
 name = "nt-types"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "pe"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "goblin",
  "nt-types",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "pe-core"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "pkg-config"
@@ -261,7 +261,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rtl"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "md-5",
  "nt-types",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "sys"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "io-uring",
  "libc",

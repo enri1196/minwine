@@ -7,7 +7,7 @@
 #   cd fuzz && cargo fuzz run --debug-assertions manifest_parse -- -max_total_time=600
 [package]
 name = "minwine-fuzz"
-version = "0.0.0"
+version = "0.0.1"
 edition = "2024"
 publish = false
 

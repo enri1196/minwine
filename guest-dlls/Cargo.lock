@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acl-text"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "rtl",
@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "advapi32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "cng",
  "guest-build",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "amdxc64"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -64,7 +64,7 @@ dependencies = [
 
 [[package]]
 name = "atiadlxx"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "display-class",
  "gpu-driver",
@@ -81,7 +81,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "avrt"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -102,7 +102,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bcrypt"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "cng",
  "guest-build",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "bcryptprimitives"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "cng",
  "guest-build",
@@ -165,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "certs"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "const-oid",
  "der",
@@ -199,7 +199,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cfgmgr32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -262,7 +262,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "cng"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "aes",
  "aes-kw",
@@ -317,14 +317,14 @@ dependencies = [
 
 [[package]]
 name = "com"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "combase"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "com",
  "guest-build",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "comctl32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "controls",
  "guest-build",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "comdlg32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "commdlg",
  "guest-build",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "commdlg"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "shell",
 ]
@@ -370,7 +370,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "controls"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "crt"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "pe-core",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "crypt32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "certs",
  "dpapi",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "cryptsp"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "d3dcompiler_47"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "dxbc",
  "guest-build",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "dbghelp"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "dinput"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "dinput-core",
  "guest-build",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "dinput-core"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "com",
  "guest-common",
@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "dinput8"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "dinput-core",
  "guest-build",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "display-class"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "gpu-driver",
  "guest-common",
@@ -609,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "dpapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "aes",
  "cipher",
@@ -639,14 +639,14 @@ dependencies = [
 
 [[package]]
 name = "dsound"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "dsound-dll"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "dsound",
  "guest-build",
@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "dwmapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "controls",
  "guest-build",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "dxbc"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -733,7 +733,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "gdi32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "display-class",
  "gpu-driver",
@@ -744,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "gdiplus"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "gpu-driver"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -781,14 +781,14 @@ dependencies = [
 
 [[package]]
 name = "guest-build"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "guest-common"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "heap-core",
@@ -798,11 +798,11 @@ dependencies = [
 
 [[package]]
 name = "heap-core"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "hid"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "hid-descriptor"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "icacls"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "acl-text",
  "guest-build",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "imagehlp"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -869,7 +869,7 @@ dependencies = [
 
 [[package]]
 name = "imm32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "inet"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "inout"
@@ -891,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "iphlpapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -933,7 +933,7 @@ dependencies = [
 
 [[package]]
 name = "kernel32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "kernelbase"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -964,7 +964,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "machine-roots"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "certs",
  "guest-common",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "manifest"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
  "rtl",
@@ -1010,11 +1010,11 @@ dependencies = [
 
 [[package]]
 name = "mfcore"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "mfplat"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "mfreadwrite"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "mmdevapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "msi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1097,18 +1097,18 @@ dependencies = [
 
 [[package]]
 name = "msi-engine"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "msi-install"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "msi-engine",
 ]
 
 [[package]]
 name = "msiexec"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "msimg32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "msvcp140"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "msvcp140_2"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1145,7 +1145,7 @@ dependencies = [
 
 [[package]]
 name = "msvcrt"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "ncrypt"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1163,11 +1163,11 @@ dependencies = [
 
 [[package]]
 name = "nt-types"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "ntdll"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -1180,7 +1180,7 @@ dependencies = [
 
 [[package]]
 name = "ntdsapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "nvapi64"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "display-class",
  "gpu-driver",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "ole32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "com",
  "guest-build",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "oleaut32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "com",
  "guest-build",
@@ -1306,7 +1306,7 @@ dependencies = [
 
 [[package]]
 name = "pe-core"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "pkcs8"
@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "powrprof"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "psapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1436,11 +1436,11 @@ dependencies = [
 
 [[package]]
 name = "rpc"
-version = "0.0.0"
+version = "0.0.1"
 
 [[package]]
 name = "rpcrt4"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1468,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "rtl"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "md-5",
  "nt-types",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "secur32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1515,7 +1515,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sensapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1563,7 +1563,7 @@ dependencies = [
 
 [[package]]
 name = "setupapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1616,7 +1616,7 @@ dependencies = [
 
 [[package]]
 name = "shcore"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1626,14 +1626,14 @@ dependencies = [
 
 [[package]]
 name = "shell"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "shell32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "shlwapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "spn"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "winsock",
 ]
@@ -1689,14 +1689,14 @@ dependencies = [
 
 [[package]]
 name = "steam-abi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "steam-helper"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "steamclient64"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1744,7 +1744,7 @@ dependencies = [
 
 [[package]]
 name = "tbs"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1754,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "tbs-core"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
@@ -1767,7 +1767,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ucrtbase"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "uiautomationcore"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1803,7 +1803,7 @@ dependencies = [
 
 [[package]]
 name = "user32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "controls",
  "guest-build",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "userenv"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1823,7 +1823,7 @@ dependencies = [
 
 [[package]]
 name = "usp10"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "uxtheme"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "controls",
  "guest-build",
@@ -1842,7 +1842,7 @@ dependencies = [
 
 [[package]]
 name = "vcruntime-eh"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-common",
@@ -1852,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "vcruntime140"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "vcruntime140_1"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "crt",
  "guest-build",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "version"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "vulkan-1"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1892,14 +1892,14 @@ dependencies = [
 
 [[package]]
 name = "wasapi"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "winhttp"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1910,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "wininet"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1921,14 +1921,14 @@ dependencies = [
 
 [[package]]
 name = "winmm"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "winmm-dll"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1939,14 +1939,14 @@ dependencies = [
 
 [[package]]
 name = "winsock"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "winspool"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "wintrust"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "certs",
  "guest-build",
@@ -1977,7 +1977,7 @@ dependencies = [
 
 [[package]]
 name = "ws2_32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1987,7 +1987,7 @@ dependencies = [
 
 [[package]]
 name = "wsock32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -1996,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "wtsapi32"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -2015,14 +2015,14 @@ dependencies = [
 
 [[package]]
 name = "xaudio2"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
 
 [[package]]
 name = "xaudio2_9"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "xinput-legacy"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-common",
  "nt-types",
@@ -2041,7 +2041,7 @@ dependencies = [
 
 [[package]]
 name = "xinput1_1"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -2050,7 +2050,7 @@ dependencies = [
 
 [[package]]
 name = "xinput1_2"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "xinput1_3"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -2068,7 +2068,7 @@ dependencies = [
 
 [[package]]
 name = "xinput1_4"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
@@ -2077,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "xinput9_1_0"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",

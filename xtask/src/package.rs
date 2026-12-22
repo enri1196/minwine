@@ -312,7 +312,7 @@ impl Source {
     }
 }
 
-/// The workspace's version (`[workspace.package] version`), `0.0.0` today.
+/// The workspace's version (`[workspace.package] version`).
 fn workspace_version(root: &Path) -> Result<String> {
     let text = util::read(&root.join("Cargo.toml"))?;
     let mut in_workspace_package = false;
