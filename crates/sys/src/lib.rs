@@ -89,6 +89,7 @@ pub mod park;
 pub mod pipe;
 pub mod power;
 pub mod process;
+pub mod procmap;
 pub mod random;
 pub mod resolver;
 pub mod sdl;

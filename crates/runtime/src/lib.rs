@@ -231,7 +231,7 @@ impl Host for LinuxHost {
     }
 
     fn conflict_end(&self, addr: u64, len: u64) -> Option<u64> {
-        sys::mm::host_conflict_end(addr, addr.saturating_add(len))
+        sys::procmap::conflict_end(addr, addr.saturating_add(len))
     }
 
     fn protect(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
