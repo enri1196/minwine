@@ -131,8 +131,15 @@ pub mod client_call {
     /// `void __cdecl callback(SteamInputActionEvent_t *)` (D1044): the bytes
     /// are the event, [`ACTION_EVENT_SIZE`] of them, passed by address.
     pub const ACTION_EVENT: u32 = 3;
+    /// `void __cdecl debug(ESteamNetworkingSocketsDebugOutputType nType, const
+    /// char *pszMsg)` (D1052): `arg` is the type, the bytes the text.
+    pub const NET_DEBUG: u32 = 4;
+    /// `void __cdecl callback(<Callback>_t *)`, a function a game set as a
+    /// networking config value (D1052, [`super::net_config`]): the bytes are
+    /// the callback's struct in the Windows layout, passed by address.
+    pub const NET_CALLBACK: u32 = 5;
     /// One past the last kind.
-    pub const KINDS: usize = 4;
+    pub const KINDS: usize = 6;
     /// `SteamInputActionEvent_t`, packed to one byte and so the same on both
     /// sides (D1044): the controller (u64) at 0, the event type (i32) at 8,
     /// the action (u64) at 12, then the action's data at 20. For an analog
@@ -147,6 +154,40 @@ pub mod client_call {
     pub const EVERY: u64 = 0;
     /// A ping response's `gameserveritem_t`: the same on both sides.
     pub const SERVER_ITEM: usize = 372;
+}
+
+/// The config values of `ISteamNetworkingUtils` that hold a function (D1052),
+/// and the constants of `SetConfigValue` and `GetConfigValue`, as Valve's
+/// reference names them; the numbers are the client's (observed).
+pub mod net_config {
+    /// `k_ESteamNetworkingConfig_SocketsInterface`: the scope whose object is
+    /// an `ISteamNetworkingSockets *`.
+    pub const SCOPE_SOCKETS: i32 = 2;
+    /// `k_ESteamNetworkingConfig_Ptr`: the data type of a function's value.
+    pub const TYPE_PTR: i32 = 5;
+    /// `k_ESteamNetworkingGetConfigValue_BadScopeObj`.
+    pub const BAD_SCOPE_OBJ: i32 = -2;
+    /// `k_ESteamNetworkingGetConfigValue_OK` and `_OKInherited`: the value was
+    /// written.
+    pub const OK: i32 = 1;
+    pub const OK_INHERITED: i32 = 2;
+    /// `k_ESteamNetworkingConfig_Callback_CreateConnectionSignaling`: a
+    /// function whose result the client waits for. No queue can give that one.
+    pub const CREATE_SIGNALING: i32 = 206;
+
+    /// The callback (its id, as [`super::callback`] takes it) that the function
+    /// in config value `value` gets, `None` for any other value.
+    pub const fn callback(value: i32) -> Option<i32> {
+        Some(match value {
+            201 => 1221,
+            202 => 1222,
+            203 => 1281,
+            204 => 1251,
+            205 => 1252,
+            207 => 1223,
+            _ => return None,
+        })
+    }
 }
 
 /// The kind of a guest response object a server-browser method takes
@@ -294,6 +335,19 @@ pub enum Conv {
     /// an object. The result is converted by the expected id, by the same
     /// rules.
     ApiCallResult,
+    /// `ISteamNetworkingUtils::SetDebugOutputFunction(eDetailLevel, pfnFunc)`
+    /// (D1052): the client gets a host function that queues each message; the
+    /// guest's runs on the thread that next asks for a callback. One function
+    /// per process: a later call replaces it, NULL clears it.
+    NetDebug,
+    /// `ISteamNetworkingUtils::SetConfigValue(eValue, eScopeType, scopeObj,
+    /// eDataType, pArg)` (D1052): forwarded; a function goes in as a host one
+    /// that queues the callback ([`net_config`]).
+    NetConfigSet,
+    /// `ISteamNetworkingUtils::GetConfigValue(eValue, eScopeType, scopeObj,
+    /// pOutDataType, pResult, cbResult)` (D1052): forwarded; a function comes
+    /// back as the guest's own.
+    NetConfigGet,
 }
 
 /// A method's return kind.
@@ -1283,7 +1337,13 @@ mod tests {
         // u64, i32, u64, then the larger arm: i32, two f32 and a bool.
         assert_eq!(client_call::ACTION_EVENT_SIZE, 8 + 4 + 8 + (4 + 4 + 4 + 1));
         const { assert!(client_call::SERVER_ITEM <= client_call::MAX_DATA) };
-        let kinds = [client_call::WARNING_HOOK, client_call::RESPONSE, client_call::ACTION_EVENT];
+        let kinds = [
+            client_call::WARNING_HOOK,
+            client_call::RESPONSE,
+            client_call::ACTION_EVENT,
+            client_call::NET_DEBUG,
+            client_call::NET_CALLBACK,
+        ];
         assert!(kinds.iter().all(|&k| (k as usize) < client_call::KINDS && client_call::of(k) != client_call::EVERY));
     }
 
@@ -1353,8 +1413,8 @@ mod tests {
         assert_eq!(structs.count(), 5 * 3, "no other struct return");
     }
 
-    /// D1046: the user's answers: that only two methods stay unbridged, the
-    /// arguments that need their own width, which methods reach other people,
+    /// D1046: the user's answers: that only two methods (and since D1052 a
+    /// third) stay unbridged, the arguments that need their own width, which methods reach other people,
     /// and the chat callbacks.
     #[test]
     fn the_interfaces_of_d1046() {
@@ -1362,7 +1422,7 @@ mod tests {
         let named = |v: &str, name: &str| interface(i(v)).unwrap().methods.iter().find(|m| m.name == name).copied();
         for f in INTERFACES {
             for m in f.methods {
-                let waits = matches!(m.name, "IsRunningUnderProton" | "ServerFriends");
+                let waits = matches!(m.name, "IsRunningUnderProton" | "ServerFriends" | "AllocateMessage");
                 assert_eq!(m.conv == Conv::Unbridged, waits, "{} {}", f.version, m.name);
             }
         }
@@ -1477,6 +1537,18 @@ mod tests {
                     "DeleteItem",
                 ],
             ),
+            // D1052: the same in the workshop's older API.
+            (
+                "STEAMREMOTESTORAGE_",
+                &[
+                    "PublishWorkshopFile",
+                    "CommitPublishedFileUpdate",
+                    "DeletePublishedFile",
+                    "UpdateUserPublishedItemVote",
+                    "PublishVideo",
+                    "SetUserPublishedFileAction",
+                ],
+            ),
             ("Steam", &[]),
             ("STEAM", &[]),
         ] {
@@ -1488,6 +1560,7 @@ mod tests {
                 "SteamNetworking0",
                 "STEAMINVENTORY_",
                 "STEAMUGC_",
+                "STEAMREMOTESTORAGE_",
             ];
             for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
@@ -1556,7 +1629,7 @@ mod tests {
         let music = i("STEAMMUSIC_INTERFACE_VERSION001").methods;
         assert_eq!((music[7].name, music[7].args), ("SetVolume", &[Arg::F32][..]));
         let returned = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.ret == Ret::F32);
-        assert!(returned.map(|m| m.name).eq(["GetVolume"]), "the one float return");
+        assert!(returned.map(|m| m.name).eq(["GetVolume", "GetLocalPingLocation"]), "the float returns");
 
         for (id, name, windows, linux) in [
             (2301, "ScreenshotReady_t", 8, 8),
@@ -2021,6 +2094,58 @@ mod tests {
         let c = callback(347).unwrap();
         assert_eq!((c.name, c.windows_size, c.linux_size), ("SetPersonaNameResult_t", 8, 8));
         assert!(c.same_layout());
+    }
+
+    /// D1052: SteamNetworkingUtils004 with every slot but the destructor named,
+    /// its functions converted, and the callbacks that are config values in both
+    /// layouts.
+    #[test]
+    fn the_interfaces_of_d1052() {
+        let utils = interface_index(b"SteamNetworkingUtils004").unwrap();
+        let i = interface(utils).unwrap();
+        assert_eq!((i.slots, i.methods.len()), (26, 25));
+        assert_eq!(method(utils, 25), None, "the destructor");
+        for m in i.methods {
+            assert_eq!(m.linux, m.slot, "{}", m.name);
+            let conv = match m.name {
+                "AllocateMessage" => Conv::Unbridged,
+                "SetDebugOutputFunction" => Conv::NetDebug,
+                "SetConfigValue" => Conv::NetConfigSet,
+                "GetConfigValue" => Conv::NetConfigGet,
+                _ => Conv::Forward,
+            };
+            assert_eq!(m.conv, conv, "{}", m.name);
+            assert!(!social(utils, m.slot), "{}", m.name);
+        }
+        let at = |slot| method(utils, slot).unwrap();
+        assert_eq!((at(2).name, at(2).ret), ("GetLocalPingLocation", Ret::F32));
+        assert_eq!((at(7).name, at(7).args), ("CheckPingDataUpToDate", &[Arg::F32][..]));
+        assert_eq!((at(12).name, at(12).ret), ("GetLocalTimestamp", Ret::U64));
+        assert_eq!((at(18).name, at(18).ret), ("GetConfigValueInfo", Ret::U64));
+        assert_eq!(at(20).args, &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Bool]);
+
+        // Config value, callback, Windows size, Linux size.
+        let rows = [
+            (201, 1221, 712, 704),
+            (202, 1222, 260, 260),
+            (203, 1281, 272, 272),
+            (204, 1251, 136, 136),
+            (205, 1252, 696, 696),
+            (207, 1223, 160, 160),
+        ];
+        for (value, id, windows, linux) in rows {
+            assert_eq!(net_config::callback(value), Some(id));
+            let c = callback(id).unwrap();
+            assert_eq!((c.windows_size, c.linux_size, c.same_layout()), (windows, linux, windows == linux), "{id}");
+            assert!(usize::from(windows.max(linux)) <= client_call::MAX_DATA, "a call carries it");
+        }
+        for value in [0, 24, 200, net_config::CREATE_SIGNALING, 208, -201] {
+            assert_eq!(net_config::callback(value), None, "{value}");
+        }
+        let info = STRUCTS.iter().find(|s| s.name == "SteamNetConnectionInfo_t").unwrap();
+        assert_eq!((info.windows_size, info.same_layout()), (696, true));
+        let offsets = [0, 4, 8, 136, 144, 148, 164, 166, 168, 172, 176, 180, 184, 312, 440];
+        assert!(info.fields.iter().map(|f| f.windows).eq(offsets));
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

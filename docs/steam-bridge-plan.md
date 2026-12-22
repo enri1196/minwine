@@ -278,7 +278,7 @@ evidence".
 | SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | 48: gowr / deadlock flat (47) +d; ls 48 (corrected by S0) | S14 |
 | SteamNetworkingSockets013 | S v165 | 48: hogwarts flat (47) +d; ls 48 (corrected by S0) | S14 |
 | SteamNetworkingMessages002 | S all modern | 6: flat; ls 6 (corrected by S0) | S14 |
-| SteamNetworkingUtils004 | S all modern | hogwarts flat 0–24 (slot 7 and 14 resolved twice, 16 is `SetConfigValue` reached by inline wrappers); ls 26: 25 +d (corrected by S0) | S13 |
+| SteamNetworkingUtils004 | S all modern | hogwarts flat 0–24 (slot 7 and 14 resolved twice, 16 is `SetConfigValue` reached by inline wrappers); ls 26: 25 +d (corrected by S0) | S13 (D1052) |
 | SteamNetworkingFakeUDPPort001 (no version string in the API: returned by `CreateFakeUDPPort`) | S all modern but GoW 2018 (corrected by S0) | 4: flat; ls 4 (corrected by S0) | S14 |
 | SteamParties002 | S all modern | 12: flat; ls 12 (corrected by S0) | S17 |
 | STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | 7 gow2018 / 8 gowr / 15 deadlock / 20 hogwarts; ls the same (corrected by S0) | S17 |
@@ -701,8 +701,10 @@ threading, tests. All host code stays in `crates/steam`, `crates/steam-sys`,
     signaling (K), FakeIP result) through `SetConfigValue`,
     `SetConfigValueStruct` and the option arrays of `ConnectByIPAddress`,
     `CreateListenSocketIP`, `ConnectP2P`, `CreateListenSocketP2P`. The engine
-    swaps the guest pointer for a host trampoline per kind and keeps the guest
-    pointer per scope (global, interface, listen socket, connection).
+    swaps the guest pointer for a host trampoline. **As built (D1052):** one
+    trampoline per pair of a config value and a guest function, not a table per
+    scope: the client works out the scope itself and calls the function that
+    applies. The sockets interface as the scope is not forwarded.
 - **Pump methods:** conversion flag `pump` on `ISteamInput::RunFrame`
   (Input 3), `ISteamNetworkingSockets::RunCallbacks`, and
   `ISteamUtils::RunFrame`: the guest thunk runs `run_client_calls()` after the
@@ -831,7 +833,7 @@ remembered here [inf]; the slice re-derives it from the page.
 | S10 | 2101 HTTPRequestCompleted_t ✱, 2102 HTTPRequestHeadersReceived_t ✱, 2103 HTTPRequestDataReceived_t ✱ |
 | S11 | 3401 SteamUGCQueryCompleted_t ✱, 3402 SteamUGCRequestUGCDetailsResult_t ✱ (holds SteamUGCDetails_t), 3403 CreateItemResult_t ✱, 3404 SubmitItemUpdateResult_t ✱, 3405 ItemInstalled_t ✱, 3406 DownloadItemResult_t ✱, 3407–3418 and 3420 (favourites, votes, playtime, dependencies, delete, EULA; neither client knows 3419, D1049) |
 | S12 | 4700 SteamInventoryResultReady_t, 4701 SteamInventoryFullUpdate_t, 4702 SteamInventoryDefinitionUpdate_t, 4703 SteamInventoryEligiblePromoItemDefIDs_t, 4704 SteamInventoryStartPurchaseResult_t ✱, 4705 SteamInventoryRequestPricesResult_t |
-| S13–S14 | 1221 SteamNetConnectionStatusChangedCallback_t ✱ (SteamNetConnectionInfo_t holds an int64 after a 4-byte handle), 1222 SteamNetAuthenticationStatus_t, 1223 SteamNetworkingFakeIPResult_t, 1251 SteamNetworkingMessagesSessionRequest_t, 1252 SteamNetworkingMessagesSessionFailed_t ✱, 1281 SteamRelayNetworkStatus_t |
+| S13–S14 | 1221 SteamNetConnectionStatusChangedCallback_t ✱ (SteamNetConnectionInfo_t holds an int64 after a 4-byte handle), 1222 SteamNetAuthenticationStatus_t, 1223 SteamNetworkingFakeIPResult_t, 1251 SteamNetworkingMessagesSessionRequest_t, 1252 SteamNetworkingMessagesSessionFailed_t (the same on both sides, D1052), 1281 SteamRelayNetworkStatus_t |
 | S15 | 115 GSPolicyResponse_t, 201 GSClientApprove_t, 202 GSClientDeny_t, 203 GSClientKick_t, 206 GSClientAchievementStatus_t ✱, 207 GSGameplayStats_t, 208 GSClientGroupStatus_t, 209 GSReputation_t ✱, 210 AssociateWithClanResult_t, 211 ComputeNewPlayerCompatibilityResult_t, 1800 GSStatsReceived_t, 1801 GSStatsStored_t (101–103 and 143 shared with S2) |
 | S16 | 4501–4524 HTML_* (most hold `const char *` into the client: ✱ when a pointer follows a 4-byte browser handle; HTML_NeedsPaint_t's pixel pointer is read in place until the next callback) |
 | S17 | Parties 5301–5306 (JoinPartyCallback_t ✱, CreateBeaconCallback_t ✱, ReservationNotificationCallback_t, …), RemotePlay 5701–5703, GameSearch 5201–5213 (only if Q16 says yes) |
@@ -1171,9 +1173,15 @@ would destroy objects the bridge holds). The probe makes none of these calls.
   SetDebugOutputFunction (C7 `net-debug`), IPAddr/Identity helpers (F, after
   S0's sizes).
 - `InitRelayNetworkAccess`: Q10.
-- C6 machinery (`object:`, `destroys-this`, guest pool free).
-- Callbacks 1221, 1222, 1223, 1281 (C4 structs).
-- Verify: probe `netutils.relay-status: windows-layout` (local read).
+- C6 machinery (`object:`, `destroys-this`, guest pool free): moved to S14,
+  its first user (D1052).
+- Callbacks 1221, 1222, 1223, 1281 (C4 structs), and 1251 and 1252, which are
+  config values too.
+- Done (D1052): AllocateMessage is `unbridged why=needs-c8`. SetConfigValueStruct
+  and InitRelayNetworkAccess are no slots of their own, but inline wrappers
+  over 16 and 7. S14 marks `RunCallbacks` with `pump=net-callbacks` and walks
+  the option arrays with `Engine::net_function`.
+- Verify: probe `netutils.*` (local reads).
 
 ### S14. ISteamNetworkingSockets 011/012/013, Messages002, FakeUDPPort001 (C8) — D1053
 

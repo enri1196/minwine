@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1052
 - **Superseded by:** —
 
 The Steam bridge forwards every call that a game can make, as Steam on Windows does.

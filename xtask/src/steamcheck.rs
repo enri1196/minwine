@@ -71,7 +71,7 @@ const EXPECTED: [&str; 24] = [
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 43] = [
+const BRIDGE_CHECKS: [&str; 49] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -145,6 +145,16 @@ const BRIDGE_CHECKS: [&str; 43] = [
     "inventory.all-items: same-in-both-versions|none-owned",
     "inventory.definitions: same-in-both-versions|none-loaded",
     "inventory.prices: same-in-both-versions|access-denied",
+    // D1052: ISteamNetworkingUtils' own arithmetic and this process's networking
+    // options: one number is set and put back, functions are set, read and
+    // cleared, none runs. No relay is contacted and no ping measured, which the
+    // last line shows.
+    "netutils.timestamp: moves-forward",
+    "netutils.addresses: round-trip",
+    "netutils.identities: round-trip",
+    "netutils.config: read-and-put-back",
+    "netutils.functions: the-programs-own",
+    "netutils.relay-status: not-started",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

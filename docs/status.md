@@ -1216,6 +1216,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the beta branch, mark the installed files corrupt and rename the user, as on
   Windows. What stays out is deprecated by Valve or would break the bridge itself
   (M11, D1051).
+- The Steam bridge carries ISteamNetworkingUtils 004: ping locations, relay status,
+  timestamps, addresses and identities as text, and the networking options with a
+  game's own callback functions and debug output (M11, D1052).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

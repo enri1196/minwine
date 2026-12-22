@@ -1244,6 +1244,57 @@ That the files are opened by the job behind `SubmitItemUpdate` is inferred.
 `bool` at 0, a `bool` at 1 and an `EResult` at 4. The result is 16 after a timeout.
 With a result of 1 (OK) both `bool`s are set. For some failures only the second is.
 
+### ISteamNetworkingUtils (slice S13, D1052)
+
+Read on 2026-12-22 in the code of the Linux `steamclient.so` (`e02b6ee230fa34ac`), and
+in Proton 11.0's `lsteamclient.so` for behaviour only.
+
+**Slots.** The client's `SteamNetworkingUtils004` has 25 methods, at the slots of the flat
+tables here. Several flat names share a slot: 7 is `CheckPingDataUpToDate` and
+`InitRelayNetworkAccess`, 14 `GetIPv4FakeIPType` and `IsFakeIPv4`, and 16
+`SetConfigValue` with its thirteen shortcuts and `SetConfigValueStruct`.
+
+**SetConfigValue.**
+
+- The data type must be the value's own. A function is type 5, and the 8 bytes at the
+  data's address are stored.
+- The global values lie in the library's own static memory, so they are the process's.
+- Scope 3 and 4 use the low 32 bits of the object as the handle.
+- Scope 2 adds an offset of 0x118 and more to the object. The interface that
+  `GetISteamGenericInterface` gives is an adapter of two words, a vtable and a pointer to
+  that inner object. The adapter of `SteamNetworkingUtils004` passes the address on as it
+  is.
+
+**GetConfigValue** writes the data type, then the value. A function takes 8 bytes. The
+answer is 1 for a value set at the scope and 2 for an inherited one.
+
+**GetRelayNetworkStatus** takes a lock and copies 272 bytes of static memory. It starts
+nothing. Its answer is the `int32` at 12.
+
+**The networking callbacks.** The code that raises one finds the function that applies,
+then adds an entry of 720 bytes to a list of the sockets interface: the callback id at 0,
+the function at 8, the struct at 16. No function means no entry. `RunCallbacks` takes the
+list and calls each function on the thread that called it. It knows six ids:
+
+| config value | id | bytes |
+|---:|---:|---:|
+| 201 | 1221 | 704 |
+| 202 | 1222 | 260 |
+| 203 | 1281 | 272 |
+| 204 | 1251 | 136 |
+| 205 | 1252 | 696 |
+| 207 | 1223 | 160 |
+
+Value 206 is a function whose result the client uses at once. By Valve's member list 1221
+is 712 bytes on Windows (inferred: no Windows client was read for it). The others are the
+same on both sides, 1252 too.
+
+**`lsteamclient`** keeps one guest function for each kind, the last one set, and gives
+`GetConfigValue`'s result as it is.
+
+**The live client** (app 480): the status is 272 zero bytes with the answer 0, before and
+after two seconds of callbacks, while the other `netutils.*` checks had run.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

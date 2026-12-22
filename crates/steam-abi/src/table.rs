@@ -2177,6 +2177,33 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 36, linux: 36, name: "SubmitUpdateProperties", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
         Method { slot: 37, linux: 37, name: "InspectItem", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
     ] },
+    Interface { version: "SteamNetworkingUtils004", slots: 26, methods: &[
+        Method { slot: 0, linux: 0, name: "AllocateMessage", conv: Conv::Unbridged, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 1, linux: 1, name: "GetRelayNetworkStatus", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 2, linux: 2, name: "GetLocalPingLocation", conv: Conv::Forward, ret: Ret::F32, args: &[Arg::Ptr] },
+        Method { slot: 3, linux: 3, name: "EstimatePingTimeBetweenTwoLocations", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr] },
+        Method { slot: 4, linux: 4, name: "EstimatePingTimeFromLocalHost", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 5, linux: 5, name: "ConvertPingLocationToString", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 6, linux: 6, name: "ParsePingLocationString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Str, Arg::Ptr] },
+        Method { slot: 7, linux: 7, name: "CheckPingDataUpToDate", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::F32] },
+        Method { slot: 8, linux: 8, name: "GetPingToDataCenter", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr] },
+        Method { slot: 9, linux: 9, name: "GetDirectPingToPOP", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 10, linux: 10, name: "GetPOPCount", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 11, linux: 11, name: "GetPOPList", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 12, linux: 12, name: "GetLocalTimestamp", conv: Conv::Forward, ret: Ret::U64, args: &[] },
+        Method { slot: 13, linux: 13, name: "SetDebugOutputFunction", conv: Conv::NetDebug, ret: Ret::Void, args: &[Arg::Int, Arg::FnPtr] },
+        Method { slot: 14, linux: 14, name: "GetIPv4FakeIPType", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 15, linux: 15, name: "GetRealIdentityForFakeIP", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr] },
+        Method { slot: 16, linux: 16, name: "SetConfigValue", conv: Conv::NetConfigSet, ret: Ret::Bool, args: &[Arg::Int, Arg::Int, Arg::Int, Arg::Int, Arg::Ptr] },
+        Method { slot: 17, linux: 17, name: "GetConfigValue", conv: Conv::NetConfigGet, ret: Ret::I32, args: &[Arg::Int, Arg::Int, Arg::Int, Arg::Ptr, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 18, linux: 18, name: "GetConfigValueInfo", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 19, linux: 19, name: "IterateGenericEditableConfigValues", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Bool] },
+        Method { slot: 20, linux: 20, name: "SteamNetworkingIPAddr_ToString", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr, Arg::Ptr, Arg::Int, Arg::Bool] },
+        Method { slot: 21, linux: 21, name: "SteamNetworkingIPAddr_ParseString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
+        Method { slot: 22, linux: 22, name: "SteamNetworkingIPAddr_GetFakeIPType", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
+        Method { slot: 23, linux: 23, name: "SteamNetworkingIdentity_ToString", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
+        Method { slot: 24, linux: 24, name: "SteamNetworkingIdentity_ParseString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
+    ] },
 ];
 
 pub static SOCIAL: &[(u16, u16)] = &[
@@ -2206,6 +2233,12 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (14, 65), // SteamFriends017::ReplyToFriendMessage
     (14, 73), // SteamFriends017::ActivateGameOverlayRemotePlayTogetherInviteDialog
     (14, 75), // SteamFriends017::ActivateGameOverlayInviteDialogConnectString
+    (17, 30), // STEAMREMOTESTORAGE_INTERFACE_VERSION016::PublishWorkshopFile
+    (17, 38), // STEAMREMOTESTORAGE_INTERFACE_VERSION016::CommitPublishedFileUpdate
+    (17, 40), // STEAMREMOTESTORAGE_INTERFACE_VERSION016::DeletePublishedFile
+    (17, 47), // STEAMREMOTESTORAGE_INTERFACE_VERSION016::UpdateUserPublishedItemVote
+    (17, 50), // STEAMREMOTESTORAGE_INTERFACE_VERSION016::PublishVideo
+    (17, 51), // STEAMREMOTESTORAGE_INTERFACE_VERSION016::SetUserPublishedFileAction
     (18, 13), // SteamMatchMaking009::CreateLobby
     (18, 14), // SteamMatchMaking009::JoinLobby
     (18, 15), // SteamMatchMaking009::LeaveLobby
@@ -2243,6 +2276,12 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (24, 22), // STEAMUSERSTATS_INTERFACE_VERSION011::FindOrCreateLeaderboard
     (24, 31), // STEAMUSERSTATS_INTERFACE_VERSION011::UploadLeaderboardScore
     (24, 32), // STEAMUSERSTATS_INTERFACE_VERSION011::AttachLeaderboardUGC
+    (25, 30), // STEAMREMOTESTORAGE_INTERFACE_VERSION014::PublishWorkshopFile
+    (25, 38), // STEAMREMOTESTORAGE_INTERFACE_VERSION014::CommitPublishedFileUpdate
+    (25, 40), // STEAMREMOTESTORAGE_INTERFACE_VERSION014::DeletePublishedFile
+    (25, 47), // STEAMREMOTESTORAGE_INTERFACE_VERSION014::UpdateUserPublishedItemVote
+    (25, 50), // STEAMREMOTESTORAGE_INTERFACE_VERSION014::PublishVideo
+    (25, 51), // STEAMREMOTESTORAGE_INTERFACE_VERSION014::SetUserPublishedFileAction
     (26, 0), // SteamNetworking005::SendP2PPacket
     (26, 3), // SteamNetworking005::AcceptP2PSessionWithUser
     (26, 9), // SteamNetworking005::CreateP2PConnectionSocket
@@ -2382,6 +2421,32 @@ pub static STRUCTS: &[Layout] = &[
         Field { windows: 9764, linux: 9756, size: 4, role: Role::Plain },
         Field { windows: 9768, linux: 9760, size: 4, role: Role::Plain },
         Field { windows: 9776, linux: 9764, size: 8, role: Role::Plain },
+    ] },
+    Layout { name: "SteamNetworkingIdentity", windows_size: 136, linux_size: 136, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 128, role: Role::Plain },
+    ] },
+    Layout { name: "SteamNetworkingIPAddr", windows_size: 18, linux_size: 18, fields: &[
+        Field { windows: 0, linux: 0, size: 16, role: Role::Plain },
+        Field { windows: 16, linux: 16, size: 2, role: Role::Plain },
+    ] },
+    Layout { name: "SteamNetConnectionInfo_t", windows_size: 696, linux_size: 696, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 128, role: Role::Plain },
+        Field { windows: 136, linux: 136, size: 8, role: Role::Plain },
+        Field { windows: 144, linux: 144, size: 4, role: Role::Plain },
+        Field { windows: 148, linux: 148, size: 16, role: Role::Plain },
+        Field { windows: 164, linux: 164, size: 2, role: Role::Plain },
+        Field { windows: 166, linux: 166, size: 2, role: Role::Plain },
+        Field { windows: 168, linux: 168, size: 4, role: Role::Plain },
+        Field { windows: 172, linux: 172, size: 4, role: Role::Plain },
+        Field { windows: 176, linux: 176, size: 4, role: Role::Plain },
+        Field { windows: 180, linux: 180, size: 4, role: Role::Plain },
+        Field { windows: 184, linux: 184, size: 128, role: Role::Plain },
+        Field { windows: 312, linux: 312, size: 128, role: Role::Plain },
+        Field { windows: 440, linux: 440, size: 256, role: Role::Plain },
     ] },
 ];
 
@@ -2710,6 +2775,62 @@ pub static CALLBACKS: &[Callback] = &[
     Callback { id: 1203, layout: Layout { name: "P2PSessionConnectFail_t", windows_size: 9, linux_size: 9, fields: &[
         Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
         Field { windows: 8, linux: 8, size: 1, role: Role::Plain },
+    ] } },
+    Callback { id: 1221, layout: Layout { name: "SteamNetConnectionStatusChangedCallback_t", windows_size: 712, linux_size: 704, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 12, linux: 8, size: 4, role: Role::Plain },
+        Field { windows: 16, linux: 12, size: 128, role: Role::Plain },
+        Field { windows: 144, linux: 140, size: 8, role: Role::Plain },
+        Field { windows: 152, linux: 148, size: 4, role: Role::Plain },
+        Field { windows: 156, linux: 152, size: 16, role: Role::Plain },
+        Field { windows: 172, linux: 168, size: 2, role: Role::Plain },
+        Field { windows: 174, linux: 170, size: 2, role: Role::Plain },
+        Field { windows: 176, linux: 172, size: 4, role: Role::Plain },
+        Field { windows: 180, linux: 176, size: 4, role: Role::Plain },
+        Field { windows: 184, linux: 180, size: 4, role: Role::Plain },
+        Field { windows: 188, linux: 184, size: 4, role: Role::Plain },
+        Field { windows: 192, linux: 188, size: 128, role: Role::Plain },
+        Field { windows: 320, linux: 316, size: 128, role: Role::Plain },
+        Field { windows: 448, linux: 444, size: 256, role: Role::Plain },
+        Field { windows: 704, linux: 700, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 1222, layout: Layout { name: "SteamNetAuthenticationStatus_t", windows_size: 260, linux_size: 260, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 256, role: Role::Plain },
+    ] } },
+    Callback { id: 1223, layout: Layout { name: "SteamNetworkingFakeIPResult_t", windows_size: 160, linux_size: 160, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 128, role: Role::Plain },
+        Field { windows: 140, linux: 140, size: 20, role: Role::Plain },
+    ] } },
+    Callback { id: 1251, layout: Layout { name: "SteamNetworkingMessagesSessionRequest_t", windows_size: 136, linux_size: 136, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 128, role: Role::Plain },
+    ] } },
+    Callback { id: 1252, layout: Layout { name: "SteamNetworkingMessagesSessionFailed_t", windows_size: 696, linux_size: 696, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 128, role: Role::Plain },
+        Field { windows: 136, linux: 136, size: 8, role: Role::Plain },
+        Field { windows: 144, linux: 144, size: 4, role: Role::Plain },
+        Field { windows: 148, linux: 148, size: 16, role: Role::Plain },
+        Field { windows: 164, linux: 164, size: 2, role: Role::Plain },
+        Field { windows: 166, linux: 166, size: 2, role: Role::Plain },
+        Field { windows: 168, linux: 168, size: 4, role: Role::Plain },
+        Field { windows: 172, linux: 172, size: 4, role: Role::Plain },
+        Field { windows: 176, linux: 176, size: 4, role: Role::Plain },
+        Field { windows: 180, linux: 180, size: 4, role: Role::Plain },
+        Field { windows: 184, linux: 184, size: 128, role: Role::Plain },
+        Field { windows: 312, linux: 312, size: 128, role: Role::Plain },
+        Field { windows: 440, linux: 440, size: 256, role: Role::Plain },
+    ] } },
+    Callback { id: 1281, layout: Layout { name: "SteamRelayNetworkStatus_t", windows_size: 272, linux_size: 272, fields: &[
+        Field { windows: 0, linux: 0, size: 16, role: Role::Plain },
+        Field { windows: 16, linux: 16, size: 256, role: Role::Plain },
     ] } },
     Callback { id: 1307, layout: Layout { name: "RemoteStorageFileShareResult_t", windows_size: 280, linux_size: 272, fields: &[
         Field { windows: 0, linux: 0, size: 4, role: Role::Plain },

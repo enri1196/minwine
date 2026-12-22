@@ -20,7 +20,7 @@
 #     the vtable of one interface version, slots 0 to <slots> - 1. A slot
 #     not listed is anonymous: its thunk logs "not bridged" and returns 0.
 # <slot> <Name> <conversion> <return> [<argument> ...] [linux=<slot>]
-#        [pump[=action-event]] [social] [why=<tag>]
+#        [pump[=action-event|=net-callbacks]] [social] [why=<tag>]
 #     conversion:
 #       forward         call the Linux object's method with the arguments
 #       refuse          logged once, not forwarded, returns 0
@@ -48,6 +48,20 @@
 #                       failed), always bool int ptr int int ptr: the result
 #                       is written in the Windows layout of the expected id,
 #                       as Steam_GetAPICallResult's is (D1041)
+#       net-debug       SetDebugOutputFunction(level, fnptr) (D1052), always
+#                       void int fnptr: as warning-hook, one function for the
+#                       process
+#       net-config-set  SetConfigValue(value, scope, scope object, data type,
+#                       address) (D1052), always bool int int int int ptr: a
+#                       function in the data goes to the client as a host one
+#                       that queues the callback, its struct in the Windows
+#                       layout; the guest's runs where a pump asks for it
+#       net-config-get  GetConfigValue(value, scope, scope object, data type,
+#                       address, size) (D1052), always i32 int int int ptr
+#                       ptr ptr: a function comes back as the guest's own.
+#                       Neither forwards a sockets interface as the scope
+#                       object: the client would take the address for that
+#                       of an object of its own
 #     return: void bool u8 u16 i16 i32 u32 u64 f32
 #       bool u8 u16 i16  the callee sets only al or ax: the host clears or
 #                       sign-extends the rest (D1040)
@@ -113,7 +127,8 @@
 #     pump: after the method the guest thunk runs the calls the client queued
 #       for the game's functions and objects, on the calling thread (D1044),
 #       as Steam_BGetCallback does; pump=action-event runs only the action
-#       events. For a forwarded void method without paths, where Windows'
+#       events, pump=net-callbacks only the networking callbacks and debug
+#       messages (D1052). For a forwarded void method without paths, where Windows'
 #       client calls the game.
 #     social: the call reaches other people (an invite, a message, a chat
 #       room, rich presence, a lobby, a leaderboard, a packet, a workshop item,
@@ -229,6 +244,14 @@ struct LeaderboardEntry_t m_steamIDUser:steamid m_nGlobalRank:i32 m_nScore:i32 m
 # 020 and 021. The eight bytes added at the end are not on the page.
 struct SteamUGCDetailsV016_t m_nPublishedFileId:u64 m_eResult:enum m_eFileType:enum m_nCreatorAppID:u32 m_nConsumerAppID:u32 m_rgchTitle:u8*129 m_rgchDescription:u8*8000 m_ulSteamIDOwner:u64 m_rtimeCreated:u32 m_rtimeUpdated:u32 m_rtimeAddedToUserList:u32 m_eVisibility:enum m_bBanned:bool m_bAcceptedForUse:bool m_bTagsTruncated:bool m_rgchTags:u8*1025 m_hFile:u64 m_hPreviewFile:u64 m_pchFileName:u8*260 m_nFileSize:i32 m_nPreviewFileSize:i32 m_rgchURL:u8*256 m_unVotesUp:u32 m_unVotesDown:u32 m_flScore:f32 m_unNumChildren:u32
 struct SteamUGCDetails_t m_nPublishedFileId:u64 m_eResult:enum m_eFileType:enum m_nCreatorAppID:u32 m_nConsumerAppID:u32 m_rgchTitle:u8*129 m_rgchDescription:u8*8000 m_ulSteamIDOwner:u64 m_rtimeCreated:u32 m_rtimeUpdated:u32 m_rtimeAddedToUserList:u32 m_eVisibility:enum m_bBanned:bool m_bAcceptedForUse:bool m_bTagsTruncated:bool m_rgchTags:u8*1025 m_hFile:u64 m_hPreviewFile:u64 m_pchFileName:u8*260 m_nFileSize:i32 m_nPreviewFileSize:i32 m_rgchURL:u8*256 m_unVotesUp:u32 m_unVotesDown:u32 m_flScore:f32 m_unNumChildren:u32 undocumented:u64
+# The networking structs (D1052) as members of the callbacks below; as arguments
+# they are the same on both sides and their lines say ptr. The members are the
+# reference page's of steamnetworkingtypes, the sizes both clients' code's:
+# 136, 18 and 696 bytes. An identity's name or address lies in `data`, a
+# connection's reserved words behind its two texts.
+struct SteamNetworkingIdentity m_eType:enum m_cbSize:i32 data:u8*128
+struct SteamNetworkingIPAddr m_ipv6:u8*16 m_port:u16
+struct SteamNetConnectionInfo_t m_identityRemote:SteamNetworkingIdentity m_nUserData:i64 m_hListenSocket:u32 m_addrRemote:SteamNetworkingIPAddr m__pad1:u16 m_idPOPRemote:u32 m_idPOPRelay:u32 m_eState:enum m_eEndReason:i32 m_szEndDebug:u8*128 m_szConnectionDescription:u8*128 reserved:u32*64
 
 # ------------------------------------------------------------ interfaces
 # The object steam_api64.dll keeps for its legacy SteamClient() accessor
@@ -1006,6 +1029,17 @@ callback 1112 GlobalStatsReceived_t m_nGameID:u64 m_eResult:enum
 callback 1201 SocketStatusCallback_t m_hSocket:u32 m_hListenSocket:u32 m_steamIDRemote:steamid m_eSNetSocketState:i32
 callback 1202 P2PSessionRequest_t m_steamIDRemote:steamid
 callback 1203 P2PSessionConnectFail_t m_steamIDRemote:steamid m_eP2PSessionError:u8
+# The networking callbacks a game also sets as config values (D1052). The ids and
+# the sizes are what the Linux client's code queues for each of them; only 1221
+# differs on Windows. The page gives no members past the name, the result and
+# the address of a fake IP, and none for the relay network's status: those bytes
+# are the same on both sides.
+callback 1221 SteamNetConnectionStatusChangedCallback_t m_hConn:u32 m_info:SteamNetConnectionInfo_t m_eOldState:enum
+callback 1222 SteamNetAuthenticationStatus_t m_eAvail:enum m_debugMsg:u8*256
+callback 1223 SteamNetworkingFakeIPResult_t m_eResult:enum m_identity:SteamNetworkingIdentity undocumented:u8*20
+callback 1251 SteamNetworkingMessagesSessionRequest_t m_identityRemote:SteamNetworkingIdentity
+callback 1252 SteamNetworkingMessagesSessionFailed_t m_info:SteamNetConnectionInfo_t
+callback 1281 SteamRelayNetworkStatus_t words:i32*4 text:u8*256
 # ISteamRemoteStorage's callbacks and call results (D915), the remote
 # storage base 1300; the same sources and caveat. The array lengths are
 # the API reference's constants: a file name 260 (k_cchFilenameMax), 50
@@ -1366,7 +1400,7 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION016 59
 27 UGCRead                               forward   i32 int ptr int int int
 28 GetCachedUGCCount                     forward   i32
 29 GetCachedUGCHandle                    forward   u64 int
-30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int
+30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int social
 31 CreatePublishedFileUpdateRequest      forward   u64 int
 32 UpdatePublishedFileFile               forward   bool int str
 33 UpdatePublishedFilePreviewFile        forward   bool int str
@@ -1374,20 +1408,20 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION016 59
 35 UpdatePublishedFileDescription        forward   bool int str
 36 UpdatePublishedFileVisibility         forward   bool int int
 37 UpdatePublishedFileTags               forward   bool int ptr
-38 CommitPublishedFileUpdate             forward   u64 int
+38 CommitPublishedFileUpdate             forward   u64 int social
 39 GetPublishedFileDetails               forward   u64 int int
-40 DeletePublishedFile                   forward   u64 int
+40 DeletePublishedFile                   forward   u64 int social
 41 EnumerateUserPublishedFiles           forward   u64 int
 42 SubscribePublishedFile                forward   u64 int
 43 EnumerateUserSubscribedFiles          forward   u64 int
 44 UnsubscribePublishedFile              forward   u64 int
 45 UpdatePublishedFileSetChangeDescription forward bool int str
 46 GetPublishedItemVoteDetails           forward   u64 int
-47 UpdateUserPublishedItemVote           forward   u64 int bool
+47 UpdateUserPublishedItemVote           forward   u64 int bool social
 48 GetUserPublishedItemVoteDetails       forward   u64 int
 49 EnumerateUserSharedWorkshopFiles      forward   u64 int int ptr ptr
-50 PublishVideo                          forward   u64 int str str str int str str int ptr
-51 SetUserPublishedFileAction            forward   u64 int int
+50 PublishVideo                          forward   u64 int str str str int str str int ptr social
+51 SetUserPublishedFileAction            forward   u64 int int social
 52 EnumeratePublishedFilesByUserAction   forward   u64 int int
 53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
 54 UGCDownloadToLocation                 forward   u64 int path-in int
@@ -1745,7 +1779,7 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION014 55
 27 UGCRead                               forward   i32 int ptr int int int
 28 GetCachedUGCCount                     forward   i32
 29 GetCachedUGCHandle                    forward   u64 int
-30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int
+30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int social
 31 CreatePublishedFileUpdateRequest      forward   u64 int
 32 UpdatePublishedFileFile               forward   bool int str
 33 UpdatePublishedFilePreviewFile        forward   bool int str
@@ -1753,20 +1787,20 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION014 55
 35 UpdatePublishedFileDescription        forward   bool int str
 36 UpdatePublishedFileVisibility         forward   bool int int
 37 UpdatePublishedFileTags               forward   bool int ptr
-38 CommitPublishedFileUpdate             forward   u64 int
+38 CommitPublishedFileUpdate             forward   u64 int social
 39 GetPublishedFileDetails               forward   u64 int int
-40 DeletePublishedFile                   forward   u64 int
+40 DeletePublishedFile                   forward   u64 int social
 41 EnumerateUserPublishedFiles           forward   u64 int
 42 SubscribePublishedFile                forward   u64 int
 43 EnumerateUserSubscribedFiles          forward   u64 int
 44 UnsubscribePublishedFile              forward   u64 int
 45 UpdatePublishedFileSetChangeDescription forward bool int str
 46 GetPublishedItemVoteDetails           forward   u64 int
-47 UpdateUserPublishedItemVote           forward   u64 int bool
+47 UpdateUserPublishedItemVote           forward   u64 int bool social
 48 GetUserPublishedItemVoteDetails       forward   u64 int
 49 EnumerateUserSharedWorkshopFiles      forward   u64 int int ptr ptr
-50 PublishVideo                          forward   u64 int str str str int str str int ptr
-51 SetUserPublishedFileAction            forward   u64 int int
+50 PublishVideo                          forward   u64 int str str str int str str int ptr social
+51 SetUserPublishedFileAction            forward   u64 int int social
 52 EnumeratePublishedFilesByUserAction   forward   u64 int int
 53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
 54 UGCDownloadToLocation                 forward   u64 int path-in int
@@ -3029,3 +3063,36 @@ interface STEAMINVENTORY_INTERFACE_V003 38
 35 SetPropertyString                     forward   bool int int str str linux=32
 36 SubmitUpdateProperties                forward   bool int ptr
 37 InspectItem                           forward   bool ptr str
+
+# D1052: ISteamNetworkingUtils, what every steam_api64.dll here since GoW 2018's asks
+# GetISteamGenericInterface for, with user 0. Slot 25 is the destructor. The flat
+# exports have more names than there are slots: InitRelayNetworkAccess is
+# CheckPingDataUpToDate with an endless age, IsFakeIPv4 is GetIPv4FakeIPType, and
+# SetConfigValueStruct, SetGlobal... and SetConnection... are SetConfigValue.
+# A message's memory and its release function are the client's (C8, slice S14).
+interface SteamNetworkingUtils004 26
+0  AllocateMessage                       unbridged u64 int why=needs-c8
+1  GetRelayNetworkStatus                 forward   i32 ptr
+2  GetLocalPingLocation                  forward   f32 ptr
+3  EstimatePingTimeBetweenTwoLocations   forward   i32 ptr ptr
+4  EstimatePingTimeFromLocalHost         forward   i32 ptr
+5  ConvertPingLocationToString           forward   void ptr ptr int
+6  ParsePingLocationString               forward   bool str ptr
+7  CheckPingDataUpToDate                 forward   bool f32
+8  GetPingToDataCenter                   forward   i32 int ptr
+9  GetDirectPingToPOP                    forward   i32 int
+10 GetPOPCount                           forward   i32
+11 GetPOPList                            forward   i32 ptr int
+12 GetLocalTimestamp                     forward   u64
+13 SetDebugOutputFunction                net-debug void int fnptr
+14 GetIPv4FakeIPType                     forward   i32 int
+15 GetRealIdentityForFakeIP              forward   i32 ptr ptr
+16 SetConfigValue                        net-config-set bool int int int int ptr
+17 GetConfigValue                        net-config-get i32 int int int ptr ptr ptr
+18 GetConfigValueInfo                    forward   u64 int ptr ptr
+19 IterateGenericEditableConfigValues    forward   i32 int bool
+20 SteamNetworkingIPAddr_ToString        forward   void ptr ptr int bool
+21 SteamNetworkingIPAddr_ParseString     forward   bool ptr str
+22 SteamNetworkingIPAddr_GetFakeIPType   forward   i32 ptr
+23 SteamNetworkingIdentity_ToString      forward   void ptr ptr int
+24 SteamNetworkingIdentity_ParseString   forward   bool ptr str

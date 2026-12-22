@@ -217,6 +217,9 @@ fn conv(word: &str) -> Option<&'static str> {
         "cancel-query" => "CancelQuery",
         "local-file-change" => "LocalFileChange",
         "api-call-result" => "ApiCallResult",
+        "net-debug" => "NetDebug",
+        "net-config-set" => "NetConfigSet",
+        "net-config-get" => "NetConfigGet",
         _ => return None,
     })
 }
@@ -266,11 +269,14 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
     })
 }
 
-/// The calls a `pump` word asks for (D1044): every kind, or those of one.
+/// The calls a `pump` word asks for (D1044): every kind, or those of one call.
 fn pump(word: &str) -> Option<&'static str> {
     match word {
         "pump" => Some("client_call::EVERY"),
         "pump=action-event" => Some("client_call::of(client_call::ACTION_EVENT)"),
+        "pump=net-callbacks" => {
+            Some("client_call::of(client_call::NET_CALLBACK) | client_call::of(client_call::NET_DEBUG)")
+        }
         _ => None,
     }
 }
@@ -400,7 +406,7 @@ fn parse(text: &str) -> Result<Desc> {
                             return Err(bad("two why= tags"));
                         }
                     } else if w.starts_with("pump") {
-                        let kinds = pump(w).ok_or_else(|| bad("pump, or pump=action-event"))?;
+                        let kinds = pump(w).ok_or_else(|| bad("pump, pump=action-event or pump=net-callbacks"))?;
                         if pumped.replace(kinds).is_some() {
                             return Err(bad("one pump flag"));
                         }
@@ -426,7 +432,10 @@ fn parse(text: &str) -> Result<Desc> {
                 {
                     return Err(bad("an interface return names a str argument"));
                 }
-                let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook" | "ActionEvent");
+                let fn_ok = matches!(
+                    conv,
+                    "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook" | "ActionEvent" | "NetDebug"
+                );
                 if args.iter().any(|a| a == "FnPtr") && !fn_ok {
                     return Err(bad("a guest function pointer is never forwarded"));
                 }
@@ -435,6 +444,22 @@ fn parse(text: &str) -> Result<Desc> {
                 }
                 if conv == "ActionEvent" && (args != ["FnPtr"] || ret != "Void") {
                     return Err(bad("action-event is void fnptr"));
+                }
+                // The networking conversions' one shape each (D1052).
+                let (net, shape, returns) = match conv {
+                    "NetDebug" => ("net-debug is void int fnptr", &["Int", "FnPtr"][..], "Void"),
+                    "NetConfigSet" => {
+                        ("net-config-set is bool int int int int ptr", &["Int", "Int", "Int", "Int", "Ptr"][..], "Bool")
+                    }
+                    "NetConfigGet" => (
+                        "net-config-get is i32 int int int ptr ptr ptr",
+                        &["Int", "Int", "Int", "Ptr", "Ptr", "Ptr"][..],
+                        "I32",
+                    ),
+                    _ => ("", &[][..], ""),
+                };
+                if !net.is_empty() && (args != shape || ret != returns) {
+                    return Err(bad(net));
                 }
                 let responses = args.iter().filter(|a| a.starts_with("Response(")).count();
                 if responses > 1 || (responses == 1 && !matches!(conv, "Forward" | "Unbridged")) {
@@ -881,6 +906,8 @@ callback 11 Empty_t
             "forward void pump pump",
             "forward void pump pump=action-event",
             "forward void pump=warning-hook",
+            "forward void pump=net-debug",
+            "forward i32 pump=net-callbacks",
             "forward void pump=",
             "forward void pumps",
             "refuse void pump why=planned",
@@ -888,6 +915,46 @@ callback 11 Empty_t
             "warning-hook void fnptr pump",
         ] {
             assert!(parse(&format!("interface A 1\n0 X {bad}")).is_err(), "{bad}");
+        }
+    }
+
+    /// D1052: the networking conversions' one shape each, and their pump.
+    #[test]
+    fn networking_functions() {
+        let d = parse(
+            "interface A 4\n\
+             0 Debug net-debug void int fnptr\n\
+             1 Set net-config-set bool int int int int ptr\n\
+             2 Get net-config-get i32 int int int ptr ptr ptr linux=3\n\
+             3 Run forward void ptr pump=net-callbacks linux=2\n",
+        )
+        .unwrap();
+        let m = &d.interfaces[0].methods;
+        assert_eq!([m[0].conv, m[1].conv, m[2].conv], ["NetDebug", "NetConfigSet", "NetConfigGet"]);
+        assert!(render_table(&d).contains("conv: Conv::NetDebug, ret: Ret::Void, args: &[Arg::Int, Arg::FnPtr] }"));
+        let thunks = render_thunks(&d);
+        for want in [
+            "forward(0, 0, this, &[a0, a1])",
+            "forward(0, 2, this, &[a0, a1, a2, a3, a4, a5])",
+            "forward_pump(0, 3, this, client_call::of(client_call::NET_CALLBACK) | client_call::of(client_call::NET_DEBUG), &[a0])",
+        ] {
+            assert!(thunks.contains(want), "{want}");
+        }
+        for bad in [
+            "net-debug void fnptr",
+            "net-debug void fnptr int",
+            "net-debug bool int fnptr",
+            "net-debug void int ptr",
+            "net-config-set bool int int int int",
+            "net-config-set bool int int int int fnptr",
+            "net-config-set void int int int int ptr",
+            "net-config-get i32 int int int ptr ptr",
+            "net-config-get bool int int int ptr ptr ptr",
+            "net-config-get i32 int int int ptr ptr ptr social",
+            "net-debug void int fnptr pump=net-callbacks",
+            "net-debug void int fnptr why=needs-c7",
+        ] {
+            assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
         }
     }
 
@@ -951,7 +1018,7 @@ callback 11 Empty_t
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
         let tags: BTreeSet<&str> = methods().filter_map(|m| m.why.as_deref()).collect();
-        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "needs-c9", "windows-answer"]));
+        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "needs-c8", "needs-c9", "windows-answer"]));
         let refused: BTreeSet<&str> =
             methods().filter(|m| m.conv == "Refuse").filter_map(|m| m.why.as_deref()).collect();
         assert!(refused.into_iter().eq(["bridge-objects", "deprecated"]));

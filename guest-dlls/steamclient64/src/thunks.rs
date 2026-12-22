@@ -8384,6 +8384,112 @@ pub extern "system" fn s54_37(this: u64, a0: u64, a1: u64) -> u64 {
     forward(54, 37, this, &[a0, a1])
 }
 
+// SteamNetworkingUtils004 (55)
+
+pub extern "system" fn s55_0(_this: u64) -> u64 {
+    unbridged(55, 0)
+}
+
+pub extern "system" fn s55_1(this: u64, a0: u64) -> u64 {
+    forward(55, 1, this, &[a0])
+}
+
+pub extern "system" fn s55_2(this: u64, a0: u64) -> f32 {
+    f32::from_bits(forward(55, 2, this, &[a0]) as u32)
+}
+
+pub extern "system" fn s55_3(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 3, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_4(this: u64, a0: u64) -> u64 {
+    forward(55, 4, this, &[a0])
+}
+
+pub extern "system" fn s55_5(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(55, 5, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s55_6(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 6, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_7(this: u64, a0: f32) -> u64 {
+    forward(55, 7, this, &[u64::from(a0.to_bits())])
+}
+
+pub extern "system" fn s55_8(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 8, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_9(this: u64, a0: u64) -> u64 {
+    forward(55, 9, this, &[a0])
+}
+
+pub extern "system" fn s55_10(this: u64) -> u64 {
+    forward(55, 10, this, &[])
+}
+
+pub extern "system" fn s55_11(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 11, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_12(this: u64) -> u64 {
+    forward(55, 12, this, &[])
+}
+
+pub extern "system" fn s55_13(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 13, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_14(this: u64, a0: u64) -> u64 {
+    forward(55, 14, this, &[a0])
+}
+
+pub extern "system" fn s55_15(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 15, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_16(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
+    forward(55, 16, this, &[a0, a1, a2, a3, a4])
+}
+
+pub extern "system" fn s55_17(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> u64 {
+    forward(55, 17, this, &[a0, a1, a2, a3, a4, a5])
+}
+
+pub extern "system" fn s55_18(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(55, 18, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s55_19(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 19, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_20(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+    forward(55, 20, this, &[a0, a1, a2, a3])
+}
+
+pub extern "system" fn s55_21(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 21, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_22(this: u64, a0: u64) -> u64 {
+    forward(55, 22, this, &[a0])
+}
+
+pub extern "system" fn s55_23(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(55, 23, this, &[a0, a1, a2])
+}
+
+pub extern "system" fn s55_24(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(55, 24, this, &[a0, a1])
+}
+
+pub extern "system" fn s55_25(_this: u64) -> u64 {
+    unbridged(55, 25)
+}
+
 /// The thunk of `slot` of interface `index`, or 0.
 pub fn thunk(index: u16, slot: u16) -> u64 {
     match (index, slot) {
@@ -10453,6 +10559,32 @@ pub fn thunk(index: u16, slot: u16) -> u64 {
         (54, 35) => guest_common::fn_addr!(s54_35),
         (54, 36) => guest_common::fn_addr!(s54_36),
         (54, 37) => guest_common::fn_addr!(s54_37),
+        (55, 0) => guest_common::fn_addr!(s55_0),
+        (55, 1) => guest_common::fn_addr!(s55_1),
+        (55, 2) => guest_common::fn_addr!(s55_2),
+        (55, 3) => guest_common::fn_addr!(s55_3),
+        (55, 4) => guest_common::fn_addr!(s55_4),
+        (55, 5) => guest_common::fn_addr!(s55_5),
+        (55, 6) => guest_common::fn_addr!(s55_6),
+        (55, 7) => guest_common::fn_addr!(s55_7),
+        (55, 8) => guest_common::fn_addr!(s55_8),
+        (55, 9) => guest_common::fn_addr!(s55_9),
+        (55, 10) => guest_common::fn_addr!(s55_10),
+        (55, 11) => guest_common::fn_addr!(s55_11),
+        (55, 12) => guest_common::fn_addr!(s55_12),
+        (55, 13) => guest_common::fn_addr!(s55_13),
+        (55, 14) => guest_common::fn_addr!(s55_14),
+        (55, 15) => guest_common::fn_addr!(s55_15),
+        (55, 16) => guest_common::fn_addr!(s55_16),
+        (55, 17) => guest_common::fn_addr!(s55_17),
+        (55, 18) => guest_common::fn_addr!(s55_18),
+        (55, 19) => guest_common::fn_addr!(s55_19),
+        (55, 20) => guest_common::fn_addr!(s55_20),
+        (55, 21) => guest_common::fn_addr!(s55_21),
+        (55, 22) => guest_common::fn_addr!(s55_22),
+        (55, 23) => guest_common::fn_addr!(s55_23),
+        (55, 24) => guest_common::fn_addr!(s55_24),
+        (55, 25) => guest_common::fn_addr!(s55_25),
         _ => 0,
     }
 }

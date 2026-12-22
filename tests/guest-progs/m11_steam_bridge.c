@@ -43,8 +43,12 @@
 // - ISteamUGC: CreateItem, StartItemUpdate and every method that takes its
 //   handle, SubmitItemUpdate, DeleteItem, SetUserItemVote, AddItemToFavorites,
 //   RemoveItemFromFavorites, AddDependency, RemoveDependency, AddAppDependency,
-//   RemoveAppDependency.
-// The unit tests cover those against a fake host. D1050's list is below.
+//   RemoveAppDependency;
+// - ISteamRemoteStorage: PublishWorkshopFile, CommitPublishedFileUpdate,
+//   DeletePublishedFile, UpdateUserPublishedItemVote, PublishVideo,
+//   SetUserPublishedFileAction.
+// The unit tests cover those against a fake host. D1050's and D1052's lists are
+// below.
 //
 // Exit code: 0 when every CHECKS row gave its good answer, 1 when one did not,
 // 2 when there is no pipe or no signed-in user, 3 when the DLL, an export or
@@ -1850,6 +1854,302 @@ static const char *inventory_prices(void) {
     return one[0] == prices[0][0] && one[1] == one[0] && one[2] == base[0] ? "same-in-both-versions" : "another-price";
 }
 
+// D1052: ISteamNetworkingUtils, what this process can be told without a packet. Never
+// call here what contacts Valve's relays or measures a ping: 7
+// CheckPingDataUpToDate (and with it InitRelayNetworkAccess), 2
+// GetLocalPingLocation, 4 EstimatePingTimeFromLocalHost, 8 GetPingToDataCenter
+// and 9 GetDirectPingToPOP. netutils.relay-status is last, so that it sees what
+// the others left.
+static void *netutils(void) { // As a steam_api64.dll asks: with user 0.
+    return SLOT(client, 12, void *(*)(void *, int, int, const char *))(client, 0, pipe_handle,
+                                                                      "SteamNetworkingUtils004");
+}
+
+// 12 GetLocalTimestamp: microseconds, over 30 ms.
+static const char *net_timestamp(void) {
+    typedef int64_t (*Timestamp)(void *);
+    void *n = netutils();
+    if (!n) {
+        return "null";
+    }
+    int64_t first = SLOT(n, 12, Timestamp)(n);
+    Sleep(30);
+    int64_t passed = SLOT(n, 12, Timestamp)(n) - first;
+    return first <= 0 ? "no-time" : passed < 20000 ? "too-little" : passed > 10000000 ? "too-much" : "moves-forward";
+}
+
+// Whether the `n` bytes at `p` are still 0xEE.
+static int untouched(const void *p, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (((const uint8_t *)p)[i] != 0xEE) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// 21 and 20, SteamNetworkingIPAddr_ParseString and _ToString; 14
+// GetIPv4FakeIPType and 22 SteamNetworkingIPAddr_GetFakeIPType, which must agree
+// that an address of the documentation ranges is of one kind; and 23 and 24, the
+// same for an identity.
+typedef struct {
+    uint8_t ip[16];
+    uint16_t port;
+    uint8_t guard[14];
+} Address;
+_Static_assert(offsetof(Address, guard) == 18, "SteamNetworkingIPAddr is 18 bytes");
+typedef struct {
+    int32_t type, size;
+    char data[128];
+    uint8_t guard[16];
+} Identity;
+_Static_assert(offsetof(Identity, guard) == 136, "SteamNetworkingIdentity is 136 bytes");
+static const char *net_addresses(void) {
+    static const struct {
+        const char *text, *bare;
+        uint8_t ip[16];
+        uint16_t port;
+    } ROWS[] = {
+        {"192.0.2.7:27015", "192.0.2.7", {[10] = 0xFF, 0xFF, 192, 0, 2, 7}, 27015},
+        {"[2001:db8::1]:80", "2001:db8::1", {0x20, 0x01, 0x0D, 0xB8, [15] = 1}, 80},
+    };
+    typedef uint8_t (*Parse)(void *, void *, const char *);
+    typedef void (*Print)(void *, const Address *, char *, uint32_t, uint8_t);
+    void *n = netutils();
+    if (!n) {
+        return "null";
+    }
+    int kinds[2];
+    for (int r = 0; r < 2; r++) {
+        Address a;
+        char text[64];
+        memset(&a, 0xEE, sizeof a);
+        if (!SLOT(n, 21, Parse)(n, &a, ROWS[r].text)) {
+            return "not-parsed";
+        }
+        if (memcmp(a.ip, ROWS[r].ip, 16) || a.port != ROWS[r].port) {
+            return "another-address";
+        }
+        for (int port = 0; port < 2; port++) {
+            const char *want = port ? ROWS[r].text : ROWS[r].bare;
+            memset(text, 0xEE, sizeof text);
+            SLOT(n, 20, Print)(n, &a, text, 48, (uint8_t)port);
+            if (strncmp(text, want, sizeof text) || !untouched(text + 48, sizeof text - 48)) {
+                return "another-text";
+            }
+        }
+        memset(text, 0xEE, sizeof text);
+        SLOT(n, 20, Print)(n, &a, text, 6, 1);
+        if (!untouched(text + 6, sizeof text - 6) || !untouched(a.guard, sizeof a.guard)) {
+            return "past-the-end";
+        }
+        kinds[r] = SLOT(n, 22, int (*)(void *, const Address *))(n, &a);
+    }
+    Address none;
+    if (SLOT(n, 21, Parse)(n, &none, "no address")) {
+        return "parsed-nonsense";
+    }
+    int kind = SLOT(n, 14, int (*)(void *, uint32_t))(n, 0xC0000207);
+    return kind && kind == kinds[0] && kind == kinds[1] ? "round-trip" : "kinds-differ";
+}
+
+static const char *net_identities(void) {
+    typedef uint8_t (*Parse)(void *, Identity *, const char *);
+    void *n = netutils();
+    if (!n) {
+        return "null";
+    }
+    static const char NAME[] = "minwine";
+    Identity one, two;
+    char text[160];
+    memset(&one, 0, sizeof one);
+    memset(&two, 0xEE, sizeof two);
+    memset(text, 0xEE, sizeof text);
+    one.type = 2; // k_ESteamNetworkingIdentityType_GenericString
+    one.size = sizeof NAME;
+    memcpy(one.data, NAME, sizeof NAME);
+    SLOT(n, 23, void (*)(void *, const Identity *, char *, uint32_t))(n, &one, text, 128);
+    if (!memchr(text, 0, 128) || !strstr(text, NAME) || !untouched(text + 128, sizeof text - 128)) {
+        return "another-text";
+    }
+    if (!SLOT(n, 24, Parse)(n, &two, text)) {
+        return "not-parsed";
+    }
+    if (two.type != one.type || two.size != one.size || memcmp(two.data, NAME, sizeof NAME)) {
+        return "another-identity";
+    }
+    if (!untouched(two.guard, sizeof two.guard)) {
+        return "past-the-end";
+    }
+    return SLOT(n, 24, Parse)(n, &two, "nonsense without a type") ? "parsed-nonsense" : "round-trip";
+}
+
+// 17 GetConfigValue and 16 SetConfigValue at global scope, which is this process
+// alone (Valve's reference: a "global option, or defaults"); 18
+// GetConfigValueInfo and 19 IterateGenericEditableConfigValues.
+enum { NET_GLOBAL = 1, NET_INT32 = 1, NET_FLOAT = 3, NET_STRING = 4, NET_FUNCTION = 5 };
+typedef struct {
+    int32_t type;
+    uint64_t size;
+    uint8_t data[40];
+} Value;
+static int net_get(void *n, int value, size_t room, Value *v) {
+    typedef int (*Get)(void *, int, int, intptr_t, int32_t *, void *, uint64_t *);
+    memset(v, 0xEE, sizeof *v);
+    v->size = room;
+    return SLOT(n, 17, Get)(n, value, NET_GLOBAL, 0, &v->type, v->data, &v->size);
+}
+static int net_set(void *n, int value, int type, const void *data) {
+    typedef uint8_t (*Set)(void *, int, int, intptr_t, int, const void *);
+    return SLOT(n, 16, Set)(n, value, NET_GLOBAL, 0, type, data);
+}
+static const char *net_config(void) {
+    enum { LOSS_SEND = 2, TIMEOUT_INITIAL = 24, FORCE_RELAY_CLUSTER = 29, SMALL = -3, BAD_VALUE = -1 };
+    void *n = netutils();
+    if (!n) {
+        return "null";
+    }
+    Value v;
+    if (net_get(n, TIMEOUT_INITIAL, 4, &v) != 1 || v.type != NET_INT32 || v.size != 4 || !untouched(v.data + 4, 36)) {
+        return "no-int32";
+    }
+    int32_t before, now;
+    memcpy(&before, v.data, 4);
+    if (net_get(n, LOSS_SEND, 4, &v) != 1 || v.type != NET_FLOAT || v.size != 4 || !untouched(v.data + 4, 36)) {
+        return "no-float";
+    }
+    float loss;
+    memcpy(&loss, v.data, 4);
+    if (loss != 0) {
+        return "a-loss-is-set";
+    }
+    if (net_get(n, FORCE_RELAY_CLUSTER, 32, &v) != 1 || v.type != NET_STRING || !memchr(v.data, 0, 32) ||
+        !untouched(v.data + 32, 8)) {
+        return "no-string";
+    }
+    if (net_get(n, TIMEOUT_INITIAL, 2, &v) != SMALL || !untouched(v.data, sizeof v.data)) {
+        return "written-to-a-small-buffer";
+    }
+    if (net_get(n, 9999, 4, &v) != BAD_VALUE) {
+        return "a-value-that-is-none";
+    }
+    // Set to another number, read back, and put back.
+    now = before + 1;
+    if (!net_set(n, TIMEOUT_INITIAL, NET_INT32, &now)) {
+        return "not-set";
+    }
+    int read = net_get(n, TIMEOUT_INITIAL, 4, &v);
+    int same = read == 1 && !memcmp(v.data, &now, 4);
+    if (!net_set(n, TIMEOUT_INITIAL, NET_INT32, &before) || net_get(n, TIMEOUT_INITIAL, 4, &v) != 1 ||
+        memcmp(v.data, &before, 4)) {
+        return "not-put-back";
+    }
+    if (!same) {
+        return "another-number";
+    }
+    Guarded type = {-1, GUARD}, scope = {-1, GUARD};
+    typedef const char *(*Info)(void *, int, Guarded *, Guarded *);
+    const char *name = SLOT(n, 18, Info)(n, TIMEOUT_INITIAL, &type, &scope);
+    if (!name || !*name || type.value != NET_INT32 || scope.value != 4 || type.guard != GUARD || scope.guard != GUARD) {
+        return "no-info";
+    }
+    typedef int (*Next)(void *, int, uint8_t);
+    int listed = 0;
+    for (int i = SLOT(n, 19, Next)(n, 0, 0); i && listed < 1000; i = SLOT(n, 19, Next)(n, i, 0)) {
+        if (!SLOT(n, 18, Info)(n, i, NULL, NULL)) {
+            return "a-value-without-a-name";
+        }
+        listed++;
+    }
+    return listed && listed < 1000 ? "read-and-put-back" : "no-list";
+}
+
+// The same with functions of this program, which must come back as they went in,
+// and never run here: no connection is made. 201 is the connection status, 203
+// the relay network's status and 206 the one the client would wait for, which is
+// not taken.
+static int net_runs;
+static void never_run(void *callback) {
+    (void)callback;
+    net_runs++;
+}
+static void never_run_either(void *callback) { never_run(callback); }
+static const char *net_functions(void) {
+    typedef void (*Function)(void *);
+    static const struct {
+        int value;
+        Function function;
+    } STEPS[] = {{201, never_run}, {203, never_run}, {201, never_run_either}, {203, never_run_either}};
+    void *n = netutils();
+    if (!n) {
+        return "null";
+    }
+    const char *wrong = NULL;
+    Value v;
+    for (int s = 0; s < 4 && !wrong; s++) {
+        if (!net_set(n, STEPS[s].value, NET_FUNCTION, &STEPS[s].function)) {
+            wrong = "not-set";
+        } else if (net_get(n, STEPS[s].value, 8, &v) != 1 || v.type != NET_FUNCTION || v.size != 8) {
+            wrong = "not-read";
+        } else if (memcmp(v.data, &STEPS[s].function, 8) || !untouched(v.data + 8, 32)) {
+            wrong = "another-function";
+        }
+    }
+    // NULL for the data resets a global value.
+    for (int value = 201; value <= 203; value += 2) {
+        static const uint64_t ZERO;
+        if ((!net_set(n, value, NET_FUNCTION, NULL) || net_get(n, value, 8, &v) != 1 || memcmp(v.data, &ZERO, 8)) &&
+            !wrong) {
+            wrong = "not-cleared";
+        }
+    }
+    if (!wrong && net_set(n, 206, NET_FUNCTION, &STEPS[0].function)) {
+        wrong = "took-a-synchronous-one";
+    }
+    pump(NULL, NULL);
+    return wrong ? wrong : net_runs ? "one-was-run" : "the-programs-own";
+}
+
+// 1 GetRelayNetworkStatus, a read: the same before and after two seconds of
+// pumping, so that neither it nor a check above started the relay network.
+static const char *net_relay_status(void) {
+    typedef struct {
+        int32_t words[4];
+        char text[256];
+        uint8_t guard[16];
+    } Status;
+    typedef int (*Get)(void *, Status *);
+    void *n = netutils();
+    if (!n) {
+        return "null";
+    }
+    Status s[2];
+    int answer[2];
+    memset(s, 0xEE, sizeof s);
+    for (int i = 0; i < 2; i++) {
+        answer[i] = SLOT(n, 1, Get)(n, &s[i]);
+        if (!untouched(s[i].guard, sizeof s[i].guard)) {
+            return "past-the-end";
+        }
+        if (!memchr(s[i].text, 0, sizeof s[i].text)) {
+            return "no-text";
+        }
+        for (int t = 0; !i && t < 40; t++) {
+            pump(NULL, NULL);
+            Sleep(50);
+        }
+    }
+    if (SLOT(n, 1, Get)(n, NULL) != answer[1]) {
+        return "differs-without-a-struct";
+    }
+    if (answer[0] != answer[1] || memcmp(&s[0], &s[1], sizeof s[0])) {
+        return "changed";
+    }
+    // Written, all zeros and no text: nothing was asked of the relay network yet.
+    static const Status NOTHING;
+    return !answer[0] && !memcmp(&s[0], &NOTHING, offsetof(Status, guard)) ? "not-started" : "started";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -1898,6 +2198,12 @@ static const struct {
     {"inventory.all-items", "same-in-both-versions|none-owned", inventory_items},
     {"inventory.definitions", "same-in-both-versions|none-loaded", inventory_definitions},
     {"inventory.prices", "same-in-both-versions|access-denied", inventory_prices},
+    {"netutils.timestamp", "moves-forward", net_timestamp},
+    {"netutils.addresses", "round-trip", net_addresses},
+    {"netutils.identities", "round-trip", net_identities},
+    {"netutils.config", "read-and-put-back", net_config},
+    {"netutils.functions", "the-programs-own", net_functions},
+    {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };
 

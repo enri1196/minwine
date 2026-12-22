@@ -136,6 +136,14 @@ impl Host for SysHost {
         steam_sys::action_event_fn()
     }
 
+    fn net_debug_fn(&self) -> u64 {
+        steam_sys::net_debug_fn()
+    }
+
+    fn net_callback_fn(&self, n: usize, size: u16) -> Option<u64> {
+        steam_sys::net_callback_fn(n, size)
+    }
+
     fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped) {
         steam_sys::next_call(kinds)
     }

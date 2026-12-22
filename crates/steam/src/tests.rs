@@ -47,6 +47,10 @@ struct FakeHost {
     /// D1043: an object with a vtable of test functions; a call goes to it
     /// as the real host makes it, `CreateInterface` gives it.
     real: Option<u64>,
+    /// D1052: the struct sizes of the networking callback functions given out,
+    /// and whether there are no more.
+    net_sizes: RefCell<Vec<u16>>,
+    net_full: Cell<bool>,
 }
 
 /// One call by register class: the object, the slot, the integers, the
@@ -150,6 +154,16 @@ impl Host for FakeHost {
     }
     fn action_event_fn(&self) -> u64 {
         0x5000
+    }
+    fn net_debug_fn(&self) -> u64 {
+        0x5100
+    }
+    fn net_callback_fn(&self, n: usize, size: u16) -> Option<u64> {
+        assert_eq!(n, self.net_sizes.borrow().len(), "the next number");
+        (!self.net_full.get()).then(|| {
+            self.net_sizes.borrow_mut().push(size);
+            0x6000 + n as u64
+        })
     }
     fn next_call(&self, kinds: u64) -> (Option<QueuedCall>, Dropped) {
         let mut q = self.queued.borrow_mut();
@@ -756,7 +770,7 @@ fn warning_hooks_are_queued_for_a_guest_thread() {
     let next = |size| r.call(op::NEXT_CLIENT_CALL, &[OUT, size, client_call::EVERY, 1]);
     assert_eq!(next(64), Ok(0), "nothing queued");
     r.h.queued.borrow_mut().push(warning(1, 1, b"warning text"));
-    *r.h.dropped.borrow_mut() = [0, 2, 3, 4];
+    *r.h.dropped.borrow_mut() = [0, 2, 3, 4, 0, 0];
     assert_eq!(next(64), Ok(1));
     let rec = r.m.get(OUT, client_call::HEADER + 13);
     let header = ClientCall::read_from(&rec).unwrap();
@@ -3172,6 +3186,255 @@ fn pumps_an_exception_left_do_not_stay() {
     assert_eq!(begin(&r, nested(0)), Ok(1));
     assert_eq!(r.h.queued.borrow().len(), 0);
     assert!(std::thread::spawn(move || super::pumps::enter(OUT, true)).join().unwrap());
+}
+
+/// What the client's SetConfigValue below got: the value, the scope, its object,
+/// the data type, and the eight bytes at the data's address.
+type ConfigSet = (u32, u32, u64, u32, Option<u64>);
+
+thread_local! {
+    static CONFIG: RefCell<Vec<ConfigSet>> = const { RefCell::new(Vec::new()) };
+}
+
+/// SetConfigValue as the client has it; true, with junk above the bool.
+extern "C" fn set_config(_this: u64, value: u32, scope: u32, object: u64, kind: u32, data: Option<&u64>) -> u64 {
+    CONFIG.with_borrow_mut(|c| c.push((value, scope, object, kind, data.copied())));
+    0xFF01
+}
+
+/// D1052: every method of SteamNetworkingUtils004 that is forwarded reaches the
+/// client at its slot with its arguments as they are, a bool by its low byte, a
+/// float in a float register; and the old workshop writes are reported as
+/// ISteamUGC's are.
+#[test]
+fn the_interfaces_of_d1052_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    let mut r = Run::new();
+    r.m.put(0xE00, b"SteamNetworkingUtils004\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let utils = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+    let object = 0x1000 + *r.h.next.borrow();
+    let i = steam::interface_index(b"SteamNetworkingUtils004").unwrap();
+    *r.h.rax.borrow_mut() = JUNK | 0x1_FF01;
+    *r.h.xmm0.borrow_mut() = JUNK | u64::from(1.5f32.to_bits());
+    let mut forwarded = 0;
+    for m in steam::interface(i).unwrap().methods.iter().filter(|m| m.conv == Conv::Forward) {
+        let given: Vec<u64> = (0..m.args.len() as u64).map(|n| JUNK | (0x4001 + n * 0x100)).collect();
+        let want: Vec<u64> = given.iter().zip(m.args).map(|(&v, a)| if *a == Arg::Bool { 1 } else { v }).collect();
+        let answer = r.call(op::METHOD, &[&[utils, u64::from(m.slot)], &given[..]].concat());
+        let (answered, floats) = match m.ret {
+            Ret::Void => (0, false),
+            Ret::Bool => (1, false),
+            Ret::F32 => (u64::from(1.5f32.to_bits()), true),
+            Ret::U64 => (JUNK | 0x1_FF01, false),
+            Ret::I32 => (0x1_FF01, false),
+            other => panic!("{}: {other:?}", m.name),
+        };
+        assert_eq!(answer, Ok(answered), "{}", m.name);
+        if floats || m.args.contains(&Arg::F32) {
+            let (ints, xmm) = if floats { (want, vec![]) } else { (vec![], vec![0x4001]) };
+            let place = if floats { "xmm0" } else { "rax" };
+            let want = (object, m.slot, ints, xmm, vec![], place.to_string());
+            assert_eq!(r.h.by_class.borrow_mut().pop(), Some(want), "{}", m.name);
+        } else {
+            assert_eq!(r.h.calls.borrow_mut().pop(), Some((object, m.slot, want)), "{}", m.name);
+        }
+        forwarded += 1;
+    }
+    assert_eq!(forwarded, 21);
+    assert!(r.h.calls.borrow().is_empty() && r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    for slot in [0, 25, 26] {
+        assert_eq!(r.call(op::METHOD, &[utils, slot, 0, 0]), Err(CallError::NotBridged), "{slot}");
+    }
+
+    for version in ["014", "016"] {
+        r.m.put(0xE40, format!("STEAMREMOTESTORAGE_INTERFACE_VERSION{version}\0").as_bytes());
+        let storage = r.call(op::CREATE_INTERFACE, &[0xE40]).unwrap();
+        for slot in [30, 38, 40, 47, 50, 51, 30] {
+            r.call(op::METHOD, &[storage, slot, 1]).unwrap();
+        }
+        let lines: Vec<String> = r.lines.borrow_mut().drain(..).collect();
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert!(lines.iter().all(|l| l.contains(version) && l.contains("reaches other people")), "{lines:?}");
+    }
+}
+
+/// An object of `SteamNetworkingUtils004` with the client's SetConfigValue above.
+fn with_config() -> (Run, u64) {
+    CONFIG.take();
+    let (r, utils) = with_real(b"SteamNetworkingUtils004\0", &[(16, set_config as *const () as usize)]);
+    r.m.write(OUT, &[0; 0x100]).unwrap();
+    (r, utils)
+}
+
+/// SetConfigValue of a function: the guest's pointer at `OUT`.
+fn set_function(r: &Run, utils: u64, value: u64, scope: [u64; 2], guest: u64) -> Result<u64, CallError> {
+    r.m.write(OUT, &guest.to_le_bytes()).unwrap();
+    r.call(op::METHOD, &[utils, 16, value, scope[0], scope[1], 5, OUT])
+}
+
+/// D1052: a function in a config value is a host one for the client, the same
+/// for the same guest function and value whatever the scope; anything else goes
+/// as it is, and what cannot be a host function is not set.
+#[test]
+fn networking_config_functions_are_swapped() {
+    let (r, utils) = with_config();
+    let set = |value, scope, guest| (set_function(&r, utils, value, scope, guest), CONFIG.take());
+    let (a, b) = (0x1_4000_1000, 0x1_4000_2000);
+    let (global, connection, other) = ([1, 0], [4, 77], [4, 78]);
+    assert_eq!(set(201, global, a), (Ok(1), vec![(201, 1, 0, 5, Some(0x6000))]));
+    assert_eq!(set(201, connection, b), (Ok(1), vec![(201, 4, 77, 5, Some(0x6001))]));
+    for _ in 0..2 {
+        assert_eq!(set(201, other, a).1, [(201, 4, 78, 5, Some(0x6000))], "the same function");
+    }
+    assert_eq!(set(204, global, a).1, [(204, 1, 0, 5, Some(0x6002))], "another struct");
+    // As long as each struct is on Linux.
+    assert_eq!(*r.h.net_sizes.borrow(), [704, 704, 136]);
+    assert_eq!(set(201, connection, 0).1, [(201, 4, 77, 5, Some(0))], "a set value of NULL");
+    // No data: the client's way to clear a scope.
+    assert_eq!(r.call(op::METHOD, &[utils, 16, 201, 4, 77, 5, 0]), Ok(1));
+    assert_eq!(CONFIG.take(), [(201, 4, 77, 5, None)]);
+    // Unreadable data never reaches the client; a number does, by its own address.
+    assert_eq!(r.call(op::METHOD, &[utils, 16, 201, 1, 0, 5, 0xDEAD_0000]), Err(CallError::Fault));
+    assert!(CONFIG.take().is_empty() && r.lines.borrow().is_empty());
+    let number = Box::new(12_345u64);
+    let at = &raw const *number as u64;
+    assert_eq!(r.call(op::METHOD, &[utils, 16, 24, 1, 0, 1, at]), Ok(1));
+    assert_eq!(CONFIG.take(), [(24, 1, 0, 1, Some(12_345))]);
+
+    // One whose result the client waits for, a value with no function, a sockets
+    // interface as the scope: false, not called, one line each.
+    for _ in 0..2 {
+        assert_eq!(set(206, global, a), (Ok(0), vec![]));
+        assert_eq!(set(24, global, a), (Ok(0), vec![]));
+        assert_eq!(set(201, [2, 0x1234], a), (Ok(0), vec![]));
+    }
+    assert_eq!(r.lines.borrow_mut().drain(..).count(), 3);
+    // No more host functions: a known one still works.
+    r.h.net_full.set(true);
+    for _ in 0..2 {
+        assert_eq!(set(202, global, a), (Ok(0), vec![]));
+    }
+    assert_eq!(set(201, global, b).1, [(201, 1, 0, 5, Some(0x6001))]);
+    let lines = r.lines.borrow();
+    assert!(lines.len() == 1 && lines[0].contains("no host function"), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("14000")), "no guest address");
+}
+
+/// D1052: GetConfigValue gives the game its own function back, set at the scope
+/// or inherited, and never a host address.
+#[test]
+fn a_networking_config_function_is_read_back_as_the_guests() {
+    let (mut r, utils) = with_config();
+    set_function(&r, utils, 201, [1, 0], 0x1_4000_1000).unwrap();
+    // The client that only answers: what it "wrote" is put there first.
+    r.h.real = None;
+    let mut get = |value: u64, scope: u64, answer: i32, holds: u64| {
+        r.m.put(OUT, &holds.to_le_bytes());
+        *r.h.rax.borrow_mut() = 0xDEAD_BEEF_0000_0000 | u64::from(answer as u32);
+        let result = r.call(op::METHOD, &[utils, 17, value, scope, 9, OUT + 0x40, OUT, OUT + 0x48]);
+        (result.map(|v| v as i32), u64::from_le_bytes(r.m.get(OUT, 8).try_into().unwrap()))
+    };
+    assert_eq!(get(201, 1, 1, 0x6000), (Ok(1), 0x1_4000_1000));
+    assert_eq!(get(201, 4, 2, 0x6000), (Ok(2), 0x1_4000_1000), "inherited");
+    assert_eq!(get(201, 1, 1, 0), (Ok(1), 0), "none is set");
+    assert_eq!(get(201, 1, -3, 0x6000), (Ok(-3), 0x6000), "a small buffer: nothing written");
+    assert_eq!(get(24, 1, 1, 0x6000), (Ok(1), 0x6000), "a number that looks like one");
+    assert_eq!(get(201, 1, 1, 0x7F00_1234_5678), (Ok(1), 0), "a function of the client's own");
+    assert_eq!(get(206, 1, 1, 0x7F00_1234_5678), (Ok(1), 0));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, [206, 1, 9, OUT + 0x40, OUT, OUT + 0x48]);
+    assert_eq!(r.lines.borrow_mut().drain(..).count(), 2);
+    // A sockets interface as the scope is a bad scope object, uncalled.
+    let calls = r.h.calls.borrow().len();
+    assert_eq!(r.call(op::METHOD, &[utils, 17, 201, 2, 9, 0, OUT, 0]), Ok(0xFFFF_FFFE));
+    assert_eq!((r.h.calls.borrow().len(), r.lines.borrow().len()), (calls, 1));
+    // No place for the data, and one that is gone.
+    *r.h.rax.borrow_mut() = 1;
+    assert_eq!(r.call(op::METHOD, &[utils, 17, 201, 1, 0, 0, 0, 0]), Ok(1));
+    assert_eq!(r.call(op::METHOD, &[utils, 17, 201, 1, 0, 0, 0xDEAD_0000, 0]), Err(CallError::Fault));
+    r.m.put(0x3000, &0x6000u64.to_le_bytes());
+    assert_eq!(r.call(op::METHOD, &[utils, 17, 201, 1, 0, 0, 0x3000, 0]), Err(CallError::Fault), "read-only");
+}
+
+/// SteamNetConnectionStatusChangedCallback_t from 704 bytes on Linux to 712.
+fn status_changed(linux: &[u8]) -> Vec<u8> {
+    [&linux[..4], &[0; 4], &linux[4..700], &linux[700..704], &[0; 4]].concat()
+}
+
+/// D1052: what the client calls on a host function reaches the guest function it
+/// stands for, with the struct in the Windows layout; the debug function's text
+/// is cut, the last one set gets what waits, and NULL clears it.
+#[test]
+fn networking_functions_run_on_a_guest_thread() {
+    let (r, utils) = with_config();
+    let (a, b) = (0x1_4000_1000u64, 0x1_4000_2000u64);
+    set_function(&r, utils, 201, [1, 0], a).unwrap();
+    set_function(&r, utils, 201, [4, 77], b).unwrap();
+    set_function(&r, utils, 204, [1, 0], a).unwrap();
+    let call = |n, data: &[u8]| QueuedCall {
+        kind: client_call::NET_CALLBACK,
+        callee: Callee::Function(n),
+        arg: 0,
+        data: data.to_vec(),
+    };
+    let next = || {
+        assert_eq!(begin(&r, OUT + 0x1000), Ok(1));
+        let c = ClientCall::read_from(&r.m.get(OUT + 0x1000, client_call::HEADER)).unwrap();
+        (c, r.m.get(OUT + 0x1000 + client_call::HEADER as u64, c.len as usize))
+    };
+    let status: Vec<u8> = (0..704).map(|i| (i % 251) as u8 + 1).collect();
+    r.h.queued.borrow_mut().extend([call(1, &status), call(0, &status), call(2, &status[..136]), call(9, &status)]);
+    let header = |function, len| ClientCall { kind: client_call::NET_CALLBACK, arg: 0, function, len, object: 0 };
+    assert!(next() == (header(b, 712), status_changed(&status)), "the connection's");
+    assert!(next() == (header(a, 712), status_changed(&status)), "the process's");
+    assert_eq!(next(), (header(a, 136), status[..136].to_vec()));
+    assert_eq!(begin(&r, OUT + 0x1000), Ok(0), "a function never given out");
+    // Cleared since: the client had called the old one, so the game gets it.
+    r.h.queued.borrow_mut().push(call(1, &status));
+    set_function(&r, utils, 201, [4, 77], 0).unwrap();
+    assert_eq!(next().0.function, b);
+
+    // The debug function, on a client that takes any slot.
+    let mut r = r;
+    r.h.real = None;
+    let debug = |k, text: &[u8]| QueuedCall {
+        kind: client_call::NET_DEBUG,
+        callee: Callee::Function(0),
+        arg: k,
+        data: text.to_vec(),
+    };
+    let set = |f: u64| {
+        assert_eq!(r.call(op::METHOD, &[utils, 13, 5, f]), Ok(0));
+        r.h.calls.borrow().last().map(|c| (c.1, c.2.clone())).unwrap()
+    };
+    r.h.queued.borrow_mut().push(debug(5, b"early"));
+    assert_eq!(begin(&r, OUT), Ok(0), "no function yet");
+    assert_eq!(set(a), (13, vec![5, 0x5100]));
+    r.h.queued.borrow_mut().push(debug(5, b"relay"));
+    assert_eq!(set(b), (13, vec![5, 0x5100]));
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 24 + 4, client_call::EVERY, 1]), Ok(1));
+    let want = ClientCall { kind: client_call::NET_DEBUG, arg: 5, function: b, len: 3, object: 0 };
+    assert_eq!(ClientCall::read_from(&r.m.get(OUT, 24)), Some(want));
+    assert_eq!(r.m.get(OUT + 24, 4), b"rel\0");
+    r.h.queued.borrow_mut().push(debug(5, b"late"));
+    assert_eq!(set(0), (13, vec![5, 0]));
+    assert_eq!(begin(&r, OUT), Ok(0), "cleared");
+    r.h.dropped.borrow_mut()[client_call::NET_DEBUG as usize] = 2;
+    r.h.dropped.borrow_mut()[client_call::NET_CALLBACK as usize] = 3;
+    assert_eq!(begin(&r, OUT), Ok(0));
+    let lines = r.lines.borrow();
+    assert!(lines.len() == 2 && lines[0].contains("2 networking debug messages"), "{lines:?}");
+    assert!(lines[1].contains("3 networking callbacks"), "{lines:?}");
+}
+
+/// D1052: the same callbacks from the client's own queue.
+#[test]
+fn the_callbacks_of_d1052_are_converted() {
+    let bytes: Vec<u8> = (0..704).map(|i| (i % 251) as u8 + 1).collect();
+    deliver(1221, bytes.clone(), status_changed(&bytes));
+    for (id, n) in [(1222, 260), (1223, 160), (1251, 136), (1252, 696), (1281, 272)] {
+        deliver(id, bytes[..n].to_vec(), bytes[..n].to_vec());
+    }
 }
 
 /// D915: GetLocalFileChange answers a name of the absolute path type (a host

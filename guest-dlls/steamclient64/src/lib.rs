@@ -500,16 +500,18 @@ fn run_client_calls(kinds: u64) {
         let Some(c) = ClientCall::read_from(&buf.0) else { return };
         let data = addr + client_call::HEADER as u64;
         match c.kind {
-            // `void __cdecl hook(int nSeverity, const char *pchDebugText)`.
-            client_call::WARNING_HOOK => {
+            // `void __cdecl hook(int nSeverity, const char *pchDebugText)`, and
+            // the networking debug function's type and text (D1052).
+            client_call::WARNING_HOOK | client_call::NET_DEBUG => {
                 ptr::call2(c.function, c.arg as i64 as u64, data);
             }
             client_call::RESPONSE => {
                 let n = (c.len as usize).min(client_call::MAX_DATA);
                 respond(c, data, &buf.0[client_call::HEADER..client_call::HEADER + n]);
             }
-            // `void __cdecl callback(SteamInputActionEvent_t *)`.
-            client_call::ACTION_EVENT => {
+            // `void __cdecl callback(SteamInputActionEvent_t *)`, and a
+            // networking callback with its own struct (D1052).
+            client_call::ACTION_EVENT | client_call::NET_CALLBACK => {
                 ptr::call1(c.function, data);
             }
             _ => {}

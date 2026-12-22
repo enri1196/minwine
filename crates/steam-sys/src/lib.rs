@@ -23,10 +23,11 @@
 //! - [`Client::get_callback`], [`Client::free_last_callback`],
 //!   [`Client::get_api_call_result`], [`payload`]: the callback exports
 //!   and the client's callback bytes (D788).
-//! - [`warning_hook_fn`], [`action_event_fn`], [`new_responder`]: the host
-//!   functions and objects the client gets in place of the guest's. Each call
-//!   it makes on one waits in one queue, in the order made, for a guest thread
-//!   to take with [`next_call`] (D788, D915, D1044).
+//! - [`warning_hook_fn`], [`action_event_fn`], [`net_debug_fn`],
+//!   [`net_callback_fn`], [`new_responder`]: the host functions and objects the
+//!   client gets in place of the guest's. Each call it makes on one waits in
+//!   one queue, in the order made, for a guest thread to take with
+//!   [`next_call`] (D788, D915, D1044, D1052).
 //!
 //! The arguments are the guest's own values, pointers included: the guest
 //! runs in the host's address space (D89). A bad pointer that reaches the
@@ -37,6 +38,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::thread::ThreadId;
 
@@ -304,8 +306,9 @@ pub fn payload(param: u64, size: i32) -> Vec<u8> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Callee {
     /// The guest function given for the kind's host function of this number
-    /// ([`warning_hook_fn`]; the action-event callback is 0). Which one that
-    /// is is looked up when the call is taken: a cleared function is skipped.
+    /// ([`warning_hook_fn`], [`net_callback_fn`]; the action-event callback and
+    /// the networking debug function are 0). Which one that is is looked up
+    /// when the call is taken: a cleared function is skipped.
     Function(usize),
     /// The guest's response object at `guest`, of this kind (D915); `id` is
     /// the host object's ([`new_responder`]).
@@ -446,6 +449,86 @@ extern "C" fn action_event(event: *const u8) {
 /// action-event callback (D1044).
 pub fn action_event_fn() -> u64 {
     action_event as *const () as u64
+}
+
+/// The client's networking debug function (D1052): queue the message, cut to
+/// what a call carries. The client calls it on any of its threads.
+extern "C" fn net_debug(kind: i32, text: *const c_char) {
+    let data = c_bytes(text, client_call::MAX_DATA);
+    calls().push(None, QueuedCall { kind: client_call::NET_DEBUG, callee: Callee::Function(0), arg: kind, data });
+}
+
+/// The address of the function passed to the client in place of a guest's
+/// networking debug function (D1052).
+pub fn net_debug_fn() -> u64 {
+    net_debug as *const () as u64
+}
+
+/// The number of host functions for networking callbacks (D1052): one for each
+/// pair of a config value and a guest function a process ever sets.
+pub const NET_CALLBACKS: usize = NET_SIDE * NET_SIDE;
+const NET_SIDE: usize = 16;
+
+/// The bytes the client passes networking callback function `n`, 0 before
+/// [`net_callback_fn`] gave it out.
+static NET_SIZES: [AtomicU32; NET_CALLBACKS] = [const { AtomicU32::new(0) }; NET_CALLBACKS];
+
+/// Networking callback function `HIGH * 16 + LOW`: queue the client's struct,
+/// for the thread that made the bridge call it was raised in, as an action
+/// event.
+extern "C" fn net_callback<const HIGH: usize, const LOW: usize>(event: *const u8) {
+    let n = HIGH * NET_SIDE + LOW;
+    let size = NET_SIZES[n].load(Ordering::Acquire) as usize;
+    if event.is_null() || size == 0 {
+        return;
+    }
+    // SAFETY: the client passes the callback struct of the config value this
+    // function was made for, `size` bytes, for the call's length.
+    let data = unsafe { core::slice::from_raw_parts(event, size) }.to_vec();
+    let thread = sys::signals::host_call().map(|_| std::thread::current().id());
+    calls().push(thread, QueuedCall { kind: client_call::NET_CALLBACK, callee: Callee::Function(n), arg: 0, data });
+}
+
+/// The sixteen functions of row `$h`.
+macro_rules! net_row {
+    ($h:literal) => {
+        net_row!($h: 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+    };
+    ($h:literal: $($l:literal)*) => {
+        [$(net_callback::<$h, $l>),*]
+    };
+}
+
+type NetCallback = extern "C" fn(*const u8);
+static NET_FNS: [[NetCallback; NET_SIDE]; NET_SIDE] = [
+    net_row!(0),
+    net_row!(1),
+    net_row!(2),
+    net_row!(3),
+    net_row!(4),
+    net_row!(5),
+    net_row!(6),
+    net_row!(7),
+    net_row!(8),
+    net_row!(9),
+    net_row!(10),
+    net_row!(11),
+    net_row!(12),
+    net_row!(13),
+    net_row!(14),
+    net_row!(15),
+];
+
+/// The address of networking callback function `n`, passed to the client in
+/// place of a guest function that gets a struct of `size` bytes (D1052);
+/// `None` past [`NET_CALLBACKS`] or for a size no call carries.
+pub fn net_callback_fn(n: usize, size: u16) -> Option<u64> {
+    if size == 0 || usize::from(size) > client_call::MAX_DATA {
+        return None;
+    }
+    let f = NET_FNS.get(n / NET_SIDE)?[n % NET_SIDE];
+    NET_SIZES[n].store(u32::from(size), Ordering::Release);
+    Some(f as *const () as u64)
 }
 
 /// The host's answer to "is callback `n` registered?": always yes (D787
@@ -1097,7 +1180,56 @@ mod tests {
         // Room again once one is taken.
         assert!(q.take(client_call::of(client_call::ACTION_EVENT), me).is_some());
         q.push(None, call(client_call::ACTION_EVENT));
-        assert_eq!(q.dropped, [0, 3, 3, 3]);
+        assert_eq!(q.dropped, [0, 3, 3, 3, 0, 0]);
+    }
+
+    /// D1052: a networking debug message is queued like a warning, for any
+    /// thread, though a bridge call raised it.
+    #[test]
+    fn networking_debug_messages_are_queued() {
+        let _turn = empty_queue();
+        // SAFETY: the address is net_debug's.
+        let f = unsafe { core::mem::transmute::<u64, extern "C" fn(i32, *const c_char)>(net_debug_fn()) };
+        let long = std::ffi::CString::new(vec![b'a'; 2000]).unwrap();
+        running("SetConfigValue", || f(5, c"relay up".as_ptr()));
+        f(1, core::ptr::null());
+        f(8, long.as_ptr());
+        let next = || next_call(client_call::of(client_call::NET_DEBUG)).0;
+        let got = std::thread::spawn(move || [next(), next(), next(), next()]).join().unwrap();
+        let call = |arg, data: &[u8]| {
+            Some(QueuedCall { kind: client_call::NET_DEBUG, callee: Callee::Function(0), arg, data: data.to_vec() })
+        };
+        assert_eq!(got, [call(5, b"relay up"), call(1, b""), call(8, &[b'a'; client_call::MAX_DATA]), None]);
+    }
+
+    /// D1052: every networking callback function is its own, and queues as many
+    /// bytes as its struct has, for the thread whose call raised it.
+    #[test]
+    fn networking_callbacks_queue_their_structs() {
+        let _turn = empty_queue();
+        let call = |n: usize, size: u16, event: *const u8| {
+            let f = net_callback_fn(n, size).unwrap();
+            // SAFETY: the address is one of net_callback's functions.
+            let f = unsafe { core::mem::transmute::<u64, NetCallback>(f) };
+            f(event);
+        };
+        let event: Vec<u8> = (0..client_call::MAX_DATA).map(|i| i as u8).collect();
+        for (n, size) in [(0, 704), (1, 136), (17, 272), (NET_CALLBACKS - 1, client_call::MAX_DATA as u16)] {
+            running("RunCallbacks", || call(n, size, event.as_ptr()));
+            std::thread::spawn(|| assert_eq!(next_call(client_call::EVERY).0, None, "another's")).join().unwrap();
+            let c = next_call(client_call::of(client_call::NET_CALLBACK)).0.unwrap();
+            assert_eq!((c.kind, c.callee, c.arg), (client_call::NET_CALLBACK, Callee::Function(n), 0));
+            assert_eq!(c.data, event[..usize::from(size)]);
+        }
+        call(3, 136, core::ptr::null());
+        assert_eq!(next_call(client_call::EVERY).0, None, "no struct at NULL");
+        let mut all: Vec<u64> = (0..NET_CALLBACKS).map(|n| net_callback_fn(n, 136).unwrap()).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), NET_CALLBACKS, "no two are one");
+        for (n, size) in [(NET_CALLBACKS, 136), (0, 0), (0, client_call::MAX_DATA as u16 + 1)] {
+            assert_eq!(net_callback_fn(n, size), None);
+        }
     }
 
     /// SteamIPAddress_t: 20 bytes, by value on the System V stack.

@@ -6186,7 +6186,18 @@ that function. Everything else takes syscall 159 as above.
     the host's in its place; NULL clears both. Each event is queued for
     `NEXT_CLIENT_CALL`. After a method the description marks `pump` the thunk
     drains that queue: `ISteamUtils::RunFrame` every kind,
-    `ISteamInput::RunFrame` only the action events.
+    `ISteamInput::RunFrame` only the action events, and a method marked
+    `pump=net-callbacks` kinds 4 and 5 (D1052; no method has it yet).
+    `NetDebug` (D1052, `ISteamNetworkingUtils::SetDebugOutputFunction`) does the
+    same with its second argument, one function per process. `NetConfigSet` and
+    `NetConfigGet` (D1052, `SetConfigValue` and `GetConfigValue`) forward, but a
+    function in the data goes in as a host function and comes back as the
+    guest's own pointer. There is one host function for each pair of a config
+    value and a guest function, at most 256 in a process. `SetConfigValue`
+    returns 0 uncalled, logged once, for value 206, for a function in a value
+    outside `steam_abi::net_config::callback`, past the 256 and for scope 2 (a
+    sockets interface). `GetConfigValue` returns -2 for scope 2. Data that
+    cannot be read or written is `STATUS_ACCESS_VIOLATION`.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
@@ -6232,8 +6243,8 @@ that function. Everything else takes syscall 159 as above.
 
     | offset | field | what it holds |
     |---:|---|---|
-    | 0 | `kind` (u32) | 1 warning hook, 2 response call, 3 action event |
-    | 4 | `arg` (i32) | the severity (1), the method's vtable slot (2), 0 (3) |
+    | 0 | `kind` (u32) | 1 warning hook, 2 response call, 3 action event, 4 networking debug message, 5 networking callback (D1052) |
+    | 4 | `arg` (i32) | the severity (1), the method's vtable slot (2), the message's type (4), 0 (3, 5) |
     | 8 | `function` (u64) | the guest function, or the guest's response object (2) |
     | 16 | `len` (u32) | the bytes at 24, without the NUL |
     | 20 | `object` (u32) | 0, or the kind of response object (2): 1 the server list, 2 ping, 3 players, 4 rules |
@@ -6250,12 +6261,17 @@ that function. Everything else takes syscall 159 as above.
       1 analog) at 8, the action (u64) at 12; then at 20 the source mode (i32),
       x, y (f32) and `bActive` of an analog action, or `bState` and `bActive`
       of a digital one. Called as `void __cdecl (SteamInputActionEvent_t *)`.
+    - Kind 4: the text, cut as kind 1's. Called as `void __cdecl (int, const
+      char *)`.
+    - Kind 5: the struct of the config value's callback in the Windows layout.
+      Called as `void __cdecl (struct *)`.
 
-    Kinds 2 and 3 are written whole or not at all (`STATUS_ACCESS_VIOLATION`
-    when the buffer is short). A call whose guest function was cleared since is
-    skipped. An action event raised inside a bridge call is given only to the
-    thread that made that call. The host keeps at most 4096 calls of kinds 1
-    and 3 each and 16384 of kind 2; later ones are dropped and counted in a log
+    Kinds 2, 3 and 5 are written whole or not at all (`STATUS_ACCESS_VIOLATION`
+    when the buffer is short). A call of kinds 1, 3 and 4 whose guest function
+    was cleared since is skipped; one of kind 5 goes to the function the client
+    called. An action event or a networking callback raised inside a bridge call
+    is given only to the thread that made that call. The host keeps at most 4096
+    calls of each kind and 16384 of kind 2; later ones are dropped and counted in a log
     line. The result is also 0 for a pump that ran 256 calls, those of pumps
     nested in it included, and for a fifth pump nested on a thread.
     `Steam_BGetCallback` drains every kind on its own thread before it asks for

@@ -13,8 +13,11 @@
 //!   `Steam_GetAPICallResult` and of its twin `ISteamUtils::GetAPICallResult`
 //!   (D1041) converted from the Linux layout to the Windows one by
 //!   callback id ([`convert`]), and the queue of client-to-guest calls
-//!   (the warning hooks, the server browser's answers, D915, and Steam
-//!   Input's action events, D1044) a guest thread runs, in `pumps`' limits.
+//!   (the warning hooks, the server browser's answers, D915, Steam Input's
+//!   action events, D1044, and the networking functions, D1052) a guest
+//!   thread runs, in `pumps`' limits.
+//! - `netconfig` (D1052): the functions a game sets as networking config
+//!   values, swapped for host ones and back.
 //! - `paths` (D1043): file names converted both ways, through the
 //!   runtime's `PathMap`.
 //! - `structs` (D1045): the structs a method's arguments point to, given to the
@@ -33,6 +36,7 @@
 pub mod common_redist;
 pub mod extension;
 pub mod host;
+mod netconfig;
 mod paths;
 mod pumps;
 mod structs;
@@ -102,6 +106,11 @@ pub trait Host {
     fn warning_hook_fn(&self, k: usize) -> Option<u64>;
     /// The host's action-event callback, for the client (D1044).
     fn action_event_fn(&self) -> u64;
+    /// The host's networking debug function, for the client (D1052).
+    fn net_debug_fn(&self) -> u64;
+    /// Networking callback function `n` for the client, which passes it a
+    /// struct of `size` bytes; `None` when there is no `n`th (D1052).
+    fn net_callback_fn(&self, n: usize, size: u16) -> Option<u64>;
     /// The oldest call the client made for the guest that this thread may
     /// run, of the kinds asked for ([`client_call::of`], 0 for every kind),
     /// and how many were dropped since, by kind (D1044).
@@ -200,6 +209,10 @@ struct State {
     /// The guest's action-event callback, 0 for none: one for every Steam
     /// Input version and object (D1044).
     action_event: u64,
+    /// The guest's networking debug function, 0 for none (D1052).
+    net_debug: u64,
+    /// The host's networking callback functions given out, by number (D1052).
+    net_functions: Vec<netconfig::NetFunction>,
     /// The host response object of each live server-list request and
     /// server query (D915), until `ReleaseRequest` or `CancelServerQuery`.
     requests: Vec<(u64, u64)>,
@@ -657,6 +670,14 @@ impl Engine {
                 host.call(m.name, address, m.linux, &[f]);
                 Ok(0)
             }
+            Conv::NetDebug => {
+                self.lock().net_debug = args[1];
+                let f = if args[1] == 0 { 0 } else { host.net_debug_fn() };
+                host.call(m.name, address, m.linux, &[args[0], f]);
+                Ok(0)
+            }
+            Conv::NetConfigSet => self.net_config_set(host, mem, log, m, address, args),
+            Conv::NetConfigGet => self.net_config_get(host, mem, log, m, address, args),
             Conv::ReleaseRequest | Conv::CancelQuery => {
                 host.call(m.name, address, m.linux, args);
                 let id = {
@@ -853,6 +874,8 @@ impl Engine {
         match kind {
             client_call::WARNING_HOOK => st.hooks.get(n).map_or(0, |h| h.2),
             client_call::ACTION_EVENT => st.action_event,
+            client_call::NET_DEBUG => st.net_debug,
+            client_call::NET_CALLBACK => st.net_functions.get(n).map_or(0, |f| f.guest),
             _ => 0,
         }
     }
@@ -1031,9 +1054,14 @@ impl Engine {
             if function == 0 {
                 continue;
             }
+            if let (client_call::NET_CALLBACK, Callee::Function(n)) = (call.kind, call.callee)
+                && let Some(id) = self.net_callback_id(n)
+            {
+                call.data = self.to_windows(log, id, call.data);
+            }
             // A text is cut to the buffer; anything else goes whole.
             let most = client_call::MAX_DATA.min(room - client_call::HEADER - 1);
-            if call.kind == client_call::WARNING_HOOK {
+            if matches!(call.kind, client_call::WARNING_HOOK | client_call::NET_DEBUG) {
                 call.data.truncate(most);
             }
             if call.data.len() > most {
@@ -1057,6 +1085,8 @@ fn calls_of(kind: u32) -> &'static str {
         client_call::WARNING_HOOK => "warning-hook messages",
         client_call::RESPONSE => "server-browser responses",
         client_call::ACTION_EVENT => "Steam Input action events",
+        client_call::NET_DEBUG => "networking debug messages",
+        client_call::NET_CALLBACK => "networking callbacks",
         _ => "calls",
     }
 }
