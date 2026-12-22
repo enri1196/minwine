@@ -1424,9 +1424,14 @@ impl Modules {
     /// the last, the module and the dependencies only it held are to be
     /// unloaded: returns their detach steps (to call first) and their keys
     /// (for [`Modules::finish_unload`]). Pinned modules stay.
+    ///
+    /// Once the process is shutting down nothing is given up (D1077): the
+    /// caller may be the module itself, in its detach, and
+    /// [`Modules::shutdown_steps`] has every detach already. That Windows
+    /// answers success and unloads nothing there is inferred, not observed.
     pub fn release(&mut self, base: u64) -> Result<(Vec<InitStep>, Vec<String>), NtStatus> {
         let root = self.by_base(base).ok_or(NtStatus::DLL_NOT_FOUND)?;
-        if root.pinned {
+        if root.pinned || self.shutdown {
             return Ok((Vec::new(), Vec::new()));
         }
         let mut go = Vec::new();

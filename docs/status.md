@@ -1998,6 +1998,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   mappings that lie far inside the candidate range, such as a graphics
   driver's (M11): Cyberpunk 2077's 4 GiB `VirtualAlloc` no longer fails with
   `STATUS_NO_MEMORY`.
+- A DLL that frees itself or another DLL while the process exits stays
+  loaded (D1077, case `m11_exit_unload`): `FreeLibrary` succeeds and unmaps
+  nothing. DLLs built with GCC that have a `thread_local` object with a
+  destructor do this, and ended the program with 0xC0000005.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

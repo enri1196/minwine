@@ -1,0 +1,12 @@
+# M11, D1077 (tests/guest-progs/m11_exit_unload.c, m11_exit_unload_dll.c,
+# m11_exit_unload_dep.c): FreeLibrary of the last reference while the process
+# exits, from a TLS callback and a DllMain at DLL_PROCESS_DETACH: the DLL
+# itself, one whose detach is still to come and one detached already. Each
+# call succeeds, nothing is unmapped, and each DLL detaches once. Before the
+# exit, FreeLibrary unloads. Before D1077 minwine unmapped the running DLL:
+# 0xC0000005. No native run: the golden is Wine's.
+exe = m11_exit_unload.exe
+files = m11_exit_unload_dll.dll m11_exit_unload_dep.dll k32_dyndll.dll
+since = M11
+timeout-seconds = 60
+profiles = no-display

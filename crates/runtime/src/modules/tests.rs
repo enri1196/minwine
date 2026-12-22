@@ -712,6 +712,26 @@ fn references_unload_dynamic_modules_and_their_dependencies() {
     assert!(!m.get("fixdll.dll").unwrap().thread_calls);
 }
 
+/// D1077: a release during process shutdown succeeds and gives nothing up,
+/// whatever the reference count.
+#[test]
+fn a_release_during_shutdown_unloads_nothing() {
+    let (mut e, mut m) = (env(), modules());
+    m.end_process_start();
+    let a = m.load_dynamic(&mut e, &Request::Name("fixdll.dll".into()), Search::DEFAULT).unwrap();
+    m.begin_init(&mut e, "fixdll.dll");
+    m.end_init(&mut e, "fixdll.dll");
+    assert_eq!(m.shutdown_steps(&mut e).len(), 1, "its one detach");
+    for _ in 0..2 {
+        let (steps, names) = m.release(a.base).unwrap();
+        assert!(steps.is_empty() && names.is_empty(), "the last reference: no second detach, no unload");
+        m.finish_unload(&mut e, &names);
+    }
+    assert_eq!(m.get("fixdll.dll").unwrap().refs, 1);
+    assert_ne!(e.vm.query(a.base).unwrap().state, State::Free, "still mapped");
+    assert_eq!(m.release(0x1234).unwrap_err(), NtStatus::DLL_NOT_FOUND);
+}
+
 #[test]
 fn the_inverted_function_table_follows_loads_and_unloads() {
     use nt_types::abi::{InvertedFunctionTable as T, InvertedFunctionTableEntry};

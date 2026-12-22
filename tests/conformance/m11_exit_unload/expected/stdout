@@ -1,0 +1,23 @@
+dep: DllMain reason 1 reserved=null
+exe: LoadLibrary dep yes
+dep: DllMain reason 0 reserved=null
+exe: FreeLibrary dep before the exit yes
+exe: dep still loaded no
+dep: DllMain reason 1 reserved=null
+dyndll: DllMain reason 1 reserved=null
+dyndll: DisableThreadLibraryCalls yes err=0
+exe: all loaded yes
+exe: dll references itself yes
+exe: FreeLibrary dll yes
+exe: dll still loaded yes
+exe: exit
+dyndll: DllMain reason 0 reserved=set
+dll: tls callback detach
+dll: FreeLibrary itself yes
+dll: itself still loaded yes
+dll: DllMain detach reserved=set
+dll: FreeLibrary of a DLL not detached yet yes
+dll: its code still runs yes
+dll: FreeLibrary of a DLL detached already yes
+dll: its code still runs yes
+dep: DllMain reason 0 reserved=set

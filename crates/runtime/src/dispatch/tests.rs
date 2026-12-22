@@ -326,6 +326,54 @@ fn shutdown_detaches_once() {
     );
 }
 
+/// Frees `free` with `LdrUnloadDll` from every detach callback, as a DLL
+/// whose TLS callback or `DllMain` calls `FreeLibrary` at exit.
+struct Freeing {
+    rt: std::sync::Weak<T>,
+    free: Vec<u64>,
+    log: Mutex<Vec<(u64, u64)>>,
+}
+
+impl GuestCaller for Freeing {
+    fn call(&self, _: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
+        let (base, reason) = (frame.arguments()[0], frame.arguments()[1]);
+        let calls = {
+            let mut log = self.log.lock().unwrap();
+            log.push((base, reason));
+            log.len()
+        };
+        // Past the six calls expected, an unload has detached again: stop.
+        if calls > 6 {
+            return Ok(GuestReturn::Returned(1));
+        }
+        let t = self.rt.upgrade().unwrap();
+        for &b in &self.free {
+            assert_eq!(t.status(RawCall::new(Sysno::LdrUnloadDll, &[b])), NtStatus::SUCCESS);
+            assert_ne!(t.rt.with_vm(|vm| vm.query(b).unwrap().state), crate::vm::State::Free, "still mapped");
+        }
+        Ok(GuestReturn::Returned(1))
+    }
+}
+
+/// D1077: `LdrUnloadDll` from a detach callback of process exit, of the
+/// calling DLL and of another, unmaps nothing and detaches nothing twice.
+#[test]
+fn an_unload_during_shutdown_changes_nothing() {
+    let t = Arc::new(T::new("exitfree"));
+    t.mock();
+    let out = t.page + 0x400;
+    let bases = ["fixdll.dll", "appdll.dll"].map(|n| {
+        assert_eq!(t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode(n), out])), NtStatus::SUCCESS);
+        t.mem.read_u64(out).unwrap()
+    });
+    let caller = Arc::new(Freeing { rt: Arc::downgrade(&t), free: bases.to_vec(), log: Mutex::default() });
+    t.rt.set_caller(caller.clone());
+    assert_eq!(t.status(RawCall::new(Sysno::LdrShutdownProcess, &[])), NtStatus::SUCCESS);
+    // Two TLS callbacks and DllMain each, the last loaded first.
+    let expected: Vec<(u64, u64)> = [[(bases[1], 0); 3], [(bases[0], 0); 3]].concat();
+    assert_eq!(*caller.log.lock().unwrap(), expected);
+}
+
 #[test]
 fn loader_bookkeeping_calls() {
     let t = T::new("addref");
