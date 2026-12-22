@@ -813,6 +813,80 @@ fn the_interfaces_of_d1036_are_bridged() {
     assert_eq!(last(), (0x1005, 4, vec![]));
 }
 
+/// D1039: SteamInput007 reaches the client at its slots; the slots that wait
+/// for a conversion do not.
+#[test]
+fn the_interfaces_of_d1039_are_bridged() {
+    const INPUT: u64 = 0xE40;
+    let mut r = Run::new();
+    r.m.put(INPUT, b"SteamInput007\0");
+    assert_eq!(r.call(op::CREATE_INTERFACE, &[INPUT]), Err(CallError::NotLoaded));
+    r.call(op::INIT, &[1, 292030]).unwrap();
+    let input = r.call(op::CREATE_INTERFACE, &[INPUT]).unwrap();
+    assert_ne!(input, 0);
+    let last = || r.h.calls.borrow().last().unwrap().clone();
+
+    // Init(bExplicitlyCallRunFrame): a bool, only al of the answer.
+    *r.h.rax.borrow_mut() = 0xAAAA_AA01;
+    assert_eq!(r.call(op::METHOD, &[input, 0, 1]), Ok(1));
+    assert_eq!(last(), (0x1001, 0, vec![1]));
+    // SetDualSenseTriggerEffect(handle, param): the pointer as it is, NULL too.
+    assert_eq!(r.call(op::METHOD, &[input, 47, 7, 0x3000]), Ok(0), "void");
+    assert_eq!(last(), (0x1001, 47, vec![7, 0x3000]));
+    r.call(op::METHOD, &[input, 47, 7, 0]).unwrap();
+    assert_eq!(last(), (0x1001, 47, vec![7, 0]));
+    // GetDigitalActionData: two bytes at the guest's pointer; none at a bad one.
+    *r.h.rax.borrow_mut() = 0x0101;
+    assert_eq!(r.call(op::METHOD, &[input, 17, 7, 9, OUT]), Ok(OUT));
+    assert_eq!(last(), (0x1001, 17, vec![7, 9]));
+    assert_eq!(r.m.get(OUT, 2), [1, 1]);
+    for bad in [0, 0x10] {
+        assert_eq!(r.call(op::METHOD, &[input, 17, 7, 9, bad]), Err(CallError::Fault));
+    }
+    let made = r.h.calls.borrow().len();
+    for slot in [2, 8, 23, 24, 25, 36, 41, 48, 0x1_0000] {
+        assert_eq!(r.call(op::METHOD, &[input, slot, 7]), Err(CallError::NotBridged), "slot {slot}");
+    }
+    assert_eq!(r.h.calls.borrow().len(), made, "nothing reached the client");
+}
+
+/// D1039: Steam Input's two callbacks whose packings differ reach the game
+/// in the Windows layout.
+#[test]
+fn the_steam_input_callbacks_are_converted() {
+    let deliver = |id, linux: Vec<u8>, windows: Vec<u8>| {
+        let r = Run::new();
+        r.call(op::INIT, &[1, 292030]).unwrap();
+        let raw = RawCallback { user: 1, id, param: 0xCCCC, size: linux.len() as i32 };
+        r.h.callbacks.borrow_mut().push((raw, linux));
+        assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+        let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
+        assert_eq!((msg.id, msg.size), (id, windows.len() as i32));
+        let st = r.e.lock();
+        let buf = &st.pending[0].1;
+        let off = (msg.param - buf.as_ptr() as u64) as usize;
+        assert_eq!(&buf[off..off + windows.len()], &windows[..], "callback {id}");
+        assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    };
+    let (app, device, creator) =
+        (292030u32.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes(), 0x99AA_BBCC_DDEE_FF00u64.to_le_bytes());
+    let int = |v: i32| v.to_le_bytes();
+
+    // SteamInputConfigurationLoaded_t: the handle at 4 on Linux, at 8 on
+    // Windows; two bools, then padding.
+    let rest = [&creator[..], &int(3), &int(4), &[1, 0]].concat();
+    deliver(
+        2803,
+        [&app[..], &device, &rest, &[0xEE; 2]].concat(),
+        [&app[..], &[0; 4], &device, &rest, &[0; 6]].concat(),
+    );
+    // SteamInputGamepadSlotChange_t.
+    let rest = [int(5), int(-1), int(0)].concat();
+    deliver(2804, [&app[..], &device, &rest].concat(), [&app[..], &[0; 4], &device, &rest, &[0; 4]].concat());
+    // SteamInputDeviceConnected_t is a handle, as it came.
+    deliver(2801, device.to_vec(), device.to_vec());
+}
+
 /// D915: a queued response call reaches the guest's buffer after the
 /// warning hooks: the object, the slot, the kind and the arguments.
 #[test]

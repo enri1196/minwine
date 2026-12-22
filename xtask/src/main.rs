@@ -68,7 +68,9 @@ API coverage
   vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
   steam-gen [--check|--report]                the Steam bridge's tables from api/steam/interfaces.txt (D787); --report
                                               counts its slots per interface and why= class (D1038)
-  steam-check                                 SteamAPI_Init as app 480 under minwine, with the user's Steam (D787)
+  steam-check [--bridge]                      SteamAPI_Init as app 480 under minwine, with the user's Steam (D787);
+                                              --bridge asks the bridge itself for every described interface version
+                                              and makes a few calls, without a steam_api64.dll (D1039)
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/, marked as a debug or
@@ -431,7 +433,10 @@ fn main() -> ExitCode {
         "gamepad-db" => gamepad_db::run(&root, &args),
         "vk-gen" => vkgen::run(&root, &args),
         "steam-gen" => steamgen::run(&root, &args),
-        "steam-check" => no_more(&args).and_then(|()| steamcheck::run(&root)),
+        "steam-check" => {
+            let bridge = take_flag(&mut args, "--bridge");
+            no_more(&args).and_then(|()| steamcheck::run(&root, bridge))
+        }
         "m9-host-check" => m9::host_check(&root, &args),
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),

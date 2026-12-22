@@ -14,7 +14,13 @@
 //!   running, or when it runs in another network namespace (the client's
 //!   IPC is a loopback TCP connection, D787 §2).
 //!
-//! The program prints relations only (never the Steam ID or the account),
+//! `cargo xtask steam-check --bridge` (D1039) runs `m11_steam_bridge.exe`
+//! instead, against the same client and skipped for the same reasons. It uses
+//! no `steam_api64.dll`: the program loads the bridge itself, asks it for
+//! every interface version `api/steam/interfaces.txt` describes, and makes
+//! the calls of [`BRIDGE_CHECKS`].
+//!
+//! The programs print relations only (never the Steam ID or the account),
 //! and so does this runner. It is a manual check: CI has no Steam.
 
 use std::io::Read;
@@ -58,6 +64,23 @@ const EXPECTED: [&str; 24] = [
     "shutdown: done",
 ];
 
+/// The lines `--bridge` wants after the versions' `object` lines: one per row
+/// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
+/// compares them). Each reads only, unless its entry says who allowed what.
+const BRIDGE_CHECKS: [&str; 5] = [
+    // D1039: Steam Input's version of Steamworks v165.
+    "input.init: yes",
+    // D915's interfaces, live: a lobby search, a P2P question, a LAN list.
+    "mm.lobby-list: call-result-ok",
+    "mm.lobby-data-count: number",
+    "net.p2p-session-state: done",
+    "servers.lan: refresh-complete",
+];
+
+/// Described versions the user's Linux client answers NULL for, each with
+/// the run that showed it: a game asking for one gets NULL too.
+const CLIENT_NULL: [&str; 0] = [];
+
 /// How long one run may take.
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -76,14 +99,34 @@ fn find_dll(home: &Path) -> Option<PathBuf> {
     KNOWN.iter().map(|k| library.join(k)).find(|p| p.is_file())
 }
 
-/// Whether the lines of a run's output are exactly the good ones.
-fn verdict(stdout: &str) -> std::result::Result<(), String> {
+/// Whether the lines of a run's output are exactly the `expected` ones.
+fn verdict(expected: &[&str], stdout: &str) -> std::result::Result<(), String> {
     let lines: Vec<&str> = stdout.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
-    if lines == EXPECTED {
+    if lines == expected {
         return Ok(());
     }
-    let first_bad = EXPECTED.iter().zip(&lines).position(|(e, l)| e != l).unwrap_or(lines.len().min(EXPECTED.len()));
-    Err(format!("expected {:?} at line {}", EXPECTED.get(first_bad), first_bad + 1))
+    let first_bad = expected.iter().zip(&lines).position(|(e, l)| e != l).unwrap_or(lines.len().min(expected.len()));
+    Err(format!("expected {:?} at line {}", expected.get(first_bad), first_bad + 1))
+}
+
+/// How the bridge probe asks for `version` (the program's header says what
+/// each way does). A version that needs another way, or that no call returns
+/// by its name, gets its case here.
+fn way(version: &str) -> &'static str {
+    if version.starts_with("SteamClient") { "client" } else { "generic" }
+}
+
+/// The probe's `versions.txt`: every described version, in the file's order.
+fn versions_file(versions: &[String]) -> String {
+    versions.iter().map(|v| format!("{} {v}\n", way(v))).collect()
+}
+
+/// The lines a good `--bridge` run prints, in order.
+fn bridge_expected(versions: &[String]) -> Vec<String> {
+    let objects = versions
+        .iter()
+        .map(|v| format!("{v}: object {}", if CLIENT_NULL.contains(&v.as_str()) { "null" } else { "yes" }));
+    objects.chain(BRIDGE_CHECKS.map(String::from)).chain(["shutdown: done".to_string()]).collect()
 }
 
 /// A minwine line about the bridge, with no long number in it (a Steam
@@ -98,46 +141,69 @@ fn skip(why: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn run(root: &Path) -> Result<()> {
+pub fn run(root: &Path, bridge: bool) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let Some(pid) = steam_pid(&home) else { return skip("no Steam client is running (~/.steam/steam.pid)") };
     let ns = |p: &str| std::fs::read_link(p).ok();
     if ns("/proc/self/ns/net") != ns(&format!("/proc/{pid}/ns/net")) {
         return skip("the Steam client is in another network namespace");
     }
+    if bridge {
+        let versions = crate::steamgen::versions(root)?;
+        build(root)?;
+        let (app, exe) = app_folder(root, "bridge", "m11_steam_bridge.exe")?;
+        util::write(&app.join("versions.txt"), &versions_file(&versions))?;
+        let expected = bridge_expected(&versions);
+        return launch(root, &app, &exe, &expected.iter().map(String::as_str).collect::<Vec<_>>());
+    }
     let Some(dll) = find_dll(&home) else {
         return skip("no steam_api64.dll (set MINWINE_STEAM_API64 to one)");
     };
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
-    crate::guest::build_dlls(root, false)?;
-    crate::guest::build_progs(root)?;
-
-    let dir = root.join("target/steam-check");
-    let app = dir.join("app");
-    let _ = std::fs::remove_dir_all(&app);
-    std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+    build(root)?;
+    let (app, exe) = app_folder(root, "app", "m11_steam_init.exe")?;
     let copy = app.join("steam_api64.dll");
     std::fs::copy(&dll, &copy).map_err(|e| format!("{}: {e}", dll.display()))?;
     let mut perms = std::fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
     perms.set_readonly(true);
     std::fs::set_permissions(&copy, perms).map_err(|e| e.to_string())?;
-    std::fs::write(app.join("steam_appid.txt"), "480\n").map_err(|e| e.to_string())?;
-    let exe = app.join("m11_steam_init.exe");
-    std::fs::copy(root.join("target/guest-progs/m11_steam_init.exe"), &exe).map_err(|e| e.to_string())?;
     println!("steam-check: {} copied read-only into {}", dll.display(), app.display());
+    launch(root, &app, &exe, &EXPECTED)
+}
 
+/// Build what a run uses: the CLI, the guest DLLs and the guest programs.
+fn build(root: &Path) -> Result<()> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
+    crate::guest::build_dlls(root, false)?;
+    crate::guest::build_progs(root).map(|_| ())
+}
+
+/// A new `target/steam-check/<name>` holding guest program `exe` and a
+/// `steam_appid.txt` of 480: the folder and the program's path in it.
+fn app_folder(root: &Path, name: &str, exe: &str) -> Result<(PathBuf, PathBuf)> {
+    let app = root.join("target/steam-check").join(name);
+    let _ = std::fs::remove_dir_all(&app);
+    std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+    std::fs::write(app.join("steam_appid.txt"), "480\n").map_err(|e| e.to_string())?;
+    let copy = app.join(exe);
+    std::fs::copy(root.join("target/guest-progs").join(exe), &copy).map_err(|e| e.to_string())?;
+    Ok((app, copy))
+}
+
+/// Run `exe` in `app` under `minwine run --steam` as app 480, show its lines
+/// and want exactly the `expected` ones.
+fn launch(root: &Path, app: &Path, exe: &Path, expected: &[&str]) -> Result<()> {
     let mut child = Command::new(root.join("target/debug/minwine"))
         .arg("run")
         .arg("--steam")
         .arg("--console=none")
         .arg("--prefix")
-        .arg(dir.join("prefix"))
+        .arg(root.join("target/steam-check/prefix"))
         .arg("--system32")
         .arg(root.join("target/guest/system32"))
         .args(["--env", "SteamAppId=480"])
-        .arg(&exe)
-        .current_dir(&app)
+        .arg(exe)
+        .current_dir(app)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -179,7 +245,7 @@ pub fn run(root: &Path) -> Result<()> {
         println!("  [minwine] {line}");
     }
     println!("steam-check: {status}");
-    match verdict(&stdout) {
+    match verdict(expected, &stdout) {
         Ok(()) if status.success() => {
             println!("steam-check: passed");
             Ok(())
@@ -196,6 +262,7 @@ mod tests {
     #[test]
     fn the_verdict_wants_every_line() {
         let good = EXPECTED.join("\n") + "\n";
+        let verdict = |out: &str| verdict(&EXPECTED, out);
         assert_eq!(verdict(&good), Ok(()));
         assert_eq!(verdict(&good.replace("\n", "\r\n")), Ok(()));
         assert!(verdict(&good.replace("app-id-is-480: yes", "app-id-is-480: no")).unwrap_err().contains("line 10"));
@@ -206,6 +273,45 @@ mod tests {
                 .contains("line 5")
         );
         assert!(verdict("").is_err());
+    }
+
+    /// D1039: every described version is asked for, and wanted, once.
+    #[test]
+    fn the_bridge_probe_asks_for_every_described_version() {
+        let versions = crate::steamgen::versions(&util::root()).unwrap();
+        assert!(versions.iter().any(|v| v == "SteamInput007"));
+        let asked = versions_file(&versions);
+        let expected = bridge_expected(&versions);
+        assert_eq!(asked.lines().count(), versions.len());
+        assert_eq!(expected.len(), versions.len() + BRIDGE_CHECKS.len() + 1);
+        for ((v, line), want) in versions.iter().zip(asked.lines()).zip(&expected) {
+            let way = if v.starts_with("SteamClient0") { "client" } else { "generic" };
+            assert_eq!(line, format!("{way} {v}"));
+            assert!(v.len() < 64, "the program reads 63 characters");
+            assert!(want.strip_prefix(v.as_str()).is_some_and(|w| matches!(w, ": object yes" | ": object null")));
+        }
+        for v in CLIENT_NULL {
+            assert!(versions.iter().any(|d| d == v), "{v} is not described");
+        }
+        assert_eq!(expected.last().unwrap(), "shutdown: done");
+    }
+
+    /// D1039: [`BRIDGE_CHECKS`] is the program's `CHECKS`: same names, same
+    /// good answers, same order.
+    #[test]
+    fn the_bridge_checks_are_the_programs() {
+        let c = util::read(&util::root().join("tests/guest-progs/m11_steam_bridge.c")).unwrap();
+        let rows = c.split("} CHECKS[] = {").nth(1).unwrap().split("};").next().unwrap();
+        let call_ok = c.lines().find_map(|l| l.strip_prefix("#define CALL_OK ")).unwrap().trim_matches('"');
+        let lines: Vec<String> = rows
+            .lines()
+            .filter_map(|l| {
+                let mut cells = l.trim().strip_prefix('{')?.split(',').map(|w| w.trim().trim_matches('"'));
+                let (name, good) = (cells.next()?, cells.next()?);
+                Some(format!("{name}: {}", if good == "CALL_OK" { call_ok } else { good }))
+            })
+            .collect();
+        assert_eq!(lines, BRIDGE_CHECKS);
     }
 
     #[test]

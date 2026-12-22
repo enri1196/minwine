@@ -832,6 +832,49 @@ mod tests {
         assert_eq!(at(b"SteamUtils010", 34).conv, Conv::Forward);
     }
 
+    /// D1039: SteamInput007 is SteamInput006 slot for slot, the DualSense
+    /// trigger effect is forwarded in both, and Steam Input's callbacks have
+    /// their layouts.
+    #[test]
+    fn the_interfaces_of_d1039() {
+        let seven = interface(interface_index(b"SteamInput007").unwrap()).unwrap();
+        let six = interface(interface_index(b"SteamInput006").unwrap()).unwrap();
+        assert_eq!((seven.slots, seven.methods.len()), (48, 48), "every slot named");
+        assert_eq!(seven.methods, six.methods);
+        assert!(seven.methods.iter().all(|m| m.linux == m.slot), "no overloads");
+        let at = |slot: usize| &seven.methods[slot];
+        for (slot, name, ret) in [
+            (17, "GetDigitalActionData", Ret::Sret(2)),
+            (21, "GetAnalogActionData", Ret::Sret(16)),
+            (29, "GetMotionData", Ret::Sret(40)),
+        ] {
+            assert_eq!((at(slot).name, at(slot).ret), (name, ret));
+        }
+        assert_eq!((at(0).name, at(7).name), ("Init", "EnableDeviceCallbacks"));
+        assert_eq!((at(47).name, at(47).conv), ("SetDualSenseTriggerEffect", Conv::Forward));
+        assert_eq!((at(47).ret, at(47).args), (Ret::Void, &[Arg::Int, Arg::Ptr][..]));
+        let mut unbridged = seven.methods.iter().filter(|m| m.conv == Conv::Unbridged).map(|m| m.slot);
+        assert!(unbridged.by_ref().eq([2, 8, 23, 24, 25, 36, 41]));
+        // 005 stops before the trigger effect.
+        let five = interface(interface_index(b"SteamInput005").unwrap()).unwrap();
+        assert!(five.slots == 47 && five.methods.iter().all(|m| m.name != "SetDualSenseTriggerEffect"));
+
+        let of = |id| callback(id).unwrap();
+        for (id, name, windows, linux) in [
+            (2801, "SteamInputDeviceConnected_t", 8, 8),
+            (2802, "SteamInputDeviceDisconnected_t", 8, 8),
+            (2803, "SteamInputConfigurationLoaded_t", 40, 32),
+            (2804, "SteamInputGamepadSlotChange_t", 32, 24),
+        ] {
+            assert_eq!((of(id).name, of(id).windows_size, of(id).linux_size), (name, windows, linux));
+            assert_eq!(of(id).same_layout(), windows == linux);
+        }
+        let offsets =
+            |id, want: &[(u16, u16)]| of(id).fields.iter().map(|f| (f.windows, f.linux)).eq(want.iter().copied());
+        assert!(offsets(2803, &[(0, 0), (8, 4), (16, 12), (24, 20), (28, 24), (32, 28), (33, 29)]));
+        assert!(offsets(2804, &[(0, 0), (8, 4), (16, 12), (20, 16), (24, 20)]));
+    }
+
     /// D915: the four versions Clair Obscur asks for, at its flat exports'
     /// slots, and the layouts of their callbacks.
     #[test]

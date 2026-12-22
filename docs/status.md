@@ -1163,6 +1163,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   invites or messages), STEAMUSERSTATS_INTERFACE_VERSION013 and
   SteamMatchMakingServers003, and SteamUtils007's `GetIPCountry`. The
   Witcher 3 plays its intro under `--steam` (M11, D1036).
+- The Steam bridge carries SteamInput007, and SteamInput006 and 007 forward
+  `SetDualSenseTriggerEffect`. Steam Input's callbacks (2801 to 2804) are
+  converted to the Windows layout. `cargo xtask steam-check --bridge` asks
+  the running client for every described interface through the bridge
+  itself (M11, D1039).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

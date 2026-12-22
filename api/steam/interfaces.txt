@@ -741,6 +741,16 @@ callback 1330 RemoteStoragePublishedFileUpdated_t m_nPublishedFileId:u64 m_nAppI
 callback 1331 RemoteStorageFileWriteAsyncComplete_t m_eResult:enum
 callback 1332 RemoteStorageFileReadAsyncComplete_t m_hFileReadAsync:u64 m_eResult:enum m_nOffset:u32 m_cubRead:u32
 callback 1333 RemoteStorageLocalFileChange_t
+# ISteamInput's callbacks (D1039), the base 2800: members from the public
+# API reference (ISteamInput's callbacks section). 2803's and 2804's ids,
+# sizes on both sides and member offsets are also what lsteamclient's
+# converter has (read for behaviour only, D787); 2801 and 2802 are the base
+# plus their offsets, inferred: lsteamclient has no converter for them, as
+# their layout is the same on both sides. No run has shown one yet.
+callback 2801 SteamInputDeviceConnected_t m_ulConnectedDeviceHandle:u64
+callback 2802 SteamInputDeviceDisconnected_t m_ulDisconnectedDeviceHandle:u64
+callback 2803 SteamInputConfigurationLoaded_t m_unAppID:u32 m_ulDeviceHandle:u64 m_ulMappingCreator:steamid m_unMajorRevision:u32 m_unMinorRevision:u32 m_bUsesSteamInputAPI:bool m_bUsesGamepadAPI:bool
+callback 2804 SteamInputGamepadSlotChange_t m_unAppID:u32 m_ulDeviceHandle:u64 m_eDeviceType:enum m_nOldGamepadSlot:i32 m_nNewGamepadSlot:i32
 
 # a target program's steam_api64.dll (D808): slots 0 to 75 from its flat
 # exports (target/steam-layer/gow, the "flat slots" table), all resolved;
@@ -838,9 +848,13 @@ interface SteamFriends017 76
 # reads and action queries forwarded, the action-data structs through
 # MSVC's hidden pointer (sret-n). Unbridged: the manifest path (a host
 # path, D788), the action-event callback (a guest function), the glyphs
-# (host file paths), ShowBindingPanel (Steam's binding editor in the
-# overlay: the configuration write) and SetDualSenseTriggerEffect (its
-# ScePadTriggerEffectParam is not described yet).
+# (host file paths) and ShowBindingPanel (Steam's binding editor in the
+# overlay: the configuration write).
+# D1039: SetDualSenseTriggerEffect's ScePadTriggerEffectParam passes as it
+# is. lsteamclient hands the pointer on unconverted, for 32-bit programs
+# too, which a struct with a pointer in it could not take; the members the
+# API reference's example sets are integers. Inferred from that: the
+# struct's layout is the same on both sides.
 interface SteamInput006 48
 0  Init                                  forward   bool int
 1  Shutdown                              forward   bool
@@ -889,7 +903,7 @@ interface SteamInput006 48
 44 GetDeviceBindingRevision              forward   bool int ptr ptr
 45 GetRemotePlaySessionID                forward   u32 int
 46 GetSessionInputConfigurationSettings  forward   u32
-47 SetDualSenseTriggerEffect             unbridged void int ptr why=unchecked-args
+47 SetDualSenseTriggerEffect             forward   void int ptr
 
 # SteamController008 (D817): both a target program games' steam_api64.dll ask
 # for it; slots 0 to 33 from their flat exports (the "flat slots" tables),
@@ -1801,3 +1815,60 @@ interface SteamMatchMakingServers003 18
 15 ServerRules                           forward   i32 int u16 rules-response
 16 ServerFriends                         unbridged i32 why=needs-c9
 17 CancelServerQuery                     cancel-query void int
+
+# D1039: SteamInput007, which Steamworks v165's steam_api64.dll asks for
+# (The Witcher 3, Hogwarts Legacy). Slots 0 to 47 from its flat exports
+# (hogwarts-flat-slots.txt): SteamInput006's names at 006's slots. The flat
+# wrappers and lsteamclient's functions of the two versions pass the same
+# arguments (the evidence README, "SteamInput007 against SteamInput006"),
+# and the API reference's signatures fit both. So every method has 006's
+# conversion.
+interface SteamInput007 48
+0  Init                                  forward   bool int
+1  Shutdown                              forward   bool
+2  SetInputActionManifestFilePath        unbridged bool path why=needs-c2
+3  RunFrame                              forward   void int
+4  BWaitForData                          forward   bool int int
+5  BNewDataAvailable                     forward   bool
+6  GetConnectedControllers               forward   i32 ptr
+7  EnableDeviceCallbacks                 forward   void
+8  EnableActionEventCallbacks            unbridged void fnptr why=needs-c7
+9  GetActionSetHandle                    forward   u64 str
+10 ActivateActionSet                     forward   void int int
+11 GetCurrentActionSet                   forward   u64 int
+12 ActivateActionSetLayer                forward   void int int
+13 DeactivateActionSetLayer              forward   void int int
+14 DeactivateAllActionSetLayers          forward   void int
+15 GetActiveActionSetLayers              forward   i32 int ptr
+16 GetDigitalActionHandle                forward   u64 str
+17 GetDigitalActionData                  forward   sret-2 int int
+18 GetDigitalActionOrigins               forward   i32 int int int ptr
+19 GetStringForDigitalActionName         forward   u64 int
+20 GetAnalogActionHandle                 forward   u64 str
+21 GetAnalogActionData                   forward   sret-16 int int
+22 GetAnalogActionOrigins                forward   i32 int int int ptr
+23 GetGlyphPNGForActionOrigin            unbridged u64 int int int why=needs-c3
+24 GetGlyphSVGForActionOrigin            unbridged u64 int int why=needs-c3
+25 GetGlyphForActionOrigin_Legacy        unbridged u64 int why=needs-c3
+26 GetStringForActionOrigin              forward   u64 int
+27 GetStringForAnalogActionName          forward   u64 int
+28 StopAnalogActionMomentum              forward   void int int
+29 GetMotionData                         forward   sret-40 int
+30 TriggerVibration                      forward   void int int int
+31 TriggerVibrationExtended              forward   void int int int int int
+32 TriggerSimpleHapticEvent              forward   void int int int int int int
+33 SetLEDColor                           forward   void int int int int int
+34 Legacy_TriggerHapticPulse             forward   void int int int
+35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
+36 ShowBindingPanel                      unbridged bool int why=q8
+37 GetInputTypeForHandle                 forward   i32 int
+38 GetControllerForGamepadIndex          forward   u64 int
+39 GetGamepadIndexForController          forward   i32 int
+40 GetStringForXboxOrigin                forward   u64 int
+41 GetGlyphForXboxOrigin                 unbridged u64 int why=needs-c3
+42 GetActionOriginFromXboxOrigin         forward   i32 int int
+43 TranslateActionOrigin                 forward   i32 int int
+44 GetDeviceBindingRevision              forward   bool int ptr ptr
+45 GetRemotePlaySessionID                forward   u32 int
+46 GetSessionInputConfigurationSettings  forward   u32
+47 SetDualSenseTriggerEffect             forward   void int ptr
