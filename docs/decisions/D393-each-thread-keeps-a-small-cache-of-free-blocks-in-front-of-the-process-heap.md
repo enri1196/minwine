@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-20
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1079
 - **Superseded by:** —
 
 `RtlAllocateHeap` and `RtlFreeHeap` on the **process heap** serve blocks of

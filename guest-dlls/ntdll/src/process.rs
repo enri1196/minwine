@@ -97,6 +97,9 @@ pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
     crate::sync::discard_terminated_waiters();
     crate::heap::RtlUnlockHeap(heap);
     RtlReleasePebLock();
+    // Before the DLLs' detach notifications, whose destructors may free a
+    // block twice (D1079).
+    crate::heap::begin_exit();
     stubs::LdrShutdownProcess();
     stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, status);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)

@@ -783,7 +783,8 @@ below 16 are `STATUS_NOT_IMPLEMENTED`.
 - `NtTerminateProcess(NULL, status)` ends every other thread (their
   objects are signaled with `status`) and parks them at a safe point with
   glibc's `SIGRTMIN` (D72, D75); `RtlExitUserProcess` takes the loader
-  lock, the PEB lock and the process heap's lock first.
+  lock, the PEB lock and the process heap's lock first. After it, and
+  before the DLLs' detach, no heap releases memory any more (D1079).
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).

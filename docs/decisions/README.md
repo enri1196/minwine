@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1060 entries: 1047 active, 13 superseded.
+1061 entries: 1048 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -72,7 +72,7 @@ is in `claude.md`, section "Decisions".
 | D45 | File I/O, information classes and copy-out (M3) | active | M3 | D597 | — | [D45-file-io-information-classes-and-copy-out-m3.md](D45-file-io-information-classes-and-copy-out-m3.md) |
 | D46 | Loading DLLs in M3 | active | — | — | — | [D46-loading-dlls-in-m3.md](D46-loading-dlls-in-m3.md) |
 | D47 | `Ldr*` and `NtOpenFile` in the syscall table (M3) | active | M3 | D596 | — | [D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md](D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md) |
-| D48 | ntdll v0 (M3) | active | M3 | D314, D826 | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
+| D48 | ntdll v0 (M3) | active | M3 | D314, D826, D1079 | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
 | D49 | Self-checking cases for what the oracle lacks (M3) | active | M3 | — | — | [D49-self-checking-cases-for-what-the-oracle-lacks-m3.md](D49-self-checking-cases-for-what-the-oracle-lacks-m3.md) |
 | D50 | The `minwine run` work directory (M3) | active | M3 | D76 | — | [D50-the-minwine-run-work-directory-m3.md](D50-the-minwine-run-work-directory-m3.md) |
 | D51 | The decoder fuzz target (M3) | active | M3 | — | — | [D51-the-decoder-fuzz-target-m3.md](D51-the-decoder-fuzz-target-m3.md) |
@@ -406,7 +406,7 @@ is in `claude.md`, section "Decisions".
 | D390 | Opening an existing file reuses the probe and the open's own stat | active | M9 | — | — | [D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md](D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md) |
 | D391 | A timer resolution request of 1 ms or finer gives the guest's threads 1 ns timer slack | active | M9 | — | — | [D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md](D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md) |
 | D392 | An asynchronous regular-file read the page cache holds completes before its call returns | active | M9 | D985 | — | [D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md](D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md) |
-| D393 | Each thread keeps a small cache of free blocks in front of the process heap | active | M9 | — | — | [D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md](D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md) |
+| D393 | Each thread keeps a small cache of free blocks in front of the process heap | active | M9 | D1079 | — | [D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md](D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md) |
 | D394 | M9 Task 26: the Edit control as built (amends D371) | active | M9 | D395, D397, D410, D411, D415, D449, D712, D713, D714 | — | [D394-m9-task-26-the-edit-control-as-built-amends-d371.md](D394-m9-task-26-the-edit-control-as-built-amends-d371.md) |
 | D395 | M9 Task 26: scroll bars, ScrollWindow and child frames as built (amends D371, D366, D394) | active | M9 | D442, D449 | — | [D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md](D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md) |
 | D396 | M9 Task 26: the ListBox and ComboBox controls as built (amends D371) | active | M9 | D397, D411, D449 | — | [D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md](D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md) |
@@ -1085,5 +1085,6 @@ is in `claude.md`, section "Decisions".
 | D1075 | WSAAddressToStringW and WSAStringToAddressW write and read one text form (amends D749) | active | M11 | — | — | [D1075-wsaaddresstostringw-and-wsastringtoaddressw-write-and-read-one-text-form.md](D1075-wsaaddresstostringw-and-wsastringtoaddressw-write-and-read-one-text-form.md) |
 | D1077 | A DLL freed while the process exits stays loaded (amends D55) | active | M11 | — | — | [D1077-a-dll-freed-while-the-process-exits-stays-loaded.md](D1077-a-dll-freed-while-the-process-exits-stays-loaded.md) |
 | D1078 | A DLL detaches once, whatever its detach does (amends D55) | active | M11 | — | — | [D1078-a-dll-detaches-once-whatever-its-detach-does.md](D1078-a-dll-detaches-once-whatever-its-detach-does.md) |
+| D1079 | The heap releases nothing once process exit has begun (amends D48, D393) | active | M11 | — | — | [D1079-the-heap-releases-nothing-once-process-exit-has-begun.md](D1079-the-heap-releases-nothing-once-process-exit-has-begun.md) |
 
 <!-- index:end -->

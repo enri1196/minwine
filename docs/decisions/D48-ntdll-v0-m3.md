@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M3
-- **Amended by:** D314, D826
+- **Amended by:** D314, D826, D1079
 - **Superseded by:** —
 
 **Scope.** 115 functions plus 14 `Zw*` aliases:

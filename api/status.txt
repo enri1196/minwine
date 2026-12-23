@@ -88,7 +88,7 @@ ntdll.dll RtlDecodePointer                             tested   tests=conformanc
 ntdll.dll RtlDecodeSystemPointer                       tested   tests=conformance:ntdll_m4
 ntdll.dll RtlDeleteCriticalSection                     tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlDestroyEnvironment                        tested   tests=conformance:ntdll_m4,rtl::env
-ntdll.dll RtlDestroyHeap                               tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlDestroyHeap                               tested   tests=conformance:ntdll_rtl,conformance:m11_exit_heap,rtl::heap
 ntdll.dll RtlDetermineDosPathNameType_U                tested   tests=conformance:ntdll_m4,rtl::path
 ntdll.dll RtlDllShutdownInProgress                     tested   tests=conformance:ntdll_m4
 ntdll.dll RtlDoesFileExists_U                          tested   tests=conformance:ntdll_m4,rtl::path
@@ -106,14 +106,14 @@ ntdll.dll RtlEnterCriticalSection                      tested   tests=conformanc
 ntdll.dll RtlEqualString                               tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlEqualUnicodeString                        tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlEraseUnicodeString                        tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlExitUserProcess                           tested   tests=conformance:ntdll_m4
+ntdll.dll RtlExitUserProcess                           tested   tests=conformance:ntdll_m4,conformance:m11_exit_heap
 ntdll.dll RtlExpandEnvironmentStrings                  partial   # counted-string form of _U; ReturnLength in units with the NUL (inferred, phnt prototype); the PS PC SDK runtime.dll resolves it
 ntdll.dll RtlExpandEnvironmentStrings_U                tested   tests=conformance:ntdll_m4,rtl::env
 ntdll.dll RtlFillMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlFindCharInUnicodeString                   tested   tests=conformance:ntdll_rtl,conformance:ntdll_selfcheck
 ntdll.dll RtlFindExportedRoutineByName                 tested   tests=conformance:ntdll_m4
 ntdll.dll RtlFreeAnsiString                            tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlFreeHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlFreeHeap                                  tested   tests=conformance:ntdll_rtl,conformance:m11_exit_heap,rtl::heap
 ntdll.dll RtlFreeUTF8String                            tested   tests=conformance:ntdll_selfcheck
 ntdll.dll RtlFreeUnicodeString                         tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlGetCriticalSectionRecursionCount          tested   tests=conformance:ntdll_selfcheck
@@ -179,7 +179,7 @@ ntdll.dll RtlQueryEnvironmentVariable_U                tested   tests=conformanc
 ntdll.dll RtlQueryHeapInformation                      partial  tests=conformance:ntdll_rtl,rtl::heap   # HeapCompatibilityInformation only
 ntdll.dll RtlQueryPerformanceCounter                   tested   tests=conformance:ntdll_m4
 ntdll.dll RtlQueryPerformanceFrequency                 tested   tests=conformance:ntdll_m4
-ntdll.dll RtlReAllocateHeap                            tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlReAllocateHeap                            tested   tests=conformance:ntdll_rtl,conformance:m11_exit_heap,rtl::heap
 ntdll.dll RtlReleasePebLock                            tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck
 ntdll.dll RtlReleaseRelativeName                       tested   tests=conformance:ntdll_m4
 ntdll.dll RtlRestoreLastWin32Error                     tested   tests=conformance:ntdll_rtl
@@ -483,8 +483,8 @@ kernelbase.dll GlobalUnWire                                 implemented
 kernelbase.dll GlobalWire                                   implemented
 kernelbase.dll HeapCompact                                  implemented
 kernelbase.dll HeapCreate                                   tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx
-kernelbase.dll HeapDestroy                                  tested   tests=conformance:k32_basics,rtl::heap
-kernelbase.dll HeapFree                                     tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll HeapDestroy                                  tested   tests=conformance:k32_basics,conformance:m11_exit_heap,rtl::heap
+kernelbase.dll HeapFree                                     tested   tests=conformance:k32_basics,conformance:m11_exit_heap,rtl::heap
 kernelbase.dll HeapLock                                     tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll HeapQueryInformation                         tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll HeapSetInformation                           tested   tests=conformance:k32_more,rtl::heap

@@ -15,6 +15,8 @@
 //! - A fixed-size heap (not `HEAP_GROWABLE`, with a reserve size) is one
 //!   segment of that size and has no large blocks, so requests that do not
 //!   fit fail, as on Windows.
+//! - Once process exit has begun ([`Heap::begin_exit`]) nothing is released:
+//!   a free or a destroy succeeds, and the memory keeps its contents (D1079).
 //!
 //! The heap state lives in guest memory, behind the [`Memory`] trait, so
 //! ntdll runs it on guest pointers and the tests on a mock. The header has
@@ -128,7 +130,7 @@ nt_types::abi_struct! {
         free: [u64; CLASSES] = 80,
         /// The layout sequence (D393): odd while the segment list or the
         /// current segment changes, so [`Heap::cacheable`] can check ownership
-        /// without the lock.
+        /// without the lock; odd for good once process exit has begun (D1079).
         layout: u64 = 888,
     }
 }
@@ -355,9 +357,9 @@ impl Heap {
                 return None;
             }
             // Odd while the segments change: an unlocked ownership check
-            // retries or gives up (D393).
+            // retries or gives up (D393). It stays odd after exit began.
             let layout = self.get(m, H_LAYOUT);
-            self.set(m, H_LAYOUT, layout + 1);
+            self.set(m, H_LAYOUT, layout | 1);
             core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::Release);
             match self.get(m, H_SEGMENTS) {
                 0 => self.set(m, H_FIRST_USED, at),
@@ -369,8 +371,8 @@ impl Heap {
             self.set(m, H_SEGMENTS, seg);
             (at, committed, end) = (seg + SEGMENT_HEADER, seg + COMMIT_STEP, seg + seg_size);
             self.set(m, H_SEGMENT_END, end);
-            // The new segment is current and empty before the sequence is
-            // even again.
+            // The new segment is current and empty before the sequence
+            // moves on.
             self.set(m, H_BUMP, at);
             self.set(m, H_COMMITTED, committed);
             core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::Release);
@@ -486,14 +488,38 @@ impl Heap {
             .then(|| (block, m.read_u64(Heap::size_word(block)), t))
     }
 
+    /// Process exit has begun, and only the exiting thread is left: from now
+    /// on the heap releases nothing (D1079). The layout sequence turns odd for
+    /// good, which sends every free to [`Heap::free`] without a test of its
+    /// own on the thread caches' path.
+    pub fn begin_exit<M: Memory>(self, m: &mut M) {
+        if self.valid(m) {
+            self.set(m, H_LAYOUT, self.get(m, H_LAYOUT) | 1);
+        }
+    }
+
+    /// Has process exit begun? Under the heap's lock, where the segments are
+    /// not changing.
+    fn exiting<M: Memory>(self, m: &M) -> bool {
+        self.get(m, H_LAYOUT) & 1 != 0
+    }
+
     /// `RtlFreeHeap`. NULL is fine; anything that is not a busy block of a
-    /// heap fails.
+    /// heap fails. Once process exit has begun a busy block stays busy, with
+    /// its contents (D1079).
     pub fn free<M: Memory>(self, m: &mut M, ptr: u64) -> bool {
         if ptr == 0 {
             return self.valid(m);
         }
         let Some((block, _, t)) = self.busy(m, ptr) else { return false };
-        if t >> 16 & 0xFFFF == LARGE_BUSY {
+        let (large, class) = (t >> 16 & 0xFFFF == LARGE_BUSY, (t & 0xFFFF) as usize);
+        if !large && class >= CLASSES {
+            return false;
+        }
+        if self.exiting(m) {
+            return true;
+        }
+        if large {
             let base = block - LARGE_HEADER;
             let (next, prev) = (
                 m.read_u64(base + offset_of!(LargeHeader, next) as u64),
@@ -510,10 +536,6 @@ impl Heap {
             m.write_u64(Heap::tag_word(block), 0);
             m.release(base);
             return true;
-        }
-        let class = (t & 0xFFFF) as usize;
-        if class >= CLASSES {
-            return false;
         }
         let list = free_list(class);
         m.write_u64(Heap::tag_word(block), tag(FREE, class));
@@ -692,10 +714,15 @@ impl Heap {
         })
     }
 
-    /// `RtlDestroyHeap`: release every reservation of the heap.
+    /// `RtlDestroyHeap`: release every reservation of the heap. Once process
+    /// exit has begun the heap only stops being one: its memory stays (D1079).
     pub fn destroy<M: Memory>(self, m: &mut M) -> bool {
         if !self.valid(m) {
             return false;
+        }
+        if self.exiting(m) {
+            self.set(m, H_MAGIC, 0);
+            return true;
         }
         let mut large = self.get(m, H_LARGE);
         while large != 0 {
@@ -949,6 +976,67 @@ mod tests {
         let big = h.realloc(&mut m, 0, b, 1 << 20).unwrap();
         assert_eq!(m.read_u64(big), 0x1122_3344);
         assert_eq!(h.realloc(&mut m, 0, big, (1 << 20) + 100), Some(big), "the reservation has room");
+    }
+
+    /// D1079: a free after process exit began succeeds and changes nothing,
+    /// so a second free of the same block does too, and pointers that are no
+    /// busy block fail as ever.
+    #[test]
+    fn nothing_is_released_once_exit_has_begun() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let class = Heap::cache_class(40).unwrap();
+        let small = h.alloc(&mut m, 0, 40).unwrap();
+        let large = h.alloc(&mut m, 0, LARGE * 2).unwrap();
+        let freed = h.alloc(&mut m, 0, 40).unwrap();
+        assert!(h.free(&mut m, freed));
+        let (cached, _) = h.cache_take(&mut m, Heap::cache_class(100).unwrap(), 1);
+        for p in [small, large] {
+            m.write_u64(p, 0);
+            m.write_u64(BuffPtr::<u64>::new(p).add(1).addr(), 0x1122_3344);
+        }
+        assert!(h.cacheable(&m, small).is_some());
+        h.begin_exit(&mut m);
+        h.begin_exit(&mut m);
+        assert_eq!(h.cacheable(&m, small), None, "no thread cache takes a block");
+        for p in [small, large] {
+            for _ in 0..2 {
+                assert!(h.free(&mut m, p), "{p:#x}");
+                assert_eq!(m.read_u64(p), 0);
+                assert_eq!(m.read_u64(BuffPtr::<u64>::new(p).add(1).addr()), 0x1122_3344);
+                assert!(h.validate(&m, p), "still a busy block");
+            }
+        }
+        assert_eq!(m.released, 0);
+        for p in [freed, cached + HEADER, small + 16, small + 8, large + 16, 0x10, 0x20_0000_0000] {
+            assert!(!h.free(&mut m, p), "{p:#x}");
+        }
+        assert!(h.free(&mut m, 0), "NULL");
+        // New blocks still come from what was free before, never from a block
+        // freed since.
+        assert_eq!(h.alloc(&mut m, 0, 40), Some(freed));
+        assert_ne!(h.alloc(&mut m, 0, 40), Some(small));
+        assert_eq!(h.cache_take(&mut m, class, 2).1, 2);
+        // A moving realloc leaves the old block as it was.
+        let moved = h.realloc(&mut m, 0, small, 4000).unwrap();
+        assert_ne!(moved, small);
+        for p in [small, moved] {
+            assert_eq!(m.read_u64(BuffPtr::<u64>::new(p).add(1).addr()), 0x1122_3344);
+        }
+        // A new segment does not undo it.
+        for _ in 0..(SEGMENT / (64 << 10)) + 2 {
+            h.alloc(&mut m, 0, 60 << 10).unwrap();
+        }
+        assert_ne!(h.get(&m, H_SEGMENTS), 0);
+        assert_eq!(h.cacheable(&m, moved), None);
+        assert!(h.free(&mut m, moved) && h.free(&mut m, moved));
+        // A destroyed heap is no heap, and its memory stays.
+        assert!(h.destroy(&mut m));
+        assert!(!h.destroy(&mut m) && !h.free(&mut m, small));
+        assert_eq!(m.read_u64(BuffPtr::<u64>::new(small).add(1).addr()), 0x1122_3344);
+        assert_eq!(m.released, 0);
+        // Not a heap: nothing is written.
+        Heap(0).begin_exit(&mut m);
     }
 
     #[test]

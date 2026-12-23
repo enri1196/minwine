@@ -7,7 +7,7 @@
 //! taken around every operation unless the heap or the call has
 //! `HEAP_NO_SERIALIZE`; `RtlLockHeap` takes it too (M6, D73).
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{Peb, TebBlock};
@@ -22,6 +22,10 @@ use crate::{stubs, sync};
 const MAX_HEAPS: usize = 64;
 
 static HEAPS: [AtomicU64; MAX_HEAPS] = [const { AtomicU64::new(0) }; MAX_HEAPS];
+
+/// Process exit has begun: a heap created from now on releases nothing
+/// either (D1079).
+static EXITING: AtomicBool = AtomicBool::new(false);
 
 /// Guest memory, with address space from `NtAllocateVirtualMemory`.
 struct Guest;
@@ -107,7 +111,7 @@ fn own_free(h: u64, flags: u32, p: u64) {
 guest_common::process_heap!(own_alloc, own_free);
 guest_common::virtual_memory!(stubs::NtAllocateVirtualMemory, stubs::NtFreeVirtualMemory);
 
-/// A slot of the heap table being filled.
+/// A slot of the heap table being filled, or whose heap is being destroyed.
 const CLAIMED: u64 = 1;
 
 /// Create a heap and list it. 0 on failure.
@@ -118,6 +122,9 @@ pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
     };
     match heap::create(&mut Guest, flags, reserve) {
         Some(h) => {
+            if EXITING.load(Ordering::Relaxed) {
+                h.begin_exit(&mut Guest);
+            }
             slot.store(h.0, Ordering::Release);
             h.0
         }
@@ -125,6 +132,16 @@ pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
             slot.store(0, Ordering::Release);
             0
         }
+    }
+}
+
+/// Process exit has begun and the other threads are gone: from now on no
+/// heap releases a block (D1079). A DLL's destructors may then read or free
+/// a block another of them freed.
+pub(crate) fn begin_exit() {
+    EXITING.store(true, Ordering::Relaxed);
+    for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
+        Heap(h).begin_exit(&mut Guest);
     }
 }
 
@@ -162,8 +179,12 @@ pub extern "system" fn RtlDestroyHeap(h: u64) -> u64 {
     if h == process_heap() {
         return h;
     }
-    let Some(slot) = HEAPS.iter().find(|s| s.load(Ordering::Acquire) == h && h > CLAIMED) else { return h };
+    // Claimed first: a thread ended in the middle leaves no slot naming
+    // memory it released, which `begin_exit` would touch.
+    let claim = |s: &&AtomicU64| s.compare_exchange(h, CLAIMED, Ordering::AcqRel, Ordering::Relaxed).is_ok();
+    let Some(slot) = HEAPS.iter().find(|s| h > CLAIMED && claim(s)) else { return h };
     if !Heap(h).destroy(&mut Guest) {
+        slot.store(h, Ordering::Release);
         return h;
     }
     slot.store(0, Ordering::Release);

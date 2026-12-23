@@ -1,0 +1,13 @@
+# M11, D1079, self-checking (tests/guest-progs/m11_exit_heap.c,
+# m11_exit_heap_dll.c): a DLL that reads and frees heap blocks a second time
+# at DLL_PROCESS_DETACH, as DXVK-NVAPI v0.9.3's static destructors do. Once
+# process exit has begun HeapFree of a busy block succeeds and releases
+# nothing; a pointer that is no busy block still fails. Before the exit a
+# second HeapFree fails. No golden and no native run: what Windows does with
+# a second HeapFree is not known, and Wine reuses the freed memory.
+exe = m11_exit_heap.exe
+files = m11_exit_heap_dll.dll
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

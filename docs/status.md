@@ -2005,6 +2005,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Each DLL gets `DLL_PROCESS_DETACH` once (D1078, case `m11_unload_exit`),
   also when its detach ends the process or takes and drops a reference to
   itself.
+- The heap releases nothing once process exit has begun (D1079, case
+  `m11_exit_heap`), so a DLL whose destructors free a block twice, as
+  DXVK-NVAPI's do after D3D11 use, no longer ends the program with
+  0xC0000005.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
