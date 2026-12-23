@@ -18,7 +18,8 @@
 //                     vkGetPhysicalDeviceSurfaceSupportKHR agree
 //   check W-caps      currentExtent, minImageExtent and maxImageExtent are
 //                     the window's client size (the specification, "Win32
-//                     Platform")
+//                     Platform"); FIFO and IMMEDIATE are among the present
+//                     modes, whatever the compositor has (D1086)
 //   check W-swapchain an imageExtent that is not the window's is
 //                     VK_ERROR_OUT_OF_DATE_KHR (D754, inferred); the window's
 //                     size makes the swapchain
@@ -27,7 +28,8 @@
 //   check W-resize    SetWindowPos to a new client size: once the window
 //                     has it, the swapchain is VK_ERROR_OUT_OF_DATE_KHR and
 //                     the extents are the new size; a new swapchain (with
-//                     oldSwapchain) presents again
+//                     oldSwapchain, and IMMEDIATE) presents again, and its
+//                     create info is as the program wrote it
 //   check W-destroy   DestroyWindow while the surface holds the window: the
 //                     HWND is gone at once and every surface call is
 //                     VK_ERROR_SURFACE_LOST_KHR (D754 "Destroy"); the
@@ -57,6 +59,7 @@ typedef void (*PFN_vkVoidFunction)(void);
 #define VK_ERROR_INITIALIZATION_FAILED (-3)
 #define VK_ERROR_SURFACE_LOST_KHR (-1000000000)
 #define VK_ERROR_OUT_OF_DATE_KHR (-1000001004)
+#define PRESENT_MODE_IMMEDIATE 0
 #define VK_MAKE_API_VERSION(variant, major, minor, patch)                                                            \
     ((((uint32_t)(variant)) << 29) | (((uint32_t)(major)) << 22) | (((uint32_t)(minor)) << 12) | ((uint32_t)(patch)))
 
@@ -558,9 +561,13 @@ int main(void) {
     uint32_t mode_count = 16;
     expect("W-caps present modes", surface_present_modes(physical, surface, &mode_count, modes), VK_SUCCESS);
     int fifo = 0;
+    int immediate = 0;
     for (uint32_t i = 0; i < mode_count; i++) {
+        printf("observe present mode %u\n", modes[i]);
         fifo |= modes[i] == PRESENT_MODE_FIFO;
+        immediate += modes[i] == PRESENT_MODE_IMMEDIATE;
     }
+    check("W-caps IMMEDIATE, once", immediate == 1);
     check("W-caps FIFO (always supported)", fifo);
     if (format_count == 0) {
         format_count = 1;
@@ -703,9 +710,11 @@ int main(void) {
                acquire_next_image(device, swapchain, 0, 0, fence, &index), VK_ERROR_OUT_OF_DATE_KHR);
         sc_info.imageExtent = caps.currentExtent;
         sc_info.oldSwapchain = swapchain;
+        sc_info.presentMode = PRESENT_MODE_IMMEDIATE;
         VkHandle next = 0;
         r = create_swapchain(device, &sc_info, NULL, &next);
-        expect("W-resize a new swapchain", r, VK_SUCCESS);
+        expect("W-resize a new swapchain with IMMEDIATE", r, VK_SUCCESS);
+        check("W-resize its create info is unchanged", sc_info.presentMode == PRESENT_MODE_IMMEDIATE);
         destroy_swapchain(device, swapchain, NULL);
         swapchain = next;
         if (r == VK_SUCCESS) {

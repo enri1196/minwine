@@ -11,11 +11,17 @@ pub const WIN32_SURFACE: &str = "VK_KHR_win32_surface";
 pub const WIN32_SURFACE_SPEC_VERSION: u32 = 6;
 pub const SURFACE: &str = "VK_KHR_surface";
 pub const WAYLAND_SURFACE: &str = "VK_KHR_wayland_surface";
+/// `VK_EXT_debug_utils`, offered whatever the host has, as the Khronos
+/// loader offers it on Windows (D1086).
+pub const DEBUG_UTILS: &str = "VK_EXT_debug_utils";
+/// `VK_EXT_DEBUG_UTILS_SPEC_VERSION` in the pinned registry: what the loader
+/// advertises for its own.
+pub const DEBUG_UTILS_SPEC_VERSION: u32 = 2;
 
 /// Extensions hidden whatever the host has, apart from the
 /// platform-specific ones (the registry's `platform`, which covers the
 /// Win32 external handles and `VK_EXT_full_screen_exclusive`).
-pub const HIDDEN: [&str; 10] = [
+pub const HIDDEN: [&str; 9] = [
     // File descriptors: nothing in a Windows program has one.
     "VK_KHR_external_memory_fd",
     "VK_KHR_external_semaphore_fd",
@@ -23,8 +29,8 @@ pub const HIDDEN: [&str; 10] = [
     "VK_EXT_external_memory_dma_buf",
     "VK_EXT_acquire_drm_display",
     // Structures with function pointers: the driver would call guest code.
+    // (`VK_EXT_debug_utils` has one too: minwine keeps it, D1086.)
     "VK_EXT_debug_report",
-    "VK_EXT_debug_utils",
     "VK_EXT_device_memory_report",
     "VK_LUNARG_direct_driver_loading",
     // A dispatchable handle of its own (`VkExternalComputeQueueNV`) that
@@ -42,7 +48,8 @@ pub fn visible(name: &str) -> bool {
 }
 
 /// The instance extensions advertised, from the host's, in the host's
-/// order, then `VK_KHR_win32_surface` when the host can serve it.
+/// order, then `VK_KHR_win32_surface` when the host can serve it, then
+/// `VK_EXT_debug_utils` when the host has none (D1086).
 pub fn instance_extensions<'a>(host: &[&'a str]) -> Vec<&'a str> {
     let mut out: Vec<&str> = host
         .iter()
@@ -51,6 +58,9 @@ pub fn instance_extensions<'a>(host: &[&'a str]) -> Vec<&'a str> {
         .collect();
     if host.contains(&SURFACE) && host.contains(&WAYLAND_SURFACE) {
         out.push(WIN32_SURFACE);
+    }
+    if !out.contains(&DEBUG_UTILS) {
+        out.push(DEBUG_UTILS);
     }
     out
 }
@@ -70,13 +80,21 @@ pub fn device_extensions<'a>(host: &[&'a str]) -> Vec<&'a str> {
 
 /// `vkCreateInstance`'s enabled extensions as the host gets them:
 /// `VK_KHR_win32_surface` becomes `VK_KHR_wayland_surface` (without a
-/// duplicate). A name the guest was not offered is
+/// duplicate), and `VK_EXT_debug_utils` goes only to a host that has it
+/// (`host_debug_utils`, D1086). A name the guest was not offered is
 /// `VK_ERROR_EXTENSION_NOT_PRESENT`, as the loader answers.
-pub fn host_instance_list<'a>(guest: &[&'a str], advertised: &[&str]) -> Result<Vec<&'a str>, i32> {
+pub fn host_instance_list<'a>(
+    guest: &[&'a str],
+    advertised: &[&str],
+    host_debug_utils: bool,
+) -> Result<Vec<&'a str>, i32> {
     let mut out: Vec<&'a str> = Vec::with_capacity(guest.len());
     for &name in guest {
         if !advertised.contains(&name) {
             return Err(result::ERROR_EXTENSION_NOT_PRESENT);
+        }
+        if name == DEBUG_UTILS && !host_debug_utils {
+            continue;
         }
         let host = if name == WIN32_SURFACE { WAYLAND_SURFACE } else { name };
         if !out.contains(&host) {
@@ -118,6 +136,10 @@ pub enum Route {
     /// Served by minwine over the host's file descriptors: the Win32
     /// external memory, semaphore and fence commands (D938).
     Win32Handles,
+    /// `VK_EXT_debug_utils` (D1086): offered whatever the host has. Names,
+    /// tags and labels go to the host's functions when it has them; the
+    /// messengers are minwine's own.
+    DebugUtils,
     /// Never offered: `vkGet*ProcAddr` answers NULL.
     Hidden,
 }
@@ -133,6 +155,8 @@ pub fn route(command: &Command) -> Route {
                 Route::Win32Surface
             } else if names().any(|n| external::host_extension(n).is_some()) {
                 Route::Win32Handles
+            } else if names().any(|n| n == DEBUG_UTILS) {
+                Route::DebugUtils
             } else if names().any(visible) {
                 Route::Host
             } else {
@@ -164,9 +188,17 @@ mod tests {
         ];
         assert_eq!(
             instance_extensions(&host),
-            ["VK_KHR_surface", "VK_KHR_get_physical_device_properties2", "VK_KHR_display", "VK_KHR_win32_surface"]
+            [
+                "VK_KHR_surface",
+                "VK_EXT_debug_utils",
+                "VK_KHR_get_physical_device_properties2",
+                "VK_KHR_display",
+                "VK_KHR_win32_surface"
+            ]
         );
-        assert_eq!(instance_extensions(&["VK_KHR_surface"]), ["VK_KHR_surface"]);
+        // A host without debug utils: offered all the same (D1086).
+        assert_eq!(instance_extensions(&["VK_KHR_surface"]), ["VK_KHR_surface", "VK_EXT_debug_utils"]);
+        assert_eq!(instance_extensions(&["VK_EXT_debug_report"]), ["VK_EXT_debug_utils"], "debug report stays hidden");
     }
 
     #[test]
@@ -197,12 +229,16 @@ mod tests {
 
     #[test]
     fn enabled_lists() {
-        let adv = ["VK_KHR_surface", "VK_KHR_win32_surface"];
+        let adv = ["VK_KHR_surface", "VK_KHR_win32_surface", "VK_EXT_debug_utils"];
         assert_eq!(
-            host_instance_list(&["VK_KHR_win32_surface", "VK_KHR_surface"], &adv),
+            host_instance_list(&["VK_KHR_win32_surface", "VK_KHR_surface"], &adv, true),
             Ok(vec!["VK_KHR_wayland_surface", "VK_KHR_surface"])
         );
-        assert_eq!(host_instance_list(&["VK_EXT_debug_utils"], &adv), Err(result::ERROR_EXTENSION_NOT_PRESENT));
+        assert_eq!(host_instance_list(&["VK_EXT_debug_report"], &adv, true), Err(result::ERROR_EXTENSION_NOT_PRESENT));
+        // Debug utils: to a host that has it, else kept from it (D1086).
+        let debug = ["VK_EXT_debug_utils", "VK_KHR_surface"];
+        assert_eq!(host_instance_list(&debug, &adv, true), Ok(debug.to_vec()));
+        assert_eq!(host_instance_list(&debug, &adv, false), Ok(vec!["VK_KHR_surface"]));
         assert_eq!(check_device_list(&["VK_KHR_swapchain"], &["VK_KHR_swapchain"]), Ok(()));
         assert_eq!(
             check_device_list(&["VK_KHR_external_memory_fd"], &["VK_KHR_swapchain"]),
@@ -235,7 +271,10 @@ mod tests {
         assert_eq!(route(cmd("vkGetFenceWin32HandleKHR")), Route::Win32Handles);
         assert_eq!(route(cmd("vkGetMemoryWin32HandleNV")), Route::Hidden);
         assert_eq!(route(cmd("vkGetSemaphoreFdKHR")), Route::Hidden);
-        assert_eq!(route(cmd("vkCreateDebugUtilsMessengerEXT")), Route::Hidden);
+        assert_eq!(route(cmd("vkCreateDebugUtilsMessengerEXT")), Route::DebugUtils);
+        assert_eq!(route(cmd("vkCmdBeginDebugUtilsLabelEXT")), Route::DebugUtils);
+        assert_eq!(route(cmd("vkCreateDebugReportCallbackEXT")), Route::Hidden);
+        assert_eq!(route(cmd("vkDebugMarkerSetObjectNameEXT")), Route::Hidden);
         assert_eq!(route(cmd("vkAcquireFullScreenExclusiveModeEXT")), Route::Hidden);
         assert_eq!(route(cmd("vkCmdPushDescriptorSet")), Route::Host);
         assert_eq!(route(cmd("vkCreateExternalComputeQueueNV")), Route::Hidden);

@@ -229,6 +229,40 @@ pub struct SwapchainCreateInfo {
     pub old_swapchain: u64,
 }
 
+/// `VkSurfacePresentModeKHR`: the present mode a surface query is about.
+#[derive(Debug)]
+#[repr(C)]
+pub struct SurfacePresentMode {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub present_mode: u32,
+}
+
+/// A structure that is a list of present modes, one shape for
+/// `VkSurfacePresentModeCompatibilityKHR` and
+/// `VkLatencySurfaceCapabilitiesNV` (which the driver fills),
+/// `VkSwapchainPresentModesCreateInfoKHR` and
+/// `VkSwapchainPresentModeInfoKHR` (whose count is the swapchains').
+#[derive(Debug)]
+#[repr(C)]
+pub struct PresentModeList {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub count: u32,
+    pub p_present_modes: u64,
+}
+
+/// `VkDebugUtilsObjectNameInfoEXT` and `VkDebugUtilsObjectTagInfoEXT`, up to
+/// the object.
+#[derive(Debug)]
+#[repr(C)]
+pub struct DebugUtilsObject {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub object_type: u32,
+    pub object_handle: u64,
+}
+
 /// `VkAcquireNextImageInfoKHR`, up to its swapchain.
 #[derive(Debug)]
 #[repr(C)]
@@ -309,7 +343,15 @@ mod tests {
         assert_eq!(size_of::<SwapchainCreateInfo>(), 104);
         assert_eq!(offset_of!(SwapchainCreateInfo, surface), 24);
         assert_eq!(offset_of!(SwapchainCreateInfo, image_extent), 44);
+        assert_eq!(offset_of!(SwapchainCreateInfo, present_mode), 88);
         assert_eq!(offset_of!(SwapchainCreateInfo, old_swapchain), 96);
+        assert_eq!(size_of::<PhysicalDeviceSurfaceInfo2>(), 24);
+        assert_eq!(offset_of!(SurfacePresentMode, present_mode), 16);
+        assert_eq!(size_of::<PresentModeList>(), 32);
+        assert_eq!(offset_of!(PresentModeList, count), 16);
+        assert_eq!(offset_of!(PresentModeList, p_present_modes), 24);
+        assert_eq!(offset_of!(DebugUtilsObject, object_type), 16);
+        assert_eq!(offset_of!(DebugUtilsObject, object_handle), 24);
         assert_eq!(offset_of!(AcquireNextImageInfo, swapchain), 16);
         assert_eq!(size_of::<PresentInfo>(), 64);
         assert_eq!(offset_of!(PresentInfo, swapchain_count), 32);

@@ -12,9 +12,10 @@ use super::{CallError, Class, Engine, Host, Shared, WaylandWindow, read_handles}
 use crate::dispatch::DispatchError;
 use crate::external as x;
 use crate::layout::{
-    BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D, InstanceCreateInfo,
-    PhysicalDeviceDrmProperties, PhysicalDeviceIdProperties, PresentInfo, SurfaceCapabilities, SwapchainCreateInfo,
-    WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
+    BaseStructure, CommandBufferAllocateInfo, DebugUtilsObject, DeviceCreateInfo, ExtensionProperties, Extent2D,
+    InstanceCreateInfo, PhysicalDeviceDrmProperties, PhysicalDeviceGroupProperties, PhysicalDeviceIdProperties,
+    PhysicalDeviceSurfaceInfo2, PresentInfo, PresentModeList, SurfaceCapabilities, SurfacePresentMode,
+    SwapchainCreateInfo, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
 };
 use crate::memory::fake::FakeMemory;
 use crate::memory::{Memory, Scratch};
@@ -22,6 +23,10 @@ use crate::surface::Snapshot;
 
 const INSTANCE: u64 = 0x1000;
 const PHYSICAL: u64 = 0x2000;
+/// A second graphics card, when the host has one.
+const OTHER_CARD: u64 = 0x2100;
+/// A software device, without a DRM node.
+const SOFTWARE: u64 = 0x2200;
 const DEVICE: u64 = 0x3000;
 const QUEUE: u64 = 0x4000;
 const HWND: u64 = 0x0001_0003;
@@ -30,6 +35,9 @@ const DISPLAY: u64 = 0xD15;
 const WL_SURFACE: u64 = 0x5EF;
 const SURFACE: u64 = 0x6000;
 const SWAPCHAIN: u64 = 0x7000;
+const IMMEDIATE: u32 = 0;
+const MAILBOX: u32 = 1;
+const FIFO: u32 = 2;
 const WINDOW: Snapshot = Snapshot { width: 800, height: 600, scale: 1.0, minimized: false, size_generation: 0 };
 
 /// What the fake driver saw.
@@ -60,6 +68,15 @@ struct Seen {
     imports: Vec<(u32, u32)>,
     submit_chain: Vec<u32>,
     external_asked: Vec<u32>,
+    // D1086: the objects named and the labels; each swapchain's mode and
+    // list of modes; each present's modes; the mode each surface query was
+    // about; the addresses of the infos these came in.
+    named: Vec<(&'static str, u32, u64)>,
+    labels: Vec<&'static str>,
+    swapchain_modes: Vec<(u32, Vec<u32>)>,
+    present_modes: Vec<Vec<u32>>,
+    queried_modes: Vec<Option<u32>>,
+    infos: Vec<u64>,
 }
 
 /// A fake shared GPU object: its descriptor and NT name.
@@ -89,6 +106,14 @@ struct FakeHost<'m> {
     /// lets it go.
     block: Option<Block>,
     shares: RefCell<Shares>,
+    /// The host has `VK_EXT_debug_utils`.
+    debug_utils: bool,
+    /// The surface's present modes.
+    modes: Vec<u32>,
+    /// The physical devices in the host's order, with their DRM nodes'
+    /// minors, and their groups.
+    devices: Vec<(u64, Option<u32>)>,
+    groups: Vec<Vec<u64>>,
 }
 
 /// Where a [`FakeHost`] stops: it says it got there, then waits.
@@ -104,7 +129,14 @@ const GLOBAL: [&str; 4] = [
     "vkCreateInstance",
     "vkEnumerateInstanceLayerProperties",
 ];
-const INSTANCE_LEVEL: [&str; 16] = [
+const INSTANCE_LEVEL: [&str; 23] = [
+    "vkEnumeratePhysicalDeviceGroups",
+    "vkGetPhysicalDeviceSurfacePresentModesKHR",
+    "vkGetPhysicalDeviceSurfaceFormats2KHR",
+    "vkGetPhysicalDeviceSurfaceCapabilities2KHR",
+    "vkCreateDebugUtilsMessengerEXT",
+    "vkDestroyDebugUtilsMessengerEXT",
+    "vkSubmitDebugUtilsMessageEXT",
     "vkGetPhysicalDeviceMemoryProperties",
     "vkGetPhysicalDeviceExternalBufferProperties",
     "vkGetPhysicalDeviceExternalSemaphoreProperties",
@@ -122,7 +154,12 @@ const INSTANCE_LEVEL: [&str; 16] = [
     "vkGetDeviceProcAddr",
     "vkGetInstanceProcAddr",
 ];
-const DEVICE_LEVEL: [&str; 20] = [
+const DEVICE_LEVEL: [&str; 25] = [
+    "vkCreateSharedSwapchainsKHR",
+    "vkSetDebugUtilsObjectNameEXT",
+    "vkSetDebugUtilsObjectTagEXT",
+    "vkCmdBeginDebugUtilsLabelEXT",
+    "vkQueueEndDebugUtilsLabelEXT",
     "vkGetMemoryFdKHR",
     "vkGetSemaphoreFdKHR",
     "vkImportSemaphoreFdKHR",
@@ -155,7 +192,42 @@ impl<'m> FakeHost<'m> {
             window: Cell::new(None),
             block: None,
             shares: RefCell::default(),
+            debug_utils: true,
+            modes: vec![IMMEDIATE, MAILBOX, FIFO],
+            devices: vec![(PHYSICAL, Some(1))],
+            groups: vec![vec![PHYSICAL]],
         }
+    }
+
+    /// The host's debug-utils functions are there once an instance enabled
+    /// the extension.
+    fn has(&self, name: &str) -> bool {
+        !name.contains("DebugUtils") || self.seen.borrow().instance_extensions.iter().any(|e| e.contains("debug_utils"))
+    }
+
+    /// The modes of the [`PresentModeList`] of type `st` in the chain of the
+    /// structure at `info`.
+    fn chained_modes(&self, info: u64, st: u32) -> Vec<u32> {
+        let Some(at) = chained(self.mem, info, st) else { return Vec::new() };
+        let modes = self.mem.read_u64(at + offset_of!(PresentModeList, p_present_modes) as u64).unwrap();
+        let n = self.mem.read_u32(at + offset_of!(PresentModeList, count) as u64).unwrap();
+        words(self.mem, modes, n as usize)
+    }
+
+    /// A driver's count-and-array answer.
+    fn list(&self, items: &[Vec<u8>], count: u64, array: u64) -> u64 {
+        if array == 0 {
+            self.mem.write_u32(count, items.len() as u32).unwrap();
+            return 0;
+        }
+        let n = items.len().min(self.mem.read_u32(count).unwrap() as usize);
+        let mut at = array;
+        for item in &items[..n] {
+            self.mem.write(at, item).unwrap();
+            at += item.len() as u64;
+        }
+        self.mem.write_u32(count, n as u32).unwrap();
+        if n < items.len() { result::INCOMPLETE as u64 } else { 0 }
     }
 
     /// A host that stops in `at` until `go` (after telling `entered`).
@@ -216,11 +288,12 @@ impl Host for FakeHost<'_> {
         let list: &[&'static str] = if instance == 0 { &GLOBAL } else { &[] };
         let found = list.iter().chain(if instance == INSTANCE { INSTANCE_LEVEL.iter() } else { [].iter() });
         let found = found.chain(if instance == INSTANCE { DEVICE_LEVEL.iter() } else { [].iter() });
-        found.copied().find(|&n| n == name)
+        found.copied().find(|&n| n == name).filter(|n| self.has(n))
     }
 
     fn device_proc(&self, instance: u64, device: u64, name: &str) -> Option<&'static str> {
-        (instance == INSTANCE && device == DEVICE).then(|| DEVICE_LEVEL.iter().copied().find(|&n| n == name)).flatten()
+        let found = DEVICE_LEVEL.iter().copied().find(|&n| n == name && self.has(n));
+        found.filter(|_| instance == INSTANCE && device == DEVICE)
     }
 
     fn call(&self, f: &'static str, i: &[u64], x: &[f32]) -> u64 {
@@ -228,16 +301,14 @@ impl Host for FakeHost<'_> {
         let m = self.mem;
         let mut seen = self.seen.borrow_mut();
         match f {
-            "vkEnumerateInstanceExtensionProperties" => self.extensions(
-                &[
-                    "VK_KHR_surface",
-                    "VK_KHR_wayland_surface",
-                    "VK_EXT_debug_utils",
-                    "VK_KHR_get_physical_device_properties2",
-                ],
-                i[1],
-                i[2],
-            ),
+            "vkEnumerateInstanceExtensionProperties" => {
+                let mut names = vec!["VK_KHR_surface", "VK_KHR_wayland_surface"];
+                if self.debug_utils {
+                    names.push("VK_EXT_debug_utils");
+                }
+                names.push("VK_KHR_get_physical_device_properties2");
+                self.extensions(&names, i[1], i[2])
+            }
             "vkEnumerateInstanceVersion" => {
                 m.write_u32(i[0], make_api_version(0, 1, 5, 300)).unwrap();
                 0
@@ -257,23 +328,70 @@ impl Host for FakeHost<'_> {
                 0
             }
             "vkEnumeratePhysicalDevices" => {
-                if i[2] == 0 {
-                    m.write_u32(i[1], 1).unwrap();
-                } else {
-                    m.write_u64(i[2], PHYSICAL).unwrap();
-                    m.write_u32(i[1], 1).unwrap();
+                let items: Vec<Vec<u8>> = self.devices.iter().map(|(d, _)| d.to_le_bytes().to_vec()).collect();
+                self.list(&items, i[1], i[2])
+            }
+            "vkEnumeratePhysicalDeviceGroups" => {
+                let item = |g: &Vec<u64>| {
+                    let mut b = vec![0u8; size_of::<PhysicalDeviceGroupProperties>()];
+                    b[..4].copy_from_slice(&1_000_070_000u32.to_le_bytes());
+                    b[offset_of!(PhysicalDeviceGroupProperties, physical_device_count)] = g.len() as u8;
+                    b[offset_of!(PhysicalDeviceGroupProperties, subset_allocation)] = u8::from(g.len() > 1);
+                    for (k, d) in g.iter().enumerate() {
+                        let at = offset_of!(PhysicalDeviceGroupProperties, physical_devices) + 8 * k;
+                        b[at..at + 8].copy_from_slice(&d.to_le_bytes());
+                    }
+                    b
+                };
+                self.list(&self.groups.iter().map(item).collect::<Vec<_>>(), i[1], i[2])
+            }
+            "vkGetPhysicalDeviceSurfacePresentModesKHR" => {
+                let items: Vec<Vec<u8>> = self.modes.iter().map(|d| d.to_le_bytes().to_vec()).collect();
+                self.list(&items, i[2], i[3])
+            }
+            "vkGetPhysicalDeviceSurfaceFormats2KHR" | "vkGetPhysicalDeviceSurfaceCapabilities2KHR" => {
+                let mode = chained(m, i[1], SURFACE_PRESENT_MODE)
+                    .map(|at| m.read_u32(at + offset_of!(SurfacePresentMode, present_mode) as u64).unwrap());
+                seen.queried_modes.push(mode);
+                seen.infos.push(i[1]);
+                // The modes compatible with the one asked about: itself, and
+                // FIFO with MAILBOX. No low-latency extension.
+                if f.contains("Capabilities")
+                    && let Some(at) = chained(m, i[2], COMPATIBILITY)
+                {
+                    let modes = if mode == Some(IMMEDIATE) { vec![IMMEDIATE] } else { vec![MAILBOX, FIFO] };
+                    let modes: Vec<Vec<u8>> = modes
+                        .into_iter()
+                        .filter(|m| self.modes.contains(m))
+                        .map(|m| m.to_le_bytes().to_vec())
+                        .collect();
+                    let array = m.read_u64(at + offset_of!(PresentModeList, p_present_modes) as u64).unwrap();
+                    self.list(&modes, at + offset_of!(PresentModeList, count) as u64, array);
                 }
                 0
             }
+            "vkSetDebugUtilsObjectNameEXT" | "vkSetDebugUtilsObjectTagEXT" => {
+                let field = |off: usize| i[1] + off as u64;
+                let ty = m.read_u32(field(offset_of!(DebugUtilsObject, object_type))).unwrap();
+                seen.named.push((f, ty, m.read_u64(field(offset_of!(DebugUtilsObject, object_handle))).unwrap()));
+                0
+            }
+            "vkCmdBeginDebugUtilsLabelEXT" | "vkQueueEndDebugUtilsLabelEXT" => {
+                seen.labels.push(f);
+                0
+            }
             "vkGetPhysicalDeviceProperties2" => {
-                // A Linux driver: no LUID; card 1's primary node.
+                // A Linux driver: no LUID; its card's primary node.
+                let minor = self.devices.iter().find(|(d, _)| *d == i[0]).and_then(|(_, n)| *n);
                 let next = |at: u64| m.read_u64(at + offset_of!(BaseStructure, p_next) as u64).unwrap();
                 let mut p = next(i[1]);
                 while p != 0 {
                     if m.read_u32(p + offset_of!(BaseStructure, s_type) as u64).unwrap() == 1_000_353_000 {
                         let field = |off: usize| p + off as u64;
-                        m.write_u32(field(offset_of!(PhysicalDeviceDrmProperties, has_primary)), 1).unwrap();
-                        m.write_u64(field(offset_of!(PhysicalDeviceDrmProperties, primary_minor)), 1).unwrap();
+                        let has = u32::from(minor.is_some());
+                        m.write_u32(field(offset_of!(PhysicalDeviceDrmProperties, has_primary)), has).unwrap();
+                        let minor = u64::from(minor.unwrap_or(0));
+                        m.write_u64(field(offset_of!(PhysicalDeviceDrmProperties, primary_minor)), minor).unwrap();
                     }
                     p = next(p);
                 }
@@ -444,7 +562,20 @@ impl Host for FakeHost<'_> {
                 if m.read_u32(field(offset_of!(SwapchainCreateInfo, min_image_count))).unwrap() == 99 {
                     return result::ERROR_INITIALIZATION_FAILED as u32 as u64;
                 }
+                let mode = m.read_u32(field(offset_of!(SwapchainCreateInfo, present_mode))).unwrap();
+                seen.swapchain_modes.push((mode, self.chained_modes(i[1], SWAPCHAIN_MODES)));
+                seen.infos.push(i[1]);
                 m.write_u64(i[3], SWAPCHAIN + n).unwrap();
+                0
+            }
+            "vkCreateSharedSwapchainsKHR" => {
+                for k in 0..i[1] {
+                    let info = i[2] + k * size_of::<SwapchainCreateInfo>() as u64;
+                    let mode = m.read_u32(info + offset_of!(SwapchainCreateInfo, present_mode) as u64).unwrap();
+                    seen.swapchain_modes.push((mode, self.chained_modes(info, SWAPCHAIN_MODES)));
+                    let made = i[4] + k * size_of::<u64>() as u64;
+                    m.write_u64(made, SWAPCHAIN + 0x100 + k).unwrap();
+                }
                 0
             }
             "vkAcquireNextImageKHR" => {
@@ -454,6 +585,8 @@ impl Host for FakeHost<'_> {
             }
             "vkQueuePresentKHR" => {
                 seen.presented += 1;
+                seen.present_modes.push(self.chained_modes(i[1], PRESENT_MODES));
+                seen.infos.push(i[1]);
                 let results = m.read_u64(i[1] + offset_of!(PresentInfo, p_results) as u64).unwrap();
                 if results != 0 {
                     m.write_u32(results, 0).unwrap();
@@ -485,7 +618,7 @@ impl Host for FakeHost<'_> {
     }
 
     fn adapter_luid(&self, minor: u32) -> Option<u64> {
-        (minor == 1).then_some(0x1000)
+        (minor == 1 || minor == 2).then(|| 0xFFF + u64::from(minor))
     }
 
     fn wayland_display(&self) -> u64 {
@@ -535,6 +668,21 @@ impl Host for FakeHost<'_> {
     fn close_fd(&self, fd: i32) {
         self.shares.borrow_mut().closed.push(fd);
     }
+}
+
+const SURFACE_PRESENT_MODE: u32 = 1_000_274_000;
+const COMPATIBILITY: u32 = 1_000_274_002;
+const SWAPCHAIN_MODES: u32 = 1_000_275_002;
+const PRESENT_MODES: u32 = 1_000_275_003;
+
+/// The node of type `st` in the chain of the structure at `info`.
+fn chained(m: &FakeMemory, info: u64, st: u32) -> Option<u64> {
+    let next = |at: u64| m.read_u64(at + offset_of!(BaseStructure, p_next) as u64).unwrap();
+    let mut p = next(info);
+    while p != 0 && m.read_u32(p).unwrap() != st {
+        p = next(p);
+    }
+    (p != 0).then_some(p)
 }
 
 fn call(e: &Engine<&'static str>, h: &FakeHost, name: &str, args: &[u64]) -> Result<u64, CallError> {
@@ -600,12 +748,12 @@ fn instance_extensions_are_filtered() {
     let h = FakeHost::new(&m);
     let count = m.zeroed(4);
     assert_eq!(vk(call(&e, &h, "vkEnumerateInstanceExtensionProperties", &[0, count, 0])), 0);
-    assert_eq!(m.read_u32(count), Ok(3), "surface, properties2 and win32_surface");
-    let props = m.zeroed(260 * 3);
+    assert_eq!(m.read_u32(count), Ok(4), "surface, debug_utils, properties2 and win32_surface");
+    let props = m.zeroed(260 * 4);
     assert_eq!(vk(call(&e, &h, "vkEnumerateInstanceExtensionProperties", &[0, count, props])), 0);
     assert_eq!(
         names(&m, count, props),
-        ["VK_KHR_surface", "VK_KHR_get_physical_device_properties2", "VK_KHR_win32_surface"]
+        ["VK_KHR_surface", "VK_EXT_debug_utils", "VK_KHR_get_physical_device_properties2", "VK_KHR_win32_surface"]
     );
     assert_eq!(
         m.read_u32(props + offset_of!(ExtensionProperties, spec_version) as u64),
@@ -695,7 +843,7 @@ fn create_instance_refusals() {
     let e = Engine::new();
     let h = FakeHost::new(&m);
     let out = m.zeroed(8);
-    let hidden = instance_info(&m, &["VK_EXT_debug_utils"], 0);
+    let hidden = instance_info(&m, &["VK_EXT_debug_report"], 0);
     assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[hidden, 0, out])), result::ERROR_EXTENSION_NOT_PRESENT);
     // An unknown structure before a removed one cannot be copied.
     let messenger = node(&m, stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 48, 0);
@@ -1306,6 +1454,13 @@ fn direct_commands() {
         "vkDeviceWaitIdle",
         "vkQueueWaitIdle",
         "vkGetQueryPoolResults",
+        // Labels, where the host has the extension (D1086).
+        "vkCmdBeginDebugUtilsLabelEXT",
+        "vkCmdEndDebugUtilsLabelEXT",
+        "vkCmdInsertDebugUtilsLabelEXT",
+        "vkQueueBeginDebugUtilsLabelEXT",
+        "vkQueueEndDebugUtilsLabelEXT",
+        "vkQueueInsertDebugUtilsLabelEXT",
     ] {
         assert_eq!(path(n), Path::Direct, "{n}");
     }
@@ -1331,7 +1486,11 @@ fn direct_commands() {
         ("vkGetMemoryFdKHR", Gated::NotHost),
         ("vkGetMemoryWin32HandleKHR", Gated::Served),
         ("vkGetSemaphoreFdKHR", Gated::NotHost),
-        ("vkSetDebugUtilsObjectNameEXT", Gated::NotHost),
+        // An object's type decides (D1086).
+        ("vkSetDebugUtilsObjectNameEXT", Gated::Served),
+        ("vkSetDebugUtilsObjectTagEXT", Gated::Served),
+        ("vkCreateDebugUtilsMessengerEXT", Gated::NotDeviceLevel),
+        ("vkDebugMarkerSetObjectNameEXT", Gated::NotHost),
         // Compilers and other deep driver work keep the gate's 8 MiB stack
         // (D761 §1).
         ("vkCreateGraphicsPipelines", Gated::DriverWork),
@@ -1387,10 +1546,435 @@ fn direct_commands() {
     for (i, c) in nt_types::vulkan::COMMANDS.iter().enumerate() {
         if super::direct(i as u16) {
             assert!(c.dispatch.is_device_level() && c.ret != nt_types::vulkan::Ret::Ptr, "{}", c.name);
-            assert!(super::intercepts()[i].is_none_or(|x| x.per_device()), "{}", c.name);
+            assert!(super::intercepts()[i].is_none_or(|x| x.sometimes()), "{}", c.name);
             assert_eq!(c.allocator != 0, path(c.name) == Path::DirectWithoutAllocator, "{}", c.name);
         }
     }
+}
+
+// ------------------------------------------------- D1086's three rules
+
+const MESSENGER_TYPE: u32 = 1_000_128_000;
+const SURFACE_TYPE: u32 = 1_000_000_000;
+
+/// An instance with `VK_EXT_debug_utils`, its device and queue, on a host
+/// that has the extension or not.
+fn debug_setup<'m>(m: &'m FakeMemory, host_has: bool) -> (Engine<&'static str>, FakeHost<'m>) {
+    let e = Engine::new();
+    let mut h = FakeHost::new(m);
+    h.debug_utils = host_has;
+    // A messenger for the instance's creation, as a validating program has.
+    let messenger = node(m, stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 48, 0);
+    let info = instance_info(m, &["VK_EXT_debug_utils"], messenger);
+    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[info, 0, m.zeroed(8)])), 0);
+    let count = m.map(&1u32.to_le_bytes());
+    call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, m.zeroed(8)]).unwrap();
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, m.zeroed(8)]).unwrap();
+    call(&e, &h, "vkGetDeviceQueue", &[DEVICE, 0, 0, m.zeroed(8)]).unwrap();
+    (e, h)
+}
+
+/// A `VkDebugUtilsObjectNameInfoEXT`.
+fn name_info(m: &FakeMemory, ty: u32, handle: u64) -> u64 {
+    let info = node(m, 1_000_128_000, 40, 0);
+    m.write_u32(info + offset_of!(DebugUtilsObject, object_type) as u64, ty).unwrap();
+    m.write_u64(info + offset_of!(DebugUtilsObject, object_handle) as u64, handle).unwrap();
+    info
+}
+
+/// What does not depend on the host: the commands are offered, messengers
+/// are minwine's own and the host hears of none.
+fn check_debug_utils(m: &FakeMemory, e: &Engine<&'static str>, h: &FakeHost) {
+    let idx = |n: &str| Ok(u64::from(command_index(n).unwrap()) + 1);
+    let gipa = |n: &str| call(e, h, "vkGetInstanceProcAddr", &[INSTANCE, m.cstr(n)]);
+    let gdpa = |n: &str| call(e, h, "vkGetDeviceProcAddr", &[DEVICE, m.cstr(n)]);
+    for n in ["vkCreateDebugUtilsMessengerEXT", "vkDestroyDebugUtilsMessengerEXT", "vkSubmitDebugUtilsMessageEXT"] {
+        assert_eq!((gipa(n), gdpa(n)), (idx(n), Ok(0)), "{n}: instance-level");
+    }
+    for n in ["vkSetDebugUtilsObjectNameEXT", "vkSetDebugUtilsObjectTagEXT", "vkCmdInsertDebugUtilsLabelEXT"] {
+        assert_eq!((gipa(n), gdpa(n)), (idx(n), idx(n)), "{n}");
+    }
+    let info = node(m, stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 48, 0);
+    let make = || {
+        let out = m.zeroed(8);
+        assert_eq!(vk(call(e, h, "vkCreateDebugUtilsMessengerEXT", &[INSTANCE, info, 0, out])), 0);
+        m.read_u64(out).unwrap()
+    };
+    let (a, b) = (make(), make());
+    assert!(a != 0 && b != 0 && a != b);
+    for n in ["vkSetDebugUtilsObjectNameEXT", "vkSetDebugUtilsObjectTagEXT"] {
+        assert_eq!(call(e, h, n, &[DEVICE, name_info(m, MESSENGER_TYPE, a)]), Ok(0));
+        assert_eq!(call(e, h, n, &[DEVICE, 8]), Err(CallError::Fault), "a bad pointer");
+    }
+    assert!(h.seen.borrow().named.is_empty(), "the host does not know the handle");
+    assert_eq!(call(e, h, "vkSubmitDebugUtilsMessageEXT", &[INSTANCE, 1, 1, m.zeroed(96)]), Ok(0));
+    assert_eq!(call(e, h, "vkDestroyDebugUtilsMessengerEXT", &[INSTANCE, a, 0]), Ok(0));
+    assert_eq!(call(e, h, "vkDestroyDebugUtilsMessengerEXT", &[INSTANCE, 0, 0]), Ok(0));
+    let args = [INSTANCE, info, 0, 8];
+    assert_eq!(call(e, h, "vkCreateDebugUtilsMessengerEXT", &args), Err(CallError::Fault));
+    let unknown = Err(CallError::Dispatch(DispatchError::UnknownHandle));
+    assert_eq!(call(e, h, "vkCreateDebugUtilsMessengerEXT", &[0x99, info, 0, m.zeroed(8)]), unknown);
+    assert_eq!(call(e, h, "vkSubmitDebugUtilsMessageEXT", &[0x99, 1, 1, m.zeroed(96)]), unknown);
+    assert_eq!(call(e, h, "vkSetDebugUtilsObjectNameEXT", &[0x99, name_info(m, 9, 1)]), unknown);
+    let seen = h.seen.borrow();
+    assert!(seen.instance_chain.is_empty(), "the creation's messenger stays here");
+    assert!(seen.destroyed.iter().all(|n| !n.contains("DebugUtils")), "no messenger command reached the host");
+}
+
+#[test]
+fn debug_utils_names_and_labels_reach_a_host_that_has_them() {
+    let m = FakeMemory::new();
+    let (e, h) = debug_setup(&m, true);
+    assert_eq!(h.seen.borrow().instance_extensions, ["VK_EXT_debug_utils"]);
+    check_debug_utils(&m, &e, &h);
+    // A surface's handle is the host's own.
+    assert_eq!(call(&e, &h, "vkSetDebugUtilsObjectNameEXT", &[DEVICE, name_info(&m, SURFACE_TYPE, SURFACE)]), Ok(0));
+    assert_eq!(call(&e, &h, "vkSetDebugUtilsObjectTagEXT", &[DEVICE, name_info(&m, 9, 0xB0F)]), Ok(0));
+    assert_eq!(
+        h.seen.borrow().named,
+        [("vkSetDebugUtilsObjectNameEXT", SURFACE_TYPE, SURFACE), ("vkSetDebugUtilsObjectTagEXT", 9, 0xB0F)]
+    );
+    // Labels are the driver's to call; through the gate they get there too.
+    let published = h.seen.borrow().published[0].1.clone();
+    assert!(published.contains(&"vkCmdBeginDebugUtilsLabelEXT") && published.contains(&"vkQueueEndDebugUtilsLabelEXT"));
+    assert!(!published.contains(&"vkSetDebugUtilsObjectNameEXT"));
+    assert_eq!(call(&e, &h, "vkQueueEndDebugUtilsLabelEXT", &[QUEUE]), Ok(0));
+    assert_eq!(h.seen.borrow().labels, ["vkQueueEndDebugUtilsLabelEXT"]);
+}
+
+#[test]
+fn debug_utils_without_the_hosts() {
+    let m = FakeMemory::new();
+    let (e, h) = debug_setup(&m, false);
+    let count = m.map(&8u32.to_le_bytes());
+    let props = m.zeroed(260 * 8);
+    assert_eq!(vk(call(&e, &h, "vkEnumerateInstanceExtensionProperties", &[0, count, props])), 0);
+    let listed = names(&m, count, props);
+    let at = listed.iter().position(|n| n == "VK_EXT_debug_utils").expect("offered") as u64;
+    assert_eq!(m.read_u32(props + 260 * at + offset_of!(ExtensionProperties, spec_version) as u64), Ok(2));
+    assert!(h.seen.borrow().instance_extensions.is_empty(), "the host is not asked for it");
+    check_debug_utils(&m, &e, &h);
+    // Names and labels succeed without effect; the thunk takes the gate.
+    assert_eq!(call(&e, &h, "vkSetDebugUtilsObjectNameEXT", &[DEVICE, name_info(&m, 9, 0xB0F)]), Ok(0));
+    assert_eq!(call(&e, &h, "vkQueueEndDebugUtilsLabelEXT", &[QUEUE]), Ok(0));
+    assert_eq!(call(&e, &h, "vkQueueInsertDebugUtilsLabelEXT", &[QUEUE, m.zeroed(40)]), Ok(0));
+    assert!(h.seen.borrow().published[0].1.iter().all(|n| !n.contains("DebugUtils")));
+    assert_eq!(
+        call(&e, &h, "vkQueueEndDebugUtilsLabelEXT", &[0x99]),
+        Err(CallError::Dispatch(DispatchError::UnknownHandle))
+    );
+}
+
+#[test]
+fn debug_utils_must_be_enabled() {
+    let m = FakeMemory::new();
+    let (e, h) = setup(&m);
+    for n in ["vkCreateDebugUtilsMessengerEXT", "vkSetDebugUtilsObjectNameEXT", "vkCmdBeginDebugUtilsLabelEXT"] {
+        assert_eq!(call(&e, &h, "vkGetInstanceProcAddr", &[INSTANCE, m.cstr(n)]), Ok(0), "{n}");
+        assert_eq!(call(&e, &h, "vkGetDeviceProcAddr", &[DEVICE, m.cstr(n)]), Ok(0), "{n}");
+    }
+    let r = vk(call(&e, &h, "vkCreateDebugUtilsMessengerEXT", &[INSTANCE, m.zeroed(48), 0, m.zeroed(8)]));
+    assert_eq!(r, result::ERROR_EXTENSION_NOT_PRESENT);
+}
+
+/// A [`PresentModeList`] of type `st` naming `modes`.
+fn mode_list(m: &FakeMemory, st: u32, modes: &[u32], next: u64) -> u64 {
+    let at = node(m, st, size_of::<PresentModeList>(), next);
+    let array: Vec<u8> = modes.iter().flat_map(|m| m.to_le_bytes()).collect();
+    m.write_u32(at + offset_of!(PresentModeList, count) as u64, modes.len() as u32).unwrap();
+    m.write_u64(at + offset_of!(PresentModeList, p_present_modes) as u64, m.map(&array)).unwrap();
+    at
+}
+
+fn set_next(m: &FakeMemory, info: u64, next: u64) {
+    m.write_u64(info + offset_of!(BaseStructure, p_next) as u64, next).unwrap();
+}
+
+fn bytes(m: &FakeMemory, at: u64, len: usize) -> Vec<u8> {
+    let mut b = vec![0u8; len];
+    m.read(at, &mut b).unwrap();
+    b
+}
+
+/// The `n` 32-bit values at `at`.
+fn words(m: &FakeMemory, at: u64, n: usize) -> Vec<u32> {
+    let b = bytes(m, at, n * size_of::<u32>());
+    b.as_chunks::<{ size_of::<u32>() }>().0.iter().map(|w| u32::from_le_bytes(*w)).collect()
+}
+
+/// The present modes a surface answers, with this much room.
+fn surface_modes(e: &Engine<&'static str>, h: &FakeHost, surface: u64, room: u32) -> (i32, u32, Vec<u32>) {
+    let m = h.mem;
+    let count = m.map(&room.to_le_bytes());
+    let array = m.map(&[0xFF; 4 * 8]);
+    let r = vk(call(e, h, "vkGetPhysicalDeviceSurfacePresentModesKHR", &[PHYSICAL, surface, count, array]));
+    let n = m.read_u32(count).unwrap();
+    let modes = words(m, array, 8).into_iter().filter(|&v| v != u32::MAX).collect();
+    (r, n, modes)
+}
+
+#[test]
+fn a_win32_surface_always_has_immediate() {
+    let m = FakeMemory::new();
+    for (host, offered) in [
+        (vec![FIFO, MAILBOX], vec![FIFO, MAILBOX, IMMEDIATE]),
+        (vec![FIFO], vec![FIFO, IMMEDIATE]),
+        (vec![IMMEDIATE, MAILBOX, FIFO], vec![IMMEDIATE, MAILBOX, FIFO]),
+    ] {
+        let (e, mut h) = win32_setup(&m);
+        h.modes = host.clone();
+        let count = m.zeroed(4);
+        let args = [PHYSICAL, SURFACE, count, 0];
+        assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceSurfacePresentModesKHR", &args)), 0);
+        let n = offered.len() as u32;
+        assert_eq!(m.read_u32(count), Ok(n));
+        // Too much room, just enough, too little.
+        assert_eq!(surface_modes(&e, &h, SURFACE, 8), (0, n, offered.clone()));
+        assert_eq!(surface_modes(&e, &h, SURFACE, n), (0, n, offered.clone()));
+        let short = offered[..n as usize - 1].to_vec();
+        assert_eq!(surface_modes(&e, &h, SURFACE, n - 1), (result::INCOMPLETE, n - 1, short));
+        assert_eq!(surface_modes(&e, &h, SURFACE, 0), (result::INCOMPLETE, 0, vec![]));
+        // A surface that is not a Win32 one is the host's.
+        assert_eq!(surface_modes(&e, &h, 0x999, 8), (0, host.len() as u32, host));
+        h.window.set(None);
+        assert_eq!(surface_modes(&e, &h, SURFACE, 8).0, result::ERROR_SURFACE_LOST_KHR);
+    }
+}
+
+#[test]
+fn a_swapchain_gets_the_mode_that_stands_for_immediate() {
+    let m = FakeMemory::new();
+    let (e, mut h) = win32_setup(&m);
+    let modes_of = |h: &FakeHost| h.seen.borrow().swapchain_modes.last().unwrap().clone();
+    let create = |h: &FakeHost, info: u64| {
+        let guest = bytes(&m, info, size_of::<SwapchainCreateInfo>());
+        let list = chained(&m, info, SWAPCHAIN_MODES).map(|at| (at, bytes(&m, at, 32)));
+        let out = m.zeroed(8);
+        assert_eq!(vk(call(&e, h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out])), 0);
+        assert_eq!(bytes(&m, info, guest.len()), guest, "the program's create info is as it was");
+        if let Some((at, b)) = list {
+            assert_eq!(bytes(&m, at, 32), b, "and its list");
+        }
+        m.read_u64(out).unwrap()
+    };
+    let destroy = |h: &FakeHost, sc: u64| call(&e, h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0]).unwrap();
+    let info = |mode: u32, next: u64| {
+        let info = swapchain_info(&m, SURFACE, 800, 600);
+        m.write_u32(info + offset_of!(SwapchainCreateInfo, present_mode) as u64, mode).unwrap();
+        set_next(&m, info, next);
+        info
+    };
+
+    // The host has IMMEDIATE: the program's own info goes to it.
+    let i = info(IMMEDIATE, mode_list(&m, SWAPCHAIN_MODES, &[IMMEDIATE, FIFO], 0));
+    destroy(&h, create(&h, i));
+    assert_eq!(modes_of(&h), (IMMEDIATE, vec![IMMEDIATE, FIFO]));
+    assert_eq!(h.seen.borrow().infos.last(), Some(&i));
+
+    // It has not: MAILBOX, else FIFO; the rest of the chain is kept.
+    for (host, stand_in) in [(vec![FIFO, MAILBOX], MAILBOX), (vec![FIFO], FIFO)] {
+        h.modes = host;
+        let i = info(IMMEDIATE, 0);
+        destroy(&h, create(&h, i));
+        assert_eq!(modes_of(&h), (stand_in, vec![]));
+        let tail = node(&m, 0x7FFF_0000, 16, 0);
+        let i = info(FIFO, mode_list(&m, SWAPCHAIN_MODES, &[FIFO, IMMEDIATE, MAILBOX], tail));
+        let sc = create(&h, i);
+        assert_eq!(modes_of(&h), (FIFO, vec![FIFO, MAILBOX]), "each mode once");
+        let host_info = *h.seen.borrow().infos.last().unwrap();
+        assert_eq!(chained(&m, host_info, 0x7FFF_0000), Some(tail));
+
+        // The presents name the stand-in too, on a copy.
+        let (present, _) = present_info(&m);
+        m.write_u64(present + offset_of!(PresentInfo, p_swapchains) as u64, m.map(&sc.to_le_bytes())).unwrap();
+        let list = mode_list(&m, PRESENT_MODES, &[IMMEDIATE], tail);
+        set_next(&m, present, list);
+        let before = (bytes(&m, present, 64), bytes(&m, list, 32));
+        assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), 0);
+        assert_eq!(h.seen.borrow().present_modes.last(), Some(&vec![stand_in]));
+        assert_eq!((bytes(&m, present, 64), bytes(&m, list, 32)), before);
+        // Without a mode it is the program's own.
+        set_next(&m, present, 0);
+        assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), 0);
+        assert_eq!(h.seen.borrow().infos.last(), Some(&present));
+        destroy(&h, sc);
+    }
+
+    // A mode the program picked itself is left alone.
+    let i = info(MAILBOX, 0);
+    destroy(&h, create(&h, i));
+    assert_eq!(modes_of(&h), (MAILBOX, vec![]));
+    assert_eq!(h.seen.borrow().infos.last(), Some(&i));
+    // A bad list faults before the driver.
+    let list = mode_list(&m, SWAPCHAIN_MODES, &[IMMEDIATE], 0);
+    m.write_u32(list + offset_of!(PresentModeList, count) as u64, u32::MAX).unwrap();
+    let args = [DEVICE, info(FIFO, list), 0, m.zeroed(8)];
+    assert_eq!(call(&e, &h, "vkCreateSwapchainKHR", &args), Err(CallError::Fault));
+
+    // Shared swapchains: each info by its own surface (0x999 is not a Win32
+    // one, so its mode is the host's to judge).
+    h.modes = vec![FIFO, MAILBOX];
+    let mut infos = bytes(&m, info(IMMEDIATE, 0), size_of::<SwapchainCreateInfo>());
+    infos.extend(bytes(&m, swapchain_info(&m, 0x999, 1, 1), size_of::<SwapchainCreateInfo>()));
+    let pair = m.map(&infos);
+    let out = m.zeroed(16);
+    assert_eq!(vk(call(&e, &h, "vkCreateSharedSwapchainsKHR", &[DEVICE, 2, pair, 0, out])), 0);
+    assert!(h.seen.borrow().swapchain_modes.ends_with(&[(MAILBOX, vec![]), (IMMEDIATE, vec![])]));
+    assert_eq!(bytes(&m, pair, infos.len()), infos);
+}
+
+#[test]
+fn surface_queries_about_immediate_are_about_its_stand_in() {
+    let m = FakeMemory::new();
+    let (e, mut h) = win32_setup(&m);
+    // The modes compatible with `mode`, asked for with this much room.
+    let compatible = |h: &FakeHost, mode: u32, room: u32| {
+        let about = node(&m, SURFACE_PRESENT_MODE, 24, 0);
+        m.write_u32(about + offset_of!(SurfacePresentMode, present_mode) as u64, mode).unwrap();
+        let info = node(&m, 1_000_119_000, 24, about);
+        m.write_u64(info + offset_of!(PhysicalDeviceSurfaceInfo2, surface) as u64, SURFACE).unwrap();
+        let list = mode_list(&m, COMPATIBILITY, &vec![u32::MAX; room as usize], 0);
+        let array = m.read_u64(list + offset_of!(PresentModeList, p_present_modes) as u64).unwrap();
+        let caps = node(&m, 1_000_119_001, 72, list);
+        assert_eq!(vk(call(&e, h, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", &[PHYSICAL, info, caps])), 0);
+        assert_eq!(extent_at(&m, caps + 16, offset_of!(SurfaceCapabilities, current_extent)), (800, 600));
+        assert_eq!(m.read_u32(about + offset_of!(SurfacePresentMode, present_mode) as u64), Ok(mode), "untouched");
+        // The count alone.
+        m.write_u64(list + offset_of!(PresentModeList, p_present_modes) as u64, 0).unwrap();
+        let n = m.read_u32(list + offset_of!(PresentModeList, count) as u64).unwrap();
+        assert_eq!(vk(call(&e, h, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", &[PHYSICAL, info, caps])), 0);
+        let whole = m.read_u32(list + offset_of!(PresentModeList, count) as u64).unwrap();
+        let modes = words(&m, array, n as usize);
+        assert_eq!(vk(call(&e, h, "vkGetPhysicalDeviceSurfaceFormats2KHR", &[PHYSICAL, info, m.zeroed(4), 0])), 0);
+        (modes, whole)
+    };
+    let asked = |h: &FakeHost| h.seen.borrow().queried_modes.last().copied().unwrap();
+
+    assert_eq!(compatible(&h, IMMEDIATE, 4), (vec![IMMEDIATE], 1), "the host's own answer");
+    assert_eq!(asked(&h), Some(IMMEDIATE));
+    h.modes = vec![FIFO, MAILBOX];
+    // What DXVK and vkd3d-proton ask before they switch modes: FIFO's list
+    // has IMMEDIATE since it has MAILBOX.
+    assert_eq!(compatible(&h, FIFO, 4), (vec![MAILBOX, FIFO, IMMEDIATE], 3));
+    assert_eq!(asked(&h), Some(FIFO));
+    assert_eq!(compatible(&h, IMMEDIATE, 4), (vec![MAILBOX, FIFO, IMMEDIATE], 3));
+    assert_eq!(asked(&h), Some(MAILBOX), "formats and capabilities");
+    assert_eq!(compatible(&h, IMMEDIATE, 1), (vec![MAILBOX], 3), "a short array");
+    h.modes = vec![FIFO];
+    assert_eq!(compatible(&h, IMMEDIATE, 4), (vec![FIFO, IMMEDIATE], 2));
+
+    // The driver fills no low-latency list: the program's stays as it is.
+    let list = mode_list(&m, 1_000_505_008, &[7, 7], 0);
+    let info = node(&m, 1_000_119_000, 24, 0);
+    m.write_u64(info + offset_of!(PhysicalDeviceSurfaceInfo2, surface) as u64, SURFACE).unwrap();
+    let before = bytes(&m, list, 32);
+    let args = [PHYSICAL, info, node(&m, 1_000_119_001, 72, list)];
+    assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", &args)), 0);
+    assert_eq!(bytes(&m, list, 32), before);
+}
+
+/// An instance on a host with these devices and groups.
+fn cards<'m>(
+    m: &'m FakeMemory,
+    devices: &[(u64, Option<u32>)],
+    groups: &[&[u64]],
+) -> (Engine<&'static str>, FakeHost<'m>) {
+    let e = Engine::new();
+    let mut h = FakeHost::new(m);
+    h.devices = devices.to_vec();
+    h.groups = groups.iter().map(|g| g.to_vec()).collect();
+    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[instance_info(m, &[], 0), 0, m.zeroed(8)])), 0);
+    (e, h)
+}
+
+fn enumerated(e: &Engine<&'static str>, h: &FakeHost, room: u32) -> (i32, Vec<u64>) {
+    let m = h.mem;
+    let count = m.map(&room.to_le_bytes());
+    let array = m.zeroed(8 * room as usize);
+    let r = vk(call(e, h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, array]));
+    (r, read_handles(m, array, m.read_u32(count).unwrap() as usize).unwrap())
+}
+
+#[test]
+fn the_display_card_comes_first() {
+    let m = FakeMemory::new();
+    // Card 1 drives the display (LUID 0x1000), card 2 does not.
+    let three = [(SOFTWARE, None), (OTHER_CARD, Some(2)), (PHYSICAL, Some(1))];
+    let (e, h) = cards(&m, &three, &[]);
+    let count = m.zeroed(4);
+    assert_eq!(vk(call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, 0])), 0);
+    assert_eq!(m.read_u32(count), Ok(3));
+    let order = vec![PHYSICAL, SOFTWARE, OTHER_CARD];
+    assert_eq!(enumerated(&e, &h, 3), (0, order.clone()));
+    assert_eq!(enumerated(&e, &h, 8), (0, order), "the others in the host's order");
+    assert_eq!(enumerated(&e, &h, 1), (result::INCOMPLETE, vec![PHYSICAL]), "a program that takes one");
+    assert_eq!(enumerated(&e, &h, 0), (result::INCOMPLETE, vec![]));
+    let args = [INSTANCE, m.map(&3u32.to_le_bytes()), 8];
+    assert_eq!(call(&e, &h, "vkEnumeratePhysicalDevices", &args), Err(CallError::Fault));
+
+    // The display's card twice (two drivers): both first, in their order.
+    let two_drivers = [(SOFTWARE, None), (OTHER_CARD, Some(1)), (PHYSICAL, Some(1))];
+    let (e, h) = cards(&m, &two_drivers, &[]);
+    assert_eq!(enumerated(&e, &h, 3).1, [OTHER_CARD, PHYSICAL, SOFTWARE]);
+    // No card is known, or there is one device: the host's order.
+    let (e, h) = cards(&m, &[(SOFTWARE, None), (PHYSICAL, None)], &[]);
+    assert_eq!(enumerated(&e, &h, 2), (0, vec![SOFTWARE, PHYSICAL]));
+    let (e, h) = cards(&m, &[(OTHER_CARD, Some(2))], &[]);
+    assert_eq!(enumerated(&e, &h, 1), (0, vec![OTHER_CARD]));
+    let (e, h) = cards(&m, &[], &[]);
+    assert_eq!(enumerated(&e, &h, 2), (0, vec![]));
+    // The cards are asked for again under the next instance, whose handles
+    // may be the same for other cards.
+    let (e, mut h) = cards(&m, &three, &[]);
+    assert_eq!(enumerated(&e, &h, 1).1, [PHYSICAL]);
+    call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
+    h.devices = vec![(PHYSICAL, Some(2)), (OTHER_CARD, Some(1))];
+    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[instance_info(&m, &[], 0), 0, m.zeroed(8)])), 0);
+    assert_eq!(enumerated(&e, &h, 1).1, [OTHER_CARD]);
+}
+
+#[test]
+fn the_display_cards_group_comes_first() {
+    let m = FakeMemory::new();
+    let devices = [(SOFTWARE, None), (OTHER_CARD, Some(2)), (PHYSICAL, Some(1))];
+    const SIZE: usize = size_of::<PhysicalDeviceGroupProperties>();
+    // Each group's devices and subsetAllocation; the guest's sType and pNext
+    // must stay.
+    let groups = |e: &Engine<&'static str>, h: &FakeHost, room: usize| {
+        let mut b = vec![0u8; SIZE];
+        b[..4].copy_from_slice(&1_000_070_000u32.to_le_bytes());
+        b[8..16].copy_from_slice(&0x5555u64.to_le_bytes());
+        let array = m.map(&b.repeat(room));
+        let count = m.map(&(room as u32).to_le_bytes());
+        let r = vk(call(e, h, "vkEnumeratePhysicalDeviceGroups", &[INSTANCE, count, array]));
+        let list: Vec<(Vec<u64>, u32)> = (0..u64::from(m.read_u32(count).unwrap()))
+            .map(|i| {
+                let at = array + i * SIZE as u64;
+                assert_eq!(bytes(&m, at, 16), b[..16], "sType and pNext");
+                let field = |off: usize| at + off as u64;
+                let n = m.read_u32(field(offset_of!(PhysicalDeviceGroupProperties, physical_device_count))).unwrap();
+                let devices = field(offset_of!(PhysicalDeviceGroupProperties, physical_devices));
+                let subset = m.read_u32(field(offset_of!(PhysicalDeviceGroupProperties, subset_allocation))).unwrap();
+                (read_handles(&m, devices, n as usize).unwrap(), subset)
+            })
+            .collect();
+        (r, list)
+    };
+    let (e, h) = cards(&m, &devices, &[&[SOFTWARE], &[OTHER_CARD, PHYSICAL]]);
+    let linked = (vec![PHYSICAL, OTHER_CARD], 1);
+    assert_eq!(groups(&e, &h, 4), (0, vec![linked.clone(), (vec![SOFTWARE], 0)]), "first in its group too");
+    assert_eq!(groups(&e, &h, 1), (result::INCOMPLETE, vec![linked]));
+    let count = m.zeroed(4);
+    assert_eq!(vk(call(&e, &h, "vkEnumeratePhysicalDeviceGroups", &[INSTANCE, count, 0])), 0);
+    assert_eq!(m.read_u32(count), Ok(2));
+    // The devices are known from here too.
+    call(&e, &h, "vkGetPhysicalDeviceProperties", &[OTHER_CARD, m.zeroed(824)]).unwrap();
+    // One group of one device, and no card known: as the host has them.
+    let (e, h) = cards(&m, &devices, &[&[OTHER_CARD]]);
+    assert_eq!(groups(&e, &h, 1), (0, vec![(vec![OTHER_CARD], 0)]));
+    let unknown = [(OTHER_CARD, None), (PHYSICAL, None)];
+    let (e, h) = cards(&m, &unknown, &[&[OTHER_CARD, PHYSICAL]]);
+    assert_eq!(groups(&e, &h, 1), (0, vec![(vec![OTHER_CARD, PHYSICAL], 1)]));
 }
 
 // ------------------------------------------------- Win32 external handles

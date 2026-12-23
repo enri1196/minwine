@@ -14,11 +14,12 @@
 //   check V-filter    no layers; a layer's extensions are
 //                     VK_ERROR_LAYER_NOT_PRESENT; no platform surface but
 //                     Win32's is offered (VK_KHR_win32_surface only beside
-//                     VK_KHR_surface); vkCreateInstance refuses a layer and
+//                     VK_KHR_surface); VK_EXT_debug_utils is, whatever the
+//                     host has (D1086); vkCreateInstance refuses a layer and
 //                     an extension it does not offer
-//   check V-instance  vkCreateInstance, with a debug messenger in pNext that
-//                     minwine takes out of the chain (D754): its callback is
-//                     never called
+//   check V-instance  vkCreateInstance with VK_EXT_debug_utils, and with a
+//                     debug messenger in pNext that minwine takes out of the
+//                     chain (D754): its callback is never called
 //   check V-physical  vkEnumeratePhysicalDevices (and VK_INCOMPLETE),
 //                     groups, properties (version clamped, 1 and 2), queue
 //                     families, memory properties
@@ -32,6 +33,12 @@
 //   check V-float     vkCmdSetLineWidth and vkCmdSetDepthBias record float
 //                     arguments (Win64 xmm1..xmm3) without harm; observed
 //                     only through the dispatch that follows
+//   check V-debug     VK_EXT_debug_utils (D1086): objects of the host's (the
+//                     device, the buffer, the queue) get a name and a tag,
+//                     a queue and a command buffer labels; two messengers of
+//                     minwine's own are created, named, submitted to and
+//                     destroyed, and never fire. The commands are NULL on an
+//                     instance without the extension
 //   check V-handle    a handle minwine does not know fails with the
 //                     failure value of the command's return kind:
 //                     VK_ERROR_UNKNOWN for a VkResult, VK_FALSE for a
@@ -101,6 +108,10 @@ enum {
     ST_PHYSICAL_DEVICE_PROPERTIES_2 = 1000059001,
     ST_PHYSICAL_DEVICE_GROUP_PROPERTIES = 1000070000,
     ST_WIN32_SURFACE_CREATE_INFO_KHR = 1000009000,
+    ST_DEBUG_UTILS_OBJECT_NAME_INFO_EXT = 1000128000,
+    ST_DEBUG_UTILS_OBJECT_TAG_INFO_EXT = 1000128001,
+    ST_DEBUG_UTILS_LABEL_EXT = 1000128002,
+    ST_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT = 1000128003,
     ST_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT = 1000128004,
 };
 
@@ -146,6 +157,46 @@ typedef struct {
     void *pfnUserCallback;
     void *pUserData;
 } VkDebugUtilsMessengerCreateInfoEXT;
+
+typedef struct {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t objectType;
+    uint64_t objectHandle;
+    const char *pObjectName;
+} VkDebugUtilsObjectNameInfoEXT;
+
+typedef struct {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t objectType;
+    uint64_t objectHandle;
+    uint64_t tagName;
+    size_t tagSize;
+    const void *pTag;
+} VkDebugUtilsObjectTagInfoEXT;
+
+typedef struct {
+    uint32_t sType;
+    const void *pNext;
+    const char *pLabelName;
+    float color[4];
+} VkDebugUtilsLabelEXT;
+
+typedef struct {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    const char *pMessageIdName;
+    int32_t messageIdNumber;
+    const char *pMessage;
+    uint32_t queueLabelCount;
+    const VkDebugUtilsLabelEXT *pQueueLabels;
+    uint32_t cmdBufLabelCount;
+    const VkDebugUtilsLabelEXT *pCmdBufLabels;
+    uint32_t objectCount;
+    const VkDebugUtilsObjectNameInfoEXT *pObjects;
+} VkDebugUtilsMessengerCallbackDataEXT;
 
 // VkPhysicalDeviceProperties: its head, then the limits and sparse
 // properties this program does not read (824 bytes in all).
@@ -428,6 +479,11 @@ typedef VkResult (*PFN_QueueSubmit)(VkHandle, uint32_t, const VkSubmitInfo *, Vk
 typedef VkResult (*PFN_WaitForFences)(VkHandle, uint32_t, const VkHandle *, uint32_t, uint64_t);
 typedef VkResult (*PFN_HandleOnly)(VkHandle);
 typedef VkResult (*PFN_GetFenceStatus)(VkHandle, VkHandle);
+typedef VkResult (*PFN_SetDebugUtilsObject)(VkHandle, const void *);
+typedef void (*PFN_BeginLabel)(VkHandle, const VkDebugUtilsLabelEXT *);
+typedef void (*PFN_EndLabel)(VkHandle);
+typedef void (*PFN_SubmitDebugUtilsMessage)(VkHandle, uint32_t, uint32_t,
+                                            const VkDebugUtilsMessengerCallbackDataEXT *);
 
 // The compute shader, SPIR-V 1.0, assembled by hand:
 //   layout(local_size_x = 1) in;
@@ -491,7 +547,7 @@ static int has_extension(const VkExtensionProperties *list, uint32_t n, const ch
 // is not).
 static const char *const NOT_OFFERED[] = {
     "VK_KHR_wayland_surface",          "VK_KHR_xlib_surface",           "VK_KHR_xcb_surface",
-    "VK_EXT_debug_utils",              "VK_EXT_debug_report",           "VK_KHR_external_memory_fd",
+    "VK_EXT_debug_marker",             "VK_EXT_debug_report",           "VK_KHR_external_memory_fd",
     "VK_KHR_external_semaphore_fd",    "VK_KHR_external_fence_fd",      "VK_EXT_full_screen_exclusive",
     "VK_NV_external_memory_win32",     "VK_EXT_acquire_xlib_display",   "VK_EXT_device_memory_report",
 };
@@ -580,6 +636,7 @@ int main(void) {
         printf("observe instance extension %s %u\n", ext[i].extensionName, ext[i].specVersion);
     }
     check_not_offered("V-filter instance extensions", ext, n);
+    check("V-filter VK_EXT_debug_utils is offered", has_extension(ext, n, "VK_EXT_debug_utils"));
     int win32_offered = has_extension(ext, n, "VK_KHR_win32_surface");
     printf("observe VK_KHR_win32_surface offered %d\n", win32_offered);
     check("V-filter VK_KHR_win32_surface only beside VK_KHR_surface",
@@ -602,7 +659,8 @@ int main(void) {
     // V-instance
     VkDebugUtilsMessengerCreateInfoEXT messenger = {ST_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, NULL, 0, 0x1111, 0x7,
                                                     (void *)debug_callback, NULL};
-    VkInstanceCreateInfo info = {ST_INSTANCE_CREATE_INFO, &messenger, 0, &app, 0, NULL, 0, NULL};
+    const char *debug_utils = "VK_EXT_debug_utils";
+    VkInstanceCreateInfo info = {ST_INSTANCE_CREATE_INFO, &messenger, 0, &app, 0, NULL, 1, &debug_utils};
     VkResult r = create_instance(&info, NULL, &instance);
     expect("V-instance vkCreateInstance", r, VK_SUCCESS);
     if (r != VK_SUCCESS || instance == 0) {
@@ -908,6 +966,83 @@ int main(void) {
     }
     check("V-compute no debug callback", callback_calls == 0);
 
+    // V-debug
+    static const char *const debug_commands[] = {
+        "vkCreateDebugUtilsMessengerEXT", "vkDestroyDebugUtilsMessengerEXT", "vkSubmitDebugUtilsMessageEXT",
+        "vkSetDebugUtilsObjectNameEXT",   "vkSetDebugUtilsObjectTagEXT",     "vkCmdBeginDebugUtilsLabelEXT",
+        "vkCmdEndDebugUtilsLabelEXT",     "vkCmdInsertDebugUtilsLabelEXT",   "vkQueueBeginDebugUtilsLabelEXT",
+        "vkQueueEndDebugUtilsLabelEXT",   "vkQueueInsertDebugUtilsLabelEXT",
+    };
+    {
+        LOAD(PFN_Create, create_messenger, instance, gipa, "vkCreateDebugUtilsMessengerEXT");
+        LOAD(PFN_Destroy, destroy_messenger, instance, gipa, "vkDestroyDebugUtilsMessengerEXT");
+        LOAD(PFN_SubmitDebugUtilsMessage, submit_message, instance, gipa, "vkSubmitDebugUtilsMessageEXT");
+        LOAD(PFN_SetDebugUtilsObject, set_name, instance, gipa, "vkSetDebugUtilsObjectNameEXT");
+        LOAD(PFN_SetDebugUtilsObject, set_tag, device, gdpa, "vkSetDebugUtilsObjectTagEXT");
+        LOAD(PFN_BeginLabel, cmd_begin, device, gdpa, "vkCmdBeginDebugUtilsLabelEXT");
+        LOAD(PFN_BeginLabel, cmd_insert, device, gdpa, "vkCmdInsertDebugUtilsLabelEXT");
+        LOAD(PFN_EndLabel, cmd_end, device, gdpa, "vkCmdEndDebugUtilsLabelEXT");
+        LOAD(PFN_BeginLabel, queue_begin, device, gdpa, "vkQueueBeginDebugUtilsLabelEXT");
+        LOAD(PFN_BeginLabel, queue_insert, device, gdpa, "vkQueueInsertDebugUtilsLabelEXT");
+        LOAD(PFN_EndLabel, queue_end, device, gdpa, "vkQueueEndDebugUtilsLabelEXT");
+        if (fails) {
+            return fails;
+        }
+        check("V-debug vkGetDeviceProcAddr is NULL for vkCreateDebugUtilsMessengerEXT",
+              gdpa(device, "vkCreateDebugUtilsMessengerEXT") == NULL);
+        VkHandle first = 0, other = 0;
+        expect("V-debug vkCreateDebugUtilsMessengerEXT", create_messenger(instance, &messenger, NULL, &first),
+               VK_SUCCESS);
+        expect("V-debug a second messenger", create_messenger(instance, &messenger, NULL, &other), VK_SUCCESS);
+        check("V-debug two messengers, two handles", first != 0 && other != 0 && first != other);
+
+        // VkObjectType: DEVICE 3, QUEUE 4, BUFFER 9, the messenger's.
+        const struct {
+            const char *what;
+            uint32_t type;
+            uint64_t handle;
+        } objects[] = {
+            {"the device", 3, device}, {"the queue", 4, queue}, {"the buffer", 9, buffer},
+            {"a messenger", 1000128000, first},
+        };
+        for (size_t i = 0; i < sizeof objects / sizeof objects[0]; i++) {
+            VkDebugUtilsObjectNameInfoEXT name = {ST_DEBUG_UTILS_OBJECT_NAME_INFO_EXT, NULL, objects[i].type,
+                                                  objects[i].handle, objects[i].what};
+            VkDebugUtilsObjectTagInfoEXT tag = {ST_DEBUG_UTILS_OBJECT_TAG_INFO_EXT, NULL, objects[i].type,
+                                                objects[i].handle, 7, 4, "tag"};
+            VkResult named = set_name(device, &name), tagged = set_tag(device, &tag);
+            if (named != VK_SUCCESS || tagged != VK_SUCCESS) {
+                printf("FAIL V-debug %s: name %d tag %d\n", objects[i].what, named, tagged);
+                fails++;
+            }
+        }
+
+        VkDebugUtilsLabelEXT label = {ST_DEBUG_UTILS_LABEL_EXT, NULL, "a label", {1.0f, 0.5f, 0.0f, 1.0f}};
+        VkHandle labelled = 0;
+        expect("V-debug a command buffer", allocate_command_buffers(device, &cb_info, &labelled), VK_SUCCESS);
+        expect("V-debug vkBeginCommandBuffer", begin_command_buffer(labelled, &begin), VK_SUCCESS);
+        cmd_begin(labelled, &label);
+        cmd_insert(labelled, &label);
+        cmd_end(labelled);
+        expect("V-debug vkEndCommandBuffer", end_command_buffer(labelled), VK_SUCCESS);
+        queue_begin(queue, &label);
+        submit.pCommandBuffers = &labelled;
+        expect("V-debug vkQueueSubmit", queue_submit(queue, 1, &submit, 0), VK_SUCCESS);
+        queue_insert(queue, &label);
+        queue_end(queue);
+        expect("V-debug vkDeviceWaitIdle", device_wait_idle(device), VK_SUCCESS);
+        free_command_buffers(device, command_pool, 1, &labelled);
+
+        VkDebugUtilsMessengerCallbackDataEXT message = {ST_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT};
+        message.pMessageIdName = "m10";
+        message.pMessage = "a message of the program's own";
+        submit_message(instance, 0x1000 /* ERROR */, 1 /* GENERAL */, &message);
+        check("V-debug a messenger does not fire", callback_calls == 0);
+        destroy_messenger(instance, first, NULL);
+        destroy_messenger(instance, other, NULL);
+        destroy_messenger(instance, 0, NULL);
+    }
+
     // V-handle
     {
         PFN_vkVoidFunction raw = gdpa(device, "vkDeviceWaitIdle");
@@ -945,6 +1080,7 @@ int main(void) {
     VkHandle second = 0;
     const char *win32 = "VK_KHR_win32_surface";
     info.pNext = NULL;
+    info.enabledExtensionCount = 0;
     if (win32_offered) {
         info.enabledExtensionCount = 1;
         info.ppEnabledExtensionNames = &win32;
@@ -954,6 +1090,12 @@ int main(void) {
         c = 0;
         expect("V-teardown its devices", enumerate_physical_devices(second, &c, NULL), VK_SUCCESS);
         check("V-teardown its device count", c >= 1);
+        for (size_t i = 0; i < sizeof debug_commands / sizeof debug_commands[0]; i++) {
+            if (gipa(second, debug_commands[i]) != NULL) {
+                printf("FAIL V-debug %s without VK_EXT_debug_utils\n", debug_commands[i]);
+                fails++;
+            }
+        }
         if (win32_offered) {
             PFN_vkVoidFunction raw = gipa(second, "vkCreateWin32SurfaceKHR");
             check("V-teardown vkCreateWin32SurfaceKHR once enabled",

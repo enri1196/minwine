@@ -1944,6 +1944,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the process. vkd3d-proton 3.2 called `vkGetMemoryWin32HandleKHR`
   through a NULL pointer for a shared heap before this. Case
   `m11_vulkan_win32_handles` passes on RADV.
+- Three rules of `vulkan-1.dll` for every program (M10, D1086):
+  `VK_EXT_debug_utils` is always offered, as by the Khronos loader (names and
+  labels reach the host's tools; a messenger never fires);
+  `VK_PRESENT_MODE_IMMEDIATE_KHR` is always offered on a Win32 surface, with
+  `MAILBOX` or `FIFO` behind it when the host lacks it; the display's graphics
+  card is the first physical device. With them Mesa 26.3.2's Zink, put beside
+  the program by hand, passes `m10_gl_zink` on RADV and lavapipe (OpenGL 4.6,
+  compatibility and core). Cases `m10_vulkan_headless` and `m10_vulkan_window`.
+  NVIDIA and Intel are not tested.
 - One Vulkan swapchain per window (M11, D949): a second swapchain on a
   window that has one, from any instance or surface, is
   `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` before the host driver sees it, as

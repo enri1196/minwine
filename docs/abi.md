@@ -5867,7 +5867,8 @@ not served`, `dsound: writing the primary buffer is not served`,
   - the version (`vkEnumerateInstanceVersion`,
     `VkPhysicalDeviceProperties.apiVersion` and its `2` form) at most
     1.4.363;
-  - the extensions: the host's, filtered (D754 "Filtering"); no layers
+  - the extensions: the host's, filtered (D754 "Filtering"), and
+    `VK_EXT_debug_utils` whatever the host has (D1086); no layers
     (an enumeration with a layer name is `VK_ERROR_LAYER_NOT_PRESENT`);
   - `vkCreateInstance` and `vkCreateDevice` refuse a layer
     (`VK_ERROR_LAYER_NOT_PRESENT`) or an extension not offered
@@ -5877,6 +5878,12 @@ not served`, `dsound: writing the primary buffer is not served`,
     copied by the generated sizes; an unknown structure before a removed
     one is `VK_ERROR_INITIALIZATION_FAILED`), no layers, no allocator;
   - every other command's `pAllocator` slot is passed as NULL;
+  - `VK_EXT_debug_utils` (D1086): names, tags and labels go to the host
+    when it has the extension, else succeed without effect. A messenger is
+    a number minwine gives out; it never fires, and it never reaches the
+    host. The commands exist for an instance that enabled the extension;
+  - the physical devices and their groups: the display's card (D825)
+    first, the others in the host's order (D1086);
   - the handles that lead to a table are recorded when the host returns
     them (instances, physical devices from either enumeration, devices,
     queues, command buffers) and dropped with their owner;
@@ -5920,6 +5927,11 @@ not served`, `dsound: writing the primary buffer is not served`,
   - The capabilities' `currentExtent`, `minImageExtent` and
     `maxImageExtent` (in `VkSurfaceCapabilitiesKHR` and its `2KHR` and
     `2EXT` forms) are the snapshot's pixel size, (0, 0) while minimized.
+  - `VK_PRESENT_MODE_IMMEDIATE_KHR` is always among the present modes
+    (D1086). When the host's surface lacks it, the host gets `MAILBOX`,
+    else `FIFO`, in copies of the program's structures, wherever one names
+    a mode; the lists of compatible and low-latency modes have `IMMEDIATE`
+    where they have that stand-in.
   - A swapchain whose `imageExtent` is not that size is
     `VK_ERROR_OUT_OF_DATE_KHR`; one that is made is recorded with the
     snapshot's size generation. Acquiring on it once the generation moved
@@ -6015,7 +6027,7 @@ that function. Everything else takes syscall 159 as above.
   command pool and command buffer allocation commands, the swapchain
   commands, `vkQueuePresentKHR`), not one that returns a function pointer,
   not one routed other than to the host as it is (`extensions::route`:
-  debug markers and labels, external memory and semaphore handles, CUDA,
+  debug markers, external memory and semaphore handles, CUDA,
   AMDX), not a window-system command (swapchain, surface, display,
   present, low latency, HDR metadata), and not one that may run a
   compiler or similar deep driver work on the calling thread
@@ -6029,8 +6041,10 @@ that function. Everything else takes syscall 159 as above.
   host stack (D761 §1): a direct call runs on the guest thread's stack,
   whose reserve the program chooses. The device's own
   `vkGetDeviceProcAddr` answers the address, for the commands the device
-  enabled; a NULL answer leaves the word 0. On a pinned 1.4.363 registry
-  591 of the 842 commands may be published; the 251 others always take
+  enabled; a NULL answer leaves the word 0. The six debug_utils label
+  commands are published too: without a host function the gate serves them
+  (D1086), while object names and tags always take it. On a pinned 1.4.363
+  registry 597 of the 842 commands may be published; the 245 others always take
   the gate, among them every global, instance and physical-device command.
 - **A thunk** of a device-level command reads its first argument's first
   word and looks for that key in the directory's slots; a hit and a

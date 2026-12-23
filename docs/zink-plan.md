@@ -2,8 +2,8 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** slices 1 (D1084) and 2 (D1085) are done; the others are not
-  started. The user accepted every recommendation of section 10 on 2026-12-23.
+- **Status:** slices 1 (D1084), 2 (D1085) and 3 (D1086) are done; the others
+  are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -271,6 +271,8 @@ Alternatives, if this is not wanted:
 
 ### 5.2 `vulkan-1.dll`: three general rules
 
+Done in slice 3 as D1086, which has the facts as read and measured.
+
 - **`VK_EXT_debug_utils` is always offered,** as by the Khronos loader. Files:
   `HIDDEN`, `instance_extensions`, `route` in `crates/vulkan/src/extensions.rs`;
   `intercepts()`, `create_instance`, `copy_chain` in `engine.rs`.
@@ -282,16 +284,17 @@ Alternatives, if this is not wanted:
   - `VkDebugUtilsMessengerCreateInfoEXT` stays out of the instance's chain.
   - `VK_EXT_debug_report` and `VK_EXT_debug_marker` stay hidden.
   - **Effect on others:** DXVK and vkd3d-proton use it only when asked
-    (`DXVK_DEBUG`, `VKD3D_CONFIG`) [inf: read it at their pinned versions
-    first]. The label commands are device commands, so with D827 they are direct calls.
+    (`DXVK_DEBUG`, `VKD3D_CONFIG`) [src]. The label commands are device commands, so with D827 they are direct calls.
 - **`IMMEDIATE` is always offered on a Win32 surface.** When the host lacks it,
   the swapchain uses `MAILBOX`, else `FIFO`. Same place as 5.1 step 3, plus the
-  present-mode query. Windows drivers all offer it. [inf]
+  present-mode query and every other structure that names a mode (D1086).
+  Windows drivers all offer it. [inf]
 - **The display card comes first** in `vkEnumeratePhysicalDevices` and the
   device groups; the others keep the host's order. The card is known from D825
   (`adapter_luid`, `fill_luid`). `VK_INCOMPLETE` with a short array must return
   the reordered list's start. DXVK sorts devices itself, and vkd3d-proton gets
-  its adapter by LUID. [inf: read it at their pinned versions first]
+  its adapter by LUID. [src] DXVK sorts by type only, so the order still counts
+  between two cards of one type.
 
 ### 5.3 Missing exports
 
@@ -403,7 +406,9 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
   yes.
 - **Done when:** `m10_gl_zink` passes with both DLLs beside the exe, on RADV
   and lavapipe.
-- **Decision:** D-new, amends D754.
+- **Decision:** D1086, amends D754 and D830.
+- **Result:** done, except the two games, which wait for the user's yes. The one
+  function slice 6 extends is `vulkan::win32::effective_present_mode`.
 
 ### Slice 4. Pin, staging, default driver
 
@@ -525,7 +530,7 @@ need 4; 8 comes after 6; 9 is last.
 |---|---|---|
 | 1 | the DLL set beside minwine is the overlay of an ordinary run | D97 |
 | 2 | a hook procedure sees text in the character set of the function that installed it | D442 |
-| 3 | debug_utils always offered, `IMMEDIATE` always offered, display card first | D754 |
+| 3 | recorded as D1086: debug_utils always offered, `IMMEDIATE` always offered, display card first | D754, D830 |
 | 4 | Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
 | 5 | Mesa in the package and the compatibility tool | D812, D823 |
 | 6 | the present mode follows the swap interval | D754 |

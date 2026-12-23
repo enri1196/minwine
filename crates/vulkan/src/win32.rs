@@ -62,6 +62,44 @@ pub fn check_present(created_at: u32, snapshot: &Snapshot) -> Result<(), i32> {
     Ok(())
 }
 
+/// `VkPresentModeKHR` (doc, the registry).
+pub mod present_mode {
+    pub const IMMEDIATE: u32 = 0;
+    pub const MAILBOX: u32 = 1;
+    pub const FIFO: u32 = 2;
+}
+
+/// The present mode the host gets for a mode the program names on a Win32
+/// surface, given the host's modes for it: the one place that decides it
+/// (D1086). Windows drivers have `IMMEDIATE` in practice and programs count
+/// on it; a compositor without tearing presents has none, and `MAILBOX` then
+/// waits no more than `IMMEDIATE` would (`FIFO`, which every surface has,
+/// when that is missing too). Any other mode is the program's. An empty
+/// `host` (its query failed) changes nothing.
+pub fn effective_present_mode(requested: u32, host: &[u32]) -> u32 {
+    use present_mode::{FIFO, IMMEDIATE, MAILBOX};
+    if requested != IMMEDIATE || host.is_empty() || host.contains(&IMMEDIATE) {
+        requested
+    } else if host.contains(&MAILBOX) {
+        MAILBOX
+    } else {
+        FIFO
+    }
+}
+
+/// A host's list of present modes as a Win32 surface answers it: wherever
+/// the mode that stands for `IMMEDIATE` is, `IMMEDIATE` is too, after the
+/// host's own. `of_surface` is the surface's whole list, which decides that
+/// mode; `list` may be a part of it (the modes compatible with one).
+pub fn offered_present_modes(list: &[u32], of_surface: &[u32]) -> Vec<u32> {
+    let mut out = list.to_vec();
+    let stand_in = effective_present_mode(present_mode::IMMEDIATE, of_surface);
+    if list.contains(&stand_in) && !list.contains(&present_mode::IMMEDIATE) {
+        out.push(present_mode::IMMEDIATE);
+    }
+    out
+}
+
 /// Merges a host driver's result with the window's: a host error wins, a
 /// window that moved turns success (or `VK_SUBOPTIMAL_KHR`) into out of
 /// date.
@@ -97,6 +135,28 @@ mod tests {
         );
         let min = Snapshot { minimized: true, ..SNAP };
         assert_eq!(check_swapchain_extent(Extent { width: 0, height: 0 }, &min), Err(result::ERROR_OUT_OF_DATE_KHR));
+    }
+
+    #[test]
+    fn immediate_stands_for_mailbox_or_fifo_when_the_host_lacks_it() {
+        use present_mode::{FIFO, IMMEDIATE, MAILBOX};
+        const RELAXED: u32 = 3;
+        const LATEST_READY: u32 = 1_000_361_000;
+        assert_eq!(effective_present_mode(IMMEDIATE, &[IMMEDIATE, MAILBOX, FIFO]), IMMEDIATE);
+        assert_eq!(effective_present_mode(IMMEDIATE, &[FIFO, MAILBOX]), MAILBOX);
+        assert_eq!(effective_present_mode(IMMEDIATE, &[FIFO, RELAXED]), FIFO);
+        assert_eq!(effective_present_mode(IMMEDIATE, &[]), IMMEDIATE, "the host's modes are unknown");
+        for mode in [MAILBOX, FIFO, RELAXED, LATEST_READY] {
+            assert_eq!(effective_present_mode(mode, &[FIFO]), mode, "the program's own, even one the host lacks");
+        }
+        let surface = [FIFO, MAILBOX, LATEST_READY];
+        assert_eq!(offered_present_modes(&surface, &surface), [FIFO, MAILBOX, LATEST_READY, IMMEDIATE]);
+        assert_eq!(offered_present_modes(&[FIFO], &surface), [FIFO], "MAILBOX is not in this part");
+        assert_eq!(offered_present_modes(&[FIFO], &[FIFO]), [FIFO, IMMEDIATE]);
+        let all = [IMMEDIATE, MAILBOX, FIFO];
+        assert_eq!(offered_present_modes(&all, &all), all, "the host's own, once");
+        assert_eq!(offered_present_modes(&[MAILBOX], &all), [MAILBOX], "the host has a real IMMEDIATE");
+        assert_eq!(offered_present_modes(&[], &[]), [0u32; 0]);
     }
 
     #[test]

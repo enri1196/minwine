@@ -15,6 +15,18 @@ use nt_types::vulkan::{COMMANDS, Command, Dispatch};
 
 use crate::extensions::{self, Route};
 
+/// Whether a table holds the host's function for `c`: a command the host
+/// serves, and `VK_EXT_debug_utils`' device-level ones (names, tags and
+/// labels). Its messenger commands never lead to the host, which would call
+/// the guest's callback (D1086).
+fn from_host(c: &Command) -> bool {
+    match extensions::route(c) {
+        Route::Host => true,
+        Route::DebugUtils => c.dispatch.is_device_level(),
+        Route::Win32Surface | Route::Win32Handles | Route::Hidden => false,
+    }
+}
+
 /// One instance's or device's host functions, by command index. `F` is
 /// the host's function handle (`sys::vulkan::VkFn`; plain numbers in
 /// tests).
@@ -25,10 +37,8 @@ pub struct Table<F> {
 
 impl<F: Copy> Table<F> {
     fn build(level: impl Fn(Dispatch) -> bool, mut lookup: impl FnMut(&'static str) -> Option<F>) -> Table<F> {
-        let procs = COMMANDS
-            .iter()
-            .map(|c| if level(c.dispatch) && extensions::route(c) == Route::Host { lookup(c.name) } else { None })
-            .collect();
+        let procs =
+            COMMANDS.iter().map(|c| if level(c.dispatch) && from_host(c) { lookup(c.name) } else { None }).collect();
         Table { procs }
     }
 
@@ -299,10 +309,15 @@ mod tests {
         assert_eq!(t.get(idx("vkCmdDraw")), None);
         assert_eq!(t.get(idx("vkCreateWin32SurfaceKHR")), None, "served by minwine");
         assert_eq!(t.get(idx("vkCreateWaylandSurfaceKHR")), None, "hidden");
+        for n in ["vkCreateDebugUtilsMessengerEXT", "vkDestroyDebugUtilsMessengerEXT", "vkSubmitDebugUtilsMessageEXT"] {
+            assert_eq!(t.get(idx(n)), None, "{n}: minwine's own (D1086)");
+        }
         let d = Table::device(lookup);
         assert!(d.get(idx("vkCmdDraw")).is_some());
         assert!(d.get(idx("vkQueueSubmit")).is_some());
         assert_eq!(d.get(idx("vkGetMemoryFdKHR")), None, "hidden");
+        assert!(d.get(idx("vkCmdBeginDebugUtilsLabelEXT")).is_some());
+        assert!(d.get(idx("vkSetDebugUtilsObjectNameEXT")).is_some());
         assert_eq!(d.get(idx("vkEnumeratePhysicalDevices")), None);
         let g = Table::global(lookup);
         assert!(g.get(idx("vkCreateInstance")).is_some());

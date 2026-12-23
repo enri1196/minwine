@@ -29,11 +29,10 @@ use crate::external;
 pub use crate::external::Class;
 use crate::layout::{
     AcquireNextImageInfo, BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D,
-    InstanceCreateInfo, MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceDrmProperties,
-    PhysicalDeviceGroupProperties, PhysicalDeviceIdProperties, PhysicalDeviceProperties2, PhysicalDeviceSurfaceInfo2,
-    PresentInfo, SurfaceCapabilities, SurfaceCapabilities2, SurfaceCapabilities2Ext, SwapchainCreateInfo,
-    WAYLAND_SURFACE_CREATE_INFO_KHR, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo, field_u32, field_u64,
-    set_field_u32, set_field_u64,
+    InstanceCreateInfo, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceDrmProperties, PhysicalDeviceGroupProperties,
+    PhysicalDeviceIdProperties, PhysicalDeviceProperties2, PhysicalDeviceSurfaceInfo2, PresentInfo,
+    SurfaceCapabilities, SurfaceCapabilities2Ext, SwapchainCreateInfo, WAYLAND_SURFACE_CREATE_INFO_KHR,
+    WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo, field_u32, field_u64, set_field_u32, set_field_u64,
 };
 use crate::memory::{Fault, Memory, Scratch};
 use crate::surface::Snapshot;
@@ -202,11 +201,11 @@ pub fn path(index: u16) -> Path {
     let Some(c) = COMMANDS.get(usize::from(index)) else { return Path::Gate(Gated::NotDeviceLevel) };
     let gated = if !c.dispatch.is_device_level() {
         Gated::NotDeviceLevel
-    } else if intercepts()[usize::from(index)].is_some_and(|i| !i.per_device()) {
+    } else if intercepts()[usize::from(index)].is_some_and(|i| !i.sometimes()) {
         Gated::Served
     } else if c.ret == Ret::Ptr {
         Gated::FunctionPointer
-    } else if extensions::route(c) != Route::Host {
+    } else if !matches!(extensions::route(c), Route::Host | Route::DebugUtils) {
         Gated::NotHost
     } else if window_system(c) {
         Gated::WindowSystem
@@ -341,6 +340,8 @@ enum Intercept {
     SurfaceQuery(usize),
     /// `vkGetPhysicalDeviceSurfaceFormats2KHR`: the surface in its info.
     SurfaceInfoQuery,
+    /// `vkGetPhysicalDeviceSurfacePresentModesKHR` (D1086).
+    SurfacePresentModes,
     SurfaceCapabilities,
     SurfaceCapabilities2,
     SurfaceCapabilities2Ext,
@@ -350,6 +351,14 @@ enum Intercept {
     AcquireNextImage,
     AcquireNextImage2,
     QueuePresent,
+    // `VK_EXT_debug_utils`, whatever the host has (D1086).
+    CreateMessenger,
+    /// `vkDestroyDebugUtilsMessengerEXT`, `vkSubmitDebugUtilsMessageEXT`.
+    MessengerNoOp,
+    /// `vkSetDebugUtilsObject{Name,Tag}EXT`.
+    NameObject,
+    /// `vk{Cmd,Queue}{Begin,End,Insert}DebugUtilsLabelEXT`.
+    DebugLabel,
     // Win32 external handles over the host's descriptors (D938).
     /// `vkGet{Memory,Semaphore,Fence}Win32HandleKHR`.
     Win32Get(Class),
@@ -386,6 +395,13 @@ impl Intercept {
                 | Intercept::DeviceRequirements
                 | Intercept::QueueSubmit
         )
+    }
+
+    /// Served here only for some devices: the others call the host's function
+    /// directly. A label is served here where the host has no
+    /// `VK_EXT_debug_utils`, so no function to publish (D1086).
+    fn sometimes(self) -> bool {
+        self.per_device() || self == Intercept::DebugLabel
     }
 }
 
@@ -424,8 +440,8 @@ fn intercepts() -> &'static [Option<Intercept>] {
                     "vkGetPhysicalDeviceWin32PresentationSupportKHR" => Intercept::Win32PresentationSupport,
                     "vkDestroySurfaceKHR" => Intercept::DestroySurface,
                     "vkGetPhysicalDeviceSurfaceSupportKHR" => Intercept::SurfaceQuery(2),
+                    "vkGetPhysicalDeviceSurfacePresentModesKHR" => Intercept::SurfacePresentModes,
                     "vkGetPhysicalDeviceSurfaceFormatsKHR"
-                    | "vkGetPhysicalDeviceSurfacePresentModesKHR"
                     | "vkGetDeviceGroupSurfacePresentModesKHR"
                     | "vkGetPhysicalDevicePresentRectanglesKHR" => Intercept::SurfaceQuery(1),
                     "vkGetPhysicalDeviceSurfaceFormats2KHR" => Intercept::SurfaceInfoQuery,
@@ -438,6 +454,15 @@ fn intercepts() -> &'static [Option<Intercept>] {
                     "vkAcquireNextImageKHR" => Intercept::AcquireNextImage,
                     "vkAcquireNextImage2KHR" => Intercept::AcquireNextImage2,
                     "vkQueuePresentKHR" => Intercept::QueuePresent,
+                    "vkCreateDebugUtilsMessengerEXT" => Intercept::CreateMessenger,
+                    "vkDestroyDebugUtilsMessengerEXT" | "vkSubmitDebugUtilsMessageEXT" => Intercept::MessengerNoOp,
+                    "vkSetDebugUtilsObjectNameEXT" | "vkSetDebugUtilsObjectTagEXT" => Intercept::NameObject,
+                    "vkCmdBeginDebugUtilsLabelEXT"
+                    | "vkCmdEndDebugUtilsLabelEXT"
+                    | "vkCmdInsertDebugUtilsLabelEXT"
+                    | "vkQueueBeginDebugUtilsLabelEXT"
+                    | "vkQueueEndDebugUtilsLabelEXT"
+                    | "vkQueueInsertDebugUtilsLabelEXT" => Intercept::DebugLabel,
                     "vkGetMemoryWin32HandleKHR" => Intercept::Win32Get(Class::Memory),
                     "vkGetSemaphoreWin32HandleKHR" => Intercept::Win32Get(Class::Semaphore),
                     "vkGetFenceWin32HandleKHR" => Intercept::Win32Get(Class::Fence),
@@ -502,12 +527,18 @@ struct State<F> {
     registry: Registry<F>,
     /// The instance extensions offered, once asked.
     instance_extensions: Option<Vec<(String, u32)>>,
+    /// The host has `VK_EXT_debug_utils` (known with the list above).
+    host_debug_utils: bool,
     /// The device extensions offered per physical device.
     device_extensions: HashMap<u64, Vec<(String, u32)>>,
     /// Each physical device's adapter LUID, once asked (D825).
     luids: HashMap<u64, Option<u64>>,
     /// The instances created with `VK_KHR_win32_surface` enabled.
     win32_instances: HashSet<u64>,
+    /// The instances created with `VK_EXT_debug_utils` enabled (D1086).
+    debug_instances: HashSet<u64>,
+    /// The last debug messenger's handle.
+    last_messenger: u64,
     /// Each Win32 surface (D754 §1).
     surfaces: HashMap<u64, Surface>,
     /// Each swapchain on a Win32 surface.
@@ -536,13 +567,16 @@ struct Surface {
     token: u64,
 }
 
-/// A swapchain on a Win32 surface: its device, its window's token and the
-/// size generation it was created at.
+/// A swapchain on a Win32 surface: its device, its window's token, the
+/// size generation it was created at, and the present mode the host has in
+/// place of `IMMEDIATE` when the program named that mode and the host's
+/// surface lacks it (D1086).
 #[derive(Clone, Copy, Debug)]
 struct Swapchain {
     device: u64,
     token: u64,
     created_at: u32,
+    immediate_as: Option<u32>,
 }
 
 /// [`State::presenting`]'s value while a swapchain is being created on the
@@ -556,8 +590,10 @@ impl<F: Copy> State<F> {
     fn forget_instance(&mut self, instance: u64) -> Vec<u64> {
         let (physical, devices) = self.registry.remove_instance(instance);
         self.win32_instances.remove(&instance);
+        self.debug_instances.remove(&instance);
         for p in physical {
             self.device_extensions.remove(&p);
+            self.luids.remove(&p);
         }
         for d in devices {
             self.forget_device(d);
@@ -682,9 +718,12 @@ impl<F: Copy> Default for Engine<F> {
             state: RwLock::new(State {
                 registry: Registry::new(),
                 instance_extensions: None,
+                host_debug_utils: false,
                 device_extensions: HashMap::new(),
                 luids: HashMap::new(),
                 win32_instances: HashSet::new(),
+                debug_instances: HashSet::new(),
+                last_messenger: 0,
                 surfaces: HashMap::new(),
                 swapchains: HashMap::new(),
                 presenting: HashMap::new(),
@@ -899,32 +938,10 @@ impl<F: Copy> Engine<F> {
                 Ok(r)
             }
             Intercept::EnumeratePhysicalDevices => {
-                let r = self.forward(host, command, index, a)?;
-                let code = r as i32;
-                if (code == result::SUCCESS || code == result::INCOMPLETE) && a[2] != 0 {
-                    let n = mem.read_u32(a[1])? as usize;
-                    let handles = read_handles(mem, a[2], n)?;
-                    self.write().registry.add_physical_devices(a[0], &handles)?;
-                }
-                Ok(r)
+                self.enumerate_physical_devices(host, mem, scratch, command, index, a)
             }
             Intercept::EnumeratePhysicalDeviceGroups => {
-                let r = self.forward(host, command, index, a)?;
-                let code = r as i32;
-                if (code == result::SUCCESS || code == result::INCOMPLETE) && a[2] != 0 {
-                    let n = u64::from(mem.read_u32(a[1])?);
-                    let mut handles = Vec::new();
-                    for g in 0..n {
-                        let base = a[2] + g * GROUP_PROPERTIES;
-                        let count = mem
-                            .read_u32(base + offset_of!(PhysicalDeviceGroupProperties, physical_device_count) as u64)?
-                            .min(MAX_DEVICE_GROUP_SIZE as u32) as usize;
-                        let devices = base + offset_of!(PhysicalDeviceGroupProperties, physical_devices) as u64;
-                        handles.extend(read_handles(mem, devices, count)?);
-                    }
-                    self.write().registry.add_physical_devices(a[0], &handles)?;
-                }
-                Ok(r)
+                self.enumerate_physical_device_groups(host, mem, scratch, command, index, a)
             }
             Intercept::GetPhysicalDeviceProperties => {
                 let r = self.forward(host, command, index, a)?;
@@ -998,23 +1015,28 @@ impl<F: Copy> Engine<F> {
             Intercept::SurfaceInfoQuery => {
                 let surface = mem.read_u64(a[1] + offset_of!(PhysicalDeviceSurfaceInfo2, surface) as u64)?;
                 match self.window_of(host, surface) {
+                    None => self.forward(host, command, index, a),
                     Some(Err(e)) => Ok(failed(command, e)),
-                    _ => self.forward(host, command, index, a),
+                    Some(Ok(_)) => {
+                        let mut block = *a;
+                        block[1] = match self.host_surface_info(host, mem, scratch, a[0], a[1])? {
+                            Ok(info) => info,
+                            Err(e) => return Ok(vk_result(e)),
+                        };
+                        self.forward(host, command, index, &block)
+                    }
                 }
             }
+            Intercept::SurfacePresentModes => self.surface_present_modes(host, mem, scratch, command, index, a),
             Intercept::SurfaceCapabilities => self.surface_capabilities(host, mem, command, index, a, a[1], a[2]),
-            Intercept::SurfaceCapabilities2 => {
-                let surface = mem.read_u64(a[1] + offset_of!(PhysicalDeviceSurfaceInfo2, surface) as u64)?;
-                let caps = a[2] + offset_of!(SurfaceCapabilities2, surface_capabilities) as u64;
-                self.surface_capabilities(host, mem, command, index, a, surface, caps)
-            }
+            Intercept::SurfaceCapabilities2 => self.surface_capabilities_2(host, mem, scratch, command, index, a),
             Intercept::SurfaceCapabilities2Ext => {
                 let caps = a[2] + offset_of!(SurfaceCapabilities2Ext, capabilities) as u64;
                 self.surface_capabilities(host, mem, command, index, a, a[1], caps)
             }
-            Intercept::CreateSwapchain => self.create_swapchains(host, mem, command, index, a, a[1], 1, a[3]),
+            Intercept::CreateSwapchain => self.create_swapchains(host, mem, scratch, command, index, a, 1, 1, a[3]),
             Intercept::CreateSharedSwapchains => {
-                self.create_swapchains(host, mem, command, index, a, a[2], a[1] as u32, a[4])
+                self.create_swapchains(host, mem, scratch, command, index, a, 2, a[1] as u32, a[4])
             }
             Intercept::DestroySwapchain => {
                 let (r, gone) = self.forget_then_forward(host, command, index, a, |s| s.swapchains.remove(&a[1]))?;
@@ -1047,7 +1069,11 @@ impl<F: Copy> Engine<F> {
                     _ => self.forward(host, command, index, a),
                 }
             }
-            Intercept::QueuePresent => self.queue_present(host, mem, command, index, a),
+            Intercept::QueuePresent => self.queue_present(host, mem, scratch, command, index, a),
+            Intercept::CreateMessenger => self.create_messenger(mem, a),
+            Intercept::MessengerNoOp => self.messenger_no_op(a),
+            Intercept::NameObject => self.name_object(host, mem, command, index, a),
+            Intercept::DebugLabel => self.forward_if_host_has(host, command, index, a),
             Intercept::Win32Get(class) => self.win32_get(host, mem, scratch, class, a),
             Intercept::Win32Import(class) => self.win32_import(host, mem, scratch, class, a),
             Intercept::MemoryWin32Properties => self.memory_win32_properties(host, mem, scratch, a),
@@ -1182,21 +1208,27 @@ impl<F: Copy> Engine<F> {
     /// instance (D949), and the driver never sees a second one, which a
     /// Wayland driver would put on the same `wl_surface`. Then the
     /// swapchains are recorded with the size generation they were made at.
+    /// The create infos are in argument `slot`; the host gets a copy of them
+    /// when one names `IMMEDIATE` and its surface lacks it (D1086).
     #[allow(clippy::too_many_arguments)]
     fn create_swapchains<H: Host<Fn = F>>(
         &self,
         host: &H,
         mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
         command: &Command,
         index: u16,
         a: &[u64; BLOCK_SLOTS],
-        infos: u64,
+        slot: usize,
         count: u32,
         out: u64,
     ) -> Result<u64, CallError> {
         const INFO: u64 = size_of::<SwapchainCreateInfo>() as u64;
+        let (device, infos) = (a[0], a[slot]);
         // Grown as the infos are read: the guest picks `count`.
         let mut windows = Vec::new();
+        let mut host_infos = Vec::new();
+        let mut copied = false;
         for i in 0..u64::from(count) {
             let mut info = [0u8; size_of::<SwapchainCreateInfo>()];
             mem.read(infos + i * INFO, &mut info)?;
@@ -1204,6 +1236,7 @@ impl<F: Copy> Engine<F> {
             let token = self.read().surfaces.get(&surface).map(|s| s.token);
             let Some(token) = token else {
                 windows.push(None);
+                host_infos.extend_from_slice(&info);
                 continue;
             };
             let Some(snapshot) = host.window_snapshot(token) else {
@@ -1218,14 +1251,23 @@ impl<F: Copy> Engine<F> {
                 return Ok(vk_result(e));
             }
             let old = field_u64(&info, offset_of!(SwapchainCreateInfo, old_swapchain));
-            windows.push(Some((token, snapshot.size_generation, old)));
+            let immediate_as = match self.host_swapchain_info(host, mem, scratch, device, &mut info)? {
+                Ok(m) => m,
+                Err(e) => return Ok(vk_result(e)),
+            };
+            copied |= immediate_as.is_some();
+            host_infos.extend_from_slice(&info);
+            windows.push(Some((old, Swapchain { device, token, created_at: snapshot.size_generation, immediate_as })));
         }
-        let device = a[0];
-        let taken: Vec<(u64, u64)> = windows.iter().flatten().map(|&(token, _, old)| (token, old)).collect();
+        let mut block = *a;
+        if copied {
+            block[slot] = scratch.put(&host_infos);
+        }
+        let taken: Vec<(u64, u64)> = windows.iter().flatten().map(|&(old, s)| (s.token, old)).collect();
         if !self.write().take_windows(device, &taken) {
             return Ok(vk_result(result::ERROR_NATIVE_WINDOW_IN_USE_KHR));
         }
-        let r = self.forward(host, command, index, a);
+        let r = self.forward(host, command, index, &block);
         let handles = match r {
             Ok(r) if r as i32 == result::SUCCESS => Some(read_handles(mem, out, count as usize)),
             _ => None,
@@ -1251,9 +1293,9 @@ impl<F: Copy> Engine<F> {
         let r = r?;
         for (handle, window) in handles.into_iter().zip(windows) {
             match window {
-                Some((token, created_at, _)) => {
-                    s.swapchains.insert(handle, Swapchain { device, token, created_at });
-                    s.presenting.insert(token, handle);
+                Some((_, swapchain)) => {
+                    s.swapchains.insert(handle, swapchain);
+                    s.presenting.insert(swapchain.token, handle);
                 }
                 // A handle reused from a Win32 swapchain the program never
                 // destroyed is not that swapchain.
@@ -1274,6 +1316,7 @@ impl<F: Copy> Engine<F> {
         &self,
         host: &H,
         mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
         command: &Command,
         index: u16,
         a: &[u64; BLOCK_SLOTS],
@@ -1294,7 +1337,12 @@ impl<F: Copy> Engine<F> {
             }
             return Ok(vk_result(result::ERROR_SURFACE_LOST_KHR));
         }
-        let r = self.forward(host, command, index, a)? as i32;
+        let mut block = *a;
+        block[1] = match self.host_present_info(mem, scratch, info, &swapchains)? {
+            Ok(info) => info,
+            Err(e) => return Ok(vk_result(e)),
+        };
+        let r = self.forward(host, command, index, &block)? as i32;
         let windows: Vec<Option<Result<(), i32>>> =
             swapchains.iter().map(|&sc| self.swapchain_window(host, sc)).collect();
         if windows.iter().all(Option::is_none) {
@@ -1344,6 +1392,7 @@ impl<F: Copy> Engine<F> {
         let offered = match extensions::route(command) {
             Route::Hidden => false,
             Route::Win32Surface => self.read().win32_instances.contains(&instance),
+            Route::DebugUtils => self.read().debug_instances.contains(&instance),
             Route::Host => host.instance_proc(instance, &name).is_some(),
             Route::Win32Handles => {
                 external::host_command(&name).is_some_and(|h| host.instance_proc(instance, h).is_some())
@@ -1371,6 +1420,7 @@ impl<F: Copy> Engine<F> {
                 Route::Win32Handles => {
                     external::host_command(&name).is_some_and(|h| host.device_proc(instance, device, h).is_some())
                 }
+                Route::DebugUtils => self.read().debug_instances.contains(&instance),
                 Route::Win32Surface | Route::Hidden => false,
             };
         Ok(if offered { u64::from(index) + 1 } else { 0 })
@@ -1393,7 +1443,9 @@ impl<F: Copy> Engine<F> {
         let names: Vec<&str> = host_list.iter().map(|(n, _)| n.as_str()).collect();
         let list = extensions::instance_extensions(&names);
         let offered = offer(&list, &host_list);
-        self.write().instance_extensions = Some(offered.clone());
+        let mut s = self.write();
+        s.host_debug_utils = names.contains(&extensions::DEBUG_UTILS);
+        s.instance_extensions = Some(offered.clone());
         Ok(offered)
     }
 
@@ -1453,21 +1505,29 @@ impl<F: Copy> Engine<F> {
         if mem.read_u32(field(offset_of!(PhysicalDeviceIdProperties, device_luid_valid)))? != 0 {
             return Ok(());
         }
-        let cached = self.read().luids.get(&physical).copied();
-        let luid = match cached {
-            Some(l) => l,
-            None => {
-                let l = self.drm_minor(host, scratch, index, physical)?.and_then(|m| host.adapter_luid(m));
-                self.write().luids.insert(physical, l);
-                l
-            }
-        };
-        if let Some(l) = luid {
+        if let Some(l) = self.adapter_luid(host, scratch, index, physical)? {
             mem.write_u64(field(offset_of!(PhysicalDeviceIdProperties, device_luid)), l)?;
             mem.write_u32(field(offset_of!(PhysicalDeviceIdProperties, device_node_mask)), 1)?;
             mem.write_u32(field(offset_of!(PhysicalDeviceIdProperties, device_luid_valid)), 1)?;
         }
         Ok(())
+    }
+
+    /// The adapter LUID of `physical`'s card (D825), asked once; `index` is
+    /// `vkGetPhysicalDeviceProperties2`'s, or its KHR name's.
+    fn adapter_luid<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        scratch: &mut dyn Scratch,
+        index: u16,
+        physical: u64,
+    ) -> Result<Option<u64>, CallError> {
+        if let Some(&l) = self.read().luids.get(&physical) {
+            return Ok(l);
+        }
+        let l = self.drm_minor(host, scratch, index, physical)?.and_then(|m| host.adapter_luid(m));
+        self.write().luids.insert(physical, l);
+        Ok(l)
     }
 
     /// The DRM primary node's minor of `physical`, from the host driver;
@@ -1527,7 +1587,8 @@ impl<F: Copy> Engine<F> {
         let offered = self.instance_extensions(host, scratch)?;
         let offered_names: Vec<&str> = offered.iter().map(|(n, _)| n.as_str()).collect();
         let guest_refs: Vec<&str> = guest_names.iter().map(String::as_str).collect();
-        let host_names = match extensions::host_instance_list(&guest_refs, &offered_names) {
+        let host_debug_utils = self.read().host_debug_utils;
+        let host_names = match extensions::host_instance_list(&guest_refs, &offered_names, host_debug_utils) {
             Ok(n) => n,
             Err(e) => return Ok(vk_result(e)),
         };
@@ -1559,6 +1620,9 @@ impl<F: Copy> Engine<F> {
             s.registry.add_instance(instance, table);
             if win32 {
                 s.win32_instances.insert(instance);
+            }
+            if guest_refs.contains(&extensions::DEBUG_UTILS) {
+                s.debug_instances.insert(instance);
             }
         }
         if win32 {
@@ -1632,7 +1696,7 @@ impl<F: Copy> Engine<F> {
         let win32_handles = guest_refs.iter().any(|n| external::host_extension(n).is_some());
         let fns: Vec<(u16, F)> = (0..COMMANDS.len() as u16)
             .filter(|&i| direct(i))
-            .filter(|&i| !(win32_handles && intercepts()[usize::from(i)].is_some()))
+            .filter(|&i| !(win32_handles && intercepts()[usize::from(i)].is_some_and(Intercept::per_device)))
             .filter_map(|i| Some((i, table.get(i)?)))
             .collect();
         {
@@ -1768,7 +1832,8 @@ fn host_extensions(
 }
 
 /// The offered names with the host's spec versions (`VK_KHR_win32_surface`
-/// takes the registry's, 6, and the Win32 external-handle ones theirs, 1).
+/// takes the registry's, 6, the Win32 external-handle ones theirs, 1, and
+/// `VK_EXT_debug_utils` the loader's, 2, when the host has none).
 fn offer(names: &[&str], host: &[(String, u32)]) -> Vec<(String, u32)> {
     names
         .iter()
@@ -1778,6 +1843,7 @@ fn offer(names: &[&str], host: &[(String, u32)]) -> Vec<(String, u32)> {
                 .find(|(h, _)| h == n)
                 .map(|(_, s)| *s)
                 .or_else(|| external::spec_version(n))
+                .or_else(|| (n == extensions::DEBUG_UTILS).then_some(extensions::DEBUG_UTILS_SPEC_VERSION))
                 .unwrap_or(extensions::WIN32_SURFACE_SPEC_VERSION);
             (n.to_string(), spec)
         })
@@ -1842,6 +1908,9 @@ fn copy_chain(mem: &dyn Memory, scratch: &mut dyn Scratch, head: u64) -> Result<
     Ok(Ok(next))
 }
 
+mod debug_utils;
+mod physical_devices;
+mod present_modes;
 mod win32_handles;
 
 #[cfg(test)]
