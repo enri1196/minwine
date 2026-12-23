@@ -75,8 +75,20 @@ pub const VKD3D_PROTON: Pin = Pin {
     check_path: "vkd3d-proton-3.2/x64/d3d12core.dll",
 };
 
+/// DXVK-NVAPI 0.9.3, NVIDIA's NVAPI over DXVK and vkd3d-proton, loaded
+/// unmodified. The release asset; the hash equals GitHub's published digest.
+/// The archive has no folder of its own (`./x64/...`), so it gets one here.
+pub const DXVK_NVAPI: Pin = Pin {
+    name: "DXVK-NVAPI 0.9.3",
+    url: "https://github.com/jp7677/dxvk-nvapi/releases/download/v0.9.3/dxvk-nvapi-v0.9.3.tar.gz",
+    sha256: "284033c38e463ba31d40466d650d0c411df6f64bbf8ed3d19c9ca0cadf31dfd3",
+    file: "dxvk-nvapi-v0.9.3.tar.gz",
+    unpack_dir: "target/deps/dxvk-nvapi-v0.9.3",
+    check_path: "x64/nvapi64.dll",
+};
+
 /// The pins fetched by `cargo xtask fetch-tools`.
-pub const PINS: [&Pin; 5] = [&CMAKE, &SDL, &FAUDIO, &DXVK, &VKD3D_PROTON];
+pub const PINS: [&Pin; 6] = [&CMAKE, &SDL, &FAUDIO, &DXVK, &VKD3D_PROTON, &DXVK_NVAPI];
 
 /// The SDL3 install prefix that `sdl-build` produces and `sdl3-sys` reads
 /// through `PKG_CONFIG_PATH` (`.cargo/config.toml`).
@@ -434,6 +446,39 @@ pub fn host_check(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `fetch` from a `file://` URL into a scratch root: an archive with no
+    /// folder of its own lands in the pin's, a second fetch needs no
+    /// download, and an archive with another hash is refused before it is
+    /// unpacked.
+    #[test]
+    fn fetch_unpacks_a_verified_archive_once_and_refuses_another() {
+        let root = std::env::temp_dir().join(format!("minwine-fetch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/x64")).unwrap();
+        std::fs::write(root.join("src/x64/a.dll"), "a").unwrap();
+        let tar = root.join("a.tar.gz");
+        util::run(Command::new("tar").arg("-czf").arg(&tar).arg("-C").arg(root.join("src")).arg(".")).unwrap();
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let pin = |sha256: String, dir: &'static str| Pin {
+            name: "a",
+            url: leak(format!("file://{}", tar.display())),
+            sha256: leak(sha256),
+            file: "got.tar.gz",
+            unpack_dir: dir,
+            check_path: "x64/a.dll",
+        };
+        let good = pin(sha256_of(&tar).unwrap(), "deps/a");
+        assert_eq!(fetch(&root, &good).unwrap(), root.join("deps/a/x64/a.dll"));
+        // Changed upstream: the good copy is kept and used; without it, the
+        // new file is refused and removed.
+        std::fs::write(&tar, "changed").unwrap();
+        fetch(&root, &good).unwrap();
+        let bad = pin("0".repeat(64), "deps/b");
+        assert!(fetch(&root, &bad).unwrap_err().contains("does not match the pin"));
+        assert!(!root.join("target/downloads/got.tar.gz").exists() && !root.join("deps/b").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn the_sdl_patches_match_their_pins() {

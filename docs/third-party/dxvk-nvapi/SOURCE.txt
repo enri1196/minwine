@@ -1,0 +1,22 @@
+DXVK-NVAPI 0.9.3, as minwine stages it
+
+minwine stages the 64-bit nvapi64.dll of the DXVK-NVAPI 0.9.3 release,
+unmodified. DXVK-NVAPI is under the MIT licence: see LICENSE, copied byte
+for byte from the release asset.
+
+Source:
+  repository  https://github.com/jp7677/dxvk-nvapi
+  tag         v0.9.3 (tag object 158df97a071dc8b9cdba6a8feceb5c90bc27bd6f)
+  commit      9c0f214cb66b543ed6604ef04c29fde98832dc77
+  release     https://github.com/jp7677/dxvk-nvapi/releases/tag/v0.9.3
+  asset       dxvk-nvapi-v0.9.3.tar.gz, 6547960 bytes,
+              SHA-256 284033c38e463ba31d40466d650d0c411df6f64bbf8ed3d19c9ca0cadf31dfd3
+  licence     LICENSE in the asset, 1094 bytes,
+              SHA-256 0f2092e013b5d234835ad2ac04e382fe67eca8810424ba157d527280e062f02c
+
+The staged DLL:
+  nvapi64.dll    2080782 bytes  SHA-256 b22c6acdbae08a4ff97fe846e55afb40d9730a6eec7026bfbe54bcf96607c42d
+
+minwine does not modify, rebuild or link the DLL. The asset's other files
+(nvofapi64.dll, the 32-bit and ARM64 DLLs, the Vulkan layer and the test
+programs) are not shipped.

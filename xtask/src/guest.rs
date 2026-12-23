@@ -80,6 +80,41 @@ fn alloc_group(meta: &Json) -> Result<Vec<String>> {
     Ok(group)
 }
 
+/// The DLL files cargo makes for the guest workspace's members, by their
+/// names in its output folder and sorted. The folder also keeps the DLLs of
+/// crates that are gone, which must not reach System32.
+fn member_dlls(meta: &Json) -> Vec<String> {
+    use crate::package::{arr, get, get_str};
+    let is = |j: &Json, s: &str| matches!(j, Json::Str(v) if v == s);
+    let members = arr(get(meta, "workspace_members"));
+    let mut out: Vec<String> = arr(get(meta, "packages"))
+        .iter()
+        .filter(|p| get_str(p, "id").is_some_and(|id| members.iter().any(|m| is(m, id))))
+        .flat_map(|p| arr(get(p, "targets")))
+        .filter(|t| arr(get(t, "crate_types")).iter().any(|k| is(k, "cdylib")))
+        .filter_map(|t| Some(format!("{}.dll", get_str(t, "name")?.replace('-', "_"))))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Copy the built `dlls` from cargo's output folder into `sys32`, under
+/// their names there. Returns those names; every other file of the output
+/// folder stays behind.
+fn copy_dlls(ws: &Path, out_dir: &Path, sys32: &Path, dlls: &[String]) -> Result<Vec<String>> {
+    let mut written = Vec::new();
+    for file in dlls {
+        let built = out_dir.join(file);
+        let name = match DLL_FILE_NAMES.iter().find(|(lib, _)| lib == file) {
+            Some((_, dll)) => std::ffi::OsString::from(*dll),
+            None => installed_name(ws, &built),
+        };
+        util::copy_new(&built, &sys32.join(&name))?;
+        written.push(name.to_string_lossy().into_owned());
+    }
+    Ok(written)
+}
+
 /// The package selections of the guest build, in order (D976): the
 /// [`alloc_group`] first (none if it is empty), then the rest of the
 /// workspace, so cargo unifies the group's `alloc` features only among the
@@ -177,7 +212,8 @@ pub fn build_dlls_into(
     adjust: &dyn Fn(&mut Command),
 ) -> Result<()> {
     let ws = root.join("guest-dlls");
-    let group = alloc_group(&guest_metadata(&ws, adjust)?)?;
+    let meta = guest_metadata(&ws, adjust)?;
+    let group = alloc_group(&meta)?;
     for selection in selections(&group) {
         let mut cmd = cargo();
         cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET]).args(&selection);
@@ -201,20 +237,7 @@ pub fn build_dlls_into(
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", marker.display())),
         _ => {}
     }
-    let mut written = Vec::new();
-    for e in std::fs::read_dir(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?.flatten() {
-        let p = e.path();
-        if p.extension().is_some_and(|x| x == "dll") {
-            let file = p.file_name().unwrap().to_string_lossy().into_owned();
-            let name = match DLL_FILE_NAMES.iter().find(|(lib, _)| *lib == file) {
-                Some((_, dll)) => std::ffi::OsString::from(*dll),
-                None => installed_name(&ws, &p),
-            };
-            let dst = sys32.join(&name);
-            util::copy_new(&p, &dst)?;
-            written.push(name.to_string_lossy().into_owned());
-        }
-    }
+    let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta))?;
     println!("copied {} DLLs to {}", written.len(), sys32.display());
     // The guest programs minwine installs (D837's `steam.exe`, which the CLI
     // copies into the prefix under `--steam`): beside the DLLs, so a build
@@ -741,6 +764,41 @@ mod tests {
         assert_eq!(alloc_group(&meta).unwrap(), ["advapi32", "bcrypt"]);
         let without = crate::package::parse_json(r#"{"packages": [], "resolve": {"nodes": []}}"#).unwrap();
         assert!(alloc_group(&without).unwrap_err().contains("no package cng"));
+    }
+
+    /// A crate that was removed leaves its DLL in cargo's output folder: it
+    /// is not copied, so it cannot replace a staged DLL of the same name.
+    #[test]
+    fn only_the_dlls_of_current_members_are_copied() {
+        let pkg = |id: &str, name: &str, kind: &str| {
+            format!(
+                r#"{{"id": "{id}", "targets": [{{"name": "{name}", "crate_types": ["{kind}"]}}, {{"name": "build-script-build", "crate_types": ["bin"]}}]}}"#
+            )
+        };
+        let meta = format!(
+            r#"{{"packages": [{}, {}, {}, {}], "workspace_members": ["v#0", "n#0", "c#0"]}}"#,
+            pkg("v#0", "vulkan-1", "cdylib"),
+            pkg("n#0", "ntdll", "cdylib"),
+            pkg("c#0", "guest_common", "lib"),
+            pkg("x#1", "elsewhere", "cdylib"),
+        );
+        let dlls = member_dlls(&crate::package::parse_json(&meta).unwrap());
+        assert_eq!(dlls, ["ntdll.dll", "vulkan_1.dll"]);
+
+        let sys32 = temp_sys32("leftover");
+        let base = sys32.parent().unwrap();
+        let out = base.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for f in ["ntdll.dll", "vulkan_1.dll", "nvapi64.dll", "ntdll.pdb"] {
+            std::fs::write(out.join(f), "built").unwrap();
+        }
+        std::fs::write(sys32.join("nvapi64.dll"), "staged").unwrap();
+        assert_eq!(copy_dlls(base, &out, &sys32, &dlls).unwrap(), ["ntdll.dll", "vulkan-1.dll"]);
+        assert_eq!(std::fs::read_to_string(sys32.join("nvapi64.dll")).unwrap(), "staged");
+        assert!(sys32.join("vulkan-1.dll").is_file() && !sys32.join("ntdll.pdb").exists());
+        // A member's DLL that was not built is an error, not a gap.
+        assert!(copy_dlls(base, &out, &sys32, &["user32.dll".to_string()]).is_err());
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
