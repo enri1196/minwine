@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# `cargo run -p cli`: not `minwine-child`, the entry of child processes (D278).
+default-run = "minwine"
 
 [[bin]]
 name = "minwine"

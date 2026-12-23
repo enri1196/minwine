@@ -371,7 +371,7 @@ cargo xtask bench --check              # validate the M8a common-workload manife
 cargo xtask bench --smoke              # common Windows protocol smoke under minwine, not a comparison
 cargo xtask bench-engines              # download and verify the pinned GE-Proton (D101)
 cargo xtask bench-publish [RUN_DIR]    # commit a clean run to the bench-results branch (no push)
-cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory then prefix System32
+cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory, then the DLL set beside the binary, then prefix System32 (D1084)
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 cargo run -p cli -- doctor [--json] [--probe-display] [--probe-audio]   # host capability report (D226)
