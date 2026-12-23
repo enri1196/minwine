@@ -1277,8 +1277,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - NVIDIA's NVAPI through DXVK-NVAPI 0.9.3 (M11, D1080): its unmodified
   `nvapi64.dll` over DXVK and vkd3d-proton, in `System32` only with an NVIDIA
   card under NVIDIA's own driver (D848). Tried on an AMD card with
-  DXVK-NVAPI's test overrides; not yet on an NVIDIA card. DLSS and optical
-  flow (`nvofapi64.dll`) are not there.
+  DXVK-NVAPI's test overrides (case `m11_nvapi_d3d`: a Direct3D 11 and a
+  Direct3D 12 device, a ray-tracing build, clean exits); not yet on an NVIDIA
+  card. Its own unit tests pass under minwine (`cargo xtask nvapi-check`).
+  DLSS and optical flow (`nvofapi64.dll`) are not there.
 - kernel32's export table as Windows' (M11, D860), from native run
   49113584341: each name it shares with Windows' kernel32 is code where
   Windows' is code (an entry jumping to kernelbase's or ntdll's function,

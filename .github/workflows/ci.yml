@@ -108,6 +108,27 @@ jobs:
       # Run the exact math ABI/state fixture by name, including every
       # retained alias (D123), so its result is visible in the CI log.
       - run: timeout 300s cargo xtask conformance math_exact math_smoke
+      # The pinned graphics DLLs, downloaded and hash-checked, over the guest set (D762, D765, D1080).
+      - name: Stage DXVK, vkd3d-proton and DXVK-NVAPI
+        run: |
+          cargo xtask dxvk-stage
+          cargo xtask vkd3d-stage
+          cargo xtask nvapi-stage
+      # DXVK-NVAPI's own unit tests over mocks: no card and no Vulkan driver.
+      - run: timeout 600s cargo xtask nvapi-check
+      - name: Keep nvapi-check's output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvapi-check
+          path: |
+            target/nvapi-check/stdout
+            target/nvapi-check/stderr
+          if-no-files-found: ignore
+      # By name, because `conformance` alone runs the cases up to M8: nvapi64.dll is there only with an
+      # NVIDIA card under NVIDIA's driver (D848), from invented cards, and a heap keeps its blocks once
+      # exit has begun (D1079). None needs a GPU. `m11_nvapi_d3d` needs one with ray tracing: local only.
+      - run: timeout 600s cargo xtask conformance m11_gpu_driver m11_gpu_driver_amd m11_gpu_driver_absent m11_exit_heap
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

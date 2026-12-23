@@ -114,6 +114,8 @@ Checks
                                               into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
   nvapi-stage                                 DXVK-NVAPI 0.9.3's nvapi64.dll, hash-checked, into target/guest/system32, its
                                               licence into target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
+  nvapi-check                                 DXVK-NVAPI's own unit tests, from the pinned archive, under minwine (D1080; needs
+                                              guest-dlls, dxvk-stage and vkd3d-stage, no card, Vulkan driver or display)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
   faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
   nasm-build                                  build and install the pinned NASM 3.02 into target/deps/nasm-3.02-install
@@ -437,6 +439,7 @@ fn main() -> ExitCode {
         "dxvk-stage" => no_more(&args).and_then(|()| dxvk::stage(&root)),
         "vkd3d-stage" => no_more(&args).and_then(|()| vkd3d::stage(&root)),
         "nvapi-stage" => no_more(&args).and_then(|()| nvapi::stage(&root)),
+        "nvapi-check" => no_more(&args).and_then(|()| nvapi::check(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
         "vk-gen" => vkgen::run(&root, &args),
         "steam-gen" => steamgen::run(&root, &args),

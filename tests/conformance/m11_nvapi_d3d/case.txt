@@ -1,0 +1,16 @@
+# M11, D1079, D1080, self-checking (tests/guest-progs/m11_nvapi_d3d.c):
+# DXVK-NVAPI over a Direct3D 11 and a Direct3D 12 device on a card that is not
+# NVIDIA's, through DXVK-NVAPI's and DXVK's own test overrides, which the
+# program sets for its child processes. NVAPI's ray-tracing sizes are Direct3D
+# 12's own, an acceleration structure built through it gives a compacted size,
+# and each process ends with 0, with its device left as it is and after
+# NvAPI_Unload. Needs `cargo xtask dxvk-stage`, `vkd3d-stage` and
+# `nvapi-stage`, and a Vulkan driver with ray tracing; CI has none and does not
+# run it. It says nothing about an NVIDIA card. Wine has no golden (D49).
+exe = m11_nvapi_d3d.exe
+since = M11
+oracle = no
+timeout-seconds = 240
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display
