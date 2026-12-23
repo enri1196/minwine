@@ -24,8 +24,8 @@ mod window;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::abi::{
-    ClientId, ClientId32, IoStatusBlock, IoStatusBlock32, ObjectAttributes, ObjectAttributes32, Plain,
-    SecurityDescriptor, UnicodeString, UnicodeString32, Wow64Struct,
+    ClientId, ClientId32, IoStatusBlock32, ObjectAttributes, ObjectAttributes32, Plain, SecurityDescriptor,
+    UnicodeString, UnicodeString32, Wow64Struct,
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -170,7 +170,8 @@ fn plan(nr: Sysno) -> Plan {
         S::NtAlertThreadByThreadId | S::NtAlertThread => &[V],
         S::LdrLockLoaderLock => &[V, V, P],
         S::LdrUnlockLoaderLock => &[V, V],
-        S::NtCancelIoFileEx | S::NtCancelSynchronousIoFile => &[V, V, Io],
+        // The request to cancel is known by its status block's address.
+        S::NtCancelIoFileEx | S::NtCancelSynchronousIoFile => &[V, Io, Io],
         S::NtCreateSection => &[H, V, Oa, V, V, V, V],
         S::NtOpenSection => &[H, V, Oa],
         S::NtMapViewOfSection => &[V, V, P, V, V, V, P, V, V, V],
@@ -182,7 +183,9 @@ fn plan(nr: Sysno) -> Plan {
         // Its structures depend on the operation (D1115 rule 7).
         S::MinwineWindow => return Plan::Special,
         S::MinwineCreateProcess => &[V],
-        S::MinwineConsole | S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
+        // A read's header names an IO_STATUS_BLOCK (D1117).
+        S::MinwineConsole => return Plan::Special,
+        S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],
         S::NtSetTimer => return Plan::Special,
@@ -234,7 +237,20 @@ fn plan(nr: Sysno) -> Plan {
         S::NtResetWriteWatch => &[V, V, V],
         S::NtAdjustPrivilegesToken => &[V, V, V, V, V, V],
         S::NtCreateJobObject | S::NtOpenJobObject => &[H, V, Oa],
-        S::NtAssignProcessToJobObject => &[V, V],
+        S::NtAssignProcessToJobObject | S::NtIsProcessInJob => &[V, V],
+        S::NtSetInformationJobObject | S::NtQueryInformationJobObject => return Plan::Special,
+        S::NtOpenThreadToken => &[V, V, V, H],
+        S::NtOpenThreadTokenEx => &[V, V, V, V, H],
+        // SECURITY_QUALITY_OF_SERVICE has no pointers.
+        S::NtImpersonateThread => &[V, V, V],
+        S::NtAccessCheck => &[Sd, V, V, V, V, V, V, V],
+        S::NtCreateKeyedEvent => &[H, V, Oa, V],
+        S::NtOpenKeyedEvent | S::NtOpenDirectoryObject | S::NtOpenSymbolicLinkObject => &[H, V, Oa],
+        S::NtWaitForKeyedEvent | S::NtReleaseKeyedEvent => &[V, V, V, V],
+        S::NtQuerySymbolicLinkObject => return Plan::Special,
+        S::NtReadVirtualMemory => &[V, V, V, V, P],
+        S::NtGetNextThread => &[V, V, V, V, V, H],
+        S::NtQuerySystemInformationEx => return Plan::Special,
         S::NtCreateThreadEx => return Plan::Special,
         // `MEM_EXTENDED_PARAMETER` is 16 bytes in both (a `DWORD64` union).
         S::NtAllocateVirtualMemoryEx => &[V, P, P, V, V, V, V],
@@ -260,8 +276,6 @@ pub enum Fixup {
     /// A pointer-sized slot: 8 bytes at `scratch`, 4 at `guest`, written
     /// back if the handler changed it from `before`.
     Slot { scratch: u64, guest: u64, before: u64 },
-    /// An `IO_STATUS_BLOCK`: 16 bytes at `scratch`, 8 at `guest`.
-    IoStatus { scratch: u64, guest: u64, before: (u64, u64) },
     /// An information class's output.
     Out(Out),
     /// `NtRemoveIoCompletionEx`'s entries: as many as the caller's count
@@ -277,6 +291,9 @@ pub enum Fixup {
     /// 8-aligned `scratch` instead of the caller's `guest`, copied back
     /// (D1110: 32-bit callers get no alignment checks).
     Bounce { scratch: u64, guest: u64, len: u64 },
+    /// A `UNICODE_STRING` (16 bytes at `scratch`) whose buffer the handler
+    /// filled: its length in the caller's at `guest`, on success.
+    StringLength { scratch: u64, guest: u64 },
     /// The structures of a `MinwineWindow` operation.
     Window(Window),
 }
@@ -386,12 +403,12 @@ impl Thunk<'_> {
                 at
             }
             Io => {
-                let Some(b) = self.read::<IoStatusBlock32>(p) else { return Ok(()) };
-                let before = (u64::from(b.status), u64::from(b.information));
-                let x64 = IoStatusBlock { status: before.0, information: before.1 };
-                let at = self.put(&guest_mem::to_bytes(&x64))?;
-                self.fixups.push(Fixup::IoStatus { scratch: at, guest: p, before });
-                at
+                // The guest's own block, marked as the x86 form: a pended
+                // request writes it after this call (D1117).
+                if p == 0 || !p.is_multiple_of(4) {
+                    return Ok(());
+                }
+                crate::iosb32(p as u32)
             }
             Oa => match self.object_attributes(p)? {
                 Some(at) => at,
@@ -615,7 +632,9 @@ fn info_buffer(nr: Sysno) -> Option<(usize, usize)> {
         | S::NtSetInformationThread
         | S::NtQueryInformationToken
         | S::NtQueryKey
+        | S::NtQueryInformationJobObject
         | S::NtQueryObject => (2, 3),
+        S::NtQuerySystemInformationEx => (3, 4),
         S::NtQuerySystemInformation => (1, 2),
         S::NtQueryDirectoryFile | S::NtQueryDirectoryFileEx => (5, 6),
         S::NtEnumerateKey | S::NtEnumerateValueKey | S::NtQueryValueKey => (3, 4),
@@ -664,6 +683,29 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             t.args(&[H, V, Oa, V, V, V, V, V, V, V, V])?;
             t.thread_attributes(10)
         }
+        S::NtQuerySymbolicLinkObject => {
+            t.args(&[V, Us, V])?;
+            if t.call.args[1] != a[1] {
+                t.fixups.push(Fixup::StringLength { scratch: t.call.args[1], guest: a[1] });
+            }
+            Ok(())
+        }
+        S::MinwineConsole => {
+            use nt_types::console::{ReadHeader, input_op};
+            // kernelbase's own block, so the header is marked in place.
+            if a[1] as u32 == input_op::READ
+                && a[3] as u32 as usize >= ReadHeader::SIZE
+                && let Some(mut h) = t.read::<ReadHeader>(a[2])
+                && let Ok(p @ 1..) = u32::try_from(h.io_status)
+            {
+                h.io_status = crate::iosb32(p);
+                t.mem.write_pod(GuestPtr::new(a[2]), &h).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+            }
+            Ok(())
+        }
+        S::NtSetInformationJobObject => info::set_job(t),
+        S::NtQueryInformationJobObject => info::job(t),
+        S::NtQuerySystemInformationEx => info::system_ex(t),
         S::NtSetInformationFile => info::set_file(t),
         S::NtQueryInformationProcess => info::process(t),
         S::NtQuerySystemInformation => info::system(t),
@@ -701,13 +743,6 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
                 mem.write_u32(*guest, v as u32).map_err(av)?;
             }
         }
-        Fixup::IoStatus { scratch, guest, before } => {
-            let b = mem.read_pod(GuestPtr::<IoStatusBlock>::new(*scratch)).map_err(av)?;
-            if (b.status, b.information) != *before {
-                let x86 = IoStatusBlock32 { status: b.status as u32, information: b.information as u32 };
-                mem.write_pod(GuestPtr::new(*guest), &x86).map_err(av)?;
-            }
-        }
         Fixup::Out(o) => o.finish(status, ctx, mem)?,
         Fixup::Window(w) if status.is_success() => w.finish(mem)?,
         Fixup::Window(_) => {}
@@ -721,7 +756,11 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
             let teb32 = if teb == 0 { 0 } else { teb + ctx.teb32_delta };
             mem.write_u32(*guest, teb32 as u32).map_err(av)?;
         }
-        Fixup::ClientId { .. } | Fixup::Teb { .. } => {}
+        Fixup::StringLength { scratch, guest } if status.is_success() => {
+            let length = mem.read_pod(GuestPtr::<UnicodeString>::new(*scratch)).map_err(av)?.length;
+            mem.write(*guest, &length.to_le_bytes()).map_err(av)?;
+        }
+        Fixup::ClientId { .. } | Fixup::Teb { .. } | Fixup::StringLength { .. } => {}
         Fixup::Bounce { scratch, guest, len } => {
             let b = mem.read_vec(*scratch, *len as usize).map_err(av)?;
             mem.write(*guest, &b).map_err(av)?;

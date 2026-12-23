@@ -80,17 +80,27 @@ fn calls_are_same_converted_or_not_implemented() {
 }
 
 #[test]
-fn a_synchronous_write_gets_a_64_bit_block_and_copies_8_bytes_back() {
+fn a_status_block_keeps_the_callers_address_and_is_written_in_the_x86_layout() {
     let m = mem();
+    m.map(IOSB32 + 8, 8);
+    m.write(IOSB32 + 8, &[0xAA; 8]).unwrap();
     let t = translate(Sysno::NtWriteFile, &write_call(IOSB32), &CTX, &m).unwrap();
     let block = t.call.args[4];
-    assert!((SCRATCH..SCRATCH + SCRATCH_LEN).contains(&block) && block.is_multiple_of(16));
-    assert_eq!(t.call.args[5..7], [BUF, 5]);
-    // The 64-bit handler's IO_STATUS_BLOCK: status, then the count.
-    m.write(block, &0u64.to_le_bytes()).unwrap();
-    m.write(block + 8, &5u64.to_le_bytes()).unwrap();
-    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
-    assert_eq!(rd(&m, IOSB32, 8), [0, 0, 0, 0, 5, 0, 0, 0]);
+    assert_eq!((block, t.call.args[5], t.call.args[6]), (crate::iosb32(IOSB32 as u32), BUF, 5));
+    assert!(t.fixups.is_empty(), "a pended request writes it long after the call");
+    let o = crate::Output::io_status(crate::io_status_ptr(block).unwrap(), NtStatus::BUFFER_OVERFLOW, 5);
+    m.write(o.addr, &o.data).unwrap();
+    assert_eq!(rd(&m, IOSB32, 8), [5, 0, 0, 0x80, 5, 0, 0, 0]);
+    let b = crate::IosbImage::new(block, NtStatus::BUFFER_OVERFLOW, 5);
+    assert_eq!(b.status(), (IOSB32, &[5, 0, 0, 0x80][..]));
+    assert_eq!(b.information(), (IOSB32 + 4, &[5, 0, 0, 0][..]));
+    // The x64 form, for 64-bit code.
+    let b = crate::IosbImage::new(IOSB32, NtStatus::SUCCESS, 1 << 33);
+    assert_eq!(b.information(), (IOSB32 + 8, &[0, 0, 0, 0, 2, 0, 0, 0][..]));
+    // A cancel names the request by the same address.
+    let c = tr(Sysno::NtCancelIoFileEx, &[8, IOSB32, OUT], &m).unwrap();
+    assert_eq!(c.call.args[1], block);
+    assert_eq!(tr(Sysno::NtCancelIoFileEx, &[8, 0, OUT], &m).unwrap().call.args[1], 0);
 }
 
 #[test]
@@ -106,15 +116,20 @@ fn an_unwritten_status_block_is_left_alone() {
 #[test]
 fn a_pointer_the_thunk_cannot_read_passes_on_for_the_handler_to_refuse() {
     let m = mem();
-    for p in [0, IOSB32 + 2, 0x7000_0000] {
+    for (p, refused) in [(0, NtStatus::ACCESS_VIOLATION), (IOSB32 + 2, NtStatus::DATATYPE_MISALIGNMENT)] {
         let t = translate(Sysno::NtWriteFile, &write_call(p), &CTX, &m).unwrap();
         assert_eq!(t.call.args[4], p);
         assert!(t.fixups.is_empty());
+        assert_eq!(crate::io_status_ptr(p).unwrap_err(), refused);
     }
+    // An unmapped one faults where the handler writes it.
+    let t = translate(Sysno::NtWriteFile, &write_call(0x7000_0000), &CTX, &m).unwrap();
+    let o = crate::Output::io_status(crate::io_status_ptr(t.call.args[4]).unwrap(), NtStatus::SUCCESS, 5);
+    assert_eq!(o.addr, 0x7000_0000);
+    assert!(m.write(o.addr, &o.data).is_err());
     // A 4-aligned block is enough on x86.
-    m.map(0x2_1004, 8);
     let t = translate(Sysno::NtWriteFile, &write_call(0x2_1004), &CTX, &m).unwrap();
-    assert_ne!(t.call.args[4], 0x2_1004);
+    assert!(crate::io_status_ptr(t.call.args[4]).is_ok());
 }
 
 #[test]
@@ -133,10 +148,9 @@ fn apc_routines_are_not_converted_yet() {
 fn a_huge_information_value_keeps_its_low_32_bits() {
     let m = mem();
     let t = translate(Sysno::NtReadFile, &write_call(IOSB32), &CTX, &m).unwrap();
-    let block = t.call.args[4];
-    m.write(block, &0x8000_0005u64.to_le_bytes()).unwrap();
-    m.write(block + 8, &0x1_0000_0010u64.to_le_bytes()).unwrap();
-    assert_eq!(finish(&t.fixups, NtStatus(0x8000_0005), &CTX, &m), NtStatus(0x8000_0005));
+    let block = crate::io_status_ptr(t.call.args[4]).unwrap();
+    let o = crate::Output::io_status(block, NtStatus(0x8000_0005), 0x1_0000_0010);
+    m.write(o.addr, &o.data).unwrap();
     assert_eq!(rd(&m, IOSB32, 8), [5, 0, 0, 0x80, 0x10, 0, 0, 0]);
 }
 
@@ -441,4 +455,95 @@ fn a_key_is_opened_in_the_32_bit_view_unless_a_view_is_named() {
         let t = tr(nr, &named, &m).unwrap();
         assert_eq!(t.call.args[1] as u32, acc::QUERY_VALUE | acc::WOW64_64KEY, "{nr:?}");
     }
+}
+
+#[test]
+fn job_limits_change_layout_both_ways() {
+    use nt_types::abi::{JobObjectBasicLimitInformation as Basic, JobObjectExtendedLimitInformation as Extended};
+    use nt_types::sync::job as j;
+    let m = mem();
+    assert_eq!((Basic::X86_SIZE, Extended::X86_SIZE), (48, 112));
+    let mut x86 = [0u8; 112];
+    x86[16..20].copy_from_slice(&0x2000u32.to_le_bytes());
+    x86[28..32].copy_from_slice(&3u32.to_le_bytes());
+    x86[96..100].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+    m.write(OUT, &x86).unwrap();
+    let class = u64::from(j::EXTENDED_LIMIT_INFORMATION);
+    let t = tr(Sysno::NtSetInformationJobObject, &[8, class, OUT, 112], &m).unwrap();
+    assert_eq!(t.call.args[3], 144);
+    let e: Extended = m.read_pod(GuestPtr::new(t.call.args[2])).unwrap();
+    assert_eq!((e.basic.limit_flags, e.basic.active_process_limit), (0x2000, 3));
+    assert_eq!(e.process_memory_limit, 0x8000_0000);
+    // The x64 size is not one 32-bit code may give.
+    assert_eq!(tr(Sysno::NtSetInformationJobObject, &[8, class, OUT, 144], &m).unwrap().call.args[3], 0);
+    let t = tr(Sysno::NtQueryInformationJobObject, &[8, class, OUT + 0x200, 112, RET_AT], &m).unwrap();
+    m.write_pod(GuestPtr::new(t.call.args[2]), &e).unwrap();
+    m.write(t.call.args[4], &144u32.to_le_bytes()).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!(rd(&m, OUT + 0x200, 112), x86);
+    assert_eq!(rd(&m, RET_AT, 4), 112u32.to_le_bytes());
+}
+
+#[test]
+fn processor_records_shrink_one_by_one_and_only_a_whole_answer_is_given() {
+    use nt_types::abi::{CacheRelationship, GroupRelationship, ProcessorRelationship};
+    let m = mem();
+    m.map(SCRATCH + SCRATCH_LEN, 1);
+    let mut x64 =
+        guest_mem::to_bytes(&ProcessorRelationship { size: 48, group_count: 1, mask: 3, ..Default::default() });
+    x64.extend(guest_mem::to_bytes(&CacheRelationship { relationship: 2, size: 56, mask: 3, ..Default::default() }));
+    x64.extend(guest_mem::to_bytes(&GroupRelationship {
+        relationship: 4,
+        size: 80,
+        active_processor_mask: 0xF,
+        ..Default::default()
+    }));
+    let run = |guest: u64, len: u64| {
+        m.write(RET_AT, &[0; 4]).unwrap();
+        let class = u64::from(nt_types::memory::SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION);
+        let t = tr(Sysno::NtQuerySystemInformationEx, &[class, OUT + 0x900, 4, guest, len, RET_AT], &m).unwrap();
+        assert!(t.call.args[3] != 0 && t.call.args[4] >= x64.len() as u64);
+        m.write(t.call.args[3], &x64).unwrap();
+        m.write(t.call.args[5], &(x64.len() as u32).to_le_bytes()).unwrap();
+        let s = finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m);
+        (s, u32::from_le_bytes(rd(&m, RET_AT, 4).try_into().unwrap()))
+    };
+    const ALL: u32 = 44 + 52 + 76;
+    assert_eq!(run(0, 0), (NtStatus::INFO_LENGTH_MISMATCH, ALL));
+    assert_eq!(run(OUT, u64::from(ALL) - 1), (NtStatus::INFO_LENGTH_MISMATCH, ALL));
+    assert_eq!(rd(&m, OUT, 4), [0; 4], "nothing of a short answer");
+    assert_eq!(run(OUT, u64::from(ALL)), (NtStatus::SUCCESS, ALL));
+    let b = rd(&m, OUT, ALL as usize);
+    let at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    assert_eq!((at(4), at(32)), (44, 3));
+    assert_eq!((at(44), at(48), at(84)), (2, 52, 3));
+    assert_eq!((at(96), at(100), at(168)), (4, 76, 0xF));
+}
+
+#[test]
+fn a_symbolic_links_target_length_comes_back() {
+    let m = mem();
+    m.write_pod(GuestPtr::new(OUT), &UnicodeString32 { length: 0, maximum_length: 64, buffer: BUF as u32 }).unwrap();
+    let t = tr(Sysno::NtQuerySymbolicLinkObject, &[8, OUT, RET_AT], &m).unwrap();
+    let at = GuestPtr::<UnicodeString>::new(t.call.args[1]);
+    let s = m.read_pod(at).unwrap();
+    assert_eq!((s.maximum_length, s.buffer.addr()), (64, BUF));
+    m.write_pod(at, &UnicodeString { length: 10, ..s }).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::BUFFER_TOO_SMALL, &CTX, &m), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(rd(&m, OUT, 2), [0, 0]);
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!(rd(&m, OUT, 4), [10, 0, 64, 0]);
+}
+
+#[test]
+fn a_console_reads_header_names_an_x86_status_block() {
+    use nt_types::console::{ReadHeader, input_op};
+    let m = mem();
+    let h = ReadHeader { io_status: IOSB32, ..ReadHeader::default() };
+    m.write_pod(GuestPtr::new(OUT), &h).unwrap();
+    let args = |op: u32| [8, u64::from(op), OUT, ReadHeader::SIZE as u64, BUF, 5, 0];
+    tr(Sysno::MinwineConsole, &args(input_op::GET_EVENT_COUNT), &m).unwrap();
+    assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap(), h);
+    tr(Sysno::MinwineConsole, &args(input_op::READ), &m).unwrap();
+    assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap().io_status, crate::iosb32(IOSB32 as u32));
 }

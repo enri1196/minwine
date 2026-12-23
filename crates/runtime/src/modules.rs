@@ -44,7 +44,7 @@ use pe::{Image, Symbol};
 
 use crate::RunError;
 use crate::image::{Contents, ImageFile, Opened};
-use crate::process::{reserve_image, write_image};
+use crate::process::{reserve_image, reserve_preferred, write_image};
 use crate::vm::{Host, MemType, Protect, Vm, VmError};
 
 /// The NT paths of the directories DLLs are searched in.
@@ -364,14 +364,15 @@ impl ThunkPool {
     const REGION: u64 = 0x1_0000;
     const PER_REGION: usize = (Self::REGION as usize - thunks::STUB_SIZE) / thunks::THUNK_SIZE;
 
-    fn get<H: Host>(&mut self, vm: &mut Vm<H>, name: String) -> Result<u64, VmError> {
+    fn get<H: Host>(&mut self, vm: &mut Vm<H>, name: String, wow64: bool) -> Result<u64, VmError> {
         if self.names.len() >= MAX_THUNKS {
             return Err(VmError::NoMemory { size: thunks::THUNK_SIZE as u64 });
         }
         if self.regions.last().is_none_or(|r| r.1 >= Self::PER_REGION) {
             let b = vm.reserve(None, Self::REGION, MemType::Private, Protect::ReadWrite)?;
             vm.commit(b, Self::REGION, Protect::ReadWrite)?;
-            vm.write(b, &thunks::stub(THUNK_SYSNO))?;
+            let stub = if wow64 { thunks::stub32(THUNK_SYSNO) } else { thunks::stub(THUNK_SYSNO) };
+            vm.write(b, &stub)?;
             vm.protect(b, Self::REGION, Protect::ExecuteRead)?;
             self.regions.push((b, 0));
         }
@@ -424,6 +425,8 @@ pub struct Modules {
     /// The process was created by `NtCreateUserProcess`, which takes a DLL
     /// as its image (D991): the main image may be one.
     dll_main_image: bool,
+    /// The exe's preferred range, held by [`Modules::hold_exe_range`].
+    exe_range: Option<u64>,
     /// The exe is i386 (WoW64, D1108): every module is a PE32 image from
     /// SysWOW64, and nothing 64-bit is bound into one (D1112).
     wow64: bool,
@@ -589,6 +592,17 @@ impl Modules {
                 (key, known)
             }
         })
+    }
+
+    /// Hold the range the exe asks for, until [`Modules::load_exe`] takes it.
+    /// Windows maps the exe before any DLL, so a DLL that has to move never
+    /// lands on an exe that cannot (D1117). A range that is taken, or an
+    /// image no exe can be, is left for `load_exe` to answer.
+    pub fn hold_exe_range<E: ModuleEnv>(&mut self, env: &mut E, bytes: &[u8]) -> Result<(), RunError> {
+        if let Ok(image) = self.parse(bytes) {
+            self.exe_range = env.vm(|vm| reserve_preferred(vm, &image))?;
+        }
+        Ok(())
     }
 
     /// Load the exe from its bytes, with its imports. Returns its image and
@@ -822,8 +836,9 @@ impl Modules {
                         Some(n) => format!("{key}!{n}"),
                         None => format!("{key}!#{}", exports.ordinal_base as usize + index),
                     };
-                    let pool = &mut self.thunks;
-                    env.vm(|vm| pool.get(vm, what)).map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
+                    let (pool, wow64) = (&mut self.thunks, self.wow64);
+                    env.vm(|vm| pool.get(vm, what, wow64))
+                        .map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
                 }
             };
             sites.push((rva, to));
@@ -1088,7 +1103,10 @@ impl Modules {
         if self.get(key).is_some() {
             return Err(LoadError::DuplicateModule(key.to_string()).into());
         }
-        let base = env.vm(|vm| mapped.reserve(vm, image))?;
+        let base = match self.exe_range.take_if(|_| is_exe) {
+            Some(b) => b,
+            None => env.vm(|vm| mapped.reserve(vm, image))?,
+        };
         let entry = (image.entry_rva != 0).then(|| base + image.entry_rva as u64);
         let (tls, callbacks) = match self.assign_tls(&mut mapped, image, base) {
             Ok(t) => t,
@@ -1137,11 +1155,8 @@ impl Modules {
             let (table, thunk_pool, wow64) = (&self.table, &mut self.thunks, self.wow64);
             let r = env.vm(|vm| {
                 loader::resolve_imports(&imports, key, table, |e| match e {
-                    // The fail-closed thunks are 64-bit code: a 32-bit
-                    // import of a missing export fails the load (D1112).
-                    LoadError::ExportNotFound { .. } if wow64 => Err(e),
                     LoadError::ExportNotFound { dll, symbol } => {
-                        thunk_pool.get(vm, format!("{dll}!{symbol}")).map_err(|_| LoadError::TooManyModules)
+                        thunk_pool.get(vm, format!("{dll}!{symbol}"), wow64).map_err(|_| LoadError::TooManyModules)
                     }
                     e => Err(e),
                 })

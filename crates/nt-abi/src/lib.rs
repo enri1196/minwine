@@ -906,8 +906,59 @@ impl Output {
     /// An `IO_STATUS_BLOCK`: the status zero-extended into the
     /// `Status`/`Pointer` word (its upper half zero), then `Information`.
     pub fn io_status(ptr: GuestPtr<IoStatusBlock>, status: NtStatus, information: u64) -> Self {
-        let v = nt_types::abi::IoStatusBlock { status: u64::from(status.to_raw()), information };
-        Output::of(ptr.cast(), &v)
+        let b = IosbImage::new(ptr.addr(), status, information);
+        Output::new(b.at, b.bytes[..2 * b.word].to_vec())
+    }
+}
+
+/// The upper half of the address a handler is given for an
+/// `IO_STATUS_BLOCK` with the x86 layout (D1117). No guest address has it,
+/// and it faults where the layout is not looked at.
+const IOSB32: u64 = 0xF032_0000_0000_0000;
+
+/// The address a handler is given for 32-bit code's `IO_STATUS_BLOCK` at
+/// `p`: whenever the request completes, [`IosbImage`] writes the x86 form
+/// there.
+pub fn iosb32(p: u32) -> u64 {
+    IOSB32 | u64::from(p)
+}
+
+/// The guest address of the `IO_STATUS_BLOCK` a handler knows as `addr`,
+/// and the size of its two words.
+fn iosb_layout(addr: u64) -> (u64, usize) {
+    if addr >> 32 == IOSB32 >> 32 { (addr & 0xFFFF_FFFF, 4) } else { (addr, 8) }
+}
+
+/// The bytes of an `IO_STATUS_BLOCK` in the layout its address asks for.
+#[derive(Clone, Copy, Debug)]
+pub struct IosbImage {
+    at: u64,
+    word: usize,
+    bytes: [u8; 16],
+}
+
+impl IosbImage {
+    pub fn new(addr: u64, status: NtStatus, information: u64) -> IosbImage {
+        let (at, word) = iosb_layout(addr);
+        let mut bytes = [0u8; 16];
+        let status = u64::from(status.to_raw());
+        if word == 4 {
+            let b = nt_types::abi::IoStatusBlock32 { status: status as u32, information: information as u32 };
+            b.write_to(&mut bytes);
+        } else {
+            nt_types::abi::IoStatusBlock { status, information }.write_to(&mut bytes);
+        }
+        IosbImage { at, word, bytes }
+    }
+
+    /// `Status`: its address and bytes, to be written last (D263).
+    pub fn status(&self) -> (u64, &[u8]) {
+        (self.at, &self.bytes[..self.word])
+    }
+
+    /// `Information`: its address and bytes.
+    pub fn information(&self) -> (u64, &[u8]) {
+        (self.at + self.word as u64, &self.bytes[self.word..2 * self.word])
     }
 }
 
@@ -987,8 +1038,10 @@ pub(crate) fn opt_out_ptr<T>(addr: u64, align: u64) -> Result<Option<GuestPtr<T>
 }
 
 /// The `IO_STATUS_BLOCK` pointer of an I/O call.
-pub(crate) fn io_status_ptr(addr: u64) -> Result<GuestPtr<IoStatusBlock>, NtStatus> {
-    out_ptr(addr, 8)
+pub fn io_status_ptr(addr: u64) -> Result<GuestPtr<IoStatusBlock>, NtStatus> {
+    let (at, word) = iosb_layout(addr);
+    out_ptr::<IoStatusBlock>(at, word as u64)?;
+    Ok(GuestPtr::new(addr))
 }
 
 /// Copy a `UNICODE_STRING` in. Its length must be even and at most its

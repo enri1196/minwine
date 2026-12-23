@@ -7018,14 +7018,16 @@ the transition restores the host's FS base from `TebBlock.wow64_host_fs`.
 
 **System calls from 32-bit code** (D1114): nt-abi's `wow64` thunks widen
 each call's structures (`OBJECT_ATTRIBUTES32`, `UNICODE_STRING32`,
-`IO_STATUS_BLOCK32`, pointer-sized in/out values, handles) into the thread's
+pointer-sized in/out values, handles) into the thread's
 thunk area, call the x64 handler, and narrow its outputs back; information
 classes with pointer-sized fields are converted one by one. File opens
 under System32 are redirected to SysWOW64 unless the thread's
 `TlsSlots[8]` (TEB64 `+0x14C0`) is nonzero, and key opens that name no view
-get `KEY_WOW64_32KEY`. APCs, x86 `CONTEXT` calls and the classes not
-converted return `STATUS_NOT_IMPLEMENTED` with a log line; a read or write
-that pends loses its 32-bit status block (D1114).
+get `KEY_WOW64_32KEY`. An `IO_STATUS_BLOCK32` is passed
+on by its own address, marked in the upper half, and written in place in its
+8-byte layout, by a request that pends too (D1117). APCs, x86 `CONTEXT` calls
+and the classes not converted return `STATUS_NOT_IMPLEMENTED` with a log
+line.
 
 **Exceptions** (D1113): a fault in 32-bit code resumes in the 32-bit
 `KiUserExceptionDispatcher` with ESP at the `EXCEPTION_POINTERS` words, then
@@ -7050,7 +7052,8 @@ comctl32, comdlg32, shcore, winspool) is built for `i686-pc-windows-gnu` into `t
 in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Their preferred bases follow D1111's rule (16 MiB x64 slot k
 becomes `0x7000_0000 + k × 4 MiB`): ntdll `0x7000_0000`, kernelbase
-`0x7040_0000`, kernel32 `0x7080_0000`. A missing import fails the load (D1112).
+`0x7040_0000`, kernel32 `0x7080_0000`. A missing export binds to a
+fail-closed thunk; a missing DLL fails the load (D1117).
 The 32-bit ntdll adds `RtlWow64EnableFsRedirection` and
 `RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED` in a
 64-bit process (D1114).

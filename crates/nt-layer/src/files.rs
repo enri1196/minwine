@@ -29,8 +29,7 @@ use nt_types::abi::{
     FileCompletionInformation, FileDirectoryInformation, FileFsAttributeInformation, FileFsDeviceInformation,
     FileFsFullSizeInformation, FileFsSizeInformation, FileFsVolumeInformation, FileFullDirInformation,
     FileIdBothDirInformation, FileIdFullDirInformation, FileIdInformation, FileNameInformation, FileNamesInformation,
-    FileNetworkOpenInformation, FileRenameInformation, FileStandardInformation, FileStreamInformation, IoStatusBlock,
-    Plain,
+    FileNetworkOpenInformation, FileRenameInformation, FileStandardInformation, FileStreamInformation, Plain,
 };
 use nt_types::file::{
     FILE_USE_FILE_POINTER_POSITION, FILE_WRITE_TO_END_OF_FILE, access as acc, attribute as attr, device,
@@ -553,13 +552,8 @@ impl Transfer {
         let n = (information as usize).min(self.data.len());
         // The data, then the IO_STATUS_BLOCK's Information, then its Status
         // (D263), in one batch that stops at the first fault (D45).
-        let iosb = to_bytes(&IoStatusBlock { status: u64::from(status.to_raw()), information });
-        let info = offset_of!(IoStatusBlock, information);
-        let parts = [
-            (self.buffer, &self.data[..n]),
-            (self.io_status + info as u64, &iosb[info..]),
-            (self.io_status, &iosb[..info]),
-        ];
+        let iosb = nt_abi::IosbImage::new(self.io_status, status, information);
+        let parts = [(self.buffer, &self.data[..n]), iosb.information(), iosb.status()];
         if out.write_parts(&parts).is_err() {
             return NtStatus::ACCESS_VIOLATION;
         }

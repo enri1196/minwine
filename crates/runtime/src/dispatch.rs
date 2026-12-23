@@ -758,11 +758,12 @@ impl<H: Host> Runtime<H> {
         })
     }
 
-    /// Load ntdll, then the exe from `bytes` with its imports. Returns the
-    /// exe's image and base.
+    /// Load ntdll, then the exe from `bytes` with its imports, in the range
+    /// it asks for (D1117). Returns the exe's image and base.
     pub fn load_process_modules(&self, image_path: &str, bytes: &[u8]) -> Result<(Image, u64), RunError> {
         self.with_modules(|m, env| {
             m.set_application_path(image_path)?;
+            m.hold_exe_range(env, bytes)?;
             m.load_dll(env, "ntdll.dll", "")?;
             // Windows' process start loads kernel32 (and with it kernelbase)
             // before the exe's imports, so they follow ntdll in the loader
@@ -1081,10 +1082,6 @@ impl<H: Host> Runtime<H> {
         match r {
             GateResult::Return(raw) if !t.fixups.is_empty() => {
                 let s = NtStatus(raw);
-                if s == NtStatus::PENDING && t.fixups.iter().any(|f| matches!(f, nt_abi::wow64::Fixup::IoStatus { .. }))
-                {
-                    self.log(&format!("{nr:?} from 32-bit code pended; its status block is lost (D1114)"));
-                }
                 status(nt_abi::wow64::finish(&t.fixups, s, &ctx, &*self.mem))
             }
             r => r,

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1116
+- **Amended by:** D1116, D1117
 - **Superseded by:** —
 
 **Decision.** A system call from 32-bit code reaches the ordinary x64 handler through a thunk in nt-abi's `wow64` module, as Windows' wow64.dll does:

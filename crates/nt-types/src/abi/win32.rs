@@ -1545,26 +1545,26 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding, plain)]
+    #[layout(size = 80, x86 = 76, no_padding, plain)]
     /// A `RelationGroup` record: `GROUP_RELATIONSHIP` with one
     /// `PROCESSOR_GROUP_INFO`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct GroupRelationship {
-        pub relationship: u32 = 0,
-        /// `Size`: 80.
-        pub size: u32 = 4,
-        pub maximum_group_count: u16 = 8,
-        pub active_group_count: u16 = 10,
-        pub reserved: [u8; 20] = 12,
+        pub relationship: u32 = 0 | 0,
+        /// `Size`: 80 (76).
+        pub size: u32 = 4 | 4,
+        pub maximum_group_count: u16 = 8 | 8,
+        pub active_group_count: u16 = 10 | 10,
+        pub reserved: [u8; 20] = 12 | 12,
         /// `GroupInfo[0].MaximumProcessorCount`.
-        pub maximum_processor_count: u8 = 32,
+        pub maximum_processor_count: u8 = 32 | 32,
         /// `GroupInfo[0].ActiveProcessorCount`.
-        pub active_processor_count: u8 = 33,
-        pub info_reserved: [u8; 32] = 34,
-        pub info_reserved2: [u8; 6] = 66,
+        pub active_processor_count: u8 = 33 | 33,
+        pub info_reserved: [u8; 32] = 34 | 34,
+        pub info_reserved2: [u8; 6] = 66 | 66,
         /// `GroupInfo[0].ActiveProcessorMask`.
-        pub active_processor_mask: u64 = 72,
+        pub active_processor_mask: crate::Ptr = 72 | 72,
     }
 }
 

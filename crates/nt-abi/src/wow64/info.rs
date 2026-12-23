@@ -13,10 +13,12 @@
 
 use guest_mem::{GuestMemory, GuestMemoryExt};
 use nt_types::abi::{
-    FileCompletionInformation, FileRenameInformation, MemoryBasicInformation, ObjectTypeInformation, Plain,
-    ProcessBasicInformation, SectionBasicInformation, SectionBasicInformation32, SidAndAttributes, SidAndAttributes32,
-    SystemBasicInformation, SystemLogicalProcessorInformation, ThreadBasicInformation, UnicodeString, UnicodeString32,
-    Wow64Convert, Wow64Struct,
+    CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
+    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, NumaNodeRelationship,
+    ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship, SectionBasicInformation,
+    SectionBasicInformation32, SidAndAttributes, SidAndAttributes32, SystemBasicInformation,
+    SystemLogicalProcessorInformation, ThreadBasicInformation, UnicodeString, UnicodeString32, Wow64Convert,
+    Wow64Struct,
 };
 use nt_types::{Handle, NtStatus};
 
@@ -37,6 +39,9 @@ pub enum Shape {
     Ptr,
     /// `SECTION_BASIC_INFORMATION`.
     SectionBasic,
+    /// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` records, each with its own
+    /// size.
+    ProcessorRecords,
     /// A token class: a head with SID or ACL pointers into the data after
     /// it.
     Token(TokenHead),
@@ -92,6 +97,10 @@ pub struct Out {
 const GROUPS64: usize = 8;
 const GROUPS86: usize = 4;
 
+/// Room for the processor records of 64 processors: a core, a module and
+/// four caches each, and the package, node and group records.
+const PROCESSOR_RECORDS: u32 = 64 * 6 * 56 + 0x1000;
+
 fn grow(shape: Shape, len32: u32) -> u32 {
     let delta = |a: usize, b: usize| (a - b) as u32;
     match shape {
@@ -106,6 +115,9 @@ fn grow(shape: Shape, len32: u32) -> u32 {
             SectionBasicInformation::SIZE as u32
         }
         Shape::SectionBasic => len32,
+        // The handler gets room for every record: how many there are, and so
+        // the x86 length, shows only once it has written them.
+        Shape::ProcessorRecords => PROCESSOR_RECORDS,
         // The head of TOKEN_GROUPS doubles: room for twice the length.
         Shape::Token(_) => len32.saturating_mul(2).saturating_add(GROUPS64 as u32),
     }
@@ -145,14 +157,21 @@ impl Out {
             };
             self.fixup(&mut b, ctx);
             let x86 = self.narrow(&b[..valid]);
-            if self.guest != 0 {
+            let whole = self.shape_cuts() || x86.len() <= self.len32 as usize;
+            if self.guest != 0 && whole {
                 let n = x86.len().min(self.len32 as usize);
                 mem.write(self.guest, &x86[..n]).map_err(av)?;
             }
-            if x86.len() > self.len32 as usize {
-                result = Err(NtStatus::BUFFER_TOO_SMALL);
+            if self.guest == 0 && !self.shape_cuts() && whole {
+                result = Err(NtStatus::ACCESS_VIOLATION);
             }
-            if matches!(self.shape, Shape::Token(_) | Shape::Unicode { .. }) {
+            if x86.len() > self.len32 as usize {
+                result = Err(match self.shape {
+                    Shape::ProcessorRecords => NtStatus::INFO_LENGTH_MISMATCH,
+                    _ => NtStatus::BUFFER_TOO_SMALL,
+                });
+            }
+            if matches!(self.shape, Shape::Token(_) | Shape::Unicode { .. } | Shape::ProcessorRecords) {
                 ret86 = x86.len() as u64;
             }
         }
@@ -257,8 +276,14 @@ impl Out {
                 };
                 guest_mem::to_bytes(&x86)
             }
+            Shape::ProcessorRecords => narrow_records(b),
             Shape::Token(head) => self.narrow_token(head, b),
         }
+    }
+
+    /// Whether an output too long for the caller is cut to its buffer.
+    fn shape_cuts(&self) -> bool {
+        !matches!(self.shape, Shape::ProcessorRecords)
     }
 
     fn narrow_token(&self, head: TokenHead, b: &[u8]) -> Vec<u8> {
@@ -293,6 +318,36 @@ impl Out {
     }
 }
 
+/// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` records in the x86 layout.
+fn narrow_records(b: &[u8]) -> Vec<u8> {
+    fn one<T: Wow64Struct + Plain>(b: &[u8], x86: &mut Vec<u8>, set_size: impl Fn(&mut T, u32)) {
+        let Some(mut v) = T::read_from(b) else { return };
+        set_size(&mut v, T::X86_SIZE as u32);
+        let at = x86.len();
+        x86.resize(at + T::X86_SIZE, 0);
+        T::convert(false, &guest_mem::to_bytes(&v), &mut x86[at..], &mut |p| p);
+    }
+    let (mut x86, mut at) = (Vec::new(), 0);
+    // `Relationship`, `Size`.
+    while let Some([relationship, size]) = b.get(at..).and_then(<[u32; 2]>::read_from) {
+        let r = &b[at..];
+        match relationship {
+            // RelationNumaNode, RelationNumaNodeEx.
+            1 | 6 => one::<NumaNodeRelationship>(r, &mut x86, |v, n| v.size = n),
+            // RelationCache.
+            2 => one::<CacheRelationship>(r, &mut x86, |v, n| v.size = n),
+            // RelationGroup.
+            4 => one::<GroupRelationship>(r, &mut x86, |v, n| v.size = n),
+            _ => one::<ProcessorRelationship>(r, &mut x86, |v, n| v.size = n),
+        }
+        if size == 0 {
+            break;
+        }
+        at += size as usize;
+    }
+    x86
+}
+
 /// Route an output of `shape` through the thunk area: arguments `buf`,
 /// `len` and `ret` are the call's buffer, length and return length.
 fn out(t: &mut Thunk<'_>, shape: Shape, fix: Fix, [buf, len, ret]: [usize; 3], ret_wide: bool) -> Result<(), NtStatus> {
@@ -302,7 +357,9 @@ fn out(t: &mut Thunk<'_>, shape: Shape, fix: Fix, [buf, len, ret]: [usize; 3], r
     let len64 = grow(shape, len32).min(u32::try_from(t.room()).unwrap_or(u32::MAX));
     let scratch = t.alloc(u64::from(len64))?;
     t.mem.write(scratch, &vec![0u8; len64 as usize]).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-    t.call.args[buf] = if a[buf] == 0 { 0 } else { scratch };
+    // Processor records are counted even when only their length is asked.
+    let asks_size = a[buf] == 0 && !matches!(shape, Shape::ProcessorRecords);
+    t.call.args[buf] = if asks_size { 0 } else { scratch };
     t.call.args[len] = u64::from(len64);
     t.call.args[ret] = ret_scratch;
     t.fixups.push(Fixup::Out(Out {
@@ -387,6 +444,60 @@ pub(super) fn system(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     out(t, shape, fix, [1, 2, 3], false)
 }
 
+/// `NtQuerySystemInformationEx` (`Class, Input, InputLength, Buffer,
+/// Length, ReturnLength`).
+pub(super) fn system_ex(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::memory as m;
+    match t.call.args[0] as u32 {
+        m::SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION => {
+            out(t, Shape::ProcessorRecords, Fix::None, [3, 4, 5], false)
+        }
+        // The process handle it asks about.
+        m::SYSTEM_CPU_SET_INFORMATION => widen_ptr(t, [1, 2], true),
+        _ => Ok(()),
+    }
+}
+
+/// `NtQueryInformationJobObject` (`JobHandle, Class, Buffer, Length,
+/// ReturnLength`).
+pub(super) fn job(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::sync::job as j;
+    let shape = match t.call.args[1] as u32 {
+        j::BASIC_LIMIT_INFORMATION => of::<JobObjectBasicLimitInformation>(),
+        j::EXTENDED_LIMIT_INFORMATION => of::<JobObjectExtendedLimitInformation>(),
+        _ => return Ok(()),
+    };
+    out(t, shape, Fix::None, [2, 3, 4], false)
+}
+
+/// `NtSetInformationJobObject` (`JobHandle, Class, Buffer, Length`).
+pub(super) fn set_job(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::sync::job as j;
+    match t.call.args[1] as u32 {
+        j::BASIC_LIMIT_INFORMATION => widen_struct::<JobObjectBasicLimitInformation>(t, [2, 3]),
+        j::EXTENDED_LIMIT_INFORMATION => widen_struct::<JobObjectExtendedLimitInformation>(t, [2, 3]),
+        _ => Ok(()),
+    }
+}
+
+/// The dual-layout structure arguments `buf` and `len` give, widened; the
+/// x64 size from 32-bit code passes as 0, which the handler refuses.
+fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
+    let len32 = t.call.args[len] as u32 as usize;
+    if len32 != T::X86_SIZE {
+        if len32 == T::SIZE {
+            t.call.args[len] = 0;
+        }
+        return Ok(());
+    }
+    let Ok(x86) = t.mem.read_vec(t.call.args[buf], T::X86_SIZE) else { return Ok(()) };
+    let mut x64 = vec![0u8; T::SIZE];
+    T::convert(true, &x86, &mut x64, &mut |p| p);
+    t.call.args[buf] = t.put(&x64)?;
+    t.call.args[len] = T::SIZE as u64;
+    Ok(())
+}
+
 /// `NtQueryVirtualMemory` (`ProcessHandle, BaseAddress, Class, Buffer,
 /// Length, ReturnLength`): an address past the 32-bit limit is refused as
 /// Windows refuses it.
@@ -448,9 +559,9 @@ pub(super) fn mutant(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 pub(super) fn set_thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     use nt_types::sync::thread as c;
     match t.call.args[1] as u32 {
-        c::AFFINITY_MASK | c::QUERY_SET_WIN32_START_ADDRESS => widen_ptr(t, false),
+        c::AFFINITY_MASK | c::QUERY_SET_WIN32_START_ADDRESS => widen_ptr(t, [2, 3], false),
         // ThreadImpersonationToken.
-        5 => widen_ptr(t, true),
+        5 => widen_ptr(t, [2, 3], true),
         c::NAME_INFORMATION => {
             if t.call.args[3] as usize == UnicodeString32::SIZE {
                 t.arg(2, A::Us)?;
@@ -463,16 +574,16 @@ pub(super) fn set_thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     }
 }
 
-/// A set class's one pointer-sized value at argument 2, widened.
-fn widen_ptr(t: &mut Thunk<'_>, signed: bool) -> Result<(), NtStatus> {
-    let (p, len) = (t.call.args[2], t.call.args[3] as u32);
-    if len != 4 {
+/// A class's one pointer-sized input value, widened.
+fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
+    let (p, n) = (t.call.args[buf], t.call.args[len] as u32);
+    if n != 4 {
         return Ok(());
     }
     let Some(v) = t.read::<u32>(p) else { return Ok(()) };
     let v = if signed { handle64(v) } else { u64::from(v) };
-    t.call.args[2] = t.put(&v.to_le_bytes())?;
-    t.call.args[3] = 8;
+    t.call.args[buf] = t.put(&v.to_le_bytes())?;
+    t.call.args[len] = 8;
     Ok(())
 }
 

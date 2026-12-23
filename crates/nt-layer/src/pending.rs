@@ -1220,10 +1220,10 @@ pub(crate) fn write_iosb_ordered(
     status: NtStatus,
     information: u64,
 ) -> Result<(), CopyFault> {
-    let b = nt_abi::Output::io_status(guest_mem::GuestPtr::new(0), status, information).data;
-    let info = std::mem::offset_of!(nt_types::abi::IoStatusBlock, information);
-    out.write(at + info as u64, &b[info..])?;
-    out.write(at, &b[..info])
+    let b = nt_abi::IosbImage::new(at, status, information);
+    let (information, status) = (b.information(), b.status());
+    out.write(information.0, information.1)?;
+    out.write(status.0, status.1)
 }
 
 #[cfg(test)]

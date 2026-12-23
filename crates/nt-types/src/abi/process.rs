@@ -748,55 +748,57 @@ impl KuserSharedDataPage {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 48, no_padding, plain)]
     /// `JOBOBJECT_BASIC_LIMIT_INFORMATION` (`winnt.h`, D798): nt-layer
     /// `jobs.rs` stores and checks it.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct JobObjectBasicLimitInformation {
-        pub per_process_user_time_limit: i64 = 0,
-        pub per_job_user_time_limit: i64 = 8,
-        pub limit_flags: u32 = 16,
+        pub per_process_user_time_limit: i64 = 0 | 0,
+        pub per_job_user_time_limit: i64 = 8 | 8,
+        pub limit_flags: u32 = 16 | 16,
         /// The hole before `MinimumWorkingSetSize`.
-        pub _pad0: u32 = 20,
-        pub minimum_working_set_size: u64 = 24,
-        pub maximum_working_set_size: u64 = 32,
-        pub active_process_limit: u32 = 40,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 20,
+        pub minimum_working_set_size: crate::Ptr = 24 | 20,
+        pub maximum_working_set_size: crate::Ptr = 32 | 24,
+        pub active_process_limit: u32 = 40 | 28,
         /// The hole before `Affinity`.
-        pub _pad1: u32 = 44,
-        pub affinity: u64 = 48,
-        pub priority_class: u32 = 56,
-        pub scheduling_class: u32 = 60,
+        pub _pad1: [u8; crate::pick(4, 0)] = 44 | 32,
+        pub affinity: crate::Ptr = 48 | 32,
+        pub priority_class: u32 = 56 | 36,
+        pub scheduling_class: u32 = 60 | 40,
+        /// The tail padding.
+        pub _pad2: [u8; crate::pick(0, 4)] = 64 | 44,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 48, no_padding, plain)]
     /// `IO_COUNTERS` (`winnt.h`, D798).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IoCounters {
-        pub read_operation_count: u64 = 0,
-        pub write_operation_count: u64 = 8,
-        pub other_operation_count: u64 = 16,
-        pub read_transfer_count: u64 = 24,
-        pub write_transfer_count: u64 = 32,
-        pub other_transfer_count: u64 = 40,
+        pub read_operation_count: u64 = 0 | 0,
+        pub write_operation_count: u64 = 8 | 8,
+        pub other_operation_count: u64 = 16 | 16,
+        pub read_transfer_count: u64 = 24 | 24,
+        pub write_transfer_count: u64 = 32 | 32,
+        pub other_transfer_count: u64 = 40 | 40,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 144, no_padding, plain)]
+    #[layout(size = 144, x86 = 112, no_padding, plain)]
     /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` (`winnt.h`, D798): nt-layer
     /// `jobs.rs` keeps a job's limits as one.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct JobObjectExtendedLimitInformation {
-        pub basic: JobObjectBasicLimitInformation = 0,
-        pub io_info: IoCounters = 64,
-        pub process_memory_limit: u64 = 112,
-        pub job_memory_limit: u64 = 120,
-        pub peak_process_memory_used: u64 = 128,
-        pub peak_job_memory_used: u64 = 136,
+        pub basic: JobObjectBasicLimitInformation = 0 | 0,
+        pub io_info: IoCounters = 64 | 48,
+        pub process_memory_limit: crate::Ptr = 112 | 96,
+        pub job_memory_limit: crate::Ptr = 120 | 100,
+        pub peak_process_memory_used: crate::Ptr = 128 | 104,
+        pub peak_job_memory_used: crate::Ptr = 136 | 108,
     }
 }
