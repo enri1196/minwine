@@ -1,9 +1,10 @@
-# M10, D1089, self-checking (tests/guest-progs/m10_gl_swap_interval.c):
+# M10, D1089, D1091, self-checking (tests/guest-progs/m10_gl_swap_interval.c):
 # SwapBuffers at a swap interval of 1 goes at the pace of the display through
 # Mesa's Zink: evenly
 # spaced frames at the display's period from the first context on, faster than
-# the display at interval 0, evenly again after each change; ten swaps of a
-# hidden window end in time, and the frames are even again once it is shown.
+# the display at interval 0, evenly again after each change; at the display's
+# pace while the window is hidden, no faster in the second after it is shown,
+# and evenly again then.
 # Each measurement is made up to five times. Needs `cargo xtask mesa-stage`
 # and a Wayland display that draws the window and a hardware Vulkan driver, so it
 # is local only. Passed on RADV (RX 9070 XT) at 60, 144 and 240 Hz on

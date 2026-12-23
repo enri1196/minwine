@@ -5,8 +5,11 @@
 # thread; a render thread; the window destroyed under a current context; fifty
 # windows and contexts one after the other. Needs `cargo xtask mesa-stage`, a
 # Wayland display and a hardware Vulkan driver.
+# Native run 51442191743 (Windows Server 2025, Mesa's DLLs and lavapipe beside
+# the exe): no failure.
 exe = m10_gl_contexts.exe
 since = M10
 oracle = no
 timeout-seconds = 120
-profiles = nested-wayland physical-desktop
+windows-evidence = docs/m10-evidence/opengl/run-51442191743/m10_gl_contexts
+profiles = nested-wayland physical-desktop native-windows

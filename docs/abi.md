@@ -6732,15 +6732,20 @@ Two diagnostics, off unless minwine's host environment sets them.
   `[hdc, what]`), gdi32's `SwapBuffers`; it does not make the thread a GUI
   thread's and has no error. `what` (`nt_types::window::swap`):
   - `WAIT` (0), before a swap at a swap interval of 1: the value is 1 once the
-    compositor drew the last frame of the window of `hdc`, after 50 ms at
-    most. It is 0 at once when no Vulkan swapchain presents the window, or one
-    of a device that is not paced.
+    compositor drew the last frame of the window of `hdc`, or, for a window
+    that is not drawn or was just shown, when the display would show the next
+    one (D1091), after 50 ms at most. It is 0 at once when no Vulkan swapchain
+    presents the window, or one of a device that is not paced.
   - `PRESENTED` (1), after a swap that got the 0 and succeeded: the Vulkan
     device whose swapchain presents the window is paced from now on. The value
     is 0 when there is none.
   - `OFF` (2), `hdc` unused, at the first swap at interval 0 after that: no
     device of the process is paced any more. The value is 1.
   - Any other `what` and a handle that is not a window's device context: 0.
+  - `KIND` (3, D1092), what the handle is, for gdi32's pixel-format functions
+    and a swap that failed: `NO_DC` (0) for NULL, no device context, or one that
+    was deleted, released or of a destroyed window; `MEMORY_DC` (1);
+    `WINDOW_DC` (2), a window's or the screen's.
 - **A paced device** has `VK_PRESENT_MODE_MAILBOX_KHR` for
   `VK_PRESENT_MODE_IMMEDIATE_KHR` where the host has both. When a device becomes
   paced or stops, a swapchain asked for in `IMMEDIATE` before that is

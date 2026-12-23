@@ -4,6 +4,8 @@
 # No pixel format, no context, no swap, each with its failure value, and the
 # window goes on with GDI. Without that wish such a host gives llvmpipe (case
 # m10_gl_fallback, D1087). Needs `cargo xtask mesa-stage` and a Wayland display.
+# Native run 51442191743 (Windows Server 2025, Mesa's DLLs and lavapipe beside
+# the exe, docs/m10-evidence/opengl/): no failure.
 exe = m10_gl_no_driver.exe
 since = M10
 oracle = no

@@ -320,11 +320,16 @@ pub extern "system" fn HeapUnlock(h: u64) -> u32 {
 /// (`RtlWalkHeap`); at the end `ERROR_NO_MORE_ITEMS`, with `lpEntry` as it
 /// was. A region comes first with `PROCESS_HEAP_REGION`, then its blocks
 /// (`PROCESS_HEAP_ENTRY_BUSY`, or no flag for a free one), then
-/// `PROCESS_HEAP_UNCOMMITTED_RANGE` (Learn). A moveable block of
-/// `LocalAlloc` or `GlobalAlloc` is `PROCESS_HEAP_ENTRY_MOVEABLE` with its
-/// handle in `Block.hMem`, and its prefix counts as overhead. A handle that
-/// is no heap is `ERROR_INVALID_HANDLE`, an `lpData` the heap has no entry
-/// at `ERROR_INVALID_PARAMETER` (both inferred).
+/// `PROCESS_HEAP_UNCOMMITTED_RANGE` (Learn). As native run 51442191743 shows
+/// (D1093): a region's `cbData` is what lies before its first block, its two
+/// sizes the whole region; regions and uncommitted ranges have index 0; a
+/// moveable block of `LocalAlloc` or `GlobalAlloc` is a busy block like any
+/// other, its prefix overhead; and an entry's `Block` or `Region` is written
+/// only as far as its kind has fields, `Block.hMem` never.
+///
+/// A handle that is no heap is `ERROR_INVALID_HANDLE`, an `lpData` the heap
+/// has no entry at `ERROR_INVALID_PARAMETER`: Windows reads through either and
+/// raises an access violation.
 #[unsafe(no_mangle)]
 pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
     let entry = GuestPtr::<ProcessHeapEntry>::new(entry);
@@ -335,12 +340,16 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
             e.flags = RtlHeapWalkEntry::SEGMENT;
         } else if from.flags & ProcessHeapEntry::UNCOMMITTED_RANGE != 0 {
             e.flags = RtlHeapWalkEntry::UNCOMMITTED_RANGE;
-        } else if from.flags & ProcessHeapEntry::MOVEABLE != 0 {
-            e.data_address = from.data.wrapping_sub(PREFIX);
         }
     }
-    // The lock stays over the look at the block's prefix.
+    // The lock stays over the looks at the blocks' prefixes.
     let locked = imports::RtlLockHeap(h) != 0;
+    if e.flags == 0
+        && h == base::process_heap()
+        && let Some(Local::Moveable(block)) = classify(from.data)
+    {
+        e.data_address = block;
+    }
     let s = imports::RtlWalkHeap(h, addr_of(&mut e));
     let moveable = s == 0
         && h == base::process_heap()
@@ -360,26 +369,25 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
         RtlHeapWalkEntry::BUSY => ProcessHeapEntry::BUSY,
         _ => 0,
     };
-    let mut out = ProcessHeapEntry {
-        data: e.data_address,
-        // A DWORD: a larger block or region is 0xFFFFFFFF (inferred).
-        cb_data: u32::try_from(e.data_size).unwrap_or(u32::MAX),
-        cb_overhead: e.overhead_bytes,
-        region_index: e.segment_index,
-        flags,
-        committed_size: e.committed_size,
-        uncommitted_size: e.uncommitted_size,
-        first_block: e.first_entry,
-        last_block: e.last_entry,
-    };
-    if moveable {
-        out.data += PREFIX;
-        out.cb_data = u32::try_from(e.data_size - PREFIX).unwrap_or(u32::MAX);
-        out.cb_overhead = e.overhead_bytes.saturating_add(PREFIX as u8);
-        out.flags |= ProcessHeapEntry::MOVEABLE;
-        out.set_mem(out.data);
+    let extra = if moveable { PREFIX } else { 0 };
+    let size = if flags == ProcessHeapEntry::REGION { e.first_entry - e.data_address } else { e.data_size - extra };
+    let of_blocks = flags & (ProcessHeapEntry::REGION | ProcessHeapEntry::UNCOMMITTED_RANGE) == 0;
+    field!(entry, ProcessHeapEntry.data).write(e.data_address + extra);
+    // A DWORD: a larger block or range is 0xFFFFFFFF (inferred).
+    field!(entry, ProcessHeapEntry.cb_data).write(u32::try_from(size).unwrap_or(u32::MAX));
+    field!(entry, ProcessHeapEntry.cb_overhead).write(e.overhead_bytes.saturating_add(extra as u8));
+    field!(entry, ProcessHeapEntry.region_index).write(if of_blocks { e.segment_index } else { 0 });
+    field!(entry, ProcessHeapEntry.flags).write(flags);
+    if !of_blocks {
+        field!(entry, ProcessHeapEntry.committed_size).write(e.committed_size);
+        field!(entry, ProcessHeapEntry.uncommitted_size).write(e.uncommitted_size);
+        field!(entry, ProcessHeapEntry.first_block).write(e.first_entry);
+        field!(entry, ProcessHeapEntry.last_block).write(e.last_entry);
+    } else if flags == ProcessHeapEntry::BUSY {
+        // Block.dwReserved, three DWORDs.
+        field!(entry, ProcessHeapEntry.first_block).write(0);
+        GuestPtr::<u32>::new(field!(entry, ProcessHeapEntry.last_block).addr()).write(0);
     }
-    entry.write(out);
     TRUE
 }
 

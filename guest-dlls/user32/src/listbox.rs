@@ -369,8 +369,16 @@ fn height_of(st: &State, style: u32, i: u32) -> i32 {
     if style & LBS_OWNERDRAWVARIABLE != 0 { field!(item(st, i), Item.height).read().max(1) } else { st.item_h.max(1) }
 }
 
-fn has_strings(style: u32) -> bool {
+pub(crate) fn has_strings(style: u32) -> bool {
     style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) == 0 || style & LBS_HASSTRINGS != 0
+}
+
+/// The messages whose lParam is a string to a list that has strings.
+pub(crate) fn takes_string(m: u32) -> bool {
+    matches!(
+        m,
+        LB_ADDSTRING | LB_INSERTSTRING | LB_SELECTSTRING | LB_DIR | LB_FINDSTRING | LB_ADDFILE | LB_FINDSTRINGEXACT
+    )
 }
 
 fn multi(style: u32) -> bool {

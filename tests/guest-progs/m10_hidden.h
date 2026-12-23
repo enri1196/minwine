@@ -1,15 +1,14 @@
-// What m10_present_hidden.c and m10_vulkan_fifo_hidden.c share (M10, D1090): a
-// window whose thread presents at interval 1 and dispatches its messages in
+// What m10_present_hidden.c and m10_vulkan_fifo_hidden.c share (M10, D1090,
+// D1091): a window whose thread presents at interval 1 and dispatches its messages in
 // turn, while the window is hidden, shown, covered and closed.
 //
-//   check H-start     a window that was never shown: the presents go on
+//   check H-start     a window that was never shown: the presents and the timer
+//                     messages go on, at the pace of the display, and no
+//                     present takes a second
 //   check H-shown     shown, its frames go at the pace of the display
-//   check H-hidden    hidden, the presents and the timer messages go on, and
-//                     no present takes a second
+//   check H-hidden    hidden, as never shown
 //   check H-again     shown again, the pace of the display again
-//   check H-covered   under another window that hides all of it, as hidden;
-//                     how fast is an "observe" line, since a compositor may
-//                     draw a covered window
+//   check H-covered   under another window that hides all of it, as hidden
 //   check H-uncovered the pace of the display once more
 //   check H-close     hidden, WM_CLOSE is seen and the window destroyed; one
 //                     more present returns
@@ -17,8 +16,11 @@
 //
 // "At the pace of the display" is a mean within 25% of its period, or of that
 // period in whole milliseconds, which is what a compositor without a display
-// counts in; measured after 1.5 seconds of presents, because a compositor may
-// draw a window it has just shown more often, and made again up to four times.
+// counts in; measured after 1.5 seconds of presents and made again up to four
+// times. Those 1.5 seconds have no more presents than the display draws, and
+// without a drawn window no fewer than a second of them: noticing that it is not
+// drawn takes up to 0.5 s once. Windows' flip model does the same in every phase
+// (native run 51442191743, m10_dxgi_hidden_probe).
 #include <stdio.h>
 #include <windows.h>
 
@@ -91,11 +93,17 @@ static double distance(double a, double b) {
     return a > b ? a - b : b - a;
 }
 
+/// `n` presents in a phase are not faster than the display, a few aside that
+/// its queue takes at once.
+static int no_faster(int n) {
+    return n <= PHASE_MS / (int)period * 11 / 10 + 5;
+}
+
 static void at_display_pace(const char *what) {
     double longest, whole = (int)period;
-    run(PHASE_MS, &longest);
-    printf("observe %s: the longest present %.0f ms\n", what, longest);
-    check(what, longest < 1000);
+    int first = run(PHASE_MS, &longest);
+    printf("observe %s: %d presents at first, the longest %.0f ms\n", what, first, longest);
+    check(what, longest < 1000 && no_faster(first));
     for (int attempt = 0; attempt < 5; attempt++) {
         double start = now();
         int n = run(PHASE_MS / 2, &longest);
@@ -111,7 +119,7 @@ static void goes_on(const char *what) {
     double longest;
     int before = ticks, n = run(PHASE_MS, &longest);
     printf("observe %s: %d presents, the longest %.0f ms, %d timer messages\n", what, n, longest, ticks - before);
-    check(what, longest < 1000 && n >= 10 && ticks - before >= 5);
+    check(what, longest < 1000 && no_faster(n) && n >= (PHASE_MS - 500) / period * 9 / 10 && ticks - before >= 5);
 }
 
 /// The program's window, not shown yet.

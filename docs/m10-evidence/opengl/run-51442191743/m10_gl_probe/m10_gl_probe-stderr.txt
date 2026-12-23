@@ -1,0 +1,6 @@
+MESA: error: zink: could not create swapchain
+MESA: error: zink: could not create swapchain
+MESA: error: zink: could not create swapchain
+MESA: error: zink: could not create swapchain
+MESA: error: zink: could not create swapchain
+MESA: error: zink: could not create swapchain

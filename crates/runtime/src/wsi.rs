@@ -268,6 +268,15 @@ impl<H: Host> Runtime<H> {
         })
     }
 
+    /// [`KIND`](swap::KIND) (D1092).
+    pub(crate) fn dc_kind(&self, hdc: u64) -> u64 {
+        match lock(&self.gdi).live_dc(hdc).map(|d| &d.kind) {
+            None => swap::NO_DC,
+            Some(gdi::objects::DcKind::Memory) => swap::MEMORY_DC,
+            Some(_) => swap::WINDOW_DC,
+        }
+    }
+
     /// One window command to the owner thread, waited for: its answer.
     fn wsi_command(&self, command: Video) -> Option<Vec<u8>> {
         let c = self.platform.get()?;

@@ -848,6 +848,19 @@ impl Owner {
         Ok((d.0, (f64::from(scale) * 1000.0).round().max(1.0) as u32, w, h, pw, ph))
     }
 
+    /// The refresh rate of window `id`'s display, in thousandths of a hertz; 0
+    /// when SDL does not know it.
+    fn window_refresh(&self, id: u64) -> u32 {
+        let Some(&p) = self.windows.get(&id) else { return 0 };
+        // SAFETY: live SDL window, current owner.
+        let d = unsafe { sdl3_sys::video::SDL_GetDisplayForWindow(p) };
+        // SAFETY: SDL refuses an id it does not know; the mode is SDL's, read
+        // at once.
+        let mode = unsafe { sdl3_sys::video::SDL_GetDesktopDisplayMode(d) };
+        // SAFETY: null, or a mode SDL keeps for the display's lifetime.
+        unsafe { mode.as_ref() }.map_or(0, |m| (f64::from(m.refresh_rate) * 1000.0).round() as u32)
+    }
+
     /// Every display SDL knows: logical position and size, usable part,
     /// pixel size, scale, refresh rate, name, primary (M9 Task 25, D340).
     pub fn displays(&mut self) -> Result<Vec<DisplayInfo>, String> {
@@ -1006,12 +1019,13 @@ impl Owner {
         self.wsi.insert(id);
         // SAFETY: live SDL window owned by this token, on its thread.
         let hidden = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) }.0 & sdl3_sys::video::SDL_WINDOW_HIDDEN.0 != 0;
+        let refresh = self.window_refresh(id);
         // No commit of ours until the release (D754, D1031).
         self.shm.suspend(id);
         // SAFETY: SDL's live wl_display and window `id`'s live wl_surface.
         // `wsi_release` closes the pacing before SDL destroys the surface,
         // which waits for it (D761), and `shutdown` before video quits.
-        unsafe { frame_pace::open(id, display, surface, hidden) };
+        unsafe { frame_pace::open(id, display, surface, hidden, refresh) };
         Ok(WsiWindow { display, surface, size: self.wsi_size(p) })
     }
 
@@ -1219,6 +1233,7 @@ impl Owner {
                         } else if kind == SDL_EVENT_WINDOW_DISPLAY_CHANGED.0
                             || kind == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED.0
                         {
+                            frame_pace::refresh(id, self.window_refresh(id));
                             if let Ok((d, scale, ..)) = self.window_place(id) {
                                 self.events.push(WindowEvent::Display(id, d, scale));
                             }
@@ -1252,8 +1267,13 @@ impl Owner {
             self.gamepads_polled();
             self.audio_polled();
             // The display list as it is now, read here on the owner thread.
-            if displays && let Ok(list) = self.displays() {
-                self.events.push(WindowEvent::Displays(list));
+            if displays {
+                for &id in &self.wsi {
+                    frame_pace::refresh(id, self.window_refresh(id));
+                }
+                if let Ok(list) = self.displays() {
+                    self.events.push(WindowEvent::Displays(list));
+                }
             }
         }
     }

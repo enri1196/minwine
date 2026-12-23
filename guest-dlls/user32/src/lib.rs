@@ -294,6 +294,8 @@ fn create(cs: u64) -> u64 {
     // WH_CBT's HCBT_CREATEWND before any message (M9 Task 46, D442): a
     // veto destroys the window without WM_DESTROY; the hook may move or
     // size it through the CREATESTRUCT, or place it with hwndInsertAfter.
+    // Nothing else it writes there counts: WM_NCCREATE and WM_CREATE show the
+    // caller's name, styles and parameter (native run 51442191743, D1093).
     let at = GuestPtr::<CreateStructW>::new(cs);
     if hooks::installed(hooks::WH_CBT) {
         let geometry = || {
@@ -305,12 +307,15 @@ fn create(cs: u64) -> u64 {
             ]
         };
         let before = geometry();
+        let was = at.read();
         let mut cbt = CbtCreateWnd { lpcs: cs, hwnd_insert_after: 0 };
         let cbt = GuestPtr::of(&mut cbt);
         if hooks::cbt(hooks::HCBT_CREATEWND, hwnd, cbt.addr()) {
             call(op::CREATE_DONE, &[hwnd, 0]);
             return 0;
         }
+        let [cy, cx, y, x] = geometry();
+        at.write(CreateStructW { cy, cx, y, x, ..was });
         let moved = geometry() != before;
         let after = field!(cbt, CbtCreateWnd.hwnd_insert_after).read();
         if moved || after != 0 {

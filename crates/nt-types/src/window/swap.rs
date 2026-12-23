@@ -10,6 +10,16 @@ pub const WAIT: u64 = 0;
 pub const PRESENTED: u64 = 1;
 /// The interval is 0 now: no device is paced any more. No device context.
 pub const OFF: u64 = 2;
+/// What the handle is to OpenGL (D1092): [`NO_DC`], [`MEMORY_DC`] or
+/// [`WINDOW_DC`].
+pub const KIND: u64 = 3;
+
+/// NULL, no device context, or one deleted, released or of a window that is
+/// gone.
+pub const NO_DC: u64 = 0;
+pub const MEMORY_DC: u64 = 1;
+/// A window's or the screen's.
+pub const WINDOW_DC: u64 = 2;
 
 /// The swaps under way for which the OpenGL's own wait is off.
 ///

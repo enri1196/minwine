@@ -3,10 +3,10 @@
 //!
 //! The driver commits such a window, on a thread of the program or of its
 //! Vulkan. [`next_frame`] is called on the program's thread before a frame:
-//! it waits until the compositor drew the last one, by the rules GDI's
-//! frames have ([`plan::Pace`], D1034), and asks for a frame callback that
-//! the driver's next commit carries. A window the compositor does not draw
-//! gets no callback, so its frames go 50 ms apart; nothing waits longer.
+//! it waits until the compositor drew the last one and asks for a frame
+//! callback that the driver's next commit carries. A window the compositor
+//! does not draw gets no callback: after 50 ms, or at once for a hidden one,
+//! its frames go at the pace of its display instead (D1091).
 //!
 //! [`fifo_frame`] is the same for a driver's FIFO present, which waits for the
 //! last one's callback itself, but for good (D1090, [`super::drawn`]).
@@ -25,8 +25,7 @@ use rustix::event::{PollFd, PollFlags};
 use wayland_client::backend::ReadEventsGuard;
 use wayland_client::protocol::{wl_callback, wl_surface};
 
-use super::drawn::{Drawn, FifoFrame, Look};
-use super::shm_present::plan::Pace;
+use super::drawn::{Clock, Drawn, FifoFrame, Look, Swap, Swaps};
 use super::shm_present::wayland::Link;
 
 /// The windows Vulkan surfaces hold, by id.
@@ -44,7 +43,9 @@ struct State {
     /// [`next_frame`] wraps them.
     raw: Option<(u64, u64)>,
     on: Option<(Link, wl_surface::WlSurface)>,
-    pace: Pace,
+    clock: Clock,
+    /// The frames of `SwapBuffers`, and the callback they wait for.
+    swaps: Swaps,
     callback: Option<wl_callback::WlCallback>,
     /// FIFO presents (D1090) and the callback of the last one.
     drawn: Drawn,
@@ -70,7 +71,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl State {
     /// Stop waiting for the pending frame callback, if any.
     fn cancel(&mut self) {
-        self.pace.cancel();
+        self.swaps.cancel();
         if let (Some(c), Some((link, _))) = (self.callback.take(), &self.on) {
             link.drop_callback(&c);
         }
@@ -93,7 +94,7 @@ impl State {
     fn dispatch(&mut self, now: Instant) -> Result<(), String> {
         let Some((link, _)) = &mut self.on else { return Ok(()) };
         for key in link.done()? {
-            if self.pace.done(key) {
+            if self.swaps.done(key, now) {
                 self.callback = None;
             } else if self.drawn.done(key, now) {
                 self.fifo_callback = None;
@@ -102,24 +103,36 @@ impl State {
         Ok(())
     }
 
-    fn step(&mut self) -> Result<Step, String> {
+    /// What the next frame does; `read` once the socket was read for it.
+    fn step(&mut self, read: bool) -> Result<Step, String> {
         self.start()?;
         loop {
             let now = Instant::now();
             self.dispatch(now)?;
             let Some((link, surface)) = &mut self.on else { return Ok(Step::Off) };
-            if let Some(left) = self.pace.left(now) {
+            // Nobody may have read the callback off the socket yet.
+            if !read && self.swaps.overdue(now) {
                 match link.prepare_read() {
-                    Some(read) => return Ok(Step::Wait(read, left)),
+                    Some(read) => return Ok(Step::Wait(read, Duration::ZERO)),
                     None => continue,
                 }
             }
-            self.last_key += 1;
-            let callback = link.frame(surface, self.last_key);
-            self.cancel();
-            self.callback = Some(callback);
-            self.pace.requested(self.last_key, now);
-            return Ok(Step::Go);
+            match self.swaps.look(&mut self.clock, now) {
+                Swap::Wait(left) => match link.prepare_read() {
+                    Some(read) => return Ok(Step::Wait(read, left)),
+                    None => continue,
+                },
+                Swap::Go { ask: false } => return Ok(Step::Go),
+                Swap::Go { ask: true } => {
+                    self.last_key += 1;
+                    let callback = link.frame(surface, self.last_key);
+                    if let Some(old) = self.callback.replace(callback) {
+                        link.drop_callback(&old);
+                    }
+                    self.swaps.asked(self.last_key, now);
+                    return Ok(Step::Go);
+                }
+            }
         }
     }
 
@@ -135,13 +148,13 @@ impl State {
                 return Ok(Step::Off);
             }
             // Nobody may have read the callback off the socket yet.
-            if !read && self.drawn.overdue(now) {
+            if !read && self.drawn.overdue(&self.clock, now) {
                 match link.prepare_read() {
                     Some(read) => return Ok(Step::Wait(read, Duration::ZERO)),
                     None => continue,
                 }
             }
-            match self.drawn.look(f, now) {
+            match self.drawn.look(f, &mut self.clock, now) {
                 Look::Wait(left) => match link.prepare_read() {
                     Some(read) => return Ok(Step::Wait(read, left)),
                     None => continue,
@@ -194,15 +207,19 @@ impl Window {
 /// window no Vulkan surface holds. An error is reported once.
 pub fn next_frame(id: u64) -> Result<bool, String> {
     let Some(w) = lock(&WINDOWS).get(&id).cloned() else { return Ok(false) };
+    let mut read = false;
     loop {
         let step = {
             let mut s = lock(&w.state);
-            s.step().inspect_err(|_| *s = State::default())?
+            s.step(read).inspect_err(|_| *s = State::default())?
         };
         match step {
             Step::Go => return Ok(true),
             Step::Off | Step::Undrawn => return Ok(false),
-            Step::Wait(read, left) => w.wait(read, left),
+            Step::Wait(guard, left) => {
+                w.wait(guard, left);
+                read = left.is_zero();
+            }
         }
     }
 }
@@ -246,16 +263,20 @@ pub fn look(id: u64) -> bool {
     }
     let mut s = lock(&w.state);
     let now = Instant::now();
-    s.dispatch(now).is_ok() && s.drawn.settle(now)
+    let ok = s.dispatch(now).is_ok();
+    let State { drawn, clock, .. } = &mut *s;
+    ok && drawn.settle(clock, now)
 }
 
 /// SDL is about to show window `id`, or to hide it.
 pub(super) fn visibility(id: u64, shown: bool) {
     if let Some(w) = lock(&WINDOWS).get(&id) {
         w.end_wait(|s| {
+            s.cancel();
+            s.swaps.visibility(shown);
             if !shown {
                 s.drawn.hide();
-            } else if s.drawn.shown(Instant::now())
+            } else if s.drawn.shown(&mut s.clock, Instant::now())
                 && let (Some(c), Some((link, _))) = (s.fifo_callback.take(), &s.on)
             {
                 link.drop_callback(&c);
@@ -264,15 +285,30 @@ pub(super) fn visibility(id: u64, shown: bool) {
     }
 }
 
-/// A Vulkan surface takes window `id`; again for one it has is nothing.
+/// The refresh rate of window `id`'s display, in thousandths of a hertz; 0 when
+/// it is not known.
+pub(super) fn refresh(id: u64, mhz: u32) {
+    if let Some(w) = lock(&WINDOWS).get(&id) {
+        lock(&w.state).clock.set_refresh(mhz);
+    }
+}
+
+/// A Vulkan surface takes window `id`, on a display with that [`refresh`]
+/// rate; again for one it has is nothing.
 ///
 /// # Safety
 ///
 /// `display` is SDL's live `wl_display` and `surface` the window's live
 /// `wl_surface`; both stay live until [`close`].
-pub(super) unsafe fn open(id: u64, display: u64, surface: u64, hidden: bool) {
+pub(super) unsafe fn open(id: u64, display: u64, surface: u64, hidden: bool, mhz: u32) {
     let Ok(wake) = crate::notify::wake_eventfd() else { return };
-    let state = State { raw: Some((display, surface)), drawn: Drawn::new(hidden), ..State::default() };
+    let state = State {
+        raw: Some((display, surface)),
+        clock: Clock::new(mhz),
+        swaps: Swaps::new(hidden),
+        drawn: Drawn::new(hidden),
+        ..State::default()
+    };
     let state = Mutex::new(state);
     lock(&WINDOWS).entry(id).or_insert_with(|| Arc::new(Window { state, wake }));
 }
@@ -321,8 +357,9 @@ mod tests {
         const FIFO: FifoFrame = FifoFrame { swapchain: 1, fifo: true, stand_in: false };
         assert_eq!(next_frame(ID), Ok(false), "no Vulkan surface holds it");
         // SAFETY: null objects are refused before they are used.
-        unsafe { open(ID, 0, 0, false) };
+        unsafe { open(ID, 0, 0, false, 0) };
         cancel(ID);
+        refresh(ID, 144_000);
         assert!(next_frame(ID).is_err());
         assert_eq!(next_frame(ID), Ok(false), "reported once");
         assert_eq!((fifo_frame(ID, FIFO), undrawn(ID), look(ID)), (Ok(true), false, false));

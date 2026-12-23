@@ -1,7 +1,7 @@
 // level: crt
 // link: user32 gdi32
 //
-// M10, D1089: SwapBuffers at a swap interval of 1 goes at the pace of the
+// M10, D1089, D1091: SwapBuffers at a swap interval of 1 goes at the pace of the
 // display. The program swaps a small window through System32's OpenGL (Zink on
 // Vulkan) and times it.
 //
@@ -13,9 +13,10 @@
 //                    display counts in
 //   check I-fast     at interval 0 a frame takes less than half a period
 //   check I-again    at 1 again, evenly again; then 0 and 1 once more
-//   check I-hidden   while the window is hidden no swap takes longer than
-//                    250 ms, and ten take less than 2 seconds
-//   check I-shown    shown again, evenly again
+//   check I-hidden   while the window is hidden, a second of swaps at the pace of
+//                    the display too, and no swap longer than 250 ms
+//   check I-shown    shown again, no more swaps in the first second than the
+//                    display draws, and evenly again
 //   check I-asked    wglGetSwapIntervalEXT gives what the program set
 //
 // A measurement starts after 300 ms of swaps: a compositor may draw a window
@@ -125,6 +126,19 @@ static void fast(const char *what) {
     check(what, 0);
 }
 
+/// The swaps in a second, and the longest.
+static int second(double *longest) {
+    int n = 0;
+    *longest = 0;
+    for (double start = now(), last = start; last - start < 1000; n++) {
+        frame();
+        double t = now();
+        *longest = t - last > *longest ? t - last : *longest;
+        last = t;
+    }
+    return n;
+}
+
 static void ask(int interval) {
     check("I-asked wglSwapIntervalEXT", set_interval(interval));
     check("I-asked at once", get_interval() == interval);
@@ -175,6 +189,8 @@ int main(int argc, char **argv) {
     int hz = mode.dmDisplayFrequency > 1 ? (int)mode.dmDisplayFrequency : 60;
     period = 1000.0 / hz;
     printf("observe refresh %d Hz\n", hz);
+    // A display may count in whole milliseconds.
+    int most = 1000 / (int)period * 11 / 10 + 5;
 
     check("I-default the interval is 1", get_interval() == 1);
     even("I-even");
@@ -188,19 +204,16 @@ int main(int argc, char **argv) {
     ask(1);
     even("I-again at 1");
 
+    double longest;
     ShowWindow(window, SW_HIDE);
-    double longest = 0, start = now();
-    for (int i = 0; i < 10; i++) {
-        double t = now();
-        frame();
-        t = now() - t;
-        longest = t > longest ? t : longest;
-    }
-    double all = now() - start;
-    printf("observe hidden: ten swaps %.0f ms, the longest %.0f ms\n", all, longest);
+    int n = second(&longest);
+    printf("observe hidden: %d swaps in a second, the longest %.0f ms\n", n, longest);
     check("I-hidden no swap hangs", longest < 250);
-    check("I-hidden ten swaps", all < 2000);
+    check("I-hidden the pace of the display", n >= hz * 3 / 4 && n <= most);
     ShowWindow(window, SW_SHOWNA);
+    n = second(&longest);
+    printf("observe shown again: %d swaps in a second, the longest %.0f ms\n", n, longest);
+    check("I-shown no faster than the display", n <= most);
     even("I-shown");
     check("I-asked at the end", get_interval() == 1);
     check("every SwapBuffers succeeded", failed == 0);

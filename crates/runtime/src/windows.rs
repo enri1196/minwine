@@ -2051,7 +2051,7 @@ impl<H: Host> Runtime<H> {
         }
         // Nor does gdi32's SwapBuffers (D1089).
         if operation == op::PACE_SWAP {
-            return Ok(self.pace_swap(a[0], a[1]).into());
+            return Ok(if a[1] == op::swap::KIND { self.dc_kind(a[0]) } else { self.pace_swap(a[0], a[1]).into() });
         }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a

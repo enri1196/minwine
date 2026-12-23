@@ -2,8 +2,8 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087), 5 (D1088) and
-  6 (D1089) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087), 5 (D1088),
+  6 (D1089) and 7 (D1091, D1092, D1093) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -486,6 +486,11 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
   a general rule.
 - **Done when:** the cases pass on RADV and lavapipe, and native output is filed
   under `docs/m10-evidence/`.
+- **Done 2026-12-23,** with native run 51442191743 (`docs/m10-evidence/opengl/`): the
+  second SetPixelFormat and bad DCs (D1092), the pace of windows that are not drawn
+  (D1091), hooks and HeapWalk (D1093). The three cases pass on Windows too.
+- **Left, for a second native run:** the new case `m10_gl_pixel_formats`, the
+  corrected `m10_gl_exports selfcheck`, and whether a global WH_GETMESSAGE hook runs.
 
 ### Slice 8. Speed
 
@@ -554,7 +559,9 @@ need 4; 8 comes after 6; 9 is last.
 | 4 | recorded as D1087: Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
 | 5 | recorded as D1088: Mesa in the package and the compatibility tool; what `package-check` runs and skips | D812, D823 |
 | 6 | recorded as D1089: SwapBuffers at interval 1 waits for the compositor's frame callback | D754, D1086 |
-| 7 | what native runs show about pixel formats and a missing driver | D905, maybe |
+| 7 | recorded as D1091: windows that are not drawn go at the pace of their display | D1089, D1090 |
+| 7 | recorded as D1092: gdi32 answers for bad DCs and a second pixel format | D905, D1087 |
+| 7 | recorded as D1093: what hooks and HeapWalk show, after a native run | D442, D1085 |
 | 10 | child windows present through a subsurface | D754, D1031 |
 
 ## 10. Questions, answered

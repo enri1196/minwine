@@ -1,4 +1,4 @@
-# M10, D1090, self-checking (tests/guest-progs/m10_vulkan_fifo_hidden.c):
+# M10, D1090, D1091, self-checking (tests/guest-progs/m10_vulkan_fifo_hidden.c):
 # m10_d3d11_present_hidden's checks of a program's own Vulkan swapchain with
 # VK_PRESENT_MODE_FIFO_KHR. Its presents give a success or
 # VK_ERROR_OUT_OF_DATE_KHR, twice at most for each change; the semaphore of a

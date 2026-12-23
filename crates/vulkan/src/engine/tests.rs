@@ -2579,7 +2579,7 @@ fn a_wait_for_a_present_ends_when_the_window_is_not_drawn() {
     assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
     // One made for it goes on.
     let sc = swapchain_in(&e, &h, FIFO, &[]);
-    assert_eq!(wait(sc, u64::MAX), (0, vec![SECOND / 20]));
+    assert_eq!(wait(sc, u64::MAX), (0, vec![SECOND / 1000]));
     h.waited.set(result::ERROR_SURFACE_LOST_KHR);
     assert_eq!(wait(sc, u64::MAX).0, result::ERROR_SURFACE_LOST_KHR, "the driver's own error");
     assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);

@@ -10,9 +10,9 @@
 //! call there and waits for it (at most LowLevelHooksTimeout).
 //!
 //! A hook procedure sees text in the character set of the function that
-//! installed it (D1085, inferred: Learn gives the A and W forms one
-//! description). [`run`] converts between it and the set of the event, or of
-//! the hook whose procedure calls CallNextHookEx.
+//! installed it (D1085, native run 51442191743; D1093 has the two exceptions).
+//! [`run`] converts between it and the set of the event, or of the hook whose
+//! procedure calls CallNextHookEx.
 use crate::proc::{self, Guard};
 use crate::ptr::GuestPtr;
 use crate::{Record, call_e, ptr};
@@ -90,10 +90,8 @@ fn run(r: &HookStep, code: i32, wp: u64, lp: u64, from_ansi: bool) -> u64 {
 /// `call` with a hook's `lp` whose text is converted to ANSI (`to_ansi`) or
 /// Unicode from the other, for the hook types whose parameters have text:
 /// the names a CREATEWND notification shows, and the text of a sent or
-/// retrieved message ([`proc::with_text`]'s messages, and WM_GETTEXT's
-/// answer after the procedure). What such a hook may change is copied back.
-/// Other messages with a string (a list box's, an edit control's) keep it as
-/// it was sent.
+/// retrieved message ([`sent_text`]). What such a hook may change is copied
+/// back.
 fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) -> u64) -> u64 {
     match id {
         WH_CBT if code == HCBT_CREATEWND => {
@@ -120,24 +118,30 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
         }
         WH_CALLWNDPROC => {
             let mut s = GuestPtr::<CwpStruct>::new(lp).read();
-            proc::with_text(s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
+            sent_text(s.hwnd, s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
                 (s.w_param, s.l_param) = (wp, lp);
                 call(ptr::addr_of(&mut s))
             })
         }
         WH_CALLWNDPROCRET => {
             let mut s = GuestPtr::<CwpRetStruct>::new(lp).read();
-            if s.message == proc::WM_GETTEXT && s.l_param != 0 {
-                // As much of the buffer as the procedure says it filled.
-                let text = proc::text_of(s.l_param, s.l_result.min(s.w_param), to_ansi);
-                s.l_param = text.as_ref().map_or(0, |b| b.addr());
+            if s.message == proc::WM_GETTEXT {
+                // The text is in the window's character set for every hook
+                // ([`around_sent`]); the size an A hook sees is in the bytes
+                // of a Unicode sender's buffer (native run 51442191743).
+                if to_ansi {
+                    s.w_param = s.w_param.saturating_mul(2);
+                }
                 return call(ptr::addr_of(&mut s));
             }
-            proc::with_text(s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
+            sent_text(s.hwnd, s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
                 (s.w_param, s.l_param) = (wp, lp);
                 call(ptr::addr_of(&mut s))
             })
         }
+        // The next hook after an A hook sees the MSG as that one did: no
+        // conversion back between them (native run 51442191743, D1093).
+        WH_GETMESSAGE if !to_ansi => call(lp),
         WH_GETMESSAGE | WH_MSGFILTER | WH_SYSMSGFILTER => {
             // The MSG itself, which a WH_GETMESSAGE hook may change (Learn,
             // GetMsgProc), with a character's WPARAM converted meanwhile.
@@ -161,6 +165,46 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
         }
         _ => call(lp),
     }
+}
+
+/// `f` with a sent message's parameters, its text converted to ANSI
+/// (`to_ansi`) or Unicode from the other: [`proc::with_text`]'s, and the
+/// string of a list box's, combo box's or edit control's message.
+fn sent_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
+    if lp > 0xFFFF && control_string(hwnd, msg) {
+        let Some(b) = (if to_ansi { proc::w_to_a(lp) } else { proc::a_to_w(lp) }) else { return 0 };
+        return f(wp, b.addr());
+    }
+    proc::with_text(msg, wp, lp, to_ansi, f)
+}
+
+/// Is the lParam of `msg` to window `hwnd` a string it hands to a control?
+/// Native run 51442191743 shows LB_ADDSTRING's and EM_REPLACESEL's converted;
+/// the other messages of the same controls are inferred (D1093). A list without
+/// strings has a program's own values there, and another class's message
+/// with such a number may too: neither is a string.
+fn control_string(hwnd: u64, msg: u32) -> bool {
+    use crate::{combo, controls, edit, listbox};
+    let has = |strings: fn(u32) -> bool| strings(controls::style_of(hwnd));
+    if msg == edit::EM_REPLACESEL {
+        is_class(hwnd, &[b"edit"])
+    } else if listbox::takes_string(msg) {
+        is_class(hwnd, &[b"listbox", b"combolbox"]) && has(listbox::has_strings)
+    } else if combo::takes_string(msg) {
+        is_class(hwnd, &[b"combobox"]) && has(combo::has_strings)
+    } else {
+        false
+    }
+}
+
+/// Is `hwnd`'s class one of `names` (lower case)?
+fn is_class(hwnd: u64, names: &[&[u8]]) -> bool {
+    let mut b = [0u16; 16];
+    let n = crate::state::GetClassNameW(hwnd, ptr::addr_of(&mut b), 16).max(0) as usize;
+    names.iter().any(|name| {
+        n == name.len()
+            && b.iter().zip(*name).all(|(&u, &c)| u8::try_from(u).is_ok_and(|u| u.to_ascii_lowercase() == c))
+    })
 }
 
 nt_types::abi_struct! {
@@ -292,6 +336,17 @@ pub(crate) fn around_sent(
     }
     let result = f(hooked);
     if installed(WH_CALLWNDPROCRET) {
+        // WM_GETTEXT's answer is shown as the window's procedure gave it, in
+        // the window's character set, whatever the sender's and the hook's
+        // (native run 51442191743, D1093): back from the sender's buffer, as
+        // much of it as the procedure says it filled.
+        let window_ansi = msg == proc::WM_GETTEXT && lp != 0 && crate::IsWindowUnicode(hwnd) == 0;
+        let text = if msg == proc::WM_GETTEXT && lp != 0 && window_ansi != ansi {
+            proc::text_of(lp, result.min(wp), window_ansi)
+        } else {
+            None
+        };
+        let lp = text.as_ref().map_or(lp, |b| b.addr());
         let mut ret =
             CwpRetStruct { l_result: result, l_param: lp, w_param: wp, message: msg, hwnd, ..CwpRetStruct::default() };
         call_text(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret), ansi);

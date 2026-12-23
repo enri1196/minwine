@@ -1,0 +1,8 @@
+observe ChoosePixelFormat: 0, last error 203
+observe DescribePixelFormat: 0, last error 0
+observe SetPixelFormat: 0, last error 0
+observe GetPixelFormat: 0, last error 0
+observe wglCreateContext: 0, last error 0
+observe wglMakeCurrent of no context: 1, last error 0
+observe SwapBuffers: 0, last error 0
+m10_gl_no_driver: ok, 0 failure(s)

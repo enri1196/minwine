@@ -10,6 +10,10 @@
 //             hook sees, for each form of the hook and of the sending function:
 //             WM_SETTEXT, WM_GETTEXT's answer, WM_CHAR, a creation's names, and
 //             strings of control messages (LB_ADDSTRING, EM_REPLACESEL)
+//   global.*  a WH_GETMESSAGE hook for every thread, installed with this exe's
+//             module: whether it installs, and whether it is called in this
+//             thread, after a thread hook, and in another thread (native run
+//             51442191743 did not call one)
 //   cbt.*     HCBT_CREATEWND: the names each form sees, and what of the
 //             CREATESTRUCT that the hook changes the window gets
 //   heap.*    every entry of a walk of a private heap: flags, sizes, overhead,
@@ -184,6 +188,53 @@ static void hooks(void) {
     classes();
     for (int i = 0; i < 8; i++)
         messages(i & 1, i >> 1 & 1, i >> 2 & 1);
+}
+
+// ---------------------------------------------------------------- global.*
+
+static volatile LONG global_calls;
+
+static LRESULT CALLBACK count_hook(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION && ((const MSG *)lp)->message == WM_CHAR)
+        InterlockedIncrement(&global_calls);
+    return CallNextHookEx(0, code, wp, lp);
+}
+
+static DWORD WINAPI reader(void *arg) {
+    MSG m;
+    (void)arg;
+    PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE);
+    PostThreadMessageW(GetCurrentThreadId(), WM_CHAR, 'y', 0);
+    GetMessageW(&m, NULL, WM_CHAR, WM_CHAR);
+    return 0;
+}
+
+static void global(void) {
+    for (int ansi = 0; ansi < 2; ansi++)
+        for (int thread_hook = 0; thread_hook < 2; thread_hook++) {
+            const char *form = ansi ? "A" : "W";
+            MSG m;
+            HHOOK t = thread_hook ? install(WH_GETMESSAGE, get_hook, 0) : NULL, h;
+            step_ = thread_hook ? "with a thread hook" : "alone";
+            SetLastError(UNTOUCHED);
+            h = ansi ? SetWindowsHookExA(WH_GETMESSAGE, count_hook, GetModuleHandleW(NULL), 0)
+                     : SetWindowsHookExW(WH_GETMESSAGE, count_hook, GetModuleHandleW(NULL), 0);
+            DWORD error = GetLastError();
+            SAY("%s, %s: installed=%d error=%ld", form, step_, h != NULL, error == UNTOUCHED ? -1L : (long)error);
+            global_calls = 0;
+            PostThreadMessageW(GetCurrentThreadId(), WM_CHAR, 'x', 0);
+            GetMessageW(&m, NULL, WM_CHAR, WM_CHAR);
+            SAY("%s, %s: calls in this thread: %ld", form, step_, global_calls);
+            global_calls = 0;
+            HANDLE other = CreateThread(NULL, 0, reader, NULL, 0, NULL);
+            WaitForSingleObject(other, 5000);
+            CloseHandle(other);
+            SAY("%s, %s: calls in another thread: %ld", form, step_, global_calls);
+            if (h)
+                CALL("unhook", UnhookWindowsHookEx(h));
+            if (t)
+                UnhookWindowsHookEx(t);
+        }
 }
 
 // ---------------------------------------------------------------- cbt.*
@@ -410,6 +461,7 @@ static const struct {
     const char *name;
     void (*run)(void);
 } groups[] = {{"hooks", hooks},
+              {"global", global},
               {"cbt", cbt},
               {"heap", heap},
               {"heap_from_no_flags", heap_from_no_flags},

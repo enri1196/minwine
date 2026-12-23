@@ -8,11 +8,17 @@
 //! (D735), so the lookup fails and each function fails with the lookup's
 //! error, `ERROR_PROC_NOT_FOUND` (D905: the error is inferred; Windows,
 //! with an OpenGL driver, answers from the driver).
+//!
+//! What Windows' own opengl32 answers for a DC that is none, for a second
+//! SetPixelFormat and for a format it does not have, Mesa does not; Mesa's DLL
+//! stands in that opengl32's place, so those rules hold here (D1092, native
+//! run 51442191743, group `system`).
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use nt_types::NtStatus;
 use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
+use nt_types::window as op;
 
 use crate::imports;
 use crate::ptr;
@@ -52,7 +58,10 @@ fn find(name: &str) -> Result<u64, NtStatus> {
     if module == 0 {
         let mut us = UnicodeString::counted(BuffPtr::of(&NAME), NAME.len());
         let mut h = 0u64;
+        // Its initialization's error is not the caller's.
+        let error = ptr::last_error();
         let s = imports::LdrLoadDll(0, 0, ptr::addr_of(&mut us), ptr::addr_of(&mut h));
+        ptr::set_last_error(error);
         if s != 0 {
             return Err(NtStatus(s));
         }
@@ -79,16 +88,51 @@ fn find(name: &str) -> Result<u64, NtStatus> {
     Ok(addr)
 }
 
+/// What a DC is to OpenGL.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dc {
+    /// NULL, no DC, deleted, released, or its window is destroyed.
+    Invalid,
+    /// A memory DC.
+    Memory,
+    /// A window's, or the screen's.
+    Window,
+}
+
+pub(crate) fn kind(hdc: u64) -> Dc {
+    match crate::call_e(op::PACE_SWAP, &[hdc, op::swap::KIND]).0 {
+        op::swap::WINDOW_DC => Dc::Window,
+        op::swap::MEMORY_DC => Dc::Memory,
+        _ => Dc::Invalid,
+    }
+}
+
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INVALID_PIXEL_FORMAT: u32 = 2000;
+
+/// A failure's value, with `error`.
+pub(crate) fn fail(error: u32) -> i32 {
+    ptr::set_last_error(error);
+    0
+}
+
+pub(crate) fn invalid_dc() -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+
+/// The program called SetPixelFormat, whatever came of it: from then on
+/// GetPixelFormat has an error for a DC without a format.
+static SET: AtomicBool = AtomicBool::new(false);
+
 /// `int ChoosePixelFormat(HDC hdc, const PIXELFORMATDESCRIPTOR *ppfd)`:
 /// `wglChoosePixelFormat`'s answer; 0 with the error when there is none.
 #[unsafe(no_mangle)]
 pub extern "system" fn ChoosePixelFormat(hdc: u64, pfd: u64) -> i32 {
     match wgl("wglChoosePixelFormat") {
+        Ok(_) if kind(hdc) == Dc::Invalid => invalid_dc(),
         Ok(f) => ptr::call2(f, hdc, pfd) as i32,
-        Err(e) => {
-            ptr::set_last_error(e);
-            0
-        }
+        Err(e) => fail(e),
     }
 }
 
@@ -97,38 +141,62 @@ pub extern "system" fn ChoosePixelFormat(hdc: u64, pfd: u64) -> i32 {
 /// number of formats; 0 with the error when there is none.
 #[unsafe(no_mangle)]
 pub extern "system" fn DescribePixelFormat(hdc: u64, format: i32, bytes: u32, pfd: u64) -> i32 {
-    match wgl("wglDescribePixelFormat") {
-        Ok(f) => ptr::call4(f, hdc, format as i64 as u64, u64::from(bytes), pfd) as i32,
-        Err(e) => {
-            ptr::set_last_error(e);
-            0
-        }
+    let f = match wgl("wglDescribePixelFormat") {
+        Ok(f) => f,
+        Err(e) => return fail(e),
+    };
+    if kind(hdc) == Dc::Invalid {
+        return invalid_dc();
     }
+    let count = ptr::call4(f, hdc, format as i64 as u64, u64::from(bytes), pfd) as i32;
+    // Without a descriptor any index gives the count.
+    if pfd != 0 && (format < 1 || format > count) {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    count
 }
 
 /// `int GetPixelFormat(HDC hdc)`: `wglGetPixelFormat`'s answer; 0 with the
 /// error when there is none.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPixelFormat(hdc: u64) -> i32 {
-    match wgl("wglGetPixelFormat") {
-        Ok(f) => ptr::call1(f, hdc) as i32,
-        Err(e) => {
-            ptr::set_last_error(e);
-            0
-        }
+    let f = match wgl("wglGetPixelFormat") {
+        Ok(f) => f,
+        Err(e) => return fail(e),
+    };
+    // Mesa keeps the format of a window that is gone.
+    let format = if kind(hdc) == Dc::Invalid { 0 } else { ptr::call1(f, hdc) as i32 };
+    if format == 0 && SET.load(Ordering::Relaxed) {
+        return fail(ERROR_INVALID_PIXEL_FORMAT);
     }
+    format
 }
 
 /// `BOOL SetPixelFormat(HDC hdc, int format, const PIXELFORMATDESCRIPTOR
 /// *ppfd)`: `wglSetPixelFormat`'s answer; FALSE with the error when there
-/// is none.
+/// is none. A window keeps its first format: again that one is TRUE.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetPixelFormat(hdc: u64, format: i32, pfd: u64) -> u32 {
-    match wgl("wglSetPixelFormat") {
-        Ok(f) => ptr::call3(f, hdc, format as i64 as u64, pfd) as u32,
-        Err(e) => {
-            ptr::set_last_error(e);
-            0
-        }
+    let (set, get, describe) = match (wgl("wglSetPixelFormat"), wgl("wglGetPixelFormat"), wgl("wglDescribePixelFormat"))
+    {
+        (Ok(s), Ok(g), Ok(d)) => (s, g, d),
+        (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => return fail(e) as u32,
+    };
+    SET.store(true, Ordering::Relaxed);
+    let dc = kind(hdc);
+    if dc == Dc::Invalid {
+        return invalid_dc() as u32;
+    }
+    if format < 1 || format > ptr::call4(describe, hdc, 1, 0, 0) as i32 {
+        return fail(ERROR_INVALID_PARAMETER) as u32;
+    }
+    // No format of Mesa's draws to a bitmap; the error stays as it was.
+    if dc == Dc::Memory {
+        return 0;
+    }
+    match ptr::call1(get, hdc) as i32 {
+        0 => ptr::call3(set, hdc, format as i64 as u64, pfd) as u32,
+        first if first == format => 1,
+        _ => fail(ERROR_INVALID_PIXEL_FORMAT) as u32,
     }
 }

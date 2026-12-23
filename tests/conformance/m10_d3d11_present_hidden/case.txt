@@ -1,7 +1,7 @@
-# M10, D1090, self-checking (tests/guest-progs/m10_present_hidden.c, argument
+# M10, D1090, D1091, self-checking (tests/guest-progs/m10_present_hidden.c, argument
 # `d3d11`): Present(1) of a Direct3D 11 swap chain goes on while its window has
 # never been shown, is hidden or is covered by another, with the window's timer
-# messages between; shown again it goes at the pace of the display; WM_CLOSE
+# messages between, at the pace of the display in every phase; WM_CLOSE
 # while it is hidden destroys the window and the program ends. Needs `cargo
 # xtask dxvk-stage`, a Wayland display and a Vulkan driver, lavapipe included.
 # Local only: it checks the pace of frames, which a shared CI runner cannot

@@ -8,7 +8,8 @@
 //!   are waited for and its fences signalled by empty submissions, and the
 //!   program gets `VK_ERROR_OUT_OF_DATE_KHR`, as when a window is resized;
 //! - the swapchain it makes next names `MAILBOX` to the driver wherever the
-//!   program wrote FIFO, and the host lets its frames go at a slow pace;
+//!   program wrote FIFO, and the host lets its frames go at the pace of the
+//!   display (D1091);
 //! - once the window is drawn again, that swapchain is out of date in turn,
 //!   and the next one is FIFO.
 
@@ -36,8 +37,9 @@ const STAGE_ALL_COMMANDS: u32 = 0x1_0000;
 /// nothing tells for a while (Mesa: 100 ms per frame under way) does so
 /// within it.
 const WAIT: u64 = 500_000_000;
-/// The same once the window is known not to be drawn: the pace of its frames.
-const WAIT_UNDRAWN: u64 = 50_000_000;
+/// The same once the window is known not to be drawn: its frames have their
+/// pace from [`Host::fifo_frame`], and this adds none (D1091).
+const WAIT_UNDRAWN: u64 = 1_000_000;
 
 impl<F: Copy> Engine<F> {
     /// Before the driver gets the present at `info`: whether it may.

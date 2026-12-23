@@ -16,7 +16,7 @@ use guest_common::sync::SpinLock;
 use nt_types::window as op;
 use nt_types::window::swap::{OFF, PRESENTED, Unwaited, WAIT};
 
-use crate::pixel_format::wgl;
+use crate::pixel_format::{Dc, invalid_dc, kind, wgl};
 use crate::ptr;
 
 /// The loaded `opengl32.dll`'s side.
@@ -113,7 +113,7 @@ fn ask(hdc: u64, what: u64) -> bool {
 }
 
 /// `BOOL SwapBuffers(HDC hdc)`: `wglSwapBuffers`'s answer; FALSE with the
-/// error when there is none.
+/// error when there is none. The rest is for a swap that failed (D1092).
 #[unsafe(no_mangle)]
 pub extern "system" fn SwapBuffers(hdc: u64) -> u32 {
     let f = match wgl("wglSwapBuffers") {
@@ -123,6 +123,29 @@ pub extern "system" fn SwapBuffers(hdc: u64) -> u32 {
             return 0;
         }
     };
+    let error = ptr::last_error();
+    match swap(f, hdc) {
+        0 => refused(hdc, error),
+        r => r,
+    }
+}
+
+/// What Windows answers where `opengl32.dll` said no: a memory DC has nothing
+/// to swap, and a DC that is none, or of a window without a pixel format, is
+/// an invalid handle. Any other refusal is `opengl32.dll`'s, with its error;
+/// so is one of a DLL that has no `wglGetPixelFormat` to ask.
+fn refused(hdc: u64, before: u32) -> u32 {
+    let error = ptr::last_error();
+    let (r, error) = match kind(hdc) {
+        Dc::Memory => (1, before),
+        Dc::Window if wgl("wglGetPixelFormat").map_or(true, |f| ptr::call1(f, hdc) as u32 != 0) => (0, error),
+        _ => return invalid_dc() as u32,
+    };
+    ptr::set_last_error(error);
+    r
+}
+
+fn swap(f: u64, hdc: u64) -> u32 {
     let paced = match pace(f) {
         Pace::Wait => ask(hdc, WAIT),
         Pace::Off => {

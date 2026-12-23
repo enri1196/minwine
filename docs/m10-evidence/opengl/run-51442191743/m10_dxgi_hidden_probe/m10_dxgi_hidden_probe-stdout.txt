@@ -1,0 +1,91 @@
+flip_discard.1.CreateDXGIFactory1: S_OK
+flip_discard.1.device: WARP
+flip_discard.1.CreateSwapChainForHwnd: S_OK
+flip_discard.1.never_shown: 49 presents in 713 ms, mean 14.5 ms, longest 41 ms, S_OK*49, 37 timers, test S_OK
+flip_discard.1.shown: 48 presents in 713 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 38 timers, test S_OK
+flip_discard.1.hidden: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 32 timers, test S_OK
+flip_discard.1.shown_again: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 39 timers, test S_OK
+flip_discard.1.covered: 49 presents in 712 ms, mean 14.5 ms, longest 16 ms, S_OK*49, 40 timers, test S_OK
+flip_discard.1.uncovered: 48 presents in 712 ms, mean 14.8 ms, longest 16 ms, S_OK*48, 37 timers, test S_OK
+flip_discard.1.iconic: 1
+flip_discard.1.minimized: 47 presents in 713 ms, mean 15.1 ms, longest 31 ms, S_OK*47, 34 timers, test S_OK
+flip_discard.1.restored: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 43 timers, test S_OK
+flip_discard.1.off_the_screen: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 34 timers, test S_OK
+flip_discard.1.destroyed: 486278 presents in 700 ms, mean 0.0 ms, longest 0 ms, S_OK*486278, 0 timers, test S_OK
+flip_discard.1.end: exit 0
+flip_sequential.1.CreateDXGIFactory1: S_OK
+flip_sequential.1.device: WARP
+flip_sequential.1.CreateSwapChainForHwnd: S_OK
+flip_sequential.1.never_shown: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 41 timers, test S_OK
+flip_sequential.1.shown: 48 presents in 712 ms, mean 14.8 ms, longest 32 ms, S_OK*48, 36 timers, test S_OK
+flip_sequential.1.hidden: 48 presents in 711 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 34 timers, test S_OK
+flip_sequential.1.shown_again: 49 presents in 713 ms, mean 14.5 ms, longest 31 ms, S_OK*49, 41 timers, test S_OK
+flip_sequential.1.covered: 47 presents in 712 ms, mean 15.1 ms, longest 31 ms, S_OK*47, 40 timers, test S_OK
+flip_sequential.1.uncovered: 47 presents in 712 ms, mean 15.1 ms, longest 30 ms, S_OK*47, 38 timers, test S_OK
+flip_sequential.1.iconic: 1
+flip_sequential.1.minimized: 49 presents in 713 ms, mean 14.5 ms, longest 16 ms, S_OK*49, 42 timers, test S_OK
+flip_sequential.1.restored: 49 presents in 713 ms, mean 14.5 ms, longest 31 ms, S_OK*49, 42 timers, test S_OK
+flip_sequential.1.off_the_screen: 47 presents in 712 ms, mean 15.1 ms, longest 31 ms, S_OK*47, 32 timers, test S_OK
+flip_sequential.1.destroyed: 490336 presents in 700 ms, mean 0.0 ms, longest 0 ms, S_OK*490336, 0 timers, test S_OK
+flip_sequential.1.end: exit 0
+discard.1.CreateDXGIFactory1: S_OK
+discard.1.device: WARP
+discard.1.CreateSwapChainForHwnd: S_OK
+discard.1.never_shown: 24 presents in 713 ms, mean 29.7 ms, longest 33 ms, S_OK*24, 24 timers, test S_OK
+discard.1.shown: 47 presents in 714 ms, mean 15.2 ms, longest 31 ms, S_OK*47, 37 timers, test S_OK
+discard.1.hidden: 25 presents in 726 ms, mean 29.0 ms, longest 32 ms, S_OK*25, 25 timers, test S_OK
+discard.1.shown_again: 48 presents in 713 ms, mean 14.8 ms, longest 32 ms, S_OK*48, 36 timers, test S_OK
+discard.1.covered: 47 presents in 712 ms, mean 15.1 ms, longest 32 ms, S_OK*47, 37 timers, test S_OK
+discard.1.uncovered: 49 presents in 728 ms, mean 14.8 ms, longest 31 ms, S_OK*49, 40 timers, test S_OK
+discard.1.iconic: 1
+discard.1.minimized: 195585 presents in 700 ms, mean 0.0 ms, longest 0 ms, DXGI_STATUS_OCCLUDED*195585, 43 timers, test DXGI_STATUS_OCCLUDED
+discard.1.restored: 47 presents in 713 ms, mean 15.1 ms, longest 30 ms, S_OK*47, 43 timers, test S_OK
+discard.1.off_the_screen: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 41 timers, test S_OK
+discard.1.destroyed: 758595 presents in 700 ms, mean 0.0 ms, longest 0 ms, S_OK*758595, 0 timers, test S_OK
+discard.1.end: exit 0
+sequential.1.CreateDXGIFactory1: S_OK
+sequential.1.device: WARP
+sequential.1.CreateSwapChainForHwnd: S_OK
+sequential.1.never_shown: 25 presents in 728 ms, mean 29.1 ms, longest 33 ms, S_OK*25, 24 timers, test S_OK
+sequential.1.shown: 45 presents in 710 ms, mean 15.8 ms, longest 36 ms, S_OK*45, 34 timers, test S_OK
+sequential.1.hidden: 26 presents in 728 ms, mean 28.0 ms, longest 32 ms, S_OK*26, 24 timers, test S_OK
+sequential.1.shown_again: 44 presents in 708 ms, mean 16.1 ms, longest 51 ms, S_OK*44, 30 timers, test S_OK
+sequential.1.covered: 48 presents in 713 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 44 timers, test S_OK
+sequential.1.uncovered: 45 presents in 713 ms, mean 15.8 ms, longest 31 ms, S_OK*45, 42 timers, test S_OK
+sequential.1.iconic: 1
+sequential.1.minimized: 197188 presents in 700 ms, mean 0.0 ms, longest 0 ms, DXGI_STATUS_OCCLUDED*197188, 43 timers, test DXGI_STATUS_OCCLUDED
+sequential.1.restored: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 39 timers, test S_OK
+sequential.1.off_the_screen: 47 presents in 713 ms, mean 15.1 ms, longest 31 ms, S_OK*47, 44 timers, test S_OK
+sequential.1.destroyed: 764983 presents in 700 ms, mean 0.0 ms, longest 0 ms, S_OK*764983, 0 timers, test S_OK
+sequential.1.end: exit 0
+flip_discard.0.CreateDXGIFactory1: S_OK
+flip_discard.0.device: WARP
+flip_discard.0.CreateSwapChainForHwnd: S_OK
+flip_discard.0.never_shown: 10683 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*10683, 40 timers, test S_OK
+flip_discard.0.shown: 10769 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*10769, 41 timers, test S_OK
+flip_discard.0.hidden: 11231 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*11231, 43 timers, test S_OK
+flip_discard.0.shown_again: 11112 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*11112, 39 timers, test S_OK
+flip_discard.0.covered: 11302 presents in 700 ms, mean 0.1 ms, longest 0 ms, S_OK*11302, 42 timers, test S_OK
+flip_discard.0.uncovered: 11245 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*11245, 44 timers, test S_OK
+flip_discard.0.iconic: 1
+flip_discard.0.minimized: 11185 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*11185, 42 timers, test S_OK
+flip_discard.0.restored: 11094 presents in 700 ms, mean 0.1 ms, longest 0 ms, S_OK*11094, 46 timers, test S_OK
+flip_discard.0.off_the_screen: 11186 presents in 700 ms, mean 0.1 ms, longest 1 ms, S_OK*11186, 38 timers, test S_OK
+flip_discard.0.destroyed: 487576 presents in 700 ms, mean 0.0 ms, longest 0 ms, S_OK*487576, 0 timers, test S_OK
+flip_discard.0.end: exit 0
+d3d12.1.CreateDXGIFactory1: S_OK
+d3d12.1.device: WARP
+d3d12.1.CreateCommandQueue: S_OK
+d3d12.1.CreateSwapChainForHwnd: S_OK
+d3d12.1.never_shown: 48 presents in 713 ms, mean 14.8 ms, longest 32 ms, S_OK*48, 37 timers, test S_OK
+d3d12.1.shown: 49 presents in 713 ms, mean 14.5 ms, longest 31 ms, S_OK*49, 39 timers, test S_OK
+d3d12.1.hidden: 48 presents in 713 ms, mean 14.8 ms, longest 16 ms, S_OK*48, 34 timers, test S_OK
+d3d12.1.shown_again: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 36 timers, test S_OK
+d3d12.1.covered: 49 presents in 712 ms, mean 14.5 ms, longest 32 ms, S_OK*49, 44 timers, test S_OK
+d3d12.1.uncovered: 48 presents in 713 ms, mean 14.8 ms, longest 16 ms, S_OK*48, 38 timers, test S_OK
+d3d12.1.iconic: 1
+d3d12.1.minimized: 48 presents in 713 ms, mean 14.8 ms, longest 16 ms, S_OK*48, 33 timers, test S_OK
+d3d12.1.restored: 49 presents in 712 ms, mean 14.5 ms, longest 31 ms, S_OK*49, 38 timers, test S_OK
+d3d12.1.off_the_screen: 48 presents in 712 ms, mean 14.8 ms, longest 31 ms, S_OK*48, 37 timers, test S_OK
+d3d12.1.destroyed: 610371 presents in 700 ms, mean 0.0 ms, longest 0 ms, S_OK*610371, 0 timers, test S_OK
+d3d12.1.end: exit 0

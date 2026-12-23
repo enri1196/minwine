@@ -1,0 +1,14 @@
+observe renderer zink Vulkan 1.4(llvmpipe (LLVM 23.1.7, 256 bits) (MESA_LLVMPIPE))
+observe W-resize first 320 x 240: right from frame 1 on
+observe W-resize 640 x 480: right from frame 1 on
+observe W-resize 200 x 150: right from frame 1 on
+observe W-resize 701 x 503: right from frame 1 on
+observe W-resize 160 x 520: right from frame 1 on
+observe W-resize 320 x 240: right from frame 1 on
+observe W-minimize 320 x 240: right from frame 1 on
+observe W-hidden 320 x 240: right from frame 1 on
+observe W-full 1024 x 768: right from frame 1 on
+observe W-mode 800 x 600: right from frame 1 on
+observe W-full back 400 x 300: right from frame 1 on
+observe W-swap: 54 of 54
+m10_gl_window: ok, 0 failure(s)

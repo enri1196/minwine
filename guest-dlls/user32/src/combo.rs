@@ -232,6 +232,16 @@ fn kind(style: u32) -> u32 {
     style & 3
 }
 
+/// Does a combo box of `style` keep strings?
+pub(crate) fn has_strings(style: u32) -> bool {
+    style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) == 0 || style & CBS_HASSTRINGS != 0
+}
+
+/// The messages whose lParam is a string to a combo box that has strings.
+pub(crate) fn takes_string(m: u32) -> bool {
+    matches!(m, CB_ADDSTRING | CB_DIR | CB_INSERTSTRING | CB_FINDSTRING | CB_SELECTSTRING | CB_FINDSTRINGEXACT)
+}
+
 fn notify(h: u64, code: u32) {
     let parent = crate::state::GetParent(h);
     if parent != 0 {

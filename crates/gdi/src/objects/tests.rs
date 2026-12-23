@@ -92,10 +92,13 @@ fn window_dcs_belong_to_their_thread_and_go_with_the_window() {
     assert_eq!(g.release_dc(d, TID + 1), Err(err::DC_NOT_FOUND));
     let mem = g.create_compatible_dc(0, TID).unwrap();
     assert_eq!(g.release_dc(mem, TID), Err(err::DC_NOT_FOUND));
+    assert!(g.live_dc(d).is_some() && g.live_dc(mem).is_some() && g.live_dc(0).is_none());
     assert_eq!(g.release_dc(d, TID), Ok(()));
+    assert!(g.live_dc(d).is_none(), "kept for the window's next GetDC");
     assert_eq!(g.release_dc(d, TID), Err(0));
     let kept = g.window_dc(0x4d57_0000_0001_0001, None, false, TID).unwrap();
     g.window_destroyed(0x4d57_0000_0001_0001);
+    assert!(g.live_dc(kept).is_none());
     let m = VecMemory::new();
     let black = g.stock(4);
     assert_eq!(g.fill_rect(kept, &m, &NoFrames, Rect::new(0, 0, 4, 4), black), Err(err::INVALID_HANDLE));

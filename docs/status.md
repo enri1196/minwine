@@ -2039,12 +2039,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   programs needed `--system32`, and an old prefix kept its old DLLs. A small
   program starts in 1.7 ms instead of 4.0 ms.
 - The functions Mesa's OpenGL DLLs need from the other DLLs (M10, D1085):
-  SetWindowsHookExA, whose hook procedures see window names, WM_SETTEXT,
-  WM_GETTEXT and characters in the ANSI code page; HeapWalk, over every
-  region, block and uncommitted range of a heap; GetGlyphOutlineA; and
-  DescribePixelFormat and GetPixelFormat, which ask `opengl32.dll` as
-  ChoosePixelFormat does (D905). Also ChangeDisplaySettingsA and
-  ChangeDisplaySettingsExA, which old full-screen games use.
+  SetWindowsHookExA, whose hook procedures see window names, WM_SETTEXT, the
+  strings of control messages and characters in the ANSI code page; HeapWalk,
+  over every region, block and uncommitted range of a heap; GetGlyphOutlineA.
+  All three follow a native run (D1093). Also DescribePixelFormat and
+  GetPixelFormat, which ask `opengl32.dll` as ChoosePixelFormat does (D905).
+  Also ChangeDisplaySettingsA and ChangeDisplaySettingsExA, which old
+  full-screen games use.
 - OpenGL (M10, D1087): `System32` has Mesa 26.3.2's `opengl32.dll` and
   `libgallium_wgl.dll`, unmodified, staged by `cargo xtask mesa-stage`. OpenGL
   is drawn by Mesa's Zink on the host's Vulkan driver, with nothing to set. On
@@ -2061,19 +2062,28 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation
-  of 0.06, where it was 30 ms and nothing by turns. A window that is not shown
-  goes on at 20 frames a second. At interval 0 nothing waits, and frames may
-  tear where the compositor allows it. Intervals of 2 and up, and programs that
-  call `opengl32.dll`'s `wglSwapBuffers` themselves, keep Mesa's uneven wait.
+  of 0.06, where it was 30 ms and nothing by turns. At interval 0 nothing
+  waits, and frames may tear where the compositor allows it. Intervals of 2 and
+  up, and programs that call `opengl32.dll`'s `wglSwapBuffers` themselves, keep
+  Mesa's uneven wait.
   Cases `m10_gl_swap_interval` and `m10_gl_swap_bracket`.
-- Direct3D 11 and 12 at `Present(1)`, and a program's own Vulkan with FIFO, go on
-  while the window is hidden, covered or on another workspace, at 20 frames a
-  second, on compositors without `wp_fifo_v1` (M10, D1090). They froze, message
-  loop and all. A visible window keeps the driver's own FIFO with the same frame
-  times. When a visible window is covered, one frame takes half a second. A
-  present to a destroyed window signals its fence, so that Direct3D 11 no longer
-  hangs when it releases its swap chain. Cases `m10_d3d11_present_hidden`,
-  `m10_d3d12_present_hidden` and `m10_vulkan_fifo_hidden`.
+- Direct3D 11 and 12 at `Present(1)`, and a program's own Vulkan with FIFO, go
+  on while the window is hidden, covered or on another workspace, on compositors
+  without `wp_fifo_v1` (M10, D1090). They froze, message loop and all. A visible
+  window keeps the driver's own FIFO with the same frame times. When a visible
+  window is covered, one frame takes half a second. A present to a destroyed
+  window signals its fence, so that Direct3D 11 no longer hangs when it releases
+  its swap chain. Cases `m10_d3d11_present_hidden`, `m10_d3d12_present_hidden`
+  and `m10_vulkan_fifo_hidden`.
+- Windows that are not drawn go at the pace of their display, as Windows' flip
+  model does, for Direct3D, Vulkan with FIFO and OpenGL at interval 1 (M10, D1091);
+  60 Hz when the rate is not known. Just after a show, frames are no faster than
+  that either, where up to 300 went in 1.5 seconds. Case `m10_gl_swap_interval` and
+  the three above.
+- gdi32's pixel-format functions and SwapBuffers answer as Windows does for a DC
+  that is none, a bad index and a second SetPixelFormat: the same format again is
+  TRUE, another is ERROR_INVALID_PIXEL_FORMAT (M10, D1092). Case
+  `m10_gl_pixel_formats`.
 - Hiding or showing a window while its frames are presented no longer ends the
   display connection, for OpenGL, Direct3D and Vulkan (M10, D1089): a present and
   a hide or show of the same window take turns.

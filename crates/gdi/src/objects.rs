@@ -655,7 +655,8 @@ impl Gdi {
         self.add(Object::Dc(Box::new(dc)))
     }
 
-    fn live_dc(&self, h: Handle) -> Option<&Dc> {
+    /// The DC, unless it was released.
+    pub fn live_dc(&self, h: Handle) -> Option<&Dc> {
         self.dc(h).filter(|d| !matches!(&d.kind, DcKind::Window(w) if w.cached))
     }
 

@@ -22,10 +22,14 @@
 // Windows are message-only ones (D543): no display is needed. Without an
 // argument it prints what Learn documents and Wine 11.23 answers alike (case
 // m10_gl_exports, a golden). With `selfcheck` it checks the rest itself
-// (case m10_gl_exports_selfcheck): what D1085 infers (Wine 11.23 converts only
-// a creation's names, and shows other text as it was sent),
-// how the entries of a walk tile each region, moveable blocks, and what
-// depends on minwine. No native run yet.
+// (case m10_gl_exports_selfcheck): the text of D1085 and D1093 (Wine 11.23
+// converts only a creation's names, and shows other text as it was sent),
+// what the entries of a walk say of each region, moveable blocks, and what
+// depends on minwine. Native run 51442191743 corrected the text of
+// WM_GETTEXT, the WH_GETMESSAGE chain, the walk's regions and moveable
+// blocks; what comes after its first access violation (HeapWalk(NULL), not
+// called any more) no native run has shown yet. The golden mode's global hook
+// was not called in that run, against Learn; why is not known.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -85,11 +89,18 @@ static void expect(const char *what, const char *want) {
 
 static HWND target; // only this window's messages are recorded
 
-static void message_text(int ansi, HWND hwnd, UINT m, WPARAM wp, LPARAM lp, int after, LRESULT r) {
+static void message_text(int ansi, HWND hwnd, UINT m, WPARAM wp, LPARAM lp, int after) {
     const char *t = ansi ? "A" : "W";
     if (hwnd != target)
         return;
-    if (m == WM_SETTEXT || (m == WM_GETTEXT && after && r)) {
+    if (m == WM_GETTEXT && after) {
+        // In the window's character set, whatever the hook's.
+        if (IsWindowUnicode(hwnd))
+            add_w(t, (const WCHAR *)lp);
+        else
+            add_a(t, (const char *)lp);
+        add_n("size", wp);
+    } else if (m == WM_SETTEXT || (lp && (m == LB_ADDSTRING || m == EM_REPLACESEL))) {
         if (ansi)
             add_a(t, (const char *)lp);
         else
@@ -102,25 +113,32 @@ static void message_text(int ansi, HWND hwnd, UINT m, WPARAM wp, LPARAM lp, int 
 static LRESULT CALLBACK call_a(int code, WPARAM wp, LPARAM lp) {
     CWPSTRUCT *c = (CWPSTRUCT *)lp;
     if (code == HC_ACTION)
-        message_text(1, c->hwnd, c->message, c->wParam, c->lParam, 0, 0);
+        message_text(1, c->hwnd, c->message, c->wParam, c->lParam, 0);
     return CallNextHookEx(0, code, wp, lp);
 }
 
 static LRESULT CALLBACK call_w(int code, WPARAM wp, LPARAM lp) {
     CWPSTRUCT *c = (CWPSTRUCT *)lp;
     if (code == HC_ACTION)
-        message_text(0, c->hwnd, c->message, c->wParam, c->lParam, 0, 0);
+        message_text(0, c->hwnd, c->message, c->wParam, c->lParam, 0);
     return CallNextHookEx(0, code, wp, lp);
 }
 
 static LRESULT CALLBACK ret_a(int code, WPARAM wp, LPARAM lp) {
     CWPRETSTRUCT *c = (CWPRETSTRUCT *)lp;
     if (code == HC_ACTION)
-        message_text(1, c->hwnd, c->message, c->wParam, c->lParam, 1, c->lResult);
+        message_text(1, c->hwnd, c->message, c->wParam, c->lParam, 1);
     return CallNextHookEx(0, code, wp, lp);
 }
 
-static int veto, resize;
+static LRESULT CALLBACK ret_w(int code, WPARAM wp, LPARAM lp) {
+    CWPRETSTRUCT *c = (CWPRETSTRUCT *)lp;
+    if (code == HC_ACTION)
+        message_text(0, c->hwnd, c->message, c->wParam, c->lParam, 1);
+    return CallNextHookEx(0, code, wp, lp);
+}
+
+static int veto, resize, restyle;
 
 static LRESULT CALLBACK cbt_a(int code, WPARAM wp, LPARAM lp) {
     if (code == HCBT_CREATEWND) {
@@ -131,6 +149,10 @@ static LRESULT CALLBACK cbt_a(int code, WPARAM wp, LPARAM lp) {
         if (resize) {
             cs->x = 11, cs->y = 12;
             cs->cx = 77, cs->cy = 55;
+        }
+        if (restyle) {
+            cs->style |= WS_BORDER, cs->dwExStyle |= WS_EX_TOOLWINDOW;
+            cs->lpCreateParams = &restyle, cs->lpszName = "other";
         }
         if (veto)
             return 1;
@@ -143,8 +165,25 @@ static LRESULT CALLBACK cbt_w(int code, WPARAM wp, LPARAM lp) {
         CREATESTRUCTW *cs = ((CBT_CREATEWNDW *)lp)->lpcs;
         add_w("name", cs->lpszName);
         add_n("cx", (unsigned)cs->cx);
+        if (restyle) {
+            cs->style |= WS_BORDER, cs->dwExStyle |= WS_EX_TOOLWINDOW;
+            cs->lpCreateParams = &restyle, cs->lpszName = L"other";
+        }
     }
     return CallNextHookEx(0, code, wp, lp);
+}
+
+// What WM_CREATE shows of a window whose hook changed its CREATESTRUCT.
+static int as_asked, created_cx;
+
+static LRESULT CALLBACK created_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NCCREATE || m == WM_CREATE) {
+        const CREATESTRUCTW *c = (const CREATESTRUCTW *)l;
+        as_asked += c->style == (LONG)WS_POPUP && c->dwExStyle == 0 && c->lpCreateParams == &as_asked &&
+                    wcscmp(c->lpszName, L"asked") == 0;
+        created_cx = c->cx;
+    }
+    return DefWindowProcW(h, m, w, l);
 }
 
 static WPARAM change_char;
@@ -171,6 +210,8 @@ static LRESULT CALLBACK get_w(int code, WPARAM wp, LPARAM lp) {
 static LRESULT CALLBACK nop(int code, WPARAM wp, LPARAM lp) { return CallNextHookEx(0, code, wp, lp); }
 
 static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+
+static LRESULT CALLBACK ansi_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcA(h, m, w, l); }
 
 static HWND window(const WCHAR *name) {
     return CreateWindowExW(0, L"GlExports", name, WS_POPUP, 1, 2, 30, 40, HWND_MESSAGE, 0, self, 0);
@@ -317,14 +358,54 @@ static void hook_text_check(void) {
     clear();
     WCHAR b[8] = {0};
     LRESULT n = SendMessageW(target, WM_GETTEXT, 8, (LPARAM)b);
-    expect("an A return hook, WM_GETTEXT's answer", " A=a:72:e9:80");
+    // As the window's procedure gave it, in Unicode, the size in bytes.
+    expect("an A return hook, WM_GETTEXT's answer", " A=w:72:e9:20ac size=10");
     check("the caller's buffer stays", n == 3 && wcscmp(b, L"r\u00e9\u20ac") == 0);
     clear();
     char s[8] = {0};
     n = SendMessageA(target, WM_GETTEXT, 8, (LPARAM)s);
-    expect("an A return hook, an A caller", " A=a:72:e9:80");
+    expect("an A return hook, an A caller", " A=w:72:e9:20ac size=8");
     check("the A caller's buffer", n == 3 && strcmp(s, "r\xe9\x80") == 0);
+
+    // An ANSI window's text is ANSI for a W hook too.
+    HWND unicode = target;
+    target = CreateWindowExA(0, "GlExportsA", "r\xe9\x80", WS_POPUP, 1, 2, 30, 40, HWND_MESSAGE, 0, self, 0);
+    w = SetWindowsHookExW(WH_CALLWNDPROCRET, ret_w, NULL, tid);
+    clear();
+    n = SendMessageW(target, WM_GETTEXT, 8, (LPARAM)b);
+    expect("return hooks of an ANSI window", " W=a:72:e9:80 size=8 A=a:72:e9:80 size=10");
+    check("its W caller's buffer", n == 3 && wcscmp(b, L"r\u00e9\u20ac") == 0);
+    DestroyWindow(target);
+    UnhookWindowsHookEx(w);
     UnhookWindowsHookEx(a);
+
+    // The strings of a control's messages.
+    a = SetWindowsHookExA(WH_CALLWNDPROC, call_a, NULL, tid);
+    target = CreateWindowExW(0, L"LISTBOX", L"", WS_POPUP, 1, 2, 30, 40, 0, 0, self, 0);
+    clear();
+    SendMessageW(target, LB_ADDSTRING, 0, (LPARAM)L"\u00e9\u20ac");
+    expect("an A hook, LB_ADDSTRING", " A=a:e9:80");
+    check("the item", SendMessageW(target, LB_GETTEXT, 0, (LPARAM)b) == 2 && wcscmp(b, L"\u00e9\u20ac") == 0);
+    DestroyWindow(target);
+    target = CreateWindowExW(0, L"EDIT", L"", WS_POPUP, 1, 2, 30, 40, 0, 0, self, 0);
+    clear();
+    SendMessageW(target, EM_REPLACESEL, 0, (LPARAM)L"\u00e9\u20ac");
+    expect("an A hook, EM_REPLACESEL", " A=a:e9:80");
+    UnhookWindowsHookEx(a);
+    w = SetWindowsHookExW(WH_CALLWNDPROC, call_w, NULL, tid);
+    clear();
+    SendMessageA(target, EM_REPLACESEL, 0, (LPARAM) "\xe9\x80");
+    expect("a W hook, EM_REPLACESEL", " W=w:e9:20ac");
+    UnhookWindowsHookEx(w);
+    DestroyWindow(target);
+    // A list that keeps no strings has the program's own values there.
+    a = SetWindowsHookExA(WH_CALLWNDPROC, call_a, NULL, tid);
+    HWND data = CreateWindowExW(0, L"LISTBOX", L"", WS_POPUP | LBS_OWNERDRAWFIXED, 1, 2, 30, 40, 0, 0, self, 0);
+    SendMessageW(data, LB_ADDSTRING, 0, 0x7ffe00001234);
+    check("an item that is no string", SendMessageW(data, LB_GETITEMDATA, 0, 0) == 0x7ffe00001234);
+    DestroyWindow(data);
+    UnhookWindowsHookEx(a);
+    target = unicode;
 
     // The CBT chain: the A hook's size reaches the W hook and the window
     // (Learn, CBTProc: "By changing these values, a CBTProc hook function
@@ -342,6 +423,15 @@ static void hook_text_check(void) {
     GetWindowRect(t, &r);
     check("the A hook's size is the window's", r.right - r.left == 77 && r.bottom - r.top == 55);
     DestroyWindow(t);
+    // Nothing else that a hook of either set writes there counts.
+    restyle = resize = 1;
+    t = CreateWindowExW(0, L"GlCreated", L"asked", WS_POPUP, 1, 2, 30, 40, 0, 0, self, &as_asked);
+    restyle = resize = 0;
+    check("WM_NCCREATE and WM_CREATE show what the program asked for", as_asked == 2 && created_cx == 77);
+    GetWindowTextW(t, b, 8);
+    check("and the window has it", wcscmp(b, L"asked") == 0 && !(GetWindowLongW(t, GWL_STYLE) & WS_BORDER) &&
+                                       !(GetWindowLongW(t, GWL_EXSTYLE) & WS_EX_TOOLWINDOW));
+    DestroyWindow(t);
     UnhookWindowsHookEx(a);
     UnhookWindowsHookEx(w);
 
@@ -351,8 +441,9 @@ static void hook_text_check(void) {
     clear();
     PostMessageW(target, WM_CHAR, 0x20ac, 0);
     MSG m = next_message(0);
-    // (An A hook's own text; Wine 11.23 shows it the Unicode character.)
-    expect("WH_GETMESSAGE, A then W", " A=80 W=20ac");
+    // The W hook sees the MSG as the A hook had it. (Wine 11.23 shows the A
+    // hook the Unicode character.)
+    expect("WH_GETMESSAGE, A then W", " A=80 W=80");
     check("the message stays Unicode", m.wParam == 0x20ac);
     PostMessageW(target, WM_CHAR, 0x3042, 0);
     m = next_message(0);
@@ -446,7 +537,7 @@ static void heap_walk(void) {
     HeapDestroy(heap);
 }
 
-// How the entries of each region tile it, and every block of a heap of many.
+// What the entries say of each region, and every block of a heap of many.
 static void heap_walk_check(void) {
     enum { N = 3000 };
     static BYTE *p[N];
@@ -461,52 +552,55 @@ static void heap_walk_check(void) {
     int live = 0;
     for (int i = 0; i < N; i++)
         live += p[i] != NULL;
-    PROCESS_HEAP_ENTRY e, region = {0};
-    int regions = 0, tiled = 1, busy = 0, sized = 1, ranges = 0, ranges_ok = 1;
-    int partly = 0; // regions with memory left to commit
+    PROCESS_HEAP_ENTRY e;
+    int regions = 0, region_ok = 1, ascending = 1, busy = 0, sized = 1, ranges = 0, ranges_ok = 1, fields = 1;
     BYTE *next = NULL, *end = NULL;
+    DWORD uncommitted = 0;
     e.lpData = NULL;
+    memset(&e.Block, 0xcc, sizeof e.Block);
     while (HeapWalk(heap, &e)) {
         BYTE *at = e.lpData;
         if (e.wFlags & PROCESS_HEAP_REGION) {
-            tiled &= next == end;
-            tiled &= e.iRegionIndex == regions++;
-            region = e;
-            next = e.Region.lpFirstBlock;
+            // cbData is the part before the first block.
+            regions++;
+            next = at + e.cbData;
             end = e.Region.lpLastBlock;
-            ranges_ok &= e.Region.dwCommittedSize + e.Region.dwUnCommittedSize == e.cbData;
-            partly += e.Region.dwUnCommittedSize != 0;
+            uncommitted = e.Region.dwUnCommittedSize;
+            region_ok &= e.wFlags == PROCESS_HEAP_REGION && e.cbOverhead == 0 && e.iRegionIndex == 0 &&
+                         (BYTE *)e.Region.lpFirstBlock >= next && (BYTE *)e.Region.lpFirstBlock < end &&
+                         at + e.Region.dwCommittedSize + e.Region.dwUnCommittedSize >= end;
         } else if (e.wFlags & PROCESS_HEAP_UNCOMMITTED_RANGE) {
             MEMORY_BASIC_INFORMATION m;
             VirtualQuery(at, &m, sizeof m);
-            ranges_ok &= m.State == MEM_RESERVE && e.cbData == region.Region.dwUnCommittedSize;
-            VirtualQuery(at - 1, &m, sizeof m);
-            ranges_ok &= m.State == MEM_COMMIT;
+            ranges_ok &= m.State == MEM_RESERVE && e.cbData <= uncommitted && e.cbOverhead == 0 &&
+                         e.iRegionIndex == 0 && e.Region.dwCommittedSize == 0 && !e.Region.lpLastBlock;
             ranges++;
-            tiled &= at == next;
+            ascending &= at >= next;
             next = at + e.cbData;
         } else {
-            tiled &= at == next + 16 && e.iRegionIndex == region.iRegionIndex;
-            next = at + e.cbData + e.cbOverhead - 16;
-            // An overhead past a byte cannot be added up: the next entry's
-            // own address goes on.
-            if (e.cbOverhead == 255) {
-                PROCESS_HEAP_ENTRY n = e;
-                HeapWalk(heap, &n);
-                next = (BYTE *)n.lpData - (n.wFlags & PROCESS_HEAP_UNCOMMITTED_RANGE ? 0 : 16);
-            }
-            if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) {
+            ascending &= at >= next && at + e.cbData <= end;
+            next = at + e.cbData;
+            // Only a busy block's reserved words are written, never hMem.
+            const DWORD *words = (const DWORD *)&e.Block;
+            int is_busy = e.wFlags == PROCESS_HEAP_ENTRY_BUSY;
+            fields &= words[0] == 0xcccccccc && words[1] == 0xcccccccc && words[5] == 0xcccccccc;
+            for (int i = 2; i < 5; i++)
+                fields &= words[i] == (is_busy ? 0 : 0xcccccccc);
+            if (is_busy) {
                 busy++;
                 sized &= HeapSize(heap, 0, at) == e.cbData;
             }
         }
+        memset(&e.Block, 0xcc, sizeof e.Block);
     }
     check("the walk ends", GetLastError() == ERROR_NO_MORE_ITEMS);
     check("more than one region", regions > 1);
-    check("the entries tile the regions", tiled && next == end);
+    check("what a region says", region_ok);
+    check("the blocks go up through their region", ascending);
+    check("the fields a block has", fields);
     check("the busy blocks are the live ones", busy == live);
     check("their sizes are HeapSize's", sized);
-    check("the uncommitted ranges", ranges_ok && ranges == partly && ranges > 0);
+    check("the uncommitted ranges", ranges_ok && ranges > 0);
     int found = 1;
     for (int i = 0; i < N; i += 101)
         found &= !p[i] || (find(heap, p[i], &e) && (e.wFlags & PROCESS_HEAP_ENTRY_BUSY));
@@ -518,13 +612,8 @@ static void heap_walk_check(void) {
         last = e;
     while (HeapWalk(heap, &e));
     check("the end leaves the entry", memcmp(&last, &e, sizeof e) == 0);
-    e.lpData = (BYTE *)p[2] + 1;
-    e.wFlags = PROCESS_HEAP_ENTRY_BUSY;
-    SetLastError(0);
-    check("no entry of the heap", !HeapWalk(heap, &e) && GetLastError() == ERROR_INVALID_PARAMETER);
-    e.lpData = NULL;
-    SetLastError(0);
-    check("no heap", !HeapWalk(NULL, &e) && GetLastError() == ERROR_INVALID_HANDLE);
+    // (An lpData that is no entry, and a handle that is no heap, are access
+    // violations on Windows: not asked.)
     // A heap of one size, full.
     HANDLE fixed = HeapCreate(0, 0, 0x10000);
     int n = 0, seen_busy = 0;
@@ -537,22 +626,21 @@ static void heap_walk_check(void) {
     HeapDestroy(fixed);
     HeapDestroy(heap);
 
-    // The process heap: LocalAlloc's moveable memory with its handle, and
-    // blocks this thread's cache hands out and takes back (D393).
+    // The process heap: LocalAlloc's moveable memory is a busy block like any
+    // other, and blocks this thread's cache hands out and takes back (D393).
     HLOCAL h = LocalAlloc(LMEM_MOVEABLE, 40);
     void *data = LocalLock(h);
     int moveable = find(GetProcessHeap(), data, &e);
-    check("a moveable block", moveable && e.wFlags == (PROCESS_HEAP_ENTRY_BUSY | PROCESS_HEAP_ENTRY_MOVEABLE) &&
-                                  e.Block.hMem == h && e.cbData == 40);
+    check("a moveable block", moveable && e.wFlags == PROCESS_HEAP_ENTRY_BUSY && e.cbData == 40);
     PROCESS_HEAP_ENTRY after = e;
-    check("the walk goes on from it", HeapWalk(GetProcessHeap(), &after) && after.lpData > e.lpData);
+    check("the walk goes on from it", HeapWalk(GetProcessHeap(), &after) && after.lpData != e.lpData);
     LocalUnlock(h);
     LocalFree(h);
     void *small = HeapAlloc(GetProcessHeap(), 0, 40);
     check("a cached block handed out", find(GetProcessHeap(), small, &e) && e.wFlags == PROCESS_HEAP_ENTRY_BUSY &&
                                            e.cbData == 40);
     HeapFree(GetProcessHeap(), 0, small);
-    check("and taken back", find(GetProcessHeap(), small, &e) && e.wFlags == 0);
+    check("and taken back", !find(GetProcessHeap(), small, &e) || e.wFlags == 0);
 }
 
 // ------------------------------------------------------------ ChangeDisplaySettingsA
@@ -643,6 +731,15 @@ int main(int argc, char **argv) {
     wc.hInstance = self;
     wc.lpszClassName = L"GlExports";
     RegisterClassW(&wc);
+    wc.lpfnWndProc = created_proc;
+    wc.lpszClassName = L"GlCreated";
+    RegisterClassW(&wc);
+    WNDCLASSA wa;
+    memset(&wa, 0, sizeof wa);
+    wa.lpfnWndProc = ansi_proc;
+    wa.hInstance = self;
+    wa.lpszClassName = "GlExportsA";
+    RegisterClassA(&wa);
     if (argc > 1 && strcmp(argv[1], "selfcheck") == 0) {
         hook_text_check();
         heap_walk_check();

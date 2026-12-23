@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1092
 - **Superseded by:** —
 
 **Decision.** `System32` has the `opengl32.dll` and `libgallium_wgl.dll` of

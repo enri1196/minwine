@@ -1,0 +1,800 @@
+system.formats.opengl32: not loaded
+system.formats.get.first: 0 error=-
+system.formats.opengl32: not loaded
+system.formats.count: 36
+system.formats.format.1: flags=807c type=0 color=32 alpha=0 depth=32 stencil=8 accum=64 aux=0
+system.formats.format.2: flags=807c type=0 color=32 alpha=0 depth=16 stencil=8 accum=64 aux=0
+system.formats.format.3: flags=8465 type=0 color=32 alpha=0 depth=32 stencil=8 accum=64 aux=0
+system.formats.format.4: flags=8465 type=0 color=32 alpha=0 depth=16 stencil=8 accum=64 aux=0
+system.formats.format.5: flags=807c type=0 color=32 alpha=8 depth=32 stencil=8 accum=64 aux=0
+system.formats.format.6: flags=807c type=0 color=32 alpha=8 depth=16 stencil=8 accum=64 aux=0
+system.formats.format.7: flags=8465 type=0 color=32 alpha=8 depth=32 stencil=8 accum=64 aux=0
+system.formats.format.8: flags=8465 type=0 color=32 alpha=8 depth=16 stencil=8 accum=64 aux=0
+system.formats.format.9: flags=807c type=1 color=32 alpha=0 depth=32 stencil=8 accum=0 aux=0
+system.formats.format.10: flags=807c type=1 color=32 alpha=0 depth=16 stencil=8 accum=0 aux=0
+system.formats.format.11: flags=8465 type=1 color=32 alpha=0 depth=32 stencil=8 accum=0 aux=0
+system.formats.format.12: flags=8465 type=1 color=32 alpha=0 depth=16 stencil=8 accum=0 aux=0
+system.formats.format.13: flags=78 type=0 color=24 alpha=0 depth=32 stencil=8 accum=64 aux=0
+system.formats.format.14: flags=78 type=0 color=24 alpha=0 depth=16 stencil=8 accum=64 aux=0
+system.formats.format.15: flags=78 type=0 color=24 alpha=8 depth=32 stencil=8 accum=64 aux=0
+system.formats.format.16: flags=78 type=0 color=24 alpha=8 depth=16 stencil=8 accum=64 aux=0
+system.formats.format.17: flags=78 type=1 color=24 alpha=0 depth=32 stencil=8 accum=0 aux=0
+system.formats.format.18: flags=78 type=1 color=24 alpha=0 depth=16 stencil=8 accum=0 aux=0
+system.formats.format.19: flags=78 type=0 color=16 alpha=0 depth=32 stencil=8 accum=32 aux=0
+system.formats.format.20: flags=78 type=0 color=16 alpha=0 depth=16 stencil=8 accum=32 aux=0
+system.formats.format.21: flags=78 type=0 color=16 alpha=8 depth=32 stencil=8 accum=32 aux=0
+system.formats.format.22: flags=78 type=0 color=16 alpha=8 depth=16 stencil=8 accum=32 aux=0
+system.formats.format.23: flags=78 type=1 color=16 alpha=0 depth=32 stencil=8 accum=0 aux=0
+system.formats.format.24: flags=78 type=1 color=16 alpha=0 depth=16 stencil=8 accum=0 aux=0
+system.formats.format.25: flags=78 type=0 color=8 alpha=0 depth=32 stencil=8 accum=32 aux=0
+system.formats.format.26: flags=78 type=0 color=8 alpha=0 depth=16 stencil=8 accum=32 aux=0
+system.formats.format.27: flags=78 type=0 color=8 alpha=8 depth=32 stencil=8 accum=32 aux=0
+system.formats.format.28: flags=78 type=0 color=8 alpha=8 depth=16 stencil=8 accum=32 aux=0
+system.formats.format.29: flags=78 type=1 color=8 alpha=0 depth=32 stencil=8 accum=0 aux=0
+system.formats.format.30: flags=78 type=1 color=8 alpha=0 depth=16 stencil=8 accum=0 aux=0
+system.formats.format.31: flags=78 type=0 color=4 alpha=0 depth=32 stencil=8 accum=16 aux=0
+system.formats.format.32: flags=78 type=0 color=4 alpha=0 depth=16 stencil=8 accum=16 aux=0
+system.formats.format.33: flags=78 type=0 color=4 alpha=8 depth=32 stencil=8 accum=16 aux=0
+system.formats.format.34: flags=78 type=0 color=4 alpha=8 depth=16 stencil=8 accum=16 aux=0
+system.formats.format.35: flags=78 type=1 color=4 alpha=0 depth=32 stencil=8 accum=0 aux=0
+system.formats.format.36: flags=78 type=1 color=4 alpha=0 depth=16 stencil=8 accum=0 aux=0
+system.formats.describe.count_only: 36 error=87
+system.formats.describe.zero: 0 error=87
+system.formats.describe.minus_one: 0 error=87
+system.formats.describe.past_the_end: 0 error=87
+system.formats.describe.null: 36 error=87
+system.formats.describe.eight_bytes: 0 error=87
+system.formats.describe.eight_bytes.size: 52428
+system.formats.choose.usual: 3 error=87
+system.formats.choose.single_buffer: 1 error=87
+system.formats.choose.16_bits: 4 error=87
+system.formats.choose.color_index: 11 error=87
+system.formats.choose.bitmap: 1 error=87
+system.formats.choose.stereo: 3 error=87
+system.formats.choose.no_flags: 1 error=87
+system.formats.choose.all_zero: 2 error=87
+system.formats.choose.version_9: 3 error=87
+system.formats.choose.null: exception STATUS_ACCESS_VIOLATION
+system.formats.get.after_choose: 0 error=-
+system.formats.set.zero: 0 error=87
+system.formats.set.minus_one: 0 error=87
+system.formats.set.past_the_end: 0 error=87
+system.formats.get.after_bad_sets: 0 error=2000
+system.formats.set.first: 1 error=-
+system.formats.get.is_the_format: 1
+system.formats.set.same: 1 error=-
+system.formats.set.same.null_descriptor: 1 error=-
+system.formats.set.same.past_the_end: 0 error=87
+system.formats.other_format: 1
+system.formats.set.other: 0 error=2000
+system.formats.get.after_other: the first
+system.formats.set.other_again: 0 error=2000
+system.formats.second_dc: another
+system.formats.second_dc.get_is_the_same: 1
+system.formats.second_dc.set_same: 1 error=-
+system.formats.context: 1
+system.formats.set.same.with_context: 1 error=-
+system.formats.make: 1 error=-
+system.formats.set.same.current: 1 error=-
+system.formats.set.other.current: 0 error=2000
+system.formats.get.after_current: the first
+system.formats.swap: 1 error=-
+system.formats.set.same.context_gone: 1 error=-
+system.formats.wgl.set.first: 1 error=-
+system.formats.wgl.set.same: 1 error=-
+system.formats.wgl.set.other: 0 error=2000
+system.formats.wgl.get: the first
+system.formats.set.first.zero_descriptor: 1 error=-
+system.formats.set.first.null_descriptor: 1 error=-
+system.formats.set.first.null_descriptor.get: 1
+system.formats.end: exit 0
+system.driver.load: 1 error=-
+system.driver.string.no_context: 0 error=-
+system.driver.proc.no_context: 0 error=6
+system.driver.choose: 3 error=87
+system.driver.opengl32: the system's
+system.driver.describe: 36 error=-
+system.driver.flags: 8465 generic=1 generic_accelerated=0
+system.driver.set: 1 error=-
+system.driver.create: 1 error=-
+system.driver.make: 1 error=-
+system.driver.vendor: Microsoft Corporation
+system.driver.renderer: GDI Generic
+system.driver.version: 1.1.0
+system.driver.extensions: 52 characters
+system.driver.extensions.all: GL_WIN_swap_hint GL_EXT_bgra GL_EXT_paletted_texture
+system.driver.proc.wglGetExtensionsStringARB: 0
+system.driver.proc.wglCreateContextAttribsARB: 0
+system.driver.proc.wglSwapIntervalEXT: 0
+system.driver.proc.glGenBuffers: 0
+system.driver.proc.glClear: 0
+system.driver.proc.glNoSuchFunction: 0
+system.driver.proc.none: 0 error=127
+system.driver.pixel: 1
+system.driver.swap: 1 error=-
+system.driver.GetPixel after the swap: c08040
+system.driver.glGetError: 0
+system.driver.end: exit 0
+system.dc.null.get: 0 error=-
+system.dc.null.describe_count: 0 error=6
+system.dc.null.describe: 0 error=6
+system.dc.null.choose: 0 error=6
+system.dc.null.swap: 0 error=6
+system.dc.null.create: 0 error=6
+system.dc.null.make_none: 0 error=6
+system.dc.null.set: 0 error=6
+system.dc.null.get_after: 0 error=2000
+system.dc.null.swap_after: 0 error=6
+system.dc.null.create_after: 0 error=6
+system.dc.null.make_after: 0 error=6
+system.dc.null.end: exit 0
+system.dc.bad.get: 0 error=-
+system.dc.bad.describe_count: 0 error=6
+system.dc.bad.describe: 0 error=6
+system.dc.bad.choose: 0 error=6
+system.dc.bad.swap: 0 error=6
+system.dc.bad.create: 0 error=6
+system.dc.bad.make_none: 0 error=6
+system.dc.bad.set: 0 error=6
+system.dc.bad.get_after: 0 error=2000
+system.dc.bad.swap_after: 0 error=6
+system.dc.bad.create_after: 0 error=6
+system.dc.bad.make_after: 0 error=6
+system.dc.bad.end: exit 0
+system.dc.memory.get: 0 error=-
+system.dc.memory.describe_count: 36 error=87
+system.dc.memory.describe: 36 error=-
+system.dc.memory.choose: 3 error=-
+system.dc.memory.swap: 1 error=-
+system.dc.memory.create: 0 error=2000
+system.dc.memory.make_none: 0 error=-
+system.dc.memory.set: 0 error=-
+system.dc.memory.get_after: 0 error=2000
+system.dc.memory.swap_after: 1 error=-
+system.dc.memory.create_after: 0 error=2000
+system.dc.memory.make_after: 0 error=2000
+system.dc.memory.end: exit 0
+system.dc.memory_deleted.get: 0 error=-
+system.dc.memory_deleted.describe_count: 36 error=87
+system.dc.memory_deleted.describe: 0 error=6
+system.dc.memory_deleted.choose: 0 error=6
+system.dc.memory_deleted.swap: 0 error=6
+system.dc.memory_deleted.create: 0 error=6
+system.dc.memory_deleted.make_none: 0 error=6
+system.dc.memory_deleted.set: 0 error=6
+system.dc.memory_deleted.get_after: 0 error=2000
+system.dc.memory_deleted.swap_after: 0 error=6
+system.dc.memory_deleted.create_after: 0 error=6
+system.dc.memory_deleted.make_after: 0 error=6
+system.dc.memory_deleted.end: exit 0
+system.dc.dib.get: 0 error=-
+system.dc.dib.describe_count: 36 error=87
+system.dc.dib.describe: 36 error=-
+system.dc.dib.choose: 3 error=-
+system.dc.dib.swap: 1 error=-
+system.dc.dib.create: 0 error=2000
+system.dc.dib.make_none: 0 error=-
+system.dc.dib.set: 0 error=-
+system.dc.dib.get_after: 0 error=2000
+system.dc.dib.swap_after: 1 error=-
+system.dc.dib.create_after: 0 error=2000
+system.dc.dib.make_after: 0 error=2000
+system.dc.dib.end: exit 0
+system.dc.dib_bitmap_format.choose: 1 error=87
+system.dc.dib_bitmap_format.set: 1 error=-
+system.dc.dib_bitmap_format.create: 1 error=-
+system.dc.dib_bitmap_format.make: 1 error=-
+system.dc.dib_bitmap_format.bits: 4080c0
+system.dc.dib_bitmap_format.end: exit 0
+system.dc.screen.get: 0 error=-
+system.dc.screen.describe_count: 36 error=87
+system.dc.screen.describe: 36 error=-
+system.dc.screen.choose: 3 error=-
+system.dc.screen.swap: 0 error=6
+system.dc.screen.create: 0 error=2000
+system.dc.screen.make_none: 0 error=-
+system.dc.screen.set: 1 error=-
+system.dc.screen.get_after: 1 error=-
+system.dc.screen.swap_after: 0 error=-
+system.dc.screen.create_after: 1 error=-
+system.dc.screen.make_after: 1 error=-
+system.dc.screen.end: exit 0
+system.dc.window.get: 0 error=-
+system.dc.window.describe_count: 36 error=87
+system.dc.window.describe: 36 error=-
+system.dc.window.choose: 3 error=-
+system.dc.window.swap: 0 error=6
+system.dc.window.create: 0 error=2000
+system.dc.window.make_none: 0 error=-
+system.dc.window.set: 1 error=-
+system.dc.window.get_after: 1 error=-
+system.dc.window.swap_after: 0 error=-
+system.dc.window.create_after: 1 error=-
+system.dc.window.make_after: 1 error=-
+system.dc.window.end: exit 0
+system.dc.window_destroyed.set_first: 1
+system.dc.window_destroyed.get: 0 error=2000
+system.dc.window_destroyed.describe_count: 0 error=6
+system.dc.window_destroyed.describe: 0 error=6
+system.dc.window_destroyed.choose: 0 error=6
+system.dc.window_destroyed.swap: 0 error=6
+system.dc.window_destroyed.create: 0 error=6
+system.dc.window_destroyed.make_none: 0 error=6
+system.dc.window_destroyed.set: 0 error=6
+system.dc.window_destroyed.get_after: 0 error=2000
+system.dc.window_destroyed.swap_after: 0 error=6
+system.dc.window_destroyed.create_after: 0 error=6
+system.dc.window_destroyed.make_after: 0 error=6
+system.dc.window_destroyed.end: exit 0
+system.dc.window_never_shown.get: 0 error=-
+system.dc.window_never_shown.describe_count: 36 error=87
+system.dc.window_never_shown.describe: 36 error=-
+system.dc.window_never_shown.choose: 3 error=-
+system.dc.window_never_shown.swap: 0 error=6
+system.dc.window_never_shown.create: 0 error=2000
+system.dc.window_never_shown.make_none: 0 error=-
+system.dc.window_never_shown.set: 1 error=-
+system.dc.window_never_shown.get_after: 1 error=-
+system.dc.window_never_shown.swap_after: 0 error=-
+system.dc.window_never_shown.create_after: 1 error=-
+system.dc.window_never_shown.make_after: 1 error=-
+system.dc.window_never_shown.end: exit 0
+system.dc.child_window.get: 0 error=-
+system.dc.child_window.describe_count: 36 error=87
+system.dc.child_window.describe: 36 error=-
+system.dc.child_window.choose: 3 error=-
+system.dc.child_window.swap: 0 error=6
+system.dc.child_window.create: 0 error=2000
+system.dc.child_window.make_none: 0 error=-
+system.dc.child_window.set: 1 error=-
+system.dc.child_window.get_after: 1 error=-
+system.dc.child_window.swap_after: 0 error=-
+system.dc.child_window.create_after: 1 error=-
+system.dc.child_window.make_after: 1 error=-
+system.dc.child_window.end: exit 0
+system.dc.message_window.get: 0 error=-
+system.dc.message_window.describe_count: 36 error=87
+system.dc.message_window.describe: 36 error=-
+system.dc.message_window.choose: 3 error=-
+system.dc.message_window.swap: 0 error=6
+system.dc.message_window.create: 0 error=2000
+system.dc.message_window.make_none: 0 error=-
+system.dc.message_window.set: 1 error=-
+system.dc.message_window.get_after: 1 error=-
+system.dc.message_window.swap_after: 0 error=-
+system.dc.message_window.create_after: 1 error=-
+system.dc.message_window.make_after: 1 error=-
+system.dc.message_window.end: exit 0
+system.dc.released.get: 0 error=-
+system.dc.released.describe_count: 0 error=6
+system.dc.released.describe: 0 error=6
+system.dc.released.choose: 0 error=6
+system.dc.released.swap: 0 error=6
+system.dc.released.create: 0 error=6
+system.dc.released.make_none: 0 error=6
+system.dc.released.set: 0 error=6
+system.dc.released.get_after: 0 error=2000
+system.dc.released.swap_after: 0 error=6
+system.dc.released.create_after: 0 error=6
+system.dc.released.make_after: 0 error=6
+system.dc.released.end: exit 0
+system.dc.whole_window.get: 0 error=-
+system.dc.whole_window.describe_count: 36 error=87
+system.dc.whole_window.describe: 36 error=-
+system.dc.whole_window.choose: 3 error=-
+system.dc.whole_window.swap: 0 error=6
+system.dc.whole_window.create: 0 error=2000
+system.dc.whole_window.make_none: 0 error=-
+system.dc.whole_window.set: 1 error=-
+system.dc.whole_window.get_after: 1 error=-
+system.dc.whole_window.swap_after: 0 error=-
+system.dc.whole_window.create_after: 1 error=-
+system.dc.whole_window.make_after: 1 error=-
+system.dc.whole_window.end: exit 0
+system.make.formats: 1 1
+system.make.make.none_none: 0 error=6
+system.make.make.bad_context: 0 error=6
+system.make.create: 1 error=-
+system.make.make: 1 error=-
+system.make.make.again: 1 error=-
+system.make.make.other_format: 0 error=2000
+system.make.current.after_other_format: none
+system.make.make.back: 1 error=-
+system.make.make.no_format: 0 error=2000
+system.make.current.after_no_format: the same
+system.make.make.back: 1 error=-
+system.make.make.null_dc: 0 error=6
+system.make.current.after_null_dc: the same
+system.make.make.back: 1 error=-
+system.make.make.bad_context: 0 error=6
+system.make.current.after_bad_context: none
+system.make.make.back: 1 error=-
+system.make.make.memory_dc: 0 error=2000
+system.make.current.after_memory_dc: the same
+system.make.make.dc_none: 1 error=-
+system.make.current.after_dc_none: none
+system.make.end: exit 0
+system.busy_make.format: 1
+system.busy_make.thread.make: 1 error=-
+system.busy_make.make: 0 error=170
+system.busy_make.current.after_make: none
+system.busy_make.thread.still_current: 1
+system.busy_make.thread.error_after: 0 error=-
+system.busy_make.thread.swap_after: 1 error=-
+system.busy_make.thread.make_none: 1 error=-
+system.busy_make.make_after: 1 error=-
+system.busy_make.current.after_make_after: the same
+system.busy_make.end: exit 0
+system.busy_share.format: 1
+system.busy_share.thread.make: 1 error=-
+system.busy_share.share: 0 error=170
+system.busy_share.share_from: 0 error=170
+system.busy_share.thread.still_current: 1
+system.busy_share.thread.error_after: 0 error=-
+system.busy_share.thread.swap_after: 1 error=-
+system.busy_share.thread.make_none: 1 error=-
+system.busy_share.make_after: 1 error=-
+system.busy_share.current.after_make_after: the same
+system.busy_share.end: exit 0
+system.busy_delete.format: 1
+system.busy_delete.thread.make: 1 error=-
+system.busy_delete.delete: 0 error=170
+system.busy_delete.thread.still_current: 1
+system.busy_delete.thread.error_after: 0 error=-
+system.busy_delete.thread.swap_after: 1 error=-
+system.busy_delete.thread.make_none: 1 error=-
+system.busy_delete.make_after: 1 error=-
+system.busy_delete.current.after_make_after: the same
+system.busy_delete.end: exit 0
+system.delete.format: 1
+system.delete.create: 1 error=-
+system.delete.make: 1 error=-
+system.delete.current: 1 error=-
+system.delete.current.after_delete_current: none
+system.delete.string.after_delete: 0 error=-
+system.delete.swap.after_delete: 1 error=-
+system.delete.again: 0 error=6
+system.delete.make.deleted: 0 error=6
+system.delete.null: 0 error=6
+system.delete.bad: 0 error=6
+system.delete.share.self: exception STATUS_ACCESS_VIOLATION
+system.delete.share.null: 0 error=6
+system.delete.share.deleted: 0 error=6
+system.delete.end: exit 0
+system.destroyed.format: 1
+system.destroyed.create: 1 error=-
+system.destroyed.make: 1 error=-
+system.destroyed.draws: 1
+system.destroyed.destroy: 1
+system.destroyed.current.after_destroy: the same
+system.destroyed.dc.after_destroy: the same
+system.destroyed.get: 0 error=2000
+system.destroyed.swap: 0 error=6
+system.destroyed.glGetError: 502
+system.destroyed.string: 1 error=-
+system.destroyed.make_after: 0 error=6
+system.destroyed.current.after_make_after: the same
+system.destroyed.renewed.set: 1 error=-
+system.destroyed.renewed.make: 1 error=-
+system.destroyed.renewed.draws: 1
+system.destroyed.renewed.swap: 1 error=-
+system.destroyed.renewed.make_none: 1 error=-
+system.destroyed.renewed.delete: 1 error=-
+system.destroyed.end: exit 0
+system.hidden.wglSwapIntervalEXT: 0
+system.hidden.interval_none.shown: 23023 swaps in 1000 ms, longest 0 ms, 0 failed, last error 0
+system.hidden.interval_none.hidden: 76960 swaps in 1000 ms, longest 9 ms, 0 failed, last error 0
+system.hidden.interval_none.shown_again: 21254 swaps in 1000 ms, longest 5 ms, 0 failed, last error 0
+system.hidden.interval_none.covered: 18757 swaps in 1000 ms, longest 6 ms, 0 failed, last error 0
+system.hidden.interval_none.minimized: 72637 swaps in 1000 ms, longest 8 ms, 0 failed, last error 0
+system.hidden.interval_none.restored: 22576 swaps in 1000 ms, longest 1 ms, 0 failed, last error 0
+system.hidden.end: exit 0
+beside.formats.opengl32: not loaded
+beside.formats.get.first: 0 error=-
+beside.formats.opengl32: not loaded
+beside.formats.count: 432
+beside.formats.format.1: flags=8024 type=0 color=24 alpha=0 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.2: flags=8024 type=0 color=24 alpha=0 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.3: flags=8225 type=0 color=24 alpha=0 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.4: flags=8225 type=0 color=24 alpha=0 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.5: flags=8034 type=0 color=24 alpha=0 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.6: flags=8034 type=0 color=24 alpha=0 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.7: flags=8235 type=0 color=24 alpha=0 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.8: flags=8235 type=0 color=24 alpha=0 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.9: flags=8425 type=0 color=24 alpha=0 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.10: flags=8425 type=0 color=24 alpha=0 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.11: flags=8435 type=0 color=24 alpha=0 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.12: flags=8435 type=0 color=24 alpha=0 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.13: flags=8024 type=0 color=24 alpha=0 depth=16 stencil=0 accum=0 aux=0
+beside.formats.format.14: flags=8024 type=0 color=24 alpha=0 depth=16 stencil=0 accum=64 aux=0
+beside.formats.format.15: flags=8225 type=0 color=24 alpha=0 depth=16 stencil=0 accum=0 aux=0
+beside.formats.format.16: flags=8225 type=0 color=24 alpha=0 depth=16 stencil=0 accum=64 aux=0
+beside.formats.format.17: flags=8034 type=0 color=24 alpha=0 depth=16 stencil=0 accum=0 aux=0
+beside.formats.format.18: flags=8034 type=0 color=24 alpha=0 depth=16 stencil=0 accum=64 aux=0
+beside.formats.format.19: flags=8235 type=0 color=24 alpha=0 depth=16 stencil=0 accum=0 aux=0
+beside.formats.format.20: flags=8235 type=0 color=24 alpha=0 depth=16 stencil=0 accum=64 aux=0
+beside.formats.format.21: flags=8425 type=0 color=24 alpha=0 depth=16 stencil=0 accum=0 aux=0
+beside.formats.format.22: flags=8425 type=0 color=24 alpha=0 depth=16 stencil=0 accum=64 aux=0
+beside.formats.format.23: flags=8435 type=0 color=24 alpha=0 depth=16 stencil=0 accum=0 aux=0
+beside.formats.format.24: flags=8435 type=0 color=24 alpha=0 depth=16 stencil=0 accum=64 aux=0
+beside.formats.format.25: flags=8024 type=0 color=24 alpha=0 depth=24 stencil=8 accum=0 aux=0
+beside.formats.format.26: flags=8024 type=0 color=24 alpha=0 depth=24 stencil=8 accum=64 aux=0
+beside.formats.format.27: flags=8225 type=0 color=24 alpha=0 depth=24 stencil=8 accum=0 aux=0
+beside.formats.format.28: flags=8225 type=0 color=24 alpha=0 depth=24 stencil=8 accum=64 aux=0
+beside.formats.format.29: flags=8034 type=0 color=24 alpha=0 depth=24 stencil=8 accum=0 aux=0
+beside.formats.format.30: flags=8034 type=0 color=24 alpha=0 depth=24 stencil=8 accum=64 aux=0
+beside.formats.format.31: flags=8235 type=0 color=24 alpha=0 depth=24 stencil=8 accum=0 aux=0
+beside.formats.format.32: flags=8235 type=0 color=24 alpha=0 depth=24 stencil=8 accum=64 aux=0
+beside.formats.format.33: flags=8425 type=0 color=24 alpha=0 depth=24 stencil=8 accum=0 aux=0
+beside.formats.format.34: flags=8425 type=0 color=24 alpha=0 depth=24 stencil=8 accum=64 aux=0
+beside.formats.format.35: flags=8435 type=0 color=24 alpha=0 depth=24 stencil=8 accum=0 aux=0
+beside.formats.format.36: flags=8435 type=0 color=24 alpha=0 depth=24 stencil=8 accum=64 aux=0
+beside.formats.format.37: flags=8024 type=0 color=32 alpha=8 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.38: flags=8024 type=0 color=32 alpha=8 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.39: flags=8225 type=0 color=32 alpha=8 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.40: flags=8225 type=0 color=32 alpha=8 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.41: flags=8034 type=0 color=32 alpha=8 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.42: flags=8034 type=0 color=32 alpha=8 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.43: flags=8235 type=0 color=32 alpha=8 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.44: flags=8235 type=0 color=32 alpha=8 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.45: flags=8425 type=0 color=32 alpha=8 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.46: flags=8425 type=0 color=32 alpha=8 depth=24 stencil=0 accum=64 aux=0
+beside.formats.format.47: flags=8435 type=0 color=32 alpha=8 depth=24 stencil=0 accum=0 aux=0
+beside.formats.format.48: flags=8435 type=0 color=32 alpha=8 depth=24 stencil=0 accum=64 aux=0
+beside.formats.describe.count_only: 432 error=0
+beside.formats.describe.zero: 0 error=0
+beside.formats.describe.minus_one: 0 error=0
+beside.formats.describe.past_the_end: 432 error=0
+beside.formats.describe.null: 432 error=0
+beside.formats.describe.eight_bytes: 0 error=0
+beside.formats.describe.eight_bytes.size: 52428
+beside.formats.choose.usual: 63 error=0
+beside.formats.choose.single_buffer: 61 error=0
+beside.formats.choose.16_bits: 15 error=0
+beside.formats.choose.color_index: 0 error=0
+beside.formats.choose.bitmap: 0 error=0
+beside.formats.choose.stereo: 0 error=0
+beside.formats.choose.no_flags: 0 error=0
+beside.formats.choose.all_zero: 0 error=0
+beside.formats.choose.version_9: 0 error=0
+beside.formats.choose.null: exception STATUS_ACCESS_VIOLATION
+beside.formats.get.after_choose: 0 error=-
+beside.formats.set.zero: 0 error=-
+beside.formats.set.minus_one: 0 error=-
+beside.formats.set.past_the_end: 0 error=-
+beside.formats.get.after_bad_sets: 0 error=-
+beside.formats.set.first: 1 error=-
+beside.formats.get.is_the_format: 1
+beside.formats.set.same: 0 error=-
+beside.formats.set.same.null_descriptor: 0 error=-
+beside.formats.set.same.past_the_end: 0 error=-
+beside.formats.other_format: 1
+beside.formats.set.other: 0 error=-
+beside.formats.get.after_other: the first
+beside.formats.set.other_again: 0 error=-
+beside.formats.second_dc: another
+beside.formats.second_dc.get_is_the_same: 1
+beside.formats.second_dc.set_same: 0 error=-
+beside.formats.context: 1
+beside.formats.set.same.with_context: 0 error=-
+beside.formats.make: 1 error=-
+beside.formats.set.same.current: 0 error=-
+beside.formats.set.other.current: 0 error=-
+beside.formats.get.after_current: the first
+beside.formats.swap: 1 error=0
+beside.formats.set.same.context_gone: 0 error=-
+beside.formats.wgl.set.first: 1 error=-
+beside.formats.wgl.set.same: 0 error=-
+beside.formats.wgl.set.other: 0 error=-
+beside.formats.wgl.get: the first
+beside.formats.set.first.zero_descriptor: 1 error=-
+beside.formats.set.first.null_descriptor: 1 error=-
+beside.formats.set.first.null_descriptor.get: 1
+beside.formats.end: exit 0
+beside.driver.load: 1 error=0
+beside.driver.string.no_context: 0 error=203
+beside.driver.proc.no_context: 1 error=-
+beside.driver.choose: 63 error=203
+beside.driver.opengl32: beside the exe
+beside.driver.describe: 432 error=-
+beside.driver.flags: 8225 generic=0 generic_accelerated=0
+beside.driver.set: 1 error=-
+beside.driver.create: 1 error=203
+beside.driver.make: 1 error=-
+beside.driver.vendor: Mesa
+beside.driver.renderer: zink Vulkan 1.4(llvmpipe (LLVM 23.1.7, 256 bits) (MESA_LLVMPIPE))
+beside.driver.version: 4.6 (Compatibility Profile) Mesa 26.3.2 (git-fe31263565)
+beside.driver.extensions: 7874 characters
+beside.driver.proc.wglGetExtensionsStringARB: 1
+beside.driver.proc.wglCreateContextAttribsARB: 1
+beside.driver.proc.wglSwapIntervalEXT: 1
+beside.driver.proc.glGenBuffers: 1
+beside.driver.proc.glClear: 1
+beside.driver.proc.glNoSuchFunction: 0
+beside.driver.proc.none: 0 error=-
+beside.driver.pixel: 1
+beside.driver.swap: 1 error=0
+beside.driver.GetPixel after the swap: c08040
+beside.driver.glGetError: 0
+beside.driver.end: exit 0
+beside.dc.null.get: 0 error=-
+beside.dc.null.describe_count: 432 error=203
+beside.dc.null.describe: 432 error=-
+beside.dc.null.choose: 63 error=-
+beside.dc.null.swap: 0 error=-
+beside.dc.null.create: 0 error=-
+beside.dc.null.make_none: 1 error=-
+beside.dc.null.set: exception STATUS_STACK_OVERFLOW
+beside.dc.null.get_after: 0 error=-
+beside.dc.null.swap_after: 0 error=-
+beside.dc.null.create_after: 0 error=-
+beside.dc.null.make_after: 1 error=-
+beside.dc.null.end: exit 0
+beside.dc.bad.get: 0 error=-
+beside.dc.bad.describe_count: 432 error=203
+beside.dc.bad.describe: 432 error=-
+beside.dc.bad.choose: 63 error=-
+beside.dc.bad.swap: 0 error=-
+beside.dc.bad.create: 0 error=-
+beside.dc.bad.make_none: 1 error=-
+beside.dc.bad.set: 0 error=6
+beside.dc.bad.get_after: 1 error=-
+beside.dc.bad.swap_after: 0 error=-
+beside.dc.bad.create_after: 1 error=203
+beside.dc.bad.make_after: 1 error=203
+beside.dc.bad.end: exit 0
+beside.dc.memory.get: 0 error=-
+beside.dc.memory.describe_count: 432 error=203
+beside.dc.memory.describe: 432 error=-
+beside.dc.memory.choose: 63 error=-
+beside.dc.memory.swap: 0 error=-
+beside.dc.memory.create: 0 error=-
+beside.dc.memory.make_none: 1 error=-
+beside.dc.memory.set: 1 error=-
+beside.dc.memory.get_after: 1 error=-
+beside.dc.memory.swap_after: 0 error=-
+beside.dc.memory.create_after: 1 error=203
+beside.dc.memory.make_after: 1 error=203
+beside.dc.memory.end: exit 0
+beside.dc.memory_deleted.get: 0 error=-
+beside.dc.memory_deleted.describe_count: 432 error=203
+beside.dc.memory_deleted.describe: 432 error=-
+beside.dc.memory_deleted.choose: 63 error=-
+beside.dc.memory_deleted.swap: 0 error=-
+beside.dc.memory_deleted.create: 0 error=-
+beside.dc.memory_deleted.make_none: 1 error=-
+beside.dc.memory_deleted.set: 1 error=-
+beside.dc.memory_deleted.get_after: 1 error=-
+beside.dc.memory_deleted.swap_after: 0 error=-
+beside.dc.memory_deleted.create_after: 1 error=203
+beside.dc.memory_deleted.make_after: 1 error=203
+beside.dc.memory_deleted.end: exit 0
+beside.dc.dib.get: 0 error=-
+beside.dc.dib.describe_count: 432 error=203
+beside.dc.dib.describe: 432 error=-
+beside.dc.dib.choose: 63 error=-
+beside.dc.dib.swap: 0 error=-
+beside.dc.dib.create: 0 error=-
+beside.dc.dib.make_none: 1 error=-
+beside.dc.dib.set: 1 error=-
+beside.dc.dib.get_after: 1 error=-
+beside.dc.dib.swap_after: 0 error=-
+beside.dc.dib.create_after: 1 error=203
+beside.dc.dib.make_after: 1 error=203
+beside.dc.dib.end: exit 0
+beside.dc.dib_bitmap_format.choose: 0 error=-
+beside.dc.dib_bitmap_format.set: 0 error=203
+beside.dc.dib_bitmap_format.create: 0 error=-
+beside.dc.dib_bitmap_format.make: 1 error=-
+beside.dc.dib_bitmap_format.end: exit 0
+beside.dc.screen.get: 0 error=-
+beside.dc.screen.describe_count: 432 error=203
+beside.dc.screen.describe: 432 error=-
+beside.dc.screen.choose: 63 error=-
+beside.dc.screen.swap: 0 error=-
+beside.dc.screen.create: 0 error=-
+beside.dc.screen.make_none: 1 error=-
+beside.dc.screen.set: 1 error=-
+beside.dc.screen.get_after: 1 error=-
+beside.dc.screen.swap_after: 0 error=-
+beside.dc.screen.create_after: 1 error=203
+beside.dc.screen.make_after: 1 error=-
+beside.dc.screen.end: exit 0
+beside.dc.window.get: 0 error=-
+beside.dc.window.describe_count: 432 error=203
+beside.dc.window.describe: 432 error=-
+beside.dc.window.choose: 63 error=-
+beside.dc.window.swap: 0 error=-
+beside.dc.window.create: 0 error=-
+beside.dc.window.make_none: 1 error=-
+beside.dc.window.set: 1 error=-
+beside.dc.window.get_after: 1 error=-
+beside.dc.window.swap_after: 0 error=-
+beside.dc.window.create_after: 1 error=203
+beside.dc.window.make_after: 1 error=-
+beside.dc.window.end: exit 0
+beside.dc.window_destroyed.set_first: 1
+beside.dc.window_destroyed.get: 0 error=-
+beside.dc.window_destroyed.describe_count: 432 error=-
+beside.dc.window_destroyed.describe: 432 error=-
+beside.dc.window_destroyed.choose: 63 error=-
+beside.dc.window_destroyed.swap: 0 error=-
+beside.dc.window_destroyed.create: 0 error=-
+beside.dc.window_destroyed.make_none: 1 error=-
+beside.dc.window_destroyed.set: 1 error=-
+beside.dc.window_destroyed.get_after: 1 error=-
+beside.dc.window_destroyed.swap_after: 0 error=-
+beside.dc.window_destroyed.create_after: 1 error=203
+beside.dc.window_destroyed.make_after: 1 error=203
+beside.dc.window_destroyed.end: exit 0
+beside.dc.window_never_shown.get: 0 error=-
+beside.dc.window_never_shown.describe_count: 432 error=203
+beside.dc.window_never_shown.describe: 432 error=-
+beside.dc.window_never_shown.choose: 63 error=-
+beside.dc.window_never_shown.swap: 0 error=-
+beside.dc.window_never_shown.create: 0 error=-
+beside.dc.window_never_shown.make_none: 1 error=-
+beside.dc.window_never_shown.set: 1 error=-
+beside.dc.window_never_shown.get_after: 1 error=-
+beside.dc.window_never_shown.swap_after: 0 error=-
+beside.dc.window_never_shown.create_after: 1 error=203
+beside.dc.window_never_shown.make_after: 1 error=-
+beside.dc.window_never_shown.end: exit 0
+beside.dc.child_window.get: 0 error=-
+beside.dc.child_window.describe_count: 432 error=203
+beside.dc.child_window.describe: 432 error=-
+beside.dc.child_window.choose: 63 error=-
+beside.dc.child_window.swap: 0 error=-
+beside.dc.child_window.create: 0 error=-
+beside.dc.child_window.make_none: 1 error=-
+beside.dc.child_window.set: 1 error=-
+beside.dc.child_window.get_after: 1 error=-
+beside.dc.child_window.swap_after: 0 error=-
+beside.dc.child_window.create_after: 1 error=203
+beside.dc.child_window.make_after: 1 error=-
+beside.dc.child_window.end: exit 0
+beside.dc.message_window.get: 0 error=-
+beside.dc.message_window.describe_count: 432 error=203
+beside.dc.message_window.describe: 432 error=-
+beside.dc.message_window.choose: 63 error=-
+beside.dc.message_window.swap: 0 error=-
+beside.dc.message_window.create: 0 error=-
+beside.dc.message_window.make_none: 1 error=-
+beside.dc.message_window.set: 1 error=-
+beside.dc.message_window.get_after: 1 error=-
+beside.dc.message_window.swap_after: 0 error=-
+beside.dc.message_window.create_after: 1 error=203
+beside.dc.message_window.make_after: 1 error=-
+beside.dc.message_window.end: exit 0
+beside.dc.released.get: 0 error=-
+beside.dc.released.describe_count: 432 error=203
+beside.dc.released.describe: 432 error=-
+beside.dc.released.choose: 63 error=-
+beside.dc.released.swap: 0 error=-
+beside.dc.released.create: 0 error=-
+beside.dc.released.make_none: 1 error=-
+beside.dc.released.set: 1 error=-
+beside.dc.released.get_after: 1 error=-
+beside.dc.released.swap_after: 0 error=-
+beside.dc.released.create_after: 1 error=203
+beside.dc.released.make_after: 1 error=203
+beside.dc.released.end: exit 0
+beside.dc.whole_window.get: 0 error=-
+beside.dc.whole_window.describe_count: 432 error=203
+beside.dc.whole_window.describe: 432 error=-
+beside.dc.whole_window.choose: 63 error=-
+beside.dc.whole_window.swap: 0 error=-
+beside.dc.whole_window.create: 0 error=-
+beside.dc.whole_window.make_none: 1 error=-
+beside.dc.whole_window.set: 1 error=-
+beside.dc.whole_window.get_after: 1 error=-
+beside.dc.whole_window.swap_after: 0 error=-
+beside.dc.whole_window.create_after: 1 error=203
+beside.dc.whole_window.make_after: 1 error=-
+beside.dc.whole_window.end: exit 0
+beside.make.formats: 1 1
+beside.make.make.none_none: 1 error=-
+beside.make.make.bad_context: 0 error=-
+beside.make.create: 1 error=203
+beside.make.make: 1 error=-
+beside.make.make.again: 1 error=-
+beside.make.make.other_format: 0 error=2000
+beside.make.current.after_other_format: none
+beside.make.make.back: 1 error=-
+beside.make.make.no_format: 0 error=-
+beside.make.current.after_no_format: none
+beside.make.make.back: 1 error=-
+beside.make.make.null_dc: 0 error=-
+beside.make.current.after_null_dc: none
+beside.make.make.back: 1 error=-
+beside.make.make.bad_context: 0 error=-
+beside.make.current.after_bad_context: none
+beside.make.make.back: 1 error=-
+beside.make.make.memory_dc: 0 error=-
+beside.make.current.after_memory_dc: none
+beside.make.make.dc_none: 1 error=-
+beside.make.current.after_dc_none: none
+beside.make.end: exit 0
+beside.busy_make.format: 1
+beside.busy_make.thread.make: 1 error=-
+beside.busy_make.make: 1 error=-
+beside.busy_make.current.after_make: the same
+beside.busy_make.thread.still_current: 1
+beside.busy_make.thread.error_after: 0 error=-
+beside.busy_make.thread.swap_after: 1 error=0
+beside.busy_make.thread.make_none: 1 error=-
+beside.busy_make.make_after: 1 error=-
+beside.busy_make.current.after_make_after: the same
+beside.busy_make.end: exit 0
+beside.busy_share.format: 1
+beside.busy_share.thread.make: 1 error=-
+beside.busy_share.share: 1 error=-
+beside.busy_share.share_from: 1 error=-
+beside.busy_share.thread.still_current: 1
+beside.busy_share.thread.error_after: 0 error=-
+beside.busy_share.thread.swap_after: 1 error=0
+beside.busy_share.thread.make_none: 1 error=-
+beside.busy_share.make_after: 1 error=-
+beside.busy_share.current.after_make_after: the same
+beside.busy_share.end: exit 0
+beside.busy_delete.format: 1
+beside.busy_delete.thread.make: 1 error=-
+beside.busy_delete.delete: 1 error=0
+beside.busy_delete.thread.still_current: 0
+beside.busy_delete.thread.error_after: 0 error=-
+beside.busy_delete.thread.swap_after: exception STATUS_ACCESS_VIOLATION
+beside.busy_delete.thread.make_none: exception STATUS_ACCESS_VIOLATION
+beside.busy_delete.make_after: 0 error=-
+beside.busy_delete.current.after_make_after: none
+beside.busy_delete.end: exit 0
+beside.delete.format: 1
+beside.delete.create: 1 error=203
+beside.delete.make: 1 error=-
+beside.delete.current: 1 error=0
+beside.delete.current.after_delete_current: none
+beside.delete.string.after_delete: 0 error=203
+beside.delete.swap.after_delete: exception STATUS_ACCESS_VIOLATION
+beside.delete.again: 0 error=-
+beside.delete.make.deleted: 0 error=-
+beside.delete.null: 0 error=-
+beside.delete.bad: 0 error=-
+beside.delete.share.self: 1 error=-
+beside.delete.share.null: 0 error=-
+beside.delete.share.deleted: 0 error=-
+beside.delete.end: exit 0
+beside.destroyed.format: 1
+beside.destroyed.create: 1 error=203
+beside.destroyed.make: 1 error=-
+beside.destroyed.draws: 1
+beside.destroyed.destroy: 1
+beside.destroyed.current.after_destroy: the same
+beside.destroyed.dc.after_destroy: the same
+beside.destroyed.get: 1 error=-
+beside.destroyed.swap: 1 error=1400
+beside.destroyed.glGetError: 0
+beside.destroyed.string: 1 error=-
+beside.destroyed.make_after: 1 error=-
+beside.destroyed.current.after_make_after: the same
+beside.destroyed.renewed.set: 1 error=-
+beside.destroyed.renewed.make: 1 error=-
+beside.destroyed.renewed.draws: 1
+beside.destroyed.renewed.swap: 1 error=0
+beside.destroyed.renewed.make_none: 1 error=-
+beside.destroyed.renewed.delete: 1 error=0
+beside.destroyed.end: exit 0
+beside.hidden.wglSwapIntervalEXT: 1
+beside.hidden.interval_1.set: 1 error=203
+beside.hidden.interval_1.shown: 66 swaps in 1009 ms, longest 43 ms, 0 failed, last error 0
+beside.hidden.interval_1.hidden: 70 swaps in 1023 ms, longest 39 ms, 0 failed, last error 0
+beside.hidden.interval_1.shown_again: 66 swaps in 1015 ms, longest 41 ms, 0 failed, last error 0
+beside.hidden.interval_1.covered: 68 swaps in 1008 ms, longest 39 ms, 0 failed, last error 0
+beside.hidden.interval_1.minimized: 66 swaps in 1010 ms, longest 41 ms, 0 failed, last error 0
+beside.hidden.interval_1.restored: 68 swaps in 1018 ms, longest 39 ms, 0 failed, last error 0
+beside.hidden.interval_0.set: 1 error=203
+beside.hidden.interval_0.shown: 3405 swaps in 1000 ms, longest 1 ms, 0 failed, last error 0
+beside.hidden.interval_0.hidden: 4488 swaps in 1000 ms, longest 1 ms, 0 failed, last error 0
+beside.hidden.interval_0.shown_again: 3854 swaps in 1000 ms, longest 1 ms, 0 failed, last error 0
+beside.hidden.interval_0.covered: 3394 swaps in 1000 ms, longest 1 ms, 0 failed, last error 0
+beside.hidden.interval_0.minimized: 4395 swaps in 1000 ms, longest 3 ms, 0 failed, last error 0
+beside.hidden.interval_0.restored: 3292 swaps in 1000 ms, longest 20 ms, 0 failed, last error 0
+beside.hidden.end: exit 0

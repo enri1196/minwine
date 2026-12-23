@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1093
 - **Superseded by:** —
 
 **Decision.** user32 exports SetWindowsHookExA. A hook it installs is
