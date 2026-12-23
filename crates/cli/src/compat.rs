@@ -54,6 +54,12 @@ pub enum Action {
 /// name variables are left out.
 const GUEST_VARS: [&str; 5] = ["SteamAppId", "SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamEnv"];
 
+/// The beginnings of the graphics components' variables: DXVK's and
+/// DXVK-NVAPI's, and vkd3d-proton's. The game gets every one the launch
+/// sets (D1081), as a Steam launch option does:
+/// `VKD3D_CONFIG=nodxr %command%`.
+const GRAPHICS_VARS: [&str; 2] = ["DXVK_", "VKD3D_"];
+
 /// vkd3d-proton's log in the prefix's `logs` folder (D866).
 pub const VKD3D_LOG: &str = "vkd3d-proton.log";
 
@@ -111,14 +117,31 @@ fn existing_case(path: &Path) -> PathBuf {
     out
 }
 
-/// What `verb` with `args` does, from the environment `env` and the
+/// The launch's own graphics variables ([`GRAPHICS_VARS`]) among `vars`, in
+/// name order. An empty one counts as not set. A value that starts with `/`
+/// is taken as a host path and written as Windows names it.
+fn graphics_vars(vars: &[(OsString, OsString)], drive_c: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<_> = vars
+        .iter()
+        .filter_map(|(n, v)| Some((n.to_str()?, v)))
+        .filter(|(n, v)| GRAPHICS_VARS.iter().any(|p| n.starts_with(p)) && !v.is_empty())
+        .map(|(n, v)| {
+            let value = if v.as_encoded_bytes().starts_with(b"/") {
+                compat_path(Path::new(v), drive_c)
+            } else {
+                v.to_string_lossy().into_owned()
+            };
+            (n.to_string(), value)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// What `verb` with `args` does, from the environment `vars` and the
 /// `minwine` binary at `minwine`.
-pub fn plan(
-    verb: &str,
-    args: &[OsString],
-    env: &dyn Fn(&str) -> Option<OsString>,
-    minwine: &Path,
-) -> Result<Action, String> {
+pub fn plan(verb: &str, args: &[OsString], vars: &[(OsString, OsString)], minwine: &Path) -> Result<Action, String> {
+    let env = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
     let data = env("STEAM_COMPAT_DATA_PATH").filter(|d| !d.is_empty()).map(PathBuf::from);
     let data = data.ok_or("no STEAM_COMPAT_DATA_PATH: Steam names the per-game folder")?;
     let prefix = data.join(PREFIX_DIR);
@@ -174,28 +197,33 @@ pub fn plan(
             {
                 guest.push(format!("SteamAppId={}", id.to_string_lossy()));
             }
+            // The graphics components' variables: minwine's defaults, each
+            // unless the launch sets it, then the launch's own (D1081). The
+            // guest sees only the variables minwine passes it.
+            let own = graphics_vars(vars, &drive_c);
+            let mut default = |name: &str, path: PathBuf| {
+                if !own.iter().any(|(n, _)| n == name) {
+                    guest.push(format!("{name}={}", compat_path(&path, &drive_c)));
+                }
+            };
             // Where DXVK and vkd3d-proton keep their shader caches: in
             // Steam's per-game shader folder when Steam names one (Steam
             // removes it with the game), else where they keep them by
             // default, the prefix's LocalAppData. Never the game's folder,
-            // which Steam owns. Their logs go to the prefix's `logs`.
+            // which Steam owns. Their logs go to the prefix's `logs`;
+            // vkd3d-proton's is one file, rewritten by each launch as DXVK's
+            // are (D866). DXVK-NVAPI writes there only when the launch sets
+            // its DXVK_NVAPI_LOG_LEVEL (D1081).
             let caches = env("STEAM_COMPAT_SHADER_PATH").filter(|v| !v.is_empty()).map(PathBuf::from);
             if let Some(c) = &caches {
-                guest.push(format!("DXVK_SHADER_CACHE_PATH={}", compat_path(&c.join("DXVK_shader_cache"), &drive_c)));
-                guest.push(format!("VKD3D_SHADER_CACHE_PATH={}", compat_path(&c.join("vkd3d-proton"), &drive_c)));
+                default("DXVK_SHADER_CACHE_PATH", c.join("DXVK_shader_cache"));
+                default("VKD3D_SHADER_CACHE_PATH", c.join("vkd3d-proton"));
             }
             let logs = prefix.join(crate::game_log::DIR);
-            guest.push(format!("DXVK_LOG_PATH={}", compat_path(&logs, &drive_c)));
-            // vkd3d-proton's log is one file, rewritten by each launch as
-            // DXVK's are (D866). A file the launch names (a Steam launch
-            // option) is kept, a host path as Windows names it; the guest
-            // sees only the variables minwine passes it.
-            let vkd3d_log = match env("VKD3D_LOG_FILE").filter(|v| !v.is_empty()) {
-                Some(v) if v.as_encoded_bytes().starts_with(b"/") => compat_path(Path::new(&v), &drive_c),
-                Some(v) => v.to_string_lossy().into_owned(),
-                None => compat_path(&logs.join(VKD3D_LOG), &drive_c),
-            };
-            guest.push(format!("VKD3D_LOG_FILE={vkd3d_log}"));
+            default("DXVK_LOG_PATH", logs.clone());
+            default("DXVK_NVAPI_LOG_PATH", logs.clone());
+            default("VKD3D_LOG_FILE", logs.join(VKD3D_LOG));
+            guest.extend(own.iter().map(|(n, v)| format!("{n}={v}")));
             for g in guest {
                 argv.push("--env".into());
                 argv.push(g.into());
@@ -284,7 +312,8 @@ pub fn main(argv: &[OsString]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let action = match plan(&verb, &argv[1..], &|n| std::env::var_os(n), &minwine) {
+    let vars: Vec<_> = std::env::vars_os().collect();
+    let action = match plan(&verb, &argv[1..], &vars, &minwine) {
         Ok(a) => a,
         Err(e) => {
             log(prefix.as_deref(), &e);
@@ -375,12 +404,12 @@ fn now_secs() -> u64 {
 }
 
 /// The folders a run's `--env` names for logs and caches, as host paths:
-/// DXVK and vkd3d-proton write only into existing ones. For
+/// DXVK, DXVK-NVAPI and vkd3d-proton write only into existing ones. For
 /// `VKD3D_LOG_FILE`, a file, its folder.
 pub fn run_folders(run: &[OsString], drive_c: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     for a in run.windows(2).filter(|w| w[0] == "--env").map(|w| w[1].to_string_lossy().into_owned()) {
-        for key in ["DXVK_LOG_PATH=", "DXVK_SHADER_CACHE_PATH=", "VKD3D_SHADER_CACHE_PATH="] {
+        for key in ["DXVK_LOG_PATH=", "DXVK_NVAPI_LOG_PATH=", "DXVK_SHADER_CACHE_PATH=", "VKD3D_SHADER_CACHE_PATH="] {
             dirs.extend(a.strip_prefix(key).and_then(|w| native_path(w, drive_c)));
         }
         if let Some(file) = a.strip_prefix("VKD3D_LOG_FILE=").and_then(|w| native_path(w, drive_c)) {
@@ -425,11 +454,9 @@ fn capture(prefix: &Path, cmd: &mut std::process::Command, head: &str) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
-    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
-        let m: HashMap<String, OsString> = pairs.iter().map(|(k, v)| (k.to_string(), OsString::from(v))).collect();
-        move |k| m.get(k).cloned()
+    fn env_of(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        pairs.iter().map(|(k, v)| (k.into(), v.into())).collect()
     }
 
     fn os(a: &[&str]) -> Vec<OsString> {
@@ -527,14 +554,90 @@ mod tests {
         assert_eq!(value(&argv_of(&[data, ("VKD3D_LOG_FILE", "C:\\v\\v.log")])), "C:\\v\\v.log");
         assert_eq!(value(&argv_of(&[data, ("VKD3D_LOG_FILE", "")])), "Z:\\d\\7\\minwine\\logs\\vkd3d-proton.log");
         // The folders made before the run: the logs folder once for each
-        // variable naming it, the caches' when Steam names them.
+        // variable naming it, the caches' when Steam names them, in the
+        // order of the variables.
         let drive_c = Path::new("/d/7/minwine/drive_c");
         let logs = PathBuf::from("/d/7/minwine/logs");
-        assert_eq!(run_folders(&ours, drive_c), [logs.clone(), logs.clone()]);
+        assert_eq!(run_folders(&ours, drive_c), [logs.clone(), logs.clone(), logs.clone()]);
         let shaders = argv_of(&[data, ("STEAM_COMPAT_SHADER_PATH", "/c/7"), ("VKD3D_LOG_FILE", "C:\\v\\v.log")]);
         assert_eq!(
             run_folders(&shaders, drive_c),
-            [PathBuf::from("/c/7/DXVK_shader_cache"), PathBuf::from("/c/7/vkd3d-proton"), logs, drive_c.join("v"),]
+            [
+                PathBuf::from("/c/7/DXVK_shader_cache"),
+                PathBuf::from("/c/7/vkd3d-proton"),
+                logs.clone(),
+                logs,
+                drive_c.join("v"),
+            ]
+        );
+    }
+
+    /// D1081: the launch's own DXVK, DXVK-NVAPI and vkd3d-proton variables
+    /// reach the game, in place of minwine's of the same name; no other
+    /// variable of the host does.
+    #[test]
+    fn the_launch_s_graphics_variables_reach_the_game_and_win_over_minwine_s() {
+        let guest = |pairs: &[(&str, &str)]| -> Vec<String> {
+            let mut all = vec![("STEAM_COMPAT_DATA_PATH", "/d/7"), ("STEAM_COMPAT_SHADER_PATH", "/c/7")];
+            all.extend(pairs);
+            let Action::Run { argv, .. } =
+                plan("run", &os(&["/g/x.exe"]), &env_of(&all), Path::new("/t/bin/minwine")).unwrap()
+            else {
+                panic!()
+            };
+            argv.windows(2).filter(|w| w[0] == "--env").map(|w| w[1].to_str().unwrap().to_string()).collect()
+        };
+        // Absent: minwine's own five, and neither a log level nor the
+        // override for other vendors' cards.
+        let ours = [
+            "DXVK_SHADER_CACHE_PATH=Z:\\c\\7\\DXVK_shader_cache",
+            "VKD3D_SHADER_CACHE_PATH=Z:\\c\\7\\vkd3d-proton",
+            "DXVK_LOG_PATH=Z:\\d\\7\\minwine\\logs",
+            "DXVK_NVAPI_LOG_PATH=Z:\\d\\7\\minwine\\logs",
+            "VKD3D_LOG_FILE=Z:\\d\\7\\minwine\\logs\\vkd3d-proton.log",
+        ];
+        assert_eq!(guest(&[]), ours);
+        // Passed, in name order after minwine's; an empty one, one of
+        // another component and a name that only contains a prefix are not.
+        let passed = guest(&[
+            ("VKD3D_DISABLE_EXTENSIONS", "VK_EXT_x"),
+            ("DXVK_ENABLE_NVAPI", "0"),
+            ("DXVK_NVAPI_LOG_LEVEL", "info"),
+            ("DXVK_CONFIG", "dxgi.maxFrameRate = 60; d3d11.samplerAnisotropy = 16"),
+            ("DXVK_HUD", ""),
+            ("HOME", "/home/u"),
+            ("MY_DXVK_HUD", "fps"),
+        ]);
+        assert_eq!(passed[..5], ours);
+        assert_eq!(
+            passed[5..],
+            [
+                "DXVK_CONFIG=dxgi.maxFrameRate = 60; d3d11.samplerAnisotropy = 16",
+                "DXVK_ENABLE_NVAPI=0",
+                "DXVK_NVAPI_LOG_LEVEL=info",
+                "VKD3D_DISABLE_EXTENSIONS=VK_EXT_x",
+            ]
+        );
+        // Overridden: each name once, with the launch's value. A host path
+        // is written as Windows names it, any other value as given.
+        let won = guest(&[
+            ("DXVK_LOG_PATH", "/tmp/a b"),
+            ("DXVK_NVAPI_LOG_PATH", "C:\\n"),
+            ("DXVK_CONFIG_FILE", "/d/7/minwine/drive_c/dxvk.conf"),
+            ("DXVK_SHADER_CACHE_PATH", "/tmp/c"),
+            ("VKD3D_SHADER_CACHE_PATH", "0"),
+            ("VKD3D_LOG_FILE", "/tmp/v.log"),
+        ]);
+        assert_eq!(
+            won,
+            [
+                "DXVK_CONFIG_FILE=C:\\dxvk.conf",
+                "DXVK_LOG_PATH=Z:\\tmp\\a b",
+                "DXVK_NVAPI_LOG_PATH=C:\\n",
+                "DXVK_SHADER_CACHE_PATH=Z:\\tmp\\c",
+                "VKD3D_LOG_FILE=Z:\\tmp\\v.log",
+                "VKD3D_SHADER_CACHE_PATH=0",
+            ]
         );
     }
 

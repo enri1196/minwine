@@ -6592,6 +6592,13 @@ Two diagnostics, off unless minwine's host environment sets them.
   DXVK's DXGI reports NVIDIA cards as NVIDIA; elsewhere the variable is
   not set. A variable the run sets itself (`--env`) replaces it, and child
   processes inherit it with the block. Windows has no such variable.
+- **Graphics variables of a Steam launch** (D1081): `steam-compat` gives the
+  game `DXVK_LOG_PATH`, `DXVK_NVAPI_LOG_PATH` and `VKD3D_LOG_FILE` in the
+  prefix's `logs`, and `DXVK_SHADER_CACHE_PATH` and
+  `VKD3D_SHADER_CACHE_PATH` when Steam names a shader folder; then every
+  non-empty `DXVK_*` and `VKD3D_*` variable of the launch, which replaces
+  minwine's of the same name. A value that starts with `/` is written as a
+  Windows path.
 - **Test cards** (tests only): `MINWINE_TEST_GPUS` names a text file read
   instead of the host's sysfs: `card MINOR VENDOR DEVICE SUBSYS_VENDOR
   SUBSYS_DEVICE REVISION CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM

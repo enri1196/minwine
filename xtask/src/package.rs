@@ -678,6 +678,12 @@ NVAPI on top of DXVK and vkd3d-proton. minwine has not been tested on an
 NVIDIA card yet, so reports from one are especially welcome. DLSS does not
 work yet. With the nouveau driver (NVK), games find no nvapi64.dll.
 
+If a game goes wrong on an NVIDIA card, set its launch options to
+DXVK_NVAPI_LOG_LEVEL=info %command%, start it again, and send
+logs/nvapi64.log with the logs named below. DXVK_ENABLE_NVAPI=0 %command%
+makes DXVK report the card as another maker's, which tells whether NVAPI is
+the cause.
+
 
 Logs
 ----
@@ -698,6 +704,9 @@ in the Steam library folder that holds the game, for example
 - logs/vkd3d-proton.log (Direct3D 12 games) and the DXVK logs in the same
   folder, named after the game's program (Direct3D 8 to 11 games), are
   written again by each launch.
+
+DXVK's, DXVK-NVAPI's and vkd3d-proton's own settings, the variables that begin
+with DXVK_ or VKD3D_, work as launch options, as under Proton.
 
 You do not need to start Steam from a terminal to get them; if you do,
 minwine's messages also show there. From the command line, minwine writes

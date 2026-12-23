@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1062 entries: 1049 active, 13 superseded.
+1063 entries: 1050 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -825,7 +825,7 @@ is in `claude.md`, section "Decisions".
 | D810 | xtask keys clicks and moves a virtual pointer (amends D785) | active | M11 | — | — | [D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md](D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md) |
 | D811 | M10's target-set games: God of War (2018) for D3D11 and The Witcher 3 for D3D12 (amends D99) | active | M10 | D819 | — | [D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md](D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md) |
 | D812 | Steam compatibility tool: the tool folder and `cargo xtask compat-tool` (amends D804) | active | M11 | D821, D823, D980 | — | [D812-steam-compatibility-tool-the-tool-folder-and-cargo-xtask-compat-tool-amends-d804.md](D812-steam-compatibility-tool-the-tool-folder-and-cargo-xtask-compat-tool-amends-d804.md) |
-| D813 | The compatibility tool's entry point: Steam's verbs onto `minwine run --steam`, and a prefix beside Proton's | active | M11 | D816, D866, D874 | — | [D813-the-compatibility-tool-s-entry-point-steam-s-verbs-onto-minwine-run-steam-and-a-prefix-beside-proton-s.md](D813-the-compatibility-tool-s-entry-point-steam-s-verbs-onto-minwine-run-steam-and-a-prefix-beside-proton-s.md) |
+| D813 | The compatibility tool's entry point: Steam's verbs onto `minwine run --steam`, and a prefix beside Proton's | active | M11 | D816, D866, D874, D1081 | — | [D813-the-compatibility-tool-s-entry-point-steam-s-verbs-onto-minwine-run-steam-and-a-prefix-beside-proton-s.md](D813-the-compatibility-tool-s-entry-point-steam-s-verbs-onto-minwine-run-steam-and-a-prefix-beside-proton-s.md) |
 | D814 | Shader caches and the Fossilize layer under Steam's launch (amends D804) | active | M11 | D948 | — | [D814-shader-caches-and-the-fossilize-layer-under-steam-s-launch-amends-d804.md](D814-shader-caches-and-the-fossilize-layer-under-steam-s-launch-amends-d804.md) |
 | D815 | Game audio: God of War (2018) through WASAPI, and `cargo xtask private-sink` for test runs nobody hears | active | M11 | — | — | [D815-game-audio-god-of-war-2018-through-wasapi-and-cargo-xtask-private-sink-for-silent-test-runs.md](D815-game-audio-god-of-war-2018-through-wasapi-and-cargo-xtask-private-sink-for-silent-test-runs.md) |
 | D816 | The steam-compat prefix shares Proton's steamuser profile, backed up once (amends D813) | active | M11 | — | — | [D816-the-steam-compat-prefix-shares-proton-s-steamuser-profile-backed-up-once-amends-d813.md](D816-the-steam-compat-prefix-shares-proton-s-steamuser-profile-backed-up-once-amends-d813.md) |
@@ -878,7 +878,7 @@ is in `claude.md`, section "Decisions".
 | D863 | M11: the host's CA bundle becomes the prefix's AuthRoot store, trusted for code signing (amends D739) | active | M11 | D1061 | — | [D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md](D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md) |
 | D864 | M11: UCRT's T size prefix with s and c takes the format string's width | active | M11 | — | — | [D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md](D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md) |
 | D865 | M11: the CRT functions mfc140u imports: heap in place, wide and multibyte strings, wide stream text, secure conversions | active | M11 | — | — | [D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md](D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md) |
-| D866 | Each Steam launch writes minwine's output to a log file in the prefix, and vkd3d-proton logs beside DXVK (amends D813, D823) | active | M11 | — | — | [D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md](D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md) |
+| D866 | Each Steam launch writes minwine's output to a log file in the prefix, and vkd3d-proton logs beside DXVK (amends D813, D823) | active | M11 | D1081 | — | [D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md](D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md) |
 | D867 | A path attribute query looks up the host without the NT-layer lock | active | M11 | D872 | — | [D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md](D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md) |
 | D868 | A reply's outputs are written under one ownership lease (amends D312) | active | M11 | D871 | — | [D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md](D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md) |
 | D869 | The reactor is woken after the NT-layer lock is released (amends D257) | active | M11 | — | — | [D869-the-reactor-is-woken-after-the-nt-layer-lock-is-released.md](D869-the-reactor-is-woken-after-the-nt-layer-lock-is-released.md) |
@@ -1087,5 +1087,6 @@ is in `claude.md`, section "Decisions".
 | D1078 | A DLL detaches once, whatever its detach does (amends D55) | active | M11 | — | — | [D1078-a-dll-detaches-once-whatever-its-detach-does.md](D1078-a-dll-detaches-once-whatever-its-detach-does.md) |
 | D1079 | The heap releases nothing once process exit has begun (amends D48, D393) | active | M11 | — | — | [D1079-the-heap-releases-nothing-once-process-exit-has-begun.md](D1079-the-heap-releases-nothing-once-process-exit-has-begun.md) |
 | D1080 | DXVK-NVAPI replaces minwine's own nvapi64.dll | active | M11 | — | — | [D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md](D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md) |
+| D1081 | A Steam launch passes its DXVK_* and VKD3D_* variables to the game (amends D813, D866) | active | M11 | — | — | [D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md](D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md) |
 
 <!-- index:end -->

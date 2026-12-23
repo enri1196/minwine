@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1081
 - **Superseded by:** —
 
 **Decision.** When Steam starts a game through the compatibility tool

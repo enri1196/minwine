@@ -154,6 +154,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   newest kept, each at most 64 MiB) as well as to standard error, and
   vkd3d-proton logs to `logs/vkd3d-proton.log` beside DXVK's logs; the
   package README names these files as the ones to send (D866).
+  A launch's own `DXVK_*` and `VKD3D_*` variables (Steam launch options such
+  as `DXVK_HUD=fps %command%`) reach the game and win over minwine's; with
+  `DXVK_NVAPI_LOG_LEVEL=info`, DXVK-NVAPI writes `logs/nvapi64.log` (D1081).
   On a desktop with two monitors a target program now opens on the primary
   monitor (the one at the origin) and its borderless popup goes
   fullscreen on the output it covers, without decorations: the
