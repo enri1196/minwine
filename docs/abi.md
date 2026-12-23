@@ -5938,6 +5938,13 @@ not served`, `dsound: writing the primary buffer is not served`,
     is `VK_ERROR_OUT_OF_DATE_KHR` before the driver; `vkQueuePresentKHR`
     presents, then turns each moved swapchain's result (and the call's,
     when the host's is not an error) into `VK_ERROR_OUT_OF_DATE_KHR`.
+  - On a compositor without `wp_fifo_v1`, a FIFO present to a window that
+    the compositor does not draw is `VK_ERROR_OUT_OF_DATE_KHR` before the
+    driver, and the host gets `MAILBOX`, else `IMMEDIATE`, for the FIFO
+    modes of the next swapchain, until the window is drawn (D1090).
+    `vkWaitForPresentKHR` and `vkWaitForPresent2KHR` end when that is found.
+  - A present that the engine refuses still waits for its semaphores and
+    signals its fences (D1090).
   - `vkGetPhysicalDeviceWin32PresentationSupportKHR` is the host's
     `vkGetPhysicalDeviceWaylandPresentationSupportKHR` on SDL's global
     `wl_display` (fetched when an instance enables the extension, kept

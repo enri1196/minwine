@@ -470,8 +470,8 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Done** 2026-12-23, by D1089's design instead of section 5.1's. Even at 60,
   144 and 240 Hz and with the refresh unknown, on RADV and lavapipe. A
   window hidden or shown while its frame is presented no longer loses the display
-  connection (D1089, last section). Open, a slice of its own: Direct3D's
-  `Present(1)` hangs while its window is hidden.
+  connection (D1089, last section). Direct3D's `Present(1)` no longer freezes
+  while its window is hidden: a slice of its own, D1090.
 
 ### Slice 7. Windows, contexts, failure
 

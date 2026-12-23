@@ -1,0 +1,10 @@
+# M10, D1090, self-checking (tests/guest-progs/m10_present_hidden.c, argument
+# `d3d12`): m10_d3d11_present_hidden's checks of a swap chain on a Direct3D 12
+# queue. Needs `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage`, a Wayland
+# display and a Vulkan driver, lavapipe included. Local only, as that case.
+exe = m10_present_hidden.exe
+args = d3d12
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

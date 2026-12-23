@@ -39,6 +39,8 @@ pub(crate) struct Events {
     released: Vec<u64>,
     /// The keys of frame callbacks done.
     done: Vec<u64>,
+    /// The compositor has `wp_fifo_manager_v1`.
+    fifo: bool,
 }
 
 /// SDL's connection with an event queue of its own: what frame callbacks
@@ -95,6 +97,14 @@ impl Link {
         let id = unsafe { ObjectId::from_ptr(wl_surface::WlSurface::interface(), ptr.as_ptr().cast()) }
             .map_err(|_| "wl_shm presenter: SDL's window surface is not a wl_surface".to_string())?;
         wl_surface::WlSurface::from_id(&self.conn, id).map_err(|e| failed("SDL's wl_surface", e))
+    }
+
+    /// Whether the compositor has `wp_fifo_v1` (D1090): a registry of its
+    /// own, in one roundtrip.
+    pub(crate) fn has_fifo(&mut self) -> Result<bool, String> {
+        let _registry = self.conn.display().get_registry(&self.qh, ());
+        self.queue.roundtrip(&mut self.events).map_err(|e| failed("the registry's roundtrip", e))?;
+        Ok(self.events.fifo)
     }
 
     /// [`Wire::frame`].
@@ -238,11 +248,11 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Events {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global { name, interface, version } = event
-            && interface == "wl_shm"
-            && e.shm.is_none()
-        {
-            e.shm = Some((name, version));
+        let wl_registry::Event::Global { name, interface, version } = event else { return };
+        match interface.as_str() {
+            "wl_shm" if e.shm.is_none() => e.shm = Some((name, version)),
+            "wp_fifo_manager_v1" => e.fifo = true,
+            _ => {}
         }
     }
 }

@@ -8,14 +8,14 @@ use nt_types::vulkan::{BLOCK_SLOTS, command_index, make_api_version, result, sty
 
 use core::mem::offset_of;
 
-use super::{CallError, Class, Engine, Host, Shared, WaylandWindow, read_handles};
+use super::{CallError, Class, Engine, FifoFrame, Host, Shared, WaylandWindow, read_handles};
 use crate::dispatch::DispatchError;
 use crate::external as x;
 use crate::layout::{
     BaseStructure, CommandBufferAllocateInfo, DebugUtilsObject, DeviceCreateInfo, ExtensionProperties, Extent2D,
     InstanceCreateInfo, PhysicalDeviceDrmProperties, PhysicalDeviceGroupProperties, PhysicalDeviceIdProperties,
-    PhysicalDeviceSurfaceInfo2, PresentInfo, PresentModeList, SurfaceCapabilities, SurfacePresentMode,
-    SwapchainCreateInfo, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
+    PhysicalDeviceSurfaceInfo2, PresentFences, PresentInfo, PresentModeList, PresentWait2Info, SurfaceCapabilities,
+    SurfacePresentMode, SwapchainCreateInfo, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
 };
 use crate::memory::fake::FakeMemory;
 use crate::memory::{Memory, Scratch};
@@ -80,6 +80,11 @@ struct Seen {
     present_modes: Vec<Vec<u32>>,
     queried_modes: Vec<Option<u32>>,
     infos: Vec<u64>,
+    // D1090: the presents asked about; what each queue submission waited for
+    // and its fence; the time each wait for a present got.
+    fifo_frames: Vec<FifoFrame>,
+    submits: Vec<(Vec<u64>, u64)>,
+    waits: Vec<u64>,
 }
 
 /// A fake shared GPU object: its descriptor and NT name.
@@ -117,6 +122,11 @@ struct FakeHost<'m> {
     /// minors, and their groups.
     devices: Vec<(u64, Option<u32>)>,
     groups: Vec<Vec<u64>>,
+    /// The window as [`Host::fifo_frame`] finds it, and as it was found.
+    drawn: Cell<bool>,
+    undrawn: Cell<bool>,
+    /// How the driver's waits for a present end.
+    waited: Cell<i32>,
 }
 
 /// Where a [`FakeHost`] stops: it says it got there, then waits.
@@ -157,7 +167,9 @@ const INSTANCE_LEVEL: [&str; 23] = [
     "vkGetDeviceProcAddr",
     "vkGetInstanceProcAddr",
 ];
-const DEVICE_LEVEL: [&str; 25] = [
+const DEVICE_LEVEL: [&str; 27] = [
+    "vkWaitForPresentKHR",
+    "vkWaitForPresent2KHR",
     "vkCreateSharedSwapchainsKHR",
     "vkSetDebugUtilsObjectNameEXT",
     "vkSetDebugUtilsObjectTagEXT",
@@ -199,6 +211,9 @@ impl<'m> FakeHost<'m> {
             modes: vec![IMMEDIATE, MAILBOX, FIFO],
             devices: vec![(PHYSICAL, Some(1))],
             groups: vec![vec![PHYSICAL]],
+            drawn: Cell::new(true),
+            undrawn: Cell::new(false),
+            waited: Cell::new(0),
         }
     }
 
@@ -471,7 +486,26 @@ impl Host for FakeHost<'_> {
                     0
                 }
             }
+            "vkWaitForPresentKHR" => {
+                seen.waits.push(i[3]);
+                self.waited.get() as u64
+            }
+            "vkWaitForPresent2KHR" => {
+                seen.waits.push(m.read_u64(i[2] + offset_of!(PresentWait2Info, timeout) as u64).unwrap());
+                self.waited.get() as u64
+            }
+            "vkQueueSubmit" if i[1] == 0 => {
+                seen.submits.push((vec![], i[3]));
+                0
+            }
             "vkQueueSubmit" => {
+                let n = m.read_u32(i[2] + offset_of!(x::SubmitInfo, wait_semaphore_count) as u64).unwrap();
+                let waits = m.read_u64(i[2] + offset_of!(x::SubmitInfo, p_wait_semaphores) as u64).unwrap();
+                let stages = m.read_u64(i[2] + offset_of!(x::SubmitInfo, p_wait_dst_stage_mask) as u64).unwrap();
+                if stages != 0 {
+                    assert_eq!(words(m, stages, n as usize), vec![0x1_0000; n as usize]);
+                    seen.submits.push((read_handles(m, waits, n as usize).unwrap(), i[3]));
+                }
                 let mut p = m.read_u64(i[2] + offset_of!(x::SubmitInfo, p_next) as u64).unwrap();
                 while p != 0 {
                     seen.submit_chain.push(m.read_u32(p).unwrap());
@@ -627,6 +661,21 @@ impl Host for FakeHost<'_> {
         let after = seen.presented;
         seen.presenting.push((tokens.to_vec(), before, after));
         r
+    }
+
+    fn fifo_frame(&self, token: u64, f: FifoFrame) -> bool {
+        assert_eq!(token, TOKEN);
+        self.seen.borrow_mut().fifo_frames.push(f);
+        self.undrawn.set(!self.drawn.get());
+        self.drawn.get() || f.stand_in
+    }
+
+    fn undrawn(&self, token: u64, look: bool) -> bool {
+        assert_eq!(token, TOKEN);
+        if look && !self.drawn.get() {
+            self.undrawn.set(true);
+        }
+        self.undrawn.get()
     }
 
     fn adapter_luid(&self, minor: u32) -> Option<u64> {
@@ -2372,4 +2421,187 @@ fn external_properties_are_asked_and_answered_in_win32_types() {
     assert_eq!(m.read_u32(props + offset_of!(x::MemoryWin32Properties, memory_type_bits) as u64), Ok(0b110));
     assert_eq!(ask(OPAQUE_WIN32, handle), -1_000_072_003, "not an opaque type");
     assert_eq!(ask(0x40, 0x7FFC), -1_000_072_003);
+}
+
+const PRESENT_FENCES: u32 = 1_000_275_001;
+const OUT_OF_DATE: i32 = result::ERROR_OUT_OF_DATE_KHR;
+
+/// A swapchain in `mode` with these modes in its list, if any.
+fn swapchain_in(e: &Engine<&'static str>, h: &FakeHost, mode: u32, list: &[u32]) -> u64 {
+    let m = h.mem;
+    let info = swapchain_info(m, SURFACE, 800, 600);
+    m.write_u32(info + offset_of!(SwapchainCreateInfo, present_mode) as u64, mode).unwrap();
+    if !list.is_empty() {
+        set_next(m, info, mode_list(m, SWAPCHAIN_MODES, list, 0));
+    }
+    let out = m.zeroed(8);
+    assert_eq!(vk(call(e, h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out])), 0);
+    m.read_u64(out).unwrap()
+}
+
+/// A present of `sc` with `next` in its chain: its result and the
+/// swapchain's.
+fn present(e: &Engine<&'static str>, h: &FakeHost, sc: u64, semaphores: &[u64], next: u64) -> (i32, i32) {
+    let m = h.mem;
+    let (info, results) = present_info(m);
+    m.write_u64(info + offset_of!(PresentInfo, p_swapchains) as u64, m.map(&sc.to_le_bytes())).unwrap();
+    m.write_u32(info + offset_of!(PresentInfo, wait_semaphore_count) as u64, semaphores.len() as u32).unwrap();
+    let handles: Vec<u8> = semaphores.iter().flat_map(|s| s.to_le_bytes()).collect();
+    m.write_u64(info + offset_of!(PresentInfo, p_wait_semaphores) as u64, m.map(&handles)).unwrap();
+    set_next(m, info, next);
+    let r = vk(call(e, h, "vkQueuePresentKHR", &[QUEUE, info]));
+    (r, m.read_u32(results).unwrap() as i32)
+}
+
+fn acquire(e: &Engine<&'static str>, h: &FakeHost, sc: u64) -> i32 {
+    vk(call(e, h, "vkAcquireNextImageKHR", &[DEVICE, sc, 0, 0, 0, h.mem.zeroed(4)]))
+}
+
+#[test]
+fn a_fifo_present_the_driver_would_hang_in_is_dropped() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    assert_eq!(present(&e, &h, sc, &[0x51], 0), (0, 0));
+    let first = FifoFrame { swapchain: 1, fifo: true, stand_in: false };
+    assert_eq!(h.seen.borrow().fifo_frames, [first]);
+
+    // The driver does not get it; its semaphores are waited for, its fence
+    // signalled, and the swapchain is out of date from now on.
+    h.drawn.set(false);
+    let fences = node(&m, PRESENT_FENCES, size_of::<PresentFences>(), 0);
+    m.write_u32(fences + offset_of!(PresentFences, swapchain_count) as u64, 1).unwrap();
+    m.write_u64(fences + offset_of!(PresentFences, p_fences) as u64, m.map(&0xFEu64.to_le_bytes())).unwrap();
+    assert_eq!(present(&e, &h, sc, &[0x51, 0x52], fences), (OUT_OF_DATE, OUT_OF_DATE));
+    assert_eq!(h.seen.borrow().presented, 1);
+    assert_eq!(h.seen.borrow_mut().submits.split_off(0), [(vec![0x51, 0x52], 0xFE)]);
+    assert_eq!(acquire(&e, &h, sc), OUT_OF_DATE);
+    assert_eq!(vk(call(&e, &h, "vkWaitForPresentKHR", &[DEVICE, sc, 2, u64::MAX])), OUT_OF_DATE);
+    assert!(h.seen.borrow().waits.is_empty(), "the driver never heard of that present");
+    // Without a semaphore or a fence, too.
+    assert_eq!(present(&e, &h, sc, &[], 0), (OUT_OF_DATE, OUT_OF_DATE));
+    assert_eq!(h.seen.borrow().submits, [(vec![], 0)]);
+
+    // The next swapchain does not wait in the driver.
+    assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    assert_eq!(h.seen.borrow().swapchain_modes.last(), Some(&(MAILBOX, vec![])));
+    assert_eq!((acquire(&e, &h, sc), present(&e, &h, sc, &[], 0)), (0, (0, 0)));
+    assert_eq!(h.seen.borrow().fifo_frames.last(), Some(&FifoFrame { swapchain: 2, fifo: true, stand_in: true }));
+    assert_eq!(h.seen.borrow().presented, 2);
+
+    // Drawn again: that frame is presented, then FIFO comes back.
+    h.drawn.set(true);
+    assert_eq!(present(&e, &h, sc, &[], 0), (OUT_OF_DATE, OUT_OF_DATE));
+    assert_eq!(h.seen.borrow().presented, 3);
+    assert_eq!(acquire(&e, &h, sc), OUT_OF_DATE);
+    assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    assert_eq!(h.seen.borrow().swapchain_modes.last(), Some(&(FIFO, vec![])));
+    assert_eq!(present(&e, &h, sc, &[], 0), (0, 0));
+}
+
+#[test]
+fn only_presents_the_driver_may_wait_in_are_asked_about() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    // No FIFO mode named: never.
+    let sc = swapchain_in(&e, &h, IMMEDIATE, &[IMMEDIATE, MAILBOX]);
+    assert_eq!(present(&e, &h, sc, &[], 0), (0, 0));
+    assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    // One mode after the other on one swapchain.
+    let sc = swapchain_in(&e, &h, IMMEDIATE, &[IMMEDIATE, FIFO]);
+    let mode = |mode: u32| mode_list(&m, PRESENT_MODES, &[mode], 0);
+    let asked = |next: u64| {
+        h.seen.borrow_mut().fifo_frames.clear();
+        assert_eq!(present(&e, &h, sc, &[], next), (0, 0));
+        h.seen.borrow().fifo_frames.iter().map(|f| f.fifo).collect::<Vec<_>>()
+    };
+    assert_eq!(asked(0), []);
+    assert_eq!(asked(mode(FIFO)), [true]);
+    assert_eq!(asked(0), [true], "the mode stays");
+    assert_eq!(asked(mode(IMMEDIATE)), [false], "the driver waits for the frame before");
+    assert_eq!(asked(0), []);
+}
+
+#[test]
+fn an_undrawn_window_s_swapchain_has_a_mode_for_fifo_everywhere() {
+    let m = FakeMemory::new();
+    let (e, mut h) = win32_setup(&m);
+    h.undrawn.set(true);
+    h.drawn.set(false);
+    for (host, stand_in, list) in [
+        (vec![FIFO, MAILBOX, IMMEDIATE], MAILBOX, vec![IMMEDIATE, MAILBOX]),
+        (vec![FIFO, MAILBOX], MAILBOX, vec![MAILBOX]),
+        (vec![IMMEDIATE, FIFO], IMMEDIATE, vec![IMMEDIATE]),
+    ] {
+        h.modes = host;
+        let sc = swapchain_in(&e, &h, FIFO, &[IMMEDIATE, FIFO]);
+        assert_eq!(h.seen.borrow().swapchain_modes.last(), Some(&(stand_in, list)));
+        assert_eq!(present(&e, &h, sc, &[], mode_list(&m, PRESENT_MODES, &[FIFO], 0)), (0, 0));
+        assert_eq!(h.seen.borrow().present_modes.last(), Some(&vec![stand_in]));
+        assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    }
+    // Nothing stands for it: its presents are dropped.
+    h.modes = vec![FIFO];
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    assert_eq!(h.seen.borrow().swapchain_modes.last(), Some(&(FIFO, vec![])));
+    assert_eq!(acquire(&e, &h, sc), 0);
+    assert_eq!(present(&e, &h, sc, &[], 0), (OUT_OF_DATE, OUT_OF_DATE));
+}
+
+#[test]
+fn a_wait_for_a_present_ends_when_the_window_is_not_drawn() {
+    const TIMEOUT: i32 = 2;
+    const SECOND: u64 = 1_000_000_000;
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let wait = |sc: u64, timeout: u64| {
+        h.seen.borrow_mut().waits.clear();
+        let one = vk(call(&e, &h, "vkWaitForPresentKHR", &[DEVICE, sc, 1, timeout]));
+        let waits = std::mem::take(&mut h.seen.borrow_mut().waits);
+        let info = m.zeroed(size_of::<PresentWait2Info>());
+        m.write_u64(info + offset_of!(PresentWait2Info, timeout) as u64, timeout).unwrap();
+        let two = vk(call(&e, &h, "vkWaitForPresent2KHR", &[DEVICE, sc, info]));
+        assert_eq!((two, &h.seen.borrow().waits), (one, &waits), "both commands do the same");
+        assert_eq!(m.read_u64(info + offset_of!(PresentWait2Info, timeout) as u64), Ok(timeout));
+        (one, waits)
+    };
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    assert_eq!(wait(sc, u64::MAX), (0, vec![SECOND / 2]));
+    h.waited.set(TIMEOUT);
+    assert_eq!(wait(sc, 0), (TIMEOUT, vec![0]));
+    assert_eq!(wait(sc, SECOND / 2 + 7), (TIMEOUT, vec![SECOND / 2, 7]), "the program's own limit");
+    // Its frame may never be shown: a FIFO swapchain is out of date.
+    h.drawn.set(false);
+    assert_eq!(wait(sc, u64::MAX), (OUT_OF_DATE, vec![SECOND / 2]));
+    assert_eq!(acquire(&e, &h, sc), OUT_OF_DATE);
+    assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    // One made for it goes on.
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    assert_eq!(wait(sc, u64::MAX), (0, vec![SECOND / 20]));
+    h.waited.set(result::ERROR_SURFACE_LOST_KHR);
+    assert_eq!(wait(sc, u64::MAX).0, result::ERROR_SURFACE_LOST_KHR, "the driver's own error");
+    assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    // A swapchain without a FIFO mode is the driver's business.
+    let sc = swapchain_in(&e, &h, IMMEDIATE, &[]);
+    h.waited.set(TIMEOUT);
+    assert_eq!(wait(sc, u64::MAX), (TIMEOUT, vec![u64::MAX]));
+    let bad = call(&e, &h, "vkWaitForPresent2KHR", &[DEVICE, sc, 0x10]);
+    assert_eq!(bad, Err(CallError::Fault));
+}
+
+#[test]
+fn a_present_to_a_destroyed_window_signals_its_fences() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let sc = swapchain_in(&e, &h, IMMEDIATE, &[]);
+    h.window.set(None);
+    let fences = node(&m, PRESENT_FENCES, size_of::<PresentFences>(), 0);
+    m.write_u32(fences + offset_of!(PresentFences, swapchain_count) as u64, 1).unwrap();
+    m.write_u64(fences + offset_of!(PresentFences, p_fences) as u64, m.map(&0xFEu64.to_le_bytes())).unwrap();
+    let lost = result::ERROR_SURFACE_LOST_KHR;
+    assert_eq!(present(&e, &h, sc, &[0x51], fences), (lost, lost));
+    assert_eq!(h.seen.borrow().presented, 0);
+    assert_eq!(h.seen.borrow().submits, [(vec![0x51], 0xFE)]);
 }

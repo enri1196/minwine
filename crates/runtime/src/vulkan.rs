@@ -24,7 +24,7 @@ use nt_types::vulkan::result;
 
 use crate::wsi::WindowSystem;
 use vulkan::dispatch::DispatchError;
-use vulkan::engine::{CallError, Class, Engine, Host, Shared, WaylandWindow};
+use vulkan::engine::{CallError, Class, Engine, FifoFrame, Host, Shared, WaylandWindow};
 use vulkan::memory::{Fault, HostScratch, Memory};
 use vulkan::surface::Snapshot;
 
@@ -88,6 +88,14 @@ impl Host for SysHost<'_> {
         let windows: Vec<u64> = tokens.iter().filter_map(|&t| self.windows.window_of(t)).collect();
         let _presenting = sys::sdl::presenting(&windows);
         present()
+    }
+
+    fn fifo_frame(&self, token: u64, f: FifoFrame) -> bool {
+        self.windows.fifo_frame(token, f)
+    }
+
+    fn undrawn(&self, token: u64, look: bool) -> bool {
+        self.windows.undrawn(token, look)
     }
 
     fn wayland_display(&self) -> u64 {

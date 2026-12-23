@@ -1,0 +1,11 @@
+# M10, D1090, self-checking (tests/guest-progs/m10_vulkan_fifo_hidden.c):
+# m10_d3d11_present_hidden's checks of a program's own Vulkan swapchain with
+# VK_PRESENT_MODE_FIFO_KHR. Its presents give a success or
+# VK_ERROR_OUT_OF_DATE_KHR, twice at most for each change; the semaphore of a
+# present that is out of date has been waited for. Needs a Wayland display and
+# a Vulkan driver, lavapipe included. Local only, as that case.
+exe = m10_vulkan_fifo_hidden.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

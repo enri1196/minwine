@@ -123,13 +123,15 @@ mod tests {
 }
 
 pub mod audio;
+mod drawn;
 mod frame_pace;
 mod gamepad;
 mod output_order;
 mod present_gate;
 mod shm_present;
 mod xwayland;
-pub use frame_pace::next_frame;
+pub use drawn::FifoFrame;
+pub use frame_pace::{fifo_frame, look, next_frame, undrawn};
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
 pub use present_gate::{Presenting, presenting};
 pub use shm_present::Presented;
@@ -329,14 +331,20 @@ impl Owner {
             // (D1031).
             self.shm.reset(id);
             frame_pace::cancel(id);
-            let _changing = changes();
+            let changing = changes();
+            if changing.is_some() {
+                frame_pace::visibility(id, true);
+            }
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_ShowWindow(p) } { Ok(()) } else { Err(last_error()) }
         } else {
             // A hidden window keeps one free buffer (D1031).
             self.shm.hide(id);
             frame_pace::cancel(id);
-            let _changing = changes();
+            let changing = changes();
+            if changing.is_some() {
+                frame_pace::visibility(id, false);
+            }
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
         }
@@ -996,12 +1004,14 @@ impl Owner {
             return Err("the window has no Wayland surface".into());
         }
         self.wsi.insert(id);
+        // SAFETY: live SDL window owned by this token, on its thread.
+        let hidden = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) }.0 & sdl3_sys::video::SDL_WINDOW_HIDDEN.0 != 0;
         // No commit of ours until the release (D754, D1031).
         self.shm.suspend(id);
         // SAFETY: SDL's live wl_display and window `id`'s live wl_surface.
         // `wsi_release` closes the pacing before SDL destroys the surface,
         // which waits for it (D761), and `shutdown` before video quits.
-        unsafe { frame_pace::open(id, display, surface) };
+        unsafe { frame_pace::open(id, display, surface, hidden) };
         Ok(WsiWindow { display, surface, size: self.wsi_size(p) })
     }
 

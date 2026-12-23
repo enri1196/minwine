@@ -286,6 +286,26 @@ pub struct PresentInfo {
     pub p_results: u64,
 }
 
+/// `VkSwapchainPresentFenceInfoKHR`: a fence for each swapchain of a present.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PresentFences {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub swapchain_count: u32,
+    pub p_fences: u64,
+}
+
+/// `VkPresentWait2InfoKHR`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PresentWait2Info {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub present_id: u64,
+    pub timeout: u64,
+}
+
 /// A `u32` field of a structure's bytes.
 pub fn field_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + size_of::<u32>()].try_into().expect("a 4-byte field"))
@@ -354,9 +374,15 @@ mod tests {
         assert_eq!(offset_of!(DebugUtilsObject, object_handle), 24);
         assert_eq!(offset_of!(AcquireNextImageInfo, swapchain), 16);
         assert_eq!(size_of::<PresentInfo>(), 64);
+        assert_eq!(offset_of!(PresentInfo, wait_semaphore_count), 16);
+        assert_eq!(offset_of!(PresentInfo, p_wait_semaphores), 24);
         assert_eq!(offset_of!(PresentInfo, swapchain_count), 32);
         assert_eq!(offset_of!(PresentInfo, p_swapchains), 40);
         assert_eq!(offset_of!(PresentInfo, p_results), 56);
+        assert_eq!(offset_of!(PresentFences, swapchain_count), 16);
+        assert_eq!(offset_of!(PresentFences, p_fences), 24);
+        assert_eq!(size_of::<PresentWait2Info>(), 32);
+        assert_eq!(offset_of!(PresentWait2Info, timeout), 24);
     }
 
     #[test]

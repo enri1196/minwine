@@ -82,6 +82,21 @@ pub trait Host {
         let _ = tokens;
         present()
     }
+    /// Before the driver's present `f` of the window behind `token`, on a
+    /// swapchain whose program named a FIFO mode (D1090): waits as long as
+    /// the driver would for the window's last frame to be drawn. False when
+    /// the compositor does not draw the window: the driver, which could wait
+    /// for good, does not get the present.
+    fn fifo_frame(&self, token: u64, f: FifoFrame) -> bool {
+        let _ = (token, f);
+        true
+    }
+    /// The window behind `token` is not drawn, as [`Host::fifo_frame`] found;
+    /// `look` looks whether its last FIFO frame is overdue now.
+    fn undrawn(&self, token: u64, look: bool) -> bool {
+        let _ = (token, look);
+        false
+    }
     /// SDL's global `wl_display`, 0 for none.
     fn wayland_display(&self) -> u64 {
         0
@@ -283,6 +298,19 @@ fn window_system(c: &Command) -> bool {
     }
 }
 
+/// A present of a swapchain whose program named a FIFO mode (D1090).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FifoFrame {
+    /// The swapchain's number: a driver gives a destroyed one's handle to
+    /// the next.
+    pub swapchain: u64,
+    /// The present's mode is FIFO to the program.
+    pub fifo: bool,
+    /// The swapchain was made while the window was not drawn, and the driver
+    /// has another mode for FIFO.
+    pub stand_in: bool,
+}
+
 /// A window acquired for a Vulkan surface: its token and the two Wayland
 /// objects `vkCreateWaylandSurfaceKHR` takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,6 +386,8 @@ enum Intercept {
     AcquireNextImage,
     AcquireNextImage2,
     QueuePresent,
+    WaitForPresent,
+    WaitForPresent2,
     // `VK_EXT_debug_utils`, whatever the host has (D1086).
     CreateMessenger,
     /// `vkDestroyDebugUtilsMessengerEXT`, `vkSubmitDebugUtilsMessageEXT`.
@@ -461,6 +491,8 @@ fn intercepts() -> &'static [Option<Intercept>] {
                     "vkAcquireNextImageKHR" => Intercept::AcquireNextImage,
                     "vkAcquireNextImage2KHR" => Intercept::AcquireNextImage2,
                     "vkQueuePresentKHR" => Intercept::QueuePresent,
+                    "vkWaitForPresentKHR" => Intercept::WaitForPresent,
+                    "vkWaitForPresent2KHR" => Intercept::WaitForPresent2,
                     "vkCreateDebugUtilsMessengerEXT" => Intercept::CreateMessenger,
                     "vkDestroyDebugUtilsMessengerEXT" | "vkSubmitDebugUtilsMessageEXT" => Intercept::MessengerNoOp,
                     "vkSetDebugUtilsObjectNameEXT" | "vkSetDebugUtilsObjectTagEXT" => Intercept::NameObject,
@@ -563,6 +595,8 @@ struct State<F> {
     kmt: HashMap<u64, (Class, Shared)>,
     /// The last KMT handle's number.
     last_kmt: u64,
+    /// The last [`Fifo::number`].
+    last_fifo: u64,
     /// The tokens of windows whose Win32 surface was destroyed while a
     /// swapchain of theirs still existed or was being made (invalid use):
     /// released once none is left (D1031). One entry per surface.
@@ -584,6 +618,25 @@ struct Swapchain {
     token: u64,
     created_at: u32,
     immediate: Immediate,
+    fifo: Option<Fifo>,
+    /// A present was not given to the driver (D1090): out of date.
+    dropped: bool,
+}
+
+/// A swapchain whose program named a FIFO mode (D1090).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fifo {
+    /// Its number among such swapchains.
+    number: u64,
+    /// The window was not drawn when the swapchain was made.
+    undrawn: bool,
+    /// The host's mode for FIFO then; `None`: FIFO itself.
+    stand_in: Option<u32>,
+    /// The program's mode now, which a present may change
+    /// (`VkSwapchainPresentModeInfoKHR`), is FIFO.
+    now: bool,
+    /// The driver may wait in the next present for the last one's frame.
+    pending: bool,
 }
 
 /// What stands for `IMMEDIATE` on a swapchain whose program named that mode.
@@ -749,6 +802,7 @@ impl<F: Copy> Default for Engine<F> {
                 exports: HashMap::new(),
                 kmt: HashMap::new(),
                 last_kmt: 0,
+                last_fifo: 0,
                 held: Vec::new(),
             }),
             global_ready: AtomicBool::new(false),
@@ -1088,6 +1142,9 @@ impl<F: Copy> Engine<F> {
                 }
             }
             Intercept::QueuePresent => self.queue_present(host, mem, scratch, command, index, a),
+            Intercept::WaitForPresent | Intercept::WaitForPresent2 => {
+                self.wait_for_present(host, mem, scratch, command, index, a, which == Intercept::WaitForPresent2)
+            }
             Intercept::CreateMessenger => self.create_messenger(mem, a),
             Intercept::MessengerNoOp => self.messenger_no_op(a),
             Intercept::NameObject => self.name_object(host, mem, command, index, a),
@@ -1144,11 +1201,12 @@ impl<F: Copy> Engine<F> {
     /// A swapchain on a Win32 surface against its window (D754 "Win32
     /// surface semantics"): `None` for any other swapchain.
     fn swapchain_window<H: Host<Fn = F>>(&self, host: &H, swapchain: u64) -> Option<Result<(), i32>> {
-        let (Swapchain { token, created_at, .. }, replace) = {
+        let (Swapchain { token, created_at, fifo, .. }, replace) = {
             let s = self.read();
             let c = *s.swapchains.get(&swapchain)?;
-            (c, c.immediate.paced.is_some_and(|p| p != s.paced.contains(&c.device)))
+            (c, c.dropped || c.immediate.paced.is_some_and(|p| p != s.paced.contains(&c.device)))
         };
+        let replace = replace || fifo.is_some_and(|f| f.undrawn != host.undrawn(token, false));
         Some(match host.window_snapshot(token) {
             Some(_) if replace => Err(result::ERROR_OUT_OF_DATE_KHR),
             Some(snapshot) => win32::check_present(created_at, &snapshot),
@@ -1299,13 +1357,14 @@ impl<F: Copy> Engine<F> {
                 return Ok(vk_result(e));
             }
             let old = field_u64(&info, offset_of!(SwapchainCreateInfo, old_swapchain));
-            let immediate = match self.host_swapchain_info(host, mem, scratch, device, &mut info)? {
+            let (immediate, fifo) = match self.host_swapchain_info(host, mem, scratch, device, token, &mut info)? {
                 Ok(m) => m,
                 Err(e) => return Ok(vk_result(e)),
             };
-            copied |= immediate.stand_in.is_some();
+            copied |= immediate.stand_in.is_some() || fifo.is_some_and(|f| f.stand_in.is_some());
             host_infos.extend_from_slice(&info);
-            windows.push(Some((old, Swapchain { device, token, created_at: snapshot.size_generation, immediate })));
+            let created_at = snapshot.size_generation;
+            windows.push(Some((old, Swapchain { device, token, created_at, immediate, fifo, dropped: false })));
         }
         let mut block = *a;
         if copied {
@@ -1341,7 +1400,11 @@ impl<F: Copy> Engine<F> {
         let r = r?;
         for (handle, window) in handles.into_iter().zip(windows) {
             match window {
-                Some((_, swapchain)) => {
+                Some((_, mut swapchain)) => {
+                    if let Some(f) = &mut swapchain.fifo {
+                        s.last_fifo += 1;
+                        f.number = s.last_fifo;
+                    }
                     s.swapchains.insert(handle, swapchain);
                     s.presenting.insert(swapchain.token, handle);
                 }
@@ -1377,6 +1440,10 @@ impl<F: Copy> Engine<F> {
         let stale: Vec<bool> = swapchains.iter().map(|&sc| lost(sc)).collect();
         if stale.contains(&true) {
             // Nothing is presented; the stale swapchains' results say why.
+            let r = self.refuse_present(host, mem, scratch, a[0], info)?;
+            if r < 0 {
+                return Ok(vk_result(r));
+            }
             if results != 0 {
                 for (i, _) in stale.iter().enumerate().filter(|(_, s)| **s) {
                     let at = results + (i * size_of::<u32>()) as u64;
@@ -1390,6 +1457,9 @@ impl<F: Copy> Engine<F> {
             Ok(info) => info,
             Err(e) => return Ok(vk_result(e)),
         };
+        if !self.fifo_frames(host, mem, info, &swapchains)? {
+            return self.drop_present(host, mem, scratch, a[0], info, &swapchains, results);
+        }
         let tokens: Vec<u64> = {
             let s = self.read();
             swapchains.iter().filter_map(|h| s.swapchains.get(h)).map(|c| c.token).collect()
@@ -1961,6 +2031,7 @@ fn copy_chain(mem: &dyn Memory, scratch: &mut dyn Scratch, head: u64) -> Result<
 }
 
 mod debug_utils;
+mod fifo;
 mod physical_devices;
 mod present_modes;
 mod win32_handles;

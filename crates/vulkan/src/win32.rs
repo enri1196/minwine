@@ -67,6 +67,14 @@ pub mod present_mode {
     pub const IMMEDIATE: u32 = 0;
     pub const MAILBOX: u32 = 1;
     pub const FIFO: u32 = 2;
+    pub const FIFO_RELAXED: u32 = 3;
+    pub const FIFO_LATEST_READY: u32 = 1_000_361_000;
+}
+
+/// Presents in this mode wait for the display's refresh.
+pub fn is_fifo(mode: u32) -> bool {
+    use present_mode::{FIFO, FIFO_LATEST_READY, FIFO_RELAXED};
+    matches!(mode, FIFO | FIFO_RELAXED | FIFO_LATEST_READY)
 }
 
 /// The present mode the host gets for a mode the program names on a Win32

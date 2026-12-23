@@ -22,7 +22,7 @@ use core::mem::offset_of;
 use nt_types::vulkan::{self as vk, BLOCK_SLOTS, Command, result};
 
 use super::win32_handles::find_in_chain;
-use super::{CallError, Engine, Host, Immediate, failed, vk_result};
+use super::{CallError, Engine, Fifo, Host, Immediate, failed, vk_result};
 use crate::external::{Edit, rewrite_chain};
 use crate::layout::{
     BaseStructure, PhysicalDeviceSurfaceInfo2, PresentInfo, PresentModeList, SurfaceCapabilities2, SurfacePresentMode,
@@ -39,7 +39,7 @@ const SURFACE_CAPABILITIES_2: u32 = 1_000_119_001;
 const SURFACE_PRESENT_MODE: u32 = 1_000_274_000;
 const SURFACE_PRESENT_MODE_COMPATIBILITY: u32 = 1_000_274_002;
 const SWAPCHAIN_PRESENT_MODES_CREATE_INFO: u32 = 1_000_275_002;
-const SWAPCHAIN_PRESENT_MODE_INFO: u32 = 1_000_275_003;
+pub(super) const SWAPCHAIN_PRESENT_MODE_INFO: u32 = 1_000_275_003;
 const LATENCY_SURFACE_CAPABILITIES: u32 = 1_000_505_008;
 
 /// Room asked for beyond the host's count of modes.
@@ -242,8 +242,9 @@ impl<F: Copy> Engine<F> {
         mem: &dyn Memory,
         scratch: &mut dyn Scratch,
         device: u64,
+        token: u64,
         info: &mut [u8],
-    ) -> Result<Result<Immediate, i32>, CallError> {
+    ) -> Result<Result<(Immediate, Option<Fifo>), i32>, CallError> {
         const MODE: usize = offset_of!(SwapchainCreateInfo, present_mode);
         let mode = field_u32(info, MODE);
         let head = field_u64(info, P_NEXT);
@@ -251,39 +252,55 @@ impl<F: Copy> Engine<F> {
             Some(at) => guest_modes(mem, at)?,
             None => Vec::new(),
         };
-        if mode != IMMEDIATE && !list.contains(&IMMEDIATE) {
-            return Ok(Ok(Immediate::default()));
+        let immediate = mode == IMMEDIATE || list.contains(&IMMEDIATE);
+        let named = win32::is_fifo(mode) || list.iter().any(|&m| win32::is_fifo(m));
+        let mut fifo = named.then(|| Fifo {
+            number: 0,
+            undrawn: host.undrawn(token, false),
+            stand_in: None,
+            now: win32::is_fifo(mode),
+            pending: false,
+        });
+        let undrawn = fifo.is_some_and(|f| f.undrawn);
+        if !immediate && !undrawn {
+            return Ok(Ok((Immediate::default(), fifo)));
         }
         // An unknown device is the forwarded call's error to give.
         let Some(physical) = self.read().physical_of.get(&device).copied() else {
-            return Ok(Ok(Immediate::default()));
+            return Ok(Ok((Immediate::default(), fifo)));
         };
         let surface = field_u64(info, offset_of!(SwapchainCreateInfo, surface));
         let mut modes = self.host_present_modes(host, scratch, physical, surface)?.unwrap_or_default();
-        let both = modes.contains(&IMMEDIATE) && modes.contains(&MAILBOX);
+        if undrawn {
+            let stand_in = [MAILBOX, IMMEDIATE].into_iter().find(|m| modes.contains(m));
+            fifo = fifo.map(|f| Fifo { stand_in, ..f });
+        }
+        let both = immediate && modes.contains(&IMMEDIATE) && modes.contains(&MAILBOX);
         let paced = both.then(|| self.read().paced.contains(&device));
         if paced == Some(true) {
             modes.retain(|&m| m != IMMEDIATE);
         }
-        let stand_in = win32::effective_present_mode(IMMEDIATE, &modes);
-        if stand_in == IMMEDIATE {
-            return Ok(Ok(Immediate { stand_in: None, paced }));
+        let stand_in = immediate.then(|| win32::effective_present_mode(IMMEDIATE, &modes)).filter(|&m| m != IMMEDIATE);
+        let immediate = Immediate { stand_in, paced };
+        let host_mode = |m| host_mode(m, immediate, fifo);
+        if stand_in.is_none() && fifo.is_none_or(|f| f.stand_in.is_none()) {
+            return Ok(Ok((immediate, fifo)));
         }
-        set_field_u32(info, MODE, win32::effective_present_mode(mode, &modes));
-        if list.contains(&IMMEDIATE) {
-            let mut mapped: Vec<u32> = Vec::with_capacity(list.len());
-            for m in list {
-                let m = win32::effective_present_mode(m, &modes);
-                if !mapped.contains(&m) {
-                    mapped.push(m);
-                }
+        set_field_u32(info, MODE, host_mode(mode));
+        let mut mapped: Vec<u32> = Vec::with_capacity(list.len());
+        for &m in &list {
+            let m = host_mode(m);
+            if !mapped.contains(&m) {
+                mapped.push(m);
             }
+        }
+        if mapped != list {
             match with_modes(mem, scratch, head, SWAPCHAIN_PRESENT_MODES_CREATE_INFO, &mapped)? {
                 Ok(head) => set_field_u64(info, P_NEXT, head),
                 Err(e) => return Ok(Err(e)),
             }
         }
-        Ok(Ok(Immediate { stand_in: Some(stand_in), paced }))
+        Ok(Ok((immediate, fifo)))
     }
 
     /// The `VkPresentInfoKHR` at `info` as the host gets it: itself, or a
@@ -295,27 +312,37 @@ impl<F: Copy> Engine<F> {
         info: u64,
         swapchains: &[u64],
     ) -> Result<Result<u64, i32>, CallError> {
-        let stand_ins: Vec<Option<u32>> = {
+        let chains: Vec<(Immediate, Option<Fifo>)> = {
             let s = self.read();
-            let stand_in = |h: &u64| s.swapchains.get(h).and_then(|s| s.immediate.stand_in);
-            if swapchains.iter().all(|h| stand_in(h).is_none()) {
-                return Ok(Ok(info));
-            }
-            swapchains.iter().map(stand_in).collect()
+            let of = |h: &u64| s.swapchains.get(h).map(|c| (c.immediate, c.fifo)).unwrap_or_default();
+            swapchains.iter().map(of).collect()
         };
+        if chains.iter().all(|(i, f)| i.stand_in.is_none() && f.is_none_or(|f| f.stand_in.is_none())) {
+            return Ok(Ok(info));
+        }
         let head = mem.read_u64(info + offset_of!(BaseStructure, p_next) as u64)?;
         let Some(at) = find_in_chain(mem, head, SWAPCHAIN_PRESENT_MODE_INFO)? else { return Ok(Ok(info)) };
         let mut modes = guest_modes(mem, at)?;
-        for (mode, stand_in) in modes.iter_mut().zip(stand_ins) {
-            if let (IMMEDIATE, Some(m)) = (*mode, stand_in) {
-                *mode = m;
-            }
+        for (mode, (immediate, fifo)) in modes.iter_mut().zip(chains) {
+            *mode = host_mode(*mode, immediate, fifo);
         }
         Ok(match with_modes(mem, scratch, head, SWAPCHAIN_PRESENT_MODE_INFO, &modes)? {
             Ok(head) => Ok(relinked(mem, scratch, info, size_of::<PresentInfo>(), head)?),
             Err(e) => Err(e),
         })
     }
+}
+
+/// The host's mode for the program's `mode` on a swapchain.
+fn host_mode(mode: u32, immediate: Immediate, fifo: Option<Fifo>) -> u32 {
+    let stand_in = if mode == IMMEDIATE {
+        immediate.stand_in
+    } else if win32::is_fifo(mode) {
+        fifo.and_then(|f| f.stand_in)
+    } else {
+        None
+    };
+    stand_in.unwrap_or(mode)
 }
 
 /// The chain at `head` with the [`PresentModeList`] of type `s_type` naming
@@ -344,7 +371,7 @@ fn relinked(mem: &dyn Memory, scratch: &mut dyn Scratch, addr: u64, size: usize,
 }
 
 /// The modes of the guest's [`PresentModeList`] at `at`.
-fn guest_modes(mem: &dyn Memory, at: u64) -> Result<Vec<u32>, Fault> {
+pub(super) fn guest_modes(mem: &dyn Memory, at: u64) -> Result<Vec<u32>, Fault> {
     let n = mem.read_u32(at + offset_of!(PresentModeList, count) as u64)? as usize;
     read_modes(mem, mem.read_u64(at + offset_of!(PresentModeList, p_present_modes) as u64)?, n)
 }

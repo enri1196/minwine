@@ -2065,9 +2065,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   goes on at 20 frames a second. At interval 0 nothing waits, and frames may
   tear where the compositor allows it. Intervals of 2 and up, and programs that
   call `opengl32.dll`'s `wglSwapBuffers` themselves, keep Mesa's uneven wait.
-  Cases `m10_gl_swap_interval` and `m10_gl_swap_bracket`. Known, and older:
-  Direct3D's `Present(1)` hangs while its window is hidden (D3D11 under sway,
-  which has no `wp_fifo_v1`).
+  Cases `m10_gl_swap_interval` and `m10_gl_swap_bracket`.
+- Direct3D 11 and 12 at `Present(1)`, and a program's own Vulkan with FIFO, go on
+  while the window is hidden, covered or on another workspace, at 20 frames a
+  second, on compositors without `wp_fifo_v1` (M10, D1090). They froze, message
+  loop and all. A visible window keeps the driver's own FIFO with the same frame
+  times. When a visible window is covered, one frame takes half a second. A
+  present to a destroyed window signals its fence, so that Direct3D 11 no longer
+  hangs when it releases its swap chain. Cases `m10_d3d11_present_hidden`,
+  `m10_d3d12_present_hidden` and `m10_vulkan_fifo_hidden`.
 - Hiding or showing a window while its frames are presented no longer ends the
   display connection, for OpenGL, Direct3D and Vulkan (M10, D1089): a present and
   a hide or show of the same window take turns.

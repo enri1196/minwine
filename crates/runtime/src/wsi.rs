@@ -33,7 +33,7 @@ use nt_types::vulkan::result;
 use nt_types::window::swap;
 use platform::service::Command;
 use platform::video::{Command as Video, WindowEvent, WsiSize};
-use vulkan::engine::WaylandWindow;
+use vulkan::engine::{FifoFrame, WaylandWindow};
 use vulkan::surface::{Acquired, Destroyed, Released, Size, Slot, Snapshot, Surfaces, Token};
 
 use crate::dispatch::{Runtime, blocked, lock};
@@ -47,6 +47,11 @@ pub(crate) trait WindowSystem {
     /// The window `token` names, one destroyed meanwhile too, until its last
     /// surface goes.
     fn window_of(&self, token: u64) -> Option<u64>;
+    /// Before a FIFO present of the window: whether the driver may get it
+    /// (D1090).
+    fn fifo_frame(&self, token: u64, f: FifoFrame) -> bool;
+    /// The window is not drawn; `look` looks at its last FIFO frame now.
+    fn undrawn(&self, token: u64, look: bool) -> bool;
     fn wayland_display(&self) -> u64;
     /// The adapter LUID of the card with DRM minor `minor` (D825).
     fn adapter_luid(&self, minor: u32) -> Option<u64>;
@@ -336,6 +341,20 @@ impl<H: Host> WindowSystem for Runtime<H> {
 
     fn window_of(&self, token: u64) -> Option<u64> {
         self.wsi.window_of(token)
+    }
+
+    fn fifo_frame(&self, token: u64, f: FifoFrame) -> bool {
+        let Some(hwnd) = self.wsi.window_of(token) else { return true };
+        let f = sys::sdl::FifoFrame { swapchain: f.swapchain, fifo: f.fifo, stand_in: f.stand_in };
+        blocked(|| sys::sdl::fifo_frame(hwnd, f)).unwrap_or_else(|e| {
+            self.log(&e);
+            true
+        })
+    }
+
+    fn undrawn(&self, token: u64, look: bool) -> bool {
+        let undrawn = if look { sys::sdl::look } else { sys::sdl::undrawn };
+        self.wsi.window_of(token).is_some_and(undrawn)
     }
 
     fn wayland_display(&self) -> u64 {

@@ -4888,7 +4888,7 @@ vulkan-1.dll vkCreateSwapchainKHR                              tested       test
 vulkan-1.dll vkDestroySwapchainKHR                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1
 vulkan-1.dll vkGetSwapchainImagesKHR                           implemented   # forwarded to the host (D754); m10_vulkan_window calls it
 vulkan-1.dll vkAcquireNextImageKHR                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: lost, or out of date once the window's size moved
-vulkan-1.dll vkQueuePresentKHR                                 tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1, D761: lost before the driver; else the host presents, then out of date per swapchain
+vulkan-1.dll vkQueuePresentKHR                                 tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window,conformance:m10_vulkan_fifo_hidden   # D754 §1, D761: lost before the driver; else the host presents, then out of date per swapchain; not when the window is not drawn (D1090)
 vulkan-1.dll vkCreateWin32SurfaceKHR                           tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the window acquired, then the host's vkCreateWaylandSurfaceKHR
 vulkan-1.dll vkGetPhysicalDeviceWin32PresentationSupportKHR    tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the host's Wayland support on SDL's display
 vulkan-1.dll vkGetPhysicalDeviceFeatures2                      implemented
