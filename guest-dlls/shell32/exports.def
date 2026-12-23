@@ -4,6 +4,7 @@
 ; (D348, amending D325); CommandLineToArgvW (shcore's) and the HDROP
 ; functions with DragAcceptFiles (D435); SHAddToRecentDocs, a shell link
 ; in the Recent folder (D748); SHCreateItemFromParsingName (D753);
+; SHFileOperationA/W, SHGetFileInfoA/W (D1118);
 ; SHCreateDirectoryExW (D776); ShellExecuteA/W, which start nothing (D789). The rest of the desktop shell is missing
 ; exports.
 LIBRARY shell32.dll
@@ -20,6 +21,10 @@ ILIsEqual
 SHAddToRecentDocs
 SHCreateDirectoryExW
 SHCreateItemFromParsingName
+SHFileOperationA
+SHFileOperationW
+SHGetFileInfoA
+SHGetFileInfoW
 SHGetFolderLocation
 SHGetFolderPathA
 SHGetFolderPathW

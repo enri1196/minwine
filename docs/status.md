@@ -2172,6 +2172,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `CancelIoEx` finds it, job limits and the processor records have their x86
   layouts, a missing export binds to a fail-closed thunk, and an exe without
   relocations always gets its base. Case `m11_wow64_async`.
+- What installers call first (M11, D1118), in both widths: `SHFileOperationA/W`
+  (deletions are permanent: there is no Recycle Bin), `SHGetFileInfoA/W`
+  without icons, `CharNext`/`CharPrev`, `CreateBrushIndirect`,
+  `EnumCalendarInfoW` and shfolder.dll; kernel32's Interlocked functions for
+  32-bit programs. A crash in a 32-bit program ends it with the exception's
+  code. The Notepad++ 8.9.9 installer (NSIS, 32-bit) installs with `/S`.
+  Cases `m11_shell_files` and `m11_wow64_shell`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

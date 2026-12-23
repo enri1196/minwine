@@ -1,0 +1,11 @@
+# M11, D1118, self-checking (tests/guest-progs/m11_shell_files.c): what
+# installers call first. SHFileOperation copies, moves, renames and deletes
+# files and trees under a temporary directory, SHGetFileInfo names and types
+# them, and CharNext, CharPrev, EnumCalendarInfoW, GetUserDefaultLangID and
+# CreateBrushIndirect give their documented answers. No goldens: it must exit
+# 0 (D49).
+exe = m11_shell_files.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

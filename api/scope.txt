@@ -38,6 +38,7 @@ tier psapi.dll                     later
 tier d3dcompiler_47.dll            later
 tier rpcrt4.dll                    later
 tier shell32.dll                   later
+tier shfolder.dll                  later
 tier shlwapi.dll                   later
 tier ole32.dll                     later
 tier combase.dll                   later
@@ -842,6 +843,13 @@ plan ntdll.dll NtRaiseHardError|ZwRaiseHardError M11
 plan ntdll.dll DbgBreakPoint|DbgUserBreakPoint|DbgUiRemoteBreakin|DbgUiIssueRemoteBreakin|RtlpQueryProcessDebugInformationRemote|NtCreateThread|ZwCreateThread|NtCreateSectionEx|ZwCreateSectionEx|NtCreateWorkerFactory|ZwCreateWorkerFactory|LdrEnumerateLoadedModules|RtlRandomEx M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
+# D1118: what the target installers (NSIS, Inno Setup) import. shfolder.dll
+# is loaded by name.
+plan shell32.dll SHFileOperationA|SHFileOperationW|SHGetFileInfoA|SHGetFileInfoW M11
+plan user32.dll CharNextA|CharNextExA|CharNextW|CharPrevA|CharPrevExA|CharPrevW|ExitWindowsEx M11
+plan gdi32.dll CreateBrushIndirect M11
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll EnumCalendarInfoW|EnumCalendarInfoExW|GetSystemDefaultLangID|GetUserDefaultLangID M11
+plan shfolder.dll SHGetFolderPathA|SHGetFolderPathW M11
 plan ws2_32.dll InetNtopW M11
 # D1074: the protocol and service lookups a target's online SDK imports.
 plan ws2_32.dll getprotobyname|getprotobynumber|getservbyname|getservbyport M11
@@ -1030,8 +1038,6 @@ plan kernel32.dll CreateNlsSecurityDescriptor later
 plan kernel32.dll EnumCalendarInfoA later
 plan kernel32.dll EnumCalendarInfoExA later
 plan kernel32.dll EnumCalendarInfoExEx later
-plan kernel32.dll EnumCalendarInfoExW later
-plan kernel32.dll EnumCalendarInfoW later
 plan kernel32.dll EnumDateFormatsA later
 plan kernel32.dll EnumDateFormatsExA later
 plan kernel32.dll EnumDateFormatsExEx later
@@ -1081,14 +1087,12 @@ plan kernel32.dll GetStringTypeA later
 plan kernel32.dll GetStringTypeExA later
 plan kernel32.dll GetStringTypeExW later
 plan kernel32.dll GetSystemDefaultLCID later
-plan kernel32.dll GetSystemDefaultLangID later
 plan kernel32.dll GetThreadLocale later
 plan kernel32.dll GetTimeFormatA later
 plan kernel32.dll GetTimeFormatAWorker later
 plan kernel32.dll GetTimeFormatEx later
 plan kernel32.dll GetTimeFormatWWorker later
 plan kernel32.dll GetUserDefaultGeoName later
-plan kernel32.dll GetUserDefaultLangID later
 plan kernel32.dll GetUserGeoID later
 plan kernel32.dll IsCalendarLeapDay later
 plan kernel32.dll IsCalendarLeapMonth later
@@ -1154,8 +1158,6 @@ plan kernelbase.dll CompareStringA later
 plan kernelbase.dll CompareStringEx later
 plan kernelbase.dll ConvertDefaultLocale later
 plan kernelbase.dll EnumCalendarInfoExEx later
-plan kernelbase.dll EnumCalendarInfoExW later
-plan kernelbase.dll EnumCalendarInfoW later
 plan kernelbase.dll EnumDateFormatsExEx later
 plan kernelbase.dll EnumDateFormatsExW later
 plan kernelbase.dll EnumDateFormatsW later
@@ -1182,12 +1184,10 @@ plan kernelbase.dll GetStringScripts later
 plan kernelbase.dll GetStringTypeA later
 plan kernelbase.dll GetStringTypeExW later
 plan kernelbase.dll GetSystemDefaultLCID later
-plan kernelbase.dll GetSystemDefaultLangID later
 plan kernelbase.dll GetThreadLocale later
 plan kernelbase.dll GetTimeFormatA later
 plan kernelbase.dll GetTimeFormatEx later
 plan kernelbase.dll GetUserDefaultGeoName later
-plan kernelbase.dll GetUserDefaultLangID later
 plan kernelbase.dll GetUserGeoID later
 plan kernelbase.dll IsDBCSLeadByte later
 plan kernelbase.dll IsNLSDefinedString later

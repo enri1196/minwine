@@ -225,6 +225,16 @@ pub fn compare_exchange_i32(addr: u64, old: i32, new: i32) -> bool {
     a.compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire).is_ok()
 }
 
+/// `InterlockedCompareExchange` on an `i32`; returns the previous value.
+#[inline]
+pub fn compare_swap_i32(addr: u64, old: i32, new: i32) -> i32 {
+    // SAFETY: as for `atomic_add_i32`.
+    let a = unsafe { AtomicI32::from_ptr(addr as *mut i32) };
+    match a.compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(v) | Err(v) => v,
+    }
+}
+
 /// The TEB (`gs:[0x30]`).
 #[cfg(target_arch = "x86_64")]
 pub fn teb() -> u64 {

@@ -208,7 +208,7 @@ pub const SYSWOW64: &str = "target/guest/syswow64";
 
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
 /// and slice 4's (D1115). The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 15] = [
+pub const WOW64_DLLS: [&str; 16] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -220,6 +220,7 @@ pub const WOW64_DLLS: [&str; 15] = [
     "ole32",
     "oleaut32",
     "shell32",
+    "shfolder",
     "comctl32",
     "comdlg32",
     "shcore",

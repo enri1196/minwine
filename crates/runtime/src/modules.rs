@@ -925,6 +925,13 @@ impl Modules {
             if dos.encode_utf16().count() > ldr::MAX_FULL_NAME {
                 return Err(RunError::Status { what: format!("module name {dos}"), status: NtStatus::NAME_TOO_LONG });
             }
+            // A path under System32 is SysWOW64's for 32-bit code, as its
+            // file calls see it (D1110, D1118).
+            let name: Vec<u16> = nt.encode_utf16().collect();
+            let nt = match nt_abi::wow64::redirect_system32(&name, true) {
+                Some(n) if self.wow64 => String::from_utf16_lossy(&n),
+                _ => nt,
+            };
             match env.open_image(&nt) {
                 Ok(file) => return Ok((dos, file)),
                 Err(s) if not_found(s) => continue,

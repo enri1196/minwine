@@ -25,6 +25,12 @@ ChangeWindowMessageFilter
 ChangeWindowMessageFilterEx
 CharLowerBuffW
 CharLowerW
+CharNextA
+CharNextExA
+CharNextW
+CharPrevA
+CharPrevExA
+CharPrevW
 CharToOemA
 CharToOemBuffA
 CharToOemBuffW
@@ -116,6 +122,7 @@ EnumPropsW
 EnumThreadWindows
 EnumWindows
 EqualRect
+ExitWindowsEx
 FillRect
 FindWindowA
 FindWindowExA

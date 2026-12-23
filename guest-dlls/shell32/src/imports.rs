@@ -21,6 +21,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn ExpandEnvironmentStringsW(src: Ptr, dst: Ptr, size: u32) -> u32;
     fn GetEnvironmentVariableW(name: Ptr, buf: Ptr, size: u32) -> u32;
     fn GetFileAttributesW(name: Ptr) -> u32;
+    fn SetFileAttributesW(name: Ptr, attributes: u32) -> u32;
+    fn RemoveDirectoryW(name: Ptr) -> u32;
+    fn MoveFileExW(from: Ptr, to: Ptr, flags: u32) -> u32;
+    fn CopyFileW(from: Ptr, to: Ptr, fail_if_exists: u32) -> u32;
     fn CreateDirectoryW(name: Ptr, sa: Ptr) -> u32;
     fn GetWindowsDirectoryW(buf: Ptr, size: u32) -> u32;
     fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
@@ -56,6 +60,7 @@ guest_common::imports! { "minwine_combase", raw_combase;
 
 guest_common::imports! { "minwine_user32", raw_user32;
     fn IsWindow(hwnd: SPtr) -> u32;
+    fn MessageBoxW(owner: SPtr, text: Ptr, caption: Ptr, kind: u32) -> i32;
 }
 
 // The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's

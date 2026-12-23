@@ -105,6 +105,8 @@ DisconnectNamedPipe
 DosDateTimeToFileTime
 DuplicateHandle
 EnterSynchronizationBarrier
+EnumCalendarInfoExW
+EnumCalendarInfoW
 ExitProcess
 ExitThread = NTDLL.RtlExitUserThread
 ExpandEnvironmentStringsA
@@ -290,6 +292,8 @@ CopySid
 CreateWellKnownSid
 EqualSid
 GetLengthSid
+GetSystemDefaultLangID
+GetUserDefaultLangID
 ImpersonateSelf
 IsValidSid
 GetStartupInfoA

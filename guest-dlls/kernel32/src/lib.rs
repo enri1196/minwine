@@ -18,6 +18,8 @@ extern crate alloc;
 
 pub mod atom;
 mod imports;
+#[cfg(target_arch = "x86")]
+pub mod interlocked;
 pub mod jobs;
 pub mod profile;
 pub mod resupdate;

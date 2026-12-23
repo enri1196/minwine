@@ -165,7 +165,8 @@ const ZW_NOT_ALIASED: [&str; 2] = ["ZwAlertThread", "ZwTestAlert"];
 /// of `Name` from the first of these DLLs that exports it. The entry runs
 /// that function, so without a status line of its own it takes the
 /// function's status, as a forwarder does.
-const IMPORT_ENTRIES: [(&str, &str, &[&str]); 1] = [("kernel32.dll", "k32_", &["kernelbase.dll", "ntdll.dll"])];
+const IMPORT_ENTRIES: [(&str, &str, &[&str]); 2] =
+    [("kernel32.dll", "k32_", &["kernelbase.dll", "ntdll.dll"]), ("shfolder.dll", "sf_", &["shell32.dll"])];
 
 pub fn is_contract(dll: &str) -> bool {
     dll.starts_with("api-ms-") || dll.starts_with("ext-ms-")

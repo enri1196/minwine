@@ -1631,6 +1631,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "shfolder"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "shlwapi"
 version = "0.0.1"
 dependencies = [

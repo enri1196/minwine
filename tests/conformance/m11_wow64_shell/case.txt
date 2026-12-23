@@ -1,0 +1,10 @@
+# M11, D1118, self-checking (tests/guest-progs/m11_wow64_shell.c):
+# m11_shell_files built for x86 (SHFILEOPSTRUCTW is 30 bytes there and
+# SHFILEINFOW 692), then kernel32's x86-only Interlocked functions,
+# SHFOLDER.DLL loaded by its System32 path, and a 32-bit program that calls
+# NULL, which ends with 0xC0000005. No goldens: it must exit 0 (D49).
+exe = m11_wow64_shell.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

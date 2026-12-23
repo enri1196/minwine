@@ -6,7 +6,9 @@
 //! DragAcceptFiles are in [`drop`] (D435); CommandLineToArgvW is a
 //! forwarder to shcore; SHAddToRecentDocs, which writes a shell link into
 //! the Recent folder, is in [`recent`] (D748). ShellExecuteA and
-//! ShellExecuteW, which start nothing, are in [`execute`] (D789). Everything else of Windows'
+//! ShellExecuteW, which start nothing, are in [`execute`] (D789).
+//! SHFileOperation is in [`fileop`] and SHGetFileInfo in [`fileinfo`]
+//! (D1118). Everything else of Windows'
 //! shell32 is a missing export.
 
 #![no_std]
@@ -14,6 +16,8 @@
 
 mod drop;
 mod execute;
+mod fileinfo;
+mod fileop;
 mod idl;
 mod imports;
 mod mkdir;

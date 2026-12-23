@@ -7,6 +7,7 @@ use nt_types::Ptr;
 
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
+const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
 
 /// A character's case mapping as Windows' CharUpper and CharLower give it:
 /// the Unicode simple mapping when it is one character, else the character
@@ -33,6 +34,62 @@ fn props(c: u16) -> (bool, bool, bool, bool) {
         Some(ch) => (ch.is_alphabetic(), ch.is_alphanumeric(), ch.is_uppercase(), ch.is_lowercase()),
         None => (false, false, false, false),
     }
+}
+
+/// `LPWSTR CharNextW(LPCWSTR lpsz)`: the next unit, the end's own address
+/// at the end (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn CharNextW(p: Ptr) -> u64 {
+    let p = GuestPtr::<u16>::new(nt_types::wide(p));
+    if p.read() == 0 { p.addr() } else { p.add(1).addr() }
+}
+
+/// `LPWSTR CharPrevW(LPCWSTR lpszStart, LPCWSTR lpszCurrent)`: the unit
+/// before, `lpszCurrent` itself at the start.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharPrevW(start: Ptr, p: Ptr) -> u64 {
+    let (start, p) = (nt_types::wide(start), nt_types::wide(p));
+    if p > start { p - size_of::<u16>() as u64 } else { p }
+}
+
+/// `LPSTR CharNextA(LPCSTR lpsz)`: the process code page is 1252 or UTF-8
+/// (D314), and neither has lead bytes: a character is a byte, as
+/// IsDBCSLeadByte says.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharNextA(p: Ptr) -> u64 {
+    let p = GuestPtr::<u8>::new(nt_types::wide(p));
+    if p.read() == 0 { p.addr() } else { p.add(1).addr() }
+}
+
+/// `LPSTR CharPrevA(LPCSTR lpszStart, LPCSTR lpszCurrent)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharPrevA(start: Ptr, p: Ptr) -> u64 {
+    let (start, p) = (nt_types::wide(start), nt_types::wide(p));
+    if p > start { p - 1 } else { p }
+}
+
+/// `LPSTR CharNextExA(WORD CodePage, LPCSTR lpCurrentChar, DWORD dwFlags)`:
+/// as CharNextA; no code page here has lead bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharNextExA(_cp: u16, p: Ptr, _flags: u32) -> u64 {
+    CharNextA(p)
+}
+
+/// `LPSTR CharPrevExA(WORD CodePage, LPCSTR lpStart, LPCSTR lpCurrentChar,
+/// DWORD dwFlags)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharPrevExA(_cp: u16, start: Ptr, p: Ptr, _flags: u32) -> u64 {
+    CharPrevA(start, p)
+}
+
+/// `BOOL ExitWindowsEx(UINT uFlags, DWORD dwReason)`: minwine has no
+/// session to end and never touches the host's, so it answers as Windows
+/// does a caller without the shutdown privilege: FALSE and
+/// ERROR_PRIVILEGE_NOT_HELD (D1118).
+#[unsafe(no_mangle)]
+pub extern "system" fn ExitWindowsEx(_flags: u32, _reason: u32) -> u32 {
+    ptr::set_last_error(ERROR_PRIVILEGE_NOT_HELD);
+    0
 }
 
 /// CharUpperW and CharLowerW: a value whose high word is 0 is one

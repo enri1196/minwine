@@ -1007,6 +1007,7 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | ntdsapi.dll (M11, D956) | `0x3FF8_4800_0000` |
 | mfplat.dll (M11, D1002) | `0x3FF8_4900_0000` |
 | mfreadwrite.dll (M11, D1002) | `0x3FF8_4A00_0000` |
+| shfolder.dll (M11, D1118) | `0x3FF8_4B00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -7046,17 +7047,20 @@ the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 | PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
-**DLLs.** The 32-bit set (D1116: ntdll, kernelbase, kernel32,
+**DLLs.** The 32-bit set (D1116, D1118: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
-comctl32, comdlg32, shcore, winspool) is built for `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and installed
-in the prefix's `Windows\SysWOW64`, the search directory after the
-application's. Their preferred bases follow D1111's rule (16 MiB x64 slot k
-becomes `0x7000_0000 + k × 4 MiB`): ntdll `0x7000_0000`, kernelbase
-`0x7040_0000`, kernel32 `0x7080_0000`. A missing export binds to a
-fail-closed thunk; a missing DLL fails the load (D1117).
-The 32-bit ntdll adds `RtlWow64EnableFsRedirection` and
-`RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED` in a
-64-bit process (D1114).
+shfolder, comctl32, comdlg32, shcore, winspool) is built for
+`i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
+installed in the prefix's `Windows\SysWOW64`, the search directory after the
+application's. A path under `System32` names `SysWOW64`'s file, for the loader
+as for file calls (D1118). `exports32.def` in a DLL's crate lists the names
+only its 32-bit build exports: kernel32's Interlocked functions. The DLLs'
+preferred bases follow D1111's rule (16 MiB x64 slot k becomes `0x7000_0000 +
+k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
+`0x7080_0000`. A missing export binds to a fail-closed thunk; a missing DLL
+fails the load (D1117). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`
+and `RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED`
+in a 64-bit process (D1114).
 
 **Window system** (D1116): `MinwineWindow`'s structures are x86's in 32-bit
 code and converted per operation, but for `GetRawInputBuffer`'s records, which

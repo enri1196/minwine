@@ -295,6 +295,26 @@ pub extern "system" fn CreatePatternBrush(bitmap: SPtr) -> u64 {
     dc(d::PATTERN, &[bitmap])
 }
 
+/// `HBRUSH CreateBrushIndirect(const LOGBRUSH *plbrush)`: a solid, hatched,
+/// pattern or null brush; the DIB pattern styles are not there (NULL, as for
+/// a style that does not exist).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
+    const BS_SOLID: u32 = 0;
+    const BS_NULL: u32 = 1;
+    const BS_HATCHED: u32 = 2;
+    const BS_PATTERN: u32 = 3;
+    const NULL_BRUSH: i32 = 5;
+    let lb = GuestPtr::<LogBrush>::new(nt_types::wide(brush)).read();
+    match lb.style {
+        BS_SOLID => crate::CreateSolidBrush(lb.color),
+        BS_NULL => crate::GetStockObject(NULL_BRUSH),
+        BS_HATCHED => CreateHatchBrush(lb.hatch as i32, lb.color),
+        BS_PATTERN => CreatePatternBrush(lb.hatch as SPtr),
+        _ => 0,
+    }
+}
+
 // ------------------------------------------------------------ lines and shapes
 
 #[unsafe(no_mangle)]

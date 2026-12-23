@@ -54,6 +54,34 @@ fn make(p: &mut PathBuf, n: usize, sa: u64) -> u32 {
     if ok { 0 } else { k::GetLastError() }
 }
 
+/// The directory `p` and its missing parents: 0 or a Win32 error, an
+/// existing one's ERROR_ALREADY_EXISTS among them.
+pub(crate) fn make_all(p: &mut PathBuf, sa: u64) -> u32 {
+    let n = p.len;
+    // The directory itself first: done, or there, or a parent missing.
+    terminated(p);
+    match make(p, n, sa) {
+        0 => return 0,
+        ERROR_PATH_NOT_FOUND => {}
+        e => return e,
+    }
+    // Each missing parent, from the root down (an existing one answers
+    // ERROR_ALREADY_EXISTS), then the directory again.
+    let root = shell::cch::skip_root(p).unwrap_or(0);
+    for i in root + 1..n {
+        if p.u[i] == BACKSLASH {
+            if p.u[i - 1] == BACKSLASH {
+                continue;
+            }
+            match make(p, i, sa) {
+                0 | ERROR_ALREADY_EXISTS => {}
+                e => return e,
+            }
+        }
+    }
+    make(p, n, sa)
+}
+
 /// `int SHCreateDirectoryExW(HWND hwnd, LPCWSTR pszPath, const
 /// SECURITY_ATTRIBUTES *psa)`: ERROR_SUCCESS or a Win32 error code.
 #[unsafe(no_mangle)]
@@ -72,28 +100,7 @@ pub extern "system" fn SHCreateDirectoryExW(_hwnd: SPtr, path: Ptr, sa: Ptr) -> 
     if n == 0 || (p.u[0] != BACKSLASH && !(n > 1 && p.u[1] == COLON)) {
         return fail(ERROR_BAD_PATHNAME);
     }
-    // The directory itself first: done, or there, or a parent missing.
-    terminated(&mut p);
-    match make(&mut p, n, sa) {
-        0 => return done(),
-        ERROR_PATH_NOT_FOUND => {}
-        e => return fail(e),
-    }
-    // Each missing parent, from the root down (an existing one answers
-    // ERROR_ALREADY_EXISTS), then the directory again.
-    let root = shell::cch::skip_root(&p).unwrap_or(0);
-    for i in root + 1..n {
-        if p.u[i] == BACKSLASH {
-            if p.u[i - 1] == BACKSLASH {
-                continue;
-            }
-            match make(&mut p, i, sa) {
-                0 | ERROR_ALREADY_EXISTS => {}
-                e => return fail(e),
-            }
-        }
-    }
-    match make(&mut p, n, sa) {
+    match make_all(&mut p, sa) {
         0 => done(),
         e => fail(e),
     }

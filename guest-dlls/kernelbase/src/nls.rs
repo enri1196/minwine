@@ -263,6 +263,100 @@ pub extern "system" fn GetUserDefaultLCID() -> u32 {
     0x409
 }
 
+/// `LANGID GetUserDefaultLangID()`: the user locale's language.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserDefaultLangID() -> u16 {
+    GetUserDefaultLCID() as u16
+}
+
+/// `LANGID GetSystemDefaultLangID()`: the system locale's language, the
+/// same.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemDefaultLangID() -> u16 {
+    GetUserDefaultLCID() as u16
+}
+
+/// The locale item (`LCTYPE`) that holds the Gregorian calendar's `CALTYPE`
+/// (Learn, "Calendar Type Information"): its date formats and names.
+fn calendar_item(cal_type: u32) -> Option<u32> {
+    Some(match cal_type {
+        CAL_SSHORTDATE => 0x1f,
+        CAL_SLONGDATE => 0x20,
+        // CAL_SDAYNAME1 to 7, CAL_SABBREVDAYNAME1 to 7.
+        0x07..=0x0d => 0x2a + cal_type - 0x07,
+        0x0e..=0x14 => 0x31 + cal_type - 0x0e,
+        // CAL_SMONTHNAME1 to 12, CAL_SABBREVMONTHNAME1 to 12.
+        0x15..=0x20 => 0x38 + cal_type - 0x15,
+        0x22..=0x2d => 0x44 + cal_type - 0x22,
+        CAL_SYEARMONTH => 0x1006,
+        _ => return None,
+    })
+}
+
+const CAL_ICALINTVALUE: u32 = 0x01;
+const CAL_SCALNAME: u32 = 0x02;
+const CAL_SERASTRING: u32 = 0x04;
+const CAL_SSHORTDATE: u32 = 0x05;
+const CAL_SLONGDATE: u32 = 0x06;
+const CAL_SYEARMONTH: u32 = 0x2f;
+/// `CAL_GREGORIAN`, English (United States)'s only calendar, and
+/// `ENUM_ALL_CALENDARS`.
+const CAL_GREGORIAN: u32 = 1;
+const ENUM_ALL_CALENDARS: u32 = u32::MAX;
+/// `CAL_NOUSEROVERRIDE`, `CAL_USE_CP_ACP`: nothing here has either.
+const CAL_FLAGS: u32 = 0xc000_0000;
+
+/// `EnumCalendarInfoW` and `ExW` (D1118): one call of `callback` with the
+/// Gregorian calendar's text for `cal_type`. A calendar the locale does not
+/// have is ERROR_INVALID_PARAMETER, a type not kept here
+/// ERROR_INVALID_FLAGS, as an unknown one.
+fn enum_calendar(callback: u64, lcid: u32, calendar: u32, cal_type: u32, with_id: bool) -> u32 {
+    if callback == 0 || !matches!(which_lcid(lcid), Which::EnUs) {
+        return fail(err::INVALID_PARAMETER);
+    }
+    if calendar != ENUM_ALL_CALENDARS && calendar != CAL_GREGORIAN {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let mut text = [0u16; 80];
+    let cal_type = cal_type & !CAL_FLAGS;
+    let fixed = match cal_type {
+        CAL_ICALINTVALUE => "1",
+        CAL_SCALNAME => "Gregorian Calendar",
+        CAL_SERASTRING => "A.D.",
+        _ => {
+            let Some(item) = calendar_item(cal_type) else { return fail(err::INVALID_FLAGS) };
+            let (at, cap) = (text.as_mut_ptr() as u64, text.len() as i32);
+            if locale_info(which_lcid(lcid), item, at, cap, 2) == 0 {
+                return 0;
+            }
+            ""
+        }
+    };
+    for (to, c) in text.iter_mut().zip(fixed.encode_utf16()) {
+        *to = c;
+    }
+    let text = text.as_mut_ptr() as u64;
+    if with_id {
+        ptr::call2(callback, text, u64::from(CAL_GREGORIAN));
+    } else {
+        ptr::call1(callback, text);
+    }
+    TRUE
+}
+
+/// `BOOL EnumCalendarInfoW(CALINFO_ENUMPROCW, LCID, CALID, CALTYPE)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumCalendarInfoW(callback: Ptr, lcid: u32, calendar: u32, cal_type: u32) -> u32 {
+    enum_calendar(nt_types::wide(callback), lcid, calendar, cal_type, false)
+}
+
+/// `BOOL EnumCalendarInfoExW(CALINFO_ENUMPROCEXW, LCID, CALID, CALTYPE)`:
+/// the callback gets the calendar's number too.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumCalendarInfoExW(callback: Ptr, lcid: u32, calendar: u32, cal_type: u32) -> u32 {
+    enum_calendar(nt_types::wide(callback), lcid, calendar, cal_type, true)
+}
+
 /// `BOOL IsValidLocale(LCID locale, DWORD flags)`: `LCID_INSTALLED` (1) or
 /// `LCID_SUPPORTED` (2); only English (United States) is installed and
 /// supported here. Other flags fail with `ERROR_INVALID_FLAGS`

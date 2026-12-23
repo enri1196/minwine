@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1099 entries: 1086 active, 13 superseded.
+1100 entries: 1087 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1124,5 +1124,6 @@ is in `claude.md`, section "Decisions".
 | D1115 | M11 WoW64 slice 4: the installer DLL set before the CRT, and its 32-bit layouts | active | M11 | D1116 | — | [D1115-m11-wow64-slice-4-installer-dll-set-before-the-crt-and-its-32-bit-layouts.md](D1115-m11-wow64-slice-4-installer-dll-set-before-the-crt-and-its-32-bit-layouts.md) |
 | D1116 | M11 WoW64 slice 4: the window calls' thunk, narrow handles and the 15-DLL build (amends D1111, D1114, D1115) | active | M11 | — | — | [D1116-m11-wow64-slice-4-the-window-calls-thunk-narrow-handles-and-the-15-dll-build-amends-d1111-d1114-d1115.md](D1116-m11-wow64-slice-4-the-window-calls-thunk-narrow-handles-and-the-15-dll-build-amends-d1111-d1114-d1115.md) |
 | D1117 | M11 WoW64: I/O that pends, missing exports and the exe's range (amends D1112 and D1114) | active | M11 | — | — | [D1117-m11-wow64-io-that-pends-missing-exports-and-the-exes-range-amends-d1112-and-d1114.md](D1117-m11-wow64-io-that-pends-missing-exports-and-the-exes-range-amends-d1112-and-d1114.md) |
+| D1118 | M11 WoW64: what installers call first, and crashes of 32-bit programs | active | M11 | — | — | [D1118-m11-wow64-what-installers-call-first-and-crashes-of-32-bit-programs.md](D1118-m11-wow64-what-installers-call-first-and-crashes-of-32-bit-programs.md) |
 
 <!-- index:end -->

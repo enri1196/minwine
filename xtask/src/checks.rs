@@ -752,7 +752,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 74] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 75] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -833,6 +833,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 74] = [
     ("ntdsapi.dll", 0x3ff8_4800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("mfplat.dll", 0x3ff8_4900_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
     ("mfreadwrite.dll", 0x3ff8_4a00_0000, &["ntdll.dll", "kernelbase.dll", "mfplat.dll"]),
+    ("shfolder.dll", 0x3ff8_4b00_0000, &["shell32.dll"]),
 ];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
@@ -1033,7 +1034,8 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 /// - is a PE32 image at [`x86_image_base`] of its [`GUEST_DLLS`] base and
 ///   imports only along that DLL's import direction;
 /// - exports a subset of its `exports.def` (the modules not yet ported are
-///   left out, D1109), with the `.def`'s forwarders;
+///   left out, D1109), with the `.def`'s forwarders, and every name of its
+///   `exports32.def`, if it has one (D1118);
 /// - gives each export of its own the stdcall decoration (`_Name@N`) that
 ///   llvm-mingw's i686 import library has for it, so a 32-bit caller
 ///   built against the SDK pops the same argument bytes the export does.
@@ -1078,8 +1080,19 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
                 ));
             }
         }
-        let declared: BTreeSet<&str> = def.exports.iter().filter(|e| !e.noname).map(|e| e.name.as_str()).collect();
+        let mut declared: BTreeSet<&str> = def.exports.iter().filter(|e| !e.noname).map(|e| e.name.as_str()).collect();
         let built: BTreeSet<&str> = pe.exports.iter().filter_map(|e| e.name).collect();
+        // Names only the 32-bit DLL has (D1118); it has them all.
+        let own32 =
+            std::fs::read_to_string(root.join("guest-dlls").join(lib).join("exports32.def")).unwrap_or_default();
+        for name in own32.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')) {
+            if !built.contains(name) {
+                errs.push(format!("syswow64: {dll} does not export {name}, but its exports32.def lists it"));
+            }
+            if !declared.insert(name) {
+                errs.push(format!("{dll}: {name} is in both exports.def and exports32.def"));
+            }
+        }
         for extra in built.difference(&declared) {
             errs.push(format!("syswow64: {dll} exports {extra}, which is not in its exports.def"));
         }

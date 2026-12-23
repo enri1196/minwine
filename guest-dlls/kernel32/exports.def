@@ -107,6 +107,8 @@ ChangeTimerQueueTimer = k32_ChangeTimerQueueTimer
 DeleteTimerQueue = k32_DeleteTimerQueue
 DeleteTimerQueueEx = k32_DeleteTimerQueueEx
 DeleteTimerQueueTimer = k32_DeleteTimerQueueTimer
+EnumCalendarInfoExW = k32_EnumCalendarInfoExW
+EnumCalendarInfoW = k32_EnumCalendarInfoW
 GetCurrentApplicationUserModelId = kernelbase.GetCurrentApplicationUserModelId
 GetCurrentPackageFamilyName = kernelbase.GetCurrentPackageFamilyName
 GetCurrentPackageFullName = kernelbase.GetCurrentPackageFullName
@@ -117,6 +119,8 @@ GetProcessHandleCount = k32_GetProcessHandleCount
 CreateToolhelp32Snapshot
 CreateWaitableTimerA
 CreateWaitableTimerExA
+GetSystemDefaultLangID = k32_GetSystemDefaultLangID
+GetUserDefaultLangID = k32_GetUserDefaultLangID
 OpenWaitableTimerA
 ; M9 Task 15 follow-up (D347): kernel32's own code, as on Windows.
 GetNamedPipeClientProcessId

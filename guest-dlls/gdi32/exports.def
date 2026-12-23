@@ -19,6 +19,7 @@ BitBlt
 ChoosePixelFormat
 CombineRgn
 CreateBitmap
+CreateBrushIndirect
 CreateCompatibleBitmap
 CreateCompatibleDC
 CreateDCW

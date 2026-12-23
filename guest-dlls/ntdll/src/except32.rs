@@ -263,7 +263,8 @@ _RtlUserThreadStart@8:
     mov ecx, [esp + 8]
     push ebp
     mov ebp, esp
-    push {handler}
+    mov edx, offset {handler}
+    push edx
     push dword ptr fs:[0]
     mov fs:[0], esp
     push ecx
@@ -282,7 +283,8 @@ _RtlUserFiberStart:
 _RtlUserFiberStart@0:
     push ebp
     mov ebp, esp
-    push {handler}
+    mov edx, offset {handler}
+    push edx
     push dword ptr fs:[0]
     mov fs:[0], esp
     push esi
