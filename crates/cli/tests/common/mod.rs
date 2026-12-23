@@ -49,6 +49,30 @@ pub fn system32() -> PathBuf {
     dir
 }
 
+/// A copy of the binary laid out as an installation in a folder of its own
+/// named `name`: `bin/minwine`, `lib/` with the FFmpeg libraries (D1004) and
+/// `guest/system32` (D1084) with `dlls` alone, each with these bytes; `None`:
+/// no such folder. Returns the binary: a hard link, whose own path
+/// `/proc/self/exe` names. The next run replaces the folder: one named by the
+/// process would keep every build's binary on disk.
+pub fn installed(name: &str, dlls: Option<&[(&str, Vec<u8>)]>) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("installed-{name}"));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    let bin = root.join("bin/minwine");
+    let built = env!("CARGO_BIN_EXE_minwine");
+    std::fs::hard_link(built, &bin).or_else(|_| std::fs::copy(built, &bin).map(drop)).unwrap();
+    std::os::unix::fs::symlink(Path::new(env!("FFMPEG_DIR")).join("lib"), root.join("lib")).unwrap();
+    if let Some(dlls) = dlls {
+        let dir = root.join("guest/system32");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (dll, bytes) in dlls {
+            std::fs::write(dir.join(dll), bytes).unwrap();
+        }
+    }
+    bin
+}
+
 /// `minwine run --system32 <minimal>` in the shared [`test_prefix`]; the
 /// caller adds the exe and its arguments.
 pub fn minwine() -> Command {

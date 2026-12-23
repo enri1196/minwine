@@ -253,8 +253,10 @@ fn default_prefix_persists_and_explicit_prefix_needs_no_home() {
     std::fs::copy(fixture("ntdll_min.dll"), drive.join("Windows/System32/ntdll.dll")).unwrap();
     let marker = drive.join("retained.txt");
     std::fs::write(&marker, b"keep").unwrap();
+    // No guest DLL set beside the binary: the prefix's own System32 (D1084).
+    let bin = common::installed("no-set", None);
     for _ in 0..2 {
-        let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+        let o = Command::new(&bin)
             .env("HOME", &home)
             .env("USER", "fixture")
             .args(["run"])
@@ -275,4 +277,74 @@ fn default_prefix_persists_and_explicit_prefix_needs_no_home() {
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
     assert!(stderr(&o).contains("cannot resolve HOME; pass --prefix"));
+}
+
+/// D1084: without `--system32`, the DLL set beside the binary is the guest's
+/// System32, over the prefix's own; a folder that holds no whole set is
+/// installed from, as before; `--system32` wins over both.
+#[test]
+fn the_dll_set_beside_the_binary_is_the_system32_of_an_ordinary_run() {
+    let ntdll = std::fs::read(fixture("ntdll_min.dll")).unwrap();
+    let bad = b"not a DLL".to_vec();
+    let others = ["kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"];
+    // The loader starts kernel32.dll too: any DLL will do for `min.exe`.
+    let set = |first: &[u8]| -> Vec<(&str, Vec<u8>)> {
+        std::iter::once(("ntdll.dll", first.to_vec())).chain(others.map(|n| (n, ntdll.clone()))).collect()
+    };
+    let run = |bin: &Path, prefix: &Path, options: &[&std::ffi::OsStr]| {
+        Command::new(bin)
+            .env("HOME", common::empty_home())
+            .args(["run", "--prefix"])
+            .arg(prefix)
+            .args(options)
+            .arg(fixture("min.exe"))
+            .output()
+            .unwrap()
+    };
+    let in_prefix = |prefix: &Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(prefix.join("drive_c/Windows/System32"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".dll"))
+            .collect();
+        names.sort();
+        names
+    };
+
+    // A whole set: a fresh prefix gets no copies.
+    let whole = common::installed("whole-set", Some(&set(&ntdll)));
+    let prefix = common::own_prefix("whole-set");
+    let o = run(&whole, &prefix, &[]);
+    assert_eq!((o.status.code(), stderr(&o).as_str()), (Some(16), ""));
+    assert_eq!(in_prefix(&prefix), [""; 0]);
+    // An older copy in the prefix is neither used, reported nor changed.
+    let old = prefix.join("drive_c/Windows/System32/ntdll.dll");
+    std::fs::write(&old, &bad).unwrap();
+    let o = run(&whole, &prefix, &[]);
+    assert_eq!((o.status.code(), stderr(&o).as_str()), (Some(16), ""));
+    assert_eq!(std::fs::read(&old).unwrap(), bad);
+
+    // `--system32` wins over the set beside the binary.
+    let broken = common::installed("broken-set", Some(&set(&bad)));
+    let o = run(&broken, &prefix, &[]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let o = run(&broken, &prefix, &["--system32".as_ref(), common::system32().as_os_str()]);
+    assert_eq!((o.status.code(), stderr(&o).as_str()), (Some(16), ""));
+
+    // A partial set is copied into the prefix, with a line for what it lacks.
+    let partial = common::installed("partial-set", Some(&[("ntdll.dll", ntdll.clone())]));
+    let prefix = common::own_prefix("partial-set");
+    let o = run(&partial, &prefix, &[]);
+    assert_eq!(o.status.code(), Some(16), "{}", stderr(&o));
+    assert!(stderr(&o).contains("kernelbase.dll, kernel32.dll, user32.dll, ucrtbase.dll, msvcrt.dll in neither "));
+    assert_eq!(in_prefix(&prefix), ["ntdll.dll"]);
+
+    // No folder, or an empty one, and a prefix without DLLs: both are named.
+    for (name, dlls) in [("no-folder", None), ("empty-folder", Some(&[][..]))] {
+        let o = run(&common::installed(name, dlls), &common::own_prefix(name), &[]);
+        assert_eq!(o.status.code(), Some(1), "{name}");
+        let e = stderr(&o);
+        assert!(e.contains("ntdll.dll, kernelbase.dll") && e.contains("cargo xtask guest-dlls"), "{name}: {e}");
+        assert!(e.contains("ntdll.dll not found"), "{name}: {e}");
+    }
 }

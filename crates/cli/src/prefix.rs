@@ -13,6 +13,18 @@ pub struct Prefix {
     system32: PathBuf,
 }
 
+/// The DLLs an ordinary run needs at least: what [`Prefix::install`] copies,
+/// and what makes a folder a guest DLL set.
+const CORE_DLLS: [&str; 6] =
+    ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"];
+
+/// Whether `dir` holds a guest DLL set, which an ordinary run then has as its
+/// System32 (D1084): every one of [`CORE_DLLS`]. An absent, empty or partial
+/// folder is none, and [`Prefix::install`] takes what it has.
+pub fn is_guest_set(dir: &Path) -> bool {
+    CORE_DLLS.iter().all(|name| dir.join(name).is_file())
+}
+
 pub fn default_path(home: Option<PathBuf>) -> io::Result<PathBuf> {
     let home =
         home.filter(|p| p.is_absolute()).ok_or_else(|| io::Error::other("cannot resolve HOME; pass --prefix DIR"))?;
@@ -319,7 +331,7 @@ impl Prefix {
     /// each kept DLL that differs from `source`'s copy, for the user.
     pub fn install(&self, source: &Path) -> io::Result<Vec<String>> {
         let (mut missing, mut differ) = (Vec::new(), Vec::new());
-        for name in ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"] {
+        for name in CORE_DLLS {
             let bytes = match fs::read(source.join(name)) {
                 Ok(b) => Some(b),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -638,10 +650,11 @@ mod tests {
             ),
             "{notes:?}"
         );
-        let names = ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"];
-        for name in names {
+        for name in CORE_DLLS {
+            assert!(!is_guest_set(&source), "no set without {name}");
             fs::write(source.join(name), b"one").unwrap();
         }
+        assert!(is_guest_set(&source) && !is_guest_set(&base.join("absent")));
         assert_eq!(p.install(&source).unwrap(), Vec::<String>::new());
         assert_eq!(fs::read(p.drive_c.join("Windows/System32/ntdll.dll")).unwrap(), b"one");
         fs::write(source.join("ntdll.dll"), b"two").unwrap();

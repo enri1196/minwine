@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1065 entries: 1052 active, 13 superseded.
+1066 entries: 1053 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -121,7 +121,7 @@ is in `claude.md`, section "Decisions".
 | D94 | Dedicated full-status descriptor (M8a) | active | M8a | — | — | [D94-dedicated-full-status-descriptor-m8a.md](D94-dedicated-full-status-descriptor-m8a.md) |
 | D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | D255, D289, D312, D361 | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
 | D96 | Remove the transport after direct-path validation (M8a) | active | M8a | — | — | [D96-remove-the-transport-after-direct-path-validation-m8a.md](D96-remove-the-transport-after-direct-path-validation-m8a.md) |
-| D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | D289, D293, D859, D928 | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
+| D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | D289, D293, D859, D928, D1084 | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
 | D98 | RWX memory, W+X images and instruction-cache flushing (M8a, checkpoint 6) | active | M8a | — | — | [D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md](D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md) |
 | D99 | Common benchmark workloads, the comparison runner, and target-set timing (M8a) | active | M8a | D811, D819, D821, D827, D829, D830 | — | [D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md](D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md) |
 | D100 | API targets across the whole ladder and the finished-milestone check (M8a) | active | M8a | — | — | [D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md](D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md) |
@@ -1090,5 +1090,6 @@ is in `claude.md`, section "Decisions".
 | D1081 | A Steam launch passes its DXVK_* and VKD3D_* variables to the game (amends D813, D866) | active | M11 | — | — | [D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md](D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md) |
 | D1082 | `compat-tool install` copies the FFmpeg libraries (amends D812, D1008) | active | M11 | — | — | [D1082-compat-tool-install-copies-the-ffmpeg-libraries.md](D1082-compat-tool-install-copies-the-ffmpeg-libraries.md) |
 | D1083 | xtask reads its dependency pins from a TOML file (amends D10) | active | M11 | — | — | [D1083-xtask-reads-its-dependency-pins-from-a-toml-file.md](D1083-xtask-reads-its-dependency-pins-from-a-toml-file.md) |
+| D1084 | The DLL set beside minwine is the System32 of every run (amends D97) | active | M10 | — | — | [D1084-the-dll-set-beside-minwine-is-the-system32-of-every-run.md](D1084-the-dll-set-beside-minwine-is-the-system32-of-every-run.md) |
 
 <!-- index:end -->

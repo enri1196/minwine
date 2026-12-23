@@ -167,7 +167,7 @@ pub struct RawCall { pub nr: u32, pub argc: u32, pub args: [u64; 16] }
 ### 4.4 Namespace and process environment
 
 - Drives map to host directories through a per-user **prefix** (`~/.local/share/minwine/prefix` by default, `--prefix`):
-  - `C:\` is the prefix's `drive_c` (with `Windows\System32` holding our DLLs, `Users\<name>`, `ProgramData`, `Program Files`);
+  - `C:\` is the prefix's `drive_c` (`Users\<name>`, `ProgramData`, `Program Files`), with our DLL set, the folder beside `minwine`, over its `Windows\System32` (D1084);
   - `Z:\` is the host root `/`, as under Wine, so programs can open any file the user can;
   - the program's own directory is reachable under its real host path through `Z:`, and as the current directory by default.
 - Path handling covers DOS to NT conversion in kernelbase, `\??\` prefixes, case-insensitive lookup on the host (with a per-directory cache for speed), and the reserved device names. Alternate data streams return `STATUS_OBJECT_NAME_INVALID` until a target needs them.

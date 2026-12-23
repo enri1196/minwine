@@ -84,7 +84,7 @@ cargo run -p cli -- doctor          # what this host supports
 | Option | Effect |
 |---|---|
 | `--prefix DIR` | the persistent prefix (default `$HOME/.local/share/minwine/prefix`); `C:\` is its `drive_c`, `Z:\` the host root |
-| `--system32 DIR` | use these DLLs instead of the prefix's `C:\Windows\System32` copies |
+| `--system32 DIR` | take the guest DLLs from DIR instead of `../guest/system32` beside the binary |
 | `--work-dir DIR` | map `C:\work` to DIR and start there |
 | `--env K=V` | override a guest environment variable |
 | `--app-id ID` | the windows' app id (default `minwine.<exe name>`, D375, D400) |
@@ -102,10 +102,9 @@ it off for a run).
 Everything else that works, feature by feature, is in
 [`docs/status.md`](docs/status.md).
 
-The initial directory is the executable's real directory. Built DLLs missing
-from the prefix are copied in; existing ones are kept, so use `--system32`
-for development builds. `minwine desktop-entry app.exe` prints a `.desktop`
-file for a program; nothing is installed for you.
+The initial directory is the executable's real directory.
+`minwine desktop-entry app.exe` prints a `.desktop` file for a program;
+nothing is installed for you.
 
 ## Layout
 

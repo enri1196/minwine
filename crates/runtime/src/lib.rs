@@ -299,8 +299,10 @@ pub struct RunConfig {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub drive_c: PathBuf,
-    /// Explicit development overlays; None uses the persistent drive.
+    /// The System32 overlay: `--system32`'s folder or the DLL set beside the
+    /// binary (D1084); None uses the prefix's own System32.
     pub system32: Option<PathBuf>,
+    /// The explicit `C:\work` overlay (`--work-dir`).
     pub work_dir: Option<PathBuf>,
     /// The private child entry, `minwine-child` (D278); None: no
     /// `CreateProcess`.

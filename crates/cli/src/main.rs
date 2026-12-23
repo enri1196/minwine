@@ -7,7 +7,7 @@ mod host_roots;
 mod prefix;
 mod shared_profile;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -27,10 +27,12 @@ terminal record on an inherited writable nonblocking pipe, fd >= 3.
 
 Prefixes persist at $HOME/.local/share/minwine/prefix, or --prefix DIR.
 C: maps to drive_c; Z: maps to /. The exe directory is the initial cwd.
-The built DLLs, from ../guest/system32 beside this binary (where `cargo xtask
-guest-dlls` puts them), are installed into C:\\Windows\\System32 where
-missing; existing names are retained, with a note when they differ from the
-build's. --system32 DIR overrides that directory for development.
+C:\\Windows\\System32 is minwine's own DLL set, ../guest/system32 beside this
+binary (where `cargo xtask guest-dlls` puts it), and below it the prefix's
+own System32, for the names the set lacks and for what programs write (D1084).
+--system32 DIR takes the set from DIR instead. Without a set beside the
+binary, the DLLs that folder does hold are copied into the prefix where
+missing, and the prefix's own are used.
 --user NAME names the prefix user, whose profile is C:\\Users\\NAME (default:
 $USER, else minwine); a prefix keeps the name it was made with, which its
 registry records. --work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
@@ -382,6 +384,13 @@ fn default_system32() -> Option<PathBuf> {
     Some(exe.parent()?.parent()?.join("guest/system32"))
 }
 
+/// The System32 overlay of a run (D1084): `--system32`'s folder as given, else
+/// the folder `beside` this binary when it holds a guest DLL set. `None`: the
+/// prefix's own System32.
+fn system32_overlay(option: Option<&Path>, beside: Option<&Path>) -> Option<PathBuf> {
+    option.or(beside.filter(|dir| prefix::is_guest_set(dir))).map(Path::to_path_buf)
+}
+
 fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     let path = match &o.prefix {
         Some(p) if !p.as_os_str().is_empty() => p.clone(),
@@ -395,10 +404,12 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     if let Some(line) = host_roots::import(&path, &prefix.user) {
         eprintln!("minwine: {line}");
     }
-    if o.system32.is_none()
-        && let Some(source) = default_system32()
+    let beside = default_system32();
+    let system32 = system32_overlay(o.system32.as_deref(), beside.as_deref());
+    if system32.is_none()
+        && let Some(source) = &beside
     {
-        for line in prefix.install(&source)? {
+        for line in prefix.install(source)? {
             eprintln!("minwine: {line}");
         }
     }
@@ -415,10 +426,9 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     // path when Steam has it.
     let mut steam_signed_client = false;
     if o.steam {
-        let source = o
-            .system32
+        let source = system32
             .clone()
-            .or_else(default_system32)
+            .or(beside)
             .ok_or_else(|| std::io::Error::other("--steam: no guest DLL directory beside minwine"))?;
         let valve = valve_steam_client();
         steam_signed_client = prefix.install_steam_client(&source, valve.as_deref())?;
@@ -464,7 +474,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         args,
         env,
         drive_c: prefix.drive_c,
-        system32: o.system32.clone(),
+        system32,
         work_dir: o.work_dir.clone(),
         // The private child entry beside this binary (D278).
         child_entry: std::env::current_exe().ok().map(|e| e.with_file_name("minwine-child")),
@@ -699,6 +709,28 @@ mod tests {
         };
         assert_eq!(o.prefix, Some(PathBuf::from("/p")));
         assert_eq!((o.work_dir, o.system32), (Some(PathBuf::from("/w")), Some(PathBuf::from("/s"))));
+    }
+
+    /// D1084: the folder beside the binary is the overlay when it holds a guest
+    /// set; `--system32` wins over it, whatever it holds.
+    #[test]
+    fn the_system32_overlay() {
+        let base = std::env::temp_dir().join(format!("minwine-cli-overlay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let given = Path::new("/given");
+        assert_eq!(system32_overlay(None, None), None);
+        assert_eq!(system32_overlay(None, Some(&base.join("absent"))), None);
+        assert_eq!(system32_overlay(None, Some(&base)), None, "an empty folder");
+        std::fs::write(base.join("ntdll.dll"), b"MZ").unwrap();
+        assert_eq!(system32_overlay(None, Some(&base)), None, "a partial set");
+        for name in ["kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"] {
+            std::fs::write(base.join(name), b"MZ").unwrap();
+        }
+        assert_eq!(system32_overlay(None, Some(&base)), Some(base.clone()));
+        assert_eq!(system32_overlay(Some(given), Some(&base)), Some(given.into()));
+        assert_eq!(system32_overlay(Some(given), None), Some(given.into()));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

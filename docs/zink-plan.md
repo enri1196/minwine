@@ -2,10 +2,10 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** a plan; no slice is started. The user accepted every
-  recommendation of section 10 on 2026-12-23. The decisions themselves are still
-  to be recorded in `docs/decisions/` by their slices: every "D-new" below is
-  *proposed, not recorded*. Not committed; no product code was changed.
+- **Status:** slice 1 is done (D1084); the others are not started. The user
+  accepted every recommendation of section 10 on 2026-12-23. The other decisions
+  are still to be recorded in `docs/decisions/` by their slices: every other
+  "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
   mesa-dist-win PE build in System32, over our `vulkan-1.dll`; minwine sets
   `GALLIUM_DRIVER=zink` when nobody else did (D546). We write no OpenGL or WGL

@@ -1065,9 +1065,8 @@ which of our DLLs it may import from (D103, D164), against a table in
   `RtlPcToFileHeader`, the FLS and heap functions) and ucrtbase
   (`terminate`, `abort`, `malloc`, `free`). Its entry point allocates the
   FLS slot of the per-thread exception block at process attach.
-- It is not yet installed into a prefix's System32: only `--system32`
-  (the conformance runs) supplies it. A program that imports it from a
-  default prefix still fails with `STATUS_DLL_NOT_FOUND` (D164).
+- A program gets it from the DLL set beside `minwine`, or `--system32`'s
+  (D1084); it is not copied into a prefix (D164).
 
 ### vcruntime140_1.dll (M8b Task 14, D166, D168)
 
@@ -1077,7 +1076,7 @@ which of our DLLs it may import from (D103, D164), against a table in
   vcruntime140's `__current_exception` and `__std_terminate`. It shares
   vcruntime140's glue source and its own copy of the assembly; the
   thread block is vcruntime140's.
-- Like vcruntime140, it reaches a program only through `--system32`.
+- Like vcruntime140, it comes from the DLL set, not from the prefix.
 
 ### msvcp140.dll (M8b Task 14, D166, D169)
 
@@ -1141,8 +1140,8 @@ glslang.exe's inlined code also reads was checked against its machine code.
   - **Vftables:** `overflow_error` has the `exception` slots.
 - **Entry point:** at process attach, the `_Lockit` locks, the classic
   locale, the error categories, then `cin`, `cout`, `cerr`.
-- **Like the vcruntime DLLs, it reaches a program only through
-  `--system32`** (D164, D166).
+- **Like the vcruntime DLLs, it comes from the DLL set, not from the
+  prefix** (D164, D166, D1084).
 
 | object (header) | size | fields |
 |---|---|---|
@@ -1337,8 +1336,11 @@ Handle values are multiples of 4, and the low two bits are ignored, as on Window
 ## Prefix namespace and process names (M8a, D97)
 
 C: is the persistent prefix's drive_c; Z: is the host root. Both use ordinary
-host symlinks and case-insensitive component lookup. --system32 and --work-dir
-retain explicit C: development overlays. Under --system32, a name directly in
+host symlinks and case-insensitive component lookup. Two C: folders can be
+overlays. `C:\Windows\System32` is the folder `--system32` names, else
+`../guest/system32` beside the binary when it holds a guest DLL set (D1084);
+without either it is the prefix's own. `C:\work` is the folder `--work-dir`
+names. Under the System32 overlay, a name directly in
 `C:\Windows\System32` that the overlay lacks opens, stats and lists from the
 prefix's own `drive_c/Windows/System32`; the overlay wins for every name it
 has (D859). A change to a name directly in `C:\Windows\System32` is made in

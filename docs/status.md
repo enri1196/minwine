@@ -310,8 +310,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   libraries' `Steamworks Shared/_CommonRedist/vcredist/<year>/`, unpacks
   its Burn containers and MSZIP cabinets in Rust, and puts
   `mfc140u.dll` (14.52.37025.0 today) in the prefix's System32, once per
-  bundle. Under `--system32` the prefix's System32 answers for the names
-  minwine's set lacks. Without Steam's copy, MFC stays missing. MFC's
+  bundle. The prefix's System32 answers for the names minwine's DLL set
+  lacks. Without Steam's copy, MFC stays missing. MFC's
   imports that minwine lacks are not implemented.
 - DirectInput (M9 Task 30, D459 to D465):
   - new `dinput8.dll` (DirectInput8Create) and the legacy `dinput.dll`
@@ -1085,7 +1085,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (193), and an image file of 4 GiB or more is
   `STATUS_INVALID_FILE_FOR_SECTION` (193), neither read.
 - minwine's own DLLs mapped from their files (M11, D1064): the DLLs of the
-  `--system32` overlay go in copy-on-write, and only the pages the loader
+  System32 overlay go in copy-on-write, and only the pages the loader
   changes are copied. A process start takes about a third less time.
 - Process start and `CreateProcess` in half the time (M11, D1064 to D1070):
   against the build before D1064, `minwine run` of a small program takes
@@ -2019,6 +2019,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_exit_heap`), so a DLL whose destructors free a block twice, as
   DXVK-NVAPI's do after D3D11 use, no longer ends the program with
   0xC0000005.
+- Plain `minwine run` has the whole DLL set (M10, D1084): without `--system32`,
+  the `guest/system32` folder beside the binary is the program's
+  `C:\Windows\System32`, over the prefix's own, as for games started from
+  Steam. Before, a prefix got copies of six DLLs, so Vulkan and Direct3D
+  programs needed `--system32`, and an old prefix kept its old DLLs. A small
+  program starts in 1.7 ms instead of 4.0 ms.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
