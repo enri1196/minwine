@@ -9,8 +9,8 @@
 //!   its SONAME (D1082);
 //! - `guest/system32` and `guest/licenses` (from `target/guest/`: the
 //!   guest DLLs, DXVK, vkd3d-proton, DXVK-NVAPI and Mesa with their
-//!   licences); install takes the four components' DLLs only at their pinned
-//!   hashes (D1080, D1087);
+//!   licences); install takes the four components' DLLs and licence texts only
+//!   at their pinned hashes (D1080, D1087, D1088);
 //! - `guest/system32.profile`, the guest DLL set's profile marker (D821):
 //!   install takes only a release set whose files still match it;
 //! - `compatibilitytool.vdf` (display name "minwine", internal name
@@ -115,36 +115,55 @@ fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
 /// driver licence, installed by each user with `minwine fsr4 install`.
 const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 
-/// A staged component: the command that stages it, and its DLLs with their
-/// pinned SHA-256.
-type Staged<'a> = (&'a str, &'a [PinnedFile]);
-
-/// The components `guest-dlls` does not build, whose DLLs `install` wants in
-/// System32 (D1080, D1087).
-fn staged(deps: &Deps) -> [Staged<'_>; 4] {
-    [
-        ("dxvk-stage", &deps.dxvk.dlls),
-        ("vkd3d-stage", &deps.vkd3d_proton.dlls),
-        ("nvapi-stage", &deps.dxvk_nvapi.dlls),
-        ("mesa-stage", &deps.mesa.dlls),
-    ]
+/// A staged component: the command that stages it, its DLLs in `system32`, and
+/// its licence texts in `licenses/<folder>`, each with its pinned SHA-256.
+#[derive(Clone, Copy)]
+pub(crate) struct Staged<'a> {
+    pub command: &'a str,
+    dlls: &'a [PinnedFile],
+    folder: &'a str,
+    licenses: &'a [PinnedFile],
 }
 
-/// Every DLL of `staged` is in `sys32` with its pinned hash. A missing one,
-/// or another file of that name (an older build's), is refused with the
-/// command that stages it.
-fn require_staged(sys32: &Path, staged: &[Staged]) -> Result<()> {
-    for (command, dlls) in staged {
-        for PinnedFile { name, sha256: want } in *dlls {
-            let path = sys32.join(name);
-            let why = if !path.is_file() {
-                "is missing"
-            } else if m9::sha256_of(&path)? != *want {
-                "is not the pinned one"
-            } else {
-                continue;
-            };
-            return Err(format!("compat-tool: {} {why}; run `cargo xtask {command}` first", path.display()));
+/// The components `guest-dlls` does not build, which `install` and a package
+/// must hold (D1080, D1087, D1088).
+pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 4] {
+    let (d, v, n, m) = (&deps.dxvk, &deps.vkd3d_proton, &deps.dxvk_nvapi, &deps.mesa);
+    [
+        ("dxvk-stage", &d.dlls, "dxvk", &d.licenses),
+        ("vkd3d-stage", &v.dlls, "vkd3d-proton", &v.licenses),
+        ("nvapi-stage", &n.dlls, "dxvk-nvapi", &n.licenses),
+        ("mesa-stage", &m.dlls, "mesa", &m.licenses),
+    ]
+    .map(|(command, dlls, folder, licenses)| Staged { command, dlls, folder, licenses })
+}
+
+/// What `guest` (a folder of `system32` and `licenses`) lacks of the component
+/// `s`: a DLL or a licence text that is missing or is another file of that
+/// name (an older build's), or the source pointer.
+pub(crate) fn unstaged(guest: &Path, s: &Staged) -> Result<Option<String>> {
+    let licenses = guest.join("licenses").join(s.folder);
+    let source = licenses.join("SOURCE.txt");
+    for (dir, files) in [(&guest.join("system32"), s.dlls), (&licenses, s.licenses)] {
+        for PinnedFile { name, sha256: want } in files {
+            let path = dir.join(name);
+            if !path.is_file() {
+                return Ok(Some(format!("{} is missing", path.display())));
+            }
+            if m9::sha256_of(&path)? != *want {
+                return Ok(Some(format!("{} is not the pinned one", path.display())));
+            }
+        }
+    }
+    Ok((!source.is_file()).then(|| format!("{} is missing", source.display())))
+}
+
+/// `guest` holds every component of `staged`; what it lacks is refused with
+/// the command that stages it.
+fn require_staged(guest: &Path, staged: &[Staged]) -> Result<()> {
+    for s in staged {
+        if let Some(why) = unstaged(guest, s)? {
+            return Err(format!("compat-tool: {why}; run `cargo xtask {}` first", s.command));
         }
     }
     Ok(())
@@ -238,7 +257,7 @@ fn install_with(root: &Path, deps: &Deps, tools: &Path, staged: &[Staged]) -> Re
             ));
         }
     }
-    require_staged(&root.join(guest::SYSTEM32), staged)?;
+    require_staged(&build.guest, staged)?;
     std::fs::create_dir_all(tools).map_err(|e| format!("{}: {e}", tools.display()))?;
     let dest = tools.join(NAME);
     if dest.exists() && !dest.join(MARKER).is_file() {
@@ -528,8 +547,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// D1080: install wants every staged DLL at its pinned hash, and names
-    /// the command that stages the one it does not find.
+    /// D1080, D1088: install wants every staged DLL and licence text at its
+    /// pinned hash, and names the command that stages the one it does not find.
     #[test]
     fn install_refuses_a_missing_or_stale_staged_dll() {
         let deps = deps::load(&util::root()).unwrap();
@@ -553,13 +572,44 @@ mod tests {
         // SHA-256 of "abc" (FIPS 180-4's example).
         let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         let one = [PinnedFile { name: "nvapi64.dll".into(), sha256: sha.into() }];
-        let staged = [("nvapi-stage", &one[..])];
+        let text = [PinnedFile { name: "LICENSE".into(), sha256: sha.into() }];
+        let staged = [Staged { command: "nvapi-stage", dlls: &one, folder: "dxvk-nvapi", licenses: &text }];
         std::fs::write(sys32.join("nvapi64.dll"), "an older build").unwrap();
         let e = install_with(&root, &deps, &tools, &staged).unwrap_err();
         assert!(e.contains("nvapi64.dll is not the pinned one; run `cargo xtask nvapi-stage` first"), "{e}");
-        assert!(!steam.exists(), "nothing written under the Steam root");
         std::fs::write(sys32.join("nvapi64.dll"), "abc").unwrap();
-        assert!(install_with(&root, &deps, &tools, &staged).is_ok());
+        // Its licence texts and source pointer, in the build and in the tool.
+        let licenses = root.join("target/guest/licenses/dxvk-nvapi");
+        std::fs::create_dir_all(&licenses).unwrap();
+        for (file, wrong) in [("LICENSE", Some("another text")), ("SOURCE.txt", None)] {
+            let e = install_with(&root, &deps, &tools, &staged).unwrap_err();
+            assert!(e.contains(&format!("{file} is missing; run `cargo xtask nvapi-stage` first")), "{e}");
+            if let Some(wrong) = wrong {
+                std::fs::write(licenses.join(file), wrong).unwrap();
+                let e = install_with(&root, &deps, &tools, &staged).unwrap_err();
+                assert!(e.contains(&format!("{file} is not the pinned one")), "{e}");
+            }
+            std::fs::write(licenses.join(file), "abc").unwrap();
+        }
+        assert!(!steam.exists(), "nothing written under the Steam root");
+        let dest = install_with(&root, &deps, &tools, &staged).unwrap();
+        assert!(dest.join("guest/licenses/dxvk-nvapi/LICENSE").is_file());
+        assert!(dest.join("guest/licenses/dxvk-nvapi/SOURCE.txt").is_file());
+
+        // D1087: a tree without Mesa's DLLs, and one with others of their names
+        // (Mesa's own build of another version, say).
+        let [.., mesa] = super::staged(&deps);
+        for dll in mesa.dlls {
+            let (name, alone) = (&dll.name, [Staged { dlls: std::slice::from_ref(dll), ..mesa }]);
+            for stale in [false, true] {
+                if stale {
+                    std::fs::write(sys32.join(name), "another version").unwrap();
+                }
+                let e = install_with(&root, &deps, &tools, &alone).unwrap_err();
+                let why = if stale { "is not the pinned one" } else { "is missing" };
+                assert!(e.contains(&format!("{name} {why}; run `cargo xtask mesa-stage` first")), "{e}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

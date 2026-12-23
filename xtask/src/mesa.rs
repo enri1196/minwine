@@ -38,8 +38,9 @@ pub fn stage(root: &Path) -> Result<()> {
     stage_into(root, &deps::load(root)?, &root.join(SYSTEM32), &root.join(LICENSES))
 }
 
-/// [`stage`] into the System32 folder `dst`, the licences into `lic`.
-fn stage_into(root: &Path, deps: &Deps, dst: &Path, lic: &Path) -> Result<()> {
+/// [`stage`] into the System32 folder `dst`, the licences into `lic`
+/// (D823's package build).
+pub fn stage_into(root: &Path, deps: &Deps, dst: &Path, lic: &Path) -> Result<()> {
     let mesa = &deps.mesa;
     let src = fetch(root, deps)?;
     let third = root.join(THIRD_PARTY);

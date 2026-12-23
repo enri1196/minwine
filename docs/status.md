@@ -146,7 +146,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   from the command line, behind a launcher that refuses an older glibc,
   with a README, a testing-only notice and every third-party licence,
   built with its paths remapped and scanned for private values;
-  `cargo xtask package-check` runs an extracted copy (D823). Pushing a
+  `cargo xtask package-check` runs an extracted copy (D823), with a Vulkan
+  and an OpenGL program on a headless display of its own, and names each check
+  the host cannot show as SKIPPED (D1088). Pushing a
   new version tag (`v0.1.0`) builds, checks and publishes that package as
   a GitHub release (`.github/workflows/release.yml`, D1055).
   Each launch from Steam writes minwine's whole output, guest messages
@@ -2051,10 +2053,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `--env`, a Steam launch option or the program itself wins; `GALLIUM_*`,
   `MESA_*`, `LIBGL_*`, `ZINK_*` and `WGL_*` of a Steam launch reach the game.
   `m10_gl_zink` passes on RADV and lavapipe (OpenGL 4.6, compatibility and
-  core); cases `m10_gl_fallback` and `m10_gl_llvmpipe` cover llvmpipe. NVIDIA
+  core); cases `m10_gl_fallback` and `m10_gl_llvmpipe` cover llvmpipe, and
+  `m10_gl_zink_lavapipe` Zink on a software Vulkan driver. The package and the
+  Steam compatibility tool have the DLLs with their licences (D1088). NVIDIA
   and Intel are not tested, OpenGL in a child window is not there, `glu32.dll`
-  is missing, frames at the default swap interval are uneven, and the package
-  does not have the DLLs yet.
+  is missing, and frames at the default swap interval are uneven.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

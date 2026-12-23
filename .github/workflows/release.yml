@@ -82,8 +82,12 @@ jobs:
           USER: minwine-release-builder
           VERSION: ${{ steps.version.outputs.version }}
         run: timeout 5400s cargo xtask package --version "$VERSION"
-      - name: Build the test programs (package-check runs hello.exe)
+      - name: Build the test programs (package-check runs hello.exe, a Vulkan and an OpenGL program)
         run: cargo xtask guest-progs
+      # A hosted runner has no graphics card: Mesa's software Vulkan driver and the loader, and sway for a
+      # headless display. Without them package-check skips those programs, and says so (D1088).
+      - name: Install a software Vulkan driver and sway for package-check
+        run: sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers sway
       - name: Check the package
         env:
           USER: minwine-release-builder

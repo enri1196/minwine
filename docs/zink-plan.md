@@ -2,8 +2,8 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086) and 4 (D1087) are done;
-  the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087) and 5 (D1088)
+  are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -439,7 +439,9 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
   `minwine run`; CI runs it on lavapipe (`LIBGL_ALWAYS_SOFTWARE=1`) under a
   headless compositor with `GALLIUM_DRIVER=zink` set, or, if CI has none, the
   case is listed as local only.
-- **Decision:** D-new, amends D812 and D823.
+- **Decision:** D1088, amends D812 and D823.
+- **Done** 2026-12-23. The package grew by 16.7 MB, from 19.0 to 35.7. CI's part
+  is written; its OpenGL step ran on the development host, not on GitHub.
 
 ### Slice 6. Vsync
 
@@ -533,7 +535,7 @@ need 4; 8 comes after 6; 9 is last.
 | 2 | a hook procedure sees text in the character set of the function that installed it | D442 |
 | 3 | recorded as D1086: debug_utils always offered, `IMMEDIATE` always offered, display card first | D754, D830 |
 | 4 | recorded as D1087: Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
-| 5 | Mesa in the package and the compatibility tool | D812, D823 |
+| 5 | recorded as D1088: Mesa in the package and the compatibility tool; what `package-check` runs and skips | D812, D823 |
 | 6 | the present mode follows the swap interval | D754 |
 | 7 | what native runs show about pixel formats and a missing driver | D905, maybe |
 | 10 | child windows present through a subsurface | D754, D1031 |

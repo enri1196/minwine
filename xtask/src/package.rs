@@ -5,7 +5,7 @@
 //! in its own target folders, with build-machine paths remapped and debug
 //! information (host) or symbols (guest) stripped, and lays them out as
 //! `compat-tool install`'s folder (D812, through [`compattool::stage`]),
-//! plus:
+//! with the pinned DXVK, vkd3d-proton, DXVK-NVAPI and Mesa (D1088), plus:
 //! - `bin/minwine`, a launcher that refuses an older glibc in words, in
 //!   front of the binary, now `bin/minwine-bin`;
 //! - `README.txt` for testers, `NOTICE.txt` (testing only), and
@@ -23,7 +23,9 @@
 //! and runs its `bin/minwine` from there: `--version`, the hello program
 //! (HOME a scratch folder), Steam's `getcompatpath` and `getnativepath`
 //! verbs from a scratch `compatibilitytools.d`, and the launcher's
-//! refusal of an older glibc.
+//! refusal of an older glibc. Then a Vulkan and an OpenGL program (D1088), the
+//! second on a headless sway of its own, never on the user's desktop. What the
+//! host cannot show is printed as SKIPPED, and again in the last line.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -31,9 +33,9 @@ use std::process::Command;
 
 use crate::compattool;
 use crate::deps::{self, Deps, Pin};
-use crate::m9check::Json;
+use crate::m9check::{self, Json};
 use crate::util::{self, Result};
-use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, nvapi, vkd3d};
+use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, mesa, nvapi, sway, vkd3d};
 
 /// The package build's own folders: target dirs, the guest set, the
 /// staged tree and the checks.
@@ -152,8 +154,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 
     // The guest DLLs: a release set, paths remapped, symbols stripped (the
     // import libraries' symbol names carry their build path), into the
-    // package's own System32 folder; then DXVK, vkd3d-proton and
-    // DXVK-NVAPI, verified.
+    // package's own System32 folder; then DXVK, vkd3d-proton, DXVK-NVAPI
+    // and Mesa's OpenGL (D1088), verified.
     let guest_dir = work.join("guest");
     let _ = std::fs::remove_dir_all(&guest_dir);
     let sys32 = guest_dir.join("system32");
@@ -168,6 +170,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     dxvk::stage_into(root, &deps.dxvk, &sys32, &guest_dir.join("licenses/dxvk"))?;
     vkd3d::stage_into(root, &deps.vkd3d_proton, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
     nvapi::stage_into(root, &deps.dxvk_nvapi, &sys32, &guest_dir.join("licenses/dxvk-nvapi"))?;
+    mesa::stage_into(root, &deps, &sys32, &guest_dir.join("licenses/mesa"))?;
 
     // The FFmpeg libraries `lib/` ships (D1004): each by its SONAME, the
     // name the binaries' NEEDED and their `$ORIGIN/../lib` RUNPATH find.
@@ -572,7 +575,9 @@ Requirements
 - A Wayland desktop session (GNOME, KDE Plasma and most others run on
   Wayland). minwine has no X11 support.
 - A Vulkan driver for your GPU (Mesa's RADV, ANV or NVK, or NVIDIA's own
-  driver) and the Vulkan loader, libvulkan.so.1.
+  driver) and the Vulkan loader, libvulkan.so.1. OpenGL games need it too:
+  minwine's OpenGL is Mesa's Zink, which draws through Vulkan. Without such a
+  driver OpenGL is drawn by the processor, slowly, and minwine says so.
 - PipeWire for sound.
 - For Steam games: the Steam client from your distribution or from Valve,
   not the Flatpak or Snap one.
@@ -703,7 +708,11 @@ in the Steam library folder that holds the game, for example
   written again by each launch.
 
 DXVK's, DXVK-NVAPI's and vkd3d-proton's own settings, the variables that begin
-with DXVK_ or VKD3D_, work as launch options, as under Proton.
+with DXVK_ or VKD3D_, work as launch options, as under Proton. So do Mesa's,
+for OpenGL games: GALLIUM_, MESA_, LIBGL_, ZINK_ and WGL_. If an OpenGL game
+looks wrong, GALLIUM_DRIVER=llvmpipe %command% draws it on the processor, which
+tells whether the graphics driver is the cause. From the command line, use
+`minwine run --env NAME=VALUE` instead.
 
 You do not need to start Steam from a terminal to get them; if you do,
 minwine's messages also show there. From the command line, minwine writes
@@ -786,6 +795,7 @@ guest DLL set    {profile}, commit {set_commit}, set-sha256 {set_sha} (guest/sys
 DXVK             {dxvk} (D762)
 vkd3d-proton     {vkd3d} (D765)
 DXVK-NVAPI       {nvapi} (D1080)
+Mesa             {mesa} (D1087)
 SDL              {sdl}, with {patches} (D497)
 FAudio           {faudio} (D550)
 gamecontrollerdb {gamepad} (D455)
@@ -804,6 +814,7 @@ NEEDED           {needed}
         dxvk = archive(&deps.dxvk.archive),
         vkd3d = archive(&deps.vkd3d_proton.archive),
         nvapi = archive(&deps.dxvk_nvapi.archive),
+        mesa = archive(&deps.mesa.archive),
         sdl = archive(&deps.sdl3.archive),
         patches = patches.join(", "),
         faudio = archive(&deps.faudio.archive),
@@ -996,6 +1007,14 @@ their own licences; nothing in NOTICE.txt limits the rights they give you.
   Licence: MIT. Shipped: nvapi64.dll in guest/system32, unmodified (D1080).
   Texts: guest/licenses/dxvk-nvapi/ (LICENSE and SOURCE.txt).
 
+{mesa}
+  Licence: MIT for most of it, with parts under other terms, and with LLVM
+  (Apache-2.0 with the LLVM exception), zlib and Microsoft's DirectX-Headers
+  (MIT) linked in. Shipped: opengl32.dll and libgallium_wgl.dll in
+  guest/system32, as the mesa-dist-win project built them, unmodified (D1087).
+  Texts: guest/licenses/mesa/. SOURCE.txt there names the exact sources and
+  says which text belongs to what.
+
 {sdl}
   Licence: zlib, with bundled code under its own terms (hidapi, used here
   under its BSD licence; yuv2rgb, BSD-3-Clause; libm from FreeBSD/Sun; and
@@ -1032,6 +1051,7 @@ The Rust standard library (rustc 1.100.1)
         vkd3d_version = deps.vkd3d_proton.archive.version,
         vkd3d_commit = deps.vkd3d_proton.commit,
         nvapi = deps.dxvk_nvapi.archive.label(),
+        mesa = deps.mesa.archive.label(),
         sdl = deps.sdl3.archive.label(),
         faudio = deps.faudio.archive.label(),
     );
@@ -1771,11 +1791,14 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
     }
     let minwine = cli_dir.join("minwine/bin/minwine");
     // A run as a tester's: HOME a scratch folder, nothing from the checkout
-    // but the program it runs.
+    // but the program it runs, and no display but one of `extra`.
     let run = |exe: &Path, args: &[&str], extra: &[(&str, &Path)]| -> Result<(i32, String, String)> {
         let mut cmd = Command::new("timeout");
         cmd.arg("120").arg(exe).args(args).env("HOME", &home).env("USER", "tester").current_dir(&scratch);
-        for v in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "STEAM_COMPAT_DATA_PATH"] {
+        for v in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "STEAM_COMPAT_DATA_PATH"]
+            .into_iter()
+            .chain(m9check::DISPLAY_VARS)
+        {
             cmd.env_remove(v);
         }
         for (k, v) in extra {
@@ -1810,6 +1833,18 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
     }
     println!("package-check: bin/minwine run hello.exe printed {:?}, in the default prefix under HOME", out.trim());
 
+    let shown = graphics(root, software_only(&err), &|args, extra| run(&minwine, args, extra))?;
+    let mut skipped = Vec::new();
+    for (what, shown) in &shown {
+        match shown {
+            Shown::Passed(how) => println!("package-check: {what}: passed, {how}"),
+            Shown::Skipped(why) => {
+                println!("package-check: {what}: SKIPPED, {why}");
+                skipped.push(what.as_str());
+            }
+        }
+    }
+
     // The Steam layout: the tool folder, its marker, and Steam's path verbs.
     let tool = tools.join(compattool::NAME);
     for f in ["compatibilitytool.vdf", "toolmanifest.vdf", compattool::MARKER, "guest/system32.profile"] {
@@ -1817,6 +1852,27 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
             return Err(format!("package-check: {f} is missing from the tool folder"));
         }
     }
+    // The staged components, each at its pin, with its licence texts and its
+    // lines in the package's two lists.
+    let deps = deps::load(root)?;
+    for s in compattool::staged(&deps) {
+        if let Some(why) = compattool::unstaged(&tool.join("guest"), &s)? {
+            return Err(format!("package-check: {why}, for this checkout's xtask/deps.toml"));
+        }
+    }
+    for (file, wants) in [
+        ("minwine-build.txt", staged_archives(&deps).map(|a| a.sha256.clone())),
+        ("licenses/THIRD-PARTY.txt", staged_archives(&deps).map(Pin::label)),
+    ] {
+        let text = util::read(&tool.join(file))?;
+        if let Some(want) = wants.iter().find(|w| !text.contains(w.as_str())) {
+            return Err(format!("package-check: {file} does not name {want}"));
+        }
+    }
+    println!(
+        "package-check: {} are in guest/system32 at their pinned hashes, with their licences",
+        staged_archives(&deps).map(Pin::label).join(", ")
+    );
     // D980: Steam resolves the Windows Steam Cloud roots only for a tool
     // whose internal name holds "proton".
     let vdf = util::read(&tool.join("compatibilitytool.vdf"))?;
@@ -1869,8 +1925,136 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
         return Err(format!("package-check: private values in the extracted copy: {hits:?}"));
     }
     println!("package-check: privacy scan of the extracted copy, {files} files ({bytes} bytes): none found");
-    println!("package-check: ok");
+    println!("package-check: {}", conclusion(&skipped));
     Ok(())
+}
+
+/// The archives of the components [`compattool::staged`] has.
+fn staged_archives(deps: &Deps) -> [&Pin; 4] {
+    [&deps.dxvk.archive, &deps.vkd3d_proton.archive, &deps.dxvk_nvapi.archive, &deps.mesa.archive]
+}
+
+/// The last line: "ok" alone only when nothing was skipped.
+fn conclusion(skipped: &[&str]) -> String {
+    match skipped {
+        [] => "ok".into(),
+        _ => format!("ok, but {} SKIPPED, not shown on this host: {}", skipped.len(), skipped.join("; ")),
+    }
+}
+
+/// A graphics check's end.
+#[derive(Debug, PartialEq)]
+enum Shown {
+    Passed(String),
+    /// Not run, or without a meaning on this host, and why.
+    Skipped(String),
+}
+
+/// Why this host has no hardware Vulkan driver, from the line minwine prints
+/// then for every program (D1087); `None` when it may have one.
+fn software_only(stderr: &str) -> Option<&str> {
+    stderr.lines().find_map(|l| {
+        l.strip_prefix("minwine: OpenGL: this host has no hardware Vulkan (")?.split_once(')').map(|(why, _)| why)
+    })
+}
+
+/// `minwine` with arguments and more host variables: status, standard output
+/// and standard error.
+type RunPackage<'a> = dyn Fn(&[&str], &[(&str, &Path)]) -> Result<(i32, String, String)> + 'a;
+
+/// A Vulkan program without a window, and an OpenGL one on an owned headless
+/// sway, each with plain `minwine run`. `software` is why the host has no
+/// hardware Vulkan driver.
+fn graphics(root: &Path, software: Option<&str>, run: &RunPackage) -> Result<Vec<(String, Shown)>> {
+    let program = |name: &str| {
+        let p = root.join("target/guest-progs").join(name);
+        match p.is_file() {
+            true => Ok(p.to_string_lossy().into_owned()),
+            false => Err(format!("package-check: {} is missing; run `cargo xtask guest-progs` first", p.display())),
+        }
+    };
+    let (vulkan_exe, opengl_exe) = (program("m10_vulkan_headless.exe")?, program("m10_gl_zink.exe")?);
+    let mut all = Vec::new();
+
+    let (code, out, err) = run(&["run", "--console=none", &vulkan_exe], &[])?;
+    let shown = vulkan_shown(software, code, &out, &err)?;
+    let has_vulkan = matches!(shown, Shown::Passed(_));
+    all.push(("a Vulkan program without a window".to_string(), shown));
+    if let Some(why) = software {
+        let shown = Shown::Skipped(format!("this host has no hardware Vulkan driver ({why})"));
+        all.push(("Vulkan and OpenGL on a graphics card".into(), shown));
+    }
+
+    // Each OpenGL run: what it shows, minwine's options, and the argument
+    // that makes the program expect llvmpipe.
+    let (zink, llvmpipe) = ("OpenGL through Zink", "OpenGL through llvmpipe, on the processor");
+    let on_cpu: &[&str] = &["--env", "GALLIUM_DRIVER=zink", "--env", "LIBGL_ALWAYS_SOFTWARE=1"];
+    let runs: [(&str, &[&str], &[&str]); 2] = match software {
+        None => [(zink, &[], &[]), (llvmpipe, &["--env", "GALLIUM_DRIVER=llvmpipe"], &["llvmpipe"])],
+        Some(_) => [(zink, on_cpu, &[]), (llvmpipe, &[], &["llvmpipe"])],
+    };
+    // A Unix socket's path has at most 107 bytes, so sway gets a short folder.
+    let dir = std::env::temp_dir().join(format!("minwine-package-check-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let result = (|| -> Result<()> {
+        let display = headless_sway(&dir, software.is_none());
+        for (what, options, args) in runs {
+            let shown = match &display {
+                Err(why) => Shown::Skipped(why.clone()),
+                Ok(_) if what == zink && !has_vulkan => Shown::Skipped("Zink needs a Vulkan driver".into()),
+                Ok(sway) => {
+                    let args = [&["run", "--console=none"], options, &[opengl_exe.as_str()], args].concat();
+                    let env = sway.client_env();
+                    let env: Vec<_> = env.iter().map(|(k, v)| (k.as_str(), Path::new(v))).collect();
+                    let (code, out, err) = run(&args, &env)?;
+                    opengl_shown(&options.join(" "), code, &out, &err)
+                        .map_err(|e| format!("package-check: {what}: {e}"))?
+                }
+            };
+            all.push((what.to_string(), shown));
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result.map(|()| all)
+}
+
+/// A headless sway in `dir`: on the graphics card, so that a hardware
+/// driver's swapchain can be shown, or on the processor. `Err` is why there is
+/// none here.
+fn headless_sway(dir: &Path, card: bool) -> std::result::Result<sway::Sway, String> {
+    let why = "an OpenGL program needs a window, and package-check opens none on your desktop: ";
+    let (Some(program), Some(swaymsg)) = (m9check::on_path("sway"), m9check::on_path("swaymsg")) else {
+        return Err(format!("{why}it needs sway and swaymsg on PATH, for a display of its own"));
+    };
+    let renderer = if card { "gles2" } else { sway::RENDERER };
+    let options = sway::Options { renderer: renderer.into(), floating: true, ..sway::Options::default() };
+    sway::start(&program, &swaymsg, dir, &options, sway::START).map_err(|e| format!("{why}its own sway failed: {e}"))
+}
+
+/// The end of `m10_vulkan_headless.exe`.
+fn vulkan_shown(software: Option<&str>, code: i32, out: &str, err: &str) -> Result<Shown> {
+    let none = out.lines().any(|l| l == "observe no Vulkan driver on the host");
+    match software {
+        _ if code == 0 => Ok(Shown::Passed(match software {
+            None => "on the host's hardware driver".into(),
+            Some(_) => "on a software driver".into(),
+        })),
+        Some(why) if none => Ok(Shown::Skipped(format!("no Vulkan driver works on this host ({why})"))),
+        _ => Err(format!("package-check: bin/minwine run m10_vulkan_headless.exe: status {code}, {out:?} {err:?}")),
+    }
+}
+
+/// The end of `m10_gl_zink.exe`, run with `options`.
+fn opengl_shown(options: &str, code: i32, out: &str, err: &str) -> Result<Shown> {
+    match out.lines().find_map(|l| l.strip_prefix("observe gl-renderer ")) {
+        Some(renderer) if code == 0 => Ok(Shown::Passed(match options {
+            "" => format!("with nothing set: {renderer}"),
+            _ => format!("with {options}: {renderer}"),
+        })),
+        _ => Err(format!("bin/minwine run {options} m10_gl_zink.exe: status {code}, {out:?} {err:?}")),
+    }
 }
 
 #[cfg(test)]
@@ -2112,6 +2296,54 @@ mod tests {
         assert!(t.iter().any(|t| t.bytes == u));
     }
 
+    /// D1088: each staged component is in the licence list, with its own DLLs
+    /// and the folder of its texts.
+    #[test]
+    fn the_licence_list_names_every_staged_component() {
+        let deps = deps::load(&util::root()).unwrap();
+        let text = third_party(&deps, 7, &["a gap".into()]);
+        let entries: Vec<&str> = text.split("\n\n").collect();
+        let folders = ["dxvk", "vkd3d-proton", "dxvk-nvapi", "mesa"];
+        let dlls = [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls];
+        for ((archive, folder), dlls) in staged_archives(&deps).iter().zip(folders).zip(dlls) {
+            let entry = entries.iter().find(|e| e.starts_with(&archive.label())).unwrap_or_else(|| panic!("{folder}"));
+            assert!(entry.contains(&format!("guest/licenses/{folder}/")), "{entry}");
+            assert!(entry.contains("unmodified"), "{entry}");
+            for dll in dlls {
+                assert!(entry.contains(&dll.name), "{}: {entry}", dll.name);
+            }
+        }
+        for part in ["LLVM", "zlib", "DirectX-Headers"] {
+            assert!(entries.iter().any(|e| e.starts_with(&deps.mesa.archive.label()) && e.contains(part)), "{part}");
+        }
+        assert!(text.contains("Rust crates (7 crates)") && text.contains("  - a gap\n"));
+    }
+
+    /// A check the host cannot make is skipped with the reason, never passed,
+    /// and a program that fails is an error.
+    #[test]
+    fn graphics_checks_pass_fail_or_say_that_they_were_skipped() {
+        let line = "minwine: OpenGL: this host has no hardware Vulkan (no graphics card in /dev/dri): \
+                    GALLIUM_DRIVER=llvmpipe, on the processor";
+        let why = software_only(line);
+        assert_eq!(why, Some("no graphics card in /dev/dri"));
+        assert_eq!(software_only("minwine: something else"), None);
+
+        let none = "FAIL V-instance\nobserve no Vulkan driver on the host\n";
+        assert_eq!(vulkan_shown(None, 0, "ok", "").unwrap(), Shown::Passed("on the host's hardware driver".into()));
+        assert_eq!(vulkan_shown(why, 0, "ok", "").unwrap(), Shown::Passed("on a software driver".into()));
+        assert!(matches!(vulkan_shown(why, 1, none, "").unwrap(), Shown::Skipped(w) if w.contains("/dev/dri")));
+        // A host with a driver, and a program that fails for another reason.
+        assert!(vulkan_shown(None, 1, none, "").is_err() && vulkan_shown(why, 2, "FAIL V-dispatch", "").is_err());
+
+        let gl = "observe gl-renderer zink Vulkan 1.4(x)\nm10 gl zink: pass\n";
+        assert_eq!(opengl_shown("", 0, gl, "").unwrap(), Shown::Passed("with nothing set: zink Vulkan 1.4(x)".into()));
+        assert!(opengl_shown("", 3, gl, "").is_err() && opengl_shown("", 0, "", "").is_err());
+
+        assert_eq!(conclusion(&[]), "ok");
+        assert_eq!(conclusion(&["a", "b"]), "ok, but 2 SKIPPED, not shown on this host: a; b");
+    }
+
     /// The launcher's glibc check, with a stand-in `getconf` and binary.
     #[test]
     fn the_launcher_refuses_an_older_glibc_in_words() {
@@ -2171,9 +2403,12 @@ mod tests {
             "MINWINE_FSR_UPGRADE=0 %command%",
             "Remove it",
             "minwine-abc123-x86_64.tar.xz",
+            "minwine's OpenGL is Mesa's Zink",
+            "GALLIUM_DRIVER=llvmpipe %command%",
         ] {
             assert!(r.contains(s), "{s}");
         }
+        assert!(r.lines().all(|l| l.len() <= 80));
         assert!(NOTICE.contains("testing only") && NOTICE.contains("WITHOUT WARRANTY"));
         assert!(NOTICE.contains("Lesser General Public License") && NOTICE.contains("project owner"));
     }

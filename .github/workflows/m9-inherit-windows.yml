@@ -72,7 +72,7 @@ on:
         required: false
         default: ""
       mesa:
-        description: "Put the pinned Mesa build (D546: opengl32.dll, libgallium_wgl.dll and the lavapipe Vulkan driver) and a Vulkan loader next to the exes"
+        description: "Put the pinned Mesa build (D1087: opengl32.dll, libgallium_wgl.dll and the lavapipe Vulkan driver) and a Vulkan loader next to the exes"
         type: boolean
         required: false
         default: false
@@ -98,9 +98,6 @@ env:
   LLVM_MINGW_VERSION: "20261006"
   PROGRAMS: ${{ inputs.programs }}
   DLLS: ${{ inputs.dlls }}
-  # The Mesa build D546 pins.
-  MESA_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.1.1/mesa3d-26.1.1-release-msvc.7z
-  MESA_SHA256: d5e90e9ae4d620313b61fbbf8e9a55761454e38b6501c39be6d93449c88780e1
   AUDIO: ${{ inputs.audio }}
   # VB-CABLE Driver Pack 46 (D511, docs/dependencies.md §1e): the pack,
   # its size and SHA-256 (UNPINNED until a run has printed them; see the
@@ -119,8 +116,25 @@ jobs:
     name: build the fixtures with the pinned llvm-mingw
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      mesa-url: ${{ steps.mesa.outputs.url }}
+      mesa-sha256: ${{ steps.mesa.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
+
+      # The Mesa build minwine stages (D1087), pinned in one place; the run job
+      # downloads it on Windows.
+      - name: Take the pinned Mesa build from xtask/deps.toml
+        id: mesa
+        if: ${{ inputs.mesa }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PIN'
+          import tomllib
+          with open("xtask/deps.toml", "rb") as f:
+              pin = tomllib.load(f)["mesa"]["archive"]
+          print(f"url={pin['url']}\nsha256={pin['sha256']}")
+          PIN
+          cat "$GITHUB_OUTPUT"
 
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
@@ -189,12 +203,15 @@ jobs:
             if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
           }
 
-      - name: Put the pinned Mesa build and a Vulkan loader beside the exes (D546)
+      - name: Put the pinned Mesa build and a Vulkan loader beside the exes (D546, D1087)
         if: ${{ inputs.mesa }}
         shell: pwsh
+        env:
+          MESA_URL: ${{ needs.build.outputs.mesa-url }}
+          MESA_SHA256: ${{ needs.build.outputs.mesa-sha256 }}
         # Mesa's opengl32.dll and libgallium_wgl.dll, and its lavapipe Vulkan
-        # driver for a runner without a GPU, from the archive D546 pins (its
-        # hash is checked). Zink needs a Vulkan loader: the system's
+        # driver for a runner without a GPU, from the archive xtask/deps.toml
+        # pins (its hash is checked). Zink needs a Vulkan loader: the system's
         # vulkan-1.dll if there is one, else LunarG's runtime components;
         # which one, with its hash, goes to runtime-vulkan-loader.txt, which
         # run.ps1 copies into each evidence folder.
@@ -204,7 +221,7 @@ jobs:
           Invoke-WebRequest -Uri $env:MESA_URL -OutFile $archive
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
           "mesa archive $env:MESA_URL sha256 $hash"
-          if ($hash -ne $env:MESA_SHA256) { throw "the Mesa archive's hash differs from D546's" }
+          if ($hash -ne $env:MESA_SHA256) { throw "the Mesa archive's hash differs from xtask/deps.toml's" }
           $x = Join-Path $env:RUNNER_TEMP 'mesa'
           & 7z x -y "-o$x" $archive 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/vulkan_lvp.dll' 'x64/lvp_icd.x86_64.json' | Out-Null
           Copy-Item (Join-Path $x 'x64/*') binary/

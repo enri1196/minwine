@@ -108,12 +108,13 @@ jobs:
       # Run the exact math ABI/state fixture by name, including every
       # retained alias (D123), so its result is visible in the CI log.
       - run: timeout 300s cargo xtask conformance math_exact math_smoke
-      # The pinned graphics DLLs, downloaded and hash-checked, over the guest set (D762, D765, D1080).
-      - name: Stage DXVK, vkd3d-proton and DXVK-NVAPI
+      # The pinned graphics DLLs, downloaded and hash-checked, over the guest set (D762, D765, D1080, D1087).
+      - name: Stage DXVK, vkd3d-proton, DXVK-NVAPI and Mesa's OpenGL
         run: |
           cargo xtask dxvk-stage
           cargo xtask vkd3d-stage
           cargo xtask nvapi-stage
+          cargo xtask mesa-stage
       # DXVK-NVAPI's own unit tests over mocks: no card and no Vulkan driver.
       - run: timeout 600s cargo xtask nvapi-check
       - name: Keep nvapi-check's output
@@ -129,6 +130,26 @@ jobs:
       # NVIDIA card under NVIDIA's driver (D848), from invented cards, and a heap keeps its blocks once
       # exit has begun (D1079). None needs a GPU. `m11_nvapi_d3d` needs one with ray tracing: local only.
       - run: timeout 600s cargo xtask conformance m11_gpu_driver m11_gpu_driver_amd m11_gpu_driver_absent m11_exit_heap
+      # OpenGL needs a window: the display is a headless sway of this step's own, drawing in software, and it
+      # ends with the step. Zink on lavapipe, llvmpipe as minwine's fallback without a Vulkan driver, and
+      # llvmpipe as a program asks for it. `m10_gl_zink` needs a hardware Vulkan driver: local only.
+      - name: OpenGL through Mesa under a headless compositor (D1087, D1088)
+        run: |
+          sudo apt-get install -y --no-install-recommends sway
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/wayland"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          printf '%s\n' 'xwayland disable' 'output HEADLESS-1 mode 1280x800 position 0 0' > "$RUNNER_TEMP/sway.config"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+            sway -c "$RUNNER_TEMP/sway.config" > "$RUNNER_TEMP/sway.log" 2>&1 &
+          sway=$!
+          trap 'kill "$sway" 2> /dev/null || true' EXIT
+          for _ in $(seq 75); do
+            if [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then break; fi
+            sleep 0.2
+          done
+          if ! [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then cat "$RUNNER_TEMP/sway.log"; exit 1; fi
+          WAYLAND_DISPLAY=wayland-1 timeout 600s \
+            cargo xtask conformance m10_gl_zink_lavapipe m10_gl_fallback m10_gl_llvmpipe
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

@@ -1,0 +1,14 @@
+# M10, D1088, self-checking (tests/guest-progs/m10_gl_zink.c, argument
+# `set-lavapipe`): OpenGL through Zink on a software Vulkan driver, Mesa's
+# lavapipe, with the checks of m10_gl_zink. Zink takes a CPU device only when
+# asked, so the program sets GALLIUM_DRIVER=zink and LIBGL_ALWAYS_SOFTWARE=1
+# before it loads opengl32.dll; `--env` of `minwine run` does the same, and
+# `cargo xtask package-check` runs that. Needs `cargo xtask mesa-stage`, a
+# Wayland display and lavapipe (mesa-vulkan-drivers on Ubuntu), which may be
+# beside a hardware driver. ci.yml runs it under a headless sway.
+exe = m10_gl_zink.exe
+arg = set-lavapipe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

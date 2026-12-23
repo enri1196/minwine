@@ -18,14 +18,17 @@
 // Arguments: `llvmpipe` expects Mesa's llvmpipe instead of Zink, as after a
 // fallback or an override from outside; `set-llvmpipe` also asks for it, with
 // SetEnvironmentVariable before opengl32.dll loads, as a program may.
+// `set-lavapipe` asks for Zink on a software Vulkan driver in the same way,
+// with GALLIUM_DRIVER=zink and LIBGL_ALWAYS_SOFTWARE=1, and expects it.
 //
 //   check G-load        opengl32.dll loads, from the exe's directory when one
 //                       is there, else from System32
 //   check G-pixelformat ChoosePixelFormat and SetPixelFormat (gdi32) for a
 //                       double-buffered RGBA window
 //   check G-context     wglCreateContext and wglMakeCurrent
-//   check G-zink        GL_RENDERER names zink; G-llvmpipe with an argument:
-//                       it names llvmpipe and not zink
+//   check G-zink        GL_RENDERER names zink; G-llvmpipe with an llvmpipe
+//                       argument: it names llvmpipe and not zink; G-lavapipe
+//                       with set-lavapipe: it names both
 //   check G-version     GL_VERSION is 3.3 or more
 //   check G-core33      wglCreateContextAttribsARB makes a 3.3 core context,
 //                       and glGenBuffers is found through wglGetProcAddress
@@ -190,8 +193,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 static void run(void) {
     int set_llvmpipe = arg_at("set-llvmpipe") != 0;
     int llvmpipe = set_llvmpipe || arg_at("llvmpipe");
-    if (llvmpipe)
-        ids[3] = "G-llvmpipe";
+    int lavapipe = arg_at("set-lavapipe") != 0;
+    if (llvmpipe || lavapipe)
+        ids[3] = llvmpipe ? "G-llvmpipe" : "G-lavapipe";
     static char driver[32];
     DWORD given = GetEnvironmentVariableA("GALLIUM_DRIVER", driver, sizeof driver);
     observe_str("gallium-driver", given && given < sizeof driver ? driver : "(not set)");
@@ -209,6 +213,10 @@ static void run(void) {
     }
     if (set_llvmpipe)
         SetEnvironmentVariableW(L"GALLIUM_DRIVER", L"llvmpipe");
+    if (lavapipe) {
+        SetEnvironmentVariableW(L"GALLIUM_DRIVER", L"zink");
+        SetEnvironmentVariableW(L"LIBGL_ALWAYS_SOFTWARE", L"1");
+    }
     HMODULE gl = LoadLibraryW(L"opengl32.dll");
     static WCHAR loaded[MAX_PATH];
     int expected = gl && GetModuleFileNameW(gl, loaded, MAX_PATH) && same_path(loaded, path);
@@ -276,6 +284,8 @@ static void run(void) {
     int zink = contains(renderer, "zink");
     if (llvmpipe)
         verdict(ids[3], contains(renderer, "llvmpipe") && !zink, "GL_RENDERER is not plain llvmpipe");
+    else if (lavapipe)
+        verdict(ids[3], zink && contains(renderer, "llvmpipe"), "GL_RENDERER is not zink on llvmpipe");
     else
         verdict(ids[3], zink, "GL_RENDERER does not name zink");
     verdict("G-version", version_at_least(version, 3, 3), "GL_VERSION is below 3.3");

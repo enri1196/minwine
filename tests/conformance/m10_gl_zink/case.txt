@@ -5,9 +5,9 @@
 # pixel format, a legacy and a 3.3 core context, a clear read back and
 # SwapBuffers. Needs a Wayland display and a hardware Vulkan driver: with a
 # software one alone minwine's default is llvmpipe (case m10_gl_fallback), and
-# Zink on lavapipe needs --env GALLIUM_DRIVER=zink
-# --env LIBGL_ALWAYS_SOFTWARE=1. Passed under minwine on RADV (RX 9070 XT) on
-# 2026-12-23.
+# Zink on lavapipe is asked for (case m10_gl_zink_lavapipe), so this one is
+# local only: ci.yml's runner has no graphics card and runs those two. Passed
+# under minwine on RADV (RX 9070 XT) on 2026-12-23.
 #
 # Native Windows, through m9-inherit-windows.yml with `mesa` set: the pinned
 # build and lavapipe are beside the exe, and the program sets GALLIUM_DRIVER
