@@ -114,11 +114,11 @@ t46-usp10	^usp10[.]dll$	^(ScriptItemize|ScriptShape|ScriptPlace|ScriptLayout|Scr
 # absent-* rules below (D753 §9).
 t46-comdlg32	^comdlg32[.]dll$	^(ChooseColorA|ChooseColorW|ChooseFontA|ChooseFontW|CommDlgExtendedError|DllCanUnloadNow|DllGetClassObject|GetOpenFileNameA|GetOpenFileNameW|GetSaveFileNameA|GetSaveFileNameW|PrintDlgA|PrintDlgExW|PrintDlgW)$	T46	target-blockers
 t46-winspool	^winspool[.]drv$	^(ClosePrinter|DeviceCapabilitiesW|DocumentPropertiesW|EnumPrintersW|GetDefaultPrinterW|GetPrinterW|OpenPrinterW)$	T46	target-blockers
-# D735: the absent DLLs (docs/absent-dlls.txt: normaliz, opengl32, wldap32), present in System32 with
+# D735: the absent DLLs (docs/absent-dlls.txt: normaliz, wldap32), present in System32 with
 # no exports so programs load, every function explicitly post-M9 until a decision moves it. Task 47
 # (D828): the DLLs that have left the absent list since get a rule each that names what they are now:
 # comdlg32 and winspool (D753, Task 46's names above), secur32 (D779, M10), iphlpapi (D808, M11) and
-# dsound (D818, M11).
+# dsound (D818, M11). opengl32 is Mesa's (D1087, M10): its functions are not minwine's to write.
 # D852 adds x3daudio1_7 and xapofx1_5 (a target program's static imports) and msvcp140_2, whose
 # exports no reference list has, so it has no rows and no rule. D902 makes msvcp140_2 a guest DLL
 # with no exports (its version resource); it still has no rows and no rule.
@@ -126,7 +126,7 @@ comdlg32-rest	^comdlg32[.]dll$	.	POST	comdlg32-unowned-post-m9
 dsound-m11	^dsound[.]dll$	.	POST	dsound-over-wasapi-m11-post-m9
 iphlpapi-m11	^iphlpapi[.]dll$	.	POST	iphlpapi-m11-post-m9
 absent-normaliz	^normaliz[.]dll$	.	POST	absent-dll
-absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
+opengl32-m10	^opengl32[.]dll$	.	POST	opengl32-mesa-m10-post-m9
 absent-x3daudio1_7	^x3daudio1_7[.]dll$	.	POST	absent-dll
 absent-xapofx1_5	^xapofx1_5[.]dll$	.	POST	absent-dll
 secur32-m10	^secur32[.]dll$	.	POST	secur32-sspi-m10-post-m9

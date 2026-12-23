@@ -1,0 +1,13 @@
+# M10, D1087, self-checking (tests/guest-progs/m10_gl_zink.c, argument
+# `llvmpipe`): on a host without a Vulkan driver, which VK_DRIVER_FILES makes
+# of any host, minwine says so in one line and OpenGL is Mesa's llvmpipe, with
+# the checks of m10_gl_zink. Needs `cargo xtask mesa-stage` and a Wayland
+# display.
+exe = m10_gl_zink.exe
+arg = llvmpipe
+since = M10
+oracle = no
+timeout-seconds = 120
+host-env = VK_DRIVER_FILES=/nonexistent/none.json
+stderr-has = minwine: OpenGL: this host has no hardware Vulkan (no
+profiles = nested-wayland physical-desktop

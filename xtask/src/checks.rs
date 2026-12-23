@@ -1079,7 +1079,8 @@ fn self_imports(def: &str, sources: &[String]) -> Vec<String> {
 }
 
 /// D735: each absent DLL is in System32 exactly as `pe::absent_dll_image`
-/// makes it, and none is also one of our DLLs.
+/// makes it, and none is also one of our DLLs. One whose name left the list
+/// is an error (D1087).
 fn absent_dlls(sys32: &Path, ours: &BTreeSet<String>) -> Vec<String> {
     let mut errs = Vec::new();
     for name in loader::thunks::absent_dlls() {
@@ -1093,6 +1094,12 @@ fn absent_dlls(sys32: &Path, ours: &BTreeSet<String>) -> Vec<String> {
             Ok(_) => errs.push(format!("{} is not the absent DLL image of {name} (D735)", path.display())),
             Err(e) => errs.push(format!("{}: {e} (run `cargo xtask guest-dlls` first)", path.display())),
         }
+    }
+    match crate::guest::stale_absent_dlls(sys32) {
+        Ok(stale) => errs.extend(stale.iter().map(|name| {
+            format!("{name} is an absent DLL's file but not in docs/absent-dlls.txt (run `cargo xtask guest-dlls`)")
+        })),
+        Err(e) => errs.push(e),
     }
     errs
 }

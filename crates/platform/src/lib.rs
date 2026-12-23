@@ -11,6 +11,8 @@
 //! - [`report`]: the JSON rendering used by `minwine doctor --json`.
 //! - [`gpu`]: the host's graphics cards, read-only, for the display driver
 //!   identity (D845, D847).
+//! - [`vulkan`]: whether the host can have a hardware Vulkan driver, from
+//!   files alone (D1087).
 
 pub mod audio;
 pub mod capability;
@@ -22,3 +24,5 @@ pub mod report;
 pub mod service;
 
 pub mod video;
+
+pub mod vulkan;

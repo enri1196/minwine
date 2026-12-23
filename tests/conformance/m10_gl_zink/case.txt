@@ -1,10 +1,17 @@
-# D546's first check: OpenGL through Mesa's Zink on Vulkan, with the pinned
-# mesa-dist-win build beside the exe (tests/guest-progs/m10_gl_zink.c). The
-# program sets GALLIUM_DRIVER=zink and, when Mesa's lavapipe driver is beside
-# it, points the Vulkan loader at that (a host without a GPU). Native Windows
-# only, through m9-inherit-windows.yml with `mesa` set. minwine has no
-# vulkan-1.dll and no Mesa beside the exe yet (plan M10); like the native
-# probes, the case has no minwine profile. Native run r1 46140949096
+# M10, docs/zink-plan.md, self-checking (tests/guest-progs/m10_gl_zink.c):
+# OpenGL through Mesa's Zink on Vulkan (D546, D1087), from a fresh prefix with
+# nothing set by the case: System32's opengl32.dll and libgallium_wgl.dll
+# (`cargo xtask mesa-stage`), and minwine's GALLIUM_DRIVER=zink. A window, a
+# pixel format, a legacy and a 3.3 core context, a clear read back and
+# SwapBuffers. Needs a Wayland display and a hardware Vulkan driver: with a
+# software one alone minwine's default is llvmpipe (case m10_gl_fallback), and
+# Zink on lavapipe needs --env GALLIUM_DRIVER=zink
+# --env LIBGL_ALWAYS_SOFTWARE=1. Passed under minwine on RADV (RX 9070 XT) on
+# 2026-12-23.
+#
+# Native Windows, through m9-inherit-windows.yml with `mesa` set: the pinned
+# build and lavapipe are beside the exe, and the program sets GALLIUM_DRIVER
+# and points the loader at lavapipe itself. Run r1 46140949096
 # (built from 911ae98), docs/m9-evidence/gl-zink-r1-windows: opengl32.dll
 # loaded, but vkCreateInstance gave VK_ERROR_INCOMPATIBLE_DRIVER, so Zink had
 # no device and ChoosePixelFormat found none: the Vulkan loader ignores
@@ -20,5 +27,5 @@ exe = m10_gl_zink.exe
 since = M10
 oracle = no
 timeout-seconds = 120
-profiles = native-windows
+profiles = nested-wayland physical-desktop native-windows
 release-profiles = native-windows

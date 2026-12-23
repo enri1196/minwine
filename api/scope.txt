@@ -67,8 +67,9 @@ tier dbghelp.dll                   later
 # D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
 # each of their exports an explicit post-M9 row (rules absent-*); winhttp
 # (D750), usp10 (D752), comdlg32 and winspool (D753), secur32 (D779),
-# iphlpapi (D808) and dsound (D818) left the list and keep their tier lines
-# here;
+# iphlpapi (D808), dsound (D818) and opengl32 (D1087: Mesa's, so its rows
+# here say what minwine wrote itself, nothing) left the list and keep their
+# tier lines here;
 # ws2_32 is tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later

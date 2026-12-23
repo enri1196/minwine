@@ -247,6 +247,11 @@ pub fn build_dlls_into(
         util::copy_new(&src, &dst)?;
         written.push((*exe).to_string());
     }
+    for name in stale_absent_dlls(&sys32)? {
+        let path = sys32.join(&name);
+        std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        println!("removed {} (an absent DLL no longer in docs/absent-dlls.txt)", path.display());
+    }
     let absent = write_absent_dlls(&sys32)?;
     println!("wrote {} absent DLLs (docs/absent-dlls.txt, D735) to {}", absent.len(), sys32.display());
     written.extend(absent);
@@ -297,7 +302,8 @@ pub struct Marker {
     /// [`set_sha256`] of `files`.
     pub set_sha256: String,
     /// The files `guest-dlls` wrote, sorted: the built DLLs and D735's
-    /// absent ones. Staged DLLs (DXVK, vkd3d-proton) are not in it.
+    /// absent ones. Staged DLLs (DXVK, vkd3d-proton, DXVK-NVAPI, Mesa) are
+    /// not in it.
     pub files: Vec<String>,
 }
 
@@ -501,6 +507,28 @@ fn write_absent_dlls(sys32: &Path) -> Result<Vec<String>> {
         names.push(name.to_string());
     }
     Ok(names)
+}
+
+/// The absent DLLs (D735) an earlier `guest-dlls` left in `sys32` whose names
+/// have since left `docs/absent-dlls.txt`, sorted. One would hide that the DLL
+/// which took its place is missing (`opengl32.dll`, now Mesa's: D1087). Only a
+/// file that is byte for byte the absent image of its own name counts, so a
+/// staged DLL never does.
+pub fn stale_absent_dlls(sys32: &Path) -> Result<Vec<String>> {
+    let mut stale = Vec::new();
+    for entry in std::fs::read_dir(sys32).map_err(|e| format!("{}: {e}", sys32.display()))?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        if !name.ends_with(".dll") || loader::thunks::is_absent_dll(&name) {
+            continue;
+        }
+        let image = pe::absent_dll_image(&name);
+        let same_size = entry.metadata().is_ok_and(|m| m.is_file() && m.len() == image.len() as u64);
+        if same_size && std::fs::read(entry.path()).is_ok_and(|b| b == image) {
+            stale.push(name);
+        }
+    }
+    stale.sort();
+    Ok(stale)
 }
 
 /// Build level declared in a test program's header (plan §3.2):
@@ -799,6 +827,24 @@ mod tests {
         // A member's DLL that was not built is an error, not a gap.
         assert!(copy_dlls(base, &out, &sys32, &["user32.dll".to_string()]).is_err());
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// An absent DLL that left the list is found, while a listed one and the
+    /// real DLL staged in its place are not (D1087).
+    #[test]
+    fn only_a_former_absent_dll_is_stale() {
+        let sys32 = temp_sys32("stale-absent");
+        write_absent_dlls(&sys32).unwrap();
+        std::fs::write(sys32.join("ntdll.dll"), "built").unwrap();
+        assert!(stale_absent_dlls(&sys32).unwrap().is_empty());
+        std::fs::write(sys32.join("opengl32.dll"), pe::absent_dll_image("opengl32.dll")).unwrap();
+        assert_eq!(stale_absent_dlls(&sys32).unwrap(), ["opengl32.dll"]);
+        // Of the same size, but not the image of that name.
+        let mut other = pe::absent_dll_image("opengl32.dll");
+        *other.last_mut().unwrap() ^= 1;
+        std::fs::write(sys32.join("opengl32.dll"), other).unwrap();
+        assert!(stale_absent_dlls(&sys32).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(sys32.parent().unwrap());
     }
 
     #[test]

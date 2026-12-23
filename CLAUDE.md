@@ -375,7 +375,8 @@ cargo run -p cli -- run <exe>           # sole in-process path; persistent prefi
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 cargo run -p cli -- doctor [--json] [--probe-display] [--probe-audio]   # host capability report (D226)
-cargo xtask fetch-tools                # download and hash-verify the pinned CMake, SDL3 and FAudio (docs/dependencies.md)
+cargo xtask fetch-tools                # download and hash-verify the pins of xtask/deps.toml, Mesa included (docs/dependencies.md)
+cargo xtask mesa-stage                 # Mesa's opengl32.dll and libgallium_wgl.dll, hash-checked, into target/guest/system32 (D1087)
 cargo xtask m9-host-check [--probe-display] [--probe-audio]   # doctor JSON into target/m9/task-02/
 cargo xtask m9-check --profile <name> [case...]   # one M9 host profile; results.json/environment.json in target/m9/task-05/check/ (D241)
 cargo xtask targets [--check]          # validate/list tests/targets/manifest.txt (plan §5.2)

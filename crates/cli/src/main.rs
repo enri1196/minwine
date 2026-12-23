@@ -77,6 +77,13 @@ destroyprefix removes nothing. Steam's install-script step
 MINWINE_STEAM_LAUNCH=1: Steam's launch settings for the shader caches
 stand (the Fossilize layer is not switched off, D804, D814).
 
+OpenGL is Mesa's: GALLIUM_DRIVER=zink, which draws through the host's Vulkan
+driver, or llvmpipe, on the processor, when the host has no Vulkan driver for
+a graphics card (D1087; one line says so). --env GALLIUM_DRIVER=llvmpipe, a
+Steam launch option of that name and the program itself win over both. On a
+host with a software Vulkan driver alone, Zink also needs
+--env LIBGL_ALWAYS_SOFTWARE=1.
+
 doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
 are initialised only with --probe-display and --probe-audio. Exit status 0
@@ -456,6 +463,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         None => format!("{}\\", prefix.dos_path(app)?.trim_end_matches('\\')),
     };
     let mut env = loader_environment(&prefix.user);
+    env.extend(gallium_driver(&o.env, platform::vulkan::software_only));
     env.extend(o.env.iter().cloned());
     // D837: under --steam the process is steam.exe, which runs the program.
     let (image_path, args, mut host) = if o.steam {
@@ -615,6 +623,28 @@ fn loader_environment(user: &str) -> Vec<(String, String)> {
     ]
 }
 
+/// The Gallium driver Mesa's OpenGL uses (D1087), which it takes from
+/// `GALLIUM_DRIVER`: Zink, or llvmpipe when `software_only` says why the host
+/// has no hardware Vulkan driver. Nothing when `given`, the run's `--env`,
+/// names one: the host is then not looked at.
+fn gallium_driver(
+    given: &[(String, String)],
+    software_only: impl Fn() -> Option<&'static str>,
+) -> Option<(String, String)> {
+    const NAME: &str = "GALLIUM_DRIVER";
+    if given.iter().any(|(name, _)| name.eq_ignore_ascii_case(NAME)) {
+        return None;
+    }
+    let driver = match software_only() {
+        None => "zink",
+        Some(why) => {
+            eprintln!("minwine: OpenGL: this host has no hardware Vulkan ({why}): {NAME}=llvmpipe, on the processor");
+            "llvmpipe"
+        }
+    };
+    Some((NAME.into(), driver.into()))
+}
+
 fn doctor(json: bool, requested: platform::capability::ProbeRequest) -> ExitCode {
     let report = platform::capability::evaluate(&platform::host::gather(requested));
     if json {
@@ -731,6 +761,19 @@ mod tests {
         assert_eq!(system32_overlay(Some(given), Some(&base)), Some(given.into()));
         assert_eq!(system32_overlay(Some(given), None), Some(given.into()));
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// D1087: Zink, llvmpipe on a host without hardware Vulkan, and neither
+    /// when the run names a driver, in any case.
+    #[test]
+    fn the_gallium_driver_of_a_run() {
+        let given = |name: &str| vec![("A".to_string(), "1".to_string()), (name.to_string(), "x".to_string())];
+        let value = |driver: &str| Some(("GALLIUM_DRIVER".to_string(), driver.to_string()));
+        assert_eq!(gallium_driver(&given("B"), || None), value("zink"));
+        assert_eq!(gallium_driver(&given("B"), || Some("why")), value("llvmpipe"));
+        for name in ["GALLIUM_DRIVER", "gallium_driver"] {
+            assert_eq!(gallium_driver(&given(name), || unreachable!("the host is not looked at")), None);
+        }
     }
 
     #[test]

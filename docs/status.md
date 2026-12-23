@@ -155,9 +155,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   newest kept, each at most 64 MiB) as well as to standard error, and
   vkd3d-proton logs to `logs/vkd3d-proton.log` beside DXVK's logs; the
   package README names these files as the ones to send (D866).
-  A launch's own `DXVK_*` and `VKD3D_*` variables (Steam launch options such
-  as `DXVK_HUD=fps %command%`) reach the game and win over minwine's; with
-  `DXVK_NVAPI_LOG_LEVEL=info`, DXVK-NVAPI writes `logs/nvapi64.log` (D1081).
+  A launch's own `DXVK_*`, `VKD3D_*` and Mesa variables (D1087; Steam launch
+  options such as `DXVK_HUD=fps %command%`) reach the game and win over
+  minwine's; with `DXVK_NVAPI_LOG_LEVEL=info`, DXVK-NVAPI writes
+  `logs/nvapi64.log` (D1081).
   On a desktop with two monitors a target program now opens on the primary
   monitor (the one at the origin) and its borderless popup goes
   fullscreen on the output it covers, without decorations: the
@@ -853,13 +854,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, and the search flags now apply to the
   dependencies.
 - Absent DLLs (M9 Task 46, D735): the DLLs of `docs/absent-dlls.txt`
-  (dsound, iphlpapi, opengl32, secur32, setupapi) are in System32 as files
+  (then dsound, iphlpapi, opengl32, secur32, setupapi) are in System32 as files
   with no exports, so programs that import them load; each import is a
   fail-closed thunk named `dll!function`, LoadLibrary succeeds and
   GetProcAddress returns NULL (the name looked up is named in the
   lookup-miss log, D745). ws2_32 left the list with Task 46's Winsock
   (D749), winhttp with its HTTP client (D750), usp10 with Uniscribe
-  (D752), comdlg32 and winspool.drv with the common dialogs (D753).
+  (D752), comdlg32 and winspool.drv with the common dialogs (D753),
+  opengl32 with Mesa's (D1087).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -1874,7 +1876,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     `SetupDiGetDevicePropertyW` and `CM_Get_Device_IDW`, iphlpapi's ICMP
     handle calls (`IcmpSendEcho` sends nothing) (D907).
 
-  opengl32's `wgl*` stay absent (D546).
+  opengl32's `wgl*` are Mesa's (D1087).
 - `SetDllDirectoryW/A` and `GetDllDirectoryW/A` (M11, D908): the DLL
   directory is searched after the application directory and before
   System32 by `LoadLibrary(Ex)` without search flags, delay loads and the
@@ -2038,10 +2040,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   SetWindowsHookExA, whose hook procedures see window names, WM_SETTEXT,
   WM_GETTEXT and characters in the ANSI code page; HeapWalk, over every
   region, block and uncommitted range of a heap; GetGlyphOutlineA; and
-  DescribePixelFormat and GetPixelFormat, which fail until Mesa's
-  `opengl32.dll` is installed, as ChoosePixelFormat does (D905). Also
-  ChangeDisplaySettingsA and ChangeDisplaySettingsExA, which old full-screen
-  games use.
+  DescribePixelFormat and GetPixelFormat, which ask `opengl32.dll` as
+  ChoosePixelFormat does (D905). Also ChangeDisplaySettingsA and
+  ChangeDisplaySettingsExA, which old full-screen games use.
+- OpenGL (M10, D1087): `System32` has Mesa 26.3.2's `opengl32.dll` and
+  `libgallium_wgl.dll`, unmodified, staged by `cargo xtask mesa-stage`. OpenGL
+  is drawn by Mesa's Zink on the host's Vulkan driver, with nothing to set. On
+  a host without a hardware Vulkan driver it is drawn on the processor by
+  Mesa's llvmpipe, and minwine says so in one line. `GALLIUM_DRIVER` from
+  `--env`, a Steam launch option or the program itself wins; `GALLIUM_*`,
+  `MESA_*`, `LIBGL_*`, `ZINK_*` and `WGL_*` of a Steam launch reach the game.
+  `m10_gl_zink` passes on RADV and lavapipe (OpenGL 4.6, compatibility and
+  core); cases `m10_gl_fallback` and `m10_gl_llvmpipe` cover llvmpipe. NVIDIA
+  and Intel are not tested, OpenGL in a child window is not there, `glu32.dll`
+  is missing, frames at the default swap interval are uneven, and the package
+  does not have the DLLs yet.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

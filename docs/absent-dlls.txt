@@ -11,7 +11,6 @@
 # One lowercase file name per line, sorted.
 mf.dll
 normaliz.dll
-opengl32.dll
 wldap32.dll
 x3daudio1_7.dll
 xapofx1_5.dll

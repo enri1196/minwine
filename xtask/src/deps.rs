@@ -21,6 +21,7 @@ pub struct Deps {
     pub dxvk: Dxvk,
     pub vkd3d_proton: Vkd3dProton,
     pub dxvk_nvapi: DxvkNvapi,
+    pub mesa: Mesa,
     pub ffmpeg: Built,
     pub nasm: Built,
 }
@@ -96,6 +97,16 @@ pub struct DxvkNvapi {
     pub tests: PinnedFile,
 }
 
+/// Mesa's OpenGL DLLs: as [`Dxvk`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mesa {
+    pub archive: Pin,
+    pub dll_dir: String,
+    pub dlls: Vec<PinnedFile>,
+    pub licenses: Vec<PinnedFile>,
+}
+
 impl Pin {
     /// The name and version, `DXVK 3.2.1`.
     pub fn label(&self) -> String {
@@ -127,7 +138,7 @@ fn parse(text: &str) -> Result<Deps> {
 
 impl Deps {
     /// Every archive, under its table's name.
-    fn archives(&self) -> [(&'static str, &Pin); 8] {
+    fn archives(&self) -> [(&'static str, &Pin); 9] {
         [
             ("cmake", &self.cmake.archive),
             ("sdl3", &self.sdl3.archive),
@@ -135,6 +146,7 @@ impl Deps {
             ("dxvk", &self.dxvk.archive),
             ("vkd3d-proton", &self.vkd3d_proton.archive),
             ("dxvk-nvapi", &self.dxvk_nvapi.archive),
+            ("mesa", &self.mesa.archive),
             ("ffmpeg", &self.ffmpeg.archive),
             ("nasm", &self.nasm.archive),
         ]
@@ -162,11 +174,12 @@ impl Deps {
         {
             relative(&format!("[{entry}] prefix"), &built.prefix)?;
         }
-        let (d, v, n) = (&self.dxvk, &self.vkd3d_proton, &self.dxvk_nvapi);
+        let (d, v, n, m) = (&self.dxvk, &self.vkd3d_proton, &self.dxvk_nvapi, &self.mesa);
         for (entry, dll_dir, dlls, licenses) in [
             ("dxvk", &d.dll_dir, &d.dlls, &d.licenses),
             ("vkd3d-proton", &v.dll_dir, &v.dlls, &v.licenses),
             ("dxvk-nvapi", &n.dll_dir, &n.dlls, &n.licenses),
+            ("mesa", &m.dll_dir, &m.dlls, &m.licenses),
         ] {
             relative(&format!("[{entry}] dll_dir"), dll_dir)?;
             for (key, files) in [("dlls", dlls), ("licenses", licenses)] {
@@ -304,6 +317,7 @@ mod tests {
             ("dxvk", &deps.dxvk.archive),
             ("vkd3d-proton", &deps.vkd3d_proton.archive),
             ("dxvk-nvapi", &deps.dxvk_nvapi.archive),
+            ("mesa", &deps.mesa.archive),
         ] {
             let source = util::read(&root.join("docs/third-party").join(name).join("SOURCE.txt")).unwrap();
             assert!(source.contains(&a.sha256), "{name}/SOURCE.txt does not have the archive's SHA-256");
@@ -321,7 +335,7 @@ mod tests {
         }
         pins.extend([&deps.sdl3, &deps.faudio, &deps.ffmpeg, &deps.nasm].map(|b| b.prefix.as_str()));
         pins.extend([&deps.cmake.archive, &deps.sdl3.archive, &deps.faudio.archive].map(|a| a.check_path.as_str()));
-        for files in [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls] {
+        for files in [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls] {
             pins.extend(files.iter().map(|f| f.sha256.as_str()));
         }
         for path in util::walk(&root.join("xtask/src")).iter().filter(|p| p.extension().is_some_and(|e| e == "rs")) {

@@ -2,8 +2,8 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** slices 1 (D1084), 2 (D1085) and 3 (D1086) are done; the others
-  are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086) and 4 (D1087) are done;
+  the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -427,7 +427,8 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Done when:** `m10_gl_zink` passes on a fresh prefix from System32, with
   nothing set, and `GALLIUM_DRIVER=llvmpipe` still wins from `--env`, from a
   Steam launch and from the program.
-- **Decision:** D-new, amends D546 (pin, driver default, fallback) and D735.
+- **Decision:** D1087, amends D546 (pin, driver default, fallback) and D735.
+  It says what the slice did otherwise than this plan.
 
 ### Slice 5. Package, compatibility tool, CI
 
@@ -531,7 +532,7 @@ need 4; 8 comes after 6; 9 is last.
 | 1 | the DLL set beside minwine is the overlay of an ordinary run | D97 |
 | 2 | a hook procedure sees text in the character set of the function that installed it | D442 |
 | 3 | recorded as D1086: debug_utils always offered, `IMMEDIATE` always offered, display card first | D754, D830 |
-| 4 | Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
+| 4 | recorded as D1087: Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
 | 5 | Mesa in the package and the compatibility tool | D812, D823 |
 | 6 | the present mode follows the swap interval | D754 |
 | 7 | what native runs show about pixel formats and a missing driver | D905, maybe |

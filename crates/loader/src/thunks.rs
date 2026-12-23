@@ -191,6 +191,7 @@ mod tests {
         }
         assert!(is_absent_dll("normaliz.dll"));
         assert!(!is_absent_dll("kernel32.dll") && !is_absent_dll("msimg32.dll") && !is_absent_dll("dsound.dll"));
+        assert!(!is_absent_dll("opengl32.dll"), "Mesa's (D1087)");
     }
 
     #[test]

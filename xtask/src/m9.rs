@@ -9,10 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::deps::{self, Deps, Pin};
+use crate::mesa;
 use crate::util::{self, Result};
 
-/// The archives `cargo xtask fetch-tools` fetches: all but FFmpeg's and NASM's,
-/// which their build commands fetch.
+/// The tar archives `cargo xtask fetch-tools` fetches with [`fetch`]: all but
+/// FFmpeg's and NASM's, which their build commands fetch. Mesa's .7z is not one
+/// of them (`mesa::fetch`).
 pub fn fetched(deps: &Deps) -> [&Pin; 6] {
     [
         &deps.cmake.archive,
@@ -299,9 +301,33 @@ pub fn sha256_of(path: &Path) -> Result<String> {
         .ok_or_else(|| format!("sha256sum printed nothing for {}", path.display()))
 }
 
-/// Download (if needed), verify and unpack one pin. A file already present
+/// Download (if needed), verify and unpack one tar pin. A file already present
 /// with the right hash is reused without a download.
 pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
+    let archive = download(root, pin)?;
+    // gzip, or zstd for vkd3d-proton's release (D765), which needs `zstd`.
+    let mode = if pin.file.ends_with(".tar.zst") { "--zstd" } else { "-z" };
+    unpack(root, pin, &[&pin.check_path], |dest| {
+        util::run(Command::new("tar").arg(mode).arg("-xf").arg(&archive).arg("-C").arg(dest))
+    })
+}
+
+/// [`fetch`] for a .7z pin, of which only `files` (as the archive names them)
+/// are unpacked: with the pinned CMake `cmake`, whose `-E tar` reads the
+/// format, so the host needs no 7z program (D1087).
+pub fn fetch_7z(root: &Path, pin: &Pin, cmake: &Pin, files: &[String]) -> Result<PathBuf> {
+    let archive = download(root, pin)?;
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let cmake = fetch(root, cmake)?;
+    unpack(root, pin, &files, |dest| {
+        // It unpacks into its working directory.
+        util::run(Command::new(&cmake).current_dir(dest).args(["-E", "tar", "xf"]).arg(&archive).arg("--").args(&files))
+    })
+}
+
+/// The pin's archive in `target/downloads`, downloaded unless a good copy is
+/// there, and checked against its SHA-256.
+fn download(root: &Path, pin: &Pin) -> Result<PathBuf> {
     let downloads = root.join("target/downloads");
     std::fs::create_dir_all(&downloads).map_err(|e| format!("{}: {e}", downloads.display()))?;
     let archive = downloads.join(&pin.file);
@@ -314,12 +340,16 @@ pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
             return Err(format!("{}: sha256 {got} does not match the pin {}", pin.label(), pin.sha256));
         }
     }
+    Ok(archive)
+}
+
+/// Unpack a verified pin into its folder with `extract`, unless every one of
+/// `files` is there. Returns the path of the pin's `check_path`.
+fn unpack(root: &Path, pin: &Pin, files: &[&str], extract: impl Fn(&Path) -> Result<()>) -> Result<PathBuf> {
     let dest = root.join(&pin.unpack_dir);
     std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    if !dest.join(&pin.check_path).exists() {
-        // gzip, or zstd for vkd3d-proton's release (D765), which needs `zstd`.
-        let mode = if pin.file.ends_with(".tar.zst") { "--zstd" } else { "-z" };
-        util::run(Command::new("tar").arg(mode).arg("-xf").arg(&archive).arg("-C").arg(&dest))?;
+    if !files.iter().all(|f| dest.join(f).exists()) {
+        extract(&dest)?;
     }
     let unpacked = dest.join(&pin.check_path);
     if !unpacked.exists() {
@@ -329,12 +359,14 @@ pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
     Ok(unpacked)
 }
 
-/// `cargo xtask fetch-tools`: fetch and verify the archives of [`fetched`].
+/// `cargo xtask fetch-tools`: fetch and verify the archives of [`fetched`] and
+/// Mesa's.
 pub fn fetch_tools(root: &Path) -> Result<()> {
-    for pin in fetched(&deps::load(root)?) {
+    let deps = deps::load(root)?;
+    for pin in fetched(&deps) {
         fetch(root, pin)?;
     }
-    Ok(())
+    mesa::fetch(root, &deps).map(|_| ())
 }
 
 /// `cargo xtask m9-host-check [--probe-display] [--probe-audio]`: build
@@ -408,6 +440,44 @@ mod tests {
         let bad = pin("0".repeat(64), "deps/b");
         assert!(fetch(&root, &bad).unwrap_err().contains("does not match the pin"));
         assert!(!root.join("target/downloads/got.tar.gz").exists() && !root.join("deps/b").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `fetch_7z` asks the pinned CMake, here a script that makes the files it
+    /// is asked for, for the named files alone; it runs again when one of them
+    /// is missing, and never on an archive with another hash.
+    #[test]
+    fn a_7z_pin_unpacks_only_the_named_files_with_the_pinned_cmake() {
+        let root = std::env::temp_dir().join(format!("minwine-fetch-7z-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/bin")).unwrap();
+        let script = "#!/bin/sh\n[ \"$1 $2 $3 $5\" = \"-E tar xf --\" ] || exit 9\nshift 5\nmkdir -p x64\n\
+                      for f in \"$@\"; do echo made > \"$f\"; done\n";
+        std::fs::write(root.join("src/bin/cmake"), script).unwrap();
+        util::run(Command::new("chmod").arg("+x").arg(root.join("src/bin/cmake"))).unwrap();
+        let tar = root.join("cmake.tar.gz");
+        util::run(Command::new("tar").arg("-czf").arg(&tar).arg("-C").arg(root.join("src")).arg(".")).unwrap();
+        let archive = root.join("m.7z");
+        std::fs::write(&archive, "7z").unwrap();
+        let pin = |from: &Path, sha256: String, dir: &str, check: &str| Pin {
+            name: dir.into(),
+            version: "1".into(),
+            url: format!("file://{}", from.display()),
+            sha256,
+            file: format!("got-{}", from.file_name().unwrap().to_str().unwrap()),
+            unpack_dir: dir.into(),
+            check_path: check.into(),
+        };
+        let cmake = pin(&tar, sha256_of(&tar).unwrap(), "tools", "bin/cmake");
+        let mesa = pin(&archive, sha256_of(&archive).unwrap(), "deps/m", "x64/b.dll");
+        let files = ["x64/a.dll".to_string(), "x64/b.dll".to_string()];
+        assert_eq!(fetch_7z(&root, &mesa, &cmake, &files).unwrap(), root.join("deps/m/x64/b.dll"));
+        std::fs::remove_file(root.join("deps/m/x64/a.dll")).unwrap();
+        fetch_7z(&root, &mesa, &cmake, &files).unwrap();
+        assert!(root.join("deps/m/x64/a.dll").is_file());
+        let bad = pin(&archive, "0".repeat(64), "deps/bad", "x64/b.dll");
+        assert!(fetch_7z(&root, &bad, &cmake, &files).unwrap_err().contains("does not match the pin"));
+        assert!(!root.join("deps/bad").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

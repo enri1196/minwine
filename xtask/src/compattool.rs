@@ -8,9 +8,9 @@
 //! - `lib/`, the FFmpeg libraries both need (from `target/deps/`), each under
 //!   its SONAME (D1082);
 //! - `guest/system32` and `guest/licenses` (from `target/guest/`: the
-//!   guest DLLs, DXVK, vkd3d-proton and DXVK-NVAPI with their licences);
-//!   install takes the three components' DLLs only at their pinned hashes
-//!   (D1080);
+//!   guest DLLs, DXVK, vkd3d-proton, DXVK-NVAPI and Mesa with their
+//!   licences); install takes the four components' DLLs only at their pinned
+//!   hashes (D1080, D1087);
 //! - `guest/system32.profile`, the guest DLL set's profile marker (D821):
 //!   install takes only a release set whose files still match it;
 //! - `compatibilitytool.vdf` (display name "minwine", internal name
@@ -120,9 +120,14 @@ const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 type Staged<'a> = (&'a str, &'a [PinnedFile]);
 
 /// The components `guest-dlls` does not build, whose DLLs `install` wants in
-/// System32 (D1080).
-fn staged(deps: &Deps) -> [Staged<'_>; 3] {
-    [("dxvk-stage", &deps.dxvk.dlls), ("vkd3d-stage", &deps.vkd3d_proton.dlls), ("nvapi-stage", &deps.dxvk_nvapi.dlls)]
+/// System32 (D1080, D1087).
+fn staged(deps: &Deps) -> [Staged<'_>; 4] {
+    [
+        ("dxvk-stage", &deps.dxvk.dlls),
+        ("vkd3d-stage", &deps.vkd3d_proton.dlls),
+        ("nvapi-stage", &deps.dxvk_nvapi.dlls),
+        ("mesa-stage", &deps.mesa.dlls),
+    ]
 }
 
 /// Every DLL of `staged` is in `sys32` with its pinned hash. A missing one,
@@ -227,7 +232,7 @@ fn install_with(root: &Path, deps: &Deps, tools: &Path, staged: &[Staged]) -> Re
     for (src, _) in sources(&build) {
         if !src.exists() {
             return Err(format!(
-                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage` and `cargo xtask nvapi-stage` first",
+                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage`, `cargo xtask nvapi-stage` and `cargo xtask mesa-stage` first",
                 src.display(),
                 guest::REBUILD
             ));

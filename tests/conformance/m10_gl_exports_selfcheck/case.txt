@@ -5,8 +5,8 @@
 # entries tile each region, blocks of a full heap, moveable blocks and
 # blocks of a thread's cache (D393); ChangeDisplaySettingsA and ExA against
 # the W forms and EnumDisplaySettingsA; DescribePixelFormat and
-# GetPixelFormat against opengl32's WGL (D546, D905). No golden; no native
-# run yet.
+# GetPixelFormat against opengl32's WGL (D905), Mesa's from
+# `cargo xtask mesa-stage` (D1087). No golden; no native run yet.
 exe = m10_gl_exports.exe
 arg = selfcheck
 since = M10

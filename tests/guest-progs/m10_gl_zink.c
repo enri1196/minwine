@@ -2,28 +2,38 @@
 // link: ntdll advapi32
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// D546's first check: OpenGL through Mesa's Zink on Vulkan, with the pinned
-// mesa-dist-win build (opengl32.dll and libgallium_wgl.dll) next to the exe.
-// Before loading opengl32.dll the program sets GALLIUM_DRIVER=zink unless it
-// is set, as D546 has minwine do. If lvp_icd.x86_64.json (Mesa's lavapipe
+// OpenGL through Mesa's Zink on Vulkan (D546, D1087). Under minwine Mesa's
+// opengl32.dll and libgallium_wgl.dll are System32's, minwine sets
+// GALLIUM_DRIVER, and the program sets nothing.
+//
+// On native Windows the pinned mesa-dist-win build is next to the exe. With an
+// opengl32.dll there, the program sets GALLIUM_DRIVER=zink unless it is set,
+// as minwine does. If lvp_icd.x86_64.json (Mesa's lavapipe
 // Vulkan driver, from the same archive) is next to the exe, the Vulkan
 // loader is pointed at it alone (VK_DRIVER_FILES), for a host without a GPU
 // such as the Windows runner, and LIBGL_ALWAYS_SOFTWARE=1 lets Zink take
 // that CPU device. Everything is loaded at run time, so the
 // program starts whether or not the DLLs are there.
 //
-//   check G-load        opengl32.dll loads, from the exe's directory
+// Arguments: `llvmpipe` expects Mesa's llvmpipe instead of Zink, as after a
+// fallback or an override from outside; `set-llvmpipe` also asks for it, with
+// SetEnvironmentVariable before opengl32.dll loads, as a program may.
+//
+//   check G-load        opengl32.dll loads, from the exe's directory when one
+//                       is there, else from System32
 //   check G-pixelformat ChoosePixelFormat and SetPixelFormat (gdi32) for a
 //                       double-buffered RGBA window
 //   check G-context     wglCreateContext and wglMakeCurrent
-//   check G-zink        GL_RENDERER names zink
+//   check G-zink        GL_RENDERER names zink; G-llvmpipe with an argument:
+//                       it names llvmpipe and not zink
 //   check G-version     GL_VERSION is 3.3 or more
 //   check G-core33      wglCreateContextAttribsARB makes a 3.3 core context,
 //                       and glGenBuffers is found through wglGetProcAddress
 //   check G-clear       glClear to a fixed colour reads back that colour
 //   check G-swap        SwapBuffers (gdi32) succeeds
 //
-// "observe" lines give the GL strings and the paths of opengl32.dll,
+// "observe" lines give GALLIUM_DRIVER as the program found it, the GL strings
+// and the paths of opengl32.dll,
 // libgallium_wgl.dll and vulkan-1.dll as loaded. It exits with its failure
 // count.
 
@@ -139,6 +149,7 @@ static void find_exe_dir(void) {
     exe_dir[n] = 0;
 }
 
+/// The native run's environment, for the DLLs beside the exe.
 static void set_environment(void) {
     static WCHAR v[8];
     if (!GetEnvironmentVariableW(L"GALLIUM_DRIVER", v, 8))
@@ -157,6 +168,17 @@ static void set_environment(void) {
     }
 }
 
+/// Are the paths `a` and `b` the same, ignoring ASCII case?
+static int same_path(const WCHAR *a, const WCHAR *b) {
+    for (;; a++, b++) {
+        WCHAR x = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a, y = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+        if (x != y)
+            return 0;
+        if (!x)
+            return 1;
+    }
+}
+
 static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     typedef LRESULT(WINAPI * def_t)(HWND, UINT, WPARAM, LPARAM);
     static def_t def;
@@ -166,15 +188,34 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static void run(void) {
-    find_exe_dir();
-    set_environment();
+    int set_llvmpipe = arg_at("set-llvmpipe") != 0;
+    int llvmpipe = set_llvmpipe || arg_at("llvmpipe");
+    if (llvmpipe)
+        ids[3] = "G-llvmpipe";
+    static char driver[32];
+    DWORD given = GetEnvironmentVariableA("GALLIUM_DRIVER", driver, sizeof driver);
+    observe_str("gallium-driver", given && given < sizeof driver ? driver : "(not set)");
 
+    find_exe_dir();
     static WCHAR path[MAX_PATH + 32];
     wput(wput(path, exe_dir), L"opengl32.dll");
+    int beside = GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    if (beside) {
+        set_environment();
+    } else {
+        static WCHAR system32[MAX_PATH];
+        GetSystemDirectoryW(system32, MAX_PATH);
+        wput(wput(path, system32), L"\\opengl32.dll");
+    }
+    if (set_llvmpipe)
+        SetEnvironmentVariableW(L"GALLIUM_DRIVER", L"llvmpipe");
     HMODULE gl = LoadLibraryW(L"opengl32.dll");
     static WCHAR loaded[MAX_PATH];
-    int from_exe_dir = gl && GetModuleFileNameW(gl, loaded, MAX_PATH) && weq(loaded, path);
-    verdict("G-load", gl && from_exe_dir, gl ? "opengl32.dll is not the one beside the exe" : "opengl32.dll did not load");
+    int expected = gl && GetModuleFileNameW(gl, loaded, MAX_PATH) && same_path(loaded, path);
+    verdict("G-load", expected,
+            !gl      ? "opengl32.dll did not load"
+            : beside ? "opengl32.dll is not the one beside the exe"
+                     : "opengl32.dll is not System32's");
     observe_module("opengl32", L"opengl32.dll");
     if (!gl)
         return rest_fail(1, "no opengl32.dll");
@@ -232,7 +273,11 @@ static void run(void) {
     observe_str("gl-vendor", (const char *)str(GL_VENDOR));
     observe_str("gl-renderer", renderer);
     observe_str("gl-version", version);
-    verdict("G-zink", contains(renderer, "zink"), "GL_RENDERER does not name zink");
+    int zink = contains(renderer, "zink");
+    if (llvmpipe)
+        verdict(ids[3], contains(renderer, "llvmpipe") && !zink, "GL_RENDERER is not plain llvmpipe");
+    else
+        verdict(ids[3], zink, "GL_RENDERER does not name zink");
     verdict("G-version", version_at_least(version, 3, 3), "GL_VERSION is below 3.3");
 
     wglCreateContextAttribsARB_t attribs =

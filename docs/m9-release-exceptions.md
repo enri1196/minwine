@@ -113,10 +113,10 @@ From `docs/m9-private-bridges.tsv`; the other 11 are `tested`.
 
 ## 5. Absent DLLs
 
-`normaliz.dll` (5 exports), `opengl32.dll` (368) and `wldap32.dll` (245)
-are D735's absent DLLs (`docs/absent-dlls.txt`): present in System32 so
+`normaliz.dll` (5 exports) and `wldap32.dll` (245) are D735's absent DLLs (`docs/absent-dlls.txt`): present in System32 so
 that a load succeeds as on Windows, with no export minwine implements.
-Their rows are `later` and post-M9.
+Their rows are `later` and post-M9. `opengl32.dll` (368) was the third when
+M9 closed; since D1087 it is Mesa's, and its rows are post-M9 still.
 
 ## 6. Evidence rows left post-M9
 

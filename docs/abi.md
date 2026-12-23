@@ -6617,9 +6617,16 @@ Two diagnostics, off unless minwine's host environment sets them.
   game `DXVK_LOG_PATH`, `DXVK_NVAPI_LOG_PATH` and `VKD3D_LOG_FILE` in the
   prefix's `logs`, and `DXVK_SHADER_CACHE_PATH` and
   `VKD3D_SHADER_CACHE_PATH` when Steam names a shader folder; then every
-  non-empty `DXVK_*` and `VKD3D_*` variable of the launch, which replaces
+  non-empty `DXVK_*` and `VKD3D_*` variable of the launch, and since D1087
+  `GALLIUM_*`, `MESA_*`, `LIBGL_*`, `ZINK_*` and `WGL_*`, which replaces
   minwine's of the same name. A value that starts with `/` is written as a
   Windows path.
+- **`GALLIUM_DRIVER`** (D1087): the first process's environment block holds
+  `GALLIUM_DRIVER=zink`, or `llvmpipe` on a host without a hardware Vulkan
+  driver, for Mesa's `opengl32.dll`. A variable the run sets itself (`--env`,
+  a Steam launch) replaces it, and child processes inherit it with the block.
+  Windows has no such variable. `opengl32.dll` and `libgallium_wgl.dll` are
+  Mesa's, unmodified; like DXVK's they have no fixed base here.
 - **Test cards** (tests only): `MINWINE_TEST_GPUS` names a text file read
   instead of the host's sysfs: `card MINOR VENDOR DEVICE SUBSYS_VENDOR
   SUBSYS_DEVICE REVISION CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM

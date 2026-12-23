@@ -4,12 +4,13 @@
 #
 # `xtask/src/deps.rs` reads and checks it for these commands:
 #   fetch-tools                              CMake, SDL3, FAudio, DXVK,
-#                                            vkd3d-proton, DXVK-NVAPI
+#                                            vkd3d-proton, DXVK-NVAPI, Mesa
 #   sdl-build, faudio-build, faudio-check,
 #   faudio-tests                             CMake, SDL3, FAudio
 #   nasm-build, ffmpeg-build                 NASM, FFmpeg
 #   dxvk-stage, vkd3d-stage, nvapi-stage,
 #   nvapi-check                              the Direct3D and NVAPI DLLs
+#   mesa-stage                               Mesa's OpenGL DLLs, CMake
 #   package, compat-tool                     what they ship
 #   m9-check                                 SDL3's version, for its report
 #
@@ -29,13 +30,14 @@
 #   - .cargo/config.toml, which names the prefixes of SDL3, FAudio and FFmpeg:
 #     cargo cannot read them from here;
 #   - docs/dependencies.md, the record with licences and provenance;
-#   - docs/third-party/<name>/ for DXVK, vkd3d-proton and DXVK-NVAPI: the
+#   - docs/third-party/<name>/ for DXVK, vkd3d-proton, DXVK-NVAPI and Mesa: the
 #     licence files and SOURCE.txt;
 #   - what xtask's sources say about the pinned version: SDL's patches and
 #     FAudio's core source list (m9.rs), DXVK-NVAPI's test count (nvapi.rs).
 # `cargo test -p xtask` fails while the first three disagree with this file.
 
-# The build tool of SDL3 and FAudio (D225). Hash from the upstream
+# The build tool of SDL3 and FAudio (D225), which also unpacks Mesa's .7z
+# (D1087). Hash from the upstream
 # `cmake-4.4.5-SHA-256.txt`.
 [cmake.archive]
 name = "CMake"
@@ -152,6 +154,41 @@ sha256 = "284033c38e463ba31d40466d650d0c411df6f64bbf8ed3d19c9ca0cadf31dfd3"
 file = "dxvk-nvapi-v0.9.3.tar.gz"
 unpack_dir = "target/deps/dxvk-nvapi-v0.9.3"
 check_path = "x64/nvapi64.dll"
+
+# OpenGL: Mesa's Zink over the host's Vulkan, with llvmpipe as the fallback,
+# loaded unmodified (D1087): mesa-dist-win's MSVC build. The archive has no
+# licence file; docs/third-party/mesa/SOURCE.txt says where each one is from.
+[mesa]
+dll_dir = "x64"
+dlls = [
+    { name = "opengl32.dll", sha256 = "3dee2306041540295002b30bb483ef6f48e34560426ce4d0eb56775e7c81fb87" },
+    { name = "libgallium_wgl.dll", sha256 = "147042aa7180b59697a026632c6e69f0a041a74d041a68332d281f787435f4cf" },
+]
+licenses = [
+    { name = "license.rst", sha256 = "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615" },
+    { name = "Mesa-MIT.txt", sha256 = "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f" },
+    { name = "Mesa-Apache-2.0.txt", sha256 = "7e4d3fba250d15e9e0afa380d4b611828fa2560cc8fdebe95bcf2f01a487de12" },
+    { name = "Mesa-BSL-1.0.txt", sha256 = "9b9fea7520a816107fcac2598b7c0155222f16bc430e989706b22f4367f1df7d" },
+    { name = "Mesa-SGI-B-2.0.txt", sha256 = "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7" },
+    { name = "NOTICES-IN-SOURCES.txt", sha256 = "b808a3cd6859cd9299f168fc7530d19b940ffc7877c05d63ca6593213c3896e8" },
+    { name = "LLVM-LICENSE.txt", sha256 = "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee" },
+    { name = "LLVM-COPYRIGHT.regex.txt", sha256 = "0424e57d4303164dc59a8509c20dae0518b853692e5c2b0e98b11816fdbc97c7" },
+    { name = "zlib-LICENSE.txt", sha256 = "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2" },
+    { name = "DirectX-Headers-LICENSE.txt", sha256 = "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c" },
+    { name = "mesa-dist-win-LICENSE.txt", sha256 = "9cd0121dc070f0ac65c1fc266bee74bdbbc22cea4210ae72ae0c1f076448d4cc" },
+]
+
+# The release asset; the hash equals GitHub's published digest. The archive has
+# no folder of its own, so it gets one here, and only [mesa]'s DLLs are
+# unpacked from it.
+[mesa.archive]
+name = "Mesa"
+version = "26.3.2"
+url = "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z"
+sha256 = "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08"
+file = "mesa3d-26.3.2-release-msvc.7z"
+unpack_dir = "target/deps/mesa-dist-win-26.3.2"
+check_path = "x64/libgallium_wgl.dll"
 
 # Media Foundation's decoding (D1004). Release archive; its detached signature
 # checked once against FFmpeg's release signing key

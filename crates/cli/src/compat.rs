@@ -55,10 +55,11 @@ pub enum Action {
 const GUEST_VARS: [&str; 5] = ["SteamAppId", "SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamEnv"];
 
 /// The beginnings of the graphics components' variables: DXVK's and
-/// DXVK-NVAPI's, and vkd3d-proton's. The game gets every one the launch
-/// sets (D1081), as a Steam launch option does:
-/// `VKD3D_CONFIG=nodxr %command%`.
-const GRAPHICS_VARS: [&str; 2] = ["DXVK_", "VKD3D_"];
+/// DXVK-NVAPI's, vkd3d-proton's, and those of Mesa's OpenGL (D1087). The game
+/// gets every one the launch sets (D1081), as a Steam launch option does:
+/// `VKD3D_CONFIG=nodxr %command%`, `GALLIUM_DRIVER=llvmpipe %command%`. The
+/// host's own Mesa reads some of the same names in minwine's process.
+const GRAPHICS_VARS: [&str; 7] = ["DXVK_", "VKD3D_", "GALLIUM_", "MESA_", "LIBGL_", "ZINK_", "WGL_"];
 
 /// vkd3d-proton's log in the prefix's `logs` folder (D866).
 pub const VKD3D_LOG: &str = "vkd3d-proton.log";
@@ -616,6 +617,26 @@ mod tests {
                 "DXVK_ENABLE_NVAPI=0",
                 "DXVK_NVAPI_LOG_LEVEL=info",
                 "VKD3D_DISABLE_EXTENSIONS=VK_EXT_x",
+            ]
+        );
+        // Mesa's OpenGL (D1087): `minwine run` then leaves the driver alone.
+        let mesa = guest(&[
+            ("ZINK_DEBUG", "validation"),
+            ("GALLIUM_DRIVER", "llvmpipe"),
+            ("LIBGL_ALWAYS_SOFTWARE", "1"),
+            ("MESA_GL_VERSION_OVERRIDE", "4.5"),
+            ("WGL_DISABLE_ERROR_DIALOGS", "true"),
+            ("GALLIUMX", "1"),
+        ]);
+        assert_eq!(mesa[..5], ours);
+        assert_eq!(
+            mesa[5..],
+            [
+                "GALLIUM_DRIVER=llvmpipe",
+                "LIBGL_ALWAYS_SOFTWARE=1",
+                "MESA_GL_VERSION_OVERRIDE=4.5",
+                "WGL_DISABLE_ERROR_DIALOGS=true",
+                "ZINK_DEBUG=validation",
             ]
         );
         // Overridden: each name once, with the launch's value. A host path

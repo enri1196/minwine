@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1068 entries: 1055 active, 13 superseded.
+1069 entries: 1056 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -559,7 +559,7 @@ is in `claude.md`, section "Decisions".
 | D543 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D544, D738, D794, D798 | — | [D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 | D544 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 | D545 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
-| D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
+| D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | D1087 | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
 | D547 | Window-message benchmark workloads may import user32 | active | M10 | — | — | [D547-window-message-benchmark-workloads-may-import-user32.md](D547-window-message-benchmark-workloads-may-import-user32.md) |
 | D548 | Cross-process sends: an indexed ring, and replies from the window thread | active | M10 | D600 | — | [D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md](D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md) |
 | D549 | M9 Task 34: scope: XAudio2 2.9 only, its exports, interfaces, formats, effects, devices and limits | active | M9 | D554, D556, D558, D560, D898 | — | [D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md](D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md) |
@@ -747,7 +747,7 @@ is in `claude.md`, section "Decisions".
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
 | D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 | D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | D785 | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
-| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745, D749, D750, D752, D753, D779, D808, D818 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
+| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745, D749, D750, D752, D753, D779, D808, D818, D1087 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | D835 | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747, D794, D798, D828, D832 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
@@ -1093,5 +1093,6 @@ is in `claude.md`, section "Decisions".
 | D1084 | The DLL set beside minwine is the System32 of every run (amends D97) | active | M10 | — | — | [D1084-the-dll-set-beside-minwine-is-the-system32-of-every-run.md](D1084-the-dll-set-beside-minwine-is-the-system32-of-every-run.md) |
 | D1085 | A hook procedure sees text in the character set of the function that installed it (amends D442) | active | M10 | — | — | [D1085-a-hook-procedure-sees-text-in-its-own-character-set.md](D1085-a-hook-procedure-sees-text-in-its-own-character-set.md) |
 | D1086 | vulkan-1.dll always offers debug_utils and IMMEDIATE, and lists the display card first (amends D754, D830) | active | M10 | — | — | [D1086-vulkan-1-dll-always-offers-debug-utils-and-immediate-and-lists-the-display-card-first.md](D1086-vulkan-1-dll-always-offers-debug-utils-and-immediate-and-lists-the-display-card-first.md) |
+| D1087 | Mesa 26.3.2 is minwine's OpenGL, with Zink by default and llvmpipe without hardware Vulkan | active | M10 | — | — | [D1087-mesa-26-3-2-is-minwines-opengl-with-zink-by-default-and-llvmpipe-without-hardware-vulkan.md](D1087-mesa-26-3-2-is-minwines-opengl-with-zink-by-default-and-llvmpipe-without-hardware-vulkan.md) |
 
 <!-- index:end -->
