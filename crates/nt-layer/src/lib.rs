@@ -432,6 +432,8 @@ pub struct NtLayer {
     children: Vec<std::sync::Weak<process::ChildProcess>>,
     /// The process token's privileges (D798).
     pub(crate) privileges: tokens::Privileges,
+    /// The process token is an elevated one (D1120).
+    elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
     pub(crate) own_job: Option<Arc<jobs::JobCore>>,
     /// Family members opened by id that are not children (D534).
@@ -558,6 +560,7 @@ impl NtLayer {
             serving: Arc::default(),
             children: Vec::new(),
             privileges: tokens::Privileges::default(),
+            elevated: false,
             own_job: None,
             members: Vec::new(),
             member_watches: Vec::new(),
@@ -783,6 +786,17 @@ impl NtLayer {
     /// calls.
     pub fn set_cookie(&mut self, cookie: u32) {
         self.cookie = cookie;
+    }
+
+    /// Process setup: whether the process token is an elevated one (D1120).
+    /// Not reachable from guest calls.
+    pub fn set_elevated(&mut self, elevated: bool) {
+        self.elevated = elevated;
+    }
+
+    /// Whether the process token is an elevated one (D1120).
+    pub fn elevated(&self) -> bool {
+        self.elevated
     }
 
     /// Process setup: the main image's path as the guest sees it (D543),

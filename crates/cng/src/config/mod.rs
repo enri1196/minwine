@@ -23,6 +23,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use nt_types::Ptr;
 
 pub mod block;
 pub mod open;
@@ -297,7 +298,7 @@ nt_types::abi_struct! {
 pub type CryptContextFunctionConfig = CryptContextConfig;
 
 nt_types::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x10, no_padding, plain)]
     /// `CRYPT_PROVIDER_REG` (mingw-w64's `bcrypt.h`) as a program passes it
     /// to `BCryptRegisterProvider`, read field by field from its memory into
     /// a [`Registration`]. [`block::registration`] builds the same layout
@@ -305,45 +306,45 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptProviderReg {
-        pub c_aliases: u32 = 0,
+        pub c_aliases: u32 = 0 | 0x0,
         /// The SDK's padding before the alias array: 26100's blocks hold
         /// [`block::constant::REGISTRATION`] there (r1 `words=`, D635 item
         /// 5); never read from a program's registration.
-        pub constant: u32 = 4,
+        pub constant: block::Constant = 4 | 0x4,
         /// An array of `c_aliases` string pointers.
-        pub rgpsz_aliases: u64 = 8,
+        pub rgpsz_aliases: Ptr = 8 | 0x4,
         /// A [`CryptImageReg`], or NULL.
-        pub um: u64 = 16,
-        pub km: u64 = 24,
+        pub um: Ptr = 16 | 0x8,
+        pub km: Ptr = 24 | 0xc,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0xc, plain)]
     /// `CRYPT_IMAGE_REG` (mingw-w64's `bcrypt.h`), read into an [`Image`];
     /// [`block::registration`] builds it as bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptImageReg {
-        pub image: u64 = 0,
-        pub c_interfaces: u32 = 8,
+        pub image: Ptr = 0 | 0x0,
+        pub c_interfaces: u32 = 8 | 0x4,
         /// An array of `c_interfaces` [`CryptInterfaceReg`] pointers.
-        pub rgp_interfaces: u64 = 16,
+        pub rgp_interfaces: Ptr = 16 | 0x8,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0x10, plain)]
     /// `CRYPT_INTERFACE_REG` (mingw-w64's `bcrypt.h`), read into an
     /// [`Interface`]; [`block::registration`] builds it as bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptInterfaceReg {
-        pub interface: u32 = 0,
-        pub flags: u32 = 4,
-        pub c_functions: u32 = 8,
+        pub interface: u32 = 0 | 0x0,
+        pub flags: u32 = 4 | 0x4,
+        pub c_functions: u32 = 8 | 0x8,
         /// An array of `c_functions` string pointers.
-        pub rgpsz_functions: u64 = 16,
+        pub rgpsz_functions: Ptr = 16 | 0xc,
     }
 }
 

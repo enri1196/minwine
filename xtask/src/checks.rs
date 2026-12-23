@@ -752,7 +752,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 75] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 76] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -834,6 +834,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 75] = [
     ("mfplat.dll", 0x3ff8_4900_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
     ("mfreadwrite.dll", 0x3ff8_4a00_0000, &["ntdll.dll", "kernelbase.dll", "mfplat.dll"]),
     ("shfolder.dll", 0x3ff8_4b00_0000, &["shell32.dll"]),
+    ("mpr.dll", 0x3ff8_4c00_0000, &["ntdll.dll"]),
 ];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and

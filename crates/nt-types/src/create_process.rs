@@ -45,11 +45,12 @@ crate::abi_struct! {
         pub pseudoconsole: u64 = 120,
         /// `STARTUPINFO.lpReserved2` and `cbReserved2`, the C runtime's data
         /// (with [`FLAG_RUNTIME_DATA`]; M9 Task 42, D674 item 7): its
-        /// address, its length in bytes (at most [`MAX_RUNTIME_DATA`]) and a
-        /// reserved `u32` that is always 0.
+        /// address and its length in bytes (at most [`MAX_RUNTIME_DATA`]).
         pub runtime_data: u64 = 128,
         pub runtime_data_len: u32 = 136,
-        pub reserved: u32 = 140,
+        /// `STARTUPINFO.wShowWindow` with [`STARTF_USESHOWWINDOW`], else 0
+        /// (D1120; a reserved `u32` before).
+        pub show_window: u32 = 140,
     }
 }
 
@@ -67,7 +68,9 @@ pub const FLAG_PSEUDOCONSOLE: u32 = 16;
 /// Runtime data is present: `runtime_data` and `runtime_data_len`
 /// (D674 item 7).
 pub const FLAG_RUNTIME_DATA: u32 = 32;
-pub const FLAGS_VALID: u32 = 63;
+/// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1120).
+pub const FLAG_ELEVATED: u32 = 64;
+pub const FLAGS_VALID: u32 = 127;
 
 /// Bounds: a path or the command line (32,767 units, Windows' limit),
 /// the environment block, the handle list.
@@ -77,6 +80,8 @@ pub const MAX_HANDLES: u32 = 4096;
 /// The runtime data's bound: `cbReserved2` is a WORD.
 pub const MAX_RUNTIME_DATA: u32 = 65_535;
 
+/// `STARTF_USESHOWWINDOW`: `wShowWindow` counts.
+pub const STARTF_USESHOWWINDOW: u32 = 0x1;
 /// `STARTF_USESTDHANDLES`.
 pub const STARTF_USESTDHANDLES: u32 = 0x100;
 
@@ -132,6 +137,11 @@ pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x2_0000;
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`: its value is the `HPCON`
 /// itself.
 pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
+/// minwine's own attribute (D1120), which shell32's `runas` gives
+/// `CreateProcessW`: the child runs elevated. On Windows the Application
+/// Information service creates such a process; a number Windows does not
+/// use, with the value's bytes not read.
+pub const ATTRIBUTE_ELEVATED: u64 = 0x2_F0E1;
 
 /// `NtCreateUserProcess` (D991): its `PS_CREATE_INFO`, attribute list and
 /// flags. The numbers are phnt's; native run 50495258775 observed the size,

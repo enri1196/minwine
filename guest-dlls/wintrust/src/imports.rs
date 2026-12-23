@@ -8,44 +8,44 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn NtOpenKey(key: u64, access: u32, oa: u64) -> u32;
-    fn NtEnumerateKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
-    fn NtQueryValueKey(key: u64, name: u64, class: u32, info: u64, length: u32, result: u64) -> u32;
-    fn NtClose(handle: u64) -> u32;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+    fn NtOpenKey(key: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtEnumerateKey(key: SPtr, index: u32, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
+    fn NtQueryValueKey(key: SPtr, name: Ptr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
-    fn GetFileSizeEx(file: u64, size: u64) -> u32;
-    fn ReadFile(file: u64, buffer: u64, len: u32, read: u64, overlapped: u64) -> u32;
-    fn CloseHandle(handle: u64) -> u32;
-    fn GetSystemTimeAsFileTime(ft: u64) -> ();
+    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
+    fn GetFileSizeEx(file: SPtr, size: Ptr) -> u32;
+    fn ReadFile(file: SPtr, buffer: Ptr, len: u32, read: Ptr, overlapped: Ptr) -> u32;
+    fn CloseHandle(handle: SPtr) -> u32;
+    fn GetSystemTimeAsFileTime(ft: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_bcrypt", raw_bcrypt;
-    fn BCryptCreateHash(alg: u64, out: u64, object: u64, cb_object: u32, secret: u64, cb_secret: u32, flags: u32) -> u32;
-    fn BCryptHashData(hash: u64, data: u64, len: u32, flags: u32) -> u32;
-    fn BCryptFinishHash(hash: u64, out: u64, len: u32, flags: u32) -> u32;
-    fn BCryptDestroyHash(hash: u64) -> u32;
-    fn BCryptImportKeyPair(alg: u64, import: u64, blob_type: u64, key: u64, blob: u64, len: u32, flags: u32) -> u32;
-    fn BCryptVerifySignature(key: u64, padding: u64, hash: u64, cb_hash: u32, sig: u64, cb_sig: u32, flags: u32) -> u32;
-    fn BCryptDestroyKey(key: u64) -> u32;
+    fn BCryptCreateHash(alg: Ptr, out: Ptr, object: Ptr, cb_object: u32, secret: Ptr, cb_secret: u32, flags: u32) -> u32;
+    fn BCryptHashData(hash: Ptr, data: Ptr, len: u32, flags: u32) -> u32;
+    fn BCryptFinishHash(hash: Ptr, out: Ptr, len: u32, flags: u32) -> u32;
+    fn BCryptDestroyHash(hash: Ptr) -> u32;
+    fn BCryptImportKeyPair(alg: Ptr, import: Ptr, blob_type: Ptr, key: Ptr, blob: Ptr, len: u32, flags: u32) -> u32;
+    fn BCryptVerifySignature(key: Ptr, padding: Ptr, hash: Ptr, cb_hash: u32, sig: Ptr, cb_sig: u32, flags: u32) -> u32;
+    fn BCryptDestroyKey(key: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_crypt32", raw_crypt32;
-    fn CryptQueryObject(object_type: u32, object: u64, content: u32, format: u32, flags: u32, encoding: u64, content_type: u64, format_type: u64, store: u64, msg: u64, context: u64) -> i32;
-    fn CertCreateContext(ty: u32, encoding: u32, pb: u64, cb: u32, flags: u32, para: u64) -> u64;
-    fn CertFreeCertificateContext(ctx: u64) -> i32;
-    fn CertCloseStore(store: u64, flags: u32) -> i32;
-    fn CryptMsgClose(msg: u64) -> i32;
-    fn CertGetCertificateChain(engine: u64, ctx: u64, time: u64, additional: u64, para: u64, flags: u32, reserved: u64, out: u64) -> i32;
-    fn CertFreeCertificateChain(chain: u64) -> ();
+    fn CryptQueryObject(object_type: u32, object: Ptr, content: u32, format: u32, flags: u32, encoding: Ptr, content_type: Ptr, format_type: Ptr, store: Ptr, msg: Ptr, context: Ptr) -> i32;
+    fn CertCreateContext(ty: u32, encoding: u32, pb: Ptr, cb: u32, flags: u32, para: Ptr) -> u64;
+    fn CertFreeCertificateContext(ctx: Ptr) -> i32;
+    fn CertCloseStore(store: Ptr, flags: u32) -> i32;
+    fn CryptMsgClose(msg: Ptr) -> i32;
+    fn CertGetCertificateChain(engine: SPtr, ctx: Ptr, time: Ptr, additional: Ptr, para: Ptr, flags: u32, reserved: Ptr, out: Ptr) -> i32;
+    fn CertFreeCertificateChain(chain: Ptr) -> ();
     // D1015: a secondary signature's store and message for the state.
-    fn CertOpenStore(provider: u64, encoding: u32, prov: u64, flags: u32, para: u64) -> u64;
-    fn CryptMsgOpenToDecode(encoding: u32, flags: u32, msg_type: u32, prov: u64, recipient: u64, stream: u64) -> u64;
-    fn CryptMsgUpdate(msg: u64, data: u64, len: u32, last: i32) -> i32;
+    fn CertOpenStore(provider: SPtr, encoding: u32, prov: Ptr, flags: u32, para: Ptr) -> u64;
+    fn CryptMsgOpenToDecode(encoding: u32, flags: u32, msg_type: u32, prov: Ptr, recipient: Ptr, stream: Ptr) -> u64;
+    fn CryptMsgUpdate(msg: Ptr, data: Ptr, len: u32, last: i32) -> i32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

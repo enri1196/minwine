@@ -1,0 +1,6 @@
+# M11, D1119, self-checking (tests/guest-progs/m11_wow64_certs.c):
+# m11_cert_stores built for x86, whose CERT_CONTEXT, CERT_INFO and
+# certificate lists are 32-bit ones. No goldens: it must exit 0 (D49).
+exe = m11_wow64_certs.exe
+since = M11
+oracle = no

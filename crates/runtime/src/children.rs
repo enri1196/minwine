@@ -30,8 +30,8 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// handles; 3 since D651's console section; 4 since D655's headless and
 /// new consoles in it; 5 since D662's console flags in the process
 /// section; 6 since D674's runtime data section; 7 since D837's host
-/// section).
-pub const VERSION: u32 = 7;
+/// section; 8 since D1120's show command in the process section).
+pub const VERSION: u32 = 8;
 const HELLO_SIZE: usize = Hello::SIZE;
 const HEADER_SIZE: usize = MetaHeader::SIZE;
 /// Longest metadata accepted.
@@ -156,7 +156,7 @@ nt_types::abi_struct! {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 28, no_padding, plain)]
+    #[layout(size = 32, no_padding, plain)]
     /// The [`tag::PROCESS`] section: [`Bootstrap`]'s ids and flags.
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -168,6 +168,8 @@ nt_types::abi_struct! {
         creation_flags: u32 = 16,
         thread_flags: u32 = 20,
         console_flags: u32 = 24,
+        /// `0x1_0000 | wShowWindow`, or 0 without one (D1120).
+        show_window: u32 = 28,
     }
 }
 
@@ -245,6 +247,11 @@ pub struct Prefix {
 /// (D991).
 pub const THREAD_SUSPENDED: u32 = 1;
 pub const THREAD_DLL_IMAGE: u32 = 2;
+/// The process runs elevated (D1120): `runas`, or its creator is.
+pub const THREAD_ELEVATED: u32 = 4;
+
+/// [`ProcessSection::show_window`] holds a show command.
+const SHOW_WINDOW: u32 = 0x1_0000;
 
 /// Everything a child starts from (D271).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -255,11 +262,15 @@ pub struct Bootstrap {
     pub member: u32,
     pub creation_flags: u32,
     /// [`THREAD_SUSPENDED`]: the initial thread starts suspended;
-    /// [`THREAD_DLL_IMAGE`]: the image may be a DLL (D991).
+    /// [`THREAD_DLL_IMAGE`]: the image may be a DLL (D991);
+    /// [`THREAD_ELEVATED`]: the process runs elevated (D1120).
     pub thread_flags: u32,
     /// The child's initial `ConsoleFlags`, as its creator computed them
     /// (D654 item 2, D662 item 1: bit 0 only).
     pub console_flags: u32,
+    /// Its creator's `STARTUPINFO.wShowWindow`, with `STARTF_USESHOWWINDOW`
+    /// (D1120).
+    pub show_window: Option<u16>,
     pub image: Vec<u16>,
     pub command_line: Vec<u16>,
     pub environment: Vec<u16>,
@@ -500,6 +511,7 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         creation_flags: b.creation_flags,
         thread_flags: b.thread_flags,
         console_flags: b.console_flags,
+        show_window: b.show_window.map_or(0, |v| SHOW_WINDOW | u32::from(v)),
     });
     body.section(tag::PROCESS, p);
     for (t, s) in [
@@ -922,11 +934,16 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 b.creation_flags = s.creation_flags;
                 b.thread_flags = s.thread_flags;
                 b.console_flags = s.console_flags;
+                b.show_window = match s.show_window {
+                    0 => None,
+                    v if v & !0xFFFF == SHOW_WINDOW => Some(v as u16),
+                    _ => return Err(bad("bad show command")),
+                };
                 let id_ok = |v: u32| v >= 8 && v.is_multiple_of(4);
                 if !id_ok(b.process_id) || !id_ok(b.thread_id) || b.process_id == b.thread_id {
                     return Err(bad("invalid process or thread id"));
                 }
-                if b.thread_flags & !(THREAD_SUSPENDED | THREAD_DLL_IMAGE) != 0 {
+                if b.thread_flags & !(THREAD_SUSPENDED | THREAD_DLL_IMAGE | THREAD_ELEVATED) != 0 {
                     return Err(bad("unknown thread flags"));
                 }
                 if b.console_flags & !nt_types::abi::RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C != 0 {

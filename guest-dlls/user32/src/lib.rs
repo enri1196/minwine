@@ -792,6 +792,18 @@ pub extern "system" fn DefWindowProcA(hwnd: SPtr, message: u32, wparam: Ptr, lpa
     default_proc(hwnd, message, wparam, lparam, true)
 }
 
+/// `SW_SHOWDEFAULT`: what the program that started this one asked for.
+const SW_SHOWDEFAULT: i32 = 10;
+
+/// `STARTUPINFO.wShowWindow` where the creator gave one, else
+/// `SW_SHOWDEFAULT` itself (Learn's ShowWindow, D1120).
+fn default_show() -> i32 {
+    use nt_types::{abi::StartupInfoW, create_process::STARTF_USESHOWWINDOW};
+    let mut si = StartupInfoW::default();
+    imports::GetStartupInfoW(ptr::addr_of(&mut si));
+    if si.flags & STARTF_USESHOWWINDOW != 0 { i32::from(si.show_window) } else { SW_SHOWDEFAULT }
+}
+
 /// ShowWindow (M9 Task 25, run r2 sw-*): WM_SHOWWINDOW and the
 /// SetWindowPos of the new state; a hidden window shown gets WM_NCPAINT and
 /// WM_ERASEBKGND before it returns (Task 24 run r1, show-trace). The value
@@ -799,6 +811,7 @@ pub extern "system" fn DefWindowProcA(hwnd: SPtr, message: u32, wparam: Ptr, lpa
 #[unsafe(no_mangle)]
 pub extern "system" fn ShowWindow(hwnd: SPtr, command: i32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
+    let command = if command == SW_SHOWDEFAULT { default_show() } else { command };
     // WH_CBT's HCBT_MINMAX before a minimize, a maximize, or a restore of
     // a minimized or maximized window (M9 Task 46, D442): a veto leaves the
     // window as it is, and the value says whether it was visible.

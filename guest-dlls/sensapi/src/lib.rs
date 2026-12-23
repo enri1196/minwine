@@ -14,6 +14,7 @@
 #![allow(non_snake_case)]
 
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
 #[cfg(windows)]
@@ -45,7 +46,8 @@ fn call(selector: u64) -> Result<u64, u32> {
 /// `BOOL IsNetworkAlive(LPDWORD lpdwFlags)` (D737). A NULL `lpdwFlags` is
 /// ERROR_INVALID_PARAMETER (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsNetworkAlive(flags: u64) -> u32 {
+pub extern "system" fn IsNetworkAlive(flags: Ptr) -> u32 {
+    let flags = nt_types::wide(flags);
     if flags == 0 {
         ptr::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -66,7 +68,7 @@ pub extern "system" fn IsNetworkAlive(flags: u64) -> u32 {
 /// `BOOL IsDestinationReachableA(LPCSTR lpszDestination, LPQOCINFO
 /// lpQOCInfo)`: not supported since Windows Vista (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsDestinationReachableA(_destination: u64, _qoc: u64) -> u32 {
+pub extern "system" fn IsDestinationReachableA(_destination: Ptr, _qoc: Ptr) -> u32 {
     ptr::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
     0
 }
@@ -74,7 +76,7 @@ pub extern "system" fn IsDestinationReachableA(_destination: u64, _qoc: u64) -> 
 /// `BOOL IsDestinationReachableW(LPCWSTR lpszDestination, LPQOCINFO
 /// lpQOCInfo)`: not supported since Windows Vista (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsDestinationReachableW(_destination: u64, _qoc: u64) -> u32 {
+pub extern "system" fn IsDestinationReachableW(_destination: Ptr, _qoc: Ptr) -> u32 {
     ptr::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
     0
 }

@@ -24,6 +24,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
 extern crate alloc;
 
 mod client;
@@ -100,13 +101,13 @@ fn component<U: Unit + guest_common::ptr::Pod>(
     url: &Url<U>,
     part: Part,
     decode: bool,
-    pointer: &mut u64,
+    pointer: &mut nt_types::Ptr,
     length: &mut u32,
 ) -> bool {
     match inet::want(*pointer == 0, *length) {
         Want::Nothing => true,
         Want::Pointer => {
-            *pointer = url.at + (part.start * size_of::<U>()) as u64;
+            *pointer = nt_types::narrow(url.at + (part.start * size_of::<U>()) as u64);
             *length = part.len as u32;
             true
         }
@@ -116,7 +117,7 @@ fn component<U: Unit + guest_common::ptr::Pod>(
                 *length = need;
                 return false;
             }
-            let out = GuestPtr::<U>::new(*pointer);
+            let out = GuestPtr::<U>::new(nt_types::wide(*pointer));
             let mut i = 0;
             if decode {
                 inet::decode(url, part, |c| {
@@ -176,14 +177,18 @@ fn crack<U: Unit + guest_common::ptr::Pod>(url: u64, len: u32, flags: u32, uc: u
 /// `BOOL InternetCrackUrlA(LPCSTR lpszUrl, DWORD dwUrlLength, DWORD
 /// dwFlags, LPURL_COMPONENTSA lpUrlComponents)` (D737).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetCrackUrlA(url: u64, len: u32, flags: u32, uc: u64) -> u32 {
+pub extern "system" fn InternetCrackUrlA(url: Ptr, len: u32, flags: u32, uc: Ptr) -> u32 {
+    let url = nt_types::wide(url);
+    let uc = nt_types::wide(uc);
     crack::<u8>(url, len, flags, uc, ptr::strlen)
 }
 
 /// `BOOL InternetCrackUrlW(LPCWSTR lpszUrl, DWORD dwUrlLength, DWORD
 /// dwFlags, LPURL_COMPONENTSW lpUrlComponents)` (D737).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetCrackUrlW(url: u64, len: u32, flags: u32, uc: u64) -> u32 {
+pub extern "system" fn InternetCrackUrlW(url: Ptr, len: u32, flags: u32, uc: Ptr) -> u32 {
+    let url = nt_types::wide(url);
+    let uc = nt_types::wide(uc);
     crack::<u16>(url, len, flags, uc, ptr::wcslen)
 }
 
@@ -199,7 +204,8 @@ const INTERNET_RAS_INSTALLED: u32 = 0x10;
 /// 48553838401 and 48571346960 answered 0x12 online (D786); offline is
 /// inferred. Learn names no error. `lpdwFlags` may be NULL (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetGetConnectedState(flags: u64, _reserved: u32) -> u32 {
+pub extern "system" fn InternetGetConnectedState(flags: Ptr, _reserved: u32) -> u32 {
+    let flags = nt_types::wide(flags);
     let mut request = op::WindowCall { args: [op::network::ALIVE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
     let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
@@ -229,7 +235,9 @@ pub(crate) fn write_systemtime(at: u64, t: inet::wininet::SystemTime) {
 /// FALSE with `ERROR_INVALID_PARAMETER` for NULL or a string that is not
 /// one (chosen).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetTimeToSystemTimeW(time: u64, st: u64, _reserved: u32) -> u32 {
+pub extern "system" fn InternetTimeToSystemTimeW(time: Ptr, st: Ptr, _reserved: u32) -> u32 {
+    let time = nt_types::wide(time);
+    let st = nt_types::wide(st);
     if time == 0 || st == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -264,12 +272,12 @@ fn create_url(uc: u64, flags: u32, buf: u64, len: u64) -> Result<u32, u32> {
     if c.struct_size as usize != UrlComponents::SIZE {
         return Err(ERROR_INVALID_PARAMETER);
     }
-    let scheme = component_in(c.scheme, c.scheme_length)?;
-    let host = component_in(c.host_name, c.host_name_length)?;
-    let user = component_in(c.user_name, c.user_name_length)?;
-    let password = component_in(c.password, c.password_length)?;
-    let path = component_in(c.url_path, c.url_path_length)?;
-    let extra = component_in(c.extra_info, c.extra_info_length)?;
+    let scheme = component_in(nt_types::wide(c.scheme), c.scheme_length)?;
+    let host = component_in(nt_types::wide(c.host_name), c.host_name_length)?;
+    let user = component_in(nt_types::wide(c.user_name), c.user_name_length)?;
+    let password = component_in(nt_types::wide(c.password), c.password_length)?;
+    let path = component_in(nt_types::wide(c.url_path), c.url_path_length)?;
+    let extra = component_in(nt_types::wide(c.extra_info), c.extra_info_length)?;
     let parts = inet::wininet::UrlParts {
         scheme: &scheme,
         scheme_id: c.n_scheme,
@@ -312,6 +320,9 @@ fn create_url(uc: u64, flags: u32, buf: u64, len: u64) -> Result<u32, u32> {
 /// length without the NUL, or with `ERROR_INSUFFICIENT_BUFFER` the bytes
 /// needed (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetCreateUrlW(uc: u64, flags: u32, buf: u64, len: u64) -> u32 {
+pub extern "system" fn InternetCreateUrlW(uc: Ptr, flags: u32, buf: Ptr, len: Ptr) -> u32 {
+    let uc = nt_types::wide(uc);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     create_url(uc, flags, buf, len).unwrap_or_else(fail)
 }

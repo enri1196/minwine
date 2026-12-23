@@ -12,8 +12,11 @@
 
 #[allow(non_snake_case)]
 mod imports;
+#[cfg_attr(target_arch = "x86", path = "minidump32.rs")]
 pub mod minidump;
 pub mod sym;
+#[cfg_attr(target_arch = "x86", path = "walk32.rs")]
+mod walk;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));

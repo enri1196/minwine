@@ -1393,6 +1393,13 @@ mod create_process {
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         m.write(STR + 0x501, &[9]).unwrap();
         assert_eq!(r.runtime_data, Some(vec![1, 2, 3, 4, 5]));
+        // wShowWindow counts only with STARTF_USESHOWWINDOW (D1120).
+        m.write_pod(field!(blk(), R.show_window), &7).unwrap();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        assert_eq!(r.show_window, None);
+        m.write_pod(field!(blk(), R.startup_flags), &cp::STARTF_USESHOWWINDOW).unwrap();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        assert_eq!(r.show_window, Some(7));
         assert_eq!(r.pseudoconsole, None);
         // An empty command line is allowed (the runtime gets none).
         m.write_pod(field!(blk(), R.command_line_len), &0).unwrap();
@@ -1415,11 +1422,10 @@ mod create_process {
         // Past the mapping: the block's last bytes are not readable.
         assert_eq!(local::decode(&call(BLOCK + 0x200 - 64), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         // Unknown flags, huge lengths, NULL and unmapped strings.
-        bad(&w32(field!(blk(), R.flags), 0x40), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.flags), cp::FLAGS_VALID + 1), NtStatus::INVALID_PARAMETER);
         bad(&w32(field!(blk(), R.flags), u32::MAX), NtStatus::INVALID_PARAMETER);
-        // The reserved word after the runtime data's length, with and without
-        // the flag.
-        bad(&w32(field!(blk(), R.reserved), 1), NtStatus::INVALID_PARAMETER);
+        // wShowWindow is a WORD, with and without the runtime data (D1120).
+        bad(&w32(field!(blk(), R.show_window), 0x1_0000), NtStatus::INVALID_PARAMETER);
         let runtime = |len: u32, data: u64| {
             move |m: &VecMemory| {
                 m.write_pod(field!(blk(), R.flags), &cp::FLAG_RUNTIME_DATA).unwrap();
@@ -1430,7 +1436,7 @@ mod create_process {
         bad(
             &|m: &VecMemory| {
                 runtime(4, STR)(m);
-                m.write_pod(field!(blk(), R.reserved), &0x8000_0000).unwrap();
+                m.write_pod(field!(blk(), R.show_window), &0x8000_0000).unwrap();
             },
             NtStatus::INVALID_PARAMETER,
         );

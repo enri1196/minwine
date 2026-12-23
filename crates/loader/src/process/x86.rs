@@ -52,6 +52,8 @@ pub fn process_parameters(p: &ProcessParams, base: u32, environment: u32) -> Res
     put32(&mut b, at("flags"), RtlUserProcessParameters::FLAG_NORMALIZED);
     put32(&mut b, at("console_handle"), p.console_handle as u32);
     put32(&mut b, at("console_flags"), p.console_flags);
+    put32(&mut b, at("window_flags"), super::window_flags(p));
+    put32(&mut b, at("show_window_flags"), p.show_window.map_or(0, u32::from));
     put32(&mut b, at("standard_input"), p.std_handles[0].0 as u32);
     put32(&mut b, at("standard_output"), p.std_handles[1].0 as u32);
     put32(&mut b, at("standard_error"), p.std_handles[2].0 as u32);

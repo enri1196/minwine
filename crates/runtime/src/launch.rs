@@ -267,9 +267,10 @@ impl<H: Host> Runtime<H> {
                 }
                 _ => None,
             };
-            Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export, console))
+            Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export, console, nt.elevated()))
         })?;
-        let (pid, tid, parent_pid, export, console) = prepared;
+        let (pid, tid, parent_pid, export, console, creator_elevated) = prepared;
+        let elevated = creator_elevated || req.flags & cp::FLAG_ELEVATED != 0;
         // Their indices follow the export's (index 0 is the metadata).
         let console_source = console.as_ref().map(|(_, tty, group, fresh)| {
             let next = export.fds.len() as u32 + 1;
@@ -294,7 +295,9 @@ impl<H: Host> Runtime<H> {
             member: export.member,
             creation_flags: req.creation_flags,
             thread_flags: if suspended { children::THREAD_SUSPENDED } else { 0 }
-                | if is_dll { children::THREAD_DLL_IMAGE } else { 0 },
+                | if is_dll { children::THREAD_DLL_IMAGE } else { 0 }
+                | if elevated { children::THREAD_ELEVATED } else { 0 },
+            show_window: req.show_window,
             console_flags: initial_console_flags(
                 req.creation_flags,
                 creator_ignores,

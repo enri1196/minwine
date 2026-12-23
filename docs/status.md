@@ -2165,8 +2165,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
   calls convert the x86 structures. user32 also exports `GetClassInfoA/W`,
   `wsprintfA` and `wvsprintfA` in both widths. Case `m11_wow64_user32`. Not
-  yet: a 32-bit CRT, msi, crypt32, wintrust, cabinet, rpcrt4, wininet,
-  version, shlwapi, gdiplus and msimg32.
+  yet: a 32-bit CRT, msi, cabinet, rpcrt4 and gdiplus.
 - 32-bit programs, overlapped I/O and real installers' stubs (M11, D1117): a
   request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
   `CancelIoEx` finds it, job limits and the processor records have their x86
@@ -2179,6 +2178,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   32-bit programs. A crash in a 32-bit program ends it with the exception's
   code. The Notepad++ 8.9.9 installer (NSIS, 32-bit) installs with `/S`.
   Cases `m11_shell_files` and `m11_wow64_shell`.
+- 32-bit programs, WoW64 slice 5 (M11, D1119): bcrypt, crypt32, wintrust,
+  wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version and
+  dbghelp for i686, and mpr.dll, which knows no network, in both widths. A
+  32-bit stack walk follows saved EBPs; a 32-bit minidump is not written
+  yet. Cases `m11_wow64_crypto`, `m11_wow64_certs` and `m11_wow64_message`.
+- `ShellExecute` starts programs (M11, D1120), and `runas` or a
+  `requireAdministrator` manifest runs them elevated, which only their token
+  shows; no document, URL or registered file type opens. `CreateProcess`
+  passes `wShowWindow` on. Cases `m11_shell_execute` and
+  `m11_wow64_execute`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -140,6 +140,12 @@ pub fn process_context(
     build(&mut src).map(Some)
 }
 
+/// Whether a compiled context asks for `requireAdministrator` (D1120).
+pub fn requires_administrator(blob: &[u8]) -> bool {
+    const REQUIRE_ADMINISTRATOR: u32 = 3;
+    manifest::blob::Blob::new(blob).is_ok_and(|b| b.run_level().0 == REQUIRE_ADMINISTRATOR)
+}
+
 /// A setting of a compiled context (`namespace`, `name`), as text.
 pub fn setting(blob: &[u8], namespace: &str, name: &str) -> Option<String> {
     let b = manifest::blob::Blob::new(blob).ok()?;

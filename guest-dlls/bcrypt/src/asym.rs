@@ -13,6 +13,7 @@
 //! (`cng::asym::secret::Secret`). The rules are `cng::asym`'s; this module
 //! reads the program's arguments and writes the answers.
 
+use nt_types::Ptr;
 extern crate alloc;
 
 use crate::imports::{self as im, SecretBlock};
@@ -42,7 +43,7 @@ fn fill(dst: &mut [u8]) -> u32 {
     if dst.is_empty() {
         return SUCCESS;
     }
-    crate::BCryptGenRandom(0, dst.as_mut_ptr() as u64, dst.len() as u32, SYSTEM_RNG)
+    crate::BCryptGenRandom(0, nt_types::narrow(dst.as_mut_ptr() as u64), dst.len() as u32, SYSTEM_RNG)
 }
 
 fn wipe_vec(v: &mut [u8]) {
@@ -137,7 +138,7 @@ fn make_key(k: &Key, provider: u64, m: Option<&[u8]>, out: u64) -> u32 {
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::KEY);
     // The program's handle: BCryptDestroyKey takes it back (`destroy`).
-    ptr::write_u64(out, key.into_raw());
+    ptr::write_ptr(out, key.into_raw());
     SUCCESS
 }
 
@@ -171,7 +172,9 @@ pub fn destroy(h: u64) {
 /// `prec-genkeypair`): the handle, `phKey`, then [`ca::generate`]; a
 /// pending key.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptGenerateKeyPair(alg: u64, out: u64, bits: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptGenerateKeyPair(alg: Ptr, out: Ptr, bits: u32, flags: u32) -> u32 {
+    let alg = nt_types::wide(alg);
+    let out = nt_types::wide(out);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::generate_key_pair(&w, out, bits, flags);
     }
@@ -194,7 +197,8 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: u64, out: u64, bits: u32, flag
 /// [`ca::finalize_check`], then the material from Task 35's generator (over
 /// the DH or DSA parameters a pending key holds, if any, which it replaces).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptFinalizeKeyPair(h: Ptr, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
     if let Some(w) = crate::router::of(h) {
         return crate::router::finalize_key_pair(&w, flags);
     }
@@ -261,14 +265,19 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
 /// `STATUS_NOT_SUPPORTED`; an empty input `NTE_BAD_DATA`; the blob.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptImportKeyPair(
-    alg: u64,
-    import_key: u64,
-    blob_type: u64,
-    out: u64,
-    input: u64,
+    alg: Ptr,
+    import_key: Ptr,
+    blob_type: Ptr,
+    out: Ptr,
+    input: Ptr,
     cb_input: u32,
     flags: u32,
 ) -> u32 {
+    let alg = nt_types::wide(alg);
+    let import_key = nt_types::wide(import_key);
+    let blob_type = nt_types::wide(blob_type);
+    let out = nt_types::wide(out);
+    let input = nt_types::wide(input);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::import_key_pair(&w, import_key, blob_type, out, input, cb_input, flags);
     }
@@ -410,7 +419,7 @@ fn rsa_scheme(flags: u32, info: u64) -> Result<Scheme, u32> {
         if alg == 0 {
             return Ok(Scheme::Pkcs1(None));
         }
-        let h = ca::hash_name(units(alg))?;
+        let h = ca::hash_name(units(nt_types::wide(alg)))?;
         return Ok(if flags & pad::PKCS1_OPTIONAL_HASH_OID != 0 {
             Scheme::Pkcs1Optional(h)
         } else {
@@ -421,7 +430,7 @@ fn rsa_scheme(flags: u32, info: u64) -> Result<Scheme, u32> {
     if alg == 0 {
         return Err(INVALID_PARAMETER);
     }
-    Ok(Scheme::Pss(ca::hash_name(units(alg))?, salt))
+    Ok(Scheme::Pss(ca::hash_name(units(nt_types::wide(alg)))?, salt))
 }
 
 /// The ECDSA flags (r1 `eccsign-*-args`, r2 `ecc2-ecdsa-flags`): no
@@ -460,15 +469,20 @@ fn sign_flags(k: &Key, flags: u32, info: u64, verify: bool) -> Result<(), u32> {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptSignHash(
-    h: u64,
-    info: u64,
-    input: u64,
+    h: Ptr,
+    info: Ptr,
+    input: Ptr,
     cb_input: u32,
-    output: u64,
+    output: Ptr,
     cb_output: u32,
-    result: u64,
+    result: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let info = nt_types::wide(info);
+    let input = nt_types::wide(input);
+    let output = nt_types::wide(output);
+    let result = nt_types::wide(result);
     if result == 0 {
         return INVALID_PARAMETER;
     }
@@ -606,14 +620,18 @@ fn sign(
 /// (`STATUS_INVALID_SIGNATURE` for a mismatch).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptVerifySignature(
-    h: u64,
-    info: u64,
-    hash: u64,
+    h: Ptr,
+    info: Ptr,
+    hash: Ptr,
     cb_hash: u32,
-    sig: u64,
+    sig: Ptr,
     cb_sig: u32,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let info = nt_types::wide(info);
+    let hash = nt_types::wide(hash);
+    let sig = nt_types::wide(sig);
     if let Some(w) = crate::router::of(h) {
         return crate::router::verify_signature(
             &w,
@@ -718,18 +736,21 @@ fn verify_mldsa(h: u64, k: &Key, info: u64, input: u64, cb_input: u32, sig: u64,
         return INVALID_PARAMETER;
     }
     let prehash = if alg != 0 {
-        match ca::hash_name(units(alg)) {
+        match ca::hash_name(units(nt_types::wide(alg))) {
             Ok(x) => Some(x),
             Err(e) => return e,
         }
     } else {
         None
     };
-    let (ctx, msg, s) =
-        match (copy_in(ctx_at, cb_ctx as usize), copy_in(input, cb_input as usize), copy_in(sig, cb_sig as usize)) {
-            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
-            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return e,
-        };
+    let (ctx, msg, s) = match (
+        copy_in(nt_types::wide(ctx_at), cb_ctx as usize),
+        copy_in(input, cb_input as usize),
+        copy_in(sig, cb_sig as usize),
+    ) {
+        (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return e,
+    };
     let mode = match pq::verify_mode(flags, &ctx, prehash) {
         Ok(m) => m,
         Err(e) => return e,
@@ -772,15 +793,20 @@ fn kem_key(h: u64) -> Result<(Key, Kem), u32> {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptEncapsulate(
-    h: u64,
-    secret: u64,
+    h: Ptr,
+    secret: Ptr,
     cb_secret: u32,
-    pcb_secret: u64,
-    ct: u64,
+    pcb_secret: Ptr,
+    ct: Ptr,
     cb_ct: u32,
-    pcb_ct: u64,
+    pcb_ct: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let secret = nt_types::wide(secret);
+    let pcb_secret = nt_types::wide(pcb_secret);
+    let ct = nt_types::wide(ct);
+    let pcb_ct = nt_types::wide(pcb_ct);
     let (_, kem) = match kem_key(h) {
         Ok(v) => v,
         Err(e) => return e,
@@ -834,14 +860,18 @@ pub extern "system" fn BCryptEncapsulate(
 /// then its size.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDecapsulate(
-    h: u64,
-    ct: u64,
+    h: Ptr,
+    ct: Ptr,
     cb_ct: u32,
-    secret: u64,
+    secret: Ptr,
     cb_secret: u32,
-    pcb_secret: u64,
+    pcb_secret: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let ct = nt_types::wide(ct);
+    let secret = nt_types::wide(secret);
+    let pcb_secret = nt_types::wide(pcb_secret);
     let (k, kem) = match kem_key(h) {
         Ok(v) => v,
         Err(e) => return e,
@@ -945,7 +975,7 @@ fn crypt_rsa(
     let oaep_info = GuestPtr::<BCryptOaepPaddingInfo>::new(info);
     if oaep && info != 0 {
         let label = field!(oaep_info, BCryptOaepPaddingInfo.label).read();
-        ptr::probe_read(label, u64::from(field!(oaep_info, BCryptOaepPaddingInfo.cb_label).read()));
+        ptr::probe_read(nt_types::wide(label), u64::from(field!(oaep_info, BCryptOaepPaddingInfo.cb_label).read()));
     }
     // An encryption answers the ciphertext's length from here on, a
     // decryption 0 until it has a plaintext (r1 `rsaenc-pkcs1 len=118
@@ -972,11 +1002,11 @@ fn crypt_rsa(
         if alg == 0 {
             return INVALID_PARAMETER;
         }
-        let hash = match ca::hash_name(units(alg)) {
+        let hash = match ca::hash_name(units(nt_types::wide(alg))) {
             Ok(h) => h,
             Err(e) => return e,
         };
-        let l = match copy_in(label, cb_label as usize) {
+        let l = match copy_in(nt_types::wide(label), cb_label as usize) {
             Ok(v) => v,
             Err(e) => return e,
         };
@@ -1172,7 +1202,10 @@ fn secret_ok(h: u64) -> bool {
 /// `STATUS_INVALID_PARAMETER`; a public-only private key faults (r1
 /// `agree-mismatch public-priv=exc:0xc0000005`); the secret, owning Z.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptSecretAgreement(private: Ptr, public: Ptr, out: Ptr, flags: u32) -> u32 {
+    let private = nt_types::wide(private);
+    let public = nt_types::wide(public);
+    let out = nt_types::wide(out);
     if let Some(w) = crate::router::of(private) {
         return crate::router::secret_agreement(&w, public, out, flags);
     }
@@ -1239,7 +1272,7 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
     wipe_vec(&mut z);
     ptr::store_u32(head_tag(s).addr(), tag::SECRET);
     // The program's handle: BCryptDestroySecret takes it back.
-    ptr::write_u64(out, secret.into_raw());
+    ptr::write_ptr(out, secret.into_raw());
     SUCCESS
 }
 
@@ -1275,7 +1308,8 @@ fn agree(kp: &Key, mp: &[u8], mq: &[u8]) -> Result<Vec<u8>, u32> {
 /// `STATUS_INVALID_HANDLE`; the tag is cleared first by compare-and-swap,
 /// then the whole object is wiped and freed.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDestroySecret(h: u64) -> u32 {
+pub extern "system" fn BCryptDestroySecret(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     if let Some(w) = crate::router::of(h) {
         return crate::router::destroy_secret(&w);
     }
@@ -1320,7 +1354,7 @@ fn read_list(list: u64) -> Vec<(u32, Param)> {
     }
     let list = GuestPtr::<BCryptBufferDesc>::new(list);
     let n = field!(list, BCryptBufferDesc.c_buffers).read();
-    let array = GuestPtr::<BCryptBuffer>::new(field!(list, BCryptBufferDesc.p_buffers).read());
+    let array = GuestPtr::<BCryptBuffer>::new(nt_types::wide(field!(list, BCryptBufferDesc.p_buffers).read()));
     if n != 0 && array.is_null() {
         im::RtlRaiseStatus(ACCESS_VIOLATION);
         return v;
@@ -1328,7 +1362,10 @@ fn read_list(list: u64) -> Vec<(u32, Param)> {
     for i in 0..n as usize {
         let e = array.add(i);
         let ty = field!(e, BCryptBuffer.buffer_type).read();
-        let p = Param { cb: field!(e, BCryptBuffer.cb_buffer).read(), addr: field!(e, BCryptBuffer.pv_buffer).read() };
+        let p = Param {
+            cb: field!(e, BCryptBuffer.cb_buffer).read(),
+            addr: nt_types::wide(field!(e, BCryptBuffer.pv_buffer).read()),
+        };
         v.push((ty, p));
     }
     v
@@ -1342,14 +1379,19 @@ fn read_list(list: u64) -> Vec<(u32, Param)> {
 /// length a size query; the derivation; `*pcbResult` the bytes written.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDeriveKey(
-    h: u64,
-    kdf: u64,
-    list: u64,
-    output: u64,
+    h: Ptr,
+    kdf: Ptr,
+    list: Ptr,
+    output: Ptr,
     cb_output: u32,
-    result: u64,
+    result: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let kdf = nt_types::wide(kdf);
+    let list = nt_types::wide(list);
+    let output = nt_types::wide(output);
+    let result = nt_types::wide(result);
     if let Some(w) = crate::router::of(h) {
         return crate::router::derive_key(&w, [kdf, list, output, u64::from(cb_output), result, u64::from(flags)]);
     }

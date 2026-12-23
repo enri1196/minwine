@@ -62,7 +62,7 @@ static FILLED: AtomicU32 = AtomicU32::new(0);
 fn table() -> SecurityFunctionTable {
     SecurityFunctionTable {
         version: VERSION,
-        version_pad: 0,
+        version_pad: [0; nt_types::pick(4, 0)],
         enumerate_security_packages: f!(enumerate_security_packages),
         query_credentials_attributes: f!(on_handle3),
         acquire_credentials_handle: f!(acquire_credentials_handle),

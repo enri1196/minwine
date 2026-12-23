@@ -4,6 +4,8 @@
 //! `CryptMemAlloc` and `CryptMemFree`.
 
 use alloc::vec::Vec;
+use nt_types::Ptr;
+use nt_types::wide;
 
 use certs::cert::Cert;
 use certs::message::{self, Decoded, Give, Message, give};
@@ -41,16 +43,16 @@ const SPC_INDIRECT_DATA_CONTENT_STRUCT: u64 = 2003;
 const SPC_INDIRECT_DATA_OBJID: &[u8] = b"1.3.6.1.4.1.311.2.1.4";
 
 nt_types::abi_struct! {
-    #[layout(size = 32, plain)]
+    #[layout(size = 32, x86 = 0x14, plain)]
     /// `CRYPT_VERIFY_MESSAGE_PARA`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptVerifyMessagePara {
-        pub cb_size: u32 = 0,
-        pub dw_msg_and_cert_encoding_type: u32 = 4,
-        pub h_crypt_prov: u64 = 8,
-        pub pfn_get_signer_certificate: u64 = 16,
-        pub pv_get_arg: u64 = 24,
+        pub cb_size: u32 = 0 | 0x0,
+        pub dw_msg_and_cert_encoding_type: u32 = 4 | 0x4,
+        pub h_crypt_prov: Ptr = 8 | 0x8,
+        pub pfn_get_signer_certificate: Ptr = 16 | 0xc,
+        pub pv_get_arg: Ptr = 24 | 0x10,
     }
 }
 
@@ -90,7 +92,7 @@ pub(crate) fn pkcs7_store_entries(encoding: u32, para: u64) -> Result<Vec<Entry,
     if n != 0 && b.pb_data == 0 {
         return Err(status::E_INVALIDARG);
     }
-    let blob = copy_in(b.pb_data, n).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    let blob = copy_in(nt_types::wide(b.pb_data), n).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
     entries(&decode_signed(&blob)?)
 }
 
@@ -130,10 +132,12 @@ pub extern "system" fn CryptMsgOpenToDecode(
     encoding: u32,
     flags: u32,
     msg_type: u32,
-    _prov: u64,
-    recipient: u64,
-    stream: u64,
+    _prov: Ptr,
+    recipient: Ptr,
+    stream: Ptr,
 ) -> u64 {
+    let recipient = nt_types::wide(recipient);
+    let stream = nt_types::wide(stream);
     if encoding & PKCS_7_ASN_ENCODING == 0 || recipient != 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -198,7 +202,9 @@ fn update(m: &mut Msg, pb: u64, cb: u32, last: bool) -> Result<(), u32> {
 /// (D954 rule 2). A handle that is not a live message, or one from
 /// `CryptQueryObject`, is `E_INVALIDARG` / `CRYPT_E_MSG_ERROR` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMsgUpdate(msg: u64, pb: u64, cb: u32, last: i32) -> i32 {
+pub extern "system" fn CryptMsgUpdate(msg: Ptr, pb: Ptr, cb: u32, last: i32) -> i32 {
+    let msg = nt_types::wide(msg);
+    let pb = nt_types::wide(pb);
     match MSGS.with(msg, |m| update(m, pb, cb, last != 0)) {
         None => fail(status::E_INVALIDARG, 0),
         Some(Err(e)) => fail(e, 0),
@@ -227,12 +233,14 @@ fn signer_context(m: &Message<'_>, para: &CryptVerifyMessagePara, store: u64) ->
     let issuer = copy_slice(issuer).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
     let mut serial = copy_slice(serial).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
     serial.reverse();
-    let blob =
-        |b: &Bytes| CryptBlob { cb_data: b.len() as u32, pb_data: if b.is_empty() { 0 } else { b.as_ptr() as u64 } };
+    let blob = |b: &Bytes| CryptBlob {
+        cb_data: b.len() as u32,
+        pb_data: if b.is_empty() { 0 } else { nt_types::narrow(b.as_ptr() as u64) },
+    };
     let mut info = CertInfo { issuer: blob(&issuer), serial_number: blob(&serial), ..CertInfo::default() };
     let ctx = ptr::call4(
-        para.pfn_get_signer_certificate,
-        para.pv_get_arg,
+        nt_types::wide(para.pfn_get_signer_certificate),
+        nt_types::wide(para.pv_get_arg),
         u64::from(para.dw_msg_and_cert_encoding_type),
         addr_of(&mut info),
         store,
@@ -268,7 +276,7 @@ fn verify(para: u64, index: u32, pb: u64, cb: u32) -> Result<(Bytes, u64), u32> 
     let store = message_store(&m)?;
     let ctx = signer_context(&m, &p, store);
     // The store lives on while the signer's context does.
-    CertCloseStore(store, 0);
+    CertCloseStore(nt_types::narrow(store), 0);
     let ctx = ctx?;
     let checked = (|| {
         let der = context_cert(ctx).ok_or(status::E_INVALIDARG)?;
@@ -280,7 +288,7 @@ fn verify(para: u64, index: u32, pb: u64, cb: u32) -> Result<(Bytes, u64), u32> 
     match checked {
         Ok(content) => Ok((content, ctx)),
         Err(e) => {
-            CertFreeCertificateContext(ctx);
+            CertFreeCertificateContext(nt_types::narrow(ctx));
             Err(e)
         }
     }
@@ -297,16 +305,21 @@ fn verify(para: u64, index: u32, pb: u64, cb: u32) -> Result<(Bytes, u64), u32> 
 /// `*ppSignerCert` NULL (inferred, D954 rule 6).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptVerifyMessageSignature(
-    para: u64,
+    para: Ptr,
     index: u32,
-    pb: u64,
+    pb: Ptr,
     cb: u32,
-    out: u64,
-    pcb: u64,
-    signer: u64,
+    out: Ptr,
+    pcb: Ptr,
+    signer: Ptr,
 ) -> i32 {
+    let para = nt_types::wide(para);
+    let pb = nt_types::wide(pb);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
+    let signer = nt_types::wide(signer);
     if signer != 0 {
-        ptr::write_u64(signer, 0);
+        ptr::write_ptr(signer, 0);
     }
     let r = verify(para, index, pb, cb);
     let (content, ctx) = match r {
@@ -325,15 +338,15 @@ pub extern "system" fn CryptVerifyMessageSignature(
             Give::SizeOnly => {}
             Give::Write => ptr::write_bytes(GuestPtr::new(out), &content),
             Give::MoreData => {
-                CertFreeCertificateContext(ctx);
+                CertFreeCertificateContext(nt_types::narrow(ctx));
                 return fail(status::ERROR_MORE_DATA, 0);
             }
         }
     }
     if signer != 0 {
-        ptr::write_u64(signer, ctx);
+        ptr::write_ptr(signer, ctx);
     } else {
-        CertFreeCertificateContext(ctx);
+        CertFreeCertificateContext(nt_types::narrow(ctx));
     }
     1
 }
@@ -347,7 +360,8 @@ pub extern "system" fn CryptMemAlloc(cb: u32) -> u64 {
 
 /// `void CryptMemFree(LPVOID pv)` (Learn): NULL is ignored.
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMemFree(pv: u64) {
+pub extern "system" fn CryptMemFree(pv: Ptr) {
+    let pv = nt_types::wide(pv);
     drop(HeapBlock::from_raw(pv));
 }
 
@@ -356,7 +370,9 @@ pub extern "system" fn CryptMemFree(pv: u64) {
 /// a NULL time is now. Both ends are within (inferred from Learn's
 /// "before" and "after").
 #[unsafe(no_mangle)]
-pub extern "system" fn CertVerifyTimeValidity(time: u64, info: u64) -> i32 {
+pub extern "system" fn CertVerifyTimeValidity(time: Ptr, info: Ptr) -> i32 {
+    let time = nt_types::wide(time);
+    let info = nt_types::wide(info);
     let now = if time == 0 {
         let mut ft = 0u64;
         k::GetSystemTimeAsFileTime(addr_of(&mut ft));
@@ -365,9 +381,9 @@ pub extern "system" fn CertVerifyTimeValidity(time: u64, info: u64) -> i32 {
         ptr::read_u64(time)
     };
     let i = GuestPtr::<CertInfo>::new(info).read();
-    if now < i.not_before {
+    if now < i.not_before.ticks() {
         -1
-    } else if now > i.not_after {
+    } else if now > i.not_after.ticks() {
         1
     } else {
         0
@@ -518,13 +534,17 @@ fn decode_object(encoding: u32, struct_type: u64, pb: u64, cb: u32) -> Result<Va
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptDecodeObject(
     encoding: u32,
-    struct_type: u64,
-    pb: u64,
+    struct_type: Ptr,
+    pb: Ptr,
     cb: u32,
     _flags: u32,
-    out: u64,
-    pcb: u64,
+    out: Ptr,
+    pcb: Ptr,
 ) -> i32 {
+    let struct_type = nt_types::wide(struct_type);
+    let pb = nt_types::wide(pb);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
     if pcb == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -567,16 +587,29 @@ const CRYPT_DECODE_ALLOC_FLAG: u32 = 0x8000;
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CryptDecodeObjectEx(
     encoding: u32,
-    struct_type: u64,
-    pb: u64,
+    struct_type: Ptr,
+    pb: Ptr,
     cb: u32,
     flags: u32,
-    para: u64,
-    out: u64,
-    pcb: u64,
+    para: Ptr,
+    out: Ptr,
+    pcb: Ptr,
 ) -> i32 {
+    let struct_type = nt_types::wide(struct_type);
+    let pb = nt_types::wide(pb);
+    let para = nt_types::wide(para);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
     if flags & CRYPT_DECODE_ALLOC_FLAG == 0 {
-        return CryptDecodeObject(encoding, struct_type, pb, cb, flags, out, pcb);
+        return CryptDecodeObject(
+            encoding,
+            nt_types::narrow(struct_type),
+            nt_types::narrow(pb),
+            cb,
+            flags,
+            nt_types::narrow(out),
+            nt_types::narrow(pcb),
+        );
     }
     if pcb == 0 || out == 0 {
         return fail(status::E_INVALIDARG, 0);
@@ -587,14 +620,17 @@ pub extern "system" fn CryptDecodeObjectEx(
     };
     // `pfnAlloc` counts when `cbSize` reaches past it (it ends at 16).
     let para = GuestPtr::<CryptDecodePara>::new(para);
-    let alloc = if para.is_null() || guest_common::field!(para, CryptDecodePara.cb_size).read() < 16 {
+    let alloc = if para.is_null()
+        || guest_common::field!(para, CryptDecodePara.cb_size).read()
+            < core::mem::offset_of!(CryptDecodePara, pfn_free) as u32
+    {
         0
     } else {
         guest_common::field!(para, CryptDecodePara.pfn_alloc).read()
     };
     let size = value.size();
     let block = if alloc != 0 {
-        ptr::call1(alloc, size as u64)
+        ptr::call1(nt_types::wide(alloc), size as u64)
     } else {
         LocalBlock::new(size as u64).map_or(0, LocalBlock::into_raw)
     };
@@ -610,7 +646,7 @@ pub extern "system" fn CryptDecodeObjectEx(
         return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
     };
     ptr::write_bytes(GuestPtr::new(block), &bytes);
-    ptr::write_u64(out, block);
+    ptr::write_ptr(out, block);
     ptr::write_u32(pcb, size as u32);
     1
 }
@@ -661,17 +697,17 @@ fn key_info(p: u64) -> Result<([u8; 64], usize, Bytes, u32, Bytes), u32> {
     if a == 0 {
         return Err(status::CRYPT_E_UNKNOWN_ALGO);
     }
-    let n = ptr::strlen(a);
+    let n = ptr::strlen(nt_types::wide(a));
     if n >= dotted.len() {
         return Err(status::CRYPT_E_UNKNOWN_ALGO);
     }
-    ptr::read_bytes_into(GuestPtr::new(a), &mut dotted[..n]);
+    ptr::read_bytes_into(GuestPtr::new(nt_types::wide(a)), &mut dotted[..n]);
     let blob = |b: CryptBlob| {
         let len = b.cb_data as usize;
         if len > crate::MAX_BLOB || (len != 0 && b.pb_data == 0) {
             return Err(status::E_INVALIDARG);
         }
-        copy_in(b.pb_data, len).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
+        copy_in(nt_types::wide(b.pb_data), len).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
     };
     let params = blob(info.algorithm.parameters)?;
     let key = blob(CryptBlob { cb_data: info.public_key.cb_data, pb_data: info.public_key.pb_data })?;
@@ -696,7 +732,7 @@ fn signer_key(ty: u32, signer: u64) -> Result<u64, u32> {
     let nonzero = |v: u64| if v == 0 { Err(status::E_INVALIDARG) } else { Ok(v) };
     let cert_spki = |ctx: u64| -> Result<u64, u32> {
         let ctx = GuestPtr::<CertContext>::new(nonzero(ctx)?).read();
-        Ok(nonzero(ctx.p_cert_info)? + CERT_INFO_SPKI)
+        Ok(nonzero(nt_types::wide(ctx.p_cert_info))? + CERT_INFO_SPKI)
     };
     match ty {
         CMSG_VERIFY_SIGNER_PUBKEY => nonzero(signer),
@@ -706,14 +742,14 @@ fn signer_key(ty: u32, signer: u64) -> Result<u64, u32> {
             if chain.c_chain == 0 {
                 return Err(status::E_INVALIDARG);
             }
-            let simple = ptr::read_u64(nonzero(chain.rgp_chain)?);
+            let simple = ptr::read_ptr(nonzero(wide(chain.rgp_chain))?);
             let simple = read_struct::<layout::CertSimpleChain>(nonzero(simple)?).ok_or(status::E_INVALIDARG)?;
             if simple.c_element == 0 {
                 return Err(status::E_INVALIDARG);
             }
-            let element = ptr::read_u64(nonzero(simple.rgp_element)?);
+            let element = ptr::read_ptr(nonzero(wide(simple.rgp_element))?);
             let element = read_struct::<layout::CertChainElement>(nonzero(element)?).ok_or(status::E_INVALIDARG)?;
-            cert_spki(element.p_cert_context)
+            cert_spki(nt_types::wide(element.p_cert_context))
         }
         _ => Err(status::E_INVALIDARG),
     }
@@ -746,7 +782,9 @@ fn signer_key(ty: u32, signer: u64) -> Result<u64, u32> {
 /// `CryptMsgGetParam`'s). `dwFlags` is ignored (Learn: it matters only for
 /// decryption).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMsgControl(msg: u64, _flags: u32, ctrl: u32, para: u64) -> i32 {
+pub extern "system" fn CryptMsgControl(msg: Ptr, _flags: u32, ctrl: u32, para: Ptr) -> i32 {
+    let msg = nt_types::wide(msg);
+    let para = nt_types::wide(para);
     let data = match crate::msg_bytes(msg) {
         None => return fail(status::E_INVALIDARG, 0),
         Some(Err(e)) => return fail(e, 0),
@@ -764,7 +802,7 @@ pub extern "system" fn CryptMsgControl(msg: u64, _flags: u32, ctrl: u32, para: u
                 if len > crate::MAX_BLOB || (len != 0 && b.pb_data == 0) {
                     return None;
                 }
-                copy_in(b.pb_data, len)
+                copy_in(nt_types::wide(b.pb_data), len)
             };
             let (Some(issuer), Some(mut serial)) = (blob(info.issuer), blob(info.serial_number)) else {
                 return fail(status::E_INVALIDARG, 0);
@@ -789,7 +827,7 @@ pub extern "system" fn CryptMsgControl(msg: u64, _flags: u32, ctrl: u32, para: u
                 ]);
                 return fail(status::ERROR_NOT_SUPPORTED, 0);
             }
-            signer_key(p.dw_signer_type, p.pv_signer)
+            signer_key(p.dw_signer_type, nt_types::wide(p.pv_signer))
                 .and_then(|spki| verify_with_info(sd, p.dw_signer_index as usize, spki))
         }
         2 | 5..=18 | 20..=CMSG_CTRL_LAST => {
@@ -822,14 +860,18 @@ pub extern "system" fn CryptMsgControl(msg: u64, _flags: u32, ctrl: u32, para: u
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CryptHashCertificate2(
-    alg_id: u64,
+    alg_id: Ptr,
     _flags: u32,
-    _reserved: u64,
-    pb: u64,
+    _reserved: Ptr,
+    pb: Ptr,
     cb: u32,
-    out: u64,
-    pcb: u64,
+    out: Ptr,
+    pcb: Ptr,
 ) -> i32 {
+    let alg_id = nt_types::wide(alg_id);
+    let pb = nt_types::wide(pb);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
     if pcb == 0 || (cb != 0 && pb == 0) {
         return fail(status::E_INVALIDARG, 0);
     }

@@ -1519,6 +1519,35 @@ fn is_process_in_job_answers_for_the_process_and_its_jobs() {
 
 // ------------------------------------------------------------ Thread tokens and NtAccessCheck (D909)
 
+/// D1120: `TokenElevationType`, `TokenElevation` and the integrity level of
+/// a process that runs elevated, and of one that does not.
+#[test]
+fn an_elevated_process_has_an_elevated_token() {
+    const INFO: u64 = QBUF;
+    const LEN: u64 = QBUF + 0x40;
+    let mut t = T::new("elevated-token");
+    let tok = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    let class = |t: &mut T, class: u64, size: u64, word: usize| {
+        let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, class, INFO, size, LEN]);
+        assert_eq!(t.call(q), NtStatus::SUCCESS, "class {class}");
+        assert_eq!(u64::from(t.m.read_u32(LEN).unwrap()), size, "class {class}");
+        t.m.read_vec(INFO, size as usize).unwrap().as_chunks::<4>().0[word]
+    };
+    // Type (Default 1, Full 2), elevation, the label SID's sub-authority.
+    for (elevated, want) in [(false, [1, 0, 0x2000u32]), (true, [2, 1, 0x3000])] {
+        t.b.set_elevated(elevated);
+        assert_eq!(
+            [class(&mut t, 18, 4, 0), class(&mut t, 20, 4, 0), class(&mut t, 25, 28, 6)],
+            want.map(u32::to_le_bytes)
+        );
+    }
+    // A buffer too small, and a missing one.
+    let q = |buffer: u64, size: u64| RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 20, buffer, size, LEN]);
+    assert_eq!(t.call(q(INFO, 3)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
+    assert_eq!(t.call(q(0xdead_0000, 4)), NtStatus::ACCESS_VIOLATION);
+}
+
 #[test]
 fn impersonation_thread_tokens_and_access_checks() {
     const SD: u64 = QBUF + 0x100; // a self-relative security descriptor

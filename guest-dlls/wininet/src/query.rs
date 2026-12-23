@@ -6,6 +6,7 @@
 
 use guest_common::ptr;
 use inet::winhttp::{Query, find, number, request_headers, request_line};
+use nt_types::Ptr;
 use nt_types::abi::Plain;
 use nt_types::http::{HeadersHeader, error as he};
 
@@ -187,12 +188,20 @@ pub fn query_info(cs: Cs, h: u64, level: u32, buf: u64, len: u64, index: u64) ->
 /// `BOOL HttpQueryInfoW(HINTERNET hRequest, DWORD dwInfoLevel, LPVOID
 /// lpBuffer, LPDWORD lpdwBufferLength, LPDWORD lpdwIndex)` (D835 item 5).
 #[unsafe(no_mangle)]
-pub extern "system" fn HttpQueryInfoW(h: u64, level: u32, buf: u64, len: u64, index: u64) -> u32 {
+pub extern "system" fn HttpQueryInfoW(h: Ptr, level: u32, buf: Ptr, len: Ptr, index: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
+    let index = nt_types::wide(index);
     query_info(Cs::W, h, level, buf, len, index).unwrap_or_else(crate::fail)
 }
 
 /// `HttpQueryInfoA`: [`HttpQueryInfoW`] with ANSI strings, sizes in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn HttpQueryInfoA(h: u64, level: u32, buf: u64, len: u64, index: u64) -> u32 {
+pub extern "system" fn HttpQueryInfoA(h: Ptr, level: u32, buf: Ptr, len: Ptr, index: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
+    let index = nt_types::wide(index);
     query_info(Cs::A, h, level, buf, len, index).unwrap_or_else(crate::fail)
 }

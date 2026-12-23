@@ -8,30 +8,31 @@ use crate::names::{self, Matched};
 use crate::status::*;
 use crate::tables::{self, ALGS, PROPS};
 use nt_types::abi::Plain;
+use nt_types::{Ptr, narrow};
 
 nt_types::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0xc, no_padding, plain)]
     /// `BCRYPT_ALGORITHM_IDENTIFIER` (mingw-w64's `bcrypt.h`): one entry of
     /// `BCryptEnumAlgorithms`' block, built as bytes (D688 rule 12);
     /// `name` points at the name in the same block.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AlgorithmIdentifier {
-        pub name: u64 = 0,
-        pub class: u32 = 8,
-        pub flags: u32 = 12,
+        pub name: Ptr = 0 | 0x0,
+        pub class: u32 = 8 | 0x4,
+        pub flags: u32 = 12 | 0x8,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x4, no_padding, plain)]
     /// `BCRYPT_PROVIDER_NAME` (mingw-w64's `bcrypt.h`): the entry of
     /// `BCryptEnumProviders`' block, built as bytes; `name` points at the
     /// name in the same block.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ProviderName {
-        pub name: u64 = 0,
+        pub name: Ptr = 0 | 0x0,
     }
 }
 
@@ -148,7 +149,8 @@ pub fn enum_write(mask: u32, base: u64, out: &mut [u8]) -> u32 {
     let mut s = ID * n;
     for (k, i) in enumerated(mask).enumerate() {
         let a = ALGS[i];
-        AlgorithmIdentifier { name: base + s as u64, class: a.class, flags: a.flags }.write_to(&mut out[ID * k..]);
+        AlgorithmIdentifier { name: narrow(base + s as u64), class: a.class, flags: a.flags }
+            .write_to(&mut out[ID * k..]);
         for u in a.name.encode_utf16().chain([0]) {
             out[s..s + 2].copy_from_slice(&u.to_le_bytes());
             s += 2;
@@ -175,7 +177,8 @@ pub fn enum_write_with(mask: u32, extra: &[(&[u16], u32)], base: u64, out: &mut 
     let total = order.len();
     let mut s = ID * total;
     for (k, (units, class, flags)) in order.iter().enumerate() {
-        AlgorithmIdentifier { name: base + s as u64, class: *class, flags: *flags }.write_to(&mut out[ID * k..]);
+        AlgorithmIdentifier { name: narrow(base + s as u64), class: *class, flags: *flags }
+            .write_to(&mut out[ID * k..]);
         for &u in units.iter().chain(&[0]) {
             out[s..s + 2].copy_from_slice(&u.to_le_bytes());
             s += 2;
@@ -230,7 +233,7 @@ pub fn providers_size() -> usize {
 /// Write that block into `out`, seen at `base`; returns the count (1).
 pub fn providers_write(base: u64, out: &mut [u8]) -> u32 {
     let mut s = ProviderName::SIZE;
-    ProviderName { name: base + s as u64 }.write_to(out);
+    ProviderName { name: narrow(base + s as u64) }.write_to(out);
     for u in tables::PROVIDER.encode_utf16().chain([0]) {
         out[s..s + 2].copy_from_slice(&u.to_le_bytes());
         s += 2;

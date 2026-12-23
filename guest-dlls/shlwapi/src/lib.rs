@@ -8,6 +8,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+use nt_types::SPtr;
 mod imports;
 
 use imports as k;
@@ -34,7 +36,8 @@ fn is_directory(attrs: impl FnOnce() -> u32) -> u32 {
 
 /// `BOOL PathIsDirectoryW(LPCWSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsDirectoryW(path: u64) -> u32 {
+pub extern "system" fn PathIsDirectoryW(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -43,7 +46,8 @@ pub extern "system" fn PathIsDirectoryW(path: u64) -> u32 {
 
 /// `BOOL PathIsDirectoryA(LPCSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
+pub extern "system" fn PathIsDirectoryA(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -56,7 +60,8 @@ pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
 /// mounts no network drive (`GetDriveType` is never `DRIVE_REMOTE`), so the
 /// answer is `PathIsUNCW`'s. NULL is FALSE (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsNetworkPathW(path: u64) -> u32 {
+pub extern "system" fn PathIsNetworkPathW(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -65,7 +70,8 @@ pub extern "system" fn PathIsNetworkPathW(path: u64) -> u32 {
 
 /// `BOOL PathIsNetworkPathA(LPCSTR pszPath)`: `PathIsUNCA`'s answer.
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsNetworkPathA(path: u64) -> u32 {
+pub extern "system" fn PathIsNetworkPathA(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -76,7 +82,10 @@ pub extern "system" fn PathIsNetworkPathA(path: u64) -> u32 {
 /// WORD *pwSaturation)` (D738): `shell::color`'s values; a NULL pointer
 /// is not written (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn ColorRGBToHLS(rgb: u32, hue: u64, lum: u64, sat: u64) {
+pub extern "system" fn ColorRGBToHLS(rgb: u32, hue: Ptr, lum: Ptr, sat: Ptr) {
+    let hue = nt_types::wide(hue);
+    let lum = nt_types::wide(lum);
+    let sat = nt_types::wide(sat);
     let (h, l, s) = shell::color::rgb_to_hls(rgb);
     for (p, v) in [(hue, h), (lum, l), (sat, s)] {
         if p != 0 {
@@ -126,7 +135,9 @@ impl shell::text::Text for Wide {
 /// shlwapi's alone, as on Windows. `shell::matchspec` decides; NULL is
 /// FALSE (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathMatchSpecW(file: u64, spec: u64) -> u32 {
+pub extern "system" fn PathMatchSpecW(file: SPtr, spec: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let spec = nt_types::wide(spec);
     if file == 0 || spec == 0 {
         return 0;
     }
@@ -158,7 +169,9 @@ fn ansi_units(s: u64) -> Option<Units> {
 /// FALSE (inferred, as the W form); a string longer than 4095 units is
 /// FALSE (`limit path-match-spec-a-length`).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathMatchSpecA(file: u64, spec: u64) -> u32 {
+pub extern "system" fn PathMatchSpecA(file: SPtr, spec: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let spec = nt_types::wide(spec);
     if file == 0 || spec == 0 {
         return 0;
     }
@@ -306,7 +319,11 @@ fn assoc_command(flags: u32, assoc: u64, extra: u64) -> Result<Buf, u32> {
 /// `ASSOCSTR_COMMAND` from `HKEY_CLASSES_ROOT`; the other strings are
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit assoc-strings`).
 #[unsafe(no_mangle)]
-pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: u64, extra: u64, out: u64, pcch: u64) -> u32 {
+pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: Ptr, extra: Ptr, out: Ptr, pcch: Ptr) -> u32 {
+    let assoc = nt_types::wide(assoc);
+    let extra = nt_types::wide(extra);
+    let out = nt_types::wide(out);
+    let pcch = nt_types::wide(pcch);
     if assoc == 0 || pcch == 0 {
         return E_INVALIDARG;
     }

@@ -2440,7 +2440,7 @@ ntdll.dll NtOpenProcessToken                           partial  tests=conformanc
 ntdll.dll ZwOpenProcessToken                           partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtOpenProcessToken)
 ntdll.dll NtOpenProcessTokenEx                         partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: as NtOpenProcessToken; HandleAttributes OBJ_INHERIT only
 ntdll.dll ZwOpenProcessTokenEx                         partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtOpenProcessTokenEx)
-ntdll.dll NtQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium, S-1-16-8192, 28 bytes; BUFFER_TOO_SMALL with the size); D794: TokenUser, the prefix's user SID; other valid classes NOT_IMPLEMENTED
+ntdll.dll NtQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium, S-1-16-8192, 28 bytes; BUFFER_TOO_SMALL with the size); D794: TokenUser, the prefix's user SID; TokenElevation, TokenElevationType and the high level of an elevated process (D1120); other valid classes NOT_IMPLEMENTED
 ntdll.dll ZwQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # (alias of NtQueryInformationToken)
 kernelbase.dll OpenProcessToken                        partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: read-only tokens; other rights ERROR_ACCESS_DENIED
 kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium); D794: TokenUser; other classes ERROR_CALL_NOT_IMPLEMENTED
@@ -4546,7 +4546,7 @@ shlwapi.dll ColorHLSToRGB                         partial  tests=conformance:t46
 shlwapi.dll ColorAdjustLuma                       partial  tests=conformance:t46_step2,shell::color   # n in 0.1% of the range, added with fScale, clamped to 0..240 (D738 item 11)
 kernelbase.dll AllocateAndInitializeSid           partial  tests=conformance:t46_step2,rtl::sid   # a process-heap SID; more than 8 ERROR_INVALID_SID, inferred (D738 item 12)
 kernelbase.dll FreeSid                            partial  tests=conformance:t46_step2   # the process-heap block freed, NULL; limit freesid-failure: never hands the SID back (D738 item 12)
-kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid   # NULL token: the token's user (D794) and the medium-level token's enabled groups, Administrators not; token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
+kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid   # NULL token: the token's user (D794) and the medium-level token's enabled groups, Administrators only when elevated (D1120); token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
 
 # M9 Task 46 step 3 (D739): crypt32's ten functions and wintrust's
 # WinVerifyTrust over crates/certs, hashes and signatures through bcrypt.
@@ -5209,8 +5209,8 @@ user32.dll GetKeyboardLayoutNameA                    tested   tests=conformance:
 user32.dll RegisterDeviceNotificationW               partial  tests=conformance:m10_witcher_imports   # interface and handle filters for a window; never notified: minwine models no device arrival or removal; no service handles; a NULL filter ERROR_INVALID_PARAMETER (D784), other filters ERROR_INVALID_DATA (D775, D781)
 user32.dll UnregisterDeviceNotification              tested   tests=conformance:m10_witcher_imports   # ends a live registration; another ERROR_INVALID_HANDLE (inferred) (D775)
 shell32.dll SHCreateDirectoryExW                     partial  tests=conformance:m10_witcher_imports   # the directory and its missing parents; Learn's codes for relative and too-long paths, ERROR_ALREADY_EXISTS for an existing one; no UI, never ERROR_CANCELLED (D776)
-shell32.dll ShellExecuteA                            partial   # SE_ERR_NOASSOC and ERROR_NO_ASSOCIATION for every request: the prefix associates nothing, and nothing is started (D789)
-shell32.dll ShellExecuteW                            partial   # as ShellExecuteA (D789)
+shell32.dll ShellExecuteA                               partial  tests=conformance:m11_shell_execute,conformance:m11_wow64_execute   # as ShellExecuteW (D1120)
+shell32.dll ShellExecuteW                               partial  tests=conformance:m11_shell_execute,conformance:m11_wow64_execute,shell::execute   # starts .exe and .com files, `runas` elevated; any other file, verb or URL is SE_ERR_NOASSOC: no associations (D1120, D789)
 ntdll.dll NtQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # SystemLogicalProcessorAndGroupInformation and SystemCpuSetInformation (phnt's numbers, inferred): the host's layout over minwine's processors, one group (D777)
 ntdll.dll ZwQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # as NtQuerySystemInformationEx (D777)
 kernelbase.dll GetLogicalProcessorInformationEx       tested   tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # the host's cores, caches, packages, dies and NUMA nodes over minwine's processors, Windows' numbering, one group; RelationAll's order inferred (D777)
@@ -6943,7 +6943,7 @@ kernelbase.dll WerRegisterRuntimeExceptionModule         partial  tests=conforma
 ntdll.dll NtIsProcessInJob                               tested   tests=conformance:m11_clair_gaps,nt_layer::tests::m6   # STATUS_PROCESS_IN_JOB / _NOT_IN_JOB (phnt values); query rights checked; this process or its children (D907)
 ntdll.dll ZwIsProcessInJob                               tested   tests=conformance:m11_clair_gaps,nt_layer::tests::m6   # (alias of NtIsProcessInJob)
 combase.dll PropVariantCopy                              implemented tests=conformance:m11_clair_gaps   # ole32 forwards here; the deep copy by PropVariantClear's plan, AddRef for interfaces, SafeArrayCopy through oleaut32; an unknown type STG_E_INVALIDPARAMETER, zeroed (inferred) (D907)
-shell32.dll ShellExecuteExW                              partial  tests=conformance:m11_clair_gaps   # as ShellExecuteW: FALSE, hInstApp SE_ERR_NOASSOC, ERROR_NO_ASSOCIATION; nothing started (D789, D907)
+shell32.dll ShellExecuteExW                             partial  tests=conformance:m11_shell_execute,conformance:m11_wow64_execute,conformance:m11_clair_gaps   # as ShellExecuteW, with the class exefile and hProcess; no message box on failure (D1120, D907)
 ws2_32.dll InetNtopW                                     tested   tests=conformance:m11_clair_gaps   # inet_ntop in UTF-16, the size in characters (D907)
 ws2_32.dll WSARecv                                      partial  tests=conformance:m11_wsa_overlapped,winsock::overlapped   # scatter, MSG_PEEK/OOB/WAITALL; overlapped by event or completion-routine APC through a worker thread; no IOCP, CancelIo does not reach it (D914)
 ws2_32.dll WSASend                                      partial  tests=conformance:m11_wsa_overlapped,winsock::overlapped   # gather, MSG_OOB/DONTROUTE, MSG_PARTIAL refused; overlapped as WSARecv (D914)
@@ -7173,3 +7173,8 @@ shell32.dll SHGetFileInfoW                              partial  tests=conforman
 shell32.dll SHGetFileInfoA                              partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # as SHGetFileInfoW (D1118)
 shfolder.dll SHGetFolderPathA                           implemented # an entry jumping to shell32's (D1118)
 shfolder.dll SHGetFolderPathW                           tested   tests=conformance:m11_wow64_shell   # an entry jumping to shell32's (D1118)
+mpr.dll WNetGetConnectionW                              partial  tests=conformance:m11_wow64_crypto   # ERROR_NOT_CONNECTED for a drive, ERROR_BAD_DEVICE for another name: no drive is redirected (D1119)
+mpr.dll WNetGetUniversalNameW                           partial  # ERROR_NOT_CONNECTED: no drive is redirected (D1119)
+mpr.dll WNetOpenEnumW                                   partial  tests=conformance:m11_wow64_crypto   # ERROR_NO_NETWORK (D1119)
+mpr.dll WNetEnumResourceW                               partial  # ERROR_INVALID_HANDLE: no enumeration is ever open (D1119)
+mpr.dll WNetCloseEnum                                   partial  # ERROR_INVALID_HANDLE (D1119)

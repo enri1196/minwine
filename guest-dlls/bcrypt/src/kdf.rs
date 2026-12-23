@@ -25,6 +25,7 @@ use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
 use guest_common::field;
+use nt_types::Ptr;
 
 /// The KDF key object at `h` (its header's kind checked by the caller), in
 /// the caller's buffer or a process-heap block: reached through field
@@ -130,7 +131,7 @@ pub fn generate(
     ptr::fill(from, h + u64::from(KdfKey::USED) - from, 0);
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::KEY);
-    ptr::write_u64(out, obj.publish());
+    ptr::write_ptr(out, obj.publish());
     SUCCESS
 }
 
@@ -201,14 +202,17 @@ fn read_list(list: u64) -> List {
     }
     let list = GuestPtr::<BCryptBufferDesc>::new(list);
     let n = field!(list, BCryptBufferDesc.c_buffers).read();
-    let array = GuestPtr::<BCryptBuffer>::new(field!(list, BCryptBufferDesc.p_buffers).read());
+    let array = GuestPtr::<BCryptBuffer>::new(nt_types::wide(field!(list, BCryptBufferDesc.p_buffers).read()));
     if n != 0 && array.is_null() {
         fault();
         return l;
     }
     for i in 0..n as usize {
         let e = array.add(i);
-        let p = Param { cb: field!(e, BCryptBuffer.cb_buffer).read(), addr: field!(e, BCryptBuffer.pv_buffer).read() };
+        let p = Param {
+            cb: field!(e, BCryptBuffer.cb_buffer).read(),
+            addr: nt_types::wide(field!(e, BCryptBuffer.pv_buffer).read()),
+        };
         l.add(field!(e, BCryptBuffer.buffer_type).read(), p);
     }
     l
@@ -226,7 +230,11 @@ fn read_int(p: Param) -> u64 {
 /// PBKDF2 and CAPI_KDF then store 0 in `*pcbResult`); the list; the KDF's
 /// own rules; the derivation; `*pcbResult` the bytes written.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32, result: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptKeyDerivation(h: Ptr, list: Ptr, out: Ptr, cb: u32, result: Ptr, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let list = nt_types::wide(list);
+    let out = nt_types::wide(out);
+    let result = nt_types::wide(result);
     if let Some(w) = crate::router::of(h) {
         return crate::router::key_derivation(&w, list, out, cb, result, flags);
     }
@@ -318,16 +326,20 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptDeriveKeyPBKDF2(
-    prf: u64,
-    password: u64,
+    prf: Ptr,
+    password: Ptr,
     cb_password: u32,
-    salt: u64,
+    salt: Ptr,
     cb_salt: u32,
     rounds: u64,
-    out: u64,
+    out: Ptr,
     cb_out: u32,
     flags: u32,
 ) -> u32 {
+    let prf = nt_types::wide(prf);
+    let password = nt_types::wide(password);
+    let salt = nt_types::wide(salt);
+    let out = nt_types::wide(out);
     let args = ck::pbkdf2_args(flags, rounds, out == 0, cb_out, salt == 0, cb_salt, password == 0, cb_password);
     if let Err(e) = args {
         return e;

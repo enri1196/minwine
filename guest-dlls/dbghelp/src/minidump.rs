@@ -27,6 +27,8 @@
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
+use nt_types::Ptr;
+use nt_types::SPtr;
 use nt_types::abi::{
     Context, ExceptionPointers, ExceptionRecord, IoStatusBlock, KernelUserTimes, LdrDataTableEntry,
     MemoryBasicInformation, Peb, PebLdrData, Teb,
@@ -119,7 +121,7 @@ impl File {
         let mut iosb = IoStatusBlock::default();
         let mut at = offset;
         let s = imports::NtWriteFile(self.handle, 0, 0, 0, addr_of(&mut iosb), addr, len, addr_of(&mut at), 0);
-        self.ok = s == 0 && iosb.information == u64::from(len);
+        self.ok = s == 0 && iosb.information == nt_types::narrow(u64::from(len));
     }
 }
 
@@ -133,13 +135,16 @@ fn modules(out: &mut [(u64, u32, u64); MAX_MODULES]) -> usize {
     let mut n = 0;
     let mut cookie = 0u64;
     let locked = imports::LdrLockLoaderLock(0, 0, addr_of(&mut cookie)) == 0;
-    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
     let mut link = ptr::read_u64(head);
     while link != head && link != 0 && n < MAX_MODULES {
         let e = GuestPtr::<LdrDataTableEntry>::new(link);
-        out[n] =
-            (field!(e, LdrDataTableEntry.dll_base).read(), field!(e, LdrDataTableEntry.size_of_image).read(), link);
+        out[n] = (
+            nt_types::wide(field!(e, LdrDataTableEntry.dll_base).read()),
+            field!(e, LdrDataTableEntry.size_of_image).read(),
+            link,
+        );
         n += 1;
         link = ptr::read_u64(link);
     }
@@ -166,21 +171,23 @@ fn stamps(base: u64) -> (u32, u32) {
 /// callback are not used (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn MiniDumpWriteDump(
-    _process: u64,
+    _process: SPtr,
     pid: u32,
-    file: u64,
+    file: SPtr,
     dump_type: u32,
-    exception: u64,
-    _user: u64,
-    _callback: u64,
+    exception: Ptr,
+    _user: Ptr,
+    _callback: Ptr,
 ) -> u32 {
+    let file = nt_types::wide_s(file);
+    let exception = nt_types::wide(exception);
     if file == 0 {
         set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
     let teb = GuestPtr::<Teb>::new(ptr::teb());
     let me = field!(teb, Teb.client_id).read();
-    if u64::from(pid) != me.unique_process {
+    if u64::from(pid) != nt_types::wide(me.unique_process) {
         set_last_error(ERROR_NOT_SUPPORTED);
         return FALSE;
     }
@@ -208,7 +215,7 @@ pub extern "system" fn MiniDumpWriteDump(
         0,
     ) == 0
     {
-        (mbi.base_address + mbi.region_size).saturating_sub(rsp).min(STACK_MAX)
+        (mbi.base_address + mbi.region_size).saturating_sub(rsp).min(nt_types::narrow(STACK_MAX))
     } else {
         0
     };
@@ -307,12 +314,12 @@ pub extern "system" fn MiniDumpWriteDump(
         e.u32(thread_id).u32(0);
         e.u32(r.exception_code)
             .u32(r.exception_flags)
-            .u64(r.exception_record)
-            .u64(r.exception_address)
+            .u64(nt_types::wide(r.exception_record))
+            .u64(nt_types::wide(r.exception_address))
             .u32(r.number_parameters)
             .u32(0);
         for v in r.exception_information {
-            e.u64(v);
+            e.u64(nt_types::wide(v));
         }
         e.u32(CONTEXT_SIZE).u32(ctx);
         f.write_at(u64::from(exc), e.bytes());
@@ -320,7 +327,7 @@ pub extern "system" fn MiniDumpWriteDump(
     f.write_raw(u64::from(ctx), context, CONTEXT_SIZE);
 
     // MINIDUMP_THREAD_LIST: the one thread.
-    let teb_addr = if u64::from(thread_id) == me.unique_thread { ptr::teb() } else { 0 };
+    let teb_addr = if u64::from(thread_id) == nt_types::wide(me.unique_thread) { ptr::teb() } else { 0 };
     let mut t = Bytes::<64>::new();
     t.u32(1).u32(thread_id).u32(0).u32(0).u32(0).u64(teb_addr);
     t.u64(rsp).u32(stack_len as u32).u32(stack);

@@ -1,9 +1,9 @@
 //! Process tokens (D543): `NtOpenProcessToken(Ex)` on a process
 //! `NtOpenProcess` can open, and `NtQueryInformationToken` for
 //! `TokenIntegrityLevel` and `TokenUser` (D794). Every process of a prefix
-//! runs as the prefix's one user at the medium integrity level, so every
-//! token says the same and a token object holds nothing but its handle's
-//! rights.
+//! runs as the prefix's one user, at the medium integrity level or, elevated,
+//! at the high one (D1120), so a token object holds nothing but its handle's
+//! rights. Another process's token answers as this process's own does.
 //!
 //! D798: the process's own token can also be opened with
 //! `TOKEN_ADJUST_PRIVILEGES`, and `NtAdjustPrivilegesToken` enables and
@@ -72,6 +72,12 @@ pub const TOKEN_USER: u32 = 1;
 pub const TOKEN_OWNER: u32 = 4;
 pub const TOKEN_PRIMARY_GROUP: u32 = 5;
 pub const TOKEN_DEFAULT_DACL: u32 = 6;
+/// `TokenElevationType`, and its values `TokenElevationTypeDefault` and
+/// `TokenElevationTypeFull`; `TokenElevation` (D1120).
+pub const TOKEN_ELEVATION_TYPE: u32 = 18;
+const ELEVATION_DEFAULT: u32 = 1;
+const ELEVATION_FULL: u32 = 2;
+pub const TOKEN_ELEVATION: u32 = 20;
 /// `TokenIntegrityLevel`.
 pub const TOKEN_INTEGRITY_LEVEL: u32 = 25;
 /// `DOMAIN_GROUP_RID_USERS` (513): a workgroup machine's "None" group.
@@ -85,6 +91,8 @@ const LOCAL_SYSTEM: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
 const MAX_TOKEN_CLASS: u32 = 49;
 /// `SECURITY_MANDATORY_MEDIUM_RID`.
 pub const MEDIUM_RID: u32 = 0x2000;
+/// `SECURITY_MANDATORY_HIGH_RID`: an elevated process's level (D1120).
+pub const HIGH_RID: u32 = 0x3000;
 /// `SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED`.
 const INTEGRITY_ATTRIBUTES: u32 = 0x60;
 /// `TOKEN_MANDATORY_LABEL` (16 bytes) and the label SID after it (12).
@@ -292,21 +300,17 @@ pub(crate) fn open(
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
 
-/// The `TOKEN_MANDATORY_LABEL` of the medium level as it lands at `buffer`:
+/// The `TOKEN_MANDATORY_LABEL` of the level `rid` as it lands at `buffer`:
 /// the label's SID pointer is to the SID right after it.
-pub fn integrity_level(buffer: u64) -> [u8; INTEGRITY_LEVEL_SIZE] {
+pub fn integrity_level(buffer: u64, rid: u32) -> [u8; INTEGRITY_LEVEL_SIZE] {
     let mut out = [0u8; INTEGRITY_LEVEL_SIZE];
     // The SID right after the label.
     let sid_at = buffer + TokenMandatoryLabel::SIZE as u64;
     let label = SidAndAttributes { sid: sid_at, attributes: INTEGRITY_ATTRIBUTES, ..Default::default() };
     TokenMandatoryLabel { label }.write_to(&mut out);
-    // S-1-16-8192: revision 1, one sub-authority, authority 16.
-    let sid = Sid {
-        revision: 1,
-        sub_authority_count: 1,
-        identifier_authority: [0, 0, 0, 0, 0, 16],
-        sub_authority: [MEDIUM_RID],
-    };
+    // S-1-16-rid: revision 1, one sub-authority, authority 16.
+    let sid =
+        Sid { revision: 1, sub_authority_count: 1, identifier_authority: [0, 0, 0, 0, 0, 16], sub_authority: [rid] };
     sid.write_to(&mut out[TokenMandatoryLabel::SIZE..]);
     out
 }
@@ -403,7 +407,9 @@ pub(crate) fn query(
             TokenKind::Impersonation(level) => level.to_le_bytes().to_vec(),
             TokenKind::Primary => return Err(NtStatus::INVALID_INFO_CLASS),
         },
-        TOKEN_INTEGRITY_LEVEL => integrity_level(buffer).to_vec(),
+        TOKEN_INTEGRITY_LEVEL => integrity_level(buffer, if b.elevated() { HIGH_RID } else { MEDIUM_RID }).to_vec(),
+        TOKEN_ELEVATION_TYPE => (if b.elevated() { ELEVATION_FULL } else { ELEVATION_DEFAULT }).to_le_bytes().to_vec(),
+        TOKEN_ELEVATION => u32::from(b.elevated()).to_le_bytes().to_vec(),
         TOKEN_USER => token_user(buffer, &user_sid(b)?),
         TOKEN_OWNER => {
             let at = buffer + TokenOwner::SIZE as u64;
@@ -555,7 +561,8 @@ pub(crate) fn access_check(
     }
     let m = rtl::secdesc::Mapping { read: mapping[0], write: mapping[1], execute: mapping[2], all: mapping[3] };
     let user = user_sid(b)?;
-    let holds = |s: &[u8]| s == user.as_slice() || rtl::sid::is_enabled_group(s);
+    let elevated = b.elevated();
+    let holds = |s: &[u8]| s == user.as_slice() || rtl::sid::is_enabled_group(s, elevated);
     let verdict = rtl::access::check(sd, &holds, desired, &m).map_err(|e| NtStatus(e.status()))?;
     if given_length < PRIVILEGE_SET_SIZE {
         let outputs = vec![Output::u32(privileges_length, PRIVILEGE_SET_SIZE)];
@@ -653,7 +660,7 @@ mod tests {
 
     #[test]
     fn the_integrity_level_is_medium_with_its_sid_after_the_label() {
-        let l = integrity_level(0x1000);
+        let l = integrity_level(0x1000, MEDIUM_RID);
         assert_eq!(u64::from_le_bytes(l[0..8].try_into().unwrap()), 0x1010);
         assert_eq!(u32::from_le_bytes(l[8..12].try_into().unwrap()), 0x60);
         assert_eq!(&l[16..24], &[1, 1, 0, 0, 0, 0, 0, 16]);

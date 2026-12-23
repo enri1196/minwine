@@ -39,6 +39,7 @@ tier d3dcompiler_47.dll            later
 tier rpcrt4.dll                    later
 tier shell32.dll                   later
 tier shfolder.dll                  later
+tier mpr.dll                       later
 tier shlwapi.dll                   later
 tier ole32.dll                     later
 tier combase.dll                   later
@@ -850,6 +851,8 @@ plan user32.dll CharNextA|CharNextExA|CharNextW|CharPrevA|CharPrevExA|CharPrevW|
 plan gdi32.dll CreateBrushIndirect M11
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll EnumCalendarInfoW|EnumCalendarInfoExW|GetSystemDefaultLangID|GetUserDefaultLangID M11
 plan shfolder.dll SHGetFolderPathA|SHGetFolderPathW M11
+# D1119: the network drive names Inno Setup asks for.
+plan mpr.dll WNetCloseEnum|WNetEnumResourceW|WNetGetConnectionW|WNetGetUniversalNameW|WNetOpenEnumW M11
 plan ws2_32.dll InetNtopW M11
 # D1074: the protocol and service lookups a target's online SDK imports.
 plan ws2_32.dll getprotobyname|getprotobynumber|getservbyname|getservbyport M11

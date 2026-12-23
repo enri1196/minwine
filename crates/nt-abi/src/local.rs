@@ -377,6 +377,8 @@ pub struct CreateProcess {
     pub current_directory: Vec<u16>,
     pub creation_flags: u32,
     pub startup_flags: u32,
+    /// `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW` (D1120).
+    pub show_window: Option<u16>,
     /// `create_process::FLAG_*`.
     pub flags: u32,
     /// The handle list attribute's handles, when present.
@@ -435,11 +437,9 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     } else {
         None
     };
-    // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
-    // is always 0.
-    if r.reserved != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
+    // wShowWindow is a WORD (D1120).
+    let show = u16::try_from(r.show_window).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+    // The runtime data (D674 item 7): 1 to 65,535 bytes.
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
         let len = r.runtime_data_len;
         if len == 0 || len > cp::MAX_RUNTIME_DATA {
@@ -460,6 +460,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         current_directory,
         creation_flags: r.creation_flags,
         startup_flags: r.startup_flags,
+        show_window: (r.startup_flags & cp::STARTF_USESHOWWINDOW != 0).then_some(show),
         flags,
         handle_list,
         std_handles: r.std_handles.map(Handle),
@@ -646,6 +647,7 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
         current_directory,
         creation_flags,
         startup_flags: p.window_flags,
+        show_window: (p.window_flags & cp::STARTF_USESHOWWINDOW != 0).then_some(p.show_window_flags as u16),
         flags,
         handle_list,
         std_handles: [Handle(p.standard_input), Handle(p.standard_output), Handle(p.standard_error)],

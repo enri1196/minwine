@@ -211,6 +211,9 @@ pub struct ProcessParams {
     /// creator and set for a `CREATE_NEW_PROCESS_GROUP` child on its
     /// creator's console (D654 item 2, D662 item 1).
     pub console_flags: u32,
+    /// `WindowFlags` with `STARTF_USESHOWWINDOW` and `ShowWindowFlags`, the
+    /// creator's `STARTUPINFO.wShowWindow` (D1120); `None`: both 0.
+    pub show_window: Option<u16>,
     /// `RuntimeData`: a child's creator's `STARTUPINFO.lpReserved2` bytes
     /// (D674 item 7), at most 65,535; `None` leaves it empty.
     pub runtime_data: Option<Vec<u8>>,
@@ -231,9 +234,15 @@ impl ProcessParams {
             current_directory_handle: Handle::NULL,
             console_handle: 0,
             console_flags: 0,
+            show_window: None,
             runtime_data: None,
         }
     }
+}
+
+/// `WindowFlags` of `p`.
+fn window_flags(p: &ProcessParams) -> u32 {
+    if p.show_window.is_some() { nt_types::create_process::STARTF_USESHOWWINDOW } else { 0 }
 }
 
 /// The `UNICODE_STRING`s of the parameters laid out after the structure.
@@ -332,6 +341,8 @@ pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadE
         current_directory: Curdir { handle: p.current_directory_handle.0, ..Curdir::default() },
         console_handle: p.console_handle,
         console_flags: p.console_flags,
+        window_flags: window_flags(p),
+        show_window_flags: p.show_window.map_or(0, u32::from),
         environment: p.environment,
         environment_size: p.environment_size,
         ..RtlUserProcessParameters::default()

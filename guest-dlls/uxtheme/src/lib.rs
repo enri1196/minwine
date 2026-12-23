@@ -13,6 +13,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+use nt_types::SPtr;
 mod imports;
 
 use controls::theme::{self as th, AnimationArgs, Format, Rect};
@@ -65,7 +67,8 @@ fn read_rect(at: u64) -> Rect {
 /// active, so no class matches: NULL with E_PROP_ID_UNSUPPORTED, or
 /// E_POINTER for a NULL list (D437).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThemeData(_hwnd: u64, list: u64) -> u64 {
+pub extern "system" fn OpenThemeData(_hwnd: SPtr, list: Ptr) -> u64 {
+    let list = nt_types::wide(list);
     ptr::set_last_error(if list == 0 { E_POINTER } else { E_PROP_ID_UNSUPPORTED });
     0
 }
@@ -73,13 +76,13 @@ pub extern "system" fn OpenThemeData(_hwnd: u64, list: u64) -> u64 {
 /// `HRESULT CloseThemeData(HTHEME)`: OpenThemeData hands out no theme, so
 /// every handle is E_HANDLE.
 #[unsafe(no_mangle)]
-pub extern "system" fn CloseThemeData(_theme: u64) -> u32 {
+pub extern "system" fn CloseThemeData(_theme: Ptr) -> u32 {
     E_HANDLE
 }
 
 /// `HRESULT DrawThemeBackground(HTHEME, HDC, int, int, LPCRECT, LPCRECT)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawThemeBackground(_t: u64, _dc: u64, _part: i32, _state: i32, _r: u64, _clip: u64) -> u32 {
+pub extern "system" fn DrawThemeBackground(_t: Ptr, _dc: SPtr, _part: i32, _state: i32, _r: Ptr, _clip: Ptr) -> u32 {
     E_HANDLE
 }
 
@@ -87,15 +90,15 @@ pub extern "system" fn DrawThemeBackground(_t: u64, _dc: u64, _part: i32, _state
 /// LPRECT, const DTTOPTS *)`
 #[unsafe(no_mangle)]
 pub extern "system" fn DrawThemeTextEx(
-    _t: u64,
-    _dc: u64,
+    _t: Ptr,
+    _dc: SPtr,
     _part: i32,
     _state: i32,
-    _text: u64,
+    _text: Ptr,
     _n: i32,
     _flags: u32,
-    _r: u64,
-    _opts: u64,
+    _r: Ptr,
+    _opts: Ptr,
 ) -> u32 {
     E_HANDLE
 }
@@ -104,25 +107,25 @@ pub extern "system" fn DrawThemeTextEx(
 /// LPRECT)`: the output is left alone.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThemeBackgroundContentRect(
-    _t: u64,
-    _dc: u64,
+    _t: Ptr,
+    _dc: SPtr,
     _part: i32,
     _state: i32,
-    _bounds: u64,
-    _out: u64,
+    _bounds: Ptr,
+    _out: Ptr,
 ) -> u32 {
     E_HANDLE
 }
 
 /// `HRESULT GetThemeColor(HTHEME, int, int, int, COLORREF *)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeColor(_t: u64, _part: i32, _state: i32, _prop: i32, _out: u64) -> u32 {
+pub extern "system" fn GetThemeColor(_t: Ptr, _part: i32, _state: i32, _prop: i32, _out: Ptr) -> u32 {
     E_HANDLE
 }
 
 /// `HRESULT GetThemeFont(HTHEME, HDC, int, int, int, LOGFONTW *)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeFont(_t: u64, _dc: u64, _part: i32, _state: i32, _prop: i32, _out: u64) -> u32 {
+pub extern "system" fn GetThemeFont(_t: Ptr, _dc: SPtr, _part: i32, _state: i32, _prop: i32, _out: Ptr) -> u32 {
     E_HANDLE
 }
 
@@ -130,13 +133,13 @@ pub extern "system" fn GetThemeFont(_t: u64, _dc: u64, _part: i32, _state: i32, 
 /// SIZE *)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThemePartSize(
-    _t: u64,
-    _dc: u64,
+    _t: Ptr,
+    _dc: SPtr,
     _part: i32,
     _state: i32,
-    _r: u64,
+    _r: Ptr,
     _size: u32,
-    _out: u64,
+    _out: Ptr,
 ) -> u32 {
     E_HANDLE
 }
@@ -144,12 +147,12 @@ pub extern "system" fn GetThemePartSize(
 /// `HRESULT GetThemeTransitionDuration(HTHEME, int, int, int, int, DWORD *)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThemeTransitionDuration(
-    _t: u64,
+    _t: Ptr,
     _part: i32,
     _from: i32,
     _to: i32,
     _prop: i32,
-    _out: u64,
+    _out: Ptr,
 ) -> u32 {
     E_HANDLE
 }
@@ -160,7 +163,8 @@ pub extern "system" fn GetThemeTransitionDuration(
 /// names are not kept: without visual styles nothing reads them, and
 /// minwine has no GetWindowTheme (D437).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowTheme(hwnd: u64, _app: u64, _ids: u64) -> u32 {
+pub extern "system" fn SetWindowTheme(hwnd: SPtr, _app: Ptr, _ids: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if im::IsWindow(hwnd) == 0 {
         return E_HANDLE;
     }
@@ -173,7 +177,8 @@ pub extern "system" fn SetWindowTheme(hwnd: u64, _app: u64, _ids: u64) -> u32 {
 /// sent (Wine 11.22 the same); a window that does not exist is
 /// `HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnableThemeDialogTexture(hwnd: u64, _flags: u32) -> u32 {
+pub extern "system" fn EnableThemeDialogTexture(hwnd: SPtr, _flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if im::IsWindow(hwnd) == 0 {
         return E_INVALID_WINDOW;
     }
@@ -191,7 +196,10 @@ pub extern "system" fn EnableThemeDialogTexture(hwnd: u64, _flags: u32) -> u32 {
 /// child, or has no parent, is S_OK with nothing sent (Wine 11.22 the
 /// same).
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawThemeParentBackground(hwnd: u64, hdc: u64, prc: u64) -> u32 {
+pub extern "system" fn DrawThemeParentBackground(hwnd: SPtr, hdc: SPtr, prc: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hdc = nt_types::wide_s(hdc);
+    let prc = nt_types::wide(prc);
     if im::GetWindowLongW(hwnd, GWL_STYLE) & WS_CHILD == 0 {
         return S_OK;
     }
@@ -298,15 +306,21 @@ fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
 /// painting the target itself (`controls::theme::Refusal`, D437).
 #[unsafe(no_mangle)]
 pub extern "system" fn BeginBufferedAnimation(
-    _hwnd: u64,
-    target: u64,
-    prc: u64,
+    _hwnd: SPtr,
+    target: SPtr,
+    prc: Ptr,
     format: u32,
-    paint: u64,
-    animation: u64,
-    from: u64,
-    to: u64,
+    paint: Ptr,
+    animation: Ptr,
+    from: Ptr,
+    to: Ptr,
 ) -> u64 {
+    let target = nt_types::wide_s(target);
+    let prc = nt_types::wide(prc);
+    let paint = nt_types::wide(paint);
+    let animation = nt_types::wide(animation);
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
     // Each structure is read by field, cbSize first, as the checks need.
     let paint = GuestPtr::<BpPaintParams>::new(paint);
     let animation = GuestPtr::<BpAnimationParams>::new(animation);
@@ -325,7 +339,7 @@ pub extern "system" fn BeginBufferedAnimation(
     let (exclude, blend) = if !paint.is_null() {
         let (ex, bl) =
             (field!(paint, BpPaintParams.exclude).read(), field!(paint, BpPaintParams.blend_function).read());
-        ((ex != 0).then(|| read_rect(ex)), if bl != 0 { ptr::read_u32(bl) } else { 0 })
+        ((ex != 0).then(|| read_rect(nt_types::wide(ex))), if bl != 0 { ptr::read_u32(nt_types::wide(bl)) } else { 0 })
     } else {
         (None, 0)
     };
@@ -367,10 +381,10 @@ pub extern "system" fn BeginBufferedAnimation(
         );
     }
     if from != 0 {
-        ptr::write_u64(from, 0);
+        ptr::write_ptr(from, 0);
     }
     if to != 0 {
-        ptr::write_u64(to, mem);
+        ptr::write_ptr(to, mem);
     }
     let handle = (SERIAL.fetch_add(1, Ordering::Relaxed) << 8) | (i as u64 + 1);
     slot.handle.store(handle, Ordering::Release);
@@ -381,7 +395,8 @@ pub extern "system" fn BeginBufferedAnimation(
 /// the buffer is copied to the target when asked, then freed; a handle
 /// that is not live is E_INVALIDARG (D437).
 #[unsafe(no_mangle)]
-pub extern "system" fn EndBufferedAnimation(handle: u64, update: u32) -> u32 {
+pub extern "system" fn EndBufferedAnimation(handle: SPtr, update: u32) -> u32 {
+    let handle = nt_types::wide_s(handle);
     let i = (handle & 0xFF) as usize;
     if handle == BUSY || i == 0 || i > SLOTS {
         return E_INVALIDARG;
@@ -417,12 +432,12 @@ pub extern "system" fn EndBufferedAnimation(handle: u64, update: u32) -> u32 {
 /// `BOOL BufferedPaintRenderAnimation(HWND, HDC)`: no animation is ever
 /// playing, so there is no frame to paint: FALSE, and the caller paints.
 #[unsafe(no_mangle)]
-pub extern "system" fn BufferedPaintRenderAnimation(_hwnd: u64, _hdc: u64) -> u32 {
+pub extern "system" fn BufferedPaintRenderAnimation(_hwnd: SPtr, _hdc: SPtr) -> u32 {
     0
 }
 
 /// `HRESULT BufferedPaintStopAllAnimations(HWND)`: none is playing.
 #[unsafe(no_mangle)]
-pub extern "system" fn BufferedPaintStopAllAnimations(_hwnd: u64) -> u32 {
+pub extern "system" fn BufferedPaintStopAllAnimations(_hwnd: SPtr) -> u32 {
     S_OK
 }

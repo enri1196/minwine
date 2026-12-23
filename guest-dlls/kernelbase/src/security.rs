@@ -435,6 +435,8 @@ const INVALID_SID: u32 = 1337;
 const NO_IMPERSONATION_TOKEN: u32 = 1309;
 /// `TokenIntegrityLevel`, queried only to learn whether a handle is a token.
 const TOKEN_INTEGRITY_LEVEL: u32 = 25;
+/// `TokenElevation`.
+const TOKEN_ELEVATION: u32 = 20;
 
 /// `BOOL AllocateLocallyUniqueId(PLUID Luid)` (D764):
 /// `NtAllocateLocallyUniqueId`, its status as the last error.
@@ -532,13 +534,28 @@ fn token_user(out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -
     Some(rtl::sid::length(header[1]))
 }
 
+/// The process's token is an elevated one (`TokenElevation`, D1120).
+fn elevated() -> bool {
+    let mut token = 0u64;
+    if !NtStatus(imports::NtOpenProcessToken(u64::MAX, TOKEN_QUERY, ptr::addr_of(&mut token))).is_success() {
+        return false;
+    }
+    let (mut yes, mut need) = (0u32, 0u32);
+    let size = size_of::<u32>() as u32;
+    let st =
+        imports::NtQueryInformationToken(token, TOKEN_ELEVATION, ptr::addr_of(&mut yes), size, ptr::addr_of(&mut need));
+    imports::NtClose(token);
+    NtStatus(st).is_success() && yes != 0
+}
+
 /// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
 /// IsMember)` (D738 item 12, D794). NULL is the calling thread's token, a
 /// copy of the process's primary token (minwine has no impersonation): the
 /// SID is a member when it is the token's user (D794: Windows' membership
 /// check counts the user SID, Learn's `CheckTokenMembership` "enabled in
 /// the token") or one of the groups the token has enabled
-/// (`rtl::sid::ENABLED_GROUPS`, inferred). A token handle must be an
+/// (`rtl::sid::ENABLED_GROUPS`, inferred; Administrators too when the
+/// process is elevated, D1120). A token handle must be an
 /// impersonation token (Learn); every minwine token is a primary one, so it
 /// is `ERROR_NO_IMPERSONATION_TOKEN` (inferred), and a handle that is not
 /// a token is the query's error. A SID that is not valid is
@@ -568,7 +585,7 @@ pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) 
     ptr::read_bytes_into(GuestPtr::new(sid), &mut bytes[..len]);
     let mut user = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
     let is_user = token_user(&mut user).is_some_and(|n| user.get(..n) == bytes.get(..len));
-    ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len])));
+    ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len], elevated())));
     1
 }
 

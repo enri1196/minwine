@@ -30,6 +30,7 @@ fn sample(fd_count: u32) -> Bootstrap {
         creation_flags: 0x0000_0010,
         thread_flags: 1,
         console_flags: 1,
+        show_window: Some(7),
         image: units(r"C:\app\child.exe"),
         command_line: [units("child.exe \"a b\" "), vec![0xD83D], units("x\0y")].concat(),
         environment: env,
@@ -419,9 +420,11 @@ fn inconsistent_bootstraps_are_refused() {
     assert_eq!(e(|b| b.environment = units("A=1")), "the environment block is not double-NUL terminated");
     assert_eq!(e(|b| b.process_id = 6), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
-    // Bit 1 is a DLL as the main image (D991); bit 2 is unknown.
-    assert_eq!(with(|b| b.thread_flags = 3).unwrap().thread_flags, 3);
-    assert_eq!(e(|b| b.thread_flags = 4), "unknown thread flags");
+    // Bit 1 is a DLL as the main image (D991), bit 2 an elevated process
+    // (D1120); bit 3 is unknown.
+    assert_eq!(with(|b| b.thread_flags = 7).unwrap().thread_flags, 7);
+    assert_eq!(with(|b| b.show_window = None).unwrap().show_window, None);
+    assert_eq!(e(|b| b.thread_flags = 8), "unknown thread flags");
     assert_eq!(e(|b| b.console_flags = 2), "unknown console flags");
     assert_eq!(e(|b| b.family_fd = 2), "bad descriptor table");
     assert_eq!(e(|b| b.family_version = 1), "unsupported arena version");
@@ -487,7 +490,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &4u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &5u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &6u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &8u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &7u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &9u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);
@@ -510,12 +514,10 @@ fn header_versions_and_sections_are_checked() {
     }
     // Nonzero padding.
     let mut b = good.clone();
-    let (at, _) = secs[0];
-    let len = u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
-    if !(8 + len).is_multiple_of(8) {
-        b[at + 8 + len] = 1;
-        assert_eq!(malformed(decode(&b, 6)), "nonzero padding");
-    }
+    let end = |at: usize| at + 8 + u32::from_le_bytes(good[at + 4..at + 8].try_into().unwrap()) as usize;
+    let at = secs.iter().map(|s| end(s.0)).find(|end| !end.is_multiple_of(8)).expect("a padded section");
+    b[at] = 1;
+    assert_eq!(malformed(decode(&b, 6)), "nonzero padding");
 }
 
 /// Open descriptors of this process that name a memfd called `leak`

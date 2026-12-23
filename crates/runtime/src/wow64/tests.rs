@@ -18,6 +18,7 @@ fn spec() -> ProcessSpec {
         current_directory: Handle(0x10),
         console: false,
         console_flags: 0,
+        show_window: None,
         command_line: None,
         environment_block: None,
         runtime_data: None,

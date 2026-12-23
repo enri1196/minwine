@@ -4,6 +4,7 @@
 //! did not take.
 
 use guest_common::ptr;
+use nt_types::Ptr;
 use nt_types::http::error as he;
 
 use crate::client::{GLOBAL, Kind, apply_timeouts, copy, session_of, with};
@@ -124,10 +125,10 @@ fn set_option(cs: Cs, h: u64, option: u32, buf: u64, len: u32) -> Result<u32, u3
             if buf == 0 {
                 return Err(ERROR_INVALID_PARAMETER);
             }
-            if len < 8 {
+            if u64::from(len) < ptr::PTR_BYTES {
                 return Err(he::BAD_OPTION_LENGTH);
             }
-            let v = ptr::read_u64(buf);
+            let v = ptr::read_ptr(buf);
             with(h, |o| o.context = v)?;
             Ok(1)
         }
@@ -177,13 +178,17 @@ fn set_option(cs: Cs, h: u64, option: u32, buf: u64, len: u32) -> Result<u32, u3
 /// `BOOL InternetSetOptionW(HINTERNET hInternet, DWORD dwOption, LPVOID
 /// lpBuffer, DWORD dwBufferLength)` (D835 item 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetSetOptionW(h: u64, option: u32, buf: u64, len: u32) -> u32 {
+pub extern "system" fn InternetSetOptionW(h: Ptr, option: u32, buf: Ptr, len: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
     set_option(Cs::W, h, option, buf, len).unwrap_or_else(crate::fail)
 }
 
 /// `InternetSetOptionA`: [`InternetSetOptionW`] with ANSI strings.
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetSetOptionA(h: u64, option: u32, buf: u64, len: u32) -> u32 {
+pub extern "system" fn InternetSetOptionA(h: Ptr, option: u32, buf: Ptr, len: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
     set_option(Cs::A, h, option, buf, len).unwrap_or_else(crate::fail)
 }
 
@@ -222,7 +227,7 @@ fn query_option(cs: Cs, h: u64, option: u32, buf: u64, len: u64) -> Result<u32, 
             buf,
             len,
         ),
-        CONTEXT_VALUE => put_fixed(8, buf, len, |b| ptr::write_u64(b, context)),
+        CONTEXT_VALUE => put_fixed(ptr::PTR_BYTES as u32, buf, len, |b| ptr::write_ptr(b, context)),
         o if is_timeout(o) => put_dword(timeout_of(timeouts, o), buf, len),
         USER_AGENT => {
             let agent = with(session_of(h), |o| copy(&o.agent)).unwrap_or_else(|_| Ok(bytes()))?;
@@ -240,6 +245,9 @@ fn query_option(cs: Cs, h: u64, option: u32, buf: u64, len: u64) -> Result<u32, 
 /// `BOOL InternetQueryOptionA(HINTERNET hInternet, DWORD dwOption, LPVOID
 /// lpBuffer, LPDWORD lpdwBufferLength)` (D835 item 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetQueryOptionA(h: u64, option: u32, buf: u64, len: u64) -> u32 {
+pub extern "system" fn InternetQueryOptionA(h: Ptr, option: u32, buf: Ptr, len: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     query_option(Cs::A, h, option, buf, len).unwrap_or_else(crate::fail)
 }

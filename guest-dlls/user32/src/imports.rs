@@ -24,6 +24,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll_x86;
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
+    fn GetStartupInfoW(info: Ptr) -> ();
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
     fn CloseHandle(h: SPtr) -> u32;
     fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;

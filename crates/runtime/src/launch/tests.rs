@@ -68,6 +68,7 @@ fn the_standard_handle_rules() {
         current_directory: Vec::new(),
         creation_flags,
         startup_flags,
+        show_window: None,
         flags: 0,
         handle_list: None,
         std_handles: std.map(Handle),

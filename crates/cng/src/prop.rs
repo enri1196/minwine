@@ -3,6 +3,7 @@
 //! into the caller's buffer.
 
 use nt_types::abi::Plain;
+use nt_types::{Ptr, narrow};
 
 /// A property name `BCryptGetProperty` and `BCryptSetProperty` know. Names
 /// compare exactly (D574 item 3, `props-neg-name-*`): another case or a
@@ -181,7 +182,7 @@ nt_types::abi_struct! {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x8, plain)]
     /// `BCRYPT_ECC_CURVE_NAMES` (mingw-w64's `bcrypt.h`): the head of an
     /// [`Answer::Curves`] block, built as bytes. `names` points into the
     /// same block, at the array of name pointers right after this head
@@ -189,33 +190,33 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EccCurveNames {
-        pub count: u32 = 0,
-        pub names: u64 = 8,
+        pub count: u32 = 0 | 0x0,
+        pub names: Ptr = 8 | 0x4,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x8, plain)]
     /// `BCRYPT_OID_LIST` (mingw-w64's `bcrypt.h`): the head of an
     /// [`Answer::Oids`] block, built as bytes; `oids` points at the array
     /// of [`Oid`]s right after it.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct OidList {
-        pub count: u32 = 0,
-        pub oids: u64 = 8,
+        pub count: u32 = 0 | 0x0,
+        pub oids: Ptr = 8 | 0x4,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x8, plain)]
     /// `BCRYPT_OID` (mingw-w64's `bcrypt.h`): one entry of an [`OidList`],
     /// its bytes in the same block.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Oid {
-        pub cb_oid: u32 = 0,
-        pub pb_oid: u64 = 8,
+        pub cb_oid: u32 = 0 | 0x0,
+        pub pb_oid: Ptr = 8 | 0x4,
     }
 }
 
@@ -271,12 +272,12 @@ impl Answer {
             Answer::Dword(_) => 4,
             Answer::Str(_, n) => n,
             Answer::Spelled(s, _) => wide(s),
-            Answer::Handle(_) => 8,
+            Answer::Handle(_) => Ptr::SIZE as u32,
             Answer::Triple(_) => KeyLengthsStruct::SIZE as u32,
             Answer::Pair(_) => MultiObjectLengthStruct::SIZE as u32,
             Answer::Dwords(d) => 4 * d.len() as u32,
             Answer::Curves(c) => {
-                (EccCurveNames::SIZE + u64::SIZE * c.len()) as u32 + c.iter().map(|s| wide(s)).sum::<u32>()
+                (EccCurveNames::SIZE + Ptr::SIZE * c.len()) as u32 + c.iter().map(|s| wide(s)).sum::<u32>()
             }
             Answer::Oids(o, outside) => {
                 (OidList::SIZE + Oid::SIZE * (o.len() + outside as usize)) as u32
@@ -306,7 +307,7 @@ impl Answer {
                     o += 2;
                 }
             }
-            Answer::Handle(h) => put(out, 0, &h.to_le_bytes()),
+            Answer::Handle(h) => put(out, 0, &narrow(h).to_le_bytes()),
             Answer::Triple([min_length, max_length, increment]) => {
                 KeyLengthsStruct { min_length, max_length, increment }.write_to(out)
             }
@@ -317,10 +318,10 @@ impl Answer {
             Answer::Curves(c) => {
                 // The head, the name pointers after it, then the names.
                 let array = EccCurveNames::SIZE;
-                EccCurveNames { count: c.len() as u32, names: base + array as u64 }.write_to(out);
-                let mut s = array + u64::SIZE * c.len();
+                EccCurveNames { count: c.len() as u32, names: narrow(base + array as u64) }.write_to(out);
+                let mut s = array + Ptr::SIZE * c.len();
                 for (i, name) in c.iter().enumerate() {
-                    (base + s as u64).write_to(&mut out[array + u64::SIZE * i..]);
+                    narrow(base + s as u64).write_to(&mut out[array + Ptr::SIZE * i..]);
                     s = put_wide(out, s, name);
                 }
             }
@@ -328,10 +329,10 @@ impl Answer {
                 // The head, the entries after it, then the OIDs' bytes.
                 let count = o.len() + outside as usize;
                 let array = OidList::SIZE;
-                OidList { count: count as u32, oids: base + array as u64 }.write_to(out);
+                OidList { count: count as u32, oids: narrow(base + array as u64) }.write_to(out);
                 let mut d = array + Oid::SIZE * count;
                 for (i, oid) in o.iter().enumerate() {
-                    Oid { cb_oid: oid.len() as u32, pb_oid: base + d as u64 }
+                    Oid { cb_oid: oid.len() as u32, pb_oid: narrow(base + d as u64) }
                         .write_to(&mut out[array + Oid::SIZE * i..]);
                     put(out, d, oid);
                     d += oid.len();

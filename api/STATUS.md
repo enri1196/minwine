@@ -80,6 +80,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | mfplat.dll | 241 | 5 | 1 | 8 | 0 | 227 | 0 | 2.1% |
 | mfreadwrite.dll | 5 | 0 | 0 | 1 | 0 | 4 | 0 | 0.0% |
 | mmdevapi.dll | 33 | 1 | 0 | 2 | 0 | 30 | 0 | 3.0% |
+| mpr.dll | 91 | 0 | 0 | 5 | 0 | 86 | 86 | 0.0% |
 | msi.dll | 290 | 0 | 6 | 55 | 0 | 229 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 55 | 0 | 1079 | 0 | 9.1% |
@@ -123,7 +124,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14517 | 577 | 148 | 1395 | 19 | 12378 | 559 | 4.0% |
+| **total** | 14608 | 577 | 148 | 1400 | 19 | 12464 | 645 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -132,14 +133,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 347 | 74 | 8 | 256 | 4 | 5 |
+| M11 | 352 | 74 | 8 | 261 | 4 | 5 |
 | later | 11993 | 30 | 23 | 132 | 0 | 11808 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
-| unplanned | 559 | 0 | 0 | 0 | 0 | 559 |
+| unplanned | 645 | 0 | 0 | 0 | 0 | 645 |
 
 ## Out of scope
 
-797 DLLs / API set families with 73672 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
+796 DLLs / API set families with 73581 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

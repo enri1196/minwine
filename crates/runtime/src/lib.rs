@@ -492,6 +492,8 @@ struct Startup {
     resume: Option<Arc<std::os::fd::OwnedFd>>,
     /// The initial `ConsoleFlags` (D654 item 2).
     console_flags: u32,
+    /// An application child's `wShowWindow` (D1120).
+    show_window: Option<u16>,
     /// An application child's `RuntimeData`, its creator's
     /// `STARTUPINFO.lpReserved2` bytes (D674 item 7).
     runtime_data: Option<Vec<u8>>,
@@ -526,6 +528,7 @@ pub fn run(cfg: RunConfig, extensions: extension::Provider<'_>) -> Result<u32, R
         environment_block: None,
         resume: None,
         console_flags: 0,
+        show_window: None,
         runtime_data: None,
         dll_main_image: false,
     };
@@ -600,6 +603,7 @@ pub fn run_child(
     // And the host's TPM (D955).
     nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
+    nt_layer.set_elevated(boot.thread_flags & children::THREAD_ELEVATED != 0);
     children::start_console(&boot, &mut nt_layer).map_err(|s| refuse(&sock, "the child's console".into(), s))?;
     nt_layer.set_cookie(random_u32());
     nt_layer.set_create_time(clock::TimeBase::new().system_time());
@@ -632,6 +636,7 @@ pub fn run_child(
         environment_block: Some(environment_block),
         resume: suspended.then(|| Arc::new(sock)),
         console_flags: boot.console_flags,
+        show_window: boot.show_window,
         runtime_data: boot.runtime_data.clone(),
         dll_main_image,
     };
@@ -780,6 +785,13 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     drop(exe);
     if let Some(c) = context.as_deref() {
         rt.manifest_dpi(c);
+        // An executable that requires an administrator runs elevated
+        // however it was started (D1120).
+        if actctx::requires_administrator(c)
+            && let Some(g) = &rt.in_process
+        {
+            g.with_nt_layer(|nt| nt.set_elevated(true));
+        }
     }
     let cwd = rt
         .open_directory(&startup.current_directory)
@@ -798,6 +810,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         current_directory: cwd,
         console: identity.console,
         console_flags: startup.console_flags,
+        show_window: startup.show_window,
         runtime_data: startup.runtime_data.clone(),
     };
     let exe_info = process::ExeInfo::new(&image, base);

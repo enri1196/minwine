@@ -26,6 +26,7 @@ pub mod assoc;
 pub mod cch;
 pub mod color;
 pub mod drop;
+pub mod execute;
 pub mod fileop;
 pub mod hr;
 pub mod indirect;

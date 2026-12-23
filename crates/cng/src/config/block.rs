@@ -36,6 +36,7 @@ use super::{CryptContextConfig, CryptImageReg, CryptInterfaceReg, CryptProviderR
 use alloc::vec::Vec;
 use core::mem::offset_of;
 use nt_types::abi::Plain;
+use nt_types::{Ptr, narrow, wide};
 
 /// The constant second word of each kind (r1 `words=`, D635 item 5).
 pub mod constant {
@@ -49,8 +50,16 @@ pub mod constant {
     pub const REFERENCES: u32 = 0x0002_0000;
 }
 
+/// The padding word that holds a kind's [`constant`]; x86's structures have
+/// no padding there (D1119).
+pub type Constant = [u32; nt_types::pick(1, 0)];
+
+fn padding(constant: u32) -> Constant {
+    [constant; nt_types::pick(1, 0)]
+}
+
 nt_types::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// The head of a list or reference block: `CRYPT_CONTEXTS`,
     /// `CRYPT_CONTEXT_FUNCTIONS`, `CRYPT_CONTEXT_FUNCTION_PROVIDERS`,
     /// `CRYPT_PROVIDERS` and `CRYPT_PROVIDER_REFS` (mingw-w64's `bcrypt.h`)
@@ -60,51 +69,51 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptList {
-        pub count: u32 = 0,
-        pub constant: u32 = 4,
+        pub count: u32 = 0 | 0x0,
+        pub constant: Constant = 4 | 0x4,
         /// The array of `count` pointers (strings, or [`CryptProviderRef`]s).
-        pub array: u64 = 8,
+        pub array: Ptr = 8 | 0x4,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 56, plain)]
+    #[layout(size = 56, x86 = 0x1c, plain)]
     /// `CRYPT_PROVIDER_REF` (mingw-w64's `bcrypt.h`), built as bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptProviderRef {
-        pub interface: u32 = 0,
-        pub function: u64 = 8,
-        pub provider: u64 = 16,
-        pub c_properties: u32 = 24,
+        pub interface: u32 = 0 | 0x0,
+        pub function: Ptr = 8 | 0x4,
+        pub provider: Ptr = 16 | 0x8,
+        pub c_properties: u32 = 24 | 0xc,
         /// An array of `c_properties` [`CryptPropertyRef`] pointers.
-        pub rgp_properties: u64 = 32,
+        pub rgp_properties: Ptr = 32 | 0x10,
         /// A [`CryptImageRef`], or NULL.
-        pub um: u64 = 40,
-        pub km: u64 = 48,
+        pub um: Ptr = 40 | 0x14,
+        pub km: Ptr = 48 | 0x18,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0xc, plain)]
     /// `CRYPT_PROPERTY_REF` (mingw-w64's `bcrypt.h`), built as bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptPropertyRef {
-        pub property: u64 = 0,
-        pub cb_value: u32 = 8,
-        pub pb_value: u64 = 16,
+        pub property: Ptr = 0 | 0x0,
+        pub cb_value: u32 = 8 | 0x4,
+        pub pb_value: Ptr = 16 | 0x8,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x8, plain)]
     /// `CRYPT_IMAGE_REF` (mingw-w64's `bcrypt.h`), built as bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptImageRef {
-        pub image: u64 = 0,
-        pub flags: u32 = 8,
+        pub image: Ptr = 0 | 0x0,
+        pub flags: u32 = 8 | 0x4,
     }
 }
 
@@ -154,7 +163,7 @@ impl Block {
     /// (r1 `*-short ... wrote=8`, `ctx-cfg-short wrote=0`) and a property.
     pub fn short_prefix(&self) -> usize {
         match self.kind {
-            Kind::List | Kind::References | Kind::Registration => 8,
+            Kind::List | Kind::References | Kind::Registration => offset_of!(CryptList, array),
             Kind::Config | Kind::Property => 0,
         }
     }
@@ -164,8 +173,8 @@ impl Block {
     pub fn write(&self, base: u64, out: &mut [u8]) {
         out[..self.bytes.len()].copy_from_slice(&self.bytes);
         for &p in &self.pointers {
-            let off = u64::from_le_bytes(self.bytes[p..p + 8].try_into().expect("8 bytes"));
-            out[p..p + 8].copy_from_slice(&(base + off).to_le_bytes());
+            let off = wide(Ptr::read_from(&self.bytes[p..]).expect("a pointer word"));
+            narrow(base + off).write_to(&mut out[p..]);
         }
     }
 }
@@ -197,20 +206,23 @@ impl B {
     fn record<T: Plain>(&mut self, at: usize, v: T, pointers: &[usize]) {
         v.write_to(&mut self.bytes[at..]);
         for &p in pointers {
-            if u64::read_from(&self.bytes[at + p..]) != Some(0) {
+            if Ptr::read_from(&self.bytes[at + p..]) != Some(0) {
                 self.pointers.push(at + p);
             }
         }
     }
     /// The pointer word at `at` names offset `to`.
     fn ptr(&mut self, at: usize, to: usize) {
-        self.bytes[at..at + 8].copy_from_slice(&(to as u64).to_le_bytes());
+        (to as Ptr).write_to(&mut self.bytes[at..]);
         self.pointers.push(at);
     }
     /// The SDK's padding after the `u32` field at `field` of the record
     /// at `at`, which aligns the pointer after it.
     fn pad_after_u32(&mut self, at: usize, field: usize) {
-        self.padding.push((at + field + 4, 4));
+        // x86's structures have none.
+        if size_of::<Ptr>() == 8 {
+            self.padding.push((at + field + 4, 4));
+        }
     }
     /// Zero padding up to the next multiple of 8.
     fn align8(&mut self) {
@@ -231,14 +243,14 @@ impl B {
     }
     /// An array of `n` pointers; its offset.
     fn array(&mut self, n: usize) -> usize {
-        self.reserve(8 * n)
+        self.reserve(size_of::<Ptr>() * n)
     }
     /// Strings packed after an array at `array`, each element pointing at
     /// its string.
     fn strings(&mut self, array: usize, items: &[W]) {
         for (i, s) in items.iter().enumerate() {
             let at = self.string(s);
-            self.ptr(array + 8 * i, at);
+            self.ptr(array + size_of::<Ptr>() * i, at);
         }
     }
     fn done(self, kind: Kind) -> Block {
@@ -259,7 +271,7 @@ pub fn list(constant: u32, items: &[W]) -> Block {
         array = b.array(items.len());
         b.strings(array, items);
     }
-    let list = CryptList { count: items.len() as u32, constant, array: array as u64 };
+    let list = CryptList { count: items.len() as u32, constant: padding(constant), array: array as Ptr };
     b.record(head, list, &[offset_of!(CryptList, array)]);
     b.done(Kind::List)
 }
@@ -309,7 +321,7 @@ pub fn references(refs: &[Reference]) -> Block {
     for (i, r) in refs.iter().enumerate() {
         b.align8();
         let at = b.reserve(CryptProviderRef::SIZE);
-        b.ptr(array + 8 * i, at);
+        b.ptr(array + size_of::<Ptr>() * i, at);
         b.pad_after_u32(at, offset_of!(CryptProviderRef, interface));
         b.pad_after_u32(at, offset_of!(CryptProviderRef, c_properties));
         let function = b.string(&r.function);
@@ -322,13 +334,13 @@ pub fn references(refs: &[Reference]) -> Block {
             for (i, (name, value)) in r.properties.iter().enumerate() {
                 b.align8();
                 let pr = b.reserve(CryptPropertyRef::SIZE);
-                b.ptr(properties + 8 * i, pr);
+                b.ptr(properties + size_of::<Ptr>() * i, pr);
                 b.pad_after_u32(pr, offset_of!(CryptPropertyRef, cb_value));
                 let n = b.string(name);
                 b.align8();
                 let v = b.at();
                 b.bytes.extend_from_slice(value);
-                let p = CryptPropertyRef { property: n as u64, cb_value: value.len() as u32, pb_value: v as u64 };
+                let p = CryptPropertyRef { property: n as Ptr, cb_value: value.len() as u32, pb_value: v as Ptr };
                 b.record(pr, p, &[offset_of!(CryptPropertyRef, property), offset_of!(CryptPropertyRef, pb_value)]);
             }
         }
@@ -340,17 +352,17 @@ pub fn references(refs: &[Reference]) -> Block {
                 *slot = g;
                 b.pad_after_u32(g, offset_of!(CryptImageRef, flags));
                 let s = b.string(&img.image);
-                b.record(g, CryptImageRef { image: s as u64, flags: img.flags }, &[offset_of!(CryptImageRef, image)]);
+                b.record(g, CryptImageRef { image: s as Ptr, flags: img.flags }, &[offset_of!(CryptImageRef, image)]);
             }
         }
         let reference = CryptProviderRef {
             interface: r.interface,
-            function: function as u64,
-            provider: provider as u64,
+            function: function as Ptr,
+            provider: provider as Ptr,
             c_properties: r.properties.len() as u32,
-            rgp_properties: properties as u64,
-            um: images[0] as u64,
-            km: images[1] as u64,
+            rgp_properties: properties as Ptr,
+            um: images[0] as Ptr,
+            km: images[1] as Ptr,
         };
         b.record(
             at,
@@ -365,7 +377,7 @@ pub fn references(refs: &[Reference]) -> Block {
         );
     }
     b.align8();
-    let list = CryptList { count: refs.len() as u32, constant: constant::REFERENCES, array: array as u64 };
+    let list = CryptList { count: refs.len() as u32, constant: padding(constant::REFERENCES), array: array as Ptr };
     b.record(head, list, &[offset_of!(CryptList, array)]);
     b.done(Kind::References)
 }
@@ -394,7 +406,7 @@ pub fn registration(aliases: &[W], um: Option<&super::Image>, km: Option<&super:
         for (i, f) in img.interfaces.iter().enumerate() {
             b.align8();
             let r = b.reserve(CryptInterfaceReg::SIZE);
-            b.ptr(array + 8 * i, r);
+            b.ptr(array + size_of::<Ptr>() * i, r);
             b.pad_after_u32(r, offset_of!(CryptInterfaceReg, c_functions));
             let mut functions = 0;
             if !f.functions.is_empty() {
@@ -405,25 +417,25 @@ pub fn registration(aliases: &[W], um: Option<&super::Image>, km: Option<&super:
                 interface: f.id,
                 flags: f.flags,
                 c_functions: f.functions.len() as u32,
-                rgpsz_functions: functions as u64,
+                rgpsz_functions: functions as Ptr,
             };
             b.record(r, interface, &[offset_of!(CryptInterfaceReg, rgpsz_functions)]);
         }
         let interfaces = if img.interfaces.is_empty() { 0 } else { array };
         let image = CryptImageReg {
-            image: s as u64,
+            image: s as Ptr,
             c_interfaces: img.interfaces.len() as u32,
-            rgp_interfaces: interfaces as u64,
+            rgp_interfaces: interfaces as Ptr,
         };
         b.record(g, image, &[offset_of!(CryptImageReg, image), offset_of!(CryptImageReg, rgp_interfaces)]);
     }
     b.align8();
     let reg = CryptProviderReg {
         c_aliases: aliases.len() as u32,
-        constant: constant::REGISTRATION,
-        rgpsz_aliases: alias_array as u64,
-        um: images[0] as u64,
-        km: images[1] as u64,
+        constant: padding(constant::REGISTRATION),
+        rgpsz_aliases: alias_array as Ptr,
+        um: images[0] as Ptr,
+        km: images[1] as Ptr,
     };
     b.record(
         head,

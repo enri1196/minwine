@@ -190,28 +190,35 @@ fn is_directory(p: u64) -> bool {
 /// The attributes `CreateProcess` takes from a list: the
 /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (D278) and the
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (its value is the
-/// `HPCON` itself, D655 item 4), each `None` if absent; any other attribute
-/// is `ERROR_NOT_SUPPORTED`.
-type Attributes = (Option<(u64, u32)>, Option<u64>);
+/// `HPCON` itself, D655 item 4), each `None` if absent, and whether shell32
+/// asks for an elevated child (D1120); any other attribute is
+/// `ERROR_NOT_SUPPORTED`.
+#[derive(Default)]
+struct Attributes {
+    handles: Option<(u64, u32)>,
+    pseudoconsole: Option<u64>,
+    elevated: bool,
+}
 
 fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
     if list.is_null() {
-        return Ok((None, None));
+        return Ok(Attributes::default());
     }
     let count = field!(list, AttributeList.count).read();
-    let (mut handles, mut pseudo) = (None, None);
+    let mut out = Attributes::default();
     for i in 0..count {
         let e = entry(list, i);
         match field!(e, AttributeEntry.attribute).read() {
             cp::ATTRIBUTE_HANDLE_LIST => {
                 let value = field!(e, AttributeEntry.value).read();
-                handles = Some((value, (field!(e, AttributeEntry.size).read() / HANDLE) as u32));
+                out.handles = Some((value, (field!(e, AttributeEntry.size).read() / HANDLE) as u32));
             }
-            cp::ATTRIBUTE_PSEUDOCONSOLE => pseudo = Some(field!(e, AttributeEntry.value).read()),
+            cp::ATTRIBUTE_PSEUDOCONSOLE => out.pseudoconsole = Some(field!(e, AttributeEntry.value).read()),
+            cp::ATTRIBUTE_ELEVATED => out.elevated = true,
             _ => return Err(err::NOT_SUPPORTED),
         }
     }
-    Ok((handles, pseudo))
+    Ok(out)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -280,7 +287,7 @@ fn create(
     } else {
         GuestPtr::null()
     };
-    let (list, pseudoconsole) = attributes(attribute_list)?;
+    let Attributes { handles, pseudoconsole, elevated } = attributes(attribute_list)?;
     // The request (D701): built whole on this stack, every field not set
     // here zero.
     let mut req = CreateProcessRequest::default();
@@ -294,7 +301,10 @@ fn create(
     if base::inherit(thread_attributes) != 0 {
         fl |= cp::FLAG_INHERIT_THREAD_HANDLE;
     }
-    if let Some((handles, count)) = list {
+    if elevated {
+        fl |= cp::FLAG_ELEVATED;
+    }
+    if let Some((handles, count)) = handles {
         fl |= cp::FLAG_HANDLE_LIST;
         req.handle_list = handles;
         req.handle_count = count;
@@ -320,6 +330,9 @@ fn create(
     req.command_line = line.ptr();
     req.command_line_len = line.len as u32;
     req.startup_flags = si_flags;
+    if si_flags & cp::STARTF_USESHOWWINDOW != 0 {
+        req.show_window = u32::from(field!(si, StartupInfoW.show_window).read());
+    }
     req.environment = block.ptr();
     req.environment_len = block.len as u32;
     req.flags = fl;
@@ -704,6 +717,7 @@ fn attribute_size(attribute: u64) -> Option<u64> {
     match attribute {
         cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None, // handle list, job list
         cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => Some(HANDLE), // parent, pseudoconsole
+        cp::ATTRIBUTE_ELEVATED => Some(4),            // shell32's runas (D1120)
         0x3_0003 => Some(size_of::<nt_types::abi::GroupAffinity>() as u64),
         0x3_0006 => Some(16),           // UMS thread
         0x2_0004 | 0x2_0019 => Some(2), // preferred node, machine type

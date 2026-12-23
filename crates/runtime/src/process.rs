@@ -51,6 +51,8 @@ pub struct ProcessSpec {
     pub console: bool,
     /// The initial `ConsoleFlags` (D654 item 2).
     pub console_flags: u32,
+    /// `STARTUPINFO.wShowWindow`, with `STARTF_USESHOWWINDOW` (D1120).
+    pub show_window: Option<u16>,
     /// An application child's exact command line and environment block
     /// (D278), instead of `args` and `env`.
     pub command_line: Option<String>,
@@ -280,6 +282,7 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
         params.console_handle = nt_types::console::CONNECTION_MARKER;
     }
     params.console_flags = spec.console_flags;
+    params.show_window = spec.show_window;
     params.runtime_data = spec.runtime_data.clone();
     let params_len = lp::process_parameters_len(&params)?;
     let process_parameters = place(vm, "process parameters", None, params_len, Protect::ReadWrite, |base| {

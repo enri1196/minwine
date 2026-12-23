@@ -30,6 +30,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+use nt_types::SPtr;
 extern crate alloc;
 
 mod chain;
@@ -213,7 +215,7 @@ fn read_blob(blob: u64) -> Result<Bytes, u32> {
     if n != 0 && b.pb_data == 0 {
         return Err(status::E_INVALIDARG);
     }
-    copy_in(b.pb_data, n as usize).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
+    copy_in(nt_types::wide(b.pb_data), n as usize).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
 }
 
 // ------------------------------------------------------------ messages
@@ -382,7 +384,7 @@ pub(crate) fn dispose(s: Box<Store, ProcessHeap>) {
 
 /// The store (its handle) context `ctx` names.
 pub(crate) fn store_of(ctx: u64) -> u64 {
-    guest_common::field!(GuestPtr::<CertContext>::new(ctx), CertContext.h_cert_store).read()
+    nt_types::wide(guest_common::field!(GuestPtr::<CertContext>::new(ctx), CertContext.h_cert_store).read())
 }
 
 /// Drop a reference to context `ctx` (of the store its `hCertStore`
@@ -420,17 +422,23 @@ pub(crate) fn fail<T>(e: u32, v: T) -> T {
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CryptQueryObject(
     object_type: u32,
-    object: u64,
+    object: Ptr,
     content_flags: u32,
     format_flags: u32,
     flags: u32,
-    encoding: u64,
-    content_type: u64,
-    format_type: u64,
-    store: u64,
-    msg: u64,
-    _context: u64,
+    encoding: Ptr,
+    content_type: Ptr,
+    format_type: Ptr,
+    store: Ptr,
+    msg: Ptr,
+    _context: Ptr,
 ) -> i32 {
+    let object = nt_types::wide(object);
+    let encoding = nt_types::wide(encoding);
+    let content_type = nt_types::wide(content_type);
+    let format_type = nt_types::wide(format_type);
+    let store = nt_types::wide(store);
+    let msg = nt_types::wide(msg);
     if flags != 0 || object == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -504,10 +512,10 @@ pub extern "system" fn CryptQueryObject(
         }
     }
     if store != 0 {
-        ptr::write_u64(store, made_store);
+        ptr::write_ptr(store, made_store);
     }
     if msg != 0 {
-        ptr::write_u64(msg, made_msg);
+        ptr::write_ptr(msg, made_msg);
     }
     1
 }
@@ -537,7 +545,10 @@ fn give(out: u64, pcb: u64, size: usize, write: impl FnOnce(u64)) -> i32 {
 /// `CRYPT_E_STREAM_MSG_NOT_READY` (inferred, D1015: Learn says the function
 /// is called after the final update).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMsgGetParam(msg: u64, param: u32, index: u32, out: u64, pcb: u64) -> i32 {
+pub extern "system" fn CryptMsgGetParam(msg: Ptr, param: u32, index: u32, out: Ptr, pcb: Ptr) -> i32 {
+    let msg = nt_types::wide(msg);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
     let data = match msg_bytes(msg) {
         None => return fail(status::E_INVALIDARG, 0),
         Some(Err(e)) => return fail(e, 0),
@@ -602,7 +613,8 @@ impl core::fmt::Write for DottedBuf {
 
 /// `BOOL CryptMsgClose(HCRYPTMSG hCryptMsg)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMsgClose(msg: u64) -> i32 {
+pub extern "system" fn CryptMsgClose(msg: Ptr) -> i32 {
+    let msg = nt_types::wide(msg);
     if msg == 0 {
         return 1;
     }
@@ -620,7 +632,7 @@ fn subject_of(p: u64) -> Option<(Bytes, Bytes)> {
     let info = GuestPtr::<CertInfo>::new(p).read();
     let take = |b: CryptBlob| {
         let n = b.cb_data as usize;
-        if n > MAX_BLOB || (n != 0 && b.pb_data == 0) { None } else { copy_in(b.pb_data, n) }
+        if n > MAX_BLOB || (n != 0 && b.pb_data == 0) { None } else { copy_in(nt_types::wide(b.pb_data), n) }
     };
     let issuer = take(info.issuer)?;
     let mut serial = take(info.serial_number)?;
@@ -633,13 +645,16 @@ fn subject_of(p: u64) -> Option<(Bytes, Bytes)> {
 /// *pvFindPara, PCCERT_CONTEXT pPrevCertContext)` (D739 §3).
 #[unsafe(no_mangle)]
 pub extern "system" fn CertFindCertificateInStore(
-    store: u64,
+    store: Ptr,
     _encoding: u32,
     _find_flags: u32,
     find_type: u32,
-    para: u64,
-    prev: u64,
+    para: Ptr,
+    prev: Ptr,
 ) -> u64 {
+    let store = nt_types::wide(store);
+    let para = nt_types::wide(para);
+    let prev = nt_types::wide(prev);
     // A collection takes its siblings' new certificates first (D954).
     collection::sync(store);
     let start = if prev == 0 {
@@ -648,7 +663,7 @@ pub extern "system" fn CertFindCertificateInStore(
         let owner = guest_common::field!(GuestPtr::<CertContext>::new(prev), CertContext.h_cert_store).read();
         let at = STORES.with(store, |s| s.index_of(prev)).flatten();
         release(prev);
-        if owner != store {
+        if owner != nt_types::narrow(store) {
             return fail(status::E_INVALIDARG, 0);
         }
         match at {
@@ -693,7 +708,8 @@ pub extern "system" fn CertFindCertificateInStore(
 
 /// `BOOL CertFreeCertificateContext(PCCERT_CONTEXT pCertContext)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertFreeCertificateContext(ctx: u64) -> i32 {
+pub extern "system" fn CertFreeCertificateContext(ctx: Ptr) -> i32 {
+    let ctx = nt_types::wide(ctx);
     if ctx != 0 {
         release(ctx);
     }
@@ -702,7 +718,8 @@ pub extern "system" fn CertFreeCertificateContext(ctx: u64) -> i32 {
 
 /// `BOOL CertCloseStore(HCERTSTORE hCertStore, DWORD dwFlags)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertCloseStore(store: u64, flags: u32) -> i32 {
+pub extern "system" fn CertCloseStore(store: Ptr, flags: u32) -> i32 {
+    let store = nt_types::wide(store);
     if store == 0 {
         return 1;
     }
@@ -734,7 +751,7 @@ pub(crate) fn context_cert(ctx: u64) -> Option<Bytes> {
     if n > MAX_BLOB || c.pb_cert_encoded == 0 {
         return None;
     }
-    copy_in(c.pb_cert_encoded, n)
+    copy_in(nt_types::wide(c.pb_cert_encoded), n)
 }
 
 /// Units pushed by `f`, collected; `None` without memory.
@@ -769,10 +786,12 @@ fn give_w(u: &[u16], out: u64, cch: u32) -> u32 {
 /// `DWORD CertNameToStrW(DWORD dwCertEncodingType, PCERT_NAME_BLOB pName,
 /// DWORD dwStrType, LPWSTR psz, DWORD csz)` (D739 §3).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertNameToStrW(_encoding: u32, name: u64, str_type: u32, out: u64, cch: u32) -> u32 {
+pub extern "system" fn CertNameToStrW(_encoding: u32, name: Ptr, str_type: u32, out: Ptr, cch: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     let b = if name == 0 { CryptBlob::default() } else { GuestPtr::<CryptBlob>::new(name).read() };
     let n = b.cb_data as usize;
-    let data = if n == 0 || n > MAX_BLOB || b.pb_data == 0 { None } else { copy_in(b.pb_data, n) };
+    let data = if n == 0 || n > MAX_BLOB || b.pb_data == 0 { None } else { copy_in(nt_types::wide(b.pb_data), n) };
     let u = data.as_deref().and_then(|d| units(|mut o| name::name_to_str(d, str_type, &mut o)));
     give_w(u.as_deref().unwrap_or(&[]), out, cch)
 }
@@ -802,7 +821,10 @@ fn name_units(ctx: u64, ty: u32, flags: u32, para: u64) -> Option<Units> {
 /// dwFlags, void *pvTypePara, LPWSTR pszNameString, DWORD cchNameString)`
 /// (D739 §3).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertGetNameStringW(ctx: u64, ty: u32, flags: u32, para: u64, out: u64, cch: u32) -> u32 {
+pub extern "system" fn CertGetNameStringW(ctx: Ptr, ty: u32, flags: u32, para: Ptr, out: Ptr, cch: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let para = nt_types::wide(para);
+    let out = nt_types::wide(out);
     let u = name_units(ctx, ty, flags, para);
     give_w(u.as_deref().unwrap_or(&[]), out, cch)
 }
@@ -810,7 +832,10 @@ pub extern "system" fn CertGetNameStringW(ctx: u64, ty: u32, flags: u32, para: u
 /// `DWORD CertGetNameStringA(...)`: the W string in the ANSI code page
 /// (inferred), counted in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertGetNameStringA(ctx: u64, ty: u32, flags: u32, para: u64, out: u64, cch: u32) -> u32 {
+pub extern "system" fn CertGetNameStringA(ctx: Ptr, ty: u32, flags: u32, para: Ptr, out: Ptr, cch: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let para = nt_types::wide(para);
+    let out = nt_types::wide(out);
     let u = name_units(ctx, ty, flags, para).unwrap_or_else(|| Vec::new_in(ProcessHeap::new()));
     let need = if u.is_empty() {
         0
@@ -833,7 +858,10 @@ pub extern "system" fn CertGetNameStringA(ctx: u64, ty: u32, flags: u32, para: u
 /// `BOOL CertGetCertificateContextProperty(PCCERT_CONTEXT pCertContext, DWORD
 /// dwPropId, void *pvData, DWORD *pcbData)` (D739 §3).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertGetCertificateContextProperty(ctx: u64, id: u32, out: u64, pcb: u64) -> i32 {
+pub extern "system" fn CertGetCertificateContextProperty(ctx: Ptr, id: u32, out: Ptr, pcb: Ptr) -> i32 {
+    let ctx = nt_types::wide(ctx);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
     let Some(der) = context_cert(ctx) else { return fail(status::E_INVALIDARG, 0) };
     // A value set on the store's entry (D910) comes first.
     if let Some(v) = entry_prop(ctx, id) {
@@ -1074,7 +1102,9 @@ fn provider_of_name(p: u64) -> u64 {
 /// creating a store, and the services' and users' locations, are
 /// `ERROR_NOT_SUPPORTED` (`limit crypt32-stores`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertOpenStore(provider: u64, encoding: u32, _prov: u64, flags: u32, para: u64) -> u64 {
+pub extern "system" fn CertOpenStore(provider: SPtr, encoding: u32, _prov: Ptr, flags: u32, para: Ptr) -> u64 {
+    let provider = nt_types::wide_s(provider);
+    let para = nt_types::wide(para);
     let id = if provider >> 16 == 0 { provider } else { provider_of_name(provider) };
     if flags & CERT_STORE_DELETE_FLAG != 0 {
         return fail(status::ERROR_NOT_SUPPORTED, 0);
@@ -1125,17 +1155,21 @@ pub extern "system" fn CertOpenStore(provider: u64, encoding: u32, _prov: u64, f
 /// szSubsystemProtocol)`: the current user's system store of that name
 /// (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertOpenSystemStoreW(prov: u64, name: u64) -> u64 {
+pub extern "system" fn CertOpenSystemStoreW(prov: Ptr, name: Ptr) -> u64 {
+    let prov = nt_types::wide(prov);
+    let name = nt_types::wide(name);
     let flags = CERT_STORE_NO_CRYPT_RELEASE_FLAG | (CURRENT_USER << LOCATION_SHIFT);
-    CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, prov, flags, name)
+    CertOpenStore(nt_types::narrow(CERT_STORE_PROV_SYSTEM_W), 0, nt_types::narrow(prov), flags, nt_types::narrow(name))
 }
 
 /// `HCERTSTORE CertOpenSystemStoreA(HCRYPTPROV_LEGACY hProv, LPCSTR
 /// szSubsystemProtocol)`: the name in the ANSI code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertOpenSystemStoreA(prov: u64, name: u64) -> u64 {
+pub extern "system" fn CertOpenSystemStoreA(prov: Ptr, name: Ptr) -> u64 {
+    let prov = nt_types::wide(prov);
+    let name = nt_types::wide(name);
     let flags = CERT_STORE_NO_CRYPT_RELEASE_FLAG | (CURRENT_USER << LOCATION_SHIFT);
-    CertOpenStore(CERT_STORE_PROV_SYSTEM_A, 0, prov, flags, name)
+    CertOpenStore(nt_types::narrow(CERT_STORE_PROV_SYSTEM_A), 0, nt_types::narrow(prov), flags, nt_types::narrow(name))
 }
 
 /// `PCCERT_CONTEXT CertEnumCertificatesInStore(HCERTSTORE hCertStore,
@@ -1144,19 +1178,22 @@ pub extern "system" fn CertOpenSystemStoreA(prov: u64, name: u64) -> u64 {
 /// `CRYPT_E_NOT_FOUND`. A context of another store, or a store that is not
 /// one, is `E_INVALIDARG` (inferred, as `CertFindCertificateInStore`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertEnumCertificatesInStore(store: u64, prev: u64) -> u64 {
-    CertFindCertificateInStore(store, 0, 0, CERT_FIND_ANY, 0, prev)
+pub extern "system" fn CertEnumCertificatesInStore(store: Ptr, prev: Ptr) -> u64 {
+    let store = nt_types::wide(store);
+    let prev = nt_types::wide(prev);
+    CertFindCertificateInStore(nt_types::narrow(store), 0, 0, CERT_FIND_ANY, 0, nt_types::narrow(prev))
 }
 
 /// `PCCERT_CONTEXT CertDuplicateCertificateContext(PCCERT_CONTEXT
 /// pCertContext)` (Learn): the same context, one more reference to free.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertDuplicateCertificateContext(ctx: u64) -> u64 {
+pub extern "system" fn CertDuplicateCertificateContext(ctx: Ptr) -> u64 {
+    let ctx = nt_types::wide(ctx);
     if ctx == 0 {
         return 0;
     }
     let store = guest_common::field!(GuestPtr::<CertContext>::new(ctx), CertContext.h_cert_store).read();
-    STORES.with(store, |s| {
+    STORES.with(nt_types::wide(store), |s| {
         if let Some(i) = s.index_of(ctx) {
             s.refs[i] += 1;
         }
@@ -1176,7 +1213,10 @@ pub(crate) fn entry_prop(ctx: u64, id: u32) -> Option<Bytes> {
 /// `CRYPT_E_NOT_FOUND` as the last error when the certificate has neither
 /// (good for all uses), with 0 when no use is left.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertGetEnhancedKeyUsage(ctx: u64, flags: u32, out: u64, pcb: u64) -> i32 {
+pub extern "system" fn CertGetEnhancedKeyUsage(ctx: Ptr, flags: u32, out: Ptr, pcb: Ptr) -> i32 {
+    let ctx = nt_types::wide(ctx);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
     let Some(der) = context_cert(ctx) else { return fail(status::E_INVALIDARG, 0) };
     let Ok(cert) = Cert::parse(&der) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
     let prop = entry_prop(ctx, certs::roots::CERT_ENHKEY_USAGE_PROP_ID);
@@ -1202,7 +1242,9 @@ pub extern "system" fn CertGetEnhancedKeyUsage(ctx: u64, flags: u32, out: u64, p
 /// without the extension the buffer zeroed, FALSE and last error 0.
 /// `szOID_KEY_ATTRIBUTES` is not read (`limit crypt32-key-usage`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertGetIntendedKeyUsage(_encoding: u32, info: u64, out: u64, cb: u32) -> i32 {
+pub extern "system" fn CertGetIntendedKeyUsage(_encoding: u32, info: Ptr, out: Ptr, cb: u32) -> i32 {
+    let info = nt_types::wide(info);
+    let out = nt_types::wide(out);
     if info == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -1210,20 +1252,23 @@ pub extern "system" fn CertGetIntendedKeyUsage(_encoding: u32, info: u64, out: u
     let mut value = None;
     for i in 0..info.c_extension as u64 {
         let mut raw = [0u8; CertExtension::SIZE];
-        ptr::read_bytes_into(GuestPtr::new(info.rg_extension + i * CertExtension::SIZE as u64), &mut raw);
+        ptr::read_bytes_into(
+            GuestPtr::new(nt_types::wide(info.rg_extension + nt_types::narrow(i * CertExtension::SIZE as u64))),
+            &mut raw,
+        );
         let Some(x) = CertExtension::read_from(&raw) else { continue };
         if x.psz_obj_id == 0 {
             continue;
         }
-        let n = ptr::strlen(x.psz_obj_id).min(16);
+        let n = ptr::strlen(nt_types::wide(x.psz_obj_id)).min(16);
         let mut oid = [0u8; 16];
-        ptr::read_bytes_into(GuestPtr::new(x.psz_obj_id), &mut oid[..n]);
+        ptr::read_bytes_into(GuestPtr::new(nt_types::wide(x.psz_obj_id)), &mut oid[..n]);
         if &oid[..n] == certs::usage::KEY_USAGE_DOTTED {
             let len = x.value.cb_data as usize;
             if len > MAX_BLOB || (len != 0 && x.value.pb_data == 0) {
                 return fail(status::E_INVALIDARG, 0);
             }
-            value = copy_in(x.value.pb_data, len);
+            value = copy_in(nt_types::wide(x.value.pb_data), len);
             break;
         }
     }
@@ -1249,7 +1294,9 @@ pub extern "system" fn CertGetIntendedKeyUsage(_encoding: u32, info: u64, out: u
 /// left as it was (inferred: Learn names no error), and a NULL `pszObjId`
 /// or entry OID matches nothing (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertFindExtension(oid: u64, count: u32, rg: u64) -> u64 {
+pub extern "system" fn CertFindExtension(oid: Ptr, count: u32, rg: Ptr) -> u64 {
+    let oid = nt_types::wide(oid);
+    let rg = nt_types::wide(rg);
     const MAX_OID: usize = 128;
     if oid == 0 || rg == 0 {
         return 0;
@@ -1263,11 +1310,11 @@ pub extern "system" fn CertFindExtension(oid: u64, count: u32, rg: u64) -> u64 {
     for i in 0..u64::from(count) {
         let at = rg + i * CertExtension::SIZE as u64;
         let Some(x) = chain::read_struct::<CertExtension>(at) else { continue };
-        if x.psz_obj_id == 0 || ptr::strlen(x.psz_obj_id) != n {
+        if x.psz_obj_id == 0 || ptr::strlen(nt_types::wide(x.psz_obj_id)) != n {
             continue;
         }
         let mut got = [0u8; MAX_OID];
-        ptr::read_bytes_into(GuestPtr::new(x.psz_obj_id), &mut got[..n]);
+        ptr::read_bytes_into(GuestPtr::new(nt_types::wide(x.psz_obj_id)), &mut got[..n]);
         if got[..n] == want[..n] {
             return at;
         }

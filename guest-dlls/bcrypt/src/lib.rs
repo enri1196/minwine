@@ -42,6 +42,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
 extern crate alloc;
 
 mod asym;
@@ -240,7 +241,10 @@ fn handle(h: u64) -> Result<(State, u64), u32> {
 /// `Default`'s resolution puts another provider first, goes through the
 /// configuration ([`cng::config::open::open_algorithm`]).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptOpenAlgorithmProvider(out: u64, alg: u64, provider: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptOpenAlgorithmProvider(out: Ptr, alg: Ptr, provider: Ptr, flags: u32) -> u32 {
+    let out = nt_types::wide(out);
+    let alg = nt_types::wide(alg);
+    let provider = nt_types::wide(provider);
     if let Err(e) = cngopen::open_args(out == 0, alg == 0) {
         return e;
     }
@@ -283,7 +287,7 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
     // The tag last: the object is a handle only once it is whole.
     ptr::store_u32(alg_tag(p).addr(), tag::ALGORITHM);
     // The program's handle: BCryptCloseAlgorithmProvider takes it back.
-    ptr::write_u64(out, o.into_raw());
+    ptr::write_ptr(out, o.into_raw());
     SUCCESS
 }
 
@@ -293,7 +297,8 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
 /// close, or one racing it, sees a stale handle), then the object is zeroed
 /// and freed. `dwFlags` is ignored (D576 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptCloseAlgorithmProvider(h: Ptr, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
     if let Some(w) = router::of(h) {
         return router::close(&w, flags);
     }
@@ -319,13 +324,17 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, flags: u32) -> u32 {
 /// not to be empty, then check the flags and the output (D589 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGetProperty(
-    h: u64,
-    name: u64,
-    output: u64,
+    h: Ptr,
+    name: Ptr,
+    output: Ptr,
     cb_output: u32,
-    result: u64,
+    result: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let name = nt_types::wide(name);
+    let output = nt_types::wide(output);
+    let result = nt_types::wide(result);
     if let Some(w) = router::of(h) {
         return router::get_property(&w, name, output, cb_output, result, flags);
     }
@@ -372,7 +381,10 @@ fn write_answer(answer: &cng::prop::Answer, output: u64) -> Result<(), u32> {
 /// by algorithm. Hash objects answer [`hash::set_property`]'s rules and KDF
 /// keys [`kdf::set_property`]'s (Task 36).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptSetProperty(h: Ptr, name: Ptr, input: Ptr, cb_input: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let name = nt_types::wide(name);
+    let input = nt_types::wide(input);
     if let Some(w) = router::of(h) {
         return router::set_property(&w, name, input, cb_input, flags);
     }
@@ -437,7 +449,9 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
 /// (D574 items 3 and 4): one process-heap block, the identifiers then the
 /// names; BCryptFreeBuffer frees it.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: Ptr, list: Ptr, flags: u32) -> u32 {
+    let count = nt_types::wide(count);
+    let list = nt_types::wide(list);
     if let Err(e) = cngopen::enum_check(mask, flags, count == 0, list == 0) {
         return e;
     }
@@ -453,7 +467,7 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, fl
     };
     ptr::write_u32(count, n);
     // The program's: BCryptFreeBuffer frees it.
-    ptr::write_u64(list, p.into_raw());
+    ptr::write_ptr(list, p.into_raw());
     SUCCESS
 }
 
@@ -464,7 +478,10 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, fl
 /// Task 39 extends it (D639 item 5): the configuration's providers for the
 /// algorithm, in `Default`'s order.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flags: u32) -> u32 {
+pub extern "system" fn BCryptEnumProviders(alg: Ptr, count: Ptr, list: Ptr, flags: u32) -> u32 {
+    let alg = nt_types::wide(alg);
+    let count = nt_types::wide(count);
+    let list = nt_types::wide(list);
     if let Err(e) = cngopen::providers_check(alg == 0, flags, count == 0, list == 0) {
         return e;
     }
@@ -473,13 +490,13 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
     let class = cngopen::provider_algorithm(units(alg)).ok().map(|a| cng::tables::ALGS[a].class);
     let name = config::string(alg).unwrap_or_default();
     if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, &name, class) {
-        let size = 8 * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
+        let size = size_of::<Ptr>() * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
         let Some(block) = HeapBlock::new(size as u64) else { return NO_MEMORY };
         // The name pointers, then the names, each stored where it lies.
-        let pointers = GuestPtr::<u64>::new(block.addr());
+        let pointers = GuestPtr::<Ptr>::new(block.addr());
         let mut at = pointers.add(names.len()).cast::<u16>();
         for (i, n) in names.iter().enumerate() {
-            pointers.add(i).write(at.addr());
+            pointers.add(i).write(nt_types::narrow(at.addr()));
             for (j, &u) in n.iter().chain(&[0]).enumerate() {
                 at.add(j).write(u);
             }
@@ -487,14 +504,14 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
         }
         ptr::write_u32(count, names.len() as u32);
         // The program's: BCryptFreeBuffer frees it.
-        ptr::write_u64(list, block.into_raw());
+        ptr::write_ptr(list, block.into_raw());
         return SUCCESS;
     }
     match cngopen::provider_algorithm(units(alg)) {
         Ok(_) => {}
         Err(NOT_FOUND) => {
             ptr::write_u32(count, 0);
-            ptr::write_u64(list, 0);
+            ptr::write_ptr(list, 0);
             return NOT_FOUND;
         }
         Err(e) => return e,
@@ -508,14 +525,15 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
     };
     ptr::write_u32(count, n);
     // The program's: BCryptFreeBuffer frees it.
-    ptr::write_u64(list, p.into_raw());
+    ptr::write_ptr(list, p.into_raw());
     SUCCESS
 }
 
 /// `VOID BCryptFreeBuffer(PVOID pvBuffer)`: frees an enumeration block on
 /// the process heap; NULL does nothing (D574 item 7).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptFreeBuffer(p: u64) {
+pub extern "system" fn BCryptFreeBuffer(p: Ptr) {
+    let p = nt_types::wide(p);
     drop(HeapBlock::from_raw(p));
 }
 
@@ -558,7 +576,9 @@ fn device() -> Result<u64, u32> {
 /// handle; the bytes come from `\Device\CNG`. An unwritable buffer raises
 /// `STATUS_ACCESS_VIOLATION` as an exception, as Windows faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptGenRandom(h: u64, buffer: u64, len: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptGenRandom(h: Ptr, buffer: Ptr, len: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let buffer = nt_types::wide(buffer);
     if let Err(e) = random::check_flags(h == 0, flags) {
         return e;
     }
@@ -643,7 +663,8 @@ fn fips_policy() -> u8 {
 /// item 9): the prefix registry's `FipsAlgorithmPolicy\Enabled`, read at
 /// every call; a NULL pointer is `STATUS_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptGetFipsAlgorithmMode(enabled: u64) -> u32 {
+pub extern "system" fn BCryptGetFipsAlgorithmMode(enabled: Ptr) -> u32 {
+    let enabled = nt_types::wide(enabled);
     if enabled == 0 {
         return INVALID_PARAMETER;
     }

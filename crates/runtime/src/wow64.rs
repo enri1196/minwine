@@ -88,6 +88,7 @@ pub fn build32<H: Host>(
         params.console_handle = nt_types::console::CONNECTION_MARKER;
     }
     params.console_flags = spec.console_flags;
+    params.show_window = spec.show_window;
     params.runtime_data = spec.runtime_data.clone();
     let len = lp32::process_parameters_len(&params)?;
     let process_parameters = place(vm, "process parameters (32-bit)", None, len, Protect::ReadWrite, |base| {

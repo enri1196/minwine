@@ -188,14 +188,14 @@ pub use except::{
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
+#[allow(unused_imports)]
 pub(crate) use except::{
-    Address64, Context, DispatcherContext, ExceptionFrame, JumpBuffer, KnonvolatileContextPointers, M128A,
-    MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, StackFrame64, SymbolInfo,
-    TebActiveFrameContext, UnwindInfoHeader,
+    Context, DispatcherContext, ExceptionFrame, JumpBuffer, KnonvolatileContextPointers, M128A, MachineFrame,
+    RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, TebActiveFrameContext, UnwindInfoHeader,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub use except::{ExceptionRecord, TebActiveFrame, XmmSaveArea32, disposition};
+pub use except::{Address64, ExceptionRecord, StackFrame64, SymbolInfo, TebActiveFrame, XmmSaveArea32, disposition};
 #[cfg(target_pointer_width = "64")]
 pub use file::{
     DuplicateExtentsData, FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation,
@@ -262,24 +262,9 @@ pub use gdi::{
     Bitmap, BitmapInfo2, BitmapInfoHeader, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, LogBrush,
     LogFontA, LogFontW, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA, TextMetricW,
 };
-#[cfg(target_pointer_width = "64")]
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
-#[cfg(target_pointer_width = "64")]
 pub use imm::{CandidateForm, CompositionForm, InputContext};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use imm::{CandidateForm, InputContext};
-// Ported to i686 (D1109).
-#[cfg(target_pointer_width = "32")]
-pub use imm::CompositionForm;
-#[cfg(target_pointer_width = "64")]
 pub use inet::UrlComponents;
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use inet::UrlComponents;
 #[cfg(target_pointer_width = "64")]
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
@@ -445,13 +430,7 @@ pub use user::{
     NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size,
     TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
-#[cfg(target_pointer_width = "64")]
 pub use usp10::{
-    Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
-};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
 };
 #[cfg(target_pointer_width = "64")]
@@ -477,9 +456,9 @@ pub use win32::{
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
+#[allow(unused_imports)]
 pub(crate) use win32::{
     ExceptionPointers, GroupRelationship, MemAddressRequirements, MemExtendedParameter, ProcessorPowerInformation,
-    SecurityFunctionTable, VsFixedFileInfo,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
@@ -491,23 +470,15 @@ pub use win32::{
     LogicalProcessorNumaInformation, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W,
     ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped, PerformanceInformation,
     ProcessEntry32A, ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
-    ProcessorRelationship, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation,
-    SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
+    ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
+    SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
     SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
-    ThreadEntry32, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
-#[cfg(target_pointer_width = "64")]
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CertStrongSignPara,
     CmsgSignerInfo, CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob,
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
-};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use wincrypt::{
-    BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,
-    CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob, WinCertificate, WintrustData,
-    WintrustFileInfo,
 };
 #[cfg(target_pointer_width = "64")]
 pub use winsock::{

@@ -318,7 +318,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 52, no_padding, plain)]
+    #[layout(size = 52, x86 = 0x34, no_padding, plain)]
     /// `VS_FIXEDFILEINFO` (`verrsrc.h`): the root of a version resource,
     /// as `VerQueryValueW(block, "\\")` points at it. Today: msi `install.rs`
     /// `version_of` (the file version at 8 and 12).
@@ -326,19 +326,19 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct VsFixedFileInfo {
         /// `dwSignature`: `0xFEEF04BD`.
-        pub signature: u32 = 0,
-        pub struc_version: u32 = 4,
-        pub file_version_ms: u32 = 8,
-        pub file_version_ls: u32 = 12,
-        pub product_version_ms: u32 = 16,
-        pub product_version_ls: u32 = 20,
-        pub file_flags_mask: u32 = 24,
-        pub file_flags: u32 = 28,
-        pub file_os: u32 = 32,
-        pub file_type: u32 = 36,
-        pub file_subtype: u32 = 40,
-        pub file_date_ms: u32 = 44,
-        pub file_date_ls: u32 = 48,
+        pub signature: u32 = 0 | 0x0,
+        pub struc_version: u32 = 4 | 0x4,
+        pub file_version_ms: u32 = 8 | 0x8,
+        pub file_version_ls: u32 = 12 | 0xc,
+        pub product_version_ms: u32 = 16 | 0x10,
+        pub product_version_ls: u32 = 20 | 0x14,
+        pub file_flags_mask: u32 = 24 | 0x18,
+        pub file_flags: u32 = 28 | 0x1c,
+        pub file_os: u32 = 32 | 0x20,
+        pub file_type: u32 = 36 | 0x24,
+        pub file_subtype: u32 = 40 | 0x28,
+        pub file_date_ms: u32 = 44 | 0x2c,
+        pub file_date_ls: u32 = 48 | 0x30,
     }
 }
 
@@ -1617,7 +1617,7 @@ crate::abi_struct! {
 // ---------------------------------------------------------------- SSPI (D779)
 
 crate::abi_struct! {
-    #[layout(size = 256, no_padding, plain)]
+    #[layout(size = 256, x86 = 0x80, no_padding, plain)]
     /// `SecurityFunctionTableW` / `SecurityFunctionTableA` (Learn,
     /// `SECURITY_FUNCTION_TABLE_W`, `sspi.h`), version 5: `dwVersion` and
     /// the dispatch table's 31 pointers, the same layout for both
@@ -1626,43 +1626,43 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityFunctionTable {
-        pub version: u32 = 0,
-        pub version_pad: u32 = 4,
-        pub enumerate_security_packages: u64 = 8,
-        pub query_credentials_attributes: u64 = 16,
-        pub acquire_credentials_handle: u64 = 24,
-        pub free_credentials_handle: u64 = 32,
-        pub reserved2: u64 = 40,
-        pub initialize_security_context: u64 = 48,
-        pub accept_security_context: u64 = 56,
-        pub complete_auth_token: u64 = 64,
-        pub delete_security_context: u64 = 72,
-        pub apply_control_token: u64 = 80,
-        pub query_context_attributes: u64 = 88,
-        pub impersonate_security_context: u64 = 96,
-        pub revert_security_context: u64 = 104,
-        pub make_signature: u64 = 112,
-        pub verify_signature: u64 = 120,
-        pub free_context_buffer: u64 = 128,
-        pub query_security_package_info: u64 = 136,
-        pub reserved3: u64 = 144,
-        pub reserved4: u64 = 152,
-        pub export_security_context: u64 = 160,
-        pub import_security_context: u64 = 168,
-        pub add_credentials: u64 = 176,
-        pub reserved8: u64 = 184,
-        pub query_security_context_token: u64 = 192,
-        pub encrypt_message: u64 = 200,
-        pub decrypt_message: u64 = 208,
+        pub version: u32 = 0 | 0x0,
+        pub version_pad: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub enumerate_security_packages: crate::Ptr = 8 | 0x4,
+        pub query_credentials_attributes: crate::Ptr = 16 | 0x8,
+        pub acquire_credentials_handle: crate::Ptr = 24 | 0xc,
+        pub free_credentials_handle: crate::Ptr = 32 | 0x10,
+        pub reserved2: crate::Ptr = 40 | 0x14,
+        pub initialize_security_context: crate::Ptr = 48 | 0x18,
+        pub accept_security_context: crate::Ptr = 56 | 0x1c,
+        pub complete_auth_token: crate::Ptr = 64 | 0x20,
+        pub delete_security_context: crate::Ptr = 72 | 0x24,
+        pub apply_control_token: crate::Ptr = 80 | 0x28,
+        pub query_context_attributes: crate::Ptr = 88 | 0x2c,
+        pub impersonate_security_context: crate::Ptr = 96 | 0x30,
+        pub revert_security_context: crate::Ptr = 104 | 0x34,
+        pub make_signature: crate::Ptr = 112 | 0x38,
+        pub verify_signature: crate::Ptr = 120 | 0x3c,
+        pub free_context_buffer: crate::Ptr = 128 | 0x40,
+        pub query_security_package_info: crate::Ptr = 136 | 0x44,
+        pub reserved3: crate::Ptr = 144 | 0x48,
+        pub reserved4: crate::Ptr = 152 | 0x4c,
+        pub export_security_context: crate::Ptr = 160 | 0x50,
+        pub import_security_context: crate::Ptr = 168 | 0x54,
+        pub add_credentials: crate::Ptr = 176 | 0x58,
+        pub reserved8: crate::Ptr = 184 | 0x5c,
+        pub query_security_context_token: crate::Ptr = 192 | 0x60,
+        pub encrypt_message: crate::Ptr = 200 | 0x64,
+        pub decrypt_message: crate::Ptr = 208 | 0x68,
         /// Version 2 and later.
-        pub set_context_attributes: u64 = 216,
+        pub set_context_attributes: crate::Ptr = 216 | 0x6c,
         /// Version 3 and later.
-        pub set_credentials_attributes: u64 = 224,
+        pub set_credentials_attributes: crate::Ptr = 224 | 0x70,
         /// Version 4 and later.
-        pub change_account_password: u64 = 232,
+        pub change_account_password: crate::Ptr = 232 | 0x74,
         /// Version 5 and later.
-        pub query_context_attributes_ex: u64 = 240,
-        pub query_credentials_attributes_ex: u64 = 248,
+        pub query_context_attributes_ex: crate::Ptr = 240 | 0x78,
+        pub query_credentials_attributes_ex: crate::Ptr = 248 | 0x7c,
     }
 }
 

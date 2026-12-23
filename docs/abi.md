@@ -1008,6 +1008,7 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | mfplat.dll (M11, D1002) | `0x3FF8_4900_0000` |
 | mfreadwrite.dll (M11, D1002) | `0x3FF8_4A00_0000` |
 | shfolder.dll (M11, D1118) | `0x3FF8_4B00_0000` |
+| mpr.dll (M11, D1119) | `0x3FF8_4C00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -2019,7 +2020,7 @@ guests.
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
   version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 7,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 8,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2428,7 +2429,8 @@ guests.
   (0x1C); environment block pointer + units with its double NUL, flags `u32`
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
   inheritable, 8 a handle list present, 16 a pseudoconsole attribute
-  present, D655, 32 runtime data present, D674); current directory pointer + units,
+  present, D655, 32 runtime data present, D674, 64 the child runs elevated,
+  D1120); current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
   standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
   the creator's current ones; the runtime applies D328's table); outputs on success: process handle
@@ -2437,16 +2439,24 @@ guests.
   with flag 16; an `HPCON` the process does not hold is
   `STATUS_INVALID_PARAMETER`); the runtime data, read with flag 32 (D674
   item 7, D676 item 7): pointer `u64` (0x80), length in bytes `u32` (0x88,
-  1 to 65,535) and a reserved `u32` (0x8C) that is always 0. Kernelbase
+  1 to 65,535); `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW`, else
+  0 (`u32`, 0x8C, at most 0xFFFF, D1120; reserved before). Kernelbase
   sets flag 32 from `STARTUPINFO.cbReserved2` (offset 66) and `lpReserved2`
   (offset 72) when both are nonzero (Microsoft documents them as reserved,
   0 and NULL; one without the other passes nothing), for `CreateProcessW`
   and `CreateProcessA` alike. Bounds: 32,767 units for a path or the command line, 4 Mi units for
   the environment, 4,096 handles, 65,535 bytes of runtime data; an unknown
-  flag, an empty path, an environment without its double NUL, a reserved
-  word that is not 0, runtime data of 0 bytes or a bound passed is
+  flag, an empty path, an environment without its double NUL, a show
+  command past 0xFFFF, runtime data of 0 bytes or a bound passed is
   `STATUS_INVALID_PARAMETER`; a bad pointer `STATUS_ACCESS_VIOLATION`. The
   runtime launches the child (below) and returns the creation's status.
+- **Elevation and the show command (D1120).** `UpdateProcThreadAttribute`
+  accepts minwine's own attribute `0x2F0E1` (a 4-byte value that is not
+  read), which shell32's `runas` passes: request flag 64, then
+  `thread_flags` bit 2 of the bootstrap's process section, also set by an
+  elevated creator. That section is 32 bytes since version 8, the last
+  `u32` being `0x1_0000 | wShowWindow` or 0. The child's
+  `RTL_USER_PROCESS_PARAMETERS` gets `WindowFlags` 1 and `ShowWindowFlags`.
 - **The runtime data (D674 item 7).** The bytes cross in bootstrap section
   11 `RUNTIME_DATA` (optional, critical: a `u32` byte count, 1 to 65,535,
   then the bytes; metadata version 6). The child finds them in
@@ -7047,9 +7057,11 @@ the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 | PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
-**DLLs.** The 32-bit set (D1116, D1118: ntdll, kernelbase, kernel32,
+**DLLs.** The 32-bit set (D1116, D1118, D1119: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
-shfolder, comctl32, comdlg32, shcore, winspool) is built for
+shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
+wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
+mpr) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. A path under `System32` names `SysWOW64`'s file, for the loader
