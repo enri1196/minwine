@@ -5,6 +5,8 @@
 //! self-contained copy of the release build, so that rebuilding or
 //! cleaning the checkout never changes what a running game uses:
 //! - `bin/minwine` and `bin/minwine-child` (from `target/release/`);
+//! - `lib/`, the FFmpeg libraries both need (from `target/deps/`), each under
+//!   its SONAME (D1082);
 //! - `guest/system32` and `guest/licenses` (from `target/guest/`: the
 //!   guest DLLs, DXVK, vkd3d-proton and DXVK-NVAPI with their licences);
 //!   install takes the three components' DLLs only at their pinned hashes
@@ -33,7 +35,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::util::{self, Result};
-use crate::{dxvk, guest, m9, nvapi, vkd3d};
+use crate::{dxvk, ffmpeg, guest, m9, nvapi, vkd3d};
 
 /// The tool's folder name and its display name in Steam.
 pub const NAME: &str = "minwine";
@@ -81,25 +83,31 @@ pub(crate) struct Build {
     pub bin: PathBuf,
     /// The folder of `system32`, its marker and `licenses`.
     pub guest: PathBuf,
+    /// The FFmpeg libraries, each named by its SONAME, for `lib/`, where the
+    /// binaries' RUNPATH `$ORIGIN/../lib` finds them (D1008).
+    pub libs: Vec<PathBuf>,
 }
 
 impl Build {
-    pub fn checkout(root: &Path) -> Build {
-        Build { bin: root.join("target/release"), guest: root.join("target/guest") }
+    pub fn checkout(root: &Path) -> Result<Build> {
+        let libs = ffmpeg::built_libs(root).map_err(|e| format!("compat-tool: {e}"))?;
+        Ok(Build { bin: root.join("target/release"), guest: root.join("target/guest"), libs })
     }
 }
 
 /// The files `install` copies: (source, destination under the tool
 /// folder).
-fn sources(build: &Build) -> [(PathBuf, &'static str); 5] {
+fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
     let sys32 = build.guest.join("system32");
-    [
+    let fixed = [
         (build.bin.join("minwine"), "bin/minwine"),
         (build.bin.join("minwine-child"), "bin/minwine-child"),
         (guest::marker_path(&sys32), "guest/system32.profile"),
         (sys32, "guest/system32"),
         (build.guest.join("licenses"), "guest/licenses"),
-    ]
+    ];
+    let libs = build.libs.iter().filter_map(|p| Some((p.clone(), Path::new("lib").join(p.file_name()?))));
+    fixed.into_iter().map(|(src, rel)| (src, PathBuf::from(rel))).chain(libs).collect()
 }
 
 /// AMD's FSR 4 provider, which minwine never ships (D1022): under AMD's
@@ -184,7 +192,7 @@ pub(crate) fn commit(root: &Path) -> String {
 /// Whether the installed copy's files are the checkout's build's, byte for
 /// byte.
 fn same_build(root: &Path, dest: &Path) -> bool {
-    sources(&Build::checkout(root)).iter().all(|(src, rel)| same_tree(src, &dest.join(rel)))
+    Build::checkout(root).is_ok_and(|b| sources(&b).iter().all(|(src, rel)| same_tree(src, &dest.join(rel))))
 }
 
 fn same_tree(a: &Path, b: &Path) -> bool {
@@ -213,7 +221,7 @@ pub fn install(root: &Path, tools: &Path) -> Result<PathBuf> {
 fn install_with(root: &Path, tools: &Path, staged: &[Staged]) -> Result<PathBuf> {
     // D821: only a release guest DLL set whose files match its marker.
     guest::require_release(&root.join(guest::SYSTEM32), "compat-tool install")?;
-    let build = Build::checkout(root);
+    let build = Build::checkout(root)?;
     for (src, _) in sources(&build) {
         if !src.exists() {
             return Err(format!(
@@ -412,6 +420,20 @@ fn status(root: &Path, tools: &Path) -> String {
 mod tests {
     use super::*;
 
+    /// Stand-ins for the five FFmpeg libraries, as `ffmpeg-build` leaves them:
+    /// the versioned file, the SONAME link and the link names.
+    fn write_libs(root: &Path) {
+        let dir = root.join(ffmpeg::FFMPEG_PREFIX).join("lib");
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ffmpeg::FFMPEG_LIBS {
+            let file = format!("lib{n}_minwine.so.63.1.100");
+            std::fs::write(dir.join(&file), n).unwrap();
+            std::os::unix::fs::symlink(&file, dir.join(format!("lib{n}_minwine.so.63"))).unwrap();
+            std::os::unix::fs::symlink(&file, dir.join(format!("lib{n}_minwine.so"))).unwrap();
+            std::fs::write(dir.join(format!("lib{n}.so")), "INPUT()").unwrap();
+        }
+    }
+
     /// D1022: staging refuses AMD's FSR 4 provider, in any case, wherever
     /// it is in the copied tree.
     #[test]
@@ -443,6 +465,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, body).unwrap();
         }
+        write_libs(&root);
         let sys32 = root.join(guest::SYSTEM32);
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["d3d11.dll".into()]).unwrap();
         let tools = base.join("Steam/compatibilitytools.d");
@@ -463,6 +486,24 @@ mod tests {
         // D980: the internal name holds "proton", so Steam resolves the
         // Windows Steam Cloud roots for the tool.
         assert!(vdf.contains("    \"minwine-proton-paths\"\n"), "{vdf}");
+        // D1082: the FFmpeg libraries, as files under their SONAMEs alone.
+        let mut libs: Vec<_> = std::fs::read_dir(dest.join("lib")).unwrap().flatten().collect();
+        libs.sort_by_key(|e| e.file_name());
+        let names: Vec<_> = libs.iter().map(|e| e.file_name().into_string().unwrap()).collect();
+        assert_eq!(
+            names,
+            ["avcodec", "avformat", "avutil", "swresample", "swscale"].map(|n| format!("lib{n}_minwine.so.63"))
+        );
+        assert!(libs.iter().all(|e| e.file_type().unwrap().is_file()));
+        assert_eq!(std::fs::read_to_string(dest.join("lib/libavutil_minwine.so.63")).unwrap(), "avutil");
+        std::fs::remove_file(dest.join("lib/libavutil_minwine.so.63")).unwrap();
+        assert!(!same_build(&root, &dest), "a tool without a library is not the build");
+        // Without a built library nothing is installed over the tool.
+        let built = root.join(ffmpeg::FFMPEG_PREFIX).join("lib/libavutil_minwine.so.63");
+        std::fs::rename(&built, base.join("kept")).unwrap();
+        let e = install_with(&root, &tools, &[]).unwrap_err();
+        assert!(e.contains("libavutil_minwine.so.N; run `cargo xtask ffmpeg-build` first") && dest.is_dir(), "{e}");
+        std::fs::rename(base.join("kept"), &built).unwrap();
         // A reinstall replaces it; a rebuild does not change the copy.
         std::fs::write(root.join("target/release/minwine"), "m2").unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
@@ -491,6 +532,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         }
+        write_libs(&root);
         let sys32 = root.join(guest::SYSTEM32);
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
@@ -566,6 +608,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         }
+        write_libs(&root);
         let sys32 = root.join(guest::SYSTEM32);
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();

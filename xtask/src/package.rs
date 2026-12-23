@@ -54,11 +54,7 @@ const PACKAGE_RUNPATH: &str = "$ORIGIN/../lib";
 /// Whether `soname` is one of the FFmpeg libraries the package ships in
 /// `lib/` (`libavcodec_minwine.so.63`, D1004).
 fn shipped_lib(soname: &str) -> bool {
-    ffmpeg::FFMPEG_LIBS.iter().any(|n| {
-        soname
-            .strip_prefix(&format!("lib{n}{}.so.", ffmpeg::FFMPEG_SUFFIX))
-            .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
-    })
+    ffmpeg::is_shipped(soname)
 }
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
@@ -214,15 +210,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let stage_root = work.join("stage");
     let _ = std::fs::remove_dir_all(&stage_root);
     let dest = stage_root.join(compattool::NAME);
-    let build = compattool::Build { bin: bin.clone(), guest: guest_dir.clone() };
+    let build = compattool::Build {
+        bin: bin.clone(),
+        guest: guest_dir.clone(),
+        libs: libs.iter().map(|(p, _)| p.clone()).collect(),
+    };
     compattool::stage(&build, &dest, &compattool::commit(root))?;
     std::fs::rename(dest.join("bin/minwine"), dest.join("bin/minwine-bin")).map_err(|e| format!("bin/minwine: {e}"))?;
     write_exec(&dest.join("bin/minwine"), &launcher(floor))?;
-    for (from, soname) in &libs {
-        let to = dest.join("lib").join(soname);
-        std::fs::create_dir_all(dest.join("lib")).map_err(|e| format!("lib: {e}"))?;
-        std::fs::copy(from, &to).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
-    }
 
     let date = util::output(Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]))?.trim().to_string();
     let gaps = write_licences(root, &dest, &sysroot)?;

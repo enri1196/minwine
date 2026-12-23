@@ -104,7 +104,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   settings (D822). The target program's comparison is still to do.
   minwine is now a Steam compatibility tool: `cargo xtask compat-tool
   install` copies the release build into
-  `compatibilitytools.d/minwine` (D812). `minwine steam-compat` maps
+  `compatibilitytools.d/minwine` (D812), with the FFmpeg libraries it
+  needs in `lib/` (D1082). `minwine steam-compat` maps
   Steam's verbs onto `minwine run --steam`, with the prefix in
   `compatdata/<appid>/minwine` beside Proton's untouched `pfx/` and
   Steam's install-script step skipped (D813). Under Steam's launch the

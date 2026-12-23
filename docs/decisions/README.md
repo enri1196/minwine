@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1063 entries: 1050 active, 13 superseded.
+1064 entries: 1051 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -824,7 +824,7 @@ is in `claude.md`, section "Decisions".
 | D809 | M11: God of War (2018) to gameplay: the focus stays when the seat's last keyboard goes (amends D367, D806) | active | M11 | — | — | [D809-m11-god-of-war-to-gameplay-the-focus-stays-when-the-seat-s-last-keyboard-goes-amends-d367-d806.md](D809-m11-god-of-war-to-gameplay-the-focus-stays-when-the-seat-s-last-keyboard-goes-amends-d367-d806.md) |
 | D810 | xtask keys clicks and moves a virtual pointer (amends D785) | active | M11 | — | — | [D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md](D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md) |
 | D811 | M10's target-set games: God of War (2018) for D3D11 and The Witcher 3 for D3D12 (amends D99) | active | M10 | D819 | — | [D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md](D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md) |
-| D812 | Steam compatibility tool: the tool folder and `cargo xtask compat-tool` (amends D804) | active | M11 | D821, D823, D980 | — | [D812-steam-compatibility-tool-the-tool-folder-and-cargo-xtask-compat-tool-amends-d804.md](D812-steam-compatibility-tool-the-tool-folder-and-cargo-xtask-compat-tool-amends-d804.md) |
+| D812 | Steam compatibility tool: the tool folder and `cargo xtask compat-tool` (amends D804) | active | M11 | D821, D823, D980, D1082 | — | [D812-steam-compatibility-tool-the-tool-folder-and-cargo-xtask-compat-tool-amends-d804.md](D812-steam-compatibility-tool-the-tool-folder-and-cargo-xtask-compat-tool-amends-d804.md) |
 | D813 | The compatibility tool's entry point: Steam's verbs onto `minwine run --steam`, and a prefix beside Proton's | active | M11 | D816, D866, D874, D1081 | — | [D813-the-compatibility-tool-s-entry-point-steam-s-verbs-onto-minwine-run-steam-and-a-prefix-beside-proton-s.md](D813-the-compatibility-tool-s-entry-point-steam-s-verbs-onto-minwine-run-steam-and-a-prefix-beside-proton-s.md) |
 | D814 | Shader caches and the Fossilize layer under Steam's launch (amends D804) | active | M11 | D948 | — | [D814-shader-caches-and-the-fossilize-layer-under-steam-s-launch-amends-d804.md](D814-shader-caches-and-the-fossilize-layer-under-steam-s-launch-amends-d804.md) |
 | D815 | Game audio: God of War (2018) through WASAPI, and `cargo xtask private-sink` for test runs nobody hears | active | M11 | — | — | [D815-game-audio-god-of-war-2018-through-wasapi-and-cargo-xtask-private-sink-for-silent-test-runs.md](D815-game-audio-god-of-war-2018-through-wasapi-and-cargo-xtask-private-sink-for-silent-test-runs.md) |
@@ -1015,7 +1015,7 @@ is in `claude.md`, section "Decisions".
 | D1005 | The media host extension and mfreadwrite's source reader (amends D945, D1002) | active | M11 | — | — | [D1005-the-media-host-extension-and-mfreadwrite-s-source-reader.md](D1005-the-media-host-extension-and-mfreadwrite-s-source-reader.md) |
 | D1006 | mfplat's rules from native runs; DXGI surface buffers and IMFAudioMediaType (amends D1002) | active | M11 | — | — | [D1006-mfplat-s-rules-from-native-runs-dxgi-surface-buffers-and-imfaudiomediatype.md](D1006-mfplat-s-rules-from-native-runs-dxgi-surface-buffers-and-imfaudiomediatype.md) |
 | D1007 | ffmpeg-next 9.1.0 and ffmpeg-sys-next 9.1.1 as the FFmpeg bindings (amends D945) | active | M11 | — | — | [D1007-ffmpeg-next-9-1-0-and-ffmpeg-sys-next-9-1-1-as-the-bindings.md](D1007-ffmpeg-next-9-1-0-and-ffmpeg-sys-next-9-1-1-as-the-bindings.md) |
-| D1008 | FFmpeg ships in the package's `lib/`, built without host paths (amends D1004, D823) | active | M11 | — | — | [D1008-ffmpeg-ships-in-the-package-s-lib-built-without-host-paths.md](D1008-ffmpeg-ships-in-the-package-s-lib-built-without-host-paths.md) |
+| D1008 | FFmpeg ships in the package's `lib/`, built without host paths (amends D1004, D823) | active | M11 | D1082 | — | [D1008-ffmpeg-ships-in-the-package-s-lib-built-without-host-paths.md](D1008-ffmpeg-ships-in-the-package-s-lib-built-without-host-paths.md) |
 | D1009 | PeekMessage skips work whose result cannot have changed (amends D426) | active | M11 | — | — | [D1009-peekmessage-skips-work-whose-result-cannot-have-changed.md](D1009-peekmessage-skips-work-whose-result-cannot-have-changed.md) |
 | D1010 | ntdll's debugger entry points and the PS PC SDK packer's other named exports | active | M11 | D1029 | — | [D1010-ntdll-debugger-entry-points-and-the-packer-s-other-named-exports.md](D1010-ntdll-debugger-entry-points-and-the-packer-s-other-named-exports.md) |
 | D1011 | A raw syscall goes to the gate, not through the export's bytes | active | M11 | — | — | [D1011-a-raw-syscall-goes-to-the-gate-not-through-the-export-s-bytes.md](D1011-a-raw-syscall-goes-to-the-gate-not-through-the-export-s-bytes.md) |
@@ -1088,5 +1088,6 @@ is in `claude.md`, section "Decisions".
 | D1079 | The heap releases nothing once process exit has begun (amends D48, D393) | active | M11 | — | — | [D1079-the-heap-releases-nothing-once-process-exit-has-begun.md](D1079-the-heap-releases-nothing-once-process-exit-has-begun.md) |
 | D1080 | DXVK-NVAPI replaces minwine's own nvapi64.dll | active | M11 | — | — | [D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md](D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md) |
 | D1081 | A Steam launch passes its DXVK_* and VKD3D_* variables to the game (amends D813, D866) | active | M11 | — | — | [D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md](D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md) |
+| D1082 | `compat-tool install` copies the FFmpeg libraries (amends D812, D1008) | active | M11 | — | — | [D1082-compat-tool-install-copies-the-ffmpeg-libraries.md](D1082-compat-tool-install-copies-the-ffmpeg-libraries.md) |
 
 <!-- index:end -->

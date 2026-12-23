@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1082
 - **Superseded by:** —
 
 **Decision.** `cargo xtask package` copies the five FFmpeg libraries

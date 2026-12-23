@@ -47,6 +47,41 @@ pub const FFMPEG_LIBS: [&str; 5] = ["avutil", "avcodec", "avformat", "swscale", 
 /// host FFmpeg loaded into the same process never resolves to ours (D1004).
 pub const FFMPEG_SUFFIX: &str = "_minwine";
 
+/// Whether `soname` is one of the libraries minwine ships in `lib/`, by its
+/// SONAME (`libavcodec_minwine.so.63`, D1004).
+pub fn is_shipped(soname: &str) -> bool {
+    FFMPEG_LIBS.iter().any(|n| {
+        soname
+            .strip_prefix(&format!("lib{n}{FFMPEG_SUFFIX}.so."))
+            .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
+/// The built libraries under their SONAMEs, the names a binary's NEEDED asks
+/// for: exactly one for each of [`FFMPEG_LIBS`].
+pub fn built_libs(root: &Path) -> Result<Vec<PathBuf>> {
+    let dir = root.join(FFMPEG_PREFIX).join("lib");
+    let mut libs: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(is_shipped))
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    libs.sort();
+    for n in FFMPEG_LIBS {
+        let prefix = format!("lib{n}{FFMPEG_SUFFIX}.so.");
+        let found = libs.iter().filter(|p| p.file_name().is_some_and(|f| f.to_string_lossy().starts_with(&prefix)));
+        match found.count() {
+            1 => {}
+            0 => return Err(format!("{}: no {prefix}N; run `cargo xtask ffmpeg-build` first", dir.display())),
+            n => return Err(format!("{}: {n} versions of {prefix}N, not one", dir.display())),
+        }
+    }
+    Ok(libs)
+}
+
 /// The prefix configure sees (D1008); the libraries embed it, so it names no
 /// host folder.
 const NEUTRAL_PREFIX: &str = "/opt/minwine-ffmpeg";
