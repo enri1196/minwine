@@ -17398,7 +17398,6 @@ ntdsapi.dll	DsaopBindWithSpn	later	later	missing	POST	post-M9	tier-default-post-
 ntdsapi.dll	DsaopExecuteScript	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdsapi.dll	DsaopPrepareScript	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdsapi.dll	DsaopUnBind	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-nvapi64.dll	nvapi_QueryInterface	later	M11	partial	POST	post-M9	gpu-driver-m11-post-m9	gpu-driver-m11
 ole32.dll	BindMoniker	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	CLIPFORMAT_UserFree	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest
 ole32.dll	CLIPFORMAT_UserFree64	later	later	missing	POST	post-M9	com-unowned-post-m9	com-rest

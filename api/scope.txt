@@ -105,10 +105,9 @@ tier bcryptprimitives.dll          later
 tier vulkan-1.dll                  later
 # D787: steamclient64.dll, the Steam client bridge's guest half (M11).
 tier steamclient64.dll             later
-# D848: atiadlxx.dll and nvapi64.dll, the GPU vendors' driver libraries (M11,
-# a target program Part I's AMD GPU Services and NVAPI clients).
+# D848: atiadlxx.dll, AMD's driver library (M11, a target program Part I's AMD
+# GPU Services). NVIDIA's nvapi64.dll is DXVK-NVAPI's (D1080), not tracked here.
 tier atiadlxx.dll                  later
-tier nvapi64.dll                   later
 # D857: amdxc64.dll, AMD's D3D12 user-mode driver, for its extension entry
 # point (M11, AMD GPU Services 6.1's DX12 device creation).
 tier amdxc64.dll                   later
@@ -159,11 +158,9 @@ noref vulkan-1.dll
 # exports from the export table of Valve's own steamclient64.dll
 # (api/steam/interfaces.txt).
 noref steamclient64.dll
-# Nor have atiadlxx and nvapi64 (D848): not Windows DLLs but AMD's and
-# NVIDIA's, installed with their drivers. atiadlxx's 33 exports are the
-# names a third-party DLL 6.1 looks up; nvapi64's one is nvapi.h's.
+# Nor has atiadlxx (D848): not a Windows DLL but AMD's, installed with its
+# driver. Its 33 exports are the names a third-party DLL 6.1 looks up.
 noref atiadlxx.dll
-noref nvapi64.dll
 # Nor has amdxc64 (D857): AMD's D3D12 user-mode driver; its one export is
 # AmdExtD3D.h's.
 noref amdxc64.dll
@@ -924,7 +921,7 @@ plan steamclient64.dll * M11
 
 # ------------------------------------------------------- M11 GPU drivers
 # D848: the GPU vendors' driver libraries, M11's (a target program Part I).
-plan atiadlxx.dll|nvapi64.dll|amdxc64.dll * M11
+plan atiadlxx.dll|amdxc64.dll * M11
 # D852: xinput1_3, xinput1_2 and xinput1_1 over xinput1_4, at the
 # redistributable's names and ordinals; x3daudio1_7 and xapofx1_5 are
 # absent DLLs (D735), none of their functions scheduled.

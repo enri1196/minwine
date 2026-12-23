@@ -21,6 +21,7 @@ mod keyboard;
 mod loopback;
 mod m9;
 mod m9check;
+mod nvapi;
 mod oracle;
 mod package;
 mod physical;
@@ -106,11 +107,13 @@ Checks
                                               the cng group (D976)
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
-  fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK and vkd3d-proton archives (docs/dependencies.md)
+  fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK, vkd3d-proton and DXVK-NVAPI archives (docs/dependencies.md)
   dxvk-stage                                  DXVK 3.2.1's x64 DLLs, hash-checked, into target/guest/system32 (D762),
                                               its licence into target/guest/licenses/dxvk (D823)
   vkd3d-stage                                 vkd3d-proton 3.2's x64 DLLs, hash-checked, into target/guest/system32, its licence
                                               into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
+  nvapi-stage                                 DXVK-NVAPI 0.9.3's nvapi64.dll, hash-checked, into target/guest/system32, its
+                                              licence into target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
   faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
   nasm-build                                  build and install the pinned NASM 3.02 into target/deps/nasm-3.02-install
@@ -433,6 +436,7 @@ fn main() -> ExitCode {
         "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
         "dxvk-stage" => no_more(&args).and_then(|()| dxvk::stage(&root)),
         "vkd3d-stage" => no_more(&args).and_then(|()| vkd3d::stage(&root)),
+        "nvapi-stage" => no_more(&args).and_then(|()| nvapi::stage(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
         "vk-gen" => vkgen::run(&root, &args),
         "steam-gen" => steamgen::run(&root, &args),

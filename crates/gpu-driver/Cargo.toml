@@ -1,6 +1,6 @@
 [package]
 name = "gpu-driver"
-description = "The display driver identity (M11, D845-D848): the display class key's values for a host card, the AMD release minwine answers as, the NVIDIA version mapping and gdi32's D3DKMT answers (D849). no_std; the guest atiadlxx.dll and nvapi64.dll use its parsers."
+description = "The display driver identity (M11, D845-D848): the display class key's values for a host card, the AMD release minwine answers as, the NVIDIA version mapping and gdi32's D3DKMT answers (D849). no_std; the guest atiadlxx.dll and gdi32.dll use its parsers."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

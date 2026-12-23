@@ -9,8 +9,10 @@
 // atiadlxy.dll; GetProcAddress of the 34 names AGS looks up;
 // ADL2_Main_Control_Create with a malloc callback; the adapters, their
 // UDID's VEN_/DEV_/REV_, the primary display, the versions and memory) and
-// nvapi64.dll as an NVAPI client does (nvapi_QueryInterface by interface
-// id). Each answer is compared with the class key it comes from. D849
+// compares each answer with the class key it comes from. nvapi64.dll is
+// DXVK-NVAPI's (D1080): it loads as an NVAPI client loads it and has
+// nvapi_QueryInterface, which knows NvAPI_Initialize; what it says of GPUs
+// comes from the host's Vulkan driver, not from the invented cards. D849
 // adds gdi32's D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and
 // D3DKMTQueryAdapterInfo (each answer against its class key, and the bad
 // arguments), and CallNtPowerInformation's processor clock records.
@@ -32,7 +34,7 @@
 // native AMD or NVIDIA run exists (GitHub's Windows runners have no GPU).
 // The expected values are the ADL SDK's and NVAPI's headers' (structures,
 // return codes, interface ids), D846's chosen Adrenalin release, and D847's
-// version mapping. Prints "FAIL <what>" for each difference and exits with
+// form of the NVIDIA driver version. Prints "FAIL <what>" for each difference and exits with
 // the failure count. Prints no address or host path.
 
 #include "k32.h"
@@ -421,10 +423,7 @@ static void adl(void) {
 // ------------------------------------------------------------ NVAPI
 
 typedef void *(*QueryInterface)(unsigned);
-typedef int (*Nv0)(void);
-typedef int (*Nv1)(void *);
-typedef int (*Nv2)(void *, void *);
-typedef int (*Nv5)(void *, void *, void *, void *, void *);
+typedef int (*Initialize)(void);
 
 static void nvapi(void) {
     HMODULE m = LoadLibraryA("nvapi64.dll");
@@ -441,64 +440,16 @@ static void nvapi(void) {
     if (!q)
         return;
     check("unknown-id-null", q(0x12345678) == 0);
-    fail_if(q(0x12345678) != 0 || q(0xd8265d24) != 0, "an unknown id is NULL");
-    Nv0 init = (Nv0)q(0x0150e828), unload = (Nv0)q(0xd22bdd7e);
-    Nv2 branch_fn = (Nv2)q(0x2926aaad), physical = (Nv2)q(0xe5ac921f), logical = (Nv2)q(0x48b3ea59);
-    Nv2 full_name = (Nv2)q(0xceee8e9f), fb = (Nv2)q(0x46fbeb03);
-    Nv5 pci = (Nv5)q(0x2ddfb66e);
-    Nv1 iface = (Nv1)q(0x01053fa5);
-    fail_if(!init || !unload || !branch_fn || !physical || !logical || !full_name || !fb || !pci || !iface, "a listed id");
-    if (!init || !unload || !branch_fn || !physical || !logical || !full_name || !fb || !pci || !iface)
+    fail_if(q(0x12345678) != 0, "an unknown id is NULL");
+    // NvAPI_Initialize. With no card that DXVK reports as NVIDIA's (every
+    // host but one with such a card) it is NVAPI_NVIDIA_DEVICE_NOT_FOUND.
+    Initialize init = (Initialize)q(0x0150e828);
+    fail_if(!init, "NvAPI_Initialize");
+    if (!init)
         return;
-    unsigned version = 0;
-    char text[64];
-    num("version-before-init", branch_fn(&version, text));
-    fail_if(branch_fn(&version, text) != -4, "NVAPI_API_NOT_INITIALIZED");
     int r = init();
-    num("initialize", r);
-    fail_if(r != 0, "initialize");
-    fail_if(branch_fn(0, text) != -5, "NVAPI_INVALID_ARGUMENT");
-    r = branch_fn(&version, text);
-    num("driver-version", version);
-    line("branch", text);
-    fail_if(r != 0, "driver version");
-    iface(text);
-    line("interface-version", text);
-    void *handles[64];
-    unsigned count = 0;
-    r = physical(handles, &count);
-    num("physical-gpus", count);
-    fail_if(r != 0 || (int)count != nvidia_keys, "physical GPUs are the NVIDIA class keys");
-    unsigned lcount = 0;
-    void *lhandles[64];
-    fail_if(logical(lhandles, &lcount) != 0 || lcount != count, "logical GPUs");
-    for (unsigned i = 0; r == 0 && i < count; i++) {
-        full_name(handles[i], text);
-        unsigned id = 0, sub = 0, rev = 0, ext = 0, kb = 0;
-        int rp = pci(handles[i], &id, &sub, &rev, &ext);
-        int rf = fb(handles[i], &kb);
-        out("gpu ");
-        dec(i);
-        out(" name \"");
-        out(text);
-        out("\" device-id ");
-        hex(id);
-        out(" subsystem ");
-        hex(sub);
-        out(" revision ");
-        hex(rev);
-        out(" ext ");
-        hex(ext);
-        out(" frame-buffer ");
-        dec(rf);
-        out(" KB ");
-        dec(kb);
-        out("\n");
-        fail_if(rp != 0 || (id & 0xFFFF) != 0x10DE || ext != id >> 16, "PCI identifiers");
-    }
-    fail_if(full_name(lhandles[0], text) != -101 || full_name((void *)8, text) != -101, "NVAPI_EXPECTED_PHYSICAL_GPU_HANDLE");
-    num("unload", unload());
-    fail_if(unload() != -4, "a second unload");
+    check("initialize-known-status", r == 0 || r == -6);
+    fail_if(r != 0 && r != -6, "NvAPI_Initialize: NVAPI_OK or NVAPI_NVIDIA_DEVICE_NOT_FOUND");
 }
 
 // ------------------------------------------------------------ D3DKMT (D849)

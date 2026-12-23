@@ -1,9 +1,12 @@
 # M11, D845 to D850, self-checking (tests/guest-progs/m11_gpu_driver.c,
 # `injected`): with MINWINE_TEST_GPUS naming gpus.txt, the display class
-# keys (in memory, read-only, numbered in adapter LUID order), and
-# atiadlxx.dll and nvapi64.dll loaded as AMD GPU Services 6.1 and an NVAPI
-# client load them, every answer checked against its class key, D846's
-# chosen Adrenalin 26.11.2 and D847's mapping of NVIDIA 565.77. Wine has
+# keys (in memory, read-only, numbered in adapter LUID order), with D847's
+# form of NVIDIA 565.77, and atiadlxx.dll loaded as AMD GPU Services 6.1
+# loads it, every answer checked against its class key and D846's chosen
+# Adrenalin 26.11.2. nvapi64.dll is DXVK-NVAPI's (D1080), which asks the
+# host's Vulkan driver: it loads, has nvapi_QueryInterface, and
+# NvAPI_Initialize answers a status it documents. Needs `cargo xtask
+# dxvk-stage`, `vkd3d-stage` and `nvapi-stage`. Wine has
 # neither identity, so there is no golden (D49): the expected values are the
 # ADL SDK's and NVAPI's headers' and the decisions'. D849 adds gdi32's
 # D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo (each

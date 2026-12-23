@@ -1,4 +1,4 @@
-//! atiadlxx.dll's and nvapi64.dll's shared code (D845): the display
+//! atiadlxx.dll's and gdi32's D3DKMT shared code (D845, D849): the display
 //! adapters as their class keys describe them,
 //! `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\NNNN`,
 //! which the NT layer serves from the host's cards. The keys are read in

@@ -1262,9 +1262,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its Windows forms for NVIDIA (D847), overridable under
   `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_xxxx`. `atiadlxx.dll` gives
   AMD GPU Services 6.1 its adapters, memory and versions (ASIC, Overdrive
-  and display functions answer `ADL_ERR_NOT_SUPPORTED`); `nvapi64.dll`'s
-  `nvapi_QueryInterface` gives the driver version, the GPUs, their names,
-  PCI ids and memory. Each DLL is in `System32` only when its vendor's card
+  and display functions answer `ADL_ERR_NOT_SUPPORTED`); `nvapi64.dll`
+  is DXVK-NVAPI's (below). Each DLL is in `System32` only when its vendor's card
   is present. gdi32's `D3DKMTEnumAdapters`, `D3DKMTEnumAdapters2` and
   `D3DKMTQueryAdapterInfo` list the same cards in LUID order and answer ten
   query types (address, type, driver model and versions, PCI ids, segment
@@ -1272,6 +1271,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   cases are self-checking. Where `nvapi64.dll` is present the guest
   environment holds `DXVK_ENABLE_NVAPI=1`, so DXVK reports an NVIDIA card
   as NVIDIA (D856).
+- NVIDIA's NVAPI through DXVK-NVAPI 0.9.3 (M11, D1080): its unmodified
+  `nvapi64.dll` over DXVK and vkd3d-proton, in `System32` only with an NVIDIA
+  card under NVIDIA's own driver (D848). Tried on an AMD card with
+  DXVK-NVAPI's test overrides; not yet on an NVIDIA card. DLSS and optical
+  flow (`nvofapi64.dll`) are not there.
 - kernel32's export table as Windows' (M11, D860), from native run
   49113584341: each name it shares with Windows' kernel32 is code where
   Windows' is code (an entry jumping to kernelbase's or ntdll's function,

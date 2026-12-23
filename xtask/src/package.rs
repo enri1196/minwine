@@ -32,7 +32,7 @@ use std::process::Command;
 use crate::compattool;
 use crate::m9check::Json;
 use crate::util::{self, Result};
-use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, vkd3d};
+use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, nvapi, vkd3d};
 
 /// The package build's own folders: target dirs, the guest set, the
 /// staged tree and the checks.
@@ -154,7 +154,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 
     // The guest DLLs: a release set, paths remapped, symbols stripped (the
     // import libraries' symbol names carry their build path), into the
-    // package's own System32 folder; then DXVK and vkd3d-proton, verified.
+    // package's own System32 folder; then DXVK, vkd3d-proton and
+    // DXVK-NVAPI, verified.
     let guest_dir = work.join("guest");
     let _ = std::fs::remove_dir_all(&guest_dir);
     let sys32 = guest_dir.join("system32");
@@ -168,6 +169,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let set = guest::require_release(&sys32, "package")?;
     dxvk::stage_into(root, &sys32, &guest_dir.join("licenses/dxvk"))?;
     vkd3d::stage_into(root, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
+    nvapi::stage_into(root, &sys32, &guest_dir.join("licenses/dxvk-nvapi"))?;
 
     // The FFmpeg libraries `lib/` ships (D1004): each by its SONAME, the
     // name the binaries' NEEDED and their `$ORIGIN/../lib` RUNPATH find.
@@ -668,6 +670,15 @@ The game's log says whether the file was found. To turn FSR 4 off for a game,
 set its launch options to: MINWINE_FSR_UPGRADE=0 %command%
 
 
+NVIDIA cards
+------------
+
+With NVIDIA's own driver, games find an nvapi64.dll: DXVK-NVAPI, NVIDIA's
+NVAPI on top of DXVK and vkd3d-proton. minwine has not been tested on an
+NVIDIA card yet, so reports from one are especially welcome. DLSS does not
+work yet. With the nouveau driver (NVK), games find no nvapi64.dll.
+
+
 Logs
 ----
 
@@ -766,6 +777,7 @@ guest DLLs       release profile, symbols stripped, build paths remapped the sam
 guest DLL set    {profile}, commit {set_commit}, set-sha256 {set_sha} (guest/system32.profile, D821)
 DXVK             3.2.1, {dxvk_file} SHA-256 {dxvk_sha} (D762)
 vkd3d-proton     3.2, {vkd3d_file} SHA-256 {vkd3d_sha} (D765)
+DXVK-NVAPI       0.9.3, {nvapi_file} SHA-256 {nvapi_sha} (D1080)
 SDL              3.4.20, {sdl_file} SHA-256 {sdl_sha}, with {patches} (D497)
 FAudio           26.11, {faudio_file} SHA-256 {faudio_sha} (D550)
 gamecontrollerdb {gamepad} (D455)
@@ -785,6 +797,8 @@ NEEDED           {needed}
         dxvk_sha = m9::DXVK.sha256,
         vkd3d_file = m9::VKD3D_PROTON.file,
         vkd3d_sha = m9::VKD3D_PROTON.sha256,
+        nvapi_file = m9::DXVK_NVAPI.file,
+        nvapi_sha = m9::DXVK_NVAPI.sha256,
         sdl_file = m9::SDL.file,
         sdl_sha = m9::SDL.sha256,
         patches = patches.join(", "),
@@ -972,6 +986,10 @@ vkd3d-proton 3.2
   Texts: guest/licenses/vkd3d-proton/: COPYING, LICENSE, and SOURCE.txt,
   which names the exact upstream source (tag v3.2, commit
   16ff748bd71a8662ac993fdf66f79370357608c4).
+
+DXVK-NVAPI 0.9.3
+  Licence: MIT. Shipped: nvapi64.dll in guest/system32, unmodified (D1080).
+  Texts: guest/licenses/dxvk-nvapi/ (LICENSE and SOURCE.txt).
 
 SDL 3.4.20
   Licence: zlib, with bundled code under its own terms (hidapi, used here

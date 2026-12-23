@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1061 entries: 1048 active, 13 superseded.
+1062 entries: 1049 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -859,8 +859,8 @@ is in `claude.md`, section "Decisions".
 | D844 | M11: object security by name and handle, file descriptors in an xattr, and SetEntriesInAcl (amends D307, D794) | active | M11 | D937, D951 | — | [D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md](D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md) |
 | D845 | M11: one display driver identity, the display class keys served in memory | active | M11 | D1062 | — | [D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md](D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md) |
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | D1062 | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
-| D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | — | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
-| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | D856, D857, D1062 | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
+| D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | D1080 | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
+| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | D856, D857, D1062, D1080 | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
 | D849 | M11: gdi32 enumerates and describes adapters through D3DKMT, from the display driver identity | active | M11 | D857 | — | [D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md](D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md) |
 | D850 | M11: the clock rates and DXGI adapter fields a game reports, which come from minwine and which do not | active | M11 | — | — | [D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md](D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md) |
 | D851 | Guest diagnostics fit a game run: 4096 lines, a host variable, repeats dropped, and Steam's notices folded (amends D804) | active | M11 | — | — | [D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md](D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md) |
@@ -1086,5 +1086,6 @@ is in `claude.md`, section "Decisions".
 | D1077 | A DLL freed while the process exits stays loaded (amends D55) | active | M11 | — | — | [D1077-a-dll-freed-while-the-process-exits-stays-loaded.md](D1077-a-dll-freed-while-the-process-exits-stays-loaded.md) |
 | D1078 | A DLL detaches once, whatever its detach does (amends D55) | active | M11 | — | — | [D1078-a-dll-detaches-once-whatever-its-detach-does.md](D1078-a-dll-detaches-once-whatever-its-detach-does.md) |
 | D1079 | The heap releases nothing once process exit has begun (amends D48, D393) | active | M11 | — | — | [D1079-the-heap-releases-nothing-once-process-exit-has-begun.md](D1079-the-heap-releases-nothing-once-process-exit-has-begun.md) |
+| D1080 | DXVK-NVAPI replaces minwine's own nvapi64.dll | active | M11 | — | — | [D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md](D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md) |
 
 <!-- index:end -->

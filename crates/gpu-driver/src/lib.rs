@@ -4,9 +4,9 @@
 //! would, in one place: each card's display class key,
 //! `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\NNNN`,
 //! which the NT layer serves in memory (D845). The guest `atiadlxx.dll`
-//! and `nvapi64.dll` read it and nothing else. This crate holds what is
-//! vendor-specific, so the runtime and the NT layer stay generic (in the
-//! spirit of D837):
+//! reads it and nothing else; `nvapi64.dll` is DXVK-NVAPI's (D1080), which
+//! asks DXVK. This crate holds what is vendor-specific, so the runtime and
+//! the NT layer stay generic (in the spirit of D837):
 //!
 //! - [`class_values`] (feature `alloc`): the class key's values for a card;
 //! - [`amd`]: the Adrenalin release minwine answers as (D846, chosen, not
@@ -95,11 +95,10 @@ pub mod amd {
 /// The host NVIDIA driver's version in its Windows forms (D847).
 ///
 /// Documented (NVAPI's `nvapi.h`): `NvAPI_SYS_GetDriverAndBranchVersion`
-/// returns the version as an `NvU32` "in the form of" 56577 for 565.77
-/// and the branch as a short string. Inferred, not observed in a native
-/// run: the class key's `DriverVersion` is `32.0.1X.YYYY`, its last five
-/// digits the `NvU32` (565.77 is `32.0.15.6577`), and the branch is
-/// `r<major>_00`; a Linux minor version of three digits (570.124.04) is
+/// returns the version as an `NvU32` "in the form of" 56577 for 565.77.
+/// Inferred, not observed in a native run: the class key's `DriverVersion`
+/// is `32.0.1X.YYYY`, its last five digits the `NvU32` (565.77 is
+/// `32.0.15.6577`); a Linux minor version of three digits (570.124.04) is
 /// taken as 99, since Windows' are two.
 pub mod nvidia {
     use core::fmt::{self, Write};
@@ -125,26 +124,6 @@ pub mod nvidia {
     /// `32.0.15.6577` for 56577.
     pub fn windows_version(v: u32, out: &mut impl Write) -> fmt::Result {
         write!(out, "32.0.{}.{:04}", 10 + v / 10_000, v % 10_000)
-    }
-
-    /// The `NvU32` version of the class key's `DriverVersion`: its last
-    /// five digits.
-    pub fn version_of_windows(s: &str) -> Option<u32> {
-        let mut fields = s.trim().rsplit('.');
-        let low = fields.next()?;
-        let high = fields.next()?;
-        let digit = |f: &str| f.bytes().all(|b| b.is_ascii_digit()) && !f.is_empty();
-        if low.len() != 4 || !digit(low) || !digit(high) {
-            return None;
-        }
-        let high: u32 = high.parse().ok()?;
-        let low: u32 = low.parse().ok()?;
-        Some(high % 10 * 10_000 + low)
-    }
-
-    /// The branch string of an `NvU32` version: `r565_00`.
-    pub fn branch(v: u32, out: &mut impl Write) -> fmt::Result {
-        write!(out, "r{}_00", v / 100)
     }
 }
 

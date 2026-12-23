@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1080
 - **Superseded by:** —
 
 An NVIDIA card under NVIDIA's own driver gets the host driver's real

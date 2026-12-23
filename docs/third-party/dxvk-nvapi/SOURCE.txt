@@ -1,4 +1,4 @@
-DXVK-NVAPI 0.9.3, as minwine stages it
+DXVK-NVAPI 0.9.3, as minwine stages it (D1080)
 
 minwine stages the 64-bit nvapi64.dll of the DXVK-NVAPI 0.9.3 release,
 unmodified. DXVK-NVAPI is under the MIT licence: see LICENSE, copied byte

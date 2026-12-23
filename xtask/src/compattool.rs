@@ -6,7 +6,9 @@
 //! cleaning the checkout never changes what a running game uses:
 //! - `bin/minwine` and `bin/minwine-child` (from `target/release/`);
 //! - `guest/system32` and `guest/licenses` (from `target/guest/`: the
-//!   guest DLLs, DXVK and vkd3d-proton with their licences);
+//!   guest DLLs, DXVK, vkd3d-proton and DXVK-NVAPI with their licences);
+//!   install takes the three components' DLLs only at their pinned hashes
+//!   (D1080);
 //! - `guest/system32.profile`, the guest DLL set's profile marker (D821):
 //!   install takes only a release set whose files still match it;
 //! - `compatibilitytool.vdf` (display name "minwine", internal name
@@ -30,8 +32,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::guest;
 use crate::util::{self, Result};
+use crate::{dxvk, guest, m9, nvapi, vkd3d};
 
 /// The tool's folder name and its display name in Steam.
 pub const NAME: &str = "minwine";
@@ -104,6 +106,35 @@ fn sources(build: &Build) -> [(PathBuf, &'static str); 5] {
 /// driver licence, installed by each user with `minwine fsr4 install`.
 const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 
+/// A staged component: the command that stages it, and its DLLs with their
+/// pinned SHA-256.
+type Staged<'a> = (&'a str, &'a [(&'a str, &'a str)]);
+
+/// The components `guest-dlls` does not build, whose DLLs `install` wants in
+/// System32 (D1080).
+const STAGED: [Staged<'static>; 3] =
+    [("dxvk-stage", &dxvk::DLLS), ("vkd3d-stage", &vkd3d::DLLS), ("nvapi-stage", &nvapi::DLLS)];
+
+/// Every DLL of `staged` is in `sys32` with its pinned hash. A missing one,
+/// or another file of that name (an older build's), is refused with the
+/// command that stages it.
+fn require_staged(sys32: &Path, staged: &[Staged]) -> Result<()> {
+    for (command, dlls) in staged {
+        for (name, want) in *dlls {
+            let path = sys32.join(name);
+            let why = if !path.is_file() {
+                "is missing"
+            } else if m9::sha256_of(&path)? != *want {
+                "is not the pinned one"
+            } else {
+                continue;
+            };
+            return Err(format!("compat-tool: {} {why}; run `cargo xtask {command}` first", path.display()));
+        }
+    }
+    Ok(())
+}
+
 fn copy_tree(src: &Path, dst: &Path) -> Result<u64> {
     let meta = std::fs::metadata(src).map_err(|e| format!("{}: {e}", src.display()))?;
     let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -174,18 +205,25 @@ fn same_tree(a: &Path, b: &Path) -> bool {
 /// Write the tool into `tools/minwine`: built beside it first, then put in
 /// place, so a failed copy leaves the installed tool as it was.
 pub fn install(root: &Path, tools: &Path) -> Result<PathBuf> {
+    install_with(root, tools, &STAGED)
+}
+
+/// [`install`], with the staged components to look for (the tests' trees
+/// have none).
+fn install_with(root: &Path, tools: &Path, staged: &[Staged]) -> Result<PathBuf> {
     // D821: only a release guest DLL set whose files match its marker.
     guest::require_release(&root.join(guest::SYSTEM32), "compat-tool install")?;
     let build = Build::checkout(root);
     for (src, _) in sources(&build) {
         if !src.exists() {
             return Err(format!(
-                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage` and `cargo xtask vkd3d-stage` first",
+                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage` and `cargo xtask nvapi-stage` first",
                 src.display(),
                 guest::REBUILD
             ));
         }
     }
+    require_staged(&root.join(guest::SYSTEM32), staged)?;
     std::fs::create_dir_all(tools).map_err(|e| format!("{}: {e}", tools.display()))?;
     let dest = tools.join(NAME);
     if dest.exists() && !dest.join(MARKER).is_file() {
@@ -411,7 +449,7 @@ mod tests {
         let other = tools.join("Proton-x");
         std::fs::create_dir_all(&other).unwrap();
         assert!(status(&root, &tools).contains("not installed"));
-        let dest = install(&root, &tools).unwrap();
+        let dest = install_with(&root, &tools, &[]).unwrap();
         assert!(dest.join("guest/system32.profile").is_file());
         let s = status(&root, &tools);
         assert!(s.contains("a release guest DLL set from commit abc") && s.contains("current build"), "{s}");
@@ -429,7 +467,7 @@ mod tests {
         std::fs::write(root.join("target/release/minwine"), "m2").unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
         assert!(!same_build(&root, &dest));
-        install(&root, &tools).unwrap();
+        install_with(&root, &tools, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m2");
         assert!(same_build(&root, &dest));
         assert!(uninstall(&tools).unwrap());
@@ -437,7 +475,40 @@ mod tests {
         assert!(!uninstall(&tools).unwrap());
         // A folder named minwine that is not the tool is left alone.
         std::fs::create_dir_all(tools.join(NAME)).unwrap();
-        assert!(uninstall(&tools).is_err() && install(&root, &tools).is_err());
+        assert!(uninstall(&tools).is_err() && install_with(&root, &tools, &[]).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// D1080: install wants every staged DLL at its pinned hash, and names
+    /// the command that stages the one it does not find.
+    #[test]
+    fn install_refuses_a_missing_or_stale_staged_dll() {
+        let base = std::env::temp_dir().join(format!("minwine-compat-tool-staged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        for f in ["target/release/minwine", "target/release/minwine-child", "target/guest/licenses/l.txt"] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let sys32 = root.join(guest::SYSTEM32);
+        std::fs::create_dir_all(&sys32).unwrap();
+        std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
+        guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        let steam = base.join("Steam");
+        let tools = steam.join("compatibilitytools.d");
+        let e = install(&root, &tools).unwrap_err();
+        assert!(e.contains(".dll is missing; run `cargo xtask dxvk-stage` first"), "{e}");
+        // SHA-256 of "abc" (FIPS 180-4's example).
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let one: &[(&str, &str)] = &[("nvapi64.dll", sha)];
+        let staged = [("nvapi-stage", one)];
+        std::fs::write(sys32.join("nvapi64.dll"), "an older build").unwrap();
+        let e = install_with(&root, &tools, &staged).unwrap_err();
+        assert!(e.contains("nvapi64.dll is not the pinned one; run `cargo xtask nvapi-stage` first"), "{e}");
+        assert!(!steam.exists(), "nothing written under the Steam root");
+        std::fs::write(sys32.join("nvapi64.dll"), "abc").unwrap();
+        assert!(install_with(&root, &tools, &staged).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -513,7 +584,7 @@ mod tests {
         std::fs::write(sys32.join("ntdll.dll"), "debug build").unwrap();
         refused("no longer matches its marker");
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
-        assert!(install(&root, &tools).is_ok());
+        assert!(install_with(&root, &tools, &[]).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

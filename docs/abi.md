@@ -992,7 +992,6 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | dsound.dll (M11, D818) | `0x3FF8_3800_0000` |
 | psapi.dll (M11, D832) | `0x3FF8_3900_0000` |
 | atiadlxx.dll (M11, D848) | `0x3FF8_3A00_0000` |
-| nvapi64.dll (M11, D848) | `0x3FF8_3B00_0000` |
 | xinput1_3.dll (M11, D852) | `0x3FF8_3C00_0000` |
 | xinput1_2.dll (M11, D852) | `0x3FF8_3D00_0000` |
 | xinput1_1.dll (M11, D852) | `0x3FF8_3E00_0000` |
@@ -1008,6 +1007,9 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | ntdsapi.dll (M11, D956) | `0x3FF8_4800_0000` |
 | mfplat.dll (M11, D1002) | `0x3FF8_4900_0000` |
 | mfreadwrite.dll (M11, D1002) | `0x3FF8_4A00_0000` |
+
+`0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
+used again.
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -6572,12 +6574,10 @@ Two diagnostics, off unless minwine's host environment sets them.
   for AMD also `RadeonSoftwareVersion` and `ReleaseVersion`. A write or
   a create below it is `STATUS_ACCESS_DENIED`; the parent key is not
   enumerable. Nothing is written to the prefix. The guest crate
-  `guest-dlls/display-class` reads them for `atiadlxx.dll` and
-  `nvapi64.dll`.
+  `guest-dlls/display-class` reads them for `atiadlxx.dll` and gdi32.
 - **Versions**: AMD answers as Adrenalin 26.11.2 (`DriverVersion`
   32.0.32029.2010, driver 26.20.29.02; D846, chosen); NVIDIA as the host
-  driver, 565.77 being `32.0.15.6577`, `NvU32` 56577, branch `r565_00`
-  (D847).
+  driver, 565.77 being `32.0.15.6577` (D847).
 - **Override**: the values of the prefix key
   `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) replace
   the class keys' values of the same name for that vendor's cards, or are
@@ -6598,9 +6598,14 @@ Two diagnostics, off unless minwine's host environment sets them.
   NAME...` lines (ids, class and PCI address in hex; `VRAM` bytes or `-`;
   `NAME` the rest of the line or `-`) and an optional `nvidia-version X`
   line (`platform::gpu::parse_test_file`).
-- **`atiadlxx.dll`** (`0x3FF8_3A00_0000`, imports ntdll and user32) and
-  **`nvapi64.dll`** (`0x3FF8_3B00_0000`, imports ntdll): what they answer
-  is in D848 and `api/status.txt`.
+- **`atiadlxx.dll`** (`0x3FF8_3A00_0000`, imports ntdll and user32): what
+  it answers is in D848 and `api/status.txt`.
+- **`nvapi64.dll`** (D1080) is DXVK-NVAPI's, unmodified; it has no fixed
+  address. It takes the GPUs and the driver version from DXVK and the
+  Vulkan driver, not from the class keys: a `DriverVersion` override below
+  `DisplayDriver\VEN_10DE` does not change what NVAPI reports (its own
+  `DXVK_NVAPI_DRIVER_VERSION` does), and its branch string is its own, for
+  example `r61683_v0.9.3`.
 - **Operation 119** (`nt_types::window::ADAPTER`, `LAST` is now 119,
   `[index, out*]`, D849): the `index`th host card in adapter LUID order
   as a 48-byte record (`nt_types::window::AdapterRecord`; 40 bytes before

@@ -39,12 +39,6 @@ fn nvidia_versions_map_to_their_windows_forms() {
     assert_eq!(text(|s| windows_version(56577, s)), "32.0.15.6577");
     assert_eq!(text(|s| windows_version(58082, s)), "32.0.15.8082");
     assert_eq!(text(|s| windows_version(60001, s)), "32.0.16.0001");
-    assert_eq!(version_of_windows("32.0.15.6577"), Some(56577));
-    assert_eq!(version_of_windows("32.0.16.0001"), Some(60001));
-    for bad in ["", "32.0.15", "32.0.15.657", "32.0.x.6577", "6577"] {
-        assert_eq!(version_of_windows(bad), None, "{bad:?}");
-    }
-    assert_eq!(text(|s| branch(56577, s)), "r565_00");
 }
 
 #[test]

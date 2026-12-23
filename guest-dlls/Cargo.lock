@@ -1198,17 +1198,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nvapi64"
-version = "0.0.1"
-dependencies = [
- "display-class",
- "gpu-driver",
- "guest-build",
- "guest-common",
- "nt-types",
-]
-
-[[package]]
 name = "ole32"
 version = "0.0.1"
 dependencies = [

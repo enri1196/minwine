@@ -1,6 +1,0 @@
-; Exports of our nvapi64.dll (M11, D848): NVAPI's one entry point. Every
-; NVAPI function is reached through nvapi_QueryInterface by its interface
-; id (nvapi_interface.h); the ids this DLL does not have answer NULL.
-LIBRARY nvapi64.dll
-EXPORTS
-nvapi_QueryInterface
