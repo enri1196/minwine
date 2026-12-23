@@ -73,14 +73,11 @@ pub mod privilege;
 pub mod procparams;
 pub mod profile;
 pub mod rawsys;
-#[cfg(not(target_arch = "x86"))]
 pub mod sddl;
 pub mod secdesc;
 pub mod sid;
-// x64 unwinding and function tables; x86 has its own (D1113).
-#[cfg(not(target_arch = "x86"))]
 pub mod sidstr;
-// Uses nt-types structures not yet ported to i686 (D1109).
+// x64 unwinding and function tables; x86 has its own (D1113).
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
 pub mod time;

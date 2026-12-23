@@ -10,20 +10,20 @@
 //! zero, as the zeroed buffers they replace held.
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x10, no_padding, plain)]
     /// `RAWINPUTHEADER` (`winuser.h`). Before: nt-layer `rawinput.rs`
     /// `HEADER_SIZE` (24) and `Record::bytes`' `b[0..24]`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RawInputHeader {
         /// `dwType` (`RIM_TYPE*`).
-        pub ty: u32 = 0,
+        pub ty: u32 = 0 | 0x0,
         /// `dwSize`: the whole `RAWINPUT`'s.
-        pub size: u32 = 4,
+        pub size: u32 = 4 | 0x4,
         /// `hDevice`.
-        pub device: u64 = 8,
+        pub device: crate::SPtr = 8 | 0x8,
         /// `wParam`: WM_INPUT's.
-        pub w_param: u64 = 16,
+        pub w_param: crate::Ptr = 16 | 0xC,
     }
 }
 
@@ -137,7 +137,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0xC, no_padding, plain)]
     /// `RAWINPUTDEVICE` (`winuser.h`). Before: nt-layer `rawinput.rs`
     /// `DEVICE_SIZE` (16); the runtime's `raw_register` (`e[0..16]`) and
     /// `raw_registered` (fields in order).
@@ -145,18 +145,18 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RawInputDevice {
         /// `usUsagePage`.
-        pub usage_page: u16 = 0,
+        pub usage_page: u16 = 0 | 0x0,
         /// `usUsage`.
-        pub usage: u16 = 2,
+        pub usage: u16 = 2 | 0x2,
         /// `dwFlags` (`RIDEV_*`).
-        pub flags: u32 = 4,
+        pub flags: u32 = 4 | 0x4,
         /// `hwndTarget`.
-        pub hwnd_target: u64 = 8,
+        pub hwnd_target: crate::SPtr = 8 | 0x8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `RAWINPUTDEVICELIST` (`winuser.h`). Before: nt-layer `rawinput.rs`
     /// `LIST_SIZE` (16); the runtime's `raw_devices` (`b[16 * i..]`, the
     /// tail zero).
@@ -164,10 +164,10 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RawInputDeviceList {
         /// `hDevice`.
-        pub device: u64 = 0,
+        pub device: crate::SPtr = 0 | 0x0,
         /// `dwType` (`RIM_TYPE*`).
-        pub ty: u32 = 8,
+        pub ty: u32 = 8 | 0x4,
         /// The tail padding.
-        pub _pad0: u32 = 12,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0x8,
     }
 }

@@ -169,7 +169,7 @@ pub extern "system" fn LoadIconWithScaleDown(module: Ptr, name: Ptr, cx: i32, cy
     if out == 0 {
         return E_INVALIDARG;
     }
-    ptr::write_u64(out, 0);
+    ptr::write_ptr(out, 0);
     if name == 0 {
         return E_INVALIDARG;
     }
@@ -187,6 +187,6 @@ pub extern "system" fn LoadIconWithScaleDown(module: Ptr, name: Ptr, cx: i32, cy
     if icon == 0 {
         return hresult_from_last_error();
     }
-    ptr::write_u64(out, icon);
+    ptr::write_ptr(out, icon);
     0
 }

@@ -557,24 +557,28 @@ fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> 
     menu_name_for(old, ansi)
 }
 
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetClassLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
-    set_class_long(hwnd, index, value, 8, false)
+    set_class_long(hwnd, index, value, crate::ptr_width(index), false)
 }
 
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetClassLongPtrA(hwnd: u64, index: i32, value: u64) -> u64 {
-    set_class_long(hwnd, index, value, 8, true)
+    set_class_long(hwnd, index, value, crate::ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetClassLongW(hwnd: SPtr, index: i32, value: u32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    set_class_long(hwnd, index, u64::from(value), 4, false) as u32
+    set_class_long(hwnd, index, u64::from(value), crate::long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetClassLongA(hwnd: SPtr, index: i32, value: u32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    set_class_long(hwnd, index, u64::from(value), 4, true) as u32
+    set_class_long(hwnd, index, u64::from(value), crate::long_width(index), true) as u32
 }

@@ -1547,9 +1547,9 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             }
             if !has_strings(style_of(h)) {
                 if m == LB_GETTEXT && lp != 0 {
-                    ptr::write_u64(lp, data_of(&st, i));
+                    ptr::write_ptr(lp, data_of(&st, i));
                 }
-                return 8;
+                return ptr::PTR_BYTES;
             }
             let p = text_of(&st, i);
             let n = units(p) as u64;

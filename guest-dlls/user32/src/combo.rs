@@ -1316,7 +1316,7 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         CB_GETCOMBOBOXINFO => {
             let Some(st) = load(h) else { return 0 };
             let info = GuestPtr::<ComboBoxInfo>::new(lp);
-            if lp == 0 || field!(info, ComboBoxInfo.cb_size).read() != 64 {
+            if lp == 0 || field!(info, ComboBoxInfo.cb_size).read() != size_of::<ComboBoxInfo>() as u32 {
                 ptr::set_last_error(INVALID_PARAMETER);
                 return 0;
             }

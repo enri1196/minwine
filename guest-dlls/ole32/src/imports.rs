@@ -6,8 +6,8 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAcquireSRWLockExclusive(lock: u64) -> ();
-    fn RtlReleaseSRWLockExclusive(lock: u64) -> ();
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -30,7 +30,6 @@ guest_common::imports! { "minwine_combase", raw_combase;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
     fn GetPropW(hwnd: SPtr, name: Ptr) -> u64;
     fn SetPropW(hwnd: SPtr, name: Ptr, value: SPtr) -> u32;
     fn RemovePropW(hwnd: SPtr, name: Ptr) -> u64;
@@ -51,6 +50,23 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn GetAncestor(hwnd: SPtr, flags: u32) -> u64;
     fn GetDesktopWindow() -> u64;
     fn GetWindowThreadProcessId(hwnd: SPtr, pid: Ptr) -> u32;
+}
+
+// The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
+// `Long` forms move a pointer (D1109).
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
+}
+
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32;
+}
+
+#[cfg(target_arch = "x86")]
+pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
+    u64::from(GetWindowLongW(hwnd, index))
 }
 
 guest_common::global_mem!(free: GlobalFree);

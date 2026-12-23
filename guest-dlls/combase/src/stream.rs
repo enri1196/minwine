@@ -11,7 +11,7 @@ use nt_types::abi::{ISequentialStreamVtbl, IStreamVtbl, StatStg};
 use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
-use crate::ptr::{self, GuestPtr, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, vtbl, write_ptr, write_u32, write_u64};
 use nt_types::Ptr;
 
 nt_types::abi_struct! {
@@ -134,10 +134,10 @@ extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
     let g = read_guid(iid);
     if g == IID_IUNKNOWN || g == IID_ISEQUENTIALSTREAM || g == IID_ISTREAM {
         addref(nt_types::narrow(this));
-        write_u64(out, this);
+        write_ptr(out, this);
         return hr::S_OK;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     hr::E_NOINTERFACE
 }
 
@@ -327,10 +327,10 @@ extern "system" fn clone(this: Ptr, out: Ptr) -> u32 {
     let c = new_stream(sto, pos(this));
     if c == 0 {
         ptr::fetch_add_u32(store_refs(sto), u32::MAX);
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     }
-    write_u64(out, c);
+    write_ptr(out, c);
     hr::S_OK
 }
 
@@ -382,7 +382,7 @@ pub extern "system" fn CreateStreamOnHGlobal(h: Ptr, delete: u32, out: Ptr) -> u
     // An HGLOBAL of the stream's own when the program gives none.
     let own = if h == 0 {
         let Some(n) = GlobalBlock::with_flags(GMEM_MOVEABLE, 0) else {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             return hr::E_OUTOFMEMORY;
         };
         Some(n)
@@ -391,13 +391,13 @@ pub extern "system" fn CreateStreamOnHGlobal(h: Ptr, delete: u32, out: Ptr) -> u
     };
     let size = if h == 0 { 0 } else { k::GlobalSize(h) };
     let Some(block) = HeapBlock::new_zeroed(mem::size_of::<HGlobalStore>() as u64) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     };
     let sto = block.addr();
     let s = new_stream(sto, 0);
     if s == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     }
     // The store is its streams' from here (the last one's `Release` frees
@@ -410,7 +410,7 @@ pub extern "system" fn CreateStreamOnHGlobal(h: Ptr, delete: u32, out: Ptr) -> u
     field!(st, HGlobalStore.size).write(size);
     field!(st, HGlobalStore.refs).write(1);
     field!(st, HGlobalStore.delete).write(u32::from(delete != 0));
-    write_u64(out, s);
+    write_ptr(out, s);
     hr::S_OK
 }
 
@@ -423,6 +423,6 @@ pub extern "system" fn GetHGlobalFromStream(s: Ptr, out: Ptr) -> u32 {
     if s == 0 || out == 0 || !ours(s) {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, hglobal(store_of(s)));
+    write_ptr(out, hglobal(store_of(s)));
     hr::S_OK
 }

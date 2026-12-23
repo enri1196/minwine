@@ -222,6 +222,38 @@ _RtlUnwind@16:
     call {unwind}
     ud2
 
+    // `int3; ret`, and the debugger's injected thread, as on x64
+    // (except.rs): it breaks when the PEB says a debugger is attached.
+    .globl _DbgBreakPoint
+    .globl _DbgBreakPoint@0
+    .p2align 4
+_DbgBreakPoint:
+_DbgBreakPoint@0:
+    int3
+    ret
+
+    .globl _DbgUserBreakPoint
+    .globl _DbgUserBreakPoint@0
+    .p2align 4
+_DbgUserBreakPoint:
+_DbgUserBreakPoint@0:
+    int3
+    ret
+
+    .globl _DbgUiRemoteBreakin
+    .globl _DbgUiRemoteBreakin@4
+    .p2align 4
+_DbgUiRemoteBreakin:
+_DbgUiRemoteBreakin@4:
+    mov eax, fs:[0x30]
+    cmp byte ptr [eax + 2], 0
+    je 1f
+    call _DbgBreakPoint
+1:
+    push 0
+    call {exit_thread}
+    ud2
+
     .globl _RtlUserThreadStart
     .globl _RtlUserThreadStart@8
     .p2align 4
@@ -316,6 +348,9 @@ _RtlGetCallersAddress@8:
     .ascii " -export:RtlCaptureContext"
     .ascii " -export:RtlRaiseException"
     .ascii " -export:RtlUnwind"
+    .ascii " -export:DbgBreakPoint"
+    .ascii " -export:DbgUserBreakPoint"
+    .ascii " -export:DbgUiRemoteBreakin"
     .ascii " -export:RtlUserThreadStart"
     .ascii " -export:RtlUserFiberStart"
     .ascii " -export:RtlCaptureStackBackTrace"

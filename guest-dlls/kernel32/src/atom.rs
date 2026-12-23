@@ -162,8 +162,17 @@ fn name_a(table: u64, atom: u16, out: u64, size: i32) -> u32 {
     let m = if n == 0 {
         0
     } else {
-        imports::WideCharToMultiByte(0, 0, buf.as_ptr() as u64, n as i32, bytes.as_mut_ptr() as u64, bytes.len() as i32, 0, 0)
-            .max(0) as usize
+        imports::WideCharToMultiByte(
+            0,
+            0,
+            buf.as_ptr() as u64,
+            n as i32,
+            bytes.as_mut_ptr() as u64,
+            bytes.len() as i32,
+            0,
+            0,
+        )
+        .max(0) as usize
     };
     let p = GuestPtr::<u8>::new(out);
     match rtl::atom::copy_name(&bytes[..m], size.max(0) as usize, |i, c| p.add(i).write(c)) {

@@ -5,6 +5,7 @@
 //! argument is answered as run r2 measured, without a fault.
 
 use guest_common::ptr;
+use nt_types::Ptr;
 use shell::legacy;
 use shell::text::{Text, TextMut};
 
@@ -26,12 +27,14 @@ fn addr(p: u64, wide: bool, i: Option<usize>) -> u64 {
 macro_rules! both {
     ($w:ident, $a:ident, |$p:ident, $wide:ident| $body:expr, $ret:ty) => {
         #[unsafe(no_mangle)]
-        pub extern "system" fn $w($p: u64) -> $ret {
+        pub extern "system" fn $w($p: Ptr) -> $ret {
+            let $p = nt_types::wide($p);
             let $wide = true;
             $body
         }
         #[unsafe(no_mangle)]
-        pub extern "system" fn $a($p: u64) -> $ret {
+        pub extern "system" fn $a($p: Ptr) -> $ret {
+            let $p = nt_types::wide($p);
             let $wide = false;
             $body
         }
@@ -154,13 +157,17 @@ fn add_extension(p: u64, ext: u64, wide: bool) -> u32 {
 
 /// `BOOL PathAddExtensionW(LPWSTR pszPath, LPCWSTR pszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathAddExtensionW(p: u64, ext: u64) -> u32 {
+pub extern "system" fn PathAddExtensionW(p: Ptr, ext: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let ext = nt_types::wide(ext);
     add_extension(p, ext, true)
 }
 
 /// `BOOL PathAddExtensionA(LPSTR pszPath, LPCSTR pszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathAddExtensionA(p: u64, ext: u64) -> u32 {
+pub extern "system" fn PathAddExtensionA(p: Ptr, ext: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let ext = nt_types::wide(ext);
     add_extension(p, ext, false)
 }
 
@@ -173,13 +180,17 @@ fn rename_extension(p: u64, ext: u64, wide: bool) -> u32 {
 
 /// `BOOL PathRenameExtensionW(LPWSTR pszPath, LPCWSTR pszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathRenameExtensionW(p: u64, ext: u64) -> u32 {
+pub extern "system" fn PathRenameExtensionW(p: Ptr, ext: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let ext = nt_types::wide(ext);
     rename_extension(p, ext, true)
 }
 
 /// `BOOL PathRenameExtensionA(LPSTR pszPath, LPCSTR pszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathRenameExtensionA(p: u64, ext: u64) -> u32 {
+pub extern "system" fn PathRenameExtensionA(p: Ptr, ext: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let ext = nt_types::wide(ext);
     rename_extension(p, ext, false)
 }
 
@@ -197,13 +208,17 @@ fn append(p: u64, more: u64, wide: bool) -> u32 {
 
 /// `BOOL PathAppendW(LPWSTR pszPath, LPCWSTR pszMore)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathAppendW(p: u64, more: u64) -> u32 {
+pub extern "system" fn PathAppendW(p: Ptr, more: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let more = nt_types::wide(more);
     append(p, more, true)
 }
 
 /// `BOOL PathAppendA(LPSTR pszPath, LPCSTR pszMore)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathAppendA(p: u64, more: u64) -> u32 {
+pub extern "system" fn PathAppendA(p: Ptr, more: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let more = nt_types::wide(more);
     append(p, more, false)
 }
 
@@ -230,13 +245,17 @@ fn canonicalize(dst: u64, src: u64, wide: bool) -> u32 {
 
 /// `BOOL PathCanonicalizeW(LPWSTR pszBuf, LPCWSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCanonicalizeW(dst: u64, src: u64) -> u32 {
+pub extern "system" fn PathCanonicalizeW(dst: Ptr, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     canonicalize(dst, src, true)
 }
 
 /// `BOOL PathCanonicalizeA(LPSTR pszBuf, LPCSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCanonicalizeA(dst: u64, src: u64) -> u32 {
+pub extern "system" fn PathCanonicalizeA(dst: Ptr, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     canonicalize(dst, src, false)
 }
 
@@ -259,13 +278,19 @@ fn combine(dst: u64, a: u64, b: u64, wide: bool) -> u64 {
 
 /// `LPWSTR PathCombineW(LPWSTR pszDest, LPCWSTR pszDir, LPCWSTR pszFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCombineW(dst: u64, a: u64, b: u64) -> u64 {
+pub extern "system" fn PathCombineW(dst: Ptr, a: Ptr, b: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     combine(dst, a, b, true)
 }
 
 /// `LPSTR PathCombineA(LPSTR pszDest, LPCSTR pszDir, LPCSTR pszFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCombineA(dst: u64, a: u64, b: u64) -> u64 {
+pub extern "system" fn PathCombineA(dst: Ptr, a: Ptr, b: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     combine(dst, a, b, false)
 }
 
@@ -282,13 +307,15 @@ fn attributes(p: u64, wide: bool) -> u32 {
 /// `BOOL PathFileExistsW(LPCWSTR pszPath)`: the last error is the
 /// attribute query's on failure, untouched on success (run r2).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathFileExistsW(p: u64) -> u32 {
+pub extern "system" fn PathFileExistsW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     file_exists(p, true)
 }
 
 /// `BOOL PathFileExistsA(LPCSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathFileExistsA(p: u64) -> u32 {
+pub extern "system" fn PathFileExistsA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     file_exists(p, false)
 }
 
@@ -312,7 +339,10 @@ fn file_exists(p: u64, wide: bool) -> u32 {
 /// of 0 is `E_INVALIDARG` (inferred). The output may be the URL's own
 /// buffer (Learn, Windows 8 and later), so the URL is read from a copy.
 #[unsafe(no_mangle)]
-pub extern "system" fn UrlEscapeW(url: u64, escaped: u64, pcch: u64, flags: u32) -> u32 {
+pub extern "system" fn UrlEscapeW(url: Ptr, escaped: Ptr, pcch: Ptr, flags: u32) -> u32 {
+    let url = nt_types::wide(url);
+    let escaped = nt_types::wide(escaped);
+    let pcch = nt_types::wide(pcch);
     if url == 0 || escaped == 0 || pcch == 0 {
         return shell::hr::E_INVALIDARG;
     }

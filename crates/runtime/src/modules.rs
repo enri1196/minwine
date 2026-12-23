@@ -1166,9 +1166,8 @@ impl Modules {
                 mapped.write(rva, &address.to_le_bytes());
             } else {
                 // A PE32 image has 4-byte slots (D1108).
-                let address = u32::try_from(address).map_err(|_| {
-                    LoadError::Pe(pe::PeError::BadImportDirectory { reason: "IAT value above 4 GiB" })
-                })?;
+                let address = u32::try_from(address)
+                    .map_err(|_| LoadError::Pe(pe::PeError::BadImportDirectory { reason: "IAT value above 4 GiB" }))?;
                 mapped.write(rva, &address.to_le_bytes());
             }
         }

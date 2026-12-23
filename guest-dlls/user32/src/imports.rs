@@ -6,10 +6,20 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
-    fn RtlUnwindEx(frame: u64, ip: u64, record: u64, value: u64, context: u64, history: u64) -> ();
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn NtTestAlert() -> u32;
     fn NtTerminateProcess(process: SPtr, status: u32) -> u32;
+}
+
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_ntdll", raw_ntdll_x64;
+    fn RtlUnwindEx(frame: u64, ip: u64, record: u64, value: u64, context: u64, history: u64) -> ();
+}
+
+// x86 has no RtlUnwindEx (D1113).
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_ntdll", raw_ntdll_x86;
+    fn RtlUnwind(frame: Ptr, ip: Ptr, record: Ptr, value: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

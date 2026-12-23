@@ -720,7 +720,7 @@ type Info = GuestPtr<TbButtonInfoW>;
 
 /// TBBUTTONINFO's button: by index under TBIF_BYINDEX, else by command.
 fn info_index(b: Block, wp: u64, p: Info) -> Option<usize> {
-    if p.is_null() || field!(p, TbButtonInfoW.cb_size).read() < 32 {
+    if p.is_null() || field!(p, TbButtonInfoW.cb_size).read() < size_of::<TbButtonInfoW>() as u32 {
         return None;
     }
     let mask = field!(p, TbButtonInfoW.mask).read();

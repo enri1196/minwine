@@ -709,8 +709,9 @@ const GLOBAL_ALLOCATOR_MACRO: &str = "guest-dlls/guest-common/src/heap.rs";
 /// by D682 item 4): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in
 /// `rt.rs`, `intrinsics.rs`, `heap.rs`, `handles.rs` and `sync.rs` of
-/// guest-common. Export attributes (`#[unsafe(no_mangle)]`,
-/// `#[unsafe(export_name = ..)]`) are allowed anywhere. A
+/// guest-common. Export attributes (`#[unsafe(no_mangle)]`, also when only
+/// the 64-bit DLL has the export, and `#[unsafe(export_name = ..)]`) are
+/// allowed anywhere. A
 /// `#[global_allocator]` is allowed only in [`GLOBAL_ALLOCATOR`] and
 /// [`GLOBAL_ALLOCATOR_MACRO`].
 pub fn guest_unsafe(root: &Path) -> Vec<String> {
@@ -736,7 +737,10 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
         }
         for (i, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
-            let stripped = code.replace("#[unsafe(no_mangle)]", "").replace("#[unsafe(export_name", "");
+            let stripped = code
+                .replace("#[unsafe(no_mangle)]", "")
+                .replace("#[cfg_attr(not(target_arch = \"x86\"), unsafe(no_mangle))]", "")
+                .replace("#[unsafe(export_name", "");
             if stripped.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "unsafe") {
                 errs.push(format!("{}:{}: `unsafe` outside ptr.rs/imports.rs", p.display(), i + 1));
             }
@@ -1018,6 +1022,12 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
 /// gained its `Flags`; only minwine's kernelbase calls it.
 const SDK_STALE_DECORATIONS: &[(&str, &str, u32)] = &[("ntdll", "RtlProcessFlsData", 8)];
 
+/// The file name in SysWOW64 of the guest crate `lib`'s DLL.
+fn wow64_name(root: &Path, lib: &str) -> String {
+    let name = crate::guest::installed_name(&root.join("guest-dlls"), Path::new(&format!("{lib}.dll")));
+    name.to_string_lossy().into_owned()
+}
+
 /// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
 /// (D1108, D1111):
 /// - is a PE32 image at [`x86_image_base`] of its [`GUEST_DLLS`] base and
@@ -1038,7 +1048,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
     let libs = crate::guest::toolchain_bin(&cc)?.join("../i686-w64-mingw32/lib");
     let mut errs = Vec::new();
     for lib in crate::guest::WOW64_DLLS {
-        let dll = format!("{lib}.dll");
+        let dll = wow64_name(root, lib);
         let Some(def) = defs_by_dll.get(&dll) else {
             errs.push(format!("syswow64: {dll} has no exports.def"));
             continue;
@@ -1086,7 +1096,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         }
         for imp in &pe.imports {
             let idll = defs::dll_name(imp.dll);
-            if !crate::guest::WOW64_DLLS.iter().any(|l| format!("{l}.dll") == idll) {
+            if !crate::guest::WOW64_DLLS.iter().any(|l| wow64_name(root, l) == idll) {
                 errs.push(format!("syswow64: {dll} imports {idll}!{}, which has no 32-bit build", imp.name));
                 continue;
             }
@@ -1102,10 +1112,19 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             }
         }
         println!("syswow64: {dll} exports {} of the {} names of its exports.def", built.len(), declared.len());
-        // kernelbase has no import library of its own in llvm-mingw; its
-        // exports are kernel32's names with kernel32's decorations.
-        let sdk_lib = libs.join(format!("lib{}.a", if lib == "kernelbase" { "kernel32" } else { lib }));
-        let sdk = stdcall_imports(&std::fs::read(&sdk_lib).map_err(|e| format!("{}: {e}", sdk_lib.display()))?);
+        // Two have no import library of their own in llvm-mingw: kernelbase's
+        // exports are kernel32's names with kernel32's decorations, and
+        // combase's are ole32's and the Windows Runtime's.
+        let sdk_libs: &[&str] = match lib {
+            "kernelbase" => &["kernel32"],
+            "combase" => &["ole32", "runtimeobject"],
+            _ => &[lib],
+        };
+        let mut sdk = std::collections::BTreeMap::new();
+        for l in sdk_libs {
+            let path = libs.join(format!("lib{l}.a"));
+            sdk.extend(stdcall_imports(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?));
+        }
         let ours = coff_decorations(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         if ours.by_name.is_empty() {
             errs.push(format!("syswow64: {dll} has no COFF symbol table to check its stdcall decorations"));
@@ -1115,12 +1134,22 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             let Some(name) = x.name else { continue };
             // An import entry (`jmp [__imp__Name]`, D860) pops nothing
             // itself: the export it reaches is checked in its own DLL.
-            if code_at(&pe, &bytes, x.rva as u32).starts_with(&[0xff, 0x25]) {
+            let code = code_at(&pe, &bytes, x.rva as u32);
+            if code.starts_with(&[0xff, 0x25]) {
                 continue;
             }
+            // An `own_entry!` label is a `jmp` to the Rust function that has
+            // the decoration.
+            let entry = match code {
+                [0xe9, a, b, c, d, ..] => {
+                    let to = (x.rva as u32).wrapping_add(5).wrapping_add(u32::from_le_bytes([*a, *b, *c, *d]));
+                    ours.by_rva.get(&to)
+                }
+                _ => None,
+            };
             // An alias export (`ZwX = NtX`) has no symbol of its own: the
             // symbol at its address decides.
-            let got = ours.by_name.get(name).or_else(|| ours.by_rva.get(&(x.rva as u32)));
+            let got = entry.or_else(|| ours.by_name.get(name)).or_else(|| ours.by_rva.get(&(x.rva as u32)));
             let (Some(want), Some(got)) = (sdk.get(name), got) else { continue };
             let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == Some(bytes));
             if want != got && !stale {
@@ -1194,7 +1223,10 @@ fn coff_decorations(bytes: &[u8]) -> std::result::Result<Decorations, String> {
         return Ok(out);
     };
     for (_, inline, sym) in symbols.iter() {
-        if sym.storage_class != goblin::pe::symbol::IMAGE_SYM_CLASS_EXTERNAL || sym.section_number <= 0 {
+        // A static symbol counts by address only: the function an
+        // `own_entry!` label jumps to need not be external.
+        let external = sym.storage_class == goblin::pe::symbol::IMAGE_SYM_CLASS_EXTERNAL;
+        if !(external || sym.storage_class == goblin::pe::symbol::IMAGE_SYM_CLASS_STATIC) || sym.section_number <= 0 {
             continue;
         }
         let name = match inline {
@@ -1210,14 +1242,17 @@ fn coff_decorations(bytes: &[u8]) -> std::result::Result<Decorations, String> {
         match rest.split_once('@') {
             Some((n, d)) => {
                 if let Ok(d) = d.parse() {
-                    out.by_name.insert(n.to_string(), Some(d));
+                    if external {
+                        out.by_name.insert(n.to_string(), Some(d));
+                    }
                     out.by_rva.insert(rva, Some(d));
                 }
             }
-            None => {
+            None if external => {
                 out.by_name.entry(rest.to_string()).or_insert(None);
                 out.by_rva.entry(rva).or_insert(None);
             }
+            None => {}
         }
     }
     Ok(out)

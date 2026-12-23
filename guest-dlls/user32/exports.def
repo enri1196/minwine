@@ -456,5 +456,7 @@ VkKeyScanW
 WaitMessage
 WindowFromDC
 WindowFromPoint
+wsprintfA
 wsprintfW
+wvsprintfA
 wvsprintfW

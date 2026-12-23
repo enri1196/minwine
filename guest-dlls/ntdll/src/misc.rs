@@ -296,7 +296,8 @@ fn md5_load(ctx: u64) -> rtl::md5::Md5 {
 /// Windows' does: preloader.dll calls `MD5Init(4)` and finds ntdll from
 /// the faulting address (D971).
 #[unsafe(no_mangle)]
-pub extern "system" fn MD5Init(ctx: u64) {
+pub extern "system" fn MD5Init(ctx: Ptr) {
+    let ctx = nt_types::wide(ctx);
     let m = rtl::md5::Md5::new();
     let p = GuestPtr::<u32>::new(ctx);
     for (i, w) in m.count.iter().chain(m.state.iter()).enumerate() {
@@ -306,7 +307,9 @@ pub extern "system" fn MD5Init(ctx: u64) {
 
 /// `VOID MD5Update(MD5_CTX *Context, const unsigned char *Input, unsigned int InputLen)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MD5Update(ctx: u64, input: u64, len: u32) {
+pub extern "system" fn MD5Update(ctx: Ptr, input: Ptr, len: u32) {
+    let ctx = nt_types::wide(ctx);
+    let input = nt_types::wide(input);
     let mut m = md5_load(ctx);
     m.update(GuestSlice::<u8>::new(GuestPtr::new(input), len as usize).iter());
     md5_state(ctx).copy_from(&m.to_bytes());
@@ -314,7 +317,8 @@ pub extern "system" fn MD5Update(ctx: u64, input: u64, len: u32) {
 
 /// `VOID MD5Final(MD5_CTX *Context)`: the digest in `Context->digest`.
 #[unsafe(no_mangle)]
-pub extern "system" fn MD5Final(ctx: u64) {
+pub extern "system" fn MD5Final(ctx: Ptr) {
+    let ctx = nt_types::wide(ctx);
     let mut m = md5_load(ctx);
     let digest = m.finish();
     md5_state(ctx).copy_from(&m.to_bytes());
@@ -329,7 +333,8 @@ const RANDOM_MODULUS: u64 = 0x7FFF_FFFF;
 /// sequence is the multiplicative generator modulo `2^31 - 1` with
 /// multiplier 16807; Windows' own sequence is not observed (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRandomEx(seed: u64) -> u32 {
+pub extern "system" fn RtlRandomEx(seed: Ptr) -> u32 {
+    let seed = nt_types::wide(seed);
     let s = u64::from(ptr::read_u32(seed)) % RANDOM_MODULUS;
     let next = (s.max(1) * 16807) % RANDOM_MODULUS;
     write_u32(seed, next as u32);
@@ -348,7 +353,8 @@ pub extern "C" fn wine_get_version() -> u64 {
 /// `int __wine_dbg_output(const char *str)`: Wine's debug-channel writer;
 /// the string goes to the runtime log, the result is its length.
 #[unsafe(no_mangle)]
-pub extern "C" fn __wine_dbg_output(s: u64) -> i32 {
+pub extern "C" fn __wine_dbg_output(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     if s == 0 {
         return 0;
     }

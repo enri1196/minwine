@@ -40,8 +40,6 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn SetWindowTextW(hwnd: SPtr, text: Ptr) -> u32;
     fn GetWindowTextW(hwnd: SPtr, buf: Ptr, len: i32) -> i32;
     fn GetWindowTextLengthW(hwnd: SPtr) -> i32;
-    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
-    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
     fn GetPropW(hwnd: SPtr, name: Ptr) -> u64;
     fn SetPropW(hwnd: SPtr, name: Ptr, value: SPtr) -> u32;
     fn RemovePropW(hwnd: SPtr, name: Ptr) -> u64;
@@ -79,6 +77,24 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn CallWindowProcW(prev: Ptr, hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
     fn GetMessagePos() -> u32;
     fn ScreenToClient(hwnd: SPtr, pt: Ptr) -> u32;
+}
+
+// The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
+// `Long` forms move a pointer (D1109).
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
+    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
+}
+
+#[cfg(target_arch = "x86")]
+pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
+    u64::from(GetWindowLongW(hwnd, index))
+}
+
+#[cfg(target_arch = "x86")]
+pub fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
+    u64::from(SetWindowLongW(hwnd, index, value as u32))
 }
 
 guest_common::imports! { "minwine_gdi32", raw_gdi32;

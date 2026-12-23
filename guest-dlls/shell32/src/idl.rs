@@ -14,7 +14,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{
-    GuestPtr, GuestSlice, addr_of, fetch_add_u64, write_bytes, write_u8, write_u16, write_u32, write_u64,
+    GuestPtr, GuestSlice, addr_of, fetch_add_u64, write_bytes, write_ptr, write_u8, write_u16, write_u32,
 };
 use nt_types::abi::{IShellItemVtbl, IUnknownVtbl, ShItemId, Win32FindDataW};
 use shell::hr;
@@ -391,11 +391,11 @@ pub extern "system" fn SHGetKnownFolderIDList(rfid: Ptr, flags: u32, token: SPtr
     if out == 0 || rfid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     match known_list(rfid, flags, token) {
         Ok(p) => {
             // The caller's, for `ILFree`/`CoTaskMemFree`.
-            write_u64(out, p.into_raw());
+            write_ptr(out, p.into_raw());
             hr::S_OK
         }
         Err(h) => h,
@@ -433,7 +433,7 @@ pub extern "system" fn SHGetFolderLocation(_hwnd: SPtr, csidl: i32, token: SPtr,
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let c = csidl as u32;
     let r = (|| -> Result<CoTaskBlock, u32> {
         let user = user_of(token)?;
@@ -451,7 +451,7 @@ pub extern "system" fn SHGetFolderLocation(_hwnd: SPtr, csidl: i32, token: SPtr,
     match r {
         Ok(p) => {
             // The caller's, for `ILFree`/`CoTaskMemFree`.
-            write_u64(out, p.into_raw());
+            write_ptr(out, p.into_raw());
             hr::S_OK
         }
         Err(h) => h,
@@ -563,10 +563,10 @@ extern "system" fn qi(this: Ptr, riid: Ptr, out: Ptr) -> u32 {
     }
     if guid_is(riid, &IID_IUNKNOWN) || guid_is(riid, &IID_ISHELLITEM) {
         add_ref(nt_types::narrow(this));
-        write_u64(out, this);
+        write_ptr(out, this);
         return hr::S_OK;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     E_NOINTERFACE
 }
 
@@ -594,7 +594,7 @@ extern "system" fn bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _riid: Ptr,
     let _riid = nt_types::wide(_riid);
     let out = nt_types::wide(out);
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     MK_E_NOOBJECT
 }
@@ -604,7 +604,7 @@ extern "system" fn bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _riid: Ptr,
 extern "system" fn get_parent(this: Ptr, out: Ptr) -> u32 {
     let this = nt_types::wide(this);
     let out = nt_types::wide(out);
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let parent = match target_of(list(this)) {
         Some(Target::Desktop) | None => return MK_E_NOOBJECT,
         Some(Target::Computer) => Target::Desktop,
@@ -627,7 +627,7 @@ extern "system" fn get_parent(this: Ptr, out: Ptr) -> u32 {
     let r = list_of(&parent).and_then(new_item);
     match r {
         Ok(o) => {
-            write_u64(out, o);
+            write_ptr(out, o);
             hr::S_OK
         }
         Err(h) => h,
@@ -649,7 +649,7 @@ const SIGDN_URL: u32 = 0x8006_8000;
 extern "system" fn get_display_name(this: Ptr, sigdn: u32, out: Ptr) -> u32 {
     let this = nt_types::wide(this);
     let out = nt_types::wide(out);
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let mut name = PathBuf::new();
     let absolute = matches!(sigdn, SIGDN_FILESYSPATH | SIGDN_DESKTOPABSOLUTEPARSING | SIGDN_DESKTOPABSOLUTEEDITING);
     match target_of(list(this)) {
@@ -695,7 +695,7 @@ extern "system" fn get_display_name(this: Ptr, sigdn: u32, out: Ptr) -> u32 {
     }
     let Some(s) = CoTaskBlock::from_units(name.units().iter().copied()) else { return hr::E_OUTOFMEMORY };
     // The caller's, for `CoTaskMemFree`.
-    write_u64(out, s.into_raw());
+    write_ptr(out, s.into_raw());
     hr::S_OK
 }
 
@@ -798,7 +798,7 @@ pub extern "system" fn SHGetKnownFolderItem(rfid: Ptr, flags: u32, token: SPtr, 
     let token = nt_types::wide_s(token);
     let riid = nt_types::wide(riid);
     let out = nt_types::wide(out);
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let mut ty = [0u32; 2];
     if k::CoGetApartmentType(addr_of(&mut ty[0]), addr_of(&mut ty[1])) == CO_E_NOTINITIALIZED {
         return CO_E_NOTINITIALIZED;
@@ -813,7 +813,7 @@ pub extern "system" fn SHGetKnownFolderItem(rfid: Ptr, flags: u32, token: SPtr, 
     }
     match known_list(rfid, flags, token).and_then(new_item) {
         Ok(o) => {
-            write_u64(out, o);
+            write_ptr(out, o);
             hr::S_OK
         }
         Err(h) => h,
@@ -836,7 +836,7 @@ pub extern "system" fn SHCreateItemFromParsingName(path: Ptr, _bc: Ptr, riid: Pt
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -865,7 +865,7 @@ pub extern "system" fn SHCreateItemFromParsingName(path: Ptr, _bc: Ptr, riid: Pt
     }
     match list_of(&Target::Path(p)).and_then(new_item) {
         Ok(o) => {
-            write_u64(out, o);
+            write_ptr(out, o);
             hr::S_OK
         }
         Err(h) => h,

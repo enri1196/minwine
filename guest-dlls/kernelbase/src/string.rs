@@ -471,50 +471,62 @@ pub extern "system" fn lstrcmpiA(a: Ptr, b: Ptr) -> i32 {
 
 /// `int uaw_lstrlenW(PCUWSTR String)`: unaligned strings are fine anyway.
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_lstrlenW(s: u64) -> i32 {
+pub extern "system" fn uaw_lstrlenW(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     lstrlenW(nt_types::narrow(s))
 }
 
 /// `int uaw_lstrcmpW(PCUWSTR String1, PCUWSTR String2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_lstrcmpW(a: u64, b: u64) -> i32 {
+pub extern "system" fn uaw_lstrcmpW(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     lstrcmpW(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 /// `int uaw_lstrcmpiW(PCUWSTR String1, PCUWSTR String2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_lstrcmpiW(a: u64, b: u64) -> i32 {
+pub extern "system" fn uaw_lstrcmpiW(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     lstrcmpiW(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 /// `size_t uaw_wcslen(PCUWSTR String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcslen(s: u64) -> u64 {
+pub extern "system" fn uaw_wcslen(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     ptr::wcslen(s) as u64
 }
 
 /// `PUWSTR uaw_wcscpy(PUWSTR Destination, PCUWSTR Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcscpy(dst: u64, src: u64) -> u64 {
+pub extern "system" fn uaw_wcscpy(dst: Ptr, src: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     lstrcpyW(nt_types::narrow(dst), nt_types::narrow(src))
 }
 
 /// `int uaw_wcsicmp(PCUWSTR String1, PCUWSTR String2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcsicmp(a: u64, b: u64) -> i32 {
+pub extern "system" fn uaw_wcsicmp(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     lstrcmpiW(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 /// `PUWSTR uaw_wcschr(PCUWSTR String, WCHAR Character)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcschr(s: u64, c: u16) -> u64 {
+pub extern "system" fn uaw_wcschr(s: Ptr, c: u16) -> u64 {
+    let s = nt_types::wide(s);
     let n = ptr::wcslen(s) as u64;
     (0..=n).map(|i| s + 2 * i).find(|&p| read_u16(p) == c).unwrap_or(0)
 }
 
 /// `PUWSTR uaw_wcsrchr(PCUWSTR String, WCHAR Character)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcsrchr(s: u64, c: u16) -> u64 {
+pub extern "system" fn uaw_wcsrchr(s: Ptr, c: u16) -> u64 {
+    let s = nt_types::wide(s);
     let n = ptr::wcslen(s) as u64;
     (0..=n).rev().map(|i| s + 2 * i).find(|&p| read_u16(p) == c).unwrap_or(0)
 }

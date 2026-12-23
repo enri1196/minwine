@@ -99,8 +99,8 @@ const TDM_CLICK_VERIFICATION: u32 = 0x471;
 const TDM_UPDATE_ELEMENT_TEXT: u32 = 0x472;
 const TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE: u32 = 0x473;
 const TDM_UPDATE_ICON: u32 = 0x474;
-const DWLP_MSGRESULT: i32 = 0;
-const DWLP_USER: i32 = 16;
+const DWLP_MSGRESULT: i32 = nt_types::window::dwlp::MSGRESULT;
+const DWLP_USER: i32 = nt_types::window::dwlp::USER;
 const BN_CLICKED: u64 = 0;
 
 // Control ids: ours, out of the way of the caller's button ids, which map

@@ -348,7 +348,9 @@ pub extern "system" fn RevertToSelf() -> u32 {
 /// OpenAsSelf, PHANDLE TokenHandle)` (D909): `NtOpenThreadToken`. A thread
 /// that is not impersonating has no token: `ERROR_NO_TOKEN` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThreadToken(thread: u64, access: u32, as_self: u32, token: u64) -> u32 {
+pub extern "system" fn OpenThreadToken(thread: SPtr, access: u32, as_self: u32, token: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let token = nt_types::wide(token);
     bool_of(imports::NtOpenThreadToken(thread, access, u8::from(as_self != 0), token))
 }
 
@@ -362,15 +364,22 @@ pub extern "system" fn OpenThreadToken(thread: u64, access: u32, as_self: u32, t
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn AccessCheck(
-    sd: u64,
-    token: u64,
+    sd: Ptr,
+    token: SPtr,
     desired: u32,
-    mapping: u64,
-    privileges: u64,
-    length: u64,
-    granted: u64,
-    status: u64,
+    mapping: Ptr,
+    privileges: Ptr,
+    length: Ptr,
+    granted: Ptr,
+    status: Ptr,
 ) -> u32 {
+    let sd = nt_types::wide(sd);
+    let token = nt_types::wide_s(token);
+    let mapping = nt_types::wide(mapping);
+    let privileges = nt_types::wide(privileges);
+    let length = nt_types::wide(length);
+    let granted = nt_types::wide(granted);
+    let status = nt_types::wide(status);
     let mut verdict = 0u32;
     let s =
         imports::NtAccessCheck(sd, token, desired, mapping, privileges, length, granted, ptr::addr_of(&mut verdict));
@@ -393,7 +402,10 @@ pub extern "system" fn AccessCheck(
 /// `NtQuerySecurityObject` (D844), self-relative. A buffer too short is
 /// `ERROR_INSUFFICIENT_BUFFER` with the size in `*lpnLengthNeeded` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileSecurityW(name: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32 {
+pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let sd = nt_types::wide(sd);
+    let needed = nt_types::wide(needed);
     use nt_types::file::access::{ACCESS_SYSTEM_SECURITY, READ_CONTROL};
     /// `SACL_SECURITY_INFORMATION`.
     const SACL: u32 = 8;
@@ -491,7 +503,7 @@ const TOKEN_QUERY: u32 = 0x8;
 #[repr(C)]
 struct TokenUserBuf {
     /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
-    user: [u64; 2],
+    user: [nt_types::Ptr; 2],
     sid: [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
 }
 

@@ -10,13 +10,14 @@
 
 use guest_common::field;
 use nt_types::NtStatus;
+use nt_types::Ptr;
 use nt_types::abi::{Plain, RtlUserProcessParameters, UnicodeString};
 use rtl::procparams::{self, Inputs, NORMALIZED, Text};
 
 use crate::env::block_units;
 use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, write_u64};
+use crate::ptr::{self, GuestPtr, write_ptr};
 
 /// A caller's `UNICODE_STRING`: its `Length` bytes (an odd last byte left
 /// out) and `MaximumLength`.
@@ -44,23 +45,37 @@ const EMPTY: Text<'static> = Text { bytes: &[], maximum_length: 0 };
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlCreateProcessParametersEx(
-    out: u64,
-    image_path_name: GuestPtr<UnicodeString>,
-    dll_path: GuestPtr<UnicodeString>,
-    current_directory: GuestPtr<UnicodeString>,
-    command_line: GuestPtr<UnicodeString>,
-    environment: u64,
-    window_title: GuestPtr<UnicodeString>,
-    desktop_info: GuestPtr<UnicodeString>,
-    shell_info: GuestPtr<UnicodeString>,
-    runtime_data: GuestPtr<UnicodeString>,
+    out: Ptr,
+    image_path_name: Ptr,
+    dll_path: Ptr,
+    current_directory: Ptr,
+    command_line: Ptr,
+    environment: Ptr,
+    window_title: Ptr,
+    desktop_info: Ptr,
+    shell_info: Ptr,
+    runtime_data: Ptr,
     flags: u32,
 ) -> u32 {
+    let out = nt_types::wide(out);
+    let image_path_name = GuestPtr::new(nt_types::wide(image_path_name));
+    let dll_path = GuestPtr::new(nt_types::wide(dll_path));
+    let current_directory = GuestPtr::new(nt_types::wide(current_directory));
+    let command_line = GuestPtr::new(nt_types::wide(command_line));
+    let environment = nt_types::wide(environment);
+    let window_title = GuestPtr::new(nt_types::wide(window_title));
+    let desktop_info = GuestPtr::new(nt_types::wide(desktop_info));
+    let shell_info = GuestPtr::new(nt_types::wide(shell_info));
+    let runtime_data = GuestPtr::new(nt_types::wide(runtime_data));
     let image = text(image_path_name.read());
     RtlAcquirePebLock();
     let own = ptr::process_parameters();
     let own_dir = field!(own, RtlUserProcessParameters.current_directory).read();
-    let env = if environment != 0 { environment } else { field!(own, RtlUserProcessParameters.environment).read() };
+    let env = if environment != 0 {
+        environment
+    } else {
+        nt_types::wide(field!(own, RtlUserProcessParameters.environment).read())
+    };
     let inputs = Inputs {
         current_directory: or(current_directory, text(own_dir.dos_path)).bytes,
         dll_path: or(dll_path, text(field!(own, RtlUserProcessParameters.dll_path).read())),
@@ -71,8 +86,8 @@ pub extern "system" fn RtlCreateProcessParametersEx(
         shell_info: or(shell_info, EMPTY),
         runtime_data: (!runtime_data.is_null()).then(|| text(runtime_data.read())),
         environment: if env == 0 { &[] } else { ptr::bytes(env, 2 * block_units(env)) },
-        current_directory_handle: own_dir.handle,
-        console_handle: field!(own, RtlUserProcessParameters.console_handle).read(),
+        current_directory_handle: nt_types::wide_s(own_dir.handle),
+        console_handle: nt_types::wide_s(field!(own, RtlUserProcessParameters.console_handle).read()),
         console_flags: field!(own, RtlUserProcessParameters.console_flags).read(),
     };
     let status = (|| -> Result<(), NtStatus> {
@@ -82,7 +97,7 @@ pub extern "system" fn RtlCreateProcessParametersEx(
         let put = |at: usize, b: &[u8]| ptr::write_bytes(GuestPtr::new(base + at as u64), b);
         procparams::write(&inputs, base, flags & NORMALIZED != 0, put).ok_or(NtStatus::NAME_TOO_LONG)?;
         // The caller's, for `RtlDestroyProcessParameters`.
-        write_u64(out, block.into_raw());
+        write_ptr(out, block.into_raw());
         Ok(())
     })();
     RtlReleasePebLock();
@@ -100,16 +115,16 @@ pub extern "system" fn RtlCreateProcessParametersEx(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlCreateProcessParameters(
-    out: u64,
-    image_path_name: GuestPtr<UnicodeString>,
-    dll_path: GuestPtr<UnicodeString>,
-    current_directory: GuestPtr<UnicodeString>,
-    command_line: GuestPtr<UnicodeString>,
-    environment: u64,
-    window_title: GuestPtr<UnicodeString>,
-    desktop_info: GuestPtr<UnicodeString>,
-    shell_info: GuestPtr<UnicodeString>,
-    runtime_data: GuestPtr<UnicodeString>,
+    out: Ptr,
+    image_path_name: Ptr,
+    dll_path: Ptr,
+    current_directory: Ptr,
+    command_line: Ptr,
+    environment: Ptr,
+    window_title: Ptr,
+    desktop_info: Ptr,
+    shell_info: Ptr,
+    runtime_data: Ptr,
 ) -> u32 {
     RtlCreateProcessParametersEx(
         out,
@@ -129,7 +144,8 @@ pub extern "system" fn RtlCreateProcessParameters(
 /// `NTSTATUS RtlDestroyProcessParameters(PRTL_USER_PROCESS_PARAMETERS ProcessParameters)`:
 /// frees a block of `RtlCreateProcessParametersEx`'s to the process heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDestroyProcessParameters(params: u64) -> u32 {
+pub extern "system" fn RtlDestroyProcessParameters(params: Ptr) -> u32 {
+    let params = nt_types::wide(params);
     drop(HeapBlock::from_raw(params));
     NtStatus::SUCCESS.to_raw()
 }
@@ -152,13 +168,15 @@ fn convert(p: u64, f: fn(&mut RtlUserProcessParameters, u64)) -> u64 {
 /// `PRTL_USER_PROCESS_PARAMETERS RtlNormalizeProcessParams(PRTL_USER_PROCESS_PARAMETERS
 /// ProcessParameters)`: string offsets become addresses.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlNormalizeProcessParams(params: u64) -> u64 {
+pub extern "system" fn RtlNormalizeProcessParams(params: Ptr) -> u64 {
+    let params = nt_types::wide(params);
     convert(params, procparams::normalize)
 }
 
 /// `PRTL_USER_PROCESS_PARAMETERS RtlDeNormalizeProcessParams(PRTL_USER_PROCESS_PARAMETERS
 /// ProcessParameters)`: string addresses become offsets.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeNormalizeProcessParams(params: u64) -> u64 {
+pub extern "system" fn RtlDeNormalizeProcessParams(params: Ptr) -> u64 {
+    let params = nt_types::wide(params);
     convert(params, procparams::denormalize)
 }

@@ -143,7 +143,8 @@ pub extern "system" fn OffsetRect(rc: Ptr, dx: i32, dy: i32) -> u32 {
 /// PtInRect: the right and bottom edges are outside (run r3
 /// help-ptinrect-right-edge 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn PtInRect(rc: u64, pt: u64) -> u32 {
+pub extern "system" fn PtInRect(rc: Ptr, pt: u64) -> u32 {
+    let rc = nt_types::wide(rc);
     if rc == 0 {
         return 0;
     }

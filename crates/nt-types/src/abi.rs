@@ -292,15 +292,15 @@ pub use info::{
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use info::{
-    CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation, IoCompletionBasicInformation,
-    MutantBasicInformation, MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation,
-    SectionImageInformation, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
-    TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup,
+    CountedReasonContextHead, FileIoCompletionInformation, IoCompletionBasicInformation, MutantBasicInformation,
+    MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation, SectionImageInformation,
+    SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
+    TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use info::{
-    AccessAllowedAce, AceHeader, Acl, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
+    AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
     ObjectHandleFlagInformation, ProcessBasicInformation, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
 };
 #[cfg(target_pointer_width = "64")]
@@ -486,12 +486,13 @@ pub(crate) use win32::{
 pub use win32::{
     ByHandleFileInformation, CacheRelationship, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
     Copyfile2ExtendedParameters, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA,
-    CpInfoExW, Createfile2ExtendedParameters, CurrencyFmtW, DynamicTimeZoneInformation, FileMuiInfo, FileTime, Guid,
-    LogicalProcessorCacheInformation, LogicalProcessorCoreInformation, LogicalProcessorNumaInformation, Luid,
-    MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW,
-    OsVersionInfoExA, Overlapped, PerformanceInformation, ProcessEntry32A, ProcessEntry32W, ProcessInformation,
-    ProcessMemoryCountersEx, ProcessorNumber, ProcessorRelationship, SecurityAttributes, StartupInfoExW, StartupInfoW,
-    SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
+    CpInfoExW, Createfile2ExtendedParameters, CurrencyFmtW, DynamicTimeZoneInformation, FileMuiInfo, FileTime,
+    GroupAffinity, Guid, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
+    LogicalProcessorNumaInformation, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W,
+    ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped, PerformanceInformation,
+    ProcessEntry32A, ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
+    ProcessorRelationship, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation,
+    SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
     SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
     ThreadEntry32, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };

@@ -11,7 +11,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlNtStatusToDosError(status: u32) -> u32;
-    fn RtlDosPathNameToNtPathName_U_WithStatus(name: u64, nt: u64, file_part: u64, rel: u64) -> u32;
+    fn RtlDosPathNameToNtPathName_U_WithStatus(name: Ptr, nt: Ptr, file_part: Ptr, rel: Ptr) -> u32;
     fn RtlFreeUnicodeString(s: Ptr) -> ();
     fn NtReplaceKey(new_file: Ptr, key: SPtr, old_file: Ptr) -> u32;
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;

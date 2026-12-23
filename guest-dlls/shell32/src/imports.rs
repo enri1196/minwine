@@ -56,8 +56,30 @@ guest_common::imports! { "minwine_combase", raw_combase;
 
 guest_common::imports! { "minwine_user32", raw_user32;
     fn IsWindow(hwnd: SPtr) -> u32;
+}
+
+// The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
+// `Long` forms move a pointer (D1109).
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_user32", raw_user32_long;
     fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
     fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
+}
+
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32;
+    fn SetWindowLongW(hwnd: SPtr, index: i32, value: u32) -> u32;
+}
+
+#[cfg(target_arch = "x86")]
+pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
+    u64::from(GetWindowLongW(hwnd, index))
+}
+
+#[cfg(target_arch = "x86")]
+pub fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
+    u64::from(SetWindowLongW(hwnd, index, value as u32))
 }
 
 // shell32.dll's owners for the blocks it hands out or takes back (D682

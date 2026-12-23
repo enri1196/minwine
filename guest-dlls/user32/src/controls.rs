@@ -91,7 +91,7 @@ const BS_NOTIFY: u32 = 0x4000;
 /// cursor `cursor` (run r3 ctl-classinfo-*).
 pub(crate) fn class(name: &[u16], style: u32, procedure: u64, instance: u64, cursor: u64, extra: u32) {
     let mut wc = WndClassExW {
-        cb_size: 80,
+        cb_size: size_of::<WndClassExW>() as u32,
         style,
         wnd_proc: nt_types::narrow(procedure),
         wnd_extra: extra as i32,

@@ -251,7 +251,9 @@ fn load_indirect<R>(
 /// Every `E_FAIL` empties the buffer, except for a buffer of 0 units, which
 /// is not written (`cch0`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHLoadIndirectString(src: u64, out: u64, cch: u32, _reserved: u64) -> u32 {
+pub extern "system" fn SHLoadIndirectString(src: Ptr, out: Ptr, cch: u32, _reserved: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let out = nt_types::wide(out);
     const S_OK: u32 = 0;
     const E_FAIL: u32 = 0x8000_4005;
     const E_NOT_FOUND: u32 = 0x8007_0490;

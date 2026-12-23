@@ -21,10 +21,10 @@ pub mod asyncres;
 pub mod attrs;
 pub mod com;
 pub mod dxgi;
+pub mod dxgibuf;
 mod imports;
 pub mod ptr;
 pub mod sample;
-pub mod dxgibuf;
 pub mod store;
 
 use mfcore::hr;

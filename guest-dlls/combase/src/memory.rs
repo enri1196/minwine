@@ -8,7 +8,7 @@ use com::hr;
 use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::write_u64;
+use crate::ptr::write_ptr;
 use nt_types::Ptr;
 
 /// `LPVOID CoTaskMemAlloc(SIZE_T cb)`
@@ -57,10 +57,10 @@ extern "system" fn m_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
     }
     let g = read_guid(iid);
     if g == IID_IUNKNOWN || g == IID_IMALLOC {
-        write_u64(out, this);
+        write_ptr(out, this);
         return hr::S_OK;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     hr::E_NOINTERFACE
 }
 extern "system" fn m_addref(_this: Ptr) -> u32 {
@@ -116,7 +116,7 @@ pub fn init() -> bool {
     let Some(o) = HeapBlock::new_zeroed(8).filter(|_| vt != 0) else {
         return false;
     };
-    write_u64(o.addr(), vt);
+    write_ptr(o.addr(), vt);
     // The one IMalloc, for the rest of the process.
     MALLOC.store(o.into_raw(), Ordering::Release);
     true
@@ -128,9 +128,9 @@ pub fn init() -> bool {
 pub extern "system" fn CoGetMalloc(context: u32, out: Ptr) -> u32 {
     let out = nt_types::wide(out);
     if context != 1 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_INVALIDARG;
     }
-    write_u64(out, MALLOC.load(Ordering::Acquire));
+    write_ptr(out, MALLOC.load(Ordering::Acquire));
     hr::S_OK
 }

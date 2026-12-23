@@ -2389,6 +2389,16 @@ pub struct Desktop {
     pub display: DisplayState,
 }
 
+impl Desktop {
+    /// The process runs 32-bit code: its handles fit 32 bits (D1116).
+    pub fn set_wow64(&mut self) {
+        self.menus.set_wow64();
+        self.cursors.set_wow64();
+        self.accels.set_wow64();
+        self.imm.set_wow64();
+    }
+}
+
 /// The process's display state (D339, D340, D342).
 #[derive(Debug, Default)]
 pub struct DisplayState {

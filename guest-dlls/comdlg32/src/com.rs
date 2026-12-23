@@ -28,7 +28,7 @@ use nt_types::abi::{
 
 use crate::file::{self, CDCS_ENABLED, CDCS_VISIBLE, Custom, Event, Host, Item, Kind, List, Outcome, Spec};
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, call2, call3, call4, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, call2, call3, call4, vtbl, write_ptr, write_u32};
 use crate::text::{self, W};
 use nt_types::{Ptr, SPtr};
 
@@ -163,11 +163,11 @@ extern "system" fn cf_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_ICLASSFACTORY => {
-            write_u64(out, this);
+            write_ptr(out, this);
             S_OK
         }
         _ => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_NOINTERFACE
         }
     }
@@ -191,7 +191,7 @@ extern "system" fn cf_create_instance(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr)
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if outer != 0 {
         return CLASS_E_NOAGGREGATION;
     }
@@ -214,7 +214,7 @@ pub fn get_class_object(clsid: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let (Some(c), Some(i)) = (read_guid(clsid), read_guid(iid)) else { return E_POINTER };
     let f = if c == CLSID_FILEOPENDIALOG {
         &OPEN_FACTORY
@@ -231,7 +231,7 @@ pub fn get_class_object(clsid: u64, iid: u64, out: u64) -> u32 {
         return E_OUTOFMEMORY;
     }
     f.vtbl.store(v, Ordering::Release);
-    write_u64(out, f as *const Factory as u64);
+    write_ptr(out, f as *const Factory as u64);
     S_OK
 }
 
@@ -430,7 +430,7 @@ extern "system" fn d_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let Some(g) = read_guid(iid) else { return E_POINTER };
     let Ok(save) = with(this, |s| s.save) else { return E_POINTER };
     let at = if g == IID_IUNKNOWN
@@ -448,7 +448,7 @@ extern "system" fn d_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return E_NOINTERFACE;
     };
     d_add_ref(nt_types::narrow(this));
-    write_u64(out, at);
+    write_ptr(out, at);
     S_OK
 }
 
@@ -502,11 +502,11 @@ fn give_string(out: u64, s: &[u16]) -> u32 {
     }
     match CoTaskBlock::from_units(s.iter().copied()) {
         Some(b) => {
-            write_u64(out, b.into_raw());
+            write_ptr(out, b.into_raw());
             S_OK
         }
         None => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_OUTOFMEMORY
         }
     }
@@ -534,11 +534,11 @@ fn give_item(out: u64, path: &[u16]) -> u32 {
     }
     match new_item(path) {
         Some(i) => {
-            write_u64(out, i);
+            write_ptr(out, i);
             S_OK
         }
         None => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_OUTOFMEMORY
         }
     }
@@ -793,7 +793,7 @@ extern "system" fn d_get_folder(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let p = match showing(this).and_then(file::session) {
         Some(c) => c.borrow().folder.clone(),
         None => match with(this, |s| if !s.folder.is_empty() { s.folder.clone() } else { s.default_folder.clone() }) {
@@ -815,7 +815,7 @@ extern "system" fn d_get_current_selection(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let Some(h) = showing(this) else { return E_FAIL };
     let Some(c) = file::session(h) else { return E_FAIL };
     match file::current_selection(c, h).first() {
@@ -901,7 +901,7 @@ extern "system" fn d_get_result(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     match with(this, |s| s.result.as_ref().and_then(|o| o.paths.first().cloned())) {
         Ok(Some(p)) => give_item(out, &p),
         Ok(None) => E_UNEXPECTED,
@@ -971,7 +971,7 @@ extern "system" fn d_get_results(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     match with(this, |s| s.result.as_ref().map(|o| o.paths.clone())) {
         Ok(Some(paths)) => give_array(out, paths),
         Ok(None) => E_UNEXPECTED,
@@ -986,7 +986,7 @@ extern "system" fn d_get_selected_items(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let Some(h) = showing(this) else { return E_UNEXPECTED };
     let Some(c) = file::session(h) else { return E_UNEXPECTED };
     give_array(out, file::current_selection(c, h))
@@ -1025,7 +1025,7 @@ extern "system" fn d_get_properties(_this: Ptr, out: Ptr) -> u32 {
     let _this = nt_types::wide(_this);
     let out = nt_types::wide(out);
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     no_properties()
 }
@@ -1068,11 +1068,11 @@ extern "system" fn w_get_window(this: Ptr, out: Ptr) -> u32 {
     }
     match showing(this - WINDOW) {
         Some(h) => {
-            write_u64(out, h);
+            write_ptr(out, h);
             S_OK
         }
         None => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_FAIL
         }
     }
@@ -1751,17 +1751,17 @@ extern "system" fn i_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return E_POINTER;
     }
     if path_item(this).is_none() {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_POINTER;
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_ISHELLITEM => {
             i_add_ref(nt_types::narrow(this));
-            write_u64(out, this);
+            write_ptr(out, this);
             S_OK
         }
         _ => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_NOINTERFACE
         }
     }
@@ -1789,7 +1789,7 @@ extern "system" fn i_bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _iid: Ptr
     let _iid = nt_types::wide(_iid);
     let out = nt_types::wide(out);
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     MK_E_NOOBJECT
 }
@@ -1800,7 +1800,7 @@ extern "system" fn i_get_parent(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let Some(i) = path_item(this) else { return E_POINTER };
     let p = &i.path;
     if p.len() <= name::root_len(p) {
@@ -1818,7 +1818,7 @@ extern "system" fn i_get_display_name(this: Ptr, sigdn: u32, out: Ptr) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let Some(i) = path_item(this) else { return E_POINTER };
     let p = &i.path;
     match sigdn {
@@ -1921,10 +1921,10 @@ fn give_array(out: u64, paths: List<W>) -> u32 {
     });
     let b = Box::new_in(Array { vtbl: vt, refs: AtomicU32::new(1), paths }, ProcessHeap::new());
     let Ok(h) = ARRAYS.insert(b) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_OUTOFMEMORY;
     };
-    write_u64(out, h);
+    write_ptr(out, h);
     S_OK
 }
 
@@ -1941,17 +1941,17 @@ extern "system" fn a_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return E_POINTER;
     }
     if array(this).is_none() {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_POINTER;
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_ISHELLITEMARRAY => {
             a_add_ref(nt_types::narrow(this));
-            write_u64(out, this);
+            write_ptr(out, this);
             S_OK
         }
         _ => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_NOINTERFACE
         }
     }
@@ -1980,7 +1980,7 @@ extern "system" fn a_bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _iid: Ptr
     let out = nt_types::wide(out);
     crate::not_built(0x80, b"IShellItemArray's handler and property methods");
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     E_NOTIMPL
 }
@@ -1992,7 +1992,7 @@ extern "system" fn a_get_property_store(_this: Ptr, _flags: u32, _iid: Ptr, out:
     let out = nt_types::wide(out);
     crate::not_built(0x80, b"IShellItemArray's handler and property methods");
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     E_NOTIMPL
 }
@@ -2036,13 +2036,13 @@ extern "system" fn a_get_item_at(this: Ptr, i: u32, out: Ptr) -> u32 {
         return E_POINTER;
     }
     let Some(arr) = array(this) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_POINTER;
     };
     match arr.paths.get(i as usize) {
         Some(p) => give_item(out, p),
         None => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_INVALIDARG
         }
     }
@@ -2055,7 +2055,7 @@ extern "system" fn a_enum_items(this: Ptr, out: Ptr) -> u32 {
         return E_POINTER;
     }
     if array(this).is_none() {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_POINTER;
     }
     give_enum(out, this, 0)
@@ -2075,12 +2075,12 @@ fn give_enum(out: u64, arr: u64, at: u32) -> u32 {
     });
     let b = Box::new_in(Enum { vtbl: vt, refs: AtomicU32::new(1), array: arr, at: Cell::new(at) }, ProcessHeap::new());
     let Ok(h) = ENUMS.insert(b) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_OUTOFMEMORY;
     };
     // The enumerator keeps its array alive.
     a_add_ref(nt_types::narrow(arr));
-    write_u64(out, h);
+    write_ptr(out, h);
     S_OK
 }
 
@@ -2097,17 +2097,17 @@ extern "system" fn e_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return E_POINTER;
     }
     if enumerator(this).is_none() {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_POINTER;
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_IENUMSHELLITEMS => {
             e_add_ref(nt_types::narrow(this));
-            write_u64(out, this);
+            write_ptr(out, this);
             S_OK
         }
         _ => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             E_NOINTERFACE
         }
     }
@@ -2145,7 +2145,7 @@ extern "system" fn e_next(this: Ptr, count: u32, out: Ptr, fetched: Ptr) -> u32 
     let mut n = 0u32;
     while n < count && (e.at.get() as usize) < paths.len() {
         let Some(i) = new_item(&paths[e.at.get() as usize]) else { break };
-        GuestPtr::<u64>::new(out).add(n as usize).write(i);
+        GuestPtr::<Ptr>::new(out).add(n as usize).write(nt_types::narrow(i));
         e.at.set(e.at.get() + 1);
         n += 1;
     }
@@ -2179,7 +2179,7 @@ extern "system" fn e_clone(this: Ptr, out: Ptr) -> u32 {
         return E_POINTER;
     }
     let Some(e) = enumerator(this) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_POINTER;
     };
     give_enum(out, e.array, e.at.get())

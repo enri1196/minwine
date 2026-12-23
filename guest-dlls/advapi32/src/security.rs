@@ -6,7 +6,7 @@
 //! `rtl::sddl`'s. On Windows the function is sechost's, which advapi32
 //! forwards to; minwine has no sechost.dll, so advapi32 holds it.
 
-use guest_common::ptr::{GuestPtr, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, write_ptr, write_u32};
 
 use crate::imports::{self as k, HeapBlock, LocalBlock};
 use nt_types::Ptr;
@@ -52,7 +52,7 @@ fn convert(at: &dyn Fn(usize) -> u16, len: usize, revision: u32, out: u64, size:
         }
     });
     debug_assert_eq!(wrote, Ok(n));
-    write_u64(out, block.into_raw());
+    write_ptr(out, block.into_raw());
     if size != 0 {
         write_u32(size, n as u32);
     }
@@ -112,12 +112,15 @@ pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorA(
 /// an absolute descriptor is read through its pointers.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
-    sd: u64,
+    sd: Ptr,
     revision: u32,
     info: u32,
-    out: u64,
-    len_out: u64,
+    out: Ptr,
+    len_out: Ptr,
 ) -> u32 {
+    let sd = nt_types::wide(sd);
+    let out = nt_types::wide(out);
+    let len_out = nt_types::wide(len_out);
     if sd == 0 || out == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -141,7 +144,7 @@ pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
         at += 1;
     });
     dst.add(at).write(0);
-    write_u64(out, block.into_raw());
+    write_ptr(out, block.into_raw());
     if len_out != 0 {
         write_u32(len_out, reported as u32);
     }
@@ -158,7 +161,7 @@ fn relative_copy(sd: u64) -> Option<RelCopy> {
         [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)]
     } else {
         let abs = GuestPtr::<SecurityDescriptor>::new(sd).read();
-        [abs.owner, abs.group, abs.sacl, abs.dacl]
+        [abs.owner, abs.group, abs.sacl, abs.dacl].map(nt_types::wide)
     };
     let sid_len = |p: u64| if p == 0 { 0 } else { sid::length(GuestPtr::<u8>::new(p).add(1).read().min(15)) };
     let acl_len = |p: u64| {
@@ -320,7 +323,7 @@ pub(crate) fn read_sid(p: u64) -> Option<Sid> {
 #[repr(C)]
 struct TokenUserBuf {
     /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
-    user: [u64; 2],
+    user: [nt_types::Ptr; 2],
     sid: [u8; sid::length(sid::MAX_SUB_AUTHORITIES)],
 }
 
@@ -508,7 +511,7 @@ fn build_sd(
     });
     debug_assert_eq!(wrote, Ok(size));
     write_u32(size_out, size as u32);
-    write_u64(sd_out, block.into_raw());
+    write_ptr(sd_out, block.into_raw());
     0
 }
 

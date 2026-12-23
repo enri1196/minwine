@@ -915,7 +915,9 @@ pub extern "system" fn CreateMemoryResourceNotification(kind: u32) -> u64 {
 /// Learn describes; a handle that is not an event fails with the query's
 /// error, a NULL `ResourceState` is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryMemoryResourceNotification(h: u64, state: u64) -> u32 {
+pub extern "system" fn QueryMemoryResourceNotification(h: SPtr, state: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let state = nt_types::wide(state);
     if state == 0 {
         return fail(err::INVALID_PARAMETER);
     }

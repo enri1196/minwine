@@ -9,8 +9,8 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
-    fn RtlAcquireSRWLockExclusive(lock: u64) -> ();
-    fn RtlReleaseSRWLockExclusive(lock: u64) -> ();
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -41,8 +41,6 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn GetPropW(hwnd: SPtr, name: Ptr) -> u64;
     fn SetPropW(hwnd: SPtr, name: Ptr, data: SPtr) -> u32;
     fn RemovePropW(hwnd: SPtr, name: Ptr) -> u64;
-    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
-    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
     fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32;
     fn CallWindowProcW(prev: Ptr, hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
     fn DefWindowProcW(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
@@ -113,6 +111,29 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn WindowFromPoint(pt: u64) -> u64;
     fn IsChild(parent: SPtr, hwnd: SPtr) -> u32;
     fn LoadCursorW(inst: Ptr, name: Ptr) -> u64;
+}
+
+// The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
+// `Long` forms move a pointer (D1109).
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
+    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
+}
+
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn SetWindowLongW(hwnd: SPtr, index: i32, value: u32) -> u32;
+}
+
+#[cfg(target_arch = "x86")]
+pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
+    u64::from(GetWindowLongW(hwnd, index))
+}
+
+#[cfg(target_arch = "x86")]
+pub fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
+    u64::from(SetWindowLongW(hwnd, index, value as u32))
 }
 
 guest_common::imports! { "minwine_gdi32", raw_gdi32;

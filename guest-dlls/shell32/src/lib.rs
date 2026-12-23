@@ -19,7 +19,7 @@ mod imports;
 mod mkdir;
 mod recent;
 
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_u64};
+use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_ptr};
 use nt_types::abi::KeyNameInformation;
 use shell::hr;
 use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
@@ -383,7 +383,7 @@ pub extern "system" fn SHGetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
     if out == 0 || rfid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     // The flags first: an unknown folder with refused flags is
     // `E_INVALIDARG` (run r2).
     if !known::flags_ok(flags) {
@@ -400,7 +400,7 @@ pub extern "system" fn SHGetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
     }
     let Some(s) = CoTaskBlock::from_units(p.units().iter().copied()) else { return hr::E_OUTOFMEMORY };
     // The caller's, for `CoTaskMemFree`.
-    write_u64(out, s.into_raw());
+    write_ptr(out, s.into_raw());
     hr::S_OK
 }
 

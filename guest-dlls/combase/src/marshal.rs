@@ -20,7 +20,7 @@ use crate::base::{self, lock, read_guid, write_guid};
 use crate::call::{self, CallRecord, rec};
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_ptr, write_u32, write_u64};
 use nt_types::Ptr;
 
 // Call methods (call records).
@@ -452,14 +452,14 @@ pub extern "system" fn CoUnmarshalInterface(stream: Ptr, iid: Ptr, out: Ptr) -> 
     if stream == 0 || iid == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let b = match read_objref(stream) {
         Ok(b) => b,
         Err(e) => return e,
     };
     match unmarshal_bytes(&b, &read_guid(iid)) {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             hr::S_OK
         }
         Err(e) => e,
@@ -507,7 +507,7 @@ pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: Ptr, unk: Ptr,
     if unk == 0 || iid == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let bytes = match marshal_core(unk, &read_guid(iid), objref::MSHLFLAGS_NORMAL) {
         Ok(b) => b,
         Err(e) => return e,
@@ -519,7 +519,7 @@ pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: Ptr, unk: Ptr,
     }
     stream_write(s, &bytes);
     crate::stream::rewind(s);
-    write_u64(out, s);
+    write_ptr(out, s);
     hr::S_OK
 }
 
@@ -800,26 +800,27 @@ fn px_qi(p: u64, iid: &[u8; 16]) -> Result<u64, u32> {
 // The five vtables' IUnknown entries, one set per interface offset.
 macro_rules! unknown_thunks {
     ($qi:ident, $ar:ident, $rl:ident, $off:expr) => {
-        extern "system" fn $qi(this: u64, iid: u64, out: u64) -> u32 {
+        extern "system" fn $qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+            let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
             if out == 0 {
                 return hr::E_POINTER;
             }
             match px_qi(this - $off, &read_guid(iid)) {
                 Ok(p) => {
-                    write_u64(out, p);
+                    write_ptr(out, p);
                     hr::S_OK
                 }
                 Err(e) => {
-                    write_u64(out, 0);
+                    write_ptr(out, 0);
                     e
                 }
             }
         }
-        extern "system" fn $ar(this: u64) -> u32 {
-            px_addref(this - $off)
+        extern "system" fn $ar(this: Ptr) -> u32 {
+            px_addref(nt_types::wide(this) - $off)
         }
-        extern "system" fn $rl(this: u64) -> u32 {
-            px_release(this - $off)
+        extern "system" fn $rl(this: Ptr) -> u32 {
+            px_release(nt_types::wide(this) - $off)
         }
     };
 }
@@ -838,7 +839,7 @@ extern "system" fn c_create(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if outer != 0 {
         return hr::CLASS_E_NOAGGREGATION;
     }
@@ -851,7 +852,7 @@ extern "system" fn c_create(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
             drop(r);
             match res {
                 Ok(o) => {
-                    write_u64(out, o);
+                    write_ptr(out, o);
                     hr::S_OK
                 }
                 Err(e) => e,
@@ -959,14 +960,14 @@ extern "system" fn s_clone(this: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     match invoke(this - px::STREAM, M_CLONE, &[]) {
         Ok(r) => {
             let res = unmarshal_record(r.addr(), &IID_ISTREAM);
             drop(r);
             match res {
                 Ok(o) => {
-                    write_u64(out, o);
+                    write_ptr(out, o);
                     hr::S_OK
                 }
                 Err(e) => e,
@@ -1069,7 +1070,7 @@ extern "system" fn e_query(
     }
     for p in [principal, info] {
         if p != 0 {
-            write_u64(p, 0);
+            write_ptr(p, 0);
         }
     }
     hr::S_OK
@@ -1099,7 +1100,7 @@ extern "system" fn e_copy(_this: Ptr, proxy: Ptr, out: Ptr) -> u32 {
         return hr::E_POINTER;
     }
     base::add_ref(proxy);
-    write_u64(out, proxy);
+    write_ptr(out, proxy);
     hr::S_OK
 }
 
@@ -1221,10 +1222,25 @@ fn method_of<V>(i: u64, m: fn(GuestPtr<V>) -> GuestPtr<nt_types::Ptr>) -> u64 {
 /// Call `method` of `obj` under the guard: an exception is
 /// `RPC_E_SERVERFAULT` (run r3).
 fn guarded(obj: u64, method: u64, a: &[u64]) -> u32 {
+    guarded_wide(obj, method, &[], a)
+}
+
+/// [`guarded`] with 64-bit arguments by value (`LARGE_INTEGER`) before
+/// the others: each is two stack words on x86.
+fn guarded_wide(obj: u64, method: u64, big: &[u64], a: &[u64]) -> u32 {
     let mut args = [obj, 0, 0, 0, 0, 0];
-    for (i, &v) in a.iter().enumerate() {
-        args[i + 1] = v;
+    let mut n = 1;
+    let mut put = |v: u64| {
+        args[n] = v;
+        n += 1;
+    };
+    for &v in big {
+        put(v);
+        if ptr::PTR_BYTES == 4 {
+            put(v >> 32);
+        }
     }
+    a.iter().for_each(|&v| put(v));
     match ptr::guarded_call(method, args) {
         Ok(r) => r as u32,
         Err(_) => hr::RPC_E_SERVERFAULT,
@@ -1290,17 +1306,19 @@ pub fn dispatch(r: u64) -> u32 {
         M_WRITE => with(&IID_ISEQUENTIALSTREAM, &|i| {
             guarded(i, method_of(i, |v| field!(v, ISequentialStreamVtbl.write)), &[a(0), a(1), a(2)])
         }),
-        M_SEEK => {
-            with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.seek)), &[a(0), a(1), a(2)]))
+        M_SEEK => with(&IID_ISTREAM, &|i| {
+            guarded_wide(i, method_of(i, |v| field!(v, IStreamVtbl.seek)), &[a(0)], &[a(1), a(2)])
+        }),
+        M_SETSIZE => {
+            with(&IID_ISTREAM, &|i| guarded_wide(i, method_of(i, |v| field!(v, IStreamVtbl.set_size)), &[a(0)], &[]))
         }
-        M_SETSIZE => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.set_size)), &[a(0)])),
         M_COMMIT => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.commit)), &[a(0)])),
         M_REVERT => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.revert)), &[])),
         M_LOCK => with(&IID_ISTREAM, &|i| {
-            guarded(i, method_of(i, |v| field!(v, IStreamVtbl.lock_region)), &[a(0), a(1), a(2)])
+            guarded_wide(i, method_of(i, |v| field!(v, IStreamVtbl.lock_region)), &[a(0), a(1)], &[a(2)])
         }),
         M_UNLOCK => with(&IID_ISTREAM, &|i| {
-            guarded(i, method_of(i, |v| field!(v, IStreamVtbl.unlock_region)), &[a(0), a(1), a(2)])
+            guarded_wide(i, method_of(i, |v| field!(v, IStreamVtbl.unlock_region)), &[a(0), a(1)], &[a(2)])
         }),
         M_STAT => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.stat)), &[a(0), a(1)])),
         M_CLONE => with(&IID_ISTREAM, &|i| {
@@ -1359,15 +1377,15 @@ extern "system" fn fu_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
     let g = read_guid(iid);
     if g == IID_IUNKNOWN {
         ptr::fetch_add_u32(ftm_refs(this), 1);
-        write_u64(out, this);
+        write_ptr(out, this);
         return hr::S_OK;
     }
     if g == IID_IMARSHAL {
         base::add_ref(field!(ftm(this), FreeThreadedMarshaler.outer).read());
-        write_u64(out, field!(ftm(this), FreeThreadedMarshaler.marshal).addr());
+        write_ptr(out, field!(ftm(this), FreeThreadedMarshaler.marshal).addr());
         return hr::S_OK;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     hr::E_NOINTERFACE
 }
 extern "system" fn fu_ar(this: Ptr) -> u32 {
@@ -1440,7 +1458,7 @@ pub extern "system" fn CoCreateFreeThreadedMarshaler(outer: Ptr, out: Ptr) -> u3
         return hr::E_INVALIDARG;
     }
     let Some(object) = HeapBlock::new_zeroed(size_of::<FreeThreadedMarshaler>() as u64) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     };
     let o = object.addr();
@@ -1451,7 +1469,7 @@ pub extern "system" fn CoCreateFreeThreadedMarshaler(outer: Ptr, out: Ptr) -> u3
     // Without an outer object, the marshaler is its own.
     field!(m, FreeThreadedMarshaler.outer).write(if outer != 0 { outer } else { o });
     // The caller's until its last `Release`.
-    write_u64(out, object.into_raw());
+    write_ptr(out, object.into_raw());
     hr::S_OK
 }
 

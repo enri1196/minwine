@@ -12,7 +12,7 @@ use core::mem::size_of;
 use com::hr;
 use com::variant::vt;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, read_u64, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, read_ptr, write_ptr, write_u16, write_u32};
 use nt_types::abi::{SafeArray, SafeArrayBound, SafeArrayPrefix};
 
 use crate::bstr;
@@ -34,14 +34,17 @@ const PRE: u64 = size_of::<SafeArrayPrefix>() as u64;
 const IID_IUNKNOWN: [u8; 16] = com::guid::IID_IUNKNOWN;
 const IID_IDISPATCH: [u8; 16] = com::guid::ole(0x0002_0400);
 
+/// A pointer element's size.
+const POINTER: u32 = size_of::<Ptr>() as u32;
+
 /// The element size and type flags of `t`; `None` for a type an array
 /// cannot hold.
 fn layout(t: u16) -> Option<(u32, u16)> {
     Some(match t {
-        vt::BSTR => (8, FADF_BSTR | FADF_HAVEVARTYPE),
-        vt::UNKNOWN => (8, FADF_UNKNOWN | FADF_HAVEIID),
-        vt::DISPATCH => (8, FADF_DISPATCH | FADF_HAVEIID),
-        vt::VARIANT => (24, FADF_VARIANT | FADF_HAVEVARTYPE),
+        vt::BSTR => (POINTER, FADF_BSTR | FADF_HAVEVARTYPE),
+        vt::UNKNOWN => (POINTER, FADF_UNKNOWN | FADF_HAVEIID),
+        vt::DISPATCH => (POINTER, FADF_DISPATCH | FADF_HAVEIID),
+        vt::VARIANT => (size_of::<nt_types::abi::Variant>() as u32, FADF_VARIANT | FADF_HAVEVARTYPE),
         vt::DECIMAL => (16, FADF_HAVEVARTYPE),
         _ => (com::variant::scalar_size(t)? as u32, FADF_HAVEVARTYPE),
     })
@@ -186,14 +189,14 @@ pub extern "system" fn SafeArrayPutElement(psa: Ptr, indices: Ptr, pv: Ptr) -> u
         if pv != 0 && new == 0 {
             return hr::E_OUTOFMEMORY;
         }
-        bstr::free(read_u64(at));
-        write_u64(at, new);
+        bstr::free(read_ptr(at));
+        write_ptr(at, new);
     } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
         if pv != 0 {
             variant::add_ref(pv);
         }
-        let old = read_u64(at);
-        write_u64(at, pv);
+        let old = read_ptr(at);
+        write_ptr(at, pv);
         if old != 0 {
             variant::release(old);
         }
@@ -219,18 +222,18 @@ pub extern "system" fn SafeArrayGetElement(psa: Ptr, indices: Ptr, pv: Ptr) -> u
     };
     let f = features(psa);
     if f & FADF_BSTR != 0 {
-        let v = read_u64(at);
+        let v = read_ptr(at);
         let c = bstr::dup(v);
         if v != 0 && c == 0 {
             return hr::E_OUTOFMEMORY;
         }
-        write_u64(pv, c);
+        write_ptr(pv, c);
     } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
-        let v = read_u64(at);
+        let v = read_ptr(at);
         if v != 0 {
             variant::add_ref(v);
         }
-        write_u64(pv, v);
+        write_ptr(pv, v);
     } else if f & FADF_VARIANT != 0 {
         variant::VariantInit(nt_types::narrow(pv));
         return variant::VariantCopy(nt_types::narrow(pv), nt_types::narrow(at));
@@ -341,7 +344,7 @@ pub extern "system" fn SafeArrayAccessData(psa: Ptr, out: Ptr) -> u32 {
     }
     let r = SafeArrayLock(nt_types::narrow(psa));
     if r == hr::S_OK {
-        write_u64(out, data(psa));
+        write_ptr(out, data(psa));
     }
     r
 }
@@ -360,14 +363,14 @@ fn clear_elements(psa: u64) {
     for i in 0..count(psa) {
         let at = data + i * size;
         if f & FADF_BSTR != 0 {
-            bstr::free(read_u64(at));
-            write_u64(at, 0);
+            bstr::free(read_ptr(at));
+            write_ptr(at, 0);
         } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
-            let p = read_u64(at);
+            let p = read_ptr(at);
             if p != 0 {
                 variant::release(p);
             }
-            write_u64(at, 0);
+            write_ptr(at, 0);
         } else if f & FADF_VARIANT != 0 {
             variant::VariantClear(nt_types::narrow(at));
         }
@@ -399,7 +402,7 @@ pub extern "system" fn SafeArrayCopy(psa: Ptr, out: Ptr) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if psa == 0 {
         return hr::S_OK;
     }
@@ -421,19 +424,19 @@ pub extern "system" fn SafeArrayCopy(psa: Ptr, out: Ptr) -> u32 {
     for i in 0..count(psa) {
         let (s, d) = (src + i * size, dst + i * size);
         if f & FADF_BSTR != 0 {
-            write_u64(d, bstr::dup(read_u64(s)));
+            write_ptr(d, bstr::dup(read_ptr(s)));
         } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
-            let p = read_u64(s);
+            let p = read_ptr(s);
             if p != 0 {
                 variant::add_ref(p);
             }
-            write_u64(d, p);
+            write_ptr(d, p);
         } else if f & FADF_VARIANT != 0 {
             variant::VariantCopy(nt_types::narrow(d), nt_types::narrow(s));
         } else {
             ptr::copy(d, s, size);
         }
     }
-    write_u64(out, c);
+    write_ptr(out, c);
     hr::S_OK
 }

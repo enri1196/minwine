@@ -6988,7 +6988,7 @@ is their only user.
   bare name it keeps the standard order (Learn leaves that case
   undefined). Before D957 kernelbase dropped the flag.
 
-## M11 32-bit (WoW64) processes (D1106 to D1114)
+## M11 32-bit (WoW64) processes (D1106 to D1116)
 
 An i386 (PE32) exe runs in the same host process and thread as minwine, with
 its code under selector `0x23` (D1107). Slice 2 runs what the 32-bit ntdll,
@@ -7044,8 +7044,9 @@ the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 | PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
-**DLLs.** The 32-bit ntdll, kernelbase and kernel32 are built for
-`i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and installed
+**DLLs.** The 32-bit set (D1116: ntdll, kernelbase, kernel32,
+bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
+comctl32, comdlg32, shcore, winspool) is built for `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and installed
 in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Their preferred bases follow D1111's rule (16 MiB x64 slot k
 becomes `0x7000_0000 + k × 4 MiB`): ntdll `0x7000_0000`, kernelbase
@@ -7053,3 +7054,9 @@ becomes `0x7000_0000 + k × 4 MiB`): ntdll `0x7000_0000`, kernelbase
 The 32-bit ntdll adds `RtlWow64EnableFsRedirection` and
 `RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED` in a
 64-bit process (D1114).
+
+**Window system** (D1116): `MinwineWindow`'s structures are x86's in 32-bit
+code and converted per operation, but for `GetRawInputBuffer`'s records, which
+are x64's as on Windows. Menu, cursor, accelerator and input context handles
+have a narrow form there: kind in bits 28 to 30 (menu 1, cursor 2, accelerator
+3, input context 4), generation in bits 16 to 27, slot + 1 below.

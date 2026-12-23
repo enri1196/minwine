@@ -364,7 +364,9 @@ fn accept_language() -> ([u16; 16], usize) {
 /// the result `HRESULT_FROM_WIN32(ERROR_CANNOT_COPY)` with that last error
 /// (r1 `info-GetAcceptLanguagesW-*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAcceptLanguagesW(buf: u64, cch: u64) -> u32 {
+pub extern "system" fn GetAcceptLanguagesW(buf: Ptr, cch: Ptr) -> u32 {
+    let buf = nt_types::wide(buf);
+    let cch = nt_types::wide(cch);
     if cch == 0 {
         return E_INVALIDARG;
     }
@@ -396,7 +398,9 @@ pub extern "system" fn GetAcceptLanguagesW(buf: u64, cch: u64) -> u32 {
 /// a buffer too small gets nothing; one large enough also gets a NUL in
 /// its last byte (r1 `info-GetAcceptLanguagesA-*-64`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAcceptLanguagesA(buf: u64, cch: u64) -> u32 {
+pub extern "system" fn GetAcceptLanguagesA(buf: Ptr, cch: Ptr) -> u32 {
+    let buf = nt_types::wide(buf);
+    let cch = nt_types::wide(cch);
     if cch == 0 {
         return E_INVALIDARG;
     }

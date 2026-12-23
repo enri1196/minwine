@@ -451,7 +451,7 @@ const EXTRA_SELECTED: i32 = 8;
 pub(crate) fn register_system_classes(instance: u64) {
     let procedure = menu_window_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     let mut wc = WndClassExW {
-        cb_size: 80,
+        cb_size: size_of::<WndClassExW>() as u32,
         style: MENU_CLASS_STYLE,
         wnd_proc: nt_types::narrow(procedure as usize as u64),
         wnd_extra: 24,
@@ -757,7 +757,9 @@ pub extern "system" fn GetMenuItemRect(hwnd: SPtr, menu: SPtr, item: u32, rect: 
 /// value), on window `hwnd`'s menu bar when `menu` is it, else in the menu
 /// window showing popup menu `menu`; -1 for none.
 #[unsafe(no_mangle)]
-pub extern "system" fn MenuItemFromPoint(hwnd: u64, menu: u64, pt: u64) -> i32 {
+pub extern "system" fn MenuItemFromPoint(hwnd: SPtr, menu: SPtr, pt: u64) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let menu = nt_types::wide_s(menu);
     let (x, y) = (pt as u32 as i32, (pt >> 32) as u32 as i32);
     let (x, y) = (x as i64 as u64, y as i64 as u64);
     if hwnd != 0 && GetMenu(nt_types::narrow(hwnd)) == menu {

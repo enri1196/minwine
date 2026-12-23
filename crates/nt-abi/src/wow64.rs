@@ -20,6 +20,7 @@
 //! on as it is, so the handler answers it with the status Windows gives.
 
 mod info;
+mod window;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::abi::{
@@ -29,6 +30,7 @@ use nt_types::abi::{
 use nt_types::{NtStatus, RawCall, Sysno};
 
 pub use info::Out;
+pub use window::Window;
 
 /// What the thunks need of the calling thread and its process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,7 +179,8 @@ fn plan(nr: Sysno) -> Plan {
         // minwine's private calls: fixed-width payloads (nt-types).
         S::MinwinePlatformRequest => &[V, V, V, V],
         S::MinwineCallback => &[V, V, V, V, V],
-        S::MinwineWindow => &[V, V, V],
+        // Its structures depend on the operation (D1115 rule 7).
+        S::MinwineWindow => return Plan::Special,
         S::MinwineCreateProcess => &[V],
         S::MinwineConsole | S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
@@ -274,6 +277,8 @@ pub enum Fixup {
     /// 8-aligned `scratch` instead of the caller's `guest`, copied back
     /// (D1110: 32-bit callers get no alignment checks).
     Bounce { scratch: u64, guest: u64, len: u64 },
+    /// The structures of a `MinwineWindow` operation.
+    Window(Window),
 }
 
 /// The folders under `System32` that 32-bit code sees unredirected: D1110's
@@ -669,6 +674,7 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         S::NtQuerySection => info::section(t),
         S::NtQueryInformationToken => info::token(t),
         S::NtQueryMutant => info::mutant(t),
+        S::MinwineWindow => window::window(t),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }
@@ -703,6 +709,8 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
             }
         }
         Fixup::Out(o) => o.finish(status, ctx, mem)?,
+        Fixup::Window(w) if status.is_success() => w.finish(mem)?,
+        Fixup::Window(_) => {}
         Fixup::ClientId { scratch, guest } if status.is_success() => {
             let c = mem.read_pod(GuestPtr::<ClientId>::new(*scratch)).map_err(av)?;
             let x86 = ClientId32 { unique_process: c.unique_process as u32, unique_thread: c.unique_thread as u32 };

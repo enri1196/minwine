@@ -456,6 +456,9 @@ pub fn x86_absent(dir: &Path) -> BTreeSet<String> {
         }
         x86_only = false;
     }
+    // The x86 intrinsics have no stack probe (D11): ntdll's `__chkstk`, the
+    // x64 one's name (D103), is left out with it.
+    out.insert("___chkstk_ms".to_string());
     // An alias (`lstrcat = lstrcatA`) of a function left out is left out.
     let aliases: Vec<(String, String)> = forwarders(&def)
         .into_iter()
@@ -809,7 +812,7 @@ pub fn version_resource(v: &VersionInfo<'_>) {
     };
     for tool in &tools {
         let status = Command::new(tool)
-            .args(["--no-preprocess", "-F", "pe-x86-64", "-O", "coff", "-i"])
+            .args(["--no-preprocess", "-F", if is_x86() { "pe-i386" } else { "pe-x86-64" }, "-O", "coff", "-i"])
             .arg(&rc)
             .arg("-o")
             .arg(&obj)

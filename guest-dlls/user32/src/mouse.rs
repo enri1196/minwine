@@ -329,14 +329,14 @@ pub extern "system" fn SetDoubleClickTime(ms: u32) -> u32 {
 const TME_KNOWN: u32 = 0x1 | 0x2 | 0x10 | 0x4000_0000 | 0x8000_0000;
 const TME_QUERY: u32 = 0x4000_0000;
 
-/// TrackMouseEvent (D430; r1 `tme-*`): cbSize must be 24 (87), a flag
+/// TrackMouseEvent (D430; r1 `tme-*`): cbSize must be the structure's (87), a flag
 /// outside TME_HOVER, TME_LEAVE, TME_NONCLIENT, TME_QUERY and TME_CANCEL
 /// is 1004, a missing window 1400; TME_QUERY fills the structure.
 #[unsafe(no_mangle)]
 pub extern "system" fn TrackMouseEvent(tme: Ptr) -> u32 {
     let tme = nt_types::wide(tme);
     let tme = GuestPtr::<TrackMouseEvent>::new(tme);
-    if tme.is_null() || field!(tme, TrackMouseEvent.cb_size).read() != 24 {
+    if tme.is_null() || field!(tme, TrackMouseEvent.cb_size).read() != size_of::<TrackMouseEvent>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }

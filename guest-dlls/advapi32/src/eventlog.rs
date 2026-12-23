@@ -163,7 +163,7 @@ pub extern "system" fn ReportEventW(
     let mut text = [0u8; 200];
     let mut n = 0usize;
     for i in 0..usize::from(count) {
-        let s = GuestPtr::<u64>::new(strings).add(i).read();
+        let s = nt_types::wide(GuestPtr::<nt_types::Ptr>::new(strings).add(i).read());
         if i != 0 && n + 3 <= text.len() {
             text[n..n + 3].copy_from_slice(b" | ");
             n += 3;

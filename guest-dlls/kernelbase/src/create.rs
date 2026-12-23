@@ -205,7 +205,7 @@ fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
         match field!(e, AttributeEntry.attribute).read() {
             cp::ATTRIBUTE_HANDLE_LIST => {
                 let value = field!(e, AttributeEntry.value).read();
-                handles = Some((value, (field!(e, AttributeEntry.size).read() / 8) as u32));
+                handles = Some((value, (field!(e, AttributeEntry.size).read() / HANDLE) as u32));
             }
             cp::ATTRIBUTE_PSEUDOCONSOLE => pseudo = Some(field!(e, AttributeEntry.value).read()),
             _ => return Err(err::NOT_SUPPORTED),
@@ -695,17 +695,21 @@ pub extern "system" fn InitializeProcThreadAttributeList(list: Ptr, count: u32, 
     TRUE
 }
 
-/// The size an attribute's value must have (`None`: any multiple of 8 but
-/// 0; `Some(0)`: not an attribute this list accepts).
+/// A handle's size in this code.
+const HANDLE: u64 = ptr::PTR_BYTES;
+
+/// The size an attribute's value must have (`None`: any multiple of a
+/// handle's but 0; `Some(0)`: not an attribute this list accepts).
 fn attribute_size(attribute: u64) -> Option<u64> {
     match attribute {
         cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None, // handle list, job list
-        cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => Some(8), // parent, pseudoconsole
-        0x3_0003 | 0x3_0006 => Some(16),              // group affinity, UMS thread
-        0x2_0004 | 0x2_0019 => Some(2),               // preferred node, machine type
+        cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => Some(HANDLE), // parent, pseudoconsole
+        0x3_0003 => Some(size_of::<nt_types::abi::GroupAffinity>() as u64),
+        0x3_0006 => Some(16),           // UMS thread
+        0x2_0004 | 0x2_0019 => Some(2), // preferred node, machine type
         0x3_0005 | 0x2_000B | 0x2_000E | 0x2_000F | 0x2_0012 | 0x2_001A => Some(4),
-        0x2_0009 => Some(24), // security capabilities
-        0x2_0007 => Some(8),  // mitigation policy (the first 64 bits)
+        0x2_0009 => Some(2 * HANDLE + 8), // security capabilities
+        0x2_0007 => Some(8),              // mitigation policy (the first 64 bits)
         _ => Some(0),
     }
 }
@@ -739,7 +743,7 @@ pub extern "system" fn UpdateProcThreadAttribute(
         Some(n) if size != n && !(attribute == 0x2_0007 && matches!(size, 16 | 24)) => {
             return fail(ERROR_BAD_LENGTH);
         }
-        None if size == 0 || !size.is_multiple_of(8) => return fail(ERROR_BAD_LENGTH),
+        None if size == 0 || !size.is_multiple_of(HANDLE) => return fail(ERROR_BAD_LENGTH),
         _ => {}
     }
     // The entry first, then the count that publishes it, as before.

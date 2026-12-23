@@ -1029,6 +1029,7 @@ impl<H: Host> Runtime<H> {
     pub fn set_wow64(&self) {
         self.wow64.store(true, Ordering::Relaxed);
         lock(&self.modules).set_wow64();
+        lock(&self.windows).set_wow64();
     }
 
     pub(crate) fn is_wow64(&self) -> bool {

@@ -12,7 +12,7 @@ use guest_common::field;
 use crate::base::{self, read_guid, ts, write_guid};
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
 use nt_types::Ptr;
 
 nt_types::abi_struct! {
@@ -114,11 +114,11 @@ fn qi_obj(o: GuestPtr<ErrorObject>, iid: u64, out: u64) -> u32 {
     } else if g == IID_IERRORINFO {
         field!(o, ErrorObject.vt_info).addr()
     } else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     };
     ptr::fetch_add_u32(refs(o), 1);
-    write_u64(out, p);
+    write_ptr(out, p);
     hr::S_OK
 }
 
@@ -139,14 +139,14 @@ fn release_obj(o: GuestPtr<ErrorObject>) -> u32 {
 
 macro_rules! thunks {
     ($qi:ident, $ar:ident, $rl:ident, $off:expr) => {
-        extern "system" fn $qi(this: u64, iid: u64, out: u64) -> u32 {
-            qi_obj(obj_of(this, $off), iid, out)
+        extern "system" fn $qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+            qi_obj(obj_of(nt_types::wide(this), $off), nt_types::wide(iid), nt_types::wide(out))
         }
-        extern "system" fn $ar(this: u64) -> u32 {
-            addref_obj(obj_of(this, $off))
+        extern "system" fn $ar(this: Ptr) -> u32 {
+            addref_obj(obj_of(nt_types::wide(this), $off))
         }
-        extern "system" fn $rl(this: u64) -> u32 {
-            release_obj(obj_of(this, $off))
+        extern "system" fn $rl(this: Ptr) -> u32 {
+            release_obj(obj_of(nt_types::wide(this), $off))
         }
     };
 }
@@ -196,7 +196,7 @@ fn get_string(this: u64, text: Text, out: u64) -> u32 {
         return hr::E_INVALIDARG;
     }
     let o = obj_of(this, eo::VT_INFO);
-    write_u64(out, bstr_of(text(o).read()));
+    write_ptr(out, bstr_of(text(o).read()));
     hr::S_OK
 }
 extern "system" fn i_get_guid(this: Ptr, out: Ptr) -> u32 {
@@ -271,7 +271,7 @@ pub extern "system" fn CreateErrorInfo(out: Ptr) -> u32 {
         return hr::E_INVALIDARG;
     }
     let Some(object) = HeapBlock::new_zeroed(size_of::<ErrorObject>() as u64) else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     };
     let o = GuestPtr::<ErrorObject>::new(object.addr());
@@ -279,7 +279,7 @@ pub extern "system" fn CreateErrorInfo(out: Ptr) -> u32 {
     field!(o, ErrorObject.vt_info).write(VT_INFO.load(Ordering::Acquire));
     field!(o, ErrorObject.refs).write(1);
     // The program's until its last `Release`.
-    write_u64(out, object.into_raw() + eo::VT_CREATE);
+    write_ptr(out, object.into_raw() + eo::VT_CREATE);
     hr::S_OK
 }
 
@@ -311,6 +311,6 @@ pub extern "system" fn GetErrorInfo(reserved: u32, out: Ptr) -> u32 {
     }
     let cur = base::ts_get(ts::errinfo);
     base::ts_set(ts::errinfo, 0);
-    write_u64(out, cur);
+    write_ptr(out, cur);
     if cur == 0 { hr::S_FALSE } else { hr::S_OK }
 }

@@ -24111,10 +24111,10 @@ user32.dll	GetCIMSSM	later	later	missing	POST	post-M9	user32-unowned-post-m9	use
 user32.dll	GetCapture	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	GetCaretBlinkTime	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	t26-user32-cursor-icons-caret
 user32.dll	GetCaretPos	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	t26-user32-cursor-icons-caret
-user32.dll	GetClassInfoA	later	later	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	GetClassInfoA	later	M11	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	GetClassInfoExA	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	t26-user32-window-relations
 user32.dll	GetClassInfoExW	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	t26-user32-window-relations
-user32.dll	GetClassInfoW	later	later	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	GetClassInfoW	later	M11	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	GetClassLongA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	GetClassLongPtrA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	GetClassLongPtrW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
@@ -24794,9 +24794,9 @@ user32.dll	gSharedInfo	later	later	missing	POST	post-M9	user32-unowned-post-m9	u
 user32.dll	gapfnScSendMessage	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	keybd_event	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	mouse_event	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
-user32.dll	wsprintfA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	wsprintfA	later	M11	tested	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	wsprintfW	later	M9	implemented	T26	M9	user32-drawing-helpers	t26-user32-drawing
-user32.dll	wvsprintfA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	wvsprintfA	later	M11	implemented	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	wvsprintfW	later	M9	implemented	T26	M9	user32-drawing-helpers	t26-user32-drawing
 userenv.dll	AreThereVisibleLogoffScripts	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 userenv.dll	AreThereVisibleShutdownScripts	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

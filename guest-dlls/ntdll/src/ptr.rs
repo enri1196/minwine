@@ -237,6 +237,12 @@ mod x86 {
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
+        fn DbgUiRemoteBreakin(context: u32) -> !;
+    }
+
+    /// `DbgUiRemoteBreakin`'s address (except32.rs), a thread start routine.
+    pub fn dbg_ui_remote_breakin() -> u64 {
+        DbgUiRemoteBreakin as unsafe extern "system" fn(u32) -> ! as usize as u64
     }
 
     /// Call an x86 exception handler, `handler(record, frame, context, dc)`,

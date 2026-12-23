@@ -14,7 +14,7 @@
 //! `LocalAlloc` memory the caller frees with `LocalFree`, and the part
 //! pointers point into them.
 
-use guest_common::ptr::{GuestPtr, addr_of, wcslen, write_u64};
+use guest_common::ptr::{GuestPtr, addr_of, wcslen, write_ptr};
 use nt_types::abi::{ExplicitAccess, SecurityDescriptor, SecurityDescriptorRelative};
 use rtl::secdesc::{self, Acl, Child, Entry, Mapping, Sid};
 use rtl::sid;
@@ -276,12 +276,12 @@ fn get(o: &Opened, info: u32, parts: [u64; 4], sd_out: u64) -> u32 {
     let sd = block.addr();
     for (out, at) in parts.into_iter().zip([Part::Owner, Part::Group, Part::Dacl, Part::Sacl]) {
         if out != 0 {
-            write_u64(out, part(sd, at));
+            write_ptr(out, part(sd, at));
         }
     }
     let raw = block.into_raw();
     if sd_out != 0 {
-        write_u64(sd_out, raw);
+        write_ptr(sd_out, raw);
     }
     SUCCESS
 }
@@ -768,7 +768,7 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
     }
     if n == 0 && old == 0 {
         // Nothing to build: no ACL (Wine's tests, which ran on Windows).
-        write_u64(new_out, 0);
+        write_ptr(new_out, 0);
         return SUCCESS;
     }
     let old_at = reader(old);
@@ -786,7 +786,7 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
         }
     });
     debug_assert_eq!(wrote, Ok(size));
-    write_u64(new_out, block.into_raw());
+    write_ptr(new_out, block.into_raw());
     SUCCESS
 }
 

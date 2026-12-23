@@ -396,7 +396,8 @@ fn cur_entry(f: &[u8], size: i32) -> Option<CurEntry> {
 /// user32-ani`). A file that cannot be opened keeps CreateFileW's error; one
 /// that is neither format is NULL with ERROR_INVALID_DATA (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadCursorFromFileW(path: u64) -> u64 {
+pub extern "system" fn LoadCursorFromFileW(path: Ptr) -> u64 {
+    let path = nt_types::wide(path);
     let (block, n) = match read_file(path) {
         Ok(v) => v,
         Err(e) => {
@@ -421,7 +422,15 @@ pub extern "system" fn LoadCursorFromFileW(path: u64) -> u64 {
     let image = &all[base + off..base + off + size];
     ptr::write_bytes(GuestPtr::new(res.addr()), &spot_bytes);
     ptr::write_bytes(GuestPtr::new(res.addr()).add(head), image);
-    let h = CreateIconFromResourceEx(res.addr(), (head + size) as u32, 0, 0x0003_0000, 0, 0, LR_DEFAULTSIZE);
+    let h = CreateIconFromResourceEx(
+        nt_types::narrow(res.addr()),
+        (head + size) as u32,
+        0,
+        0x0003_0000,
+        0,
+        0,
+        LR_DEFAULTSIZE,
+    );
     if h == 0 {
         ptr::set_last_error(ERROR_INVALID_DATA);
     }

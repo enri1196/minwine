@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
 #[cfg(not(target_arch = "x86"))]
-use guest_common::ptr::{read_u32, write_u32, write_u64};
+use guest_common::ptr::{read_u32, write_ptr, write_u32, write_u64};
 use nt_types::abi::{ExceptionRecord, disposition as disp};
 // x64 contexts only: x86 has no xstate yet (D1113).
 #[cfg(not(target_arch = "x86"))]
@@ -199,7 +199,7 @@ pub extern "system" fn InitializeContext2(buffer: Ptr, flags: u32, context: Ptr,
     if !NtStatus(s).is_success() {
         return base::bool_of(s);
     }
-    write_u64(context, imports::RtlLocateLegacyContext(ex, 0));
+    write_ptr(context, imports::RtlLocateLegacyContext(ex, 0));
     write_u32(length, need);
     TRUE
 }

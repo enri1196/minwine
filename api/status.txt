@@ -3366,6 +3366,8 @@ user32.dll OemToCharBuffA                           partial   # post-M9 row; no 
 user32.dll OemToCharW                               partial   # post-M9 row; no best-fit mappings (D387)
 user32.dll wsprintfW                                implemented   # post-M9 row; no floating point, as Windows (D387)
 user32.dll wvsprintfW                               implemented   # post-M9 row; as wsprintfW
+user32.dll wsprintfA                                tested  tests=conformance:m11_wow64_user32   # wsprintfW in ANSI (D1116)
+user32.dll wvsprintfA                               implemented   # as wsprintfA (D1116)
 user32.dll LoadStringW                              tested   tests=conformance:m9_mui   # the block in the thread's UI-language order, satellites included; an empty string 0 with the last error untouched; a missing block FindResource's error (m9_mui_probe r2 fallback, satellite; D668 item 3)
 user32.dll LoadStringA                              tested   tests=conformance:m9_mui   # as LoadStringW, converted whole in the ANSI code page then cut
 user32.dll GetSysColor                              implemented   # post-M9 row

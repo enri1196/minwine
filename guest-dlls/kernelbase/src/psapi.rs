@@ -97,7 +97,7 @@ pub extern "system" fn K32EnumProcessModules(h: SPtr, modules: Ptr, cb: u32, nee
         n += 1;
         true
     });
-    write_u32(needed, (8 * n) as u32);
+    write_u32(needed, (ptr::PTR_BYTES * n) as u32);
     TRUE
 }
 
@@ -207,13 +207,13 @@ pub extern "system" fn K32GetModuleInformation(h: SPtr, module: Ptr, info: Ptr, 
 static PEAKS: guest_common::sync::SpinLock<(u64, u64)> = guest_common::sync::SpinLock::new((0, 0));
 
 /// `BOOL K32GetProcessMemoryInfo(HANDLE Process, PPROCESS_MEMORY_COUNTERS
-/// ppsmemCounters, DWORD cb)`: `PROCESS_MEMORY_COUNTERS` (72 bytes) or
-/// `_EX` (80), from the calling process's address space as
+/// ppsmemCounters, DWORD cb)`: `PROCESS_MEMORY_COUNTERS` (72 bytes,
+/// 40 in 32-bit code) or `_EX` (80, 44), from the calling process's address space as
 /// `NtQueryVirtualMemory` walks it. minwine has no residency or page-fault
 /// counts: `WorkingSetSize` is every committed byte, `PagefileUsage` and
 /// `PrivateUsage` the committed private bytes, the peaks the largest
 /// values a query has seen, and the fault and pool counts 0 (inferred, a
-/// partial answer). A `cb` short of 72 is `ERROR_INSUFFICIENT_BUFFER`.
+/// partial answer). A `cb` short of the first is `ERROR_INSUFFICIENT_BUFFER`.
 #[unsafe(no_mangle)]
 pub extern "system" fn K32GetProcessMemoryInfo(h: SPtr, counters: Ptr, cb: u32) -> u32 {
     let h = nt_types::wide_s(h);
@@ -224,7 +224,7 @@ pub extern "system" fn K32GetProcessMemoryInfo(h: SPtr, counters: Ptr, cb: u32) 
     if let Err(e) = own(h) {
         return fail(e);
     }
-    if cb < 72 {
+    if (cb as usize) < core::mem::offset_of!(ProcessMemoryCountersEx, private_usage) {
         return fail(err::INSUFFICIENT_BUFFER);
     }
     let (mut committed, mut private, mut at) = (0u64, 0u64, 0u64);

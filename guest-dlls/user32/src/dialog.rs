@@ -56,10 +56,10 @@ const BM_SETSTYLE: u32 = 0xF4;
 const BM_CLICK: u32 = 0xF5;
 const BN_CLICKED: u64 = 0;
 
-const DWLP_MSGRESULT: i32 = 0;
-const DWLP_DLGPROC: i32 = 8;
+const DWLP_MSGRESULT: i32 = nt_types::window::dwlp::MSGRESULT;
+const DWLP_DLGPROC: i32 = nt_types::window::dwlp::DLGPROC;
 /// The private bytes after DWLP_USER (DLGWINDOWEXTRA is 30).
-const PRIVATE: u64 = 24;
+const PRIVATE: u64 = nt_types::window::dwlp::PRIVATE as u64;
 /// The six private bytes hold the info block's address whole: every guest
 /// mapping, the process heap's blocks included, lies below
 /// `layout::GUEST_END` (2^46, D26), so an address needs at most 48 bits

@@ -831,6 +831,9 @@ plan ntdll.dll NtReadVirtualMemory|ZwReadVirtualMemory|NtGetNextThread|ZwGetNext
 # D993: the PS PC SDK packer resolves user32's CloseWindow and stops
 # when the export is missing.
 plan user32.dll CloseWindow M11
+# D1116: the ANSI wsprintf pair and the size-less GetClassInfo, which older
+# 32-bit programs and their installers import.
+plan user32.dll GetClassInfoA|GetClassInfoW|wsprintfA|wvsprintfA M11
 # D998: the PS PC SDK packer looks NtRaiseHardError up among ntdll's
 # exports and reads its code.
 plan ntdll.dll NtRaiseHardError|ZwRaiseHardError M11

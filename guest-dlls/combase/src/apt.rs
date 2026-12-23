@@ -14,7 +14,7 @@ use com::hr;
 use crate::base::{self, lock, read_guid, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{GuestPtr, read_u64, write_u32, write_u64};
+use crate::ptr::{GuestPtr, read_u64, write_ptr, write_u32, write_u64};
 use nt_types::Ptr;
 
 pub const MAX: usize = 64;
@@ -63,10 +63,10 @@ extern "system" fn ctx_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return hr::E_POINTER;
     }
     if read_guid(iid) == IID_IUNKNOWN {
-        write_u64(out, this);
+        write_ptr(out, this);
         return hr::S_OK;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     hr::E_NOINTERFACE
 }
 extern "system" fn ctx_ref(_this: Ptr) -> u32 {
@@ -78,7 +78,7 @@ extern "system" fn ctx_ref(_this: Ptr) -> u32 {
 /// without memory.
 fn new_context() -> u64 {
     HeapBlock::new_zeroed(16).map_or(0, |o| {
-        write_u64(o.addr(), CONTEXT_VT.load(Ordering::Acquire));
+        write_ptr(o.addr(), CONTEXT_VT.load(Ordering::Acquire));
         o.into_raw()
     })
 }
@@ -285,7 +285,7 @@ pub extern "system" fn CoIncrementMTAUsage(out: Ptr) -> u32 {
     };
     write_u64(c.addr(), COOKIE_LIVE);
     // Never freed: a released cookie stays recognizable (below).
-    write_u64(out, c.into_raw());
+    write_ptr(out, c.into_raw());
     let _g = lock();
     join_mta_locked();
     hr::S_OK
@@ -375,7 +375,7 @@ pub extern "system" fn CoGetContextToken(out: Ptr) -> u32 {
     }
     match current() {
         Some(a) => {
-            write_u64(out, CONTEXT[a].load(Ordering::Acquire));
+            write_ptr(out, CONTEXT[a].load(Ordering::Acquire));
             hr::S_OK
         }
         None => hr::CO_E_NOTINITIALIZED,

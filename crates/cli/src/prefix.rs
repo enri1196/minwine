@@ -384,7 +384,7 @@ impl Prefix {
         let mut names: Vec<String> = fs::read_dir(source)?
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| n.to_ascii_lowercase().ends_with(".dll"))
+            .filter(|n| [".dll", ".drv"].iter().any(|e| n.to_ascii_lowercase().ends_with(e)))
             .collect();
         names.sort();
         let mut written = Vec::new();

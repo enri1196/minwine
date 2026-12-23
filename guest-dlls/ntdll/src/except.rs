@@ -42,9 +42,8 @@ use guest_common::field;
 use nt_types::Sysno;
 #[cfg(not(target_arch = "x86"))]
 use nt_types::abi::{
-    ClientId, ExceptionFrame, ExceptionRecord, InvertedFunctionTableEntry, JumpBuffer, KnonvolatileContextPointers,
-    KuserSharedDataPage, MachineFrame, MemoryBasicInformation, Peb, ProcessBasicInformation, Teb, TebActiveFrame,
-    ThreadBasicInformation, XmmSaveArea32, disposition as disp,
+    ClientId, ExceptionFrame, InvertedFunctionTableEntry, JumpBuffer, KnonvolatileContextPointers, KuserSharedDataPage,
+    MachineFrame, MemoryBasicInformation, Peb, ThreadBasicInformation, XmmSaveArea32,
 };
 use nt_types::abi::{ExceptionRecord, ProcessBasicInformation, Teb, TebActiveFrame, disposition as disp};
 #[cfg(not(target_arch = "x86"))]
@@ -643,6 +642,7 @@ pub(crate) fn image_of(pc: u64) -> Option<(u64, u64)> {
 
 /// The image covering `pc`: its entry in the inverted function table, or,
 /// while the process starts, an image view's (D981).
+#[cfg(not(target_arch = "x86"))]
 fn image_entry(pc: u64) -> Option<InvertedFunctionTableEntry> {
     if let Ok(Some(e)) = unwind::lookup_image(&Raw, inverted_table(), pc) {
         return Some(e);
@@ -656,20 +656,27 @@ fn image_entry(pc: u64) -> Option<InvertedFunctionTableEntry> {
 /// which the main thread does once the loader has initialized every module
 /// and run the exe's TLS callbacks, before the exe's entry point; any other
 /// thread waits for the loader lock until then (D981).
+#[cfg(not(target_arch = "x86"))]
 pub(crate) static PROCESS_STARTING: AtomicBool = AtomicBool::new(true);
 
 /// `MEM_COMMIT`, `MEM_IMAGE`, `PAGE_GUARD`.
+#[cfg(not(target_arch = "x86"))]
 const MEM_COMMIT: u32 = 0x1000;
+#[cfg(not(target_arch = "x86"))]
 const MEM_IMAGE: u32 = 0x100_0000;
+#[cfg(not(target_arch = "x86"))]
 const PAGE_GUARD: u32 = 0x100;
 /// The protections a read may go through: `PAGE_READONLY`, `_READWRITE`,
 /// `_WRITECOPY`, `PAGE_EXECUTE_READ`, `_READWRITE`, `_WRITECOPY`.
+#[cfg(not(target_arch = "x86"))]
 const READABLE: u32 = 0x02 | 0x04 | 0x08 | 0x20 | 0x40 | 0x80;
 /// Regions of one view followed at most (one per run of pages of one
 /// protection; bounds the walk).
+#[cfg(not(target_arch = "x86"))]
 const MAX_VIEW_REGIONS: usize = 1024;
 
 /// `NtQueryVirtualMemory(MemoryBasicInformation)` of `addr`.
+#[cfg(not(target_arch = "x86"))]
 fn region(addr: u64) -> Option<MemoryBasicInformation> {
     let mut mbi = MemoryBasicInformation::default();
     let len = size_of::<MemoryBasicInformation>() as u64;
@@ -678,6 +685,7 @@ fn region(addr: u64) -> Option<MemoryBasicInformation> {
 }
 
 /// A committed region whose pages may be read.
+#[cfg(not(target_arch = "x86"))]
 fn readable_region(r: &MemoryBasicInformation) -> bool {
     r.state == MEM_COMMIT && r.protect & READABLE != 0 && r.protect & PAGE_GUARD == 0
 }
@@ -697,6 +705,7 @@ fn readable_region(r: &MemoryBasicInformation) -> bool {
 /// the headers are read only inside their readable region, the image must
 /// lie inside the view's committed extent, and a table outside a readable
 /// region is dropped (the view is still the image, without functions).
+#[cfg(not(target_arch = "x86"))]
 fn start_up_view(pc: u64) -> Option<InvertedFunctionTableEntry> {
     if !PROCESS_STARTING.load(Ordering::Acquire) || !(GUEST_START..GUEST_END).contains(&pc) {
         return None;
@@ -1107,6 +1116,7 @@ pub(crate) extern "system" fn raw_NtRaiseException(record: u64, context: u64, fi
 }
 
 /// The body `NtRaiseException` and its raw entry share.
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
@@ -1277,6 +1287,7 @@ pub(crate) extern "system" fn raw_NtContinue(context: u64, _test_alert: u8) -> u
 }
 
 /// The body `NtContinue` and its raw entry share.
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtContinue(context: u64, _test_alert: u8) -> u32 {
@@ -1304,6 +1315,7 @@ pub(crate) extern "system" fn raw_NtContinueEx(context: u64, _argument: u64) -> 
 }
 
 /// The body `NtContinueEx` and its raw entry share.
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtContinueEx(context: u64, _argument: u64) -> u32 {
@@ -1606,6 +1618,7 @@ extern "system" fn copy_mapped_handler(record: u64, frame: u64, context: u64, _d
 /// never returns, and the thread and the process go on (exit 0). That the
 /// loader then calls the next module's callbacks is inferred. One
 /// `MinwineLog` line says what was taken.
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn tls_callback_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
     let r = record_at(record);
@@ -1647,10 +1660,11 @@ pub extern "system" fn RtlSetUnhandledExceptionFilter(filter: Ptr) {
 /// `EXCEPTION_CONTINUE_SEARCH` when none is set or a stack report (D843)
 /// has started. For frames outside the thread's start that end the
 /// process as Windows' outermost `__except` does (D982).
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn unhandled_filter(record: u64, context: u64) -> i32 {
     let encoded = UNHANDLED_FILTER.load(Ordering::Acquire);
-    let filter = if encoded == 0 { 0 } else { crate::process::RtlDecodePointer(encoded) };
+    let filter = if encoded == 0 { 0 } else { crate::process::RtlDecodePointer(nt_types::narrow(encoded)) };
     if filter == 0 || REPORTING.load(Ordering::Acquire) {
         return disp::FILTER_CONTINUE_SEARCH;
     }
@@ -1911,6 +1925,7 @@ pub(crate) extern "system" fn raw_NtGetContextThread(thread: u64, context: u64) 
 }
 
 /// The body `NtGetContextThread` and its raw entry share.
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtGetContextThread(thread: u64, context: u64) -> u32 {
@@ -1958,6 +1973,7 @@ pub(crate) extern "system" fn raw_NtSetContextThread(thread: u64, context: u64) 
 }
 
 /// The body `NtSetContextThread` and its raw entry share.
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtSetContextThread(thread: u64, context: u64) -> u32 {

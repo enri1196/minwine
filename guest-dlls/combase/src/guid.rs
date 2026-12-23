@@ -8,7 +8,7 @@ use crate::activate::{self, HKCR};
 use crate::base::{self, Wide, read_guid, write_guid};
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, GuestPtr, addr_of, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, write_ptr};
 use nt_types::Ptr;
 
 /// `int StringFromGUID2(REFGUID rguid, LPOLESTR lpsz, int cchMax)`: 39, or 0
@@ -39,7 +39,7 @@ pub extern "system" fn StringFromCLSID(guid: Ptr, out: Ptr) -> u32 {
     let t = g::format(&read_guid(guid));
     let s = CoTaskBlock::from_units(t[..38].iter().copied());
     let ok = s.is_some();
-    write_u64(out, s.map_or(0, CoTaskBlock::into_raw));
+    write_ptr(out, s.map_or(0, CoTaskBlock::into_raw));
     if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
@@ -209,7 +209,7 @@ pub extern "system" fn ProgIDFromCLSID(clsid: Ptr, out: Ptr) -> u32 {
     }
     let c = read_guid(clsid);
     if let Some(s) = progid_of_context(&c) {
-        write_u64(out, s);
+        write_ptr(out, s);
         return hr::S_OK;
     }
     let text = g::format(&c);
@@ -224,11 +224,11 @@ pub extern "system" fn ProgIDFromCLSID(clsid: Ptr, out: Ptr) -> u32 {
     });
     match found.flatten() {
         Some(v) => {
-            write_u64(out, CoTaskBlock::from_units(base::units(v.addr())).map_or(0, CoTaskBlock::into_raw));
+            write_ptr(out, CoTaskBlock::from_units(base::units(v.addr())).map_or(0, CoTaskBlock::into_raw));
             hr::S_OK
         }
         None => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             hr::REGDB_E_CLASSNOTREG
         }
     }

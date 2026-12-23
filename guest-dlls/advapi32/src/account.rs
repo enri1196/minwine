@@ -11,7 +11,8 @@
 //! after the computer, as that run showed them on a machine in no domain.
 //! Other accounts of the machine are not known (`limit account-names`).
 
-use guest_common::ptr::{GuestPtr, read_u32, wcslen, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, read_u32, wcslen, write_ptr, write_u32};
+use nt_types::Ptr;
 use rtl::secdesc::Sid;
 use rtl::sid;
 
@@ -173,14 +174,20 @@ fn put_name(out: u64, n: &Name) {
 /// only).
 #[unsafe(no_mangle)]
 pub extern "system" fn LookupAccountSidW(
-    _system: u64,
-    sid_p: u64,
-    name: u64,
-    cch_name: u64,
-    domain: u64,
-    cch_domain: u64,
-    use_p: u64,
+    _system: Ptr,
+    sid_p: Ptr,
+    name: Ptr,
+    cch_name: Ptr,
+    domain: Ptr,
+    cch_domain: Ptr,
+    use_p: Ptr,
 ) -> u32 {
+    let sid_p = nt_types::wide(sid_p);
+    let name = nt_types::wide(name);
+    let cch_name = nt_types::wide(cch_name);
+    let domain = nt_types::wide(domain);
+    let cch_domain = nt_types::wide(cch_domain);
+    let use_p = nt_types::wide(use_p);
     if sid_p == 0 || cch_name == 0 || cch_domain == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -213,14 +220,20 @@ pub extern "system" fn LookupAccountSidW(
 /// `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
 pub extern "system" fn LookupAccountNameW(
-    _system: u64,
-    name: u64,
-    sid_out: u64,
-    cb_sid: u64,
-    domain: u64,
-    cch_domain: u64,
-    use_p: u64,
+    _system: Ptr,
+    name: Ptr,
+    sid_out: Ptr,
+    cb_sid: Ptr,
+    domain: Ptr,
+    cch_domain: Ptr,
+    use_p: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let sid_out = nt_types::wide(sid_out);
+    let cb_sid = nt_types::wide(cb_sid);
+    let domain = nt_types::wide(domain);
+    let cch_domain = nt_types::wide(cch_domain);
+    let use_p = nt_types::wide(use_p);
     if name == 0 || cb_sid == 0 || cch_domain == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -257,7 +270,9 @@ pub extern "system" fn LookupAccountNameW(
 /// is `ERROR_INVALID_PARAMETER`, a SID of revision 2 `ERROR_INVALID_SID`.
 /// Inferred: a NULL out pointer is `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ConvertSidToStringSidW(sid_p: u64, out: u64) -> u32 {
+pub extern "system" fn ConvertSidToStringSidW(sid_p: Ptr, out: Ptr) -> u32 {
+    let sid_p = nt_types::wide(sid_p);
+    let out = nt_types::wide(out);
     if sid_p == 0 || out == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -286,7 +301,7 @@ pub extern "system" fn ConvertSidToStringSidW(sid_p: u64, out: u64) -> u32 {
         at += 1;
     });
     dst.add(at).write(0);
-    write_u64(out, block.into_raw());
+    write_ptr(out, block.into_raw());
     TRUE
 }
 
@@ -295,7 +310,9 @@ pub extern "system" fn ConvertSidToStringSidW(sid_p: u64, out: u64) -> u32 {
 /// 50122810967 showed). Inferred: a NULL argument is
 /// `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ConvertStringSidToSidW(s: u64, out: u64) -> u32 {
+pub extern "system" fn ConvertStringSidToSidW(s: Ptr, out: Ptr) -> u32 {
+    let s = nt_types::wide(s);
+    let out = nt_types::wide(out);
     if s == 0 || out == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -319,6 +336,6 @@ pub extern "system" fn ConvertStringSidToSidW(s: u64, out: u64) -> u32 {
     for (i, &b) in bytes[..n].iter().enumerate() {
         dst.add(i).write(b);
     }
-    write_u64(out, block.into_raw());
+    write_ptr(out, block.into_raw());
     TRUE
 }

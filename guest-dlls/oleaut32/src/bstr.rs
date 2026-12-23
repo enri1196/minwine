@@ -4,7 +4,7 @@
 
 use com::bstr::{HEADER, Header, block_size};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, read_ptr, write_ptr};
 
 use crate::imports as k;
 use nt_types::Ptr;
@@ -111,10 +111,10 @@ pub extern "system" fn SysStringByteLen(p: Ptr) -> u32 {
 pub extern "system" fn SysReAllocString(pb: Ptr, s: Ptr) -> i32 {
     let pb = nt_types::wide(pb);
     let s = nt_types::wide(s);
-    let old = read_u64(pb);
+    let old = read_ptr(pb);
     if s == 0 {
         free(old);
-        write_u64(pb, 0);
+        write_ptr(pb, 0);
         return 1;
     }
     let new = SysAllocString(nt_types::narrow(s));
@@ -122,7 +122,7 @@ pub extern "system" fn SysReAllocString(pb: Ptr, s: Ptr) -> i32 {
         return 0;
     }
     free(old);
-    write_u64(pb, new);
+    write_ptr(pb, new);
     1
 }
 
@@ -131,13 +131,13 @@ pub extern "system" fn SysReAllocString(pb: Ptr, s: Ptr) -> i32 {
 pub extern "system" fn SysReAllocStringLen(pb: Ptr, s: Ptr, n: u32) -> i32 {
     let pb = nt_types::wide(pb);
     let s = nt_types::wide(s);
-    let old = read_u64(pb);
+    let old = read_ptr(pb);
     let bytes = 2 * u64::from(n);
     let new = if s == 0 { make(old, bytes, u64::from(byte_len(old))) } else { make(s, bytes, bytes) };
     if new == 0 {
         return 0;
     }
     free(old);
-    write_u64(pb, new);
+    write_ptr(pb, new);
     1
 }

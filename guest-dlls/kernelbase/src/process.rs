@@ -456,7 +456,8 @@ static WER_RUNTIME_MODULES: AtomicU32 = AtomicU32::new(0);
 /// registry list, which Learn requires only for the crash-time load
 /// (inferred). `WerUnregisterRuntimeExceptionModule` is not exported.
 #[unsafe(no_mangle)]
-pub extern "system" fn WerRegisterRuntimeExceptionModule(dll: u64, _context: u64) -> u32 {
+pub extern "system" fn WerRegisterRuntimeExceptionModule(dll: Ptr, _context: Ptr) -> u32 {
+    let dll = nt_types::wide(dll);
     if dll == 0 {
         return hresult_of(err::INVALID_PARAMETER);
     }
@@ -469,7 +470,10 @@ pub extern "system" fn WerRegisterRuntimeExceptionModule(dll: u64, _context: u64
 /// Result)` (D907): `NtIsProcessInJob`'s two success statuses as TRUE and
 /// FALSE; its errors as the last error.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsProcessInJob(process: u64, job: u64, result: u64) -> u32 {
+pub extern "system" fn IsProcessInJob(process: SPtr, job: SPtr, result: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let job = nt_types::wide_s(job);
+    let result = nt_types::wide(result);
     let s = imports::NtIsProcessInJob(process, job);
     let v = match NtStatus(s) {
         NtStatus::PROCESS_IN_JOB => 1,

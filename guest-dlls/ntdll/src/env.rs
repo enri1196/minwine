@@ -265,13 +265,19 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(environment: Ptr, source: P
 /// `runtime.dll`) finds it by walking ntdll's exports.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExpandEnvironmentStrings(
-    environment: u64,
-    source: u64,
-    source_len: u64,
-    dest: u64,
-    dest_len: u64,
-    ret: u64,
+    environment: Ptr,
+    source: Ptr,
+    source_len: Ptr,
+    dest: Ptr,
+    dest_len: Ptr,
+    ret: Ptr,
 ) -> u32 {
+    let environment = nt_types::wide(environment);
+    let source = nt_types::wide(source);
+    let source_len = nt_types::wide(source_len);
+    let dest = nt_types::wide(dest);
+    let dest_len = nt_types::wide(dest_len);
+    let ret = nt_types::wide(ret);
     let n = source_len as usize;
     if n > MAX_BLOCK_UNITS || (source == 0 && n != 0) {
         return NtStatus::INVALID_PARAMETER.to_raw();
@@ -289,7 +295,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings(
         RtlReleasePebLock();
     }
     if ret != 0 {
-        write_u64(ret, n as u64 + 1);
+        ptr::write_ptr(ret, n as u64 + 1);
     }
     if n + 1 > room || dest == 0 {
         return NtStatus::BUFFER_TOO_SMALL.to_raw();

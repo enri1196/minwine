@@ -146,7 +146,7 @@ fn serve(r: &Record) -> Receipt {
 fn class_ex(wc: u64) -> WndClassExW {
     let wc = GuestPtr::<WndClassW>::new(wc).read();
     WndClassExW {
-        cb_size: 80,
+        cb_size: size_of::<WndClassExW>() as u32,
         style: wc.style,
         wnd_proc: wc.wnd_proc,
         cls_extra: wc.cls_extra,
@@ -203,7 +203,7 @@ pub extern "system" fn RegisterClassExW(class: Ptr) -> u16 {
 pub extern "system" fn RegisterClassExA(class: Ptr) -> u16 {
     let class = nt_types::wide(class);
     let class = GuestPtr::<WndClassExW>::new(class);
-    if class.is_null() || field!(class, WndClassExW.cb_size).read() != 80 {
+    if class.is_null() || field!(class, WndClassExW.cb_size).read() != size_of::<WndClassExW>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }
@@ -481,7 +481,7 @@ fn class_menu(style: u32, menu: u64, class: u64, instance: u64) -> (u64, bool) {
         return (menu, false);
     }
     let error = ptr::last_error();
-    let mut wc = WndClassExW { cb_size: 80, ..WndClassExW::default() };
+    let mut wc = WndClassExW { cb_size: size_of::<WndClassExW>() as u32, ..WndClassExW::default() };
     let mut loaded = 0;
     let request = [op::class::INFO, instance, class, ptr::addr_of(&mut wc), op::class::INFO_CREATE];
     if call(op::CLASS, &request) != 0 && wc.menu_name != 0 {
@@ -820,12 +820,13 @@ pub extern "system" fn ShowWindow(hwnd: SPtr, command: i32) -> u32 {
 /// window; for a handle that is no window FALSE with
 /// ERROR_INVALID_WINDOW_HANDLE (inferred: no native run observes it).
 #[unsafe(no_mangle)]
-pub extern "system" fn CloseWindow(hwnd: u64) -> u32 {
-    if state::IsWindow(hwnd) == 0 {
+pub extern "system" fn CloseWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    if state::IsWindow(nt_types::narrow(hwnd)) == 0 {
         ptr::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return 0;
     }
-    ShowWindow(hwnd, SW_MINIMIZE);
+    ShowWindow(nt_types::narrow(hwnd), SW_MINIMIZE);
     1
 }
 
@@ -877,6 +878,19 @@ pub extern "system" fn CallWindowProcA(prev: Ptr, hwnd: SPtr, message: u32, wpar
 
 // ------------------------------------------------------------ longs
 
+/// The bytes a `Get`/`SetWindowLongPtr` or `ClassLongPtr` call moves: a
+/// pointer. The host takes 8 for every index that names a value of its own
+/// (a negative one) and the caller's pointer size for the extra bytes.
+pub(crate) fn ptr_width(index: i32) -> u64 {
+    if cfg!(target_arch = "x86") && index >= 0 { 4 } else { 8 }
+}
+
+/// The bytes a `Get`/`SetWindowLong` or `ClassLong` call moves: 4; in the
+/// 32-bit user32, where these are the only form, as [`ptr_width`].
+pub(crate) fn long_width(index: i32) -> u64 {
+    if cfg!(target_arch = "x86") { ptr_width(index) } else { 4 }
+}
+
 fn long(hwnd: u64, index: i32, set: bool, value: u64, width: u64, ansi: bool) -> u64 {
     // A style change is announced with WM_STYLECHANGING, which may alter
     // it, and WM_STYLECHANGED (M9 Task 25, run r2 fs-style-trace).
@@ -899,70 +913,76 @@ fn class_long(hwnd: u64, index: i32, width: u64, ansi: bool) -> u64 {
     if index == state::GCLP_MENUNAME { state::menu_name_for(value, ansi) } else { value }
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
-    long(hwnd, index, false, 0, 8, false)
+    long(hwnd, index, false, 0, ptr_width(index), false)
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetWindowLongPtrA(hwnd: u64, index: i32) -> u64 {
-    long(hwnd, index, false, 0, 8, true)
+    long(hwnd, index, false, 0, ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    long(hwnd, index, false, 0, 4, false) as u32
+    long(hwnd, index, false, 0, long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetWindowLongA(hwnd: SPtr, index: i32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    long(hwnd, index, false, 0, 4, true) as u32
+    long(hwnd, index, false, 0, long_width(index), true) as u32
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
-    long(hwnd, index, true, value, 8, false)
+    long(hwnd, index, true, value, ptr_width(index), false)
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn SetWindowLongPtrA(hwnd: u64, index: i32, value: u64) -> u64 {
-    long(hwnd, index, true, value, 8, true)
+    long(hwnd, index, true, value, ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWindowLongW(hwnd: SPtr, index: i32, value: u32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    long(hwnd, index, true, u64::from(value), 4, false) as u32
+    long(hwnd, index, true, u64::from(value), long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWindowLongA(hwnd: SPtr, index: i32, value: u32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    long(hwnd, index, true, u64::from(value), 4, true) as u32
+    long(hwnd, index, true, u64::from(value), long_width(index), true) as u32
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetClassLongPtrW(hwnd: u64, index: i32) -> u64 {
-    class_long(hwnd, index, 8, false)
+    class_long(hwnd, index, ptr_width(index), false)
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetClassLongPtrA(hwnd: u64, index: i32) -> u64 {
-    class_long(hwnd, index, 8, true)
+    class_long(hwnd, index, ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClassLongW(hwnd: SPtr, index: i32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    class_long(hwnd, index, 4, false) as u32
+    class_long(hwnd, index, long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClassLongA(hwnd: SPtr, index: i32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    class_long(hwnd, index, 4, true) as u32
+    class_long(hwnd, index, long_width(index), true) as u32
 }
 
 // ------------------------------------------------------------ posting
@@ -1272,13 +1292,13 @@ fn send_timeout(hwnd: u64, message: u32, wp: u64, lp: u64, flags: u32, timeout: 
     match send(hwnd, message, wp, lp, sf::TIMEOUT, flags, timeout, 0, 0, ansi) {
         Some(r) => {
             if result != 0 {
-                ptr::write_u64(result, r);
+                ptr::write_ptr(result, r);
             }
             1
         }
         None => {
             if result != 0 && flags & !0x2B == 0 {
-                ptr::write_u64(result, 0);
+                ptr::write_ptr(result, 0);
             }
             0
         }

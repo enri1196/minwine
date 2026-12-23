@@ -10,13 +10,15 @@ use std::mem::{offset_of, size_of};
 use nt_types::abi::{CandidateForm, CompositionForm, InputContext, LogFontW, Point};
 use nt_types::window::imm::{ImcSubBlock, LockedImc};
 
+use crate::marks::Mark;
+
 pub type Result<T> = std::result::Result<T, u32>;
 
 pub const INVALID_HANDLE: u32 = 6;
 pub const NOT_ENOUGH_MEMORY: u32 = 8;
 
-/// The handle mark ("IM"): `MARK << 48 | generation << 16 | index + 1`.
-const MARK: u64 = 0x494D;
+/// The handle mark ("IM").
+const MARK: Mark = Mark { wide: 0x494D, narrow: 4 };
 const MAX_CONTEXTS: usize = 65535;
 
 /// WM_IME_NOTIFY commands, as bits of a setter's answer (bit 0: done).
@@ -190,6 +192,8 @@ struct Slot {
 #[derive(Debug, Default)]
 pub struct Imm {
     slots: Vec<Slot>,
+    /// A WoW64 process's handles ([`Mark`]).
+    wow64: bool,
     defaults: HashMap<u32, u64>,
     /// Windows whose association is not their thread's default context.
     assoc: HashMap<u64, Assoc>,
@@ -246,6 +250,11 @@ pub struct Locked {
 }
 
 impl Imm {
+    /// The process runs 32-bit code: its handles fit 32 bits ([`Mark`]).
+    pub fn set_wow64(&mut self) {
+        self.wow64 = true;
+    }
+
     fn add(&mut self, c: Context) -> Result<u64> {
         let i = self.slots.iter().position(|s| s.value.is_none()).unwrap_or(self.slots.len());
         if i == self.slots.len() {
@@ -256,16 +265,13 @@ impl Imm {
         }
         let s = &mut self.slots[i];
         s.value = Some(c);
-        Ok((MARK << 48) | (u64::from(s.generation) << 16) | (i + 1) as u64)
+        Ok(MARK.handle(self.wow64, i, s.generation))
     }
 
     fn index(&self, h: u64) -> Option<usize> {
-        if h >> 48 != MARK || h & 0xFFFF == 0 {
-            return None;
-        }
-        let i = (h & 0xFFFF) as usize - 1;
+        let i = MARK.slot(self.wow64, h)?;
         let s = self.slots.get(i)?;
-        (s.value.is_some() && u64::from(s.generation) == (h >> 16) & 0xFFFF_FFFF).then_some(i)
+        (s.value.is_some() && MARK.handle(self.wow64, i, s.generation) == h).then_some(i)
     }
 
     pub fn get(&self, h: u64) -> Result<&Context> {

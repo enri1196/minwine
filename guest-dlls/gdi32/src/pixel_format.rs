@@ -16,7 +16,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use nt_types::NtStatus;
+use nt_types::{NtStatus, Ptr, SPtr};
 use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
 use nt_types::window as op;
 
@@ -128,7 +128,9 @@ static SET: AtomicBool = AtomicBool::new(false);
 /// `int ChoosePixelFormat(HDC hdc, const PIXELFORMATDESCRIPTOR *ppfd)`:
 /// `wglChoosePixelFormat`'s answer; 0 with the error when there is none.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChoosePixelFormat(hdc: u64, pfd: u64) -> i32 {
+pub extern "system" fn ChoosePixelFormat(hdc: SPtr, pfd: Ptr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let pfd = nt_types::wide(pfd);
     match wgl("wglChoosePixelFormat") {
         Ok(_) if kind(hdc) == Dc::Invalid => invalid_dc(),
         Ok(f) => ptr::call2(f, hdc, pfd) as i32,
@@ -140,7 +142,9 @@ pub extern "system" fn ChoosePixelFormat(hdc: u64, pfd: u64) -> i32 {
 /// LPPIXELFORMATDESCRIPTOR ppfd)`: `wglDescribePixelFormat`'s answer, the
 /// number of formats; 0 with the error when there is none.
 #[unsafe(no_mangle)]
-pub extern "system" fn DescribePixelFormat(hdc: u64, format: i32, bytes: u32, pfd: u64) -> i32 {
+pub extern "system" fn DescribePixelFormat(hdc: SPtr, format: i32, bytes: u32, pfd: Ptr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let pfd = nt_types::wide(pfd);
     let f = match wgl("wglDescribePixelFormat") {
         Ok(f) => f,
         Err(e) => return fail(e),
@@ -159,7 +163,8 @@ pub extern "system" fn DescribePixelFormat(hdc: u64, format: i32, bytes: u32, pf
 /// `int GetPixelFormat(HDC hdc)`: `wglGetPixelFormat`'s answer; 0 with the
 /// error when there is none.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPixelFormat(hdc: u64) -> i32 {
+pub extern "system" fn GetPixelFormat(hdc: SPtr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
     let f = match wgl("wglGetPixelFormat") {
         Ok(f) => f,
         Err(e) => return fail(e),
@@ -176,7 +181,9 @@ pub extern "system" fn GetPixelFormat(hdc: u64) -> i32 {
 /// *ppfd)`: `wglSetPixelFormat`'s answer; FALSE with the error when there
 /// is none. A window keeps its first format: again that one is TRUE.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetPixelFormat(hdc: u64, format: i32, pfd: u64) -> u32 {
+pub extern "system" fn SetPixelFormat(hdc: SPtr, format: i32, pfd: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let pfd = nt_types::wide(pfd);
     let (set, get, describe) = match (wgl("wglSetPixelFormat"), wgl("wglGetPixelFormat"), wgl("wglDescribePixelFormat"))
     {
         (Ok(s), Ok(g), Ok(d)) => (s, g, d),

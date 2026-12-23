@@ -76,8 +76,17 @@ pub(crate) extern "system" fn swallow_handler(record: Ptr, frame: Ptr, context: 
         return disp::CONTINUE_SEARCH;
     }
     let code = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_code).read();
-    k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
-    disp::CONTINUE_SEARCH
+    #[cfg(target_arch = "x86")]
+    {
+        let _ = context;
+        k::RtlUnwind(frame, 0, record, 0);
+        ptr::guarded_caught32(frame, code)
+    }
+    #[cfg(not(target_arch = "x86"))]
+    {
+        k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
+        disp::CONTINUE_SEARCH
+    }
 }
 
 /// `f(a, b, c, d)` under `guard`.

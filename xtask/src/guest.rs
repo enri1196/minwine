@@ -176,10 +176,12 @@ pub fn alloc_outside_group(root: &Path) -> Result<Vec<String>> {
 /// warnings` over the guest workspace for `target`, in the build's two
 /// selections (D976). rustc asks for a global allocator when it checks a
 /// DLL that links `alloc`, so one run over the whole workspace fails on the
-/// DLLs that have none, as the build would.
+/// DLLs that have none, as the build would. For [`GUEST_TARGET32`] it takes
+/// [`WOW64_DLLS`] only.
 pub fn clippy(root: &Path, target: &str) -> Result<()> {
     let ws = root.join("guest-dlls");
-    for selection in selections(&alloc_group(&guest_metadata(&ws, &|_| {})?)?) {
+    let group = alloc_group(&guest_metadata(&ws, &|_| {})?)?;
+    for selection in if target == GUEST_TARGET32 { wow64_selections(&group) } else { selections(&group) } {
         util::run(
             cargo()
                 .current_dir(&ws)
@@ -204,32 +206,55 @@ pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
 /// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1108).
 pub const SYSWOW64: &str = "target/guest/syswow64";
 
-/// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111).
-/// The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 3] = ["ntdll", "kernelbase", "kernel32"];
+/// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
+/// and slice 4's (D1115). The others follow as their modules are ported.
+pub const WOW64_DLLS: [&str; 15] = [
+    "ntdll",
+    "kernelbase",
+    "kernel32",
+    "bcryptprimitives",
+    "advapi32",
+    "gdi32",
+    "user32",
+    "combase",
+    "ole32",
+    "oleaut32",
+    "shell32",
+    "comctl32",
+    "comdlg32",
+    "shcore",
+    "winspool",
+];
+
+/// The package selections of the 32-bit build: [`WOW64_DLLS`] split as
+/// [`selections`] splits the workspace (D976).
+fn wow64_selections(group: &[String]) -> Vec<Vec<String>> {
+    let (alloc, rest): (Vec<&str>, Vec<&str>) = WOW64_DLLS.iter().partition(|d| group.iter().any(|g| g == *d));
+    [alloc, rest]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.iter().flat_map(|p| ["-p".to_string(), p.to_string()]).collect())
+        .collect()
+}
 
 /// Build [`WOW64_DLLS`] for [`GUEST_TARGET32`] in the guest workspace's own
 /// target directory and copy them to `target/guest/syswow64/`. The set has
 /// no D821 marker yet: no release run or package takes it.
 fn build_wow64_dlls(root: &Path, release: bool) -> Result<()> {
     let ws = root.join("guest-dlls");
-    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET32]);
-    for dll in WOW64_DLLS {
-        cmd.args(["-p", dll]);
+    for selection in wow64_selections(&alloc_group(&guest_metadata(&ws, &|_| {})?)?) {
+        let mut cmd = cargo();
+        cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET32]).args(&selection);
+        if release {
+            cmd.arg("--release");
+        }
+        util::run(&mut cmd)?;
     }
-    if release {
-        cmd.arg("--release");
-    }
-    util::run(&mut cmd)?;
     let out_dir = ws.join("target").join(GUEST_TARGET32).join(if release { "release" } else { "debug" });
     let dst_dir = root.join(SYSWOW64);
     std::fs::create_dir_all(&dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
-    for dll in WOW64_DLLS {
-        let (src, dst) = (out_dir.join(format!("{dll}.dll")), dst_dir.join(format!("{dll}.dll")));
-        std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
-    }
-    println!("copied {} 32-bit DLLs to {}", WOW64_DLLS.len(), dst_dir.display());
+    let written = copy_dlls(&ws, &out_dir, &dst_dir, &WOW64_DLLS.map(|d| format!("{d}.dll")))?;
+    println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
     Ok(())
 }
 
@@ -521,7 +546,7 @@ pub fn record_json(sys32: &Path) -> crate::m9check::Json {
 
 /// The name a built DLL takes in System32: its `exports.def`'s `LIBRARY`
 /// when that is not a `.dll` (winspool.drv, D753), else the file's name.
-fn installed_name(ws: &Path, built: &Path) -> std::ffi::OsString {
+pub(crate) fn installed_name(ws: &Path, built: &Path) -> std::ffi::OsString {
     let stem = built.file_stem().unwrap_or_default();
     let def = ws.join(stem).join("exports.def");
     if let Ok(text) = std::fs::read_to_string(&def)

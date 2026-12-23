@@ -8,6 +8,8 @@
 use crate::call_e;
 use crate::draw::{DrawTextW, GetSysColor};
 use crate::ptr;
+use nt_types::Ptr;
+use nt_types::SPtr;
 use nt_types::abi::{Bitmap, LogBrush, Point, Rect};
 use nt_types::window::{self as op, gdi_dc, gdi_text as t};
 
@@ -77,7 +79,7 @@ fn text_at(hdc: u64, text: u64, n: i32, x: i32, y: i32, cx: i32, cy: i32, format
         return true;
     }
     let mut r = Rect { left: x, top: y, right: x.saturating_add(cx), bottom: y.saturating_add(cy) };
-    DrawTextW(hdc, text, n, ptr::addr_of(&mut r), format) != 0
+    DrawTextW(nt_types::narrow(hdc), nt_types::narrow(text), n, nt_types::narrow(ptr::addr_of(&mut r)), format) != 0
 }
 
 /// `BOOL DrawStateW(HDC hdc, HBRUSH hbrFore, DRAWSTATEPROC qfnCallBack,
@@ -94,17 +96,22 @@ fn text_at(hdc: u64, text: u64, n: i32, x: i32, y: i32, cx: i32, cy: i32, format
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DrawStateW(
-    hdc: u64,
-    brush: u64,
-    proc_: u64,
-    data: u64,
-    wdata: u64,
+    hdc: SPtr,
+    brush: SPtr,
+    proc_: Ptr,
+    data: SPtr,
+    wdata: Ptr,
     x: i32,
     y: i32,
     cx: i32,
     cy: i32,
     flags: u32,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let brush = nt_types::wide_s(brush);
+    let proc_ = nt_types::wide(proc_);
+    let data = nt_types::wide_s(data);
+    let wdata = nt_types::wide(wdata);
     let ty = flags & 0xF;
     let effect = flags & (DSS_UNION | DSS_DISABLED | DSS_MONO);
     let is_text = matches!(ty, DST_TEXT | DST_PREFIXTEXT);
@@ -132,7 +139,13 @@ pub extern "system" fn DrawStateW(
         }
         if cx == 0 || cy == 0 {
             let mut r = Rect::default();
-            DrawTextW(hdc, data, n, ptr::addr_of(&mut r), (format & !DT_PREFIXONLY) | DT_CALCRECT);
+            DrawTextW(
+                nt_types::narrow(hdc),
+                nt_types::narrow(data),
+                n,
+                nt_types::narrow(ptr::addr_of(&mut r)),
+                (format & !DT_PREFIXONLY) | DT_CALCRECT,
+            );
             if cx == 0 {
                 cx = r.right - r.left;
             }
@@ -150,7 +163,9 @@ pub extern "system" fn DrawStateW(
         return u32::from(r as u32 != 0);
     }
     match ty {
-        DST_ICON => crate::cursor::DrawIconEx(hdc, x, y, data, cx, cy, 0, 0, DI_NORMAL),
+        DST_ICON => {
+            crate::cursor::DrawIconEx(nt_types::narrow(hdc), x, y, nt_types::narrow(data), cx, cy, 0, 0, DI_NORMAL)
+        }
         DST_BITMAP => bitmap(hdc, data, x, y, cx, cy),
         _ => {
             let mode = text_state(hdc, 2, 1);

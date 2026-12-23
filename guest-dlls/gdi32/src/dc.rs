@@ -178,13 +178,18 @@ pub extern "system" fn CombineRgn(dst: SPtr, a: SPtr, b: SPtr, mode: i32) -> i32
 /// FALSE. The last error is left as it was, whatever the answer
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PtInRegion(hrgn: u64, x: i32, y: i32) -> u32 {
+pub extern "system" fn PtInRegion(hrgn: SPtr, x: i32, y: i32) -> u32 {
+    let hrgn = nt_types::wide_s(hrgn);
     let (Some(r), Some(b)) = (x.checked_add(1), y.checked_add(1)) else { return 0 };
     let saved = ptr::last_error();
     let pixel = crate::CreateRectRgn(x, y, r, b);
-    let inside = pixel != 0 && matches!(CombineRgn(pixel, hrgn, pixel, RGN_AND), SIMPLEREGION | COMPLEXREGION);
+    let inside = pixel != 0
+        && matches!(
+            CombineRgn(nt_types::narrow(pixel), nt_types::narrow(hrgn), nt_types::narrow(pixel), RGN_AND),
+            SIMPLEREGION | COMPLEXREGION
+        );
     if pixel != 0 {
-        crate::DeleteObject(pixel);
+        crate::DeleteObject(nt_types::narrow(pixel));
     }
     ptr::set_last_error(saved);
     u32::from(inside)
@@ -388,18 +393,20 @@ pub extern "system" fn SetDIBColorTable(hdc: SPtr, start: u32, count: u32, quads
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GdiAlphaBlend(
-    dst: u64,
+    dst: SPtr,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
-    src: u64,
+    src: SPtr,
     sx: i32,
     sy: i32,
     sw: i32,
     sh: i32,
     blend: u32,
 ) -> u32 {
+    let dst = nt_types::wide_s(dst);
+    let src = nt_types::wide_s(src);
     dc(d::ALPHA, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(blend)]) as u32
 }
 

@@ -485,6 +485,7 @@ pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> u32 {
 
 /// `NtSetDefaultUILanguage` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtSetDefaultUILanguage(id: u32) -> u32 {
@@ -510,6 +511,7 @@ pub extern "system" fn NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u3
 
 /// `NtFlushInstallUILanguage` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
@@ -533,6 +535,7 @@ pub extern "system" fn NtIsUILanguageComitted() -> u32 {
 
 /// `NtIsUILanguageComitted` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtIsUILanguageComitted() -> u32 {

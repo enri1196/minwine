@@ -4,18 +4,7 @@
 //! wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn NtFsControlFile(
-        file: u64,
-        event: u64,
-        apc: u64,
-        context: u64,
-        iosb: u64,
-        code: u32,
-        input: u64,
-        input_length: u32,
-        output: u64,
-        output_length: u32,
-    ) -> u32;
+    fn NtFsControlFile(file: SPtr, event: SPtr, apc: Ptr, context: Ptr, iosb: Ptr, code: u32, input: Ptr, input_length: u32, output: Ptr, output_length: u32) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn RtlUpcaseUnicodeChar(c: u16) -> u16;
     fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
@@ -50,16 +39,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn WriteFile(file: SPtr, buf: Ptr, n: u32, done: Ptr, overlapped: Ptr) -> u32;
     fn SetFilePointerEx(file: SPtr, distance: i64, new: Ptr, method: u32) -> u32;
     fn SetEndOfFile(file: SPtr) -> u32;
-    fn WideCharToMultiByte(
-        cp: u32,
-        flags: u32,
-        src: u64,
-        len: i32,
-        dst: u64,
-        dstlen: i32,
-        default: u64,
-        used: u64,
-    ) -> i32;
+    fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32, default: Ptr, used: Ptr) -> i32;
     fn GetFileSizeEx(file: SPtr, size: Ptr) -> u32;
     fn FlushFileBuffers(file: SPtr) -> u32;
     fn CloseHandle(h: SPtr) -> u32;

@@ -612,17 +612,17 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 12, no_padding, plain)]
     /// `GROUP_AFFINITY` (`winnt.h`). Today: kernelbase `thread.rs`
     /// `SetThreadGroupAffinity` reads one and writes the previous one (D907).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct GroupAffinity {
-        pub mask: u64 = 0,
-        pub group: u16 = 8,
-        pub reserved0: u16 = 10,
-        pub reserved1: u16 = 12,
-        pub reserved2: u16 = 14,
+        pub mask: crate::Ptr = 0 | 0,
+        pub group: u16 = 8 | 4,
+        pub reserved0: u16 = 10 | 6,
+        pub reserved1: u16 = 12 | 8,
+        pub reserved2: u16 = 14 | 10,
     }
 }
 

@@ -199,7 +199,7 @@ pub extern "system" fn CreateDIBSection(
     let section = nt_types::wide_s(section);
     let fail = |e: u32| {
         if bits_out != 0 {
-            ptr::write_u64(bits_out, 0);
+            ptr::write_ptr(bits_out, 0);
         }
         ptr::set_last_error(e);
         0
@@ -215,7 +215,7 @@ pub extern "system" fn CreateDIBSection(
     if ok == 0 {
         // JPEG and PNG leave *ppvBits alone (run r1, dib-jpeg).
         if out.flags & 1 == 0 && bits_out != 0 {
-            ptr::write_u64(bits_out, 0);
+            ptr::write_ptr(bits_out, 0);
         }
         if e != 0 {
             ptr::set_last_error(e);
@@ -236,7 +236,7 @@ pub extern "system" fn CreateDIBSection(
             return fail(if h == 0 { e } else { 8 });
         }
         if bits_out != 0 {
-            ptr::write_u64(bits_out, at);
+            ptr::write_ptr(bits_out, at);
         }
         if out.flags & 2 != 0 {
             ptr::set_last_error(87);
@@ -245,7 +245,7 @@ pub extern "system" fn CreateDIBSection(
     }
     let Ok(bits) = VirtualRegion::commit(out.size) else {
         if bits_out != 0 {
-            ptr::write_u64(bits_out, 0);
+            ptr::write_ptr(bits_out, 0);
         }
         ptr::set_last_error(8);
         return 0;
@@ -254,7 +254,7 @@ pub extern "system" fn CreateDIBSection(
     if h == 0 {
         drop(bits);
         if bits_out != 0 {
-            ptr::write_u64(bits_out, 0);
+            ptr::write_ptr(bits_out, 0);
         }
         if e != 0 {
             ptr::set_last_error(e);
@@ -264,7 +264,7 @@ pub extern "system" fn CreateDIBSection(
     // The bitmap's until the host hands them back (`free_bits`).
     let base = bits.into_raw();
     if bits_out != 0 {
-        ptr::write_u64(bits_out, base);
+        ptr::write_ptr(bits_out, base);
     }
     // A V4 or V5 header succeeds with ERROR_INVALID_PARAMETER set (run r1).
     if out.flags & 2 != 0 {

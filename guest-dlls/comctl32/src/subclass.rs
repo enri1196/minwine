@@ -297,7 +297,7 @@ pub extern "system" fn GetWindowSubclass(hwnd: SPtr, proc: Ptr, id: Ptr, data_ou
         None
     };
     if data_out != 0 {
-        ptr::write_u64(data_out, found.unwrap_or(0));
+        ptr::write_ptr(data_out, found.unwrap_or(0));
     }
     u32::from(found.is_some())
 }

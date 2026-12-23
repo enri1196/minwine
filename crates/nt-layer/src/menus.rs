@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use crate::marks::Mark;
+
 pub type Result<T> = std::result::Result<T, u32>;
 
 pub const INVALID_MENU: u32 = 1401;
@@ -12,9 +14,8 @@ pub const ITEM_NOT_FOUND: u32 = 1456;
 pub const INVALID_PARAMETER: u32 = 87;
 pub const RESOURCE_DATA_NOT_FOUND: u32 = 1812;
 
-/// The handle mark ("MN"): handles are `MARK << 48 | generation << 16 |
-/// index + 1`, as D369's cursors and icons.
-const MARK: u64 = 0x4D4E;
+/// The handle mark ("MN"), as D369's cursors and icons.
+const MARK: Mark = Mark { wide: 0x4D4E, narrow: 1 };
 
 /// MF_*, MFT_* and MFS_* bits.
 pub mod mf {
@@ -158,6 +159,8 @@ pub struct PopupLayout {
 #[derive(Debug, Default)]
 pub struct Menus {
     slots: Vec<Slot>,
+    /// A WoW64 process's handles ([`Mark`]).
+    wow64: bool,
     /// A window's system menu copy (GetSystemMenu(FALSE)).
     system: HashMap<u64, u64>,
     /// The menu each thread tracks.
@@ -177,6 +180,11 @@ const SYSTEM_ITEMS: [(u32, &str, bool); 7] = [
 ];
 
 impl Menus {
+    /// The process runs 32-bit code: its handles fit 32 bits ([`Mark`]).
+    pub fn set_wow64(&mut self) {
+        self.wow64 = true;
+    }
+
     /// CreateMenu (`popup` false) and CreatePopupMenu.
     pub fn create(&mut self, popup: bool) -> Result<u64> {
         let i = self.slots.iter().position(|s| s.value.is_none()).unwrap_or(self.slots.len());
@@ -188,16 +196,13 @@ impl Menus {
         }
         let s = &mut self.slots[i];
         s.value = Some(Menu { popup, ..Menu::default() });
-        Ok((MARK << 48) | (u64::from(s.generation) << 16) | (i + 1) as u64)
+        Ok(MARK.handle(self.wow64, i, s.generation))
     }
 
     fn index(&self, h: u64) -> Option<usize> {
-        if h >> 48 != MARK || h & 0xFFFF == 0 {
-            return None;
-        }
-        let i = (h & 0xFFFF) as usize - 1;
+        let i = MARK.slot(self.wow64, h)?;
         let s = self.slots.get(i)?;
-        (s.value.is_some() && u64::from(s.generation) == (h >> 16) & 0xFFFF_FFFF).then_some(i)
+        (s.value.is_some() && MARK.handle(self.wow64, i, s.generation) == h).then_some(i)
     }
 
     pub fn is_menu(&self, h: u64) -> bool {

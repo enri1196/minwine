@@ -138,7 +138,7 @@ pub extern "system" fn CreateRemoteThreadEx(
         list.total_length += nt_types::narrow(size_of::<PsAttribute>() as u64);
         list.attributes[1] = PsAttribute {
             attribute: nt_types::narrow(th::ATTRIBUTE_TEB_ADDRESS),
-            size: nt_types::narrow(size_of::<u64>() as u64),
+            size: nt_types::narrow(size_of::<Ptr>() as u64),
             value: nt_types::narrow(addr_of(&mut teb)),
             return_length: 0,
         };
@@ -491,7 +491,10 @@ pub extern "system" fn SetThreadIdealProcessor(h: SPtr, n: u32) -> u32 {
 /// previous affinity is read first, with the thread's query right
 /// (inferred order); a NULL `GroupAffinity` is `ERROR_NOACCESS` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadGroupAffinity(h: u64, affinity: u64, previous: u64) -> u32 {
+pub extern "system" fn SetThreadGroupAffinity(h: SPtr, affinity: Ptr, previous: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let affinity = nt_types::wide(affinity);
+    let previous = nt_types::wide(previous);
     if affinity == 0 {
         return fail(err::NOACCESS);
     }
@@ -510,7 +513,7 @@ pub extern "system" fn SetThreadGroupAffinity(h: u64, affinity: u64, previous: u
     if field!(a, GroupAffinity.group).read() != 0 || reserved != 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    let mut m = field!(a, GroupAffinity.mask).read();
+    let mut m = nt_types::wide(field!(a, GroupAffinity.mask).read());
     let s = imports::NtSetInformationThread(h, th::AFFINITY_MASK, addr_of(&mut m), 8);
     if s != 0 {
         base::nt_error(s);
@@ -533,7 +536,12 @@ pub extern "system" fn SetThreadGroupAffinity(h: u64, affinity: u64, previous: u
 /// (D907): `ThreadTimes`, as `GetProcessTimes` reads `ProcessTimes`; the
 /// exit time is 0 while the thread runs.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadTimes(h: u64, create: u64, exit: u64, kernel: u64, user: u64) -> u32 {
+pub extern "system" fn GetThreadTimes(h: SPtr, create: Ptr, exit: Ptr, kernel: Ptr, user: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let create = nt_types::wide(create);
+    let exit = nt_types::wide(exit);
+    let kernel = nt_types::wide(kernel);
+    let user = nt_types::wide(user);
     let mut t = KernelUserTimes::default();
     let size = size_of::<KernelUserTimes>() as u32;
     let s = imports::NtQueryInformationThread(h, th::TIMES, addr_of(&mut t), size, 0);

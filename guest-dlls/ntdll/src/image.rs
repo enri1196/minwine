@@ -75,7 +75,9 @@ pub extern "system" fn LdrFindEntryForAddress(addr: Ptr, entry: Ptr) -> u32 {
 /// set reserved flag or a NULL callback is `STATUS_INVALID_PARAMETER`
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrEnumerateLoadedModules(reserved: u8, callback: u64, context: u64) -> u32 {
+pub extern "system" fn LdrEnumerateLoadedModules(reserved: u8, callback: Ptr, context: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
     if reserved != 0 || callback == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }

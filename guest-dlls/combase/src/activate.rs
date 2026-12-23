@@ -16,7 +16,7 @@ use crate::base::{self, Wide, lock, read_guid};
 use crate::call::{self, CallRecord, rec};
 use crate::imports as k;
 use crate::marshal;
-use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_ptr, write_u32};
 use nt_types::Ptr;
 
 const CLSCTX_INPROC_SERVER: u32 = 1;
@@ -490,11 +490,11 @@ pub extern "system" fn CoCreateInstance(clsid: Ptr, outer: Ptr, ctx: u32, iid: P
     if out == 0 || iid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let g = read_guid(clsid);
     match create(&g, outer, ctx, &read_guid(iid)) {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             hr::S_OK
         }
         Err(e) => e,
@@ -512,7 +512,7 @@ pub extern "system" fn CoGetClassObject(clsid: Ptr, ctx: u32, _server: Ptr, iid:
     if out == 0 || iid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let g = read_guid(clsid);
     let want = read_guid(iid);
     let Some(a) = apt::current() else { return hr::CO_E_NOTINITIALIZED };
@@ -532,7 +532,7 @@ pub extern "system" fn CoGetClassObject(clsid: Ptr, ctx: u32, _server: Ptr, iid:
     };
     match r {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             hr::S_OK
         }
         Err(e) => e,

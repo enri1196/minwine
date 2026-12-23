@@ -258,7 +258,7 @@ pub extern "system" fn FlashWindowEx(info: Ptr) -> u32 {
     let info = nt_types::wide(info);
     const WM_NCACTIVATE: u32 = 0x86;
     let info = GuestPtr::<FlashWInfo>::new(info);
-    if info.is_null() || field!(info, FlashWInfo.cb_size).read() != 32 {
+    if info.is_null() || field!(info, FlashWInfo.cb_size).read() != size_of::<FlashWInfo>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }
@@ -495,7 +495,8 @@ pub extern "system" fn WindowFromPoint(pt: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ChildWindowFromPointEx(hwnd: u64, pt: u64, flags: u32) -> u64 {
+pub extern "system" fn ChildWindowFromPointEx(hwnd: SPtr, pt: u64, flags: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     relation(
         hwnd,
         rel::CHILD_FROM_POINT,
@@ -518,8 +519,9 @@ pub(crate) fn child_hit(hwnd: u64, pt: u64, flags: u32) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
-    ChildWindowFromPointEx(hwnd, pt, 0)
+pub extern "system" fn ChildWindowFromPoint(hwnd: SPtr, pt: u64) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    ChildWindowFromPointEx(nt_types::narrow(hwnd), pt, 0)
 }
 
 /// ChangeWindowMessageFilter (D543): TRUE, and nothing changes. Every

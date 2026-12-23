@@ -88,8 +88,8 @@ const LBN_SELCHANGE: u16 = 1;
 const LBN_DBLCLK: u16 = 2;
 const CBN_SELCHANGE: u16 = 1;
 const BN_CLICKED: u16 = 0;
-pub const DWLP_MSGRESULT: i32 = 0;
-pub const DWLP_USER: i32 = 16;
+pub const DWLP_MSGRESULT: i32 = nt_types::window::dwlp::MSGRESULT;
+pub const DWLP_USER: i32 = nt_types::window::dwlp::USER;
 pub const SW_HIDE: i32 = 0;
 pub const SW_SHOW: i32 = 5;
 

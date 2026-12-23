@@ -1826,3 +1826,127 @@ pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
         narrow(d),
     )))
 }
+
+// ------------------------------------------------------------ guarded calls (x86)
+
+// `u32 minwine_guarded_call32(u32 *args, u32 count, u32 handler, u32 *caught)`
+// (cdecl): `args[0](args[1], ..., args[count - 1])` under a registration of
+// its own (x86 SEH is a chain at `fs:[0]`, D1113) whose handler is `handler`.
+// ESP comes back from EBP, so a cdecl or a stdcall callee both return here.
+//
+// `minwine_guarded_caught32(u32 frame, u32 code)` (cdecl): where `handler`
+// goes once it has unwound to `frame`, that registration: `*caught` becomes 1
+// and the guarded call returns `code`. The registration is 20 bytes below the
+// guarded call's EBP, after EBX, ESI and EDI.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl _minwine_guarded_call32
+    .p2align 4
+_minwine_guarded_call32:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push esi
+    push edi
+    push dword ptr [ebp + 16]
+    push dword ptr fs:[0]
+    mov fs:[0], esp
+    mov ebx, [ebp + 8]
+    mov ecx, [ebp + 12]
+1:
+    dec ecx
+    jle 2f
+    push dword ptr [ebx + 4 * ecx]
+    jmp 1b
+2:
+    call dword ptr [ebx]
+minwine_guarded_done32:
+    mov ecx, [ebp - 20]
+    mov fs:[0], ecx
+    lea esp, [ebp - 12]
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+    .globl _minwine_guarded_caught32
+    .p2align 4
+_minwine_guarded_caught32:
+    mov eax, [esp + 8]
+    mov ebp, [esp + 4]
+    add ebp, 20
+    mov ecx, [ebp + 20]
+    mov dword ptr [ecx], 1
+    jmp minwine_guarded_done32
+"#
+);
+
+#[cfg(all(windows, target_arch = "x86"))]
+mod guarded32 {
+    unsafe extern "C" {
+        pub fn minwine_guarded_call32(args: *const u32, count: u32, handler: u32, caught: *mut u32) -> u32;
+        pub fn minwine_guarded_caught32(frame: u32, code: u32) -> !;
+    }
+}
+
+/// An x86 exception handler of a registration:
+/// `handler(record, frame, context, dispatcher context)`.
+#[cfg(target_arch = "x86")]
+pub type Handler32 = extern "system" fn(Ptr, Ptr, Ptr, Ptr) -> u32;
+
+/// Call guest code `f(args...)`, the arguments as the stack words they are
+/// (a 64-bit one is two), under a registration of `handler`; `Err(code)` if
+/// the handler ended the call with [`guarded_caught32`]. The result is
+/// sign-extended, as an `LRESULT` or an `HRESULT` is.
+#[cfg(target_arch = "x86")]
+pub fn guarded_call32<const N: usize>(handler: Handler32, f: u64, args: [u32; N]) -> Result<u64, u32> {
+    #[repr(C)]
+    struct Call<const N: usize> {
+        f: u32,
+        args: [u32; N],
+    }
+    let call = Call { f: narrow(f), args };
+    let mut caught = 0u32;
+    #[cfg(windows)]
+    {
+        // SAFETY: the stub reads the `N + 1` words of `call` (one C layout,
+        // no padding: all `u32`), calls `f` under the guest-pointer contract
+        // and restores the registers cdecl keeps, ESP and `fs:[0]`, whether it
+        // returns or `guarded_caught32` ends it; `caught` outlives the call.
+        let r = unsafe {
+            guarded32::minwine_guarded_call32(
+                core::ptr::from_ref(&call).cast(),
+                N as u32 + 1,
+                handler as usize as u32,
+                &mut caught,
+            )
+        };
+        if caught != 0 { Err(r) } else { Ok(nt_types::wide_s(r)) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (&call, &mut caught, handler);
+        crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}
+
+/// End the guarded call whose registration is at `frame` with `Err(code)`:
+/// for its handler, after `RtlUnwind(frame, ...)`.
+#[cfg(target_arch = "x86")]
+pub fn guarded_caught32(frame: u64, code: u32) -> ! {
+    #[cfg(windows)]
+    {
+        // SAFETY: `frame` is the registration `minwine_guarded_call32` made,
+        // which its handler was given; the frames below it were unwound, and
+        // its own is live, so its EBP is 20 bytes above.
+        unsafe { guarded32::minwine_guarded_caught32(narrow(frame), code) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (frame, code);
+        crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}

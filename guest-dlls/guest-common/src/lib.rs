@@ -64,7 +64,7 @@ pub use nt_types;
 macro_rules! own_entry {
     (import $prefix:literal: $($name:ident),* $(,)?) => {
         $(
-            #[cfg(windows)]
+            #[cfg(all(windows, not(target_arch = "x86")))]
             core::arch::global_asm!(
                 ".text",
                 concat!(".globl ", $prefix, stringify!($name)),
@@ -73,11 +73,31 @@ macro_rules! own_entry {
                 concat!($prefix, stringify!($name), ":"),
                 concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
             );
+            // On i686 a C symbol carries a leading underscore, as in
+            // guest-build's `import_entries_asm_for` (D1108).
+            #[cfg(all(windows, target_arch = "x86"))]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl _", $prefix, stringify!($name)),
+                concat!(".def _", $prefix, stringify!($name), "; .scl 2; .type 32; .endef"),
+                ".p2align 4",
+                concat!("_", $prefix, stringify!($name), ":"),
+                concat!("jmp dword ptr [__imp__", stringify!($name), "]"),
+            );
         )*
     };
     ($($name:ident => $f:path),* $(,)?) => {
         $(
-            #[cfg(windows)]
+            #[cfg(all(windows, target_arch = "x86"))]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl _", stringify!($name)),
+                concat!(".def _", stringify!($name), "; .scl 2; .type 32; .endef"),
+                concat!("_", stringify!($name), ":"),
+                "jmp {f}",
+                f = sym $f,
+            );
+            #[cfg(all(windows, not(target_arch = "x86")))]
             core::arch::global_asm!(
                 ".text",
                 concat!(".globl ", stringify!($name)),

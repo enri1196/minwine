@@ -32,10 +32,10 @@ impl Drop for Guard {
 /// A vtable on the heap holding `fns`, built once, at attach, for the
 /// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        let slots = GuestPtr::<u64>::new(v.addr());
+    HeapBlock::new_zeroed(ptr::PTR_BYTES * fns.len() as u64).map_or(0, |v| {
+        let slots = GuestPtr::<nt_types::Ptr>::new(v.addr());
         for (i, &f) in fns.iter().enumerate() {
-            slots.add(i).write(f);
+            slots.add(i).write(nt_types::narrow(f));
         }
         v.into_raw()
     })

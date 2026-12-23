@@ -211,12 +211,14 @@ pub extern "system" fn RtlFormatMessageEx(
 
 /// The caller's buffer of `_snwprintf_s`: at most `cap` units stored,
 /// every one counted.
+#[cfg(not(target_arch = "x86"))]
 struct Capped {
     buf: GuestPtr<u16>,
     cap: u64,
     n: u64,
 }
 
+#[cfg(not(target_arch = "x86"))]
 impl Out<u16> for Capped {
     fn put(&mut self, s: &[u16]) {
         for &u in s {
@@ -237,7 +239,9 @@ impl Out<u16> for Capped {
 /// that does not fit otherwise empties the buffer and is -1. ntdll has no
 /// invalid parameter handler or `errno` to report through (inferred: its
 /// CRT is the kernel-mode one). `%s` is wide, as in every Windows wide
-/// printf without `_CRT_STDIO_ISO_WIDE_SPECIFIERS`.
+/// printf without `_CRT_STDIO_ISO_WIDE_SPECIFIERS`. Not yet on x86, whose
+/// variadic arguments are not 8-byte slots (the 32-bit CRT, D1115).
+#[cfg(not(target_arch = "x86"))]
 pub extern "system" fn snwprintf_s_va(buf: u64, size: u64, count: u64, format: u64, va: u64) -> i32 {
     if format == 0 {
         return -1;

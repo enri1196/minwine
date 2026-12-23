@@ -16,6 +16,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::ptr;
 use imports as im;
 use nt_types::NtStatus;
+use nt_types::Ptr;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 
 #[cfg(windows)]
@@ -82,7 +83,9 @@ fn device() -> Result<u64, u32> {
 /// `STATUS_ACCESS_VIOLATION`, as Windows faults; any other device failure
 /// ends the process, since the call may not fail (D737).
 #[unsafe(no_mangle)]
-pub extern "system" fn ProcessPrng(data: u64, len: u64) -> u32 {
+pub extern "system" fn ProcessPrng(data: Ptr, len: Ptr) -> u32 {
+    let data = nt_types::wide(data);
+    let len = nt_types::wide(len);
     if len == 0 {
         return 1;
     }

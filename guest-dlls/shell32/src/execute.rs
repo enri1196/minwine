@@ -51,32 +51,32 @@ pub extern "system" fn ShellExecuteA(_hwnd: SPtr, _verb: Ptr, _file: Ptr, _param
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 112, no_padding)]
-    /// `SHELLEXECUTEINFOW` on x64, as far as `ShellExecuteExW` reads and
+    #[layout(size = 112, x86 = 60, no_padding)]
+    /// `SHELLEXECUTEINFOW`, as far as `ShellExecuteExW` reads and
     /// writes it: `cbSize` and `hInstApp`.
     #[repr(C)]
     struct ExecuteInfo {
-        size: u32 = 0,
-        mask: u32 = 4,
-        hwnd: u64 = 8,
-        verb: u64 = 16,
-        file: u64 = 24,
-        parameters: u64 = 32,
-        directory: u64 = 40,
-        show: i32 = 48,
-        pad: u32 = 52,
-        inst_app: u64 = 56,
-        id_list: u64 = 64,
-        class: u64 = 72,
-        key_class: u64 = 80,
-        hot_key: u32 = 88,
-        pad2: u32 = 92,
-        icon: u64 = 96,
-        process: u64 = 104,
+        size: u32 = 0 | 0,
+        mask: u32 = 4 | 4,
+        hwnd: SPtr = 8 | 8,
+        verb: Ptr = 16 | 12,
+        file: Ptr = 24 | 16,
+        parameters: Ptr = 32 | 20,
+        directory: Ptr = 40 | 24,
+        show: i32 = 48 | 28,
+        pad: [u8; nt_types::pick(4, 0)] = 52 | 32,
+        inst_app: Ptr = 56 | 32,
+        id_list: Ptr = 64 | 36,
+        class: Ptr = 72 | 40,
+        key_class: SPtr = 80 | 44,
+        hot_key: u32 = 88 | 48,
+        pad2: [u8; nt_types::pick(4, 0)] = 92 | 52,
+        icon: SPtr = 96 | 52,
+        process: SPtr = 104 | 56,
     }
 }
 
-/// `sizeof(SHELLEXECUTEINFOW)` on x64.
+/// `sizeof(SHELLEXECUTEINFOW)`.
 const EXECUTE_INFO_SIZE: u32 = size_of::<ExecuteInfo>() as u32;
 const ERROR_ACCESS_DENIED: u32 = 5;
 
@@ -87,12 +87,13 @@ const ERROR_ACCESS_DENIED: u32 = 5;
 /// `cbSize` other than the x64 size (112) is ERROR_ACCESS_DENIED
 /// (inferred). Partial for the same reason as ShellExecuteW.
 #[unsafe(no_mangle)]
-pub extern "system" fn ShellExecuteExW(info: u64) -> u32 {
+pub extern "system" fn ShellExecuteExW(info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     let e = GuestPtr::<ExecuteInfo>::new(info);
     if info == 0 || field!(e, ExecuteInfo.size).read() != EXECUTE_INFO_SIZE {
         k::SetLastError(ERROR_ACCESS_DENIED);
         return 0;
     }
-    field!(e, ExecuteInfo.inst_app).write(no_association());
+    field!(e, ExecuteInfo.inst_app).write(nt_types::narrow(no_association()));
     0
 }

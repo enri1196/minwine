@@ -2680,3 +2680,13 @@ crate::abi_struct! {
         pub shown: u32 = 24,
     }
 }
+
+/// The window bytes of a dialog (`winuser.h`'s `DWLP_*` offsets): three
+/// pointer-sized values, 4 bytes each in 32-bit code.
+pub mod dwlp {
+    pub const MSGRESULT: i32 = 0;
+    pub const DLGPROC: i32 = crate::pick(8, 4) as i32;
+    pub const USER: i32 = crate::pick(16, 8) as i32;
+    /// The first byte after them (`DLGWINDOWEXTRA` is 30 in both).
+    pub const PRIVATE: i32 = crate::pick(24, 12) as i32;
+}

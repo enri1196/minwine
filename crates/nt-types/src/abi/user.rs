@@ -778,7 +778,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0xC, no_padding, plain)]
     /// `COPYDATASTRUCT` (`winuser.h`), WM_COPYDATA's lParam. Before:
     /// crates/runtime `windows.rs` `send_foreign` (`dwData` 0, `cbData` 8,
     /// `lpData` 16) and `copy_in` (the same, the data after it).
@@ -786,11 +786,11 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CopyDataStruct {
         /// `ULONG_PTR dwData`.
-        pub data: u64 = 0,
-        pub cb_data: u32 = 8,
+        pub data: crate::Ptr = 0 | 0x0,
+        pub cb_data: u32 = 8 | 0x4,
         /// The hole before `lpData`; zero.
-        pub _pad0: u32 = 12,
-        pub lp_data: u64 = 16,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0x8,
+        pub lp_data: crate::Ptr = 16 | 0x8,
     }
 }
 
@@ -866,36 +866,36 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x14, no_padding, plain)]
     /// `KBDLLHOOKSTRUCT` (`winuser.h`). Before: crates/runtime `hooks.rs`
     /// `kbd` (vkCode 0, scanCode 4, flags 8, time 12; `dwExtraInfo` at 16
     /// zero), of which `hook::LL_EVENT` copies these 24 bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KbdLlHookStruct {
-        pub vk_code: u32 = 0,
-        pub scan_code: u32 = 4,
-        pub flags: u32 = 8,
-        pub time: u32 = 12,
-        pub extra_info: u64 = 16,
+        pub vk_code: u32 = 0 | 0x0,
+        pub scan_code: u32 = 4 | 0x4,
+        pub flags: u32 = 8 | 0x8,
+        pub time: u32 = 12 | 0xC,
+        pub extra_info: crate::Ptr = 16 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
     /// `MSLLHOOKSTRUCT` (`winuser.h`). Before: crates/runtime `hooks.rs`
     /// `msll` (the point at 0, mouseData 8, flags 12 zero, time 16,
     /// `dwExtraInfo` 24).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MsLlHookStruct {
-        pub pt: Point = 0,
-        pub mouse_data: u32 = 8,
-        pub flags: u32 = 12,
-        pub time: u32 = 16,
+        pub pt: Point = 0 | 0x0,
+        pub mouse_data: u32 = 8 | 0x8,
+        pub flags: u32 = 12 | 0xC,
+        pub time: u32 = 16 | 0x10,
         /// The hole before `dwExtraInfo`; zero.
-        pub _pad0: u32 = 20,
-        pub extra_info: u64 = 24,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0x14,
+        pub extra_info: crate::Ptr = 24 | 0x14,
     }
 }
 

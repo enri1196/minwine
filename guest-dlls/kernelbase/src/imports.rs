@@ -94,10 +94,10 @@ guest_common::imports! {
     fn RtlGetSystemPreferredUILanguages(flags: u32, locale: Ptr, num: Ptr, buf: Ptr, len: Ptr) -> u32;
     fn RtlGetUserPreferredUILanguages(flags: u32, locale: Ptr, num: Ptr, buf: Ptr, len: Ptr) -> u32;
     fn RtlGetUILanguageInfo(flags: u32, langs: Ptr, fallback: Ptr, num: Ptr, attrs: Ptr) -> u32;
-    fn RtlSetThreadPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32;
-    fn RtlSetThreadPreferredUILanguages2(flags: u32, list: u64, num: u64, snapshot: u64) -> u32;
-    fn RtlRestoreThreadPreferredUILanguages(snapshot: u64) -> u8;
-    fn RtlSetProcessPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32;
+    fn RtlSetThreadPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32;
+    fn RtlSetThreadPreferredUILanguages2(flags: u32, list: Ptr, num: Ptr, snapshot: Ptr) -> u32;
+    fn RtlRestoreThreadPreferredUILanguages(snapshot: Ptr) -> u8;
+    fn RtlSetProcessPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32;
     fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
     fn RtlReAllocateHeap(heap: SPtr, flags: u32, ptr: Ptr, size: Ptr) -> u64;

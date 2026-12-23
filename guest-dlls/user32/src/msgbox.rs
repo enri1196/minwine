@@ -22,7 +22,7 @@ const WM_GETFONT: u32 = 0x31;
 const WM_HELP: u32 = 0x53;
 const DM_SETDEFID: u32 = 0x401;
 const STM_SETICON: u32 = 0x170;
-const DWLP_USER: i32 = 16;
+const DWLP_USER: i32 = nt_types::window::dwlp::USER;
 
 const MB_TYPEMASK: u32 = 0xF;
 const MB_ICONMASK: u32 = 0xF0;
@@ -480,7 +480,7 @@ pub extern "system" fn MessageBoxExA(owner: SPtr, text: Ptr, caption: Ptr, kind:
 /// module, its help id and callback.
 fn indirect(p: u64, ansi: bool) -> i32 {
     let p = GuestPtr::<MsgBoxParamsW>::new(p);
-    if p.is_null() || field!(p, MsgBoxParamsW.cb_size).read() != 80 {
+    if p.is_null() || field!(p, MsgBoxParamsW.cb_size).read() != size_of::<MsgBoxParamsW>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }

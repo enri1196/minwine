@@ -318,7 +318,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x1C, no_padding, plain)]
     /// `EXTLOGPEN` (`wingdi.h`): GetObject's answer for an ExtCreatePen pen,
     /// its first style entry included; the others follow it (D438).
     /// Before: gdi's `object_bytes`, the style at 0, width 4, brush style
@@ -326,16 +326,16 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExtLogPen {
-        pub pen_style: u32 = 0,
-        pub width: u32 = 4,
-        pub brush_style: u32 = 8,
+        pub pen_style: u32 = 0 | 0x0,
+        pub width: u32 = 4 | 0x4,
+        pub brush_style: u32 = 8 | 0x8,
         /// `COLORREF`.
-        pub color: u32 = 12,
+        pub color: u32 = 12 | 0xC,
         /// `ULONG_PTR elpHatch`.
-        pub hatch: u64 = 16,
-        pub num_entries: u32 = 24,
+        pub hatch: crate::Ptr = 16 | 0x10,
+        pub num_entries: u32 = 24 | 0x14,
         /// `elpStyleEntry[1]`.
-        pub style_entry: [u32; 1] = 28,
+        pub style_entry: [u32; 1] = 28 | 0x18,
     }
 }
 
@@ -420,7 +420,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 104, no_padding, plain)]
+    #[layout(size = 104, x86 = 0x54, no_padding, plain)]
     /// `DIBSECTION` (`wingdi.h`): GetObject's answer for a DIB section and
     /// a buffer that holds it. Before: gdi's `bitmap_object`, the `BITMAP`,
     /// the header from 32 and the masks from 72, zero from 84 to 104
@@ -428,16 +428,16 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DibSection {
-        pub bm: Bitmap = 0,
-        pub bmih: BitmapInfoHeader = 32,
-        pub bitfields: [u32; 3] = 72,
+        pub bm: Bitmap = 0 | 0x0,
+        pub bmih: BitmapInfoHeader = 32 | 0x18,
+        pub bitfields: [u32; 3] = 72 | 0x40,
         /// The hole before `dshSection`; zero.
-        pub _pad0: [u8; 4] = 84,
+        pub _pad0: [u8; crate::pick(4, 0)] = 84 | 0x4C,
         /// `HANDLE dshSection`.
-        pub section: u64 = 88,
-        pub offset: u32 = 96,
+        pub section: crate::SPtr = 88 | 0x4C,
+        pub offset: u32 = 96 | 0x50,
         /// The tail padding; zero.
-        pub _pad1: [u8; 4] = 100,
+        pub _pad1: [u8; crate::pick(4, 0)] = 100 | 0x54,
     }
 }
 
@@ -530,7 +530,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 232, no_padding, plain)]
+    #[layout(size = 232, x86 = 0xD8, no_padding, plain)]
     /// `OUTLINETEXTMETRICW` (`wingdi.h`) on x64, without the strings its
     /// four name members point to (as offsets from its start). Before:
     /// `text::glyph::outline_metrics` (`OTM_SIZE` 232; `otmSize` 0,
@@ -540,40 +540,40 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct OutlineTextMetricW {
-        pub size: u32 = 0,
-        pub text_metrics: TextMetricW = 4,
-        pub filler: u8 = 64,
-        pub panose_number: Panose = 65,
+        pub size: u32 = 0 | 0x0,
+        pub text_metrics: TextMetricW = 4 | 0x4,
+        pub filler: u8 = 64 | 0x40,
+        pub panose_number: Panose = 65 | 0x41,
         /// The hole before `otmfsSelection`; zero.
-        pub _pad0: u8 = 75,
-        pub fs_selection: u32 = 76,
-        pub fs_type: u32 = 80,
-        pub char_slope_rise: i32 = 84,
-        pub char_slope_run: i32 = 88,
-        pub italic_angle: i32 = 92,
-        pub em_square: u32 = 96,
-        pub ascent: i32 = 100,
-        pub descent: i32 = 104,
-        pub line_gap: u32 = 108,
-        pub cap_em_height: u32 = 112,
-        pub x_height: u32 = 116,
-        pub font_box: Rect = 120,
-        pub mac_ascent: i32 = 136,
-        pub mac_descent: i32 = 140,
-        pub mac_line_gap: u32 = 144,
-        pub minimum_ppem: u32 = 148,
-        pub subscript_size: Point = 152,
-        pub subscript_offset: Point = 160,
-        pub superscript_size: Point = 168,
-        pub superscript_offset: Point = 176,
-        pub strikeout_size: u32 = 184,
-        pub strikeout_position: i32 = 188,
-        pub underscore_size: i32 = 192,
-        pub underscore_position: i32 = 196,
-        pub family_name: u64 = 200,
-        pub face_name: u64 = 208,
-        pub style_name: u64 = 216,
-        pub full_name: u64 = 224,
+        pub _pad0: u8 = 75 | 0x4B,
+        pub fs_selection: u32 = 76 | 0x4C,
+        pub fs_type: u32 = 80 | 0x50,
+        pub char_slope_rise: i32 = 84 | 0x54,
+        pub char_slope_run: i32 = 88 | 0x58,
+        pub italic_angle: i32 = 92 | 0x5C,
+        pub em_square: u32 = 96 | 0x60,
+        pub ascent: i32 = 100 | 0x64,
+        pub descent: i32 = 104 | 0x68,
+        pub line_gap: u32 = 108 | 0x6C,
+        pub cap_em_height: u32 = 112 | 0x70,
+        pub x_height: u32 = 116 | 0x74,
+        pub font_box: Rect = 120 | 0x78,
+        pub mac_ascent: i32 = 136 | 0x88,
+        pub mac_descent: i32 = 140 | 0x8C,
+        pub mac_line_gap: u32 = 144 | 0x90,
+        pub minimum_ppem: u32 = 148 | 0x94,
+        pub subscript_size: Point = 152 | 0x98,
+        pub subscript_offset: Point = 160 | 0xA0,
+        pub superscript_size: Point = 168 | 0xA8,
+        pub superscript_offset: Point = 176 | 0xB0,
+        pub strikeout_size: u32 = 184 | 0xB8,
+        pub strikeout_position: i32 = 188 | 0xBC,
+        pub underscore_size: i32 = 192 | 0xC0,
+        pub underscore_position: i32 = 196 | 0xC4,
+        pub family_name: crate::Ptr = 200 | 0xC8,
+        pub face_name: crate::Ptr = 208 | 0xCC,
+        pub style_name: crate::Ptr = 216 | 0xD0,
+        pub full_name: crate::Ptr = 224 | 0xD4,
     }
 }
 

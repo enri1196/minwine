@@ -91,7 +91,7 @@ jobs:
       # Two runs, the DLLs that reach cng and then the rest (D976).
       - run: cargo xtask guest-clippy --target x86_64-pc-windows-gnu
       # The 32-bit (SysWOW64) set built so far (D1108, D1111).
-      - run: cargo clippy --manifest-path guest-dlls/Cargo.toml -p ntdll -p kernelbase -p kernel32 --target i686-pc-windows-gnu -- -D warnings
+      - run: cargo xtask guest-clippy --target i686-pc-windows-gnu
       - run: cargo xtask guest-dlls --release
       - run: cargo xtask check-guest-binaries
       - run: cargo xtask guest-progs

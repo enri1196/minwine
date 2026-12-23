@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1116
 - **Superseded by:** —
 
 The 32-bit DLL set grows next with what real 32-bit installers import, not
