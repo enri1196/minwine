@@ -34,8 +34,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::deps::{self, Deps, PinnedFile};
 use crate::util::{self, Result};
-use crate::{dxvk, ffmpeg, guest, m9, nvapi, vkd3d};
+use crate::{ffmpeg, guest, m9};
 
 /// The tool's folder name and its display name in Steam.
 pub const NAME: &str = "minwine";
@@ -89,8 +90,8 @@ pub(crate) struct Build {
 }
 
 impl Build {
-    pub fn checkout(root: &Path) -> Result<Build> {
-        let libs = ffmpeg::built_libs(root).map_err(|e| format!("compat-tool: {e}"))?;
+    pub fn checkout(root: &Path, deps: &Deps) -> Result<Build> {
+        let libs = ffmpeg::built_libs(root, &deps.ffmpeg).map_err(|e| format!("compat-tool: {e}"))?;
         Ok(Build { bin: root.join("target/release"), guest: root.join("target/guest"), libs })
     }
 }
@@ -116,19 +117,20 @@ const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 
 /// A staged component: the command that stages it, and its DLLs with their
 /// pinned SHA-256.
-type Staged<'a> = (&'a str, &'a [(&'a str, &'a str)]);
+type Staged<'a> = (&'a str, &'a [PinnedFile]);
 
 /// The components `guest-dlls` does not build, whose DLLs `install` wants in
 /// System32 (D1080).
-const STAGED: [Staged<'static>; 3] =
-    [("dxvk-stage", &dxvk::DLLS), ("vkd3d-stage", &vkd3d::DLLS), ("nvapi-stage", &nvapi::DLLS)];
+fn staged(deps: &Deps) -> [Staged<'_>; 3] {
+    [("dxvk-stage", &deps.dxvk.dlls), ("vkd3d-stage", &deps.vkd3d_proton.dlls), ("nvapi-stage", &deps.dxvk_nvapi.dlls)]
+}
 
 /// Every DLL of `staged` is in `sys32` with its pinned hash. A missing one,
 /// or another file of that name (an older build's), is refused with the
 /// command that stages it.
 fn require_staged(sys32: &Path, staged: &[Staged]) -> Result<()> {
     for (command, dlls) in staged {
-        for (name, want) in *dlls {
+        for PinnedFile { name, sha256: want } in *dlls {
             let path = sys32.join(name);
             let why = if !path.is_file() {
                 "is missing"
@@ -191,8 +193,8 @@ pub(crate) fn commit(root: &Path) -> String {
 
 /// Whether the installed copy's files are the checkout's build's, byte for
 /// byte.
-fn same_build(root: &Path, dest: &Path) -> bool {
-    Build::checkout(root).is_ok_and(|b| sources(&b).iter().all(|(src, rel)| same_tree(src, &dest.join(rel))))
+fn same_build(root: &Path, deps: &Deps, dest: &Path) -> bool {
+    Build::checkout(root, deps).is_ok_and(|b| sources(&b).iter().all(|(src, rel)| same_tree(src, &dest.join(rel))))
 }
 
 fn same_tree(a: &Path, b: &Path) -> bool {
@@ -212,16 +214,16 @@ fn same_tree(a: &Path, b: &Path) -> bool {
 
 /// Write the tool into `tools/minwine`: built beside it first, then put in
 /// place, so a failed copy leaves the installed tool as it was.
-pub fn install(root: &Path, tools: &Path) -> Result<PathBuf> {
-    install_with(root, tools, &STAGED)
+pub fn install(root: &Path, deps: &Deps, tools: &Path) -> Result<PathBuf> {
+    install_with(root, deps, tools, &staged(deps))
 }
 
 /// [`install`], with the staged components to look for (the tests' trees
 /// have none).
-fn install_with(root: &Path, tools: &Path, staged: &[Staged]) -> Result<PathBuf> {
+fn install_with(root: &Path, deps: &Deps, tools: &Path, staged: &[Staged]) -> Result<PathBuf> {
     // D821: only a release guest DLL set whose files match its marker.
     guest::require_release(&root.join(guest::SYSTEM32), "compat-tool install")?;
-    let build = Build::checkout(root)?;
+    let build = Build::checkout(root, deps)?;
     for (src, _) in sources(&build) {
         if !src.exists() {
             return Err(format!(
@@ -359,7 +361,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let tools = steam_root(given)?.join("compatibilitytools.d");
     match verb.as_deref() {
         Some("install") => {
-            let dest = install(root, &tools)?;
+            let dest = install(root, &deps::load(root)?, &tools)?;
             println!(
                 "compat-tool: installed {}; restart Steam, then choose \"minwine\" in a game's Properties > Compatibility",
                 dest.display()
@@ -381,7 +383,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 dest.display()
             );
         }
-        Some("status") => println!("{}", status(root, &tools)),
+        Some("status") => println!("{}", status(root, &deps::load(root)?, &tools)),
         _ => return Err("usage: compat-tool install|uninstall|status [--steam-root DIR]".into()),
     }
     Ok(())
@@ -389,7 +391,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 
 /// `status`'s report: the installed tool's commit, its guest DLL set's
 /// profile and commit (D821), and whether it is the checkout's build.
-fn status(root: &Path, tools: &Path) -> String {
+fn status(root: &Path, deps: &Deps, tools: &Path) -> String {
     let dest = tools.join(NAME);
     let Ok(m) = util::read(&dest.join(MARKER)) else {
         return format!("compat-tool: not installed in {}", tools.display());
@@ -408,7 +410,7 @@ fn status(root: &Path, tools: &Path) -> String {
     format!(
         "compat-tool: installed at {} from commit {installed}, with {set}; {}",
         dest.display(),
-        if same_build(root, &dest) {
+        if same_build(root, deps, &dest) {
             "it is the checkout's current build"
         } else {
             "the checkout's build differs (reinstall to update)"
@@ -422,8 +424,8 @@ mod tests {
 
     /// Stand-ins for the five FFmpeg libraries, as `ffmpeg-build` leaves them:
     /// the versioned file, the SONAME link and the link names.
-    fn write_libs(root: &Path) {
-        let dir = root.join(ffmpeg::FFMPEG_PREFIX).join("lib");
+    fn write_libs(root: &Path, deps: &Deps) {
+        let dir = root.join(&deps.ffmpeg.prefix).join("lib");
         std::fs::create_dir_all(&dir).unwrap();
         for n in ffmpeg::FFMPEG_LIBS {
             let file = format!("lib{n}_minwine.so.63.1.100");
@@ -452,6 +454,7 @@ mod tests {
 
     #[test]
     fn install_copies_the_build_and_uninstall_removes_only_its_folder() {
+        let deps = deps::load(&util::root()).unwrap();
         let base = std::env::temp_dir().join(format!("minwine-compat-tool-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("repo");
@@ -465,16 +468,16 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, body).unwrap();
         }
-        write_libs(&root);
+        write_libs(&root, &deps);
         let sys32 = root.join(guest::SYSTEM32);
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["d3d11.dll".into()]).unwrap();
         let tools = base.join("Steam/compatibilitytools.d");
         let other = tools.join("Proton-x");
         std::fs::create_dir_all(&other).unwrap();
-        assert!(status(&root, &tools).contains("not installed"));
-        let dest = install_with(&root, &tools, &[]).unwrap();
+        assert!(status(&root, &deps, &tools).contains("not installed"));
+        let dest = install_with(&root, &deps, &tools, &[]).unwrap();
         assert!(dest.join("guest/system32.profile").is_file());
-        let s = status(&root, &tools);
+        let s = status(&root, &deps, &tools);
         assert!(s.contains("a release guest DLL set from commit abc") && s.contains("current build"), "{s}");
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
         assert_eq!(std::fs::read_to_string(dest.join("guest/system32/d3d11.dll")).unwrap(), "d");
@@ -497,26 +500,26 @@ mod tests {
         assert!(libs.iter().all(|e| e.file_type().unwrap().is_file()));
         assert_eq!(std::fs::read_to_string(dest.join("lib/libavutil_minwine.so.63")).unwrap(), "avutil");
         std::fs::remove_file(dest.join("lib/libavutil_minwine.so.63")).unwrap();
-        assert!(!same_build(&root, &dest), "a tool without a library is not the build");
+        assert!(!same_build(&root, &deps, &dest), "a tool without a library is not the build");
         // Without a built library nothing is installed over the tool.
-        let built = root.join(ffmpeg::FFMPEG_PREFIX).join("lib/libavutil_minwine.so.63");
+        let built = root.join(&deps.ffmpeg.prefix).join("lib/libavutil_minwine.so.63");
         std::fs::rename(&built, base.join("kept")).unwrap();
-        let e = install_with(&root, &tools, &[]).unwrap_err();
+        let e = install_with(&root, &deps, &tools, &[]).unwrap_err();
         assert!(e.contains("libavutil_minwine.so.N; run `cargo xtask ffmpeg-build` first") && dest.is_dir(), "{e}");
         std::fs::rename(base.join("kept"), &built).unwrap();
         // A reinstall replaces it; a rebuild does not change the copy.
         std::fs::write(root.join("target/release/minwine"), "m2").unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
-        assert!(!same_build(&root, &dest));
-        install_with(&root, &tools, &[]).unwrap();
+        assert!(!same_build(&root, &deps, &dest));
+        install_with(&root, &deps, &tools, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m2");
-        assert!(same_build(&root, &dest));
+        assert!(same_build(&root, &deps, &dest));
         assert!(uninstall(&tools).unwrap());
         assert!(!dest.exists() && other.is_dir());
         assert!(!uninstall(&tools).unwrap());
         // A folder named minwine that is not the tool is left alone.
         std::fs::create_dir_all(tools.join(NAME)).unwrap();
-        assert!(uninstall(&tools).is_err() && install_with(&root, &tools, &[]).is_err());
+        assert!(uninstall(&tools).is_err() && install_with(&root, &deps, &tools, &[]).is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -524,6 +527,7 @@ mod tests {
     /// the command that stages the one it does not find.
     #[test]
     fn install_refuses_a_missing_or_stale_staged_dll() {
+        let deps = deps::load(&util::root()).unwrap();
         let base = std::env::temp_dir().join(format!("minwine-compat-tool-staged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("repo");
@@ -532,25 +536,25 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         }
-        write_libs(&root);
+        write_libs(&root, &deps);
         let sys32 = root.join(guest::SYSTEM32);
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
         let steam = base.join("Steam");
         let tools = steam.join("compatibilitytools.d");
-        let e = install(&root, &tools).unwrap_err();
+        let e = install(&root, &deps, &tools).unwrap_err();
         assert!(e.contains(".dll is missing; run `cargo xtask dxvk-stage` first"), "{e}");
         // SHA-256 of "abc" (FIPS 180-4's example).
         let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        let one: &[(&str, &str)] = &[("nvapi64.dll", sha)];
-        let staged = [("nvapi-stage", one)];
+        let one = [PinnedFile { name: "nvapi64.dll".into(), sha256: sha.into() }];
+        let staged = [("nvapi-stage", &one[..])];
         std::fs::write(sys32.join("nvapi64.dll"), "an older build").unwrap();
-        let e = install_with(&root, &tools, &staged).unwrap_err();
+        let e = install_with(&root, &deps, &tools, &staged).unwrap_err();
         assert!(e.contains("nvapi64.dll is not the pinned one; run `cargo xtask nvapi-stage` first"), "{e}");
         assert!(!steam.exists(), "nothing written under the Steam root");
         std::fs::write(sys32.join("nvapi64.dll"), "abc").unwrap();
-        assert!(install_with(&root, &tools, &staged).is_ok());
+        assert!(install_with(&root, &deps, &tools, &staged).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -600,6 +604,7 @@ mod tests {
     /// marker, and refuses before writing anything under the Steam root.
     #[test]
     fn install_refuses_a_debug_unmarked_or_changed_guest_set() {
+        let deps = deps::load(&util::root()).unwrap();
         let base = std::env::temp_dir().join(format!("minwine-compat-tool-set-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("repo");
@@ -608,14 +613,14 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         }
-        write_libs(&root);
+        write_libs(&root, &deps);
         let sys32 = root.join(guest::SYSTEM32);
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
         let steam = base.join("Steam");
         let tools = steam.join("compatibilitytools.d");
         let refused = |want: &str| {
-            let e = install(&root, &tools).unwrap_err();
+            let e = install(&root, &deps, &tools).unwrap_err();
             assert!(e.starts_with("compat-tool install: ") && e.contains(want), "{e}");
             assert!(e.contains("Run `cargo xtask guest-dlls --release` first"), "{e}");
             assert!(!steam.exists(), "nothing written under the Steam root");
@@ -627,7 +632,7 @@ mod tests {
         std::fs::write(sys32.join("ntdll.dll"), "debug build").unwrap();
         refused("no longer matches its marker");
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
-        assert!(install_with(&root, &tools, &[]).is_ok());
+        assert!(install_with(&root, &deps, &tools, &[]).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

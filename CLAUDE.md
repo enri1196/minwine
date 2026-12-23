@@ -194,7 +194,7 @@ Rules that follow from this:
 | fuzz targets | `fuzz/` | Separate workspace on a pinned nightly (D23). Run from inside `fuzz/`. |
 | raw syscalls, mmap, asm, signals | `crates/sys` | Host `unsafe` lives here; `guest-mem::DirectMemory` delegates safely (D92). |
 | host capability classification, doctor report | `crates/platform` | Safe Rust only; calls `sys` probes, no runtime, NT or guest crates (`cargo xtask check-platform-deps`). Probes never change the host (D226). |
-| automation or checks | `xtask/` | Plain line-based data formats, no new deps (D10). |
+| automation or checks | `xtask/` | Plain line-based data formats, no new deps (D10); only the pins in `xtask/deps.toml` are TOML (D1083). |
 
 ## Invariants: never break these
 

@@ -24,14 +24,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::m9::{
-    self, FAUDIO, FAUDIO_BUILD, FAUDIO_CMAKE_OPTIONS, FAUDIO_CORE_LIB, FAUDIO_CORE_SOURCES, FAUDIO_OBJECT_DIR,
-    FAUDIO_PREFIX, SDL_PREFIX,
-};
+use crate::deps::{self, Pin};
+use crate::m9::{self, FAUDIO_BUILD, FAUDIO_CMAKE_OPTIONS, FAUDIO_CORE_LIB, FAUDIO_CORE_SOURCES, FAUDIO_OBJECT_DIR};
 use crate::util::{self, Result};
-
-/// The FAudio tree inside the pinned archive and under `target/deps`.
-const FAUDIO_TREE: &str = "FAudio-26.11";
 
 /// FAudio's licence, vendored byte-identical beside the gamepad database's.
 pub const LICENSE_COPY: &str = "crates/sys/data/FAudio-LICENSE.txt";
@@ -104,9 +99,10 @@ fn platform_functions(root: &Path) -> Result<BTreeSet<String>> {
     Ok(out)
 }
 
-/// A file of the pinned FAudio archive (`FAudio-26.11/<rel>`).
-fn archive_file(archive: &Path, rel: &str) -> Result<Vec<u8>> {
-    bytes(Command::new("tar").arg("-xzOf").arg(archive).arg(format!("{FAUDIO_TREE}/{rel}")))
+/// A file of the pinned FAudio archive (`FAudio-<version>/<rel>`), which is
+/// at `archive`.
+fn archive_file(archive: &Path, pin: &Pin, rel: &str) -> Result<Vec<u8>> {
+    bytes(Command::new("tar").arg("-xzOf").arg(archive).arg(pin.source_dir().join(rel)))
 }
 
 /// Is `name` (a file name or a symbol) one of XAudio2's own or a Wine
@@ -134,13 +130,15 @@ fn real(p: &Path) -> PathBuf {
 /// was checked.
 pub fn check(root: &Path) -> Result<Vec<String>> {
     let mut errs = Vec::new();
+    let deps = deps::load(root)?;
+    let faudio = &deps.faudio.archive;
     let build = root.join(FAUDIO_BUILD);
-    let tree = real(&root.join("target/deps").join(FAUDIO_TREE));
-    let sdl_prefix = real(&root.join(SDL_PREFIX));
-    let core = root.join(FAUDIO_PREFIX).join("lib").join(FAUDIO_CORE_LIB);
+    let tree = real(&faudio.source(root));
+    let sdl_prefix = real(&root.join(&deps.sdl3.prefix));
+    let core = root.join(&deps.faudio.prefix).join("lib").join(FAUDIO_CORE_LIB);
     let upstream = build.join("libFAudio.a");
-    let sdl = root.join(SDL_PREFIX).join("lib/libSDL3.a");
-    let archive = root.join("target/downloads").join(FAUDIO.file);
+    let sdl = root.join(&deps.sdl3.prefix).join("lib/libSDL3.a");
+    let archive = root.join("target/downloads").join(&faudio.file);
     for p in [&core, &upstream, &sdl, &archive] {
         if !p.is_file() {
             return Err(format!(
@@ -150,8 +148,8 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
         }
     }
     let got = m9::sha256_of(&archive)?;
-    if got != FAUDIO.sha256 {
-        return Err(format!("{}: sha256 {got} is not the pin {}", archive.display(), FAUDIO.sha256));
+    if got != faudio.sha256 {
+        return Err(format!("{}: sha256 {got} is not the pin {}", archive.display(), faudio.sha256));
     }
 
     // Members: exactly the 14 core objects, in order.
@@ -226,7 +224,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
     for rel in &faudio_files {
         let local = tree.join(rel);
         let here = std::fs::read(&local).map_err(|e| format!("{}: {e}", local.display()))?;
-        if archive_file(&archive, rel)? != here {
+        if archive_file(&archive, faudio, rel)? != here {
             errs.push(format!("{}: differs from the pinned archive's copy", local.display()));
         }
         if rel.contains("stb") || rel.contains("qoa") {
@@ -268,7 +266,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
 
     // The licence.
     let vendored = std::fs::read(root.join(LICENSE_COPY)).map_err(|e| format!("{LICENSE_COPY}: {e}"))?;
-    if vendored != archive_file(&archive, "LICENSE")? {
+    if vendored != archive_file(&archive, faudio, "LICENSE")? {
         errs.push(format!("{LICENSE_COPY} differs from the pinned archive's LICENSE"));
     }
 
@@ -363,13 +361,16 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
 /// [`TESTS_BUILD`], run it on SDL's dummy audio driver under `timeout`, and
 /// write its output to [`TESTS_LOG`].
 pub fn run_tests(root: &Path) -> Result<()> {
-    let sdl_config = root.join(SDL_PREFIX).join("lib/cmake/SDL3/SDL3Config.cmake");
+    let deps = deps::load(root)?;
+    let faudio = &deps.faudio.archive;
+    let sdl_prefix = root.join(&deps.sdl3.prefix);
+    let sdl_config = sdl_prefix.join("lib/cmake/SDL3/SDL3Config.cmake");
     if !sdl_config.is_file() {
         return Err(format!("{} is missing: run `cargo xtask sdl-build` first", sdl_config.display()));
     }
-    let cmakelists = m9::fetch(root, &m9::CMAKE).and_then(|_| m9::fetch(root, &FAUDIO))?;
+    let cmake = m9::fetch(root, &deps.cmake.archive)?;
+    let cmakelists = m9::fetch(root, faudio)?;
     let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.to_path_buf();
-    let cmake = root.join(m9::CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
     let build = root.join(TESTS_BUILD);
     // The same options as `faudio-build`, with the tests on and nothing
     // installed. `tests/xaudio2.c` defines `DATAFORMAT_SUBTYPE_PCM`, which
@@ -396,7 +397,7 @@ pub fn run_tests(root: &Path) -> Result<()> {
             .arg("-B")
             .arg(&build)
             .args(["-G", "Ninja"])
-            .arg(format!("-DCMAKE_PREFIX_PATH={}", root.join(SDL_PREFIX).display()))
+            .arg(format!("-DCMAKE_PREFIX_PATH={}", sdl_prefix.display()))
             .args(&options),
     )?;
     util::run(
@@ -419,9 +420,10 @@ pub fn run_tests(root: &Path) -> Result<()> {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     let log = format!(
-        "# FAudio 26.11 tests/xaudio2.c, unmodified, built with FAudio's SDL3 platform in {TESTS_BUILD}\n\
+        "# {} tests/xaudio2.c, unmodified, built with FAudio's SDL3 platform in {TESTS_BUILD}\n\
          # options: {}\n# run: SDL_AUDIO_DRIVER=dummy timeout 300s faudio_tests\n# exit: {:?}\n\
          ## stdout\n{stdout}## stderr\n{stderr}",
+        faudio.label(),
         options.join(" "),
         out.status.code()
     );

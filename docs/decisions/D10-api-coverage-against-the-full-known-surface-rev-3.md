@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** —
+- **Amended by:** D1083
 - **Superseded by:** —
 
 **Decision.** Track every known API, not only the ones programs happen to hit:

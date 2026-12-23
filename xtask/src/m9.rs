@@ -8,91 +8,21 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::deps::{self, Deps, Pin};
 use crate::util::{self, Result};
 
-/// A pinned archive: where it comes from, its hash, and where it is unpacked.
-pub struct Pin {
-    pub name: &'static str,
-    pub url: &'static str,
-    pub sha256: &'static str,
-    pub file: &'static str,
-    pub unpack_dir: &'static str,
-    /// Path inside `unpack_dir` that must exist after extraction.
-    pub check_path: &'static str,
+/// The archives `cargo xtask fetch-tools` fetches: all but FFmpeg's and NASM's,
+/// which their build commands fetch.
+pub fn fetched(deps: &Deps) -> [&Pin; 6] {
+    [
+        &deps.cmake.archive,
+        &deps.sdl3.archive,
+        &deps.faudio.archive,
+        &deps.dxvk.archive,
+        &deps.vkd3d_proton.archive,
+        &deps.dxvk_nvapi.archive,
+    ]
 }
-
-/// CMake 4.4.5, the pinned build tool for SDL3 and FAudio (D225). Hash from the upstream `cmake-4.4.5-SHA-256.txt`.
-pub const CMAKE: Pin = Pin {
-    name: "CMake 4.4.5",
-    url: "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-linux-x86_64.tar.gz",
-    sha256: "ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0",
-    file: "cmake-4.4.5-linux-x86_64.tar.gz",
-    unpack_dir: "target/tools",
-    check_path: "cmake-4.4.5-linux-x86_64/bin/cmake",
-};
-
-/// FAudio 26.11, the native XAudio2 implementation behind the PE facade
-/// (D221). Source archive of the upstream tag, hashed locally.
-pub const FAUDIO: Pin = Pin {
-    name: "FAudio 26.11",
-    url: "https://github.com/FNA-XNA/FAudio/archive/refs/tags/26.11.tar.gz",
-    sha256: "8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03",
-    file: "faudio-26.11.tar.gz",
-    unpack_dir: "target/deps",
-    check_path: "FAudio-26.11/CMakeLists.txt",
-};
-
-/// SDL 3.4.20, the pinned SDL3 release (D225). The archive of the upstream
-/// tag; the `sdl3-src` crate carries the same tree (checked file for file).
-pub const SDL: Pin = Pin {
-    name: "SDL 3.4.20",
-    url: "https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.20.tar.gz",
-    sha256: "5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb",
-    file: "sdl-3.4.20.tar.gz",
-    unpack_dir: "target/deps",
-    check_path: "SDL-release-3.4.20/CMakeLists.txt",
-};
-
-/// DXVK 3.2.1, minwine's Direct3D 8 to 11 and DXGI, loaded unmodified
-/// (D762). The release asset; the hash equals GitHub's published digest.
-pub const DXVK: Pin = Pin {
-    name: "DXVK 3.2.1",
-    url: "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz",
-    sha256: "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c",
-    file: "dxvk-3.2.1.tar.gz",
-    unpack_dir: "target/deps",
-    check_path: "dxvk-3.2.1/x64/d3d11.dll",
-};
-
-/// vkd3d-proton 3.2, minwine's Direct3D 12, loaded unmodified (D765). The
-/// release asset, a zstd tarball; the hash equals GitHub's published digest.
-pub const VKD3D_PROTON: Pin = Pin {
-    name: "vkd3d-proton 3.2",
-    url: "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst",
-    sha256: "48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b",
-    file: "vkd3d-proton-3.2.tar.zst",
-    unpack_dir: "target/deps",
-    check_path: "vkd3d-proton-3.2/x64/d3d12core.dll",
-};
-
-/// DXVK-NVAPI 0.9.3, NVIDIA's NVAPI over DXVK and vkd3d-proton, loaded
-/// unmodified. The release asset; the hash equals GitHub's published digest.
-/// The archive has no folder of its own (`./x64/...`), so it gets one here.
-pub const DXVK_NVAPI: Pin = Pin {
-    name: "DXVK-NVAPI 0.9.3",
-    url: "https://github.com/jp7677/dxvk-nvapi/releases/download/v0.9.3/dxvk-nvapi-v0.9.3.tar.gz",
-    sha256: "284033c38e463ba31d40466d650d0c411df6f64bbf8ed3d19c9ca0cadf31dfd3",
-    file: "dxvk-nvapi-v0.9.3.tar.gz",
-    unpack_dir: "target/deps/dxvk-nvapi-v0.9.3",
-    check_path: "x64/nvapi64.dll",
-};
-
-/// The pins fetched by `cargo xtask fetch-tools`.
-pub const PINS: [&Pin; 6] = [&CMAKE, &SDL, &FAUDIO, &DXVK, &VKD3D_PROTON, &DXVK_NVAPI];
-
-/// The SDL3 install prefix that `sdl-build` produces and `sdl3-sys` reads
-/// through `PKG_CONFIG_PATH` (`.cargo/config.toml`).
-pub const SDL_PREFIX: &str = "target/deps/sdl3-3.4.20";
 
 /// The CMake options of the pinned SDL3 build (docs/dependencies.md §5): static
 /// library, X11 off, Wayland on, PipeWire loaded at runtime, no other audio or
@@ -154,14 +84,15 @@ fn verify_sdl_patches(root: &Path) -> Result<()> {
 /// The SDL source `sdl-build` configures (D497): the verified archive unpacked
 /// into [`SDL_PATCHED_DIR`] with the verified patches applied, reused while its
 /// stamp matches the pins. `true` when the tree was made now.
-fn patched_sdl_source(root: &Path) -> Result<(PathBuf, bool)> {
-    fetch(root, &SDL)?;
+fn patched_sdl_source(root: &Path, sdl: &Pin) -> Result<(PathBuf, bool)> {
+    fetch(root, sdl)?;
     verify_sdl_patches(root)?;
     let dir = root.join(SDL_PATCHED_DIR);
-    let source = dir.join("SDL-release-3.4.20");
+    let source = dir.join(sdl.source_dir());
     let stamp_path = dir.join(SDL_PATCHED_STAMP);
     let stamp =
-        std::iter::once(SDL.sha256).chain(SDL_PATCHES.iter().map(|p| p.1)).collect::<Vec<_>>().join("\n") + "\n";
+        std::iter::once(sdl.sha256.as_str()).chain(SDL_PATCHES.iter().map(|p| p.1)).collect::<Vec<_>>().join("\n")
+            + "\n";
     if source.join("CMakeLists.txt").is_file() && std::fs::read_to_string(&stamp_path).is_ok_and(|s| s == stamp) {
         return Ok((source, false));
     }
@@ -169,7 +100,7 @@ fn patched_sdl_source(root: &Path) -> Result<(PathBuf, bool)> {
         std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let archive = root.join("target/downloads").join(SDL.file);
+    let archive = root.join("target/downloads").join(&sdl.file);
     util::run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&dir))?;
     for (rel, _) in SDL_PATCHES {
         // No fuzz and no prompt: a patch that does not apply exactly stops the build.
@@ -182,25 +113,26 @@ fn patched_sdl_source(root: &Path) -> Result<(PathBuf, bool)> {
         )?;
     }
     util::write(&stamp_path, &stamp)?;
-    println!("SDL 3.4.20: unpacked to {} with {} patch(es) applied", source.display(), SDL_PATCHES.len());
+    println!("{}: unpacked to {} with {} patch(es) applied", sdl.label(), source.display(), SDL_PATCHES.len());
     Ok((source, true))
 }
 
 /// `cargo xtask sdl-build`: fetch the pinned SDL3 source, apply minwine's
 /// verified patches (D497), configure, build and install it into
-/// [`SDL_PREFIX`] with the pinned CMake, then check that the installed
+/// its pinned prefix with the pinned CMake, then check that the installed
 /// `SDL3.pc` names the pinned version. Downloads only what `fetch-tools` also
 /// downloads. When the patched tree is new, the old CMake build directory is
 /// removed and `sdl3-sys` is cleaned, so every binary relinks the new library.
 pub fn sdl_build(root: &Path) -> Result<()> {
-    fetch(root, &CMAKE)?;
-    let (source, fresh) = patched_sdl_source(root)?;
-    let cmake = root.join(CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
+    let deps = deps::load(root)?;
+    let sdl = &deps.sdl3.archive;
+    let cmake = fetch(root, &deps.cmake.archive)?;
+    let (source, fresh) = patched_sdl_source(root, sdl)?;
     let build = root.join("target/deps/sdl3-build");
     if fresh && build.exists() {
         std::fs::remove_dir_all(&build).map_err(|e| format!("{}: {e}", build.display()))?;
     }
-    let prefix = root.join(SDL_PREFIX);
+    let prefix = root.join(&deps.sdl3.prefix);
     let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
     // `.cargo/config.toml` sets PKG_CONFIG_LIBDIR for every process cargo starts,
     // including this one. That path is the prefix this build has not made yet, so
@@ -223,8 +155,8 @@ pub fn sdl_build(root: &Path) -> Result<()> {
     let pc = prefix.join("lib/pkgconfig/sdl3.pc");
     let text = util::read(&pc)?;
     let version = text.lines().find_map(|l| l.strip_prefix("Version:")).map(str::trim).unwrap_or("");
-    if version != "3.4.20" {
-        return Err(format!("{} names version {version:?}, not the pinned 3.4.20", pc.display()));
+    if version != sdl.version {
+        return Err(format!("{} names version {version:?}, not the pinned {}", pc.display(), sdl.version));
     }
     if fresh {
         // `sdl3-sys`'s build script does not watch the static library, so
@@ -234,12 +166,9 @@ pub fn sdl_build(root: &Path) -> Result<()> {
             util::run(Command::new(&cargo).current_dir(root).args(["clean", "-p", "sdl3-sys"]).args(profile))?;
         }
     }
-    println!("SDL 3.4.20 installed to {}", prefix.display());
+    println!("{} installed to {}", sdl.label(), prefix.display());
     Ok(())
 }
-
-/// The FAudio install prefix that `faudio-build` produces (D221, D225).
-pub const FAUDIO_PREFIX: &str = "target/deps/faudio-26.11";
 
 /// The CMake options of the pinned FAudio build (docs/dependencies.md §5): a
 /// static library linked against the pinned static SDL3, and no tests or tools.
@@ -259,7 +188,7 @@ pub const FAUDIO_BUILD: &str = "target/deps/faudio-build";
 /// Where FAudio's CMake writes the static library's objects, under [`FAUDIO_BUILD`].
 pub const FAUDIO_OBJECT_DIR: &str = "CMakeFiles/FAudio-static.dir/src";
 
-/// The archive minwine links (D550 item 3), under `FAUDIO_PREFIX/lib`.
+/// The archive minwine links (D550 item 3), under the FAudio prefix's `lib`.
 pub const FAUDIO_CORE_LIB: &str = "libFAudio-core.a";
 
 /// The 14 core sources of FAudio 26.11 whose objects make [`FAUDIO_CORE_LIB`]
@@ -312,22 +241,24 @@ fn faudio_core_archive(build: &Path, lib: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
-/// `cargo xtask faudio-build`: build and install the pinned FAudio 26.11 against
+/// `cargo xtask faudio-build`: build and install the pinned FAudio against
 /// the pinned SDL3 prefix, then make [`FAUDIO_CORE_LIB`] from its 14 core
 /// objects (D550 item 3). It needs `sdl-build` first, so the SDL3 config that
 /// FAudio's `find_package(SDL3)` reads is the pinned one.
 pub fn faudio_build(root: &Path) -> Result<()> {
-    let sdl_config = root.join(SDL_PREFIX).join("lib/cmake/SDL3/SDL3Config.cmake");
+    let deps = deps::load(root)?;
+    let sdl_prefix = root.join(&deps.sdl3.prefix);
+    let sdl_config = sdl_prefix.join("lib/cmake/SDL3/SDL3Config.cmake");
     if !sdl_config.is_file() {
         return Err(format!("{} is missing: run `cargo xtask sdl-build` first", sdl_config.display()));
     }
-    let cmakelists = fetch(root, &CMAKE).and_then(|_| fetch(root, &FAUDIO))?;
+    let cmake = fetch(root, &deps.cmake.archive)?;
+    let cmakelists = fetch(root, &deps.faudio.archive)?;
     let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.to_path_buf();
-    let cmake = root.join(CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
     let build = root.join(FAUDIO_BUILD);
-    let prefix = root.join(FAUDIO_PREFIX);
+    let prefix = root.join(&deps.faudio.prefix);
     let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
-    let sdl_arg = format!("-DCMAKE_PREFIX_PATH={}", root.join(SDL_PREFIX).display());
+    let sdl_arg = format!("-DCMAKE_PREFIX_PATH={}", sdl_prefix.display());
     // As in `sdl_build`, `.cargo/config.toml`'s PKG_CONFIG_LIBDIR is removed: FAudio
     // finds SDL3 through its CMake package, not pkg-config.
     util::run(
@@ -352,7 +283,7 @@ pub fn faudio_build(root: &Path) -> Result<()> {
         return Err(format!("no libFAudio.a under {}", lib.display()));
     }
     faudio_core_archive(&build, &lib)?;
-    println!("FAudio 26.11 installed to {}", prefix.display());
+    println!("{} installed to {}", deps.faudio.archive.label(), prefix.display());
     Ok(())
 }
 
@@ -373,34 +304,34 @@ pub fn sha256_of(path: &Path) -> Result<String> {
 pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
     let downloads = root.join("target/downloads");
     std::fs::create_dir_all(&downloads).map_err(|e| format!("{}: {e}", downloads.display()))?;
-    let archive = downloads.join(pin.file);
+    let archive = downloads.join(&pin.file);
     let have_good_copy = archive.exists() && sha256_of(&archive)? == pin.sha256;
     if !have_good_copy {
-        util::run(Command::new("curl").args(["-fsSL", "-o"]).arg(&archive).arg(pin.url))?;
+        util::run(Command::new("curl").args(["-fsSL", "-o"]).arg(&archive).arg(&pin.url))?;
         let got = sha256_of(&archive)?;
         if got != pin.sha256 {
             let _ = std::fs::remove_file(&archive);
-            return Err(format!("{}: sha256 {got} does not match the pin {}", pin.name, pin.sha256));
+            return Err(format!("{}: sha256 {got} does not match the pin {}", pin.label(), pin.sha256));
         }
     }
-    let dest = root.join(pin.unpack_dir);
+    let dest = root.join(&pin.unpack_dir);
     std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    if !dest.join(pin.check_path).exists() {
+    if !dest.join(&pin.check_path).exists() {
         // gzip, or zstd for vkd3d-proton's release (D765), which needs `zstd`.
         let mode = if pin.file.ends_with(".tar.zst") { "--zstd" } else { "-z" };
         util::run(Command::new("tar").arg(mode).arg("-xf").arg(&archive).arg("-C").arg(&dest))?;
     }
-    let unpacked = dest.join(pin.check_path);
+    let unpacked = dest.join(&pin.check_path);
     if !unpacked.exists() {
-        return Err(format!("{}: {} is missing after unpacking", pin.name, unpacked.display()));
+        return Err(format!("{}: {} is missing after unpacking", pin.label(), unpacked.display()));
     }
-    println!("{}: verified {} and unpacked to {}", pin.name, pin.sha256, dest.display());
+    println!("{}: verified {} and unpacked to {}", pin.label(), pin.sha256, dest.display());
     Ok(unpacked)
 }
 
-/// `cargo xtask fetch-tools`: fetch and verify every pinned archive.
+/// `cargo xtask fetch-tools`: fetch and verify the archives of [`fetched`].
 pub fn fetch_tools(root: &Path) -> Result<()> {
-    for pin in PINS {
+    for pin in fetched(&deps::load(root)?) {
         fetch(root, pin)?;
     }
     Ok(())
@@ -459,14 +390,14 @@ mod tests {
         std::fs::write(root.join("src/x64/a.dll"), "a").unwrap();
         let tar = root.join("a.tar.gz");
         util::run(Command::new("tar").arg("-czf").arg(&tar).arg("-C").arg(root.join("src")).arg(".")).unwrap();
-        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
-        let pin = |sha256: String, dir: &'static str| Pin {
-            name: "a",
-            url: leak(format!("file://{}", tar.display())),
-            sha256: leak(sha256),
-            file: "got.tar.gz",
-            unpack_dir: dir,
-            check_path: "x64/a.dll",
+        let pin = |sha256: String, dir: &str| Pin {
+            name: "a".into(),
+            version: "1".into(),
+            url: format!("file://{}", tar.display()),
+            sha256,
+            file: "got.tar.gz".into(),
+            unpack_dir: dir.into(),
+            check_path: "x64/a.dll".into(),
         };
         let good = pin(sha256_of(&tar).unwrap(), "deps/a");
         assert_eq!(fetch(&root, &good).unwrap(), root.join("deps/a/x64/a.dll"));

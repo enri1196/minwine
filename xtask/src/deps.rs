@@ -1,0 +1,334 @@
+//! `xtask/deps.toml` (D1083): the pins of the archives xtask downloads, and
+//! the hashes of the DLLs and licences taken from them.
+
+use std::path::{Component, Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::util::{self, Result};
+
+/// The pins file, from the repository's root.
+const DEPS: &str = "xtask/deps.toml";
+
+/// Every pinned dependency. Each is a field, so a file without one does not
+/// parse.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Deps {
+    pub cmake: Prebuilt,
+    pub sdl3: Built,
+    pub faudio: Built,
+    pub dxvk: Dxvk,
+    pub vkd3d_proton: Vkd3dProton,
+    pub dxvk_nvapi: DxvkNvapi,
+    pub ffmpeg: Built,
+    pub nasm: Built,
+}
+
+/// A pinned archive: where it comes from, its hash, and where it is unpacked.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pin {
+    pub name: String,
+    pub version: String,
+    pub url: String,
+    pub sha256: String,
+    /// The file's name in `target/downloads`.
+    pub file: String,
+    pub unpack_dir: String,
+    /// Path inside `unpack_dir` that must exist after extraction.
+    pub check_path: String,
+}
+
+/// A dependency used as its archive has it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prebuilt {
+    pub archive: Pin,
+}
+
+/// A dependency xtask builds and installs into `prefix`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Built {
+    pub archive: Pin,
+    pub prefix: String,
+}
+
+/// A file and its SHA-256.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinnedFile {
+    pub name: String,
+    pub sha256: String,
+}
+
+/// DXVK: the DLLs staged from `dll_dir`, and the vendored licence files.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dxvk {
+    pub archive: Pin,
+    /// The archive's folder of 64-bit DLLs, under its `unpack_dir`.
+    pub dll_dir: String,
+    pub dlls: Vec<PinnedFile>,
+    pub licenses: Vec<PinnedFile>,
+}
+
+/// vkd3d-proton: as [`Dxvk`], with the commit of its tag.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Vkd3dProton {
+    pub archive: Pin,
+    pub commit: String,
+    pub dll_dir: String,
+    pub dlls: Vec<PinnedFile>,
+    pub licenses: Vec<PinnedFile>,
+}
+
+/// DXVK-NVAPI: as [`Dxvk`], with upstream's test program in `dll_dir`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DxvkNvapi {
+    pub archive: Pin,
+    pub dll_dir: String,
+    pub dlls: Vec<PinnedFile>,
+    pub licenses: Vec<PinnedFile>,
+    pub tests: PinnedFile,
+}
+
+impl Pin {
+    /// The name and version, `DXVK 3.2.1`.
+    pub fn label(&self) -> String {
+        format!("{} {}", self.name, self.version)
+    }
+
+    /// The top folder of a source archive, under `unpack_dir`: where its
+    /// `check_path` file is.
+    pub fn source_dir(&self) -> &Path {
+        Path::new(&self.check_path).parent().unwrap_or(Path::new(""))
+    }
+
+    /// The unpacked source tree in the checkout `root`.
+    pub fn source(&self, root: &Path) -> PathBuf {
+        root.join(&self.unpack_dir).join(self.source_dir())
+    }
+}
+
+/// Read and check the pins of the checkout `root`.
+pub fn load(root: &Path) -> Result<Deps> {
+    parse(&util::read(&root.join(DEPS))?)
+}
+
+fn parse(text: &str) -> Result<Deps> {
+    let deps: Deps = toml::from_str(text).map_err(|e| format!("{DEPS}: {e}"))?;
+    deps.check().map_err(|e| format!("{DEPS}: {e}"))?;
+    Ok(deps)
+}
+
+impl Deps {
+    /// Every archive, under its table's name.
+    fn archives(&self) -> [(&'static str, &Pin); 8] {
+        [
+            ("cmake", &self.cmake.archive),
+            ("sdl3", &self.sdl3.archive),
+            ("faudio", &self.faudio.archive),
+            ("dxvk", &self.dxvk.archive),
+            ("vkd3d-proton", &self.vkd3d_proton.archive),
+            ("dxvk-nvapi", &self.dxvk_nvapi.archive),
+            ("ffmpeg", &self.ffmpeg.archive),
+            ("nasm", &self.nasm.archive),
+        ]
+    }
+
+    /// What the types do not say: the form of each URL, hash, path and name.
+    fn check(&self) -> Result<()> {
+        for (entry, a) in self.archives() {
+            let at = |key: &str| format!("[{entry}.archive] {key}");
+            for (key, value) in [("name", &a.name), ("version", &a.version)] {
+                if value.trim().is_empty() {
+                    return Err(format!("{}: is empty", at(key)));
+                }
+            }
+            if !a.url.starts_with("https://") || a.url.contains(char::is_whitespace) {
+                return Err(format!("{}: {:?} is not an https URL", at("url"), a.url));
+            }
+            hash(&at("sha256"), &a.sha256, 64)?;
+            file_name(&at("file"), &a.file)?;
+            relative(&at("unpack_dir"), &a.unpack_dir)?;
+            relative(&at("check_path"), &a.check_path)?;
+        }
+        for (entry, built) in
+            [("sdl3", &self.sdl3), ("faudio", &self.faudio), ("ffmpeg", &self.ffmpeg), ("nasm", &self.nasm)]
+        {
+            relative(&format!("[{entry}] prefix"), &built.prefix)?;
+        }
+        let (d, v, n) = (&self.dxvk, &self.vkd3d_proton, &self.dxvk_nvapi);
+        for (entry, dll_dir, dlls, licenses) in [
+            ("dxvk", &d.dll_dir, &d.dlls, &d.licenses),
+            ("vkd3d-proton", &v.dll_dir, &v.dlls, &v.licenses),
+            ("dxvk-nvapi", &n.dll_dir, &n.dlls, &n.licenses),
+        ] {
+            relative(&format!("[{entry}] dll_dir"), dll_dir)?;
+            for (key, files) in [("dlls", dlls), ("licenses", licenses)] {
+                if files.is_empty() {
+                    return Err(format!("[{entry}] {key}: is empty"));
+                }
+                files.iter().try_for_each(|f| pinned_file(&format!("[{entry}] {key}"), f))?;
+            }
+        }
+        hash("[vkd3d-proton] commit", &v.commit, 40)?;
+        pinned_file("[dxvk-nvapi] tests", &n.tests)
+    }
+}
+
+fn pinned_file(at: &str, f: &PinnedFile) -> Result<()> {
+    file_name(at, &f.name)?;
+    hash(&format!("{at}: {}", f.name), &f.sha256, 64)
+}
+
+fn hash(at: &str, value: &str, digits: usize) -> Result<()> {
+    if value.len() == digits && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(format!("{at}: {value:?} is not {digits} lowercase hexadecimal digits"))
+    }
+}
+
+fn relative(at: &str, value: &str) -> Result<()> {
+    let mut parts = Path::new(value).components().peekable();
+    if parts.peek().is_some() && parts.all(|c| matches!(c, Component::Normal(_))) {
+        Ok(())
+    } else {
+        Err(format!("{at}: {value:?} is not a relative path without `..`"))
+    }
+}
+
+fn file_name(at: &str, value: &str) -> Result<()> {
+    if relative(at, value).is_ok() && !value.contains(['/', '\\']) {
+        Ok(())
+    } else {
+        Err(format!("{at}: {value:?} is not a plain file name"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text() -> String {
+        util::read(&util::root().join(DEPS)).unwrap()
+    }
+
+    /// The error of the real file with its first `from` replaced by `to`.
+    fn refused(from: &str, to: &str) -> String {
+        let text = text();
+        assert!(text.contains(from), "{from}");
+        let e = parse(&text.replacen(from, to, 1)).unwrap_err();
+        assert!(e.starts_with("xtask/deps.toml: "), "{e}");
+        e
+    }
+
+    #[test]
+    fn the_file_loads_and_each_version_is_in_its_url_file_and_paths() {
+        let deps = load(&util::root()).unwrap();
+        for (entry, a) in deps.archives() {
+            let unpacked = format!("{}/{}", a.unpack_dir, a.check_path);
+            for s in [&a.url, &a.file, &unpacked] {
+                assert!(s.contains(&a.version), "{entry}: {s} does not name version {}", a.version);
+            }
+        }
+        for built in [&deps.sdl3, &deps.faudio, &deps.ffmpeg, &deps.nasm] {
+            assert!(built.prefix.contains(&built.archive.version), "{}", built.prefix);
+        }
+    }
+
+    #[test]
+    fn a_wrong_file_is_refused_with_its_entry() {
+        assert!(refused("[nasm]\n", "[nasm]\nmirror = \"x\"\n").contains("unknown field `mirror`"));
+        assert!(refused("[nasm]\n", "[yasm.archive]\n\n[nasm]\n").contains("unknown field `yasm`"));
+        let text = text();
+        let nasm = text.find("[nasm]").unwrap();
+        assert!(parse(&text[..nasm]).unwrap_err().contains("missing field `nasm`"));
+
+        let e = refused("url = \"https://www.nasm.us", "url = \"http://www.nasm.us");
+        assert!(e.contains("[nasm.archive] url") && e.contains("not an https URL"), "{e}");
+        // A hash one digit short, and one in capitals.
+        let e = refused("sha256 = \"f504227b", "sha256 = \"504227b");
+        assert!(e.contains("[nasm.archive] sha256") && e.contains("not 64 lowercase"), "{e}");
+        let e = refused("sha256 = \"b22c6acd", "sha256 = \"B22C6ACD");
+        assert!(e.contains("[dxvk-nvapi] dlls: nvapi64.dll"), "{e}");
+        for (from, to, entry) in [
+            ("prefix = \"target/deps/nasm", "prefix = \"../deps/nasm", "[nasm] prefix"),
+            ("prefix = \"target/deps/nasm", "prefix = \"/opt/nasm", "[nasm] prefix"),
+            ("check_path = \"nasm-3.02/", "check_path = \"nasm-3.02/../", "[nasm.archive] check_path"),
+            ("dll_dir = \"x64\"", "dll_dir = \"\"", "[dxvk-nvapi] dll_dir"),
+        ] {
+            let e = refused(from, to);
+            assert!(e.contains(entry) && e.contains("not a relative path"), "{e}");
+        }
+        for (from, to, entry) in [
+            ("file = \"nasm", "file = \"../nasm", "[nasm.archive] file"),
+            ("name = \"d3d12.dll\"", "name = \"x/d3d12.dll\"", "[vkd3d-proton] dlls"),
+        ] {
+            let e = refused(from, to);
+            assert!(e.contains(entry) && e.contains("not a plain file name"), "{e}");
+        }
+    }
+
+    /// The places a new version must also change, so a partial one fails:
+    /// `.cargo/config.toml`, which cargo reads without this file, the
+    /// dependency record, and the source pointers of the staged DLLs.
+    #[test]
+    fn the_cargo_configuration_and_the_records_name_the_same_pins() {
+        let root = util::root();
+        let deps = load(&root).unwrap();
+        let config = util::read(&root.join(".cargo/config.toml")).unwrap();
+        for value in [
+            format!("\"{}/lib/pkgconfig\"", deps.sdl3.prefix),
+            format!("\"{}/lib\"", deps.faudio.prefix),
+            format!("\"{}\"", deps.ffmpeg.prefix),
+        ] {
+            assert!(config.contains(&value), ".cargo/config.toml does not name {value}");
+        }
+        // FFmpeg's folder is also in the RUNPATH of the build tree's binaries.
+        let rpath = config.lines().find(|l| l.starts_with("rustflags")).unwrap();
+        let lib = format!("{}/lib", deps.ffmpeg.prefix.strip_prefix("target/").unwrap());
+        assert_eq!(rpath.matches("/deps/").count(), rpath.matches(&lib).count(), "{rpath}");
+        assert!(rpath.contains(&lib), "{rpath}");
+
+        let record = util::read(&root.join("docs/dependencies.md")).unwrap();
+        for (entry, a) in deps.archives() {
+            assert!(record.contains(&a.sha256), "docs/dependencies.md does not have {entry}'s SHA-256");
+        }
+        for (name, a) in [
+            ("dxvk", &deps.dxvk.archive),
+            ("vkd3d-proton", &deps.vkd3d_proton.archive),
+            ("dxvk-nvapi", &deps.dxvk_nvapi.archive),
+        ] {
+            let source = util::read(&root.join("docs/third-party").join(name).join("SOURCE.txt")).unwrap();
+            assert!(source.contains(&a.sha256), "{name}/SOURCE.txt does not have the archive's SHA-256");
+        }
+    }
+
+    /// No source of xtask repeats a hash, URL, file name or folder of the file.
+    #[test]
+    fn the_code_repeats_no_pin() {
+        let root = util::root();
+        let deps = load(&root).unwrap();
+        let mut pins: Vec<&str> = Vec::new();
+        for (_, a) in deps.archives() {
+            pins.extend([a.url.as_str(), &a.sha256, &a.file]);
+        }
+        pins.extend([&deps.sdl3, &deps.faudio, &deps.ffmpeg, &deps.nasm].map(|b| b.prefix.as_str()));
+        pins.extend([&deps.cmake.archive, &deps.sdl3.archive, &deps.faudio.archive].map(|a| a.check_path.as_str()));
+        for files in [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls] {
+            pins.extend(files.iter().map(|f| f.sha256.as_str()));
+        }
+        for path in util::walk(&root.join("xtask/src")).iter().filter(|p| p.extension().is_some_and(|e| e == "rs")) {
+            let code = util::read(path).unwrap();
+            for pin in &pins {
+                assert!(!code.contains(pin), "{} repeats {pin}", path.display());
+            }
+        }
+    }
+}

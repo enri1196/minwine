@@ -1,43 +1,14 @@
 //! `cargo xtask nasm-build` and `cargo xtask ffmpeg-build` (D945, D1004):
-//! the pinned FFmpeg 9.1 that `crates/media` decodes with, built by us as
+//! the pinned FFmpeg that `crates/media` decodes with, built by us as
 //! shared libraries with the `_minwine` suffix and a `$ORIGIN` RUNPATH, and
 //! the pinned NASM that assembles its x86 code.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::m9::{Pin, fetch};
+use crate::deps::{self, Built};
+use crate::m9::fetch;
 use crate::util::{self, Result};
-
-/// NASM 3.02, FFmpeg's x86 assembler (D1004). Release archive, hashed locally
-/// (upstream publishes no digest for it).
-pub const NASM: Pin = Pin {
-    name: "NASM 3.02",
-    url: "https://www.nasm.us/pub/nasm/releasebuilds/3.02/nasm-3.02.tar.gz",
-    sha256: "f504227b2f529e658d41629075f0503b38d67d790af345f34eba4af60c6a5998",
-    file: "nasm-3.02.tar.gz",
-    unpack_dir: "target/deps",
-    check_path: "nasm-3.02/configure",
-};
-
-/// FFmpeg 9.1 (D1004). Release archive; its detached signature checked once
-/// against FFmpeg's release signing key (FCF986EA15E6E293A5644F10B4322F04D67658D8)
-/// when the pin was taken, then hashed.
-pub const FFMPEG: Pin = Pin {
-    name: "FFmpeg 9.1",
-    url: "https://ffmpeg.org/releases/ffmpeg-9.1.tar.gz",
-    sha256: "a7a5c7219a9232e2017f7584922b50e96c1d6d7b55737184f94e394a229d13c7",
-    file: "ffmpeg-9.1.tar.gz",
-    unpack_dir: "target/deps",
-    check_path: "ffmpeg-9.1/configure",
-};
-
-/// Where `nasm-build` installs NASM.
-pub const NASM_PREFIX: &str = "target/deps/nasm-3.02-install";
-
-/// Where `ffmpeg-build` installs FFmpeg; `FFMPEG_DIR` for `ffmpeg-sys-next`
-/// (`.cargo/config.toml`).
-pub const FFMPEG_PREFIX: &str = "target/deps/ffmpeg-9.1-install";
 
 /// The libraries built, without `lib` and the suffix: what `ffmpeg-sys-next`
 /// links (`-lavcodec` and so on) and what minwine ships.
@@ -59,8 +30,8 @@ pub fn is_shipped(soname: &str) -> bool {
 
 /// The built libraries under their SONAMEs, the names a binary's NEEDED asks
 /// for: exactly one for each of [`FFMPEG_LIBS`].
-pub fn built_libs(root: &Path) -> Result<Vec<PathBuf>> {
-    let dir = root.join(FFMPEG_PREFIX).join("lib");
+pub fn built_libs(root: &Path, ffmpeg: &Built) -> Result<Vec<PathBuf>> {
+    let dir = root.join(&ffmpeg.prefix).join("lib");
     let mut libs: Vec<PathBuf> = std::fs::read_dir(&dir)
         .into_iter()
         .flatten()
@@ -122,25 +93,28 @@ pub const FFMPEG_CONFIGURE: [&str; 26] = [
     r"--extra-ldflags=-Wl,-rpath,\\\$\$\$\$ORIGIN -Wl,-z,origin",
 ];
 
-fn nasm_bin(root: &Path) -> PathBuf {
-    root.join(NASM_PREFIX).join("bin/nasm")
+fn nasm_bin(root: &Path, nasm: &Built) -> PathBuf {
+    root.join(&nasm.prefix).join("bin/nasm")
 }
 
 /// `cargo xtask nasm-build`: build and install the pinned NASM.
 pub fn nasm_build(root: &Path) -> Result<()> {
-    let configure = fetch(root, &NASM)?;
+    let nasm = deps::load(root)?.nasm;
+    let configure = fetch(root, &nasm.archive)?;
     let source = configure.parent().ok_or("NASM configure has no parent directory")?.to_path_buf();
-    let prefix = root.join(NASM_PREFIX);
+    let prefix = root.join(&nasm.prefix);
     util::run(
         Command::new("sh").arg("./configure").arg(format!("--prefix={}", prefix.display())).current_dir(&source),
     )?;
     util::run(Command::new("make").arg(format!("-j{}", jobs())).current_dir(&source))?;
     util::run(Command::new("make").arg("install").current_dir(&source))?;
-    let version = util::output(Command::new(nasm_bin(root)).arg("-v"))?;
-    if !version.contains("version 3.02") {
-        return Err(format!("{} reports {version:?}, not the pinned 3.02", nasm_bin(root).display()));
+    let bin = nasm_bin(root, &nasm);
+    let version = util::output(Command::new(&bin).arg("-v"))?;
+    let want = &nasm.archive.version;
+    if !version.contains(&format!("version {want}")) {
+        return Err(format!("{} reports {version:?}, not the pinned {want}", bin.display()));
     }
-    println!("NASM 3.02 installed to {}", prefix.display());
+    println!("{} installed to {}", nasm.archive.label(), prefix.display());
     Ok(())
 }
 
@@ -153,14 +127,16 @@ fn jobs() -> usize {
 /// (`libavcodec.so`, a one-line linker script naming the suffixed library),
 /// and check each library's RUNPATH and suffixed SONAME.
 pub fn ffmpeg_build(root: &Path) -> Result<()> {
-    let nasm = nasm_bin(root);
+    let deps = deps::load(root)?;
+    let ffmpeg = &deps.ffmpeg;
+    let nasm = nasm_bin(root, &deps.nasm);
     if !nasm.is_file() {
         return Err(format!("{} is missing: run `cargo xtask nasm-build` first", nasm.display()));
     }
-    let configure = fetch(root, &FFMPEG)?;
+    let configure = fetch(root, &ffmpeg.archive)?;
     let source = configure.parent().ok_or("FFmpeg configure has no parent directory")?.to_path_buf();
-    let prefix = root.join(FFMPEG_PREFIX);
-    let build = root.join("target/deps/ffmpeg-9.1-build");
+    let prefix = root.join(&ffmpeg.prefix);
+    let build = root.join(format!("target/deps/ffmpeg-{}-build", ffmpeg.archive.version));
     let _ = std::fs::remove_dir_all(&build);
     std::fs::create_dir_all(&build).map_err(|e| format!("{}: {e}", build.display()))?;
     // D1008: the libraries carry the configure line and data paths, so no
@@ -205,6 +181,6 @@ pub fn ffmpeg_build(root: &Path) -> Result<()> {
         }
         util::write(&lib.join(format!("lib{name}.so")), &format!("INPUT(lib{name}{FFMPEG_SUFFIX}.so)\n"))?;
     }
-    println!("FFmpeg 9.1 installed to {}", prefix.display());
+    println!("{} installed to {}", ffmpeg.archive.label(), prefix.display());
     Ok(())
 }

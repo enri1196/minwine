@@ -17,6 +17,10 @@ xmlparser = { version = "=0.13.6" }
 # D734: memfd and SCM_RIGHTS for the target runner's virtual keyboard
 # (xtask's one exception to D10, at the workspace pin).
 rustix.workspace = true
+# D1083: `xtask/deps.toml`, the pins of what xtask downloads, read with serde
+# (at the lock's version). Reading only: no `display`, so no TOML writer.
+serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
 
 [lints]
 workspace = true

@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::compattool;
+use crate::deps::{self, Deps, Pin};
 use crate::m9check::Json;
 use crate::util::{self, Result};
 use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, nvapi, vkd3d};
@@ -91,6 +92,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             src.short
         ));
     }
+    let deps = deps::load(root)?;
     let work = root.join(WORK);
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("package: no HOME")?);
     // D877: the label is the workspace version and this build's count; D899:
@@ -107,11 +109,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(|| home.join(".cargo"), PathBuf::from);
     let sysroot =
         PathBuf::from(util::output(Command::new("rustc").args(["--print", "sysroot"]).current_dir(root))?.trim());
-    let ffmpeg_lib = root.join(ffmpeg::FFMPEG_PREFIX).join("lib");
+    let ffmpeg_lib = root.join(&deps.ffmpeg.prefix).join("lib");
     for (p, what) in [
         (ffmpeg_lib.join(format!("libavutil{}.so", ffmpeg::FFMPEG_SUFFIX)), "cargo xtask ffmpeg-build"),
-        (root.join(m9::SDL_PREFIX).join("lib/libSDL3.a"), "cargo xtask sdl-build"),
-        (root.join(m9::FAUDIO_PREFIX).join("lib").join(m9::FAUDIO_CORE_LIB), "cargo xtask faudio-build"),
+        (root.join(&deps.sdl3.prefix).join("lib/libSDL3.a"), "cargo xtask sdl-build"),
+        (root.join(&deps.faudio.prefix).join("lib").join(m9::FAUDIO_CORE_LIB), "cargo xtask faudio-build"),
     ] {
         if !p.is_file() {
             return Err(format!("package: {} is missing; run `{what}` first", p.display()));
@@ -163,9 +165,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     })?;
     // D821: the set just built is the release set its marker names.
     let set = guest::require_release(&sys32, "package")?;
-    dxvk::stage_into(root, &sys32, &guest_dir.join("licenses/dxvk"))?;
-    vkd3d::stage_into(root, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
-    nvapi::stage_into(root, &sys32, &guest_dir.join("licenses/dxvk-nvapi"))?;
+    dxvk::stage_into(root, &deps.dxvk, &sys32, &guest_dir.join("licenses/dxvk"))?;
+    vkd3d::stage_into(root, &deps.vkd3d_proton, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
+    nvapi::stage_into(root, &deps.dxvk_nvapi, &sys32, &guest_dir.join("licenses/dxvk-nvapi"))?;
 
     // The FFmpeg libraries `lib/` ships (D1004): each by its SONAME, the
     // name the binaries' NEEDED and their `$ORIGIN/../lib` RUNPATH find.
@@ -220,12 +222,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     write_exec(&dest.join("bin/minwine"), &launcher(floor))?;
 
     let date = util::output(Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]))?.trim().to_string();
-    let gaps = write_licences(root, &dest, &sysroot)?;
+    let gaps = write_licences(root, &deps, &dest, &sysroot)?;
     util::write(&dest.join("README.txt"), &readme(&label, floor))?;
     util::write(&dest.join("NOTICE.txt"), NOTICE)?;
     util::write(
         &dest.join("minwine-build.txt"),
-        &build_record(root, &src, &name, &date, floor, &needed, &set, allow_dirty && src.dirty)?,
+        &build_record(root, &deps, &src, &name, &date, floor, &needed, &set, allow_dirty && src.dirty)?,
     )?;
 
     // The privacy scan of every file that ships.
@@ -746,6 +748,7 @@ Remove it
 #[allow(clippy::too_many_arguments)]
 fn build_record(
     root: &Path,
+    deps: &Deps,
     src: &Source,
     name: &str,
     date: &str,
@@ -766,6 +769,7 @@ fn build_record(
         .trim()
         .to_string();
     let patches: Vec<String> = m9::SDL_PATCHES.iter().map(|(p, h)| format!("{p} (SHA-256 {h})")).collect();
+    let archive = |p: &Pin| format!("{}, {} SHA-256 {}", p.version, p.file, p.sha256);
     Ok(format!(
         "\
 # The build record of this minwine package (D823).
@@ -779,11 +783,11 @@ llvm-mingw       {clang}
 host binaries    release profile (fat LTO), debug information stripped, build paths remapped to /minwine, /cargo, /rust and /build
 guest DLLs       release profile, symbols stripped, build paths remapped the same way
 guest DLL set    {profile}, commit {set_commit}, set-sha256 {set_sha} (guest/system32.profile, D821)
-DXVK             3.2.1, {dxvk_file} SHA-256 {dxvk_sha} (D762)
-vkd3d-proton     3.2, {vkd3d_file} SHA-256 {vkd3d_sha} (D765)
-DXVK-NVAPI       0.9.3, {nvapi_file} SHA-256 {nvapi_sha} (D1080)
-SDL              3.4.20, {sdl_file} SHA-256 {sdl_sha}, with {patches} (D497)
-FAudio           26.11, {faudio_file} SHA-256 {faudio_sha} (D550)
+DXVK             {dxvk} (D762)
+vkd3d-proton     {vkd3d} (D765)
+DXVK-NVAPI       {nvapi} (D1080)
+SDL              {sdl}, with {patches} (D497)
+FAudio           {faudio} (D550)
 gamecontrollerdb {gamepad} (D455)
 glibc floor      {major}.{minor} (the highest GLIBC_ version bin/minwine-bin and bin/minwine-child need)
 NEEDED           {needed}
@@ -797,17 +801,12 @@ NEEDED           {needed}
         profile = set.profile.name(),
         set_commit = set.commit,
         set_sha = set.set_sha256,
-        dxvk_file = m9::DXVK.file,
-        dxvk_sha = m9::DXVK.sha256,
-        vkd3d_file = m9::VKD3D_PROTON.file,
-        vkd3d_sha = m9::VKD3D_PROTON.sha256,
-        nvapi_file = m9::DXVK_NVAPI.file,
-        nvapi_sha = m9::DXVK_NVAPI.sha256,
-        sdl_file = m9::SDL.file,
-        sdl_sha = m9::SDL.sha256,
+        dxvk = archive(&deps.dxvk.archive),
+        vkd3d = archive(&deps.vkd3d_proton.archive),
+        nvapi = archive(&deps.dxvk_nvapi.archive),
+        sdl = archive(&deps.sdl3.archive),
         patches = patches.join(", "),
-        faudio_file = m9::FAUDIO.file,
-        faudio_sha = m9::FAUDIO.sha256,
+        faudio = archive(&deps.faudio.archive),
         gamepad = gamepad_db::COMMIT,
         major = floor.0,
         minor = floor.1,
@@ -837,7 +836,7 @@ fn write_sums(out: &Path) -> Result<PathBuf> {
 
 /// Write `licenses/` into the tool folder `dest`; returns the gaps: what
 /// has no licence text to ship, or no known licence.
-fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String>> {
+fn write_licences(root: &Path, deps: &Deps, dest: &Path, sysroot: &Path) -> Result<Vec<String>> {
     let lic = dest.join("licenses");
     let mut gaps = Vec::new();
     let copy = |from: &Path, to: &Path| -> Result<()> {
@@ -849,7 +848,7 @@ fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String
 
     // SDL: its licence, the licences of the code it bundles, the notices
     // in the sources compiled into libSDL3.a, and minwine's patch.
-    let sdl_src = root.join(m9::SDL_PATCHED_DIR).join("SDL-release-3.4.20");
+    let sdl_src = root.join(m9::SDL_PATCHED_DIR).join(deps.sdl3.archive.source_dir());
     let sdl_build = root.join("target/deps/sdl3-build");
     if !sdl_src.is_dir() || !sdl_build.is_dir() {
         return Err(format!(
@@ -873,9 +872,10 @@ fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String
     util::write(
         &lic.join("sdl3/NOTICES-IN-SOURCES.txt"),
         &format!(
-            "The copyright and licence comments in the {sources} SDL 3.4.20 source files compiled into libSDL3.a,\n\
+            "The copyright and licence comments in the {sources} {} source files compiled into libSDL3.a,\n\
              which is linked statically into bin/minwine-bin and bin/minwine-child (D823). SDL's own zlib\n\
-             header (Sam Lantinga) is in LICENSE.txt and not repeated here.\n\n{notices}"
+             header (Sam Lantinga) is in LICENSE.txt and not repeated here.\n\n{notices}",
+            deps.sdl3.archive.label()
         ),
     )?;
     for (p, _) in m9::SDL_PATCHES {
@@ -885,11 +885,11 @@ fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String
     copy(&root.join("crates/sys/data/FAudio-LICENSE.txt"), &lic.join("faudio/LICENSE"))?;
     // FFmpeg (D1004), LGPL 2.1 or later, built unmodified as `lib/`'s
     // shared libraries: its licence texts and the configure line.
-    let ffmpeg_src = root.join("target/deps/ffmpeg-9.1");
+    let ffmpeg_src = deps.ffmpeg.archive.source(root);
     for f in ["LICENSE.md", "COPYING.LGPLv2.1", "CREDITS"] {
         copy(&ffmpeg_src.join(f), &lic.join("ffmpeg").join(f))?;
     }
-    util::write(&lic.join("ffmpeg/BUILD.txt"), &ffmpeg_build_note())?;
+    util::write(&lic.join("ffmpeg/BUILD.txt"), &ffmpeg_build_note(&deps.ffmpeg.archive))?;
     copy(&root.join("crates/sys/data/gamecontrollerdb-LICENSE.txt"), &lic.join("sdl-gamecontrollerdb/LICENSE"))?;
     copy(&root.join("tools/nls/LICENSE-UNICODE.txt"), &lic.join("unicode/LICENSE-UNICODE.txt"))?;
     util::write(&lic.join("khronos-vulkan-registry/NOTICE.txt"), KHRONOS)?;
@@ -926,18 +926,19 @@ fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String
     util::write(&lic.join("RUST-CRATES.txt"), &text)?;
     gaps.extend(crate_gaps);
 
-    util::write(&lic.join("THIRD-PARTY.txt"), &third_party(list.len(), &gaps))?;
+    util::write(&lic.join("THIRD-PARTY.txt"), &third_party(deps, list.len(), &gaps))?;
     Ok(gaps)
 }
 
 /// How `lib/`'s FFmpeg was built, for its LGPL notice.
-fn ffmpeg_build_note() -> String {
+fn ffmpeg_build_note(ffmpeg: &Pin) -> String {
     format!(
-        "lib/ holds FFmpeg 9.1's shared libraries, unmodified, from\n{} (sha256 {}),\n\
+        "lib/ holds {}'s shared libraries, unmodified, from\n{} (sha256 {}),\n\
          built by `cargo xtask ffmpeg-build` (D1004) under the LGPL 2.1 or later, with no GPL or nonfree\n\
          part. You may replace them with your own build of the same sonames. Configure options:\n\n  {}\n",
-        ffmpeg::FFMPEG.url,
-        ffmpeg::FFMPEG.sha256,
+        ffmpeg.label(),
+        ffmpeg.url,
+        ffmpeg.sha256,
         ffmpeg::FFMPEG_CONFIGURE.join("\n  ")
     )
 }
@@ -971,31 +972,31 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ";
 
-fn third_party(crates: usize, gaps: &[String]) -> String {
-    let mut s = String::from(
+fn third_party(deps: &Deps, crates: usize, gaps: &[String]) -> String {
+    let mut s = format!(
         "\
 Third-party components in this minwine build (D823)
 
 minwine's own code is covered by NOTICE.txt. The components below keep
 their own licences; nothing in NOTICE.txt limits the rights they give you.
 
-DXVK 3.2.1
+{dxvk}
   Licence: zlib/libpng. Shipped: d3d8.dll, d3d9.dll, d3d10core.dll,
   d3d11.dll and dxgi.dll in guest/system32, unmodified (D762).
   Texts: guest/licenses/dxvk/ (LICENSE and SOURCE.txt).
 
-vkd3d-proton 3.2
+{vkd3d}
   Licence: GNU LGPL 2.1 or later. Shipped: d3d12.dll and d3d12core.dll in
   guest/system32, unmodified, as separate DLLs that can be replaced (D765).
   Texts: guest/licenses/vkd3d-proton/: COPYING, LICENSE, and SOURCE.txt,
-  which names the exact upstream source (tag v3.2, commit
-  16ff748bd71a8662ac993fdf66f79370357608c4).
+  which names the exact upstream source (tag v{vkd3d_version}, commit
+  {vkd3d_commit}).
 
-DXVK-NVAPI 0.9.3
+{nvapi}
   Licence: MIT. Shipped: nvapi64.dll in guest/system32, unmodified (D1080).
   Texts: guest/licenses/dxvk-nvapi/ (LICENSE and SOURCE.txt).
 
-SDL 3.4.20
+{sdl}
   Licence: zlib, with bundled code under its own terms (hidapi, used here
   under its BSD licence; yuv2rgb, BSD-3-Clause; libm from FreeBSD/Sun; and
   others). Shipped: linked statically into bin/minwine-bin and
@@ -1003,7 +1004,7 @@ SDL 3.4.20
   altered version of SDL. Texts: licenses/sdl3/ (LICENSE.txt, the bundled
   code's licences, NOTICES-IN-SOURCES.txt and the patch).
 
-FAudio 26.11
+{faudio}
   Licence: zlib. Shipped: 14 core objects linked statically into the host
   binaries (D550). Text: licenses/faudio/LICENSE.
 
@@ -1026,6 +1027,13 @@ The Rust standard library (rustc 1.100.1)
   Texts: licenses/rust-toolchain/.
 
 ",
+        dxvk = deps.dxvk.archive.label(),
+        vkd3d = deps.vkd3d_proton.archive.label(),
+        vkd3d_version = deps.vkd3d_proton.archive.version,
+        vkd3d_commit = deps.vkd3d_proton.commit,
+        nvapi = deps.dxvk_nvapi.archive.label(),
+        sdl = deps.sdl3.archive.label(),
+        faudio = deps.faudio.archive.label(),
     );
     s.push_str(&format!(
         "Rust crates ({crates} crates)\n  Licences: as each crate declares. Shipped: compiled into the host binaries\n  \

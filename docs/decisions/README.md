@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1064 entries: 1051 active, 13 superseded.
+1065 entries: 1052 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -34,7 +34,7 @@ is in `claude.md`, section "Decisions".
 | D7 | Guest memory access (rev. 2, refined in rev. 3) | active | — | — | — | [D7-guest-memory-access-rev-2-refined-in-rev-3.md](D7-guest-memory-access-rev-2-refined-in-rev-3.md) |
 | D8 | Milestone order (rev. 2) | active | — | — | — | [D8-milestone-order-rev-2.md](D8-milestone-order-rev-2.md) |
 | D9 | Emulated version (rev. 2) | active | — | D587, D595, D596, D602 | — | [D9-emulated-version-rev-2.md](D9-emulated-version-rev-2.md) |
-| D10 | API coverage against the full known surface (rev. 3) | active | — | — | — | [D10-api-coverage-against-the-full-known-surface-rev-3.md](D10-api-coverage-against-the-full-known-surface-rev-3.md) |
+| D10 | API coverage against the full known surface (rev. 3) | active | — | D1083 | — | [D10-api-coverage-against-the-full-known-surface-rev-3.md](D10-api-coverage-against-the-full-known-surface-rev-3.md) |
 | D11 | Mem intrinsics and runtime symbols in `global_asm!` (rev. 3) | active | — | — | — | [D11-mem-intrinsics-and-runtime-symbols-in-global_asm-rev-3.md](D11-mem-intrinsics-and-runtime-symbols-in-global_asm-rev-3.md) |
 | D12 | Forwarders via `.drectve` (rev. 3) | active | — | — | — | [D12-forwarders-via-drectve-rev-3.md](D12-forwarders-via-drectve-rev-3.md) |
 | D13 | `NtGateway::call` returns `Completion` (rev. 3) | active | — | — | — | [D13-ntgatewaycall-returns-completion-rev-3.md](D13-ntgatewaycall-returns-completion-rev-3.md) |
@@ -1089,5 +1089,6 @@ is in `claude.md`, section "Decisions".
 | D1080 | DXVK-NVAPI replaces minwine's own nvapi64.dll | active | M11 | — | — | [D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md](D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md) |
 | D1081 | A Steam launch passes its DXVK_* and VKD3D_* variables to the game (amends D813, D866) | active | M11 | — | — | [D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md](D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md) |
 | D1082 | `compat-tool install` copies the FFmpeg libraries (amends D812, D1008) | active | M11 | — | — | [D1082-compat-tool-install-copies-the-ffmpeg-libraries.md](D1082-compat-tool-install-copies-the-ffmpeg-libraries.md) |
+| D1083 | xtask reads its dependency pins from a TOML file (amends D10) | active | M11 | — | — | [D1083-xtask-reads-its-dependency-pins-from-a-toml-file.md](D1083-xtask-reads-its-dependency-pins-from-a-toml-file.md) |
 
 <!-- index:end -->

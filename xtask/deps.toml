@@ -1,0 +1,184 @@
+# The pins of the third-party archives `cargo xtask` downloads (D1083): where
+# each one comes from, its SHA-256, and the hashes of the DLLs and licences
+# taken from it. No Rust source repeats them.
+#
+# `xtask/src/deps.rs` reads and checks it for these commands:
+#   fetch-tools                              CMake, SDL3, FAudio, DXVK,
+#                                            vkd3d-proton, DXVK-NVAPI
+#   sdl-build, faudio-build, faudio-check,
+#   faudio-tests                             CMake, SDL3, FAudio
+#   nasm-build, ffmpeg-build                 NASM, FFmpeg
+#   dxvk-stage, vkd3d-stage, nvapi-stage,
+#   nvapi-check                              the Direct3D and NVAPI DLLs
+#   package, compat-tool                     what they ship
+#   m9-check                                 SDL3's version, for its report
+#
+# Every dependency has an `archive` table:
+#   name, version   as the commands print them
+#   url, sha256     an https URL, and the SHA-256 checked before unpacking
+#   file            its name in target/downloads
+#   unpack_dir      where it is unpacked, from the repository's root
+#   check_path      a file under unpack_dir that exists once it is unpacked
+# and, where they apply:
+#   prefix          where xtask installs what it builds from the archive
+#   dll_dir, dlls   the 64-bit DLLs' folder under unpack_dir, and the DLLs staged
+#   licenses        the vendored files in docs/third-party/<name>/
+#
+# To move one to another version, change its table (the version is also in the
+# URL, the file and the paths), then:
+#   - .cargo/config.toml, which names the prefixes of SDL3, FAudio and FFmpeg:
+#     cargo cannot read them from here;
+#   - docs/dependencies.md, the record with licences and provenance;
+#   - docs/third-party/<name>/ for DXVK, vkd3d-proton and DXVK-NVAPI: the
+#     licence files and SOURCE.txt;
+#   - what xtask's sources say about the pinned version: SDL's patches and
+#     FAudio's core source list (m9.rs), DXVK-NVAPI's test count (nvapi.rs).
+# `cargo test -p xtask` fails while the first three disagree with this file.
+
+# The build tool of SDL3 and FAudio (D225). Hash from the upstream
+# `cmake-4.4.5-SHA-256.txt`.
+[cmake.archive]
+name = "CMake"
+version = "4.4.5"
+url = "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-linux-x86_64.tar.gz"
+sha256 = "ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0"
+file = "cmake-4.4.5-linux-x86_64.tar.gz"
+unpack_dir = "target/tools"
+check_path = "cmake-4.4.5-linux-x86_64/bin/cmake"
+
+# D225. The archive of the upstream tag; the `sdl3-src` crate carries the same
+# tree (checked file for file). `sdl3-sys` reads the prefix through
+# PKG_CONFIG_LIBDIR.
+[sdl3]
+prefix = "target/deps/sdl3-3.4.20"
+
+[sdl3.archive]
+name = "SDL"
+version = "3.4.20"
+url = "https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.20.tar.gz"
+sha256 = "5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb"
+file = "sdl-3.4.20.tar.gz"
+unpack_dir = "target/deps"
+check_path = "SDL-release-3.4.20/CMakeLists.txt"
+
+# The native XAudio2 implementation behind the PE facade (D221). Source archive
+# of the upstream tag, hashed locally.
+[faudio]
+prefix = "target/deps/faudio-26.11"
+
+[faudio.archive]
+name = "FAudio"
+version = "26.11"
+url = "https://github.com/FNA-XNA/FAudio/archive/refs/tags/26.11.tar.gz"
+sha256 = "8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03"
+file = "faudio-26.11.tar.gz"
+unpack_dir = "target/deps"
+check_path = "FAudio-26.11/CMakeLists.txt"
+
+# minwine's Direct3D 8 to 11 and DXGI, loaded unmodified (D762). The DLLs'
+# hashes are recorded in docs/m10-evidence/dxvk. The licence is the tag's
+# LICENSE, byte for byte: the release asset has none (D823).
+[dxvk]
+dll_dir = "dxvk-3.2.1/x64"
+dlls = [
+    { name = "d3d8.dll", sha256 = "9d9e7b65bdfc2c68f41188c5af9cdff6955bdd21ac414aa02c1f8e069b17f27c" },
+    { name = "d3d9.dll", sha256 = "4dfa75535232d7197e20d03a04e4929883d0c8090338cd3d6a9d611d9bedb3db" },
+    { name = "d3d10core.dll", sha256 = "dc901e0083cdd4e17c735c0efa15c8c94c35fd75929765604e8cfcf5f9e566e6" },
+    { name = "d3d11.dll", sha256 = "6ddc278ea2cab3bc86ccbc82d3d71f38a8c9acc5f5068e3cce8b5ec0f7db761a" },
+    { name = "dxgi.dll", sha256 = "eeada6e931a810333c8888dc7eea7195c7ed735ec8f7cebbbbb9ff6eac26e401" },
+]
+licenses = [
+    { name = "LICENSE", sha256 = "a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64" },
+]
+
+# The release asset; the hash equals GitHub's published digest.
+[dxvk.archive]
+name = "DXVK"
+version = "3.2.1"
+url = "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz"
+sha256 = "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c"
+file = "dxvk-3.2.1.tar.gz"
+unpack_dir = "target/deps"
+check_path = "dxvk-3.2.1/x64/d3d11.dll"
+
+# minwine's Direct3D 12, loaded unmodified (D765). The DLLs' hashes are recorded
+# in docs/m10-evidence/vkd3d-proton. The licence files are the tag's LICENSE and
+# COPYING, byte for byte. `commit` is the tag's, which the package's LGPL notice
+# names.
+[vkd3d-proton]
+commit = "16ff748bd71a8662ac993fdf66f79370357608c4"
+dll_dir = "vkd3d-proton-3.2/x64"
+dlls = [
+    { name = "d3d12.dll", sha256 = "c53ef84c0948df474b71c50c70dfd3e885101af3a5582c276a48e181e760c90b" },
+    { name = "d3d12core.dll", sha256 = "9718e470804f3f1bd78fa2cb6af8dbecbb1b2184d2becab35b513723be8a5340" },
+]
+licenses = [
+    { name = "LICENSE", sha256 = "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551" },
+    { name = "COPYING", sha256 = "f51ad4bf5a3bd2b5f383fe28150b23d01e6f5d7b620b194150e7c6a620c43c1f" },
+]
+
+# The release asset, a zstd tarball; the hash equals GitHub's published digest.
+[vkd3d-proton.archive]
+name = "vkd3d-proton"
+version = "3.2"
+url = "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst"
+sha256 = "48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b"
+file = "vkd3d-proton-3.2.tar.zst"
+unpack_dir = "target/deps"
+check_path = "vkd3d-proton-3.2/x64/d3d12core.dll"
+
+# NVIDIA's NVAPI over DXVK and vkd3d-proton, loaded unmodified (D1080).
+# `nvofapi64.dll` (optical flow) is not staged. The licence is the asset's
+# LICENSE, byte for byte. `tests` is upstream's test program in dll_dir: it links
+# DXVK-NVAPI's code rather than loading `nvapi64.dll`, only `nvapi-check` runs
+# it, and it is never staged or shipped.
+[dxvk-nvapi]
+dll_dir = "x64"
+dlls = [
+    { name = "nvapi64.dll", sha256 = "b22c6acdbae08a4ff97fe846e55afb40d9730a6eec7026bfbe54bcf96607c42d" },
+]
+licenses = [
+    { name = "LICENSE", sha256 = "0f2092e013b5d234835ad2ac04e382fe67eca8810424ba157d527280e062f02c" },
+]
+tests = { name = "nvapi64-tests.exe", sha256 = "0215e665f04ef60786f269e1ec3560db6c8966209e556d4a204dbcb1c9966dfa" }
+
+# The release asset; the hash equals GitHub's published digest. The archive has
+# no folder of its own (`./x64/...`), so it gets one here.
+[dxvk-nvapi.archive]
+name = "DXVK-NVAPI"
+version = "0.9.3"
+url = "https://github.com/jp7677/dxvk-nvapi/releases/download/v0.9.3/dxvk-nvapi-v0.9.3.tar.gz"
+sha256 = "284033c38e463ba31d40466d650d0c411df6f64bbf8ed3d19c9ca0cadf31dfd3"
+file = "dxvk-nvapi-v0.9.3.tar.gz"
+unpack_dir = "target/deps/dxvk-nvapi-v0.9.3"
+check_path = "x64/nvapi64.dll"
+
+# Media Foundation's decoding (D1004). Release archive; its detached signature
+# checked once against FFmpeg's release signing key
+# (FCF986EA15E6E293A5644F10B4322F04D67658D8) when the pin was taken, then hashed.
+# The prefix is `ffmpeg-sys-next`'s FFMPEG_DIR.
+[ffmpeg]
+prefix = "target/deps/ffmpeg-9.1-install"
+
+[ffmpeg.archive]
+name = "FFmpeg"
+version = "9.1"
+url = "https://ffmpeg.org/releases/ffmpeg-9.1.tar.gz"
+sha256 = "a7a5c7219a9232e2017f7584922b50e96c1d6d7b55737184f94e394a229d13c7"
+file = "ffmpeg-9.1.tar.gz"
+unpack_dir = "target/deps"
+check_path = "ffmpeg-9.1/configure"
+
+# FFmpeg's x86 assembler (D1004). Release archive, hashed locally (upstream
+# publishes no digest for it).
+[nasm]
+prefix = "target/deps/nasm-3.02-install"
+
+[nasm.archive]
+name = "NASM"
+version = "3.02"
+url = "https://www.nasm.us/pub/nasm/releasebuilds/3.02/nasm-3.02.tar.gz"
+sha256 = "f504227b2f529e658d41629075f0503b38d67d790af345f34eba4af60c6a5998"
+file = "nasm-3.02.tar.gz"
+unpack_dir = "target/deps"
+check_path = "nasm-3.02/configure"

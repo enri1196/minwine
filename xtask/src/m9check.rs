@@ -1028,7 +1028,7 @@ pub fn environment(
         ("kernel", opt(std::fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s| s.trim().to_string()))),
         ("arch", Json::str(std::env::consts::ARCH)),
         ("rustc", opt(command_text(root, &["rustc", "--version"]))),
-        ("sdl_pin", Json::str(crate::m9::SDL.name)),
+        ("sdl_pin", Json::str(crate::deps::load(root)?.sdl3.archive.label())),
         (
             "session",
             Json::obj(&[
