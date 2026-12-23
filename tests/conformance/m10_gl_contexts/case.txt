@@ -1,0 +1,12 @@
+# M10, docs/zink-plan.md slice 7, self-checking
+# (tests/guest-progs/m10_gl_contexts.c): the ways programs use OpenGL contexts.
+# A dummy context that is gone before the real window's; a second context on
+# one window; one context on two windows; shared textures, also from another
+# thread; a render thread; the window destroyed under a current context; fifty
+# windows and contexts one after the other. Needs `cargo xtask mesa-stage`, a
+# Wayland display and a hardware Vulkan driver.
+exe = m10_gl_contexts.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

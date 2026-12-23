@@ -1,0 +1,12 @@
+# M10, docs/zink-plan.md slice 7, self-checking
+# (tests/guest-progs/m10_gl_window.c): OpenGL and its window. Every size a
+# resize gives is drawn from the first frame on; swaps go on while the window
+# is minimized or hidden; a borderless window of the screen's size and an
+# exclusive mode of ChangeDisplaySettings; the colours of the back buffer; a
+# swap for each frame. Needs `cargo xtask mesa-stage`, a Wayland display that
+# lets a window have the size it asks for, and a hardware Vulkan driver.
+exe = m10_gl_window.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop
