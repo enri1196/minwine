@@ -366,6 +366,7 @@ HeapQueryInformation
 HeapSetInformation
 HeapUnlock
 HeapValidate
+HeapWalk
 InitOnceBeginInitialize
 InitOnceComplete
 InitOnceExecuteOnce

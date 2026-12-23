@@ -78,6 +78,8 @@ pub struct Hook {
     /// The thread it watches; 0 for a global hook.
     pub thread: u32,
     pub seq: u64,
+    /// SetWindowsHookExA installed it: its procedure takes ANSI text (D1085).
+    pub ansi: bool,
 }
 
 impl Hook {
@@ -94,15 +96,18 @@ struct Frame {
     tid: u32,
     seq: u64,
     global: bool,
+    ansi: bool,
 }
 
 /// What a chain step found: the hook, and whether a frame was pushed for
 /// the calling thread (false: a low-level hook of another thread, to be
-/// forwarded there).
+/// forwarded there). `from_ansi`: the step comes from an ANSI hook's
+/// CallNextHookEx (D1085).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step {
     pub hook: Hook,
     pub pushed: bool,
+    pub from_ansi: bool,
 }
 
 /// One low-level input event as a low-level hook sees it: its type
@@ -194,8 +199,17 @@ impl Hooks {
         self.next_seq += 1;
         self.next_handle += 1;
         let handle = HANDLE_BASE | (self.next_handle & 0x00FF_FFFF);
-        self.list.push(Hook { handle, id, proc, module, owner, thread, seq: self.next_seq });
+        self.list.push(Hook { handle, id, proc, module, owner, thread, seq: self.next_seq, ansi: false });
         Ok(handle)
+    }
+
+    /// Hook `handle`, just installed, is SetWindowsHookExA's: everything
+    /// about it is as for SetWindowsHookExW but the text its procedure takes
+    /// (D1085).
+    pub fn set_ansi(&mut self, handle: u64) {
+        if let Some(h) = self.list.iter_mut().find(|h| h.handle == handle) {
+            h.ansi = true;
+        }
     }
 
     /// UnhookWindowsHookEx: the hook goes at once; a procedure being called
@@ -241,10 +255,10 @@ impl Hooks {
         // LowLevelKeyboardProc); the others in the thread of the event.
         let pushed = !low_level(hook.id) || hook.owner == tid;
         if pushed {
-            let f = Frame { id: hook.id, tid: chain, seq: hook.seq, global: hook.global() };
+            let f = Frame { id: hook.id, tid: chain, seq: hook.seq, global: hook.global(), ansi: hook.ansi };
             self.frames.entry(tid).or_default().push(f);
         }
-        Step { hook, pushed }
+        Step { hook, pushed, from_ansi: false }
     }
 
     /// The first hook of `id` for thread `tid`; a frame is pushed when it
@@ -265,7 +279,7 @@ impl Hooks {
     pub fn next(&mut self, tid: u32) -> Option<Step> {
         let f = *self.frames.get(&tid)?.last()?;
         let hook = self.after(f.id, f.tid, Some((f.global, f.seq)))?;
-        Some(self.push(tid, f.tid, hook))
+        Some(Step { from_ansi: f.ansi, ..self.push(tid, f.tid, hook) })
     }
 
     /// The innermost frame of thread `tid` ends.

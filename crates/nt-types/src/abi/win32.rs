@@ -1664,3 +1664,51 @@ crate::abi_struct! {
         pub query_credentials_attributes_ex: u64 = 248,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `PROCESS_HEAP_ENTRY` (`minwinbase.h`), what `HeapWalk` fills in: the
+    /// `Region` arm of its union, whose fields an entry with
+    /// `PROCESS_HEAP_REGION` has. The `Block` arm (`PROCESS_HEAP_ENTRY_MOVEABLE`)
+    /// is `HANDLE hMem` over the first two and three reserved `DWORD`s:
+    /// [`ProcessHeapEntry::set_mem`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessHeapEntry {
+        /// `PVOID lpData`.
+        pub data: u64 = 0,
+        /// `DWORD cbData`.
+        pub cb_data: u32 = 8,
+        /// `BYTE cbOverhead`.
+        pub cb_overhead: u8 = 12,
+        /// `BYTE iRegionIndex`.
+        pub region_index: u8 = 13,
+        /// `WORD wFlags`: the constants below.
+        pub flags: u16 = 14,
+        /// `Region.dwCommittedSize`.
+        pub committed_size: u32 = 16,
+        /// `Region.dwUnCommittedSize`.
+        pub uncommitted_size: u32 = 20,
+        /// `Region.lpFirstBlock`.
+        pub first_block: u64 = 24,
+        /// `Region.lpLastBlock`: the end of the region's blocks.
+        pub last_block: u64 = 32,
+    }
+}
+
+impl ProcessHeapEntry {
+    /// `PROCESS_HEAP_REGION`.
+    pub const REGION: u16 = 0x1;
+    /// `PROCESS_HEAP_UNCOMMITTED_RANGE`.
+    pub const UNCOMMITTED_RANGE: u16 = 0x2;
+    /// `PROCESS_HEAP_ENTRY_BUSY`.
+    pub const BUSY: u16 = 0x4;
+    /// `PROCESS_HEAP_ENTRY_MOVEABLE`.
+    pub const MOVEABLE: u16 = 0x10;
+
+    /// `Block.hMem`, of an entry with [`MOVEABLE`](Self::MOVEABLE).
+    pub fn set_mem(&mut self, handle: u64) {
+        self.committed_size = handle as u32;
+        self.uncommitted_size = (handle >> 32) as u32;
+    }
+}

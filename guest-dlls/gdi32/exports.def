@@ -9,8 +9,9 @@
 ; D764 adds the 19 D3DKMT thunks DXVK 3.2.1 imports (d3dkmt.rs); D849
 ; D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo. D905
 ; adds PtInRegion and ChoosePixelFormat, SetPixelFormat and SwapBuffers,
-; which call opengl32's WGL (D546). Paths, metafiles, printing and the
-; other pixel-format functions are missing exports.
+; which call opengl32's WGL (D546); DescribePixelFormat and GetPixelFormat,
+; which do too, and GetGlyphOutlineA are what Mesa's opengl32 imports
+; (docs/zink-plan.md). Paths, metafiles and printing are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
 AddFontResourceExW
@@ -57,6 +58,7 @@ D3DKMTShareObjects
 DPtoLP
 DeleteDC
 DeleteObject
+DescribePixelFormat
 Ellipse
 EnumFontFamiliesA
 EnumFontFamiliesExW
@@ -78,12 +80,14 @@ GetDIBits
 GetDeviceCaps
 GetDeviceGammaRamp
 GetGlyphIndicesW
+GetGlyphOutlineA
 GetGlyphOutlineW
 GetICMProfileW
 GetObjectA
 GetObjectW
 GetOutlineTextMetricsW
 GetPixel
+GetPixelFormat
 GetROP2
 GetStockObject
 GetTextAlign

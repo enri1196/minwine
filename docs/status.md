@@ -2025,6 +2025,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Steam. Before, a prefix got copies of six DLLs, so Vulkan and Direct3D
   programs needed `--system32`, and an old prefix kept its old DLLs. A small
   program starts in 1.7 ms instead of 4.0 ms.
+- The functions Mesa's OpenGL DLLs need from the other DLLs (M10, D1085):
+  SetWindowsHookExA, whose hook procedures see window names, WM_SETTEXT,
+  WM_GETTEXT and characters in the ANSI code page; HeapWalk, over every
+  region, block and uncommitted range of a heap; GetGlyphOutlineA; and
+  DescribePixelFormat and GetPixelFormat, which fail until Mesa's
+  `opengl32.dll` is installed, as ChoosePixelFormat does (D905). Also
+  ChangeDisplaySettingsA and ChangeDisplaySettingsExA, which old full-screen
+  games use.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

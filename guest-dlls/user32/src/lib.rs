@@ -111,7 +111,7 @@ fn serve(r: &Record) -> Receipt {
                 })
             } else {
                 // Sent by another thread: WH_CALLWNDPROC's wParam is 0.
-                hooks::around_sent(r.hwnd, message, r.wparam, r.lparam, false, |hooked| {
+                hooks::around_sent(r.hwnd, message, r.wparam, r.lparam, false, ansi_source(r), |hooked| {
                     let entered = same_dpi(r) && !hooked;
                     call_window_in(
                         entered,
@@ -280,7 +280,8 @@ fn in_window_context(hwnd: u64, f: impl FnOnce() -> u64) -> u64 {
 /// creation and destruction.
 fn notify(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> {
     let (p, u) = proc_of(hwnd)?;
-    Some(hooks::around_sent(hwnd, msg, wp, lp, true, |_| call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false)))
+    let call = |_| call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false);
+    Some(hooks::around_sent(hwnd, msg, wp, lp, true, false, call))
 }
 
 /// The common creation path: CREATESTRUCTW `cs` on this stack (D235's
@@ -1098,7 +1099,7 @@ fn send(
     }
     match r.kind {
         rec::LOCAL => {
-            let result = hooks::around_sent(hwnd, message, wp, lp, true, |hooked| {
+            let result = hooks::around_sent(hwnd, message, wp, lp, true, ansi, |hooked| {
                 let entered = same_dpi(&r) && !hooked;
                 call_window_in(entered, Guard::None, r.proc, unicode_of(&r), hwnd, message, wp, lp, ansi)
             });

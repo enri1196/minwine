@@ -288,3 +288,44 @@ impl InvertedFunctionTable {
     /// The entries the table holds (covers the 256-module limit, D46).
     pub const MAX_ENTRIES: usize = 512;
 }
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `RTL_HEAP_WALK_ENTRY` (phnt `ntrtl.h`), what `RtlWalkHeap` fills in:
+    /// the `Segment` arm of its union, whose fields an entry with
+    /// `RTL_HEAP_SEGMENT` has (zero in the others here). The layout and the
+    /// flags are phnt's as recalled, not checked against a header or a
+    /// native run here; `HeapWalk`'s own structure is
+    /// [`ProcessHeapEntry`](crate::abi::ProcessHeapEntry), which is the SDK's.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RtlHeapWalkEntry {
+        /// `PVOID DataAddress`.
+        pub data_address: u64 = 0,
+        /// `SIZE_T DataSize`.
+        pub data_size: u64 = 8,
+        pub overhead_bytes: u8 = 16,
+        pub segment_index: u8 = 17,
+        /// The constants below; 0 is a free block.
+        pub flags: u16 = 18,
+        /// The hole before the union; zero.
+        pub _pad0: u32 = 20,
+        /// `Segment.CommittedSize`.
+        pub committed_size: u32 = 24,
+        /// `Segment.UnCommittedSize`.
+        pub uncommitted_size: u32 = 28,
+        /// `Segment.FirstEntry`.
+        pub first_entry: u64 = 32,
+        /// `Segment.LastEntry`.
+        pub last_entry: u64 = 40,
+    }
+}
+
+impl RtlHeapWalkEntry {
+    /// `RTL_HEAP_BUSY`.
+    pub const BUSY: u16 = 0x1;
+    /// `RTL_HEAP_SEGMENT`.
+    pub const SEGMENT: u16 = 0x2;
+    /// `RTL_HEAP_UNCOMMITTED_RANGE`.
+    pub const UNCOMMITTED_RANGE: u16 = 0x100;
+}

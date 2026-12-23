@@ -442,6 +442,7 @@ HeapSetInformation = k32_HeapSetInformation
 HeapSize = NTDLL.RtlSizeHeap
 HeapUnlock = k32_HeapUnlock
 HeapValidate = k32_HeapValidate
+HeapWalk = k32_HeapWalk
 InitOnceBeginInitialize = kernelbase.InitOnceBeginInitialize
 InitOnceComplete = kernelbase.InitOnceComplete
 InitOnceExecuteOnce = kernelbase.InitOnceExecuteOnce

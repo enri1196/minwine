@@ -1,4 +1,5 @@
-//! Window hooks (M9 Task 46, D442): SetWindowsHookExW,
+//! Window hooks (M9 Task 46, D442): SetWindowsHookExW and
+//! SetWindowsHookExA (D1085),
 //! UnhookWindowsHookEx, CallNextHookEx and NotifyWinEvent, and the chain
 //! runner the rest of user32 calls at Windows' documented points. The
 //! chains live behind the bridge (operation 110); every hook procedure is
@@ -7,12 +8,17 @@
 //! policy). A low-level hook runs in the thread that installed it: a
 //! chain step that reaches another thread's low-level hook forwards the
 //! call there and waits for it (at most LowLevelHooksTimeout).
+//!
+//! A hook procedure sees text in the character set of the function that
+//! installed it (D1085, inferred: Learn gives the A and W forms one
+//! description). [`run`] converts between it and the set of the event, or of
+//! the hook whose procedure calls CallNextHookEx.
 use crate::proc::{self, Guard};
 use crate::ptr::GuestPtr;
 use crate::{Record, call_e, ptr};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
-use nt_types::abi::{CwpRetStruct, CwpStruct, MouseHookStruct, Msg};
+use nt_types::abi::{CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, MouseHookStruct, Msg};
 use nt_types::window::{self as op, HookStep, hook as hk, private, record as rec};
 
 pub const WH_MSGFILTER: i32 = -1;
@@ -63,15 +69,98 @@ fn forget(id: i32) {
     }
 }
 
-/// Call hook procedure `r` (a chain step), or forward it to the thread
-/// that installed it.
-fn run(r: &HookStep, code: i32, wp: u64, lp: u64) -> u64 {
+/// Call hook procedure `r` (a chain step) with parameters whose text is
+/// ANSI (`from_ansi`) or Unicode, or forward it to the thread that installed
+/// it (a low-level hook, whose parameters have no text).
+fn run(r: &HookStep, code: i32, wp: u64, lp: u64, from_ansi: bool) -> u64 {
     if r.pushed == 0 {
         return forward(r, code, wp, lp);
     }
-    let v = proc::call4(Guard::Fatal, r.proc, code as i64 as u64, wp, lp, 0);
+    let call = |lp| proc::call4(Guard::Fatal, r.proc, code as i64 as u64, wp, lp, 0);
+    let to_ansi = r.text & hk::TEXT_ANSI != 0;
+    let v = if to_ansi == from_ansi || code < 0 || lp == 0 {
+        call(lp)
+    } else {
+        converted(r.id as i32, code, lp, to_ansi, call)
+    };
     call_e(op::HOOK, &[hk::END]);
     v
+}
+
+/// `call` with a hook's `lp` whose text is converted to ANSI (`to_ansi`) or
+/// Unicode from the other, for the hook types whose parameters have text:
+/// the names a CREATEWND notification shows, and the text of a sent or
+/// retrieved message ([`proc::with_text`]'s messages, and WM_GETTEXT's
+/// answer after the procedure). What such a hook may change is copied back.
+/// Other messages with a string (a list box's, an edit control's) keep it as
+/// it was sent.
+fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) -> u64) -> u64 {
+    match id {
+        WH_CBT if code == HCBT_CREATEWND => {
+            let at = GuestPtr::<CbtCreateWnd>::new(lp);
+            let mut cbt = at.read();
+            if cbt.lpcs == 0 {
+                return call(lp);
+            }
+            let cs = GuestPtr::<CreateStructW>::new(cbt.lpcs);
+            proc::with_names(cbt.lpcs, to_ansi, |copy| {
+                cbt.lpcs = copy;
+                let v = call(ptr::addr_of(&mut cbt));
+                // The position, the size and the place in the Z order are
+                // the hook's to change (Learn, CBTProc); the names stay.
+                let was = cs.read();
+                cs.write(CreateStructW {
+                    name: was.name,
+                    class: was.class,
+                    ..GuestPtr::<CreateStructW>::new(copy).read()
+                });
+                field!(at, CbtCreateWnd.hwnd_insert_after).write(cbt.hwnd_insert_after);
+                v
+            })
+        }
+        WH_CALLWNDPROC => {
+            let mut s = GuestPtr::<CwpStruct>::new(lp).read();
+            proc::with_text(s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
+                (s.w_param, s.l_param) = (wp, lp);
+                call(ptr::addr_of(&mut s))
+            })
+        }
+        WH_CALLWNDPROCRET => {
+            let mut s = GuestPtr::<CwpRetStruct>::new(lp).read();
+            if s.message == proc::WM_GETTEXT && s.l_param != 0 {
+                // As much of the buffer as the procedure says it filled.
+                let text = proc::text_of(s.l_param, s.l_result.min(s.w_param), to_ansi);
+                s.l_param = text.as_ref().map_or(0, |b| b.addr());
+                return call(ptr::addr_of(&mut s));
+            }
+            proc::with_text(s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
+                (s.w_param, s.l_param) = (wp, lp);
+                call(ptr::addr_of(&mut s))
+            })
+        }
+        WH_GETMESSAGE | WH_MSGFILTER | WH_SYSMSGFILTER => {
+            // The MSG itself, which a WH_GETMESSAGE hook may change (Learn,
+            // GetMsgProc), with a character's WPARAM converted meanwhile.
+            let at = GuestPtr::<Msg>::new(lp);
+            let was = at.read();
+            let shown = proc::convert_char(was.message, was.w_param, to_ansi);
+            if shown != was.w_param {
+                field!(at, Msg.w_param).write(shown);
+            }
+            let v = call(lp);
+            let now = at.read();
+            let back = if (now.message, now.w_param) == (was.message, shown) {
+                was.w_param
+            } else {
+                proc::convert_char(now.message, now.w_param, !to_ansi)
+            };
+            if back != now.w_param {
+                field!(at, Msg.w_param).write(back);
+            }
+            v
+        }
+        _ => call(lp),
+    }
 }
 
 nt_types::abi_struct! {
@@ -119,9 +208,15 @@ fn forward(r: &HookStep, code: i32, wp: u64, lp: u64) -> u64 {
     }
 }
 
-/// Call the chain of type `id` for this thread with (`code`, `wp`, `lp`):
-/// the first procedure's result, 0 when there is none.
+/// Call the chain of type `id` for this thread with (`code`, `wp`, `lp`),
+/// whose text, if any, is Unicode: the first procedure's result, 0 when
+/// there is none.
 pub(crate) fn call(id: i32, code: i32, wp: u64, lp: u64) -> u64 {
+    call_text(id, code, wp, lp, false)
+}
+
+/// [`call`] with text that is ANSI (`ansi`) or Unicode.
+fn call_text(id: i32, code: i32, wp: u64, lp: u64, ansi: bool) -> u64 {
     if !installed(id) {
         return 0;
     }
@@ -129,7 +224,7 @@ pub(crate) fn call(id: i32, code: i32, wp: u64, lp: u64) -> u64 {
     if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
         return 0;
     }
-    run(&r, code, wp, lp)
+    run(&r, code, wp, lp, ansi)
 }
 
 /// WH_SYSMSGFILTER, then WH_MSGFILTER, for a modal loop's message (Learn,
@@ -160,7 +255,7 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
             if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
                 return 0;
             }
-            run(&r, HC_ACTION, u64::from(msg), ptr::addr_of(&mut data))
+            run(&r, HC_ACTION, u64::from(msg), ptr::addr_of(&mut data), false)
         }
         private::HOOK_FORWARD => {
             let f = GuestPtr::<HookForward>::new(wp).read();
@@ -168,7 +263,7 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
             if call_e(op::HOOK, &[hk::BEGIN_AT, f.id, f.seq, f.global, ptr::addr_of(&mut r)]).0 == 0 {
                 return 0;
             }
-            run(&r, f.code as i32, f.w_param, f.l_param)
+            run(&r, f.code as i32, f.w_param, f.l_param, false)
         }
         _ => 0,
     }
@@ -180,24 +275,26 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
 /// after it, with wParam nonzero (the process sent it). Neither may change
 /// the message (Learn, CallWndProc, CallWndRetProc). `f` is told whether
 /// WH_CALLWNDPROC ran, which may have changed the thread's state (D600).
+/// `ansi`: an A function sent it, so its text is ANSI.
 pub(crate) fn around_sent(
     hwnd: u64,
     msg: u32,
     wp: u64,
     lp: u64,
     same_thread: bool,
+    ansi: bool,
     f: impl FnOnce(bool) -> u64,
 ) -> u64 {
     let hooked = installed(WH_CALLWNDPROC);
     if hooked {
         let mut cwp = CwpStruct { l_param: lp, w_param: wp, message: msg, hwnd, ..CwpStruct::default() };
-        call(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp));
+        call_text(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp), ansi);
     }
     let result = f(hooked);
     if installed(WH_CALLWNDPROCRET) {
         let mut ret =
             CwpRetStruct { l_result: result, l_param: lp, w_param: wp, message: msg, hwnd, ..CwpRetStruct::default() };
-        call(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret));
+        call_text(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret), ansi);
     }
     result
 }
@@ -255,7 +352,18 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
 /// processes, not even minwine's own children).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWindowsHookExW(id: i32, proc: u64, module: u64, thread: u32) -> u64 {
-    let (h, e) = call_e(op::HOOK, &[hk::INSTALL, id as i64 as u64, proc, module, u64::from(thread)]);
+    install(id, proc, module, thread, false)
+}
+
+/// SetWindowsHookExA (D1085): SetWindowsHookExW's hook, whose procedure
+/// takes ANSI text.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowsHookExA(id: i32, proc: u64, module: u64, thread: u32) -> u64 {
+    install(id, proc, module, thread, true)
+}
+
+fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
+    let (h, e) = call_e(op::HOOK, &[hk::INSTALL, id as i64 as u64, proc, module, u64::from(thread), u64::from(ansi)]);
     if h == 0 {
         ptr::set_last_error(e);
         return 0;
@@ -289,7 +397,7 @@ pub extern "system" fn CallNextHookEx(_hhk: u64, code: i32, wp: u64, lp: u64) ->
     if call_e(op::HOOK, &[hk::NEXT, ptr::addr_of(&mut r)]).0 == 0 {
         return 0;
     }
-    run(&r, code, wp, lp)
+    run(&r, code, wp, lp, r.text & hk::TEXT_FROM_ANSI != 0)
 }
 
 /// NotifyWinEvent: minwine has no SetWinEventHook, so no event has a

@@ -454,10 +454,13 @@ crate::abi_struct! {
 /// procedure, its HHOOK, the installing thread, its install sequence, 1 for
 /// a global hook, its type, 1 when the host pushed a call frame for the
 /// calling thread (the procedure is to be called here), 0 when it is a
-/// low-level hook of another thread (forward it).
+/// low-level hook of another thread (forward it), and the character sets
+/// ([`TEXT_ANSI`](hook::TEXT_ANSI), [`TEXT_FROM_ANSI`](hook::TEXT_FROM_ANSI),
+/// D1085).
 pub mod hook {
-    /// `[id, proc, hmod, thread]`: SetWindowsHookExW; the HHOOK or 0 with
-    /// the error.
+    /// `[id, proc, hmod, thread, ansi]`: SetWindowsHookExW, or
+    /// SetWindowsHookExA with `ansi` 1 (D1085); the HHOOK or 0 with the
+    /// error.
     pub const INSTALL: u64 = 0;
     /// `[hhook]`: UnhookWindowsHookEx; 1 with the hook's type in the high
     /// half, or 0 with ERROR_INVALID_HOOK_HANDLE (1404).
@@ -491,6 +494,14 @@ pub mod hook {
     /// wParam, lParam) in the sender's memory; the record is a send's
     /// (PENDING, its id and deadline: LowLevelHooksTimeout) for SEND_WAIT.
     pub const FORWARD: u64 = 8;
+
+    /// A record's `text` bit: SetWindowsHookExA installed this hook, so its
+    /// procedure takes ANSI text (D1085).
+    pub const TEXT_ANSI: u64 = 1;
+    /// A record's `text` bit, from [`NEXT`]: the hook whose procedure calls
+    /// CallNextHookEx is an ANSI one, so the text it passes on is ANSI. 0
+    /// from [`BEGIN`] and [`BEGIN_AT`]: user32 knows the event's own.
+    pub const TEXT_FROM_ANSI: u64 = 2;
 }
 
 /// [`GDI_DC`] selectors (D438). Coordinates are logical unless named
@@ -2517,7 +2528,8 @@ crate::abi_struct! {
     /// [`hook::BEGIN_AT`] and [`hook::NEXT`]. Written whole by runtime
     /// `hooks.rs` `write_step`; read by user32 `hooks.rs` (`run`,
     /// `forward`). Before: a `[u64; 8]` on each side, slot 0 the procedure
-    /// to slot 6 the frame flag, slot 7 zero.
+    /// to slot 6 the frame flag, slot 7 zero (the character sets since
+    /// D1085).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HookStep {
@@ -2535,8 +2547,8 @@ crate::abi_struct! {
         /// 1 when a call frame was pushed (the hook runs on this thread);
         /// 0 for another thread's low-level hook, to forward.
         pub pushed: u64 = 48,
-        /// Zero.
-        pub _reserved: u64 = 56,
+        /// [`hook::TEXT_ANSI`] and [`hook::TEXT_FROM_ANSI`].
+        pub text: u64 = 56,
     }
 }
 

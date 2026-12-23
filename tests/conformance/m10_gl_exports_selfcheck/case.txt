@@ -1,0 +1,14 @@
+# M10, docs/zink-plan.md slice 2, self-checking
+# (tests/guest-progs/m10_gl_exports.c in its selfcheck mode): the text
+# hooks of both character sets see and pass on through CallNextHookEx, as
+# D1085 decides (inferred; Wine 11.23 differs in part); how HeapWalk's
+# entries tile each region, blocks of a full heap, moveable blocks and
+# blocks of a thread's cache (D393); ChangeDisplaySettingsA and ExA against
+# the W forms and EnumDisplaySettingsA; DescribePixelFormat and
+# GetPixelFormat against opengl32's WGL (D546, D905). No golden; no native
+# run yet.
+exe = m10_gl_exports.exe
+arg = selfcheck
+since = M10
+oracle = no
+profiles = no-display

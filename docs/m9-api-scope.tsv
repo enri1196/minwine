@@ -1496,7 +1496,7 @@ api-ms-win-core-heap-l1-1-0.dll	HeapSetInformation	core	M4	tested	POST	post-M9	t
 api-ms-win-core-heap-l1-1-0.dll	HeapSize	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-heap-l1-1-0.dll	HeapUnlock	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-heap-l1-1-0.dll	HeapValidate	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-heap-l1-1-0.dll	HeapWalk	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-heap-l1-1-0.dll	HeapWalk	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-heap-l2-1-0.dll	GlobalAlloc	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-heap-l2-1-0.dll	GlobalFree	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-heap-l2-1-0.dll	LocalAlloc	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7821,7 +7821,7 @@ gdi32.dll	DeleteDC	later	M9	partial	T24	M9	gdi-clear-blit	paint-gdi32
 gdi32.dll	DeleteEnhMetaFile	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	DeleteMetaFile	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	DeleteObject	later	M9	partial	T24	M9	gdi-clear-blit	paint-gdi32
-gdi32.dll	DescribePixelFormat	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	DescribePixelFormat	later	M10	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	DestroyOPMProtectedOutput	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	DestroyPhysicalMonitorInternal	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	DeviceCapabilitiesExA	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
@@ -8093,7 +8093,7 @@ gdi32.dll	GetFontUnicodeRanges	later	later	missing	POST	post-M9	gdi-unowned-post
 gdi32.dll	GetGlyphIndicesA	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetGlyphIndicesW	later	M9	partial	T46	M9	target-blockers	t46-gdi
 gdi32.dll	GetGlyphOutline	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
-gdi32.dll	GetGlyphOutlineA	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	GetGlyphOutlineA	later	M10	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetGlyphOutlineW	later	M9	partial	T46	M9	target-blockers	t46-gdi
 gdi32.dll	GetGlyphOutlineWow	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetGraphicsMode	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
@@ -8127,7 +8127,7 @@ gdi32.dll	GetPath	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetPhysicalMonitorDescription	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetPhysicalMonitors	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetPixel	later	M9	partial	T46	M9	target-blockers	t46-gdi
-gdi32.dll	GetPixelFormat	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	GetPixelFormat	later	M10	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetPolyFillMode	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetProcessSessionFonts	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	GetROP2	later	M9	partial	T46	M9	target-blockers	t46-gdi
@@ -10622,7 +10622,7 @@ kernel32.dll	HeapSummary	core	later	missing	POST	post-M9	tier-default-post-m9	po
 kernel32.dll	HeapUnlock	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	HeapUsage	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	HeapValidate	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	HeapWalk	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	HeapWalk	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	IdnToAscii	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	IdnToNameprepUnicode	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	IdnToUnicode	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11883,6 +11883,7 @@ kernelbase.dll	HeapQueryInformation	core	M4	tested	POST	post-M9	tier-default-pos
 kernelbase.dll	HeapSetInformation	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	HeapUnlock	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	HeapValidate	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	HeapWalk	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IdnToAscii	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IdnToNameprepUnicode	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IdnToUnicode	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16412,7 +16413,7 @@ ntdll.dll	RtlWakeAddressSingleNoFence	core	M6	tested	POST	post-M9	tier-default-p
 ntdll.dll	RtlWakeAllConditionVariable	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlWakeConditionVariable	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlWalkFrameChain	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlWalkHeap	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlWalkHeap	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlWeaklyEnumerateEntryHashTable	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlWerpReportException	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlWnfCompareChangeStamp	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -23846,8 +23847,8 @@ user32.dll	CancelShutdown	later	later	missing	POST	post-M9	user32-unowned-post-m
 user32.dll	CascadeChildWindows	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	CascadeWindows	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ChangeClipboardChain	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
-user32.dll	ChangeDisplaySettingsA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
-user32.dll	ChangeDisplaySettingsExA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	ChangeDisplaySettingsA	later	M10	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	ChangeDisplaySettingsExA	later	M10	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ChangeDisplaySettingsExW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	ChangeDisplaySettingsW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	ChangeMenuA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
@@ -24682,7 +24683,7 @@ user32.dll	SetWindowTextA	later	M9	partial	T04	M9	window-class-queue-core	t04-wi
 user32.dll	SetWindowTextW	later	M9	tested	T04	M9	window-class-queue-core	win-identity
 user32.dll	SetWindowWord	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	SetWindowsHookA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
-user32.dll	SetWindowsHookExA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	SetWindowsHookExA	later	M10	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	SetWindowsHookExW	later	M9	partial	T46	M9	target-blockers	t46-hooks
 user32.dll	SetWindowsHookW	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ShellMigrateWindow	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest

@@ -305,7 +305,18 @@ pub extern "system" fn EnumDisplaySettingsA(name: u64, mode: u32, dm: u64) -> u3
 /// before the function returns (run r2, change-trace-800).
 #[unsafe(no_mangle)]
 pub extern "system" fn ChangeDisplaySettingsExW(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64) -> i32 {
-    let (v, e) = call_e(op::CHANGE_DISPLAY, &[name, dm, hwnd, u64::from(flags), lparam, 0]);
+    change_display(name, dm, hwnd, flags, lparam, false)
+}
+
+/// ChangeDisplaySettingsExA: the W call with an ANSI device name and a
+/// DEVMODEA.
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeDisplaySettingsExA(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64) -> i32 {
+    change_display(name, dm, hwnd, flags, lparam, true)
+}
+
+fn change_display(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64, ansi: bool) -> i32 {
+    let (v, e) = call_e(op::CHANGE_DISPLAY, &[name, dm, hwnd, u64::from(flags), lparam, u64::from(ansi)]);
     if e != 0 {
         // DISP_CHANGE_FAILED (run r2, cds-allflags).
         ptr::set_last_error(e);
@@ -322,6 +333,11 @@ pub extern "system" fn ChangeDisplaySettingsExW(name: u64, dm: u64, hwnd: u64, f
 #[unsafe(no_mangle)]
 pub extern "system" fn ChangeDisplaySettingsW(dm: u64, flags: u32) -> i32 {
     ChangeDisplaySettingsExW(0, dm, 0, flags, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeDisplaySettingsA(dm: u64, flags: u32) -> i32 {
+    ChangeDisplaySettingsExA(0, dm, 0, flags, 0)
 }
 
 // ------------------------------------------------------------ geometry queries

@@ -11,8 +11,8 @@ use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::abi::{
-    EventBasicInformation, KuserSharedData, MemoryBasicInformation, MemoryStatus, MemoryStatusEx,
-    SystemBasicInformation,
+    EventBasicInformation, KuserSharedData, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ProcessHeapEntry,
+    RtlHeapWalkEntry, SystemBasicInformation,
 };
 use nt_types::memory::{
     MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
@@ -313,6 +313,74 @@ pub extern "system" fn HeapLock(h: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn HeapUnlock(h: u64) -> u32 {
     imports::RtlUnlockHeap(h) as u32
+}
+
+/// `BOOL HeapWalk(HANDLE hHeap, LPPROCESS_HEAP_ENTRY lpEntry)`: the heap's
+/// entry after `lpEntry`, or its first one if `lpData` is NULL
+/// (`RtlWalkHeap`); at the end `ERROR_NO_MORE_ITEMS`, with `lpEntry` as it
+/// was. A region comes first with `PROCESS_HEAP_REGION`, then its blocks
+/// (`PROCESS_HEAP_ENTRY_BUSY`, or no flag for a free one), then
+/// `PROCESS_HEAP_UNCOMMITTED_RANGE` (Learn). A moveable block of
+/// `LocalAlloc` or `GlobalAlloc` is `PROCESS_HEAP_ENTRY_MOVEABLE` with its
+/// handle in `Block.hMem`, and its prefix counts as overhead. A handle that
+/// is no heap is `ERROR_INVALID_HANDLE`, an `lpData` the heap has no entry
+/// at `ERROR_INVALID_PARAMETER` (both inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
+    let entry = GuestPtr::<ProcessHeapEntry>::new(entry);
+    let from = entry.read();
+    let mut e = RtlHeapWalkEntry { data_address: from.data, ..Default::default() };
+    if from.data != 0 {
+        if from.flags & ProcessHeapEntry::REGION != 0 {
+            e.flags = RtlHeapWalkEntry::SEGMENT;
+        } else if from.flags & ProcessHeapEntry::UNCOMMITTED_RANGE != 0 {
+            e.flags = RtlHeapWalkEntry::UNCOMMITTED_RANGE;
+        } else if from.flags & ProcessHeapEntry::MOVEABLE != 0 {
+            e.data_address = from.data.wrapping_sub(PREFIX);
+        }
+    }
+    // The lock stays over the look at the block's prefix.
+    let locked = imports::RtlLockHeap(h) != 0;
+    let s = imports::RtlWalkHeap(h, addr_of(&mut e));
+    let moveable = s == 0
+        && h == base::process_heap()
+        && e.flags == RtlHeapWalkEntry::BUSY
+        && e.data_size >= PREFIX
+        && field!(prefix(e.data_address), MoveablePrefix.magic).read() == MOVEABLE_MAGIC;
+    if locked {
+        imports::RtlUnlockHeap(h);
+    }
+    if s != 0 {
+        base::nt_error(s);
+        return FALSE;
+    }
+    let flags = match e.flags {
+        RtlHeapWalkEntry::SEGMENT => ProcessHeapEntry::REGION,
+        RtlHeapWalkEntry::UNCOMMITTED_RANGE => ProcessHeapEntry::UNCOMMITTED_RANGE,
+        RtlHeapWalkEntry::BUSY => ProcessHeapEntry::BUSY,
+        _ => 0,
+    };
+    let mut out = ProcessHeapEntry {
+        data: e.data_address,
+        // A DWORD: a larger block or region is 0xFFFFFFFF (inferred).
+        cb_data: u32::try_from(e.data_size).unwrap_or(u32::MAX),
+        cb_overhead: e.overhead_bytes,
+        region_index: e.segment_index,
+        flags,
+        committed_size: e.committed_size,
+        uncommitted_size: e.uncommitted_size,
+        first_block: e.first_entry,
+        last_block: e.last_entry,
+    };
+    if moveable {
+        out.data += PREFIX;
+        out.cb_data = u32::try_from(e.data_size - PREFIX).unwrap_or(u32::MAX);
+        out.cb_overhead = e.overhead_bytes.saturating_add(PREFIX as u8);
+        out.flags |= ProcessHeapEntry::MOVEABLE;
+        out.set_mem(out.data);
+    }
+    entry.write(out);
+    TRUE
 }
 
 /// `BOOL HeapQueryInformation(HANDLE HeapHandle, HEAP_INFORMATION_CLASS HeapInformationClass,

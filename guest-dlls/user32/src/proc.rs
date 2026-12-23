@@ -113,6 +113,23 @@ pub fn w_to_a(s: u64) -> Option<HeapBlock> {
     Some(b)
 }
 
+/// The first `max` characters of the UTF-16 or ANSI text at `s`, up to a
+/// NUL, as a new string of the other character set (ANSI for `to_ansi`).
+pub fn text_of(s: u64, max: u64, to_ansi: bool) -> Option<HeapBlock> {
+    let unit = if to_ansi { 2 } else { 1 };
+    let ended = |i: u64| {
+        if to_ansi {
+            GuestPtr::<u16>::new(s).add(i as usize).read() == 0
+        } else {
+            GuestPtr::<u8>::new(s).add(i as usize).read() == 0
+        }
+    };
+    let n = (0..max).find(|&i| ended(i)).unwrap_or(max);
+    let b = buf(unit * (n + 1))?;
+    ptr::copy(b.addr(), s, unit * n);
+    if to_ansi { w_to_a(b.addr()) } else { a_to_w(b.addr()) }
+}
+
 /// The system ANSI code page: character messages and the keyboard
 /// functions' A forms convert through it, not the process's (M9 Task 27,
 /// D408: a manifest's `activeCodePage` does not change it).
@@ -196,10 +213,6 @@ pub fn call_proc(
         return call4(guard, proc, hwnd, u64::from(msg), wp, lp);
     }
     match msg {
-        WM_SETTEXT if lp != 0 => {
-            let Some(b) = (if to_ansi { w_to_a(lp) } else { a_to_w(lp) }) else { return 0 };
-            call4(guard, proc, hwnd, u64::from(msg), wp, b.addr())
-        }
         WM_GETTEXT if lp != 0 => get_text(guard, proc, hwnd, wp, lp, to_ansi),
         // The Edit class's messages with text (D394): its string, its line
         // buffer and its password character, from an ANSI caller.
@@ -213,23 +226,40 @@ pub fn call_proc(
         m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_SETPASSWORDCHAR => {
             call4(guard, proc, hwnd, u64::from(msg), char_a_to_w(wp & 0xFF), lp)
         }
-        m if is_char(m) => call4(guard, proc, hwnd, u64::from(msg), convert_char(m, wp, to_ansi), lp),
-        WM_NCCREATE | WM_CREATE if lp != 0 => {
-            // A copy of the CREATESTRUCT with its names converted.
-            let mut cs = GuestPtr::<CreateStructW>::new(lp).read();
-            let conv = |p: u64| if to_ansi { w_to_a(p) } else { a_to_w(p) };
-            let name_b = if cs.name != 0 { conv(cs.name) } else { None };
-            let class_b = if cs.class > 0xFFFF { conv(cs.class) } else { None };
-            if let Some(b) = &name_b {
-                cs.name = b.addr();
-            }
-            if let Some(b) = &class_b {
-                cs.class = b.addr();
-            }
-            call4(guard, proc, hwnd, u64::from(msg), wp, ptr::addr_of(&mut cs))
-        }
-        _ => call4(guard, proc, hwnd, u64::from(msg), wp, lp),
+        _ => with_text(msg, wp, lp, to_ansi, |wp, lp| call4(guard, proc, hwnd, u64::from(msg), wp, lp)),
     }
+}
+
+/// `f` with a message's parameters whose text goes in converted to ANSI
+/// (`to_ansi`) or Unicode from the other: WM_SETTEXT's string (0 and no call
+/// when there is no memory for it), the character messages' WPARAM, the
+/// names of WM_NCCREATE's and WM_CREATE's CREATESTRUCT. Other messages'
+/// parameters pass unchanged.
+pub fn with_text(msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
+    match msg {
+        WM_SETTEXT if lp != 0 => {
+            let Some(b) = (if to_ansi { w_to_a(lp) } else { a_to_w(lp) }) else { return 0 };
+            f(wp, b.addr())
+        }
+        WM_NCCREATE | WM_CREATE if lp != 0 => with_names(lp, to_ansi, |cs| f(wp, cs)),
+        m => f(convert_char(m, wp, to_ansi), lp),
+    }
+}
+
+/// `f` with the address of a copy of the CREATESTRUCT at `lp`, its names
+/// converted to ANSI (`to_ansi`) or Unicode from the other.
+pub fn with_names(lp: u64, to_ansi: bool, f: impl FnOnce(u64) -> u64) -> u64 {
+    let mut cs = GuestPtr::<CreateStructW>::new(lp).read();
+    let conv = |p: u64| if to_ansi { w_to_a(p) } else { a_to_w(p) };
+    let name_b = if cs.name != 0 { conv(cs.name) } else { None };
+    let class_b = if cs.class > 0xFFFF { conv(cs.class) } else { None };
+    if let Some(b) = &name_b {
+        cs.name = b.addr();
+    }
+    if let Some(b) = &class_b {
+        cs.class = b.addr();
+    }
+    f(ptr::addr_of(&mut cs))
 }
 
 /// EM_GETLINE from an ANSI caller: the line in UTF-16, then as many ANSI

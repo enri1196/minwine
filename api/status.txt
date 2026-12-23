@@ -7132,3 +7132,13 @@ ws2_32.dll getservbyname                                partial  tests=winsock::
 ws2_32.dll getservbyport                                partial  tests=winsock::database,conformance:m11_winsock_database   # as getservbyname; the low 16 bits of the port (D1074)
 ws2_32.dll WSAAddressToStringW                          partial  tests=winsock::text,conformance:m11_winsock_address_text   # IPv4 and IPv6 with scope and port; lpProtocolInfo not looked at; the IPv6 forms inferred (D1075)
 ws2_32.dll WSAStringToAddressW                          partial  tests=winsock::text,conformance:m11_winsock_address_text   # strict numeric text, port and numeric scope; short IPv4 forms refused, inferred (D1075)
+
+# M10 (docs/zink-plan.md slice 2): what Mesa's opengl32.dll and libgallium_wgl.dll import beyond what minwine had, and the ANSI display mode changes.
+ntdll.dll RtlWalkHeap                                   partial  tests=rtl::heap,conformance:m10_gl_exports,conformance:m10_gl_exports_selfcheck   # phnt's RTL_HEAP_WALK_ENTRY; layout, order and errors inferred
+kernelbase.dll HeapWalk                                 partial  tests=rtl::heap,conformance:m10_gl_exports,conformance:m10_gl_exports_selfcheck   # every region, block and uncommitted range, large blocks last; the order, the overheads and the errors for a bad heap or lpData inferred; HeapLock does not stop other threads' cached small blocks (D393)
+gdi32.dll DescribePixelFormat                           partial  tests=conformance:m10_gl_exports_selfcheck   # opengl32's wglDescribePixelFormat; fails ERROR_PROC_NOT_FOUND until Mesa's opengl32 is installed (D546, D905)
+gdi32.dll GetPixelFormat                                partial  tests=conformance:m10_gl_exports_selfcheck   # opengl32's wglGetPixelFormat; fails until Mesa (D546, D905)
+gdi32.dll GetGlyphOutlineA                              partial  tests=conformance:m10_gl_exports   # the low byte of the character through the ANSI code page (inferred), then GetGlyphOutlineW and its limits (D439)
+user32.dll ChangeDisplaySettingsA                       partial  tests=conformance:m10_gl_exports_selfcheck   # as ChangeDisplaySettingsW (D342)
+user32.dll ChangeDisplaySettingsExA                     partial  tests=conformance:m10_gl_exports_selfcheck   # as ChangeDisplaySettingsExW (D342)
+user32.dll SetWindowsHookExA                            partial  tests=nt_layer::hooks,conformance:m10_gl_exports,conformance:m10_gl_exports_selfcheck   # SetWindowsHookExW's hooks and limits (D442); names, WM_SETTEXT, WM_GETTEXT and characters shown as ANSI (D1085, inferred), control messages' strings as sent

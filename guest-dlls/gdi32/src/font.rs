@@ -1,7 +1,7 @@
 //! Private fonts and glyph data (D439): AddFontResourceExW, which reads the
 //! font file through ntdll (the NT file layer resolves the guest path) and
 //! hands its bytes to the host's font engine; GetGlyphIndicesW,
-//! GetGlyphOutlineW and GetOutlineTextMetricsW over GDI_TEXT selectors 6
+//! GetGlyphOutlineW (and A) and GetOutlineTextMetricsW over GDI_TEXT selectors 6
 //! to 9.
 
 use crate::imports::{self as k, VirtualRegion};
@@ -133,6 +133,23 @@ pub extern "system" fn GetGlyphOutlineW(hdc: u64, ch: u32, format: u32, gm: u64,
         return GDI_ERROR;
     }
     v as u32
+}
+
+/// `GetGlyphOutlineA`: GetGlyphOutlineW for `uChar`'s character in the ANSI
+/// code page, or, with GGO_GLYPH_INDEX, the same glyph index. The process's
+/// code page is a single-byte one or UTF-8, so the character is the low byte
+/// (inferred: Learn says only that the A form takes a character of the code
+/// page; a UTF-8 lead byte is U+FFFD).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetGlyphOutlineA(hdc: u64, ch: u32, format: u32, gm: u64, size: u32, buf: u64, mat: u64) -> u32 {
+    const GGO_GLYPH_INDEX: u32 = 0x80;
+    let mut unit = ch;
+    if format & GGO_GLYPH_INDEX == 0 {
+        let (mut byte, mut w, mut n) = (ch as u8, 0u16, 0u32);
+        k::RtlMultiByteToUnicodeN(ptr::addr_of(&mut w), 2, ptr::addr_of(&mut n), ptr::addr_of(&mut byte), 1);
+        unit = u32::from(w);
+    }
+    GetGlyphOutlineW(hdc, unit, format, gm, size, buf, mat)
 }
 
 /// `UINT GetOutlineTextMetricsW(HDC, UINT cjCopy, LPOUTLINETEXTMETRICW)`:

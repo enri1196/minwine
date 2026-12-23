@@ -107,6 +107,7 @@ guest_common::imports! {
     fn RtlValidateHeap(heap: u64, flags: u32, ptr: u64) -> u8;
     fn RtlLockHeap(heap: u64) -> u8;
     fn RtlUnlockHeap(heap: u64) -> u8;
+    fn RtlWalkHeap(heap: u64, entry: u64) -> u32;
     fn RtlGetProcessHeaps(count: u32, heaps: u64) -> u32;
     fn RtlQueryHeapInformation(heap: u64, class: u32, info: u64, length: u64, ret: u64) -> u32;
     fn RtlSetHeapInformation(heap: u64, class: u32, info: u64, length: u64) -> u32;

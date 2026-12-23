@@ -420,6 +420,9 @@ pod!(
     // ntdll's small ABI (the step 7 audit's §D unit 5).
     nt_types::abi::RtlBitmap,
     nt_types::abi::ContextChunk,
+    // RtlWalkHeap's and HeapWalk's entries.
+    nt_types::abi::RtlHeapWalkEntry,
+    nt_types::abi::ProcessHeapEntry,
     // The registry's information classes and multiple-value entries (the
     // step 7 audit's §C unit 8 with part 2's §H unit 9).
     nt_types::abi::KeyBasicInformation,

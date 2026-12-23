@@ -1,7 +1,8 @@
 //! The pixel-format functions and SwapBuffers (D546, D905): as Windows'
 //! gdi32 does, each loads `opengl32.dll` and calls its WGL counterpart
-//! (`wglChoosePixelFormat`, `wglSetPixelFormat`, `wglSwapBuffers`), which
-//! owns pixel formats and buffers. minwine writes no OpenGL of its own:
+//! (`wglChoosePixelFormat`, `wglDescribePixelFormat`, `wglGetPixelFormat`,
+//! `wglSetPixelFormat`, `wglSwapBuffers`), which owns pixel formats and
+//! buffers. minwine writes no OpenGL of its own:
 //! the WGL comes from Mesa's PE build (D546). Until that build is
 //! installed, System32's `opengl32.dll` is an absent DLL with no exports
 //! (D735), so the lookup fails and each function fails with the lookup's
@@ -70,6 +71,33 @@ fn wgl(name: &str) -> Result<u64, u32> {
 pub extern "system" fn ChoosePixelFormat(hdc: u64, pfd: u64) -> i32 {
     match wgl("wglChoosePixelFormat") {
         Ok(f) => ptr::call2(f, hdc, pfd) as i32,
+        Err(e) => {
+            ptr::set_last_error(e);
+            0
+        }
+    }
+}
+
+/// `int DescribePixelFormat(HDC hdc, int iPixelFormat, UINT nBytes,
+/// LPPIXELFORMATDESCRIPTOR ppfd)`: `wglDescribePixelFormat`'s answer, the
+/// number of formats; 0 with the error when there is none.
+#[unsafe(no_mangle)]
+pub extern "system" fn DescribePixelFormat(hdc: u64, format: i32, bytes: u32, pfd: u64) -> i32 {
+    match wgl("wglDescribePixelFormat") {
+        Ok(f) => ptr::call4(f, hdc, format as i64 as u64, u64::from(bytes), pfd) as i32,
+        Err(e) => {
+            ptr::set_last_error(e);
+            0
+        }
+    }
+}
+
+/// `int GetPixelFormat(HDC hdc)`: `wglGetPixelFormat`'s answer; 0 with the
+/// error when there is none.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPixelFormat(hdc: u64) -> i32 {
+    match wgl("wglGetPixelFormat") {
+        Ok(f) => ptr::call1(f, hdc) as i32,
         Err(e) => {
             ptr::set_last_error(e);
             0

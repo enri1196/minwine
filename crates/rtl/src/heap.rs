@@ -26,6 +26,8 @@
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU64;
 
+use nt_types::abi::RtlHeapWalkEntry;
+
 nt_types::abi_struct! {
     #[layout(size = 16, no_padding)]
     /// A recursive lock in two words (ntdll's `sync::lock_recursive`): the
@@ -247,6 +249,75 @@ fn next_segment(newest: u64, size: u64) -> u64 {
 /// A heap at `base`, valid if its header says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heap(pub u64);
+
+/// [`Heap::walk`] was given an entry that is not one of the heap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BadEntry;
+
+/// A segment, as [`Heap::walk`] sees it.
+#[derive(Clone, Copy)]
+struct Segment {
+    base: u64,
+    /// Where its first block is.
+    first: u64,
+    /// Where its next block will be.
+    carved: u64,
+    /// The end of its committed memory.
+    committed: u64,
+    /// The end of its reservation.
+    end: u64,
+    /// 0 for the heap's first segment, then by age.
+    index: u64,
+}
+
+impl Segment {
+    fn entry(self) -> RtlHeapWalkEntry {
+        RtlHeapWalkEntry {
+            data_address: self.base,
+            data_size: self.end - self.base,
+            segment_index: index_byte(self.index),
+            flags: RtlHeapWalkEntry::SEGMENT,
+            committed_size: u32::try_from(self.committed - self.base).unwrap_or(u32::MAX),
+            uncommitted_size: u32::try_from(self.end - self.committed).unwrap_or(u32::MAX),
+            first_entry: self.first,
+            last_entry: self.end,
+            ..Default::default()
+        }
+    }
+}
+
+/// How far the segment at `base` is committed: whole [`COMMIT_STEP`]s up to
+/// where its blocks end, which is all [`Heap::bump`] ever commits.
+fn committed(base: u64, carved: u64) -> u64 {
+    base + (carved - base).next_multiple_of(COMMIT_STEP)
+}
+
+/// Is the block with tag `t` busy, and its class; `None` if `t` is no tag of
+/// a block in a segment.
+fn small_tag(t: u64) -> Option<(bool, usize)> {
+    let (state, class) = (t >> 16 & 0xFFFF, (t & 0xFFFF) as usize);
+    (t >> 32 == MAGIC && matches!(state, BUSY | FREE | CACHED) && (2..CLASSES).contains(&class))
+        .then_some((state == BUSY, class))
+}
+
+/// The walk entry of the block at `block` that takes `bytes`, header
+/// included: busy with `busy` bytes requested, or free. An overhead or an
+/// index past a byte is 255 (inferred: the field cannot say more).
+fn block_entry(block: u64, bytes: u64, busy: Option<u64>, index: u64) -> RtlHeapWalkEntry {
+    let size = busy.unwrap_or(bytes - HEADER);
+    RtlHeapWalkEntry {
+        data_address: block + HEADER,
+        data_size: size,
+        overhead_bytes: index_byte(bytes.saturating_sub(size)),
+        segment_index: index_byte(index),
+        flags: if busy.is_some() { RtlHeapWalkEntry::BUSY } else { 0 },
+        ..Default::default()
+    }
+}
+
+fn index_byte(n: u64) -> u8 {
+    u8::try_from(n).unwrap_or(u8::MAX)
+}
 
 /// Set in the stored flags of a fixed-size heap.
 const FIXED: u64 = 1 << 63;
@@ -714,6 +785,166 @@ impl Heap {
         })
     }
 
+    // ------------------------------------------------ the walk
+
+    /// `RtlWalkHeap`, under the heap's lock: the entry after `from`, or the
+    /// first one if its `data_address` is 0. `Ok(None)` at the end of the
+    /// heap, `Err` if `from` is no entry of this heap (or a header on the way
+    /// is overwritten).
+    ///
+    /// The heap keeps nothing for this: blocks lie one after another in a
+    /// segment, and each block's tag gives its size. Each segment, the oldest
+    /// first, is a segment entry, its blocks by address, the committed bytes
+    /// no block was carved from yet (one free block, whose header is not
+    /// written), and its uncommitted range. Then the large blocks, each with
+    /// a segment index of its own and no segment entry, as Learn describes
+    /// `HeapWalk`'s. A block in a thread's cache is free.
+    pub fn walk<M: Memory>(self, m: &M, from: &RtlHeapWalkEntry) -> Result<Option<RtlHeapWalkEntry>, BadEntry> {
+        if !self.valid(m) {
+            return Err(BadEntry);
+        }
+        let at = from.data_address;
+        if at == 0 {
+            return Ok(Some(self.first_segment(m).entry()));
+        }
+        if from.flags & (RtlHeapWalkEntry::SEGMENT | RtlHeapWalkEntry::UNCOMMITTED_RANGE) != 0 {
+            let s = self.segment_of(m, at).ok_or(BadEntry)?;
+            if from.flags & RtlHeapWalkEntry::SEGMENT != 0 {
+                return if at == s.base { self.walk_from(m, s, s.first) } else { Err(BadEntry) };
+            }
+            return if at == s.committed { Ok(self.after_segment(m, s)) } else { Err(BadEntry) };
+        }
+        let block = at.checked_sub(HEADER).filter(|b| b.is_multiple_of(HEADER)).ok_or(BadEntry)?;
+        let Some(s) = self.segment_of(m, block) else {
+            // A large block: the next one of the list.
+            return self.large_entry(m, |base| base + LARGE_HEADER == block, true);
+        };
+        if block == s.carved {
+            return Ok(self.after_blocks(m, s));
+        }
+        if !(s.first..s.carved).contains(&block) {
+            return Err(BadEntry);
+        }
+        let (_, class) = small_tag(m.read_u64(Heap::tag_word(block))).ok_or(BadEntry)?;
+        self.walk_from(m, s, block + class_size(class))
+    }
+
+    /// The entry at `block`, where the last one of segment `s` ended.
+    fn walk_from<M: Memory>(self, m: &M, s: Segment, block: u64) -> Result<Option<RtlHeapWalkEntry>, BadEntry> {
+        if block > s.carved {
+            return Err(BadEntry);
+        }
+        if block == s.carved {
+            // What is committed but not carved: at least a header, or
+            // nothing (blocks and commits are multiples of 16).
+            let left = s.committed - block;
+            return Ok(if left == 0 { self.after_blocks(m, s) } else { Some(block_entry(block, left, None, s.index)) });
+        }
+        let (busy, class) = small_tag(m.read_u64(Heap::tag_word(block))).ok_or(BadEntry)?;
+        let size = busy.then(|| m.read_u64(Heap::size_word(block)));
+        Ok(Some(block_entry(block, class_size(class), size, s.index)))
+    }
+
+    /// The entry after the last block of segment `s`: its uncommitted range,
+    /// if it has one.
+    fn after_blocks<M: Memory>(self, m: &M, s: Segment) -> Option<RtlHeapWalkEntry> {
+        if s.committed == s.end {
+            return self.after_segment(m, s);
+        }
+        Some(RtlHeapWalkEntry {
+            data_address: s.committed,
+            data_size: s.end - s.committed,
+            segment_index: index_byte(s.index),
+            flags: RtlHeapWalkEntry::UNCOMMITTED_RANGE,
+            ..Default::default()
+        })
+    }
+
+    /// The entry after segment `s`: the next newer segment, or the first
+    /// large block.
+    fn after_segment<M: Memory>(self, m: &M, s: Segment) -> Option<RtlHeapWalkEntry> {
+        // The list goes from the newest to the oldest.
+        let older = if s.base == self.0 { 0 } else { s.base };
+        match self.later_segments(m).find(|&(_, next)| next == older) {
+            Some((base, _)) => Some(self.later_segment(m, base).entry()),
+            None => self.large_entry(m, |_| true, false).ok().flatten(),
+        }
+    }
+
+    /// The first large block `found` accepts, or the one after it.
+    fn large_entry<M: Memory>(
+        self,
+        m: &M,
+        found: impl Fn(u64) -> bool,
+        after: bool,
+    ) -> Result<Option<RtlHeapWalkEntry>, BadEntry> {
+        let mut large = self.get(m, H_LARGE);
+        let mut index = 1 + self.later_segments(m).count() as u64;
+        let mut hit = false;
+        while large != 0 {
+            if hit || (found(large) && !after) {
+                let block = large + LARGE_HEADER;
+                let bytes = m.read_u64(large + offset_of!(LargeHeader, reservation) as u64) - LARGE_HEADER;
+                return Ok(Some(block_entry(block, bytes, Some(m.read_u64(Heap::size_word(block))), index)));
+            }
+            hit = found(large);
+            large = m.read_u64(large + offset_of!(LargeHeader, next) as u64);
+            index += 1;
+        }
+        if hit || !after { Ok(None) } else { Err(BadEntry) }
+    }
+
+    /// The later segments, the newest first: each one's base and the next
+    /// older one's (0 at the end).
+    fn later_segments<M: Memory>(self, m: &M) -> impl Iterator<Item = (u64, u64)> {
+        let mut seg = self.get(m, H_SEGMENTS);
+        core::iter::from_fn(move || {
+            let base = (seg != 0).then_some(seg)?;
+            seg = m.read_u64(base + offset_of!(SegmentHeader, next) as u64);
+            Some((base, seg))
+        })
+    }
+
+    /// The segment whose reservation holds `at`.
+    fn segment_of<M: Memory>(self, m: &M, at: u64) -> Option<Segment> {
+        let first = self.first_segment(m);
+        if (first.base..first.end).contains(&at) {
+            return Some(first);
+        }
+        self.later_segments(m).map(|(base, _)| self.later_segment(m, base)).find(|s| (s.base..s.end).contains(&at))
+    }
+
+    fn first_segment<M: Memory>(self, m: &M) -> Segment {
+        let current = self.get(m, H_SEGMENTS) == 0;
+        // Only a growable heap has later segments, and its first one is
+        // `SEGMENT` bytes.
+        let end = if current { self.get(m, H_SEGMENT_END) } else { self.0 + SEGMENT };
+        let carved = self.get(m, if current { H_BUMP } else { H_FIRST_USED });
+        Segment {
+            base: self.0,
+            first: self.0 + FIRST_BLOCK,
+            carved,
+            committed: committed(self.0, carved),
+            end,
+            index: 0,
+        }
+    }
+
+    /// The later segment at `base`: index 1 is the oldest.
+    fn later_segment<M: Memory>(self, m: &M, base: u64) -> Segment {
+        let current = self.get(m, H_SEGMENTS) == base;
+        let carved =
+            if current { self.get(m, H_BUMP) } else { m.read_u64(base + offset_of!(SegmentHeader, carved) as u64) };
+        Segment {
+            base,
+            first: base + SEGMENT_HEADER,
+            carved,
+            committed: committed(base, carved),
+            end: base + m.read_u64(base + offset_of!(SegmentHeader, size) as u64),
+            index: self.later_segments(m).skip_while(|&(b, _)| b != base).count() as u64,
+        }
+    }
+
     /// `RtlDestroyHeap`: release every reservation of the heap. Once process
     /// exit has begun the heap only stops being one: its memory stays (D1079).
     pub fn destroy<M: Memory>(self, m: &mut M) -> bool {
@@ -1037,6 +1268,154 @@ mod tests {
         assert_eq!(m.released, 0);
         // Not a heap: nothing is written.
         Heap(0).begin_exit(&mut m);
+    }
+
+    /// Every entry of `h`, checked against the heap's own fields.
+    fn walk_all(m: &Mock, h: Heap) -> std::vec::Vec<RtlHeapWalkEntry> {
+        let mut all = std::vec::Vec::new();
+        let mut at = RtlHeapWalkEntry::default();
+        while let Some(e) = h.walk(m, &at).unwrap() {
+            all.push(e);
+            assert!(all.len() < 10_000, "the walk ends");
+            at = e;
+        }
+        all
+    }
+
+    const SEG: u16 = RtlHeapWalkEntry::SEGMENT;
+    const UNCOMMITTED: u16 = RtlHeapWalkEntry::UNCOMMITTED_RANGE;
+
+    fn flags_of(all: &[RtlHeapWalkEntry], p: u64) -> Option<(u16, u64)> {
+        all.iter().find(|e| e.flags & (SEG | UNCOMMITTED) == 0 && e.data_address == p).map(|e| (e.flags, e.data_size))
+    }
+
+    /// The entries of each segment tile it: header, blocks, uncommitted
+    /// range, with no gap and no overlap.
+    fn assert_tiled(m: &Mock, all: &[RtlHeapWalkEntry]) {
+        for (n, (i, s)) in all.iter().enumerate().filter(|(_, e)| e.flags == SEG).enumerate() {
+            assert_eq!(s.segment_index as usize, n);
+            let mut at = s.first_entry;
+            for e in all[i + 1..].iter().take_while(|e| e.flags != SEG) {
+                if at == s.last_entry {
+                    break; // the large blocks after the last segment
+                }
+                assert_eq!(e.segment_index, s.segment_index);
+                if e.flags == UNCOMMITTED {
+                    assert_eq!(e.data_address, at);
+                    assert_eq!(e.data_size, s.uncommitted_size as u64);
+                    at += e.data_size;
+                    continue;
+                }
+                assert_eq!(e.data_address, at + HEADER);
+                let t = m.read_u64(Heap::tag_word(at));
+                at = match small_tag(t) {
+                    Some((busy, class)) => {
+                        assert_eq!(busy, e.flags == RtlHeapWalkEntry::BUSY);
+                        at + class_size(class)
+                    }
+                    // The rest of what is committed.
+                    None => {
+                        assert_eq!((t, e.flags), (0, 0));
+                        s.data_address + s.committed_size as u64
+                    }
+                };
+            }
+            assert_eq!(at, s.last_entry, "segment {i} is covered");
+            assert_eq!(s.data_address + s.data_size, s.last_entry);
+            assert_eq!((s.committed_size + s.uncommitted_size) as u64, s.data_size);
+        }
+    }
+
+    #[test]
+    fn a_walk_reports_every_block_as_it_is() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        // An empty heap: its segment, the free rest and what is uncommitted.
+        let all = walk_all(&m, h);
+        assert_eq!(all.iter().map(|e| e.flags).collect::<std::vec::Vec<_>>(), [SEG, 0, UNCOMMITTED]);
+        assert_eq!((all[0].data_address, all[0].data_size), (h.0, SEGMENT));
+        assert_eq!(all[1].data_size, COMMIT_STEP - FIRST_BLOCK - HEADER);
+        assert_eq!(all[2].data_address, h.get(&m, H_COMMITTED));
+        assert_tiled(&m, &all);
+
+        let a = h.alloc(&mut m, 0, 24).unwrap();
+        let b = h.alloc(&mut m, 0, 100).unwrap();
+        let empty = h.alloc(&mut m, 0, 0).unwrap();
+        let c = h.alloc(&mut m, 0, 5000).unwrap();
+        let big = h.alloc(&mut m, 0, LARGE * 2).unwrap();
+        let big2 = h.alloc(&mut m, 0, LARGE * 3 + 5).unwrap();
+        assert!(h.free(&mut m, b));
+        let (cached, _) = h.cache_take(&mut m, Heap::cache_class(40).unwrap(), 1);
+        let all = walk_all(&m, h);
+        assert_tiled(&m, &all);
+        let busy = RtlHeapWalkEntry::BUSY;
+        assert_eq!(flags_of(&all, a), Some((busy, 24)));
+        assert_eq!(flags_of(&all, b), Some((0, 112)), "freed: what the 128-byte class can hold");
+        assert_eq!(flags_of(&all, empty), Some((busy, 0)));
+        assert_eq!(flags_of(&all, c), Some((busy, 5000)));
+        assert_eq!(flags_of(&all, cached + HEADER), Some((0, 48)), "in a thread's cache");
+        assert_eq!(flags_of(&all, big), Some((busy, LARGE * 2)));
+        assert_eq!(flags_of(&all, big2), Some((busy, LARGE * 3 + 5)));
+        assert_eq!(all.iter().filter(|e| e.flags & busy != 0).count(), 5, "nothing else is busy");
+        // Large blocks come last, each its own region.
+        let large: std::vec::Vec<_> = all[all.len() - 2..].iter().map(|e| (e.data_address, e.segment_index)).collect();
+        assert_eq!(large, [(big2, 1), (big, 2)]);
+        // A released block is no entry any more; the last one ends the walk.
+        assert!(h.free(&mut m, big));
+        assert_eq!(h.walk(&m, all.last().unwrap()), Err(BadEntry), "released since");
+        assert_eq!(h.walk(&m, &all[all.len() - 2]), Ok(None));
+    }
+
+    #[test]
+    fn a_walk_goes_through_the_segments_oldest_first() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let mut blocks = std::vec::Vec::new();
+        let mut i = 0;
+        while h.later_segments(&m).count() < 3 {
+            blocks.push((h.alloc(&mut m, 0, (60 << 10) + i).unwrap(), (60 << 10) + i));
+            i += 1;
+        }
+        let all = walk_all(&m, h);
+        assert_tiled(&m, &all);
+        let segments: std::vec::Vec<_> = all.iter().filter(|e| e.flags == SEG).map(|e| e.data_size).collect();
+        assert_eq!(segments, [4 << 20, 8 << 20, 16 << 20, 32 << 20]);
+        let found: std::vec::Vec<_> =
+            all.iter().filter(|e| e.flags == RtlHeapWalkEntry::BUSY).map(|e| (e.data_address, e.data_size)).collect();
+        assert_eq!(found, blocks, "in the order they were carved");
+        // The committed end is computed; the heap keeps the current one.
+        let last = all.iter().rfind(|e| e.flags == SEG).unwrap();
+        assert_eq!(last.data_address + last.committed_size as u64, h.get(&m, H_COMMITTED));
+    }
+
+    #[test]
+    fn a_walk_covers_full_fixed_heaps_and_refuses_what_is_no_entry() {
+        let mut m = Mock::default();
+        let h = create(&mut m, 0, 0x2_0000).unwrap();
+        while h.alloc(&mut m, 0, 0).is_some() {}
+        let all = walk_all(&m, h);
+        assert_tiled(&m, &all);
+        assert_eq!(all.len() as u64, 1 + (0x2_0000 - FIRST_BLOCK) / 32, "no free rest and no uncommitted range");
+        let at = |data_address, flags| RtlHeapWalkEntry { data_address, flags, ..Default::default() };
+        let other = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let theirs = other.alloc(&mut m, 0, 32).unwrap();
+        for bad in [
+            at(8, 0),
+            at(h.0, 0),
+            at(h.0 + 8, SEG),
+            at(h.0 + 0x1000, UNCOMMITTED),
+            at(all[1].data_address + 8, 1),
+            at(all[1].data_address + 16, 1),
+            at(theirs, 1),
+            at(0x20_0000_0000, 1),
+            at(u64::MAX, 1),
+        ] {
+            assert_eq!(h.walk(&m, &bad), Err(BadEntry), "{bad:x?}");
+        }
+        assert_eq!(Heap(0).walk(&m, &at(0, 0)), Err(BadEntry));
+        // A header the program wrote over ends the walk.
+        m.write_u64(Heap::tag_word(all[3].data_address - HEADER), 0);
+        assert_eq!(h.walk(&m, &all[2]), Err(BadEntry));
     }
 
     #[test]

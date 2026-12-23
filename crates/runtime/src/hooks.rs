@@ -28,7 +28,7 @@ fn step_record(s: Step) -> HookStep {
         global: u64::from(h.global()),
         id: h.id as i64 as u64,
         pushed: u64::from(s.pushed),
-        _reserved: 0,
+        text: if h.ansi { sel::TEXT_ANSI } else { 0 } | if s.from_ansi { sel::TEXT_FROM_ANSI } else { 0 },
     }
 }
 
@@ -151,7 +151,14 @@ impl<H: Host> Runtime<H> {
             sel::INSTALL => {
                 let (id, proc, module, thread) = (a[1] as u32 as i32, a[2], a[3], a[4] as u32);
                 let thread_ok = thread == tid || self.threads.get(thread).is_some();
-                let handle = lock(&self.windows).hooks.install(id, proc, module, tid, thread, thread_ok)?;
+                let handle = {
+                    let hooks = &mut lock(&self.windows).hooks;
+                    let handle = hooks.install(id, proc, module, tid, thread, thread_ok)?;
+                    if a[5] != 0 {
+                        hooks.set_ansi(handle);
+                    }
+                    handle
+                };
                 if model::low_level(id) {
                     // Learn: low-level hooks see input to every thread of
                     // the desktop; a Wayland client sees its own (D376).

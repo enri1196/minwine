@@ -10,7 +10,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{Peb, TebBlock};
+use nt_types::abi::{Peb, RtlHeapWalkEntry, TebBlock};
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
@@ -428,6 +428,32 @@ pub extern "system" fn RtlUnlockHeap(h: u64) -> u8 {
         return 0;
     }
     (!heap.serialized(&Guest, 0) || sync::unlock_recursive(lock_of(heap))) as u8
+}
+
+/// `NTSTATUS RtlWalkHeap(PVOID HeapHandle, PRTL_HEAP_WALK_ENTRY Entry)`: the
+/// entry after `Entry`, or the first one if its `DataAddress` is NULL;
+/// `STATUS_NO_MORE_ENTRIES` at the end, which leaves `Entry` as it was. An
+/// entry that is not one of the heap is `STATUS_INVALID_PARAMETER`, a handle
+/// that is no heap `STATUS_INVALID_HANDLE` (both inferred). Each call takes
+/// the heap's lock; a program that wants one picture of the heap holds it
+/// over the walk (`HeapLock`). That does not stop other threads' small
+/// allocations and frees, which their caches serve without the lock (D393):
+/// such a block turns busy or free, but never moves or goes away.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWalkHeap(h: u64, entry: u64) -> u32 {
+    if !Heap(h).valid(&Guest) {
+        return NtStatus::INVALID_HANDLE.to_raw();
+    }
+    let entry = GuestPtr::<RtlHeapWalkEntry>::new(entry);
+    let from = entry.read();
+    match locked(h, 0, || Heap(h).walk(&Guest, &from)) {
+        Ok(Some(next)) => {
+            entry.write(next);
+            NtStatus::SUCCESS.to_raw()
+        }
+        Ok(None) => NtStatus::NO_MORE_ENTRIES.to_raw(),
+        Err(heap::BadEntry) => NtStatus::INVALID_PARAMETER.to_raw(),
+    }
 }
 
 /// `ULONG RtlGetProcessHeaps(ULONG NumberOfHeaps, PVOID *ProcessHeaps)`: the

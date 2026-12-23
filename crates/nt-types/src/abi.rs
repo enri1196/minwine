@@ -176,7 +176,8 @@ pub use registry::{
 };
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
-    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, SlistHeader, function_table_type,
+    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry, SlistHeader,
+    function_table_type,
 };
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 pub use user::{
@@ -200,7 +201,7 @@ pub use win32::{
     LogicalProcessorCoreInformation, LogicalProcessorNumaInformation, Luid, MemAddressRequirements,
     MemExtendedParameter, MemoryBasicInformation, MemoryRegionInformation, MemoryStatus, MemoryStatusEx,
     ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped, PerformanceInformation,
-    ProcessEntry32A, ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
+    ProcessEntry32A, ProcessEntry32W, ProcessHeapEntry, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
     ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW,
     StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation,
     SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime,

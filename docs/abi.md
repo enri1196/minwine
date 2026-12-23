@@ -2744,7 +2744,7 @@ system-DPI view; the host converts through the monitor holding the point.
 | 71 | GetDpiForMonitor, the scale factors | HMONITOR (or device type), type (100, 101 for the factors); value `HRESULT << 32 \| value` |
 | 72 | EnumDisplayDevicesW | name or 0, index, DISPLAY_DEVICE, flags, ANSI |
 | 73 | EnumDisplaySettings(Ex)A/W | name or 0, mode, DEVMODE, flags, Ex, ANSI |
-| 74 | ChangeDisplaySettings(Ex)W | name or 0, DEVMODE or 0, HWND, flags, lParam, ANSI; value the DISP_CHANGE code |
+| 74 | ChangeDisplaySettings(Ex)A/W | name or 0, DEVMODE or 0, HWND, flags, lParam, ANSI; value the DISP_CHANGE code |
 | 75 | GetWindowRect | HWND, RECT |
 | 76 | MapWindowPoints | from, to, POINTs, count |
 | 77 | SetWindowPos begins | HWND, insert-after, x, y, cx, cy, flags, WINDOWPOS out, source (1: the compositor) |
@@ -4100,7 +4100,8 @@ GetOutlineTextMetricsW. AddFontResourceExW reads the file itself through
 ntdll (RtlDosPathNameToNtPathName_U, NtOpenFile, NtQueryInformationFile,
 NtReadFile, NtClose, RtlFreeUnicodeString, which gdi32 now imports), so
 the NT file layer resolves the guest path; GetGlyphOutlineW reads the
-MAT2 in the caller (a NULL MAT2 is GDI_ERROR). The host's `crates/text`
+MAT2 in the caller (a NULL MAT2 is GDI_ERROR). GetGlyphOutlineA converts
+the character and makes the same call. The host's `crates/text`
 gains `glyph` (skrifa outlines, zeno bitmaps).
 
 ## M9 window hooks (D442)
@@ -4110,9 +4111,13 @@ M9 Task 46 appends operation **110** (`nt_types::window::HOOK`,
 is eight slots: the hook procedure, its HHOOK (`0x7A000000 | n`), the
 installing thread, its install sequence, 1 for a global hook, its type, 1
 when the host pushed a call frame for the calling thread (call the
-procedure here) or 0 for another thread's low-level hook (forward it), 0.
+procedure here) or 0 for another thread's low-level hook (forward it), and
+the text flags (D1085): `TEXT_ANSI` (1) for a hook SetWindowsHookExA
+installed, `TEXT_FROM_ANSI` (2) in a NEXT record when the hook whose
+procedure made the call is one.
 
-- 0 INSTALL `[id, proc, hmod, thread]`: SetWindowsHookExW; the HHOOK, or 0
+- 0 INSTALL `[id, proc, hmod, thread, ansi]`: SetWindowsHookExW (`ansi` 0)
+  or SetWindowsHookExA (1, D1085); the HHOOK, or 0
   with ERROR_INVALID_HOOK_FILTER (1426), ERROR_INVALID_FILTER_PROC (1427),
   ERROR_ACCESS_DENIED (5, journaling), ERROR_GLOBAL_ONLY_HOOK (1429),
   ERROR_HOOK_NEEDS_HMOD (1428) or ERROR_INVALID_PARAMETER (87, no such
@@ -4153,9 +4158,9 @@ The retrieval steps change as follows (operations 8 and 9):
   behind them waits too. A hook that has not answered after 1000 ms is
   removed.
 
-user32 exports SetWindowsHookExW, UnhookWindowsHookEx, CallNextHookEx and
-NotifyWinEvent; it calls the hook procedures under the kernel-callback
-guard (D329).
+user32 exports SetWindowsHookExW, SetWindowsHookExA, UnhookWindowsHookEx,
+CallNextHookEx and NotifyWinEvent; it calls the hook procedures under the
+kernel-callback guard (D329), and converts the text they see (D1085).
 
 ## M9 layered windows, window regions and GetDCEx (D443)
 

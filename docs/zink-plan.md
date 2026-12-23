@@ -2,10 +2,10 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** slice 1 is done (D1084); the others are not started. The user
-  accepted every recommendation of section 10 on 2026-12-23. The other decisions
-  are still to be recorded in `docs/decisions/` by their slices: every other
-  "D-new" below is *proposed, not recorded*.
+- **Status:** slices 1 (D1084) and 2 (D1085) are done; the others are not
+  started. The user accepted every recommendation of section 10 on 2026-12-23.
+  The other decisions are still to be recorded in `docs/decisions/` by their
+  slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
   mesa-dist-win PE build in System32, over our `vulkan-1.dll`; minwine sets
   `GALLIUM_DRIVER=zink` when nobody else did (D546). We write no OpenGL or WGL
@@ -524,6 +524,7 @@ need 4; 8 comes after 6; 9 is last.
 | Slice | Decision | Amends |
 |---|---|---|
 | 1 | the DLL set beside minwine is the overlay of an ordinary run | D97 |
+| 2 | a hook procedure sees text in the character set of the function that installed it | D442 |
 | 3 | debug_utils always offered, `IMMEDIATE` always offered, display card first | D754 |
 | 4 | Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
 | 5 | Mesa in the package and the compatibility tool | D812, D823 |

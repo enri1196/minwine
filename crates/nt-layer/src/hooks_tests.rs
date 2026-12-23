@@ -73,6 +73,30 @@ fn a_hook_removed_while_called_still_leads_to_the_next() {
     h.end(A);
 }
 
+/// D1085: a chain step says whether the hook takes ANSI text and whether the
+/// hook that calls CallNextHookEx does, even one removed while it runs.
+#[test]
+fn steps_carry_the_character_sets() {
+    let mut h = Hooks::default();
+    let last = h.install(wh::CBT, 1, 1, A, 0, true).unwrap();
+    let ansi = h.install(wh::CBT, 2, 0, A, A, true).unwrap();
+    h.set_ansi(ansi);
+    let first = h.install(wh::CBT, 3, 0, A, A, true).unwrap();
+    h.set_ansi(0); // no hook: nothing changes
+    let sets = |s: Option<Step>| s.map(|s| (s.hook.proc, s.hook.ansi, s.from_ansi));
+    assert_eq!(sets(h.begin(A, wh::CBT)), Some((3, false, false)));
+    assert_eq!(sets(h.next(A)), Some((2, true, false)));
+    assert_eq!(h.remove(ansi).map(|x| x.ansi), Ok(true));
+    assert_eq!(sets(h.next(A)), Some((1, false, true)));
+    assert_eq!(h.next(A), None);
+    for _ in 0..3 {
+        h.end(A);
+    }
+    h.remove(first).unwrap();
+    h.set_ansi(last);
+    assert_eq!(sets(h.begin(A, wh::CBT)), Some((1, true, false)), "a chain's first step comes from no hook");
+}
+
 #[test]
 fn low_level_hooks_run_in_their_thread() {
     let mut h = Hooks::default();
