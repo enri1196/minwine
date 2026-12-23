@@ -75,6 +75,13 @@ pub trait Host {
         let _ = token;
         None
     }
+    /// Runs `present`, the driver's present of the windows behind `tokens`:
+    /// a driver must not commit a window while it is hidden or shown
+    /// (D1089).
+    fn presenting<R>(&self, tokens: &[u64], present: impl FnOnce() -> R) -> R {
+        let _ = tokens;
+        present()
+    }
     /// SDL's global `wl_display`, 0 for none.
     fn wayland_display(&self) -> u64 {
         0
@@ -546,6 +553,8 @@ struct State<F> {
     /// Each window's swapchain that is not retired, by token, or
     /// [`CREATING`] while one is being made (D949).
     presenting: HashMap<u64, u64>,
+    /// The devices whose frames of SwapBuffers minwine paces (D1089).
+    paced: HashSet<u64>,
     /// Each device's physical device (D938).
     physical_of: HashMap<u64, u64>,
     /// The memory, semaphores and fences created exportable (D938).
@@ -568,15 +577,22 @@ struct Surface {
 }
 
 /// A swapchain on a Win32 surface: its device, its window's token, the
-/// size generation it was created at, and the present mode the host has in
-/// place of `IMMEDIATE` when the program named that mode and the host's
-/// surface lacks it (D1086).
+/// size generation it was created at, and what the host has for `IMMEDIATE`.
 #[derive(Clone, Copy, Debug)]
 struct Swapchain {
     device: u64,
     token: u64,
     created_at: u32,
-    immediate_as: Option<u32>,
+    immediate: Immediate,
+}
+
+/// What stands for `IMMEDIATE` on a swapchain whose program named that mode.
+#[derive(Clone, Copy, Debug, Default)]
+struct Immediate {
+    /// The host's mode in its place (D1086); `None`: `IMMEDIATE` itself.
+    stand_in: Option<u32>,
+    /// Whether the device was paced (D1089), where that decides the mode.
+    paced: Option<bool>,
 }
 
 /// [`State::presenting`]'s value while a swapchain is being created on the
@@ -617,6 +633,7 @@ impl<F: Copy> State<F> {
         self.presenting.retain(|_, h| swapchains.get(h).is_none_or(|s| s.device != device));
         self.swapchains.retain(|_, s| s.device != device);
         self.physical_of.remove(&device);
+        self.paced.remove(&device);
         let gone: Vec<(Class, u64)> =
             self.exports.iter().filter(|(_, e)| e.device == device).map(|(k, _)| *k).collect();
         for (class, object) in gone {
@@ -727,6 +744,7 @@ impl<F: Copy> Default for Engine<F> {
                 surfaces: HashMap::new(),
                 swapchains: HashMap::new(),
                 presenting: HashMap::new(),
+                paced: HashSet::new(),
                 physical_of: HashMap::new(),
                 exports: HashMap::new(),
                 kmt: HashMap::new(),
@@ -1098,11 +1116,41 @@ impl<F: Copy> Engine<F> {
         Some(host.window_snapshot(token).ok_or(result::ERROR_SURFACE_LOST_KHR))
     }
 
+    /// Whether the window behind `token` has a swapchain of a paced device
+    /// (D1089): one that presents SwapBuffers' frames, at a swap interval
+    /// of 1. `IMMEDIATE` is `MAILBOX` for it where the host has both, and a
+    /// swapchain made before that changed is out of date, once.
+    pub fn paced(&self, token: u64) -> bool {
+        let s = self.read();
+        s.presenting.get(&token).and_then(|h| s.swapchains.get(h)).is_some_and(|c| s.paced.contains(&c.device))
+    }
+
+    /// The device of the swapchain on the window behind `token` is paced
+    /// from now on; false when the window has none.
+    pub fn pace(&self, token: u64) -> bool {
+        let mut s = self.write();
+        let Some(device) = s.presenting.get(&token).and_then(|h| s.swapchains.get(h)).map(|c| c.device) else {
+            return false;
+        };
+        s.paced.insert(device);
+        true
+    }
+
+    /// No device is paced any more: the swap interval is 0.
+    pub fn unpace(&self) {
+        self.write().paced.clear();
+    }
+
     /// A swapchain on a Win32 surface against its window (D754 "Win32
     /// surface semantics"): `None` for any other swapchain.
     fn swapchain_window<H: Host<Fn = F>>(&self, host: &H, swapchain: u64) -> Option<Result<(), i32>> {
-        let Swapchain { token, created_at, .. } = *self.read().swapchains.get(&swapchain)?;
+        let (Swapchain { token, created_at, .. }, replace) = {
+            let s = self.read();
+            let c = *s.swapchains.get(&swapchain)?;
+            (c, c.immediate.paced.is_some_and(|p| p != s.paced.contains(&c.device)))
+        };
         Some(match host.window_snapshot(token) {
+            Some(_) if replace => Err(result::ERROR_OUT_OF_DATE_KHR),
             Some(snapshot) => win32::check_present(created_at, &snapshot),
             None => Err(result::ERROR_SURFACE_LOST_KHR),
         })
@@ -1251,13 +1299,13 @@ impl<F: Copy> Engine<F> {
                 return Ok(vk_result(e));
             }
             let old = field_u64(&info, offset_of!(SwapchainCreateInfo, old_swapchain));
-            let immediate_as = match self.host_swapchain_info(host, mem, scratch, device, &mut info)? {
+            let immediate = match self.host_swapchain_info(host, mem, scratch, device, &mut info)? {
                 Ok(m) => m,
                 Err(e) => return Ok(vk_result(e)),
             };
-            copied |= immediate_as.is_some();
+            copied |= immediate.stand_in.is_some();
             host_infos.extend_from_slice(&info);
-            windows.push(Some((old, Swapchain { device, token, created_at: snapshot.size_generation, immediate_as })));
+            windows.push(Some((old, Swapchain { device, token, created_at: snapshot.size_generation, immediate })));
         }
         let mut block = *a;
         if copied {
@@ -1342,7 +1390,11 @@ impl<F: Copy> Engine<F> {
             Ok(info) => info,
             Err(e) => return Ok(vk_result(e)),
         };
-        let r = self.forward(host, command, index, &block)? as i32;
+        let tokens: Vec<u64> = {
+            let s = self.read();
+            swapchains.iter().filter_map(|h| s.swapchains.get(h)).map(|c| c.token).collect()
+        };
+        let r = host.presenting(&tokens, || self.forward(host, command, index, &block))? as i32;
         let windows: Vec<Option<Result<(), i32>>> =
             swapchains.iter().map(|&sc| self.swapchain_window(host, sc)).collect();
         if windows.iter().all(Option::is_none) {

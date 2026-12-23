@@ -84,6 +84,12 @@ impl Host for SysHost<'_> {
         self.windows.snapshot(token)
     }
 
+    fn presenting<R>(&self, tokens: &[u64], present: impl FnOnce() -> R) -> R {
+        let windows: Vec<u64> = tokens.iter().filter_map(|&t| self.windows.window_of(t)).collect();
+        let _presenting = sys::sdl::presenting(&windows);
+        present()
+    }
+
     fn wayland_display(&self) -> u64 {
         self.windows.wayland_display()
     }
@@ -154,6 +160,21 @@ impl Memory for Guest<'_> {
 fn engine() -> &'static Engine<VkFn> {
     static ENGINE: OnceLock<Engine<VkFn>> = OnceLock::new();
     ENGINE.get_or_init(Engine::new)
+}
+
+/// [`Engine::paced`].
+pub(crate) fn paced(token: u64) -> bool {
+    engine().paced(token)
+}
+
+/// [`Engine::pace`].
+pub(crate) fn pace(token: u64) -> bool {
+    engine().pace(token)
+}
+
+/// [`Engine::unpace`].
+pub(crate) fn unpace() {
+    engine().unpace();
 }
 
 /// One call: the result slot written and `STATUS_SUCCESS`. A bad pointer

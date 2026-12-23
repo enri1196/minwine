@@ -6719,6 +6719,27 @@ Two diagnostics, off unless minwine's host environment sets them.
   locale `GetThreadLocale` reads and `SetThreadLocale` writes. The loader
   sets it to 0x409 in every new TEB (`Teb::DEFAULT_LOCALE`).
 
+## M10 the pace of SwapBuffers (D1089)
+
+- **Operation 121** (`nt_types::window::PACE_SWAP`, `LAST` is now 121,
+  `[hdc, what]`), gdi32's `SwapBuffers`; it does not make the thread a GUI
+  thread's and has no error. `what` (`nt_types::window::swap`):
+  - `WAIT` (0), before a swap at a swap interval of 1: the value is 1 once the
+    compositor drew the last frame of the window of `hdc`, after 50 ms at
+    most. It is 0 at once when no Vulkan swapchain presents the window, or one
+    of a device that is not paced.
+  - `PRESENTED` (1), after a swap that got the 0 and succeeded: the Vulkan
+    device whose swapchain presents the window is paced from now on. The value
+    is 0 when there is none.
+  - `OFF` (2), `hdc` unused, at the first swap at interval 0 after that: no
+    device of the process is paced any more. The value is 1.
+  - Any other `what` and a handle that is not a window's device context: 0.
+- **A paced device** has `VK_PRESENT_MODE_MAILBOX_KHR` for
+  `VK_PRESENT_MODE_IMMEDIATE_KHR` where the host has both. When a device becomes
+  paced or stops, a swapchain asked for in `IMMEDIATE` before that is
+  `VK_ERROR_OUT_OF_DATE_KHR`. What `vulkan-1.dll` says a surface can do stays
+  as it is.
+
 ## M11 msi.dll's package reads (D921, D923, D924)
 
 Installer slice 3 (D874, D920, D921): msi.dll runs an install in the

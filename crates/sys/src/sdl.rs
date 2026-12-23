@@ -123,11 +123,15 @@ mod tests {
 }
 
 pub mod audio;
+mod frame_pace;
 mod gamepad;
 mod output_order;
+mod present_gate;
 mod shm_present;
 mod xwayland;
+pub use frame_pace::next_frame;
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
+pub use present_gate::{Presenting, presenting};
 pub use shm_present::Presented;
 
 static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -311,6 +315,10 @@ impl Owner {
     /// D367: SDL's ACTIVATE_WHEN_SHOWN hint, set for this show).
     pub fn show_window(&mut self, id: u64, show: bool, activate: bool) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        let hidden = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) }.0 & sdl3_sys::video::SDL_WINDOW_HIDDEN.0 != 0;
+        // SDL does nothing for a window that is as asked already.
+        let changes = || (hidden == show).then(|| present_gate::changing(id));
         if show {
             let v = if activate { c"1" } else { c"0" };
             // SAFETY: static NUL-terminated hint name and value; SDL copies them.
@@ -320,11 +328,15 @@ impl Owner {
             // SDL detaches the buffer at a show: the next commit is whole
             // (D1031).
             self.shm.reset(id);
+            frame_pace::cancel(id);
+            let _changing = changes();
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_ShowWindow(p) } { Ok(()) } else { Err(last_error()) }
         } else {
             // A hidden window keeps one free buffer (D1031).
             self.shm.hide(id);
+            frame_pace::cancel(id);
+            let _changing = changes();
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
         }
@@ -986,6 +998,10 @@ impl Owner {
         self.wsi.insert(id);
         // No commit of ours until the release (D754, D1031).
         self.shm.suspend(id);
+        // SAFETY: SDL's live wl_display and window `id`'s live wl_surface.
+        // `wsi_release` closes the pacing before SDL destroys the surface,
+        // which waits for it (D761), and `shutdown` before video quits.
+        unsafe { frame_pace::open(id, display, surface) };
         Ok(WsiWindow { display, surface, size: self.wsi_size(p) })
     }
 
@@ -1018,6 +1034,7 @@ impl Owner {
     /// window whose destruction waited for this release.
     pub fn wsi_release(&mut self, id: u64, destroy: bool) {
         self.wsi.remove(&id);
+        frame_pace::close(id);
         let doomed = self.wsi_doomed.remove(&id);
         if destroy || doomed {
             self.destroy_window(id);
@@ -1178,6 +1195,7 @@ impl Owner {
                     if id != 0 {
                         if kind == SDL_EVENT_WINDOW_EXPOSED.0 || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0 {
                             self.shm.reset(id);
+                            frame_pace::cancel(id);
                         }
                         if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0 {
                             self.events.push(WindowEvent::Close(id));
@@ -1316,6 +1334,7 @@ impl Owner {
     }
 
     pub fn shutdown(&mut self) {
+        frame_pace::close_all();
         let ids: Vec<_> = self.windows.keys().copied().collect();
         for id in ids {
             self.destroy_window(id);

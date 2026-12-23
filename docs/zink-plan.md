@@ -2,8 +2,8 @@
 
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
-- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087) and 5 (D1088)
-  are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+- **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087), 5 (D1088) and
+  6 (D1089) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -30,8 +30,8 @@ with the small changes of section 3. Section 11 says how to repeat the runs.
   avoids that with `-v win32`. [obs]
 - **Vsync is the biggest quality risk.** Mesa's Windows front end sleeps by an
   approximate rule, so at interval 1 frames take 30 ms and 0.1 ms by turns. The
-  same swapchain created as FIFO gives an even 16.1 ms. [obs] Section 5.1
-  proposes how to get that without touching Mesa.
+  same swapchain created as FIFO gives an even 16.1 ms. [obs] Solved in slice 6
+  (D1089) without touching Mesa, in another way than this plan proposed.
 - **Plain `minwine run` cannot reach the goal today, for any graphics API.**
   Without `--system32` it puts six DLLs in the prefix; `gdi32`, `vulkan-1`,
   DXVK and the rest are missing. [obs] Slice 1 changes that.
@@ -152,14 +152,18 @@ therefore wait for the size, not for a time.
 | Mesa as it is, refresh unknown | 59, 1, 59, 1 … | 30 |
 | **swapchain made FIFO by the prototype, 60 Hz** | 16.1, 16.1, 15.1, 17.1 … | **16.08** |
 | **the same, lavapipe** | 15.1 to 16.9 | **16.01** |
-| **the same, 144 Hz** | 6.0, 6.0, 5.0, 7.0 … | **6.03** |
+| the same, 144 Hz (corrected below) | 6.0, 6.0, 5.0, 7.0 … | 6.03 |
 | calls evenly spaced by the program, IMMEDIATE | 15.7 to 17.7 | 16.67 |
 | Wine | | 16.04 |
 
+- **Corrected in slice 6:** the even 6.03 ms at 144 Hz was an effect of the
+  order in which the prototype started. FIFO alone gives 15.1 and 0.04 by turns
+  there, at 240 Hz, and with the refresh unknown (D1089, form A). [obs]
 - Interval 1 is the default, so every program that says nothing gets this.
 - The cause is a sleep of 1.75 refresh periods "empirical" in Mesa. [src:
   `stw_framebuffer.c`] It is harmless once frames are evenly spaced, which is
-  what FIFO does.
+  what FIFO does, but only up to 60 Hz: above, the sleep is longer than a
+  period.
 - `MAILBOX` does not help (30.1, 0.1 again).
 - FIFO also applies to interval 0, so the mode must follow the interval.
 - Interval 2 stays uneven (59, 0.1) even with FIFO. It is rare; left out.
@@ -226,6 +230,13 @@ observed]
 ## 5. Design
 
 ### 5.1 Vsync follows the swap interval
+
+**Superseded by D1089** (slice 6, 2026-12-23), which has the numbers. The design
+below was measured first and is even at 60 Hz only; FIFO also freezes a window
+that is not shown where the compositor has no `wp_fifo_v1`. What is built:
+gdi32 reads the interval, at 1 the runtime waits for the compositor's frame
+callback before the swap, and Mesa's own wait is off meanwhile. The rest of
+this section is the plan as it was.
 
 **Rule:** when the program's swap interval on a window is 1 or more, a Vulkan
 swapchain on that window asked for as `IMMEDIATE` is created as `FIFO`. At
@@ -407,8 +418,9 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Done when:** `m10_gl_zink` passes with both DLLs beside the exe, on RADV
   and lavapipe.
 - **Decision:** D1086, amends D754 and D830.
-- **Result:** done, except the two games, which wait for the user's yes. The one
-  function slice 6 extends is `vulkan::win32::effective_present_mode`.
+- **Result:** done. The two games, The Witcher 3 and God of War (2018), ran with
+  correct pictures on 2026-12-23. The one function slice 6 extends is
+  `vulkan::win32::effective_present_mode`.
 
 ### Slice 4. Pin, staging, default driver
 
@@ -454,7 +466,12 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **No regression:** the D3D window cases, and DXVK frame times before and
   after.
 - **Done when:** 60 and 144 Hz are even on RADV and lavapipe.
-- **Decision:** D-new, amends D754.
+- **Decision:** D1089, amends D754 and D1086.
+- **Done** 2026-12-23, by D1089's design instead of section 5.1's. Even at 60,
+  144 and 240 Hz and with the refresh unknown, on RADV and lavapipe. A
+  window hidden or shown while its frame is presented no longer loses the display
+  connection (D1089, last section). Open, a slice of its own: Direct3D's
+  `Present(1)` hangs while its window is hidden.
 
 ### Slice 7. Windows, contexts, failure
 
@@ -507,7 +524,7 @@ need 4; 8 comes after 6; 9 is last.
 
 | Risk | Likelihood | What we do |
 |---|---|---|
-| **Vsync (biggest).** Without slice 6 every program at the default interval stutters. The fix's last step, changing the mode during a run, is not shown yet | medium | slice 6 checks it first; the timer in gdi32 is the measured fallback |
+| **Vsync.** Done in slice 6 (D1089). A driver that commits outside `vkQueuePresentKHR` could still lose the display connection when a window is hidden | low; NVIDIA's was not looked at | D1089, last section |
 | Slice 3 changes what DXVK and vkd3d-proton see | low | rules follow the Khronos loader; all D3D cases and one game of each |
 | Slice 1 changes which DLLs existing prefixes run | medium | tests on an old prefix; the overlay is what Steam launches use already |
 | NVIDIA and Intel are untested | medium | ask testers for `m10_gl_zink`'s output; say in `docs/status.md` what was tested |
@@ -536,7 +553,7 @@ need 4; 8 comes after 6; 9 is last.
 | 3 | recorded as D1086: debug_utils always offered, `IMMEDIATE` always offered, display card first | D754, D830 |
 | 4 | recorded as D1087: Mesa 26.3.2, staged by `mesa-stage`, unpacked by the pinned CMake; the driver default and the fallback; `opengl32` no longer absent | D546, D735 |
 | 5 | recorded as D1088: Mesa in the package and the compatibility tool; what `package-check` runs and skips | D812, D823 |
-| 6 | the present mode follows the swap interval | D754 |
+| 6 | recorded as D1089: SwapBuffers at interval 1 waits for the compositor's frame callback | D754, D1086 |
 | 7 | what native runs show about pixel formats and a missing driver | D905, maybe |
 | 10 | child windows present through a subsurface | D754, D1031 |
 
@@ -551,7 +568,7 @@ entry says so, with that date. In short:
 | 2 | the pin moves to Mesa 26.3.2 |
 | 3 | the package grows by about 16 MB |
 | 4 | without hardware Vulkan, `llvmpipe`, with a log line |
-| 5 | the present mode follows the swap interval; the gdi32 timer only if that fails |
+| 5 | the present mode follows the swap interval; the gdi32 timer only if that fails. Both replaced by D1089 |
 | 6 | `glu32.dll` later, when a program needs it |
 | 7 | OpenGL in child windows as its own task after slice 9 |
 | 8 | up to three native runs of `m9-inherit-windows.yml` for slice 7, with the push they need |

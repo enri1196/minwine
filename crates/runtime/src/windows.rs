@@ -2049,6 +2049,10 @@ impl<H: Host> Runtime<H> {
             self.display_ready();
             return self.adapter(a).map_err(Error::Win);
         }
+        // Nor does gdi32's SwapBuffers (D1089).
+        if operation == op::PACE_SWAP {
+            return Ok(self.pace_swap(a[0], a[1]).into());
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,

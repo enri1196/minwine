@@ -1,0 +1,19 @@
+# M10, D1089, self-checking (tests/guest-progs/m10_gl_swap_interval.c, argument
+# `set-lavapipe`):
+# SwapBuffers at a swap interval of 1 goes at the pace of the display through
+# Mesa's Zink on a software Vulkan driver, lavapipe: evenly
+# spaced frames at the display's period from the first context on, faster than
+# the display at interval 0, evenly again after each change; ten swaps of a
+# hidden window end in time, and the frames are even again once it is shown.
+# Each measurement is made up to five times. Needs `cargo xtask mesa-stage`
+# and a Wayland display that draws the window.
+# Local only: it checks that frames are evenly spaced, which a shared CI runner
+# cannot promise. Without D1089's turns of present and hide a release build
+# loses its window here. Passed at 60, 144 and 240 Hz, three times each, on
+# 2026-12-23.
+exe = m10_gl_swap_interval.exe
+arg = set-lavapipe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

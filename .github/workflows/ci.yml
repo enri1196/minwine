@@ -133,7 +133,9 @@ jobs:
       # OpenGL needs a window: the display is a headless sway of this step's own, drawing in software, and it
       # ends with the step. Zink on lavapipe, llvmpipe as minwine's fallback without a Vulkan driver, and
       # llvmpipe as a program asks for it. `m10_gl_zink` needs a hardware Vulkan driver: local only.
-      - name: OpenGL through Mesa under a headless compositor (D1087, D1088)
+      # `m10_gl_swap_bracket` counts, it does not time (D1089). `m10_gl_swap_interval_lavapipe` is local
+      # only: it checks that frames are evenly spaced, which a shared runner cannot promise.
+      - name: OpenGL through Mesa under a headless compositor (D1087, D1088, D1089)
         run: |
           sudo apt-get install -y --no-install-recommends sway
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/wayland"
@@ -149,7 +151,7 @@ jobs:
           done
           if ! [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then cat "$RUNNER_TEMP/sway.log"; exit 1; fi
           WAYLAND_DISPLAY=wayland-1 timeout 600s \
-            cargo xtask conformance m10_gl_zink_lavapipe m10_gl_fallback m10_gl_llvmpipe
+            cargo xtask conformance m10_gl_zink_lavapipe m10_gl_fallback m10_gl_llvmpipe m10_gl_swap_bracket
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

@@ -16,6 +16,7 @@ mod font;
 mod imports;
 mod pixel_format;
 mod ptr;
+mod swap;
 mod text;
 
 use imports::VirtualRegion;

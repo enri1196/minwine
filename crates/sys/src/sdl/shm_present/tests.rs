@@ -388,6 +388,7 @@ mod wire {
     use std::time::{Duration, Instant};
 
     use super::super::copy::Source;
+    use super::super::plan::Pace;
     use super::super::{Damage, Frame, Presented, Presenter, Surface, Wire};
     use super::frame;
 
@@ -764,6 +765,22 @@ mod wire {
         // Both free slots lack the last (whole) present: the first stays.
         assert_eq!(log(&mut p), ["drop callback", "destroy buffer 4", "destroy pool 3"]);
         assert_eq!(p.windows[&7].slots.len(), 2, "the free one and the one on screen");
+    }
+
+    /// D1089: what a thread that waits in place of a deferred present waits.
+    #[test]
+    fn a_wait_ends_with_the_callback_or_at_the_timeout() {
+        let ms = Duration::from_millis;
+        let (mut pace, t) = (Pace::default(), Instant::now());
+        assert_eq!(pace.left(t), None, "nothing asked for");
+        pace.requested(1, t);
+        assert_eq!((pace.left(t), pace.left(t + ms(20))), (Some(ms(50)), Some(ms(30))));
+        assert_eq!((pace.left(t + ms(50)), pace.left(t + ms(3000))), (None, None));
+        assert!(!pace.done(2) && pace.left(t).is_some(), "an older callback");
+        assert!(pace.done(1) && pace.left(t).is_none());
+        pace.requested(2, t);
+        pace.cancel();
+        assert_eq!(pace.left(t), None);
     }
 
     /// D1034: one commit per compositor frame; between frame callbacks a

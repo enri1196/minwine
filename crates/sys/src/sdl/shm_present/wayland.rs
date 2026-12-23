@@ -22,7 +22,7 @@ use std::ffi::c_void;
 use std::os::fd::BorrowedFd;
 use std::ptr::NonNull;
 
-use wayland_client::backend::{Backend, ObjectId, WaylandError};
+use wayland_client::backend::{Backend, ObjectId, ReadEventsGuard, WaylandError};
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 
@@ -41,29 +41,35 @@ pub(crate) struct Events {
     done: Vec<u64>,
 }
 
-/// The connection, the queue and `wl_shm`, for the process (D1031).
+/// SDL's connection with an event queue of its own: what frame callbacks
+/// need (D1034, D1089).
 #[derive(Debug)]
-pub(crate) struct Wayland {
+pub(crate) struct Link {
     conn: Connection,
     queue: EventQueue<Events>,
     qh: QueueHandle<Events>,
-    shm: wl_shm::WlShm,
     events: Events,
+}
+
+/// The link and `wl_shm`, for the process (D1031).
+#[derive(Debug)]
+pub(crate) struct Wayland {
+    link: Link,
+    shm: wl_shm::WlShm,
 }
 
 fn failed(what: &str, e: impl std::fmt::Display) -> String {
     format!("wl_shm presenter: {what}: {e}")
 }
 
-impl Wayland {
-    /// The wire on `display`: a registry on the presenter's queue, then
-    /// `wl_shm` (version 2 at most) and its formats, in two roundtrips.
+impl Link {
+    /// A new queue on `display`; asks the compositor nothing.
     ///
     /// # Safety
     ///
     /// `display` is SDL's live `wl_display`, and stays live while this
     /// value exists (the owner drops it before SDL's video quits).
-    pub(crate) unsafe fn open(display: NonNull<c_void>) -> Result<Wayland, String> {
+    pub(crate) unsafe fn open(display: NonNull<c_void>) -> Result<Link, String> {
         if !wayland_sys::client::is_lib_available() {
             return Err("wl_shm presenter: libwayland-client could not be loaded".into());
         }
@@ -72,22 +78,86 @@ impl Wayland {
         // (module documentation).
         let backend = unsafe { Backend::from_foreign_display(display.as_ptr().cast()) };
         let conn = Connection::from_backend(backend);
-        let mut queue = conn.new_event_queue::<Events>();
+        let queue = conn.new_event_queue::<Events>();
         let qh = queue.handle();
-        let registry = conn.display().get_registry(&qh, ());
-        let mut events = Events::default();
-        queue.roundtrip(&mut events).map_err(|e| failed("the registry's roundtrip", e))?;
+        Ok(Link { conn, queue, qh, events: Events::default() })
+    }
+
+    /// [`Wire::surface`].
+    ///
+    /// # Safety
+    ///
+    /// As there.
+    pub(crate) unsafe fn surface(&self, ptr: NonNull<c_void>) -> Result<wl_surface::WlSurface, String> {
+        // SAFETY: the caller's contract: `ptr` is SDL's live `wl_surface`
+        // proxy on this display. `from_ptr` checks its class and takes no
+        // ownership of it (module documentation).
+        let id = unsafe { ObjectId::from_ptr(wl_surface::WlSurface::interface(), ptr.as_ptr().cast()) }
+            .map_err(|_| "wl_shm presenter: SDL's window surface is not a wl_surface".to_string())?;
+        wl_surface::WlSurface::from_id(&self.conn, id).map_err(|e| failed("SDL's wl_surface", e))
+    }
+
+    /// [`Wire::frame`].
+    pub(crate) fn frame(&self, surface: &wl_surface::WlSurface, key: u64) -> wl_callback::WlCallback {
+        surface.frame(&self.qh, key)
+    }
+
+    /// [`Wire::drop_callback`].
+    pub(crate) fn drop_callback(&self, callback: &wl_callback::WlCallback) {
+        // A callback already done is no longer known: nothing to do then.
+        let _ = self.conn.backend().destroy_object(&callback.id());
+    }
+
+    /// [`Wire::flush`].
+    pub(crate) fn flush(&self) -> Result<(), String> {
+        match self.conn.flush() {
+            // A full socket: SDL's next pump flushes the rest.
+            Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+            r => r.map_err(|e| failed("the connection", e)),
+        }
+    }
+
+    fn dispatch_pending(&mut self) -> Result<(), String> {
+        self.queue.dispatch_pending(&mut self.events).map(|_| ()).map_err(|e| failed("the connection", e))
+    }
+
+    /// Run the events already read; the keys of done frame callbacks.
+    pub(crate) fn done(&mut self) -> Result<Vec<u64>, String> {
+        self.dispatch_pending()?;
+        Ok(std::mem::take(&mut self.events.done))
+    }
+
+    /// Announce a read of the socket, to wait for it and read without the
+    /// link; `None` when there are events to run first.
+    pub(crate) fn prepare_read(&self) -> Option<ReadEventsGuard> {
+        self.queue.prepare_read()
+    }
+}
+
+impl Wayland {
+    /// The wire on `display`: a registry on the presenter's queue, then
+    /// `wl_shm` (version 2 at most) and its formats, in two roundtrips.
+    ///
+    /// # Safety
+    ///
+    /// As for [`Link::open`].
+    pub(crate) unsafe fn open(display: NonNull<c_void>) -> Result<Wayland, String> {
+        // SAFETY: the caller's contract, passed on.
+        let mut link = unsafe { Link::open(display) }?;
+        let Link { conn, queue, qh, events } = &mut link;
+        let registry = conn.display().get_registry(qh, ());
+        queue.roundtrip(events).map_err(|e| failed("the registry's roundtrip", e))?;
         let Some((name, version)) = events.shm else {
             return Err("wl_shm presenter: the compositor has no wl_shm global".into());
         };
-        let shm: wl_shm::WlShm = registry.bind(name, version.min(2), &qh, ());
-        queue.roundtrip(&mut events).map_err(|e| failed("wl_shm's roundtrip", e))?;
+        let shm: wl_shm::WlShm = registry.bind(name, version.min(2), qh, ());
+        queue.roundtrip(events).map_err(|e| failed("wl_shm's roundtrip", e))?;
         if !(events.argb && events.xrgb) {
             return Err(
                 "wl_shm presenter: the compositor announced no argb8888 or xrgb8888, which wl_shm requires".into()
             );
         }
-        Ok(Wayland { conn, queue, qh, shm, events })
+        Ok(Wayland { link, shm })
     }
 }
 
@@ -98,12 +168,8 @@ impl Wire for Wayland {
     type Callback = wl_callback::WlCallback;
 
     unsafe fn surface(&mut self, ptr: NonNull<c_void>) -> Result<Self::Surface, String> {
-        // SAFETY: the caller's contract: `ptr` is SDL's live `wl_surface`
-        // proxy on this display. `from_ptr` checks its class and takes no
-        // ownership of it (module documentation).
-        let id = unsafe { ObjectId::from_ptr(wl_surface::WlSurface::interface(), ptr.as_ptr().cast()) }
-            .map_err(|_| "wl_shm presenter: SDL's window surface is not a wl_surface".to_string())?;
-        wl_surface::WlSurface::from_id(&self.conn, id).map_err(|e| failed("SDL's wl_surface", e))
+        // SAFETY: the caller's contract, passed on.
+        unsafe { self.link.surface(ptr) }
     }
 
     fn version(&self, surface: &Self::Surface) -> u32 {
@@ -111,12 +177,12 @@ impl Wire for Wayland {
     }
 
     fn pool(&mut self, fd: BorrowedFd<'_>, size: i32) -> Self::Pool {
-        self.shm.create_pool(fd, size, &self.qh, ())
+        self.shm.create_pool(fd, size, &self.link.qh, ())
     }
 
     fn buffer(&mut self, pool: &Self::Pool, width: i32, height: i32, alpha: bool, key: u64) -> Self::Buffer {
         let format = if alpha { wl_shm::Format::Argb8888 } else { wl_shm::Format::Xrgb8888 };
-        pool.create_buffer(0, width, height, width * 4, format, &self.qh, key)
+        pool.create_buffer(0, width, height, width * 4, format, &self.link.qh, key)
     }
 
     fn destroy_buffer(&mut self, buffer: Self::Buffer) {
@@ -128,12 +194,11 @@ impl Wire for Wayland {
     }
 
     fn frame(&mut self, surface: &Self::Surface, key: u64) -> Self::Callback {
-        surface.frame(&self.qh, key)
+        self.link.frame(surface, key)
     }
 
     fn drop_callback(&mut self, callback: Self::Callback) {
-        // A callback already done is no longer known: nothing to do then.
-        let _ = self.conn.backend().destroy_object(&callback.id());
+        self.link.drop_callback(&callback);
     }
 
     fn commit(&mut self, surface: &Self::Surface, buffer: &Self::Buffer, damage: Damage) {
@@ -146,18 +211,14 @@ impl Wire for Wayland {
     }
 
     fn flush(&mut self) -> Result<(), String> {
-        match self.conn.flush() {
-            // A full socket: SDL's next pump flushes the rest.
-            Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
-            r => r.map_err(|e| failed("the connection", e)),
-        }
+        self.link.flush()
     }
 
     fn dispatch(&mut self, released: &mut Vec<u64>, done: &mut Vec<u64>) -> Result<(), String> {
-        let r = self.queue.dispatch_pending(&mut self.events);
-        released.append(&mut self.events.released);
-        done.append(&mut self.events.done);
-        r.map(|_| ()).map_err(|e| failed("the connection", e))
+        let r = self.link.dispatch_pending();
+        released.append(&mut self.link.events.released);
+        done.append(&mut self.link.events.done);
+        r
     }
 
     fn close(&mut self) {

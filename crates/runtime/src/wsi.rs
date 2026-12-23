@@ -30,6 +30,7 @@ use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use nt_types::vulkan::result;
+use nt_types::window::swap;
 use platform::service::Command;
 use platform::video::{Command as Video, WindowEvent, WsiSize};
 use vulkan::engine::WaylandWindow;
@@ -43,6 +44,9 @@ pub(crate) trait WindowSystem {
     fn acquire(&self, hwnd: u64) -> Result<WaylandWindow, i32>;
     fn release(&self, token: u64);
     fn snapshot(&self, token: u64) -> Option<Snapshot>;
+    /// The window `token` names, one destroyed meanwhile too, until its last
+    /// surface goes.
+    fn window_of(&self, token: u64) -> Option<u64>;
     fn wayland_display(&self) -> u64;
     /// The adapter LUID of the card with DRM minor `minor` (D825).
     fn adapter_luid(&self, minor: u32) -> Option<u64>;
@@ -159,6 +163,13 @@ impl Wsi {
         lock(&self.state).windows.get(&token).copied()
     }
 
+    /// The token of window `hwnd` while a surface holds it.
+    fn token_of(&self, hwnd: u64) -> Option<u64> {
+        let s = lock(&self.state);
+        let live = |t: u64| s.surfaces.check(Token::from_raw(t)).is_ok();
+        s.windows.iter().find(|&(&t, &h)| h == hwnd && live(t)).map(|(&t, _)| t)
+    }
+
     /// `vkDestroySurfaceKHR`: the window and what the owner does, or `None`
     /// for a token nobody holds.
     fn released(&self, token: u64) -> Option<(u64, Released)> {
@@ -228,6 +239,30 @@ impl Wsi {
 const OWNER_WAIT: Duration = Duration::from_secs(10);
 
 impl<H: Host> Runtime<H> {
+    /// [`PACE_SWAP`](nt_types::window::PACE_SWAP) (D1089). The wait is the
+    /// calling thread's, with no lock held.
+    pub(crate) fn pace_swap(&self, hdc: u64, what: u64) -> bool {
+        if what == swap::OFF {
+            crate::vulkan::unpace();
+            return true;
+        }
+        let hwnd = match lock(&self.gdi).dc(hdc).map(|d| &d.kind) {
+            Some(gdi::objects::DcKind::Window(w)) => w.hwnd,
+            _ => return false,
+        };
+        let Some(token) = self.wsi.token_of(hwnd) else { return false };
+        if what == swap::PRESENTED {
+            return crate::vulkan::pace(token);
+        }
+        if what != swap::WAIT || !crate::vulkan::paced(token) {
+            return false;
+        }
+        blocked(|| sys::sdl::next_frame(hwnd)).unwrap_or_else(|e| {
+            self.log(&e);
+            false
+        })
+    }
+
     /// One window command to the owner thread, waited for: its answer.
     fn wsi_command(&self, command: Video) -> Option<Vec<u8>> {
         let c = self.platform.get()?;
@@ -299,6 +334,10 @@ impl<H: Host> WindowSystem for Runtime<H> {
         self.wsi.snapshot(token)
     }
 
+    fn window_of(&self, token: u64) -> Option<u64> {
+        self.wsi.window_of(token)
+    }
+
     fn wayland_display(&self) -> u64 {
         if let Some(&d) = self.wsi.display.get() {
             return d;
@@ -339,6 +378,8 @@ mod tests {
         let w = Wsi::default();
         let t = w.acquired(HWND, SIZE).to_raw();
         assert_eq!(w.acquired(HWND, SIZE).to_raw(), t, "a second surface shares the token");
+        assert_eq!(w.token_of(HWND), Some(t));
+        assert_eq!(w.token_of(HWND + 0x1_0000), None, "the slot's next window");
         let snap = w.snapshot(t).unwrap();
         assert_eq!((snap.width, snap.height, snap.size_generation), (800, 600, 0));
         w.observe(&[WindowEvent::Size(HWND, 400, 300, 1000, 750), WindowEvent::Size(0x9999, 1, 1, 1, 1)]);
@@ -352,6 +393,7 @@ mod tests {
         assert_eq!(w.released(t), Some((HWND, Released::ToGdi)));
         assert_eq!(w.released(t), None, "nobody holds it now");
         assert_eq!(w.snapshot(t), None);
+        assert_eq!(w.token_of(HWND), None);
     }
 
     #[test]
@@ -395,8 +437,11 @@ mod tests {
         let t = w.acquired(HWND, SIZE).to_raw();
         assert!(w.destroyed(HWND), "held: deferred");
         assert_eq!(w.snapshot(t), None, "stale");
+        assert_eq!(w.window_of(t), Some(HWND), "a present under way still names it");
+        assert_eq!(w.token_of(HWND), None);
         w.observe(&[WindowEvent::Size(HWND, 1, 1, 1, 1)]);
         assert_eq!(w.released(t), Some((HWND, Released::DestroyNative)));
+        assert_eq!(w.window_of(t), None);
         assert_eq!(w.released(t), None);
     }
 }

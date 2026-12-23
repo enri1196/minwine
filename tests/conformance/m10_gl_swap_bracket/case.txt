@@ -1,0 +1,16 @@
+# M10, D1089, self-checking (tests/guest-progs/m10_gl_swap_bracket.c): what
+# gdi32's SwapBuffers does to the swap interval of opengl32.dll, seen by a fake
+# one (tests/guest-progs/m10_gl_fake.c) that the program copies beside itself.
+# A D3D11 swap chain presents the window. The interval is 0 for the length of
+# a swap at interval 1 and 1 after it, also when the swap fails, raises an
+# exception or overlaps another thread's; it is left alone at 0, 2 and 3, for
+# a child window, without a swapchain, and when the program sets another during
+# the swap; opengl32.dll unloaded and loaded again works. Needs `cargo xtask
+# dxvk-stage`, a Wayland display and a Vulkan driver, lavapipe included; ci.yml
+# runs it under a headless sway. Passed on RADV and lavapipe on 2026-12-23.
+exe = m10_gl_swap_bracket.exe
+files = m10_gl_fake.dll
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

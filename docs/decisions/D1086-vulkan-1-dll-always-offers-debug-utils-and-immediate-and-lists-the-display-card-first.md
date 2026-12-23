@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1089
 - **Superseded by:** —
 
 **Decision.** `vulkan-1.dll` answers as a Windows machine does in three places

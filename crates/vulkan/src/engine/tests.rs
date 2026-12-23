@@ -58,6 +58,9 @@ struct Seen {
     released: Vec<u64>,
     acquired_images: u32,
     presented: u32,
+    /// The windows of each present (D1089), and how many the driver had got
+    /// before and after it.
+    presenting: Vec<(Vec<u64>, u32, u32)>,
     /// D827: each published device and the functions it offered.
     published: Vec<(u64, Vec<&'static str>)>,
     withdrawn: Vec<u64>,
@@ -617,6 +620,15 @@ impl Host for FakeHost<'_> {
         if token == TOKEN { self.window.get() } else { None }
     }
 
+    fn presenting<R>(&self, tokens: &[u64], present: impl FnOnce() -> R) -> R {
+        let before = self.seen.borrow().presented;
+        let r = present();
+        let mut seen = self.seen.borrow_mut();
+        let after = seen.presented;
+        seen.presenting.push((tokens.to_vec(), before, after));
+        r
+    }
+
     fn adapter_luid(&self, minor: u32) -> Option<u64> {
         (minor == 1 || minor == 2).then(|| 0xFFF + u64::from(minor))
     }
@@ -1075,6 +1087,8 @@ fn win32_surfaces() {
     assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), lost);
     assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), lost);
     assert_eq!(h.seen.borrow().presented, 2, "the lost present never reached the driver");
+    let named = vec![TOKEN];
+    assert_eq!(h.seen.borrow().presenting, [(named.clone(), 0, 1), (named, 1, 2)], "each present names its window");
     assert_eq!(m.read_u32(results), Ok(lost as u32));
 
     // Teardown releases the window once the driver let go of it.
@@ -1821,6 +1835,87 @@ fn a_swapchain_gets_the_mode_that_stands_for_immediate() {
     assert_eq!(vk(call(&e, &h, "vkCreateSharedSwapchainsKHR", &[DEVICE, 2, pair, 0, out])), 0);
     assert!(h.seen.borrow().swapchain_modes.ends_with(&[(MAILBOX, vec![]), (IMMEDIATE, vec![])]));
     assert_eq!(bytes(&m, pair, infos.len()), infos);
+}
+
+#[test]
+fn a_paced_device_has_no_immediate_where_the_host_has_mailbox() {
+    let m = FakeMemory::new();
+    let (e, mut h) = win32_setup(&m);
+    let create = |h: &FakeHost, mode: u32, old: u64| {
+        let info = swapchain_info(&m, SURFACE, 800, 600);
+        m.write_u32(info + offset_of!(SwapchainCreateInfo, present_mode) as u64, mode).unwrap();
+        m.write_u64(info + offset_of!(SwapchainCreateInfo, old_swapchain) as u64, old).unwrap();
+        let tail = node(&m, 0x7FFF_0000, 16, 0);
+        set_next(&m, info, mode_list(&m, SWAPCHAIN_MODES, &[mode, FIFO], tail));
+        let guest = bytes(&m, info, size_of::<SwapchainCreateInfo>());
+        let out = m.zeroed(8);
+        assert_eq!(vk(call(&e, h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out])), 0);
+        assert_eq!(bytes(&m, info, guest.len()), guest, "the program's create info is as it was");
+        let host_info = *h.seen.borrow().infos.last().unwrap();
+        assert_eq!(chained(&m, host_info, 0x7FFF_0000), Some(tail), "the rest of the chain is kept");
+        m.read_u64(out).unwrap()
+    };
+    let mode_of = |h: &FakeHost| h.seen.borrow().swapchain_modes.last().unwrap().clone();
+    let present = |h: &FakeHost, sc: u64| {
+        let (info, _) = present_info(&m);
+        m.write_u64(info + offset_of!(PresentInfo, p_swapchains) as u64, m.map(&sc.to_le_bytes())).unwrap();
+        vk(call(&e, h, "vkQueuePresentKHR", &[QUEUE, info]))
+    };
+    let acquire =
+        |h: &FakeHost, sc: u64| vk(call(&e, h, "vkAcquireNextImageKHR", &[DEVICE, sc, u64::MAX, 0, 0, m.zeroed(4)]));
+    let stale = result::ERROR_OUT_OF_DATE_KHR;
+
+    assert!(!e.paced(TOKEN) && !e.pace(TOKEN), "the window has no swapchain");
+    let sc = create(&h, IMMEDIATE, 0);
+    assert_eq!((mode_of(&h), e.paced(TOKEN), present(&h, sc)), ((IMMEDIATE, vec![IMMEDIATE, FIFO]), false, 0));
+
+    // Paced: that swapchain is out of date until the next one, once.
+    assert!(e.pace(TOKEN) && e.paced(TOKEN));
+    assert!(!e.paced(TOKEN + 1) && !e.pace(TOKEN + 1), "another window");
+    let presented = h.seen.borrow().presented;
+    assert_eq!((acquire(&h, sc), present(&h, sc)), (stale, stale));
+    assert_eq!(h.seen.borrow().presented, presented + 1, "the frame is shown all the same");
+    let sc = create(&h, IMMEDIATE, sc);
+    assert_eq!(mode_of(&h), (MAILBOX, vec![MAILBOX, FIFO]));
+    assert!(e.pace(TOKEN), "said again");
+    assert_eq!((acquire(&h, sc), present(&h, sc)), (0, 0));
+
+    // Not any more: IMMEDIATE is back, by one new swapchain again.
+    e.unpace();
+    assert_eq!((e.paced(TOKEN), acquire(&h, sc)), (false, stale));
+    let sc = create(&h, IMMEDIATE, sc);
+    assert_eq!((mode_of(&h), acquire(&h, sc)), ((IMMEDIATE, vec![IMMEDIATE, FIFO]), 0));
+
+    // Another mode, or a host without one of the two, has nothing to change.
+    let mut old = sc;
+    for (host, asked, got) in [
+        (vec![IMMEDIATE, MAILBOX, FIFO], FIFO, FIFO),
+        (vec![IMMEDIATE, MAILBOX, FIFO], MAILBOX, MAILBOX),
+        (vec![MAILBOX, FIFO], IMMEDIATE, MAILBOX),
+        (vec![IMMEDIATE, FIFO], IMMEDIATE, IMMEDIATE),
+        (vec![FIFO], IMMEDIATE, FIFO),
+    ] {
+        h.modes = host;
+        for paced in [false, true] {
+            if paced {
+                assert!(e.pace(TOKEN));
+                assert_eq!(acquire(&h, old), 0, "still good");
+            }
+            old = create(&h, asked, old);
+            assert_eq!(mode_of(&h).0, got);
+        }
+        e.unpace();
+        assert_eq!(acquire(&h, old), 0);
+    }
+
+    // The next device with the handle is not paced.
+    h.modes = vec![IMMEDIATE, MAILBOX, FIFO];
+    assert!(e.pace(TOKEN));
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, old, 0]).unwrap();
+    call(&e, &h, "vkDestroyDevice", &[DEVICE, 0]).unwrap();
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, m.zeroed(8)]).unwrap();
+    create(&h, IMMEDIATE, 0);
+    assert_eq!((mode_of(&h).0, e.paced(TOKEN)), (IMMEDIATE, false));
 }
 
 #[test]

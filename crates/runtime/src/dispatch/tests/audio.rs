@@ -27,8 +27,13 @@ fn st(s: NtStatus) -> (u64, u32) {
 #[test]
 fn task_31_audio_operation_decodes_and_answers_without_a_platform() {
     let t = T::new("window-task31-audio");
-    assert_eq!(op::LAST, op::ATOM, "120 is the last operation (D862)");
-    assert_eq!(bridge(&t, op::ATOM + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(op::LAST, op::PACE_SWAP, "121 is the last operation (D1089)");
+    assert_eq!(bridge(&t, op::LAST + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
+    // Not a device context: no swapchain, and no error of the bridge's.
+    assert_eq!(bridge(&t, op::PACE_SWAP, &[0x1234, op::swap::WAIT]), Ok((0, 0)));
+    assert_eq!(bridge(&t, op::PACE_SWAP, &[0x1234, op::swap::PRESENTED]), Ok((0, 0)));
+    assert_eq!(bridge(&t, op::PACE_SWAP, &[0, op::swap::OFF]), Ok((1, 0)));
+    assert_eq!(bridge(&t, op::PACE_SWAP, &[0, 3]), Ok((0, 0)));
     // sensapi's network operation answers from the host's interfaces: some
     // NETWORK_ALIVE_* flags, or ERROR_NOT_SUPPORTED, never an NT failure.
     match bridge(&t, op::NETWORK, &[nt_types::window::network::ALIVE]) {

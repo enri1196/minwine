@@ -339,7 +339,13 @@ pub const ADAPTER: u32 = 119;
 /// M11, D862). kernel32's, not user32's: it gives the thread no message
 /// queue.
 pub const ATOM: u32 = 120;
-pub const LAST: u32 = ATOM;
+/// `[hdc, what]` of gdi32's SwapBuffers (M10, D1089), `what` one of
+/// [`swap::WAIT`], [`swap::PRESENTED`] and [`swap::OFF`]; the value is 1 or
+/// 0. It gives the thread no message queue.
+pub const PACE_SWAP: u32 = 121;
+pub const LAST: u32 = PACE_SWAP;
+
+pub mod swap;
 
 crate::abi_struct! {
     #[layout(size = 48, no_padding, plain)]

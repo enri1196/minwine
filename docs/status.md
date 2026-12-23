@@ -2056,8 +2056,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   core); cases `m10_gl_fallback` and `m10_gl_llvmpipe` cover llvmpipe, and
   `m10_gl_zink_lavapipe` Zink on a software Vulkan driver. The package and the
   Steam compatibility tool have the DLLs with their licences (D1088). NVIDIA
-  and Intel are not tested, OpenGL in a child window is not there, `glu32.dll`
-  is missing, and frames at the default swap interval are uneven.
+  and Intel are not tested, OpenGL in a child window is not there, and
+  `glu32.dll` is missing.
+- Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
+  `SwapBuffers` goes at the pace of the display, by the compositor's frame
+  callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation
+  of 0.06, where it was 30 ms and nothing by turns. A window that is not shown
+  goes on at 20 frames a second. At interval 0 nothing waits, and frames may
+  tear where the compositor allows it. Intervals of 2 and up, and programs that
+  call `opengl32.dll`'s `wglSwapBuffers` themselves, keep Mesa's uneven wait.
+  Cases `m10_gl_swap_interval` and `m10_gl_swap_bracket`. Known, and older:
+  Direct3D's `Present(1)` hangs while its window is hidden (D3D11 under sway,
+  which has no `wp_fifo_v1`).
+- Hiding or showing a window while its frames are presented no longer ends the
+  display connection, for OpenGL, Direct3D and Vulkan (M10, D1089): a present and
+  a hide or show of the same window take turns.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

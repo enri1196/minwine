@@ -11,6 +11,9 @@
 //!   create info and its list of modes, and the modes of a present
 //!   (`VkSwapchainPresentModeInfoKHR`) name the stand-in to the host.
 //!
+//! While minwine paces a device's frames (D1089) it has `IMMEDIATE` as if the
+//! host lacked it, where the host has `MAILBOX`: they should not tear.
+//!
 //! What the program wrote stays as it is: the host reads copies. A surface
 //! minwine did not make is the host's own business.
 
@@ -19,14 +22,17 @@ use core::mem::offset_of;
 use nt_types::vulkan::{self as vk, BLOCK_SLOTS, Command, result};
 
 use super::win32_handles::find_in_chain;
-use super::{CallError, Engine, Host, failed, vk_result};
+use super::{CallError, Engine, Host, Immediate, failed, vk_result};
 use crate::external::{Edit, rewrite_chain};
 use crate::layout::{
     BaseStructure, PhysicalDeviceSurfaceInfo2, PresentInfo, PresentModeList, SurfaceCapabilities2, SurfacePresentMode,
     SwapchainCreateInfo, field_u32, field_u64, set_field_u32, set_field_u64,
 };
 use crate::memory::{Fault, Memory, Scratch};
-use crate::win32::{self, present_mode::IMMEDIATE};
+use crate::win32::{
+    self,
+    present_mode::{IMMEDIATE, MAILBOX},
+};
 
 // `VkStructureType`s (the KHR and EXT names share them).
 const SURFACE_CAPABILITIES_2: u32 = 1_000_119_001;
@@ -228,9 +234,8 @@ impl<F: Copy> Engine<F> {
     }
 
     /// The bytes `info` of a `VkSwapchainCreateInfoKHR` on a Win32 surface
-    /// as the host gets them, and the mode that stands for `IMMEDIATE` on
-    /// the swapchain (`None` when the program does not name it or the host
-    /// has it). The inner error is the call's `VkResult`.
+    /// as the host gets them, and what stands for `IMMEDIATE` on the
+    /// swapchain. The inner error is the call's `VkResult`.
     pub(super) fn host_swapchain_info<H: Host<Fn = F>>(
         &self,
         host: &H,
@@ -238,7 +243,7 @@ impl<F: Copy> Engine<F> {
         scratch: &mut dyn Scratch,
         device: u64,
         info: &mut [u8],
-    ) -> Result<Result<Option<u32>, i32>, CallError> {
+    ) -> Result<Result<Immediate, i32>, CallError> {
         const MODE: usize = offset_of!(SwapchainCreateInfo, present_mode);
         let mode = field_u32(info, MODE);
         let head = field_u64(info, P_NEXT);
@@ -247,15 +252,22 @@ impl<F: Copy> Engine<F> {
             None => Vec::new(),
         };
         if mode != IMMEDIATE && !list.contains(&IMMEDIATE) {
-            return Ok(Ok(None));
+            return Ok(Ok(Immediate::default()));
         }
         // An unknown device is the forwarded call's error to give.
-        let Some(physical) = self.read().physical_of.get(&device).copied() else { return Ok(Ok(None)) };
+        let Some(physical) = self.read().physical_of.get(&device).copied() else {
+            return Ok(Ok(Immediate::default()));
+        };
         let surface = field_u64(info, offset_of!(SwapchainCreateInfo, surface));
-        let modes = self.host_present_modes(host, scratch, physical, surface)?.unwrap_or_default();
+        let mut modes = self.host_present_modes(host, scratch, physical, surface)?.unwrap_or_default();
+        let both = modes.contains(&IMMEDIATE) && modes.contains(&MAILBOX);
+        let paced = both.then(|| self.read().paced.contains(&device));
+        if paced == Some(true) {
+            modes.retain(|&m| m != IMMEDIATE);
+        }
         let stand_in = win32::effective_present_mode(IMMEDIATE, &modes);
         if stand_in == IMMEDIATE {
-            return Ok(Ok(None));
+            return Ok(Ok(Immediate { stand_in: None, paced }));
         }
         set_field_u32(info, MODE, win32::effective_present_mode(mode, &modes));
         if list.contains(&IMMEDIATE) {
@@ -271,7 +283,7 @@ impl<F: Copy> Engine<F> {
                 Err(e) => return Ok(Err(e)),
             }
         }
-        Ok(Ok(Some(stand_in)))
+        Ok(Ok(Immediate { stand_in: Some(stand_in), paced }))
     }
 
     /// The `VkPresentInfoKHR` at `info` as the host gets it: itself, or a
@@ -285,7 +297,7 @@ impl<F: Copy> Engine<F> {
     ) -> Result<Result<u64, i32>, CallError> {
         let stand_ins: Vec<Option<u32>> = {
             let s = self.read();
-            let stand_in = |h: &u64| s.swapchains.get(h).and_then(|s| s.immediate_as);
+            let stand_in = |h: &u64| s.swapchains.get(h).and_then(|s| s.immediate.stand_in);
             if swapchains.iter().all(|h| stand_in(h).is_none()) {
                 return Ok(Ok(info));
             }

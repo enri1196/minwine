@@ -275,6 +275,12 @@ impl Pace {
         }
     }
 
+    /// How long a present at `now` still waits at most, when it does.
+    pub(crate) fn left(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        let (_, at) = self.pending.filter(|_| self.gate(now) == Gate::Wait)?;
+        Some(FRAME_TIMEOUT.saturating_sub(now.saturating_duration_since(at)))
+    }
+
     /// A commit at `now` asked for callback `key`.
     pub(crate) fn requested(&mut self, key: u64, now: std::time::Instant) {
         self.pending = Some((key, now));
