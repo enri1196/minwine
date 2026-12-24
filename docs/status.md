@@ -2366,6 +2366,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
+- Setup programs of 2005 to 2011 (M11, D1195 to D1198): Microsoft's Visual C++ 2005 and
+  2008 redistributables install, and programs load what they install from
+  `C:\Windows\WinSxS` through their manifest and the publisher policy. Cabinets
+  compressed with LZX are read. A program can open an MSI package and run its actions
+  itself, and a custom action can add temporary rows. The animation control plays clips.
+- 32-bit programs from before data execution prevention (M11, D1199): a program whose
+  exe is not marked NX compatible runs code from its data pages, stack and heap, as
+  Windows allows by default. BioShock's exe starts that way.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
@@ -2377,7 +2385,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
     `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few
     more, which fail visibly (D1132, D1135);
-  - the up-down, hot key, animation and `ComboBoxEx32` controls, in both
+  - the up-down, hot key and `ComboBoxEx32` controls, in both
     widths.
 - The programs and games for the target set are chosen once minwine can run
   them (D99).

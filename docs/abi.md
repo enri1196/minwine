@@ -2597,6 +2597,13 @@ manifests (D316), for amd64 and for x86 (D1153); their files resolve to
 (0x1F8 and 0x200), and a cookie is
 `0x10000000 | (stack id & 0xFFF) << 16 | sequence & 0xFFFF` (D1153).
 
+Windows Installer packages add shared assemblies to that store (D1195): an entry
+`<arch>_<name>_<token>_<a.b.c.d>_none_<16 hex digits>` holds its files,
+`Manifests\<entry>.manifest` its manifest and `Catalogs\<entry>.cat` its catalog. A
+publisher policy is an entry of its own named `policy.<a>.<b>.<name>`. A static import
+takes its DLL from the assemblies of the program's manifest first, before the
+application directory (D1198).
+
 ## M9 COM (D318 to D322)
 
 No new call: combase keeps apartments, stubs, proxies and call queues in
