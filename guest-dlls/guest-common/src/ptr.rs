@@ -1186,6 +1186,16 @@ pod!(
     nt_types::abi::X3dAudioHandle,
 );
 
+// The multimedia file, chunk, ACM and MCI blocks, packed on both
+// architectures (D1189).
+pod!(
+    nt_types::abi::AcmStreamHeader,
+    nt_types::abi::MciOpenParms,
+    nt_types::abi::MciSysinfoParms,
+    nt_types::abi::MmCkInfo,
+    nt_types::abi::MmioInfo,
+);
+
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 

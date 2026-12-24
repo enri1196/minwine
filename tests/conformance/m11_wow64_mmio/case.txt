@@ -1,0 +1,8 @@
+# D1189, self-checking (tests/guest-progs/m11_wow64_mmio.c): the multimedia
+# file functions over a disk file, memory and the program's own I/O
+# procedure, against Microsoft's documentation.
+exe = m11_wow64_mmio.exe
+since = M11
+oracle = no
+profiles = no-display
+stderr-lacks = minwine[guest]: winmm:

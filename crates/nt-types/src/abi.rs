@@ -277,7 +277,10 @@ pub use mmdeviceapi::{
     IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
 };
 pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
-pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
+pub use mmsystem::{
+    AcmStreamHeader, MciOpenParms, MciSysinfoParms, MidiHdr, MmCkInfo, MmTime, MmioInfo, TimeCaps, WaveHdr,
+    WaveOutCapsA, WaveOutCapsW,
+};
 #[cfg(target_pointer_width = "64")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
