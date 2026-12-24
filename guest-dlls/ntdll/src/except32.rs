@@ -66,7 +66,8 @@ const _: () = {
 // frame (EIP, CS, EFLAGS) and the saved EDX and ECX just below its ESP.
 // First the floating-point state its flags name (D1190): the FXSAVE image of
 // `CONTEXT_EXTENDED_REGISTERS`, from an aligned copy, then the x87 state of
-// `CONTEXT_FLOATING_POINT`, as `Context32::to_wide` takes the two.
+// `CONTEXT_FLOATING_POINT`, as `Context32::to_wide` takes the two. The `iretd`
+// would fault with the program's NT (D1219).
 //
 // `minwine_call_handler32(record, frame, context, dc, handler, guard)`
 // (cdecl): call `handler(record, frame, context, dc)` with a registration of
@@ -144,6 +145,9 @@ _RtlCaptureContext@4:
     .globl _minwine_load_context32
     .p2align 4
 _minwine_load_context32:
+    pushfd
+    and dword ptr [esp], 0xFFFBBFFF
+    popfd
     mov ecx, [esp + 4]
     test byte ptr [ecx], 0x20
     jz 1f

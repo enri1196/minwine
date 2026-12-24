@@ -50,7 +50,7 @@ fn get_u32(at: u32) -> u32 {
     u32::from_le_bytes(b)
 }
 
-/// The three 32-bit routines the test runs, at 0, 0x40 and 0xC0.
+/// The four 32-bit routines the test runs, at 0, 0x40, 0xC0 and 0x100.
 fn code() -> Vec<u8> {
     let mut c = vec![0xCC; 0x100];
     // 0x00: return the TEB32 (fs:[0x18]) plus the first argument.
@@ -108,6 +108,12 @@ fn code() -> Vec<u8> {
         0x64, 0xA1, 0x18, 0, 0, 0, 0xC3, // fs: mov eax, fs:[0x18]; ret
     ]);
     c[0xC0..0xC0 + v.len()].copy_from_slice(&v);
+    // 0x100: the flags of the argument, a gate call with it as the RawCall's
+    // address, and the flags then: `mov ecx, [esp+4]; pushfd; or [esp], ecx;
+    // popfd; mov eax, [PAGE]; call eax; pushfd; pop eax; ret`.
+    c.extend([0x8B, 0x4C, 0x24, 0x04, 0x9C, 0x09, 0x0C, 0x24, 0x9D, 0xA1]);
+    c.extend(PAGE.to_le_bytes());
+    c.extend([0xFF, 0xD0, 0x9C, 0x58, 0xC3]);
     c
 }
 
@@ -162,6 +168,16 @@ fn runs_32_bit_code_and_its_gate_calls() {
         let stack = HostStack::new(256 * 1024).unwrap();
         let _gate = install(&stack, Rc::new(|call| GateResult::Return(call as u32 ^ 0x5A5A)));
         assert_eq!(enter_guest32(CODE + 0x40, top, &[0x1234]), Ok(GuestReturn::Returned(0x1234 ^ 0x5A5A)));
+        drop(_gate);
+
+        // AC and NT stay out of host code, and the program keeps them
+        // (D1219).
+        let _gate = install(&stack, Rc::new(crate::gate::tests::sees_no_foreign_flags));
+        for set in [0, 0x4000, 0x4_0000, 0x4_4000] {
+            let Ok(GuestReturn::Returned(v)) = enter_guest32(CODE + 0x100, top, &[set]) else { panic!() };
+            assert_eq!(v as u32 & 0x4_4000, set);
+            assert_eq!(crate::gate::tests::flags() & 0x4_4000, 0);
+        }
         drop(_gate);
 
         // The exit path leaves the 32-bit frames behind.

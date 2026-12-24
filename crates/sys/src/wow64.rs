@@ -13,7 +13,7 @@
 //! - **A gate call** from 32-bit code: ECX holds the `RawCall`'s address;
 //!   the transition page far-jumps to `minwine_wow64_gate`, which restores
 //!   the host's FS base, keeps the guest's MXCSR and x87 control word, calls
-//!   [`crate::gate::gate_entry`] and far-returns to the caller with FS
+//!   [`crate::gate::gate_entry_32`] and far-returns to the caller with FS
 //!   reloaded.
 //! - **A direct Vulkan call** from 32-bit code (D1169): ECX holds the address
 //!   of the arguments and EDX the command; the page's third stub leads to
@@ -195,17 +195,26 @@ core::arch::global_asm!(
     "mov rsp, r12",
     "mov fs, r13d",
     "mov r14d, dword ptr [rsp]",
+    "and edx, {foreign}",
+    "or r15d, edx",
+    "jnz 5f",
     "add rsp, 4",
     "push {cs32}",
     "push r14",
-    "test r15d, r15d",
-    "jnz 5f",
     ".byte 0x48, 0xCB", // retfq
+    // With flags to set again (D1219): with AC the far return would read
+    // the 32-bit stack unaligned, so the jump goes through an aligned
+    // pointer below it. TF traps at the jump's target.
     "5:",
+    "lea r8, [rsp - 64]",
+    "and r8, -16",
+    "mov dword ptr [r8], r14d",
+    "mov dword ptr [r8 + 4], {cs32}",
+    "add rsp, 4",
     "pushfq",
-    "or dword ptr [rsp], 0x100",
+    "or dword ptr [rsp], r15d",
     "popfq",
-    ".byte 0x48, 0xCB", // retfq
+    "jmp fword ptr [r8]",
     ".size minwine_wow64_gate, .-minwine_wow64_gate",
     // The transition page's Vulkan stub lands here (D1169): ECX is the
     // address of the arguments' slots, EDX the command, [ESP] the 32-bit
@@ -267,7 +276,7 @@ core::arch::global_asm!(
     ".hidden minwine_wow64_gate_stepped",
     ".type minwine_wow64_gate_stepped,@function",
     "minwine_wow64_gate_stepped:",
-    "mov r15d, 1",
+    "mov r15d, 0x100",
     "jmp 4b",
     ".size minwine_wow64_gate_stepped, .-minwine_wow64_gate_stepped",
     // minwine_wow64_start(registers rdi) -> RawReturn: `minwine_call_entry32`
@@ -329,6 +338,14 @@ core::arch::global_asm!(
     ".hidden minwine_wow64_signal",
     ".type minwine_wow64_signal,@function",
     "minwine_wow64_signal:",
+    // The kernel leaves a handler the program's AC (D1219): an unaligned
+    // access in it would raise signals for ever. `sigreturn` sets it again.
+    // NT, which `sigreturn` would not, does the handler no harm.
+    "pushfq",
+    "test dword ptr [rsp], 0x40000",
+    "jnz 3f",
+    "4:",
+    "add rsp, 8",
     "lea rax, [rip + {targets}]",
     "mov rax, qword ptr [rax + rdi * 8]",
     "cmp byte ptr [rip + {active}], 0",
@@ -353,11 +370,17 @@ core::arch::global_asm!(
     "ret",
     "2:",
     "jmp rax",
+    "3:",
+    "and dword ptr [rsp], 0xFFFBFFFF",
+    "popfq",
+    "sub rsp, 8",
+    "jmp 4b",
     ".size minwine_wow64_signal, .-minwine_wow64_signal",
     ds = const DS32,
     cs32 = const CS32,
     host_fs = const -HOST_FS_FROM_TEB32,
-    gate = sym crate::gate::gate_entry,
+    foreign = const crate::gate::FOREIGN_FLAGS,
+    gate = sym crate::gate::gate_entry_32,
     vulkan = sym crate::vulkan::x86::direct,
     targets = sym TARGETS,
     active = sym ACTIVE,

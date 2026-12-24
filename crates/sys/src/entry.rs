@@ -88,6 +88,12 @@ core::arch::global_asm!(
     ".globl minwine_entry_epilogue",
     ".hidden minwine_entry_epilogue",
     "minwine_entry_epilogue:",
+    // The guest may have left AC or NT set (`crate::gate::FOREIGN_FLAGS`).
+    "pushfq",
+    "test dword ptr [rsp], {foreign}",
+    "jnz 7f",
+    "8:",
+    "add rsp, 8",
     "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
     "pop r10",
     "mov qword ptr fs:[rcx], r10",
@@ -102,6 +108,11 @@ core::arch::global_asm!(
     "pop rbp",
     ".cfi_def_cfa rsp, 8",
     "ret",
+    ".cfi_def_cfa rbp, 16",
+    "7:",
+    "push 2",
+    "popfq",
+    "jmp 8b",
     ".cfi_endproc",
     ".size minwine_call_entry, .-minwine_call_entry",
     ".p2align 4",
@@ -123,6 +134,7 @@ core::arch::global_asm!(
     "2:",
     "ud2",
     ".size minwine_exit_to_entry, .-minwine_exit_to_entry",
+    foreign = const crate::gate::FOREIGN_FLAGS,
 );
 
 unsafe extern "sysv64" {

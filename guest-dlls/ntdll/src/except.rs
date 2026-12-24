@@ -198,11 +198,15 @@ RtlCaptureContext2:
 
     // minwine_load_context(const CONTEXT *): load everything and leave
     // with iretq, which sets RIP, RSP and RFLAGS at once and writes nothing
-    // below the target RSP. The caller sanitized RFLAGS and MXCSR.
+    // below the target RSP. The caller sanitized RFLAGS and MXCSR. The
+    // `iretq` would fault with the program's NT (D1219).
     .globl minwine_load_context
     .def minwine_load_context; .scl 2; .type 32; .endef
     .p2align 4
 minwine_load_context:
+    pushfq
+    and dword ptr [rsp], 0xFFFBBFFF
+    popfq
     fxrstor [rcx + {cx_flt}]
     push {user_ss}
     push qword ptr [rcx + {cx_rsp}]

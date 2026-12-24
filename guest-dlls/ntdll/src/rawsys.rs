@@ -212,9 +212,11 @@ minwine_raw_syscall_frame:
     // steps as one instruction, so the step is reported at the address
     // after it, with RAX the status (native run 50469788426). `popfq` sets
     // TF and the next instruction, `iretq` through the machine frame
-    // (resume RIP, CS, the flags, the caller's RSP, SS), traps once it is
+    // (resume RIP, CS, the flags, the caller's RSP, SS), which would fault
+    // with NT (D1219), traps once it is
     // done: at the resume address, before that instruction runs.
     mov [rbp + 24], r11
+    btr r11, 14
     mov rsp, rbp
     pop rbp
     push r11

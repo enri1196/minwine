@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1219
 - **Superseded by:** —
 
 A raw `syscall` that guest code executes with the trap flag (TF) set
