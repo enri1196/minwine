@@ -167,8 +167,19 @@ static HMODULE load(void) {
     return m;
 }
 
+static char dir[MAX_PATH], from[MAX_PATH + 32], to[MAX_PATH + 32];
+
+/// The exit code. The fake does not stay beside the program, where every
+/// other OpenGL program of the folder would load it.
+static int done(void) {
+    while (GetModuleHandleA("opengl32.dll") && FreeLibrary(GetModuleHandleA("opengl32.dll")))
+        ;
+    check("the fake is removed", DeleteFileA(to));
+    printf("%s: %d failure(s)\n", fails ? "FAIL" : "ok", fails);
+    return fails;
+}
+
 int main(void) {
-    static char dir[MAX_PATH], from[MAX_PATH + 32], to[MAX_PATH + 32];
     GetModuleFileNameA(NULL, dir, MAX_PATH);
     *(strrchr(dir, '\\') + 1) = 0;
     snprintf(from, sizeof from, "%s" FAKE_DLL, dir);
@@ -176,7 +187,7 @@ int main(void) {
     check("the fake is copied", CopyFileA(from, to, FALSE));
     HMODULE module = load();
     if (!gl)
-        return fails;
+        return done();
 
     WNDCLASSA wc = {0};
     wc.style = CS_OWNDC;
@@ -205,7 +216,7 @@ int main(void) {
                                               &chain, &device, NULL, NULL);
     check("a D3D11 swap chain", SUCCEEDED(r));
     if (FAILED(r))
-        return fails;
+        return done();
     // The driver's swapchain is there after the first Present.
     present(NULL);
     present(NULL);
@@ -295,6 +306,5 @@ int main(void) {
     IDXGISwapChain_Release(chain);
     ID3D11Device_Release(device);
     DestroyWindow(window);
-    printf("%s: %d failure(s)\n", fails ? "FAIL" : "ok", fails);
-    return fails;
+    return done();
 }
