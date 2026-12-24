@@ -1047,11 +1047,16 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
     if k < 63 { 0x7000_0000 + k * 0x40_0000 } else { 0x7000_0000 - (k - 62) * 0x40_0000 }
 }
 
-/// Exports whose llvm-mingw i686 import-library decoration predates the
-/// prototype they have since Windows 8, as (DLL, name, argument bytes): the
-/// export keeps today's prototype (D1131). `RtlProcessFlsData(FlsData, Flags)`
-/// gained its `Flags`; only minwine's kernelbase calls it.
-const SDK_STALE_DECORATIONS: &[(&str, &str, u32)] = &[("ntdll", "RtlProcessFlsData", 8)];
+/// Exports whose llvm-mingw i686 import-library decoration is not their
+/// prototype's, as (DLL, name, argument bytes, `None` for cdecl): the export
+/// keeps its prototype.
+/// - `RtlProcessFlsData(FlsData, Flags)` gained its `Flags` in Windows 8;
+///   only minwine's kernelbase calls it (D1131).
+/// - `CreateFX` has four arguments and is cdecl (libxaudio2_8.a and
+///   libxapofx1_5.a have `_CreateFX`); libxaudio2_9.a's `@0` is a
+///   placeholder (D1185).
+const SDK_STALE_DECORATIONS: &[(&str, &str, Option<u32>)] =
+    &[("ntdll", "RtlProcessFlsData", Some(8)), ("xaudio2_9", "CreateFX", None)];
 
 /// The file name in SysWOW64 of the guest crate `lib`'s DLL.
 fn wow64_name(root: &Path, lib: &str) -> String {
@@ -1078,8 +1083,8 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 ///
 /// It prints how many `.def` names each DLL still lacks.
 ///
-/// [`SDK_STALE_DECORATIONS`] lists the exports whose import-library entry
-/// predates their current prototype.
+/// [`SDK_STALE_DECORATIONS`] lists the exports whose import-library entry is
+/// not their prototype's.
 fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, defs::DefFile>) -> Result<Vec<String>> {
     let dir = crate::guest::syswow64(&root.join(crate::guest::SYSTEM32));
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
@@ -1246,7 +1251,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
                 stack.exports.insert((dll.clone(), name.to_string()), *n);
             }
             let (Some(want), Some(got)) = (sdk.get(name), got) else { continue };
-            let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == Some(bytes));
+            let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == bytes);
             if want != got && !stale {
                 let show = |n: &Option<u32>| n.map_or_else(|| format!("_{name}"), |n| format!("_{name}@{n}"));
                 errs.push(format!(

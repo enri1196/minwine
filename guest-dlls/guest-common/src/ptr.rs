@@ -1174,6 +1174,18 @@ pod!(
     nt_types::abi::NewTextMetricExW,
 );
 
+// XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
+#[cfg(target_pointer_width = "32")]
+pod!(
+    nt_types::abi::EffectChain,
+    nt_types::abi::EffectDescriptor,
+    nt_types::abi::PerformanceData,
+    nt_types::abi::SendDescriptor,
+    nt_types::abi::VoiceDetails,
+    nt_types::abi::VoiceSends,
+    nt_types::abi::X3dAudioHandle,
+);
+
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 

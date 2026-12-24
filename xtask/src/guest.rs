@@ -214,7 +214,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
 /// D1150's, D1151's, D1165's, D1171's and D1175's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 70] = [
+pub const WOW64_DLLS: [&str; 71] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -285,6 +285,7 @@ pub const WOW64_DLLS: [&str; 70] = [
     "msi",
     "d3dcompiler_47",
     "vulkan-1",
+    "xaudio2_9",
 ];
 
 /// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except

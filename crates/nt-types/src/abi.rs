@@ -451,31 +451,16 @@ pub use winsock::{
     AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
     SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
 };
-#[cfg(target_pointer_width = "64")]
-pub use x3daudio::{
-    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
-    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
-};
-// Not yet ported to i686 (D1127): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use x3daudio::{
-    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
-    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
-};
-#[cfg(target_pointer_width = "64")]
-pub use xaudio2::{
-    EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
-    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
-    XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
-};
-// Not yet ported to i686 (D1127): visible inside nt-types only.
 pub use wow64::{
     ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,
     IoStatusBlock32, KeyValueEntry32, ObjectAttributes32, SectionBasicInformation32, SidAndAttributes32,
     UnicodeString32,
 };
-#[cfg(target_pointer_width = "32")]
-pub(crate) use xaudio2::{
+pub use x3daudio::{
+    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
+    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
+};
+pub use xaudio2::{
     EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
     ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
     XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,

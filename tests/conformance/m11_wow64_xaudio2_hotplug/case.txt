@@ -1,0 +1,20 @@
+# m9_xaudio2_hotplug in a 32-bit process (D1185): OnCriticalError into 32-bit
+# callbacks when the device goes, and a default-following engine when the
+# default moves. The rules are D561's, minwine's own.
+exe = m11_wow64_xaudio2_hotplug.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 10500
+audio-tone = left 440 0.5 1000 3000..4400
+audio-tone = left 660 0.5 1000 7800..9200
+audio-hotplug = add 1000
+audio-hotplug = remove 2500
+audio-hotplug = add 4500
+audio-default = hotplug 5200
+audio-default = test 7200
+audio-hotplug = remove 9800
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: mmdevapi:

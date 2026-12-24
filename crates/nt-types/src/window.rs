@@ -1018,6 +1018,11 @@ pub mod xaudio2 {
     /// `[handle*, listener*, emitter*, flags, dsp*]`: X3DAudioCalculate;
     /// S_FALSE when the structures are out of bounds (nothing written).
     pub const X3D_CALC: u64 = 45;
+    /// `[voice, index]`: high half the kind of that effect of the voice's
+    /// chain (`xaudio2::effect::Kind::code`). A 32-bit program's volume
+    /// meter levels hold 4-byte pointers, which `xaudio2_9.dll` widens
+    /// before [`EFFECT_GET`] (D1185).
+    pub const EFFECT_KIND: u64 = 46;
 
     /// The send count that stands for a NULL send list (the mastering
     /// voice).
