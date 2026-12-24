@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1155
+- **Amended by:** D1155, D1173
 - **Superseded by:** —
 
 32-bit programs get OpenGL from the x86 `opengl32.dll` and

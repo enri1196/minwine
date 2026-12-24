@@ -28,6 +28,7 @@
 // count as the exit code. It needs a Wayland display and a Vulkan driver.
 #define COBJMACROS
 #include <initguid.h>
+#include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -37,6 +38,11 @@
 #include "m10_gl_fake.h"
 
 #define RAISED 0xE0001089
+#ifdef _WIN64
+#define FAKE_DLL "m10_gl_fake.dll"
+#else
+#define FAKE_DLL "m11_wow64_gl_fake.dll"
+#endif
 
 static int fails;
 static struct fake_state *gl;
@@ -82,6 +88,45 @@ static BOOL raising(HDC dc) {
     return TRUE;
 }
 
+/// The exception a swap of `dc` raises, 0 for none.
+#ifdef _WIN64
+static DWORD swap_caught(HDC dc) {
+    DWORD code = 0;
+    __try {
+        SwapBuffers(dc);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    return code;
+}
+#else
+// The compiler has no `__try` for x86 MinGW: a registration on the FS:[0]
+// chain by hand, whose handler unwinds the frames below with longjmp.
+static jmp_buf caught;
+static volatile DWORD caught_code;
+
+static EXCEPTION_DISPOSITION __cdecl catching(EXCEPTION_RECORD *record, void *frame, CONTEXT *context, void *dc) {
+    (void)frame, (void)context, (void)dc;
+    if (record->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND))
+        return ExceptionContinueSearch;
+    caught_code = record->ExceptionCode;
+    longjmp(caught, 1);
+}
+
+static __attribute__((noinline)) DWORD swap_caught(HDC dc) {
+    volatile struct {
+        DWORD next;
+        void *handler;
+    } registration = {__readfsdword(0), (void *)catching};
+    caught_code = 0;
+    __writefsdword(0, (DWORD)&registration);
+    if (!setjmp(caught))
+        SwapBuffers(dc);
+    __writefsdword(0, registration.next);
+    return caught_code;
+}
+#endif
+
 static BOOL changing(HDC dc) {
     gl->interval = 2;
     return present(dc);
@@ -126,7 +171,7 @@ int main(void) {
     static char dir[MAX_PATH], from[MAX_PATH + 32], to[MAX_PATH + 32];
     GetModuleFileNameA(NULL, dir, MAX_PATH);
     *(strrchr(dir, '\\') + 1) = 0;
-    snprintf(from, sizeof from, "%sm10_gl_fake.dll", dir);
+    snprintf(from, sizeof from, "%s" FAKE_DLL, dir);
     snprintf(to, sizeof to, "%sopengl32.dll", dir);
     check("the fake is copied", CopyFileA(from, to, FALSE));
     HMODULE module = load();
@@ -197,13 +242,7 @@ int main(void) {
     check("B-fails the interval", gl->seen == 0 && gl->interval == 1);
 
     gl->swap = raising;
-    DWORD caught = 0;
-    __try {
-        SwapBuffers(dc);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        caught = GetExceptionCode();
-    }
-    check("B-raises caught", caught == RAISED);
+    check("B-raises caught", swap_caught(dc) == RAISED);
     check("B-raises the interval", gl->seen == 0 && gl->interval == 1);
     gl->swap = present;
     swap("B-raises the next swap", dc, 0, 1);
