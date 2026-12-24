@@ -666,7 +666,7 @@ const CMSG_VERIFY_SIGNER_CERT: u32 = 2;
 const CMSG_VERIFY_SIGNER_CHAIN: u32 = 3;
 const CMSG_VERIFY_SIGNER_NULL: u32 = 4;
 /// `CERT_INFO.SubjectPublicKeyInfo`'s offset.
-const CERT_INFO_SPKI: u64 = 96;
+const CERT_INFO_SPKI: u64 = core::mem::offset_of!(nt_types::abi::CertInfo, subject_public_key_info) as u64;
 
 /// `n` in decimal, for a log line.
 fn decimal(mut n: u64, buf: &mut [u8; 20]) -> &[u8] {

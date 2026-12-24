@@ -193,7 +193,8 @@ fn user_sid() -> Result<([u8; MAX_SID], usize), u32> {
     if ok == 0 {
         return Err(e);
     }
-    let sid = GuestPtr::<u8>::new(info[0]);
+    // Its first field, `PSID Sid`.
+    let sid = GuestPtr::<u8>::new(nt_types::wide(GuestPtr::of(&mut info).cast::<Ptr>().read()));
     let mut head = [0u8; 8];
     GuestSlice::new(sid, 8).read_into(&mut head);
     let n = 8 + 4 * usize::from(head[1]);
@@ -360,7 +361,12 @@ fn machine_store() -> Result<Store, u32> {
     if n == 0 || n >= sys.len() {
         return Err(ERROR_PATH_NOT_FOUND);
     }
-    let dir = join(&[&sys[..n], &wide("\\Microsoft\\Protect\\")?, &wide(masterkey::SYSTEM_SID)?])?;
+    // One store for both widths, as in Windows, where a 64-bit service keeps
+    // it: 32-bit code reaches the real System32 as Sysnative (D1110).
+    let parent = sys[..n].iter().rposition(|&c| c == BACKSLASH).unwrap_or(0);
+    let native = join(&[&sys[..parent], &wide("\\Sysnative")?])?;
+    let system: &[u16] = if cfg!(target_pointer_width = "32") { &native } else { &sys[..n] };
+    let dir = join(&[system, &wide("\\Microsoft\\Protect\\")?, &wide(masterkey::SYSTEM_SID)?])?;
     let secret = system_secret()?;
     Ok(Store { dir, prekey: secret.machine, sid: None })
 }

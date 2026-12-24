@@ -1549,7 +1549,7 @@ pub mod imm {
     use crate::abi::InputContext;
 
     crate::abi_struct! {
-        #[layout(size = 64, no_padding, plain)]
+        #[layout(size = 64, x86 = 64, no_padding, plain)]
         /// One of [`LockedImc`]'s sub-blocks (D417, D696): `dwSize` 64,
         /// then zero. Written by runtime `imm.rs` `write_block` at the
         /// first lock. Before: nt-layer `imm.rs` `SUB_BLOCK` (64), the size
@@ -1557,8 +1557,8 @@ pub mod imm {
         #[repr(C)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct ImcSubBlock {
-            pub size: u32 = 0,
-            pub _rest: [u8; 60] = 4,
+            pub size: u32 = 0 | 0,
+            pub _rest: [u8; 60] = 4 | 4,
         }
     }
 
@@ -1568,19 +1568,23 @@ pub mod imm {
     }
 
     crate::abi_struct! {
-        #[layout(size = 608, no_padding)]
+        #[layout(size = 608, x86 = 608, no_padding)]
         /// ImmLockIMC's block (D417, D696): allocated and freed by imm32
         /// (608 bytes of the process heap), written by the host (the
         /// [`InputContext`] nt-layer builds, at the first lock and after
         /// every setter; the sub-blocks at the first lock), read by the
         /// program. `hCompStr` to `hPrivate` hold the sub-blocks'
-        /// addresses. Before: nt-layer `imm.rs` `BLOCK_SIZE` (352 + 4 *
-        /// 64), which imm32's `BLOCK_SIZE` (608) repeated.
+        /// addresses. A 32-bit program's [`InputContext`] is 32 bytes
+        /// shorter; its sub-blocks stay at 352 (D1125). Before: nt-layer
+        /// `imm.rs` `BLOCK_SIZE` (352 + 4 * 64), which imm32's
+        /// `BLOCK_SIZE` (608) repeated.
         #[repr(C)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct LockedImc {
-            pub input_context: InputContext = 0,
-            pub sub_blocks: [ImcSubBlock; 4] = 352,
+            pub input_context: InputContext = 0 | 0,
+            /// The hole after a 32-bit [`InputContext`].
+            pub _pad: [u8; crate::pick(0, 32)] = 352 | 320,
+            pub sub_blocks: [ImcSubBlock; 4] = 352 | 352,
         }
     }
 }

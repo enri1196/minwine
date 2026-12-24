@@ -66,9 +66,9 @@ fn calls_are_same_converted_or_not_implemented() {
     assert_eq!(kind(Sysno::NtWriteFile), Kind32::Native32);
     assert_eq!(kind(Sysno::NtCreateFile), Kind32::Native32);
     assert_eq!(kind(Sysno::NtQueryInformationProcess), Kind32::Native32);
-    // x86 CONTEXTs and APCs (D1113).
+    // Another thread's x86 CONTEXT (D1113).
     assert_eq!(kind(Sysno::NtGetContextThread), Kind32::NoneYet);
-    assert_eq!(kind(Sysno::NtQueueApcThread), Kind32::NoneYet);
+    assert_eq!(kind(Sysno::NtQueueApcThread), Kind32::Same);
     let m = mem();
     assert_eq!(
         tr(Sysno::NtGetContextThread, &[Handle::CURRENT_THREAD.0, OUT], &m).unwrap_err(),
@@ -133,15 +133,17 @@ fn a_pointer_the_thunk_cannot_read_passes_on_for_the_handler_to_refuse() {
 }
 
 #[test]
-fn apc_routines_are_not_converted_yet() {
+fn apc_routines_pass_as_they_are() {
     let m = mem();
     let mut c = write_call(IOSB32);
-    c.args[2] = 0x40_1000;
-    assert_eq!(translate(Sysno::NtWriteFile, &c, &CTX, &m).unwrap_err(), NtStatus::NOT_IMPLEMENTED);
-    // An event alone is fine.
-    c.args[2] = 0;
-    c.args[1] = 0x44;
-    assert!(translate(Sysno::NtWriteFile, &c, &CTX, &m).is_ok());
+    (c.args[1], c.args[2], c.args[3]) = (0x44, 0x40_1000, 0x40_2000);
+    let t = translate(Sysno::NtWriteFile, &c, &CTX, &m).unwrap();
+    assert_eq!(t.call.args[1..4], [0x44, 0x40_1000, 0x40_2000]);
+    // The APC's IoStatusBlock argument is the marked address, whose low half
+    // ntdll passes on (D1125).
+    assert_eq!(t.call.args[4] as u32, IOSB32 as u32);
+    let c = RawCall::new(Sysno::NtSetTimer, &[0x44, OUT, 0x40_1000, 5, 0, 0, 0]);
+    assert_eq!(translate(Sysno::NtSetTimer, &c, &CTX, &m).unwrap().call, c);
 }
 
 #[test]
@@ -546,4 +548,90 @@ fn a_console_reads_header_names_an_x86_status_block() {
     assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap(), h);
     tr(Sysno::MinwineConsole, &args(input_op::READ), &m).unwrap();
     assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap().io_status, crate::iosb32(IOSB32 as u32));
+}
+
+#[test]
+fn the_process_list_narrows_in_place() {
+    use nt_types::abi::{BuffPtr, SystemProcessInformation, SystemThreadInformation};
+    let m = mem();
+    let name: Vec<u8> = "app.exe".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let fixed = SystemProcessInformation::SIZE + SystemThreadInformation::SIZE;
+    // Two entries: the idle process, which has no thread and no name, and
+    // `app.exe` with one thread.
+    let first = SystemProcessInformation::SIZE as u32 + 8;
+    let second = OUT + u64::from(first);
+    let idle = SystemProcessInformation { next_entry_offset: first, ..Default::default() };
+    let app = SystemProcessInformation {
+        number_of_threads: 1,
+        create_time: 0x1_0000_0002,
+        image_name: nt_types::abi::UnicodeString {
+            length: 14,
+            maximum_length: 16,
+            buffer: BuffPtr::new(second + fixed as u64),
+        },
+        unique_process_id: 0x44,
+        inherited_from_unique_process_id: 0x40,
+        handle_count: 9,
+        ..Default::default()
+    };
+    let thread = SystemThreadInformation {
+        start_address: 0x40_1000,
+        client_id: nt_types::abi::ClientId { unique_process: 0x44, unique_thread: 0x48 },
+        base_priority: 8,
+        ..Default::default()
+    };
+    // A 4-aligned buffer is passed on as it is.
+    let returned = OUT + 0x800;
+    let len = first + fixed as u32 + 16;
+    let call = RawCall::new(Sysno::NtQuerySystemInformation, &[5, OUT, u64::from(len), returned]);
+    let t = translate(Sysno::NtQuerySystemInformation, &call, &CTX, &m).unwrap();
+    assert_eq!(t.call, call);
+    m.write_pod(GuestPtr::new(OUT), &idle).unwrap();
+    m.write_pod(GuestPtr::new(second), &app).unwrap();
+    m.write_pod(GuestPtr::new(second + SystemProcessInformation::SIZE as u64), &thread).unwrap();
+    m.write(second + fixed as u64, &name).unwrap();
+    m.write_u32(returned, len).unwrap();
+    // A refusal changes nothing.
+    assert_eq!(finish(&t.fixups, NtStatus::INFO_LENGTH_MISMATCH, &CTX, &m), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(m.read_u32(returned).unwrap(), len);
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let w = |at: u64| m.read_u32(at).unwrap();
+    let (process, thread) = (SystemProcessInformation::X86_SIZE as u64, SystemThreadInformation::X86_SIZE as u64);
+    let next = u64::from(w(OUT));
+    assert_eq!(next, (process + 2).next_multiple_of(8));
+    let e = OUT + next;
+    let f = |n: &str| e + SystemProcessInformation::x86_offset(n) as u64;
+    assert_eq!([w(e), w(f("number_of_threads")), w(f("handle_count"))], [0, 1, 9]);
+    assert_eq!(m.read_u64(f("create_time")).unwrap(), 0x1_0000_0002);
+    assert_eq!([w(f("unique_process_id")), w(f("inherited_from_unique_process_id"))], [0x44, 0x40]);
+    assert_eq!([w(f("image_name")), w(f("image_name") + 4)], [0x10_000E, (e + process + thread) as u32]);
+    assert_eq!(rd(&m, e + process + thread, 16), name);
+    let th = |n: &str| w(e + process + SystemThreadInformation::x86_offset(n) as u64);
+    assert_eq!([th("start_address"), th("client_id"), th("base_priority")], [0x40_1000, 0x44, 8]);
+    assert_eq!(u64::from(w(returned)), next + (process + thread + 16).next_multiple_of(8));
+}
+
+#[test]
+fn value_entries_widen_with_their_names_and_bring_back_what_was_written() {
+    use nt_types::abi::{KeyValueEntry, KeyValueEntry32};
+    let m = mem();
+    let (entries, names) = (OUT, OUT + 0x100);
+    for i in 0..2u32 {
+        let name = UnicodeString32 { length: 2 + 2 * i as u16, maximum_length: 8, buffer: 0x5000 + i };
+        m.write_pod(GuestPtr::new(names + 8 * u64::from(i)), &name).unwrap();
+        let e = KeyValueEntry32 { value_name: names as u32 + 8 * i, ..Default::default() };
+        m.write_pod(GuestPtr::new(entries + 16 * u64::from(i)), &e).unwrap();
+    }
+    let t = tr(Sysno::NtQueryMultipleValueKey, &[8, entries, 2, OUT + 0x200, OUT + 0x300, 0], &m).unwrap();
+    let list = GuestPtr::<KeyValueEntry>::new(t.call.args[1]);
+    for i in 0..2 {
+        let mut e = m.read_pod(list.add(i)).unwrap();
+        let name = m.read_pod(GuestPtr::<UnicodeString>::new(e.value_name)).unwrap();
+        assert_eq!((name.length, name.buffer.addr()), (2 + 2 * i as u16, 0x5000 + i as u64));
+        (e.data_length, e.data_offset, e.type_) = (4, 8 * i as u32, 1 + i as u32);
+        m.write_pod(list.add(i), &e).unwrap();
+    }
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let e = m.read_pod(GuestPtr::<KeyValueEntry32>::new(entries + 16)).unwrap();
+    assert_eq!(e, KeyValueEntry32 { value_name: names as u32 + 8, data_length: 4, data_offset: 8, type_: 2 });
 }

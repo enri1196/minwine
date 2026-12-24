@@ -1,0 +1,11 @@
+# M11, D1125, self-checking (tests/guest-progs/m11_process_calls.c): calls
+# whose structures or arguments hold pointers, sizes or handles: Toolhelp's
+# process list, OpenProcess and OpenThread, a child's handle list,
+# RegQueryMultipleValuesW, an image view, CryptGenRandom, GlobalMemoryStatus,
+# GetNumaNodeProcessorMaskEx, SetThreadIdealProcessor and user APCs. No
+# goldens: it must exit 0 (D49).
+exe = m11_process_calls.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

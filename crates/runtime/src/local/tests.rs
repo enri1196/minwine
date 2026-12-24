@@ -1016,3 +1016,31 @@ fn read_virtual_memory_copies_whole_ranges_only() {
     assert_eq!(r.read(Ok(()), gone, r.dst, 0x1000, READ), (NtStatus::PARTIAL_COPY, 0));
     assert!(r.dst_untouched());
 }
+
+/// D1125: a 32-bit process's image views stay below its limit, and an i386
+/// image is its own machine's.
+#[test]
+fn an_image_view_of_a_32_bit_process_lies_below_its_limit() {
+    let mut t = T::new();
+    let mut map = |machine: u16, preferred_base: u64, limit32: bool| {
+        if limit32 {
+            t.vm.set_limit32(0x7FFF_0000);
+        }
+        let plan = ViewPlan { base: None, offset: 0, size: 0x2000, limit: None };
+        let pages = vec![2; 2];
+        let image = ImageViewPlan { pages, preferred_base, relocs_stripped: false, machine, different_base_ok: false };
+        let source = crate::testing::MockSource { tag: 1, held: None };
+        let (base, _, status) = map_image_view(&mut t.vm, &plan, &image, source).unwrap();
+        (base, status)
+    };
+    let (i386, amd64) = (pe::MACHINE_I386, pe::MACHINE_AMD64);
+    assert_eq!(map(amd64, 0x1_8000_0000, false), (0x1_8000_0000, NtStatus::SUCCESS));
+    assert_eq!(map(i386, 0x1000_0000, false), (0x1000_0000, NtStatus::IMAGE_MACHINE_TYPE_MISMATCH));
+    assert_eq!(map(i386, 0x2000_0000, true), (0x2000_0000, NtStatus::SUCCESS));
+    let (base, status) = map(amd64, 0x1_9000_0000, true);
+    assert!(base < 0x7FFF_0000, "{base:#x}");
+    assert_eq!(status, NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
+    let (base, status) = map(i386, 0x2000_0000, true);
+    assert!(base != 0x2000_0000 && base < 0x7FFF_0000);
+    assert_eq!(status, NtStatus::IMAGE_NOT_AT_BASE);
+}

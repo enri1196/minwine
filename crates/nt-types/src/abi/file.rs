@@ -33,7 +33,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 14, x86 = 0x10, no_padding, plain)]
+    #[layout(size = 14, x86 = 0xE, no_padding, plain)]
     /// `FILE_PIPE_WAIT_FOR_BUFFER` up to `Name`, which follows at 14
     /// (`NameLength` bytes, no NUL); the SDK's `sizeof` is 16. Packed to 2,
     /// `Name`'s alignment, so the struct ends where the name starts. Today:
@@ -51,7 +51,7 @@ crate::abi_struct! {
         /// `BOOLEAN TimeoutSpecified`.
         pub timeout_specified: u8 = 12 | 0xC,
         /// The byte before `Name`; zero.
-        pub _pad: [u8; crate::pick(1, 3)] = 13 | 0xD,
+        pub _pad: u8 = 13 | 0xD,
     }
 }
 

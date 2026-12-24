@@ -221,6 +221,8 @@ pub struct FatalContext {
     pub eflags: u64,
     /// The thread's GS base, its TEB (0 if unknown).
     pub teb: u64,
+    /// 32-bit code faulted (CS 0x23, D1107).
+    pub code32: bool,
 }
 
 /// The report of a fatal guest fault (D843).
@@ -266,7 +268,8 @@ fn report_guest_fault(g: &[u64; reg::COUNT]) {
     // report's guarded reads is recovered, not a nested fault.
     DELIVERING.with(|d| d.set(None));
     let teb = crate::thread::gs_base().unwrap_or(0);
-    report(&FatalContext { gpr: GPR.map(|r| g[r]), rip: g[reg::RIP], eflags: g[reg::EFL], teb });
+    let code32 = g[reg::CSGSFS] & 0xFFFF == u64::from(Context32::USER_CS);
+    report(&FatalContext { gpr: GPR.map(|r| g[r]), rip: g[reg::RIP], eflags: g[reg::EFL], teb, code32 });
 }
 
 pub(crate) fn copy_ready() -> bool {

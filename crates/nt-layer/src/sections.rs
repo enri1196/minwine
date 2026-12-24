@@ -866,19 +866,17 @@ pub struct ViewGrant {
     pub different_base_ok: bool,
 }
 
-/// The success status of an image view of an image for `machine`, placed
-/// at `base`, whose preferred base is `preferred` (D445, D981): another
+/// The success status of an image view of an image for `machine` in a
+/// process of machine `own` (i386 for a WoW64 one, D1125), placed at `base`, whose preferred base is `preferred` (D445, D981): another
 /// machine's image is `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`; away from the
 /// preferred base, `STATUS_IMAGE_AT_DIFFERENT_BASE` when the view was asked
 /// with `MEM_DIFFERENT_IMAGE_BASE_OK` (native runs 50464881772 and
 /// 50465955894: 0x40000036 with a requested base 4 GiB below ntdll) and
 /// `STATUS_IMAGE_NOT_AT_BASE` without it; at it, `STATUS_SUCCESS` (`nobase`
-/// in both runs, with the flag). An AMD64 image is checked first; the
+/// in both runs, with the flag). The machine is checked first; the
 /// mismatch's precedence over the flag is inferred, not observed.
-pub fn image_view_status(machine: u16, base: u64, preferred: u64, different_base_ok: bool) -> NtStatus {
-    /// `IMAGE_FILE_MACHINE_AMD64`: the process's own machine.
-    const MACHINE_AMD64: u16 = 0x8664;
-    if machine != MACHINE_AMD64 {
+pub fn image_view_status(machine: u16, own: u16, base: u64, preferred: u64, different_base_ok: bool) -> NtStatus {
+    if machine != own {
         NtStatus::IMAGE_MACHINE_TYPE_MISMATCH
     } else if base == preferred {
         NtStatus::SUCCESS

@@ -234,6 +234,7 @@ mod x86 {
     unsafe extern "C" {
         fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
         fn minwine_load_context32(context: u32) -> !;
+        fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
@@ -254,6 +255,18 @@ mod x86 {
         // guest code the registration chain names, called under the
         // guest-pointer contract, as Windows calls it.
         unsafe { minwine_call_handler32(record, frame, context, dc, handler, guard) }
+    }
+
+    /// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`
+    /// in the APC dispatch frame (except32.rs, D1125). The record's words hold
+    /// 32-bit values; a status block's address has the mark the host knows it
+    /// by above them (`nt_abi::iosb32`).
+    pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
+        // SAFETY: the assembly calls `routine` with the three arguments,
+        // takes ESP back from EBP and restores `fs:[0]` and the registers
+        // cdecl keeps. The routine is guest code the guest queued, called
+        // under the guest-pointer contract.
+        unsafe { minwine_call_user_apc32(routine as u32, argument1 as u32, argument2 as u32, argument3 as u32) }
     }
 
     /// Load the integer and control registers of the x86 `CONTEXT` at

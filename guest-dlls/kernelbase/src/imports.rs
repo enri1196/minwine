@@ -216,7 +216,7 @@ guest_common::imports! {
     fn RtlRaiseException(record: Ptr) -> ();
     fn RtlSetUnhandledExceptionFilter(filter: Ptr) -> ();
     // minwine's private export (D854): the MINWINE_EXIT_STACK report.
-    fn minwine_report_unhandled(pointers: u64) -> ();
+    fn minwine_report_unhandled(pointers: Ptr) -> ();
     fn NtGetContextThread(thread: SPtr, context: Ptr) -> u32;
     fn NtSetContextThread(thread: SPtr, context: Ptr) -> u32;
     fn RtlCopyContext(dst: Ptr, flags: u32, src: Ptr) -> u32;

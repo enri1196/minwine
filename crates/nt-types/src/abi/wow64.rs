@@ -189,6 +189,32 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `KEY_VALUE_ENTRY` in 32-bit code: widened by nt-abi `wow64` to
+    /// [`super::KeyValueEntry`], whose outputs it brings back (D1125).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyValueEntry32 {
+        pub value_name: u32 = 0,
+        pub data_length: u32 = 4,
+        pub data_offset: u32 = 8,
+        pub type_: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// What an x86 function that sets EBP up keeps at it: its caller's EBP and
+    /// its return address (D1125).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EbpFrame32 {
+        pub ebp: u32 = 0,
+        pub return_address: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
     /// `SID_AND_ATTRIBUTES` in 32-bit code: narrowed by nt-abi `wow64` from
     /// [`super::SidAndAttributes`] for the token classes (D1114).

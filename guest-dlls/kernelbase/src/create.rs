@@ -7,7 +7,8 @@
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_ptr, read_u16, write_ptr, write_u32, write_u64};
 use nt_types::abi::{
-    KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW, SystemBasicInformation,
+    ClientId, KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW,
+    SystemBasicInformation,
 };
 use nt_types::create_process::{self as cp, CreateProcessRequest};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
@@ -298,10 +299,22 @@ fn create(
     if elevated {
         fl |= cp::FLAG_ELEVATED;
     }
+    // The request's list has 8-byte handles whatever the caller's have; the
+    // runtime refuses one that is too long (D278).
+    let mut wide_list = None;
     if let Some((handles, count)) = handles {
         fl |= cp::FLAG_HANDLE_LIST;
         req.handle_list = handles;
         req.handle_count = count;
+        if HANDLE != 8 && handles != 0 && count <= cp::MAX_HANDLES {
+            let Some(block) = HeapBlock::new(8 * u64::from(count).max(1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
+            for i in 0..count as usize {
+                let h = GuestPtr::<SPtr>::new(handles).add(i).read();
+                GuestPtr::<u64>::new(block.addr()).add(i).write(nt_types::wide_s(h));
+            }
+            req.handle_list = block.addr();
+            wide_list = Some(block);
+        }
     }
     if let Some(hpc) = pseudoconsole {
         fl |= cp::FLAG_PSEUDOCONSOLE;
@@ -350,6 +363,7 @@ fn create(
     // its address only.
     let r = GuestPtr::<CreateProcessRequest>::new(addr_of(&mut req));
     let status = ptr::gate_call(&RawCall::new(Sysno::MinwineCreateProcess, &[r.addr()]));
+    drop(wide_list);
     if !status.is_success() {
         return Err(imports::RtlNtStatusToDosError(status.to_raw()));
     }
@@ -671,7 +685,7 @@ pub extern "system" fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64 {
     if inherit != 0 {
         oa.attributes = nt_types::file::OBJ_INHERIT;
     }
-    let mut cid = [pid as u64, 0];
+    let mut cid = ClientId { unique_process: pid as _, unique_thread: 0 };
     let mut h = 0u64;
     let s = imports::NtOpenProcess(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut cid));
     if NtStatus(s).is_success() {

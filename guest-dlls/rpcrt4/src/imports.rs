@@ -3,7 +3,7 @@
 //! their `exports.def`.
 
 guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
-    fn ProcessPrng(data: u64, len: u64) -> u32;
+    fn ProcessPrng(data: Ptr, len: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;

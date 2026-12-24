@@ -16,13 +16,13 @@ use nt_types::abi::{
     CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
     JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, NumaNodeRelationship,
     ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship, SectionBasicInformation,
-    SectionBasicInformation32, SidAndAttributes, SidAndAttributes32, SystemBasicInformation,
-    SystemLogicalProcessorInformation, ThreadBasicInformation, UnicodeString, UnicodeString32, Wow64Convert,
-    Wow64Struct,
+    SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32, SystemBasicInformation,
+    SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation, ThreadBasicInformation,
+    UnicodeString, UnicodeString32, Wow64Convert, Wow64Struct,
 };
 use nt_types::{Handle, NtStatus};
 
-use super::{A, Ctx, Fixup, Thunk, handle64};
+use super::{A, Ctx, Fixup, Thunk, handle64, redirect_system32};
 
 /// The shape of an output, x64 and x86.
 #[derive(Clone, Copy, Debug)]
@@ -348,6 +348,50 @@ fn narrow_records(b: &[u8]) -> Vec<u8> {
     x86
 }
 
+/// The `SYSTEM_PROCESS_INFORMATION` records in the `len` bytes at `guest`,
+/// x64 to x86 in place: each entry's threads and its name follow it, and
+/// the entries are padded to 8 bytes in both.
+pub(super) fn narrow_processes(mem: &dyn GuestMemory, guest: u64, len: u32, ret: u64) -> Result<(), NtStatus> {
+    let av = |_| NtStatus::ACCESS_VIOLATION;
+    let used = if ret == 0 { len } else { mem.read_u32(ret).map_err(av)?.min(len) };
+    let b = mem.read_vec(guest, used as usize).map_err(av)?;
+    let (mut x86, mut at) = (Vec::new(), 0usize);
+    while let Some(e) = b.get(at..).and_then(SystemProcessInformation::read_from) {
+        let start = x86.len();
+        let threads = e.number_of_threads as usize;
+        let name_at = at + SystemProcessInformation::SIZE + threads * SystemThreadInformation::SIZE;
+        let name_to = start + SystemProcessInformation::X86_SIZE + threads * SystemThreadInformation::X86_SIZE;
+        let name = b.get(name_at..name_at + usize::from(e.image_name.length)).unwrap_or_default();
+        let end = (name_to + name.len() + 2).next_multiple_of(8);
+        x86.resize(end, 0);
+        let mut head = e;
+        head.next_entry_offset = if e.next_entry_offset == 0 { 0 } else { (end - start) as u32 };
+        SystemProcessInformation::convert(false, &guest_mem::to_bytes(&head), &mut x86[start..], &mut |p| p);
+        let image_name = UnicodeString32 {
+            length: e.image_name.length,
+            maximum_length: e.image_name.maximum_length,
+            buffer: if e.image_name.buffer.addr() == 0 { 0 } else { (guest + name_to as u64) as u32 },
+        };
+        image_name.write_to(&mut x86[start + SystemProcessInformation::x86_offset("image_name")..]);
+        for i in 0..threads {
+            let from = at + SystemProcessInformation::SIZE + i * SystemThreadInformation::SIZE;
+            let to = start + SystemProcessInformation::X86_SIZE + i * SystemThreadInformation::X86_SIZE;
+            let Some(from) = b.get(from..from + SystemThreadInformation::SIZE) else { break };
+            SystemThreadInformation::convert(false, from, &mut x86[to..], &mut |p| p);
+        }
+        x86[name_to..name_to + name.len()].copy_from_slice(name);
+        if e.next_entry_offset == 0 {
+            break;
+        }
+        at += e.next_entry_offset as usize;
+    }
+    mem.write(guest, &x86).map_err(av)?;
+    if ret != 0 {
+        mem.write_u32(ret, x86.len() as u32).map_err(av)?;
+    }
+    Ok(())
+}
+
 /// Route an output of `shape` through the thunk area: arguments `buf`,
 /// `len` and `ret` are the call's buffer, length and return length.
 fn out(t: &mut Thunk<'_>, shape: Shape, fix: Fix, [buf, len, ret]: [usize; 3], ret_wide: bool) -> Result<(), NtStatus> {
@@ -436,9 +480,16 @@ pub(super) fn system(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         73 => (array_of::<SystemLogicalProcessorInformation>(), Fix::None),
         // SystemRangeStartInformation.
         50 => (Shape::Ptr, Fix::None),
-        // Process, module, handle, file cache, NUMA and extended process
-        // lists.
-        m::SYSTEM_PROCESS_INFORMATION | 11 | 16 | 21 | 55 | 57 | 64 => return Err(NtStatus::NOT_IMPLEMENTED),
+        // The x64 records go to the caller's buffer, which a caller sizes by
+        // the length returned; there is no knowing beforehand how much room
+        // the x86 ones take.
+        m::SYSTEM_PROCESS_INFORMATION => {
+            let a = t.call.args;
+            t.fixups.push(Fixup::Processes { guest: a[1], len: a[2] as u32, ret: a[3] });
+            return Ok(());
+        }
+        // Module, handle, file cache, NUMA and extended process lists.
+        11 | 16 | 21 | 55 | 57 | 64 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
     };
     out(t, shape, fix, [1, 2, 3], false)
@@ -593,6 +644,8 @@ pub(super) fn section(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     match t.call.args[1] as u32 {
         // SectionBasicInformation.
         0 => out(t, Shape::SectionBasic, Fix::None, [2, 3, 4], true),
+        // SectionImageInformation.
+        1 => out(t, of::<SectionImageInformation>(), Fix::None, [2, 3, 4], true),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }
@@ -633,6 +686,18 @@ pub(super) fn set_file(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             let Ok(name) = t.mem.read_vec(p + HEAD86 as u64, len32 - HEAD86) else { return Ok(()) };
             let mut x64 = vec![0u8; FileRenameInformation::SIZE];
             FileRenameInformation::convert(true, &head, &mut x64, &mut |v| v);
+            let mut new = FileRenameInformation::read_from(&x64).expect("the struct's size");
+            // The new name is redirected as an opened one is (D1110).
+            let units = (new.file_name_length as usize).min(name.len()) / 2;
+            let text: Vec<u16> = name.as_chunks::<2>().0[..units].iter().map(|c| u16::from_le_bytes(*c)).collect();
+            let name = match redirect_system32(&text, t.ctx.fs_redirect) {
+                Some(n) if new.root_directory == 0 => {
+                    new.file_name_length = 2 * n.len() as u32;
+                    n.iter().flat_map(|c| c.to_le_bytes()).collect()
+                }
+                _ => name,
+            };
+            x64 = guest_mem::to_bytes(&new).to_vec();
             x64.extend_from_slice(&name);
             t.call.args[3] = x64.len() as u64;
             t.call.args[2] = t.put(&x64)?;

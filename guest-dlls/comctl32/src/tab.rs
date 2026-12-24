@@ -80,7 +80,7 @@ nt_types::abi_struct! {
         common: ControlCommon = 0,
         /// The tabs ([`Tab`], each with its program data after it).
         items: ItemSlots = 32,
-        /// TCM_SETITEMEXTRA (0: the default, 8).
+        /// TCM_SETITEMEXTRA (0: the default, an LPARAM's size).
         extra: u64 = 56,
         /// The selection and the focus, as i64 (-1: none).
         sel: u64 = 64,
@@ -134,8 +134,8 @@ nt_types::abi_struct! {
     // 32.
     #[layout(size = 32, no_padding)]
     /// A tab (32 bytes): an item of the tabs' items block, which is
-    /// comctl32's own. The program's data (TCM_SETITEMEXTRA's size, 8 by
-    /// default: the lParam) follows each tab in the items block, its bytes
+    /// comctl32's own. The program's data (TCM_SETITEMEXTRA's size, by
+    /// default the lParam's) follows each tab in the items block, its bytes
     /// copied raw ([`Items::tail`]).
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -171,7 +171,7 @@ fn count(b: Block) -> usize {
 
 fn extra(b: Block) -> u64 {
     match get!(b, extra) {
-        0 => 8,
+        0 => size_of::<usize>() as u64,
         n => n,
     }
 }
@@ -447,8 +447,8 @@ fn draw_owner(h: u64, b: Block, hdc: u64, i: usize, r: Rect, selected: bool, foc
         hwnd_item: nt_types::narrow(h),
         hdc: nt_types::narrow(hdc),
         rc_item: abi::Rect { left: r.l, top: r.t, right: r.r, bottom: r.b },
-        // The data's first 8 bytes, as before.
-        item_data: nt_types::narrow(items(b).tail(i).cast::<u64>().read()),
+        // The data's first pointer-sized value.
+        item_data: items(b).tail(i).cast::<nt_types::Ptr>().read(),
         ..DrawItemStruct::default()
     };
     let parent = common(b.addr(), cc::parent);

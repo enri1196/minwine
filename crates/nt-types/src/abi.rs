@@ -357,13 +357,12 @@ pub use process::{
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
-pub(crate) use process::{
-    IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, UserApcRecord,
-};
+pub(crate) use process::{IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation};
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use process::{
-    Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock,
+    Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
+    TebBlock, UserApcRecord,
 };
 #[cfg(target_pointer_width = "64")]
 pub use rawinput::{
@@ -517,8 +516,9 @@ pub use xaudio2::{
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 pub use wow64::{
-    ClientId32, Context32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea, IoStatusBlock32,
-    ObjectAttributes32, SectionBasicInformation32, SidAndAttributes32, UnicodeString32,
+    ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,
+    IoStatusBlock32, KeyValueEntry32, ObjectAttributes32, SectionBasicInformation32, SidAndAttributes32,
+    UnicodeString32,
 };
 #[cfg(target_pointer_width = "32")]
 pub(crate) use xaudio2::{

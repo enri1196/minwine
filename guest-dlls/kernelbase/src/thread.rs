@@ -342,7 +342,7 @@ pub extern "system" fn OpenThread(access: u32, inherit_handle: u32, tid: u32) ->
     let mut empty = UnicodeString::default();
     let mut oa = ObjectAttributes::new(addr_of(&mut empty), if inherit_handle != 0 { OBJ_INHERIT } else { 0 });
     oa.object_name = 0;
-    let mut cid = [0u64, tid as u64];
+    let mut cid = ClientId { unique_process: 0, unique_thread: tid as _ };
     let mut h = 0u64;
     let s = imports::NtOpenThread(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut cid));
     if s != 0 {
@@ -474,7 +474,14 @@ pub extern "system" fn SetThreadAffinityMask(h: SPtr, mask: Ptr) -> u64 {
 /// ideal processor, or -1.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadIdealProcessor(h: SPtr, n: u32) -> u32 {
-    let h = nt_types::wide_s(h);
+    // MAXIMUM_PROCESSORS, which asks for the current value: the bits of a
+    // ULONG_PTR, so 32 from 32-bit code, and always 64 to the NT call.
+    set_ideal(nt_types::wide_s(h), if n == usize::BITS { MAXIMUM_PROCESSORS } else { n })
+}
+
+const MAXIMUM_PROCESSORS: u32 = 64;
+
+fn set_ideal(h: u64, n: u32) -> u32 {
     let s = set_u32(h, th::IDEAL_PROCESSOR, n);
     if s & 0xC000_0000 == 0xC000_0000 {
         base::nt_error(s);
@@ -593,7 +600,7 @@ pub extern "system" fn GetThreadIdealProcessorEx(h: SPtr, ideal: Ptr) -> u32 {
     let h = nt_types::wide_s(h);
     let ideal = nt_types::wide(ideal);
     // MAXIMUM_PROCESSORS asks for the current value without changing it.
-    let cur = SetThreadIdealProcessor(nt_types::narrow(h), 64);
+    let cur = set_ideal(h, MAXIMUM_PROCESSORS);
     if cur == u32::MAX {
         return FALSE;
     }

@@ -11,13 +11,13 @@
 #[cfg(not(target_arch = "x86"))]
 use guest_common::field;
 use guest_common::ptr::{addr_of, gate_call};
+use nt_types::abi::UserApcRecord;
 #[cfg(not(target_arch = "x86"))]
-use nt_types::abi::{ExceptionRecord, UserApcRecord, disposition as disp};
+use nt_types::abi::{ExceptionRecord, disposition as disp};
 use nt_types::{NtStatus, Ptr, RawCall, SPtr, Sysno};
 
 #[cfg(not(target_arch = "x86"))]
 use crate::ptr::GuestPtr;
-#[cfg(not(target_arch = "x86"))]
 use crate::ptr::call_user_apc;
 use crate::ptr::read_u32;
 
@@ -69,35 +69,22 @@ minwine_call_user_apc:
 /// the wait, as on Windows. Each routine runs in `minwine_call_user_apc`'s
 /// frame, whose unwind handler delivers the APCs still queued during that
 /// unwind, before the handler around the wait runs (D251).
-#[cfg(not(target_arch = "x86"))]
 fn deliver_user_apcs() {
     call(Sysno::MinwineUserApcFrame, &[APC_FRAME_ENTER]);
     run_user_apcs();
     call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
 }
 
-/// [`deliver_user_apcs`] in the i686 build, where user APC delivery is not
-/// ported yet (D1109): a diagnostic line, never a silent success. The APCs
-/// stay queued.
-#[cfg(target_arch = "x86")]
-fn deliver_user_apcs() {
-    minwine_log(b"ntdll: user APCs are not delivered to 32-bit code yet (D1109)");
-}
-
 /// `MinwineUserApcFrame(Action)` (D252): the number of APC dispatch frames on
 /// this thread's stack. `ENTER` when a frame starts, `LEAVE` when it ends (in
 /// its unwind handler, if an unwind ends it), and `QUERY`, which returns
 /// `STATUS_SUCCESS` while a frame is on the stack.
-#[cfg(not(target_arch = "x86"))]
 const APC_FRAME_LEAVE: u64 = 0;
-#[cfg(not(target_arch = "x86"))]
 const APC_FRAME_ENTER: u64 = 1;
-#[cfg(not(target_arch = "x86"))]
 const APC_FRAME_QUERY: u64 = 2;
 
 /// Take each queued user APC, oldest first, and call it in its own dispatch
 /// frame, until none is left (D249, D251, D252).
-#[cfg(not(target_arch = "x86"))]
 pub(crate) fn run_user_apcs() {
     let mut apc = UserApcRecord::default();
     while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
@@ -109,7 +96,6 @@ pub(crate) fn run_user_apcs() {
 /// Is an APC dispatch frame on this thread's stack (D252)? True when an
 /// exception an APC did not handle is passing the search phase: the frame has
 /// not been unwound, so its queued APCs have not run.
-#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the exception dispatcher, which is Windows-only
 pub(crate) fn user_apc_frame_active() -> bool {
     call(Sysno::MinwineUserApcFrame, &[APC_FRAME_QUERY]) == NtStatus::SUCCESS.to_raw()
@@ -128,10 +114,17 @@ pub(crate) fn user_apc_frame_active() -> bool {
 extern "system" fn user_apc_unwind_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
     let flags = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read();
     if flags & ExceptionRecord::UNWIND != 0 {
-        run_user_apcs();
-        call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
+        leave_user_apc_frame();
     }
     disp::CONTINUE_SEARCH
+}
+
+/// An unwind passes the APC dispatch frame: the APCs still queued run, then
+/// the frame is left.
+#[cfg_attr(not(windows), allow(dead_code))] // called from the frame's handlers, which are Windows-only
+pub(crate) fn leave_user_apc_frame() {
+    run_user_apcs();
+    call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
 }
 
 /// An alertable wait or delay that returned `STATUS_USER_APC` calls the

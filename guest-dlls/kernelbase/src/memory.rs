@@ -849,13 +849,21 @@ pub extern "system" fn GlobalMemoryStatus(m: Ptr) {
     let m = nt_types::wide(m);
     let Some((phys, virt)) = memory() else { return };
     let m = GuestPtr::<MemoryStatus>::new(m);
+    // 32-bit code has 32-bit fields (Learn): a 2 GB process is told of no
+    // more than 2 GB, and one with a larger space -1 for what does not fit.
+    let most = match usize::BITS {
+        32 if virt < 1 << 31 => 0x7FFF_FFFF,
+        32 => u64::from(u32::MAX),
+        _ => u64::MAX,
+    };
+    let physical = nt_types::narrow(phys.min(most));
     // It sets `dwLength` itself.
     field!(m, MemoryStatus.length).write(size_of::<MemoryStatus>() as u32);
     field!(m, MemoryStatus.memory_load).write(0);
-    field!(m, MemoryStatus.total_phys).write(nt_types::narrow(phys));
-    field!(m, MemoryStatus.avail_phys).write(nt_types::narrow(phys));
-    field!(m, MemoryStatus.total_page_file).write(nt_types::narrow(phys));
-    field!(m, MemoryStatus.avail_page_file).write(nt_types::narrow(phys));
+    field!(m, MemoryStatus.total_phys).write(physical);
+    field!(m, MemoryStatus.avail_phys).write(physical);
+    field!(m, MemoryStatus.total_page_file).write(physical);
+    field!(m, MemoryStatus.avail_page_file).write(physical);
     field!(m, MemoryStatus.total_virtual).write(nt_types::narrow(virt));
     field!(m, MemoryStatus.avail_virtual).write(nt_types::narrow(virt));
 }

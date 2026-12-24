@@ -24,8 +24,8 @@ mod window;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::abi::{
-    ClientId, ClientId32, IoStatusBlock32, ObjectAttributes, ObjectAttributes32, Plain, SecurityDescriptor,
-    UnicodeString, UnicodeString32, Wow64Struct,
+    ClientId, ClientId32, IoStatusBlock32, KeyValueEntry, KeyValueEntry32, ObjectAttributes, ObjectAttributes32, Plain,
+    SecurityDescriptor, UnicodeString, UnicodeString32, Wow64Struct,
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -115,7 +115,7 @@ fn plan(nr: Sysno) -> Plan {
     use Sysno as S;
     Plan::Args(match nr {
         S::NtTerminateProcess => &[V, V],
-        S::NtWriteFile | S::NtReadFile => return Plan::Special,
+        S::NtWriteFile | S::NtReadFile => &[V, V, V, V, Io, V, V, V, V],
         S::NtCreateFile => &[H, V, Oa, Io, V, V, V, V, V, V, V],
         S::NtClose => &[V],
         S::NtQueryInformationFile => &[V, Io, V, V, V],
@@ -188,7 +188,11 @@ fn plan(nr: Sysno) -> Plan {
         S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],
-        S::NtSetTimer => return Plan::Special,
+        // A routine runs on 32-bit code's own thread, from ntdll (D1125).
+        S::NtSetTimer => &[V, V, V, V, V, V, V],
+        S::NtQueueApcThread => &[V, V, V, V, V],
+        S::NtQueueApcThreadEx => &[V, V, V, V, V, V],
+        S::MinwineNextUserApc | S::MinwineUserApcFrame => &[V],
         S::NtCancelTimer | S::NtCancelTimer2 => &[V, V],
         S::NtCancelIoFile => &[V, Io],
         S::NtCreateIoCompletion => &[H, V, Oa, V],
@@ -222,7 +226,7 @@ fn plan(nr: Sysno) -> Plan {
         S::NtSaveKey => &[V, V],
         S::NtSaveKeyEx | S::NtRestoreKey => &[V, V, V],
         S::NtReplaceKey => &[Oa, V, Oa],
-        S::NtCompactKeys => return Plan::Special,
+        S::NtCompactKeys | S::NtQueryMultipleValueKey => return Plan::Special,
         S::NtQueryOpenSubKeys => &[Oa, V],
         S::MinwineQueryKeySecurity | S::NtQuerySecurityObject => &[V, V, V, V, V],
         S::MinwineSetKeySecurity | S::NtSetSecurityObject => &[V, V, Sd],
@@ -254,7 +258,7 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreateThreadEx => return Plan::Special,
         // `MEM_EXTENDED_PARAMETER` is 16 bytes in both (a `DWORD64` union).
         S::NtAllocateVirtualMemoryEx => &[V, P, P, V, V, V, V],
-        // x86 CONTEXTs, APCs and timer APCs (D1113), 32-bit thread starts,
+        // x86 CONTEXTs of other threads (D1113),
         // and the classes with pointer arrays: not converted yet.
         _ => return Plan::NoneYet,
     })
@@ -294,6 +298,13 @@ pub enum Fixup {
     /// A `UNICODE_STRING` (16 bytes at `scratch`) whose buffer the handler
     /// filled: its length in the caller's at `guest`, on success.
     StringLength { scratch: u64, guest: u64 },
+    /// `NtQueryMultipleValueKey`'s `count` entries (24 bytes each at
+    /// `scratch`, 16 at `guest`): what the handler wrote after the name.
+    Values { scratch: u64, guest: u64, count: usize },
+    /// `SystemProcessInformation`'s records, which the handler wrote to the
+    /// caller's buffer of `len` bytes at `guest` in the x64 layout: narrowed
+    /// in place, where they are shorter (D1125), and the length at `ret`.
+    Processes { guest: u64, len: u32, ret: u64 },
     /// The structures of a `MinwineWindow` operation.
     Window(Window),
 }
@@ -573,6 +584,32 @@ impl Thunk<'_> {
         Ok(())
     }
 
+    /// The `count` `KEY_VALUE_ENTRY` structures at argument `i`, widened
+    /// with their names, and what the handler writes to them brought back.
+    fn value_entries(&mut self, i: usize, count: usize) -> Result<(), NtStatus> {
+        let p = self.call.args[i];
+        if count == 0 || count > crate::registry::MAX_ENTRIES || p == 0 || !p.is_multiple_of(4) {
+            return Ok(());
+        }
+        let mut list = Vec::with_capacity(count * KeyValueEntry::SIZE);
+        for n in 0..count {
+            let at = p + (n * KeyValueEntry32::SIZE) as u64;
+            let e = self.read::<KeyValueEntry32>(at).ok_or(NtStatus::ACCESS_VIOLATION)?;
+            let name = u64::from(e.value_name);
+            list.extend(guest_mem::to_bytes(&KeyValueEntry {
+                value_name: self.unicode_string(name)?.unwrap_or(name),
+                data_length: e.data_length,
+                data_offset: e.data_offset,
+                type_: e.type_,
+                ..KeyValueEntry::default()
+            }));
+        }
+        let scratch = self.put(&list)?;
+        self.fixups.push(Fixup::Values { scratch, guest: p, count });
+        self.call.args[i] = scratch;
+        Ok(())
+    }
+
     /// The array of `count` 32-bit handles at argument `i`, widened.
     fn handles(&mut self, i: usize, count: u64, max: u64) -> Result<(), NtStatus> {
         let p = self.call.args[i];
@@ -605,7 +642,9 @@ pub fn translate(nr: Sysno, call: &RawCall, ctx: &Ctx, mem: &dyn GuestMemory) ->
         Plan::Special => special(nr, &mut t)?,
         Plan::NoneYet => return Err(NtStatus::NOT_IMPLEMENTED),
     }
-    if let Some((buffer, length)) = info_buffer(nr) {
+    if let Some((buffer, length)) = info_buffer(nr)
+        && !t.fixups.iter().any(|f| matches!(f, Fixup::Processes { .. }))
+    {
         t.bounce(call.args[buffer], buffer, length)?;
     }
     // 32-bit code opens keys in the registry's 32-bit view unless it names
@@ -647,21 +686,9 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     use Sysno as S;
     let a = t.call.args;
     match nr {
-        S::NtWriteFile | S::NtReadFile => {
-            // An APC routine runs 32-bit code: no x86 APCs yet (D1113).
-            if a[2] != 0 {
-                return Err(NtStatus::NOT_IMPLEMENTED);
-            }
-            t.args(&[V, V, V, V, Io, V, V, V, V])
-        }
-        S::NtSetTimer => {
-            if a[2] != 0 {
-                return Err(NtStatus::NOT_IMPLEMENTED);
-            }
-            Ok(())
-        }
         S::NtWaitForMultipleObjects => t.handles(1, a[0] & 0xFFFF_FFFF, 64),
         S::NtCompactKeys => t.handles(1, a[0] & 0xFFFF_FFFF, 1024),
+        S::NtQueryMultipleValueKey => t.value_entries(1, a[2] as u32 as usize),
         S::NtNotifyChangeMultipleKeys => {
             // One subordinate key at most here: its OBJECT_ATTRIBUTES.
             if a[1] as u32 > 1 {
@@ -740,10 +767,25 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
         Fixup::Slot { scratch, guest, before } => {
             let v = mem.read_u64(*scratch).map_err(av)?;
             if v != *before {
+                // A value 32-bit code cannot hold would come back cut, as the
+                // loader lock's cookie did (D1125); a handle is sign-extended.
+                debug_assert!(u32::try_from(v).is_ok() || i32::try_from(v as i64).is_ok(), "{v:#x} is no 32-bit value");
                 mem.write_u32(*guest, v as u32).map_err(av)?;
             }
         }
         Fixup::Out(o) => o.finish(status, ctx, mem)?,
+        Fixup::Processes { guest, len, ret } if status.is_success() => info::narrow_processes(mem, *guest, *len, *ret)?,
+        Fixup::Processes { .. } => {}
+        Fixup::Values { scratch, guest, count } => {
+            for i in 0..*count {
+                let from = GuestPtr::<KeyValueEntry>::new(*scratch + (i * KeyValueEntry::SIZE) as u64);
+                let to = GuestPtr::<KeyValueEntry32>::new(*guest + (i * KeyValueEntry32::SIZE) as u64);
+                let e = mem.read_pod(from).map_err(av)?;
+                let mut x86 = mem.read_pod(to).map_err(av)?;
+                (x86.data_length, x86.data_offset, x86.type_) = (e.data_length, e.data_offset, e.type_);
+                mem.write_pod(to, &x86).map_err(av)?;
+            }
+        }
         Fixup::Window(w) if status.is_success() => w.finish(mem)?,
         Fixup::Window(_) => {}
         Fixup::ClientId { scratch, guest } if status.is_success() => {

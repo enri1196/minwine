@@ -12,7 +12,7 @@ use nt_types::abi::{
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 use crate::platform::{Callback, Request};
-use crate::{out_ptr, read_ansi_string, read_unicode_string};
+use crate::{io_status_ptr, out_ptr, read_ansi_string, read_unicode_string};
 
 /// The action of `MinwineUserApcFrame` (D252): 0 leaves, 1 enters an APC
 /// dispatch frame of the calling thread; 2 asks whether one is on its stack.
@@ -1175,7 +1175,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 base,
                 size_ptr,
                 size,
-                io_status: out_ptr(a[3], 8)?,
+                io_status: io_status_ptr(a[3])?,
             })
         }
         // D730: nothing is read here; the order of the checks is the

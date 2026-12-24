@@ -696,7 +696,8 @@ pub struct ImageViewPlan {
 /// `STATUS_IMAGE_AT_DIFFERENT_BASE` when it was asked with
 /// `MEM_DIFFERENT_IMAGE_BASE_OK` (D981), and an image of another machine
 /// with `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`
-/// (`nt_layer::sections::image_view_status`).
+/// (`nt_layer::sections::image_view_status`). A 32-bit process's views lie
+/// below its limit (D1125).
 /// Returns the base, the view's id and the success status.
 pub fn map_image_view<H: Host>(
     vm: &mut Vm<H>,
@@ -711,7 +712,9 @@ pub fn map_image_view<H: Host>(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| (protect_status(e), None))?;
     let preferred = image.preferred_base;
-    let in_limit = |b: u64| plan.limit.is_none_or(|l| b.checked_add(plan.size - 1).is_some_and(|e| e <= l));
+    // In 32-bit code an x64 image's base is usually past the address space.
+    let end = vm.limit32().unwrap_or(u64::MAX);
+    let in_limit = |b: u64| b.checked_add(plan.size - 1).is_some_and(|e| e < end && plan.limit.is_none_or(|l| e <= l));
     let try_preferred = plan.base.is_none() && in_limit(preferred);
     // A stripped image goes nowhere but its base (choice, D445).
     if image.relocs_stripped && (plan.base.is_some_and(|b| b != preferred) || plan.base.is_none() && !try_preferred) {
@@ -736,7 +739,9 @@ pub fn map_image_view<H: Host>(
         let removed = vm.unmap_view(base, Some(id)).ok();
         return Err((NtStatus::NO_MEMORY, removed));
     }
-    let status = nt_layer::sections::image_view_status(image.machine, base, preferred, image.different_base_ok);
+    // An i386 image is a 32-bit process's own kind, an x64 one is not.
+    let own = if vm.limit32().is_some() { pe::MACHINE_I386 } else { pe::MACHINE_AMD64 };
+    let status = nt_layer::sections::image_view_status(image.machine, own, base, preferred, image.different_base_ok);
     Ok((base, id, status))
 }
 

@@ -67,6 +67,10 @@ const _: () = {
 // Windows' `ExecuteHandler` does; ESP comes back from EBP, so a cdecl or a
 // stdcall handler both return here.
 //
+// `minwine_call_user_apc32(routine, argument1, argument2, argument3)`
+// (cdecl): the APC dispatch frame (D249, D251, D1125), a registration whose
+// handler is [`user_apc_handler`] around the call; ESP comes back from EBP.
+//
 // Each stdcall export has two labels: the undecorated name its export
 // directive names, and the decorated one Rust's declarations call.
 //
@@ -175,6 +179,31 @@ _minwine_call_handler32:
     push dword ptr [ebp + 8]
     call dword ptr [ebp + 24]
     mov ecx, [ebp - 24]
+    mov fs:[0], ecx
+    lea esp, [ebp - 12]
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+    .globl _minwine_call_user_apc32
+    .p2align 4
+_minwine_call_user_apc32:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push esi
+    push edi
+    mov edx, offset {apc}
+    push edx
+    push dword ptr fs:[0]
+    mov fs:[0], esp
+    push dword ptr [ebp + 20]
+    push dword ptr [ebp + 16]
+    push dword ptr [ebp + 12]
+    call dword ptr [ebp + 8]
+    mov ecx, [ebp - 20]
     mov fs:[0], ecx
     lea esp, [ebp - 12]
     pop edi
@@ -363,6 +392,7 @@ _RtlGetCallersAddress@8:
     raise = sym raise_exception,
     unwind = sym unwind,
     handler = sym thread_start_handler,
+    apc = sym user_apc_handler,
     walk = sym walk_frames,
     callers = sym callers_address,
     exit_thread = sym crate::thread::RtlExitUserThread,
@@ -733,6 +763,16 @@ extern "system" fn unwind(target: u32, _target_ip: u32, record: u32, retval: u32
     ptr::load_context32(context)
 }
 
+/// The handler of the registration around a user APC (stubs.rs
+/// `user_apc_unwind_handler`'s x86 form, D251): the search passes it by, and
+/// an unwind that leaves the APC runs those still queued, then goes on.
+extern "C" fn user_apc_handler(record: u32, _frame: u32, _context: u32, _dc: u32) -> u32 {
+    if flags(record.into()) & ExceptionRecord::UNWIND != 0 {
+        stubs::leave_user_apc_frame();
+    }
+    disp::CONTINUE_SEARCH
+}
+
 // ------------------------------------------------------------ thread start
 
 /// The handler of `RtlUserThreadStart`'s registration (D79): the unhandled
@@ -749,6 +789,11 @@ extern "C" fn thread_start_handler(record: u32, _frame: u32, context: u32, _dc: 
         if ptr::call1(filter, addr_of(&mut pointers)) as i32 == disp::FILTER_CONTINUE_EXECUTION {
             return disp::CONTINUE_EXECUTION;
         }
+    }
+    // As on x64 (D252): the APCs queued for a dispatch frame still on the
+    // stack run before the process ends.
+    if stubs::user_apc_frame_active() {
+        stubs::run_user_apcs();
     }
     second_chance(record, context)
 }

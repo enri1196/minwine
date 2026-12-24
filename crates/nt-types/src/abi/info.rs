@@ -173,7 +173,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x30, no_padding, plain)]
     /// `SECTION_IMAGE_INFORMATION`: the one definition of the layout (part
     /// 2's §G unit 23 and §H unit 8). It replaces
     /// `section::image_information`'s offsets (`TRANSFER_ADDRESS` 0x00,
@@ -189,27 +189,27 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SectionImageInformation {
-        pub transfer_address: u64 = 0x00,
-        pub zero_bits: u32 = 0x08,
+        pub transfer_address: crate::Ptr = 0x00 | 0x0,
+        pub zero_bits: u32 = 0x08 | 0x4,
         /// The hole before `MaximumStackSize`; zero.
-        pub _pad: u32 = 0x0C,
-        pub maximum_stack_size: u64 = 0x10,
-        pub committed_stack_size: u64 = 0x18,
-        pub sub_system_type: u32 = 0x20,
-        pub sub_system_minor_version: u16 = 0x24,
-        pub sub_system_major_version: u16 = 0x26,
-        pub major_operating_system_version: u16 = 0x28,
-        pub minor_operating_system_version: u16 = 0x2A,
-        pub image_characteristics: u16 = 0x2C,
-        pub dll_characteristics: u16 = 0x2E,
-        pub machine: u16 = 0x30,
+        pub _pad: [u8; crate::pick(4, 0)] = 0x0C | 0x8,
+        pub maximum_stack_size: crate::Ptr = 0x10 | 0x8,
+        pub committed_stack_size: crate::Ptr = 0x18 | 0xc,
+        pub sub_system_type: u32 = 0x20 | 0x10,
+        pub sub_system_minor_version: u16 = 0x24 | 0x14,
+        pub sub_system_major_version: u16 = 0x26 | 0x16,
+        pub major_operating_system_version: u16 = 0x28 | 0x18,
+        pub minor_operating_system_version: u16 = 0x2A | 0x1a,
+        pub image_characteristics: u16 = 0x2C | 0x1c,
+        pub dll_characteristics: u16 = 0x2E | 0x1e,
+        pub machine: u16 = 0x30 | 0x20,
         /// `BOOLEAN ImageContainsCode`.
-        pub image_contains_code: u8 = 0x32,
+        pub image_contains_code: u8 = 0x32 | 0x22,
         /// `ImageFlags` (`section::image_flags`).
-        pub image_flags: u8 = 0x33,
-        pub loader_flags: u32 = 0x34,
-        pub image_file_size: u32 = 0x38,
-        pub check_sum: u32 = 0x3C,
+        pub image_flags: u8 = 0x33 | 0x23,
+        pub loader_flags: u32 = 0x34 | 0x24,
+        pub image_file_size: u32 = 0x38 | 0x28,
+        pub check_sum: u32 = 0x3C | 0x2c,
     }
 }
 

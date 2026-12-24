@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1125
 - **Superseded by:** —
 
 **Decision.** Three rules that running real 32-bit installers needs, and the calls slice 2 left unconverted:

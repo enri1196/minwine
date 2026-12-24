@@ -2156,7 +2156,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   32-bit view by default (seed level 18's `Wow6432Node` `CurrentVersion`
   keys), the WoW64 environment and system information. Case
   `m11_wow64_kernel32` checks them against native runs 49922160311 and
-  49924811442. Not yet: APCs, x86 `CONTEXT` calls, and
+  49924811442. Not yet: another thread's x86 `CONTEXT`, and
   `IsWow64Process` on another process, which fail visibly or answer FALSE
   (D1114).
 - 32-bit programs, WoW64 slice 4 (M11, D1115, D1116): the DLLs installers
@@ -2208,6 +2208,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   has the list view, header, tree view and progress bar; label editing,
   groups and tiles are missing. Cases `m11_dialog_look`, `m11_list_tree` and
   their `m11_wow64_` twins.
+- 32-bit programs, what the project's own tests found built for x86 (M11,
+  D1125): user APCs (`QueueUserAPC`, I/O completion routines, timers),
+  Toolhelp's process list, a child's handle list, image views,
+  `CryptGenRandom`, `CopyFile2`'s callbacks and the crash report's call
+  stack. `check-guest-binaries` compares what the 32-bit DLLs pass each other
+  with what they take. Cases `m11_process_calls`, and `m11_wow64_process_calls`,
+  `_pipes`, `_copyfile`, `_iocp`, `_dirnotify`, `_timer` and `_dpapi`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

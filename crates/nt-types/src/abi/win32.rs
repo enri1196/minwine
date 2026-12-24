@@ -399,7 +399,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, x86 = 0x38, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x30, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.ChunkStarted` (offsets in `Info`; add 8
     /// for the message's: 32 chunk number, 40 chunk size, 48 stream size,
     /// 56 total size in `copy.rs` today).
@@ -408,17 +408,17 @@ crate::abi_struct! {
     pub struct Copyfile2ChunkStarted {
         pub stream_number: u32 = 0 | 0x0,
         pub reserved: u32 = 4 | 0x4,
-        pub source_file: u64 = 8 | 0x8,
-        pub destination_file: u64 = 16 | 0x10,
-        pub chunk_number: u64 = 24 | 0x18,
-        pub chunk_size: u64 = 32 | 0x20,
-        pub stream_size: u64 = 40 | 0x28,
-        pub total_file_size: u64 = 48 | 0x30,
+        pub source_file: crate::SPtr = 8 | 0x8,
+        pub destination_file: crate::SPtr = 16 | 0xC,
+        pub chunk_number: u64 = 24 | 0x10,
+        pub chunk_size: u64 = 32 | 0x18,
+        pub stream_size: u64 = 40 | 0x20,
+        pub total_file_size: u64 = 48 | 0x28,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 72, x86 = 0x48, no_padding, plain)]
+    #[layout(size = 72, x86 = 0x40, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.ChunkFinished` (offsets in `Info`; add 8
     /// for the message's: 32 to 72 in `copy.rs` today).
     #[repr(C)]
@@ -426,19 +426,19 @@ crate::abi_struct! {
     pub struct Copyfile2ChunkFinished {
         pub stream_number: u32 = 0 | 0x0,
         pub flags: u32 = 4 | 0x4,
-        pub source_file: u64 = 8 | 0x8,
-        pub destination_file: u64 = 16 | 0x10,
-        pub chunk_number: u64 = 24 | 0x18,
-        pub chunk_size: u64 = 32 | 0x20,
-        pub stream_size: u64 = 40 | 0x28,
-        pub stream_bytes_transferred: u64 = 48 | 0x30,
-        pub total_file_size: u64 = 56 | 0x38,
-        pub total_bytes_transferred: u64 = 64 | 0x40,
+        pub source_file: crate::SPtr = 8 | 0x8,
+        pub destination_file: crate::SPtr = 16 | 0xC,
+        pub chunk_number: u64 = 24 | 0x10,
+        pub chunk_size: u64 = 32 | 0x18,
+        pub stream_size: u64 = 40 | 0x20,
+        pub stream_bytes_transferred: u64 = 48 | 0x28,
+        pub total_file_size: u64 = 56 | 0x30,
+        pub total_bytes_transferred: u64 = 64 | 0x38,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, x86 = 0x28, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x20, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.StreamStarted` (offsets in `Info`; add 8
     /// for the message's: 32 stream size, 40 total size in `copy.rs`
     /// today).
@@ -447,15 +447,15 @@ crate::abi_struct! {
     pub struct Copyfile2StreamStarted {
         pub stream_number: u32 = 0 | 0x0,
         pub reserved: u32 = 4 | 0x4,
-        pub source_file: u64 = 8 | 0x8,
-        pub destination_file: u64 = 16 | 0x10,
-        pub stream_size: u64 = 24 | 0x18,
-        pub total_file_size: u64 = 32 | 0x20,
+        pub source_file: crate::SPtr = 8 | 0x8,
+        pub destination_file: crate::SPtr = 16 | 0xC,
+        pub stream_size: u64 = 24 | 0x10,
+        pub total_file_size: u64 = 32 | 0x18,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, x86 = 0x38, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x30, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.StreamFinished` (offsets in `Info`; add
     /// 8 for the message's: 32 to 56 in `copy.rs` today).
     #[repr(C)]
@@ -463,12 +463,12 @@ crate::abi_struct! {
     pub struct Copyfile2StreamFinished {
         pub stream_number: u32 = 0 | 0x0,
         pub reserved: u32 = 4 | 0x4,
-        pub source_file: u64 = 8 | 0x8,
-        pub destination_file: u64 = 16 | 0x10,
-        pub stream_size: u64 = 24 | 0x18,
-        pub stream_bytes_transferred: u64 = 32 | 0x20,
-        pub total_file_size: u64 = 40 | 0x28,
-        pub total_bytes_transferred: u64 = 48 | 0x30,
+        pub source_file: crate::SPtr = 8 | 0x8,
+        pub destination_file: crate::SPtr = 16 | 0xC,
+        pub stream_size: u64 = 24 | 0x10,
+        pub stream_bytes_transferred: u64 = 32 | 0x18,
+        pub total_file_size: u64 = 40 | 0x20,
+        pub total_bytes_transferred: u64 = 48 | 0x28,
     }
 }
 
@@ -1034,7 +1034,7 @@ const _: () = {
     use core::mem::size_of;
 
     // `COPYFILE2_MESSAGE.Info`: every arm fits, `ChunkFinished` exactly.
-    assert!(size_of::<Copyfile2ChunkFinished>() == size_of::<[u64; 9]>());
+    assert!(size_of::<Copyfile2ChunkFinished>() == size_of::<[u64; crate::pick(9, 8)]>());
     assert!(size_of::<Copyfile2ChunkStarted>() <= size_of::<[u64; 9]>());
     assert!(size_of::<Copyfile2StreamStarted>() <= size_of::<[u64; 9]>());
     assert!(size_of::<Copyfile2StreamFinished>() <= size_of::<[u64; 9]>());

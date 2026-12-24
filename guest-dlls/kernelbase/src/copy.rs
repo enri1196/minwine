@@ -14,7 +14,7 @@ use nt_types::abi::{
     DuplicateExtentsData,
 };
 use nt_types::file::{access as acc, attribute, fsctl, info_class as ic};
-use nt_types::{NtStatus, Ptr};
+use nt_types::{NtStatus, Ptr, SPtr};
 
 use crate::base::{self, IoStatusBlock, err};
 use crate::file;
@@ -130,7 +130,7 @@ impl Copy {
     /// One `CopyFile2` message of `kind`, whose `Info` arm `info` makes
     /// from the stream number (1) and the two handles. The message is
     /// zeroed whole first, so every byte the arm leaves out is zero.
-    fn message<I: Pod>(&mut self, kind: u32, info: impl FnOnce(u32, u64, u64) -> I) -> Next {
+    fn message<I: Pod>(&mut self, kind: u32, info: impl FnOnce(u32, SPtr, SPtr) -> I) -> Next {
         const { assert!(size_of::<I>() <= size_of::<[u64; 9]>()) };
         let Reporter::Two { routine, context } = self.rep else { return Next::Go };
         if routine == 0 {
@@ -140,7 +140,11 @@ impl Copy {
             return Next::Go;
         };
         m.write(Copyfile2Message { message_type: kind, ..Default::default() });
-        field!(m, Copyfile2Message.info).cast::<I>().write(info(1, self.src, self.dst));
+        field!(m, Copyfile2Message.info).cast::<I>().write(info(
+            1,
+            nt_types::narrow(self.src),
+            nt_types::narrow(self.dst),
+        ));
         match ptr::call2(routine, m.addr(), context) as u32 {
             // COPYFILE2_PROGRESS_CANCEL and _STOP (r1: both delete).
             1 | 2 => Next::Cancel,

@@ -1039,7 +1039,10 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 ///   `exports32.def`, if it has one (D1118);
 /// - gives each export of its own the stdcall decoration (`_Name@N`) that
 ///   llvm-mingw's i686 import library has for it, so a 32-bit caller
-///   built against the SDK pops the same argument bytes the export does.
+///   built against the SDK pops the same argument bytes the export does;
+/// - imports each function of another guest DLL with the argument bytes
+///   that DLL's export pops (D1125): an `imports!` line with a `u64` where
+///   the export takes a pointer would shift the arguments and the stack.
 ///
 /// It prints how many `.def` names each DLL still lacks.
 ///
@@ -1050,6 +1053,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let libs = crate::guest::toolchain_bin(&cc)?.join("../i686-w64-mingw32/lib");
     let mut errs = Vec::new();
+    let mut stack = StackBytes::default();
     for lib in crate::guest::WOW64_DLLS {
         let dll = wow64_name(root, lib);
         let Some(def) = defs_by_dll.get(&dll) else {
@@ -1144,6 +1148,18 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             errs.push(format!("syswow64: {dll} has no COFF symbol table to check its stdcall decorations"));
             continue;
         }
+        for imp in &pe.imports {
+            // The thunk (`jmp [__imp__Name@N]`) has the import's decoration.
+            if let Some(Some(n)) = ours.by_name.get(imp.name.as_ref()) {
+                stack.imports.push((dll.clone(), defs::dll_name(imp.dll), imp.name.to_string(), *n));
+            }
+        }
+        for x in &pe.exports {
+            if let (Some(name), Some(goblin::pe::export::Reexport::DLLName { export, lib })) = (x.name, &x.reexport) {
+                let to = (defs::dll_name(lib), export.to_string());
+                stack.forwards.insert((dll.clone(), name.to_string()), to);
+            }
+        }
         for x in pe.exports.iter().filter(|x| x.reexport.is_none()) {
             let Some(name) = x.name else { continue };
             // An import entry (`jmp [__imp__Name]`, D860) pops nothing
@@ -1164,6 +1180,9 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             // An alias export (`ZwX = NtX`) has no symbol of its own: the
             // symbol at its address decides.
             let got = entry.or_else(|| ours.by_name.get(name)).or_else(|| ours.by_rva.get(&(x.rva as u32)));
+            if let Some(Some(n)) = got {
+                stack.exports.insert((dll.clone(), name.to_string()), *n);
+            }
             let (Some(want), Some(got)) = (sdk.get(name), got) else { continue };
             let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == Some(bytes));
             if want != got && !stale {
@@ -1176,7 +1195,44 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             }
         }
     }
+    errs.extend(stack.errors());
     Ok(errs)
+}
+
+/// The argument bytes the 32-bit guest DLLs' imports of each other push and
+/// their exports pop.
+#[derive(Default)]
+struct StackBytes {
+    /// (DLL, name) to the bytes its export pops.
+    exports: std::collections::BTreeMap<(String, String), u32>,
+    /// (DLL, name) to where its forwarder goes.
+    forwards: std::collections::BTreeMap<(String, String), (String, String)>,
+    /// (importing DLL, DLL, name, bytes).
+    imports: Vec<(String, String, String, u32)>,
+}
+
+impl StackBytes {
+    /// The imports whose bytes are not their export's, through forwarders.
+    fn errors(&self) -> Vec<String> {
+        let mut errs = Vec::new();
+        for (dll, from, name, pushed) in &self.imports {
+            let mut at = (from.clone(), name.clone());
+            // More hops than there are DLLs would be a loop.
+            for _ in 0..8 {
+                let Some(next) = self.forwards.get(&at) else { break };
+                at = next.clone();
+            }
+            if let Some(popped) = self.exports.get(&at)
+                && popped != pushed
+            {
+                errs.push(format!(
+                    "syswow64: {dll} imports {from}!{name} with {pushed} argument bytes, but it pops {popped}: use Ptr or \
+                     SPtr for a pointer or a handle (D1125)"
+                ));
+            }
+        }
+        errs
+    }
 }
 
 /// The bytes of `pe` (from `bytes`) from `rva` to the end of its section.
@@ -1397,6 +1453,24 @@ mod tests {
         assert_eq!(m.get("ExitProcess"), Some(&Some(4)));
         assert_eq!(m.get("sprintf"), Some(&None));
         assert_eq!(m.len(), 3);
+    }
+
+    #[test]
+    fn an_import_pushes_the_bytes_its_export_pops() {
+        let id = |d: &str, n: &str| (d.to_string(), n.to_string());
+        let mut s = StackBytes::default();
+        s.exports.insert(id("kernelbase.dll", "CloseHandle"), 4);
+        s.exports.insert(id("bcryptprimitives.dll", "ProcessPrng"), 8);
+        s.forwards.insert(id("kernel32.dll", "CloseHandle"), id("kernelbase.dll", "CloseHandle"));
+        let import = |from: &str, name: &str, n| ("a.dll".to_string(), from.to_string(), name.to_string(), n);
+        s.imports.push(import("kernel32.dll", "CloseHandle", 4));
+        s.imports.push(import("bcryptprimitives.dll", "ProcessPrng", 8));
+        assert_eq!(s.errors(), Vec::<String>::new());
+        s.imports.push(import("kernel32.dll", "CloseHandle", 8));
+        s.imports.push(import("bcryptprimitives.dll", "ProcessPrng", 16));
+        let errs = s.errors();
+        assert_eq!(errs.len(), 2);
+        assert!(errs[1].contains("ProcessPrng with 16 argument bytes, but it pops 8"), "{}", errs[1]);
     }
     use std::path::PathBuf;
 

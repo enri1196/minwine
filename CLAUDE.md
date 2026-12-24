@@ -361,7 +361,7 @@ cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/api
 cargo xtask keyboard-tables [--check]  # native run r2 of m9_keyboard_probe -> crates/keyboard/src/tables.rs (D407)
 cargo xtask gamepad-db [--check]       # pinned SDL_GameControllerDB -> crates/sys/data/gamecontrollerdb-linux.txt (D455)
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
-cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
+cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def; 32-bit imports push what their exports pop (D1125)
 cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)

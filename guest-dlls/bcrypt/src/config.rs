@@ -450,14 +450,26 @@ const TIMEOUT: u32 = 0x102;
 /// way; so does a direct registry write (a recorded difference).
 extern "system" fn watcher(_: Ptr) -> u32 {
     let keys = [notify_key(&CONFIGURATION), notify_key(&PROVIDERS)];
-    let mut events = [0u64; 2];
+    // The waits take an array of `HANDLE`s: 4 bytes each in a 32-bit process.
+    let mut events = [0 as nt_types::Ptr; 2];
     let mut iosb = [IoStatusBlock::default(); 2];
     for e in &mut events {
         im::NtCreateEvent(ptr::addr_of(e), EVENT_ALL_ACCESS, 0, SYNCHRONIZATION_EVENT, 0);
     }
     let arm = |i: usize, iosb: &mut [IoStatusBlock; 2]| {
         if let Some(k) = keys[i] {
-            im::NtNotifyChangeKey(k, events[i], 0, 0, ptr::addr_of(&mut iosb[i]), NOTIFY_ANY, 1, 0, 0, 1);
+            im::NtNotifyChangeKey(
+                k,
+                nt_types::wide(events[i]),
+                0,
+                0,
+                ptr::addr_of(&mut iosb[i]),
+                NOTIFY_ANY,
+                1,
+                0,
+                0,
+                1,
+            );
         }
     };
     arm(0, &mut iosb);

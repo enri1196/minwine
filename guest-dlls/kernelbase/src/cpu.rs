@@ -15,7 +15,7 @@ use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of, read_u32, write_u32};
 use nt_types::NtStatus;
 use nt_types::abi::{
-    CacheRelationship, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
+    CacheRelationship, GroupAffinity, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
     LogicalProcessorNumaInformation, NumaNodeRelationship, ProcessorRelationship, SystemCpuSetInformation,
     SystemLogicalProcessorInformation,
 };
@@ -413,9 +413,11 @@ pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: Ptr) -> u32 {
     let Some(r) = nodes[..n].iter().find(|r| r.node_number == u32::from(node)) else {
         return fail(err::INVALID_PARAMETER);
     };
-    // `GROUP_AFFINITY`: a `KAFFINITY` mask, then the group.
-    let out = GuestPtr::<nt_types::Ptr>::new(mask);
-    out.write(r.mask);
-    GuestPtr::<u16>::new(out.add(1).addr()).write(r.group);
+    let out = GuestPtr::<GroupAffinity>::new(mask);
+    field!(out, GroupAffinity.mask).write(r.mask);
+    field!(out, GroupAffinity.group).write(r.group);
+    field!(out, GroupAffinity.reserved0).write(0);
+    field!(out, GroupAffinity.reserved1).write(0);
+    field!(out, GroupAffinity.reserved2).write(0);
     TRUE
 }

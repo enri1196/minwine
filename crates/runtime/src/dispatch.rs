@@ -1376,8 +1376,9 @@ impl<H: Host> Runtime<H> {
                     return status(NtStatus::SUCCESS);
                 }
                 let tid = self.tid();
-                let count = cookie as u32;
-                if cookie >> 32 != tid as u64 || !self.loader.held_at(tid, count) || !self.loader.release(tid) {
+                let count = cookie as u32 & 0xFFFF;
+                if cookie != loader_cookie(tid, count) || !self.loader.held_at(tid, count) || !self.loader.release(tid)
+                {
                     return status(NtStatus::INVALID_PARAMETER_2);
                 }
                 status(NtStatus::SUCCESS)
@@ -1825,9 +1826,10 @@ pub(crate) fn blocked<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// The cookie `LdrLockLoaderLock` returns: the owner's thread id and the
-/// recursion level the call took.
+/// recursion level the call took, the low 16 bits of each: a `ULONG_PTR`,
+/// which has 32 bits in 32-bit code (D1125). The lock itself knows its owner.
 fn loader_cookie(tid: u32, count: u32) -> u64 {
-    (tid as u64) << 32 | count as u64
+    u64::from(tid << 16 | count & 0xFFFF)
 }
 
 fn pointer_reply(r: Result<u64, NtStatus>, out: guest_mem::GuestPtr<u64>) -> NtReply {

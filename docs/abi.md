@@ -7076,15 +7076,17 @@ under System32 are redirected to SysWOW64 unless the thread's
 `TlsSlots[8]` (TEB64 `+0x14C0`) is nonzero, and key opens that name no view
 get `KEY_WOW64_32KEY`. An `IO_STATUS_BLOCK32` is passed
 on by its own address, marked in the upper half, and written in place in its
-8-byte layout, by a request that pends too (D1117). APCs, x86 `CONTEXT` calls
-and the classes not converted return `STATUS_NOT_IMPLEMENTED` with a log
-line.
+8-byte layout, by a request that pends too (D1117). Another thread's x86
+`CONTEXT` and the classes not converted return `STATUS_NOT_IMPLEMENTED` with
+a log line. `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
+low 16 bits of the thread id, then of the recursion level (D1125).
 
 **Exceptions** (D1113): a fault in 32-bit code resumes in the 32-bit
 `KiUserExceptionDispatcher` with ESP at the `EXCEPTION_POINTERS` words, then
 the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 `DS`/`ES`/`SS`/`GS 0x2B`), below the faulting ESP. Threads start in the
-32-bit `RtlUserThreadStart(start, argument)`.
+32-bit `RtlUserThreadStart(start, argument)`. User APCs run in the 32-bit
+ntdll under a registration at `fs:[0]` (D1125).
 
 **Process blocks** (D1110, D1112):
 

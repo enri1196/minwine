@@ -1019,13 +1019,13 @@ fn image_view_status_follows_the_different_base_flag() {
     const AMD64: u16 = 0x8664;
     let (preferred, elsewhere) = (0x1_8000_0000, 0x3FF7_0000_0000);
     assert_eq!(NtStatus::IMAGE_AT_DIFFERENT_BASE.to_raw(), 0x4000_0036);
-    assert_eq!(image_view_status(AMD64, elsewhere, preferred, true), NtStatus::IMAGE_AT_DIFFERENT_BASE);
-    assert_eq!(image_view_status(AMD64, preferred, preferred, true), NtStatus::SUCCESS);
-    assert_eq!(image_view_status(AMD64, preferred, preferred, false), NtStatus::SUCCESS);
-    assert_eq!(image_view_status(AMD64, elsewhere, preferred, false), NtStatus::IMAGE_NOT_AT_BASE);
+    assert_eq!(image_view_status(AMD64, AMD64, elsewhere, preferred, true), NtStatus::IMAGE_AT_DIFFERENT_BASE);
+    assert_eq!(image_view_status(AMD64, AMD64, preferred, preferred, true), NtStatus::SUCCESS);
+    assert_eq!(image_view_status(AMD64, AMD64, preferred, preferred, false), NtStatus::SUCCESS);
+    assert_eq!(image_view_status(AMD64, AMD64, elsewhere, preferred, false), NtStatus::IMAGE_NOT_AT_BASE);
     for flag in [false, true] {
-        assert_eq!(image_view_status(0x14C, elsewhere, preferred, flag), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
-        assert_eq!(image_view_status(0x14C, preferred, preferred, flag), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
+        assert_eq!(image_view_status(0x14C, AMD64, elsewhere, preferred, flag), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
+        assert_eq!(image_view_status(0x14C, AMD64, preferred, preferred, flag), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
     }
     assert!(NtStatus::IMAGE_AT_DIFFERENT_BASE.is_success(), "an informational status");
 }
