@@ -20,9 +20,9 @@
 //!   thread, whose handler is the unhandled-exception filter (D79).
 //!
 //! Not yet on x86 (D1131): the floating-point state of a continued
-//! `CONTEXT` (`NtContinue` leaves the thread's own), the stack walks of the
-//! unhandled-exception and exit reports (D843, D853: the report logs one
-//! line instead), and `NtGetContextThread`/`NtSetContextThread`.
+//! `CONTEXT` (`NtContinue` leaves the thread's own), the exit report (D853),
+//! and `NtGetContextThread`/`NtSetContextThread`. The unhandled-exception
+//! report has its own form ([`log_stack`], D1227).
 
 use guest_common::field;
 use nt_types::abi::{Context32, ExceptionRecord, KuserSharedDataPage, LdrDataTableEntry, Teb, disposition as disp};
@@ -547,46 +547,108 @@ fn second_chance(record: u64, context: u64) -> ! {
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
-/// The unhandled exception's registers, in place of x64's stack report
-/// (D843): one `MinwineLog` line (D1131).
-pub(crate) fn log_stack(_code: u32, context: u64) {
-    let c = GuestPtr::<Context32>::new(context).read();
-    let mut n = 0;
-    let mut put = |text: &[u8], line: &mut [u8; 160]| {
-        let k = text.len().min(line.len() - n);
-        line[n..n + k].copy_from_slice(&text[..k]);
-        n += k;
-    };
-    let mut line = [0u8; 160];
-    let hex = |v: u32| {
-        let mut h = [0u8; 8];
-        for (i, d) in h.iter_mut().enumerate() {
-            *d = b"0123456789ABCDEF"[(v >> (4 * (7 - i)) & 15) as usize];
-        }
-        h
-    };
-    for (name, v) in [(b"eip=" as &[u8], c.eip), (b" esp=", c.esp), (b" ebp=", c.ebp), (b" eax=", c.eax)] {
-        put(name, &mut line);
-        put(&hex(v), &mut line);
+/// One `MinwineLog` line being put together; what does not fit is cut.
+struct Line {
+    text: [u8; 160],
+    n: usize,
+}
+
+impl Line {
+    fn new() -> Line {
+        Line { text: [0; 160], n: 0 }
     }
-    // The module and offset of EIP, for the 32-bit DLLs' `nm` (D1131).
-    if let Some(e) = crate::image::entry_for(u64::from(c.eip)) {
+
+    fn put(&mut self, text: &[u8]) -> &mut Line {
+        let k = text.len().min(self.text.len() - self.n);
+        self.text[self.n..self.n + k].copy_from_slice(&text[..k]);
+        self.n += k;
+        self
+    }
+
+    fn hex(&mut self, v: u32) -> &mut Line {
+        self.put(&core::array::from_fn::<u8, 8, _>(|i| b"0123456789ABCDEF"[(v >> (4 * (7 - i)) & 15) as usize]))
+    }
+
+    /// The module and offset of `pc`, for the 32-bit DLLs' `nm` (D1131);
+    /// false if no module holds it.
+    fn module(&mut self, pc: u32) -> bool {
+        let Some(e) = crate::image::entry_for(u64::from(pc)) else { return false };
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let name = field!(e, LdrDataTableEntry.base_dll_name).read();
-        put(b" in ", &mut line);
         let chars = GuestPtr::<u16>::new(name.buffer.addr());
         for i in 0..usize::from(name.length / 2).min(32) {
-            put(&[chars.add(i).read() as u8], &mut line);
+            self.put(&[chars.add(i).read() as u8]);
         }
-        put(b"+", &mut line);
-        put(&hex(c.eip.wrapping_sub(base)), &mut line);
+        self.put(b"+").hex(pc.wrapping_sub(base));
+        true
     }
-    stubs::minwine_log(&line[..n]);
+
+    fn log(&self) {
+        stubs::minwine_log(&self.text[..self.n]);
+    }
+}
+
+/// The unhandled exception's registers and stack, as x64's report (D843) but
+/// from ntdll's own list alone: the registers, the callers by the saved EBPs,
+/// and the words near ESP that point into a module, since a function of
+/// 32-bit code may keep no EBP (D1131, D1227).
+pub(crate) fn log_stack(_code: u32, context: u64) {
+    /// The callers and the stack words shown at most.
+    const FRAMES: usize = 32;
+    const WORDS: u32 = 256;
+    const HITS: usize = 24;
+    let c = GuestPtr::<Context32>::new(context).read();
+    let mut line = Line::new();
+    for (name, v) in [(b"eip=" as &[u8], c.eip), (b" esp=", c.esp), (b" ebp=", c.ebp), (b" eax=", c.eax)] {
+        line.put(name).hex(v);
+    }
+    line.put(b" in ");
+    if !line.module(c.eip) {
+        line.put(b"no module");
+    }
+    line.log();
+    let mut line = Line::new();
+    for (name, v) in
+        [(b"ebx=" as &[u8], c.ebx), (b" ecx=", c.ecx), (b" edx=", c.edx), (b" esi=", c.esi), (b" edi=", c.edi)]
+    {
+        line.put(name).hex(v);
+    }
+    line.log();
+    let mut ebp = c.ebp;
+    for _ in 0..FRAMES {
+        if !frame_ok(ebp) {
+            break;
+        }
+        let mut line = Line::new();
+        line.put(b" caller ");
+        if !line.module(read_u32(u64::from(ebp) + 4)) {
+            break;
+        }
+        line.log();
+        let next = read_u32(ebp.into());
+        if next <= ebp {
+            break;
+        }
+        ebp = next;
+    }
+    let mut hits = 0;
+    for at in (0..WORDS).map(|i| (c.esp & !3).wrapping_add(4 * i)) {
+        // Two words, as a registration has: the last one is not shown.
+        if hits == HITS || !frame_ok(at) {
+            break;
+        }
+        let mut line = Line::new();
+        line.put(b" stack esp+").hex(at - (c.esp & !3)).put(b" ");
+        if line.module(read_u32(at.into())) {
+            line.log();
+            hits += 1;
+        }
+    }
 }
 
 /// `VOID minwine_report_unhandled(PEXCEPTION_POINTERS)`: kernelbase's
 /// `UnhandledExceptionFilter` asks for the D854 report before the program's
-/// filter runs. On x86 it is the registers' line of [`log_stack`] (D1131),
+/// filter runs. On x86 it is [`log_stack`]'s (D1131),
 /// once per process, under the same flag.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {

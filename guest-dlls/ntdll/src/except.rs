@@ -946,12 +946,13 @@ pub(crate) fn exit_code(record: u64) -> u32 {
     field!(record_at(record), ExceptionRecord.exception_code).read()
 }
 
-/// `unhandled exception 0x<code> at 0x<address>`, through `MinwineLog`,
-/// then the stack of `context` when it is not 0 (D843).
+/// `unhandled exception 0x<code> at 0x<address>`, for an access violation
+/// with what it did and where (D1227), through `MinwineLog`, then the stack of
+/// `context` when it is not 0 (D843).
 pub(crate) fn log_unhandled(record: u64, context: u64) {
-    let mut line = [0u8; 64];
+    let mut line = [0u8; 96];
     let mut n = 0;
-    let mut text = |line: &mut [u8; 64], t: &[u8]| {
+    let mut text = |line: &mut [u8; 96], t: &[u8]| {
         line[n..n + t.len()].copy_from_slice(t);
         n += t.len();
     };
@@ -961,6 +962,20 @@ pub(crate) fn log_unhandled(record: u64, context: u64) {
     text(&mut line, format_hex(&mut hex, field!(r, ExceptionRecord.exception_code).read() as u64, 8));
     text(&mut line, b" at ");
     text(&mut line, format_hex(&mut hex, nt_types::wide(field!(r, ExceptionRecord.exception_address).read()), 1));
+    if field!(r, ExceptionRecord.exception_code).read() == NtStatus::ACCESS_VIOLATION.to_raw()
+        && field!(r, ExceptionRecord.number_parameters).read() >= 2
+    {
+        let info = ptr::GuestSlice::from(field!(r, ExceptionRecord.exception_information));
+        text(
+            &mut line,
+            match nt_types::wide(info.get(0)) {
+                0 => b" reading ",
+                1 => b" writing ",
+                _ => b" executing ",
+            },
+        );
+        text(&mut line, format_hex(&mut hex, nt_types::wide(info.get(1)), 1));
+    }
     stubs::minwine_log(&line[..n]);
     if context != 0 {
         log_stack(field!(r, ExceptionRecord.exception_code).read(), context);
