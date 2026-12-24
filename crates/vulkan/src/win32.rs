@@ -40,15 +40,26 @@ pub fn extents(snapshot: &Snapshot) -> Extents {
     Extents { current: e, min: e, max: e }
 }
 
-/// `vkCreateSwapchainKHR`'s `imageExtent` against the window: anything but
-/// its size, and any size while it is minimized, is out of date (inferred:
-/// what Windows' drivers answer; the specification makes it invalid use).
-pub fn check_swapchain_extent(requested: Extent, snapshot: &Snapshot) -> Result<(), i32> {
-    let window = window_extent(snapshot);
-    if window.width == 0 || window.height == 0 || requested != window {
+/// The longest side of a swapchain made although it is not the window's size:
+/// no window is larger, and every desktop driver makes an image of it.
+const MAX_STALE_SIDE: u32 = 16384;
+
+/// `vkCreateSwapchainKHR`'s `imageExtent` against the window: whether it is
+/// the window's size. The window can change size after the program asked for
+/// it, so a swapchain of another size is made, and is out of date from its
+/// first acquire (D1096; inferred). A size no driver can make, (0, 0) of a
+/// minimized window too, is out of date at once.
+pub fn check_swapchain_extent(requested: Extent, snapshot: &Snapshot) -> Result<bool, i32> {
+    if requested.width == 0 || requested.height == 0 {
         return Err(result::ERROR_OUT_OF_DATE_KHR);
     }
-    Ok(())
+    if requested == window_extent(snapshot) {
+        return Ok(true);
+    }
+    if requested.width.max(requested.height) > MAX_STALE_SIDE {
+        return Err(result::ERROR_OUT_OF_DATE_KHR);
+    }
+    Ok(false)
 }
 
 /// `vkAcquireNextImageKHR` and `vkQueuePresentKHR` on a swapchain created
@@ -135,14 +146,20 @@ mod tests {
     }
 
     #[test]
-    fn swapchain_extent_must_match() {
-        assert_eq!(check_swapchain_extent(Extent { width: 1280, height: 720 }, &SNAP), Ok(()));
-        assert_eq!(
-            check_swapchain_extent(Extent { width: 1280, height: 721 }, &SNAP),
-            Err(result::ERROR_OUT_OF_DATE_KHR)
-        );
+    fn a_swapchain_of_another_size_is_made_stale() {
+        let check = |width, height, snapshot| check_swapchain_extent(Extent { width, height }, snapshot);
+        let refused = Err(result::ERROR_OUT_OF_DATE_KHR);
+        assert_eq!(check(1280, 720, &SNAP), Ok(true));
+        assert_eq!(check(1280, 721, &SNAP), Ok(false));
+        assert_eq!(check(MAX_STALE_SIDE, 1, &SNAP), Ok(false));
+        assert_eq!(check(1, MAX_STALE_SIDE + 1, &SNAP), refused);
+        assert_eq!(check(u32::MAX, u32::MAX, &SNAP), refused);
+        assert_eq!(check(0, 720, &SNAP), refused);
+        let large = Snapshot { width: MAX_STALE_SIDE + 1, ..SNAP };
+        assert_eq!(check(MAX_STALE_SIDE + 1, 720, &large), Ok(true), "the window's own size");
         let min = Snapshot { minimized: true, ..SNAP };
-        assert_eq!(check_swapchain_extent(Extent { width: 0, height: 0 }, &min), Err(result::ERROR_OUT_OF_DATE_KHR));
+        assert_eq!(check(1280, 720, &min), Ok(false), "minimized since the program asked");
+        assert_eq!(check(0, 0, &min), refused);
     }
 
     #[test]

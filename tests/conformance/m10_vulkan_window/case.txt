@@ -5,7 +5,8 @@
 # acquisition; the Win32 presentation query agrees with the surface's;
 # the capability extents are the client size, and IMMEDIATE is among the
 # present modes whatever the compositor has (D1086); a swapchain at another
-# extent is VK_ERROR_OUT_OF_DATE_KHR; five frames cleared and presented;
+# extent is made and is VK_ERROR_OUT_OF_DATE_KHR at its first acquire, and
+# one at (0, 0) is not made (D1096, inferred); five frames cleared and presented;
 # SetWindowPos to a new client size makes the swapchain out of date and
 # the extents the new size (observed only when the compositor gives the
 # size), and the next swapchain presents with IMMEDIATE; DestroyWindow while the surface holds the window makes every
@@ -14,7 +15,8 @@
 # (lavapipe presents through wl_shm). No native run (Windows' loader and
 # drivers differ in what they observe), so no goldens. Run under minwine
 # on a Wayland desktop and passed on lavapipe (llvmpipe, LLVM 23.1.5) and
-# on RADV (RX 9070 XT) on 2026-12-09, before and after D761.
+# on RADV (RX 9070 XT) on 2026-12-09, before and after D761,
+# and on RADV on 2026-12-24 with D1096.
 exe = m10_vulkan_window.exe
 since = M10
 oracle = no

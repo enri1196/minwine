@@ -5932,9 +5932,11 @@ not served`, `dsound: writing the primary buffer is not served`,
     else `FIFO`, in copies of the program's structures, wherever one names
     a mode; the lists of compatible and low-latency modes have `IMMEDIATE`
     where they have that stand-in.
-  - A swapchain whose `imageExtent` is not that size is
-    `VK_ERROR_OUT_OF_DATE_KHR`; one that is made is recorded with the
-    snapshot's size generation. Acquiring on it once the generation moved
+  - A swapchain whose `imageExtent` is not that size is made, and every
+    acquire on it is `VK_ERROR_OUT_OF_DATE_KHR` before the driver; with a
+    side of 0, or over 16384, the creation is that error (D1096).
+  - A swapchain is recorded with the snapshot's size generation. Acquiring
+    on it once the generation moved
     is `VK_ERROR_OUT_OF_DATE_KHR` before the driver; `vkQueuePresentKHR`
     presents, then turns each moved swapchain's result (and the call's,
     when the host's is not an error) into `VK_ERROR_OUT_OF_DATE_KHR`.

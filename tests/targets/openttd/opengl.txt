@@ -2,7 +2,9 @@
 # whose game, scripts and end state are the same (D732), with the files staged beside
 # the exe, which is where minwine starts a program:
 # `cargo xtask targets run openttd --engine minwine --case-file
-# tests/targets/openttd/opengl.txt`. Format: xtask/src/target_run.rs.
+# tests/targets/openttd/opengl.txt --run default`, then again with `--run opengl`.
+# One at a time: the runs of one command share the game's folder, and OpenTTD appends to
+# its log there, so the second would fail `file-same`. Format: xtask/src/target_run.rs.
 #
 # Needs `cargo xtask mesa-stage` (Mesa's Zink, D1087) and a hardware Vulkan
 # driver; sway composes on the graphics card.

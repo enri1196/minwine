@@ -528,7 +528,8 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Found:** `m10_gl_contexts` crashes in Mesa now and then (2 of 58 runs, each on a
   compositor just started). The window's size changes between Zink's look at it and its
   `vkCreateSwapchainKHR`, which minwine answers with `VK_ERROR_OUT_OF_DATE_KHR` (D754,
-  inferred there); Zink then uses the swapchain it has just dropped. Open.
+  inferred there); Zink then uses the swapchain it has just dropped. Fixed the same day
+  (D1096): 7 of 359 runs before, 0 of 358 after.
 - **Found in Mesa:** `GALLIUM_HUD` does not work on Windows. `os_get_option` returns one
   buffer per thread, so reading `GALLIUM_HUD_PERIOD` overwrites it (source: 26.1.1).
 

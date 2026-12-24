@@ -1098,10 +1098,7 @@ fn win32_surfaces() {
         assert_eq!(extent_at(&m, caps, at), (800, 600));
     }
 
-    // A swapchain must be the window's size.
     let sc = m.zeroed(8);
-    let wrong = swapchain_info(&m, SURFACE, 640, 480);
-    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, wrong, 0, sc])), result::ERROR_OUT_OF_DATE_KHR);
     let right = swapchain_info(&m, SURFACE, 800, 600);
     assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, right, 0, sc])), 0);
     let image = m.zeroed(4);
@@ -1121,11 +1118,12 @@ fn win32_surfaces() {
     call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", &[PHYSICAL, SURFACE, caps]).unwrap();
     assert_eq!(extent_at(&m, caps, offset_of!(SurfaceCapabilities, current_extent)), (1024, 768));
 
-    // Minimized: (0, 0), and no swapchain can be made.
+    // Minimized: (0, 0), and no swapchain of that size can be made.
     h.window.set(Some(Snapshot { minimized: true, size_generation: 2, ..WINDOW }));
     call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", &[PHYSICAL, SURFACE, caps]).unwrap();
     assert_eq!(extent_at(&m, caps, offset_of!(SurfaceCapabilities, max_image_extent)), (0, 0));
-    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, right, 0, sc])), result::ERROR_OUT_OF_DATE_KHR);
+    let zero = swapchain_info(&m, SURFACE, 0, 0);
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, zero, 0, sc])), result::ERROR_OUT_OF_DATE_KHR);
 
     // DestroyWindow: every surface call is lost before the driver.
     h.window.set(None);
@@ -1146,6 +1144,44 @@ fn win32_surfaces() {
     let seen = h.seen.borrow();
     assert_eq!(seen.released, [TOKEN]);
     assert!(seen.destroyed.ends_with(&["vkDestroySwapchainKHR", "vkDestroySurfaceKHR"]));
+}
+
+/// D1096: the window changed size between the program's query and its
+/// creation. The swapchain is made, the driver never acquires from it, and
+/// it hands the window over to the next one, which is the window's size.
+#[test]
+fn a_swapchain_the_window_outran_is_out_of_date_at_its_first_acquire() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let make = |width: u32, height: u32, old: u64| {
+        let info = swapchain_info(&m, SURFACE, width, height);
+        m.write_u64(info + offset_of!(SwapchainCreateInfo, old_swapchain) as u64, old).unwrap();
+        let out = m.zeroed(8);
+        let r = vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out]));
+        (r, m.read_u64(out).unwrap())
+    };
+    let (r, first) = make(800, 600, 0);
+    assert_eq!((r, acquire(&e, &h, first)), (0, 0));
+    h.window.set(Some(Snapshot { width: 1024, height: 768, size_generation: 1, ..WINDOW }));
+    let (r, stale) = make(800, 600, first);
+    assert_eq!(r, 0);
+    assert_eq!(acquire(&e, &h, stale), OUT_OF_DATE);
+    // Back at the swapchain's size: still out of date, as after any resize.
+    h.window.set(Some(Snapshot { size_generation: 2, ..WINDOW }));
+    assert_eq!(acquire(&e, &h, stale), OUT_OF_DATE);
+    assert_eq!(h.seen.borrow().acquired_images, 1, "the driver saw neither");
+    let (r, next) = make(800, 600, stale);
+    assert_eq!((r, acquire(&e, &h, next)), (0, 0));
+
+    // Minimized since: made too, and out of date.
+    h.window.set(Some(Snapshot { minimized: true, size_generation: 3, ..WINDOW }));
+    let (r, minimized) = make(800, 600, next);
+    assert_eq!((r, acquire(&e, &h, minimized)), (0, OUT_OF_DATE));
+    // A size no driver can make does not reach the driver.
+    let asked = h.seen.borrow().swapchains_asked.len();
+    assert_eq!(make(0, 0, minimized).0, OUT_OF_DATE);
+    assert_eq!(make(u32::MAX, u32::MAX, minimized).0, OUT_OF_DATE);
+    assert_eq!(h.seen.borrow().swapchains_asked.len(), asked);
 }
 
 #[test]

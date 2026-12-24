@@ -20,9 +20,10 @@
 //                     the window's client size (the specification, "Win32
 //                     Platform"); FIFO and IMMEDIATE are among the present
 //                     modes, whatever the compositor has (D1086)
-//   check W-swapchain an imageExtent that is not the window's is
-//                     VK_ERROR_OUT_OF_DATE_KHR (D754, inferred); the window's
-//                     size makes the swapchain
+//   check W-swapchain an imageExtent of (0, 0) is VK_ERROR_OUT_OF_DATE_KHR;
+//                     one that is not the window's makes a swapchain that is
+//                     out of date at its first acquire (D1096, inferred), and
+//                     hands the window over to one of the window's size
 //   check W-present   five frames cleared to a colour and presented
 //                     (VK_SUCCESS or VK_SUBOPTIMAL_KHR)
 //   check W-resize    SetWindowPos to a new client size: once the window
@@ -648,7 +649,7 @@ int main(void) {
                                         image_count,
                                         formats[0].format,
                                         formats[0].colorSpace,
-                                        {client.width + 16, client.height},
+                                        {0, 0},
                                         1,
                                         USAGE_TRANSFER_DST,
                                         0,
@@ -660,11 +661,23 @@ int main(void) {
                                         1,
                                         0};
     VkHandle swapchain = 0;
-    expect("W-swapchain an extent that is not the window's", create_swapchain(device, &sc_info, NULL, &swapchain),
+    expect("W-swapchain an extent of (0, 0)", create_swapchain(device, &sc_info, NULL, &swapchain),
            VK_ERROR_OUT_OF_DATE_KHR);
+    sc_info.imageExtent.width = client.width + 16;
+    sc_info.imageExtent.height = client.height;
+    VkHandle stale = 0;
+    r = create_swapchain(device, &sc_info, NULL, &stale);
+    expect("W-swapchain an extent that is not the window's", r, VK_SUCCESS);
+    if (r == VK_SUCCESS) {
+        uint32_t index = 0;
+        expect("W-swapchain its first acquire is out of date",
+               acquire_next_image(device, stale, 0, 0, fence, &index), VK_ERROR_OUT_OF_DATE_KHR);
+    }
     sc_info.imageExtent = client;
+    sc_info.oldSwapchain = stale;
     r = create_swapchain(device, &sc_info, NULL, &swapchain);
     expect("W-swapchain vkCreateSwapchainKHR", r, VK_SUCCESS);
+    destroy_swapchain(device, stale, NULL);
     VkHandle images[16];
     uint32_t got_images = 16;
     if (r == VK_SUCCESS) {

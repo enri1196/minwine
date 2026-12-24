@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1077 entries: 1064 active, 13 superseded.
+1078 entries: 1065 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -766,7 +766,7 @@ is in `claude.md`, section "Decisions".
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | D1025, D1059, D1060 | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
 | D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | D756 | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
-| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | D761, D763, D825, D827, D830, D938, D948, D949, D1031, D1086, D1089, D1090 | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
+| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | D761, D763, D825, D827, D830, D938, D948, D949, D1031, D1086, D1089, D1090, D1096 | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
 | D755 | FAudio's SIMD choice is made once from the target's features, not from SDL's CPU queries (amends D550) | active | M9 | — | — | [D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md](D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md) |
 | D756 | M9 Task 46: comdlg32 and winspool follow native runs 1 and 2 of t46_comdlg32 (amends D753) | active | M9 | D757 | — | [D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md](D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md) |
 | D757 | M9 Task 46: comdlg32 follows native run 3 of t46_comdlg32 (amends D756) | active | M9 | D758 | — | [D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md](D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md) |
@@ -1102,5 +1102,6 @@ is in `claude.md`, section "Decisions".
 | D1093 | What hooks and HeapWalk show, after a native run (amends D442, D1085) | active | M10 | D1094 | — | [D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md](D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md) |
 | D1094 | A global hook needs the module of a DLL (amends D442, D1093) | active | M10 | — | — | [D1094-a-global-hook-needs-the-module-of-a-dll.md](D1094-a-global-hook-needs-the-module-of-a-dll.md) |
 | D1095 | A window keeps its pixel format, whether or not opengl32.dll is loaded (amends D1092) | active | M10 | — | — | [D1095-a-window-keeps-its-pixel-format-without-opengl32-loaded.md](D1095-a-window-keeps-its-pixel-format-without-opengl32-loaded.md) |
+| D1096 | A swapchain of another size than the window is made, and is out of date at its first acquire (amends D754) | active | M10 | — | — | [D1096-a-swapchain-of-another-size-than-the-window-is-made-and-is-out-of-date-at-its-first-acquire.md](D1096-a-swapchain-of-another-size-than-the-window-is-made-and-is-out-of-date-at-its-first-acquire.md) |
 
 <!-- index:end -->

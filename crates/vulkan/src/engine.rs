@@ -621,6 +621,8 @@ struct Swapchain {
     fifo: Option<Fifo>,
     /// A present was not given to the driver (D1090): out of date.
     dropped: bool,
+    /// Made at another size than the window's (D1096): out of date.
+    stale: bool,
 }
 
 /// A swapchain whose program named a FIFO mode (D1090).
@@ -1204,7 +1206,7 @@ impl<F: Copy> Engine<F> {
         let (Swapchain { token, created_at, fifo, .. }, replace) = {
             let s = self.read();
             let c = *s.swapchains.get(&swapchain)?;
-            (c, c.dropped || c.immediate.paced.is_some_and(|p| p != s.paced.contains(&c.device)))
+            (c, c.dropped || c.stale || c.immediate.paced.is_some_and(|p| p != s.paced.contains(&c.device)))
         };
         let replace = replace || fifo.is_some_and(|f| f.undrawn != host.undrawn(token, false));
         Some(match host.window_snapshot(token) {
@@ -1353,9 +1355,10 @@ impl<F: Copy> Engine<F> {
                 width: field_u32(&info, at + offset_of!(Extent2D, width)),
                 height: field_u32(&info, at + offset_of!(Extent2D, height)),
             };
-            if let Err(e) = win32::check_swapchain_extent(requested, &snapshot) {
-                return Ok(vk_result(e));
-            }
+            let stale = match win32::check_swapchain_extent(requested, &snapshot) {
+                Ok(fits) => !fits,
+                Err(e) => return Ok(vk_result(e)),
+            };
             let old = field_u64(&info, offset_of!(SwapchainCreateInfo, old_swapchain));
             let (immediate, fifo) = match self.host_swapchain_info(host, mem, scratch, device, token, &mut info)? {
                 Ok(m) => m,
@@ -1364,7 +1367,8 @@ impl<F: Copy> Engine<F> {
             copied |= immediate.stand_in.is_some() || fifo.is_some_and(|f| f.stand_in.is_some());
             host_infos.extend_from_slice(&info);
             let created_at = snapshot.size_generation;
-            windows.push(Some((old, Swapchain { device, token, created_at, immediate, fifo, dropped: false })));
+            let made = Swapchain { device, token, created_at, immediate, fifo, dropped: false, stale };
+            windows.push(Some((old, made)));
         }
         let mut block = *a;
         if copied {

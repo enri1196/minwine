@@ -2067,9 +2067,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - OpenTTD 15.3 plays with its default video driver, which is OpenGL (M10): it loads a
   save, plays a month and saves, as with its GDI driver
   (`tests/targets/openttd/opengl.txt`).
-- Open (M10): an OpenGL program whose window changes size just as its first frame is
-  prepared can crash in Mesa; seen in 2 of 58 runs of `m10_gl_contexts`
-  ([`zink-plan.md`](zink-plan.md), slice 9).
+- A window that changes size while a program makes its Vulkan swapchain (M10, D1096):
+  the swapchain is made and is out of date at its first acquire, where the creation
+  failed before. OpenGL programs could crash in Mesa on that: 7 of 359 runs of
+  `m10_gl_contexts` before, 0 of 358 after.
+- Open (M10): one run in 717 of `m10_gl_contexts` ended with a panic of minwine's own
+  (exit 229, "host panic"), whose place the log does not name. Not explained.
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation
