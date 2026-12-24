@@ -7267,3 +7267,31 @@ bit 0 set (`LOAD_LIBRARY_AS_DATAFILE`, `_EXCLUSIVE`), and one mapped as an
 image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
 functions (`LdrFindResource_U`, `LdrAccessResource`,
 `LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.
+
+## M11 the containers of ntdll (P03, D1165)
+
+No new call. The structures programs embed keep the layouts of `wdm.h`,
+`ntddk.h` and phnt; sizes are for x64 / x86.
+
+| structure | size | fields, in order |
+|---|---|---|
+| `RTL_BITMAP` | 16 / 8 | `ULONG SizeOfBitMap`, `PULONG Buffer` |
+| `RTL_BITMAP_EX` | 16 / none | `ULONG64 SizeOfBitMap`, `PULONG64 Buffer` |
+| `RTL_SPLAY_LINKS` | 24 / 12 | `Parent` (the root's is itself), `LeftChild`, `RightChild` |
+| `RTL_BALANCED_NODE` | 24 / 12 | `Children[2]`, `ParentValue` (low bits: balance or red) |
+| `RTL_RB_TREE` | 16 / 8 | `Root`, `Min` (bit 0: `Encoded`, refused) |
+| `RTL_GENERIC_TABLE` | 72 / 40 | `TableRoot`, `InsertOrderList`, `OrderedPointer`, `WhichOrderedElement`, `NumberGenericTableElements`, the three routines, `TableContext` |
+| `RTL_BALANCED_LINKS` | 32 / 16 | `Parent`, `LeftChild`, `RightChild`, `CHAR Balance`, `Reserved[3]` |
+| `RTL_AVL_TABLE` | 104 / 56 | `BalancedRoot`, `OrderedPointer`, `WhichOrderedElement`, `NumberGenericTableElements`, `DepthOfTree`, `RestartKey`, `DeleteCount`, the three routines, `TableContext` |
+| `PREFIX_TABLE` | 16 / 8 | `NodeTypeCode` (0x200), `NameLength`, `NextPrefixTree` |
+| `PREFIX_TABLE_ENTRY` | 48 / 24 | `NodeTypeCode` (0x201, 0x202), `NameLength`, `NextPrefixTree`, `Links`, `Prefix` |
+| `RTL_DYNAMIC_HASH_TABLE` | 40 / 36 | `Flags` (1: ntdll owns it), `Shift`, `TableSize`, `Pivot`, `DivisorMask`, `NumEntries`, `NonEmptyBuckets`, `NumEnumerators`, `Directory` (ours) |
+| `RTL_DYNAMIC_HASH_TABLE_ENTRY` | 24 / 12 | `Linkage`, `Signature` (0: an enumerator) |
+| `RTL_DYNAMIC_HASH_TABLE_CONTEXT` | 24 / 12 | `ChainHead`, `PrevLinkage`, `Signature` |
+| `RTL_DYNAMIC_HASH_TABLE_ENUMERATOR` | 40 / 20 | `HashEntry` or `CurEntry`, `ChainHead`, `BucketIndex` |
+| `RTL_HANDLE_TABLE` | 48 / 32 | `MaximumNumberOfHandles`, `SizeOfHandleTableEntry`, `HeapAllocated`, `CommittedHandleCount`, `FreeHandles`, `CommittedHandles`, `UnCommittedHandles`, `MaxReservedHandles` |
+| `RTL_RESOURCE` | 96 / 56 | `CriticalSection`, `SharedSemaphore`, `NumberOfWaitingShared`, `ExclusiveSemaphore`, `NumberOfWaitingExclusive`, `LONG NumberOfActive` (below 0: exclusive), `ExclusiveOwnerThread`, `Flags`, `DebugInfo` (NULL) |
+| `RTL_MEMORY_ZONE` | 56 / 28 | a segment (`NextSegment`, `Size`, `Next`, `Limit`), `Lock`, `LockCount`, `FirstSegment` |
+
+An atom table starts with the signature `Atom`; the rest of it, and all of a
+block lookaside, is private.

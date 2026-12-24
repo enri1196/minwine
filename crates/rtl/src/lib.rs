@@ -47,6 +47,11 @@
 //!   names in IDNA2003 (D1116);
 //! - [`message_table`], the messages of an `RT_MESSAGETABLE` resource
 //!   (D1115).
+//! - P03 (D1165), over the program's own structures through [`mem`]:
+//!   [`bitmap`], [`crc`], [`md4`] and [`sha1`]; the trees
+//!   [`splay`] and [`balanced`], with [`generic_table`], [`avl_table`] and
+//!   [`prefix`] on them; [`hash_table`], [`atom_table`], [`handle_table`],
+//!   [`rw_resource`] and [`zone`]; and [`compress`].
 
 #![no_std]
 
@@ -54,13 +59,19 @@ pub mod access;
 pub mod account;
 pub mod acl;
 pub mod atom;
+pub mod atom_table;
+pub mod avl_table;
+pub mod balanced;
+pub mod bitmap;
 pub mod boundary;
 pub mod bytechar;
 pub mod case;
 pub mod claims;
+pub mod compress;
 pub mod console;
 pub mod cp1252;
 pub mod cp437;
+pub mod crc;
 pub mod delayload;
 pub mod descriptor;
 pub mod env;
@@ -69,10 +80,15 @@ pub mod error;
 #[cfg(not(target_arch = "x86"))]
 pub mod except;
 pub mod fiber;
+pub mod generic_table;
+pub mod handle_table;
 pub mod hash;
+pub mod hash_table;
 pub mod heap;
 pub mod idn;
+pub mod md4;
 pub mod md5;
+pub mod mem;
 pub mod message;
 pub mod message_table;
 pub mod mui;
@@ -80,16 +96,20 @@ pub mod normalize;
 pub mod number;
 pub mod object_security;
 pub mod path;
+pub mod prefix;
 pub mod privilege;
 pub mod procparams;
 pub mod profile;
 pub mod protection;
 pub mod rawsys;
+pub mod rw_resource;
 pub mod sddl;
 pub mod secdesc;
 pub mod secerror;
+pub mod sha1;
 pub mod sid;
 pub mod sidstr;
+pub mod splay;
 // x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
@@ -105,6 +125,7 @@ pub mod utf8;
 pub mod version;
 pub mod volume;
 pub mod wildcard;
+pub mod zone;
 
 /// Compare two strings of `T`, after `fold`: the difference of the first
 /// differing pair, or of the lengths, as `RtlCompareUnicodeString` and

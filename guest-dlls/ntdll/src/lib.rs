@@ -29,6 +29,10 @@
 //! - M11: SIDs and access masks ([`sid`]), access control lists ([`acl`]),
 //!   security descriptors ([`secdesc`], [`objsec`]), tokens and privileges
 //!   ([`token`]) and boundary descriptors ([`boundary`]), D1163.
+//! - P03 (D1165): the containers and algorithms programs embed, over the
+//!   logic of `rtl`: [`bitmap`], [`digest`], [`trees`], [`table`],
+//!   [`atoms`], [`handletable`], [`hashtable`], [`rtlres`], [`zones`] and
+//!   [`compress`].
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -42,11 +46,15 @@ extern crate alloc;
 
 pub mod acl;
 pub mod actctx;
+pub mod atoms;
+pub mod bitmap;
 pub mod boundary;
+pub mod compress;
 pub mod convert;
 pub mod critsec;
 pub mod crtstr;
 pub mod delayload;
+pub mod digest;
 pub mod dlldir;
 pub mod env;
 pub mod etw;
@@ -59,11 +67,14 @@ pub mod fls;
 // x64 function tables and extended state; not part of x86 (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod functable;
+pub mod handletable;
+pub mod hashtable;
 pub mod heap;
 #[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
 pub mod math;
+mod mem;
 pub mod message;
 pub mod misc;
 pub mod normalize;
@@ -76,6 +87,7 @@ mod ptr;
 #[cfg(not(target_arch = "x86"))]
 pub mod rawsys;
 pub mod resource;
+pub mod rtlres;
 
 pub mod secabi;
 pub mod secdesc;
@@ -88,16 +100,19 @@ pub mod slist;
 pub mod strings;
 pub mod stubs;
 pub mod sync;
+pub mod table;
 pub mod thread;
 pub mod time;
 pub mod token;
 pub mod tqueue;
+pub mod trees;
 pub mod uilang;
 pub mod wow64;
 
 // x64 function tables and extended state; not part of x86 (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod xstate;
+pub mod zones;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));

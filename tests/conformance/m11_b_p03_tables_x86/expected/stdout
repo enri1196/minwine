@@ -1,0 +1,64 @@
+create: 00000000
+create again: 00000000, same: 1
+signature: Atom
+first: add 00000000 c000, lookup 00000000 c000
+case: add 00000000 c000, lookup 00000000 c000
+second: add 00000000 c001, lookup 00000000 c001
+number: add 00000000 0326, lookup 00000000 0326
+zeroes: add 00000000 7ab7, lookup 00000000 7ab7
+zero: add c000000d 0000, lookup c000000d 0000
+too high: add c000000d 0000, lookup c000000d 0000
+hash: add 00000000 c002, lookup 00000000 c002
+digits and more: add 00000000 c003, lookup 00000000 c003
+a sign: add 00000000 c004, lookup 00000000 c004
+empty: add c0000033 1234, lookup c0000033 1234
+integer: add 00000000 bfff, lookup 00000000 bfff
+null: add c000000d 0000, lookup c000000d 0000
+256 characters: add c000000d 1234, lookup c000000d 1234
+255 characters: add 00000000 c005, lookup 00000000 c005
+311 characters of a number: add 00000000 0007, lookup 00000000 0007
+query c000, 0 bytes: c0000023 length 8
+query c000, 2 bytes: 00000000 usage 2 flags 0 length 0 name ''
+query c000, 4 bytes: 00000000 usage 2 flags 0 length 2 name 'O'
+query c000, 6 bytes: 00000000 usage 2 flags 0 length 4 name 'Od'
+query c000, 8 bytes: 00000000 usage 2 flags 0 length 6 name 'Ode'
+query c000, 10 bytes: 00000000 usage 2 flags 0 length 8 name 'Oder'
+query c000, 12 bytes: 00000000 usage 2 flags 0 length 8 name 'Oder'
+query c000, 100 bytes: 00000000 usage 2 flags 0 length 8 name 'Oder'
+query 0326, 100 bytes: 00000000 usage 1 flags 1 length 8 name '#806'
+query 0000, 100 bytes: c000000d
+query cfff, 100 bytes: c0000008
+no name: 00000000 2
+delete: 00000000 00000000 c0000008
+delete integer: 00000000, zero: c0000008
+pin: 00000000 00000000
+query c001, 100 bytes: 00000000 usage 1 flags 1 length 12 name 'Neisse'
+delete pinned: 40000019
+empty: 00000000
+query c001, 100 bytes: 00000000 usage 1 flags 1 length 12 name 'Neisse'
+query c002, 100 bytes: c0000008
+empty all: 00000000
+query c001, 100 bytes: c0000008
+added all, found all
+destroy: 00000000
+null table: c000000d c000000d
+table: 1500 handles, size ok: 1, nothing yet: 1
+allocated all that were asked for: 1, wrong 0, dirty 0
+index 999: 1, same: 1
+null: 0, inside: 0
+free: 1 1
+valid: 0 0, cleared: 1
+again: last freed 1, index 9
+then the one before: 1
+destroy: 00000000
+free: active 0, others get shared 1, exclusive 1
+shared: 1 1
+shared twice: active 2, others get shared 1, exclusive 0
+exclusive as well: 0
+exclusive: 1 1
+owner: 1
+exclusive twice: active -2, others get shared 0, exclusive 0
+once: active -1, others get shared 0, exclusive 0
+free: active 0, others get shared 1, exclusive 1
+threads done: 0, errors 0
+active 0, waiting 0 0

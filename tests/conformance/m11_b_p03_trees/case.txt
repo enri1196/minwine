@@ -1,0 +1,6 @@
+# M11, D1165 (tests/guest-progs/m11_b_p03_trees.c): splay links, red-black
+# nodes and generic tables on splay trees, checked against Wine.
+exe = m11_b_p03_trees.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

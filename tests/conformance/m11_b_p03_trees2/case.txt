@@ -1,0 +1,8 @@
+# M11, D1165 (tests/guest-progs/m11_b_p03_trees2.c): AVL nodes and tables,
+# the Full functions, ANSI prefix tables and the pointer mapping, which Wine
+# lacks: self-checking (D49).
+exe = m11_b_p03_trees2.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

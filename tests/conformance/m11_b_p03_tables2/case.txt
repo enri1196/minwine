@@ -1,0 +1,9 @@
+# M11, D1165 and D1166 (tests/guest-progs/m11_b_p03_tables2.c): integer
+# atoms, heap handle tables, resource conversions and failed waits, dynamic
+# hash tables, memory zones and block lookasides, which Wine lacks or answers
+# otherwise than phnt or those decisions: self-checking (D49).
+exe = m11_b_p03_tables2.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1136 entries: 1123 active, 13 superseded.
+1138 entries: 1125 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1161,5 +1161,7 @@ is in `claude.md`, section "Decisions".
 | D1160 | Broad Windows API support: 3,954 functions move to M11 (user decision) | active | M11 | — | — | [D1160-broad-windows-api-support-3954-functions-move-to-m11.md](D1160-broad-windows-api-support-3954-functions-move-to-m11.md) |
 | D1163 | ntdll's SIDs, ACLs, security descriptors, privileges and token checks | active | M11 | D1164 | — | [D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md](D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md) |
 | D1164 | ntdll's security functions: reviewed rules and sources | active | M11 | — | — | [D1164-ntdll-security-functions-reviewed-rules-and-sources.md](D1164-ntdll-security-functions-reviewed-rules-and-sources.md) |
+| D1165 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1166 | — | [D1165-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1165-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
+| D1166 | ntdll's containers and compression: reviewed rules and sources | active | M11 | — | — | [D1166-m11-ntdll-containers-reviewed-rules-and-sources.md](D1166-m11-ntdll-containers-reviewed-rules-and-sources.md) |
 
 <!-- index:end -->

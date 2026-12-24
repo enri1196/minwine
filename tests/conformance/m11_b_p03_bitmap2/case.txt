@@ -1,0 +1,9 @@
+# M11, D1165 (tests/guest-progs/m11_b_p03_bitmap2.c): the bitmap functions
+# Wine lacks, or where it differs from Learn or phnt, RTL_BITMAP_EX,
+# RtlUdiv128, and the range of RtlRandom and RtlUniform: self-checking, it
+# must exit 0 (D49).
+exe = m11_b_p03_bitmap2.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

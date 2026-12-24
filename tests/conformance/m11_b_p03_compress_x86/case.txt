@@ -1,0 +1,7 @@
+# M11, D1165 (tests/guest-progs/m11_b_p03_compress_x86.c): LZNT1
+# decompression and the errors of the compression functions, checked against
+# Wine.
+exe = m11_b_p03_compress_x86.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

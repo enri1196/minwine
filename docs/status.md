@@ -2319,6 +2319,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `RtlAcquirePrivilege` enables them for the whole process.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
+- ntdll's containers and algorithms (P03, D1165): bitmaps, splay, AVL and
+  red-black trees, generic tables, prefix tables, dynamic hash tables, private
+  atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
+  lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF
+  compression, in 64-bit and 32-bit programs. Missing are `RtlCrc32`,
+  `RtlCrc64` and `RtlDeleteElementGenericTableAvlEx`.
 
 ## Open
 

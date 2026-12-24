@@ -1,0 +1,6 @@
+# M11, D1165 (tests/guest-progs/m11_b_p03_bitmap.c): RTL_BITMAP, the bit
+# searches, MD4, SHA-1, CRC-32 and RtlUniform.
+exe = m11_b_p03_bitmap.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

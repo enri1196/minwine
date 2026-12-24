@@ -2103,6 +2103,7 @@ name = "rtl"
 version = "0.0.1"
 dependencies = [
  "md-5",
+ "md4",
  "nt-types",
  "pe-core",
  "sha1",

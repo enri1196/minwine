@@ -1310,7 +1310,6 @@ OUT	ntdll.dll	RtlCloneUserProcess	undocumented internals
 OUT	ntdll.dll	RtlCommitMemoryStream	undocumented internals
 OUT	ntdll.dll	RtlCompareExchangePropertyStore	undocumented internals
 OUT	ntdll.dll	RtlCompleteProcessCloning	undocumented internals
-OUT	ntdll.dll	RtlContractHashTable	undocumented internals
 OUT	ntdll.dll	RtlConvertPropertyToVariant	undocumented internals
 OUT	ntdll.dll	RtlConvertVariantToProperty	undocumented internals
 OUT	ntdll.dll	RtlCopyMemoryStreamTo	undocumented internals
@@ -2579,6 +2578,7 @@ P03	ntdll.dll	RtlClearBitsEx	ntdll containers and algorithms
 P03	ntdll.dll	RtlCompareExchangePointerMapping	ntdll containers and algorithms
 P03	ntdll.dll	RtlCompressBuffer	ntdll containers and algorithms
 P03	ntdll.dll	RtlComputeCrc32	ntdll containers and algorithms
+P03	ntdll.dll	RtlContractHashTable	ntdll containers and algorithms
 P03	ntdll.dll	RtlConvertExclusiveToShared	ntdll containers and algorithms
 P03	ntdll.dll	RtlConvertSharedToExclusive	ntdll containers and algorithms
 P03	ntdll.dll	RtlCopyBitMap	ntdll containers and algorithms

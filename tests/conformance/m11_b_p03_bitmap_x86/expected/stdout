@@ -1,0 +1,37 @@
+header: 150, buffer ours
+set all: ffffffff ffffffff ffffffff ffffffff ffffffff
+clear all: 00000000 00000000 00000000 00000000 00000000
+set none: 00000000 00000000 00000000 00000000 00000000
+set two runs: 01ffffe0 ffffff00 ffffffff 00003fff 00000000
+clear in them: 01ffffa0 7fffff00 fffffffc 00003fff 00000000
+counts: 86 set, 64 clear
+set: 1 0 0
+clear: 1 0 1
+outside: 0 0
+find 1 from 0: clear 0, set 5
+find 3 from 0: clear 0, set 7
+find 6 from 0: clear 25, set 7
+find 16 from 0: clear 110, set 7
+find 40 from 0: clear 110, set 66
+find 41 from 0: clear -1, set 66
+find 200 from 0: clear -1, set -1
+find 5 from 30: clear 30, set 40
+find 3 from 66: clear 110, set 66
+find 16 from 100: clear 110, set 7
+take 12: 25
+take 12: 110
+give 30: 7
+after: 00000020 7fffff00 fffffffc 03ffffff 00000000
+bits 0: high -1, low -1
+bits 1: high 0, low 0
+bits 2: high 31, low 31
+bits 3: high 32, low 32
+bits 4: high 63, low 63
+bits 5: high 55, low 12
+crc: cbf43926 00000000 cbf43926
+md4 count: 80 0
+md4 state: adb24830 b6c9b2a1 0ae69d05 112288af
+md4: d85f827a66c35b20a492a65b5aadf812
+sha state: 67452301 c3d2e1f0
+sha state: 39a4f531 a9c69ef7
+sha: 1815223c1b251e76e2cea258c56ebbf54a9ad152
