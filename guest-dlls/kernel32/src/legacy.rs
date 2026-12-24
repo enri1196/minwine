@@ -35,34 +35,27 @@ fn handle(h: i32) -> u64 {
 }
 
 /// `HFILE _lopen(LPCSTR lpPathName, int iReadWrite)`: `OF_READ`, `OF_WRITE`
-/// or `OF_READWRITE` with an `OF_SHARE_*` mode (Learn). `OF_SHARE_COMPAT`
-/// shares for reading and writing, and any other bit is
-/// `ERROR_INVALID_PARAMETER` (both inferred).
+/// or `OF_READWRITE` with an `OF_SHARE_*` mode (Learn). An access mode of 3
+/// and a sharing mode of 0x50 open the file too (seen, D1158). Inferred:
+/// mode 3 reads and writes, `OF_SHARE_COMPAT` and the undefined sharing
+/// modes share for reading and writing, and other bits are ignored.
 #[unsafe(no_mangle)]
 pub extern "system" fn _lopen(name: Ptr, mode: u32) -> i32 {
     let name = nt_types::wide(name);
-    let access = match mode & 0xF {
+    let access = match mode & 3 {
         0 => GENERIC_READ,
         1 => GENERIC_WRITE,
-        2 => GENERIC_READ | GENERIC_WRITE,
-        _ => {
-            fail(ERROR_INVALID_PARAMETER);
-            return HFILE_ERROR;
-        }
+        _ => GENERIC_READ | GENERIC_WRITE,
     };
-    let share = match mode & !0xF {
-        // OF_SHARE_COMPAT, OF_SHARE_DENY_NONE.
-        0 | 0x40 => FILE_SHARE_READ | FILE_SHARE_WRITE,
+    let share = match mode & 0x70 {
         // OF_SHARE_EXCLUSIVE.
         0x10 => 0,
         // OF_SHARE_DENY_WRITE.
         0x20 => FILE_SHARE_READ,
         // OF_SHARE_DENY_READ.
         0x30 => FILE_SHARE_WRITE,
-        _ => {
-            fail(ERROR_INVALID_PARAMETER);
-            return HFILE_ERROR;
-        }
+        // OF_SHARE_COMPAT, OF_SHARE_DENY_NONE.
+        _ => FILE_SHARE_READ | FILE_SHARE_WRITE,
     };
     imports::CreateFileA(name, access, share, 0, OPEN_EXISTING, 0, 0) as i32
 }

@@ -1,7 +1,8 @@
 # M11, D1119, D1120, self-checking (tests/guest-progs/m11_k32_files2.c):
 # CreateFile3, CreateDirectory2, RemoveDirectory2, DeleteFile2,
 # OpenFileById, GetFileInformationByName and SetSearchPathMode by Learn and
-# the SDK; the error numbers are D1120's inferences. No native run yet.
+# the SDK; the error numbers, data files, _lopen and the
+# profile structures as in run 51620172278 (D1158).
 exe = m11_k32_files2.exe
 since = M11
 oracle = no

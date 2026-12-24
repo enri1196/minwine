@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1158
 - **Superseded by:** —
 
 **Decision.** `NtCreateFile` and `NtOpenFile` take

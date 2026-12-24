@@ -1240,8 +1240,23 @@ pub extern "system" fn TpAllocWait(out: Ptr, callback: Ptr, context: Ptr, e: Ptr
     new_object(out, WAIT, callback, context, e)
 }
 
+/// `STATUS_THREADPOOL_HANDLE_EXCEPTION`.
+const STATUS_THREADPOOL_HANDLE_EXCEPTION: u32 = 0xC000_070A;
+
+/// Is `h` an open handle?
+fn is_open(h: u64) -> bool {
+    // OBJECT_BASIC_INFORMATION.
+    let mut info = [0u64; 7];
+    let s = stubs::NtQueryObject(nt_types::narrow(h), 0, nt_types::narrow(addr_of(&mut info)), 56, 0);
+    s != NtStatus::INVALID_HANDLE.to_raw()
+}
+
 /// `LOGICAL TpSetWaitEx(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout, PVOID Reserved)`:
 /// arm the wait (a NULL handle only disarms it); whether it was armed before.
+/// A handle that names nothing raises `STATUS_THREADPOOL_HANDLE_EXCEPTION`:
+/// `RegisterWaitForSingleObjectEx` on one ended a Windows process with that
+/// code (D1158). That the exception is raised here, in the caller, and that
+/// it is only for a handle that is not open is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr) -> u32 {
     let o = nt_types::wide(o);
@@ -1255,6 +1270,9 @@ pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr
     let was = disarm_wait(o);
     if h == 0 {
         return was as u32;
+    }
+    if (h as i64) > 0 && !is_open(h) {
+        crate::except::RtlRaiseStatus(STATUS_THREADPOOL_HANDLE_EXCEPTION);
     }
     let deadline = if timeout == 0 { NO_DEADLINE } else { due_time(timeout) };
     let Some((w, i)) = free_slot() else { return was as u32 };
