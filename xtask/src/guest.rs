@@ -210,8 +210,9 @@ pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
 pub const SYSWOW64: &str = "target/guest/syswow64";
 
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
-/// and slice 4's (D1115). The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 31] = [
+/// and slice 4's (D1115), then D1119's, D1126's and D1128's. The others
+/// follow as their modules are ported.
+pub const WOW64_DLLS: [&str; 43] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -243,6 +244,18 @@ pub const WOW64_DLLS: [&str; 31] = [
     "sensapi",
     "wininet",
     "dbghelp",
+    "ws2_32",
+    "wsock32",
+    "iphlpapi",
+    "psapi",
+    "powrprof",
+    "userenv",
+    "wtsapi32",
+    "secur32",
+    "ncrypt",
+    "imagehlp",
+    "cfgmgr32",
+    "cryptsp",
 ];
 
 /// The package selections of the 32-bit build: [`WOW64_DLLS`] and

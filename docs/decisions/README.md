@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1109 entries: 1096 active, 13 superseded.
+1110 entries: 1097 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1134,5 +1134,6 @@ is in `claude.md`, section "Decisions".
 | D1125 | M11 WoW64: user APCs, process lists and the check of what 32-bit DLLs pass each other | active | M11 | — | — | [D1125-m11-wow64-user-apcs-process-lists-and-the-check-of-what-32-bit-dlls-pass-each-other.md](D1125-m11-wow64-user-apcs-process-lists-and-the-check-of-what-32-bit-dlls-pass-each-other.md) |
 | D1126 | M11: RichEdit is the Edit control with RTF read as text | active | M11 | — | — | [D1126-m11-richedit-is-the-edit-control-with-rtf-read-as-text.md](D1126-m11-richedit-is-the-edit-control-with-rtf-read-as-text.md) |
 | D1127 | M11: SHBrowseForFolder is a folder tree in comdlg32 | active | M11 | — | — | [D1127-m11-shbrowseforfolder-is-a-folder-tree-in-comdlg32.md](D1127-m11-shbrowseforfolder-is-a-folder-tree-in-comdlg32.md) |
+| D1128 | M11 WoW64: Winsock and the small system DLLs for 32-bit programs | active | M11 | — | — | [D1128-m11-winsock-and-the-small-system-dlls-for-32-bit-programs.md](D1128-m11-winsock-and-the-small-system-dlls-for-32-bit-programs.md) |
 
 <!-- index:end -->

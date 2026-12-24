@@ -16,6 +16,7 @@
 #![allow(non_snake_case)]
 
 use guest_common::ptr;
+use nt_types::Ptr;
 use nt_types::{RawCall, Sysno};
 
 #[cfg(windows)]
@@ -29,10 +30,11 @@ guest_common::dll_entry!();
 #[unsafe(no_mangle)]
 pub extern "system" fn CallNtPowerInformation(
     level: u32,
-    _input: u64,
+    _input: Ptr,
     _input_len: u32,
-    output: u64,
+    output: Ptr,
     output_len: u32,
 ) -> u32 {
+    let output = nt_types::wide(output);
     ptr::gate_call(&RawCall::new(Sysno::MinwinePowerInformation, &[u64::from(level), output, u64::from(output_len)])).0
 }

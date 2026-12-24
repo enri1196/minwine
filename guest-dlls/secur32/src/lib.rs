@@ -35,8 +35,8 @@
 #![allow(non_snake_case)]
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::{Ptr, SPtr};
 
-use guest_common::fn_addr as f;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::SecurityFunctionTable;
 
@@ -56,6 +56,13 @@ const VERSION: u32 = 1;
 /// The tables' storage: `SecurityFunctionTable`'s 256 bytes each.
 static TABLE_W: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
 static TABLE_A: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
+/// The address of one of this DLL's functions, as a table slot.
+macro_rules! f {
+    ($f:path) => {
+        nt_types::narrow(guest_common::fn_addr!($f))
+    };
+}
+
 /// 0: not filled; 1: being filled; 2: filled.
 static FILLED: AtomicU32 = AtomicU32::new(0);
 
@@ -129,21 +136,24 @@ pub extern "system" fn InitSecurityInterfaceA() -> u64 {
 
 /// `EnumerateSecurityPackages(unsigned long *pcPackages, PSecPkgInfo
 /// *ppPackageInfo)`: no package.
-extern "system" fn enumerate_security_packages(count: u64, info: u64) -> u32 {
+extern "system" fn enumerate_security_packages(count: Ptr, info: Ptr) -> u32 {
+    let count = nt_types::wide(count);
+    let info = nt_types::wide(info);
     if count != 0 {
         ptr::write_u32(count, 0);
     }
     if info != 0 {
-        GuestPtr::<u64>::new(info).write(0);
+        ptr::write_ptr(info, 0);
     }
     SEC_E_OK
 }
 
 /// `QuerySecurityPackageInfo(SEC_CHAR *pszPackageName, PSecPkgInfo
 /// *ppPackageInfo)`: no package of that name.
-extern "system" fn query_security_package_info(_name: u64, info: u64) -> u32 {
+extern "system" fn query_security_package_info(_name: Ptr, info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     if info != 0 {
-        GuestPtr::<u64>::new(info).write(0);
+        ptr::write_ptr(info, 0);
     }
     SEC_E_SECPKG_NOT_FOUND
 }
@@ -152,82 +162,81 @@ extern "system" fn query_security_package_info(_name: u64, info: u64) -> u32 {
 /// pvLogonId, pAuthData, pGetKeyFn, pvGetKeyArgument, phCredential,
 /// ptsExpiry)`: no package of that name.
 extern "system" fn acquire_credentials_handle(
-    _principal: u64,
-    _package: u64,
+    _principal: Ptr,
+    _package: Ptr,
     _usage: u32,
-    _logon_id: u64,
-    _auth: u64,
-    _get_key: u64,
-    _get_key_arg: u64,
-    _credential: u64,
-    _expiry: u64,
+    _logon_id: Ptr,
+    _auth: Ptr,
+    _get_key: Ptr,
+    _get_key_arg: Ptr,
+    _credential: Ptr,
+    _expiry: Ptr,
 ) -> u32 {
     SEC_E_SECPKG_NOT_FOUND
 }
 
 /// `ImportSecurityContext(pszPackage, pPackedContext, Token, phContext)`.
-extern "system" fn import_security_context(_package: u64, _packed: u64, _token: u64, _context: u64) -> u32 {
+extern "system" fn import_security_context(_package: Ptr, _packed: Ptr, _token: SPtr, _context: Ptr) -> u32 {
     SEC_E_SECPKG_NOT_FOUND
 }
 
 /// `FreeContextBuffer(PVOID pvContextBuffer)`: nothing was handed out.
-extern "system" fn free_context_buffer(_buffer: u64) -> u32 {
+extern "system" fn free_context_buffer(_buffer: Ptr) -> u32 {
     SEC_E_OK
 }
 
 // The calls on a credentials or context handle, by their number of
-// arguments (x64's convention lets the callee ignore the ones it does not
-// name): no handle exists.
+// arguments, which x86's callee pops: no handle exists.
 
 /// `FreeCredentialsHandle`, `DeleteSecurityContext`,
 /// `ImpersonateSecurityContext`, `RevertSecurityContext`.
-extern "system" fn on_handle1(_handle: u64) -> u32 {
+extern "system" fn on_handle1(_handle: SPtr) -> u32 {
     SEC_E_INVALID_HANDLE
 }
 
 /// `CompleteAuthToken`, `ApplyControlToken`, `QuerySecurityContextToken`.
-extern "system" fn on_handle2(_handle: u64, _b: u64) -> u32 {
+extern "system" fn on_handle2(_handle: SPtr, _b: Ptr) -> u32 {
     SEC_E_INVALID_HANDLE
 }
 
 /// `QueryCredentialsAttributes`, `QueryContextAttributes`.
-extern "system" fn on_handle3(_handle: u64, _attribute: u32, _buffer: u64) -> u32 {
+extern "system" fn on_handle3(_handle: SPtr, _attribute: u32, _buffer: Ptr) -> u32 {
     SEC_E_INVALID_HANDLE
 }
 
 /// `MakeSignature`, `VerifySignature`, `EncryptMessage`, `DecryptMessage`,
 /// `ExportSecurityContext`, and `Reserved3` and `Reserved4` (D786).
-extern "system" fn on_handle4(_handle: u64, _b: u64, _c: u64, _d: u64) -> u32 {
+extern "system" fn on_handle4(_handle: SPtr, _b: Ptr, _c: Ptr, _d: Ptr) -> u32 {
     SEC_E_INVALID_HANDLE
 }
 
 /// `AddCredentials`.
 #[allow(clippy::too_many_arguments)]
-extern "system" fn on_handle8(_h: u64, _b: u64, _c: u64, _d: u32, _e: u64, _f: u64, _g: u64, _i: u64) -> u32 {
+extern "system" fn on_handle8(_h: SPtr, _b: Ptr, _c: Ptr, _d: u32, _e: Ptr, _f: Ptr, _g: Ptr, _i: Ptr) -> u32 {
     SEC_E_INVALID_HANDLE
 }
 
 /// `AcceptSecurityContext`.
 #[allow(clippy::too_many_arguments)]
-extern "system" fn on_handle9(_h: u64, _b: u64, _c: u64, _d: u32, _e: u32, _f: u64, _g: u64, _i: u64, _j: u64) -> u32 {
+extern "system" fn on_handle9(_h: SPtr, _b: Ptr, _c: Ptr, _d: u32, _e: u32, _f: Ptr, _g: Ptr, _i: Ptr, _j: Ptr) -> u32 {
     SEC_E_INVALID_HANDLE
 }
 
 /// `InitializeSecurityContext`.
 #[allow(clippy::too_many_arguments)]
 extern "system" fn on_handle12(
-    _h: u64,
-    _b: u64,
-    _c: u64,
+    _h: SPtr,
+    _b: Ptr,
+    _c: Ptr,
     _d: u32,
     _e: u32,
     _f: u32,
-    _g: u64,
+    _g: Ptr,
     _i: u32,
-    _j: u64,
-    _k: u64,
-    _l: u64,
-    _m: u64,
+    _j: Ptr,
+    _k: Ptr,
+    _l: Ptr,
+    _m: Ptr,
 ) -> u32 {
     SEC_E_INVALID_HANDLE
 }

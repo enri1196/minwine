@@ -12,6 +12,7 @@
 //! name, so `freeaddrinfo` frees each node from the one it is given.
 
 use core::mem::size_of;
+use nt_types::{Ptr, narrow};
 
 use alloc::vec::Vec;
 
@@ -128,7 +129,7 @@ fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: (u32, u32, u32, u
 /// Free an `addrinfo` chain from `p`.
 fn free_chain(mut p: u64) {
     while p != 0 {
-        let next = field!(ptr::GuestPtr::<AddrInfo>::new(p), AddrInfo.next).read();
+        let next = nt_types::wide(field!(ptr::GuestPtr::<AddrInfo>::new(p), AddrInfo.next).read());
         drop(HeapBlock::from_raw(p));
         p = next;
     }
@@ -172,15 +173,15 @@ fn chain(r: &Resolved, canon: bool, wide: bool) -> R<u64> {
             family: proto::family_to(f),
             socktype: proto::kind_to(k),
             protocol: proto::protocol_to(p),
-            addrlen: salen as u64,
-            canonname,
-            addr: node + SOCKADDR_AT,
+            addrlen: narrow(salen as u64),
+            canonname: narrow(canonname),
+            addr: narrow(node + SOCKADDR_AT),
             next: 0,
         });
         if head == 0 {
             head = node;
         } else {
-            field!(ptr::GuestPtr::<AddrInfo>::new(prev), AddrInfo.next).write(node);
+            field!(ptr::GuestPtr::<AddrInfo>::new(prev), AddrInfo.next).write(narrow(node));
         }
         prev = node;
     }
@@ -209,7 +210,7 @@ fn addrinfo(node: Option<Bytes>, service: Option<Bytes>, hints: u64, res: u64, w
     }
     let r = resolve(node.as_deref(), service.as_deref(), h)?;
     let head = chain(&r, h.0 & ai::CANONNAME != 0, wide)?;
-    ptr::write_u64(res, head);
+    ptr::write_ptr(res, head);
     Ok(())
 }
 
@@ -224,24 +225,32 @@ fn resolver_result(r: R<()>) -> i32 {
     }
 }
 
-pub extern "system" fn getaddrinfo(node: u64, service: u64, hints: u64, res: u64) -> i32 {
+pub extern "system" fn getaddrinfo(node: Ptr, service: Ptr, hints: Ptr, res: Ptr) -> i32 {
+    let node = nt_types::wide(node);
+    let service = nt_types::wide(service);
+    let hints = nt_types::wide(hints);
+    let res = nt_types::wide(res);
     resolver_result(started().and_then(|()| {
         if res == 0 {
             return Err(WSAEINVAL);
         }
-        ptr::write_u64(res, 0);
+        ptr::write_ptr(res, 0);
         let node = if node == 0 { None } else { Some(c_string(node)?) };
         let service = if service == 0 { None } else { Some(c_string(service)?) };
         addrinfo(node, service, hints, res, false)
     }))
 }
 
-pub extern "system" fn GetAddrInfoW(node: u64, service: u64, hints: u64, res: u64) -> i32 {
+pub extern "system" fn GetAddrInfoW(node: Ptr, service: Ptr, hints: Ptr, res: Ptr) -> i32 {
+    let node = nt_types::wide(node);
+    let service = nt_types::wide(service);
+    let hints = nt_types::wide(hints);
+    let res = nt_types::wide(res);
     resolver_result(started().and_then(|()| {
         if res == 0 {
             return Err(WSAEINVAL);
         }
-        ptr::write_u64(res, 0);
+        ptr::write_ptr(res, 0);
         let node = if node == 0 { None } else { Some(wide_string(node)?) };
         let service = if service == 0 { None } else { Some(wide_string(service)?) };
         addrinfo(node, service, hints, res, true)
@@ -249,7 +258,8 @@ pub extern "system" fn GetAddrInfoW(node: u64, service: u64, hints: u64, res: u6
 }
 
 /// `freeaddrinfo` and `FreeAddrInfoW`: one function, as on Windows.
-pub extern "system" fn freeaddrinfo(ai: u64) {
+pub extern "system" fn freeaddrinfo(ai: Ptr) {
+    let ai = nt_types::wide(ai);
     free_chain(ai);
 }
 
@@ -316,32 +326,39 @@ fn nameinfo(sa: u64, salen: i32, host: u64, hostlen: u32, serv: u64, servlen: u3
 }
 
 pub extern "system" fn getnameinfo(
-    sa: u64,
+    sa: Ptr,
     salen: i32,
-    host: u64,
+    host: Ptr,
     hostlen: u32,
-    serv: u64,
+    serv: Ptr,
     servlen: u32,
     flags: i32,
 ) -> i32 {
+    let sa = nt_types::wide(sa);
+    let host = nt_types::wide(host);
+    let serv = nt_types::wide(serv);
     resolver_result(nameinfo(sa, salen, host, hostlen, serv, servlen, flags, false))
 }
 
 pub extern "system" fn GetNameInfoW(
-    sa: u64,
+    sa: Ptr,
     salen: i32,
-    host: u64,
+    host: Ptr,
     hostlen: u32,
-    serv: u64,
+    serv: Ptr,
     servlen: u32,
     flags: i32,
 ) -> i32 {
+    let sa = nt_types::wide(sa);
+    let host = nt_types::wide(host);
+    let serv = nt_types::wide(serv);
     resolver_result(nameinfo(sa, salen, host, hostlen, serv, servlen, flags, true))
 }
 
 /// `gethostname(name, namelen)`: "MINWINE" (D749 item 10); a buffer
 /// shorter than it and its NUL is `WSAEFAULT` (Learn).
-pub extern "system" fn gethostname(name: u64, namelen: i32) -> i32 {
+pub extern "system" fn gethostname(name: Ptr, namelen: i32) -> i32 {
+    let name = nt_types::wide(name);
     int(started().and_then(|()| {
         if name == 0 || namelen < 0 || (namelen as usize) < HOST_NAME.len() + 1 {
             return Err(WSAEFAULT);
@@ -363,7 +380,7 @@ fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
     let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::HOSTENT;
     let end = base + thread::HOSTENT_SIZE;
     let entry = ptr::GuestPtr::<HostEnt>::new(base);
-    let aliases = entry.add(1).cast::<u64>();
+    let aliases = entry.add(1).cast::<Ptr>();
     let list = aliases.add(1);
     let data = list.add(addrs.len() + 1).cast::<u8>();
     let name_at = data.add(length * addrs.len());
@@ -373,24 +390,25 @@ fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
     for (i, a) in addrs.iter().enumerate() {
         let at = data.add(i * length);
         ptr::write_bytes(at, &a[..length]);
-        list.add(i).write(at.addr());
+        list.add(i).write(narrow(at.addr()));
     }
     list.add(addrs.len()).write(0);
     ptr::write_bytes(name_at, name);
     name_at.add(name.len()).write(0);
     entry.write(HostEnt {
-        name: name_at.addr(),
-        aliases: aliases.addr(),
+        name: narrow(name_at.addr()),
+        aliases: narrow(aliases.addr()),
         addrtype: af as i16,
         length: length as i16,
-        addr_list: list.addr(),
+        addr_list: narrow(list.addr()),
     });
     Ok(base)
 }
 
 /// `gethostbyname(name)`: the IPv4 addresses of `name` (NULL or empty:
 /// this host's, Learn), in this thread's `hostent`.
-pub extern "system" fn gethostbyname(name: u64) -> u64 {
+pub extern "system" fn gethostbyname(name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     pointer(started().and_then(|()| {
         let mut queried = if name == 0 { bytes() } else { c_string(name)? };
         if queried.is_empty() {
@@ -420,7 +438,8 @@ pub extern "system" fn gethostbyname(name: u64) -> u64 {
 
 /// `gethostbyaddr(addr, len, type)`: the host name of an IPv4 or IPv6
 /// address (`NI_NAMEREQD`), in this thread's `hostent`.
-pub extern "system" fn gethostbyaddr(addr: u64, len: i32, ty: i32) -> u64 {
+pub extern "system" fn gethostbyaddr(addr: Ptr, len: i32, ty: i32) -> u64 {
+    let addr = nt_types::wide(addr);
     pointer(started().and_then(|()| {
         if addr == 0 {
             return Err(WSAEFAULT);
@@ -447,7 +466,7 @@ pub extern "system" fn gethostbyaddr(addr: u64, len: i32, ty: i32) -> u64 {
 /// `proto` and the aliases' text: the addresses of `name` and `proto`. The
 /// caller's area is `ENTRY_SIZE` bytes, which holds every entry (a test of
 /// `winsock::database`).
-fn entry_strings(list: ptr::GuestPtr<u64>, name: &str, proto: &str, aliases: &[&str]) -> (u64, u64) {
+fn entry_strings(list: ptr::GuestPtr<Ptr>, name: &str, proto: &str, aliases: &[&str]) -> (u64, u64) {
     let mut at = list.add(aliases.len() + 1).cast::<u8>();
     let mut put = |s: &str| {
         let start = at;
@@ -458,7 +477,7 @@ fn entry_strings(list: ptr::GuestPtr<u64>, name: &str, proto: &str, aliases: &[&
     };
     let found = (put(name), put(proto));
     for (i, a) in aliases.iter().enumerate() {
-        list.add(i).write(put(a));
+        list.add(i).write(narrow(put(a)));
     }
     list.add(aliases.len()).write(0);
     found
@@ -469,9 +488,9 @@ fn protoent(found: Option<&Protocol>) -> R<u64> {
     let e = found.ok_or(WSANO_DATA)?;
     let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::PROTOENT;
     let entry = ptr::GuestPtr::<ProtoEnt>::new(base);
-    let aliases = entry.add(1).cast::<u64>();
+    let aliases = entry.add(1).cast::<Ptr>();
     let (name, _) = entry_strings(aliases, e.name, "", e.aliases);
-    entry.write(ProtoEnt { name, aliases: aliases.addr(), proto: e.number });
+    entry.write(ProtoEnt { name: narrow(name), aliases: narrow(aliases.addr()), proto: e.number });
     Ok(base)
 }
 
@@ -480,9 +499,14 @@ fn servent(found: Option<&Service>) -> R<u64> {
     let e = found.ok_or(WSANO_DATA)?;
     let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::SERVENT;
     let entry = ptr::GuestPtr::<ServEnt>::new(base);
-    let aliases = entry.add(1).cast::<u64>();
+    let aliases = entry.add(1).cast::<Ptr>();
     let (name, proto) = entry_strings(aliases, e.name, e.proto, e.aliases);
-    entry.write(ServEnt { name, aliases: aliases.addr(), proto, port: e.port.to_be_bytes() });
+    entry.write(ServEnt {
+        name: narrow(name),
+        aliases: narrow(aliases.addr()),
+        proto: narrow(proto),
+        port: e.port.to_be_bytes(),
+    });
     Ok(base)
 }
 
@@ -492,7 +516,8 @@ fn service_proto(proto: u64) -> R<Option<Bytes>> {
 }
 
 /// `getprotobyname(name)`: a NULL name is `WSAEFAULT`.
-pub extern "system" fn getprotobyname(name: u64) -> u64 {
+pub extern "system" fn getprotobyname(name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     pointer(started().and_then(|()| {
         if name == 0 {
             return Err(WSAEFAULT);
@@ -507,7 +532,9 @@ pub extern "system" fn getprotobynumber(number: i32) -> u64 {
 }
 
 /// `getservbyname(name, proto)`: a NULL name is `WSAEFAULT`.
-pub extern "system" fn getservbyname(name: u64, proto: u64) -> u64 {
+pub extern "system" fn getservbyname(name: Ptr, proto: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let proto = nt_types::wide(proto);
     pointer(started().and_then(|()| {
         if name == 0 {
             return Err(WSAEFAULT);
@@ -519,7 +546,8 @@ pub extern "system" fn getservbyname(name: u64, proto: u64) -> u64 {
 
 /// `getservbyport(port, proto)`: the port in network order, in the low 16
 /// bits (the rest is not looked at, inferred).
-pub extern "system" fn getservbyport(port: i32, proto: u64) -> u64 {
+pub extern "system" fn getservbyport(port: i32, proto: Ptr) -> u64 {
+    let proto = nt_types::wide(proto);
     pointer(started().and_then(|()| {
         let proto = service_proto(proto)?;
         servent(database::service_by_port(u16::from_be(port as u16), proto.as_deref()))
@@ -541,7 +569,8 @@ fn short_text<const N: usize>(at: u64) -> Option<([u8; N], usize)> {
 }
 
 /// `inet_addr(cp)`: `INADDR_NONE` for NULL or anything not an address.
-pub extern "system" fn inet_addr(cp: u64) -> u32 {
+pub extern "system" fn inet_addr(cp: Ptr) -> u32 {
+    let cp = nt_types::wide(cp);
     if cp == 0 {
         return text::INADDR_NONE;
     }
@@ -575,7 +604,10 @@ pub extern "system" fn inet_ntoa(addr: u32) -> u64 {
 /// `inet_ntop(Family, pAddr, pStringBuf, StringBufSize)`: a NULL buffer or
 /// one too small is `WSA_INVALID_PARAMETER` (Learn), another family
 /// `WSAEAFNOSUPPORT`.
-pub extern "system" fn inet_ntop(af: i32, addr: u64, buf: u64, size: u64) -> u64 {
+pub extern "system" fn inet_ntop(af: i32, addr: Ptr, buf: Ptr, size: Ptr) -> u64 {
+    let addr = nt_types::wide(addr);
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
     pointer((|| {
         let (out, n) = ntop_text(af, addr, buf, size)?;
         ptr::write_out(buf, &out[..n + 1]);
@@ -610,7 +642,9 @@ fn ntop_text(af: i32, addr: u64, buf: u64, size: u64) -> Result<([u8; 46], usize
 /// `inet_pton(Family, pszAddrString, pAddrBuf)`: 1, 0 for text that is not
 /// an address of the family, or -1 with `WSAEAFNOSUPPORT` (another family)
 /// or `WSAEFAULT` (a NULL pointer).
-pub extern "system" fn inet_pton(af: i32, src: u64, dst: u64) -> i32 {
+pub extern "system" fn inet_pton(af: i32, src: Ptr, dst: Ptr) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if af != AF_INET && af != AF_INET6 {
         fail(WSAEAFNOSUPPORT);
         return -1;
@@ -630,7 +664,10 @@ pub extern "system" fn inet_pton(af: i32, src: u64, dst: u64) -> i32 {
 
 /// `InetNtopW(Family, pAddr, pStringBuf, StringBufSize)` (D907): as
 /// `inet_ntop`, the text in UTF-16 and the size in characters (Learn).
-pub extern "system" fn InetNtopW(af: i32, addr: u64, buf: u64, size: u64) -> u64 {
+pub extern "system" fn InetNtopW(af: i32, addr: Ptr, buf: Ptr, size: Ptr) -> u64 {
+    let addr = nt_types::wide(addr);
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
     pointer((|| {
         let (out, n) = ntop_text(af, addr, buf, size)?;
         let to = ptr::GuestPtr::<u16>::new(buf);
@@ -647,7 +684,10 @@ pub extern "system" fn InetNtopW(af: i32, addr: u64, buf: u64, size: u64) -> u64
 /// characters with the NUL, is written back, also when the buffer is too
 /// small (`WSAEFAULT`, Learn). The protocol information is not looked at:
 /// every provider here writes the same text.
-pub extern "system" fn WSAAddressToStringW(sa: u64, salen: u32, _info: u64, buf: u64, len: u64) -> i32 {
+pub extern "system" fn WSAAddressToStringW(sa: Ptr, salen: u32, _info: Ptr, buf: Ptr, len: Ptr) -> i32 {
+    let sa = nt_types::wide(sa);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     int(started().and_then(|()| {
         if len == 0 {
             return Err(WSAEFAULT);
@@ -679,7 +719,10 @@ fn not_supported_is_invalid(e: u32) -> u32 {
 /// address with an optional scope and port; anything else is `WSAEINVAL`.
 /// The length is written back, also when the buffer is too small
 /// (`WSAEFAULT`, Learn).
-pub extern "system" fn WSAStringToAddressW(string: u64, af: i32, _info: u64, sa: u64, salen: u64) -> i32 {
+pub extern "system" fn WSAStringToAddressW(string: Ptr, af: i32, _info: Ptr, sa: Ptr, salen: Ptr) -> i32 {
+    let string = nt_types::wide(string);
+    let sa = nt_types::wide(sa);
+    let salen = nt_types::wide(salen);
     int(started().and_then(|()| {
         if string == 0 || salen == 0 {
             return Err(WSAEFAULT);

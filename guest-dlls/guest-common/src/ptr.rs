@@ -819,6 +819,7 @@ pod!(
     nt_types::abi::AddrInfo,
     nt_types::abi::SockAddrIn,
     nt_types::abi::SockAddrIn6,
+    nt_types::abi::WsaBuf,
     nt_types::abi::WsaPollFd,
     nt_types::abi::TimeVal,
     nt_types::abi::WsaNetworkEvents,
@@ -829,6 +830,20 @@ pod!(
 // The structures ported to i686 (D1109); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
 pod!(
+    nt_types::abi::WsaData,
+    nt_types::abi::HostEnt,
+    nt_types::abi::ProtoEnt,
+    nt_types::abi::ServEnt,
+    nt_types::abi::AddrInfo,
+    nt_types::abi::SockAddrIn,
+    nt_types::abi::SockAddrIn6,
+    nt_types::abi::WsaBuf,
+    nt_types::abi::WsaPollFd,
+    nt_types::abi::TimeVal,
+    nt_types::abi::WsaNetworkEvents,
+    nt_types::abi::InterfaceInfo,
+    nt_types::abi::FdSet,
+    nt_types::abi::WsaProtocolInfoW,
     nt_types::abi::ActCtxA,
     nt_types::abi::ActCtxSectionKeyedData,
     nt_types::abi::ActCtxSectionKeyedDataAssemblyMetadata,

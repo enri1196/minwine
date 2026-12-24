@@ -6,7 +6,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetFileSizeEx(file: u64, size: u64) -> u32;
-    fn SetFilePointerEx(file: u64, distance: i64, new_position: u64, method: u32) -> u32;
-    fn ReadFile(file: u64, buffer: u64, len: u32, read: u64, overlapped: u64) -> u32;
+    fn GetFileSizeEx(file: SPtr, size: Ptr) -> u32;
+    fn SetFilePointerEx(file: SPtr, distance: i64, new_position: Ptr, method: u32) -> u32;
+    fn ReadFile(file: SPtr, buffer: Ptr, len: u32, read: Ptr, overlapped: Ptr) -> u32;
 }

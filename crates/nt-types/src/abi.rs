@@ -491,16 +491,9 @@ pub use wincrypt::{
     CmsgSignerInfo, CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob,
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
-#[cfg(target_pointer_width = "64")]
 pub use winsock::{
     AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
-    SockAddrIn6, TimeVal, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
-};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use winsock::{
-    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, SockAddrIn, SockAddrIn6, TimeVal,
-    WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
+    SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
 };
 #[cfg(target_pointer_width = "64")]
 pub use x3daudio::{

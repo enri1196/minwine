@@ -20,7 +20,7 @@ pub fn negotiate(requested: u16) -> Result<u16, u32> {
     Ok(if (major, minor) > (2, 2) { HIGH_VERSION } else { requested })
 }
 
-/// `WSADATA` for `version` (Win64 layout, D749 item 8).
+/// `WSADATA` for `version` in the program's layout (D749 item 8).
 pub fn wsa_data(version: u16) -> WsaData {
     let mut d = WsaData {
         version,

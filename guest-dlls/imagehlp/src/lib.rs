@@ -16,6 +16,7 @@
 mod imports;
 
 use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
+use nt_types::{Ptr, SPtr};
 use pe_core::certificates::{self as certs, DataError};
 
 use imports as k;
@@ -97,12 +98,15 @@ fn fail(error: u32) -> u32 {
 /// a NULL count or an unreadable handle `ERROR_INVALID_PARAMETER` (D884).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImageEnumerateCertificates(
-    file: u64,
+    file: SPtr,
     type_filter: u16,
-    count: u64,
-    indices: u64,
+    count: Ptr,
+    indices: Ptr,
     index_count: u32,
 ) -> u32 {
+    let file = nt_types::wide_s(file);
+    let count = nt_types::wide(count);
+    let indices = nt_types::wide(indices);
     let Some(f) = Handle::new(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
     let room = if indices == 0 { 0 } else { index_count };
     let r = certs::enumerate(&f, type_filter, count != 0, room, |slot, i| {
@@ -122,7 +126,9 @@ pub extern "system" fn ImageEnumerateCertificates(
 /// first `sizeof(WIN_CERTIFICATE)` bytes. Every failure is
 /// `ERROR_INVALID_PARAMETER` (D884).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageGetCertificateHeader(file: u64, index: u32, out: u64) -> u32 {
+pub extern "system" fn ImageGetCertificateHeader(file: SPtr, index: u32, out: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let out = nt_types::wide(out);
     let Some(f) = Handle::new(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
     match certs::header(&f, index, out != 0) {
         Ok((bytes, n)) => {
@@ -140,7 +146,10 @@ pub extern "system" fn ImageGetCertificateHeader(file: u64, index: u32, out: u64
 /// needed and the buffer untouched; other failures `ERROR_INVALID_PARAMETER`
 /// (D884).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageGetCertificateData(file: u64, index: u32, out: u64, length: u64) -> u32 {
+pub extern "system" fn ImageGetCertificateData(file: SPtr, index: u32, out: Ptr, length: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let out = nt_types::wide(out);
+    let length = nt_types::wide(length);
     let Some(f) = Handle::new(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
     let len = GuestPtr::<u32>::new(length);
     let have = (length != 0).then(|| len.read());

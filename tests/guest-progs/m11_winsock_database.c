@@ -127,7 +127,7 @@ static void protocols(void) {
         }
         expect("one protoent a thread", p == q, 1);
     }
-    expect("protoent size", sizeof(struct protoent), 24);
+    expect("protoent size", sizeof(struct protoent), sizeof(void *) == 8 ? 24 : 12);
     WSASetLastError(0);
     expect_null("getprotobyname NULL", getprotobyname(0), WSAEFAULT);
     observe_proto("proto-TCP", getprotobyname("TCP"));
@@ -165,7 +165,7 @@ static void services(void) {
     service("domain", "tcp", 53, "tcp");
     service("ntp", "udp", 123, "udp");
     service("http", 0, 80, "tcp");
-    expect("servent size", sizeof(struct servent), 32);
+    expect("servent size", sizeof(struct servent), sizeof(void *) == 8 ? 32 : 16);
     WSASetLastError(0);
     expect_null("getservbyname NULL", getservbyname(0, "tcp"), WSAEFAULT);
     observe_serv("serv-alias-www", getservbyname("www", "tcp"));

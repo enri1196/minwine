@@ -14,10 +14,11 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use nt_types::{Ptr, SPtr};
 
 use guest_common::field;
 use guest_common::handles::Table;
-use nt_types::abi::Overlapped;
+use nt_types::abi::{Overlapped, WsaBuf};
 use nt_types::socket::{self as ns, MAX_TRANSFER, kind, msg, op, ready};
 use winsock::error::*;
 use winsock::overlapped::{self as ov, STATUS_PENDING};
@@ -77,10 +78,8 @@ fn buffers(at: u64, count: u32) -> R<Vec<(u32, u64), ProcessHeap>> {
     }
     let mut v = Vec::new_in(ProcessHeap::new());
     v.try_reserve_exact(count as usize).map_err(|_| WSAENOBUFS)?;
-    // `WSABUF` is `{ ULONG len; CHAR *buf; }`: two 8-byte words on x64,
-    // the length in the low half of the first.
-    for b in ptr::GuestSlice::new(ptr::GuestPtr::<[u64; 2]>::new(at), count as usize).iter() {
-        v.push((b[0] as u32, b[1]));
+    for b in ptr::GuestSlice::new(ptr::GuestPtr::<WsaBuf>::new(at), count as usize).iter() {
+        v.push((b.len, nt_types::wide(b.buf)));
     }
     if v.iter().any(|&(len, b)| b == 0 && len != 0) {
         return Err(WSAEFAULT);
@@ -216,10 +215,10 @@ fn scatter(o: &Op) {
 fn complete(mut o: Owned, r: Result<(), Option<u32>>) {
     scatter(&o);
     let ovp = GuestPtr::<Overlapped>::new(o.overlapped);
-    field!(ovp, Overlapped.internal_high).write(o.done as u64);
-    ptr::store_u64_release(field!(ovp, Overlapped.internal).addr(), u64::from(ov::completion_status(r)));
+    field!(ovp, Overlapped.internal_high).write(nt_types::narrow(o.done as u64));
+    ptr::store_ptr_release(field!(ovp, Overlapped.internal).addr(), u64::from(ov::completion_status(r)));
     if o.routine == 0 {
-        let event = field!(ovp, Overlapped.event).read() & !1;
+        let event = nt_types::wide_s(field!(ovp, Overlapped.event).read()) & !1;
         if event != 0 {
             im::NtSetEvent(event, 0);
         }
@@ -242,7 +241,8 @@ fn complete(mut o: Owned, r: Result<(), Option<u32>>) {
 /// The completion routine's APC on the calling thread: `void
 /// CompletionRoutine(DWORD dwError, DWORD cbTransferred, LPWSAOVERLAPPED
 /// lpOverlapped, DWORD dwFlags)`.
-extern "system" fn routine_apc(h: u64) {
+extern "system" fn routine_apc(h: Ptr) {
+    let h = nt_types::wide(h);
     let Some(o) = OPS.remove(h) else { return };
     let (routine, error, n, ovp) = (o.routine, o.error, o.done as u64, o.overlapped);
     drop(o);
@@ -250,7 +250,8 @@ extern "system" fn routine_apc(h: u64) {
 }
 
 /// The worker thread of a pending operation.
-extern "system" fn worker(h: u64) -> u32 {
+extern "system" fn worker(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     let Some(mut o) = OPS.remove(h) else { return 0 };
     loop {
         if let Step::Done(r) = attempt(&mut o, true) {
@@ -311,7 +312,7 @@ fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
     } else {
         // The event starts unsignaled, as an overlapped file call's does
         // (inferred for a socket).
-        let event = field!(ovp, Overlapped.event).read() & !1;
+        let event = nt_types::wide_s(field!(ovp, Overlapped.event).read()) & !1;
         if event != 0 {
             im::NtResetEvent(event, 0);
         }
@@ -330,7 +331,7 @@ fn run(mut o: Op, count: u64, flags_out: u64) -> R<i32> {
         }
         Step::Wait => {
             field!(ovp, Overlapped.internal_high).write(0);
-            ptr::store_u64_release(field!(ovp, Overlapped.internal).addr(), u64::from(STATUS_PENDING));
+            ptr::store_ptr_release(field!(ovp, Overlapped.internal).addr(), u64::from(STATUS_PENDING));
             let h = OPS.insert(o).map_err(|_| WSAENOBUFS)?;
             let t = im::CreateThread(0, 0, ptr::fn_addr(worker as *const ()), h, 0, 0);
             if t == 0 {
@@ -378,7 +379,13 @@ fn new_op(s: u64, recv: bool, flags: u32, bufs: u64, n: u32, ovl: u64, routine: 
 /// `int WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD
 /// lpNumberOfBytesRecvd, LPDWORD lpFlags, LPWSAOVERLAPPED lpOverlapped,
 /// LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`.
-pub extern "system" fn WSARecv(s: u64, bufs: u64, n: u32, recvd: u64, flags: u64, ovl: u64, routine: u64) -> i32 {
+pub extern "system" fn WSARecv(s: SPtr, bufs: Ptr, n: u32, recvd: Ptr, flags: Ptr, ovl: Ptr, routine: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let bufs = nt_types::wide(bufs);
+    let recvd = nt_types::wide(recvd);
+    let flags = nt_types::wide(flags);
+    let ovl = nt_types::wide(ovl);
+    let routine = nt_types::wide(routine);
     int(started().and_then(|()| {
         // lpNumberOfBytesRecvd may be NULL only for an overlapped call
         // (Learn); lpFlags never (inferred).
@@ -393,7 +400,12 @@ pub extern "system" fn WSARecv(s: u64, bufs: u64, n: u32, recvd: u64, flags: u64
 /// `int WSASend(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD
 /// lpNumberOfBytesSent, DWORD dwFlags, LPWSAOVERLAPPED lpOverlapped,
 /// LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`.
-pub extern "system" fn WSASend(s: u64, bufs: u64, n: u32, sent: u64, flags: u32, ovl: u64, routine: u64) -> i32 {
+pub extern "system" fn WSASend(s: SPtr, bufs: Ptr, n: u32, sent: Ptr, flags: u32, ovl: Ptr, routine: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let bufs = nt_types::wide(bufs);
+    let sent = nt_types::wide(sent);
+    let ovl = nt_types::wide(ovl);
+    let routine = nt_types::wide(routine);
     int(started().and_then(|()| {
         if ovl == 0 && sent == 0 {
             return Err(WSAEFAULT);
@@ -408,20 +420,24 @@ pub extern "system" fn WSASend(s: u64, bufs: u64, n: u32, sent: u64, flags: u32,
 /// overlapped `WSARecv` or `WSASend` left. `fWait` waits on the
 /// structure's event, which Learn requires for it; without one it is
 /// `WSA_INVALID_PARAMETER` (inferred).
-pub extern "system" fn WSAGetOverlappedResult(s: u64, ovl: u64, cb: u64, wait: u32, flags: u64) -> i32 {
+pub extern "system" fn WSAGetOverlappedResult(s: SPtr, ovl: Ptr, cb: Ptr, wait: u32, flags: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let ovl = nt_types::wide(ovl);
+    let cb = nt_types::wide(cb);
+    let flags = nt_types::wide(flags);
     let r = started().and_then(|()| {
         if ovl == 0 || cb == 0 || flags == 0 {
             return Err(WSAEFAULT);
         }
         crate::sock::info(s)?;
         let o = GuestPtr::<Overlapped>::new(ovl);
-        let status = || ptr::load_u64(field!(o, Overlapped.internal).addr()) as u32;
+        let status = || ptr::load_ptr(field!(o, Overlapped.internal).addr()) as u32;
         let mut st = status();
         if st == STATUS_PENDING {
             if wait == 0 {
                 return Err(ov::WSA_IO_INCOMPLETE);
             }
-            let event = field!(o, Overlapped.event).read() & !1;
+            let event = nt_types::wide_s(field!(o, Overlapped.event).read()) & !1;
             if event == 0 {
                 return Err(WSA_INVALID_PARAMETER);
             }

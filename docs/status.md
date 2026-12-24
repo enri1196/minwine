@@ -2224,6 +2224,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   This PC, its drives and folders, with the program's callback and root, a
   name box and "Make New Folder". `SHParseDisplayName` and
   `ILCreateFromPath`. Cases `m11_browse` and `m11_wow64_browse`.
+- 32-bit programs, sockets and the small system DLLs (M11, D1128): ws2_32,
+  wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt,
+  imagehlp, cfgmgr32 and cryptsp, each with what its 64-bit build has. Cases
+  `m11_wow64_winsock`, `_wsa_overlapped`, `_winsock_database`,
+  `_winsock_address_text` and `m11_wow64_small_dlls`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

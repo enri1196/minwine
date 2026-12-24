@@ -6,8 +6,8 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ws2_32", raw_ws2_32;
-    fn getsockopt(s: u64, level: i32, name: i32, val: u64, lenp: u64) -> i32;
-    fn setsockopt(s: u64, level: i32, name: i32, val: u64, len: i32) -> i32;
-    fn recv(s: u64, buf: u64, len: i32, flags: i32) -> i32;
-    fn recvfrom(s: u64, buf: u64, len: i32, flags: i32, from: u64, fromlen: u64) -> i32;
+    fn getsockopt(s: SPtr, level: i32, name: i32, val: Ptr, lenp: Ptr) -> i32;
+    fn setsockopt(s: SPtr, level: i32, name: i32, val: Ptr, len: i32) -> i32;
+    fn recv(s: SPtr, buf: Ptr, len: i32, flags: i32) -> i32;
+    fn recvfrom(s: SPtr, buf: Ptr, len: i32, flags: i32, from: Ptr, fromlen: Ptr) -> i32;
 }

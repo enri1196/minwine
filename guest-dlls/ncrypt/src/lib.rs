@@ -12,6 +12,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
@@ -23,7 +25,7 @@ const NTE_INVALID_HANDLE: u32 = 0x8009_0026;
 /// `SECURITY_STATUS NCryptFreeObject(NCRYPT_HANDLE hObject)` (Learn):
 /// `NTE_INVALID_HANDLE`, as no handle is valid.
 #[unsafe(no_mangle)]
-pub extern "system" fn NCryptFreeObject(_object: u64) -> u32 {
+pub extern "system" fn NCryptFreeObject(_object: Ptr) -> u32 {
     NTE_INVALID_HANDLE
 }
 
@@ -33,11 +35,11 @@ pub extern "system" fn NCryptFreeObject(_object: u64) -> u32 {
 /// arguments (inferred); nothing is written.
 #[unsafe(no_mangle)]
 pub extern "system" fn NCryptGetProperty(
-    _object: u64,
-    _property: u64,
-    _output: u64,
+    _object: Ptr,
+    _property: Ptr,
+    _output: Ptr,
     _cb_output: u32,
-    _result: u64,
+    _result: Ptr,
     _flags: u32,
 ) -> u32 {
     NTE_INVALID_HANDLE
