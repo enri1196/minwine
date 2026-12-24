@@ -7616,3 +7616,13 @@ user32.dll SetMenuItemInfoA                         tested   tests=conformance:m
 user32.dll SetWindowContextHelpId                   tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # kept as a window property, which EnumProps lists (D1201)
 user32.dll WaitForInputIdle                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the first wait for a message with an empty queue; a console program is WAIT_FAILED at once (D1201)
 user32.dll keybd_event                              stub     tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # synthetic input out of scope (D405, D428); logged once, nothing inserted, as SendInput (D905, D1201)
+# D1202 (M11, WoW64): what BioShock and Batman: Arkham City import from
+# kernel32, dbghelp, shell32 and faultrep.
+kernel32.dll OpenFile                                 partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # Learn's styles; OF_PROMPT shows no box and fails, logged once (D1202)
+dbghelp.dll SymGetModuleInfo64                       partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # headers and loader list; the symbols are the exports, no PDB is read (D774, D1202)
+dbghelp.dll SymGetSymFromAddr64                      partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # exports only, SYMFLAG_EXPORT: no PDB is read (D774, D1202)
+dbghelp.dll SymLoadModule64                          partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # modules this process has loaded; another is ERROR_MOD_NOT_FOUND (D1202)
+dbghelp.dll SymSetSearchPath                         partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # accepted; no symbol file is read (D1202)
+shell32.dll Shell_NotifyIconA                        partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # no notification area: FALSE, ERROR_NOT_SUPPORTED, logged once (D1202)
+shell32.dll Shell_NotifyIconW                        partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # no notification area: FALSE, ERROR_NOT_SUPPORTED, logged once (D1202)
+faultrep.dll ReportFault                              partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # frrvErrNoDW: there is no error reporting; logged once (D1202)

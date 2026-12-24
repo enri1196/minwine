@@ -1062,6 +1062,7 @@ Heap32ListNext
 Heap32Next
 Module32First
 Module32Next
+OpenFile
 SetEnvironmentStringsA
 _hread
 _hwrite

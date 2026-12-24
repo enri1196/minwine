@@ -25,6 +25,7 @@ mod idl;
 mod imports;
 mod link;
 mod mkdir;
+mod notify;
 mod recent;
 
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_ptr};

@@ -45,6 +45,7 @@ mod imm;
 mod inet;
 mod info;
 mod ldr;
+mod legacy;
 mod listview;
 mod mmdeviceapi;
 mod mmreg;
@@ -59,6 +60,7 @@ mod registry;
 mod richedit;
 mod rtl;
 mod shell;
+mod symbols;
 mod user;
 mod usp10;
 mod uxtheme;
@@ -101,6 +103,7 @@ pub use commctrl::{
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
+pub use legacy::{NOTIFY_ICON_DATA_A_SIZES, NOTIFY_ICON_DATA_W_SIZES, OfStruct};
 pub use listview::{
     HdHitTestInfo, HdItemW, HdLayout, LvColumnW, LvFindInfoW, LvHitTestInfo, LvItemW, NmHeaderW, NmItemActivate,
     NmListView, NmLvCacheHint, NmLvCustomDraw, NmLvDispInfoW, NmLvFindItemW, NmLvKeyDown, NmTreeViewW, NmTvCustomDraw,
@@ -392,6 +395,7 @@ pub(crate) use user::{
     MsLlHookStruct, NonClientMetricsA,
 };
 // Ported to i686 (D1127).
+pub use symbols::{ImagehlpModule64, ImagehlpSymbol64};
 #[cfg(target_pointer_width = "32")]
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CursorInfo, CwpRetStruct,

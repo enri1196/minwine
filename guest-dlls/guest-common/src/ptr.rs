@@ -394,6 +394,8 @@ pod!(
     nt_types::abi::OutlineTextMetricW,
     nt_types::abi::TextMetricA,
 );
+// dbghelp's records and OpenFile's (D1202).
+pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,

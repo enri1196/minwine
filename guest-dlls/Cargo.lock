@@ -718,6 +718,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "faultrep"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "ff"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

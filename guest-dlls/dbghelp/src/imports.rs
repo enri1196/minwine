@@ -6,6 +6,7 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64;
+    fn RtlImageNtHeader(base: Ptr) -> u64;
     fn RtlImageDirectoryEntryToData(base: Ptr, mapped: u8, entry: u16, size: Ptr) -> u64;
     fn LdrLockLoaderLock(flags: u32, state: Ptr, cookie: Ptr) -> u32;
     fn LdrUnlockLoaderLock(flags: u32, cookie: Ptr) -> u32;

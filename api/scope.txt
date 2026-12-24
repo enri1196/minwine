@@ -41,6 +41,7 @@ tier shell32.dll                   later
 tier shfolder.dll                  later
 tier mpr.dll                       later
 tier msacm32.dll                   later
+tier faultrep.dll                  later
 tier riched20.dll                  later
 tier msftedit.dll                  later
 tier shlwapi.dll                   later
@@ -903,6 +904,13 @@ plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-downl
 plan gdi32.dll CreateDCA|CreateFontA|CreateFontIndirectA|Escape|ExtEscape|GetCharacterPlacementA|GetCharacterPlacementW|GetCurrentObject|GetFontLanguageInfo|GetMapMode|GetObjectType|GetOutlineTextMetricsA|GetTextMetricsA|GetViewportExtEx|GetWindowExtEx|OffsetViewportOrgEx|PtVisible|ScaleViewportExtEx|ScaleWindowExtEx|SetViewportExtEx|SetWindowExtEx|TranslateCharsetInfo M11
 # D1201 (M11, WoW64): BioShock's and Batman: Arkham City's user32 names.
 plan user32.dll DefMDIChildProcA|DefMDIChildProcW|DrawTextA|DrawTextExA|FlashWindow|GetMenuCheckMarkDimensions|GetMenuItemInfoA|GetMenuStringA|GetWindowContextHelpId|InsertMenuItemA|SetMenuItemInfoA|SetWindowContextHelpId|WaitForInputIdle|keybd_event M11
+# D1202 (M11, WoW64): BioShock's and Batman: Arkham City's imports from
+# kernel32, dbghelp, shell32 and faultrep.
+plan dbghelp.dll SymGetModuleInfo64|SymGetSymFromAddr64|SymLoadModule64|SymSetSearchPath M11
+plan faultrep.dll ReportFault M11
+plan faultrep.dll * later
+plan kernel32.dll OpenFile M11
+plan shell32.dll Shell_NotifyIconA|Shell_NotifyIconW M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11

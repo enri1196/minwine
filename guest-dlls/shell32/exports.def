@@ -59,3 +59,6 @@ SHSetKnownFolderPath
 ShellExecuteA
 ShellExecuteExW
 ShellExecuteW
+; D1202: they fail, there is no notification area.
+Shell_NotifyIconA
+Shell_NotifyIconW
