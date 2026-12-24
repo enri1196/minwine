@@ -1562,9 +1562,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MsiProcessMessage`, `MsiFormatRecord`, `MsiEvaluateCondition`), and
   their return codes map as documented. msi.dll exports every function at
   Windows' ordinal (run 49670324904). Self-checking case
-  `m11_msi_custom_action`, on our own 64-bit DLL. A 32-bit custom action
-  DLL fails visibly (error 193) until WoW64: so does the Visual C++
-  package's WixDependencyCheck.
+  `m11_msi_custom_action`, on our own 64-bit DLL. A DLL of the other width
+  than the installing process runs in the `msiexec.exe` of its own (D1133), as
+  the Visual C++ package's 32-bit WixDependencyCheck does. Case
+  `m11_msi_custom_action_dll32`.
 - EXE custom actions (M11, installer slice 4b, D932): types 2, 18, 34 and 50
   run as child processes through `CreateProcessW`. A nonzero exit code fails
   the install unless Continue is set. Types 2, 18 and 50 run in System32, as on
@@ -2164,8 +2165,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
   for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
   calls convert the x86 structures. user32 also exports `GetClassInfoA/W`,
-  `wsprintfA` and `wvsprintfA` in both widths. Case `m11_wow64_user32`. Not
-  yet: msi.
+  `wsprintfA` and `wvsprintfA` in both widths. Case `m11_wow64_user32`.
 - 32-bit programs, overlapped I/O and real installers' stubs (M11, D1117): a
   request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
   `CancelIoEx` finds it, job limits and the processor records have their x86
@@ -2230,8 +2230,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_wow64_winsock`, `_wsa_overlapped`, `_winsock_database`,
   `_winsock_address_text` and `m11_wow64_small_dlls`.
 - 32-bit programs, sound (M11, D1129): winmm (the time functions, waveOut and
-  PlaySound) and mmdevapi (WASAPI's shared mode). dsound and xaudio2_9 are
-  64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
+  PlaySound) and mmdevapi (WASAPI's shared mode). xaudio2_9 is 64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
   `_playsound`, `_mmdevice` and `m11_wow64_wasapi*`.
 - 32-bit programs, five more DLLs (M11, D1130): usp10, setupapi, winhttp and
   gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
@@ -2248,6 +2247,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   control word and `_CI*` functions, and descriptors inherited by a 32-bit
   child work. `msvcp140.dll` is still 64-bit only. Cases `m11_wow64_crt_*`,
   `_msvcrt_*`, `_cxxeh*`, `_seh`, `_seh4` and `_math_smoke`.
+- 32-bit programs, the last DLLs installers use (M11, D1133): msi and
+  `msiexec.exe`, so that a 32-bit setup program installs 32-bit and 64-bit
+  packages, with custom actions of either width; DirectInput, XInput, HID,
+  DirectSound, avrt, tbs and ntdsapi. The Visual C++ x64 runtime package
+  uninstalls without `IGNOREDEPENDENCIES=ALL`. Programs of both widths read the
+  version of a 32-bit file, and `MsiGetFeatureState` and
+  `MsiGetComponentState` answer. Cases `m11_wow64_msi_*`,
+  `_dinput_scripted`, `_xinput_*`, `_hid_scripted`, `_dsound*`,
+  `_tbs_ntdsapi` and `_delayload`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

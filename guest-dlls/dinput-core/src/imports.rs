@@ -7,13 +7,13 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn RtlPcToFileHeader(pc: u64, base: u64) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, n: i32, dst: u64, size: i32) -> i32;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32) -> i32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

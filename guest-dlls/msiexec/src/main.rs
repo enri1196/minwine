@@ -47,6 +47,11 @@ fn run() -> u32 {
     let mut utf8 = [0u8; MAX_UTF8];
     let n = command_line(&mut utf8);
     let line = core::str::from_utf8(&utf8[..n]).unwrap_or("");
+    // msi.dll's own option: run a DLL custom action of this width for the
+    // process at the other end of two inherited pipes (D1133).
+    if let Some((read, write)) = custom_action(after_program_name(line)) {
+        return imports::minwine_custom_action(read, write);
+    }
     let command = match msiexec::parse(after_program_name(line)) {
         Ok(c) => c,
         Err(Bad::Invalid) => {
@@ -103,6 +108,12 @@ fn run() -> u32 {
             imports::MsiConfigureProductExW(wide.as_ptr() as u64, 0, state, props.as_ptr() as u64)
         }
     }
+}
+
+/// The two handles of `/MinwineCustomAction <read> <write>`.
+fn custom_action(arguments: &str) -> Option<(u64, u64)> {
+    let (read, write) = arguments.strip_prefix("/MinwineCustomAction ")?.trim().split_once(' ')?;
+    Some((read.parse().ok()?, write.parse().ok()?))
 }
 
 /// The process's command line, in UTF-8, into `out`: its length.

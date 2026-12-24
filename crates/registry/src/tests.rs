@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 20);
+    assert_eq!(seed::LEVEL, 21);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1772,4 +1772,31 @@ fn a_store_has_the_device_enumerator_in_the_32_bit_view() {
     let dll = seed::sz(r"%SystemRoot%\SysWOW64\MMDevApi.dll");
     assert_eq!(value(server, ""), Some((seed::REG_EXPAND_SZ, dll)));
     assert_eq!(value(server, "ThreadingModel"), Some((REG_SZ, seed::sz("Both"))));
+}
+
+/// Level 21 (D1133): DirectInput's classes for 32-bit programs, those of the
+/// 64-bit view with SysWOW64's servers.
+#[test]
+fn a_store_has_directinputs_classes_in_the_32_bit_view() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+    txn.set_seed_level(20).unwrap();
+    seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    drop(txn);
+    let value = |p: &str, name: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let k = t.key(t.lookup(ROOT, &refs)?)?;
+        k.value(&u(name)).map(|v| (v.ty, v.data.clone()))
+    };
+    for ((class, server), (class64, server64, name, dll)) in
+        seed::WOW64_DIRECTINPUT_CLASSES.into_iter().zip(seed::DIRECTINPUT_CLASSES)
+    {
+        assert_eq!(class.replace(r"Wow6432Node\", ""), class64);
+        assert_eq!(server.replace(r"Wow6432Node\", ""), server64);
+        assert_eq!(value(class, ""), Some((REG_SZ, seed::sz(name))));
+        assert_eq!(value(server, ""), Some((REG_SZ, seed::sz(&format!(r"C:\Windows\SysWOW64\{dll}")))));
+        assert_eq!(value(server, "ThreadingModel"), Some((REG_SZ, seed::sz("Both"))));
+    }
 }

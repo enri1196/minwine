@@ -956,42 +956,7 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
                 errs.push(format!("{dll} exports {} forwarded to {got:?}, but its exports.def says {want}", e.name));
             }
         }
-        // An explicit ordinal (`Name @N`, oleaut32's, D321) must be the
-        // ordinal the binary exports the name at. An ordinal-only export
-        // (`Name @N NONAME`, xinput1_4's, D453) must be at its ordinal
-        // without a name, and every nameless entry of the binary must be
-        // one of those.
-        if let Some(ed) = &pe.export_data {
-            let base = ed.export_directory_table.ordinal_base;
-            let entry =
-                |ordinal: u32| match ordinal.checked_sub(base).and_then(|i| ed.export_address_table.get(i as usize)) {
-                    Some(goblin::pe::export::ExportAddressTableEntry::ExportRVA(r)) if *r != 0 => Some(*r),
-                    _ => None,
-                };
-            for e in def.exports.iter().filter(|e| e.forward.is_none()) {
-                let Some(want) = e.ordinal else { continue };
-                let rva = pe.exports.iter().find(|x| x.name == Some(e.name.as_str())).map(|x| x.rva as u32);
-                if e.noname {
-                    if rva.is_some() || entry(want).is_none() {
-                        errs.push(format!(
-                            "{dll} does not export ordinal {want} without a name, as its exports.def says"
-                        ));
-                    }
-                } else if rva.is_none() || rva != entry(want) {
-                    errs.push(format!("{dll} does not export {} at ordinal {want}, as its exports.def says", e.name));
-                }
-            }
-            let named: BTreeSet<usize> = ed.export_ordinal_table.iter().map(|&i| usize::from(i)).collect();
-            for (i, _) in ed.export_address_table.iter().enumerate() {
-                let ordinal = base + i as u32;
-                if named.contains(&i) || entry(ordinal).is_none() {
-                    continue;
-                }
-                if !def.exports.iter().any(|e| e.noname && e.ordinal == Some(ordinal)) {
-                    errs.push(format!("{dll} exports ordinal {ordinal} without a name, which its exports.def lacks"));
-                }
-            }
-        }
+        errs.extend(ordinal_errors(dll, def, &pe));
         let built: BTreeSet<String> = pe.exports.iter().filter_map(|e| e.name.map(String::from)).collect();
         let declared: BTreeSet<String> = def.exports.iter().filter(|e| !e.noname).map(|e| e.name.clone()).collect();
         for extra in built.difference(&declared) {
@@ -1009,6 +974,50 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     errs.extend(crate::guest::alloc_outside_group(root)?);
     errs.extend(wow64_binaries(root, &defs_by_dll)?);
     Ok(errs)
+}
+
+/// The address `pe` exports at `ordinal`; `None` for a hole or a forwarder.
+fn ordinal_rva(pe: &goblin::pe::PE, ordinal: u32) -> Option<u32> {
+    let ed = pe.export_data.as_ref()?;
+    let i = ordinal.checked_sub(ed.export_directory_table.ordinal_base)?;
+    match ed.export_address_table.get(i as usize) {
+        Some(goblin::pe::export::ExportAddressTableEntry::ExportRVA(r)) if *r != 0 => Some(*r),
+        _ => None,
+    }
+}
+
+/// An explicit ordinal (`Name @N`, oleaut32's, D321) must be the ordinal the
+/// binary exports the name at. An ordinal-only export (`Name @N NONAME`,
+/// xinput1_4's, D453) must be at its ordinal without a name, and every
+/// nameless entry of the binary must be one of those. A name a 32-bit binary
+/// lacks is [`wow64_binaries`]' to judge.
+fn ordinal_errors(dll: &str, def: &defs::DefFile, pe: &goblin::pe::PE) -> Vec<String> {
+    let mut errs = Vec::new();
+    let Some(ed) = &pe.export_data else { return errs };
+    let base = ed.export_directory_table.ordinal_base;
+    let entry = |ordinal| ordinal_rva(pe, ordinal);
+    for e in def.exports.iter().filter(|e| e.forward.is_none()) {
+        let Some(want) = e.ordinal else { continue };
+        let rva = pe.exports.iter().find(|x| x.name == Some(e.name.as_str())).map(|x| x.rva as u32);
+        if e.noname {
+            if rva.is_some() || entry(want).is_none() {
+                errs.push(format!("{dll} does not export ordinal {want} without a name, as its exports.def says"));
+            }
+        } else if (rva.is_none() && pe.is_64) || (rva.is_some() && rva != entry(want)) {
+            errs.push(format!("{dll} does not export {} at ordinal {want}, as its exports.def says", e.name));
+        }
+    }
+    let named: BTreeSet<usize> = ed.export_ordinal_table.iter().map(|&i| usize::from(i)).collect();
+    for (i, _) in ed.export_address_table.iter().enumerate() {
+        let ordinal = base + i as u32;
+        if named.contains(&i) || entry(ordinal).is_none() {
+            continue;
+        }
+        if !def.exports.iter().any(|e| e.noname && e.ordinal == Some(ordinal)) {
+            errs.push(format!("{dll} exports ordinal {ordinal} without a name, which its exports.def lacks"));
+        }
+    }
+    errs
 }
 
 /// A guest DLL's 32-bit preferred base, from its x86-64 one: slot k of the
@@ -1124,7 +1133,10 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             }
             let target = std::fs::read(dir.join(&idll)).unwrap_or_default();
             let exported = goblin::pe::PE::parse(&target)
-                .map(|t| t.exports.iter().any(|e| e.name == Some(imp.name.as_ref())))
+                .map(|t| match imp.name.strip_prefix("ORDINAL ").and_then(|n| n.parse().ok()) {
+                    Some(n) => ordinal_rva(&t, n).is_some(),
+                    None => t.exports.iter().any(|e| e.name == Some(imp.name.as_ref())),
+                })
                 .unwrap_or(false);
             if !exported {
                 errs.push(format!(
@@ -1133,6 +1145,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
                 ));
             }
         }
+        errs.extend(ordinal_errors(&dll, def, &pe).into_iter().map(|e| format!("syswow64: {e}")));
         println!("syswow64: {dll} exports {} of the {} names of its exports.def", built.len(), declared.len());
         // Four have no import library of their own in llvm-mingw: kernelbase's
         // exports are kernel32's names with kernel32's decorations, and

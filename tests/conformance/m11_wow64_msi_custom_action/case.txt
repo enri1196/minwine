@@ -1,0 +1,12 @@
+# m11_msi_custom_action in a 32-bit process (D1133): ca.msi holds the 32-bit
+# custom action DLL here (tests/guest-progs/m11_wow64_msi_ca.c, committed as
+# tests/fixtures/msi/ca32.dll), which the 32-bit msi.dll loads. The EXE is the
+# 64-bit one. `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures` writes
+# ca.msi.
+exe = m11_wow64_msi_custom_action.exe
+files = m11_msi_ca_exe.exe
+since = M11
+oracle = no
+timeout-seconds = 240
+profiles = no-display
+input = ca.msi ca.msi

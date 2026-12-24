@@ -622,13 +622,13 @@ fn install_fixture_reads_back() {
 }
 
 /// The custom action package (installer slice 4a, D930, D931): a per-machine
-/// x64 package with no files, whose Binary row `CA` is our own 64-bit
-/// custom action DLL (`tests/fixtures/msi/ca64.dll`, built from
-/// `tests/guest-progs/m11_msi_ca.c`). Its execute sequence runs `Record`
+/// x64 package with no files, whose Binary row `CA` is `dll`, our own custom
+/// action DLL (`tests/fixtures/msi/ca64.dll`, built from
+/// `tests/guest-progs/m11_msi_ca.c`, or `ca32.dll`). Its execute sequence runs `Record`
 /// then `Report` (type 1), with `Skip` before them when SKIPCA is set and
 /// `Fail` between them when FAILCA is set. It registers no product. Its
 /// bytes are the same on every run.
-pub(crate) fn ca_package() -> Vec<u8> {
+pub(crate) fn ca_package(dll: &[u8]) -> Vec<u8> {
     let mut db = msi::Package::create(PackageType::Installer, Cursor::new(Vec::new())).unwrap();
     {
         let info = db.summary_info_mut();
@@ -715,7 +715,7 @@ pub(crate) fn ca_package() -> Vec<u8> {
         vec![id("Name", 72), Column::build("Data").binary()],
         vec![vec![s("CA"), Value::Binary], vec![s("EXE"), Value::Binary]],
     );
-    db.write_stream("Binary.CA").unwrap().write_all(CA_DLL).unwrap();
+    db.write_stream("Binary.CA").unwrap().write_all(dll).unwrap();
     db.write_stream("Binary.EXE").unwrap().write_all(CA_EXE).unwrap();
     table(
         &mut db,
@@ -862,27 +862,39 @@ pub(crate) fn ca_package() -> Vec<u8> {
     bytes
 }
 
-/// The custom action DLL `ca_package` embeds.
+/// The custom action DLL of `ca.msi`.
 const CA_DLL: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca64.dll");
+/// The same DLL built for i686, for the twin of the case in a 32-bit
+/// process (D1133), from tests/guest-progs/m11_wow64_msi_ca.c.
+const CA_DLL32: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca32.dll");
 /// The custom action EXE `ca_package` embeds (D932), built from
 /// tests/guest-progs/m11_msi_ca_exe.c.
 const CA_EXE: &[u8] = include_bytes!("../../../../tests/fixtures/msi/caexe64.exe");
 
-/// The copy the m11_msi_custom_action conformance case runs (D931).
-fn ca_case_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/m11_msi_custom_action/ca.msi")
+/// The package conformance case `case` runs (D931).
+fn ca_case_path(case: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/conformance/{case}/ca.msi"))
 }
 
 #[test]
 fn ca_fixture() {
-    let built = ca_package();
-    assert_eq!(built, ca_package(), "the package must be the same on every build");
-    let path = ca_case_path();
-    if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, &built).unwrap();
-        return;
+    // The program's width in the case's name, then the DLL's: the last two
+    // run it in the msiexec.exe of its own width (D1133).
+    for (case, dll) in [
+        ("m11_msi_custom_action", CA_DLL),
+        ("m11_wow64_msi_custom_action", CA_DLL32),
+        ("m11_msi_custom_action_dll32", CA_DLL32),
+        ("m11_wow64_msi_custom_action_dll64", CA_DLL),
+    ] {
+        let built = ca_package(dll);
+        assert_eq!(built, ca_package(dll), "the package must be the same on every build");
+        let path = ca_case_path(case);
+        if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &built).unwrap();
+            continue;
+        }
+        let have = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(have == built, "{} differs: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures", path.display());
     }
-    let have = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert!(have == built, "{} differs: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures", path.display());
 }

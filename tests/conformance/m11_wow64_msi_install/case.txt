@@ -1,0 +1,9 @@
+# m11_msi_install in a 32-bit process (D1133): the package goes to the 64-bit
+# Program Files and registry view it names, through MsiInstallProductW and
+# through SysWOW64's msiexec.exe.
+exe = m11_wow64_msi_install.exe
+since = M11
+oracle = no
+timeout-seconds = 240
+profiles = no-display
+input = install.msi install.msi

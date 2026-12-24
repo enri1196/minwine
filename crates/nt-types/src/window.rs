@@ -870,6 +870,11 @@ pub mod dinput {
     /// answer is E_NOTIMPL).
     pub const SEND: u64 = 19;
 
+    /// The size [`DATA`] takes and writes for a DIDEVICEOBJECTDATA: x64's,
+    /// for a 32-bit DLL too, which drops the high half of each `uAppData`
+    /// (the thunk area could not hold every record).
+    pub const RECORD: u32 = 24;
+
     /// The most records one device keeps, whatever DIPROP_BUFFERSIZE asks
     /// (minwine's bound on memory): [`DATA`]'s count never exceeds it, so a
     /// DLL's buffer for this many records takes any answer.

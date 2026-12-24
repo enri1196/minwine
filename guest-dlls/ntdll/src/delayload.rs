@@ -19,10 +19,11 @@ use core::mem::size_of;
 
 use nt_types::NtStatus;
 use nt_types::abi::{AnsiString, BuffPtr, MemoryBasicInformation, UnicodeString};
+use pe_core::image::Format;
 use rtl::delayload::{self, Env, Import, Info};
 
 use crate::heap::ProcessHeap;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32, read_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32};
 use crate::stubs;
 use nt_types::Ptr;
 
@@ -38,7 +39,7 @@ const WRITABLE: u32 = 0x04 | 0x08 | 0x40 | 0x80;
 /// The longest DLL name loaded (`MAX_PATH` units, the NUL excluded).
 const MAX_NAME: usize = 259;
 
-/// Run `write` on the eight bytes at `addr`, making their page read-write
+/// Run `write` on the pointer at `addr`, making their page read-write
 /// first when it is not, and restoring its protection after.
 fn writable(addr: u64, write: impl FnOnce()) {
     let mut mbi = MemoryBasicInformation::default();
@@ -55,7 +56,7 @@ fn writable(addr: u64, write: impl FnOnce()) {
         write();
         return;
     }
-    let (mut base, mut size, mut old) = (addr, 8u64, 0u32);
+    let (mut base, mut size, mut old) = (addr, size_of::<Ptr>() as u64, 0u32);
     let changed = stubs::NtProtectVirtualMemory(
         nt_types::narrow(CURRENT_PROCESS),
         nt_types::narrow(addr_of(&mut base)),
@@ -65,7 +66,7 @@ fn writable(addr: u64, write: impl FnOnce()) {
     ) == 0;
     write();
     if changed {
-        let (mut base, mut size, mut unused) = (addr, 8u64, 0u32);
+        let (mut base, mut size, mut unused) = (addr, size_of::<Ptr>() as u64, 0u32);
         stubs::NtProtectVirtualMemory(
             nt_types::narrow(CURRENT_PROCESS),
             nt_types::narrow(addr_of(&mut base)),
@@ -80,6 +81,8 @@ fn writable(addr: u64, write: impl FnOnce()) {
 struct Guest;
 
 impl Env for Guest {
+    const FORMAT: Format = if cfg!(target_arch = "x86") { Format::Pe32 } else { Format::Pe32Plus };
+
     fn read_u8(&self, addr: u64) -> u8 {
         read_u8(addr)
     }
@@ -88,8 +91,8 @@ impl Env for Guest {
         read_u32(addr)
     }
 
-    fn read_u64(&self, addr: u64) -> u64 {
-        read_u64(addr)
+    fn read_ptr(&self, addr: u64) -> u64 {
+        ptr::read_ptr(addr)
     }
 
     fn load(&mut self, name: u64) -> Result<u64, NtStatus> {

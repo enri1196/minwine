@@ -6,88 +6,93 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
-    fn CloseHandle(handle: u64) -> u32;
-    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, src_len: i32, dst: u64, dst_len: i32) -> i32;
+    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: Ptr) -> u64;
+    fn CloseHandle(handle: SPtr) -> u32;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, src_len: i32, dst: Ptr, dst_len: i32) -> i32;
     fn WideCharToMultiByte(
         cp: u32,
         flags: u32,
-        src: u64,
+        src: Ptr,
         src_len: i32,
-        dst: u64,
+        dst: Ptr,
         dst_len: i32,
-        default: u64,
-        used_default: u64,
+        default: Ptr,
+        used_default: Ptr,
     ) -> i32;
     fn GetLastError() -> u32;
-    fn ReadFile(file: u64, buf: u64, len: u32, read: u64, overlapped: u64) -> u32;
-    fn WriteFile(file: u64, buf: u64, len: u32, written: u64, overlapped: u64) -> u32;
-    fn GetFileSizeEx(file: u64, size: u64) -> u32;
-    fn SetFilePointerEx(file: u64, distance: i64, new: u64, method: u32) -> u32;
-    fn GetFileAttributesExW(name: u64, level: u32, info: u64) -> u32;
-    fn GetFullPathNameW(name: u64, len: u32, buf: u64, file_part: u64) -> u32;
-    fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
-    fn CopyFileW(from: u64, to: u64, fail_if_exists: u32) -> u32;
-    fn DeleteFileW(name: u64) -> u32;
-    fn CreateDirectoryW(name: u64, sa: u64) -> u32;
-    fn RemoveDirectoryW(name: u64) -> u32;
-    fn FindFirstFileW(name: u64, data: u64) -> u64;
-    fn FindNextFileW(find: u64, data: u64) -> u32;
-    fn FindClose(find: u64) -> u32;
-    fn GetFileVersionInfoSizeExW(flags: u32, name: u64, handle: u64) -> u32;
-    fn GetFileVersionInfoExW(flags: u32, name: u64, handle: u32, len: u32, data: u64) -> u32;
-    fn VerQueryValueW(block: u64, sub_block: u64, buf: u64, len: u64) -> u32;
-    fn GetLocalTime(time: u64) -> ();
-    fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64;
-    fn GetProcAddress(module: u64, name: u64) -> u64;
-    fn FreeLibrary(module: u64) -> u32;
+    fn ReadFile(file: SPtr, buf: Ptr, len: u32, read: Ptr, overlapped: Ptr) -> u32;
+    fn WriteFile(file: SPtr, buf: Ptr, len: u32, written: Ptr, overlapped: Ptr) -> u32;
+    fn GetFileSizeEx(file: SPtr, size: Ptr) -> u32;
+    fn SetFilePointerEx(file: SPtr, distance: i64, new: Ptr, method: u32) -> u32;
+    fn GetFileAttributesExW(name: Ptr, level: u32, info: Ptr) -> u32;
+    fn GetFullPathNameW(name: Ptr, len: u32, buf: Ptr, file_part: Ptr) -> u32;
+    fn MoveFileExW(from: Ptr, to: Ptr, flags: u32) -> u32;
+    fn CopyFileW(from: Ptr, to: Ptr, fail_if_exists: u32) -> u32;
+    fn DeleteFileW(name: Ptr) -> u32;
+    fn CreateDirectoryW(name: Ptr, sa: Ptr) -> u32;
+    fn RemoveDirectoryW(name: Ptr) -> u32;
+    fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
+    fn FindNextFileW(find: Ptr, data: Ptr) -> u32;
+    fn FindClose(find: Ptr) -> u32;
+    fn GetFileVersionInfoSizeExW(flags: u32, name: Ptr, handle: SPtr) -> u32;
+    fn GetFileVersionInfoExW(flags: u32, name: Ptr, handle: u32, len: u32, data: Ptr) -> u32;
+    fn VerQueryValueW(block: Ptr, sub_block: Ptr, buf: Ptr, len: Ptr) -> u32;
+    fn Wow64DisableWow64FsRedirection(old: Ptr) -> u32;
+    fn Wow64RevertWow64FsRedirection(old: Ptr) -> u32;
+    fn GetWindowsDirectoryW(buf: Ptr, size: u32) -> u32;
+    fn GetLocalTime(time: Ptr) -> ();
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn FreeLibrary(module: Ptr) -> u32;
+    fn CreatePipe(read: Ptr, write: Ptr, sa: Ptr, size: u32) -> u32;
+    fn SetHandleInformation(handle: SPtr, mask: u32, flags: u32) -> u32;
     fn CreateProcessW(
-        application: u64,
-        command_line: u64,
-        process_sa: u64,
-        thread_sa: u64,
+        application: Ptr,
+        command_line: Ptr,
+        process_sa: Ptr,
+        thread_sa: Ptr,
         inherit: u32,
         flags: u32,
-        environment: u64,
-        directory: u64,
-        startup: u64,
-        info: u64,
+        environment: Ptr,
+        directory: Ptr,
+        startup: Ptr,
+        info: Ptr,
     ) -> u32;
-    fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
-    fn GetExitCodeProcess(process: u64, code: u64) -> u32;
+    fn WaitForSingleObject(handle: SPtr, ms: u32) -> u32;
+    fn GetExitCodeProcess(process: SPtr, code: Ptr) -> u32;
     fn GetEnvironmentStringsW() -> u64;
-    fn FreeEnvironmentStringsW(block: u64) -> u32;
-    fn GetNativeSystemInfo(info: u64) -> ();
-    fn GetVersionExW(info: u64) -> u32;
+    fn FreeEnvironmentStringsW(block: Ptr) -> u32;
+    fn GetNativeSystemInfo(info: Ptr) -> ();
+    fn GetVersionExW(info: Ptr) -> u32;
     fn GetUserDefaultLCID() -> u32;
     fn GetSystemDefaultUILanguage() -> u16;
-    fn OpenProcessToken(process: u64, access: u32, token: u64) -> u32;
-    fn GetTokenInformation(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
-    fn RegOpenKeyExW(key: u64, sub_key: u64, options: u32, sam: u32, out: u64) -> u32;
+    fn OpenProcessToken(process: SPtr, access: u32, token: SPtr) -> u32;
+    fn GetTokenInformation(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn RegOpenKeyExW(key: SPtr, sub_key: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
     fn RegCreateKeyExW(
-        key: u64,
-        sub_key: u64,
+        key: SPtr,
+        sub_key: Ptr,
         reserved: u32,
-        class: u64,
+        class: Ptr,
         options: u32,
         sam: u32,
-        sa: u64,
-        out: u64,
-        disposition: u64,
+        sa: Ptr,
+        out: Ptr,
+        disposition: Ptr,
     ) -> u32;
-    fn RegCloseKey(key: u64) -> u32;
-    fn RegQueryValueExW(key: u64, name: u64, reserved: u64, ty: u64, data: u64, len: u64) -> u32;
-    fn RegSetValueExW(key: u64, name: u64, reserved: u32, ty: u32, data: u64, len: u32) -> u32;
-    fn RegDeleteValueW(key: u64, name: u64) -> u32;
-    fn RegDeleteTreeW(key: u64, sub_key: u64) -> u32;
-    fn RegDeleteKeyExW(key: u64, sub_key: u64, sam: u32, reserved: u32) -> u32;
-    fn RegEnumKeyExW(key: u64, index: u32, name: u64, len: u64, reserved: u64, class: u64, class_len: u64, time: u64) -> u32;
-    fn RegEnumValueW(key: u64, index: u32, name: u64, len: u64, reserved: u64, ty: u64, data: u64, data_len: u64) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, ty: Ptr, data: Ptr, len: Ptr) -> u32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, ty: u32, data: Ptr, len: u32) -> u32;
+    fn RegDeleteValueW(key: SPtr, name: Ptr) -> u32;
+    fn RegDeleteTreeW(key: SPtr, sub_key: Ptr) -> u32;
+    fn RegDeleteKeyExW(key: SPtr, sub_key: Ptr, sam: u32, reserved: u32) -> u32;
+    fn RegEnumKeyExW(key: SPtr, index: u32, name: Ptr, len: Ptr, reserved: Ptr, class: Ptr, class_len: Ptr, time: Ptr) -> u32;
+    fn RegEnumValueW(key: SPtr, index: u32, name: Ptr, len: Ptr, reserved: Ptr, ty: Ptr, data: Ptr, data_len: Ptr) -> u32;
 }
 
 // msi.dll's ProcessHeap over the two heap imports above (D682 item 2): its

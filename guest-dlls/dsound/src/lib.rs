@@ -18,6 +18,8 @@
 
 extern crate alloc;
 
+use nt_types::Ptr;
+
 guest_common::explicit_allocators_only!();
 
 #[cfg(windows)]
@@ -39,7 +41,7 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// The table and the vtables, made once at process attach; FALSE without
 /// memory.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
@@ -55,23 +57,33 @@ guest_common::own_entry! {
 
 /// `HRESULT DirectSoundCreate(LPCGUID, LPDIRECTSOUND *, LPUNKNOWN)`: a
 /// device object that answers `IDirectSound`.
-pub extern "system" fn DirectSoundCreate(guid: u64, out: u64, outer: u64) -> u32 {
+pub extern "system" fn DirectSoundCreate(guid: Ptr, out: Ptr, outer: Ptr) -> u32 {
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
+    let outer = nt_types::wide(outer);
     device::create(guid, out, outer, false)
 }
 
 /// `HRESULT DirectSoundCreate8(LPCGUID, LPDIRECTSOUND8 *, LPUNKNOWN)`: a
 /// device object that answers `IDirectSound8` too, its buffers
 /// `IDirectSoundBuffer8`.
-pub extern "system" fn DirectSoundCreate8(guid: u64, out: u64, outer: u64) -> u32 {
+pub extern "system" fn DirectSoundCreate8(guid: Ptr, out: Ptr, outer: Ptr) -> u32 {
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
+    let outer = nt_types::wide(outer);
     device::create(guid, out, outer, true)
 }
 
 /// `HRESULT DirectSoundEnumerateA(LPDSENUMCALLBACKA, LPVOID)`.
-pub extern "system" fn DirectSoundEnumerateA(callback: u64, context: u64) -> u32 {
+pub extern "system" fn DirectSoundEnumerateA(callback: Ptr, context: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
     device::enumerate(callback, context, false)
 }
 
 /// `HRESULT DirectSoundEnumerateW(LPDSENUMCALLBACKW, LPVOID)`.
-pub extern "system" fn DirectSoundEnumerateW(callback: u64, context: u64) -> u32 {
+pub extern "system" fn DirectSoundEnumerateW(callback: Ptr, context: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
     device::enumerate(callback, context, true)
 }

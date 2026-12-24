@@ -1,0 +1,15 @@
+# m11_hid_scripted in a 32-bit process (D1133): hid.dll over a scripted device, its
+# HIDP_LINK_COLLECTION_NODE 20 bytes on x86.
+exe = m11_wow64_hid.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+input = hid.txt hid.txt
+input = gamepads.txt gamepads.txt
+host-env = MINWINE_TEST_HID=hid.txt
+host-env = MINWINE_TEST_GAMEPADS=gamepads.txt
+stderr-lacks = minwine[guest]: hid-test FAIL
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+stderr-has = minwine[guest]: xinput: pad 054c:0ce6 hidden while its HID collection is open for reading (D943)
+profiles = no-display
+release-profiles = no-display

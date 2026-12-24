@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1133
 - **Superseded by:** —
 
 A DLL custom action whose DLL is 32-bit fails the install visibly, with the error `LoadLibraryExW` gives (193, `ERROR_BAD_EXE_FORMAT`), until minwine runs 32-bit code (WoW64, D875, D876). 4a's exit is changed: instead of the Visual C++ uninstall (D930), it is a synthetic test package whose Binary table holds a 64-bit custom action DLL built from our own C source, installed under `msiexec /quiet` in a conformance case, with the DLL's property writes and return codes checked. The Visual C++ uninstall without `IGNOREDEPENDENCIES=ALL` becomes an exit of the WoW64 work. The user chose this on 2026-12-16, and to go on with 4b, asking that WoW64 later need no workarounds in this code.

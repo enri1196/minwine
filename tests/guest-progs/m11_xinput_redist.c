@@ -320,9 +320,15 @@ static void vc_runtime(void) {
         same = want[i] == got[i];
     line("vc-runtime", "version-string-matches", same);
     RegCloseKey(k);
+#ifdef _WIN64
     static const WCHAR *const dlls[] = {L"msvcp140.dll", L"vcruntime140.dll", L"vcruntime140_1.dll"};
     static const char *const names[] = {"msvcp140", "vcruntime140", "vcruntime140_1"};
-    for (int i = 0; i < 3; i++) {
+#else
+    // vcruntime140_1.dll is x64's alone, and SysWOW64 has no msvcp140.dll of ours (D1133).
+    static const WCHAR *const dlls[] = {L"vcruntime140.dll"};
+    static const char *const names[] = {"vcruntime140"};
+#endif
+    for (int i = 0; i < (int)(sizeof dlls / sizeof *dlls); i++) {
         DWORD ms = 0, ls = 0;
         int has = file_version(dlls[i], &ms, &ls);
         line(names[i], "version-resource", has);

@@ -19,6 +19,7 @@
 //! `DSERR_UNINITIALIZED` (inferred; Windows' object would be freed).
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::{Ptr, SPtr};
 
 use ds::flags::*;
 use ds::format;
@@ -28,7 +29,7 @@ use guest_common::field;
 use nt_types::abi::{DsCaps, IDirectSound8Vtbl, IUnknownVtbl, Plain};
 
 use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice, call4, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, call4, write_ptr, write_u32};
 use crate::state::{self, Device, Object, with};
 use crate::{base, buffer, f, mixer};
 
@@ -45,16 +46,20 @@ const E_POINTER: u32 = 0x8000_4003;
 /// The vtable (at attach); false without memory.
 pub fn init() -> bool {
     let v = base::vtable_of(IDirectSound8Vtbl {
-        unknown: IUnknownVtbl { query_interface: f!(qi), add_ref: f!(add_ref), release: f!(release) },
-        create_sound_buffer: f!(create_sound_buffer),
-        get_caps: f!(get_caps),
-        duplicate_sound_buffer: f!(duplicate_sound_buffer),
-        set_cooperative_level: f!(set_cooperative_level),
-        compact: f!(compact),
-        get_speaker_config: f!(get_speaker_config),
-        set_speaker_config: f!(set_speaker_config),
-        initialize: f!(initialize),
-        verify_certification: f!(verify_certification),
+        unknown: IUnknownVtbl {
+            query_interface: nt_types::narrow(f!(qi)),
+            add_ref: nt_types::narrow(f!(add_ref)),
+            release: nt_types::narrow(f!(release)),
+        },
+        create_sound_buffer: nt_types::narrow(f!(create_sound_buffer)),
+        get_caps: nt_types::narrow(f!(get_caps)),
+        duplicate_sound_buffer: nt_types::narrow(f!(duplicate_sound_buffer)),
+        set_cooperative_level: nt_types::narrow(f!(set_cooperative_level)),
+        compact: nt_types::narrow(f!(compact)),
+        get_speaker_config: nt_types::narrow(f!(get_speaker_config)),
+        set_speaker_config: nt_types::narrow(f!(set_speaker_config)),
+        initialize: nt_types::narrow(f!(initialize)),
+        verify_certification: nt_types::narrow(f!(verify_certification)),
     });
     VTBL.store(v, Ordering::Release);
     v != 0
@@ -79,7 +84,7 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
         return DSERR_INVALIDPARAM;
     }
     // NULL until an object is made (inferred).
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if outer != 0 {
         return DSERR_NOAGGREGATION;
     }
@@ -174,7 +179,7 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
         drop_device(slot, thread);
         return DSERR_NODRIVER;
     }
-    write_u64(out, obj);
+    write_ptr(out, obj);
     DS_OK
 }
 
@@ -209,7 +214,10 @@ fn answer(r: Result<(), u32>) -> u32 {
     r.err().unwrap_or(DS_OK)
 }
 
-extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -224,11 +232,12 @@ extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
             Err(DSERR_NOINTERFACE)
         }
     });
-    write_u64(out, if r.is_ok() { this } else { 0 });
+    write_ptr(out, if r.is_ok() { this } else { 0 });
     answer(r)
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     on(this, |d| {
         d.refs += 1;
         Ok(d.refs)
@@ -236,7 +245,8 @@ extern "system" fn add_ref(this: u64) -> u32 {
     .unwrap_or(0)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let r = on(this, |d| {
         d.refs -= 1;
         if d.refs == 0 {
@@ -275,7 +285,11 @@ extern "system" fn release(this: u64) -> u32 {
 // ------------------------------------------------------------ IDirectSound8
 
 /// `CreateSoundBuffer(LPCDSBUFFERDESC, LPDIRECTSOUNDBUFFER *, LPUNKNOWN)`.
-extern "system" fn create_sound_buffer(this: u64, desc: u64, out: u64, outer: u64) -> u32 {
+extern "system" fn create_sound_buffer(this: Ptr, desc: Ptr, out: Ptr, outer: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let desc = nt_types::wide(desc);
+    let out = nt_types::wide(out);
+    let outer = nt_types::wide(outer);
     if desc == 0 || out == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -284,7 +298,7 @@ extern "system" fn create_sound_buffer(this: u64, desc: u64, out: u64, outer: u6
     }
     match buffer::create(this, desc) {
         Ok(obj) => {
-            write_u64(out, obj);
+            write_ptr(out, obj);
             DS_OK
         }
         Err(h) => h,
@@ -292,7 +306,9 @@ extern "system" fn create_sound_buffer(this: u64, desc: u64, out: u64, outer: u6
 }
 
 /// `GetCaps(LPDSCAPS)`: `dwSize` must be 96.
-extern "system" fn get_caps(this: u64, caps: u64) -> u32 {
+extern "system" fn get_caps(this: Ptr, caps: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let caps = nt_types::wide(caps);
     if caps == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -309,13 +325,16 @@ extern "system" fn get_caps(this: u64, caps: u64) -> u32 {
 }
 
 /// `DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER, LPDIRECTSOUNDBUFFER *)`.
-extern "system" fn duplicate_sound_buffer(this: u64, original: u64, out: u64) -> u32 {
+extern "system" fn duplicate_sound_buffer(this: Ptr, original: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let original = nt_types::wide(original);
+    let out = nt_types::wide(out);
     if original == 0 || out == 0 {
         return DSERR_INVALIDPARAM;
     }
     match buffer::duplicate(this, original) {
         Ok(obj) => {
-            write_u64(out, obj);
+            write_ptr(out, obj);
             DS_OK
         }
         Err(h) => h,
@@ -323,7 +342,8 @@ extern "system" fn duplicate_sound_buffer(this: u64, original: u64, out: u64) ->
 }
 
 /// `SetCooperativeLevel(HWND, DWORD)`.
-extern "system" fn set_cooperative_level(this: u64, _hwnd: u64, level: u32) -> u32 {
+extern "system" fn set_cooperative_level(this: Ptr, _hwnd: SPtr, level: u32) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |d| {
         if !(DSSCL_NORMAL..=DSSCL_WRITEPRIMARY).contains(&level) {
             return Err(DSERR_INVALIDPARAM);
@@ -333,11 +353,14 @@ extern "system" fn set_cooperative_level(this: u64, _hwnd: u64, level: u32) -> u
     }))
 }
 
-extern "system" fn compact(this: u64) -> u32 {
+extern "system" fn compact(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |d| if d.level >= DSSCL_PRIORITY { Ok(()) } else { Err(DSERR_PRIOLEVELNEEDED) }))
 }
 
-extern "system" fn get_speaker_config(this: u64, out: u64) -> u32 {
+extern "system" fn get_speaker_config(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -350,16 +373,20 @@ extern "system" fn get_speaker_config(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn set_speaker_config(this: u64, _config: u32) -> u32 {
+extern "system" fn set_speaker_config(this: Ptr, _config: u32) -> u32 {
+    let this = nt_types::wide(this);
     base::once(512, &[b"dsound: SetSpeakerConfig changes nothing; the endpoint's speaker setup stands (D818)"]);
     answer(on(this, |_| Ok(())))
 }
 
-extern "system" fn initialize(this: u64, _guid: u64) -> u32 {
+extern "system" fn initialize(this: Ptr, _guid: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |_| Err(DSERR_ALREADYINITIALIZED)))
 }
 
-extern "system" fn verify_certification(this: u64, out: u64) -> u32 {
+extern "system" fn verify_certification(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -418,5 +445,5 @@ pub fn put(addr: u64, bytes: &[u8]) {
 
 /// The vtable of the COM block `obj`.
 pub fn vtbl_of(obj: u64) -> u64 {
-    field!(GuestPtr::<Object>::new(obj), Object.vtbl).read()
+    nt_types::wide(field!(GuestPtr::<Object>::new(obj), Object.vtbl).read())
 }

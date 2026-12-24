@@ -310,7 +310,7 @@ static FARPROC fn(HMODULE m, const char *name) {
 static int on_minwine(void) {
     // ntdll is at minwine's fixed base (docs/abi.md); on Windows it never
     // is. A comparison, never printed.
-    return GetModuleHandleW(L"ntdll.dll") == (HMODULE)(ULONG_PTR)0x3FF800000000ull;
+    return GetModuleHandleW(L"ntdll.dll") == (HMODULE)(ULONG_PTR)(sizeof(void *) == 8 ? 0x3FF800000000ull : 0x70000000);
 }
 
 // ------------------------------------------------------------ the probe against r3

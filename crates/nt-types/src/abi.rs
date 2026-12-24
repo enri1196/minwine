@@ -160,26 +160,12 @@ pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescri
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
-#[cfg(target_pointer_width = "64")]
 pub use dinput::{
     DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
     DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
     DiPropRange, DiPropString,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use dinput::{
-    DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
-    DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
-    DiPropRange, DiPropString,
-};
-#[cfg(target_pointer_width = "64")]
 pub use dsound::{DSBUFFERDESC1_SIZE, DsBufferDesc, DsCaps, DsbCaps, IDirectSound8Vtbl, IDirectSoundBuffer8Vtbl};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use dsound::{
-    DSBUFFERDESC1_SIZE, DsBufferDesc, DsCaps, DsbCaps, IDirectSound8Vtbl, IDirectSoundBuffer8Vtbl,
-};
 #[cfg(target_pointer_width = "64")]
 pub use except::{
     Address64, Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers,
@@ -502,14 +488,7 @@ pub(crate) use xaudio2::{
     ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
     XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
-#[cfg(target_pointer_width = "64")]
 pub use xinput::{
-    XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,
-    XInputVibration,
-};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,
     XInputVibration,
 };

@@ -13,6 +13,7 @@ mod imports;
 
 use guest_common::ptr::{self, GuestPtr};
 use imports as im;
+use nt_types::Ptr;
 use spn::{ERROR_INVALID_PARAMETER, ERROR_SUCCESS, ServiceType, Spn};
 
 #[cfg(windows)]
@@ -53,14 +54,21 @@ fn put(out: u64, s: &Spn<'_>) -> u64 {
 /// and `ERROR_BUFFER_OVERFLOW` for a NULL or short buffer (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn DsMakeSpnA(
-    class: u64,
-    service_name: u64,
-    instance: u64,
-    port: u64,
-    referrer: u64,
-    len_ptr: u64,
-    out: u64,
+    class: Ptr,
+    service_name: Ptr,
+    instance: Ptr,
+    port: Ptr,
+    referrer: Ptr,
+    len_ptr: Ptr,
+    out: Ptr,
 ) -> u32 {
+    let class = nt_types::wide(class);
+    let service_name = nt_types::wide(service_name);
+    let instance = nt_types::wide(instance);
+    let port = nt_types::wide(port);
+    let referrer = nt_types::wide(referrer);
+    let len_ptr = nt_types::wide(len_ptr);
+    let out = nt_types::wide(out);
     if class == 0 || service_name == 0 || len_ptr == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -93,15 +101,23 @@ fn computer_name(t: ServiceType, buf: &mut [u8; NAME_ROOM]) -> Option<usize> {
 #[unsafe(no_mangle)]
 pub extern "system" fn DsGetSpnA(
     service_type: u32,
-    class: u64,
-    service_name: u64,
-    instance_port: u64,
-    instances: u64,
-    instance_names: u64,
-    instance_ports: u64,
-    count_ptr: u64,
-    array_ptr: u64,
+    class: Ptr,
+    service_name: Ptr,
+    instance_port: Ptr,
+    instances: Ptr,
+    instance_names: Ptr,
+    instance_ports: Ptr,
+    count_ptr: Ptr,
+    array_ptr: Ptr,
 ) -> u32 {
+    let class = nt_types::wide(class);
+    let service_name = nt_types::wide(service_name);
+    let instance_port = nt_types::wide(instance_port);
+    let instances = nt_types::wide(instances);
+    let instance_names = nt_types::wide(instance_names);
+    let instance_ports = nt_types::wide(instance_ports);
+    let count_ptr = nt_types::wide(count_ptr);
+    let array_ptr = nt_types::wide(array_ptr);
     let instances = instances as u16;
     let t = match spn::get_spn_check(
         service_type,
@@ -131,28 +147,29 @@ pub extern "system" fn DsGetSpnA(
         if instances == 0 {
             spn::get_spn(t, class, service, &local[..local_len], instance_port as u16)
         } else {
-            let host = cstr(GuestPtr::<u64>::new(instance_names).add(i).read());
+            let host = cstr(nt_types::wide(GuestPtr::<Ptr>::new(instance_names).add(i).read()));
             let port = if instance_ports == 0 { 0 } else { GuestPtr::<u16>::new(instance_ports).add(i).read() };
             spn::get_spn(t, class, service, host, port)
         }
     };
-    let table = 8 * count as u64;
+    let table = (size_of::<Ptr>() * count) as u64;
     let total = (0..count).fold(table, |acc, i| acc + spn_at(i).len() as u64 + 1);
     let Some(block) = im::HeapBlock::new(total) else { return ERROR_NOT_ENOUGH_MEMORY };
     let base = block.addr();
     let mut at = base + table;
     for i in 0..count {
-        GuestPtr::<u64>::new(base).add(i).write(at);
+        GuestPtr::<Ptr>::new(base).add(i).write(nt_types::narrow(at));
         at += put(at, &spn_at(i));
     }
     ptr::write_u32(count_ptr, count as u32);
-    ptr::write_u64(array_ptr, block.into_raw());
+    ptr::write_ptr(array_ptr, block.into_raw());
     ERROR_SUCCESS
 }
 
 /// `void DsFreeSpnArrayA(DWORD cSpn, LPSTR *rpszSpn)`: the block
 /// `DsGetSpnA` returned; NULL is nothing.
 #[unsafe(no_mangle)]
-pub extern "system" fn DsFreeSpnArrayA(_count: u32, array: u64) {
+pub extern "system" fn DsFreeSpnArrayA(_count: u32, array: Ptr) {
+    let array = nt_types::wide(array);
     drop(im::HeapBlock::from_raw(array));
 }

@@ -3960,6 +3960,13 @@ information calls, which msi.dll now also imports.
   `ERROR_INSTALL_PACKAGE_OPEN_FAILED` for a missing package,
   `ERROR_CALL_NOT_IMPLEMENTED` for `/a`, `/j`, `/p`, `/f`, `/update`, `/y`
   and `/z`.
+- **The custom action server** (D1133). `msiexec.exe /MinwineCustomAction
+  <read> <write>`, two inherited pipe handles in decimal, calls msi.dll's own
+  export `minwine_custom_action(HANDLE, HANDLE)` (ordinal 1000). It runs one DLL
+  action for an installing process of the other width. A message is four
+  `ULONG`s (kind, code, the lengths of two texts) and the texts in UTF-8. The
+  installing process sends the package's path and the action, answers the
+  session's questions, and gets the entry point's result or a Windows error.
 
 ## M11 regsvr32.exe and shell links (D1121)
 
@@ -4530,7 +4537,7 @@ of which each links its own copy. They import only ntdll
 (D11), and neither the registration exports nor `GetdfDIJoystick` (D459).
 A module handle is valid when `RtlPcToFileHeader(hinst)` gives `hinst`
 back. The registry's seed level 4 adds the four DirectInput classes below
-`HKLM\SOFTWARE\Classes\CLSID` (D460).
+`HKLM\SOFTWARE\Classes\CLSID` (D460), level 21 those of the 32-bit view (D1133).
 
 **Answers.** The value's low 32 bits are the HRESULT the method returns;
 `ENUM`, `OBJECTS` and `DATA` put a count in the high 32 bits, `CREATE`
@@ -4575,7 +4582,7 @@ an A one (ANSI names are the ASCII names, other characters `?`).
 | 14 `UNACQUIRE` | id | Unacquire |
 | 15 `POLL` | id | Poll |
 | 16 `STATE` | id, size, out* | GetDeviceState: exactly the format's size, `size` bytes |
-| 17 `DATA` | id, record size, out*, count, flags | GetDeviceData with the caller's `*pdwInOut` as `count`, `out` 0 for a NULL buffer: the records (24 bytes, or 16 for a legacy device), oldest first; high half: the count to store back. `out` must hold min(count, 65536) records (a device keeps at most 65536) |
+| 17 `DATA` | id, record size, out*, count, flags | GetDeviceData with the caller's `*pdwInOut` as `count`, `out` 0 for a NULL buffer: the records (24 bytes, or 16 for a legacy device), oldest first; high half: the count to store back. `out` must hold min(count, 65536) records (a device keeps at most 65536). 32-bit dinput takes the 24-byte form too (D1133) |
 | 18 `NOTIFY` | id, event handle | SetEventNotification: the runtime resolves the handle (EVENT_MODIFY_STATE) to the event object, which the device keeps |
 | 19 `SEND` | id | SendDeviceData's answer: DIERR_NOTACQUIRED, DIERR_INPUTLOST, or E_NOTIMPL when acquired (the DLL then sets the count to 0) |
 
@@ -7079,7 +7086,8 @@ thunk area, call the x64 handler, and narrow its outputs back; information
 classes with pointer-sized fields are converted one by one. File opens
 under System32 are redirected to SysWOW64 unless the thread's
 `TlsSlots[8]` (TEB64 `+0x14C0`) is nonzero, and key opens that name no view
-get `KEY_WOW64_32KEY`. An `IO_STATUS_BLOCK32` is passed
+get `KEY_WOW64_32KEY` when the name is absolute; a name relative to an open key
+keeps that key's view (D1133). An `IO_STATUS_BLOCK32` is passed
 on by its own address, marked in the upper half, and written in place in its
 8-byte layout, by a request that pends too (D1117). Another thread's x86
 `CONTEXT` and the classes not converted return `STATUS_NOT_IMPLEMENTED` with
@@ -7106,14 +7114,16 @@ ntdll under a registration at `fs:[0]` (D1125).
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
 **DLLs.** The 32-bit set (D1116, D1118, D1119, D1126, D1128,
-D1129, D1130, D1132: ntdll, kernelbase, kernel32,
+D1129, D1130, D1132, D1133: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
 mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
-vcruntime140) is built for
+vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
+dinput, dinput8, dsound, msi, and the programs `regsvr32.exe` and
+`msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Under

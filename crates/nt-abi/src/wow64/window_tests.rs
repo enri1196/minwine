@@ -1,7 +1,10 @@
 //! `MinwineWindow`'s structures (D1115 rule 7), with hand-written x86 bytes.
 
 use guest_mem::{GuestPtr, VecMemory};
-use nt_types::abi::{DibSection, MenuItemInfoW, Msg, NcCalcSizeParams, WindowPos, WndClassExW};
+use nt_types::abi::{
+    DiDataFormat, DiObjectDataFormat, DiPropPointer, DibSection, MenuItemInfoW, Msg, NcCalcSizeParams, WindowPos,
+    WndClassExW,
+};
 
 use super::super::{Translated, translate};
 use super::*;
@@ -266,4 +269,56 @@ fn outline_metrics_name_offsets_follow_the_shorter_structure() {
     assert_eq!(answer(&m, &t, 240, 0).1, 224);
     let out = read_words(&m, A, 55);
     assert_eq!((out[0], out[24], out[50], out[54]), (224, 2048, 216, u32::from(b'A')));
+}
+
+#[test]
+fn a_directinput_data_format_and_its_objects_are_widened() {
+    let m = mem();
+    // DIDATAFORMAT: dwSize 24, dwObjSize 16, dwFlags, dwDataSize, dwNumObjs
+    // and rgodf; two DIOBJECTDATAFORMATs: pguid, dwOfs, dwType, dwFlags.
+    words(&m, A, &[24, 16, 2, 8, 2, B as u32]);
+    words(&m, B, &[0x3_1800, 0, 0x80FF_FF03, 0x100, 0, 4, 0x00FF_FF03, 0]);
+    let (t, seen) = call(&m, op::DINPUT, &[op::dinput::SET_FORMAT, 7, A]);
+    let f: DiDataFormat = m.read_pod(GuestPtr::new(seen[2])).unwrap();
+    assert_eq!((f.size, f.obj_size, f.flags, f.data_size, f.num_objs), (32, 24, 2, 8, 2));
+    let objects = GuestPtr::<DiObjectDataFormat>::new(f.objects);
+    let [a, b] = [0, 1].map(|i| m.read_pod(objects.add(i)).unwrap());
+    assert_eq!((a.guid, a.ofs, a.ty, a.flags), (0x3_1800, 0, 0x80FF_FF03, 0x100));
+    assert_eq!((b.guid, b.ofs, b.ty, b.flags), (0, 4, 0x00FF_FF03, 0));
+    // Nothing of the caller's changes.
+    assert_eq!(answer(&m, &t, 0, 0), (NtStatus::SUCCESS, 0));
+    assert_eq!(read_words(&m, A, 6), [24, 16, 2, 8, 2, B as u32]);
+
+    // The x64 sizes are not an x86 caller's, and an array that cannot be
+    // read stays where it is.
+    words(&m, A, &[32, 24, 2, 8, 2, 0x7000_0000]);
+    let (_, seen) = call(&m, op::DINPUT, &[op::dinput::SET_FORMAT, 7, A]);
+    let f: DiDataFormat = m.read_pod(GuestPtr::new(seen[2])).unwrap();
+    assert_eq!((f.size, f.obj_size, f.objects), (0, 0, 0x7000_0000));
+    assert_eq!(call(&m, op::DINPUT, &[op::dinput::SET_FORMAT, 7, 0]).1[2], 0);
+    assert_eq!(call(&m, op::DINPUT, &[op::dinput::SET_FORMAT, 7, 0x7000_0000]).1[2], 0x7000_0000);
+}
+
+#[test]
+fn directinputs_app_data_property_is_20_bytes() {
+    let m = mem();
+    words(&m, A, &[20, 16, 4, 1, 0xDEAD_BEEF, 0x5555_5555]);
+    let (_, seen) = call(&m, op::DINPUT, &[op::dinput::SET_PROP, 7, DIPROP_APPDATA, A]);
+    let p: DiPropPointer = m.read_pod(GuestPtr::new(seen[3])).unwrap();
+    assert_eq!((p.header.size, p.header.header_size, p.header.obj, p.header.how, p.data), (24, 16, 4, 1, 0xDEAD_BEEF));
+
+    let (t, seen) = call(&m, op::DINPUT, &[op::dinput::GET_PROP, 7, DIPROP_APPDATA, A, B]);
+    let mut p: DiPropPointer = m.read_pod(GuestPtr::new(seen[3])).unwrap();
+    assert_eq!((p.header.size, seen[4] != B), (24, true));
+    p.data = 0xFFFF_FFFF_8000_0001;
+    m.write_pod(GuestPtr::new(seen[4]), &p).unwrap();
+    assert_eq!(answer(&m, &t, 0, 0).0, NtStatus::SUCCESS);
+    assert_eq!(read_words(&m, B, 6), [0, 16, 4, 1, 0x8000_0001, 0]);
+
+    // The x64 size is not an x86 caller's, and the other properties are the
+    // same in both widths.
+    words(&m, A, &[24]);
+    let (_, seen) = call(&m, op::DINPUT, &[op::dinput::SET_PROP, 7, DIPROP_APPDATA, A]);
+    assert_eq!(m.read_u32(seen[3]).unwrap(), 0);
+    assert_eq!(call(&m, op::DINPUT, &[op::dinput::GET_PROP, 7, 1, A, B]).1[3..5], [A, B]);
 }

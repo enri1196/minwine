@@ -1,0 +1,9 @@
+# DirectSound with no audio device: creation is DSERR_NODRIVER (D818).
+# Checked by the program itself; no native run is filed.
+exe = m11_dsound.exe
+args = no-endpoint
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+release-profiles = no-display

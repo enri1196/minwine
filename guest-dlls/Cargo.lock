@@ -578,6 +578,7 @@ dependencies = [
  "dinput-core",
  "guest-build",
  "guest-common",
+ "nt-types",
 ]
 
 [[package]]
@@ -596,6 +597,7 @@ dependencies = [
  "dinput-core",
  "guest-build",
  "guest-common",
+ "nt-types",
 ]
 
 [[package]]

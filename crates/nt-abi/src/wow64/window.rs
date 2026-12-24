@@ -12,9 +12,10 @@
 use guest_mem::{GuestMemory, GuestMemoryExt, to_bytes};
 use nt_types::NtStatus;
 use nt_types::abi::{
-    Bitmap, CreateStructW, DibSection, ExtLogPen, IconInfo, KbdLlHookStruct, LogBrush, MenuBarInfo, MenuInfo,
-    MenuItemInfoW, MsLlHookStruct, Msg, NcCalcSizeParams, OutlineTextMetricW, PaintStruct, Plain, RawInputDevice,
-    RawInputDeviceList, RawInputHeader, WindowPos, WndClassExW, Wow64Convert, Wow64Struct,
+    Bitmap, CreateStructW, DiDataFormat, DiObjectDataFormat, DiPropHeader, DiPropPointer, DibSection, ExtLogPen,
+    IconInfo, KbdLlHookStruct, LogBrush, MenuBarInfo, MenuInfo, MenuItemInfoW, MsLlHookStruct, Msg, NcCalcSizeParams,
+    OutlineTextMetricW, PaintStruct, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, WindowPos, WndClassExW,
+    Wow64Convert, Wow64Struct,
 };
 use nt_types::window::{self as op, WindowCall, WindowResult};
 
@@ -33,6 +34,10 @@ mod gdi {
     pub const BRUSH: u64 = 0x10;
     pub const EXTPEN: u64 = 0x50;
 }
+
+/// `DIPROP_APPDATA`: the one property whose structure holds a pointer-sized
+/// value (`dinput.h`).
+const DIPROP_APPDATA: u64 = 22;
 
 /// The `WH_MOUSE_LL` hook type `hook::LL_EVENT` answers.
 const WH_MOUSE_LL: u64 = 14;
@@ -195,6 +200,54 @@ impl Build<'_, '_> {
         Ok(())
     }
 
+    /// `[SET_FORMAT, id, DIDATAFORMAT*]`: the format and its objects, both
+    /// with a size of their own. What cannot be read passes on where it is,
+    /// for the handler's `ERROR_NOACCESS`.
+    fn data_format(&mut self) -> Result<(), NtStatus> {
+        let Ok(x86) = self.t.mem.read_vec(self.a[2], DiDataFormat::X86_SIZE) else { return Ok(()) };
+        let mut format: DiDataFormat = widened(&x86);
+        format.size = x64_size::<DiDataFormat>(format.size);
+        format.obj_size = x64_size::<DiObjectDataFormat>(format.obj_size);
+        let count = u64::from(format.num_objs);
+        if format.objects != 0
+            && (1..=MAX_LIST).contains(&count)
+            && let Ok(x86) = self.t.mem.read_vec(format.objects, count as usize * DiObjectDataFormat::X86_SIZE)
+        {
+            let objects = x86.as_chunks::<{ DiObjectDataFormat::X86_SIZE }>().0;
+            let x64: Vec<u8> = objects.iter().flat_map(|o| to_bytes(&widened::<DiObjectDataFormat>(o))).collect();
+            format.objects = self.t.put(&x64)?;
+        }
+        self.a[2] = self.t.put(&to_bytes(&format))?;
+        Ok(())
+    }
+
+    /// `DIPROP_APPDATA`'s `[GET_PROP, id, property, header*, out*]` and
+    /// `[SET_PROP, id, property, header*]`: a DIPROPPOINTER.
+    fn app_data(&mut self) -> Result<(), NtStatus> {
+        let get = self.a[0] == op::dinput::GET_PROP;
+        // GetProperty reads the header only.
+        let len = if get { DiPropHeader::SIZE } else { DiPropPointer::X86_SIZE };
+        let Ok(mut x86) = self.t.mem.read_vec(self.a[3], len) else { return Ok(()) };
+        x86.resize(DiPropPointer::X86_SIZE, 0);
+        let mut property: DiPropPointer = widened(&x86);
+        property.header.size = x64_size::<DiPropPointer>(property.header.size);
+        self.a[3] = self.t.put(&to_bytes(&property))?;
+        if get {
+            let guest = std::mem::replace(&mut self.a[4], self.t.alloc(DiPropPointer::SIZE as u64)?);
+            let before = vec![0u8; DiPropPointer::SIZE];
+            self.t.mem.write(self.a[4], &before).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+            self.backs.push(Back::Struct {
+                convert: DiPropPointer::convert,
+                scratch: self.a[4],
+                before,
+                guest,
+                len86: DiPropPointer::X86_SIZE,
+                sized: true,
+            });
+        }
+        Ok(())
+    }
+
     /// The operation's arguments.
     fn convert(&mut self, operation: u32) -> Result<(), NtStatus> {
         const ITEM: [(usize, usize); 2] = [
@@ -299,6 +352,11 @@ impl Build<'_, '_> {
                     self.size_argument::<RawInputHeader>(3);
                     Ok(())
                 }
+                _ => Ok(()),
+            },
+            op::DINPUT => match self.a[0] {
+                op::dinput::SET_FORMAT => self.data_format(),
+                op::dinput::GET_PROP | op::dinput::SET_PROP if self.a[2] == DIPROP_APPDATA => self.app_data(),
                 _ => Ok(()),
             },
             _ => Ok(()),
@@ -462,6 +520,18 @@ impl Window {
         }
         Ok(())
     }
+}
+
+/// The x64 `T` of the x86 one in `x86`.
+fn widened<T: Wow64Struct + Plain>(x86: &[u8]) -> T {
+    let mut x64 = vec![0u8; T::SIZE];
+    T::convert(true, x86, &mut x64, &mut |p| p);
+    T::read_from(&x64).expect("a whole structure")
+}
+
+/// The size of the x64 `T`, for the x86 one's; 0, no size, for another.
+fn x64_size<T: Wow64Struct + Plain>(size: u32) -> u32 {
+    if size as usize == T::X86_SIZE { T::SIZE as u32 } else { 0 }
 }
 
 fn narrow<T: Wow64Struct + Plain>(x64: &[u8]) -> Vec<u8> {

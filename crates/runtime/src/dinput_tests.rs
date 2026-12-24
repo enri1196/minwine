@@ -115,7 +115,7 @@ fn device(
         flags: DIDF_RELAXIS,
         data_size: size,
         num_objs: objs.len() as u32,
-        _pad0: 0,
+        _pad0: [0; 4],
         objects: OBJS_AT,
     };
     m.write_pod(GuestPtr::new(FORMAT_AT), &format).unwrap();
@@ -125,7 +125,7 @@ fn device(
         if guid != 0 {
             m.write_pod(guids.add(i), &g).unwrap();
         }
-        m.write_pod(array.add(i), &DiObjectDataFormat { guid, ofs, ty, flags: 0, _pad0: 0 }).unwrap();
+        m.write_pod(array.add(i), &DiObjectDataFormat { guid, ofs, ty, flags: 0, _pad0: [0; 4] }).unwrap();
     }
     assert_eq!(ui.dinput.set_format(m, id, FORMAT_AT), Ok(0));
     assert_eq!(ui.dinput.set_coop(id, nt_layer::dinput::CoopWindow::Valid(hwnd), coop), Ok(0));

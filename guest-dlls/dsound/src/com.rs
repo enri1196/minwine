@@ -47,7 +47,7 @@ fn guid_at(g: &Guid) -> u64 {
 /// `IUnknown::Release` on `o` (0: nothing).
 pub fn release(o: u64) {
     if o != 0 {
-        call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
+        call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
     }
 }
 
@@ -126,13 +126,14 @@ pub fn activate_default(enumerator: u64) -> Result<u64, u32> {
     let mut dev = 0u64;
     let get_default =
         field!(vtbl::<IMMDeviceEnumeratorVtbl>(enumerator), IMMDeviceEnumeratorVtbl.get_default_audio_endpoint).read();
-    let h = call4(get_default, enumerator, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32;
+    let h = call4(nt_types::wide(get_default), enumerator, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32;
     if h != hr::S_OK || dev == 0 {
         return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
     }
     let mut c = 0u64;
     let activate = field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.activate).read();
-    let h = call5(activate, dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
+    let h =
+        call5(nt_types::wide(activate), dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
     release(dev);
     if h == hr::S_OK && c != 0 { Ok(c) } else { Err(if h == hr::S_OK { hr::E_FAIL } else { h }) }
 }

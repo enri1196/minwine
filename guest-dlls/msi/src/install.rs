@@ -9,11 +9,15 @@
 
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use nt_types::{Ptr, SPtr};
 
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of};
 use guest_common::sync::SpinLock;
 use msi_install::{Field, FileInfo, FileSource, Init, Key, Machine, Package, Root, Table, Text, query};
-use nt_types::abi::{OsVersionInfoExW, Plain, SystemInfo, VsFixedFileInfo, Win32FileAttributeData, Win32FindDataW};
+use nt_types::abi::{
+    OsVersionInfoExW, Plain, ProcessInformation, StartupInfoW, SystemInfo, VsFixedFileInfo, Win32FileAttributeData,
+    Win32FindDataW,
+};
 use nt_types::msi::{
     FileRequest, RowsHeader, RowsRequest, SummaryEntry, SummaryHeader, ValueHeader, op, reason, value_tag, vt,
 };
@@ -31,6 +35,7 @@ fn heap() -> H {
 
 // Win32 and Windows Installer errors (Learn, "System Error Codes").
 const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_BAD_EXE_FORMAT: u32 = 193;
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 const ERROR_MORE_DATA: u32 = 234;
 const ERROR_INSTALL_FAILURE: u32 = 1603;
@@ -115,12 +120,12 @@ pub(crate) fn log_line(line: &str) {
 
 // ---------------------------------------------------------------- strings
 
-fn as_str(t: &[u8]) -> &str {
+pub(crate) fn as_str(t: &[u8]) -> &str {
     core::str::from_utf8(t).unwrap_or("")
 }
 
 /// `s` as NUL-terminated UTF-16.
-fn wz(s: &str) -> Option<Wide> {
+pub(crate) fn wz(s: &str) -> Option<Wide> {
     let mut w = text::wide_of_utf8(s.as_bytes())?;
     w.try_reserve_exact(1).ok()?;
     w.push(0);
@@ -143,7 +148,7 @@ fn bytes_of(s: &[u8]) -> Option<Bytes> {
     Some(b)
 }
 
-fn last_error() -> u32 {
+pub(crate) fn last_error() -> u32 {
     match k::GetLastError() {
         0 => ERROR_INSTALL_FAILURE,
         e => e,
@@ -399,7 +404,7 @@ fn read_all(h: u64, out: &mut Text<H>) -> Result<(), u32> {
     Ok(())
 }
 
-fn write_all(h: u64, data: &[u8]) -> Result<(), u32> {
+pub(crate) fn write_all(h: u64, data: &[u8]) -> Result<(), u32> {
     let mut at = 0usize;
     while at < data.len() {
         // In pieces below the NT layer's 64 MiB bound on one write
@@ -568,6 +573,49 @@ impl Drop for NtMachine {
             k::CloseHandle(self.log);
         }
     }
+}
+
+/// Load DLL `path`, call its export `entry` with the session `open` gives,
+/// and unload it: the entry's return, or the Windows error that kept it
+/// from running.
+pub(crate) fn load_and_call(path: &str, entry: &str, open: impl FnOnce() -> Option<u32>) -> Result<u32, u32> {
+    let name = wz(path).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let module = k::LoadLibraryExW(name.as_ptr() as u64, 0, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if module == 0 {
+        return Err(last_error());
+    }
+    let call = || {
+        let mut proc_name = bytes_of(entry.as_bytes()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        proc_name.push(0);
+        let f = k::GetProcAddress(module, proc_name.as_ptr() as u64);
+        if f == 0 {
+            return Err(last_error());
+        }
+        let h = open().ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        // `UINT __stdcall CustomAction(MSIHANDLE hInstall)`.
+        Ok(guest_common::ptr::call1(f, u64::from(h)) as u32)
+    };
+    let result = call();
+    k::FreeLibrary(module);
+    result
+}
+
+/// Whether PE file `path` is for the other of the two widths minwine runs.
+fn other_width(path: &str) -> bool {
+    const I386: [u8; 2] = 0x14Cu16.to_le_bytes();
+    const AMD64: [u8; 2] = 0x8664u16.to_le_bytes();
+    let Some(h) = wz(path).and_then(|name| crate::open_file(&name[..name.len() - 1])) else { return false };
+    let read = |at: i64, out: &mut [u8]| {
+        let mut got = 0u32;
+        k::SetFilePointerEx(h, at, 0, 0) != 0
+            && k::ReadFile(h, out.as_mut_ptr() as u64, out.len() as u32, addr_of(&mut got), 0) != 0
+            && got as usize == out.len()
+    };
+    // `e_lfanew`, then the PE signature and `Machine`.
+    let (mut offset, mut head) = ([0u8; 4], [0u8; 6]);
+    let ok = read(0x3C, &mut offset) && read(i64::from(u32::from_le_bytes(offset)), &mut head);
+    k::CloseHandle(h);
+    ok && head[..4] == *b"PE\0\0" && head[4..] == if WOW64 { AMD64 } else { I386 }
 }
 
 impl Machine<H> for NtMachine {
@@ -768,32 +816,24 @@ impl Machine<H> for NtMachine {
     }
 
     fn run_dll(&mut self, path: &str, entry: &str, state: &mut crate::session::Install) -> Result<u32, u32> {
-        let name = wz(path).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-        let module = k::LoadLibraryExW(name.as_ptr() as u64, 0, LOAD_WITH_ALTERED_SEARCH_PATH);
-        if module == 0 {
-            return Err(last_error());
-        }
-        let mut proc_name = bytes_of(entry.as_bytes()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-        proc_name.push(0);
-        let f = k::GetProcAddress(module, proc_name.as_ptr() as u64);
-        if f == 0 {
-            let e = last_error();
-            k::FreeLibrary(module);
-            return Err(e);
-        }
-        let Some(h) = crate::session::open(state) else {
-            k::FreeLibrary(module);
-            return Err(ERROR_NOT_ENOUGH_MEMORY);
-        };
         ACTION_LOG.store(self.log, Ordering::Relaxed);
-        // `UINT __stdcall CustomAction(MSIHANDLE hInstall)`.
-        let code = guest_common::ptr::call1(f, u64::from(h)) as u32;
-        ACTION_LOG.store(0, Ordering::Relaxed);
-        if let Some(back) = crate::session::finish(h) {
+        let mut session = None;
+        let mut result = {
+            // The DLL sees System32 as any code of this process does.
+            let _own = Redirection::set(true);
+            load_and_call(path, entry, || {
+                session = crate::session::open(state);
+                session
+            })
+        };
+        if let Some(back) = session.and_then(crate::session::finish) {
             *state = back;
         }
-        k::FreeLibrary(module);
-        Ok(code)
+        if result == Err(ERROR_BAD_EXE_FORMAT) && other_width(path) {
+            result = crate::server::run(path, entry, state);
+        }
+        ACTION_LOG.store(0, Ordering::Relaxed);
+        result
     }
 
     fn start_process(&mut self, command_line: &str, directory: Option<&str>) -> Result<u64, u32> {
@@ -803,10 +843,8 @@ impl Machine<H> for NtMachine {
             Some(d) => Some(wz(d).ok_or(ERROR_NOT_ENOUGH_MEMORY)?),
             None => None,
         };
-        // STARTUPINFOW (104 bytes, `cb` first) and PROCESS_INFORMATION.
-        let mut startup = [0u64; 13];
-        startup[0] = 104;
-        let mut info = [0u64; 3];
+        let mut startup = StartupInfoW { cb: StartupInfoW::SIZE as u32, ..StartupInfoW::default() };
+        let mut info = ProcessInformation::default();
         let ok = k::CreateProcessW(
             0,
             command.as_mut_ptr() as u64,
@@ -816,14 +854,14 @@ impl Machine<H> for NtMachine {
             0,
             0,
             directory.as_ref().map_or(0, |d| d.as_ptr() as u64),
-            startup.as_mut_ptr() as u64,
-            info.as_mut_ptr() as u64,
+            addr_of(&mut startup),
+            addr_of(&mut info),
         );
         if ok == 0 {
             return Err(last_error());
         }
-        k::CloseHandle(info[1]);
-        Ok(info[0])
+        k::CloseHandle(nt_types::wide_s(info.thread));
+        Ok(nt_types::wide_s(info.process))
     }
 
     fn wait_process(&mut self, process: u64) -> Result<u32, u32> {
@@ -892,11 +930,49 @@ impl Environment {
     }
 }
 
+/// Whether this is the msi.dll of 32-bit programs, whose `%ProgramFiles%`
+/// is the one of 32-bit programs.
+pub(crate) const WOW64: bool = cfg!(target_pointer_width = "32");
+
+/// The thread's System32 as another code sees it, until dropped (D1133).
+/// The install works on the 64-bit machine, as Windows Installer's service
+/// does whoever asks, while a 32-bit process has SysWOW64 for System32. In
+/// a 64-bit process nothing changes.
+struct Redirection {
+    /// The setting to give back, if this changed it.
+    old: Option<u64>,
+}
+
+impl Redirection {
+    /// System32 redirected (`on`), or not.
+    fn set(on: bool) -> Redirection {
+        if !WOW64 {
+            return Redirection { old: None };
+        }
+        let mut old = 0u64;
+        if k::Wow64DisableWow64FsRedirection(addr_of(&mut old)) == 0 {
+            return Redirection { old: None };
+        }
+        if on {
+            k::Wow64RevertWow64FsRedirection(0);
+        }
+        Redirection { old: Some(old) }
+    }
+}
+
+impl Drop for Redirection {
+    fn drop(&mut self) {
+        if let Some(old) = self.old {
+            k::Wow64RevertWow64FsRedirection(old);
+        }
+    }
+}
+
 /// A folder property: its environment variable and what follows it.
 const FOLDERS: &[(&str, &str, &str)] = &[
-    ("ProgramFiles64Folder", "ProgramFiles", ""),
+    ("ProgramFiles64Folder", if WOW64 { "ProgramW6432" } else { "ProgramFiles" }, ""),
     ("ProgramFilesFolder", "ProgramFiles(x86)", ""),
-    ("CommonFiles64Folder", "CommonProgramFiles", ""),
+    ("CommonFiles64Folder", if WOW64 { "CommonProgramW6432" } else { "CommonProgramFiles" }, ""),
     ("CommonFilesFolder", "CommonProgramFiles(x86)", ""),
     ("WindowsFolder", "SystemRoot", ""),
     ("System64Folder", "SystemRoot", "System32\\"),
@@ -1031,7 +1107,7 @@ fn user_sid() -> Option<Bytes> {
     if ok == 0 {
         return None;
     }
-    let sid = u64::from_le_bytes(buf.get(..8)?.try_into().ok()?);
+    let sid = nt_types::wide(Ptr::from_le_bytes(buf.get(..size_of::<Ptr>())?.try_into().ok()?));
     let at = usize::try_from(sid.checked_sub(buf.as_ptr() as u64)?).ok()?;
     sid_text(buf.get(at..)?)
 }
@@ -1152,6 +1228,7 @@ fn install_package(id: u64, path: &[u8], command_line: &[u8], machine: &mut NtMa
         package_path: as_str(path),
     };
     PACKAGE.store(id, Ordering::Relaxed);
+    let _native = Redirection::set(false);
     let r = msi_install::actions::install(heap(), &mut package, machine, &init);
     PACKAGE.store(0, Ordering::Relaxed);
     r
@@ -1161,12 +1238,16 @@ fn install_package(id: u64, path: &[u8], command_line: &[u8], machine: &mut NtMa
 /// szCommandLine)`: install, or with `REMOVE=ALL` remove, the package
 /// (Learn). A NULL path is `ERROR_INVALID_PARAMETER` and a missing file
 /// `ERROR_FILE_NOT_FOUND` (run 49606840429).
-pub extern "system" fn MsiInstallProductW(path: u64, command_line: u64) -> u32 {
+pub extern "system" fn MsiInstallProductW(path: Ptr, command_line: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let command_line = nt_types::wide(command_line);
     install_product(path, text::wide_in(path), command_line, text::wide_in(command_line))
 }
 
 /// `MsiInstallProductA`: [`MsiInstallProductW`] with ANSI strings.
-pub extern "system" fn MsiInstallProductA(path: u64, command_line: u64) -> u32 {
+pub extern "system" fn MsiInstallProductA(path: Ptr, command_line: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let command_line = nt_types::wide(command_line);
     install_product(path, text::ansi_in(path), command_line, text::ansi_in(command_line))
 }
 
@@ -1223,26 +1304,32 @@ fn configure(product: Option<Wide>, state: i32, extra: &[u16]) -> u32 {
 /// product through its cached package, `INSTALLSTATE_DEFAULT` runs the
 /// install again; the other states are `ERROR_CALL_NOT_IMPLEMENTED`
 /// (D925). An unknown product is `ERROR_UNKNOWN_PRODUCT` (run 49606840429).
-pub extern "system" fn MsiConfigureProductW(product: u64, _level: i32, state: i32) -> u32 {
+pub extern "system" fn MsiConfigureProductW(product: Ptr, _level: i32, state: i32) -> u32 {
+    let product = nt_types::wide(product);
     configure(text::wide_in(product), state, &[])
 }
 
 /// `MsiConfigureProductA`: [`MsiConfigureProductW`] with an ANSI product.
-pub extern "system" fn MsiConfigureProductA(product: u64, _level: i32, state: i32) -> u32 {
+pub extern "system" fn MsiConfigureProductA(product: Ptr, _level: i32, state: i32) -> u32 {
+    let product = nt_types::wide(product);
     configure(text::ansi_in(product), state, &[])
 }
 
 /// `UINT MsiConfigureProductExW(LPCWSTR szProduct, int iInstallLevel,
 /// INSTALLSTATE eInstallState, LPCWSTR szCommandLine)`:
 /// [`MsiConfigureProductW`] with more properties.
-pub extern "system" fn MsiConfigureProductExW(product: u64, _level: i32, state: i32, command_line: u64) -> u32 {
+pub extern "system" fn MsiConfigureProductExW(product: Ptr, _level: i32, state: i32, command_line: Ptr) -> u32 {
+    let product = nt_types::wide(product);
+    let command_line = nt_types::wide(command_line);
     let extra = if command_line == 0 { Some(text::wide()) } else { text::wide_in(command_line) };
     let Some(extra) = extra else { return ERROR_NOT_ENOUGH_MEMORY };
     configure(text::wide_in(product), state, &extra)
 }
 
 /// `MsiConfigureProductExA`: [`MsiConfigureProductExW`] with ANSI strings.
-pub extern "system" fn MsiConfigureProductExA(product: u64, _level: i32, state: i32, command_line: u64) -> u32 {
+pub extern "system" fn MsiConfigureProductExA(product: Ptr, _level: i32, state: i32, command_line: Ptr) -> u32 {
+    let product = nt_types::wide(product);
+    let command_line = nt_types::wide(command_line);
     let extra = if command_line == 0 { Some(text::wide()) } else { text::ansi_in(command_line) };
     let Some(extra) = extra else { return ERROR_NOT_ENOUGH_MEMORY };
     configure(text::ansi_in(product), state, &extra)
@@ -1252,7 +1339,7 @@ pub extern "system" fn MsiConfigureProductExA(product: u64, _level: i32, state: 
 /// *phWnd)`: the previous level; `INSTALLUILEVEL_NOCHANGE` for an invalid
 /// one (Learn). The level is kept, but every install runs with no UI
 /// (D925).
-pub extern "system" fn MsiSetInternalUI(level: u32, _window: u64) -> u32 {
+pub extern "system" fn MsiSetInternalUI(level: u32, _window: SPtr) -> u32 {
     let base = level & !INSTALLUILEVEL_FLAGS;
     if base > INSTALLUILEVEL_FULL {
         return INSTALLUILEVEL_NOCHANGE;
@@ -1279,12 +1366,14 @@ fn enable_log(path: Option<Option<Wide>>, attributes: u32) -> u32 {
 /// `UINT MsiEnableLogW(DWORD dwLogMode, LPCWSTR szLogFile, DWORD
 /// dwLogAttributes)`: the installs' log file, or none for NULL (Learn).
 /// Every mode logs the same lines: each action and what failed.
-pub extern "system" fn MsiEnableLogW(_mode: u32, path: u64, attributes: u32) -> u32 {
+pub extern "system" fn MsiEnableLogW(_mode: u32, path: Ptr, attributes: u32) -> u32 {
+    let path = nt_types::wide(path);
     enable_log((path != 0).then(|| text::wide_in(path)), attributes)
 }
 
 /// `MsiEnableLogA`: [`MsiEnableLogW`] with an ANSI path.
-pub extern "system" fn MsiEnableLogA(_mode: u32, path: u64, attributes: u32) -> u32 {
+pub extern "system" fn MsiEnableLogA(_mode: u32, path: Ptr, attributes: u32) -> u32 {
+    let path = nt_types::wide(path);
     enable_log((path != 0).then(|| text::ansi_in(path)), attributes)
 }
 
@@ -1299,12 +1388,14 @@ fn product_state(product: Option<Wide>) -> i32 {
 /// `INSTALLSTATE_DEFAULT` for a registered product, `INSTALLSTATE_UNKNOWN`
 /// for another GUID, `INSTALLSTATE_INVALIDARG` for no GUID (run
 /// 49606840429).
-pub extern "system" fn MsiQueryProductStateW(product: u64) -> i32 {
+pub extern "system" fn MsiQueryProductStateW(product: Ptr) -> i32 {
+    let product = nt_types::wide(product);
     product_state(text::wide_in(product))
 }
 
 /// `MsiQueryProductStateA`: [`MsiQueryProductStateW`] with an ANSI product.
-pub extern "system" fn MsiQueryProductStateA(product: u64) -> i32 {
+pub extern "system" fn MsiQueryProductStateA(product: Ptr) -> i32 {
+    let product = nt_types::wide(product);
     product_state(text::ansi_in(product))
 }
 
@@ -1333,12 +1424,20 @@ fn product_info(product: Option<Wide>, property: Option<Wide>, buf: u64, count: 
 /// `UINT MsiGetProductInfoW(LPCWSTR szProduct, LPCWSTR szAttribute,
 /// LPWSTR lpValueBuf, LPDWORD pcchValueBuf)`: a registered product's
 /// property (Learn; the layout of D926).
-pub extern "system" fn MsiGetProductInfoW(product: u64, property: u64, buf: u64, count: u64) -> u32 {
+pub extern "system" fn MsiGetProductInfoW(product: Ptr, property: Ptr, buf: Ptr, count: Ptr) -> u32 {
+    let product = nt_types::wide(product);
+    let property = nt_types::wide(property);
+    let buf = nt_types::wide(buf);
+    let count = nt_types::wide(count);
     product_info(text::wide_in(product), text::wide_in(property), buf, count, false)
 }
 
 /// `MsiGetProductInfoA`: [`MsiGetProductInfoW`] with ANSI strings.
-pub extern "system" fn MsiGetProductInfoA(product: u64, property: u64, buf: u64, count: u64) -> u32 {
+pub extern "system" fn MsiGetProductInfoA(product: Ptr, property: Ptr, buf: Ptr, count: Ptr) -> u32 {
+    let product = nt_types::wide(product);
+    let property = nt_types::wide(property);
+    let buf = nt_types::wide(buf);
+    let count = nt_types::wide(count);
     product_info(text::ansi_in(product), text::ansi_in(property), buf, count, true)
 }
 
@@ -1366,7 +1465,8 @@ fn write_guid(found: Result<Text<H>, u32>, buf: u64, ansi: bool) -> u32 {
 /// `UINT MsiEnumProductsW(DWORD iProductIndex, LPWSTR lpProductBuf)`: the
 /// `iProductIndex`th registered product; `ERROR_NO_MORE_ITEMS` after the
 /// last (Learn).
-pub extern "system" fn MsiEnumProductsW(index: u32, buf: u64) -> u32 {
+pub extern "system" fn MsiEnumProductsW(index: u32, buf: Ptr) -> u32 {
+    let buf = nt_types::wide(buf);
     if buf == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -1374,7 +1474,8 @@ pub extern "system" fn MsiEnumProductsW(index: u32, buf: u64) -> u32 {
 }
 
 /// `MsiEnumProductsA`: [`MsiEnumProductsW`] into an ANSI buffer.
-pub extern "system" fn MsiEnumProductsA(index: u32, buf: u64) -> u32 {
+pub extern "system" fn MsiEnumProductsA(index: u32, buf: Ptr) -> u32 {
+    let buf = nt_types::wide(buf);
     if buf == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -1393,12 +1494,16 @@ fn enum_related(upgrade: Option<Wide>, reserved: u32, index: u32, buf: u64, ansi
 /// `UINT MsiEnumRelatedProductsW(LPCWSTR lpUpgradeCode, DWORD dwReserved,
 /// DWORD iProductIndex, LPWSTR lpProductBuf)`: the `iProductIndex`th
 /// registered product of the upgrade code (Learn).
-pub extern "system" fn MsiEnumRelatedProductsW(upgrade: u64, reserved: u32, index: u32, buf: u64) -> u32 {
+pub extern "system" fn MsiEnumRelatedProductsW(upgrade: Ptr, reserved: u32, index: u32, buf: Ptr) -> u32 {
+    let upgrade = nt_types::wide(upgrade);
+    let buf = nt_types::wide(buf);
     enum_related(text::wide_in(upgrade), reserved, index, buf, false)
 }
 
 /// `MsiEnumRelatedProductsA`: [`MsiEnumRelatedProductsW`] with ANSI
 /// strings.
-pub extern "system" fn MsiEnumRelatedProductsA(upgrade: u64, reserved: u32, index: u32, buf: u64) -> u32 {
+pub extern "system" fn MsiEnumRelatedProductsA(upgrade: Ptr, reserved: u32, index: u32, buf: Ptr) -> u32 {
+    let upgrade = nt_types::wide(upgrade);
+    let buf = nt_types::wide(buf);
     enum_related(text::ansi_in(upgrade), reserved, index, buf, true)
 }

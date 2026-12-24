@@ -24,6 +24,7 @@ use ds::format::MAX_CHANNELS;
 use ds::gain;
 use ds::mix::{self, MAX_OUT, Source};
 use guest_common::field;
+use nt_types::Ptr;
 use nt_types::abi::{IAudioClientVtbl, IAudioRenderClientVtbl, Plain, WaveFormatEx, WaveFormatExtensible};
 use wasapi::hr::{AUDCLNT_E_DEVICE_INVALIDATED, S_OK};
 
@@ -101,7 +102,11 @@ fn open(enumerator: u64, buf_event: u64) -> Result<(u64, u64, u32, u32, u16, u16
         Err(h)
     };
     let mut raw = 0u64;
-    let h = call2(field!(ac(client), IAudioClientVtbl.get_mix_format).read(), client, ptr::addr_of(&mut raw)) as u32;
+    let h = call2(
+        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_mix_format).read()),
+        client,
+        ptr::addr_of(&mut raw),
+    ) as u32;
     // The format is this call's to free.
     let Some(mix) = CoTaskBlock::from_raw(raw).filter(|_| h == S_OK) else {
         return fail(if h == S_OK { wasapi::hr::E_FAIL } else { h }, 0);
@@ -119,19 +124,30 @@ fn open(enumerator: u64, buf_event: u64) -> Result<(u64, u64, u32, u32, u16, u16
     let channels = endpoint_channels.clamp(1, MAX_OUT as u16);
     let fmt = float_format(channels, rate);
     let init = field!(ac(client), IAudioClientVtbl.initialize).read();
-    let mut h = call9(init, [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0]) as u32;
+    #[cfg(not(target_pointer_width = "32"))]
+    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0];
+    // The two REFERENCE_TIMEs take two stack slots each on x86.
+    #[cfg(target_pointer_width = "32")]
+    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, 0, 0, fmt.as_ptr() as u64, 0];
+    let mut h = call9(nt_types::wide(init), args) as u32;
     let mut capacity = 0u32;
     if h == S_OK {
         let get = field!(ac(client), IAudioClientVtbl.get_buffer_size).read();
-        h = call2(get, client, ptr::addr_of(&mut capacity)) as u32;
+        h = call2(nt_types::wide(get), client, ptr::addr_of(&mut capacity)) as u32;
     }
     if h == S_OK {
-        h = call2(field!(ac(client), IAudioClientVtbl.set_event_handle).read(), client, buf_event) as u32;
+        h = call2(nt_types::wide(field!(ac(client), IAudioClientVtbl.set_event_handle).read()), client, buf_event)
+            as u32;
     }
     let mut render = 0u64;
     if h == S_OK {
         let get = field!(ac(client), IAudioClientVtbl.get_service).read();
-        h = call3(get, client, wasapi::guid::IID_IAUDIORENDERCLIENT.as_ptr() as u64, ptr::addr_of(&mut render)) as u32;
+        h = call3(
+            nt_types::wide(get),
+            client,
+            wasapi::guid::IID_IAUDIORENDERCLIENT.as_ptr() as u64,
+            ptr::addr_of(&mut render),
+        ) as u32;
     }
     if h != S_OK || render == 0 || capacity == 0 || rate == 0 {
         return fail(if h == S_OK { wasapi::hr::E_FAIL } else { h }, render);
@@ -140,7 +156,8 @@ fn open(enumerator: u64, buf_event: u64) -> Result<(u64, u64, u32, u32, u16, u16
 }
 
 /// The thread of device slot `slot` (see the module docs).
-pub extern "system" fn thread(slot: u64) -> u32 {
+pub extern "system" fn thread(slot: Ptr) -> u32 {
+    let slot = nt_types::wide(slot);
     let slot = slot as usize;
     let Some((wake, buf_event)) = with(|st| dev(st, slot).map(|d| (d.wake, d.buf_event))) else {
         return 0;
@@ -181,7 +198,7 @@ pub extern "system" fn thread(slot: u64) -> u32 {
     ready(slot, 1, S_OK);
     let mut started = false;
     loop {
-        let handles = [wake, buf_event];
+        let handles = [wake, buf_event].map(nt_types::narrow);
         let (n, ms) = if started { (2, POLL_MS) } else { (1, INFINITE) };
         k::WaitForMultipleObjects(n, handles.as_ptr() as u64, 0, ms);
         let (quit, lost, want) = with(|st| {
@@ -202,7 +219,7 @@ pub extern "system" fn thread(slot: u64) -> u32 {
             fill(slot, client, render, capacity);
         }
         if want && !started {
-            let h = call1(field!(ac(client), IAudioClientVtbl.start).read(), client) as u32;
+            let h = call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.start).read()), client) as u32;
             if h == S_OK {
                 with(|st| {
                     if let Some(d) = dev(st, slot) {
@@ -217,7 +234,7 @@ pub extern "system" fn thread(slot: u64) -> u32 {
     }
     // The device object went: its stream ends with the thread.
     if started {
-        call1(field!(ac(client), IAudioClientVtbl.stop).read(), client);
+        call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.stop).read()), client);
     }
     with(|st| {
         if let Some(d) = dev(st, slot) {
@@ -253,8 +270,11 @@ fn lost_if_invalidated(slot: usize, h: u32) {
 /// One pass: the endpoint's free frames, mixed.
 fn fill(slot: usize, client: u64, render: u64, capacity: u32) {
     let mut padding = 0u32;
-    let h = call2(field!(ac(client), IAudioClientVtbl.get_current_padding).read(), client, ptr::addr_of(&mut padding))
-        as u32;
+    let h = call2(
+        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_current_padding).read()),
+        client,
+        ptr::addr_of(&mut padding),
+    ) as u32;
     if h != S_OK {
         lost_if_invalidated(slot, h);
         return;
@@ -265,7 +285,7 @@ fn fill(slot: usize, client: u64, render: u64, capacity: u32) {
     }
     let mut data = 0u64;
     let h = call3(
-        field!(rc(render), IAudioRenderClientVtbl.get_buffer).read(),
+        nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.get_buffer).read()),
         render,
         u64::from(n),
         ptr::addr_of(&mut data),
@@ -276,7 +296,12 @@ fn fill(slot: usize, client: u64, render: u64, capacity: u32) {
     }
     let mixed = with(|st| mix_pass(st, slot, padding, n as usize, data));
     let flags = if mixed { 0 } else { AUDCLNT_BUFFERFLAGS_SILENT };
-    call3(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read(), render, u64::from(n), flags);
+    call3(
+        nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read()),
+        render,
+        u64::from(n),
+        flags,
+    );
 }
 
 /// Grow `v` to `len` elements of `zero`; false without memory.

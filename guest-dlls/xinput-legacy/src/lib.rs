@@ -11,6 +11,7 @@
 mod imports;
 
 use guest_common::ptr::GuestPtr;
+use nt_types::Ptr;
 use nt_types::abi::{Guid, XInputState};
 
 const ERROR_BAD_ARGUMENTS: u32 = 160;
@@ -22,7 +23,9 @@ const XUSER_MAX_COUNT: u32 = 4;
 /// (Learn: "GUID_NULL if no headset is attached"); a disconnected one is
 /// xinput1_4's `ERROR_DEVICE_NOT_CONNECTED`. A user index beyond 3 or a
 /// NULL pointer is `ERROR_BAD_ARGUMENTS` (inferred).
-pub extern "system" fn XInputGetDSoundAudioDeviceGuids(index: u32, render: u64, capture: u64) -> u32 {
+pub extern "system" fn XInputGetDSoundAudioDeviceGuids(index: u32, render: Ptr, capture: Ptr) -> u32 {
+    let render = nt_types::wide(render);
+    let capture = nt_types::wide(capture);
     if index >= XUSER_MAX_COUNT || render == 0 || capture == 0 {
         return ERROR_BAD_ARGUMENTS;
     }

@@ -28,6 +28,7 @@
 //! a `DSBCAPS_CTRL3D` buffer plays without 3D).
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use ds::cursor;
 use ds::desc::{self, Kind};
@@ -44,7 +45,7 @@ use nt_types::abi::{
 
 use crate::device::{self, read_guid};
 use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
 use crate::state::{self, Buffer, Data, Device, State, slot_of, with};
 use crate::{base, f};
 
@@ -54,28 +55,32 @@ const E_POINTER: u32 = 0x8000_4003;
 /// The vtable (at attach); false without memory.
 pub fn init() -> bool {
     let v = base::vtable_of(IDirectSoundBuffer8Vtbl {
-        unknown: IUnknownVtbl { query_interface: f!(qi), add_ref: f!(add_ref), release: f!(release) },
-        get_caps: f!(get_caps),
-        get_current_position: f!(get_current_position),
-        get_format: f!(get_format),
-        get_volume: f!(get_volume),
-        get_pan: f!(get_pan),
-        get_frequency: f!(get_frequency),
-        get_status: f!(get_status),
-        initialize: f!(initialize),
-        lock: f!(lock),
-        play: f!(play),
-        set_current_position: f!(set_current_position),
-        set_format: f!(set_format),
-        set_volume: f!(set_volume),
-        set_pan: f!(set_pan),
-        set_frequency: f!(set_frequency),
-        stop: f!(stop),
-        unlock: f!(unlock),
-        restore: f!(restore),
-        set_fx: f!(set_fx),
-        acquire_resources: f!(acquire_resources),
-        get_object_in_path: f!(get_object_in_path),
+        unknown: IUnknownVtbl {
+            query_interface: nt_types::narrow(f!(qi)),
+            add_ref: nt_types::narrow(f!(add_ref)),
+            release: nt_types::narrow(f!(release)),
+        },
+        get_caps: nt_types::narrow(f!(get_caps)),
+        get_current_position: nt_types::narrow(f!(get_current_position)),
+        get_format: nt_types::narrow(f!(get_format)),
+        get_volume: nt_types::narrow(f!(get_volume)),
+        get_pan: nt_types::narrow(f!(get_pan)),
+        get_frequency: nt_types::narrow(f!(get_frequency)),
+        get_status: nt_types::narrow(f!(get_status)),
+        initialize: nt_types::narrow(f!(initialize)),
+        lock: nt_types::narrow(f!(lock)),
+        play: nt_types::narrow(f!(play)),
+        set_current_position: nt_types::narrow(f!(set_current_position)),
+        set_format: nt_types::narrow(f!(set_format)),
+        set_volume: nt_types::narrow(f!(set_volume)),
+        set_pan: nt_types::narrow(f!(set_pan)),
+        set_frequency: nt_types::narrow(f!(set_frequency)),
+        stop: nt_types::narrow(f!(stop)),
+        unlock: nt_types::narrow(f!(unlock)),
+        restore: nt_types::narrow(f!(restore)),
+        set_fx: nt_types::narrow(f!(set_fx)),
+        acquire_resources: nt_types::narrow(f!(acquire_resources)),
+        get_object_in_path: nt_types::narrow(f!(get_object_in_path)),
     });
     VTBL.store(v, Ordering::Release);
     v != 0
@@ -118,7 +123,7 @@ pub fn create(this: u64, desc: u64) -> Result<u64, u32> {
     match desc::check(&d)? {
         Kind::Primary => primary(this, d.flags),
         Kind::Secondary => {
-            let fmt = read_format(d.wfx_format)?;
+            let fmt = read_format(nt_types::wide(d.wfx_format))?;
             desc::check_format(d.flags, d.buffer_bytes, &fmt)?;
             if d.flags & DSBCAPS_CTRL3D != 0 {
                 base::once(64, &[b"dsound: a DSBCAPS_CTRL3D buffer plays without 3D processing (D818)"]);
@@ -338,7 +343,10 @@ fn control(b: &Buffer, flag: u32) -> Result<(), u32> {
 
 // ------------------------------------------------------------ IUnknown
 
-extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -361,11 +369,12 @@ extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
             base::once(64, &[b"dsound: IDirectSound3DBuffer and IDirectSound3DListener are not served (D818)"]);
         }
     }
-    write_u64(out, if r.is_ok() { this } else { 0 });
+    write_ptr(out, if r.is_ok() { this } else { 0 });
     answer(r)
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     on(this, |b, _| {
         b.refs += 1;
         Ok(b.refs)
@@ -373,7 +382,8 @@ extern "system" fn add_ref(this: u64) -> u32 {
     .unwrap_or(0)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     with(|st| {
         let s = slot_of(this);
         let Some(b) = st.buffers.get_mut(s).and_then(|b| b.as_deref_mut()).filter(|b| b.obj == this && b.refs != 0)
@@ -411,7 +421,9 @@ extern "system" fn release(this: u64) -> u32 {
 // ------------------------------------------------------------ IDirectSoundBuffer
 
 /// `GetCaps(LPDSBCAPS)`: `dwSize` must be 20.
-extern "system" fn get_caps(this: u64, caps: u64) -> u32 {
+extern "system" fn get_caps(this: Ptr, caps: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let caps = nt_types::wide(caps);
     if caps == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -439,7 +451,10 @@ extern "system" fn get_caps(this: u64, caps: u64) -> u32 {
 
 /// `GetCurrentPosition(LPDWORD play, LPDWORD write)`; either may be NULL,
 /// not both (inferred).
-extern "system" fn get_current_position(this: u64, play: u64, write: u64) -> u32 {
+extern "system" fn get_current_position(this: Ptr, play: Ptr, write: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let play = nt_types::wide(play);
+    let write = nt_types::wide(write);
     if play == 0 && write == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -459,7 +474,10 @@ extern "system" fn get_current_position(this: u64, play: u64, write: u64) -> u32
 
 /// `GetFormat(LPWAVEFORMATEX, DWORD size, LPDWORD written)`: with no
 /// format pointer, only the size it takes (Microsoft).
-extern "system" fn get_format(this: u64, wfx: u64, size: u32, written: u64) -> u32 {
+extern "system" fn get_format(this: Ptr, wfx: Ptr, size: u32, written: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let wfx = nt_types::wide(wfx);
+    let written = nt_types::wide(written);
     if wfx == 0 && written == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -493,21 +511,27 @@ fn get_i32(this: u64, out: u64, f: impl FnOnce(&Buffer, &Device) -> Result<i32, 
     }
 }
 
-extern "system" fn get_volume(this: u64, out: u64) -> u32 {
+extern "system" fn get_volume(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_i32(this, out, |b, d| {
         control(b, DSBCAPS_CTRLVOLUME)?;
         Ok(if b.primary { d.primary_volume } else { b.volume })
     })
 }
 
-extern "system" fn get_pan(this: u64, out: u64) -> u32 {
+extern "system" fn get_pan(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_i32(this, out, |b, d| {
         control(b, DSBCAPS_CTRLPAN)?;
         Ok(if b.primary { d.primary_pan } else { b.pan })
     })
 }
 
-extern "system" fn get_frequency(this: u64, out: u64) -> u32 {
+extern "system" fn get_frequency(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_i32(this, out, |b, _| {
         if b.primary {
             return Err(DSERR_CONTROLUNAVAIL);
@@ -520,7 +544,9 @@ extern "system" fn get_frequency(this: u64, out: u64) -> u32 {
 /// `GetStatus(LPDWORD)`: playing and looping; `DSBSTATUS_LOCSOFTWARE` for a
 /// playing `DSBCAPS_LOCDEFER` buffer (Microsoft: set only for those). The
 /// primary buffer plays looping once `Play` started it (inferred).
-extern "system" fn get_status(this: u64, out: u64) -> u32 {
+extern "system" fn get_status(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_i32(this, out, |b, d| {
         let s = if b.primary {
             if d.primary_playing { DSBSTATUS_PLAYING | DSBSTATUS_LOOPING } else { 0 }
@@ -535,7 +561,8 @@ extern "system" fn get_status(this: u64, out: u64) -> u32 {
     })
 }
 
-extern "system" fn initialize(this: u64, _ds: u64, _desc: u64) -> u32 {
+extern "system" fn initialize(this: Ptr, _ds: Ptr, _desc: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |_, _| Err(DSERR_ALREADYINITIALIZED)))
 }
 
@@ -543,7 +570,12 @@ extern "system" fn initialize(this: u64, _ds: u64, _desc: u64) -> u32 {
 /// LPDWORD n2, DWORD flags)`: pointers into the buffer's data. With no
 /// second pointer, only the first part (inferred).
 #[allow(clippy::too_many_arguments)]
-extern "system" fn lock(this: u64, offset: u32, bytes: u32, p1: u64, n1: u64, p2: u64, n2: u64, flags: u32) -> u32 {
+extern "system" fn lock(this: Ptr, offset: u32, bytes: u32, p1: Ptr, n1: Ptr, p2: Ptr, n2: Ptr, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let p1 = nt_types::wide(p1);
+    let n1 = nt_types::wide(n1);
+    let p2 = nt_types::wide(p2);
+    let n2 = nt_types::wide(n2);
     if p1 == 0 || n1 == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -562,10 +594,10 @@ extern "system" fn lock(this: u64, offset: u32, bytes: u32, p1: u64, n1: u64, p2
         Ok(x) => x,
         Err(h) => return h,
     };
-    write_u64(p1, addr + u64::from(reg.first_offset));
+    write_ptr(p1, addr + u64::from(reg.first_offset));
     write_u32(n1, reg.first_len);
     if p2 != 0 {
-        write_u64(p2, if reg.second_len != 0 { addr } else { 0 });
+        write_ptr(p2, if reg.second_len != 0 { addr } else { 0 });
     }
     if n2 != 0 {
         write_u32(n2, reg.second_len);
@@ -575,7 +607,8 @@ extern "system" fn lock(this: u64, offset: u32, bytes: u32, p1: u64, n1: u64, p2
 
 /// `Play(DWORD reserved, DWORD priority, DWORD flags)`. A nonzero reserved
 /// word is `DSERR_INVALIDPARAM` (inferred: the page says it must be 0).
-extern "system" fn play(this: u64, reserved: u32, priority: u32, flags: u32) -> u32 {
+extern "system" fn play(this: Ptr, reserved: u32, priority: u32, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
     let r = on(this, |b, d| {
         let defer = b.flags & DSBCAPS_LOCDEFER != 0;
         if reserved != 0
@@ -609,7 +642,8 @@ extern "system" fn play(this: u64, reserved: u32, priority: u32, flags: u32) -> 
     }
 }
 
-extern "system" fn set_current_position(this: u64, pos: u32) -> u32 {
+extern "system" fn set_current_position(this: Ptr, pos: u32) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |b, _| {
         if b.primary {
             return Err(DSERR_INVALIDCALL);
@@ -624,7 +658,9 @@ extern "system" fn set_current_position(this: u64, pos: u32) -> u32 {
 /// `SetFormat(LPCWAVEFORMATEX)`: the primary buffer's format, kept for
 /// `GetFormat`; the mix stays in the endpoint's format (inferred: since
 /// Vista the primary format does not change the shared-mode stream).
-extern "system" fn set_format(this: u64, wfx: u64) -> u32 {
+extern "system" fn set_format(this: Ptr, wfx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let wfx = nt_types::wide(wfx);
     let level = match on(this, |b, d| if b.primary { Ok(d.level) } else { Err(DSERR_INVALIDCALL) }) {
         Ok(l) => l,
         Err(h) => return h,
@@ -645,7 +681,8 @@ extern "system" fn set_format(this: u64, wfx: u64) -> u32 {
     }))
 }
 
-extern "system" fn set_volume(this: u64, volume: i32) -> u32 {
+extern "system" fn set_volume(this: Ptr, volume: i32) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |b, d| {
         control(b, DSBCAPS_CTRLVOLUME)?;
         let v = gain::check_volume(volume)?;
@@ -657,7 +694,8 @@ extern "system" fn set_volume(this: u64, volume: i32) -> u32 {
     }))
 }
 
-extern "system" fn set_pan(this: u64, pan: i32) -> u32 {
+extern "system" fn set_pan(this: Ptr, pan: i32) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |b, d| {
         control(b, DSBCAPS_CTRLPAN)?;
         let p = gain::check_pan(pan)?;
@@ -669,7 +707,8 @@ extern "system" fn set_pan(this: u64, pan: i32) -> u32 {
     }))
 }
 
-extern "system" fn set_frequency(this: u64, freq: u32) -> u32 {
+extern "system" fn set_frequency(this: Ptr, freq: u32) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |b, _| {
         if b.primary {
             return Err(DSERR_CONTROLUNAVAIL);
@@ -683,7 +722,8 @@ extern "system" fn set_frequency(this: u64, freq: u32) -> u32 {
 /// `Stop()`: the position goes back to the play cursor, what the endpoint
 /// played, so the frames mixed but not yet heard play again at the next
 /// `Play`.
-extern "system" fn stop(this: u64) -> u32 {
+extern "system" fn stop(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |b, d| {
         if b.primary {
             d.primary_playing = false;
@@ -702,7 +742,10 @@ extern "system" fn stop(this: u64) -> u32 {
 
 /// `Unlock(LPVOID p1, DWORD n1, LPVOID p2, DWORD n2)`: each part must lie
 /// in the buffer's data (inferred).
-extern "system" fn unlock(this: u64, p1: u64, n1: u32, p2: u64, n2: u32) -> u32 {
+extern "system" fn unlock(this: Ptr, p1: Ptr, n1: u32, p2: Ptr, n2: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let p1 = nt_types::wide(p1);
+    let p2 = nt_types::wide(p2);
     answer(on(this, |b, _| {
         if b.primary {
             return Err(DSERR_INVALIDCALL);
@@ -716,13 +759,16 @@ extern "system" fn unlock(this: u64, p1: u64, n1: u32, p2: u64, n2: u32) -> u32 
     }))
 }
 
-extern "system" fn restore(this: u64) -> u32 {
+extern "system" fn restore(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |_, _| Ok(())))
 }
 
 // ------------------------------------------------------------ IDirectSoundBuffer8
 
-extern "system" fn set_fx(this: u64, count: u32, descs: u64, _results: u64) -> u32 {
+extern "system" fn set_fx(this: Ptr, count: u32, descs: Ptr, _results: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let descs = nt_types::wide(descs);
     answer(on(this, |b, _| {
         control(b, DSBCAPS_CTRLFX)?;
         if b.playing {
@@ -739,14 +785,17 @@ extern "system" fn set_fx(this: u64, count: u32, descs: u64, _results: u64) -> u
     }))
 }
 
-extern "system" fn acquire_resources(this: u64, _flags: u32, _count: u32, _results: u64) -> u32 {
+extern "system" fn acquire_resources(this: Ptr, _flags: u32, _count: u32, _results: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     answer(on(this, |b, _| if b.flags & DSBCAPS_LOCDEFER != 0 { Ok(()) } else { Err(DSERR_INVALIDCALL) }))
 }
 
-extern "system" fn get_object_in_path(this: u64, _guid: u64, _index: u32, _iid: u64, out: u64) -> u32 {
+extern "system" fn get_object_in_path(this: Ptr, _guid: Ptr, _index: u32, _iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return DSERR_INVALIDPARAM;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     answer(on(this, |_, _| Err(DSERR_OBJECTNOTFOUND)))
 }

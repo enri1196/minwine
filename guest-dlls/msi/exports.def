@@ -5,7 +5,8 @@
 ; Windows' ordinal (native run 49670324904, D931): custom action DLLs import
 ; msi.dll by ordinal. Every other
 ; msi function is absent (D54): a fail-closed thunk for a static import,
-; NULL from GetProcAddress.
+; NULL from GetProcAddress. minwine_custom_action is our own, for our msiexec.exe
+; (D1133), past Windows' last ordinal.
 LIBRARY msi.dll
 EXPORTS
 MsiCloseAllHandles @7
@@ -32,7 +33,11 @@ MsiEvaluateConditionW @47
 MsiFormatRecordA @170
 MsiFormatRecordW @171
 MsiGetActiveDatabase @49
+MsiGetComponentStateA @50
+MsiGetComponentStateW @51
 MsiGetDatabaseState @52
+MsiGetFeatureStateA @57
+MsiGetFeatureStateW @58
 MsiGetLanguage @63
 MsiGetMode @64
 MsiGetProductInfoA @67
@@ -69,3 +74,4 @@ MsiViewClose @158
 MsiViewExecute @159
 MsiViewFetch @160
 MsiViewGetColumnInfo @166
+minwine_custom_action @1000

@@ -25,14 +25,14 @@
 //! ([`machine_guid`]), level 18 (M11, D1110) the 32-bit view's own
 //! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1121) the shell
 //! classes of both views, level 20 (D1129) the 32-bit view's device
-//! enumerator.
+//! enumerator, level 21 (D1133) DirectInput's classes there.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 20;
+pub const LEVEL: u32 = 21;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -885,6 +885,45 @@ fn wow64_audio_entries() -> Vec<Entry> {
     ]
 }
 
+/// Level 21 (M11, D1133): [`DIRECTINPUT_CLASSES`] for 32-bit programs, as
+/// [`com_entries`] has them with the servers of SysWOW64 (inferred).
+fn wow64_directinput_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 21, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for ((class, server), (_, _, name, dll)) in WOW64_DIRECTINPUT_CLASSES.into_iter().zip(DIRECTINPUT_CLASSES) {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![
+                ("", REG_SZ, sz(&format!(r"C:\Windows\SysWOW64\{dll}"))),
+                ("ThreadingModel", REG_SZ, sz("Both")),
+            ],
+            ..key(server)
+        });
+    }
+    out
+}
+
+/// The class and server keys of [`DIRECTINPUT_CLASSES`], in its order, in
+/// the 32-bit view.
+pub const WOW64_DIRECTINPUT_CLASSES: [(&str, &str); 4] = [
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E4-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E4-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E5-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E5-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E0-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E0-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E1-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E1-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+];
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -905,7 +944,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(environment_entries())
         .chain(wow64_entries(ctx))
         .chain(shell_class_entries())
-        .chain(wow64_audio_entries());
+        .chain(wow64_audio_entries())
+        .chain(wow64_directinput_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

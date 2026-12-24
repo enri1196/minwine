@@ -5,7 +5,7 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use nt_types::window::{self as op};
-use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
 
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, GuestSlice};
@@ -45,8 +45,11 @@ pub fn failed(hr: u32) -> bool {
 /// A vtable on the heap holding `fns`, built once, at attach, for the
 /// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
+    HeapBlock::new_zeroed(fns.len() as u64 * size_of::<Ptr>() as u64).map_or(0, |v| {
+        let slots = GuestPtr::<Ptr>::new(v.addr());
+        for (i, f) in fns.iter().enumerate() {
+            slots.add(i).write(narrow(*f));
+        }
         v.into_raw()
     })
 }

@@ -43,14 +43,16 @@ use core::mem::{offset_of, size_of};
 use nt_types::NtStatus;
 use nt_types::abi::{BuffPtr, DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 use pe_core::image::{
-    Format, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
-    ImageHeaders, Infallibly, Reader,
+    Format, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, ImageHeaders, Infallibly,
+    Reader,
 };
 
 use crate::error::dos_error;
 
 /// `IMAGE_ORDINAL_FLAG64`.
 pub const ORDINAL_FLAG: u64 = 1 << 63;
+/// `IMAGE_ORDINAL_FLAG32`.
+pub const ORDINAL_FLAG32: u64 = 1 << 31;
 /// The hook's `NotificationReason` for a failed bind (r1: `reason=4`).
 pub const REASON_FAILURE: u32 = 4;
 /// Descriptors read at most (bounds a directory without a terminator).
@@ -84,12 +86,12 @@ pub enum Import {
 
 impl Import {
     /// The import an import-name-table entry of the image at `base` names.
-    pub fn of_entry(base: u64, entry: u64) -> Import {
-        if entry & ORDINAL_FLAG != 0 {
-            Import::Ordinal(entry as u16)
-        } else {
-            Import::Name(base + u64::from(entry as u32) + 2)
-        }
+    pub fn of_entry(format: Format, base: u64, entry: u64) -> Import {
+        let flag = match format {
+            Format::Pe32 => ORDINAL_FLAG32,
+            Format::Pe32Plus => ORDINAL_FLAG,
+        };
+        if entry & flag != 0 { Import::Ordinal(entry as u16) } else { Import::Name(base + u64::from(entry as u32) + 2) }
     }
 
     /// The procedure argument of the system hook (and of `GetProcAddress`):
@@ -138,9 +140,13 @@ impl Info {
 /// What resolution needs of the process: its memory, its loader and the
 /// hooks' calls.
 pub trait Env {
+    /// The format of the process' images, which gives the width of an
+    /// `IMAGE_THUNK_DATA` and of the module-handle slot (D1133).
+    const FORMAT: Format;
     fn read_u8(&self, addr: u64) -> u8;
     fn read_u32(&self, addr: u64) -> u32;
-    fn read_u64(&self, addr: u64) -> u64;
+    /// The pointer-sized value at `addr`.
+    fn read_ptr(&self, addr: u64) -> u64;
     /// Load the DLL whose ANSI name is at `name` and pin it.
     fn load(&mut self, name: u64) -> Result<u64, NtStatus>;
     /// The address of `import` in the module at `module`.
@@ -158,25 +164,33 @@ pub trait Env {
 }
 
 /// The address of entry `i` of the import address or name table at
-/// `table`, an array of `IMAGE_THUNK_DATA64` (one `u64`): `table + i` in
+/// `table`, an array of `IMAGE_THUNK_DATA` (one pointer): `table + i` in
 /// C, wrapping as C's pointer arithmetic does (an IAT slot below the table
 /// gives a huge index).
-fn thunk_at(table: u64, i: u64) -> u64 {
-    table.wrapping_add(i.wrapping_mul(size_of::<u64>() as u64))
+fn thunk_at(format: Format, table: u64, i: u64) -> u64 {
+    table.wrapping_add(i.wrapping_mul(thunk_size(format)))
+}
+
+/// `sizeof(IMAGE_THUNK_DATA)` of an image of `format`.
+const fn thunk_size(format: Format) -> u64 {
+    match format {
+        Format::Pe32 => 4,
+        Format::Pe32Plus => 8,
+    }
 }
 
 /// The import the IAT slot `thunk` of descriptor `d` binds.
 pub fn import_of<E: Env + ?Sized>(env: &E, base: u64, d: &ImageDelayloadDescriptor, thunk: u64) -> Import {
-    let index = thunk.wrapping_sub(base + u64::from(d.import_address_table_rva)) / size_of::<u64>() as u64;
-    let entry = env.read_u64(thunk_at(base + u64::from(d.import_name_table_rva), index));
-    Import::of_entry(base, entry)
+    let index = thunk.wrapping_sub(base + u64::from(d.import_address_table_rva)) / thunk_size(E::FORMAT);
+    let entry = env.read_ptr(thunk_at(E::FORMAT, base + u64::from(d.import_name_table_rva), index));
+    Import::of_entry(E::FORMAT, base, entry)
 }
 
 /// The module of descriptor `d`: the slot's, or the DLL loaded (pinned)
 /// and stored in the slot.
 fn module_of<E: Env + ?Sized>(env: &mut E, base: u64, d: &ImageDelayloadDescriptor) -> Result<u64, NtStatus> {
     let slot = base + u64::from(d.module_handle_rva);
-    match env.read_u64(slot) {
+    match env.read_ptr(slot) {
         0 => {
             let m = env.load(base + u64::from(d.dll_name_rva))?;
             Ok(env.store_module(slot, m))
@@ -243,19 +257,19 @@ impl<E: Env + ?Sized> Reader for Headers<'_, E> {
     }
 }
 
-/// The delay-load descriptors of the PE32+ image at `base`: their
+/// The delay-load descriptors of the image at `base`: their
 /// addresses, in directory order, up to the terminator (a zero DLL name).
 pub fn descriptors<E: Env + ?Sized>(env: &E, base: u64) -> impl Iterator<Item = u64> + '_ {
     let mut dir = 0;
     let r = Headers(env);
     if ImageHeaders::dos_magic(&r, base).infallible() == IMAGE_DOS_SIGNATURE {
         let h = ImageHeaders::new(&r, base + u64::from(ImageHeaders::e_lfanew(&r, base).infallible()));
-        // "PE\0\0", a PE32+ optional header, and enough data directories.
+        // "PE\0\0", the process' optional header, and enough data directories.
         if h.signature().infallible() == IMAGE_NT_SIGNATURE
-            && h.magic().infallible() == IMAGE_NT_OPTIONAL_HDR64_MAGIC
-            && h.number_of_rva_and_sizes(Format::Pe32Plus).infallible() > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT
+            && Format::of(h.magic().infallible()) == Some(E::FORMAT)
+            && h.number_of_rva_and_sizes(E::FORMAT).infallible() > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT
         {
-            dir = env.read_u32(h.data_directory_at(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT));
+            dir = env.read_u32(h.data_directory_at(E::FORMAT, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT));
         }
     }
     let first = base + u64::from(dir);
@@ -295,13 +309,13 @@ pub fn resolve_from_dll<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], fl
     }
     let (iat, int) = (base + u64::from(d.import_address_table_rva), base + u64::from(d.import_name_table_rva));
     for i in 0..MAX_IMPORTS {
-        let entry = env.read_u64(thunk_at(int, i));
+        let entry = env.read_ptr(thunk_at(E::FORMAT, int, i));
         if entry == 0 {
             break;
         }
-        let r = module_of(env, base, &d).and_then(|m| env.procedure(m, Import::of_entry(base, entry)));
+        let r = module_of(env, base, &d).and_then(|m| env.procedure(m, Import::of_entry(E::FORMAT, base, entry)));
         match r {
-            Ok(addr) => env.write_slot(thunk_at(iat, i), addr),
+            Ok(addr) => env.write_slot(thunk_at(E::FORMAT, iat, i), addr),
             Err(_) => return NtStatus::DELAY_LOAD_FAILED,
         }
     }
@@ -417,6 +431,7 @@ mod tests {
     }
 
     impl Env for Fake {
+        const FORMAT: Format = Format::Pe32Plus;
         fn read_u8(&self, addr: u64) -> u8 {
             self.mem[(addr - BASE) as usize]
         }
@@ -424,7 +439,7 @@ mod tests {
             let a = (addr - BASE) as usize;
             u32::from_le_bytes(self.mem[a..a + 4].try_into().unwrap())
         }
-        fn read_u64(&self, addr: u64) -> u64 {
+        fn read_ptr(&self, addr: u64) -> u64 {
             self.get_u64(addr - BASE)
         }
         fn load(&mut self, name: u64) -> Result<u64, NtStatus> {
@@ -488,6 +503,64 @@ mod tests {
         f.put(0, b"XX");
         assert_eq!(descriptors(&f, BASE).count(), 0);
         assert_eq!(resolve_from_dll(&mut f, BASE, b"present.dll", 0), NtStatus::DLL_NOT_FOUND);
+    }
+
+    /// An i386 image, whose thunks and module slot are 4 bytes.
+    struct Fake32(Fake);
+
+    impl Env for Fake32 {
+        const FORMAT: Format = Format::Pe32;
+        fn read_u8(&self, addr: u64) -> u8 {
+            self.0.read_u8(addr)
+        }
+        fn read_u32(&self, addr: u64) -> u32 {
+            self.0.read_u32(addr)
+        }
+        fn read_ptr(&self, addr: u64) -> u64 {
+            u64::from(self.0.read_u32(addr))
+        }
+        fn load(&mut self, name: u64) -> Result<u64, NtStatus> {
+            self.0.load(name)
+        }
+        fn procedure(&mut self, module: u64, import: Import) -> Result<u64, NtStatus> {
+            self.0.procedure(module, import)
+        }
+        fn store_module(&mut self, slot: u64, module: u64) -> u64 {
+            self.0.put_u32(slot - BASE, module as u32);
+            module
+        }
+        fn write_slot(&mut self, slot: u64, value: u64) {
+            self.0.put_u32(slot - BASE, value as u32);
+        }
+        fn dll_hook(&mut self, hook: u64, reason: u32, info: &Info) -> u64 {
+            self.0.dll_hook(hook, reason, info)
+        }
+        fn system_hook(&mut self, hook: u64, dll_name: u64, proc: u64) -> u64 {
+            self.0.system_hook(hook, dll_name, proc)
+        }
+    }
+
+    #[test]
+    fn a_pe32_image_binds_4_byte_thunks() {
+        let mut f = Fake32(Fake::new(false));
+        f.0.put_u32(0x80 + 24, 0x10B);
+        f.0.put_u32(0x80 + 24 + 92, 16);
+        f.0.put_u32(0x80 + 24 + 96 + 8 * 13, DESC as u32);
+        f.0.put_u32(u64::from(INT) + 4, ORDINAL_FLAG32 as u32 | 7);
+        f.0.put_u32(u64::from(INT) + 8, NAMES + 0x30);
+        f.0.put_u32(u64::from(INT) + 12, 0);
+        // Neighbours of the slots, which a 64-bit write would change.
+        f.0.put_u32(u64::from(IAT) + 12, 0x5555_5555);
+        f.0.put_u32(u64::from(MODSLOT) + 4, 0x6666_6666);
+        assert_eq!(descriptors(&f, BASE).count(), 1);
+        let slot = |i: u64| BASE + u64::from(IAT) + 4 * i;
+        assert_eq!(resolve(&mut f, BASE, BASE + DESC, 0, 0, slot(1)), 0x7000_3000);
+        assert_eq!(f.read_u32(slot(1)), 0x7000_3000);
+        assert_eq!(resolve_from_dll(&mut f, BASE, b"present.dll", 0), NtStatus::SUCCESS);
+        assert_eq!([0, 1, 2, 3].map(|i| f.read_u32(slot(i))), [0x7000_1000, 0x7000_3000, 0x7000_2000, 0x5555_5555]);
+        assert_eq!(f.0.get_u64(u64::from(MODSLOT)), 0x6666_6666_7000_0000);
+        // Loaded once.
+        assert_eq!(f.0.loads.len(), 1);
     }
 
     #[test]

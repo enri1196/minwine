@@ -4,6 +4,7 @@
 //! Initialize (digest 3).
 
 use core::mem::size_of;
+use nt_types::{Ptr, SPtr};
 
 use nt_types::abi::{DiDeviceInstanceA, DiDeviceInstanceW};
 use nt_types::window::dinput as sel;
@@ -16,7 +17,7 @@ use crate::device;
 use crate::f;
 use crate::imports as k;
 use crate::obj::{self, Kind};
-use crate::ptr::{self, GuestPtr, addr_of, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, write_ptr};
 /// The device paths FindDevice converts from ANSI (units with the NUL).
 const PATH_UNITS: usize = 1024;
 
@@ -36,12 +37,15 @@ pub fn new(kind: Kind, version: u32) -> u64 {
 /// `HRESULT CreateDevice(REFGUID, LPDIRECTINPUTDEVICE8 *, LPUNKNOWN)`: the
 /// device of the pointer's character set; an outer object is ignored (r2
 /// `cd8w-outer`).
-extern "system" fn create_device(this: u64, guid: u64, out: u64, _outer: u64) -> u32 {
+extern "system" fn create_device(this: Ptr, guid: Ptr, out: Ptr, _outer: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
     let (o, wide, init) = di(this);
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if !init {
         return NOTINITIALIZED;
     }
@@ -50,7 +54,7 @@ extern "system" fn create_device(this: u64, guid: u64, out: u64, _outer: u64) ->
     }
     match device::new_device(guid, obj::kind(o).legacy(), obj::version(o), wide) {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             S_OK
         }
         Err(hr) => hr,
@@ -59,12 +63,16 @@ extern "system" fn create_device(this: u64, guid: u64, out: u64, _outer: u64) ->
 
 /// `HRESULT CreateDeviceEx(REFGUID, REFIID, LPVOID *, LPUNKNOWN)`
 /// (IDirectInput7): a legacy device's interfaces only (r2 `cdex7-*`).
-extern "system" fn create_device_ex(this: u64, guid: u64, iid: u64, out: u64, _outer: u64) -> u32 {
+extern "system" fn create_device_ex(this: Ptr, guid: Ptr, iid: Ptr, out: Ptr, _outer: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let guid = nt_types::wide(guid);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     let (o, _, init) = di(this);
     if out == 0 {
         return E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if iid == 0 {
         return E_POINTER;
     }
@@ -77,7 +85,7 @@ extern "system" fn create_device_ex(this: u64, guid: u64, iid: u64, out: u64, _o
     }
     match device::new_device(guid, true, obj::version(o), wide) {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             S_OK
         }
         Err(hr) => hr,
@@ -88,7 +96,10 @@ extern "system" fn create_device_ex(this: u64, guid: u64, iid: u64, out: u64, _o
 /// DWORD dwFlags)`: the list a page at a time into this DLL's buffer,
 /// then the program's callback for each device, with no host lock held,
 /// until DIENUM_STOP (0) (digest 4).
-extern "system" fn enum_devices(this: u64, ty: u32, callback: u64, context: u64, flags: u32) -> u32 {
+extern "system" fn enum_devices(this: Ptr, ty: u32, callback: Ptr, context: Ptr, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
     let (o, wide, init) = di(this);
     if !init {
         return NOTINITIALIZED;
@@ -132,7 +143,9 @@ extern "system" fn enum_devices(this: u64, ty: u32, callback: u64, context: u64,
 }
 
 /// `HRESULT GetDeviceStatus(REFGUID)`.
-extern "system" fn get_device_status(this: u64, guid: u64) -> u32 {
+extern "system" fn get_device_status(this: Ptr, guid: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let guid = nt_types::wide(guid);
     let (_, _, init) = di(this);
     if !init {
         return NOTINITIALIZED;
@@ -145,14 +158,16 @@ extern "system" fn get_device_status(this: u64, guid: u64) -> u32 {
 }
 
 /// `HRESULT RunControlPanel(HWND, DWORD)`: no control panel (D461).
-extern "system" fn run_control_panel(_this: u64, _hwnd: u64, _flags: u32) -> u32 {
+extern "system" fn run_control_panel(_this: Ptr, _hwnd: SPtr, _flags: u32) -> u32 {
     UNSUPPORTED
 }
 
 /// `HRESULT Initialize(HINSTANCE, DWORD dwVersion)`: the creation rules;
 /// a failed call leaves an initialized object initialized (r2
 /// `init8-twice-*`).
-extern "system" fn initialize(this: u64, hinst: u64, version: u32) -> u32 {
+extern "system" fn initialize(this: Ptr, hinst: Ptr, version: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let hinst = nt_types::wide(hinst);
     let (o, _, _) = di(this);
     if !base::is_module(hinst) {
         return E_INVALIDARG;
@@ -170,7 +185,11 @@ extern "system" fn initialize(this: u64, hinst: u64, version: u32) -> u32 {
 /// pguidInstance)`: uninitialized, DIERR_DEVICENOTREG (r2
 /// `cf8-uninit-finddevice`). An A pointer's name is converted to UTF-16;
 /// the instance GUID is written into this DLL's buffer and copied on S_OK.
-extern "system" fn find_device(this: u64, class: u64, name: u64, out: u64) -> u32 {
+extern "system" fn find_device(this: Ptr, class: Ptr, name: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let class = nt_types::wide(class);
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     let (_, wide, init) = di(this);
     if !init {
         return DEVICENOTREG;
@@ -212,13 +231,16 @@ extern "system" fn find_device(this: u64, class: u64, name: u64, out: u64) -> u3
 /// NULL format or callback or a bad flag, else DIERR_UNSUPPORTED with the
 /// restriction line (D461).
 extern "system" fn enum_devices_by_semantics(
-    this: u64,
-    _user: u64,
-    format: u64,
-    callback: u64,
-    _context: u64,
+    this: Ptr,
+    _user: Ptr,
+    format: Ptr,
+    callback: Ptr,
+    _context: Ptr,
     flags: u32,
 ) -> u32 {
+    let this = nt_types::wide(this);
+    let format = nt_types::wide(format);
+    let callback = nt_types::wide(callback);
     /// DIEDBSFL_VALID.
     const VALID: u32 = 0x7110;
     let (_, _, init) = di(this);
@@ -235,7 +257,8 @@ extern "system" fn enum_devices_by_semantics(
 /// `HRESULT ConfigureDevices(LPDICONFIGUREDEVICESCALLBACK,
 /// LPDICONFIGUREDEVICESPARAMS, DWORD, LPVOID)`: E_POINTER for NULL
 /// parameters (r2 `configure-null`), else DIERR_UNSUPPORTED; never any UI.
-extern "system" fn configure_devices(_this: u64, _callback: u64, params: u64, _flags: u32, _context: u64) -> u32 {
+extern "system" fn configure_devices(_this: Ptr, _callback: Ptr, params: Ptr, _flags: u32, _context: Ptr) -> u32 {
+    let params = nt_types::wide(params);
     if params == 0 {
         return E_POINTER;
     }

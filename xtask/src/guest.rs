@@ -16,8 +16,8 @@ const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 /// (D837; msiexec.exe, D927; icacls.exe, D951; regsvr32.exe, D1121).
 const GUEST_EXES: [&str; 4] = ["steam.exe", "msiexec.exe", "icacls.exe", "regsvr32.exe"];
 
-/// Those of them that SysWOW64 has too, built for i686 (D1121).
-const WOW64_EXES: [&str; 1] = ["regsvr32"];
+/// Those of them that SysWOW64 has too, built for i686 (D1121, D1133).
+const WOW64_EXES: [&str; 2] = ["regsvr32", "msiexec"];
 
 /// The guest crate whose RustCrypto closure turns on `alloc` features
 /// (`zeroize/alloc` through rsa, dsa and der; `hybrid-array/alloc` through
@@ -212,9 +212,9 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 }
 
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
-/// and slice 4's (D1115), then D1119's, D1126's, D1128's, D1129's and D1130's. The others
-/// follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 53] = [
+/// and slice 4's (D1115), then D1119's, D1126's, D1128's, D1129's, D1130's,
+/// D1132's and D1133's. The others follow as their modules are ported.
+pub const WOW64_DLLS: [&str; 66] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -268,12 +268,29 @@ pub const WOW64_DLLS: [&str; 53] = [
     "msvcrt",
     "ucrtbase",
     "vcruntime140",
+    "avrt",
+    "tbs",
+    "ntdsapi",
+    "hid",
+    "xinput1_1",
+    "xinput1_2",
+    "xinput1_3",
+    "xinput1_4",
+    "xinput9_1_0",
+    "dinput",
+    "dinput8",
+    "dsound",
+    "msi",
 ];
 
 /// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
 /// where a host crate has it (`crates/winmm`, the logic of our winmm.dll).
 fn wow64_package(dll: &'static str) -> &'static str {
-    if dll == "winmm" { "winmm-dll" } else { dll }
+    match dll {
+        "winmm" => "winmm-dll",
+        "dsound" => "dsound-dll",
+        _ => dll,
+    }
 }
 
 /// The package selections of the 32-bit build: [`WOW64_DLLS`] and

@@ -619,6 +619,32 @@ static void drain(void) {
 /// `expr` under __try: its DWORD, or 0x80000000 | the exception code's low
 /// bits marked (an access violation gives 0xC0000005).
 static DWORD guarded_code;
+#ifdef __i386__
+// clang has no __try for i386-w64-mingw32: a vectored handler that jumps
+// back, over the frames SEH registered in between.
+static void *guard_jump[5];
+static volatile LONG guard_armed;
+static LONG CALLBACK guard_handler(EXCEPTION_POINTERS *x) {
+    if (!guard_armed)
+        return EXCEPTION_CONTINUE_SEARCH;
+    guard_armed = 0;
+    guarded_code = x->ExceptionRecord->ExceptionCode;
+    __builtin_longjmp(guard_jump, 1);
+}
+#define GUARDED(expr)                                                                                                  \
+    do {                                                                                                               \
+        void *volatile chain_ = (void *)__readfsdword(0);                                                              \
+        void *volatile veh_ = AddVectoredExceptionHandler(1, guard_handler);                                                    \
+        if (__builtin_setjmp(guard_jump) == 0) {                                                                       \
+            guard_armed = 1;                                                                                           \
+            guarded_code = (DWORD)(expr);                                                                              \
+            guard_armed = 0;                                                                                           \
+        } else {                                                                                                       \
+            __writefsdword(0, (DWORD)chain_);                                                                          \
+        }                                                                                                              \
+        RemoveVectoredExceptionHandler(veh_);                                                                          \
+    } while (0)
+#else
 #define GUARDED(expr)                                                                                                  \
     do {                                                                                                               \
         __try {                                                                                                        \
@@ -627,11 +653,12 @@ static DWORD guarded_code;
             guarded_code = GetExceptionCode();                                                                         \
         }                                                                                                              \
     } while (0)
+#endif
 
 static int on_minwine(void) {
     // ntdll is at minwine's fixed base (docs/abi.md); on Windows it never
     // is. A comparison, never printed.
-    return GetModuleHandleW(L"ntdll.dll") == (HMODULE)(ULONG_PTR)0x3FF800000000ull;
+    return GetModuleHandleW(L"ntdll.dll") == (HMODULE)(ULONG_PTR)(sizeof(void *) == 8 ? 0x3FF800000000ull : 0x70000000);
 }
 
 // SDL's positional buttons in SDL_GamepadButton order (the script's steps

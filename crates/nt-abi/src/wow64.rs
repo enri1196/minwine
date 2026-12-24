@@ -187,6 +187,8 @@ fn plan(nr: Sysno) -> Plan {
         S::MinwineConsole => return Plan::Special,
         S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
+        // A record of fixed offsets (nt_types::hid, D940).
+        S::MinwineHidDevice => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],
         // A routine runs on 32-bit code's own thread, from ntdll (D1125).
         S::NtSetTimer => &[V, V, V, V, V, V, V],
@@ -648,10 +650,13 @@ pub fn translate(nr: Sysno, call: &RawCall, ctx: &Ctx, mem: &dyn GuestMemory) ->
         t.bounce(call.args[buffer], buffer, length)?;
     }
     // 32-bit code opens keys in the registry's 32-bit view unless it names
-    // a view itself (D305, D1110).
+    // a view itself (D305, D1110). A name relative to an open key stays in
+    // the view that key was opened in (D1133).
     if matches!(nr, Sysno::NtCreateKey | Sysno::NtOpenKey | Sysno::NtOpenKeyEx | Sysno::NtCreateKeyTransacted) {
         use nt_types::registry::access as acc;
-        if t.call.args[1] as u32 & acc::WOW64_RES == 0 {
+        let object = GuestPtr::<nt_types::abi::ObjectAttributes32>::new(u64::from(call.args[2] as u32));
+        let absolute = mem.read_pod(object).is_ok_and(|o| o.root_directory == 0);
+        if absolute && t.call.args[1] as u32 & acc::WOW64_RES == 0 {
             t.call.args[1] |= u64::from(acc::WOW64_32KEY);
         }
     }

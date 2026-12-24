@@ -457,6 +457,11 @@ fn a_key_is_opened_in_the_32_bit_view_unless_a_view_is_named() {
         let t = tr(nr, &named, &m).unwrap();
         assert_eq!(t.call.args[1] as u32, acc::QUERY_VALUE | acc::WOW64_64KEY, "{nr:?}");
     }
+    // A name relative to a key: the nt-layer gives it that key's view.
+    let oa = nt_types::abi::ObjectAttributes32 { length: 24, root_directory: 0x54, ..Default::default() };
+    m.write(0x5200, &guest_mem::to_bytes(&oa)).unwrap();
+    let t = tr(Sysno::NtOpenKey, &[OUT, u64::from(acc::QUERY_VALUE), 0x5200], &m).unwrap();
+    assert_eq!(t.call.args[1] as u32, acc::QUERY_VALUE);
 }
 
 #[test]
