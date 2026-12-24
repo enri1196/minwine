@@ -4,3 +4,6 @@ LIBRARY secur32.dll
 EXPORTS
 InitSecurityInterfaceA
 InitSecurityInterfaceW
+; D1196: the computer's name in its domain; it has none.
+GetComputerObjectNameA
+GetComputerObjectNameW

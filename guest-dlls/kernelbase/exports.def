@@ -342,6 +342,8 @@ GetVolumeInformationA
 GetVolumeInformationByHandleW
 GetVolumeInformationW
 GetVolumeNameForVolumeMountPointW
+QueryDosDeviceA
+QueryDosDeviceW
 GetVolumePathNameA
 GetVolumePathNameW
 GetVolumePathNamesForVolumeNameW

@@ -889,6 +889,14 @@ plan msftedit.dll RichEditANSIWndProc M11
 # D1145: the folder dialog of NSIS installers' Browse button.
 plan shell32.dll SHBrowseForFolderA|SHBrowseForFolderW|SHParseDisplayName|ILCreateFromPathA|ILCreateFromPathW M11
 plan comdlg32.dll minwine_browse_for_folder M11
+# D1196 (M11, WoW64): what the setup programs and DLLs of 2005 to 2010 that
+# games ship import (Visual C++ and DirectX redistributables, D3DX).
+plan msvcrt.dll sin|cos|atan|exp|log|sqrt|pow|atan2|fmod|strtod|_snprintf|_vsnwprintf|wcstombs|wctomb|_mbstrlen M11
+plan msvcrt.dll _finite|_isnan|_fpclass|_itoa|_ultoa|_strlwr|_strupr|ceil|floor|modf|fabs|atol|_callnewh|_strdate|_strtime M11
+plan msvcrt.dll isleadbyte|iswalpha|iswdigit|iswpunct|iswspace M11
+plan kernel*.dll|api-ms-win-core-file-* QueryDosDeviceA|QueryDosDeviceW M11
+plan oleaut32.dll VarBstrCat|VarBstrCmp M11
+plan secur32.dll GetComputerObjectNameA|GetComputerObjectNameW M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11

@@ -440,3 +440,82 @@ pub extern "C" fn strtok(s: Ptr, delim: Ptr) -> u64 {
     ctx.write(nt_types::narrow(p));
     start
 }
+
+// M11 (D1196): the conversions of msvcrt's own LC_CTYPE.
+
+/// `size_t _mbstrlen(const char *s)`: the characters, or -1 for a byte that
+/// is none in the locale.
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbstrlen(s: Ptr) -> u64 {
+    let s = cstr(nt_types::wide(s));
+    let (mut i, mut n) = (0, 0u64);
+    while i < s.len() {
+        let Some((_, _, used)) = crate::locale::mb_to_wide(&s[i..]) else { return u64::MAX };
+        i += used;
+        n += 1;
+    }
+    n
+}
+
+/// The character at unit `i` of the UTF-16 string at `s`, and its units.
+fn char_at(s: u64, i: u64) -> (u32, u64) {
+    let c = wide_at(s, i);
+    if (0xd800..0xdc00).contains(&c) {
+        let low = wide_at(s, i + 1);
+        if (0xdc00..0xe000).contains(&low) {
+            return (0x10000 + ((u32::from(c) - 0xd800) << 10) + (u32::from(low) - 0xdc00), 2);
+        }
+    }
+    (u32::from(c), 1)
+}
+
+/// `size_t wcstombs(char *dst, const wchar_t *src, size_t n)`: the bytes
+/// written, without the NUL, which is written only if there is room; with a
+/// NULL `dst` the bytes needed; -1 and `EILSEQ` for a character the locale
+/// has not.
+#[unsafe(no_mangle)]
+pub extern "C" fn wcstombs(dst: Ptr, src: Ptr, n: Ptr) -> u64 {
+    let (dst, src, n) = (nt_types::wide(dst), nt_types::wide(src), nt_types::wide(n));
+    if src == 0 {
+        crate::errno::set(crate::errno::EINVAL);
+        return u64::MAX;
+    }
+    let (mut i, mut out) = (0, 0u64);
+    loop {
+        let (c, units) = char_at(src, i);
+        if c == 0 {
+            if dst != 0 && out < n {
+                ptr::write_u8(dst + out, 0);
+            }
+            return out;
+        }
+        let Some((bytes, k)) = crate::locale::wide_to_mb(c) else {
+            crate::errno::set(crate::errno::EILSEQ);
+            return u64::MAX;
+        };
+        if dst != 0 {
+            if out + k as u64 > n {
+                return out;
+            }
+            ptr::copy(dst + out, bytes.as_ptr() as u64, k as u64);
+        }
+        out += k as u64;
+        i += units;
+    }
+}
+
+/// `int wctomb(char *dst, wchar_t c)`: the bytes of `c`; 0 for a NULL
+/// `dst` (no shift states); -1 and `EILSEQ` for a character the locale has
+/// not.
+#[unsafe(no_mangle)]
+pub extern "C" fn wctomb(dst: Ptr, c: u16) -> i32 {
+    if dst == 0 {
+        return 0;
+    }
+    let Some((bytes, k)) = crate::locale::wide_to_mb(u32::from(c)) else {
+        crate::errno::set(crate::errno::EILSEQ);
+        return -1;
+    };
+    ptr::copy(nt_types::wide(dst), bytes.as_ptr() as u64, k as u64);
+    k as i32
+}

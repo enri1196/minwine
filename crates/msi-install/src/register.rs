@@ -640,8 +640,16 @@ pub fn find_related_products<A: Alloc>(s: &mut Session<'_, A>) -> Result<(), Sto
     Ok(())
 }
 
+/// Whether the text of an `ActionProperty` names a product.
+fn names_a_product(value: &str) -> bool {
+    value.split(';').any(|code| is_guid(code.trim()))
+}
+
 /// `RemoveExistingProducts`: removing another product from inside this
-/// install is not implemented; with none to remove it does nothing.
+/// install is not implemented; with none to remove it does nothing. What
+/// is not a product code in an `ActionProperty` names no product: Visual
+/// C++ 2005's redistributable sets its own to `0` in the `Property` table
+/// and installs on Windows (that the action skips such text is inferred).
 pub fn remove_existing_products<A: Alloc>(s: &mut Session<'_, A>) -> Result<(), Stop> {
     let a = s.state.a.clone();
     let mut properties = Vec::new_in(a.clone());
@@ -658,7 +666,7 @@ pub fn remove_existing_products<A: Alloc>(s: &mut Session<'_, A>) -> Result<(), 
         }
     }
     for p in &properties {
-        if !s.state.get(as_str(p)).is_empty() {
+        if names_a_product(s.state.get(as_str(p))) {
             s.log(&[
                 "RemoveExistingProducts: ",
                 as_str(p),

@@ -200,13 +200,7 @@ _purecall = ucrtbase._purecall
 _aligned_free = ucrtbase._aligned_free
 _aligned_malloc = ucrtbase._aligned_malloc
 ceil = ucrtbase.ceil
-cos = ucrtbase.cos
 floor = ucrtbase.floor
-sin = ucrtbase.sin
-sqrt = ucrtbase.sqrt
-exp = ucrtbase.exp
-log = ucrtbase.log
-pow = ucrtbase.pow
 acosf = ucrtbase.acosf
 atan2f = ucrtbase.atan2f
 atanf = ucrtbase.atanf
@@ -216,3 +210,38 @@ powf = ucrtbase.powf
 sinf = ucrtbase.sinf
 sqrtf = ucrtbase.sqrtf
 tanf = ucrtbase.tanf
+strtod
+; M11 (D1196): what the programs' own Direct3D, sound and setup DLLs of 2005
+; to 2010 import. _snprintf is a thunk of src/ptr.rs.
+    sin
+    cos
+    atan
+    exp
+    log
+    sqrt
+    pow
+    atan2
+    fmod
+_snprintf
+wcstombs
+wctomb
+_mbstrlen
+; No state of the C runtime's in them: ucrtbase's (D1150).
+_finite = ucrtbase._finite
+_isnan = ucrtbase._isnan
+_fpclass = ucrtbase._fpclass
+_itoa = ucrtbase._itoa
+_ultoa = ucrtbase._ultoa
+_strlwr = ucrtbase._strlwr
+_strupr = ucrtbase._strupr
+modf = ucrtbase.modf
+fabs = ucrtbase.fabs
+atol = ucrtbase.atol
+_callnewh = ucrtbase._callnewh
+_strdate = ucrtbase._strdate
+_strtime = ucrtbase._strtime
+isleadbyte = ucrtbase.isleadbyte
+iswalpha = ucrtbase.iswalpha
+iswdigit = ucrtbase.iswdigit
+iswpunct = ucrtbase.iswpunct
+iswspace = ucrtbase.iswspace

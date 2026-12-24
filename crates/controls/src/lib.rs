@@ -30,10 +30,12 @@
 //! - [`progress`], [`treeview`] and [`listview`]: the progress bar's
 //!   position rules, the tree view's order and layout, and the header's and
 //!   list view's layout and selection (D1142);
+//! - [`animate`]: the clips of the animation control (D1196);
 //! - [`richedit`]: an RTF document's text and RichEdit's positions (D1144).
 
 #![no_std]
 
+pub mod animate;
 pub mod boxtext;
 pub mod dialog;
 pub mod dwm;

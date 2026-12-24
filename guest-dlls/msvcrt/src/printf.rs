@@ -5,7 +5,8 @@
 //! infinities and NaNs spelled `1.#INF`, `1.#QNAN`, `1.#IND` and `1.#SNAN`
 //! (rounded as digits, so `%.2f` of infinity is `1.#J`), exact ties
 //! rounded away from zero, `hh` read as `h`, and `%n` allowed. A `va_list` is a pointer to
-//! 8-byte slots on Win64, 4-byte ones on x86. `fprintf`, `sprintf` and `sscanf` are variadic:
+//! 8-byte slots on Win64, 4-byte ones on x86. `fprintf`, `sprintf`, `_snprintf`
+//! and `sscanf` are variadic:
 //! their exports are the thunks in [`crate::ptr`], which call the `*_va`
 //! functions here with the address of the first variadic slot. A stream
 //! is locked for the whole call.

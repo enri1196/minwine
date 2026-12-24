@@ -17,6 +17,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+mod animate;
 mod ctl;
 mod header;
 mod icon;
@@ -293,7 +294,7 @@ const CLASSES: [(u32, &[u8], Register); 19] = [
     (UPDOWN, b"msctls_updown32", None),
     (PROGRESS, b"msctls_progress32", Some(progress::register)),
     (HOTKEY, b"msctls_hotkey32", None),
-    (ANIMATE, b"SysAnimate32", None),
+    (ANIMATE, b"SysAnimate32", Some(animate::register)),
     (DATE, b"SysDateTimePick32 SysMonthCal32", None),
     (COMBOEX, b"ComboBoxEx32", None),
     (IPADDRESS, b"SysIPAddress32", None),
