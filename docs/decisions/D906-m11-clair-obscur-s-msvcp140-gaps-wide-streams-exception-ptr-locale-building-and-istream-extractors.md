@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D911
+- **Amended by:** D911, D1177
 - **Superseded by:** —
 
 minwine's msvcp140 now exports the 85 `msvcp140.dll` names that Clair

@@ -25,12 +25,9 @@ fn iter(p: u64) -> GuestPtr<OstreambufIter> {
 }
 
 /// `*it++ = c` of an `ostreambuf_iterator` ([ostreambuf.iter.ops]):
-/// `sputc` unless a store already failed; a failed `sputc`, or no buffer,
-/// marks it failed.
+/// `sputc`, also after a store failed (D1177); a failed `sputc`, or no
+/// buffer, marks it failed, and it stays so.
 fn store(it: GuestPtr<OstreambufIter>, c: u8) {
-    if field!(it, OstreambufIter.failed).read() != 0 {
-        return;
-    }
     let sb = field!(it, OstreambufIter.strbuf).get();
     if sb == 0 || streambuf::sputc(sb, u64::from(c)) == streambuf::EOF {
         field!(it, OstreambufIter.failed).write(1);

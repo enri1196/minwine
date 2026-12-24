@@ -2,8 +2,8 @@
 //! program's own wide streams and `wstring_convert` construct. Its `_Cvt`
 //! is the `_Cvtvec` of the locale a `_Locinfo` names (the "C" locale for
 //! the default constructor's `_Locinfo()`), and its conversions are the
-//! STL's over `_Mbrtowc` (inferred from the header's inlined members; not
-//! observed on Windows).
+//! STL's over `_Mbrtowc`; when they answer `ok` and `partial` is what
+//! Microsoft's DLL shows (D1177).
 
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of, read_ptr, write_ptr};
@@ -16,7 +16,6 @@ use crate::{except, imports, locale, locinfo, ptr};
 const OK: i32 = 0;
 const PARTIAL: i32 = 1;
 const ERROR: i32 = 2;
-const NOCONV: i32 = 3;
 const CP_UTF8: u32 = 65001;
 const CP_1252: u32 = 1252;
 
@@ -81,10 +80,9 @@ pub extern "C" fn wc_encoding(this: u64) -> i32 {
 }
 
 /// `do_in`: one `_Mbrtowc` per element while input and room remain. The
-/// result starts `ok` for no input, else `partial`, and is `ok` once an
-/// element converts, even when input is left for want of room (the STL's
-/// `xlocale`); an incomplete tail goes into the state (`-2`) and
-/// counts as consumed; an encoding error is `error`; a null character
+/// result is `ok` when all the input is used, `partial` when the room ends
+/// first (D1177); an incomplete tail goes into the state (`-2`) and counts
+/// as consumed; an encoding error is `error`; a null character
 /// converts from its one byte.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn wc_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
@@ -114,6 +112,9 @@ pub extern "C" fn wc_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: 
                 ans = OK;
             }
         }
+    }
+    if ans == OK && p1 < l1 {
+        ans = PARTIAL;
     }
     write_ptr(m1, p1);
     write_ptr(m2, p2);
@@ -153,8 +154,8 @@ fn narrow(cvt: GuestPtr<Cvtvec>, u: u16, next: Option<u16>) -> Option<([u8; 4], 
 }
 
 /// `do_out`: each element's bytes in `_Cvt`'s code page while input and
-/// room remain; `partial` when an element's bytes do not fit, `error` for
-/// one the page cannot hold.
+/// room remain; `partial` when the room ends before the input (D1177),
+/// `error` for an element the page cannot hold.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn wc_out(t: u64, _s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
     let (mut p1, mut p2) = (f1, f2);
@@ -177,15 +178,18 @@ pub extern "C" fn wc_out(t: u64, _s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2
         p2 += n as u64;
         ans = OK;
     }
+    if ans == OK && p1 < l1 {
+        ans = PARTIAL;
+    }
     write_ptr(m1, p1);
     write_ptr(m2, p2);
     ans
 }
 
-/// `do_unshift`: no shift sequence (`noconv`).
+/// `do_unshift`: no shift sequence, which is `ok` (D1177).
 pub extern "C" fn wc_unshift(_t: u64, _s: u64, first2: u64, _l2: u64, mid2: u64) -> i32 {
     write_ptr(mid2, first2);
-    NOCONV
+    OK
 }
 
 /// `do_length(state, first1, last1, count)`: the bytes of at most `count`

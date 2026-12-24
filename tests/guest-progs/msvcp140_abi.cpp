@@ -134,6 +134,7 @@ public:
     class id {
     public:
         __SIZE_TYPE__ _Id;
+        __declspec(dllimport) operator __SIZE_TYPE__();
 
     private:
         __declspec(dllimport) static int _Id_cnt;
@@ -643,10 +644,14 @@ static void locales() {
     const std::locale &c = std::locale::classic();
     std::locale::_Locimp *imp = c._Ptr;
     check("classic: a _Locimp, the global one", imp != 0 && imp == std::Probe::global());
-    __SIZE_TYPE__ id = std::codecvt<char, char, _Mbstatet>::id._Id;
+    __SIZE_TYPE__ id = std::codecvt<char, char, _Mbstatet>::id;
     check("codecvt id assigned from _Id_cnt", id != 0 && (long long)id <= std::Probe::id_cnt());
     auto *cvt = id < imp->_Facetcount ? (const std::codecvt<char, char, _Mbstatet> *)imp->_Facetvec[id] : nullptr;
-    check("classic holds the codecvt facet", cvt != 0 && cvt->always_noconv());
+    // Microsoft's classic locale holds no facet until `use_facet` asks for
+    // one, which `_Getcat` then makes (D1177); minwine's holds it at once.
+    if (!cvt)
+        std::codecvt<char, char, _Mbstatet>::_Getcat((const std::locale::facet **)&cvt, &c);
+    check("the codecvt facet, held or made", cvt != 0 && cvt->always_noconv());
     check("classic: name C, not transparent", same(imp->_Name, "C") && !imp->_Xparent);
     _Mbstatet st = {};
     const char src[] = "ab";
@@ -711,9 +716,13 @@ static void exceptions() {
         const std::error_category *cat = e.code.cat;
         std::string m = cat->message(36);
         std::error_condition cond = cat->default_error_condition(36);
-        ok = e.code.val == 36 && same(e.what(), "resource deadlock would occur") && same(cat->name(), "generic") &&
-             same(m.c_str(), "resource deadlock would occur") && m.size == 29 && cond.val == 36 && cond.cat == cat &&
-             cat->equivalent(36, cond) && cat->equivalent(e.code, 36) && !cat->equivalent(e.code, 35);
+        ok = e.code.val == 36 && same(cat->name(), "generic");
+        check("_Throw_Cpp_error: what() has the message twice (D1177)",
+              same(e.what(), "resource deadlock would occur: resource deadlock would occur"));
+        check("  the category's message", same(m.c_str(), "resource deadlock would occur") && m.size == 29);
+        check("  default_error_condition", cond.val == 36 && cond.cat == cat);
+        check("  equivalent, of a condition and of a code",
+              cat->equivalent(36, cond) && cat->equivalent(e.code, 36) && !cat->equivalent(e.code, 35));
     }
     check("_Throw_Cpp_error: system_error, generic category", ok);
     TextBuf b;

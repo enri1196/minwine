@@ -194,32 +194,37 @@ pub extern "C" fn x_bad_function_call() -> ! {
 }
 
 /// `[[noreturn]] void _Throw_Cpp_error(int)`: `system_error` with the
-/// generic condition `xthreads.h`'s code names; what() is the category's
-/// message (`_System_error(error_code)`).
+/// generic condition `xthreads.h`'s code names; what() is the condition's
+/// message twice, as `system_error(error_code, const char *)` joins the
+/// two (D1177).
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Throw_Cpp_error@std@@YAXH@Z"))]
 pub extern "C" fn throw_cpp_error(code: i32) -> ! {
     // _DEVICE_OR_RESOURCE_BUSY .. _RESOURCE_UNAVAILABLE_TRY_AGAIN.
     const ERRC: [i32; 7] = [16, 22, 3, 12, 1, 36, 11];
     let Some(&e) = ERRC.get(code as usize) else { guest_common::rt::fail_fast(NtStatus::NOT_IMPLEMENTED) };
     let mut obj = system_error(ptr::vt_system_error(), e, GENERIC_CATEGORY.as_ptr() as u64);
-    owned_message(&mut obj.exception, syserror_map(e));
+    let mut text = [0u8; crt::syserr::MESSAGE_MAX];
+    let n = crt::syserr::errc_message(e, &mut text);
+    described(&mut obj.exception, &text[..n], &text[..n]);
     throw(&mut obj, ptr::ti_system_error())
+}
+
+/// `_System_error`'s what(): `msg + ": " + message`.
+fn described(obj: &mut Exception, msg: &[u8], message: &[u8]) {
+    let mut text = [0u8; 2 * crt::syserr::MESSAGE_MAX + 3];
+    let end = text.len() - 1;
+    for (to, &c) in text[..end].iter_mut().zip(msg.iter().chain(b": ").chain(message)) {
+        *to = c;
+    }
+    owned_message(obj, addr_of(&mut text));
 }
 
 /// `throw ios_base::failure(msg)`: `system_error(io_errc::stream, msg)`,
 /// whose what() is `msg + ": " + "iostream stream error"`.
 pub fn failure(msg: &[u8]) -> ! {
     let tail = &IOSTREAM_STREAM_ERROR[..IOSTREAM_STREAM_ERROR.len() - 1];
-    let mut text = [0u8; 64];
-    let mut n = 0;
-    for &c in msg.iter().chain(b": ".iter()).chain(tail.iter()) {
-        if n + 1 < text.len() {
-            text[n] = c;
-            n += 1;
-        }
-    }
     let mut obj = system_error(ptr::vt_failure(), IO_ERRC_STREAM, IOSTREAM_CATEGORY.as_ptr() as u64);
-    owned_message(&mut obj.exception, addr_of(&mut text));
+    described(&mut obj.exception, msg, tail);
     throw(&mut obj, ptr::ti_failure())
 }
 

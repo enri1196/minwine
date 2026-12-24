@@ -435,7 +435,7 @@ static void ostream_tests(void *sb) {
     setp2(sb, P(out), P(out + 79));
     it.failed = 1;
     tp_put(f, P(&ret), P(&it), P(ios), ' ', P(tm), 'Y', 0);
-    check(out[0] == 0 && ret.failed == 1, "tp.put.failed-iterator-writes-nothing");
+    check(strcmp(out, "2026") == 0 && ret.failed == 1, "tp.put.failed-iterator-stays-failed");
     ((Fn2)VF((*(word **)f)[0], "ptr(uint)"))(f, 1);
 done:
     dtor(ios);

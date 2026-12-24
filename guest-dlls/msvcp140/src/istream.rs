@@ -658,7 +658,7 @@ pub extern "C" fn vbase_dtor(this: u64) {
 }
 
 /// `void basic_iostream::swap(basic_iostream &right)` ([iostream.assign]):
-/// `basic_istream::swap`: `basic_ios::swap`, then `_Chcount`.
+/// `basic_ios::swap`; the `_Chcount`s stay (D1177).
 #[cfg_attr(
     not(target_arch = "x86"),
     unsafe(export_name = "?swap@?$basic_iostream@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z")
@@ -668,8 +668,4 @@ pub extern "C" fn iostream_swap(this: u64, right: u64) {
         return;
     }
     ios::swap(vbase(this), vbase(right));
-    let (a, b) = (chcount(this), chcount(right));
-    let t = a.read();
-    a.write(b.read());
-    b.write(t);
 }

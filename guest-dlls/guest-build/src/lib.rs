@@ -1090,7 +1090,10 @@ mod tests {
     fn a_cxx_entry_calls_the_function_under_its_x64_name() {
         let src = "#[cfg_attr(not(target_arch = \"x86\"), unsafe(export_name = \"?f@C@@QEAAHD@Z\"))]\n\
             // A comment.\n#[inline]\npub extern \"C\" fn f(this: u64, c: u8) -> i32 {\n\
-            #[cfg_attr(\n    not(target_arch = \"x86\"),\n    unsafe(\n        export_name = \"?g@@YAXVfpos@@@Z\"\n    )\n)]\npub extern \"C\" fn g(pos: u64) {";
+            #[cfg_attr(\n    not(target_arch = \"x86\"),
+    unsafe(
+        export_name = \"?g@@YAXVfpos@@@Z\"
+    )\n)]\npub extern \"C\" fn g(pos: u64) {";
         let paths = cxx_paths(&[("m".to_string(), src.to_string())]);
         let mut functions = cxx_table(TABLE);
         assert_eq!(functions.len(), 2, "a data object has no entry");

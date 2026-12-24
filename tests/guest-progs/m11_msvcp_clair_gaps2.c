@@ -614,7 +614,7 @@ static void loc(void) {
         int r = (int)out_w(cv, P(state), P(src), P(src + 4), P(&mid1), P(dst), P(dst + 8), P(&mid2));
         check(r == 0 && mid1 == src + 4 && mid2 == dst + 4 && memcmp(dst, "hi\xe9!", 4) == 0, "loc.codecvt-w.out");
         r = (int)out_w(cv, P(state), P(src), P(src + 4), P(&mid1), P(dst), P(dst + 2), P(&mid2));
-        check(r == 0 && mid1 == src + 2 && mid2 == dst + 2, "loc.codecvt-w.out-room-for-two");
+        check(r == 1 && mid1 == src + 2 && mid2 == dst + 2, "loc.codecvt-w.out-room-for-two");
     }
 }
 
