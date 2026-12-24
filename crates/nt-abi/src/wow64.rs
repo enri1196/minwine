@@ -189,6 +189,8 @@ fn plan(nr: Sysno) -> Plan {
         S::MinwinePowerInformation => &[V, V, V],
         // A record of fixed offsets (nt_types::hid, D940).
         S::MinwineHidDevice => &[V, V, V],
+        // A block of 64-bit slots and a 64-bit result, in both widths (D1165).
+        S::MinwineVulkan => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],
         // A routine runs on 32-bit code's own thread, from ntdll (D1143).
         S::NtSetTimer => &[V, V, V, V, V, V, V],

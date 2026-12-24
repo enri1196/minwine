@@ -214,7 +214,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
 /// D1150's and D1151's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 66] = [
+pub const WOW64_DLLS: [&str; 67] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -281,6 +281,7 @@ pub const WOW64_DLLS: [&str; 66] = [
     "dinput8",
     "dsound",
     "msi",
+    "vulkan-1",
 ];
 
 /// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
@@ -335,7 +336,9 @@ fn build_wow64_dlls(
     let out_dir = out_dir.join(GUEST_TARGET32).join(profile.name());
     std::fs::create_dir_all(dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
     unmark(dst_dir)?;
-    let mut written = copy_dlls(&ws, &out_dir, dst_dir, &WOW64_DLLS.map(|d| format!("{d}.dll")))?;
+    // The packages' names; cargo names a library's file with underscores.
+    let files = WOW64_DLLS.map(|d| format!("{}.dll", d.replace('-', "_")));
+    let mut written = copy_dlls(&ws, &out_dir, dst_dir, &files)?;
     println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
     for exe in WOW64_EXES.map(|e| format!("{e}.exe")) {
         util::copy_new(&out_dir.join(&exe), &dst_dir.join(&exe))?;

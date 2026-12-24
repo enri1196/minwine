@@ -15,6 +15,7 @@ use xmlparser::{ElementEnd, Token, Tokenizer};
 use crate::util::{self, Result};
 
 mod layouts;
+mod thunks86;
 
 pub const TABLE: &str = "crates/nt-types/src/vulkan/table.rs";
 pub const THUNKS: &str = "guest-dlls/vulkan-1/src/thunks.rs";
@@ -59,6 +60,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         (TABLE, render(&registry, &order)?),
         (THUNKS, render_thunks(&registry, &order)),
         (DEF, render_def(&registry, &order)),
+        (thunks86::THUNKS86, thunks86::render(&xml, &registry, &order)?),
         (layouts::LAYOUTS, layouts::render(&xml, &order)?),
     ];
     if check {
@@ -67,7 +69,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 return Err(format!("{path} is stale: run `cargo xtask vk-gen {}`", input.display()));
             }
         }
-        println!("vk-gen: {TABLE}, {THUNKS}, {DEF} and {} up to date", layouts::LAYOUTS);
+        println!("vk-gen: {} up to date", outputs.map(|(path, _)| path).join(", "));
         return Ok(());
     }
     for (path, text) in &outputs {

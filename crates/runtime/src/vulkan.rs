@@ -25,8 +25,11 @@ use nt_types::vulkan::result;
 use crate::wsi::WindowSystem;
 use vulkan::dispatch::DispatchError;
 use vulkan::engine::{CallError, Class, Engine, FifoFrame, Host, Shared, WaylandWindow};
+use vulkan::low_memory::Space;
 use vulkan::memory::{Fault, HostScratch, Memory};
 use vulkan::surface::Snapshot;
+
+pub(crate) mod x86;
 
 /// The host's loader, the process's windows and its handle table (for
 /// the shared GPU objects of D938), for the engine.
@@ -195,9 +198,11 @@ pub(crate) fn unpace() {
 /// Pointers passed through to the driver unread are not checked: a bad one
 /// faults in the driver, in host code, and ends the process after a line
 /// naming the command (D761, an exception to invariant 2).
+///
+/// `space` is there for a 32-bit process (D1165): its calls are converted.
 pub(crate) fn call(
-    windows: &dyn WindowSystem,
-    nt: Option<&InProcessGateway>,
+    (windows, nt): (&dyn WindowSystem, Option<&InProcessGateway>),
+    space: Option<&dyn Space>,
     log: &dyn Fn(&str),
     mem: &dyn GuestMemory,
     command: u16,
@@ -214,19 +219,28 @@ pub(crate) fn call(
     if let Some(counts) = gate_counts() {
         counts[usize::from(command)].fetch_add(1, Ordering::Relaxed);
     }
-    let mut scratch = HostScratch::new();
-    let r =
-        host::running(command, || engine().call(&SysHost { windows, nt }, &Guest(mem), &mut scratch, command, block));
-    if let Err(e) = r {
-        report_void(log, command, e);
-    }
+    let (host, guest) = (SysHost { windows, nt }, Guest(mem));
+    let r = host::running(command, || match space {
+        Some(space) => x86::call(&host, space, log, &guest, command, block),
+        None => engine().call(&host, &guest, &mut HostScratch::new(), command, block).map_err(|e| {
+            report_void(log, command, e);
+            status_of(e)
+        }),
+    });
     match r {
         Ok(v) => match mem.write_u64(result.addr(), v) {
             Ok(()) => NtStatus::SUCCESS,
             Err(_) => NtStatus::ACCESS_VIOLATION,
         },
-        Err(CallError::Fault) => NtStatus::ACCESS_VIOLATION,
-        Err(CallError::Dispatch(_)) => NtStatus::INVALID_HANDLE,
+        Err(s) => s,
+    }
+}
+
+/// The status of a call that did not run.
+fn status_of(e: CallError) -> NtStatus {
+    match e {
+        CallError::Fault => NtStatus::ACCESS_VIOLATION,
+        CallError::Dispatch(_) => NtStatus::INVALID_HANDLE,
     }
 }
 

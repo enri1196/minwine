@@ -1590,8 +1590,8 @@ impl<H: Host> Runtime<H> {
             ),
             // D754: vulkan-1.dll's call, outside every runtime lock.
             LocalRequest::Vulkan { command, block, result } => status(crate::vulkan::call(
-                self,
-                self.in_process.as_deref(),
+                (self, self.in_process.as_deref()),
+                self.is_wow64().then_some(&crate::vulkan::x86::ProcessSpace(self)),
                 &|m| self.log(m),
                 mem,
                 command,

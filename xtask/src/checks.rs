@@ -1147,14 +1147,15 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         }
         errs.extend(ordinal_errors(&dll, def, &pe).into_iter().map(|e| format!("syswow64: {e}")));
         println!("syswow64: {dll} exports {} of the {} names of its exports.def", built.len(), declared.len());
-        // Four have no import library of their own in llvm-mingw: kernelbase's
+        // Five have no import library of their own in llvm-mingw: kernelbase's
         // exports are kernel32's names with kernel32's decorations, and
         // combase's are ole32's and the Windows Runtime's. RichEdit's one
-        // function is given here.
+        // function is given here, and vulkan-1's come from the pinned registry
+        // (`vk-gen`'s 32-bit thunks, D1165).
         let sdk_libs: &[&str] = match lib {
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
-            "riched20" | "msftedit" => &[],
+            "riched20" | "msftedit" | "vulkan-1" => &[],
             _ => &[lib],
         };
         let mut sdk = std::collections::BTreeMap::new();

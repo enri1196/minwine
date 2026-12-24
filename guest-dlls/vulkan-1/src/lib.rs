@@ -19,17 +19,29 @@
 //!
 //! [`vkCreateDevice`] is the generated thunk, then vkd3d-proton's shader
 //! cache folder of the device's GPU (D948, [`cache`]).
+//!
+//! The 32-bit DLL (D1165) has thunks of its own, `thunks86.rs`: every call
+//! takes the gate and the host converts it ([`nt_types::vulkan`]'s block has
+//! the same 64-bit slots). vkd3d-proton and AMD's D3D12 driver have no 32-bit
+//! form here (D1155), so [`vkCreateDevice`] is the thunk alone there.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+#[cfg(not(target_arch = "x86"))]
 mod cache;
+#[cfg(not(target_arch = "x86"))]
 mod imports;
 mod ptr;
+#[cfg(not(target_arch = "x86"))]
+#[rustfmt::skip]
+mod thunks;
+#[cfg(target_arch = "x86")]
+#[path = "thunks86.rs"]
 #[rustfmt::skip]
 mod thunks;
 use nt_types::vulkan::{self as vk, BLOCK_SLOTS, Ret, result};
-use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow, wide};
 
 guest_common::dll_entry!();
 
@@ -79,19 +91,20 @@ fn index(name: &str) -> u16 {
 /// `vkGetInstanceProcAddr(instance, pName)`: with a NULL instance, the
 /// global commands only.
 #[unsafe(no_mangle)]
-pub extern "system" fn vkGetInstanceProcAddr(instance: u64, name: u64) -> u64 {
-    thunk_of(call(index("vkGetInstanceProcAddr"), &[instance, name]))
+pub extern "system" fn vkGetInstanceProcAddr(instance: Ptr, name: Ptr) -> Ptr {
+    narrow(thunk_of(call(index("vkGetInstanceProcAddr"), &[wide(instance), wide(name)])))
 }
 
 /// `vkGetDeviceProcAddr(device, pName)`: the device-level commands.
 #[unsafe(no_mangle)]
-pub extern "system" fn vkGetDeviceProcAddr(device: u64, name: u64) -> u64 {
-    thunk_of(call(index("vkGetDeviceProcAddr"), &[device, name]))
+pub extern "system" fn vkGetDeviceProcAddr(device: Ptr, name: Ptr) -> Ptr {
+    narrow(thunk_of(call(index("vkGetDeviceProcAddr"), &[wide(device), wide(name)])))
 }
 
 /// `vkCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice)`: a
 /// created device's GPU gets its own vkd3d-proton shader cache folder
 /// (D948).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCreateDevice(physical: u64, info: u64, allocator: u64, device: u64) -> i32 {
     let r = thunks::vkCreateDevice(physical, info, allocator, device);
@@ -103,6 +116,7 @@ pub extern "system" fn vkCreateDevice(physical: u64, info: u64, allocator: u64, 
 }
 
 /// Whether `amdxc64.dll` was loaded (or tried) in this process.
+#[cfg(not(target_arch = "x86"))]
 static AMD_UMD_TRIED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// D1021: on a device of an AMD physical device (vendor 0x1002), load AMD's
@@ -110,6 +124,7 @@ static AMD_UMD_TRIED: core::sync::atomic::AtomicBool = core::sync::atomic::Atomi
 /// keep it loaded, as the D3D12 runtime has it loaded on Windows by the
 /// time the FidelityFX API looks for it with `GetModuleHandleA`. Absent
 /// (a host without an AMD driver, D857), nothing is loaded.
+#[cfg(not(target_arch = "x86"))]
 fn load_amd_umd(physical: u64) {
     use core::sync::atomic::Ordering;
     if cache::ids(physical).0 != 0x1002 || AMD_UMD_TRIED.swap(true, Ordering::AcqRel) {
