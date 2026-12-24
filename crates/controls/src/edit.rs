@@ -502,6 +502,26 @@ pub const WORD_DRAG: u32 = 16;
 /// The control is a combo box's edit (D449: the press that focuses it
 /// keeps the combo box's selection).
 pub const IN_COMBO: u32 = 32;
+/// The control is the text of a RichEdit (D1126): it draws in
+/// [`State::rich`]'s colours, not its parent's, tells the parent only what
+/// the event mask asks for, and takes the style bits whose meaning RichEdit
+/// changes as RichEdit does.
+pub const RICH: u32 = 64;
+/// A RichEdit that does not wrap its lines (EM_SETTARGETDEVICE).
+pub const NO_WRAP: u32 = 128;
+/// The scroll bars a RichEdit was made with: while there is nothing to
+/// scroll they are hidden, which takes the window's style bits away.
+pub const VERTICAL: u32 = 256;
+pub const HORIZONTAL: u32 = 512;
+
+/// What RichEdit sets in its Edit control ([`RICH`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rich {
+    pub back: u32,
+    pub text: u32,
+    /// `ENM_*`.
+    pub events: u32,
+}
 
 /// The control's state between messages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -541,6 +561,7 @@ pub struct State {
     /// The wheel's turn not yet scrolled, in 120ths of a line
     /// ([`crate::scroll::wheel_lines`]).
     pub wheel: i32,
+    pub rich: Rich,
 }
 
 impl State {

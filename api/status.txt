@@ -7178,6 +7178,8 @@ mpr.dll WNetGetUniversalNameW                           partial  # ERROR_NOT_CON
 mpr.dll WNetOpenEnumW                                   partial  tests=conformance:m11_wow64_crypto   # ERROR_NO_NETWORK (D1119)
 mpr.dll WNetEnumResourceW                               partial  # ERROR_INVALID_HANDLE: no enumeration is ever open (D1119)
 mpr.dll WNetCloseEnum                                   partial  # ERROR_INVALID_HANDLE (D1119)
+riched20.dll RichEditANSIWndProc                        partial  tests=conformance:m11_richedit,conformance:m11_wow64_richedit,controls::richedit   # the procedure of RichEdit20W, RichEdit20A and RICHEDIT50W: text in one font and colour, RTF read as text (D1126)
+msftedit.dll RichEditANSIWndProc                        partial  tests=conformance:m11_richedit,conformance:m11_wow64_richedit,controls::richedit   # an entry jumping to riched20's (D1126)
 
 # D1121 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.

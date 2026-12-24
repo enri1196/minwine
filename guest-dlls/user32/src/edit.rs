@@ -10,19 +10,18 @@
 //! that sends a message: a parent's notification handler may send the
 //! control messages of its own.
 
-use crate::controls::{
-    fill_brush, invalidate, notify_parent, rect_of, select, send, set_bk_mode, set_text_color, style_of,
-};
+use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
 use crate::imports::{self as k, GlobalBlock, HeapBlock, LocalBlock};
 use crate::ptr::{GuestPtr, GuestSlice, HeapUnits};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs, Undo};
 use controls::edittext::{EM_GETLINE, EM_REPLACESEL, EM_SETPASSWORDCHAR};
+use controls::richedit;
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{CreateStructW, Msg, TextMetricW};
-use nt_types::window::{self as op, gdi_text as t};
+use nt_types::window::{self as op, gdi_dc as d, gdi_text as t};
 use nt_types::{Ptr, SPtr};
 
 const WM_NCCREATE: u32 = 0x81;
@@ -141,6 +140,10 @@ const CF_UNICODETEXT: u32 = 13;
 const CP_OEMCP: u32 = 1;
 /// IDC_IBEAM (run r3 ctl-classinfo-edit cursor=ibeam).
 const IBEAM: u64 = 32513;
+/// The stock object that draws in the DC's own brush colour.
+const DC_BRUSH: u64 = 18;
+/// SetDCBrushColor's state.
+const DC_BRUSH_COLOR: u64 = 5;
 /// The tab stops kept (EM_SETTABSTOPS).
 const MAX_TABS: usize = 64;
 
@@ -151,6 +154,23 @@ const EDIT: &[u16] = &[69, 100, 105, 116, 0];
 pub(crate) fn register(instance: u64) {
     let p = edit_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     crate::controls::class(EDIT, 0x88, p as usize as u64, instance, IBEAM, 8);
+}
+
+/// Tell the parent, with WM_COMMAND, what happened. A RichEdit's parent
+/// hears of changes and scrolling only when its event mask asks (Windows
+/// documentation of EM_SETEVENTMASK).
+fn notify_parent(h: u64, code: u32) {
+    if let Some(st) = load(h).filter(|s| s.has(e::RICH)) {
+        let bit = match code {
+            EN_CHANGE => richedit::ENM_CHANGE,
+            EN_VSCROLL | EN_HSCROLL => richedit::ENM_SCROLL,
+            _ => 0,
+        };
+        if st.rich.events & bit != bit {
+            return;
+        }
+    }
+    crate::controls::notify_parent(h, code);
 }
 
 // ------------------------------------------------------------ memory
@@ -168,8 +188,8 @@ nt_types::abi_struct! {
     // 13-14, the rectangle 15-18, the font 19, line height 20, average width
     // 21, the text 22-23, the undo store 24-25 and its capacity 26, the tab
     // stops 27-28 and their count 29, the word-break procedure 30-31, the IME
-    // status 32, the goal x 33, the word 34-35, the wheel 36, words 37-39
-    // zero.
+    // status 32, the goal x 33, the word 34-35, the wheel 36, RichEdit's
+    // colours and event mask 37-39.
     #[layout(size = 160, no_padding)]
     /// The edit control's state block, whose address is the window's extra
     /// slot 0 (a program can read it, or replace it with SetWindowLongPtr):
@@ -209,8 +229,10 @@ nt_types::abi_struct! {
         goal_x: i32 = 132,
         word: [u32; 2] = 136,
         wheel: i32 = 144,
-        /// The last three words, zero.
-        _pad: [u32; 3] = 148,
+        /// `controls::edit::Rich`, zero without `RICH` (D1126).
+        rich_back: u32 = 148,
+        rich_text: u32 = 152,
+        rich_events: u32 = 156,
     }
 }
 
@@ -246,7 +268,9 @@ impl From<State> for Block {
             goal_x: s.goal_x,
             word: [s.word.0, s.word.1],
             wheel: s.wheel,
-            _pad: [0; 3],
+            rich_back: s.rich.back,
+            rich_text: s.rich.text,
+            rich_events: s.rich.events,
         }
     }
 }
@@ -280,6 +304,7 @@ impl From<Block> for State {
             goal_x: b.goal_x,
             word: (b.word[0], b.word[1]),
             wheel: b.wheel,
+            rich: e::Rich { back: b.rich_back, text: b.rich_text, events: b.rich_events },
         }
     }
 }
@@ -553,7 +578,13 @@ impl Ctl {
 
     /// Wrapping width: multi-line without ES_AUTOHSCROLL or WS_HSCROLL.
     fn wrap(&self) -> Option<i32> {
-        (self.multi() && self.style & (ES_AUTOHSCROLL | WS_HSCROLL) == 0).then(|| {
+        // A RichEdit with a horizontal scroll bar wraps all the same.
+        let wraps = if self.st.has(e::RICH) {
+            self.style & ES_AUTOHSCROLL == 0 && !self.st.has(e::NO_WRAP)
+        } else {
+            self.style & (ES_AUTOHSCROLL | WS_HSCROLL) == 0
+        };
+        (self.multi() && wraps).then(|| {
             let f = self.format();
             (f.r - f.l).max(1)
         })
@@ -584,6 +615,13 @@ impl Ctl {
     }
 
     fn ctlcolor(&self, hdc: u64) -> u64 {
+        // A RichEdit has its colours itself (EM_SETBKGNDCOLOR).
+        if self.st.has(e::RICH) {
+            set_text_color(hdc, self.st.rich.text);
+            set_bk_color(hdc, self.st.rich.back);
+            let _ = call_e(op::GDI_DC, &[d::STATE, hdc, DC_BRUSH_COLOR, 1, u64::from(self.st.rich.back)]);
+            return call_e(op::GDI_STOCK, &[DC_BRUSH]).0;
+        }
         let parent = crate::state::GetParent(nt_types::narrow(self.h));
         let m = self.ctlcolor_message();
         if parent != 0 { send(parent, m, hdc, self.h) } else { crate::draw::default_ctlcolor(m, hdc) }
@@ -922,10 +960,15 @@ fn moved(h: u64, sel_before: (usize, usize)) {
 /// multi-line traces show no frame change).
 fn sync_bars(h: u64) {
     let Some(c) = Ctl::get(h) else { return };
-    if !c.multi() || c.style & (WS_VSCROLL | WS_HSCROLL) == 0 {
+    let rich = c.st.has(e::RICH);
+    let (vertical, horizontal) = if rich {
+        (c.st.has(e::VERTICAL), c.st.has(e::HORIZONTAL))
+    } else {
+        (c.style & WS_VSCROLL != 0, c.style & WS_HSCROLL != 0)
+    };
+    if !c.multi() || !(vertical || horizontal) {
         return;
     }
-    let horizontal = c.style & WS_HSCROLL != 0;
     let Some((count, widest)) = lines(&c, |lay, t| {
         let (mut start, mut n, mut w) = (0, 0usize, 0i32);
         loop {
@@ -943,12 +986,15 @@ fn sync_bars(h: u64) {
     }) else {
         return;
     };
-    if c.style & WS_VSCROLL != 0 {
-        crate::scroll::set_bar(h, crate::scroll::VERT, count as i32 - 1, c.visible() as u32, c.st.first as i32, true);
+    // A RichEdit's bars go away when there is nothing to scroll, unless
+    // ES_DISABLENOSCROLL (ES_NUMBER's bit) keeps them.
+    let keep = !rich || c.style & ES_NUMBER != 0;
+    if vertical {
+        crate::scroll::set_bar(h, crate::scroll::VERT, count as i32 - 1, c.visible() as u32, c.st.first as i32, keep);
     }
     if horizontal {
         let f = c.format();
-        crate::scroll::set_bar(h, crate::scroll::HORZ, widest, (f.r - f.l).max(0) as u32, c.st.x_offset, true);
+        crate::scroll::set_bar(h, crate::scroll::HORZ, widest, (f.r - f.l).max(0) as u32, c.st.x_offset, keep);
     }
 }
 
@@ -959,7 +1005,7 @@ fn sync_bars(h: u64) {
 fn exceeds_view(c: &Ctl, ins: &[u16]) -> bool {
     let single_fixed = !c.multi() && c.style & ES_AUTOHSCROLL == 0;
     let multi_fixed = c.multi() && c.style & ES_AUTOVSCROLL == 0;
-    if !single_fixed && !multi_fixed {
+    if (!single_fixed && !multi_fixed) || c.st.has(e::RICH) {
         return false;
     }
     let Some(dc) = Dc::get(c.h, c.st.font) else { return false };
@@ -1081,7 +1127,11 @@ fn delete(h: u64, forward: bool) {
 /// value and error), ES_UPPERCASE and ES_LOWERCASE convert, ES_OEMCONVERT
 /// goes through the OEM code page and back.
 fn typed(h: u64, ch: u16) -> u64 {
-    let style = style_of(h);
+    let mut style = style_of(h);
+    if load(h).is_some_and(|s| s.has(e::RICH)) {
+        // Other styles' bits in a RichEdit.
+        style &= !(ES_NUMBER | ES_UPPERCASE | ES_LOWERCASE | ES_OEMCONVERT);
+    }
     if style & ES_NUMBER != 0 && !e::is_number_char(ch) {
         return u64::from(crate::cursor::MessageBeep(0xFFFF_FFFF));
     }
@@ -1616,7 +1666,7 @@ fn set_text_as(h: u64, s: u64, quiet: bool) -> u64 {
         notify_parent(h, EN_ERRSPACE);
         return 0;
     }
-    if c.multi() {
+    if c.multi() && !c.st.has(e::RICH) {
         moved(h, (0, 0));
         invalidate(h, true);
     } else if quiet {
@@ -2442,8 +2492,37 @@ pub extern "system" fn edit_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             if c.multi() { c.st.text } else { 0 }
         }
         EM_SETHANDLE => set_handle(h, wp),
+        richedit::EM_RICH => set_rich(h, wp, lp),
         _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
+}
+
+/// RichEdit's settings for the Edit control under it (D1126).
+fn set_rich(h: u64, what: u64, value: u64) -> u64 {
+    use richedit::set;
+    let Some(mut c) = Ctl::get(h) else { return 0 };
+    match what {
+        set::START => {
+            c.st.set(e::RICH, true);
+            c.st.set(e::VERTICAL, c.style & WS_VSCROLL != 0);
+            c.st.set(e::HORIZONTAL, c.style & WS_HSCROLL != 0);
+        }
+        set::LINE_HEIGHT => return c.line_height() as u64,
+        _ if !c.st.has(e::RICH) => return 0,
+        set::BACK => c.st.rich.back = value as u32,
+        set::TEXT => c.st.rich.text = value as u32,
+        set::EVENTS => c.st.rich.events = value as u32,
+        set::NO_WRAP => c.st.set(e::NO_WRAP, value != 0),
+        _ => return 0,
+    }
+    c.save();
+    if what == set::NO_WRAP {
+        moved(h, c.st.sel());
+    }
+    if what != set::EVENTS {
+        invalidate(h, true);
+    }
+    1
 }
 
 /// EM_UNDO and WM_UNDO: EN_UPDATE, EN_CHANGE and an invalidation (run r3

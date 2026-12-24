@@ -1040,7 +1040,9 @@ impl<H: Host> Runtime<H> {
         let instance = cs.instance;
         let atom = {
             let ui = lock(&self.windows);
-            ui.windows.find(&*self.mem, cs.class, instance, ctx.pid)?
+            // ERROR_CANNOT_FIND_WND_CLASS, where the class functions say
+            // ERROR_CLASS_DOES_NOT_EXIST.
+            ui.windows.find(&*self.mem, cs.class, instance, ctx.pid).map_err(|e| if e == 1411 { 1407 } else { e })?
         };
         let style = cs.style as u32;
         let ex_style = cs.ex_style;

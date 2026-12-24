@@ -1009,6 +1009,8 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | mfreadwrite.dll (M11, D1002) | `0x3FF8_4A00_0000` |
 | shfolder.dll (M11, D1118) | `0x3FF8_4B00_0000` |
 | mpr.dll (M11, D1119) | `0x3FF8_4C00_0000` |
+| riched20.dll (M11, D1126) | `0x3FF8_4D00_0000` |
+| msftedit.dll (M11, D1126) | `0x3FF8_4E00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -7099,11 +7101,11 @@ ntdll under a registration at `fs:[0]` (D1125).
 | PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
-**DLLs.** The 32-bit set (D1116, D1118, D1119: ntdll, kernelbase, kernel32,
+**DLLs.** The 32-bit set (D1116, D1118, D1119, D1126: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
-mpr) is built for
+mpr, riched20, msftedit) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Under

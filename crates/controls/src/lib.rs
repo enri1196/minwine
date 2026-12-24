@@ -29,7 +29,8 @@
 //!   marks, keys and layout (D743);
 //! - [`progress`], [`treeview`] and [`listview`]: the progress bar's
 //!   position rules, the tree view's order and layout, and the header's and
-//!   list view's layout and selection (D1124).
+//!   list view's layout and selection (D1124);
+//! - [`richedit`]: an RTF document's text and RichEdit's positions (D1126).
 
 #![no_std]
 
@@ -45,6 +46,7 @@ pub mod listview;
 pub mod pointers;
 pub mod progress;
 pub mod rebar;
+pub mod richedit;
 pub mod scroll;
 pub mod status;
 pub mod tabs;

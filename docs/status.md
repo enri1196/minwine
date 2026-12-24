@@ -2215,6 +2215,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stack. `check-guest-binaries` compares what the 32-bit DLLs pass each other
   with what they take. Cases `m11_process_calls`, and `m11_wow64_process_calls`,
   `_pipes`, `_copyfile`, `_iocp`, `_dirnotify`, `_timer` and `_dpapi`.
+- RichEdit (M11, D1126): riched20.dll and msftedit.dll in both widths, a text
+  control in one font and colour that reads plain text and the text of RTF
+  documents. The licence and information pages of NSIS and Inno Setup
+  installers show and scroll. No formatted runs, links or objects. Cases
+  `m11_richedit` and `m11_wow64_richedit`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

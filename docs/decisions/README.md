@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1107 entries: 1094 active, 13 superseded.
+1108 entries: 1095 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1132,5 +1132,6 @@ is in `claude.md`, section "Decisions".
 | D1123 | M11: what an installer's pages show: controls over each other, fonts and updates | active | M11 | — | — | [D1123-m11-what-an-installers-pages-show-controls-over-each-other-fonts-and-updates.md](D1123-m11-what-an-installers-pages-show-controls-over-each-other-fonts-and-updates.md) |
 | D1124 | M11: the list view, header, tree view and progress bar | active | M11 | — | — | [D1124-m11-the-list-view-header-tree-view-and-progress-bar.md](D1124-m11-the-list-view-header-tree-view-and-progress-bar.md) |
 | D1125 | M11 WoW64: user APCs, process lists and the check of what 32-bit DLLs pass each other | active | M11 | — | — | [D1125-m11-wow64-user-apcs-process-lists-and-the-check-of-what-32-bit-dlls-pass-each-other.md](D1125-m11-wow64-user-apcs-process-lists-and-the-check-of-what-32-bit-dlls-pass-each-other.md) |
+| D1126 | M11: RichEdit is the Edit control with RTF read as text | active | M11 | — | — | [D1126-m11-richedit-is-the-edit-control-with-rtf-read-as-text.md](D1126-m11-richedit-is-the-edit-control-with-rtf-read-as-text.md) |
 
 <!-- index:end -->

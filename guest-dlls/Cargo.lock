@@ -1095,6 +1095,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "msftedit"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "msi"
 version = "0.0.1"
 dependencies = [
@@ -1440,6 +1449,16 @@ checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
  "hmac",
+]
+
+[[package]]
+name = "riched20"
+version = "0.0.1"
+dependencies = [
+ "controls",
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]

@@ -81,6 +81,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | mfreadwrite.dll | 5 | 0 | 0 | 1 | 0 | 4 | 0 | 0.0% |
 | mmdevapi.dll | 33 | 1 | 0 | 2 | 0 | 30 | 0 | 3.0% |
 | mpr.dll | 91 | 0 | 0 | 5 | 0 | 86 | 86 | 0.0% |
+| msftedit.dll | 14 | 0 | 0 | 1 | 0 | 13 | 13 | 0.0% |
 | msi.dll | 290 | 0 | 6 | 55 | 0 | 229 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 55 | 0 | 1079 | 0 | 9.1% |
@@ -92,6 +93,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | psapi.dll | 27 | 0 | 0 | 10 | 0 | 17 | 0 | 0.0% |
+| riched20.dll | 9 | 0 | 0 | 1 | 0 | 8 | 8 | 0.0% |
 | rpcrt4.dll | 572 | 26 | 0 | 15 | 0 | 531 | 531 | 4.5% |
 | secur32.dll | 106 | 0 | 0 | 2 | 0 | 104 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
@@ -124,7 +126,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14611 | 668 | 157 | 1408 | 19 | 12359 | 645 | 4.6% |
+| **total** | 14634 | 668 | 157 | 1410 | 19 | 12380 | 666 | 4.6% |
 
 ### Later tier by target milestone
 
@@ -133,14 +135,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 460 | 165 | 17 | 269 | 4 | 5 |
+| M11 | 462 | 165 | 17 | 271 | 4 | 5 |
 | later | 11888 | 30 | 23 | 132 | 0 | 11703 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
-| unplanned | 645 | 0 | 0 | 0 | 0 | 645 |
+| unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
 ## Out of scope
 
-796 DLLs / API set families with 73581 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
+794 DLLs / API set families with 73558 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

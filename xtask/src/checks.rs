@@ -752,7 +752,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 76] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 78] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -835,6 +835,8 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 76] = [
     ("mfreadwrite.dll", 0x3ff8_4a00_0000, &["ntdll.dll", "kernelbase.dll", "mfplat.dll"]),
     ("shfolder.dll", 0x3ff8_4b00_0000, &["shell32.dll"]),
     ("mpr.dll", 0x3ff8_4c00_0000, &["ntdll.dll"]),
+    ("riched20.dll", 0x3ff8_4d00_0000, &["ntdll.dll", "kernelbase.dll", "user32.dll", "gdi32.dll"]),
+    ("msftedit.dll", 0x3ff8_4e00_0000, &["kernelbase.dll", "user32.dll", "riched20.dll"]),
 ];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
@@ -1130,15 +1132,21 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             }
         }
         println!("syswow64: {dll} exports {} of the {} names of its exports.def", built.len(), declared.len());
-        // Two have no import library of their own in llvm-mingw: kernelbase's
+        // Four have no import library of their own in llvm-mingw: kernelbase's
         // exports are kernel32's names with kernel32's decorations, and
-        // combase's are ole32's and the Windows Runtime's.
+        // combase's are ole32's and the Windows Runtime's. RichEdit's one
+        // function is given here.
         let sdk_libs: &[&str] = match lib {
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
+            "riched20" | "msftedit" => &[],
             _ => &[lib],
         };
         let mut sdk = std::collections::BTreeMap::new();
+        if sdk_libs.is_empty() {
+            // A window procedure's four arguments.
+            sdk.insert("RichEditANSIWndProc".to_string(), Some(16));
+        }
         for l in sdk_libs {
             let path = libs.join(format!("lib{l}.a"));
             sdk.extend(stdcall_imports(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?));

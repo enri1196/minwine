@@ -377,6 +377,20 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// RichEdit (D1126).
+pod!(
+    nt_types::abi::CharFormat,
+    nt_types::abi::CharRange,
+    nt_types::abi::EditStream,
+    nt_types::abi::FindTextEx,
+    nt_types::abi::GetTextEx,
+    nt_types::abi::MsgFilter,
+    nt_types::abi::ParaFormat,
+    nt_types::abi::ReqResize,
+    nt_types::abi::SelChange,
+    nt_types::abi::TextEx,
+    nt_types::abi::TextRange,
+);
 // The list, tree and progress controls (D1124).
 pod!(
     nt_types::abi::PbRange,

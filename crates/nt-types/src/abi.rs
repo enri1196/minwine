@@ -56,6 +56,7 @@ mod pool;
 mod process;
 mod rawinput;
 mod registry;
+mod richedit;
 mod rtl;
 mod shell;
 mod user;
@@ -389,6 +390,10 @@ pub(crate) use registry::{KeyOpenSubkeysInformation, KeyPidArray};
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
     KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
+};
+pub use richedit::{
+    CharFormat, CharRange, EditStream, FindTextEx, GetTextEx, MsgFilter, ParaFormat, ReqResize, SelChange, TextEx,
+    TextRange,
 };
 #[cfg(target_pointer_width = "64")]
 pub use rtl::{

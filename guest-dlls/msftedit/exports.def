@@ -1,0 +1,5 @@
+; Exports of our msftedit.dll (M11, D1126): RichEdit's window procedure is
+; riched20's.
+LIBRARY msftedit.dll
+EXPORTS
+RichEditANSIWndProc = re_RichEditANSIWndProc
