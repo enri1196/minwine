@@ -187,6 +187,8 @@ BuildTrusteeWithSidW
 RegisterEventSourceW
 ReportEventW
 DeregisterEventSource
+; D1203: the older trace call, without sessions to write to.
+TraceMessage
 OpenSCManagerA
 OpenSCManagerW
 OpenServiceA

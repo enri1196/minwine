@@ -215,10 +215,23 @@ static void refused(void) {
     check("ReportFault: frrvErrNoDW", report && report(&p, 0) == 4);
 }
 
+// D1203: an XINPUT1_3.dll of the DirectX redistributable imports it. No
+// session exists for the handle.
+static void trace_message(void) {
+    static const GUID guid = {1, 2, 3, {4, 5, 6, 7, 8, 9, 10, 11}};
+    ULONG(__cdecl *p)(ULONG64, ULONG, const GUID *, USHORT, ...) =
+        (void *)GetProcAddress(LoadLibraryA("advapi32.dll"), "TraceMessage");
+    DWORD v = 5;
+
+    check("TraceMessage without a session", p && p(0, 0x2B, &guid, 10, &v, sizeof v, NULL) == ERROR_INVALID_HANDLE);
+    check("and one never started", p && p(0x1234, 0x2B, &guid, 10, NULL) == ERROR_INVALID_HANDLE);
+}
+
 void entry(void) {
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     open_file();
     symbols();
     refused();
+    trace_message();
     ExitProcess(fails);
 }

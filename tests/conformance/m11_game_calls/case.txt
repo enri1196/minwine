@@ -1,6 +1,7 @@
 # M11, D1202, self-checking (tests/guest-progs/m11_game_calls.c): OpenFile,
 # dbghelp's older symbol calls, Shell_NotifyIcon's and ReportFault's refusals.
 # No goldens: it must exit 0 (D49).
+# D1203: advapi32 TraceMessage.
 exe = m11_game_calls.exe
 since = M11
 oracle = no

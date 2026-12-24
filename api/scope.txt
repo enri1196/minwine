@@ -911,6 +911,10 @@ plan faultrep.dll ReportFault M11
 plan faultrep.dll * later
 plan kernel32.dll OpenFile M11
 plan shell32.dll Shell_NotifyIconA|Shell_NotifyIconW M11
+# D1203 (M11, WoW64): the window-message calls of Windows Sockets 1.1,
+# WSASendDisconnect, and advapi32's TraceMessage.
+plan advapi32.dll TraceMessage M11
+plan ws2_32.dll WSAAsyncGetHostByName|WSAAsyncSelect|WSACancelAsyncRequest|WSASendDisconnect M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11

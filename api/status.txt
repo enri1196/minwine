@@ -7626,3 +7626,10 @@ dbghelp.dll SymSetSearchPath                         partial  tests=conformance:
 shell32.dll Shell_NotifyIconA                        partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # no notification area: FALSE, ERROR_NOT_SUPPORTED, logged once (D1202)
 shell32.dll Shell_NotifyIconW                        partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # no notification area: FALSE, ERROR_NOT_SUPPORTED, logged once (D1202)
 faultrep.dll ReportFault                              partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # frrvErrNoDW: there is no error reporting; logged once (D1202)
+# D1203 (M11, WoW64): the window-message calls of Windows Sockets 1.1, which
+# BioShock imports, and WSASendDisconnect.
+ws2_32.dll WSAAsyncSelect                           tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # WSAEventSelect with one shared event and a thread that posts; at most 1024 sockets (D1203)
+ws2_32.dll WSAAsyncGetHostByName                    tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # gethostbyname's lookup on a thread; at most 64 at once; the window is checked, inferred (D1203)
+ws2_32.dll WSACancelAsyncRequest                    tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # (D1203)
+ws2_32.dll WSASendDisconnect                        tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # shutdown(SD_SEND); any disconnect data is WSAENOPROTOOPT (D1203)
+advapi32.dll TraceMessage                             partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # no trace session exists: ERROR_INVALID_HANDLE (D1203)
