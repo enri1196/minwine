@@ -345,7 +345,12 @@ static void sockets(void) {
     Sleep(50);
     check("ends in accept", TerminateThread(t, 31) && ended(t, 31));
     CloseHandle(t);
-    connect(c, (struct sockaddr *)&a, sizeof a);
+    // Without a connection the accept below would wait for good.
+    if (connect(c, (struct sockaddr *)&a, sizeof a)) {
+        printf("connect: error %d\n", WSAGetLastError());
+        check("a client connects", 0);
+        return;
+    }
     SOCKET s = accept(l, NULL, NULL);
     check("the listener still accepts", s != INVALID_SOCKET);
     t = start(call_recv, (void *)s);

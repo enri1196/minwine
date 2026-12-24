@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1192
+- **Amended by:** D1192, D1194
 - **Superseded by:** —
 
 `NtGetContextThread`, `NtSetContextThread`, `GetThreadContext` and

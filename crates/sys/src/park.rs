@@ -776,6 +776,10 @@ extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, uc: *mut core::f
         f.set_context(&apply.context);
         crate::gate::abandon_call(apply.stack_top, apply.outer);
         IN_HOST.with(|h| h.set(false));
+        // Another thread's signal may come before `go_on_changed` clears
+        // this. It would stay set in guest code, which would then answer no
+        // signal until its next gate call (D1194).
+        SETTLING.with(|s| s.set(false));
     }
     if SETTLING.with(Cell::get) {
         return;

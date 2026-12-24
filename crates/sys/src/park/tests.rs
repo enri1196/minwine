@@ -334,6 +334,40 @@ fn a_stop_holds_wherever_it_lands() {
     assert_eq!(t.join(), GuestReturn::ThreadExited(1));
 }
 
+/// A thread sent out of a call to code that makes no call answers whatever
+/// comes at that moment: nothing it does later would (D1194).
+#[test]
+fn a_thread_sent_out_of_a_call_answers_at_once() {
+    let at = 0x2500_00C0_0000;
+    let mut both = CALLS.to_vec();
+    both.resize(0x100, 0xCC);
+    // `1: lock inc qword [rbx]; jmp 1b`
+    both.extend([0xF0, 0x48, 0xFF, 0x03, 0xEB, 0xFA]);
+    let args = [crate::gate::gate_entry_address(), at + DATA, 0];
+    let mut t = Target::start(at, &both, args, Box::new(|_| GateResult::Return(0)));
+    t.wait_counting();
+    let mut c = t.state.capture().unwrap();
+    // Between `mov rsi, rcx` and the loop's first instruction.
+    let calls = at + 10;
+    for i in 0..30_000u32 {
+        (c.rip, c.rsp) = (at + 0x100, at + STACK + STACK_SIZE - 48);
+        t.state.change(&c, Context::CONTROL).unwrap();
+        for _ in 0..i % 512 {
+            std::hint::spin_loop();
+        }
+        t.state.suspend();
+        t.state.sync().unwrap();
+        c.rip = calls;
+        t.state.change(&c, Context::CONTROL).unwrap();
+        t.state.resume();
+        if i % 16 == 0 {
+            t.wait_counting();
+        }
+    }
+    t.state.kill(1);
+    assert_eq!(t.join(), GuestReturn::ThreadExited(1));
+}
+
 #[test]
 fn a_nested_callback_stops_and_ends_with_every_level() {
     let at = 0x2500_0070_0000;
