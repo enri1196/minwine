@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M10
-- **Amended by:** D823, D856
+- **Amended by:** D823, D856, D1170
 - **Superseded by:** —
 
 **Decision.** minwine's Direct3D 8, 9, 10 and 11 and DXGI are DXVK

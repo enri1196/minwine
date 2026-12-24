@@ -1,8 +1,8 @@
 //! `cargo xtask nvapi-stage` (D1080): the pinned DXVK-NVAPI's x64
 //! `nvapi64.dll`, verified, into the guest System32 the conformance runs use,
-//! with its MIT licence and the source pointer beside the staged tree. The
-//! runtime shows it only on a host with an NVIDIA card under NVIDIA's driver
-//! (D848).
+//! and the 32-bit `nvapi.dll` into the SysWOW64 beside it (D1170), with their
+//! MIT licence and the source pointer beside the staged tree. The runtime shows
+//! them only on a host with an NVIDIA card under NVIDIA's driver (D848).
 //!
 //! `cargo xtask nvapi-check` runs upstream's own unit tests, from the same
 //! archive, under minwine.
@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use crate::conformance::{self, Ended};
 use crate::deps::{self, DxvkNvapi, PinnedFile};
+use crate::guest;
 use crate::m9;
 use crate::util::{Result, copy_new};
 
@@ -30,21 +31,28 @@ const THIRD_PARTY: &str = "docs/third-party/dxvk-nvapi";
 /// minwine's source pointer in [`THIRD_PARTY`], copied with the licence.
 const SOURCE: &str = "SOURCE.txt";
 
-/// Fetch the pinned archive if needed, check the DLL's and the licence's
-/// hash, then copy them. A mismatch stops before anything is copied.
+/// Fetch the pinned archive if needed, check the DLLs' and the licence's
+/// hashes, then copy them. A mismatch stops before anything is copied.
 pub fn stage(root: &Path) -> Result<()> {
     stage_into(root, &deps::load(root)?.dxvk_nvapi, &root.join(SYSTEM32), &root.join(LICENSES))
 }
 
-/// [`stage`] into the System32 folder `dst`, the licence into `lic` (D823's
-/// package build).
+/// [`stage`] into the System32 folder `dst` and the SysWOW64 beside it, the
+/// licence into `lic` (D823's package build).
 pub fn stage_into(root: &Path, nvapi: &DxvkNvapi, dst: &Path, lic: &Path) -> Result<()> {
     m9::fetch(root, &nvapi.archive)?;
-    let src = root.join(&nvapi.archive.unpack_dir).join(&nvapi.dll_dir);
-    for PinnedFile { name, sha256: want } in &nvapi.dlls {
-        let got = m9::sha256_of(&src.join(name))?;
-        if got != *want {
-            return Err(format!("{}: SHA-256 {got}, not the pinned {want} (D1080)", src.join(name).display()));
+    let unpacked = root.join(&nvapi.archive.unpack_dir);
+    let dst32 = guest::syswow64(dst);
+    let sets = [
+        (unpacked.join(&nvapi.dll_dir), dst, &nvapi.dlls),
+        (unpacked.join(&nvapi.dll32_dir), dst32.as_path(), &nvapi.dlls32),
+    ];
+    for (src, _, dlls) in &sets {
+        for PinnedFile { name, sha256: want } in *dlls {
+            let got = m9::sha256_of(&src.join(name))?;
+            if got != *want {
+                return Err(format!("{}: SHA-256 {got}, not the pinned {want} (D1080)", src.join(name).display()));
+            }
         }
     }
     let third = root.join(THIRD_PARTY);
@@ -55,19 +63,23 @@ pub fn stage_into(root: &Path, nvapi: &DxvkNvapi, dst: &Path, lic: &Path) -> Res
             return Err(format!("{}: SHA-256 {got}, not the asset's (D1080)", path.display()));
         }
     }
-    std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-    for PinnedFile { name, .. } in &nvapi.dlls {
-        copy_new(&src.join(name), &dst.join(name))?;
+    for (src, dst, dlls) in &sets {
+        std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+        for PinnedFile { name, .. } in *dlls {
+            copy_new(&src.join(name), &dst.join(name))?;
+        }
     }
     std::fs::create_dir_all(lic).map_err(|e| format!("{}: {e}", lic.display()))?;
     for name in nvapi.licenses.iter().map(|f| f.name.as_str()).chain([SOURCE]) {
         std::fs::copy(third.join(name), lic.join(name)).map_err(|e| format!("{}: {e}", lic.join(name).display()))?;
     }
     println!(
-        "{}: staged {} DLL into {} and the licence into {}",
+        "{}: staged {} DLL into {}, {} into {} and the licence into {}",
         nvapi.archive.label(),
         nvapi.dlls.len(),
         dst.display(),
+        nvapi.dlls32.len(),
+        dst32.display(),
         lic.display()
     );
     Ok(())
@@ -172,12 +184,13 @@ mod tests {
         let nvapi = &deps.dxvk_nvapi;
         assert!(nvapi.archive.check_path.starts_with(&nvapi.dll_dir));
         assert!(m9::fetched(&deps).iter().any(|p| p.name == nvapi.archive.name));
-        assert!(nvapi.dlls.iter().all(|f| f.name.ends_with(".dll")));
-        // The name is no guest DLL of minwine's, no absent one (D735) and
-        // none of DXVK's or vkd3d-proton's, so no other command overwrites
-        // the staged DLL.
+        let all = || nvapi.dlls.iter().chain(&nvapi.dlls32);
+        assert!(all().all(|f| f.name.ends_with(".dll")));
+        // No name is a guest DLL of minwine's, an absent one (D735) or one
+        // of DXVK's or vkd3d-proton's, so no other command overwrites a
+        // staged DLL.
         let absent = crate::util::read(&root.join("docs/absent-dlls.txt")).unwrap();
-        for PinnedFile { name, .. } in &nvapi.dlls {
+        for PinnedFile { name, .. } in all() {
             let stem = name.trim_end_matches(".dll");
             assert!(!root.join("guest-dlls").join(stem).exists(), "{name}");
             assert!(!absent.lines().any(|l| l.trim() == name), "{name}");
@@ -188,6 +201,8 @@ mod tests {
         for PinnedFile { name, sha256 } in &nvapi.licenses {
             assert_eq!(m9::sha256_of(&third.join(name)).unwrap(), *sha256, "{name}");
         }
-        assert!(third.join(SOURCE).is_file());
+        // The source pointer names each DLL's hash.
+        let source = crate::util::read(&third.join(SOURCE)).unwrap();
+        assert!(all().all(|f| source.contains(&f.sha256)));
     }
 }

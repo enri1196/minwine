@@ -120,11 +120,13 @@ Checks
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
   fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK, vkd3d-proton, DXVK-NVAPI and Mesa archives (xtask/deps.toml)
   dxvk-stage                                  the pinned DXVK's x64 DLLs, hash-checked, into target/guest/system32 (D762),
-                                              its licence into target/guest/licenses/dxvk (D823)
+                                              the 32-bit ones into target/guest/syswow64 (D1170), its licence into
+                                              target/guest/licenses/dxvk (D823)
   vkd3d-stage                                 the pinned vkd3d-proton's x64 DLLs, hash-checked, into target/guest/system32, its licence
                                               into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
-  nvapi-stage                                 the pinned DXVK-NVAPI's nvapi64.dll, hash-checked, into target/guest/system32, its
-                                              licence into target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
+  nvapi-stage                                 the pinned DXVK-NVAPI's nvapi64.dll, hash-checked, into target/guest/system32, the
+                                              32-bit nvapi.dll into target/guest/syswow64 (D1170), its licence into
+                                              target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
   mesa-stage                                  the pinned Mesa's x64 opengl32.dll and libgallium_wgl.dll, hash-checked, into
                                               target/guest/system32, the 32-bit ones into target/guest/syswow64 (D1149), the
                                               licences into target/guest/licenses/mesa (D1087)
@@ -179,8 +181,8 @@ Checks
                                               and SHA256SUMS; a dirty tree is refused unless --allow-dirty (`-dirty`);
                                               --version makes a release's version the label (D1055)
   package-check [TARBALL]                     extract a package under target/package-work/check and run its bin/minwine:
-                                              --version, hello.exe with a scratch HOME, Steam's path verbs from a scratch
-                                              compatibilitytools.d, the launcher's refusal of an older glibc
+                                              --version, hello.exe with a scratch HOME, the 32-bit Direct3D DLLs, Steam's
+                                              path verbs from a scratch compatibilitytools.d, the launcher's refusal of an older glibc
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile

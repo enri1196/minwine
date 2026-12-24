@@ -136,9 +136,9 @@ pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 6] {
     let (d, v, n, m) = (&deps.dxvk, &deps.vkd3d_proton, &deps.dxvk_nvapi, &deps.mesa);
     let [(messages, w), (unicode, u)] = crate::texts::all(deps);
     [
-        ("dxvk-stage", &d.dlls[..], &[][..], "dxvk", &d.licenses),
+        ("dxvk-stage", &d.dlls[..], &d.dlls32[..], "dxvk", &d.licenses),
         ("vkd3d-stage", &v.dlls[..], &[], "vkd3d-proton", &v.licenses),
-        ("nvapi-stage", &n.dlls[..], &[], "dxvk-nvapi", &n.licenses),
+        ("nvapi-stage", &n.dlls[..], &n.dlls32, "dxvk-nvapi", &n.licenses),
         ("mesa-stage", &m.dlls[..], &m.dlls32, "mesa", &m.licenses),
         // Tables in minwine's own DLLs: only their notices are staged.
         ("guest-dlls --release", &[][..], &[], messages, &w.licenses),

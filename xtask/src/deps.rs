@@ -74,10 +74,13 @@ pub struct Dxvk {
     /// The archive's folder of 64-bit DLLs, under its `unpack_dir`.
     pub dll_dir: String,
     pub dlls: Vec<PinnedFile>,
+    /// The archive's folder of 32-bit DLLs, and those staged (D1170).
+    pub dll32_dir: String,
+    pub dlls32: Vec<PinnedFile>,
     pub licenses: Vec<PinnedFile>,
 }
 
-/// vkd3d-proton: as [`Dxvk`], with the commit of its tag.
+/// vkd3d-proton: the 64-bit DLLs alone (D1155), with the commit of its tag.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Vkd3dProton {
@@ -95,11 +98,13 @@ pub struct DxvkNvapi {
     pub archive: Pin,
     pub dll_dir: String,
     pub dlls: Vec<PinnedFile>,
+    pub dll32_dir: String,
+    pub dlls32: Vec<PinnedFile>,
     pub licenses: Vec<PinnedFile>,
     pub tests: PinnedFile,
 }
 
-/// Mesa's OpenGL DLLs: as [`Dxvk`], and the 32-bit ones (D1149).
+/// Mesa's OpenGL DLLs, 64-bit and 32-bit (D1149): as [`Dxvk`].
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mesa {
@@ -192,8 +197,10 @@ impl Deps {
         let (d, v, n, m) = (&self.dxvk, &self.vkd3d_proton, &self.dxvk_nvapi, &self.mesa);
         for (entry, dll_dir, dlls, licenses) in [
             ("dxvk", &d.dll_dir, &d.dlls, &d.licenses),
+            ("dxvk", &d.dll32_dir, &d.dlls32, &d.licenses),
             ("vkd3d-proton", &v.dll_dir, &v.dlls, &v.licenses),
             ("dxvk-nvapi", &n.dll_dir, &n.dlls, &n.licenses),
+            ("dxvk-nvapi", &n.dll32_dir, &n.dlls32, &n.licenses),
             ("mesa", &m.dll_dir, &m.dlls, &m.licenses),
             ("mesa", &m.dll32_dir, &m.dlls32, &m.licenses),
         ] {
@@ -364,9 +371,15 @@ mod tests {
         }
         pins.extend([&deps.sdl3, &deps.faudio, &deps.ffmpeg, &deps.nasm].map(|b| b.prefix.as_str()));
         pins.extend([&deps.cmake.archive, &deps.sdl3.archive, &deps.faudio.archive].map(|a| a.check_path.as_str()));
-        for files in
-            [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls, &deps.mesa.dlls32]
-        {
+        for files in [
+            &deps.dxvk.dlls,
+            &deps.dxvk.dlls32,
+            &deps.vkd3d_proton.dlls,
+            &deps.dxvk_nvapi.dlls,
+            &deps.dxvk_nvapi.dlls32,
+            &deps.mesa.dlls,
+            &deps.mesa.dlls32,
+        ] {
             pins.extend(files.iter().map(|f| f.sha256.as_str()));
         }
         for t in [&deps.win32_messages, &deps.unicode_text] {

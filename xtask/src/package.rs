@@ -21,7 +21,8 @@
 //!
 //! `package-check` extracts a tarball under `target/package-work/check/`
 //! and runs its `bin/minwine` from there: `--version`, the hello program
-//! (HOME a scratch folder), Steam's `getcompatpath` and `getnativepath`
+//! (HOME a scratch folder), a 32-bit program that loads the 32-bit Direct3D
+//! DLLs (D1170), Steam's `getcompatpath` and `getnativepath`
 //! verbs from a scratch `compatibilitytools.d`, and the launcher's
 //! refusal of an older glibc. Then a Vulkan and an OpenGL program (D1088), the
 //! second on a headless sway of its own, never on the user's desktop. What the
@@ -989,7 +990,8 @@ below keep their own licences; NOTICE.txt neither replaces nor limits them.
 
 {dxvk}
   Licence: zlib/libpng. Shipped: d3d8.dll, d3d9.dll, d3d10core.dll,
-  d3d11.dll and dxgi.dll in guest/system32, unmodified (D762).
+  d3d11.dll and dxgi.dll in guest/system32 and guest/syswow64, unmodified
+  (D762, D1170).
   Texts: guest/licenses/dxvk/ (LICENSE and SOURCE.txt).
 
 {vkd3d}
@@ -1000,7 +1002,8 @@ below keep their own licences; NOTICE.txt neither replaces nor limits them.
   {vkd3d_commit}).
 
 {nvapi}
-  Licence: MIT. Shipped: nvapi64.dll in guest/system32, unmodified (D1080).
+  Licence: MIT. Shipped: nvapi64.dll in guest/system32 and nvapi.dll in
+  guest/syswow64, unmodified (D1080, D1170).
   Texts: guest/licenses/dxvk-nvapi/ (LICENSE and SOURCE.txt).
 
 {mesa}
@@ -1845,6 +1848,20 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
     }
     println!("package-check: bin/minwine run hello.exe printed {:?}, in the default prefix under HOME", out.trim());
 
+    // The 32-bit Direct3D DLLs load in a 32-bit program (D1170). It makes no
+    // device: no Vulkan driver or display.
+    let load = root.join("target/guest-progs/m11_wow64_d3d_load.exe");
+    if !load.is_file() {
+        return Err(format!("package-check: {} is missing; run `cargo xtask guest-progs` first", load.display()));
+    }
+    let (code, out, err) = run(&minwine, &["run", "--console=none", &load.to_string_lossy()], &[])?;
+    if code != 0 {
+        return Err(format!(
+            "package-check: bin/minwine run m11_wow64_d3d_load.exe: status {code}, stdout {out:?}, stderr {err:?}"
+        ));
+    }
+    println!("package-check: a 32-bit program loads the Direct3D DLLs of guest/syswow64");
+
     let shown = graphics(root, software_only(&err), &|args, extra| run(&minwine, args, extra))?;
     let mut skipped = Vec::new();
     for (what, shown) in &shown {
@@ -1888,7 +1905,7 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
         }
     }
     println!(
-        "package-check: {} are in guest/system32 at their pinned hashes, with their licences",
+        "package-check: {} are in guest/system32 and guest/syswow64 at their pinned hashes, with their licences",
         staged_archives(&deps).map(Pin::label).join(", ")
     );
     // D980: Steam resolves the Windows Steam Cloud roots only for a tool

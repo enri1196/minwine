@@ -26,6 +26,7 @@
 # and, where they apply:
 #   prefix          where xtask installs what it builds from the archive
 #   dll_dir, dlls   the 64-bit DLLs' folder under unpack_dir, and the DLLs staged
+#   dll32_dir, dlls32   the same for the 32-bit DLLs
 #   licenses        the vendored files in docs/third-party/<name>/
 #
 # The two texts that tables are generated from have, instead of an archive:
@@ -97,6 +98,15 @@ dlls = [
     { name = "d3d11.dll", sha256 = "6ddc278ea2cab3bc86ccbc82d3d71f38a8c9acc5f5068e3cce8b5ec0f7db761a" },
     { name = "dxgi.dll", sha256 = "eeada6e931a810333c8888dc7eea7195c7ed735ec8f7cebbbbb9ff6eac26e401" },
 ]
+# The 32-bit ones, for SysWOW64 (D1170).
+dll32_dir = "dxvk-3.2.1/x32"
+dlls32 = [
+    { name = "d3d8.dll", sha256 = "0856419c442c9ba5c180ad32f82f45e6d4f90891c8e117cf39ccd07bb8b30cc5" },
+    { name = "d3d9.dll", sha256 = "a55b3977be2d0772acdecab9c8dd77737ca796482cc9153ebd98e4a915bcfa99" },
+    { name = "d3d10core.dll", sha256 = "db8611fd10bf8702289859ff6a53e51659b91dcb7606e9f471581bb84645e934" },
+    { name = "d3d11.dll", sha256 = "4a0d231282b66d2a2f3aabf0c1080439e7bbafd38f008d855e6342ba16e096df" },
+    { name = "dxgi.dll", sha256 = "2fa0fd986c7dc7991a1a615d91cbe3136af6a32f238ffcd53bb81aea08f5d8f8" },
+]
 licenses = [
     { name = "LICENSE", sha256 = "a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64" },
 ]
@@ -146,6 +156,11 @@ check_path = "vkd3d-proton-3.2/x64/d3d12core.dll"
 dll_dir = "x64"
 dlls = [
     { name = "nvapi64.dll", sha256 = "b22c6acdbae08a4ff97fe846e55afb40d9730a6eec7026bfbe54bcf96607c42d" },
+]
+# The 32-bit one, for SysWOW64 (D1170).
+dll32_dir = "x32"
+dlls32 = [
+    { name = "nvapi.dll", sha256 = "f0ef0a3dfe69bed7d1564820eaa805d838199c1bb8af4f36e7fde99a85e74ba8" },
 ]
 licenses = [
     { name = "LICENSE", sha256 = "0f2092e013b5d234835ad2ac04e382fe67eca8810424ba157d527280e062f02c" },
