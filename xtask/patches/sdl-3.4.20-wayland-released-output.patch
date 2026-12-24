@@ -1,0 +1,40 @@
+minwine's patch to SDL 3.4.20 (release-3.4.20, archive SHA-256
+5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb),
+applied by `cargo xtask sdl-build` after the archive and this file are
+verified (docs/dependencies.md §5, decision D1100). Zlib licence: this
+is an altered source version, marked as such in the changed code.
+
+libwayland passes NULL for an object argument the client has already
+destroyed. A wl_surface.enter or leave that names a released wl_output
+is ignored, where the enter handler read the NULL output's user data.
+
+--- a/src/video/wayland/SDL_waylandwindow.c
++++ b/src/video/wayland/SDL_waylandwindow.c
+@@ -1626,12 +1626,15 @@
+ static void handle_surface_enter(void *data, struct wl_surface *surface, struct wl_output *output)
+ {
+     SDL_WindowData *window = data;
+-    SDL_DisplayData *internal = wl_output_get_user_data(output);
++    SDL_DisplayData *internal;
+     SDL_DisplayData **new_outputs;
+ 
+-    if (!SDL_WAYLAND_own_output(output) || !SDL_WAYLAND_own_surface(surface)) {
++    // minwine: altered from upstream SDL 3.4.20 (minwine decision D1100).
++    // The output is NULL when it was released before this event was read.
++    if (!output || !SDL_WAYLAND_own_output(output) || !SDL_WAYLAND_own_surface(surface)) {
+         return;
+     }
++    internal = wl_output_get_user_data(output);
+ 
+     new_outputs = SDL_realloc(window->outputs,
+                               sizeof(SDL_DisplayData *) * (window->num_outputs + 1));
+@@ -1652,7 +1655,8 @@
+ {
+     SDL_WindowData *window = (SDL_WindowData *)data;
+ 
+-    if (!SDL_WAYLAND_own_output(output) || !SDL_WAYLAND_own_surface(surface)) {
++    // minwine: altered from upstream SDL 3.4.20 (minwine decision D1100), as above.
++    if (!output || !SDL_WAYLAND_own_output(output) || !SDL_WAYLAND_own_surface(surface)) {
+         return;
+     }
+ 

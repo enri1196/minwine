@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1081 entries: 1068 active, 13 superseded.
+1082 entries: 1069 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -510,7 +510,7 @@ is in `claude.md`, section "Decisions".
 | D494 | M9 Task 32: following clients from the default device interfaces (amends D483, D486, D489) | active | M9 | — | — | [D494-m9-task-32-following-clients-from-the-default-device-interfaces-amends-d483-d486-d489.md](D494-m9-task-32-following-clients-from-the-default-device-interfaces-amends-d483-d486-d489.md) |
 | D495 | M9 Task 32: the audio-default case key (amends D476, D491) | active | M9 | D497 | — | [D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md](D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md) |
 | D496 | M9 Task 32: the m9_wasapi_activate fixture, the native mode of the WASAPI fixtures and their native run | active | M9 | D503, D507, D512, D516, D517 | — | [D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md](D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md) |
-| D497 | M9 Task 32: fixed streams stay on their PipeWire node, a patch to the pinned SDL (amends D225, D495) | active | M9 | D1026, D1033 | — | [D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md](D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md) |
+| D497 | M9 Task 32: fixed streams stay on their PipeWire node, a patch to the pinned SDL (amends D225, D495) | active | M9 | D1026, D1033, D1100 | — | [D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md](D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md) |
 | D498 | Guest import libraries give no thunk for the symbols every guest DLL defines itself | active | M9 | — | — | [D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md](D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md) |
 | D499 | M9 Task 33: scope, the waveOut and time subset, MIDI without a device, and PlaySound | active | M9 | D510, D518 | — | [D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md](D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md) |
 | D500 | M9 Task 33: waveOut is a client of mmdevapi and WASAPI; Task 32 is a hard dependency | active | M9 | D504, D513, D514 | — | [D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md](D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md) |
@@ -1106,5 +1106,6 @@ is in `claude.md`, section "Decisions".
 | D1097 | A global hook's module must be loaded, and what the third native run showed (amends D1092, D1093, D1094) | active | M10 | — | — | [D1097-a-global-hook-s-module-must-be-loaded-and-what-the-third-native-run-showed.md](D1097-a-global-hook-s-module-must-be-loaded-and-what-the-third-native-run-showed.md) |
 | D1098 | List box and combo box strings are converted by message number and window style (amends D332, D1093) | active | M10 | — | — | [D1098-list-box-and-combo-box-strings-are-converted-by-message-and-style.md](D1098-list-box-and-combo-box-strings-are-converted-by-message-and-style.md) |
 | D1099 | A Wayland queue with objects is dispatched only under its owner's lock (amends D1089, D1090) | active | M10 | — | — | [D1099-a-wayland-queue-with-objects-is-dispatched-only-under-its-owners-lock.md](D1099-a-wayland-queue-with-objects-is-dispatched-only-under-its-owners-lock.md) |
+| D1100 | SDL ignores a surface event that names a released output, a second patch to the pinned SDL (amends D497) | active | M10 | — | — | [D1100-sdl-ignores-a-surface-event-that-names-a-released-output.md](D1100-sdl-ignores-a-surface-event-that-names-a-released-output.md) |
 
 <!-- index:end -->

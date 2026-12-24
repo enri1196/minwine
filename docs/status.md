@@ -2075,6 +2075,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   longer ends, rarely, with a panic of minwine's own (exit 229, "host panic"; M10, D1099):
   the frame callback's event was read while the window's thread dropped the callback.
   A host panic's place and message now follow that line on stderr.
+- A display that changes its mode while a program runs no longer ends the program under
+  sway (M10, D1100): SDL read an output that was already released. Seen with OpenGL and
+  Direct3D 11 programs; fixed by a second patch to the pinned SDL.
+- Open (M10): OpenTTD draws at the size it asked for when sway gives its window another
+  one, and leaves the rest black. Other programs are told the new size and follow it.
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation
