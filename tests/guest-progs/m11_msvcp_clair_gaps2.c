@@ -26,6 +26,9 @@
 // which records it and ends the thread. "check" lines are the C++
 // standard's rules and the STL's protocols (D911); "observe" lines print
 // what D911 marks inferred. No native run yet.
+//
+// m11_wow64_msvcp_clair_gaps2.c builds it for x86 (D1176): msvcp_call.h
+// makes the calls there.
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,6 +36,8 @@
 #include <stdint.h>
 #include <math.h>
 #include <errno.h>
+
+#include "msvcp_call.h"
 
 static int failures;
 
@@ -49,7 +54,7 @@ static void *(*c_malloc)(size_t);
 static void (*c_free)(void *);
 
 static void *need(const char *name) {
-    void *f = msvcp ? (void *)GetProcAddress(msvcp, name) : NULL;
+    void *f = msvcp ? msvcp_find(msvcp, name) : NULL;
     if (!f) {
         printf("FAIL missing %s\n", name);
         failures++;
@@ -57,14 +62,11 @@ static void *need(const char *name) {
     return f;
 }
 
-typedef unsigned long long u64;
 typedef u64 (*Fn0)(void);
 typedef u64 (*Fn1)(void *);
 typedef u64 (*Fn2)(void *, u64);
 typedef u64 (*Fn3)(void *, u64, u64);
 typedef u64 (*Fn8)(void *, u64, u64, u64, u64, u64, u64, u64);
-
-#define P(x) ((u64)(x))
 
 #define SB "?$basic_streambuf@DU?$char_traits@D@std@@@std@@"
 #define IOS "?$basic_ios@DU?$char_traits@D@std@@@std@@"
@@ -78,26 +80,17 @@ static DWORD watched;
 static int seen;
 static char seen_type[64], seen_what[256];
 
-static const char *type_name(u64 info, u64 base) {
-    unsigned cta = *(unsigned *)(info + 12);
-    unsigned ct = *(unsigned *)(base + cta + 4);
-    unsigned td = *(unsigned *)(base + ct + 4);
-    return (const char *)(base + td + 16);
-}
-
 static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
     EXCEPTION_RECORD *r = e->ExceptionRecord;
-    if (GetCurrentThreadId() != watched || r->ExceptionCode != 0xE06D7363 || r->NumberParameters != 4)
+    if (GetCurrentThreadId() != watched || r->ExceptionCode != 0xE06D7363 || r->NumberParameters != CXX_PARAMETERS)
         return EXCEPTION_CONTINUE_SEARCH;
     seen = 1;
-    u64 object = r->ExceptionInformation[1];
-    snprintf(seen_type, sizeof seen_type, "%s", type_name(r->ExceptionInformation[2], r->ExceptionInformation[3]));
-    u64 *vt = *(u64 **)object;
-    snprintf(seen_what, sizeof seen_what, "%s", (const char *)((Fn1)vt[1])((void *)object));
-    // End the worker: ExitThread(0), as if called.
-    e->ContextRecord->Rip = (DWORD64)(uintptr_t)GetProcAddress(GetModuleHandleA("kernel32.dll"), "ExitThread");
-    e->ContextRecord->Rsp = (e->ContextRecord->Rsp & ~(DWORD64)15) - 8;
-    e->ContextRecord->Rcx = 0;
+    word object = r->ExceptionInformation[1];
+    snprintf(seen_type, sizeof seen_type, "%s",
+             thrown_type_name(r->ExceptionInformation[2], r->ExceptionInformation[3]));
+    word *vt = *(word **)object;
+    snprintf(seen_what, sizeof seen_what, "%s", (const char *)((Fn1)VF(vt[1], "ptr()"))((void *)object));
+    leave_thread(e->ContextRecord);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -153,7 +146,7 @@ static void chore_cb(void *data) {
 // ------------------------------------------------------------ ppl: a std::function<void()>
 
 typedef struct {
-    u64 storage[7];
+    word storage[AT(7, 9)];
     void *impl;
 } Function;
 
@@ -164,16 +157,16 @@ typedef struct {
 static int fn_calls, fn_deletes, fn_delete_arg = -1;
 static void *fn_called_on;
 
-static void fn_unused(void *self) {
+static void MEMBER fn_unused(void *self) {
     (void)self;
     printf("FAIL ppl.function.unexpected-slot\n");
     failures++;
 }
-static void fn_do_call(void *self) {
+static void MEMBER fn_do_call(void *self) {
     fn_calls++;
     fn_called_on = self;
 }
-static void fn_delete(void *self, unsigned char heap) {
+static void MEMBER fn_delete(void *self, unsigned char heap) {
     (void)self;
     fn_deletes++;
     fn_delete_arg = heap;
@@ -181,6 +174,10 @@ static void fn_delete(void *self, unsigned char heap) {
 
 static void *const fn_vtable[6] = {(void *)fn_unused, (void *)fn_unused, (void *)fn_do_call,
                                     (void *)fn_unused, (void *)fn_delete, (void *)fn_unused};
+
+// The callee empties the function it was given. On x86 that is its own
+// argument on the stack, whose bytes mean nothing once it returns.
+#define EMPTIED(f) (sizeof(void *) == 4 || (f).impl == NULL)
 
 static Fn3 call_in_context;
 
@@ -251,25 +248,25 @@ static void ppl(void) {
     unsigned char ctx[16];
     memset(ctx, 0xAA, sizeof ctx);
     check(tcc_ctor(ctx) == P(ctx), "ppl.context.ctor-returns-this");
-    u64 cb;
-    memcpy(&cb, ctx, 8);
-    check(cb == 0 && ctx[8] == 0, "ppl.context.no-context-not-inline");
+    word cb;
+    memcpy(&cb, ctx, sizeof cb);
+    check(cb == 0 && ctx[sizeof cb] == 0, "ppl.context.no-context-not-inline");
     capture(ctx);
-    memcpy(&cb, ctx, 8);
-    check(cb == 0 && ctx[8] == 0, "ppl.context.capture-keeps-no-context");
+    memcpy(&cb, ctx, sizeof cb);
+    check(cb == 0 && ctx[sizeof cb] == 0, "ppl.context.capture-keeps-no-context");
     reset(ctx);
-    memcpy(&cb, ctx, 8);
+    memcpy(&cb, ctx, sizeof cb);
     check(cb == 0, "ppl.context.reset");
 
     // _CallInContext: a callable stored in the function's own storage
     // (destroyed in place, _Delete_this(false)) ...
     Function f;
     memset(&f, 0, sizeof f);
-    f.storage[0] = P(fn_vtable);
+    f.storage[0] = (word)fn_vtable;
     f.impl = &f;
     call_in_context(ctx, P(&f), 1);
-    check(fn_calls == 1 && fn_called_on == &f, "ppl.call-in-context.calls-local");
-    check(fn_deletes == 1 && fn_delete_arg == 0 && f.impl == NULL, "ppl.call-in-context.destroys-local");
+    check(fn_calls == 1 && fn_called_on == CLASS_ARG(&f), "ppl.call-in-context.calls-local");
+    check(fn_deletes == 1 && fn_delete_arg == 0 && EMPTIED(f), "ppl.call-in-context.destroys-local");
     // ... and one on the heap (_Delete_this(true)).
     FuncBase *heap = c_malloc(sizeof *heap);
     heap->vt = fn_vtable;
@@ -277,7 +274,7 @@ static void ppl(void) {
     f.impl = heap;
     call_in_context(ctx, P(&f), 0);
     check(fn_calls == 2 && fn_called_on == heap, "ppl.call-in-context.calls-heap");
-    check(fn_deletes == 2 && fn_delete_arg == 1 && f.impl == NULL, "ppl.call-in-context.destroys-heap");
+    check(fn_deletes == 2 && fn_delete_arg == 1 && EMPTIED(f), "ppl.call-in-context.destroys-heap");
     c_free(heap);
     // An empty function throws bad_function_call.
     memset(&f, 0, sizeof f);
@@ -442,16 +439,29 @@ static void math(void) {
 static Fn1 sb_ctor, sb_dtor, rdstate;
 
 typedef struct {
-    u64 next;
+    word next;
     int index, lo;
-    u64 vp;
+    word vp;
 } Iosarray;
 
 typedef struct {
-    u64 next;
-    int index, pad;
-    u64 pfn;
+    word next;
+    int index;
+    word pfn;
 } Fnarray;
+
+// basic_ios<char>: ios_base, 8-aligned, then the buffer, the tie and the fill.
+typedef struct {
+    word vt;
+    _Alignas(8) word stdstr;
+    int state, except, fmtfl;
+    long long prec, wide;
+    word arr, calls, loc;
+    _Alignas(8) word rdbuf;
+    word tie;
+    char fill;
+} Ios;
+_Static_assert(sizeof(Ios) == AT(0x60, 0x48), "basic_ios");
 
 static int events[8], event_count;
 static void ios_callback(int event, void *ios, int index) {
@@ -477,61 +487,62 @@ static void ios(void) {
         !rdstate)
         return;
 
-    u64 sb[13], a[12], b[12];
+    word sb[AT(13, 14)];
+    Ios a, b;
     sb_ctor(sb);
-    check(ctor_sb(a, P(sb)) == P(a), "ios.ctor-sb.returns-this");
-    check(a[9] == P(sb) && rdstate(a) == 0, "ios.ctor-sb.buffer-and-good");
-    check((int)a[3] == 0x201 && a[4] == 6 && a[5] == 0 && a[10] == 0 && (char)a[11] == ' ',
+    check(ctor_sb(&a, P(sb)) == P(&a), "ios.ctor-sb.returns-this");
+    check(a.rdbuf == P(sb) && rdstate(&a) == 0, "ios.ctor-sb.buffer-and-good");
+    check(a.fmtfl == 0x201 && a.prec == 6 && a.wide == 0 && a.tie == 0 && a.fill == ' ',
           "ios.ctor-sb.defaults");
-    ctor_sb(b, 0);
-    check(b[9] == 0 && rdstate(b) == 4, "ios.ctor-sb.null-is-bad");
+    ctor_sb(&b, 0);
+    check(b.rdbuf == 0 && rdstate(&b) == 4, "ios.ctor-sb.null-is-bad");
 
-    check(rdbuf_set(a, 0) == P(sb) && rdstate(a) == 4, "ios.rdbuf.null-sets-badbit");
-    check(rdbuf_set(a, P(sb)) == 0 && rdstate(a) == 0 && a[9] == P(sb), "ios.rdbuf.set-clears");
+    check(rdbuf_set(&a, 0) == P(sb) && rdstate(&a) == 4, "ios.rdbuf.null-sets-badbit");
+    check(rdbuf_set(&a, P(sb)) == 0 && rdstate(&a) == 0 && a.rdbuf == P(sb), "ios.rdbuf.set-clears");
 
     // copyfmt: b takes a's format, its nonzero iword/pword entries and
     // its callbacks; b's own callbacks see erase_event first.
-    a[3] = 0x4000 | 0x800;
-    a[4] = 9;
-    a[5] = 12;
-    a[10] = P(0x1234);
-    a[11] = '*';
+    a.fmtfl = 0x4000 | 0x800;
+    a.prec = 9;
+    a.wide = 12;
+    a.tie = 0x1234;
+    a.fill = '*';
     Iosarray *n1 = c_malloc(sizeof *n1), *n2 = c_malloc(sizeof *n2);
     *n2 = (Iosarray){0, 3, 0, 0};
-    *n1 = (Iosarray){P(n2), 5, 77, P(0xBEEF)};
-    a[6] = P(n1);
+    *n1 = (Iosarray){(word)n2, 5, 77, 0xBEEF};
+    a.arr = P(n1);
     Fnarray *cb = c_malloc(sizeof *cb);
-    *cb = (Fnarray){0, 11, 0, P(ios_callback)};
-    a[7] = P(cb);
+    *cb = (Fnarray){0, 11, (word)ios_callback};
+    a.calls = P(cb);
     Fnarray *bcb = c_malloc(sizeof *bcb);
-    *bcb = (Fnarray){0, 22, 0, P(ios_callback)};
-    b[7] = P(bcb);
+    *bcb = (Fnarray){0, 22, (word)ios_callback};
+    b.calls = P(bcb);
     event_count = 0;
-    check(copyfmt(b, P(a)) == P(b), "ios.copyfmt.returns-this");
-    check((int)b[3] == (0x4000 | 0x800) && b[4] == 9 && b[5] == 12 && b[10] == 0x1234 && (char)b[11] == '*',
+    check(copyfmt(&b, P(&a)) == P(&b), "ios.copyfmt.returns-this");
+    check(b.fmtfl == (0x4000 | 0x800) && b.prec == 9 && b.wide == 12 && b.tie == 0x1234 && b.fill == '*',
           "ios.copyfmt.format-tie-fill");
-    Iosarray *bn = (Iosarray *)(uintptr_t)b[6];
+    Iosarray *bn = (Iosarray *)(uintptr_t)b.arr;
     check(bn && bn != n1 && bn->index == 5 && bn->lo == 77 && bn->vp == 0xBEEF && bn->next == 0,
           "ios.copyfmt.nonzero-words-only");
-    Fnarray *bf = (Fnarray *)(uintptr_t)b[7];
+    Fnarray *bf = (Fnarray *)(uintptr_t)b.calls;
     check(bf && bf != cb && bf->index == 11 && bf->pfn == P(ios_callback) && bf->next == 0, "ios.copyfmt.callbacks");
     check(event_count == 2 && events[0] == 22 && events[1] == 211, "ios.copyfmt.erase-then-copyfmt-events");
-    check(rdstate(b) == 4, "ios.copyfmt.state-kept");
+    check(rdstate(&b) == 4, "ios.copyfmt.state-kept");
     event_count = 0;
-    check(copyfmt(b, P(b)) == P(b) && event_count == 0, "ios.copyfmt.self");
+    check(copyfmt(&b, P(&b)) == P(&b) && event_count == 0, "ios.copyfmt.self");
     // The exception mask comes last and may throw.
-    ((int *)b)[5] = 0;
-    ((int *)a)[5] = 4;
-    void *pair[2] = {b, a};
+    b.except = 0;
+    a.except = 4;
+    void *pair[2] = {&b, &a};
     check(throws(job_copyfmt, pair) && strcmp(seen_type, ".?AVfailure@ios_base@std@@") == 0,
           "ios.copyfmt.exceptions-throw");
-    check(((int *)b)[5] == 4, "ios.copyfmt.exception-mask");
-    ((int *)a)[5] = 0;
-    ((int *)b)[5] = 0;
-    b[6] = b[7] = 0;
-    ios_dtor(b);
-    a[7] = 0;
-    ios_dtor(a);
+    check(b.except == 4, "ios.copyfmt.exception-mask");
+    a.except = 0;
+    b.except = 0;
+    b.arr = b.calls = 0;
+    ios_dtor(&b);
+    a.calls = 0;
+    ios_dtor(&a);
 
     // ios_base::Init: constructions and destructions nest.
     char i1[8], i2[8];
@@ -546,7 +557,7 @@ static void ios(void) {
 
 static Fn0 classic;
 static u64 widen_seen;
-static u64 my_widen(void *self, u64 c) {
+static word MEMBER my_widen(void *self, word c) {
     (void)self;
     widen_seen = c & 0xFF;
     return (c + 1) & 0xFF;
@@ -558,40 +569,40 @@ static void loc(void) {
     Fn2 facet_ctor = need("??0facet@locale@std@@IEAA@_K@Z");
     Fn2 widen = need("?widen@?$ctype@D@std@@QEBADD@Z");
     Fn2 ctype_getcat = need("?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z");
-    u64 *ctype_vt = need("??_7?$ctype@D@std@@6B@");
+    word *ctype_vt = need("??_7?$ctype@D@std@@6B@");
     Fn2 getcat_w = need("?_Getcat@" CVTW "SA_KPEAPEBVfacet@locale@2@PEBV42@@Z");
     Fn8 out_w = need("?out@" CVTW "QEBAHAEAU_Mbstatet@@PEB_W1AEAPEB_WPEAD3AEAPEAD@Z");
     if (!new_locimp || !addfac || !facet_ctor || !widen || !ctype_getcat || !ctype_vt || !getcat_w || !out_w ||
         !classic)
         return;
-    void *classic_imp = *(void **)((char *)(uintptr_t)classic() + 8);
+    void *classic_imp = *(void **)((char *)(uintptr_t)classic() + AT(8, 4));
 
     // _Addfac: the vector grows to hold the id; the facet gains a reference.
-    u64 *imp = (u64 *)(uintptr_t)new_locimp(classic_imp);
-    u64 *fac = c_malloc(16);
+    word *imp = (word *)(uintptr_t)new_locimp(classic_imp);
+    word *fac = c_malloc(16);
     facet_ctor(fac, 0);
     addfac(imp, P(fac), 50);
-    u64 *vec = (u64 *)(uintptr_t)imp[2];
+    word *vec = (word *)(uintptr_t)imp[2];
     check(imp[3] >= 51 && vec[50] == P(fac) && (unsigned)fac[1] == 1, "loc.addfac");
 
     // ctype<char>::widen calls do_widen through the vftable.
-    u64 *ct = NULL;
+    word *ct = NULL;
     check(ctype_getcat(&ct, P(classic())) == 2 && ct, "loc.ctype-getcat");
     if (ct) {
         check((char)widen(ct, 'q') == 'q', "loc.widen.classic");
-        u64 vt[11];
+        word vt[11];
         memcpy(vt, ctype_vt, sizeof vt);
-        vt[8] = P(my_widen);
-        u64 saved = ct[0];
-        ct[0] = P(vt);
+        vt[8] = (word)my_widen;
+        word saved = ct[0];
+        ct[0] = (word)vt;
         check((char)widen(ct, 'a') == 'b' && widen_seen == 'a', "loc.widen.through-do-widen");
         ct[0] = saved;
     }
 
     // codecvt<wchar_t>::_Getcat for the classic locale, then out.
-    u64 *cv = NULL;
+    word *cv = NULL;
     check(getcat_w(&cv, P(classic())) == 2 && cv && (unsigned)cv[1] == 0, "loc.codecvt-w.getcat-new");
-    u64 *keep = cv;
+    word *keep = cv;
     getcat_w(&cv, P(classic()));
     check(cv == keep, "loc.codecvt-w.getcat-keeps");
     if (cv) {
@@ -626,7 +637,12 @@ static void threads(void) {
     void (*cnd_destroy)(void *) = need("_Cnd_destroy");
     int (*cnd_signal)(void *) = need("_Cnd_signal");
     int (*thrd_start)(void *, void *, void *) = need("_Thrd_start");
-    int (*thrd_join)(void *, int *) = need("_Thrd_join");
+    // _Thrd_t is by value: a reference to a copy on x64, 8 bytes on x86.
+    typedef struct {
+        HANDLE h;
+        unsigned id;
+    } Thrd;
+    int (*thrd_join)(Thrd, int *) = need("_Thrd_join");
     unsigned (*hw)(void) = need("_Thrd_hardware_concurrency");
     if (!mtx_init || !mtx_destroy || !mtx_lock || !mtx_unlock || !cnd_init || !cnd_destroy || !cnd_signal ||
         !thrd_start || !thrd_join || !hw)
@@ -635,8 +651,8 @@ static void threads(void) {
     void *m = (void *)1;
     check(mtx_init(&m, 0x100) == 0 && m != NULL, "th.mtx-init");
     if (m) {
-        check(((int *)m)[0] == 0x100 && ((int *)m)[18] == -1 && ((int *)m)[19] == 0, "th.mtx-init.type-and-free");
-        check(mtx_lock(m) == 0 && mtx_lock(m) == 0 && ((int *)m)[19] == 2, "th.mtx-init.recursive-lock");
+        check(((int *)m)[0] == 0x100 && ((int *)m)[AT(18, 10)] == -1 && ((int *)m)[AT(19, 11)] == 0, "th.mtx-init.type-and-free");
+        check(mtx_lock(m) == 0 && mtx_lock(m) == 0 && ((int *)m)[AT(19, 11)] == 2, "th.mtx-init.recursive-lock");
         mtx_unlock(m);
         mtx_unlock(m);
         mtx_destroy(m);
@@ -645,7 +661,7 @@ static void threads(void) {
     check(1, "th.mtx-destroy-null");
 
     void *c = (void *)1;
-    check(cnd_init(&c) == 0 && c != NULL && ((u64 *)c)[1] == 0, "th.cnd-init");
+    check(cnd_init(&c) == 0 && c != NULL && ((word *)c)[1] == 0, "th.cnd-init");
     if (c) {
         check(cnd_signal(c) == 0, "th.cnd-init.signal");
         cnd_destroy(c);
@@ -653,14 +669,11 @@ static void threads(void) {
     cnd_destroy(NULL);
     check(1, "th.cnd-destroy-null");
 
-    struct {
-        HANDLE h;
-        unsigned id, pad;
-    } t = {0, 0, 0};
+    Thrd t = {0, 0};
     check(thrd_start(&t, (void *)thread_fn, (void *)(intptr_t)5) == 0 && t.h != NULL, "th.thrd-start");
     int res = 0;
     unsigned id = t.id;
-    check(t.h && thrd_join(&t, &res) == 0 && res == 33 && thread_ran == 5, "th.thrd-start.runs-and-joins");
+    check(t.h && thrd_join(t, &res) == 0 && res == 33 && thread_ran == 5, "th.thrd-start.runs-and-joins");
     check(id != 0 && id == thread_seen, "th.thrd-start.id");
 
     unsigned n = hw();
@@ -715,6 +728,7 @@ int main(int argc, char **argv) {
     loc();
     threads();
     thrown_errors();
+    failures += msvcp_bad_pops;
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

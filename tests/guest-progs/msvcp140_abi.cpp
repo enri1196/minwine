@@ -36,15 +36,17 @@
 // - `_Lockit` nesting, `_Mtx_lock`/`_Mtx_unlock` on plain and recursive
 //   mutexes, `_Thrd_id`, `_Thrd_join`, `_Syserror_map`, `_Winerror_map`,
 //   `_Fiopen`'s modes (with ucrtbase's FILE).
+//
+// m11_wow64_msvcp140_abi.cpp builds it for x86 (D1176).
 
 #include "msvc_abi.h"
 
 extern "C" {
-__declspec(dllimport) int DeleteFileA(const char *);
+__declspec(dllimport) int __stdcall DeleteFileA(const char *);
 __declspec(dllimport) void *__std_exception_destroy(void *);
 struct _iobuf;
-__declspec(dllimport) unsigned long long fwrite(const void *, unsigned long long, unsigned long long, _iobuf *);
-__declspec(dllimport) unsigned long long fread(void *, unsigned long long, unsigned long long, _iobuf *);
+__declspec(dllimport) __SIZE_TYPE__ fwrite(const void *, __SIZE_TYPE__, __SIZE_TYPE__, _iobuf *);
+__declspec(dllimport) __SIZE_TYPE__ fread(void *, __SIZE_TYPE__, __SIZE_TYPE__, _iobuf *);
 __declspec(dllimport) int fclose(_iobuf *);
 }
 
@@ -75,7 +77,7 @@ struct string {
         char buf[16];
         char *ptr;
     };
-    unsigned long long size, res;
+    __SIZE_TYPE__ size, res;
     const char *c_str() const { return res > 15 ? ptr : buf; }
 };
 
@@ -87,7 +89,7 @@ public:
     virtual error_condition default_error_condition(int) const;
     virtual bool equivalent(int, const error_condition &) const;
     virtual bool equivalent(const error_code &, int) const;
-    unsigned long long _Addr;
+    __SIZE_TYPE__ _Addr;
 };
 
 class exception {
@@ -123,7 +125,7 @@ public:
     class _Locimp : public facet {
     public:
         facet **_Facetvec;
-        unsigned long long _Facetcount;
+        __SIZE_TYPE__ _Facetcount;
         int _Catmask;
         bool _Xparent;
         const char *_Name;
@@ -131,7 +133,7 @@ public:
     };
     class id {
     public:
-        unsigned long long _Id;
+        __SIZE_TYPE__ _Id;
 
     private:
         __declspec(dllimport) static int _Id_cnt;
@@ -163,7 +165,7 @@ public:
     __declspec(dllimport) int in(S &, const B *, const B *, const B *&, E *, E *, E *&) const;
     __declspec(dllimport) int out(S &, const E *, const E *, const E *&, B *, B *, B *&) const;
     __declspec(dllimport) int unshift(S &, B *, B *, B *&) const;
-    __declspec(dllimport) static unsigned long long _Getcat(const locale::facet ** = 0, const locale * = 0);
+    __declspec(dllimport) static __SIZE_TYPE__ _Getcat(const locale::facet ** = 0, const locale * = 0);
     __declspec(dllimport) static locale::id id;
 };
 extern template class codecvt<char, char, _Mbstatet>;
@@ -188,7 +190,7 @@ public:
     __declspec(dllimport) long long width() const;
     __declspec(dllimport) long long width(long long);
     virtual ~ios_base();
-    unsigned long long _Stdstr;
+    __SIZE_TYPE__ _Stdstr;
     int _Mystate, _Except, _Fmtfl;
     long long _Prec, _Wide;
     void *_Arr, *_Calls;
@@ -378,7 +380,7 @@ struct _Mtx_internal_imp_t {
             void *_Unused;
             void *_M_srw_lock;
         } _Critical_section;
-        char _Storage[64];
+        char _Storage[ABI(64, 36)];
     };
     long _Thread_id;
     int _Count;
@@ -397,19 +399,19 @@ extern "C" int _fltused = 0;
 // The deleting destructors of the program's classes name these; nothing
 // here is allocated with `new`.
 void operator delete(void *) noexcept {}
-void operator delete(void *, unsigned long long) noexcept {}
+void operator delete(void *, __SIZE_TYPE__) noexcept {}
 
-static_assert(sizeof(std::locale) == 0x10, "locale");
-static_assert(sizeof(std::locale::_Locimp) == 0x38, "_Locimp");
-static_assert(sizeof(std::ios_base) == 0x48, "ios_base");
-static_assert(sizeof(std::basic_ios<char>) == 0x60, "basic_ios");
-static_assert(sizeof(std::streambuf) == 0x68, "basic_streambuf");
-static_assert(sizeof(std::ostream) == 0x70, "basic_ostream");
-static_assert(sizeof(std::istream) == 0x78, "basic_istream");
-static_assert(sizeof(std::iostream) == 0x80, "basic_iostream");
+static_assert(sizeof(std::locale) == ABI(0x10, 8), "locale");
+static_assert(sizeof(std::locale::_Locimp) == ABI(0x38, 0x20), "_Locimp");
+static_assert(sizeof(std::ios_base) == ABI(0x48, 0x38), "ios_base");
+static_assert(sizeof(std::basic_ios<char>) == ABI(0x60, 0x48), "basic_ios");
+static_assert(sizeof(std::streambuf) == ABI(0x68, 0x38), "basic_streambuf");
+static_assert(sizeof(std::ostream) == ABI(0x70, 0x50), "basic_ostream");
+static_assert(sizeof(std::istream) == ABI(0x78, 0x60), "basic_istream");
+static_assert(sizeof(std::iostream) == ABI(0x80, 0x68), "basic_iostream");
 static_assert(sizeof(std::fpos<_Mbstatet>) == 0x18, "fpos");
-static_assert(sizeof(std::system_error) == 0x28, "system_error");
-static_assert(sizeof(_Mtx_internal_imp_t) == 0x50, "_Mtx_internal_imp_t");
+static_assert(sizeof(std::system_error) == ABI(0x28, 0x14), "system_error");
+static_assert(sizeof(_Mtx_internal_imp_t) == ABI(0x50, 0x30), "_Mtx_internal_imp_t");
 
 static bool same(const char *a, const char *b) {
     if (!a || !b)
@@ -641,7 +643,7 @@ static void locales() {
     const std::locale &c = std::locale::classic();
     std::locale::_Locimp *imp = c._Ptr;
     check("classic: a _Locimp, the global one", imp != 0 && imp == std::Probe::global());
-    unsigned long long id = std::codecvt<char, char, _Mbstatet>::id._Id;
+    __SIZE_TYPE__ id = std::codecvt<char, char, _Mbstatet>::id._Id;
     check("codecvt id assigned from _Id_cnt", id != 0 && (long long)id <= std::Probe::id_cnt());
     auto *cvt = id < imp->_Facetcount ? (const std::codecvt<char, char, _Mbstatet> *)imp->_Facetvec[id] : nullptr;
     check("classic holds the codecvt facet", cvt != 0 && cvt->always_noconv());
@@ -730,7 +732,7 @@ static void exceptions() {
     ib._Except = 0;
 }
 
-static DWORD worker(void *) {
+static DWORD __stdcall worker(void *) {
     return 7;
 }
 

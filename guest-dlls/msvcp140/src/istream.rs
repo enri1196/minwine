@@ -9,7 +9,7 @@ use guest_common::field;
 use guest_common::ptr::{GuestPtr, write_u64};
 
 use crate::ios::{self, BADBIT, EOFBIT, FAILBIT};
-use crate::layout::{IosBase, Iostream, Istream, IstreamPart, OstreamPart, vbase, vtordisp};
+use crate::layout::{IosBase, Iostream, Istream, IstreamPart, OstreamPart, Slot, vbase, vtordisp};
 use crate::streambuf::{self, EOF};
 use crate::{imports, ostream, ptr};
 
@@ -31,16 +31,21 @@ const SEEK_CUR: i32 = 1;
 
 fn install(this: u64, vt: u64, static_vbase: u64) {
     let vb = vbase(this);
-    field!(ios::base(vb), IosBase.vfptr).write(vt);
+    field!(ios::base(vb), IosBase.vfptr).put(vt);
     vtordisp(vb).write(vb.wrapping_sub(this).wrapping_sub(static_vbase) as i32);
 }
 
 /// `basic_istream(sb, isstd)` with the hidden "most derived" flag.
-#[unsafe(export_name = "??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(
+        export_name = "??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z"
+    )
+)]
 pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
         let is = GuestPtr::<Istream>::new(this);
-        field!(field!(is, Istream.part), IstreamPart.vbptr).write(ptr::vb_istream());
+        field!(field!(is, Istream.part), IstreamPart.vbptr).put(ptr::vb_istream());
         ios::ctor(field!(is, Istream.ios).addr());
     }
     chcount(this).write(0);
@@ -51,7 +56,7 @@ pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64
 
 /// `basic_istream::~basic_istream()`: `this` is the virtual base as the
 /// class's own layout places it.
-#[unsafe(export_name = "??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ"))]
 pub extern "C" fn dtor(p: u64) {
     install(p - ISTREAM_VBASE, ptr::vt_istream(), ISTREAM_VBASE);
 }
@@ -69,12 +74,17 @@ pub extern "C" fn is_del(p: u64, flags: u32) -> u64 {
 
 /// `basic_iostream(sb)` with the hidden "most derived" flag:
 /// `basic_istream(sb, false)` and `basic_ostream(_Noinit, false)`.
-#[unsafe(export_name = "??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(
+        export_name = "??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z"
+    )
+)]
 pub extern "C" fn iostream_ctor(this: u64, sb: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
         let ios2 = GuestPtr::<Iostream>::new(this);
-        field!(field!(ios2, Iostream.is), IstreamPart.vbptr).write(ptr::vb_iostream_is());
-        field!(field!(ios2, Iostream.os), OstreamPart.vbptr).write(ptr::vb_iostream_os());
+        field!(field!(ios2, Iostream.is), IstreamPart.vbptr).put(ptr::vb_iostream_is());
+        field!(field!(ios2, Iostream.os), OstreamPart.vbptr).put(ptr::vb_iostream_os());
         ios::ctor(field!(ios2, Iostream.ios).addr());
     }
     ctor(this, sb, 0, 0);
@@ -84,7 +94,7 @@ pub extern "C" fn iostream_ctor(this: u64, sb: u64, most_derived: u32) -> u64 {
 }
 
 /// `basic_iostream::~basic_iostream()`: then the two bases' destructors.
-#[unsafe(export_name = "??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ"))]
 pub extern "C" fn iostream_dtor(p: u64) {
     let this = p - IOSTREAM_VBASE;
     install(this, ptr::vt_iostream(), IOSTREAM_VBASE);
@@ -150,7 +160,10 @@ fn ipfx(is: u64, noskip: bool) -> bool {
 
 /// `basic_istream& operator>>(double&)`: `num_get::get` of the classic
 /// locale; zero and `failbit` for a field that does not convert.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z")
+)]
 pub extern "C" fn extract_double(this: u64, val: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -176,7 +189,10 @@ pub extern "C" fn extract_double(this: u64, val: u64) -> u64 {
 }
 
 /// `basic_istream& read(char*, streamsize)`.
-#[unsafe(export_name = "?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z")
+)]
 pub extern "C" fn read(this: u64, s: u64, n: i64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -194,7 +210,10 @@ pub extern "C" fn read(this: u64, s: u64, n: i64) -> u64 {
 }
 
 /// `basic_istream& seekg(off_type, ios_base::seekdir)`.
-#[unsafe(export_name = "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z")
+)]
 pub extern "C" fn seekg(this: u64, off: i64, way: i32) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -210,7 +229,10 @@ pub extern "C" fn seekg(this: u64, off: i64, way: i32) -> u64 {
 
 /// `basic_istream& seekg(pos_type)` (D881): the 24-byte position by
 /// reference; as the other `seekg`, eofbit cleared first.
-#[unsafe(export_name = "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")
+)]
 pub extern "C" fn seekg_pos(this: u64, pos: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -226,21 +248,27 @@ pub extern "C" fn seekg_pos(this: u64, pos: u64) -> u64 {
 
 /// `bool _Ipfx(bool noskip)` (D881): the sentry's test, as our own
 /// extractors use it; the program's inlined sentry has locked the buffer.
-#[unsafe(export_name = "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z")
+)]
 pub extern "C" fn ipfx_export(this: u64, noskip: u64) -> u8 {
     u8::from(ipfx(this, noskip as u8 != 0))
 }
 
 /// `streamsize gcount() const`: the characters the last unformatted input
 /// function extracted.
-#[unsafe(export_name = "?gcount@?$basic_istream@DU?$char_traits@D@std@@@std@@QEBA_JXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?gcount@?$basic_istream@DU?$char_traits@D@std@@@std@@QEBA_JXZ")
+)]
 pub extern "C" fn gcount(this: u64) -> i64 {
     chcount(this).read()
 }
 
 /// `int_type get()` ([istream.unformatted]): one character, counted; at
 /// the end `eof` with eofbit and failbit.
-#[unsafe(export_name = "?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ"))]
 pub extern "C" fn get(this: u64) -> i32 {
     let ios = vbase(this);
     let mut state = 0;
@@ -264,7 +292,10 @@ pub extern "C" fn get(this: u64) -> i32 {
 }
 
 /// `basic_istream& get(char& c)`: `get()`, stored in `c` unless it is `eof`.
-#[unsafe(export_name = "?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEAD@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEAD@Z")
+)]
 pub extern "C" fn get_char(this: u64, out: u64) -> u64 {
     let c = get(this);
     if c != EOF {
@@ -275,7 +306,10 @@ pub extern "C" fn get_char(this: u64, out: u64) -> u64 {
 
 /// `int_type peek()`: the next character, left in place; `eof` with eofbit
 /// at the end, `eof` alone when the sentry fails.
-#[unsafe(export_name = "?peek@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?peek@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ")
+)]
 pub extern "C" fn peek(this: u64) -> i32 {
     let ios = vbase(this);
     let mut state = 0;
@@ -296,7 +330,10 @@ pub extern "C" fn peek(this: u64) -> i32 {
 
 /// `basic_istream& putback(char)`: eofbit cleared first, then
 /// `sputbackc`; badbit if it fails.
-#[unsafe(export_name = "?putback@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?putback@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z")
+)]
 pub extern "C" fn putback(this: u64, c: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -313,7 +350,10 @@ pub extern "C" fn putback(this: u64, c: u64) -> u64 {
 /// `streamsize readsome(char*, streamsize n)`: failbit when the sentry
 /// fails; eofbit when `in_avail()` is -1; otherwise `read` of at most `n`
 /// of the characters available. The count extracted back.
-#[unsafe(export_name = "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z")
+)]
 pub extern "C" fn readsome(this: u64, s: u64, n: i64) -> i64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -333,7 +373,10 @@ pub extern "C" fn readsome(this: u64, s: u64, n: i64) -> i64 {
 }
 
 /// `pos_type tellg()`, through the hidden pointer.
-#[unsafe(export_name = "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")
+)]
 pub extern "C" fn tellg(this: u64, ret: u64) -> u64 {
     let ios = vbase(this);
     sentry(this, true);
@@ -386,7 +429,10 @@ fn extract_int(this: u64, signed: bool, bits: u32, store: impl FnOnce(IntParsed)
 
 /// `operator>>(short &)`: a `long`, then `failbit` and `SHRT_MIN` or
 /// `SHRT_MAX` outside `short`'s range.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAF@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAF@Z")
+)]
 pub extern "C" fn extract_short(this: u64, val: u64) -> u64 {
     extract_int(this, true, 32, |p| {
         let v = i64::from(p.value as u32 as i32);
@@ -398,7 +444,10 @@ pub extern "C" fn extract_short(this: u64, val: u64) -> u64 {
 
 /// `operator>>(unsigned short &)`: `num_get`'s `unsigned short`, as
 /// `strtoul`, then `failbit` and `USHRT_MAX` above its range (inferred).
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAG@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAG@Z")
+)]
 pub extern "C" fn extract_ushort(this: u64, val: u64) -> u64 {
     extract_int(this, false, 32, |p| {
         let big = p.value > u64::from(u16::MAX);
@@ -408,7 +457,10 @@ pub extern "C" fn extract_ushort(this: u64, val: u64) -> u64 {
 }
 
 /// `operator>>(int &)`: a `long`, 32 bits on Windows.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z")
+)]
 pub extern "C" fn extract_int32(this: u64, val: u64) -> u64 {
     extract_int(this, true, 32, |p| {
         GuestPtr::<u32>::new(val).write(p.value as u32);
@@ -417,7 +469,10 @@ pub extern "C" fn extract_int32(this: u64, val: u64) -> u64 {
 }
 
 /// `operator>>(unsigned int &)`.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z")
+)]
 pub extern "C" fn extract_uint(this: u64, val: u64) -> u64 {
     extract_int(this, false, 32, |p| {
         GuestPtr::<u32>::new(val).write(p.value as u32);
@@ -426,7 +481,10 @@ pub extern "C" fn extract_uint(this: u64, val: u64) -> u64 {
 }
 
 /// `operator>>(unsigned long long &)`.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_K@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_K@Z")
+)]
 pub extern "C" fn extract_u64(this: u64, val: u64) -> u64 {
     extract_int(this, false, 64, |p| {
         write_u64(val, p.value);
@@ -436,7 +494,10 @@ pub extern "C" fn extract_u64(this: u64, val: u64) -> u64 {
 
 /// `operator>>(float &)`: the `double` field's value narrowed, as `strtof`
 /// gives it; `failbit` also when a finite value overflows `float`.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z")
+)]
 pub extern "C" fn extract_float(this: u64, val: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -466,7 +527,10 @@ pub extern "C" fn extract_float(this: u64, val: u64) -> u64 {
 /// classic `numpunct`'s `true` or `false`, matched a character at a time;
 /// otherwise a `long`, 0 `false`, 1 `true`, any other value `true` with
 /// `failbit`. No match stores `false` with `failbit`.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z")
+)]
 pub extern "C" fn extract_bool(this: u64, val: u64) -> u64 {
     let ios = vbase(this);
     if ios::flags_of(ios) & iostream::flags::BOOLALPHA == 0 {
@@ -516,15 +580,21 @@ pub extern "C" fn extract_bool(this: u64, val: u64) -> u64 {
 }
 
 /// `operator>>(basic_istream &(*)(basic_istream &))`: `f(*this)`.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z")
+)]
 pub extern "C" fn extract_istream_manip(this: u64, f: u64) -> u64 {
-    guest_common::ptr::call1(f, this)
+    ostream::manipulate(f, this)
 }
 
 /// `operator>>(ios_base &(*)(ios_base &))`: `f(*this)`, then `*this`.
-#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")
+)]
 pub extern "C" fn extract_ios_base_manip(this: u64, f: u64) -> u64 {
-    guest_common::ptr::call1(f, vbase(this));
+    ostream::manipulate(f, vbase(this));
     this
 }
 
@@ -533,7 +603,10 @@ pub extern "C" fn extract_ios_base_manip(this: u64, f: u64) -> u64 {
 /// the input (`eofbit`), the delimiter (extracted, not stored) or `n - 1`
 /// stored with more to come (`failbit`); a NUL follows when `n > 0`. No
 /// character extracted sets `failbit`.
-#[unsafe(export_name = "?getline@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?getline@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z")
+)]
 pub extern "C" fn getline(this: u64, s: u64, n: i64) -> u64 {
     const DELIM: i32 = b'\n' as i32;
     let ios = vbase(this);
@@ -578,7 +651,7 @@ pub extern "C" fn getline(this: u64, s: u64, n: i64) -> u64 {
 
 /// The virtual-base destructor (`??_D`) of `basic_istream<char>`: `this`
 /// is the object; its own destructor, then `basic_ios`'s.
-#[unsafe(export_name = "??_D?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAXXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??_D?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAXXZ"))]
 pub extern "C" fn vbase_dtor(this: u64) {
     dtor(this + ISTREAM_VBASE);
     ios::dtor(vbase(this));
@@ -586,7 +659,10 @@ pub extern "C" fn vbase_dtor(this: u64) {
 
 /// `void basic_iostream::swap(basic_iostream &right)` ([iostream.assign]):
 /// `basic_istream::swap`: `basic_ios::swap`, then `_Chcount`.
-#[unsafe(export_name = "?swap@?$basic_iostream@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?swap@?$basic_iostream@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z")
+)]
 pub extern "C" fn iostream_swap(this: u64, right: u64) {
     if this == right {
         return;

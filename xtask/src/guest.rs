@@ -213,8 +213,8 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
-/// D1150's, D1151's, D1165's and D1171's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 68] = [
+/// D1150's, D1151's, D1165's, D1171's and D1175's. The others follow as their modules are ported.
+pub const WOW64_DLLS: [&str; 70] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -268,6 +268,8 @@ pub const WOW64_DLLS: [&str; 68] = [
     "msvcrt",
     "ucrtbase",
     "vcruntime140",
+    "msvcp140",
+    "msvcp140_2",
     "avrt",
     "tbs",
     "ntdsapi",
@@ -747,7 +749,8 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// libraries (D1126); no header, or `// arch: x64`, is the default x86-64.
 /// Its import libraries, of the `.def` files and of 32-bit test DLLs, are
 /// in `x86/` below the output directory; a `.def` name is a cdecl function
-/// or data there, as the CRT's are (D1150).
+/// or data there, as the CRT's are (D1150), and a C++ name is the x86 one of
+/// the same function (D1175).
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -775,7 +778,10 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         util::run(Command::new(&dlltool).args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&lib))?;
         println!("built {}", lib.display());
         let lib = lib32.join(lib.file_name().unwrap());
-        util::run(Command::new(&dlltool).args(["-m", "i386", "-d"]).arg(&def).arg("-l").arg(&lib))?;
+        let def32 = lib32.join(def.file_name().unwrap());
+        let text = x86_def(&util::read(&def)?).map_err(|e| format!("{}: {e}", def.display()))?;
+        std::fs::write(&def32, text).map_err(|e| format!("{}: {e}", def32.display()))?;
+        util::run(Command::new(&dlltool).args(["-m", "i386", "-d"]).arg(&def32).arg("-l").arg(&lib))?;
     }
     let mut srcs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
         .map_err(|e| e.to_string())?
@@ -847,6 +853,19 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         built.push(exe);
     }
     Ok(built)
+}
+
+/// A `.def` file of x64 names for x86: its C++ names translated (D1175).
+fn x86_def(def: &str) -> Result<String> {
+    let mut out = String::new();
+    for line in def.lines() {
+        match line.split_whitespace().next().filter(|n| n.starts_with('?')) {
+            Some(name) => out += &line.replacen(name, &crate::cxxnames::export(name)?.x86, 1),
+            None => out += line,
+        }
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 /// Whether a program's `// arch:` header asks for a 32-bit build (D1126).
@@ -1033,6 +1052,14 @@ mod tests {
         assert!(level_of("int x;").is_err());
         assert!(level_of("// level: bogus").is_err());
         assert_eq!(header_value("// cflags: -DFOO -O2\n", "cflags"), Some("-DFOO -O2"));
+    }
+
+    #[test]
+    fn a_def_file_takes_the_x86_cxx_names() {
+        let def = "; ?x\nLIBRARY a.dll\nEXPORTS\n_Mtx_lock\n?_Xbad_alloc@std@@YAXXZ\n?good@ios_base@std@@QEBA_NXZ\n";
+        let x86 = "; ?x\nLIBRARY a.dll\nEXPORTS\n_Mtx_lock\n?_Xbad_alloc@std@@YAXXZ\n?good@ios_base@std@@QBE_NXZ\n";
+        assert_eq!(x86_def(def).unwrap(), x86);
+        assert!(x86_def("?nonsense").is_err());
     }
 
     /// `cargo metadata` of members `ntdll` (`rtl` normal), `bcrypt` (`cng`

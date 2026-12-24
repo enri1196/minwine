@@ -735,18 +735,36 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
         if ALLOWED_FILES.contains(&fname) || (in_common && ALLOWED_COMMON.contains(&fname)) {
             continue;
         }
-        for (i, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            let stripped = code
-                .replace("#[unsafe(no_mangle)]", "")
-                .replace("#[cfg_attr(not(target_arch = \"x86\"), unsafe(no_mangle))]", "")
-                .replace("#[unsafe(export_name", "");
-            if stripped.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "unsafe") {
-                errs.push(format!("{}:{}: `unsafe` outside ptr.rs/imports.rs", p.display(), i + 1));
-            }
+        for i in unsafe_lines(&text) {
+            errs.push(format!("{}:{i}: `unsafe` outside ptr.rs/imports.rs", p.display()));
         }
     }
     errs
+}
+
+/// The lines of `text` (from 1) with an `unsafe` that is not one of the
+/// attributes allowed anywhere: `no_mangle` and `export_name`, on their own
+/// or for one target (`#[cfg_attr(.., unsafe(export_name = ..))]`, D1175,
+/// which rustfmt may break after `unsafe(`).
+fn unsafe_lines(text: &str) -> Vec<usize> {
+    let code = |line: &str| line.split("//").next().unwrap_or("").to_string();
+    let mut lines = text.lines().map(code).peekable();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(line) = lines.next() {
+        i += 1;
+        if line.trim() == "unsafe(" && lines.peek().is_some_and(|next| next.trim().starts_with("export_name = ")) {
+            continue;
+        }
+        let stripped = line
+            .replace("#[unsafe(no_mangle)]", "")
+            .replace("#[cfg_attr(not(target_arch = \"x86\"), unsafe(no_mangle))]", "")
+            .replace("unsafe(export_name = ", "");
+        if stripped.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "unsafe") {
+            out.push(i);
+        }
+    }
+    out
 }
 
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
@@ -1053,7 +1071,10 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 ///   built against the SDK pops the same argument bytes the export does;
 /// - imports each function of another guest DLL with the argument bytes
 ///   that DLL's export pops (D1143): an `imports!` line with a `u64` where
-///   the export takes a pointer would shift the arguments and the stack.
+///   the export takes a pointer would shift the arguments and the stack;
+/// - for a DLL of C++ names, exports all of its `exports.x86.tsv`, which is
+///   what its `exports.def` gives now, each function popping the bytes the
+///   name states ([`cxx_pop_errors`], D1175).
 ///
 /// It prints how many `.def` names each DLL still lacks.
 ///
@@ -1096,7 +1117,14 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
                 ));
             }
         }
-        let mut declared: BTreeSet<&str> = def.exports.iter().filter(|e| !e.noname).map(|e| e.name.as_str()).collect();
+        // C++ names have an x86 form (D1175).
+        let cxx = if crate::cxxnames::DLLS.contains(&lib) { crate::cxxnames::table(root, lib)? } else { Vec::new() };
+        let mut declared: BTreeSet<&str> = def
+            .exports
+            .iter()
+            .filter(|e| !e.noname)
+            .map(|e| cxx.iter().find(|c| c.x64 == e.name).map_or(e.name.as_str(), |c| c.x86.as_str()))
+            .collect();
         let built: BTreeSet<&str> = pe.exports.iter().filter_map(|e| e.name).collect();
         // Names only the 32-bit DLL has (D1136); it has them all.
         let own32 =
@@ -1147,7 +1175,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         }
         errs.extend(ordinal_errors(&dll, def, &pe).into_iter().map(|e| format!("syswow64: {e}")));
         println!("syswow64: {dll} exports {} of the {} names of its exports.def", built.len(), declared.len());
-        // Five have no import library of their own in llvm-mingw: kernelbase's
+        // Some have no import library of their own in llvm-mingw: kernelbase's
         // exports are kernel32's names with kernel32's decorations, and
         // combase's are ole32's and the Windows Runtime's. RichEdit's one
         // function is given here, and vulkan-1's come from the pinned registry
@@ -1156,6 +1184,8 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
             "riched20" | "msftedit" | "vulkan-1" => &[],
+            // C++ names and __cdecl functions: nothing decorated.
+            "msvcp140" | "msvcp140_2" => &[],
             _ => &[lib],
         };
         let mut sdk = std::collections::BTreeMap::new();
@@ -1172,6 +1202,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             errs.push(format!("syswow64: {dll} has no COFF symbol table to check its stdcall decorations"));
             continue;
         }
+        errs.extend(cxx_pop_errors(&dll, &cxx, &pe, &bytes, &ours.starts));
         for imp in &pe.imports {
             // The thunk (`jmp [__imp__Name@N]`) has the import's decoration.
             if let Some(Some(n)) = ours.by_name.get(imp.name.as_ref()) {
@@ -1266,6 +1297,51 @@ impl StackBytes {
     }
 }
 
+/// The C++ exports of a 32-bit DLL that it lacks, or whose code does not
+/// return as the name says (D1175): a member pops its arguments, and a free
+/// or static function leaves them to its caller. `starts` are the addresses
+/// of the DLL's symbols, which end each function's code.
+fn cxx_pop_errors(
+    dll: &str,
+    cxx: &[crate::cxxnames::Export],
+    pe: &goblin::pe::PE,
+    bytes: &[u8],
+    starts: &BTreeSet<u32>,
+) -> Vec<String> {
+    use crate::cxxnames::Kind;
+    let mut errs = Vec::new();
+    let body = |rva: u32| {
+        let code = code_at(pe, bytes, rva);
+        let end = starts.range(rva + 1..).next().map_or(code.len(), |&next| (next - rva) as usize);
+        &code[..end.min(code.len())]
+    };
+    for c in cxx {
+        let Some(x) = pe.exports.iter().find(|x| x.name == Some(c.x86.as_str())) else {
+            errs.push(format!("syswow64: {dll} does not export {}, the x86 name of {} (D1175)", c.x86, c.x64));
+            continue;
+        };
+        let ok = match c.kind {
+            Kind::Data => true,
+            Kind::Thiscall => returns_popping(body(x.rva as u32), c.bytes()),
+            Kind::Cdecl => c.bytes() == 0 || !returns_popping(body(x.rva as u32), c.bytes()),
+        };
+        if !ok {
+            let what = if c.kind == Kind::Cdecl { "pops" } else { "does not pop" };
+            errs.push(format!("syswow64: {dll}'s {} {what} its {} argument bytes (D1175)", c.x86, c.bytes()));
+        }
+    }
+    errs
+}
+
+/// Whether an i686 function's code has the return that pops `n` bytes:
+/// `ret n`, or `ret` for none.
+fn returns_popping(code: &[u8], n: u32) -> bool {
+    match n {
+        0 => code.contains(&0xC3),
+        n => code.windows(3).any(|w| w[0] == 0xC2 && u32::from(u16::from_le_bytes([w[1], w[2]])) == n),
+    }
+}
+
 /// The bytes of `pe` (from `bytes`) from `rva` to the end of its section.
 fn code_at<'a>(pe: &goblin::pe::PE, bytes: &'a [u8], rva: u32) -> &'a [u8] {
     pe.sections
@@ -1313,6 +1389,8 @@ struct Decorations {
     by_rva: std::collections::BTreeMap<u32, Option<u32>>,
     /// The address of each external `_Name@N`.
     functions: std::collections::BTreeMap<String, u32>,
+    /// The address of every symbol, whatever its name.
+    starts: BTreeSet<u32>,
 }
 
 /// The [`Decorations`] of an i686 image; empty without a symbol table.
@@ -1339,9 +1417,10 @@ fn coff_decorations(bytes: &[u8]) -> std::result::Result<Decorations, String> {
                 Err(_) => continue,
             },
         };
-        let Some(rest) = name.strip_prefix('_') else { continue };
         let Some(section) = pe.sections.get(sym.section_number as usize - 1) else { continue };
         let rva = section.virtual_address.wrapping_add(sym.value);
+        out.starts.insert(rva);
+        let Some(rest) = name.strip_prefix('_') else { continue };
         match rest.split_once('@') {
             Some((n, d)) => {
                 if let Ok(d) = d.parse() {
@@ -1477,6 +1556,29 @@ mod tests {
         let bases: BTreeSet<u64> = GUEST_DLLS.iter().map(|d| x86_image_base(d.1)).collect();
         assert_eq!(bases.len(), GUEST_DLLS.len(), "two DLLs share a 32-bit base");
         assert!(bases.iter().all(|b| b % 0x40_0000 == 0 && *b + 0x40_0000 <= 0x7fc0_0000));
+    }
+
+    #[test]
+    fn only_the_export_attributes_are_unsafe_anywhere() {
+        let allowed = "#[unsafe(no_mangle)]\n\
+            #[unsafe(export_name = \"?f@@YAXXZ\")]\n\
+            #[cfg_attr(not(target_arch = \"x86\"), unsafe(export_name = \"?f@@YAXXZ\"))]\n\
+            #[cfg_attr(\n    not(target_arch = \"x86\"),\n    unsafe(\n        export_name = \"?f@@YAXXZ\"\n    )\n)]\n\
+            // unsafe in a comment\n";
+        assert_eq!(unsafe_lines(allowed), [0; 0]);
+        assert_eq!(
+            unsafe_lines("a();\nunsafe { b() }\nunsafe(\n    link_section = \"x\"\n)\nunsafe fn c() {}\n"),
+            [2, 3, 6]
+        );
+    }
+
+    #[test]
+    fn a_member_returns_popping_its_arguments() {
+        // `mov eax, [esp + 4]; ret 12`, and the same with `ret`.
+        let member = [0x8B, 0x44, 0x24, 0x04, 0xC2, 0x0C, 0x00];
+        let free = [0x8B, 0x44, 0x24, 0x04, 0xC3];
+        assert!(returns_popping(&member, 12) && !returns_popping(&member, 8) && !returns_popping(&member, 0));
+        assert!(returns_popping(&free, 0) && !returns_popping(&free, 12));
     }
 
     #[test]

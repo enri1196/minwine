@@ -9,6 +9,7 @@
 //! header's `_Yarn::operator=` does. The layouts are `docs/abi.md`'s; the
 //! decisions are `crt::xlocinfo`'s.
 
+use core::mem::offset_of;
 use core::sync::atomic::AtomicU64;
 
 use crt::abi::MbState;
@@ -16,8 +17,9 @@ use crt::secure::Pending;
 use crt::xlocinfo::{self, Cvt, Mbrtowc};
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
+use nt_types::{Ptr, wide};
 
-use crate::layout::{Collvec, Ctypevec, Cvtvec, Locinfo, WYarn, Yarn};
+use crate::layout::{Collvec, Ctypevec, Cvtvec, Locinfo, Slot, WYarn, Yarn};
 use crate::{except, imports, lock};
 
 /// `LC_CTYPE`'s index in `___lc_locale_name_func`'s array.
@@ -30,12 +32,12 @@ const EILSEQ: i32 = 42;
 /// locale (its Windows name is NULL), and, outside the "C" locale, the
 /// lead bytes of the code page (none for minwine's 1252 and UTF-8
 /// locales). The object itself is not read.
-#[unsafe(export_name = "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ"))]
 pub extern "C" fn get_cvt(_this: u64, ret: u64) -> u64 {
     let r = GuestPtr::<Cvtvec>::new(ret);
     let page = imports::___lc_codepage_func();
-    let names = GuestPtr::<u64>::new(imports::___lc_locale_name_func());
-    let isclocale = names.add(LC_CTYPE).read() == 0;
+    let names = GuestPtr::<Ptr>::new(wide(imports::___lc_locale_name_func()));
+    let isclocale = names.add(LC_CTYPE).get() == 0;
     let mut lead = [0u8; 32];
     if !isclocale {
         for c in 0..256u32 {
@@ -72,8 +74,8 @@ static W_MONTHS: [u16; xlocinfo::MONTHS.len() + 1] = widen(xlocinfo::MONTHS);
 /// comes back, as the header's fallback does.
 fn capture(y: GuestPtr<WYarn>, text: &'static [u16]) -> u64 {
     let slot = field!(y, WYarn.myptr);
-    let old = slot.read();
-    let copy = imports::malloc(2 * text.len() as u64);
+    let old = slot.get();
+    let copy = wide(imports::malloc(2 * text.len() as u64));
     if copy != 0 {
         let dst = GuestPtr::<u16>::new(copy);
         for (i, &u) in text.iter().enumerate() {
@@ -83,21 +85,21 @@ fn capture(y: GuestPtr<WYarn>, text: &'static [u16]) -> u64 {
     if old != 0 {
         imports::free(old);
     }
-    slot.write(copy);
+    slot.put(copy);
     if copy != 0 { copy } else { text.as_ptr() as u64 }
 }
 
 /// `const unsigned short *_Locinfo::_W_Getdays() const` (D796): the
 /// weekday names as `:Sun:Sunday:...`, kept in `_W_Days` for the object's
 /// lifetime.
-#[unsafe(export_name = "?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ"))]
 pub extern "C" fn w_getdays(this: u64) -> u64 {
     capture(field!(GuestPtr::<Locinfo>::new(this), Locinfo.w_days), &W_DAYS)
 }
 
 /// `const unsigned short *_Locinfo::_W_Getmonths() const` (D796): the
 /// month names as `:Jan:January:...`, kept in `_W_Months`.
-#[unsafe(export_name = "?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ"))]
 pub extern "C" fn w_getmonths(this: u64) -> u64 {
     capture(field!(GuestPtr::<Locinfo>::new(this), Locinfo.w_months), &W_MONTHS)
 }
@@ -113,7 +115,7 @@ static STATE: AtomicU64 = AtomicU64::new(0);
 /// `*pst`, -1 with `EILSEQ`. Bytes are read only up to `n`, and not past a
 /// NUL. A code page other than the "C" locale's, 1252 and UTF-8, which
 /// minwine's locales never give, fails fast with `STATUS_NOT_IMPLEMENTED`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mbrtowc(pwc: u64, s: u64, n: u64, pst: u64, ploc: u64) -> i32 {
     let c = GuestPtr::<Cvtvec>::new(ploc);
     let cvt = Cvt {
@@ -152,7 +154,7 @@ pub extern "C" fn _Mbrtowc(pwc: u64, s: u64, n: u64, pst: u64, ploc: u64) -> i32
         }
         Mbrtowc::Incomplete => -2,
         Mbrtowc::Invalid => {
-            GuestPtr::<i32>::new(imports::_errno()).write(EILSEQ);
+            GuestPtr::<i32>::new(wide(imports::_errno())).write(EILSEQ);
             -1
         }
         Mbrtowc::Unsupported => guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED),
@@ -178,28 +180,28 @@ fn yarn(y: u64) -> GuestPtr<Yarn> {
 /// `_Yarn<char>::_Tidy()`: free the string (ucrtbase's `free`, as the
 /// header's yarn does) and leave the yarn empty.
 fn yarn_tidy(y: GuestPtr<Yarn>) {
-    let p = field!(y, Yarn.myptr).read();
+    let p = field!(y, Yarn.myptr).get();
     if p != 0 {
         imports::free(p);
     }
-    field!(y, Yarn.myptr).write(0);
+    field!(y, Yarn.myptr).put(0);
 }
 
 /// `_Yarn<char>& _Yarn<char>::operator=(const char *right)`: a new value
 /// replaces the old one with a `malloc` copy (an empty yarn if there is
 /// no memory); the yarn's own string, or a null one, is kept as it is.
-#[unsafe(export_name = "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z"))]
 pub extern "C" fn yarn_assign(this: u64, right: u64) -> u64 {
     let y = yarn(this);
-    if field!(y, Yarn.myptr).read() != right {
+    if field!(y, Yarn.myptr).get() != right {
         yarn_tidy(y);
         if right != 0 {
             let n = guest_common::ptr::strlen(right) as u64 + 1;
-            let p = imports::malloc(n);
+            let p = wide(imports::malloc(n));
             if p != 0 {
                 guest_common::ptr::copy(p, right, n);
             }
-            field!(y, Yarn.myptr).write(p);
+            field!(y, Yarn.myptr).put(p);
         }
     }
     this
@@ -207,10 +209,10 @@ pub extern "C" fn yarn_assign(this: u64, right: u64) -> u64 {
 
 /// `const char *_Yarn<char>::c_str() const`: the string, or the yarn's own
 /// empty one.
-#[unsafe(export_name = "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?c_str@?$_Yarn@D@std@@QEBAPEBDXZ"))]
 pub extern "C" fn yarn_c_str(this: u64) -> u64 {
     let y = yarn(this);
-    let p = field!(y, Yarn.myptr).read();
+    let p = field!(y, Yarn.myptr).get();
     if p != 0 { p } else { field!(y, Yarn.nul).addr() }
 }
 
@@ -220,32 +222,36 @@ pub extern "C" fn yarn_c_str(this: u64) -> u64 {
 /// locale name kept in `_Oldlocname`, and `setlocale(LC_ALL, name)`'s
 /// answer in `_Newlocname` (`*` if it refuses). A null name throws
 /// `runtime_error("bad locale name")`, as the header does.
-#[unsafe(export_name = "??0_Locinfo@std@@QEAA@PEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0_Locinfo@std@@QEAA@PEBD@Z"))]
 pub extern "C" fn locinfo_ctor(this: u64, name: u64) -> u64 {
     let li = GuestPtr::<Locinfo>::new(this);
     lock::lockit_ctor(field!(li, Locinfo.lock).addr(), LOCK_LOCALE);
-    field!(li, Locinfo._pad0).write(0);
+    field!(li, Locinfo._pad0).write([0; _]);
     // The yarns' default constructors: no string, the NUL.
-    guest_common::ptr::fill(field!(li, Locinfo.days).addr(), size_of::<Locinfo>() as u64 - 8, 0);
+    guest_common::ptr::fill(
+        field!(li, Locinfo.days).addr(),
+        (size_of::<Locinfo>() - offset_of!(Locinfo, days)) as u64,
+        0,
+    );
     if name == 0 {
         lock::lockit_dtor(field!(li, Locinfo.lock).addr());
         except::runtime_error(BAD_LOCALE_NAME);
     }
-    let old = imports::setlocale(LC_ALL, 0);
+    let old = wide(imports::setlocale(LC_ALL, 0));
     yarn_assign(field!(li, Locinfo.oldlocname).addr(), if old != 0 { old } else { EMPTY.as_ptr() as u64 });
-    let new = imports::setlocale(LC_ALL, name);
+    let new = wide(imports::setlocale(LC_ALL, name));
     yarn_assign(field!(li, Locinfo.newlocname).addr(), if new != 0 { new } else { STAR.as_ptr() as u64 });
     this
 }
 
 /// `_Locinfo::~_Locinfo()`: the old locale back ("revert locale") unless
 /// its name is empty, the six yarns freed, then the lock released.
-#[unsafe(export_name = "??1_Locinfo@std@@QEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1_Locinfo@std@@QEAA@XZ"))]
 pub extern "C" fn locinfo_dtor(this: u64) {
     let li = GuestPtr::<Locinfo>::new(this);
-    let old = field!(field!(li, Locinfo.oldlocname), Yarn.myptr).read();
+    let old = field!(field!(li, Locinfo.oldlocname), Yarn.myptr).get();
     if old != 0 && guest_common::ptr::read_u8(old) != 0 {
-        imports::setlocale(LC_ALL, old);
+        wide(imports::setlocale(LC_ALL, old));
     }
     for y in [
         field!(li, Locinfo.newlocname),
@@ -257,31 +263,31 @@ pub extern "C" fn locinfo_dtor(this: u64) {
     }
     for y in [field!(li, Locinfo.w_months), field!(li, Locinfo.w_days)] {
         let slot = field!(y, WYarn.myptr);
-        if slot.read() != 0 {
-            imports::free(slot.read());
+        if slot.get() != 0 {
+            imports::free(slot.get());
         }
-        slot.write(0);
+        slot.put(0);
     }
     lock::lockit_dtor(field!(li, Locinfo.lock).addr());
 }
 
 /// `const char *_Locinfo::_Getfalse() const`: "false".
-#[unsafe(export_name = "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Getfalse@_Locinfo@std@@QEBAPEBDXZ"))]
 pub extern "C" fn get_false(_this: u64) -> u64 {
     FALSE.as_ptr() as u64
 }
 
 /// `const char *_Locinfo::_Gettrue() const`: "true".
-#[unsafe(export_name = "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Gettrue@_Locinfo@std@@QEBAPEBDXZ"))]
 pub extern "C" fn get_true(_this: u64) -> u64 {
     TRUE.as_ptr() as u64
 }
 
 /// `const lconv *_Locinfo::_Getlconv() const`: ucrtbase's `localeconv()`
 /// for the locale the object switched to.
-#[unsafe(export_name = "?_Getlconv@_Locinfo@std@@QEBAPEBUlconv@@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Getlconv@_Locinfo@std@@QEBAPEBUlconv@@XZ"))]
 pub extern "C" fn get_lconv(_this: u64) -> u64 {
-    imports::localeconv()
+    wide(imports::localeconv())
 }
 
 // ------------------------------------------------------------ D906
@@ -300,41 +306,41 @@ const LCMAP_SORTKEY: u32 = 0x400;
 /// are built: the current locale name into `_Oldlocname` (empty for
 /// none), and `setlocale(LC_ALL, name)`'s answer into `_Newlocname` (`*`
 /// if it refuses or `name` is null).
-#[unsafe(export_name = "?_Locinfo_ctor@_Locinfo@std@@SAXPEAV12@PEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Locinfo_ctor@_Locinfo@std@@SAXPEAV12@PEBD@Z"))]
 pub extern "C" fn locinfo_ctor_static(this: u64, name: u64) {
     let li = GuestPtr::<Locinfo>::new(this);
-    let old = imports::setlocale(LC_ALL, 0);
+    let old = wide(imports::setlocale(LC_ALL, 0));
     yarn_assign(field!(li, Locinfo.oldlocname).addr(), if old != 0 { old } else { EMPTY.as_ptr() as u64 });
-    let new = if name != 0 { imports::setlocale(LC_ALL, name) } else { 0 };
+    let new = if name != 0 { wide(imports::setlocale(LC_ALL, name)) } else { 0 };
     yarn_assign(field!(li, Locinfo.newlocname).addr(), if new != 0 { new } else { STAR.as_ptr() as u64 });
 }
 
 /// `static void _Locinfo::_Locinfo_dtor(_Locinfo *)`: the old locale back
 /// unless its name is empty; the yarns and the lock are the header's.
-#[unsafe(export_name = "?_Locinfo_dtor@_Locinfo@std@@SAXPEAV12@@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Locinfo_dtor@_Locinfo@std@@SAXPEAV12@@Z"))]
 pub extern "C" fn locinfo_dtor_static(this: u64) {
     let li = GuestPtr::<Locinfo>::new(this);
-    let old = field!(field!(li, Locinfo.oldlocname), Yarn.myptr).read();
+    let old = field!(field!(li, Locinfo.oldlocname), Yarn.myptr).get();
     if old != 0 && guest_common::ptr::read_u8(old) != 0 {
-        imports::setlocale(LC_ALL, old);
+        wide(imports::setlocale(LC_ALL, old));
     }
 }
 
 /// The current locale's name for category `cat`, a `_wcsdup` copy the
 /// facet frees, or NULL for the "C" locale.
 fn name_copy(cat: usize) -> u64 {
-    let name = GuestPtr::<u64>::new(imports::___lc_locale_name_func()).add(cat).read();
-    if name == 0 { 0 } else { imports::_wcsdup(name) }
+    let name = GuestPtr::<Ptr>::new(wide(imports::___lc_locale_name_func())).add(cat).get();
+    if name == 0 { 0 } else { wide(imports::_wcsdup(name)) }
 }
 
 /// `_Collvec _Locinfo::_Getcoll() const`, through the hidden pointer: the
 /// C runtime's collation code page and `LC_COLLATE` name.
-#[unsafe(export_name = "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ"))]
 pub extern "C" fn get_coll(_this: u64, ret: u64) -> u64 {
     let r = GuestPtr::<Collvec>::new(ret);
     field!(r, Collvec.page).write(imports::___lc_collate_cp_func());
-    field!(r, Collvec._pad0).write(0);
-    field!(r, Collvec.localename).write(name_copy(LC_COLLATE));
+    field!(r, Collvec._pad0).write([0; _]);
+    field!(r, Collvec.localename).put(name_copy(LC_COLLATE));
     ret
 }
 
@@ -342,20 +348,20 @@ pub extern "C" fn get_coll(_this: u64, ret: u64) -> u64 {
 /// a `malloc` copy of the C runtime's 256-entry class table that the facet
 /// owns (`_Delfl` 1; the table itself, not owned, without memory), and the
 /// `LC_CTYPE` name.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Getctype(ret: u64) -> u64 {
     let r = GuestPtr::<Ctypevec>::new(ret);
-    let table = imports::__pctype_func();
-    let copy = imports::malloc(256 * 2);
+    let table = wide(imports::__pctype_func());
+    let copy = wide(imports::malloc(256 * 2));
     if copy != 0 {
         guest_common::ptr::copy(copy, table, 256 * 2);
     }
     field!(r, Ctypevec.page).write(imports::___lc_codepage_func());
-    field!(r, Ctypevec._pad0).write(0);
-    field!(r, Ctypevec.table).write(if copy != 0 { copy } else { table });
+    field!(r, Ctypevec._pad0).write([0; _]);
+    field!(r, Ctypevec.table).put(if copy != 0 { copy } else { table });
     field!(r, Ctypevec.delfl).write(i32::from(copy != 0));
-    field!(r, Ctypevec._pad1).write(0);
-    field!(r, Ctypevec.localename).write(name_copy(LC_CTYPE));
+    field!(r, Ctypevec._pad1).write([0; _]);
+    field!(r, Ctypevec.localename).put(name_copy(LC_CTYPE));
     ret
 }
 
@@ -363,9 +369,9 @@ pub extern "C" fn _Getctype(ret: u64) -> u64 {
 /// `coll` is NULL; 0 for the "C" locale.
 fn coll_name(coll: u64) -> u64 {
     if coll != 0 {
-        field!(GuestPtr::<Collvec>::new(coll), Collvec.localename).read()
+        field!(GuestPtr::<Collvec>::new(coll), Collvec.localename).get()
     } else {
-        GuestPtr::<u64>::new(imports::___lc_locale_name_func()).add(LC_COLLATE).read()
+        GuestPtr::<Ptr>::new(wide(imports::___lc_locale_name_func())).add(LC_COLLATE).get()
     }
 }
 
@@ -378,7 +384,7 @@ fn span(first: u64, last: u64) -> u64 {
 /// lengths (-1, 0 or 1); a named locale compares with `CompareStringA`
 /// (`SORT_STRINGSORT`) less 2, and a failure is `_NLSCMPERROR` with
 /// `EINVAL` (inferred from the STL's `xstrcoll.cpp`).
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Strcoll(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> i32 {
     let (n1, n2) = (span(s1, e1), span(s2, e2));
     let name = coll_name(coll);
@@ -400,7 +406,7 @@ pub extern "C" fn _Strcoll(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> i32
     let clamp = |n: u64| n.min(i32::MAX as u64) as i32;
     let r = imports::CompareStringA(lcid, SORT_STRINGSORT, s1, clamp(n1), s2, clamp(n2));
     if r == 0 {
-        GuestPtr::<i32>::new(imports::_errno()).write(EINVAL);
+        GuestPtr::<i32>::new(wide(imports::_errno())).write(EINVAL);
         return NLSCMPERROR;
     }
     r - 2
@@ -411,7 +417,7 @@ pub extern "C" fn _Strcoll(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> i32
 /// at `s1` when it fits in `[s1, e1)`. The "C" locale's form is the bytes
 /// themselves; a named locale's is `LCMapStringA`'s sort key (inferred, as
 /// [`_Strcoll`]); a failure is `INT_MAX` with `EINVAL`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Strxfrm(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> u64 {
     let (n1, n2) = (span(s1, e1), span(s2, e2));
     let name = coll_name(coll);
@@ -425,7 +431,7 @@ pub extern "C" fn _Strxfrm(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> u64
     let clamp = |n: u64| n.min(i32::MAX as u64) as i32;
     let need = imports::LCMapStringA(lcid, LCMAP_SORTKEY, s2, clamp(n2), 0, 0);
     if need <= 0 {
-        GuestPtr::<i32>::new(imports::_errno()).write(EINVAL);
+        GuestPtr::<i32>::new(wide(imports::_errno())).write(EINVAL);
         return NLSCMPERROR as u64;
     }
     if need as u64 <= n1 {

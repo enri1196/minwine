@@ -1,0 +1,9 @@
+# D1176: m11_mfc_crt_learn in a 32-bit process, over the i686 ucrtbase.dll
+# (tests/guest-progs/m11_wow64_mfc_crt.c with "learn"), self-checking: the
+# documented Windows contract (D49).
+exe = m11_wow64_mfc_crt.exe
+args = learn
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

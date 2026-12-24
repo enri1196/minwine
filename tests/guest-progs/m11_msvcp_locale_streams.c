@@ -23,11 +23,16 @@
 // "check" lines are the C++ standard's rules, the header's protocols and
 // D881's choices; "observe" lines print what D881 marks inferred (Windows
 // not observed) without failing. No native run yet.
+//
+// m11_wow64_msvcp_locale_streams.c builds it for x86 (D1176): msvcp_call.h
+// makes the calls there.
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+
+#include "msvcp_call.h"
 
 static int failures;
 
@@ -42,7 +47,7 @@ static void check(int ok, const char *what) {
 static HMODULE msvcp;
 
 static void *need(const char *name) {
-    void *f = msvcp ? (void *)GetProcAddress(msvcp, name) : NULL;
+    void *f = msvcp ? msvcp_find(msvcp, name) : NULL;
     if (!f) {
         printf("FAIL missing %s\n", name);
         failures++;
@@ -50,9 +55,7 @@ static void *need(const char *name) {
     return f;
 }
 
-typedef unsigned long long u64;
 typedef u64 (*Fn0)(void);
-typedef u64 (*FnU)(u64);
 typedef u64 (*Fn1)(void *);
 typedef u64 (*Fn2)(void *, u64);
 typedef u64 (*Fn3)(void *, u64, u64);
@@ -60,8 +63,6 @@ typedef u64 (*Fn4)(void *, u64, u64, u64);
 typedef u64 (*Fn5)(void *, u64, u64, u64, u64);
 typedef u64 (*Fn7)(void *, u64, u64, u64, u64, u64, u64);
 typedef u64 (*Fn8)(void *, u64, u64, u64, u64, u64, u64, u64);
-
-#define P(x) ((u64)(x))
 
 #define ID_TAIL "@std@@2V0locale@2@A"
 static const char *const ids[7] = {
@@ -85,7 +86,7 @@ static Fn1 id_index, incref, decref;
 static Fn0 classic;
 
 static void *classic_imp(void) {
-    return *(void **)((char *)(uintptr_t)classic() + 8);
+    return *(void **)((char *)(uintptr_t)classic() + AT(8, 4));
 }
 
 static u64 ctype_index;
@@ -94,10 +95,10 @@ static void id_objects(void) {
     u64 seen[7];
     char what[64];
     int distinct = 1;
-    u64 *ctype_id = need(ids[0]);
+    word *ctype_id = need(ids[0]);
     printf("observe id.ctype.stamped-at-load %s\n", ctype_id && *ctype_id ? "yes" : "no");
     for (int i = 0; i < 7; i++) {
-        u64 *id = need(ids[i]);
+        word *id = need(ids[i]);
         seen[i] = 0;
         if (!id || !id_index)
             continue;
@@ -120,15 +121,15 @@ static void ctype(void) {
     if (!getcat || !tolower1 || !tolowerr || !classic || !incref || !decref)
         return;
     char *imp = classic_imp();
-    void **vec = *(void ***)(imp + 0x10);
-    u64 count = *(u64 *)(imp + 0x18);
+    void **vec = *(void ***)(imp + AT(0x10, 8));
+    u64 count = *(word *)(imp + AT(0x18, 0xC));
     printf("observe ctype.in-classic-locale %s\n", ctype_index && ctype_index < count && vec[ctype_index] ? "yes" : "no");
 
     void *f = NULL;
     check(getcat(&f, P(classic())) == 2 && f != NULL, "ctype.getcat.category-ctype");
     if (!f)
         return;
-    check(*(unsigned *)((char *)f + 8) == 0, "ctype.getcat.no-references");
+    check(*(unsigned *)((char *)f + AT(8, 4)) == 0, "ctype.getcat.no-references");
     void *keep = f;
     check(getcat(&f, P(classic())) == 2 && f == keep, "ctype.getcat.keeps-a-facet");
     check((unsigned char)tolower1(f, 'A') == 'a' && (unsigned char)tolower1(f, 'z') == 'z' &&
@@ -136,24 +137,24 @@ static void ctype(void) {
           "ctype.tolower.c-locale");
     char s[] = "HeLLo, W0RLD";
     check(tolowerr(f, P(s), P(s + 12)) == P(s + 12) && strcmp(s, "hello, w0rld") == 0, "ctype.tolower.range");
-    const short *t = *(const short **)((char *)f + 0x18);
+    const short *t = *(const short **)((char *)f + AT(0x18, 0xC));
     check(t && (t['A'] & 0x101) == 0x101 && (t['a'] & 0x102) == 0x102 && (t['5'] & 0x4) && (t[' '] & 0x8) &&
               (t[','] & 0x10) && t[0xC4] == 0,
           "ctype.table.c-classes");
-    u64 *vt = *(u64 **)f;
+    word *vt = *(word **)f;
     char w[4] = "ab", d[4] = {0};
-    check((unsigned char)((Fn2)vt[6])(f, 'q') == 'Q', "ctype.vftable.toupper");
-    check((unsigned char)((Fn2)vt[8])(f, 'x') == 'x' && (unsigned char)((Fn3)vt[10])(f, 'y', '?') == 'y',
+    check((unsigned char)((Fn2)VF(vt[6], "byte(byte)"))(f, 'q') == 'Q', "ctype.vftable.toupper");
+    check((unsigned char)((Fn2)VF(vt[8], "byte(byte)"))(f, 'x') == 'x' && (unsigned char)((Fn3)VF(vt[10], "byte(byte,byte)"))(f, 'y', '?') == 'y',
           "ctype.vftable.widen-narrow");
-    check(((Fn4)vt[7])(f, P(w), P(w + 2), P(d)) == P(w + 2) && d[0] == 'a' && d[1] == 'b', "ctype.vftable.widen-range");
+    check(((Fn4)VF(vt[7], "ptr(ptr,ptr,ptr)"))(f, P(w), P(w + 2), P(d)) == P(w + 2) && d[0] == 'a' && d[1] == 'b', "ctype.vftable.widen-range");
     char up[] = "mixed";
-    check(((Fn3)vt[5])(f, P(up), P(up + 5)) == P(up + 5) && strcmp(up, "MIXED") == 0, "ctype.vftable.toupper-range");
+    check(((Fn3)VF(vt[5], "ptr(ptr,ptr)"))(f, P(up), P(up + 5)) == P(up + 5) && strcmp(up, "MIXED") == 0, "ctype.vftable.toupper-range");
 
     incref(f);
     incref(f);
-    check(*(unsigned *)((char *)f + 8) == 2, "facet.incref");
+    check(*(unsigned *)((char *)f + AT(8, 4)) == 2, "facet.incref");
     check(decref(f) == 0 && decref(f) == P(f), "facet.decref.last-returns-facet");
-    ((Fn2)vt[0])(f, 1);
+    ((Fn2)VF(vt[0], "ptr(uint)"))(f, 1);
 }
 
 static void facet(void) {
@@ -161,7 +162,7 @@ static void facet(void) {
     Fn1 dtor = need("??1facet@locale@std@@MEAA@XZ");
     if (!ctor || !dtor || !decref)
         return;
-    u64 buf[2] = {0, 0};
+    word buf[2] = {0, 0};
     check(ctor(buf, 7) == P(buf) && buf[0] != 0 && *(unsigned *)&buf[1] == 7, "facet.ctor.references");
     check(decref(buf) == 0 && *(unsigned *)&buf[1] == 6, "facet.decref.counts");
     dtor(buf);
@@ -169,13 +170,13 @@ static void facet(void) {
 }
 
 static void locale_init(void) {
-    FnU init = need("?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z");
+    Fn1 init = need("?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z");
     if (!init || !classic || !decref)
         return;
     char *imp = classic_imp();
-    unsigned before = *(unsigned *)(imp + 8);
-    check(init(0) == P(imp) && *(unsigned *)(imp + 8) == before, "locale.init.global");
-    check(init(1) == P(imp) && *(unsigned *)(imp + 8) == before + 1, "locale.init.incref");
+    unsigned before = *(unsigned *)(imp + AT(8, 4));
+    check(init(NULL) == P(imp) && *(unsigned *)(imp + AT(8, 4)) == before, "locale.init.global");
+    check(init((void *)1) == P(imp) && *(unsigned *)(imp + AT(8, 4)) == before + 1, "locale.init.incref");
     decref(imp);
 }
 
@@ -195,12 +196,12 @@ static void locinfo(void) {
     Fn2 assign = need("??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z");
     if (!ctor || !dtor || !getfalse || !gettrue || !getlconv || !c_str || !assign)
         return;
-    u64 li[13];
+    word li[13];
     memset(li, 0xA5, sizeof li);
     check(ctor(li, P("C")) == P(li), "locinfo.ctor");
-    const char *newname = (const char *)c_str((char *)li + 0x58);
+    const char *newname = (const char *)c_str((char *)li + AT(0x58, 0x2C));
     check(strcmp(newname, "C") == 0, "locinfo.newlocname");
-    printf("observe locinfo.oldlocname %s\n", (const char *)c_str((char *)li + 0x48));
+    printf("observe locinfo.oldlocname %s\n", (const char *)c_str((char *)li + AT(0x48, 0x24)));
     check(strcmp((const char *)getfalse(li), "false") == 0 && strcmp((const char *)gettrue(li), "true") == 0,
           "locinfo.false-true");
     const char *const *lc = (const char *const *)getlconv(li);
@@ -306,7 +307,7 @@ static void istream_tests(void *sb) {
         !seekg || !bad || !eof || !fail || !opbool || !rdstate || !exceptions || !setf1 || !flags || !getloc ||
         !clear || !setg || !classic || !decref)
         return;
-    u64 is[16];
+    word is[AT(16, 24)];
     memset(is, 0, sizeof is);
     ctor(is, P(sb), 0, 1);
     char *ios = (char *)is + (*(int **)is)[1];
@@ -337,7 +338,7 @@ static void istream_tests(void *sb) {
     check((int)exceptions(ios) == 0, "ios.exceptions.mask");
     int old = (int)setf1(ios, 0x0800);
     check(((int)flags(ios) & 0x0800) && ((int)flags(ios) & old) == old, "ios.setf.adds");
-    u64 loc[2] = {0, 0};
+    word loc[2] = {0, 0};
     check(getloc(ios, P(loc)) == P(loc) && loc[1] == P(classic_imp()), "ios.getloc");
     decref((void *)loc[1]);
     dtor(ios);
@@ -366,7 +367,7 @@ static void ostream_tests(void *sb) {
         !precision || !flags || !setprecision || !setiosflags || !tp_getcat || !tp_put || !tp_pattern || !setp2 ||
         !classic)
         return;
-    u64 os[16];
+    word os[AT(16, 20)];
     memset(os, 0, sizeof os);
     ctor(os, P(sb), 0, 1);
     char *ios = (char *)os + (*(int **)os)[1];
@@ -406,14 +407,14 @@ static void ostream_tests(void *sb) {
     check(((int)flags(ios) & 0x0020) != 0, "manip.setiosflags.applies");
 
     void *f = NULL;
-    check(tp_getcat(&f, P(classic())) == 5 && f && *(unsigned *)((char *)f + 8) == 0, "tp.getcat.category-time");
+    check(tp_getcat(&f, P(classic())) == 5 && f && *(unsigned *)((char *)f + AT(8, 4)) == 0, "tp.getcat.category-time");
     if (!f)
         goto done;
     int tm[9] = {7, 5, 9, 14, 11, 126, 1, 347, 0};
     struct {
-        unsigned char failed, pad[7];
+        unsigned char failed;
         void *sb;
-    } it = {0, {0}, sb}, ret;
+    } it = {0, sb}, ret;
     memset(out, 0, sizeof out);
     setp2(sb, P(out), P(out + 79));
     memset(&ret, 0xEE, sizeof ret);
@@ -435,7 +436,7 @@ static void ostream_tests(void *sb) {
     it.failed = 1;
     tp_put(f, P(&ret), P(&it), P(ios), ' ', P(tm), 'Y', 0);
     check(out[0] == 0 && ret.failed == 1, "tp.put.failed-iterator-writes-nothing");
-    ((Fn2)(*(u64 **)f)[0])(f, 1);
+    ((Fn2)VF((*(word **)f)[0], "ptr(uint)"))(f, 1);
 done:
     dtor(ios);
     ios_dtor(ios);
@@ -469,7 +470,7 @@ int main(void) {
     locale_init();
     locinfo();
     if (sb_ctor && sb_dtor) {
-        u64 sb[13];
+        word sb[AT(13, 14)];
         sb_ctor(sb);
         streambuf(sb);
         istream_tests(sb);
@@ -477,6 +478,7 @@ int main(void) {
         sb_dtor(sb);
     }
     random_device();
+    failures += msvcp_bad_pops;
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

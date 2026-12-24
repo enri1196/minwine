@@ -1,26 +1,46 @@
 //! msvcp140's tables in `global_asm!` (D169): the virtual function tables
 //! and virtual base tables of the objects we create, and the ThrowInfo
 //! graphs of the exceptions we throw through vcruntime140's
-//! `_CxxThrowException` (D165: RVAs relative to this image). Layouts are
-//! in `docs/abi.md`; the functions the tables name are in the other
-//! modules.
+//! `_CxxThrowException` (D165: RVAs relative to this image; on x86 the
+//! tables hold addresses, D1150). Layouts are in `docs/abi.md`; the
+//! functions the tables name are in the other modules, and on x86 their
+//! `__thiscall` entries in `crate::x86` (D1175).
 //!
-//! A vftable is preceded by a zero quadword where Microsoft's compiler
+//! A vftable is preceded by a zero pointer where Microsoft's compiler
 //! puts the RTTI complete object locator (D169: none yet).
 
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86"))]
+use crate::x86::{except, ios, istream, locale, ostream, streambuf, timeput, wcodecvt, wstream};
+#[cfg(all(windows, not(target_arch = "x86")))]
 use crate::{except, ios, istream, locale, ostream, streambuf, timeput, wcodecvt, wstream};
 
-use guest_common::ptr::Pod;
+#[cfg(windows)]
+use core::mem::offset_of;
 
-// SAFETY: `#[repr(C)]`: an `i32`, a `u32` and a `u64`, 16 bytes with no
+#[cfg(target_arch = "x86")]
+use guest_common::ptr::GuestPtr;
+use guest_common::ptr::Pod;
+use nt_types::{Ptr, narrow};
+
+#[cfg(windows)]
+use crate::layout::{Exception, Iostream, Istream, Ostream, RegexError, SystemError};
+use crate::layout::{ExceptionPtr, Fpos, OstreambufIter};
+
+// SAFETY: `#[repr(C)]`: an `i32`, a hole of bytes (x64) and a `Ptr`, with no
 // padding (layout.rs asserts it); every bit pattern of each field is a
 // value.
 unsafe impl Pod for crate::layout::ErrorCode {}
 
-// SAFETY: `#[repr(C)]`: two `u64`s, 16 bytes with no padding (layout.rs
-// asserts it); every bit pattern of each field is a value.
-unsafe impl Pod for crate::layout::ExceptionPtr {}
+// SAFETY: `#[repr(C)]`: two `Ptr`s with no padding (layout.rs asserts it);
+// every bit pattern of each field is a value.
+unsafe impl Pod for ExceptionPtr {}
+
+// The words of the tables: a pointer in a vftable or a TypeDescriptor, and
+// an address in an exception record, which is an RVA on x64.
+#[cfg(all(windows, not(target_arch = "x86")))]
+core::arch::global_asm!(".macro mw_ptr v:vararg", ".quad \\v", ".endm", ".macro mw_img v:vararg", ".rva \\v", ".endm");
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(".macro mw_ptr v:vararg", ".long \\v", ".endm", ".macro mw_img v:vararg", ".long \\v", ".endm");
 
 #[cfg(windows)]
 core::arch::global_asm!(
@@ -29,450 +49,450 @@ core::arch::global_asm!(
     .p2align 3
 
     // basic_streambuf<char> (`streambuf`): the 15 slots of docs/abi.md.
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_streambuf
 minwine_msvcp_vt_streambuf:
-    .quad {sb_del}, {sb_nop}, {sb_nop}, {sb_eof1}, {sb_eof1}, {sb_showmanyc}, {sb_eof0}, {sb_uflow}
-    .quad {sb_xsgetn}, {sb_xsputn}, {sb_seekoff}, {sb_seekpos}, {sb_setbuf}, {sb_sync}, {sb_imbue}
+    mw_ptr {sb_del}, {sb_nop}, {sb_nop}, {sb_eof1}, {sb_eof1}, {sb_showmanyc}, {sb_eof0}, {sb_uflow}
+    mw_ptr {sb_xsgetn}, {sb_xsputn}, {sb_seekoff}, {sb_seekpos}, {sb_setbuf}, {sb_sync}, {sb_imbue}
 
     // The standard streams' basic_filebuf<char>.
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_filebuf
 minwine_msvcp_vt_filebuf:
-    .quad {fb_del}, {fb_lock}, {fb_unlock}, {fb_overflow}, {fb_pbackfail}, {sb_showmanyc}, {fb_underflow}, {fb_uflow}
-    .quad {fb_xsgetn}, {fb_xsputn}, {fb_seekoff}, {fb_seekpos}, {fb_setbuf}, {fb_sync}, {fb_imbue}
+    mw_ptr {fb_del}, {fb_lock}, {fb_unlock}, {fb_overflow}, {fb_pbackfail}, {sb_showmanyc}, {fb_underflow}, {fb_uflow}
+    mw_ptr {fb_xsgetn}, {fb_xsputn}, {fb_seekoff}, {fb_seekpos}, {fb_setbuf}, {fb_sync}, {fb_imbue}
 
     // basic_ios<char> and the streams, as seen from their ios_base.
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_ios
 minwine_msvcp_vt_ios:
-    .quad {ios_del}
-    .quad 0
+    mw_ptr {ios_del}
+    mw_ptr 0
     .globl minwine_msvcp_vt_ostream
 minwine_msvcp_vt_ostream:
-    .quad {os_del}
-    .quad 0
+    mw_ptr {os_del}
+    mw_ptr 0
     .globl minwine_msvcp_vt_istream
 minwine_msvcp_vt_istream:
-    .quad {is_del}
-    .quad 0
+    mw_ptr {is_del}
+    mw_ptr 0
     .globl minwine_msvcp_vt_iostream
 minwine_msvcp_vt_iostream:
-    .quad {ios2_del}
+    mw_ptr {ios2_del}
 
     // Virtual base tables: (offset of the vbptr in its class, 0), then the
     // offset of basic_ios from the vbptr.
     .p2align 2
     .globl minwine_msvcp_vb_ostream
 minwine_msvcp_vb_ostream:
-    .long 0, 0x10
+    .long 0, {vb_os}
     .globl minwine_msvcp_vb_istream
 minwine_msvcp_vb_istream:
-    .long 0, 0x18
+    .long 0, {vb_is}
     .globl minwine_msvcp_vb_iostream_is
 minwine_msvcp_vb_iostream_is:
-    .long 0, 0x20
+    .long 0, {vb_ios_is}
     .globl minwine_msvcp_vb_iostream_os
 minwine_msvcp_vb_iostream_os:
-    .long 0, 0x10
+    .long 0, {vb_ios_os}
 
     // locale::_Locimp and codecvt<char, char, _Mbstatet>.
     .p2align 3
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_locimp
 minwine_msvcp_vt_locimp:
-    .quad {locimp_del}, {facet_incref}, {facet_decref}
-    .quad 0
+    mw_ptr {locimp_del}, {facet_incref}, {facet_decref}
+    mw_ptr 0
     .globl minwine_msvcp_vt_codecvt
 minwine_msvcp_vt_codecvt:
-    .quad {cvt_del}, {facet_incref}, {facet_decref}, {cvt_true}, {cvt_one}, {cvt_one}
-    .quad {cvt_in}, {cvt_out}, {cvt_unshift}, {cvt_length}
+    mw_ptr {cvt_del}, {facet_incref}, {facet_decref}, {cvt_true}, {cvt_one}, {cvt_one}
+    mw_ptr {cvt_in}, {cvt_out}, {cvt_unshift}, {cvt_length}
 
     // D881: locale::facet, ctype<char> (the do_* overloads in Microsoft's
     // reversed order, layout.rs's CtypeSlot) and time_put<char>.
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_facet
 minwine_msvcp_vt_facet:
-    .quad {facet_del}, {facet_incref}, {facet_decref}
-    .quad 0
+    mw_ptr {facet_del}, {facet_incref}, {facet_decref}
+    mw_ptr 0
     .globl minwine_msvcp_vt_ctype
 minwine_msvcp_vt_ctype:
-    .quad {facet_del}, {facet_incref}, {facet_decref}, {ct_tolower_range}, {ct_tolower}
-    .quad {ct_toupper_range}, {ct_toupper}, {ct_widen_range}, {ct_widen}, {ct_narrow_range}, {ct_narrow}
-    .quad 0
+    mw_ptr {facet_del}, {facet_incref}, {facet_decref}, {ct_tolower_range}, {ct_tolower}
+    mw_ptr {ct_toupper_range}, {ct_toupper}, {ct_widen_range}, {ct_widen}, {ct_narrow_range}, {ct_narrow}
+    mw_ptr 0
     .globl minwine_msvcp_vt_time_put
 minwine_msvcp_vt_time_put:
-    .quad {facet_del}, {facet_incref}, {facet_decref}, {tp_do_put}
+    mw_ptr {facet_del}, {facet_incref}, {facet_decref}, {tp_do_put}
 
     // The exceptions: (deleting destructor, what).
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_exception
 minwine_msvcp_vt_exception:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_bad_alloc
 minwine_msvcp_vt_bad_alloc:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_logic_error
 minwine_msvcp_vt_logic_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_length_error
 minwine_msvcp_vt_length_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_out_of_range
 minwine_msvcp_vt_out_of_range:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_invalid_argument
 minwine_msvcp_vt_invalid_argument:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_bad_function_call
 minwine_msvcp_vt_bad_function_call:
-    .quad {exc_del}, {bfc_what}
-    .quad 0
+    mw_ptr {exc_del}, {bfc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_runtime_error
 minwine_msvcp_vt_runtime_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt__system_error
 minwine_msvcp_vt__system_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_system_error
 minwine_msvcp_vt_system_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_failure
 minwine_msvcp_vt_failure:
-    .quad {exc_del}, {exc_what}
+    mw_ptr {exc_del}, {exc_what}
 
     // error_category: destructor, name, message, default_error_condition,
     // then the two `equivalent` overloads in Microsoft's (reversed) order.
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_generic_category
 minwine_msvcp_vt_generic_category:
-    .quad {cat_del}, {generic_name}, {generic_message}, {cat_condition}, {cat_equiv_code}, {cat_equiv_cond}
-    .quad 0
+    mw_ptr {cat_del}, {generic_name}, {generic_message}, {cat_condition}, {cat_equiv_code}, {cat_equiv_cond}
+    mw_ptr 0
     .globl minwine_msvcp_vt_iostream_category
 minwine_msvcp_vt_iostream_category:
-    .quad {cat_del}, {iostream_name}, {iostream_message}, {cat_condition}, {cat_equiv_code}, {cat_equiv_cond}
+    mw_ptr {cat_del}, {iostream_name}, {iostream_message}, {cat_condition}, {cat_equiv_code}, {cat_equiv_cond}
 
     // D906: the wide streams (basic_streambuf, basic_ios and basic_ostream
     // of wchar_t, the same slots as char's), ios_base, _Facet_base (its
     // _Incref and _Decref pure) and codecvt<wchar_t, char, _Mbstatet>.
     .p2align 3
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_wstreambuf
 minwine_msvcp_vt_wstreambuf:
-    .quad {wsb_del}, {w_lock}, {w_unlock}, {wsb_weof1}, {wsb_weof1}, {w_showmanyc}, {wsb_weof0}, {w_uflow}
-    .quad {w_xsgetn}, {w_xsputn}, {sb_seekoff}, {sb_seekpos}, {w_setbuf}, {w_sync}, {w_imbue}
-    .quad 0
+    mw_ptr {wsb_del}, {w_lock}, {w_unlock}, {wsb_weof1}, {wsb_weof1}, {w_showmanyc}, {wsb_weof0}, {w_uflow}
+    mw_ptr {w_xsgetn}, {w_xsputn}, {sb_seekoff}, {sb_seekpos}, {w_setbuf}, {w_sync}, {w_imbue}
+    mw_ptr 0
     .globl minwine_msvcp_vt_wios
 minwine_msvcp_vt_wios:
-    .quad {wios_del}
-    .quad 0
+    mw_ptr {wios_del}
+    mw_ptr 0
     .globl minwine_msvcp_vt_wostream
 minwine_msvcp_vt_wostream:
-    .quad {wos_del}
-    .quad 0
+    mw_ptr {wos_del}
+    mw_ptr 0
     .globl minwine_msvcp_vt_ios_base
 minwine_msvcp_vt_ios_base:
-    .quad {ios_base_del}
-    .quad 0
+    mw_ptr {ios_base_del}
+    mw_ptr 0
     .globl minwine_msvcp_vt_facet_base
 minwine_msvcp_vt_facet_base:
-    .quad {facet_del}, {pure_virtual}, {pure_virtual}
-    .quad 0
+    mw_ptr {facet_del}, {pure_virtual}, {pure_virtual}
+    mw_ptr 0
     .globl minwine_msvcp_vt_codecvt_w
 minwine_msvcp_vt_codecvt_w:
-    .quad {cvt_del}, {facet_incref}, {facet_decref}, {wc_noconv}, {wc_max_length}, {wc_encoding}
-    .quad {wc_in}, {wc_out}, {wc_unshift}, {wc_length}
-    .quad 0
+    mw_ptr {cvt_del}, {facet_incref}, {facet_decref}, {wc_noconv}, {wc_max_length}, {wc_encoding}
+    mw_ptr {wc_in}, {wc_out}, {wc_unshift}, {wc_length}
+    mw_ptr 0
     .globl minwine_msvcp_vt_bad_exception
 minwine_msvcp_vt_bad_exception:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_future_error
 minwine_msvcp_vt_future_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_regex_error
 minwine_msvcp_vt_regex_error:
-    .quad {exc_del}, {exc_what}
-    .quad 0
+    mw_ptr {exc_del}, {exc_what}
+    mw_ptr 0
     .globl minwine_msvcp_vt_system_category
 minwine_msvcp_vt_system_category:
-    .quad {cat_del}, {system_name}, {system_message}, {system_condition}, {cat_equiv_code}, {cat_equiv_cond}
+    mw_ptr {cat_del}, {system_name}, {system_message}, {system_condition}, {cat_equiv_code}, {cat_equiv_cond}
 
     // D911: overflow_error.
-    .quad 0
+    mw_ptr 0
     .globl minwine_msvcp_vt_overflow_error
 minwine_msvcp_vt_overflow_error:
-    .quad {exc_del}, {exc_what}
+    mw_ptr {exc_del}, {exc_what}
 
     // The type_info vftable our TypeDescriptors name: never called.
-    .quad 0
+    mw_ptr 0
 minwine_msvcp_vt_type_info:
-    .quad {type_info_del}
+    mw_ptr {type_info_del}
 
     // ThrowInfo (attributes, pmfnUnwind, pForwardCompat, pCatchableTypeArray).
     .p2align 2
     .globl minwine_msvcp_ti_bad_alloc
 minwine_msvcp_ti_bad_alloc:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_bad_alloc
+    mw_img minwine_msvcp_cta_bad_alloc
     .globl minwine_msvcp_ti_length_error
 minwine_msvcp_ti_length_error:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_length_error
+    mw_img minwine_msvcp_cta_length_error
     .globl minwine_msvcp_ti_out_of_range
 minwine_msvcp_ti_out_of_range:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_out_of_range
+    mw_img minwine_msvcp_cta_out_of_range
     .globl minwine_msvcp_ti_bad_function_call
 minwine_msvcp_ti_bad_function_call:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_bad_function_call
+    mw_img minwine_msvcp_cta_bad_function_call
     .globl minwine_msvcp_ti_system_error
 minwine_msvcp_ti_system_error:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_system_error
+    mw_img minwine_msvcp_cta_system_error
     .globl minwine_msvcp_ti_failure
 minwine_msvcp_ti_failure:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_failure
+    mw_img minwine_msvcp_cta_failure
     .globl minwine_msvcp_ti_invalid_argument
 minwine_msvcp_ti_invalid_argument:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_invalid_argument
+    mw_img minwine_msvcp_cta_invalid_argument
     .globl minwine_msvcp_ti_runtime_error
 minwine_msvcp_ti_runtime_error:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_runtime_error
+    mw_img minwine_msvcp_cta_runtime_error
     .globl minwine_msvcp_ti_bad_exception
 minwine_msvcp_ti_bad_exception:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_bad_exception
+    mw_img minwine_msvcp_cta_bad_exception
     .globl minwine_msvcp_ti_future_error
 minwine_msvcp_ti_future_error:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_future_error
+    mw_img minwine_msvcp_cta_future_error
     .globl minwine_msvcp_ti_regex_error
 minwine_msvcp_ti_regex_error:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_regex_error
+    mw_img minwine_msvcp_cta_regex_error
     .globl minwine_msvcp_ti_overflow_error
 minwine_msvcp_ti_overflow_error:
     .long 0
-    .rva {exc_dtor}
+    mw_img {exc_dtor}
     .long 0
-    .rva minwine_msvcp_cta_overflow_error
+    mw_img minwine_msvcp_cta_overflow_error
 
     // CatchableTypeArrays, most derived first.
 minwine_msvcp_cta_bad_alloc:
     .long 2
-    .rva minwine_msvcp_ct_bad_alloc, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_bad_alloc, minwine_msvcp_ct_exception
 minwine_msvcp_cta_length_error:
     .long 3
-    .rva minwine_msvcp_ct_length_error, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_length_error, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_out_of_range:
     .long 3
-    .rva minwine_msvcp_ct_out_of_range, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_out_of_range, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_bad_function_call:
     .long 2
-    .rva minwine_msvcp_ct_bad_function_call, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_bad_function_call, minwine_msvcp_ct_exception
 minwine_msvcp_cta_system_error:
     .long 4
-    .rva minwine_msvcp_ct_system_error, minwine_msvcp_ct__system_error, minwine_msvcp_ct_runtime_error
-    .rva minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_system_error, minwine_msvcp_ct__system_error, minwine_msvcp_ct_runtime_error
+    mw_img minwine_msvcp_ct_exception
 minwine_msvcp_cta_failure:
     .long 5
-    .rva minwine_msvcp_ct_failure, minwine_msvcp_ct_system_error, minwine_msvcp_ct__system_error
-    .rva minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_failure, minwine_msvcp_ct_system_error, minwine_msvcp_ct__system_error
+    mw_img minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_invalid_argument:
     .long 3
-    .rva minwine_msvcp_ct_invalid_argument, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_invalid_argument, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_runtime_error:
     .long 2
-    .rva minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_bad_exception:
     .long 2
-    .rva minwine_msvcp_ct_bad_exception, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_bad_exception, minwine_msvcp_ct_exception
 minwine_msvcp_cta_future_error:
     .long 3
-    .rva minwine_msvcp_ct_future_error, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_future_error, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_regex_error:
     .long 3
-    .rva minwine_msvcp_ct_regex_error, minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_regex_error, minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
 minwine_msvcp_cta_overflow_error:
     .long 3
-    .rva minwine_msvcp_ct_overflow_error, minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+    mw_img minwine_msvcp_ct_overflow_error, minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
 
     // CatchableType (properties, pType, PMD (mdisp, pdisp, vdisp),
     // sizeOrOffset, copyFunction); bad_alloc is marked 0x10, as MSVC does.
 minwine_msvcp_ct_exception:
     .long 0
-    .rva minwine_msvcp_td_exception
-    .long 0, -1, 0, 0x18
-    .rva {copy_exception}
+    mw_img minwine_msvcp_td_exception
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_exception}
 minwine_msvcp_ct_bad_alloc:
     .long 0x10
-    .rva minwine_msvcp_td_bad_alloc
-    .long 0, -1, 0, 0x18
-    .rva {copy_bad_alloc}
+    mw_img minwine_msvcp_td_bad_alloc
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_bad_alloc}
 minwine_msvcp_ct_logic_error:
     .long 0
-    .rva minwine_msvcp_td_logic_error
-    .long 0, -1, 0, 0x18
-    .rva {copy_logic_error}
+    mw_img minwine_msvcp_td_logic_error
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_logic_error}
 minwine_msvcp_ct_length_error:
     .long 0
-    .rva minwine_msvcp_td_length_error
-    .long 0, -1, 0, 0x18
-    .rva {copy_length_error}
+    mw_img minwine_msvcp_td_length_error
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_length_error}
 minwine_msvcp_ct_out_of_range:
     .long 0
-    .rva minwine_msvcp_td_out_of_range
-    .long 0, -1, 0, 0x18
-    .rva {copy_out_of_range}
+    mw_img minwine_msvcp_td_out_of_range
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_out_of_range}
 minwine_msvcp_ct_invalid_argument:
     .long 0
-    .rva minwine_msvcp_td_invalid_argument
-    .long 0, -1, 0, 0x18
-    .rva {copy_invalid_argument}
+    mw_img minwine_msvcp_td_invalid_argument
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_invalid_argument}
 minwine_msvcp_ct_bad_function_call:
     .long 0
-    .rva minwine_msvcp_td_bad_function_call
-    .long 0, -1, 0, 0x18
-    .rva {copy_bad_function_call}
+    mw_img minwine_msvcp_td_bad_function_call
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_bad_function_call}
 minwine_msvcp_ct_runtime_error:
     .long 0
-    .rva minwine_msvcp_td_runtime_error
-    .long 0, -1, 0, 0x18
-    .rva {copy_runtime_error}
+    mw_img minwine_msvcp_td_runtime_error
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_runtime_error}
 minwine_msvcp_ct__system_error:
     .long 0
-    .rva minwine_msvcp_td__system_error
-    .long 0, -1, 0, 0x28
-    .rva {copy_system_error_base}
+    mw_img minwine_msvcp_td__system_error
+    .long 0, -1, 0, {sz_system}
+    mw_img {copy_system_error_base}
 minwine_msvcp_ct_system_error:
     .long 0
-    .rva minwine_msvcp_td_system_error
-    .long 0, -1, 0, 0x28
-    .rva {copy_system_error}
+    mw_img minwine_msvcp_td_system_error
+    .long 0, -1, 0, {sz_system}
+    mw_img {copy_system_error}
 minwine_msvcp_ct_failure:
     .long 0
-    .rva minwine_msvcp_td_failure
-    .long 0, -1, 0, 0x28
-    .rva {copy_failure}
+    mw_img minwine_msvcp_td_failure
+    .long 0, -1, 0, {sz_system}
+    mw_img {copy_failure}
 minwine_msvcp_ct_bad_exception:
     .long 0
-    .rva minwine_msvcp_td_bad_exception
-    .long 0, -1, 0, 0x18
-    .rva {copy_bad_exception}
+    mw_img minwine_msvcp_td_bad_exception
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_bad_exception}
 minwine_msvcp_ct_future_error:
     .long 0
-    .rva minwine_msvcp_td_future_error
-    .long 0, -1, 0, 0x28
-    .rva {copy_future_error}
+    mw_img minwine_msvcp_td_future_error
+    .long 0, -1, 0, {sz_system}
+    mw_img {copy_future_error}
 minwine_msvcp_ct_regex_error:
     .long 0
-    .rva minwine_msvcp_td_regex_error
-    .long 0, -1, 0, 0x20
-    .rva {copy_regex_error}
+    mw_img minwine_msvcp_td_regex_error
+    .long 0, -1, 0, {sz_regex}
+    mw_img {copy_regex_error}
 minwine_msvcp_ct_overflow_error:
     .long 0
-    .rva minwine_msvcp_td_overflow_error
-    .long 0, -1, 0, 0x18
-    .rva {copy_overflow_error}
+    mw_img minwine_msvcp_td_overflow_error
+    .long 0, -1, 0, {sz_exception}
+    mw_img {copy_overflow_error}
 
     // TypeDescriptors (pVFTable, spare, name).
     .data
     .p2align 3
 minwine_msvcp_td_exception:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVexception@std@@"
     .p2align 3
 minwine_msvcp_td_bad_alloc:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVbad_alloc@std@@"
     .p2align 3
 minwine_msvcp_td_logic_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVlogic_error@std@@"
     .p2align 3
 minwine_msvcp_td_length_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVlength_error@std@@"
     .p2align 3
 minwine_msvcp_td_out_of_range:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVout_of_range@std@@"
     .p2align 3
 minwine_msvcp_td_invalid_argument:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVinvalid_argument@std@@"
     .p2align 3
 minwine_msvcp_td_bad_function_call:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVbad_function_call@std@@"
     .p2align 3
 minwine_msvcp_td_runtime_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVruntime_error@std@@"
     .p2align 3
 minwine_msvcp_td__system_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AV_System_error@std@@"
     .p2align 3
 minwine_msvcp_td_system_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVsystem_error@std@@"
     .p2align 3
 minwine_msvcp_td_failure:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVfailure@ios_base@std@@"
     .p2align 3
 minwine_msvcp_td_bad_exception:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVbad_exception@std@@"
     .p2align 3
 minwine_msvcp_td_future_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVfuture_error@std@@"
     .p2align 3
 minwine_msvcp_td_regex_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVregex_error@std@@"
     .p2align 3
 minwine_msvcp_td_overflow_error:
-    .quad minwine_msvcp_vt_type_info, 0
+    mw_ptr minwine_msvcp_vt_type_info, 0
     .asciz ".?AVoverflow_error@std@@"
     .text
 
@@ -489,6 +509,13 @@ minwine_msvcp_td_overflow_error:
     .ascii " -export:??_7ios_base@std@@6B@=minwine_msvcp_vt_ios_base,DATA"
     .text
 "#,
+    vb_os = const offset_of!(Ostream, ios),
+    vb_is = const offset_of!(Istream, ios),
+    vb_ios_is = const offset_of!(Iostream, ios),
+    vb_ios_os = const offset_of!(Iostream, ios) - offset_of!(Iostream, os),
+    sz_exception = const size_of::<Exception>(),
+    sz_system = const size_of::<SystemError>(),
+    sz_regex = const size_of::<RegexError>(),
     sb_del = sym streambuf::sb_del,
     sb_nop = sym streambuf::_Lock,
     sb_eof1 = sym streambuf::sb_eof1,
@@ -598,6 +625,12 @@ minwine_msvcp_td_overflow_error:
 
 macro_rules! tables {
     ($($name:ident = $sym:ident;)*) => {
+        // The names above as x86 writes a C object's.
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!($(
+            concat!(".globl _", stringify!($sym)),
+            concat!(".set _", stringify!($sym), ", ", stringify!($sym)),
+        )*);
         #[cfg(windows)]
         unsafe extern "C" {
             $( static $sym: u8; )*
@@ -617,6 +650,15 @@ macro_rules! tables {
         )*
     };
 }
+
+// The two that only the exports above name.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    ".globl _minwine_msvcp_vt_facet_base",
+    ".set _minwine_msvcp_vt_facet_base, minwine_msvcp_vt_facet_base",
+    ".globl _minwine_msvcp_vt_ios_base",
+    ".set _minwine_msvcp_vt_ios_base, minwine_msvcp_vt_ios_base",
+);
 
 tables! {
     vt_streambuf = minwine_msvcp_vt_streambuf;
@@ -678,15 +720,114 @@ pub fn mxcsr() -> u32 {
     v
 }
 
-/// `codecvt::do_in` and `do_out`: `int (codecvt::*)(state_type &, const
-/// From *, const From *, const From *&, To *, To *, To *&) const`, eight
-/// integer arguments (Win64: four in registers, four on the stack).
-pub type DoConvert = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+// SAFETY: `#[repr(C)]`: two `i64`s and an `_Mbstatet`, 24 bytes with no
+// padding (layout.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for Fpos {}
 
-/// `time_put::do_put(ostreambuf_iterator, ios_base &, char, const tm *, char,
-/// char) const` (D881): `this`, the hidden result pointer, the iterator by
-/// reference, then five more; eight integer arguments, as [`DoConvert`].
-pub type DoPut = DoConvert;
+// SAFETY: `#[repr(C)]`: a byte, bytes and a `Ptr`, with no padding (layout.rs
+// asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for OstreambufIter {}
+
+/// A class a member takes by value (D1175): on x64 the address of a copy, on
+/// x86 the copy itself.
+macro_rules! by_value {
+    ($($(#[$m:meta])* $arg:ident, $make:ident, $class:ident;)*) => {$(
+        $(#[$m])*
+        #[cfg(not(target_arch = "x86"))]
+        pub type $arg = Ptr;
+        $(#[$m])*
+        #[cfg(target_arch = "x86")]
+        pub type $arg = $class;
+
+        /// The object at `p` as that argument.
+        pub fn $make(p: u64) -> $arg {
+            #[cfg(not(target_arch = "x86"))]
+            {
+                narrow(p)
+            }
+            #[cfg(target_arch = "x86")]
+            {
+                GuestPtr::<$class>::new(p).read()
+            }
+        }
+    )*};
+}
+
+by_value! {
+    /// `fpos<_Mbstatet>` by value.
+    FposArg, fpos_arg, Fpos;
+    /// `ostreambuf_iterator<char>` by value.
+    IterArg, iter_arg, OstreambufIter;
+}
+
+/// Calls of non-static members at a guest address `f`, by shape: a virtual
+/// function of a program's object, or a copy constructor. `this` is the first
+/// argument on x64 and in ECX on x86 (`__thiscall`).
+macro_rules! members {
+    ($($(#[$m:meta])* fn $name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {$(
+        $(#[$m])*
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name(f: u64, this: u64 $(, $a: $t)*) -> $r {
+            #[cfg(not(target_arch = "x86"))]
+            type Member = extern "C" fn(Ptr $(, $t)*) -> $r;
+            #[cfg(target_arch = "x86")]
+            type Member = extern "thiscall" fn(Ptr $(, $t)*) -> $r;
+            // SAFETY: `f` is the function the object's vftable, or the
+            // exception record, gives for this declaration; a bad address
+            // faults in the guest, under the guest-pointer contract (D14).
+            // A function pointer is an address, so the sizes match.
+            let f = unsafe { core::mem::transmute::<usize, Member>(f as usize) };
+            f(narrow(this) $(, $a)*)
+        }
+    )*};
+}
+
+members! {
+    /// `void f()`.
+    fn member() -> ();
+    /// `int f()`.
+    fn member_int() -> i32;
+    /// `bool f()`.
+    fn member_byte() -> u8;
+    /// `wint_t f()`.
+    fn member_half() -> u16;
+    /// `streamsize f()`.
+    fn member_long() -> i64;
+    /// `T *f()`.
+    fn member_ptr() -> Ptr;
+    /// `int f(int)`.
+    fn member_int_int(a: i32) -> i32;
+    /// `wint_t f(wint_t)`.
+    fn member_half_half(a: u16) -> u16;
+    /// `char f(char)`.
+    fn member_byte_byte(a: u8) -> u8;
+    /// `void f(T *)`, or a copy constructor.
+    fn member_at(a: Ptr) -> ();
+    /// A copy constructor of a class with a virtual base.
+    fn member_at_int(a: Ptr, b: i32) -> ();
+    /// `T *f(T *, T *)`.
+    fn member_range(a: Ptr, b: Ptr) -> Ptr;
+    /// A scalar deleting destructor.
+    fn member_delete(flags: u32) -> Ptr;
+    /// `void f(bool)`.
+    fn member_flag(a: u8) -> ();
+    /// `C f(int)`, the class result at `ret`.
+    fn member_ret_int(ret: Ptr, a: i32) -> Ptr;
+    /// `streamsize f(T *, streamsize)`.
+    fn member_count(p: Ptr, n: i64) -> i64;
+    /// `pos_type seekoff(off_type, seekdir, openmode)`.
+    fn member_seekoff(ret: Ptr, off: i64, way: i32, which: i32) -> Ptr;
+    /// `pos_type seekpos(pos_type, openmode)`.
+    fn member_seekpos(ret: Ptr, pos: FposArg, which: i32) -> Ptr;
+    /// `codecvt::do_in` and `do_out`: `int f(state_type &, const From *,
+    /// const From *, const From *&, To *, To *, To *&)`.
+    fn member_convert(s: Ptr, f1: Ptr, l1: Ptr, m1: Ptr, f2: Ptr, l2: Ptr, m2: Ptr) -> i32;
+    /// `codecvt::do_unshift`: `int f(state_type &, To *, To *, To *&)`.
+    fn member_unshift(s: Ptr, f2: Ptr, l2: Ptr, m2: Ptr) -> i32;
+    /// `time_put::do_put(ostreambuf_iterator, ios_base &, char, const tm *,
+    /// char, char)` (D881).
+    fn member_put(ret: Ptr, dest: IterArg, ios: Ptr, fill: u8, t: Ptr, spec: u8, modifier: u8) -> Ptr;
+}
 
 /// `__fastfail(code)` (D911, `_ReportUnobservedException`): `int 0x29`
 /// with the code in ECX, which ends the process.

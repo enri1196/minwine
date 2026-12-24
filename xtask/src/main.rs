@@ -10,6 +10,7 @@ mod conformance;
 mod corpus;
 mod coverage;
 mod ctype;
+mod cxxnames;
 mod decisions;
 mod defs;
 mod deps;
@@ -75,6 +76,7 @@ API coverage
                                               MicrosoftDocs pages (D1115); downloads them once
   unicode-tables [--check]                    the normalization and IDNA tables of crates/rtl from the
                                               unicode-normalization crate and the pinned RFC 3454 (D1116)
+  cxx-names [--check]                         the x86 names of msvcp140's C++ exports, from its exports.def (D1175)
   vk-gen <vk.xml> [--check | --compile <dir>] the Vulkan tables from the pinned registry (D754, D1160);
                                               --compile: the C compiler's x86 and x64 offsets, from the
                                               headers in <dir>, for the test of the layout tables
@@ -465,6 +467,10 @@ fn main() -> ExitCode {
         "unicode-tables" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| unicode::run(&root, check))
+        }
+        "cxx-names" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| cxxnames::run(&root, check))
         }
         "vk-gen" => vkgen::run(&root, &args),
         "steam-gen" => steamgen::run(&root, &args),
