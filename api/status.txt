@@ -7463,3 +7463,5 @@ shlwapi.dll IsOS                                     partial  tests=conformance:
 vcruntime140.dll __AdjustPointer                         tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports,crt::cxxeh::rtti::tests   # the base sub-object a PMD places, virtual bases through the vbtable (D1178)
 ucrtbase.dll __strncnt                                   tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # characters before the terminator, at most count (Learn); NULL with count > 0 EINVAL and the handler (inferred) (D1178)
 ucrtbase.dll lgammal                                     partial  tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # long double is double: lgamma's core under its own name, partial as lgamma is (D137, D1178)
+# D1187, D1189: what Microsoft's XAudio2_7.dll imports, in both widths.
+msvcrt.dll _vsnwprintf                              partial  tests=conformance:m11_msvcrt_xaudio,conformance:m11_wow64_msvcrt_xaudio,crt::printf::tests   # as _vsnprintf, in UTF-16

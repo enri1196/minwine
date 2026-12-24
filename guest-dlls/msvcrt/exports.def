@@ -189,3 +189,30 @@ _strtoi64
 _strtoui64
 atoi
 atof
+; What Microsoft's own XAudio2_7.dll, X3DAudio1_7.dll and XAPOFX1_5.dll
+; import besides, in either width (D1187, D1189). The x86 ones use no float
+; form, which Windows' 32-bit msvcrt.dll does not export and ours does.
+; A block from _aligned_malloc is only ever freed by _aligned_free, so both
+; may be ucrtbase's.
+_vsnwprintf
+_XcptFilter = ucrtbase._seh_filter_exe
+_purecall = ucrtbase._purecall
+_aligned_free = ucrtbase._aligned_free
+_aligned_malloc = ucrtbase._aligned_malloc
+ceil = ucrtbase.ceil
+cos = ucrtbase.cos
+floor = ucrtbase.floor
+sin = ucrtbase.sin
+sqrt = ucrtbase.sqrt
+exp = ucrtbase.exp
+log = ucrtbase.log
+pow = ucrtbase.pow
+acosf = ucrtbase.acosf
+atan2f = ucrtbase.atan2f
+atanf = ucrtbase.atanf
+cosf = ucrtbase.cosf
+floorf = ucrtbase.floorf
+powf = ucrtbase.powf
+sinf = ucrtbase.sinf
+sqrtf = ucrtbase.sqrtf
+tanf = ucrtbase.tanf

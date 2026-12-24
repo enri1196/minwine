@@ -182,14 +182,12 @@ pub extern "C" fn _vsnprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 
 }
 
 /// [`BufOut`] in UTF-16 units.
-#[cfg(target_arch = "x86")]
 struct WideOut {
     buf: u64,
     cap: u64,
     n: u64,
 }
 
-#[cfg(target_arch = "x86")]
 impl Out<u16> for WideOut {
     fn put(&mut self, s: &[u16]) {
         let k = (s.len() as u64).min(self.cap.saturating_sub(self.n));
@@ -201,9 +199,8 @@ impl Out<u16> for WideOut {
 }
 
 /// `int _vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format,
-/// va_list args)`: [`_vsnprintf`]'s rules in UTF-16 units. Only the 32-bit
-/// DLL exports it: Microsoft's XAudio2_7.dll imports it (D1187).
-#[cfg(target_arch = "x86")]
+/// va_list args)`: [`_vsnprintf`]'s rules in UTF-16 units. Microsoft's
+/// XAudio2_7.dll imports it, in either width (D1187, D1189).
 #[unsafe(no_mangle)]
 pub extern "C" fn _vsnwprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
     let buf = nt_types::wide(buf);

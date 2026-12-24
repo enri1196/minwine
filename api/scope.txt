@@ -2406,6 +2406,7 @@ plan user32.dll ChangeWindowMessageFilterEx|GetDCEx|GetLayeredWindowAttributes|G
 plan shlwapi.dll PathMatchSpecW|AssocQueryStringW M9
 # D740 item 1: version.dll's three functions Notepad++ 8.9.9 imports.
 plan version.dll GetFileVersionInfoW|GetFileVersionInfoSizeW|VerQueryValueW M9
+plan msvcrt.dll _vsnwprintf|_XcptFilter|_purecall|_aligned_free|_aligned_malloc|ceil|cos|floor|sin|sqrt|exp|log|pow|acosf|atan2f|atanf|cosf|floorf|powf|sinf|sqrtf|tanf M11
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|dinput.dll|imm32.dll|comctl32.dll|uxtheme.dll|dwmapi.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs
