@@ -1,0 +1,10 @@
+# M11, D1121, D1122, self-checking (tests/guest-progs/m11_k32_misc.c): old
+# timer queue names, RegisterWaitForSingleObjectEx, pipe attributes,
+# GlobalAddAtomEx, SetEnvironmentStringsA, Toolhelp heaps and ANSI modules,
+# ReleasePseudoConsole and Beep's argument errors (no sound). Errors Learn
+# does not name are inferred. No native run yet.
+exe = m11_k32_misc.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

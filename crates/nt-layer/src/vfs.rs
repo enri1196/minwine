@@ -226,6 +226,16 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
     Ok(NtPath::File { root, components: parts, trailing_separator: trailing })
 }
 
+/// What follows a volume's root (`\??\C:\`, `\Device\HarddiskVolume1\`) in
+/// `name`: a file id (D1120), so any units.
+pub fn after_volume(name: &[u16]) -> Option<&[u16]> {
+    [Root::C, Root::Z].iter().flat_map(|r| [r.prefix(), r.device_prefix()]).find_map(|p| {
+        let (head, rest) = name.split_at_checked(p.len() + 1)?;
+        let head = String::from_utf16(head).ok()?;
+        (head.strip_suffix('\\')?.eq_ignore_ascii_case(p)).then_some(rest)
+    })
+}
+
 /// Normalize a name relative to the directory at `base`.
 pub fn normalize_relative(base: &NtPath, name: &str) -> Result<NtPath, NtStatus> {
     if name.starts_with('\\') {
@@ -1148,6 +1158,24 @@ impl Vfs {
             .flatten();
         let information = nt_types::file::created::FILE_OPENED;
         Ok(Some(Opened { file, meta, is_dir: link.directory, information, host, overlay: false }))
+    }
+
+    /// Does `path` lead through a symlink reparse point, or, unless
+    /// `last_opened` (it is opened itself), to one? `OBJ_DONT_REPARSE`'s
+    /// question (D1120). A host symlink that is not a reparse point is what
+    /// it leads to (D833).
+    pub fn meets_reparse(&self, path: &NtPath, last_opened: bool) -> Result<bool, NtStatus> {
+        let NtPath::File { root, components, .. } = path else { return Ok(false) };
+        let (_, skip) = self.base(*root, components);
+        for i in skip..components.len() {
+            // A component that is not there: the open says so.
+            let Ok(dir) = self.walk_dir(*root, &components[..i]) else { return Ok(false) };
+            let Some(name) = self.find(dir.file(), &components[i])? else { return Ok(false) };
+            if Self::link_at(dir.file(), &name).is_some() && !(last_opened && i + 1 == components.len()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The directory and host name of `path` (a [`NtPath::File`] below a

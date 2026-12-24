@@ -77,6 +77,7 @@ pub mod sid;
 pub mod sidstr;
 pub mod stackwalk;
 pub mod time;
+pub mod tone;
 pub mod uilang;
 pub mod unwind;
 pub mod utf8;

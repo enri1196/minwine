@@ -574,7 +574,11 @@ fn create_option_and_access_checks() {
     );
     assert_eq!(c(&mut t, RW, SYNC | 0x0100_0000), NtStatus::INVALID_PARAMETER);
     assert_eq!(c(&mut t, RW, SYNC | opt::FILE_DELETE_ON_CLOSE), NtStatus::INVALID_PARAMETER, "without DELETE");
-    assert_eq!(c(&mut t, RW, SYNC | opt::FILE_OPEN_BY_FILE_ID), NtStatus::NOT_SUPPORTED);
+    assert_eq!(
+        c(&mut t, RW, SYNC | opt::FILE_OPEN_BY_FILE_ID),
+        NtStatus::INVALID_PARAMETER,
+        "the name after the volume is no id (D1120)"
+    );
     assert_eq!(c(&mut t, RW | acc::ACCESS_SYSTEM_SECURITY, SYNC), NtStatus::PRIVILEGE_NOT_HELD);
     assert!(!t._dirs.path("work/f").exists(), "nothing was created by a refused call");
     // Neither synchronous option: an asynchronous file object (D260; it was
@@ -914,6 +918,7 @@ mod m11_k32_cpu;
 mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;
+mod m11_openid;
 mod m11_pspc_ntcalls;
 mod m11_reparse;
 mod m11_sysinfo;

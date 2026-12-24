@@ -42,34 +42,8 @@ fn disposition(creation: u32) -> Option<u32> {
     })
 }
 
-/// `HANDLE CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
-/// LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
-/// DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)`
-#[unsafe(no_mangle)]
-pub extern "system" fn CreateFileW(
-    name: u64,
-    access: u32,
-    share: u32,
-    sa: u64,
-    creation: u32,
-    flags: u32,
-    _template: u64,
-) -> u64 {
-    let Some(disp) = disposition(creation) else {
-        base::set_error(err::INVALID_PARAMETER);
-        return INVALID_HANDLE_VALUE;
-    };
-    if creation == 5 && access & (acc::GENERIC_WRITE | acc::FILE_WRITE_DATA | acc::GENERIC_ALL) == 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return INVALID_HANDLE_VALUE;
-    }
-    let mut path = match NtPath::new(name) {
-        Ok(p) => p,
-        Err(s) => {
-            base::nt_error(s);
-            return INVALID_HANDLE_VALUE;
-        }
-    };
+/// The NT create options of `FILE_FLAG_*` flags, and the access they add.
+pub(crate) fn create_options(flags: u32) -> (u32, u32) {
     let mut options = 0;
     if flags & flag::OVERLAPPED == 0 {
         options |= opt::FILE_SYNCHRONOUS_IO_NONALERT;
@@ -86,7 +60,7 @@ pub extern "system" fn CreateFileW(
     if flags & flag::SEQUENTIAL_SCAN != 0 {
         options |= opt::FILE_SEQUENTIAL_ONLY;
     }
-    let mut access = access | acc::SYNCHRONIZE | acc::FILE_READ_ATTRIBUTES;
+    let mut access = 0;
     if flags & flag::DELETE_ON_CLOSE != 0 {
         options |= opt::FILE_DELETE_ON_CLOSE;
         access |= acc::DELETE;
@@ -99,8 +73,47 @@ pub extern "system" fn CreateFileW(
     if flags & flag::OPEN_REPARSE_POINT != 0 {
         options |= opt::FILE_OPEN_REPARSE_POINT;
     }
+    (options, access)
+}
+
+/// `HANDLE CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
+/// LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
+/// DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFileW(
+    name: u64,
+    access: u32,
+    share: u32,
+    sa: u64,
+    creation: u32,
+    flags: u32,
+    _template: u64,
+) -> u64 {
+    create(name, access, share, sa, creation, flags, 0)
+}
+
+/// [`CreateFileW`], with `attributes` (`OBJ_*`) for the name's lookup
+/// besides the usual ones.
+pub(crate) fn create(name: u64, access: u32, share: u32, sa: u64, creation: u32, flags: u32, attributes: u32) -> u64 {
+    let Some(disp) = disposition(creation) else {
+        base::set_error(err::INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    };
+    if creation == 5 && access & (acc::GENERIC_WRITE | acc::FILE_WRITE_DATA | acc::GENERIC_ALL) == 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    }
+    let mut path = match NtPath::new(name) {
+        Ok(p) => p,
+        Err(s) => {
+            base::nt_error(s);
+            return INVALID_HANDLE_VALUE;
+        }
+    };
+    let (options, extra) = create_options(flags);
+    let access = access | acc::SYNCHRONIZE | acc::FILE_READ_ATTRIBUTES | extra;
     let case = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
-    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), case | base::inherit(sa));
+    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), case | base::inherit(sa) | attributes);
     let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),

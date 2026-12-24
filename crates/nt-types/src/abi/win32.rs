@@ -1703,3 +1703,60 @@ impl ProcessHeapEntry {
     /// `PROCESS_HEAP_ENTRY_BUSY`.
     pub const BUSY: u16 = 0x4;
 }
+
+crate::abi_struct! {
+    #[layout(size = 568, no_padding, plain)]
+    /// `MODULEENTRY32` (`tlhelp32.h`), the ANSI form of [`ModuleEntry32W`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ModuleEntry32A {
+        pub size: u32 = 0,
+        pub module_id: u32 = 4,
+        pub process_id: u32 = 8,
+        pub glblcnt_usage: u32 = 12,
+        pub proccnt_usage: u32 = 16,
+        pub _pad0: u32 = 20,
+        pub mod_base_addr: u64 = 24,
+        pub mod_base_size: u32 = 32,
+        pub _pad1: u32 = 36,
+        pub h_module: u64 = 40,
+        pub module: [u8; 256] = 48,
+        pub exe_path: [u8; 260] = 304,
+        pub _pad2: u32 = 564,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `HEAPLIST32` (`tlhelp32.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HeapList32 {
+        pub size: u64 = 0,
+        pub process_id: u32 = 8,
+        pub _pad0: u32 = 12,
+        pub heap_id: u64 = 16,
+        pub flags: u32 = 24,
+        pub _pad1: u32 = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// `HEAPENTRY32` (`tlhelp32.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HeapEntry32 {
+        pub size: u64 = 0,
+        pub handle: u64 = 8,
+        pub address: u64 = 16,
+        pub block_size: u64 = 24,
+        pub flags: u32 = 32,
+        pub lock_count: u32 = 36,
+        /// "Reserved; do not use or alter": here the block's index in its
+        /// heap.
+        pub reserved: u32 = 40,
+        pub process_id: u32 = 44,
+        pub heap_id: u64 = 48,
+    }
+}

@@ -161,8 +161,17 @@ fn name_a(table: u64, atom: u16, out: u64, size: i32) -> u32 {
     let m = if n == 0 {
         0
     } else {
-        imports::WideCharToMultiByte(0, 0, buf.as_ptr() as u64, n as i32, bytes.as_mut_ptr() as u64, bytes.len() as i32, 0, 0)
-            .max(0) as usize
+        imports::WideCharToMultiByte(
+            0,
+            0,
+            buf.as_ptr() as u64,
+            n as i32,
+            bytes.as_mut_ptr() as u64,
+            bytes.len() as i32,
+            0,
+            0,
+        )
+        .max(0) as usize
     };
     let p = GuestPtr::<u8>::new(out);
     match rtl::atom::copy_name(&bytes[..m], size.max(0) as usize, |i, c| p.add(i).write(c)) {
@@ -186,6 +195,19 @@ pub extern "system" fn GlobalAddAtomW(name: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalAddAtomA(name: u64) -> u32 {
     named(sel::ADD, sel::GLOBAL, name, Text::ansi)
+}
+
+/// `ATOM GlobalAddAtomExW(LPCWSTR lpString, DWORD Flags)`: Learn names no
+/// flag, so any is ignored (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GlobalAddAtomExW(name: u64, _flags: u32) -> u32 {
+    GlobalAddAtomW(name)
+}
+
+/// `ATOM GlobalAddAtomExA(LPCSTR lpString, DWORD Flags)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GlobalAddAtomExA(name: u64, _flags: u32) -> u32 {
+    GlobalAddAtomA(name)
 }
 
 /// `ATOM GlobalFindAtomW(LPCWSTR lpString)`.

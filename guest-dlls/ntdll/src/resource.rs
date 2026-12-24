@@ -30,8 +30,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo};
+use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, MemoryBasicInformation};
 use nt_types::file::{access, options, share};
+use nt_types::memory::MEM_COMMIT;
 use rtl::heap::RecursiveLock;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
@@ -74,6 +75,18 @@ fn resource_dir(nt: u64) -> Result<(u64, u64), u32> {
     Ok((u64::from(d.virtual_address), u64::from(d.size)))
 }
 
+/// The tag of a handle to a file mapped flat (`LDR_IS_DATAFILE`).
+const LDR_DATAFILE: u64 = 1;
+
+/// The bytes mapped alike from `base`, a view's first page: a flat view's
+/// length, page-rounded.
+fn extent(base: u64) -> Option<u64> {
+    let mut info = MemoryBasicInformation::default();
+    let size = size_of::<MemoryBasicInformation>() as u64;
+    let s = stubs::NtQueryVirtualMemory(CURRENT_PROCESS, base, 0, addr_of(&mut info), size, 0);
+    (s == 0 && info.allocation_base == base && info.state == MEM_COMMIT).then_some(info.region_size)
+}
+
 struct Tree {
     base: u64,
     root: u64,
@@ -86,10 +99,16 @@ struct Tree {
 }
 
 impl Tree {
-    /// A loaded image's tree.
-    fn new(base: u64) -> Result<Self, u32> {
-        if base == 0 || base & 3 != 0 {
+    /// The tree of a module handle: a loaded image's, or a file's that
+    /// `LoadLibraryEx` mapped for its resources (D1119): flat with bit 0
+    /// set, as an image with bit 1.
+    fn new(module: u64) -> Result<Self, u32> {
+        let base = module & !3;
+        if base == 0 || module & 3 == 3 {
             return Err(INVALID);
+        }
+        if module & LDR_DATAFILE != 0 {
+            return Self::flat(base, extent(base).ok_or(INVALID)?);
         }
         let nt = RtlImageNtHeader(base);
         if nt == 0 {
@@ -1066,11 +1085,14 @@ pub extern "system" fn LdrResGetRCConfig(module: u64, length: u64, config: u64, 
 
 /// `VOID LdrpResGetMappingSize(PVOID BaseAddress, PSIZE_T Size, ULONG
 /// Flags, BOOLEAN GetFileSizeFromLoadAsDataTable)` (phnt): an image's
-/// SizeOfImage (r2 `ldrres-gen-mapsize-*`: `eq-image=yes`).
+/// SizeOfImage (r2 `ldrres-gen-mapsize-*`: `eq-image=yes`); a data file's
+/// view (D1119, inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrpResGetMappingSize(base: u64, size: u64, _flags: u32, _from_table: u8) {
     let nt = RtlImageNtHeader(base & !3);
-    if size != 0 {
+    if size != 0 && base & LDR_DATAFILE != 0 {
+        write_u64(size, extent(base & !3).unwrap_or(0));
+    } else if size != 0 {
         write_u64(size, if nt == 0 { 0 } else { u64::from(headers(nt).size_of_image().infallible()) });
     }
 }

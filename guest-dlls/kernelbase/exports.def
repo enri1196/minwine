@@ -1008,3 +1008,19 @@ QueryIdleProcessorCycleTime
 QueryIdleProcessorCycleTimeEx
 GetProcessorSystemCycleTime
 EnableProcessOptionalXStateFeatures
+; D1119 to D1122: old and new kernel32 functions whose code is kernelbase's
+; on Windows too (run 49113584341).
+SetSearchPathMode
+Beep
+RegisterWaitForSingleObjectEx
+CreateDirectory2A
+CreateDirectory2W
+RemoveDirectory2A
+RemoveDirectory2W
+DeleteFile2A
+DeleteFile2W
+CreateFile3
+OpenFileById
+GetFileInformationByName
+GetNamedPipeAttribute
+ReleasePseudoConsole

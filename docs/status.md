@@ -2137,6 +2137,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   thread and of the process are recorded and read back; threads stay where Linux
   puts them. `QueryThreadCycleTime` and its relatives count CPU time at the
   time-stamp counter's rate. Cases `m11_k32_cpu_sets` and `m11_k32_cycles`.
+- The missing kernel32 functions of loading and files (M11, D1119 to D1122):
+  - `LoadLibraryEx` with the data-file and image-resource flags maps files of
+    any machine for their resources, behind handles the resource functions
+    take (D1119); `SetSearchPathMode`;
+  - `OpenFileById` for ids the process was given, `CreateFile3`,
+    `CreateDirectory2`, `RemoveDirectory2`, `DeleteFile2` and
+    `GetFileInformationByName`, with paths that refuse symbolic links (D1120);
+  - `GetNamedPipeAttribute` and `SetNamedPipeAttribute` (minwine keeps none to
+    set), and `GetNamedPipeHandleStateA` (D1121);
+  - `ReleasePseudoConsole`, `Beep` over winmm, and Toolhelp's heap lists and
+    ANSI module lists of the process itself (D1122);
+  - the 16-bit file functions (`_lopen` ...), the profile structures,
+    `GlobalAddAtomEx`, `SetEnvironmentStringsA`,
+    `RegisterWaitForSingleObjectEx`, `SetTimerQueueTimer` and
+    `CancelTimerQueueTimer`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

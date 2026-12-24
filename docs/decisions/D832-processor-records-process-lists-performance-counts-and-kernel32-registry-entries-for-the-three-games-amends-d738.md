@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1122
 - **Superseded by:** —
 
 **Decision.** minwine gains the kernel32 functions The Last of Us Part I,

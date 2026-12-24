@@ -2024,6 +2024,41 @@ impl NtLayer {
         Ok(Some((f.nt_path(), (m.dev(), m.ino()))))
     }
 
+    /// `FILE_OPEN_BY_FILE_ID` (D1120): the path and the identity of the file
+    /// whose id is the name's bytes, on the volume of the root handle, or
+    /// after the volume's name when there is no root (`\??\C:\<id>`; every
+    /// id is of the one volume). 8 bytes are a file id, 16 a 128-bit file
+    /// id, or an object id, which no file has. Documented: the two sizes and
+    /// that the file must exist. Inferred: `STATUS_INVALID_PARAMETER` for an
+    /// id no file has (as programs report NTFS to answer) and for any
+    /// disposition but `FILE_OPEN`. minwine's limit: only an id this process
+    /// was given is known.
+    fn id_target(&self, cf: &CreateFile) -> Result<Reopen, NtStatus> {
+        let object = &cf.object;
+        let mut name = object.name.as_deref().unwrap_or(&[]);
+        if object.root == Handle::NULL {
+            name = vfs::after_volume(name).ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+        } else if object.root.is_pseudo() {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        } else {
+            match &self.handles.get(object.root)?.object {
+                Object::File(f) if matches!(f.nt_path(), NtPath::File { .. }) => {}
+                Object::File(_) => return Err(NtStatus::INVALID_PARAMETER),
+                _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            }
+        }
+        if cf.disposition != nt_types::file::disposition::FILE_OPEN {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let name: Vec<u8> = name.iter().flat_map(|u| u.to_le_bytes()).collect();
+        let id = match name.as_chunks::<8>() {
+            ([id], []) | ([id, [0, 0, 0, 0, 0, 0, 0, 0]], []) => u64::from_le_bytes(*id),
+            ([_, _], []) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+            _ => return Err(NtStatus::INVALID_PARAMETER),
+        };
+        self.ids.lock().unwrap_or_else(|p| p.into_inner()).home(id).ok_or(NtStatus::INVALID_PARAMETER)
+    }
+
     pub(crate) fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
         let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
         if object.root == Handle::NULL {
@@ -2104,9 +2139,6 @@ impl NtLayer {
         }
         // Without either synchronous option the file object is asynchronous
         // (D260): its reads and writes need an explicit offset and may pend.
-        if o & opt::FILE_OPEN_BY_FILE_ID != 0 {
-            return Err(NtStatus::NOT_SUPPORTED);
-        }
         // Delete-on-close needs the right to delete (Windows checks this
         // before the open).
         if o & opt::FILE_DELETE_ON_CLOSE != 0 && access & acc::DELETE == 0 {
@@ -2118,13 +2150,17 @@ impl NtLayer {
         if access & acc::MAXIMUM_ALLOWED != 0 {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
+        let by_id = if o & opt::FILE_OPEN_BY_FILE_ID != 0 { Some(self.id_target(&cf)?) } else { None };
         // Relative to a pipe end or the pipe root (D282): the client end of
         // an anonymous pipe, or a named pipe (D284).
-        if let Some(r) = pipes::open_relative(self, &cf, access) {
+        if by_id.is_none()
+            && let Some(r) = pipes::open_relative(self, &cf, access)
+        {
             return r;
         }
         // A named pipe by its absolute name (D284).
-        if cf.object.root == Handle::NULL
+        if by_id.is_none()
+            && cf.object.root == Handle::NULL
             && let Some(name) = cf.object.name.as_deref().and_then(named::absolute_pipe_name)
             && !name.is_empty()
         {
@@ -2133,7 +2169,13 @@ impl NtLayer {
         }
         // A file reopened through its own handle (ReOpenFile, D833): its
         // current name, and the identity the new open must find there.
-        let (path, reopen) = match self.reopen_target(&cf.object)? {
+        // An open by file id (D1120) finds the file the same way.
+        let gone = if by_id.is_some() { NtStatus::INVALID_PARAMETER } else { NtStatus::INVALID_HANDLE };
+        let target = match by_id {
+            Some(t) => Some(t),
+            None => self.reopen_target(&cf.object)?,
+        };
+        let (path, reopen) = match target {
             Some((path, id)) => (path, Some(id)),
             None => (self.normalize(&cf.object)?, None),
         };
@@ -2188,6 +2230,11 @@ impl NtLayer {
                 let mut retried = false;
                 // A symlink reparse point is opened itself (D833).
                 let link_only = o & opt::FILE_OPEN_REPARSE_POINT != 0;
+                if cf.object.attributes & nt_types::file::OBJ_DONT_REPARSE != 0
+                    && self.vfs.meets_reparse(&path, link_only)?
+                {
+                    return Err(NtStatus::REPARSE_POINT_ENCOUNTERED);
+                }
                 let (opened, meta, rec) = loop {
                     let linked = if link_only { self.vfs.open_link(&path, &mode)? } else { None };
                     let opened = match linked.map_or_else(|| self.vfs.open(&path, &mode), Ok) {
@@ -2206,12 +2253,12 @@ impl NtLayer {
                         }
                         // The name no longer leads to the file (D833).
                         Err(NtStatus::OBJECT_NAME_NOT_FOUND | NtStatus::OBJECT_PATH_NOT_FOUND) if reopen.is_some() => {
-                            return Err(NtStatus::INVALID_HANDLE);
+                            return Err(gone);
                         }
                         r => r?,
                     };
                     if reopen.is_some_and(|id| id != (opened.meta.dev(), opened.meta.ino())) {
-                        return Err(NtStatus::INVALID_HANDLE);
+                        return Err(gone);
                     }
                     // Vfs opens without truncating: a sharing failure must leave data intact.
                     // The open's own stat (D390).

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** D767, D768, D902
+- **Amended by:** D767, D768, D902, D1119
 - **Superseded by:** —
 
 Recorded 2026-11-05 before phase-2 implementation. The user approved P1

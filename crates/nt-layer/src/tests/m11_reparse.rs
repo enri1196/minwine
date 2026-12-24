@@ -222,6 +222,40 @@ fn symlinks_are_reparse_points_read_back_listed_followed_and_deleted() {
     assert!(t._dirs.path("work/tdir").is_dir());
 }
 
+/// `OBJ_DONT_REPARSE` (D1120): no symlink reparse point is followed, at the
+/// end of the name or on the way.
+#[test]
+fn a_name_that_may_not_reparse_stops_at_a_reparse_point() {
+    let mut t = T::new("m11-dont-reparse");
+    std::fs::create_dir(t._dirs.path("work/tdir")).unwrap();
+    std::fs::write(t._dirs.path("work/tdir/f.txt"), b"f").unwrap();
+    let dir = symlink("tdir", "tdir", rp::SYMLINK_FLAG_RELATIVE);
+    assert_eq!(t.make_link(r"\??\C:\work\ld", true, &dir), NtStatus::SUCCESS);
+    let file = symlink(r"tdir\f.txt", r"tdir\f.txt", rp::SYMLINK_FLAG_RELATIVE);
+    assert_eq!(t.make_link(r"\??\C:\work\lf", false, &file), NtStatus::SUCCESS);
+    std::os::unix::fs::symlink("tdir", t._dirs.path("work/plain")).unwrap();
+    let mut open = |name: &str, disposition: u32, options: u32| {
+        t.set_name(0, name);
+        let at = field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes);
+        let flags = nt_types::file::OBJ_CASE_INSENSITIVE | nt_types::file::OBJ_DONT_REPARSE;
+        t.m.write_pod(at, &flags).unwrap();
+        let access = (acc::GENERIC_READ | acc::SYNCHRONIZE) as u64;
+        t.call(RawCall::new(
+            Sysno::NtCreateFile,
+            &[OUT, access, OA, IOSB, 0, 0, 7, disposition as u64, (SYNC | options) as u64, 0, 0],
+        ))
+    };
+    let met = NtStatus::REPARSE_POINT_ENCOUNTERED;
+    assert_eq!(open(r"\??\C:\work\tdir\f.txt", disp::FILE_OPEN, 0), NtStatus::SUCCESS);
+    assert_eq!(open(r"\??\C:\work\LD\f.txt", disp::FILE_OPEN, 0), met);
+    assert_eq!(open(r"\??\C:\work\ld\new", disp::FILE_CREATE, 0), met);
+    assert_eq!(open(r"\??\C:\work\lf", disp::FILE_OPEN, 0), met);
+    assert_eq!(open(r"\??\C:\work\lf", disp::FILE_OPEN, opt::FILE_OPEN_REPARSE_POINT), NtStatus::SUCCESS);
+    // A host symlink is no reparse point; a missing name is only that.
+    assert_eq!(open(r"\??\C:\work\plain\f.txt", disp::FILE_OPEN, 0), NtStatus::SUCCESS);
+    assert_eq!(open(r"\??\C:\work\none", disp::FILE_OPEN, 0), NtStatus::OBJECT_NAME_NOT_FOUND);
+}
+
 #[test]
 fn bad_reparse_requests_get_the_windows_statuses() {
     let mut t = T::new("m11-symlink-bad");

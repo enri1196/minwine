@@ -183,6 +183,9 @@ impl NtStatus {
     /// M11 (D833): a reparse buffer whose lengths or names are wrong; an
     /// empty symlink target (`ERROR_INVALID_REPARSE_DATA`, 4392).
     pub const IO_REPARSE_DATA_INVALID: Self = Self(0xC000_0278);
+    /// M11 (D1120): a name opened with `OBJ_DONT_REPARSE` leads through a
+    /// reparse point (`ERROR_REPARSE_POINT_ENCOUNTERED`, 4395).
+    pub const REPARSE_POINT_ENCOUNTERED: Self = Self(0xC000_050B);
     // M7: exceptions.
     pub const GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
     pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);

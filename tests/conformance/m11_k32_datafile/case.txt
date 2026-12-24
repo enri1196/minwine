@@ -1,0 +1,7 @@
+# M11, D1119: data-file and image-resource loads of 32-bit, ARM64 and 64-bit
+# images, and the resource functions on their handles
+# (tests/guest-progs/m11_k32_datafile.c).
+exe = m11_k32_datafile.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

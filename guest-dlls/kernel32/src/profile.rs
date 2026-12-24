@@ -533,6 +533,78 @@ pub extern "system" fn WritePrivateProfileStringA(section: u64, key: u64, string
     WritePrivateProfileStringW(addr(&s), addr(&k), addr(&v), addr(&f))
 }
 
+/// `ERROR_INVALID_DATA`, `ERROR_BAD_LENGTH`, `ERROR_INVALID_PARAMETER`.
+const ERROR_INVALID_DATA: u32 = 13;
+const ERROR_BAD_LENGTH: u32 = 24;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+
+/// `BOOL GetPrivateProfileStructW(LPCWSTR lpszSection, LPCWSTR lpszKey,
+/// LPVOID lpStruct, UINT uSizeStruct, LPCWSTR szFile)`: the bytes
+/// `WritePrivateProfileStruct` wrote, once their checksum is right (Learn);
+/// otherwise nothing is written. The errors are inferred: no such file or
+/// key is `ERROR_FILE_NOT_FOUND`, another size `ERROR_BAD_LENGTH`, and a
+/// value that is not hexadecimal or has a wrong checksum
+/// `ERROR_INVALID_DATA`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPrivateProfileStructW(section: u64, key: u64, out: u64, size: u32, name: u64) -> u32 {
+    let e = 'e: {
+        if section == 0 || key == 0 || out == 0 {
+            break 'e ERROR_INVALID_PARAMETER;
+        }
+        let (Some(s), Some(k)) = (owned(section), owned(key)) else { return no_memory() };
+        let Some(t) = text(name) else { break 'e ERROR_FILE_NOT_FOUND };
+        let Some(v) = profile::value(&t, &s, &k) else { break 'e ERROR_FILE_NOT_FOUND };
+        match profile::struct_data(v, size as usize) {
+            Ok(data) => {
+                let p = GuestPtr::<u8>::new(out);
+                for (i, b) in data.enumerate() {
+                    p.add(i).write(b);
+                }
+                return 1;
+            }
+            Err(profile::StructError::Size) => ERROR_BAD_LENGTH,
+            Err(profile::StructError::Data) => ERROR_INVALID_DATA,
+        }
+    };
+    imports::SetLastError(e);
+    0
+}
+
+/// `BOOL GetPrivateProfileStructA(LPCSTR lpszSection, LPCSTR lpszKey, LPVOID
+/// lpStruct, UINT uSizeStruct, LPCSTR szFile)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPrivateProfileStructA(section: u64, key: u64, out: u64, size: u32, name: u64) -> u32 {
+    let (Ok(s), Ok(k), Ok(f)) = (ansi_name(section), ansi_name(key), ansi_name(name)) else { return no_memory() };
+    GetPrivateProfileStructW(addr(&s), addr(&k), out, size, addr(&f))
+}
+
+/// `BOOL WritePrivateProfileStructW(LPCWSTR lpszSection, LPCWSTR lpszKey,
+/// LPVOID lpStruct, UINT uSizeStruct, LPCWSTR szFile)`: the bytes and their
+/// checksum as `WritePrivateProfileStringW`'s string; a NULL struct deletes
+/// the key and a NULL key the section (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn WritePrivateProfileStructW(section: u64, key: u64, data: u64, size: u32, name: u64) -> u32 {
+    if key == 0 || data == 0 {
+        return WritePrivateProfileStringW(section, key, 0, name);
+    }
+    let mut v: Units = Vec::new_in(ProcessHeap::new());
+    if v.try_reserve_exact(2 * size as usize + 3).is_err() {
+        return no_memory();
+    }
+    let p = GuestPtr::<u8>::new(data);
+    profile::struct_value((0..size as usize).map(|i| p.add(i).read()), |c| v.push(c));
+    v.push(0);
+    WritePrivateProfileStringW(section, key, v.as_ptr() as u64, name)
+}
+
+/// `BOOL WritePrivateProfileStructA(LPCSTR lpszSection, LPCSTR lpszKey,
+/// LPVOID lpStruct, UINT uSizeStruct, LPCSTR szFile)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WritePrivateProfileStructA(section: u64, key: u64, data: u64, size: u32, name: u64) -> u32 {
+    let (Ok(s), Ok(k), Ok(f)) = (ansi_name(section), ansi_name(key), ansi_name(name)) else { return no_memory() };
+    WritePrivateProfileStructW(addr(&s), addr(&k), data, size, addr(&f))
+}
+
 /// The strings of a double-NUL list of UTF-16 units at `p`, at most
 /// [`MAX_SECTION`] units read.
 fn entries(p: u64) -> Option<Units> {

@@ -1175,6 +1175,17 @@ pub extern "system" fn ClosePseudoConsole(pc: u64) {
     call(0, nt_types::console::alloc_op::CLOSE_PSEUDO, addr_of(&mut req), size_of::<ClosePseudoRequest>(), 0, 0, 0);
 }
 
+/// `HRESULT ReleasePseudoConsole(HPCON hPC)` (D1122): the pseudoconsole
+/// closes by itself once the processes attached to it have left; the
+/// `HPCON` still needs [`ClosePseudoConsole`]. Another value is
+/// `E_INVALIDARG`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReleasePseudoConsole(pc: u64) -> u32 {
+    let mut req = ClosePseudoRequest { hpcon: pc };
+    let len = size_of::<ClosePseudoRequest>();
+    pseudo_hresult(call(0, nt_types::console::alloc_op::RELEASE_PSEUDO, addr_of(&mut req), len, 0, 0, 0))
+}
+
 // ------------------------------------------------------------ control events (D654)
 
 /// The most handlers `SetConsoleCtrlHandler` keeps (D57's 64); one more is

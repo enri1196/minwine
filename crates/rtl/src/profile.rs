@@ -424,6 +424,54 @@ pub fn double_nul_list<'n, T: Copy + Default + 'n>(
     at as u32
 }
 
+/// Why a value is no [`struct_data`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StructError {
+    /// It holds another number of bytes than asked for.
+    Size,
+    /// A character that is no hexadecimal digit, or a wrong checksum.
+    Data,
+}
+
+/// `WritePrivateProfileStruct`'s value for `data`, through `emit`: each byte
+/// as two upper-case hexadecimal digits, then the checksum's two (doc: "a
+/// checksum ... appended to the end of the data"). The checksum is the sum
+/// of the bytes modulo 256 (inferred).
+pub fn struct_value(data: impl Iterator<Item = u8>, mut emit: impl FnMut(u16)) {
+    let mut put = |b: u8| {
+        for d in [b >> 4, b & 0xF] {
+            emit(u16::from(b"0123456789ABCDEF"[usize::from(d)]));
+        }
+    };
+    let mut sum = 0u8;
+    for b in data {
+        put(b);
+        sum = sum.wrapping_add(b);
+    }
+    put(sum);
+}
+
+/// The `size` bytes [`struct_value`] wrote as `value`, once its length and
+/// checksum are right.
+pub fn struct_data(value: &[u16], size: usize) -> Result<impl Iterator<Item = u8> + '_, StructError> {
+    let digit = |c: u16| char::from_u32(u32::from(c)).and_then(|c| c.to_digit(16)).map(|d| d as u8);
+    if size.checked_add(1).and_then(|n| n.checked_mul(2)) != Some(value.len()) {
+        return Err(StructError::Size);
+    }
+    let bytes = value.as_chunks::<2>().0;
+    let mut sum = 0u8;
+    for (i, [hi, lo]) in bytes.iter().enumerate() {
+        let (Some(hi), Some(lo)) = (digit(*hi), digit(*lo)) else { return Err(StructError::Data) };
+        let b = hi << 4 | lo;
+        if i < size {
+            sum = sum.wrapping_add(b);
+        } else if b != sum {
+            return Err(StructError::Data);
+        }
+    }
+    Ok(bytes[..size].iter().map(move |[hi, lo]| digit(*hi).unwrap_or(0) << 4 | digit(*lo).unwrap_or(0)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,6 +577,21 @@ mod tests {
         assert_eq!(edit(|e| write_section(&t, &w("zz"), none, &mut |s| e(s))), None);
         let r = edit(|e| write_section(&t, &w("b"), Some(core::iter::empty()), &mut |s| e(s)));
         assert_eq!(r.as_deref(), Some("[a]\r\nk=1\r\n;c\r\n[b]\r\n"));
+    }
+
+    #[test]
+    fn structs() {
+        let data = [0x01u8, 0xAB, 0xFF, 0x00];
+        let mut v = Vec::new();
+        struct_value(data.iter().copied(), |c| v.push(c));
+        assert_eq!(v, w("01ABFF00AB"));
+        assert_eq!(struct_data(&v, 4).unwrap().collect::<Vec<u8>>(), data);
+        assert_eq!(struct_data(&w("01abff00ab"), 4).unwrap().collect::<Vec<u8>>(), data);
+        assert_eq!(struct_data(&v, 3).err(), Some(StructError::Size));
+        assert_eq!(struct_data(&v, usize::MAX).err(), Some(StructError::Size));
+        assert_eq!(struct_data(&w("01ABFF00AC"), 4).err(), Some(StructError::Data));
+        assert_eq!(struct_data(&w("01ABFG00AB"), 4).err(), Some(StructError::Data));
+        assert_eq!(struct_data(&w("00"), 0).unwrap().count(), 0);
     }
 
     #[test]

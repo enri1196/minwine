@@ -411,6 +411,12 @@ plan advapi32.dll GetUserNameA|GetUserNameW M10
 # D1107: thread and process CPU sets, processor groups and cycle times, pulled forward (user, 2026-12-24).
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-processthreads-*.dll|api-ms-win-core-processtopology-*.dll|api-ms-win-core-realtime-*.dll|api-ms-win-core-sysinfo-*.dll GetThreadGroupAffinity|GetThreadInformation|GetThreadSelectedCpuSets|GetThreadSelectedCpuSetMasks|SetThreadSelectedCpuSetMasks|GetProcessDefaultCpuSets|GetProcessDefaultCpuSetMasks|SetProcessDefaultCpuSets|SetProcessDefaultCpuSetMasks|GetProcessGroupAffinity|GetActiveProcessorGroupCount|GetProcessorSystemCycleTime|QueryIdleProcessorCycleTime|QueryIdleProcessorCycleTimeEx|QueryProcessCycleTime|QueryThreadCycleTime|EnableProcessOptionalXStateFeatures M11
 
+# D1119 to D1122: the 39 missing kernel32 functions of loading and files the
+# user asked for on 2026-12-24. Before the `later` rules that name them.
+plan kernel32.dll|kernelbase.dll SetSearchPathMode|Beep|RegisterWaitForSingleObjectEx|CreateDirectory2A|CreateDirectory2W|RemoveDirectory2A|RemoveDirectory2W|DeleteFile2A|DeleteFile2W|CreateFile3|OpenFileById|GetFileInformationByName|GetNamedPipeAttribute|ReleasePseudoConsole|SetTimerQueueTimer|CancelTimerQueueTimer|SetNamedPipeAttribute|GetNamedPipeHandleStateA|GetPrivateProfileStructA|GetPrivateProfileStructW|WritePrivateProfileStructA|WritePrivateProfileStructW|GlobalAddAtomExA|GlobalAddAtomExW|Heap32ListFirst|Heap32ListNext|Heap32First|Heap32Next|Module32First|Module32Next|SetEnvironmentStringsA|_lopen|_lcreat|_lread|_lwrite|_hread|_hwrite|_llseek|_lclose M11
+# Their API set contracts, hosted by kernel32 or kernelbase.
+plan api-ms-win-core-*.dll Beep|OpenFileById|GetNamedPipeHandleStateA|GlobalAddAtomExA|GlobalAddAtomExW|Heap32First|Heap32ListFirst|Heap32ListNext|Heap32Next|Module32First|Module32Next|SetEnvironmentStringsA M11
+
 # ------------------------------------------------------- M11 a target program
 # D795: the fiber family the game's kernel32!CreateFiber stopped on (D791),
 # with ntdll's RtlUserFiberStart, where a new fiber starts.

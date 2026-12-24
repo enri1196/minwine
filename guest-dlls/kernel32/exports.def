@@ -1015,3 +1015,44 @@ SetProcessDefaultCpuSetMasks = kernelbase.SetProcessDefaultCpuSetMasks
 SetProcessDefaultCpuSets = kernelbase.SetProcessDefaultCpuSets
 SetThreadSelectedCpuSetMasks = kernelbase.SetThreadSelectedCpuSetMasks
 GetActiveProcessorGroupCount
+; M11 (D1119 to D1122): code that jumps to kernelbase's, then kernel32's own,
+; each as Windows' is (run 49113584341).
+SetSearchPathMode = k32_SetSearchPathMode
+Beep = k32_Beep
+RegisterWaitForSingleObjectEx = k32_RegisterWaitForSingleObjectEx
+CreateDirectory2A = k32_CreateDirectory2A
+CreateDirectory2W = k32_CreateDirectory2W
+RemoveDirectory2A = k32_RemoveDirectory2A
+RemoveDirectory2W = k32_RemoveDirectory2W
+DeleteFile2A = k32_DeleteFile2A
+DeleteFile2W = k32_DeleteFile2W
+CreateFile3 = k32_CreateFile3
+OpenFileById = k32_OpenFileById
+GetFileInformationByName = k32_GetFileInformationByName
+GetNamedPipeAttribute = k32_GetNamedPipeAttribute
+ReleasePseudoConsole = k32_ReleasePseudoConsole
+CancelTimerQueueTimer
+SetTimerQueueTimer
+SetNamedPipeAttribute
+GetNamedPipeHandleStateA
+GetPrivateProfileStructA
+GetPrivateProfileStructW
+WritePrivateProfileStructA
+WritePrivateProfileStructW
+GlobalAddAtomExA
+GlobalAddAtomExW
+Heap32First
+Heap32ListFirst
+Heap32ListNext
+Heap32Next
+Module32First
+Module32Next
+SetEnvironmentStringsA
+_hread
+_hwrite
+_lclose
+_lcreat
+_llseek
+_lopen
+_lread
+_lwrite

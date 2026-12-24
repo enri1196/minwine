@@ -18,16 +18,19 @@
 //! and a process snapshot ignores the id; success leaves the last error.
 //!
 //! minwine does not read another process's loader list, heaps or threads:
-//! a module snapshot of another live process fails with
-//! `ERROR_NOT_SUPPORTED` (`limit toolhelp-system`), a heap list is empty,
-//! and the thread list holds this process's threads only (`limit
-//! process-list-other-threads`, D832).
+//! a module or heap snapshot of another live process fails with
+//! `ERROR_NOT_SUPPORTED` (`limit toolhelp-system`), and the thread list
+//! holds this process's threads only (`limit process-list-other-threads`,
+//! D832). A heap snapshot of this process lists its heaps; their blocks are
+//! not part of a snapshot, as on Windows: `Heap32First` and `Heap32Next`
+//! walk the live heap.
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use nt_types::abi::{
-    LdrDataTableEntry, ModuleEntry32W, Peb, PebLdrData, ProcessEntry32A, ProcessEntry32W, SecurityAttributes,
-    SystemProcessInformation, SystemThreadInformation, ThreadEntry32, UnicodeString,
+    HeapEntry32, HeapList32, LdrDataTableEntry, ModuleEntry32A, ModuleEntry32W, Peb, PebLdrData, ProcessEntry32A,
+    ProcessEntry32W, ProcessHeapEntry, SecurityAttributes, SystemProcessInformation, SystemThreadInformation,
+    ThreadEntry32, UnicodeString,
 };
 
 use crate::imports;
@@ -44,6 +47,7 @@ fn fail(e: u32) -> u32 {
     FALSE
 }
 
+const TH32CS_SNAPHEAPLIST: u32 = 0x1;
 const TH32CS_SNAPPROCESS: u32 = 0x2;
 const TH32CS_SNAPTHREAD: u32 = 0x4;
 const TH32CS_SNAPMODULE: u32 = 0x8;
@@ -57,8 +61,8 @@ const THREAD_ENTRY: u32 = size_of::<ThreadEntry32>() as u32;
 
 nt_types::abi_struct! {
     #[layout(size = 32, no_padding)]
-    /// The snapshot section's header, followed by `modules`
-    /// [`ModuleEntry32W`]s, `processes` [`ProcessEntry32W`]s and `threads`
+    /// The snapshot section's header, followed by `heaps` heap handles,
+    /// `count` [`ModuleEntry32W`]s, `processes` [`ProcessEntry32W`]s and `threads`
     /// [`ThreadEntry32`]s. Only kernel32 reads it, through the snapshot
     /// handle's view.
     #[repr(C)]
@@ -71,14 +75,24 @@ nt_types::abi_struct! {
         next_process: u32 = 12,
         threads: u32 = 16,
         next_thread: u32 = 20,
-        /// Zero.
-        reserved: u64 = 24,
+        /// The number of heap handles.
+        heaps: u32 = 24,
+        next_heap: u32 = 28,
     }
 }
+
+const ENTRY_A: u32 = size_of::<ModuleEntry32A>() as u32;
+const HEAP_LIST: u32 = size_of::<HeapList32>() as u32;
+const HEAP_ENTRY: u32 = size_of::<HeapEntry32>() as u32;
+/// `HF32_DEFAULT`; `LF32_FIXED`, `LF32_FREE`.
+const HF32_DEFAULT: u32 = 1;
+const LF32_FIXED: u32 = 1;
+const LF32_FREE: u32 = 2;
 
 const PAGE_READWRITE: u32 = 0x04;
 const FILE_MAP_ALL_ACCESS: u32 = 0xF001F;
 const ERROR_BAD_LENGTH: u32 = 24;
+const ERROR_INVALID_DATA: u32 = 13;
 const ERROR_NO_MORE_FILES: u32 = 18;
 
 /// The process's loader list head and its first link.
@@ -102,9 +116,15 @@ fn copy_name(dst: &mut [u16], us: GuestPtr<UnicodeString>) {
     dst[n] = 0;
 }
 
-/// The snapshot's module entries after its header at `view`.
-fn entries(view: u64) -> GuestPtr<ModuleEntry32W> {
+/// The snapshot's heap handles, after its header at `view`.
+fn heap_ids(view: u64) -> GuestPtr<u64> {
     GuestPtr::new(view + size_of::<Header>() as u64)
+}
+
+/// The snapshot's module entries, after its heap handles.
+fn entries(view: u64) -> GuestPtr<ModuleEntry32W> {
+    let heaps = field!(GuestPtr::<Header>::new(view), Header.heaps).read();
+    GuestPtr::new(heap_ids(view).add(heaps as usize).addr())
 }
 
 /// The snapshot's process entries, after its module entries.
@@ -232,7 +252,7 @@ fn fill_processes(view: u64, list: u64) {
 
 /// `HANDLE CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID)`
 /// (D738, D832): the current process's modules (`th32ProcessID` 0 or its
-/// own id), the system's processes, this process's threads.
+/// own id) and heaps, the system's processes, this process's threads.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> u64 {
     let saved = imports::GetLastError();
@@ -242,7 +262,8 @@ pub extern "system" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> u64 {
     // (`toolhelp-thread-first-on-process-snapshot 1`,
     // `toolhelp-process-first-on-thread-snapshot 1`, D832).
     let lists = flags & (TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD) != 0;
-    let other = modules && pid != 0 && pid != own;
+    let heaps = flags & TH32CS_SNAPHEAPLIST != 0;
+    let other = (modules || heaps) && pid != 0 && pid != own;
     let list = if lists || other { process_list() } else { None };
     if (lists || other) && list.is_none() {
         fail(ERROR_NOT_SUPPORTED);
@@ -257,7 +278,7 @@ pub extern "system" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> u64 {
         });
     }
     if other {
-        // Another live process's modules: not read (`limit toolhelp-system`).
+        // Another live process's modules or heaps: not read (`limit toolhelp-system`).
         fail(if exists { ERROR_NOT_SUPPORTED } else { ERROR_INVALID_PARAMETER });
         return INVALID_HANDLE_VALUE;
     }
@@ -277,7 +298,9 @@ pub extern "system" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> u64 {
     } else {
         0
     };
+    let heap_count = if heaps { imports::GetProcessHeaps(0, 0) } else { 0 };
     let size = size_of::<Header>() as u64
+        + u64::from(heap_count) * size_of::<u64>() as u64
         + count * u64::from(ENTRY)
         + processes * u64::from(PROCESS_ENTRY)
         + threads * u64::from(THREAD_ENTRY);
@@ -298,8 +321,14 @@ pub extern "system" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> u64 {
     if h != 0 {
         let view = imports::MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, 0);
         if view != 0 {
-            let n = if modules { fill(view, own, count) } else { 0 };
             let header = GuestPtr::<Header>::new(view);
+            // A heap destroyed since the count leaves a 0 handle at the end.
+            field!(header, Header.heaps).write(heap_count);
+            field!(header, Header.next_heap).write(0);
+            if heaps {
+                imports::GetProcessHeaps(heap_count, heap_ids(view).addr());
+            }
+            let n = if modules { fill(view, own, count) } else { 0 };
             field!(header, Header.count).write(n as u32);
             field!(header, Header.next).write(0);
             field!(header, Header.processes).write(processes as u32);
@@ -322,11 +351,11 @@ pub extern "system" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> u64 {
     out
 }
 
-/// The next module entry of snapshot `h` into `me`, from the first when
-/// `first`.
-fn module_entry(h: u64, me: u64, first: bool) -> u32 {
-    let me = GuestPtr::<ModuleEntry32W>::new(me);
-    if me.addr() == 0 || field!(me, ModuleEntry32W.size).read() < ENTRY {
+/// The next module entry of snapshot `h`, from the first when `first`,
+/// given to `put`. `size` is the caller's `dwSize` (pointer `entry`), at
+/// least `want`.
+fn module_entry(h: u64, entry: u64, want: u32, first: bool, put: impl FnOnce(ModuleEntry32W)) -> u32 {
+    if entry == 0 || GuestPtr::<u32>::new(entry).read() < want {
         return fail(ERROR_BAD_LENGTH);
     }
     let view = imports::MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, 0);
@@ -337,7 +366,7 @@ fn module_entry(h: u64, me: u64, first: bool) -> u32 {
     let count = field!(header, Header.count).read();
     let index = if first { 0 } else { field!(header, Header.next).read() };
     let r = if index < count {
-        me.write(entries(view).add(index as usize).read());
+        put(entries(view).add(index as usize).read());
         field!(header, Header.next).write(index + 1);
         TRUE
     } else {
@@ -354,6 +383,7 @@ fn module_entry(h: u64, me: u64, first: bool) -> u32 {
 enum List {
     Processes,
     Threads,
+    Heaps,
 }
 
 /// The `index`th entry of `list` in snapshot `h`'s view, from the first
@@ -373,6 +403,7 @@ fn list_entry(h: u64, entry: u64, want: u32, list: List, first: bool, put: impl 
     let (count, next) = match list {
         List::Processes => (field!(header, Header.processes), field!(header, Header.next_process)),
         List::Threads => (field!(header, Header.threads), field!(header, Header.next_thread)),
+        List::Heaps => (field!(header, Header.heaps), field!(header, Header.next_heap)),
     };
     let count = count.read();
     let index = if first { 0 } else { next.read() };
@@ -424,6 +455,35 @@ fn thread(h: u64, te: u64, first: bool) -> u32 {
     })
 }
 
+fn module_w(h: u64, me: u64, first: bool) -> u32 {
+    module_entry(h, me, ENTRY, first, |m| GuestPtr::<ModuleEntry32W>::new(me).write(m))
+}
+
+fn module_a(h: u64, me: u64, first: bool) -> u32 {
+    module_entry(h, me, ENTRY_A, first, |mut m| {
+        let (mut module, mut exe_path) = ([0u8; 256], [0u8; 260]);
+        // CP_ACP, each name's NUL included; a name that does not fit is cut.
+        imports::WideCharToMultiByte(0, 0, addr_of(&mut m.module), -1, addr_of(&mut module), 256, 0, 0);
+        imports::WideCharToMultiByte(0, 0, addr_of(&mut m.exe_path), -1, addr_of(&mut exe_path), 260, 0, 0);
+        (module[255], exe_path[259]) = (0, 0);
+        GuestPtr::<ModuleEntry32A>::new(me).write(ModuleEntry32A {
+            size: ENTRY_A,
+            module_id: m.module_id,
+            process_id: m.process_id,
+            glblcnt_usage: m.glblcnt_usage,
+            proccnt_usage: m.proccnt_usage,
+            _pad0: 0,
+            mod_base_addr: m.mod_base_addr,
+            mod_base_size: m.mod_base_size,
+            _pad1: 0,
+            h_module: m.h_module,
+            module,
+            exe_path,
+            _pad2: 0,
+        });
+    })
+}
+
 /// `BOOL Process32FirstW(HANDLE hSnapshot, LPPROCESSENTRY32W lppe)` (D832).
 #[unsafe(no_mangle)]
 pub extern "system" fn Process32FirstW(h: u64, pe: u64) -> u32 {
@@ -466,12 +526,134 @@ pub extern "system" fn Thread32Next(h: u64, te: u64) -> u32 {
 /// otherwise; `ERROR_BAD_LENGTH` inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn Module32FirstW(h: u64, me: u64) -> u32 {
-    module_entry(h, me, true)
+    module_w(h, me, true)
 }
 
 /// `BOOL Module32NextW(HANDLE hSnapshot, LPMODULEENTRY32W lpme)`: FALSE
 /// with `ERROR_NO_MORE_FILES` after the last.
 #[unsafe(no_mangle)]
 pub extern "system" fn Module32NextW(h: u64, me: u64) -> u32 {
-    module_entry(h, me, false)
+    module_w(h, me, false)
+}
+
+/// `BOOL Module32First(HANDLE hSnapshot, LPMODULEENTRY32 lpme)`: the W entry
+/// with its names in the ANSI code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn Module32First(h: u64, me: u64) -> u32 {
+    module_a(h, me, true)
+}
+
+/// `BOOL Module32Next(HANDLE hSnapshot, LPMODULEENTRY32 lpme)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Module32Next(h: u64, me: u64) -> u32 {
+    module_a(h, me, false)
+}
+
+// ------------------------------------------------------------ heaps
+
+fn heap_list(h: u64, hl: u64, first: bool) -> u32 {
+    list_entry(h, hl, HEAP_LIST, List::Heaps, first, |view, i| {
+        let heap_id = heap_ids(view).add(i).read();
+        GuestPtr::<HeapList32>::new(hl).write(HeapList32 {
+            size: u64::from(HEAP_LIST),
+            process_id: imports::GetCurrentProcessId(),
+            _pad0: 0,
+            heap_id,
+            flags: if heap_id == imports::GetProcessHeap() { HF32_DEFAULT } else { 0 },
+            _pad1: 0,
+        });
+    })
+}
+
+/// `BOOL Heap32ListFirst(HANDLE hSnapshot, LPHEAPLIST32 lphl)`: a heap's id
+/// is its handle (inferred). `dwSize` must be the structure's exactly, as
+/// for the other lists (`ERROR_BAD_LENGTH`, inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn Heap32ListFirst(h: u64, hl: u64) -> u32 {
+    heap_list(h, hl, true)
+}
+
+/// `BOOL Heap32ListNext(HANDLE hSnapshot, LPHEAPLIST32 lphl)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Heap32ListNext(h: u64, hl: u64) -> u32 {
+    heap_list(h, hl, false)
+}
+
+/// Move `e` to the next block of `heap`, over its regions and uncommitted
+/// ranges; false with `HeapWalk`'s error.
+fn next_block(heap: u64, e: &mut ProcessHeapEntry) -> bool {
+    while imports::HeapWalk(heap, addr_of(e)) != 0 {
+        if e.flags & (ProcessHeapEntry::REGION | ProcessHeapEntry::UNCOMMITTED_RANGE) == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `BOOL Heap32First(LPHEAPENTRY32 lphe, DWORD th32ProcessID, ULONG_PTR
+/// th32HeapID)`: `ERROR_NO_MORE_FILES` for an empty heap or an id that is no
+/// heap (Learn). Another process's heaps are not read: a live one's is
+/// `ERROR_NOT_SUPPORTED`, one that does not exist `ERROR_INVALID_PARAMETER`
+/// (inferred). A block's handle is its address, and a moveable block is
+/// `LF32_FIXED` as any other, since `HeapWalk` does not tell it apart
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn Heap32First(le: u64, pid: u32, heap: u64) -> u32 {
+    if le == 0 || GuestPtr::<u64>::new(le).read() != u64::from(HEAP_ENTRY) {
+        return fail(ERROR_BAD_LENGTH);
+    }
+    if pid != imports::GetCurrentProcessId() {
+        let mut exists = false;
+        if let Some(l) = process_list() {
+            each_process(l.addr(), |_, p| exists |= p.unique_process_id == u64::from(pid));
+        }
+        return fail(if exists { ERROR_NOT_SUPPORTED } else { ERROR_INVALID_PARAMETER });
+    }
+    let mut e = ProcessHeapEntry::default();
+    if !next_block(heap, &mut e) {
+        return fail(ERROR_NO_MORE_FILES);
+    }
+    put_block(le, heap, &e, 0);
+    TRUE
+}
+
+/// `BOOL Heap32Next(LPHEAPENTRY32 lphe)`: the block after `lphe`'s. When
+/// that block is gone since, the walk goes on by its index, and is
+/// `ERROR_INVALID_DATA` when the heap has fewer blocks now (Learn: a heap
+/// changed so that the walk cannot continue).
+#[unsafe(no_mangle)]
+pub extern "system" fn Heap32Next(le: u64) -> u32 {
+    if le == 0 || GuestPtr::<u64>::new(le).read() != u64::from(HEAP_ENTRY) {
+        return fail(ERROR_BAD_LENGTH);
+    }
+    let from = GuestPtr::<HeapEntry32>::new(le).read();
+    let index = from.reserved.wrapping_add(1);
+    let mut e = ProcessHeapEntry { data: from.address, ..Default::default() };
+    if !next_block(from.heap_id, &mut e) {
+        if imports::GetLastError() != ERROR_INVALID_PARAMETER {
+            return fail(ERROR_NO_MORE_FILES);
+        }
+        e = ProcessHeapEntry::default();
+        for _ in 0..=index {
+            if !next_block(from.heap_id, &mut e) {
+                return fail(ERROR_INVALID_DATA);
+            }
+        }
+    }
+    put_block(le, from.heap_id, &e, index);
+    TRUE
+}
+
+fn put_block(le: u64, heap: u64, e: &ProcessHeapEntry, index: u32) {
+    GuestPtr::<HeapEntry32>::new(le).write(HeapEntry32 {
+        size: u64::from(HEAP_ENTRY),
+        handle: e.data,
+        address: e.data,
+        block_size: u64::from(e.cb_data),
+        flags: if e.flags & ProcessHeapEntry::BUSY != 0 { LF32_FIXED } else { LF32_FREE },
+        lock_count: 0,
+        reserved: index,
+        process_id: imports::GetCurrentProcessId(),
+        heap_id: heap,
+    });
 }

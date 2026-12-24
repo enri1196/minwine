@@ -78,6 +78,30 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64) -> u64;
     fn MapViewOfFile(section: u64, access: u32, hi: u32, lo: u32, size: u64) -> u64;
     fn UnmapViewOfFile(address: u64) -> u32;
+    fn CreateFileA(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
+    fn CreateTimerQueueTimer(
+        out: u64,
+        queue: u64,
+        callback: u64,
+        parameter: u64,
+        due: u32,
+        period: u32,
+        flags: u32,
+    ) -> u32;
+    fn DeleteTimerQueueTimer(queue: u64, timer: u64, event: u64) -> u32;
+    fn GetNamedPipeHandleStateW(
+        h: u64,
+        state: u64,
+        cur: u64,
+        max_count: u64,
+        collect_timeout: u64,
+        user: u64,
+        user_size: u32,
+    ) -> u32;
+    fn SetEnvironmentStringsW(new: u64) -> u32;
+    fn GetProcessHeap() -> u64;
+    fn GetProcessHeaps(n: u32, heaps: u64) -> u32;
+    fn HeapWalk(heap: u64, entry: u64) -> u32;
 }
 
 // kernel32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

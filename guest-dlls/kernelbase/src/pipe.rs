@@ -691,3 +691,32 @@ pub extern "system" fn GetNamedPipeHandleStateW(
     }
     TRUE
 }
+
+/// `BOOL GetNamedPipeAttribute(HANDLE Pipe, PIPE_ATTRIBUTE_TYPE AttributeType,
+/// PSTR AttributeName, PVOID AttributeValue, PSIZE_T AttributeValueLength)`
+/// (D1121): one attribute of the pipe (0), the connection (1) or the handle
+/// (2), through the matching `FSCTL_PIPE_GET_*_ATTRIBUTE`. Undocumented on
+/// Learn: the prototype is the SDK's `namedpipeapi.h`'s, the errors and that
+/// the length is written on success only are inferred.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeAttribute(h: u64, kind: u32, name: u64, value: u64, length: u64) -> u32 {
+    let code = match kind {
+        0 => pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE,
+        1 => pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE,
+        2 => pipe::FSCTL_PIPE_GET_HANDLE_ATTRIBUTE,
+        _ => return base::fail(err::INVALID_PARAMETER),
+    };
+    if name == 0 || length == 0 {
+        return base::fail(err::INVALID_PARAMETER);
+    }
+    let length = ptr::GuestPtr::<u64>::new(length);
+    let room = if value == 0 { 0 } else { length.read().min(u32::MAX as u64) as u32 };
+    let mut iosb = IoStatusBlock::default();
+    let input = ptr::strlen(name) as u32 + 1;
+    let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), code, name, input, value, room);
+    if s != 0 {
+        return fail_nt(s);
+    }
+    length.write(iosb.information);
+    TRUE
+}

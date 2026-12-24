@@ -3340,9 +3340,12 @@ or layout changes.
 
 No new call. `NtFsControlFile` on a pipe end answers
 `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` (0x00110030; names `ClientProcessId`,
-`ClientSessionId`), `FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x0011002C) and
-`FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does, and
-minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
+`ClientSessionId`), `FSCTL_PIPE_SET_PIPE_ATTRIBUTE` (0x0011002C) and
+`FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does,
+`FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x00110028) with no name known,
+`FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE` (0x00110034) and
+`FSCTL_PIPE_SET_HANDLE_ATTRIBUTE` (0x0011003C) with
+`STATUS_NOT_SUPPORTED` (D1121), and minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
 with the names `ServerProcessId` and `ServerSessionId`: the input is the
 name with its NUL, the output a 4-byte value. A named pipe's slot record
 (the pipe directory's `lock` file, D284) holds the server's Windows process
@@ -5473,7 +5476,9 @@ not served`, `dsound: writing the primary buffer is not served`,
   for them to leave and the master's pending output to be relayed, then the
   relays stop and the master closes (the output pipe's reader sees its
   end). An unknown `HPCON` is `STATUS_INVALID_PARAMETER`. The creator's exit
-  closes every pseudoconsole it holds without waiting.
+  closes every pseudoconsole it holds without waiting. 42 RELEASE_PSEUDO
+  (D1122): input `u64` `HPCON`; it closes as 41 does once the processes
+  attached to it have left, and stays open until a first one attaches.
 - **Control-event sources (D654 item 3).** A Ctrl-C byte parsed with
   `ENABLE_PROCESSED_INPUT` raises `CTRL_C_EVENT` in every attached process
   (and ends the waiting line reads with `STATUS_READ_ABORTED`); while
@@ -7007,3 +7012,25 @@ is their only user.
   `LOAD_WITH_ALTERED_SEARCH_PATH` and a name with a path separator; for a
   bare name it keeps the standard order (Learn leaves that case
   undefined). Before D957 kernelbase dropped the flag.
+
+## M11 opens by file id, and paths without reparse points (D1120)
+
+No new call.
+
+- **`FILE_OPEN_BY_FILE_ID`** (`NtCreateFile`, `NtOpenFile`): the object name
+  is the id's 8 bytes (`FILE_INTERNAL_INFORMATION`) or 16
+  (`FILE_ID_INFORMATION`), the root directory a handle to any file of the
+  volume (or NULL, and the id after `\??\C:\`), the disposition `FILE_OPEN`. Only an id this process was given is
+  found, else `STATUS_INVALID_PARAMETER`; 16 bytes that are no file id are
+  `STATUS_OBJECT_NAME_NOT_FOUND`.
+- **`OBJ_DONT_REPARSE`** (0x1000): a path through a symbolic link reparse
+  point is `STATUS_REPARSE_POINT_ENCOUNTERED` (0xC000050B, Win32 error
+  4395). A drive letter is not one.
+
+## M11 data-file module handles (D1119)
+
+`LoadLibraryEx` gives a file mapped flat for its resources as its base with
+bit 0 set (`LOAD_LIBRARY_AS_DATAFILE`, `_EXCLUSIVE`), and one mapped as an
+image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
+functions (`LdrFindResource_U`, `LdrAccessResource`,
+`LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.

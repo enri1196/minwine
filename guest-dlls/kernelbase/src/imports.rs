@@ -127,6 +127,7 @@ guest_common::imports! {
     fn RtlGetThreadErrorMode() -> u32;
     fn RtlSetThreadErrorMode(mode: u32, old: u64) -> u32;
     fn RtlGetSystemTimePrecise() -> u64;
+    fn RtlImageNtHeaderEx(flags: u32, base: u64, size: u64, out: u64) -> u32;
     fn RtlPcToFileHeader(pc: u64, base: u64) -> u64;
     // M6: synchronization objects, waits and threads.
     fn NtCreateEvent(handle: u64, access: u32, oa: u64, event_type: u32, initial: u8) -> u32;
