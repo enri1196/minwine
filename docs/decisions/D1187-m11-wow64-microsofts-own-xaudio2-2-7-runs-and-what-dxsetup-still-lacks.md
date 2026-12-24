@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1189
 - **Superseded by:** —
 
 **Decision.** 32-bit games that use XAudio2 2.7 or older get Microsoft's DLLs

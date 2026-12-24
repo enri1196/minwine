@@ -1,0 +1,13 @@
+[package]
+name = "msacm"
+description = "The Audio Compression Manager's pure logic (M11, D1189): msacm.h's error codes and flags, the PCM formats msacm32's built-in converter takes, the destination format acmFormatSuggest answers, acmStreamSize's lengths and the converter itself (rate, channels, 8 and 16 bits). no_std; tested on the host. Its one dependency is nt-types, for the Windows structures it reads and builds (D688 rule 5)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

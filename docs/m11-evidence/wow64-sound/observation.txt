@@ -49,3 +49,18 @@ Exit code -15 (241). C:\Windows\Logs\DirectX.log:
   DXSetup: IsAdmin(): LoadLibrary() failed, error = 126.
   DXSetup: IsAdmin(): Unable to load advpack.dll.
   DXSetup: WinMain(): Current logon user doesn't have the Administrator privilege.
+
+## 4. The same in 64 bits (D1189)
+
+sha256 (first bytes): XAudio2_7.dll f8636ccc, XAPOFX1_5.dll e47dcf74 (JUN2010_XAudio_x64.cab),
+X3DAudio1_7.dll 94607093 (Feb2010_X3DAudio_x64.cab). XAudio2_7.dll in a new prefix's System32 and
+registered with the 64-bit `regsvr32.exe /s` (exit 0); the other two beside the program, since the absent-DLL
+images of the same names in minwine's own DLL set (docs/absent-dlls.txt) come before the prefix's System32.
+m11_wow64_xaudio2_7.c built for x86-64, each part exit 0:
+
+  x3daudio  a source 10 to the right: left 0.000, right 0.100, distance 10.0
+  xapofx    CreateFX(FXReverb): 00000000
+  xaudio2   CoCreateInstance(XAudio2 2.7): 00000000 ... stream end: 1, buffer end: 1
+
+  left  at 3.29 s  47999 frames  0 gaps  440 Hz  amplitude 0.500
+  right at 3.29 s  47999 frames  0 gaps  660 Hz  amplitude 0.500

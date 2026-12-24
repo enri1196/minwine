@@ -1100,6 +1100,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "msacm"
+version = "0.0.1"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "msacm32"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "msacm",
+ "nt-types",
+]
+
+[[package]]
 name = "msftedit"
 version = "0.0.1"
 dependencies = [

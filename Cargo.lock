@@ -1576,6 +1576,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "msacm"
+version = "0.0.1"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
 name = "msi"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

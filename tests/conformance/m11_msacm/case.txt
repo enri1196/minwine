@@ -1,0 +1,7 @@
+# D1189, self-checking (tests/guest-progs/m11_msacm.c): msacm32.dll's PCM
+# conversions and its refusal of a compressed format, against Microsoft's
+# documentation. Nothing is played.
+exe = m11_msacm.exe
+since = M11
+oracle = no
+profiles = no-display

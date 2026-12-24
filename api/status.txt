@@ -7463,6 +7463,7 @@ shlwapi.dll IsOS                                     partial  tests=conformance:
 vcruntime140.dll __AdjustPointer                         tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports,crt::cxxeh::rtti::tests   # the base sub-object a PMD places, virtual bases through the vbtable (D1178)
 ucrtbase.dll __strncnt                                   tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # characters before the terminator, at most count (Learn); NULL with count > 0 EINVAL and the handler (inferred) (D1178)
 ucrtbase.dll lgammal                                     partial  tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # long double is double: lgamma's core under its own name, partial as lgamma is (D137, D1178)
+
 # D1189: waveIn with no recording device, mciSendCommand with no MCI driver,
 # and the multimedia file functions of winmm.dll. The mmio functions follow
 # Microsoft's documentation; no native run has shown them.
@@ -7505,5 +7506,16 @@ winmm.dll waveInReset                               partial  tests=conformance:m
 winmm.dll waveInStart                               partial  tests=conformance:m11_winmm_nocapture,conformance:m11_wow64_winmm_nocapture   # MMSYSERR_INVALHANDLE: no handle exists; answers as D510's for waveOut without a device, inferred for waveIn (D1189)
 winmm.dll waveInStop                                partial  tests=conformance:m11_winmm_nocapture,conformance:m11_wow64_winmm_nocapture   # MMSYSERR_INVALHANDLE: no handle exists; answers as D510's for waveOut without a device, inferred for waveIn (D1189)
 winmm.dll waveInUnprepareHeader                     partial  tests=conformance:m11_winmm_nocapture,conformance:m11_wow64_winmm_nocapture   # a header that is not prepared is done, as waveOut; answers as D510's for waveOut without a device, inferred for waveIn (D1189)
+
+# D1189: msacm32.dll: the PCM converter, no other codec.
+msacm32.dll acmFormatSuggest                        partial  tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # from a PCM source: the members the flags pin and the source's for the rest (inferred); MMSYSERR_NODRIVER for another format (D1189)
+msacm32.dll acmStreamClose                          tested   tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # (D1189)
+msacm32.dll acmStreamConvert                        partial  tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # 8 and 16 bits, one and two channels, any two rates, by linear interpolation (Windows' filter is not documented) (D1189)
+msacm32.dll acmStreamOpen                           partial  tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # PCM to PCM; ACMERR_NOTPOSSIBLE for a compressed format, a filter or ACM_STREAMOPENF_ASYNC, logged as msacm-codec absent (D1189)
+msacm32.dll acmStreamPrepareHeader                  tested   tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # (D1189)
+msacm32.dll acmStreamReset                          tested   tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # (D1189)
+msacm32.dll acmStreamSize                           tested   tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # both directions (D1189)
+msacm32.dll acmStreamUnprepareHeader                tested   tests=conformance:m11_msacm,conformance:m11_wow64_msacm,msacm::tests   # only with the lengths of the prepare, as documented (D1189)
+
 # D1187, D1189: what Microsoft's XAudio2_7.dll imports, in both widths.
 msvcrt.dll _vsnwprintf                              partial  tests=conformance:m11_msvcrt_xaudio,conformance:m11_wow64_msvcrt_xaudio,crt::printf::tests   # as _vsnprintf, in UTF-16
