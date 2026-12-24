@@ -37,7 +37,15 @@ static void sids(void) {
     check("free", RtlFreeSid(p) == NULL);
     check("allocate-ex-15", IS(RtlAllocateAndInitializeSidEx(&nt, 15, subs, &p), OK) && GetLengthSid(p) == 68);
     RtlFreeSid(p);
-    observe("allocate-ex-16", RtlAllocateAndInitializeSidEx(&nt, 16, subs, &p));
+    check("allocate-ex-16", IS(RtlAllocateAndInitializeSidEx(&nt, 16, subs, &p), E_PARAM));
+    // The low four bits of the revision are what counts, but in a string.
+    AnySid high_bits = want;
+    high_bits.revision = 0xF1;
+    check("valid-low-bits", RtlValidSid(&high_bits) && IsValidSid(&high_bits));
+    UNICODE_STRING none = {0};
+    check("string-low-bits", IS(RtlConvertSidToUnicodeString(&none, &high_bits, TRUE), E_SID));
+    high_bits.revision = 0x10;
+    check("valid-low-bits-not", !RtlValidSid(&high_bits) && !IsValidSid(&high_bits));
 
     AnySid world = sid_of(1, 1, 0, 0, 0);
     SID_AND_ATTRIBUTES from[2] = {{&world, 7}, {&want, 9}}, to[2];
@@ -169,7 +177,13 @@ static void acls(void) {
     bad.count = 16;
     GUID g = {0x11111111, 1, 1, {1}};
     memset(buf, 0, sizeof buf);
-    check("size-rounded", IS(RtlCreateAcl(acl, 511, 2), OK) && acl->AclSize == 508);
+    // One rule for ntdll and the Win32 form: down to a multiple of 4.
+    check("size-rounded", IS(RtlCreateAcl(acl, 63, 2), OK) && acl->AclSize == 60 && RtlValidAcl(acl));
+    memset(buf, 0, sizeof buf);
+    check("size-rounded-win32", InitializeAcl(acl, 63, 2) && acl->AclSize == 60 && RtlValidAcl(acl));
+    static ACL large[8192];
+    check("size-most", IS(RtlCreateAcl(large, 65532, 2), OK) && RtlValidAcl(large) &&
+                           IS(RtlCreateAcl(large, 65533, 2), E_PARAM) && !InitializeAcl(large, 65533, 2));
     RtlCreateAcl(acl, 512, 2);
     check("bad-sid", IS(RtlAddAccessAllowedAceEx(acl, 2, 0, 1, &bad), E_SID));
     check("bad-flags", IS(RtlAddAccessDeniedAceEx(acl, 2, 0x40, 1, &world), E_PARAM));
@@ -220,6 +234,19 @@ static void acls(void) {
     info.version = 2;
     check("claim-version", IS(RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used), E_PARAM));
     info.version = 1;
+    // A binary's name: its relative form is not documented, so no entry.
+    struct {
+        ULONG64 version;
+        const WCHAR *name;
+    } fqbn = {1, L"O=MINWINE\\PROBE\\PROBE.EXE"};
+    attribute.type = 4;
+    attribute.count = 1;
+    attribute.values = &fqbn;
+    check("claim-fqbn", IS(RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used), E_NOT_SUPPORTED) &&
+                            acl->AceCount == 5);
+    attribute.type = 3;
+    attribute.count = 2;
+    attribute.values = strings;
     check("valid", RtlValidAcl(acl) && acl->AceCount == 5);
 
     ULONG at = 0;

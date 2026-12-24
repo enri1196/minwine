@@ -17,8 +17,9 @@ pub const SD_REVISION: u32 = 1;
 /// (`ACL_REVISION_DS`).
 pub const MIN_ACL_REVISION: u32 = 2;
 pub const MAX_ACL_REVISION: u32 = 4;
-/// `MAX_ACL_SIZE`: `AclSize` is a `WORD`.
-pub const MAX_ACL_SIZE: u32 = 0xFFFF;
+/// The largest ACL `RtlCreateAcl` makes (phnt): the last multiple of 4 that
+/// `AclSize`, a `WORD`, holds.
+pub const MAX_ACL_SIZE: u32 = 0xFFFC;
 /// `ACCESS_ALLOWED_ACE_TYPE`.
 pub const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
 
@@ -154,8 +155,9 @@ pub fn set_part(sd: SecurityDescriptor, part: Part, value: u64, defaulted: bool)
 /// than the header is `ERROR_INSUFFICIENT_BUFFER`; a revision outside
 /// `ACL_REVISION`..=`ACL_REVISION_DS` or a length above `MAX_ACL_SIZE` is
 /// `ERROR_INVALID_PARAMETER` (Learn names the revisions and the
-/// `DWORD`-aligned length; the errors and the unrounded length are
-/// inferred).
+/// `DWORD`-aligned length; the errors are inferred). A length that is no
+/// multiple of 4 is rounded down, as phnt has it of `RtlCreateAcl`: Windows'
+/// `InitializeAcl` is taken to be the same function (inferred).
 pub fn init_acl(len: u32, revision: u32) -> Result<Acl, Error> {
     if len < Acl::SIZE as u32 {
         return Err(Error::BufferTooSmall);
@@ -163,7 +165,7 @@ pub fn init_acl(len: u32, revision: u32) -> Result<Acl, Error> {
     if !(MIN_ACL_REVISION..=MAX_ACL_REVISION).contains(&revision) || len > MAX_ACL_SIZE {
         return Err(Error::InvalidParameter);
     }
-    Ok(Acl { acl_revision: revision as u8, acl_size: len as u16, ..Default::default() })
+    Ok(Acl { acl_revision: revision as u8, acl_size: len as u16 & !3, ..Default::default() })
 }
 
 /// Where an ACE goes: the offset of the first free byte after the ACL's
@@ -313,14 +315,6 @@ pub fn sid_offset(ace: &[u8]) -> Option<usize> {
 /// The SID of the entry `ace`, when it has one that is valid and fits.
 pub fn sid_of(ace: &[u8]) -> Option<&[u8]> {
     crate::sid::first(ace.get(sid_offset(ace)?..)?)
-}
-
-/// `RtlCreateAcl` (phnt's note): [`init_acl`], the size rounded down to a
-/// multiple of 4.
-pub fn create(len: u32, revision: u32) -> Result<Acl, Error> {
-    let mut h = init_acl(len, revision)?;
-    h.acl_size &= !3;
-    Ok(h)
 }
 
 /// The header of the ACL in `acl`, when `acl` holds one.
@@ -596,7 +590,15 @@ mod tests {
         assert_eq!(init_acl(0x1_0000, 2), Err(Error::InvalidParameter));
         let a = init_acl(64, 4).unwrap();
         assert_eq!((a.acl_revision, a.acl_size, a.ace_count), (4, 64, 0));
-        assert_eq!(init_acl(0xFFFF, 2).unwrap().acl_size, 0xFFFF);
+        // The size stored is a multiple of 4, so that the ACL is valid
+        // (phnt's `RtlCreateAcl`; D1164).
+        let a = init_acl(63, 2).unwrap();
+        assert_eq!(a.acl_size, 60);
+        let mut b = std::vec![0u8; 63];
+        a.write_to(&mut b);
+        assert!(valid(&b));
+        assert_eq!(init_acl(0xFFFC, 2).unwrap().acl_size, 0xFFFC);
+        assert_eq!(init_acl(0xFFFD, 2), Err(Error::InvalidParameter));
     }
 
     #[test]
@@ -708,8 +710,6 @@ mod tests {
         let mut zero = acl_bytes(32, 2);
         zero[4] = 1;
         assert!(!valid(&zero), "an entry of size 0");
-        assert_eq!((create(63, 2).unwrap().acl_size, create(65535, 4).unwrap().acl_size), (60, 65532));
-        assert_eq!(create(7, 2), Err(Error::BufferTooSmall));
     }
 
     #[test]

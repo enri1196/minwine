@@ -34,7 +34,7 @@ fn write_header(p: u64, h: &Acl) {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateAcl(p: Ptr, len: u32, revision: u32) -> u32 {
-    status(acl::create(len, revision).map(|h| write_header(wide(p), &h)))
+    status(acl::init_acl(len, revision).map(|h| write_header(wide(p), &h)))
 }
 
 #[unsafe(no_mangle)]
@@ -256,6 +256,12 @@ fn claim(info: u64) -> Result<(HeapBlock, usize), u32> {
             _ => Value::Number(GuestPtr::new(values).add(i).read()),
         }
     };
+    // Learn gives a fully qualified binary name's relative form as the offset
+    // of its structure, whose name is an address, and not how the name is
+    // stored; [MS-DTYP] 2.4.10.1 lacks the type. It is not written (D1164).
+    if ty == claims::FQBN {
+        return Err(NtStatus::NOT_SUPPORTED.0);
+    }
     let known = [claims::INT64, claims::UINT64, claims::STRING, claims::SID, claims::BOOLEAN, claims::OCTETS];
     if !known.contains(&ty) || values == 0 {
         return Err(bad);

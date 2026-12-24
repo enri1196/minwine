@@ -40,7 +40,7 @@ fn new_object(n: &New, is_type: &dyn Fn(&[u8]) -> bool) -> u32 {
             flags: n.flags,
             token: defaults.as_ref().map(|d| d.token()),
             may_own: &|s| token.may_own(s),
-            may_audit: &|| token.has_enabled(SECURITY) == Ok(true),
+            may_audit: &|| token.has_enabled(SECURITY),
         };
         let (b, _) = block(&|put| rules::new_object(&request, put))?;
         ptr::write_ptr(wide(n.out), b.into_raw());

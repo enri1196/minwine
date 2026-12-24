@@ -5,8 +5,9 @@
 //! change on the process token alone (D798, D909).
 
 use guest_common::field;
+use guest_common::sync::SpinLock;
 use nt_types::{Handle, NtStatus, Ptr, wide};
-use rtl::privilege::PRIVILEGES;
+use rtl::privilege::{Holds, PRIVILEGES};
 use rtl::{acl, descriptor, sid};
 
 use crate::heap::HeapBlock;
@@ -98,9 +99,9 @@ impl Token {
         Token { handle, owned: false }
     }
 
-    /// `handle`, or the token in effect for NULL.
-    pub(crate) fn or_effective(handle: Ptr) -> Result<Token, NtStatus> {
-        if handle == 0 { Token::effective(TOKEN_QUERY) } else { Ok(Token::of(handle)) }
+    /// `handle`, or the token in effect, opened with `access`, for NULL.
+    pub(crate) fn or_effective(handle: Ptr, access: u32) -> Result<Token, NtStatus> {
+        if handle == 0 { Token::effective(access) } else { Ok(Token::of(handle)) }
     }
 
     /// The information of `class`.
@@ -163,20 +164,22 @@ impl Token {
         check(s).map(|()| NtStatus(s))
     }
 
-    /// Is `privilege` held and enabled? Asked by enabling it, and putting it
-    /// back if that changed it: the token's privileges are not listed.
+    /// Is `privilege` held and enabled? Asked through `NtAdjustPrivilegesToken`
+    /// without changing anything (`rtl::privilege::is_enabled`). That call
+    /// needs `TOKEN_ADJUST_PRIVILEGES`, where Windows' own check needs only
+    /// `TOKEN_QUERY`: for a handle that can be queried but not adjusted the
+    /// answer is not known, `STATUS_NOT_IMPLEMENTED`, until the NT layer
+    /// has `NtPrivilegeCheck` or answers `TokenPrivileges`.
     pub(crate) fn has_enabled(&self, privilege: u32) -> Result<bool, NtStatus> {
+        /// The size of a `TOKEN_PRIVILEGES` of none.
+        const COUNT: u32 = privileges_size(0);
         let mut new = one_privilege(privilege, ENABLED);
-        let mut old = TokenPrivileges::default();
-        let s = self.adjust(ptr::addr_of(&mut new), 1, ptr::addr_of(&mut old))?;
-        if s == NtStatus::NOT_ALL_ASSIGNED {
-            return Ok(false);
+        let (mut old, mut need) = (0u32, 0u32);
+        let s = stubs::NtAdjustPrivilegesToken(self.handle, 0, out(&mut new), COUNT, out(&mut old), out(&mut need));
+        match rtl::privilege::is_enabled(NtStatus(s)) {
+            Err(NtStatus::ACCESS_DENIED) if self.number(TYPE).is_ok() => Err(NtStatus::NOT_IMPLEMENTED),
+            r => r,
         }
-        if old.count == 0 {
-            return Ok(true);
-        }
-        self.adjust(ptr::addr_of(&mut old), 1, 0)?;
-        Ok(old.first.attributes & ENABLED != 0)
     }
 
     /// The defaults a new object takes.
@@ -238,6 +241,13 @@ fn store(state: u64, list: impl Iterator<Item = Privilege>) -> u32 {
     n as u32
 }
 
+/// The entries of the `TOKEN_PRIVILEGES` at `state`.
+fn privileges(state: u64) -> impl Iterator<Item = Privilege> {
+    let state = GuestPtr::<TokenPrivileges>::new(state);
+    let n = field!(state, TokenPrivileges.count).read();
+    (0..n as usize).map(move |i| field!(state, TokenPrivileges.first).add(i).read())
+}
+
 /// Item `i` of the array of privilege numbers at `list`.
 fn number_of(list: Ptr, i: u32) -> u32 {
     GuestPtr::new(wide(list)).add(i as usize).read()
@@ -268,12 +278,16 @@ const ACQUIRE_FLAGS: u32 = 3;
 /// The most privileges there are.
 const MAXIMUM: u32 = PRIVILEGES.len() as u32;
 
+/// Who holds which privileges; the lock is held while they change.
+static HOLDS: SpinLock<Holds> = SpinLock::new(Holds::new());
+
 /// `RtlAcquirePrivilege`: enable `n` privileges until
 /// `RtlReleasePrivilege` of the state stored. Windows gives the thread a
 /// token of its own for them unless told `PROCESS`; here they are enabled
-/// on the process's token either way (`limit impersonation-privileges`).
-/// The state is a process heap block holding the `TOKEN_PRIVILEGES` to go
-/// back to.
+/// on the process's token either way (`limit impersonation-privileges`),
+/// until the last of the threads that hold them releases them (D1164).
+/// The state is a process heap block holding a `TOKEN_PRIVILEGES` of those
+/// held, each once.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAcquirePrivilege(list: Ptr, n: u32, flags: u32, state: Ptr) -> u32 {
     code((|| {
@@ -283,19 +297,27 @@ pub extern "system" fn RtlAcquirePrivilege(list: Ptr, n: u32, flags: u32, state:
         let token = Token::process(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?;
         let room = || HeapBlock::new_zeroed(privileges_size(n).into()).ok_or(NtStatus::NO_MEMORY);
         let (new, old) = (room()?, room()?);
-        store(new.addr(), (0..n).map(|i| privilege_with(number_of(list, i), ENABLED)));
+        let first = |&i: &u32| (0..i).all(|j| number_of(list, j) != number_of(list, i));
+        let once = (0..n).filter(first).map(|i| privilege_with(number_of(list, i), ENABLED));
+        let n = store(new.addr(), once);
+        let mut holds = HOLDS.lock();
         let s = token.adjust(new.addr(), n, old.addr())?;
         if s == NtStatus::NOT_ALL_ASSIGNED {
             restore(&token, old.addr());
             return Err(NtStatus::PRIVILEGE_NOT_HELD);
         }
-        ptr::write_ptr(wide(state), old.into_raw());
+        for p in privileges(new.addr()) {
+            holds.acquire(p.low_part, privileges(old.addr()).any(|o| o.low_part == p.low_part));
+        }
+        drop(holds);
+        ptr::write_ptr(wide(state), new.into_raw());
         Ok(())
     })())
 }
 
-/// Put back the privileges a `TOKEN_PRIVILEGES` lists; the error of a token
-/// that cannot be changed any more has nowhere to go (the function is VOID).
+/// Give the privileges a `TOKEN_PRIVILEGES` lists the attributes there; the
+/// error of a token that cannot be changed any more has nowhere to go (the
+/// function is VOID).
 fn restore(token: &Token, state: u64) {
     let n = read_u32(state);
     if n != 0 {
@@ -305,10 +327,17 @@ fn restore(token: &Token, state: u64) {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReleasePrivilege(state: Ptr) {
-    if let Some(b) = HeapBlock::from_raw(wide(state))
-        && let Ok(token) = Token::process(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)
-    {
-        restore(&token, b.addr());
+    let Some(b) = HeapBlock::from_raw(wide(state)) else { return };
+    let token = Token::process(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY);
+    let mut holds = HOLDS.lock();
+    // Those nobody holds any more, over the list they are read from, which
+    // is never behind.
+    store(
+        b.addr(),
+        privileges(b.addr()).filter(|p| holds.release(p.low_part)).map(|p| Privilege { attributes: 0, ..p }),
+    );
+    if let Ok(token) = &token {
+        restore(token, b.addr());
     }
 }
 
@@ -376,7 +405,7 @@ pub extern "system" fn RtlCheckTokenMembershipEx(token: Ptr, s: Ptr, flags: u32,
         return NtStatus::INVALID_PARAMETER.0;
     }
     let Some(s) = crate::sid::at(wide(s)) else { return NtStatus::INVALID_SID.0 };
-    let answer = Token::or_effective(token).and_then(|t| {
+    let answer = Token::or_effective(token, TOKEN_QUERY).and_then(|t| {
         /// `TokenPrimary`.
         const PRIMARY: u32 = 1;
         if token != 0 && t.number(TYPE)? == PRIMARY {
@@ -397,7 +426,7 @@ pub extern "system" fn RtlCheckTokenMembership(token: Ptr, s: Ptr, member: Ptr) 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCheckSandboxedToken(token: Ptr, sandboxed: Ptr) -> u32 {
     write_u8(wide(sandboxed), 0);
-    let level = Token::or_effective(token).and_then(|t| t.level());
+    let level = Token::or_effective(token, TOKEN_QUERY).and_then(|t| t.level());
     code(level.map(|l| write_u8(wide(sandboxed), (l < MEDIUM).into())))
 }
 
@@ -425,10 +454,13 @@ pub extern "system" fn RtlIsUntrustedObject(handle: Ptr, _object: Ptr, untrusted
             need,
             out(&mut need),
         ))?;
-        let label = crate::secdesc::parts(b.addr())?.sacl.and_then(|l| {
-            let mut all = acl::entries(l).map_while(Result::ok);
-            all.find(|(_, a)| a[0] == acl::MANDATORY_LABEL).and_then(|(_, a)| sid::label_level(acl::sid_of(a)?))
-        });
+        let mut label = None;
+        for e in crate::secdesc::parts(b.addr())?.sacl.into_iter().flat_map(acl::entries) {
+            let (_, a) = e.map_err(|e| NtStatus(e.status()))?;
+            if label.is_none() && a[0] == acl::MANDATORY_LABEL {
+                label = acl::sid_of(a).and_then(sid::label_level);
+            }
+        }
         write_u8(wide(untrusted), label.is_some_and(|l| l < MEDIUM).into());
         Ok(())
     })())
@@ -445,7 +477,8 @@ pub extern "system" fn RtlQueryTokenHostIdAsUlong64(token: Ptr, id: Ptr) -> u32 
 /// `RtlNewSecurityGrantedAccess`: the access asked for with its generic
 /// rights mapped, less `ACCESS_SYSTEM_SECURITY` when the token has
 /// `SeSecurityPrivilege` enabled, which is then in the `PRIVILEGE_SET`
-/// (20 bytes, with room for one). Without it, `STATUS_PRIVILEGE_NOT_HELD`.
+/// (20 bytes, with room for one). Without it, `STATUS_PRIVILEGE_NOT_HELD`;
+/// when the token does not tell ([`Token::has_enabled`]), its error.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNewSecurityGrantedAccess(
     desired: u32,
@@ -468,7 +501,7 @@ pub extern "system" fn RtlNewSecurityGrantedAccess(
         }
         ptr::fill(wide(set), SET_SIZE.into(), 0);
         if mapped & SYSTEM_SECURITY != 0 {
-            if !Token::or_effective(token)?.has_enabled(SECURITY)? {
+            if !Token::or_effective(token, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?.has_enabled(SECURITY)? {
                 return Err(NtStatus::PRIVILEGE_NOT_HELD);
             }
             let first = privilege_with(SECURITY, USED_FOR_ACCESS);

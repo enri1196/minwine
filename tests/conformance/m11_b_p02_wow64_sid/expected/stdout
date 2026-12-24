@@ -10,13 +10,13 @@ first differs: equal 0, prefix 0
 revision 2 valid: 0
 16 sub-authorities valid: 0
 allocate: 0
-string: 0 S-1-5-21-1-2-3-1001 (38 of 128)
+string: 0 S-1-5-21-400-500-600-1100 (50 of 128)
 string without a NUL's room: 80000005
-string allocated: 0 S-1-5-21-1-2-3-1001
+string allocated: 0 S-1-5-21-400-500-600-1100
 free returns NULL: 1
 allocate nine: c0000078
 service size: c0000023 32
-service: 0 S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464
+service: 0 S-1-5-80-3810512616-2727604695-748812486-1147180362-3271995390
 luid equal: 0 1
 luids: 1 2 3 4 5 6
 mapped: 1

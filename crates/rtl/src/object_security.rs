@@ -252,7 +252,8 @@ pub struct New<'a> {
     /// May the token's client own an object as this SID?
     pub may_own: &'a dyn Fn(&[u8]) -> bool,
     /// Has the token `SeSecurityPrivilege` enabled?
-    pub may_audit: &'a dyn Fn() -> bool,
+    /// The error when that cannot be told is the call's.
+    pub may_audit: &'a dyn Fn() -> Result<bool, NtStatus>,
 }
 
 fn status(e: Error) -> NtStatus {
@@ -384,7 +385,7 @@ pub fn new_object(n: &New, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, N
         if n.token.is_none() {
             return Err(NtStatus::NO_TOKEN);
         }
-        if !(n.may_audit)() {
+        if !(n.may_audit)()? {
             return Err(NtStatus::PRIVILEGE_NOT_HELD);
         }
     }
@@ -679,7 +680,8 @@ fn covered(ace: &[u8], list: &[u8], only: &dyn Fn(usize) -> bool) -> bool {
 /// entries that are equivalent to its parent's (`[sacl, dacl]` of
 /// [`inherited`]) marked and put after its own. An ACL that has none of
 /// them, lacks some the parent gives (inferred), or would mean something
-/// else in the new order stays as it is and is protected.
+/// else in the new order stays as it is and is protected. A malformed ACL is
+/// `STATUS_INVALID_ACL` (inferred).
 pub fn convert(
     current: &Parts,
     parent: [Option<&[u8]>; 2],
@@ -689,6 +691,10 @@ pub fn convert(
     let mut control = current.control | SE_DACL_AUTO_INHERITED | SE_SACL_AUTO_INHERITED;
     control &= !(SE_DACL_PROTECTED | SE_SACL_PROTECTED);
     let mut offsets = [0u32; 2];
+    // An entry that cannot be read would be left out below.
+    if [current.sacl, current.dacl].into_iter().chain(parent).flatten().any(|l| acl::used(l).is_none()) {
+        return Err(NtStatus::INVALID_ACL);
+    }
     let lists = [(current.sacl, SE_SACL_PROTECTED), (current.dacl, SE_DACL_PROTECTED)];
     for ((offset, (list, protected)), parent) in offsets.iter_mut().zip(lists).zip(parent) {
         let Some(list) = list else {
@@ -791,7 +797,7 @@ mod tests {
             flags,
             token: Some(token),
             may_own: &|s| s != sid::EVERYONE,
-            may_audit: &|| false,
+            may_audit: &|| Ok(false),
         };
         collect(&|put| new_object(&n, put))
     }
@@ -880,7 +886,7 @@ mod tests {
             flags: 0,
             token: None,
             may_own: &|_| true,
-            may_audit: &|| true,
+            may_audit: &|| Ok(true),
         };
         assert_eq!(collect(&|put| new_object(&n, put)), Err(NtStatus::NO_TOKEN));
         n.flags = AVOID_OWNER_CHECK | AVOID_PRIVILEGE_CHECK;
@@ -948,6 +954,50 @@ mod tests {
         assert_eq!(none.len(), 20);
         assert_eq!(Parts::of_relative(&none).unwrap().control & SE_SACL_PRESENT, 0);
         assert_eq!(ask(descriptor::BACKUP).len(), b.len());
+    }
+
+    #[test]
+    fn a_malformed_acl_is_not_converted() {
+        let good = sd("O:SYD:(A;;0x1;;;WD)(A;;0x4;;;SY)");
+        let good = Parts::of_relative(&good).unwrap();
+        let list = good.dacl.unwrap();
+        // The second entry's size: none, less than a header, past the end.
+        for size in [0u8, 3, 200] {
+            let mut bad = list.to_vec();
+            bad[8 + 20 + 2] = size;
+            let error = Err(NtStatus::INVALID_ACL);
+            assert_eq!(convert(&Parts { dacl: Some(&bad), ..good }, [None, None], &mut |_, _| {}), error);
+            assert_eq!(convert(&Parts { sacl: Some(&bad), ..good }, [None, None], &mut |_, _| {}), error);
+            assert_eq!(convert(&good, [None, Some(&bad)], &mut |_, _| {}), error);
+        }
+        assert!(convert(&good, [None, Some(list)], &mut |_, _| {}).is_ok());
+    }
+
+    #[test]
+    fn a_check_that_cannot_be_made_is_the_calls_error() {
+        let creator = sd("O:SYG:SYD:S:(AU;SA;0x1;;;WD)");
+        let run = |answer: Result<bool, NtStatus>| {
+            let n = New {
+                parent: None,
+                creator: Parts::of_relative(&creator),
+                container: false,
+                mapping: &FILE_MAPPING,
+                is_type: &|_| false,
+                flags: 0,
+                token: Some(Token {
+                    owner: Some(&sid::LOCAL_SYSTEM),
+                    group: Some(&sid::LOCAL_SYSTEM),
+                    dacl: None,
+                    label: None,
+                }),
+                may_own: &|_| true,
+                may_audit: &|| answer,
+            };
+            new_object(&n, &mut |_, _| {}).map(|_| ())
+        };
+        assert_eq!(run(Ok(false)), Err(NtStatus::PRIVILEGE_NOT_HELD));
+        assert_eq!(run(Err(NtStatus::NOT_IMPLEMENTED)), Err(NtStatus::NOT_IMPLEMENTED));
+        assert_eq!(run(Ok(true)), Ok(()));
     }
 
     #[test]

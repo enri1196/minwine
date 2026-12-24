@@ -368,10 +368,11 @@ pub extern "system" fn RtlCopySecurityDescriptor(p: Ptr, out: Ptr) -> u32 {
     }))
 }
 
-/// Every SID that starts with `old`'s authority and sub-authorities gets
-/// `new`'s in their place: the owner's, the group's and the entries', whose
-/// lengths do not change. `new` must have as many sub-authorities
-/// (inferred: else `STATUS_INVALID_SID`).
+/// Every SID that starts with `old`'s authority and sub-authorities gets as
+/// many of `new`'s sub-authorities in their place: the owner's, the group's
+/// and the entries'. The SID there keeps its header, the authority too
+/// (phnt), so `new`'s is not used. A `new` with fewer sub-authorities than
+/// `old` is `STATUS_INVALID_SID` (inferred: phnt asks for enough of them).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Ptr) -> u32 {
     let p = wide(p);
@@ -389,7 +390,7 @@ pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Pt
     };
     let replace = |at: u64| {
         if at != 0 && crate::sid::at(at).is_some_and(|s| descriptor::has_prefix(s, old)) {
-            ptr::write_bytes(GuestPtr::new(at + 2), &new[2..old.len()]);
+            ptr::write_bytes(GuestPtr::new(at + 8), &new[8..old.len()]);
             write_u32(wide(changes), read_u32(wide(changes)) + 1);
         }
     };
