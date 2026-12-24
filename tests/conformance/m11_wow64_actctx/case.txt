@@ -1,0 +1,9 @@
+# M11, D1135, self-checking: m9_actctx in a 32-bit process
+# (tests/guest-progs/m11_wow64_actctx.c): the manifest's code page, version
+# answer and x86 Common Controls, and the activation context calls with 4-byte
+# pointers and cookies.
+exe = m11_wow64_actctx.exe
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

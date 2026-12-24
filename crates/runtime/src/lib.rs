@@ -776,7 +776,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The manifest, before any guest code (D314): a bad one ends the start.
     let read = |p: &str| rt.read_file(p);
-    let context = actctx::process_context(&read, image_path, &exe).map_err(|e| RunError::Status {
+    let context = actctx::process_context(&read, image_path, &exe, wow64).map_err(|e| RunError::Status {
         what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
         status: NtStatus(e.status()),
     })?;
@@ -828,8 +828,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     } else {
         None
     };
-    let system = actctx::SYSTEM_DEFAULT;
-    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), system))?;
+    let system = if wow64 { actctx::SYSTEM_DEFAULT_X86 } else { actctx::SYSTEM_DEFAULT };
+    let peb32 = p32.as_ref().map(|p| p.peb);
+    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, peb32, context.as_deref(), system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
     rt.image_started(image_path);

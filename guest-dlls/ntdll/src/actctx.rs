@@ -133,7 +133,8 @@ static PROCESS: AtomicU64 = AtomicU64::new(0);
 static SYSTEM: AtomicU64 = AtomicU64::new(0);
 static NEXT_STACK: AtomicU32 = AtomicU32::new(1);
 
-const INVALID_HANDLE: u64 = u64::MAX;
+/// A context handle is an address, widened with zeros in 32-bit code.
+const INVALID_HANDLE: u64 = nt_types::wide(nt_types::Ptr::MAX);
 const STATUS_INVALID_PARAMETER_3: u32 = 0xC000_00F1;
 const STATUS_SXS_SECTION_NOT_FOUND: u32 = 0xC015_0001;
 const STATUS_SXS_INVALID_ACTCTXDATA_FORMAT: u32 = 0xC015_0003;
@@ -406,10 +407,16 @@ impl Stack {
         Stack::current().and_then(Stack::top).map(FramePtr::context)
     }
 
-    /// The high half of every cookie this stack issues.
+    /// The high half of every cookie this stack issues. A cookie is a
+    /// `ULONG_PTR`: in 32-bit code its high 16 bits are the marker and 12
+    /// bits of the stack's id, its low 16 the sequence (D1135).
     fn cookie_high(self) -> u64 {
-        (0x1000_0000 | field!(self.0, ActivationContextStack.stack_id).read() as u64) << 32
+        let id = u64::from(field!(self.0, ActivationContextStack.stack_id).read());
+        if cfg!(target_arch = "x86") { 0x1000_0000 | (id & 0xFFF) << 16 } else { (0x1000_0000 | id) << 32 }
     }
+
+    /// The part of a cookie that is the sequence.
+    const COOKIE_SEQUENCE: u64 = if cfg!(target_arch = "x86") { 0xFFFF } else { 0xFFFF_FFFF };
 
     /// Push a frame for `h` (0 allowed) with `flags`; its cookie, from this
     /// stack's sequence. With `RELEASE_ON_DEACTIVATION` in `flags` the frame
@@ -419,7 +426,7 @@ impl Stack {
         let next = field!(self.0, ActivationContextStack.next_cookie_sequence_number);
         let seq = next.read();
         next.write(seq.wrapping_add(1));
-        let cookie = self.cookie_high() | seq as u64;
+        let cookie = self.cookie_high() | (u64::from(seq) & Stack::COOKIE_SEQUENCE);
         // The frame is this function's alone until `link` publishes it.
         *frame = Frame {
             frame: RtlActivationContextStackFrame {
@@ -472,9 +479,9 @@ impl Stack {
             return Err(STATUS_SXS_EARLY_DEACTIVATION);
         }
         // Issued by this stack and gone already: nothing to do.
-        let seq = cookie as u32;
+        let seq = cookie & Stack::COOKIE_SEQUENCE;
         let next = field!(s.0, ActivationContextStack.next_cookie_sequence_number).read();
-        if cookie & !0xFFFF_FFFF == s.cookie_high() && seq != 0 && seq < next {
+        if cookie - seq == s.cookie_high() && seq != 0 && seq < u64::from(next) {
             return Ok(());
         }
         Err(NtStatus::INVALID_PARAMETER.to_raw())

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** D685, D687
+- **Amended by:** D685, D687, D1135
 - **Superseded by:** —
 
 **Decision.** Activation contexts live in ntdll as reference-counted

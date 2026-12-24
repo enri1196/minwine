@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1116 entries: 1103 active, 13 superseded.
+1117 entries: 1104 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -338,9 +338,9 @@ is in `claude.md`, section "Decisions".
 | D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
 | D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | D827, D868, D871, D983, D985 | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
 | D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | D319 | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
-| D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | D595, D799 | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
-| D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | D685, D687 | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
-| D316 | M9 Task 20: the built-in assembly store and dependency resolution | active | M9 | D605 | — | [D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md](D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md) |
+| D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | D595, D799, D1135 | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
+| D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | D685, D687, D1135 | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
+| D316 | M9 Task 20: the built-in assembly store and dependency resolution | active | M9 | D605, D1135 | — | [D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md](D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md) |
 | D317 | Per-case observation files for native evidence shared by several cases | active | M9 | — | — | [D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md](D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md) |
 | D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | — | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
 | D319 | M9 Task 21: activation: class objects, threading models and unloading (amends D313) | active | M9 | D322 | — | [D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md](D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md) |
@@ -1141,5 +1141,6 @@ is in `claude.md`, section "Decisions".
 | D1132 | M11 the 32-bit C runtimes: ucrtbase, vcruntime140 and msvcrt for i686, x86 exception handling and x87 arithmetic (amends D1111, D1113) | active | M11 | — | — | [D1132-m11-the-32-bit-c-runtimes.md](D1132-m11-the-32-bit-c-runtimes.md) |
 | D1133 | M11 the last installer DLLs for i686, and a custom action server of the other width (amends D930, D931, D1111, D1114) | active | M11 | — | — | [D1133-m11-the-last-installer-dlls-for-i686-and-a-custom-action-server-of-the-other-width.md](D1133-m11-the-last-installer-dlls-for-i686-and-a-custom-action-server-of-the-other-width.md) |
 | D1134 | M11: a process says whether another one is 32-bit, and 32-bit GetWriteWatch (amends D1110, D1114) | active | M11 | — | — | [D1134-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md](D1134-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md) |
+| D1135 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1135-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1135-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 
 <!-- index:end -->

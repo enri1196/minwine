@@ -27,6 +27,9 @@ pub fn process_blob() -> Option<Blob<'static>> {
         .ok()
 }
 
+/// This process's `processorArchitecture` in the assembly store (D1135).
+const ARCH: &str = if cfg!(target_arch = "x86") { store::X86 } else { store::AMD64 };
+
 /// `ACTCTX_FLAG_*`.
 const FLAG_RESOURCE_NAME_VALID: u32 = 0x8;
 const FLAG_SET_PROCESS_DEFAULT: u32 = 0x10;
@@ -174,7 +177,7 @@ impl Source for GuestSource {
 
     fn load(&mut self, _from: usize, id: &Ident) -> Result<Option<usize>, Error> {
         let mut buf = [0u8; 512];
-        if let Some(name) = store::file_name(id, &mut buf) {
+        if let Some(name) = store::file_name(id, ARCH, &mut buf) {
             let mut path = [0u8; PATH];
             let mut n = put(&mut path, store::DIR);
             path[n] = b'\\';

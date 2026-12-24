@@ -2528,7 +2528,10 @@ Context handles are the addresses of ntdll's context objects; NULL is the
 process default.
 
 New prefixes get `C:\Windows\WinSxS\Manifests\` with the built-in store's
-manifests (D316); their files resolve to `C:\Windows\System32`.
+manifests (D316), for amd64 and for x86 (D1135); their files resolve to
+`C:\Windows\System32`. In a 32-bit process the PEB32 names the contexts too
+(0x1F8 and 0x200), and a cookie is
+`0x10000000 | (stack id & 0xFFF) << 16 | sequence & 0xFFFF` (D1135).
 
 ## M9 COM (D318 to D322)
 

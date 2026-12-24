@@ -349,24 +349,29 @@ fn raw_syscall_stack<H: Host>(vm: &mut Vm<H>, teb: u64) -> Result<u64, RunError>
 
 /// Place the compiled activation contexts read-only and name them in the
 /// PEB (D314): `ActivationContextData` (absent without a manifest) and
-/// `SystemDefaultActivationContextData`.
+/// `SystemDefaultActivationContextData`, in a 32-bit process's PEB32 too
+/// (D1135).
 pub fn place_activation_contexts<H: Host>(
     vm: &mut Vm<H>,
     peb: u64,
+    peb32: Option<u32>,
     process: Option<&[u8]>,
     system: &[u8],
 ) -> Result<(), RunError> {
     // One field store each into the PEB, before the first guest
     // instruction.
-    let mut put = |field: usize, blob: &[u8]| -> Result<(), RunError> {
+    let mut put = |field: usize, field32: usize, blob: &[u8]| -> Result<(), RunError> {
         let b = blob.to_vec();
         let at = place(vm, "activation context", None, b.len(), Protect::ReadOnly, |_| Ok(b))?;
-        vm.write(peb + field as u64, &at.to_le_bytes()).map_err(vm_err("PEB"))
+        vm.write(peb + field as u64, &at.to_le_bytes()).map_err(vm_err("PEB"))?;
+        let Some(peb32) = peb32 else { return Ok(()) };
+        vm.write(u64::from(peb32) + field32 as u64, &(at as u32).to_le_bytes()).map_err(vm_err("PEB32"))
     };
     if let Some(p) = process {
-        put(offset_of!(Peb, activation_context_data), p)?;
+        put(offset_of!(Peb, activation_context_data), Peb::x86_offset("activation_context_data"), p)?;
     }
-    put(offset_of!(Peb, system_default_activation_context_data), system)
+    let system32 = Peb::x86_offset("system_default_activation_context_data");
+    put(offset_of!(Peb, system_default_activation_context_data), system32, system)
 }
 
 /// A new thread's stack and TEB (M6), and its raw-syscall stack (D977).

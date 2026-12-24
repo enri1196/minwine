@@ -329,9 +329,9 @@ crate::abi_struct! {
 }
 
 impl ActCtxSectionKeyedData {
-    /// The `cbSize` that ends with `hActCtx` (0x40): the smallest ntdll
-    /// accepts.
-    pub const SIZE_TO_ACT_CTX: u32 = (offset_of!(ActCtxSectionKeyedData, act_ctx) + 8) as u32;
+    /// The `cbSize` that ends with `hActCtx` (0x40, 0x24 in 32-bit code): the
+    /// smallest ntdll accepts.
+    pub const SIZE_TO_ACT_CTX: u32 = (offset_of!(ActCtxSectionKeyedData, act_ctx) + size_of::<crate::SPtr>()) as u32;
     /// The `cbSize` that ends with `ulAssemblyRosterIndex` (68): from it
     /// on, ntdll writes the index.
     pub const SIZE_TO_ASSEMBLY_ROSTER_INDEX: u32 =

@@ -25,7 +25,17 @@
 #pragma clang diagnostic ignored "-Wunused-function"
 
 #include "k32.h"
+#include <stddef.h>
 #include <winternl.h>
+
+#ifdef __i386__
+#include "seh32.h"
+#define ARCH "x86"
+#define ARCH_W L"x86"
+#else
+#define ARCH "amd64"
+#define ARCH_W L"amd64"
+#endif
 
 typedef NTSTATUS(NTAPI *rtl_mb2u_fn)(PWCH, ULONG, PULONG, const CHAR *, ULONG);
 typedef NTSTATUS(NTAPI *rtl_get_version_fn)(RTL_OSVERSIONINFOW *);
@@ -152,7 +162,7 @@ static WCHAR self_path[MAX_PATH], dir[MAX_PATH];
 #define ASM_OPEN "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\r\n"
 #define ASM_CLOSE "</assembly>\r\n"
 #define IDENTITY \
-    "<assemblyIdentity type=\"win32\" name=\"minwine.fixture.actctx\" version=\"1.0.0.0\" processorArchitecture=\"amd64\"/>\r\n"
+    "<assemblyIdentity type=\"win32\" name=\"minwine.fixture.actctx\" version=\"1.0.0.0\" processorArchitecture=\"" ARCH "\"/>\r\n"
 #define COMPAT(list) \
     "<compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\"><application>" list "</application></compatibility>\r\n"
 #define OS_WIN81 "<supportedOS Id=\"{1f676c76-80e1-4239-95bb-83d0f6d0da78}\"/>"
@@ -323,7 +333,7 @@ static const variant variants[] = {
     {"malformed", XMLDECL ASM_OPEN IDENTITY "<compatibility>", 14001},
     {"dep-missing",
      APP("<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"minwine.nonexistent\" version=\"1.0.0.0\" "
-         "processorArchitecture=\"amd64\" publicKeyToken=\"0000000000000000\"/></dependentAssembly></dependency>"),
+         "processorArchitecture=\"" ARCH "\" publicKeyToken=\"0000000000000000\"/></dependentAssembly></dependency>"),
      14001},
     {"bad-guid", APP(COMPAT("<supportedOS Id=\"not-a-guid\"/>")), 14001},
     {"unknown-asmv1", APP("<foo/>"), 14001},
@@ -591,7 +601,7 @@ static void query_family(void) {
     ACTIVATION_CONTEXT_BASIC_INFORMATION b;
     zero(&b, sizeof b);
     CHECK("query-basic", QueryActCtxW(0, h, 0, ActivationContextBasicInformation, &b, sizeof b, &need), 1);
-    CHECK("query-basic-size", need, 16);
+    CHECK("query-basic-size", need, sizeof b);
     CHECK("query-basic-handle", b.hActCtx == h, 1);
     if (b.hActCtx)
         ReleaseActCtx(b.hActCtx);
@@ -625,14 +635,14 @@ static void query_family(void) {
     CHECK("query-assembly-1-flags", a->ulFlags, 0x11);
     CHECK("query-assembly-1-id",
           wstarts(a->lpAssemblyEncodedAssemblyIdentity,
-                  L"minwine.fixture.actctx,processorArchitecture=\"amd64\",type=\"win32\",version=\"1.0.0.0\""),
+                  L"minwine.fixture.actctx,processorArchitecture=\"" ARCH_W L"\",type=\"win32\",version=\"1.0.0.0\""),
           1);
     CHECK("query-assembly-1-dir", a->lpAssemblyDirectoryName == 0, 1);
     idx = 2;
     CHECK("query-assembly-2", QueryActCtxW(0, h, &idx, 3, big, sizeof big, &need), 1);
     CHECK("query-assembly-2-id",
           wstarts(a->lpAssemblyEncodedAssemblyIdentity,
-                  L"Microsoft.Windows.Common-Controls,processorArchitecture=\"amd64\",publicKeyToken=\"6595b64144ccf1df\","
+                  L"Microsoft.Windows.Common-Controls,processorArchitecture=\"" ARCH_W L"\",publicKeyToken=\"6595b64144ccf1df\","
                   L"type=\"win32\",version=\"6.0."),
           1);
     CHECK("query-assembly-2-dir", a->lpAssemblyDirectoryName != 0, 1);
@@ -662,6 +672,19 @@ static DWORD deact_code;
 
 static int deactivate(DWORD flags, ULONG_PTR cookie) {
     deact_code = 0;
+#ifdef __i386__
+    struct frame32 f;
+    volatile int r = -1;
+    if (GUARD32(f)) {
+        SetLastError(0);
+        r = DeactivateActCtx(flags, cookie) ? 1 : 0;
+        deact_code = GetLastError();
+    } else {
+        deact_code = f.code;
+    }
+    unguard32(&f);
+    return r;
+#else
     __try {
         SetLastError(0);
         BOOL ok = DeactivateActCtx(flags, cookie);
@@ -670,6 +693,7 @@ static int deactivate(DWORD flags, ULONG_PTR cookie) {
     } __except (deact_code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
+#endif
 }
 
 static void stack_family(void) {
@@ -685,10 +709,13 @@ static void stack_family(void) {
     ULONG_PTR c1 = 0, c2 = 0, c3 = 0;
     CHECK("stack-activate-a", ActivateActCtx(ctx_a, &c1), 1);
     CHECK("stack-activate-b", ActivateActCtx(ctx_b, &c2), 1);
-    CHECK("stack-cookie-1-seq", (DWORD)c1, 1);
-    CHECK("stack-cookie-2-seq", (DWORD)c2, 2);
-    CHECK("stack-cookie-high", c1 >> 32 == c2 >> 32, 1);
-    CHECK("stack-cookie-marker", (c1 >> 60) & 0xF, 1);
+    // The low half is the sequence, the top four bits are 1 (a 32-bit
+    // program's cookie: D1135).
+    const int half = 4 * sizeof(ULONG_PTR);
+    CHECK("stack-cookie-1-seq", c1 & (((ULONG_PTR)1 << half) - 1), 1);
+    CHECK("stack-cookie-2-seq", c2 & (((ULONG_PTR)1 << half) - 1), 2);
+    CHECK("stack-cookie-high", c1 >> half == c2 >> half, 1);
+    CHECK("stack-cookie-marker", (c1 >> (2 * half - 4)) & 0xF, 1);
     CHECK("stack-current-b", current() == ctx_b, 1);
     CHECK("stack-deactivate-b", deactivate(0, c2), 1);
     CHECK("stack-current-a", current() == ctx_a, 1);
@@ -805,7 +832,9 @@ static void find_family(void) {
     CHECK("find-class", find(0, ACTIVATION_CONTEXT_SECTION_WINDOW_CLASS_REDIRECTION, L"SysListView32", sizeof d, &d), 1);
     CHECK("find-size-small", find(0, ACTIVATION_CONTEXT_SECTION_DLL_REDIRECTION, L"comctl32.dll", 16, &d), 0);
     CHECK("find-size-small-error", GetLastError(), 87);
-    CHECK("find-size-v1", find(0, ACTIVATION_CONTEXT_SECTION_DLL_REDIRECTION, L"comctl32.dll", 0x40, &d), 1);
+    CHECK("find-size-v1", find(0, ACTIVATION_CONTEXT_SECTION_DLL_REDIRECTION, L"comctl32.dll",
+                               offsetof(ACTCTX_SECTION_KEYED_DATA, ulAssemblyRosterIndex), &d),
+          1);
     CHECK("find-size-v1-roster-untouched", d.ulAssemblyRosterIndex, 0);
     CHECK("find-bad-flags", find(0x100, ACTIVATION_CONTEXT_SECTION_DLL_REDIRECTION, L"comctl32.dll", sizeof d, &d), 0);
     CHECK("find-bad-flags-error", GetLastError(), 87);

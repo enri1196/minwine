@@ -2256,6 +2256,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MsiGetComponentState` answer. Cases `m11_wow64_msi_*`,
   `_dinput_scripted`, `_xinput_*`, `_hid_scripted`, `_dsound*`,
   `_tbs_ntdsapi` and `_delayload`. 32-bit `GetWriteWatch` works too (D1134).
+  A 32-bit program's manifest counts as a 64-bit one's does: Common Controls 6 for
+  x86, the UTF-8 code page, the version answer and activation contexts (D1135, case
+  `m11_wow64_actctx`).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
