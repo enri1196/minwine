@@ -1021,16 +1021,16 @@ ntdll.dll RtlAddVectoredExceptionHandler                 tested   tests=conforma
 ntdll.dll RtlCaptureContext                              tested   tests=conformance:k32_context,conformance:k32_cxx
 ntdll.dll RtlCaptureContext2                             partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlCaptureStackBackTrace                       tested   tests=conformance:k32_dyntable
-ntdll.dll RtlCopyContext                                 partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlCopyContext                                 partial  tests=conformance:k32_context,conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlCopyExtendedContext                         partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlCopyMappedMemory                            implemented
 ntdll.dll RtlDeleteFunctionTable                         tested   tests=conformance:k32_dyntable
 ntdll.dll RtlDeleteGrowableFunctionTable                 implemented
 ntdll.dll RtlGetCallersAddress                           implemented
-ntdll.dll RtlGetEnabledExtendedFeatures                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlGetEnabledExtendedFeatures                  partial  tests=conformance:k32_context,conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlGetExtendedContextLength                    partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlGetExtendedContextLength2                   partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-ntdll.dll RtlGetExtendedFeaturesMask                     partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlGetExtendedFeaturesMask                     partial  tests=conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlGetFrame                                    implemented
 ntdll.dll RtlGetFunctionTableListHead                    implemented
 ntdll.dll RtlGrowFunctionTable                           implemented
@@ -1039,9 +1039,9 @@ ntdll.dll RtlInitializeContext                           implemented
 ntdll.dll RtlInitializeExtendedContext                   partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlInitializeExtendedContext2                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlInstallFunctionTableCallback                tested   tests=conformance:k32_dyntable
-ntdll.dll RtlLocateExtendedFeature                       partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-ntdll.dll RtlLocateExtendedFeature2                      partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-ntdll.dll RtlLocateLegacyContext                         tested   tests=conformance:k32_context
+ntdll.dll RtlLocateExtendedFeature                       partial  tests=conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlLocateExtendedFeature2                      partial  tests=conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlLocateLegacyContext                         tested   tests=conformance:k32_context,conformance:m11_wow64_xstate
 ntdll.dll RtlLookupFunctionEntry                         tested   tests=conformance:k32_context,conformance:k32_cxx,conformance:k32_dyntable,rtl::unwind::tests
 ntdll.dll RtlLookupFunctionTable                         implemented
 ntdll.dll RtlPopFrame                                    implemented
@@ -1052,7 +1052,7 @@ ntdll.dll RtlRaiseStatus                                 implemented
 ntdll.dll RtlRemoveVectoredContinueHandler               tested   tests=conformance:k32_veh,conformance:m7_selfcheck
 ntdll.dll RtlRemoveVectoredExceptionHandler              tested   tests=conformance:k32_veh,conformance:m7_selfcheck
 ntdll.dll RtlRestoreContext                              tested   tests=conformance:k32_seh,conformance:k32_veh,conformance:k32_jmp,conformance:k32_cxx
-ntdll.dll RtlSetExtendedFeaturesMask                     partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlSetExtendedFeaturesMask                     partial  tests=conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 ntdll.dll RtlSetUnhandledExceptionFilter                 tested   tests=conformance:k32_seh
 ntdll.dll RtlUnhandledExceptionFilter                    implemented   # no debugger: EXCEPTION_CONTINUE_SEARCH
 ntdll.dll RtlUnhandledExceptionFilter2                   implemented   # no debugger: EXCEPTION_CONTINUE_SEARCH
@@ -1073,19 +1073,19 @@ ntdll.dll _local_unwind                                  implemented
 ntdll.dll _setjmp                                        tested   tests=conformance:k32_jmp
 ntdll.dll _setjmpex                                      implemented   # the same as _setjmp
 ntdll.dll longjmp                                        tested   tests=conformance:k32_jmp
-kernelbase.dll CopyContext                               partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-kernelbase.dll GetEnabledXStateFeatures                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll CopyContext                               partial  tests=conformance:k32_context,conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll GetEnabledXStateFeatures                  partial  tests=conformance:k32_context,conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 kernelbase.dll GetThreadContext                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,conformance:m11_wow64_k32_suspend,conformance:m11_wow64_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; one in a call has its nonvolatile registers, RIP and RSP, the volatile ones 0 (Windows' values not observed); no AVX state; debug registers read as zero (D78, D792, D1106; 32-bit threads D1190)
-kernelbase.dll GetThreadEnabledXStateFeatures            partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-kernelbase.dll GetXStateFeaturesMask                     tested   tests=conformance:k32_context
-kernelbase.dll InitializeContext                         partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-kernelbase.dll InitializeContext2                        partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-kernelbase.dll LocateXStateFeature                       tested   tests=conformance:k32_context
+kernelbase.dll GetThreadEnabledXStateFeatures            partial  tests=conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll GetXStateFeaturesMask                     tested   tests=conformance:k32_context,conformance:m11_wow64_xstate
+kernelbase.dll InitializeContext                         partial  tests=conformance:k32_context,conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll InitializeContext2                        partial  tests=conformance:m11_wow64_xstate   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll LocateXStateFeature                       tested   tests=conformance:k32_context,conformance:m11_wow64_xstate
 kernelbase.dll RaiseException                            tested   tests=conformance:k32_seh,conformance:k32_cxx
 kernelbase.dll RaiseFailFastException                    tested   tests=conformance:k32_failfast_raise,conformance:k32_failfast_record
 kernelbase.dll SetThreadContext                             partial  tests=conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,conformance:m11_wow64_k32_suspend,conformance:m11_wow64_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; one in a call goes on with them when it returns (inferred); no AVX state; a nonzero debug register NOT_SUPPORTED (D78, D792, D1106; 32-bit threads D1190)
 kernelbase.dll SetUnhandledExceptionFilter               tested   tests=conformance:k32_seh
-kernelbase.dll SetXStateFeaturesMask                     tested   tests=conformance:k32_context
+kernelbase.dll SetXStateFeaturesMask                     tested   tests=conformance:k32_context,conformance:m11_wow64_xstate
 kernelbase.dll UnhandledExceptionFilter                  tested   tests=conformance:k32_seh   # no debugger and no error reporting: the default action ends the process (D79)
 
 # M8b: the C runtime (D103 to D107). The logic is in crates/crt; the
@@ -7148,7 +7148,7 @@ ntdll.dll NtReadVirtualMemory                            partial  tests=conforma
 ntdll.dll ZwReadVirtualMemory                            partial  tests=conformance:m11_pspc_ntcalls,runtime::local::tests,nt_abi::tests   # (alias of NtReadVirtualMemory)
 ntdll.dll NtGetNextThread                                partial  tests=conformance:m11_pspc_ntcalls,nt_layer::tests::m11_pspc_ntcalls   # D989: the current process's live threads in creation order; any Flags STATUS_INVALID_PARAMETER, access 0 STATUS_NO_MORE_ENTRIES (observed)
 ntdll.dll ZwGetNextThread                                partial  tests=conformance:m11_pspc_ntcalls,nt_layer::tests::m11_pspc_ntcalls   # (alias of NtGetNextThread)
-ntdll.dll NtSetInformationProcess                        partial  tests=conformance:m11_pspc_ntcalls,nt_layer::tests::m11_pspc_ntcalls,nt_layer::tests::m11_k32_cpu   # D990: ProcessInstrumentationCallback on the current process only, run at ntdll stub and raw syscall returns; other classes STATUS_NOT_IMPLEMENTED; but ProcessAffinityUpdateMode and ProcessDefaultCpuSetsInformation are recorded (D1107)
+ntdll.dll NtSetInformationProcess                        partial  tests=conformance:m11_pspc_ntcalls,nt_layer::tests::m11_pspc_ntcalls,nt_layer::tests::m11_k32_cpu,conformance:m11_wow64_xstate   # D990: ProcessInstrumentationCallback on the current process only, run at ntdll stub and raw syscall returns; other classes STATUS_NOT_IMPLEMENTED; but ProcessAffinityUpdateMode and ProcessDefaultCpuSetsInformation are recorded (D1107)
 ntdll.dll ZwSetInformationProcess                        partial  tests=conformance:m11_pspc_ntcalls,nt_layer::tests::m11_pspc_ntcalls,nt_layer::tests::m11_k32_cpu   # (alias of NtSetInformationProcess); but ProcessAffinityUpdateMode and ProcessDefaultCpuSetsInformation are recorded (D1107)
 ntdll.dll NtCreateUserProcess                            partial  tests=conformance:m11_pspc_ntcalls,nt_abi::tests,conformance:m11_native_calls,conformance:m11_wow64_native_calls   # D991: the CreateProcess launch from normalized parameters and \??\ image names, a DLL as the main image; the success union zeroed, all access granted (inferred limits)
 ntdll.dll ZwCreateUserProcess                            partial  tests=conformance:m11_pspc_ntcalls,nt_abi::tests,conformance:m11_native_calls,conformance:m11_wow64_native_calls   # (alias of NtCreateUserProcess)
@@ -7210,7 +7210,7 @@ kernelbase.dll QueryProcessCycleTime                    partial  tests=conforman
 kernelbase.dll QueryIdleProcessorCycleTime              partial  tests=conformance:m11_k32_cycles,nt_layer::tests::m11_k32_cpu   # the host processors' idle time from /proc/stat in 10 ms clock ticks, as cycles; group 0; elements on success as Learn says, not observed (D1107)
 kernelbase.dll QueryIdleProcessorCycleTimeEx            partial  tests=conformance:m11_k32_cycles,nt_layer::tests::m11_k32_cpu   # the host processors' idle time from /proc/stat in 10 ms clock ticks, as cycles; group 0; elements on success as Learn says, not observed (D1107)
 kernelbase.dll GetProcessorSystemCycleTime              partial  tests=conformance:m11_k32_cycles,nt_layer::tests::m11_k32_cpu   # the host processors' interrupt and softirq time from /proc/stat in 10 ms clock ticks, as cycles; group 0 (D1107)
-kernelbase.dll EnableProcessOptionalXStateFeatures      partial  tests=conformance:m11_k32_cycles   # TRUE for features already enabled; others (AMX) ERROR_NOT_SUPPORTED (inferred): contexts carry no such state (D1107); not in the 32-bit DLL (D1154)
+kernelbase.dll EnableProcessOptionalXStateFeatures      partial  tests=conformance:m11_k32_cycles,conformance:m11_wow64_xstate   # TRUE for features already enabled; others (AMX) ERROR_NOT_SUPPORTED (inferred): contexts carry no such state (D1107)
 # M11 (D1119 to D1122): loading and files
 kernelbase.dll SetSearchPathMode                        tested   tests=conformance:m11_k32_files2,conformance:m11_wow64_k32_files2,conformance:m11_setup_calls,conformance:m11_wow64_setup   # SearchPath's safe order, on, off or on for good (Learn); other flag values 87; CreateProcess's search is not affected (D1119, D1139, D1158)
 kernelbase.dll Beep                                     partial  tests=conformance:m11_k32_misc,rtl::tone   # a square wave through winmm's waveOut, waited for; outside 37 to 32767 Hz 87; never heard: only the argument errors and the wave's frequency are tested; NOT_SUPPORTED without a sound device inferred (D1122)

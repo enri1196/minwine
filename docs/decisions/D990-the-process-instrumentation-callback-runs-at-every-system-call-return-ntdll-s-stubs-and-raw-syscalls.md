@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1192
 - **Superseded by:** —
 
 minwine's ntdll exports `NtSetInformationProcess` and

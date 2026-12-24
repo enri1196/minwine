@@ -51,11 +51,10 @@ mod except32;
 mod exit;
 pub mod fls;
 
-// x64 function tables and extended state; not part of x86 (D1131).
+// x64 function tables; not part of x86 (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod functable;
 pub mod heap;
-#[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
 pub mod math;
@@ -85,8 +84,6 @@ pub mod tqueue;
 pub mod uilang;
 pub mod wow64;
 
-// x64 function tables and extended state; not part of x86 (D1131).
-#[cfg(not(target_arch = "x86"))]
 pub mod xstate;
 
 #[cfg(windows)]

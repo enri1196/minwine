@@ -462,8 +462,7 @@ pub(super) fn set_process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             widen_struct::<p::QuotaLimits>(t, [2, 3])
         }
         p::PROCESS_QUOTA_LIMITS => widen_struct::<p::QuotaLimitsEx>(t, [2, 3]),
-        // A callback the runtime would enter as 64-bit code.
-        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => Err(NtStatus::NOT_IMPLEMENTED),
+        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => super::icb::set(t),
         _ => Ok(()),
     }
 }
@@ -554,7 +553,7 @@ pub(super) fn set_job(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 
 /// The dual-layout structure arguments `buf` and `len` give, widened; the
 /// x64 size from 32-bit code passes as 0, which the handler refuses.
-fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
+pub(super) fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
     let len32 = t.call.args[len] as u32 as usize;
     if len32 != T::X86_SIZE {
         if len32 == T::SIZE {
@@ -670,7 +669,7 @@ pub(super) fn set_thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 }
 
 /// A class's one pointer-sized input value, widened.
-fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
+pub(super) fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
     let (p, n) = (t.call.args[buf], t.call.args[len] as u32);
     if n != 4 {
         return Ok(());

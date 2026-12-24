@@ -18,14 +18,23 @@
 //! restores of `NtContinue` and unwinds, user APC delivery (the callback
 //! runs before an alertable wait's APCs here), a new thread's start, and the
 //! gate calls other DLLs make directly.
+//!
+//! In a 32-bit program the callback is 32-bit code (D1192), entered with EAX
+//! the status, ECX the address to go on at (`jmp ecx`) and ESP at the return
+//! address of ntdll's stub. There are no raw system calls. The register is the
+//! one public write-ups name for x86 (inferred).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(not(target_arch = "x86"))]
 use guest_common::field;
 use nt_types::Sysno;
+#[cfg(not(target_arch = "x86"))]
 use nt_types::abi::TebBlock;
 
-use crate::ptr::{self, GuestPtr};
+use crate::ptr;
+#[cfg(not(target_arch = "x86"))]
+use crate::ptr::GuestPtr;
 
 /// The callback's address; 0 for none. `rawsys.rs` reads it by symbol.
 pub(crate) static CALLBACK: AtomicU64 = AtomicU64::new(0);
@@ -50,8 +59,8 @@ fn through(nr: Sysno, status: u32, callback: u64) -> u32 {
     if !nr.desc().name.starts_with("Nt") {
         return status;
     }
-    let resume = field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.raw_syscall_resume).read();
-    if resume != 0 {
+    #[cfg(not(target_arch = "x86"))]
+    if field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.raw_syscall_resume).read() != 0 {
         return status;
     }
     ptr::instrumentation_return(status, callback)
@@ -62,7 +71,7 @@ fn through(nr: Sysno, status: u32, callback: u64) -> u32 {
 // callback, R10 where the callback goes on (`jmp r10`), a `ret` to the stub
 // with the stack as it was. A leaf: the callback runs with RSP at this
 // function's return address.
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -75,6 +84,24 @@ minwine_instrumentation_return:
     lea r10, [rip + 1f]
     jmp rdx
 1:
+    ret
+    "#
+);
+
+// The same in 32-bit code (cdecl): EAX the status, ECX where the callback goes
+// on. EDX, which a call may change, holds the callback.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl _minwine_instrumentation_return
+    .p2align 4
+_minwine_instrumentation_return:
+    mov eax, [esp + 4]
+    mov edx, [esp + 8]
+    mov ecx, offset _minwine_instrumentation_resume
+    jmp edx
+_minwine_instrumentation_resume:
     ret
     "#
 );

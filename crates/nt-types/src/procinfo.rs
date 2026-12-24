@@ -183,3 +183,17 @@ crate::abi_struct! {
         pub size: crate::Ptr = 8 | 4,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 12, no_padding, plain)]
+    /// `PROCESS_INSTRUMENTATION_CALLBACK_INFORMATION` (phnt's name): the long
+    /// form of `ProcessInstrumentationCallback` (D990, D1192).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InstrumentationCallback {
+        /// 0 for 64-bit code; 32-bit code gives 1 (inferred, D1192).
+        pub version: u32 = 0 | 0,
+        pub reserved: u32 = 4 | 4,
+        pub callback: crate::Ptr = 8 | 8,
+    }
+}

@@ -8,7 +8,6 @@
 //! `u32`; `NTSTATUS` is returned as `u32`. The decoder truncates `ULONG`s
 //! again, since the upper halves of their registers are undefined.
 
-#[cfg(not(target_arch = "x86"))]
 use guest_common::field;
 use guest_common::ptr::{addr_of, gate_call};
 use nt_types::abi::UserApcRecord;
@@ -16,7 +15,6 @@ use nt_types::abi::UserApcRecord;
 use nt_types::abi::{ExceptionRecord, disposition as disp};
 use nt_types::{NtStatus, Ptr, RawCall, SPtr, Sysno};
 
-#[cfg(not(target_arch = "x86"))]
 use crate::ptr::GuestPtr;
 use crate::ptr::call_user_apc;
 use crate::ptr::read_u32;
@@ -24,9 +22,7 @@ use crate::ptr::read_u32;
 fn call(nr: Sysno, args: &[u64]) -> u32 {
     let status = gate_call(&RawCall::new(nr, args)).to_raw();
     // Through the instrumentation callback, when one is set (D990).
-    #[cfg(not(target_arch = "x86"))]
-    let status = crate::icb::after_call(nr, status);
-    status
+    crate::icb::after_call(nr, status)
 }
 
 // `minwine_call_user_apc(ApcRoutine, ApcArgument1, ApcArgument2,
@@ -2178,7 +2174,7 @@ pub extern "system" fn NtGetNextThread(
 /// ProcessInformationLength)` (D990): `ProcessInstrumentationCallback`
 /// only. The NT layer checks the call; the callback, once accepted, is
 /// installed here (icb.rs): the address alone, or the third member of the
-/// 16-byte form.
+/// 16-byte form (4 and 12 bytes in 32-bit code, D1192).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
     let process = nt_types::wide_s(process);
@@ -2202,11 +2198,15 @@ pub(crate) extern "system" fn raw_NtSetInformationProcess(process: u64, class: u
 #[inline(always)]
 extern "system" fn body_NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
     let s = call(Sysno::NtSetInformationProcess, &[process, class as u64, info, length as u64]);
-    // The callback serves raw x64 syscalls (icb.rs), which i386 code has none of.
-    #[cfg(not(target_arch = "x86"))]
     if s == 0 && class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
-        let at = if length == 16 { info + 8 } else { info };
-        crate::icb::set(GuestPtr::<u64>::new(at).read());
+        use nt_types::procinfo::InstrumentationCallback;
+        let long = GuestPtr::<InstrumentationCallback>::new(info);
+        let callback = if length as usize == size_of::<InstrumentationCallback>() {
+            field!(long, InstrumentationCallback.callback)
+        } else {
+            long.cast::<Ptr>()
+        };
+        crate::icb::set(nt_types::wide(callback.read()));
     }
     s
 }

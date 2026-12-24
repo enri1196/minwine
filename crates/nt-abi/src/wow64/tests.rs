@@ -487,10 +487,32 @@ fn quota_limits_change_layout_both_ways() {
         assert_eq!(rd(&m, OUT + 0x218, 8), x86[24..32]);
         assert_eq!(m.read_u32(RET_AT).unwrap(), len as u32);
     }
-    // The runtime would enter the callback as 64-bit code.
-    let callback = u64::from(nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK);
-    let s = tr(Sysno::NtSetInformationProcess, &[me, callback, OUT, 8], &m).unwrap_err();
-    assert_eq!(s, NtStatus::NOT_IMPLEMENTED);
+}
+
+#[test]
+fn a_32_bit_instrumentation_callback_has_its_own_forms() {
+    use nt_types::procinfo::InstrumentationCallback;
+    let m = mem();
+    let class = u64::from(nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK);
+    let set = |at: u64, len: u64| tr(Sysno::NtSetInformationProcess, &[u64::MAX, class, at, len], &m).unwrap().call;
+    for (i, v) in [1u32, 0, 0x8040_1000].into_iter().enumerate() {
+        m.write_pod(GuestPtr::<u32>::new(OUT).add(i), &v).unwrap();
+    }
+    let c = set(OUT, 12);
+    assert_eq!(c.args[3], 16);
+    let i = m.read_pod(GuestPtr::<InstrumentationCallback>::new(c.args[2])).unwrap();
+    assert_eq!(i, InstrumentationCallback { version: 0, reserved: 0, callback: 0x8040_1000 });
+    let c = set(OUT + 8, 4);
+    assert_eq!((c.args[3], m.read_u64(c.args[2]).unwrap()), (8, 0x8040_1000), "an address, not sign-extended");
+    m.write_u32(OUT, 2).unwrap();
+    let i: InstrumentationCallback = m.read_pod(GuestPtr::new(set(OUT, 12).args[2])).unwrap();
+    assert_eq!(i.version, 2, "the handler refuses another version");
+    // The x64 lengths are no form here.
+    assert_eq!([8, 16, 5].map(|n| set(OUT, n).args[3]), [0, 0, 5]);
+    for n in [4, 12] {
+        let bad = tr(Sysno::NtSetInformationProcess, &[u64::MAX, class, 0x10, n], &m);
+        assert_eq!(bad.err(), Some(NtStatus::ACCESS_VIOLATION));
+    }
 }
 
 #[test]

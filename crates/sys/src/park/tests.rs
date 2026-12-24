@@ -273,7 +273,7 @@ fn host_code_runs_on_and_stops_as_it_leaves() {
     assert_eq!(c.rsp, at + STACK + STACK_SIZE - 32 - 8 - 8 - 32, "as after the call");
     assert_ne!(c.context_flags & Context::SERVICE_ACTIVE, 0);
     // A change is kept until the call returns, and read back meanwhile;
-    // RAX is the call's result unless it was changed.
+    // RAX stays the call's result where the thread goes on after the call.
     c.set_xmm(6, 0x4000);
     t.state.change(&c, Context::FLOATING_POINT).unwrap();
     assert_eq!(t.state.capture().unwrap().xmm(6), 0x4000);
@@ -285,7 +285,7 @@ fn host_code_runs_on_and_stops_as_it_leaves() {
     t.state.change(&c, Context::INTEGER).unwrap();
     assert_eq!(t.state.capture().map(|c| (c.rip, c.rbx, c.r9)), Ok((at + after, 0x300, 0x2_0000)));
     t.state.resume();
-    assert_eq!(t.join(), GuestReturn::Returned(0x300 + 0x4000 + 0x2_0000 + 5));
+    assert_eq!(t.join(), GuestReturn::Returned(0x300 + 0x4000 + 0x2_0000 + 0x10));
 }
 
 #[test]

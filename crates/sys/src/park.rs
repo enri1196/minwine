@@ -707,14 +707,22 @@ pub(crate) fn take_start_change() -> Option<(Context, u32)> {
     p.change_waits(p.request.load(Ordering::SeqCst), 0).then(|| p.take_change())
 }
 
+/// The registers after `call`, which ended with `status`, and a change to its
+/// parts `flags`. The result stays in RAX unless the change goes on somewhere
+/// else: whoever writes back what they read of a thread in a call, where RAX
+/// reads as 0, does not take its result from it (D1192).
+fn changed(call: &Context, status: u32, (change, flags): (Context, u32)) -> Context {
+    let rax = u64::from(status);
+    let mut c = Context { rax, ..*call };
+    c.copy_parts(&change, flags);
+    if c.rip == call.rip { Context { rax, ..c } } else { c }
+}
+
 /// Leave the gate call in progress with the registers a change left it,
 /// through a signal frame: `sigreturn` loads every one of them.
 fn go_on_changed(p: &ParkState, status: u32, outer: u64) -> ! {
-    let mut context = crate::gate::call_context(&crate::fp::save()).unwrap_or_default();
-    context.rax = u64::from(status);
-    let call = context;
-    let (change, flags) = p.take_change();
-    context.copy_parts(&change, flags);
+    let call = crate::gate::call_context(&crate::fp::save()).unwrap_or_default();
+    let context = changed(&call, status, p.take_change());
     abandon_wait(&call, &context);
     let apply = Apply { context, stack_top: crate::gate::frame_stack_top(), outer };
     APPLY.with(|a| a.set(&apply));
@@ -734,9 +742,7 @@ fn go_on_changed(p: &ParkState, status: u32, outer: u64) -> ! {
 /// answers "again", so what comes next finds the changed registers.
 fn go_on_changed_32(p: &ParkState, status: u32, outer: u64) -> ! {
     let call = crate::gate::call_context(&crate::fp::save()).unwrap_or_default();
-    let mut context = Context { rax: u64::from(status), ..call };
-    let (change, flags) = p.take_change();
-    context.copy_parts(&change, flags);
+    let context = changed(&call, status, p.take_change());
     abandon_wait(&call, &context);
     crate::gate::abandon_call(crate::gate::frame_stack_top(), outer);
     // SAFETY: the call was given up just now, on this thread's gate stack;

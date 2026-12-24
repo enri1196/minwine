@@ -271,16 +271,18 @@ fn a_call_reports_its_registers_and_leaves_with_the_changed_ones() {
     t.state.resume();
     assert_eq!(t.join(), GuestReturn::Returned(0x10 + 0x2222 + 0x4000 + 2));
 
-    // With EAX among the changed parts it is what was given.
-    let at = 0x6230_0000;
-    let (gate, inside, go) = held_gate();
-    let Some(mut t) = Target::start(at, &gate_caller().0, gate) else { return };
-    inside.recv().unwrap();
-    let mut c = t.state.capture().unwrap();
-    (c.rax, c.rbx) = (5, 0x300);
-    t.state.change(&c, INTEGER | CONTROL).unwrap();
-    go.send(()).unwrap();
-    assert_eq!(t.join(), GuestReturn::Returned(5 + 0x300 + 0x2222 + 1));
+    // The caller of the call gets its result; at another address (past the
+    // `add eax, ebx`) EAX is what was given.
+    for (at, skip, sum) in [(0x6230_0000, 0, 0x10 + 0x300), (0x62B0_0000, 2, 5)] {
+        let (gate, inside, go) = held_gate();
+        let Some(mut t) = Target::start(at, &gate_caller().0, gate) else { return };
+        inside.recv().unwrap();
+        let mut c = t.state.capture().unwrap();
+        (c.rax, c.rbx, c.rip) = (5, 0x300, c.rip + skip);
+        t.state.change(&c, INTEGER | CONTROL).unwrap();
+        go.send(()).unwrap();
+        assert_eq!(t.join(), GuestReturn::Returned(sum + 0x2222 + 1));
+    }
 }
 
 #[test]

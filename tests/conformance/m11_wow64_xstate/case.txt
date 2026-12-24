@@ -1,0 +1,7 @@
+# M11, D1192, self-checking (tests/guest-progs/m11_wow64_xstate.c): the
+# extended-context functions with the x86 CONTEXT, and the instrumentation
+# callback of a 32-bit program. No golden: lines marked "(rule)" are minwine's
+# rules, not Windows' observed ones.
+exe = m11_wow64_xstate.exe
+since = M11
+oracle = no

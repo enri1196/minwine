@@ -20,6 +20,7 @@
 //! on as it is, so the handler answers it with the status Windows gives.
 
 mod context;
+mod icb;
 mod info;
 mod native;
 mod window;
