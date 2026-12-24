@@ -5,7 +5,7 @@ Wine and Proton. They are not the application target set (plan §5.2, D99).
 
 ```sh
 cargo xtask bench --check       # manifest validation, no guest toolchain needed
-cargo xtask bench --smoke       # every ready workload once under minwine (CI)
+cargo xtask bench --smoke       # every ready workload but gl-* once under minwine (CI)
 cargo xtask bench-engines       # download and verify the pinned GE-Proton (once)
 cargo xtask bench               # minwine, Wine and Proton, 5 warmups + 30 samples
 cargo xtask bench --engines minwine,wine --samples 10 nt-query qpc   # a subset
@@ -65,7 +65,16 @@ and kernelbase, plus the CRT for `printf`, advapi32 for the `registry-*`
 workloads, user32 for the four window-message workloads (D547), `peek-message-empty` and
 `gdi-window-present` (D1031), and gdi32 for the `gdi-*` workloads (D741). The `math-*` workloads load `ucrtbase.dll` at run
 time (D829). The `vk-*` workloads load
-`vulkan-1.dll` at run time and need a host Vulkan driver (D827).
+`vulkan-1.dll` at run time and need a host Vulkan driver (D827). The `gl-*`
+workloads import user32 and gdi32 and load `opengl32.dll` at run time.
+
+**The `gl-*` workloads** draw in a shown window at swap interval 0. They need
+sway, a Vulkan driver, and `cargo xtask mesa-stage` for minwine. The run gives
+every engine, minwine too, its own headless sway of 1920x1080 on the graphics
+card, never the user's desktop, and `metadata.txt` gets a `renderer` line with the
+GL_RENDERER of each engine. Read it before comparing: minwine draws with Mesa's
+Zink, and Wine with the host's OpenGL on the compositor's card. On a host with two
+cards, name the one to use: `WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128`.
 
 | workload | what one operation is |
 |---|---|
@@ -119,6 +128,8 @@ time (D829). The `vk-*` workloads load
 | `vk-reset-fences` | one `vkResetFences` of one unsignalled fence, result checked: a device command that does not block |
 | `vk-create-destroy-buffer-view` | one `vkCreateBufferView` (R32_UINT, whole buffer; result and handle checked) and its `vkDestroyBufferView`, both with a NULL `pAllocator` |
 | `vk-write-resource-descriptors` | one `vkWriteResourceDescriptorsEXT` of a storage-buffer descriptor into host memory (Vulkan 1.4, `VK_EXT_descriptor_heap`), result checked; fails as `unsupported` on a driver without the extension |
+| `gl-draws` | one `glDrawElements` of two triangles after a change of program, vertex array, texture and two uniforms (every eighth of blending too); 4,800 a frame in a 640x480 window, every cell of the last frame read back and checked |
+| `gl-frame` | one frame of 1,200 objects of 512 triangles in a 1920x1080 half-float picture with a depth buffer, two textures and twelve lights, a filter pass of 25 samples to the window, and the swap; the last frame read back and checked |
 | `math-powf` | one `powf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 | `math-pow` | one `pow` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 | `math-sinf` | one `sinf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |

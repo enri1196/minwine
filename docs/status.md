@@ -2059,6 +2059,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Steam compatibility tool have the DLLs with their licences (D1088). NVIDIA
   and Intel are not tested, OpenGL in a child window is not there, and
   `glu32.dll` is missing.
+- OpenGL speed (M10): frames where the graphics card is the limit take as long as
+  under Wine with the host's radeonsi. Many small draws are slower, 797 ns each
+  where Wine has 475; Wine with the same Zink has 805. Measured on one RX 9070 XT
+  ([`speed.md`](m10-evidence/opengl/speed.md)); workloads `gl-draws` and `gl-frame`.
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation

@@ -72,6 +72,11 @@ vk-dispatch                   ready     guest   bench_vk_dispatch.exe     200000
 vk-reset-fences               ready     guest   bench_vk_reset_fences.exe 200000
 vk-create-destroy-buffer-view ready     guest   bench_vk_create_destroy_buffer_view.exe 100000
 vk-write-resource-descriptors ready     guest   bench_vk_write_resource_descriptors.exe 200000
+# docs/zink-plan.md slice 8: OpenGL in a shown window at swap interval 0, many
+# small draws and frames of a real size. Under `bench` every engine gets the
+# run's own headless compositor; the smoke leaves them out.
+gl-draws                      ready     guest   bench_gl_draws.exe        480000
+gl-frame                      ready     guest   bench_gl_frame.exe        300
 # D829: one ucrtbase maths call (found with GetProcAddress, so each engine
 # runs its own ucrtbase), over 1,024 fixed inputs in a range games use.
 math-powf                     ready     guest   bench_math_powf.exe       200000

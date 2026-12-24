@@ -183,7 +183,7 @@ fn build_cli(root: &Path) -> Result<PathBuf> {
 /// Which DLLs beyond ntdll, kernel32 and kernelbase a workload may import:
 /// the CRT for `printf`, advapi32 for the `registry-*` workloads, user32
 /// for the window-message workloads (D547) and `gdi-window-present`
-/// (D1031), gdi32 for the `gdi-*` workloads (D741).
+/// (D1031), gdi32 for the `gdi-*` workloads (D741), both for `gl-*`.
 #[derive(Clone, Copy)]
 struct Extra {
     crt: bool,
@@ -203,8 +203,8 @@ impl Extra {
             crt: id == "printf",
             advapi: id.starts_with("registry-"),
             // `gdi-window-present` draws to a shown window (D1031).
-            user: WINDOW_MESSAGE_WORKLOADS.contains(&id) || id == "gdi-window-present",
-            gdi: id.starts_with("gdi-"),
+            user: WINDOW_MESSAGE_WORKLOADS.contains(&id) || id == "gdi-window-present" || id.starts_with("gl-"),
+            gdi: id.starts_with("gdi-") || id.starts_with("gl-"),
         }
     }
 }
@@ -412,6 +412,16 @@ fn create_run_dir(base: &Path) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Where a `gl-*` workload writes its GL_RENDERER and GL_VERSION, in its work
+/// directory.
+const RENDERER: &str = "renderer.txt";
+
+/// Which driver drew a `gl-*` workload, as one metadata line.
+fn renderer(work: &Path, engine: &str, id: &str) -> Result<String> {
+    let text = util::read(&work.join(RENDERER))?;
+    Ok(format!("renderer {engine} {id} {}\n", text.trim_end().lines().collect::<Vec<_>>().join(" | ")))
+}
+
 fn prepare_work(dir: &Path, w: &Workload) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     for (name, bytes) in fixtures(&w.id) {
@@ -430,6 +440,10 @@ pub fn smoke(root: &Path) -> Result<()> {
     for w in &ready {
         let exe = root.join("target/guest-progs").join(&w.exe);
         common_binary(&exe, w)?;
+        if needs_window(&w.exe) {
+            println!("{}: not in the smoke (needs a display and `cargo xtask mesa-stage`)", w.id);
+            continue;
+        }
         util::write(&base.join(format!("{}.sha256", w.id)), &hash(&exe)?)?;
         let dir = base.join(&w.id);
         let work = dir.join("work");
@@ -488,8 +502,12 @@ pub(crate) struct Engine {
     /// Metadata lines describing the build (D102 for the installed Wine).
     build: String,
     /// The run's own headless compositor's socket, for a `vk-*` workload
-    /// under Wine or Proton (D827).
+    /// under Wine or Proton (D827) and a `gl-*` one under any engine.
     wayland: Option<PathBuf>,
+    /// The run has `gl-*` workloads: the prefix is made on that compositor
+    /// too. Wine picks the desktop's display driver once, and the persistent
+    /// server keeps it.
+    windows: bool,
 }
 
 /// A headless sway owned by the run (D827). A Unix socket path has at most
@@ -501,18 +519,25 @@ struct Compositor {
     log: PathBuf,
 }
 
+/// A workload that draws in a shown window: every engine gets the run's own
+/// compositor, never the user's.
+fn needs_window(exe: &str) -> bool {
+    exe.starts_with("bench_gl_")
+}
+
 impl Compositor {
-    fn start(run: &Path) -> Result<Compositor> {
+    fn start(run: &Path, opts: &sway::Options) -> Result<Compositor> {
         use std::os::unix::fs::PermissionsExt;
-        let sway_program =
-            m9check::on_path("sway").ok_or("bench: the vk-* workloads under Wine or Proton need sway")?;
-        let swaymsg_program = m9check::on_path("swaymsg").ok_or("bench: the vk-* workloads need swaymsg (sway)")?;
+        let sway_program = m9check::on_path("sway")
+            .ok_or("bench: the vk-* workloads under Wine or Proton and the gl-* ones need sway")?;
+        let swaymsg_program =
+            m9check::on_path("swaymsg").ok_or("bench: the vk-* and gl-* workloads need swaymsg (sway)")?;
         let dir = std::env::temp_dir().join(format!("minwine-bench-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
         let mut c = Compositor { sway: None, dir, log: run.join("compositor.log") };
-        c.sway = Some(sway::start(&sway_program, &swaymsg_program, &c.dir, &sway::Options::default(), sway::START)?);
+        c.sway = Some(sway::start(&sway_program, &swaymsg_program, &c.dir, opts, sway::START)?);
         Ok(c)
     }
 
@@ -623,6 +648,7 @@ impl Engine {
             reference: "this build".into(),
             build: String::new(),
             wayland: None,
+            windows: false,
         }
     }
 
@@ -639,6 +665,7 @@ impl Engine {
             reference: String::new(),
             build: String::new(),
             wayland: None,
+            windows: false,
         }
     }
 
@@ -661,6 +688,7 @@ impl Engine {
             reference: String::new(),
             build: String::new(),
             wayland: None,
+            windows: false,
         }
     }
 
@@ -684,13 +712,14 @@ impl Engine {
             }
         }
         cmd.arg(exe).current_dir(work).envs(self.env.iter().map(|(k, v)| (k, v)));
-        if self.kind != Kind::Minwine {
+        let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        if self.kind != Kind::Minwine || needs_window(name) {
             cmd.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
             // winevulkan needs a display driver even for a device without a
             // surface (D827): a `vk-*` workload gets the run's own headless
             // compositor, by its socket's absolute path, never the user's.
-            let vk = exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("bench_vk_"));
-            if let (true, Some(socket)) = (vk, &self.wayland) {
+            let display = name.starts_with("bench_vk_") || needs_window(name);
+            if let (true, Some(socket)) = (display, &self.wayland) {
                 cmd.env("WAYLAND_DISPLAY", socket);
             }
         }
@@ -716,6 +745,14 @@ impl Engine {
             env.push(("WINEPREFIX".into(), self.prefix.join("pfx").display().to_string()));
         }
         env
+    }
+
+    /// The display of a prefix's first launch, never the user's.
+    fn boot_display(&self, cmd: &mut Command) {
+        cmd.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+        if let (true, Some(socket)) = (self.windows, &self.wayland) {
+            cmd.env("WAYLAND_DISPLAY", socket);
+        }
     }
 
     /// Start a persistent server for the engine's prefix, so every sample
@@ -771,7 +808,7 @@ impl Engine {
                 };
                 let mut boot = Command::new(&program);
                 boot.args(["wineboot", "-i"]).envs(self.env.iter().map(|(k, v)| (k, v)));
-                boot.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+                self.boot_display(&mut boot);
                 util::run(boot.stdout(log("wineboot.log")?).stderr(log("wineboot.err")?))?;
                 text.push_str("server=persistent wineserver started before wineboot and timing (warm)\n");
             }
@@ -793,7 +830,7 @@ impl Engine {
                 };
                 let mut init = Command::new(&program);
                 init.args(["runinprefix", "cmd", "/c", "exit"]).envs(self.env.iter().map(|(k, v)| (k, v)));
-                init.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+                self.boot_display(&mut init);
                 util::run(init.stdout(log("proton-init.log")?).stderr(log("proton-init.err")?))?;
                 self.persistent_server()?;
                 text.push_str(&format!("wineserver-sha256={}", hash(&resolve_program(&self.wineserver())?)?));
@@ -1331,20 +1368,30 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
         .collect::<Result<_>>()?;
     println!("benchmark run: {}", run.display());
     // D827: winevulkan needs a display even for a device without a
-    // surface; the run owns a headless sway for the `vk-*` workloads.
-    let vk = workloads.iter().any(|w| w.exe.starts_with("bench_vk_"));
-    let sway = if vk && kinds.iter().any(|&k| k != Kind::Minwine) { Some(Compositor::start(&run)?) } else { None };
+    // surface; the run owns a headless sway for the `vk-*` workloads. The
+    // `gl-*` ones need its real window for every engine: full HD, and
+    // composed on the graphics card, which takes the drivers' own buffers.
+    let vk = workloads.iter().any(|w| w.exe.starts_with("bench_vk_")) && kinds.iter().any(|&k| k != Kind::Minwine);
+    let gl = workloads.iter().any(|w| needs_window(&w.exe));
+    let options = if gl {
+        sway::Options { renderer: "gles2".into(), size: (1920, 1080), floating: true, ..Default::default() }
+    } else {
+        sway::Options::default()
+    };
+    let sway = if vk || gl { Some(Compositor::start(&run, &options)?) } else { None };
     let engines: Vec<Engine> = engines
         .into_iter()
-        .map(|e| Engine {
-            wayland: sway.as_ref().filter(|_| e.kind != Kind::Minwine).and_then(Compositor::socket),
-            ..e
-        })
+        .map(|e| Engine { wayland: sway.as_ref().and_then(Compositor::socket), windows: gl, ..e })
         .collect();
     let mut meta = metadata(root, &minwine, "comparison")?;
     meta.push_str(&format!(
         "warmups={warmups}\nsamples={samples}\norder=rotating per round\ntimeout={TIMEOUT:?}\nfirst-timeout={FIRST_TIMEOUT:?}\n"
     ));
+    if gl {
+        // wlroots reads it; Wine's OpenGL draws on the compositor's card.
+        let node = std::env::var("WLR_RENDER_DRM_DEVICE").unwrap_or_else(|_| "wlroots' choice".into());
+        meta.push_str(&format!("compositor={} {:?} render-node={node}\n", options.renderer, options.size));
+    }
     for w in &workloads {
         let exe = root.join("target/guest-progs").join(&w.exe);
         common_binary(&exe, w)?;
@@ -1394,6 +1441,12 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
             }
             println!("round {}/{}{}", round + 1, warmups + samples, if warmup { " (warmup)" } else { "" });
         }
+        for w in workloads.iter().filter(|w| needs_window(&w.exe)) {
+            for e in &engines {
+                meta.push_str(&renderer(&run.join("work").join(e.kind.name()).join(&w.id), e.kind.name(), &w.id)?);
+            }
+        }
+        util::write(&run.join("metadata.txt"), &meta)?;
         util::write(&run.join("samples.tsv"), &samples_tsv(&records))?;
         let s = summaries(&records, samples as usize)?;
         util::write(&run.join("summary.tsv"), &summary_tsv(&s))?;
@@ -1439,7 +1492,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 74);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 76);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"
@@ -1631,6 +1684,19 @@ mod tests {
         assert_eq!(env(&p, "STEAM_COMPAT_DATA_PATH").as_deref(), Some("/run/engines/proton/compatdata"));
         assert_eq!(env(&p, "STEAM_COMPAT_CLIENT_INSTALL_PATH").as_deref(), Some("/run/engines/proton/client"));
         assert_eq!(env(&p, "WINEPREFIX"), None, "Proton chooses its prefix inside the data path");
+        // A shown window: the run's compositor for every engine, or no display.
+        let gl = Path::new("/p/bench_gl_draws.exe");
+        for wayland in [None, Some(PathBuf::from("/tmp/run/wayland-1"))] {
+            let want = wayland.as_ref().map(|p| p.display().to_string());
+            for e in [
+                Engine::minwine(Path::new("/root"), Path::new("/cli"), run),
+                Engine::wine("/opt/wine/bin/wine".into(), run),
+            ] {
+                let c = Engine { wayland: wayland.clone(), ..e }.command(gl, work);
+                assert_eq!(env(&c, "WAYLAND_DISPLAY"), want);
+                assert!(c.get_envs().any(|(n, v)| n == "DISPLAY" && v.is_none()), "never the user's");
+            }
+        }
         assert_eq!(Engine::wine("/opt/wine/bin/wine".into(), run).wineserver(), PathBuf::from("wineserver"));
         assert!(Kind::parse("ring").is_err());
     }
@@ -1832,6 +1898,10 @@ mod tests {
             assert!(!common_import("user32.dll", "GetDC", Extra::of(id)));
         }
         assert!(!common_import("gdi32.dll", "BitBlt", Extra::of("post-message")));
+        for (dll, name) in [("user32.dll", "GetDC"), ("gdi32.dll", "SwapBuffers")] {
+            assert!(common_import(dll, name, Extra::of("gl-draws")));
+        }
+        assert!(!common_import("opengl32.dll", "glClear", Extra::of("gl-draws")), "found at run time");
     }
 
     #[test]

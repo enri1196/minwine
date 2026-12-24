@@ -3,7 +3,7 @@
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
 - **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087), 5 (D1088),
-  6 (D1089) and 7 (D1091, D1092, D1093) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+  6 (D1089), 7 (D1091, D1092, D1093) and 8 (no decision) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -502,6 +502,11 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
   D546 and is to be reported, not hidden.
 - **Done when:** the numbers are in `docs/m10-evidence/`. No target is set
   before the first run.
+- **Done 2026-12-24:** `docs/m10-evidence/opengl/speed.md`. `gl-draws` takes 1.68
+  times as long as Wine on radeonsi; `gl-frame` takes the same time. With the same
+  Zink, Wine and minwine are equal.
+- **Left:** Proton. The pinned GE-Proton was not on the machine (`cargo xtask
+  bench-engines` downloads it).
 
 ### Slice 9. Real programs and documents
 
