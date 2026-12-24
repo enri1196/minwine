@@ -185,7 +185,7 @@ pub fn drain() {
     }
     let cb = PUMP_CB.load(Ordering::Acquire);
     if cb != 0 {
-        ptr::call1(cb, 0);
+        ptr::call0(cb);
     }
     serve_sent();
 }
