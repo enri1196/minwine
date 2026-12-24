@@ -18,7 +18,7 @@ use crate::ptr::GuestPtr;
 use crate::{Record, call_e, ptr};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
-use nt_types::abi::{CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, MouseHookStruct, Msg};
+use nt_types::abi::{CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, MouseHookStruct, Msg, Peb};
 use nt_types::window::{self as op, HookStep, hook as hk, private, record as rec};
 
 pub const WH_MSGFILTER: i32 = -1;
@@ -418,6 +418,11 @@ pub extern "system" fn SetWindowsHookExA(id: i32, proc: u64, module: u64, thread
 }
 
 fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
+    // The program's exe is no module for a global hook (native run
+    // 51456555842, D1094): the host refuses it as it does NULL, which only
+    // the low-level hooks may have.
+    let exe = field!(ptr::peb(), Peb.image_base_address).read();
+    let module = if thread == 0 && module == exe { 0 } else { module };
     let (h, e) = call_e(op::HOOK, &[hk::INSTALL, id as i64 as u64, proc, module, u64::from(thread), u64::from(ansi)]);
     if h == 0 {
         ptr::set_last_error(e);

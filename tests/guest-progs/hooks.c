@@ -92,6 +92,23 @@ static LRESULT CALLBACK nop_proc(int code, WPARAM wp, LPARAM lp) {
     return CallNextHookEx(0, code, wp, lp);
 }
 
+// A global hook needs the module of a DLL (D1094): hook_dll.dll's procedure
+// calls `proc`. One at a time.
+static HMODULE dll;
+static HOOKPROC dll_proc;
+
+static HHOOK global_hook(int id, HOOKPROC proc) {
+    if (!dll) {
+        dll = LoadLibraryW(L"hook_dll.dll");
+        dll_proc = (HOOKPROC)(void *)GetProcAddress(dll, "hook_proc");
+    }
+    void (*forward)(HOOKPROC) = (void (*)(HOOKPROC))(void *)GetProcAddress(dll, "hook_forward");
+    if (!forward || !dll_proc)
+        return NULL;
+    forward(proc);
+    return SetWindowsHookExW(id, dll_proc, dll, 0);
+}
+
 // ------------------------------------------------------------ errors
 
 static void error_cases(void) {
@@ -110,6 +127,10 @@ static void error_cases(void) {
         SetLastError(0);
         h = SetWindowsHookExW(8, nop_proc, self, 0);
         expect("install-type-hardware-error", h ? 0 : GetLastError(), 1426);
+        // The exe is no module for a global hook (D1094); Wine 11.23 takes it.
+        SetLastError(0);
+        h = SetWindowsHookExW(WH_GETMESSAGE, nop_proc, self, 0);
+        expect("install-global-exe-error", h ? 0 : GetLastError(), 1428);
     }
     SetLastError(0);
     h = SetWindowsHookExW(WH_CBT, 0, 0, main_tid);
@@ -228,7 +249,7 @@ static void post(UINT m, WPARAM wp) {
 static void getmessage_cases(void) {
     MSG msg;
     g1 = SetWindowsHookExW(WH_GETMESSAGE, g1_proc, 0, main_tid);
-    g3 = SetWindowsHookExW(WH_GETMESSAGE, g3_proc, self, 0);
+    g3 = global_hook(WH_GETMESSAGE, g3_proc);
     g2 = SetWindowsHookExW(WH_GETMESSAGE, g2_proc, 0, main_tid);
     expect("getmsg-installed", g1 && g2 && g3, 1);
     PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE); // the queue exists
@@ -289,7 +310,7 @@ static void getmessage_cases(void) {
         UnhookWindowsHookEx(other_hook);
     }
     // WM_QUIT passes through the hook too.
-    g3 = SetWindowsHookExW(WH_GETMESSAGE, g3_proc, self, 0);
+    g3 = global_hook(WH_GETMESSAGE, g3_proc);
     PostQuitMessage(3);
     reset();
     expect("get-quit", GetMessageW(&msg, 0, 0, 0), 0);
@@ -589,7 +610,7 @@ static void msgfilter_cases(void) {
     d->style = WS_POPUP | WS_CAPTION;
     d->cx = 100;
     d->cy = 50;
-    HHOOK s = SetWindowsHookExW(WH_SYSMSGFILTER, sysmsgfilter_proc, self, 0);
+    HHOOK s = global_hook(WH_SYSMSGFILTER, sysmsgfilter_proc);
     HHOOK m = SetWindowsHookExW(WH_MSGFILTER, msgfilter_proc, 0, main_tid);
     INT_PTR r = DialogBoxIndirectParamW(self, d, w1, dlg_proc, 0);
     expect("msgfilter-dialog-result", r, 42);

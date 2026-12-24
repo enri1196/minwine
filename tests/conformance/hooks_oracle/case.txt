@@ -9,5 +9,6 @@
 # while running and by another thread, another thread's thread hook,
 # WM_QUIT). Case hooks checks the rest itself, where Wine differs too.
 exe = hooks.exe
+files = hook_dll.dll
 arg = oracle
 since = M9

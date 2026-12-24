@@ -12,6 +12,7 @@
 # only (their input needs SendInput, post-M9, D405). Learn's rules, D442's
 # error codes where Learn names none. No native run yet.
 exe = hooks.exe
+files = hook_dll.dll
 since = M9
 oracle = no
 timeout-seconds = 120

@@ -3,7 +3,7 @@
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
 - **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087), 5 (D1088),
-  6 (D1089), 7 (D1091, D1092, D1093) and 8 (no decision) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+  6 (D1089), 7 (D1091 to D1095) and 8 (no decision) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -489,8 +489,11 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Done 2026-12-23,** with native run 51442191743 (`docs/m10-evidence/opengl/`): the
   second SetPixelFormat and bad DCs (D1092), the pace of windows that are not drawn
   (D1091), hooks and HeapWalk (D1093). The three cases pass on Windows too.
-- **Left, for a second native run:** the new case `m10_gl_pixel_formats`, the
-  corrected `m10_gl_exports selfcheck`, and whether a global WH_GETMESSAGE hook runs.
+- **Second native run, 51456555842:** a global hook with the exe as its module is
+  refused (D1094), and Windows keeps a pixel format only while `opengl32.dll` is loaded
+  (D1095). The programs are corrected.
+- **Left, for the third native run:** the corrected `m10_exports_probe`,
+  `m10_gl_exports` and `m10_gl_pixel_formats`.
 
 ### Slice 8. Speed
 
@@ -567,6 +570,8 @@ need 4; 8 comes after 6; 9 is last.
 | 7 | recorded as D1091: windows that are not drawn go at the pace of their display | D1089, D1090 |
 | 7 | recorded as D1092: gdi32 answers for bad DCs and a second pixel format | D905, D1087 |
 | 7 | recorded as D1093: what hooks and HeapWalk show, after a native run | D442, D1085 |
+| 7 | recorded as D1094: a global hook needs the module of a DLL | D442, D1093 |
+| 7 | recorded as D1095: a window keeps its pixel format without opengl32.dll loaded | D1092 |
 | 10 | child windows present through a subsurface | D754, D1031 |
 
 ## 10. Questions, answered

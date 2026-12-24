@@ -1,0 +1,12 @@
+observe a format: 1 of more than one: 1
+FAIL P-again the first: 1 error 87, not 1 error -1
+FAIL P-again the same: 1 error 87, not 1 error -1
+FAIL P-again the same without a descriptor: 1 error 87, not 1 error -1
+FAIL P-again another: 1 error 87, not 0 error 2000
+FAIL P-again another once more: 1 error 87, not 0 error 2000
+FAIL P-again the format stays: 0 error 2000, not 3 error -1
+FAIL P-memory a format: 1 error 87, not 1 error -1
+FAIL P-memory ChoosePixelFormat: 1 error 87, not 1 error -1
+FAIL P-memory SetPixelFormat: 0 error 87, not 0 error -1
+FAIL P-none a deleted DC, ChoosePixelFormat: 0 error 50, not 0 error 6
+FAIL: 10 failure(s)

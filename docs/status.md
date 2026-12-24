@@ -2042,7 +2042,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   SetWindowsHookExA, whose hook procedures see window names, WM_SETTEXT, the
   strings of control messages and characters in the ANSI code page; HeapWalk,
   over every region, block and uncommitted range of a heap; GetGlyphOutlineA.
-  All three follow a native run (D1093). Also DescribePixelFormat and
+  All three follow a native run (D1093). A global hook needs the module of a DLL, as on
+  Windows: with the exe's it is refused with ERROR_HOOK_NEEDS_HMOD (D1094). Also DescribePixelFormat and
   GetPixelFormat, which ask `opengl32.dll` as ChoosePixelFormat does (D905).
   Also ChangeDisplaySettingsA and ChangeDisplaySettingsExA, which old
   full-screen games use.

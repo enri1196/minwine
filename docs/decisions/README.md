@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1075 entries: 1062 active, 13 superseded.
+1077 entries: 1064 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -455,7 +455,7 @@ is in `claude.md`, section "Decisions".
 | D439 | M9 Task 46: gdi32's private fonts and glyph data (amends D385, D433, D438) | active | M9 | — | — | [D439-m9-task-46-gdi32-private-fonts-and-glyph-data-amends-d385-d433-d438.md](D439-m9-task-46-gdi32-private-fonts-and-glyph-data-amends-d385-d433-d438.md) |
 | D440 | M9 Task 46: comctl32's tab control, toolbar, tooltip, status bar and rebar classes (amends D372, D434) | active | M9 | D710, D711, D743 | — | [D440-m9-task-46-comctl32-tab-control-toolbar-tooltip-status-bar-and-rebar-classes-amends-d372-d434.md](D440-m9-task-46-comctl32-tab-control-toolbar-tooltip-status-bar-and-rebar-classes-amends-d372-d434.md) |
 | D441 | M9 Task 46: PNG images in icon and cursor resources (amends D369, D434) | active | M9 | — | — | [D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md](D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md) |
-| D442 | M9 Task 46: window hooks (amends D329, D330, D367, D376, D395, D397, D406, D412, D429, D430) | active | M9 | D1085, D1093 | — | [D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md](D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md) |
+| D442 | M9 Task 46: window hooks (amends D329, D330, D367, D376, D395, D397, D406, D412, D429, D430) | active | M9 | D1085, D1093, D1094 | — | [D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md](D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md) |
 | D443 | M9 Task 46: layered windows, window regions, GetDCEx, InvalidateRgn and message filters (amends D336, D337, D366, D376, D401, D430) | active | M9 | — | — | [D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md](D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md) |
 | D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | D787, D852, D859, D875 | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
 | D445 | M9 Task 46: image sections, dbghelp and LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR (amends D170, D179, D224, D293) | active | M9 | D901, D908 | — | [D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md](D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md) |
@@ -1098,7 +1098,9 @@ is in `claude.md`, section "Decisions".
 | D1089 | SwapBuffers at a swap interval of 1 waits for the compositor's frame callback (amends D754, D1086) | active | M10 | D1090, D1091 | — | [D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md](D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md) |
 | D1090 | A FIFO present to a window that is not drawn does not reach the driver (amends D754, D1086, D1089) | active | M10 | D1091 | — | [D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md](D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md) |
 | D1091 | A window that is not drawn goes at the pace of its display (amends D1089, D1090) | active | M10 | — | — | [D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md](D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md) |
-| D1092 | gdi32 answers for bad DCs and a second pixel format as Windows' opengl32 does (amends D905, D1087) | active | M10 | — | — | [D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md](D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md) |
-| D1093 | What hooks and HeapWalk show, after a native run (amends D442, D1085) | active | M10 | — | — | [D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md](D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md) |
+| D1092 | gdi32 answers for bad DCs and a second pixel format as Windows' opengl32 does (amends D905, D1087) | active | M10 | D1095 | — | [D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md](D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md) |
+| D1093 | What hooks and HeapWalk show, after a native run (amends D442, D1085) | active | M10 | D1094 | — | [D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md](D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md) |
+| D1094 | A global hook needs the module of a DLL (amends D442, D1093) | active | M10 | — | — | [D1094-a-global-hook-needs-the-module-of-a-dll.md](D1094-a-global-hook-needs-the-module-of-a-dll.md) |
+| D1095 | A window keeps its pixel format, whether or not opengl32.dll is loaded (amends D1092) | active | M10 | — | — | [D1095-a-window-keeps-its-pixel-format-without-opengl32-loaded.md](D1095-a-window-keeps-its-pixel-format-without-opengl32-loaded.md) |
 
 <!-- index:end -->

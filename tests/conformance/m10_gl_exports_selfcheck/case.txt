@@ -7,9 +7,9 @@
 # blocks of a thread's cache (D393); ChangeDisplaySettingsA and ExA against
 # the W forms and EnumDisplaySettingsA; DescribePixelFormat and
 # GetPixelFormat against opengl32's WGL (D905), Mesa's from
-# `cargo xtask mesa-stage` (D1087). No golden. Native run 51442191743 ran the
-# checks before D1093 corrected them, and ended at one that is gone; no native
-# run of this form yet.
+# `cargo xtask mesa-stage` (D1087). No golden. Native run 51456555842
+# passed all but two checks, which are corrected since (D1094); no native run of
+# this form yet.
 exe = m10_gl_exports.exe
 arg = selfcheck
 since = M10

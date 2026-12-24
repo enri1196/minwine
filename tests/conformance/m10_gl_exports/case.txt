@@ -5,8 +5,9 @@
 # and the ANSI text an A hook sees; GetGlyphOutlineA against
 # GetGlyphOutlineW; HeapWalk's busy, freed and large blocks, its first
 # region entry and its end. Message-only windows (D543), no display. Case
-# m10_gl_exports_selfcheck checks the rest. Native run 51442191743 answers
-# alike but for the global WH_GETMESSAGE hook, which was not called there in
-# either thread, against Learn; why is not known (D1093).
+# m10_gl_exports_selfcheck checks the rest. Native runs 51442191743 and
+# 51456555842 answer alike but for the global hook, whose module was the exe
+# then, which Windows refuses (D1094). It is a DLL's now, not yet run on Windows.
 exe = m10_gl_exports.exe
+files = hook_dll.dll
 since = M10

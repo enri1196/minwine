@@ -1,7 +1,7 @@
 # M10: OpenGL, undrawn windows, hooks and HeapWalk on Windows
 
 Recorded 2026-12-23. The facts behind D1091 (the pace of windows that are not
-drawn), D1092 (gdi32's pixel formats) and D1093 (hooks, HeapWalk). Each Windows
+drawn), D1092 and D1095 (gdi32's pixel formats), D1093 and D1094 (hooks, HeapWalk). Each Windows
 claim is marked **observed** (a line of the run) or **inferred**.
 
 ## Run 51442191743
@@ -50,10 +50,27 @@ Windows, and errors here (D1093).
 a low byte of 0 Windows draws its missing-character box and minwine fails, because
 the font that stands in for Arial has an empty glyph there.
 
+## Run 51456555842
+
+The same workflow, runner image and Mesa DLLs, at commit 95eb43f8, recorded
+2026-12-23. The output is unedited, the programs are not kept. It answers what run
+51442191743 left open.
+
+| Folder | Exit code | Used by |
+|---|---|---|
+| `m10_exports_probe` | 0 | D1094: a global hook with the exe as its module is refused with 1428 |
+| `m10_gl_exports` | 0 | D1094: the same, so the lines of its global hook are missing |
+| `m10_gl_pixel_formats` | 10 | D1095: ten differences, without `opengl32.dll` loaded |
+
+`m10_exports_probe` also ran `m10_gl_exports selfcheck` (group `gl_exports`, exit code
+2): two checks failed, the second of two return hooks at WM_GETTEXT and the regions of
+a large heap. D1094 has both. The programs are corrected since.
+
 ## Open
 
-- `m10_gl_exports` has no line from its global WH_GETMESSAGE hook, in either thread.
-  Whether the hook was installed is not in the output. The later group `global` of
-  `m10_exports_probe` prints it, and has not run on Windows.
-- `m10_gl_pixel_formats` and the changed `m10_gl_exports selfcheck` have not run on
-  Windows either. Their expectations are the lines above.
+The corrected programs have not run on Windows:
+
+- `m10_exports_probe`, group `global`: every hook type with no module, the exe, a DLL and
+  no such module, and whether a DLL's global hook is called;
+- `m10_gl_pixel_formats` with `opengl32.dll` loaded, and after `FreeLibrary`;
+- `m10_gl_exports` with a DLL's global hook, and its selfcheck's regions of a large heap.

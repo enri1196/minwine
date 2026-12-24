@@ -209,32 +209,76 @@ static DWORD WINAPI reader(void *arg) {
     return 0;
 }
 
-static void global(void) {
-    for (int ansi = 0; ansi < 2; ansi++)
-        for (int thread_hook = 0; thread_hook < 2; thread_hook++) {
-            const char *form = ansi ? "A" : "W";
-            MSG m;
-            HHOOK t = thread_hook ? install(WH_GETMESSAGE, get_hook, 0) : NULL, h;
-            step_ = thread_hook ? "with a thread hook" : "alone";
+/// Whether a global hook of each type is taken, by its module.
+static void types(HMODULE dll, HOOKPROC proc) {
+    static const struct {
+        int id;
+        const char *name;
+    } t[] = {{WH_MSGFILTER, "WH_MSGFILTER"},
+             {WH_KEYBOARD, "WH_KEYBOARD"},
+             {WH_GETMESSAGE, "WH_GETMESSAGE"},
+             {WH_CALLWNDPROC, "WH_CALLWNDPROC"},
+             {WH_CBT, "WH_CBT"},
+             {WH_SYSMSGFILTER, "WH_SYSMSGFILTER"},
+             {WH_MOUSE, "WH_MOUSE"},
+             {WH_DEBUG, "WH_DEBUG"},
+             {WH_SHELL, "WH_SHELL"},
+             {WH_FOREGROUNDIDLE, "WH_FOREGROUNDIDLE"},
+             {WH_CALLWNDPROCRET, "WH_CALLWNDPROCRET"},
+             {WH_KEYBOARD_LL, "WH_KEYBOARD_LL"},
+             {WH_MOUSE_LL, "WH_MOUSE_LL"}};
+    const HMODULE modules[] = {NULL, GetModuleHandleW(NULL), dll, (HMODULE)(ULONG_PTR)0x7ffe43210000};
+    static const char *const names[] = {"no module", "the exe", "a DLL", "no such module"};
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++)
+        for (int m = 0; m < 4; m++) {
             SetLastError(UNTOUCHED);
-            h = ansi ? SetWindowsHookExA(WH_GETMESSAGE, count_hook, GetModuleHandleW(NULL), 0)
-                     : SetWindowsHookExW(WH_GETMESSAGE, count_hook, GetModuleHandleW(NULL), 0);
+            HHOOK h = SetWindowsHookExW(t[i].id, proc, modules[m], 0);
             DWORD error = GetLastError();
-            SAY("%s, %s: installed=%d error=%ld", form, step_, h != NULL, error == UNTOUCHED ? -1L : (long)error);
-            global_calls = 0;
-            PostThreadMessageW(GetCurrentThreadId(), WM_CHAR, 'x', 0);
-            GetMessageW(&m, NULL, WM_CHAR, WM_CHAR);
-            SAY("%s, %s: calls in this thread: %ld", form, step_, global_calls);
-            global_calls = 0;
-            HANDLE other = CreateThread(NULL, 0, reader, NULL, 0, NULL);
-            WaitForSingleObject(other, 5000);
-            CloseHandle(other);
-            SAY("%s, %s: calls in another thread: %ld", form, step_, global_calls);
+            SAY("%s, %s: installed=%d error=%ld", t[i].name, names[m], h != NULL,
+                h || error == UNTOUCHED ? -1L : (long)error);
             if (h)
-                CALL("unhook", UnhookWindowsHookEx(h));
-            if (t)
-                UnhookWindowsHookEx(t);
+                UnhookWindowsHookEx(h);
         }
+}
+
+static void global(void) {
+    // hook_dll.dll beside the exe, whose procedure calls count_hook.
+    HMODULE dll = LoadLibraryW(L"hook_dll.dll");
+    HOOKPROC dll_proc = (HOOKPROC)(void *)GetProcAddress(dll, "hook_proc");
+    void (*forward)(HOOKPROC) = (void (*)(HOOKPROC))(void *)GetProcAddress(dll, "hook_forward");
+    SAY("the DLL: %d", dll && dll_proc && forward);
+    if (!dll || !dll_proc || !forward)
+        return;
+    types(dll, dll_proc);
+    forward(count_hook);
+    for (int i = 0; i < 8; i++) {
+        int ansi = i & 1, thread_hook = i >> 1 & 1, own = i >> 2 & 1;
+        static char step[64];
+        snprintf(step, sizeof step, "%s of %s, %s", ansi ? "A" : "W", own ? "the exe" : "a DLL",
+                 thread_hook ? "with a thread hook" : "alone");
+        step_ = step;
+        MSG m;
+        HHOOK t = thread_hook ? install(WH_GETMESSAGE, get_hook, 0) : NULL, h;
+        HOOKPROC proc = own ? count_hook : dll_proc;
+        HMODULE module = own ? GetModuleHandleW(NULL) : dll;
+        SetLastError(UNTOUCHED);
+        h = ansi ? SetWindowsHookExA(WH_GETMESSAGE, proc, module, 0) : SetWindowsHookExW(WH_GETMESSAGE, proc, module, 0);
+        DWORD error = GetLastError();
+        SAY("%s: installed=%d error=%ld", step, h != NULL, error == UNTOUCHED ? -1L : (long)error);
+        global_calls = 0;
+        PostThreadMessageW(GetCurrentThreadId(), WM_CHAR, 'x', 0);
+        GetMessageW(&m, NULL, WM_CHAR, WM_CHAR);
+        SAY("%s: calls in this thread: %ld", step, global_calls);
+        global_calls = 0;
+        HANDLE other = CreateThread(NULL, 0, reader, NULL, 0, NULL);
+        WaitForSingleObject(other, 5000);
+        CloseHandle(other);
+        SAY("%s: calls in another thread: %ld", step, global_calls);
+        if (h)
+            CALL("unhook", UnhookWindowsHookEx(h));
+        if (t)
+            UnhookWindowsHookEx(t);
+    }
 }
 
 // ---------------------------------------------------------------- cbt.*

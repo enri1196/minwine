@@ -16,6 +16,11 @@
 //   check P-swap     a swap of a window without a format is FALSE with 6
 //   check P-none     NULL, no handle, a deleted, a released DC and one of a
 //                    destroyed window are 0 with 6 for each function
+//   observe          a format and another one without opengl32.dll loaded
+//
+// The program has opengl32.dll loaded, as each one that draws with OpenGL does. In
+// run 51456555842 it had not, and Windows then forgot a window's format after each
+// call (D1095); the group formats of m10_gl_probe had kept it loaded by accident.
 //
 // These are the rules of Windows' opengl32.dll: with Mesa's beside the exe Windows
 // passes Mesa's answers on. So on Windows a run beside one goes on as a copy in a
@@ -73,10 +78,12 @@ static int test(void) {
     wc.style = CS_OWNDC, wc.lpszClassName = "own dc";
     RegisterClassA(&wc);
 
+    HMODULE gl = LoadLibraryA("opengl32.dll");
     HWND w = make("own dc");
     HDC dc = GetDC(w);
     WANT("P-get before any call", GetPixelFormat(dc), 0, -1);
     descriptor();
+    // The first use of opengl32 leaves an error behind though it succeeds.
     int usual = ChoosePixelFormat(dc, &p), count = DescribePixelFormat(dc, 1, sizeof p, &p);
     printf("observe a format: %d of more than one: %d\n", usual > 0, count > 1);
     if (usual <= 0 || count <= 1)
@@ -119,6 +126,16 @@ static int test(void) {
     dc = GetDC(w);
     ReleaseDC(w, dc);
     none("a released DC", dc);
+    DestroyWindow(w);
+
+    FreeLibrary(gl);
+    int before = GetModuleHandleA("opengl32.dll") != NULL;
+    w = make("own dc");
+    dc = GetDC(w);
+    descriptor();
+    int first = SetPixelFormat(dc, usual, &p), get = GetPixelFormat(dc), second = SetPixelFormat(dc, other, &p);
+    printf("observe after FreeLibrary: loaded %d, a format %d, GetPixelFormat has it %d, another format %d, loaded %d\n",
+           before, first, get == usual, second, GetModuleHandleA("opengl32.dll") != NULL);
     DestroyWindow(w);
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "ok", fails);
     return fails;

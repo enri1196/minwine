@@ -28,8 +28,10 @@
 // depends on minwine. Native run 51442191743 corrected the text of
 // WM_GETTEXT, the WH_GETMESSAGE chain, the walk's regions and moveable
 // blocks; what comes after its first access violation (HeapWalk(NULL), not
-// called any more) no native run has shown yet. The golden mode's global hook
-// was not called in that run, against Learn; why is not known.
+// called any more) run 51456555842 showed: of two return hooks of different
+// character sets the second sees no usable text at WM_GETTEXT, the regions of a
+// large heap are not all as those of a small one, and a global hook with the exe
+// as its module is refused (D1094), so the golden mode's has a DLL's.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -209,6 +211,23 @@ static LRESULT CALLBACK get_w(int code, WPARAM wp, LPARAM lp) {
 
 static LRESULT CALLBACK nop(int code, WPARAM wp, LPARAM lp) { return CallNextHookEx(0, code, wp, lp); }
 
+// A global hook needs the module of a DLL (D1094): hook_dll.dll's procedure
+// calls `proc`. One at a time.
+static HMODULE dll;
+static HOOKPROC dll_proc;
+
+static HHOOK global_hook(int id, HOOKPROC proc) {
+    if (!dll) {
+        dll = LoadLibraryW(L"hook_dll.dll");
+        dll_proc = (HOOKPROC)(void *)GetProcAddress(dll, "hook_proc");
+    }
+    void (*forward)(HOOKPROC) = (void (*)(HOOKPROC))(void *)GetProcAddress(dll, "hook_forward");
+    if (!forward || !dll_proc)
+        return NULL;
+    forward(proc);
+    return SetWindowsHookExA(id, dll_proc, dll, 0);
+}
+
 static LRESULT CALLBACK window_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
 
 static LRESULT CALLBACK ansi_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcA(h, m, w, l); }
@@ -302,7 +321,7 @@ static DWORD WINAPI other_thread(void *arg) {
 // A global A hook: after this thread's own hooks, and in every thread.
 static void hook_scope(void) {
     HHOOK thread = SetWindowsHookExW(WH_GETMESSAGE, get_w, NULL, GetCurrentThreadId());
-    HHOOK global = SetWindowsHookExA(WH_GETMESSAGE, get_a, self, 0);
+    HHOOK global = global_hook(WH_GETMESSAGE, get_a);
     clear();
     PostMessageW(target, WM_CHAR, 'x', 0);
     next_message(0);
@@ -367,16 +386,23 @@ static void hook_text_check(void) {
     expect("an A return hook, an A caller", " A=w:72:e9:20ac size=8");
     check("the A caller's buffer", n == 3 && strcmp(s, "r\xe9\x80") == 0);
 
-    // An ANSI window's text is ANSI for a W hook too.
+    // An ANSI window's text is ANSI for a W hook too. One hook at a time: what a
+    // second one of the other set sees after CallNextHookEx is no text on
+    // Windows (run 51456555842: a:20).
+    UnhookWindowsHookEx(a);
     HWND unicode = target;
     target = CreateWindowExA(0, "GlExportsA", "r\xe9\x80", WS_POPUP, 1, 2, 30, 40, HWND_MESSAGE, 0, self, 0);
     w = SetWindowsHookExW(WH_CALLWNDPROCRET, ret_w, NULL, tid);
     clear();
     n = SendMessageW(target, WM_GETTEXT, 8, (LPARAM)b);
-    expect("return hooks of an ANSI window", " W=a:72:e9:80 size=8 A=a:72:e9:80 size=10");
+    expect("a W return hook of an ANSI window", " W=a:72:e9:80 size=8");
     check("its W caller's buffer", n == 3 && wcscmp(b, L"r\u00e9\u20ac") == 0);
-    DestroyWindow(target);
     UnhookWindowsHookEx(w);
+    a = SetWindowsHookExA(WH_CALLWNDPROCRET, ret_a, NULL, tid);
+    clear();
+    SendMessageW(target, WM_GETTEXT, 8, (LPARAM)b);
+    expect("an A return hook of an ANSI window", " A=a:72:e9:80 size=10");
+    DestroyWindow(target);
     UnhookWindowsHookEx(a);
 
     // The strings of a control's messages.
@@ -537,7 +563,30 @@ static void heap_walk(void) {
     HeapDestroy(heap);
 }
 
-// What the entries say of each region, and every block of a heap of many.
+// What the entries say of the regions of a heap with a few blocks (the sizes of
+// m10_exports_probe's group heap, in both native runs).
+static void heap_regions_check(void) {
+    static const SIZE_T sizes[] = {24, 1000, 16, 40000, 600000, 3 << 20};
+    HANDLE heap = HeapCreate(0, 0, 0);
+    for (int i = 0; i < 6; i++)
+        HeapAlloc(heap, 0, sizes[i]);
+    PROCESS_HEAP_ENTRY e;
+    int regions = 0, ok = 1;
+    e.lpData = NULL;
+    while (HeapWalk(heap, &e)) {
+        if (!(e.wFlags & PROCESS_HEAP_REGION))
+            continue;
+        BYTE *at = e.lpData, *first = e.Region.lpFirstBlock, *last = e.Region.lpLastBlock;
+        regions++;
+        // cbData is the part before the first block.
+        ok &= e.wFlags == PROCESS_HEAP_REGION && e.cbOverhead == 0 && e.iRegionIndex == 0 && first >= at + e.cbData &&
+              first < last && last <= at + e.Region.dwCommittedSize + e.Region.dwUnCommittedSize;
+    }
+    check("what a region says", regions > 0 && ok);
+    HeapDestroy(heap);
+}
+
+// Every block of a heap of many.
 static void heap_walk_check(void) {
     enum { N = 3000 };
     static BYTE *p[N];
@@ -553,7 +602,7 @@ static void heap_walk_check(void) {
     for (int i = 0; i < N; i++)
         live += p[i] != NULL;
     PROCESS_HEAP_ENTRY e;
-    int regions = 0, region_ok = 1, ascending = 1, busy = 0, sized = 1, ranges = 0, ranges_ok = 1, fields = 1;
+    int regions = 0, ascending = 1, busy = 0, sized = 1, ranges = 0, ranges_ok = 1, fields = 1;
     BYTE *next = NULL, *end = NULL;
     DWORD uncommitted = 0;
     e.lpData = NULL;
@@ -561,14 +610,16 @@ static void heap_walk_check(void) {
     while (HeapWalk(heap, &e)) {
         BYTE *at = e.lpData;
         if (e.wFlags & PROCESS_HEAP_REGION) {
-            // cbData is the part before the first block.
+            // Not all of these are as in a small heap (run 51456555842): shown,
+            // not checked.
             regions++;
             next = at + e.cbData;
             end = e.Region.lpLastBlock;
             uncommitted = e.Region.dwUnCommittedSize;
-            region_ok &= e.wFlags == PROCESS_HEAP_REGION && e.cbOverhead == 0 && e.iRegionIndex == 0 &&
-                         (BYTE *)e.Region.lpFirstBlock >= next && (BYTE *)e.Region.lpFirstBlock < end &&
-                         at + e.Region.dwCommittedSize + e.Region.dwUnCommittedSize >= end;
+            printf("observe region %d: flags=%x data=%lu overhead=%u index=%u committed=%lu uncommitted=%lu first=%lld "
+                   "last=%lld\n",
+                   regions, e.wFlags, e.cbData, e.cbOverhead, e.iRegionIndex, e.Region.dwCommittedSize, uncommitted,
+                   (long long)((BYTE *)e.Region.lpFirstBlock - at), (long long)(end - at));
         } else if (e.wFlags & PROCESS_HEAP_UNCOMMITTED_RANGE) {
             MEMORY_BASIC_INFORMATION m;
             VirtualQuery(at, &m, sizeof m);
@@ -595,7 +646,6 @@ static void heap_walk_check(void) {
     }
     check("the walk ends", GetLastError() == ERROR_NO_MORE_ITEMS);
     check("more than one region", regions > 1);
-    check("what a region says", region_ok);
     check("the blocks go up through their region", ascending);
     check("the fields a block has", fields);
     check("the busy blocks are the live ones", busy == live);
@@ -742,6 +792,10 @@ int main(int argc, char **argv) {
     RegisterClassA(&wa);
     if (argc > 1 && strcmp(argv[1], "selfcheck") == 0) {
         hook_text_check();
+        SetLastError(0);
+        HHOOK h = SetWindowsHookExA(WH_GETMESSAGE, nop, self, 0);
+        check("a global hook with the exe as its module", !h && GetLastError() == ERROR_HOOK_NEEDS_HMOD);
+        heap_regions_check();
         heap_walk_check();
         display();
         pixel_formats();

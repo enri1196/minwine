@@ -47,6 +47,11 @@ Median and interquartile range:
   spread, and 0.03% on `gl-frame`. So the slower draws are the price of Zink (D546),
   not of minwine's own code.
 
+**Checked again** with the committed workloads (`gl-draws` was edited after the runs
+above): minwine and Wine on radeonsi, 10 samples after 2 warm-ups, commit 77ab282c.
+`gl-draws` 797 (2) and 465 (3) ns, 1.71 times; `gl-frame` 0.731 (0.001) and 0.742
+(0.001) ms.
+
 ## Where the time goes
 
 `perf record -e cycles:u`, one run for each workload, from start to exit. The Mesa

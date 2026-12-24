@@ -1,0 +1,336 @@
+hooks.classes: 1 1
+hooks.W_hook.W_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageW.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageW.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageW.create: the call hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageW.create: the return hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageW.WM_SETTEXT: the call hook sees unicode
+hooks.W_hook.W_window.SendMessageW.WM_SETTEXT: the return hook sees unicode
+hooks.W_hook.W_window.SendMessageW.WM_GETTEXT: the return hook sees unicode, result 3, size 16
+hooks.W_hook.W_window.SendMessageW.WM_GETTEXT: the caller gets unicode, result 3
+hooks.W_hook.W_window.SendMessageW.WM_CHAR: the call hook sees the character 20ac
+hooks.W_hook.W_window.SendMessageW.WM_CHAR: the return hook sees the character 20ac
+hooks.W_hook.W_window.SendMessageW.posted WM_CHAR: the queue hook sees the character 20ac
+hooks.W_hook.W_window.SendMessageW.posted WM_CHAR: the message has 20ac
+hooks.A_hook.W_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageW.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageW.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageW.create: the call hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageW.create: the return hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageW.WM_SETTEXT: the call hook sees ansi
+hooks.A_hook.W_window.SendMessageW.WM_SETTEXT: the return hook sees ansi
+hooks.A_hook.W_window.SendMessageW.WM_GETTEXT: the return hook sees unicode, result 3, size 32
+hooks.A_hook.W_window.SendMessageW.WM_GETTEXT: the caller gets unicode, result 3
+hooks.A_hook.W_window.SendMessageW.WM_CHAR: the call hook sees the character 80
+hooks.A_hook.W_window.SendMessageW.WM_CHAR: the return hook sees the character 80
+hooks.A_hook.W_window.SendMessageW.posted WM_CHAR: the queue hook sees the character 80
+hooks.A_hook.W_window.SendMessageW.posted WM_CHAR: the message has 20ac
+hooks.W_hook.W_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageA.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageA.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.W_window.SendMessageA.create: the call hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageA.create: the return hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.W_window.SendMessageA.WM_SETTEXT: the call hook sees unicode
+hooks.W_hook.W_window.SendMessageA.WM_SETTEXT: the return hook sees unicode
+hooks.W_hook.W_window.SendMessageA.WM_GETTEXT: the return hook sees unicode, result 3, size 16
+hooks.W_hook.W_window.SendMessageA.WM_GETTEXT: the caller gets ansi, result 3
+hooks.W_hook.W_window.SendMessageA.WM_CHAR: the call hook sees the character 20ac
+hooks.W_hook.W_window.SendMessageA.WM_CHAR: the return hook sees the character 20ac
+hooks.W_hook.W_window.SendMessageA.posted WM_CHAR: the queue hook sees the character 20ac
+hooks.W_hook.W_window.SendMessageA.posted WM_CHAR: the message has 80
+hooks.A_hook.W_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageA.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageA.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.W_window.SendMessageA.create: the call hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageA.create: the return hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.W_window.SendMessageA.WM_SETTEXT: the call hook sees ansi
+hooks.A_hook.W_window.SendMessageA.WM_SETTEXT: the return hook sees ansi
+hooks.A_hook.W_window.SendMessageA.WM_GETTEXT: the return hook sees unicode, result 3, size 16
+hooks.A_hook.W_window.SendMessageA.WM_GETTEXT: the caller gets ansi, result 3
+hooks.A_hook.W_window.SendMessageA.WM_CHAR: the call hook sees the character 80
+hooks.A_hook.W_window.SendMessageA.WM_CHAR: the return hook sees the character 80
+hooks.A_hook.W_window.SendMessageA.posted WM_CHAR: the queue hook sees the character 80
+hooks.A_hook.W_window.SendMessageA.posted WM_CHAR: the message has 80
+hooks.W_hook.A_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageW.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageW.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageW.create: the call hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageW.create: the return hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageW.WM_SETTEXT: the call hook sees unicode
+hooks.W_hook.A_window.SendMessageW.WM_SETTEXT: the return hook sees unicode
+hooks.W_hook.A_window.SendMessageW.WM_GETTEXT: the return hook sees ansi, result 3, size 16
+hooks.W_hook.A_window.SendMessageW.WM_GETTEXT: the caller gets unicode, result 3
+hooks.W_hook.A_window.SendMessageW.WM_CHAR: the call hook sees the character 20ac
+hooks.W_hook.A_window.SendMessageW.WM_CHAR: the return hook sees the character 20ac
+hooks.W_hook.A_window.SendMessageW.posted WM_CHAR: the queue hook sees the character 20ac
+hooks.W_hook.A_window.SendMessageW.posted WM_CHAR: the message has 20ac
+hooks.W_hook.A_window.SendMessageW.LB_ADDSTRING: the call hook sees unicode
+hooks.W_hook.A_window.SendMessageW.LB_ADDSTRING: the return hook sees unicode
+hooks.W_hook.A_window.SendMessageW.EM_REPLACESEL: the call hook sees unicode
+hooks.W_hook.A_window.SendMessageW.EM_REPLACESEL: the return hook sees unicode
+hooks.A_hook.A_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageW.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageW.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageW.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageW.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageW.create: the call hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageW.create: the return hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageW.WM_SETTEXT: the call hook sees ansi
+hooks.A_hook.A_window.SendMessageW.WM_SETTEXT: the return hook sees ansi
+hooks.A_hook.A_window.SendMessageW.WM_GETTEXT: the return hook sees ansi, result 3, size 32
+hooks.A_hook.A_window.SendMessageW.WM_GETTEXT: the caller gets unicode, result 3
+hooks.A_hook.A_window.SendMessageW.WM_CHAR: the call hook sees the character 80
+hooks.A_hook.A_window.SendMessageW.WM_CHAR: the return hook sees the character 80
+hooks.A_hook.A_window.SendMessageW.posted WM_CHAR: the queue hook sees the character 80
+hooks.A_hook.A_window.SendMessageW.posted WM_CHAR: the message has 20ac
+hooks.A_hook.A_window.SendMessageW.LB_ADDSTRING: the call hook sees ansi
+hooks.A_hook.A_window.SendMessageW.LB_ADDSTRING: the return hook sees ansi
+hooks.A_hook.A_window.SendMessageW.EM_REPLACESEL: the call hook sees ansi
+hooks.A_hook.A_window.SendMessageW.EM_REPLACESEL: the return hook sees ansi
+hooks.W_hook.A_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageA.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageA.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.W_hook.A_window.SendMessageA.create: the call hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageA.create: the return hook sees in WM_CREATE the name unicode, the class unicode class
+hooks.W_hook.A_window.SendMessageA.WM_SETTEXT: the call hook sees unicode
+hooks.W_hook.A_window.SendMessageA.WM_SETTEXT: the return hook sees unicode
+hooks.W_hook.A_window.SendMessageA.WM_GETTEXT: the return hook sees ansi, result 3, size 16
+hooks.W_hook.A_window.SendMessageA.WM_GETTEXT: the caller gets ansi, result 3
+hooks.W_hook.A_window.SendMessageA.WM_CHAR: the call hook sees the character 20ac
+hooks.W_hook.A_window.SendMessageA.WM_CHAR: the return hook sees the character 20ac
+hooks.W_hook.A_window.SendMessageA.posted WM_CHAR: the queue hook sees the character 20ac
+hooks.W_hook.A_window.SendMessageA.posted WM_CHAR: the message has 80
+hooks.W_hook.A_window.SendMessageA.LB_ADDSTRING: the call hook sees unicode
+hooks.W_hook.A_window.SendMessageA.LB_ADDSTRING: the return hook sees unicode
+hooks.W_hook.A_window.SendMessageA.EM_REPLACESEL: the call hook sees unicode
+hooks.W_hook.A_window.SendMessageA.EM_REPLACESEL: the return hook sees unicode
+hooks.A_hook.A_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageA.create: the call hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageA.create: the return hook sees in WM_NCCREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageA.create: the call hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageA.create: the return hook sees in WM_CREATE the name other text, the class an atom or a number
+hooks.A_hook.A_window.SendMessageA.create: the call hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageA.create: the return hook sees in WM_CREATE the name ansi, the class ansi class
+hooks.A_hook.A_window.SendMessageA.WM_SETTEXT: the call hook sees ansi
+hooks.A_hook.A_window.SendMessageA.WM_SETTEXT: the return hook sees ansi
+hooks.A_hook.A_window.SendMessageA.WM_GETTEXT: the return hook sees ansi, result 3, size 16
+hooks.A_hook.A_window.SendMessageA.WM_GETTEXT: the caller gets ansi, result 3
+hooks.A_hook.A_window.SendMessageA.WM_CHAR: the call hook sees the character 80
+hooks.A_hook.A_window.SendMessageA.WM_CHAR: the return hook sees the character 80
+hooks.A_hook.A_window.SendMessageA.posted WM_CHAR: the queue hook sees the character 80
+hooks.A_hook.A_window.SendMessageA.posted WM_CHAR: the message has 80
+hooks.A_hook.A_window.SendMessageA.LB_ADDSTRING: the call hook sees ansi
+hooks.A_hook.A_window.SendMessageA.LB_ADDSTRING: the return hook sees ansi
+hooks.A_hook.A_window.SendMessageA.EM_REPLACESEL: the call hook sees ansi
+hooks.A_hook.A_window.SendMessageA.EM_REPLACESEL: the return hook sees ansi
+hooks.end: exit 0
+global.W, alone: installed=0 error=1428
+global.W, alone: calls in this thread: 0
+global.W, alone: calls in another thread: 0
+global.W, with a thread hook: installed=0 error=1428
+global.with a thread hook: the queue hook sees the character 78
+global.W, with a thread hook: calls in this thread: 0
+global.W, with a thread hook: calls in another thread: 0
+global.A, alone: installed=0 error=1428
+global.A, alone: calls in this thread: 0
+global.A, alone: calls in another thread: 0
+global.A, with a thread hook: installed=0 error=1428
+global.with a thread hook: the queue hook sees the character 78
+global.A, with a thread hook: calls in this thread: 0
+global.A, with a thread hook: calls in another thread: 0
+global.end: exit 0
+cbt.W_hook.CreateWindowExW: the hook sees the name unicode, the class unicode class, 1,2 130x140
+cbt.W_hook.CreateWindowExW: WM_NCCREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExW: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.W_hook.CreateWindowExW: WM_CREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExW: the window has 1,2 130x140 border=0 tool=0 name=unicode
+cbt.A_hook.CreateWindowExW: the hook sees the name ansi, the class ansi class, 1,2 130x140
+cbt.A_hook.CreateWindowExW: WM_NCCREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExW: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.A_hook.CreateWindowExW: WM_CREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExW: the window has 1,2 130x140 border=0 tool=0 name=unicode
+cbt.W_hook.CreateWindowExA: the hook sees the name unicode, the class unicode class, 1,2 130x140
+cbt.W_hook.CreateWindowExA: WM_NCCREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExA: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.W_hook.CreateWindowExA: WM_CREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExA: the window has 1,2 130x140 border=0 tool=0 name=unicode
+cbt.A_hook.CreateWindowExA: the hook sees the name ansi, the class ansi class, 1,2 130x140
+cbt.A_hook.CreateWindowExA: WM_NCCREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExA: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.A_hook.CreateWindowExA: WM_CREATE has 1,2 130x140 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExA: the window has 1,2 130x140 border=0 tool=0 name=unicode
+cbt.W_hook.CreateWindowExW.changed: the hook sees the name unicode, the class unicode class, 1,2 130x140
+cbt.W_hook.CreateWindowExW.changed: WM_NCCREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExW.changed: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.W_hook.CreateWindowExW.changed: WM_CREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExW.changed: the window has 211,212 277x255 border=0 tool=0 name=unicode
+cbt.A_hook.CreateWindowExW.changed: the hook sees the name ansi, the class ansi class, 1,2 130x140
+cbt.A_hook.CreateWindowExW.changed: WM_NCCREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExW.changed: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.A_hook.CreateWindowExW.changed: WM_CREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExW.changed: the window has 211,212 277x255 border=0 tool=0 name=unicode
+cbt.W_hook.CreateWindowExA.changed: the hook sees the name unicode, the class unicode class, 1,2 130x140
+cbt.W_hook.CreateWindowExA.changed: WM_NCCREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExA.changed: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.W_hook.CreateWindowExA.changed: WM_CREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.W_hook.CreateWindowExA.changed: the window has 211,212 277x255 border=0 tool=0 name=unicode
+cbt.A_hook.CreateWindowExA.changed: the hook sees the name ansi, the class ansi class, 1,2 130x140
+cbt.A_hook.CreateWindowExA.changed: WM_NCCREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExA.changed: the hook sees the name other text, the class an atom or a number, 0,0 0x0
+cbt.A_hook.CreateWindowExA.changed: WM_CREATE has 211,212 277x255 border=0 tool=0 parameter=the caller's name=unicode
+cbt.A_hook.CreateWindowExA.changed: the window has 211,212 277x255 border=0 tool=0 name=unicode
+cbt.end: exit 0
+heap.empty.0: flags=1 data=1856 overhead=0 region=0 from_heap=0 from_last=0 wrote 0-39
+heap.empty.0: committed=8192 uncommitted=57344 first=1872 last=61440
+heap.empty.1: flags=0 data=5968 overhead=32 region=0 from_heap=above from_last=2160 wrote 0-15
+heap.empty.2: flags=2 data=53248 overhead=0 region=0 from_heap=above from_last=6032 wrote 0-39
+heap.empty.end: 3 entries, error=259, lpData the last entry's, flags=2
+heap.blocks.0: flags=1 data=1856 overhead=0 region=0 from_heap=0 from_last=0 wrote 0-39
+heap.blocks.0: committed=49152 uncommitted=16384 first=1872 last=61440
+heap.blocks.1: block 0 flags=4 data=24 overhead=8 region=0 from_heap=above from_last=2144 wrote 0-15 24-35
+heap.blocks.2: block 1 flags=4 data=1000 overhead=8 region=0 from_heap=above from_last=32 wrote 0-15 24-35
+heap.blocks.3: block 2 flags=4 data=16 overhead=16 region=0 from_heap=above from_last=1008 wrote 0-15 24-35
+heap.blocks.4: block 3 flags=4 data=40000 overhead=16 region=0 from_heap=above from_last=32 wrote 0-15 24-35
+heap.blocks.5: flags=0 data=5840 overhead=32 region=0 from_heap=above from_last=40032 wrote 0-15
+heap.blocks.6: flags=2 data=12288 overhead=0 region=0 from_heap=above from_last=5904 wrote 0-39
+heap.blocks.7: flags=1 data=112 overhead=0 region=0 from_heap=below from_last=-3850240 wrote 0-39
+heap.blocks.7: committed=606208 uncommitted=442368 first=128 last=1044480
+heap.blocks.8: block 4 flags=4 data=600000 overhead=16 region=1 from_heap=below from_last=128 wrote 0-15 24-35
+heap.blocks.9: flags=0 data=5984 overhead=32 region=10 from_heap=below from_last=600032 wrote 0-15
+heap.blocks.10: flags=2 data=438272 overhead=0 region=0 from_heap=below from_last=6048 wrote 0-39
+heap.blocks.11: block 5 flags=4 data=3145728 overhead=0 region=64 from_heap=above from_last=3289152 wrote 0-15 24-35
+heap.blocks.end: 12 entries, error=259, lpData the last entry's, flags=4
+heap.freed.0: flags=1 data=1856 overhead=0 region=0 from_heap=0 from_last=0 wrote 0-39
+heap.freed.0: committed=49152 uncommitted=16384 first=1872 last=61440
+heap.freed.1: block 0 flags=4 data=24 overhead=8 region=0 from_heap=above from_last=2144 wrote 0-15 24-35
+heap.freed.2: flags=0 data=976 overhead=32 region=0 from_heap=above from_last=48 wrote 0-15
+heap.freed.3: block 2 flags=4 data=16 overhead=16 region=0 from_heap=above from_last=992 wrote 0-15 24-35
+heap.freed.4: block 3 flags=4 data=40000 overhead=16 region=0 from_heap=above from_last=32 wrote 0-15 24-35
+heap.freed.5: flags=0 data=5840 overhead=32 region=0 from_heap=above from_last=40032 wrote 0-15
+heap.freed.6: flags=2 data=12288 overhead=0 region=0 from_heap=above from_last=5904 wrote 0-39
+heap.freed.7: flags=1 data=112 overhead=0 region=0 from_heap=below from_last=-3850240 wrote 0-39
+heap.freed.7: committed=606208 uncommitted=442368 first=128 last=1044480
+heap.freed.8: block 4 flags=4 data=600000 overhead=16 region=1 from_heap=below from_last=128 wrote 0-15 24-35
+heap.freed.9: flags=0 data=5984 overhead=32 region=10 from_heap=below from_last=600032 wrote 0-15
+heap.freed.10: flags=2 data=438272 overhead=0 region=0 from_heap=below from_last=6048 wrote 0-39
+heap.freed.end: 11 entries, error=259, lpData the last entry's, flags=2
+heap.fixed.0: flags=1 data=1808 overhead=0 region=0 from_heap=0 from_last=0 wrote 0-39
+heap.fixed.0: committed=65536 uncommitted=196608 first=1840 last=262144
+heap.fixed.1: block 0 flags=4 data=100 overhead=12 region=0 from_heap=above from_last=1824 wrote 0-15 24-35
+heap.fixed.2: flags=0 data=63520 overhead=32 region=0 from_heap=above from_last=128 wrote 0-15
+heap.fixed.3: flags=2 data=196608 overhead=0 region=0 from_heap=above from_last=63584 wrote 0-39
+heap.fixed.end: 4 entries, error=259, lpData the last entry's, flags=2
+heap.end: exit 0
+heap_from_no_flags.walk: 1 error=-
+heap_from_no_flags.entry: the block flags=0 data=4294967264
+heap_from_no_flags.end: exit 0
+heap_from_busy.walk: 1 error=-
+heap_from_busy.entry: another flags=4 data=1000
+heap_from_busy.end: exit 0
+heap_from_inside.walk: exception STATUS_ACCESS_VIOLATION
+heap_from_inside.entry: another flags=4 data=0
+heap_from_inside.end: exit 0
+heap_from_elsewhere.walk: exception STATUS_ACCESS_VIOLATION
+heap_from_elsewhere.entry: another flags=4 data=0
+heap_from_elsewhere.end: exit 0
+heap_null.walk: exception STATUS_ACCESS_VIOLATION
+heap_null.end: exit 0
+heap_null_entry.walk: exception STATUS_ACCESS_VIOLATION
+heap_null_entry.end: exit 0
+heap_destroyed.walk: exception STATUS_ACCESS_VIOLATION
+heap_destroyed.end: exit 0
+heap_moveable.local: flags=4 data=40 overhead=40 hMem=another value reserved=0,0,0
+heap_moveable.local: found=1 error=259 more_than_ten=1
+heap_moveable.global: flags=4 data=40 overhead=56 hMem=another value reserved=0,0,0
+heap_moveable.global: found=1 error=259 more_than_ten=1
+heap_moveable.end: exit 0
+glyph.A.41: drawn error=-1 is U+0041
+glyph.A.e9: drawn error=-1 is U+00E9
+glyph.A.80: drawn error=-1 is U+20AC
+glyph.A.141: drawn error=-1 is U+0041
+glyph.A.1e9: drawn error=-1 is U+00E9
+glyph.A.4100: drawn error=-1 is U+0081 U+4100 U+0000
+glyph.A.4142: drawn error=-1 is U+0042
+glyph.A.8081: drawn error=-1 is U+0081 U+4100 U+0000
+glyph.A.e941: drawn error=-1 is U+0041
+glyph.A.41e9: drawn error=-1 is U+00E9
+glyph.A.20ac: drawn error=-1 is none of them
+glyph.A.10041: drawn error=-1 is U+0041
+glyph.A.12340067: drawn error=-1 is U+0067
+glyph.A.ffffffe9: drawn error=-1 is U+00E9
+glyph.end: exit 0
+code page: 1252
+an A hook, SendMessageW: ok
+an A hook, SendMessageW of a character: ok
+a W hook, SendMessageA: ok
+A, then W through CallNextHookEx: ok
+W, then A through CallNextHookEx: ok
+an A return hook, WM_GETTEXT's answer: ok
+the caller's buffer stays: ok
+an A return hook, an A caller: ok
+the A caller's buffer: ok
+return hooks of an ANSI window: FAIL
+  saw  W=a:72:e9:80 size=8 A=a:20 size=10
+  want W=a:72:e9:80 size=8 A=a:72:e9:80 size=10
+its W caller's buffer: ok
+an A hook, LB_ADDSTRING: ok
+the item: ok
+an A hook, EM_REPLACESEL: ok
+a W hook, EM_REPLACESEL: ok
+an item that is no string: ok
+HCBT_CREATEWND, A then W: ok
+the A hook's size is the window's: ok
+WM_NCCREATE and WM_CREATE show what the program asked for: ok
+and the window has it: ok
+WH_GETMESSAGE, A then W: ok
+the message stays Unicode: ok
+a character the code page lacks stays, too: ok
+an A hook's character: ok
+an A hook's character, PeekMessageA: ok
+the walk ends: ok
+more than one region: ok
+what a region says: FAIL
+the blocks go up through their region: ok
+the fields a block has: ok
+the busy blocks are the live ones: ok
+their sizes are HeapSize's: ok
+the uncommitted ranges: ok
+each live block is found: ok
+the end leaves the entry: ok
+a full heap of one size: ok
+a moveable block: ok
+the walk goes on from it: ok
+a cached block handed out: ok
+and taken back: ok
+a mode nobody has: ok
+a short DEVMODE: ok
+no such device: ok
+the device: ok
+the current mode: ok
+on its device: ok
+another mode is set: ok
+and reset: ok
+DescribePixelFormat is wglDescribePixelFormat: ok
+GetPixelFormat is wglGetPixelFormat: ok
+m10 gl exports: fail
+gl_exports.end: exit 2

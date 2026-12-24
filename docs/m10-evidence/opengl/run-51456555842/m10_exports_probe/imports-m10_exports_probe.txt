@@ -1,0 +1,208 @@
+
+build-output/m10_exports_probe.exe:	file format coff-x86-64
+Characteristics 0x22
+	executable
+	large address aware
+
+Time/Date               Wed Dec 23 22:51:11 2026
+Magic                   020b	(PE32+)
+MajorLinkerVersion      14
+MinorLinkerVersion      0
+SizeOfCode              0000000000003e00
+SizeOfInitializedData   000000000000fc00
+SizeOfUninitializedData 0000000000000000
+AddressOfEntryPoint     00000000000013b0
+BaseOfCode              0000000000001000
+ImageBase               0000000140000000
+SectionAlignment        00001000
+FileAlignment           00000200
+MajorOSystemVersion     6
+MinorOSystemVersion     0
+MajorImageVersion       0
+MinorImageVersion       0
+MajorSubsystemVersion   6
+MinorSubsystemVersion   0
+Win32Version            00000000
+SizeOfImage             00020000
+SizeOfHeaders           00000400
+CheckSum                00000000
+Subsystem               00000003	(Windows CUI)
+DllCharacteristics      00008160
+					HIGH_ENTROPY_VA
+					DYNAMIC_BASE
+					NX_COMPAT
+					TERMINAL_SERVER_AWARE
+SizeOfStackReserve      0000000000100000
+SizeOfStackCommit       0000000000001000
+SizeOfHeapReserve       0000000000100000
+SizeOfHeapCommit        0000000000001000
+LoaderFlags             00000000
+NumberOfRvaAndSizes     00000010
+
+The Data Directory
+Entry 0 0000000000000000 00000000 Export Directory [.edata (or where ever we found it)]
+Entry 1 00000000000064a0 000000f0 Import Directory [parts of .idata]
+Entry 2 0000000000000000 00000000 Resource Directory [.rsrc]
+Entry 3 000000000000e000 000001ec Exception Directory [.pdata]
+Entry 4 0000000000000000 00000000 Security Directory
+Entry 5 000000000000f000 000000d4 Base Relocation Directory [.reloc]
+Entry 6 0000000000008000 0000001c Debug Directory
+Entry 7 0000000000000000 00000000 Description Directory
+Entry 8 0000000000000000 00000000 Special Directory
+Entry 9 0000000000000000 00000000 Thread Storage Directory [.tls]
+Entry a 0000000000006318 00000138 Load Configuration Directory
+Entry b 0000000000000000 00000000 Bound Import Directory
+Entry c 00000000000068d0 00000340 Import Address Table Directory
+Entry d 0000000000000000 00000000 Delay Import Directory
+Entry e 0000000000000000 00000000 CLR Runtime Header
+Entry f 0000000000000000 00000000 Reserved
+
+The Import Tables:
+  lookup 00006590 time 00000000 fwd 00000000 name 00007202 addr 000068d0
+
+    DLL Name: USER32.dll
+    Hint/Ord  Name
+           0  CallNextHookEx
+           0  CreateWindowExA
+           0  CreateWindowExW
+           0  DefWindowProcA
+           0  DefWindowProcW
+           0  DestroyWindow
+           0  GetMessageW
+           0  GetWindowLongW
+           0  GetWindowRect
+           0  GetWindowTextW
+           0  PeekMessageA
+           0  PeekMessageW
+           0  PostMessageA
+           0  PostMessageW
+           0  PostThreadMessageW
+           0  RegisterClassA
+           0  RegisterClassW
+           0  SendMessageA
+           0  SendMessageW
+           0  SetWindowsHookExA
+           0  SetWindowsHookExW
+           0  UnhookWindowsHookEx
+
+  lookup 00006648 time 00000000 fwd 00000000 name 0000720d addr 00006988
+
+    DLL Name: GDI32.dll
+    Hint/Ord  Name
+           0  CreateCompatibleDC
+           0  CreateFontW
+           0  GetGlyphOutlineA
+           0  GetGlyphOutlineW
+           0  SelectObject
+
+  lookup 00006678 time 00000000 fwd 00000000 name 00007217 addr 000069b8
+
+    DLL Name: api-ms-win-crt-private-l1-1-0.dll
+    Hint/Ord  Name
+           0  __C_specific_handler
+           0  memcmp
+           0  memcpy
+           0  strrchr
+
+  lookup 000066a0 time 00000000 fwd 00000000 name 00007239 addr 000069e0
+
+    DLL Name: api-ms-win-crt-stdio-l1-1-0.dll
+    Hint/Ord  Name
+           0  __acrt_iob_func
+           0  __p__commode
+           0  __p__fmode
+           0  __stdio_common_vfprintf
+           0  __stdio_common_vsprintf
+           0  fflush
+           0  puts
+           0  setvbuf
+
+  lookup 000066e8 time 00000000 fwd 00000000 name 00007259 addr 00006a28
+
+    DLL Name: api-ms-win-crt-runtime-l1-1-0.dll
+    Hint/Ord  Name
+           0  __p___argc
+           0  __p___argv
+           0  _cexit
+           0  _configure_narrow_argv
+           0  _crt_atexit
+           0  _exit
+           0  _initialize_narrow_environment
+           0  _initterm
+           0  _initterm_e
+           0  _seh_filter_exe
+           0  _set_app_type
+           0  _set_invalid_parameter_handler
+           0  abort
+           0  exit
+
+  lookup 00006760 time 00000000 fwd 00000000 name 0000727b addr 00006aa0
+
+    DLL Name: api-ms-win-crt-locale-l1-1-0.dll
+    Hint/Ord  Name
+           0  _configthreadlocale
+
+  lookup 00006770 time 00000000 fwd 00000000 name 0000729c addr 00006ab0
+
+    DLL Name: api-ms-win-crt-heap-l1-1-0.dll
+    Hint/Ord  Name
+           0  _set_new_mode
+           0  malloc
+
+  lookup 00006788 time 00000000 fwd 00000000 name 000072bb addr 00006ac8
+
+    DLL Name: api-ms-win-crt-string-l1-1-0.dll
+    Hint/Ord  Name
+           0  memset
+           0  strcmp
+           0  strlen
+           0  wcscmp
+
+  lookup 000067b0 time 00000000 fwd 00000000 name 000072dc addr 00006af0
+
+    DLL Name: KERNEL32.dll
+    Hint/Ord  Name
+           0  CloseHandle
+           0  CreateProcessA
+           0  CreateThread
+           0  GetACP
+           0  GetCurrentThreadId
+           0  GetExitCodeProcess
+           0  GetFileAttributesA
+           0  GetLastError
+           0  GetModuleFileNameA
+           0  GetModuleHandleW
+           0  GetProcessHeap
+           0  GetStdHandle
+           0  GlobalAlloc
+           0  GlobalLock
+           0  HeapAlloc
+           0  HeapCreate
+           0  HeapDestroy
+           0  HeapFree
+           0  HeapLock
+           0  HeapUnlock
+           0  HeapWalk
+           0  LocalAlloc
+           0  LocalLock
+           0  SetErrorMode
+           0  SetLastError
+           0  SetUnhandledExceptionFilter
+           0  Sleep
+           0  TerminateProcess
+           0  VirtualProtect
+           0  VirtualQuery
+           0  WaitForSingleObject
+
+  lookup 000068b0 time 00000000 fwd 00000000 name 000072e9 addr 00006bf0
+
+    DLL Name: api-ms-win-crt-math-l1-1-0.dll
+    Hint/Ord  Name
+           0  __setusermatherr
+
+  lookup 000068c0 time 00000000 fwd 00000000 name 00007308 addr 00006c00
+
+    DLL Name: api-ms-win-crt-environment-l1-1-0.dll
+    Hint/Ord  Name
+           0  __p__environ
+
