@@ -179,6 +179,7 @@ InitializeSecurityDescriptor = kernelbase.InitializeSecurityDescriptor
 SetSecurityDescriptorDacl = kernelbase.SetSecurityDescriptorDacl
 SetSecurityDescriptorOwner = kernelbase.SetSecurityDescriptorOwner
 SetSecurityDescriptorGroup = kernelbase.SetSecurityDescriptorGroup
+IsValidSecurityDescriptor = kernelbase.IsValidSecurityDescriptor
 InitializeAcl = kernelbase.InitializeAcl
 AddAccessAllowedAce = kernelbase.AddAccessAllowedAce
 MapGenericMask = kernelbase.MapGenericMask

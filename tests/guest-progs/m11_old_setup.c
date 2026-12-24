@@ -1,5 +1,5 @@
 // level: kernel32-only
-// link: user32 oleaut32 gdi32 comctl32
+// link: user32 oleaut32 gdi32 comctl32 advapi32
 // cflags: -ffreestanding -fno-builtin
 //
 // M11 (D1196): what the setup programs and the DLLs of 2005 to 2010 import.
@@ -10,6 +10,7 @@
 //   dos      QueryDosDevice
 //   bstr     VarBstrCat, VarBstrCmp
 //   domain   GetComputerObjectName on a computer in no domain
+//   security IsValidSecurityDescriptor (D1198)
 //   animate  SysAnimate32: opening, playing and stopping a clip made here
 //
 // Self-checking, from Learn.
@@ -153,6 +154,25 @@ static void test_domain(void) {
     check("no domain", name && !name(1, w, &n) && GetLastError() == ERROR_CANT_ACCESS_DOMAIN_INFO);
 }
 
+static void test_security(void) {
+    SECURITY_DESCRIPTOR sd;
+    DWORD acl[16];
+    BYTE *b = (BYTE *)acl;
+    SID world = {SID_REVISION, 1, SECURITY_WORLD_SID_AUTHORITY, {SECURITY_WORLD_RID}};
+    InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+    check("security empty", IsValidSecurityDescriptor(&sd));
+    InitializeAcl((ACL *)acl, sizeof acl, ACL_REVISION);
+    AddAccessAllowedAce((ACL *)acl, ACL_REVISION, GENERIC_READ, &world);
+    SetSecurityDescriptorDacl(&sd, TRUE, (ACL *)acl, FALSE);
+    SetSecurityDescriptorOwner(&sd, &world, FALSE);
+    check("security parts", IsValidSecurityDescriptor(&sd));
+    b[10] = 200; // the entry's size: past the ACL's end
+    check("security bad acl", !IsValidSecurityDescriptor(&sd));
+    b[10] = 20;
+    world.Revision = 7;
+    check("security bad owner", !IsValidSecurityDescriptor(&sd));
+}
+
 static BYTE avi[1024];
 static DWORD len;
 
@@ -287,6 +307,7 @@ void entry(void) {
     test_dos();
     test_bstr();
     test_domain();
+    test_security();
     test_animate();
     put(fails ? "FAILED\r\n" : "all ok\r\n");
     ExitProcess(fails);

@@ -982,6 +982,7 @@ InitializeSecurityDescriptor
 SetSecurityDescriptorDacl
 SetSecurityDescriptorOwner
 SetSecurityDescriptorGroup
+IsValidSecurityDescriptor
 InitializeAcl
 AddAccessAllowedAce
 MapGenericMask

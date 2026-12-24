@@ -179,6 +179,15 @@ pub fn process_context(files: &dyn Files, image_path: &str, exe: &[u8], wow64: b
     build(&mut src).map(Some)
 }
 
+/// The path a compiled context gives the DLL `name` (D1198): that of an
+/// assembly's `<file>`, as `RtlDosApplyFileIsolationRedirection_Ustr` and
+/// Windows' loader look it up; `None` when no assembly has such a file.
+pub fn dll_path(blob: &[u8], name: &str) -> Option<String> {
+    let b = manifest::blob::Blob::new(blob).ok()?;
+    let found = b.find(manifest::blob::S_DLL, name.encode_utf16())?;
+    String::from_utf16(&b.units(b.dll_path(&found)).collect::<Vec<u16>>()).ok()
+}
+
 /// Whether a compiled context asks for `requireAdministrator` (D1138).
 pub fn requires_administrator(blob: &[u8]) -> bool {
     const REQUIRE_ADMINISTRATOR: u32 = 3;
@@ -305,9 +314,8 @@ mod tests {
         let b = process_context(&disk, r"C:\app\a.exe", b"x", true).unwrap().unwrap();
         let blob = Blob::new(&b).unwrap();
         assert_eq!((blob.assembly(1).version, blob.assembly(1).flags), ([9, 0, 300, 1], ASM_STORE));
-        let f = blob.find(blob::S_DLL, "vcrt.dll".encode_utf16()).unwrap();
-        let path: String = char::decode_utf16(blob.units(blob.dll_path(&f))).map(|c| c.unwrap()).collect();
-        assert_eq!(path, format!(r"C:\Windows\WinSxS\{lib}\vcrt.dll"));
+        assert_eq!(dll_path(&b, "VCRT.dll"), Some(format!(r"C:\Windows\WinSxS\{lib}\vcrt.dll")));
+        assert_eq!(dll_path(&b, "other.dll"), None);
         let none = Err(Error::MissingDependency);
         assert_eq!(process_context(&disk, r"C:\app\a.exe", b"x", false), none, "another width's");
         disk.0.pop();

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D1197
+- **Amended by:** D1197, D1198
 - **Superseded by:** —
 
 **Decision.** Sub-slice 3c of D921 adds `guest-dlls/msi`, minwine's `msi.dll`, at base `0x3FF8_4400_0000`. It exports a read-only database API:

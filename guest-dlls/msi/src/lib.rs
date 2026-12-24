@@ -6,8 +6,9 @@
 //! SQL is parsed, checked and run on the host (D923); this DLL keeps the
 //! handles, the records and the view states, and copies strings out with
 //! the documented `ERROR_MORE_DATA` protocol. The install API (`install`)
-//! runs msi-install over the same package reads (D925, D926, D927); every
-//! other export is absent (D54).
+//! runs msi-install over the same package reads (D925, D926, D927), and a
+//! program can drive a session itself (`driven`, D1198); every other export
+//! is absent (D54).
 //!
 //! An `MSIHANDLE` is 32 bits, so the handles are small integers of this
 //! DLL's own table (one table for databases, views, records and summary
@@ -19,6 +20,7 @@
 
 extern crate alloc;
 
+mod driven;
 mod host;
 mod imports;
 mod install;
@@ -50,6 +52,7 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 // Rust function, and `exports.def`'s `name @N` line exports that label
 // (as oleaut32 does, D321). Custom action DLLs import msi.dll by ordinal.
 guest_common::own_entry! {
+    DllGetVersion => DllGetVersion,
     MsiCloseAllHandles => MsiCloseAllHandles,
     MsiCloseHandle => MsiCloseHandle,
     MsiConfigureProductA => install::MsiConfigureProductA,
@@ -63,6 +66,8 @@ guest_common::own_entry! {
     MsiDatabaseIsTablePersistentW => MsiDatabaseIsTablePersistentW,
     MsiDatabaseOpenViewA => MsiDatabaseOpenViewA,
     MsiDatabaseOpenViewW => MsiDatabaseOpenViewW,
+    MsiDoActionA => driven::MsiDoActionA,
+    MsiDoActionW => driven::MsiDoActionW,
     MsiEnableLogA => install::MsiEnableLogA,
     MsiEnableLogW => install::MsiEnableLogW,
     MsiEnumProductsA => install::MsiEnumProductsA,
@@ -95,6 +100,8 @@ guest_common::own_entry! {
     MsiInstallProductW => install::MsiInstallProductW,
     MsiOpenDatabaseA => MsiOpenDatabaseA,
     MsiOpenDatabaseW => MsiOpenDatabaseW,
+    MsiOpenPackageA => driven::MsiOpenPackageA,
+    MsiOpenPackageW => driven::MsiOpenPackageW,
     MsiProcessMessage => session::MsiProcessMessage,
     MsiQueryProductStateA => install::MsiQueryProductStateA,
     MsiQueryProductStateW => install::MsiQueryProductStateW,
@@ -109,9 +116,17 @@ guest_common::own_entry! {
     MsiRecordSetInteger => MsiRecordSetInteger,
     MsiRecordSetStringA => MsiRecordSetStringA,
     MsiRecordSetStringW => MsiRecordSetStringW,
+    MsiSequenceA => driven::MsiSequenceA,
+    MsiSequenceW => driven::MsiSequenceW,
+    MsiSetExternalUIA => install::MsiSetExternalUIA,
+    MsiSetExternalUIW => install::MsiSetExternalUIW,
+    MsiSetFeatureStateA => session::MsiSetFeatureStateA,
+    MsiSetFeatureStateW => session::MsiSetFeatureStateW,
     MsiSetInternalUI => install::MsiSetInternalUI,
     MsiSetPropertyA => session::MsiSetPropertyA,
     MsiSetPropertyW => session::MsiSetPropertyW,
+    MsiSetTargetPathA => session::MsiSetTargetPathA,
+    MsiSetTargetPathW => session::MsiSetTargetPathW,
     MsiSummaryInfoGetPropertyA => MsiSummaryInfoGetPropertyA,
     MsiSummaryInfoGetPropertyCount => MsiSummaryInfoGetPropertyCount,
     MsiSummaryInfoGetPropertyW => MsiSummaryInfoGetPropertyW,
@@ -142,6 +157,14 @@ const ERROR_BAD_QUERY_SYNTAX: u32 = 1615;
 const ERROR_FUNCTION_FAILED: u32 = 1627;
 const ERROR_INVALID_TABLE: u32 = 1628;
 const ERROR_INVALID_DATATYPE: u32 = 1804;
+
+/// `HRESULT DllGetVersion(DLLVERSIONINFO *)`: Windows Installer 5.0, as the
+/// `VersionMsi` property says (run 49606840429), of build 26100 (inferred:
+/// Learn, "Released Versions of Windows Installer", gives each release its
+/// Windows' build). 2008's setup programs ask it before they install (D1198).
+pub extern "system" fn DllGetVersion(info: Ptr) -> u32 {
+    guest_common::dllversion::answer(info, (5, 0, 26100))
+}
 
 /// `MsiRecordGetInteger`'s answer for a null or non-integer field.
 const MSI_NULL_INTEGER: i32 = i32::MIN;
@@ -215,11 +238,14 @@ enum Object {
     },
     /// A DLL custom action's `hInstall` (D930): the install's package and,
     /// while the action runs, its state; in a custom action server the
-    /// link to the process that has it (D1151).
+    /// link to the process that has it (D1151). Or a session a program
+    /// opened (D1198), with its state except while an action runs.
     Session {
         package: u64,
         state: Option<session::Install>,
         link: Option<server::Link>,
+        /// The package's path, for a session of `MsiOpenPackage`.
+        opened: Option<Bytes>,
     },
 }
 
@@ -287,8 +313,11 @@ fn close(h: u32) -> bool {
     let Some(i) = (h as usize).checked_sub(1) else { return false };
     let (object, orphan) = {
         let mut slots = OBJECTS.lock();
-        // A session closes when its action returns, not by handle (D930).
-        if let Some(Some(Object::Session { .. })) = slots.get(i) {
+        // A session closes when its action returns, not by handle (D930);
+        // one a program opened, by handle, when no action runs in it.
+        if let Some(Some(Object::Session { state, opened, .. })) = slots.get(i)
+            && (opened.is_none() || state.is_none())
+        {
             return true;
         }
         let Some(object) = slots.get_mut(i).and_then(Option::take) else { return false };

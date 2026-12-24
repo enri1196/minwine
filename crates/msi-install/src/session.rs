@@ -204,6 +204,28 @@ impl<A: Alloc> State<A> {
         self.tables.push((text(&self.a, name), table));
     }
 
+    /// The features' and the components' selections; empty before
+    /// `CostInitialize`.
+    pub(crate) fn selections(&self) -> (Vec<Selection, A>, Vec<Selection, A>) {
+        let (mut f, mut c) = (Vec::new_in(self.a.clone()), Vec::new_in(self.a.clone()));
+        if let Some(costed) = self.costed.as_ref() {
+            f.extend(costed.features.iter().map(|x| x.selection));
+            c.extend(costed.components.iter().map(|x| x.selection));
+        }
+        (f, c)
+    }
+
+    /// Set what [`State::selections`] gives.
+    pub(crate) fn store_selections(&mut self, features: &[Selection], components: &[Selection]) {
+        let Some(costed) = self.costed.as_mut() else { return };
+        for (f, sel) in costed.features.iter_mut().zip(features) {
+            f.selection = *sel;
+        }
+        for (c, sel) in costed.components.iter_mut().zip(components) {
+            c.selection = *sel;
+        }
+    }
+
     /// Read these tables again when they are next asked for: a custom action
     /// may have added temporary rows to them (D1197). Rows added to a table
     /// that costing has read are not seen.

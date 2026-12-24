@@ -111,7 +111,7 @@ pub mod reason {
     /// A table, stream or cabinet that exists does not read.
     pub const CORRUPT: u32 = 5;
     /// A cabinet the reader refuses: spanned, or compressed with a method
-    /// other than none or MSZIP (D885); or a view whose result passes the
+    /// other than none, MSZIP or LZX (D885, D1198); or a view whose result passes the
     /// host's row limit (D923).
     pub const UNSUPPORTED: u32 = 6;
     /// A query outside the documented SELECT form (D923); the

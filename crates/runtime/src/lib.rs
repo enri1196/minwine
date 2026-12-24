@@ -827,14 +827,16 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
     rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
     live_fast_sync(rt)?;
-    let (image, base) = rt.load_process_modules(image_path, &exe)?;
-    // The app identity, before any window (D375).
-    let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The manifest, before any guest code (D314): a bad one ends the start.
+    // Its assemblies' DLLs are the exe's imports (D1198).
     let context = actctx::process_context(&**rt, image_path, &exe, wow64).map_err(|e| RunError::Status {
         what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
         status: NtStatus(e.status()),
     })?;
+    rt.with_modules(|m, _| m.set_activation_context(context.clone()));
+    let (image, base) = rt.load_process_modules(image_path, &exe)?;
+    // The app identity, before any window (D375).
+    let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The file's bytes are not needed past here; this thread runs the guest
     // until the process ends, so they go now (D831).
     drop(exe);

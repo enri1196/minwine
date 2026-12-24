@@ -42,9 +42,7 @@ use guest_common::field;
 use guest_common::handles::Table;
 use guest_common::ptr::GuestPtr;
 use imports::{self as im, HeapBlock};
-use nt_types::abi::{
-    ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, Peb, PropSheetPageW,
-};
+use nt_types::abi::{ActCtxSectionKeyedData, InitCommonControlsEx as Icc, Peb, PropSheetPageW};
 use nt_types::{Ptr, SPtr};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
@@ -76,7 +74,6 @@ guest_common::own_entry! {
 const DLL_PROCESS_ATTACH: u32 = 1;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
-const E_INVALIDARG: u32 = 0x8007_0057;
 
 /// The DLL's module handle: the instance its window classes have.
 static INSTANCE: AtomicU64 = AtomicU64::new(0);
@@ -205,32 +202,9 @@ pub(crate) fn note_activated_context() {
 /// also gets its packed version.
 #[unsafe(no_mangle)]
 pub extern "system" fn DllGetVersion(info: Ptr) -> u32 {
-    let info = nt_types::wide(info);
     note_activated_context();
-    if info == 0 {
-        return E_INVALIDARG;
-    }
-    // Field by field after cbSize, the tail only for the 32-byte form, as
-    // before (D688 rule 10).
-    let v = GuestPtr::<DllVersionInfo>::new(info);
-    let size = field!(v, DllVersionInfo.cb_size).read();
-    let (v1, v2) = (size_of::<DllVersionInfo>() as u32, size_of::<DllVersionInfo2>() as u32);
-    if size != v1 && size != v2 {
-        return E_INVALIDARG;
-    }
-    let (major, minor) = if v6() { (6u32, 16u32) } else { (5, 82) };
-    let build = 10586u32;
-    field!(v, DllVersionInfo.major_version).write(major);
-    field!(v, DllVersionInfo.minor_version).write(minor);
-    field!(v, DllVersionInfo.build_number).write(build);
-    field!(v, DllVersionInfo.platform_id).write(DllVersionInfo::PLATFORM_NT);
-    if size == v2 {
-        let v = v.cast::<DllVersionInfo2>();
-        field!(v, DllVersionInfo2.flags).write(0);
-        let packed = (u64::from(major) << 48) | (u64::from(minor) << 32) | (u64::from(build) << 16);
-        field!(v, DllVersionInfo2.version).write(packed);
-    }
-    0
+    let (major, minor) = if v6() { (6, 16) } else { (5, 82) };
+    guest_common::dllversion::answer(info, (major, minor, 10586))
 }
 
 // ------------------------------------------------------------ classes

@@ -897,6 +897,7 @@ plan msvcrt.dll isleadbyte|iswalpha|iswdigit|iswpunct|iswspace M11
 plan kernel*.dll|api-ms-win-core-file-* QueryDosDeviceA|QueryDosDeviceW M11
 plan oleaut32.dll VarBstrCat|VarBstrCmp M11
 plan secur32.dll GetComputerObjectNameA|GetComputerObjectNameW M11
+plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-downlevel-advapi32-*.dll IsValidSecurityDescriptor M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11
@@ -1030,6 +1031,10 @@ plan msi.dll MsiCloseAllHandles|MsiCloseHandle|MsiCreateRecord|MsiDatabaseGetPri
 plan msi.dll MsiGetComponentStateA|MsiGetComponentStateW|MsiGetFeatureStateA|MsiGetFeatureStateW M11
 # D1197: what the side-by-side merge module's custom action asks.
 plan msi.dll MsiGetLastErrorRecord|MsiGetTargetPathA|MsiGetTargetPathW|MsiViewModify M11
+# D1198: the session that Visual C++ 2008's setup program drives, and the
+# version it asks (ordinal 182 of native run 49670324904; the list lacks it).
+ref msi.dll DllGetVersion
+plan msi.dll DllGetVersion|MsiDoActionA|MsiDoActionW|MsiOpenPackageA|MsiOpenPackageW|MsiSequenceA|MsiSequenceW|MsiSetExternalUIA|MsiSetExternalUIW|MsiSetFeatureStateA|MsiSetFeatureStateW|MsiSetTargetPathA|MsiSetTargetPathW M11
 plan msi.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11

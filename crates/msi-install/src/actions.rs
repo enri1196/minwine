@@ -16,11 +16,11 @@ use crate::custom::{CA_ASYNC, CA_CONTINUE};
 use crate::registry;
 use crate::script::{self, Op, RegKey, Source};
 use crate::session::{
-    Assembly, COMPONENT_64BIT, Component, Costed, Directory, Feature, File, Init, Session, int_at, str_at,
+    Assembly, COMPONENT_64BIT, Component, Costed, Directory, Feature, File, Init, Session, State, int_at, str_at,
 };
 use crate::{
-    Alloc, ERROR_INSTALL_FAILURE, ERROR_INVALID_COMMAND_LINE, ERROR_SUCCESS, Machine, Package, Root, Table, Text,
-    as_str, text, version,
+    Alloc, ERROR_FUNCTION_NOT_CALLED, ERROR_INSTALL_FAILURE, ERROR_INVALID_COMMAND_LINE, ERROR_SUCCESS, Machine,
+    Package, Root, Table, Text, as_str, text, version,
 };
 
 /// `msidbFileAttributesNoncompressed`.
@@ -284,8 +284,16 @@ pub fn run_sequence<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
 }
 
 /// Run action `name`: a standard action, or a row of the CustomAction
-/// table.
+/// table. An action that is neither fails the install.
 pub fn action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
+    find_action(s, name).map_err(|e| if e == NO_ACTION { fail() } else { e })
+}
+
+/// [`find_action`]'s answer when the package has no such action.
+const NO_ACTION: Stop = Stop(ERROR_FUNCTION_NOT_CALLED);
+
+/// [`action`], with `ERROR_FUNCTION_NOT_CALLED` for one that is neither.
+pub(crate) fn find_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
     match name {
         "LaunchConditions" => launch_conditions(s),
         "AppSearch" => app_search(s),
@@ -366,7 +374,7 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
     };
     let Some((ty, source, target)) = found else {
         s.log(&["Action ", name, " is neither a standard action nor in the CustomAction table"]);
-        return Err(fail());
+        return Err(NO_ACTION);
     };
     let source = source.as_ref().map(as_str).unwrap_or("");
     let target = target.as_ref().map(as_str).unwrap_or("");
@@ -397,7 +405,7 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         }
         35 => {
             let path = s.state.format(target);
-            set_target_path(s, source, as_str(&path));
+            set_target_path(&mut s.state, source, as_str(&path));
             Ok(())
         }
         1 | 17 => crate::custom::dll(s, name, base, source, target, ty & CA_CONTINUE != 0),
@@ -411,15 +419,15 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
 
 /// `MsiSetTargetPath`: directory `key` goes to `path`, and the directories
 /// below it that `CostFinalize` placed follow it.
-pub fn set_target_path<A: Alloc>(s: &mut Session<'_, A>, key: &str, path: &str) {
+pub fn set_target_path<A: Alloc>(state: &mut State<A>, key: &str, path: &str) {
     // A directory property ends with `\`.
-    let mut full = text(&s.state.a, path);
+    let mut full = text(&state.a, path);
     if !path.is_empty() && !path.ends_with('\\') {
         full.push(b'\\');
     }
-    s.state.set(key, as_str(&full));
-    let Some(costed) = s.state.costed.as_ref() else { return };
-    let a = s.state.a.clone();
+    state.set(key, as_str(&full));
+    let Some(costed) = state.costed.as_ref() else { return };
+    let a = state.a.clone();
     // The directories below `key`, in table order.
     let mut below: Vec<Text<A>, A> = Vec::new_in(a.clone());
     for d in &costed.directories {
@@ -444,11 +452,11 @@ pub fn set_target_path<A: Alloc>(s: &mut Session<'_, A>, key: &str, path: &str) 
         }
     }
     for k in &below {
-        s.state.set(as_str(k), "");
+        state.set(as_str(k), "");
     }
     for k in &below {
-        if let Some(p) = s.state.directory_path(as_str(k)) {
-            s.state.set(as_str(k), as_str(&p));
+        if let Some(p) = state.directory_path(as_str(k)) {
+            state.set(as_str(k), as_str(&p));
         }
     }
 }
@@ -830,47 +838,7 @@ fn cost_finalize<A: Alloc>(s: &mut Session<'_, A>) -> Done {
         }
         (f, c)
     };
-    let result = {
-        let costed = s.state.costed.as_ref().expect("costed");
-        let mut feature_rows: Vec<FeatureRow<'_>, A> = Vec::new_in(a.clone());
-        for f in &costed.features {
-            feature_rows.push(FeatureRow {
-                key: as_str(&f.key),
-                parent: f.parent.as_ref().map(as_str),
-                level: f.level,
-                attributes: f.attributes,
-            });
-        }
-        let mut component_rows: Vec<ComponentRow<'_>, A> = Vec::new_in(a.clone());
-        for c in &costed.components {
-            component_rows.push(ComponentRow {
-                key: as_str(&c.key),
-                attributes: c.attributes,
-                condition: c.condition.as_ref().map(as_str),
-            });
-        }
-        let mut links: Vec<FeatureComponent<'_>, A> = Vec::new_in(a.clone());
-        if let Some(t) = s.state.table("FeatureComponents") {
-            let (f, c) = (t.column("Feature_"), t.column("Component_"));
-            for r in &t.rows {
-                if let (Some(f), Some(c)) = (str_at(r, f), str_at(r, c)) {
-                    links.push(FeatureComponent { feature: f, component: c });
-                }
-            }
-        }
-        let mut conditions: Vec<ConditionRow<'_>, A> = Vec::new_in(a.clone());
-        if let Some(t) = s.state.table("Condition") {
-            let (f, l, c) = (t.column("Feature_"), t.column("Level"), t.column("Condition"));
-            for r in &t.rows {
-                if let (Some(f), Some(l)) = (str_at(r, f), int_at(r, l)) {
-                    conditions.push(ConditionRow { feature: f, level: l, condition: str_at(r, c).unwrap_or("") });
-                }
-            }
-        }
-        let tables =
-            Tables { features: &feature_rows, conditions: &conditions, components: &component_rows, links: &links };
-        cost::cost(&tables, &s.state, &mut features, &mut components)
-    };
+    let result = with_tables(&s.state, |tables, env| cost::cost(tables, env, &mut features, &mut components));
     if let Err(e) = result {
         let why = match e {
             cost::CostError::Unsupported { property } => property,
@@ -882,20 +850,58 @@ fn cost_finalize<A: Alloc>(s: &mut Session<'_, A>) -> Done {
         s.log(&["CostFinalize: costing failed: ", why]);
         return Err(fail());
     }
-    let costed = s.state.costed.as_mut().expect("costed");
-    for (f, sel) in costed.features.iter_mut().zip(features.iter()) {
-        f.selection = *sel;
-    }
-    for (c, sel) in costed.components.iter_mut().zip(components.iter()) {
-        c.selection = *sel;
-    }
-    costed.finalized = true;
+    s.state.store_selections(&features, &components);
+    s.state.costed.as_mut().expect("costed").finalized = true;
     // Run 49606840429: CostFinalize sets INSTALLLEVEL when it is unset.
     if s.state.get("INSTALLLEVEL").is_empty() {
         s.state.set("INSTALLLEVEL", "1");
     }
     s.state.set("CostingComplete", "1");
     Ok(())
+}
+
+/// `f` on the tables costing reads, after `CostInitialize`, and the state.
+pub(crate) fn with_tables<A: Alloc, R>(state: &State<A>, f: impl FnOnce(&Tables<'_, '_>, &State<A>) -> R) -> R {
+    let a = &state.a;
+    let costed = state.costed.as_ref().expect("costed");
+    let mut feature_rows: Vec<FeatureRow<'_>, A> = Vec::new_in(a.clone());
+    for f in &costed.features {
+        feature_rows.push(FeatureRow {
+            key: as_str(&f.key),
+            parent: f.parent.as_ref().map(as_str),
+            level: f.level,
+            attributes: f.attributes,
+        });
+    }
+    let mut component_rows: Vec<ComponentRow<'_>, A> = Vec::new_in(a.clone());
+    for c in &costed.components {
+        component_rows.push(ComponentRow {
+            key: as_str(&c.key),
+            attributes: c.attributes,
+            condition: c.condition.as_ref().map(as_str),
+        });
+    }
+    let mut links: Vec<FeatureComponent<'_>, A> = Vec::new_in(a.clone());
+    if let Some(t) = state.table("FeatureComponents") {
+        let (f, c) = (t.column("Feature_"), t.column("Component_"));
+        for r in &t.rows {
+            if let (Some(f), Some(c)) = (str_at(r, f), str_at(r, c)) {
+                links.push(FeatureComponent { feature: f, component: c });
+            }
+        }
+    }
+    let mut conditions: Vec<ConditionRow<'_>, A> = Vec::new_in(a.clone());
+    if let Some(t) = state.table("Condition") {
+        let (f, l, c) = (t.column("Feature_"), t.column("Level"), t.column("Condition"));
+        for r in &t.rows {
+            if let (Some(f), Some(l)) = (str_at(r, f), int_at(r, l)) {
+                conditions.push(ConditionRow { feature: f, level: l, condition: str_at(r, c).unwrap_or("") });
+            }
+        }
+    }
+    let tables =
+        Tables { features: &feature_rows, conditions: &conditions, components: &component_rows, links: &links };
+    f(&tables, state)
 }
 
 fn directory_rows<'d, A: Alloc>(dirs: &'d [Directory<A>], a: &A) -> Vec<msi_engine::directory::DirectoryRow<'d>, A> {
@@ -975,7 +981,7 @@ fn installed_directories<A: Alloc>(s: &mut Session<'_, A>) {
         let folder = &as_str(&path)[..=end];
         if s.state.get(as_str(&directory)) != folder {
             let folder = text(&a, folder);
-            set_target_path(s, as_str(&directory), as_str(&folder));
+            set_target_path(&mut s.state, as_str(&directory), as_str(&folder));
         }
     }
 }

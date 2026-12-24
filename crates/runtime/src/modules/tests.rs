@@ -387,6 +387,33 @@ fn loads_by_path_and_with_search_flags() {
     assert!(m.get("comctl32.dll").is_none());
 }
 
+/// D1198: a static import that an assembly of the exe's manifest has comes
+/// from the assembly, before the application directory.
+#[test]
+fn a_side_by_side_assembly_comes_before_every_directory() {
+    const LIB: &str = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\
+        <assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"1.2.0.0\"/><file name=\"fixdll.dll\"/></assembly>";
+    let files = |p: &str| match p {
+        r"\??\C:\app\fixexe.exe.manifest" => Ok(b"<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" \
+            manifestVersion=\"1.0\"><dependency><dependentAssembly><assemblyIdentity type=\"win32\" \
+            name=\"Vendor.Lib\" version=\"1.2.0.0\"/></dependentAssembly></dependency></assembly>"
+            .to_vec()),
+        r"\??\C:\app\Vendor.Lib\Vendor.Lib.manifest" => Ok(LIB.as_bytes().to_vec()),
+        _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+    };
+    let context = crate::actctx::process_context(&files, r"C:\app\fixexe.exe", b"no resource", false).unwrap();
+    assert!(context.is_some());
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    e.app("fixdll.dll", fixture("fixdll.dll"));
+    e.app(r"Vendor.Lib\fixdll.dll", fixture("fixdll.dll"));
+    m.set_activation_context(context);
+    m.load_exe(&mut e, r"C:\app\fixexe.exe", &fixture("fixexe.exe")).unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\app\Vendor.Lib\fixdll.dll");
+    assert!(!e.reads.contains(&format!("{APP}fixdll.dll")), "{:?}", e.reads);
+}
+
 #[test]
 fn a_failed_load_leaves_nothing_behind() {
     let (mut e, mut m) = (env(), modules());

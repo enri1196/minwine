@@ -199,6 +199,66 @@ pub fn cost(
     } else {
         select_by_level(tables, env, features)?;
     }
+    settle(tables, env, features, components)
+}
+
+/// `MsiSetFeatureState` after [`cost`]: ask for `state` of feature `row`
+/// (`None`: the state its Attributes choose). A present state raises the
+/// absent features above it, and a feature that follows its parent takes the
+/// parent's. A feature of Level 0 is never installed.
+pub fn select(
+    tables: &Tables<'_, '_>,
+    env: &dyn Env,
+    features: &mut [Selection],
+    components: &mut [Selection],
+    row: usize,
+    state: Option<State>,
+) -> Result<(), CostError> {
+    if features.len() != tables.features.len() || components.len() != tables.components.len() || row >= features.len() {
+        return Err(CostError::Mismatch);
+    }
+    let state = state.unwrap_or_else(|| default_request(tables, features, row));
+    if state.present() && tables.features[row].level == 0 {
+        return Ok(());
+    }
+    features[row].request = state;
+    // `cost` has checked that the features above end.
+    let mut at = row;
+    while let Some(p) = parent_index(tables, at).filter(|&p| state.present() && !features[p].request.present()) {
+        features[p].request = state;
+        at = p;
+    }
+    let below = depth(tables, row)?;
+    for d in below + 1..=MAX_DEPTH {
+        for i in 0..features.len() {
+            let follows = tables.features[i].attributes & feature_attributes::FOLLOW_PARENT != 0;
+            if follows && depth(tables, i)? == d && descends(tables, i, row) {
+                features[i].request = parent_index(tables, i).map_or(state, |p| features[p].request);
+            }
+        }
+    }
+    settle(tables, env, features, components)
+}
+
+/// Whether feature `i` is below feature `above`.
+fn descends(tables: &Tables<'_, '_>, i: usize, above: usize) -> bool {
+    let mut at = i;
+    while let Some(p) = parent_index(tables, at) {
+        if p == above {
+            return true;
+        }
+        at = p;
+    }
+    false
+}
+
+/// The features' actions, and the components' states, from the requests.
+fn settle(
+    tables: &Tables<'_, '_>,
+    env: &dyn Env,
+    features: &mut [Selection],
+    components: &mut [Selection],
+) -> Result<(), CostError> {
     // An unselected parent removes its children.
     for d in 1..=MAX_DEPTH {
         for i in 0..features.len() {

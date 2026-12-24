@@ -4,7 +4,9 @@
 //!   a static import or `LdrLoadDll`, is looked for in the executable's actual directory, then in
 //!   `C:\Windows\System32`. API set hosts and Windows' KnownDLLs
 //!   (`docs/known-dlls.txt`, D769) come from System32 only, as Windows loads
-//!   them from the system directory. A load either completes,
+//!   them from the system directory. A DLL that is a file of an assembly the
+//!   exe's manifest depends on comes from that assembly before all of these
+//!   (D1198). A load either completes,
 //!   with every import bound, or leaves nothing behind.
 //! - Every module gets an `LDR_DATA_TABLE_ENTRY` in a region the runtime
 //!   owns, chained into the PEB's three lists ([`loader::ldr`]). This table
@@ -430,6 +432,9 @@ pub struct Modules {
     /// The exe is i386 (WoW64, D1126): every module is a PE32 image from
     /// SysWOW64, and nothing 64-bit is bound into one (D1130).
     wow64: bool,
+    /// The compiled context of the exe's manifest, whose assemblies' files
+    /// come before every other place a DLL is searched in (D1198).
+    context: Option<Vec<u8>>,
 }
 
 /// An export redirect (D790, generic since D837): loads of the DLL at
@@ -514,6 +519,11 @@ impl Modules {
 
     pub fn is_wow64(&self) -> bool {
         self.wow64
+    }
+
+    /// The exe's activation context: set before any module loads.
+    pub fn set_activation_context(&mut self, context: Option<Vec<u8>>) {
+        self.context = context;
     }
 
     /// Parse an image as this process loads it: PE32+ x86-64, or PE32 i386
@@ -754,9 +764,13 @@ impl Modules {
         static_import: bool,
         added: &mut Vec<String>,
     ) -> Result<u64, RunError> {
+        let mut side_by_side = None;
         let (key, search) = match req {
             Request::Name(n) => {
                 let (key, system_only) = Self::host_name(n, importer)?;
+                if let Some(c) = self.context.as_deref().filter(|_| apiset::lookup(n).is_none()) {
+                    side_by_side = crate::actctx::dll_path(c, &key).and_then(|p| parse_request(&p).ok());
+                }
                 (key, if system_only { Search::SYSTEM32 } else { search })
             }
             Request::Path { .. } => (req.key(), search),
@@ -767,6 +781,7 @@ impl Modules {
         if depth > MAX_FORWARDER_DEPTH {
             return Err(LoadError::TooManyModules.into());
         }
+        let req = side_by_side.as_ref().unwrap_or(req);
         let (path, file) = match self.open_dll(env, req, &key, search) {
             Ok(found) => found,
             Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
