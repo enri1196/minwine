@@ -1,0 +1,9 @@
+# m10_gl_llvmpipe in a 32-bit process (D1131,
+# tests/guest-progs/m11_wow64_gl.c): the i686 build of the pinned Mesa, from
+# `cargo xtask mesa-stage`, draws on the processor. Needs a Wayland display.
+exe = m11_wow64_gl.exe
+arg = set-llvmpipe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

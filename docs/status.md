@@ -2237,6 +2237,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
   binding functions (its server and MIDL stubs are 64-bit only). Cases
   `m11_wow64_usp10`, `_setupapi`, `_winhttp*`, `_gdiplus` and `_rpc`.
+- 32-bit programs, OpenGL (M11, D1131): Mesa's x86 `opengl32.dll`, always on
+  the processor (llvmpipe), since there is no 32-bit Vulkan. The package and the
+  Steam compatibility tool hold the 32-bit DLLs. A child of the other width
+  gets its own `PROCESSOR_ARCHITECTURE` and `ProgramFiles`. Cases
+  `m11_wow64_gl*` and `m11_environment_width`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

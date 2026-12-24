@@ -91,11 +91,22 @@ fn the_teb32_has_the_fields_d942_observed() {
     assert_eq!(rd32(&b, 0xC4), Teb::DEFAULT_LOCALE);
 }
 
+fn block(vars: &[&str]) -> Vec<u8> {
+    vars.iter().flat_map(|v| v.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+fn strings(block: &[u8]) -> Vec<String> {
+    let units: Vec<u16> = block.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+    assert_eq!(units[units.len() - 2..], [0, 0]);
+    units[..units.len() - 2].split(|&u| u == 0).map(String::from_utf16_lossy).collect()
+}
+
 #[test]
 fn environment32_is_what_32_bit_code_sees() {
     let base = crate::process::environment(4, &[("ProgramFiles".into(), r"D:\X".into())]).unwrap();
-    let v = super::environment32(base);
-    let get = |k: &str| v.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let base = crate::process::environment_block(&base).unwrap();
+    let v = strings(&super::environment32(&base));
+    let get = |k: &str| v.iter().find_map(|s| s.strip_prefix(k)?.strip_prefix('='));
     assert_eq!(get("PROCESSOR_ARCHITECTURE"), Some("x86"));
     assert_eq!(get("PROCESSOR_ARCHITEW6432"), Some("AMD64"));
     assert_eq!(get("ProgramFiles"), Some(r"C:\Program Files (x86)"));
@@ -103,6 +114,45 @@ fn environment32_is_what_32_bit_code_sees() {
     assert_eq!(get("CommonProgramFiles"), Some(r"C:\Program Files (x86)\Common Files"));
     assert_eq!(get("CommonProgramW6432"), Some(r"C:\Program Files\Common Files"));
     let mut sorted = v.clone();
-    sorted.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    sorted.sort_by_key(|s| s.split('=').next().unwrap().to_ascii_uppercase());
     assert_eq!(v, sorted);
+}
+
+#[test]
+fn a_child_of_the_other_width_sees_its_own_processor_and_folders() {
+    let native = block(&[
+        "=C:=C:\\work",
+        r"CommonProgramFiles=C:\Program Files\Common Files",
+        "GALLIUM_DRIVER=zink",
+        "no equals sign",
+        "PROCESSOR_ARCHITECTURE=AMD64",
+        r"programfiles=C:\Program Files",
+    ]);
+    let wow = super::environment32(&native);
+    assert_eq!(
+        strings(&wow),
+        [
+            "=C:=C:\\work",
+            r"CommonProgramFiles=C:\Program Files (x86)\Common Files",
+            "GALLIUM_DRIVER=llvmpipe",
+            "GALLIUM_DRIVERW6432=zink",
+            "no equals sign",
+            "PROCESSOR_ARCHITECTURE=x86",
+            "PROCESSOR_ARCHITEW6432=AMD64",
+            r"ProgramFiles=C:\Program Files (x86)",
+        ]
+    );
+    // A 32-bit child of 32-bit code sees the same; a 64-bit one what the
+    // first process had.
+    assert_eq!(super::environment32(&wow), wow);
+    let mut back = strings(&native);
+    back[5] = r"ProgramFiles=C:\Program Files".into();
+    assert_eq!(strings(&super::environment64(wow.clone())), back);
+    // A 64-bit creator's block stays as it is, whatever it says.
+    let own = block(&["PROCESSOR_ARCHITECTURE=mine", "ProgramFiles=D:"]);
+    assert_eq!(super::environment64(own.clone()), own);
+    // A driver the program chose stays, and a variable it took out stays out.
+    let own = block(&["GALLIUM_DRIVER=softpipe", "GALLIUM_DRIVERW6432=zink", "PROCESSOR_ARCHITEW6432=AMD64"]);
+    assert_eq!(strings(&super::environment64(own)), ["GALLIUM_DRIVER=softpipe"]);
+    assert_eq!(super::environment64(block(&["PROCESSOR_ARCHITEW6432=AMD64"])), [0, 0]);
 }

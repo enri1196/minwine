@@ -3,7 +3,7 @@
 
 pub use guest_common::ptr::*;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -30,14 +30,19 @@ minwine_gdi32_call_finally:
     unwound = sym crate::swap::unwound,
 );
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 unsafe extern "system" {
     fn minwine_gdi32_call_finally(f: u64, a: u64) -> u64;
 }
 
 /// `f(a)`, with [`crate::swap::unwound`] called when an exception leaves it.
 pub fn call1_finally(f: u64, a: u64) -> u64 {
-    #[cfg(windows)]
+    #[cfg(all(windows, target_arch = "x86"))]
+    {
+        // `unwound` never ends the call, so there is no `Err`.
+        guarded_call32(crate::swap::unwound, f, [nt_types::narrow(a)]).unwrap_or_default()
+    }
+    #[cfg(all(windows, not(target_arch = "x86")))]
     {
         // SAFETY: the stub calls `f` with the Win64 convention and one
         // register argument and returns normally or is unwound; `f` is an

@@ -1,12 +1,13 @@
 //! `cargo xtask mesa-stage` (D1087): the pinned Mesa's x64 `opengl32.dll` and
 //! `libgallium_wgl.dll`, verified, into the guest System32 the conformance runs
-//! use, with their licences and the source pointer beside the staged tree.
+//! use, and the 32-bit ones into the SysWOW64 beside it (D1131), with their licences and the source pointer beside the staged tree.
 //! They are OpenGL for the guest: Zink over the host's Vulkan, or llvmpipe
 //! (`GALLIUM_DRIVER`, which the CLI sets).
 
 use std::path::Path;
 
 use crate::deps::{self, Deps, PinnedFile};
+use crate::guest;
 use crate::m9;
 use crate::util::{Result, copy_new};
 
@@ -24,12 +25,15 @@ const THIRD_PARTY: &str = "docs/third-party/mesa";
 const SOURCE: &str = "SOURCE.txt";
 
 /// Download (if needed) and verify the pinned archive, and unpack the staged
-/// DLLs alone from it. Returns their folder.
-pub fn fetch(root: &Path, deps: &Deps) -> Result<std::path::PathBuf> {
+/// DLLs alone from it. Returns the folders of the 64-bit ones and the 32-bit
+/// ones.
+pub fn fetch(root: &Path, deps: &Deps) -> Result<[std::path::PathBuf; 2]> {
     let mesa = &deps.mesa;
-    let files: Vec<String> = mesa.dlls.iter().map(|f| format!("{}/{}", mesa.dll_dir, f.name)).collect();
+    let sets = [(&mesa.dll_dir, &mesa.dlls), (&mesa.dll32_dir, &mesa.dlls32)];
+    let files: Vec<String> =
+        sets.iter().flat_map(|(dir, dlls)| dlls.iter().map(move |f| format!("{dir}/{}", f.name))).collect();
     m9::fetch_7z(root, &mesa.archive, &deps.cmake.archive, &files)?;
-    Ok(root.join(&mesa.archive.unpack_dir).join(&mesa.dll_dir))
+    Ok(sets.map(|(dir, _)| root.join(&mesa.archive.unpack_dir).join(dir)))
 }
 
 /// Fetch the pinned archive if needed, check the DLLs' and the licences'
@@ -38,13 +42,14 @@ pub fn stage(root: &Path) -> Result<()> {
     stage_into(root, &deps::load(root)?, &root.join(SYSTEM32), &root.join(LICENSES))
 }
 
-/// [`stage`] into the System32 folder `dst`, the licences into `lic`
-/// (D823's package build).
+/// [`stage`] into the System32 folder `dst` and the SysWOW64 beside it, the
+/// licences into `lic` (D823's package build).
 pub fn stage_into(root: &Path, deps: &Deps, dst: &Path, lic: &Path) -> Result<()> {
     let mesa = &deps.mesa;
-    let src = fetch(root, deps)?;
+    let [src, src32] = fetch(root, deps)?;
+    let dst32 = guest::syswow64(dst);
     let third = root.join(THIRD_PARTY);
-    for (dir, files) in [(&src, &mesa.dlls), (&third, &mesa.licenses)] {
+    for (dir, files) in [(&src, &mesa.dlls), (&src32, &mesa.dlls32), (&third, &mesa.licenses)] {
         for PinnedFile { name, sha256: want } in files {
             let path = dir.join(name);
             let got = m9::sha256_of(&path)?;
@@ -53,19 +58,23 @@ pub fn stage_into(root: &Path, deps: &Deps, dst: &Path, lic: &Path) -> Result<()
             }
         }
     }
-    std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-    for PinnedFile { name, .. } in &mesa.dlls {
-        copy_new(&src.join(name), &dst.join(name))?;
+    for (src, dst, dlls) in [(&src, dst, &mesa.dlls), (&src32, &dst32, &mesa.dlls32)] {
+        std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+        for PinnedFile { name, .. } in dlls {
+            copy_new(&src.join(name), &dst.join(name))?;
+        }
     }
     std::fs::create_dir_all(lic).map_err(|e| format!("{}: {e}", lic.display()))?;
     for name in mesa.licenses.iter().map(|f| f.name.as_str()).chain([SOURCE]) {
         std::fs::copy(third.join(name), lic.join(name)).map_err(|e| format!("{}: {e}", lic.join(name).display()))?;
     }
     println!(
-        "{}: staged {} DLLs into {} and the licences into {}",
+        "{}: staged {} DLLs into {}, {} into {} and the licences into {}",
         mesa.archive.label(),
         mesa.dlls.len(),
         dst.display(),
+        mesa.dlls32.len(),
+        dst32.display(),
         lic.display()
     );
     Ok(())
@@ -87,7 +96,7 @@ mod tests {
         // other staged components'.
         let absent = crate::util::read(&root.join("docs/absent-dlls.txt")).unwrap();
         let others = [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls];
-        for PinnedFile { name, .. } in &mesa.dlls {
+        for PinnedFile { name, .. } in mesa.dlls.iter().chain(&mesa.dlls32) {
             let stem = name.strip_suffix(".dll").unwrap();
             assert!(!root.join("guest-dlls").join(stem).exists(), "{name}");
             assert!(!absent.lines().any(|l| l.trim() == name), "{name}");
@@ -102,6 +111,6 @@ mod tests {
             assert!(source.contains(&format!("\n  {name} ")), "{SOURCE} does not name {name}");
         }
         assert_eq!(std::fs::read_dir(&third).unwrap().count(), mesa.licenses.len() + 1);
-        assert!(mesa.dlls.iter().all(|f| source.contains(&f.sha256)));
+        assert!(mesa.dlls.iter().chain(&mesa.dlls32).all(|f| source.contains(&f.sha256)));
     }
 }

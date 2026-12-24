@@ -119,10 +119,17 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
         }
         WH_CALLWNDPROC => {
             let mut s = GuestPtr::<CwpStruct>::new(lp).read();
-            sent_text(nt_types::wide_s(s.hwnd), s.message, nt_types::wide(s.w_param), nt_types::wide(s.l_param), to_ansi, |wp, lp| {
-                (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
-                call(ptr::addr_of(&mut s))
-            })
+            sent_text(
+                nt_types::wide_s(s.hwnd),
+                s.message,
+                nt_types::wide(s.w_param),
+                nt_types::wide(s.l_param),
+                to_ansi,
+                |wp, lp| {
+                    (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
+                    call(ptr::addr_of(&mut s))
+                },
+            )
         }
         WH_CALLWNDPROCRET => {
             let mut s = GuestPtr::<CwpRetStruct>::new(lp).read();
@@ -135,10 +142,17 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
                 }
                 return call(ptr::addr_of(&mut s));
             }
-            sent_text(nt_types::wide_s(s.hwnd), s.message, nt_types::wide(s.w_param), nt_types::wide(s.l_param), to_ansi, |wp, lp| {
-                (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
-                call(ptr::addr_of(&mut s))
-            })
+            sent_text(
+                nt_types::wide_s(s.hwnd),
+                s.message,
+                nt_types::wide(s.w_param),
+                nt_types::wide(s.l_param),
+                to_ansi,
+                |wp, lp| {
+                    (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
+                    call(ptr::addr_of(&mut s))
+                },
+            )
         }
         // The next hook after an A hook sees the MSG as that one did: no
         // conversion back between them (native run 51442191743, D1093).
@@ -300,7 +314,13 @@ pub(crate) fn around_sent(
 ) -> u64 {
     let hooked = installed(WH_CALLWNDPROC);
     if hooked {
-        let mut cwp = CwpStruct { l_param: nt_types::narrow(lp), w_param: nt_types::narrow(wp), message: msg, hwnd: nt_types::narrow(hwnd), ..CwpStruct::default() };
+        let mut cwp = CwpStruct {
+            l_param: nt_types::narrow(lp),
+            w_param: nt_types::narrow(wp),
+            message: msg,
+            hwnd: nt_types::narrow(hwnd),
+            ..CwpStruct::default()
+        };
         call_text(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp), ansi);
     }
     let result = f(hooked);
@@ -316,8 +336,14 @@ pub(crate) fn around_sent(
             None
         };
         let lp = text.as_ref().map_or(lp, |b| b.addr());
-        let mut ret =
-            CwpRetStruct { l_result: nt_types::narrow(result), l_param: nt_types::narrow(lp), w_param: nt_types::narrow(wp), message: msg, hwnd: nt_types::narrow(hwnd), ..CwpRetStruct::default() };
+        let mut ret = CwpRetStruct {
+            l_result: nt_types::narrow(result),
+            l_param: nt_types::narrow(lp),
+            w_param: nt_types::narrow(wp),
+            message: msg,
+            hwnd: nt_types::narrow(hwnd),
+            ..CwpRetStruct::default()
+        };
         call_text(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret), ansi);
     }
     result

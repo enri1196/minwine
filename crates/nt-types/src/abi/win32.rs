@@ -1667,7 +1667,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x1C, no_padding, plain)]
     /// `PROCESS_HEAP_ENTRY` (`minwinbase.h`), what `HeapWalk` fills in: the
     /// `Region` arm of its union, whose fields an entry with
     /// `PROCESS_HEAP_REGION` has. The `Block` arm is `HANDLE hMem` over the
@@ -1676,23 +1676,23 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ProcessHeapEntry {
         /// `PVOID lpData`.
-        pub data: u64 = 0,
+        pub data: crate::Ptr = 0 | 0,
         /// `DWORD cbData`.
-        pub cb_data: u32 = 8,
+        pub cb_data: u32 = 8 | 4,
         /// `BYTE cbOverhead`.
-        pub cb_overhead: u8 = 12,
+        pub cb_overhead: u8 = 12 | 8,
         /// `BYTE iRegionIndex`.
-        pub region_index: u8 = 13,
+        pub region_index: u8 = 13 | 9,
         /// `WORD wFlags`: the constants below.
-        pub flags: u16 = 14,
+        pub flags: u16 = 14 | 0xA,
         /// `Region.dwCommittedSize`.
-        pub committed_size: u32 = 16,
+        pub committed_size: u32 = 16 | 0xC,
         /// `Region.dwUnCommittedSize`.
-        pub uncommitted_size: u32 = 20,
+        pub uncommitted_size: u32 = 20 | 0x10,
         /// `Region.lpFirstBlock`.
-        pub first_block: u64 = 24,
+        pub first_block: crate::Ptr = 24 | 0x14,
         /// `Region.lpLastBlock`: the end of the region's blocks.
-        pub last_block: u64 = 32,
+        pub last_block: crate::Ptr = 32 | 0x18,
     }
 }
 

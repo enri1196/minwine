@@ -199,15 +199,17 @@ pub fn clippy(root: &Path, target: &str) -> Result<()> {
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
-    build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})?;
-    build_wow64_dlls(root, release)
+    build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})
 }
 
 /// The Rust target of the 32-bit guest DLLs (D1107, D1108).
 pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
 
-/// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1108).
-pub const SYSWOW64: &str = "target/guest/syswow64";
+/// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1108):
+/// beside the System32 folder `sys32`, where the runtime looks (D1122).
+pub fn syswow64(sys32: &Path) -> PathBuf {
+    sys32.with_file_name("syswow64")
+}
 
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
 /// and slice 4's (D1115), then D1119's, D1126's, D1128's, D1129's and D1130's. The others
@@ -284,31 +286,48 @@ fn wow64_selections(group: &[String]) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Build [`WOW64_DLLS`] for [`GUEST_TARGET32`] in the guest workspace's own
-/// target directory and copy them to `target/guest/syswow64/`. The set has
-/// no D821 marker yet: no release run or package takes it.
-fn build_wow64_dlls(root: &Path, release: bool) -> Result<()> {
+/// Build [`WOW64_DLLS`] for [`GUEST_TARGET32`] into the folder `dst_dir`,
+/// otherwise as [`build_dlls_into`] builds the 64-bit set, with a marker of
+/// its own (D821, D1131).
+fn build_wow64_dlls(
+    root: &Path,
+    profile: Profile,
+    dst_dir: &Path,
+    group: &[String],
+    target_dir: Option<&Path>,
+    adjust: &dyn Fn(&mut Command),
+) -> Result<()> {
     let ws = root.join("guest-dlls");
-    for selection in wow64_selections(&alloc_group(&guest_metadata(&ws, &|_| {})?)?) {
+    let release = profile == Profile::Release;
+    for selection in wow64_selections(group) {
         let mut cmd = cargo();
         cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET32]).args(&selection);
         if release {
             cmd.arg("--release");
         }
+        if let Some(t) = target_dir {
+            cmd.arg("--target-dir").arg(t);
+        }
+        adjust(&mut cmd);
         util::run(&mut cmd)?;
     }
-    let out_dir = ws.join("target").join(GUEST_TARGET32).join(if release { "release" } else { "debug" });
-    let dst_dir = root.join(SYSWOW64);
-    std::fs::create_dir_all(&dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
-    let written = copy_dlls(&ws, &out_dir, &dst_dir, &WOW64_DLLS.map(|d| format!("{d}.dll")))?;
+    let out_dir = target_dir.map_or_else(|| ws.join("target"), Path::to_path_buf);
+    let out_dir = out_dir.join(GUEST_TARGET32).join(profile.name());
+    std::fs::create_dir_all(dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
+    unmark(dst_dir)?;
+    let mut written = copy_dlls(&ws, &out_dir, dst_dir, &WOW64_DLLS.map(|d| format!("{d}.dll")))?;
+    println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
     for exe in WOW64_EXES.map(|e| format!("{e}.exe")) {
         util::copy_new(&out_dir.join(&exe), &dst_dir.join(&exe))?;
+        written.push(exe);
     }
-    println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
+    let m = write_marker(dst_dir, profile, &crate::compattool::commit(root), written)?;
+    println!("wrote {} ({} set of {} files, D821)", marker_path(dst_dir).display(), m.profile.name(), m.files.len());
     Ok(())
 }
 
-/// [`build_dlls`] into the System32 folder `sys32`, with the guest
+/// [`build_dlls`] into the System32 folder `sys32`, and the 32-bit set into
+/// the folder `syswow64` beside it, with the guest
 /// workspace's own target directory unless `target_dir` names another, and
 /// `adjust` applied to each cargo command (D823's package build: its own
 /// target directory, remapped paths and stripped symbols). The workspace
@@ -341,13 +360,8 @@ pub fn build_dlls_into(
     let out_dir = target_dir.map_or_else(|| ws.join("target"), Path::to_path_buf).join(GUEST_TARGET).join(profile);
     let sys32 = sys32.to_path_buf();
     std::fs::create_dir_all(&sys32).map_err(|e| e.to_string())?;
-    // D821: the old marker goes first, so a copy that fails part way leaves
-    // an unmarked folder, which no release run or install takes.
     let marker = marker_path(&sys32);
-    match std::fs::remove_file(&marker) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", marker.display())),
-        _ => {}
-    }
+    unmark(&sys32)?;
     let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta))?;
     println!("copied {} DLLs to {}", written.len(), sys32.display());
     // The guest programs minwine installs (D837's `steam.exe`, which the CLI
@@ -375,7 +389,18 @@ pub fn build_dlls_into(
         m.files.len(),
         m.commit
     );
-    Ok(())
+    build_wow64_dlls(root, profile, &syswow64(&sys32), &group, target_dir, adjust)
+}
+
+/// D821: the old marker of the set in `dir` goes before a copy, so one that
+/// fails part way leaves an unmarked folder, which no release run or install
+/// takes.
+fn unmark(dir: &Path) -> Result<()> {
+    let marker = marker_path(dir);
+    match std::fs::remove_file(&marker) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", marker.display())),
+        _ => Ok(()),
+    }
 }
 
 /// Where `guest-dlls` puts the guest DLLs, relative to the checkout.

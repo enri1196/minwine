@@ -16,9 +16,9 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use nt_types::{NtStatus, Ptr, SPtr};
 use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
 use nt_types::window as op;
+use nt_types::{NtStatus, Ptr, SPtr};
 
 use crate::imports;
 use crate::ptr;

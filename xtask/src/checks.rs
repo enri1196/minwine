@@ -1051,7 +1051,7 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 /// [`SDK_STALE_DECORATIONS`] lists the exports whose import-library entry
 /// predates their current prototype.
 fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, defs::DefFile>) -> Result<Vec<String>> {
-    let dir = root.join(crate::guest::SYSWOW64);
+    let dir = crate::guest::syswow64(&root.join(crate::guest::SYSTEM32));
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let libs = crate::guest::toolchain_bin(&cc)?.join("../i686-w64-mingw32/lib");
     let mut errs = Vec::new();

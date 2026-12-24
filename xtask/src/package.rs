@@ -167,6 +167,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     })?;
     // D821: the set just built is the release set its marker names.
     let set = guest::require_release(&sys32, "package")?;
+    let set32 = guest::require_release(&guest::syswow64(&sys32), "package")?;
     dxvk::stage_into(root, &deps.dxvk, &sys32, &guest_dir.join("licenses/dxvk"))?;
     vkd3d::stage_into(root, &deps.vkd3d_proton, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
     nvapi::stage_into(root, &deps.dxvk_nvapi, &sys32, &guest_dir.join("licenses/dxvk-nvapi"))?;
@@ -230,7 +231,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     util::write(&dest.join("NOTICE.txt"), NOTICE)?;
     util::write(
         &dest.join("minwine-build.txt"),
-        &build_record(root, &deps, &src, &name, &date, floor, &needed, &set, allow_dirty && src.dirty)?,
+        &build_record(root, &deps, &src, &name, &date, floor, &needed, [&set, &set32], allow_dirty && src.dirty)?,
     )?;
 
     // The privacy scan of every file that ships.
@@ -763,7 +764,7 @@ fn build_record(
     date: &str,
     floor: (u32, u32),
     needed: &[String],
-    set: &guest::Marker,
+    [set, set32]: [&guest::Marker; 2],
     dirty: bool,
 ) -> Result<String> {
     let rustc = util::output(Command::new("rustc").arg("-vV").current_dir(root))?;
@@ -792,6 +793,7 @@ llvm-mingw       {clang}
 host binaries    release profile (fat LTO), debug information stripped, build paths remapped to /minwine, /cargo, /rust and /build
 guest DLLs       release profile, symbols stripped, build paths remapped the same way
 guest DLL set    {profile}, commit {set_commit}, set-sha256 {set_sha} (guest/system32.profile, D821)
+32-bit DLL set   {profile32}, commit {set32_commit}, set-sha256 {set32_sha} (guest/syswow64.profile, D821, D1131)
 DXVK             {dxvk} (D762)
 vkd3d-proton     {vkd3d} (D765)
 DXVK-NVAPI       {nvapi} (D1080)
@@ -811,6 +813,9 @@ NEEDED           {needed}
         profile = set.profile.name(),
         set_commit = set.commit,
         set_sha = set.set_sha256,
+        profile32 = set32.profile.name(),
+        set32_commit = set32.commit,
+        set32_sha = set32.set_sha256,
         dxvk = archive(&deps.dxvk.archive),
         vkd3d = archive(&deps.vkd3d_proton.archive),
         nvapi = archive(&deps.dxvk_nvapi.archive),
@@ -1011,7 +1016,8 @@ their own licences; nothing in NOTICE.txt limits the rights they give you.
   Licence: MIT for most of it, with parts under other terms, and with LLVM
   (Apache-2.0 with the LLVM exception), zlib and Microsoft's DirectX-Headers
   (MIT) linked in. Shipped: opengl32.dll and libgallium_wgl.dll in
-  guest/system32, as the mesa-dist-win project built them, unmodified (D1087).
+  guest/system32 and guest/syswow64, as the mesa-dist-win project built them,
+  unmodified (D1087, D1131).
   Texts: guest/licenses/mesa/. SOURCE.txt there names the exact sources and
   says which text belongs to what.
 
@@ -1847,7 +1853,13 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
 
     // The Steam layout: the tool folder, its marker, and Steam's path verbs.
     let tool = tools.join(compattool::NAME);
-    for f in ["compatibilitytool.vdf", "toolmanifest.vdf", compattool::MARKER, "guest/system32.profile"] {
+    for f in [
+        "compatibilitytool.vdf",
+        "toolmanifest.vdf",
+        compattool::MARKER,
+        "guest/system32.profile",
+        "guest/syswow64.profile",
+    ] {
         if !tool.join(f).is_file() {
             return Err(format!("package-check: {f} is missing from the tool folder"));
         }

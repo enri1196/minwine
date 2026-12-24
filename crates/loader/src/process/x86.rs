@@ -166,17 +166,109 @@ pub const WOW64_ENVIRONMENT: [(&str, &str); 4] = [
     ("CommonProgramFiles", r"C:\Program Files (x86)\Common Files"),
 ];
 
-/// `vars` (as `super::environment` gives them) with
-/// [`WOW64_ENVIRONMENT`] set, still sorted.
-pub fn environment32(mut vars: Vec<(String, String)>) -> Vec<(String, String)> {
-    for (k, v) in WOW64_ENVIRONMENT {
-        match vars.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(k)) {
-            Some(slot) => slot.1 = v.to_string(),
-            None => vars.push((k.to_string(), v.to_string())),
+/// What a 64-bit process that 32-bit code starts has again (Learn, "WOW64
+/// Implementation Details"), beside no `PROCESSOR_ARCHITEW6432`.
+const NATIVE_ENVIRONMENT: [(&str, &str); 3] = [
+    ("PROCESSOR_ARCHITECTURE", "AMD64"),
+    ("ProgramFiles", r"C:\Program Files"),
+    ("CommonProgramFiles", r"C:\Program Files\Common Files"),
+];
+
+/// Mesa's driver choice (D1087), and where 32-bit code's environment keeps
+/// what 64-bit code's says: Zink needs Vulkan, which 32-bit programs do not
+/// have (D1131).
+const GALLIUM: &str = "GALLIUM_DRIVER";
+const GALLIUM64: &str = "GALLIUM_DRIVERW6432";
+
+/// An environment block's strings, each `NAME=value` in UTF-16 without its
+/// NUL. The block is a program's: any string is kept as it is.
+struct Block(Vec<Vec<u16>>);
+
+impl Block {
+    fn new(block: &[u8]) -> Block {
+        let units: Vec<u16> = block.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+        Block(units.split(|&u| u == 0).take_while(|s| !s.is_empty()).map(<[u16]>::to_vec).collect())
+    }
+
+    /// The end of a string's name. A name may start with `=` (`=C:`).
+    fn name(s: &[u16]) -> &[u16] {
+        let end = s.iter().skip(1).position(|&u| u == u16::from(b'='));
+        end.map_or(s, |e| &s[..e + 1])
+    }
+
+    fn is(s: &[u16], name: &str) -> bool {
+        let s = Self::name(s);
+        s.len() == name.len()
+            && s.iter().zip(name.bytes()).all(|(&u, b)| u8::try_from(u).is_ok_and(|u| u.eq_ignore_ascii_case(&b)))
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.0.iter().position(|s| Self::is(s, name))
+    }
+
+    fn get(&self, name: &str) -> Option<String> {
+        self.position(name).map(|i| String::from_utf16_lossy(&self.0[i][name.len() + 1..]))
+    }
+
+    /// Set `name`, a new one before the first name after it in the block's
+    /// order.
+    fn set(&mut self, name: &str, value: &str) {
+        let text = format!("{name}={value}").encode_utf16().collect();
+        match self.position(name) {
+            Some(i) => self.0[i] = text,
+            None => {
+                let upper = |s: &[u16]| String::from_utf16_lossy(Self::name(s)).to_ascii_uppercase();
+                let key = name.to_ascii_uppercase();
+                let at = self.0.iter().position(|s| upper(s) > key).unwrap_or(self.0.len());
+                self.0.insert(at, text);
+            }
         }
     }
-    vars.sort_by_key(|(k, _)| k.to_ascii_uppercase());
-    vars
+
+    fn remove(&mut self, name: &str) {
+        self.0.retain(|s| !Self::is(s, name));
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        self.0.iter().flat_map(|s| s.iter().chain([&0])).chain([&0]).flat_map(|u| u.to_le_bytes()).collect()
+    }
+}
+
+/// The environment block of a 32-bit process whose creator gave `block`:
+/// with [`WOW64_ENVIRONMENT`] set, and OpenGL on llvmpipe instead of Zink.
+pub fn environment32(block: &[u8]) -> Vec<u8> {
+    let mut b = Block::new(block);
+    for (k, v) in WOW64_ENVIRONMENT {
+        b.set(k, v);
+    }
+    if b.get(GALLIUM).is_some_and(|v| v == "zink") {
+        b.set(GALLIUM, "llvmpipe");
+        b.set(GALLIUM64, "zink");
+    }
+    b.bytes()
+}
+
+/// The environment block of a 64-bit process whose creator gave `block`:
+/// what [`environment32`] set in it is undone if that was 32-bit code's.
+pub fn environment64(block: Vec<u8>) -> Vec<u8> {
+    let mut b = Block::new(&block);
+    if b.position("PROCESSOR_ARCHITEW6432").is_none() {
+        return block;
+    }
+    b.remove("PROCESSOR_ARCHITEW6432");
+    for (k, v) in NATIVE_ENVIRONMENT {
+        if b.position(k).is_some() {
+            b.set(k, v);
+        }
+    }
+    if let Some(native) = b.get(GALLIUM64) {
+        b.remove(GALLIUM64);
+        // Another value is the program's own.
+        if b.get(GALLIUM).is_some_and(|v| v == "llvmpipe") {
+            b.set(GALLIUM, &native);
+        }
+    }
+    b.bytes()
 }
 
 #[cfg(test)]

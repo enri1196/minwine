@@ -27,6 +27,7 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU64;
 
 use nt_types::abi::RtlHeapWalkEntry;
+use nt_types::{narrow, wide};
 
 nt_types::abi_struct! {
     #[layout(size = 16, no_padding)]
@@ -273,14 +274,14 @@ struct Segment {
 impl Segment {
     fn entry(self) -> RtlHeapWalkEntry {
         RtlHeapWalkEntry {
-            data_address: self.base,
-            data_size: self.end - self.base,
+            data_address: narrow(self.base),
+            data_size: narrow(self.end - self.base),
             segment_index: index_byte(self.index),
             flags: RtlHeapWalkEntry::SEGMENT,
             committed_size: u32::try_from(self.committed - self.base).unwrap_or(u32::MAX),
             uncommitted_size: u32::try_from(self.end - self.committed).unwrap_or(u32::MAX),
-            first_entry: self.first,
-            last_entry: self.end,
+            first_entry: narrow(self.first),
+            last_entry: narrow(self.end),
             ..Default::default()
         }
     }
@@ -306,8 +307,8 @@ fn small_tag(t: u64) -> Option<(bool, usize)> {
 fn block_entry(block: u64, bytes: u64, busy: Option<u64>, index: u64) -> RtlHeapWalkEntry {
     let size = busy.unwrap_or(bytes - HEADER);
     RtlHeapWalkEntry {
-        data_address: block + HEADER,
-        data_size: size,
+        data_address: narrow(block + HEADER),
+        data_size: narrow(size),
         overhead_bytes: index_byte(bytes.saturating_sub(size)),
         segment_index: index_byte(index),
         flags: if busy.is_some() { RtlHeapWalkEntry::BUSY } else { 0 },
@@ -803,7 +804,7 @@ impl Heap {
         if !self.valid(m) {
             return Err(BadEntry);
         }
-        let at = from.data_address;
+        let at = wide(from.data_address);
         if at == 0 {
             return Ok(Some(self.first_segment(m).entry()));
         }
@@ -852,8 +853,8 @@ impl Heap {
             return self.after_segment(m, s);
         }
         Some(RtlHeapWalkEntry {
-            data_address: s.committed,
-            data_size: s.end - s.committed,
+            data_address: narrow(s.committed),
+            data_size: narrow(s.end - s.committed),
             segment_index: index_byte(s.index),
             flags: RtlHeapWalkEntry::UNCOMMITTED_RANGE,
             ..Default::default()

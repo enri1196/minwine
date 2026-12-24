@@ -465,7 +465,9 @@ pub extern "system" fn RtlUnlockHeap(h: SPtr) -> u8 {
 /// allocations and frees, which their caches serve without the lock (D393):
 /// such a block turns busy or free, but never moves or goes away.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlWalkHeap(h: u64, entry: u64) -> u32 {
+pub extern "system" fn RtlWalkHeap(h: SPtr, entry: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let entry = nt_types::wide(entry);
     if !Heap(h).valid(&Guest) {
         return NtStatus::INVALID_HANDLE.to_raw();
     }

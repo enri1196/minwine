@@ -73,10 +73,10 @@ pub fn build32<H: Host>(
         Some(c) => c.clone(),
         None => lp::command_line(&argv)?,
     };
-    let env_block = match &spec.environment_block {
+    let env_block = lp32::environment32(&match &spec.environment_block {
         Some(b) => b.clone(),
-        None => lp::environment_block(&lp32::environment32(lp::environment(spec.number_of_processors, &spec.env)?))?,
-    };
+        None => lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?,
+    });
     let env_size = env_block.len() as u64;
     let environment = place(vm, "environment (32-bit)", None, env_block.len(), Protect::ReadWrite, |_| Ok(env_block))?;
     let env32 = addr32("the 32-bit environment", environment)?;

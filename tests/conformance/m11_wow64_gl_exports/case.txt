@@ -1,0 +1,5 @@
+# m10_gl_exports in a 32-bit process (D1131): the 28-byte PROCESS_HEAP_ENTRY,
+# the hook procedures' i386 structures and text, and GetGlyphOutlineA. The
+# output is the x64 program's own (its golden, the same file).
+exe = m11_wow64_gl_exports.exe
+since = M11

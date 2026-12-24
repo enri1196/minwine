@@ -82,7 +82,7 @@ pub(crate) fn steam_root(given: Option<PathBuf>) -> Result<PathBuf> {
 pub(crate) struct Build {
     /// The folder of `minwine` and `minwine-child`.
     pub bin: PathBuf,
-    /// The folder of `system32`, its marker and `licenses`.
+    /// The folder of `system32` and `syswow64`, their markers and `licenses`.
     pub guest: PathBuf,
     /// The FFmpeg libraries, each named by its SONAME, for `lib/`, where the
     /// binaries' RUNPATH `$ORIGIN/../lib` finds them (D1008).
@@ -100,11 +100,14 @@ impl Build {
 /// folder).
 fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
     let sys32 = build.guest.join("system32");
+    let syswow64 = guest::syswow64(&sys32);
     let fixed = [
         (build.bin.join("minwine"), "bin/minwine"),
         (build.bin.join("minwine-child"), "bin/minwine-child"),
         (guest::marker_path(&sys32), "guest/system32.profile"),
+        (guest::marker_path(&syswow64), "guest/syswow64.profile"),
         (sys32, "guest/system32"),
+        (syswow64, "guest/syswow64"),
         (build.guest.join("licenses"), "guest/licenses"),
     ];
     let libs = build.libs.iter().filter_map(|p| Some((p.clone(), Path::new("lib").join(p.file_name()?))));
@@ -115,12 +118,13 @@ fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
 /// driver licence, installed by each user with `minwine fsr4 install`.
 const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 
-/// A staged component: the command that stages it, its DLLs in `system32`, and
-/// its licence texts in `licenses/<folder>`, each with its pinned SHA-256.
+/// A staged component: the command that stages it, its DLLs in `system32`
+/// and its 32-bit ones in `syswow64` (D1131), and its licence texts in `licenses/<folder>`, each with its pinned SHA-256.
 #[derive(Clone, Copy)]
 pub(crate) struct Staged<'a> {
     pub command: &'a str,
     dlls: &'a [PinnedFile],
+    dlls32: &'a [PinnedFile],
     folder: &'a str,
     licenses: &'a [PinnedFile],
 }
@@ -130,21 +134,22 @@ pub(crate) struct Staged<'a> {
 pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 4] {
     let (d, v, n, m) = (&deps.dxvk, &deps.vkd3d_proton, &deps.dxvk_nvapi, &deps.mesa);
     [
-        ("dxvk-stage", &d.dlls, "dxvk", &d.licenses),
-        ("vkd3d-stage", &v.dlls, "vkd3d-proton", &v.licenses),
-        ("nvapi-stage", &n.dlls, "dxvk-nvapi", &n.licenses),
-        ("mesa-stage", &m.dlls, "mesa", &m.licenses),
+        ("dxvk-stage", &d.dlls, &[][..], "dxvk", &d.licenses),
+        ("vkd3d-stage", &v.dlls, &[], "vkd3d-proton", &v.licenses),
+        ("nvapi-stage", &n.dlls, &[], "dxvk-nvapi", &n.licenses),
+        ("mesa-stage", &m.dlls, &m.dlls32, "mesa", &m.licenses),
     ]
-    .map(|(command, dlls, folder, licenses)| Staged { command, dlls, folder, licenses })
+    .map(|(command, dlls, dlls32, folder, licenses)| Staged { command, dlls, dlls32, folder, licenses })
 }
 
-/// What `guest` (a folder of `system32` and `licenses`) lacks of the component
+/// What `tree` (a folder of `system32`, `syswow64` and `licenses`) lacks of the component
 /// `s`: a DLL or a licence text that is missing or is another file of that
 /// name (an older build's), or the source pointer.
-pub(crate) fn unstaged(guest: &Path, s: &Staged) -> Result<Option<String>> {
-    let licenses = guest.join("licenses").join(s.folder);
+pub(crate) fn unstaged(tree: &Path, s: &Staged) -> Result<Option<String>> {
+    let licenses = tree.join("licenses").join(s.folder);
     let source = licenses.join("SOURCE.txt");
-    for (dir, files) in [(&guest.join("system32"), s.dlls), (&licenses, s.licenses)] {
+    let sys32 = tree.join("system32");
+    for (dir, files) in [(&sys32, s.dlls), (&guest::syswow64(&sys32), s.dlls32), (&licenses, s.licenses)] {
         for PinnedFile { name, sha256: want } in files {
             let path = dir.join(name);
             if !path.is_file() {
@@ -246,7 +251,9 @@ pub fn install(root: &Path, deps: &Deps, tools: &Path) -> Result<PathBuf> {
 /// have none).
 fn install_with(root: &Path, deps: &Deps, tools: &Path, staged: &[Staged]) -> Result<PathBuf> {
     // D821: only a release guest DLL set whose files match its marker.
-    guest::require_release(&root.join(guest::SYSTEM32), "compat-tool install")?;
+    let sys32 = root.join(guest::SYSTEM32);
+    guest::require_release(&sys32, "compat-tool install")?;
+    guest::require_release(&guest::syswow64(&sys32), "compat-tool install")?;
     let build = Build::checkout(root, deps)?;
     for (src, _) in sources(&build) {
         if !src.exists() {
@@ -460,6 +467,14 @@ mod tests {
         }
     }
 
+    /// A 32-bit set beside `sys32`, as `guest-dlls --release` leaves one.
+    fn write_wow64(sys32: &Path) {
+        let dir = guest::syswow64(sys32);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ntdll.dll"), "n32").unwrap();
+        guest::write_marker(&dir, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+    }
+
     /// D1022: staging refuses AMD's FSR 4 provider, in any case, wherever
     /// it is in the copied tree.
     #[test]
@@ -495,12 +510,15 @@ mod tests {
         write_libs(&root, &deps);
         let sys32 = root.join(guest::SYSTEM32);
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["d3d11.dll".into()]).unwrap();
+        write_wow64(&sys32);
         let tools = base.join("Steam/compatibilitytools.d");
         let other = tools.join("Proton-x");
         std::fs::create_dir_all(&other).unwrap();
         assert!(status(&root, &deps, &tools).contains("not installed"));
         let dest = install_with(&root, &deps, &tools, &[]).unwrap();
         assert!(dest.join("guest/system32.profile").is_file());
+        assert!(dest.join("guest/syswow64.profile").is_file());
+        assert_eq!(std::fs::read_to_string(dest.join("guest/syswow64/ntdll.dll")).unwrap(), "n32");
         let s = status(&root, &deps, &tools);
         assert!(s.contains("a release guest DLL set from commit abc") && s.contains("current build"), "{s}");
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
@@ -565,6 +583,7 @@ mod tests {
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        write_wow64(&sys32);
         let steam = base.join("Steam");
         let tools = steam.join("compatibilitytools.d");
         let e = install(&root, &deps, &tools).unwrap_err();
@@ -573,7 +592,8 @@ mod tests {
         let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         let one = [PinnedFile { name: "nvapi64.dll".into(), sha256: sha.into() }];
         let text = [PinnedFile { name: "LICENSE".into(), sha256: sha.into() }];
-        let staged = [Staged { command: "nvapi-stage", dlls: &one, folder: "dxvk-nvapi", licenses: &text }];
+        let staged =
+            [Staged { command: "nvapi-stage", dlls: &one, dlls32: &[], folder: "dxvk-nvapi", licenses: &text }];
         std::fs::write(sys32.join("nvapi64.dll"), "an older build").unwrap();
         let e = install_with(&root, &deps, &tools, &staged).unwrap_err();
         assert!(e.contains("nvapi64.dll is not the pinned one; run `cargo xtask nvapi-stage` first"), "{e}");
@@ -599,11 +619,13 @@ mod tests {
         // D1087: a tree without Mesa's DLLs, and one with others of their names
         // (Mesa's own build of another version, say).
         let [.., mesa] = super::staged(&deps);
-        for dll in mesa.dlls {
-            let (name, alone) = (&dll.name, [Staged { dlls: std::slice::from_ref(dll), ..mesa }]);
+        let native = mesa.dlls.iter().map(|d| (d, std::slice::from_ref(d), &[][..], sys32.clone()));
+        let wow64 = mesa.dlls32.iter().map(|d| (d, &[][..], std::slice::from_ref(d), guest::syswow64(&sys32)));
+        for (dll, dlls, dlls32, dir) in native.chain(wow64) {
+            let (name, alone) = (&dll.name, [Staged { dlls, dlls32, ..mesa }]);
             for stale in [false, true] {
                 if stale {
-                    std::fs::write(sys32.join(name), "another version").unwrap();
+                    std::fs::write(dir.join(name), "another version").unwrap();
                 }
                 let e = install_with(&root, &deps, &tools, &alone).unwrap_err();
                 let why = if stale { "is not the pinned one" } else { "is missing" };
@@ -687,6 +709,8 @@ mod tests {
         std::fs::write(sys32.join("ntdll.dll"), "debug build").unwrap();
         refused("no longer matches its marker");
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        refused("syswow64 has no profile marker");
+        write_wow64(&sys32);
         assert!(install_with(&root, &deps, &tools, &[]).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }

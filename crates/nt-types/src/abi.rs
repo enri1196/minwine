@@ -387,7 +387,7 @@ pub(crate) use rtl::{
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub use rtl::{ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection};
+pub use rtl::{ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry};
 #[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 // Ported to i686 (D1109).
@@ -458,7 +458,7 @@ pub use win32::{
     GroupAffinity, Guid, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
     LogicalProcessorNumaInformation, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W,
     ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped, PerformanceInformation,
-    ProcessEntry32A, ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
+    ProcessEntry32A, ProcessEntry32W, ProcessHeapEntry, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
     ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
     SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
     SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,

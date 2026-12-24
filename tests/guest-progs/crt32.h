@@ -1,6 +1,6 @@
 // What the self-checking `level: crt` programs use of the CRT, for their
-// `arch: x86` twins: there is no 32-bit CRT DLL yet (D1115). printf knows
-// %s, %c, %d, %u and %x, with `ll`, zero padding and a width. A twin
+// `arch: x86` twins: there is no 32-bit CRT DLL yet (D1115). printf and
+// sprintf know %s, %c, %d, %u and %x, with `ll`, zero padding and a width. A twin
 // includes this before the program, whose main becomes crt32_main.
 
 #pragma once
@@ -51,6 +51,11 @@ char *strcpy(char *d, const char *s) {
     return d;
 }
 
+char *strcat(char *d, const char *s) {
+    strcpy(d + strlen(d), s);
+    return d;
+}
+
 wchar_t *wcscpy(wchar_t *d, const wchar_t *s) {
     volatile wchar_t *p = d;
     while ((*p++ = *s++))
@@ -72,17 +77,33 @@ int wcscmp(const wchar_t *a, const wchar_t *b) {
     return *x - *y;
 }
 
-static void crt32_out(const char *s, size_t n) {
+// To *to, which moves on, or to the standard output if that is 0.
+static void crt32_out(char **to, const char *s, size_t n) {
     DWORD written;
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s, (DWORD)n, &written, 0);
+    if (!*to) {
+        // Text mode, as the CRT's standard output is: a line feed is CR LF.
+        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        for (size_t i = 0; i < n; i++)
+            if (s[i] == '\n') {
+                WriteFile(out, s, (DWORD)i, &written, 0);
+                WriteFile(out, "\r\n", 2, &written, 0);
+                s += i + 1, n -= i + 1, i = (size_t)-1;
+            }
+        if (n)
+            WriteFile(out, s, (DWORD)n, &written, 0);
+        return;
+    }
+    memcpy(*to, s, n);
+    *to += n;
+    **to = 0;
 }
 
-static int crt32_printf(const char *f, ...) {
-    va_list ap;
-    va_start(ap, f);
+static void crt32_format(char *to, const char *f, va_list ap) {
+    if (to)
+        *to = 0;
     for (; *f; f++) {
         if (*f != '%') {
-            crt32_out(f, 1);
+            crt32_out(&to, f, 1);
             continue;
         }
         char pad = ' ', b[24];
@@ -97,12 +118,12 @@ static int crt32_printf(const char *f, ...) {
         switch (*f) {
         case 's': {
             const char *s = va_arg(ap, const char *);
-            crt32_out(s, strlen(s));
+            crt32_out(&to, s, strlen(s));
             continue;
         }
         case 'c':
             b[0] = (char)va_arg(ap, int);
-            crt32_out(b, 1);
+            crt32_out(&to, b, 1);
             continue;
         case 'd':
             v = wide > 1 ? (unsigned long long)va_arg(ap, long long) : (unsigned long long)va_arg(ap, int);
@@ -125,10 +146,24 @@ static int crt32_printf(const char *f, ...) {
             b[--at] = '-';
         while ((int)sizeof b - at < width && at > 0)
             b[--at] = pad;
-        crt32_out(b + at, sizeof b - (size_t)at);
+        crt32_out(&to, b + at, sizeof b - (size_t)at);
     }
+}
+
+static int crt32_printf(const char *f, ...) {
+    va_list ap;
+    va_start(ap, f);
+    crt32_format(0, f, ap);
     va_end(ap);
     return 0;
+}
+
+int sprintf(char *to, const char *f, ...) {
+    va_list ap;
+    va_start(ap, f);
+    crt32_format(to, f, ap);
+    va_end(ap);
+    return (int)strlen(to);
 }
 
 #define printf crt32_printf
@@ -139,8 +174,28 @@ static int crt32_printf(const char *f, ...) {
 #define exit ExitProcess
 
 #define main crt32_main
-int crt32_main();
+#pragma clang diagnostic ignored "-Wdeprecated-non-prototype"
+int crt32_main(); // with (int, char **) or without
 
+// The arguments are what the spaces of the command line part: no quotes.
 void entry(void) {
-    ExitProcess((UINT)crt32_main());
+    static char *argv[8];
+    int argc = 0;
+    char *p = GetCommandLineA();
+    if (*p == '"') {
+        argv[argc++] = ++p;
+        while (*p && *p != '"')
+            p++;
+        if (*p)
+            *p++ = 0;
+    }
+    while (*p && argc < 7) {
+        while (*p == ' ')
+            *p++ = 0;
+        if (*p)
+            argv[argc++] = p;
+        while (*p && *p != ' ')
+            p++;
+    }
+    ExitProcess((UINT)((int (*)(int, char **))crt32_main)(argc, argv));
 }

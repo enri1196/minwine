@@ -942,6 +942,8 @@ pod!(
     nt_types::abi::RectF,
     nt_types::abi::RtlActivationContextStackFrame,
     nt_types::abi::RtlBitmap,
+    nt_types::abi::RtlHeapWalkEntry,
+    nt_types::abi::ProcessHeapEntry,
     nt_types::abi::RtlUserProcessParameters,
     nt_types::abi::SecurityAttributes,
     nt_types::abi::SecurityDescriptor,

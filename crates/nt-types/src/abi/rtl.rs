@@ -290,7 +290,7 @@ impl InvertedFunctionTable {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x1C, no_padding, plain)]
     /// `RTL_HEAP_WALK_ENTRY` (phnt `ntrtl.h`), what `RtlWalkHeap` fills in:
     /// the `Segment` arm of its union, whose fields an entry with
     /// `RTL_HEAP_SEGMENT` has (zero in the others here). The layout and the
@@ -301,23 +301,23 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RtlHeapWalkEntry {
         /// `PVOID DataAddress`.
-        pub data_address: u64 = 0,
+        pub data_address: crate::Ptr = 0 | 0,
         /// `SIZE_T DataSize`.
-        pub data_size: u64 = 8,
-        pub overhead_bytes: u8 = 16,
-        pub segment_index: u8 = 17,
+        pub data_size: crate::Ptr = 8 | 4,
+        pub overhead_bytes: u8 = 16 | 8,
+        pub segment_index: u8 = 17 | 9,
         /// The constants below; 0 is a free block.
-        pub flags: u16 = 18,
-        /// The hole before the union; zero.
-        pub _pad0: u32 = 20,
+        pub flags: u16 = 18 | 0xA,
+        /// The hole before the union; zero. x86 has none.
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0xC,
         /// `Segment.CommittedSize`.
-        pub committed_size: u32 = 24,
+        pub committed_size: u32 = 24 | 0xC,
         /// `Segment.UnCommittedSize`.
-        pub uncommitted_size: u32 = 28,
+        pub uncommitted_size: u32 = 28 | 0x10,
         /// `Segment.FirstEntry`.
-        pub first_entry: u64 = 32,
+        pub first_entry: crate::Ptr = 32 | 0x14,
         /// `Segment.LastEntry`.
-        pub last_entry: u64 = 40,
+        pub last_entry: crate::Ptr = 40 | 0x18,
     }
 }
 

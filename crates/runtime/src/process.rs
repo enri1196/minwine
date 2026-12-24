@@ -261,7 +261,7 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     };
     debug_assert!(valid_client_id(spec.process_id) && valid_client_id(spec.thread_id));
     let env_block = match &spec.environment_block {
-        Some(b) => b.clone(),
+        Some(b) => lp::x86::environment64(b.clone()),
         None => lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?,
     };
     let stack_size = stack_reserve(exe.stack_reserve)?;

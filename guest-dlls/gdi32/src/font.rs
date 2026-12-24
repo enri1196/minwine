@@ -166,7 +166,15 @@ pub extern "system" fn GetGlyphOutlineW(
 /// (inferred: Learn says only that the A form takes a character of the code
 /// page; a UTF-8 lead byte is U+FFFD).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetGlyphOutlineA(hdc: u64, ch: u32, format: u32, gm: u64, size: u32, buf: u64, mat: u64) -> u32 {
+pub extern "system" fn GetGlyphOutlineA(
+    hdc: SPtr,
+    ch: u32,
+    format: u32,
+    gm: Ptr,
+    size: u32,
+    buf: Ptr,
+    mat: Ptr,
+) -> u32 {
     const GGO_GLYPH_INDEX: u32 = 0x80;
     let mut unit = ch;
     if format & GGO_GLYPH_INDEX == 0 {

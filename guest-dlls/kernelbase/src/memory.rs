@@ -416,7 +416,9 @@ pub extern "system" fn HeapUnlock(h: SPtr) -> u32 {
 /// has no entry at `ERROR_INVALID_PARAMETER`: Windows reads through either and
 /// raises an access violation.
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
+pub extern "system" fn HeapWalk(h: SPtr, entry: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let entry = nt_types::wide(entry);
     let entry = GuestPtr::<ProcessHeapEntry>::new(entry);
     let from = entry.read();
     let mut e = RtlHeapWalkEntry { data_address: from.data, ..Default::default() };
@@ -431,16 +433,16 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
     let locked = imports::RtlLockHeap(h) != 0;
     if e.flags == 0
         && h == base::process_heap()
-        && let Some(Local::Moveable(block)) = classify(from.data)
+        && let Some(Local::Moveable(block)) = classify(nt_types::wide(from.data))
     {
-        e.data_address = block;
+        e.data_address = nt_types::narrow(block);
     }
     let s = imports::RtlWalkHeap(h, addr_of(&mut e));
     let moveable = s == 0
         && h == base::process_heap()
         && e.flags == RtlHeapWalkEntry::BUSY
-        && e.data_size >= PREFIX
-        && field!(prefix(e.data_address), MoveablePrefix.magic).read() == MOVEABLE_MAGIC;
+        && nt_types::wide(e.data_size) >= PREFIX
+        && field!(prefix(nt_types::wide(e.data_address)), MoveablePrefix.magic).read() == MOVEABLE_MAGIC;
     if locked {
         imports::RtlUnlockHeap(h);
     }
@@ -455,9 +457,13 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
         _ => 0,
     };
     let extra = if moveable { PREFIX } else { 0 };
-    let size = if flags == ProcessHeapEntry::REGION { e.first_entry - e.data_address } else { e.data_size - extra };
+    let size = if flags == ProcessHeapEntry::REGION {
+        nt_types::wide(e.first_entry - e.data_address)
+    } else {
+        nt_types::wide(e.data_size) - extra
+    };
     let of_blocks = flags & (ProcessHeapEntry::REGION | ProcessHeapEntry::UNCOMMITTED_RANGE) == 0;
-    field!(entry, ProcessHeapEntry.data).write(e.data_address + extra);
+    field!(entry, ProcessHeapEntry.data).write(nt_types::narrow(nt_types::wide(e.data_address) + extra));
     // A DWORD: a larger block or range is 0xFFFFFFFF (inferred).
     field!(entry, ProcessHeapEntry.cb_data).write(u32::try_from(size).unwrap_or(u32::MAX));
     field!(entry, ProcessHeapEntry.cb_overhead).write(e.overhead_bytes.saturating_add(extra as u8));
@@ -469,9 +475,11 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
         field!(entry, ProcessHeapEntry.first_block).write(e.first_entry);
         field!(entry, ProcessHeapEntry.last_block).write(e.last_entry);
     } else if flags == ProcessHeapEntry::BUSY {
-        // Block.dwReserved, three DWORDs.
-        field!(entry, ProcessHeapEntry.first_block).write(0);
-        GuestPtr::<u32>::new(field!(entry, ProcessHeapEntry.last_block).addr()).write(0);
+        // Block.dwReserved, the three DWORDs after hMem's pointer.
+        let reserved = field!(entry, ProcessHeapEntry.committed_size).addr() + size_of::<Ptr>() as u64;
+        for i in 0..3 {
+            GuestPtr::<u32>::new(reserved + 4 * i).write(0);
+        }
     }
     TRUE
 }

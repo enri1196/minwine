@@ -7101,7 +7101,7 @@ ntdll under a registration at `fs:[0]` (D1125).
 | `TebBlock.wow64_host_fs` | TEB64 `+0x1928` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
 | thunk area | TEB64 `+0x4000`, `0x4_0000` bytes, in the same allocation (`TEB_BLOCK_SIZE`) | written only by the host's call thunks (D1114) |
 | static TLS | TEB32 `ThreadLocalStoragePointer` (`+0x2C`) | the same per-thread array as the TEB64's, 4-byte elements (D1114) |
-| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110) |
+| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110), and `GALLIUM_DRIVER=llvmpipe` for `zink`; a 64-bit child gets the 64-bit values back (D1131) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
 **DLLs.** The 32-bit set (D1116, D1118, D1119, D1126, D1128,
@@ -7115,7 +7115,9 @@ mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Under
-`--system32 DIR`, a `syswow64` beside `DIR` overlays that folder instead (D1122). A path under `System32` names `SysWOW64`'s file, for the loader
+`--system32 DIR`, a `syswow64` beside `DIR` overlays that folder instead (D1122).
+`cargo xtask mesa-stage` adds the pinned Mesa's x86 `opengl32.dll` and
+`libgallium_wgl.dll` (D1131). A path under `System32` names `SysWOW64`'s file, for the loader
 as for file calls (D1118), and for the program `CreateProcess` starts, where
 System32's stands in for one SysWOW64 lacks (D1121). `exports32.def` in a DLL's crate lists the names
 only its 32-bit build exports: kernel32's Interlocked functions. The DLLs'

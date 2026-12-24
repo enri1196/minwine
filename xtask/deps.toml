@@ -164,6 +164,12 @@ dlls = [
     { name = "opengl32.dll", sha256 = "3dee2306041540295002b30bb483ef6f48e34560426ce4d0eb56775e7c81fb87" },
     { name = "libgallium_wgl.dll", sha256 = "147042aa7180b59697a026632c6e69f0a041a74d041a68332d281f787435f4cf" },
 ]
+# The 32-bit ones, for SysWOW64 (D1131).
+dll32_dir = "x86"
+dlls32 = [
+    { name = "opengl32.dll", sha256 = "3718ed9b74718a5ef3f991293bbf715b8aa987ec0a66761d260e4be921796845" },
+    { name = "libgallium_wgl.dll", sha256 = "6ad09a13ef02ec8c2f491fc9709ea5acb204bc17babeec8788e468959968a7df" },
+]
 licenses = [
     { name = "license.rst", sha256 = "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615" },
     { name = "Mesa-MIT.txt", sha256 = "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f" },
