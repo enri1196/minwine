@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1192, D1194
+- **Amended by:** D1192, D1194, D1218, D1219
 - **Superseded by:** —
 
 `NtGetContextThread`, `NtSetContextThread`, `GetThreadContext` and
@@ -22,13 +22,17 @@ EBP, EAX..., and the FXSAVE area holds the x87 and the SSE state. The parts are
 the x86 ones, which are not the x64 ones: EBP belongs to `CONTEXT_CONTROL`,
 the x87 state is `CONTEXT_FLOATING_POINT`, and MXCSR and the XMM registers are
 `CONTEXT_EXTENDED_REGISTERS`. The mark is put on and taken off where the two
-forms are converted, so no program sees it, and an x86 flags word a 64-bit
-program passes by mistake still selects nothing. Only `Context::copy_parts` knows this, so the NT
+forms are converted, so no program sees it. It counts only without
+`CONTEXT_AMD64`, which the conversion takes off: a 64-bit program that passes
+every bit still selects the x64 parts, and an x86 flags word it passes by
+mistake still selects nothing. Only `Context::copy_parts` knows this, so the NT
 layer and the parking code have one path for both. The 32-bit `CONTEXT` (0x2CC
 bytes, 4-byte alignment) is read and written at the edge, in
 `nt-abi/src/wow64/context.rs`, and the conversions are in
 `nt-types/src/abi/context32.rs`.
 
+- The caller's structure may be at any alignment (inferred, probe
+  `m11_wow64_context_probe`).
 - A get writes the parts asked for and nothing else. The caller's
   `ExtendedRegisters` need to be there only when they are asked for.
 - With `CONTEXT_FLOATING_POINT` and `CONTEXT_EXTENDED_REGISTERS` both set, the
@@ -89,9 +93,11 @@ leaves. That is D1106's order, unchanged: a call's results are never lost.
   the new address with the count still up, and no later suspension of it
   would ever hold.
 - **A change of EIP or ESP that leaves a call sets `no_stop` and `no_kill` to
-  0.** `no_kill` counts an entry of ntdll's wait table during an address
-  wait. The code that would take it back never runs, and `TerminateThread`
-  would wait for it for good.
+  0.** `no_kill` marks a thread in an address wait, which hands an unused
+  wake-up on before it ends. Nothing says that the thread ever comes back to
+  the code that takes the mark off, and `TerminateThread` would wait for that.
+  It may come back, though, as when the new code ends in a jump to the old
+  address: D1218 has what keeps that right.
 
 ### What differs from the 64-bit path
 
@@ -104,7 +110,9 @@ leaves. That is D1106's order, unchanged: a call's results are never lost.
   instruction (D982), through a twin of the gate that puts TF back on its way
   out. A trap in the 64-bit half never reaches the program.
 - EFLAGS and the selectors a program sets are cut to what 32-bit code may
-  have: status flags, TF, DF, AC, ID; CS 0x23; SS, DS and ES 0x2B.
+  have: status flags, TF, DF, AC, ID; CS 0x23; SS, DS, ES and GS 0x2B; FS
+  0x53. They are cut as they are set, so a get before the thread runs shows
+  them so.
 
 ## x87 state
 

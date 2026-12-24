@@ -11,14 +11,16 @@ const FXSAVE_SIZE: usize = 512;
 
 impl Context {
     /// minwine's own mark of a flags word that selects x86 parts
-    /// ([`Context32::CONTROL`] and the others). It is no Windows flag, so
-    /// what a 64-bit program passes means what it did, and it never reaches
-    /// a program: [`Context32::from_wide`] drops it.
+    /// ([`Context32::CONTROL`] and the others). It is no Windows flag, but a
+    /// 64-bit program may pass it all the same, with every other bit: the
+    /// mark counts only without `CONTEXT_AMD64`, which such a program needs
+    /// to select anything ([`Context::is_x86`]). It never reaches a program:
+    /// [`Context32::from_wide`] drops it.
     pub const X86: u32 = 0x0080_0000 | Context32::I386;
 
     /// Do `flags` select x86 parts?
     pub const fn is_x86(flags: u32) -> bool {
-        flags & Self::X86 == Self::X86
+        flags & (Self::X86 | Self::AMD64) == Self::X86
     }
 
     /// [`Context::copy_parts`] of a 32-bit thread's registers.
@@ -276,6 +278,17 @@ mod tests {
 
     const ONE: u128 = 0x3FFF_8000_0000_0000_0000;
     const INFINITY: u128 = 0x7FFF_8000_0000_0000_0000;
+
+    #[test]
+    fn a_64_bit_callers_flags_select_x64_parts_whatever_else_they_have() {
+        let src = Context { rip: 0x1_4000_1000, rsp: 0x2_0000_0008, r9: 9, ..Context::default() };
+        for flags in [u32::MAX, Context::ALL | Context::X86] {
+            let mut c = Context::default();
+            c.copy_parts(&src, flags);
+            assert_eq!([c.rip, c.rsp, c.r9], [src.rip, src.rsp, 9]);
+        }
+        assert!(Context::is_x86(Context32 { context_flags: u32::MAX, ..Context32::default() }.to_wide().context_flags));
+    }
 
     /// Two registers pushed (0, then 1.0): TOP is 6, ST(0) is register 6.
     fn two_pushed() -> XmmSaveArea32 {

@@ -804,4 +804,6 @@ fn a_set_context_has_both_floating_point_forms() {
     let w = m.read_pod(GuestPtr::<Context>::new(t.call.args[1])).unwrap();
     assert_eq!((w.rip, w.mx_csr, w.flt_save.control_word), (0x40_1000, 0x1F80, 0x37F), "x87 from FloatSave");
     assert_eq!(w.eflags, 0x0024_0FD7, "the flags 32-bit code may set");
+    let selectors = [w.seg_cs, w.seg_ss, w.seg_ds, w.seg_es, w.seg_fs, w.seg_gs];
+    assert_eq!(selectors, [0x23, 0x2B, 0x2B, 0x2B, 0x53, 0x2B], "whatever the caller's are");
 }
