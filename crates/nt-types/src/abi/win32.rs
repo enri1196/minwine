@@ -206,7 +206,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 8, no_padding, plain)]
     /// `EXCEPTION_POINTERS` (`winnt.h`). Checked against ucrtbase
     /// `primitive_exports.rs` `_fpieee_flt`'s former `info + 8`
     /// (`ContextRecord`), which reads it through this struct now (step 7
@@ -214,8 +214,8 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExceptionPointers {
-        pub exception_record: u64 = 0,
-        pub context_record: u64 = 8,
+        pub exception_record: crate::Ptr = 0 | 0,
+        pub context_record: crate::Ptr = 8 | 4,
     }
 }
 

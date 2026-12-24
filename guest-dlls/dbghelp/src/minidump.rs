@@ -1,11 +1,13 @@
 //! `MiniDumpWriteDump` (M10, D782): the minidump The target program's crash
-//! handler writes, for the calling process.
+//! handler writes, for the calling process. The 32-bit DLL writes the x86
+//! form (D1193): what differs is in [`machine`].
 //!
 //! The file follows Learn's `minidumpapiset.h` layout: a
 //! `MINIDUMP_HEADER` ("MDMP", `MINIDUMP_VERSION`), its stream directory,
 //! and six streams:
 //! - `SystemInfoStream`: AMD64, the processor count and the Windows version
-//!   the PEB carries; no CPU vendor data (zero, inferred);
+//!   the PEB carries; no CPU vendor data (zero, inferred), but in the x86
+//!   form, where the SDK header says what CPUID gives;
 //! - `ExceptionStream`, when `ExceptionParam` is given: the thread id, the
 //!   exception record and the thread's context;
 //! - `ThreadListStream`: one thread, the excepting one (or the caller, its
@@ -30,11 +32,11 @@ use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
 use nt_types::Ptr;
 use nt_types::SPtr;
 use nt_types::abi::{
-    Context, ExceptionPointers, ExceptionRecord, IoStatusBlock, KernelUserTimes, LdrDataTableEntry,
-    MemoryBasicInformation, Peb, PebLdrData, Teb,
+    ExceptionPointers, ExceptionRecord, IoStatusBlock, KernelUserTimes, LdrDataTableEntry, MemoryBasicInformation, Peb,
+    PebLdrData, Teb,
 };
 use nt_types::memory::PROCESS_TIMES;
-use pe_core::image::{ImageDosHeader, ImageNtHeaders64};
+use pe_core::image::ImageDosHeader;
 
 use crate::imports;
 
@@ -60,16 +62,83 @@ const MISC1_PROCESS_TIMES: u32 = 2;
 /// FILETIME's 100 ns ticks in a second, and from 1601 to 1970 in seconds.
 const TICKS: u64 = 10_000_000;
 const EPOCH_1970: u64 = 11_644_473_600;
-/// `PROCESSOR_ARCHITECTURE_AMD64`.
-const AMD64: u16 = 9;
 /// The most stack written.
 const STACK_MAX: u64 = 256 << 10;
 /// The most modules listed.
 const MAX_MODULES: usize = 512;
 /// `sizeof(CONTEXT)`, `MINIDUMP_MODULE`, `MINIDUMP_THREAD`.
-const CONTEXT_SIZE: u32 = 0x4D0;
+const CONTEXT_SIZE: u32 = size_of::<Context>() as u32;
 const MODULE_SIZE: u32 = 108;
 const THREAD_SIZE: u32 = 48;
+
+/// What an x64 process's dump has.
+#[cfg(not(target_arch = "x86"))]
+mod machine {
+    use guest_common::field;
+    use guest_common::ptr::GuestPtr;
+    pub use nt_types::abi::Context;
+    pub use pe_core::image::ImageNtHeaders64 as ImageNtHeaders;
+
+    /// `PROCESSOR_ARCHITECTURE_AMD64`.
+    pub const ARCHITECTURE: u16 = 9;
+
+    /// `MINIDUMP_EXCEPTION_INFORMATION` at `at`, packed at 4: `ThreadId` and
+    /// `ExceptionPointers` (`ClientPointers` is not used).
+    pub fn exception(at: u64) -> (u32, u64) {
+        let words = GuestPtr::<[u32; 4]>::new(at).read();
+        (words[0], u64::from(words[1]) | u64::from(words[2]) << 32)
+    }
+
+    pub fn stack_pointer(context: u64) -> u64 {
+        field!(GuestPtr::<Context>::new(context), Context.rsp).read()
+    }
+
+    /// `ProcessorLevel` and `ProcessorRevision`, then the `CPU_INFORMATION`.
+    pub fn cpu() -> ([u16; 2], [u32; 6]) {
+        ([0; 2], [0; 6])
+    }
+}
+
+/// What a 32-bit process's dump has (D1193).
+#[cfg(target_arch = "x86")]
+mod machine {
+    use core::arch::x86::__cpuid;
+    use guest_common::field;
+    use guest_common::ptr::GuestPtr;
+    pub use nt_types::abi::Context32 as Context;
+    pub use pe_core::image::ImageNtHeaders32 as ImageNtHeaders;
+
+    /// `PROCESSOR_ARCHITECTURE_INTEL`.
+    pub const ARCHITECTURE: u16 = 0;
+
+    /// As the x64 one, with a 4-byte pointer.
+    pub fn exception(at: u64) -> (u32, u64) {
+        let words = GuestPtr::<[u32; 2]>::new(at).read();
+        (words[0], u64::from(words[1]))
+    }
+
+    pub fn stack_pointer(context: u64) -> u64 {
+        u64::from(field!(GuestPtr::<Context>::new(context), Context.esp).read())
+    }
+
+    /// "Auth", the first word of "AuthenticAMD".
+    const AMD: u32 = u32::from_le_bytes(*b"Auth");
+
+    /// The processor's family, its model and stepping, then what the SDK's
+    /// `minidumpapiset.h` says of the x86 `CPU_INFORMATION`: the vendor,
+    /// CPUID 1's version and features, and an AMD processor's extended ones.
+    pub fn cpu() -> ([u16; 2], [u32; 6]) {
+        let (id, one) = (__cpuid(0), __cpuid(1));
+        let extended = if id.ebx == AMD { __cpuid(0x8000_0001).ebx } else { 0 };
+        let part = |shift: u32, mask: u32| (one.eax >> shift & mask) as u16;
+        let base = part(8, 0xF);
+        let family = if base == 0xF { base + part(20, 0xFF) } else { base };
+        let model = part(4, 0xF) | if base == 6 || base == 0xF { part(16, 0xF) << 4 } else { 0 };
+        ([family, model << 8 | part(0, 0xF)], [id.ebx, id.edx, id.ecx, one.eax, one.edx, extended])
+    }
+}
+
+use machine::{Context, ImageNtHeaders};
 
 /// Little-endian bytes built in a fixed buffer.
 struct Bytes<const N: usize> {
@@ -137,7 +206,7 @@ fn modules(out: &mut [(u64, u32, u64); MAX_MODULES]) -> usize {
     let locked = imports::LdrLockLoaderLock(0, 0, addr_of(&mut cookie)) == 0;
     let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
-    let mut link = ptr::read_u64(head);
+    let mut link = ptr::read_ptr(head);
     while link != head && link != 0 && n < MAX_MODULES {
         let e = GuestPtr::<LdrDataTableEntry>::new(link);
         out[n] = (
@@ -146,7 +215,7 @@ fn modules(out: &mut [(u64, u32, u64); MAX_MODULES]) -> usize {
             link,
         );
         n += 1;
-        link = ptr::read_u64(link);
+        link = ptr::read_ptr(link);
     }
     if locked {
         imports::LdrUnlockLoaderLock(0, cookie);
@@ -160,7 +229,7 @@ fn stamps(base: u64) -> (u32, u32) {
     if dos.e_magic != 0x5A4D {
         return (0, 0);
     }
-    let nt = GuestPtr::<ImageNtHeaders64>::new(base + u64::from(dos.e_lfanew)).read();
+    let nt = GuestPtr::<ImageNtHeaders>::new(base + u64::from(dos.e_lfanew)).read();
     (nt.optional_header.check_sum, nt.file_header.time_date_stamp)
 }
 
@@ -194,17 +263,14 @@ pub extern "system" fn MiniDumpWriteDump(
     // The excepting thread and its context, or this thread's own.
     let mut captured = Context::default();
     let (thread_id, record, context) = if exception != 0 {
-        // MINIDUMP_EXCEPTION_INFORMATION: ThreadId, ExceptionPointers
-        // (packed at 4), ClientPointers.
-        let words = GuestPtr::<[u32; 4]>::new(exception).read();
-        let pointers = u64::from(words[1]) | u64::from(words[2]) << 32;
+        let (thread, pointers) = machine::exception(exception);
         let p = GuestPtr::<ExceptionPointers>::new(pointers).read();
-        (words[0], p.exception_record, p.context_record)
+        (thread, nt_types::wide(p.exception_record), nt_types::wide(p.context_record))
     } else {
         imports::RtlCaptureContext(addr_of(&mut captured));
         (me.unique_thread as u32, 0, addr_of(&mut captured))
     };
-    let rsp = field!(GuestPtr::<Context>::new(context), Context.rsp).read();
+    let rsp = machine::stack_pointer(context);
     let mut mbi = MemoryBasicInformation::default();
     let stack_len = if imports::NtQueryVirtualMemory(
         u64::MAX,
@@ -215,7 +281,8 @@ pub extern "system" fn MiniDumpWriteDump(
         0,
     ) == 0
     {
-        (mbi.base_address + mbi.region_size).saturating_sub(rsp).min(nt_types::narrow(STACK_MAX))
+        let end = nt_types::wide(mbi.base_address) + nt_types::wide(mbi.region_size);
+        end.saturating_sub(rsp).min(STACK_MAX)
     } else {
         0
     };
@@ -278,7 +345,8 @@ pub extern "system" fn MiniDumpWriteDump(
 
     // MINIDUMP_SYSTEM_INFO and its empty CSD string.
     let mut s = Bytes::<64>::new();
-    s.u16(AMD64).u16(0).u16(0);
+    let (part, cpu) = machine::cpu();
+    s.u16(machine::ARCHITECTURE).u16(part[0]).u16(part[1]);
     s.put(&[field!(peb, Peb.number_of_processors).read().min(255) as u8, 1]);
     s.u32(field!(peb, Peb.os_major_version).read())
         .u32(field!(peb, Peb.os_minor_version).read())
@@ -286,8 +354,10 @@ pub extern "system" fn MiniDumpWriteDump(
         .u32(field!(peb, Peb.os_platform_id).read())
         .u32(csd)
         .u16(0)
-        .u16(0)
-        .zeros(24);
+        .u16(0);
+    for v in cpu {
+        s.u32(v);
+    }
     f.write_at(u64::from(sysinfo), s.bytes());
     f.write_at(u64::from(csd), &[0; 6]);
 

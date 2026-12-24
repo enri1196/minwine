@@ -10,6 +10,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlImageDirectoryEntryToData(base: Ptr, mapped: u8, entry: u16, size: Ptr) -> u64;
     fn LdrLockLoaderLock(flags: u32, state: Ptr, cookie: Ptr) -> u32;
     fn LdrUnlockLoaderLock(flags: u32, cookie: Ptr) -> u32;
+    fn RtlCaptureContext(context: Ptr) -> ();
     fn RtlUnicodeToMultiByteN(out: Ptr, out_len: u32, written: Ptr, input: Ptr, in_len: u32) -> u32;
     fn NtWriteFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtQueryVirtualMemory(process: SPtr, address: Ptr, class: u32, info: Ptr, length: Ptr, ret: Ptr) -> u32;
@@ -22,7 +23,6 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 guest_common::imports! { "minwine_ntdll", raw_ntdll64;
     fn RtlLookupFunctionEntry(pc: Ptr, base: Ptr, history: Ptr) -> u64;
     fn RtlVirtualUnwind(kind: u32, base: Ptr, pc: Ptr, function: Ptr, context: Ptr, handler_data: Ptr, establisher: Ptr, pointers: Ptr) -> u64;
-    fn RtlCaptureContext(context: Ptr) -> ();
 }
 
 // The x86 frame walk reads a chain that ends in anything (D1137).

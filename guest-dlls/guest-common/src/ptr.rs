@@ -1208,6 +1208,9 @@ pod!(
     nt_types::abi::VoiceSends,
     nt_types::abi::X3dAudioHandle,
 );
+// dbghelp's x86 minidump (D1193).
+#[cfg(target_arch = "x86")]
+pod!(nt_types::abi::ExceptionPointers);
 
 // The multimedia file, chunk, ACM and MCI blocks, packed on both
 // architectures (D1189).

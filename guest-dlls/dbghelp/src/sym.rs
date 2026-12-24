@@ -171,8 +171,10 @@ pub extern "system" fn SymFunctionTableAccess64(_h: SPtr, addr: u64) -> u64 {
 }
 
 /// `StackFrame64.reserved[0]` once a walk has started: the first call
-/// reports the context's own frame, each later one unwinds a frame.
+/// reports the context's own frame, each later one unwinds a frame, from the
+/// second on one that made a call.
 const STARTED: u64 = 0x6D77_7374_6B77_6C6B;
+const UNWOUND: u64 = STARTED + 1;
 
 /// `BOOL StackWalk64(DWORD MachineType, HANDLE hProcess, HANDLE hThread,
 /// LPSTACKFRAME64 StackFrame, PVOID ContextRecord, ...)`: the DLL's own
@@ -181,7 +183,9 @@ const STARTED: u64 = 0x6D77_7374_6B77_6C6B;
 /// address, stack pointer (`AddrStack`), RBP or EBP (`AddrFrame`) and function
 /// table entry are filled. The walk ends (FALSE) when the next PC is 0.
 /// The read, table and module-base routines are not called: the calling
-/// process's memory and unwind data are used directly.
+/// process's memory and unwind data are used directly. In the 32-bit DLL
+/// `ContextRecord` may be NULL (Learn): the frame's PC, `AddrFrame` and
+/// `AddrStack` say where the walk is (D1193).
 #[unsafe(no_mangle)]
 pub extern "system" fn StackWalk64(
     machine: u32,
@@ -196,16 +200,29 @@ pub extern "system" fn StackWalk64(
 ) -> u32 {
     let frame = nt_types::wide(frame);
     let ctx = nt_types::wide(ctx);
-    if machine != walk::MACHINE || frame == 0 || ctx == 0 {
+    if machine != walk::MACHINE || frame == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     let f = GuestPtr::<StackFrame64>::new(frame);
-    let started = field!(f, StackFrame64.reserved).cast::<u64>();
-    if started.read() == STARTED {
-        walk::unwind(ctx);
+    let mut own = walk::Context::default();
+    let ctx = if ctx != 0 {
+        ctx
     } else {
-        started.write(STARTED);
+        let at = |a: GuestPtr<nt_types::abi::Address64>| a.read().offset;
+        let pc = at(field!(f, StackFrame64.addr_pc));
+        let (stack, base) = (at(field!(f, StackFrame64.addr_stack)), at(field!(f, StackFrame64.addr_frame)));
+        if !walk::from_frame(&mut own, pc, stack, base) {
+            return fail(ERROR_INVALID_PARAMETER);
+        }
+        addr_of(&mut own)
+    };
+    let started = field!(f, StackFrame64.reserved).cast::<u64>();
+    let was = started.read();
+    let first = was != STARTED && was != UNWOUND;
+    if !first {
+        walk::unwind(ctx, was == STARTED);
     }
+    started.write(if first { STARTED } else { UNWOUND });
     let regs = walk::registers(ctx);
     if regs.pc == 0 {
         return FALSE;
@@ -213,7 +230,7 @@ pub extern "system" fn StackWalk64(
     let put = |a: nt_types::abi::Address64, at: GuestPtr<nt_types::abi::Address64>| at.write(a);
     let flat = |offset| nt_types::abi::Address64 { offset, segment: 0, _pad0: 0, mode: FLAT };
     put(flat(regs.pc), field!(f, StackFrame64.addr_pc));
-    put(flat(walk::return_address(ctx)), field!(f, StackFrame64.addr_return));
+    put(flat(walk::return_address(ctx, first)), field!(f, StackFrame64.addr_return));
     put(flat(regs.frame), field!(f, StackFrame64.addr_frame));
     put(flat(regs.stack), field!(f, StackFrame64.addr_stack));
     field!(f, StackFrame64.func_table_entry).write(nt_types::narrow(walk::function_entry(regs.pc)));
@@ -328,7 +345,7 @@ pub extern "system" fn EnumerateLoadedModules64(_h: SPtr, callback: Ptr, context
         if !module_path(base, &mut name) {
             continue;
         }
-        if ptr::call4(callback, addr_of(&mut name), base, u64::from(size), context) as u32 == 0 {
+        if call_module_callback(callback, addr_of(&mut name), base, size, context) == 0 {
             break;
         }
     }
@@ -360,6 +377,18 @@ fn modules(list: &mut [(u64, u32); MAX_MODULES]) -> usize {
         imports::LdrUnlockLoaderLock(0, cookie);
     }
     n
+}
+
+/// `BOOL (CALLBACK *)(PCSTR ModuleName, DWORD64 ModuleBase, ULONG ModuleSize,
+/// PVOID UserContext)`: in 32-bit code the base takes two stack slots, which
+/// the callback pops (D1193).
+fn call_module_callback(f: u64, name: u64, base: u64, size: u32, context: u64) -> u32 {
+    let size = u64::from(size);
+    if cfg!(target_arch = "x86") {
+        ptr::call5(f, name, base, 0, size, context) as u32
+    } else {
+        ptr::call4(f, name, base, size, context) as u32
+    }
 }
 
 /// The full path of the module at `base`, in ANSI, NUL-terminated.

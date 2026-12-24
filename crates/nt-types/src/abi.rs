@@ -441,9 +441,10 @@ pub use win32::{
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 #[allow(unused_imports)]
-pub(crate) use win32::{
-    ExceptionPointers, GroupRelationship, MemAddressRequirements, MemExtendedParameter, ProcessorPowerInformation,
-};
+pub(crate) use win32::{GroupRelationship, MemAddressRequirements, MemExtendedParameter, ProcessorPowerInformation};
+// Ported to i686 (D1193).
+#[cfg(target_pointer_width = "32")]
+pub use win32::ExceptionPointers;
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use win32::{
