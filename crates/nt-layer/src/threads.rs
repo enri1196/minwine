@@ -168,7 +168,7 @@ impl ThreadObject {
         self.state().exit_code
     }
 
-    /// The TEB its typed host startup reported (0 before).
+    /// Its TEB, once the runtime or its typed host startup gave it (0 before).
     pub fn teb(&self) -> u64 {
         self.state().teb
     }
@@ -688,10 +688,12 @@ pub(crate) fn take_start_context(b: &NtLayer, tid: u32) -> Option<nt_types::abi:
     st.start_context.take().map(|c| *c)
 }
 
-/// The park state of thread `tid` (D1106), before it starts.
-pub(crate) fn set_park(b: &NtLayer, tid: u32, park: Arc<sys::park::ParkState>) {
+/// The park state (D1106) and the TEB of thread `tid`, before it starts.
+pub(crate) fn set_park(b: &NtLayer, tid: u32, teb: u64, park: Arc<sys::park::ParkState>) {
     if let Some(t) = b.threads.all.get(&tid).and_then(Weak::upgrade) {
-        t.state().park = Some(park);
+        let mut st = t.state();
+        st.park = Some(park);
+        st.teb = teb;
     }
 }
 

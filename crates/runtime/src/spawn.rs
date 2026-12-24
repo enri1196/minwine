@@ -175,7 +175,7 @@ impl<H: Host> Runtime<H> {
             info.park.set_start(&context);
             g.with_nt_layer(|nt| {
                 nt.set_start_context(tid, &context);
-                nt.set_thread_park(tid, info.park.clone());
+                nt.set_thread_park(tid, mem.teb, info.park.clone());
             });
         }
         if publish {

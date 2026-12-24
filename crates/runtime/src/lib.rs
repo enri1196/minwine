@@ -959,7 +959,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         info.park.set_start(c);
     }
     if let Some(g) = &rt.in_process {
-        g.with_nt_layer(|nt| nt.set_thread_park(info.tid, info.park.clone()));
+        g.with_nt_layer(|nt| nt.set_thread_park(info.tid, info.teb, info.park.clone()));
     }
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());

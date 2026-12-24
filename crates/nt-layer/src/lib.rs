@@ -925,9 +925,10 @@ impl NtLayer {
     }
 
     /// How other threads stop thread `tid` (D1106): its park state, with its
-    /// start registers, before it starts.
-    pub fn set_thread_park(&mut self, tid: u32, park: Arc<sys::park::ParkState>) {
-        threads::set_park(self, tid, park);
+    /// start registers, before it starts; and its TEB, which its creator may
+    /// ask for as soon as it has the handle.
+    pub fn set_thread_park(&mut self, tid: u32, teb: u64, park: Arc<sys::park::ParkState>) {
+        threads::set_park(self, tid, teb, park);
     }
 
     /// Thread `tid`, which another thread ended (D1106), has left guest code

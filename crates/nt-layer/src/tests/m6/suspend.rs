@@ -28,7 +28,10 @@ impl Running {
         let park = Arc::new(ParkState::default());
         let start = Context { context_flags: Context::FULL, rip: 0x1000_0000, rcx: 7, ..Context::default() };
         park.set_start(&start);
-        t.b.set_thread_park(tid, park.clone());
+        t.b.set_thread_park(tid, 0x7000, park.clone());
+        // Whoever created it finds its TEB at once.
+        assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), OK);
+        assert_eq!(t.tbi().teb_base_address, 0x7000);
         let started = t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 });
         assert_eq!(started, NtReply::Status(NtStatus::SUCCESS));
         let end = Arc::new(AtomicBool::new(false));
