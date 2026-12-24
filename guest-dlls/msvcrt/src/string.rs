@@ -485,7 +485,7 @@ pub extern "C" fn wcstombs(dst: Ptr, src: Ptr, n: Ptr) -> u64 {
         let (c, units) = char_at(src, i);
         if c == 0 {
             if dst != 0 && out < n {
-                ptr::write_u8(dst + out, 0);
+                ptr::copy(dst + out, [0u8].as_ptr() as u64, 1);
             }
             return out;
         }

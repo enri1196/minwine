@@ -2,6 +2,8 @@
 //! which is one silent video stream of 8-bit frames, uncompressed or RLE8
 //! ("Animation Control", Microsoft Learn).
 
+use nt_types::abi::{BitmapInfoHeader, Plain};
+
 /// `ACS_*`.
 pub const ACS_CENTER: u32 = 0x1;
 pub const ACS_TRANSPARENT: u32 = 0x2;
@@ -28,8 +30,36 @@ pub struct Clip {
     movi: (usize, usize),
 }
 
-fn u32_at(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(d.get(at..at.checked_add(4)?)?.try_into().ok()?))
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// A RIFF chunk's header.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct ChunkHeader {
+        name: [u8; 4] = 0,
+        size: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// aviriff.h's `MainAVIHeader` up to `dwStreams`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct AviHeader {
+        micro_sec_per_frame: u32 = 0,
+        max_bytes_per_sec: u32 = 4,
+        padding_granularity: u32 = 8,
+        flags: u32 = 12,
+        total_frames: u32 = 16,
+        initial_frames: u32 = 20,
+        streams: u32 = 24,
+    }
+}
+
+/// The structure at `at` of `d`.
+fn read<T: Plain>(d: &[u8], at: usize) -> Option<T> {
+    T::read_from(d.get(at..)?)
 }
 
 /// The chunks between `at` and `end`: each one's name, data start and end.
@@ -44,13 +74,12 @@ impl Iterator for Chunks<'_> {
     type Item = ([u8; 4], usize, usize);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let name: [u8; 4] = self.d[..self.end].get(self.at..self.at + 4)?.try_into().ok()?;
-        let size = u32_at(&self.d[..self.end], self.at + 4)? as usize;
-        let start = self.at + 8;
-        let end = start.saturating_add(size).min(self.end);
+        let header: ChunkHeader = read(&self.d[..self.end], self.at)?;
+        let start = self.at + ChunkHeader::SIZE;
+        let end = start.saturating_add(header.size as usize).min(self.end);
         // Chunks start on even offsets.
         self.at = end + (end - start) % 2;
-        Some((name, start, end))
+        Some((header.name, start, end))
     }
 }
 
@@ -70,30 +99,32 @@ impl Clip {
     /// The clip in the AVI file `d`; `None` for what the control cannot
     /// show: another file, a second stream (sound), another format.
     pub fn parse(d: &[u8]) -> Option<Clip> {
-        if d.get(..4)? != b"RIFF" || d.get(8..12)? != b"AVI " {
+        let riff: ChunkHeader = read(d, 0)?;
+        if &riff.name != b"RIFF" || d.get(8..12)? != b"AVI " {
             return None;
         }
-        let end = (u32_at(d, 4)? as usize).saturating_add(8).min(d.len());
+        let end = (riff.size as usize).saturating_add(ChunkHeader::SIZE).min(d.len());
         let (_, hdrl, hdrl_end) = lists(d, 12, end).find(|l| &l.0 == b"hdrl")?;
         let (_, movi, movi_end) = lists(d, 12, end).find(|l| &l.0 == b"movi")?;
         let (avih, _) = chunk(d, hdrl, hdrl_end, b"avih")?;
-        // MainAVIHeader: dwMicroSecPerFrame, then dwTotalFrames at 16 and
-        // dwStreams at 24.
-        let (rate, frames, streams) = (u32_at(d, avih)?, u32_at(d, avih + 16)?, u32_at(d, avih + 24)?);
+        let avih: AviHeader = read(d, avih)?;
+        let frames = avih.total_frames;
         let (_, strl, strl_end) = lists(d, hdrl, hdrl_end).find(|l| &l.0 == b"strl")?;
         let (strh, _) = chunk(d, strl, strl_end, b"strh")?;
-        if streams != 1 || frames == 0 || d.get(strh..strh + 4)? != b"vids" {
+        if avih.streams != 1 || frames == 0 || d.get(strh..strh + 4)? != b"vids" {
             return None;
         }
-        // BITMAPINFOHEADER and the palette after it.
+        // The palette comes after the header.
         let (bi, bi_end) = chunk(d, strl, strl_end, b"strf")?;
-        let (size, width, height) = (u32_at(d, bi)? as usize, u32_at(d, bi + 4)?, u32_at(d, bi + 8)?);
-        let (bits, compression, used) = (u32_at(d, bi + 12)? >> 16, u32_at(d, bi + 16)?, u32_at(d, bi + 32)?);
+        let header: BitmapInfoHeader = read(d, bi)?;
+        let (size, used) = (header.size as usize, header.clr_used);
+        let (width, height) = (header.width as u32, header.height as u32);
         let sides = 1..=MAX_SIDE;
-        if size < 40 || !sides.contains(&width) || !sides.contains(&height) || bits != 8 {
+        if size < BitmapInfoHeader::SIZE || !sides.contains(&width) || !sides.contains(&height) || header.bit_count != 8
+        {
             return None;
         }
-        let rle = match compression {
+        let rle = match header.compression {
             BI_RGB => false,
             BI_RLE8 => true,
             _ => return None,
@@ -101,7 +132,7 @@ impl Clip {
         let palette = bi.checked_add(size)?;
         let room = bi_end.saturating_sub(palette) / 4;
         let colours = (if used == 0 { 256 } else { used as usize }).min(256).min(room);
-        let interval = (rate / 1000).max(1);
+        let interval = (avih.micro_sec_per_frame / 1000).max(1);
         Some(Clip { width, height, frames, interval, rle, palette, colours, movi: (movi, movi_end) })
     }
 
@@ -115,7 +146,7 @@ impl Clip {
         if usize::from(i) >= self.colours {
             return 0;
         }
-        u32_at(d, self.palette + 4 * usize::from(i)).unwrap_or(0) & 0xFF_FFFF
+        read::<u32>(d, self.palette + 4 * usize::from(i)).unwrap_or(0) & 0xFF_FFFF
     }
 
     /// Frame `n`'s data. Frames are the `movi` list's chunks of stream 0,
