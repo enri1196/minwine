@@ -645,6 +645,26 @@ fn a_missing_known_dll_is_synthesized_for_static_imports() {
     assert_eq!((s.entry, s.callbacks), (None, None));
 }
 
+/// D1172: a 32-bit process gets a PE32 one, for a static import only: a
+/// program that asks for Direct3D 12 finds none.
+#[test]
+fn a_32_bit_process_synthesizes_a_32_bit_module() {
+    let (mut e, mut m) = (env(), modules());
+    e.vm = Vm::new(MockHost::default(), GUEST_START, 0x7FFF_0000);
+    m.set_wow64();
+    let req = Request::Name("d3d12.dll".into());
+    let mut added = Vec::new();
+    let missing = m.load_dll_inner(&mut e, &req, "", Search::DEFAULT, 0, false, &mut added).unwrap_err();
+    assert_eq!(status_of(&missing), NtStatus::DLL_NOT_FOUND);
+    let base = m.load_dll_inner(&mut e, &req, "nvapi.dll", Search::DEFAULT, 1, true, &mut added).unwrap();
+    assert!(m.get("d3d12.dll").unwrap().synthetic);
+    assert_eq!(e.vm.host().peek(base + 0x44, 2), 0x14Cu16.to_le_bytes(), "i386");
+    assert_eq!(e.u32(base + 0x44 + 20 + 28), base as u32, "ImageBase of a PE32");
+    assert!(e.logs.iter().any(|l| l == "d3d12.dll is not available; its functions fail closed"), "{:?}", e.logs);
+    let create = m.procedure(&mut e, base, &Symbol::Name("D3D12CreateDevice".into())).map(|r| r.0);
+    assert_eq!(create, Err(NtStatus::PROCEDURE_NOT_FOUND));
+}
+
 /// D735: an absent DLL is a file with no exports. A static import of it
 /// binds to named thunks (by name and by ordinal) and the module is an
 /// ordinary one; LoadLibrary of another absent DLL succeeds; a lookup in

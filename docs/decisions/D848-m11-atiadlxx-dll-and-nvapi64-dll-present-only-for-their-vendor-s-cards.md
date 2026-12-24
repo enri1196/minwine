@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** D856, D857, D1062, D1080
+- **Amended by:** D856, D857, D1062, D1080, D1172
 - **Superseded by:** —
 
 minwine ships two new guest DLLs:

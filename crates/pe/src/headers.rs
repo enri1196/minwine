@@ -8,9 +8,10 @@ use core::mem::{offset_of, size_of};
 
 use nt_types::abi::Plain;
 use pe_core::image::{
-    IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
-    IMAGE_NUMBEROF_DIRECTORY_ENTRIES, ImageDataDirectory, ImageDosHeader, ImageFileHeader, ImageHeaders,
-    ImageNtHeaders64, ImageOptionalHeader64, ImageSectionHeader,
+    IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_I386, IMAGE_NT_OPTIONAL_HDR32_MAGIC,
+    IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, IMAGE_NUMBEROF_DIRECTORY_ENTRIES, ImageDataDirectory,
+    ImageDosHeader, ImageFileHeader, ImageHeaders, ImageNtHeaders32, ImageNtHeaders64, ImageOptionalHeader32,
+    ImageOptionalHeader64, ImageSectionHeader,
 };
 
 use crate::PAGE_SIZE;
@@ -64,6 +65,44 @@ pub fn synthetic_header(base: u64, size_of_image: u32) -> Vec<u8> {
     let mut b = vec![0u8; PAGE_SIZE as usize];
     put_dos(&mut b, &dos);
     put_nt64(&mut b[nt_at..], &nt);
+    b
+}
+
+/// [`synthetic_header`] for a 32-bit process (D1172): an i386 COFF header and
+/// a PE32 optional header, as empty.
+pub fn synthetic_header32(base: u32, size_of_image: u32) -> Vec<u8> {
+    let nt_at = size_of::<ImageDosHeader>();
+    let dos = ImageDosHeader { e_magic: IMAGE_DOS_SIGNATURE, e_lfanew: nt_at as u32, ..ImageDosHeader::default() };
+    let nt = ImageNtHeaders32 {
+        signature: IMAGE_NT_SIGNATURE,
+        file_header: ImageFileHeader {
+            machine: IMAGE_FILE_MACHINE_I386,
+            number_of_sections: 0,
+            size_of_optional_header: size_of::<ImageOptionalHeader32>() as u16,
+            // EXECUTABLE_IMAGE | 32BIT_MACHINE | DLL.
+            characteristics: 0x2102,
+            ..ImageFileHeader::default()
+        },
+        optional_header: ImageOptionalHeader32 {
+            magic: IMAGE_NT_OPTIONAL_HDR32_MAGIC,
+            image_base: base,
+            section_alignment: PAGE_SIZE,
+            file_alignment: 0x200,
+            major_operating_system_version: 6,
+            major_subsystem_version: 6,
+            size_of_image,
+            size_of_headers: PAGE_SIZE,
+            // Console.
+            subsystem: 3,
+            // DYNAMIC_BASE | NX_COMPAT.
+            dll_characteristics: 0x0140,
+            number_of_rva_and_sizes: IMAGE_NUMBEROF_DIRECTORY_ENTRIES as u32,
+            ..ImageOptionalHeader32::default()
+        },
+    };
+    let mut b = vec![0u8; PAGE_SIZE as usize];
+    put_dos(&mut b, &dos);
+    put_nt32(&mut b[nt_at..], &nt);
     b
 }
 
@@ -182,6 +221,12 @@ fn put_nt64(out: &mut [u8], h: &ImageNtHeaders64) {
     put_optional64(&mut out[offset_of!(ImageNtHeaders64, optional_header)..], &h.optional_header);
 }
 
+fn put_nt32(out: &mut [u8], h: &ImageNtHeaders32) {
+    put_fields!(out, ImageNtHeaders32, h, signature);
+    put_file(&mut out[offset_of!(ImageNtHeaders32, file_header)..], &h.file_header);
+    put_optional32(&mut out[offset_of!(ImageNtHeaders32, optional_header)..], &h.optional_header);
+}
+
 fn put_file(out: &mut [u8], h: &ImageFileHeader) {
     put_fields!(
         out,
@@ -232,8 +277,50 @@ fn put_optional64(out: &mut [u8], h: &ImageOptionalHeader64) {
         loader_flags,
         number_of_rva_and_sizes,
     );
-    let dirs = &mut out[offset_of!(ImageOptionalHeader64, data_directory)..];
-    for (d, out) in h.data_directory.iter().zip(dirs.chunks_mut(size_of::<ImageDataDirectory>())) {
+    put_directories(&mut out[offset_of!(ImageOptionalHeader64, data_directory)..], &h.data_directory);
+}
+
+fn put_optional32(out: &mut [u8], h: &ImageOptionalHeader32) {
+    put_fields!(
+        &mut *out,
+        ImageOptionalHeader32,
+        h,
+        magic,
+        major_linker_version,
+        minor_linker_version,
+        size_of_code,
+        size_of_initialized_data,
+        size_of_uninitialized_data,
+        address_of_entry_point,
+        base_of_code,
+        base_of_data,
+        image_base,
+        section_alignment,
+        file_alignment,
+        major_operating_system_version,
+        minor_operating_system_version,
+        major_image_version,
+        minor_image_version,
+        major_subsystem_version,
+        minor_subsystem_version,
+        win32_version_value,
+        size_of_image,
+        size_of_headers,
+        check_sum,
+        subsystem,
+        dll_characteristics,
+        size_of_stack_reserve,
+        size_of_stack_commit,
+        size_of_heap_reserve,
+        size_of_heap_commit,
+        loader_flags,
+        number_of_rva_and_sizes,
+    );
+    put_directories(&mut out[offset_of!(ImageOptionalHeader32, data_directory)..], &h.data_directory);
+}
+
+fn put_directories(out: &mut [u8], directories: &[ImageDataDirectory]) {
+    for (d, out) in directories.iter().zip(out.chunks_mut(size_of::<ImageDataDirectory>())) {
         put_fields!(out, ImageDataDirectory, d, virtual_address, size);
     }
 }

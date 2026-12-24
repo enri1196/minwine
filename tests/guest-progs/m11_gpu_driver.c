@@ -27,6 +27,10 @@
 //   amd       m11_gpu_driver_amd's identity (one invented AMD card):
 //             atiadlxx.dll only.
 //
+// A 32-bit build (m11_wow64_gpu_driver.c, D1171, D1172) looks for nvapi.dll,
+// NVAPI's 32-bit name. minwine has no 32-bit ADL (atiadlxy.dll) and no 32-bit
+// Direct3D 12 driver, so neither is there and no UMDRIVERNAME is answered.
+//
 // D856: DXVK_ENABLE_NVAPI is 1 in the environment exactly when nvapi64.dll
 // is in System32 (injected), and absent otherwise (absent, amd).
 //
@@ -38,6 +42,14 @@
 // the failure count. Prints no address or host path.
 
 #include "k32.h"
+
+#ifdef _WIN64
+#define NVAPI_DLL "nvapi64.dll"
+#define HAS_ADL 1
+#else
+#define NVAPI_DLL "nvapi.dll"
+#define HAS_ADL 0
+#endif
 
 static int failures;
 static int checking;
@@ -426,10 +438,10 @@ typedef void *(*QueryInterface)(unsigned);
 typedef int (*Initialize)(void);
 
 static void nvapi(void) {
-    HMODULE m = LoadLibraryA("nvapi64.dll");
+    HMODULE m = LoadLibraryA(NVAPI_DLL);
     DWORD e = GetLastError();
     check("nvapi-loaded", m != 0);
-    fail_if((m != 0) != (nvidia_keys > 0), "nvapi64.dll presence and the NVIDIA class keys disagree");
+    fail_if((m != 0) != (nvidia_keys > 0), NVAPI_DLL " presence and the NVIDIA class keys disagree");
     if (!m) {
         num("nvapi-load-error", e);
         fail_if(e != ERROR_MOD_NOT_FOUND, "LoadLibrary error");
@@ -447,6 +459,14 @@ static void nvapi(void) {
     fail_if(!init, "NvAPI_Initialize");
     if (!init)
         return;
+#ifndef _WIN64
+    // DXVK asks the host's Vulkan driver, and without vulkan-1.dll it calls a
+    // null function (its 64-bit build too).
+    if (!LoadLibraryA("vulkan-1.dll")) {
+        out("initialize-skipped no 32-bit vulkan-1.dll\n");
+        return;
+    }
+#endif
     int r = init();
     check("initialize-known-status", r == 0 || r == -6);
     fail_if(r != 0 && r != -6, "NvAPI_Initialize: NVAPI_OK or NVAPI_NVIDIA_DEVICE_NOT_FOUND");
@@ -641,6 +661,10 @@ static void kmt(void) {
         // UMDRIVERNAME is answered (D857, m11_amdxc64), in a
         // D3DKMT_UMDFILENAMEINFO of 524 bytes only.
         fail_if(qai(h, 1, big, 64) != STATUS_INVALID_PARAMETER_, "UMDRIVERNAME in a buffer of another size");
+#ifndef _WIN64
+        static unsigned umd[131] = {3}; // KMTUMDVERSION_DX12
+        fail_if(qai(h, 1, umd, 524) != STATUS_NOT_SUPPORTED_, "no 32-bit Direct3D 12 driver");
+#endif
         fail_if(qai(h, 24, &v, 4) != STATUS_NOT_SUPPORTED_ || qai(h, 999, &v, 4) != STATUS_NOT_SUPPORTED_,
                 "the WDDM 2.0 caps and an unknown type are not supported");
         unsigned ids[7] = {1, 0, 0, 0, 0, 0, 0};
@@ -726,23 +750,24 @@ void entry(void) {
     checking = !eq(mode, "host");
     line("mode", mode);
     read_class_keys();
-    int ati = in_system32("atiadlxx.dll"), nv = in_system32("nvapi64.dll"), aty = in_system32("atiadlxy.dll");
+    int ati = in_system32("atiadlxx.dll"), nv = in_system32(NVAPI_DLL), aty = in_system32("atiadlxy.dll");
     check("system32-atiadlxx", ati == 1);
     check("system32-nvapi64", nv == 1);
     check("system32-atiadlxy", aty == 1);
     fail_if(aty == 1, "atiadlxy.dll (the 32-bit name) is not provided");
-    adl();
+    if (HAS_ADL)
+        adl();
     nvapi();
     kmt();
     power();
     if (eq(mode, "injected")) {
         expect_injected();
-        fail_if(ati != 1 || nv != 1, "both DLLs present");
+        fail_if(ati != HAS_ADL || nv != 1, "both DLLs present");
     }
     if (eq(mode, "absent"))
         fail_if(ati != 0 || nv != 0 || nkeys != 0, "no DLL and no class key");
     if (eq(mode, "amd"))
-        fail_if(ati != 1 || nv != 0 || nkeys != 1 || amd_keys != 1, "atiadlxx.dll and one AMD class key, no nvapi64.dll");
+        fail_if(ati != HAS_ADL || nv != 0 || nkeys != 1 || amd_keys != 1, "atiadlxx.dll and one AMD class key, no nvapi64.dll");
     // DXVK reports an NVIDIA card as NVIDIA when nvapi64.dll is there (D856).
     char nvapi_env[16];
     DWORD n = GetEnvironmentVariableA("DXVK_ENABLE_NVAPI", nvapi_env, sizeof nvapi_env);

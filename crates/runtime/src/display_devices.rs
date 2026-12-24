@@ -506,11 +506,11 @@ mod tests {
         assert_eq!(value(&keys[0], "RadeonSoftwareVersion").unwrap().2, sz("26.12.1"), "overridden, its name kept");
         assert_eq!(value(&keys[1], "Extra").unwrap().1, 4, "added");
         assert_eq!(value(&keys[1], "DriverVersion").unwrap().2, sz("32.0.32029.2010"));
-        assert_eq!(hidden_driver_files(&[igpu.clone(), intel.clone()], None), ["nvapi64.dll"]);
+        assert_eq!(hidden_driver_files(&[igpu.clone(), intel.clone()], None), ["nvapi64.dll", "nvapi.dll"]);
         let nouveau = gpu(0, 0x10DE, 0x2704, true, "nouveau");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nouveau), Some("565.77")),
-            ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll"]
+            ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll", "nvapi.dll"]
         );
         let nvidia = gpu(0, 0x10DE, 0x2704, true, "nvidia");
         assert_eq!(

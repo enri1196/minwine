@@ -341,13 +341,14 @@ pub struct Vfs {
     sections: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
     /// `<prefix>/run/`, made on first use (D537).
     run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
-    /// The `C:\Windows\System32` files this process does not see (D848):
+    /// The `C:\Windows\System32` and `C:\Windows\SysWOW64` files this
+    /// process does not see (D848, D1172):
     /// a vendor's driver DLLs on a host without that vendor's card.
     hidden: Hidden,
 }
 
-/// Which of some `System32` names are hidden (D848), decided once, when one
-/// of them is looked up or `System32` is listed (D1062).
+/// Which of some `System32` and `SysWOW64` names are hidden (D848, D1172),
+/// decided once, when one of them is looked up or either is listed (D1062).
 #[derive(Default)]
 struct Hidden {
     /// The names it can decide about: any other is never hidden.
@@ -403,6 +404,11 @@ fn host_status(e: &io::Error, missing: NtStatus) -> NtStatus {
     }
 }
 
+/// Are the names `w`, `s` below `C:` one of the two folders of system DLLs?
+fn is_system_folder(w: &str, s: &str) -> bool {
+    eq_fold(w, "Windows") && (eq_fold(s, "System32") || eq_fold(s, "SysWOW64"))
+}
+
 const DISPOSITIONS: std::ops::RangeInclusive<u32> = 0..=5;
 
 impl Vfs {
@@ -434,26 +440,26 @@ impl Vfs {
     }
 
     /// Hide the `C:\Windows\System32` file names that `decide` returns, all
-    /// among `candidates` (D848): an open or a query of one finds nothing, a
-    /// create is denied, and a listing of `System32` leaves it out. `decide`
-    /// runs at most once, the first time a candidate is looked up or
-    /// `System32` is listed (D1062), on whichever thread asks and without the
-    /// NT layer's lock: it must not call the NT layer.
+    /// among `candidates` (D848), and the same names in `C:\Windows\SysWOW64`
+    /// (D1172): an open or a query of one finds nothing, a create is denied,
+    /// and a listing of the folder leaves it out. `decide` runs at most once,
+    /// the first time a candidate is looked up or either folder is listed
+    /// (D1062), on whichever thread asks and without the NT layer's lock: it
+    /// must not call the NT layer.
     pub fn hide_system32(&mut self, candidates: Vec<String>, decide: impl Fn() -> Vec<String> + Send + Sync + 'static) {
         self.hidden = Hidden { candidates, decide: Some(Box::new(decide)), names: Default::default() };
     }
 
-    /// Is `components` (below `root`) a hidden `System32` file?
+    /// Is `components` (below `root`) a hidden `System32` or `SysWOW64` file?
     fn hidden(&self, root: Root, components: &[String]) -> bool {
-        matches!((root, components), (Root::C, [w, s, n])
-            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.contains(n))
+        matches!((root, components), (Root::C, [w, s, n]) if is_system_folder(w, s) && self.hidden.contains(n))
     }
 
     /// The hidden names of the directory `dir`: [`Vfs::hide_system32`]'s
-    /// for `C:\Windows\System32`, none for any other.
+    /// for `C:\Windows\System32` and `C:\Windows\SysWOW64`, none for any other.
     pub fn hidden_in(&self, dir: &NtPath) -> &[String] {
         match dir {
-            NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if eq_fold(w, "Windows") && eq_fold(s, "System32")) => {
+            NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if is_system_folder(w, s)) => {
                 self.hidden.names()
             }
             _ => &[],
@@ -1634,6 +1640,10 @@ mod tests {
         for f in ["atiadlxx.dll", "nvapi64.dll", "kernel32.dll"] {
             std::fs::write(d.join("sys32").join(f), b"MZ").unwrap();
         }
+        // The folder of 32-bit DLLs beside it (D1140, D1172).
+        std::fs::create_dir_all(d.join("syswow64")).unwrap();
+        std::fs::write(d.join("syswow64/nvapi.dll"), b"MZ").unwrap();
+        std::fs::write(d.join("syswow64/kernel32.dll"), b"MZ").unwrap();
         std::fs::write(d.join("c/nvapi64.dll"), b"MZ").unwrap();
         let mut vfs = Vfs::new(&Roots { drive_c: &d.join("c"), system32: Some(&d.join("sys32")), work: None }).unwrap();
         let decided = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1677,6 +1687,14 @@ mod tests {
         // A listing decides too.
         vfs.hide_system32(vec!["nvapi64.dll".into()], || vec!["nvapi64.dll".into()]);
         assert_eq!(vfs.hidden_in(&file(Root::C, &["Windows", "System32"])), ["nvapi64.dll".to_string()]);
+        // SysWOW64 hides its names too.
+        let wow = |n: &str| file(Root::C, &["Windows", "SysWOW64", n]);
+        assert!(vfs.open(&wow("nvapi.dll"), &mode(FILE_OPEN)).is_ok());
+        vfs.hide_system32(vec!["nvapi.dll".into()], || vec!["nvapi.dll".into()]);
+        assert_eq!(vfs.open(&wow("NvApi.dll"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        assert_eq!(vfs.stat(&wow("nvapi.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        assert!(vfs.open(&wow("kernel32.dll"), &mode(FILE_OPEN)).is_ok());
+        assert_eq!(vfs.hidden_in(&file(Root::C, &["windows", "syswow64"])), ["nvapi.dll".to_string()]);
         std::fs::remove_dir_all(d).unwrap();
     }
 

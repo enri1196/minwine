@@ -758,9 +758,7 @@ impl Modules {
         }
         let (path, file) = match self.open_dll(env, req, &key, search) {
             Ok(found) => found,
-            Err(RunError::Load(LoadError::DllNotFound(_)))
-                if static_import && !self.wow64 && thunks::is_known_dll(&key) =>
-            {
+            Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
                 return self.synthesize(env, &key, added);
             }
             Err(e) => return Err(e),
@@ -946,17 +944,23 @@ impl Modules {
         Err(LoadError::DllNotFound(key.to_string()).into())
     }
 
-    /// A stand-in for a missing known DLL: a header page, no exports.
+    /// A stand-in for a missing known DLL: a header page, no exports; a PE32
+    /// one in a 32-bit process, whose thunks are 32-bit code (D1135, D1172).
     fn synthesize<E: ModuleEnv>(&mut self, env: &mut E, key: &str, added: &mut Vec<String>) -> Result<u64, RunError> {
         if self.loaded.len() >= MAX_MODULES {
             return Err(LoadError::TooManyModules.into());
         }
         let size = 0x1_0000u64;
+        let wow64 = self.wow64;
         let base = env
             .vm(|vm| -> Result<u64, VmError> {
                 let b = vm.reserve(None, size, MemType::Image, Protect::ReadOnly)?;
                 vm.commit(b, PAGE_SIZE, Protect::ReadWrite)?;
-                vm.write(b, &thunks::synthetic_header(b, size as u32))?;
+                let header = match wow64 {
+                    true => thunks::synthetic_header32(b as u32, size as u32),
+                    false => thunks::synthetic_header(b, size as u32),
+                };
+                vm.write(b, &header)?;
                 vm.protect(b, PAGE_SIZE, Protect::ReadOnly)?;
                 Ok(b)
             })

@@ -1,0 +1,6 @@
+# The host's display cards for m11_wow64_gpu_driver_absent
+# (MINWINE_TEST_GPUS, D845, D1172): an Intel card and an NVIDIA card under
+# nouveau. Neither has a driver identity, so there is no class key and no
+# nvapi.dll.
+card 0 8086 a780 8086 2212 04 030000 0 2 0 i915 1 - -
+card 1 10de 2704 10de 167c a1 030000 1 0 0 nouveau 0 - -
