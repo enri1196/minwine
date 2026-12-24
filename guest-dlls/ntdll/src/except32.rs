@@ -619,13 +619,14 @@ pub(crate) fn log_stack(_code: u32, context: u64) {
         if !frame_ok(ebp) {
             break;
         }
+        // The caller's EBP, then the return address.
+        let [next, ret] = GuestPtr::<[u32; 2]>::new(ebp.into()).read();
         let mut line = Line::new();
         line.put(b" caller ");
-        if !line.module(read_u32(u64::from(ebp) + 4)) {
+        if !line.module(ret) {
             break;
         }
         line.log();
-        let next = read_u32(ebp.into());
         if next <= ebp {
             break;
         }
