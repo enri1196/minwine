@@ -5,16 +5,15 @@
 //! and the signer's certificate is Valve's, through its issuer, by one of the two
 //! DigiCert roots Valve's files lead to. The roots come with the file and are
 //! known by their SHA-256: a host's CA bundle need not have them, and Mozilla's no
-//! longer has the older one. Not checked is whether the certificate had expired
-//! when the file was signed: the chain is judged at the certificate's own end, for
-//! the timestamp of the file of 2017 leads to a root no list has any more.
+//! longer has the older one. The chain is judged as `WinVerifyTrust` does, at the
+//! time of the file's time stamp, which leads to one of these roots or to one that
+//! `crates/certs` pins (Thawte Timestamping CA for the file of 2017, D1207).
 
-use certs::chain::{self, Want};
 use certs::crypto::{Crypto, Digest, HashAlg, Hasher, PublicKey};
 use certs::name::{self, Para};
 use certs::pe::Image;
 use certs::pkcs7::SignedData;
-use certs::roots::{Anchor, Usages};
+use certs::roots::{Anchor, Usages, pinned};
 use certs::trust::{Policy, WTD_HASH_ONLY_FLAG, verify_file};
 use certs::{oid, status};
 use crypto_bigint::BoxedUint;
@@ -57,13 +56,17 @@ fn is_signed_by(file: &[u8], organizations: &[&str], roots: &[[u8; 32]]) -> bool
     if !organizations.iter().any(|o| o.encode_utf16().eq(organization.iter().copied())) {
         return false;
     }
-    let anchors: Vec<Anchor<'_>> = sd
+    let mut anchors: Vec<Anchor<'_>> = sd
         .certificates()
         .filter(|c| roots.contains(&sha2::Sha256::digest(c.raw).into()))
         .map(|cert| Anchor { cert, usages: Usages::All })
         .collect();
-    let want = Want { time: signer.not_after, purpose: Some(oid::CODE_SIGNING) };
-    chain::verify(&mut Host, &signer, sd.certificates(), &anchors, want) == status::ERROR_SUCCESS
+    // These answer for a time stamp alone.
+    for a in pinned().filter(|a| !a.usages.allows(oid::CODE_SIGNING)) {
+        anchors.push(a);
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    verify_file(&mut Host, file, &anchors, &Policy::of_flags(0, now)).result == status::ERROR_SUCCESS
 }
 
 /// The RustCrypto crates as the provider: SHA-1 and SHA-2, and RSA, which are all
@@ -124,12 +127,15 @@ impl Crypto for Host {
         })
     }
 
-    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8]) -> bool {
+    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8], bare: bool) -> bool {
         let PublicKey::Rsa { n, e } = *key else { return false };
         let Some(prefix) = digest_info(alg) else { return false };
         let key = rsa::PublicKey::new(BoxedUint::from_be_slice_vartime(n), BoxedUint::from_be_slice_vartime(e));
         let scheme = Pkcs1v15Sign { hash_len: Some(alg.output_len()), prefix };
-        key.is_ok_and(|k| k.verify(scheme, digest, signature).is_ok())
+        key.is_ok_and(|k| {
+            k.verify(scheme, digest, signature).is_ok()
+                || bare && k.verify(Pkcs1v15Sign::new_unprefixed(), digest, signature).is_ok()
+        })
     }
 }
 

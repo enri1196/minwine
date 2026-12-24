@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1207
 - **Superseded by:** —
 
 **Decision.** Under `--steam` the prefix's `C:\Program Files (x86)\Steam` also gets

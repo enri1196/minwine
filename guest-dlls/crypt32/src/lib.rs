@@ -149,11 +149,10 @@ impl certs::bcrypt::Calls for Bcrypt {
         );
         (st == 0).then_some(key)
     }
-    fn verify(key: u64, pkcs1: Option<&[u16]>, digest: &[u8], signature: &[u8]) -> bool {
-        // `BCRYPT_PKCS1_PADDING_INFO { LPCWSTR pszAlgId }` and
-        // `BCRYPT_PAD_PKCS1`, as wintrust's.
+    fn verify(key: u64, pkcs1: Option<&[u16]>, flags: u32, digest: &[u8], signature: &[u8]) -> bool {
+        // `BCRYPT_PKCS1_PADDING_INFO { LPCWSTR pszAlgId }`.
         let mut info = pkcs1.map_or(0, |n| n.as_ptr() as u64);
-        let (padding, flags) = if pkcs1.is_some() { (addr_of(&mut info), 2) } else { (0, 0) };
+        let padding = if pkcs1.is_some() { addr_of(&mut info) } else { 0 };
         k::BCryptVerifySignature(
             key,
             padding,
