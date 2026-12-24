@@ -7184,6 +7184,10 @@ has bit 0 when the driver ran the command (otherwise the thunk makes its
 `MinwineVulkan` call) and bit 1 when the thread must enter the gate now. EBX, ESI,
 EDI, EBP and FS are kept.
 
+Where device memory is imported (a driver without `VK_EXT_map_memory_placed`,
+D1167), a 32-bit program finds no sparse feature, queue or format, and a device or
+resource that asks for one is refused (D1179).
+
 **System calls from 32-bit code** (D1132): nt-abi's `wow64` thunks widen
 each call's structures (`OBJECT_ATTRIBUTES32`, `UNICODE_STRING32`,
 pointer-sized in/out values, handles) into the thread's

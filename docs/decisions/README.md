@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1157 entries: 1144 active, 13 superseded.
+1158 entries: 1145 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1166,7 +1166,7 @@ is in `claude.md`, section "Decisions".
 | D1164 | M11: 32-bit Vulkan pools belong to their device, and a required pipeline state that cannot be read fails (amends D1160, D1161) | active | M11 | — | — | [D1164-m11-32-bit-vulkan-pools-belong-to-their-device-and-a-required-pipeline-state-that-cannot-be-read-fails.md](D1164-m11-32-bit-vulkan-pools-belong-to-their-device-and-a-required-pipeline-state-that-cannot-be-read-fails.md) |
 | D1165 | M11 32-bit games: the i686 vulkan-1.dll and its way to the converter | active | M11 | D1168, D1169 | — | [D1165-m11-32-bit-games-the-i686-vulkan-1-dll-and-its-way-to-the-converter.md](D1165-m11-32-bit-games-the-i686-vulkan-1-dll-and-its-way-to-the-converter.md) |
 | D1166 | M11 32-bit games: the values of dispatchable Vulkan handles in a 32-bit program | active | M11 | — | — | [D1166-m11-32-bit-games-the-values-of-dispatchable-vulkan-handles-in-a-32-bit-program.md](D1166-m11-32-bit-games-the-values-of-dispatchable-vulkan-handles-in-a-32-bit-program.md) |
-| D1167 | M11 32-bit games: device memory is mapped below 4 GiB, placed or imported | active | M11 | D1168 | — | [D1167-m11-32-bit-games-device-memory-is-mapped-below-4-gib-placed-or-imported.md](D1167-m11-32-bit-games-device-memory-is-mapped-below-4-gib-placed-or-imported.md) |
+| D1167 | M11 32-bit games: device memory is mapped below 4 GiB, placed or imported | active | M11 | D1168, D1179 | — | [D1167-m11-32-bit-games-device-memory-is-mapped-below-4-gib-placed-or-imported.md](D1167-m11-32-bit-games-device-memory-is-mapped-below-4-gib-placed-or-imported.md) |
 | D1168 | M11 32-bit games: a map costs its whole object, and video is not offered | active | M11 | — | — | [D1168-m11-32-bit-games-a-map-costs-its-whole-object-and-video-is-not-offered.md](D1168-m11-32-bit-games-a-map-costs-its-whole-object-and-video-is-not-offered.md) |
 | D1169 | M11 32-bit games: commands without a conversion reach the driver without the gate | active | M11 | — | — | [D1169-m11-32-bit-games-commands-without-a-conversion-reach-the-driver-without-the-gate.md](D1169-m11-32-bit-games-commands-without-a-conversion-reach-the-driver-without-the-gate.md) |
 | D1170 | M11 DXVK's and DXVK-NVAPI's 32-bit DLLs, pinned and staged into SysWOW64 (amends D762, D1080) | active | M11 | — | — | [D1170-m11-dxvk-s-and-dxvk-nvapi-s-32-bit-dlls-pinned-and-staged-into-syswow64.md](D1170-m11-dxvk-s-and-dxvk-nvapi-s-32-bit-dlls-pinned-and-staged-into-syswow64.md) |
@@ -1178,6 +1178,7 @@ is in `claude.md`, section "Decisions".
 | D1176 | M11 WoW64: the C++ library in 32-bit programs: object layouts, vftables, exceptions and how it is tested (amends D169) | active | M11 | — | — | [D1176-m11-the-cxx-library-in-32-bit-programs-layouts-tables-and-tests.md](D1176-m11-the-cxx-library-in-32-bit-programs-layouts-tables-and-tests.md) |
 | D1177 | M11: msvcp140's answers corrected from runs of Microsoft's DLL (amends D169, D881, D906) | active | M11 | — | — | [D1177-m11-msvcp140-answers-corrected-from-runs-of-microsoft-s-dll.md](D1177-m11-msvcp140-answers-corrected-from-runs-of-microsoft-s-dll.md) |
 | D1178 | M11: __AdjustPointer, __strncnt and lgammal, which Microsoft's msvcp140.dll imports | active | M11 | — | — | [D1178-m11-the-three-runtime-functions-microsoft-s-msvcp140-imports.md](D1178-m11-the-three-runtime-functions-microsoft-s-msvcp140-imports.md) |
+| D1179 | M11 32-bit games: imported device memory has no sparse resources | active | M11 | — | — | [D1179-m11-32-bit-games-imported-device-memory-has-no-sparse-resources.md](D1179-m11-32-bit-games-imported-device-memory-has-no-sparse-resources.md) |
 | D1185 | M11 WoW64: XAudio2 for 32-bit programs (amends D1147, D1151) | active | M11 | — | — | [D1185-m11-wow64-xaudio2-for-32-bit-programs.md](D1185-m11-wow64-xaudio2-for-32-bit-programs.md) |
 | D1186 | M11 WoW64: Media Foundation for 32-bit programs | active | M11 | — | — | [D1186-m11-wow64-media-foundation-for-32-bit-programs.md](D1186-m11-wow64-media-foundation-for-32-bit-programs.md) |
 | D1187 | M11 WoW64: Microsoft's own XAudio2 2.7 runs, and what DXSETUP still lacks | active | M11 | — | — | [D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md](D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md) |

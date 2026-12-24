@@ -2249,12 +2249,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   hardware Vulkan. The package and the Steam compatibility tool hold the 32-bit
   DLLs. A child of the other width gets its own `PROCESSOR_ARCHITECTURE` and
   `ProgramFiles`. Cases `m11_wow64_gl*` and `m11_environment_width`.
-- 32-bit programs, Vulkan (M11, D1155, D1160 to D1169): an i686 `vulkan-1.dll`
+- 32-bit programs, Vulkan (M11, D1155, D1160 to D1169, D1179): an i686 `vulkan-1.dll`
   whose calls the host converts for its 64-bit driver, with tables generated from
   the Vulkan registry. Device memory is mapped below 4 GiB, with
   `VK_EXT_map_memory_placed` or `VK_EXT_external_memory_host`; a driver with
-  neither fails device creation with a log line. Win32 surfaces and swapchains
-  work. Commands that need no conversion reach the driver without the gate. A
+  neither fails device creation with a log line, and one with only the second has
+  no sparse memory (D1179). Win32 surfaces and swapchains work. Commands that need no conversion reach the driver without the gate. A
   32-bit program's commands are never deferred. Video extensions are not offered,
   and AMD work graphs are not converted. Cases `m11_wow64_vulkan_headless`,
   `_memory`, `_threads`, `_window` and `_fifo_hidden`.

@@ -1327,7 +1327,10 @@ fn cxx_pop_errors(
         };
         let ok = match c.kind {
             Kind::Data => true,
-            Kind::Thiscall => returns_popping(body(x.rva as u32), c.bytes()),
+            Kind::Thiscall => {
+                let code = body(x.rva as u32);
+                returns_popping(code, c.bytes()) || leaves_by_a_jump(code)
+            }
             Kind::Cdecl => c.bytes() == 0 || !returns_popping(body(x.rva as u32), c.bytes()),
         };
         if !ok {
@@ -1345,6 +1348,15 @@ fn returns_popping(code: &[u8], n: u32) -> bool {
         0 => code.contains(&0xC3),
         n => code.windows(3).any(|w| w[0] == 0xC2 && u32::from(u16::from_le_bytes([w[1], w[2]])) == n),
     }
+}
+
+/// Whether an i686 function drops its frame and jumps to another one before any
+/// return: `pop ebp`, then `jmp reg` or `jmp rel32`. A release build ends a
+/// member that only calls another function with the same arguments this way, and
+/// that function pops them.
+fn leaves_by_a_jump(code: &[u8]) -> bool {
+    let jump = code.windows(3).position(|w| w[0] == 0x5D && (w[1] == 0xE9 || w[1] == 0xFF && w[2] & 0xF8 == 0xE0));
+    jump.is_some_and(|at| !code[..at].iter().any(|b| matches!(b, 0xC2 | 0xC3)))
 }
 
 /// The bytes of `pe` (from `bytes`) from `rva` to the end of its section.
@@ -1584,6 +1596,19 @@ mod tests {
         let free = [0x8B, 0x44, 0x24, 0x04, 0xC3];
         assert!(returns_popping(&member, 12) && !returns_popping(&member, 8) && !returns_popping(&member, 0));
         assert!(returns_popping(&free, 0) && !returns_popping(&free, 12));
+        assert!(!leaves_by_a_jump(&member) && !leaves_by_a_jump(&free));
+    }
+
+    #[test]
+    fn a_member_may_leave_its_arguments_to_the_function_it_jumps_to() {
+        // `push ebp; mov ebp, esp; mov eax, [ecx]; pop ebp; jmp eax`, and with
+        // `jmp rel32`.
+        assert!(leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x8B, 0x01, 0x5D, 0xFF, 0xE0]));
+        assert!(leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x5D, 0xE9, 0x10, 0, 0, 0]));
+        // `pop ebp; ret 4`, then a jump that is not reached that way.
+        assert!(!leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x5D, 0xC2, 0x04, 0, 0x5D, 0xFF, 0xE0]));
+        // `pop ebp; call eax`.
+        assert!(!leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x5D, 0xFF, 0xD0]));
     }
 
     #[test]
