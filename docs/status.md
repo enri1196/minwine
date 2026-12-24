@@ -2064,6 +2064,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   under Wine with the host's radeonsi. Many small draws are slower, 797 ns each
   where Wine has 475; Wine with the same Zink has 805. Measured on one RX 9070 XT
   ([`speed.md`](m10-evidence/opengl/speed.md)); workloads `gl-draws` and `gl-frame`.
+- OpenTTD 15.3 plays with its default video driver, which is OpenGL (M10): it loads a
+  save, plays a month and saves, as with its GDI driver
+  (`tests/targets/openttd/opengl.txt`).
+- Open (M10): an OpenGL program whose window changes size just as its first frame is
+  prepared can crash in Mesa; seen in 2 of 58 runs of `m10_gl_contexts`
+  ([`zink-plan.md`](zink-plan.md), slice 9).
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation

@@ -3,7 +3,7 @@
 - **Written:** 2026-12-23, at master `4f88f477` (D1083 is the newest decision,
   D1084 the next free number).
 - **Status:** slices 1 (D1084), 2 (D1085), 3 (D1086), 4 (D1087), 5 (D1088),
-  6 (D1089), 7 (D1091 to D1095) and 8 (no decision) are done; the others are not started. The user accepted every recommendation of section 10 on 2026-12-23.
+  6 (D1089), 7 (D1091 to D1095) 8 and 9 (no decision) are done; slice 10 is a task of its own, not started. The user accepted every recommendation of section 10 on 2026-12-23.
   The other decisions are still to be recorded in `docs/decisions/` by their
   slices: every other "D-new" below is *proposed, not recorded*.
 - **Already decided:** OpenGL comes from Mesa's Zink, a pinned and unmodified
@@ -519,6 +519,18 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Documents:** `docs/status.md` (lines 856, 1867, 1877, 1962),
   `docs/plan.md` M10, `docs/abi.md`, the row in `api/STATUS.md`.
 - **Done when:** OpenTTD's OpenGL run meets the target's end state.
+- **Done 2026-12-24:** `tests/targets/openttd/opengl.txt`, on RADV: with the default
+  driver and with `-v win32-opengl` the game loads the save, plays a month, saves and
+  ends with 0. The log is that of the GDI script, byte for byte, and the map is right in
+  the captures. The host's Vulkan loader shows a device in both runs; the GDI driver
+  makes none.
+- **Not done:** Unvanquished was not started.
+- **Found:** `m10_gl_contexts` crashes in Mesa now and then (2 of 58 runs, each on a
+  compositor just started). The window's size changes between Zink's look at it and its
+  `vkCreateSwapchainKHR`, which minwine answers with `VK_ERROR_OUT_OF_DATE_KHR` (D754,
+  inferred there); Zink then uses the swapchain it has just dropped. Open.
+- **Found in Mesa:** `GALLIUM_HUD` does not work on Windows. `os_get_option` returns one
+  buffer per thread, so reading `GALLIUM_HUD_PERIOD` overwrites it (source: 26.1.1).
 
 ### Slice 10, a task of its own after slice 9. A surface for child windows
 

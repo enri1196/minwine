@@ -1,0 +1,79 @@
+# OpenTTD 15.3 drawn with OpenGL (M10, docs/zink-plan.md slice 9), beside case.txt,
+# whose game, scripts and end state are the same (D732), with the files staged beside
+# the exe, which is where minwine starts a program:
+# `cargo xtask targets run openttd --engine minwine --case-file
+# tests/targets/openttd/opengl.txt`. Format: xtask/src/target_run.rs.
+#
+# Needs `cargo xtask mesa-stage` (Mesa's Zink, D1087) and a hardware Vulkan
+# driver; sway composes on the graphics card.
+#
+# Run `default` names no video driver: OpenTTD then takes the best it finds, which is
+# OpenGL. Run `opengl` asks for it with `-v win32-opengl`, which ends with an error
+# when OpenGL does not work. The host's Vulkan loader logs the driver a device is made
+# with: Zink makes one, and the GDI driver of case.txt none.
+compositor = gles2 1280x800
+companion = opengfx 43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be https://cdn.openttd.org/opengfx-releases/8.0/opengfx-8.0-all.zip
+unpack = artifact .
+unpack = opengfx openttd-15.3-windows-win64/baseset
+verify = openttd-15.3-windows-win64/openttd.exe 360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d
+verify = openttd-15.3-windows-win64/baseset/opengfx-8.0.tar 9389bcb0807058c80bd95121e978f05d9ef86b4b1bc3ac2da8da8bb02456043c
+fixture = openttd.cfg openttd-15.3-windows-win64/openttd.cfg
+fixture = private.cfg openttd-15.3-windows-win64/private.cfg
+fixture = fixture.sav openttd-15.3-windows-win64/fixture.sav
+fixture = game-start.scr openttd-15.3-windows-win64/scripts/game_start.scr
+fixture = month.scr openttd-15.3-windows-win64/scripts/month.scr
+verify = openttd-15.3-windows-win64/fixture.sav 9166a41c7a48cabeb5168a3d567858588d1418e18b0e3ee14cbfd5da920b6262
+
+[run default]
+exe = openttd-15.3-windows-win64/openttd.exe
+arg = -c
+arg = openttd.cfg
+arg = -x
+arg = -X
+arg = -s
+arg = null
+arg = -m
+arg = null
+arg = -g
+arg = fixture.sav
+host-env = VK_LOADER_DEBUG=driver
+timeout-seconds = 150
+step = wait-window OpenTTD* 60
+step = sleep 5000
+step = capture map
+check = file-line openttd-15.3-windows-win64/openttd-end.log Date: 1950-01-01
+check = file-line openttd-15.3-windows-win64/openttd-end.log Executing scheduled script file 'scripts/month.scr'...
+check = file-line openttd-15.3-windows-win64/openttd-end.log Date: 1950-02-01
+check = file-line openttd-15.3-windows-win64/openttd-end.log Map successfully saved to 'end.sav'.
+check = file-same openttd-15.3-windows-win64/openttd-end.log expected-end.log
+check = file-line openttd-15.3-windows-win64/save/end.sav OTTX*
+check = stderr-line *Using * with driver: *
+check = exit 0
+
+[run opengl]
+exe = openttd-15.3-windows-win64/openttd.exe
+arg = -c
+arg = openttd.cfg
+arg = -x
+arg = -X
+arg = -v
+arg = win32-opengl
+arg = -s
+arg = null
+arg = -m
+arg = null
+arg = -g
+arg = fixture.sav
+host-env = VK_LOADER_DEBUG=driver
+timeout-seconds = 150
+step = wait-window OpenTTD* 60
+step = sleep 5000
+step = capture map
+check = file-line openttd-15.3-windows-win64/openttd-end.log Date: 1950-01-01
+check = file-line openttd-15.3-windows-win64/openttd-end.log Executing scheduled script file 'scripts/month.scr'...
+check = file-line openttd-15.3-windows-win64/openttd-end.log Date: 1950-02-01
+check = file-line openttd-15.3-windows-win64/openttd-end.log Map successfully saved to 'end.sav'.
+check = file-same openttd-15.3-windows-win64/openttd-end.log expected-end.log
+check = file-line openttd-15.3-windows-win64/save/end.sav OTTX*
+check = stderr-line *Using * with driver: *
+check = exit 0

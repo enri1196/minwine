@@ -98,6 +98,7 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
   the Wayland globals and the virtual keyboard's keymap, `keymap.xkb`, and
   its hash) and `result.json`. sway is stopped
   on every path. `--case-file` runs an experiment, labelled as one.
+  `tests/targets/openttd/opengl.txt` is one: OpenTTD drawn with OpenGL (M10).
 - The minwine engine is the release build (`target/release/minwine`,
   built by the run) unless `--debug` asks for the debug build; `--release`
   is accepted and changes nothing (D741, the user's call of 2026-12-07).
