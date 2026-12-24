@@ -621,20 +621,26 @@ mod tests {
         assert!(dest.join("guest/licenses/dxvk-nvapi/LICENSE").is_file());
         assert!(dest.join("guest/licenses/dxvk-nvapi/SOURCE.txt").is_file());
 
-        // D1087: a tree without Mesa's DLLs, and one with others of their names
-        // (Mesa's own build of another version, say).
-        let [.., mesa] = super::staged(&deps);
-        let native = mesa.dlls.iter().map(|d| (d, std::slice::from_ref(d), &[][..], sys32.clone()));
-        let wow64 = mesa.dlls32.iter().map(|d| (d, &[][..], std::slice::from_ref(d), guest::syswow64(&sys32)));
-        for (dll, dlls, dlls32, dir) in native.chain(wow64) {
-            let (name, alone) = (&dll.name, [Staged { dlls, dlls32, ..mesa }]);
-            for stale in [false, true] {
-                if stale {
-                    std::fs::write(dir.join(name), "another version").unwrap();
+        // D1087, D1170: a tree without one of a component's DLLs, and one with
+        // another of its name (Mesa's own build of another version, say), in
+        // each width.
+        std::fs::remove_file(sys32.join("nvapi64.dll")).unwrap();
+        for folder in ["mesa", "dxvk", "dxvk-nvapi"] {
+            let component = super::staged(&deps).into_iter().find(|s| s.folder == folder).unwrap();
+            assert!(!component.dlls.is_empty() && !component.dlls32.is_empty(), "{folder} has DLLs of both widths");
+            let native = component.dlls.iter().map(|d| (d, std::slice::from_ref(d), &[][..], sys32.clone()));
+            let wow64 = component.dlls32.iter().map(|d| (d, &[][..], std::slice::from_ref(d), guest::syswow64(&sys32)));
+            for (dll, dlls, dlls32, dir) in native.chain(wow64) {
+                let (path, alone) = (dir.join(&dll.name), [Staged { dlls, dlls32, ..component }]);
+                for stale in [false, true] {
+                    if stale {
+                        std::fs::write(&path, "another version").unwrap();
+                    }
+                    let e = install_with(&root, &deps, &tools, &alone).unwrap_err();
+                    let why = if stale { "is not the pinned one" } else { "is missing" };
+                    let want = format!("{} {why}; run `cargo xtask {}` first", path.display(), component.command);
+                    assert!(e.contains(&want), "{e}");
                 }
-                let e = install_with(&root, &deps, &tools, &alone).unwrap_err();
-                let why = if stale { "is not the pinned one" } else { "is missing" };
-                assert!(e.contains(&format!("{name} {why}; run `cargo xtask mesa-stage` first")), "{e}");
             }
         }
         let _ = std::fs::remove_dir_all(&base);
