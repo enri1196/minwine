@@ -4,6 +4,7 @@
 //! kernelbase, so it goes where any program's file would.
 
 use core::mem::size_of;
+use nt_types::Ptr;
 
 use nt_types::abi::{Bitmap, BitmapInfoHeader, Guid, ImageCodecInfo};
 use nt_types::window::gdi_dc as sel;
@@ -46,7 +47,9 @@ const fn encoders_size() -> u32 {
 const ENCODERS_SIZE: u32 = encoders_size();
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateBitmapFromHBITMAP(hbm: u64, _hpal: u64, bitmap: u64) -> u32 {
+pub extern "system" fn GdipCreateBitmapFromHBITMAP(hbm: Ptr, _hpal: Ptr, bitmap: Ptr) -> u32 {
+    let hbm = nt_types::wide(hbm);
+    let bitmap = nt_types::wide(bitmap);
     if bitmap == 0 {
         return INVALID_PARAMETER;
     }
@@ -98,7 +101,9 @@ pub extern "system" fn GdipCreateBitmapFromHBITMAP(hbm: u64, _hpal: u64, bitmap:
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipGetImageEncodersSize(count: u64, size: u64) -> u32 {
+pub extern "system" fn GdipGetImageEncodersSize(count: Ptr, size: Ptr) -> u32 {
+    let count = nt_types::wide(count);
+    let size = nt_types::wide(size);
     if count == 0 || size == 0 {
         return INVALID_PARAMETER;
     }
@@ -108,7 +113,8 @@ pub extern "system" fn GdipGetImageEncodersSize(count: u64, size: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: u64) -> u32 {
+pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: Ptr) -> u32 {
+    let encoders = nt_types::wide(encoders);
     if encoders == 0 {
         return INVALID_PARAMETER;
     }
@@ -118,9 +124,9 @@ pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: u64
     // The strings after the array, each with its NUL, then the signature
     // and its mask.
     let mut units = GuestPtr::<u16>::new(encoders + size_of::<ImageCodecInfo>() as u64);
-    let mut strings = [0u64; 4];
+    let mut strings = [0 as Ptr; 4];
     for (slot, s) in strings.iter_mut().zip(STRINGS) {
-        *slot = units.addr();
+        *slot = nt_types::narrow(units.addr());
         for (k, b) in s.bytes().chain([0]).enumerate() {
             units.add(k).write(u16::from(b));
         }
@@ -144,8 +150,8 @@ pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: u64
         version: 1,
         sig_count: 1,
         sig_size: 8,
-        sig_pattern: pattern.addr(),
-        sig_mask: mask.addr(),
+        sig_pattern: nt_types::narrow(pattern.addr()),
+        sig_mask: nt_types::narrow(mask.addr()),
     });
     OK
 }
@@ -177,7 +183,10 @@ fn encode(i: &Image) -> Result<(HeapBlock, u64), u32> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSaveImageToFile(image: u64, filename: u64, clsid: u64, _params: u64) -> u32 {
+pub extern "system" fn GdipSaveImageToFile(image: Ptr, filename: Ptr, clsid: Ptr, _params: Ptr) -> u32 {
+    let image = nt_types::wide(image);
+    let filename = nt_types::wide(filename);
+    let clsid = nt_types::wide(clsid);
     let Some(p) = objects::get::<Image>(image, TAG_IMAGE) else { return INVALID_PARAMETER };
     if filename == 0 || clsid == 0 {
         return INVALID_PARAMETER;

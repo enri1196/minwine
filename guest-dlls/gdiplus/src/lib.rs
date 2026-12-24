@@ -23,6 +23,7 @@ mod objects;
 mod ptr;
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::{Ptr, SPtr};
 
 use nt_types::abi::{GdiplusStartupInput, GdiplusStartupOutput, LogFontA, LogFontW};
 use nt_types::window::{self as op, GpTarget};
@@ -111,7 +112,7 @@ pub(crate) fn status_of(error: u32) -> u32 {
 pub(crate) fn give(out: u64, obj: Option<u64>) -> u32 {
     match obj {
         Some(p) => {
-            ptr::write_u64(out, p);
+            ptr::store_ptr(out, p);
             OK
         }
         None => OUT_OF_MEMORY,
@@ -122,19 +123,23 @@ pub(crate) fn give(out: u64, obj: Option<u64>) -> u32 {
 
 /// `NotificationHook` (Learn, `GdiplusStartupOutput`): minwine runs no
 /// background thread, so there is nothing to hook; the token is nonzero.
-extern "system" fn notification_hook(token: u64) -> u32 {
+extern "system" fn notification_hook(token: SPtr) -> u32 {
+    let token = nt_types::wide_s(token);
     if token == 0 {
         return INVALID_PARAMETER;
     }
-    ptr::write_u64(token, 1);
+    ptr::store_ptr(token, 1);
     OK
 }
 
 /// `NotificationUnhook`: nothing to undo.
-extern "system" fn notification_unhook(_token: u64) {}
+extern "system" fn notification_unhook(_token: SPtr) {}
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdiplusStartup(token: u64, input: u64, output: u64) -> u32 {
+pub extern "system" fn GdiplusStartup(token: SPtr, input: Ptr, output: Ptr) -> u32 {
+    let token = nt_types::wide_s(token);
+    let input = nt_types::wide(input);
+    let output = nt_types::wide(output);
     if token == 0 || input == 0 {
         return INVALID_PARAMETER;
     }
@@ -147,22 +152,23 @@ pub extern "system" fn GdiplusStartup(token: u64, input: u64, output: u64) -> u3
     }
     if output != 0 {
         GuestPtr::<GdiplusStartupOutput>::new(output).write(GdiplusStartupOutput {
-            notification_hook: ptr::fn_addr(notification_hook as *const ()),
-            notification_unhook: ptr::fn_addr(notification_unhook as *const ()),
+            notification_hook: nt_types::narrow(ptr::fn_addr(notification_hook as *const ())),
+            notification_unhook: nt_types::narrow(ptr::fn_addr(notification_unhook as *const ())),
         });
     }
     let n = STARTS.fetch_add(1, Ordering::AcqRel) + 1;
-    ptr::write_u64(token, u64::from(n));
+    ptr::store_ptr(token, u64::from(n));
     OK
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdiplusShutdown(_token: u64) {
+pub extern "system" fn GdiplusShutdown(_token: SPtr) {
     let _ = STARTS.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipAlloc(size: u64) -> u64 {
+pub extern "system" fn GdipAlloc(size: Ptr) -> u64 {
+    let size = nt_types::wide(size);
     if !started() {
         return 0;
     }
@@ -170,7 +176,8 @@ pub extern "system" fn GdipAlloc(size: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipFree(p: u64) {
+pub extern "system" fn GdipFree(p: Ptr) {
+    let p = nt_types::wide(p);
     drop(HeapBlock::from_raw(p));
 }
 
@@ -182,9 +189,11 @@ pub extern "system" fn GdipCreateBitmapFromScan0(
     height: i32,
     stride: i32,
     format: u32,
-    scan0: u64,
-    bitmap: u64,
+    scan0: Ptr,
+    bitmap: Ptr,
 ) -> u32 {
+    let scan0 = nt_types::wide(scan0);
+    let bitmap = nt_types::wide(bitmap);
     if bitmap == 0 || width <= 0 || height <= 0 {
         return INVALID_PARAMETER;
     }
@@ -232,7 +241,8 @@ pub(crate) fn format_bytes(format: u32) -> Option<u32> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDisposeImage(image: u64) -> u32 {
+pub extern "system" fn GdipDisposeImage(image: Ptr) -> u32 {
+    let image = nt_types::wide(image);
     let Some(p) = objects::get::<Image>(image, TAG_IMAGE) else { return INVALID_PARAMETER };
     let owned = field!(p, Image.owned).read();
     if owned != 0 {
@@ -252,7 +262,9 @@ fn new_graphics(target: GpTarget, dpi: f32, out: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipGetImageGraphicsContext(image: u64, graphics: u64) -> u32 {
+pub extern "system" fn GdipGetImageGraphicsContext(image: Ptr, graphics: Ptr) -> u32 {
+    let image = nt_types::wide(image);
+    let graphics = nt_types::wide(graphics);
     if graphics == 0 {
         return INVALID_PARAMETER;
     }
@@ -271,7 +283,9 @@ pub extern "system" fn GdipGetImageGraphicsContext(image: u64, graphics: u64) ->
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateFromHDC(hdc: u64, graphics: u64) -> u32 {
+pub extern "system" fn GdipCreateFromHDC(hdc: SPtr, graphics: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let graphics = nt_types::wide(graphics);
     if graphics == 0 {
         return INVALID_PARAMETER;
     }
@@ -289,7 +303,8 @@ pub extern "system" fn GdipCreateFromHDC(hdc: u64, graphics: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDeleteGraphics(graphics: u64) -> u32 {
+pub extern "system" fn GdipDeleteGraphics(graphics: Ptr) -> u32 {
+    let graphics = nt_types::wide(graphics);
     if objects::get::<Graphics>(graphics, TAG_GRAPHICS).is_none() {
         return INVALID_PARAMETER;
     }
@@ -310,17 +325,20 @@ fn set_mode(graphics: u64, v: i32, ok: bool, set: impl FnOnce(&mut Graphics, u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetSmoothingMode(graphics: u64, mode: i32) -> u32 {
+pub extern "system" fn GdipSetSmoothingMode(graphics: Ptr, mode: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     set_mode(graphics, mode, (0..=5).contains(&mode), |g, v| g.target.smoothing = v)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetCompositingMode(graphics: u64, mode: i32) -> u32 {
+pub extern "system" fn GdipSetCompositingMode(graphics: Ptr, mode: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     set_mode(graphics, mode, (0..=1).contains(&mode), |g, v| g.target.compositing = v)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetCompositingQuality(graphics: u64, quality: i32) -> u32 {
+pub extern "system" fn GdipSetCompositingQuality(graphics: Ptr, quality: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     set_mode(graphics, quality, (0..=4).contains(&quality), |g, v| {
         if v == 3 {
             limit(2, b"limit gdiplus-gamma: CompositingQualityGammaCorrected blends without gamma (D744)");
@@ -330,7 +348,8 @@ pub extern "system" fn GdipSetCompositingQuality(graphics: u64, quality: i32) ->
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetTextRenderingHint(graphics: u64, hint: i32) -> u32 {
+pub extern "system" fn GdipSetTextRenderingHint(graphics: Ptr, hint: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     set_mode(graphics, hint, (0..=5).contains(&hint), |g, v| g.target.text_hint = v)
 }
 
@@ -347,7 +366,8 @@ pub(crate) fn unit_scale(unit: u32, dpi: f32) -> Option<f32> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetPageUnit(graphics: u64, unit: i32) -> u32 {
+pub extern "system" fn GdipSetPageUnit(graphics: Ptr, unit: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     set_mode(graphics, unit, (1..=6).contains(&unit), |g, v| {
         g.unit = v;
         g.target.scale = unit_scale(v, g.dpi).unwrap_or(1.0);
@@ -394,19 +414,22 @@ fn multiply_world(graphics: u64, n: [f32; 6], order: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipScaleWorldTransform(graphics: u64, sx: f32, sy: f32, order: u32) -> u32 {
+pub extern "system" fn GdipScaleWorldTransform(graphics: Ptr, sx: f32, sy: f32, order: u32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     multiply_world(graphics, [sx, 0.0, 0.0, sy, 0.0, 0.0], order)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipTranslateWorldTransform(graphics: u64, dx: f32, dy: f32, order: u32) -> u32 {
+pub extern "system" fn GdipTranslateWorldTransform(graphics: Ptr, dx: f32, dy: f32, order: u32) -> u32 {
+    let graphics = nt_types::wide(graphics);
     multiply_world(graphics, [1.0, 0.0, 0.0, 1.0, dx, dy], order)
 }
 
 // ------------------------------------------------------------ brushes and pens
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateSolidFill(argb: u32, brush: u64) -> u32 {
+pub extern "system" fn GdipCreateSolidFill(argb: u32, brush: Ptr) -> u32 {
+    let brush = nt_types::wide(brush);
     if brush == 0 {
         return INVALID_PARAMETER;
     }
@@ -417,14 +440,16 @@ pub extern "system" fn GdipCreateSolidFill(argb: u32, brush: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetSolidFillColor(brush: u64, argb: u32) -> u32 {
+pub extern "system" fn GdipSetSolidFillColor(brush: Ptr, argb: u32) -> u32 {
+    let brush = nt_types::wide(brush);
     let Some(p) = objects::get::<Brush>(brush, TAG_BRUSH) else { return INVALID_PARAMETER };
     field!(p, Brush.argb).write(argb);
     OK
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDeleteBrush(brush: u64) -> u32 {
+pub extern "system" fn GdipDeleteBrush(brush: Ptr) -> u32 {
+    let brush = nt_types::wide(brush);
     if objects::get::<Brush>(brush, TAG_BRUSH).is_none() {
         return INVALID_PARAMETER;
     }
@@ -447,7 +472,8 @@ fn new_pen(argb: u32, width: f32, unit: u32, pen: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCreatePen1(argb: u32, width: f32, unit: u32, pen: u64) -> u32 {
+pub extern "system" fn GdipCreatePen1(argb: u32, width: f32, unit: u32, pen: Ptr) -> u32 {
+    let pen = nt_types::wide(pen);
     if pen == 0 {
         return INVALID_PARAMETER;
     }
@@ -455,7 +481,9 @@ pub extern "system" fn GdipCreatePen1(argb: u32, width: f32, unit: u32, pen: u64
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCreatePen2(brush: u64, width: f32, unit: u32, pen: u64) -> u32 {
+pub extern "system" fn GdipCreatePen2(brush: Ptr, width: f32, unit: u32, pen: Ptr) -> u32 {
+    let brush = nt_types::wide(brush);
+    let pen = nt_types::wide(pen);
     if pen == 0 {
         return INVALID_PARAMETER;
     }
@@ -464,7 +492,8 @@ pub extern "system" fn GdipCreatePen2(brush: u64, width: f32, unit: u32, pen: u6
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDeletePen(pen: u64) -> u32 {
+pub extern "system" fn GdipDeletePen(pen: Ptr) -> u32 {
+    let pen = nt_types::wide(pen);
     if objects::get::<Pen>(pen, TAG_PEN).is_none() {
         return INVALID_PARAMETER;
     }
@@ -475,7 +504,9 @@ pub extern "system" fn GdipDeletePen(pen: u64) -> u32 {
 // ------------------------------------------------------------ fonts
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateFontFromLogfontA(_hdc: u64, logfont: u64, font: u64) -> u32 {
+pub extern "system" fn GdipCreateFontFromLogfontA(_hdc: SPtr, logfont: Ptr, font: Ptr) -> u32 {
+    let logfont = nt_types::wide(logfont);
+    let font = nt_types::wide(font);
     if logfont == 0 || font == 0 {
         return INVALID_PARAMETER;
     }
@@ -519,7 +550,8 @@ pub extern "system" fn GdipCreateFontFromLogfontA(_hdc: u64, logfont: u64, font:
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDeleteFont(font: u64) -> u32 {
+pub extern "system" fn GdipDeleteFont(font: Ptr) -> u32 {
+    let font = nt_types::wide(font);
     if objects::get::<Font>(font, TAG_FONT).is_none() {
         return INVALID_PARAMETER;
     }
@@ -534,7 +566,8 @@ pub extern "system" fn GdipDeleteFont(font: u64) -> u32 {
 const GENERIC_DEFAULT: Format = Format { tag: TAG_FORMAT, flags: 0, align: 0, line_align: 0, trimming: 1, generic: 1 };
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipStringFormatGetGenericDefault(format: u64) -> u32 {
+pub extern "system" fn GdipStringFormatGetGenericDefault(format: Ptr) -> u32 {
+    let format = nt_types::wide(format);
     if format == 0 {
         return INVALID_PARAMETER;
     }
@@ -552,12 +585,14 @@ pub extern "system" fn GdipStringFormatGetGenericDefault(format: u64) -> u32 {
             }
         };
     }
-    ptr::write_u64(format, p);
+    ptr::store_ptr(format, p);
     OK
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipCloneStringFormat(format: u64, out: u64) -> u32 {
+pub extern "system" fn GdipCloneStringFormat(format: Ptr, out: Ptr) -> u32 {
+    let format = nt_types::wide(format);
+    let out = nt_types::wide(out);
     if out == 0 {
         return INVALID_PARAMETER;
     }
@@ -568,7 +603,8 @@ pub extern "system" fn GdipCloneStringFormat(format: u64, out: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDeleteStringFormat(format: u64) -> u32 {
+pub extern "system" fn GdipDeleteStringFormat(format: Ptr) -> u32 {
+    let format = nt_types::wide(format);
     let Some(p) = objects::get::<Format>(format, TAG_FORMAT) else { return INVALID_PARAMETER };
     if field!(p, Format.generic).read() == 0 {
         objects::destroy(format);
@@ -589,21 +625,25 @@ fn set_format(format: u64, ok: bool, set: impl FnOnce(&mut Format)) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetStringFormatFlags(format: u64, flags: i32) -> u32 {
+pub extern "system" fn GdipSetStringFormatFlags(format: Ptr, flags: i32) -> u32 {
+    let format = nt_types::wide(format);
     set_format(format, true, |f| f.flags = flags as u32)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetStringFormatAlign(format: u64, align: i32) -> u32 {
+pub extern "system" fn GdipSetStringFormatAlign(format: Ptr, align: i32) -> u32 {
+    let format = nt_types::wide(format);
     set_format(format, (0..=2).contains(&align), |f| f.align = align as u32)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetStringFormatLineAlign(format: u64, align: i32) -> u32 {
+pub extern "system" fn GdipSetStringFormatLineAlign(format: Ptr, align: i32) -> u32 {
+    let format = nt_types::wide(format);
     set_format(format, (0..=2).contains(&align), |f| f.line_align = align as u32)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetStringFormatTrimming(format: u64, trimming: i32) -> u32 {
+pub extern "system" fn GdipSetStringFormatTrimming(format: Ptr, trimming: i32) -> u32 {
+    let format = nt_types::wide(format);
     set_format(format, (0..=5).contains(&trimming), |f| f.trimming = trimming as u32)
 }

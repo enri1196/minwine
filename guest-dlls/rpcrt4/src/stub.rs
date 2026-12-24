@@ -7,17 +7,20 @@
 //! `[comm_status]`/`[fault_status]` parameters; a failed server call raises
 //! too, and the server's guard (ptr.rs) turns that into a fault PDU.
 
+mod abi;
+pub(crate) mod ptr;
+
 use rpc::ndr::{self, Fault, Mem, ParseError, Proc, call};
 use rpc::status::*;
 use rpc::{NDR20, NDR64, SyntaxId};
 
-use crate::abi::{
-    MidlServerInfo, MidlStubDesc, MidlStublessProxyInfo, MidlSyntaxInfo, RpcInterface, RpcMessage, SyntaxBytes,
-};
+use crate::abi::{RpcInterface, SyntaxBytes};
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::{binding, heap, log, raise};
+pub(crate) use abi::{MidlServerInfo, MidlSyntaxInfo, RpcCallAttributesV3, RpcDispatchTable, RpcMessage};
+use abi::{MidlStubDesc, MidlStublessProxyInfo};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use ptr::{GuestPtr, GuestSlice};
 
 /// The guest process's memory, with a stub descriptor's
 /// `pfnAllocate`/`pfnFree`.
@@ -275,7 +278,7 @@ fn server(msg: u64, proc: &Proc<ProcessHeap>, desc: u64, manager: u64) {
     if let Some(slot) = call::handle_slot(proc, stack) {
         GuestPtr::<u64>::new(slot).write(message.handle);
     }
-    let r = crate::ptr::invoke(manager, stack, size / 8);
+    let r = ptr::invoke(manager, stack, size / 8);
     let ret = match r {
         Ok(v) => {
             let float = proc.params.iter().any(|p| {

@@ -59,6 +59,7 @@ use nt_types::abi::{BuffPtr, ObjectAttributes, UnicodeString};
 use nt_types::hid::{self as hidt, record as hr};
 use nt_types::window::{self as op, monitor_device as md};
 use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{Ptr, SPtr};
 
 mod imports;
 
@@ -93,27 +94,27 @@ const SPINT_ACTIVE: u32 = 1;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 nt_types::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, x86 = 28, no_padding)]
     /// `SP_DEVICE_INTERFACE_DATA` on x64; `Reserved` holds the device's
     /// index + 1. The program's memory: reached through a `GuestPtr` only.
     #[repr(C)]
     struct InterfaceData {
-        cb_size: u32 = 0,
-        interface_class_guid: [u8; 16] = 4,
-        flags: u32 = 20,
-        reserved: u64 = 24,
+        cb_size: u32 = 0 | 0,
+        interface_class_guid: [u8; 16] = 4 | 4,
+        flags: u32 = 20 | 20,
+        reserved: Ptr = 24 | 24,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, x86 = 28, no_padding)]
     /// `SP_DEVINFO_DATA` on x64; `DevInst` is the device's index + 1.
     #[repr(C)]
     struct DevinfoData {
-        cb_size: u32 = 0,
-        class_guid: [u8; 16] = 4,
-        dev_inst: u32 = 20,
-        reserved: u64 = 24,
+        cb_size: u32 = 0 | 0,
+        class_guid: [u8; 16] = 4 | 4,
+        dev_inst: u32 = 20 | 20,
+        reserved: Ptr = 24 | 24,
     }
 }
 
@@ -122,8 +123,9 @@ const INTERFACE_DATA_SIZE: u32 = size_of::<InterfaceData>() as u32;
 /// `sizeof(SP_DEVINFO_DATA)`.
 const DEVINFO_DATA_SIZE: u32 = size_of::<DevinfoData>() as u32;
 /// `sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)` on x64: `cbSize` and one
-/// unit of `DevicePath` at 4, padded.
-const DETAIL_DATA_SIZE: u32 = 8;
+/// unit of `DevicePath` at 4, padded; 6 on x86, where `setupapi.h` packs
+/// it (`pshpack1.h`).
+const DETAIL_DATA_SIZE: u32 = nt_types::pick(8, 6) as u32;
 
 /// `GUID_DEVINTERFACE_MONITOR` and `GUID_DEVCLASS_MONITOR`, as stored.
 const MONITOR_INTERFACE: [u8; 16] = guid(0xe6f0_7b5f, 0xee97, 0x4a90, [0xb0, 0x76, 0x33, 0xf5, 0x7b, 0xf4, 0xea, 0xa7]);
@@ -422,7 +424,8 @@ fn device_of(set: Set, data: u64) -> Result<Dev, u32> {
 /// `DIGCF_ALLCLASSES` (or with `DIGCF_DEVICEINTERFACE`, an interface class)
 /// is `ERROR_INVALID_PARAMETER` (Learn: ClassGuid is required then).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiGetClassDevsW(class: u64, _enumerator: u64, _parent: u64, flags: u32) -> u64 {
+pub extern "system" fn SetupDiGetClassDevsW(class: Ptr, _enumerator: Ptr, _parent: Ptr, flags: u32) -> u64 {
+    let class = nt_types::wide(class);
     if flags & !DIGCF_ALL != 0 {
         return fail(ERROR_INVALID_FLAGS, INVALID_HANDLE_VALUE);
     }
@@ -458,7 +461,8 @@ pub extern "system" fn SetupDiGetClassDevsW(class: u64, _enumerator: u64, _paren
 
 /// `BOOL SetupDiDestroyDeviceInfoList(HDEVINFO DeviceInfoSet)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiDestroyDeviceInfoList(set: u64) -> u32 {
+pub extern "system" fn SetupDiDestroyDeviceInfoList(set: Ptr) -> u32 {
+    let set = nt_types::wide(set);
     let Some((i, _)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
     LIVE.lock()[i] = Set::FREE;
     1
@@ -471,7 +475,11 @@ pub extern "system" fn SetupDiDestroyDeviceInfoList(set: u64) -> u32 {
 /// with a device, that device's only). A `cbSize` that is not the structure's is
 /// `ERROR_INVALID_USER_BUFFER` (inferred order: the handle first).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiEnumDeviceInterfaces(set: u64, device: u64, class: u64, index: u32, data: u64) -> u32 {
+pub extern "system" fn SetupDiEnumDeviceInterfaces(set: Ptr, device: Ptr, class: Ptr, index: u32, data: Ptr) -> u32 {
+    let set = nt_types::wide(set);
+    let device = nt_types::wide(device);
+    let class = nt_types::wide(class);
+    let data = nt_types::wide(data);
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
     if class == 0 {
         return fail(ERROR_INVALID_PARAMETER, 0);
@@ -500,7 +508,7 @@ pub extern "system" fn SetupDiEnumDeviceInterfaces(set: u64, device: u64, class:
     let d = GuestPtr::<InterfaceData>::new(data);
     field!(d, InterfaceData.interface_class_guid).write(dev.interface());
     field!(d, InterfaceData.flags).write(SPINT_ACTIVE);
-    field!(d, InterfaceData.reserved).write(u64::from(dev.inst()));
+    field!(d, InterfaceData.reserved).write(nt_types::narrow(u64::from(dev.inst())));
     1
 }
 
@@ -511,18 +519,24 @@ pub extern "system" fn SetupDiEnumDeviceInterfaces(set: u64, device: u64, class:
 /// DeviceInfoData)`: the interface's device path and its device.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
-    set: u64,
-    data: u64,
-    detail: u64,
+    set: Ptr,
+    data: Ptr,
+    detail: Ptr,
     size: u32,
-    required: u64,
-    device: u64,
+    required: Ptr,
+    device: Ptr,
 ) -> u32 {
+    let set = nt_types::wide(set);
+    let data = nt_types::wide(data);
+    let detail = nt_types::wide(detail);
+    let required = nt_types::wide(required);
+    let device = nt_types::wide(device);
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
     if data == 0 || ptr::read_u32(data) != INTERFACE_DATA_SIZE {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
     let which = field!(GuestPtr::<InterfaceData>::new(data), InterfaceData.reserved).read();
+    let which = nt_types::wide(which);
     let found = u32::try_from(which).ok().and_then(dev).filter(|d| d.in_set(holds));
     let Some(dev) = found else { return fail(ERROR_INVALID_PARAMETER, 0) };
     if detail == 0 && size != 0 {
@@ -556,13 +570,15 @@ pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
 /// failure.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiOpenDevRegKey(
-    set: u64,
-    device: u64,
+    set: Ptr,
+    device: Ptr,
     scope: u32,
     _profile: u32,
     kind: u32,
     access: u32,
 ) -> u64 {
+    let set = nt_types::wide(set);
+    let device = nt_types::wide(device);
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, INVALID_HANDLE_VALUE) };
     if !matches!(scope, DICS_FLAG_GLOBAL | DICS_FLAG_CONFIGSPECIFIC)
         || !matches!(kind, DIREG_DEV | DIREG_DRV | DIREG_BOTH)
@@ -596,7 +612,7 @@ pub extern "system" fn SetupDiOpenDevRegKey(
 /// HWND hwndParent, DWORD Flags)` (D800): the W form; the enumerator is
 /// not read (every device here is the `DISPLAY` enumerator's).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiGetClassDevsA(class: u64, enumerator: u64, parent: u64, flags: u32) -> u64 {
+pub extern "system" fn SetupDiGetClassDevsA(class: Ptr, enumerator: Ptr, parent: Ptr, flags: u32) -> u64 {
     SetupDiGetClassDevsW(class, enumerator, parent, flags)
 }
 
@@ -607,7 +623,9 @@ pub extern "system" fn SetupDiGetClassDevsA(class: u64, enumerator: u64, parent:
 /// is not the structure's is `ERROR_INVALID_USER_BUFFER` (inferred, as
 /// `SetupDiEnumDeviceInterfaces`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiEnumDeviceInfo(set: u64, index: u32, data: u64) -> u32 {
+pub extern "system" fn SetupDiEnumDeviceInfo(set: Ptr, index: u32, data: Ptr) -> u32 {
+    let set = nt_types::wide(set);
+    let data = nt_types::wide(data);
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
     if data == 0 || ptr::read_u32(data) != DEVINFO_DATA_SIZE {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
@@ -771,14 +789,19 @@ fn registry_property(
 /// PDWORD RequiredSize)` (D800).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiGetDeviceRegistryPropertyA(
-    set: u64,
-    device: u64,
+    set: Ptr,
+    device: Ptr,
     property: u32,
-    kind: u64,
-    buffer: u64,
+    kind: Ptr,
+    buffer: Ptr,
     size: u32,
-    required: u64,
+    required: Ptr,
 ) -> u32 {
+    let set = nt_types::wide(set);
+    let device = nt_types::wide(device);
+    let kind = nt_types::wide(kind);
+    let buffer = nt_types::wide(buffer);
+    let required = nt_types::wide(required);
     registry_property(set, device, property, kind, buffer, size, required, false)
 }
 
@@ -786,14 +809,19 @@ pub extern "system" fn SetupDiGetDeviceRegistryPropertyA(
 /// UTF-16.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiGetDeviceRegistryPropertyW(
-    set: u64,
-    device: u64,
+    set: Ptr,
+    device: Ptr,
     property: u32,
-    kind: u64,
-    buffer: u64,
+    kind: Ptr,
+    buffer: Ptr,
     size: u32,
-    required: u64,
+    required: Ptr,
 ) -> u32 {
+    let set = nt_types::wide(set);
+    let device = nt_types::wide(device);
+    let kind = nt_types::wide(kind);
+    let buffer = nt_types::wide(buffer);
+    let required = nt_types::wide(required);
     registry_property(set, device, property, kind, buffer, size, required, true)
 }
 
@@ -802,7 +830,11 @@ pub extern "system" fn SetupDiGetDeviceRegistryPropertyW(
 /// DeviceInstanceIdSize, PDWORD RequiredSize)` (D800): the device's
 /// instance id; the size in characters, its NUL counted.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiGetDeviceInstanceIdW(set: u64, device: u64, id: u64, size: u32, required: u64) -> u32 {
+pub extern "system" fn SetupDiGetDeviceInstanceIdW(set: Ptr, device: Ptr, id: Ptr, size: u32, required: Ptr) -> u32 {
+    let set = nt_types::wide(set);
+    let device = nt_types::wide(device);
+    let id = nt_types::wide(id);
+    let required = nt_types::wide(required);
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
     let t = match device_of(holds, device) {
         Ok(d) => d.instance_id(),
@@ -838,14 +870,17 @@ const ERROR_NOT_FOUND: u32 = 1168;
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetupDiGetClassDevsExW(
-    class: u64,
-    enumerator: u64,
-    parent: u64,
+    class: Ptr,
+    enumerator: Ptr,
+    parent: Ptr,
     flags: u32,
-    existing: u64,
-    machine: u64,
-    reserved: u64,
+    existing: SPtr,
+    machine: Ptr,
+    reserved: Ptr,
 ) -> u64 {
+    let existing = nt_types::wide_s(existing);
+    let machine = nt_types::wide(machine);
+    let reserved = nt_types::wide(reserved);
     if reserved != 0 {
         return fail(ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE);
     }
@@ -920,15 +955,21 @@ fn spdrp_of(pid: u32) -> Option<u32> {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetupDiGetDevicePropertyW(
-    set: u64,
-    device: u64,
-    key: u64,
-    kind: u64,
-    buffer: u64,
+    set: Ptr,
+    device: Ptr,
+    key: SPtr,
+    kind: Ptr,
+    buffer: Ptr,
     size: u32,
-    required: u64,
+    required: Ptr,
     flags: u32,
 ) -> u32 {
+    let set = nt_types::wide(set);
+    let device = nt_types::wide(device);
+    let key = nt_types::wide_s(key);
+    let kind = nt_types::wide(kind);
+    let buffer = nt_types::wide(buffer);
+    let required = nt_types::wide(required);
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
     if flags != 0 {
         return fail(ERROR_INVALID_FLAGS, 0);
@@ -993,7 +1034,8 @@ const CR_BUFFER_SMALL: u32 = 0x1A;
 /// order inferred). cfgmgr32's own device nodes (its root, D770) are not
 /// these (`limit devinst-namespaces`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_IDW(inst: u32, buffer: u64, len: u32, flags: u32) -> u32 {
+pub extern "system" fn CM_Get_Device_IDW(inst: u32, buffer: Ptr, len: u32, flags: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     if buffer == 0 {
         return CR_INVALID_POINTER;
     }
@@ -1153,7 +1195,9 @@ fn each_id(filter: u64, flags: u32, mut each: impl FnMut(&[u16])) -> Result<(), 
 /// and the list's final NUL counted (an empty list is 1, inferred). NULL
 /// `pulLen` is `CR_INVALID_POINTER` (Learn's parameter rules).
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: u64, filter: u64, flags: u32) -> u32 {
+pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: Ptr, filter: Ptr, flags: u32) -> u32 {
+    let len = nt_types::wide(len);
+    let filter = nt_types::wide(filter);
     if len == 0 {
         return CR_INVALID_POINTER;
     }
@@ -1173,7 +1217,9 @@ pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: u64, filter: u64, flags:
 /// `CR_INVALID_POINTER`; a list longer than `BufferLen` characters is
 /// `CR_BUFFER_SMALL` (Learn), the buffer then holding no list (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_ListW(filter: u64, buffer: u64, len: u32, flags: u32) -> u32 {
+pub extern "system" fn CM_Get_Device_ID_ListW(filter: Ptr, buffer: Ptr, len: u32, flags: u32) -> u32 {
+    let filter = nt_types::wide(filter);
+    let buffer = nt_types::wide(buffer);
     if buffer == 0 || len == 0 {
         return CR_INVALID_POINTER;
     }
@@ -1206,7 +1252,9 @@ const LOCATE_BITS: u32 = 0x07;
 /// unknown flags `CR_INVALID_FLAG` (Learn, order inferred). `*pdnDevInst`
 /// is 0 on failure (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Locate_DevNodeW(inst: u64, id: u64, flags: u32) -> u32 {
+pub extern "system" fn CM_Locate_DevNodeW(inst: Ptr, id: Ptr, flags: u32) -> u32 {
+    let inst = nt_types::wide(inst);
+    let id = nt_types::wide(id);
     if inst == 0 {
         return CR_INVALID_POINTER;
     }
@@ -1246,13 +1294,15 @@ const ERROR_FILE_NOT_FOUND: u32 = 2;
 /// XeSS's driver lookup then takes its no-driver path.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupGetInfDriverStoreLocationW(
-    name: u64,
-    _platform: u64,
-    _locale: u64,
-    buffer: u64,
+    name: Ptr,
+    _platform: Ptr,
+    _locale: Ptr,
+    buffer: Ptr,
     size: u32,
-    _required: u64,
+    _required: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let buffer = nt_types::wide(buffer);
     if name == 0 || ptr::read_u16(name) == 0 || (buffer == 0 && size != 0) {
         return fail(ERROR_INVALID_PARAMETER, 0);
     }
@@ -1346,13 +1396,19 @@ fn class_guids_from_name(name: u64, wide: bool, list: u64, size: u32, required: 
 /// DWORD ClassGuidListSize, PDWORD RequiredSize)` (D958): God of War
 /// Ragnarök's PS PC SDK asks for `processor`'s.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiClassGuidsFromNameA(name: u64, list: u64, size: u32, required: u64) -> u32 {
+pub extern "system" fn SetupDiClassGuidsFromNameA(name: Ptr, list: Ptr, size: u32, required: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let list = nt_types::wide(list);
+    let required = nt_types::wide(required);
     class_guids_from_name(name, false, list, size, required)
 }
 
 /// `BOOL SetupDiClassGuidsFromNameW(PCWSTR ClassName, LPGUID ClassGuidList,
 /// DWORD ClassGuidListSize, PDWORD RequiredSize)` (D958).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetupDiClassGuidsFromNameW(name: u64, list: u64, size: u32, required: u64) -> u32 {
+pub extern "system" fn SetupDiClassGuidsFromNameW(name: Ptr, list: Ptr, size: u32, required: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let list = nt_types::wide(list);
+    let required = nt_types::wide(required);
     class_guids_from_name(name, true, list, size, required)
 }

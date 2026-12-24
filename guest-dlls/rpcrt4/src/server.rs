@@ -18,9 +18,10 @@ use rpc::pdu::{self, Assembler, Auth, BindAck, CtxResult, Fed, ptype};
 use rpc::status::*;
 use rpc::{NDR20, NDR64, SyntaxId};
 
-use crate::abi::{MidlServerInfo, MidlSyntaxInfo, RpcCallAttributesV3, RpcDispatchTable, RpcInterface, RpcMessage};
+use crate::abi::RpcInterface;
 use crate::binding::{self, Call, HANDLES, Obj, authn_service};
 use crate::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::stub::{MidlServerInfo, MidlSyntaxInfo, RpcCallAttributesV3, RpcDispatchTable, RpcMessage};
 use crate::{Units, heap, log, units};
 
 /// `RPC_IF_AUTOLISTEN`, `RPC_IF_ALLOW_SECURE_ONLY`.
@@ -432,7 +433,7 @@ fn dispatch(
     // RpcServerRegisterIf2); not RPC_S_OK refuses the call.
     if callback != 0 && !allowed.contains(&id) {
         let args = [spec, h];
-        match crate::ptr::invoke(callback, args.as_ptr() as u64, 2) {
+        match crate::stub::ptr::invoke(callback, args.as_ptr() as u64, 2) {
             Ok(r) if r.rax as u32 == 0 => allowed.push(id),
             Ok(_) => return Err((RPC_S_ACCESS_DENIED, false)),
             Err(code) => return Err((code, false)),
@@ -461,7 +462,7 @@ fn dispatch(
         ..RpcMessage::default()
     });
     let args = [msg.addr()];
-    let r = crate::ptr::invoke(routine, args.as_ptr() as u64, 1);
+    let r = crate::stub::ptr::invoke(routine, args.as_ptr() as u64, 1);
     let out = field!(m, RpcMessage.buffer).read();
     let len = field!(m, RpcMessage.buffer_length).read();
     let result = match r {

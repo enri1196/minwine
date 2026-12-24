@@ -1,0 +1,5 @@
+# m11_winhttp_inline in a 32-bit process (D1130).
+exe = m11_wow64_winhttp_inline.exe
+since = M11
+oracle = no
+timeout-seconds = 60

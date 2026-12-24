@@ -3,5 +3,5 @@
 //! wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn NtOpenKey(key: u64, access: u32, oa: u64) -> u32;
+    fn NtOpenKey(key: SPtr, access: u32, oa: Ptr) -> u32;
 }

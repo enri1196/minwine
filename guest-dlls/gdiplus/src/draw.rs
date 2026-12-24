@@ -3,6 +3,7 @@
 //! (its DC or bitmap and its state, its world transform included).
 //! The pixels are `crates/gdiplus`'s.
 
+use nt_types::Ptr;
 use nt_types::abi::RectF;
 use nt_types::window::{GpString, gdi_dc as sel};
 
@@ -30,7 +31,9 @@ fn send(args: &[u64]) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipFillRectangleI(graphics: u64, brush: u64, x: i32, y: i32, w: i32, h: i32) -> u32 {
+pub extern "system" fn GdipFillRectangleI(graphics: Ptr, brush: Ptr, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
+    let brush = nt_types::wide(brush);
     let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
     if w <= 0 || h <= 0 {
         return OK;
@@ -54,7 +57,9 @@ fn target_and_pen(graphics: u64, pen: u64) -> Option<(u64, u32, u64, u64)> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDrawLineI(graphics: u64, pen: u64, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+pub extern "system" fn GdipDrawLineI(graphics: Ptr, pen: Ptr, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
+    let pen = nt_types::wide(pen);
     let Some((target, argb, width, world)) = target_and_pen(graphics, pen) else { return INVALID_PARAMETER };
     send(&[
         sel::GP_LINE,
@@ -70,7 +75,9 @@ pub extern "system" fn GdipDrawLineI(graphics: u64, pen: u64, x1: i32, y1: i32, 
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipFillEllipseI(graphics: u64, brush: u64, x: i32, y: i32, w: i32, h: i32) -> u32 {
+pub extern "system" fn GdipFillEllipseI(graphics: Ptr, brush: Ptr, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
+    let brush = nt_types::wide(brush);
     let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
     if w <= 0 || h <= 0 {
         return OK;
@@ -79,7 +86,9 @@ pub extern "system" fn GdipFillEllipseI(graphics: u64, brush: u64, x: i32, y: i3
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDrawRectangleI(graphics: u64, pen: u64, x: i32, y: i32, w: i32, h: i32) -> u32 {
+pub extern "system" fn GdipDrawRectangleI(graphics: Ptr, pen: Ptr, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let graphics = nt_types::wide(graphics);
+    let pen = nt_types::wide(pen);
     let Some((target, argb, width, world)) = target_and_pen(graphics, pen) else { return INVALID_PARAMETER };
     if w < 0 || h < 0 {
         return OK;
@@ -99,14 +108,20 @@ pub extern "system" fn GdipDrawRectangleI(graphics: u64, pen: u64, x: i32, y: i3
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipDrawString(
-    graphics: u64,
-    string: u64,
+    graphics: Ptr,
+    string: Ptr,
     length: i32,
-    font: u64,
-    layout: u64,
-    format: u64,
-    brush: u64,
+    font: Ptr,
+    layout: Ptr,
+    format: Ptr,
+    brush: Ptr,
 ) -> u32 {
+    let graphics = nt_types::wide(graphics);
+    let string = nt_types::wide(string);
+    let font = nt_types::wide(font);
+    let layout = nt_types::wide(layout);
+    let format = nt_types::wide(format);
+    let brush = nt_types::wide(brush);
     let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
     let Some(f) = objects::get::<Font>(font, TAG_FONT) else { return INVALID_PARAMETER };
     if string == 0 || layout == 0 || length < -1 {

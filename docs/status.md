@@ -2233,6 +2233,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   PlaySound) and mmdevapi (WASAPI's shared mode). dsound and xaudio2_9 are
   64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
   `_playsound`, `_mmdevice` and `m11_wow64_wasapi*`.
+- 32-bit programs, five more DLLs (M11, D1130): usp10, setupapi, winhttp and
+  gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
+  binding functions (its server and MIDL stubs are 64-bit only). Cases
+  `m11_wow64_usp10`, `_setupapi`, `_winhttp*`, `_gdiplus` and `_rpc`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

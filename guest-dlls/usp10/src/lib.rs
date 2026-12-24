@@ -22,6 +22,7 @@ use imports::HeapBlock;
 use nt_types::abi::{LogFontW, usp};
 use nt_types::window::{self as op, uniscribe as sel};
 use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{Ptr, SPtr};
 
 guest_common::dll_entry!();
 
@@ -56,7 +57,7 @@ fn bridge(args: &[u64]) -> u32 {
 /// `*psc` NULL: E_PENDING without a DC; else a new cache of the DC's
 /// current font, stored in `*psc`. A cache whatever `hdc` is.
 fn cache_font(hdc: u64, psc: u64) -> Result<u64, u32> {
-    let cache = ptr::read_u64(psc);
+    let cache = ptr::load_ptr(psc);
     if cache != 0 {
         if ptr::read_u64(cache) != CACHE_TAG {
             return Err(usp::E_INVALIDARG);
@@ -73,7 +74,7 @@ fn cache_font(hdc: u64, psc: u64) -> Result<u64, u32> {
     }
     ptr::write_u64(block.addr(), CACHE_TAG);
     let cache = block.into_raw();
-    ptr::write_u64(psc, cache);
+    ptr::store_ptr(psc, cache);
     Ok(cache + CACHE_FONT)
 }
 
@@ -82,14 +83,19 @@ fn cache_font(hdc: u64, psc: u64) -> Result<u64, u32> {
 /// *psState, SCRIPT_ITEM *pItems, int *pcItems)` (D752 §4).
 #[unsafe(no_mangle)]
 pub extern "system" fn ScriptItemize(
-    chars: u64,
+    chars: Ptr,
     count: i32,
     max_items: i32,
-    control: u64,
-    state: u64,
-    items: u64,
-    items_out: u64,
+    control: Ptr,
+    state: Ptr,
+    items: Ptr,
+    items_out: Ptr,
 ) -> u32 {
+    let chars = nt_types::wide(chars);
+    let control = nt_types::wide(control);
+    let state = nt_types::wide(state);
+    let items = nt_types::wide(items);
+    let items_out = nt_types::wide(items_out);
     if chars == 0 || items == 0 || count <= 0 || max_items < 2 {
         return usp::E_INVALIDARG;
     }
@@ -102,17 +108,25 @@ pub extern "system" fn ScriptItemize(
 /// (D752 §5).
 #[unsafe(no_mangle)]
 pub extern "system" fn ScriptShape(
-    hdc: u64,
-    psc: u64,
-    chars: u64,
+    hdc: SPtr,
+    psc: Ptr,
+    chars: Ptr,
     count: i32,
     max_glyphs: i32,
-    psa: u64,
-    glyphs: u64,
-    clusters: u64,
-    visattr: u64,
-    glyphs_out: u64,
+    psa: Ptr,
+    glyphs: Ptr,
+    clusters: Ptr,
+    visattr: Ptr,
+    glyphs_out: Ptr,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let psc = nt_types::wide(psc);
+    let chars = nt_types::wide(chars);
+    let psa = nt_types::wide(psa);
+    let glyphs = nt_types::wide(glyphs);
+    let clusters = nt_types::wide(clusters);
+    let visattr = nt_types::wide(visattr);
+    let glyphs_out = nt_types::wide(glyphs_out);
     if psc == 0 || chars == 0 || psa == 0 || glyphs == 0 || clusters == 0 || visattr == 0 || glyphs_out == 0 {
         return usp::E_INVALIDARG;
     }
@@ -131,16 +145,24 @@ pub extern "system" fn ScriptShape(
 /// *piAdvance, GOFFSET *pGoffset, ABC *pABC)` (D752 §6).
 #[unsafe(no_mangle)]
 pub extern "system" fn ScriptPlace(
-    hdc: u64,
-    psc: u64,
-    glyphs: u64,
+    hdc: SPtr,
+    psc: Ptr,
+    glyphs: Ptr,
     count: i32,
-    visattr: u64,
-    psa: u64,
-    advances: u64,
-    offsets: u64,
-    abc: u64,
+    visattr: Ptr,
+    psa: Ptr,
+    advances: Ptr,
+    offsets: Ptr,
+    abc: Ptr,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let psc = nt_types::wide(psc);
+    let glyphs = nt_types::wide(glyphs);
+    let visattr = nt_types::wide(visattr);
+    let psa = nt_types::wide(psa);
+    let advances = nt_types::wide(advances);
+    let offsets = nt_types::wide(offsets);
+    let abc = nt_types::wide(abc);
     if psc == 0 || glyphs == 0 || visattr == 0 || psa == 0 || advances == 0 || count <= 0 {
         return usp::E_INVALIDARG;
     }
@@ -154,7 +176,10 @@ pub extern "system" fn ScriptPlace(
 /// `HRESULT ScriptBreak(const WCHAR *pwcChars, int cChars, const
 /// SCRIPT_ANALYSIS *psa, SCRIPT_LOGATTR *psla)` (D752 §8).
 #[unsafe(no_mangle)]
-pub extern "system" fn ScriptBreak(chars: u64, count: i32, psa: u64, logattr: u64) -> u32 {
+pub extern "system" fn ScriptBreak(chars: Ptr, count: i32, psa: Ptr, logattr: Ptr) -> u32 {
+    let chars = nt_types::wide(chars);
+    let psa = nt_types::wide(psa);
+    let logattr = nt_types::wide(logattr);
     if chars == 0 || psa == 0 || logattr == 0 || count <= 0 {
         return usp::E_INVALIDARG;
     }
@@ -164,7 +189,10 @@ pub extern "system" fn ScriptBreak(chars: u64, count: i32, psa: u64, logattr: u6
 /// `HRESULT ScriptLayout(int cRuns, const BYTE *pbLevel, int
 /// *piVisualToLogical, int *piLogicalToVisual)` (D752 §9).
 #[unsafe(no_mangle)]
-pub extern "system" fn ScriptLayout(runs: i32, levels: u64, visual_to_logical: u64, logical_to_visual: u64) -> u32 {
+pub extern "system" fn ScriptLayout(runs: i32, levels: Ptr, visual_to_logical: Ptr, logical_to_visual: Ptr) -> u32 {
+    let levels = nt_types::wide(levels);
+    let visual_to_logical = nt_types::wide(visual_to_logical);
+    let logical_to_visual = nt_types::wide(logical_to_visual);
     if runs <= 0 || levels == 0 {
         return usp::E_INVALIDARG;
     }
@@ -176,14 +204,18 @@ pub extern "system" fn ScriptLayout(runs: i32, levels: u64, visual_to_logical: u
 /// SCRIPT_VISATTR *psva, int *piDx)` (D752 §10): S_OK in all cases (doc).
 #[unsafe(no_mangle)]
 pub extern "system" fn ScriptGetLogicalWidths(
-    psa: u64,
+    psa: Ptr,
     chars: i32,
     glyphs: i32,
-    widths: u64,
-    clusters: u64,
-    _psva: u64,
-    out: u64,
+    widths: Ptr,
+    clusters: Ptr,
+    _psva: Ptr,
+    out: Ptr,
 ) -> u32 {
+    let psa = nt_types::wide(psa);
+    let widths = nt_types::wide(widths);
+    let clusters = nt_types::wide(clusters);
+    let out = nt_types::wide(out);
     if psa != 0 && widths != 0 && clusters != 0 && out != 0 && chars > 0 && glyphs > 0 {
         let _ = bridge(&[sel::LOGICAL_WIDTHS, psa, int(chars), int(glyphs), widths, clusters, out]);
     }
@@ -194,12 +226,13 @@ pub extern "system" fn ScriptGetLogicalWidths(
 /// cache and always sets `*psc` to NULL. A NULL `*psc` is S_OK; a NULL
 /// `psc`, or a cache minwine did not make (not freed), E_INVALIDARG.
 #[unsafe(no_mangle)]
-pub extern "system" fn ScriptFreeCache(psc: u64) -> u32 {
+pub extern "system" fn ScriptFreeCache(psc: Ptr) -> u32 {
+    let psc = nt_types::wide(psc);
     if psc == 0 {
         return usp::E_INVALIDARG;
     }
-    let cache = ptr::read_u64(psc);
-    ptr::write_u64(psc, 0);
+    let cache = ptr::load_ptr(psc);
+    ptr::store_ptr(psc, 0);
     if cache == 0 {
         return usp::S_OK;
     }

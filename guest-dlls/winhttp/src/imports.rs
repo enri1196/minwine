@@ -6,20 +6,20 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn NtCreateEvent(handle: u64, access: u32, oa: u64, event_type: u32, initial: u8) -> u32;
-    fn NtSetEvent(handle: u64, previous: u64) -> u32;
-    fn NtResetEvent(handle: u64, previous: u64) -> u32;
-    fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32;
-    fn NtClose(handle: u64) -> u32;
-    fn NtOpenKey(key: u64, access: u32, oa: u64) -> u32;
-    fn NtEnumerateKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
-    fn NtQueryValueKey(key: u64, name: u64, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn NtCreateEvent(handle: SPtr, access: u32, oa: Ptr, event_type: u32, initial: u8) -> u32;
+    fn NtSetEvent(handle: SPtr, previous: Ptr) -> u32;
+    fn NtResetEvent(handle: SPtr, previous: Ptr) -> u32;
+    fn NtWaitForSingleObject(handle: SPtr, alertable: u8, timeout: Ptr) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
+    fn NtOpenKey(key: SPtr, access: u32, oa: Ptr) -> u32;
+    fn NtEnumerateKey(key: SPtr, index: u32, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
+    fn NtQueryValueKey(key: SPtr, name: Ptr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateThread(sa: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
+    fn CreateThread(sa: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
     fn GetCurrentThreadId() -> u32;
 }
 

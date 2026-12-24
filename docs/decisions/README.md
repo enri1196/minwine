@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1111 entries: 1098 active, 13 superseded.
+1112 entries: 1099 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1136,5 +1136,6 @@ is in `claude.md`, section "Decisions".
 | D1127 | M11: SHBrowseForFolder is a folder tree in comdlg32 | active | M11 | — | — | [D1127-m11-shbrowseforfolder-is-a-folder-tree-in-comdlg32.md](D1127-m11-shbrowseforfolder-is-a-folder-tree-in-comdlg32.md) |
 | D1128 | M11 WoW64: Winsock and the small system DLLs for 32-bit programs | active | M11 | — | — | [D1128-m11-winsock-and-the-small-system-dlls-for-32-bit-programs.md](D1128-m11-winsock-and-the-small-system-dlls-for-32-bit-programs.md) |
 | D1129 | M11 WoW64: winmm and mmdevapi for 32-bit programs | active | M11 | — | — | [D1129-m11-winmm-and-mmdevapi-for-32-bit-programs.md](D1129-m11-winmm-and-mmdevapi-for-32-bit-programs.md) |
+| D1130 | usp10, setupapi, winhttp, gdiplus and rpcrt4 for 32-bit programs | active | M11 | — | — | [D1130-m11-usp10-setupapi-winhttp-gdiplus-and-rpcrt4-for-32-bit-programs.md](D1130-m11-usp10-setupapi-winhttp-gdiplus-and-rpcrt4-for-32-bit-programs.md) |
 
 <!-- index:end -->

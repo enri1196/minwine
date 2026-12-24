@@ -7,6 +7,7 @@ use guest_common::ptr::{self, GuestPtr};
 use inet::wininet::add_header;
 use nt_types::abi::Plain;
 use nt_types::http::{self as nh, op};
+use nt_types::{Ptr, SPtr};
 
 use crate::{
     Bytes, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_SUPPORTED,
@@ -43,7 +44,9 @@ pub(crate) fn add_lines(block: &mut Bytes, text: &[u8], modifiers: u32) -> Resul
 /// the headers go with every later send of the request, before that
 /// send's own.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpAddRequestHeaders(h: u64, headers: u64, len: u32, modifiers: u32) -> u32 {
+pub extern "system" fn WinHttpAddRequestHeaders(h: SPtr, headers: Ptr, len: u32, modifiers: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let headers = nt_types::wide(headers);
     let r = (|| {
         let mut block = with_kind(h, Kind::Request, |o| {
             if o.busy {
@@ -147,7 +150,9 @@ fn set_redirects(h: u64, kind: Kind, policy: u32) -> Result<u32, u32> {
 /// `BOOL WinHttpSetOption(HINTERNET hInternet, DWORD dwOption, LPVOID
 /// lpBuffer, DWORD dwBufferLength)` (D835 item 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpSetOption(h: u64, option: u32, buf: u64, len: u32) -> u32 {
+pub extern "system" fn WinHttpSetOption(h: SPtr, option: u32, buf: Ptr, len: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
     set_option(h, option, buf, len).unwrap_or_else(fail)
 }
 
@@ -167,10 +172,10 @@ fn set_option(h: u64, option: u32, buf: u64, len: u32) -> Result<u32, u32> {
             if buf == 0 {
                 return Err(ERROR_INVALID_PARAMETER);
             }
-            if len < 8 {
+            if (len as usize) < size_of::<Ptr>() {
                 return Err(ERROR_INSUFFICIENT_BUFFER);
             }
-            let v = ptr::read_u64(buf);
+            let v = ptr::load_ptr(buf);
             with(h, |o| o.cb.context = v)?;
             Ok(1)
         }
@@ -250,12 +255,13 @@ const ACCESS_TYPE_NO_PROXY: u32 = 1;
 /// lpszProxy; LPWSTR lpszProxyBypass; }` (24 bytes); both strings NULL,
 /// so there is nothing for `GlobalFree`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpGetDefaultProxyConfiguration(info: u64) -> u32 {
+pub extern "system" fn WinHttpGetDefaultProxyConfiguration(info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     if info == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    let p = GuestPtr::<u64>::new(info);
-    p.write(u64::from(ACCESS_TYPE_NO_PROXY));
+    let p = GuestPtr::<Ptr>::new(info);
+    p.write(nt_types::narrow(u64::from(ACCESS_TYPE_NO_PROXY)));
     p.add(1).write(0);
     p.add(2).write(0);
     1
@@ -267,11 +273,12 @@ pub extern "system" fn WinHttpGetDefaultProxyConfiguration(info: u64) -> u32 {
 /// lpszProxyBypass; }` (32 bytes) with no auto-detection and no strings:
 /// direct.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpGetIEProxyConfigForCurrentUser(config: u64) -> u32 {
+pub extern "system" fn WinHttpGetIEProxyConfigForCurrentUser(config: Ptr) -> u32 {
+    let config = nt_types::wide(config);
     if config == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    let p = GuestPtr::<u64>::new(config);
+    let p = GuestPtr::<Ptr>::new(config);
     for i in 0..4 {
         p.add(i).write(0);
     }
