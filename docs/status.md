@@ -871,7 +871,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   last, as Microsoft documents (D1210).
 - With `--steam`, 32-bit games of the time before `steam_api.dll` get the
   `Steam.dll` of the user's own Steam client, unmodified and only with
-  Valve's signature (D1184).
+  Valve's signature (D1184). `WinVerifyTrust` accepts it, and other files signed before
+  2021 with the time stamps of that time (D1207).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -2377,6 +2378,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Fullscreen programs in a smaller display mode (M11, D1205): the picture of a Direct3D,
   Vulkan or OpenGL window has the mode's size and fills the screen, its shape kept, and
   the mouse follows it. Before, only GDI pictures were scaled.
+- A minimized window comes back when the focus returns to it (M11, D1206), so a fullscreen
+  Direct3D 9 game is no longer black after switching away and back.
 - What old games and their setups import (M11, D1200 to D1204), in both widths:
   gdi32's window and viewport extents with their scaling, character placement and the
   ANSI font, metrics and device context functions; user32's ANSI menu and text functions,
