@@ -376,3 +376,8 @@ the rest to the agent that wrote the part.
   so agents write their probes, commit them, and list them in their report. They
   start no run. The main session runs them after the final push, or asks the user
   for an earlier push if an answer blocks an agent.
+- **A window on the user's desktop.** `m9-check --profile nested-wayland
+  --start-compositor` starts cosmic-comp on the inherited `WAYLAND_DISPLAY`. An
+  agent's run opened that window in the user's session for about a minute on
+  2026-12-24. Run the profile only inside a private headless sway, and clear
+  `DISPLAY` and `WAYLAND_DISPLAY` for programs started by hand.
