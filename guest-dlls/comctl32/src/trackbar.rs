@@ -21,7 +21,6 @@ pub(crate) const CLASS: [u16; 18] = [109, 115, 99, 116, 108, 115, 95, 116, 114, 
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_KEYUP: u32 = 0x101;
-const WM_VSCROLL: u32 = 0x115;
 const WM_CTLCOLORSTATIC: u32 = 0x138;
 const WM_QUERYUISTATE: u32 = 0x129;
 
@@ -71,7 +70,6 @@ const TTM_UPDATETIPTEXTW: u32 = 0x439;
 const TIP_FLAGS: u32 = 0x1 | 0x20 | 0x80;
 
 const COLOR_3DDKSHADOW: i32 = 21;
-const CDIS_FOCUS: u32 = 0x10;
 const TIMER_PAGE: u64 = 1;
 /// The page repeat's interval while the button is held (D743, inferred).
 const REPEAT_MS: u32 = 100;

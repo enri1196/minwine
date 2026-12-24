@@ -590,3 +590,21 @@ pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
     }
     hr::S_OK
 }
+
+/// `BOOL IsUserAnAdmin(void)`, also ordinal 680 (D1124): Learn's "wrapper
+/// for CheckTokenMembership" with the Administrators group, which this
+/// process's token has enabled when it runs elevated (D1120).
+pub extern "system" fn IsUserAnAdmin() -> u32 {
+    /// `WinBuiltinAdministratorsSid`.
+    const ADMINISTRATORS: u32 = 26;
+    // SECURITY_MAX_SID_SIZE, 68 bytes.
+    let mut sid = [0u32; 17];
+    let mut size = 68u32;
+    let mut member = 0u32;
+    let sid = GuestPtr::of(&mut sid).addr();
+    let made = k::CreateWellKnownSid(ADMINISTRATORS, 0, sid, GuestPtr::of(&mut size).addr());
+    u32::from(made != 0 && k::CheckTokenMembership(0, sid, GuestPtr::of(&mut member).addr()) != 0 && member != 0)
+}
+
+// At Windows' ordinal, 680 (D1124).
+guest_common::own_entry! { IsUserAnAdmin }

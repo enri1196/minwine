@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** D399, D442
+- **Amended by:** D399, D442, D1123
 - **Superseded by:** —
 
 **Context.** Slice 7d builds D371's dialog manager and MessageBox. Compared

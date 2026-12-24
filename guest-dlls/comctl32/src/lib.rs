@@ -18,9 +18,12 @@
 #![allow(non_snake_case)]
 
 mod ctl;
+mod header;
 mod icon;
 mod imagelist;
 mod imports;
+mod listview;
+mod progress;
 mod ptr;
 mod rebar;
 mod status;
@@ -30,6 +33,7 @@ mod taskdialog;
 mod toolbar;
 mod tooltip;
 mod trackbar;
+mod treeview;
 
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -282,12 +286,12 @@ const CLASSES: [(u32, &[u8], Register); 19] = [
     (TOOLBAR, b"ToolbarWindow32", Some(toolbar::register)),
     (STATUS, b"msctls_statusbar32", Some(status::register)),
     (REBAR, b"ReBarWindow32", Some(rebar::register)),
-    (LISTVIEW, b"SysListView32", None),
-    (HEADER, b"SysHeader32", None),
-    (TREEVIEW, b"SysTreeView32", None),
+    (LISTVIEW, b"SysListView32", Some(listview::register)),
+    (HEADER, b"SysHeader32", Some(header::register)),
+    (TREEVIEW, b"SysTreeView32", Some(treeview::register)),
     (TRACKBAR, b"msctls_trackbar32", Some(trackbar::register)),
     (UPDOWN, b"msctls_updown32", None),
-    (PROGRESS, b"msctls_progress32", None),
+    (PROGRESS, b"msctls_progress32", Some(progress::register)),
     (HOTKEY, b"msctls_hotkey32", None),
     (ANIMATE, b"SysAnimate32", None),
     (DATE, b"SysDateTimePick32 SysMonthCal32", None),

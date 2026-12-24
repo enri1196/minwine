@@ -8,8 +8,9 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-use nt_types::Ptr;
-use nt_types::SPtr;
+use guest_common::ptr::GuestPtr;
+use nt_types::abi::OsVersionInfoExW;
+use nt_types::{Ptr, SPtr};
 mod imports;
 
 use imports as k;
@@ -357,3 +358,43 @@ pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: Ptr, extr
     guest_common::ptr::write_u32(pcch, (n + 1) as u32);
     0
 }
+
+/// `BOOL IsOS(DWORD dwOS)`, also ordinal 437 (D1124): installers ask it
+/// with `OS_WOW6432`. The questions about Windows 9x, Windows 2000's
+/// editions, embedded Windows, and logon and server features minwine does
+/// not have are FALSE.
+pub extern "system" fn IsOS(os: u32) -> u32 {
+    /// `VER_NT_WORKSTATION`.
+    const WORKSTATION: u8 = 1;
+    let mut info = OsVersionInfoExW {
+        os_version_info_size: size_of::<OsVersionInfoExW>() as u32,
+        major_version: 0,
+        minor_version: 0,
+        build_number: 0,
+        platform_id: 0,
+        csd_version: [0; 128],
+        service_pack_major: 0,
+        service_pack_minor: 0,
+        suite_mask: 0,
+        product_type: WORKSTATION,
+        reserved: 0,
+    };
+    k::GetVersionExW(GuestPtr::of(&mut info).addr());
+    let is = match os {
+        // OS_NT, OS_NT4ORGREATER, OS_WIN2000ORGREATER and OS_XPORGREATER.
+        1 | 3 | 7 | 18 => true,
+        // OS_PROFESSIONAL: a workstation, not the home edition
+        // (VER_SUITE_PERSONAL, OS_HOME).
+        19 => info.product_type == WORKSTATION && info.suite_mask & 0x200 != 0,
+        20 => info.product_type == WORKSTATION && info.suite_mask & 0x200 == 0,
+        // OS_ANYSERVER.
+        29 => info.product_type != WORKSTATION,
+        // OS_WOW6432: is this 32-bit code under WOW64?
+        30 => cfg!(target_pointer_width = "32"),
+        _ => false,
+    };
+    u32::from(is)
+}
+
+// At Windows' ordinal, 437 (D1124).
+guest_common::own_entry! { IsOS }

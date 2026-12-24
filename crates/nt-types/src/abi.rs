@@ -45,6 +45,7 @@ mod imm;
 mod inet;
 mod info;
 mod ldr;
+mod listview;
 mod mmdeviceapi;
 mod mmreg;
 mod mmsystem;
@@ -105,6 +106,11 @@ pub use commctrl::{
     NmTrbThumbPosChanging, NmTtDispInfoA, NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo,
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
+};
+pub use listview::{
+    HdHitTestInfo, HdItemW, HdLayout, LvColumnW, LvFindInfoW, LvHitTestInfo, LvItemW, NmHeaderW, NmItemActivate,
+    NmListView, NmLvCacheHint, NmLvCustomDraw, NmLvDispInfoW, NmLvFindItemW, NmLvKeyDown, NmTreeViewW, NmTvCustomDraw,
+    NmTvDispInfoW, PbRange, TvHitTestInfo, TvInsertStructW, TvItemExW, TvItemW, TvSortCb,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]

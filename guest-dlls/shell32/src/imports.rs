@@ -14,6 +14,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
     fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, sam: u32, sa: Ptr, out: Ptr, disp: Ptr) -> u32;
+    fn CreateWellKnownSid(ty: u32, domain: Ptr, sid: Ptr, size: Ptr) -> u32;
+    fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) -> u32;
     fn RegOpenCurrentUser(sam: u32, out: Ptr) -> u32;
     fn RegCloseKey(key: SPtr) -> u32;
     fn RegGetValueW(key: SPtr, sub: Ptr, name: Ptr, flags: u32, ty: Ptr, data: Ptr, size: Ptr) -> u32;

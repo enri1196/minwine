@@ -20,6 +20,8 @@ AssocQueryStringW
 GetAcceptLanguagesA = shlwapi_GetAcceptLanguagesA @14
 GetAcceptLanguagesW = shlwapi_GetAcceptLanguagesW @15
 SHLoadIndirectString = shlwapi_SHLoadIndirectString @487
+; D1124: programs ask for it as #437.
+IsOS @437
 PathAddBackslashA = kernelbase.PathAddBackslashA
 PathAddBackslashW = kernelbase.PathAddBackslashW
 PathAddExtensionA = kernelbase.PathAddExtensionA

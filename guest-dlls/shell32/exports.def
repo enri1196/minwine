@@ -26,6 +26,8 @@ ILClone
 ILFree
 ILGetSize
 ILIsEqual
+; D1124: programs ask for it as #680.
+IsUserAnAdmin @680
 SHAddToRecentDocs
 SHChangeNotify
 SHCreateDirectoryExW

@@ -865,6 +865,9 @@ plan shell32.dll DllCanUnloadNow|DllGetClassObject|ExtractIconA|ExtractIconExA|E
 plan user32.dll AnimateWindow|PrivateExtractIconsA|PrivateExtractIconsW|ShowOwnedPopups|ShutdownBlockReasonCreate|ShutdownBlockReasonDestroy|ShutdownBlockReasonQuery M11
 plan uxtheme.dll DrawThemeBackgroundEx|DrawThemeEdge|DrawThemeIcon|DrawThemeText|EnableTheming|GetCurrentThemeName|GetThemeAppProperties|GetThemeBackgroundExtent|GetThemeBackgroundRegion|GetThemeBitmap|GetThemeBool|GetThemeDocumentationProperty|GetThemeEnumValue|GetThemeFilename|GetThemeInt|GetThemeIntList|GetThemeMargins|GetThemeMetric|GetThemePosition|GetThemePropertyOrigin|GetThemeRect|GetThemeStream|GetThemeString|GetThemeSysBool|GetThemeSysColor|GetThemeSysColorBrush|GetThemeSysFont|GetThemeSysInt|GetThemeSysSize|GetThemeSysString|GetThemeTextExtent|GetThemeTextMetrics|GetWindowTheme|HitTestThemeBackground|IsAppThemed|IsCompositionActive|IsThemeActive|IsThemeBackgroundPartiallyTransparent|IsThemeDialogTextureEnabled|IsThemePartDefined|OpenThemeDataEx|OpenThemeDataForDpi|SetThemeAppProperties M11
 plan ws2_32.dll InetNtopW M11
+# D1124: what NSIS installers ask for by ordinal.
+plan shell32.dll IsUserAnAdmin M11
+plan shlwapi.dll IsOS M11
 # D1074: the protocol and service lookups a target's online SDK imports.
 plan ws2_32.dll getprotobyname|getprotobynumber|getservbyname|getservbyport M11
 # D1075: socket addresses as text, for the same SDK.

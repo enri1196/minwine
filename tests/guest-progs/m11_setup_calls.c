@@ -1,5 +1,5 @@
 // level: kernel32-only
-// link: user32 shell32 ole32 oleaut32 gdi32 uxtheme comctl32
+// link: user32 shell32 ole32 oleaut32 gdi32 uxtheme comctl32 advapi32
 // cflags: -ffreestanding -fno-builtin
 //
 // M11 (D1121): the small functions a Delphi-built installer looks up.
@@ -12,6 +12,7 @@
 //   theme    uxtheme with visual styles off
 //   flat     the flat scroll bar functions
 //   ole      SHGetMalloc, SafeArrayPtrOfIndex, GetActiveObject, IsEqualGUID
+//   ordinals shlwapi's IsOS and shell32's IsUserAnAdmin (D1124)
 //
 // Self-checking, from Learn.
 
@@ -221,11 +222,30 @@ static void test_ole(void) {
     check("ole not equal", !IsEqualGUID(&g, &h));
 }
 
+// NSIS asks for these two by their ordinals.
+static void test_ordinals(void) {
+    HMODULE w = LoadLibraryW(L"shlwapi.dll"), s = GetModuleHandleW(L"shell32.dll");
+    BOOL(WINAPI * is_os)(DWORD) = (void *)GetProcAddress(w, (LPCSTR)437);
+    BOOL(WINAPI * admin)(void) = (void *)GetProcAddress(s, (LPCSTR)680);
+    BOOL member = FALSE;
+    BYTE sid[SECURITY_MAX_SID_SIZE];
+    DWORD n = sizeof sid;
+    check("os ordinal", is_os && (void *)is_os == (void *)GetProcAddress(w, "IsOS"));
+    check("os nt", is_os(1) && is_os(7) && is_os(18) && !is_os(0) && !is_os(17));
+    check("os edition", is_os(29) != (is_os(19) || is_os(20)));
+    check("os wow64", is_os(30) == (sizeof(void *) == 4));
+    check("admin ordinal", admin && (void *)admin == (void *)GetProcAddress(s, "IsUserAnAdmin"));
+    CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, sid, &n);
+    CheckTokenMembership(NULL, sid, &member);
+    check("admin", admin() == member);
+}
+
 void entry(void) {
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     HMODULE k = GetModuleHandleW(L"kernel32.dll");
     test_search(k);
     test_dep(k);
+    test_ordinals();
     CoInitialize(NULL);
     test_windows();
     test_ole();

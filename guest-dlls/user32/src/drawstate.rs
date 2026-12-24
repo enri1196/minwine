@@ -200,20 +200,32 @@ pub extern "system" fn DrawStateW(
 /// A bitmap copied at `x`, `y` (`cx` or `cy` 0: the bitmap's width or
 /// height), through a memory DC compatible with `hdc`.
 fn bitmap(hdc: u64, hbm: u64, x: i32, y: i32, cx: i32, cy: i32) -> u32 {
-    let Some(b) = object::<Bitmap>(hbm) else { return fail(ERROR_INVALID_PARAMETER) };
-    let w = if cx != 0 { cx } else { b.width };
-    let h = if cy != 0 { cy } else { b.height.abs() };
+    let Some((bw, bh)) = bitmap_size(hbm) else { return fail(ERROR_INVALID_PARAMETER) };
+    let size = (if cx != 0 { cx } else { bw }, if cy != 0 { cy } else { bh });
+    u32::from(draw_bitmap(hdc, hbm, (x, y), size, size))
+}
+
+/// The width and height of the bitmap `hbm`.
+pub(crate) fn bitmap_size(hbm: u64) -> Option<(i32, i32)> {
+    object::<Bitmap>(hbm).map(|b| (b.width, b.height.abs()))
+}
+
+/// The `from` pixels of the bitmap `hbm` as `to` pixels at `at` on `hdc`,
+/// through a memory DC.
+pub(crate) fn draw_bitmap(hdc: u64, hbm: u64, at: (i32, i32), to: (i32, i32), from: (i32, i32)) -> bool {
     let mem = call_e(op::GDI_CREATE_DC, &[hdc]).0;
     if mem == 0 {
-        return 0;
+        return false;
     }
     let mut free = op::FreeBits::default();
     let old = call_e(op::GDI_SELECT, &[mem, hbm, ptr::addr_of(&mut free)]).0;
     let s = |v: i32| i64::from(v) as u64;
-    let ok = old != 0 && call_e(op::GDI_BLT, &[hdc, s(x), s(y), s(w), s(h), mem, 0, 0, s(w), s(h), SRCCOPY, 0]).0 != 0;
+    let [x, y, w, h, sw, sh] = [at.0, at.1, to.0, to.1, from.0, from.1].map(s);
+    let stretch = u64::from(to != from);
+    let ok = old != 0 && call_e(op::GDI_BLT, &[hdc, x, y, w, h, mem, 0, 0, sw, sh, SRCCOPY, stretch]).0 != 0;
     if old != 0 {
         call_e(op::GDI_SELECT, &[mem, old, ptr::addr_of(&mut free)]);
     }
     call_e(op::GDI_DELETE_DC, &[mem, ptr::addr_of(&mut free)]);
-    u32::from(ok)
+    ok
 }

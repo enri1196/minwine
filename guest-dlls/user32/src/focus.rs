@@ -485,6 +485,22 @@ pub extern "system" fn ShowOwnedPopups(hwnd: SPtr, show: u32) -> u32 {
     1
 }
 
+/// `f(child)` for each child of `parent` in z-order that is this thread's
+/// and still exists when its turn comes.
+pub(crate) fn own_children(parent: u64, mut f: impl FnMut(u64)) {
+    if call_e(op::RELATION, &[parent, rel::CHILDREN, 0, 0, 0]).0 == 0 {
+        return;
+    }
+    let me = crate::imports::GetCurrentThreadId();
+    let Some((_block, list)) = snapshot(parent, rel::CHILDREN, 0) else { return };
+    for h in list.iter() {
+        // The thread is 0 once the window is gone.
+        if call_e(op::QUERY, &[h, nt_types::window::query::THREAD]).0 as u32 == me {
+            f(h);
+        }
+    }
+}
+
 fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
     let Some(list) = snapshot(parent, rel::CHILDREN, 0) else { return true };
     each(&list, proc, lparam, |h| {

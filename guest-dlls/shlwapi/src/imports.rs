@@ -9,6 +9,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileAttributesW(name: Ptr) -> u32;
     fn GetFileAttributesA(name: Ptr) -> u32;
     fn GetLastError() -> u32;
+    fn GetVersionExW(info: Ptr) -> u32;
     fn SetLastError(e: u32) -> ();
     fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
     fn PathIsUNCW(path: Ptr) -> u32;

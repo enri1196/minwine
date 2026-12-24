@@ -2200,6 +2200,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Cases `m11_gdi_areas`, `m11_setup_calls`, `m11_shell_link`,
   `m11_regsvr32`, `m11_wow64_gdi`, `m11_wow64_setup`, `m11_wow64_link` and
   `m11_wow64_regsvr32`.
+- What an installer's pages show (M11, D1123, D1124): the Notepad++ (NSIS)
+  installer runs from its language box to its last page with the mouse.
+  Buttons and dialogs keep the fonts they are given, statics show bitmaps,
+  group boxes leave the controls in them alone, `RedrawWindow` and
+  `UpdateWindow` paint children, and a hidden page draws nothing. comctl32
+  has the list view, header, tree view and progress bar; label editing,
+  groups and tiles are missing. Cases `m11_dialog_look`, `m11_list_tree` and
+  their `m11_wow64_` twins.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

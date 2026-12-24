@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** D710, D711, D743
+- **Amended by:** D710, D711, D743, D1124
 - **Superseded by:** —
 
 minwine's comctl32 now has the five window classes Notepad++'s main

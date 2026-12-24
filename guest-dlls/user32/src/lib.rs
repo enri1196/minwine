@@ -1560,6 +1560,9 @@ const WM_NCPAINT: u32 = 0x85;
 const RDW_INVALIDATE: u32 = 0x1;
 const RDW_ERASE: u32 = 0x4;
 const RDW_VALIDATE: u32 = 0x8;
+const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+const RDW_NOCHILDREN: u32 = 0x40;
+const RDW_ALLCHILDREN: u32 = 0x80;
 const RDW_UPDATENOW: u32 = 0x100;
 const RDW_ERASENOW: u32 = 0x200;
 
@@ -1704,18 +1707,36 @@ pub extern "system" fn ValidateRgn(hwnd: SPtr, hrgn: SPtr) -> u32 {
     call(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(RDW_VALIDATE)]) as u32
 }
 
-/// UpdateWindow sends WM_PAINT now if the update region is not empty.
+/// The messages RDW_ERASENOW and RDW_UPDATENOW (`flags`) are for, sent now
+/// to `hwnd` and then to its children in z-order: with RDW_ALLCHILDREN,
+/// without RDW_NOCHILDREN if the window does not clip its children (Learn,
+/// RedrawWindow; D1123).
+fn update_now(hwnd: u64, flags: u32) {
+    if flags & RDW_ERASENOW != 0 {
+        erase_now(hwnd);
+    }
+    if flags & RDW_UPDATENOW != 0 && call_e(op::PAINT_PENDING, &[hwnd]).0 != 0 {
+        SendMessageW(nt_types::narrow(hwnd), WM_PAINT, 0, 0);
+    }
+    let children = flags & RDW_ALLCHILDREN != 0
+        || flags & RDW_NOCHILDREN == 0 && GetWindowLongW(nt_types::narrow(hwnd), -16) & WS_CLIPCHILDREN == 0;
+    if children {
+        focus::own_children(hwnd, |child| update_now(child, flags));
+    }
+}
+
+/// UpdateWindow sends WM_PAINT now if the update region is not empty, and
+/// to the children that have one (D1123: not documented; Wine and ReactOS
+/// agree on it).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateWindow(hwnd: SPtr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
-    let (v, e) = call_e(op::PAINT_PENDING, &[hwnd]);
+    let (_, e) = call_e(op::PAINT_PENDING, &[hwnd]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
-    if v != 0 {
-        SendMessageW(nt_types::narrow(hwnd), WM_PAINT, 0, 0);
-    }
+    update_now(hwnd, RDW_UPDATENOW | RDW_ALLCHILDREN);
     1
 }
 
@@ -1729,13 +1750,9 @@ pub extern "system" fn RedrawWindow(hwnd: SPtr, rect: Ptr, region: SPtr, flags: 
         ptr::set_last_error(e);
         return 0;
     }
-    if hwnd != 0 {
-        if flags & (RDW_ERASENOW | RDW_UPDATENOW) != 0 {
-            erase_now(hwnd);
-        }
-        if flags & RDW_UPDATENOW != 0 {
-            UpdateWindow(nt_types::narrow(hwnd));
-        }
+    if hwnd != 0 && flags & (RDW_ERASENOW | RDW_UPDATENOW) != 0 {
+        // An update erases too.
+        update_now(hwnd, flags | RDW_ERASENOW);
     }
     1
 }

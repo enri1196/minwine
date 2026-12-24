@@ -129,7 +129,6 @@ pub(crate) fn register(instance: u64) {
 // ------------------------------------------------------------ state
 
 const ENDED: u32 = 1;
-const OWN_FONT: u32 = 2;
 const ANSI: u32 = 4;
 const SHOWN: u32 = 8;
 const MODAL: u32 = 16;
@@ -137,6 +136,7 @@ const MODAL: u32 = 16;
 #[derive(Clone, Copy, Default)]
 struct Info {
     font: u64,
+    own_font: u32,
     base: (i32, i32),
     def_id: u32,
     focus: u64,
@@ -168,8 +168,10 @@ nt_types::abi_struct! {
         owner: u64 = 36,
         flags: u32 = 44,
         style: u32 = 48,
-        /// The last word, zero.
-        _pad: u32 = 52,
+        /// The font the dialog made from its template, which it deletes
+        /// (a GDI handle is 32-bit), or 0. `font` may be the program's,
+        /// set with WM_SETFONT.
+        own_font: u32 = 52,
     }
 }
 
@@ -185,7 +187,7 @@ impl From<Info> for DialogInfo {
             owner: i.owner,
             flags: i.flags,
             style: i.style,
-            _pad: 0,
+            own_font: i.own_font,
         }
     }
 }
@@ -201,6 +203,7 @@ impl From<DialogInfo> for Info {
             owner: b.owner,
             flags: b.flags,
             style: b.style,
+            own_font: b.own_font,
         }
     }
 }
@@ -389,8 +392,8 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
         }
         WM_NCDESTROY => {
             if let Some(i) = info(h) {
-                if i.flags & OWN_FONT != 0 && i.font != 0 {
-                    let _ = call_e(op::GDI_DELETE, &[i.font]);
+                if i.own_font != 0 {
+                    let _ = call_e(op::GDI_DELETE, &[i.own_font.into()]);
                 }
                 drop(HeapBlock::from_raw(info_block(h).addr()));
                 let _ = call_e(op::LONG, &[h, PRIVATE, 1, 0, 6, 0]);
@@ -950,10 +953,7 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
     let block = HeapBlock::new_zeroed(size_of::<DialogInfo>() as u64).map_or(0, HeapBlock::into_raw);
     // Six bytes: 48 bits hold the address (`PRIVATE`'s assert).
     let _ = call_e(op::LONG, &[h, PRIVATE, 1, block, 6, 0]);
-    let mut i = Info { font, base, def_id: IDOK, style, ..Info::default() };
-    if font != 0 {
-        i.flags |= OWN_FONT;
-    }
+    let mut i = Info { font, own_font: font as u32, base, def_id: IDOK, style, ..Info::default() };
     if ansi {
         i.flags |= ANSI;
     }

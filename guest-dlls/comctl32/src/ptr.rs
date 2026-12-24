@@ -39,3 +39,23 @@ unsafe impl Pod for crate::taskdialog::ButtonEntry {}
 // SAFETY: `#[repr(C)]`: thirteen `u64`s, 104 bytes with no padding
 // (imagelist.rs asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for crate::imagelist::ListBlock {}
+
+// SAFETY: `#[repr(C)]`: `u32`s, `i32`s and two `u64`s, 72 bytes with no
+// implicit padding (treeview.rs asserts it); every bit pattern of each field
+// is a value.
+unsafe impl Pod for crate::treeview::Item {}
+
+// SAFETY: `#[repr(C)]`: four `u64`s and four `i32`s, 48 bytes with no
+// implicit padding (header.rs asserts it); every bit pattern of each field is
+// a value.
+unsafe impl Pod for crate::header::Item {}
+
+// SAFETY: `#[repr(C)]`: three `u64`s, `u32`s and `i32`s, 48 bytes with no
+// implicit padding (listview.rs asserts it); every bit pattern of each field
+// is a value.
+unsafe impl Pod for crate::listview::Item {}
+
+// SAFETY: `#[repr(C)]`: a `u64`, an `i32` and a `u32`, 16 bytes with no
+// implicit padding (listview.rs asserts it); every bit pattern of each field
+// is a value.
+unsafe impl Pod for crate::listview::Sub {}

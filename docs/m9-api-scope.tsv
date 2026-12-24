@@ -20599,7 +20599,7 @@ shell32.dll	IsLFNDrive	later	later	missing	POST	post-M9	tier-default-post-m9	pos
 shell32.dll	IsLFNDriveA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	IsLFNDriveW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	IsNetDrive	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	IsUserAnAdmin	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	IsUserAnAdmin	later	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	LaunchMSHelp_RunDLLW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	OpenAs_RunDLL	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	OpenAs_RunDLLA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -20970,7 +20970,7 @@ shlwapi.dll	IntlStrEqWorkerW	later	later	missing	POST	post-M9	tier-default-post-
 shlwapi.dll	IsCharSpaceA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	IsCharSpaceW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	IsInternetESCEnabled	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shlwapi.dll	IsOS	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shlwapi.dll	IsOS	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	MIME_GetExtensionW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	MLFreeLibrary	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	MLLoadLibraryA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

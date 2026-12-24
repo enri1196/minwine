@@ -29,6 +29,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SizeofResource(module: Ptr, res: Ptr) -> u32;
     fn GetModuleFileNameW(module: Ptr, buf: Ptr, len: u32) -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
+    fn lstrcmpiW(a: Ptr, b: Ptr) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32, def: Ptr, used: Ptr) -> i32;
 }
 
@@ -111,6 +112,9 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn WindowFromPoint(pt: u64) -> u64;
     fn IsChild(parent: SPtr, hwnd: SPtr) -> u32;
     fn LoadCursorW(inst: Ptr, name: Ptr) -> u64;
+    fn SetCursor(cursor: SPtr) -> u64;
+    fn GetScrollInfo(hwnd: SPtr, bar: i32, info: Ptr) -> u32;
+    fn SetScrollInfo(hwnd: SPtr, bar: i32, info: Ptr, redraw: u32) -> i32;
 }
 
 // The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's

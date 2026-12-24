@@ -377,6 +377,33 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// The list, tree and progress controls (D1124).
+pod!(
+    nt_types::abi::PbRange,
+    nt_types::abi::LvItemW,
+    nt_types::abi::LvColumnW,
+    nt_types::abi::LvHitTestInfo,
+    nt_types::abi::LvFindInfoW,
+    nt_types::abi::NmListView,
+    nt_types::abi::NmItemActivate,
+    nt_types::abi::NmLvDispInfoW,
+    nt_types::abi::NmLvKeyDown,
+    nt_types::abi::NmLvCustomDraw,
+    nt_types::abi::NmLvCacheHint,
+    nt_types::abi::NmLvFindItemW,
+    nt_types::abi::HdItemW,
+    nt_types::abi::HdLayout,
+    nt_types::abi::HdHitTestInfo,
+    nt_types::abi::NmHeaderW,
+    nt_types::abi::TvItemExW,
+    nt_types::abi::TvItemW,
+    nt_types::abi::TvInsertStructW,
+    nt_types::abi::TvHitTestInfo,
+    nt_types::abi::TvSortCb,
+    nt_types::abi::NmTreeViewW,
+    nt_types::abi::NmTvDispInfoW,
+    nt_types::abi::NmTvCustomDraw,
+);
 #[cfg(target_pointer_width = "64")]
 pod!(
     nt_types::abi::UnicodeString,

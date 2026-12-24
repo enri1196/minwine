@@ -3252,6 +3252,10 @@ realized by `crates/text` (cosmic-text) in the host.
   CS_GLOBALCLASS classes of comctl32's instance with 8 window extra bytes:
   the address of the control's heap block of state. No bridge operation is
   added; the controls draw through gdi32 and user32.
+- **`SysListView32`, `SysHeader32`, `SysTreeView32` and
+  `msctls_progress32`** (D1124) are classes of the same kind. A tree view's
+  HTREEITEM is its item's slot number plus one, never an address; a list
+  view's header is its child window with id 0.
 - **Application global classes** (D440). The runtime's class lookup
   (`nt_layer::windows::Windows::find`, behind CreateWindowEx,
   GetClassInfo, FindWindow and UnregisterClass; for GetClassInfo a NULL
