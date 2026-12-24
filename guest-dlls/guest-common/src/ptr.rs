@@ -839,6 +839,21 @@ pod!(
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
 );
+// What gdi32's D3DKMT thunks and d3dcompiler_47 use, ported to i686 (D1171).
+#[cfg(target_pointer_width = "32")]
+pod!(
+    nt_types::abi::D3d11ShaderBufferDesc,
+    nt_types::abi::D3d11ShaderDesc,
+    nt_types::abi::D3d11ShaderInputBindDesc,
+    nt_types::abi::D3d11ShaderTypeDesc,
+    nt_types::abi::D3d11ShaderVariableDesc,
+    nt_types::abi::D3d11SignatureParameterDesc,
+    nt_types::abi::D3dkmtAdapterInfo,
+    nt_types::abi::D3dkmtCreateDevice,
+    nt_types::abi::D3dkmtEnumAdapters2,
+    nt_types::abi::D3dkmtOpenAdapterFromLuid,
+    nt_types::abi::D3dkmtQueryAdapterInfo,
+);
 // The structures ported to i686 (D1127); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
 pod!(

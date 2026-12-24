@@ -391,8 +391,10 @@ typedef struct {
     UINT hAdapter;
 } OpenFromLuid;
 typedef struct {
-    UINT hAdapter;
+    UINT hAdapter; // a union with a pointer
+#ifdef _WIN64
     UINT pad;
+#endif
     UINT Flags;
     UINT hDevice;
     void *pCommandBuffer;

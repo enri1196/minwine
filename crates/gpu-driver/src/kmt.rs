@@ -150,7 +150,8 @@ pub fn version_quad(s: &str) -> Option<u64> {
 ///   than 0 (each adapter is one physical adapter):
 ///   `STATUS_INVALID_PARAMETER` (inferred).
 /// - `KMTQAITYPE_UMDRIVERNAME` for a user-mode driver minwine does not
-///   have (any but an AMD card's D3D12 one): `STATUS_NOT_SUPPORTED` (D857).
+///   have (any but an AMD card's D3D12 one, and that one in a 32-bit
+///   program, D1171): `STATUS_NOT_SUPPORTED` (D857).
 /// - `KMTQAITYPE_UMDRIVERPRIVATE`: see [`umd_private`].
 pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
     if ty == qai::UMDRIVERPRIVATE {

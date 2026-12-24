@@ -836,7 +836,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 12, no_padding, plain)]
     /// `D3DKMT_OPENADAPTERFROMLUID` (`d3dkmthk.h`): the LUID in, the
     /// adapter's handle out. Today: gdi32 `d3dkmt.rs` (D764).
     #[repr(C)]
@@ -844,32 +844,31 @@ crate::abi_struct! {
     pub struct D3dkmtOpenAdapterFromLuid {
         pub adapter_luid: Luid = 0,
         pub h_adapter: u32 = 8,
-        pub _pad: u32 = 12,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
-    /// `D3DKMT_CREATEDEVICE` (`d3dkmthk.h`): `hAdapter` shares its 8 bytes
-    /// with `pAdapter` (the high half is `_pad0`); `hDevice` out, and the
+    #[layout(size = 64, x86 = 36, no_padding, plain)]
+    /// `D3DKMT_CREATEDEVICE` (`d3dkmthk.h`): `hAdapter` shares its
+    /// union with `pAdapter` (on x64 the high half is `_pad0`); `hDevice` out, and the
     /// command buffer and the lists the device's creator is given. Today:
     /// gdi32 `d3dkmt.rs` writes `h_device` and zeroes the rest (D764).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3dkmtCreateDevice {
-        pub h_adapter: u32 = 0,
-        pub _pad0: u32 = 4,
-        pub flags: u32 = 8,
-        pub h_device: u32 = 12,
-        pub command_buffer: u64 = 16,
-        pub command_buffer_size: u32 = 24,
-        pub _pad1: u32 = 28,
-        pub allocation_list: u64 = 32,
-        pub allocation_list_size: u32 = 40,
-        pub _pad2: u32 = 44,
-        pub patch_location_list: u64 = 48,
-        pub patch_location_list_size: u32 = 56,
-        pub _pad3: u32 = 60,
+        pub h_adapter: u32 = 0 | 0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub flags: u32 = 8 | 4,
+        pub h_device: u32 = 12 | 8,
+        pub command_buffer: crate::Ptr = 16 | 12,
+        pub command_buffer_size: u32 = 24 | 16,
+        pub _pad1: [u8; crate::pick(4, 0)] = 28 | 20,
+        pub allocation_list: crate::Ptr = 32 | 20,
+        pub allocation_list_size: u32 = 40 | 24,
+        pub _pad2: [u8; crate::pick(4, 0)] = 44 | 28,
+        pub patch_location_list: crate::Ptr = 48 | 28,
+        pub patch_location_list_size: u32 = 56 | 32,
+        pub _pad3: [u8; crate::pick(4, 0)] = 60 | 36,
     }
 }
 
@@ -900,30 +899,30 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 8, no_padding, plain)]
     /// `D3DKMT_ENUMADAPTERS2` (`d3dkmthk.h`): the count in and out, and the
     /// caller's array of `D3DKMT_ADAPTERINFO` or NULL (D849).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3dkmtEnumAdapters2 {
-        pub num_adapters: u32 = 0,
-        pub _pad: u32 = 4,
-        pub adapters: u64 = 8,
+        pub num_adapters: u32 = 0 | 0,
+        pub _pad: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub adapters: crate::Ptr = 8 | 4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 16, no_padding, plain)]
     /// `D3DKMT_QUERYADAPTERINFO` (`d3dkmthk.h`): the adapter, the
     /// `KMTQUERYADAPTERINFOTYPE` and the caller's buffer (D849).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3dkmtQueryAdapterInfo {
-        pub h_adapter: u32 = 0,
-        pub ty: u32 = 4,
-        pub private_driver_data: u64 = 8,
-        pub private_driver_data_size: u32 = 16,
-        pub _pad: u32 = 20,
+        pub h_adapter: u32 = 0 | 0,
+        pub ty: u32 = 4 | 4,
+        pub private_driver_data: crate::Ptr = 8 | 8,
+        pub private_driver_data_size: u32 = 16 | 12,
+        pub _pad: [u8; crate::pick(4, 0)] = 20 | 16,
     }
 }
 

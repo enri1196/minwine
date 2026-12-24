@@ -123,10 +123,12 @@ fn each_vendor_dll_is_present_only_with_its_driver() {
     let hidden = |cards: &[Card<'_>]| hidden_files(cards.iter()).collect::<alloc::vec::Vec<_>>();
     // D1022: AMD's FSR 4 provider, when installed, only beside AMD's driver.
     assert_eq!(present(&[amd]), ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll"]);
-    assert_eq!(hidden(&[amd]), ["nvapi64.dll"]);
-    assert_eq!(present(&[intel, nv]), ["nvapi64.dll"]);
-    assert_eq!(hidden(&[nouveau]), ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll"]);
-    assert_eq!(present(&[amd, nv]), ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll"]);
+    // D1172: nvapi.dll, NVAPI's 32-bit name, with nvapi64.dll.
+    assert_eq!(hidden(&[amd]), ["nvapi64.dll", "nvapi.dll"]);
+    assert_eq!(present(&[intel, nv]), ["nvapi64.dll", "nvapi.dll"]);
+    let all = ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll", "nvapi.dll"];
+    assert_eq!(hidden(&[nouveau]), all);
+    assert_eq!(present(&[amd, nv]), all);
     assert!(present(&[]).is_empty());
 }
 

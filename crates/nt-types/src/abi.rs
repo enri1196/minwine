@@ -142,15 +142,7 @@ pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, SmallRect,
 };
-#[cfg(target_pointer_width = "64")]
 pub use d3dcompiler::{
-    D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
-    D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
-    RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
-};
-// Not yet ported to i686 (D1127): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use d3dcompiler::{
     D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
     D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
     RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
@@ -236,18 +228,18 @@ pub use gdi::{
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters,
-    D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds,
-    D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed,
-    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogPalette, NewTextMetricW, OutlineTextMetricW,
-    PaletteEntry, Panose, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, FontSignature, GlyphMetrics, GradientRect,
+    GradientTriangle, LogPalette, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TriVertex,
+    TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
-    Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW,
-    LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA,
-    TextMetricW,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
+    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
+    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeW,
+    DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA,
+    NewTextMetricExA, NewTextMetricExW, TextMetricA, TextMetricW,
 };
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
