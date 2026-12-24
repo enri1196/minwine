@@ -1,6 +1,7 @@
 //! The engine against a fake driver in a fake address space, for a 64-bit
 //! program and (`x86`) for a 32-bit one.
 
+mod unconverted;
 mod x86;
 
 use std::cell::{Cell, RefCell};
@@ -132,6 +133,9 @@ struct FakeHost<'m> {
     waited: Cell<i32>,
     /// The handles of the 32-bit program the calls come from, if it is one.
     program: Option<std::rc::Rc<crate::x86::tests::Table>>,
+    program32: bool,
+    /// Extensions and commands the driver has besides.
+    video: bool,
 }
 
 /// Where a [`FakeHost`] stops: it says it got there, then waits.
@@ -220,6 +224,8 @@ impl<'m> FakeHost<'m> {
             undrawn: Cell::new(false),
             waited: Cell::new(0),
             program: x86::program(),
+            program32: x86::program().is_some(),
+            video: false,
         }
     }
 
@@ -326,15 +332,22 @@ impl Host for FakeHost<'_> {
         self.available
     }
 
+    fn program32(&self) -> bool {
+        self.program32
+    }
+
     fn instance_proc(&self, instance: u64, name: &str) -> Option<&'static str> {
         let list: &[&'static str] = if instance == 0 { &GLOBAL } else { &[] };
         let found = list.iter().chain(if instance == INSTANCE { INSTANCE_LEVEL.iter() } else { [].iter() });
         let found = found.chain(if instance == INSTANCE { DEVICE_LEVEL.iter() } else { [].iter() });
+        let found =
+            found.chain(if instance == INSTANCE && self.video { unconverted::COMMANDS.iter() } else { [].iter() });
         found.copied().find(|&n| n == name).filter(|n| self.has(n))
     }
 
     fn device_proc(&self, instance: u64, device: u64, name: &str) -> Option<&'static str> {
-        let found = DEVICE_LEVEL.iter().copied().find(|&n| n == name && self.has(n));
+        let video: &[&'static str] = if self.video { &unconverted::COMMANDS } else { &[] };
+        let found = DEVICE_LEVEL.iter().chain(video).copied().find(|&n| n == name && self.has(n));
         found.filter(|_| instance == INSTANCE && device == DEVICE)
     }
 
@@ -442,6 +455,9 @@ impl Host for FakeHost<'_> {
             "vkGetPhysicalDeviceProperties" => {
                 m.write_u32(i[1], make_api_version(0, 1, 5, 300)).unwrap();
                 0
+            }
+            "vkEnumerateDeviceExtensionProperties" if self.video => {
+                self.extensions(&unconverted::EXTENSIONS, i[2], i[3])
             }
             "vkEnumerateDeviceExtensionProperties" => self.extensions(
                 &[
@@ -812,22 +828,26 @@ fn names(m: &FakeMemory, count: u64, props: u64) -> Vec<String> {
 
 /// An instance, its physical device and a device with a queue.
 fn setup<'m>(m: &'m FakeMemory) -> (Engine<&'static str>, FakeHost<'m>) {
-    let e = Engine::new();
-    let h = FakeHost::new(m);
+    let (e, h) = (Engine::new(), FakeHost::new(m));
+    make_device(&e, &h);
+    (e, h)
+}
+
+fn make_device(e: &Engine<&'static str>, h: &FakeHost) {
+    let m = h.mem;
     let out = m.zeroed(8);
-    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[instance_info(m, &[], 0), 0, out])), 0);
+    assert_eq!(vk(call(e, h, "vkCreateInstance", &[instance_info(m, &[], 0), 0, out])), 0);
     let count = m.zeroed(4);
     m.write_u32(count, 1).unwrap();
     let pds = m.zeroed(8);
-    assert_eq!(vk(call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, pds])), 0);
+    assert_eq!(vk(call(e, h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, pds])), 0);
     let mut info = vec![0u8; 72];
     info[0..4].copy_from_slice(&3u32.to_le_bytes());
     let dev = m.zeroed(8);
-    assert_eq!(vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev])), 0);
+    assert_eq!(vk(call(e, h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev])), 0);
     assert_eq!(m.read_u64(dev), Ok(DEVICE));
     let q = m.zeroed(8);
-    call(&e, &h, "vkGetDeviceQueue", &[DEVICE, 0, 0, q]).unwrap();
-    (e, h)
+    call(e, h, "vkGetDeviceQueue", &[DEVICE, 0, 0, q]).unwrap();
 }
 
 #[test]

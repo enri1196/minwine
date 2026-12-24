@@ -1,11 +1,12 @@
 // arch: x86
 // level: crt
 //
-// M11, D1166 and D1167: Vulkan's mapped memory and handles in a 32-bit
+// M11, D1166 to D1168: Vulkan's mapped memory and handles in a 32-bit
 // process, on whatever driver the host has.
 //
 //   exports   the DLL's exports have their undecorated names; the version is
-//             1.1 or more; a name no command has is NULL
+//             1.1 or more; a name no command has is NULL; no device extension
+//             for video, which has no conversion, is offered (rule, D1168)
 //   maps      a mapping is an address of the program: committed, read and
 //             write, MEM_MAPPED (rule: no Windows run shows the type), which
 //             VirtualFree refuses and VirtualAlloc does not take; the offset
@@ -13,7 +14,8 @@
 //             next mapping
 //   leaks     10,000 maps and unmaps, of whole objects and of parts, leave
 //             the free address space as it was; so do freeing mapped memory
-//             and destroying a device with memory left
+//             and destroying a device with memory left, and maps of 64 KiB of
+//             a 64 MiB object (D1168)
 //   full      without address space vkMapMemory is VK_ERROR_MEMORY_MAP_FAILED
 //             or, where memory takes its range when allocated,
 //             vkAllocateMemory fails; with space again both work (rule)
@@ -62,6 +64,18 @@ static void exports(void) {
     check("no such command", gipa(instance, "vkNoSuchCommand") == NULL && gdpa(device, "vkNoSuchCommand") == NULL);
     check("no decorated export", GetProcAddress(dll, "vkCreateInstance@12") == NULL);
     // Commands of extensions that only minwine enabled.
+    static struct {
+        char name[256];
+        uint32_t version;
+    } offered[1024];
+    uint32_t n = 1024;
+    VkResult(VKAPI * extensions)(VkDispatchable, const char *, uint32_t *, void *) =
+        instance_command("vkEnumerateDeviceExtensionProperties");
+    int listed = extensions(physical, NULL, &n, offered) == 0 && n > 0, video = 0;
+    for (uint32_t i = 0; listed && i < n; i++)
+        video |= strstr(offered[i].name, "_video_") != NULL;
+    check("no video extension (rule)", listed && !video);
+    check("nor its commands (rule)", gipa(instance, "vkGetPhysicalDeviceVideoCapabilitiesKHR") == NULL);
     check("vkMapMemory2KHR is not the program's", gdpa(device, "vkMapMemory2KHR") == NULL);
 }
 
@@ -125,6 +139,21 @@ static void leaks(void) {
     after = free_bytes();
     check("freeing mapped memory", ok);
     check("frees its address space", before == after);
+    before = free_bytes();
+    VkHandle large = allocate(0x4000000);
+    uint64_t allocated = free_bytes();
+    ok = large != 0;
+    for (int i = 0; ok && i < 100; i++) {
+        ok = map(device, large, i * 0x90000ull, 0x10000, 0, (void **)&p) == 0;
+        if (ok) {
+            p[0] = p[0xFFFF] = (char)i;
+            unmap(device, large);
+        }
+    }
+    check("64 KiB at a time of 64 MiB", ok);
+    check("each gives back what it took", free_bytes() == allocated);
+    free_memory(device, large, NULL);
+    check("and the object the rest", free_bytes() == before);
 }
 
 static void full(void) {

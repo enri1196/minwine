@@ -36,6 +36,8 @@ pub(crate) mod x86;
 struct SysHost<'a> {
     windows: &'a dyn WindowSystem,
     nt: Option<&'a InProcessGateway>,
+    /// The process is a 32-bit one.
+    program32: bool,
 }
 
 /// The handle table's kind of a Vulkan object's payload.
@@ -55,6 +57,10 @@ impl Host for SysHost<'_> {
 
     fn available(&self) -> bool {
         host::loader().is_some()
+    }
+
+    fn program32(&self) -> bool {
+        self.program32
     }
 
     fn instance_proc(&self, instance: u64, name: &str) -> Option<VkFn> {
@@ -219,7 +225,7 @@ pub(crate) fn call(
     if let Some(counts) = gate_counts() {
         counts[usize::from(command)].fetch_add(1, Ordering::Relaxed);
     }
-    let (host, guest) = (SysHost { windows, nt }, Guest(mem));
+    let (host, guest) = (SysHost { windows, nt, program32: space.is_some() }, Guest(mem));
     let r = host::running(command, || match space {
         Some(space) => x86::call(&host, space, log, &guest, command, block),
         None => engine().call(&host, &guest, &mut HostScratch::new(), command, block).map_err(|e| {

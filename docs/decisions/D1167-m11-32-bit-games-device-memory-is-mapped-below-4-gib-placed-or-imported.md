@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1168
 - **Superseded by:** —
 
 In a 32-bit process `vkMapMemory` answers an address below the program's limit
