@@ -708,6 +708,14 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     assert_eq!(m.procedure(&mut e, k32, &Symbol::Ordinal(9)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
     assert_eq!(e.misses[2..], ["kernel32.dll!Nope", "kernel32.dll!#9"]);
     assert_eq!(e.logs.len(), n);
+    // A real DLL that a program installed under a listed name is no absent
+    // one (D1215).
+    let (mut e2, mut m2) = (env(), modules());
+    e2.sys("mf.dll", fixture("fixdll.dll"));
+    let d = m2.load_dynamic(&mut e2, &Request::Name("mf.dll".into()), Search::DEFAULT).unwrap();
+    assert!(m2.procedure(&mut e2, d.base, &Symbol::Name("fix_add".into())).is_ok());
+    assert!(m2.procedure(&mut e2, d.base, &Symbol::Name("Nope".into())).is_err());
+    assert_eq!(e2.misses, ["mf.dll!Nope"]);
     // A lookup in no module names nothing.
     assert_eq!(m.procedure(&mut e, 0x1234_0000, &Symbol::Name("X".into())).map(|r| r.0), Err(NtStatus::DLL_NOT_FOUND));
     assert_eq!(e.misses.len(), 4);

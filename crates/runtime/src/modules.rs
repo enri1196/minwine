@@ -1693,9 +1693,11 @@ impl Modules {
                 }
                 Err(LoadError::ExportNotFound { dll, symbol }) => {
                     // D745: name every miss in the lookup-miss log (D735's
-                    // absent DLLs marked); the answer is Windows' for a
-                    // missing export.
-                    let absent = if thunks::is_absent_dll(&dll) { " (absent DLL, D735)" } else { "" };
+                    // absent DLLs marked, not a real one of the name, which
+                    // exports something: D1215); the answer is Windows' for
+                    // a missing export.
+                    let empty = self.table.get(&dll).is_some_and(|m| m.exports.targets().next().is_none());
+                    let absent = if empty && thunks::is_absent_dll(&dll) { " (absent DLL, D735)" } else { "" };
                     env.lookup_miss(&format!("{dll}!{symbol}{absent}"));
                     return Err(match symbol {
                         Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,

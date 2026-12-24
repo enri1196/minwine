@@ -466,11 +466,20 @@ fn guest_diagnostics() -> ::nt_layer::Diagnostics {
     }
 }
 
+/// The virtual FS over `roots`, of a first process and of a child alike. The
+/// empty images of the DLLs minwine does not have (D735) are a last resort in
+/// it: a file a program installed under the name goes before one (D1215).
+pub(crate) fn open_vfs(roots: &Roots<'_>) -> std::io::Result<Vfs> {
+    let mut vfs = Vfs::new(roots)?;
+    vfs.set_absent_images(loader::thunks::absent_dlls().map(str::to_string).collect(), pe::absent_dll_image);
+    Ok(vfs)
+}
+
 /// The NT layer for `cfg`: the virtual FS over its directories, the host's
 /// std streams, and a fresh process cookie (D65).
 pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, RunError> {
     let roots = Roots { drive_c: &cfg.drive_c, system32: cfg.system32.as_deref(), work: cfg.work_dir.as_deref() };
-    let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
+    let vfs = open_vfs(&roots).map_err(host_err("opening the virtual file system"))?;
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
     let diagnostics = guest_diagnostics();
