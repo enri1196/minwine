@@ -40,6 +40,10 @@ const WAIT: u64 = 500_000_000;
 /// The same once the window is known not to be drawn: its frames have their
 /// pace from [`Host::fifo_frame`], and this adds none (D1091).
 const WAIT_UNDRAWN: u64 = 1_000_000;
+/// How long a `vkWaitForPresent2KHR` stays in the driver before the window's
+/// size is looked at (D1102): a little more than a frame at 60 Hz.
+/// `vkWaitForPresentKHR` keeps [`WAIT`], for the driver's own count above.
+const WAIT_RESIZED: u64 = 20_000_000;
 
 impl<F: Copy> Engine<F> {
     /// Before the driver gets the present at `info`: whether it may.
@@ -162,7 +166,8 @@ impl<F: Copy> Engine<F> {
 
     /// `vkWaitForPresentKHR(device, swapchain, presentId, timeout)` and
     /// `vkWaitForPresent2KHR(device, swapchain, pInfo)`: a present the driver
-    /// did not get is never shown.
+    /// did not get is never shown, and one to a window that has changed its
+    /// size may not be before the program presents at the new size (D1102).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn wait_for_present<H: Host<Fn = F>>(
         &self,
@@ -181,21 +186,32 @@ impl<F: Copy> Engine<F> {
             mem.read(a[2], &mut info)?;
             left = field_u64(&info, TIMEOUT_AT);
         }
+        let mut block = *a;
+        // The timeout in `block`, and the time since the last look whether
+        // the window is drawn.
+        let (mut given, mut unlooked) = (None, 0);
         loop {
             let chain = self.read().swapchains.get(&a[1]).copied();
-            let Some(Swapchain { token, fifo: Some(f), dropped, .. }) = chain else {
+            let Some(Swapchain { token, fifo, dropped, .. }) = chain.filter(|c| two || c.fifo.is_some()) else {
                 return self.forward(host, command, index, a);
             };
             if dropped {
                 return Ok(vk_result(result::ERROR_OUT_OF_DATE_KHR));
             }
-            let slice = left.min(if f.undrawn { WAIT_UNDRAWN } else { WAIT });
-            let mut block = *a;
-            if two {
-                set_field_u64(&mut info, TIMEOUT_AT, slice);
-                block[2] = scratch.put(&info);
-            } else {
-                block[3] = slice;
+            let undrawn = fifo.is_some_and(|f| f.undrawn);
+            let slice = left.min(match (undrawn, two) {
+                (true, _) => WAIT_UNDRAWN,
+                (false, true) => WAIT_RESIZED,
+                (false, false) => WAIT,
+            });
+            if given != Some(slice) {
+                given = Some(slice);
+                if two {
+                    set_field_u64(&mut info, TIMEOUT_AT, slice);
+                    block[2] = scratch.put(&info);
+                } else {
+                    block[3] = slice;
+                }
             }
             let r = self.forward(host, command, index, &block)?;
             if left != u64::MAX {
@@ -204,10 +220,18 @@ impl<F: Copy> Engine<F> {
             if r as u32 as i32 != TIMEOUT || left == 0 {
                 return Ok(r);
             }
+            if let Some(Err(e)) = self.swapchain_window(host, a[1]) {
+                return Ok(vk_result(e));
+            }
+            unlooked += slice;
+            if fifo.is_none() || !undrawn && unlooked < WAIT {
+                continue;
+            }
+            unlooked = 0;
             if host.undrawn(token, true) {
                 // The frame may never be shown. A swapchain made for that
                 // goes on; a FIFO one is out of date.
-                return Ok(vk_result(if f.undrawn { result::SUCCESS } else { result::ERROR_OUT_OF_DATE_KHR }));
+                return Ok(vk_result(if undrawn { result::SUCCESS } else { result::ERROR_OUT_OF_DATE_KHR }));
             }
         }
     }

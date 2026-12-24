@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** D1091, D1099
+- **Amended by:** D1091, D1099, D1102
 - **Superseded by:** —
 
 **Decision.** With every FIFO present the runtime asks the compositor for a

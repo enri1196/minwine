@@ -2087,6 +2087,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ANSI and Unicode senders and procedures. Control messages with pointers cannot be
   posted (`ERROR_MESSAGE_SYNC_ONLY`). Cases `m10_class_info` and `m10_edit_text`, each
   with a self-checking one.
+- A Direct3D window keeps drawing while the compositor resizes it (M10, D1102). It could
+  stand still for up to 1.8 s before: a wait for a present now ends when the window has
+  changed its size.
+- Known limit (M10): OpenGL through Mesa's Zink can lose the first frame of a rendering
+  thread when another thread resizes the window at that moment. It is a bug in Mesa
+  ([`zink-lost-first-frame.md`](m10-evidence/opengl/zink-lost-first-frame.md)).
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation

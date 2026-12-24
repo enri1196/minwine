@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1102
 - **Superseded by:** —
 
 **Decision.** The frames of a window that the compositor does not draw go at the

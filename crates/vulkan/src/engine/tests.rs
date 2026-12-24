@@ -2590,41 +2590,88 @@ fn an_undrawn_window_s_swapchain_has_a_mode_for_fifo_everywhere() {
 fn a_wait_for_a_present_ends_when_the_window_is_not_drawn() {
     const TIMEOUT: i32 = 2;
     const SECOND: u64 = 1_000_000_000;
+    const LOOK: u64 = SECOND / 50;
     let m = FakeMemory::new();
     let (e, h) = win32_setup(&m);
-    let wait = |sc: u64, timeout: u64| {
-        h.seen.borrow_mut().waits.clear();
-        let one = vk(call(&e, &h, "vkWaitForPresentKHR", &[DEVICE, sc, 1, timeout]));
-        let waits = std::mem::take(&mut h.seen.borrow_mut().waits);
-        let info = m.zeroed(size_of::<PresentWait2Info>());
-        m.write_u64(info + offset_of!(PresentWait2Info, timeout) as u64, timeout).unwrap();
-        let two = vk(call(&e, &h, "vkWaitForPresent2KHR", &[DEVICE, sc, info]));
-        assert_eq!((two, &h.seen.borrow().waits), (one, &waits), "both commands do the same");
-        assert_eq!(m.read_u64(info + offset_of!(PresentWait2Info, timeout) as u64), Ok(timeout));
-        (one, waits)
-    };
+    let wait = |sc: u64, timeout: u64| wait_both(&e, &h, sc, timeout);
     let sc = swapchain_in(&e, &h, FIFO, &[]);
-    assert_eq!(wait(sc, u64::MAX), (0, vec![SECOND / 2]));
+    assert_eq!(wait(sc, u64::MAX), [(0, vec![SECOND / 2]), (0, vec![LOOK])]);
     h.waited.set(TIMEOUT);
-    assert_eq!(wait(sc, 0), (TIMEOUT, vec![0]));
-    assert_eq!(wait(sc, SECOND / 2 + 7), (TIMEOUT, vec![SECOND / 2, 7]), "the program's own limit");
-    // Its frame may never be shown: a FIFO swapchain is out of date.
+    assert_eq!(wait(sc, 0), [(TIMEOUT, vec![0]), (TIMEOUT, vec![0])]);
+    let [one, _] = wait(sc, SECOND / 2 + 7);
+    assert_eq!(one, (TIMEOUT, vec![SECOND / 2, 7]), "the program's own limit");
+    let [_, two] = wait(sc, 2 * LOOK + 7);
+    assert_eq!(two, (TIMEOUT, vec![LOOK, LOOK, 7]));
+    // Its frame may never be shown: a FIFO swapchain is out of date, after
+    // the same time from both commands.
     h.drawn.set(false);
-    assert_eq!(wait(sc, u64::MAX), (OUT_OF_DATE, vec![SECOND / 2]));
+    let info = m.zeroed(size_of::<PresentWait2Info>());
+    m.write_u64(info + offset_of!(PresentWait2Info, timeout) as u64, u64::MAX).unwrap();
+    h.seen.borrow_mut().waits.clear();
+    assert_eq!(vk(call(&e, &h, "vkWaitForPresent2KHR", &[DEVICE, sc, info])), OUT_OF_DATE);
+    assert_eq!(h.seen.borrow().waits, vec![LOOK; 25]);
+    h.undrawn.set(false);
+    assert_eq!(wait(sc, u64::MAX)[0], (OUT_OF_DATE, vec![SECOND / 2]));
     assert_eq!(acquire(&e, &h, sc), OUT_OF_DATE);
     assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
     // One made for it goes on.
     let sc = swapchain_in(&e, &h, FIFO, &[]);
-    assert_eq!(wait(sc, u64::MAX), (0, vec![SECOND / 1000]));
+    assert_eq!(wait(sc, u64::MAX), [(0, vec![SECOND / 1000]), (0, vec![SECOND / 1000])]);
     h.waited.set(result::ERROR_SURFACE_LOST_KHR);
-    assert_eq!(wait(sc, u64::MAX).0, result::ERROR_SURFACE_LOST_KHR, "the driver's own error");
+    assert_eq!(wait(sc, u64::MAX).map(|w| w.0), [result::ERROR_SURFACE_LOST_KHR; 2], "the driver's own error");
     assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
-    // A swapchain without a FIFO mode is the driver's business.
+    // Whether a swapchain without a FIFO mode is drawn is the driver's
+    // business.
     let sc = swapchain_in(&e, &h, IMMEDIATE, &[]);
     h.waited.set(TIMEOUT);
-    assert_eq!(wait(sc, u64::MAX), (TIMEOUT, vec![u64::MAX]));
+    let waits = [(TIMEOUT, vec![SECOND]), (TIMEOUT, vec![LOOK; 50])];
+    assert_eq!(wait(sc, SECOND), waits);
     let bad = call(&e, &h, "vkWaitForPresent2KHR", &[DEVICE, sc, 0x10]);
     assert_eq!(bad, Err(CallError::Fault));
+}
+
+/// `vkWaitForPresentKHR` and `vkWaitForPresent2KHR` for present 1 of `sc`:
+/// the result of each and the timeouts the driver got.
+fn wait_both(e: &Engine<&'static str>, h: &FakeHost, sc: u64, timeout: u64) -> [(i32, Vec<u64>); 2] {
+    let m = h.mem;
+    let info = m.zeroed(size_of::<PresentWait2Info>());
+    m.write_u64(info + offset_of!(PresentWait2Info, timeout) as u64, timeout).unwrap();
+    let waits =
+        [("vkWaitForPresentKHR", vec![DEVICE, sc, 1, timeout]), ("vkWaitForPresent2KHR", vec![DEVICE, sc, info])].map(
+            |(name, args)| {
+                h.seen.borrow_mut().waits.clear();
+                let r = vk(call(e, h, name, &args));
+                (r, std::mem::take(&mut h.seen.borrow_mut().waits))
+            },
+        );
+    let kept = m.read_u64(info + offset_of!(PresentWait2Info, timeout) as u64);
+    assert_eq!(kept, Ok(timeout), "the program's structure is not written");
+    waits
+}
+
+/// D1102: the compositor may hold the window's frames until the program
+/// presents at the new size, which a program that waits for one never does.
+#[test]
+fn a_wait_for_a_present_ends_when_the_window_changes_its_size() {
+    const TIMEOUT: i32 = 2;
+    const LOST: i32 = result::ERROR_SURFACE_LOST_KHR;
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let results = |sc: u64| wait_both(&e, &h, sc, 1_000_000_000).map(|(r, waits)| (r, waits.len()));
+    let resized = Some(Snapshot { width: 1024, height: 768, size_generation: 1, ..WINDOW });
+    let sc = swapchain_in(&e, &h, FIFO, &[]);
+    h.window.set(resized);
+    assert_eq!(results(sc), [(0, 1), (0, 1)], "a frame that was shown was shown");
+    h.waited.set(TIMEOUT);
+    assert_eq!(results(sc), [(OUT_OF_DATE, 1), (OUT_OF_DATE, 1)]);
+    h.window.set(None);
+    assert_eq!(results(sc), [(LOST, 1), (LOST, 1)], "the window is gone");
+    h.window.set(Some(WINDOW));
+    assert_eq!(vk(call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0])), 0);
+    // Without a FIFO mode too, for the command whose waits can be cut.
+    let sc = swapchain_in(&e, &h, IMMEDIATE, &[]);
+    h.window.set(resized);
+    assert_eq!(results(sc)[1], (OUT_OF_DATE, 1));
 }
 
 #[test]
