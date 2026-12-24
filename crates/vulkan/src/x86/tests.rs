@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use nt_types::vulkan::x86::{by_name, passes};
 use nt_types::vulkan::{BLOCK_SLOTS, COMMANDS, Dispatch, command, command_index};
 
-use super::{Error, Handles, call};
+use super::{Error, Handles, call, refused_parts};
 use crate::dispatch::DispatchError;
 use crate::engine::CallError;
 use crate::memory::fake::FakeMemory;
@@ -691,4 +691,253 @@ fn bad_data_fails_the_call() {
     // An answer that cannot be written.
     let r = p.call("vkGetDeviceQueue", &[p.device(), 0, 0, u64::from(p.put(&[0])) + 2], |_, _, _| 0);
     assert_eq!(r, Err(FAULT));
+}
+
+/// A VkAccelerationStructureGeometryKHR of triangles at these addresses.
+fn triangles(vertices: u64, indices: u64) -> Vec<u32> {
+    let (v, i) = ([vertices as u32, (vertices >> 32) as u32], [indices as u32, (indices >> 32) as u32]);
+    vec![1_000_150_006, 0, 0, 0xCC, 1_000_150_005, 0, 106, 0xCC, v[0], v[1], 12, 0, 99, 1, i[0], i[1], 0, 0, 1, 0xCC]
+}
+
+#[test]
+fn acceleration_structures_on_the_device_and_the_host() {
+    let p = Program::new();
+    let far = 0x5_0000_0000u64;
+    let build = |geometries: u32, pointers: u32, scratch: u64| {
+        let scratch = [scratch as u32, (scratch >> 32) as u32];
+        p.put(&[1_000_150_000, 0, 1, 4, 0, 0, 0, 0, 0x55, 0, 1, geometries, pointers, 0, scratch[0], scratch[1]])
+    };
+    let info = build(p.put(&triangles(far, far + 0x100)), 0, far + 0x200);
+    let cb = p.handles.v(Dispatch::CommandBuffer, BUFFER);
+    let ranges = p.put(&[p.put(&[1, 0, 0, 0])]);
+    let args = [cb, 1, info.into(), ranges.into()];
+    let r = p.call("vkCmdBuildAccelerationStructuresKHR", &args, |m, _, a| {
+        let i = a[2];
+        assert_eq!((r32(m, i + 16), r32(m, i + 20), r64(m, i + 40), r32(m, i + 48)), (1, 4, 0x55, 1));
+        assert_eq!((r64(m, i + 64), r64(m, i + 72)), (0, far + 0x200), "a device address keeps its 64 bits");
+        let g = r64(m, i + 56);
+        assert_eq!((r32(m, g + 16), r32(m, g + 24), r32(m, g + 40)), (0, 1_000_150_005, 106));
+        assert_eq!((r64(m, g + 48), r64(m, g + 56), r32(m, g + 64)), (far, 12, 99));
+        assert_eq!((r32(m, g + 68), r64(m, g + 72), r32(m, g + 88)), (1, far + 0x100, 1));
+        assert_eq!(r32(m, r64(m, a[3])), 1, "an array of pointers to ranges, which are the same in both");
+        0
+    });
+    assert_eq!(r, Ok(0));
+    // The same through ppGeometries.
+    let info = build(0, p.put(&[p.put(&triangles(far, 0))]), 0);
+    let sizes = p.put(&[1_000_150_020, 0, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC]);
+    let count = p.put(&[1]);
+    let query = |build_type: u64, info: u32, check: &dyn Fn(&dyn Memory, u64)| {
+        let args = [p.device(), build_type, info.into(), count.into(), sizes.into()];
+        p.call("vkGetAccelerationStructureBuildSizesKHR", &args, |m, _, a| {
+            check(m, a[2]);
+            w64(m, a[4] + 16, 0x1_0000_0001);
+            0
+        })
+    };
+    let r = query(1, info, &|m, i| assert_eq!(r64(m, r64(m, r64(m, i + 64)) + 48), far));
+    assert_eq!((r, p.words(sizes, 6)), (Ok(0), vec![1_000_150_020, 0, 1, 1, 0xCC, 0xCC]));
+
+    // Built on the host, it is a pointer: the other half is not the
+    // program's to set.
+    let info = build(p.put(&triangles(0xDEAD_0000_1234, 0)), 0, 0xDEAD_0000_5678);
+    let r = query(0, info, &|m, i| {
+        assert_eq!((r64(m, i + 72), r64(m, r64(m, i + 56) + 48)), (0x5678, 0x1234));
+    });
+    assert_eq!(r, Ok(0));
+    // Instances behind an array of pointers.
+    let instances = |of_pointers: u32| {
+        let mut g = vec![0; 20];
+        (g[0], g[2], g[4], g[6], g[8]) = (1_000_150_006, 2, 1_000_150_004, of_pointers, 0x4000);
+        build(p.put(&g), 0, 0)
+    };
+    let ok = |m: &dyn Memory, i: u64| {
+        let g = r64(m, i + 56);
+        assert_eq!((r32(m, g + 24), r32(m, g + 40), r64(m, g + 48)), (1_000_150_004, r32(m, g + 40) & 1, 0x4000));
+    };
+    assert_eq!(query(0, instances(0), &ok), Ok(0));
+    assert_eq!(query(1, instances(1), &ok), Ok(0), "device addresses are 8 bytes in both");
+    let Err(Error::Unconverted(part)) = query(0, instances(1), &|_, _| panic!()) else { panic!() };
+    assert!(refused_parts().iter().any(|r| r.0 == part), "{part}");
+    // A type no registry has.
+    let mut g = triangles(0, 0);
+    g[2] = 77;
+    let r = query(1, build(p.put(&g), 0, 0), &|_, _| panic!());
+    assert_eq!(r, Err(Error::Unconverted("VkAccelerationStructureGeometryDataKHR")));
+}
+
+#[test]
+fn win32_handles_and_objects() {
+    let p = Program::new();
+    let instance = p.handles.v(Dispatch::Instance, INSTANCE);
+    let out = p.put(&[0, 0xCC]);
+    // hinstance and hwnd, the latter with its high bit set.
+    let info = p.put(&[1_000_009_000, 0, 0, 0x40_0000, 0xFFFF_0123]);
+    let r = p.call("vkCreateWin32SurfaceKHR", &[instance, info.into(), 0, out.into()], |m, _, a| {
+        assert_eq!((r64(m, a[1] + 24), r64(m, a[1] + 32)), (0x40_0000, 0xFFFF_FFFF_FFFF_0123));
+        0
+    });
+    assert_eq!(r, Ok(0));
+    let info = p.put(&[1_000_073_003, 0, 0x77, 0, 2, 0]);
+    let r = p.call("vkGetMemoryWin32HandleKHR", &[p.device(), info.into(), out.into()], |m, _, a| {
+        assert_eq!((r64(m, a[1] + 16), r32(m, a[1] + 24)), (0x77, 2));
+        w64(m, a[2], 0x144);
+        0
+    });
+    assert_eq!((r, p.words(out, 2)), (Ok(0), vec![0x144, 0xCC]));
+    // SECURITY_ATTRIBUTES in a chain, and a name.
+    let security = p.put(&[12, 0x5000, 1]);
+    let export = p.put(&[1_000_073_001, 0, security, 0x1000_0000, 0x6000]);
+    let r =
+        p.call("vkAllocateMemory", &[p.device(), p.put(&[5, export, 16, 0, 0, 0]).into(), 0, out.into()], |m, _, a| {
+            let e = r64(m, a[1] + 8);
+            assert_eq!((r32(m, e + 24), r64(m, e + 32)), (0x1000_0000, 0x6000));
+            let s = r64(m, e + 16);
+            assert_eq!((r64(m, s + 8), r32(m, s + 16)), (0x5000, 1));
+            0
+        });
+    assert_eq!(r, Ok(0));
+
+    // An object's handle in 64 bits: the driver's for a dispatchable one,
+    // and as it is for the others.
+    let name = p.cstr("mine");
+    let named = |ty: u32, handle: u64| {
+        let info = p.put(&[1_000_128_000, 0, ty, 0xCC, handle as u32, (handle >> 32) as u32, name, 0]);
+        let mut seen = 0;
+        p.call("vkSetDebugUtilsObjectNameEXT", &[p.device(), info.into()], |m, _, a| {
+            assert_eq!((r32(m, a[1] + 16), text(m, r64(m, a[1] + 32))), (ty, "mine".into()));
+            seen = r64(m, a[1] + 24);
+            0
+        })
+        .map(|_| seen)
+    };
+    assert_eq!(named(3, p.device()), Ok(DEVICE));
+    assert_eq!(named(6, p.handles.v(Dispatch::CommandBuffer, BUFFER)), Ok(BUFFER));
+    assert_eq!(named(9, 0x1_0000_0002), Ok(0x1_0000_0002));
+    assert_eq!(named(3, 0x9999), Err(UNKNOWN_HANDLE));
+    let queue = p.handles.v(Dispatch::Queue, QUEUE);
+    let r = p.call("vkSetPrivateData", &[p.device(), 4, queue, 0x33, 0x1_0000_0044], |_, _, a| {
+        assert_eq!(a[..5], [DEVICE, 4, QUEUE, 0x33, 0x1_0000_0044]);
+        0
+    });
+    assert_eq!(r, Ok(0));
+}
+
+#[test]
+fn unions_strings_and_sizes_behind_plain_pointers() {
+    let p = Program::new();
+    // VkDescriptorGetInfoEXT: a sampler's handle, a buffer's address, none.
+    let sampler = p.put(&[0x71, 0x72]);
+    let address = p.put(&[1_000_316_003, 0, 0x1000, 0x5, 0x100, 0, 0, 0]);
+    let get = |ty: u32, data: [u32; 2], check: &dyn Fn(&dyn Memory, u64)| {
+        let info = p.put(&[1_000_316_004, 0, ty, 0xCC, data[0], data[1]]);
+        p.call("vkGetDescriptorEXT", &[p.device(), info.into(), 32, 0x4000], |m, _, a| {
+            assert_eq!((r32(m, a[1] + 16), a[2], a[3]), (ty, 32, 0x4000));
+            check(m, r64(m, a[1] + 24));
+            0
+        })
+    };
+    assert_eq!(get(0, [sampler, 0xCC], &|m, d| assert_eq!(r64(m, d), 0x72_0000_0071)), Ok(0));
+    let r = get(6, [address, 0xCC], &|m, d| {
+        assert_eq!((r32(m, d), r64(m, d + 16), r64(m, d + 24)), (1_000_316_003, 0x5_0000_1000, 0x100));
+    });
+    assert_eq!(r, Ok(0));
+    assert_eq!(get(1_000_150_000, [1, 2], &|_, d| assert_eq!(d, 0x2_0000_0001)), Ok(0));
+    assert_eq!(get(5, [0, 0xCC], &|_, d| assert_eq!(d, 0, "a null descriptor")), Ok(0));
+    // A token without data: whatever is there is ignored.
+    let token = [1_000_572_011, 0, 5, 0xBAD0_0000, 0];
+    let layout = p.put(&[1_000_572_006, 0, 0, 1, 16, 0, 0, 0, 1, p.put(&token)]);
+    let args = [p.device(), layout.into(), 0, p.put(&[0, 0]).into()];
+    let r = p.call("vkCreateIndirectCommandsLayoutEXT", &args, |m, _, a| {
+        let t = r64(m, a[1] + 48);
+        assert_eq!((r32(m, t), r32(m, t + 16), r64(m, t + 24)), (1_000_572_011, 5, 0));
+        0
+    });
+    assert_eq!(r, Ok(0));
+
+    // VkLayerSettingEXT: strings are pointers, the rest is not.
+    let (text32, numbers) = (p.put(&[p.cstr("on")]), p.put(&[7]));
+    let settings = p.put(&[1, 2, 7, 1, text32, 1, 2, 1, 1, numbers]);
+    let chained = p.put(&[1_000_496_000, 0, 2, settings]);
+    let info = p.put(&[1, chained, 0, 0, 0, 0, 0, 0]);
+    let r = p.call("vkCreateInstance", &[info.into(), 0, p.put(&[0]).into()], |m, _, a| {
+        let s = r64(m, r64(m, a[0] + 8) + 24);
+        assert_eq!((r32(m, s + 16), text(m, r64(m, r64(m, s + 24)))), (7, "on".into()));
+        assert_eq!((r32(m, s + 32 + 16), r32(m, r64(m, s + 32 + 24))), (1, 7));
+        1 << 31
+    });
+    assert_eq!(r, Ok(1 << 31));
+
+    // VkDisplayPropertiesKHR::displayName: the host's, which the program
+    // cannot reach.
+    let physical = p.handles.v(Dispatch::PhysicalDevice, PHYSICAL);
+    let display = p.put(&[0xCC; 10]);
+    let args = [physical, p.put(&[1]).into(), display.into()];
+    let r = p.call("vkGetPhysicalDeviceDisplayPropertiesKHR", &args, |m, _, a| {
+        w64(m, a[2], 0x99);
+        w64(m, a[2] + 8, 0x7F00_1234_0000);
+        0
+    });
+    assert_eq!((r, p.words(display, 4)), (Ok(0), vec![0x99, 0, 0, 0xCC]));
+
+    // vkGetShaderInfoAMD: the statistics have two size_t.
+    let layout = by_name("VkShaderStatisticsInfoAMD").unwrap();
+    let (size, info) = (p.put(&[0]), p.put(&vec![0xCC; layout.size32 as usize / 4]));
+    let ask = |have: u32, info: u32, what: u64| {
+        w32(&p.mem, size.into(), have);
+        let r = p.call("vkGetShaderInfoAMD", &[p.device(), 1, 1, what, size.into(), info.into()], |m, _, a| {
+            if a[5] != 0 && r64(m, a[4]) < layout.size64.into() {
+                w64(m, a[4], 0);
+                return 5;
+            }
+            w64(m, a[4], layout.size64.into());
+            if a[5] != 0 {
+                w32(m, a[5], 0x1F);
+                for f in layout.fields.iter().filter(|f| f.kind == nt_types::vulkan::x86::Kind::Size) {
+                    w64(m, a[5] + u64::from(f.at64), 0x222);
+                }
+            }
+            0
+        });
+        (r, p.words(size, 1)[0])
+    };
+    assert_eq!(ask(0, 0, 0), (Ok(0), layout.size32));
+    assert_eq!(ask(layout.size32 - 1, info, 0), (Ok(5), 0), "too small: VK_INCOMPLETE");
+    assert_eq!(ask(layout.size32, info, 0), (Ok(0), layout.size32));
+    let words = p.words(info, layout.size32 as usize / 4);
+    assert_eq!((words[0], words.iter().filter(|&&w| w == 0x222).count()), (0x1F, 2));
+    assert_eq!(ask(8, 0, 1), (Ok(0), layout.size64), "the binary's size is the driver's");
+}
+
+/// What an update template and a push descriptor read from the program's own
+/// memory is the same in both, so `vkUpdateDescriptorSetWithTemplate` passes.
+/// The template itself has a size_t offset and stride.
+#[test]
+fn update_templates() {
+    for n in ["VkDescriptorImageInfo", "VkDescriptorBufferInfo"] {
+        assert!(by_name(n).is_none(), "{n}");
+    }
+    for n in ["vkUpdateDescriptorSetWithTemplate", "vkCmdPushDescriptorSetWithTemplate"] {
+        assert!(passes(command_index(n).unwrap()), "{n}");
+    }
+    let p = Program::new();
+    let entries = p.put(&[0, 0, 1, 6, 0x10, 24, 1, 0, 2, 1, 0x40, 16]);
+    let info = p.put(&[1_000_085_000, 0, 0, 2, entries, 0, 0x88, 0, 0, 0, 0, 0, 0, 0]);
+    let args = [p.device(), info.into(), 0, p.put(&[0, 0]).into()];
+    let r = p.call("vkCreateDescriptorUpdateTemplate", &args, |m, _, a| {
+        assert_eq!((r32(m, a[1] + 20), r64(m, a[1] + 40)), (2, 0x88));
+        let second = r64(m, a[1] + 24) + 32;
+        assert_eq!((r32(m, second), r32(m, second + 8), r32(m, second + 12)), (1, 2, 1));
+        assert_eq!((r64(m, second + 16), r64(m, second + 24)), (0x40, 16));
+        0
+    });
+    assert_eq!(r, Ok(0));
+}
+
+/// The parts of a converted command which are refused, one by one: each is an
+/// error with a name, and nothing is added to them unseen.
+#[test]
+fn the_refused_parts_are_a_known_list() {
+    let refused: Vec<_> = refused_parts().iter().map(|r| r.0).collect();
+    assert_eq!(refused, ["VkAccelerationStructureGeometryInstancesDataKHR::arrayOfPointers in a host build"]);
 }

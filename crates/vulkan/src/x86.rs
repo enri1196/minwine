@@ -22,7 +22,7 @@
 mod convert;
 mod layout;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use core::mem::offset_of;
 use std::cell::RefCell;

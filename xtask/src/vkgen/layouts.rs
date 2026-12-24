@@ -1110,3 +1110,90 @@ pub fn probe(root: &Path, xml: &str, order: &[&str], headers: &Path) -> Result<(
     println!("vk-gen: {} structures compiled into {COMPILED}", rows.len());
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const XML: &str = r#"<registry>
+<types>
+<type category="define">typedef uint32_t <name>VkFlags</name>;</type>
+<type category="basetype">typedef <type>uint64_t</type> <name>VkDeviceSize</name>;</type>
+<type category="handle"><type>VK_DEFINE_HANDLE</type>(<name>VkDevice</name>)</type>
+<type category="handle"><type>VK_DEFINE_NON_DISPATCHABLE_HANDLE</type>(<name>VkThing</name>)</type>
+<type category="enum" name="VkStructureType"/>
+<type category="struct" name="VkPart"><member><type>uint32_t</type> <name>x</name></member></type>
+<type category="struct" name="VkShaderStatisticsInfoAMD"><member><type>size_t</type> <name>n</name></member></type>
+<type category="struct" name="VkInfo">
+<member values="VK_STRUCTURE_TYPE_INFO"><type>VkStructureType</type> <name>sType</name></member>
+<member>const <type>void</type>* <name>pNext</name></member>
+<member><type>uint32_t</type> <name>a</name>:24</member>
+<member><type>uint32_t</type> <name>b</name>:8</member>
+<member><type>VkDeviceSize</type> <name>size</name></member>
+<member><type>uint32_t</type> <name>count</name></member>
+<member len="count">const <type>VkPart</type>* <name>pParts</name></member>
+<member len="count,null-terminated">const <type>char</type>* const* <name>ppNames</name></member>
+<member><type>size_t</type> <name>bytes</name></member>
+<member><type>VkThing</type> <name>thing</name>[2]</member>
+</type>
+<type category="struct" name="VkOdd">
+<member values="VK_STRUCTURE_TYPE_ODD"><type>VkStructureType</type> <name>sType</name></member>
+<member>const <type>void</type>* <name>pNext</name></member>
+<member><type>StdVideoOdd</type> <name>odd</name></member>
+</type>
+</types>
+<enums name="VkStructureType" type="enum">
+<enum value="7" name="VK_STRUCTURE_TYPE_INFO"/><enum value="8" name="VK_STRUCTURE_TYPE_ODD"/>
+</enums>
+<commands>
+<command><proto><type>void</type> <name>vkSet</name></proto>
+<param><type>VkDevice</type> <name>device</name></param>
+<param><type>float</type> <name>values</name>[4]</param></command>
+<command><proto><type>void</type> <name>vkGet</name></proto>
+<param><type>VkDevice</type> <name>device</name></param>
+<param><type>uint32_t</type>* <name>pCount</name></param>
+<param len="pCount"><type>VkInfo</type>* <name>pInfos</name></param></command>
+</commands>
+<feature api="vulkan" name="VK_VERSION_1_0" number="1.0"><require>
+<type name="VkInfo"/><type name="VkOdd"/><command name="vkSet"/><command name="vkGet"/>
+</require></feature>
+<extensions></extensions>
+</registry>"#;
+
+    fn f(at32: u32, at64: u32, kind: K) -> F {
+        F { at: (at32, at64), kind }
+    }
+
+    #[test]
+    fn layouts_of_a_small_registry() {
+        let m = Model::parse(XML).unwrap();
+        // The bit-fields share four bytes; 64-bit integers are aligned in
+        // both.
+        assert_eq!(m.layout("VkInfo", Width::X86), Some((56, 8)));
+        assert_eq!(m.layout("VkInfo", Width::X64), Some((80, 8)));
+        assert_eq!(m.layout("VkOdd", Width::X86), None);
+
+        let t = Tables::build(&m, &["vkSet", "vkGet"]).unwrap();
+        let strings = K::Pointer { to: To::Address, len: Len::At(24), out: false, loose: false };
+        assert_eq!(
+            t.layouts["VkInfo"],
+            [
+                f(0, 0, K::Same(4)),
+                f(4, 8, K::Next),
+                f(8, 16, K::Same(20)),
+                f(28, 40, K::Address),
+                f(32, 48, strings),
+                f(36, 56, K::Size),
+                f(40, 64, K::Same(16)),
+            ]
+        );
+        assert_eq!(t.refused, BTreeMap::from([("VkOdd".to_string(), "Video")]));
+        assert_eq!(
+            t.plans[0],
+            Ok(vec![f(0, 0, K::Dispatchable("Device")), f(8, 8, K::Address)]),
+            "an array parameter is a pointer"
+        );
+        let infos = K::Pointer { to: To::Struct("VkInfo".into()), len: Len::Behind(8), out: true, loose: false };
+        assert_eq!(t.plans[1].as_ref().unwrap()[2], f(16, 16, infos));
+    }
+}

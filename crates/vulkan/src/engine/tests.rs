@@ -1,4 +1,7 @@
-//! The engine against a fake driver in a fake address space.
+//! The engine against a fake driver in a fake address space, for a 64-bit
+//! program and (`x86`) for a 32-bit one.
+
+mod x86;
 
 use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -127,6 +130,8 @@ struct FakeHost<'m> {
     undrawn: Cell<bool>,
     /// How the driver's waits for a present end.
     waited: Cell<i32>,
+    /// The handles of the 32-bit program the calls come from, if it is one.
+    program: Option<std::rc::Rc<crate::x86::tests::Table>>,
 }
 
 /// Where a [`FakeHost`] stops: it says it got there, then waits.
@@ -214,7 +219,26 @@ impl<'m> FakeHost<'m> {
             drawn: Cell::new(true),
             undrawn: Cell::new(false),
             waited: Cell::new(0),
+            program: x86::program(),
         }
+    }
+
+    /// The type of a structure minwine does not look into: one the registry
+    /// lacks. A 32-bit program's structures are all converted, so there it is
+    /// one the registry has (`VkSwapchainCounterCreateInfoEXT`).
+    fn stranger(&self) -> u32 {
+        if self.program.is_some() { 1_000_091_003 } else { 0x7FFF_0000 }
+    }
+
+    /// True when the last info the driver got is the program's own at `info`,
+    /// or the copy it always is for a 32-bit program.
+    fn got_own(&self, info: u64) -> bool {
+        self.program.is_some() || self.seen.borrow().infos.last() == Some(&info)
+    }
+
+    /// The same for a node of its chain.
+    fn got_own_node(&self, got: Option<u64>, node: u64) -> bool {
+        got == Some(node) || got.is_some() && self.program.is_some()
     }
 
     /// The host's debug-utils functions are there once an instance enabled
@@ -749,8 +773,12 @@ fn chained(m: &FakeMemory, info: u64, st: u32) -> Option<u64> {
 fn call(e: &Engine<&'static str>, h: &FakeHost, name: &str, args: &[u64]) -> Result<u64, CallError> {
     let mut block = [0u64; BLOCK_SLOTS];
     block[..args.len()].copy_from_slice(args);
+    let index = command_index(name).unwrap();
+    if let Some(handles) = &h.program {
+        return x86::call(e, h, handles, index, &block);
+    }
     let mut scratch: &FakeMemory = h.mem;
-    e.call(h, h.mem, &mut scratch as &mut dyn Scratch, command_index(name).unwrap(), &block)
+    e.call(h, h.mem, &mut scratch as &mut dyn Scratch, index, &block)
 }
 
 fn vk(r: Result<u64, CallError>) -> i32 {
@@ -854,7 +882,7 @@ fn create_instance_rewrites_its_create_info() {
     let h = FakeHost::new(&m);
     // A chain: validation features (kept), a debug messenger (removed),
     // then a structure of unknown size left in the guest.
-    let unknown = node(&m, 0x7FFF_0000, 16, 0);
+    let unknown = node(&m, h.stranger(), 24, 0);
     let messenger = node(&m, stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 48, unknown);
     let features = node(&m, 1_000_247_000, 48, messenger);
     let out = m.zeroed(8);
@@ -864,7 +892,7 @@ fn create_instance_rewrites_its_create_info() {
     assert_eq!(m.read_u64(out), Ok(INSTANCE));
     let seen = h.seen.borrow();
     assert_eq!(seen.instance_extensions, ["VK_KHR_surface", "VK_KHR_get_physical_device_properties2"]);
-    assert_eq!(seen.instance_chain, [1_000_247_000, 0x7FFF_0000]);
+    assert_eq!(seen.instance_chain, [1_000_247_000, h.stranger()]);
     assert_eq!(seen.instance_allocator, 0);
     // The guest's own chain is untouched.
     assert_eq!(m.read_u64(features + offset_of!(BaseStructure, p_next) as u64), Ok(messenger));
@@ -878,7 +906,8 @@ fn long_device_chains_reach_the_driver() {
     // up to 86 structures in 3.2, beyond the 64 walked before.
     let mut next = 0;
     for i in 0..120u32 {
-        next = node(&m, 1_000_900_000 + i, 16, next);
+        let st = if h.program.is_some() { h.stranger() } else { 1_000_900_000 + i };
+        next = node(&m, st, 24, next);
     }
     let mut info = vec![0u8; 72];
     info[0..4].copy_from_slice(&3u32.to_le_bytes());
@@ -887,14 +916,16 @@ fn long_device_chains_reach_the_driver() {
     assert_eq!(vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev])), 0);
     assert_eq!(m.read_u64(dev), Ok(DEVICE));
     // A chain that loops is still refused, without reaching the driver.
-    let looped = node(&m, 1_000_900_000, 16, 0);
+    let looped = node(&m, h.stranger(), 24, 0);
     m.write_u64(looped + offset_of!(BaseStructure, p_next) as u64, looped).unwrap();
     info[8..16].copy_from_slice(&looped.to_le_bytes());
     let dev = m.zeroed(8);
-    assert_eq!(
-        vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev])),
-        result::ERROR_INITIALIZATION_FAILED
-    );
+    let r = call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev]);
+    if h.program.is_some() {
+        assert_eq!(r, Err(CallError::Fault), "it cannot be converted either");
+    } else {
+        assert_eq!(vk(r), result::ERROR_INITIALIZATION_FAILED);
+    }
     assert_eq!(m.read_u64(dev), Ok(0));
 }
 
@@ -910,15 +941,18 @@ fn create_instance_refusals() {
     let messenger = node(&m, stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 48, 0);
     let unknown = node(&m, 0x7FFF_0000, 16, messenger);
     let info = instance_info(&m, &[], unknown);
-    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[info, 0, out])), result::ERROR_INITIALIZATION_FAILED);
+    if h.program.is_none() {
+        assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[info, 0, out])), result::ERROR_INITIALIZATION_FAILED);
+    }
     // Layers.
     let info = instance_info(&m, &[], 0);
     m.write_u32(info + offset_of!(InstanceCreateInfo, enabled_layer_count) as u64, 1).unwrap();
     assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[info, 0, out])), result::ERROR_LAYER_NOT_PRESENT);
-    // A bad output pointer: the instance is destroyed again.
+    // A bad output pointer: the instance is destroyed again. (A 32-bit
+    // program's is found before there is one.)
     let info = instance_info(&m, &[], 0);
     assert_eq!(call(&e, &h, "vkCreateInstance", &[info, 0, 8]), Err(CallError::Fault));
-    assert!(h.seen.borrow().destroyed.contains(&"vkDestroyInstance"));
+    assert_eq!(h.seen.borrow().destroyed.contains(&"vkDestroyInstance"), h.program.is_none());
 }
 
 #[test]
@@ -1509,7 +1543,7 @@ fn guest_counts_are_read_before_they_size_anything() {
 fn the_adapter_luid_is_filled_in() {
     let m = FakeMemory::new();
     let (e, h) = setup(&m);
-    let other = node(&m, 1_000_059_000, 64, 0);
+    let other = node(&m, 1_000_059_000, 240, 0);
     let ids = node(&m, 50, 128, other);
     let props = node(&m, 1_000_059_001, 840, ids);
     assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceProperties2", &[PHYSICAL, props])), 0);
@@ -1674,9 +1708,9 @@ fn debug_setup<'m>(m: &'m FakeMemory, host_has: bool) -> (Engine<&'static str>, 
     (e, h)
 }
 
-/// A `VkDebugUtilsObjectNameInfoEXT`.
+/// A `VkDebugUtilsObjectNameInfoEXT`, as long as a `...TagInfoEXT`.
 fn name_info(m: &FakeMemory, ty: u32, handle: u64) -> u64 {
-    let info = node(m, 1_000_128_000, 40, 0);
+    let info = node(m, 1_000_128_000, 56, 0);
     m.write_u32(info + offset_of!(DebugUtilsObject, object_type) as u64, ty).unwrap();
     m.write_u64(info + offset_of!(DebugUtilsObject, object_handle) as u64, handle).unwrap();
     info
@@ -1869,7 +1903,7 @@ fn a_swapchain_gets_the_mode_that_stands_for_immediate() {
     let i = info(IMMEDIATE, mode_list(&m, SWAPCHAIN_MODES, &[IMMEDIATE, FIFO], 0));
     destroy(&h, create(&h, i));
     assert_eq!(modes_of(&h), (IMMEDIATE, vec![IMMEDIATE, FIFO]));
-    assert_eq!(h.seen.borrow().infos.last(), Some(&i));
+    assert!(h.got_own(i));
 
     // It has not: MAILBOX, else FIFO; the rest of the chain is kept.
     for (host, stand_in) in [(vec![FIFO, MAILBOX], MAILBOX), (vec![FIFO], FIFO)] {
@@ -1877,12 +1911,12 @@ fn a_swapchain_gets_the_mode_that_stands_for_immediate() {
         let i = info(IMMEDIATE, 0);
         destroy(&h, create(&h, i));
         assert_eq!(modes_of(&h), (stand_in, vec![]));
-        let tail = node(&m, 0x7FFF_0000, 16, 0);
+        let tail = node(&m, h.stranger(), 24, 0);
         let i = info(FIFO, mode_list(&m, SWAPCHAIN_MODES, &[FIFO, IMMEDIATE, MAILBOX], tail));
         let sc = create(&h, i);
         assert_eq!(modes_of(&h), (FIFO, vec![FIFO, MAILBOX]), "each mode once");
         let host_info = *h.seen.borrow().infos.last().unwrap();
-        assert_eq!(chained(&m, host_info, 0x7FFF_0000), Some(tail));
+        assert!(h.got_own_node(chained(&m, host_info, h.stranger()), tail));
 
         // The presents name the stand-in too, on a copy.
         let (present, _) = present_info(&m);
@@ -1896,7 +1930,7 @@ fn a_swapchain_gets_the_mode_that_stands_for_immediate() {
         // Without a mode it is the program's own.
         set_next(&m, present, 0);
         assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), 0);
-        assert_eq!(h.seen.borrow().infos.last(), Some(&present));
+        assert!(h.got_own(present));
         destroy(&h, sc);
     }
 
@@ -1904,7 +1938,7 @@ fn a_swapchain_gets_the_mode_that_stands_for_immediate() {
     let i = info(MAILBOX, 0);
     destroy(&h, create(&h, i));
     assert_eq!(modes_of(&h), (MAILBOX, vec![]));
-    assert_eq!(h.seen.borrow().infos.last(), Some(&i));
+    assert!(h.got_own(i));
     // A bad list faults before the driver.
     let list = mode_list(&m, SWAPCHAIN_MODES, &[IMMEDIATE], 0);
     m.write_u32(list + offset_of!(PresentModeList, count) as u64, u32::MAX).unwrap();
@@ -1931,14 +1965,14 @@ fn a_paced_device_has_no_immediate_where_the_host_has_mailbox() {
         let info = swapchain_info(&m, SURFACE, 800, 600);
         m.write_u32(info + offset_of!(SwapchainCreateInfo, present_mode) as u64, mode).unwrap();
         m.write_u64(info + offset_of!(SwapchainCreateInfo, old_swapchain) as u64, old).unwrap();
-        let tail = node(&m, 0x7FFF_0000, 16, 0);
+        let tail = node(&m, h.stranger(), 24, 0);
         set_next(&m, info, mode_list(&m, SWAPCHAIN_MODES, &[mode, FIFO], tail));
         let guest = bytes(&m, info, size_of::<SwapchainCreateInfo>());
         let out = m.zeroed(8);
         assert_eq!(vk(call(&e, h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out])), 0);
         assert_eq!(bytes(&m, info, guest.len()), guest, "the program's create info is as it was");
         let host_info = *h.seen.borrow().infos.last().unwrap();
-        assert_eq!(chained(&m, host_info, 0x7FFF_0000), Some(tail), "the rest of the chain is kept");
+        assert!(h.got_own_node(chained(&m, host_info, h.stranger()), tail), "the rest of the chain is kept");
         m.read_u64(out).unwrap()
     };
     let mode_of = |h: &FakeHost| h.seen.borrow().swapchain_modes.last().unwrap().clone();
@@ -2124,7 +2158,9 @@ fn the_display_cards_group_comes_first() {
     let groups = |e: &Engine<&'static str>, h: &FakeHost, room: usize| {
         let mut b = vec![0u8; SIZE];
         b[..4].copy_from_slice(&1_000_070_000u32.to_le_bytes());
-        b[8..16].copy_from_slice(&0x5555u64.to_le_bytes());
+        // A 32-bit program's chain is converted, so it has to be one.
+        let next = if h.program.is_some() { 0 } else { 0x5555u64 };
+        b[8..16].copy_from_slice(&next.to_le_bytes());
         let array = m.map(&b.repeat(room));
         let count = m.map(&(room as u32).to_le_bytes());
         let r = vk(call(e, h, "vkEnumeratePhysicalDeviceGroups", &[INSTANCE, count, array]));
