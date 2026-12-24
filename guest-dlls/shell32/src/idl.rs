@@ -154,6 +154,11 @@ fn list_of(t: &Target) -> Result<CoTaskBlock, u32> {
     alloc_list(&b[..n]).ok_or(hr::E_OUTOFMEMORY)
 }
 
+/// The ID list of the file-system path `p`.
+pub(crate) fn of_path(p: PathBuf) -> Result<CoTaskBlock, u32> {
+    list_of(&Target::Path(p))
+}
+
 /// Known folder `i`'s target: the desktop and This PC are their own; any
 /// other virtual folder has none here (`E_FAIL`, as its path, D326).
 fn known_target(i: usize, flags: u32, user: User) -> Result<Target, u32> {

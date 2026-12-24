@@ -1,18 +1,17 @@
 //! `SHAddToRecentDocs` (D748): a shell link ([MS-SHLLINK]) to the item in
 //! the user's Recent folder, or, for a NULL `pv`, the folder's links
-//! deleted. The link's bytes are `shell::lnk`'s; this module finds the
-//! path, the target's attributes and volume, the folder and the name, and
-//! writes the file. The Jump List Windows also updates is not kept
+//! deleted. The link's bytes are `shell::lnk`'s and [`crate::link`] writes
+//! the file; this module finds the path, the folder and the name. The Jump List Windows also updates is not kept
 //! (`limit jump-list`).
 
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of};
 use nt_types::abi::{Plain, ShardAppIdInfo, ShellLinkHeader, Win32FileAttributeData, Win32FindDataW};
 use shell::known::{self, PathBuf, kf};
-use shell::lnk::{self, Str, Target, Volume};
+use shell::lnk::{self, Link};
 use shell::text::BACKSLASH;
 
-use crate::imports::{self as k, VirtualRegion};
+use crate::imports as k;
 use crate::{User, Z, idl, read_wide, resolve, terminated, z};
 use nt_types::Ptr;
 
@@ -27,11 +26,8 @@ const CP_ACP: u32 = 0;
 const CP_UTF8: u32 = 65001;
 const GET_FILE_EX_INFO_STANDARD: u32 = 0;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 const GENERIC_READ: u32 = 0x8000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
 const FILE_SHARE_READ: u32 = 1;
-const CREATE_ALWAYS: u32 = 2;
 const OPEN_EXISTING: u32 = 3;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const HKCR: u64 = 0xFFFF_FFFF_8000_0000;
@@ -43,8 +39,6 @@ const FTA_NO_RECENT_DOCS: u32 = 0x0010_0000;
 /// `FOLDERID_Recent` {AE50C081-EBD2-438A-8655-8A092E34987A}.
 const FOLDERID_RECENT: known::Guid =
     known::guid(0xAE50_C081, 0xEBD2, 0x438A, [0x86, 0x55, 0x8A, 0x09, 0x2E, 0x34, 0x98, 0x7A]);
-/// Room for a volume label (`MAX_PATH + 1`, Learn's `GetVolumeInformationW`).
-const LABEL_UNITS: usize = 261;
 
 /// `void SHAddToRecentDocs(UINT uFlags, LPCVOID pv)` (D748).
 #[unsafe(no_mangle)]
@@ -130,53 +124,15 @@ fn add(path: &mut PathBuf) {
     {
         return;
     }
-    // The volume: the drive root's type, serial and label.
-    let mut root = Z::of(&[&full.units()[..3]]);
-    let mut label = [0u16; LABEL_UNITS];
-    let mut serial = 0u32;
-    if k::GetVolumeInformationW(root.ptr(), addr_of(&mut label), LABEL_UNITS as u32, addr_of(&mut serial), 0, 0, 0, 0)
-        == 0
-    {
-        label[0] = 0;
-    }
-    let drive_type = k::GetDriveTypeW(root.ptr());
-    let label_len = label.iter().position(|&c| c == 0).unwrap_or(0);
-    // The path and the label in the code page, in one scratch region.
-    let path_ansi_max = 3 * full.len + 1;
-    let Ok(mut scratch) = VirtualRegion::commit((path_ansi_max + 3 * label_len + 1) as u64) else { return };
-    let base = scratch.addr();
-    let Some((path_n, path_exact)) = to_ansi(addr_of(&mut full.u), full.len, base, path_ansi_max) else { return };
-    let label_at = base + path_ansi_max as u64;
-    let Some((label_n, label_exact)) = to_ansi(addr_of(&mut label), label_len, label_at, 3 * label_len + 1) else {
-        return;
-    };
-    let bytes = scratch.as_mut_bytes();
-    let (path_ansi, rest) = bytes.split_at(path_ansi_max);
-    let target = Target {
-        path: Str { wide: full.units(), ansi: &path_ansi[..path_n], exact: path_exact },
-        attributes: data.file_attributes,
-        creation: data.creation_time.ticks(),
-        access: data.last_access_time.ticks(),
-        write: data.last_write_time.ticks(),
-        size: (u64::from(data.file_size_high) << 32) | u64::from(data.file_size_low),
-        volume: Volume {
-            drive_type,
-            serial,
-            label: Str { wide: &label[..label_len], ansi: &rest[..label_n], exact: label_exact },
-        },
-    };
-    let Some(size) = lnk::size_of(&target) else { return };
-    let Ok(mut out) = VirtualRegion::commit(size as u64) else { return };
-    if lnk::write(&target, out.as_mut_bytes()) != Some(size) {
-        return;
-    }
-    write_file(&mut link, out.addr(), size as u32);
+    let dir = lnk::working_dir(full.units()).filter(|w| w.len() <= lnk::MAX_STRING).unwrap_or(&[]);
+    // The function reports nothing, a file not written included.
+    let _ = crate::link::save(full.units(), Link { working_dir: dir, ..Link::EMPTY }, terminated(&mut link));
 }
 
 /// The `n` UTF-16 units at `src` in the process code page at `dst` (room
 /// for `cap` bytes): the bytes written and whether every character was
 /// representable (`None` if the conversion failed).
-fn to_ansi(src: u64, n: usize, dst: u64, cap: usize) -> Option<(usize, bool)> {
+pub(crate) fn to_ansi(src: u64, n: usize, dst: u64, cap: usize) -> Option<(usize, bool)> {
     if n == 0 {
         return Some((0, true));
     }
@@ -186,22 +142,6 @@ fn to_ansi(src: u64, n: usize, dst: u64, cap: usize) -> Option<(usize, bool)> {
     let used_at = if utf8 { 0 } else { addr_of(&mut used) };
     let r = k::WideCharToMultiByte(CP_ACP, 0, src, n as i32, dst, cap as i32, 0, used_at);
     (r > 0).then_some((r as usize, used == 0))
-}
-
-/// Write `len` bytes at `data` to the file `path`, replacing it; a file
-/// left partly written is deleted (D748 §5).
-fn write_file(path: &mut PathBuf, data: u64, len: u32) {
-    let name = terminated(path);
-    let h = k::CreateFileW(name, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-    if h == INVALID_HANDLE_VALUE {
-        return;
-    }
-    let mut done = 0u32;
-    let ok = k::WriteFile(h, data, len, addr_of(&mut done), 0) != 0 && done == len;
-    k::CloseHandle(h);
-    if !ok {
-        k::DeleteFileW(name);
-    }
 }
 
 /// Does the target's file type set `FTA_NoRecentDocs` in its `EditFlags`

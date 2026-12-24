@@ -1,5 +1,6 @@
-//! Original uxtheme (D437): the functions Notepad++ 8.9.9 and SumatraPDF
-//! 3.6.1 import, with visual styles off.
+//! Original uxtheme (D437, D1121): the functions Notepad++ 8.9.9 and
+//! SumatraPDF 3.6.1 import and the rest Delphi's VCL looks up, with visual
+//! styles off.
 //!
 //! minwine has no visual styles, so this DLL is Windows with the classic
 //! theme, a state programs must handle: OpenThemeData gives no theme, the
@@ -157,11 +158,210 @@ pub extern "system" fn GetThemeTransitionDuration(
     E_HANDLE
 }
 
+/// Functions of a theme handle: OpenThemeData hands out none, so each
+/// answers E_HANDLE and leaves its outputs alone (D437, D1121).
+macro_rules! refuse {
+    ($($(#[$m:meta])* $name:ident($($t:ty),*);)*) => {
+        $(
+            $(#[$m])*
+            #[unsafe(no_mangle)]
+            pub extern "system" fn $name($(_: $t),*) -> u32 {
+                E_HANDLE
+            }
+        )*
+    };
+}
+
+refuse! {
+    /// `(HTHEME, HDC, int part, int state, LPCRECT, const DTBGOPTS *)`
+    DrawThemeBackgroundEx(Ptr, SPtr, i32, i32, Ptr, Ptr);
+    /// `(HTHEME, HDC, int, int, LPCRECT, UINT edge, UINT flags, LPRECT)`
+    DrawThemeEdge(Ptr, SPtr, i32, i32, Ptr, u32, u32, Ptr);
+    /// `(HTHEME, HDC, int, int, LPCRECT, HIMAGELIST, int)`
+    DrawThemeIcon(Ptr, SPtr, i32, i32, Ptr, Ptr, i32);
+    /// `(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, DWORD, LPCRECT)`
+    DrawThemeText(Ptr, SPtr, i32, i32, Ptr, i32, u32, u32, Ptr);
+    /// `(HTHEME, int, int, int prop, ULONG flags, HBITMAP *)`
+    GetThemeBitmap(Ptr, i32, i32, i32, u32, Ptr);
+    /// `(HTHEME, HDC, int, int, LPCRECT, LPRECT)`
+    GetThemeBackgroundExtent(Ptr, SPtr, i32, i32, Ptr, Ptr);
+    /// `(HTHEME, HDC, int, int, LPCRECT, HRGN *)`
+    GetThemeBackgroundRegion(Ptr, SPtr, i32, i32, Ptr, Ptr);
+    /// `(HTHEME, int, int, int prop, BOOL *)`
+    GetThemeBool(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, int *)`
+    GetThemeEnumValue(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, LPWSTR, int)`
+    GetThemeFilename(Ptr, i32, i32, i32, Ptr, i32);
+    /// `(HTHEME, int, int, int prop, int *)`
+    GetThemeInt(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, INTLIST *)`
+    GetThemeIntList(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, HDC, int, int, int prop, LPCRECT, MARGINS *)`
+    GetThemeMargins(Ptr, SPtr, i32, i32, i32, Ptr, Ptr);
+    /// `(HTHEME, HDC, int, int, int prop, int *)`
+    GetThemeMetric(Ptr, SPtr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, POINT *)`
+    GetThemePosition(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, PROPERTYORIGIN *)`
+    GetThemePropertyOrigin(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, LPRECT)`
+    GetThemeRect(Ptr, i32, i32, i32, Ptr);
+    /// `(HTHEME, int, int, int prop, void **, DWORD *, HINSTANCE)`
+    GetThemeStream(Ptr, i32, i32, i32, Ptr, Ptr, SPtr);
+    /// `(HTHEME, int, int, int prop, LPWSTR, int)`
+    GetThemeString(Ptr, i32, i32, i32, Ptr, i32);
+    /// `(HTHEME, int font, LOGFONTW *)`
+    GetThemeSysFont(Ptr, i32, Ptr);
+    /// `(HTHEME, int, int *)`
+    GetThemeSysInt(Ptr, i32, Ptr);
+    /// `(HTHEME, int, LPWSTR, int)`
+    GetThemeSysString(Ptr, i32, Ptr, i32);
+    /// `(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, LPCRECT, LPRECT)`
+    GetThemeTextExtent(Ptr, SPtr, i32, i32, Ptr, i32, u32, Ptr, Ptr);
+    /// `(HTHEME, HDC, int, int, TEXTMETRICW *)`
+    GetThemeTextMetrics(Ptr, SPtr, i32, i32, Ptr);
+    /// `(HTHEME, HDC, int, int, DWORD, LPCRECT, HRGN, POINT by value, WORD *)`:
+    /// the POINT is two arguments on x86 and one on x64.
+    HitTestThemeBackground(Ptr, SPtr, i32, i32, u32, Ptr, SPtr, Point, Ptr);
+}
+
+/// A question about a theme handle that is a BOOL: no.
+macro_rules! no {
+    ($($(#[$m:meta])* $name:ident($($t:ty),*);)*) => {
+        $(
+            $(#[$m])*
+            #[unsafe(no_mangle)]
+            pub extern "system" fn $name($(_: $t),*) -> u32 {
+                0
+            }
+        )*
+    };
+}
+
+no! {
+    /// `BOOL IsThemeActive(void)`: visual styles are off (D437).
+    IsThemeActive();
+    /// `BOOL IsAppThemed(void)`
+    IsAppThemed();
+    /// `BOOL IsThemePartDefined(HTHEME, int, int)`
+    IsThemePartDefined(Ptr, i32, i32);
+    /// `BOOL IsThemeBackgroundPartiallyTransparent(HTHEME, int, int)`
+    IsThemeBackgroundPartiallyTransparent(Ptr, i32, i32);
+    /// `BOOL IsThemeDialogTextureEnabled(HWND)`
+    IsThemeDialogTextureEnabled(SPtr);
+}
+
+/// `BOOL IsCompositionActive(void)`: composition is on (D437, as dwmapi's
+/// DwmIsCompositionEnabled answers).
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCompositionActive() -> u32 {
+    1
+}
+
+/// `HTHEME OpenThemeDataEx(HWND, LPCWSTR, DWORD)`: as OpenThemeData.
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenThemeDataEx(hwnd: SPtr, list: Ptr, _flags: u32) -> u64 {
+    OpenThemeData(hwnd, list)
+}
+
+/// `HTHEME OpenThemeDataForDpi(HWND, LPCWSTR, UINT)`: as OpenThemeData.
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenThemeDataForDpi(hwnd: SPtr, list: Ptr, _dpi: u32) -> u64 {
+    OpenThemeData(hwnd, list)
+}
+
+/// `HTHEME GetWindowTheme(HWND)`: no window has opened a theme.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowTheme(_hwnd: SPtr) -> u64 {
+    0
+}
+
+/// `HRESULT EnableTheming(BOOL)`: styles are off either way.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnableTheming(_enable: u32) -> u32 {
+    S_OK
+}
+
+/// STAP_ALLOW_NONCLIENT and STAP_ALLOW_CONTROLS, what a process starts
+/// with.
+static APP_PROPERTIES: AtomicU32 = AtomicU32::new(3);
+
+/// `DWORD GetThemeAppProperties(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeAppProperties() -> u32 {
+    APP_PROPERTIES.load(Ordering::Relaxed)
+}
+
+/// `void SetThemeAppProperties(DWORD)`: kept for GetThemeAppProperties.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetThemeAppProperties(flags: u32) {
+    APP_PROPERTIES.store(flags, Ordering::Relaxed);
+}
+
+/// `HRESULT GetCurrentThemeName(LPWSTR, int, LPWSTR, int, LPWSTR, int)`:
+/// no style is active.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentThemeName(_: Ptr, _: i32, _: Ptr, _: i32, _: Ptr, _: i32) -> u32 {
+    E_PROP_ID_UNSUPPORTED
+}
+
+/// `HRESULT GetThemeDocumentationProperty(LPCWSTR file, LPCWSTR name,
+/// LPWSTR, int)`: there are no style files.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeDocumentationProperty(_file: Ptr, _name: Ptr, _out: Ptr, _n: i32) -> u32 {
+    E_PROP_ID_UNSUPPORTED
+}
+
+/// A system metric with the theme handle's rule: Learn has a NULL handle
+/// ask the system itself. Any other one is stale, with E_HANDLE as the
+/// last error.
+fn of_system<T: Default>(theme: Ptr, ask: impl FnOnce() -> T) -> T {
+    if nt_types::wide(theme) != 0 {
+        ptr::set_last_error(E_HANDLE);
+        return T::default();
+    }
+    ask()
+}
+
+/// `COLORREF GetThemeSysColor(HTHEME, int)`: GetSysColor's.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeSysColor(theme: Ptr, id: i32) -> u32 {
+    of_system(theme, || im::GetSysColor(id))
+}
+
+/// `HBRUSH GetThemeSysColorBrush(HTHEME, int)`: a brush the caller
+/// deletes, of GetSysColor's colour.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeSysColorBrush(theme: Ptr, id: i32) -> u64 {
+    of_system(theme, || im::CreateSolidBrush(im::GetSysColor(id)))
+}
+
+/// `int GetThemeSysSize(HTHEME, int)`: GetSystemMetrics'.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeSysSize(theme: Ptr, id: i32) -> i32 {
+    of_system(theme, || im::GetSystemMetrics(id))
+}
+
+/// `BOOL GetThemeSysBool(HTHEME, int)`: TMT_FLATMENUS (1001), the only one,
+/// is SPI_GETFLATMENU.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeSysBool(theme: Ptr, id: i32) -> u32 {
+    const TMT_FLATMENUS: i32 = 1001;
+    const SPI_GETFLATMENU: u32 = 0x1022;
+    of_system(theme, || {
+        let mut flat = 0u32;
+        if id == TMT_FLATMENUS {
+            im::SystemParametersInfoW(SPI_GETFLATMENU, 0, ptr::addr_of(&mut flat), 0);
+        }
+        flat
+    })
+}
+
 /// `HRESULT SetWindowTheme(HWND, LPCWSTR pszSubAppName, LPCWSTR
 /// pszSubIdList)`: the window is sent WM_THEMECHANGED, as Learn says, and
 /// only it (Wine 11.22 too); a window that does not exist is E_HANDLE. The
-/// names are not kept: without visual styles nothing reads them, and
-/// minwine has no GetWindowTheme (D437).
+/// names are not kept: without visual styles nothing reads them (D437).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWindowTheme(hwnd: SPtr, _app: Ptr, _ids: Ptr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);

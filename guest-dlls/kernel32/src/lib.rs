@@ -244,6 +244,47 @@ pub extern "system" fn SetProcessAffinityMask(h: SPtr, mask: Ptr) -> u32 {
     1
 }
 
+/// `DEP_SYSTEM_POLICY_TYPE GetSystemDEPPolicy(void)`: AlwaysOn. Page
+/// protections hold for every program here, so none runs with data
+/// execution prevention off (D1121).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemDEPPolicy() -> u32 {
+    const ALWAYS_ON: u32 = 1;
+    ALWAYS_ON
+}
+
+/// `ERROR_NOT_SUPPORTED`: the process DEP functions are for 32-bit
+/// processes (Learn).
+const ERROR_NOT_SUPPORTED: u32 = 50;
+
+/// `BOOL SetProcessDEPPolicy(DWORD dwFlags)`: for a 32-bit process only,
+/// and an error under the AlwaysOn policy (Learn): `ERROR_ACCESS_DENIED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetProcessDEPPolicy(_flags: u32) -> u32 {
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    imports::SetLastError(if cfg!(target_pointer_width = "32") { ERROR_ACCESS_DENIED } else { ERROR_NOT_SUPPORTED });
+    0
+}
+
+/// `BOOL GetProcessDEPPolicy(HANDLE hProcess, LPDWORD lpFlags, PBOOL
+/// lpPermanent)`: a 32-bit process has DEP on for good.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProcessDEPPolicy(h: SPtr, flags: Ptr, permanent: Ptr) -> u32 {
+    const PROCESS_DEP_ENABLE: u32 = 1;
+    if cfg!(not(target_pointer_width = "32")) {
+        imports::SetLastError(ERROR_NOT_SUPPORTED);
+        return 0;
+    }
+    let (mut process, mut system) = (0u64, 0u64);
+    if imports::GetProcessAffinityMask(nt_types::wide_s(h), ptr::addr_of(&mut process), ptr::addr_of(&mut system)) == 0
+    {
+        return 0;
+    }
+    ptr::write_u32(nt_types::wide(flags), PROCESS_DEP_ENABLE);
+    ptr::write_u32(nt_types::wide(permanent), 1);
+    1
+}
+
 /// `BOOL ReplaceFileA(LPCSTR lpReplacedFileName, LPCSTR
 /// lpReplacementFileName, LPCSTR lpBackupFileName, DWORD dwReplaceFlags,
 /// LPVOID lpExclude, LPVOID lpReserved)` (D766): kernel32's own, as on

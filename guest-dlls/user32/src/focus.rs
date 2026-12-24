@@ -467,6 +467,24 @@ pub extern "system" fn EnumThreadWindows(thread: u32, proc: Ptr, lparam: SPtr) -
     u32::from(each(&list, proc, lparam, |_| true))
 }
 
+/// `BOOL ShowOwnedPopups(HWND, BOOL show)` (D1121): hides the visible
+/// windows `hwnd` owns, or shows again those that it or a minimize hid
+/// (D366).
+#[unsafe(no_mangle)]
+pub extern "system" fn ShowOwnedPopups(hwnd: SPtr, show: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    if crate::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    if show != 0 {
+        crate::geometry::owned_show(hwnd)
+    } else {
+        crate::geometry::owned_hide(hwnd)
+    }
+    1
+}
+
 fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
     let Some(list) = snapshot(parent, rel::CHILDREN, 0) else { return true };
     each(&list, proc, lparam, |h| {

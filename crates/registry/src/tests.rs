@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 18);
+    assert_eq!(seed::LEVEL, 19);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1725,4 +1725,28 @@ fn a_level_17_store_gains_the_32_bit_views_current_version_keys() {
         assert_eq!(value(&m, seed::WOW64_CURRENT_VERSION, n), native, "{n}");
     }
     assert_eq!(value(&m, seed::WOW64_CURRENT_VERSION, "CurrentBuild"), Some((REG_SZ, seed::sz("26100"))));
+}
+
+/// Level 19 (D1121): the shell link's class in both views and the file
+/// dialogs' in the 32-bit one, each view naming its own DLL.
+#[test]
+fn a_store_has_the_shell_link_class_in_both_views() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+    txn.set_seed_level(18).unwrap();
+    seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    drop(txn);
+    for (class, server, name, dll) in seed::SHELL_CLASSES {
+        let default = |p: &str| {
+            let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+            let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+            let k = t.key(t.lookup(ROOT, &refs)?)?;
+            k.value(&u("")).map(|v| (v.ty, v.data.clone()))
+        };
+        assert_eq!(server, format!(r"{class}\InprocServer32"));
+        assert_eq!(default(class), Some((REG_SZ, seed::sz(name))));
+        assert_eq!(default(server), Some((seed::REG_EXPAND_SZ, seed::sz(dll))));
+        assert_eq!(class.contains("Wow6432Node"), dll.contains("SysWOW64"));
+    }
 }

@@ -853,6 +853,17 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll EnumCalendar
 plan shfolder.dll SHGetFolderPathA|SHGetFolderPathW M11
 # D1119: the network drive names Inno Setup asks for.
 plan mpr.dll WNetCloseEnum|WNetEnumResourceW|WNetGetConnectionW|WNetGetUniversalNameW|WNetOpenEnumW M11
+# D1121 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
+# look up.
+plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11
+plan gdi32.dll AddFontResourceW|Arc|Chord|CreateDIBitmap|CreateHalftonePalette|CreatePenIndirect|EnumFontsW|ExtFloodFill|FillRgn|FloodFill|FrameRgn|GdiFlush|GetBitmapBits|GetBrushOrgEx|GetCurrentPositionEx|GetDCOrgEx|GetPaletteEntries|GetRgnBox|GetSystemPaletteEntries|GetViewportOrgEx|GetWindowOrgEx|InvertRgn|LineDDA|MaskBlt|PaintRgn|Pie|UnrealizeObject M11
+plan kernel32.dll GetProcessDEPPolicy|GetSystemDEPPolicy|SetProcessDEPPolicy|SetSearchPathMode M11
+plan kernelbase.dll SetSearchPathMode M11
+plan ole32.dll IsEqualGUID M11
+plan oleaut32.dll GetActiveObject|SafeArrayPtrOfIndex M11
+plan shell32.dll DllCanUnloadNow|DllGetClassObject|ExtractIconA|ExtractIconExA|ExtractIconExW|ExtractIconW|SHChangeNotify|SHGetMalloc M11
+plan user32.dll AnimateWindow|PrivateExtractIconsA|PrivateExtractIconsW|ShowOwnedPopups|ShutdownBlockReasonCreate|ShutdownBlockReasonDestroy|ShutdownBlockReasonQuery M11
+plan uxtheme.dll DrawThemeBackgroundEx|DrawThemeEdge|DrawThemeIcon|DrawThemeText|EnableTheming|GetCurrentThemeName|GetThemeAppProperties|GetThemeBackgroundExtent|GetThemeBackgroundRegion|GetThemeBitmap|GetThemeBool|GetThemeDocumentationProperty|GetThemeEnumValue|GetThemeFilename|GetThemeInt|GetThemeIntList|GetThemeMargins|GetThemeMetric|GetThemePosition|GetThemePropertyOrigin|GetThemeRect|GetThemeStream|GetThemeString|GetThemeSysBool|GetThemeSysColor|GetThemeSysColorBrush|GetThemeSysFont|GetThemeSysInt|GetThemeSysSize|GetThemeSysString|GetThemeTextExtent|GetThemeTextMetrics|GetWindowTheme|HitTestThemeBackground|IsAppThemed|IsCompositionActive|IsThemeActive|IsThemeBackgroundPartiallyTransparent|IsThemeDialogTextureEnabled|IsThemePartDefined|OpenThemeDataEx|OpenThemeDataForDpi|SetThemeAppProperties M11
 plan ws2_32.dll InetNtopW M11
 # D1074: the protocol and service lookups a target's online SDK imports.
 plan ws2_32.dll getprotobyname|getprotobynumber|getservbyname|getservbyport M11
@@ -2413,3 +2424,8 @@ ref kernel32.dll RegSetValueExW
 # m11_exports_probe); mingw-w64's kernel32 import library leaves it out.
 # Clair Obscur's dbghelp.dll imports it from kernel32.
 ref kernel32.dll OpenThreadToken
+# D1121: the class object of shell32.dll and OpenThemeDataForDpi, which
+# Windows exports and mingw-w64's import libraries leave out.
+ref shell32.dll DllGetClassObject
+ref shell32.dll DllCanUnloadNow
+ref uxtheme.dll OpenThemeDataForDpi

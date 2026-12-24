@@ -18,6 +18,7 @@ mod edit;
 mod focus;
 mod geometry;
 mod hooks;
+mod iconfile;
 mod imports;
 mod keyboard;
 mod listbox;
@@ -31,6 +32,7 @@ mod rawinput;
 mod rect;
 mod scroll;
 mod shape;
+mod shutdown;
 mod state;
 mod station;
 mod text;
@@ -826,6 +828,32 @@ pub extern "system" fn ShowWindow(hwnd: SPtr, command: i32) -> u32 {
         }
     }
     geometry::show_window(hwnd, command as u32, 0)
+}
+
+/// `BOOL AnimateWindow(HWND, DWORD ms, DWORD flags)`: the window is shown
+/// (activated with AW_ACTIVATE) or, with AW_HIDE, hidden, at once: no
+/// animation is played (D1121). A window that is so already fails, as Learn
+/// has it.
+#[unsafe(no_mangle)]
+pub extern "system" fn AnimateWindow(hwnd: SPtr, _ms: u32, flags: u32) -> u32 {
+    const AW_HIDE: u32 = 0x1_0000;
+    const AW_ACTIVATE: u32 = 0x2_0000;
+    let (hide, visible) = (flags & AW_HIDE != 0, state::IsWindowVisible(hwnd) != 0);
+    if state::IsWindow(hwnd) == 0 || hide != visible {
+        return 0;
+    }
+    // SW_HIDE, SW_SHOW, SW_SHOWNA.
+    ShowWindow(
+        hwnd,
+        if hide {
+            0
+        } else if flags & AW_ACTIVATE != 0 {
+            5
+        } else {
+            8
+        },
+    );
+    1
 }
 
 /// `BOOL CloseWindow(HWND hWnd)` (M11, D993): minimizes the window and does

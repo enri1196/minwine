@@ -3,35 +3,53 @@
 ; SumatraPDF import them by ordinal (D434). The others keep their names.
 LIBRARY comctl32.dll
 EXPORTS
-InitCommonControls @17
-GetMUILanguage @38
-InitMUILanguage @84
-TaskDialog @344
-TaskDialogIndirect @345
-LoadIconWithScaleDown @381
-SetWindowSubclass @410
-GetWindowSubclass @411
-RemoveWindowSubclass @412
-DefSubclassProc @413
 CreatePropertySheetPageW
+DefSubclassProc @413
 DestroyPropertySheetPage
 DllGetVersion
+FlatSB_EnableScrollBar = user32.EnableScrollBar
+FlatSB_GetScrollInfo = user32.GetScrollInfo
+FlatSB_GetScrollPos = user32.GetScrollPos
+FlatSB_GetScrollProp
+FlatSB_GetScrollRange = user32.GetScrollRange
+FlatSB_SetScrollInfo = user32.SetScrollInfo
+FlatSB_SetScrollPos = user32.SetScrollPos
+FlatSB_SetScrollProp
+FlatSB_SetScrollRange = user32.SetScrollRange
+FlatSB_ShowScrollBar = user32.ShowScrollBar
+GetMUILanguage @38
+GetWindowSubclass @411
 ImageList_Add
 ImageList_AddMasked
 ImageList_BeginDrag
 ImageList_Create
 ImageList_Destroy
 ImageList_DragEnter
+ImageList_DragLeave
 ImageList_DragMove
 ImageList_DragShowNolock
 ImageList_Draw
+ImageList_DrawEx
 ImageList_EndDrag
+ImageList_GetBkColor
+ImageList_GetDragImage
 ImageList_GetIcon
 ImageList_GetIconSize
 ImageList_GetImageCount
 ImageList_GetImageInfo
 ImageList_Remove
 ImageList_ReplaceIcon
+ImageList_SetBkColor
 ImageList_SetIconSize
+ImageList_SetImageCount
+InitCommonControls @17
 InitCommonControlsEx
+InitMUILanguage @84
+InitializeFlatSB
+LoadIconWithScaleDown @381
+RemoveWindowSubclass @412
+SetWindowSubclass @410
+TaskDialog @344
+TaskDialogIndirect @345
+UninitializeFlatSB
 _TrackMouseEvent = user32.TrackMouseEvent

@@ -2797,8 +2797,9 @@ pub(crate) fn query_directory(
         ];
         let mut listed = Vfs::list(&f.file)?;
         let path = f.path.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        // Under a System32 overlay, the prefix's own System32 files too (D859).
-        b.vfs.add_prefix_system32(&path, &mut listed)?;
+        // Under a System32 or SysWOW64 overlay, the prefix's own files there
+        // too (D859, D1122).
+        b.vfs.add_prefix_entries(&path, &mut listed)?;
         entries.extend(listed);
         // A vendor's driver DLLs that this host's cards do not have (D848).
         let hidden = b.vfs.hidden_in(&path).to_vec();

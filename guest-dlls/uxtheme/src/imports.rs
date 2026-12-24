@@ -12,12 +12,16 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn GetClientRect(hwnd: SPtr, rect: Ptr) -> u32;
     fn MapWindowPoints(from: SPtr, to: SPtr, pts: Ptr, count: u32) -> i32;
     fn SendMessageW(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
+    fn GetSysColor(index: i32) -> u32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn SystemParametersInfoW(action: u32, wparam: u32, param: Ptr, flags: u32) -> u32;
 }
 
 guest_common::imports! { "minwine_gdi32", raw_gdi32;
     fn CreateCompatibleDC(hdc: SPtr) -> u64;
     fn CreateCompatibleBitmap(hdc: SPtr, cx: i32, cy: i32) -> u64;
     fn CreateDIBSection(hdc: SPtr, info: Ptr, usage: u32, bits: Ptr, section: SPtr, offset: u32) -> u64;
+    fn CreateSolidBrush(color: u32) -> u64;
     fn DeleteDC(hdc: SPtr) -> u32;
     fn DeleteObject(object: Ptr) -> u32;
     fn SelectObject(hdc: SPtr, object: Ptr) -> u64;

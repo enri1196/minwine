@@ -98,6 +98,13 @@ pub extern "system" fn AddFontResourceExW(name: Ptr, fl: u32, _res: Ptr) -> i32 
     n as i32
 }
 
+/// `int AddFontResourceW(LPCWSTR name)`: AddFontResourceExW's public add,
+/// which lasts as long as the process here as well.
+#[unsafe(no_mangle)]
+pub extern "system" fn AddFontResourceW(name: Ptr) -> i32 {
+    AddFontResourceExW(name, 0, nt_types::narrow(0))
+}
+
 /// `DWORD GetGlyphIndicesW(HDC, LPCWSTR, int c, LPWORD pgi, DWORD fl)`: each
 /// of the `c` units' glyph in the DC's font; GGI_MARK_NONEXISTING_GLYPHS
 /// marks a missing one 0xFFFF, else it gets the default glyph. The count,

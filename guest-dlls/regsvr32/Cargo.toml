@@ -1,0 +1,25 @@
+[package]
+name = "regsvr32"
+description = "minwine's regsvr32.exe (M11, D1121): loads a DLL and calls its DllRegisterServer, DllUnregisterServer or DllInstall; in System32 and, built for i686, in SysWOW64."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "regsvr32"
+path = "src/main.rs"
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+guest-common.workspace = true
+nt-types.workspace = true
+shell.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

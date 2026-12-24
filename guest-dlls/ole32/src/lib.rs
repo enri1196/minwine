@@ -26,6 +26,13 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 const COINIT_APARTMENTTHREADED: u32 = 2;
 
+/// `BOOL IsEqualGUID(REFGUID, REFGUID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn IsEqualGUID(a: Ptr, b: Ptr) -> u32 {
+    let read = |p: Ptr| GuestPtr::<[u8; 16]>::new(nt_types::wide(p)).read();
+    u32::from(read(a) == read(b))
+}
+
 // ------------------------------------------------------------ initialization
 
 /// The thread's `OleInitialize` count, in a TLS slot.

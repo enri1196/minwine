@@ -1074,6 +1074,12 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
         }
     };
     let raw = b.p() + off as u64;
+    // Without a size only the value's presence and type are asked for.
+    let put_size = |n: usize| {
+        if size != 0 {
+            write_u32(size, n as u32);
+        }
+    };
     if vt == ty::EXPAND_SZ && flags & rrf::NOEXPAND == 0 {
         // Expanded: reported as REG_SZ with the stored size, or the
         // expansion's if larger (r3 `tree-getvalue-exp`).
@@ -1085,7 +1091,7 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
         if t != 0 {
             write_u32(t, ty::SZ);
         }
-        write_u32(size, report as u32);
+        put_size(report);
         if data != 0 {
             if n <= cap {
                 copy(data, raw, n as u64);
@@ -1109,7 +1115,7 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
     } else {
         (if string { full + 2 } else { full }, false)
     };
-    write_u32(size, reported as u32);
+    put_size(reported);
     if !type_ok(rt, vt) {
         return e::UNSUPPORTED_TYPE;
     }

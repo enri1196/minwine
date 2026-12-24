@@ -1,0 +1,10 @@
+# M11, D1121, self-checking (tests/guest-progs/m11_setup_calls.c): the small
+# functions a Delphi-built installer looks up: SetSearchPathMode, the DEP
+# policy, ShutdownBlockReason*, AnimateWindow, ShowOwnedPopups, uxtheme with
+# visual styles off, FlatSB_*, SHGetMalloc, SafeArrayPtrOfIndex,
+# GetActiveObject and IsEqualGUID. No goldens: it must exit 0 (D49).
+exe = m11_setup_calls.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

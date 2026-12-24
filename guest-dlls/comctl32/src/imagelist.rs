@@ -10,7 +10,7 @@ use controls::imagelist as rules;
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{Bitmap, BitmapInfo2, BitmapInfoHeader, IconInfo, ImageInfo, Rect};
+use nt_types::abi::{Bitmap, BitmapInfo2, BitmapInfoHeader, IconInfo, ImageInfo, Point, Rect};
 use nt_types::{Ptr, SPtr};
 
 const MAGIC: u64 = u64::from_le_bytes(*b"MWIMLIST");
@@ -23,8 +23,12 @@ const DI_MASK: u32 = 1;
 const DI_IMAGE: u32 = 2;
 const ILD_MASK: u32 = 0x10;
 const ILD_IMAGE: u32 = 0x20;
+const ILD_TRANSPARENT: u32 = 0x1;
 const CLR_DEFAULT: u32 = 0xFF00_0000;
+const CLR_NONE: u32 = 0xFFFF_FFFF;
 const ERROR_INVALID_HANDLE: u32 = 6;
+/// The most images `ImageList_SetImageCount` makes room for.
+const MAX_IMAGES: usize = 0x7FFF;
 
 /// A list's block, its address the program's HIMAGELIST: the magic, then
 /// [`List`]'s fields, each widened to a `u64` (signed ones sign-extended),
@@ -36,7 +40,9 @@ pub(crate) struct ListBlock {
     magic: u64,
     cx: u64,
     cy: u64,
-    flags: u64,
+    flags: u32,
+    /// The background colour (CLR_NONE: none).
+    bk: u32,
     count: u64,
     cap: u64,
     grow: u64,
@@ -56,6 +62,7 @@ struct List {
     cx: i32,
     cy: i32,
     flags: u32,
+    bk: u32,
     count: usize,
     cap: usize,
     grow: usize,
@@ -76,7 +83,8 @@ impl List {
         Some(List {
             cx: b.cx as i32,
             cy: b.cy as i32,
-            flags: b.flags as u32,
+            flags: b.flags,
+            bk: b.bk,
             count: b.count as usize,
             cap: b.cap as usize,
             grow: b.grow as usize,
@@ -94,7 +102,8 @@ impl List {
             magic: MAGIC,
             cx: self.cx as u64,
             cy: self.cy as u64,
-            flags: u64::from(self.flags),
+            flags: self.flags,
+            bk: self.bk,
             count: self.count as u64,
             cap: self.cap as u64,
             grow: self.grow as u64,
@@ -310,6 +319,7 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
         cx,
         cy,
         flags,
+        bk: CLR_NONE,
         count: 0,
         cap: initial,
         grow: grow.max(1) as usize,
@@ -591,15 +601,28 @@ fn icon_of(l: &List, i: usize) -> u64 {
     icon
 }
 
-/// Image `i` onto `hdc` at (`x`, `y`): through its mask (SRCAND, then
-/// SRCPAINT) unless ILD_IMAGE, the mask alone under ILD_MASK. A bad index
-/// is FALSE with no error (run r3 `cc-il-draw-bad 0 12345`). The blending
-/// and overlay styles are not applied.
+/// Image `i` onto `hdc` at (`x`, `y`), over the list's background colour if
+/// it has one. A bad index is FALSE with no error (run r3
+/// `cc-il-draw-bad 0 12345`).
 fn draw(l: &List, i: usize, hdc: u64, x: i32, y: i32, style: u32) -> bool {
+    draw_part(l, i, hdc, (x, y, l.cx, l.cy), l.bk, style)
+}
+
+/// The top-left `cx` by `cy` of image `i` onto `hdc` at (`x`, `y`): through
+/// its mask (SRCAND, then SRCPAINT) unless ILD_IMAGE, the mask alone under
+/// ILD_MASK; `bk` fills behind a masked image unless it is CLR_NONE or the
+/// style ILD_TRANSPARENT. The blending and overlay styles are not applied.
+fn draw_part(l: &List, i: usize, hdc: u64, (x, y, cx, cy): (i32, i32, i32, i32), bk: u32, style: u32) -> bool {
     let (sx, sy) = l.cell(i);
+    if bk != CLR_NONE && l.has_mask() && style & (ILD_TRANSPARENT | ILD_IMAGE | ILD_MASK) == 0 {
+        let brush = im::CreateSolidBrush(bk & 0xFF_FFFF);
+        let mut r = Rect { left: x, top: y, right: x + cx, bottom: y + cy };
+        im::FillRect(hdc, ptr::addr_of(&mut r), brush);
+        im::DeleteObject(brush);
+    }
     if l.has_mask() && style & ILD_IMAGE == 0 {
         let ok = with_dc(l.mask, |m| {
-            im::BitBlt(hdc, x, y, l.cx, l.cy, m, sx, sy, if style & ILD_MASK != 0 { SRCCOPY } else { SRCAND })
+            im::BitBlt(hdc, x, y, cx, cy, m, sx, sy, if style & ILD_MASK != 0 { SRCCOPY } else { SRCAND })
         });
         if ok != Some(1) {
             return false;
@@ -607,9 +630,9 @@ fn draw(l: &List, i: usize, hdc: u64, x: i32, y: i32, style: u32) -> bool {
         if style & ILD_MASK != 0 {
             return true;
         }
-        return with_dc(l.image, |s| im::BitBlt(hdc, x, y, l.cx, l.cy, s, sx, sy, SRCPAINT)) == Some(1);
+        return with_dc(l.image, |s| im::BitBlt(hdc, x, y, cx, cy, s, sx, sy, SRCPAINT)) == Some(1);
     }
-    with_dc(l.image, |s| im::BitBlt(hdc, x, y, l.cx, l.cy, s, sx, sy, SRCCOPY)) == Some(1)
+    with_dc(l.image, |s| im::BitBlt(hdc, x, y, cx, cy, s, sx, sy, SRCCOPY)) == Some(1)
 }
 
 #[unsafe(no_mangle)]
@@ -622,6 +645,75 @@ pub extern "system" fn ImageList_Draw(h: Ptr, i: i32, hdc: SPtr, x: i32, y: i32,
             return 0;
         }
         u32::from(draw(&l, i as usize, hdc, x, y, style))
+    })
+}
+
+/// `BOOL ImageList_DrawEx(HIMAGELIST, int i, HDC, int x, int y, int dx, int
+/// dy, COLORREF rgbBk, COLORREF rgbFg, UINT style)`: `dx` and `dy` 0 are the
+/// whole image; `rgbBk` CLR_DEFAULT is the list's own colour (Learn).
+/// `rgbFg` belongs to the blending styles, which are not applied.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn ImageList_DrawEx(
+    h: Ptr,
+    i: i32,
+    hdc: SPtr,
+    x: i32,
+    y: i32,
+    dx: i32,
+    dy: i32,
+    bk: u32,
+    _fg: u32,
+    style: u32,
+) -> u32 {
+    let h = nt_types::wide(h);
+    let hdc = nt_types::wide_s(hdc);
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if !rules::valid(i, l.count) {
+            return 0;
+        }
+        let part = |d: i32, whole: i32| if d <= 0 { whole } else { d.min(whole) };
+        let bk = if bk == CLR_DEFAULT { l.bk } else { bk };
+        u32::from(draw_part(&l, i as usize, hdc, (x, y, part(dx, l.cx), part(dy, l.cy)), bk, style))
+    })
+}
+
+/// `COLORREF ImageList_SetBkColor(HIMAGELIST, COLORREF)`: the colour
+/// before, CLR_NONE for none or a bad list.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_SetBkColor(h: Ptr, color: u32) -> u32 {
+    let h = nt_types::wide(h);
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return CLR_NONE };
+        let old = l.bk;
+        l.bk = color;
+        l.save(h);
+        old
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_GetBkColor(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    crate::locked(|| List::read(h).map_or(CLR_NONE, |l| l.bk))
+}
+
+/// `BOOL ImageList_SetImageCount(HIMAGELIST, UINT)`: images past the new
+/// count go; new ones hold nothing in particular (Learn), black here.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_SetImageCount(h: Ptr, count: u32) -> u32 {
+    let h = nt_types::wide(h);
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return 0 };
+        let count = count as usize;
+        let more = count.saturating_sub(l.count);
+        if count > MAX_IMAGES || (more > 0 && !reserve(&mut l, more)) {
+            return 0;
+        }
+        l.count = count;
+        l.save(h);
+        1
     })
 }
 
@@ -785,6 +877,38 @@ pub extern "system" fn ImageList_DragEnter(hwnd: SPtr, x: i32, y: i32) -> u32 {
         dset(&DRAG.entered, 1);
         show_drag();
         1
+    })
+}
+
+/// `BOOL ImageList_DragLeave(HWND)`: the window's drag image hidden and its
+/// DC released. FALSE for a window the drag is not in (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_DragLeave(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    crate::locked(|| {
+        if dget(&DRAG.entered) == 0 || dget(&DRAG.hwnd) != hwnd {
+            return 0;
+        }
+        leave_drag();
+        1
+    })
+}
+
+/// `HIMAGELIST ImageList_GetDragImage(POINT *place, POINT *hotspot)`: the
+/// drag image's own list, NULL without a drag.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_GetDragImage(place: Ptr, hotspot: Ptr) -> u64 {
+    crate::locked(|| {
+        let list = dget(&DRAG.list);
+        if list != 0 {
+            for (out, v) in [(place, &DRAG.pos), (hotspot, &DRAG.hot)] {
+                if out != 0 {
+                    let (x, y) = pair(dget(v));
+                    GuestPtr::<Point>::new(nt_types::wide(out)).write(Point { x, y });
+                }
+            }
+        }
+        list
     })
 }
 

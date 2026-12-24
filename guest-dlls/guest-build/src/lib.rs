@@ -643,7 +643,8 @@ pub fn x86_image_base(x64: u64) -> u64 {
 /// `steam.exe`), a console program entered at `mainCRTStartup`.
 #[derive(Debug)]
 pub struct Exe {
-    /// Preferred image base; must match `docs/abi.md`.
+    /// Preferred image base; must match `docs/abi.md`. An i686 build has
+    /// Windows' default for programs, 0x400000 (D1121).
     pub image_base: u64,
     /// Sibling guest DLL crates the program imports from (directory names).
     pub imports: &'static [&'static str],
@@ -664,7 +665,7 @@ pub fn configure_exe(exe: Exe) {
         "-Wl,--entry=mainCRTStartup".into(),
         "-Wl,--subsystem,console".into(),
         PAGE_ALIGNED.into(),
-        format!("-Wl,--image-base={:#x}", exe.image_base),
+        format!("-Wl,--image-base={:#x}", if is_x86() { 0x40_0000 } else { exe.image_base }),
         "-Wl,--no-insert-timestamp".into(),
     ] {
         println!("cargo:rustc-link-arg-bins={arg}");

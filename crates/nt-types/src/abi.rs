@@ -250,17 +250,18 @@ pub use gdi::{
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    BitmapCoreHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice,
-    D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds,
+    D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters,
+    D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds,
     D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed,
-    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogPalette, LogPen, NewTextMetricW,
-    OutlineTextMetricW, PaletteEntry, Panose, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogPalette, NewTextMetricW, OutlineTextMetricW,
+    PaletteEntry, Panose, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
-    Bitmap, BitmapInfo2, BitmapInfoHeader, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, LogBrush,
-    LogFontA, LogFontW, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA, TextMetricW,
+    Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW,
+    LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA,
+    TextMetricW,
 };
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
@@ -317,22 +318,22 @@ pub(crate) use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, Wave
 #[cfg(target_pointer_width = "64")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi,
-    PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    IPersistFileVtbl, IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl,
+    IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg,
+    StgMedium, Variant, VersionedStream,
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
-pub(crate) use ole::{IPropertyStoreVtbl, PropertyKey};
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, SafeArray,
-    SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, VersionedStream,
+    IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl,
+    IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, VersionedStream,
 };
 // Ported to i686 (D1109): their own x86 definitions (D1115).
 #[cfg(target_pointer_width = "32")]
-pub use ole::{PropVariant, Variant};
+pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;

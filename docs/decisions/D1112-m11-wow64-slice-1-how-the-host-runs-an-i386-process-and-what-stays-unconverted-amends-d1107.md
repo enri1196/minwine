@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1113, D1114, D1117
+- **Amended by:** D1113, D1114, D1117, D1122
 - **Superseded by:** —
 
 **Decision.** `minwine run` starts an i386 (PE32) exe in the same host process and thread as an x64 one. It follows D1106, D1107 and D1110, and slice 1 adds the rules below:

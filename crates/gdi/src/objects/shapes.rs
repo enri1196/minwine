@@ -24,12 +24,26 @@ pub mod ps {
     pub const TYPE_MASK: u32 = 0xF0000;
 }
 
-/// RoundRect, Ellipse and Rectangle.
+/// What closes an arc (D1121).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Close {
+    /// Arc: nothing, and nothing is filled.
+    Open,
+    /// Chord: the line between its ends.
+    Chord,
+    /// Pie: the lines to the centre.
+    Pie,
+}
+
+/// RoundRect, Ellipse, Rectangle, and the part of an ellipse from the ray
+/// through one point counterclockwise to the ray through another (logical
+/// units; the rays start at the centre).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Rectangle,
     RoundRect(i32, i32),
     Ellipse,
+    Arc(Close, (i32, i32), (i32, i32)),
 }
 
 /// R2_* (1 to 16) as the ROP3 that combines the pen (or brush) as the
@@ -328,6 +342,28 @@ impl Gdi {
         self.draw_path(hdc, mem, frames, &dc, &path, polygon, polygon)
     }
 
+    /// The counterclockwise sector between two device points seen from `c`,
+    /// wide enough to hold anything within `limit` and the shape, and the
+    /// two directions; `None` when they are the same one (a whole ellipse,
+    /// Learn, Arc).
+    #[allow(clippy::type_complexity)]
+    fn sector(c: (f64, f64), a: (f64, f64), b: (f64, f64)) -> Option<(Vec<(f64, f64)>, f64, f64)> {
+        use std::f64::consts::TAU;
+        // Counterclockwise on the screen, whose y grows downwards.
+        let angle = |p: (f64, f64)| (c.1 - p.1).atan2(p.0 - c.0);
+        let (from, to) = (angle(a), angle(b));
+        let sweep = (to - from).rem_euclid(TAU);
+        if sweep < 1e-9 || TAU - sweep < 1e-9 {
+            return None;
+        }
+        const FAR: f64 = 1e7;
+        let at = |t: f64| (c.0 + FAR * t.cos(), c.1 - FAR * t.sin());
+        let steps = (sweep / (TAU / 16.0)).ceil();
+        let mut p = vec![c];
+        p.extend((0..=steps as u32).map(|k| at(from + sweep * f64::from(k) / steps)));
+        Some((p, from, to))
+    }
+
     /// Rectangle, RoundRect and Ellipse within the logical rectangle `rect`
     /// (corners in any order). With a one-pixel pen the shape's right and
     /// bottom edges are left out in GM_COMPATIBLE and kept in GM_ADVANCED
@@ -400,12 +436,89 @@ impl Gdi {
             let inner = raster::region(&rounded(-h));
             (raster::region(&rounded(h)).subtract(&inner), inner)
         };
+        let (outline, area) = match shape {
+            Shape::Arc(close, from, to) => {
+                let p = Self::device_path(&dc, &[from, to]);
+                self.arc_part(&pen, (l, t, r, b), close, (p[0], p[1]), wide, outline, area)
+            }
+            _ => (outline, area),
+        };
         let clip = Region::from_rect(limit);
         let (outline, area) = (outline.intersect(&clip), area.intersect(&clip));
         let rop = rop2_to_rop3(dc.rop2);
         let brush = self.realize_brush(&dc, &dc.brush_value);
         self.paint(hdc, mem, frames, &area, rop, brush)?;
         self.paint(hdc, mem, frames, &outline, rop, Brush::Pen(pen.rgb))
+    }
+
+    /// The part of an ellipse's outline and inside that an arc, a chord or
+    /// a pie keeps, with the lines that close it.
+    #[allow(clippy::too_many_arguments)]
+    fn arc_part(
+        &self,
+        pen: &PenDraw,
+        (l, t, r, b): (f64, f64, f64, f64),
+        close: Close,
+        (from, to): ((f64, f64), (f64, f64)),
+        limit: Rect,
+        outline: Region,
+        area: Region,
+    ) -> (Region, Region) {
+        let c = ((l + r) / 2.0, (t + b) / 2.0);
+        let Some((sector, a0, a1)) = Self::sector(c, from, to) else {
+            return (outline, if close == Close::Open { Region::new() } else { area });
+        };
+        let filled = |p: Vec<(f64, f64)>| {
+            let mut rows = Rows::new();
+            raster::polygon(&[p], true, limit, &mut rows);
+            raster::region(&rows)
+        };
+        // The point of the ellipse in a direction from its centre.
+        let (rx, ry) = ((r - l) / 2.0, (b - t) / 2.0);
+        let edge = |angle: f64| {
+            let (dx, dy) = (angle.cos(), -angle.sin());
+            let q = ((dx * ry).powi(2) + (dy * rx).powi(2)).sqrt();
+            let k = if q > 0.0 { rx * ry / q } else { 0.0 };
+            (c.0 + dx * k, c.1 + dy * k)
+        };
+        let (e0, e1) = (edge(a0), edge(a1));
+        let sector = filled(sector);
+        let outline = outline.intersect(&sector);
+        let (area, lines) = match close {
+            Close::Open => return (outline, Region::new()),
+            Close::Pie => (area.intersect(&sector), vec![e0, c, e1]),
+            Close::Chord => {
+                // The arc's side of the chord: the sector less the triangle
+                // to the centre, or with it when the arc is past a half
+                // turn.
+                let triangle = filled(vec![c, e0, e1]);
+                let part = if (a1 - a0).rem_euclid(std::f64::consts::TAU) > std::f64::consts::PI {
+                    sector.union(&triangle)
+                } else {
+                    sector.subtract(&triangle)
+                };
+                (area.intersect(&part), vec![e0, e1])
+            }
+        };
+        if pen.null {
+            return (outline, area);
+        }
+        let mut rows = Rows::new();
+        if pen.thin {
+            let p: Vec<(i32, i32)> = lines.iter().map(|&(x, y)| (xform::round(x), xform::round(y))).collect();
+            for w in p.windows(2) {
+                raster::line(w[0], w[1], limit, &mut |x, y, _| raster::add_span(&mut rows, y, x, x + 1));
+            }
+            if let Some(&(x, y)) = p.last().filter(|p| limit.contains(p.0, p.1)) {
+                raster::add_span(&mut rows, y, x, x + 1);
+            }
+        } else {
+            let s = Stroke { width: pen.width, cap: pen.cap, join: pen.join, miter: 10.0 };
+            raster::stroke(&lines, false, &s, limit, &mut rows);
+        }
+        let outline = outline.union(&raster::region(&rows));
+        let area = area.subtract(&outline);
+        (outline, area)
     }
 
     // ------------------------------------------------------------ alpha blending

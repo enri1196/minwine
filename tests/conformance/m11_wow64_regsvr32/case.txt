@@ -1,0 +1,9 @@
+# M11, D1121, self-checking (tests/guest-progs/m11_wow64_regsvr32.c):
+# m11_regsvr32 built for x86, with Wow64DisableWow64FsRedirection. No
+# goldens: it must exit 0 (D49).
+exe = m11_wow64_regsvr32.exe
+files = m11_regsvr32_dll.dll m11_wow64_regsvr32_dll.dll
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

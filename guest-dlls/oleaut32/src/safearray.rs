@@ -208,6 +208,22 @@ pub extern "system" fn SafeArrayPutElement(psa: Ptr, indices: Ptr, pv: Ptr) -> u
     hr::S_OK
 }
 
+/// `HRESULT SafeArrayPtrOfIndex(SAFEARRAY *psa, LONG *rgIndices, void
+/// **ppvData)`: the element's address.
+pub extern "system" fn SafeArrayPtrOfIndex(psa: Ptr, indices: Ptr, out: Ptr) -> u32 {
+    let (psa, indices, out) = (nt_types::wide(psa), nt_types::wide(indices), nt_types::wide(out));
+    if psa == 0 || indices == 0 || out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    match element(psa, indices) {
+        Ok(at) => {
+            write_ptr(out, at);
+            hr::S_OK
+        }
+        Err(e) => e,
+    }
+}
+
 /// `HRESULT SafeArrayGetElement(SAFEARRAY *psa, LONG *rgIndices, void *pv)`
 pub extern "system" fn SafeArrayGetElement(psa: Ptr, indices: Ptr, pv: Ptr) -> u32 {
     let psa = nt_types::wide(psa);

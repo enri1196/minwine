@@ -34,6 +34,7 @@ pub mod known;
 pub mod legacy;
 pub mod lnk;
 pub mod matchspec;
+pub mod regsvr;
 pub mod text;
 pub mod url;
 pub mod userenv;

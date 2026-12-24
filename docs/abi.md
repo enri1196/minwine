@@ -3709,7 +3709,10 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
   functions of `exports.def` by name only (lld's ordinals 1 to 16).
 - **No theme handles.** OpenThemeData always answers NULL, so every
-  HTHEME a program passes is E_HANDLE.
+  HTHEME a program passes is E_HANDLE. D1121 adds the rest of the documented
+  theme API on that rule; `GetThemeSys*` with a NULL handle answer from
+  user32 (GetSysColor, GetSysColorBrush, GetSystemMetrics,
+  SystemParametersInfoW).
 - **Animation buffers** are slots of a 64-entry table in the DLL: a memory
   DC with the buffer's bitmap selected, the target rectangle's size, its
   viewport origin putting the rectangle's top-left at the buffer's (D438).
@@ -3782,6 +3785,22 @@ a failure; the others answer 0 for a failure as every bridge call does.
   GRADIENT_RECT or GRADIENT_TRIANGLE array (`nt_types::abi::{TriVertex,
   GradientRect, GradientTriangle}`); a NULL array with a count is
   ERROR_INVALID_PARAMETER, one that cannot be read ERROR_NOACCESS.
+- 38 GET_POINT `[hdc, which, out*]` (D1121): GetViewportOrgEx (0),
+  GetWindowOrgEx (1), GetBrushOrgEx (3), GetCurrentPositionEx (4),
+  GetDCOrgEx (5).
+- 39 RGN_BOX `[hrgn, rect*]` (D1121): GetRgnBox; the region's type.
+- 40 PALETTE_ENTRIES `[hpal, start, count, entries*]` (D1121):
+  GetPaletteEntries; without a buffer the number of entries.
+- 41 HALFTONE `[]` (D1121): CreateHalftonePalette.
+- 42 BITMAP_BITS `[hbitmap, count, bits*]` (D1121): GetBitmapBits; without
+  a buffer the size.
+- 43 RGN_PAINT `[hdc, op, hrgn, hbrush, w, h]` (D1121): FillRgn (0),
+  FrameRgn (1), PaintRgn (2), InvertRgn (3).
+- 44 ARC `[hdc, close, l, t, r, b, x1, y1, x2, y2]` (D1121): Arc (0), Chord
+  (1), Pie (2).
+- 45 FLOOD `[hdc, x, y, color, type]` (D1121): ExtFloodFill.
+- 46 MASK_BLT `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my,
+  rop4]` (D1121): MaskBlt.
 - Another selector is ERROR_INVALID_PARAMETER (87).
 
 gdi32 exports, besides the targets' 49 imports of these functions,
@@ -3932,6 +3951,23 @@ information calls, which msi.dll now also imports.
   `ERROR_INSTALL_PACKAGE_OPEN_FAILED` for a missing package,
   `ERROR_CALL_NOT_IMPLEMENTED` for `/a`, `/j`, `/p`, `/f`, `/update`, `/y`
   and `/z`.
+
+## M11 regsvr32.exe and shell links (D1121)
+
+No NT call is added.
+
+- **`regsvr32.exe`** (`guest-dlls/regsvr32`) is in System32 (image base
+  `0x1_4000_0000`) and, built for i686, in SysWOW64 (image base `0x40_0000`).
+  It imports kernelbase, ole32 and user32. `shell::regsvr` reads the command
+  line: `/s`, `/u`, `/n`, `/i[:text]` and the DLL. Its exit codes are 0, 1
+  (command line), 2 (`OleInitialize`), 3 (`LoadLibrary`), 4 (entry point)
+  and 5 (the call failed). A DLL of the other width goes to the other
+  folder's regsvr32, `SysWOW64`'s or `Sysnative`'s.
+- **shell32.dll** exports `DllGetClassObject` and `DllCanUnloadNow`. Its one
+  class is `CLSID_ShellLink` (`{00021401-0000-0000-C000-000000000046}`,
+  apartment threaded, registered in both views by seed level 19) with
+  `IShellLinkW`, `IShellLinkA`, `IPersistFile` and `IPropertyStore`.
+  `shell::lnk` has the file format.
 
 ## M11 icacls.exe, account names, SID and descriptor strings, file labels (D951)
 
@@ -7064,8 +7100,10 @@ wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
 mpr) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
-application's. A path under `System32` names `SysWOW64`'s file, for the loader
-as for file calls (D1118). `exports32.def` in a DLL's crate lists the names
+application's. Under
+`--system32 DIR`, a `syswow64` beside `DIR` overlays that folder instead (D1122). A path under `System32` names `SysWOW64`'s file, for the loader
+as for file calls (D1118), and for the program `CreateProcess` starts, where
+System32's stands in for one SysWOW64 lacks (D1121). `exports32.def` in a DLL's crate lists the names
 only its 32-bit build exports: kernel32's Interlocked functions. The DLLs'
 preferred bases follow D1111's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32

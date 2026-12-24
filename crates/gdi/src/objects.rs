@@ -1844,6 +1844,7 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
     }
 }
 
+pub mod areas;
 pub mod dc;
 pub mod shapes;
 pub mod text;

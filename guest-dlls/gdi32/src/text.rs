@@ -348,6 +348,14 @@ pub extern "system" fn EnumFontFamiliesW(_hdc: SPtr, face: Ptr, proc: Ptr, lpara
     each_font(&b, n, |rec| ptr::call4(proc, rec, rec + t::ENUM_METRICS, TRUETYPE_FONTTYPE, lparam) as i32)
 }
 
+/// `int EnumFontsW(HDC, LPCWSTR face, FONTENUMPROCW, LPARAM)`: as
+/// EnumFontFamiliesW; the procedure's LOGFONTW and TEXTMETRICW are the
+/// starts of the structures that one passes.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumFontsW(hdc: SPtr, face: Ptr, proc: Ptr, lparam: SPtr) -> i32 {
+    EnumFontFamiliesW(hdc, face, proc, lparam)
+}
+
 /// `int EnumFontFamiliesExW(HDC, LPLOGFONTW, FONTENUMPROCW, LPARAM, DWORD)`:
 /// as EnumFontFamiliesW for lfFaceName, in the charset lfCharSet names:
 /// DEFAULT_CHARSET gives each font once per charset its code page bits

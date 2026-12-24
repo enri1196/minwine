@@ -811,3 +811,159 @@ fn a_direct_copy_draws_what_the_buffered_one_does() {
     let seen = (directly, overlapping, unread, unwritten);
     assert!(directly > 500 && overlapping > 500 && unread > 50 && unwritten > 5, "{seen:?}");
 }
+
+/// The DC's 8 by 8 pixels, `#` where one is not white.
+fn picture(g: &mut Gdi, m: &VecMemory, dc: Handle) -> [String; 8] {
+    std::array::from_fn(|y| (0..8).map(|x| if at(g, m, dc, x, y as i32) == 0xFF_FFFF { '.' } else { '#' }).collect())
+}
+
+#[test]
+fn d1121_regions_are_painted_framed_and_inverted() {
+    use areas::paint;
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let red = g.create_brush(0xFF).unwrap();
+    let r = g.create_rect_rgn(1, 1, 7, 6).unwrap();
+    let paint = |g: &mut Gdi, op, brush, by| g.region_paint(dc, &m, &NoFrames, op, r, brush, by);
+    paint(&mut g, paint::FRAME, red, (2, 1)).unwrap();
+    let framed = ["........", ".######.", ".##..##.", ".##..##.", ".##..##.", ".######.", "........", "........"];
+    assert_eq!(picture(&mut g, &m, dc), framed);
+    // The inverse of the inside is black.
+    paint(&mut g, paint::INVERT, 0, (0, 0)).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 3, 3), at(&mut g, &m, dc, 1, 1)), (0, 0xFFFF00));
+    paint(&mut g, paint::FILL, red, (0, 0)).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 3, 3), at(&mut g, &m, dc, 0, 0)), (0xFF, 0xFFFFFF));
+    // PaintRgn has the DC's own brush, white at first.
+    paint(&mut g, paint::PAINT, 0, (0, 0)).unwrap();
+    assert_eq!(picture(&mut g, &m, dc), ["........"; 8]);
+    // A frame without a width, a brush or a region that is none.
+    assert_eq!(paint(&mut g, paint::FRAME, red, (0, 1)), Err(0));
+    assert_eq!(paint(&mut g, paint::FILL, dc, (0, 0)), Err(err::INVALID_HANDLE));
+    assert_eq!(g.region_paint(dc, &m, &NoFrames, paint::FILL, red, red, (0, 0)), Err(err::INVALID_HANDLE));
+    assert_eq!(g.region_paint(0x1234, &m, &NoFrames, paint::FILL, r, red, (0, 0)), Err(err::INVALID_HANDLE));
+    // As wide as can be: the whole region.
+    paint(&mut g, paint::FRAME, red, (i32::MAX, i32::MIN)).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 3, 3), 0xFF);
+}
+
+#[test]
+fn d1121_a_flood_stops_at_the_border_or_the_surfaces_edge() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let red = g.create_brush(0xFF).unwrap();
+    g.select(dc, red).unwrap();
+    // A black diagonal wall, which 4-connected filling does not cross.
+    for i in 0..8 {
+        g.pixel(dc, &m, &NoFrames, i, 7 - i, Some(0)).unwrap();
+    }
+    let mut flood = |x, y, color, kind| g.flood_fill(dc, &m, &NoFrames, (x, y), color, kind);
+    flood(0, 0, 0, 0).unwrap();
+    // On the border's colour, on another surface, outside the DC, no DC.
+    assert_eq!(flood(7, 0, 0, 0), Err(0));
+    assert_eq!(flood(0, 0, 0xFFFFFF, 1), Err(0));
+    assert_eq!(flood(8, 0, 0, 0), Err(0));
+    assert_eq!(flood(i32::MIN, i32::MAX, 0, 0), Err(0));
+    assert_eq!(g.flood_fill(1, &m, &NoFrames, (0, 0), 0, 0), Err(err::INVALID_HANDLE));
+    for (x, y, want) in [(0, 0, 0xFF), (6, 0, 0xFF), (0, 6, 0xFF), (3, 4, 0), (7, 7, 0xFFFFFF), (7, 1, 0xFFFFFF)] {
+        assert_eq!(at(&mut g, &m, dc, x, y), want, "{x} {y}");
+    }
+    let blue = g.create_brush(0xFF_0000).unwrap();
+    g.select(dc, blue).unwrap();
+    g.flood_fill(dc, &m, &NoFrames, (3, 3), 0xFF, 1).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 0, 0), at(&mut g, &m, dc, 7, 7)), (0xFF_0000, 0xFFFFFF));
+}
+
+#[test]
+fn d1121_a_mask_chooses_between_two_operations() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let src = white_dc(&mut g, &m);
+    g.pat_blt(src, &m, &NoFrames, 0, 0, 8, 8, rop::BLACKNESS).unwrap();
+    // Two rows of a byte pair: 1010... and 0101...
+    let mask = g.create_bitmap(8, 2, 1, 1, Some(&[0xAA, 0, 0x55, 0])).unwrap();
+    // SRCCOPY where the mask is 1, the destination kept where it is 0.
+    let rop4 = 0xAA00_0000 | rop::SRCCOPY;
+    let mut blt =
+        |at: (i32, i32, i32, i32), mask, from| g.mask_blt(&m, &NoFrames, dc, at, src, (0, 0), mask, from, rop4);
+    blt((1, 2, 4, 2), mask, (0, 0)).unwrap();
+    // A mask too small, of another depth, no size, a far place.
+    assert_eq!(blt((0, 0, 8, 3), mask, (0, 0)), Err(err::INVALID_PARAMETER));
+    assert_eq!(blt((0, 0, 1, 1), mask, (-1, 0)), Err(err::INVALID_PARAMETER));
+    assert_eq!(blt((0, 0, 0, 1), mask, (0, 0)), Err(err::INVALID_PARAMETER));
+    let _ = blt((i32::MAX - 1, i32::MAX, 4, 2), mask, (0, 0));
+    let deep = g.create_bitmap(8, 8, 1, 32, None).unwrap();
+    let bad = g.mask_blt(&m, &NoFrames, dc, (0, 0, 1, 1), src, (0, 0), deep, (0, 0), rop4);
+    assert_eq!(bad, Err(err::INVALID_HANDLE));
+    let want = ["........", "........", ".#.#....", "..#.#...", "........", "........", "........", "........"];
+    assert_eq!(picture(&mut g, &m, dc), want);
+}
+
+#[test]
+fn d1121_arcs_chords_and_pies_keep_their_part() {
+    use shapes::{Close, Shape};
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let black = g.create_brush(0).unwrap();
+    g.select(dc, black).unwrap();
+    let mut draw = |close, from, to| {
+        g.pat_blt(dc, &m, &NoFrames, 0, 0, 8, 8, rop::WHITENESS).unwrap();
+        g.shape(dc, &m, &NoFrames, Rect::new(0, 0, 8, 8), Shape::Arc(close, from, to)).unwrap();
+        picture(&mut g, &m, dc)
+    };
+    let inked = |p: &[String; 8], x: std::ops::Range<usize>, y: std::ops::Range<usize>| {
+        p[y].iter().map(|r| r[x.clone()].matches('#').count()).sum::<usize>()
+    };
+    // From the right counterclockwise to the top: the upper right quarter.
+    let (right, top) = ((8, 4), (4, 0));
+    let pie = draw(Close::Pie, right, top);
+    let arc = draw(Close::Open, right, top);
+    let chord = draw(Close::Chord, right, top);
+    for p in [&pie, &arc, &chord] {
+        assert_eq!(inked(p, 0..3, 0..8) + inked(p, 0..8, 5..8), 0, "{p:?}");
+    }
+    let count = |p| inked(p, 0..8, 0..8);
+    assert!(count(&arc) < count(&chord) && count(&chord) < count(&pie), "{arc:?} {chord:?} {pie:?}");
+    // The other way round it is the rest, and one direction twice is all.
+    let rest = draw(Close::Pie, top, right);
+    assert!(inked(&rest, 0..3, 0..8) > 10 && count(&rest) > count(&pie));
+    let all = draw(Close::Pie, right, right);
+    let ellipse = {
+        g.shape(dc, &m, &NoFrames, Rect::new(0, 0, 8, 8), Shape::Ellipse).unwrap();
+        picture(&mut g, &m, dc)
+    };
+    assert_eq!(all, ellipse);
+}
+
+#[test]
+fn d1121_getters_answer_with_what_was_set() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    for which in [dc::point::BRUSH_ORG, dc::point::MOVE_TO, dc::point::VIEWPORT_ORG, dc::point::WINDOW_ORG] {
+        g.dc_point(dc, which, 3, -2).unwrap();
+        assert_eq!(g.get_dc_point(dc, which), Ok((3, -2)));
+        assert_eq!(g.get_dc_point(0x1234, which), Err(err::INVALID_HANDLE));
+    }
+    assert_eq!(g.get_dc_point(dc, 99), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.dc_place(dc), Ok((0, (0, 0))));
+
+    let half = g.create_halftone_palette().unwrap();
+    let (n, all) = g.palette_entries(half, 0, u32::MAX).unwrap();
+    assert_eq!((n, all.len(), all[0], all[255]), (256, 256, [0; 4], [255, 255, 255, 0]));
+    assert_eq!(g.palette_entries(half, 254, 9).unwrap().1.len(), 2);
+    assert_eq!(g.palette_entries(half, u32::MAX, u32::MAX).unwrap().1.len(), 0);
+    assert_eq!(g.palette_entries(dc, 0, 1), Err(err::INVALID_HANDLE));
+
+    // 24 bits a pixel, three wide: rows of 10 bytes, the first on top.
+    let bits: Vec<u8> = (0..20).collect();
+    let b = g.create_bitmap(3, 2, 1, 24, Some(&bits)).unwrap();
+    assert_eq!(g.bitmap_bits(&m, b, None), Ok((20, Vec::new())));
+    let (n, got) = g.bitmap_bits(&m, b, Some(12)).unwrap();
+    assert_eq!((n, &got[..9], &got[10..]), (20, &bits[..9], &bits[10..12]));
+    assert_eq!(g.bitmap_bits(&m, b, Some(u32::MAX)).unwrap().1.len(), 20);
+    assert_eq!(g.bitmap_bits(&m, dc, Some(1)), Err(0));
+}

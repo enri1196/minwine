@@ -8,7 +8,8 @@
 //! the Recent folder, is in [`recent`] (D748). ShellExecuteA and
 //! ShellExecuteW, which start nothing, are in [`execute`] (D789).
 //! SHFileOperation is in [`fileop`] and SHGetFileInfo in [`fileinfo`]
-//! (D1118). Everything else of Windows'
+//! (D1118). The icons of files are in [`icons`] and the shell link object
+//! in [`link`] (D1121). Everything else of Windows'
 //! shell32 is a missing export.
 
 #![no_std]
@@ -18,8 +19,10 @@ mod drop;
 mod execute;
 mod fileinfo;
 mod fileop;
+mod icons;
 mod idl;
 mod imports;
+mod link;
 mod mkdir;
 mod recent;
 

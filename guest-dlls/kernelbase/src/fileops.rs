@@ -998,10 +998,40 @@ pub extern "system" fn GetSystemDirectoryA(buffer: Ptr, size: u32) -> u32 {
     dir_a(buffer, size, GetSystemDirectoryW)
 }
 
+/// The process's SetSearchPathMode flags: 0, [`SAFE_SEARCH`] and
+/// [`SEARCH_PERMANENT`].
+static SEARCH_MODE: AtomicU32 = AtomicU32::new(0);
+/// `BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE`.
+const SAFE_SEARCH: u32 = 1;
+/// `BASE_SEARCH_PATH_DISABLE_SAFE_SEARCHMODE`.
+const UNSAFE_SEARCH: u32 = 0x10000;
+/// `BASE_SEARCH_PATH_PERMANENT`: with safe mode only.
+const SEARCH_PERMANENT: u32 = 0x8000;
+
+/// `BOOL SetSearchPathMode(DWORD Flags)` (D1121): whether SearchPathW, given
+/// no path, looks in the current directory after the system's (safe) or
+/// before them. A permanent safe mode cannot be changed
+/// (`ERROR_ACCESS_DENIED`).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetSearchPathMode(flags: u32) -> u32 {
+    let mode = match flags {
+        SAFE_SEARCH => SAFE_SEARCH,
+        UNSAFE_SEARCH => 0,
+        f if f == SAFE_SEARCH | SEARCH_PERMANENT => f,
+        _ => return fail(err::INVALID_PARAMETER),
+    };
+    let set = |old: u32| (old & SEARCH_PERMANENT == 0 || old == mode).then_some(mode);
+    if SEARCH_MODE.try_update(Ordering::Relaxed, Ordering::Relaxed, set).is_err() {
+        return fail(err::ACCESS_DENIED);
+    }
+    TRUE
+}
+
 /// `DWORD SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtension,
 /// DWORD nBufferLength, LPWSTR lpBuffer, LPWSTR *lpFilePart)`: with no path,
 /// the exe's directory, the current directory, System32, the Windows
-/// directory, then `PATH`.
+/// directory, then `PATH`; in the safe mode ([`SetSearchPathMode`]) the
+/// current directory comes after the Windows directory.
 #[unsafe(no_mangle)]
 pub extern "system" fn SearchPathW(path: Ptr, name: Ptr, ext: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
     let path = nt_types::wide(path);
@@ -1009,7 +1039,9 @@ pub extern "system" fn SearchPathW(path: Ptr, name: Ptr, ext: Ptr, size: u32, bu
     let ext = nt_types::wide(ext);
     let buffer = nt_types::wide(buffer);
     let file_part = nt_types::wide(file_part);
-    search(path, name, ext, size, buffer, file_part, &SEARCH_PATH_ORDER)
+    let safe = SEARCH_MODE.load(Ordering::Relaxed) & SAFE_SEARCH != 0;
+    let order = if safe { &STANDARD_SEARCH_ORDER } else { &SEARCH_PATH_ORDER };
+    search(path, name, ext, size, buffer, file_part, order)
 }
 
 /// The full path of the file the bare name `name` names, found in the
@@ -1036,7 +1068,15 @@ fn app_dir(out: u64, cap: u32) -> u32 {
 }
 
 /// [`SearchPathW`] with `order` as its directories when it has no path.
-fn search(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64, order: &[SearchDir]) -> u32 {
+pub(crate) fn search(
+    path: u64,
+    name: u64,
+    ext: u64,
+    size: u32,
+    buffer: u64,
+    file_part: u64,
+    order: &[SearchDir],
+) -> u32 {
     if name == 0 || read_u16(name) == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;

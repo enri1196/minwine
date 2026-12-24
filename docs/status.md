@@ -2188,6 +2188,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   shows; no document, URL or registered file type opens. `CreateProcess`
   passes `wShowWindow` on. Cases `m11_shell_execute` and
   `m11_wow64_execute`.
+- What installers ask for while they set up (M11, D1121): WinMerge's Inno
+  Setup installer and its uninstaller run to completion silently. Shell links
+  (`CLSID_ShellLink`, saved and loaded as `.lnk` files, which
+  `ShellExecute` follows); minwine's own `regsvr32.exe` in System32 and
+  SysWOW64; icons from files (`ExtractIcon(Ex)`, `PrivateExtractIcons`,
+  `LoadImage` with `LR_LOADFROMFILE`); gdi32's arcs, region painting, flood
+  fills and `MaskBlt`; uxtheme's whole theme API with visual styles off.
+  `CreateProcess` from 32-bit code follows the System32 redirection. Type
+  libraries are missing, so a DLL that registers one fails to register.
+  Cases `m11_gdi_areas`, `m11_setup_calls`, `m11_shell_link`,
+  `m11_regsvr32`, `m11_wow64_gdi`, `m11_wow64_setup`, `m11_wow64_link` and
+  `m11_wow64_regsvr32`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

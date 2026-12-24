@@ -381,6 +381,51 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 168, x86 = 0x54, no_padding, plain)]
+    /// `IShellLinkVtbl` (`shobjidl_core.h`): of `IShellLinkW` and
+    /// `IShellLinkA`, which differ in their strings only (D1121).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IShellLinkVtbl {
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_path: crate::Ptr = 24 | 0xc,
+        pub get_id_list: crate::Ptr = 32 | 0x10,
+        pub set_id_list: crate::Ptr = 40 | 0x14,
+        pub get_description: crate::Ptr = 48 | 0x18,
+        pub set_description: crate::Ptr = 56 | 0x1c,
+        pub get_working_directory: crate::Ptr = 64 | 0x20,
+        pub set_working_directory: crate::Ptr = 72 | 0x24,
+        pub get_arguments: crate::Ptr = 80 | 0x28,
+        pub set_arguments: crate::Ptr = 88 | 0x2c,
+        pub get_hotkey: crate::Ptr = 96 | 0x30,
+        pub set_hotkey: crate::Ptr = 104 | 0x34,
+        pub get_show_cmd: crate::Ptr = 112 | 0x38,
+        pub set_show_cmd: crate::Ptr = 120 | 0x3c,
+        pub get_icon_location: crate::Ptr = 128 | 0x40,
+        pub set_icon_location: crate::Ptr = 136 | 0x44,
+        pub set_relative_path: crate::Ptr = 144 | 0x48,
+        pub resolve: crate::Ptr = 152 | 0x4c,
+        pub set_path: crate::Ptr = 160 | 0x50,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x24, no_padding, plain)]
+    /// `IPersistFileVtbl` (`objidl.h`) with `IPersist`'s method (D1121).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPersistFileVtbl {
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_class_id: crate::Ptr = 24 | 0xc,
+        pub is_dirty: crate::Ptr = 32 | 0x10,
+        pub load: crate::Ptr = 40 | 0x14,
+        pub save: crate::Ptr = 48 | 0x18,
+        pub save_completed: crate::Ptr = 56 | 0x1c,
+        pub get_cur_file: crate::Ptr = 64 | 0x20,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 112, x86 = 0x38, no_padding, plain)]
     /// `IStreamVtbl` (`objidlbase.h`). Before: combase `stream.rs`
     /// `rewind`'s slot 5 (`Seek`) and `marshal.rs` `dispatch`'s 5, 6, 8 to
@@ -416,18 +461,18 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x20, no_padding, plain)]
     /// `IPropertyStoreVtbl` (`propsys.h`). Before: winmm `com.rs`
     /// `friendly_name`'s `method(store, 5)` (`GetValue`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IPropertyStoreVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_count: u64 = 24,
-        pub get_at: u64 = 32,
-        pub get_value: u64 = 40,
-        pub set_value: u64 = 48,
-        pub commit: u64 = 56,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_count: crate::Ptr = 24 | 0xc,
+        pub get_at: crate::Ptr = 32 | 0x10,
+        pub get_value: crate::Ptr = 40 | 0x14,
+        pub set_value: crate::Ptr = 48 | 0x18,
+        pub commit: crate::Ptr = 56 | 0x1c,
     }
 }
 

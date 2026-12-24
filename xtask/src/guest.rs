@@ -13,8 +13,11 @@ pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 
 /// The guest programs the guest workspace builds, copied beside the DLLs
-/// (D837; msiexec.exe, D927; icacls.exe, D951).
-const GUEST_EXES: [&str; 3] = ["steam.exe", "msiexec.exe", "icacls.exe"];
+/// (D837; msiexec.exe, D927; icacls.exe, D951; regsvr32.exe, D1121).
+const GUEST_EXES: [&str; 4] = ["steam.exe", "msiexec.exe", "icacls.exe", "regsvr32.exe"];
+
+/// Those of them that SysWOW64 has too, built for i686 (D1121).
+const WOW64_EXES: [&str; 1] = ["regsvr32"];
 
 /// The guest crate whose RustCrypto closure turns on `alloc` features
 /// (`zeroize/alloc` through rsa, dsa and der; `hybrid-array/alloc` through
@@ -240,10 +243,12 @@ pub const WOW64_DLLS: [&str; 29] = [
     "dbghelp",
 ];
 
-/// The package selections of the 32-bit build: [`WOW64_DLLS`] split as
+/// The package selections of the 32-bit build: [`WOW64_DLLS`] and
+/// [`WOW64_EXES`] split as
 /// [`selections`] splits the workspace (D976).
 fn wow64_selections(group: &[String]) -> Vec<Vec<String>> {
-    let (alloc, rest): (Vec<&str>, Vec<&str>) = WOW64_DLLS.iter().partition(|d| group.iter().any(|g| g == *d));
+    let all = WOW64_DLLS.into_iter().chain(WOW64_EXES);
+    let (alloc, rest): (Vec<&str>, Vec<&str>) = all.partition(|d| group.iter().any(|g| g == d));
     [alloc, rest]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -268,6 +273,9 @@ fn build_wow64_dlls(root: &Path, release: bool) -> Result<()> {
     let dst_dir = root.join(SYSWOW64);
     std::fs::create_dir_all(&dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
     let written = copy_dlls(&ws, &out_dir, &dst_dir, &WOW64_DLLS.map(|d| format!("{d}.dll")))?;
+    for exe in WOW64_EXES.map(|e| format!("{e}.exe")) {
+        util::copy_new(&out_dir.join(&exe), &dst_dir.join(&exe))?;
+    }
     println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
     Ok(())
 }
@@ -655,9 +663,9 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// `// arch: x86` builds a 32-bit (i386) program with the toolchain's
 /// `i686-w64-mingw32-clang` (`$MINGW_CC_X86` overrides) and its own import
 /// libraries (D1108); no header, or `// arch: x64`, is the default x86-64.
-/// A 32-bit DLL, a 32-bit `// abi: msvc` program and a 32-bit program that
-/// links one of the `.def` import libraries (built for x86-64 only) are
-/// refused for now.
+/// A 32-bit `// abi: msvc` program and a 32-bit program that links one of
+/// the `.def` import libraries (built for x86-64 only) are refused for now,
+/// and a 32-bit DLL gets no import library.
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -781,11 +789,9 @@ fn arch_is_x86(src: &str) -> Result<bool> {
 /// Build one `// arch: x86` program with the toolchain's i686 clang, next
 /// to `$MINGW_CC` (`$MINGW_CC_X86` overrides), the same way as an x86-64
 /// one: the same levels, `// link:` (the toolchain's i686 libraries only),
-/// `// cflags:` and entry point `entry` for the levels below `crt`.
+/// `// cflags:`, entry point `entry` for the levels below `crt`, and DLLs
+/// (`// output: dll`, D1121) entered at `DllMain`.
 fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
-    if dll {
-        return Err("a 32-bit DLL is not supported yet".into());
-    }
     if header_value(text, "abi").is_some() {
         return Err("`// abi:` is not supported with `// arch: x86`".into());
     }
@@ -801,7 +807,14 @@ fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bo
     let mut cmd = Command::new(compiler);
     cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(image).arg(src);
     if level != Level::Crt {
-        cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console"]);
+        cmd.arg("-nostdlib");
+    }
+    if dll {
+        // No import library: `out`'s are x86-64 ones, so a program loads a
+        // 32-bit DLL at run time.
+        cmd.args(["-shared", "-Wl,--entry,DllMain"]);
+    } else if level != Level::Crt {
+        cmd.args(["-e", "entry", "-Wl,--subsystem,console"]);
     }
     if let Some(libs) = header_value(text, "link") {
         for l in libs.split_whitespace() {

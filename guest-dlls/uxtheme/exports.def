@@ -1,5 +1,6 @@
 ; Exports of our uxtheme.dll (D437): the functions Notepad++ 8.9.9 and
-; SumatraPDF 3.6.1 import, with visual styles off.
+; SumatraPDF 3.6.1 import, with visual styles off; D1121 adds what Delphi's
+; VCL looks up (all of the theme API but buffered painting).
 LIBRARY uxtheme.dll
 EXPORTS
 BeginBufferedAnimation
@@ -7,14 +8,57 @@ BufferedPaintRenderAnimation
 BufferedPaintStopAllAnimations
 CloseThemeData
 DrawThemeBackground
+DrawThemeBackgroundEx
+DrawThemeEdge
+DrawThemeIcon
 DrawThemeParentBackground
+DrawThemeText
 DrawThemeTextEx
 EnableThemeDialogTexture
+EnableTheming
 EndBufferedAnimation
+GetCurrentThemeName
+GetThemeAppProperties
 GetThemeBackgroundContentRect
+GetThemeBackgroundExtent
+GetThemeBackgroundRegion
+GetThemeBitmap
+GetThemeBool
 GetThemeColor
+GetThemeDocumentationProperty
+GetThemeEnumValue
+GetThemeFilename
 GetThemeFont
+GetThemeInt
+GetThemeIntList
+GetThemeMargins
+GetThemeMetric
 GetThemePartSize
+GetThemePosition
+GetThemePropertyOrigin
+GetThemeRect
+GetThemeStream
+GetThemeString
+GetThemeSysBool
+GetThemeSysColor
+GetThemeSysColorBrush
+GetThemeSysFont
+GetThemeSysInt
+GetThemeSysSize
+GetThemeSysString
+GetThemeTextExtent
+GetThemeTextMetrics
 GetThemeTransitionDuration
+GetWindowTheme
+HitTestThemeBackground
+IsAppThemed
+IsCompositionActive
+IsThemeActive
+IsThemeBackgroundPartiallyTransparent
+IsThemeDialogTextureEnabled
+IsThemePartDefined
 OpenThemeData
+OpenThemeDataEx
+OpenThemeDataForDpi
+SetThemeAppProperties
 SetWindowTheme

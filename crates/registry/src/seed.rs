@@ -30,7 +30,7 @@ use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 18;
+pub const LEVEL: u32 = 19;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -816,6 +816,50 @@ fn wow64_entries(ctx: &Context<'_>) -> Vec<Entry> {
     ]
 }
 
+/// `CLSID_ShellLink` in both views and the file dialogs in the 32-bit one
+/// (D1121): the class key, its server key, the class's name and its
+/// server, which in the 32-bit view is the DLL in SysWOW64.
+pub const SHELL_CLASSES: [(&str, &str, &str, &str); 4] = [
+    (
+        r"SOFTWARE\Classes\CLSID\{00021401-0000-0000-C000-000000000046}",
+        r"SOFTWARE\Classes\CLSID\{00021401-0000-0000-C000-000000000046}\InprocServer32",
+        "Shortcut",
+        r"%SystemRoot%\System32\shell32.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{00021401-0000-0000-C000-000000000046}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{00021401-0000-0000-C000-000000000046}\InprocServer32",
+        "Shortcut",
+        r"%SystemRoot%\SysWOW64\shell32.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}\InprocServer32",
+        "File Open Dialog",
+        r"%SystemRoot%\SysWOW64\comdlg32.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}\InprocServer32",
+        "File Save Dialog",
+        r"%SystemRoot%\SysWOW64\comdlg32.dll",
+    ),
+];
+
+/// Level 19 (M11, D1121): [`SHELL_CLASSES`], in [`dialog_entries`]' shape.
+fn shell_class_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 19, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for (class, server, name, dll) in SHELL_CLASSES {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![("", REG_EXPAND_SZ, sz(dll)), ("ThreadingModel", REG_SZ, sz("Apartment"))],
+            ..key(server)
+        });
+    }
+    out
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -834,7 +878,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(m10_entries())
         .chain(vc_runtime_entries())
         .chain(environment_entries())
-        .chain(wow64_entries(ctx));
+        .chain(wow64_entries(ctx))
+        .chain(shell_class_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

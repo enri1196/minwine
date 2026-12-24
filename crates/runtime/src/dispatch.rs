@@ -1042,21 +1042,23 @@ impl<H: Host> Runtime<H> {
         let _ = self.wow64_process.set(w);
     }
 
+    /// Is a WoW64 thread's file system redirection on? The flag of
+    /// Wow64DisableWow64FsRedirection, `TlsSlots[WOW64_TLS_FILESYSREDIR]` of
+    /// the TEB64 at `teb`, is nonzero while it is off (D1110).
+    pub(crate) fn fs_redirect(&self, teb: u64) -> bool {
+        const WOW64_TLS_FILESYSREDIR: u64 = 8;
+        let at = teb + std::mem::offset_of!(nt_types::abi::Teb, tls_slots) as u64 + WOW64_TLS_FILESYSREDIR * 8;
+        let mut slot = [0u8; 8];
+        self.mem.read(at, &mut slot).is_ok() && slot == [0; 8]
+    }
+
     /// A call from 32-bit code (D1107 option 2, D1112, D1114): translated by
     /// `nt_abi::wow64` into the thread's thunk area, handled as a 64-bit
     /// call, its outputs converted back.
     fn dispatch32(&self, nr: Sysno, call: &RawCall) -> GateResult {
-        /// The TLS slot WoW64 keeps the redirection flag in.
-        const WOW64_TLS_FILESYSREDIR: u64 = 8;
         use loader::process::x86 as lp32;
         let w = self.wow64_process.get().copied().unwrap_or_default();
         let teb = threads::current().map_or(0, |c| c.info.teb);
-        // Wow64DisableWow64FsRedirection's flag: the TEB64's
-        // `TlsSlots[WOW64_TLS_FILESYSREDIR]`, nonzero while it is off (D1110).
-        let redirect_slot =
-            teb + std::mem::offset_of!(nt_types::abi::Teb, tls_slots) as u64 + WOW64_TLS_FILESYSREDIR * 8;
-        let mut slot = [0u8; 8];
-        let fs_redirect = self.mem.read(redirect_slot, &mut slot).is_ok() && slot == [0; 8];
         let ctx = nt_abi::wow64::Ctx {
             scratch: teb + u64::from(lp32::THUNK_OFFSET),
             scratch_len: u64::from(lp32::THUNK_SIZE),
@@ -1064,7 +1066,7 @@ impl<H: Host> Runtime<H> {
             peb32: w.peb32,
             teb32_delta: u64::from(lp32::TEB32_OFFSET),
             user_max: w.user_max,
-            fs_redirect,
+            fs_redirect: self.fs_redirect(teb),
         };
         let t = match nt_abi::wow64::translate(nr, call, &ctx, &*self.mem) {
             Ok(t) => t,

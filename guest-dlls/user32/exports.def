@@ -6,6 +6,7 @@ AdjustWindowRect
 AdjustWindowRectEx
 AdjustWindowRectExForDpi
 AllowSetForegroundWindow
+AnimateWindow
 AppendMenuA
 AppendMenuW
 AreDpiAwarenessContextsEqual
@@ -46,8 +47,8 @@ ChildWindowFromPointEx
 ClientToScreen
 ClipCursor
 CloseClipboard
-CloseWindow
 CloseTouchInputHandle
+CloseWindow
 CopyAcceleratorTableA
 CopyAcceleratorTableW
 CopyImage
@@ -344,6 +345,8 @@ PostMessageW
 PostQuitMessage
 PostThreadMessageA
 PostThreadMessageW
+PrivateExtractIconsA
+PrivateExtractIconsW
 PtInRect
 QueryDisplayConfig
 RedrawWindow
@@ -431,9 +434,13 @@ SetWindowsHookExA
 SetWindowsHookExW
 ShowCaret
 ShowCursor
+ShowOwnedPopups
 ShowScrollBar
 ShowWindow
 ShowWindowAsync
+ShutdownBlockReasonCreate
+ShutdownBlockReasonDestroy
+ShutdownBlockReasonQuery
 SubtractRect
 SystemParametersInfoA
 SystemParametersInfoForDpi

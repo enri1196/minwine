@@ -1,6 +1,7 @@
 //! `ShellExecuteA`, `ShellExecuteW` and `ShellExecuteExW` (D1120): a
 //! program (`.exe`, `.com`, or a file given the class of one) is started
-//! with `CreateProcessW`; the verb `runas` starts it elevated.
+//! with `CreateProcessW`; the verb `runas` starts it elevated. A shell link
+//! (`.lnk`) starts the program it points to (D1121).
 //!
 //! minwine's prefix registers no other file type, URL protocol or verb
 //! handler, so any other request is SE_ERR_NOASSOC with the last error
@@ -20,9 +21,11 @@ use nt_types::create_process::{
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 use shell::execute::{self as x, Verb};
 use shell::known::{PATH_UNITS, PathBuf};
-use shell::text::{QUOTE, SPACE};
+use shell::lnk;
+use shell::text::{QUOTE, SPACE, Text};
 
 use crate::imports::{self as k, LocalBlock};
+use crate::link::Loaded;
 use crate::{HKCU, HKLM, reg_string, terminated, z};
 
 nt_types::abi_struct! {
@@ -67,7 +70,7 @@ const APP_PATHS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths
 /// A caller's string; NULL reads as an empty one.
 struct Str(u64);
 
-impl shell::text::Text for Str {
+impl Text for Str {
     fn at(&self, i: usize) -> u16 {
         if self.0 == 0 { 0 } else { GuestPtr::<u16>::new(self.0).add(i).read() }
     }
@@ -145,11 +148,46 @@ fn start(r: &Request) -> Result<u64, u32> {
     }
     let mut path = PathBuf::new();
     find(&mut name, r.dir, &mut path)?;
+    if lnk::has_lnk_suffix(lnk::file_name(path.units())) {
+        return follow(&mut path, r);
+    }
     let by_class = r.mask & CLASSNAME != 0 && x::is_program_class(&Str(r.class));
     if !by_class && !x::is_program(&path.u[..path.len]) {
         return Err(x::ERROR_NO_ASSOCIATION);
     }
     create(verb, &mut path, r)
+}
+
+/// Start the target of the shell link at `path` (D1121): with the link's
+/// arguments, then the caller's, in the link's directory and, when the
+/// caller asks for a normal window, with the link's show command. A link to
+/// a link is not followed.
+fn follow(path: &mut PathBuf, r: &Request) -> Result<u64, u32> {
+    let link = Loaded::open(terminated(path)).ok_or(x::ERROR_NO_ASSOCIATION)?;
+    let [target, args, dir] = link.strings();
+    let mut to = PathBuf::new();
+    if target == 0 || !crate::read_wide(target, &mut to) || !x::is_program(to.units()) {
+        return Err(x::ERROR_NO_ASSOCIATION);
+    }
+    let given = Str(r.params);
+    let count = |s: &Str| s.len();
+    let own = Str(args);
+    let (a, b) = (count(&own), count(&given));
+    let Some(line) = LocalBlock::new(2 * (a + b + 2) as u64) else { return Err(x::ERROR_NOT_ENOUGH_MEMORY) };
+    let space = (a != 0 && b != 0).then_some(SPACE);
+    let all = (0..a).map(|i| own.at(i)).chain(space).chain((0..b).map(|i| given.at(i))).chain([0]);
+    for (i, c) in all.enumerate() {
+        GuestPtr::<u16>::new(line.addr()).add(i).write(c);
+    }
+    let show = if r.show == lnk::SW_SHOWNORMAL as i32 { link.show() } else { r.show };
+    let next = Request {
+        file: target,
+        params: if a + b == 0 { 0 } else { line.addr() },
+        dir: if dir != 0 { dir } else { r.dir },
+        show,
+        ..*r
+    };
+    create(x::verb(&Str(r.verb)), &mut to, &next)
 }
 
 /// `CreateProcessW` of `"path" params`.
@@ -234,7 +272,7 @@ pub extern "system" fn ShellExecuteW(_hwnd: SPtr, verb: Ptr, file: Ptr, params: 
 }
 
 /// The ANSI string at `s` as UTF-16; NULL stays NULL.
-fn widened(s: u64) -> Result<Option<LocalBlock>, u32> {
+pub(crate) fn widened(s: u64) -> Result<Option<LocalBlock>, u32> {
     if s == 0 {
         return Ok(None);
     }

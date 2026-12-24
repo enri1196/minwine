@@ -27,8 +27,10 @@ SafeArrayUnaccessData @24
 SafeArrayGetElement @25
 SafeArrayPutElement @26
 SafeArrayCopy @27
+GetActiveObject @35
 SafeArrayGetVartype @77
 VariantChangeTypeEx @147
+SafeArrayPtrOfIndex @148
 SysStringByteLen @149
 SysAllocStringByteLen @150
 GetErrorInfo = oleaut32_GetErrorInfo @200

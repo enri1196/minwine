@@ -187,6 +187,21 @@ impl<H: Host> Runtime<H> {
         self.launch_image(req, false)
     }
 
+    /// The program a 32-bit creator's `image` names with its file system
+    /// redirection (D1110, D1121): `System32`'s is `SysWOW64`'s, and
+    /// `Sysnative`'s the real `System32`'s. `None` if it stays as it is. A
+    /// program SysWOW64 lacks is then System32's: minwine has some of its
+    /// own only for x64.
+    fn wow64_image(&self, image: &str) -> Option<String> {
+        if !self.is_wow64() {
+            return None;
+        }
+        let teb = crate::threads::current().map_or(0, |c| c.info.teb);
+        let nt: Vec<u16> = r"\??\".encode_utf16().chain(image.encode_utf16()).collect();
+        let nt = nt_abi::wow64::redirect_system32(&nt, self.fs_redirect(teb))?;
+        String::from_utf16(&nt[4..]).ok()
+    }
+
     /// [`Runtime::launch`]; with `dll_image`, the image may be a DLL, as
     /// `NtCreateUserProcess` allows (D991): the child runs its entry as the
     /// process's start.
@@ -203,8 +218,18 @@ impl<H: Host> Runtime<H> {
         }
         // The image: found, a PE32+ x86-64 executable (D278), or a PE32 i386
         // one, which runs as a 32-bit (WoW64) child (D1108).
-        let image = utf16_string(&req.image)?;
-        let bytes = self.read_image(&format!(r"\??\{image}"))?;
+        let mut image = utf16_string(&req.image)?;
+        let mut found = None;
+        if let Some(other) = self.wow64_image(&image)
+            && let Ok(bytes) = self.read_image(&format!(r"\??\{other}"))
+        {
+            image = other;
+            found = Some(bytes);
+        }
+        let bytes = match found {
+            Some(bytes) => bytes,
+            None => self.read_image(&format!(r"\??\{image}"))?,
+        };
         // D281: an empty file is a bad image (193); a non-empty file with no PE
         // signature at e_lfanew is not an image at all (216).
         if bytes.is_empty() {
@@ -303,7 +328,7 @@ impl<H: Host> Runtime<H> {
                 creator_ignores,
                 req.pseudoconsole.is_none() && attaches(req.creation_flags),
             ),
-            image: req.image.clone(),
+            image: image.encode_utf16().collect(),
             command_line: req.command_line.clone(),
             environment: req.environment.clone(),
             current_directory: req.current_directory.clone(),

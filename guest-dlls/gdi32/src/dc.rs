@@ -6,7 +6,7 @@
 
 use crate::ptr::GuestPtr;
 use crate::{call, ptr, s};
-use nt_types::abi::{LogBrush, Rect};
+use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, LogBrush, LogPen, Rect};
 use nt_types::window::{self as op, gdi_dc as d};
 use nt_types::{Ptr, SPtr};
 
@@ -267,6 +267,13 @@ pub extern "system" fn CreatePen(style: i32, width: i32, color: u32) -> u64 {
     dc(d::PEN, &[u64::from(style as u32), s(width), u64::from(color)])
 }
 
+/// `HPEN CreatePenIndirect(const LOGPEN *)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreatePenIndirect(pen: Ptr) -> u64 {
+    let l = GuestPtr::<LogPen>::new(nt_types::wide(pen)).read();
+    CreatePen(l.style as i32, l.width.x, l.color)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn ExtCreatePen(style: u32, width: u32, brush: Ptr, count: u32, styles: Ptr) -> u64 {
     let brush = nt_types::wide(brush);
@@ -362,6 +369,161 @@ pub extern "system" fn Ellipse(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> u32
     dc(d::SHAPE, &[hdc, 2, s(l), s(t), s(r), s(b), 0, 0]) as u32
 }
 
+/// The arc of an ellipse, closed as `close` says (D1121).
+#[allow(clippy::too_many_arguments)]
+fn arc(hdc: SPtr, close: u64, l: i32, t: i32, r: i32, b: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    dc(d::ARC, &[hdc, close, s(l), s(t), s(r), s(b), s(x1), s(y1), s(x2), s(y2)]) as u32
+}
+
+/// `BOOL Arc(HDC, x1, y1, x2, y2, x3, y3, x4, y4)`: the ellipse in the
+/// rectangle from the ray through (x3, y3) counterclockwise to the one
+/// through (x4, y4).
+#[unsafe(no_mangle)]
+pub extern "system" fn Arc(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+    arc(hdc, 0, l, t, r, b, x3, y3, x4, y4)
+}
+
+/// `BOOL Chord(...)`: Arc closed by a line and filled.
+#[unsafe(no_mangle)]
+pub extern "system" fn Chord(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+    arc(hdc, 1, l, t, r, b, x3, y3, x4, y4)
+}
+
+/// `BOOL Pie(...)`: Arc closed through the centre and filled.
+#[unsafe(no_mangle)]
+pub extern "system" fn Pie(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+    arc(hdc, 2, l, t, r, b, x3, y3, x4, y4)
+}
+
+/// `BOOL LineDDA(x1, y1, x2, y2, LINEDDAPROC, LPARAM)`: each point of the
+/// line, its last one left out, to the procedure: the pixels LineTo draws.
+#[unsafe(no_mangle)]
+pub extern "system" fn LineDDA(x1: i32, y1: i32, x2: i32, y2: i32, proc: Ptr, data: SPtr) -> u32 {
+    let (proc, data) = (nt_types::wide(proc), nt_types::wide_s(data));
+    let (dx, dy) = (i64::from(x2) - i64::from(x1), i64::from(y2) - i64::from(y1));
+    let n = dx.abs().max(dy.abs());
+    // `k` steps along an axis `v` long, to the nearest, a half going down.
+    let at = |k: i64, v: i64| (2 * k * v + n - 1).div_euclid(2 * n);
+    for k in 0..n {
+        let (x, y) = (i64::from(x1) + at(k, dx), i64::from(y1) + at(k, dy));
+        ptr::call3(proc, s(x as i32), s(y as i32), data);
+    }
+    1
+}
+
+// ------------------------------------------------------------ regions and fills
+
+fn paint_region(hdc: SPtr, how: u64, hrgn: SPtr, brush: SPtr, w: i32, h: i32) -> u32 {
+    let (hdc, hrgn, brush) = (nt_types::wide_s(hdc), nt_types::wide_s(hrgn), nt_types::wide_s(brush));
+    dc(d::RGN_PAINT, &[hdc, how, hrgn, brush, s(w), s(h)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn FillRgn(hdc: SPtr, hrgn: SPtr, brush: SPtr) -> u32 {
+    paint_region(hdc, 0, hrgn, brush, 0, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn FrameRgn(hdc: SPtr, hrgn: SPtr, brush: SPtr, w: i32, h: i32) -> u32 {
+    paint_region(hdc, 1, hrgn, brush, w, h)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn PaintRgn(hdc: SPtr, hrgn: SPtr) -> u32 {
+    paint_region(hdc, 2, hrgn, nt_types::narrow(0), 0, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn InvertRgn(hdc: SPtr, hrgn: SPtr) -> u32 {
+    paint_region(hdc, 3, hrgn, nt_types::narrow(0), 0, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ExtFloodFill(hdc: SPtr, x: i32, y: i32, color: u32, kind: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    dc(d::FLOOD, &[hdc, s(x), s(y), u64::from(color), u64::from(kind)]) as u32
+}
+
+/// `BOOL FloodFill(HDC, x, y, COLORREF)`: ExtFloodFill's FLOODFILLBORDER.
+#[unsafe(no_mangle)]
+pub extern "system" fn FloodFill(hdc: SPtr, x: i32, y: i32, color: u32) -> u32 {
+    ExtFloodFill(hdc, x, y, color, 0)
+}
+
+/// `int GetRgnBox(HRGN, LPRECT)`: the region's bounds; its type, or 0.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetRgnBox(hrgn: SPtr, out: Ptr) -> i32 {
+    dc(d::RGN_BOX, &[nt_types::wide_s(hrgn), nt_types::wide(out)]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MaskBlt(
+    dst: SPtr,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    src: SPtr,
+    sx: i32,
+    sy: i32,
+    mask: SPtr,
+    mx: i32,
+    my: i32,
+    rop: u32,
+) -> u32 {
+    let (dst, src, mask) = (nt_types::wide_s(dst), nt_types::wide_s(src), nt_types::wide_s(mask));
+    let size = u64::from(w as u32) | u64::from(h as u32) << 32;
+    dc(d::MASK_BLT, &[dst, size, s(x), s(y), src, s(sx), s(sy), mask, s(mx), s(my), u64::from(rop)]) as u32
+}
+
+// ------------------------------------------------------------ what a DC answers
+
+fn get_point(hdc: SPtr, which: u64, out: Ptr) -> u32 {
+    dc(d::GET_POINT, &[nt_types::wide_s(hdc), which, nt_types::wide(out)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetViewportOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+    get_point(hdc, 0, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+    get_point(hdc, 1, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetBrushOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+    get_point(hdc, 3, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentPositionEx(hdc: SPtr, out: Ptr) -> u32 {
+    get_point(hdc, 4, out)
+}
+
+/// `BOOL GetDCOrgEx(HDC, LPPOINT)`: the DC's origin on the screen.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDCOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+    get_point(hdc, 5, out)
+}
+
+/// `BOOL GdiFlush(void)`: every call here draws before it returns, so
+/// there is no batch to flush.
+#[unsafe(no_mangle)]
+pub extern "system" fn GdiFlush() -> u32 {
+    1
+}
+
+/// `BOOL UnrealizeObject(HGDIOBJ)`: a brush's origin is the DC's alone
+/// (Learn: nothing happens to a brush), and a palette is never mapped into
+/// a system palette (D438), so there is nothing to undo.
+#[unsafe(no_mangle)]
+pub extern "system" fn UnrealizeObject(h: SPtr) -> u32 {
+    u32::from(nt_types::wide_s(h) != 0)
+}
+
 // ------------------------------------------------------------ pixels and DIBs
 
 #[unsafe(no_mangle)]
@@ -374,6 +536,47 @@ pub extern "system" fn GetPixel(hdc: SPtr, x: i32, y: i32) -> u32 {
 pub extern "system" fn SetPixel(hdc: SPtr, x: i32, y: i32, color: u32) -> u32 {
     let hdc = nt_types::wide_s(hdc);
     dc_ok(d::PIXEL, &[hdc, s(x), s(y), 1, u64::from(color)]).unwrap_or(u32::MAX)
+}
+
+/// `LONG GetBitmapBits(HBITMAP, LONG cb, LPVOID)`: up to `cb` bytes of the
+/// bitmap's rows, top to bottom, each a multiple of two bytes; without a
+/// buffer their size.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetBitmapBits(bitmap: SPtr, cb: i32, bits: Ptr) -> i32 {
+    let (bitmap, bits) = (nt_types::wide_s(bitmap), nt_types::wide(bits));
+    if bits != 0 && cb <= 0 {
+        return 0;
+    }
+    dc(d::BITMAP_BITS, &[bitmap, u64::from(cb as u32), bits]) as i32
+}
+
+/// `HBITMAP CreateDIBitmap(HDC, const BITMAPINFOHEADER *, DWORD flInit,
+/// const VOID *bits, const BITMAPINFO *, UINT usage)`: a bitmap compatible
+/// with the DC (monochrome without one) of the header's size; CBM_INIT
+/// sets its pixels from the DIB.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateDIBitmap(hdc: SPtr, header: Ptr, init: u32, bits: Ptr, info: Ptr, usage: u32) -> u64 {
+    const CBM_INIT: u32 = 4;
+    let at = nt_types::wide(header);
+    if at == 0 {
+        return 0;
+    }
+    let (w, h) = if GuestPtr::<u32>::new(at).read() == size_of::<BitmapCoreHeader>() as u32 {
+        let c = GuestPtr::<BitmapCoreHeader>::new(at).read();
+        (i32::from(c.width), i32::from(c.height))
+    } else {
+        let b = GuestPtr::<BitmapInfoHeader>::new(at).read();
+        (b.width, b.height.saturating_abs())
+    };
+    let bitmap = if nt_types::wide_s(hdc) == 0 {
+        crate::CreateBitmap(w, h, 1, 1, nt_types::narrow(0))
+    } else {
+        crate::CreateCompatibleBitmap(hdc, w, h)
+    };
+    if bitmap != 0 && init & CBM_INIT != 0 && nt_types::wide(bits) != 0 && nt_types::wide(info) != 0 {
+        SetDIBits(hdc, nt_types::narrow(bitmap), 0, h as u32, bits, info, usage);
+    }
+    bitmap
 }
 
 #[unsafe(no_mangle)]
@@ -471,6 +674,28 @@ pub extern "system" fn CreatePalette(logpalette: Ptr) -> u64 {
         return 0;
     }
     dc(d::PALETTE, &[logpalette])
+}
+
+/// `UINT GetPaletteEntries(HPALETTE, UINT start, UINT count,
+/// LPPALETTEENTRY)`: the entries copied; without a buffer the palette's
+/// size.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPaletteEntries(hpal: SPtr, start: u32, count: u32, out: Ptr) -> u32 {
+    let (hpal, out) = (nt_types::wide_s(hpal), nt_types::wide(out));
+    dc(d::PALETTE_ENTRIES, &[hpal, u64::from(start), u64::from(count), out]) as u32
+}
+
+/// `UINT GetSystemPaletteEntries(HDC, UINT, UINT, LPPALETTEENTRY)`: 0, as
+/// Learn has it for a device without a palette, which every display here
+/// is (D438).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemPaletteEntries(_hdc: SPtr, _start: u32, _count: u32, _out: Ptr) -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateHalftonePalette(_hdc: SPtr) -> u64 {
+    dc(d::HALFTONE, &[])
 }
 
 #[unsafe(no_mangle)]

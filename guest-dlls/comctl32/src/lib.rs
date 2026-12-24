@@ -37,10 +37,10 @@ use guest_common::field;
 use guest_common::handles::Table;
 use guest_common::ptr::GuestPtr;
 use imports::{self as im, HeapBlock};
-use nt_types::Ptr;
 use nt_types::abi::{
     ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, Peb, PropSheetPageW,
 };
+use nt_types::{Ptr, SPtr};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
 // TrackMouseEvent (M9 Task 28, D365, D430).
@@ -87,6 +87,36 @@ extern "system" fn dll_main(instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
         INSTANCE.store(instance, Ordering::Relaxed);
         note_activated_context();
     }
+    1
+}
+
+// ------------------------------------------------------------ flat scroll bars
+
+/// `BOOL InitializeFlatSB(HWND)`: FALSE, as with visual styles (Learn). No
+/// window has flat scroll bars, so the other `FlatSB_*` functions are
+/// user32's standard ones, which Learn has them call then (`exports.def`).
+#[unsafe(no_mangle)]
+pub extern "system" fn InitializeFlatSB(_hwnd: SPtr) -> i32 {
+    0
+}
+
+/// `BOOL FlatSB_SetScrollProp(HWND, UINT index, INT_PTR value, BOOL redraw)`:
+/// FALSE without flat scroll bars.
+#[unsafe(no_mangle)]
+pub extern "system" fn FlatSB_SetScrollProp(_hwnd: SPtr, _index: u32, _value: SPtr, _redraw: u32) -> u32 {
+    0
+}
+
+/// `BOOL FlatSB_GetScrollProp(HWND, int index, LPINT)`: FALSE without flat
+/// scroll bars.
+#[unsafe(no_mangle)]
+pub extern "system" fn FlatSB_GetScrollProp(_hwnd: SPtr, _index: i32, _out: Ptr) -> u32 {
+    0
+}
+
+/// `HRESULT UninitializeFlatSB(HWND)`: S_FALSE, there are none to remove.
+#[unsafe(no_mangle)]
+pub extern "system" fn UninitializeFlatSB(_hwnd: SPtr) -> u32 {
     1
 }
 

@@ -607,6 +607,7 @@ ScrollConsoleScreenBufferA = k32_ScrollConsoleScreenBufferA
 ScrollConsoleScreenBufferW = k32_ScrollConsoleScreenBufferW
 SearchPathA = k32_SearchPathA
 SearchPathW = k32_SearchPathW
+SetSearchPathMode = k32_SetSearchPathMode
 SetConsoleActiveScreenBuffer = k32_SetConsoleActiveScreenBuffer
 SetConsoleCP = k32_SetConsoleCP
 SetConsoleCtrlHandler = k32_SetConsoleCtrlHandler
@@ -869,6 +870,10 @@ QueryInformationJobObject
 ; processtopology-obsolete are hosted by kernel32).
 ProcessIdToSessionId
 SetProcessAffinityMask
+; M11 (D1121): kernel32's own, as on Windows.
+GetProcessDEPPolicy
+GetSystemDEPPolicy
+SetProcessDEPPolicy
 ; M10 (D766): kernel32's own, as on Windows (api-ms-win-core-file-ansi-l2 is
 ; hosted by kernel32).
 ReplaceFileA

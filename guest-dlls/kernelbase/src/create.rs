@@ -100,19 +100,13 @@ fn is_space(c: u16) -> bool {
     c == b' ' as u16 || c == b'\t' as u16
 }
 
-/// `SearchPathW(NULL, name, ".exe")` into `out` (32,768 units): the full
+/// SearchPathW's default search for `name`, ".exe" added, into `out` (32,768 units): the full
 /// path's length, or 0.
 fn search(name: u64, out: u64) -> u32 {
     let ext = [b'.' as u16, b'e' as u16, b'x' as u16, b'e' as u16, 0];
     let mut ext = ext;
-    let n = crate::fileops::SearchPathW(
-        0,
-        nt_types::narrow(name),
-        nt_types::narrow(addr_of(&mut ext)),
-        32768,
-        nt_types::narrow(out),
-        0,
-    );
+    // SetSearchPathMode is not about this search (Learn).
+    let n = crate::fileops::search(0, name, addr_of(&mut ext), 32768, out, 0, &rtl::path::SEARCH_PATH_ORDER);
     if n >= 32768 { 0 } else { n }
 }
 

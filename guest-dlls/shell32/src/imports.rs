@@ -28,6 +28,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateDirectoryW(name: Ptr, sa: Ptr) -> u32;
     fn GetWindowsDirectoryW(buf: Ptr, size: u32) -> u32;
     fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
+    fn FindFirstFileA(name: Ptr, data: Ptr) -> u64;
     fn FindNextFileW(h: SPtr, data: Ptr) -> u32;
     fn FindClose(h: SPtr) -> u32;
     fn GetFileAttributesExW(name: Ptr, level: u32, info: Ptr) -> u32;
@@ -60,12 +61,16 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 guest_common::imports! { "minwine_combase", raw_combase;
     fn CoTaskMemAlloc(size: Ptr) -> u64;
     fn CoTaskMemFree(p: Ptr) -> ();
+    fn PropVariantCopy(dst: Ptr, src: Ptr) -> u32;
+    fn PropVariantClear(v: Ptr) -> u32;
+    fn CoGetMalloc(context: u32, out: Ptr) -> u32;
     fn CoGetApartmentType(ty: Ptr, qualifier: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
     fn IsWindow(hwnd: SPtr) -> u32;
     fn MessageBoxW(owner: SPtr, text: Ptr, caption: Ptr, kind: u32) -> i32;
+    fn PrivateExtractIconsW(file: Ptr, index: i32, cx: i32, cy: i32, icons: Ptr, ids: Ptr, count: u32, flags: u32) -> u32;
 }
 
 // The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's

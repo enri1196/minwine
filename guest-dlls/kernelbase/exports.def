@@ -601,6 +601,7 @@ ScrollConsoleScreenBufferA
 ScrollConsoleScreenBufferW
 SearchPathA
 SearchPathW
+SetSearchPathMode
 SetConsoleActiveScreenBuffer
 SetConsoleCP
 SetConsoleCtrlHandler

@@ -307,6 +307,8 @@ impl Prefix {
         let drive_c = path.join("drive_c");
         fs::create_dir_all(&drive_c)?;
         let system32 = ensure_dir(&drive_c, "Windows/System32")?;
+        // Where a --system32 run finds the prefix's own 32-bit files (D1122).
+        ensure_dir(&drive_c, "Windows/SysWOW64")?;
         for dir in ["Windows/Temp", "ProgramData", "Program Files", "work", SYSTEM_CATALOGS] {
             ensure_dir(&drive_c, dir)?;
         }
@@ -374,17 +376,19 @@ impl Prefix {
         Ok(notes)
     }
 
-    /// D1112: the 32-bit guest DLLs of `source` (`target/guest/syswow64`,
-    /// D1111) in the prefix's `C:\Windows\SysWOW64`, where a process whose
-    /// exe is i386 finds them (D1108). SysWOW64 has no overlay as System32
-    /// has, so each DLL follows the build: written where missing, replaced
-    /// when it differs. Other files there stay. Returns the names written.
+    /// D1112: the 32-bit guest DLLs and programs of `source`
+    /// (`target/guest/syswow64`, D1111, D1121) in the prefix's
+    /// `C:\Windows\SysWOW64`, where a process whose exe is i386 finds them
+    /// (D1108). Each file follows the build: written where missing,
+    /// replaced when it differs. Other files there stay. Returns the names
+    /// written. Under `--system32` the build overlays the folder instead
+    /// (D1122).
     pub fn install_syswow64(&self, source: &Path) -> io::Result<Vec<String>> {
         let dir = ensure_dir(&self.drive_c, "Windows/SysWOW64")?;
         let mut names: Vec<String> = fs::read_dir(source)?
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| [".dll", ".drv"].iter().any(|e| n.to_ascii_lowercase().ends_with(e)))
+            .filter(|n| [".dll", ".drv", ".exe"].iter().any(|e| n.to_ascii_lowercase().ends_with(e)))
             .collect();
         names.sort();
         let mut written = Vec::new();

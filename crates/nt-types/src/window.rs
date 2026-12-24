@@ -619,6 +619,31 @@ pub mod gdi_dc {
     /// gdiplus.dll's GdipDrawRectangleI (D746): the rectangle in world
     /// units and the pen's width as [`GP_LINE`]'s, as `f32` bits.
     pub const GP_FRAME: u64 = 37;
+    /// `[hdc, which, out*]`: GetViewportOrgEx (0), GetWindowOrgEx (1),
+    /// GetBrushOrgEx (3), GetCurrentPositionEx (4) as [`POINT`]'s, and
+    /// GetDCOrgEx (5) (D1121).
+    pub const GET_POINT: u64 = 38;
+    /// `[hrgn, rect*]`: GetRgnBox; the region's type (D1121).
+    pub const RGN_BOX: u64 = 39;
+    /// `[hpal, start, count, entries*]`: GetPaletteEntries; without a
+    /// buffer the number of entries (D1121).
+    pub const PALETTE_ENTRIES: u64 = 40;
+    /// `[]`: CreateHalftonePalette (D1121).
+    pub const HALFTONE: u64 = 41;
+    /// `[hbitmap, count, bits*]`: GetBitmapBits; without a buffer the size
+    /// (D1121).
+    pub const BITMAP_BITS: u64 = 42;
+    /// `[hdc, op, hrgn, hbrush, w, h]`: FillRgn (0), FrameRgn (1), PaintRgn
+    /// (2) or InvertRgn (3) (D1121).
+    pub const RGN_PAINT: u64 = 43;
+    /// `[hdc, close, l, t, r, b, x1, y1, x2, y2]`: Arc (0), Chord (1) or Pie
+    /// (2) (D1121).
+    pub const ARC: u64 = 44;
+    /// `[hdc, x, y, color, type]`: ExtFloodFill (D1121).
+    pub const FLOOD: u64 = 45;
+    /// `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my, rop4]`:
+    /// MaskBlt (D1121).
+    pub const MASK_BLT: u64 = 46;
 }
 
 crate::abi_struct! {

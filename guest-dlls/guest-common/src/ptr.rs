@@ -191,6 +191,20 @@ pub fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
     unsafe { core::slice::from_raw_parts(addr as *const u8, len) }
 }
 
+/// The UTF-16 units at `addr`, which is 2-aligned (a block of the DLL's
+/// own; a program's string may not be: read that through a
+/// [`GuestSlice`]). As for [`bytes`], the caller must not write them while
+/// the slice is alive.
+pub fn units<'a>(addr: u64, len: usize) -> &'a [u16] {
+    if len == 0 {
+        return &[];
+    }
+    debug_assert!(addr.is_multiple_of(2));
+    // SAFETY: guest-pointer contract above; the caller's address is
+    // aligned.
+    unsafe { core::slice::from_raw_parts(addr as *const u16, len) }
+}
+
 /// Length of the NUL-terminated byte string at `addr`.
 pub fn strlen(addr: u64) -> usize {
     let mut n = 0;
@@ -626,6 +640,7 @@ pod!(
     // gdi32's pens, glyph transforms and font enumeration (the step 7
     // audit's §A unit 10).
     nt_types::abi::LogBrush,
+    nt_types::abi::LogPen,
     nt_types::abi::Fixed,
     nt_types::abi::Mat2,
     nt_types::abi::FontSignature,
@@ -634,6 +649,7 @@ pod!(
     // The message box's font (the step 7 audit's §A unit 6).
     nt_types::abi::NonClientMetricsW,
     // An icon resource's DIB header (comctl32 `image_of`).
+    nt_types::abi::BitmapCoreHeader,
     nt_types::abi::BitmapInfoHeader,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
@@ -644,6 +660,8 @@ pod!(
     nt_types::abi::EnumLogFontExW,
     // shell32's shell item vtable (the step 7 audit's §A unit 12).
     nt_types::abi::IShellItemVtbl,
+    nt_types::abi::IShellLinkVtbl,
+    nt_types::abi::IPersistFileVtbl,
     // comdlg32's structures and the file dialog's vtables (D753).
     nt_types::abi::OpenFileNameW,
     nt_types::abi::OfNotifyW,
@@ -933,6 +951,7 @@ pod!(
     // D1115: the 64-bit list structures that are ported to i686 too.
     nt_types::abi::Accel,
     nt_types::abi::Bitmap,
+    nt_types::abi::BitmapCoreHeader,
     nt_types::abi::BitmapInfoHeader,
     nt_types::abi::BpAnimationParams,
     nt_types::abi::BpPaintParams,
@@ -972,6 +991,10 @@ pod!(
     nt_types::abi::ISequentialStreamVtbl,
     nt_types::abi::IShellItemArrayVtbl,
     nt_types::abi::IShellItemVtbl,
+    nt_types::abi::IPropertyStoreVtbl,
+    nt_types::abi::PropertyKey,
+    nt_types::abi::IShellLinkVtbl,
+    nt_types::abi::IPersistFileVtbl,
     nt_types::abi::IStreamVtbl,
     nt_types::abi::IUnknownVtbl,
     nt_types::abi::ImageInfo,
@@ -1044,6 +1067,7 @@ pod!(
     nt_types::abi::WndClassExW,
     nt_types::abi::WndClassW,
     nt_types::abi::LogBrush,
+    nt_types::abi::LogPen,
     nt_types::abi::Mat2,
     nt_types::abi::NewTextMetricExW,
 );

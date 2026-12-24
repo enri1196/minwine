@@ -116,7 +116,7 @@ pub extern "system" fn CreateIconFromResource(bits: Ptr, size: u32, icon: u32, v
 }
 
 /// A module's icon or cursor group `name`, at `cx` by `cy`.
-fn from_module(module: u64, name: u64, icon: bool, cx: i32, cy: i32) -> u64 {
+pub(crate) fn from_module(module: u64, name: u64, icon: bool, cx: i32, cy: i32) -> u64 {
     let group = if icon { RT_GROUP_ICON } else { RT_GROUP_CURSOR };
     let res = k::FindResourceW(module, name, group);
     if res == 0 {
@@ -204,7 +204,13 @@ fn load_bitmap(module: u64, name: u64, ansi: bool) -> u64 {
     }
     let size = k::SizeofResource(module, res);
     let bits = k::LockResource(k::LoadResource(module, res));
-    cur(c::BITMAP, &[1, bits, u64::from(size)])
+    bitmap_from_dib(bits, u64::from(size))
+}
+
+/// The packed DIB (`BITMAPINFO`, then the pixels) of `size` bytes at
+/// `bits` as a new device bitmap.
+pub(crate) fn bitmap_from_dib(bits: u64, size: u64) -> u64 {
+    cur(c::BITMAP, &[1, bits, size])
 }
 
 #[unsafe(no_mangle)]
@@ -224,11 +230,22 @@ pub extern "system" fn LoadBitmapA(module: Ptr, name: Ptr) -> u64 {
 /// LoadImage (D369, D380): a system icon or cursor needs LR_SHARED
 /// (Windows' documentation; run r3 cur-loadimage-unshared zero) and then
 /// is the shared object at its own size; a bitmap is LoadBitmap's; another
-/// type is NULL; loading from a file is ERROR_NOT_SUPPORTED for now.
+/// type is NULL. LR_LOADFROMFILE reads the `.ico`, `.cur`, `.ani` or `.bmp`
+/// file `name` (D1121), an icon without a size at the default one with
+/// LR_DEFAULTSIZE and at its image's without.
 fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ansi: bool) -> u64 {
+    let d = |v: i32| if v == 0 && flags & LR_DEFAULTSIZE != 0 { DEFAULT_SIZE } else { v };
     if flags & LR_LOADFROMFILE != 0 {
-        ptr::set_last_error(50);
-        return 0;
+        let Some((path, _keep)) = wide_name(name, ansi).filter(|(p, _)| *p > 0xFFFF) else {
+            ptr::set_last_error(87);
+            return 0;
+        };
+        return match ty {
+            IMAGE_BITMAP => crate::iconfile::bitmap(path),
+            IMAGE_ICON => crate::iconfile::icon(path, d(cx), d(cy)),
+            IMAGE_CURSOR => LoadCursorFromFileW(nt_types::narrow(path)),
+            _ => 0,
+        };
     }
     if ty == IMAGE_BITMAP {
         return load_bitmap(module, name, ansi);
@@ -237,7 +254,6 @@ fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ans
         return 0;
     }
     let icon = ty == IMAGE_ICON;
-    let d = |v: i32| if v == 0 && flags & LR_DEFAULTSIZE != 0 { DEFAULT_SIZE } else { v };
     if module == 0 {
         if flags & LR_SHARED == 0 {
             return 0;
@@ -275,7 +291,7 @@ const MAX_CURSOR_FILE: u64 = 16 << 20;
 
 /// The whole file at `path`, in a heap block, and its size; `Err` is the
 /// Win32 error (CreateFileW's for a file that cannot be opened).
-fn read_file(path: u64) -> Result<(HeapBlock, usize), u32> {
+pub(crate) fn read_file(path: u64) -> Result<(HeapBlock, usize), u32> {
     const GENERIC_READ: u32 = 0x8000_0000;
     const FILE_SHARE_READ: u32 = 1;
     const OPEN_EXISTING: u32 = 3;
