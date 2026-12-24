@@ -1,9 +1,9 @@
 DXVK-NVAPI 0.9.3, as minwine stages it (D1080, D1170)
 
-minwine stages the 64-bit nvapi64.dll of the DXVK-NVAPI 0.9.3 release into
-system32 and its 32-bit nvapi.dll into syswow64, unmodified. DXVK-NVAPI is
-under the MIT licence: see LICENSE, copied byte for byte from the release
-asset.
+minwine stages the 64-bit nvapi64.dll and nvofapi64.dll of the DXVK-NVAPI 0.9.3
+release into system32 and its 32-bit nvapi.dll into syswow64, unmodified.
+DXVK-NVAPI is under the MIT licence: see LICENSE, copied byte for byte from the
+release asset.
 
 Source:
   repository  https://github.com/jp7677/dxvk-nvapi
@@ -17,10 +17,11 @@ Source:
 
 The staged DLLs (64-bit, system32):
   nvapi64.dll    2080782 bytes  SHA-256 b22c6acdbae08a4ff97fe846e55afb40d9730a6eec7026bfbe54bcf96607c42d
+  nvofapi64.dll  1409038 bytes  SHA-256 85f563bb7367ada7b54b6fb492c09b833fc377a397d167f396f3d9050c81f6a7
 
 The staged DLLs (32-bit, syswow64):
   nvapi.dll      2322446 bytes  SHA-256 f0ef0a3dfe69bed7d1564820eaa805d838199c1bb8af4f36e7fde99a85e74ba8
 
 minwine does not modify, rebuild or link the DLLs. The asset's other files
-(nvofapi64.dll, the 32-bit nvofapi.dll, the ARM64 DLLs, the Vulkan layers
-and the test programs) are not shipped.
+(the 32-bit nvofapi.dll, the ARM64 DLLs, the Vulkan layers and the test
+programs) are not shipped.

@@ -1007,8 +1007,8 @@ below keep their own licences; NOTICE.txt neither replaces nor limits them.
   {vkd3d_commit}).
 
 {nvapi}
-  Licence: MIT. Shipped: nvapi64.dll in guest/system32 and nvapi.dll in
-  guest/syswow64, unmodified (D1080, D1170).
+  Licence: MIT. Shipped: nvapi64.dll and nvofapi64.dll in guest/system32 and
+  nvapi.dll in guest/syswow64, unmodified (D1080, D1170).
   Texts: guest/licenses/dxvk-nvapi/ (LICENSE and SOURCE.txt).
 
 {mesa}

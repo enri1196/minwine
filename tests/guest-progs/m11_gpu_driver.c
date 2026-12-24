@@ -543,6 +543,8 @@ static void kmt_adapter(int i, const AdapterInfo *a) {
     LONG s_seg = qai(a->handle, 3, seg, sizeof seg);
     LONG s_umd = qai(a->handle, 18, &umd, 8);
     LONG s_reg = qai(a->handle, 8, registry_info, sizeof registry_info);
+    unsigned wddm27 = 0;
+    LONG s_wddm27 = qai(a->handle, 70, &wddm27, 4);
     char name[128];
     int n = 0;
     for (; n < 127 && registry_info[2 * n]; n++)
@@ -583,7 +585,9 @@ static void kmt_adapter(int i, const AdapterInfo *a) {
     out(" name \"");
     out(name);
     out("\"\n");
-    fail_if(st_addr || s_type || s_wddm || s_count || s_ids || s_seg || s_umd || s_reg, "a listed adapter's answers");
+    fail_if(st_addr || s_type || s_wddm || s_count || s_ids || s_seg || s_umd || s_reg || s_wddm27,
+            "a listed adapter's answers");
+    fail_if(wddm27 != 7, "WDDM 2.7 hardware-scheduling capability bits");
     fail_if(a->handle == 0 || a->precise != 0, "the record's handle and flag");
     fail_if(a->luid_high != 0 || a->luid_low != 0x1000u + (unsigned)i, "the LUIDs in order from ADAPTER_LUID (D825)");
     fail_if(count != 1 || wddm != 3200 || !(type & 1), "one physical adapter, WDDM 3.2, renders");
@@ -755,6 +759,27 @@ void entry(void) {
     check("system32-nvapi64", nv == 1);
     check("system32-atiadlxy", aty == 1);
     fail_if(aty == 1, "atiadlxy.dll (the 32-bit name) is not provided");
+#ifdef _WIN64
+    int nvof = in_system32("nvofapi64.dll");
+    check("system32-nvofapi64", nvof == 1);
+    fail_if(nvof != nv, "nvofapi64.dll is present exactly when nvapi64.dll is");
+#endif
+    // Services\nvlddmkm\NGXCore is published in memory when NVIDIA uses the nvidia driver.
+    HKEY ngx_k = 0;
+    LONG ngx_open = RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\NGXCore", 0,
+                                  KEY_READ, &ngx_k);
+    int ngx_ok = 0;
+    if (ngx_open == 0) {
+        char fp[64], np[64];
+        DWORD fpn = sizeof fp, npn = sizeof np, ft = 0, nt = 0;
+        if (RegQueryValueExA(ngx_k, "FullPath", 0, &ft, (BYTE *)fp, &fpn) == 0 && ft == REG_SZ &&
+            RegQueryValueExA(ngx_k, "NGXPath", 0, &nt, (BYTE *)np, &npn) == 0 && nt == REG_SZ &&
+            eq(fp, "C:\\Windows\\System32") && eq(np, "C:\\Windows\\System32"))
+            ngx_ok = 1;
+        RegCloseKey(ngx_k);
+    }
+    check("ngx-core-key", ngx_ok);
+    fail_if(ngx_ok != (nv == 1), "Services\\nvlddmkm\\NGXCore matches nvapi presence");
     if (HAS_ADL)
         adl();
     nvapi();

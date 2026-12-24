@@ -169,6 +169,28 @@ pub(crate) fn class_keys(
     keys
 }
 
+/// NVIDIA's in-memory `Services\nvlddmkm\NGXCore` key: present only when an
+/// NVIDIA card runs under NVIDIA's own driver, pointing NGX and Streamline
+/// loaders at `C:\Windows\System32` where `_nvngx.dll` and `nvngx.dll` live.
+pub(crate) fn ngx_keys(
+    cards: &[platform::gpu::Card],
+    nvidia_version: Option<&str>,
+) -> Vec<nt_layer::registry::DeviceKey> {
+    let has_nvidia =
+        cards.iter().any(|c| c.vendor == gpu_driver::NVIDIA && driver_card(c, nvidia_version).has_driver());
+    if !has_nvidia {
+        return Vec::new();
+    }
+    let sys32: Vec<u8> = r"C:\Windows\System32".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    vec![nt_layer::registry::DeviceKey {
+        path: gpu_driver::NVIDIA_NGX_KEY.to_string(),
+        values: vec![
+            ("FullPath".into(), nt_types::registry::value_type::SZ, sys32.clone()),
+            ("NGXPath".into(), nt_types::registry::value_type::SZ, sys32),
+        ],
+    }]
+}
+
 /// The display adapters in adapter LUID order (D825, D849): each host card
 /// with its LUID, `display` being the card that drives the primary
 /// monitor (else the boot VGA card). The cards are `platform`'s, a test
@@ -251,6 +273,7 @@ fn set_up_from(nt: &mut nt_layer::NtLayer, host: fn() -> &'static (Vec<platform:
             path.push(&name);
             registry.machine_values(&path)
         }));
+        keys.extend(ngx_keys(cards, nvidia_version.as_deref()));
         keys
     });
     let candidates = gpu_driver::DRIVER_FILES.iter().map(|(_, f)| f.to_string()).collect();
@@ -506,23 +529,42 @@ mod tests {
         assert_eq!(value(&keys[0], "RadeonSoftwareVersion").unwrap().2, sz("26.12.1"), "overridden, its name kept");
         assert_eq!(value(&keys[1], "Extra").unwrap().1, 4, "added");
         assert_eq!(value(&keys[1], "DriverVersion").unwrap().2, sz("32.0.32029.2010"));
-        assert_eq!(hidden_driver_files(&[igpu.clone(), intel.clone()], None), ["nvapi64.dll", "nvapi.dll"]);
+        assert_eq!(
+            hidden_driver_files(&[igpu.clone(), intel.clone()], None),
+            ["nvapi64.dll", "nvapi.dll", "nvofapi64.dll", "_nvngx.dll", "nvngx.dll"]
+        );
         let nouveau = gpu(0, 0x10DE, 0x2704, true, "nouveau");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nouveau), Some("565.77")),
-            ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll", "nvapi.dll"]
+            [
+                "atiadlxx.dll",
+                "amdxc64.dll",
+                "amdxcffx64.dll",
+                "nvapi64.dll",
+                "nvapi.dll",
+                "nvofapi64.dll",
+                "_nvngx.dll",
+                "nvngx.dll"
+            ]
         );
         let nvidia = gpu(0, 0x10DE, 0x2704, true, "nvidia");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")),
             ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll"]
         );
+        assert!(ngx_keys(std::slice::from_ref(&nouveau), Some("565.77")).is_empty());
+        assert!(ngx_keys(&[igpu, intel], None).is_empty());
+        let ngx = ngx_keys(std::slice::from_ref(&nvidia), Some("565.77"));
+        assert_eq!(ngx.len(), 1);
+        assert_eq!(ngx[0].path, gpu_driver::NVIDIA_NGX_KEY);
+        assert_eq!(value(&ngx[0], "FullPath").unwrap().2, sz(r"C:\Windows\System32"));
+        assert_eq!(value(&ngx[0], "NGXPath").unwrap().2, sz(r"C:\Windows\System32"));
         assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
         let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
         assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));
         // The NT layer computes the keys only for names it takes for one
         // (D1062): each key's own must be.
-        for key in keys.iter().chain(&k) {
+        for key in keys.iter().chain(&k).chain(&ngx) {
             assert!(nt_layer::registry::DeviceKey::may_name(&key.path), "{}", key.path);
         }
     }

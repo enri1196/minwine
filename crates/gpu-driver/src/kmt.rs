@@ -51,6 +51,16 @@ pub mod qai {
     pub const GETSEGMENTGROUPSIZE: u32 = 42;
     /// `D3DKMT_KMD_DRIVER_VERSION`.
     pub const KMD_DRIVER_VERSION: u32 = 49;
+    /// `D3DKMT_WDDM_2_7_CAPS`: hardware-accelerated GPU scheduling caps
+    /// (Streamline checks `HwSchEnabled` for DLSS Frame Generation).
+    pub const WDDM_2_7_CAPS: u32 = 70;
+}
+
+/// `D3DKMT_WDDM_2_7_CAPS` bitfields (`d3dkmthk.h`).
+pub mod wddm_2_7_caps {
+    pub const HW_SCH_SUPPORTED: u32 = 1 << 0;
+    pub const HW_SCH_ENABLED: u32 = 1 << 1;
+    pub const HW_SCH_ENABLED_BY_DEFAULT: u32 = 1 << 2;
 }
 
 /// `KMT_DRIVERVERSION_WDDM_3_2`: the newest model Windows 11 24H2
@@ -119,7 +129,7 @@ pub fn size_of(ty: u32) -> Option<usize> {
         qai::GETSEGMENTSIZE => D3dkmtSegmentSizeInfo::SIZE,
         qai::ADAPTERADDRESS => D3dkmtAdapterAddress::SIZE,
         qai::ADAPTERREGISTRYINFO => D3dkmtAdapterRegistryInfo::SIZE,
-        qai::DRIVERVERSION | qai::ADAPTERTYPE | qai::PHYSICALADAPTERCOUNT => u32::SIZE,
+        qai::DRIVERVERSION | qai::ADAPTERTYPE | qai::PHYSICALADAPTERCOUNT | qai::WDDM_2_7_CAPS => u32::SIZE,
         qai::UMD_DRIVER_VERSION | qai::KMD_DRIVER_VERSION => u64::SIZE,
         qai::PHYSICALADAPTERDEVICEIDS => D3dkmtQueryDeviceIds::SIZE,
         qai::GETSEGMENTGROUPSIZE => D3dkmtSegmentGroupSizeInfo::SIZE,
@@ -213,6 +223,12 @@ pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
             v.write_to(data);
         }
         qai::PHYSICALADAPTERCOUNT => 1u32.write_to(data),
+        qai::WDDM_2_7_CAPS => {
+            (wddm_2_7_caps::HW_SCH_SUPPORTED
+                | wddm_2_7_caps::HW_SCH_ENABLED
+                | wddm_2_7_caps::HW_SCH_ENABLED_BY_DEFAULT)
+                .write_to(data);
+        }
         qai::PHYSICALADAPTERDEVICEIDS => {
             let Some(q) = D3dkmtQueryDeviceIds::read_from(data) else { return INVALID_PARAMETER };
             if q.physical_adapter_index != 0 {
@@ -372,6 +388,7 @@ mod tests {
         assert_eq!(answer::<u64>(&a, qai::UMD_DRIVER_VERSION), 0x0020_0000_7D1D_07DA);
         assert_eq!(answer::<u64>(&a, qai::KMD_DRIVER_VERSION), 0x0020_0000_7D1D_07DA);
         assert_eq!(answer::<u32>(&a, qai::PHYSICALADAPTERCOUNT), 1);
+        assert_eq!(answer::<u32>(&a, qai::WDDM_2_7_CAPS), 0b111, "WDDM 2.7 HAGS supported and enabled");
         let (st, ids) = answer_to(&a, qai::PHYSICALADAPTERDEVICEIDS, D3dkmtQueryDeviceIds::default());
         let want = D3dkmtQueryDeviceIds {
             physical_adapter_index: 0,
