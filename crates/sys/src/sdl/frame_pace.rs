@@ -349,6 +349,13 @@ pub(super) fn close_all() {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::os::fd::AsFd;
+    use std::os::unix::net::UnixStream;
+
+    use wayland_client::protocol::{wl_compositor, wl_registry};
+    use wayland_client::{Connection, Proxy};
+
     use super::*;
 
     #[test]
@@ -369,5 +376,94 @@ mod tests {
         visibility(ID, true);
         close(ID);
         cancel(ID);
+    }
+
+    /// The test's own objects, which get no events.
+    struct Objects;
+    wayland_client::delegate_noop!(Objects: ignore wl_registry::WlRegistry);
+    wayland_client::delegate_noop!(Objects: ignore wl_compositor::WlCompositor);
+    wayland_client::delegate_noop!(Objects: ignore wl_surface::WlSurface);
+
+    /// A compositor that draws at once: each `wl_surface.frame` of object
+    /// `surface` is answered with its callback's `done` and the `delete_id`
+    /// that follows it. Ends when the client disconnects.
+    fn draw_at_once(mut socket: UnixStream, surface: u32) {
+        const FRAME: u32 = 3;
+        const HEAD: usize = 8;
+        let word = |b: &[u8], at: usize| u32::from_ne_bytes(b[at..at + 4].try_into().unwrap());
+        let (mut got, mut buffer) = (Vec::new(), [0u8; 4096]);
+        while let Ok(n @ 1..) = socket.read(&mut buffer) {
+            got.extend_from_slice(&buffer[..n]);
+            let mut at = 0;
+            while got.len() >= at + HEAD {
+                let (object, size_opcode) = (word(&got, at), word(&got, at + 4));
+                let size = (size_opcode >> 16) as usize;
+                if got.len() < at + size {
+                    break;
+                }
+                if (object, size_opcode & 0xffff) == (surface, FRAME) {
+                    let callback = word(&got, at + HEAD);
+                    // wl_callback.done(0), wl_display.delete_id(callback).
+                    let events = [callback, 12 << 16, 0, 1, 12 << 16 | 1, callback];
+                    let events: Vec<u8> = events.iter().flat_map(|w| w.to_ne_bytes()).collect();
+                    if socket.write_all(&events).is_err() {
+                        return;
+                    }
+                }
+                at += size;
+            }
+            got.drain(..at);
+        }
+    }
+
+    /// The owner drops a pending callback (a resize) while the program's
+    /// thread reads that callback's `done` off the socket: wayland-backend
+    /// panics when an event it is delivering loses its object to another
+    /// thread, so the two may not overlap.
+    #[test]
+    fn a_callback_dropped_while_its_event_is_read() {
+        const ID: u64 = u64::MAX - 1;
+        if !wayland_sys::client::is_lib_available() {
+            return;
+        }
+        let (client, server) = UnixStream::pair().unwrap();
+        let conn = Connection::from_socket(client).unwrap();
+        let queue = conn.new_event_queue::<Objects>();
+        let registry = conn.display().get_registry(&queue.handle(), ());
+        let compositor: wl_compositor::WlCompositor = registry.bind(1, 4, &queue.handle(), ());
+        let surface = compositor.create_surface(&queue.handle(), ());
+        let id = surface.id().protocol_id();
+        std::thread::scope(|scope| {
+            scope.spawn(move || draw_at_once(server, id));
+            let display = conn.backend().display_ptr() as u64;
+            // SAFETY: both live until `close` below.
+            unsafe { open(ID, display, surface.id().as_ptr() as u64, false, 1_000_000_000) };
+            let frames = scope.spawn(|| {
+                let mut frames = 0;
+                let end = Instant::now() + Duration::from_millis(500);
+                while Instant::now() < end {
+                    assert_eq!(next_frame(ID), Ok(true));
+                    // The driver's commit sends the request; a full socket
+                    // sends it later.
+                    let _ = conn.flush();
+                    frames += 1;
+                }
+                frames
+            });
+            // At every moment of a frame, which takes some tens of
+            // microseconds here.
+            for i in (0..100).cycle().take_while(|_| !frames.is_finished()) {
+                let at = Instant::now() + Duration::from_micros(i);
+                while Instant::now() < at {
+                    std::hint::spin_loop();
+                }
+                cancel(ID);
+            }
+            let frames: Result<u32, _> = frames.join();
+            close(ID);
+            // The compositor's thread sees the end of the connection.
+            rustix::net::shutdown(conn.as_fd(), rustix::net::Shutdown::Both).unwrap();
+            assert!(frames.unwrap() > 100);
+        });
     }
 }

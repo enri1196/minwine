@@ -2071,8 +2071,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the swapchain is made and is out of date at its first acquire, where the creation
   failed before. OpenGL programs could crash in Mesa on that: 7 of 359 runs of
   `m10_gl_contexts` before, 0 of 358 after.
-- Open (M10): one run in 717 of `m10_gl_contexts` ended with a panic of minwine's own
-  (exit 229, "host panic"), whose place the log does not name. Not explained.
+- A program that swaps on one thread while its window changes size on another no
+  longer ends, rarely, with a panic of minwine's own (exit 229, "host panic"; M10, D1099):
+  the frame callback's event was read while the window's thread dropped the callback.
+  A host panic's place and message now follow that line on stderr.
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation

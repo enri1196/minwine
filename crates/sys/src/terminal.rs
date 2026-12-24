@@ -8,6 +8,7 @@
 //! Descriptor calls go through `rustix`; ignoring `SIGPIPE` and `_exit` are
 //! glibc's, through `libc` (D724).
 
+use std::fmt::{self, Write as _};
 use std::io;
 use std::os::fd::{BorrowedFd, IntoRawFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
@@ -161,16 +162,60 @@ pub fn initialize(fd: Option<i32>) -> io::Result<()> {
         TERMINAL.fd.store(pipe.into_raw_fd(), Ordering::Relaxed);
     }
     TERMINAL.active.store(true, Ordering::Release);
-    std::panic::set_hook(Box::new(|_| {
+    std::panic::set_hook(Box::new(|info| {
         // A console's terminal state goes back first (D652 item 1).
         crate::tty::restore_armed();
         let code = select(Kind::Panic, nt_types::NtStatus::INTERNAL_ERROR.to_raw());
         diagnostic(b"minwine: internal error: host panic; terminating with STATUS_INTERNAL_ERROR\n");
+        // Where and why, in a second write: the line above still arrives
+        // when a nearly full pipe has no room for this one.
+        diagnostic(PanicLine::new(info.location(), info.payload_as_str()).bytes());
         // SAFETY: a host panic is fatal in this one-run CLI. _exit ends
         // every host thread without unwinding across guest frames/locks.
         unsafe { libc::_exit(code as i32) }
     }));
     Ok(())
+}
+
+/// The host panic's place and message as one line, for a single write (a pipe
+/// takes at most `PIPE_BUF`, 4096 bytes, in one piece). It lives on the
+/// stack: no allocation, no lock, and a long message is cut, so formatting it
+/// cannot panic again.
+struct PanicLine {
+    /// The text, always ending with a newline at `len - 1` once made.
+    bytes: [u8; 1024],
+    len: usize,
+}
+
+impl PanicLine {
+    fn new(location: Option<&std::panic::Location<'_>>, message: Option<&str>) -> PanicLine {
+        let mut line = PanicLine { bytes: [0; 1024], len: 0 };
+        let message = message.unwrap_or("(a payload that is not text)");
+        // An error means the line is full; what fits is what is shown.
+        let _ = match location {
+            Some(at) => write!(line, "minwine: panicked at {at}: {message}"),
+            None => write!(line, "minwine: panicked at an unknown place: {message}"),
+        };
+        line.bytes[line.len] = b'\n';
+        line.len += 1;
+        line
+    }
+
+    fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+impl fmt::Write for PanicLine {
+    /// Takes what fits, cut between characters, and leaves room for the
+    /// newline.
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let room = self.bytes.len() - 1 - self.len;
+        let taken = &s.as_bytes()[..s.floor_char_boundary(room)];
+        self.bytes[self.len..][..taken.len()].copy_from_slice(taken);
+        self.len += taken.len();
+        if taken.len() == s.len() { Ok(()) } else { Err(fmt::Error) }
+    }
 }
 
 /// Select and publish without locks, allocation or NT-layer access. Returns
@@ -333,6 +378,57 @@ mod tests {
         let (socket, _) = std::os::unix::net::UnixStream::pair().unwrap();
         socket.set_nonblocking(true).unwrap();
         assert!(duplicate_pipe(socket.as_raw_fd()).is_err());
+    }
+
+    /// A host panic's place and message, cut to one line's room.
+    #[test]
+    fn a_panic_line_names_the_place_and_is_bounded() {
+        let here = std::panic::Location::caller();
+        let line = PanicLine::new(Some(here), Some("index 3"));
+        assert_eq!(
+            line.bytes(),
+            format!("minwine: panicked at {}:{}:{}: index 3\n", here.file(), here.line(), here.column()).as_bytes()
+        );
+        assert_eq!(
+            PanicLine::new(None, None).bytes(),
+            b"minwine: panicked at an unknown place: (a payload that is not text)\n"
+        );
+        // Every length around the limit, with a two-byte character that the
+        // cut may fall into.
+        for n in 480..520 {
+            let line = PanicLine::new(None, Some(&"\u{e9}".repeat(n)));
+            assert!(line.bytes().len() <= 1024, "{n}");
+            assert!(std::str::from_utf8(line.bytes()).unwrap().ends_with("\u{e9}\n"), "{n}");
+        }
+    }
+
+    /// The CLI's hook prints the known line first, then the place and message
+    /// (`fatal_faults_and_host_panics_use_the_same_terminal_winner` covers
+    /// the full stderr and the status).
+    #[test]
+    fn a_host_panic_prints_its_place_and_message() {
+        use std::process::{Command, Stdio};
+        let (_reader, writer) = pipe();
+        let forks = crate::test_forks::spawning();
+        let child = Command::new("/bin/sh")
+            .args(["-c", "exec 3>&1; exec 1>/dev/null; exec \"$@\"", "terminal-test"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "terminal::tests::terminal_child", "--nocapture"])
+            .env("MINWINE_TERMINAL_TEST", "panic")
+            .stdout(Stdio::from(writer))
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(forks);
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0xE5));
+        let text = String::from_utf8(out.stderr).unwrap();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("minwine: internal error: host panic; terminating with STATUS_INTERNAL_ERROR"));
+        let place = lines.next().unwrap();
+        assert!(place.starts_with(concat!("minwine: panicked at ", file!(), ":")), "{place}");
+        assert!(place.ends_with(": host panic while holding a lock"), "{place}");
+        assert_eq!(lines.next(), None);
     }
 
     /// Executed only in isolated subprocesses by the test below: initialize

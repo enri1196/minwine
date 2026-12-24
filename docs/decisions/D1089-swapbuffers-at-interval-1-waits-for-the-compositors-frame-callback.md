@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** D1090, D1091
+- **Amended by:** D1090, D1091, D1099
 - **Superseded by:** —
 
 **Decision.** gdi32's `SwapBuffers` reads the program's swap interval. At 1, on

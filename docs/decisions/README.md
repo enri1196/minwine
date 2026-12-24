@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1080 entries: 1067 active, 13 superseded.
+1081 entries: 1068 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1095,8 +1095,8 @@ is in `claude.md`, section "Decisions".
 | D1086 | vulkan-1.dll always offers debug_utils and IMMEDIATE, and lists the display card first (amends D754, D830) | active | M10 | D1089, D1090 | — | [D1086-vulkan-1-dll-always-offers-debug-utils-and-immediate-and-lists-the-display-card-first.md](D1086-vulkan-1-dll-always-offers-debug-utils-and-immediate-and-lists-the-display-card-first.md) |
 | D1087 | Mesa 26.3.2 is minwine's OpenGL, with Zink by default and llvmpipe without hardware Vulkan | active | M10 | D1092 | — | [D1087-mesa-26-3-2-is-minwines-opengl-with-zink-by-default-and-llvmpipe-without-hardware-vulkan.md](D1087-mesa-26-3-2-is-minwines-opengl-with-zink-by-default-and-llvmpipe-without-hardware-vulkan.md) |
 | D1088 | Mesa is in the package, and package-check runs a Vulkan and an OpenGL program (amends D812, D823) | active | M10 | — | — | [D1088-mesa-is-in-the-package-and-package-check-runs-vulkan-and-opengl.md](D1088-mesa-is-in-the-package-and-package-check-runs-vulkan-and-opengl.md) |
-| D1089 | SwapBuffers at a swap interval of 1 waits for the compositor's frame callback (amends D754, D1086) | active | M10 | D1090, D1091 | — | [D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md](D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md) |
-| D1090 | A FIFO present to a window that is not drawn does not reach the driver (amends D754, D1086, D1089) | active | M10 | D1091 | — | [D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md](D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md) |
+| D1089 | SwapBuffers at a swap interval of 1 waits for the compositor's frame callback (amends D754, D1086) | active | M10 | D1090, D1091, D1099 | — | [D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md](D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md) |
+| D1090 | A FIFO present to a window that is not drawn does not reach the driver (amends D754, D1086, D1089) | active | M10 | D1091, D1099 | — | [D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md](D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md) |
 | D1091 | A window that is not drawn goes at the pace of its display (amends D1089, D1090) | active | M10 | — | — | [D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md](D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md) |
 | D1092 | gdi32 answers for bad DCs and a second pixel format as Windows' opengl32 does (amends D905, D1087) | active | M10 | D1095, D1097 | — | [D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md](D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md) |
 | D1093 | What hooks and HeapWalk show, after a native run (amends D442, D1085) | active | M10 | D1094, D1097, D1098 | — | [D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md](D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md) |
@@ -1105,5 +1105,6 @@ is in `claude.md`, section "Decisions".
 | D1096 | A swapchain of another size than the window is made, and is out of date at its first acquire (amends D754) | active | M10 | — | — | [D1096-a-swapchain-of-another-size-than-the-window-is-made-and-is-out-of-date-at-its-first-acquire.md](D1096-a-swapchain-of-another-size-than-the-window-is-made-and-is-out-of-date-at-its-first-acquire.md) |
 | D1097 | A global hook's module must be loaded, and what the third native run showed (amends D1092, D1093, D1094) | active | M10 | — | — | [D1097-a-global-hook-s-module-must-be-loaded-and-what-the-third-native-run-showed.md](D1097-a-global-hook-s-module-must-be-loaded-and-what-the-third-native-run-showed.md) |
 | D1098 | List box and combo box strings are converted by message number and window style (amends D332, D1093) | active | M10 | — | — | [D1098-list-box-and-combo-box-strings-are-converted-by-message-and-style.md](D1098-list-box-and-combo-box-strings-are-converted-by-message-and-style.md) |
+| D1099 | A Wayland queue with objects is dispatched only under its owner's lock (amends D1089, D1090) | active | M10 | — | — | [D1099-a-wayland-queue-with-objects-is-dispatched-only-under-its-owners-lock.md](D1099-a-wayland-queue-with-objects-is-dispatched-only-under-its-owners-lock.md) |
 
 <!-- index:end -->

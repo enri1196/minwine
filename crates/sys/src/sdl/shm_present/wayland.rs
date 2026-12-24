@@ -17,6 +17,12 @@
 //! - A request that makes an object (`wl_surface.frame`) is sent through a
 //!   proxy wrapper set on its queue (`send_request`), so the frame
 //!   callbacks are the presenter's, never SDL's (D1034).
+//! - `ReadEventsGuard::read` also dispatches the queue it was made on. An
+//!   event that destroys its object (`wl_callback.done`) panics there when
+//!   another thread's `destroy_object` came between the event's delivery and
+//!   that destruction (`destroy_object_inner`, "NULL user data on object").
+//!   So a link's own queue is dispatched under its owner's lock only, and
+//!   the reads outside it are made on a second queue ([`Link::prepare_read`]).
 
 use std::ffi::c_void;
 use std::os::fd::BorrowedFd;
@@ -51,6 +57,9 @@ pub(crate) struct Link {
     queue: EventQueue<Events>,
     qh: QueueHandle<Events>,
     events: Events,
+    /// The same display with a queue that has no objects, for the reads made
+    /// outside the lock that guards the link.
+    reads: Connection,
 }
 
 /// The link and `wl_shm`, for the process (D1031).
@@ -79,10 +88,12 @@ impl Link {
         // the backend. A foreign display's backend never disconnects it
         // (module documentation).
         let backend = unsafe { Backend::from_foreign_display(display.as_ptr().cast()) };
+        // SAFETY: as above.
+        let reads = unsafe { Backend::from_foreign_display(display.as_ptr().cast()) };
         let conn = Connection::from_backend(backend);
         let queue = conn.new_event_queue::<Events>();
         let qh = queue.handle();
-        Ok(Link { conn, queue, qh, events: Events::default() })
+        Ok(Link { conn, queue, qh, events: Events::default(), reads: Connection::from_backend(reads) })
     }
 
     /// [`Wire::surface`].
@@ -138,9 +149,13 @@ impl Link {
     }
 
     /// Announce a read of the socket, to wait for it and read without the
-    /// link; `None` when there are events to run first.
+    /// link; `None` when there are events to run first. The read queues the
+    /// link's events and runs none of them: [`Link::done`] does.
     pub(crate) fn prepare_read(&self) -> Option<ReadEventsGuard> {
-        self.queue.prepare_read()
+        // Held until the other is made: nobody can read in between, so no
+        // event comes that this look at the queue misses.
+        let _none_queued = self.queue.prepare_read()?;
+        self.reads.prepare_read()
     }
 }
 
@@ -154,7 +169,7 @@ impl Wayland {
     pub(crate) unsafe fn open(display: NonNull<c_void>) -> Result<Wayland, String> {
         // SAFETY: the caller's contract, passed on.
         let mut link = unsafe { Link::open(display) }?;
-        let Link { conn, queue, qh, events } = &mut link;
+        let Link { conn, queue, qh, events, .. } = &mut link;
         let registry = conn.display().get_registry(qh, ());
         queue.roundtrip(events).map_err(|e| failed("the registry's roundtrip", e))?;
         let Some((name, version)) = events.shm else {
