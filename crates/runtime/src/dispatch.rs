@@ -283,6 +283,23 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The threads' TLS cells for the NT layer (D1216): the runtime's thread
+/// table and its guest memory.
+struct TlsCells<H: Host>(Weak<Runtime<H>>);
+
+impl<H: Host> std::fmt::Debug for TlsCells<H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TlsCells")
+    }
+}
+
+impl<H: Host> nt_layer::threads::TlsCells for TlsCells<H> {
+    fn zero(&self, cell: u32) -> Result<(), NtStatus> {
+        let rt = self.0.upgrade().ok_or(NtStatus::PROCESS_IS_TERMINATING)?;
+        rt.threads.zero_tls_cell(&*rt.mem, rt.is_wow64(), cell).map_err(|_| NtStatus::ACCESS_VIOLATION)
+    }
+}
+
 /// Copy a reply out and return its status to the guest.
 pub(crate) fn reply(r: NtReply, mem: &dyn GuestMemory) -> GateResult {
     GateResult::Return(nt_abi::complete(&r, mem).status.to_raw())
@@ -443,6 +460,10 @@ impl<H: Host> Runtime<H> {
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
+        // What `ThreadZeroTlsCell` writes through (D1216).
+        if let Some(g) = &rt.in_process {
+            g.with_nt_layer(|nt| nt.set_tls_cells(Arc::new(TlsCells(Arc::downgrade(&rt)))));
+        }
         // Its control events' watcher (D654 item 4).
         rt.start_ctrl_watcher();
         rt

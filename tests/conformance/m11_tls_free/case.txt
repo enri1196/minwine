@@ -1,0 +1,8 @@
+# M11, D1216, self-checking (tests/guest-progs/m11_tls_free.c): TlsFree clears
+# the slot in every thread, after threads were ended with TerminateThread,
+# while others start and end, in the TEB and behind TlsExpansionSlots. No
+# golden: lines marked "(rule)" are inferred, not Windows' observed answers.
+exe = m11_tls_free.exe
+since = M11
+oracle = no
+timeout-seconds = 120

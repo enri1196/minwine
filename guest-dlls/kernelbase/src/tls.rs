@@ -1,12 +1,18 @@
 //! Thread-local storage: TLS slots over the PEB's bitmaps and the TEB's
 //! slots (`TlsSlots`, then `TlsExpansionSlots`), and fiber-local storage
 //! over ntdll's `RtlFls*` (M6).
+//!
+//! The PEB lock guards the bitmaps, and each thread's `TlsExpansionSlots`
+//! pointer against the zeroing of a cell in every thread (D1216): only its
+//! own thread changes the pointer, and only with the lock.
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{Peb, Teb};
+use nt_types::sync::thread as th;
+use nt_types::{Handle, NtStatus};
 
-use crate::base::{self, TRUE, err, fail};
+use crate::base::{self, FALSE, TRUE, err, fail};
 use crate::imports::{self, HeapBlock};
 use nt_types::Ptr;
 
@@ -49,11 +55,27 @@ fn slot(i: u32, create: bool) -> Option<GuestPtr<Ptr>> {
     if i >= SLOTS && create {
         let x = field!(t, Teb.tls_expansion_slots);
         if x.read() == 0 {
-            // The TEB's until the thread ends (`thread::remove_teb`).
-            x.write(nt_types::narrow(HeapBlock::new_zeroed(ptr::PTR_BYTES * EXPANSION as u64)?.into_raw()));
+            // The TEB's until the thread ends (`free_expansion_slots`).
+            let slots = HeapBlock::new_zeroed(ptr::PTR_BYTES * EXPANSION as u64)?.into_raw();
+            imports::RtlAcquirePebLock();
+            x.write(nt_types::narrow(slots));
+            imports::RtlReleasePebLock();
         }
     }
     slot_of(t, i)
+}
+
+/// The calling thread ends (kernelbase's detach): its expansion slots go. A
+/// thread that another one ends keeps them, as it runs no detach.
+pub(crate) fn free_expansion_slots() {
+    let x = field!(ptr::this_teb(), Teb.tls_expansion_slots);
+    if let Some(slots) = HeapBlock::from_raw(nt_types::wide(x.read())) {
+        // With the lock, so that no `TlsFree` still writes to the block.
+        imports::RtlAcquirePebLock();
+        x.write(0);
+        imports::RtlReleasePebLock();
+        drop(slots);
+    }
 }
 
 /// `DWORD TlsAlloc(void)`
@@ -85,30 +107,29 @@ pub extern "system" fn TlsAlloc() -> u32 {
     }
 }
 
-/// `BOOL TlsFree(DWORD dwTlsIndex)`: the slot is cleared in every thread
-/// (D75: kernelbase keeps the list of TEBs, [`crate::thread::for_each_teb`]).
+/// `BOOL TlsFree(DWORD dwTlsIndex)`: the NT layer clears the cell in every
+/// thread (`ThreadZeroTlsCell`, D1216), and only then is the index free: a
+/// thread that gets it next finds 0, and no value it sets is cleared.
 #[unsafe(no_mangle)]
 pub extern "system" fn TlsFree(i: u32) -> u32 {
     if i >= SLOTS + EXPANSION {
         return fail(err::INVALID_PARAMETER);
     }
+    let mut cell = i;
     imports::RtlAcquirePebLock();
-    let was = allocated(i);
-    if was {
+    let status = if allocated(i) {
+        imports::NtSetInformationThread(Handle::CURRENT_THREAD.0, th::ZERO_TLS_CELL, ptr::addr_of(&mut cell), 4)
+    } else {
+        NtStatus::INVALID_PARAMETER.to_raw()
+    };
+    if status == 0 {
         let (w, b) = bit(i);
         w.write(w.read() & !(1 << b));
     }
     imports::RtlReleasePebLock();
-    if !was {
-        return fail(err::INVALID_PARAMETER);
-    }
-    crate::thread::for_each_teb(|t| {
-        if let Some(s) = slot_of(GuestPtr::new(t), i) {
-            s.write(0);
-        }
-    });
-    if let Some(s) = slot(i, false) {
-        s.write(0);
+    if status != 0 {
+        base::nt_error(status);
+        return FALSE;
     }
     TRUE
 }

@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::{ClientId, KernelUserTimes, Plain, ThreadBasicInformation, UnicodeString};
+use nt_types::abi::{ClientId, KernelUserTimes, Plain, Teb, ThreadBasicInformation, UnicodeString};
 use nt_types::file::{OBJ_INHERIT, OBJ_VALID_ATTRIBUTES};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
@@ -61,6 +61,19 @@ pub struct UserApc {
     pub argument1: u64,
     pub argument2: u64,
 }
+
+/// How `ThreadZeroTlsCell` reaches the threads' TLS cells (D1216): the
+/// runtime's, which knows every live TEB and may write to guest memory.
+pub trait TlsCells: Send + Sync + std::fmt::Debug {
+    /// Write 0 to TLS cell `cell` (below [`TLS_CELLS`]) of every live
+    /// thread: one of `TlsSlots`, or of its `TlsExpansionSlots` if it has
+    /// them. Called with the NT layer's lock held.
+    fn zero(&self, cell: u32) -> Result<(), NtStatus>;
+}
+
+/// The TLS cells of a thread: `TLS_MINIMUM_AVAILABLE` in its TEB, then
+/// `TLS_EXPANSION_SLOTS`.
+pub const TLS_CELLS: u32 = (Teb::TLS_SLOT_COUNT + Teb::TLS_EXPANSION_SLOT_COUNT) as u32;
 
 /// What the broker knows about a thread.
 #[derive(Debug)]
@@ -1044,6 +1057,22 @@ fn cpu_ns(ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> u64 {
     }
 }
 
+/// `NtSetInformationThread(ThreadZeroTlsCell)`, which `TlsFree` calls: a
+/// `ULONG` cell becomes 0 in every thread of the process. Microsoft documents
+/// only the class's name; the calling thread as the one valid target and the
+/// statuses are inferred (D1216).
+fn zero_tls_cell(b: &NtLayer, ctx: &CallCtx, h: Handle, data: &[u8]) -> Result<NtStatus, NtStatus> {
+    if data.len() != 4 {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let cell = u32::read_from(data).unwrap_or(u32::MAX);
+    if thread_of(b, ctx, h, th::SET_INFORMATION)?.tid != ctx.tid || cell >= TLS_CELLS {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    b.tls_cells.as_ref().ok_or(NtStatus::NOT_IMPLEMENTED)?.zero(cell)?;
+    Ok(NtStatus::SUCCESS)
+}
+
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
@@ -1066,6 +1095,9 @@ pub(crate) fn set(
         t.state().impersonation = level;
         return Ok(NtStatus::SUCCESS);
     }
+    if class == th::ZERO_TLS_CELL {
+        return zero_tls_cell(b, ctx, h, data);
+    }
     let (size, needed) = match class {
         th::PRIORITY | th::BASE_PRIORITY | th::IDEAL_PROCESSOR | th::PRIORITY_BOOST => (4, th::SET_INFORMATION),
         th::AFFINITY_MASK | th::QUERY_SET_WIN32_START_ADDRESS => (8, th::SET_INFORMATION),
@@ -1073,7 +1105,6 @@ pub(crate) fn set(
         th::NAME_INFORMATION => (16, th::SET_LIMITED_INFORMATION),
         th::SELECTED_CPU_SETS => (8, th::SET_LIMITED_INFORMATION),
         th::PAGE_PRIORITY => (4, th::SET_INFORMATION),
-        // Zeroing a TLS cell in every thread is done in the guest (D75).
         c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };

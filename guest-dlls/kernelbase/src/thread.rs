@@ -1,16 +1,11 @@
 //! Threads (M6): creation over `NtCreateThreadEx`, exit, the thread
 //! queries and the scheduling hints, which the broker records and reports
 //! back without applying them (D75).
-//!
-//! The list of live TEBs is kept here too: each thread adds itself in
-//! kernelbase's `DLL_THREAD_ATTACH` and leaves in `DLL_THREAD_DETACH`, so
-//! `TlsFree` can clear the freed slot in every thread ([`for_each_teb`]).
 
 use core::mem::size_of;
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32, write_u64};
-use guest_common::sync::SpinLock;
 use nt_types::abi::{
     ClientId, GroupAffinity, KernelUserTimes, ProcessorNumber, PsAttribute, PsAttributeList, Teb,
     ThreadBasicInformation,
@@ -33,49 +28,6 @@ const PRIORITY_TIME_CRITICAL: i32 = 15;
 const PRIORITY_IDLE: i32 = -15;
 const MODE_BACKGROUND_BEGIN: i32 = 0x1_0000;
 const MODE_BACKGROUND_END: i32 = 0x2_0000;
-
-// ------------------------------------------------------------ the TEB list
-
-const MAX_TEBS: usize = 1024;
-/// The live TEBs, 0 in a free slot. Windows has no such list, so no program
-/// expects a lock here: a thread that is stopped, ended or sent elsewhere
-/// while it starts must not keep it, which a spin lock sees to (D1106).
-static TEBS: SpinLock<[u64; MAX_TEBS]> = SpinLock::new([0; MAX_TEBS]);
-
-/// The calling thread starts (kernelbase's attach): list its TEB.
-pub(crate) fn add_teb() {
-    let t = ptr::teb();
-    TEBS.with(|tebs| {
-        if !tebs.contains(&t)
-            && let Some(free) = tebs.iter_mut().find(|s| **s == 0)
-        {
-            *free = t;
-        }
-    });
-}
-
-/// The calling thread ends: unlist its TEB and free its TLS expansion
-/// slots.
-pub(crate) fn remove_teb() {
-    let t = ptr::teb();
-    TEBS.with(|tebs| {
-        if let Some(s) = tebs.iter_mut().find(|s| **s == t) {
-            *s = 0;
-        }
-    });
-    let x = field!(GuestPtr::<Teb>::new(t), Teb.tls_expansion_slots);
-    // The TEB's expansion slots (`tls::slot`).
-    if let Some(slots) = HeapBlock::from_raw(nt_types::wide(x.read())) {
-        x.write(0);
-        drop(slots);
-    }
-}
-
-/// Run `f` on every listed TEB, under the list's lock: it must be brief and
-/// take no lock.
-pub(crate) fn for_each_teb(f: impl FnMut(u64)) {
-    TEBS.with(|tebs| tebs.iter().copied().filter(|&t| t != 0).for_each(f));
-}
 
 // ------------------------------------------------------------ creation and exit
 
