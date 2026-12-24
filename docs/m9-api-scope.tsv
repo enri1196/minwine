@@ -20602,8 +20602,8 @@ shell32.dll	ILClone	later	M9	tested	T22	M9	known-folders-path-helpers	known-fold
 shell32.dll	ILCloneFirst	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILCombine	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILCreateFromPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	ILCreateFromPathA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	ILCreateFromPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	ILCreateFromPathA	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	ILCreateFromPathW	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILFindChild	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILFindLastID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILFree	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-idlist
@@ -20675,8 +20675,8 @@ shell32.dll	SHBindToFolderIDListParentEx	later	later	missing	POST	post-M9	tier-d
 shell32.dll	SHBindToObject	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHBindToParent	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHBrowseForFolder	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHBrowseForFolderA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHBrowseForFolderW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	SHBrowseForFolderA	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	SHBrowseForFolderW	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHCLSIDFromString	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHChangeNotification_Lock	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHChangeNotification_Unlock	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -20817,7 +20817,7 @@ shell32.dll	SHObjectProperties	later	later	missing	POST	post-M9	tier-default-pos
 shell32.dll	SHOpenFolderAndSelectItems	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHOpenPropSheetW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHOpenWithDialog	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHParseDisplayName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	SHParseDisplayName	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHPathPrepareForWriteA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHPathPrepareForWriteW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHPropStgCreate	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

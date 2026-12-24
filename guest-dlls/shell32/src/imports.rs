@@ -48,6 +48,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn UpdateProcThreadAttribute(list: Ptr, flags: u32, attribute: Ptr, value: Ptr, size: Ptr, previous: Ptr, ret: Ptr) -> u32;
     fn GetVolumeInformationW(root: Ptr, name: Ptr, name_size: u32, serial: Ptr, max_comp: Ptr, flags: Ptr, fs: Ptr, fs_size: u32) -> u32;
     fn GetACP() -> u32;
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, cap: i32, default: Ptr, used: Ptr) -> i32;

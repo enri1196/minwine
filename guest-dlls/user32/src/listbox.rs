@@ -709,7 +709,7 @@ fn changed_list(h: u64) {
 
 /// The vertical bar over the items, a page of those in view (hidden when
 /// all show, unless LBS_DISABLENOSCROLL); the horizontal bar over
-/// LB_SETHORIZONTALEXTENT.
+/// LB_SETHORIZONTALEXTENT, hidden the same way (0, no extent, at first).
 fn sync_bars(h: u64) {
     let Some(st) = load(h) else { return };
     let style = style_of(h);
@@ -718,7 +718,7 @@ fn sync_bars(h: u64) {
         let v = visible(h, &st);
         crate::scroll::set_bar(h, crate::scroll::VERT, st.sel.count as i32 - 1, v, st.sel.top as i32, keep);
     }
-    if st.flags & HAS_H != 0 && st.extent > 0 {
+    if st.flags & HAS_H != 0 && style & LBS_MULTICOLUMN == 0 {
         let w = rect_of(h).r;
         crate::scroll::set_bar(h, crate::scroll::HORZ, st.extent - 1, w.max(0) as u32, st.x_off, keep);
     }

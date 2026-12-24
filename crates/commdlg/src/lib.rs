@@ -14,11 +14,13 @@
 //!   hold for one file or several, and `FNERR_BUFFERTOOSMALL`'s size;
 //! - [`color`]: the colour dialog's basic colours and its spectrum and
 //!   luminance bar arithmetic, over `shell`'s HLS conversions (D738);
+//! - [`browse`]: the folder tree's paths and new names (D1127);
 //! - [`font`]: the font dialog's sizes and the points ↔ `lfHeight`
 //!   conversion.
 
 #![no_std]
 
+pub mod browse;
 pub mod color;
 pub mod err;
 pub mod filter;

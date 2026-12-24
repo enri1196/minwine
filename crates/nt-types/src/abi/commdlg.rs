@@ -368,3 +368,22 @@ crate::abi_struct! {
         pub clone: crate::Ptr = 48 | 0x18,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 64, x86 = 0x20, no_padding, plain)]
+    /// `BROWSEINFOW` (and `BROWSEINFOA`, `shlobj_core.h`): SHBrowseForFolder.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BrowseInfoW {
+        pub owner: crate::SPtr = 0 | 0x0,
+        pub root: crate::Ptr = 8 | 0x4,
+        pub display_name: crate::Ptr = 16 | 0x8,
+        pub title: crate::Ptr = 24 | 0xC,
+        pub flags: u32 = 32 | 0x10,
+        pub _pad0: [u8; crate::pick(4, 0)] = 36 | 0x14,
+        pub callback: crate::Ptr = 40 | 0x14,
+        pub param: crate::SPtr = 48 | 0x18,
+        pub image: i32 = 56 | 0x1C,
+        pub _pad1: [u8; crate::pick(4, 0)] = 60 | 0x20,
+    }
+}

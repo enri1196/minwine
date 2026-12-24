@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1108 entries: 1095 active, 13 superseded.
+1109 entries: 1096 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -372,7 +372,7 @@ is in `claude.md`, section "Decisions".
 | D345 | M9 Task 08 follow-up: NtQueryTimer, NtSetTimerEx, the timer2 family and the timer resolution | active | M9 | D391 | — | [D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md](D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md) |
 | D346 | M9 Task 08 follow-up: the timer queues and the ANSI waitable timers | active | M9 | — | — | [D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md](D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md) |
 | D347 | M9 Task 15 follow-up: named-pipe client and server ids | active | M9 | — | — | [D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md](D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md) |
-| D348 | M9 Task 22 follow-up: shell ID lists and a minimal IShellItem (amends D325) | active | M9 | D753 | — | [D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md](D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md) |
+| D348 | M9 Task 22 follow-up: shell ID lists and a minimal IShellItem (amends D325) | active | M9 | D753, D1127 | — | [D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md](D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md) |
 | D349 | M9 Task 07 follow-up: NtQueueApcThreadEx and NtAlertResumeThread (amends D245, D246) | active | M9 | — | — | [D349-m9-task-07-follow-up-ntqueueapcthreadex-and-ntalertresumethread.md](D349-m9-task-07-follow-up-ntqueueapcthreadex-and-ntalertresumethread.md) |
 | D360 | Synchronous regular-file I/O stays on the calling thread: the full io_uring port is rejected on measurement | active | M9 | — | — | [D360-synchronous-regular-file-io-stays-on-the-calling-thread-the-full-io-uring-port-is-rejected-on-measurement.md](D360-synchronous-regular-file-io-stays-on-the-calling-thread-the-full-io-uring-port-is-rejected-on-measurement.md) |
 | D361 | Synchronous waits without bound and flushes run on the io_uring reactor, where a cancel reaches them | active | M9 | D363 | — | [D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md](D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md) |
@@ -1127,11 +1127,12 @@ is in `claude.md`, section "Decisions".
 | D1118 | M11 WoW64: what installers call first, and crashes of 32-bit programs | active | M11 | — | — | [D1118-m11-wow64-what-installers-call-first-and-crashes-of-32-bit-programs.md](D1118-m11-wow64-what-installers-call-first-and-crashes-of-32-bit-programs.md) |
 | D1119 | M11 WoW64: the security, shell and debugging DLLs for 32-bit programs | active | M11 | — | — | [D1119-m11-wow64-the-security-shell-and-debugging-dlls-for-32-bit-programs.md](D1119-m11-wow64-the-security-shell-and-debugging-dlls-for-32-bit-programs.md) |
 | D1120 | M11: ShellExecute starts programs, and runas elevates them | active | M11 | — | — | [D1120-m11-shellexecute-starts-programs-and-runas-elevates-them.md](D1120-m11-shellexecute-starts-programs-and-runas-elevates-them.md) |
-| D1121 | M11 WoW64: what installers ask for while they set up | active | M11 | — | — | [D1121-m11-wow64-what-installers-ask-for-while-they-set-up.md](D1121-m11-wow64-what-installers-ask-for-while-they-set-up.md) |
+| D1121 | M11 WoW64: what installers ask for while they set up | active | M11 | D1127 | — | [D1121-m11-wow64-what-installers-ask-for-while-they-set-up.md](D1121-m11-wow64-what-installers-ask-for-while-they-set-up.md) |
 | D1122 | M11 WoW64: SysWOW64 is overlaid as System32 is | active | M11 | — | — | [D1122-m11-wow64-syswow64-is-overlaid-as-system32-is.md](D1122-m11-wow64-syswow64-is-overlaid-as-system32-is.md) |
 | D1123 | M11: what an installer's pages show: controls over each other, fonts and updates | active | M11 | — | — | [D1123-m11-what-an-installers-pages-show-controls-over-each-other-fonts-and-updates.md](D1123-m11-what-an-installers-pages-show-controls-over-each-other-fonts-and-updates.md) |
 | D1124 | M11: the list view, header, tree view and progress bar | active | M11 | — | — | [D1124-m11-the-list-view-header-tree-view-and-progress-bar.md](D1124-m11-the-list-view-header-tree-view-and-progress-bar.md) |
 | D1125 | M11 WoW64: user APCs, process lists and the check of what 32-bit DLLs pass each other | active | M11 | — | — | [D1125-m11-wow64-user-apcs-process-lists-and-the-check-of-what-32-bit-dlls-pass-each-other.md](D1125-m11-wow64-user-apcs-process-lists-and-the-check-of-what-32-bit-dlls-pass-each-other.md) |
 | D1126 | M11: RichEdit is the Edit control with RTF read as text | active | M11 | — | — | [D1126-m11-richedit-is-the-edit-control-with-rtf-read-as-text.md](D1126-m11-richedit-is-the-edit-control-with-rtf-read-as-text.md) |
+| D1127 | M11: SHBrowseForFolder is a folder tree in comdlg32 | active | M11 | — | — | [D1127-m11-shbrowseforfolder-is-a-folder-tree-in-comdlg32.md](D1127-m11-shbrowseforfolder-is-a-folder-tree-in-comdlg32.md) |
 
 <!-- index:end -->

@@ -706,6 +706,7 @@ pod!(
     // comdlg32's structures and the file dialog's vtables (D753).
     nt_types::abi::OpenFileNameW,
     nt_types::abi::OfNotifyW,
+    nt_types::abi::BrowseInfoW,
     nt_types::abi::ChooseColorW,
     nt_types::abi::ChooseFontW,
     nt_types::abi::PrintDlgW,
@@ -996,6 +997,7 @@ pod!(
     nt_types::abi::BitmapInfoHeader,
     nt_types::abi::BpAnimationParams,
     nt_types::abi::BpPaintParams,
+    nt_types::abi::BrowseInfoW,
     nt_types::abi::CbtActivateStruct,
     nt_types::abi::CbtCreateWnd,
     nt_types::abi::ChooseColorW,

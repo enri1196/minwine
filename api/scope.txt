@@ -858,6 +858,9 @@ plan mpr.dll WNetCloseEnum|WNetEnumResourceW|WNetGetConnectionW|WNetGetUniversal
 # D1126: RichEdit's window procedure; installers load the DLLs by name.
 plan riched20.dll RichEditANSIWndProc M11
 plan msftedit.dll RichEditANSIWndProc M11
+# D1127: the folder dialog of NSIS installers' Browse button.
+plan shell32.dll SHBrowseForFolderA|SHBrowseForFolderW|SHParseDisplayName|ILCreateFromPathA|ILCreateFromPathW M11
+plan comdlg32.dll minwine_browse_for_folder M11
 # D1121 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11

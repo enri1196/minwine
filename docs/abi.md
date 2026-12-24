@@ -2545,6 +2545,9 @@ guest memory. Guest-visible details:
   combase export of minwine's own (D320): an STA's waits call `pump` each
   time they wake and wake when the returned auto-reset event is signalled;
   NULL removes the pump. Task 23 sets it to the real message pump.
+- **The folder dialog.** `PIDLIST_ABSOLUTE minwine_browse_for_folder(BROWSEINFO
+  *info, BOOL ansi)`, a comdlg32 export of minwine's own (D1127): shell32's
+  `SHBrowseForFolderA/W`, which load comdlg32 when they are called.
 - **minwine's own worker threads** (D561). `void
   minwine_com_internal_thread(void)` and `BOOL
   minwine_com_program_mta(void)`, combase exports of minwine's own:

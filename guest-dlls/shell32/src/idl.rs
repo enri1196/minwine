@@ -734,11 +734,18 @@ fn last_kind(p: u64) -> u8 {
 extern "system" fn get_attributes(this: Ptr, mask: u32, out: Ptr) -> u32 {
     let this = nt_types::wide(this);
     let out = nt_types::wide(out);
+    let got = attributes_of(list(this)) & mask;
+    write_u32(out, got);
+    if got == mask { hr::S_OK } else { hr::S_FALSE }
+}
+
+/// The attributes the item list `p` names has.
+fn attributes_of(p: u64) -> u32 {
     let folder = SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_FILESYSANCESTOR;
-    let has = match target_of(list(this)) {
+    match target_of(p) {
         Some(Target::Computer) => SFGAO_FOLDER | SFGAO_FILESYSANCESTOR,
-        Some(Target::Path(mut p)) => match k::GetFileAttributesW(crate::terminated(&mut p)) {
-            INVALID_FILE_ATTRIBUTES if last_kind(list(this)) == T_FILE => SFGAO_FILESYSTEM,
+        Some(Target::Path(mut q)) => match k::GetFileAttributesW(crate::terminated(&mut q)) {
+            INVALID_FILE_ATTRIBUTES if last_kind(p) == T_FILE => SFGAO_FILESYSTEM,
             INVALID_FILE_ATTRIBUTES => folder,
             a if a & FILE_ATTRIBUTE_DIRECTORY != 0 => folder,
             a if a & FILE_ATTRIBUTE_READONLY != 0 => SFGAO_FILESYSTEM | SFGAO_READONLY,
@@ -746,10 +753,7 @@ extern "system" fn get_attributes(this: Ptr, mask: u32, out: Ptr) -> u32 {
         },
         Some(Target::Desktop) => folder,
         None => 0,
-    };
-    let got = has & mask;
-    write_u32(out, got);
-    if got == mask { hr::S_OK } else { hr::S_FALSE }
+    }
 }
 
 /// The parsing name of item `o`, for comparing.
@@ -825,6 +829,100 @@ pub extern "system" fn SHGetKnownFolderItem(rfid: Ptr, flags: u32, token: SPtr, 
     }
 }
 
+/// The file-system path the program's string at `path` names, as the
+/// functions that parse names take it: absolute, on a drive, and there.
+fn existing(path: u64) -> Result<PathBuf, u32> {
+    let mut p = PathBuf::new();
+    if !crate::read_wide(path, &mut p) {
+        return Err(hr::E_INVALIDARG);
+    }
+    let u = p.units();
+    let drive = u.len() >= 2 && u[1] == u16::from(b':') && u[0] < 0x80 && (u[0] as u8).is_ascii_alphabetic();
+    if !drive || (u.len() > 2 && u[2] != u16::from(b'\\')) {
+        return Err(hr::E_INVALIDARG);
+    }
+    // "C:" names the drive's root.
+    if u.len() == 2 {
+        p.push(u16::from(b'\\'));
+    }
+    if k::GetFileAttributesW(crate::terminated(&mut p)) == INVALID_FILE_ATTRIBUTES {
+        return Err(hr::FILE_NOT_FOUND);
+    }
+    // A trailing backslash names the same folder (dropped, the root's kept).
+    while p.len > 3 && p.u[p.len - 1] == u16::from(b'\\') {
+        p.len -= 1;
+    }
+    Ok(p)
+}
+
+/// The list a parsing name gives: a path's, or This PC's by its CLSID.
+fn parse(name: u64) -> Result<CoTaskBlock, u32> {
+    let mut p = PathBuf::new();
+    if crate::read_wide(name, &mut p)
+        && p.len == COMPUTER_PARSING.len()
+        && p.units().iter().zip(COMPUTER_PARSING.encode_utf16()).all(|(&a, b)| upper(a) == b)
+    {
+        return list_of(&Target::Computer);
+    }
+    of_path(existing(name)?)
+}
+
+/// `HRESULT SHParseDisplayName(PCWSTR pszName, IBindCtx *pbc,
+/// PIDLIST_ABSOLUTE *ppidl, SFGAOF sfgaoIn, SFGAOF *psfgaoOut)` (D1127): a
+/// path that is there, or This PC. `psfgaoOut` gets the attributes asked for
+/// that the item has.
+#[unsafe(no_mangle)]
+pub extern "system" fn SHParseDisplayName(name: Ptr, _bc: Ptr, out: Ptr, ask: u32, attributes: Ptr) -> u32 {
+    let (name, out, attributes) = (nt_types::wide(name), nt_types::wide(out), nt_types::wide(attributes));
+    if out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    write_ptr(out, 0);
+    if attributes != 0 {
+        write_u32(attributes, 0);
+    }
+    if name == 0 {
+        return hr::E_INVALIDARG;
+    }
+    match parse(name) {
+        Ok(l) => {
+            if attributes != 0 {
+                write_u32(attributes, attributes_of(l.addr()) & ask);
+            }
+            // The caller's, for `ILFree`.
+            write_ptr(out, l.into_raw());
+            hr::S_OK
+        }
+        Err(e) => e,
+    }
+}
+
+/// `PIDLIST_ABSOLUTE ILCreateFromPathW(PCWSTR pszPath)` (D1127): NULL when
+/// the path is not there.
+#[unsafe(no_mangle)]
+pub extern "system" fn ILCreateFromPathW(path: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    if path == 0 {
+        return 0;
+    }
+    // The caller's, for `ILFree`.
+    parse(path).map_or(0, CoTaskBlock::into_raw)
+}
+
+/// `PIDLIST_ABSOLUTE ILCreateFromPathA(PCSTR pszPath)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ILCreateFromPathA(path: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    if path == 0 {
+        return 0;
+    }
+    let mut p = PathBuf::new();
+    if k::MultiByteToWideChar(0, 0, path, -1, addr_of(&mut p.u), (known::PATH_UNITS - 1) as i32) <= 0 {
+        return 0;
+    }
+    ILCreateFromPathW(nt_types::narrow(addr_of(&mut p.u)))
+}
+
 /// `HRESULT SHCreateItemFromParsingName(PCWSTR pszPath, IBindCtx *pbc,
 /// REFIID riid, void **ppv)` (D753 §5): an `IShellItem` (or its
 /// `IUnknown`) of an existing file or folder named by a drive path; a
@@ -845,28 +943,12 @@ pub extern "system" fn SHCreateItemFromParsingName(path: Ptr, _bc: Ptr, riid: Pt
     if path == 0 {
         return hr::E_INVALIDARG;
     }
-    let mut p = PathBuf::new();
-    if !crate::read_wide(path, &mut p) {
-        return hr::E_INVALIDARG;
-    }
-    let u = p.units();
-    let drive = u.len() >= 2 && u[1] == u16::from(b':') && u[0] < 0x80 && (u[0] as u8).is_ascii_alphabetic();
-    if !drive || (u.len() > 2 && u[2] != u16::from(b'\\')) {
-        return hr::E_INVALIDARG;
-    }
-    // "C:" names the drive's root.
-    if u.len() == 2 {
-        p.push(u16::from(b'\\'));
-    }
-    if k::GetFileAttributesW(crate::terminated(&mut p)) == INVALID_FILE_ATTRIBUTES {
-        return hr::FILE_NOT_FOUND;
-    }
+    let p = match existing(path) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
     if !guid_is(riid, &IID_IUNKNOWN) && !guid_is(riid, &IID_ISHELLITEM) {
         return E_NOINTERFACE;
-    }
-    // A trailing backslash names the same folder (dropped, the root's kept).
-    while p.len > 3 && p.u[p.len - 1] == u16::from(b'\\') {
-        p.len -= 1;
     }
     match list_of(&Target::Path(p)).and_then(new_item) {
         Ok(o) => {

@@ -15,6 +15,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+mod browse;
 mod drop;
 mod execute;
 mod fileinfo;

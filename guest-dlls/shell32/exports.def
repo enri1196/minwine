@@ -7,7 +7,8 @@
 ; SHFileOperationA/W, SHGetFileInfoA/W (D1118);
 ; SHCreateDirectoryExW (D776); ShellExecuteA/W/ExW, which start programs
 ; and shell links (D1120, D1121); the shell link class, ExtractIcon and its
-; relatives, SHGetMalloc and SHChangeNotify (D1121). The rest of the desktop
+; relatives, SHGetMalloc and SHChangeNotify (D1121); SHBrowseForFolderA/W,
+; SHParseDisplayName and ILCreateFromPathA/W (D1127). The rest of the desktop
 ; shell is missing exports.
 LIBRARY shell32.dll
 EXPORTS
@@ -23,12 +24,16 @@ ExtractIconExA
 ExtractIconExW
 ExtractIconW
 ILClone
+ILCreateFromPathA
+ILCreateFromPathW
 ILFree
 ILGetSize
 ILIsEqual
 ; D1124: programs ask for it as #680.
 IsUserAnAdmin @680
 SHAddToRecentDocs
+SHBrowseForFolderA
+SHBrowseForFolderW
 SHChangeNotify
 SHCreateDirectoryExW
 SHCreateItemFromParsingName
@@ -49,6 +54,7 @@ SHGetPathFromIDListW
 SHGetSpecialFolderLocation
 SHGetSpecialFolderPathA
 SHGetSpecialFolderPathW
+SHParseDisplayName
 SHSetKnownFolderPath
 ShellExecuteA
 ShellExecuteExW

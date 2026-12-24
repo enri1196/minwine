@@ -7180,6 +7180,12 @@ mpr.dll WNetEnumResourceW                               partial  # ERROR_INVALID
 mpr.dll WNetCloseEnum                                   partial  # ERROR_INVALID_HANDLE (D1119)
 riched20.dll RichEditANSIWndProc                        partial  tests=conformance:m11_richedit,conformance:m11_wow64_richedit,controls::richedit   # the procedure of RichEdit20W, RichEdit20A and RICHEDIT50W: text in one font and colour, RTF read as text (D1126)
 msftedit.dll RichEditANSIWndProc                        partial  tests=conformance:m11_richedit,conformance:m11_wow64_richedit,controls::richedit   # an entry jumping to riched20's (D1126)
+shell32.dll SHBrowseForFolderW                         partial  tests=conformance:m11_browse,conformance:m11_wow64_browse,commdlg::browse   # comdlg32's folder tree: the callback, a root, typed names, a new folder; no icons, resizing, network or virtual folders but the desktop and This PC (D1127)
+comdlg32.dll minwine_browse_for_folder             partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # private: the dialog of shell32's SHBrowseForFolder (D1127)
+shell32.dll SHBrowseForFolderA                         partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as SHBrowseForFolderW (D1127)
+shell32.dll SHParseDisplayName                         partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # paths on drives and This PC (D1127)
+shell32.dll ILCreateFromPathW                          partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as SHParseDisplayName; NULL for what is not there (D1127)
+shell32.dll ILCreateFromPathA                          partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as ILCreateFromPathW (D1127)
 
 # D1121 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.

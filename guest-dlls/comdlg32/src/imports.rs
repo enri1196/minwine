@@ -17,6 +17,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn FindNextFileW(h: SPtr, data: Ptr) -> u32;
     fn FindClose(h: SPtr) -> u32;
     fn GetFileAttributesW(name: Ptr) -> u32;
+    fn CreateDirectoryW(name: Ptr, security: Ptr) -> u32;
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn GetCurrentDirectoryW(len: u32, buf: Ptr) -> u32;
     fn SetCurrentDirectoryW(name: Ptr) -> u32;
     fn GetLogicalDrives() -> u32;
@@ -116,6 +119,11 @@ guest_common::imports! { "minwine_combase", raw_combase;
 guest_common::imports! { "minwine_shell32", raw_shell32;
     fn SHCreateItemFromParsingName(path: Ptr, bc: Ptr, riid: Ptr, out: Ptr) -> u32;
     fn SHGetFolderPathW(hwnd: SPtr, csidl: i32, token: SPtr, flags: u32, path: Ptr) -> u32;
+    fn SHGetFolderLocation(hwnd: SPtr, csidl: i32, token: SPtr, reserved: u32, out: Ptr) -> u32;
+    fn SHGetPathFromIDListW(list: Ptr, path: Ptr) -> u32;
+    fn ILCreateFromPathW(path: Ptr) -> u64;
+    fn ILGetSize(list: Ptr) -> u32;
+    fn ILFree(list: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_winspool", raw_winspool;

@@ -259,6 +259,24 @@ static void test_menu(void) {
     DestroyWindow(w);
 }
 
+// A list box's horizontal bar is there only for an extent wider than it
+// (D1127), and always with LBS_DISABLENOSCROLL.
+static void test_list_bar(void) {
+    DWORD style = WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL;
+    HWND l = CreateWindowExW(0, L"ListBox", 0, style, 0, 0, 100, 60, top, NULL, NULL, NULL);
+    SendMessageW(l, LB_ADDSTRING, 0, (LPARAM)L"one");
+    check("list bar hidden", !(GetWindowLongW(l, GWL_STYLE) & WS_HSCROLL));
+    SendMessageW(l, LB_SETHORIZONTALEXTENT, 400, 0);
+    check("list bar shown", (GetWindowLongW(l, GWL_STYLE) & WS_HSCROLL) != 0);
+    SendMessageW(l, LB_SETHORIZONTALEXTENT, 50, 0);
+    check("list bar hidden again", !(GetWindowLongW(l, GWL_STYLE) & WS_HSCROLL));
+    DestroyWindow(l);
+    l = CreateWindowExW(0, L"ListBox", 0, style | LBS_DISABLENOSCROLL, 0, 0, 100, 60, top, NULL, NULL, NULL);
+    SendMessageW(l, LB_ADDSTRING, 0, (LPARAM)L"one");
+    check("list bar kept", (GetWindowLongW(l, GWL_STYLE) & WS_HSCROLL) != 0);
+    DestroyWindow(l);
+}
+
 void entry(void) {
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     test_font();
@@ -270,6 +288,7 @@ void entry(void) {
     test_group();
     test_text();
     test_menu();
+    test_list_bar();
     DestroyWindow(top);
     put(fails ? "FAILED\r\n" : "all ok\r\n");
     ExitProcess(fails);

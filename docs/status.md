@@ -2220,6 +2220,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   documents. The licence and information pages of NSIS and Inno Setup
   installers show and scroll. No formatted runs, links or objects. Cases
   `m11_richedit` and `m11_wow64_richedit`.
+- `SHBrowseForFolder` (M11, D1127), the Browse button of NSIS installers: a tree of
+  This PC, its drives and folders, with the program's callback and root, a
+  name box and "Make New Folder". `SHParseDisplayName` and
+  `ILCreateFromPath`. Cases `m11_browse` and `m11_wow64_browse`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

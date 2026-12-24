@@ -9,6 +9,7 @@
 //!   no printer installed (D753 §8).
 //! - `CommDlgExtendedError`, per thread (D753 §3, inferred).
 //! - `GetFileTitleA/W` (D798 item 8).
+//! - [`browse`]: shell32's `SHBrowseForFolder` dialog (D1127).
 //!
 //! The pure rules (filters, names, results, colours, sizes) are the host
 //! crate `commdlg`'s.
@@ -18,6 +19,7 @@
 
 extern crate alloc;
 
+mod browse;
 mod color;
 mod com;
 mod file;
