@@ -7161,15 +7161,24 @@ The exe and DLLs go at their preferred bases when free.
 | offset | contents |
 |---|---|
 | `+0x00` | `ULONG`: the 32-bit entry's address (`page + 0x40`) |
+| `+0x04` | `ULONG`: the Vulkan entry's address (`page + 0xC0`, D1169) |
 | `+0x40` | 32-bit entry: `jmp far 0x33:page+0x50` |
 | `+0x50` | 64-bit stub to the host's 32-bit gate |
 | `+0x80` | "back to 64": `jmp far 0x33:page+0x90`, the return address of every host call into 32-bit code |
 | `+0x90` | 64-bit stub to the host's return path |
+| `+0xC0` | Vulkan entry: `jmp far 0x33:page+0xD0` (D1169) |
+| `+0xD0` | 64-bit stub to the host's direct Vulkan call |
 
 The rest of the page is `int3`. A 32-bit ntdll stub passes the address of
 a `RawCall` (u64 arguments, handles sign-extended) in `ECX` and calls the
 entry (D1125). FS holds a per-thread LDT selector whose base is the TEB32;
 the transition restores the host's FS base from `TebBlock.wow64_host_fs`.
+
+The Vulkan entry (D1169) is for `vulkan-1.dll`'s thunks only: ECX is the address
+of the command's 64-bit argument slots, EDX its number. EDX:EAX is the result; ECX
+has bit 0 when the driver ran the command (otherwise the thunk makes its
+`MinwineVulkan` call) and bit 1 when the thread must enter the gate now. EBX, ESI,
+EDI, EBP and FS are kept.
 
 **System calls from 32-bit code** (D1132): nt-abi's `wow64` thunks widen
 each call's structures (`OBJECT_ATTRIBUTES32`, `UNICODE_STRING32`,
@@ -7235,7 +7244,7 @@ only its 32-bit build exports, as kernel32's Interlocked functions, with
 forwarders and aliases where they are another function's (D1150). The DLLs'
 preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
-`0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, msvcp140 `0x71C0_0000`,
+`0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
 msvcp140_2 `0x6E40_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
 processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
 `nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL
@@ -7246,9 +7255,11 @@ in a 64-bit process (D1132).
 **Vulkan** (D1160 to D1164): a 32-bit caller's `MinwineVulkan` block has the same
 16 slots, one per Vulkan parameter: a 64-bit parameter joined from its two stack
 words, a `float` as its bits, anything narrower zero-extended. Structures behind
-the pointers have the Windows x86 layout. Dispatchable handles are 32-bit values
-from a table of the process; all other Vulkan handles are the driver's 64-bit
-ones.
+the pointers have the Windows x86 layout. A dispatchable handle is a value of
+minwine's, `generation << 24 | (slot + 1) << 3`: a multiple of 8, never 0, below
+2 GiB. All other Vulkan handles are the driver's 64-bit ones. Mapped device memory
+lies below the program's limit, in ranges `VirtualQuery` shows as `MEM_MAPPED`,
+committed, read and write (D1165 to D1169).
 
 **The C++ library** (D1175, D1176): in a 32-bit program msvcp140's objects have
 Microsoft's x86 layouts (offsets in `guest-dlls/msvcp140/src/layout.rs`). Sizes,
