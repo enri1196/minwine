@@ -1,0 +1,10 @@
+// m11_gameux's game definition (D1209), under the type and the name that
+// gameux.h gives them. windres compiles it with --no-preprocess.
+LANGUAGE 9, 1
+__GDF_XML DATA
+BEGIN
+    "<?xml version=""1.0"" encoding=""utf-8""?>"
+    "<GameDefinitionFile xmlns=""urn:schemas-microsoft-com:GameDescription.v1"">"
+    "<GameDefinition gameID=""{5B1D1C1E-6F0D-4C0A-9C8B-5A2F0E4B7D11}""><Name>m11_gameux</Name></GameDefinition>"
+    "</GameDefinitionFile>"
+END

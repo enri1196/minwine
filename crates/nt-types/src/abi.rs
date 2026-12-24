@@ -295,9 +295,9 @@ pub use mmsystem::{
 #[cfg(target_pointer_width = "64")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IPersistFileVtbl, IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl,
-    IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg,
-    StgMedium, Variant, VersionedStream,
+    IGameExplorer2Vtbl, IGameExplorerVtbl, IPersistFileVtbl, IPropertyStoreVtbl, IRunnableObjectVtbl,
+    ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
+    PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -305,8 +305,9 @@ pub use ole::{
 #[cfg(target_pointer_width = "32")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl,
-    IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, VersionedStream,
+    IGameExplorer2Vtbl, IGameExplorerVtbl, IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl,
+    IShellItemVtbl, IShellLinkVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix,
+    StatStg, StgMedium, VersionedStream,
 };
 // Ported to i686 (D1127): their own x86 definitions (D1133).
 #[cfg(target_pointer_width = "32")]

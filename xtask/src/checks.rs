@@ -771,7 +771,7 @@ fn unsafe_lines(text: &str) -> Vec<usize> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 80] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 81] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -858,6 +858,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 80] = [
     ("msftedit.dll", 0x3ff8_4e00_0000, &["kernelbase.dll", "user32.dll", "riched20.dll"]),
     ("msacm32.dll", 0x3ff8_5800_0000, &["ntdll.dll"]),
     ("faultrep.dll", 0x3ff8_5a00_0000, &[]),
+    ("gameux.dll", 0x3ff8_5b00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
 ];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
@@ -1183,12 +1184,12 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         // Some have no import library of their own in llvm-mingw: kernelbase's
         // exports are kernel32's names with kernel32's decorations, and
         // combase's are ole32's and the Windows Runtime's. RichEdit's one
-        // function is given here, and vulkan-1's come from the pinned registry
+        // function and gameux's two are given here, and vulkan-1's come from the pinned registry
         // (`vk-gen`'s 32-bit thunks, D1165).
         let sdk_libs: &[&str] = match lib {
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
-            "riched20" | "msftedit" | "vulkan-1" => &[],
+            "riched20" | "msftedit" | "vulkan-1" | "gameux" => &[],
             // C++ names and __cdecl functions: nothing decorated.
             "msvcp140" | "msvcp140_2" | "steamclient64" => &[],
             _ => &[lib],
@@ -1199,6 +1200,9 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         } else if sdk_libs.is_empty() {
             // A window procedure's four arguments.
             sdk.insert("RichEditANSIWndProc".to_string(), Some(16));
+            // gameux's, a COM server's two (D1209).
+            sdk.insert("DllCanUnloadNow".to_string(), Some(0));
+            sdk.insert("DllGetClassObject".to_string(), Some(12));
         }
         for l in sdk_libs {
             let path = libs.join(format!("lib{l}.a"));

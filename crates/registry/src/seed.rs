@@ -26,14 +26,14 @@
 //! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1139) the shell
 //! classes of both views, level 20 (D1147) the 32-bit view's device
 //! enumerator, level 21 (D1151) DirectInput's classes there, level 22 (D1188)
-//! DirectSound's classes in both views.
+//! DirectSound's classes in both views, level 23 (D1209) the Games Explorer's.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 22;
+pub const LEVEL: u32 = 23;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -970,6 +970,37 @@ fn directsound_entries() -> Vec<Entry> {
     out
 }
 
+/// `CLSID_GameExplorer` (`gameux.h`) in both views (D1209), in the shape of
+/// [`DIRECTSOUND_CLASSES`] and inferred as they are.
+pub const GAME_EXPLORER_CLASSES: [(&str, &str, &str, &str); 2] = [
+    (
+        r"SOFTWARE\Classes\CLSID\{9A5EA990-3034-4D6F-9128-01F3C61022BC}",
+        r"SOFTWARE\Classes\CLSID\{9A5EA990-3034-4D6F-9128-01F3C61022BC}\InprocServer32",
+        "GameExplorer Class",
+        r"%SystemRoot%\System32\gameux.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{9A5EA990-3034-4D6F-9128-01F3C61022BC}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{9A5EA990-3034-4D6F-9128-01F3C61022BC}\InprocServer32",
+        "GameExplorer Class",
+        r"%SystemRoot%\SysWOW64\gameux.dll",
+    ),
+];
+
+/// Level 23 (M11, D1209): [`GAME_EXPLORER_CLASSES`], `ThreadingModel` `Both`.
+fn game_explorer_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 23, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for (class, server, name, dll) in GAME_EXPLORER_CLASSES {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![("", REG_EXPAND_SZ, sz(dll)), ("ThreadingModel", REG_SZ, sz("Both"))],
+            ..key(server)
+        });
+    }
+    out
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -992,7 +1023,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(shell_class_entries())
         .chain(wow64_audio_entries())
         .chain(wow64_directinput_entries())
-        .chain(directsound_entries());
+        .chain(directsound_entries())
+        .chain(game_explorer_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
