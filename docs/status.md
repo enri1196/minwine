@@ -2397,6 +2397,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `NtQueryDirectoryObject` and `NtQueryOpenSubKeysEx` included.
 - comctl32's up-down control with `CreateUpDownControl`, its hot key control (M11, D1223)
   and `ComboBoxEx32` (M11, D1224), in both widths.
+- `gameux.dll` (M11, D1209), in both widths: the Games Explorer's class, which BioShock asks
+  at its start whether the user may play it. Registered games are kept in the registry
+  (seed level 23); no window lists them, and there are no parental controls.
+- A process registers up to 4096 window classes (M11, D1226); BioShock needs 65.
+- The report of a fault in 32-bit code has the registers, the callers and the stack's words
+  that point into a module, and in both widths what an access violation did and where
+  (M11, D1227).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -1072,6 +1072,7 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | msftedit.dll (M11, D1144) | `0x3FF8_4E00_0000` |
 | msacm32.dll (M11, D1189) | `0x3FF8_5800_0000` |
 | faultrep.dll (M11, D1202) | `0x3FF8_5A00_0000` |
+| gameux.dll (M11, D1209) | `0x3FF8_5B00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -7293,7 +7294,7 @@ forwarders and aliases where they are another function's (D1150). The DLLs'
 preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
 `0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
-msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, msacm32 `0x6980_0000`, faultrep `0x6900_0000`, mfplat `0x6D40_0000`,
+msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, msacm32 `0x6980_0000`, faultrep `0x6900_0000`, gameux `0x68C0_0000`, mfplat `0x6D40_0000`,
 mfreadwrite `0x6D00_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
 processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
 `nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL

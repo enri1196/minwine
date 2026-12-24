@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1189 entries: 1176 active, 13 superseded.
+1192 entries: 1179 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1134,7 +1134,7 @@ is in `claude.md`, section "Decisions".
 | D1128 | M11 WoW64: rules taken from native run 49924811442, and the transition page at the gate page's address (amends D1124, D1125) | active | M11 | D1152 | — | [D1128-m11-wow64-rules-taken-from-native-run-49924811442-and-the-transition-page-at-the-gate-page-address-amends-d1124-d1125.md](D1128-m11-wow64-rules-taken-from-native-run-49924811442-and-the-transition-page-at-the-gate-page-address-amends-d1124-d1125.md) |
 | D1129 | M11 WoW64: the SysWOW64 build, its checks, and the import rules of a partly ported set (amends D1127) | active | M11 | D1134, D1139, D1143, D1149, D1150, D1151, D1154, D1175 | — | [D1129-m11-wow64-the-syswow64-build-its-checks-and-the-import-rules-of-a-partly-ported-set-amends-d1127.md](D1129-m11-wow64-the-syswow64-build-its-checks-and-the-import-rules-of-a-partly-ported-set-amends-d1127.md) |
 | D1130 | M11 WoW64 slice 1: how the host runs an i386 process, and what stays unconverted (amends D1125) | active | M11 | D1131, D1132, D1135, D1140, D1172 | — | [D1130-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1125.md](D1130-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1125.md) |
-| D1131 | M11 WoW64: x86 exceptions, thread starts and callback arguments (amends D1130) | active | M11 | D1143, D1150 | — | [D1131-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1130.md](D1131-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1130.md) |
+| D1131 | M11 WoW64: x86 exceptions, thread starts and callback arguments (amends D1130) | active | M11 | D1143, D1150, D1227 | — | [D1131-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1130.md](D1131-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1130.md) |
 | D1132 | M11 WoW64 slice 2: the host call thunks, and what 32-bit code sees (amends D1130) | active | M11 | D1134, D1135, D1143, D1151, D1152, D1222 | — | [D1132-m11-wow64-slice-2-the-host-call-thunks-and-what-32-bit-code-sees-amends-d1130.md](D1132-m11-wow64-slice-2-the-host-call-thunks-and-what-32-bit-code-sees-amends-d1130.md) |
 | D1133 | M11 WoW64 slice 4: the installer DLL set before the CRT, and its 32-bit layouts | active | M11 | D1134, D1171 | — | [D1133-m11-wow64-slice-4-installer-dll-set-before-the-crt-and-its-32-bit-layouts.md](D1133-m11-wow64-slice-4-installer-dll-set-before-the-crt-and-its-32-bit-layouts.md) |
 | D1134 | M11 WoW64 slice 4: the window calls' thunk, narrow handles and the 15-DLL build (amends D1129, D1132, D1133) | active | M11 | — | — | [D1134-m11-wow64-slice-4-the-window-calls-thunk-narrow-handles-and-the-15-dll-build-amends-d1129-d1132-d1133.md](D1134-m11-wow64-slice-4-the-window-calls-thunk-narrow-handles-and-the-15-dll-build-amends-d1129-d1132-d1133.md) |
@@ -1206,6 +1206,7 @@ is in `claude.md`, section "Decisions".
 | D1205 | M11: a fullscreen window in an emulated mode has the mode's size, and the compositor scales it (amends D341, D342, D754) | active | M11 | — | — | [D1205-m11-a-fullscreen-window-in-an-emulated-mode-has-the-modes-size-and-the-compositor-scales-it-amends-d341-d342-d754.md](D1205-m11-a-fullscreen-window-in-an-emulated-mode-has-the-modes-size-and-the-compositor-scales-it-amends-d341-d342-d754.md) |
 | D1206 | M11: a minimized window comes back with the focus (amends D341, D367, D415) | active | M11 | — | — | [D1206-m11-a-minimized-window-comes-back-with-the-focus-amends-d341-d367-d415.md](D1206-m11-a-minimized-window-comes-back-with-the-focus-amends-d341-d367-d415.md) |
 | D1207 | M11: the two roots of Valve's old signatures, and time stamps without a DigestInfo (amends D739, D1184) | active | M11 | — | — | [D1207-m11-the-two-roots-of-valves-old-signatures-and-time-stamps-without-a-digestinfo.md](D1207-m11-the-two-roots-of-valves-old-signatures-and-time-stamps-without-a-digestinfo.md) |
+| D1209 | The Games Explorer's class answers what a game asks of it | active | M11 | — | — | [D1209-the-games-explorers-class-answers-what-a-game-asks-of-it.md](D1209-the-games-explorers-class-answers-what-a-game-asks-of-it.md) |
 | D1210 | M11: the directories of `PATH` end the standard DLL search (amends D445, D908, D912) | active | M11 | — | — | [D1210-m11-the-directories-of-path-end-the-standard-dll-search.md](D1210-m11-the-directories-of-path-end-the-standard-dll-search.md) |
 | D1211 | M11: the Steam client's own callbacks pass to the game as they are (amends D788) | active | M11 | — | — | [D1211-m11-the-steam-clients-own-callbacks-pass-as-they-are.md](D1211-m11-the-steam-clients-own-callbacks-pass-as-they-are.md) |
 | D1215 | M11: the empty image of an absent DLL is a last resort, behind a file in the prefix's own System32 (amends D735, D859, D928, D1084, D1140) | active | M11 | — | — | [D1215-m11-the-image-of-an-absent-dll-is-a-last-resort.md](D1215-m11-the-image-of-an-absent-dll-is-a-last-resort.md) |
@@ -1214,5 +1215,7 @@ is in `claude.md`, section "Decisions".
 | D1222 | M11 WoW64: the native calls that had no conversion (amends D1132 and D1135) | active | M11 | — | — | [D1222-m11-wow64-the-native-calls-that-had-no-conversion-amends-d1132-and-d1135.md](D1222-m11-wow64-the-native-calls-that-had-no-conversion-amends-d1132-and-d1135.md) |
 | D1223 | M11: the up-down and hot key controls (amends D440) | active | M11 | — | — | [D1223-m11-the-up-down-and-hot-key-controls-amends-d440.md](D1223-m11-the-up-down-and-hot-key-controls-amends-d440.md) |
 | D1224 | M11: ComboBoxEx (amends D440) | active | M11 | — | — | [D1224-m11-comboboxex-amends-d440.md](D1224-m11-comboboxex-amends-d440.md) |
+| D1226 | A process registers up to 4096 window classes | active | M11 | — | — | [D1226-a-process-registers-up-to-4096-window-classes.md](D1226-a-process-registers-up-to-4096-window-classes.md) |
+| D1227 | The report of a fault in 32-bit code has its stack | active | M11 | — | — | [D1227-the-report-of-a-fault-in-32-bit-code-has-its-stack.md](D1227-the-report-of-a-fault-in-32-bit-code-has-its-stack.md) |
 
 <!-- index:end -->

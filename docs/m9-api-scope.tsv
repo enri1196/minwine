@@ -7444,6 +7444,8 @@ faultrep.dll	ReportFaultFromQueue	later	later	missing	POST	post-M9	tier-default-
 faultrep.dll	ReportFaultToQueue	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 faultrep.dll	ReportHang	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 faultrep.dll	ReportKernelFaultDWW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gameux.dll	DllCanUnloadNow	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+gameux.dll	DllGetClassObject	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	AbortDoc	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	AbortPath	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	AddFontMemResourceEx	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
