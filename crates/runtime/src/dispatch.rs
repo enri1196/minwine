@@ -54,6 +54,12 @@ use crate::{RAW_SYSCALLS_VAR, RunError, local};
 /// Explicit Win64 scalar call frame; full integer/pointer return.
 pub trait GuestCaller: Send + Sync {
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError>;
+
+    /// Calls outside a gate call put their frame below `stack_top` from now
+    /// on (D792, D1191).
+    fn set_stack_top(&self, stack_top: u64) {
+        let _ = stack_top;
+    }
 }
 
 /// The caller before the process can run guest code: refuses.
@@ -81,14 +87,13 @@ impl SysCaller {
     pub fn new(stack_top: u64) -> SysCaller {
         SysCaller { stack_top: AtomicU64::new(stack_top) }
     }
-
-    /// Calls from now on put their frame below `stack_top` (D792).
-    pub fn set_stack_top(&self, stack_top: u64) {
-        self.stack_top.store(stack_top, Ordering::Relaxed);
-    }
 }
 
 impl GuestCaller for SysCaller {
+    fn set_stack_top(&self, stack_top: u64) {
+        self.stack_top.store(stack_top, Ordering::Relaxed);
+    }
+
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         if sys::gate::in_gate_call() {
             sys::gate::call_nested_frame(entry, frame)

@@ -172,6 +172,40 @@ pub extern "system" fn SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     base::bool_of(imports::NtSetContextThread(thread, context))
 }
 
+/// `BOOL Wow64GetThreadContext(HANDLE hThread, PWOW64_CONTEXT lpContext)`: in
+/// a 32-bit program `GetThreadContext` (D1191). A 64-bit program's own
+/// threads have no 32-bit registers, and it cannot reach another process's
+/// (D278): it gets [`no_wow64_context`].
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
+    #[cfg(target_arch = "x86")]
+    return GetThreadContext(thread, context);
+    #[cfg(not(target_arch = "x86"))]
+    no_wow64_context(thread, context)
+}
+
+/// `BOOL Wow64SetThreadContext(HANDLE hThread, const WOW64_CONTEXT *lpContext)`:
+/// in a 32-bit program `SetThreadContext`, else as [`Wow64GetThreadContext`]
+/// (D1191).
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
+    #[cfg(target_arch = "x86")]
+    return SetThreadContext(thread, context);
+    #[cfg(not(target_arch = "x86"))]
+    no_wow64_context(thread, context)
+}
+
+/// The error of a 64-bit program's `Wow64GetThreadContext`: what a
+/// `GetThreadContext` of the thread fails with, else
+/// `ERROR_INVALID_PARAMETER` (inferred, D1191).
+#[cfg(not(target_arch = "x86"))]
+fn no_wow64_context(thread: SPtr, _context: Ptr) -> u32 {
+    // No part is selected: the call only looks at the handle.
+    let mut nothing = Context { context_flags: Context::AMD64, ..Context::default() };
+    let s = imports::NtGetContextThread(nt_types::wide_s(thread), addr_of(&mut nothing));
+    if NtStatus(s).is_success() { base::fail(err::INVALID_PARAMETER) } else { base::bool_of(s) }
+}
+
 // ------------------------------------------------------------ extended context
 
 /// `BOOL InitializeContext2(PVOID Buffer, DWORD ContextFlags, PCONTEXT *Context, PDWORD ContextLength,

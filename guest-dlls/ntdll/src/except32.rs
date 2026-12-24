@@ -17,7 +17,9 @@
 //! - Raising (`RtlRaiseException`, `NtRaiseException`), continuing
 //!   (`NtContinue`, `RtlCaptureContext`) and unwinding (`RtlUnwind`).
 //! - `RtlUserThreadStart` (assembly): the registration that ends every
-//!   thread, whose handler is the unhandled-exception filter (D79).
+//!   thread, whose handler is the unhandled-exception filter (D79). A thread
+//!   starts there with its routine in EAX and the argument in EBX, as
+//!   `GetThreadContext` shows before it runs (D1191); nothing on the stack.
 //!
 //! - `NtGetContextThread` and `NtSetContextThread` (D1190): the host answers
 //!   for every thread, the calling one included.
@@ -312,15 +314,13 @@ _DbgUiRemoteBreakin@4:
     .p2align 4
 _RtlUserThreadStart:
 _RtlUserThreadStart@8:
-    mov eax, [esp + 4]
-    mov ecx, [esp + 8]
     push ebp
     mov ebp, esp
     mov edx, offset {handler}
     push edx
     push dword ptr fs:[0]
     mov fs:[0], esp
-    push ecx
+    push ebx
     call eax
     push eax
     call {exit_thread}

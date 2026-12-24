@@ -468,6 +468,26 @@ static void elsewhere(void) {
     CloseHandle(t);
 }
 
+// Threads sent elsewhere while they start, wherever the stop finds them.
+static void while_it_starts(void) {
+    int ok = 1;
+    for (int i = 0; i < 300; i++) {
+        work w = {0};
+        CONTEXT c;
+        HANDLE t = start(spin, &w);
+        for (volatile int k = (i * 997) % 60000; k; k--)
+            ;
+        ok &= SuspendThread(t) == 0;
+        c.ContextFlags = CONTEXT_CONTROL;
+        ok &= GetThreadContext(t, &c);
+        redirect(&c, landed, 1000 + i);
+        ok &= SetThreadContext(t, &c);
+        ok &= ResumeThread(t) == 1 && ended(t, 1000 + i);
+        CloseHandle(t);
+    }
+    check("threads sent elsewhere as they start (rule)", ok);
+}
+
 static void registers(int rounds) {
     printf("-- registers\n");
     system_call = (void *)GetProcAddress(GetModuleHandleA("ntdll"), "NtYieldExecution");
@@ -477,6 +497,7 @@ static void registers(int rounds) {
     handler_state();
     walks();
     elsewhere();
+    while_it_starts();
 }
 
 static DWORD WINAPI suspend_self(void *arg) {

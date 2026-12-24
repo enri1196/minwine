@@ -733,7 +733,9 @@ kernelbase.dll VirtualUnlock                                tested   tests=confo
 kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
 kernelbase.dll Wow64DisableWow64FsRedirection          tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll Wow64EnableWow64FsRedirection           tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll Wow64GetThreadContext                   partial  tests=conformance:m11_wow64_start_context,conformance:m11_start_context   # GetThreadContext in a 32-bit program; from 64-bit code ERROR_INVALID_PARAMETER (inferred), as another process's threads are out of reach (D1191)
 kernelbase.dll Wow64RevertWow64FsRedirection           tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll Wow64SetThreadContext                   partial  tests=conformance:m11_wow64_start_context,conformance:m11_start_context   # SetThreadContext in a 32-bit program; from 64-bit code ERROR_INVALID_PARAMETER (inferred) (D1191)
 kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # console: through the output code page (UTF-8 carried) and output mode onto the shadow, UTF-8 to the terminal (D653 items 1 and 2); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleInputA                           implemented   # console: records queued as typed, characters through the input code page (D652 item 4); no console: error 6 (D57)
 kernelbase.dll WriteConsoleInputW                           tested   tests=conformance:m9_console   # console: records queued as typed (D652 item 4); no console: error 6 (D57)

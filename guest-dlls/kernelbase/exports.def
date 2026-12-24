@@ -733,7 +733,9 @@ WaitOnAddress
 WideCharToMultiByte
 Wow64DisableWow64FsRedirection
 Wow64EnableWow64FsRedirection
+Wow64GetThreadContext
 Wow64RevertWow64FsRedirection
+Wow64SetThreadContext
 WriteConsoleA
 WriteConsoleInputA
 WriteConsoleInputW

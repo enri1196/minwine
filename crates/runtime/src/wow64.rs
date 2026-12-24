@@ -174,6 +174,10 @@ impl Sys32Caller {
 }
 
 impl GuestCaller for Sys32Caller {
+    fn set_stack_top(&self, stack_top: u64) {
+        self.stack_top.store(stack_top, Ordering::Relaxed);
+    }
+
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         let host = |what: &'static str, err: String| RunError::Host { what, err };
         let entry =

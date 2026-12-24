@@ -951,7 +951,10 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     };
     let info = ThreadInfo::new(identity.main_thread.tid, p.teb);
     // Its registers while it starts, and how other threads stop it (D1106).
-    let start = thread_start.map(|at| spawn::initial_context(at, p.entry, p.peb, p.stack_base));
+    let start = thread_start.map(|at| match &p32 {
+        Some(w) => spawn::initial_context32(at, p.entry, w.peb.into(), p.stack_base),
+        None => spawn::initial_context(at, p.entry, p.peb, p.stack_base),
+    });
     if let Some(c) = &start {
         info.park.set_start(c);
     }
@@ -1029,12 +1032,10 @@ fn main_thread_started(
     }
     match start {
         // The Windows rule (D75): the main thread starts like any other.
-        Some(start) => match if p32.is_some() {
-            Some(enter(start.rip, [p.entry, peb, 0])?)
-        } else {
-            rt.enter_start(start, None)
-                .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })?
-        } {
+        Some(start) => match rt
+            .enter_start(start, None)
+            .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })?
+        {
             None => Ok(Ended::Thread),
             Some(GuestReturn::Returned(code)) => {
                 Ok(match rt.exit_thread_from_host(sys::entry::IntegerReturn(code).u32()) {
