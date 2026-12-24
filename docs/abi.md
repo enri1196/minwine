@@ -1070,6 +1070,7 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | mpr.dll (M11, D1137) | `0x3FF8_4C00_0000` |
 | riched20.dll (M11, D1144) | `0x3FF8_4D00_0000` |
 | msftedit.dll (M11, D1144) | `0x3FF8_4E00_0000` |
+| msacm32.dll (M11, D1189) | `0x3FF8_5800_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -5098,6 +5099,12 @@ wasapi-session-channel-volume absent: ...` once.
 
 ## M9 winmm.dll (D499 to D518)
 
+Since D1189 `winmm.dll` also exports `mciSendCommandA/W` (@44, @45), the 21
+`mmio*` functions (@113 to @133) and the 16 `waveIn*` functions (@144 to @159).
+An `HMMIO` is the address of the file's own `MMIOINFO`. `msacm32.dll` imports
+ntdll only and exports `acmFormatSuggest`, `acmStreamOpen`, `Close`, `Convert`,
+`PrepareHeader`, `Reset`, `Size` and `UnprepareHeader`.
+
 M9 Task 33 adds the guest DLL **`winmm.dll`** (`0x3FF8_1A00_0000`). Slice 2
 gives it the time functions and `mmsystemGetVersion`; slice 3 settles them
 against native runs r1 to r3 (D509) and adds D499's 19 midiOut and
@@ -7246,7 +7253,7 @@ ntdll under a registration at `fs:[0]` (D1143).
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
 
 **DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
-D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1180, D1185, D1186: ntdll, kernelbase, kernel32,
+D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1180, D1185, D1186, D1189: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
@@ -7254,7 +7261,7 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, mfplat, mfreadwrite, steamclient64 (as `steamclient.dll`, installed by `--steam`),
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, steamclient64 (as `steamclient.dll`, installed by `--steam`),
 and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
@@ -7270,7 +7277,7 @@ forwarders and aliases where they are another function's (D1150). The DLLs'
 preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
 `0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
-msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, mfplat `0x6D40_0000`,
+msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, msacm32 `0x6980_0000`, mfplat `0x6D40_0000`,
 mfreadwrite `0x6D00_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
 processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
 `nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL

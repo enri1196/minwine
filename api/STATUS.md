@@ -81,10 +81,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | mfreadwrite.dll | 5 | 0 | 0 | 1 | 0 | 4 | 0 | 0.0% |
 | mmdevapi.dll | 33 | 1 | 0 | 2 | 0 | 30 | 0 | 3.0% |
 | mpr.dll | 91 | 0 | 0 | 5 | 0 | 86 | 86 | 0.0% |
+| msacm32.dll | 44 | 5 | 0 | 3 | 0 | 36 | 0 | 11.4% |
 | msftedit.dll | 14 | 0 | 0 | 1 | 0 | 13 | 13 | 0.0% |
 | msi.dll | 290 | 0 | 7 | 58 | 0 | 225 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
-| msvcrt.dll | 1255 | 114 | 7 | 55 | 0 | 1079 | 0 | 9.1% |
+| msvcrt.dll | 1255 | 120 | 8 | 70 | 0 | 1057 | 0 | 9.6% |
 | ncrypt.dll | 150 | 0 | 0 | 2 | 0 | 148 | 0 | 0.0% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
@@ -111,7 +112,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | version.dll | 19 | 0 | 0 | 10 | 0 | 9 | 0 | 0.0% |
 | winhttp.dll | 82 | 0 | 0 | 18 | 0 | 64 | 0 | 0.0% |
 | wininet.dll | 293 | 0 | 0 | 21 | 0 | 272 | 0 | 0.0% |
-| winmm.dll | 209 | 5 | 0 | 50 | 0 | 154 | 0 | 2.4% |
+| winmm.dll | 209 | 18 | 1 | 75 | 0 | 115 | 0 | 8.6% |
 | winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
 | wintrust.dll | 158 | 2 | 0 | 2 | 0 | 154 | 0 | 1.3% |
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
@@ -126,7 +127,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14634 | 672 | 159 | 1421 | 19 | 12363 | 666 | 4.6% |
+| **total** | 14678 | 696 | 161 | 1464 | 19 | 12338 | 666 | 4.7% |
 
 ### Later tier by target milestone
 
@@ -135,14 +136,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 475 | 165 | 19 | 282 | 4 | 5 |
-| later | 11875 | 34 | 23 | 132 | 0 | 11686 |
+| M11 | 544 | 189 | 21 | 325 | 4 | 5 |
+| later | 11850 | 34 | 23 | 132 | 0 | 11661 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
 ## Out of scope
 
-794 DLLs / API set families with 73558 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
+793 DLLs / API set families with 73514 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

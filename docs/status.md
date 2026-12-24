@@ -2245,6 +2245,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   user32 has `CharUpperA`, `CharLowerA`, `CharUpperBuffA` and `CharLowerBuffA`.
   Cases `m11_wow64_xaudio2*`, `m11_wow64_dsound*`, `m11_mf_reader`,
   `m11_char_case_a` and their `m11_wow64_` twins.
+- msacm32.dll and the rest of winmm (M11, D1189), in both widths: conversion between
+  8 and 16-bit PCM formats, while compressed formats are refused, since there is no ACM
+  codec; the multimedia file functions (`mmioOpen` and the rest) on disk files, memory
+  and a program's own I/O procedures. `waveIn` reports no recording device and
+  `mciSendCommand` no MCI driver. Microsoft's own XAudio2 2.7 runs in 64-bit programs
+  too. Cases `m11_mmio`, `m11_msacm`, `m11_msvcrt_xaudio`, `m11_winmm_nocapture` and
+  their `m11_wow64_` twins.
 - 32-bit programs, five more DLLs (M11, D1148): usp10, setupapi, winhttp and
   gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
   binding functions (its server and MIDL stubs are 64-bit only). Cases

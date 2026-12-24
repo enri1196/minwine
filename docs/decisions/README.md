@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1165 entries: 1152 active, 13 superseded.
+1166 entries: 1153 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -518,7 +518,7 @@ is in `claude.md`, section "Decisions".
 | D502 | M9 Task 33: winmm timers, the period requests and timeGetTime (amends D254) | active | M9 | D505, D509 | — | [D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md](D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md) |
 | D503 | M9 Task 33: the winmm probe shares Task 32's native runs and physical session (amends D477, D496) | active | M9 | D504, D506, D510, D518, D529, D530 | — | [D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md](D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md) |
 | D504 | M9 Task 33: the waveOut and PlaySound slices start before Task 32 is done (amends D500, D503) | active | M9 | — | — | [D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md](D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md) |
-| D505 | M9 Task 33: winmm.dll, its layout, the timer thread and the time functions' answers (amends D502) | active | M9 | D509, D510 | — | [D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md](D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md) |
+| D505 | M9 Task 33: winmm.dll, its layout, the timer thread and the time functions' answers (amends D502) | active | M9 | D509, D510, D1189 | — | [D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md](D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md) |
 | D506 | M9 Task 33: the m9_winmm timer fixture and its native mode (amends D503) | active | M9 | D509 | — | [D506-m9-task-33-the-m9-winmm-timer-fixture-and-its-native-mode-amends-d503.md](D506-m9-task-33-the-m9-winmm-timer-fixture-and-its-native-mode-amends-d503.md) |
 | D507 | M9 Task 32: what native runs r1 and r2 settled (amends D479, D480, D481, D493, D496) | active | M9 | D512, D516 | — | [D507-m9-task-32-what-native-runs-r1-and-r2-settled-amends-d479-d480-d481-d493-d496.md](D507-m9-task-32-what-native-runs-r1-and-r2-settled-amends-d479-d480-d481-d493-d496.md) |
 | D508 | M9 Task 32: a diagnostic retry of Scream in run r3 (amends D477) | active | M9 | D511 | — | [D508-m9-task-32-a-diagnostic-retry-of-scream-in-run-r3-amends-d477.md](D508-m9-task-32-a-diagnostic-retry-of-scream-in-run-r3-amends-d477.md) |
@@ -1188,7 +1188,8 @@ is in `claude.md`, section "Decisions".
 | D1182 | M11: the Steam interface versions of old games, described by the runs of methods they share with later ones (amends D787, D1038, D1040, D1045, D1049) | active | M11 | — | — | [D1182-m11-the-steam-interface-versions-of-old-games.md](D1182-m11-the-steam-interface-versions-of-old-games.md) |
 | D1185 | M11 WoW64: XAudio2 for 32-bit programs (amends D1147, D1151) | active | M11 | — | — | [D1185-m11-wow64-xaudio2-for-32-bit-programs.md](D1185-m11-wow64-xaudio2-for-32-bit-programs.md) |
 | D1186 | M11 WoW64: Media Foundation for 32-bit programs | active | M11 | — | — | [D1186-m11-wow64-media-foundation-for-32-bit-programs.md](D1186-m11-wow64-media-foundation-for-32-bit-programs.md) |
-| D1187 | M11 WoW64: Microsoft's own XAudio2 2.7 runs, and what DXSETUP still lacks | active | M11 | — | — | [D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md](D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md) |
+| D1187 | M11 WoW64: Microsoft's own XAudio2 2.7 runs, and what DXSETUP still lacks | active | M11 | D1189 | — | [D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md](D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md) |
 | D1188 | M11: DirectSound through CoCreateInstance (amends D818) | active | M11 | — | — | [D1188-m11-directsound-through-cocreateinstance.md](D1188-m11-directsound-through-cocreateinstance.md) |
+| D1189 | M11: msacm32.dll, and winmm's waveIn, MCI and multimedia file functions | active | M11 | — | — | [D1189-m11-msacm32-dll-and-winmm-s-wavein-mci-and-multimedia-file-functions.md](D1189-m11-msacm32-dll-and-winmm-s-wavein-mci-and-multimedia-file-functions.md) |
 
 <!-- index:end -->
