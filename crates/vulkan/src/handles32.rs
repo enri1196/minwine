@@ -33,8 +33,9 @@ const GENERATIONS: u32 = 0x7E;
 const RESTING: usize = 1024;
 
 /// An object: its kind (`Dispatch as u8`) and the driver's handle. A command
-/// pool is `Dispatch::Global`: a node of the tree only, whose 64-bit handle
-/// the program has as it is.
+/// pool is `Dispatch::Global`: a node of the tree only, under a number that
+/// [`crate::x86::call`] makes from its device and its handle (D1164). The
+/// program has the pool's own 64-bit handle.
 type Key = (u8, u64);
 
 #[derive(Debug, Default)]
