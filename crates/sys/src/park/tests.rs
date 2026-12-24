@@ -425,6 +425,20 @@ fn a_guest_lock_or_wait_node_puts_a_stop_off() {
     signal_thread(t.state.tid.load(Ordering::SeqCst)).unwrap();
     assert_eq!(t.join(), GuestReturn::ThreadExited(3));
 
+    // Sent somewhere else, the thread need not come back to give it up
+    // (D1218).
+    let at = 0x2500_00D0_0000;
+    let mut t = Target::start(at, &LOOP, [at + DATA, 0, 0], no_gate());
+    t.wait_counting();
+    t.word(counts).store(1 << 32, Ordering::SeqCst);
+    let mut c = t.state.capture().unwrap();
+    (c.rip, c.rsp) = (at + 7, c.rsp - 64);
+    t.state.change(&c, Context::CONTROL).unwrap();
+    assert_eq!(t.word(counts).load(Ordering::SeqCst), 0);
+    t.state.kill(6);
+    assert!(matches!(t.state.sync(), Ok(()) | Err(StopError::Gone)));
+    assert_eq!(t.join(), GuestReturn::ThreadExited(6));
+
     let at = 0x2500_0090_0000;
     let mut t = Target::start(at, &LOOP, [at + DATA, 0, 0], no_gate());
     t.wait_counting();
@@ -443,6 +457,26 @@ fn a_guest_lock_or_wait_node_puts_a_stop_off() {
     t.assert_stopped();
     t.state.kill(4);
     assert_eq!(t.join(), GuestReturn::ThreadExited(4));
+}
+
+/// A thread that is to finish its wait and end goes back to that wait,
+/// whatever change came before (D1218): the change would skip the end.
+#[test]
+fn a_kill_that_waits_for_the_guest_drops_a_change() {
+    let at = 0x2500_00E0_0000;
+    let (gate, inside, go) = held_gate();
+    let mut t = Target::start(at, &gate_caller().0, [0; 3], gate);
+    inside.recv().unwrap();
+    t.word(TEB + offset_of!(TebBlock, no_stop) as u64).store(1 << 32, Ordering::SeqCst);
+    let mut c = t.state.capture().unwrap();
+    (c.rip, c.rbx) = (at, 0x300);
+    t.state.change(&c, Context::CONTROL | Context::INTEGER).unwrap();
+    t.state.kill(6);
+    t.state.sync().unwrap();
+    go.send(()).unwrap();
+    // This code does not enter the gate to end, as ntdll's does.
+    assert_eq!(t.join(), GuestReturn::Returned(0x10 + 0x2222 + 0x2222));
+    assert_eq!(t.word(TEB + offset_of!(TebBlock, stop_pending) as u64).load(Ordering::SeqCst), 1);
 }
 
 #[test]

@@ -327,6 +327,7 @@ pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 pub use process::{
     Curdir, IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, KSystemTime,
     KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock, UserApcRecord,
+    WaitNode,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -335,7 +336,7 @@ pub(crate) use process::{IoCounters, JobObjectBasicLimitInformation, JobObjectEx
 #[cfg(target_pointer_width = "32")]
 pub use process::{
     Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
-    TebBlock, UserApcRecord,
+    TebBlock, UserApcRecord, WaitNode,
 };
 #[cfg(target_pointer_width = "64")]
 pub use rawinput::{

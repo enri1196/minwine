@@ -9,6 +9,7 @@
 //! `ntdll!RtlUserThreadStart(start, argument)`. When its guest code ends
 //! the thread (`NtTerminateThread`), it frees the stack and TEB.
 
+use std::mem::offset_of;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,7 +17,7 @@ use std::sync::atomic::Ordering;
 use gateway::{CallCtx, Completion, NtGateway};
 use nt_abi::local::CreateThread;
 use nt_abi::{NtReply, Output};
-use nt_types::abi::{ClientId, Context};
+use nt_types::abi::{ClientId, Context, TebBlock, WaitNode};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use sys::entry::{GuestReturn, StartReturn};
@@ -593,6 +594,7 @@ impl<H: Host> Runtime<H> {
     /// no TLS callback runs (`TerminateThread`'s documentation). Then its
     /// NT object is signaled. The process's exit code if it was the last.
     pub(crate) fn finish_killed_thread(&self, tid: u32) -> Option<u32> {
+        self.end_wait_node(tid);
         sys::park::killed()?;
         let gateway = self.in_process.as_ref()?;
         self.loader.release_all(tid);
@@ -603,6 +605,25 @@ impl<H: Host> Runtime<H> {
                 Some(exit_status)
             }
             _ => None,
+        }
+    }
+}
+
+impl<H: Host> Runtime<H> {
+    /// Thread `tid` has left guest code for good: mark its node in ntdll's
+    /// wait table (D1218), which may still be linked, so that no wake-up goes
+    /// to it and another thread may have it.
+    fn end_wait_node(&self, tid: u32) {
+        let Some(t) = self.threads.get(tid) else { return };
+        let word = if self.wow64_process.get().is_some() {
+            u64::from(loader::process::x86::TEB32_OFFSET) + TebBlock::x86_offset("wait_node") as u64
+        } else {
+            offset_of!(TebBlock, wait_node) as u64
+        };
+        let mut node = [0u8; 8];
+        if self.mem.read(t.teb + word, &mut node).is_ok() && node != [0; 8] {
+            let at = u64::from_le_bytes(node).wrapping_add(offset_of!(WaitNode, ended) as u64);
+            let _ = self.mem.write(at, &1u32.to_le_bytes());
         }
     }
 }

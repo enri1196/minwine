@@ -390,9 +390,11 @@ impl ParkState {
     /// Serve a `CAPTURE` or `EDIT` in guest code, on the signal frame.
     fn serve_in_guest(&self, r: u32, f: &mut SignalFrame) {
         if r & EDIT != 0 {
-            let mut c = f.context();
-            c.copy_parts(&self.edit.load(), self.edit_flags.load(Ordering::Relaxed));
-            f.set_context(&c);
+            let from = f.context();
+            let mut to = from;
+            to.copy_parts(&self.edit.load(), self.edit_flags.load(Ordering::Relaxed));
+            f.set_context(&to);
+            abandon_wait(&from, &to);
             self.answer(EDIT, 0);
         }
         if r & CAPTURE != 0 {
@@ -611,10 +613,11 @@ fn guest_counts() -> (u32, u32) {
     (w as u32, (w >> 32) as u32)
 }
 
-/// The thread goes on at `to` instead of returning from the call at `from`.
-/// A wait it was in is over for good, and with it the count of its entry in
-/// the guest's wait table: nothing would take it back, and the thread could
-/// never be ended (D1190).
+/// The thread goes on at `to` instead of `from`. If it was in a wait on an
+/// address, nothing says that it ever comes back there to give up `no_kill`,
+/// and until it did it could not be ended (D1190): the mark goes. The thread
+/// may come back all the same, so ntdll takes the mark for no more than a
+/// wish, and the entry it leaves in the wait table outlives it (D1218).
 fn abandon_wait(from: &Context, to: &Context) {
     if (from.rip, from.rsp) != (to.rip, to.rsp)
         && let Some(w) = block_word(offset_of!(TebBlock, no_stop), TebBlock::NO_STOP_32)
@@ -661,6 +664,13 @@ fn settle(p: &'static ParkState, to: bool, place: Place) -> Leave {
             if no_stop == 0 && no_kill == 0 {
                 SETTLING.with(|s| s.set(false));
                 return Leave::End(p.code.load(Ordering::Acquire));
+            }
+            // The thread is to finish its wait and end there. What another
+            // thread changed of it before would send it past that, and once
+            // it runs guest code nothing asks it to end any more (D1218).
+            if p.change_waits(r, crate::gate::frame_address()) {
+                p.take_change();
+                r &= !EDITED;
             }
             put_off();
         } else if r & SUSPEND != 0 && !stays {
@@ -726,6 +736,8 @@ fn go_on_changed(p: &ParkState, status: u32, outer: u64) -> ! {
     abandon_wait(&call, &context);
     let apply = Apply { context, stack_top: crate::gate::frame_stack_top(), outer };
     APPLY.with(|a| a.set(&apply));
+    // The handler must find the registers once it is let in.
+    compiler_fence(Ordering::SeqCst);
     SETTLING.with(|s| s.set(false));
     compiler_fence(Ordering::SeqCst);
     loop {

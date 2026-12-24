@@ -303,6 +303,21 @@ fn a_32_bit_thread_ends_in_code_and_in_a_call() {
     t.state.sync().unwrap();
     go.send(()).unwrap();
     assert_eq!(t.join(), GuestReturn::ThreadExited(6));
+
+    // Nor when the thread is to finish a wait first: it goes back to it, and
+    // ends there, which this code does not do (D1218).
+    let (gate, inside, go) = held_gate();
+    let Some(mut t) = Target::start(0x62C0_0000, &gate_caller().0, gate) else { return };
+    inside.recv().unwrap();
+    t.word(TEB32 + TebBlock::NO_STOP_32 as u32).store(1 << 32, Ordering::SeqCst);
+    let mut c = t.state.capture().unwrap();
+    (c.rip, c.rbx) = (t.at(0), 0x300);
+    t.state.change(&c, CONTROL | INTEGER).unwrap();
+    t.state.kill(6);
+    t.state.sync().unwrap();
+    go.send(()).unwrap();
+    assert_eq!(t.join(), GuestReturn::Returned(0x10 + 0x2222 + 0x2222 + 1));
+    assert_eq!(t.word(TEB32 + TebBlock::STOP_PENDING_32 as u32).load(Ordering::SeqCst) as u32, 1);
 }
 
 /// `mov ebx, [esp+4]; mov esi, [PAGE]; 1: lock inc dword [ebx]; mov ecx, 4000;
