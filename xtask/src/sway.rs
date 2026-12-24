@@ -113,7 +113,8 @@ fn mode_text(size: (u32, u32), refresh_mhz: Option<u32>) -> String {
 const SWAY_VARS: [&str; 2] = ["SWAYSOCK", "I3SOCK"];
 
 /// The configuration a run writes for its sway: its outputs (D824), no
-/// helpers, no borders.
+/// helpers, no borders, and no minimum size: sway's own makes a floating
+/// window smaller than 75x50 larger, and the program is told (D1101).
 pub fn config(opts: &Options) -> String {
     let mut s = String::from(
         "# Written by `cargo xtask targets run` for one target run (D733).\n\
@@ -127,7 +128,8 @@ pub fn config(opts: &Options) -> String {
     s.push_str(
         "default_border none\n\
          default_floating_border none\n\
-         focus_follows_mouse no\n",
+         focus_follows_mouse no\n\
+         floating_minimum_size 1 x 1\n",
     );
     s.push_str(&format!("seat {SEAT} hide_cursor 0\n"));
     if opts.floating {

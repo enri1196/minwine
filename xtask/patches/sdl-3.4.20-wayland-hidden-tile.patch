@@ -1,0 +1,25 @@
+minwine's patch to SDL 3.4.20 (release-3.4.20, archive SHA-256
+5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb),
+applied by `cargo xtask sdl-build` after the archive and this file are
+verified (docs/dependencies.md §5, decision D1105). Zlib licence: this
+is an altered source version, marked as such in the changed code.
+
+A hidden window kept the tiled state of its last show, so a size set while
+it was hidden was not kept as its floating size. The next show assumed the
+older floating size, and dropped the compositor's size for the tile when it
+was the same as that one. Hiding a window now ends its tiled state.
+
+--- a/src/video/wayland/SDL_waylandwindow.c
++++ b/src/video/wayland/SDL_waylandwindow.c
+@@ -2289,6 +2289,11 @@
+     wl_surface_commit(wind->surface);
+ 
+     SDL_zero(wind->shell_surface);
++
++    // minwine: altered from upstream SDL 3.4.20 (minwine decision D1105).
++    // An unmapped window has no tile: a size set while it is hidden is its floating size.
++    window->tiled = false;
++
+     wind->show_hide_sync_required = true;
+     struct wl_callback *cb = wl_display_sync(_this->internal->display);
+     wl_callback_add_listener(cb, &show_hide_sync_listener, (void *)((uintptr_t)window->id));

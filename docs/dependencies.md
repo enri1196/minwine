@@ -518,7 +518,7 @@ and checks that the installed `sdl3.pc` names 3.4.20. SDL is always linked
 (D228), so this step must run before any build of the workspace, on the
 development host and in CI.
 
-**minwine's patches (D497, D1100).** SDL is built from the verified archive with
+**minwine's patches (D497, D1100, D1105).** SDL is built from the verified archive with
 committed patches, each checked against its own SHA-256 before use (D1026's
 second patch was removed by D1033, with the GLES renderer it fixed):
 
@@ -526,6 +526,7 @@ second patch was removed by D1033, with the GLES renderer it fixed):
 |---|---|---|
 | `xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch` | `1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b` | `src/audio/pipewire/SDL_pipewire.c`, `PIPEWIRE_OpenDevice`: a stream opened on a specific node (`target.object` set) also gets `node.dont-reconnect = true`, so WirePlumber's `linking.follow-default-target` does not move it to the next default; SDL moves the devices opened as a default itself |
 | `xtask/patches/sdl-3.4.20-wayland-released-output.patch` | `6cde329a039c024c376b184274579fb5e34d1e3230b67fd4ee5c79224e017702` | `src/video/wayland/SDL_waylandwindow.c`, `handle_surface_enter` and `handle_surface_leave`: a `wl_surface.enter` or `leave` for an output the client has already released, which libwayland passes as NULL, is ignored; SDL read through it and the program ended (D1100) |
+| `xtask/patches/sdl-3.4.20-wayland-hidden-tile.patch` | `30e5e02a345e04d9d41335de97025277b3f57ff4064d35d7f692edb62aebdeee` | `src/video/wayland/SDL_waylandwindow.c`, `Wayland_HideWindow`: a hidden window is no longer tiled, so a size set while it is hidden is kept as its floating size; the next show assumed an older one and dropped the tile's size when the two were equal (D1105) |
 
 The archive pin is unchanged. `sdl-build` unpacks the archive afresh into
 `target/deps/sdl3-patched/` and applies the patches with

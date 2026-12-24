@@ -1,0 +1,14 @@
+# M10, D1101, self-checking (tests/guest-progs/m10_shown_size.c): a window
+# made hidden, worked on and then shown has a client as big as its surface
+# (the Vulkan surface's currentExtent) and the size of its last WM_SIZE, also
+# when the compositor gives it another size than the program asked. Only a
+# tiling compositor does that at a show: under a floating one the case passes
+# without D1101 too, so run it in sway with its default tiling as well. No
+# native run (a tiling compositor has no Windows counterpart), so no goldens.
+# In a headless sway of 1280x800 it failed before D1101 (client 960x600,
+# surface 1280x800) and passes since, on RADV on 2026-12-24.
+exe = m10_shown_size.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = nested-wayland physical-desktop

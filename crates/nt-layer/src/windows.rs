@@ -342,10 +342,14 @@ pub struct Geometry {
     /// SWP_FRAMECHANGED: WM_ERASEBKGND over the client once, leaving no
     /// update region (run r2, spw-trace-framechanged).
     pub erase_once: bool,
-    /// Compositor sizes still to ignore after a show: SDL maps a shown
-    /// window at the size it was created with before the size asked again
-    /// arrives (D341).
+    /// Compositor sizes until a shown window counts as placed (D994): its
+    /// output reports before then are the compositor's placement.
     pub settling: u32,
+    /// SDL runs the commands of a show: the sizes it reports meanwhile may be
+    /// its own steps to the size asked, not the compositor's (D1101).
+    pub showing: bool,
+    /// The last size reported while `showing`.
+    pub shown_size: Option<(i32, i32)>,
     /// A SetWindowPos in progress: its source and the rectangles before.
     pub pending: Option<PendingPos>,
     /// SetParent moved the window to another parent: its next
@@ -415,6 +419,21 @@ impl Geometry {
             }
             None => false,
         }
+    }
+
+    /// The commands of a show go to SDL.
+    pub fn begin_show(&mut self) {
+        self.showing = true;
+        self.shown_size = None;
+    }
+
+    /// SDL has answered a show's commands, and with them every size asked so
+    /// far. True when the compositor gave the window another size than the one
+    /// asked: no later report need name it (D1101).
+    pub fn end_show(&mut self) -> bool {
+        self.showing = false;
+        self.requested.clear();
+        self.shown_size.take().is_some_and(|s| s != self.asked)
     }
 
     pub fn ask_state(&mut self, state: u32) {

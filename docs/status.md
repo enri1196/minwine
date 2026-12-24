@@ -2078,8 +2078,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - A display that changes its mode while a program runs no longer ends the program under
   sway (M10, D1100): SDL read an output that was already released. Seen with OpenGL and
   Direct3D 11 programs; fixed by a second patch to the pinned SDL.
-- Open (M10): OpenTTD draws at the size it asked for when sway gives its window another
-  one, and leaves the rest black. Other programs are told the new size and follow it.
 - Class information and ANSI controls (M10, D1103, D1104): `GetClassInfoA/W`, which ended
   the program before, and their Ex forms give a class's procedure and menu name in the
   caller's character set, so an ANSI program can build its own class around Edit or
@@ -2093,6 +2091,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Known limit (M10): OpenGL through Mesa's Zink can lose the first frame of a rendering
   thread when another thread resizes the window at that moment. It is a bug in Mesa
   ([`zink-lost-first-frame.md`](m10-evidence/opengl/zink-lost-first-frame.md)).
+- A shown window takes the size the compositor gives it from the first report on (M10,
+  D1101). OpenTTD drew 960x600 in a larger sway tile and left the rest black, also after
+  the display changed its size. A client that fills an output without a compositor frame
+  is no longer 19 rows short. A tiled window that is hidden, sized and shown again fills
+  its tile (D1105, a third patch to the pinned SDL).
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation

@@ -299,6 +299,17 @@ fn default_minmax(ds: &DisplayState, w: &Window) -> [i32; 10] {
     [0, 0, m.width() + 2 * f, m.height() + 2 * f, -f, -f, mtx, mty, xx, xy]
 }
 
+/// The compositor's client may fill the output, as it draws the frame outside
+/// it or not at all: the maximum track size, which leaves no room for the
+/// caption then, bounds it only where the program changed it (D1101).
+fn unbound_by_default(mm: &mut [i32; 10], default: &[i32; 10]) {
+    for i in 8..10 {
+        if mm[i] == default[i] {
+            mm[i] = i32::MAX;
+        }
+    }
+}
+
 /// A maximized window's rectangle: the work area with the frame outside
 /// it, unless WM_GETMINMAXINFO changed the maximized size or position
 /// (run r2: sw-*-maximize, minmax-maximize).
@@ -409,6 +420,25 @@ fn queue_dpi_change(ui: &mut Desktop, h: u64, dpi: u32, now: u64) {
     queue_private(ui, h, private::DPI_CHANGED, u64::from(dpi), 0, now);
 }
 
+/// Queue the work that gives window `h` a client of `client`.
+fn queue_size(ui: &mut Desktop, h: u64, client: (i32, i32), now: u64) {
+    let Ok(w) = ui.windows.get(h) else { return };
+    let r = w.geo.rect;
+    let (fw, fh) = (r.width() - w.geo.client.width(), r.height() - w.geo.client.height());
+    queue_private(ui, h, private::SIZE, pack(r.left, r.top), pack(client.0 + fw, client.1 + fh), now);
+}
+
+/// SDL has answered the commands of window `h`'s show (D1101): the size it
+/// came to meanwhile becomes geometry work when it is not the one asked.
+pub(crate) fn show_answered(ui: &mut Desktop, h: u64, now: u64) {
+    let Ok(w) = ui.windows.get_mut(h) else { return };
+    if w.geo.end_show() && w.visible && w.parent == 0 && !w.geo.fullscreen && w.geo.state != ShowState::Minimized {
+        // The work reads the size of the moment it runs (`pos_begin`).
+        let client = (w.geo.client.width(), w.geo.client.height());
+        queue_size(ui, h, client, now);
+    }
+}
+
 fn pack(a: i32, b: i32) -> u64 {
     u64::from(a as u32) | (u64::from(b as u32) << 32)
 }
@@ -480,10 +510,13 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
                 w.geo.answered_size((*lw, *lh));
                 return;
             }
-            // After a show, sizes up to the one asked again are stale.
             if w.geo.settling > 0 {
                 w.geo.settling = if w.geo.asked == (*lw, *lh) { 0 } else { w.geo.settling - 1 };
-                w.geo.answered_size((*lw, *lh));
+            }
+            // SDL's own steps to the size asked, or the compositor's size:
+            // `show_answered` tells them apart (D1101).
+            if w.geo.showing {
+                w.geo.shown_size = Some((*lw, *lh));
                 return;
             }
             // An answer to a size asked of the compositor is no user resize.
@@ -510,9 +543,7 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
             }
             // The client becomes the compositor's; the frame stays around it
             // (the size is read again when the work is done).
-            let r = w.geo.rect;
-            let (fw, fh) = (r.width() - w.geo.client.width(), r.height() - w.geo.client.height());
-            queue_private(ui, *h, private::SIZE, pack(r.left, r.top), pack(cw + fw, ch + fh), now);
+            queue_size(ui, *h, (cw, ch), now);
         }
         E::Display(h, key, _scale) => {
             let Some(reported) = ui.display.topology.by_key(*key).cloned() else { return };
@@ -1661,6 +1692,7 @@ impl<H: Host> Runtime<H> {
         let (hwnd, _after, r, flags) = self.read_windowpos(a[0])?;
         let mm = if a[1] != 0 { Some(self.read_minmax(a[1])?) } else { None };
         let mut ui = lock(&self.windows);
+        let default = default_minmax(&ui.display, ui.windows.get(hwnd)?);
         // A top-level window's z-order move is a change (M9 Task 26, D366;
         // run r3 act-swp-top-a-trace: WM_WINDOWPOSCHANGED 0x1803 after it).
         let z_changes = flags & (SWP_NOZORDER | SWP_HIDEWINDOW) == 0 && ui.windows.would_place(hwnd, _after);
@@ -1674,9 +1706,12 @@ impl<H: Host> Runtime<H> {
             let (mut cx, mut cy) = (r.width().max(0), r.height().max(0));
             // The track sizes bound a window that is not being minimized
             // (run r2: a minimized window is 160 by 28 whatever they say).
-            if let Some(m) = mm
+            if let Some(mut m) = mm
                 && p.state != Some(ShowState::Minimized)
             {
+                if p.from_compositor {
+                    unbound_by_default(&mut m, &default);
+                }
                 cx = cx.clamp(m[6].min(m[8]), m[8].max(m[6]));
                 cy = cy.clamp(m[7].min(m[9]), m[9].max(m[7]));
             }
@@ -2104,7 +2139,14 @@ impl<H: Host> Runtime<H> {
                 );
             }
         }
+        let shown = native.show == Some(true);
+        if shown && let Ok(w) = lock(&self.windows).windows.get_mut(hwnd) {
+            w.geo.begin_show();
+        }
         self.apply_native(native);
+        if shown {
+            show_answered(&mut lock(&self.windows), hwnd, self.now_ms());
+        }
         // Keep pointer confinement and relative mode in step with window
         // geometry and fullscreen transitions (D432).
         self.sync_pointer();

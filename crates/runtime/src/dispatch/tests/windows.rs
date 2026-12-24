@@ -15,6 +15,9 @@ struct Native {
     fail: Arc<AtomicBool>,
     trace: Arc<Mutex<Vec<Video>>>,
     events: Arc<Mutex<Vec<platform::video::WindowEvent>>>,
+    /// The size a `Place` answers, one unit to a pixel; an empty answer
+    /// without one.
+    place: Arc<Mutex<Option<(i32, i32)>>>,
 }
 impl Backend for Native {
     fn tid(&self) -> u32 {
@@ -32,6 +35,9 @@ impl Backend for Native {
         self.trace.lock().unwrap().push(c.clone());
         if matches!(c, Video::Create { .. }) && self.fail.load(Ordering::Relaxed) {
             return Err("injected create failure".into());
+        }
+        if let (Video::Place { .. }, Some((w, h))) = (&c, *self.place.lock().unwrap()) {
+            return Ok([0, 0, w, h, w, h, 0].iter().flat_map(|v: &i32| v.to_le_bytes()).collect());
         }
         Ok(if matches!(c, Video::Create { .. }) { b"wayland".to_vec() } else { Vec::new() })
     }
@@ -790,6 +796,163 @@ fn fullscreen_monitor_change_updates_dpi_and_drops_stale_compositor_move() {
         let w = ui.windows.get(h).unwrap();
         assert_eq!((w.geo.monitor_dpi, w.geo.dpi_queued), (96, 0));
     }
+
+    client.stop();
+    join.join().unwrap();
+}
+/// D1101: a window's show and the size a tiling compositor gives it instead
+/// (OpenTTD under sway). SDL reports only sizes that change, so the size
+/// asked is never reported: the compositor's is taken all the same, whether
+/// it comes while SDL runs the show's commands or after them, and each later
+/// one too. It is not cut by the default maximum track size, which has no
+/// room for the frame around a client that fills the output; a maximum of
+/// the program's own bounds it.
+#[test]
+fn a_shown_window_takes_the_size_the_compositor_gives_it() {
+    use display::Rect as R;
+    use display::dpi::{Awareness, Context};
+    use display::topology::Output;
+    use nt_types::window::{pos, private};
+    use platform::video::WindowEvent as E;
+
+    let t = T::new("show-compositor-size");
+    t.mock();
+    let native = Native::default();
+    let events = native.events.clone();
+    let place = native.place.clone();
+    let (mut owner, client) = Owner::new(native);
+    t.rt.platform.set(client.clone()).unwrap();
+    // As the runtime's waker: events reach the windows before the command
+    // whose pump brought them is answered.
+    let (source, windows) = (client.clone(), t.rt.windows.clone());
+    client.set_waker(Arc::new(move || {
+        for e in source.drain_window_events() {
+            crate::geometry::geometry_event(&mut lock(&windows), &e, 0);
+        }
+    }));
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    // The thread's message queue.
+    assert_eq!(win(&t, op::PEEK, &[t.page + 0x2000, 0, 0, 0, 0, t.page + 0x3300]), (0, 0));
+
+    let (wpos, params, minmax) = (t.page + 0x3000, t.page + 0x3100, t.page + 0x3200);
+    let client_of = |h: u64| {
+        let ui = lock(&t.rt.windows);
+        let c = ui.windows.get(h).unwrap().geo.client;
+        (c.width(), c.height())
+    };
+    // One SetWindowPos as user32 does it, WM_NCCALCSIZE's frame 8, 31, 8, 8.
+    let set_pos = |h: u64, cx: i32, cy: i32, flags: u64, how: u64, max: Option<(i32, i32)>| {
+        if win(&t, op::POS_BEGIN, &[h, 0, 0, 0, cx as u64, cy as u64, flags, wpos, how]) == (0, 0) {
+            return;
+        }
+        assert_eq!(win(&t, op::POS_MINMAX, &[h, minmax]).1, 0);
+        if let Some((w, h)) = max {
+            t.mem.write(minmax + 32, &[w.to_le_bytes(), h.to_le_bytes()].concat()).unwrap();
+        }
+        let (steps, e) = win(&t, op::POS_CALC, &[wpos, minmax, params]);
+        assert_eq!(e, 0);
+        let calculated = steps & pos::NCCALC != 0;
+        if calculated {
+            let b = t.mem.read_vec(params, 16).unwrap();
+            let v = |i: usize| i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+            t.mem.write(params, &R::new(v(0) + 8, v(1) + 31, v(2) - 8, v(3) - 8).to_bytes()).unwrap();
+        }
+        assert_eq!(win(&t, op::POS_COMMIT, &[wpos, if calculated { params } else { 0 }]).1, 0);
+    };
+    // How many sizes are queued as geometry work (the work reads the size
+    // itself when it runs).
+    let work = || {
+        let mut ui = lock(&t.rt.windows);
+        let ui = &mut *ui;
+        let mut sizes = 0;
+        while let nt_layer::messages::Next::Sent(id, e) =
+            ui.queues.next(t.rt.ctx.tid, Default::default(), true, u32::MAX, 1000, &ui.windows, &|_| true)
+        {
+            sizes += i32::from(e.message == private::SIZE);
+            ui.queues.received(t.rt.ctx.tid, id, 0, 1000);
+        }
+        sizes
+    };
+    // A size of the compositor's: SDL holds it and reports it at the pump of
+    // the next command.
+    let configure = |h: u64, sizes: &[(i32, i32)]| {
+        *place.lock().unwrap() = sizes.last().copied();
+        events.lock().unwrap().extend(sizes.iter().map(|&(w, ht)| E::Size(h, w, ht, w, ht)));
+    };
+    let hidden = |name: &str| {
+        let h = live_window(&t, name);
+        let mut ui = lock(&t.rt.windows);
+        ui.display.known = true;
+        let _ = ui.display.process.set_context(display::dpi::PER_MONITOR_AWARE_V2);
+        ui.display.topology.update(&[Output {
+            key: 1,
+            name: "HEADLESS-1".into(),
+            logical: R::sized(0, 0, 1280, 800),
+            usable: R::sized(0, 0, 1280, 800),
+            pixels: (1280, 800),
+            scale_milli: 1000,
+            refresh_mhz: 60_000,
+            primary: true,
+            compositor_primary: false,
+            connector: None,
+            edid: None,
+        }]);
+        let monitor = ui.display.topology.by_key(1).unwrap().handle;
+        let w = ui.windows.get_mut(h).unwrap();
+        w.style = 0x00CF_0000;
+        w.visible = false;
+        w.geo.context = Some(Context::of(Awareness::PerMonitorV2, 96));
+        w.geo.rect = R::sized(0, 0, 976, 639);
+        w.geo.normal = w.geo.rect;
+        w.geo.client = R::sized(8, 31, 960, 600);
+        w.geo.monitor = monitor;
+        w.geo.monitor_dpi = 96;
+        w.geo.need_size = false;
+        w.geo.asked = (960, 600);
+        h
+    };
+    let show = |h: u64| set_pos(h, 0, 0, 0x43, 0, None);
+    let answer = |h: u64, max| set_pos(h, 0, 0, 0x14, pos::FROM_COMPOSITOR, max);
+
+    // The compositor's size comes with the show's commands.
+    let h = hidden("tiled-during");
+    configure(h, &[(1280, 800), (1280, 800)]);
+    show(h);
+    assert_eq!(work(), 1, "one SetWindowPos with the size that came with the show");
+    answer(h, None);
+    assert_eq!(client_of(h), (1280, 800), "the client is the compositor's, not cut by the track size");
+    assert_eq!(work(), 0);
+
+    // It comes after them, in the first report there is.
+    let h = hidden("tiled-after");
+    configure(h, &[]);
+    show(h);
+    assert_eq!(work(), 0);
+    for size in [(1280, 800), (1600, 900), (1920, 1080), (1280, 800)] {
+        configure(h, &[size]);
+        // Any command: its pump reports the size.
+        let c = platform::service::Command::Window(Video::Place { id: h });
+        client.submit(client.generation(), c).unwrap().wait(std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(work(), 1, "{size:?} is work for the window");
+        answer(h, None);
+        assert_eq!(client_of(h), size);
+        assert_eq!(work(), 0);
+    }
+
+    // SDL's own steps to the size asked are none.
+    let h = hidden("own-steps");
+    configure(h, &[(1, 1), (960, 600)]);
+    show(h);
+    assert_eq!(work(), 0);
+    assert_eq!(client_of(h), (960, 600));
+
+    // The program's own maximum still bounds the window.
+    let h = hidden("own-maximum");
+    configure(h, &[(1280, 800)]);
+    show(h);
+    assert_eq!(work(), 1);
+    answer(h, Some((1016, 739)));
+    assert_eq!(client_of(h), (1000, 700));
 
     client.stop();
     join.join().unwrap();

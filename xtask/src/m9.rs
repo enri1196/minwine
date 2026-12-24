@@ -58,9 +58,9 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DSDL_RPATH=OFF",
 ];
 
-/// minwine's patches to the pinned SDL source (D497, D1100), applied in this order by
-/// `sdl-build`: the path under the repository and the file's SHA-256.
-pub const SDL_PATCHES: [(&str, &str); 2] = [
+/// minwine's patches to the pinned SDL source (D497, D1100, D1105), applied in this order
+/// by `sdl-build`: the path under the repository and the file's SHA-256.
+pub const SDL_PATCHES: [(&str, &str); 3] = [
     (
         "xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch",
         "1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b",
@@ -68,6 +68,10 @@ pub const SDL_PATCHES: [(&str, &str); 2] = [
     (
         "xtask/patches/sdl-3.4.20-wayland-released-output.patch",
         "6cde329a039c024c376b184274579fb5e34d1e3230b67fd4ee5c79224e017702",
+    ),
+    (
+        "xtask/patches/sdl-3.4.20-wayland-hidden-tile.patch",
+        "30e5e02a345e04d9d41335de97025277b3f57ff4064d35d7f692edb62aebdeee",
     ),
 ];
 
