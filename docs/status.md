@@ -2258,8 +2258,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `_d3dreflect`; `m11_d3d8_triangle` is Direct3D 8 in 64-bit.
 - 32-bit programs, the C++ library (M11, D1175, D1176): `msvcp140.dll` and
   `msvcp140_2.dll`, with the names and object layouts of Microsoft's x86 build.
-  Five answers follow Microsoft's DLL in both widths (D1177). Cases
-  `m11_wow64_msvcp*` and `m11_wow64_mfc_crt*`.
+  Five answers follow Microsoft's DLL in both widths (D1177). A program that ships
+  only Microsoft's `msvcp140.dll` runs on minwine's runtime below it, which has
+  `__AdjustPointer`, `__strncnt` and `lgammal` (D1178). Cases `m11_wow64_msvcp*` and
+  `m11_wow64_mfc_crt*`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

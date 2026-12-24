@@ -4720,7 +4720,7 @@ api-ms-win-crt-string-l1-1-0.dll	__iscsym	core	later	missing	POST	post-M9	tier-d
 api-ms-win-crt-string-l1-1-0.dll	__iscsymf	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	__iswcsym	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	__iswcsymf	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-string-l1-1-0.dll	__strncnt	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-string-l1-1-0.dll	__strncnt	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	__wcsncnt	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_isalnum_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_isalpha_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21652,7 +21652,7 @@ ucrtbase.dll	__stdio_common_vswprintf	core	M8	partial	POST	post-M9	tier-default-
 ucrtbase.dll	__stdio_common_vswprintf_p	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__stdio_common_vswprintf_s	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__stdio_common_vswscanf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	__strncnt	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	__strncnt	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__sys_errlist	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__sys_nerr	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__threadhandle	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -23722,6 +23722,7 @@ ucrtbase.dll	ldexp	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	ldiv	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	lgamma	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	lgammaf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	lgammal	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	llabs	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	lldiv	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	llrint	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -25204,7 +25205,7 @@ vcruntime140.dll	_CxxThrowException	core	M8	partial	POST	post-M9	tier-default-po
 vcruntime140.dll	_FindAndUnlinkFrame	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 vcruntime140.dll	_IsExceptionObjectToBeDestroyed	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 vcruntime140.dll	_SetWinRTOutOfMemoryExceptionCallback	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-vcruntime140.dll	__AdjustPointer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+vcruntime140.dll	__AdjustPointer	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 vcruntime140.dll	__BuildCatchObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 vcruntime140.dll	__BuildCatchObjectHelper	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 vcruntime140.dll	__C_specific_handler	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked

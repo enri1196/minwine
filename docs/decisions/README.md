@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1152 entries: 1139 active, 13 superseded.
+1153 entries: 1140 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1177,5 +1177,6 @@ is in `claude.md`, section "Decisions".
 | D1175 | M11 WoW64: msvcp140's x86 names, conventions and entries are generated from its x64 export list (amends D1129, D1150) | active | M11 | — | — | [D1175-m11-the-x86-names-of-the-cxx-library-come-from-its-x64-names.md](D1175-m11-the-x86-names-of-the-cxx-library-come-from-its-x64-names.md) |
 | D1176 | M11 WoW64: the C++ library in 32-bit programs: object layouts, vftables, exceptions and how it is tested (amends D169) | active | M11 | — | — | [D1176-m11-the-cxx-library-in-32-bit-programs-layouts-tables-and-tests.md](D1176-m11-the-cxx-library-in-32-bit-programs-layouts-tables-and-tests.md) |
 | D1177 | M11: msvcp140's answers corrected from runs of Microsoft's DLL (amends D169, D881, D906) | active | M11 | — | — | [D1177-m11-msvcp140-answers-corrected-from-runs-of-microsoft-s-dll.md](D1177-m11-msvcp140-answers-corrected-from-runs-of-microsoft-s-dll.md) |
+| D1178 | M11: __AdjustPointer, __strncnt and lgammal, which Microsoft's msvcp140.dll imports | active | M11 | — | — | [D1178-m11-the-three-runtime-functions-microsoft-s-msvcp140-imports.md](D1178-m11-the-three-runtime-functions-microsoft-s-msvcp140-imports.md) |
 
 <!-- index:end -->
