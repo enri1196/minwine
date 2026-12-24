@@ -468,24 +468,34 @@ static void elsewhere(void) {
     CloseHandle(t);
 }
 
-// Threads sent elsewhere while they start, wherever the stop finds them.
+// Threads sent elsewhere while they start: before their first instruction and
+// in the program. One that is stopped in a DLL's attach may hold a lock (the
+// heap's), which it would take along; it gets its registers back as they are.
 static void while_it_starts(void) {
-    int ok = 1;
+    DWORD first = (DWORD)GetProcAddress(GetModuleHandleA("ntdll"), "RtlUserThreadStart");
+    int ok = 1, sent = 0;
     for (int i = 0; i < 300; i++) {
         work w = {0};
         CONTEXT c;
         HANDLE t = start(spin, &w);
-        for (volatile int k = (i * 997) % 60000; k; k--)
-            ;
+        if (i % 4 == 3)
+            wait_ready(&w);
+        else
+            for (volatile int k = (i * 997) % 60000; k; k--)
+                ;
         ok &= SuspendThread(t) == 0;
         c.ContextFlags = CONTEXT_CONTROL;
         ok &= GetThreadContext(t, &c);
-        redirect(&c, landed, 1000 + i);
+        int away = c.Eip == first || in_module(NULL, c.Eip);
+        if (away)
+            redirect(&c, landed, 1000 + i);
         ok &= SetThreadContext(t, &c);
-        ok &= ResumeThread(t) == 1 && ended(t, 1000 + i);
+        w.stop = !away;
+        ok &= ResumeThread(t) == 1 && ended(t, away ? 1000 + i : 3);
+        sent += away;
         CloseHandle(t);
     }
-    check("threads sent elsewhere as they start (rule)", ok);
+    check("threads sent elsewhere as they start (rule)", ok && sent >= 75);
 }
 
 static void registers(int rounds) {
@@ -669,7 +679,12 @@ static void sockets(void) {
     Sleep(50);
     check("ends in accept", TerminateThread(t, 31) && ended(t, 31));
     CloseHandle(t);
-    connect(c, (struct sockaddr *)&a, sizeof a);
+    if (connect(c, (struct sockaddr *)&a, sizeof a)) {
+        // accept would wait for good.
+        printf("connect: error %d\n", WSAGetLastError());
+        check("the listener still accepts", 0);
+        return;
+    }
     SOCKET s = accept(l, NULL, NULL);
     check("the listener still accepts", s != INVALID_SOCKET);
     t = start(call_recv, (void *)s);
