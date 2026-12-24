@@ -449,6 +449,9 @@ pub struct ExportRedirect {
 /// export of a redirected image (D790).
 pub const EXPORT_JUMP_SIZE: usize = 14;
 
+/// The size of the same in an i386 image: `jmp rel32` (D1181).
+pub const EXPORT_JUMP_SIZE_X86: usize = 5;
+
 /// The jump bytes to `target`.
 pub fn export_jump(target: u64) -> [u8; EXPORT_JUMP_SIZE] {
     // `jmp qword ptr [rip+0]`, then the target it reads.
@@ -456,23 +459,31 @@ pub fn export_jump(target: u64) -> [u8; EXPORT_JUMP_SIZE] {
     [0xff, 0x25, 0, 0, 0, 0, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]]
 }
 
+/// The jump bytes at `at` of an i386 image to `target`: both lie in the low
+/// 4 GiB, where every distance fits (D1181).
+pub fn export_jump_x86(at: u64, target: u64) -> [u8; EXPORT_JUMP_SIZE_X86] {
+    let d = (target as u32).wrapping_sub(at as u32 + EXPORT_JUMP_SIZE_X86 as u32).to_le_bytes();
+    [0xe9, d[0], d[1], d[2], d[3]]
+}
+
 /// Where the jumps of a redirected image go (D790): each `(rva, target)`
 /// must lie in an executable section with room for the whole jump, and no
 /// two may overlap (an RVA named twice with one target is one site).
 /// Returns the sites sorted, or why the image cannot be redirected.
 pub fn export_jump_sites(image: &Image, mut sites: Vec<(u32, u64)>) -> Result<Vec<(u32, u64)>, String> {
+    let jump = if image.pe32plus { EXPORT_JUMP_SIZE } else { EXPORT_JUMP_SIZE_X86 } as u32;
     sites.sort_unstable();
     sites.dedup();
     for w in sites.windows(2) {
         if w[0].0 == w[1].0 {
             return Err(format!("RVA {:#x} is exported with two targets", w[0].0));
         }
-        if (w[1].0 - w[0].0) < EXPORT_JUMP_SIZE as u32 {
+        if (w[1].0 - w[0].0) < jump {
             return Err(format!("exports at {:#x} and {:#x} are closer than a jump", w[0].0, w[1].0));
         }
     }
     for &(rva, _) in &sites {
-        let end = rva as u64 + EXPORT_JUMP_SIZE as u64;
+        let end = rva as u64 + jump as u64;
         let ok = image.sections.iter().any(|sec| {
             sec.prot.execute && rva >= sec.rva && end <= sec.rva as u64 + sec.virtual_size.min(sec.raw_size) as u64
         });
@@ -852,7 +863,11 @@ impl Modules {
         })?;
         for &(rva, to) in &sites {
             let at = rva as usize;
-            mapped[at..at + EXPORT_JUMP_SIZE].copy_from_slice(&export_jump(to));
+            if image.pe32plus {
+                mapped[at..at + EXPORT_JUMP_SIZE].copy_from_slice(&export_jump(to));
+            } else {
+                mapped[at..at + EXPORT_JUMP_SIZE_X86].copy_from_slice(&export_jump_x86(base + rva as u64, to));
+            }
         }
         env.vm(|vm| write_image(vm, image, base, &mapped))?;
         env.log(&format!(

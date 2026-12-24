@@ -903,6 +903,21 @@ fn export_jumps_must_fit_in_code_and_not_overlap() {
     assert!(export_jump_sites(&image, vec![(0x2000, 7)]).is_err(), ".rdata is not code");
 }
 
+/// D1181: an i386 image's exports get `jmp rel32`, five bytes, which reaches
+/// everything a 32-bit process has.
+#[test]
+fn export_jumps_of_an_i386_image_are_relative() {
+    let mut image = pe::parse(&signed_client_like()).unwrap();
+    image.pe32plus = false;
+    assert_eq!(export_jump_x86(0x1000_0000, 0x1000_0105), [0xe9, 0, 1, 0, 0]);
+    assert_eq!(export_jump_x86(0x7000_0000, 0x1000_0005), [0xe9, 0, 0, 0, 0xa0], "backwards");
+    assert_eq!(export_jump_x86(0x1000_0000, 0xf000_0005), [0xe9, 0, 0, 0, 0xe0], "over 2 GiB: wraps");
+    assert_eq!(export_jump_sites(&image, vec![(0x1005, 8), (0x1000, 7)]), Ok(vec![(0x1000, 7), (0x1005, 8)]));
+    assert!(export_jump_sites(&image, vec![(0x1000, 7), (0x1004, 8)]).is_err(), "4 bytes apart");
+    assert_eq!(export_jump_sites(&image, vec![(0x101b, 7)]), Ok(vec![(0x101b, 7)]));
+    assert!(export_jump_sites(&image, vec![(0x101c, 7)]).is_err(), "runs past .text's 0x20 bytes");
+}
+
 fn redirect(module: &str, target: &str) -> ExportRedirect {
     ExportRedirect { module: module.into(), target: target.into() }
 }
