@@ -294,7 +294,14 @@ fn digits_of(mut v: u64, base: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
 
 /// Format into `out`. Returns the number of units written.
 pub fn format<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, out: &mut O, cfg: &Config) -> Result<usize, Error> {
-    let positional = if cfg.positional { plan::<C, E>(fmt, env)? } else { None };
+    // Only the `_p` functions pay for the table: `run` gets its address.
+    let slots;
+    let positional = if cfg.positional {
+        slots = plan::<C, E>(fmt, env)?;
+        slots.as_ref()
+    } else {
+        None
+    };
     let mut w = W { out, buf: [C::default(); 128], n: 0, count: 0 };
     let r = run(fmt, env, &mut w, cfg, positional);
     w.flush();
@@ -437,7 +444,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
     env: &mut E,
     w: &mut W<'_, C, O>,
     cfg: &Config,
-    positional: Option<Slots>,
+    positional: Option<&Slots>,
 ) -> Result<(), Error> {
     let step = if C::WIDE { 2 } else { 1 };
     let mut p = fmt;
@@ -474,7 +481,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         // Width.
         let mut width = 0usize;
         if c == u32::from(b'*') {
-            if let Some(slots) = &positional
+            if let Some(slots) = positional
                 && let Some(k) = position::<C, E>(env, &mut p)
             {
                 env.seek(slots[k - 1].into());
@@ -500,7 +507,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         if c == u32::from(b'.') {
             c = next(env, &mut p);
             if c == u32::from(b'*') {
-                if let Some(slots) = &positional
+                if let Some(slots) = positional
                     && let Some(k) = position::<C, E>(env, &mut p)
                 {
                     env.seek(slots[k - 1].into());
@@ -582,7 +589,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         if size == Size::Same && !matches!(conv, b's' | b'c') {
             return Err(Error::Invalid);
         }
-        if let (Some(n), Some(slots)) = (index, &positional) {
+        if let (Some(n), Some(slots)) = (index, positional) {
             env.seek(slots[n - 1].into());
         }
         match conv {
