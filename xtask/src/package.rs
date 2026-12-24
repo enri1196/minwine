@@ -8,7 +8,7 @@
 //! with the pinned DXVK, vkd3d-proton, DXVK-NVAPI and Mesa (D1088), plus:
 //! - `bin/minwine`, a launcher that refuses an older glibc in words, in
 //!   front of the binary, now `bin/minwine-bin`;
-//! - `README.txt` for testers, `NOTICE.txt` (testing only), and
+//! - `README.txt` for testers, `NOTICE.txt` (minwine's licence, D1123), and
 //!   `minwine-build.txt`, the build's record;
 //! - `licenses/`: every third-party licence and notice, the Rust crates'
 //!   from `cargo metadata` and the registry sources (offline).
@@ -524,31 +524,20 @@ exec "${{self%/*}}/minwine-bin" "$@"
     )
 }
 
-const NOTICE: &str = "\
-minwine test build
-
-Copyright (c) 2026 the minwine project owner. All rights reserved.
-
-This build of minwine is provided to you for testing only. You may install
-it and run it on your own computers to test it, and report what you find to
-the person who gave it to you. You may not redistribute, publish, sell or
-otherwise share it, or any part of it, with anyone else.
-
-THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-The terms above cover minwine's own code. The third-party components in
-this build keep their own licences, listed in licenses/THIRD-PARTY.txt, and
-nothing above limits the rights those licences give you. In particular,
-vkd3d-proton (guest/system32/d3d12.dll and d3d12core.dll) is under the GNU
-Lesser General Public License, version 2.1 or later; its licence and where
-to get its exact source are in guest/licenses/vkd3d-proton/.
-";
+/// `NOTICE.txt`: minwine's licence, the repository's `LICENSE` (D1123), and
+/// what it does not cover.
+const NOTICE: &str = concat!(
+    include_str!("../../LICENSE"),
+    "
+The licence above covers minwine's own code. The third-party components in
+this build, and the tables made from third-party data, keep their own
+licences, listed in licenses/THIRD-PARTY.txt; the licence above neither
+replaces nor limits them. In particular, vkd3d-proton
+(guest/system32/d3d12.dll and d3d12core.dll) is under the GNU Lesser General
+Public License, version 2.1 or later; its licence and where to get its exact
+source are in guest/licenses/vkd3d-proton/.
+"
+);
 
 fn readme(label: &str, floor: (u32, u32)) -> String {
     let (major, minor) = floor;
@@ -560,8 +549,10 @@ minwine runs 64-bit Windows games and programs on Linux. It is an
 independent alternative to Wine and Proton, written mostly in Rust.
 
 This is early test software. Many games will not start, will crash or will
-look wrong. Back up your saves before you try a game you care about. The
-build is for testing only: please do not pass it on (see NOTICE.txt).
+look wrong. Back up your saves before you try a game you care about.
+
+minwine is free software under the MIT licence. The components it ships keep
+their own licences (see NOTICE.txt).
 
 
 Requirements
@@ -988,8 +979,8 @@ fn third_party(deps: &Deps, crates: usize, gaps: &[String]) -> String {
         "\
 Third-party components in this minwine build (D823)
 
-minwine's own code is covered by NOTICE.txt. The components below keep
-their own licences; nothing in NOTICE.txt limits the rights they give you.
+minwine's own code is under the MIT licence, in NOTICE.txt. The components
+below keep their own licences; NOTICE.txt neither replaces nor limits them.
 
 {dxvk}
   Licence: zlib/libpng. Shipped: d3d8.dll, d3d9.dll, d3d10core.dll,
@@ -2409,7 +2400,7 @@ mod tests {
             assert!(r.contains(s), "{s}");
         }
         assert!(r.lines().all(|l| l.len() <= 80));
-        assert!(NOTICE.contains("testing only") && NOTICE.contains("WITHOUT WARRANTY"));
-        assert!(NOTICE.contains("Lesser General Public License") && NOTICE.contains("project owner"));
+        assert!(NOTICE.starts_with("MIT License\n") && NOTICE.contains("WITHOUT WARRANTY"));
+        assert!(NOTICE.contains("Lesser General") && !NOTICE.contains("testing only"));
     }
 }

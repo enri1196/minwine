@@ -144,7 +144,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `target/package/minwine-<commit>-x86_64.tar.xz` with `SHA256SUMS`:
   the release build in compat-tool's layout, usable as a Steam tool or
   from the command line, behind a launcher that refuses an older glibc,
-  with a README, a testing-only notice and every third-party licence,
+  with a README, minwine's MIT licence (D1123) and every third-party licence,
   built with its paths remapped and scanned for private values;
   `cargo xtask package-check` runs an extracted copy (D823), with a Vulkan
   and an OpenGL program on a headless display of its own, and names each check

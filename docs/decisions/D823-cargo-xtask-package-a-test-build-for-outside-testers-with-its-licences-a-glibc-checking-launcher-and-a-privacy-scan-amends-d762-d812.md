@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** D866, D1008, D1055, D1088
+- **Amended by:** D866, D1008, D1055, D1088, D1123
 - **Superseded by:** —
 
 **Decision.** `cargo xtask package` builds
