@@ -529,8 +529,7 @@ fn create(h: u64, wp: u64, lp: u64) -> u64 {
     let n = im::GetClassNameW(h, name.as_mut_ptr() as u64, name.len() as i32).max(0) as usize;
     let ansi = name.get(n.wrapping_sub(1)) == Some(&u16::from(b'A'));
     field!(b, Rich.ansi).write(u32::from(ansi));
-    let p: extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64 = RichEditANSIWndProc;
-    edit(h, EM_RICH, set::START, p as usize as u64);
+    edit(h, EM_RICH, set::START, 0);
     set_back(h, b, im::GetSysColor(COLOR_WINDOW));
     set_color(h, b, im::GetSysColor(COLOR_WINDOWTEXT));
     edit(h, EM_LIMITTEXT, DEFAULT_LIMIT, 0);

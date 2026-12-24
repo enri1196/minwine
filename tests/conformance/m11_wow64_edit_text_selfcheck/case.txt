@@ -1,0 +1,7 @@
+# m10_edit_text_selfcheck in a 32-bit process
+# (tests/guest-progs/m11_wow64_edit_text.c).
+exe = m11_wow64_edit_text.exe
+arg = selfcheck
+since = M11
+oracle = no
+profiles = no-display

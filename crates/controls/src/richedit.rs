@@ -9,8 +9,7 @@ pub const EM_RICH: u32 = 0xDF;
 
 /// [`EM_RICH`]'s `wParam`.
 pub mod set {
-    /// The control becomes a RichEdit's; the value is the RichEdit's window
-    /// procedure.
+    /// The control becomes a RichEdit's. No value.
     pub const START: u64 = 0;
     /// The background's and the text's colour.
     pub const BACK: u64 = 1;

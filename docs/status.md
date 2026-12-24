@@ -2164,8 +2164,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   import before a CRT. bcryptprimitives, advapi32, gdi32, user32, combase,
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
   for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
-  calls convert the x86 structures. user32 also exports `GetClassInfoA/W`,
-  `wsprintfA` and `wvsprintfA` in both widths. Case `m11_wow64_user32`.
+  calls convert the x86 structures. user32 also exports `wsprintfA` and
+  `wvsprintfA` in both widths. Case `m11_wow64_user32`.
 - 32-bit programs, overlapped I/O and real installers' stubs (M11, D1117): a
   request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
   `CancelIoEx` finds it, job limits and the processor records have their x86
