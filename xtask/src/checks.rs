@@ -1166,6 +1166,13 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             // itself: the export it reaches is checked in its own DLL.
             let code = code_at(&pe, &bytes, x.rva as u32);
             if code.starts_with(&[0xff, 0x25]) {
+                // Unless the DLL has the function too: then the linker took
+                // another DLL's of that name for the export.
+                if ours.functions.get(name).is_some_and(|&at| !code_at(&pe, &bytes, at).starts_with(&[0xff, 0x25])) {
+                    errs.push(format!(
+                        "syswow64: {dll} exports {name} as an import of that name, not its own function: export it as `{name} = own_{name}`, an `own_entry!` (D1125)"
+                    ));
+                }
                 continue;
             }
             // An `own_entry!` label is a `jmp` to the Rust function that has
@@ -1280,6 +1287,8 @@ struct Decorations {
     by_name: std::collections::BTreeMap<String, Option<u32>>,
     /// The decoration of the symbols at each address, a decorated one first.
     by_rva: std::collections::BTreeMap<u32, Option<u32>>,
+    /// The address of each external `_Name@N`.
+    functions: std::collections::BTreeMap<String, u32>,
 }
 
 /// The [`Decorations`] of an i686 image; empty without a symbol table.
@@ -1314,6 +1323,7 @@ fn coff_decorations(bytes: &[u8]) -> std::result::Result<Decorations, String> {
                 if let Ok(d) = d.parse() {
                     if external {
                         out.by_name.insert(n.to_string(), Some(d));
+                        out.functions.insert(n.to_string(), rva);
                     }
                     out.by_rva.insert(rva, Some(d));
                 }

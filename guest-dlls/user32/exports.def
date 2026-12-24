@@ -302,8 +302,8 @@ LoadKeyboardLayoutA
 LoadKeyboardLayoutW
 LoadMenuA
 LoadMenuW
-LoadStringA
-LoadStringW
+LoadStringA = own_LoadStringA
+LoadStringW = own_LoadStringW
 LockSetForegroundWindow
 LockWindowUpdate
 LogicalToPhysicalPointForPerMonitorDPI

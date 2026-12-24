@@ -115,8 +115,14 @@ pub extern "system" fn CommDlgExtendedError() -> u32 {
 
 // ------------------------------------------------------------ COM
 
+// shell32, which this DLL imports from, exports both names too, and the
+// linker would take its import for the 32-bit export (D1125).
+guest_common::own_entry! {
+    own_DllGetClassObject => DllGetClassObject,
+    own_DllCanUnloadNow => DllCanUnloadNow,
+}
+
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`.
-#[unsafe(no_mangle)]
 pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
     let clsid = nt_types::wide(clsid);
     let iid = nt_types::wide(iid);
@@ -125,7 +131,6 @@ pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 
 }
 
 /// `HRESULT DllCanUnloadNow(void)`.
-#[unsafe(no_mangle)]
 pub extern "system" fn DllCanUnloadNow() -> u32 {
     com::can_unload_now()
 }

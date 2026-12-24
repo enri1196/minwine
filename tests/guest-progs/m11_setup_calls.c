@@ -12,6 +12,8 @@
 //   theme    uxtheme with visual styles off
 //   flat     the flat scroll bar functions
 //   ole      SHGetMalloc, SafeArrayPtrOfIndex, GetActiveObject, IsEqualGUID
+//   dialogs  CoCreateInstance of the file dialogs, their options and the
+//            customisation interface (D1125)
 //   ordinals shlwapi's IsOS and shell32's IsUserAnAdmin (D1124)
 //
 // Self-checking, from Learn.
@@ -21,6 +23,7 @@
 #include <commctrl.h>
 #include <oleauto.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <uxtheme.h>
 #include <vssym32.h>
 #include "nocrt32.h"
@@ -223,6 +226,35 @@ static void test_ole(void) {
 }
 
 // NSIS asks for these two by their ordinals.
+static void test_dialogs(void) {
+    static const GUID classes[2] = {
+        {0xDC1C5A9C, 0xE88A, 0x4DDE, {0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7}},
+        {0xC0B4E2F3, 0xBA21, 0x4773, {0x8D, 0xBA, 0x33, 0x5E, 0xC9, 0x46, 0xEB, 0x8B}},
+    };
+    static const GUID dialog = {0x42F85136, 0xDB7E, 0x439C, {0x85, 0xF1, 0xE4, 0x07, 0x5D, 0x13, 0x5F, 0xC8}};
+    static const GUID customize = {0xE6FDD21A, 0x163F, 0x4975, {0x9C, 0x8C, 0xA6, 0x9F, 0x1B, 0xA3, 0x70, 0x34}};
+    static const char *const names[2] = {"open dialog", "save dialog"};
+    for (int i = 0; i < 2; i++) {
+        IFileDialog *d = NULL;
+        IFileDialogCustomize *c = NULL;
+        FILEOPENDIALOGOPTIONS o = 0;
+        BOOL ok = CoCreateInstance(&classes[i], NULL, CLSCTX_INPROC_SERVER, &dialog, (void **)&d) == S_OK && d;
+        if (ok) {
+            LPWSTR name = NULL;
+            ok = IFileDialog_GetOptions(d, &o) == S_OK && !!(o & FOS_OVERWRITEPROMPT) == i &&
+                 IFileDialog_SetOptions(d, o | FOS_FORCEFILESYSTEM) == S_OK &&
+                 IFileDialog_SetFileName(d, L"new 1") == S_OK && IFileDialog_GetFileName(d, &name) == S_OK &&
+                 !lstrcmpW(name, L"new 1") && IFileDialog_QueryInterface(d, &customize, (void **)&c) == S_OK &&
+                 IFileDialogCustomize_AddCheckButton(c, 4, L"check", TRUE) == S_OK;
+            CoTaskMemFree(name);
+            if (c)
+                IFileDialogCustomize_Release(c);
+            IFileDialog_Release(d);
+        }
+        check(names[i], ok);
+    }
+}
+
 static void test_ordinals(void) {
     HMODULE w = LoadLibraryW(L"shlwapi.dll"), s = GetModuleHandleW(L"shell32.dll");
     BOOL(WINAPI * is_os)(DWORD) = (void *)GetProcAddress(w, (LPCSTR)437);
@@ -249,6 +281,7 @@ void entry(void) {
     CoInitialize(NULL);
     test_windows();
     test_ole();
+    test_dialogs();
     CoUninitialize();
     put(fails ? "FAILED\r\n" : "all ok\r\n");
     ExitProcess(fails);

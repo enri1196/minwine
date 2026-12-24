@@ -65,6 +65,13 @@ pointer built and linked, and shifted every later argument: 32-bit
 two more, in the root certificates of wininet and in kernelbase's report of an
 unhandled exception.
 
+It also refuses an export that is another DLL's function. For a 32-bit DLL's
+export `X` the linker looks for `_X` before `_X@N`, and finds the import
+library of a DLL that exports `X` too. comdlg32's `DllGetClassObject` was
+shell32's, so no 32-bit program could make a file dialog, and user32's
+`LoadString` was kernelbase's. Such a name is exported as `X = own_X`, a
+label from `own_entry!`.
+
 ## Not there yet
 
 Of the calls D1117 lists, these remain: another thread's x86 `CONTEXT`,

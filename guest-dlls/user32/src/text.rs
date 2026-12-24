@@ -568,6 +568,10 @@ fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
     Some((p + 2, n))
 }
 
+// kernelbase exports both names too, and the linker would take its import
+// for the 32-bit export (D1125).
+guest_common::own_entry! { own_LoadStringA => LoadStringA, own_LoadStringW => LoadStringW }
+
 /// LoadStringW: a NULL buffer is ERROR_INVALID_PARAMETER (run r3
 /// help-loadstring-null-buffer); a missing block 0 with FindResource's
 /// error (1814, or the MUI errors 15100 and 15105); an empty string 0 with
@@ -576,7 +580,6 @@ fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
 /// read-only address and its length (Windows documentation). The block is
 /// found in the thread's UI-language order, satellites included (D668
 /// item 3).
-#[unsafe(no_mangle)]
 pub extern "system" fn LoadStringW(module: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
     let module = nt_types::wide(module);
     let buf = nt_types::wide(buf);
@@ -595,7 +598,6 @@ pub extern "system" fn LoadStringW(module: Ptr, id: u32, buf: Ptr, max: i32) -> 
     k2
 }
 
-#[unsafe(no_mangle)]
 pub extern "system" fn LoadStringA(module: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
     let module = nt_types::wide(module);
     let buf = nt_types::wide(buf);

@@ -9,8 +9,8 @@ ChooseColorW
 ChooseFontA
 ChooseFontW
 CommDlgExtendedError
-DllCanUnloadNow
-DllGetClassObject
+DllCanUnloadNow = own_DllCanUnloadNow
+DllGetClassObject = own_DllGetClassObject
 GetFileTitleA
 GetFileTitleW
 GetOpenFileNameA
