@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1157
+- **Amended by:** D1157, D1199
 - **Superseded by:** —
 
 **Decision.** CreateProcess carries out the attributes that say where a process belongs,

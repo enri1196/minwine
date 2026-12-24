@@ -36,7 +36,10 @@ pub(crate) const OPTIONS: [u64; 2] = [0x3333_3333_3333_3303, 0x0333_3333_3333_33
 /// `IMAGE_DLLCHARACTERISTICS_HIGH_ENTROPY_VA | DYNAMIC_BASE`.
 const HIGH_ENTROPY_VA: u16 = 0x20;
 const DYNAMIC_BASE: u16 = 0x40;
-/// `IMAGE_NT_HEADERS64.OptionalHeader.DllCharacteristics`'s offset.
+/// `IMAGE_DLLCHARACTERISTICS_NX_COMPAT`.
+const NX_COMPAT: u16 = 0x100;
+/// `OptionalHeader.DllCharacteristics`'s offset in `IMAGE_NT_HEADERS64`, and
+/// in `IMAGE_NT_HEADERS32`.
 const DLL_CHARACTERISTICS: u64 = 24 + 70;
 
 /// What one policy answers once the process is known.
@@ -47,13 +50,24 @@ enum Answer {
     NotSupported,
 }
 
+/// The exe's `DllCharacteristics`.
+fn characteristics() -> u16 {
+    let base = crate::module::GetModuleHandleW(0);
+    let nt = base + u64::from(GuestPtr::<u32>::new(base + 0x3C).read());
+    GuestPtr::<u16>::new(nt + DLL_CHARACTERISTICS).read()
+}
+
+/// Whether data pages do not run: always in a 64-bit process, in a 32-bit one
+/// when its exe is marked compatible (the OptIn policy, D1199).
+fn dep() -> bool {
+    cfg!(not(target_pointer_width = "32")) || characteristics() & NX_COMPAT != 0
+}
+
 /// The ASLR flags: bottom-up always (the system default), high entropy
 /// when the exe asks for it with `DYNAMIC_BASE` (the run's exe has both;
 /// the rule for one without them is inferred).
 fn aslr() -> u32 {
-    let base = crate::module::GetModuleHandleW(0);
-    let nt = base + u64::from(GuestPtr::<u32>::new(base + 0x3C).read());
-    let dc = GuestPtr::<u16>::new(nt + DLL_CHARACTERISTICS).read();
+    let dc = characteristics();
     let both = HIGH_ENTROPY_VA | DYNAMIC_BASE;
     ASLR_BOTTOM_UP | if dc & both == both { ASLR_HIGH_ENTROPY } else { 0 }
 }
@@ -109,8 +123,9 @@ pub extern "system" fn GetProcessMitigationPolicy(process: SPtr, policy: u32, bu
         Answer::Flags(f) => write_u32(buffer, f),
         Answer::Dep => {
             let flags = GuestPtr::<u32>::new(buffer);
-            flags.write(DEP_FLAGS);
-            // `Permanent`, the BOOLEAN after the flags.
+            flags.write(if dep() { DEP_FLAGS } else { 0 });
+            // `Permanent`, the BOOLEAN after the flags. A process without DEP
+            // cannot turn it on either (a limit, D1199).
             flags.add(1).cast::<u8>().write(1);
         }
         Answer::Options(n) => GuestSlice::new(GuestPtr::<u64>::new(buffer), n).copy_from(&OPTIONS[..n]),
@@ -164,8 +179,8 @@ static SET: [AtomicU32; 17] = [const { AtomicU32::new(0) }; 17];
 /// strict handle checks; for the other policies inferred); DEP is
 /// `ERROR_NOT_SUPPORTED` in a 64-bit process, on or off; a reserved flag is
 /// `ERROR_INVALID_PARAMETER`; a NULL buffer faults. In a 32-bit process DEP is
-/// on and permanent: enabling it changes nothing, disabling it is
-/// `ERROR_ACCESS_DENIED` (inferred). Sizes and unknown policies as in
+/// permanent as the exe has it (D1199): asking for what it is changes
+/// nothing, asking for the other is `ERROR_ACCESS_DENIED` (inferred). Sizes and unknown policies as in
 /// [`GetProcessMitigationPolicy`].
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, length: Ptr) -> u32 {
@@ -177,7 +192,7 @@ pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, leng
     let flags = read_u32(buffer);
     match policy {
         DEP if cfg!(target_pointer_width = "64") => fail(err::NOT_SUPPORTED),
-        DEP if flags & !DEP_FLAGS == 0 && flags & 1 == 0 => fail(err::ACCESS_DENIED),
+        DEP if flags & !DEP_FLAGS == 0 && (flags & 1 != 0) != dep() => fail(err::ACCESS_DENIED),
         DEP if flags & !DEP_FLAGS == 0 => TRUE,
         DEP => fail(err::INVALID_PARAMETER),
         _ => match settable(policy) {

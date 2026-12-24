@@ -257,6 +257,10 @@ pub trait Host: Send + 'static {
         Err(HostError::Other("no page states on this host".into()))
     }
 
+    /// From now on every readable page runs, whatever its protection says
+    /// (D1199).
+    fn run_data(&mut self) {}
+
     /// Reserve `len` bytes at exactly `addr`, inaccessible, without
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
@@ -663,6 +667,12 @@ impl<H: Host> Vm<H> {
     /// `0xFFFF_0000`).
     pub fn set_limit32(&mut self, limit: u64) {
         self.limit32 = Some(limit);
+    }
+
+    /// Data execution prevention is off: pages mapped or protected from now
+    /// on run when they can be read. What a query answers stays (D1199).
+    pub fn run_data(&mut self) {
+        self.host.run_data();
     }
 
     /// The end (exclusive) of what 32-bit code can address, in an i386

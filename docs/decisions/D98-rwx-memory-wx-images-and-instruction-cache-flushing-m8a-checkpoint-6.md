@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8a
-- **Amended by:** —
+- **Amended by:** D1199
 - **Superseded by:** —
 
 Supersedes the W^X parts of D35 (`sys::mm` refusing write+execute), D36

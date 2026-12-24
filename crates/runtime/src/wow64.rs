@@ -29,6 +29,16 @@ pub fn limit32(image: &Image) -> u64 {
     if image.characteristics & LARGE_ADDRESS_AWARE != 0 { 0xFFFF_0000 } else { 0x7FFF_0000 }
 }
 
+/// `IMAGE_DLLCHARACTERISTICS_NX_COMPAT`.
+const NX_COMPAT: u16 = 0x100;
+
+/// Whether data pages run in the process of an i386 exe: data execution
+/// prevention is off for one that is not marked compatible with it, the
+/// default OptIn policy (D1199).
+pub fn data_runs(image: &Image) -> bool {
+    image.dll_characteristics & NX_COMPAT == 0
+}
+
 /// An address 32-bit code is handed: below 4 GiB, or the start fails.
 fn addr32(what: &'static str, v: u64) -> Result<u32, RunError> {
     u32::try_from(v).map_err(|_| RunError::Host { what, err: format!("{v:#x} is above 4 GiB (D1124)") })

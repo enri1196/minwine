@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M11
-- **Amended by:** D1145, D1154
+- **Amended by:** D1145, D1154, D1199
 - **Superseded by:** —
 
 **Decision.** minwine has the GDI, theme, shell-link and icon functions that Inno Setup's Delphi runtime needs, and its own `regsvr32.exe` in both widths. `CreateProcess` from 32-bit code follows the file system redirection. With these, WinMerge's Inno Setup installer and its uninstaller run to completion silently, as D874's first slice asks of a real Inno Setup installer. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.

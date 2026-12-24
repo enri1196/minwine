@@ -46,26 +46,35 @@ pub extern "system" fn GetProcessIoCounters(process: SPtr, counters: Ptr) -> u32
 
 // ------------------------------------------------------------ DEP
 
+/// `PROCESS_MITIGATION_DEP_POLICY` of `process`: its flags and `Permanent`.
+/// `None` with the last error set for a handle that is no process's.
+fn dep_policy(process: u64) -> Option<(u32, u32)> {
+    const PROCESS_DEP_POLICY: u32 = 0;
+    let mut p = [0u32; 2];
+    let size = size_of_val(&p) as u64;
+    (imports::GetProcessMitigationPolicy(process, PROCESS_DEP_POLICY, addr_of(&mut p), size) != 0)
+        .then_some((p[0], p[1]))
+}
+
 /// `BOOL GetProcessDEPPolicy(HANDLE hProcess, LPDWORD lpFlags, PBOOL
-/// lpPermanent)`: DEP is on for good (D1139): page protections hold for every
-/// program here. Learn has it fail for a 64-bit process with
-/// `ERROR_NOT_SUPPORTED`, but it succeeds there (native run 51620172278,
-/// `dep-get`, D1157).
+/// lpPermanent)`: on for good in a 64-bit process. Learn has the call
+/// fail there with `ERROR_NOT_SUPPORTED`, but it succeeds (native run
+/// 51620172278, `dep-get`, D1157). A 32-bit process has DEP on for good when
+/// its exe is marked compatible with it, else off for good (D1199); another
+/// process is answered as this one.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessDEPPolicy(process: SPtr, flags: Ptr, permanent: Ptr) -> u32 {
     const PROCESS_DEP_ENABLE: u32 = 1;
-    let (mut own, mut system) = (0u64, 0u64);
-    if imports::GetProcessAffinityMask(nt_types::wide_s(process), addr_of(&mut own), addr_of(&mut system)) == 0 {
-        return 0;
-    }
-    write_u32(nt_types::wide(flags), PROCESS_DEP_ENABLE);
-    write_u32(nt_types::wide(permanent), 1);
+    let Some((on, fixed)) = dep_policy(nt_types::wide_s(process)) else { return 0 };
+    write_u32(nt_types::wide(flags), on & PROCESS_DEP_ENABLE);
+    write_u32(nt_types::wide(permanent), fixed & 0xFF);
     1
 }
 
 /// `BOOL SetProcessDEPPolicy(DWORD dwFlags)`: `ERROR_NOT_SUPPORTED` for a
-/// 64-bit process (Learn, observed); a 32-bit one's DEP is on for good, so it
-/// cannot be changed: `ERROR_ACCESS_DENIED` (Learn, D1139).
+/// 64-bit process (Learn, observed); a 32-bit one's DEP is what its exe asks
+/// for, for good, so it cannot be changed: `ERROR_ACCESS_DENIED` (Learn,
+/// D1139, D1199).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDEPPolicy(_flags: u32) -> u32 {
     const ERROR_ACCESS_DENIED: u32 = 5;

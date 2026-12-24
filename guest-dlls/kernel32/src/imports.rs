@@ -99,6 +99,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         pi: Ptr,
     ) -> u32;
     fn GetFileType(file: SPtr) -> u32;
+    fn GetProcessMitigationPolicy(process: SPtr, policy: u32, buffer: Ptr, length: Ptr) -> u32;
     fn GetNumaHighestNodeNumber(highest: Ptr) -> u32;
     fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32;
     fn GlobalMemoryStatusEx(status: Ptr) -> u32;
