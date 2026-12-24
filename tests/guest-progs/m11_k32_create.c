@@ -6,8 +6,9 @@
 // its own children: "exit N" ends with N, "wait" waits to be ended, "ran"
 // sets an event, "chain" starts a "last" child, which holds a mutex, and
 // waits. Self-checking (D49, oracle = no): Wine refuses or ignores some
-// attributes Windows takes. "observe" lines hold what Microsoft does not
-// document and never fail. No pids are printed.
+// attributes Windows takes. The error numbers are those of Windows Server
+// 2025 in run 51620172278 (D1157); "observe" lines hold what neither it nor
+// Microsoft says and never fail. No pids are printed.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,12 @@ static void taken(const char *what, DWORD_PTR id, void *value, SIZE_T size) {
     check(what, finish(start("exit 7", &a, 1, FALSE)) == 7);
 }
 
+/// An attribute the update takes and the start refuses with `code`.
+static void refused(const char *what, DWORD_PTR id, void *value, SIZE_T size, DWORD code) {
+    struct attribute a = {id, value, size};
+    check(what, start("exit 7", &a, 1, FALSE) == NULL && GetLastError() == code);
+}
+
 static void attributes(void) {
     // What launchers and Chromium pass.
     DWORD64 policy[2] = {1, 0};
@@ -115,7 +122,7 @@ static void attributes(void) {
     DWORD one = 1;
     taken("attr-child-policy", PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &one, 4);
     taken("attr-desktop-app", 0x20012, &one, 4);
-    WORD machine = 0x8664, node = 0;
+    WORD machine = sizeof(void *) == 8 ? 0x8664 : 0x014C, node = 0;
     taken("attr-machine", 0x20019, &machine, 2);
     taken("attr-node", PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2);
     GROUP_AFFINITY group;
@@ -139,7 +146,29 @@ static void attributes(void) {
     OBSERVE("attr-twice", UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2, NULL, NULL));
     machine = 0x1234;
     struct attribute a = {0x20019, &machine, 2};
-    check("attr-machine-unknown", start("exit 7", &a, 1, FALSE) == NULL);
+    check("attr-machine-unknown", start("exit 7", &a, 1, FALSE) == NULL && GetLastError() == ERROR_EXE_MACHINE_TYPE_MISMATCH);
+    machine = sizeof(void *) == 8 ? 0x014C : 0x8664;
+    check("attr-machine-other-width",
+          start("exit 7", &a, 1, FALSE) == NULL && GetLastError() == ERROR_EXE_MACHINE_TYPE_MISMATCH);
+    // Run 51620172278: one more than the list has room for, and values out
+    // of range, which the update takes and the start refuses.
+    InitializeProcThreadAttributeList(l, 1, 0, &size);
+    UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2, NULL, NULL);
+    check("attr-past-count", REFUSED(UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2, NULL,
+                                                               NULL),
+                                     ERROR_GEN_FAILURE));
+    node = 4000;
+    refused("attr-node-4000", PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2, ERROR_INVALID_PARAMETER);
+    group.Group = 99;
+    refused("attr-group-99", PROC_THREAD_ATTRIBUTE_GROUP_AFFINITY, &group, sizeof group, ERROR_INVALID_PARAMETER);
+    ideal.Number = 255;
+    refused("attr-ideal-255", PROC_THREAD_ATTRIBUTE_IDEAL_PROCESSOR, &ideal, sizeof ideal, ERROR_INVALID_PARAMETER);
+    policy[0] = ~0ull;
+    refused("attr-mitigation-all-bits", PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, policy, 8, ERROR_INVALID_PARAMETER);
+    HANDLE none = NULL, event = CreateEventA(NULL, FALSE, FALSE, NULL);
+    refused("attr-job-null", 0x2000D, &none, sizeof none, ERROR_INVALID_HANDLE);
+    refused("attr-job-event", 0x2000D, &event, sizeof event, ERROR_INVALID_HANDLE);
+    CloseHandle(event);
 }
 
 static void parents(void) {
@@ -164,7 +193,7 @@ static void parents(void) {
     check("parent-self", finish(start("exit 9", &a, 1, FALSE)) == 9);
     HANDLE none = NULL;
     a.value = &none;
-    check("parent-null", start("exit 7", &a, 1, FALSE) == NULL);
+    check("parent-null", start("exit 7", &a, 1, FALSE) == NULL && GetLastError() == ERROR_INVALID_HANDLE);
 }
 
 static void jobs(void) {
@@ -216,11 +245,14 @@ static void jobs(void) {
     void *blocks = NULL;
     ULONG count = 0;
     char zero[64] = {0};
-    // Not supported since Windows 10 version 1607 (Learn).
-    check("io-rate-query", !pQueryIoRateControlInformationJobObject(NULL, NULL, &blocks, &count));
-    check("io-rate-set", !pSetIoRateControlInformationJobObject(NULL, zero));
-    OBSERVE("io-rate-query-error", pQueryIoRateControlInformationJobObject(NULL, NULL, &blocks, &count));
-    OBSERVE("job-set-none", pCreateJobSet(0, NULL, 0));
+    // A control that is off is set and stays off (run 51620172278); Learn
+    // calls both functions unsupported since Windows 10 version 1607.
+    job = CreateJobObjectA(NULL, NULL);
+    check("io-rate-query", REFUSED(pQueryIoRateControlInformationJobObject(job, NULL, &blocks, &count),
+                                   ERROR_BAD_LENGTH));
+    check("io-rate-set", pSetIoRateControlInformationJobObject(job, zero));
+    CloseHandle(job);
+    check("job-set-none", REFUSED(pCreateJobSet(0, NULL, 0), ERROR_NOT_SUPPORTED));
     pFreeMemoryJobObject(HeapAlloc(GetProcessHeap(), 0, 8));
 }
 
@@ -229,10 +261,13 @@ static void mitigations(void) {
     FN(BOOL, GetProcessMitigationPolicy, HANDLE, int, void *, SIZE_T);
     if (!pSetProcessMitigationPolicy || !pGetProcessMitigationPolicy)
         return;
-    // The policies Chromium sets on itself (process_mitigations.cc): all
-    // accepted. Extension points last: Windows really applies them.
-    DWORD aslr = 0xA, strict = 3, points = 1, fonts = 1, load = 5, flags = 0;
-    check("policy-aslr", pSetProcessMitigationPolicy(1, &aslr, 4));
+    // The policies Chromium sets on itself (process_mitigations.cc). Address
+    // randomization cannot be changed once the process runs, nor can DEP of
+    // a 64-bit one; the rest is accepted (run 51620172278).
+    DWORD aslr = 0xA, strict = 3, points = 1, fonts = 1, load = 5, flags = 0, dep[2] = {1, 1};
+    check("policy-aslr", REFUSED(pSetProcessMitigationPolicy(1, &aslr, 4), ERROR_ACCESS_DENIED));
+    if (sizeof(void *) == 8)
+        check("policy-dep", REFUSED(pSetProcessMitigationPolicy(0, dep, sizeof dep), ERROR_NOT_SUPPORTED));
     check("policy-strict-handles", pSetProcessMitigationPolicy(3, &strict, 4));
     check("policy-extension-points", pSetProcessMitigationPolicy(6, &points, 4));
     check("policy-fonts", pSetProcessMitigationPolicy(9, &fonts, 4));
@@ -241,7 +276,10 @@ static void mitigations(void) {
     // 1 on Windows; 0 in minwine, which does not enforce it (D1110).
     observe("policy-fonts-reported", flags, 0);
     DWORD64 mask[2];
-    check("policy-options-mask", !pSetProcessMitigationPolicy(5, mask, 16));
+    check("policy-options-mask", REFUSED(pSetProcessMitigationPolicy(5, mask, 16), ERROR_INVALID_PARAMETER));
+    DWORD reserved = 0x80;
+    check("policy-reserved-bits", REFUSED(pSetProcessMitigationPolicy(9, &reserved, 4), ERROR_INVALID_PARAMETER));
+    check("policy-shadow-stack", REFUSED(pSetProcessMitigationPolicy(15, &fonts, 4), ERROR_ACCESS_DENIED));
     check("policy-size", REFUSED(pSetProcessMitigationPolicy(9, &fonts, 8), ERROR_INVALID_PARAMETER));
     check("policy-unknown", REFUSED(pSetProcessMitigationPolicy(100, &fonts, 4), ERROR_INVALID_PARAMETER));
 }
@@ -255,7 +293,9 @@ static void win_exec(void) {
     snprintf(line, sizeof line, "\"%s\" ran", exe);
     check("winexec", pWinExec(line, SW_HIDE) > 31);
     check("winexec-ran", WaitForSingleObject(ran, 20000) == WAIT_OBJECT_0);
-    check("winexec-missing", pWinExec("C:\\nowhere\\none.exe", SW_HIDE) <= 31);
+    check("winexec-missing", pWinExec("m11-k32-no-such-program.exe", SW_HIDE) == ERROR_FILE_NOT_FOUND);
+    check("winexec-missing-directory", pWinExec("C:\\nowhere\\none.exe", SW_HIDE) == ERROR_FILE_NOT_FOUND);
+    check("winexec-empty", REFUSED(pWinExec("", SW_HIDE), ERROR_INVALID_PARAMETER));
     char bad[MAX_PATH + 32];
     GetTempPathA(MAX_PATH, bad);
     strcat(bad, "m11_k32_create.exe");
@@ -264,9 +304,8 @@ static void win_exec(void) {
     WriteFile(f, "not a program", 13, &n, NULL);
     CloseHandle(f);
     snprintf(line, sizeof line, "\"%s\"", bad);
-    check("winexec-not-a-program", pWinExec(line, SW_HIDE) == ERROR_BAD_FORMAT);
+    check("winexec-not-a-program", REFUSED(pWinExec(line, SW_HIDE), ERROR_EXE_MACHINE_TYPE_MISMATCH));
     DeleteFileA(bad);
-    OBSERVE("winexec-missing-code", pWinExec("m11-k32-no-such-program.exe", SW_HIDE));
 }
 
 static int child(int argc, char **argv) {

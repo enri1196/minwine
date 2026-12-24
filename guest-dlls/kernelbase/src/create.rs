@@ -114,16 +114,21 @@ fn search(name: u64, out: u64) -> u32 {
 
 /// The module to run when `lpApplicationName` is NULL (D278): the first
 /// token of the command line, quoted or each longer prefix ending before a
-/// white space, searched with `.exe`. The full path's length in `out`.
+/// white space, searched with `.exe`. The full path's length in `out`. An
+/// empty command line is `ERROR_INVALID_PARAMETER` (observed through
+/// `WinExec`, D1157).
 fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
     let n = ptr::wcslen(cmd);
+    if n == 0 {
+        return Err(err::INVALID_PARAMETER);
+    }
     let Some(name) = HeapBlock::new(2 * (n as u64 + 1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
     let try_prefix = |from: usize, to: usize| -> u32 {
         ptr::copy(name.addr(), cmd + 2 * from as u64, 2 * (to - from) as u64);
         GuestPtr::<u16>::new(name.addr()).add(to - from).write(0);
         if to == from { 0 } else { search(name.addr(), out) }
     };
-    if n > 0 && read_u16(cmd) == b'"' as u16 {
+    if read_u16(cmd) == b'"' as u16 {
         let end = (1..n).find(|&i| GuestPtr::<u16>::new(cmd).add(i).read() == b'"' as u16).unwrap_or(n);
         return match try_prefix(1, end) {
             0 => Err(err::FILE_NOT_FOUND),
@@ -206,16 +211,21 @@ struct Attributes {
 ///   and change nothing, as minwine's affinity calls;
 /// - the policies that restrict the child or report on it (mitigation,
 ///   audit, child process, desktop app, all application packages, component
-///   filter) are accepted and not enforced (D89), and the child's
-///   `GetProcessMitigationPolicy` reports them off;
-/// - the machine must be AMD64 and the protection level the creator's own;
+///   filter, win32k filter) are accepted and not enforced (D89), and the
+///   child's `GetProcessMitigationPolicy` reports them off;
+/// - the machine is 0 or that of the `image` (a full path);
 /// - anything else is `ERROR_NOT_SUPPORTED`: security capabilities
-///   (AppContainer), another protection level, optional `XSTATE` features,
-///   UMS threads.
+///   (AppContainer) and the trusted app.
 ///
-/// The error for a machine or hint value that does not exist,
-/// `ERROR_INVALID_PARAMETER`, is inferred.
-fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
+/// Observed (native run 51620172278, `attr-*`, D1157): another machine is
+/// `ERROR_EXE_MACHINE_TYPE_MISMATCH`; a hint out of range, a mitigation the
+/// options mask lacks, an audit of one that cannot be audited, a protection
+/// level without `CREATE_PROTECTED_PROCESS`, optional `XSTATE` features, none
+/// included, and security capabilities without an AppContainer are
+/// `ERROR_INVALID_PARAMETER`. Inferred: that the options mask decides, and
+/// that DEP's and SEHOP's byte is what cannot be audited (bit 0 observed).
+fn attributes(list: GuestPtr<AttributeList>, creation: u32, image: u64) -> Result<Attributes, u32> {
+    const EXE_MACHINE_TYPE_MISMATCH: u32 = 216;
     let mut found = Attributes::default();
     if list.is_null() {
         return Ok(found);
@@ -223,7 +233,8 @@ fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
     for i in 0..field!(list, AttributeList.count).read() {
         let e = entry(list, i);
         let value = field!(e, AttributeEntry.value).read();
-        let handles = Some((value, (field!(e, AttributeEntry.size).read() / HANDLE) as u32));
+        let size = field!(e, AttributeEntry.size).read();
+        let handles = Some((value, (size / HANDLE) as u32));
         let ok = match field!(e, AttributeEntry.attribute).read() {
             cp::ATTRIBUTE_HANDLE_LIST => {
                 found.handles = handles;
@@ -245,7 +256,14 @@ fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
                 found.parent = Some(nt_types::wide_s(GuestPtr::<nt_types::SPtr>::new(value).read()));
                 true
             }
-            cp::ATTRIBUTE_MACHINE_TYPE => read_u16(value) == 0x8664,
+            cp::ATTRIBUTE_MACHINE_TYPE => {
+                let machine = read_u16(value);
+                // A file that has no machine fails later, with its own error.
+                if machine != 0 && crate::procinfo::file_machine(image).is_ok_and(|m| m != machine) {
+                    return Err(EXE_MACHINE_TYPE_MISMATCH);
+                }
+                true
+            }
             cp::ATTRIBUTE_PREFERRED_NODE => {
                 let mut mask = GroupAffinity::default();
                 crate::cpu::GetNumaNodeProcessorMaskEx(read_u16(value), nt_types::narrow(addr_of(&mut mask))) != 0
@@ -265,14 +283,21 @@ fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
                 let (n, active) = (read_u32(value), active_processors()?);
                 n & 0xFF00_FFFF == 0 && active.checked_shr(n >> 16).is_some_and(|m| m & 1 != 0)
             }
-            cp::ATTRIBUTE_MITIGATION_POLICY
-            | cp::ATTRIBUTE_MITIGATION_AUDIT_POLICY
-            | cp::ATTRIBUTE_CHILD_PROCESS_POLICY
+            cp::ATTRIBUTE_MITIGATION_POLICY => {
+                let valid = crate::mitigation::OPTIONS;
+                policy_words(value, size).iter().zip(valid).all(|(given, valid)| given & !valid == 0)
+            }
+            cp::ATTRIBUTE_MITIGATION_AUDIT_POLICY => policy_words(value, size)[0] & 0xFF == 0,
+            cp::ATTRIBUTE_CHILD_PROCESS_POLICY
             | cp::ATTRIBUTE_DESKTOP_APP_POLICY
             | cp::ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY
+            | cp::ATTRIBUTE_WIN32K_FILTER
             | cp::ATTRIBUTE_COMPONENT_FILTER => true,
-            cp::ATTRIBUTE_PROTECTION_LEVEL if read_u32(value) == cp::PROTECTION_LEVEL_SAME => true,
-            cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES if read_u64(value) == 0 => true,
+            // A protected process is refused with its creation flag.
+            cp::ATTRIBUTE_PROTECTION_LEVEL => creation & cp::CREATE_PROTECTED_PROCESS != 0,
+            cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES => false,
+            // SECURITY_CAPABILITIES.AppContainerSid.
+            cp::ATTRIBUTE_SECURITY_CAPABILITIES if read_ptr(value) == 0 => false,
             _ => return Err(err::NOT_SUPPORTED),
         };
         if !ok {
@@ -280,6 +305,15 @@ fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
         }
     }
     Ok(found)
+}
+
+/// A mitigation policy of 4, 8 or 16 bytes as two words.
+fn policy_words(value: u64, size: u64) -> [u64; 2] {
+    match size {
+        4 => [u64::from(read_u32(value)), 0],
+        8 => [read_u64(value), 0],
+        _ => [read_u64(value), GuestPtr::<u64>::new(value).add(1).read()],
+    }
 }
 
 /// A list of `HANDLE`s as the request has it, of 8-byte handles whatever the
@@ -376,7 +410,7 @@ fn create(
     } else {
         GuestPtr::null()
     };
-    let attributes = attributes(attribute_list)?;
+    let attributes = attributes(attribute_list, flags, image.addr())?;
     // The request (D701): built whole on this stack, every field not set
     // here zero.
     let mut req = CreateProcessRequest::default();
@@ -812,17 +846,16 @@ pub extern "system" fn InitializeProcThreadAttributeList(list: Ptr, count: u32, 
 /// A handle's size in this code.
 const HANDLE: u64 = ptr::PTR_BYTES;
 
-/// Does an attribute take a value of `size` bytes? `None` for one this list
-/// does not accept. The mitigation policy is a `DWORD`, a `DWORD64` or two
-/// of them (Learn); three are what newer headers pass (inferred).
+/// Does an attribute take a value of `size` bytes? `None` for one Windows
+/// does not know. The sizes are those native run 51620172278 took
+/// (`attr-sizes-*`, D1157), with the pointers of the caller's width.
 fn attribute_fits(attribute: u64, size: u64) -> Option<bool> {
     Some(match attribute {
         cp::ATTRIBUTE_HANDLE_LIST | cp::ATTRIBUTE_JOB_LIST => size != 0 && size.is_multiple_of(HANDLE),
         cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => size == HANDLE,
-        cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES => size == 8,
+        cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES | cp::ATTRIBUTE_WIN32K_FILTER => size == 8,
         cp::ATTRIBUTE_ELEVATED => size == 4, // shell32's runas (D1138)
         cp::ATTRIBUTE_GROUP_AFFINITY => size == size_of::<nt_types::abi::GroupAffinity>() as u64,
-        cp::ATTRIBUTE_UMS_THREAD => size == 16,
         cp::ATTRIBUTE_PREFERRED_NODE | cp::ATTRIBUTE_MACHINE_TYPE => size == 2,
         cp::ATTRIBUTE_IDEAL_PROCESSOR
         | cp::ATTRIBUTE_PROTECTION_LEVEL
@@ -831,22 +864,24 @@ fn attribute_fits(attribute: u64, size: u64) -> Option<bool> {
         | cp::ATTRIBUTE_DESKTOP_APP_POLICY
         | cp::ATTRIBUTE_COMPONENT_FILTER => size == 4,
         cp::ATTRIBUTE_SECURITY_CAPABILITIES => size == 2 * HANDLE + 8,
-        cp::ATTRIBUTE_MITIGATION_POLICY => matches!(size, 4 | 8 | 16 | 24),
-        cp::ATTRIBUTE_MITIGATION_AUDIT_POLICY => matches!(size, 8 | 16),
+        cp::ATTRIBUTE_MITIGATION_POLICY | cp::ATTRIBUTE_MITIGATION_AUDIT_POLICY => matches!(size, 4 | 8 | 16),
+        cp::ATTRIBUTE_TRUSTED_APP => size != 0,
         _ => return None,
     })
 }
 
-/// `ERROR_OBJECT_NAME_EXISTS`.
+/// `ERROR_OBJECT_NAME_EXISTS`, `ERROR_GEN_FAILURE`.
 const ERROR_OBJECT_NAME_EXISTS: u32 = 698;
+const ERROR_GEN_FAILURE: u32 = 31;
 
 /// `BOOL UpdateProcThreadAttribute(LPPROC_THREAD_ATTRIBUTE_LIST
 /// lpAttributeList, DWORD dwFlags, DWORD_PTR Attribute, PVOID lpValue,
 /// SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize)`: the size
 /// checked and the value's address stored (Learn: the value must stay until
 /// the list is deleted); [`attributes`] says what `CreateProcess` does with
-/// it. An attribute the list already holds is `ERROR_OBJECT_NAME_EXISTS`
-/// (inferred).
+/// it. A full list is `ERROR_GEN_FAILURE`, also for an attribute it holds
+/// (observed, D1157); one it holds with room for more is
+/// `ERROR_OBJECT_NAME_EXISTS` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateProcThreadAttribute(
     list: Ptr,
@@ -868,17 +903,18 @@ pub extern "system" fn UpdateProcThreadAttribute(
     }
     match attribute_fits(attribute, size) {
         None => return fail(err::NOT_SUPPORTED),
+        Some(false) if attribute == cp::ATTRIBUTE_SECURITY_CAPABILITIES => return fail(err::INVALID_PARAMETER),
         Some(false) => return fail(ERROR_BAD_LENGTH),
         Some(true) => {}
     }
     // The entry first, then the count that publishes it, as before.
     let list = GuestPtr::<AttributeList>::new(list);
     let count = field!(list, AttributeList.count).read();
+    if count >= field!(list, AttributeList.capacity).read() {
+        return fail(ERROR_GEN_FAILURE);
+    }
     if (0..count).any(|i| field!(entry(list, i), AttributeEntry.attribute).read() == attribute) {
         return fail(ERROR_OBJECT_NAME_EXISTS);
-    }
-    if count >= field!(list, AttributeList.capacity).read() {
-        return fail(err::INSUFFICIENT_BUFFER);
     }
     let e = entry(list, count);
     field!(e, AttributeEntry.attribute).write(attribute);

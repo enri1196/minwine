@@ -47,16 +47,13 @@ pub extern "system" fn GetProcessIoCounters(process: SPtr, counters: Ptr) -> u32
 // ------------------------------------------------------------ DEP
 
 /// `BOOL GetProcessDEPPolicy(HANDLE hProcess, LPDWORD lpFlags, PBOOL
-/// lpPermanent)`: "supported for 32-bit processes only. If this function is
-/// called on a 64-bit process, it fails with ERROR_NOT_SUPPORTED" (Learn). A
-/// 32-bit process has DEP on for good (D1139): page protections hold for
-/// every program here.
+/// lpPermanent)`: DEP is on for good (D1139): page protections hold for every
+/// program here. Learn has it fail for a 64-bit process with
+/// `ERROR_NOT_SUPPORTED`, but it succeeds there (native run 51620172278,
+/// `dep-get`, D1157).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessDEPPolicy(process: SPtr, flags: Ptr, permanent: Ptr) -> u32 {
     const PROCESS_DEP_ENABLE: u32 = 1;
-    if cfg!(not(target_pointer_width = "32")) {
-        return fail(ERROR_NOT_SUPPORTED);
-    }
     let (mut own, mut system) = (0u64, 0u64);
     if imports::GetProcessAffinityMask(nt_types::wide_s(process), addr_of(&mut own), addr_of(&mut system)) == 0 {
         return 0;
@@ -66,9 +63,9 @@ pub extern "system" fn GetProcessDEPPolicy(process: SPtr, flags: Ptr, permanent:
     1
 }
 
-/// `BOOL SetProcessDEPPolicy(DWORD dwFlags)`: as [`GetProcessDEPPolicy`] for
-/// a 64-bit process; a 32-bit one's DEP is on for good, so it cannot be
-/// changed: `ERROR_ACCESS_DENIED` (Learn, D1139).
+/// `BOOL SetProcessDEPPolicy(DWORD dwFlags)`: `ERROR_NOT_SUPPORTED` for a
+/// 64-bit process (Learn, observed); a 32-bit one's DEP is on for good, so it
+/// cannot be changed: `ERROR_ACCESS_DENIED` (Learn, D1139).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDEPPolicy(_flags: u32) -> u32 {
     const ERROR_ACCESS_DENIED: u32 = 5;
@@ -84,13 +81,13 @@ pub extern "system" fn GetSystemDEPPolicy() -> u32 {
 
 // ------------------------------------------------------------ the system
 
-/// `HRESULT GetProcessesInVirtualizationContext(HANDLE packageProcess, UINT32
+/// `HRESULT GetProcessesInVirtualizationContext(PCWSTR packageFamilyName, UINT32
 /// *count, HANDLE **processes)`: the processes that share a package's
 /// virtualization. No minwine process belongs to a package:
 /// `HRESULT_FROM_WIN32(APPMODEL_ERROR_NO_PACKAGE)`, as the package functions
 /// answer (the error for this one is inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessesInVirtualizationContext(_process: SPtr, _count: Ptr, _processes: Ptr) -> u32 {
+pub extern "system" fn GetProcessesInVirtualizationContext(_family: Ptr, _count: Ptr, _processes: Ptr) -> u32 {
     0x8007_3D54
 }
 
@@ -135,7 +132,6 @@ pub extern "system" fn WinExec(command: Ptr, show: u32) -> u32 {
     const STARTF_USESHOWWINDOW: u32 = 1;
     const ERROR_BAD_FORMAT: u32 = 11;
     const ERROR_BAD_EXE_FORMAT: u32 = 193;
-    const ERROR_EXE_MACHINE_TYPE_MISMATCH: u32 = 216;
     // STARTUPINFOA has the same layout; no string of it is given.
     let mut si = StartupInfoW {
         cb: size_of::<StartupInfoW>() as u32,
@@ -147,8 +143,9 @@ pub extern "system" fn WinExec(command: Ptr, show: u32) -> u32 {
     let (si, out) = (addr_of(&mut si), addr_of(&mut pi));
     if imports::CreateProcessA(0, command, 0, 0, 0, 0, 0, 0, si, out) == 0 {
         return match imports::GetLastError() {
-            // Both are the documented "invalid .exe" (216: D281).
-            ERROR_BAD_EXE_FORMAT | ERROR_EXE_MACHINE_TYPE_MISMATCH => ERROR_BAD_FORMAT,
+            // The documented "invalid .exe"; a file that is no program has
+            // 216 (D281), which Windows answers with 0 (observed, D1157).
+            ERROR_BAD_EXE_FORMAT => ERROR_BAD_FORMAT,
             e if e < 32 => e,
             _ => 0,
         };
@@ -214,13 +211,14 @@ pub extern "system" fn GetNumaAvailableMemoryNode(node: u8, available: Ptr) -> u
 }
 
 /// `BOOL GetNumaProximityNode(ULONG ProximityId, PUCHAR NodeNumber)`:
-/// `GetNumaProximityNodeEx`'s node, 0xFF when there is none (Learn).
+/// `GetNumaProximityNodeEx`'s node, 0 when there is none (observed, D1157;
+/// Learn has 0xFF).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNumaProximityNode(proximity: u32, node: Ptr) -> u32 {
     let node = nt_types::wide(node);
     let mut n = 0u16;
     let ok = imports::GetNumaProximityNodeEx(proximity, addr_of(&mut n));
-    GuestPtr::<u8>::new(node).write(if ok != 0 { n as u8 } else { 0xFF });
+    GuestPtr::<u8>::new(node).write(n as u8);
     ok
 }
 

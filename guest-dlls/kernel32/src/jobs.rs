@@ -239,13 +239,12 @@ fn fail(e: u32) -> u32 {
 }
 
 /// `BOOL CreateJobSet(ULONG NumJob, PJOB_SET_ARRAY UserJobSet, ULONG
-/// Flags)`: sets of jobs are what nested jobs replaced, and minwine keeps
-/// none: `ERROR_NOT_SUPPORTED`. Fewer than two jobs, no array or a flag is
-/// `ERROR_INVALID_PARAMETER` (inferred).
+/// Flags)`: sets of jobs are what nested jobs replaced: `ERROR_NOT_SUPPORTED`
+/// whatever the arguments, as on Windows (native run 51620172278,
+/// `job-set-*`, D1157).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateJobSet(count: u32, set: Ptr, flags: u32) -> u32 {
-    let set = nt_types::wide(set);
-    fail(if count < 2 || set == 0 || flags != 0 { ERROR_INVALID_PARAMETER } else { ERROR_NOT_SUPPORTED })
+pub extern "system" fn CreateJobSet(_count: u32, _set: Ptr, _flags: u32) -> u32 {
+    fail(ERROR_NOT_SUPPORTED)
 }
 
 /// `VOID FreeMemoryJobObject(VOID *Buffer)`: a block of the process heap, as
@@ -259,8 +258,9 @@ pub extern "system" fn FreeMemoryJobObject(buffer: Ptr) {
 /// `DWORD QueryIoRateControlInformationJobObject(HANDLE hJob, PCWSTR
 /// VolumeName, JOBOBJECT_IO_RATE_CONTROL_INFORMATION **InfoBlocks, ULONG
 /// *InfoBlockCount)`: Learn: "Windows 10, version 1607, and newer: This
-/// function is not supported." 0 with `ERROR_NOT_SUPPORTED` (the error is
-/// inferred).
+/// function is not supported." 0 with `ERROR_BAD_LENGTH`, as Windows answers
+/// for a job without a limit (native run 51620172278, `io-rate-query`,
+/// D1157).
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryIoRateControlInformationJobObject(
     _job: SPtr,
@@ -268,13 +268,24 @@ pub extern "system" fn QueryIoRateControlInformationJobObject(
     _blocks: Ptr,
     _count: Ptr,
 ) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    const ERROR_BAD_LENGTH: u32 = 24;
+    fail(ERROR_BAD_LENGTH)
 }
 
 /// `BOOL SetIoRateControlInformationJobObject(HANDLE hJob,
-/// JOBOBJECT_IO_RATE_CONTROL_INFORMATION *IoRateControlInfo)`: as
-/// [`QueryIoRateControlInformationJobObject`].
+/// JOBOBJECT_IO_RATE_CONTROL_INFORMATION *IoRateControlInfo)`: a structure
+/// that enables no control succeeds (observed for a zeroed one,
+/// `io-rate-set`); one that does is `ERROR_NOT_SUPPORTED` (Windows' answer is
+/// not observed).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetIoRateControlInformationJobObject(_job: SPtr, _info: Ptr) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+pub extern "system" fn SetIoRateControlInformationJobObject(_job: SPtr, info: Ptr) -> u32 {
+    /// `ControlFlags` as a DWORD of the structure, after three LONG64s, a
+    /// pointer and `BaseIoSize`.
+    const CONTROL_FLAGS: usize = 7 + size_of::<Ptr>() / 4;
+    const JOB_OBJECT_IO_RATE_CONTROL_ENABLE: u32 = 1;
+    let flags = GuestPtr::<u32>::new(nt_types::wide(info)).add(CONTROL_FLAGS).read();
+    if flags & JOB_OBJECT_IO_RATE_CONTROL_ENABLE != 0 {
+        return fail(ERROR_NOT_SUPPORTED);
+    }
+    1
 }

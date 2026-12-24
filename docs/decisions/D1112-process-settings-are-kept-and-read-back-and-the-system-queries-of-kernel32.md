@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1154
+- **Amended by:** D1154, D1157
 - **Superseded by:** —
 
 **Decision.** What a process sets on itself through `SetProcessInformation`,

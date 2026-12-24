@@ -4,8 +4,9 @@
 // M11, D1112: what a process is told about itself and sets on itself, and
 // the system's times, limits and NUMA memory, each function by its
 // documented contract. Self-checking (D49, oracle = no): Wine lacks several
-// and answers others differently. What Microsoft does not document is an
-// "observe" line, which never fails. The functions are looked up with
+// and answers others differently. The error numbers are those of Windows
+// Server 2025 in run 51620172278 (D1157). What neither it nor Microsoft says
+// is an "observe" line, which never fails. The functions are looked up with
 // GetProcAddress, so a missing export is a FAIL line. Relations only: no
 // pids, times or sizes of this machine.
 #include <stdio.h>
@@ -73,6 +74,13 @@ static void information(void) {
     check("throttling-version", REFUSED(pSetProcessInformation(SELF, 4, bad, 12), ERROR_INVALID_PARAMETER));
     ULONG off[3] = {1, 0, 0};
     check("throttling-off", pSetProcessInformation(SELF, 4, off, 12));
+    bad[0] = 2;
+    check("throttling-get-version", REFUSED(pGetProcessInformation(SELF, 4, bad, 12), ERROR_INVALID_PARAMETER));
+    ULONG timer[3] = {1, 4, 0};
+    check("throttling-timer", pSetProcessInformation(SELF, 4, timer, 12));
+    // PROCESS_MEMORY_EXHAUSTION_INFO ends with a ULONG_PTR.
+    ULONG exhaustion[4] = {1, 0, 0, 0};
+    check("memory-exhaustion", pSetProcessInformation(SELF, 1, exhaustion, 8 + sizeof(ULONG_PTR)));
     // ProcessAppMemoryInfo (2).
     ULONG64 m[4] = {0};
     check("app-memory", pGetProcessInformation(SELF, 2, m, 32) && m[0] > 0 && m[1] > 0 && m[2] >= m[1]);
@@ -85,7 +93,11 @@ static void information(void) {
     USHORT machine[4] = {0};
     check("machine", pGetProcessInformation(SELF, 9, machine, 8) && machine[0] == (sizeof(void *) == 8 ? 0x8664 : 0x014C) && (machine[2] & 1));
     check("info-bad-handle", REFUSED(pGetProcessInformation(BAD, 0, &p, 4), ERROR_INVALID_HANDLE));
-    OBSERVE("info-size", pGetProcessInformation(SELF, 0, &p, 5));
+    check("info-null", REFUSED(pGetProcessInformation(SELF, 0, NULL, 4), ERROR_NOACCESS));
+    check("info-size", REFUSED(pGetProcessInformation(SELF, 8, &p, 4), ERROR_BAD_LENGTH));
+    check("info-class-6", REFUSED(pGetProcessInformation(SELF, 6, &p, 4), ERROR_INVALID_PARAMETER));
+    check("info-set-class-2", REFUSED(pSetProcessInformation(SELF, 2, &p, 4), ERROR_INVALID_PARAMETER));
+    check("info-set-class-10", REFUSED(pSetProcessInformation(SELF, 10, &p, 4), ERROR_NOT_SUPPORTED));
     OBSERVE("info-class-99", pGetProcessInformation(SELF, 99, &p, 4));
     HANDLE limited = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentProcessId());
     check("info-limited", limited && pGetProcessInformation(limited, 0, &p, 4));
@@ -115,8 +127,10 @@ static void settings(void) {
     check("shutdown-set", pSetProcessShutdownParameters(0x300, SHUTDOWN_NORETRY) &&
                               pGetProcessShutdownParameters(&level, &flags) && level == 0x300 &&
                               flags == SHUTDOWN_NORETRY);
-    OBSERVE("shutdown-level-0x500", pSetProcessShutdownParameters(0x500, 0));
-    OBSERVE("shutdown-flags-2", pSetProcessShutdownParameters(0x280, 2));
+    // Learn reserves the levels above 0x4FF; Windows takes 0x500.
+    check("shutdown-level-0x500", pSetProcessShutdownParameters(0x500, 0));
+    check("shutdown-flags-2", REFUSED(pSetProcessShutdownParameters(0x280, 2), 641));
+    pSetProcessShutdownParameters(0x280, 0);
 
     SIZE_T lo = 0, hi = 0;
     check("ws-default", pGetProcessWorkingSetSize(SELF, &lo, &hi) && lo == 50 * 4096 && hi == 345 * 4096);
@@ -125,8 +139,11 @@ static void settings(void) {
                         pGetProcessWorkingSetSize(SELF, &lo, &hi) && lo == 100 * 4096 && hi == 400 * 4096);
     check("ws-raised", pSetProcessWorkingSetSize(SELF, 1, 400 * 4096) && pGetProcessWorkingSetSize(SELF, &lo, &hi) &&
                            lo == 20 * 4096);
-    check("ws-min-above-max", !pSetProcessWorkingSetSize(SELF, 400 * 4096, 100 * 4096));
-    check("ws-both-flags", !pSetProcessWorkingSetSizeEx(SELF, 100 * 4096, 400 * 4096, 3));
+    check("ws-min-above-max",
+          REFUSED(pSetProcessWorkingSetSize(SELF, 400 * 4096, 100 * 4096), ERROR_INVALID_PARAMETER));
+    check("ws-both-flags",
+          REFUSED(pSetProcessWorkingSetSizeEx(SELF, 100 * 4096, 400 * 4096, 3), ERROR_INVALID_PARAMETER));
+    check("ws-zero", REFUSED(pSetProcessWorkingSetSize(SELF, 0, 0), ERROR_INVALID_PARAMETER));
     check("ws-trim", pSetProcessWorkingSetSize(SELF, (SIZE_T)-1, (SIZE_T)-1));
     check("ws-bad-handle", REFUSED(pSetProcessWorkingSetSize(BAD, 100 * 4096, 400 * 4096), ERROR_INVALID_HANDLE));
 }
@@ -139,7 +156,7 @@ static void identity(void) {
     FN(BOOL, GetProcessDEPPolicy, HANDLE, LPDWORD, PBOOL);
     FN(BOOL, SetProcessDEPPolicy, DWORD);
     FN(int, GetSystemDEPPolicy, void);
-    FN(HRESULT, GetProcessesInVirtualizationContext, HANDLE, UINT32 *, HANDLE **);
+    FN(HRESULT, GetProcessesInVirtualizationContext, PCWSTR, UINT32 *, HANDLE **);
     FN(BOOL, SetProcessDynamicEHContinuationTargets, HANDLE, USHORT, void *);
     FN(BOOL, SetProcessDynamicEnforcedCetCompatibleRanges, HANDLE, USHORT, void *);
     if (fails)
@@ -150,11 +167,12 @@ static void identity(void) {
     check("version-zero", pGetProcessVersion(0) == v);
     check("version-own-id", pGetProcessVersion(GetCurrentProcessId()) == v);
     SetLastError(0);
-    check("version-bad-id", pGetProcessVersion(0x7FFFFFF0) == 0 && GetLastError() != 0);
+    check("version-bad-id", pGetProcessVersion(0x7FFFFFF0) == 0 && GetLastError() == ERROR_INVALID_PARAMETER);
     BOOL b = 7;
     check("debugger", pCheckRemoteDebuggerPresent(SELF, &b) && b == FALSE);
     check("debugger-bad-handle", REFUSED(pCheckRemoteDebuggerPresent(BAD, &b), ERROR_INVALID_HANDLE));
-    OBSERVE("debugger-null", pCheckRemoteDebuggerPresent(SELF, NULL));
+    check("debugger-null", REFUSED(pCheckRemoteDebuggerPresent(SELF, NULL), ERROR_INVALID_PARAMETER) &&
+                               REFUSED(pCheckRemoteDebuggerPresent(NULL, &b), ERROR_INVALID_PARAMETER));
     b = 7;
     check("critical", pIsProcessCritical(SELF, &b) && b == FALSE);
 
@@ -177,7 +195,8 @@ static void identity(void) {
     check("dep-get-32-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && flags == PROCESS_DEP_ENABLE && b);
     check("dep-set-32-bit", REFUSED(pSetProcessDEPPolicy(1), ERROR_ACCESS_DENIED));
 #else
-    check("dep-get-64-bit", REFUSED(pGetProcessDEPPolicy(SELF, &flags, &b), ERROR_NOT_SUPPORTED));
+    // The run shows success; that it is on for good follows from Learn.
+    check("dep-get-64-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && flags == PROCESS_DEP_ENABLE && b);
     check("dep-set-64-bit", REFUSED(pSetProcessDEPPolicy(1), ERROR_NOT_SUPPORTED));
 #endif
     int policy = pGetSystemDEPPolicy();
@@ -185,7 +204,7 @@ static void identity(void) {
     observe("dep-system-policy", policy, 0);
     UINT32 count = 9;
     HANDLE *list = NULL;
-    HRESULT hr = pGetProcessesInVirtualizationContext(SELF, &count, &list);
+    HRESULT hr = pGetProcessesInVirtualizationContext(L"Minwine.None_8wekyb3d8bbwe", &count, &list);
     printf("observe virtualization-context: 0x%08lx\n", (unsigned long)hr);
     OBSERVE("eh-targets-0", pSetProcessDynamicEHContinuationTargets(SELF, 0, NULL));
     OBSERVE("cet-ranges-0", pSetProcessDynamicEnforcedCetCompatibleRanges(SELF, 0, NULL));
@@ -214,7 +233,7 @@ static void system_wide(void) {
     check("file-cache", pGetSystemFileCacheSize(&lo, &hi, &flags) && lo <= hi && (flags & ~5u) == 0);
     observe("file-cache-flags", flags, 0);
     check("file-cache-set", !pSetSystemFileCacheSize(0, 0, 3));
-    OBSERVE("file-cache-set-without-privilege", pSetSystemFileCacheSize(lo, hi, 0));
+    check("file-cache-set-without-privilege", REFUSED(pSetSystemFileCacheSize(lo, hi, 0), ERROR_ACCESS_DENIED));
     DWORD allowed = 0, used = 0;
     check("registry-quota", pGetSystemRegistryQuota(&allowed, &used) && used > 0 && allowed >= used);
     check("registry-quota-null", pGetSystemRegistryQuota(NULL, NULL));
@@ -256,13 +275,20 @@ static void numa(void) {
     USHORT node_ex = 9;
     check("numa-proximity-0", pGetNumaProximityNode(0, &node) && node == 0 && pGetNumaProximityNodeEx(0, &node_ex) &&
                                   node_ex == 0);
-    check("numa-proximity-unknown", !pGetNumaProximityNode(12345, &node) && node == 0xFF);
+    // Learn has 0xFF there; Windows answers 0 (run 51620172278).
+    node = 9, node_ex = 9;
+    check("numa-proximity-unknown", REFUSED(pGetNumaProximityNode(12345, &node), ERROR_NOT_FOUND) && node == 0 &&
+                                        REFUSED(pGetNumaProximityNodeEx(12345, &node_ex), ERROR_NOT_FOUND) &&
+                                        node_ex == 0);
     char exe[MAX_PATH];
     GetModuleFileNameA(NULL, exe, MAX_PATH);
     HANDLE f = CreateFileA(exe, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    OBSERVE("numa-of-file", pGetNumaNodeNumberFromHandle(f, &node_ex));
+    check("numa-of-file", pGetNumaNodeNumberFromHandle(f, &node_ex) && node_ex <= highest);
     CloseHandle(f);
-    check("numa-of-bad-handle", !pGetNumaNodeNumberFromHandle(BAD, &node_ex));
+    f = CreateEventA(NULL, FALSE, FALSE, NULL);
+    check("numa-of-event", REFUSED(pGetNumaNodeNumberFromHandle(f, &node_ex), ERROR_INVALID_HANDLE));
+    CloseHandle(f);
+    check("numa-of-bad-handle", REFUSED(pGetNumaNodeNumberFromHandle(BAD, &node_ex), ERROR_INVALID_HANDLE));
 }
 
 int main(void) {

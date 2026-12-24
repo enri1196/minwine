@@ -16,7 +16,7 @@
 //            customisation interface (D1143)
 //   ordinals shlwapi's IsOS and shell32's IsUserAnAdmin (D1142)
 //
-// Self-checking, from Learn.
+// Self-checking, from Learn; GetProcessDEPPolicy from a native run.
 
 #define COBJMACROS
 #include <windows.h>
@@ -83,11 +83,11 @@ static void test_dep(HMODULE k) {
     check("dep system", system() == DEPPolicyOptIn);
     DWORD flags = 9;
     BOOL permanent = 9;
-#ifdef _M_IX86
+    // Of a 64-bit process too, against Learn (native run 51620172278, D1157).
     check("dep process", get(GetCurrentProcess(), &flags, &permanent) && flags == PROCESS_DEP_ENABLE && permanent == 1);
+#ifdef _M_IX86
     check("dep set", !set(PROCESS_DEP_ENABLE) && GetLastError() == ERROR_ACCESS_DENIED);
 #else
-    check("dep process", !get(GetCurrentProcess(), &flags, &permanent) && GetLastError() == ERROR_NOT_SUPPORTED);
     check("dep set", !set(PROCESS_DEP_ENABLE) && GetLastError() == ERROR_NOT_SUPPORTED);
 #endif
 }

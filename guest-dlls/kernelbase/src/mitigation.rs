@@ -4,6 +4,8 @@
 //! these mitigations (D89); the values describe Windows' defaults, which a
 //! program reading them expects, not anything minwine checks.
 
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use guest_common::ptr::{GuestPtr, GuestSlice, read_u32, write_u32};
 
 use crate::base::{FALSE, TRUE, err, fail};
@@ -29,7 +31,7 @@ const ASLR_HIGH_ENTROPY: u32 = 4;
 const SHADOW_STACK_FLAGS: u32 = 0x100;
 const SEHOP_FLAGS: u32 = 1;
 /// The supported mitigation options mask (`mitig-options-mask bytes`).
-const OPTIONS: [u64; 2] = [0x3333_3333_3333_3303, 0x0333_3333_3333_3330];
+pub(crate) const OPTIONS: [u64; 2] = [0x3333_3333_3333_3303, 0x0333_3333_3333_3330];
 
 /// `IMAGE_DLLCHARACTERISTICS_HIGH_ENTROPY_VA | DYNAMIC_BASE`.
 const HIGH_ENTROPY_VA: u16 = 0x20;
@@ -117,13 +119,18 @@ pub extern "system" fn GetProcessMitigationPolicy(process: SPtr, policy: u32, bu
     TRUE
 }
 
+/// `ProcessControlFlowGuardPolicy`.
+const CONTROL_FLOW_GUARD: u32 = 7;
+
 /// The flags `SetProcessMitigationPolicy` takes for a policy that restricts
-/// the process that asks (`winnt.h`), and `None` for one it does not set: the
-/// options mask is read only (Learn); control flow guard, the system call
-/// filter, shadow stacks, pointer authentication and SEHOP are not
-/// something a running minwine process can turn on.
-fn settable(policy: u32) -> Option<u32> {
-    Some(match policy {
+/// the process that asks (`winnt.h`), or the error of one a running process
+/// cannot turn on (native run 51620172278, D1157; observed for flag 1 of
+/// each): control flow guard and shadow stacks `ERROR_ACCESS_DENIED`, the
+/// system call filter, payload restriction, pointer authentication and SEHOP
+/// `ERROR_INVALID_PARAMETER`, as the options mask, which is read only
+/// (Learn).
+fn settable(policy: u32) -> Result<u32, u32> {
+    Ok(match policy {
         ASLR => 0xF,
         2 => 0xF,       // dynamic code
         3 => 0x3,       // strict handle checks
@@ -131,12 +138,16 @@ fn settable(policy: u32) -> Option<u32> {
         6 => 0x1,       // extension points
         8 | 10 => 0x1F, // signature, image load
         9 | 16 => 0x3,  // fonts, redirection trust
-        12 => 0xFFF,    // payload restriction
         13 => 0x7,      // child process
         14 => 0x1F,     // side channel isolation
-        _ => return None,
+        CONTROL_FLOW_GUARD | USER_SHADOW_STACK => return Err(err::ACCESS_DENIED),
+        _ => return Err(err::INVALID_PARAMETER),
     })
 }
+
+/// The flags each policy was set to. A policy cannot be made less
+/// restrictive (Learn).
+static SET: [AtomicU32; 17] = [const { AtomicU32::new(0) }; 17];
 
 /// `BOOL SetProcessMitigationPolicy(PROCESS_MITIGATION_POLICY
 /// MitigationPolicy, PVOID lpBuffer, SIZE_T dwLength)` (D1110).
@@ -146,15 +157,16 @@ fn settable(policy: u32) -> Option<u32> {
 /// succeeds, and `GetProcessMitigationPolicy` goes on answering that the
 /// policy is off: Chromium ends the process when one is refused
 /// (`process_mitigations.cc`), and a program that asks back is told the
-/// truth. So do the ASLR flags, on or off: the policy "cannot be made less
-/// restrictive" (Learn), and a flag left out of the call stays on. DEP is on
-/// and permanent: enabling it changes nothing, disabling it is
-/// `ERROR_ACCESS_DENIED`.
+/// truth.
 ///
-/// Sizes and unknown policies as in [`GetProcessMitigationPolicy`]. That a
-/// NULL buffer and a reserved flag are `ERROR_INVALID_PARAMETER`, the error
-/// for DEP and the success of an ASLR call that leaves out a flag that is on
-/// are inferred.
+/// Observed (native run 51620172278, `policy-*`, D1157): a call that leaves
+/// out a flag that is on is `ERROR_ACCESS_DENIED` (ASLR's own flags and
+/// strict handle checks; for the other policies inferred); DEP is
+/// `ERROR_NOT_SUPPORTED` in a 64-bit process, on or off; a reserved flag is
+/// `ERROR_INVALID_PARAMETER`; a NULL buffer faults. In a 32-bit process DEP is
+/// on and permanent: enabling it changes nothing, disabling it is
+/// `ERROR_ACCESS_DENIED` (inferred). Sizes and unknown policies as in
+/// [`GetProcessMitigationPolicy`].
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, length: Ptr) -> u32 {
     let buffer = nt_types::wide(buffer);
@@ -162,18 +174,23 @@ pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, leng
     if let Err(e) = answer(policy, length) {
         return fail(e);
     }
-    if buffer == 0 || policy == OPTIONS_MASK {
-        return fail(err::INVALID_PARAMETER);
-    }
     let flags = read_u32(buffer);
     match policy {
+        DEP if cfg!(target_pointer_width = "64") => fail(err::NOT_SUPPORTED),
         DEP if flags & !DEP_FLAGS == 0 && flags & 1 == 0 => fail(err::ACCESS_DENIED),
         DEP if flags & !DEP_FLAGS == 0 => TRUE,
         DEP => fail(err::INVALID_PARAMETER),
         _ => match settable(policy) {
-            None => fail(err::NOT_SUPPORTED),
-            Some(valid) if flags & !valid != 0 => fail(err::INVALID_PARAMETER),
-            Some(_) => TRUE,
+            Err(e) => fail(e),
+            Ok(valid) if flags & !valid != 0 => fail(err::INVALID_PARAMETER),
+            Ok(_) => {
+                let given = if policy == ASLR { aslr() } else { 0 };
+                // Every settable policy is below 17.
+                let set = &SET[policy as usize];
+                let more =
+                    set.try_update(Relaxed, Relaxed, |now| (flags & (now | given) == now | given).then_some(flags));
+                if more.is_ok() { TRUE } else { fail(err::ACCESS_DENIED) }
+            }
         },
     }
 }
