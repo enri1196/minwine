@@ -60,7 +60,7 @@ fn every_table_entry_has_its_calls_argument_count() {
 }
 
 #[test]
-fn calls_are_same_converted_or_not_implemented() {
+fn calls_are_the_same_or_converted() {
     assert_eq!(kind(Sysno::NtTerminateProcess), Kind32::Same);
     assert_eq!(kind(Sysno::MinwineLog), Kind32::Same);
     assert_eq!(kind(Sysno::NtWriteFile), Kind32::Native32);

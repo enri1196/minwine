@@ -55,13 +55,6 @@ fn text32(m: &VecMemory, at: u64) -> String {
 }
 
 #[test]
-fn only_thread_contexts_are_not_converted() {
-    let none: Vec<Sysno> = (0..512).filter_map(Sysno::from_raw).filter(|&n| kind(n) == Kind32::NoneYet).collect();
-    let contexts = [Sysno::NtGetContextThread, Sysno::NtSetContextThread];
-    assert!(none.iter().all(|n| contexts.contains(n)), "{none:?}");
-}
-
-#[test]
 fn a_timers_information_is_widened() {
     let m = mem();
     // DueTime -10000, routine, context, no wake context, period 20, delay 5,

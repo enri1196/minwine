@@ -13,7 +13,7 @@
 //! - outputs written there (handles, pointers, `IO_STATUS_BLOCK`s,
 //!   information classes with pointer-sized fields) are narrowed back into
 //!   the caller's memory once the handler returns ([`finish`]);
-//! - a call or an information class not converted yet fails with
+//! - an information class not converted yet fails with
 //!   `STATUS_NOT_IMPLEMENTED` ("fail visibly"), and the runtime logs it.
 //!
 //! A pointer the thunk cannot read (NULL, misaligned, unmapped) is passed
@@ -85,8 +85,6 @@ pub enum Kind32 {
     Same,
     /// Converted here.
     Native32,
-    /// Not converted yet: `STATUS_NOT_IMPLEMENTED`.
-    NoneYet,
 }
 
 /// The kind of call `nr` from 32-bit code.
@@ -94,7 +92,6 @@ pub fn kind(nr: Sysno) -> Kind32 {
     match plan(nr) {
         Plan::Args(a) if a.iter().all(|k| *k == V) => Kind32::Same,
         Plan::Args(_) | Plan::Special => Kind32::Native32,
-        Plan::NoneYet => Kind32::NoneYet,
     }
 }
 
@@ -110,11 +107,11 @@ pub fn shapes(nr: Sysno) -> Option<&'static [A]> {
 enum Plan {
     Args(&'static [A]),
     Special,
-    NoneYet,
 }
 
 /// Each call's argument shapes (the 64-bit decoders' order and count), or
-/// `Special` for the calls whose conversion depends on an argument.
+/// `Special` for the calls whose conversion depends on an argument. Every
+/// call is named: a new one does not compile without its conversion.
 fn plan(nr: Sysno) -> Plan {
     use Sysno as S;
     Plan::Args(match nr {
@@ -281,8 +278,6 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreateUserProcess | S::NtSetTimerEx | S::NtQueryDirectoryObject | S::NtQueryOpenSubKeysEx => {
             return Plan::Special;
         }
-        // The classes with pointer arrays: not converted yet.
-        _ => return Plan::NoneYet,
     })
 }
 
@@ -667,7 +662,6 @@ pub fn translate(nr: Sysno, call: &RawCall, ctx: &Ctx, mem: &dyn GuestMemory) ->
     match plan(nr) {
         Plan::Args(kinds) => t.args(kinds)?,
         Plan::Special => special(nr, &mut t)?,
-        Plan::NoneYet => return Err(NtStatus::NOT_IMPLEMENTED),
     }
     if let Some((buffer, length)) = info_buffer(nr)
         && !t.fixups.iter().any(|f| matches!(f, Fixup::Processes { .. }))
