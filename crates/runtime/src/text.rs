@@ -127,6 +127,25 @@ impl<H: Host> Runtime<H> {
         Ok(Drawn { cov, cell: Rect::new(left, top, left + width, top + m.height) })
     }
 
+    /// Draw `units` in `font`, not the DC's own, with the cell's top left at
+    /// (`x`, `y`) of the device and inside `clip`: the parts of a window that
+    /// the system draws, whose font the program never selected.
+    pub(crate) fn draw_label(
+        &self,
+        hdc: u64,
+        font: &text::Font,
+        (x, y): (i32, i32),
+        clip: Rect,
+        units: &[u16],
+    ) -> std::result::Result<(), u32> {
+        let (_, cov) = self.render(font, units, None);
+        let cov =
+            Coverage { left: x + cov.left, top: y + cov.top, width: cov.width, height: cov.height, alpha: &cov.alpha };
+        let f = self.rt_frames();
+        lock(&self.gdi).draw_text(hdc, &*self.mem, &f, &cov, None, Some(clip))?;
+        Ok(())
+    }
+
     /// ExtTextOutW: the rectangle filled under ETO_OPAQUE, the cell's
     /// background under OPAQUE mode, the glyphs in the text colour, all
     /// within the rectangle under ETO_CLIPPED.

@@ -13,6 +13,7 @@
 //   group    a group box made after the controls in it does not hide them
 //   text     a static's text covers its background only behind the text
 //            when the parent answers WM_CTLCOLORSTATIC with a null brush
+//   menu     a menu bar's items are drawn in the menu font
 //
 // Self-checking, from Learn.
 
@@ -206,6 +207,58 @@ static void test_text(void) {
     answer = NULL;
 }
 
+// The first and last columns of `rows` rows from `y` that are not `ground`.
+static RECT ink(HDC dc, int width, int y, int rows, COLORREF ground) {
+    RECT r = {width, y, 0, y + rows};
+    for (int x = 0; x < width; x++)
+        for (int i = 0; i < rows; i++)
+            if (GetPixel(dc, x, y + i) != ground) {
+                r.left = min(r.left, x);
+                r.right = x + 1;
+            }
+    return r;
+}
+
+static void test_menu(void) {
+    NONCLIENTMETRICSW n = {sizeof n};
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof n, &n, 0);
+    HMENU m = CreateMenu();
+    AppendMenuW(m, MF_STRING, 1, L"Language");
+    HWND w = CreateWindowExW(0, L"look", L"menu", WS_POPUP | WS_VISIBLE, 0, 0, 260, 100, NULL, m, NULL, NULL);
+    UpdateWindow(w);
+    POINT client = {0, 0};
+    ClientToScreen(w, &client);
+    RECT whole;
+    GetWindowRect(w, &whole);
+    int bar = client.y - whole.top;
+    check("menu bar", bar > 10);
+    HDC dc = GetWindowDC(w);
+    RECT drawn = ink(dc, 260, 1, bar - 2, GetPixel(dc, 200, 5));
+    ReleaseDC(w, dc);
+
+    HDC screen = GetDC(NULL), mem = CreateCompatibleDC(screen);
+    HBITMAP b = CreateCompatibleBitmap(screen, 260, 40);
+    HGDIOBJ old = SelectObject(mem, b);
+    HFONT font = CreateFontIndirectW(&n.lfMenuFont);
+    HGDIOBJ system = SelectObject(mem, font);
+    PatBlt(mem, 0, 0, 260, 40, WHITENESS);
+    TextOutW(mem, 10, 5, L"Language", 8);
+    RECT want = ink(mem, 260, 0, 40, RGB(255, 255, 255));
+    SelectObject(mem, system);
+    PatBlt(mem, 0, 0, 260, 40, WHITENESS);
+    TextOutW(mem, 10, 5, L"Language", 8);
+    RECT bold = ink(mem, 260, 0, 40, RGB(255, 255, 255));
+    int width = want.right - want.left;
+    check("menu fonts differ", width > 20 && bold.right - bold.left != width);
+    check("menu font", drawn.right - drawn.left == width);
+    SelectObject(mem, old);
+    DeleteObject(b);
+    DeleteObject(font);
+    DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+    DestroyWindow(w);
+}
+
 void entry(void) {
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     test_font();
@@ -216,6 +269,7 @@ void entry(void) {
     test_bitmap();
     test_group();
     test_text();
+    test_menu();
     DestroyWindow(top);
     put(fails ? "FAILED\r\n" : "all ok\r\n");
     ExitProcess(fails);
