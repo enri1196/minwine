@@ -103,7 +103,7 @@ pub fn with_rid(domain: &[u8], rid: u32) -> Option<Sid> {
 /// its count says is refused.
 pub fn format(s: &[u8], out: &mut dyn FnMut(u16)) -> Result<(), u32> {
     let header: &[u8; 8] = s.first_chunk().ok_or(ERROR_INVALID_SID)?;
-    if !sid::valid_header(header) || s.len() < sid::length(header[1]) {
+    if header[0] != sid::REVISION || !sid::valid_header(header) || s.len() < sid::length(header[1]) {
         return Err(ERROR_INVALID_SID);
     }
     let mut text = |t: &str| t.bytes().for_each(|b| out(u16::from(b)));

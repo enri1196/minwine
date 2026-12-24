@@ -19,7 +19,7 @@ pub(crate) fn at<'a>(p: u64) -> Option<&'a [u8]> {
         return None;
     }
     let h = GuestPtr::<SidHead>::new(p).read();
-    (h.revision == 1 && h.sub_authority_count <= sid::MAX_SUB_AUTHORITIES).then(|| whole(p))
+    sid::well_formed(h.revision, h.sub_authority_count).then(|| whole(p))
 }
 
 /// The bytes of the SID at `p` as its count says, its header not checked.
@@ -58,7 +58,8 @@ pub extern "system" fn RtlLengthRequiredSid(count: u32) -> u32 {
     sid::length_required(count)
 }
 
-/// NULL is not valid; an unreadable address raises (inferred).
+/// phnt's shallow check: any revision with a low nibble of 1. NULL is not
+/// valid; an unreadable address raises (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlValidSid(p: Ptr) -> u8 {
     at(wide(p)).is_some().into()
@@ -182,11 +183,12 @@ pub extern "system" fn RtlAllocateAndInitializeSid(
     allocate(wide(authority), &[s0, s1, s2, s3, s4, s5, s6, s7][..count.into()], wide(out))
 }
 
-/// The same from an array, of up to 15 (inferred: `SID_MAX_SUB_AUTHORITIES`).
+/// The same from an array, of up to 15; more is `STATUS_INVALID_PARAMETER`,
+/// unlike the fixed form's error (phnt).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAllocateAndInitializeSidEx(authority: Ptr, count: u8, subs: Ptr, out: Ptr) -> u32 {
     if count > sid::MAX_SUB_AUTHORITIES {
-        return NtStatus::INVALID_SID.0;
+        return NtStatus::INVALID_PARAMETER.0;
     }
     let mut v = [0u32; sid::MAX_SUB_AUTHORITIES as usize];
     for (i, s) in v[..count.into()].iter_mut().enumerate() {
@@ -341,9 +343,7 @@ pub extern "system" fn RtlSidHashInitialize(entries: Ptr, count: u32, hash: Ptr)
     if count != 0 && entries != 0 {
         (h.sid_count, h.sid_attr) = (count, entries);
         for i in 0..HASHED.min(count as usize) {
-            let (low, high) = sid::hash_slots(whole(wide(entry(entries, i).read().sid)));
-            h.hash[low] |= 1 << i;
-            h.hash[high] |= 1 << i;
+            h.hash[sid::hash_slot(whole(wide(entry(entries, i).read().sid)))] |= 1 << i;
         }
     }
     GuestPtr::new(wide(hash)).write(h);
@@ -356,8 +356,7 @@ pub extern "system" fn RtlSidHashLookup(hash: Ptr, p: Ptr) -> u64 {
         return 0;
     }
     let h = GuestPtr::<SidHash>::new(wide(hash)).read();
-    let (low, high) = sid::hash_slots(whole(wide(p)));
-    let candidates = h.hash[low] & h.hash[high];
+    let candidates = h.hash[sid::hash_slot(whole(wide(p)))];
     (0..h.sid_count as usize)
         .filter(|&i| i >= HASHED || candidates >> i & 1 != 0)
         .map(|i| entry(h.sid_attr, i))

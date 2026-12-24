@@ -51,7 +51,7 @@ static void sids(void) {
     printf("16 sub-authorities valid: %d\n", RtlValidSid(&t));
 
     PSID a = NULL;
-    printf("allocate: %lx\n", RtlAllocateAndInitializeSid(&nt, 5, 21, 1, 2, 3, 1001, 6, 7, 8, &a));
+    printf("allocate: %lx\n", RtlAllocateAndInitializeSid(&nt, 5, 21, 400, 500, 600, 1100, 0, 0, 0, &a));
     WCHAR buf[64];
     UNICODE_STRING u = {0, sizeof buf, buf};
     printf("string: %lx", RtlConvertSidToUnicodeString(&u, a, FALSE));
@@ -63,9 +63,9 @@ static void sids(void) {
     printf(" %.*ls\n", u.Length / 2, u.Buffer);
     RtlFreeUnicodeString(&u);
     printf("free returns NULL: %d\n", RtlFreeSid(a) == NULL);
-    printf("allocate nine: %lx\n", RtlAllocateAndInitializeSid(&nt, 9, 1, 2, 3, 4, 5, 6, 7, 8, &a));
+    printf("allocate nine: %lx\n", RtlAllocateAndInitializeSid(&nt, 9, 21, 400, 500, 600, 1100, 0, 0, 0, &a));
 
-    UNICODE_STRING name = {32, 34, (WCHAR *)L"TrustedInstaller"};
+    UNICODE_STRING name = {24, 26, (WCHAR *)L"MinwineProbe"};
     BYTE service[32];
     ULONG n = 0;
     printf("service size: %lx", RtlCreateServiceSid(&name, NULL, &n));

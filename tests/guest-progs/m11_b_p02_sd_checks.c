@@ -139,6 +139,21 @@ static void descriptors(void) {
     ConvertSecurityDescriptorToStringSecurityDescriptorW(many, 1, 7, &text, NULL);
     check("replaced", text && !wcscmp(text, L"O:S-1-5-21-7-8-9-500G:S-1-5-21-1-2-4-513D:(A;;CC;;;S-1-5-21-7-8-9-501)"
                                             L"(A;;CC;;;SY)"));
+    // As many of a longer SID's sub-authorities as the old one has; the
+    // header stays, its authority too; a shorter one has too few.
+    AnySid longer = sid_of(1, 5, 21, 60, 61);
+    longer.sub[3] = 62;
+    longer.sub[4] = 63;
+    check("replace-longer", IS(RtlReplaceSidInSd(many, &new, &longer, &n), OK) && n == 2);
+    ConvertSecurityDescriptorToStringSecurityDescriptorW(many, 1, 7, &text, NULL);
+    check("replaced-longer", text && !wcscmp(text, L"O:S-1-5-21-60-61-62-500G:S-1-5-21-1-2-4-513D:(A;;CC;;;S-1-5-21-60-61-62-501)"
+                                                   L"(A;;CC;;;SY)"));
+    ULONG len_many = sd_length(many);
+    memcpy(copy, many, len_many);
+    AnySid was = sid_of(5, 4, 21, 60, 61), shorter = sid_of(5, 3, 21, 70, 71);
+    was.sub[3] = 62;
+    observe("replace-shorter", (DWORD)RtlReplaceSidInSd(many, &was, &shorter, &n));
+    check("replace-shorter-kept", !memcmp(copy, many, len_many));
 }
 
 static void boundaries(void) {
@@ -229,6 +244,10 @@ static void objects(void) {
     check("owner-unchecked", IS(RtlNewSecurityObjectEx(NULL, world, &o, NULL, FALSE, 0x10, token, &mapping), OK));
     RtlDeleteSecurityObject(&o);
     check("sacl-privilege", IS(RtlNewSecurityObject(NULL, audit, &o, FALSE, token, &mapping), E_NOT_HELD));
+    HANDLE query_only = NULL;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &query_only);
+    check("sacl-query-only", IS(RtlNewSecurityObject(NULL, audit, &o, FALSE, query_only, &mapping), E_NOT_IMPLEMENTED));
+    CloseHandle(query_only);
     check("sacl-unchecked", IS(RtlNewSecurityObjectEx(NULL, audit, &o, NULL, FALSE, 0x08, token, &mapping), OK) &&
                                 is(o, 1, 0, "2:40:1f01ff:0"));
     RtlDeleteSecurityObject(&o);
@@ -283,6 +302,16 @@ static void objects(void) {
     check("convert-none", IS(RtlConvertToAutoInheritSecurityObject(NULL, plain, &o, NULL, FALSE, &mapping), OK) &&
                               is(o, 0, 0, "0:0:2:0") && (control_of(o) & 0x3C00) == 0x3C00);
     RtlDeleteSecurityObject(&o);
+    // An entry with no size in either descriptor.
+    BOOLEAN present, defaulted;
+    ACL *list = NULL;
+    SD broken = parse(L"O:SYG:SYD:(A;OI;0x2;;;WD)(A;OI;0x1;;;SY)");
+    NT(ST, RtlGetDaclSecurityDescriptor, SD, BOOLEAN *, ACL **, BOOLEAN *)(broken, &present, &list, &defaulted);
+    ((ACE_HEADER *)((BYTE *)(list + 1) + 20))->AceSize = 0;
+    SD untouched = o = (SD)&mapping;
+    check("convert-malformed", IS(RtlConvertToAutoInheritSecurityObject(from, broken, &o, NULL, FALSE, &mapping), E_ACL));
+    check("convert-malformed-parent",
+          IS(RtlConvertToAutoInheritSecurityObject(broken, plain, &o, NULL, FALSE, &mapping), E_ACL) && o == untouched);
 
     LUID before = {0, 0}, after = {0, 0};
     observe("new-instance",

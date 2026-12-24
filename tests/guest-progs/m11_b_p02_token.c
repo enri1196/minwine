@@ -12,6 +12,37 @@
 #define SECURITY 8
 #define TIME_ZONE 34
 
+/// Is `privilege` enabled? The question RtlNewSecurityGrantedAccess asks of
+/// SeSecurityPrivilege: enabling it with no room for its previous state
+/// changes nothing, and fails if it is disabled.
+static int enabled(HANDLE token, DWORD privilege) {
+    TOKEN_PRIVILEGES new = {1, {{{privilege, 0}, SE_PRIVILEGE_ENABLED}}};
+    DWORD none = 9, need = 0;
+    ST st = NT(ST, NtAdjustPrivilegesToken, HANDLE, BOOLEAN, void *, ULONG, void *, ULONG *)(token, FALSE, &new, 4, &none,
+                                                                                             &need);
+    return st == OK ? 1 : st == E_SMALL ? 0 : -1;
+}
+
+typedef ST(NTAPI *acquire_t)(ULONG *, ULONG, ULONG, void **);
+typedef struct {
+    ULONG privilege;
+    ST st;
+    void *state;
+} Acquire;
+
+static DWORD WINAPI acquire_there(void *p) {
+    Acquire *a = p;
+    a->st = ((acquire_t)(void *)proc_of("RtlAcquirePrivilege"))(&a->privilege, 1, 2, &a->state);
+    return 0;
+}
+
+/// Acquire on another thread, which is gone when this returns.
+static void on_a_thread(Acquire *a) {
+    HANDLE t = CreateThread(NULL, 0, acquire_there, a, 0, NULL);
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     FN(ST, RtlAdjustPrivilege, ULONG, BOOLEAN, BOOLEAN, BOOLEAN *);
@@ -51,6 +82,31 @@ int main(void) {
     check("acquire-not-held", IS(RtlAcquirePrivilege(unheld, 2, 2, &state), E_NOT_HELD));
     RtlAdjustPrivilege(SHUTDOWN, FALSE, FALSE, &was);
     check("acquire-undone", was == 0);
+    HANDLE own = NULL;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &own);
+    check("ask-enabled", enabled(own, NOTIFY) == 1);
+    check("ask-disabled", enabled(own, SHUTDOWN) == 0 && enabled(own, SHUTDOWN) == 0);
+
+    // Two holders: the privilege goes off with the last one, whichever.
+    for (int first = 0; first < 2; first++) {
+        ULONG again[2] = {SHUTDOWN, SHUTDOWN};
+        void *states[2];
+        Acquire there = {SHUTDOWN, 9, NULL};
+        ST st = RtlAcquirePrivilege(again, 2, 2, &states[0]);
+        on_a_thread(&there);
+        states[1] = there.state;
+        check("overlap", st == OK && there.st == OK && enabled(own, SHUTDOWN) == 1);
+        RtlReleasePrivilege(states[first]);
+        check("overlap-one-released", enabled(own, SHUTDOWN) == 1);
+        RtlReleasePrivilege(states[!first]);
+        check("overlap-both-released", enabled(own, SHUTDOWN) == 0);
+    }
+    // One that was on stays on.
+    ULONG notify = NOTIFY;
+    check("acquire-on", IS(RtlAcquirePrivilege(&notify, 1, 2, &state), OK));
+    RtlReleasePrivilege(state);
+    check("release-keeps-on", enabled(own, NOTIFY) == 1);
+    CloseHandle(own);
     check("acquire-flags", IS(RtlAcquirePrivilege(two, 2, 4, &state), E_PARAM));
 
     // Membership.
@@ -113,8 +169,8 @@ int main(void) {
     // Tables.
     check("security-error", IS(RtlMapSecurityErrorToNtStatus(0), OK) &&
                                 IS(RtlMapSecurityErrorToNtStatus((LONG)0x8009030C), (ST)0xC000006D) &&
-                                IS(RtlMapSecurityErrorToNtStatus((LONG)0x80090300), (ST)0xC0000017));
-    for (LONG e = (LONG)0x80090300; e <= (LONG)0x80090324; e++) {
+                                IS(RtlMapSecurityErrorToNtStatus((LONG)0x80090321), E_SMALL));
+    for (LONG e = (LONG)0x80090300; e <= (LONG)0x80090369; e++) {
         char what[32];
         sprintf(what, "security-error-%lx", e);
         observe(what, (DWORD)RtlMapSecurityErrorToNtStatus(e));
@@ -146,6 +202,19 @@ int main(void) {
     check("granted-security", IS(RtlNewSecurityGrantedAccess(ACCESS_SYSTEM_SECURITY | 1, (PRIVILEGE_SET *)set, &len,
                                                              process, &m, &rest),
                                  E_NOT_HELD));
+    check("granted-security-own", IS(RtlNewSecurityGrantedAccess(ACCESS_SYSTEM_SECURITY | 1, (PRIVILEGE_SET *)set, &len,
+                                                                 NULL, &m, &rest),
+                                     E_NOT_HELD));
+    // Windows asks with TOKEN_QUERY alone; here the NT layer cannot yet.
+    HANDLE query_only = NULL;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &query_only);
+    check("granted-query-only", IS(RtlNewSecurityGrantedAccess(GENERIC_READ, (PRIVILEGE_SET *)set, &len, query_only, &m,
+                                                               &rest),
+                                   OK));
+    check("granted-security-query-only",
+          IS(RtlNewSecurityGrantedAccess(ACCESS_SYSTEM_SECURITY | 1, (PRIVILEGE_SET *)set, &len, query_only, &m, &rest),
+             E_NOT_IMPLEMENTED));
+    CloseHandle(query_only);
 
     ACL *acl = NULL;
     check("pipe-acl", IS(RtlDefaultNpAcl(&acl), OK) && valid_acl(acl) && acl->AceCount == 5);

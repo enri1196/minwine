@@ -7,6 +7,8 @@
 //! `SeUnsolicitedInputPrivilege` (6, an old alias of the machine-account
 //! privilege's number) is not a name Windows looks up (inferred).
 
+use nt_types::NtStatus;
+
 /// (name, LUID low part), by LUID.
 pub const PRIVILEGES: &[(&str, u32)] = &[
     ("SeCreateTokenPrivilege", 2),
@@ -57,9 +59,97 @@ fn same(name: &str, mut units: impl Iterator<Item = u16>) -> bool {
     name.bytes().all(|b| units.next().map(fold) == Some(fold(u16::from(b)))) && units.next().is_none()
 }
 
+/// Is a privilege held and enabled? `answer` is `NtAdjustPrivilegesToken`'s
+/// to enabling it with a previous-state buffer that holds a count and no
+/// entry. Such a call changes nothing (Learn's `AdjustTokenPrivileges`: a
+/// buffer too small for the privileges that would change fails it), so the
+/// question has no side effect: the buffer is too small exactly when the
+/// privilege is held and disabled.
+pub fn is_enabled(answer: NtStatus) -> Result<bool, NtStatus> {
+    match answer {
+        NtStatus::SUCCESS => Ok(true),
+        NtStatus::BUFFER_TOO_SMALL | NtStatus::NOT_ALL_ASSIGNED => Ok(false),
+        e => Err(e),
+    }
+}
+
+/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1164):
+/// the first holder turns it on and the last one off, unless it was on
+/// before the first.
+#[derive(Clone, Debug)]
+pub struct Holds([Hold; HELD]);
+
+/// One more than the largest LUID.
+const HELD: usize = PRIVILEGES.len() + 2;
+
+#[derive(Clone, Copy, Debug)]
+struct Hold {
+    holders: u32,
+    was_off: bool,
+}
+
+impl Default for Holds {
+    fn default() -> Holds {
+        Holds::new()
+    }
+}
+
+impl Holds {
+    pub const fn new() -> Holds {
+        Holds([Hold { holders: 0, was_off: false }; HELD])
+    }
+
+    /// One more holder of `privilege`, which was off before if `was_off`.
+    pub fn acquire(&mut self, privilege: u32, was_off: bool) {
+        if let Some(h) = self.0.get_mut(privilege as usize) {
+            if h.holders == 0 {
+                h.was_off = was_off;
+            }
+            h.holders += 1;
+        }
+    }
+
+    /// One holder less. Is `privilege` to be turned off now?
+    pub fn release(&mut self, privilege: u32) -> bool {
+        let Some(h) = self.0.get_mut(privilege as usize).filter(|h| h.holders != 0) else { return false };
+        h.holders -= 1;
+        h.holders == 0 && h.was_off
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_answer_tells_an_enabled_privilege() {
+        assert_eq!(is_enabled(NtStatus::SUCCESS), Ok(true));
+        assert_eq!(is_enabled(NtStatus::BUFFER_TOO_SMALL), Ok(false));
+        assert_eq!(is_enabled(NtStatus::NOT_ALL_ASSIGNED), Ok(false));
+        assert_eq!(is_enabled(NtStatus::ACCESS_DENIED), Err(NtStatus::ACCESS_DENIED));
+    }
+
+    #[test]
+    fn the_last_holder_turns_a_privilege_off() {
+        let mut h = Holds::new();
+        h.acquire(19, true);
+        // Already on, by the first holder.
+        h.acquire(19, false);
+        assert!(!h.release(19), "still held");
+        assert!(h.release(19));
+        assert!(!h.release(19), "no holder is left");
+        // On before anyone asked.
+        h.acquire(23, false);
+        assert!(!h.release(23));
+        // The next first holder records anew; the largest LUID has a place,
+        // and one that is none is ignored.
+        h.acquire(19, false);
+        assert!(!h.release(19));
+        h.acquire(36, true);
+        assert!(h.release(36));
+        h.acquire(37, true);
+        assert!(!h.release(37));
+    }
 
     fn w(s: &str) -> impl Iterator<Item = u16> + Clone + '_ {
         s.encode_utf16()

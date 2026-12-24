@@ -15710,7 +15710,7 @@ ntdll.dll	RtlAddMandatoryAce	core	M11	partial	POST	post-M9	broad-api-p02-m11-pos
 ntdll.dll	RtlAddProcessTrustLabelAce	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAddRefActivationContext	core	M9	partial	T20	M9	manifests-actctx	actctx
 ntdll.dll	RtlAddRefMemoryStream	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlAddResourceAttributeAce	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
+ntdll.dll	RtlAddResourceAttributeAce	core	M11	partial	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlAddSIDToBoundaryDescriptor	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlAddScopedPolicyIDAce	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAddVectoredContinueHandler	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15958,7 +15958,7 @@ ntdll.dll	RtlEnumerateGenericTableWithoutSplayingAvl	core	M11	missing	POST	post-
 ntdll.dll	RtlEqualComputerName	core	M11	missing	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlEqualDomainName	core	M11	missing	POST	post-M9	broad-api-p04-m11-post-m9	m11-breadth-p04-ntdll
 ntdll.dll	RtlEqualLuid	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
-ntdll.dll	RtlEqualPrefixSid	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
+ntdll.dll	RtlEqualPrefixSid	core	M11	partial	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlEqualSid	core	M11	tested	POST	post-M9	broad-api-p02-m11-post-m9	m11-breadth-p02-ntdll
 ntdll.dll	RtlEqualString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlEqualUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1135 entries: 1122 active, 13 superseded.
+1136 entries: 1123 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1159,6 +1159,7 @@ is in `claude.md`, section "Decisions".
 | D1153 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 | D1154 | M11 WoW64: kernel32's newer functions and thread stops in 32-bit programs (amends D1106, D1112, D1118, D1122, D1129, D1139) | active | M11 | — | — | [D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md](D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md) |
 | D1160 | Broad Windows API support: 3,954 functions move to M11 (user decision) | active | M11 | — | — | [D1160-broad-windows-api-support-3954-functions-move-to-m11.md](D1160-broad-windows-api-support-3954-functions-move-to-m11.md) |
-| D1163 | ntdll's SIDs, ACLs, security descriptors, privileges and token checks | active | M11 | — | — | [D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md](D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md) |
+| D1163 | ntdll's SIDs, ACLs, security descriptors, privileges and token checks | active | M11 | D1164 | — | [D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md](D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md) |
+| D1164 | ntdll's security functions: reviewed rules and sources | active | M11 | — | — | [D1164-ntdll-security-functions-reviewed-rules-and-sources.md](D1164-ntdll-security-functions-reviewed-rules-and-sources.md) |
 
 <!-- index:end -->

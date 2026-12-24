@@ -17,10 +17,17 @@ pub const fn length(count: u8) -> usize {
     8 + 4 * count as usize
 }
 
-/// A SID's header (its first 8 bytes) is valid: revision 1 and at most 15
-/// sub-authorities (`IsValidSid`'s rule).
+/// A SID's header (its first 8 bytes) is valid, by [`well_formed`]
+/// (`IsValidSid`'s rule).
 pub fn valid_header(header: &[u8; 8]) -> bool {
-    header[0] == REVISION && header[1] <= MAX_SUB_AUTHORITIES
+    well_formed(header[0], header[1])
+}
+
+/// `RtlValidSid`'s rule for the first two bytes: phnt's remark takes any
+/// revision whose low four bits are 1. Only a SID's string form needs 1
+/// itself.
+pub fn well_formed(revision: u8, count: u8) -> bool {
+    revision & 0xF == REVISION && count <= MAX_SUB_AUTHORITIES
 }
 
 /// The bytes of a SID with `authority` and `subs` (`count` of them used).
@@ -263,7 +270,9 @@ pub fn first(b: &[u8]) -> Option<&[u8]> {
 }
 
 /// `RtlEqualPrefixSid`: two valid SIDs with as many sub-authorities, equal
-/// but for the last one (Learn's `EqualPrefixSid`).
+/// but for the last one (Learn's `EqualPrefixSid`). phnt mentions a special
+/// case for authority 11 with 11 sub-authorities without saying what it is:
+/// such SIDs are compared as any other (D1164).
 pub fn equal_prefix(a: &[u8], b: &[u8]) -> bool {
     match (first(a), first(b)) {
         (Some(a), Some(b)) => a.len() == b.len() && a[..(a.len() - 4).max(8)] == b[..(b.len() - 4).max(8)],
@@ -314,15 +323,14 @@ pub fn service(name: impl Iterator<Item = u16>, base: u32) -> ([u8; length(MAX_S
 const USE_FOR_DENY_ONLY: u32 = 0x10;
 const GROUP_INTEGRITY: u32 = 0x20;
 
-/// The RIDs of the groups User Account Control takes out of a filtered
-/// token (Learn's well-known SIDs of the groups "Windows Internals" lists):
-/// the domain's read-only controllers (498, 521), administrators,
-/// controllers, certificate, schema, enterprise and policy administrators,
-/// RAS servers, then BUILTIN's administrators, power users, account, system,
-/// print and backup operators, pre-Windows 2000 access, network
-/// configuration and cryptographic operators.
-const ELEVATED_RIDS: [u32; 18] =
-    [498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569];
+/// The RIDs of the groups whose entry in Learn's "Security identifiers"
+/// says that members administer or change a domain, a directory, accounts or
+/// the machine: Domain Admins, Cert Publishers, Schema Admins, Enterprise
+/// Admins, Group Policy Creator Owners, the two Key Admins; BUILTIN's
+/// Administrators, Power Users, Account, Server, Print and Backup Operators,
+/// Network Configuration Operators and Hyper-V Administrators. Which RIDs
+/// Windows' own list has is documented nowhere (D1164).
+const ELEVATED_RIDS: [u32; 15] = [512, 517, 518, 519, 520, 526, 527, 544, 547, 548, 549, 550, 551, 556, 578];
 
 /// `RtlIsElevatedRid`: the last sub-authority is one of [`ELEVATED_RIDS`].
 /// A deny-only group, an integrity label and a SID of a service or virtual
@@ -344,12 +352,15 @@ pub fn string_capacity(header: &[u8; 8]) -> u32 {
 /// `SID_HASH_SIZE` (`winnt.h`): the words of a `SID_AND_ATTRIBUTES_HASH`.
 pub const HASH_SIZE: usize = 32;
 
-/// The two words of the hash whose bit a SID sets: by the low and the high
-/// four bits of its last sub-authority's low byte (inferred, from the
-/// public descriptions of a token's `UserAndGroupsHash`).
-pub fn hash_slots(sid: &[u8]) -> (usize, usize) {
-    let low = if sid.len() >= 12 { sid[sid.len() - 4] } else { 0 };
-    (usize::from(low & 0xF), 16 + usize::from(low >> 4))
+/// The word of the hash that has a bit for a SID: by its last
+/// sub-authority. `winnt.h` gives the structure alone, and phnt says which
+/// entries are in it, so the choice of the word is minwine's (D1164): a hash
+/// is good only for the ntdll that made it.
+pub fn hash_slot(sid: &[u8]) -> usize {
+    match sid.len() {
+        12.. => usize::from(sid[sid.len() - 4]) % HASH_SIZE,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -390,6 +401,9 @@ mod tests {
         assert!(valid_header(&[1, 15, 0, 0, 0, 0, 0, 5]));
         assert!(!valid_header(&[1, 16, 0, 0, 0, 0, 0, 5]));
         assert!(!valid_header(&[2, 1, 0, 0, 0, 0, 0, 5]));
+        // The low four bits of the revision alone count.
+        assert!(valid_header(&[0x11, 1, 0, 0, 0, 0, 0, 5]) && valid_header(&[0xF1, 1, 0, 0, 0, 0, 0, 5]));
+        assert!(!valid_header(&[0x10, 1, 0, 0, 0, 0, 0, 5]) && !valid_header(&[0x12, 1, 0, 0, 0, 0, 0, 5]));
     }
 
     #[test]
@@ -449,10 +463,11 @@ mod tests {
     }
 
     #[test]
-    fn service_sids_are_the_published_ones() {
-        // Learn and Windows' own ACLs name NT SERVICE\TrustedInstaller's.
-        let want = of(5, &[80, 956008885, 3418522649, 1831038044, 1853292631, 2271478464]);
-        for name in ["TrustedInstaller", "trustedinstaller"] {
+    fn service_sids_are_the_upcased_names_sha1() {
+        // The five words of the SHA-1 of "MINWINEPROBE" in UTF-16LE, computed
+        // with Python's hashlib.
+        let want = of(5, &[80, 3810512616, 2727604695, 748812486, 1147180362, 3271995390]);
+        for name in ["MinwineProbe", "minwineprobe"] {
             let (b, n) = service(name.encode_utf16(), SERVICE_BASE);
             assert_eq!((&b[..n], n), (&want[..], SERVICE_SID_LENGTH));
         }
@@ -462,7 +477,8 @@ mod tests {
     #[test]
     fn elevated_rids() {
         assert!(is_elevated(&of(5, &[32, 544]), 7));
-        assert!(is_elevated(&of(5, &[21, 1, 2, 3, 512]), 7));
+        assert!(is_elevated(&of(5, &[21, 40, 50, 60, 519]), 7));
+        assert!(!is_elevated(&of(5, &[21, 40, 50, 60, 513]), 7));
         assert!(!is_elevated(&of(5, &[32, 545]), 7));
         assert!(!is_elevated(&of(5, &[32, 544]), 0x10));
         assert!(!is_elevated(&of(5, &[32, 544]), 0x20));
@@ -473,8 +489,8 @@ mod tests {
 
     #[test]
     fn hashes_and_capacities() {
-        assert_eq!(hash_slots(&of(5, &[32, 0x221])), (1, 18));
-        assert_eq!(hash_slots(&of(5, &[])), (0, 16));
+        assert_eq!((hash_slot(&of(5, &[32, 0x247])), hash_slot(&of(5, &[0x1F]))), (7, 31));
+        assert_eq!(hash_slot(&of(5, &[])), 0);
         assert_eq!(string_capacity(&[1, 2, 0, 0, 0, 0, 0, 5]), 28 + 44);
         assert_eq!(string_capacity(&[1, 15, 0, 1, 0, 0, 0, 5]), 36 + 330);
         for (s, h) in [(&EVERYONE[..], "S-1-1-0"), (&BUILTIN_ADMINISTRATORS, "S-1-5-32-544")] {
