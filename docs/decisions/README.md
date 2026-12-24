@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1166 entries: 1153 active, 13 superseded.
+1167 entries: 1154 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1008,7 +1008,7 @@ is in `claude.md`, section "Decisions".
 | D998 | ntdll exports NtRaiseHardError, which fails visibly | active | M11 | — | — | [D998-ntdll-exports-ntraiseharderror-which-fails-visibly.md](D998-ntdll-exports-ntraiseharderror-which-fails-visibly.md) |
 | D999 | An opt-in trace of every NT call through the gate | active | M11 | — | — | [D999-an-opt-in-trace-of-every-nt-call-through-the-gate.md](D999-an-opt-in-trace-of-every-nt-call-through-the-gate.md) |
 | D1000 | WinTrust's signer carries crypt32's chain context | active | M11 | — | — | [D1000-wintrust-s-signer-carries-crypt32-s-chain-context.md](D1000-wintrust-s-signer-carries-crypt32-s-chain-context.md) |
-| D1001 | NieR Replicant's Steam interface set bridged: SteamClient017 and its old versions (amends D787) | active | M11 | D1040, D1042, D1046, D1047, D1048, D1050 | — | [D1001-nier-replicant-s-steam-interface-set-bridged-steamclient017-and-its-old-versions.md](D1001-nier-replicant-s-steam-interface-set-bridged-steamclient017-and-its-old-versions.md) |
+| D1001 | NieR Replicant's Steam interface set bridged: SteamClient017 and its old versions (amends D787) | active | M11 | D1040, D1042, D1046, D1047, D1048, D1050, D1183 | — | [D1001-nier-replicant-s-steam-interface-set-bridged-steamclient017-and-its-old-versions.md](D1001-nier-replicant-s-steam-interface-set-bridged-steamclient017-and-its-old-versions.md) |
 | D1002 | mfplat and mfreadwrite guest DLLs for NieR Replicant, before decoding (amends D945) | active | M11 | D1005, D1006 | — | [D1002-mfplat-and-mfreadwrite-guest-dlls-for-nier-replicant-before-decoding.md](D1002-mfplat-and-mfreadwrite-guest-dlls-for-nier-replicant-before-decoding.md) |
 | D1003 | NASM 3.02, pinned, to build FFmpeg (amends D945) | active | M11 | — | — | [D1003-nasm-3-02-pinned-to-build-ffmpeg.md](D1003-nasm-3-02-pinned-to-build-ffmpeg.md) |
 | D1004 | FFmpeg 9.1, pinned, as shared libraries with a `_minwine` suffix (amends D945) | active | M11 | D1008 | — | [D1004-ffmpeg-9-1-pinned-shared-libraries-with-a-minwine-suffix.md](D1004-ffmpeg-9-1-pinned-shared-libraries-with-a-minwine-suffix.md) |
@@ -1183,9 +1183,10 @@ is in `claude.md`, section "Decisions".
 | D1177 | M11: msvcp140's answers corrected from runs of Microsoft's DLL (amends D169, D881, D906) | active | M11 | — | — | [D1177-m11-msvcp140-answers-corrected-from-runs-of-microsoft-s-dll.md](D1177-m11-msvcp140-answers-corrected-from-runs-of-microsoft-s-dll.md) |
 | D1178 | M11: __AdjustPointer, __strncnt and lgammal, which Microsoft's msvcp140.dll imports | active | M11 | — | — | [D1178-m11-the-three-runtime-functions-microsoft-s-msvcp140-imports.md](D1178-m11-the-three-runtime-functions-microsoft-s-msvcp140-imports.md) |
 | D1179 | M11 32-bit games: imported device memory has no sparse resources | active | M11 | — | — | [D1179-m11-32-bit-games-imported-device-memory-has-no-sparse-resources.md](D1179-m11-32-bit-games-imported-device-memory-has-no-sparse-resources.md) |
-| D1180 | M11 WoW64: the 32-bit steamclient.dll is the 64-bit bridge built for i686, with thunks of its own and copies of what the client answers with pointers to (amends D787, D788, D1045, D1053) | active | M11 | — | — | [D1180-m11-wow64-the-32-bit-steamclient-dll.md](D1180-m11-wow64-the-32-bit-steamclient-dll.md) |
-| D1181 | M11 WoW64: Valve's signed 32-bit steamclient.dll leads to the 32-bit bridge, and `--steam` installs both widths (amends D790, D837) | active | M11 | — | — | [D1181-m11-wow64-valves-signed-32-bit-client-leads-to-the-bridge.md](D1181-m11-wow64-valves-signed-32-bit-client-leads-to-the-bridge.md) |
+| D1180 | M11 WoW64: the 32-bit steamclient.dll is the 64-bit bridge built for i686, with thunks of its own and copies of what the client answers with pointers to (amends D787, D788, D1045, D1053) | active | M11 | D1183 | — | [D1180-m11-wow64-the-32-bit-steamclient-dll.md](D1180-m11-wow64-the-32-bit-steamclient-dll.md) |
+| D1181 | M11 WoW64: Valve's signed 32-bit steamclient.dll leads to the 32-bit bridge, and `--steam` installs both widths (amends D790, D837) | active | M11 | D1183 | — | [D1181-m11-wow64-valves-signed-32-bit-client-leads-to-the-bridge.md](D1181-m11-wow64-valves-signed-32-bit-client-leads-to-the-bridge.md) |
 | D1182 | M11: the Steam interface versions of old games, described by the runs of methods they share with later ones (amends D787, D1038, D1040, D1045, D1049) | active | M11 | — | — | [D1182-m11-the-steam-interface-versions-of-old-games.md](D1182-m11-the-steam-interface-versions-of-old-games.md) |
+| D1183 | M11: the Steam bridge's request numbers, server list filters and stale objects, and SteamNetworking005's addresses (amends D1001, D1180, D1181) | active | M11 | — | — | [D1183-m11-the-steam-bridges-request-numbers-filters-and-stale-objects.md](D1183-m11-the-steam-bridges-request-numbers-filters-and-stale-objects.md) |
 | D1185 | M11 WoW64: XAudio2 for 32-bit programs (amends D1147, D1151) | active | M11 | — | — | [D1185-m11-wow64-xaudio2-for-32-bit-programs.md](D1185-m11-wow64-xaudio2-for-32-bit-programs.md) |
 | D1186 | M11 WoW64: Media Foundation for 32-bit programs | active | M11 | — | — | [D1186-m11-wow64-media-foundation-for-32-bit-programs.md](D1186-m11-wow64-media-foundation-for-32-bit-programs.md) |
 | D1187 | M11 WoW64: Microsoft's own XAudio2 2.7 runs, and what DXSETUP still lacks | active | M11 | D1189 | — | [D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md](D1187-m11-wow64-microsofts-own-xaudio2-2-7-runs-and-what-dxsetup-still-lacks.md) |
