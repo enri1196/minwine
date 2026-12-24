@@ -224,6 +224,23 @@ static int selfcheck(void) {
     check("no working-set watch", FAILS(InitializeProcessForWsWatch(me), ERROR_NOT_SUPPORTED) &&
                                       FAILS(GetWsChanges(me, &watch, sizeof(watch)), ERROR_GEN_FAILURE) &&
                                       FAILS(GetWsChangesEx(me, &watch_ex, 0), ERROR_GEN_FAILURE));
+    // psapi.dll has every one of them by its own name (D832).
+    static const char *const old_names[] = {
+        "EmptyWorkingSet",          "EnumDeviceDrivers",        "EnumPageFilesA",
+        "EnumPageFilesW",           "GetDeviceDriverBaseNameA", "GetDeviceDriverBaseNameW",
+        "GetDeviceDriverFileNameA", "GetDeviceDriverFileNameW", "GetMappedFileNameA",
+        "GetMappedFileNameW",       "GetProcessImageFileNameA", "GetProcessImageFileNameW",
+        "GetWsChanges",             "GetWsChangesEx",           "InitializeProcessForWsWatch",
+        "QueryWorkingSet",          "QueryWorkingSetEx"};
+    HMODULE ps = LoadLibraryW(L"psapi.dll");
+    int have = 0;
+    for (unsigned i = 0; i < ARRAYSIZE(old_names); i++) have += GetProcAddress(ps, old_names[i]) != NULL;
+    check("psapi.dll has them", have == ARRAYSIZE(old_names));
+    typedef DWORD(WINAPI * mapped_name)(HANDLE, LPVOID, LPSTR, DWORD);
+    mapped_name mapped = (mapped_name)(void *)GetProcAddress(ps, "GetMappedFileNameA");
+    char m1[1024], m2[1024];
+    check("psapi.dll's mapped name", mapped && mapped(me, k32, m1, 1024) && GetMappedFileNameA(me, k32, m2, 1024) &&
+                                         !strcmp(m1, m2));
     printf("m11 k32 psapi: %s\n", fails ? "fail" : "pass");
     return fails;
 }

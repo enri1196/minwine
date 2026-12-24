@@ -795,6 +795,7 @@ plan kernel32.dll RegCloseKey|RegCopyTreeW|RegCreateKeyExA|RegCreateKeyExW|RegDe
 # (docs/m9-api-scope.tsv), as kernelbase's do.
 plan kernel32.dll RegLoadMUIStringA|RegLoadMUIStringW M9
 plan psapi.dll EnumProcessModules|EnumProcessModulesEx|EnumProcesses|GetModuleBaseNameA|GetModuleBaseNameW|GetModuleFileNameExA|GetModuleFileNameExW|GetModuleInformation|GetPerformanceInfo|GetProcessMemoryInfo M11
+plan psapi.dll EmptyWorkingSet|EnumDeviceDrivers|EnumPageFilesA|EnumPageFilesW|GetDeviceDriverBaseNameA|GetDeviceDriverBaseNameW|GetDeviceDriverFileNameA|GetDeviceDriverFileNameW|GetMappedFileNameA|GetMappedFileNameW|GetProcessImageFileNameA|GetProcessImageFileNameW|GetWsChanges|GetWsChangesEx|InitializeProcessForWsWatch|QueryWorkingSet|QueryWorkingSetEx M11
 plan psapi.dll * later
 # D802: CreateWellKnownSid and CopySid, which m11_security_probe and
 # m11_security_gaps use.
