@@ -5,6 +5,7 @@
 // TerminateThread on threads that run, wait, or hold a lock. Self-checking
 // (oracle = no); it checks the documented contract, except the lines marked
 // "(rule)", which D1106 infers or decides for minwine. No addresses or ids.
+// m11_wow64_k32_suspend.c builds it for x86 (D1190).
 // "stress <rounds>" suspends and resumes threads that allocate; the other
 // arguments are the children of the exit cases.
 #include <winsock2.h>
@@ -13,7 +14,19 @@
 #include <string.h>
 #include <windows.h>
 
+#ifdef _WIN64
 #define MARK 0x5AFEC0DE12345678ull
+#define IP Rip
+#define SP Rsp
+#define BX Rbx
+#define CX Rcx
+#else
+#define MARK 0x5AFEC0DEu
+#define IP Eip
+#define SP Esp
+#define BX Ebx
+#define CX Ecx
+#endif
 #define LIMIT 20000
 
 static int fails;
@@ -37,32 +50,35 @@ static HANDLE start(LPTHREAD_START_ROUTINE f, void *arg) {
 }
 
 typedef struct {
-    volatile LONG64 count;
+    volatile LONG_PTR count;
     volatile LONG stop, ready;
     HANDLE object;
     NT_TIB *tib;
 } work;
 
-// Count until told to stop, with the mark in RBX only.
+// Count until told to stop, with the mark in RBX (EBX) only.
 static DWORD WINAPI spin(void *arg) {
     work *w = arg;
     w->tib = (NT_TIB *)NtCurrentTeb();
     w->ready = 1;
-    __asm__ volatile("1: incq (%0)\n\tcmpl $0, (%1)\n\tje 1b" : : "r"(&w->count), "r"(&w->stop), "b"(MARK) : "memory", "cc");
+    __asm__ volatile("1: add %3, (%0)\n\tcmpl $0, (%1)\n\tje 1b"
+                     :
+                     : "r"(&w->count), "r"(&w->stop), "b"(MARK), "r"((LONG_PTR)1)
+                     : "memory", "cc");
     return 3;
 }
 
 // Wait for the object, with the mark on the stack only.
 static DWORD WINAPI wait_object(void *arg) {
     work *w = arg;
-    volatile ULONG64 mark = MARK;
+    volatile ULONG_PTR mark = MARK;
     w->tib = (NT_TIB *)NtCurrentTeb();
     w->ready = 1;
     DWORD r = WaitForSingleObject(w->object, INFINITE);
     return mark == MARK ? 100 + r : 0;
 }
 
-static void landed(ULONG64 code) {
+static void __cdecl landed(ULONG_PTR code) {
     ExitThread((DWORD)code);
 }
 
@@ -71,16 +87,16 @@ static void wait_ready(work *w) {
         Sleep(1);
 }
 
-static int in_module(const char *name, ULONG64 at) {
+static int in_module(const char *name, ULONG_PTR at) {
     BYTE *base = (BYTE *)GetModuleHandleA(name);
-    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    return at >= (ULONG64)base && at < (ULONG64)base + nt->OptionalHeader.SizeOfImage;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    return at >= (ULONG_PTR)base && at < (ULONG_PTR)base + nt->OptionalHeader.SizeOfImage;
 }
 
-// What a collector does: every word between RSP and the stack's base.
+// What a collector does: every word between RSP (ESP) and the stack's base.
 static int scan(work *w, const CONTEXT *c) {
-    ULONG64 *p = (ULONG64 *)c->Rsp, *end = (ULONG64 *)w->tib->StackBase;
-    if (c->Rsp < (ULONG64)w->tib->StackLimit || p >= end)
+    ULONG_PTR *p = (ULONG_PTR *)c->SP, *end = (ULONG_PTR *)w->tib->StackBase;
+    if (c->SP < (ULONG_PTR)w->tib->StackLimit || p >= end)
         return 0;
     for (; p < end; p++)
         if (*p == MARK)
@@ -89,10 +105,13 @@ static int scan(work *w, const CONTEXT *c) {
 }
 
 // Continue at landed(code) on the same stack.
-static void redirect(CONTEXT *c, ULONG64 code) {
-    c->Rsp = ((c->Rsp - 256) & ~15ull) - 8;
-    c->Rip = (ULONG64)landed;
-    c->Rcx = code;
+static void redirect(CONTEXT *c, ULONG_PTR code) {
+    c->SP = ((c->SP - 256) & ~(ULONG_PTR)15) - sizeof(void *);
+    c->IP = (ULONG_PTR)landed;
+    c->CX = code;
+#ifndef _WIN64
+    ((ULONG_PTR *)c->SP)[1] = code;
+#endif
 }
 
 static void running(void) {
@@ -106,9 +125,9 @@ static void running(void) {
     check("suspends", SuspendThread(t) == 0);
     c.ContextFlags = CONTEXT_FULL;
     check("its context", GetThreadContext(t, &c));
-    check("has its registers", c.Rbx == MARK && in_module(NULL, c.Rip));
-    check("and its stack", c.Rsp > (ULONG64)w.tib->StackLimit && c.Rsp < (ULONG64)w.tib->StackBase);
-    LONG64 n = w.count;
+    check("has its registers", c.BX == MARK && in_module(NULL, c.IP));
+    check("and its stack", c.SP > (ULONG_PTR)w.tib->StackLimit && c.SP < (ULONG_PTR)w.tib->StackBase);
+    LONG_PTR n = w.count;
     Sleep(30);
     check("does not run", w.count == n);
     check("counts", SuspendThread(t) == 1 && ResumeThread(t) == 2 && ResumeThread(t) == 1);
@@ -120,7 +139,7 @@ static void running(void) {
     redirect(&c, 41);
     check("another context", SetThreadContext(t, &c));
     d.ContextFlags = CONTEXT_FULL;
-    check("reads back", GetThreadContext(t, &d) && d.Rip == c.Rip && d.Rsp == c.Rsp && d.Rcx == 41 && d.Rbx == MARK);
+    check("reads back", GetThreadContext(t, &d) && d.IP == c.IP && d.SP == c.SP && d.CX == 41 && d.BX == MARK);
     ResumeThread(t);
     check("continues there", ended(t, 41));
     SetLastError(0);
@@ -140,7 +159,7 @@ static void waiting(void) {
     check("suspends", SuspendThread(t) == 0);
     c.ContextFlags = CONTEXT_FULL;
     check("its context", GetThreadContext(t, &c));
-    check("is in ntdll", in_module("ntdll", c.Rip));
+    check("is in ntdll", in_module("ntdll", c.IP));
     check("and its stack has the mark", scan(&w, &c));
     SetEvent(w.object);
     Sleep(30);
@@ -254,7 +273,7 @@ static void killed(void) {
     t = start(spin, &w);
     wait_ready(&w);
     SuspendThread(t);
-    LONG64 n = w.count;
+    LONG_PTR n = w.count;
     check("while it is suspended", TerminateThread(t, 22) && ended(t, 22) && w.count == n);
     CloseHandle(t);
 
@@ -381,7 +400,7 @@ static void stress(int rounds) {
         HANDLE h = t[i & 3];
         ok &= SuspendThread(h) == 0;
         c.ContextFlags = CONTEXT_FULL;
-        ok &= GetThreadContext(h, &c) && c.Rsp && c.Rip;
+        ok &= GetThreadContext(h, &c) && c.SP && c.IP;
         ok &= ResumeThread(h) == 1;
     }
     stress_stop = 1;

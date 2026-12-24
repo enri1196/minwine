@@ -1,16 +1,23 @@
 // arch: x86
 // level: crt
 // link: ws2_32
+// cflags: -fno-omit-frame-pointer
 //
 // M11 (D1106, D1154): SuspendThread and TerminateThread on the threads of a
 // 32-bit program: ones that run 32-bit code, wait, or hold a lock, and the
-// exits after them. The 32-bit form of m11_k32_suspend.c. Self-checking
-// (oracle = no); it checks the documented contract, except the lines marked
-// "(rule)", which D1106 infers or decides for minwine. No addresses or ids.
-// 32-bit programs have no GetThreadContext and SetThreadContext yet (D1143).
-// The arguments are the children of the exit cases.
+// exits after them; and GetThreadContext and SetThreadContext on them
+// (D1190), what m11_wow64_k32_suspend does not try: every part of the
+// registers, a change that must take effect exactly once wherever the thread
+// was stopped, single steps across system calls, and a walk of the stack.
+// Self-checking (oracle = no); it checks the documented contract, except the
+// lines marked "(rule)", which D1106 and D1190 infer or decide for minwine.
+// No addresses or ids.
+// "registers <rounds>" repeats the register part and the allocating threads;
+// the other arguments are the children of the exit cases.
 #include <winsock2.h>
+#include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
@@ -114,6 +121,362 @@ static void waiting(void) {
     check("and gets the next one", ended(t, 100));
     CloseHandle(t);
     CloseHandle(w.object);
+}
+
+// ---- registers
+
+typedef struct {
+    volatile LONG count, stop;    // 0, 4
+    volatile DWORD esi, ebx, esp; // 8, 12, 16
+    volatile LONG hits;           // 20
+    volatile DWORD xmm7;          // 24
+    BYTE st0[12];                 // 28
+} regs;
+_Static_assert(offsetof(regs, st0) == 28, "the offsets below");
+
+// roam: count in memory and in ESI, with EBX, ST(0) and XMM7 set once, until
+// told to stop; then store them. caller: a system call in a loop, ESP
+// published; whoever puts it at caller_hit, with EDI at the block and that
+// ESP, is counted in `hits`, and the loop goes on.
+DWORD WINAPI roam(void *);
+DWORD WINAPI caller(void *);
+void caller_hit(void);
+void *volatile system_call;
+__asm__(".text\n"
+        ".globl _roam@4\n"
+        "_roam@4:\n"
+        "    push %ebx\n    push %esi\n    push %edi\n"
+        "    mov 16(%esp), %edi\n"
+        "    mov $0x5AFEC0DE, %ebx\n"
+        "    xor %esi, %esi\n"
+        "    fldpi\n"
+        "    movd %ebx, %xmm7\n"
+        "1:  add $1, %esi\n"
+        "    lock incl (%edi)\n"
+        "    cmpl $0, 4(%edi)\n"
+        "    je 1b\n"
+        "    mov %esi, 8(%edi)\n"
+        "    mov %ebx, 12(%edi)\n"
+        "    movd %xmm7, 24(%edi)\n"
+        "    fstpt 28(%edi)\n"
+        "    mov $3, %eax\n"
+        "    pop %edi\n    pop %esi\n    pop %ebx\n"
+        "    ret $4\n"
+        ".globl _caller@4\n"
+        "_caller@4:\n"
+        "    push %ebx\n    push %esi\n    push %edi\n    push %ebp\n"
+        "    mov 20(%esp), %edi\n"
+        "2:  mov %esp, 16(%edi)\n"
+        "    call *_system_call\n"
+        "    lock incl (%edi)\n"
+        "    cmpl $0, 4(%edi)\n"
+        "    je 2b\n"
+        "    mov $3, %eax\n"
+        "    pop %ebp\n    pop %edi\n    pop %esi\n    pop %ebx\n"
+        "    ret $4\n"
+        ".globl _caller_hit\n"
+        "_caller_hit:\n"
+        "    lock incl 20(%edi)\n"
+        "    jmp 2b\n");
+
+static int in_module(const char *name, DWORD at) {
+    BYTE *base = (BYTE *)GetModuleHandleA(name);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    return at >= (DWORD)base && at < (DWORD)base + nt->OptionalHeader.SizeOfImage;
+}
+
+static void wait_past(volatile LONG *count, LONG n) {
+    for (int i = 0; *count == n && i < LIMIT; i++)
+        Sleep(i > 100);
+}
+
+#define EVERY_PART (CONTEXT_FULL | CONTEXT_FLOATING_POINT | CONTEXT_EXTENDED_REGISTERS)
+
+static void each_part(void) {
+    static const BYTE pi[10] = {0x35, 0xC2, 0x68, 0x21, 0xA2, 0xDA, 0x0F, 0xC9, 0x00, 0x40};
+    static const BYTE one[10] = {0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F};
+    regs w = {0};
+    CONTEXT c, d;
+    HANDLE t = start(roam, &w);
+    wait_past(&w.count, 0);
+    memset(&c, 0, sizeof c);
+    c.ContextFlags = EVERY_PART;
+    SuspendThread(t);
+    int ok = GetThreadContext(t, &c);
+    DWORD ahead = c.Esi - w.count;
+    check("the integer and control registers", ok && c.Ebx == MARK && ahead <= 1 && in_module(NULL, c.Eip));
+    check("the selectors", (c.SegCs & 3) == 3 && c.SegSs == c.SegDs && c.SegFs && c.SegFs != c.SegDs);
+    check("the x87 state", !memcmp(c.FloatSave.RegisterArea, pi, 10) && (c.FloatSave.TagWord & 0xFFFF) == 0x3FFF);
+    check("the SSE state", *(DWORD *)&c.ExtendedRegisters[160 + 7 * 16] == MARK && *(DWORD *)&c.ExtendedRegisters[24] == 0x1F80);
+    // Only the parts asked for, and only as much memory as they need.
+    BYTE *pages = VirtualAlloc(NULL, 0x2000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    DWORD old;
+    VirtualProtect(pages + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+    CONTEXT *edge = (CONTEXT *)(pages + 0x1000 - offsetof(CONTEXT, ExtendedRegisters));
+    memset(edge, 0x11, offsetof(CONTEXT, ExtendedRegisters));
+    edge->ContextFlags = CONTEXT_CONTROL;
+    check("only the parts asked for", GetThreadContext(t, edge) && edge->Eip == c.Eip && edge->Ebp == c.Ebp
+                                          && edge->Ebx == 0x11111111 && edge->SegFs == 0x11111111
+                                          && edge->FloatSave.ControlWord == 0x11111111);
+    edge->ContextFlags = CONTEXT_FULL | CONTEXT_EXTENDED_REGISTERS;
+    SetLastError(0);
+    check("and no memory it cannot write", !GetThreadContext(t, edge) && GetLastError() == ERROR_NOACCESS);
+    VirtualFree(pages, 0, MEM_RELEASE);
+    memset(&d, 0x11, sizeof d);
+    d.ContextFlags = 7;
+    check("no part without CONTEXT_i386 (rule)", GetThreadContext(t, &d) && d.Eip == 0x11111111 && d.Ebx == 0x11111111);
+    d.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+    check("no debug registers are set", GetThreadContext(t, &d) && !d.Dr0 && !d.Dr3 && !d.Dr7);
+
+    c.Ebx = ~MARK;
+    memcpy(c.FloatSave.RegisterArea, one, 10);
+    *(DWORD *)&c.ExtendedRegisters[160 + 7 * 16] = 7;
+    check("every part changes", SetThreadContext(t, &c));
+    memset(&d, 0, sizeof d);
+    d.ContextFlags = EVERY_PART;
+    check("and reads back", GetThreadContext(t, &d) && d.Ebx == ~MARK && d.Eip == c.Eip && d.Esp == c.Esp
+                                && !memcmp(d.FloatSave.RegisterArea, one, 10)
+                                && *(DWORD *)&d.ExtendedRegisters[160 + 7 * 16] == 7);
+    ResumeThread(t);
+    ok = 1;
+    for (int i = 0; i < 100; i++) {
+        wait_past(&w.count, w.count);
+        SuspendThread(t);
+        c.ContextFlags = CONTEXT_INTEGER;
+        ok &= GetThreadContext(t, &c);
+        c.Esi += 0x01000000;
+        ok &= SetThreadContext(t, &c);
+        ok &= ResumeThread(t) == 1;
+    }
+    w.stop = 1;
+    check("a thread that runs goes on with them", ok && ended(t, 3) && w.ebx == ~MARK && w.xmm7 == 7 && !memcmp(w.st0, one, 10));
+    check("each change once", w.esi - (DWORD)w.count == 100 * 0x01000000u);
+    CloseHandle(t);
+}
+
+// Put the thread at caller_hit again and again, wherever it is.
+static void exactly_once(int rounds) {
+    regs w = {0};
+    CONTEXT c;
+    int ok = 1, inside = 0;
+    HANDLE t = start(caller, &w);
+    wait_past(&w.count, 0);
+    for (int i = 0; i < rounds; i++) {
+        for (volatile int k = (i * 37) % 500; k; k--)
+            ;
+        ok &= SuspendThread(t) == 0;
+        c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+        ok &= GetThreadContext(t, &c);
+        inside += in_module("ntdll", c.Eip);
+        c.Eip = (DWORD)caller_hit;
+        c.Esp = w.esp;
+        c.Edi = (DWORD)&w;
+        ok &= SetThreadContext(t, &c);
+        ok &= ResumeThread(t) == 1;
+        wait_past(&w.hits, i);
+        ok &= w.hits == i + 1;
+    }
+    w.stop = 1;
+    check("a new EIP takes effect once, in and out of calls", ok && ended(t, 3) && w.hits == rounds);
+    check("it was stopped in calls, too", inside > 0);
+    CloseHandle(t);
+}
+
+static volatile LONG steps, astray;
+static LONG step_limit;
+
+static LONG CALLBACK on_step(EXCEPTION_POINTERS *p) {
+    if (p->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP)
+        return EXCEPTION_CONTINUE_SEARCH;
+    DWORD eip = p->ContextRecord->Eip;
+    // The program, ntdll, or the way out of 32-bit code it calls (WOW32Reserved).
+    int known = in_module(NULL, eip) || in_module("ntdll", eip) || (eip ^ __readfsdword(0xC0)) < 0x1000;
+    astray += (DWORD)p->ExceptionRecord->ExceptionAddress != eip || !known;
+    if (++steps < step_limit)
+        p->ContextRecord->EFlags |= 0x100;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static void single_steps(void) {
+    regs w = {0};
+    CONTEXT c;
+    void *veh = AddVectoredExceptionHandler(1, on_step);
+    HANDLE t = start(caller, &w);
+    wait_past(&w.count, 0);
+    steps = astray = 0;
+    step_limit = 5000;
+    SuspendThread(t);
+    c.ContextFlags = CONTEXT_CONTROL;
+    int ok = GetThreadContext(t, &c);
+    c.EFlags |= 0x100;
+    ok &= SetThreadContext(t, &c);
+    ResumeThread(t);
+    for (int i = 0; steps < step_limit && i < LIMIT; i++)
+        Sleep(1);
+    LONG n = w.count;
+    wait_past(&w.count, n);
+    w.stop = 1;
+    check("the trap flag steps a thread, across calls", ok && ended(t, 3) && steps == step_limit);
+    check("one instruction at a time", !astray);
+    CloseHandle(t);
+    RemoveVectoredExceptionHandler(veh);
+}
+
+// The floating-point state a handler finds and leaves.
+static volatile int state_seen;
+
+static LONG CALLBACK on_ud2(EXCEPTION_POINTERS *p) {
+    CONTEXT *c = p->ContextRecord;
+    if (p->ExceptionRecord->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    state_seen = (c->ContextFlags & EVERY_PART) == EVERY_PART && (c->FloatSave.TagWord & 0xFFFF) == 0x3FFF
+                 && c->FloatSave.RegisterArea[9] == 0x40 && *(DWORD *)&c->ExtendedRegisters[160 + 7 * 16] == MARK;
+    c->FloatSave.RegisterArea[8]++; // the exponent: twice pi
+    *(DWORD *)&c->ExtendedRegisters[160 + 7 * 16] = 7;
+    c->Eip += 2;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static void handler_state(void) {
+    void *veh = AddVectoredExceptionHandler(1, on_ud2);
+    double st;
+    DWORD xmm = MARK;
+    __asm__ volatile("movd %1, %%xmm7\n\tfldpi\n\tud2\n\tfstpl %0\n\tmovd %%xmm7, %1" : "=m"(st), "+r"(xmm) : : "xmm7", "memory");
+    check("a handler sees the x87 and SSE state", state_seen);
+    check("and changes it", xmm == 7 && st > 6.28 && st < 6.29);
+    RemoveVectoredExceptionHandler(veh);
+}
+
+static void *volatile above[2];
+
+static __attribute__((noinline)) DWORD walked_inner(void *arg) {
+    above[0] = __builtin_return_address(0);
+    DWORD r = ((work *)arg)->object ? wait_object(arg) : spin(arg);
+    return r + (above[0] == NULL);
+}
+
+static __attribute__((noinline)) DWORD WINAPI walked_outer(void *arg) {
+    above[1] = __builtin_return_address(0);
+    DWORD r = walked_inner(arg);
+    return r + (above[1] == NULL);
+}
+
+// The chain of EBP frames: does it lead through both return addresses?
+static int walk(HANDLE t) {
+    CONTEXT c;
+    DWORD frame[2], ebp;
+    SIZE_T n;
+    int found = 0;
+    c.ContextFlags = CONTEXT_CONTROL;
+    if (!GetThreadContext(t, &c))
+        return 0;
+    ebp = c.Ebp;
+    for (int i = 0; i < 64 && ReadProcessMemory(GetCurrentProcess(), (void *)ebp, frame, sizeof frame, &n); i++) {
+        if (found < 2 && frame[1] == (DWORD)above[found])
+            found++;
+        if (frame[0] <= ebp)
+            break;
+        ebp = frame[0];
+    }
+    return found == 2;
+}
+
+static void walks(void) {
+    for (int waits = 0; waits < 2; waits++) {
+        work w = {0};
+        w.object = waits ? CreateEventA(NULL, FALSE, FALSE, NULL) : NULL;
+        HANDLE t = start(walked_outer, &w);
+        wait_ready(&w);
+        Sleep(waits ? 30 : 0);
+        SuspendThread(t);
+        int ok = walk(t);
+        ResumeThread(t);
+        w.stop = 1;
+        if (waits)
+            SetEvent(w.object);
+        check(waits ? "its stack is walked while it waits" : "its stack is walked while it runs", ok && ended(t, waits ? 100 : 3));
+        CloseHandle(t);
+        if (waits)
+            CloseHandle(w.object);
+    }
+}
+
+static void __cdecl landed(DWORD code) {
+    ExitThread(code);
+}
+
+static void __cdecl landed_forever(DWORD arg) {
+    *(volatile LONG *)arg = 1;
+    for (;;)
+        ;
+}
+
+static void redirect(CONTEXT *c, void (*to)(DWORD), DWORD arg) {
+    c->Esp = ((c->Esp - 256) & ~15u) - 4;
+    c->Eip = (DWORD)to;
+    ((DWORD *)c->Esp)[1] = arg;
+}
+
+static DWORD WINAPI change_self(void *arg) {
+    CONTEXT c;
+    char here;
+    (void)arg;
+    c.ContextFlags = CONTEXT_FULL;
+    if (!GetThreadContext(GetCurrentThread(), &c) || !in_module("ntdll", c.Eip) || c.Esp > (DWORD)&here
+        || c.Esp < (DWORD)&here - 0x1000)
+        return 1;
+    redirect(&c, landed, 43);
+    SetThreadContext(GetCurrentThread(), &c);
+    return 2;
+}
+
+static DWORD WINAPI wait_address(void *arg) {
+    typedef BOOL(WINAPI * wait_t)(volatile void *, void *, SIZE_T, DWORD);
+    work *w = arg;
+    LONG zero = 0;
+    wait_t wait = (wait_t)(void *)GetProcAddress(GetModuleHandleA("kernelbase"), "WaitOnAddress");
+    w->ready = 1;
+    while (!w->stop)
+        wait(&w->stop, &zero, sizeof zero, INFINITE);
+    return 9;
+}
+
+static void elsewhere(void) {
+    HANDLE t = start(change_self, NULL);
+    check("a thread changes its own", ended(t, 43));
+    CloseHandle(t);
+
+    typedef void(WINAPI * wake_t)(void *);
+    wake_t wake = (wake_t)(void *)GetProcAddress(GetModuleHandleA("kernelbase"), "WakeByAddressAll");
+    work w = {0};
+    volatile LONG there = 0;
+    CONTEXT c;
+    t = start(wait_address, &w);
+    wait_ready(&w);
+    Sleep(30);
+    SuspendThread(t);
+    c.ContextFlags = CONTEXT_FULL;
+    int ok = GetThreadContext(t, &c);
+    redirect(&c, landed_forever, (DWORD)&there);
+    ok &= SetThreadContext(t, &c);
+    ResumeThread(t);
+    w.stop = 1;
+    wake((void *)&w.stop);
+    wait_past(&there, 0);
+    ok &= there == 1 && SuspendThread(t) == 0 && ResumeThread(t) == 1;
+    check("a thread taken out of an address wait still ends", ok && TerminateThread(t, 26) && ended(t, 26));
+    CloseHandle(t);
+}
+
+static void registers(int rounds) {
+    printf("-- registers\n");
+    system_call = (void *)GetProcAddress(GetModuleHandleA("ntdll"), "NtYieldExecution");
+    each_part();
+    exactly_once(rounds);
+    single_steps();
+    handler_state();
+    walks();
+    elsewhere();
 }
 
 static DWORD WINAPI suspend_self(void *arg) {
@@ -332,12 +695,19 @@ static DWORD WINAPI churn(void *arg) {
 
 static void stress(int rounds) {
     HANDLE t[4];
+    CONTEXT c;
     int ok = 1;
+    stress_stop = 0;
     for (int i = 0; i < 4; i++)
         t[i] = start(churn, (void *)(UINT_PTR)(i + 1));
     for (int i = 0; i < rounds; i++) {
         HANDLE h = t[i & 3];
         ok &= SuspendThread(h) == 0;
+        // Its registers as they are, put back: in a call the change waits.
+        c.ContextFlags = CONTEXT_CONTROL | CONTEXT_SEGMENTS | CONTEXT_FLOATING_POINT | CONTEXT_EXTENDED_REGISTERS;
+        ok &= GetThreadContext(h, &c) && c.Eip && c.Esp;
+        if (i & 4)
+            ok &= SetThreadContext(h, &c);
         ok &= ResumeThread(h) == 1;
     }
     stress_stop = 1;
@@ -345,7 +715,7 @@ static void stress(int rounds) {
         ok &= ended(t[i], 6);
         CloseHandle(t[i]);
     }
-    check("stopped and resumed while they allocate", ok);
+    check("stopped, read and changed while they allocate", ok);
 }
 
 static DWORD WINAPI lock_heap(void *arg) {
@@ -431,8 +801,15 @@ static void exits(void) {
 int main(int argc, char **argv) {
     if (argc == 2)
         return child(argv[1]);
+    if (argc == 3) {
+        InitializeCriticalSection(&section);
+        registers(atoi(argv[2]));
+        stress(atoi(argv[2]));
+        return fails != 0;
+    }
     running();
     waiting();
+    registers(2000);
     counts();
     killed();
     sockets();

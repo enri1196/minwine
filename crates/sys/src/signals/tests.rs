@@ -766,6 +766,9 @@ fn the_x86_frame_has_windows_layout() {
     // FloatSave: control and status words, then ST0 from the image.
     assert_eq!(get32(c, 0x1C) & 0xFFFF, u32::from(u16::from_le_bytes([0, 1])));
     assert_eq!(&c[0x1C + 28..0x1C + 38], &fx[32..42]);
-    // ExtendedRegisters: the FXSAVE image.
-    assert_eq!(&c[0xCC..0x2CC], &fx[..]);
+    // The tags are the registers' own (D1190): 5 is the abridged tag byte.
+    assert_eq!(get32(c, 0x1C + 8), 0xFFFF_FFCF | 0x20, "ST registers 0 and 2 are in use");
+    // ExtendedRegisters: the FXSAVE image, XMM0 to XMM7.
+    assert_eq!(&c[0xCC..0xCC + 288], &fx[..288]);
+    assert!(c[0xCC + 288..].iter().all(|&b| b == 0), "no XMM8 to XMM15 in 32-bit code");
 }

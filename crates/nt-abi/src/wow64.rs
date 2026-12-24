@@ -19,6 +19,7 @@
 //! A pointer the thunk cannot read (NULL, misaligned, unmapped) is passed
 //! on as it is, so the handler answers it with the status Windows gives.
 
+mod context;
 mod info;
 mod native;
 mod window;
@@ -270,6 +271,7 @@ fn plan(nr: Sysno) -> Plan {
         // `MEM_EXTENDED_PARAMETER` is 16 bytes in both (a `DWORD64` union).
         S::NtAllocateVirtualMemoryEx => &[V, P, P, V, V, V, V],
         S::NtSetInformationProcess => return Plan::Special,
+        S::NtGetContextThread | S::NtSetContextThread => return Plan::Special,
         S::NtWriteVirtualMemory => &[V, V, V, V, P],
         S::NtLockVirtualMemory | S::NtUnlockVirtualMemory => &[V, P, P, V],
         S::NtSetInformationVirtualMemory => return Plan::Special,
@@ -278,7 +280,7 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreateUserProcess | S::NtSetTimerEx | S::NtQueryDirectoryObject | S::NtQueryOpenSubKeysEx => {
             return Plan::Special;
         }
-        // x86 CONTEXTs of other threads (D1131): not converted yet.
+        // The classes with pointer arrays: not converted yet.
         _ => return Plan::NoneYet,
     })
 }
@@ -328,6 +330,9 @@ pub enum Fixup {
     Window(Window),
     /// The native calls of [`native`] (D1222).
     Native(Native),
+    /// `NtGetContextThread`'s registers (minwine's x64 form at `scratch`):
+    /// the parts the x86 `CONTEXT` at `guest` asks for, on success (D1190).
+    Context { scratch: u64, guest: u64 },
 }
 
 /// The folders under `System32` that 32-bit code sees unredirected: D1128's
@@ -756,6 +761,8 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         }
         S::NtSetInformationVirtualMemory => info::memory_ranges(t),
         S::NtSetInformationProcess => info::set_process(t),
+        S::NtGetContextThread => context::context(t, true),
+        S::NtSetContextThread => context::context(t, false),
         S::NtSetInformationJobObject => info::set_job(t),
         S::NtQueryInformationJobObject => info::job(t),
         S::NtQuerySystemInformationEx => info::system_ex(t),
@@ -819,6 +826,8 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
         Fixup::Window(w) if status.is_success() => w.finish(mem)?,
         Fixup::Window(_) => {}
         Fixup::Native(n) => n.finish(status, mem)?,
+        Fixup::Context { scratch, guest } if status.is_success() => context::finish(mem, *scratch, *guest)?,
+        Fixup::Context { .. } => {}
         Fixup::ClientId { scratch, guest } if status.is_success() => {
             let c = mem.read_pod(GuestPtr::<ClientId>::new(*scratch)).map_err(av)?;
             let x86 = ClientId32 { unique_process: c.unique_process as u32, unique_thread: c.unique_thread as u32 };

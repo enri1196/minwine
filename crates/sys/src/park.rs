@@ -592,7 +592,7 @@ pub(crate) fn leave(to: bool, place: Place) -> Leave {
 
 /// Does the calling thread run 32-bit code? Its TEB64 then holds the host's
 /// FS base, from before it first enters guest code.
-fn runs_32() -> bool {
+pub(crate) fn runs_32() -> bool {
     crate::vulkan::teb_word(offset_of!(TebBlock, wow64_host_fs)).is_some_and(|w| w.load(Ordering::Relaxed) != 0)
 }
 
@@ -609,6 +609,20 @@ fn guest_counts() -> (u32, u32) {
     let w = block_word(offset_of!(TebBlock, no_stop), TebBlock::NO_STOP_32);
     let w = w.map_or(0, |w| w.load(Ordering::Relaxed));
     (w as u32, (w >> 32) as u32)
+}
+
+/// The thread goes on at `to` instead of returning from the call at `from`.
+/// A wait it was in is over for good, and with it the count of its entry in
+/// the guest's wait table: nothing would take it back, and the thread could
+/// never be ended (D1190).
+fn abandon_wait(from: &Context, to: &Context) {
+    if (from.rip, from.rsp) != (to.rip, to.rsp)
+        && let Some(w) = block_word(offset_of!(TebBlock, no_stop), TebBlock::NO_STOP_32)
+    {
+        // No change is taken while `no_stop` counts, and only this thread
+        // writes the two.
+        w.store(0, Ordering::Relaxed);
+    }
 }
 
 /// Have the guest enter the gate as it gives up the count that put a stop
@@ -635,7 +649,7 @@ fn settle(p: &'static ParkState, to: bool, place: Place) -> Leave {
             put_off();
         }
         if r & (CAPTURE | EDIT) != 0 {
-            p.serve_in_host(r, crate::fp::save);
+            p.serve_in_host(may_serve(r, no_stop), crate::fp::save);
             r = p.request.load(Ordering::SeqCst);
         }
         let stays = matches!(place, Place::Exit);
@@ -660,7 +674,7 @@ fn settle(p: &'static ParkState, to: bool, place: Place) -> Leave {
             r &= !SYNC;
         }
         match place {
-            Place::Gate { status, outer } if p.change_waits(r, crate::gate::frame_address()) => {
+            Place::Gate { status, outer } if p.change_waits(r, crate::gate::frame_address()) && !runs_32() => {
                 go_on_changed(p, status, outer)
             }
             Place::Start if p.change_waits(r, 0) => {
@@ -676,6 +690,11 @@ fn settle(p: &'static ParkState, to: bool, place: Place) -> Leave {
         // Whatever came since `r` was read was left to this function, or
         // answered by the handler.
         if p.request.load(Ordering::SeqCst) == r {
+            if let Place::Gate { status, outer } = place
+                && p.change_waits(r, crate::gate::frame_address())
+            {
+                go_on_changed_32(p, status, outer);
+            }
             return Leave::Go;
         }
     }
@@ -693,8 +712,10 @@ pub(crate) fn take_start_change() -> Option<(Context, u32)> {
 fn go_on_changed(p: &ParkState, status: u32, outer: u64) -> ! {
     let mut context = crate::gate::call_context(&crate::fp::save()).unwrap_or_default();
     context.rax = u64::from(status);
+    let call = context;
     let (change, flags) = p.take_change();
     context.copy_parts(&change, flags);
+    abandon_wait(&call, &context);
     let apply = Apply { context, stack_top: crate::gate::frame_stack_top(), outer };
     APPLY.with(|a| a.set(&apply));
     SETTLING.with(|s| s.set(false));
@@ -705,6 +726,33 @@ fn go_on_changed(p: &ParkState, status: u32, outer: u64) -> ! {
             rustix::thread::sched_yield();
         }
     }
+}
+
+/// [`go_on_changed`] for 32-bit code (D1190): no signal, the gate's own way
+/// out with other registers. The thread is marked as outside host code and
+/// nothing is asked of it; until it runs 32-bit code again the handler
+/// answers "again", so what comes next finds the changed registers.
+fn go_on_changed_32(p: &ParkState, status: u32, outer: u64) -> ! {
+    let call = crate::gate::call_context(&crate::fp::save()).unwrap_or_default();
+    let mut context = Context { rax: u64::from(status), ..call };
+    let (change, flags) = p.take_change();
+    context.copy_parts(&change, flags);
+    abandon_wait(&call, &context);
+    crate::gate::abandon_call(crate::gate::frame_stack_top(), outer);
+    // SAFETY: the call was given up just now, on this thread's gate stack;
+    // the frames up to the dispatcher's own hold plain values only.
+    unsafe { crate::wow64::load(&context) }
+}
+
+/// The part of the requests `r` a thread in a call may serve: while it holds
+/// or waits for one of the guest's own spin locks (`no_stop`), a change
+/// waits for the end of that, as a stop does (D1190).
+fn may_serve(r: u32, no_stop: u32) -> u32 {
+    if no_stop != 0 && r & EDIT != 0 {
+        put_off();
+        return r & !EDIT;
+    }
+    r
 }
 
 /// The park signal's handler. The kernel hands it its signal frame's
@@ -742,8 +790,9 @@ extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, uc: *mut core::f
         }
         return;
     }
-    if !(GUEST_START..GUEST_END).contains(&f.rip()) {
-        // The gate's or the entry's assembly.
+    if !(GUEST_START..GUEST_END).contains(&f.rip()) || !f.is_32() && crate::wow64::on_page(f.rip()) {
+        // The gate's or the entry's assembly, the transition page's 64-bit
+        // half included (D1190).
         let r = p.request.load(Ordering::SeqCst);
         if r & EXIT != 0 {
             park_now();
@@ -761,7 +810,7 @@ extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, uc: *mut core::f
 fn in_host_code(p: &ParkState, f: &SignalFrame) {
     let r = p.request.load(Ordering::SeqCst);
     if r & (CAPTURE | EDIT) != 0 {
-        p.serve_in_host(r, || f.context().flt_save);
+        p.serve_in_host(may_serve(r, guest_counts().0), || f.context().flt_save);
     }
     if r & SYNC != 0 {
         // Inside one of the guest's own spin locks the thread still has

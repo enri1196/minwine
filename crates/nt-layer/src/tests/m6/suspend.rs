@@ -163,6 +163,31 @@ fn the_context_of_a_running_thread_is_read_and_changed() {
     assert_eq!(t.context(Set, r.h, &new).0, NtStatus::UNSUCCESSFUL);
 }
 
+/// The registers of a 32-bit thread, in the form `nt-abi` gives the handlers
+/// (D1190): the x86 parts are selected, and only of a marked flags word.
+#[test]
+fn the_context_of_a_32_bit_thread_has_x86_parts() {
+    use nt_types::abi::Context32;
+    let mut t = T::new("contextx86");
+    let r = Running::new(&mut t);
+    let start = Context { rip: 0x40_1000, rbp: 0x22, rcx: 7, rdi: 8, ..Context::default() }.as_x86();
+    r.park.set_start(&start);
+    let ask = |flags| Context { context_flags: Context::X86 | flags, rbx: 0x55, r8: 0x66, ..Context::default() };
+    let (s, c) = t.context(Get, r.h, &ask(Context32::CONTROL));
+    assert_eq!((s, c.rip, c.rbp, c.seg_cs), (OK, 0x40_1000, 0x22, 0x23));
+    assert_eq!((c.rcx, c.rbx, c.r8), (0, 0x55, 0x66), "only the parts asked for");
+    let new = Context { rip: 0x40_2000, rsp: 0x7000, rcx: 9, ..ask(Context32::INTEGER) };
+    assert_eq!(t.context(Set, r.h, &new).0, OK);
+    let new = Context { flt_save: Context::default().flt_save, mx_csr: 0, ..new };
+    let new = Context { context_flags: Context::X86 | Context32::DEBUG_REGISTERS, ..new };
+    assert_eq!(t.context(Set, r.h, &new).0, OK, "all debug registers zero");
+    let (s, c) = t.context(Get, r.h, &ask(Context32::CONTROL | Context32::INTEGER));
+    assert_eq!((s, c.rip, c.rcx, c.rbx, c.rdi), (OK, 0x40_1000, 9, 0x55, 0));
+    assert_eq!(c.r8, 0x66, "x86 has none");
+    let debug = Context { dr0: 1, dr7: 1, ..ask(Context32::DEBUG_REGISTERS) };
+    assert_eq!(t.context(Set, r.h, &debug).0, NtStatus::NOT_SUPPORTED);
+}
+
 #[test]
 fn bad_arguments_for_a_running_thread() {
     let mut t = T::new("suspendbad");

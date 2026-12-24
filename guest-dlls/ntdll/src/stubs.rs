@@ -137,8 +137,7 @@ fn after_wait(status: u32) -> u32 {
 }
 
 /// `NtGetContextThread`/`NtSetContextThread` on another thread (D792,
-/// D1106): the broker answers.
-#[cfg(not(target_arch = "x86"))]
+/// D1106), and in 32-bit code on any (D1190): the broker answers.
 pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
     call(nr, &[thread, context])
 }

@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use super::*;
 use crate::gate::{GateResult, install};
@@ -6,13 +7,41 @@ use crate::mm::{HostStack, Prot, map_fixed_noreplace, protect, unmap};
 
 // Below 4 GiB, clear of the other tests' addresses.
 const CODE: u32 = 0x6100_0000;
-const PAGE: u32 = 0x6101_0000;
+pub(super) const PAGE: u32 = 0x6101_0000;
 const STACK: u32 = 0x6102_0000;
 const TEB64: u32 = 0x6103_0000;
 const TEB32: u32 = TEB64 + 0x2000;
 
-fn put(at: u32, bytes: &[u8]) {
-    crate::guest_copy::GuestAccess::new().unwrap().write(u64::from(at), bytes).unwrap();
+/// Write guest memory from any thread.
+pub(super) fn put(at: u32, bytes: &[u8]) {
+    let write = || crate::guest_copy::GuestAccess::new().unwrap().write(u64::from(at), bytes).unwrap();
+    match crate::signals::install_fault_handlers() {
+        Ok(_alt) => write(),
+        // The thread has them.
+        Err(_) => write(),
+    }
+}
+
+/// The transition page all tests of the process share: it stays. `None` on
+/// a host that cannot run 32-bit code.
+pub(super) fn page() -> Option<u32> {
+    static ONCE: OnceLock<Option<u32>> = OnceLock::new();
+    *ONCE.get_or_init(|| {
+        if !host_supports_wow64() {
+            eprintln!("skipped: no FSGSBASE for user code");
+            return None;
+        }
+        if let Err(e) = LdtEntry::new(0x1_0000, 0x1000) {
+            eprintln!("skipped: modify_ldt: {e}");
+            return None;
+        }
+        crate::mm::tests::claim();
+        map_fixed_noreplace(PAGE.into(), 0x1000, Prot::RW).unwrap();
+        put(PAGE, &transition_page(PAGE));
+        protect(PAGE.into(), 0x1000, Prot::RX).unwrap();
+        activate(PAGE);
+        Some(PAGE)
+    })
 }
 
 fn get_u32(at: u32) -> u32 {
@@ -103,28 +132,17 @@ fn transition_page_jumps_to_the_host_stubs() {
 
 #[test]
 fn runs_32_bit_code_and_its_gate_calls() {
-    if !host_supports_wow64() {
-        eprintln!("skipped: no FSGSBASE for user code");
+    if page().is_none() {
         return;
     }
-    crate::mm::tests::claim();
     let _alt = crate::signals::install_fault_handlers().unwrap();
-    for (at, len) in [(CODE, 0x1000), (PAGE, 0x1000), (STACK, 0x1_0000), (TEB64, 0x4000)] {
+    for (at, len) in [(CODE, 0x1000), (STACK, 0x1_0000), (TEB64, 0x4000)] {
         map_fixed_noreplace(u64::from(at), len, Prot::RW).unwrap();
     }
     put(CODE, &code());
-    put(PAGE, &transition_page(PAGE));
     put(TEB32 + 0x18, &TEB32.to_le_bytes());
     protect(u64::from(CODE), 0x1000, Prot::RX).unwrap();
-    protect(u64::from(PAGE), 0x1000, Prot::RWX).unwrap();
-    activate(PAGE);
-    let ldt = match LdtEntry::new(TEB32, 0x2000) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("skipped: modify_ldt: {e}");
-            return;
-        }
-    };
+    let ldt = LdtEntry::new(TEB32, 0x2000).unwrap();
     assert_eq!(ldt.selector() & 7, 7);
     let sel = ldt.selector();
     std::thread::spawn(move || {
@@ -167,7 +185,8 @@ fn runs_32_bit_code_and_its_gate_calls() {
         crate::vulkan::x86::tests::publish();
         crate::vulkan::x86::tests::TEB.set(TEB64.into());
         let value = u64::from(crate::vulkan::x86::tests::VALUE);
-        let slots = PAGE + 0x800;
+        // The far end of the stack.
+        let slots = STACK + 0x800;
         put(slots, &[value, 0x1234, 0x5678, 0].map(u64::to_le_bytes).concat());
         let vk = |command: &str, want: u32| {
             let command = nt_types::vulkan::command_index(command).unwrap().into();
@@ -187,7 +206,7 @@ fn runs_32_bit_code_and_its_gate_calls() {
     .unwrap();
     assert_eq!(get_u32(TEB32 + 0x18), TEB32);
     drop(ldt);
-    for (at, len) in [(CODE, 0x1000), (PAGE, 0x1000), (STACK, 0x1_0000), (TEB64, 0x4000)] {
+    for (at, len) in [(CODE, 0x1000), (STACK, 0x1_0000), (TEB64, 0x4000)] {
         unmap(u64::from(at), len).unwrap();
     }
 }

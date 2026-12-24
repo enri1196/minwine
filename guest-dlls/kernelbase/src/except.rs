@@ -19,12 +19,11 @@ use nt_types::abi::{ExceptionRecord, disposition as disp};
 use nt_types::abi::{Context, XmmSaveArea32};
 use nt_types::{Handle, NtStatus};
 
+use crate::base;
 #[cfg(not(target_arch = "x86"))]
-use crate::base::{self, FALSE, TRUE, err};
+use crate::base::{FALSE, TRUE, err};
 use crate::imports;
-use nt_types::Ptr;
-#[cfg(not(target_arch = "x86"))]
-use nt_types::SPtr;
+use nt_types::{Ptr, SPtr};
 
 /// Where a `CONTEXT`'s `FltSave` starts, and its `Xmm0` (0x100 and 0x1A0).
 #[cfg(not(target_arch = "x86"))]
@@ -156,8 +155,7 @@ pub extern "system" fn RaiseFailFastException(record: Ptr, _context: Ptr, _flags
 // ------------------------------------------------------------ thread contexts
 
 /// `BOOL GetThreadContext(HANDLE hThread, LPCONTEXT lpContext)`: of any
-/// thread of this process (D78, D792, D1106).
-#[cfg(not(target_arch = "x86"))]
+/// thread of this process (D78, D792, D1106, D1190).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     let thread = nt_types::wide_s(thread);
@@ -167,7 +165,6 @@ pub extern "system" fn GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
 
 /// `BOOL SetThreadContext(HANDLE hThread, const CONTEXT *lpContext)`: of any
 /// thread of this process, except debug registers.
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     let thread = nt_types::wide_s(thread);

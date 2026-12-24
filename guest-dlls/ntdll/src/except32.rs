@@ -19,14 +19,15 @@
 //! - `RtlUserThreadStart` (assembly): the registration that ends every
 //!   thread, whose handler is the unhandled-exception filter (D79).
 //!
-//! Not yet on x86 (D1131): the floating-point state of a continued
-//! `CONTEXT` (`NtContinue` leaves the thread's own), the exit report (D853),
-//! and `NtGetContextThread`/`NtSetContextThread`. The unhandled-exception
+//! - `NtGetContextThread` and `NtSetContextThread` (D1190): the host answers
+//!   for every thread, the calling one included.
+//!
+//! Not yet on x86 (D1131): the exit report (D853). The unhandled-exception
 //! report has its own form ([`log_stack`], D1227).
 
 use guest_common::field;
 use nt_types::abi::{Context32, ExceptionRecord, KuserSharedDataPage, LdrDataTableEntry, Teb, disposition as disp};
-use nt_types::{Handle, NtStatus, Ptr};
+use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno};
 
 use crate::except::{REPORTING, UNHANDLED_FILTER, call_vectored_lists, exit_code, log_unhandled};
 use crate::ptr::{self, GuestPtr, addr_of, read_u32, write_u32};
@@ -48,6 +49,7 @@ const _: () = {
     assert!(offset_of!(Context32, ebp) == 0xB4 && offset_of!(Context32, eip) == 0xB8);
     assert!(offset_of!(Context32, eflags) == 0xC0 && offset_of!(Context32, esp) == 0xC4);
     assert!(core::mem::size_of::<Context32>() == 0x2CC);
+    assert!(offset_of!(Context32, float_save) == 0x1C && offset_of!(Context32, extended_registers) == 0xCC);
 };
 
 // ------------------------------------------------------------ assembly
@@ -60,6 +62,9 @@ const _: () = {
 // `minwine_load_context32(PCONTEXT)`: load the integer and control registers
 // of the context and continue there; the target stack takes the `iretd`
 // frame (EIP, CS, EFLAGS) and the saved EDX and ECX just below its ESP.
+// First the floating-point state its flags name (D1190): the FXSAVE image of
+// `CONTEXT_EXTENDED_REGISTERS`, from an aligned copy, then the x87 state of
+// `CONTEXT_FLOATING_POINT`, as `Context32::to_wide` takes the two.
 //
 // `minwine_call_handler32(record, frame, context, dc, handler, guard)`
 // (cdecl): call `handler(record, frame, context, dc)` with a registration of
@@ -138,6 +143,25 @@ _RtlCaptureContext@4:
     .p2align 4
 _minwine_load_context32:
     mov ecx, [esp + 4]
+    test byte ptr [ecx], 0x20
+    jz 1f
+    mov ebp, esp
+    sub esp, 512
+    and esp, -16
+    lea esi, [ecx + 0xCC]
+    mov edi, esp
+    mov ecx, 128
+    cld
+    rep movsd
+    and dword ptr [esp + 24], 0xFFFF
+    fxrstor [esp]
+    mov esp, ebp
+    mov ecx, [esp + 4]
+1:
+    test byte ptr [ecx], 8
+    jz 2f
+    frstor [ecx + 0x1C]
+2:
     mov edx, [ecx + 0xC4]
     sub edx, 20
     mov eax, [ecx + 0xA8]
@@ -773,6 +797,23 @@ pub extern "system" fn NtRaiseException(record: Ptr, context: Ptr, first_chance:
 #[unsafe(no_mangle)]
 pub extern "system" fn NtContinue(context: Ptr, _test_alert: u8) -> u32 {
     ptr::load_context32(nt_types::wide(context))
+}
+
+/// `NTSTATUS NtGetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
+/// the parts `ContextFlags` asks for of the thread's 32-bit registers, those
+/// at the call for a thread inside one, the calling thread included (D1190).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtGetContextThread(thread: SPtr, context: Ptr) -> u32 {
+    stubs::context_thread(Sysno::NtGetContextThread, nt_types::wide_s(thread), nt_types::wide(context))
+}
+
+/// `NTSTATUS NtSetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
+/// the parts `ContextFlags` names replace the thread's registers, at once in
+/// 32-bit code, else as its call returns; the calling thread's as this one
+/// does (D1190).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetContextThread(thread: SPtr, context: Ptr) -> u32 {
+    stubs::context_thread(Sysno::NtSetContextThread, nt_types::wide_s(thread), nt_types::wide(context))
 }
 
 // ------------------------------------------------------------ unwinding

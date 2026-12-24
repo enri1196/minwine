@@ -33,6 +33,7 @@ mod comboex;
 mod commctrl;
 mod commdlg;
 mod console;
+mod context32;
 mod d3dcompiler;
 mod delayload;
 mod dinput;

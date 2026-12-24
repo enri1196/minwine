@@ -66,14 +66,10 @@ fn calls_are_same_converted_or_not_implemented() {
     assert_eq!(kind(Sysno::NtWriteFile), Kind32::Native32);
     assert_eq!(kind(Sysno::NtCreateFile), Kind32::Native32);
     assert_eq!(kind(Sysno::NtQueryInformationProcess), Kind32::Native32);
-    // Another thread's x86 CONTEXT (D1131).
-    assert_eq!(kind(Sysno::NtGetContextThread), Kind32::NoneYet);
+    // Another thread's x86 CONTEXT (D1190).
+    assert_eq!(kind(Sysno::NtGetContextThread), Kind32::Native32);
     assert_eq!(kind(Sysno::NtQueueApcThread), Kind32::Same);
     let m = mem();
-    assert_eq!(
-        tr(Sysno::NtGetContextThread, &[Handle::CURRENT_THREAD.0, OUT], &m).unwrap_err(),
-        NtStatus::NOT_IMPLEMENTED
-    );
     let c = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 7]);
     let t = translate(Sysno::NtTerminateProcess, &c, &CTX, &m).unwrap();
     assert_eq!((t.call, t.fixups.len(), t.answer), (c, 0, None));
@@ -718,4 +714,71 @@ fn value_entries_widen_with_their_names_and_bring_back_what_was_written() {
     assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
     let e = m.read_pod(GuestPtr::<KeyValueEntry32>::new(entries + 16)).unwrap();
     assert_eq!(e, KeyValueEntry32 { value_name: names as u32 + 8, data_length: 4, data_offset: 8, type_: 2 });
+}
+
+/// An x86 CONTEXT at `at`, with `flags`; every other byte is 0xAA.
+fn put_context(m: &VecMemory, at: u64, len: usize, flags: u32) {
+    m.write(at, &vec![0xAA; len]).unwrap();
+    m.write(at, &flags.to_le_bytes()).unwrap();
+}
+
+#[test]
+fn a_thread_context_is_widened_and_only_the_asked_parts_come_back() {
+    use nt_types::abi::{Context, Context32};
+    let m = mem();
+    // Any alignment, and no room for ExtendedRegisters.
+    let at = OUT + 0x1000 - 0xCC - 1;
+    put_context(&m, at, 0xCC, Context32::CONTROL);
+    let t = tr(Sysno::NtGetContextThread, &[Handle::CURRENT_THREAD.0, at], &m).unwrap();
+    let p = GuestPtr::<Context>::new(t.call.args[1]);
+    assert_eq!(p.addr() % 16, 0);
+    let mut c = m.read_pod(p).unwrap();
+    assert_eq!((c.context_flags, c.rip), (Context::X86 | Context32::CONTROL, 0xAAAA_AAAA));
+    (c.rip, c.rbp, c.rax) = (0x1000, 0x2000, 0x3000);
+    c.context_flags |= Context::EXCEPTION_REPORTING;
+    m.write_pod(p, &c).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::UNSUCCESSFUL, &CTX, &m), NtStatus::UNSUCCESSFUL);
+    let got = || {
+        let mut b = [0u8; size_of::<Context32>()];
+        m.read(at, &mut b[..Context32::LEGACY_SIZE]).unwrap();
+        <Context32 as nt_types::abi::Plain>::read_from(&b).unwrap()
+    };
+    assert_eq!(got().eip, 0xAAAA_AAAA, "a refused get writes nothing");
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let c = got();
+    assert_eq!([c.eip, c.ebp, c.eax], [0x1000, 0x2000, 0xAAAA_AAAA], "EIP and EBP, not EAX");
+    assert_eq!(c.context_flags, Context::EXCEPTION_REPORTING | Context32::CONTROL);
+
+    // ExtendedRegisters, asked for, must be there.
+    put_context(&m, at, 0xCC, Context32::EXTENDED_REGISTERS);
+    for nr in [Sysno::NtGetContextThread, Sysno::NtSetContextThread] {
+        assert_eq!(tr(nr, &[0, at], &m).unwrap_err(), NtStatus::ACCESS_VIOLATION);
+        assert_eq!(tr(nr, &[0, 0], &m).unwrap_err(), NtStatus::ACCESS_VIOLATION);
+        assert_eq!(tr(nr, &[0, 0x7000_0000], &m).unwrap_err(), NtStatus::ACCESS_VIOLATION);
+    }
+    // Flags without CONTEXT_i386 select nothing, CONTEXT_AMD64 included.
+    put_context(&m, at, 0xCC, 0x3F | Context::AMD64);
+    let t = tr(Sysno::NtGetContextThread, &[0, at], &m).unwrap();
+    let mut c = m.read_pod(GuestPtr::<Context>::new(t.call.args[1])).unwrap();
+    assert!(!Context::is_x86(c.context_flags) && c.context_flags & Context::AMD64 == 0);
+    c.rip = 1;
+    m.write_pod(GuestPtr::new(t.call.args[1]), &c).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!([got().eip, got().context_flags], [0xAAAA_AAAA, 0x3F | Context::AMD64]);
+}
+
+#[test]
+fn a_set_context_has_both_floating_point_forms() {
+    use nt_types::abi::{Context, Context32};
+    let m = mem();
+    let mut c = Context32 { context_flags: Context32::ALL, eip: 0x40_1000, ..Context32::default() };
+    c.float_save.control_word = 0x37F;
+    c.float_save.tag_word = 0xFFFF_FFFF;
+    c.extended_registers[0][..2].copy_from_slice(&0x27Fu16.to_le_bytes());
+    c.extended_registers[0][24..28].copy_from_slice(&0x1F80u32.to_le_bytes());
+    m.write(OUT + 2, &guest_mem::to_bytes(&c)).unwrap();
+    let t = tr(Sysno::NtSetContextThread, &[0, OUT + 2], &m).unwrap();
+    assert!(t.fixups.is_empty());
+    let w = m.read_pod(GuestPtr::<Context>::new(t.call.args[1])).unwrap();
+    assert_eq!((w.rip, w.mx_csr, w.flt_save.control_word), (0x40_1000, 0x1F80, 0x37F), "x87 from FloatSave");
 }

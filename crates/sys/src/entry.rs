@@ -370,6 +370,16 @@ pub enum StartReturn {
     Changed(Box<Context>, u32),
 }
 
+impl StartReturn {
+    /// The end of an entry at [`Place::Start`], which gave `v`.
+    pub(crate) fn of(v: Option<RawReturn>) -> StartReturn {
+        match (v, park::take_start_change()) {
+            (None, Some((c, flags))) => StartReturn::Changed(Box::new(c), flags),
+            (v, _) => StartReturn::Ended(GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 }))),
+        }
+    }
+}
+
 /// [`enter_guest`] for a thread's own code, which starts with the registers
 /// of [`crate::park::ParkState::set_start`].
 pub fn enter_start(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<StartReturn, EntryError> {
@@ -377,10 +387,7 @@ pub fn enter_start(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<StartRe
     check_frame(entry, stack_top, &frame)?;
     // SAFETY: as in `enter_frame`.
     let v = in_guest(Place::Start, || unsafe { minwine_call_entry(entry, stack_top, &frame, 0) });
-    Ok(match (v, park::take_start_change()) {
-        (None, Some((c, flags))) => StartReturn::Changed(Box::new(c), flags),
-        (v, _) => StartReturn::Ended(GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 }))),
-    })
+    Ok(StartReturn::of(v))
 }
 
 /// Enter guest code with an explicit scalar Win64 call frame.

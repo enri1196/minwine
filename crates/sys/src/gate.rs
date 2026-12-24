@@ -302,6 +302,9 @@ pub(crate) fn frame_stack_top() -> u64 {
 /// as zero; the flags are those after a call.
 pub(crate) fn call_context(fx: &XmmSaveArea32) -> Option<Context> {
     let f = frame()?;
+    if park::runs_32() {
+        return call_context_32(f, fx);
+    }
     if !(GUEST_START..GUEST_END - 8).contains(&f.guest_rsp) {
         return None;
     }
@@ -334,6 +337,41 @@ pub(crate) fn call_context(fx: &XmmSaveArea32) -> Option<Context> {
         flt_save: save,
         ..Context::default()
     })
+}
+
+/// [`call_context`] of a call from 32-bit code (D1190), as `minwine_wow64_gate`
+/// left it: R12 is the 32-bit ESP, which points at the return address, and
+/// the program's MXCSR and x87 control word are above the return address
+/// into that code. EAX, ECX, EDX and XMM0 to XMM5 read as zero.
+fn call_context_32(f: &GateFrame, fx: &XmmSaveArea32) -> Option<Context> {
+    let esp = u32::try_from(f.r12).ok().filter(|&sp| u64::from(sp) >= GUEST_START && sp < u32::MAX - 8)?;
+    // SAFETY: the 32-bit `call` of the transition page wrote its return
+    // address there, in the guest range; the gate returns through it.
+    let eip = unsafe { (f.r12 as *const u32).read_volatile() };
+    let saved = f.guest_rsp + 8;
+    if !(GUEST_START..f.r12).contains(&saved) {
+        return None;
+    }
+    // SAFETY: `minwine_wow64_gate` stored the two words there, below ESP,
+    // and reloads them as the call returns.
+    let [mx_csr, control] = unsafe { (saved as *const [u32; 2]).read_volatile() };
+    let mut save = XmmSaveArea32 { control_word: control as u16, mx_csr, reserved4: [0; 96], ..*fx };
+    save.xmm_registers[..6].fill(M128A::default());
+    save.xmm_registers[6..8].copy_from_slice(&f.xmm6_to_15[..2]);
+    let c = Context {
+        context_flags: Context::SERVICE_ACTIVE,
+        mx_csr,
+        eflags: 0x200 | Context::EFLAGS_RESERVED,
+        rbx: f.rbx,
+        rsp: u64::from(esp) + 4,
+        rbp: f.rbp,
+        rsi: f.rsi,
+        rdi: f.rdi,
+        rip: u64::from(eip),
+        flt_save: save,
+        ..Context::default()
+    };
+    Some(c.as_x86())
 }
 
 /// The gate call in progress will not return through [`gate_entry`]: put

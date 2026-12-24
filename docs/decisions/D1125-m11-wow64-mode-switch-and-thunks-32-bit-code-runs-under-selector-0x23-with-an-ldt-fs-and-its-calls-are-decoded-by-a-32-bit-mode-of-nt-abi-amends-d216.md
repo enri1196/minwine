@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1128, D1130
+- **Amended by:** D1128, D1130, D1190
 - **Superseded by:** —
 
 **Decision.** This is item 2 of D876. 32-bit guest code runs in the same host thread as the 64-bit runtime, in compatibility mode under the Linux 32-bit user code segment (selector `0x23`). It calls the NT layer through a 32-bit entry on the fixed transition page (D1124). There the call is decoded by a **32-bit mode of `nt-abi`**: each call that supports 32-bit callers gets a decoder for its 32-bit layouts and a 32-bit copy-out. Both produce and consume the same `NtRequest` and `NtReply` as the 64-bit path, so the NT-layer handlers do not change. On 2026-12-16 the user chose this thunk design (option 2) over a 64-bit `wow64.dll`-style thunk DLL (option 1), a hybrid of generic widening and per-call thunks (option 3), and conversion inside the 32-bit ntdll (option 4).
