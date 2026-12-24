@@ -7209,11 +7209,11 @@ ntdll under a registration at `fs:[0]` (D1143).
 | `TebBlock.wow64_host_fs` | TEB64 `+0x1938` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
 | thunk area | TEB64 `+0x4000`, `0x4_0000` bytes, in the same allocation (`TEB_BLOCK_SIZE`) | written only by the host's call thunks (D1132) |
 | static TLS | TEB32 `ThreadLocalStoragePointer` (`+0x2C`) | the same per-thread array as the TEB64's, 4-byte elements (D1132) |
-| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1128), and `GALLIUM_DRIVER=llvmpipe` for `zink`; a 64-bit child gets the 64-bit values back (D1149) |
+| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1128); a 64-bit child gets the 64-bit values back (D1149). `GALLIUM_DRIVER` is the same in both widths (D1173) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
 
 **DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
-D1147, D1148, D1150, D1151: ntdll, kernelbase, kernel32,
+D1147, D1148, D1150, D1151, D1165, D1171, D1175: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
@@ -7221,7 +7221,7 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, and the programs `regsvr32.exe` and
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
@@ -7235,10 +7235,30 @@ only its 32-bit build exports, as kernel32's Interlocked functions, with
 forwarders and aliases where they are another function's (D1150). The DLLs'
 preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
-`0x7080_0000`. A missing export binds to a fail-closed thunk; a missing DLL
+`0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, msvcp140 `0x71C0_0000`,
+msvcp140_2 `0x6E40_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
+processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
+`nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL
 fails the load (D1135). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`
 and `RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED`
 in a 64-bit process (D1132).
+
+**Vulkan** (D1160 to D1164): a 32-bit caller's `MinwineVulkan` block has the same
+16 slots, one per Vulkan parameter: a 64-bit parameter joined from its two stack
+words, a `float` as its bits, anything narrower zero-extended. Structures behind
+the pointers have the Windows x86 layout. Dispatchable handles are 32-bit values
+from a table of the process; all other Vulkan handles are the driver's 64-bit
+ones.
+
+**The C++ library** (D1175, D1176): in a 32-bit program msvcp140's objects have
+Microsoft's x86 layouts (offsets in `guest-dlls/msvcp140/src/layout.rs`). Sizes,
+x64 then x86: `ios_base` 0x48, 0x38; `basic_ios` 0x60, 0x48; `basic_streambuf`
+0x68, 0x38; `basic_filebuf` 0x98, 0x58; `basic_ostream` 0x70, 0x50;
+`basic_istream` 0x78, 0x60; `basic_iostream` 0x80, 0x68; `locale` 0x10, 8;
+`_Locimp` 0x38, 0x20; `_Locinfo` 0x68, 0x34; `std::string` 0x20, 0x18;
+`_Mtx_internal_imp_t` 0x50, 0x30; `_Cnd_internal_imp_t` 0x48, 0x28;
+`std::function` 0x40, 0x28; `system_error` 0x28, 0x14. Members are `__thiscall`;
+the x86 names are computed from the x64 ones.
 
 **Window system** (D1134): `MinwineWindow`'s structures are x86's in 32-bit
 code and converted per operation, but for `GetRawInputBuffer`'s records, which

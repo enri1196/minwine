@@ -2236,16 +2236,31 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
   binding functions (its server and MIDL stubs are 64-bit only). Cases
   `m11_wow64_usp10`, `_setupapi`, `_winhttp*`, `_gdiplus` and `_rpc`.
-- 32-bit programs, OpenGL (M11, D1149): Mesa's x86 `opengl32.dll`, always on
-  the processor (llvmpipe), since there is no 32-bit Vulkan. The package and the
-  Steam compatibility tool hold the 32-bit DLLs. A child of the other width
-  gets its own `PROCESSOR_ARCHITECTURE` and `ProgramFiles`. Cases
-  `m11_wow64_gl*` and `m11_environment_width`.
+- 32-bit programs, OpenGL (M11, D1149, D1173): Mesa's x86 `opengl32.dll`, with
+  Zink on the graphics card as in 64-bit programs, and llvmpipe on a host without
+  hardware Vulkan. The package and the Steam compatibility tool hold the 32-bit
+  DLLs. A child of the other width gets its own `PROCESSOR_ARCHITECTURE` and
+  `ProgramFiles`. Cases `m11_wow64_gl*` and `m11_environment_width`.
+- 32-bit programs, Vulkan (M11, D1155, D1160 to D1169): the host converts each
+  32-bit command to its x86-64 form, with tables generated from the Vulkan
+  registry, and maps device memory below 4 GiB. A 32-bit program's commands are
+  never deferred. Video codec structures and AMD work graphs are not converted.
+  Cases `m11_wow64_vulkan_*`.
+- 32-bit programs, Direct3D 8 to 11 (M11, D1170 to D1172): DXVK's x86 `d3d8`,
+  `d3d9`, `d3d10core`, `d3d11` and `dxgi`, and DXVK-NVAPI's `nvapi.dll`, over the
+  32-bit Vulkan. gdi32's D3DKMT functions and `d3dcompiler_47.dll` work in 32-bit
+  programs. There is no 32-bit Direct3D 12 (D1155). Cases `m11_wow64_d3d*`,
+  `_dxgi_factory`, `_dxvk_imports`, `_nvapi_d3d`, `_gpu_driver*` and
+  `_d3dreflect`; `m11_d3d8_triangle` is Direct3D 8 in 64-bit.
+- 32-bit programs, the C++ library (M11, D1175, D1176): `msvcp140.dll` and
+  `msvcp140_2.dll`, with the names and object layouts of Microsoft's x86 build.
+  Five answers follow Microsoft's DLL in both widths (D1177). Cases
+  `m11_wow64_msvcp*` and `m11_wow64_mfc_crt*`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87
   control word and `_CI*` functions, and descriptors inherited by a 32-bit
-  child work. `msvcp140.dll` is still 64-bit only. Cases `m11_wow64_crt_*`,
+  child work. Cases `m11_wow64_crt_*`,
   `_msvcrt_*`, `_cxxeh*`, `_seh`, `_seh4` and `_math_smoke`.
 - 32-bit programs, the last DLLs installers use (M11, D1151): msi and
   `msiexec.exe`, so that a 32-bit setup program installs 32-bit and 64-bit
@@ -2318,7 +2333,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 ## Open
 
 - 32-bit programs (WoW64, M11) lack:
-  - Direct3D, vulkan-1, xaudio2_9, msvcp140 and type libraries for i686;
+  - Direct3D 12 (D1155), xaudio2_9 and type libraries for i686;
+  - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
   - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
     `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few
     more, which fail visibly (D1132, D1135);
