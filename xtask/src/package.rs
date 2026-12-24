@@ -548,8 +548,8 @@ fn readme(label: &str, floor: (u32, u32)) -> String {
         "\
 minwine test build {label}
 
-minwine runs 64-bit Windows games and programs on Linux. It is an
-independent alternative to Wine and Proton, written mostly in Rust.
+minwine runs Windows games and programs, 64-bit and 32-bit ones, on Linux. It
+is an independent alternative to Wine and Proton, written mostly in Rust.
 
 This is early test software. Many games will not start, will crash or will
 look wrong. Back up your saves before you try a game you care about.
@@ -561,7 +561,10 @@ their own licences (see NOTICE.txt).
 Requirements
 ------------
 
-- A 64-bit x86 PC (x86-64). minwine runs 64-bit Windows programs only.
+- A 64-bit x86 PC (x86-64). minwine runs 64-bit and 32-bit Windows programs.
+  32-bit ones can use Direct3D 8 to 11 and OpenGL, but not Direct3D 12, and
+  need no 32-bit libraries or drivers on your system. Programs that need .NET
+  are not supported.
 - A recent desktop Linux distribution with:
   - glibc {major}.{minor} or newer (`ldd --version` shows yours). bin/minwine
     checks this and stops with a message on an older one;
@@ -669,16 +672,17 @@ set its launch options to: MINWINE_FSR_UPGRADE=0 %command%
 NVIDIA cards
 ------------
 
-With NVIDIA's own driver, games find an nvapi64.dll: DXVK-NVAPI, NVIDIA's
-NVAPI on top of DXVK and vkd3d-proton. minwine has not been tested on an
-NVIDIA card yet, so reports from one are especially welcome. DLSS does not
-work yet. With the nouveau driver (NVK), games find no nvapi64.dll.
+With NVIDIA's own driver, games find DXVK-NVAPI, NVIDIA's NVAPI on top of
+DXVK and vkd3d-proton: nvapi64.dll in a 64-bit game, nvapi.dll in a 32-bit
+one. minwine has not been tested on an NVIDIA card yet, so reports from one
+are especially welcome. DLSS does not work yet. With the nouveau driver (NVK),
+games find neither DLL.
 
 If a game goes wrong on an NVIDIA card, set its launch options to
 DXVK_NVAPI_LOG_LEVEL=info %command%, start it again, and send
-logs/nvapi64.log with the logs named below. DXVK_ENABLE_NVAPI=0 %command%
-makes DXVK report the card as another maker's, which tells whether NVAPI is
-the cause.
+logs/nvapi64.log (logs/nvapi.log for a 32-bit game) with the logs named below.
+DXVK_ENABLE_NVAPI=0 %command% makes DXVK report the card as another maker's,
+which tells whether NVAPI is the cause.
 
 
 Logs
@@ -2536,6 +2540,9 @@ mod tests {
             "Remove it",
             "minwine-abc123-x86_64.tar.xz",
             "minwine's OpenGL is Mesa's Zink",
+            "64-bit and 32-bit Windows programs",
+            "Direct3D 8 to 11 and OpenGL, but not Direct3D 12",
+            "nvapi.dll in a 32-bit",
             "GALLIUM_DRIVER=llvmpipe %command%",
         ] {
             assert!(r.contains(s), "{s}");
