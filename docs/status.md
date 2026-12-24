@@ -2264,6 +2264,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
 ## Open
 
+- 32-bit programs (WoW64, M11) lack:
+  - Direct3D, vulkan-1, xaudio2_9, msvcp140 and type libraries for i686;
+  - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
+    `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few
+    more, which fail visibly (D1114, D1117);
+  - the up-down, hot key, animation and `ComboBoxEx32` controls, in both
+    widths.
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check
