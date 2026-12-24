@@ -1,0 +1,52 @@
+required: 8 12 68
+initialize: 0
+header: 01 02 00 00 00 00 00 05
+length 16, count 2, authority 5, valid 1
+copy short: c0000023
+copy: 0
+equal 1, prefix 1
+last differs: equal 0, prefix 1
+first differs: equal 0, prefix 0
+revision 2 valid: 0
+16 sub-authorities valid: 0
+allocate: 0
+string: 0 S-1-5-21-1-2-3-1001 (38 of 128)
+string without a NUL's room: 80000005
+string allocated: 0 S-1-5-21-1-2-3-1001
+free returns NULL: 1
+allocate nine: c0000078
+service size: c0000023 32
+service: 0 S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464
+luid equal: 0 1
+luids: 1 2 3 4 5 6
+mapped: 1
+mapped: 102
+mapped: 4
+mapped: f
+mapped: 20000
+all: 1 0 1, any: 1 0 0
+create: c0000023 c000000d 0
+empty: 02 00 00 02 00 00 00 00
+allowed: 0
+allowed ex: 0
+denied: 0
+denied ex: 0
+audit: 0
+audit ex: 0
+valid 1, revision 2, count 6
+get 0: 0: 00 00 14 00 34 12 00 00 01 01 00 00 00 00 00 01 00 00 00 00
+get 1: 0: 00 03 1c 00 10 00 00 00 01 03 00 00 00 00 00 05 15 00 00 00 07 00 00 00 09 00 00 00
+get 2: 0: 01 00 14 00 20 00 00 00 01 01 00 00 00 00 00 01 00 00 00 00
+get 3: 0: 01 09 1c 00 40 00 00 00 01 03 00 00 00 00 00 05 15 00 00 00 07 00 00 00 09 00 00 00
+get 4: 0: 02 40 14 00 80 00 00 00 01 01 00 00 00 00 00 01 00 00 00 00
+get 5: 0: 02 c2 14 00 80 00 00 00 01 01 00 00 00 00 00 01 00 00 00 00
+get past: c000000d
+first free: 1 144
+size: 0 6 144 368
+revision: 0 2
+delete: 0 c000000d
+then: count 5, entry 1 type 1
+add at end: 0
+then: count 6, last type 1, valid 1
+small: 0 0 c0000099
+full: 1 28

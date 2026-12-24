@@ -1,0 +1,5 @@
+# M11, D1163: m11_b_p02_sd built for x86.
+exe = m11_b_p02_wow64_sd.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

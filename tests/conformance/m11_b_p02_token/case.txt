@@ -1,0 +1,8 @@
+# M11, D1163 (tests/guest-progs/m11_b_p02_token.c):
+# ntdll's functions on tokens and privileges, by Learn's and phnt's contracts.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p02_token.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

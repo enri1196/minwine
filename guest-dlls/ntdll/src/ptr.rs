@@ -14,6 +14,46 @@ pub use x86::*;
 
 pub(crate) use boxes::*;
 
+/// The `Pod` impls of secabi.rs's structures (D1163).
+mod security {
+    use super::Pod;
+    use crate::secabi::*;
+
+    // Each type is `#[repr(C)]` with only integer and integer-array fields
+    // (or a structure of this list), every padding byte of its C layout
+    // spelled as a `_pad` field; `abi_struct!` asserts the sizes and offsets.
+
+    // SAFETY: as above, no padding, and every bit pattern of each field is
+    // a value.
+    unsafe impl Pod for SidHead {}
+    // SAFETY: as above.
+    unsafe impl Pod for SidEntry {}
+    // SAFETY: as above.
+    unsafe impl Pod for SidHash {}
+    // SAFETY: as above.
+    unsafe impl Pod for GenericMapping {}
+    // SAFETY: as above.
+    unsafe impl Pod for AclSizeInformation {}
+    // SAFETY: as above.
+    unsafe impl Pod for Claims {}
+    // SAFETY: as above.
+    unsafe impl Pod for Claim {}
+    // SAFETY: as above.
+    unsafe impl Pod for OctetString {}
+    // SAFETY: as above.
+    unsafe impl Pod for AceEntry {}
+    // SAFETY: as above.
+    unsafe impl Pod for BoundaryHead {}
+    // SAFETY: as above.
+    unsafe impl Pod for Privilege {}
+    // SAFETY: as above.
+    unsafe impl Pod for TokenPrivileges {}
+    // SAFETY: as above.
+    unsafe impl Pod for PrivilegeSet {}
+    // SAFETY: as above.
+    unsafe impl Pod for TokenStatistics {}
+}
+
 /// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
 mod boxes {
     use super::*;
@@ -354,4 +394,57 @@ core::arch::global_asm!(
     "    .ascii \" -export:_snwprintf_s\"",
     "    .text",
     target = sym crate::message::snwprintf_s_va,
+);
+
+// `NTSTATUS RtlInitializeSidEx(PSID, PSID_IDENTIFIER_AUTHORITY, UCHAR, ...)`
+// (D1163), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9
+// on x64, stored to its home slot (32 above the return address's own place)
+// so that they are all in memory, and the address of that slot is the fourth
+// argument.
+#[cfg(all(windows, target_arch = "x86_64"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl RtlInitializeSidEx",
+    "    .def RtlInitializeSidEx; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "RtlInitializeSidEx:",
+    "    .seh_proc RtlInitializeSidEx",
+    "    sub rsp, 40",
+    "    .seh_stackalloc 40",
+    "    .seh_endprologue",
+    // 40 bytes of ours, the return address, the three home slots before it.
+    "    mov [rsp + 72], r9",
+    "    lea r9, [rsp + 72]",
+    "    call {target}",
+    "    add rsp, 40",
+    "    ret",
+    "    .seh_endproc",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:RtlInitializeSidEx\"",
+    "    .text",
+    target = sym crate::sid::initialize_sid_va,
+);
+
+// The same on x86 (cdecl): the three fixed arguments again, then the address
+// of the fourth slot. The SDK's import library calls it `@0`, which pops as
+// little as cdecl does (D1127).
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl _RtlInitializeSidEx@0",
+    "    .def _RtlInitializeSidEx@0; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "_RtlInitializeSidEx@0:",
+    "    lea eax, [esp + 16]",
+    "    push eax",
+    "    push dword ptr [esp + 16]",
+    "    push dword ptr [esp + 16]",
+    "    push dword ptr [esp + 16]",
+    "    call {target}",
+    "    add esp, 16",
+    "    ret",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:RtlInitializeSidEx=RtlInitializeSidEx@0\"",
+    "    .text",
+    target = sym crate::sid::initialize_sid_va,
 );

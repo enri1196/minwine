@@ -1,0 +1,7 @@
+# M11, D1163 (tests/guest-progs/m11_b_p02_sid.c):
+# ntdll's SIDs, LUIDs, access masks and access control lists, each function
+# Wine has.
+exe = m11_b_p02_sid.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

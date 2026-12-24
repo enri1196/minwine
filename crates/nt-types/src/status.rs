@@ -261,6 +261,10 @@ impl NtStatus {
     pub const CANT_OPEN_ANONYMOUS: Self = Self(0xC000_00A6);
     pub const BAD_TOKEN_TYPE: Self = Self(0xC000_00A8);
     pub const GENERIC_NOT_MAPPED: Self = Self(0xC000_00E6);
+    // Security descriptors and privileges in ntdll (D1163).
+    pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
+    pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
+    pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -462,6 +466,9 @@ impl NtStatus {
             0xC000_0077 => "STATUS_INVALID_ACL",
             0xC000_0078 => "STATUS_INVALID_SID",
             0xC000_0079 => "STATUS_INVALID_SECURITY_DESCR",
+            0xC000_005B => "STATUS_INVALID_PRIMARY_GROUP",
+            0xC000_0060 => "STATUS_NO_SUCH_PRIVILEGE",
+            0xC000_00E7 => "STATUS_BAD_DESCRIPTOR_FORMAT",
             _ => return None,
         })
     }

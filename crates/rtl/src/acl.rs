@@ -27,6 +27,8 @@ pub const SE_OWNER_DEFAULTED: u16 = 0x0001;
 pub const SE_GROUP_DEFAULTED: u16 = 0x0002;
 pub const SE_DACL_PRESENT: u16 = 0x0004;
 pub const SE_DACL_DEFAULTED: u16 = 0x0008;
+pub const SE_SACL_PRESENT: u16 = 0x0010;
+pub const SE_SACL_DEFAULTED: u16 = 0x0020;
 pub const SE_SELF_RELATIVE: u16 = 0x8000;
 
 /// Why a call is refused: each the Win32 error of its NTSTATUS.
@@ -64,6 +66,20 @@ impl Error {
             Error::AllottedSpaceExceeded => 1344,
         }
     }
+
+    /// The NTSTATUS (`ntstatus.h`).
+    pub const fn status(self) -> u32 {
+        match self {
+            Error::BufferTooSmall => 0xC000_0023,
+            Error::InvalidParameter => 0xC000_000D,
+            Error::UnknownRevision => 0xC000_0058,
+            Error::RevisionMismatch => 0xC000_0059,
+            Error::InvalidSecurityDescr => 0xC000_0079,
+            Error::InvalidAcl => 0xC000_0077,
+            Error::InvalidSid => 0xC000_0078,
+            Error::AllottedSpaceExceeded => 0xC000_0099,
+        }
+    }
 }
 
 /// `InitializeSecurityDescriptor`: an empty absolute descriptor (no owner,
@@ -90,6 +106,10 @@ pub enum Part {
     /// the function clears `SE_DACL_PRESENT` and ignores `pDacl` and
     /// `bDaclDefaulted`.
     NoDacl,
+    /// `RtlSetSaclSecurityDescriptor`: as [`Part::Dacl`] and
+    /// [`Part::NoDacl`], for the system ACL (D1163).
+    Sacl,
+    NoSacl,
 }
 
 /// `sd` with `part` set to `value` (an address, NULL allowed: Learn's NULL
@@ -121,6 +141,11 @@ pub fn set_part(sd: SecurityDescriptor, part: Part, value: u64, defaulted: bool)
             out.control = flag(out.control | SE_DACL_PRESENT, SE_DACL_DEFAULTED);
         }
         Part::NoDacl => out.control &= !SE_DACL_PRESENT,
+        Part::Sacl => {
+            out.sacl = nt_types::narrow(value);
+            out.control = flag(out.control | SE_SACL_PRESENT, SE_SACL_DEFAULTED);
+        }
+        Part::NoSacl => out.control &= !SE_SACL_PRESENT,
     }
     Ok(out)
 }
@@ -197,7 +222,18 @@ pub fn add_allowed(
     if !crate::sid::valid_header(sid_header) {
         return Err(Error::InvalidSid);
     }
-    let sid_len = crate::sid::length(sid_header[1]);
+    let n = AccessAllowedAce::SIZE + crate::sid::length(sid_header[1]);
+    let (offset, header) = append(acl, revision, n)?;
+    let ace = AccessAllowedAce {
+        header: AceHeader { ace_type: ACCESS_ALLOWED_ACE_TYPE, ace_flags: flags, ace_size: n as u16 },
+        mask,
+    };
+    Ok(Added { offset, ace, header })
+}
+
+/// Where an entry of `size` bytes goes at the end of the ACL, and the ACL's
+/// header once it is there: `add_allowed`'s checks for any entry (D1163).
+pub fn append(acl: &dyn Fn(usize) -> u8, revision: u32, size: usize) -> Result<(usize, Acl), Error> {
     let header = Acl::read_from(&core::array::from_fn::<u8, { Acl::SIZE }, _>(acl)).unwrap_or_default();
     let acl_revision = u32::from(header.acl_revision);
     let valid = MIN_ACL_REVISION..=MAX_ACL_REVISION;
@@ -205,17 +241,298 @@ pub fn add_allowed(
         return Err(Error::RevisionMismatch);
     }
     let offset = first_free(acl)?.ok_or(Error::AllottedSpaceExceeded)?;
-    let n = AccessAllowedAce::SIZE + sid_len;
-    if offset + n > usize::from(header.acl_size) {
+    if offset + size > usize::from(header.acl_size) {
         return Err(Error::AllottedSpaceExceeded);
     }
-    let ace = AccessAllowedAce {
-        header: AceHeader { ace_type: ACCESS_ALLOWED_ACE_TYPE, ace_flags: flags, ace_size: n as u16 },
-        mask,
-    };
     let header =
         Acl { acl_revision: revision.max(acl_revision) as u8, ace_count: header.ace_count.wrapping_add(1), ..header };
-    Ok(Added { offset, ace, header })
+    Ok((offset, header))
+}
+
+// ---------------------------------------------------------------------------
+// ntdll's ACL functions (D1163), over an ACL's bytes: its header's `AclSize`
+// of them, or fewer when the caller's buffer is shorter.
+
+/// ACE types (`winnt.h`).
+pub const ACCESS_DENIED: u8 = 0x01;
+pub const SYSTEM_AUDIT: u8 = 0x02;
+pub const SYSTEM_ALARM: u8 = 0x03;
+pub const ALLOWED_COMPOUND: u8 = 0x04;
+pub const ALLOWED_OBJECT: u8 = 0x05;
+pub const DENIED_OBJECT: u8 = 0x06;
+pub const AUDIT_OBJECT: u8 = 0x07;
+pub const AUDIT_CALLBACK: u8 = 0x0D;
+pub const ALARM_CALLBACK: u8 = 0x0E;
+pub const AUDIT_CALLBACK_OBJECT: u8 = 0x0F;
+pub const ALARM_CALLBACK_OBJECT: u8 = 0x10;
+pub const MANDATORY_LABEL: u8 = 0x11;
+pub const RESOURCE_ATTRIBUTE: u8 = 0x12;
+pub const SCOPED_POLICY_ID: u8 = 0x13;
+pub const TRUST_LABEL: u8 = 0x14;
+pub const ACCESS_FILTER: u8 = 0x15;
+/// `VALID_INHERIT_FLAGS`, `CRITICAL_ACE_FLAG`,
+/// `TRUST_PROTECTED_FILTER_ACE_FLAG`, `SUCCESSFUL_ACCESS_ACE_FLAG`,
+/// `FAILED_ACCESS_ACE_FLAG`.
+pub const INHERIT_FLAGS: u32 = 0x1F;
+pub const CRITICAL: u32 = 0x20;
+pub const TRUST_PROTECTED_FILTER: u32 = 0x40;
+pub const AUDIT_SUCCESS: u32 = 0x40;
+pub const AUDIT_FAILURE: u32 = 0x80;
+/// `ACE_OBJECT_TYPE_PRESENT`, `ACE_INHERITED_OBJECT_TYPE_PRESENT`.
+pub const OBJECT_TYPE_PRESENT: u32 = 1;
+pub const INHERITED_OBJECT_TYPE_PRESENT: u32 = 2;
+/// `COMPOUND_ACE_IMPERSONATION`, and `ACL_REVISION3`, the first revision
+/// with compound entries.
+pub const COMPOUND_IMPERSONATION: u8 = 1;
+pub const ACL_REVISION3: u32 = 3;
+/// `SYSTEM_MANDATORY_LABEL_VALID_MASK`, `SYSTEM_ACCESS_FILTER_VALID_MASK`.
+pub const LABEL_MASK: u32 = 7;
+pub const FILTER_MASK: u32 = 0x00FF_FFFF;
+
+/// Is `ty` one of the object entry types, whose mask a flags word and up to
+/// two GUIDs follow?
+pub const fn is_object(ty: u8) -> bool {
+    matches!(ty, 0x05..=0x08 | 0x0B | 0x0C | AUDIT_CALLBACK_OBJECT | ALARM_CALLBACK_OBJECT)
+}
+
+/// Where the SID of the entry `ace` (its bytes, header included) starts;
+/// `None` for a type `winnt.h` does not define or an entry too short to
+/// say. A compound entry's first SID is the server's.
+pub fn sid_offset(ace: &[u8]) -> Option<usize> {
+    match *ace.first()? {
+        ty if is_object(ty) => {
+            let flags = u32::from_le_bytes(*ace.get(8..12)?.first_chunk()?);
+            Some(12 + 16 * (flags & (OBJECT_TYPE_PRESENT | INHERITED_OBJECT_TYPE_PRESENT)).count_ones() as usize)
+        }
+        ALLOWED_COMPOUND => Some(12),
+        0x00..=0x03 | 0x09..=ACCESS_FILTER => Some(8),
+        _ => None,
+    }
+}
+
+/// The SID of the entry `ace`, when it has one that is valid and fits.
+pub fn sid_of(ace: &[u8]) -> Option<&[u8]> {
+    crate::sid::first(ace.get(sid_offset(ace)?..)?)
+}
+
+/// `RtlCreateAcl` (phnt's note): [`init_acl`], the size rounded down to a
+/// multiple of 4.
+pub fn create(len: u32, revision: u32) -> Result<Acl, Error> {
+    let mut h = init_acl(len, revision)?;
+    h.acl_size &= !3;
+    Ok(h)
+}
+
+/// The header of the ACL in `acl`, when `acl` holds one.
+pub fn header(acl: &[u8]) -> Option<Acl> {
+    Acl::read_from(acl).filter(|h| usize::from(h.acl_size) >= Acl::SIZE && usize::from(h.acl_size) <= acl.len())
+}
+
+/// The entries of the ACL `acl`, as their (offset, bytes) in order. The
+/// walk ends early, after an `Err`, at an entry shorter than its header or
+/// running past `AclSize`.
+pub fn entries(acl: &[u8]) -> impl Iterator<Item = Result<(usize, &[u8]), Error>> + Clone {
+    let h = header(acl).unwrap_or_default();
+    let acl = &acl[..usize::from(h.acl_size)];
+    let mut at = Acl::SIZE;
+    let mut left = h.ace_count;
+    core::iter::from_fn(move || {
+        left = left.checked_sub(1)?;
+        let ace = (|| {
+            let size = usize::from(AceHeader::read_from(acl.get(at..)?)?.ace_size);
+            if size < AceHeader::SIZE { None } else { acl.get(at..at + size) }
+        })();
+        let Some(ace) = ace else {
+            left = 0;
+            return Some(Err(Error::InvalidAcl));
+        };
+        at += ace.len();
+        Some(Ok((at - ace.len(), ace)))
+    })
+}
+
+/// The bytes the ACL's header and entries take; `None` when an entry is
+/// malformed.
+pub fn used(acl: &[u8]) -> Option<usize> {
+    header(acl)?;
+    entries(acl).try_fold(Acl::SIZE, |_, e| e.ok().map(|(at, ace)| at + ace.len()))
+}
+
+/// `RtlValidAcl` (Learn's `IsValidAcl`: the revision and that the entries
+/// match the count and size). Inferred from the layouts: sizes are
+/// multiples of 4, and an entry of a type `winnt.h` defines holds a whole
+/// valid SID (a compound entry two).
+pub fn valid(acl: &[u8]) -> bool {
+    let Some(h) = header(acl) else { return false };
+    if !(MIN_ACL_REVISION..=MAX_ACL_REVISION).contains(&u32::from(h.acl_revision)) || h.acl_size % 4 != 0 {
+        return false;
+    }
+    entries(acl).all(|e| {
+        let Ok((_, ace)) = e else { return false };
+        let sids = match sid_offset(ace) {
+            None => return ace.len() % 4 == 0 && ace[0] > ACCESS_FILTER,
+            Some(at) => at,
+        };
+        let Some(sid) = sid_of(ace) else { return false };
+        let client = ace[0] != ALLOWED_COMPOUND || crate::sid::first(&ace[sids + sid.len()..]).is_some();
+        ace.len() % 4 == 0 && client
+    })
+}
+
+/// An entry to write: its type, flags and rights, the bytes between them
+/// and the SID, the SID, and what follows it.
+#[derive(Clone, Copy, Debug)]
+pub struct Ace<'a> {
+    ty: u8,
+    flags: u8,
+    mask: u32,
+    middle: ([u8; 36], usize),
+    sid: &'a [u8],
+    tail: &'a [u8],
+}
+
+impl<'a> Ace<'a> {
+    /// `ACCESS_ALLOWED_ACE` and the types of its shape.
+    pub fn plain(ty: u8, flags: u8, mask: u32, sid: &'a [u8]) -> Ace<'a> {
+        Ace { ty, flags, mask, middle: ([0; 36], 0), sid, tail: &[] }
+    }
+
+    /// The entry with `tail` after its SID: a condition, a claim, a
+    /// compound entry's client SID.
+    pub fn with_tail(self, tail: &'a [u8]) -> Ace<'a> {
+        Ace { tail, ..self }
+    }
+
+    /// `ACCESS_ALLOWED_OBJECT_ACE` and the types of its shape: only the
+    /// GUIDs given are stored, their flags say which.
+    pub fn object(
+        ty: u8,
+        flags: u8,
+        mask: u32,
+        object: Option<&[u8; 16]>,
+        inherited: Option<&[u8; 16]>,
+        sid: &'a [u8],
+    ) -> Ace<'a> {
+        let mut m = [0u8; 36];
+        let mut n = 4;
+        for (guid, bit) in [(object, OBJECT_TYPE_PRESENT as u8), (inherited, INHERITED_OBJECT_TYPE_PRESENT as u8)] {
+            if let Some(g) = guid {
+                m[0] |= bit;
+                m[n..n + 16].copy_from_slice(g);
+                n += 16;
+            }
+        }
+        Ace { middle: (m, n), ..Ace::plain(ty, flags, mask, sid) }
+    }
+
+    /// The compound entry `RtlAddCompoundAce` makes: its kind, a reserved
+    /// word, the server's SID and the client's.
+    pub fn compound(kind: u8, mask: u32, server: &'a [u8], client: &'a [u8]) -> Ace<'a> {
+        let mut m = [0u8; 36];
+        m[0] = kind;
+        Ace { middle: (m, 4), ..Ace::plain(ALLOWED_COMPOUND, 0, mask, server) }.with_tail(client)
+    }
+
+    /// `AceSize`: a multiple of 4.
+    pub fn size(&self) -> usize {
+        (AccessAllowedAce::SIZE + self.middle.1 + self.sid.len() + self.tail.len()).next_multiple_of(4)
+    }
+
+    /// Write the entry through `put(offset, bytes)` from offset 0. One
+    /// whose size does not fit `AceSize` is `InvalidParameter`.
+    pub fn write(&self, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, Error> {
+        let size = self.size();
+        let ace_size = u16::try_from(size).map_err(|_| Error::InvalidParameter)?;
+        let head = AccessAllowedAce {
+            header: AceHeader { ace_type: self.ty, ace_flags: self.flags, ace_size },
+            mask: self.mask,
+        };
+        let mut b = [0u8; AccessAllowedAce::SIZE];
+        head.write_to(&mut b);
+        let mut at = 0;
+        for part in [&b[..], &self.middle.0[..self.middle.1], self.sid, self.tail] {
+            put(at, part);
+            at += part.len();
+        }
+        put(at, &[0u8; 3][..size - at]);
+        Ok(size)
+    }
+}
+
+/// The flags an entry-adding function may be given besides the inheritance
+/// ones: another is `STATUS_INVALID_PARAMETER` (inferred).
+pub fn check_flags(flags: u32, extra: u32) -> Result<u8, Error> {
+    if flags & !(INHERIT_FLAGS | extra) != 0 { Err(Error::InvalidParameter) } else { Ok(flags as u8) }
+}
+
+/// Append `ace` to the ACL `acl` reads through `put(offset in the ACL,
+/// bytes)`, the header last. The refusals are [`add_allowed`]'s.
+pub fn add(
+    acl: &dyn Fn(usize) -> u8,
+    revision: u32,
+    ace: &Ace,
+    put: &mut dyn FnMut(usize, &[u8]),
+) -> Result<(), Error> {
+    let (offset, header) = append(acl, revision, ace.size())?;
+    ace.write(&mut |o, b| put(offset + o, b))?;
+    let mut h = [0u8; Acl::SIZE];
+    header.write_to(&mut h);
+    put(0, &h);
+    Ok(())
+}
+
+/// Where `RtlAddAce` puts a list of entries: `tail` (offset, length) moves
+/// up by the list's length, the list goes at `tail.0`, then `header`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Insert {
+    pub tail: (usize, usize),
+    pub header: Acl,
+}
+
+/// `RtlAddAce` (Learn): the entries of `list` before entry `index`, or
+/// after the last one when there is no such entry (`MAXULONG`). A malformed
+/// ACL or list, or an unknown revision, is `STATUS_INVALID_PARAMETER`, no
+/// room `STATUS_BUFFER_TOO_SMALL` (Learn).
+pub fn insert(acl: &[u8], revision: u32, index: u32, list: &[u8]) -> Result<Insert, Error> {
+    let bad = Error::InvalidParameter;
+    let h = header(acl).filter(|_| valid(acl)).ok_or(bad)?;
+    if !(MIN_ACL_REVISION..=MAX_ACL_REVISION).contains(&revision) {
+        return Err(bad);
+    }
+    let end = used(acl).ok_or(bad)?;
+    let (mut at, mut added) = (0, 0u16);
+    while at < list.len() {
+        let size = usize::from(list.get(at..).and_then(AceHeader::read_from).ok_or(bad)?.ace_size);
+        if size < AceHeader::SIZE || at + size > list.len() {
+            return Err(bad);
+        }
+        at += size;
+        added = added.checked_add(1).ok_or(bad)?;
+    }
+    if end + list.len() > usize::from(h.acl_size) {
+        return Err(Error::BufferTooSmall);
+    }
+    let from = entries(acl).nth(index as usize).and_then(Result::ok).map_or(end, |(at, _)| at);
+    let acl_revision = revision.max(u32::from(h.acl_revision)) as u8;
+    let ace_count = h.ace_count.checked_add(added).ok_or(bad)?;
+    Ok(Insert { tail: (from, end - from), header: Acl { acl_revision, ace_count, ..h } })
+}
+
+/// `RtlDeleteAce`: the (offset, length) of entry `index` and the end of the
+/// used bytes. A malformed ACL or an entry it does not have is
+/// `STATUS_INVALID_PARAMETER`.
+pub fn delete(acl: &[u8], index: u32) -> Result<((usize, usize), usize), Error> {
+    let end = used(acl).filter(|_| valid(acl)).ok_or(Error::InvalidParameter)?;
+    let (at, ace) = entries(acl).nth(index as usize).ok_or(Error::InvalidParameter)??;
+    Ok(((at, ace.len()), end))
+}
+
+/// `RtlFirstFreeAce`: the offset after the last entry, `AclSize` when the
+/// ACL is full (Learn's `FindFirstFreeAce`); `None` for a malformed one.
+pub fn free_offset(acl: &[u8]) -> Option<usize> {
+    let end = used(acl)?;
+    // An entry count that ends exactly at the size is a full ACL.
+    (end <= usize::from(header(acl)?.acl_size)).then_some(end)
 }
 
 #[cfg(test)]
@@ -329,5 +646,101 @@ mod tests {
         add(&mut f, 2, 1, &WORLD).unwrap();
         let read = |i: usize| f[i];
         assert_eq!(first_free(&read), Ok(None));
+    }
+
+    fn sid_bytes(authority: u8, subs: &[u32]) -> Vec<u8> {
+        let (b, n) = crate::sid::encode([0, 0, 0, 0, 0, authority], subs);
+        b[..n].to_vec()
+    }
+
+    fn add_ace(b: &mut [u8], revision: u32, ace: &Ace) -> Result<(), Error> {
+        let old = b.to_vec();
+        super::add(&|i| old[i], revision, ace, &mut |o, x| b[o..o + x.len()].copy_from_slice(x))
+    }
+
+    const G1: [u8; 16] = [0x11; 16];
+    const G2: [u8; 16] = [0x22; 16];
+
+    #[test]
+    fn every_entry_shape_is_written_and_valid() {
+        let mut b = acl_bytes(400, 2);
+        let user = sid_bytes(5, &[21, 7]);
+        add_ace(&mut b, 2, &Ace::plain(ACCESS_DENIED, 3, 0x10, &WORLD)).unwrap();
+        add_ace(&mut b, 4, &Ace::object(ALLOWED_OBJECT, 0, 1, Some(&G1), None, &WORLD)).unwrap();
+        add_ace(&mut b, 4, &Ace::object(DENIED_OBJECT, 0, 1, None, Some(&G2), &user)).unwrap();
+        add_ace(&mut b, 4, &Ace::object(AUDIT_OBJECT, 0x40, 1, Some(&G1), Some(&G2), &user)).unwrap();
+        add_ace(&mut b, 3, &Ace::compound(COMPOUND_IMPERSONATION, 5, &WORLD, &user)).unwrap();
+        add_ace(&mut b, 2, &Ace::plain(ACCESS_FILTER, 0, 1, &WORLD).with_tail(b"artxa")).unwrap();
+        assert!(valid(&b));
+        assert_eq!(b[0], 4, "the revision rose");
+        let all: Vec<_> = entries(&b).map(|e| e.unwrap()).collect();
+        assert_eq!(all.iter().map(|(_, a)| a.len()).collect::<Vec<_>>(), [20, 40, 44, 60, 40, 28]);
+        assert_eq!(all.iter().map(|(_, a)| sid_offset(a)).collect::<Vec<_>>(), [8, 28, 28, 44, 12, 8].map(Some));
+        assert_eq!(sid_of(all[3].1), Some(&user[..]));
+        assert_eq!((all[2].1[8], &all[2].1[12..28]), (2, &G2[..]));
+        assert_eq!(&all[4].1[24..], &user[..], "the client's SID after the server's");
+        assert_eq!(&all[5].1[20..], b"artxa\0\0\0");
+        assert_eq!(used(&b), Some(8 + 232));
+        assert_eq!(free_offset(&b), Some(240));
+        // A compound entry without its client SID, and a cut SID.
+        let mut c = b.clone();
+        c[all[4].0 + 25] = 9;
+        assert!(!valid(&c));
+        c = b.clone();
+        c[all[0].0 + 9] = 4;
+        assert!(!valid(&c));
+        // An unknown type is not looked into.
+        c[all[0].0] = 0x30;
+        assert!(valid(&c));
+    }
+
+    #[test]
+    fn malformed_acls_are_not_valid() {
+        assert!(!valid(&[]));
+        assert!(!valid(&[2, 0, 4, 0, 0, 0, 0, 0]));
+        assert!(valid(&[2, 0, 8, 0, 0, 0, 0, 0]));
+        assert!(!valid(&[2, 0, 8, 0, 1, 0, 0, 0]), "an entry it has no room for");
+        assert!(!valid(&[1, 0, 8, 0, 0, 0, 0, 0]));
+        assert!(!valid(&[5, 0, 8, 0, 0, 0, 0, 0]));
+        assert!(!valid(&[2, 0, 12, 0, 0, 0, 0, 0]), "a buffer shorter than AclSize");
+        assert_eq!(free_offset(&[2, 0, 8, 0, 0, 0, 0, 0]), Some(8), "full");
+        assert_eq!(free_offset(&[2, 0, 8, 0, 1, 0, 0, 0]), None);
+        let mut zero = acl_bytes(32, 2);
+        zero[4] = 1;
+        assert!(!valid(&zero), "an entry of size 0");
+        assert_eq!((create(63, 2).unwrap().acl_size, create(65535, 4).unwrap().acl_size), (60, 65532));
+        assert_eq!(create(7, 2), Err(Error::BufferTooSmall));
+    }
+
+    #[test]
+    fn entries_are_inserted_and_deleted() {
+        let mut b = acl_bytes(8 + 3 * 20, 2);
+        add_ace(&mut b, 2, &Ace::plain(0, 0, 1, &WORLD)).unwrap();
+        let mut list = std::vec![0u8; 20];
+        Ace::plain(1, 0, 2, &WORLD).write(&mut |o, x| list[o..o + x.len()].copy_from_slice(x)).unwrap();
+        let i = insert(&b, 2, 0, &list).unwrap();
+        assert_eq!((i.tail, i.header.ace_count), ((8, 20), 2));
+        assert_eq!(insert(&b, 3, u32::MAX, &list).unwrap().tail, (28, 0));
+        assert_eq!(insert(&b, 3, 1, &list).unwrap().header.acl_revision, 3);
+        let two = [&list[..], &list[..]].concat();
+        assert_eq!(insert(&b, 2, 0, &two).unwrap().header.ace_count, 3);
+        let three = [&two[..], &list[..]].concat();
+        assert_eq!(insert(&b, 2, 0, &three), Err(Error::BufferTooSmall));
+        assert_eq!(insert(&b, 2, 0, &list[..19]), Err(Error::InvalidParameter));
+        assert_eq!(insert(&b, 2, 0, &[0; 8]), Err(Error::InvalidParameter), "entries of size 0");
+        assert_eq!(insert(&b, 5, 0, &list), Err(Error::InvalidParameter));
+        assert_eq!(delete(&b, 0), Ok(((8, 20), 28)));
+        assert_eq!(delete(&b, 1), Err(Error::InvalidParameter));
+        assert_eq!(delete(&[2, 0, 8, 0, 1, 0, 0, 0], 0), Err(Error::InvalidParameter));
+        assert_eq!((check_flags(0x1F, 0), check_flags(0x40, 0)), (Ok(0x1F), Err(Error::InvalidParameter)));
+    }
+
+    #[test]
+    fn a_sacl_is_set_as_a_dacl_is() {
+        let sd = init_security_descriptor(1).unwrap();
+        let sd = set_part(sd, Part::Sacl, 0x1000, true).unwrap();
+        assert_eq!((sd.control, sd.sacl), (SE_SACL_PRESENT | SE_SACL_DEFAULTED, 0x1000));
+        assert_eq!(set_part(sd, Part::NoSacl, 0, false).unwrap().control, SE_SACL_DEFAULTED);
+        assert_eq!((Error::InvalidAcl.status(), Error::UnknownRevision.status()), (0xC000_0077, 0xC000_0058));
     }
 }
