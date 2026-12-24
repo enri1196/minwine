@@ -272,7 +272,7 @@ pub fn call_nested_frame(entry: u64, frame: &Win64CallFrame) -> Result<GuestRetu
     Ok(r)
 }
 
-/// [`call_nested`] for 32-bit guest code (D1107): `entry` called with
+/// [`call_nested`] for 32-bit guest code (D1125): `entry` called with
 /// `args` on the 32-bit stack just below the frame of the gate call in
 /// progress, the gate re-armed for the duration.
 pub fn call_nested32(entry: u32, args: &[u32]) -> Result<GuestReturn, NestError> {

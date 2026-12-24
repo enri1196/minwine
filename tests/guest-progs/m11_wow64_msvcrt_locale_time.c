@@ -2,5 +2,5 @@
 // level: kernel32-only
 // cflags:  -ffreestanding -fno-builtin -Wno-c23-extensions
 //
-// msvcrt_locale_time.c in a 32-bit process (D1132), over the i686 msvcrt.dll.
+// msvcrt_locale_time.c in a 32-bit process (D1150), over the i686 msvcrt.dll.
 #include "msvcrt_locale_time.c"

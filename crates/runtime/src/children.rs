@@ -30,7 +30,7 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// handles; 3 since D651's console section; 4 since D655's headless and
 /// new consoles in it; 5 since D662's console flags in the process
 /// section; 6 since D674's runtime data section; 7 since D837's host
-/// section; 8 since D1120's show command in the process section).
+/// section; 8 since D1138's show command in the process section).
 pub const VERSION: u32 = 8;
 const HELLO_SIZE: usize = Hello::SIZE;
 const HEADER_SIZE: usize = MetaHeader::SIZE;
@@ -168,7 +168,7 @@ nt_types::abi_struct! {
         creation_flags: u32 = 16,
         thread_flags: u32 = 20,
         console_flags: u32 = 24,
-        /// `0x1_0000 | wShowWindow`, or 0 without one (D1120).
+        /// `0x1_0000 | wShowWindow`, or 0 without one (D1138).
         show_window: u32 = 28,
     }
 }
@@ -247,7 +247,7 @@ pub struct Prefix {
 /// (D991).
 pub const THREAD_SUSPENDED: u32 = 1;
 pub const THREAD_DLL_IMAGE: u32 = 2;
-/// The process runs elevated (D1120): `runas`, or its creator is.
+/// The process runs elevated (D1138): `runas`, or its creator is.
 pub const THREAD_ELEVATED: u32 = 4;
 
 /// [`ProcessSection::show_window`] holds a show command.
@@ -263,13 +263,13 @@ pub struct Bootstrap {
     pub creation_flags: u32,
     /// [`THREAD_SUSPENDED`]: the initial thread starts suspended;
     /// [`THREAD_DLL_IMAGE`]: the image may be a DLL (D991);
-    /// [`THREAD_ELEVATED`]: the process runs elevated (D1120).
+    /// [`THREAD_ELEVATED`]: the process runs elevated (D1138).
     pub thread_flags: u32,
     /// The child's initial `ConsoleFlags`, as its creator computed them
     /// (D654 item 2, D662 item 1: bit 0 only).
     pub console_flags: u32,
     /// Its creator's `STARTUPINFO.wShowWindow`, with `STARTF_USESHOWWINDOW`
-    /// (D1120).
+    /// (D1138).
     pub show_window: Option<u16>,
     pub image: Vec<u16>,
     pub command_line: Vec<u16>,

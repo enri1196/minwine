@@ -2,5 +2,5 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
-// m9_xinput.c in a 32-bit process (D1133), over the i686 xinput1_4.dll.
+// m9_xinput.c in a 32-bit process (D1151), over the i686 xinput1_4.dll.
 #include "m9_xinput.c"

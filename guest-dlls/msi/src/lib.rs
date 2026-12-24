@@ -207,7 +207,7 @@ enum Object {
     },
     /// A DLL custom action's `hInstall` (D930): the install's package and,
     /// while the action runs, its state; in a custom action server the
-    /// link to the process that has it (D1133).
+    /// link to the process that has it (D1151).
     Session {
         package: u64,
         state: Option<session::Install>,

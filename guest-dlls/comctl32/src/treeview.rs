@@ -1,4 +1,4 @@
-//! `SysTreeView32` (D1124): the items and their notifications, the
+//! `SysTreeView32` (D1142): the items and their notifications, the
 //! selection, expanding, scrolling, the keys, the mouse, check boxes, custom
 //! drawing and the classic look. The order of the items and where their
 //! parts are is `controls::treeview`'s.

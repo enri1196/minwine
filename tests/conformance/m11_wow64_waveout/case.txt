@@ -1,4 +1,4 @@
-# m9_waveout in a 32-bit process (D1129): waveOut with its headers and callbacks.
+# m9_waveout in a 32-bit process (D1147): waveOut with its headers and callbacks.
 exe = m11_wow64_waveout.exe
 since = M11
 oracle = no

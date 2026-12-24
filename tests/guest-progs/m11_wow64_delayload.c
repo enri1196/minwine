@@ -3,7 +3,7 @@
 // link: m11_wow64_delay_dll
 // cflags: -ffreestanding -fno-builtin -fms-extensions -D_WIN32_WINNT=0x0A00 -Wl,-delayload=m11_wow64_delay_dll.dll
 //
-// M11 WoW64 (D1133): kernel32's delay-load resolver in a 32-bit program,
+// M11 WoW64 (D1151): kernel32's delay-load resolver in a 32-bit program,
 // whose import thunks and module-handle slot are 4 bytes. The program's
 // __delayLoadHelper2 calls ResolveDelayLoadedAPI, as Windows' own does, for
 // imports by name and by ordinal; ResolveDelayLoadsFromDll then binds the

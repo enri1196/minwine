@@ -1,9 +1,9 @@
-# D1111. M11 WoW64: the SysWOW64 build, its checks, and the import rules of a partly ported set (amends D1109)
+# D1129. M11 WoW64: the SysWOW64 build, its checks, and the import rules of a partly ported set (amends D1127)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1116, D1121, D1125, D1131, D1132, D1133
+- **Amended by:** D1134, D1139, D1143, D1149, D1150, D1151
 - **Superseded by:** —
 
 **Decision.** `cargo xtask guest-dlls` also builds ntdll, kernelbase and kernel32 for `i686-pc-windows-gnu` and copies them to `target/guest/syswow64`. Five rules make a partly ported 32-bit set link only what it has, and `check-guest-binaries` checks the result:
@@ -17,7 +17,7 @@ This was decided autonomously while the user was away, under their instruction o
 
 ## What the i686 build of a crate leaves out
 
-Under D1109 a module enters the i686 build only once it is ported. guest-build (`x86_absent`) works out, from the crate's source, the names the 32-bit DLL will not have:
+Under D1127 a module enters the i686 build only once it is ported. guest-build (`x86_absent`) works out, from the crate's source, the names the 32-bit DLL will not have:
 - every `fn` and `.globl` label of a module the crate root declares right after `#[cfg(not(target_arch = "x86"))]`;
 - every `fn` such a line marks on its own (**item-level gating**), past other attributes and comments;
 - every `exports.def` name a gated module mentions that no ported module defines, which catches exports a macro defines (kernelbase's `local_family!(GlobalAlloc, …)`);
@@ -27,7 +27,7 @@ Under D1109 a module enters the i686 build only once it is ported. guest-build (
 The marker line may carry a trailing comment. Item-level gating is used where a ported module holds a few functions that need an unported one. Each such line says what is missing and where it lives:
 
 ```
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's OpenProcess (`create`), not yet in its i686 build (D1111)
+#[cfg(not(target_arch = "x86"))] // needs kernelbase's OpenProcess (`create`), not yet in its i686 build (D1129)
 ```
 
 ## Imports go only to what is there
@@ -84,7 +84,7 @@ kernelbase's and kernel32's ported modules import eight ntdll functions whose mo
   - `RtlNtStatusToDosError`;
   - `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode`;
   - `RtlExitUserProcess`, which follows x64's order (terminate the other threads, `LdrShutdownProcess`, terminate the process). It skips x64's loader, PEB and heap locks: they guard against other threads, and a 32-bit process has only its first thread so far.
-- **Visible failure.** `RtlAllocateHeap`, `RtlFreeHeap`, `RtlFreeUnicodeString` and `RtlDosPathNameToNtPathName_U_WithStatus` log `ntdll: … is not in the 32-bit ntdll yet (D1111)` and fail as their callers expect:
+- **Visible failure.** `RtlAllocateHeap`, `RtlFreeHeap`, `RtlFreeUnicodeString` and `RtlDosPathNameToNtPathName_U_WithStatus` log `ntdll: … is not in the 32-bit ntdll yet (D1129)` and fail as their callers expect:
   - `RtlAllocateHeap` returns NULL, with the no-memory status and error;
   - `RtlFreeHeap` returns FALSE, except for NULL, which succeeds as on Windows;
   - `RtlDosPathNameToNtPathName_U_WithStatus` returns `STATUS_NOT_IMPLEMENTED`;
@@ -98,7 +98,7 @@ kernelbase's and kernel32's ported modules import eight ntdll functions whose mo
 
 `rust-toolchain.toml` adds the target `i686-pc-windows-gnu`, so `rustup toolchain install` in CI installs it. `docs/dependencies.md` has its row. CI clippies the three i686 crates with `-D warnings`.
 
-The SysWOW64 folder has no D821 marker yet, so no release run or package takes it. The CLI does not install it into a prefix either. Both follow once a 32-bit program runs (D1108's later slices).
+The SysWOW64 folder has no D821 marker yet, so no release run or package takes it. The CLI does not install it into a prefix either. Both follow once a 32-bit program runs (D1126's later slices).
 
 ## Rules out
 

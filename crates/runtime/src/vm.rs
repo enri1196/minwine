@@ -471,7 +471,7 @@ pub struct Vm<H: Host> {
     end: u64,
     regions: BTreeMap<u64, Region<H::Source>>,
     next_view: u64,
-    /// In a process whose exe is i386 (D1106): the end (exclusive) of what
+    /// In a process whose exe is i386 (D1124): the end (exclusive) of what
     /// 32-bit code can address. Placement without an address stays below
     /// it.
     limit32: Option<u64>,
@@ -576,7 +576,7 @@ impl<H: Host> Vm<H> {
         (cursor.checked_add(size)? <= end).then_some(cursor)
     }
 
-    /// An i386 process (D1106): placement without an address stays below
+    /// An i386 process (D1124): placement without an address stays below
     /// `limit` (the highest user address plus one, `0x7FFF_0000` or
     /// `0xFFFF_0000`).
     pub fn set_limit32(&mut self, limit: u64) {

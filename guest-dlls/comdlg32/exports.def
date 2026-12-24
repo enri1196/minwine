@@ -2,7 +2,7 @@
 ; scoping note, by name as Windows exports them, and GetFileTitleA/W
 ; (D798). FindText, ReplaceText, PageSetupDlg, PrintDlgExA and the
 ; undocumented exports are missing exports. minwine_browse_for_folder is
-; minwine's private export for shell32's SHBrowseForFolder (D1127).
+; minwine's private export for shell32's SHBrowseForFolder (D1145).
 LIBRARY comdlg32.dll
 EXPORTS
 ChooseColorA

@@ -1,7 +1,7 @@
 // arch: x86
 // level: crt
 //
-// Argument lists of 32-bit programs, whose slots are 4 bytes wide (D1132):
+// Argument lists of 32-bit programs, whose slots are 4 bytes wide (D1150):
 //
 //   format      FormatMessageW and FormatMessageA with several inserts, from
 //               an array and from a va_list

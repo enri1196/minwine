@@ -130,7 +130,7 @@ impl Drop for BusyWord {
 pub struct CriticalSectionStorage([CsWord; CS_WORDS]);
 
 /// One pointer-sized word of the section: the x64 layout is 0x28 bytes at
-/// 8-byte alignment, the i686 one 0x18 bytes at 4 (D1109).
+/// 8-byte alignment, the i686 one 0x18 bytes at 4 (D1127).
 type CsWord = AtomicWord;
 
 const CS_WORDS: usize = size_of::<RtlCriticalSection>() / size_of::<CsWord>();
@@ -167,7 +167,7 @@ type AtomicWord = AtomicU32;
 
 /// A pointer variable a program can reach by its address (`_environ`,
 /// `_acmdln`): 8 bytes on x64, 4 on x86, read and written as a `u64` guest
-/// address (D1132).
+/// address (D1150).
 #[repr(transparent)]
 #[derive(Debug, Default)]
 pub struct AtomicPointer(AtomicWord);

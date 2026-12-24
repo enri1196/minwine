@@ -359,7 +359,7 @@ pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: Ptr, extr
     0
 }
 
-/// `BOOL IsOS(DWORD dwOS)`, also ordinal 437 (D1124): installers ask it
+/// `BOOL IsOS(DWORD dwOS)`, also ordinal 437 (D1142): installers ask it
 /// with `OS_WOW6432`. The questions about Windows 9x, Windows 2000's
 /// editions, embedded Windows, and logon and server features minwine does
 /// not have are FALSE.
@@ -396,5 +396,5 @@ pub extern "system" fn IsOS(os: u32) -> u32 {
     u32::from(is)
 }
 
-// At Windows' ordinal, 437 (D1124).
+// At Windows' ordinal, 437 (D1142).
 guest_common::own_entry! { IsOS }

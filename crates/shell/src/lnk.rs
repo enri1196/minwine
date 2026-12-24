@@ -9,7 +9,7 @@
 //! uses it. [`write_link`] is the same for a [`Link`] with the strings,
 //! icon and hot key a program gives its shortcut, which shell32's
 //! `IShellLink` saves, and [`read`] is the reader it loads one with
-//! (D1121).
+//! (D1139).
 //!
 //! The fixed parts are `nt_types::abi`'s typed structures; this module
 //! only decides which are present, their offsets and the strings after

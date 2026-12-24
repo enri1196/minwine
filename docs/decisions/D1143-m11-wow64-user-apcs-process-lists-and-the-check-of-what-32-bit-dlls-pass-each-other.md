@@ -1,4 +1,4 @@
-# D1125. M11 WoW64: user APCs, process lists and the check of what 32-bit DLLs pass each other
+# D1143. M11 WoW64: user APCs, process lists and the check of what 32-bit DLLs pass each other
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -8,7 +8,7 @@
 
 The project's own test programs, built for i686, say what 32-bit programs
 still lack. This entry is what the first two rounds of them changed. It amends
-D1111 (the checks), D1113 (APCs, stack walks), D1114 and D1117 (the calls that
+D1129 (the checks), D1131 (APCs, stack walks), D1132 and D1135 (the calls that
 were not converted).
 
 ## User APCs
@@ -58,7 +58,7 @@ module's code, which are not frames and are listed as such.
 `cargo xtask check-guest-binaries` compares, for the 32-bit set, the argument
 bytes with which each DLL imports another's function with the bytes that
 function's export pops, through forwarders. Both are in the DLLs' symbol
-tables (`_Name@N`). D1111's check has the exports against the SDK; nothing had
+tables (`_Name@N`). D1129's check has the exports against the SDK; nothing had
 the other side. An `imports!` line with a `u64` where the export takes a
 pointer built and linked, and shifted every later argument: 32-bit
 `CryptGenRandom` returned TRUE and left the buffer as it was. The check found
@@ -74,7 +74,7 @@ label from `own_entry!`.
 
 ## Not there yet
 
-Of the calls D1117 lists, these remain: another thread's x86 `CONTEXT`,
+Of the calls D1135 lists, these remain: another thread's x86 `CONTEXT`,
 `NtSetTimerEx`, `NtGetWriteWatch`, `NtQueryOpenSubKeysEx`,
 `NtQueryDirectoryObject`, `NtSetInformationProcess` and `NtCreateUserProcess`.
 `NtNotifyChangeMultipleKeys` takes one more key at most.

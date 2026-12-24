@@ -1,4 +1,4 @@
-//! `MiniDumpWriteDump` in the 32-bit dbghelp.dll (D1119): not written yet.
+//! `MiniDumpWriteDump` in the 32-bit dbghelp.dll (D1137): not written yet.
 //! The x64 writer (`minidump.rs`) reads the x64 CONTEXT, so a crash handler
 //! is told that no dump was made.
 

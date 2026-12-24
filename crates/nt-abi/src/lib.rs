@@ -912,7 +912,7 @@ impl Output {
 }
 
 /// The upper half of the address a handler is given for an
-/// `IO_STATUS_BLOCK` with the x86 layout (D1117). No guest address has it,
+/// `IO_STATUS_BLOCK` with the x86 layout (D1135). No guest address has it,
 /// and it faults where the layout is not looked at.
 const IOSB32: u64 = 0xF032_0000_0000_0000;
 
@@ -924,7 +924,7 @@ pub fn iosb32(p: u32) -> u64 {
 }
 
 /// The guest address of the `IO_STATUS_BLOCK`, or of the array of pointers
-/// (`NtGetWriteWatch`'s, D1134), that a handler knows as `addr`, and the size
+/// (`NtGetWriteWatch`'s, D1152), that a handler knows as `addr`, and the size
 /// of its words.
 pub fn iosb_layout(addr: u64) -> (u64, usize) {
     if addr >> 32 == IOSB32 >> 32 { (addr & 0xFFFF_FFFF, 4) } else { (addr, 8) }

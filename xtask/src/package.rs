@@ -793,7 +793,7 @@ llvm-mingw       {clang}
 host binaries    release profile (fat LTO), debug information stripped, build paths remapped to /minwine, /cargo, /rust and /build
 guest DLLs       release profile, symbols stripped, build paths remapped the same way
 guest DLL set    {profile}, commit {set_commit}, set-sha256 {set_sha} (guest/system32.profile, D821)
-32-bit DLL set   {profile32}, commit {set32_commit}, set-sha256 {set32_sha} (guest/syswow64.profile, D821, D1131)
+32-bit DLL set   {profile32}, commit {set32_commit}, set-sha256 {set32_sha} (guest/syswow64.profile, D821, D1149)
 DXVK             {dxvk} (D762)
 vkd3d-proton     {vkd3d} (D765)
 DXVK-NVAPI       {nvapi} (D1080)
@@ -1017,7 +1017,7 @@ their own licences; nothing in NOTICE.txt limits the rights they give you.
   (Apache-2.0 with the LLVM exception), zlib and Microsoft's DirectX-Headers
   (MIT) linked in. Shipped: opengl32.dll and libgallium_wgl.dll in
   guest/system32 and guest/syswow64, as the mesa-dist-win project built them,
-  unmodified (D1087, D1131).
+  unmodified (D1087, D1149).
   Texts: guest/licenses/mesa/. SOURCE.txt there names the exact sources and
   says which text belongs to what.
 

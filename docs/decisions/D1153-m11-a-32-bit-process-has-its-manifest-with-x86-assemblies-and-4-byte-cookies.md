@@ -1,4 +1,4 @@
-# D1135. M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316)
+# D1153. M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316)
 
 - **Status:** active
 - **Recorded:** 2026-12-24

@@ -54,7 +54,7 @@ pub(crate) fn table_slot(table: u64, k: u64) -> Slot {
     Slot(table + PTR_BYTES * k)
 }
 
-/// One pointer of a table a program can see: as wide as its own (D1132).
+/// One pointer of a table a program can see: as wide as its own (D1150).
 #[derive(Clone, Copy)]
 pub(crate) struct Slot(u64);
 

@@ -43,7 +43,7 @@ use nt_types::{Ptr, SPtr};
 // callbacks, and no other thread runs guest code before the loader lock
 // is free.
 //
-// x86 has its own, in except32.rs (D1113).
+// x86 has its own, in except32.rs (D1131).
 #[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
@@ -92,7 +92,7 @@ RtlUserThreadStart:
 // returns, the thread running the fiber exits."), with exit code 0
 // whatever the routine left in RAX (native run 48656215886, D799: a
 // routine returning 0x77 ended its thread with 0).
-// x86 has its own, in except32.rs (D1113).
+// x86 has its own, in except32.rs (D1131).
 #[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
@@ -221,7 +221,7 @@ extern "system" fn body_NtCreateThread(
     if context == 0 || initial_teb == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    // The x86 `CONTEXT` calls are not there yet (D1113).
+    // The x86 `CONTEXT` calls are not there yet (D1131).
     #[cfg(target_arch = "x86")]
     {
         let _ = (handle, process, client_id, suspended);

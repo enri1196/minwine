@@ -42,7 +42,7 @@ impl Env for GuestEnv {
     fn seek(&mut self, slot: usize) {
         self.args = VaList::new(self.base + PTR_BYTES * slot as u64);
     }
-    // A `va_list` slot is a pointer's size (D1132).
+    // A `va_list` slot is a pointer's size (D1150).
     const X86: bool = cfg!(target_arch = "x86");
 
     fn arg(&mut self) -> u64 {

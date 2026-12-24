@@ -1,4 +1,4 @@
-//! Structured exception handling in the 32-bit ntdll (WoW64, D1113).
+//! Structured exception handling in the 32-bit ntdll (WoW64, D1131).
 //!
 //! x86 SEH is frame-based through the stack: `fs:[0]` (`TEB.NtTib.
 //! ExceptionList`) heads a chain of `EXCEPTION_REGISTRATION_RECORD`s
@@ -19,7 +19,7 @@
 //! - `RtlUserThreadStart` (assembly): the registration that ends every
 //!   thread, whose handler is the unhandled-exception filter (D79).
 //!
-//! Not yet on x86 (D1113): the floating-point state of a continued
+//! Not yet on x86 (D1131): the floating-point state of a continued
 //! `CONTEXT` (`NtContinue` leaves the thread's own), the stack walks of the
 //! unhandled-exception and exit reports (D843, D853: the report logs one
 //! line instead), and `NtGetContextThread`/`NtSetContextThread`.
@@ -68,7 +68,7 @@ const _: () = {
 // stdcall handler both return here.
 //
 // `minwine_call_user_apc32(routine, argument1, argument2, argument3)`
-// (cdecl): the APC dispatch frame (D249, D251, D1125), a registration whose
+// (cdecl): the APC dispatch frame (D249, D251, D1143), a registration whose
 // handler is [`user_apc_handler`] around the call; ESP comes back from EBP.
 //
 // Each stdcall export has two labels: the undecorated name its export
@@ -322,7 +322,7 @@ _RtlUserFiberStart@0:
     call {exit_thread}
     ud2
 
-    // The frame-chain walks (D1113): x86 has no unwind tables, so these
+    // The frame-chain walks (D1131): x86 has no unwind tables, so these
     // follow EBP, as Windows' x86 versions do. Each entry makes a frame of
     // its own, whose saved EBP is its caller's, and hands it to `walk`.
     .globl _RtlCaptureStackBackTrace@16
@@ -548,7 +548,7 @@ fn second_chance(record: u64, context: u64) -> ! {
 }
 
 /// The unhandled exception's registers, in place of x64's stack report
-/// (D843): one `MinwineLog` line (D1113).
+/// (D843): one `MinwineLog` line (D1131).
 pub(crate) fn log_stack(_code: u32, context: u64) {
     let c = GuestPtr::<Context32>::new(context).read();
     let mut n = 0;
@@ -569,7 +569,7 @@ pub(crate) fn log_stack(_code: u32, context: u64) {
         put(name, &mut line);
         put(&hex(v), &mut line);
     }
-    // The module and offset of EIP, for the 32-bit DLLs' `nm` (D1113).
+    // The module and offset of EIP, for the 32-bit DLLs' `nm` (D1131).
     if let Some(e) = crate::image::entry_for(u64::from(c.eip)) {
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let name = field!(e, LdrDataTableEntry.base_dll_name).read();
@@ -586,7 +586,7 @@ pub(crate) fn log_stack(_code: u32, context: u64) {
 
 /// `VOID minwine_report_unhandled(PEXCEPTION_POINTERS)`: kernelbase's
 /// `UnhandledExceptionFilter` asks for the D854 report before the program's
-/// filter runs. On x86 it is the registers' line of [`log_stack`] (D1113),
+/// filter runs. On x86 it is the registers' line of [`log_stack`] (D1131),
 /// once per process, under the same flag.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {
@@ -612,7 +612,7 @@ pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {
 
 /// `PVOID RtlPcToFileHeader(PVOID PcValue, PVOID *BaseOfImage)`: the base of
 /// the loaded module that holds `pc`, or NULL. x64 answers from its function
-/// tables; x86 has none, and asks the loader list (D1113).
+/// tables; x86 has none, and asks the loader list (D1131).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64 {
     let b = crate::image::entry_for(nt_types::wide(pc))
@@ -666,7 +666,7 @@ extern "C" fn callers_address(frame: u32, callers_address: u32, callers_caller: 
     write_u32(u64::from(callers_caller), found[1]);
 }
 
-/// The exit report (D853) has no x86 stack walk yet (D1113).
+/// The exit report (D853) has no x86 stack walk yet (D1131).
 pub(crate) fn exit_stack_wanted(_status: u32) -> bool {
     false
 }

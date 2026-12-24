@@ -4,6 +4,6 @@ fn main() {
         imports: &["kernelbase", "user32", "riched20"],
     });
     // `RichEditANSIWndProc`: an entry of msftedit's own that jumps through
-    // its import of riched20's (D860, D1126).
+    // its import of riched20's (D860, D1144).
     guest_build::import_entries("re_");
 }

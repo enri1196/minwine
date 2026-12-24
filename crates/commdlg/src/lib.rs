@@ -14,7 +14,7 @@
 //!   hold for one file or several, and `FNERR_BUFFERTOOSMALL`'s size;
 //! - [`color`]: the colour dialog's basic colours and its spectrum and
 //!   luminance bar arithmetic, over `shell`'s HLS conversions (D738);
-//! - [`browse`]: the folder tree's paths and new names (D1127);
+//! - [`browse`]: the folder tree's paths and new names (D1145);
 //! - [`font`]: the font dialog's sizes and the points ↔ `lfHeight`
 //!   conversion.
 

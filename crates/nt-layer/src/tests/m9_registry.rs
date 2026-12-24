@@ -466,7 +466,7 @@ fn links_trust_and_the_32_bit_view() {
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(r.name_of(clsid), r"\REGISTRY\MACHINE\SOFTWARE\Classes\Wow6432Node\CLSID");
     // Through a root opened in the 32-bit view, as 32-bit code opens one
-    // (D1110): KEY_WOW64_64KEY names the 64-bit view.
+    // (D1128): KEY_WOW64_64KEY names the 64-bit view.
     let (s, _, _) = r.create(Handle::NULL, r"\Registry\Machine\SOFTWARE\Probe64", ka::ALL, 0);
     assert_eq!(s, NtStatus::SUCCESS);
     let (s, hklm32) = r.open(Handle::NULL, r"\Registry\Machine", ka::READ | ka::WOW64_32KEY, 0);

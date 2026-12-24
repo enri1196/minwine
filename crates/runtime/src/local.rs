@@ -238,7 +238,7 @@ pub fn get_write_watch<H: Host>(
     (process, flags, base, size): (Handle, u32, u64, u64),
     (addresses, count, granularity): (u64, u64, u64),
 ) -> NtStatus {
-    // 32-bit code's array has 4-byte addresses (D1134).
+    // 32-bit code's array has 4-byte addresses (D1152).
     let (addresses, word) = nt_abi::iosb_layout(addresses);
     let run = || -> Result<NtStatus, NtStatus> {
         if size == 0 {
@@ -702,7 +702,7 @@ pub struct ImageViewPlan {
 /// `MEM_DIFFERENT_IMAGE_BASE_OK` (D981), and an image of another machine
 /// with `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`
 /// (`nt_layer::sections::image_view_status`). A 32-bit process's views lie
-/// below its limit (D1125).
+/// below its limit (D1143).
 /// Returns the base, the view's id and the success status.
 pub fn map_image_view<H: Host>(
     vm: &mut Vm<H>,

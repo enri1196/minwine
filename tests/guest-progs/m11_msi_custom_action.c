@@ -321,7 +321,7 @@ int main(void) {
     check(dword(L"Scheduled") == 0, "run-mode-not-scheduled");
     check(dword(L"Language") == 1033, "run-language");
     check(dword(L"PropertyRows") == 6, "run-active-database");
-    // The feature is absent and is being installed (D1133).
+    // The feature is absent and is being installed (D1151).
     check(dword(L"FeatureError") == ERROR_SUCCESS && dword(L"FeatureInstalled") == INSTALLSTATE_ABSENT &&
               dword(L"FeatureAction") == INSTALLSTATE_LOCAL,
           "run-feature-state");

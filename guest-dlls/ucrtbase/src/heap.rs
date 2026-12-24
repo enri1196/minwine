@@ -40,7 +40,7 @@ pub fn alloc(size: u64, zero: bool) -> u64 {
     alloc_in(errno::State::App, size, zero)
 }
 
-/// Is `size` a `size_t`? On x86 a product of two is not always (D1132).
+/// Is `size` a `size_t`? On x86 a product of two is not always (D1150).
 fn fits(size: u64) -> bool {
     size <= usize::MAX as u64
 }

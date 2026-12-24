@@ -1519,7 +1519,7 @@ fn is_process_in_job_answers_for_the_process_and_its_jobs() {
 
 // ------------------------------------------------------------ Thread tokens and NtAccessCheck (D909)
 
-/// D1120: `TokenElevationType`, `TokenElevation` and the integrity level of
+/// D1138: `TokenElevationType`, `TokenElevation` and the integrity level of
 /// a process that runs elevated, and of one that does not.
 #[test]
 fn an_elevated_process_has_an_elevated_token() {

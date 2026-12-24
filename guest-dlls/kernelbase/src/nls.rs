@@ -306,7 +306,7 @@ const ENUM_ALL_CALENDARS: u32 = u32::MAX;
 /// `CAL_NOUSEROVERRIDE`, `CAL_USE_CP_ACP`: nothing here has either.
 const CAL_FLAGS: u32 = 0xc000_0000;
 
-/// `EnumCalendarInfoW` and `ExW` (D1118): one call of `callback` with the
+/// `EnumCalendarInfoW` and `ExW` (D1136): one call of `callback` with the
 /// Gregorian calendar's text for `cal_type`. A calendar the locale does not
 /// have is ERROR_INVALID_PARAMETER, a type not kept here
 /// ERROR_INVALID_FLAGS, as an unknown one.

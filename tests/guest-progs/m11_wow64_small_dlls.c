@@ -3,7 +3,7 @@
 // link: wsock32 iphlpapi psapi powrprof userenv wtsapi32 secur32 ncrypt imagehlp cfgmgr32 advapi32 user32
 // cflags: -D_WIN32_WINNT=0x0A00
 //
-// M11 WoW64 (D1128): the small DLLs beside ws2_32 that 32-bit programs
+// M11 WoW64 (D1146): the small DLLs beside ws2_32 that 32-bit programs
 // import, called by one. Every call checks that ESP comes back where it
 // was: a callee that pops another number of bytes than its prototype says
 // is x86's own failure. Self-checking against the SDK's sizes and Learn's

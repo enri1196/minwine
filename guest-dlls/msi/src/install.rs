@@ -934,7 +934,7 @@ impl Environment {
 /// is the one of 32-bit programs.
 pub(crate) const WOW64: bool = cfg!(target_pointer_width = "32");
 
-/// The thread's System32 as another code sees it, until dropped (D1133).
+/// The thread's System32 as another code sees it, until dropped (D1151).
 /// The install works on the 64-bit machine, as Windows Installer's service
 /// does whoever asks, while a 32-bit process has SysWOW64 for System32. In
 /// a 64-bit process nothing changes.

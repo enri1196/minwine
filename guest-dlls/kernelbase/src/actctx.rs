@@ -27,7 +27,7 @@ pub fn process_blob() -> Option<Blob<'static>> {
         .ok()
 }
 
-/// This process's `processorArchitecture` in the assembly store (D1135).
+/// This process's `processorArchitecture` in the assembly store (D1153).
 const ARCH: &str = if cfg!(target_arch = "x86") { store::X86 } else { store::AMD64 };
 
 /// `ACTCTX_FLAG_*`.

@@ -684,7 +684,7 @@ fn nt_get_write_watch_returns_written_pages_ascending() {
     assert_eq!(w.out(r).0, 1);
 }
 
-/// 32-bit code's array, as its thunk marks it, has 4-byte addresses (D1134).
+/// 32-bit code's array, as its thunk marks it, has 4-byte addresses (D1152).
 #[test]
 fn a_32_bit_array_gets_4_byte_addresses() {
     let w = W::new();
@@ -1030,7 +1030,7 @@ fn read_virtual_memory_copies_whole_ranges_only() {
     assert!(r.dst_untouched());
 }
 
-/// D1125: a 32-bit process's image views stay below its limit, and an i386
+/// D1143: a 32-bit process's image views stay below its limit, and an i386
 /// image is its own machine's.
 #[test]
 fn an_image_view_of_a_32_bit_process_lies_below_its_limit() {

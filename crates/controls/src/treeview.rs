@@ -1,4 +1,4 @@
-//! `SysTreeView32`'s rules (D1124): the tree's links, the order its items
+//! `SysTreeView32`'s rules (D1142): the tree's links, the order its items
 //! show in, and where an item's parts are.
 //!
 //! The control keeps its items in slots numbered from 0. [`Tree`] gives and

@@ -2,7 +2,7 @@
 // link: user32 gdi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1126): RichEdit, as installers and small programs use it.
+// M11 (D1144): RichEdit, as installers and small programs use it.
 //
 //   load      riched20.dll's and msftedit.dll's classes
 //   rtf       EM_STREAMIN of an RTF document, and what is no RTF

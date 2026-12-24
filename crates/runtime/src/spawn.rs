@@ -136,8 +136,8 @@ impl<H: Host> Runtime<H> {
             Err(s)
         };
         let (pid, peb) = (self.ctx.pid as u64, *lock(&self.peb));
-        // A WoW64 thread's TEB block holds its TEB32 (D1107) and its
-        // call-thunk area (D1114).
+        // A WoW64 thread's TEB block holds its TEB32 (D1125) and its
+        // call-thunk area (D1132).
         let wow64 = self.wow64_process.get().copied();
         let build = |vm: &mut crate::vm::Vm<H>| {
             let teb_len =
@@ -248,7 +248,7 @@ impl<H: Host> Runtime<H> {
         let _armed = self.arm_faults(job.mem.deallocation_stack);
         sys::thread::set_gs_base(job.info.teb).map_err(host_err("setting the GS base"))?;
         // A WoW64 thread's FS for 32-bit code: an LDT entry on its TEB32,
-        // the host's own FS base saved in its TEB64 for the way back (D1107).
+        // the host's own FS base saved in its TEB64 for the way back (D1125).
         let wow64 = self.wow64_process.get().is_some();
         let _ldt = if wow64 {
             let teb32 = job.info.teb + u64::from(loader::process::x86::TEB32_OFFSET);
@@ -286,7 +286,7 @@ impl<H: Host> Runtime<H> {
         // thread's start calls (DLL_THREAD_ATTACH, APCs) run below it, as
         // LdrInitializeThunk runs below the initial context on Windows
         // (inferred); then RtlRestoreContext loads it.
-        // 32-bit start contexts are not converted yet (D1114).
+        // 32-bit start contexts are not converted yet (D1132).
         let restore = match self
             .in_process
             .as_ref()
@@ -324,7 +324,7 @@ impl<H: Host> Runtime<H> {
         }
         let r = match restore {
             Some(at) => sys::entry::enter_guest(self.context_restore.load(Ordering::Relaxed), at, [at, 0, 0]),
-            // The 32-bit RtlUserThreadStart(start, argument), stdcall (D1113).
+            // The 32-bit RtlUserThreadStart(start, argument), stdcall (D1131).
             None if wow64 => sys::wow64::enter_guest32(
                 job.start_at as u32,
                 (job.mem.stack_base - START_GAP) as u32,

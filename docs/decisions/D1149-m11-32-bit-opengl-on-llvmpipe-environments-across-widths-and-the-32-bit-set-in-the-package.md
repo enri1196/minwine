@@ -1,4 +1,4 @@
-# D1131. M11 32-bit OpenGL on llvmpipe, environments across widths, and the 32-bit DLL set in the package (amends D1087, D1088, D1111)
+# D1149. M11 32-bit OpenGL on llvmpipe, environments across widths, and the 32-bit DLL set in the package (amends D1087, D1088, D1129)
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -17,7 +17,7 @@ and `compat-tool install` ship it.
 - `cargo xtask mesa-stage` puts the archive's two x86 DLLs, by their own
   hashes, into the `syswow64` folder beside System32. They import only
   kernel32, user32, gdi32, advapi32, shell32, version, ntdll and ole32, which
-  the 32-bit set has (D1116, D1119).
+  the 32-bit set has (D1134, D1137).
 - Zink cannot run in a 32-bit process: there is no 32-bit `vulkan-1.dll`. So
   the 32-bit environment has `GALLIUM_DRIVER=llvmpipe` wherever the 64-bit one
   says `zink`, a value the user gave included. `GALLIUM_DRIVERW6432` keeps the
@@ -26,7 +26,7 @@ and `compat-tool install` ship it.
   `HeapWalk`, the ANSI hooks' text, the pixel formats, `GetGlyphOutlineA` and
   the paced `SwapBuffers`. The frame that ends a paced swap when an exception
   leaves `wglSwapBuffers` is a registration on the `fs:[0]` chain, as the
-  window procedures' is (D1113).
+  window procedures' is (D1131).
 - `PROCESS_HEAP_ENTRY` is 28 bytes on i386 (`minwinbase.h`), its union at
   offset 12. A busy block's three reserved DWORDs follow the 4-byte `hMem`.
   As on x64, `HeapWalk` writes those three and never `hMem` (D1093); that
@@ -53,7 +53,7 @@ it lacks them; that is inferred, not observed.
   release set or its marker, as they refuse one without the 64-bit set.
 - The package grows by the 32-bit set and by Mesa's 52 MB of x86 DLLs before
   compression.
-- D1111's rule that no release run takes the 32-bit set ends here.
+- D1129's rule that no release run takes the 32-bit set ends here.
 
 ## Ruled out
 

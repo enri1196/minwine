@@ -1,9 +1,9 @@
-# D1121. M11 WoW64: what installers ask for while they set up
+# D1139. M11 WoW64: what installers ask for while they set up
 
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M11
-- **Amended by:** D1127
+- **Amended by:** D1145
 - **Superseded by:** —
 
 **Decision.** minwine has the GDI, theme, shell-link and icon functions that Inno Setup's Delphi runtime needs, and its own `regsvr32.exe` in both widths. `CreateProcess` from 32-bit code follows the file system redirection. With these, WinMerge's Inno Setup installer and its uninstaller run to completion silently, as D874's first slice asks of a real Inno Setup installer. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.
@@ -27,7 +27,7 @@ It loads a DLL and calls `DllRegisterServer`, `DllUnregisterServer` (`/u`) or `D
 
 ## CreateProcess and the redirection
 
-A program that 32-bit code starts by a path under `System32` is `SysWOW64`'s, and one under `Sysnative` is `System32`'s, unless the thread turned the redirection off (D1110). Where `SysWOW64` has no such program, `System32`'s is started. Windows would fail there, but its `SysWOW64` has a copy of `msiexec.exe` and `icacls.exe`, which minwine has only for x64.
+A program that 32-bit code starts by a path under `System32` is `SysWOW64`'s, and one under `Sysnative` is `System32`'s, unless the thread turned the redirection off (D1128). Where `SysWOW64` has no such program, `System32`'s is started. Windows would fail there, but its `SysWOW64` has a copy of `msiexec.exe` and `icacls.exe`, which minwine has only for x64.
 
 ## GDI
 

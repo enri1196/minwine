@@ -101,7 +101,7 @@ pub fn rdrand32() -> Option<u32> {
 /// callee-saved register is touched. rustc exports only Rust items, so the
 /// `.drectve` section exports the thunk (D12). On x86 the arguments are one
 /// run of 4-byte slots already, and the thunk only passes them on with the
-/// list's address (D1132).
+/// list's address (D1150).
 macro_rules! variadic_list {
     ($name:literal, $va_reg:tt, $slot:literal, $target:path) => {
         #[cfg(all(windows, target_arch = "x86"))]

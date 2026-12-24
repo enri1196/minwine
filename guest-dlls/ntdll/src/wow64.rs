@@ -1,7 +1,7 @@
-//! WoW64 file-system redirection's per-thread switch (D1110): the flag
+//! WoW64 file-system redirection's per-thread switch (D1128): the flag
 //! lives where Windows keeps it, the TEB64's
 //! `TlsSlots[WOW64_TLS_FILESYSREDIR]`, nonzero while the redirection is
-//! off. The host's call thunks read it for each file name (D1114). A 64-bit
+//! off. The host's call thunks read it for each file name (D1132). A 64-bit
 //! process has no redirection, and the calls fail with
 //! `STATUS_NOT_IMPLEMENTED` there.
 
@@ -10,7 +10,7 @@ use nt_types::{NtStatus, Ptr};
 /// `RtlWow64EnableFsRedirectionEx`'s slot: the TEB64's `TlsSlots[8]`.
 #[cfg(target_arch = "x86")]
 fn redirection_slot() -> u64 {
-    /// The TEB64 is `0x2000` below the TEB32 (D1106, D1110).
+    /// The TEB64 is `0x2000` below the TEB32 (D1124, D1128).
     const TEB64_BELOW_TEB32: u64 = 0x2000;
     /// The TEB64's `TlsSlots`: the x64 layout, which this i686 build's
     /// `Teb` does not describe.

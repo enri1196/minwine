@@ -2,7 +2,7 @@
 // arch: x86
 // link: user32 gdi32 shell32
 //
-// M11 WoW64 slice 4 (D1118): `m11_shell_files` built for x86, whose
+// M11 WoW64 slice 4 (D1136): `m11_shell_files` built for x86, whose
 // SHFILEOPSTRUCT is packed (30 bytes) and SHFILEINFOW 692 bytes, and what
 // only a 32-bit program has or does:
 //

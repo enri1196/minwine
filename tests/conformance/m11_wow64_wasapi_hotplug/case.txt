@@ -1,4 +1,4 @@
-# m9_wasapi_hotplug in a 32-bit process (D1129): the notifications of a device that comes and goes.
+# m9_wasapi_hotplug in a 32-bit process (D1147): the notifications of a device that comes and goes.
 exe = m11_wow64_wasapi_hotplug.exe
 since = M11
 oracle = no

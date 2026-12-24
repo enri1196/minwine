@@ -3,7 +3,7 @@
 // link: bcrypt crypt32 wintrust shlwapi version sensapi wininet mpr msimg32 dwmapi uxtheme imm32 dbghelp gdi32 user32
 // cflags: -fno-omit-frame-pointer
 //
-// M11 WoW64 slice 5 (D1119): the DLLs installers import after the first
+// M11 WoW64 slice 5 (D1137): the DLLs installers import after the first
 // set, called by a 32-bit program. Each call's structures are x86's, so a
 // layout still x64's shows up as a wrong answer or a crash.
 //

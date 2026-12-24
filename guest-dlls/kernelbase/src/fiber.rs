@@ -133,7 +133,7 @@ nt_types::abi_struct! {
         kind: u32 = 0x30,
         _pad0: u32 = 0x34,
         /// x86's `NT_TIB.ExceptionList` (`fs:[0]`), which is per fiber
-        /// there (D1113); unused on x64.
+        /// there (D1131); unused on x64.
         exception_list: u64 = 0x38,
         context: FiberContext = 0x40,
     }
@@ -218,7 +218,7 @@ minwine_fiber_switch:
     xmm = const offset_of!(FiberContext, xmm),
 );
 
-// The x86 switch (D1113): the same `FiberContext`, its `rip` to `rdi` slots
+// The x86 switch (D1131): the same `FiberContext`, its `rip` to `rdi` slots
 // holding EIP, ESP, EBX, EBP, ESI and EDI (what the x86 conventions keep
 // across a call), MXCSR and the x87 control word. `minwine_fiber_switch`
 // is `stdcall`, so the saved ESP is past its two arguments.

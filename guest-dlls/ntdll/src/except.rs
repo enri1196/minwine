@@ -58,7 +58,7 @@ use rtl::stackwalk;
 #[cfg(not(target_arch = "x86"))]
 use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER};
 
-// The x86 half: SEH over the `fs:[0]` chain (D1113).
+// The x86 half: SEH over the `fs:[0]` chain (D1131).
 #[cfg(target_arch = "x86")]
 pub use crate::except32::*;
 
@@ -1815,7 +1815,7 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
         *h = crate::process::RtlDecodePointer(nt_types::narrow(field!(entry, VectoredEntry.encoded_handler).read()));
     }
     sync::RtlReleaseSRWLockShared(nt_types::narrow(l.lock.as_ptr() as u64));
-    // `EXCEPTION_POINTERS`: two pointers, 4 bytes each on x86 (D1113).
+    // `EXCEPTION_POINTERS`: two pointers, 4 bytes each on x86 (D1131).
     let mut pointers = [nt_types::narrow(record), nt_types::narrow(context)];
     let p = addr_of(&mut pointers);
     handlers[..n].iter().any(|&h| ptr::call1(h, p) as i32 == disp::FILTER_CONTINUE_EXECUTION)
@@ -1823,7 +1823,7 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
 
 /// The vectored exception handlers; true if one continues execution, the
 /// vectored continue handlers called after it (the x86 dispatcher's first
-/// step, D1113).
+/// step, D1131).
 #[cfg(target_arch = "x86")]
 pub(crate) fn call_vectored_lists(record: u64, context: u64) -> bool {
     if call_vectored(&VECTORED[0], record, context) {
@@ -1834,7 +1834,7 @@ pub(crate) fn call_vectored_lists(record: u64, context: u64) -> bool {
 }
 
 /// The vectored continue handlers, after a frame's handler continued
-/// execution (the x86 dispatcher, D1113).
+/// execution (the x86 dispatcher, D1131).
 #[cfg(target_arch = "x86")]
 pub(crate) fn call_vectored_continue(record: u64, context: u64) {
     call_vectored(&VECTORED[1], record, context);

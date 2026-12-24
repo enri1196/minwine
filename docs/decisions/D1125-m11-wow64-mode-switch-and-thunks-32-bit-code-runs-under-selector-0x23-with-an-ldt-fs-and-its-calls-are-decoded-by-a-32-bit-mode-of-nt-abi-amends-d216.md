@@ -1,12 +1,12 @@
-# D1107. M11 WoW64 mode switch and thunks: 32-bit code runs under selector 0x23 with an LDT FS, and its calls are decoded by a 32-bit mode of nt-abi (amends D216)
+# D1125. M11 WoW64 mode switch and thunks: 32-bit code runs under selector 0x23 with an LDT FS, and its calls are decoded by a 32-bit mode of nt-abi (amends D216)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1110, D1112
+- **Amended by:** D1128, D1130
 - **Superseded by:** —
 
-**Decision.** This is item 2 of D876. 32-bit guest code runs in the same host thread as the 64-bit runtime, in compatibility mode under the Linux 32-bit user code segment (selector `0x23`). It calls the NT layer through a 32-bit entry on the fixed transition page (D1106). There the call is decoded by a **32-bit mode of `nt-abi`**: each call that supports 32-bit callers gets a decoder for its 32-bit layouts and a 32-bit copy-out. Both produce and consume the same `NtRequest` and `NtReply` as the 64-bit path, so the NT-layer handlers do not change. On 2026-12-16 the user chose this thunk design (option 2) over a 64-bit `wow64.dll`-style thunk DLL (option 1), a hybrid of generic widening and per-call thunks (option 3), and conversion inside the 32-bit ntdll (option 4).
+**Decision.** This is item 2 of D876. 32-bit guest code runs in the same host thread as the 64-bit runtime, in compatibility mode under the Linux 32-bit user code segment (selector `0x23`). It calls the NT layer through a 32-bit entry on the fixed transition page (D1124). There the call is decoded by a **32-bit mode of `nt-abi`**: each call that supports 32-bit callers gets a decoder for its 32-bit layouts and a 32-bit copy-out. Both produce and consume the same `NtRequest` and `NtReply` as the 64-bit path, so the NT-layer handlers do not change. On 2026-12-16 the user chose this thunk design (option 2) over a 64-bit `wow64.dll`-style thunk DLL (option 1), a hybrid of generic widening and per-call thunks (option 3), and conversion inside the 32-bit ntdll (option 4).
 
 **Evidence.** A throwaway host probe in this session's scratch space, not filed and not part of minwine, settled what the mode switch can use. It ran on Linux 6.18 with `CONFIG_IA32_EMULATION=y`, `CONFIG_MODIFY_LDT_SYSCALL=y` and the CPU flag `fsgsbase`.
 - **Code segment.** A 64-bit process far-returns into `0x23` code and comes back to `0x33`.
@@ -32,7 +32,7 @@
 
 **FS and the host's TLS.**
 - **The 32-bit FS.** Each thread that runs 32-bit code has one LDT entry, set with `modify_ldt`, whose base is its TEB32. Its selector is loaded into FS on every entry to 32-bit code. That limits a process to 8191 threads that run 32-bit code.
-- **The host's FS.** glibc's and Rust's TLS use FS's base. Every switch from 32-bit to 64-bit code restores the host's FS base with `wrfsbase` before any host code that can touch TLS runs. The value comes from the thread's TEB64, reached from the TEB32 at `−0x2000` (D1106).
+- **The host's FS.** glibc's and Rust's TLS use FS's base. Every switch from 32-bit to 64-bit code restores the host's FS base with `wrfsbase` before any host code that can touch TLS runs. The value comes from the thread's TEB64, reached from the TEB32 at `−0x2000` (D1124).
 - **Signal handlers.** Every signal handler minwine installs starts with a prologue that does the same. It reads CS from the `ucontext`; if CS is `0x23`, it restores the host's FS base first. Before `sigreturn` into `0x23` code, it reloads the guest's selector.
 - **Signals minwine does not handle.** Threads that run 32-bit code block every asynchronous signal whose handler is not minwine's. minwine never uses glibc's `SIGCANCEL` or `SIGSETXID`.
 - **The CONTEXT a program sees** reports FS as `0x53`, Windows' value, as D85 does for x64 contexts. CS is `0x23`, and SS, DS, ES and GS are `0x2B`. Only an instruction that reads FS directly sees the real LDT selector. The native probe prints Windows' selectors.
@@ -51,7 +51,7 @@ The entry saves the MXCSR and the x87 control word and restores them before retu
   - *native32*: the call takes Windows' 32-bit layouts and has a `decode32` and a 32-bit copy-out;
   - *same*: the call's arguments and structures are minwine's own, laid out with `u64` fields on both architectures, so the 64-bit decoder serves both. This is how our own 32-bit DLLs make their private host calls;
   - *none yet*: the call returns `STATUS_NOT_IMPLEMENTED` to a 32-bit caller.
-- **32-bit values are widened** as Windows does: handles and `LONG_PTR` values sign-extended, pointers, `SIZE_T` and `ULONG_PTR` zero-extended. A result too large for its 32-bit field follows D1106.
+- **32-bit values are widened** as Windows does: handles and `LONG_PTR` values sign-extended, pointers, `SIZE_T` and `ULONG_PTR` zero-extended. A result too large for its 32-bit field follows D1124.
 - **The 32-bit layouts** have their own types in `nt-types`, with 4-byte pointers and Windows' x86 alignment. Examples are `UNICODE_STRING32`, `OBJECT_ATTRIBUTES32`, `IO_STATUS_BLOCK32` and `CLIENT_ID32`. They are checked against phnt as D31 asks.
 - **Output alignment.** The checks that D45 makes for 64-bit callers use the 32-bit types' alignment for 32-bit callers. The native probe settles each case that returns `STATUS_DATATYPE_MISALIGNMENT`.
 - **Bad pointers.** Every read and write still goes through `GuestMemory`. A bad 32-bit pointer gives the status the 64-bit path gives, never a host fault (invariants 1 and 2).
@@ -63,7 +63,7 @@ The entry saves the MXCSR and the x87 control word and restores them before retu
 - `sys` writes an `EXCEPTION_RECORD` and a 32-bit `CONTEXT` (`WOW64_CONTEXT`) on the 32-bit stack. It returns through `sigreturn` into the 32-bit ntdll's `KiUserExceptionDispatcher`, with the guest's FS selector reloaded.
 - The 32-bit ntdll dispatches as Windows' x86 ntdll does: vectored handlers, then the frame-based handler chain at `fs:[0]`.
 - The exact frame layout, the SafeSEH and SEHOP checks, and the 32-bit `NtGetContextThread` and `NtSetContextThread` rules are written into `docs/abi.md` with the first slice that needs them, after the native probe.
-- No 64-bit dispatcher runs in an i386 process (D1106), so the two dispatchers never meet in one process.
+- No 64-bit dispatcher runs in an i386 process (D1124), so the two dispatchers never meet in one process.
 
 **Raw system calls from 32-bit code.**
 - In a process whose exe is i386, Syscall User Dispatch is on from process start. Its exempt range is everything above the guest range, where all host code lives.
@@ -85,7 +85,7 @@ Following D216, there is no fallback path, such as `arch_prctl(ARCH_SET_FS)` on 
 - Calls are converted one at a time, and an unconverted call fails visibly (invariant 5).
 
 **Rules out.**
-- A 64-bit thunk DLL loaded in 32-bit processes (option 1), which would also need D1106's "no 64-bit DLLs" paragraph amended.
+- A 64-bit thunk DLL loaded in 32-bit processes (option 1), which would also need D1124's "no 64-bit DLLs" paragraph amended.
 - Conversion inside the 32-bit ntdll (option 4).
 - A generic widening path beside the per-call decoders (option 3).
 - Per-thread GDT TLS slots (`set_thread_area`), which are not available.

@@ -818,7 +818,7 @@ fn picture(g: &mut Gdi, m: &VecMemory, dc: Handle) -> [String; 8] {
 }
 
 #[test]
-fn d1121_regions_are_painted_framed_and_inverted() {
+fn d1139_regions_are_painted_framed_and_inverted() {
     use areas::paint;
     let mut g = Gdi::new();
     let m = VecMemory::new();
@@ -848,7 +848,7 @@ fn d1121_regions_are_painted_framed_and_inverted() {
 }
 
 #[test]
-fn d1121_a_flood_stops_at_the_border_or_the_surfaces_edge() {
+fn d1139_a_flood_stops_at_the_border_or_the_surfaces_edge() {
     let mut g = Gdi::new();
     let m = VecMemory::new();
     let dc = white_dc(&mut g, &m);
@@ -876,7 +876,7 @@ fn d1121_a_flood_stops_at_the_border_or_the_surfaces_edge() {
 }
 
 #[test]
-fn d1121_a_mask_chooses_between_two_operations() {
+fn d1139_a_mask_chooses_between_two_operations() {
     let mut g = Gdi::new();
     let m = VecMemory::new();
     let dc = white_dc(&mut g, &m);
@@ -902,7 +902,7 @@ fn d1121_a_mask_chooses_between_two_operations() {
 }
 
 #[test]
-fn d1121_arcs_chords_and_pies_keep_their_part() {
+fn d1139_arcs_chords_and_pies_keep_their_part() {
     use shapes::{Close, Shape};
     let mut g = Gdi::new();
     let m = VecMemory::new();
@@ -939,7 +939,7 @@ fn d1121_arcs_chords_and_pies_keep_their_part() {
 }
 
 #[test]
-fn d1121_getters_answer_with_what_was_set() {
+fn d1139_getters_answer_with_what_was_set() {
     let mut g = Gdi::new();
     let m = VecMemory::new();
     let dc = white_dc(&mut g, &m);

@@ -1,4 +1,4 @@
-# M11, D1128, self-checking (tests/guest-progs/m11_wow64_wsa_overlapped.c): m11_wsa_overlapped
+# M11, D1146, self-checking (tests/guest-progs/m11_wow64_wsa_overlapped.c): m11_wsa_overlapped
 # built for x86: overlapped socket calls. No goldens: it must exit 0 (D49).
 exe = m11_wow64_wsa_overlapped.exe
 since = M11

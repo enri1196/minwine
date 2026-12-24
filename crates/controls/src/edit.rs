@@ -502,7 +502,7 @@ pub const WORD_DRAG: u32 = 16;
 /// The control is a combo box's edit (D449: the press that focuses it
 /// keeps the combo box's selection).
 pub const IN_COMBO: u32 = 32;
-/// The control is the text of a RichEdit (D1126): it draws in
+/// The control is the text of a RichEdit (D1144): it draws in
 /// [`State::rich`]'s colours, not its parent's, tells the parent only what
 /// the event mask asks for, and takes the style bits whose meaning RichEdit
 /// changes as RichEdit does.

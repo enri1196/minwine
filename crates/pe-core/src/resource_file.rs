@@ -100,7 +100,7 @@ impl<'a> Raw<'a> {
             return Err(PeError::InvalidHeader);
         }
         let h = ImageHeaders::new(file, u64::from(ImageHeaders::e_lfanew(file, 0)?));
-        // A program of either width reads both widths' files (D1133).
+        // A program of either width reads both widths' files (D1151).
         let format = match (h.signature()?, h.machine()?) {
             (IMAGE_NT_SIGNATURE, IMAGE_FILE_MACHINE_AMD64) => Format::Pe32Plus,
             (IMAGE_NT_SIGNATURE, IMAGE_FILE_MACHINE_I386) => Format::Pe32,

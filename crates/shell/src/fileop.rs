@@ -1,4 +1,4 @@
-//! `SHFileOperation`'s work (D1118): copying, moving, renaming and deleting
+//! `SHFileOperation`'s work (D1136): copying, moving, renaming and deleting
 //! files and whole directories, over a [`Disk`] that shell32 answers from
 //! kernelbase and the tests from a tree in memory.
 //!

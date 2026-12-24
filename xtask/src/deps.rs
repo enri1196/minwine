@@ -97,7 +97,7 @@ pub struct DxvkNvapi {
     pub tests: PinnedFile,
 }
 
-/// Mesa's OpenGL DLLs: as [`Dxvk`], and the 32-bit ones (D1131).
+/// Mesa's OpenGL DLLs: as [`Dxvk`], and the 32-bit ones (D1149).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mesa {

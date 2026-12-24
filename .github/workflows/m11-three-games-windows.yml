@@ -79,7 +79,7 @@ name: m11-three-games-windows
 #                            custom actions, immediate, deferred, rollback
 #                            and commit; it writes and deletes
 #                            HKLM\SOFTWARE\MinwineCa and registers no product
-#   m11_wow64_probe.exe      32-bit guests (WoW64, D875, D876, D1106 to D1108),
+#   m11_wow64_probe.exe      32-bit guests (WoW64, D875, D876, D1124 to D1126),
 #                            not a game's: a 32-bit (i386) program built from
 #                            its `// arch: x86` header, without
 #                            LARGE_ADDRESS_AWARE: IsWow64Process(2),

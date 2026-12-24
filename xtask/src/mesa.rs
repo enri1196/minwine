@@ -1,6 +1,6 @@
 //! `cargo xtask mesa-stage` (D1087): the pinned Mesa's x64 `opengl32.dll` and
 //! `libgallium_wgl.dll`, verified, into the guest System32 the conformance runs
-//! use, and the 32-bit ones into the SysWOW64 beside it (D1131), with their licences and the source pointer beside the staged tree.
+//! use, and the 32-bit ones into the SysWOW64 beside it (D1149), with their licences and the source pointer beside the staged tree.
 //! They are OpenGL for the guest: Zink over the host's Vulkan, or llvmpipe
 //! (`GALLIUM_DRIVER`, which the CLI sets).
 

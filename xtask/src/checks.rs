@@ -1023,7 +1023,7 @@ fn ordinal_errors(dll: &str, def: &defs::DefFile, pe: &goblin::pe::PE) -> Vec<St
 /// A guest DLL's 32-bit preferred base, from its x86-64 one: slot k of the
 /// x86-64 bases (16 MiB apart from ntdll's) is the 4 MiB slot k from
 /// 0x7000_0000 upward while it stays below 0x7FC0_0000, then downward from
-/// 0x6FC0_0000 (D1111; guest-build's `x86_image_base` is the same rule).
+/// 0x6FC0_0000 (D1129; guest-build's `x86_image_base` is the same rule).
 pub(crate) fn x86_image_base(x64: u64) -> u64 {
     let k = (x64 - 0x3ff8_0000_0000) / 0x100_0000;
     if k < 63 { 0x7000_0000 + k * 0x40_0000 } else { 0x7000_0000 - (k - 62) * 0x40_0000 }
@@ -1031,7 +1031,7 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
 
 /// Exports whose llvm-mingw i686 import-library decoration predates the
 /// prototype they have since Windows 8, as (DLL, name, argument bytes): the
-/// export keeps today's prototype (D1113). `RtlProcessFlsData(FlsData, Flags)`
+/// export keeps today's prototype (D1131). `RtlProcessFlsData(FlsData, Flags)`
 /// gained its `Flags`; only minwine's kernelbase calls it.
 const SDK_STALE_DECORATIONS: &[(&str, &str, u32)] = &[("ntdll", "RtlProcessFlsData", 8)];
 
@@ -1042,17 +1042,17 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 }
 
 /// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
-/// (D1108, D1111):
+/// (D1126, D1129):
 /// - is a PE32 image at [`x86_image_base`] of its [`GUEST_DLLS`] base and
 ///   imports only along that DLL's import direction;
 /// - exports a subset of its `exports.def` (the modules not yet ported are
-///   left out, D1109), with the `.def`'s forwarders, and every name of its
-///   `exports32.def`, if it has one (D1118);
+///   left out, D1127), with the `.def`'s forwarders, and every name of its
+///   `exports32.def`, if it has one (D1136);
 /// - gives each export of its own the stdcall decoration (`_Name@N`) that
 ///   llvm-mingw's i686 import library has for it, so a 32-bit caller
 ///   built against the SDK pops the same argument bytes the export does;
 /// - imports each function of another guest DLL with the argument bytes
-///   that DLL's export pops (D1125): an `imports!` line with a `u64` where
+///   that DLL's export pops (D1143): an `imports!` line with a `u64` where
 ///   the export takes a pointer would shift the arguments and the stack.
 ///
 /// It prints how many `.def` names each DLL still lacks.
@@ -1085,7 +1085,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         };
         let want = x86_image_base(base);
         if pe.image_base != want {
-            errs.push(format!("syswow64: {dll} has image base {:#x}, not {want:#x} (D1111)", pe.image_base));
+            errs.push(format!("syswow64: {dll} has image base {:#x}, not {want:#x} (D1129)", pe.image_base));
         }
         for imp in &pe.imports {
             let idll = defs::dll_name(imp.dll);
@@ -1098,11 +1098,11 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         }
         let mut declared: BTreeSet<&str> = def.exports.iter().filter(|e| !e.noname).map(|e| e.name.as_str()).collect();
         let built: BTreeSet<&str> = pe.exports.iter().filter_map(|e| e.name).collect();
-        // Names only the 32-bit DLL has (D1118); it has them all.
+        // Names only the 32-bit DLL has (D1136); it has them all.
         let own32 =
             std::fs::read_to_string(root.join("guest-dlls").join(lib).join("exports32.def")).unwrap_or_default();
         for line in own32.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')) {
-            // `Name = ntdll.Name`: a forwarder (D1132).
+            // `Name = ntdll.Name`: a forwarder (D1150).
             let name = line.split('=').next().unwrap_or(line).trim();
             if !built.contains(name) {
                 errs.push(format!("syswow64: {dll} does not export {name}, but its exports32.def lists it"));
@@ -1193,7 +1193,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
                 // another DLL's of that name for the export.
                 if ours.functions.get(name).is_some_and(|&at| !code_at(&pe, &bytes, at).starts_with(&[0xff, 0x25])) {
                     errs.push(format!(
-                        "syswow64: {dll} exports {name} as an import of that name, not its own function: export it as `{name} = own_{name}`, an `own_entry!` (D1125)"
+                        "syswow64: {dll} exports {name} as an import of that name, not its own function: export it as `{name} = own_{name}`, an `own_entry!` (D1143)"
                     ));
                 }
                 continue;
@@ -1218,7 +1218,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             if want != got && !stale {
                 let show = |n: &Option<u32>| n.map_or_else(|| format!("_{name}"), |n| format!("_{name}@{n}"));
                 errs.push(format!(
-                    "syswow64: {dll} exports {name} as {}, but the SDK's import library has {} (D1109)",
+                    "syswow64: {dll} exports {name} as {}, but the SDK's import library has {} (D1127)",
                     show(got),
                     show(want)
                 ));
@@ -1257,7 +1257,7 @@ impl StackBytes {
             {
                 errs.push(format!(
                     "syswow64: {dll} imports {from}!{name} with {pushed} argument bytes, but it pops {popped}: use Ptr or \
-                     SPtr for a pointer or a handle (D1125)"
+                     SPtr for a pointer or a handle (D1143)"
                 ));
             }
         }

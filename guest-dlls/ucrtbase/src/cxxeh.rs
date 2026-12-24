@@ -46,7 +46,7 @@ impl Runtime for Ucrt {
 /// `EXCEPTION_DISPOSITION __CxxFrameHandler3(EXCEPTION_RECORD *, void
 /// *EstablisherFrame, CONTEXT *, DISPATCHER_CONTEXT *)`: the FH3 frame
 /// handler (D165), ucrtbase's instance (D913). The x86 one is assembly
-/// (`vcruntime_eh::assembly!`, D1132).
+/// (`vcruntime_eh::assembly!`, D1150).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
@@ -63,7 +63,7 @@ pub extern "system" fn _CxxThrowException(object: Ptr, info: Ptr) -> ! {
     vcruntime_eh::eh::throw::<Ucrt>(object, info, imports::RtlRaiseException)
 }
 
-/// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1132): what
+/// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
 /// `longjmp` calls for a function with C++ exception handling.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]

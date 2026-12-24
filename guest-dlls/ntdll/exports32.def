@@ -1,4 +1,4 @@
-; The names only the 32-bit ntdll exports, besides exports.def's (D1132): the
+; The names only the 32-bit ntdll exports, besides exports.def's (D1150): the
 ; x86 compilers' structured exception handling and setjmp, which the 32-bit C
 ; runtimes forward here (D80). Windows' has `_except_handler4_common`,
 ; `_global_unwind2` and `_local_unwind4`; the rest are its C runtimes'.

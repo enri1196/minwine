@@ -1,4 +1,4 @@
-//! The custom action server (D1133): a DLL custom action whose DLL is of
+//! The custom action server (D1151): a DLL custom action whose DLL is of
 //! the other width than the installing process runs in the `msiexec.exe` of
 //! its own width, as Windows runs DLL actions in a custom action server.
 //!

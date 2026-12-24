@@ -1,4 +1,4 @@
-//! Pointer-width integers for the 32-bit guest ABI (D1109).
+//! Pointer-width integers for the 32-bit guest ABI (D1127).
 //!
 //! On 64-bit targets (the host and the x64 guest DLLs) [`Ptr`] and [`SPtr`]
 //! are `u64` and the conversions are identities, so x64 code is unchanged.
@@ -60,7 +60,7 @@ pub const fn narrow(x: u64) -> Ptr {
 }
 
 /// `x64` on 64-bit targets, `x86` on 32-bit ones: a layout length or offset
-/// that differs between the two (D1109).
+/// that differs between the two (D1127).
 pub const fn pick(x64: usize, x86: usize) -> usize {
     if cfg!(target_pointer_width = "64") { x64 } else { x86 }
 }

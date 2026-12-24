@@ -778,7 +778,7 @@ nt_types::abi_struct! {
     #[layout(size = 32, x86 = 20, no_padding)]
     /// minwine's own barrier, in the program's 32-byte `RTL_BARRIER`
     /// (`SYNCHRONIZATION_BARRIER`, 20 bytes on x86, where the generation is
-    /// a 4-byte word: D1113): the thread count, the threads still to
+    /// a 4-byte word: D1131): the thread count, the threads still to
     /// arrive, the generation (bumped when the last one arrives), and two words
     /// `RtlInitBarrier` zeroes. These are not phnt's `RTL_BARRIER` fields
     /// (`Barrier`, `LeftBarrier`, `WaitEvent[2]`, `TotalProcessors`, `Spins`):

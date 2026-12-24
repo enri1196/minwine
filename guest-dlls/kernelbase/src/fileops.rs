@@ -952,7 +952,7 @@ pub extern "system" fn GetSystemWindowsDirectoryA(buffer: Ptr, size: u32) -> u32
 }
 
 /// `UINT GetSystemWow64DirectoryW(LPWSTR lpBuffer, UINT uSize)`:
-/// `<root>\SysWOW64` (D1110), from 64-bit and 32-bit code alike.
+/// `<root>\SysWOW64` (D1128), from 64-bit and 32-bit code alike.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemWow64DirectoryW(buffer: Ptr, size: u32) -> u32 {
     let buffer = nt_types::wide(buffer);
@@ -966,7 +966,7 @@ pub extern "system" fn GetSystemWow64DirectoryA(buffer: Ptr, size: u32) -> u32 {
     dir_a(buffer, size, GetSystemWow64DirectoryW)
 }
 
-/// `ERROR_BAD_ARGUMENTS`: a machine with no WoW64 folder (D1110).
+/// `ERROR_BAD_ARGUMENTS`: a machine with no WoW64 folder (D1128).
 const BAD_ARGUMENTS: u32 = 160;
 /// `IMAGE_FILE_MACHINE_I386`.
 const MACHINE_I386: u16 = 0x014C;
@@ -1008,7 +1008,7 @@ const UNSAFE_SEARCH: u32 = 0x10000;
 /// `BASE_SEARCH_PATH_PERMANENT`: with safe mode only.
 const SEARCH_PERMANENT: u32 = 0x8000;
 
-/// `BOOL SetSearchPathMode(DWORD Flags)` (D1121): whether SearchPathW, given
+/// `BOOL SetSearchPathMode(DWORD Flags)` (D1139): whether SearchPathW, given
 /// no path, looks in the current directory after the system's (safe) or
 /// before them. A permanent safe mode cannot be changed
 /// (`ERROR_ACCESS_DENIED`).

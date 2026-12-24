@@ -1,4 +1,4 @@
-# D1118. M11 WoW64: what installers call first, and crashes of 32-bit programs
+# D1136. M11 WoW64: what installers call first, and crashes of 32-bit programs
 
 - **Status:** active
 - **Recorded:** 2026-12-23
@@ -25,7 +25,7 @@ Decided while continuing the WoW64 work the user asked for on 2026-12-23, and fl
 
 ## System32 by path
 
-The loader opens DLLs by name for itself, past the redirection D1110 gave 32-bit file calls. A search of `System32` already used `SysWOW64`, but a full path did not. NSIS loads every DLL as `GetSystemDirectory() + "\name.dll"`. `Modules::open_dll` now applies `nt_abi::wow64::redirect_system32` to every candidate. The recorded name stays the `System32` one (D1114).
+The loader opens DLLs by name for itself, past the redirection D1128 gave 32-bit file calls. A search of `System32` already used `SysWOW64`, but a full path did not. NSIS loads every DLL as `GetSystemDirectory() + "\name.dll"`. `Modules::open_dll` now applies `nt_abi::wow64::redirect_system32` to every candidate. The recorded name stays the `System32` one (D1132).
 
 ## The last handler
 

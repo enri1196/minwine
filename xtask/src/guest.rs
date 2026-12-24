@@ -13,10 +13,10 @@ pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 
 /// The guest programs the guest workspace builds, copied beside the DLLs
-/// (D837; msiexec.exe, D927; icacls.exe, D951; regsvr32.exe, D1121).
+/// (D837; msiexec.exe, D927; icacls.exe, D951; regsvr32.exe, D1139).
 const GUEST_EXES: [&str; 4] = ["steam.exe", "msiexec.exe", "icacls.exe", "regsvr32.exe"];
 
-/// Those of them that SysWOW64 has too, built for i686 (D1121, D1133).
+/// Those of them that SysWOW64 has too, built for i686 (D1139, D1151).
 const WOW64_EXES: [&str; 2] = ["regsvr32", "msiexec"];
 
 /// The guest crate whose RustCrypto closure turns on `alloc` features
@@ -202,18 +202,18 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
     build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})
 }
 
-/// The Rust target of the 32-bit guest DLLs (D1107, D1108).
+/// The Rust target of the 32-bit guest DLLs (D1125, D1126).
 pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
 
-/// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1108):
-/// beside the System32 folder `sys32`, where the runtime looks (D1122).
+/// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1126):
+/// beside the System32 folder `sys32`, where the runtime looks (D1140).
 pub fn syswow64(sys32: &Path) -> PathBuf {
     sys32.with_file_name("syswow64")
 }
 
-/// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
-/// and slice 4's (D1115), then D1119's, D1126's, D1128's, D1129's, D1130's,
-/// D1132's and D1133's. The others follow as their modules are ported.
+/// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
+/// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
+/// D1150's and D1151's. The others follow as their modules are ported.
 pub const WOW64_DLLS: [&str; 66] = [
     "ntdll",
     "kernelbase",
@@ -308,7 +308,7 @@ fn wow64_selections(group: &[String]) -> Vec<Vec<String>> {
 
 /// Build [`WOW64_DLLS`] for [`GUEST_TARGET32`] into the folder `dst_dir`,
 /// otherwise as [`build_dlls_into`] builds the 64-bit set, with a marker of
-/// its own (D821, D1131).
+/// its own (D821, D1149).
 fn build_wow64_dlls(
     root: &Path,
     profile: Profile,
@@ -735,10 +735,10 @@ pub fn level_of(src: &str) -> Result<Level> {
 ///
 /// `// arch: x86` builds a 32-bit (i386) program with the toolchain's
 /// `i686-w64-mingw32-clang` (`$MINGW_CC_X86` overrides) and its own import
-/// libraries (D1108); no header, or `// arch: x64`, is the default x86-64.
+/// libraries (D1126); no header, or `// arch: x64`, is the default x86-64.
 /// Its import libraries, of the `.def` files and of 32-bit test DLLs, are
 /// in `x86/` below the output directory; a `.def` name is a cdecl function
-/// or data there, as the CRT's are (D1132).
+/// or data there, as the CRT's are (D1150).
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -840,7 +840,7 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(built)
 }
 
-/// Whether a program's `// arch:` header asks for a 32-bit build (D1108).
+/// Whether a program's `// arch:` header asks for a 32-bit build (D1126).
 fn arch_is_x86(src: &str) -> Result<bool> {
     match header_value(src, "arch") {
         None | Some("x64") => Ok(false),
@@ -853,7 +853,7 @@ fn arch_is_x86(src: &str) -> Result<bool> {
 /// to `$MINGW_CC` (`$MINGW_CC_X86` overrides), the same way as an x86-64
 /// one: the same levels, `// link:` (searched in `x86/` below `out` first),
 /// `// cflags:`, `// rc:`, entry point `entry` for the levels below `crt`, and DLLs
-/// (`// output: dll`, D1121) entered at `DllMain`.
+/// (`// output: dll`, D1139) entered at `DllMain`.
 fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
     match header_value(text, "abi") {
         None => {}
@@ -951,7 +951,7 @@ pub(crate) fn toolchain_bin(cc: &str) -> Result<PathBuf> {
 /// ThrowInfo symbols `tools/cxxeh/inspect.py --map` reads) and `/brepro`
 /// makes the image reproducible. clang cannot emit FH4 metadata at all.
 ///
-/// With `x86` it is a 32-bit image (D1132), its handlers in no SafeSEH table:
+/// With `x86` it is a 32-bit image (D1150), its handlers in no SafeSEH table:
 /// the import libraries' objects have none to go with.
 #[allow(clippy::too_many_arguments)]
 fn build_msvc(

@@ -122,7 +122,7 @@ impl Registry {
                 if absolute {
                     return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
                 }
-                // An explicit `KEY_WOW64_64KEY` leaves the root's view (D1110).
+                // An explicit `KEY_WOW64_64KEY` leaves the root's view (D1128).
                 let view32 = view32 || (r.view32 && !view64);
                 let logical = match (view32, r.node) {
                     (true, Node::Key(h, id)) => match &r.logical {

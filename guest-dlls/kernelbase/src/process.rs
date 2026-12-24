@@ -157,7 +157,7 @@ pub extern "system" fn OutputDebugStringA(_s: Ptr) {
 }
 
 /// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: whether
-/// `ProcessWow64Information` gives the process a PEB32 (D1110, D1134).
+/// `ProcessWow64Information` gives the process a PEB32 (D1128, D1152).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWow64Process(process: SPtr, wow64: Ptr) -> u32 {
     let process = nt_types::wide_s(process);
@@ -191,7 +191,7 @@ const MACHINE_AMD64: u16 = 0x8664;
 
 /// `BOOL IsWow64Process2(HANDLE hProcess, USHORT *pProcessMachine, USHORT *pNativeMachine)`:
 /// the process machine is `IMAGE_FILE_MACHINE_UNKNOWN` for a native process,
-/// `IMAGE_FILE_MACHINE_I386` for a WoW64 one (D1110).
+/// `IMAGE_FILE_MACHINE_I386` for a WoW64 one (D1128).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWow64Process2(process: SPtr, process_machine: Ptr, native: Ptr) -> u32 {
     let process = nt_types::wide_s(process);
@@ -208,7 +208,7 @@ pub extern "system" fn IsWow64Process2(process: SPtr, process_machine: Ptr, nati
 }
 
 /// `BOOL Wow64DisableWow64FsRedirection(PVOID *OldValue)`: the calling
-/// thread's file-system redirection off (D1110). A 64-bit process has none:
+/// thread's file-system redirection off (D1128). A 64-bit process has none:
 /// `ERROR_INVALID_FUNCTION`, from `STATUS_NOT_IMPLEMENTED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Wow64DisableWow64FsRedirection(old: Ptr) -> u32 {
@@ -369,7 +369,7 @@ pub extern "system" fn SetStdHandleEx(which: u32, h: SPtr, prev: Ptr) -> u32 {
     match base::std_handle_slot(which) {
         Some(slot) => {
             if prev != 0 {
-                // A HANDLE: 4 bytes in the i686 build (D1109).
+                // A HANDLE: 4 bytes in the i686 build (D1127).
                 GuestPtr::<SPtr>::new(prev).write(slot.read());
             }
             slot.write(nt_types::narrow(h));

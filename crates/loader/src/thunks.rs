@@ -7,7 +7,7 @@
 //! and jumps to a common stub, which builds a `RawCall` for the runtime's
 //! private `MinwineFailClosedThunk` call on the stack and calls through the
 //! gate page (D54). The call never returns. A 32-bit process has its own
-//! stub ([`stub32`], D1117).
+//! stub ([`stub32`], D1135).
 //!
 //! A statically imported DLL that we do not ship, but whose name has the
 //! `synth` flag in `docs/known-dlls.txt`, is synthesized: a module with a minimal PE header
@@ -162,9 +162,9 @@ pub fn stub(sysno: u32) -> Vec<u8> {
     c
 }
 
-/// [`stub`] for a 32-bit process (D1117): the same `RawCall`, through the
+/// [`stub`] for a 32-bit process (D1135): the same `RawCall`, through the
 /// transition page's 32-bit entry, which the word at [`GATE_PAGE`] names and
-/// which takes the call in ECX (D1110). `mov ecx, imm32` and `jmp rel32` are
+/// which takes the call in ECX (D1128). `mov ecx, imm32` and `jmp rel32` are
 /// the same bytes in 32-bit code, so [`thunk`] serves both.
 pub fn stub32(sysno: u32) -> Vec<u8> {
     let mut c = vec![

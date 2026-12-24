@@ -1,11 +1,11 @@
-//! The calls of 32-bit code (WoW64, D1107 option 2; D1112, D1114).
+//! The calls of 32-bit code (WoW64, D1125 option 2; D1130, D1132).
 //!
 //! The 32-bit ntdll builds the same [`RawCall`] record as the 64-bit one:
 //! each argument widened to 64 bits, handles sign-extended, pointers
-//! zero-extended (D1109). What differs is the memory the arguments point
+//! zero-extended (D1127). What differs is the memory the arguments point
 //! at: a pointer-sized field is 4 bytes in 32-bit code. A thunk here
 //! rewrites each call for the 64-bit decoder, as Windows' wow64.dll does
-//! (D1114):
+//! (D1132):
 //!
 //! - each argument has a shape ([`A`]): a plain value passes as it is; a
 //!   pointer to a 32-bit structure is widened into the calling thread's
@@ -43,9 +43,9 @@ pub struct Ctx {
     pub peb32: u64,
     /// What a TEB64's address adds to give its TEB32.
     pub teb32_delta: u64,
-    /// The highest address 32-bit code can use (D1106).
+    /// The highest address 32-bit code can use (D1124).
     pub user_max: u64,
-    /// Whether the thread's file-system redirection is on (D1110): file
+    /// Whether the thread's file-system redirection is on (D1128): file
     /// names under `System32` then name `SysWOW64`.
     pub fs_redirect: bool,
 }
@@ -180,17 +180,17 @@ fn plan(nr: Sysno) -> Plan {
         // minwine's private calls: fixed-width payloads (nt-types).
         S::MinwinePlatformRequest => &[V, V, V, V],
         S::MinwineCallback => &[V, V, V, V, V],
-        // Its structures depend on the operation (D1115 rule 7).
+        // Its structures depend on the operation (D1133 rule 7).
         S::MinwineWindow => return Plan::Special,
         S::MinwineCreateProcess => &[V],
-        // A read's header names an IO_STATUS_BLOCK (D1117).
+        // A read's header names an IO_STATUS_BLOCK (D1135).
         S::MinwineConsole => return Plan::Special,
         S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
         // A record of fixed offsets (nt_types::hid, D940).
         S::MinwineHidDevice => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],
-        // A routine runs on 32-bit code's own thread, from ntdll (D1125).
+        // A routine runs on 32-bit code's own thread, from ntdll (D1143).
         S::NtSetTimer => &[V, V, V, V, V, V, V],
         S::NtQueueApcThread => &[V, V, V, V, V],
         S::NtQueueApcThreadEx => &[V, V, V, V, V, V],
@@ -242,7 +242,7 @@ fn plan(nr: Sysno) -> Plan {
         S::NtQueryInformationToken => return Plan::Special,
         S::NtResetWriteWatch => &[V, V, V],
         // The address array is as long as the range has pages: written in
-        // place, 4 bytes each (D1134).
+        // place, 4 bytes each (D1152).
         S::NtGetWriteWatch => &[V, V, V, V, Io, P, V],
         S::NtAdjustPrivilegesToken => &[V, V, V, V, V, V],
         S::NtCreateJobObject | S::NtOpenJobObject => &[H, V, Oa],
@@ -263,7 +263,7 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreateThreadEx => return Plan::Special,
         // `MEM_EXTENDED_PARAMETER` is 16 bytes in both (a `DWORD64` union).
         S::NtAllocateVirtualMemoryEx => &[V, P, P, V, V, V, V],
-        // x86 CONTEXTs of other threads (D1113),
+        // x86 CONTEXTs of other threads (D1131),
         // and the classes with pointer arrays: not converted yet.
         _ => return Plan::NoneYet,
     })
@@ -298,7 +298,7 @@ pub enum Fixup {
     Teb { scratch: u64, guest: u64 },
     /// An information buffer of `len` bytes the handler wrote at an
     /// 8-aligned `scratch` instead of the caller's `guest`, copied back
-    /// (D1110: 32-bit callers get no alignment checks).
+    /// (D1128: 32-bit callers get no alignment checks).
     Bounce { scratch: u64, guest: u64, len: u64 },
     /// A `UNICODE_STRING` (16 bytes at `scratch`) whose buffer the handler
     /// filled: its length in the caller's at `guest`, on success.
@@ -308,19 +308,19 @@ pub enum Fixup {
     Values { scratch: u64, guest: u64, count: usize },
     /// `SystemProcessInformation`'s records, which the handler wrote to the
     /// caller's buffer of `len` bytes at `guest` in the x64 layout: narrowed
-    /// in place, where they are shorter (D1125), and the length at `ret`.
+    /// in place, where they are shorter (D1143), and the length at `ret`.
     Processes { guest: u64, len: u32, ret: u64 },
     /// The structures of a `MinwineWindow` operation.
     Window(Window),
 }
 
-/// The folders under `System32` that 32-bit code sees unredirected: D1110's
+/// The folders under `System32` that 32-bit code sees unredirected: D1128's
 /// native run, and the file-system redirector's documented list. Lower
 /// case, each a whole path component sequence.
 const REDIRECT_EXEMPT: [&str; 6] = ["catroot", "catroot2", "driverstore", r"drivers\etc", "logfiles", "spool"];
 
 /// A file name as a WoW64 thread with its redirection on (`redirect`) or
-/// off sees it (D1110): `\??\C:\Windows\System32\...` (or
+/// off sees it (D1128): `\??\C:\Windows\System32\...` (or
 /// `\SystemRoot\System32\...`) names `SysWOW64` except under the exempt
 /// folders, and `Sysnative` always names the real `System32`. `None` if the
 /// name stays as it is.
@@ -365,7 +365,7 @@ pub(crate) struct Thunk<'a> {
     call: RawCall,
     fixups: Vec<Fixup>,
     answer: Option<NtStatus>,
-    /// The call names a file: its object name is redirected (D1110).
+    /// The call names a file: its object name is redirected (D1128).
     file_name: bool,
 }
 
@@ -420,7 +420,7 @@ impl Thunk<'_> {
             }
             Io => {
                 // The guest's own block, marked as the x86 form: a pended
-                // request writes it after this call (D1117).
+                // request writes it after this call (D1135).
                 if p == 0 || !p.is_multiple_of(4) {
                     return Ok(());
                 }
@@ -512,7 +512,7 @@ impl Thunk<'_> {
 
     /// Argument `i`, a buffer of argument `length`'s bytes the thunk did not
     /// replace (it is still the caller's `original`), moved to an 8-aligned
-    /// copy if it is not 8-aligned, and copied back afterwards (D1110). A
+    /// copy if it is not 8-aligned, and copied back afterwards (D1128). A
     /// buffer the thunk area cannot hold, or cannot read, stays.
     fn bounce(&mut self, original: u64, i: usize, length: usize) -> Result<(), NtStatus> {
         let p = self.call.args[i];
@@ -653,8 +653,8 @@ pub fn translate(nr: Sysno, call: &RawCall, ctx: &Ctx, mem: &dyn GuestMemory) ->
         t.bounce(call.args[buffer], buffer, length)?;
     }
     // 32-bit code opens keys in the registry's 32-bit view unless it names
-    // a view itself (D305, D1110). A name relative to an open key stays in
-    // the view that key was opened in (D1133).
+    // a view itself (D305, D1128). A name relative to an open key stays in
+    // the view that key was opened in (D1151).
     if matches!(nr, Sysno::NtCreateKey | Sysno::NtOpenKey | Sysno::NtOpenKeyEx | Sysno::NtCreateKeyTransacted) {
         use nt_types::registry::access as acc;
         let object = GuestPtr::<nt_types::abi::ObjectAttributes32>::new(u64::from(call.args[2] as u32));
@@ -776,7 +776,7 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
             let v = mem.read_u64(*scratch).map_err(av)?;
             if v != *before {
                 // A value 32-bit code cannot hold would come back cut, as the
-                // loader lock's cookie did (D1125); a handle is sign-extended.
+                // loader lock's cookie did (D1143); a handle is sign-extended.
                 debug_assert!(u32::try_from(v).is_ok() || i32::try_from(v as i64).is_ok(), "{v:#x} is no 32-bit value");
                 mem.write_u32(*guest, v as u32).map_err(av)?;
             }

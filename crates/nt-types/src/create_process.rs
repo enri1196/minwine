@@ -49,7 +49,7 @@ crate::abi_struct! {
         pub runtime_data: u64 = 128,
         pub runtime_data_len: u32 = 136,
         /// `STARTUPINFO.wShowWindow` with [`STARTF_USESHOWWINDOW`], else 0
-        /// (D1120; a reserved `u32` before).
+        /// (D1138; a reserved `u32` before).
         pub show_window: u32 = 140,
     }
 }
@@ -68,7 +68,7 @@ pub const FLAG_PSEUDOCONSOLE: u32 = 16;
 /// Runtime data is present: `runtime_data` and `runtime_data_len`
 /// (D674 item 7).
 pub const FLAG_RUNTIME_DATA: u32 = 32;
-/// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1120).
+/// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1138).
 pub const FLAG_ELEVATED: u32 = 64;
 pub const FLAGS_VALID: u32 = 127;
 
@@ -137,7 +137,7 @@ pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x2_0000;
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`: its value is the `HPCON`
 /// itself.
 pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
-/// minwine's own attribute (D1120), which shell32's `runas` gives
+/// minwine's own attribute (D1138), which shell32's `runas` gives
 /// `CreateProcessW`: the child runs elevated. On Windows the Application
 /// Information service creates such a process; a number Windows does not
 /// use, with the value's bytes not read.

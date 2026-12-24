@@ -17,7 +17,7 @@
 //!   down- or cross-cast). The rules for private bases inside other bases
 //!   are not modelled (inferred, a partial status).
 //!
-//! 32-bit code's records ([`Arch::X86`], D1132) have the same fields with
+//! 32-bit code's records ([`Arch::X86`], D1150) have the same fields with
 //! absolute addresses for the RVAs, so a locator needs no `pSelf`, and 4-byte
 //! pointers in objects and `type_info`s; its hash is 32-bit FNV-1a.
 

@@ -1,4 +1,4 @@
-//! The x86 compiler's own entries into the math functions (D1132), which
+//! The x86 compiler's own entries into the math functions (D1150), which
 //! only the 32-bit `ucrtbase.dll` exports: `_CI*` take their arguments on
 //! the x87 stack, `_libm_sse2_*_precise` and `__libm_sse2_*` in XMM0 and
 //! XMM1, and each answers in the register it was called through. `_ftol`

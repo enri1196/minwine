@@ -145,7 +145,7 @@ crate::abi_struct! {
 #[cfg(target_pointer_width = "32")]
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
-    /// `VARIANT` (`oaidl.h`) in x86 (D1109, D1115): `vt`, three reserved
+    /// `VARIANT` (`oaidl.h`) in x86 (D1127, D1133): `vt`, three reserved
     /// words, then the 8-byte union. `value` is the whole union: an 8-byte
     /// scalar, or a pointer in its low dword; `BRECORD.pRecInfo` is its
     /// high dword. The union overlaps in x86, so it is not the x64
@@ -204,7 +204,7 @@ crate::abi_struct! {
 #[cfg(target_pointer_width = "32")]
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
-    /// `PROPVARIANT` (`propidlbase.h`) in x86 (D1109, D1115): `vt`, three
+    /// `PROPVARIANT` (`propidlbase.h`) in x86 (D1127, D1133): `vt`, three
     /// reserved words, then the 8-byte union as two dwords. `value` is the
     /// first: every pointer arm, a scalar of 4 bytes or fewer, and the
     /// count of the counted arms; `data` is the second: the counted arms'
@@ -383,7 +383,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 168, x86 = 0x54, no_padding, plain)]
     /// `IShellLinkVtbl` (`shobjidl_core.h`): of `IShellLinkW` and
-    /// `IShellLinkA`, which differ in their strings only (D1121).
+    /// `IShellLinkA`, which differ in their strings only (D1139).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IShellLinkVtbl {
@@ -411,7 +411,7 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 72, x86 = 0x24, no_padding, plain)]
-    /// `IPersistFileVtbl` (`objidl.h`) with `IPersist`'s method (D1121).
+    /// `IPersistFileVtbl` (`objidl.h`) with `IPersist`'s method (D1139).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IPersistFileVtbl {

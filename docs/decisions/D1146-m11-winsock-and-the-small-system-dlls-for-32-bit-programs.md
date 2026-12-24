@@ -1,4 +1,4 @@
-# D1128. M11 WoW64: Winsock and the small system DLLs for 32-bit programs
+# D1146. M11 WoW64: Winsock and the small system DLLs for 32-bit programs
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** The 32-bit set grows from 31 to 43 DLLs: ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32 and cryptsp, ported by D1116's rules. Almost every program that uses the network, and many that do not, import one of them. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.
+**Decision.** The 32-bit set grows from 31 to 43 DLLs: ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32 and cryptsp, ported by D1134's rules. Almost every program that uses the network, and many that do not, import one of them. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.
 
 ## The ports
 

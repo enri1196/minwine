@@ -1,6 +1,6 @@
 Mesa 26.3.2, as minwine stages it (D1087)
 
-minwine stages the 64-bit and the 32-bit (D1131) opengl32.dll and
+minwine stages the 64-bit and the 32-bit (D1149) opengl32.dll and
 libgallium_wgl.dll of the
 mesa-dist-win 26.3.2 release, its MSVC build of Mesa 26.3.2 for Windows,
 unmodified. Mesa is mostly under the MIT licence; it links other components

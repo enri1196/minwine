@@ -354,7 +354,7 @@ int main(void) {
 #ifdef _WIN64
     ExpandEnvironmentStringsW(L"%ProgramFiles%\\Minwine Fixture", install_dir, MAX_PATH);
 #else
-    // The package installs to ProgramFiles64Folder, whoever asks (D1133).
+    // The package installs to ProgramFiles64Folder, whoever asks (D1151).
     ExpandEnvironmentStringsW(L"%ProgramW6432%\\Minwine Fixture", install_dir, MAX_PATH);
 #endif
     WCHAR log[MAX_PATH * 2];

@@ -41,7 +41,7 @@ pub const LEGACY_MSVCRT_COMPATIBILITY: u64 = 0x4;
 /// What the engine needs from its caller.
 pub trait Scan {
     /// The caller is 32-bit code, whose pointers and `size_t` have 4 bytes
-    /// (D1132).
+    /// (D1150).
     const X86: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;

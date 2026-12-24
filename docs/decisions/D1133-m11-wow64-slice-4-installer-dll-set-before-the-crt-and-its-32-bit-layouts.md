@@ -1,9 +1,9 @@
-# D1115. M11 WoW64 slice 4: the installer DLL set before the CRT, and its 32-bit layouts
+# D1133. M11 WoW64 slice 4: the installer DLL set before the CRT, and its 32-bit layouts
 
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1116
+- **Amended by:** D1134
 - **Superseded by:** —
 
 The 32-bit DLL set grows next with what real 32-bit installers import, not
@@ -35,7 +35,7 @@ installer needs first.
 
 1. **Signatures come from the SDK.** Exports, internal `extern "system"`
    callbacks (window, dialog, enum, hook and thread procedures) and COM
-   vtable methods take `Ptr`/`SPtr` (D1109) wherever the SDK declaration has
+   vtable methods take `Ptr`/`SPtr` (D1127) wherever the SDK declaration has
    a pointer-sized type. The classes were taken from a clang AST of the
    mingw headers, not guessed. `LARGE_INTEGER`/`ULARGE_INTEGER` by-value
    arguments (IStream's Seek, SetSize, CopyTo, LockRegion and UnlockRegion)
@@ -64,7 +64,7 @@ installer needs first.
 7. **`MinwineWindow` needs a host-side conversion before user32 runs in a
    32-bit process.** The host writes x64 layouts of `MSG`, `CREATESTRUCTW`,
    `PAINTSTRUCT`, `WINDOWPOS`, `NCCALCSIZE_PARAMS`, handle arrays and GDI
-   object descriptions into guest pointers. Following D1114's pattern, the
+   object descriptions into guest pointers. Following D1132's pattern, the
    WoW64 thunk will treat the call as `Special` and convert each of these
    per operation. `RECT`, `POINT`, `MINMAXINFO`, `WINDOWPLACEMENT`,
    `MONITORINFO`, `DEVMODEW` and `BITMAPINFO` have the same layout in both

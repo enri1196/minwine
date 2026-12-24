@@ -1,4 +1,4 @@
-# m9_xinput_scripted in a 32-bit process (D1133): every xinput1_4.dll call over scripted pads.
+# m9_xinput_scripted in a 32-bit process (D1151): every xinput1_4.dll call over scripted pads.
 exe = m11_wow64_xinput.exe
 since = M11
 args = scripted

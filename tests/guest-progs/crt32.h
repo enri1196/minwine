@@ -1,5 +1,5 @@
 // What the self-checking `level: crt` programs use of the CRT, for their
-// `arch: x86` twins: there is no 32-bit CRT DLL yet (D1115). printf and
+// `arch: x86` twins: there is no 32-bit CRT DLL yet (D1133). printf and
 // sprintf know %s, %c, %d, %u and %x, with `ll`, zero padding and a width. A twin
 // includes this before the program, whose main becomes crt32_main.
 

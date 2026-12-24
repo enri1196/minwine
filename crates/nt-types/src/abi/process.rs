@@ -227,7 +227,7 @@ crate::abi_struct! {
         /// `minwine_raw_syscall`'s scratch word: the resume address, held
         /// for the few instructions before it is on the raw-syscall stack.
         pub raw_syscall_resume: u64 = 0x1920 | 0x1060,
-        /// In a 32-bit process (D1107, D1111), the host's FS base for this
+        /// In a 32-bit process (D1125, D1129), the host's FS base for this
         /// thread: the mode switch and the signal handlers restore it from
         /// here, reached from the TEB32 at `-0x2000`, when 32-bit code
         /// leaves. Unused elsewhere.

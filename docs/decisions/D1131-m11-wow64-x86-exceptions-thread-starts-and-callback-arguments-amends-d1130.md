@@ -1,9 +1,9 @@
-# D1113. M11 WoW64: x86 exceptions, thread starts and callback arguments (amends D1112)
+# D1131. M11 WoW64: x86 exceptions, thread starts and callback arguments (amends D1130)
 
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1125, D1132
+- **Amended by:** D1143, D1150
 - **Superseded by:** —
 
 **Decision.** 32-bit code gets Windows' x86 exception model:
@@ -11,13 +11,13 @@
 - vectored handlers in front of it;
 - a host that delivers a fault in 32-bit code as an x86 `EXCEPTION_RECORD` and `CONTEXT` on the faulting stack.
 
-32-bit threads start in the 32-bit `RtlUserThreadStart(start, argument)`, the main thread included. Every callback a guest DLL makes or takes is typed with pointer-width arguments. This replaces D1112's "exceptions" and "threads" items, which said both were absent.
+32-bit threads start in the 32-bit `RtlUserThreadStart(start, argument)`, the main thread included. Every callback a guest DLL makes or takes is typed with pointer-width arguments. This replaces D1130's "exceptions" and "threads" items, which said both were absent.
 
 This was decided autonomously while the user was away, under their instruction of 2026-12-17 to carry WoW64 through to real 32-bit installers. It is flagged for review in the pull request.
 
 ## Delivery from the host
 
-- **Frame.** A fault while CS is `0x23` (D1107) is delivered by sys `signals` as an x86 frame below the faulting ESP, 16-byte aligned and below 4 GiB:
+- **Frame.** A fault while CS is `0x23` (D1125) is delivered by sys `signals` as an x86 frame below the faulting ESP, 16-byte aligned and below 4 GiB:
   1. the two `EXCEPTION_POINTERS` words;
   2. the x86 `EXCEPTION_RECORD` (`ExceptionRecord32`);
   3. the x86 `CONTEXT` (`Context32`, `CONTEXT_ALL`).
@@ -36,7 +36,7 @@ This was decided autonomously while the user was away, under their instruction o
   - `NtGetContextThread` and `NtSetContextThread`;
   - APCs.
 
-  Each is a call the host does not convert, so it fails with `STATUS_NOT_IMPLEMENTED` and a log line (D1114).
+  Each is a call the host does not convert, so it fails with `STATUS_NOT_IMPLEMENTED` and a log line (D1132).
 
 ## Pointer encoding
 
@@ -46,11 +46,11 @@ This was decided autonomously while the user was away, under their instruction o
 
 - **Main thread.** For an i386 process, the thread-start export the runtime records is the 32-bit `RtlUserThreadStart`. The main thread enters the exe's entry through it.
 - **Other threads.** Each `NtCreateThreadEx` thread from 32-bit code gets:
-  - its TEB32 next to its TEB64 (D1112);
+  - its TEB32 next to its TEB64 (D1130);
   - an LDT FS selector based on the TEB32;
   - the host FS base saved in `TebBlock.wow64_host_fs`;
   - entry through `enter_guest32(RtlUserThreadStart, start, argument)` on its own stack.
-- **Start contexts.** A start context set by `NtSetContextThread` before the thread runs is not converted for 32-bit threads (D1114).
+- **Start contexts.** A start context set by `NtSetContextThread` before the thread runs is not converted for 32-bit threads (D1132).
 
 ## Callback arguments
 
@@ -61,7 +61,7 @@ An `extern "system" fn(u64, ...)` is a different function on i686: each `u64` ta
 - the console control routine;
 - kernel32's enumeration thunks.
 
-A callback that takes a genuine 64-bit value by value, like `LPPROGRESS_ROUTINE`'s four `LARGE_INTEGER`s, types it as `Arg64`. guest-common's `Signature` bound (D1109) refuses a plain `u64` argument on i686, so a call to guest code with a wrong signature fails to compile there. A DLL's own callback passed by address has no such check: the review found those by their `as *const () as u64` casts.
+A callback that takes a genuine 64-bit value by value, like `LPPROGRESS_ROUTINE`'s four `LARGE_INTEGER`s, types it as `Arg64`. guest-common's `Signature` bound (D1127) refuses a plain `u64` argument on i686, so a call to guest code with a wrong signature fails to compile there. A DLL's own callback passed by address has no such check: the review found those by their `as *const () as u64` casts.
 
 The TEB accessors use `fs:` on x86. `gs:` still points at the TEB64 in a WoW64 thread, so a write through it corrupted another block.
 

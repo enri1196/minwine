@@ -534,7 +534,7 @@ fn token_user(out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -
     Some(rtl::sid::length(header[1]))
 }
 
-/// The process's token is an elevated one (`TokenElevation`, D1120).
+/// The process's token is an elevated one (`TokenElevation`, D1138).
 fn elevated() -> bool {
     let mut token = 0u64;
     if !NtStatus(imports::NtOpenProcessToken(u64::MAX, TOKEN_QUERY, ptr::addr_of(&mut token))).is_success() {
@@ -555,7 +555,7 @@ fn elevated() -> bool {
 /// check counts the user SID, Learn's `CheckTokenMembership` "enabled in
 /// the token") or one of the groups the token has enabled
 /// (`rtl::sid::ENABLED_GROUPS`, inferred; Administrators too when the
-/// process is elevated, D1120). A token handle must be an
+/// process is elevated, D1138). A token handle must be an
 /// impersonation token (Learn); every minwine token is a primary one, so it
 /// is `ERROR_NO_IMPERSONATION_TOKEN` (inferred), and a handle that is not
 /// a token is the query's error. A SID that is not valid is

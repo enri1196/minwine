@@ -1,4 +1,4 @@
-# DirectSound over WASAPI in a 32-bit process (D1133) (D818): device and buffer objects, Lock, the cursors
+# DirectSound over WASAPI in a 32-bit process (D1151) (D818): device and buffer objects, Lock, the cursors
 # of a playing buffer. Checked by the program itself; the rules are D818's, no native run is filed.
 exe = m11_wow64_dsound.exe
 since = M11

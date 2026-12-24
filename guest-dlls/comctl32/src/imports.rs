@@ -118,7 +118,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
 }
 
 // The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
-// `Long` forms move a pointer (D1109).
+// `Long` forms move a pointer (D1127).
 #[cfg(not(target_arch = "x86"))]
 guest_common::imports! { "minwine_user32", raw_user32_long;
     fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;

@@ -1,4 +1,4 @@
-# m11_hid_scripted in a 32-bit process (D1133): hid.dll over a scripted device, its
+# m11_hid_scripted in a 32-bit process (D1151): hid.dll over a scripted device, its
 # HIDP_LINK_COLLECTION_NODE 20 bytes on x86.
 exe = m11_wow64_hid.exe
 since = M11

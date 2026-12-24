@@ -46,7 +46,7 @@ impl Unit for u16 {
 ///
 /// A `va_list` is a run of slots: 8 bytes each on Win64, where every argument
 /// takes one, and 4 bytes on x86, where a `long long` or a `double` takes two
-/// (D1132).
+/// (D1150).
 pub trait Env {
     /// The caller is 32-bit code: 4-byte slots, pointers and `size_t`.
     const X86: bool = false;
@@ -1201,7 +1201,7 @@ mod tests {
         Ok(String::from_utf8(out).unwrap())
     }
 
-    /// D1132: on x86 a `long long` and a `double` take two slots, `size_t`
+    /// D1150: on x86 a `long long` and a `double` take two slots, `size_t`
     /// and pointers one, by position too.
     #[test]
     fn a_32_bit_caller_s_arguments() {

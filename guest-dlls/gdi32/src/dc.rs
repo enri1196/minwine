@@ -369,7 +369,7 @@ pub extern "system" fn Ellipse(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> u32
     dc(d::SHAPE, &[hdc, 2, s(l), s(t), s(r), s(b), 0, 0]) as u32
 }
 
-/// The arc of an ellipse, closed as `close` says (D1121).
+/// The arc of an ellipse, closed as `close` says (D1139).
 #[allow(clippy::too_many_arguments)]
 fn arc(hdc: SPtr, close: u64, l: i32, t: i32, r: i32, b: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
     let hdc = nt_types::wide_s(hdc);

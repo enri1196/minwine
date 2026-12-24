@@ -1,4 +1,4 @@
-# D1124. M11: the list view, header, tree view and progress bar
+# D1142. M11: the list view, header, tree view and progress bar
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -49,7 +49,7 @@ Two things around them:
   edition and WOW64; the other questions, about older Windows and about
   features minwine does not have, are FALSE. `IsUserAnAdmin` is
   CheckTokenMembership with the Administrators group (Learn), which is
-  enabled when the process runs elevated (D1120).
+  enabled when the process runs elevated (D1138).
 
 Tests: `m11_list_tree` and `m11_wow64_list_tree`; `m11_setup_calls` and
 `m11_wow64_setup` for the two functions.

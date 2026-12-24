@@ -568,7 +568,7 @@ fn members_image_paths_are_read_by_process_id() {
     assert_eq!(f.image_path_of_pid(41), Err(NtStatus::INVALID_PARAMETER), "no such member");
 }
 
-/// A 32-bit member's PEB32 tells the others what it is (D1134).
+/// A 32-bit member's PEB32 tells the others what it is (D1152).
 #[test]
 fn members_that_are_32_bit_say_so() {
     let f = Family::create(8, 16).unwrap();

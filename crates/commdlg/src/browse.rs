@@ -1,4 +1,4 @@
-//! The folder tree's pure rules (`SHBrowseForFolder`, D1127): which parts
+//! The folder tree's pure rules (`SHBrowseForFolder`, D1145): which parts
 //! of a path lie under a folder, what a folder of the tree is called, and
 //! the name a new folder is offered.
 

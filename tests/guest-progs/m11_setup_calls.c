@@ -2,7 +2,7 @@
 // link: user32 shell32 ole32 oleaut32 gdi32 uxtheme comctl32 advapi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1121): the small functions a Delphi-built installer looks up.
+// M11 (D1139): the small functions a Delphi-built installer looks up.
 //
 //   search   SetSearchPathMode: the flags, the safe order, PERMANENT
 //   dep      GetSystemDEPPolicy, GetProcessDEPPolicy, SetProcessDEPPolicy
@@ -13,8 +13,8 @@
 //   flat     the flat scroll bar functions
 //   ole      SHGetMalloc, SafeArrayPtrOfIndex, GetActiveObject, IsEqualGUID
 //   dialogs  CoCreateInstance of the file dialogs, their options and the
-//            customisation interface (D1125)
-//   ordinals shlwapi's IsOS and shell32's IsUserAnAdmin (D1124)
+//            customisation interface (D1143)
+//   ordinals shlwapi's IsOS and shell32's IsUserAnAdmin (D1142)
 //
 // Self-checking, from Learn.
 

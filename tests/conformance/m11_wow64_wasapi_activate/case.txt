@@ -1,4 +1,4 @@
-# m9_wasapi_activate in a 32-bit process (D1129): ActivateAudioInterfaceAsync and its completion handler.
+# m9_wasapi_activate in a 32-bit process (D1147): ActivateAudioInterfaceAsync and its completion handler.
 exe = m11_wow64_wasapi_activate.exe
 since = M11
 oracle = no

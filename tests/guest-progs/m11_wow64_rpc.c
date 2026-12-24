@@ -3,7 +3,7 @@
 // link: rpcrt4
 // cflags: -ffreestanding -fno-builtin -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
-// D1130: what the i686 rpcrt4.dll has: the UUID and string functions, the
+// D1148: what the i686 rpcrt4.dll has: the UUID and string functions, the
 // string bindings and binding handles, with the statuses m11_rpc.c checks in
 // the 64-bit one. The server runtime and MIDL's interpreted stubs are not
 // there: GetProcAddress gives NULL for them.

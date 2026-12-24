@@ -1,4 +1,4 @@
-# D1123. M11: what an installer's pages show: controls over each other, fonts and updates
+# D1141. M11: what an installer's pages show: controls over each other, fonts and updates
 
 - **Status:** active
 - **Recorded:** 2026-12-24

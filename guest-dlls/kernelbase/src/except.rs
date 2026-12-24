@@ -14,7 +14,7 @@ use guest_common::ptr::{self, GuestPtr, addr_of};
 #[cfg(not(target_arch = "x86"))]
 use guest_common::ptr::{read_u32, write_ptr, write_u32, write_u64};
 use nt_types::abi::{ExceptionRecord, disposition as disp};
-// x64 contexts only: x86 has no xstate yet (D1113).
+// x64 contexts only: x86 has no xstate yet (D1131).
 #[cfg(not(target_arch = "x86"))]
 use nt_types::abi::{Context, XmmSaveArea32};
 use nt_types::{Handle, NtStatus};
@@ -61,7 +61,7 @@ core::arch::global_asm!(
     "ret",
     ".seh_endproc",
 );
-// The same leaf on x86 (D1113), where `DebugBreak` is `stdcall` with no
+// The same leaf on x86 (D1131), where `DebugBreak` is `stdcall` with no
 // arguments: both spellings of the label, as the linker may look for either.
 #[cfg(all(windows, target_arch = "x86"))]
 core::arch::global_asm!(

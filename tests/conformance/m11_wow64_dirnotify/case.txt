@@ -1,4 +1,4 @@
-# M11, D1125, self-checking (tests/guest-progs/m11_wow64_dirnotify.c):
+# M11, D1143, self-checking (tests/guest-progs/m11_wow64_dirnotify.c):
 # m9_dirnotify built for x86. No goldens: it must exit 0 (D49).
 exe = m11_wow64_dirnotify.exe
 since = M11

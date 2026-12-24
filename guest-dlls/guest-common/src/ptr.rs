@@ -38,7 +38,7 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     NtStatus(GuestFn::<GateFn>::new(entry).call((call as *const RawCall,)))
 }
 
-/// Call through the transition page (D1107, D1110): in a 32-bit process the first
+/// Call through the transition page (D1125, D1128): in a 32-bit process the first
 /// 4 bytes of [`GATE_PAGE`] hold the address of the runtime's 32-bit entry,
 /// which takes the `RawCall`'s address in ECX and returns the status in EAX.
 #[cfg(target_arch = "x86")]
@@ -47,7 +47,7 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     // 32-bit code runs and stores the entry's address in its first word.
     let entry = unsafe { core::ptr::read_volatile(GATE_PAGE as *const u32) };
     let status: u32;
-    // SAFETY: the entry follows D1107's convention: ECX holds the address of
+    // SAFETY: the entry follows D1125's convention: ECX holds the address of
     // a live `RawCall`, EAX returns the status, EBX/ESI/EDI/EBP/ESP are
     // preserved and the rest of the C ABI's caller-saved state is not.
     unsafe {
@@ -62,7 +62,7 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
 }
 
 /// The segment register based at this thread's TEB: GS on x64, FS (the
-/// TEB32's LDT entry, D1107) on x86.
+/// TEB32's LDT entry, D1125) on x86.
 #[cfg(target_arch = "x86_64")]
 macro_rules! teb_seg {
     () => {
@@ -147,7 +147,7 @@ pub fn write_u64(addr: u64, v: u64) {
 }
 
 /// A pointer-sized word (`PVOID`, `HANDLE`, `SIZE_T`, `ULONG_PTR`): 8 bytes
-/// on x64, 4 on x86, where it is zero-extended (D1109, D1113). Every guest slot
+/// on x64, 4 on x86, where it is zero-extended (D1127, D1131). Every guest slot
 /// of one of these types is read and written through these, so that a 32-bit
 /// process's 4-byte slot is never written past.
 pub fn read_ptr(addr: u64) -> u64 {
@@ -261,7 +261,7 @@ pub fn teb() -> u64 {
     v
 }
 
-/// The 32-bit TEB (`fs:[0x18]`) of a WoW64 thread (D1107).
+/// The 32-bit TEB (`fs:[0x18]`) of a WoW64 thread (D1125).
 #[cfg(target_arch = "x86")]
 pub fn teb() -> u64 {
     let v: u32;
@@ -386,7 +386,7 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
-// RichEdit (D1126).
+// RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,
     nt_types::abi::CharRange,
@@ -400,7 +400,7 @@ pod!(
     nt_types::abi::TextEx,
     nt_types::abi::TextRange,
 );
-// The list, tree and progress controls (D1124).
+// The list, tree and progress controls (D1142).
 pod!(
     nt_types::abi::PbRange,
     nt_types::abi::LvItemW,
@@ -836,7 +836,7 @@ pod!(
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
 );
-// The structures ported to i686 (D1109); the rest are not re-exported there.
+// The structures ported to i686 (D1127); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
 pod!(
     nt_types::abi::WaveHdr,
@@ -1028,7 +1028,7 @@ pod!(
     pe_core::image::ImageDosHeader,
     pe_core::image::ImageNtHeaders32,
     pe_core::image::ImageNtHeaders64,
-    // D1115: the 64-bit list structures that are ported to i686 too.
+    // D1133: the 64-bit list structures that are ported to i686 too.
     nt_types::abi::Accel,
     nt_types::abi::Bitmap,
     nt_types::abi::BitmapCoreHeader,
@@ -1158,7 +1158,7 @@ unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 
 // SAFETY: `#[repr(C)]`: a `Ptr` and an array of `PsAttribute`s, which are
 // `Pod` (four `Ptr`s each, `Ptr`-aligned): 8 + 32 * N bytes on x64, 4 +
-// 16 * N on x86 (D1109), and no padding, for any `N`.
+// 16 * N on x86 (D1127), and no padding, for any `N`.
 unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 
 // SAFETY: a `#[repr(transparent)]` `u64` (and a zero-sized marker): any
@@ -1230,7 +1230,7 @@ impl<T> GuestPtr<T> {
         self.addr == 0
     }
 
-    /// The address as a pointer-sized argument of an export (D1109): what
+    /// The address as a pointer-sized argument of an export (D1127): what
     /// one export passes when it calls another.
     pub const fn arg(self) -> nt_types::Ptr {
         nt_types::narrow(self.addr)
@@ -1667,7 +1667,7 @@ pub fn cas_u32(addr: u64, old: u32, new: u32) -> bool {
 }
 
 // Pointer-sized words, atomically: the `u64` forms on x64, 4-byte words on
-// x86 (D1113). Values are zero-extended; wider ones are truncated.
+// x86 (D1131). Values are zero-extended; wider ones are truncated.
 
 fn atomic_ptr<'a>(addr: u64) -> &'a core::sync::atomic::AtomicUsize {
     // SAFETY: as for `atomic_u64`, for a naturally aligned pointer-sized word.
@@ -1765,7 +1765,7 @@ pub fn fence() {
 
 /// An `extern "system" fn` or `extern "C" fn` pointer type, of up to ten
 /// arguments, that code at a guest address can have (D682 item 9). The two are
-/// one convention on x64, and `stdcall` and `cdecl` on x86 (D1132).
+/// one convention on x64, and `stdcall` and `cdecl` on x86 (D1150).
 pub trait Signature: Copy {
     /// The arguments, as a tuple.
     type Args;
@@ -1775,7 +1775,7 @@ pub trait Signature: Copy {
     fn call_at(addr: u64, args: Self::Args) -> Self::Output;
 }
 
-/// An argument type a callback may take (D1109). On x64 every type; on
+/// An argument type a callback may take (D1127). On x64 every type; on
 /// i686 only those with a 32-bit meaning, so a callback still typed with a
 /// `u64` pointer fails to compile there instead of passing 8 bytes. A
 /// genuinely 64-bit argument goes through [`Arg64`].
@@ -1961,7 +1961,7 @@ pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
     )))
 }
 
-/// The calls above for `__cdecl` callbacks, the C runtime's (D1132): one
+/// The calls above for `__cdecl` callbacks, the C runtime's (D1150): one
 /// convention with them on x64, not on x86.
 pub mod cdecl {
     use super::{GuestFn, Ptr, narrow};
@@ -1996,7 +1996,7 @@ pub mod cdecl {
 }
 
 /// A `va_list`: the slots of a variadic call's arguments, 8 bytes each on
-/// Win64 and 4 on x86, where a `long long` or a `double` takes two (D1132).
+/// Win64 and 4 on x86, where a `long long` or a `double` takes two (D1150).
 #[derive(Clone, Copy, Debug)]
 pub struct VaList {
     /// The next slot.
@@ -2033,7 +2033,7 @@ impl VaList {
 
 // `u32 minwine_guarded_call32(u32 *args, u32 count, u32 handler, u32 *caught)`
 // (cdecl): `args[0](args[1], ..., args[count - 1])` under a registration of
-// its own (x86 SEH is a chain at `fs:[0]`, D1113) whose handler is `handler`.
+// its own (x86 SEH is a chain at `fs:[0]`, D1131) whose handler is `handler`.
 // ESP comes back from EBP, so a cdecl or a stdcall callee both return here.
 //
 // `minwine_guarded_caught32(u32 frame, u32 code)` (cdecl): where `handler`
@@ -2157,7 +2157,7 @@ pub fn guarded_caught32(frame: u64, code: u32) -> ! {
 
 /// Code that runs in another function's frame: the filters, handlers and
 /// funclets the x86 compilers emit, which take that function's EBP and no
-/// argument (D1132).
+/// argument (D1150).
 #[cfg(target_arch = "x86")]
 pub mod frame32 {
     #[cfg(windows)]

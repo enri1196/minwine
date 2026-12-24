@@ -1,4 +1,4 @@
-# M11, D1121, self-checking (tests/guest-progs/m11_wow64_gdi.c):
+# M11, D1139, self-checking (tests/guest-progs/m11_wow64_gdi.c):
 # m11_gdi_areas built for x86. No goldens: it must exit 0 (D49).
 exe = m11_wow64_gdi.exe
 since = M11

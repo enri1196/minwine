@@ -153,11 +153,11 @@ pub struct Runtime<H: Host> {
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
     pub(crate) raw_syscall_entry: AtomicU64,
-    /// The exe is i386 (WoW64, D1107): calls come from 32-bit code and go
-    /// through `nt_abi::wow64` (D1112).
+    /// The exe is i386 (WoW64, D1125): calls come from 32-bit code and go
+    /// through `nt_abi::wow64` (D1130).
     pub(crate) wow64: AtomicBool,
     /// The WoW64 process's PEB, PEB32 and 32-bit limit, once built: what
-    /// the call thunks need (D1114).
+    /// the call thunks need (D1132).
     pub(crate) wow64_process: OnceLock<Wow64Process>,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
@@ -759,7 +759,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Load ntdll, then the exe from `bytes` with its imports, in the range
-    /// it asks for (D1117). Returns the exe's image and base.
+    /// it asks for (D1135). Returns the exe's image and base.
     pub fn load_process_modules(&self, image_path: &str, bytes: &[u8]) -> Result<(Image, u64), RunError> {
         self.with_modules(|m, env| {
             m.set_application_path(image_path)?;
@@ -797,8 +797,8 @@ impl<H: Host> Runtime<H> {
     }
 
     /// A WoW64 process's PEB32 is built: point its `Ldr` at the loader
-    /// data, which is in the i686 layout there (D1114), and tell the NT layer
-    /// where it is (D1134).
+    /// data, which is in the i686 layout there (D1132), and tell the NT layer
+    /// where it is (D1152).
     pub fn set_peb32(&self, peb32: u32) -> Result<(), RunError> {
         let ldr = lock(&self.modules).ldr_data().unwrap_or(0) as u32;
         let at = u64::from(peb32) + Peb::x86_offset("ldr") as u64;
@@ -834,9 +834,9 @@ impl<H: Host> Runtime<H> {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
         }
         // In a WoW64 process that is the 32-bit ntdll's dispatcher, which
-        // takes the x86 frame (D1113), and the 32-bit RtlUserThreadStart,
+        // takes the x86 frame (D1131), and the 32-bit RtlUserThreadStart,
         // stdcall (start, parameter). Its other routines take 32-bit frames
-        // and contexts the host does not build yet (D1112).
+        // and contexts the host does not build yet (D1130).
         if self.is_wow64() {
             let addr = export("RtlUserThreadStart")?;
             self.thread_start.store(addr, Ordering::Relaxed);
@@ -1006,7 +1006,7 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn call_tls_callbacks(&self, s: &InitStep, reason: u64) -> Result<(), InitError> {
         let Some(array) = s.callbacks else { return Ok(()) };
         let via = if reason == DLL_THREAD_ATTACH { self.tls_routine.load(Ordering::Relaxed) } else { 0 };
-        // A 32-bit image's array holds 4-byte pointers (D1108).
+        // A 32-bit image's array holds 4-byte pointers (D1126).
         let width = if self.is_wow64() { 4 } else { 8 };
         let entry_at = |at: u64| {
             let mut b = [0u8; 8];
@@ -1030,7 +1030,7 @@ impl<H: Host> Runtime<H> {
         Ok(())
     }
 
-    /// The process's exe is i386 (D1107): set before any guest code runs.
+    /// The process's exe is i386 (D1125): set before any guest code runs.
     pub fn set_wow64(&self) {
         self.wow64.store(true, Ordering::Relaxed);
         lock(&self.modules).set_wow64();
@@ -1048,7 +1048,7 @@ impl<H: Host> Runtime<H> {
 
     /// Is a WoW64 thread's file system redirection on? The flag of
     /// Wow64DisableWow64FsRedirection, `TlsSlots[WOW64_TLS_FILESYSREDIR]` of
-    /// the TEB64 at `teb`, is nonzero while it is off (D1110).
+    /// the TEB64 at `teb`, is nonzero while it is off (D1128).
     pub(crate) fn fs_redirect(&self, teb: u64) -> bool {
         const WOW64_TLS_FILESYSREDIR: u64 = 8;
         let at = teb + std::mem::offset_of!(nt_types::abi::Teb, tls_slots) as u64 + WOW64_TLS_FILESYSREDIR * 8;
@@ -1056,7 +1056,7 @@ impl<H: Host> Runtime<H> {
         self.mem.read(at, &mut slot).is_ok() && slot == [0; 8]
     }
 
-    /// A call from 32-bit code (D1107 option 2, D1112, D1114): translated by
+    /// A call from 32-bit code (D1125 option 2, D1130, D1132): translated by
     /// `nt_abi::wow64` into the thread's thunk area, handled as a 64-bit
     /// call, its outputs converted back.
     fn dispatch32(&self, nr: Sysno, call: &RawCall) -> GateResult {
@@ -1076,7 +1076,7 @@ impl<H: Host> Runtime<H> {
             Ok(t) => t,
             Err(s) => {
                 if s == NtStatus::NOT_IMPLEMENTED {
-                    self.log(&format!("{nr:?} from 32-bit code is not converted yet (D1114)"));
+                    self.log(&format!("{nr:?} from 32-bit code is not converted yet (D1132)"));
                 }
                 return status(s);
             }
@@ -1831,7 +1831,7 @@ pub(crate) fn blocked<R>(f: impl FnOnce() -> R) -> R {
 
 /// The cookie `LdrLockLoaderLock` returns: the owner's thread id and the
 /// recursion level the call took, the low 16 bits of each: a `ULONG_PTR`,
-/// which has 32 bits in 32-bit code (D1125). The lock itself knows its owner.
+/// which has 32 bits in 32-bit code (D1143). The lock itself knows its owner.
 fn loader_cookie(tid: u32, count: u32) -> u64 {
     u64::from(tid << 16 | count & 0xFFFF)
 }

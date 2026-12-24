@@ -1,4 +1,4 @@
-//! `MinwineWindow`'s structures (D1115 rule 7), with hand-written x86 bytes.
+//! `MinwineWindow`'s structures (D1133 rule 7), with hand-written x86 bytes.
 
 use guest_mem::{GuestPtr, VecMemory};
 use nt_types::abi::{

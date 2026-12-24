@@ -1,9 +1,9 @@
-//! RichEdit's text (D1126): an RTF document's text, and the positions of a
+//! RichEdit's text (D1144): an RTF document's text, and the positions of a
 //! control whose paragraphs end in CR where the Edit control under it has
 //! CR LF.
 
 /// The message RichEdit configures its Edit control with, sent only straight
-/// to the Edit procedure: no Windows program sends it (D1126). `wParam` is
+/// to the Edit procedure: no Windows program sends it (D1144). `wParam` is
 /// one of [`set`]'s, `lParam` its value.
 pub const EM_RICH: u32 = 0xDF;
 

@@ -3,7 +3,7 @@
 // link: crypt32 advapi32
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
-// M11 WoW64: DPAPI with the user's and the machine's keys (D1125),
+// M11 WoW64: DPAPI with the user's and the machine's keys (D1143),
 // `m11_dpapi` built for x86.
 
 #include "nocrt32.h"

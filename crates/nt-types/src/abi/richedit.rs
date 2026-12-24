@@ -1,5 +1,5 @@
 //! RichEdit's structures (`richedit.h`), which the header packs to 4 on both
-//! targets (D1126). Offsets from llvm-mingw's header with clang's `offsetof`.
+//! targets (D1144). Offsets from llvm-mingw's header with clang's `offsetof`.
 
 use super::{NmHdr, Rect};
 

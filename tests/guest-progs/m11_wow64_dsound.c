@@ -2,5 +2,5 @@
 // level: crt
 // link: ole32
 //
-// m11_dsound.c in a 32-bit process (D1133), over the i686 dsound.dll and mmdevapi.dll.
+// m11_dsound.c in a 32-bit process (D1151), over the i686 dsound.dll and mmdevapi.dll.
 #include "m11_dsound.c"

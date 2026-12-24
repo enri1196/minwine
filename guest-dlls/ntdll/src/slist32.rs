@@ -1,5 +1,5 @@
 //! Interlocked singly linked lists (`SLIST_HEADER`) in the x86 layout
-//! (D1113): one 8-byte word, the first entry's address in its low 32 bits,
+//! (D1131): one 8-byte word, the first entry's address in its low 32 bits,
 //! the depth in the next 16 and a sequence number (against ABA) in the top
 //! 16. Every change is one `cmpxchg8b` of the whole header, which `winnt.h`
 //! aligns to 8 bytes. An entry's first 4 bytes are its `Next`.

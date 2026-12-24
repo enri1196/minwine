@@ -1,7 +1,7 @@
 //! The TLS directory (data directory 9), for static TLS (M2/M4).
 //!
 //! `IMAGE_TLS_DIRECTORY64` (PE32+) and `IMAGE_TLS_DIRECTORY32` (PE32,
-//! D1108) hold virtual addresses, not RVAs, and they are
+//! D1126) hold virtual addresses, not RVAs, and they are
 //! base-relocated like any other pointer. [`tls`] therefore takes the base
 //! the image's pointers currently refer to: the preferred base before
 //! [`crate::relocate`], the load base after it.

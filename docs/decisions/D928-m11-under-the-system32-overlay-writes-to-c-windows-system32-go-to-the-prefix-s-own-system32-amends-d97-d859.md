@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D1122
+- **Amended by:** D1140
 - **Superseded by:** —
 
 **Decision.** Under the `--system32` overlay, a change to a name directly in `C:\Windows\System32` is made in the prefix's own `drive_c/Windows/System32`, never in the overlay directory. That covers a new file or folder, an open that can write the file (write or append access, or a superseding or overwriting disposition), and an open with `DELETE` access (a delete, a delete on close, the source of a rename). A rename or hard link whose target is such a name also lands in the prefix. Which file a read sees does not change: the overlay's file wins for every name it has, and the prefix's answers for the rest (D859). The user made the call on 2026-12-15, after the VC++ runtime run of slice 3e below.

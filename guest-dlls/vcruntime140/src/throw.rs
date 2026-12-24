@@ -1,5 +1,5 @@
 //! `_CxxThrowException`, `__CxxFrameHandler3` (M8b Task 14, D165) and
-//! `__CxxLongjmpUnwind` (D1132).
+//! `__CxxLongjmpUnwind` (D1150).
 
 use nt_types::Ptr;
 
@@ -8,7 +8,7 @@ use crate::state::Vcr;
 
 /// `EXCEPTION_DISPOSITION __CxxFrameHandler3(EXCEPTION_RECORD *, void *EstablisherFrame,
 /// CONTEXT *, DISPATCHER_CONTEXT *)`: the FH3 frame handler (D165). The x86
-/// one is assembly (`vcruntime_eh::assembly!`, D1132).
+/// one is assembly (`vcruntime_eh::assembly!`, D1150).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
@@ -20,7 +20,7 @@ pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64,
 ///
 /// On x86 its symbol is `__CxxThrowException@8`, and the linker would take
 /// the plain name exported for ucrtbase's import; the export there is the
-/// label below (D1132).
+/// label below (D1150).
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 #[allow(non_snake_case)]
 pub extern "system" fn _CxxThrowException(object: Ptr, info: Ptr) -> ! {
@@ -43,7 +43,7 @@ core::arch::global_asm!(
     throw = sym _CxxThrowException,
 );
 
-/// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1132): what
+/// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
 /// `longjmp` calls for a function with C++ exception handling.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]

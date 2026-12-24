@@ -1,4 +1,4 @@
-# M11 WoW64 (D1133): ResolveDelayLoadedAPI and ResolveDelayLoadsFromDll in a
+# M11 WoW64 (D1151): ResolveDelayLoadedAPI and ResolveDelayLoadsFromDll in a
 # 32-bit program, whose thunks are 4 bytes (m9_delayload has the 64-bit
 # rules, checked against Windows). Self-checking: the program knows its own
 # import table and the DLL beside it (tests/guest-progs/m11_wow64_delayload.c).

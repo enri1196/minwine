@@ -12,7 +12,7 @@
 //!   over the `rpc` crate's interpreter.
 //!   Its `ptr.rs` has the variadic entry stubs and the guarded call (D967).
 //!
-//! The i686 build has the UUID, string and binding functions only (D1130):
+//! The i686 build has the UUID, string and binding functions only (D1148):
 //! the interpreter knows the x64 argument area and layouts alone.
 
 #![no_std]
@@ -29,7 +29,7 @@ mod server;
 #[cfg(not(target_arch = "x86"))]
 mod stub;
 
-/// What the 32-bit build has of the server runtime (D1130): nothing listens
+/// What the 32-bit build has of the server runtime (D1148): nothing listens
 /// and no call is active. The `RpcServer*` functions are left out.
 #[cfg(target_arch = "x86")]
 mod server {

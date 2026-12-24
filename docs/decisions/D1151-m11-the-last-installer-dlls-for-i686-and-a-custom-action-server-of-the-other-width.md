@@ -1,4 +1,4 @@
-# D1133. M11 the last installer DLLs for i686, and a custom action server of the other width (amends D930, D931, D1111, D1114)
+# D1151. M11 the last installer DLLs for i686, and a custom action server of the other width (amends D930, D931, D1129, D1132)
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -68,8 +68,8 @@ Microsoft's pages on `KEY_WOW64_64KEY`; no native run has checked it.
   for the other.
 - Running every DLL action in a server. It costs a process start per action
   and changes D930's results for nothing a package was seen to need.
-- 32-bit `msvcp140.dll` (D1132), `xaudio2_9.dll`, whose callbacks run inside
-  the host's mixing pass on 64-bit frames, and `vulkan-1.dll` (D1131).
+- 32-bit `msvcp140.dll` (D1150), `xaudio2_9.dll`, whose callbacks run inside
+  the host's mixing pass on 64-bit frames, and `vulkan-1.dll` (D1149).
 
 Cases: `m11_wow64_msi_database`, `m11_wow64_msi_install`,
 `m11_wow64_msi_custom_action`, `m11_msi_custom_action_dll32`,

@@ -246,7 +246,7 @@ pub extern "system" fn SetProcessAffinityMask(h: SPtr, mask: Ptr) -> u32 {
 
 /// `DEP_SYSTEM_POLICY_TYPE GetSystemDEPPolicy(void)`: AlwaysOn. Page
 /// protections hold for every program here, so none runs with data
-/// execution prevention off (D1121).
+/// execution prevention off (D1139).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemDEPPolicy() -> u32 {
     const ALWAYS_ON: u32 = 1;

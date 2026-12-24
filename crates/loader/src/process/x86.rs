@@ -1,7 +1,7 @@
-//! The 32-bit structures of a process whose exe is i386 (WoW64; D1106,
-//! D1107, D1110): `RTL_USER_PROCESS_PARAMETERS`, the `PEB` and the `TEB` as
+//! The 32-bit structures of a process whose exe is i386 (WoW64; D1124,
+//! D1125, D1128): `RTL_USER_PROCESS_PARAMETERS`, the `PEB` and the `TEB` as
 //! 32-bit code reads them, at the x86 offsets `nt_types::abi` gives each
-//! field (D1109). Every address is a `u32`: the runtime places these
+//! field (D1127). Every address is a `u32`: the runtime places these
 //! structures below the process's 32-bit limit, and converts each address
 //! with a checked cast before it gets here.
 
@@ -41,7 +41,7 @@ pub fn process_parameters_len(p: &ProcessParams) -> Result<usize, LoadError> {
 /// [`super::process_parameters`] lays out the 64-bit one: normalized, the
 /// structure followed by its string buffers, every pointer absolute. Handles
 /// are sign-extended values truncated to 32 bits, as a 32-bit `HANDLE`
-/// holds them (D1109). `environment` is the block's 32-bit address.
+/// holds them (D1127). `environment` is the block's 32-bit address.
 pub fn process_parameters(p: &ProcessParams, base: u32, environment: u32) -> Result<Vec<u8>, LoadError> {
     let strs = strings(p)?;
     let len = process_parameters_len(p)?;
@@ -107,29 +107,29 @@ pub struct TebInfo32 {
     pub deallocation_stack: u32,
     pub process_id: u32,
     pub thread_id: u32,
-    /// The 32-bit entry of the transition page (`WOW32Reserved`, D1110).
+    /// The 32-bit entry of the transition page (`WOW32Reserved`, D1128).
     pub transition: u32,
 }
 
 /// `NtTib.ExceptionList` at thread start: the end of the chain.
 pub const EXCEPTION_CHAIN_END: u32 = 0xFFFF_FFFF;
 
-/// `TEB32.WOW32Reserved` (D1110: `+0xC0`).
+/// `TEB32.WOW32Reserved` (D1128: `+0xC0`).
 pub const WOW32_RESERVED: usize = 0xC0;
 
 /// `TEB.WowTebOffset`: `+0x180C` in the TEB64, `+0xFDC` in the TEB32
-/// (D1110: `+0x2000` and `-0x2000`).
+/// (D1128: `+0x2000` and `-0x2000`).
 pub const WOW_TEB_OFFSET64: usize = 0x180C;
 pub const WOW_TEB_OFFSET32: usize = 0xFDC;
 
-/// The distance from a thread's TEB64 to its TEB32 (D1106).
+/// The distance from a thread's TEB64 to its TEB32 (D1124).
 pub const TEB32_OFFSET: u32 = 0x2000;
 
 /// The distance from a thread's TEB64 to its thunk area, after the TEB32:
-/// where the host widens what a 32-bit call points at (D1114).
+/// where the host widens what a 32-bit call points at (D1132).
 pub const THUNK_OFFSET: u32 = 0x4000;
 
-/// The thunk area's size: the largest converted output fits (D1114).
+/// The thunk area's size: the largest converted output fits (D1132).
 pub const THUNK_SIZE: u32 = 0x4_0000;
 
 /// A WoW64 thread's TEB block: TEB64, TEB32 and thunk area.
@@ -137,7 +137,7 @@ pub const TEB_BLOCK_SIZE: usize = (THUNK_OFFSET + THUNK_SIZE) as usize;
 
 /// The TEB32 ([`Teb::ALLOC_SIZE`] bytes): the NT_TIB with the end of the
 /// SEH chain, the stack, `Self`, the client id, the PEB32, and the fields
-/// D1110 observed.
+/// D1128 observed.
 pub fn teb(info: &TebInfo32) -> Vec<u8> {
     let mut b = vec![0u8; Teb::ALLOC_SIZE];
     let at = Teb::x86_offset;
@@ -155,7 +155,7 @@ pub fn teb(info: &TebInfo32) -> Vec<u8> {
     b
 }
 
-/// What 32-bit code's environment has instead (D1110's native run): the
+/// What 32-bit code's environment has instead (D1128's native run): the
 /// processor seen through WoW64, and the Program Files folders of 32-bit
 /// programs. Applied over the whole environment, `--env` included, as
 /// Windows sets them for every 32-bit process.
@@ -176,7 +176,7 @@ const NATIVE_ENVIRONMENT: [(&str, &str); 3] = [
 
 /// Mesa's driver choice (D1087), and where 32-bit code's environment keeps
 /// what 64-bit code's says: Zink needs Vulkan, which 32-bit programs do not
-/// have (D1131).
+/// have (D1149).
 const GALLIUM: &str = "GALLIUM_DRIVER";
 const GALLIUM64: &str = "GALLIUM_DRIVERW6432";
 

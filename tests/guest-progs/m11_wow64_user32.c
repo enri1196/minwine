@@ -2,7 +2,7 @@
 // arch: x86
 // link: user32 gdi32 ole32 oleaut32 shell32 comctl32 advapi32 uuid
 //
-// M11 WoW64 slice 4 (D1115, D1116): a 32-bit program over the 32-bit user32,
+// M11 WoW64 slice 4 (D1133, D1134): a 32-bit program over the 32-bit user32,
 // gdi32, ole32, oleaut32, shell32 and comctl32. Every structure it passes is
 // the x86 one, so a wrong width shows as a wrong field. Self-checking against
 // documented Windows behaviour (the case has `oracle = no`): it prints

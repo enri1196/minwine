@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: user32 shell32 ole32
 //
-// M11 (D1127): SHBrowseForFolder, which the Browse button of an NSIS installer
+// M11 (D1145): SHBrowseForFolder, which the Browse button of an NSIS installer
 // opens, and the functions that make an ID list from a path. Self-checking
 // against documented Windows behaviour (the case has `oracle = no`): it prints
 // "FAIL <check>" for each check that does not hold and exits with the number

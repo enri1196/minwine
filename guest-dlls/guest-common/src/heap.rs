@@ -774,10 +774,10 @@ macro_rules! virtual_memory {
 
         impl $crate::heap::PageImports for PageImports {
             fn allocate(process: u64, base: u64, size: u64, kind: u32, protect: u32) -> u32 {
-                // On i686 the pointer-sized arguments are 32-bit (D1109); `base`
+                // On i686 the pointer-sized arguments are 32-bit (D1127); `base`
                 // and `size` name `u64` slots, whose low halves 32-bit code's
                 // `PVOID` and `SIZE_T` are. `as _` fits both an import's
-                // wrapper (`u64` slots) and ntdll's own stubs (`Ptr`, D1115).
+                // wrapper (`u64` slots) and ntdll's own stubs (`Ptr`, D1133).
                 $alloc(process as _, base as _, 0, size as _, kind, protect)
             }
             fn free(process: u64, base: u64, size: u64, kind: u32) -> u32 {

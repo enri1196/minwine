@@ -1,4 +1,4 @@
-//! minwine's `regsvr32.exe` (M11, D1121).
+//! minwine's `regsvr32.exe` (M11, D1139).
 //!
 //! It loads the DLL on its command line and calls the DLL's
 //! `DllRegisterServer` or, with `/u`, `DllUnregisterServer`, and with `/i`

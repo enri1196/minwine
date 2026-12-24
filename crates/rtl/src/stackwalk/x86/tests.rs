@@ -83,7 +83,7 @@ fn starting<'a>(l: &'a [String], with: &str) -> Vec<&'a str> {
 #[test]
 fn the_report_names_the_registers_and_each_saved_ebp() {
     let l = lines(&process(), &regs(BASE + 0x1008, EBP0), END);
-    assert_eq!(l[0], "32-bit guest context and call stack (D843, D1125):");
+    assert_eq!(l[0], "32-bit guest context and call stack (D843, D1143):");
     assert!(l[1].starts_with(" eax=0x00000000 ecx=0x00000000"), "{}", l[1]);
     assert_eq!(l[3], " eip=0x10001008 eflags=0x00000246");
     assert_eq!(

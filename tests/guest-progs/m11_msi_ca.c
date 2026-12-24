@@ -16,7 +16,7 @@
 //           MsiGetActiveDatabase and a view), Language (MsiGetLanguage),
 //           FeatureError, FeatureInstalled and FeatureAction (what
 //           MsiGetFeatureStateW gives for the feature Main), NoFeature and
-//           NoComponent (the errors for names the package lacks) (D1133);
+//           NoComponent (the errors for names the package lacks) (D1151);
 //           and posts an INFO message with MsiProcessMessage
 //   Fail    returns ERROR_INSTALL_FAILURE
 //   Skip    returns ERROR_NO_MORE_ITEMS

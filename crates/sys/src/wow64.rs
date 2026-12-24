@@ -1,4 +1,4 @@
-//! The WoW64 mode switch (D1107, D1110, D1111): 32-bit guest code runs in the
+//! The WoW64 mode switch (D1125, D1128, D1129): 32-bit guest code runs in the
 //! same host thread under the Linux 32-bit code selector `0x23`.
 //!
 //! - **Into 32-bit code** ([`enter_guest32`], [`call_entry32_rearmed`]):
@@ -35,18 +35,18 @@ pub const CS32: u16 = 0x23;
 pub const DS32: u16 = 0x2B;
 
 /// Where the TEB64's `wow64_host_fs` is from the TEB32 (TEB32 = TEB64 +
-/// 0x2000, D1106; the field is at 0x1928 of the TEB64, D1111).
+/// 0x2000, D1124; the field is at 0x1928 of the TEB64, D1129).
 pub const HOST_FS_FROM_TEB32: i64 = 0x1928 - 0x2000;
 
 /// The transition page's 32-bit entry, which the page's first `u32` names
-/// (D1110).
+/// (D1128).
 pub const ENTRY32_OFFSET: u32 = 0x40;
 /// Its "back to 64" stub, the return address of every entry into 32-bit
 /// code.
 pub const RETURN32_OFFSET: u32 = 0x80;
 
 /// Whether this process runs 32-bit code: the signal prologue only reads
-/// FS's base (`rdfsbase`, which needs FSGSBASE, D1107) once it is set.
+/// FS's base (`rdfsbase`, which needs FSGSBASE, D1125) once it is set.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The handler [`hook`] stands in front of, per signal number.
@@ -221,12 +221,12 @@ unsafe extern "sysv64" {
     fn minwine_wow64_signal();
 }
 
-/// The bytes of the transition page at `page` (D1110): its first `u32` is
+/// The bytes of the transition page at `page` (D1128): its first `u32` is
 /// the 32-bit entry's address. The 32-bit entry and the "back to 64" stub
 /// far-jump to `0x33` stubs on the page, which jump on to the host.
 pub fn transition_page(page: u32) -> Vec<u8> {
     let mut p = vec![0xCCu8; 4096];
-    p[..4].copy_from_slice(&(page + ENTRY32_OFFSET).to_le_bytes()); // byte-offset: the page's entry word (D1110)
+    p[..4].copy_from_slice(&(page + ENTRY32_OFFSET).to_le_bytes()); // byte-offset: the page's entry word (D1128)
     let mut put = |at: u32, target: u64| {
         let at = at as usize;
         // jmp far 0x33:page+at+0x10
@@ -261,7 +261,7 @@ pub fn host_fs_base() -> io::Result<u64> {
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(base) }
 }
 
-/// Whether the host can run 32-bit code at all (D1107): the kernel lets user
+/// Whether the host can run 32-bit code at all (D1125): the kernel lets user
 /// code use FSGSBASE.
 pub fn host_supports_wow64() -> bool {
     // SAFETY: getauxval only reads the auxiliary vector.
@@ -273,7 +273,7 @@ pub fn host_supports_wow64() -> bool {
 /// LDT entries in use, one bit each.
 static LDT_USED: [AtomicU32; 256] = [const { AtomicU32::new(0) }; 256];
 
-/// An LDT entry whose base is a thread's TEB32 (D1107): its selector goes in
+/// An LDT entry whose base is a thread's TEB32 (D1125): its selector goes in
 /// FS while the thread runs 32-bit code. The entry is freed on drop.
 #[derive(Debug)]
 pub struct LdtEntry {

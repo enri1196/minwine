@@ -2,7 +2,7 @@
 //! `NtOpenProcess` can open, and `NtQueryInformationToken` for
 //! `TokenIntegrityLevel` and `TokenUser` (D794). Every process of a prefix
 //! runs as the prefix's one user, at the medium integrity level or, elevated,
-//! at the high one (D1120), so a token object holds nothing but its handle's
+//! at the high one (D1138), so a token object holds nothing but its handle's
 //! rights. Another process's token answers as this process's own does.
 //!
 //! D798: the process's own token can also be opened with
@@ -73,7 +73,7 @@ pub const TOKEN_OWNER: u32 = 4;
 pub const TOKEN_PRIMARY_GROUP: u32 = 5;
 pub const TOKEN_DEFAULT_DACL: u32 = 6;
 /// `TokenElevationType`, and its values `TokenElevationTypeDefault` and
-/// `TokenElevationTypeFull`; `TokenElevation` (D1120).
+/// `TokenElevationTypeFull`; `TokenElevation` (D1138).
 pub const TOKEN_ELEVATION_TYPE: u32 = 18;
 const ELEVATION_DEFAULT: u32 = 1;
 const ELEVATION_FULL: u32 = 2;
@@ -91,7 +91,7 @@ const LOCAL_SYSTEM: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
 const MAX_TOKEN_CLASS: u32 = 49;
 /// `SECURITY_MANDATORY_MEDIUM_RID`.
 pub const MEDIUM_RID: u32 = 0x2000;
-/// `SECURITY_MANDATORY_HIGH_RID`: an elevated process's level (D1120).
+/// `SECURITY_MANDATORY_HIGH_RID`: an elevated process's level (D1138).
 pub const HIGH_RID: u32 = 0x3000;
 /// `SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED`.
 const INTEGRITY_ATTRIBUTES: u32 = 0x60;

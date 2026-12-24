@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: user32 gdi32 shell32
 //
-// M11 (D1118): what installers call before anything else: shell32's file
+// M11 (D1136): what installers call before anything else: shell32's file
 // operations and file information, and small user32, gdi32 and kernel32
 // functions. Self-checking against documented Windows behaviour (the case
 // has `oracle = no`): it prints "FAIL <check>" for each check that does not

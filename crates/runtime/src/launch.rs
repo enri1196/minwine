@@ -188,7 +188,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The program a 32-bit creator's `image` names with its file system
-    /// redirection (D1110, D1121): `System32`'s is `SysWOW64`'s, and
+    /// redirection (D1128, D1139): `System32`'s is `SysWOW64`'s, and
     /// `Sysnative`'s the real `System32`'s. `None` if it stays as it is. A
     /// program SysWOW64 lacks is then System32's: minwine has some of its
     /// own only for x64.
@@ -217,7 +217,7 @@ impl<H: Host> Runtime<H> {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         // The image: found, a PE32+ x86-64 executable (D278), or a PE32 i386
-        // one, which runs as a 32-bit (WoW64) child (D1108).
+        // one, which runs as a 32-bit (WoW64) child (D1126).
         let mut image = utf16_string(&req.image)?;
         let mut found = None;
         if let Some(other) = self.wow64_image(&image)

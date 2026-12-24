@@ -870,7 +870,7 @@ QueryInformationJobObject
 ; processtopology-obsolete are hosted by kernel32).
 ProcessIdToSessionId
 SetProcessAffinityMask
-; M11 (D1121): kernel32's own, as on Windows.
+; M11 (D1139): kernel32's own, as on Windows.
 GetProcessDEPPolicy
 GetSystemDEPPolicy
 SetProcessDEPPolicy

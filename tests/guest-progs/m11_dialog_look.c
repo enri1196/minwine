@@ -2,7 +2,7 @@
 // link: user32 gdi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1123): how a dialog's fonts and controls look to an installer that
+// M11 (D1141): how a dialog's fonts and controls look to an installer that
 // draws its pages with them.
 //
 //   font     buttons keep the font they are given beside their state; a
@@ -260,7 +260,7 @@ static void test_menu(void) {
 }
 
 // A list box's horizontal bar is there only for an extent wider than it
-// (D1127), and always with LBS_DISABLENOSCROLL.
+// (D1145), and always with LBS_DISABLENOSCROLL.
 static void test_list_bar(void) {
     DWORD style = WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL;
     HWND l = CreateWindowExW(0, L"ListBox", 0, style, 0, 0, 100, 60, top, NULL, NULL, NULL);

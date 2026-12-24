@@ -1,12 +1,12 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
-// The environment of a child process of the other width (D1131; Learn, "WOW64
+// The environment of a child process of the other width (D1149; Learn, "WOW64
 // Implementation Details"): a 64-bit program starts the 32-bit build of this
 // source, m11_wow64_environment.exe, which starts this one again. Each checks
 // what its own variables say of the processor and the program folders. The
 // parent also asks IsWow64Process of the child, before its first instruction
-// (D1134).
+// (D1152).
 #include <windows.h>
 #ifdef __i386__
 #include "nocrt32.h"
@@ -54,7 +54,7 @@ static const char *vars[][3] = {
 };
 
 // Is `h` a process of the width it should have, for IsWow64Process and
-// IsWow64Process2 (D1134)?
+// IsWow64Process2 (D1152)?
 static int width(const char *what, HANDLE h, int is32) {
     typedef BOOL(WINAPI * two_fn)(HANDLE, USHORT *, USHORT *);
     two_fn two = (two_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2");

@@ -66,7 +66,7 @@ fn calls_are_same_converted_or_not_implemented() {
     assert_eq!(kind(Sysno::NtWriteFile), Kind32::Native32);
     assert_eq!(kind(Sysno::NtCreateFile), Kind32::Native32);
     assert_eq!(kind(Sysno::NtQueryInformationProcess), Kind32::Native32);
-    // Another thread's x86 CONTEXT (D1113).
+    // Another thread's x86 CONTEXT (D1131).
     assert_eq!(kind(Sysno::NtGetContextThread), Kind32::NoneYet);
     assert_eq!(kind(Sysno::NtQueueApcThread), Kind32::Same);
     let m = mem();
@@ -140,7 +140,7 @@ fn apc_routines_pass_as_they_are() {
     let t = translate(Sysno::NtWriteFile, &c, &CTX, &m).unwrap();
     assert_eq!(t.call.args[1..4], [0x44, 0x40_1000, 0x40_2000]);
     // The APC's IoStatusBlock argument is the marked address, whose low half
-    // ntdll passes on (D1125).
+    // ntdll passes on (D1143).
     assert_eq!(t.call.args[4] as u32, IOSB32 as u32);
     let c = RawCall::new(Sysno::NtSetTimer, &[0x44, OUT, 0x40_1000, 5, 0, 0, 0]);
     assert_eq!(translate(Sysno::NtSetTimer, &c, &CTX, &m).unwrap().call, c);

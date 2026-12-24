@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: user32 shell32 advapi32
 //
-// M11 (D1120): ShellExecute starts programs, and `runas` starts them
+// M11 (D1138): ShellExecute starts programs, and `runas` starts them
 // elevated.
 //
 //   token    this process: TokenElevation, TokenElevationType, the

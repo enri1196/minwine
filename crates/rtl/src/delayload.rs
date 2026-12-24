@@ -141,7 +141,7 @@ impl Info {
 /// hooks' calls.
 pub trait Env {
     /// The format of the process' images, which gives the width of an
-    /// `IMAGE_THUNK_DATA` and of the module-handle slot (D1133).
+    /// `IMAGE_THUNK_DATA` and of the module-handle slot (D1151).
     const FORMAT: Format;
     fn read_u8(&self, addr: u64) -> u8;
     fn read_u32(&self, addr: u64) -> u32;

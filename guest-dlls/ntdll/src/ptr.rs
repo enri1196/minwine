@@ -104,7 +104,7 @@ mod boxes {
     }
 }
 
-/// The x64-only half: the exception assembly (D1109; x86 has its own, D1113).
+/// The x64-only half: the exception assembly (D1127; x86 has its own, D1131).
 #[cfg(not(target_arch = "x86"))]
 mod x64 {
     use super::*;
@@ -228,7 +228,7 @@ mod x64 {
 }
 
 /// The x86 half: calls into the 32-bit exception assembly (except32.rs,
-/// D1113).
+/// D1131).
 #[cfg(target_arch = "x86")]
 mod x86 {
     unsafe extern "C" {
@@ -248,7 +248,7 @@ mod x86 {
     }
 
     /// Call an x86 exception handler, `handler(record, frame, context, dc)`,
-    /// behind a registration whose handler is `guard` (D1113).
+    /// behind a registration whose handler is `guard` (D1131).
     pub fn call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32 {
         // SAFETY: the assembly calls `handler` with the four arguments and
         // takes ESP back from EBP, so either calling convention returns; it
@@ -259,7 +259,7 @@ mod x86 {
     }
 
     /// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`
-    /// in the APC dispatch frame (except32.rs, D1125). The record's words hold
+    /// in the APC dispatch frame (except32.rs, D1143). The record's words hold
     /// 32-bit values; a status block's address has the mark the host knows it
     /// by above them (`nt_abi::iosb32`).
     pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
@@ -281,7 +281,7 @@ mod x86 {
 
     /// `RtlUnwind(target, NULL, NULL, 0)` through the export, which continues
     /// at this caller: every frame inside `target` unwound, and `target` at
-    /// the head of the chain (D1132).
+    /// the head of the chain (D1150).
     pub fn rtl_unwind32(target: u32) {
         // SAFETY: the export takes four stdcall arguments and comes back as a
         // call does, its registers restored; the handlers it calls are guest
@@ -333,7 +333,7 @@ core::arch::global_asm!(
 );
 
 // The same on x86 (cdecl), where the arguments are on the stack already:
-// the four fixed ones again, then the address of the fifth slot (D1132).
+// the four fixed ones again, then the address of the fifth slot (D1150).
 #[cfg(all(windows, target_arch = "x86"))]
 core::arch::global_asm!(
     "    .text",

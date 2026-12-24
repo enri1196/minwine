@@ -1,5 +1,5 @@
 //! The list view's, header's, tree view's and progress bar's structures
-//! (D1124): `commctrl.h`, for x64 and x86. `commctrl.rs` has the other
+//! (D1142): `commctrl.h`, for x64 and x86. `commctrl.rs` has the other
 //! controls'.
 //!
 //! Each offset was printed by clang with `offsetof` from mingw-w64's header

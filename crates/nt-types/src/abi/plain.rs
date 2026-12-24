@@ -82,8 +82,8 @@ impl<T> Plain for BuffPtr<T> {
     }
 }
 
-/// The conversion of a dual-layout structure (D1109) between its x64 and x86
-/// forms, for the host's WoW64 thunks (D1114). [`abi_struct!`](crate::abi_struct)
+/// The conversion of a dual-layout structure (D1127) between its x64 and x86
+/// forms, for the host's WoW64 thunks (D1132). [`abi_struct!`](crate::abi_struct)
 /// implements it for every structure declared with `x86 = `.
 #[cfg(target_pointer_width = "64")]
 pub trait Wow64Struct {
@@ -196,7 +196,7 @@ pub fn wow64_field(
     dst[n..].fill(0);
 }
 
-/// Byte equality of two strings in a constant (`x86_offset`, D1111).
+/// Byte equality of two strings in a constant (`x86_offset`, D1129).
 pub const fn str_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
@@ -291,7 +291,7 @@ macro_rules! plain_impl {
 #[macro_export]
 macro_rules! assert_layout {
     // The x64 layout: checked in 64-bit builds. An i686 build checks only the
-    // `x86:` form, which a structure gets when it is ported (D1109); until
+    // `x86:` form, which a structure gets when it is ported (D1127); until
     // then nt-types does not re-export it there.
     ($s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
         #[cfg(target_pointer_width = "64")]
@@ -301,7 +301,7 @@ macro_rules! assert_layout {
         #[cfg(target_pointer_width = "64")]
         $crate::assert_layout!(@check $s, size = $size, no_padding, { $($f: $off),+ });
     };
-    // The i686 layout (D1109), from clang's record layout of the same SDK
+    // The i686 layout (D1127), from clang's record layout of the same SDK
     // structure for i686.
     (x86: $s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
         #[cfg(target_pointer_width = "32")]
@@ -387,7 +387,7 @@ macro_rules! assert_layout {
 /// ```
 #[macro_export]
 macro_rules! abi_struct {
-    // A structure ported to i686 (D1109): `#[layout(size = X64, x86 = X86,
+    // A structure ported to i686 (D1127): `#[layout(size = X64, x86 = X86,
     // options)]` and each field `= x64_offset | x86_offset`, the i686
     // values from clang's record layout of the same SDK structure. A
     // length that differs comes from `crate::pick(x64, x86)`.
@@ -407,11 +407,11 @@ macro_rules! abi_struct {
         $crate::abi_struct!(@x86 $s, $size86, { $($f: $off86),+ }, $($opt)*);
 
         impl $s {
-            /// The size of the i686 layout (D1109), for 64-bit host code that
-            /// writes the 32-bit structure of a WoW64 process (D1111).
+            /// The size of the i686 layout (D1127), for 64-bit host code that
+            /// writes the 32-bit structure of a WoW64 process (D1129).
             pub const X86_SIZE: usize = $size86;
 
-            /// The offset of field `name` in the i686 layout (D1109, D1111).
+            /// The offset of field `name` in the i686 layout (D1127, D1129).
             /// Used in a constant, a name that is not a field fails to
             /// compile.
             pub const fn x86_offset(name: &str) -> usize {

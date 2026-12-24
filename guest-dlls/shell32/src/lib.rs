@@ -8,8 +8,8 @@
 //! the Recent folder, is in [`recent`] (D748). ShellExecuteA and
 //! ShellExecuteW, which start nothing, are in [`execute`] (D789).
 //! SHFileOperation is in [`fileop`] and SHGetFileInfo in [`fileinfo`]
-//! (D1118). The icons of files are in [`icons`] and the shell link object
-//! in [`link`] (D1121). Everything else of Windows'
+//! (D1136). The icons of files are in [`icons`] and the shell link object
+//! in [`link`] (D1139). Everything else of Windows'
 //! shell32 is a missing export.
 
 #![no_std]
@@ -592,9 +592,9 @@ pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, 
     hr::S_OK
 }
 
-/// `BOOL IsUserAnAdmin(void)`, also ordinal 680 (D1124): Learn's "wrapper
+/// `BOOL IsUserAnAdmin(void)`, also ordinal 680 (D1142): Learn's "wrapper
 /// for CheckTokenMembership" with the Administrators group, which this
-/// process's token has enabled when it runs elevated (D1120).
+/// process's token has enabled when it runs elevated (D1138).
 pub extern "system" fn IsUserAnAdmin() -> u32 {
     /// `WinBuiltinAdministratorsSid`.
     const ADMINISTRATORS: u32 = 26;
@@ -607,5 +607,5 @@ pub extern "system" fn IsUserAnAdmin() -> u32 {
     u32::from(made != 0 && k::CheckTokenMembership(0, sid, GuestPtr::of(&mut member).addr()) != 0 && member != 0)
 }
 
-// At Windows' ordinal, 680 (D1124).
+// At Windows' ordinal, 680 (D1142).
 guest_common::own_entry! { IsUserAnAdmin }

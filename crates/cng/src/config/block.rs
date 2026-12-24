@@ -51,7 +51,7 @@ pub mod constant {
 }
 
 /// The padding word that holds a kind's [`constant`]; x86's structures have
-/// no padding there (D1119).
+/// no padding there (D1137).
 pub type Constant = [u32; nt_types::pick(1, 0)];
 
 fn padding(constant: u32) -> Constant {

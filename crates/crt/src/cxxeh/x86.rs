@@ -1,4 +1,4 @@
-//! The engine for 32-bit code (WoW64, D1132): the x86 compilers' frame
+//! The engine for 32-bit code (WoW64, D1150): the x86 compilers' frame
 //! handling, whose tables have the x64 ones' shape with absolute addresses
 //! in place of RVAs, and whose frame keeps its own state.
 //!

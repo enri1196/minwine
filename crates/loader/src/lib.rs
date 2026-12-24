@@ -334,7 +334,7 @@ pub fn bind_imports_with(
         bindings.push(Binding { slot_rva: e.slot_rva, dll, symbol, provider: provider.to_string(), address });
     })?;
     for b in &bindings {
-        // A PE32 image (WoW64, D1108) has 4-byte slots.
+        // A PE32 image (WoW64, D1126) has 4-byte slots.
         if image.pe32plus {
             pe::write_iat_slot(mapped, b.slot_rva, b.address)?;
         } else {

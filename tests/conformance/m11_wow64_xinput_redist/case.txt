@@ -1,4 +1,4 @@
-# m11_xinput_redist in a 32-bit process (D1133): the older XInput DLLs over the i686 xinput1_4.dll.
+# m11_xinput_redist in a 32-bit process (D1151): the older XInput DLLs over the i686 xinput1_4.dll.
 exe = m11_wow64_xinput_redist.exe
 since = M11
 oracle = no

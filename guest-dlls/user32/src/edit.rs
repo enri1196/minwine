@@ -229,7 +229,7 @@ nt_types::abi_struct! {
         goal_x: i32 = 132,
         word: [u32; 2] = 136,
         wheel: i32 = 144,
-        /// `controls::edit::Rich`, zero without `RICH` (D1126).
+        /// `controls::edit::Rich`, zero without `RICH` (D1144).
         rich_back: u32 = 148,
         rich_text: u32 = 152,
         rich_events: u32 = 156,
@@ -2497,7 +2497,7 @@ pub extern "system" fn edit_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     }
 }
 
-/// RichEdit's settings for the Edit control under it (D1126).
+/// RichEdit's settings for the Edit control under it (D1144).
 fn set_rich(h: u64, what: u64, value: u64) -> u64 {
     use richedit::set;
     let Some(mut c) = Ctl::get(h) else { return 0 };

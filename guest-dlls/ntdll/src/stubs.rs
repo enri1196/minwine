@@ -2,7 +2,7 @@
 //! and calls through the gate page; none issues a `syscall` instruction.
 //! The `Zw*` names are aliases of the `Nt*` ones (`exports.def`).
 //!
-//! Argument types follow the SDK's declarations (D1109): pointers are `Ptr`
+//! Argument types follow the SDK's declarations (D1127): pointers are `Ptr`
 //! and handles `SPtr` (`u64` on x64, `u32` on i686), widened to `u64` at
 //! the top of each body (guest pointers are numbers, plan §4.3); `ULONG` is
 //! `u32`; `NTSTATUS` is returned as `u32`. The decoder truncates `ULONG`s
@@ -2819,7 +2819,7 @@ fn notify_sync(nr: Sysno, mut args: [u64; 12], argc: usize, event_at: usize, io_
     if args[async_at] as u8 != 0 {
         return call(nr, &args[..argc]);
     }
-    // A HANDLE: 4 bytes in the i686 build (D1109).
+    // A HANDLE: 4 bytes in the i686 build (D1127).
     let mut private: SPtr = 0;
     let event = if args[event_at] != 0 {
         args[event_at]

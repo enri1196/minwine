@@ -7,7 +7,7 @@
 //!
 //! - [`parse`]: header and section-table validation for the loader
 //!   (PE32+ x86-64); [`parse_x86`]: the same for a 32-bit (i386, PE32)
-//!   image, which only a 32-bit process loads (WoW64, D1107, D1108).
+//!   image, which only a 32-bit process loads (WoW64, D1125, D1126).
 //! - [`parse_image_file`]: the memory manager's validation for an image
 //!   section (`SEC_IMAGE`, D445): any machine Windows knows, PE32 or PE32+.
 //! - [`map`]: lay the image out in a zeroed buffer of `SizeOfImage` bytes,
@@ -76,7 +76,7 @@ pub enum PeError {
     NoOptionalHeader,
     /// An x86-64 image whose optional header is not PE32+.
     NotPe32Plus(u16),
-    /// An i386 image whose optional header is not PE32 (D1108).
+    /// An i386 image whose optional header is not PE32 (D1126).
     NotPe32(u16),
     /// An optional header magic that does not match the machine (image
     /// sections, D445).
@@ -314,7 +314,7 @@ enum Mode {
     /// checked.
     Loader,
     /// The loader of a 32-bit process: PE32 i386 only, the same checks as
-    /// [`Mode::Loader`] (D1108).
+    /// [`Mode::Loader`] (D1126).
     LoaderX86,
     /// An image section: any machine Windows knows, PE32 or PE32+, flat
     /// images, no entry point check, data directories past the image
@@ -345,7 +345,7 @@ pub fn parse_start(start: &[u8], file_len: usize) -> Result<Image, PeError> {
 }
 
 /// Parse and validate a PE32 i386 image for a 32-bit process (WoW64,
-/// D1108), with the loader's checks. Any other machine is
+/// D1126), with the loader's checks. Any other machine is
 /// `UnsupportedMachine`.
 pub fn parse_x86(bytes: &[u8]) -> Result<Image, PeError> {
     parse_with(bytes, bytes.len(), Mode::LoaderX86)
@@ -761,7 +761,7 @@ pub fn write_iat_slot(mapped: &mut [u8], rva: u32, value: u64) -> Result<(), PeE
 }
 
 /// Write an IAT slot (4 bytes, little-endian) of a mapped PE32 image. A
-/// value above 4 GiB cannot be bound into a 32-bit image (D1106).
+/// value above 4 GiB cannot be bound into a 32-bit image (D1124).
 pub fn write_iat_slot32(mapped: &mut [u8], rva: u32, value: u64) -> Result<(), PeError> {
     let value = u32::try_from(value).map_err(|_| PeError::BadImportDirectory { reason: "IAT value above 4 GiB" })?;
     let slot = mapped

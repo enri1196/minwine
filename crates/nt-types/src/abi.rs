@@ -79,7 +79,7 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
     PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use actctx::{
     ActCtxA, ActCtxDataDllRedirection, ActCtxDataDllRedirectionPathSegment, ActCtxDataWindowClassRedirection,
@@ -106,7 +106,7 @@ pub use listview::{
     NmListView, NmLvCacheHint, NmLvCustomDraw, NmLvDispInfoW, NmLvFindItemW, NmLvKeyDown, NmTreeViewW, NmTvCustomDraw,
     NmTvDispInfoW, PbRange, TvHitTestInfo, TvInsertStructW, TvItemExW, TvItemW, TvSortCb,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
@@ -121,7 +121,7 @@ pub use commdlg::{
     IFileDialogCustomizeVtbl, IFileDialogEventsVtbl, IFileOpenDialogVtbl, IFileSaveDialogVtbl, IOleWindowVtbl,
     IShellItemArrayVtbl, OfNotifyW, OpenFileNameW, PrintDlgExW, PrintDlgW,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use commdlg::{
     BrowseInfoW, ChooseColorW, ChooseFontW, ComdlgFilterSpec, IEnumShellItemsVtbl, IFileDialogControlEventsVtbl,
@@ -133,10 +133,10 @@ pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use console::KeyEventRecord;
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
@@ -148,7 +148,7 @@ pub use d3dcompiler::{
     D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
     RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use d3dcompiler::{
     D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
@@ -157,7 +157,7 @@ pub(crate) use d3dcompiler::{
 };
 #[cfg(target_pointer_width = "64")]
 pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 pub use dinput::{
@@ -172,14 +172,14 @@ pub use except::{
     M128A, MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, StackFrame64, SymbolInfo,
     TebActiveFrame, TebActiveFrameContext, UnwindInfoHeader, XmmSaveArea32, disposition,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 #[allow(unused_imports)]
 pub(crate) use except::{
     Context, DispatcherContext, ExceptionFrame, JumpBuffer, KnonvolatileContextPointers, M128A, MachineFrame,
     RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, TebActiveFrameContext, UnwindInfoHeader,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use except::{Address64, ExceptionRecord, StackFrame64, SymbolInfo, TebActiveFrame, XmmSaveArea32, disposition};
 #[cfg(target_pointer_width = "64")]
@@ -193,7 +193,7 @@ pub use file::{
     FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
     FileZeroDataInformation, SymlinkReparseHeader,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use file::{
     FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation, FileBasicInformation,
@@ -202,7 +202,7 @@ pub(crate) use file::{
     FileNameInformation, FileNamesInformation, FileNetworkOpenInformation, FileNotifyExtendedInformation,
     FileNotifyInformation, FileStandardInformation, FileZeroDataInformation,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use file::{
     DuplicateExtentsData, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
@@ -214,13 +214,13 @@ pub use firmware::{
     RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
     SmbiosSystemInformation, SystemFirmwareTableInformation,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use firmware::{
     RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
     SmbiosSystemInformation,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use firmware::SystemFirmwareTableInformation;
 #[cfg(target_pointer_width = "64")]
@@ -233,7 +233,7 @@ pub use gdi::{
     Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
     PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
     D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters,
@@ -242,7 +242,7 @@ pub(crate) use gdi::{
     FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogPalette, NewTextMetricW, OutlineTextMetricW,
     PaletteEntry, Panose, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
     Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW,
@@ -261,7 +261,7 @@ pub use info::{
     SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
     TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use info::{
     CountedReasonContextHead, FileIoCompletionInformation, IoCompletionBasicInformation, MutantBasicInformation,
@@ -269,7 +269,7 @@ pub(crate) use info::{
     SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
     TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
@@ -277,7 +277,7 @@ pub use info::{
 };
 #[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use mmdeviceapi::{
@@ -293,16 +293,16 @@ pub use ole::{
     IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg,
     StgMedium, Variant, VersionedStream,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl,
     IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, VersionedStream,
 };
-// Ported to i686 (D1109): their own x86 definitions (D1115).
+// Ported to i686 (D1127): their own x86 definitions (D1133).
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
 pub use plain::Plain;
@@ -312,7 +312,7 @@ pub use plain::field_size;
 pub use plain::{Wow64Convert, Wow64Struct};
 #[cfg(target_pointer_width = "64")]
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 #[cfg(target_pointer_width = "64")]
@@ -320,10 +320,10 @@ pub use process::{
     Curdir, IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, KSystemTime,
     KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock, UserApcRecord,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use process::{IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use process::{
     Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
@@ -334,7 +334,7 @@ pub use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
     RidDeviceInfoMouse,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
@@ -346,10 +346,10 @@ pub use registry::{
     KeyPidArray, KeyValueBasicInformation, KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA,
     ValentW,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use registry::{KeyOpenSubkeysInformation, KeyPidArray};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
@@ -365,18 +365,18 @@ pub use rtl::{
     OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use rtl::{
     DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, RtlBalancedNode, SlistHeader,
     function_table_type,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use rtl::{ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry};
 #[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 #[cfg(target_pointer_width = "64")]
@@ -389,13 +389,13 @@ pub use user::{
     Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect,
     ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use user::{
     ChangeFilterStruct, CopyDataStruct, IconMetricsA, IconMetricsW, KbdLlHookStruct, MonitorInfoExA, MonitorInfoExW,
     MsLlHookStruct, NonClientMetricsA,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CursorInfo, CwpRetStruct,
@@ -410,7 +410,7 @@ pub use usp10::{
 };
 #[cfg(target_pointer_width = "64")]
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 #[cfg(target_pointer_width = "64")]
@@ -429,13 +429,13 @@ pub use win32::{
     ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData,
     Win32FindDataW, Win32FindStreamData,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 #[allow(unused_imports)]
 pub(crate) use win32::{
     ExceptionPointers, GroupRelationship, MemAddressRequirements, MemExtendedParameter, ProcessorPowerInformation,
 };
-// Ported to i686 (D1109).
+// Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use win32::{
     ByHandleFileInformation, CacheRelationship, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
@@ -464,7 +464,7 @@ pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
     X3dAudioHandle, X3dAudioListener, X3dAudioVector,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
@@ -476,7 +476,7 @@ pub use xaudio2::{
     ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
     XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Not yet ported to i686 (D1127): visible inside nt-types only.
 pub use wow64::{
     ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,
     IoStatusBlock32, KeyValueEntry32, ObjectAttributes32, SectionBasicInformation32, SidAndAttributes32,
@@ -500,7 +500,7 @@ pub use xinput::{
 /// and may be NULL.
 #[repr(transparent)]
 pub struct BuffPtr<T> {
-    // Pointer-width (D1109): 4 bytes in an i686 build.
+    // Pointer-width (D1127): 4 bytes in an i686 build.
     addr: crate::Ptr,
     // `fn() -> T`: no `T` owned or borrowed, `Send`/`Sync` as a `u64`.
     _t: PhantomData<fn() -> T>,
@@ -697,7 +697,7 @@ crate::assert_layout!(ObjectAttributes, size = 48, {
 });
 crate::assert_layout!(IoStatusBlock, size = 16, no_padding, { status: 0, information: 8 });
 
-// The i686 layouts (D1109), from clang's record layouts of the same phnt
+// The i686 layouts (D1127), from clang's record layouts of the same phnt
 // structures for i686.
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(size_of::<BuffPtr<u16>>() == 4);

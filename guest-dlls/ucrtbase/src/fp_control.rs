@@ -1,5 +1,5 @@
 //! Documented control/status exports (D135): the SSE unit's, on x86 the x87
-//! unit's as well (D1132).
+//! unit's as well (D1150).
 use crt::abi::FEnv;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::{field, intrinsics};
@@ -179,7 +179,7 @@ pub extern "C" fn _set_FMA3_enable(_enable: i32) -> i32 {
 
 /// `int __control87_2(unsigned int new, unsigned int mask, unsigned int
 /// *x86_cw, unsigned int *sse2_cw)` (Learn "_control87, _controlfp,
-/// __control87_2", x86 only, D1132): changes the unit whose word is asked for
+/// __control87_2", x86 only, D1150): changes the unit whose word is asked for
 /// and reports it; a NULL leaves its unit alone. 1 for success.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
@@ -210,7 +210,7 @@ fn load_sse(mxcsr: u32) {
 }
 
 /// `void _statusfp2(unsigned int *px86, unsigned int *pSSE2)` (Learn
-/// "_status87, _statusfp, _statusfp2", x86 only, D1132): each unit's status,
+/// "_status87, _statusfp, _statusfp2", x86 only, D1150): each unit's status,
 /// a NULL not asked for.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
@@ -225,7 +225,7 @@ pub extern "C" fn _statusfp2(x86: Ptr, sse: Ptr) {
 }
 
 /// `int _set_SSE2_enable(int flag)` (Learn "_set_SSE2_enable", x86 only,
-/// D1132): whether the CRT's functions may use SSE2, which they do either
+/// D1150): whether the CRT's functions may use SSE2, which they do either
 /// way; the answer is the new setting.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]

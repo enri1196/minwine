@@ -192,7 +192,7 @@ fn process_parameters_layout() {
     let b = process_parameters(&p, base).unwrap();
     let s = params_of(&b);
     assert_eq!((s.console_flags, s._pad0), (1, [0; 4]), "D654 item 2: CREATE_NEW_PROCESS_GROUP");
-    assert_eq!((s.window_flags, s.show_window_flags), (1, 7), "D1120: STARTF_USESHOWWINDOW");
+    assert_eq!((s.window_flags, s.show_window_flags), (1, 7), "D1138: STARTF_USESHOWWINDOW");
     assert_eq!(unicode_at(&b, base, s.current_directory.dos_path), (r"C:\work\".into(), 520));
     assert_eq!(unicode_at(&b, base, s.image_path_name).0, r"C:\app\t.exe");
     assert_eq!(unicode_at(&b, base, s.command_line).0, r"C:\app\t.exe a");

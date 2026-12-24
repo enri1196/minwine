@@ -57,7 +57,7 @@ guest_common::own_entry! {
 }
 
 /// `HRESULT GetActiveObject(REFCLSID, void *reserved, IUnknown **)`
-/// (D1121): MK_E_UNAVAILABLE and NULL. RegisterActiveObject is not
+/// (D1139): MK_E_UNAVAILABLE and NULL. RegisterActiveObject is not
 /// implemented, so no object is ever registered as active.
 extern "system" fn active_object(_clsid: Ptr, _reserved: Ptr, out: Ptr) -> u32 {
     const MK_E_UNAVAILABLE: u32 = 0x8004_01E3;

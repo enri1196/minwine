@@ -1,5 +1,5 @@
 ; The names only the 32-bit vcruntime140 exports, besides exports.def's
-; (D1132). C SEH and setjmp live in ntdll (D80).
+; (D1150). C SEH and setjmp live in ntdll (D80).
 _except_handler2 = ntdll._except_handler2
 _except_handler3 = ntdll._except_handler3
 _except_handler4_common = ntdll._except_handler4_common

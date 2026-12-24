@@ -1,4 +1,4 @@
-# D1126. M11: RichEdit is the Edit control with RTF read as text
+# D1144. M11: RichEdit is the Edit control with RTF read as text
 
 - **Status:** active
 - **Recorded:** 2026-12-24

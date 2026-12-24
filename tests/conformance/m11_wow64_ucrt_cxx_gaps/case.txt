@@ -1,4 +1,4 @@
-# D1132: m11_ucrt_cxx_gaps in a 32-bit process, the x86 C++ exception ABI
+# D1150: m11_ucrt_cxx_gaps in a 32-bit process, the x86 C++ exception ABI
 # (tests/guest-progs/m11_wow64_ucrt_cxx_gaps.cpp).
 # Checked by the program itself; no goldens: it must exit 0.
 exe = m11_wow64_ucrt_cxx_gaps.exe

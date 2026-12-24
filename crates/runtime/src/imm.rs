@@ -219,7 +219,7 @@ impl<H: Host> Runtime<H> {
         let block = GuestPtr::<LockedImc>::new(c.block);
         let ic = c.input_context(block.addr());
         if self.is_wow64() {
-            // The 32-bit program's structure is the shorter one (D1125).
+            // The 32-bit program's structure is the shorter one (D1143).
             let mut x86 = [0; InputContext::X86_SIZE];
             InputContext::convert(false, &guest_mem::to_bytes(&ic), &mut x86, &mut |p| p);
             self.mem.write(block.addr(), &x86).map_err(|_| BAD_POINTER)?;

@@ -1,4 +1,4 @@
-//! `SHGetFileInfoW` and `SHGetFileInfoA` (D1118): a file's display name,
+//! `SHGetFileInfoW` and `SHGetFileInfoA` (D1136): a file's display name,
 //! type name and shell attributes. minwine has no system image list and
 //! gives no icon: the forms that ask for one (`SHGFI_ICON`,
 //! `SHGFI_SYSICONINDEX`, `SHGFI_ICONLOCATION`) and `SHGFI_EXETYPE` return 0,

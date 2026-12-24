@@ -1,4 +1,4 @@
-//! `msctls_progress32` (D1124): PBM_*'s range, position, step, marquee,
+//! `msctls_progress32` (D1142): PBM_*'s range, position, step, marquee,
 //! colours and state, and the classic look. The rules are
 //! `controls::progress`'s.
 

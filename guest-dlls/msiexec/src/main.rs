@@ -48,7 +48,7 @@ fn run() -> u32 {
     let n = command_line(&mut utf8);
     let line = core::str::from_utf8(&utf8[..n]).unwrap_or("");
     // msi.dll's own option: run a DLL custom action of this width for the
-    // process at the other end of two inherited pipes (D1133).
+    // process at the other end of two inherited pipes (D1151).
     if let Some((read, write)) = custom_action(after_program_name(line)) {
         return imports::minwine_custom_action(read, write);
     }

@@ -1,4 +1,4 @@
-//! The reasons a window gives for blocking the system's shutdown (D1121):
+//! The reasons a window gives for blocking the system's shutdown (D1139):
 //! kept with the window, as a property, until it takes them back. minwine
 //! never shuts the system down, so nothing shows them.
 

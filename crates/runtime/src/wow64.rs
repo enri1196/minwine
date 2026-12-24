@@ -1,4 +1,4 @@
-//! A process whose exe is i386 (WoW64; D1106 to D1112): its 32-bit structures
+//! A process whose exe is i386 (WoW64; D1124 to D1130): its 32-bit structures
 //! and how the host calls its 32-bit code.
 //!
 //! The process keeps the 64-bit structures the host works with (the PEB,
@@ -23,7 +23,7 @@ use crate::vm::{Host, Protect, Vm};
 /// `IMAGE_FILE_LARGE_ADDRESS_AWARE`.
 const LARGE_ADDRESS_AWARE: u16 = 0x20;
 
-/// The end (exclusive) of what an i386 exe's code can address (D1106, D1110):
+/// The end (exclusive) of what an i386 exe's code can address (D1124, D1128):
 /// `0x7FFF_0000`, or `0xFFFF_0000` for a large-address-aware exe.
 pub fn limit32(image: &Image) -> u64 {
     if image.characteristics & LARGE_ADDRESS_AWARE != 0 { 0xFFFF_0000 } else { 0x7FFF_0000 }
@@ -31,10 +31,10 @@ pub fn limit32(image: &Image) -> u64 {
 
 /// An address 32-bit code is handed: below 4 GiB, or the start fails.
 fn addr32(what: &'static str, v: u64) -> Result<u32, RunError> {
-    u32::try_from(v).map_err(|_| RunError::Host { what, err: format!("{v:#x} is above 4 GiB (D1106)") })
+    u32::try_from(v).map_err(|_| RunError::Host { what, err: format!("{v:#x} is above 4 GiB (D1124)") })
 }
 
-/// What the call thunks need of a WoW64 process (D1114): its PEB, the
+/// What the call thunks need of a WoW64 process (D1132): its PEB, the
 /// PEB32 32-bit code is given instead, and the highest address 32-bit code
 /// can use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub struct Wow64Process {
     pub peb32: u64,
     pub user_max: u64,
     /// The 32-bit entry of the transition page, each TEB32's
-    /// `WOW32Reserved` (D1110).
+    /// `WOW32Reserved` (D1128).
     pub transition: u32,
 }
 
@@ -56,10 +56,10 @@ pub struct Process32 {
     pub entry: u32,
 }
 
-/// The 32-bit half of a built process `p` (D1106): the environment block
+/// The 32-bit half of a built process `p` (D1124): the environment block
 /// again, the 32-bit process parameters, the PEB32, and the main thread's
 /// TEB32 in its TEB block. `transition` is the 32-bit entry of the
-/// transition page, for `WOW32Reserved` (D1110).
+/// transition page, for `WOW32Reserved` (D1128).
 pub fn build32<H: Host>(
     vm: &mut Vm<H>,
     spec: &ProcessSpec,
@@ -121,7 +121,7 @@ pub struct Stack32 {
     pub deallocation: u64,
 }
 
-/// Write the TEB32 of the thread whose TEB block is at `teb64` (D1107): at
+/// Write the TEB32 of the thread whose TEB block is at `teb64` (D1125): at
 /// the TEB64 plus `0x2000`, the TEB64's `WowTebOffset` pointing at it.
 /// `ids` is the (process, thread) id pair. Returns the TEB32's address.
 pub fn write_teb32<H: Host>(

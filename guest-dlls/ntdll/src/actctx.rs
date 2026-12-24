@@ -409,7 +409,7 @@ impl Stack {
 
     /// The high half of every cookie this stack issues. A cookie is a
     /// `ULONG_PTR`: in 32-bit code its high 16 bits are the marker and 12
-    /// bits of the stack's id, its low 16 the sequence (D1135).
+    /// bits of the stack's id, its low 16 the sequence (D1153).
     fn cookie_high(self) -> u64 {
         let id = u64::from(field!(self.0, ActivationContextStack.stack_id).read());
         if cfg!(target_arch = "x86") { 0x1000_0000 | (id & 0xFFF) << 16 } else { (0x1000_0000 | id) << 32 }

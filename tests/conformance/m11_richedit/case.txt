@@ -1,4 +1,4 @@
-# M11, D1126, self-checking (tests/guest-progs/m11_richedit.c): the RichEdit
+# M11, D1144, self-checking (tests/guest-progs/m11_richedit.c): the RichEdit
 # classes of riched20.dll and msftedit.dll: RTF and text streams, positions
 # with a paragraph's end as one character, the text messages, the event mask,
 # the colours and the font. No goldens: it must exit 0 (D49).

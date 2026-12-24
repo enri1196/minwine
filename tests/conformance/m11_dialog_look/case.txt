@@ -1,4 +1,4 @@
-# M11, D1123, self-checking (tests/guest-progs/m11_dialog_look.c): the font of
+# M11, D1141, self-checking (tests/guest-progs/m11_dialog_look.c): the font of
 # buttons, of a dialog and of a menu bar, SS_BITMAP statics, a group box over
 # its controls and the background of a static's text. No goldens: it must exit 0 (D49).
 exe = m11_dialog_look.exe

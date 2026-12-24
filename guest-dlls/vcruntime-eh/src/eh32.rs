@@ -1,4 +1,4 @@
-//! The C++ exception glue of 32-bit code (WoW64, D1132), generic over the
+//! The C++ exception glue of 32-bit code (WoW64, D1150), generic over the
 //! DLL's [`Runtime`](crate::Runtime): the frame handler of the x86
 //! compilers, the catch blocks it runs, and `_CxxThrowException`. The tables
 //! are decoded and matched by `crt::cxxeh::x86`.

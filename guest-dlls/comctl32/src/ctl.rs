@@ -934,7 +934,7 @@ pub(crate) fn sorted(n: usize, after: impl FnMut(u32, u32) -> bool) -> Option<(H
 
 // ------------------------------------------------------------ messages every control answers
 
-/// The messages the newer controls (D1124) answer alike: the block's end,
+/// The messages the newer controls (D1142) answer alike: the block's end,
 /// the font, the notification format and CCM_*. The rest are
 /// DefWindowProc's.
 pub(crate) fn default(h: u64, m: u32, wp: u64, lp: u64) -> u64 {

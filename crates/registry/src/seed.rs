@@ -22,10 +22,10 @@
 //! as Windows spells it and the Games task's values, level 15 (D855) the
 //! Visual C++ runtime's key ([`vc_runtime_entries`]), level 16 (D929) the
 //! processor architecture, level 17 (D958) the machine's `MachineGuid`
-//! ([`machine_guid`]), level 18 (M11, D1110) the 32-bit view's own
-//! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1121) the shell
-//! classes of both views, level 20 (D1129) the 32-bit view's device
-//! enumerator, level 21 (D1133) DirectInput's classes there.
+//! ([`machine_guid`]), level 18 (M11, D1128) the 32-bit view's own
+//! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1139) the shell
+//! classes of both views, level 20 (D1147) the 32-bit view's device
+//! enumerator, level 21 (D1151) DirectInput's classes there.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
@@ -781,13 +781,13 @@ fn environment_entries() -> Vec<Entry> {
     }]
 }
 
-/// The 32-bit view's `Windows\CurrentVersion` (D1110).
+/// The 32-bit view's `Windows\CurrentVersion` (D1128).
 pub const WOW64_WINDOWS_CURRENT_VERSION: &str = r"SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion";
 
-/// The 32-bit view's `Windows NT\CurrentVersion` (D1110).
+/// The 32-bit view's `Windows NT\CurrentVersion` (D1128).
 pub const WOW64_CURRENT_VERSION: &str = r"SOFTWARE\Wow6432Node\Microsoft\Windows NT\CurrentVersion";
 
-/// Level 18 (M11, D1110): what a 32-bit program reads through the 32-bit
+/// Level 18 (M11, D1128): what a 32-bit program reads through the 32-bit
 /// view, which redirects both `CurrentVersion` keys (D305). Its
 /// `Windows\CurrentVersion` names `Program Files (x86)` as the program
 /// folder, as Windows' does, the `(x86)` and `W6432` values as the 64-bit
@@ -819,7 +819,7 @@ fn wow64_entries(ctx: &Context<'_>) -> Vec<Entry> {
 }
 
 /// `CLSID_ShellLink` in both views and the file dialogs in the 32-bit one
-/// (D1121): the class key, its server key, the class's name and its
+/// (D1139): the class key, its server key, the class's name and its
 /// server, which in the 32-bit view is the DLL in SysWOW64.
 pub const SHELL_CLASSES: [(&str, &str, &str, &str); 4] = [
     (
@@ -848,7 +848,7 @@ pub const SHELL_CLASSES: [(&str, &str, &str, &str); 4] = [
     ),
 ];
 
-/// Level 19 (M11, D1121): [`SHELL_CLASSES`], in [`dialog_entries`]' shape.
+/// Level 19 (M11, D1139): [`SHELL_CLASSES`], in [`dialog_entries`]' shape.
 fn shell_class_entries() -> Vec<Entry> {
     let key = |path| Entry { level: 19, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
     let mut out = Vec::new();
@@ -862,13 +862,13 @@ fn shell_class_entries() -> Vec<Entry> {
     out
 }
 
-/// [`MMDEVICE_CLASS`] in the 32-bit view (D1129).
+/// [`MMDEVICE_CLASS`] in the 32-bit view (D1147).
 pub const WOW64_MMDEVICE_CLASS: (&str, &str) = (
     r"SOFTWARE\Classes\Wow6432Node\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}",
     r"SOFTWARE\Classes\Wow6432Node\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}\InprocServer32",
 );
 
-/// Level 20 (M11, D1129): MMDeviceEnumerator for 32-bit programs, as
+/// Level 20 (M11, D1147): MMDeviceEnumerator for 32-bit programs, as
 /// [`audio_entries`] has it with the server of SysWOW64.
 fn wow64_audio_entries() -> Vec<Entry> {
     let key = |path| Entry { level: 20, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
@@ -885,7 +885,7 @@ fn wow64_audio_entries() -> Vec<Entry> {
     ]
 }
 
-/// Level 21 (M11, D1133): [`DIRECTINPUT_CLASSES`] for 32-bit programs, as
+/// Level 21 (M11, D1151): [`DIRECTINPUT_CLASSES`] for 32-bit programs, as
 /// [`com_entries`] has them with the servers of SysWOW64 (inferred).
 fn wow64_directinput_entries() -> Vec<Entry> {
     let key = |path| Entry { level: 21, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };

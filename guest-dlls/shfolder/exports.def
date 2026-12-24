@@ -1,4 +1,4 @@
-; Exports of our shfolder.dll (M11, D1118): the two folder functions that
+; Exports of our shfolder.dll (M11, D1136): the two folder functions that
 ; shell32 has had since Windows 2000, code of its own on Windows
 ; (api/reference/exports-x64.tsv), here entries that run shell32's.
 LIBRARY shfolder.dll

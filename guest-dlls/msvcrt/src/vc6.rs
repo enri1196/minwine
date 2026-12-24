@@ -1,5 +1,5 @@
 //! What programs of the 32-bit compilers that used msvcrt.dll as their C
-//! runtime (Visual C++ 6 and its kin) import besides the C library (D1132):
+//! runtime (Visual C++ 6 and its kin) import besides the C library (D1150):
 //! `_EH_prolog`, the pointers to `_fmode` and `_commode`, `_adjust_fdiv`, and
 //! `type_info`'s vftable and destructor. `exports32.def` forwards the rest to
 //! ucrtbase and ntdll. Only the i686 DLL has this module.

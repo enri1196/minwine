@@ -1,4 +1,4 @@
-//! mpr.dll (D1119): the Windows networking (WNet) functions an installer's
+//! mpr.dll (D1137): the Windows networking (WNet) functions an installer's
 //! folder page asks about a drive. minwine has no network provider and
 //! connects no drive letter, so the answers are the documented errors for
 //! that: no drive is connected and no network can be listed. The error is

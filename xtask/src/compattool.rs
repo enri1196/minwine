@@ -119,7 +119,7 @@ fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
 const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 
 /// A staged component: the command that stages it, its DLLs in `system32`
-/// and its 32-bit ones in `syswow64` (D1131), and its licence texts in `licenses/<folder>`, each with its pinned SHA-256.
+/// and its 32-bit ones in `syswow64` (D1149), and its licence texts in `licenses/<folder>`, each with its pinned SHA-256.
 #[derive(Clone, Copy)]
 pub(crate) struct Staged<'a> {
     pub command: &'a str,

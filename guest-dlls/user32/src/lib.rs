@@ -798,7 +798,7 @@ pub extern "system" fn DefWindowProcA(hwnd: SPtr, message: u32, wparam: Ptr, lpa
 const SW_SHOWDEFAULT: i32 = 10;
 
 /// `STARTUPINFO.wShowWindow` where the creator gave one, else
-/// `SW_SHOWDEFAULT` itself (Learn's ShowWindow, D1120).
+/// `SW_SHOWDEFAULT` itself (Learn's ShowWindow, D1138).
 fn default_show() -> i32 {
     use nt_types::{abi::StartupInfoW, create_process::STARTF_USESHOWWINDOW};
     let mut si = StartupInfoW::default();
@@ -832,7 +832,7 @@ pub extern "system" fn ShowWindow(hwnd: SPtr, command: i32) -> u32 {
 
 /// `BOOL AnimateWindow(HWND, DWORD ms, DWORD flags)`: the window is shown
 /// (activated with AW_ACTIVATE) or, with AW_HIDE, hidden, at once: no
-/// animation is played (D1121). A window that is so already fails, as Learn
+/// animation is played (D1139). A window that is so already fails, as Learn
 /// has it.
 #[unsafe(no_mangle)]
 pub extern "system" fn AnimateWindow(hwnd: SPtr, _ms: u32, flags: u32) -> u32 {
@@ -1710,7 +1710,7 @@ pub extern "system" fn ValidateRgn(hwnd: SPtr, hrgn: SPtr) -> u32 {
 /// The messages RDW_ERASENOW and RDW_UPDATENOW (`flags`) are for, sent now
 /// to `hwnd` and then to its children in z-order: with RDW_ALLCHILDREN,
 /// without RDW_NOCHILDREN if the window does not clip its children (Learn,
-/// RedrawWindow; D1123).
+/// RedrawWindow; D1141).
 fn update_now(hwnd: u64, flags: u32) {
     if flags & RDW_ERASENOW != 0 {
         erase_now(hwnd);
@@ -1726,7 +1726,7 @@ fn update_now(hwnd: u64, flags: u32) {
 }
 
 /// UpdateWindow sends WM_PAINT now if the update region is not empty, and
-/// to the children that have one (D1123: not documented; Wine and ReactOS
+/// to the children that have one (D1141: not documented; Wine and ReactOS
 /// agree on it).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateWindow(hwnd: SPtr) -> u32 {

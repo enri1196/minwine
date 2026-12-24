@@ -1,6 +1,6 @@
 //! Compiles the system default activation context (D316) once, here, rather
 //! than at every process start (D1066): `$OUT_DIR/system_default.actctx`, and
-//! `system_default_x86.actctx` for 32-bit processes (D1135), which `src/actctx.rs` includes.
+//! `system_default_x86.actctx` for 32-bit processes (D1153), which `src/actctx.rs` includes.
 
 use std::path::Path;
 

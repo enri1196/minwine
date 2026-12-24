@@ -1,7 +1,7 @@
 // FAULT_CODE(code, call): run `call` and store the code of the exception it
 // raises in `code`, which stays as it was when it raises none. On x86-64
 // this is `__try`. clang's MinGW x86 target has no `__try`, so there a
-// vectored handler sends the thread to a `__builtin_longjmp` (D1129).
+// vectored handler sends the thread to a `__builtin_longjmp` (D1147).
 #pragma once
 #include <windows.h>
 

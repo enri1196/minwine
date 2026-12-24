@@ -1,4 +1,4 @@
-# D1119. M11 WoW64: the security, shell and debugging DLLs for 32-bit programs
+# D1137. M11 WoW64: the security, shell and debugging DLLs for 32-bit programs
 
 - **Status:** active
 - **Recorded:** 2026-12-23
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** The 32-bit set grows from 16 to 29 DLLs: bcrypt, crypt32, wintrust, wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version and dbghelp, ported by D1116's rules, and a new `mpr.dll`, which both widths get. These are what the Notepad++ 8.9.9 and WinMerge 2.16.44 installers import beyond the first set. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.
+**Decision.** The 32-bit set grows from 16 to 29 DLLs: bcrypt, crypt32, wintrust, wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version and dbghelp, ported by D1134's rules, and a new `mpr.dll`, which both widths get. These are what the Notepad++ 8.9.9 and WinMerge 2.16.44 installers import beyond the first set. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.
 
 ## The ports
 

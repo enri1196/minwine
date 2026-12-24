@@ -1,4 +1,4 @@
-# The 32-bit rpcrt4.dll (D1130), self-checking: UUIDs, string bindings and
+# The 32-bit rpcrt4.dll (D1148), self-checking: UUIDs, string bindings and
 # binding handles; the server runtime and the NDR stubs are absent.
 exe = m11_wow64_rpc.exe
 since = M11

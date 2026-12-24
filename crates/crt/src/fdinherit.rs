@@ -3,7 +3,7 @@
 //!
 //! The bytes are a `u32` count, then one flag byte per descriptor, then one
 //! handle per descriptor (little-endian, unaligned, as wide as the parent's
-//! own: 8 bytes, or 4 from a 32-bit one, D1132). A UCRT parent passes the
+//! own: 8 bytes, or 4 from a 32-bit one, D1150). A UCRT parent passes the
 //! count of its table's first block, 64, so `cbReserved2` is 580, or 324. A descriptor that is closed, or opened `_O_NOINHERIT`, is passed as
 //! flag 0 and handle -1; every other one with its `_osfile` flags as they
 //! are (0x89 `FOPEN|FPIPE|FTEXT`, 0x81, 0xA1 with `FAPPEND`, 0x09 in run
@@ -77,7 +77,7 @@ impl<'a> Table<'a> {
     /// are not one: fewer than 4 bytes, or a count whose flags and handles
     /// do not fit. A table longer than its count says is accepted (the
     /// rest is not read), but one of exactly the length a program of the
-    /// other width passes is read as that (D1132).
+    /// other width passes is read as that (D1150).
     pub fn parse(bytes: &'a [u8]) -> Option<Table<'a>> {
         let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
         let need = |width: usize| count.checked_mul(1 + width)?.checked_add(4);

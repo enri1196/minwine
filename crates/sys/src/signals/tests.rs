@@ -728,7 +728,7 @@ mod raw_syscalls {
 
 #[test]
 fn the_x86_frame_has_windows_layout() {
-    // D1113: the pointers, then EXCEPTION_RECORD (x86) and CONTEXT (x86) at
+    // D1131: the pointers, then EXCEPTION_RECORD (x86) and CONTEXT (x86) at
     // winnt.h's offsets.
     let mut g = regs();
     g[reg::EFL] = 0x246 | Context::EFLAGS_TF as u64;

@@ -1,4 +1,4 @@
-# DirectSound in a 32-bit process (D1133) with no audio device: creation is DSERR_NODRIVER (D818).
+# DirectSound in a 32-bit process (D1151) with no audio device: creation is DSERR_NODRIVER (D818).
 # Checked by the program itself; no native run is filed.
 exe = m11_wow64_dsound.exe
 args = no-endpoint

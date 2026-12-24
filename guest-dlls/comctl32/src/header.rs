@@ -1,4 +1,4 @@
-//! `SysHeader32` (D1124): the items, their order, the dividers and the
+//! `SysHeader32` (D1142): the items, their order, the dividers and the
 //! notifications. The list view reads its columns here too.
 //!
 //! Dragging an item to another place (HDS_DRAGDROP) and the filter bar are

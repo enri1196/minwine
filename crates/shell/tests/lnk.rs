@@ -458,7 +458,7 @@ fn is_shell_link_wants_the_size_and_the_clsid() {
     assert!(!lnk::is_shell_link(b"[.ShellClassInfo]\r\nLocalizedResourceName=@shell32.dll,-21796\r\n........"));
 }
 
-// ------------------------------------------------------------ whole links and the reader (D1121)
+// ------------------------------------------------------------ whole links and the reader (D1139)
 
 fn text(t: lnk::Text) -> String {
     match t {

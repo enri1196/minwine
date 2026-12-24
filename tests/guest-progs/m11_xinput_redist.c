@@ -324,7 +324,7 @@ static void vc_runtime(void) {
     static const WCHAR *const dlls[] = {L"msvcp140.dll", L"vcruntime140.dll", L"vcruntime140_1.dll"};
     static const char *const names[] = {"msvcp140", "vcruntime140", "vcruntime140_1"};
 #else
-    // vcruntime140_1.dll is x64's alone, and SysWOW64 has no msvcp140.dll of ours (D1133).
+    // vcruntime140_1.dll is x64's alone, and SysWOW64 has no msvcp140.dll of ours (D1151).
     static const WCHAR *const dlls[] = {L"vcruntime140.dll"};
     static const char *const names[] = {"vcruntime140"};
 #endif

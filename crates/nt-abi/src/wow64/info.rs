@@ -1,11 +1,11 @@
-//! Information classes from 32-bit code (D1114): the classes whose
+//! Information classes from 32-bit code (D1132): the classes whose
 //! structures hold pointer-sized fields are converted, through the thunk
 //! area; the others pass as they are. A class with pointer-sized fields
 //! not converted yet fails with `STATUS_NOT_IMPLEMENTED`.
 //!
 //! An output is written by the 64-bit handler into the thunk area, then
 //! narrowed into the caller's buffer by [`Out::finish`]: a structure
-//! declared with both layouts (D1109) through its generated
+//! declared with both layouts (D1127) through its generated
 //! [`Wow64Struct`] conversion, the rest here. Lengths are converted both
 //! ways: the handler is given the room the x64 form needs for the caller's
 //! x86 length, and the caller is told the x86 length of what the handler
@@ -670,7 +670,7 @@ pub(super) fn set_file(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             let mut x64 = vec![0u8; FileRenameInformation::SIZE];
             FileRenameInformation::convert(true, &head, &mut x64, &mut |v| v);
             let mut new = FileRenameInformation::read_from(&x64).expect("the struct's size");
-            // The new name is redirected as an opened one is (D1110).
+            // The new name is redirected as an opened one is (D1128).
             let units = (new.file_name_length as usize).min(name.len()) / 2;
             let text: Vec<u16> = name.as_chunks::<2>().0[..units].iter().map(|c| u16::from_le_bytes(*c)).collect();
             let name = match redirect_system32(&text, t.ctx.fs_redirect) {

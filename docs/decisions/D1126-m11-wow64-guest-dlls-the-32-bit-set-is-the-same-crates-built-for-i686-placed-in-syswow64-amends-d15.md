@@ -1,9 +1,9 @@
-# D1108. M11 WoW64 guest DLLs: the 32-bit set is the same crates built for i686, placed in SysWOW64 (amends D15)
+# D1126. M11 WoW64 guest DLLs: the 32-bit set is the same crates built for i686, placed in SysWOW64 (amends D15)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1109
+- **Amended by:** D1127
 - **Superseded by:** —
 
 **Decision.** This is item 3 of D876. The 32-bit guest DLLs are built from the same crates as the 64-bit ones, for a second target, `i686-pc-windows-gnu`, with llvm-mingw's i686 tools. Where a Windows layout differs between the two architectures, the code uses `cfg(target_pointer_width)` or a pointer-width type alias. The 32-bit DLLs live in a SysWOW64 folder beside System32. On 2026-12-16 the user chose this (C1) over separate i686 crates (C2).
@@ -27,9 +27,9 @@ So D16's empty archives carry over to i686 unchanged. An undefined symbol from l
 - `check-guest-binaries` checks both sets against their `.def` files, and `check-guest-unsafe` applies the same rules to both (CLAUDE.md, invariant 4).
 
 **Layouts.**
-- `nt-types` gives each Windows structure whose layout differs an explicit 32-bit type and a 64-bit type (D1107). The guest crates use an alias that names the native one.
-- The `RawCall` and minwine's own host structures keep their `u64` fields on both targets. These are the structures that D1107 calls *same*.
-- Guest code that turns a `u64` address into a pointer (guest-common's `ptr.rs`) is checked for i686 in the first slice. Every such address is below 4 GiB in a 32-bit process (D1106).
+- `nt-types` gives each Windows structure whose layout differs an explicit 32-bit type and a 64-bit type (D1125). The guest crates use an alias that names the native one.
+- The `RawCall` and minwine's own host structures keep their `u64` fields on both targets. These are the structures that D1125 calls *same*.
+- Guest code that turns a `u64` address into a pointer (guest-common's `ptr.rs`) is checked for i686 in the first slice. Every such address is below 4 GiB in a 32-bit process (D1124).
 - Code that reads the TEB through `gs:` reads it through `fs:` on i686: `fs:[0x18]` is the TEB32's `Self`, and `fs:[0x30]` is the PEB32.
 
 **Order of the set.** Each step's import lists are checked with `cargo xtask api-status --corpus` on the real 32-bit binaries, fetched to scratch space at test time (D874). The corpus tool reads PE32 through goblin.
@@ -38,7 +38,7 @@ So D16's empty archives carry over to i686 unchanged. An undefined symbol from l
 3. What the NSIS and Inno Setup stubs import (D874), expected to be user32, gdi32, advapi32, shell32, comctl32, ole32, oleaut32, version and shlwapi.
 4. What Burn imports (D936). It is expected to include msi, crypt32, wintrust, cabinet and rpcrt4. Whether Burn loads a 32-bit `msi.dll` in its own process is verified before it is relied on. 32-bit custom-action DLLs (D931) are covered then too.
 
-**Preferred bases.** The 32-bit DLLs' preferred bases are slots of `0x40_0000` (4 MiB) from `0x7000_0000` up, below the fast-sync arena (`0x7FF0_0000`) and the transition page (D1106). A DLL whose image is larger than one slot takes the next ones. If more slots are needed, they continue downward from `0x7000_0000`. The table goes in `docs/abi.md` once D1106 to D1108 are in force (D876). Every guest DLL stays relocatable. The range does not meet a 32-bit exe's usual base (`0x40_0000`) or the default DLL base (`0x1000_0000`).
+**Preferred bases.** The 32-bit DLLs' preferred bases are slots of `0x40_0000` (4 MiB) from `0x7000_0000` up, below the fast-sync arena (`0x7FF0_0000`) and the transition page (D1124). A DLL whose image is larger than one slot takes the next ones. If more slots are needed, they continue downward from `0x7000_0000`. The table goes in `docs/abi.md` once D1124 to D1126 are in force (D876). Every guest DLL stays relocatable. The range does not meet a 32-bit exe's usual base (`0x40_0000`) or the default DLL base (`0x1000_0000`).
 
 **Folders.**
 - `cargo xtask guest-dlls` builds the 32-bit set into `target/guest/syswow64`, beside `target/guest/system32`, with its own marker as the 64-bit set has.

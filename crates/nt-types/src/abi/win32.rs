@@ -502,7 +502,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 48, x86 = 28, no_padding, plain)]
     /// `MEMORY_BASIC_INFORMATION` (`winnt.h`, x64; x86 has no
-    /// `PartitionId` and no holes, 28 bytes, D1109). It replaces
+    /// `PartitionId` and no holes, 28 bytes, D1127). It replaces
     /// `layout::memory_basic_information` (`BASE_ADDRESS` 0,
     /// `ALLOCATION_BASE` 8, `ALLOCATION_PROTECT` 16, `REGION_SIZE` 24,
     /// `STATE` 32, `PROTECT` 36, `TYPE` 40, size 48); this struct was

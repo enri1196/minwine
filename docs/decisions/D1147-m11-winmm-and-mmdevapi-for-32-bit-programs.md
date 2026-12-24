@@ -1,4 +1,4 @@
-# D1129. M11 WoW64: winmm and mmdevapi for 32-bit programs
+# D1147. M11 WoW64: winmm and mmdevapi for 32-bit programs
 
 - **Status:** active
 - **Recorded:** 2026-12-24

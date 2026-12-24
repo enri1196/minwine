@@ -1,4 +1,4 @@
-//! The report of a fault in 32-bit code (D1125): [`super::report`]'s lines
+//! The report of a fault in 32-bit code (D1143): [`super::report`]'s lines
 //! for an x86 context. There is no unwind data to follow, so the frames are
 //! the saved EBPs, and since a function may keep none, the stack scan
 //! always follows them.
@@ -88,7 +88,7 @@ pub fn report<M: Memory + ?Sized>(
     let address = |l: &mut Line, addr: u32| {
         super::push_module(l, module(u64::from(addr)), u64::from(addr));
     };
-    out(b"32-bit guest context and call stack (D843, D1125):");
+    out(b"32-bit guest context and call stack (D843, D1143):");
     for row in 0..2 {
         let mut l = Line::new();
         for i in 4 * row..4 * row + 4 {

@@ -621,28 +621,28 @@ pub mod gdi_dc {
     pub const GP_FRAME: u64 = 37;
     /// `[hdc, which, out*]`: GetViewportOrgEx (0), GetWindowOrgEx (1),
     /// GetBrushOrgEx (3), GetCurrentPositionEx (4) as [`POINT`]'s, and
-    /// GetDCOrgEx (5) (D1121).
+    /// GetDCOrgEx (5) (D1139).
     pub const GET_POINT: u64 = 38;
-    /// `[hrgn, rect*]`: GetRgnBox; the region's type (D1121).
+    /// `[hrgn, rect*]`: GetRgnBox; the region's type (D1139).
     pub const RGN_BOX: u64 = 39;
     /// `[hpal, start, count, entries*]`: GetPaletteEntries; without a
-    /// buffer the number of entries (D1121).
+    /// buffer the number of entries (D1139).
     pub const PALETTE_ENTRIES: u64 = 40;
-    /// `[]`: CreateHalftonePalette (D1121).
+    /// `[]`: CreateHalftonePalette (D1139).
     pub const HALFTONE: u64 = 41;
     /// `[hbitmap, count, bits*]`: GetBitmapBits; without a buffer the size
-    /// (D1121).
+    /// (D1139).
     pub const BITMAP_BITS: u64 = 42;
     /// `[hdc, op, hrgn, hbrush, w, h]`: FillRgn (0), FrameRgn (1), PaintRgn
-    /// (2) or InvertRgn (3) (D1121).
+    /// (2) or InvertRgn (3) (D1139).
     pub const RGN_PAINT: u64 = 43;
     /// `[hdc, close, l, t, r, b, x1, y1, x2, y2]`: Arc (0), Chord (1) or Pie
-    /// (2) (D1121).
+    /// (2) (D1139).
     pub const ARC: u64 = 44;
-    /// `[hdc, x, y, color, type]`: ExtFloodFill (D1121).
+    /// `[hdc, x, y, color, type]`: ExtFloodFill (D1139).
     pub const FLOOD: u64 = 45;
     /// `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my, rop4]`:
-    /// MaskBlt (D1121).
+    /// MaskBlt (D1139).
     pub const MASK_BLT: u64 = 46;
 }
 
@@ -1580,7 +1580,7 @@ pub mod imm {
         /// every setter; the sub-blocks at the first lock), read by the
         /// program. `hCompStr` to `hPrivate` hold the sub-blocks'
         /// addresses. A 32-bit program's [`InputContext`] is 32 bytes
-        /// shorter; its sub-blocks stay at 352 (D1125). Before: nt-layer
+        /// shorter; its sub-blocks stay at 352 (D1143). Before: nt-layer
         /// `imm.rs` `BLOCK_SIZE` (352 + 4 * 64), which imm32's
         /// `BLOCK_SIZE` (608) repeated.
         #[repr(C)]

@@ -1,4 +1,4 @@
-//! Icons from files (D1121): ExtractIcon and ExtractIconEx, over user32's
+//! Icons from files (D1139): ExtractIcon and ExtractIconEx, over user32's
 //! PrivateExtractIcons, which reads the program and `.ico` files.
 
 use nt_types::{Ptr, narrow, wide};

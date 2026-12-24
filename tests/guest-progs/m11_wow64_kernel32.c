@@ -1,7 +1,7 @@
 // level: kernel32-only
 // arch: x86
 //
-// M11 WoW64 slice 2 (D1110, D1113, D1114): what a 32-bit program sees through
+// M11 WoW64 slice 2 (D1128, D1131, D1132): what a 32-bit program sees through
 // the 32-bit ntdll, kernelbase and kernel32, checked by the program itself
 // against Windows' answers. Native runs 49922160311 and 49924811442 of
 // m11_wow64_probe (docs/m11-evidence/wow64/) give the values of the

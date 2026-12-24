@@ -1,4 +1,4 @@
-//! `SHFileOperationW` and `SHFileOperationA` (D1118): `shell::fileop` over
+//! `SHFileOperationW` and `SHFileOperationA` (D1136): `shell::fileop` over
 //! the prefix's files. There is no Recycle Bin: `FOF_ALLOWUNDO` deletes for
 //! good, as Windows does on a drive without one, and asks first unless
 //! `FOF_NOCONFIRMATION`. There is no progress window, no error box and no

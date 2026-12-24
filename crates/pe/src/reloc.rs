@@ -20,7 +20,7 @@ pub const REL_DIR64: u8 = 10;
 const BLOCK_HEADER: u32 = size_of::<ImageBaseRelocation>() as u32;
 
 /// Every site of the image's relocation directory, in directory order: the
-/// DIR64 sites of a PE32+ image, the HIGHLOW sites of a PE32 one (D1108).
+/// DIR64 sites of a PE32+ image, the HIGHLOW sites of a PE32 one (D1126).
 /// Any other type, DIR64 in a PE32 image and HIGHLOW in a PE32+ one
 /// included, is `UnsupportedRelocType`. The whole directory is validated
 /// before anything is returned.

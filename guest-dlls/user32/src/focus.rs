@@ -467,7 +467,7 @@ pub extern "system" fn EnumThreadWindows(thread: u32, proc: Ptr, lparam: SPtr) -
     u32::from(each(&list, proc, lparam, |_| true))
 }
 
-/// `BOOL ShowOwnedPopups(HWND, BOOL show)` (D1121): hides the visible
+/// `BOOL ShowOwnedPopups(HWND, BOOL show)` (D1139): hides the visible
 /// windows `hwnd` owns, or shows again those that it or a minimize hid
 /// (D366).
 #[unsafe(no_mangle)]

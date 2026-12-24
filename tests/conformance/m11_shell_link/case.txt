@@ -1,4 +1,4 @@
-# M11, D1121, self-checking (tests/guest-progs/m11_shell_link.c): the shell
+# M11, D1139, self-checking (tests/guest-progs/m11_shell_link.c): the shell
 # link object (IShellLinkW, IShellLinkA, IPersistFile), its .lnk file, and
 # ShellExecuteEx of one; ExtractIcon, ExtractIconEx, PrivateExtractIcons and
 # LoadImage of .ico and .bmp files. No goldens: it must exit 0 (D49).

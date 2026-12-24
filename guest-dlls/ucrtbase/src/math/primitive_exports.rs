@@ -195,7 +195,7 @@ impl FpContext {
 }
 
 /// The SSE state of an x86 `CONTEXT` is the FXSAVE image in
-/// `ExtendedRegisters` (D1132).
+/// `ExtendedRegisters` (D1150).
 #[cfg(target_arch = "x86")]
 impl FpContext {
     fn at(context: u64) -> FpContext {
@@ -228,7 +228,7 @@ impl FpContext {
 
 /// `int _fpieee_flt(unsigned long code, EXCEPTION_POINTERS *info,
 /// int (*handler)(_FPIEEE_RECORD *))`, the D184 subset: scalar SSE
-/// instructions, on x86 as on x64 (D1132).
+/// instructions, on x86 as on x64 (D1150).
 #[unsafe(no_mangle)]
 pub extern "C" fn _fpieee_flt(code: u32, info: Ptr, handler: Ptr) -> i32 {
     let info = nt_types::wide(info);

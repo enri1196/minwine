@@ -1,4 +1,4 @@
-# D1130. usp10, setupapi, winhttp, gdiplus and rpcrt4 for 32-bit programs
+# D1148. usp10, setupapi, winhttp, gdiplus and rpcrt4 for 32-bit programs
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -6,8 +6,8 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-The i686 set gains usp10, setupapi, winhttp, gdiplus and rpcrt4 (D1116,
-D1129: 45 DLLs, now 50). The first four have every export of their 64-bit
+The i686 set gains usp10, setupapi, winhttp, gdiplus and rpcrt4 (D1134,
+D1147: 45 DLLs, now 50). The first four have every export of their 64-bit
 build. rpcrt4 has the UUID, string-binding and binding-handle functions only.
 
 **setupapi.** `SP_DEVICE_INTERFACE_DATA` and `SP_DEVINFO_DATA` are 28 bytes.

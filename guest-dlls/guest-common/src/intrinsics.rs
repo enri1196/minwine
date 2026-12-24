@@ -12,7 +12,7 @@
 //!
 //! Only assembled for Windows targets; a host `cargo check` skips it.
 //!
-//! The i686 set (WoW64, D1108) follows below the x64 one: cdecl, arguments
+//! The i686 set (WoW64, D1126) follows below the x64 one: cdecl, arguments
 //! on the stack, EBX, ESI, EDI and EBP callee-saved, C names with a
 //! leading underscore, and no `.seh_*` directives (32-bit code unwinds
 //! through the `fs:[0]` chain, not tables).
@@ -339,7 +339,7 @@ _rust_eh_personality:
 __Unwind_Resume:
     ud2
 
-    // The target's rsbegin.o registers its DWARF frames with these (D1108).
+    // The target's rsbegin.o registers its DWARF frames with these (D1126).
     // Guest DLLs never unwind through DWARF, so there is nothing to record.
     .globl ___register_frame_info
     .def ___register_frame_info; .scl 2; .type 32; .endef
@@ -370,7 +370,7 @@ fn load_mxcsr(value: u32) {
 }
 
 /// The x87 unit's control and status words, which 32-bit code uses beside
-/// the SSE ones (D1132).
+/// the SSE ones (D1150).
 #[cfg(target_arch = "x86")]
 pub mod x87 {
     pub fn control() -> u16 {
@@ -414,7 +414,7 @@ pub mod x87 {
 }
 
 /// The calling thread's Windows control word: the SSE unit's, on x86 with
-/// the x87 unit's (D1132).
+/// the x87 unit's (D1150).
 pub fn control_word() -> u32 {
     let sse = crt::math::control::word(mxcsr());
     #[cfg(target_arch = "x86")]

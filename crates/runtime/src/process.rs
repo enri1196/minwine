@@ -51,7 +51,7 @@ pub struct ProcessSpec {
     pub console: bool,
     /// The initial `ConsoleFlags` (D654 item 2).
     pub console_flags: u32,
-    /// `STARTUPINFO.wShowWindow`, with `STARTF_USESHOWWINDOW` (D1120).
+    /// `STARTUPINFO.wShowWindow`, with `STARTF_USESHOWWINDOW` (D1138).
     pub show_window: Option<u16>,
     /// An application child's exact command line and environment block
     /// (D278), instead of `args` and `env`.
@@ -73,7 +73,7 @@ pub struct ExeInfo {
     /// `MajorSubsystemVersion`, `MinorSubsystemVersion` (D791).
     pub subsystem_version: (u16, u16),
     /// A PE32 (i386) exe: its threads' TEB blocks hold a TEB32 after the
-    /// TEB64 (D1106).
+    /// TEB64 (D1124).
     pub wow64: bool,
 }
 
@@ -229,7 +229,7 @@ pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), R
     map_fixed(vm, "gate page", gate, Protect::ReadOnly)
 }
 
-/// [`map_fixed_pages`] for a process whose exe is i386 (D1110): the
+/// [`map_fixed_pages`] for a process whose exe is i386 (D1128): the
 /// transition page `sys::wow64::transition_page` built, executable, where
 /// the gate page goes.
 pub fn map_fixed_pages_wow64<H: Host>(vm: &mut Vm<H>, transition: Vec<u8>) -> Result<(), RunError> {
@@ -296,8 +296,8 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
         subsystem_version: exe.subsystem_version,
     };
     let peb = place(vm, "PEB", None, Peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
-    // A WoW64 thread's block: the TEB64, then its TEB32 (D1106), which
-    // `wow64::build32` writes, then its thunk area (D1114).
+    // A WoW64 thread's block: the TEB64, then its TEB32 (D1124), which
+    // `wow64::build32` writes, then its thunk area (D1132).
     let teb_len = if exe.wow64 { loader::process::x86::TEB_BLOCK_SIZE } else { Teb::ALLOC_SIZE };
     let teb = place(vm, "TEB", None, teb_len, Protect::ReadWrite, |base| {
         let mut b = lp::teb(&TebInfo {
@@ -350,7 +350,7 @@ fn raw_syscall_stack<H: Host>(vm: &mut Vm<H>, teb: u64) -> Result<u64, RunError>
 /// Place the compiled activation contexts read-only and name them in the
 /// PEB (D314): `ActivationContextData` (absent without a manifest) and
 /// `SystemDefaultActivationContextData`, in a 32-bit process's PEB32 too
-/// (D1135).
+/// (D1153).
 pub fn place_activation_contexts<H: Host>(
     vm: &mut Vm<H>,
     peb: u64,
@@ -389,7 +389,7 @@ pub struct ThreadMemory {
 /// Reserve a stack of `reserve` bytes (all but the guard page committed,
 /// as for the main thread), a TEB for thread `thread_id` of the process
 /// whose PEB is `peb`, in a block of `teb_len` bytes (a WoW64 thread's TEB
-/// block holds its TEB32 and call-thunk area too, D1114), and the thread's
+/// block holds its TEB32 and call-thunk area too, D1132), and the thread's
 /// raw-syscall stack (D977). Nothing is left behind on failure.
 pub fn build_thread<H: Host>(
     vm: &mut Vm<H>,

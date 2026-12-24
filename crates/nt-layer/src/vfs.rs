@@ -310,7 +310,7 @@ pub struct Vfs {
     drive_c: File,
     host: File,
     system32: Option<File>,
-    /// The 32-bit DLLs beside `system32`: `C:\Windows\SysWOW64` (D1122).
+    /// The 32-bit DLLs beside `system32`: `C:\Windows\SysWOW64` (D1140).
     syswow64: Option<File>,
     work: Option<File>,
     names: Mutex<HashMap<(u64, u64), NameCache>>,
@@ -363,7 +363,7 @@ struct NameCache {
 pub struct Roots<'a> {
     pub drive_c: &'a Path,
     /// `C:\Windows\System32`; a `syswow64` beside it is
-    /// `C:\Windows\SysWOW64` (D1122).
+    /// `C:\Windows\SysWOW64` (D1140).
     pub system32: Option<&'a Path>,
     pub work: Option<&'a Path>,
 }
@@ -440,7 +440,7 @@ impl Vfs {
     }
 
     /// The overlay `components` (below `root`) are in, and the name of its
-    /// folder in `C:\Windows`: `System32`, or `SysWOW64` (D1122).
+    /// folder in `C:\Windows`: `System32`, or `SysWOW64` (D1140).
     fn overlay(&self, root: Root, components: &[String]) -> Option<(&File, &'static str)> {
         let (Root::C, [w, s, ..]) = (root, components) else { return None };
         if !eq_fold(w, "Windows") {
@@ -475,7 +475,7 @@ impl Vfs {
 
     /// Add to `entries`, a listing of the directory `dir`, the prefix's own
     /// files the overlay lacks when `dir` is an overlaid
-    /// `C:\Windows\System32` or `SysWOW64` (D859, D1122), keeping NTFS
+    /// `C:\Windows\System32` or `SysWOW64` (D859, D1140), keeping NTFS
     /// order. Any other directory is left as it is.
     pub fn add_prefix_entries(&self, dir: &NtPath, entries: &mut Vec<DirEntry>) -> Result<(), NtStatus> {
         let NtPath::File { root, components, .. } = dir else { return Ok(()) };
@@ -1357,7 +1357,7 @@ mod tests {
     }
 
     /// The `syswow64` beside the overlay is `C:\Windows\SysWOW64` in the same
-    /// way, each folder with its own files (D1122).
+    /// way, each folder with its own files (D1140).
     #[test]
     fn the_overlay_s_sibling_is_syswow64() {
         use nt_types::file::disposition::*;

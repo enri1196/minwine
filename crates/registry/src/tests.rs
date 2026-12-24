@@ -1727,7 +1727,7 @@ fn a_level_17_store_gains_the_32_bit_views_current_version_keys() {
     assert_eq!(value(&m, seed::WOW64_CURRENT_VERSION, "CurrentBuild"), Some((REG_SZ, seed::sz("26100"))));
 }
 
-/// Level 19 (D1121): the shell link's class in both views and the file
+/// Level 19 (D1139): the shell link's class in both views and the file
 /// dialogs' in the 32-bit one, each view naming its own DLL.
 #[test]
 fn a_store_has_the_shell_link_class_in_both_views() {
@@ -1751,7 +1751,7 @@ fn a_store_has_the_shell_link_class_in_both_views() {
     }
 }
 
-/// Level 20 (D1129): the audio device enumerator's class for 32-bit
+/// Level 20 (D1147): the audio device enumerator's class for 32-bit
 /// programs, served by SysWOW64's mmdevapi.dll.
 #[test]
 fn a_store_has_the_device_enumerator_in_the_32_bit_view() {
@@ -1774,7 +1774,7 @@ fn a_store_has_the_device_enumerator_in_the_32_bit_view() {
     assert_eq!(value(server, "ThreadingModel"), Some((REG_SZ, seed::sz("Both"))));
 }
 
-/// Level 21 (D1133): DirectInput's classes for 32-bit programs, those of the
+/// Level 21 (D1151): DirectInput's classes for 32-bit programs, those of the
 /// 64-bit view with SysWOW64's servers.
 #[test]
 fn a_store_has_directinputs_classes_in_the_32_bit_view() {

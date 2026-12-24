@@ -1,4 +1,4 @@
-# m9_mmdevice in a 32-bit process (D1129): the device enumerator, its property store and the notification client.
+# m9_mmdevice in a 32-bit process (D1147): the device enumerator, its property store and the notification client.
 exe = m11_wow64_mmdevice.exe
 since = M11
 oracle = no

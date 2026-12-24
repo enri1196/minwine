@@ -1,4 +1,4 @@
-//! Icons and images in files (D1121): PrivateExtractIcons, which the
+//! Icons and images in files (D1139): PrivateExtractIcons, which the
 //! shell's ExtractIcon functions are built on, and LoadImage's
 //! LR_LOADFROMFILE. A program file's icons are its RT_GROUP_ICON resources
 //! in their order; an `.ico` file holds one icon.

@@ -1,4 +1,4 @@
-# M11, D1124, self-checking (tests/guest-progs/m11_list_tree.c): the list view,
+# M11, D1142, self-checking (tests/guest-progs/m11_list_tree.c): the list view,
 # header, tree view and progress bar. No goldens: it must exit 0 (D49).
 exe = m11_list_tree.exe
 since = M11

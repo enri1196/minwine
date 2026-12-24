@@ -1,4 +1,4 @@
-//! `MinwineWindow` from 32-bit code (D1115 rule 7): the call's twelve slots
+//! `MinwineWindow` from 32-bit code (D1133 rule 7): the call's twelve slots
 //! and its result are the same in both widths, and most operations point at
 //! structures that are too. The arguments here point at structures with
 //! pointer-sized fields: they are widened into the thunk area, and what the

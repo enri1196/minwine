@@ -74,7 +74,7 @@ macro_rules! own_entry {
                 concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
             );
             // On i686 a C symbol carries a leading underscore, as in
-            // guest-build's `import_entries_asm_for` (D1108).
+            // guest-build's `import_entries_asm_for` (D1126).
             #[cfg(all(windows, target_arch = "x86"))]
             core::arch::global_asm!(
                 ".text",
@@ -136,7 +136,7 @@ macro_rules! fn_addr {
 /// TRUE. With the path of an `extern "system" fn(instance: Ptr, reason:
 /// u32, reserved: Ptr) -> u32`, the entry jumps there, arguments untouched.
 /// On i686 the label carries the C underscore and the bare entry pops its
-/// 12 bytes of `stdcall` arguments (D1109).
+/// 12 bytes of `stdcall` arguments (D1127).
 #[macro_export]
 macro_rules! dll_entry {
     () => {
@@ -179,7 +179,7 @@ macro_rules! dll_entry {
             f = sym $f,
         );
         // Check the signature on every target: on i686 a `u64` parameter
-        // would take 8 stack bytes (D1109).
+        // would take 8 stack bytes (D1127).
         const _: extern "system" fn($crate::nt_types::Ptr, u32, $crate::nt_types::Ptr) -> u32 = $f;
     };
 }

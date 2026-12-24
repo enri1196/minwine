@@ -16,7 +16,7 @@
 /// there. This is the one copy of what each DLL's `imports.rs` defined
 /// for itself (D682).
 ///
-/// A parameter typed `Ptr` or `SPtr` (D1109) is pointer-sized in the
+/// A parameter typed `Ptr` or `SPtr` (D1127) is pointer-sized in the
 /// export: its wrapper takes a `u64` and narrows it, so callers pass the
 /// `u64` they compute with on both targets. Parameter types are single
 /// tokens.
@@ -25,7 +25,7 @@ macro_rules! imports {
     ($lib:literal, $raw:ident; $($fns:tt)*) => {
         $crate::imports!(@emit "system", $lib, $raw; $($fns)*);
     };
-    // The C runtimes' functions, `__cdecl` (D1132): the same convention as
+    // The C runtimes' functions, `__cdecl` (D1150): the same convention as
     // the others' but on x86.
     (cdecl $lib:literal, $raw:ident; $($fns:tt)*) => {
         $crate::imports!(@emit "C", $lib, $raw; $($fns)*);

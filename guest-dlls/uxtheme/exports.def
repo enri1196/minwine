@@ -1,5 +1,5 @@
 ; Exports of our uxtheme.dll (D437): the functions Notepad++ 8.9.9 and
-; SumatraPDF 3.6.1 import, with visual styles off; D1121 adds what Delphi's
+; SumatraPDF 3.6.1 import, with visual styles off; D1139 adds what Delphi's
 ; VCL looks up (all of the theme API but buffered painting).
 LIBRARY uxtheme.dll
 EXPORTS

@@ -58,7 +58,7 @@ pub struct Opened {
 
 impl Opened {
     /// Validate the headers: [`pe::parse`], or [`pe::parse_x86`] for an
-    /// image of a WoW64 process (D1108).
+    /// image of a WoW64 process (D1126).
     pub fn new(file: ImageFile, wow64: bool) -> Result<Opened, RunError> {
         let bytes = match file {
             ImageFile::Bytes(b) => b,

@@ -1,4 +1,4 @@
-# M11, D1127, self-checking (tests/guest-progs/m11_browse.c):
+# M11, D1145, self-checking (tests/guest-progs/m11_browse.c):
 # SHBrowseForFolderA/W with its callback, root, typed names and new folder,
 # and SHParseDisplayName and ILCreateFromPathA/W. No goldens: it must exit 0
 # (D49).

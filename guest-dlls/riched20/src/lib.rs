@@ -1,4 +1,4 @@
-//! riched20.dll (D1126): the RichEdit classes `RichEdit20W` and
+//! riched20.dll (D1144): the RichEdit classes `RichEdit20W` and
 //! `RichEdit20A` (msftedit.dll's `RICHEDIT50W` has the same procedure).
 //!
 //! A RichEdit here is user32's Edit control with RichEdit's messages over
@@ -226,7 +226,7 @@ fn block(h: u64) -> Block {
 static NOTED: guest_common::log::Once = guest_common::log::Once::new();
 
 fn not_built(bit: u32, what: &[u8]) {
-    NOTED.log(1 << (bit % 64), &[b"riched20: ", what, b" not built (D1126)"]);
+    NOTED.log(1 << (bit % 64), &[b"riched20: ", what, b" not built (D1144)"]);
 }
 
 // ------------------------------------------------------------ the classes

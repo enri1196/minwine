@@ -1,4 +1,4 @@
-# D1132: cxxeh_term_noexcept in a 32-bit process, the x86 C++ exception ABI
+# D1150: cxxeh_term_noexcept in a 32-bit process, the x86 C++ exception ABI
 # (tests/guest-progs/m11_wow64_cxxeh_term.cpp).
 # Checked by the program itself; no goldens: it must exit 0.
 exe = m11_wow64_cxxeh_term.exe

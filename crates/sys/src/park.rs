@@ -154,7 +154,7 @@ pub fn install_handler() -> io::Result<()> {
     // empty mask, no flags, no restorer.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
     // Behind the WoW64 prologue, which gives the handler the host's FS base
-    // when 32-bit code was interrupted (D1107).
+    // when 32-bit code was interrupted (D1125).
     act.sa_sigaction = crate::wow64::hook(park_signal(), handler) as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
     // SAFETY: `act` is a valid `struct sigaction` whose handler is the

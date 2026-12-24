@@ -2,7 +2,7 @@
 // link: advapi32 ntdll
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
-// M11 (D1125): calls whose structures or arguments hold pointers, sizes or
+// M11 (D1143): calls whose structures or arguments hold pointers, sizes or
 // handles where a 32-bit program's differ from a 64-bit one's.
 //
 //   list     Toolhelp's process list has this process, and a thread still
@@ -243,7 +243,7 @@ static void test_memory(void) {
     check("memory virtual", s.dwTotalVirtual == (SIZE_T)ex.ullTotalVirtual && s.dwAvailVirtual <= s.dwTotalVirtual);
 }
 
-// The written pages of a watched range, as an array of addresses (D1134).
+// The written pages of a watched range, as an array of addresses (D1152).
 static void test_watch(void) {
     BYTE *p = VirtualAlloc(NULL, 8 * 4096, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
     PVOID pages[8] = {0};

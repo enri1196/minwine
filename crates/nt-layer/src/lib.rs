@@ -378,7 +378,7 @@ pub struct NtLayer {
     /// The main image's path as the guest sees it (D543), for
     /// `ProcessImageFileNameWin32`.
     image_path: Vec<u16>,
-    /// This process's PEB32 (D1134); 0 when it is a 64-bit one.
+    /// This process's PEB32 (D1152); 0 when it is a 64-bit one.
     wow64_peb: u32,
     diagnostics: Diagnostics,
     /// `\Device\CNG`'s random bytes (D575 item 7), and whether the
@@ -434,7 +434,7 @@ pub struct NtLayer {
     children: Vec<std::sync::Weak<process::ChildProcess>>,
     /// The process token's privileges (D798).
     pub(crate) privileges: tokens::Privileges,
-    /// The process token is an elevated one (D1120).
+    /// The process token is an elevated one (D1138).
     elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
     pub(crate) own_job: Option<Arc<jobs::JobCore>>,
@@ -791,13 +791,13 @@ impl NtLayer {
         self.cookie = cookie;
     }
 
-    /// Process setup: whether the process token is an elevated one (D1120).
+    /// Process setup: whether the process token is an elevated one (D1138).
     /// Not reachable from guest calls.
     pub fn set_elevated(&mut self, elevated: bool) {
         self.elevated = elevated;
     }
 
-    /// Whether the process token is an elevated one (D1120).
+    /// Whether the process token is an elevated one (D1138).
     pub fn elevated(&self) -> bool {
         self.elevated
     }
@@ -813,7 +813,7 @@ impl NtLayer {
     }
 
     /// Process setup of a 32-bit process: its PEB32, for
-    /// `ProcessWow64Information` here and in other processes (D1134). Not
+    /// `ProcessWow64Information` here and in other processes (D1152). Not
     /// reachable from guest calls.
     pub fn set_wow64_peb(&mut self, peb32: u32) {
         self.wow64_peb = peb32;

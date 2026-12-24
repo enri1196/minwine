@@ -1,7 +1,7 @@
 //! The C runtime's public structures as `#[repr(C)]` types (D688 rule 5:
 //! CRT structures live here, NT and Win32 ones in `nt_types::abi`): what
 //! ucrtbase and msvcrt hand to programs or read from them, on x64 and, where
-//! a pointer or its alignment makes a difference, on x86 (D1132).
+//! a pointer or its alignment makes a difference, on x86 (D1150).
 //!
 //! Each size and offset is a literal from the CRT header (`corecrt_*.h`,
 //! `stdio.h` of the msvcrt SDK), cross-checked against the offsets the DLLs

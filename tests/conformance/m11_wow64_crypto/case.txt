@@ -1,4 +1,4 @@
-# M11, D1119, self-checking (tests/guest-progs/m11_wow64_crypto.c): the
+# M11, D1137, self-checking (tests/guest-progs/m11_wow64_crypto.c): the
 # 32-bit DLLs of WoW64 slice 5 through a 32-bit program: bcrypt hashes and
 # encrypts to published vectors, crypt32 decodes, stores and compares,
 # wintrust refuses an unsigned file, shlwapi, version, sensapi, wininet, mpr,

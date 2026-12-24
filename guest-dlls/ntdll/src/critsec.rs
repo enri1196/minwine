@@ -29,7 +29,7 @@ const NO_DEBUG_INFO: u64 = u64::MAX;
 const SPIN_COUNT_MASK: u64 = 0x00FF_FFFF;
 /// `LockSemaphore`: the low half counts the tokens `Leave` hands out, the
 /// high half the waiters asleep on them (halves of 32 bits on x64, of 16 on
-/// x86, where the word is 4 bytes: D1113).
+/// x86, where the word is 4 bytes: D1131).
 const TOKEN: u64 = 1;
 const SLEEPER_SHIFT: u32 = nt_types::pick(32, 16) as u32;
 const SLEEPER: u64 = 1 << SLEEPER_SHIFT;

@@ -9,7 +9,7 @@
 //!   no printer installed (D753 §8).
 //! - `CommDlgExtendedError`, per thread (D753 §3, inferred).
 //! - `GetFileTitleA/W` (D798 item 8).
-//! - [`browse`]: shell32's `SHBrowseForFolder` dialog (D1127).
+//! - [`browse`]: shell32's `SHBrowseForFolder` dialog (D1145).
 //!
 //! The pure rules (filters, names, results, colours, sizes) are the host
 //! crate `commdlg`'s.
@@ -118,7 +118,7 @@ pub extern "system" fn CommDlgExtendedError() -> u32 {
 // ------------------------------------------------------------ COM
 
 // shell32, which this DLL imports from, exports both names too, and the
-// linker would take its import for the 32-bit export (D1125).
+// linker would take its import for the 32-bit export (D1143).
 guest_common::own_entry! {
     own_DllGetClassObject => DllGetClassObject,
     own_DllCanUnloadNow => DllCanUnloadNow,

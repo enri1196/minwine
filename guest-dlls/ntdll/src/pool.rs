@@ -213,7 +213,7 @@ fn now() -> u64 {
 
 /// Start a thread of the pool machinery at `start(param)`.
 /// `start` takes a pointer-width parameter: it is a thread routine of the
-/// calling architecture (D1109).
+/// calling architecture (D1127).
 fn spawn(start: extern "system" fn(Ptr) -> u32, param: u64, reserve: u64, commit: u64) -> bool {
     let mut h = 0u64;
     let s = crate::thread::RtlCreateUserThread(

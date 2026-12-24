@@ -1,4 +1,4 @@
-; The names only the 32-bit ucrtbase exports, besides exports.def's (D1132).
+; The names only the 32-bit ucrtbase exports, besides exports.def's (D1150).
 ; The x86 compilers' exception handling and setjmp are in ntdll (D80).
 _except_handler2 = ntdll._except_handler2
 _except_handler3 = ntdll._except_handler3

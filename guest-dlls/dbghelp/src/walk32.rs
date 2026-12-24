@@ -1,4 +1,4 @@
-//! One frame of `StackWalk64` for `IMAGE_FILE_MACHINE_I386` (D1119): the
+//! One frame of `StackWalk64` for `IMAGE_FILE_MACHINE_I386` (D1137): the
 //! chain of saved EBPs. A function compiled without a frame pointer is
 //! skipped with its caller's frame (Windows reads its FPO data or PDB,
 //! which minwine does not).

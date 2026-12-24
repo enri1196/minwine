@@ -2390,7 +2390,7 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    /// The process runs 32-bit code: its handles fit 32 bits (D1116).
+    /// The process runs 32-bit code: its handles fit 32 bits (D1134).
     pub fn set_wow64(&mut self) {
         self.menus.set_wow64();
         self.cursors.set_wow64();

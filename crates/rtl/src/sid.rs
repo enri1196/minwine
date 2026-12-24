@@ -56,7 +56,7 @@ pub const ENABLED_GROUPS: [(u8, &[u32]); 7] = [
     (5, &[32, 545]), // S-1-5-32-545, BUILTIN\Users
 ];
 
-/// The group an elevated process's token has enabled besides (D1120):
+/// The group an elevated process's token has enabled besides (D1138):
 /// S-1-5-32-544, BUILTIN\Administrators.
 pub const ADMINISTRATORS: (u8, &[u32]) = (5, &[32, 544]);
 

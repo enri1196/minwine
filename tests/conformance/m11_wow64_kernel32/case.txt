@@ -1,4 +1,4 @@
-# M11, D1110, D1113, D1114, self-checking (tests/guest-progs/m11_wow64_kernel32.c):
+# M11, D1128, D1131, D1132, self-checking (tests/guest-progs/m11_wow64_kernel32.c):
 # WoW64 slice 2, what a 32-bit program sees through the 32-bit ntdll,
 # kernelbase and kernel32: IsWow64Process, the system information and
 # SysWOW64 directory functions, the environment, System32 redirection, the

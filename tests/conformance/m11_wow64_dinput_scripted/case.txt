@@ -1,4 +1,4 @@
-# m9_dinput_scripted in a 32-bit process (D1133): the DIDATAFORMAT, DIOBJECTDATAFORMAT,
+# m9_dinput_scripted in a 32-bit process (D1151): the DIDATAFORMAT, DIOBJECTDATAFORMAT,
 # DIDEVICEOBJECTDATA and DIPROPPOINTER of x86, over scripted pads.
 exe = m11_wow64_dinput.exe
 since = M11

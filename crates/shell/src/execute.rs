@@ -1,4 +1,4 @@
-//! `ShellExecute`'s rules that touch no system state (D1120): the verbs
+//! `ShellExecute`'s rules that touch no system state (D1138): the verbs
 //! that start a program, which files are programs, and the `hInstApp`
 //! code of an error.
 

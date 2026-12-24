@@ -1,5 +1,5 @@
 //! Region painting, flood fills, masked blits, and what the getters of a
-//! DC, a region, a palette and a bitmap answer (D1121).
+//! DC, a region, a palette and a bitmap answer (D1139).
 
 use super::*;
 use crate::raster::{self, Rows};

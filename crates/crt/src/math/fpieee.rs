@@ -96,7 +96,7 @@ pub struct Instruction {
 /// RBP, RSI, RDI, R8..R15). `fetch` returns the code byte at an address,
 /// or `None` if it cannot be read. Anything outside D184's subset is `None`.
 /// In 32-bit code (`x86`) the displacement without a base is an address, not
-/// relative to the next instruction (D1132).
+/// relative to the next instruction (D1150).
 pub fn decode(fetch: &mut dyn FnMut(u64) -> Option<u8>, rip: u64, gpr: &[u64; 16], x86: bool) -> Option<Instruction> {
     let mut at = 0u64;
     let mut next = |at: &mut u64| {

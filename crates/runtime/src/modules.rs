@@ -51,7 +51,7 @@ use crate::vm::{Host, MemType, Protect, Vm, VmError};
 #[cfg(test)]
 pub const APP: &str = r"\??\C:\app\";
 pub const SYSTEM32: &str = r"\??\C:\Windows\System32\";
-/// Where a process whose exe is i386 finds the system's DLLs (D1108).
+/// Where a process whose exe is i386 finds the system's DLLs (D1126).
 pub const SYSWOW64: &str = r"\??\C:\Windows\SysWOW64\";
 
 /// The syscall number the fail-closed thunks call (D54).
@@ -427,8 +427,8 @@ pub struct Modules {
     dll_main_image: bool,
     /// The exe's preferred range, held by [`Modules::hold_exe_range`].
     exe_range: Option<u64>,
-    /// The exe is i386 (WoW64, D1108): every module is a PE32 image from
-    /// SysWOW64, and nothing 64-bit is bound into one (D1112).
+    /// The exe is i386 (WoW64, D1126): every module is a PE32 image from
+    /// SysWOW64, and nothing 64-bit is bound into one (D1130).
     wow64: bool,
 }
 
@@ -496,7 +496,7 @@ impl Modules {
         Modules { pin_new: true, ..Self::default() }
     }
 
-    /// The process's exe is i386 (D1108): set before ntdll loads.
+    /// The process's exe is i386 (D1126): set before ntdll loads.
     pub fn set_wow64(&mut self) {
         self.wow64 = true;
     }
@@ -596,7 +596,7 @@ impl Modules {
 
     /// Hold the range the exe asks for, until [`Modules::load_exe`] takes it.
     /// Windows maps the exe before any DLL, so a DLL that has to move never
-    /// lands on an exe that cannot (D1117). A range that is taken, or an
+    /// lands on an exe that cannot (D1135). A range that is taken, or an
     /// image no exe can be, is left for `load_exe` to answer.
     pub fn hold_exe_range<E: ModuleEnv>(&mut self, env: &mut E, bytes: &[u8]) -> Result<(), RunError> {
         if let Ok(image) = self.parse(bytes) {
@@ -896,7 +896,7 @@ impl Modules {
                 // System32 is not read again.
                 let standard = search.app && search.system32;
                 // A 32-bit process's come from SysWOW64, recorded under
-                // System32, as GetModuleFileNameW reports them (D1110).
+                // System32, as GetModuleFileNameW reports them (D1128).
                 let nt_system = if self.wow64 { SYSWOW64 } else { SYSTEM32 };
                 let system = r"C:\Windows\System32\";
                 let again = |dir: &str| {
@@ -926,7 +926,7 @@ impl Modules {
                 return Err(RunError::Status { what: format!("module name {dos}"), status: NtStatus::NAME_TOO_LONG });
             }
             // A path under System32 is SysWOW64's for 32-bit code, as its
-            // file calls see it (D1110, D1118).
+            // file calls see it (D1128, D1136).
             let name: Vec<u16> = nt.encode_utf16().collect();
             let nt = match nt_abi::wow64::redirect_system32(&name, true) {
                 Some(n) if self.wow64 => String::from_utf16_lossy(&n),
@@ -1051,7 +1051,7 @@ impl Modules {
         let exe_first = self.loaded.iter().filter(|m| m.is_exe).chain(self.loaded.iter().filter(|m| !m.is_exe));
         let order: Vec<u64> = exe_first.map(addr).collect();
         let init: Vec<u64> = self.init_order.iter().filter_map(|n| self.get(n)).map(addr).collect();
-        // A WoW64 process's lists are 32-bit code's (D1114).
+        // A WoW64 process's lists are 32-bit code's (D1132).
         let x86 = self.wow64;
         let mut writes = ldr::link(region.ldr_addr(), List::Load, &order, x86);
         writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order, x86));
@@ -1187,7 +1187,7 @@ impl Modules {
             if image.pe32plus {
                 mapped.write(rva, &address.to_le_bytes());
             } else {
-                // A PE32 image has 4-byte slots (D1108).
+                // A PE32 image has 4-byte slots (D1126).
                 let address = u32::try_from(address)
                     .map_err(|_| LoadError::Pe(pe::PeError::BadImportDirectory { reason: "IAT value above 4 GiB" }))?;
                 mapped.write(rva, &address.to_le_bytes());
@@ -1248,7 +1248,7 @@ impl Modules {
                 let a = vm.reserve(None, TLS_ARRAY_SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(a, TLS_ARRAY_SIZE, Protect::ReadWrite)?;
                 vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &a.to_le_bytes())?;
-                // 32-bit code reads the TEB32's pointer (D1114).
+                // 32-bit code reads the TEB32's pointer (D1132).
                 if let Some(at) = slot32 {
                     vm.write(at, &(a as u32).to_le_bytes())?;
                 }
@@ -1311,7 +1311,7 @@ impl Modules {
                         let b = vm.reserve(None, size, MemType::Private, Protect::ReadWrite)?;
                         vm.commit(b, size, Protect::ReadWrite)?;
                         vm.write(b, &t.template)?;
-                        // A pointer-sized element: 4 bytes for 32-bit code (D1114).
+                        // A pointer-sized element: 4 bytes for 32-bit code (D1132).
                         if x86 {
                             vm.write(array + 4 * t.index as u64, &(b as u32).to_le_bytes())?;
                         } else {
@@ -1376,7 +1376,7 @@ impl Modules {
         /// The header's bytes, before the entries.
         const TABLE_HEADER: usize = offset_of!(Table, table_entry);
         const ENTRY: usize = size_of::<InvertedFunctionTableEntry>();
-        // A 32-bit process has no x64 unwind data to publish (D1112).
+        // A 32-bit process has no x64 unwind data to publish (D1130).
         if self.wow64 {
             return;
         }

@@ -58,7 +58,7 @@ pub mod cp437;
 pub mod delayload;
 pub mod env;
 pub mod error;
-// x64 unwinding and function tables; x86 has its own (D1113).
+// x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod except;
 pub mod fiber;
@@ -77,12 +77,12 @@ pub mod sddl;
 pub mod secdesc;
 pub mod sid;
 pub mod sidstr;
-// x64 unwinding and function tables; x86 has its own (D1113).
+// x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
 pub mod time;
 pub mod uilang;
-// x64 unwinding and function tables; x86 has its own (D1113).
+// x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod unwind;
 pub mod utf8;

@@ -1,9 +1,9 @@
-# D1106. M11 WoW64 low memory: a 32-bit process keeps what 32-bit code sees below its limit, and runtime-only data above 4 GiB (amends D36)
+# D1124. M11 WoW64 low memory: a 32-bit process keeps what 32-bit code sees below its limit, and runtime-only data above 4 GiB (amends D36)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1110
+- **Amended by:** D1128
 - **Superseded by:** —
 
 **Decision.** This is item 1 of D876. It changes the address space only in a process whose exe is i386. In such a process, everything 32-bit code can see or is handed is placed below the process's 32-bit limit. Runtime data that 32-bit code never sees is placed from 4 GiB up. Processes whose exe is x86-64 keep D36's placement unchanged. The user chose this on 2026-12-16 from three options; the other two are under "Rules out".

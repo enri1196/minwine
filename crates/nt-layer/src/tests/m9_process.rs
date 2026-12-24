@@ -164,7 +164,7 @@ fn a_child_reports_still_active_then_its_full_recorded_code_and_signals_both_han
     assert!(sys::process::wait_exit(c.pidfd.as_fd(), true, false).is_err());
 }
 
-/// `ProcessWow64Information` (D1134): this process's PEB32, 0 for a child
+/// `ProcessWow64Information` (D1152): this process's PEB32, 0 for a child
 /// that recorded none, and the usual errors.
 #[test]
 fn wow64_information_is_the_peb32_or_zero() {

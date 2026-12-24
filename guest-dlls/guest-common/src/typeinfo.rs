@@ -7,7 +7,7 @@ use crt::cxxeh::undname;
 use crate::ptr::{GuestPtr, compare_exchange_ptr, strlen};
 
 /// The bytes before the text in a list node: its `SLIST_ENTRY` (D897, r3
-/// `typeinfo-*-node-offset=16`), one pointer on x86 (D1132).
+/// `typeinfo-*-node-offset=16`), one pointer on x86 (D1150).
 const NODE_HEAD: u64 = nt_types::pick(16, 4) as u64;
 
 /// `const char *__std_type_info_name(__std_type_info_data *data,

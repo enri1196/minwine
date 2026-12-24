@@ -867,7 +867,7 @@ pub struct ViewGrant {
 }
 
 /// The success status of an image view of an image for `machine` in a
-/// process of machine `own` (i386 for a WoW64 one, D1125), placed at `base`, whose preferred base is `preferred` (D445, D981): another
+/// process of machine `own` (i386 for a WoW64 one, D1143), placed at `base`, whose preferred base is `preferred` (D445, D981): another
 /// machine's image is `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`; away from the
 /// preferred base, `STATUS_IMAGE_AT_DIFFERENT_BASE` when the view was asked
 /// with `MEM_DIFFERENT_IMAGE_BASE_OK` (native runs 50464881772 and

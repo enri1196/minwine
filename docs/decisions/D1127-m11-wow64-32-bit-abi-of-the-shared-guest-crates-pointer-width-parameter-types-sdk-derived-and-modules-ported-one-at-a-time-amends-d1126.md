@@ -1,9 +1,9 @@
-# D1109. M11 WoW64: the 32-bit ABI of the shared guest crates comes from pointer-width parameter types taken from the SDK, and modules are ported to i686 one at a time (amends D1108)
+# D1127. M11 WoW64: the 32-bit ABI of the shared guest crates comes from pointer-width parameter types taken from the SDK, and modules are ported to i686 one at a time (amends D1126)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1111
+- **Amended by:** D1129
 - **Superseded by:** —
 
 **Decision.** The guest crates reach the 32-bit ABI through two pointer-width integer types and an i686 build that holds only the modules already ported:
@@ -12,7 +12,7 @@
 - **Porting order.** A module is compiled into the i686 build only once it is ported. Until then its exports are missing from the 32-bit DLL, and a 32-bit program that imports one gets the logging thunk (invariant 5).
 - **Who decided.** I made this call while the user was away. They had told me on 2026-12-16 to keep pushing until slice 1 is finished. The PR flags the decision for their review.
 
-**What was found.** D1108 expected the compiler to find each place where the two architectures differ. It does not find two of them:
+**What was found.** D1126 expected the compiler to find each place where the two architectures differ. It does not find two of them:
 - **Parameters.** Exports and `imports!` declarations take pointers, handles and `SIZE_T` as `u64`. Under i686 `stdcall` a `u64` parameter takes 8 stack bytes, so a 32-bit caller's arguments would be read wrongly, and the code still compiles. Measured on 2026-12-16 against the SDK classes below:
   - ntdll: 420 of 495 classified exports need a pointer-sized parameter;
   - kernelbase: 680 of 760;
@@ -48,7 +48,7 @@ The headers are read in scratch space at conversion time; nothing is committed f
 
 On 2026-12-16 the classes covered 500 of ntdll's 549 own exports, 807 of kernelbase's 870 and 74 of kernel32's 76. The rest are x64-only (function tables, unwinding), CRT functions or minwine-private, and are classified by hand.
 
-**The check that keeps it right.** On a Windows target, `rustc` decorates an i686 `stdcall` function as `_Name@N`, where N is its argument bytes. The import libraries of the pinned llvm-mingw carry the SDK's N for each function (for example `_WriteFile@20`). A guest-binary check compares the two for every `stdcall` export of the i686 set. It fails on a difference, so a parameter left at 8 bytes, or a 64-bit one narrowed by mistake, is caught. Sign-extension versus zero-extension is not visible in N. It is kept right by the classification, and the host's `decode32` (D1107) sign-extends handle arguments of NT calls on its own.
+**The check that keeps it right.** On a Windows target, `rustc` decorates an i686 `stdcall` function as `_Name@N`, where N is its argument bytes. The import libraries of the pinned llvm-mingw carry the SDK's N for each function (for example `_WriteFile@20`). A guest-binary check compares the two for every `stdcall` export of the i686 set. It fails on a difference, so a parameter left at 8 bytes, or a 64-bit one narrowed by mistake, is caught. Sign-extension versus zero-extension is not visible in N. It is kept right by the classification, and the host's `decode32` (D1125) sign-extends handle arguments of NT calls on its own.
 
 **Callbacks.** Guest code calls program callbacks through guest-common's `Signature` (D682). On i686, `Signature` is implemented only for argument types that have a 32-bit meaning (`u32`, `i32` and narrower, `f32`, `f64`, and an explicit 64-bit wrapper). A callback still typed with a `u64` argument therefore fails to compile for i686, and it is fixed when its module is ported.
 
@@ -57,12 +57,12 @@ On 2026-12-16 the classes covered 500 of ntdll's 549 own exports, 807 of kernelb
 - A reserved blob whose length differs takes it from `nt_types::pick(x64, x86)`.
 - The i686 offsets are written from the SDK, as D688 rule 5 requires. Each value is taken from clang's record layout of the same structure for i686.
 - A structure with pointer fields and no i686 layout does not exist in an i686 build. Code that uses it then fails to compile, which the porting order below relies on.
-- The host builds the 32-bit structures it writes (PEB32, TEB32, the process parameters, the loader data; D1107) with explicit `*32` types, as D1107 says.
+- The host builds the 32-bit structures it writes (PEB32, TEB32, the process parameters, the loader data; D1125) with explicit `*32` types, as D1125 says.
 
-**Porting order (amends D1108's "Order of the set").**
+**Porting order (amends D1126's "Order of the set").**
 - Modules are ported one at a time. An unported module is compiled out of the i686 build with `#[cfg(not(target_arch = "x86"))]` at its `mod` line in the crate root.
 - `check-guest-binaries` requires each i686 DLL's exports to be a subset of its `exports.def`, and reports how many are missing. The missing ones are the 32-bit DLL's pending exports.
-- Slice 1 (D875) ports what process start, `GetStdHandle`, `WriteFile` and `ExitProcess` need. Each later slice ports what its programs import, measured with `api-status --corpus` (D1108).
+- Slice 1 (D875) ports what process start, `GetStdHandle`, `WriteFile` and `ExitProcess` need. Each later slice ports what its programs import, measured with `api-status --corpus` (D1126).
 - A forwarder in `exports.def` whose target is pending resolves to the logging thunk, like any other missing export.
 
 **Rules out.**

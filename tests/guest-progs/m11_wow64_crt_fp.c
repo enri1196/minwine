@@ -2,7 +2,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -Wno-c23-extensions
 //
-// The floating-point side of the 32-bit C runtimes (D1132):
+// The floating-point side of the 32-bit C runtimes (D1150):
 //
 //   control     `_controlfp`, `_control87` and `_controlfp_s` set the x87 and
 //               the SSE unit, `_PC_24` the x87 one alone; `__control87_2` and

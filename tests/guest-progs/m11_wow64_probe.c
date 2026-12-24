@@ -2,7 +2,7 @@
 // arch: x86
 // link: advapi32
 //
-// M11 WoW64 (D875, D876, D1106 to D1108): an observation-only probe of what
+// M11 WoW64 (D875, D876, D1124 to D1126): an observation-only probe of what
 // Windows' WoW64 shows a 32-bit program, run natively by
 // .github/workflows/m11-wow64-windows.yml. No verdict and no golden: every
 // line is "<family>.<name>: <value>", and the program exits 0. The same

@@ -28,7 +28,7 @@
 extern crate alloc;
 
 /// An export's parameter as its core takes it: a pointer-wide one (`Ptr`)
-/// widened to 64 bits (D1132), with its sign for an `intptr_t` (`SPtr`), any
+/// widened to 64 bits (D1150), with its sign for an `intptr_t` (`SPtr`), any
 /// other unchanged.
 macro_rules! arg {
     (Ptr, $a:ident) => {

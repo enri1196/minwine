@@ -1,7 +1,7 @@
 // level: crt
 // link: msi advapi32
 //
-// M11 installer slices 3e and 4a (D921, D929, D930, D931, D1133): the exit runs on Microsoft's
+// M11 installer slices 3e and 4a (D921, D929, D930, D931, D1151): the exit runs on Microsoft's
 // vc_runtimeMinimum_x64.msi of the Visual C++ v14 x64 redistributable
 // 14.52.37025.0. Not a conformance case: the package is Microsoft's and is
 // never committed (D874). Run by hand from a folder holding the package and
@@ -21,7 +21,7 @@
 //   repeat     the same command on the installed product
 //   uninstall  msiexec /x {product} /quiet /l*v vcx.log: WixDependencyCheck,
 //              a 32-bit DLL custom action (type 1), runs in SysWOW64's
-//              msiexec.exe (D931, D1133) and finds no dependent product, so
+//              msiexec.exe (D931, D1151) and finds no dependent product, so
 //              the files, values and registration go
 //
 // Each check prints "check <id> pass|fail"; the program exits 1 if any
@@ -338,7 +338,7 @@ int main(void) {
     check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "repeat-state");
 
     // uninstall: WixDependencyCheck is a 32-bit DLL custom action, run in
-    // the other width's msiexec.exe (D1133).
+    // the other width's msiexec.exe (D1151).
     check_code(msiexec(L"/x " PRODUCT L" /quiet /l*v vcx.log"), ERROR_SUCCESS, "uninstall");
     check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_UNKNOWN, "uninstall-state");
     removed_files();

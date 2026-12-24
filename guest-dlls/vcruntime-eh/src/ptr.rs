@@ -14,7 +14,7 @@
 macro_rules! assembly {
     ($rt:ty) => {
         // `__CxxFrameHandler3(record, frame, context, dc)` (cdecl), the x86
-        // one (D1132): the function's `FuncInfo` is in EAX and goes to the
+        // one (D1150): the function's `FuncInfo` is in EAX and goes to the
         // handler as its fifth argument. Tables of every version have the
         // same reader, so the two older names are the same function.
         #[cfg(all(windows, target_arch = "x86"))]

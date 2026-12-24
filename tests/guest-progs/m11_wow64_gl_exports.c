@@ -5,6 +5,6 @@
 //
 // m10_gl_exports.c for i386: HeapWalk's 28-byte entries, the hook
 // procedures' structures and text, GetGlyphOutlineA and the ANSI display
-// mode calls under WoW64 (D1131).
+// mode calls under WoW64 (D1149).
 #include "crt32.h"
 #include "m10_gl_exports.c"

@@ -798,7 +798,7 @@ fn an_i386_process_places_below_its_32_bit_limit() {
     let a = vm.reserve(None, 0x20_0000, MemType::Private, Protect::ReadWrite).unwrap();
     assert!(a + 0x20_0000 <= 0x40_0000);
     // Only what is left below the limit can be placed; an explicit address
-    // above it is the caller's (D1106).
+    // above it is the caller's (D1124).
     assert_eq!(
         vm.reserve(None, 0x40_0000, MemType::Private, Protect::ReadWrite),
         Err(VmError::NoMemory { size: 0x40_0000 })

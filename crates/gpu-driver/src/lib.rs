@@ -322,7 +322,7 @@ impl<const N: usize> Write for Text<N> {
     }
 }
 
-// D3DKMT structures: 64-bit only in the guest (D1115).
+// D3DKMT structures: 64-bit only in the guest (D1133).
 #[cfg(target_pointer_width = "64")]
 pub mod kmt;
 

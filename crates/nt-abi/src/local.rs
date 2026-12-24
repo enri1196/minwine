@@ -377,7 +377,7 @@ pub struct CreateProcess {
     pub current_directory: Vec<u16>,
     pub creation_flags: u32,
     pub startup_flags: u32,
-    /// `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW` (D1120).
+    /// `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW` (D1138).
     pub show_window: Option<u16>,
     /// `create_process::FLAG_*`.
     pub flags: u32,
@@ -437,7 +437,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     } else {
         None
     };
-    // wShowWindow is a WORD (D1120).
+    // wShowWindow is a WORD (D1138).
     let show = u16::try_from(r.show_window).map_err(|_| NtStatus::INVALID_PARAMETER)?;
     // The runtime data (D674 item 7): 1 to 65,535 bytes.
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {

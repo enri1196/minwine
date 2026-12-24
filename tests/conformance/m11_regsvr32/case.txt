@@ -1,4 +1,4 @@
-# M11, D1121, self-checking (tests/guest-progs/m11_regsvr32.c): regsvr32.exe
+# M11, D1139, self-checking (tests/guest-progs/m11_regsvr32.c): regsvr32.exe
 # of both widths registers, unregisters and installs a DLL of either width,
 # with Windows' exit codes. No goldens: it must exit 0 (D49).
 exe = m11_regsvr32.exe

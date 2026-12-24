@@ -2,7 +2,7 @@
 // link: advapi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1121): regsvr32.exe, silently, on m11_regsvr32_dll.dll and its
+// M11 (D1139): regsvr32.exe, silently, on m11_regsvr32_dll.dll and its
 // 32-bit twin m11_wow64_regsvr32_dll.dll beside this program.
 //
 //   entries  DllRegisterServer; /u: DllUnregisterServer; /i:text: DllInstall

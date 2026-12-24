@@ -186,7 +186,7 @@ fn is_directory(p: u64) -> bool {
 /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (D278) and the
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (its value is the
 /// `HPCON` itself, D655 item 4), each `None` if absent, and whether shell32
-/// asks for an elevated child (D1120); any other attribute is
+/// asks for an elevated child (D1138); any other attribute is
 /// `ERROR_NOT_SUPPORTED`.
 #[derive(Default)]
 struct Attributes {
@@ -725,7 +725,7 @@ fn attribute_size(attribute: u64) -> Option<u64> {
     match attribute {
         cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None, // handle list, job list
         cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => Some(HANDLE), // parent, pseudoconsole
-        cp::ATTRIBUTE_ELEVATED => Some(4),            // shell32's runas (D1120)
+        cp::ATTRIBUTE_ELEVATED => Some(4),            // shell32's runas (D1138)
         0x3_0003 => Some(size_of::<nt_types::abi::GroupAffinity>() as u64),
         0x3_0006 => Some(16),           // UMS thread
         0x2_0004 | 0x2_0019 => Some(2), // preferred node, machine type

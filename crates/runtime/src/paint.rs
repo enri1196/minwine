@@ -169,7 +169,7 @@ impl<H: Host> Runtime<H> {
         let w = ui.windows.get(hwnd).ok()?;
         if w.parent != 0 && !ui.windows.visible_tree(hwnd).ok()? {
             // Nothing of a child shows while it or a window above it is
-            // hidden, so its DCs draw nothing (D1124): without this they
+            // hidden, so its DCs draw nothing (D1142): without this they
             // would draw in the top-level frame.
             let p = ui.windows.place_ex(hwnd, clip).ok()?;
             return Some((p.root, p.origin, Some(Region::default())));

@@ -1,4 +1,4 @@
-//! msftedit.dll (D1126): RichEdit 4.1's class, `RICHEDIT50W`, on the window
+//! msftedit.dll (D1144): RichEdit 4.1's class, `RICHEDIT50W`, on the window
 //! procedure riched20.dll has for its own classes.
 
 #![no_std]

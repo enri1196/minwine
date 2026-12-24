@@ -1,4 +1,4 @@
-# M11, D1118, self-checking (tests/guest-progs/m11_shell_files.c): what
+# M11, D1136, self-checking (tests/guest-progs/m11_shell_files.c): what
 # installers call first. SHFileOperation copies, moves, renames and deletes
 # files and trees under a temporary directory, SHGetFileInfo names and types
 # them, and CharNext, CharPrev, EnumCalendarInfoW, GetUserDefaultLangID and

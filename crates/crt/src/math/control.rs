@@ -67,7 +67,7 @@ pub fn update(mxcsr: u32, value: u32, mut mask: u32, preserve_denormal_exception
     Some(result)
 }
 
-/// The x87 unit, which 32-bit code uses beside the SSE one (D1132): its
+/// The x87 unit, which 32-bit code uses beside the SSE one (D1150): its
 /// control and status words, the exception bits of both numbered as
 /// MXCSR's, as Windows' own `_control87` reports them on x86.
 pub mod x87 {

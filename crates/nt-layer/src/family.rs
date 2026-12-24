@@ -123,7 +123,7 @@ nt_types::abi_struct! {
         exit_set: u32 = 24,
         console_record: u32 = 28,
         console_tty: u32 = 32,
-        /// A 32-bit member's PEB32, or [`WOW64_STARTING`] (D1134); 0 for a
+        /// A 32-bit member's PEB32, or [`WOW64_STARTING`] (D1152); 0 for a
         /// 64-bit one.
         wow64_peb: u32 = 36,
     }
@@ -377,7 +377,7 @@ const M_EXIT_SET: usize = offset_of!(Member, exit_set);
 const M_CONSOLE_RECORD: usize = offset_of!(Member, console_record);
 const M_CONSOLE_TTY: usize = offset_of!(Member, console_tty);
 /// The PEB32 of a 32-bit member that has not built it yet: not 0, and no
-/// address (D1134).
+/// address (D1152).
 pub const WOW64_STARTING: u32 = 1;
 const M_WOW64_PEB: usize = offset_of!(Member, wow64_peb);
 
@@ -1345,7 +1345,7 @@ impl Family {
         ))
     }
 
-    /// The reserved member `i` will be a 32-bit process (D1134): its creator
+    /// The reserved member `i` will be a 32-bit process (D1152): its creator
     /// may ask before it has built its PEB32.
     pub fn mark_wow64(&self, i: u32) {
         if (i as usize) < MEMBER_CAP {
@@ -1353,7 +1353,7 @@ impl Family {
         }
     }
 
-    /// Record this member's PEB32 (D1134): it is a 32-bit process.
+    /// Record this member's PEB32 (D1152): it is a 32-bit process.
     pub fn set_wow64_peb(&self, peb32: u32) {
         if (self.member as usize) < MEMBER_CAP {
             self.put(self.member_off(self.member) + M_WOW64_PEB, peb32);

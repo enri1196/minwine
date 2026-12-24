@@ -1,4 +1,4 @@
-# m11_msi_database in a 32-bit process (D1133): the package reader over the i686
+# m11_msi_database in a 32-bit process (D1151): the package reader over the i686
 # msi.dll.
 exe = m11_wow64_msi_database.exe
 since = M11

@@ -1,5 +1,5 @@
 //! The x86 compilers' structured exception handling and `setjmp` (WoW64,
-//! D1132): what the 32-bit C runtimes export for `__try`, over the
+//! D1150): what the 32-bit C runtimes export for `__try`, over the
 //! registration chain of [`crate::except32`]. They live here, as x64's
 //! `__C_specific_handler` and `_setjmp` do (D80), and the C runtimes forward
 //! to them.

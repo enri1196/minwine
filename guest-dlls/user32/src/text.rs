@@ -85,7 +85,7 @@ pub extern "system" fn CharPrevExA(_cp: u16, start: Ptr, p: Ptr, _flags: u32) ->
 /// `BOOL ExitWindowsEx(UINT uFlags, DWORD dwReason)`: minwine has no
 /// session to end and never touches the host's, so it answers as Windows
 /// does a caller without the shutdown privilege: FALSE and
-/// ERROR_PRIVILEGE_NOT_HELD (D1118).
+/// ERROR_PRIVILEGE_NOT_HELD (D1136).
 #[unsafe(no_mangle)]
 pub extern "system" fn ExitWindowsEx(_flags: u32, _reason: u32) -> u32 {
     ptr::set_last_error(ERROR_PRIVILEGE_NOT_HELD);
@@ -569,7 +569,7 @@ fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
 }
 
 // kernelbase exports both names too, and the linker would take its import
-// for the 32-bit export (D1125).
+// for the 32-bit export (D1143).
 guest_common::own_entry! { own_LoadStringA => LoadStringA, own_LoadStringW => LoadStringW }
 
 /// LoadStringW: a NULL buffer is ERROR_INVALID_PARAMETER (run r3

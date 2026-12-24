@@ -1,4 +1,4 @@
-# D1127. M11: SHBrowseForFolder is a folder tree in comdlg32
+# D1145. M11: SHBrowseForFolder is a folder tree in comdlg32
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -9,12 +9,12 @@
 `SHBrowseForFolderA/W` shows a dialog with a tree of the desktop, This PC, its
 drives and their folders. The dialog is comdlg32's code, behind the private
 export `minwine_browse_for_folder`; shell32's exports load comdlg32 when they
-are called. It amends D348 and D1121, which left the function out. The Browse
+are called. It amends D348 and D1139, which left the function out. The Browse
 button of an NSIS installer calls it. Inno Setup has a folder tree of its own.
 
 comdlg32 has the dialog templates, the strings and the folder reading, and it
 imports shell32, so shell32 cannot import it. The tree is comctl32's
-`SysTreeView32` (D1124), loaded the same way.
+`SysTreeView32` (D1142), loaded the same way.
 
 ## What works
 
@@ -32,7 +32,7 @@ drives and for This PC. A path that is not there has no ID list, as Learn says.
 ## What differs from Windows
 
 - "Make New Folder" asks for the name in a dialog of its own. Windows edits it
-  in the tree; minwine's tree view has no label editing (D1124).
+  in the tree; minwine's tree view has no label editing (D1142).
 - The tree has no icons, the dialog keeps its size, and a drive is "C:\".
 - Only the desktop and This PC are there beside folders. Browsing for a
   computer or a printer returns NULL and says so once in the log.

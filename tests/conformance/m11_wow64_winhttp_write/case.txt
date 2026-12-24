@@ -1,4 +1,4 @@
-# m11_winhttp_write in a 32-bit process (D1130).
+# m11_winhttp_write in a 32-bit process (D1148).
 exe = m11_wow64_winhttp_write.exe
 since = M11
 oracle = no

@@ -1,4 +1,4 @@
-# D1122. M11 WoW64: SysWOW64 is overlaid as System32 is
+# D1140. M11 WoW64: SysWOW64 is overlaid as System32 is
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -16,7 +16,7 @@ Under `--system32 DIR`, a folder `syswow64` beside `DIR` is
 - a listing shows both.
 
 Nothing is copied into the prefix then. Without `--system32` the 32-bit DLLs
-are installed in the prefix's `SysWOW64` as D1112 says. The hidden driver
+are installed in the prefix's `SysWOW64` as D1130 says. The hidden driver
 DLLs (D848) stay a rule of `System32` only: they are 64-bit files.
 
 `Vfs` derives the folder from `DIR` itself, so the run configuration and the
@@ -24,7 +24,7 @@ data a child process starts with are unchanged.
 
 ## Why
 
-D1112 copied the 32-bit set into the prefix on every run, `--system32` or
+D1130 copied the 32-bit set into the prefix on every run, `--system32` or
 not. Conformance gives each case its own prefix, and the unstripped
 development build of the set is 600 MB, so a run of a few dozen cases
 filled the disk, and every first run of a prefix waited for the copy. The

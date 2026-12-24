@@ -1,4 +1,4 @@
-# D1116. M11 WoW64 slice 4: the window calls' thunk, narrow handles and the 15-DLL build (amends D1111, D1114, D1115)
+# D1134. M11 WoW64 slice 4: the window calls' thunk, narrow handles and the 15-DLL build (amends D1129, D1132, D1133)
 
 - **Status:** active
 - **Recorded:** 2026-12-23
@@ -6,8 +6,8 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-The installer DLL set of D1115 is built, checked and runs: 15 DLLs go to
-`Windows\SysWOW64`, `MinwineWindow` has its host-side conversion (D1115 rule
+The installer DLL set of D1133 is built, checked and runs: 15 DLLs go to
+`Windows\SysWOW64`, `MinwineWindow` has its host-side conversion (D1133 rule
 7), and every handle the window system gives a 32-bit process fits 32 bits
 sign-extended. Case `m11_wow64_user32` checks it from an i386 program. This
 entry was taken autonomously, and is flagged for review.
@@ -17,7 +17,7 @@ entry was taken autonomously, and is flagged for review.
 1. **The set is ntdll, kernelbase, kernel32, bcryptprimitives, advapi32,
    gdi32, user32, combase, ole32, oleaut32, shell32, comctl32, comdlg32,
    shcore and winspool.** The last two and bcryptprimitives are not named by
-   an installer; the DLLs of D1115 import them.
+   an installer; the DLLs of D1133 import them.
 2. **The 32-bit build follows D976's two cargo selections** (the DLLs with an
    allocator, then the rest), so features do not unify across them.
 3. **`check-guest-binaries` reads each 32-bit DLL's imports against the import
@@ -42,7 +42,7 @@ area, and a fix-up converts it back after the handler ran. The rules:
    `MENUITEMINFOW` (44 bytes) never has `hbmpItem` written.
 8. **Values stay as given:** `lParam`, `wParam` and window longs are
    sign-extended in and truncated out; pointers and `ULONG_PTR` data are
-   zero-extended (D1109).
+   zero-extended (D1127).
 9. **`GetRawInputBuffer` gives a 32-bit program the x64 `RAWINPUT` layout.**
    Learn documents that a WoW64 caller must correct the header's size by 8;
    `GetRawInputData` has the x86 layout.
@@ -54,7 +54,7 @@ area, and a fix-up converts it back after the handler ran. The rules:
 11. **Menus, cursors, accelerator tables and input contexts have a narrow
     form in a 32-bit process:** one digit of kind in bits 28 to 30, 12 bits of
     generation, 16 of slot. Bit 31 is clear, so sign extension keeps the value
-    (D1109). Window and GDI handles already fit. A 64-bit process keeps its
+    (D1127). Window and GDI handles already fit. A 64-bit process keeps its
     64-bit marks: `Desktop::set_wow64` chooses once, before any handle exists.
 
 ## Sizes in the shared crates
@@ -76,9 +76,9 @@ area, and a fix-up converts it back after the handler ran. The rules:
 
 ## Notes on earlier entries
 
-- D1114 calls the registry seed level of the 32-bit view 17. Master took 17
+- D1132 calls the registry seed level of the 32-bit view 17. Master took 17
   for D958's `MachineGuid`, so the 32-bit view is level 18.
-- D1106 to D1115 were recorded as D938 to D947 on PR #28's branch and
+- D1124 to D1133 were recorded as D938 to D947 on PR #28's branch and
   renumbered when it was rebased on master, which had taken those numbers.
 
 ## Rules out

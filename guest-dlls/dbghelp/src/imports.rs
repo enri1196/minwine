@@ -16,7 +16,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
 }
 
-// The x64 unwinder: 32-bit code has no function tables (D1119).
+// The x64 unwinder: 32-bit code has no function tables (D1137).
 #[cfg(not(target_arch = "x86"))]
 guest_common::imports! { "minwine_ntdll", raw_ntdll64;
     fn RtlLookupFunctionEntry(pc: Ptr, base: Ptr, history: Ptr) -> u64;
@@ -24,7 +24,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll64;
     fn RtlCaptureContext(context: Ptr) -> ();
 }
 
-// The x86 frame walk reads a chain that ends in anything (D1119).
+// The x86 frame walk reads a chain that ends in anything (D1137).
 #[cfg(target_arch = "x86")]
 guest_common::imports! { "minwine_ntdll", raw_ntdll32;
     fn NtReadVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr) -> u32;

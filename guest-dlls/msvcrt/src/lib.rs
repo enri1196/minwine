@@ -20,7 +20,7 @@
 //! - [`string`]: the stateless string and memory functions; `memset` and
 //!   `strlen` are guest-common's assembly, exported by `exports.def`
 //!   aliases;
-//! - `vc6`: what only 32-bit programs import (D1132).
+//! - `vc6`: what only 32-bit programs import (D1150).
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]); stateless
 //! logic is in `crates/crt`.

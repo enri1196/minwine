@@ -3,6 +3,6 @@
 // abi: msvc
 // link: vcruntime140_cxx
 //
-// cxxeh.cpp in a 32-bit process (D1132): the x86 C++ exception ABI, over the
+// cxxeh.cpp in a 32-bit process (D1150): the x86 C++ exception ABI, over the
 // i686 vcruntime140.dll.
 #include "cxxeh.cpp"

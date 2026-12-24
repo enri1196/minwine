@@ -3,7 +3,7 @@
 //!
 //! In a 64-bit process the mark is two letters in bits 48 to 63. A WoW64
 //! process keeps a handle's low 32 bits only and sign-extends it when it
-//! hands it back (D1109), so there the mark is a digit in bits 28 to 30:
+//! hands it back (D1127), so there the mark is a digit in bits 28 to 30:
 //! the handle is below bit 31, and zero- and sign-extension agree. GDI
 //! handles and HWNDs are below it in every process.
 

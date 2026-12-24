@@ -16,7 +16,7 @@ pub const MAX_IMPORT_DLLS: u32 = 4096;
 pub const MAX_IMPORTS_PER_DLL: u32 = 0x1_0000;
 
 const ORDINAL_FLAG: u64 = 1 << 63;
-/// A PE32 image's ordinal flag (D1108).
+/// A PE32 image's ordinal flag (D1126).
 const ORDINAL_FLAG32: u64 = 1 << 31;
 
 /// One DLL's imports.
@@ -39,7 +39,7 @@ pub struct Import {
 }
 
 /// Parse the import directory of a mapped image: 8-byte thunks and IAT
-/// slots in a PE32+ image, 4-byte ones in a PE32 image (D1108).
+/// slots in a PE32+ image, 4-byte ones in a PE32 image (D1126).
 pub fn imports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Vec<ImportDll>, PeError> {
     let Some(dir) = image.dirs.import else { return Ok(Vec::new()) };
     let bad = |reason| PeError::BadImportDirectory { reason };

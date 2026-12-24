@@ -1,4 +1,4 @@
-//! `SHBrowseForFolderA/W` (D1127). The dialog is comdlg32's, which has what
+//! `SHBrowseForFolderA/W` (D1145). The dialog is comdlg32's, which has what
 //! dialogs are made of and imports this DLL; so it is loaded when it is
 //! asked for, and stays loaded.
 

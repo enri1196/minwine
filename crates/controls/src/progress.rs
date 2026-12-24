@@ -1,4 +1,4 @@
-//! `msctls_progress32`'s rules (D1124): the range, the position with
+//! `msctls_progress32`'s rules (D1142): the range, the position with
 //! PBM_STEPIT's wrap, and where the bar is drawn.
 
 use crate::theme::Rect;

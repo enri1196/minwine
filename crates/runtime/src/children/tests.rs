@@ -421,7 +421,7 @@ fn inconsistent_bootstraps_are_refused() {
     assert_eq!(e(|b| b.process_id = 6), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
     // Bit 1 is a DLL as the main image (D991), bit 2 an elevated process
-    // (D1120); bit 3 is unknown.
+    // (D1138); bit 3 is unknown.
     assert_eq!(with(|b| b.thread_flags = 7).unwrap().thread_flags, 7);
     assert_eq!(with(|b| b.show_window = None).unwrap().show_window, None);
     assert_eq!(e(|b| b.thread_flags = 8), "unknown thread flags");

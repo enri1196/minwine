@@ -112,7 +112,7 @@ mod reg {
     pub const EFL: usize = libc::REG_EFL as usize;
     pub const ERR: usize = libc::REG_ERR as usize;
     pub const TRAPNO: usize = libc::REG_TRAPNO as usize;
-    /// CS (bits 0 to 15), GS, FS and SS: CS 0x23 is 32-bit code (D1107).
+    /// CS (bits 0 to 15), GS, FS and SS: CS 0x23 is 32-bit code (D1125).
     pub const CSGSFS: usize = libc::REG_CSGSFS as usize;
     /// `NGREG`: `uc_mcontext.gregs`' length (`on_fault` reads the array as
     /// `[greg_t; COUNT]`, so a different length fails the build).
@@ -221,7 +221,7 @@ pub struct FatalContext {
     pub eflags: u64,
     /// The thread's GS base, its TEB (0 if unknown).
     pub teb: u64,
-    /// 32-bit code faulted (CS 0x23, D1107).
+    /// 32-bit code faulted (CS 0x23, D1125).
     pub code32: bool,
 }
 
@@ -735,7 +735,7 @@ fn frame_address(rsp: u64) -> Option<u64> {
     (at >= GUEST_START && rsp <= GUEST_END).then_some(at)
 }
 
-/// The x86 exception frame (D1113): what the 32-bit
+/// The x86 exception frame (D1131): what the 32-bit
 /// `KiUserExceptionDispatcher` finds at ESP. The pointers to the record and
 /// the context, as its two stack arguments, then the `EXCEPTION_RECORD`
 /// and the `CONTEXT` themselves.
@@ -748,7 +748,7 @@ fn frame_address32(esp: u64) -> Option<u64> {
     (at >= GUEST_START && esp <= u64::from(u32::MAX)).then_some(at)
 }
 
-/// The x86 exception frame for `e` at `at` (D1113), from the faulting
+/// The x86 exception frame for `e` at `at` (D1131), from the faulting
 /// registers' low halves and the FXSAVE image, if any.
 fn build_frame32(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>, at: u32, out: &mut [u8]) {
     let r32 = |r: usize| g[r] as u32;
@@ -967,7 +967,7 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     }
     DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));
     let rsp = g[reg::RSP];
-    // 32-bit code (CS 0x23, D1107) gets the x86 frame (D1113).
+    // 32-bit code (CS 0x23, D1125) gets the x86 frame (D1131).
     let code32 = g[reg::CSGSFS] & 0xFFFF == u64::from(Context32::USER_CS);
     let at = if code32 { frame_address32(rsp) } else { frame_address(rsp) };
     let Some(at) = at else {
@@ -1074,7 +1074,7 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
     for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
         // Behind the WoW64 prologue, which gives the handler the host's FS
-        // base when 32-bit code was interrupted (D1107).
+        // base when 32-bit code was interrupted (D1125).
         act.sa_sigaction = crate::wow64::hook(sig, handler) as libc::sighandler_t;
         // SAFETY: `act` is a valid `struct sigaction` whose handler is the
         // WoW64 prologue in front of an async-signal-safe `extern "C"`
@@ -1260,7 +1260,7 @@ fn install_restarting(
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
     for &sig in sigs {
-        // Behind the WoW64 prologue (D1107).
+        // Behind the WoW64 prologue (D1125).
         act.sa_sigaction = crate::wow64::hook(sig, handler) as libc::sighandler_t;
         // SAFETY: `act` is a valid `struct sigaction` whose handler is the
         // WoW64 prologue in front of an async-signal-safe `extern "C"`

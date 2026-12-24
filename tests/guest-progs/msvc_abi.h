@@ -1,7 +1,7 @@
 // Shared by the `// abi: msvc` test programs (M8b Task 13, D167): programs
 // built for the Microsoft C++ ABI by `cargo xtask guest-progs` with clang
 // `--target=x86_64-pc-windows-msvc` and lld-link, or i686's with
-// `// arch: x86` (D1132). There are no MSVC or
+// `// arch: x86` (D1150). There are no MSVC or
 // mingw headers and no CRT: this file declares the few kernel32 functions
 // the programs use and gives them D49 self-check output over WriteFile.
 // The same sources compile unchanged with Microsoft's cl (D167), which is
@@ -41,7 +41,7 @@ extern "C" const void *const msvc_type_info_vftable[2] = {0, 0};
 #ifdef __i386__
 #pragma comment(linker, "/alternatename:??_7type_info@@6B@=_msvc_type_info_vftable")
 // The compiler calls the throw function by its __stdcall symbol; the DLL
-// exports the plain name (D1132).
+// exports the plain name (D1150).
 #pragma comment(linker, "/alternatename:__CxxThrowException@8=__CxxThrowException")
 #else
 #pragma comment(linker, "/alternatename:??_7type_info@@6B@=msvc_type_info_vftable")

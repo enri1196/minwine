@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1120
+- **Amended by:** D1138
 - **Superseded by:** —
 
 **Decision.** minwine exports the 16 Win32 functions Clair Obscur:

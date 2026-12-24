@@ -274,7 +274,7 @@ pub fn caught_landing() -> u64 {
     }
 }
 
-// wsprintfW (M9 Task 26, D387) and wsprintfA (D1116): C variadic functions.
+// wsprintfW (M9 Task 26, D387) and wsprintfA (D1134): C variadic functions.
 // Their arguments after
 // the format are where the x64 convention puts them, the four register
 // arguments spilled to their home slots first, so the third argument's

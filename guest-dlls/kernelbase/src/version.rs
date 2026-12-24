@@ -203,7 +203,7 @@ pub extern "system" fn VerifyVersionInfoA(info: Ptr, type_mask: u32, conditions:
 const PROCESSOR_AMD_X8664: u32 = 8664;
 
 /// `PROCESSOR_INTEL_PENTIUM` and `PROCESSOR_ARCHITECTURE_INTEL`: what
-/// 32-bit code is told (D1110).
+/// 32-bit code is told (D1128).
 #[cfg(target_arch = "x86")]
 const PROCESSOR_INTEL_PENTIUM: u32 = 586;
 #[cfg(target_arch = "x86")]
@@ -211,7 +211,7 @@ const PROCESSOR_ARCHITECTURE_INTEL: u16 = 0;
 
 /// `void GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)`: every byte of the
 /// 48 is written (`wReserved` zero), as one store. 32-bit code sees an x86
-/// processor (D1110).
+/// processor (D1128).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemInfo(si: Ptr) {
     let si = nt_types::wide(si);

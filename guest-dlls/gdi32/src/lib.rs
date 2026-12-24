@@ -10,7 +10,7 @@
 //! it (`pixel_format`), and PtInRegion (`dc`).
 #![no_std]
 #![allow(non_snake_case)]
-// The D3DKMT thunks are for 64-bit DXVK; not in the 32-bit set (D1115).
+// The D3DKMT thunks are for 64-bit DXVK; not in the 32-bit set (D1133).
 #[cfg(not(target_arch = "x86"))]
 mod d3dkmt;
 mod dc;

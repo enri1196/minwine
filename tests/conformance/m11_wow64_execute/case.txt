@@ -1,4 +1,4 @@
-# M11, D1120, self-checking (tests/guest-progs/m11_wow64_execute.c):
+# M11, D1138, self-checking (tests/guest-progs/m11_wow64_execute.c):
 # m11_shell_execute built for x86 (SHELLEXECUTEINFOW is 60 bytes there). No
 # goldens: it must exit 0 (D49).
 exe = m11_wow64_execute.exe

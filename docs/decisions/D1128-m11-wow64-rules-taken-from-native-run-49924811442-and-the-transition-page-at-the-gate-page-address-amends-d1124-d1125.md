@@ -1,14 +1,14 @@
-# D1110. M11 WoW64: rules taken from native run 49924811442, and the transition page at the gate page's address (amends D1106, D1107)
+# D1128. M11 WoW64: rules taken from native run 49924811442, and the transition page at the gate page's address (amends D1124, D1125)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1134
+- **Amended by:** D1152
 - **Superseded by:** —
 
 **Decision.** minwine's i386 processes follow what the native WoW64 probe (`tests/guest-progs/m11_wow64_probe.c`) showed on Windows 11 10.0.26100 in run 49922160311 and in run 49924811442. Both runs are filed unedited under `docs/m11-evidence/wow64/`. The rules are listed below by area. Two of them change earlier entries:
-- **D1106.** In an i386 process the **transition page takes the gate page's address**, `0x7FFD_0000`, and no 64-bit gate page is mapped there. D1106 kept the gate page and put the transition page at a second address (for example `0x7FFC_0000`).
-- **D1107.** The **exceptions that raw system-call instructions raise** are fixed below. D1107 left them to the probe, and it expected `int 0x2e` to raise an access violation through the fault path. Windows raises `STATUS_ILLEGAL_INSTRUCTION` for it.
+- **D1124.** In an i386 process the **transition page takes the gate page's address**, `0x7FFD_0000`, and no 64-bit gate page is mapped there. D1124 kept the gate page and put the transition page at a second address (for example `0x7FFC_0000`).
+- **D1125.** The **exceptions that raw system-call instructions raise** are fixed below. D1125 left them to the probe, and it expected `int 0x2e` to raise an access violation through the fault path. Windows raises `STATUS_ILLEGAL_INSTRUCTION` for it.
 
 The probe ran twice:
 - **Run 49922160311** (sha `e23cb41e`): both builds stopped after `seh.fs0_nonzero` with exit code `0xC0000005`. The probe had put its `fs:[0]` frame in `.data`. Windows' dispatcher refuses a frame that is not on the thread's stack, so the access violation went unhandled. That is itself a rule (see "Exceptions").
@@ -16,7 +16,7 @@ The probe ran twice:
 
 ## Rules
 
-**Address space (confirms D1106's limits).**
+**Address space (confirms D1124's limits).**
 - The 32-bit limit is `0x7FFE_FFFF` without LAA and `0xFFFE_FFFF` with it. Both `GetSystemInfo` and `SystemBasicInformation.MaximumUserModeAddress` report it. `GetNativeSystemInfo` reports `0xFFFE_FFFF` in both builds.
 - **Without LAA:**
   - `0x8000_0000` up to the 4 GiB limit is reported as `MEM_RESERVE`: `VirtualQuery` at `0x8000_0000` and at `0xFFFE_0000` gives state `0x2000`.
@@ -61,14 +61,14 @@ The probe ran twice:
 - **The two halves of a thread's TEB block:**
   - the TEB32's `WowTebOffset` is `-0x2000`;
   - the TEB64 at TEB32 − `0x2000` has its own `NtTib.Self`;
-  - the TEB64's `WowTebOffset` is `+0x2000`. This confirms D1106's layout.
+  - the TEB64's `WowTebOffset` is `+0x2000`. This confirms D1124's layout.
 - `WOW32Reserved` (TEB32 `+0xC0`) is nonzero and equals the value of ntdll's `Wow64Transition` export. The code there starts with a far jump (`0xEA`) whose selector is `0x33`.
 - The PEB32's `Ldr` and `ProcessParameters` are below 2 GiB, and `ProcessHeap` is a heap. Its OS version is 10.0.26100, `BeingDebugged` is 0, and `NumberOfProcessors` matches `GetSystemInfo`.
 
 **Segments.**
 - 32-bit code runs with CS `0x23`, with DS, ES, SS and GS `0x2B`, and with FS `0x53`.
 - The `0x23` and `0x2B` values are Linux's own 32-bit user selectors, so minwine loads them as they are, and GS is set to `0x2B` on entry to 32-bit code.
-- FS is the LDT selector of D1107, so a program that reads FS directly sees a different value from Windows'. This difference is by design (D1107): `CONTEXT`s report `0x53`, and conformance goldens leave out the direct read.
+- FS is the LDT selector of D1125, so a program that reads FS directly sees a different value from Windows'. This difference is by design (D1125): `CONTEXT`s report `0x53`, and conformance goldens leave out the direct read.
 
 **File-system redirection.**
 - `System32` is redirected to `SysWOW64` for 32-bit code. `kernel32.dll` read through either name is the i386 image, and `GetModuleFileNameW` reports kernel32's folder as `System32`, not `SysWOW64`. minwine's 32-bit loader records system DLLs under `System32` in their module paths, while it maps them from SysWOW64.
@@ -101,7 +101,7 @@ The probe ran twice:
   - `NtQueryInformationProcess(ProcessBasicInformation)`;
   - an `IO_STATUS_BLOCK`;
   - `FilePositionInformation`.
-- So the 32-bit decoders (D1107) do not apply the x64 path's alignment checks to output buffers. They apply one only where a native probe shows Windows checking it for 32-bit callers.
+- So the 32-bit decoders (D1125) do not apply the x64 path's alignment checks to output buffers. They apply one only where a native probe shows Windows checking it for 32-bit callers.
 
 **Exceptions.**
 - **What a vectored handler sees for an access violation:**
@@ -112,25 +112,25 @@ The probe ran twice:
   - `fs:[0]` is nonzero at entry;
   - a frame on the stack is called with the exception code, flags 0, its own frame address and the 32-bit segments;
   - this holds for an image with no SafeSEH table and without `IMAGE_DLLCHARACTERISTICS_NO_SEH`.
-- **A frame outside the thread's stack** is not called, and the exception ends the process as unhandled with its own code (run 49922160311). The SEHOP and SafeSEH-table checks were not probed. They are recorded with the first slice that needs them (D1107).
-- **Raw system-call instructions from 32-bit code (amends D1107).** In each case, `Eip` points at the instruction, and the child's handler chose its exit code (`0x77`):
+- **A frame outside the thread's stack** is not called, and the exception ends the process as unhandled with its own code (run 49922160311). The SEHOP and SafeSEH-table checks were not probed. They are recorded with the first slice that needs them (D1125).
+- **Raw system-call instructions from 32-bit code (amends D1125).** In each case, `Eip` points at the instruction, and the child's handler chose its exit code (`0x77`):
   - `int 0x2e` and `syscall` raise `STATUS_ILLEGAL_INSTRUCTION` (`0xC000001D`) with no parameters;
   - `int 0x80` and `sysenter` raise `STATUS_ACCESS_VIOLATION` with two parameters: 0 (read) and `0xFFFFFFFF`.
-  - minwine raises the same records. D1107's Syscall User Dispatch path covers `int 0x80`, `sysenter` and `syscall`. `int 0x2e` arrives as a #GP (`SIGSEGV`) whose faulting instruction is `CD 2E`, and it is turned into `STATUS_ILLEGAL_INSTRUCTION`, not into the access violation that D1107's "goes through the fault path" would give.
+  - minwine raises the same records. D1125's Syscall User Dispatch path covers `int 0x80`, `sysenter` and `syscall`. `int 0x2e` arrives as a #GP (`SIGSEGV`) whose faulting instruction is `CD 2E`, and it is turned into `STATUS_ILLEGAL_INSTRUCTION`, not into the access violation that D1125's "goes through the fault path" would give.
 
-## The transition page (amends D1106)
+## The transition page (amends D1124)
 
 In a process whose exe is i386:
-- The page at `0x7FFD_0000` (`nt_types::layout::GATE_PAGE`) is the **transition page**. No 64-bit gate page is mapped. D1106 already rules out 64-bit guest code in such a process (no 64-bit ntdll is loaded), so nothing would call the 64-bit gate.
+- The page at `0x7FFD_0000` (`nt_types::layout::GATE_PAGE`) is the **transition page**. No 64-bit gate page is mapped. D1124 already rules out 64-bit guest code in such a process (no 64-bit ntdll is loaded), so nothing would call the 64-bit gate.
 - Using one fixed page instead of two keeps one more page of the 2 GiB free. Windows leaves `0x7FFD_0000` free, so the page takes one 64 KiB slot that a program could otherwise allocate. A program that asks for that exact address gets `STATUS_CONFLICTING_ADDRESSES`, as for any reserved range.
-- **Its first 4 bytes** hold the address of the 32-bit entry, as a `u32`. The 32-bit DLLs call through that word with D1107's convention (ECX holds the `RawCall`'s address, EAX returns the status). On x64 the same page's first 8 bytes hold the 64-bit gate's address, so guest-common's `gate_call` reads one word of its own pointer width at the same address.
+- **Its first 4 bytes** hold the address of the 32-bit entry, as a `u32`. The 32-bit DLLs call through that word with D1125's convention (ECX holds the `RawCall`'s address, EAX returns the status). On x64 the same page's first 8 bytes hold the 64-bit gate's address, so guest-common's `gate_call` reads one word of its own pointer width at the same address.
 - **The 32-bit entry** begins with a far jump (`0xEA`) to selector `0x33`, as Windows' transition does. The TEB32's `WOW32Reserved` and the 32-bit ntdll's `Wow64Transition` export both hold the entry's address. Only those first bytes match Windows. Windows' ntdll passes the system-call number in EAX and the arguments on the stack, while minwine passes a `RawCall` in ECX. A program that calls `WOW32Reserved` itself, with Windows' convention, is not supported; no target program is known to do so.
-- The rest of the page holds the 64-bit stubs of D1107 (the jump on into `sys`, and the "back to 64" return of a thread's first entry). Their exact offsets are written into `docs/abi.md` with the slice that maps the page.
-- The page is mapped read and execute, before 32-bit code runs, as D1106 says. A 64-bit process keeps the gate page, unchanged.
+- The rest of the page holds the 64-bit stubs of D1125 (the jump on into `sys`, and the "back to 64" return of a thread's first entry). Their exact offsets are written into `docs/abi.md` with the slice that maps the page.
+- The page is mapped read and execute, before 32-bit code runs, as D1124 says. A 64-bit process keeps the gate page, unchanged.
 
 ## Rules out
 
-- Two fixed pages near 2 GiB in an i386 process (D1106's gate page plus a separate transition page).
-- Keeping Windows' `Wow64Transition` calling convention (system-call number in EAX, arguments on the stack) in minwine's 32-bit ntdll: it would need a second decoder for each call, beside D1107's `RawCall` one.
+- Two fixed pages near 2 GiB in an i386 process (D1124's gate page plus a separate transition page).
+- Keeping Windows' `Wow64Transition` calling convention (system-call number in EAX, arguments on the stack) in minwine's 32-bit ntdll: it would need a second decoder for each call, beside D1125's `RawCall` one.
 - Raising an access violation for `int 0x2e`.
 - Reporting `SysWOW64` as the folder of system DLLs in module paths.

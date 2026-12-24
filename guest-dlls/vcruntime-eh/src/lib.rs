@@ -6,7 +6,7 @@
 //!   the guarded caller's handler, generic over the DLL's [`Runtime`]: the
 //!   thread exception block and `terminate` are vcruntime140's own, and
 //!   vcruntime140_1 reaches them through vcruntime140's exports.
-//! - [`eh32`]: the same for 32-bit code (D1132), whose exceptions work
+//! - [`eh32`]: the same for 32-bit code (D1150), whose exceptions work
 //!   another way.
 //! - `ptr`: the SEH assembly of the guarded caller and the consolidation
 //!   callback. Each DLL emits its own copy with [`assembly!`], naming its

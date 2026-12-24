@@ -20,7 +20,7 @@ struct HostSource<'r> {
     read: &'r dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
     /// The application directory, without a trailing backslash.
     app_dir: String,
-    /// The process's architecture in the store (D1135).
+    /// The process's architecture in the store (D1153).
     arch: &'static str,
     items: Vec<Item>,
 }
@@ -120,7 +120,7 @@ fn build(src: &mut HostSource<'_>) -> Result<Vec<u8>, Error> {
 /// The exe's compiled context, `None` without a manifest: its
 /// `RT_MANIFEST` ID 1 resource in any language, otherwise
 /// `<exe>.manifest` (D314, run r1). A 32-bit (`wow64`) process has the
-/// store's x86 assemblies (D1135).
+/// store's x86 assemblies (D1153).
 pub fn process_context(
     read: &dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
     image_path: &str,
@@ -145,7 +145,7 @@ pub fn process_context(
     build(&mut src).map(Some)
 }
 
-/// Whether a compiled context asks for `requireAdministrator` (D1120).
+/// Whether a compiled context asks for `requireAdministrator` (D1138).
 pub fn requires_administrator(blob: &[u8]) -> bool {
     const REQUIRE_ADMINISTRATOR: u32 = 3;
     manifest::blob::Blob::new(blob).is_ok_and(|b| b.run_level().0 == REQUIRE_ADMINISTRATOR)
@@ -163,7 +163,7 @@ pub fn setting(blob: &[u8], namespace: &str, name: &str) -> Option<String> {
 /// The system default context: Common-Controls 5.82 (D316), compiled by the
 /// build script (D1066).
 pub const SYSTEM_DEFAULT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/system_default.actctx"));
-/// The same for a 32-bit process (D1135).
+/// The same for a 32-bit process (D1153).
 pub const SYSTEM_DEFAULT_X86: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/system_default_x86.actctx"));
 
 #[cfg(test)]
@@ -221,7 +221,7 @@ mod tests {
     }
 
     /// Visual Studio's own dependency line names the program's architecture
-    /// (D1135): each width finds its own, and not the other's.
+    /// (D1153): each width finds its own, and not the other's.
     #[test]
     fn a_process_finds_the_common_controls_of_its_width() {
         let run = |arch: &str, wow64: bool| {

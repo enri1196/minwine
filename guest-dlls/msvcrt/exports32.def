@@ -1,4 +1,4 @@
-; The names only the 32-bit msvcrt exports, besides exports.def's (D1132):
+; The names only the 32-bit msvcrt exports, besides exports.def's (D1150):
 ; the x86 compilers' exception handling and setjmp, which are in ntdll (D80).
 _except_handler2 = ntdll._except_handler2
 _except_handler3 = ntdll._except_handler3
@@ -9,7 +9,7 @@ _local_unwind4 = ntdll._local_unwind4
 _seh_longjmp_unwind4@4 = ntdll._seh_longjmp_unwind4
 _seh_longjmp_unwind@4 = ntdll._seh_longjmp_unwind
 _setjmp3 = ntdll._setjmp3
-; C++ exceptions, `new`, and `type_info` (vc6.rs; D1132).
+; C++ exceptions, `new`, and `type_info` (vc6.rs; D1150).
 _EH_prolog
 __CxxFrameHandler = ucrtbase.__CxxFrameHandler
 __CxxLongjmpUnwind = ucrtbase.__CxxLongjmpUnwind

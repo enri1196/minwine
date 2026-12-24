@@ -1,8 +1,8 @@
-# M11, D1121, self-checking (tests/guest-progs/m11_setup_calls.c): the small
+# M11, D1139, self-checking (tests/guest-progs/m11_setup_calls.c): the small
 # functions a Delphi-built installer looks up: SetSearchPathMode, the DEP
 # policy, ShutdownBlockReason*, AnimateWindow, ShowOwnedPopups, uxtheme with
 # visual styles off, FlatSB_*, SHGetMalloc, SafeArrayPtrOfIndex,
-# GetActiveObject, IsEqualGUID and the COM file dialogs (D1125). No goldens:
+# GetActiveObject, IsEqualGUID and the COM file dialogs (D1143). No goldens:
 # it must exit 0 (D49).
 exe = m11_setup_calls.exe
 since = M11

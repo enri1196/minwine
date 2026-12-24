@@ -1,7 +1,7 @@
 // level: crt
 // link: ole32
 //
-// DirectSound over WASAPI (D818, D1133), with no device in the way of what
+// DirectSound over WASAPI (D818, D1151), with no device in the way of what
 // is checked: everything up to a playing buffer's cursors. With an endpoint:
 //
 //   creation    DirectSoundCreate and DirectSoundCreate8, the interfaces each

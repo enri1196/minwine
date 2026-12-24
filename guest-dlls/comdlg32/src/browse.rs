@@ -1,4 +1,4 @@
-//! The folder dialog of shell32's `SHBrowseForFolder` (D1127): a tree of
+//! The folder dialog of shell32's `SHBrowseForFolder` (D1145): a tree of
 //! This PC, its drives and their folders in a dialog made here, as the other
 //! dialogs of this DLL are. shell32 loads this DLL for it and calls the
 //! private export [`minwine_browse_for_folder`]; the ID lists are shell32's.
@@ -140,7 +140,7 @@ pub extern "system" fn minwine_browse_for_folder(p: Ptr, ansi: u32) -> Ptr {
     let info = p.read();
     if info.flags & (BIF_BROWSEFORCOMPUTER | BIF_BROWSEFORPRINTER) != 0 {
         crate::NOTED
-            .log(0x400, &[b"comdlg32: SHBrowseForFolder: no network to browse for computers or printers (D1127)"]);
+            .log(0x400, &[b"comdlg32: SHBrowseForFolder: no network to browse for computers or printers (D1145)"]);
         return 0;
     }
     let title = if ansi != 0 { text::read_a(wide(info.title)) } else { text::read(wide(info.title)) };

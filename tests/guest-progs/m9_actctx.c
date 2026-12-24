@@ -710,7 +710,7 @@ static void stack_family(void) {
     CHECK("stack-activate-a", ActivateActCtx(ctx_a, &c1), 1);
     CHECK("stack-activate-b", ActivateActCtx(ctx_b, &c2), 1);
     // The low half is the sequence, the top four bits are 1 (a 32-bit
-    // program's cookie: D1135).
+    // program's cookie: D1153).
     const int half = 4 * sizeof(ULONG_PTR);
     CHECK("stack-cookie-1-seq", c1 & (((ULONG_PTR)1 << half) - 1), 1);
     CHECK("stack-cookie-2-seq", c2 & (((ULONG_PTR)1 << half) - 1), 2);

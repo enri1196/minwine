@@ -24,7 +24,7 @@ pub mod ps {
     pub const TYPE_MASK: u32 = 0xF0000;
 }
 
-/// What closes an arc (D1121).
+/// What closes an arc (D1139).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Close {
     /// Arc: nothing, and nothing is filled.

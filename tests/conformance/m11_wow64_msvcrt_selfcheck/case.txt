@@ -1,4 +1,4 @@
-# D1132: msvcrt_selfcheck in a 32-bit process, over the i686 msvcrt.dll
+# D1150: msvcrt_selfcheck in a 32-bit process, over the i686 msvcrt.dll
 # (tests/guest-progs/m11_wow64_msvcrt_selfcheck.c).
 exe = m11_wow64_msvcrt_selfcheck.exe
 since = M11

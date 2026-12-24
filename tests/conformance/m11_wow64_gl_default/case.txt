@@ -1,4 +1,4 @@
-# D1131: a 32-bit program's OpenGL is llvmpipe without being asked, also on a
+# D1149: a 32-bit program's OpenGL is llvmpipe without being asked, also on a
 # host with a graphics card, where minwine's own choice is Zink: there is no
 # 32-bit Vulkan (tests/guest-progs/m11_wow64_gl.c, argument `llvmpipe`).
 exe = m11_wow64_gl.exe

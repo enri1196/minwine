@@ -153,7 +153,7 @@ fn cookie() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEncodePointer(ptr: Ptr) -> u64 {
     // In the pointer's width: 32-bit code's pointers rotate within 32 bits
-    // (D1113).
+    // (D1131).
     let c = cookie() as Ptr;
     nt_types::wide((ptr ^ c).rotate_right(c as u32 & (Ptr::BITS - 1)))
 }

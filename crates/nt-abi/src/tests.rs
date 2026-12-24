@@ -1393,7 +1393,7 @@ mod create_process {
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         m.write(STR + 0x501, &[9]).unwrap();
         assert_eq!(r.runtime_data, Some(vec![1, 2, 3, 4, 5]));
-        // wShowWindow counts only with STARTF_USESHOWWINDOW (D1120).
+        // wShowWindow counts only with STARTF_USESHOWWINDOW (D1138).
         m.write_pod(field!(blk(), R.show_window), &7).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.show_window, None);
@@ -1424,7 +1424,7 @@ mod create_process {
         // Unknown flags, huge lengths, NULL and unmapped strings.
         bad(&w32(field!(blk(), R.flags), cp::FLAGS_VALID + 1), NtStatus::INVALID_PARAMETER);
         bad(&w32(field!(blk(), R.flags), u32::MAX), NtStatus::INVALID_PARAMETER);
-        // wShowWindow is a WORD, with and without the runtime data (D1120).
+        // wShowWindow is a WORD, with and without the runtime data (D1138).
         bad(&w32(field!(blk(), R.show_window), 0x1_0000), NtStatus::INVALID_PARAMETER);
         let runtime = |len: u32, data: u64| {
             move |m: &VecMemory| {

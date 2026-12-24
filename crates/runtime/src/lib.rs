@@ -492,7 +492,7 @@ struct Startup {
     resume: Option<Arc<std::os::fd::OwnedFd>>,
     /// The initial `ConsoleFlags` (D654 item 2).
     console_flags: u32,
-    /// An application child's `wShowWindow` (D1120).
+    /// An application child's `wShowWindow` (D1138).
     show_window: Option<u16>,
     /// An application child's `RuntimeData`, its creator's
     /// `STARTUPINFO.lpReserved2` bytes (D674 item 7).
@@ -729,7 +729,7 @@ impl Ended {
 
 /// The guest main thread: build the process and run it.
 /// Where an i386 process's transition page goes: the gate page's address
-/// (D1110).
+/// (D1128).
 const TRANSITION_PAGE: u32 = nt_types::layout::GATE_PAGE as u32;
 
 // The signal prologue and the gate find the host FS base through the
@@ -750,7 +750,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if startup.dll_main_image {
         rt.with_modules(|m, _| m.allow_dll_main_image());
     }
-    // An i386 exe runs as a WoW64 process (D1106 to D1112): its code is
+    // An i386 exe runs as a WoW64 process (D1124 to D1130): its code is
     // 32-bit, its addresses below its 32-bit limit.
     let wow64 = pe::parse_x86(&exe).is_ok();
     let limit32 = pe::parse_x86(&exe).map(|i| wow64::limit32(&i)).unwrap_or(0x7FFF_0000);
@@ -758,7 +758,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         if !sys::wow64::host_supports_wow64() {
             return Err(RunError::Host {
                 what: "starting a 32-bit program",
-                err: "the host kernel does not let user code use FSGSBASE (D1107)".into(),
+                err: "the host kernel does not let user code use FSGSBASE (D1125)".into(),
             });
         }
         rt.with_vm(|vm| {
@@ -786,7 +786,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if let Some(c) = context.as_deref() {
         rt.manifest_dpi(c);
         // An executable that requires an administrator runs elevated
-        // however it was started (D1120).
+        // however it was started (D1138).
         if actctx::requires_administrator(c)
             && let Some(g) = &rt.in_process
         {
@@ -848,7 +848,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let _armed = rt.arm_faults(p.deallocation_stack);
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
     // 32-bit code's FS: an LDT entry on the TEB32; the host's own FS base
-    // saved in the TEB64 for the way back (D1107).
+    // saved in the TEB64 for the way back (D1125).
     let _ldt = match &p32 {
         Some(w) => {
             let e = sys::wow64::LdtEntry::new(w.teb, nt_types::abi::Teb::ALLOC_SIZE as u32)

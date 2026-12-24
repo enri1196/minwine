@@ -231,7 +231,7 @@ pub extern "system" fn LoadBitmapA(module: Ptr, name: Ptr) -> u64 {
 /// (Windows' documentation; run r3 cur-loadimage-unshared zero) and then
 /// is the shared object at its own size; a bitmap is LoadBitmap's; another
 /// type is NULL. LR_LOADFROMFILE reads the `.ico`, `.cur`, `.ani` or `.bmp`
-/// file `name` (D1121), an icon without a size at the default one with
+/// file `name` (D1139), an icon without a size at the default one with
 /// LR_DEFAULTSIZE and at its image's without.
 fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ansi: bool) -> u64 {
     let d = |v: i32| if v == 0 && flags & LR_DEFAULTSIZE != 0 { DEFAULT_SIZE } else { v };

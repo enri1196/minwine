@@ -24,7 +24,7 @@ pub fn mxcsr() -> u32 {
 macro_rules! variadic2 {
     ($name:literal, $target:path) => {
         // cdecl: the arguments are on the stack already, so the third one's
-        // address is the `va_list` (D1132).
+        // address is the `va_list` (D1150).
         #[cfg(all(windows, target_arch = "x86"))]
         core::arch::global_asm!(
             concat!(

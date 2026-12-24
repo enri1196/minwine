@@ -1,4 +1,4 @@
-//! `SysListView32`'s and `SysHeader32`'s rules (D1124): where the items of
+//! `SysListView32`'s and `SysHeader32`'s rules (D1142): where the items of
 //! each view are, how the keys and the mouse move and select, and the
 //! stable sort LVM_SORTITEMS needs.
 

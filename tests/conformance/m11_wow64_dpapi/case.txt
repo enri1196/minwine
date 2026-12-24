@@ -1,4 +1,4 @@
-# M11, D1125, self-checking (tests/guest-progs/m11_wow64_dpapi.c):
+# M11, D1143, self-checking (tests/guest-progs/m11_wow64_dpapi.c):
 # m11_dpapi built for x86. No goldens: it must exit 0 (D49).
 exe = m11_wow64_dpapi.exe
 since = M11

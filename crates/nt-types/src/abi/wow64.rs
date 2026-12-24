@@ -1,5 +1,5 @@
 //! The x86 forms of the small structs the host writes for, or reads from,
-//! a WoW64 (i386) process's 32-bit code (D1112). The host is x64, where
+//! a WoW64 (i386) process's 32-bit code (D1130). The host is x64, where
 //! [`super::UnicodeString`] and [`super::IoStatusBlock`] have their 64-bit
 //! layouts, so the 32-bit ones are separate structs with `u32` pointers.
 //! Offsets are the SDK's for x86 (`winternl.h`, `ntdef.h`).
@@ -64,7 +64,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 0x2CC, no_padding, plain)]
     /// `CONTEXT` (`winnt.h`, x86): a 32-bit thread's registers. Written by
-    /// the host for a fault in 32-bit code (sys `signals`, D1113) and by the
+    /// the host for a fault in 32-bit code (sys `signals`, D1131) and by the
     /// 32-bit ntdll's `RtlCaptureContext`; read by its `NtContinue`.
     /// `ExtendedRegisters` is the FXSAVE image.
     #[repr(C)]
@@ -117,12 +117,12 @@ impl Context32 {
     pub const FULL: u32 = Self::CONTROL | Self::INTEGER | Self::SEGMENTS;
     /// `CONTEXT_ALL`.
     pub const ALL: u32 = Self::FULL | Self::FLOATING_POINT | Self::DEBUG_REGISTERS | Self::EXTENDED_REGISTERS;
-    /// The 32-bit user code selector (D1107).
+    /// The 32-bit user code selector (D1125).
     pub const USER_CS: u32 = 0x23;
     /// The user data and stack selector, shared with 64-bit code.
     pub const USER_DS: u32 = 0x2B;
     /// The x86 `CONTEXT`'s FS: the TEB32's selector as Windows numbers it;
-    /// minwine's FS is the thread's LDT selector (D1107), which code reads
+    /// minwine's FS is the thread's LDT selector (D1125), which code reads
     /// only through FS-relative loads.
     pub const USER_FS: u32 = 0x53;
 }
@@ -130,7 +130,7 @@ impl Context32 {
 crate::abi_struct! {
     #[layout(size = 0x50, no_padding, plain)]
     /// `EXCEPTION_RECORD` (`winnt.h`) in 32-bit code: written by the host
-    /// for a fault in 32-bit code (sys `signals`, D1113).
+    /// for a fault in 32-bit code (sys `signals`, D1131).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExceptionRecord32 {
@@ -146,7 +146,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `OBJECT_ATTRIBUTES` in 32-bit code: read by nt-abi `wow64` and
-    /// widened to [`super::ObjectAttributes`] for the 64-bit decoder (D1114).
+    /// widened to [`super::ObjectAttributes`] for the 64-bit decoder (D1132).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjectAttributes32 {
@@ -163,7 +163,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `SECTION_BASIC_INFORMATION` in 32-bit code: narrowed by nt-abi
-    /// `wow64` from [`super::SectionBasicInformation`] (D1114).
+    /// `wow64` from [`super::SectionBasicInformation`] (D1132).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SectionBasicInformation32 {
@@ -178,7 +178,7 @@ crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `FILE_IO_COMPLETION_INFORMATION` (and `OVERLAPPED_ENTRY`) in 32-bit
     /// code: narrowed by nt-abi `wow64` from
-    /// [`super::FileIoCompletionInformation`] (D1114).
+    /// [`super::FileIoCompletionInformation`] (D1132).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileIoCompletionInformation32 {
@@ -191,7 +191,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `KEY_VALUE_ENTRY` in 32-bit code: widened by nt-abi `wow64` to
-    /// [`super::KeyValueEntry`], whose outputs it brings back (D1125).
+    /// [`super::KeyValueEntry`], whose outputs it brings back (D1143).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyValueEntry32 {
@@ -205,7 +205,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
     /// What an x86 function that sets EBP up keeps at it: its caller's EBP and
-    /// its return address (D1125).
+    /// its return address (D1143).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EbpFrame32 {
@@ -217,7 +217,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
     /// `SID_AND_ATTRIBUTES` in 32-bit code: narrowed by nt-abi `wow64` from
-    /// [`super::SidAndAttributes`] for the token classes (D1114).
+    /// [`super::SidAndAttributes`] for the token classes (D1132).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SidAndAttributes32 {

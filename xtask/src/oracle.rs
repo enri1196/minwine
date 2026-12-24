@@ -21,7 +21,7 @@
 //!                                        golden-of = msvcrt_stdio
 //!                                                              (optional: the goldens are that case's, recorded
 //!                                                               from the same program's x64 build; a 32-bit
-//!                                                               twin must print what it does, D1132)
+//!                                                               twin must print what it does, D1150)
 //!                                        golden-line = stride 48 => stride 32
 //!                                                              (optional, repeatable, with `golden-of`: a line
 //!                                                               of that golden stdout which the pointer's size
@@ -148,7 +148,7 @@ pub struct Case {
     /// False for a self-checking case with no goldens (D49).
     pub oracle: bool,
     /// The case whose goldens this one's output is compared with
-    /// (`golden-of`, D1132) when it has none of its own.
+    /// (`golden-of`, D1150) when it has none of its own.
     pub golden_of: Option<PathBuf>,
     /// The lines of that golden stdout that differ here (`golden-line`).
     pub golden_lines: Vec<(String, String)>,
@@ -996,7 +996,7 @@ mod tests {
     }
 
     /// A 32-bit twin is compared with the x64 program's goldens, less the
-    /// lines the pointer's size changes (D1132).
+    /// lines the pointer's size changes (D1150).
     #[test]
     fn a_case_can_have_another_ones_goldens() {
         let base = "exe = a.exe\nsince = M1\n";

@@ -116,7 +116,7 @@ pub fn rdrand64() -> Option<u64> {
     None
 }
 
-/// i686 (D1109): 32-bit code has no 64-bit RDRAND, so two 32-bit draws.
+/// i686 (D1127): 32-bit code has no 64-bit RDRAND, so two 32-bit draws.
 #[cfg(target_arch = "x86")]
 pub fn rdrand64() -> Option<u64> {
     Some(u64::from(rdrand32()?) | u64::from(rdrand32()?) << 32)

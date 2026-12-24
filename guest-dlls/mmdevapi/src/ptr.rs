@@ -24,7 +24,7 @@ pub type OnSimpleVolumeChanged = extern "system" fn(nt_types::Ptr, f32, u32, nt_
 /// `IMMNotificationClient::OnPropertyValueChanged(this, id, key)`. The
 /// `PROPERTYKEY` is passed by value: a pointer to a copy under the Win64
 /// convention (D490 item 2), its 20 bytes on the stack under stdcall
-/// (D1129).
+/// (D1147).
 #[cfg(target_pointer_width = "64")]
 pub fn property_changed(method: u64, client: u64, id: u64, key: &PropertyKey) {
     let mut key = *key;

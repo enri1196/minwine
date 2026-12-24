@@ -1,6 +1,6 @@
 //! The x64 layouts of the MIDL stubs' and the server's structures
 //! (`rpcdcep.h`, `rpcndr.h`, `rpcasync.h`), as `crate::abi`'s. The i686
-//! build has no stub interpreter (D1130) and leaves them out.
+//! build has no stub interpreter (D1148) and leaves them out.
 
 use core::mem::{offset_of, size_of};
 

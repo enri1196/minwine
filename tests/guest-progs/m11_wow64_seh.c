@@ -3,7 +3,7 @@
 // abi: msvc
 // link: vcruntime140_seh
 //
-// Structured exception handling as the x86 compilers do it (D1132): each
+// Structured exception handling as the x86 compilers do it (D1150): each
 // function with a `__try` has a registration on the FS:[0] chain with a scope
 // table, which `_except_handler3` reads (m11_wow64_seh4.c is the same program
 // with stack cookies, whose encoded table `_except_handler4_common` reads).

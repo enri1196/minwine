@@ -79,7 +79,7 @@ impl Ident {
     }
 
     /// `processorArchitecture` is `arch`, the process's own, or `*`, and
-    /// `language` neutral (D316, D1135).
+    /// `language` neutral (D316, D1153).
     pub fn is_neutral_for(&self, arch: &str) -> bool {
         let a = self.arch.as_str();
         let l = self.language.as_str();

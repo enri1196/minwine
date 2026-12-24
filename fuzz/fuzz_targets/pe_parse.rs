@@ -3,7 +3,7 @@
 //! anything malformed with a `PeError`, never panic or overflow; so must the
 //! raw-file resource reader, the RT_MUI configuration and the
 //! resource-update writer (M9 Task 41), and the PE32 mode of the WoW64
-//! loader (M11, D1108).
+//! loader (M11, D1126).
 
 #![no_main]
 
@@ -78,7 +78,7 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(image) = pe::parse(data) {
         loaded(data, &image, (data.len() as u64) << 32);
     }
-    // The WoW64 loader's PE32 mode (D1108): 4-byte thunks, HIGHLOW
+    // The WoW64 loader's PE32 mode (D1126): 4-byte thunks, HIGHLOW
     // relocations and the 32-bit TLS directory, below 4 GiB.
     if let Ok(image) = pe::parse_x86(data) {
         loaded(data, &image, (data.len() as u64) << 16);

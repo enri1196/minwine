@@ -984,7 +984,7 @@ fn the_start_of_a_file_is_enough_for_its_headers() {
     assert!(parse_start(&bytes[..0x400], bytes.len() - 1).is_err());
 }
 
-// ---- PE32 (i386) images: the WoW64 loader's mode (D1108) ----
+// ---- PE32 (i386) images: the WoW64 loader's mode (D1126) ----
 
 fn x86_builder() -> Builder {
     Builder {

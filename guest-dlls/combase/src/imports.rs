@@ -20,7 +20,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll_x64;
     fn RtlUnwindEx(frame: u64, ip: u64, record: u64, value: u64, context: u64, history: u64) -> ();
 }
 
-// x86 has no RtlUnwindEx (D1113).
+// x86 has no RtlUnwindEx (D1131).
 #[cfg(target_arch = "x86")]
 guest_common::imports! { "minwine_ntdll", raw_ntdll_x86;
     fn RtlUnwind(frame: Ptr, ip: Ptr, record: Ptr, value: Ptr) -> ();

@@ -9,7 +9,7 @@
 //! `FullDllName` as a NUL-terminated UTF-16 string. `BaseDllName` points at
 //! the file name inside it, as on Windows.
 //!
-//! A WoW64 process gets them in the i686 layout (D1114): only 32-bit code
+//! A WoW64 process gets them in the i686 layout (D1132): only 32-bit code
 //! reads them there, through the PEB32. Every builder takes `x86` for that.
 
 use std::mem::{offset_of, size_of};

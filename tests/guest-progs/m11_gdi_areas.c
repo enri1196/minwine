@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: gdi32 user32 comctl32
 //
-// M11 (D1121): the GDI functions Delphi's VCL imports (Inno Setup): arcs,
+// M11 (D1139): the GDI functions Delphi's VCL imports (Inno Setup): arcs,
 // chords and pies, region painting, flood fills, masked blits, a DC's
 // getters, palette entries, bitmap bits; and the image list and flat
 // scroll bar functions of comctl32. m11_wow64_gdi builds it for x86.

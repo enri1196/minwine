@@ -362,7 +362,7 @@ fn machine_store() -> Result<Store, u32> {
         return Err(ERROR_PATH_NOT_FOUND);
     }
     // One store for both widths, as in Windows, where a 64-bit service keeps
-    // it: 32-bit code reaches the real System32 as Sysnative (D1110).
+    // it: 32-bit code reaches the real System32 as Sysnative (D1128).
     let parent = sys[..n].iter().rposition(|&c| c == BACKSLASH).unwrap_or(0);
     let native = join(&[&sys[..parent], &wide("\\Sysnative")?])?;
     let system: &[u16] = if cfg!(target_pointer_width = "32") { &native } else { &sys[..n] };

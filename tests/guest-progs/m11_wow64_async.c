@@ -2,7 +2,7 @@
 // arch: x86
 // link: advapi32
 //
-// M11 WoW64 slice 4 (D1117): I/O that completes after the call that started
+// M11 WoW64 slice 4 (D1135): I/O that completes after the call that started
 // it, from 32-bit code, and the calls that slice 2 left unconverted.
 // Self-checking against documented Windows behaviour (the case has
 // `oracle = no`): it prints "FAIL <check>" for each check that does not hold

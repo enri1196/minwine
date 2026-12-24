@@ -868,7 +868,7 @@ fn parse(name: u64) -> Result<CoTaskBlock, u32> {
 }
 
 /// `HRESULT SHParseDisplayName(PCWSTR pszName, IBindCtx *pbc,
-/// PIDLIST_ABSOLUTE *ppidl, SFGAOF sfgaoIn, SFGAOF *psfgaoOut)` (D1127): a
+/// PIDLIST_ABSOLUTE *ppidl, SFGAOF sfgaoIn, SFGAOF *psfgaoOut)` (D1145): a
 /// path that is there, or This PC. `psfgaoOut` gets the attributes asked for
 /// that the item has.
 #[unsafe(no_mangle)]
@@ -897,7 +897,7 @@ pub extern "system" fn SHParseDisplayName(name: Ptr, _bc: Ptr, out: Ptr, ask: u3
     }
 }
 
-/// `PIDLIST_ABSOLUTE ILCreateFromPathW(PCWSTR pszPath)` (D1127): NULL when
+/// `PIDLIST_ABSOLUTE ILCreateFromPathW(PCWSTR pszPath)` (D1145): NULL when
 /// the path is not there.
 #[unsafe(no_mangle)]
 pub extern "system" fn ILCreateFromPathW(path: Ptr) -> u64 {

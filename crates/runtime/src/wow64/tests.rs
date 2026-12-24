@@ -55,7 +55,7 @@ fn the_32_bit_half_is_below_the_limit_and_linked_to_the_64_bit_one() {
     assert_eq!((w.entry, u64::from(w.stack_base)), (0x40_1000, p.stack_base));
     let teb = u64::from(w.teb);
     // fs:[0] the end of the SEH chain, fs:[0x18] Self, fs:[0x20] and
-    // fs:[0x24] the client id, fs:[0x30] the PEB32 (D1110).
+    // fs:[0x24] the client id, fs:[0x30] the PEB32 (D1128).
     assert_eq!(rd32(&vm, teb), 0xFFFF_FFFF);
     assert_eq!(rd32(&vm, teb + 0x18), w.teb);
     assert_eq!((rd32(&vm, teb + 0x20), rd32(&vm, teb + 0x24)), (100, 104));

@@ -1,4 +1,4 @@
-# t46_winhttp in a 32-bit process (D1130).
+# t46_winhttp in a 32-bit process (D1148).
 exe = m11_wow64_winhttp.exe
 since = M11
 oracle = no

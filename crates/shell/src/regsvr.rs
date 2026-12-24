@@ -1,4 +1,4 @@
-//! `regsvr32`'s command line (D1121): `/s`, `/u`, `/n`, `/i[:line]` (each
+//! `regsvr32`'s command line (D1139): `/s`, `/u`, `/n`, `/i[:line]` (each
 //! with `/` or `-`, in either case) and the DLL. Of the exit codes, those
 //! from Raymond Chen's "What are these undocumented exit codes of
 //! regsvr32?".

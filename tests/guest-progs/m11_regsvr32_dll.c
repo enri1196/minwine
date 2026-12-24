@@ -2,7 +2,7 @@
 // output: dll
 // link: advapi32
 //
-// M11 (D1121): the DLL m11_regsvr32 registers. Each entry point adds its
+// M11 (D1139): the DLL m11_regsvr32 registers. Each entry point adds its
 // mark to the REG_SZ `log` of HKCU\Software\m11_regsvr32: R, U, and for
 // DllInstall I or i with the text it was given. `fail` there makes
 // DllRegisterServer fail.

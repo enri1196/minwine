@@ -1,4 +1,4 @@
-# D1132. M11 the 32-bit C runtimes: ucrtbase, vcruntime140 and msvcrt for i686, x86 exception handling and x87 arithmetic (amends D1111, D1113)
+# D1150. M11 the 32-bit C runtimes: ucrtbase, vcruntime140 and msvcrt for i686, x86 exception handling and x87 arithmetic (amends D1129, D1131)
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -21,7 +21,7 @@ included. `vcruntime140_1.dll` exists only for x64. `msvcp140.dll` stays
 - `crt::printf` and `crt::scanf` know the width of a program's pointers and of
   its `va_list` slots (`Env::X86`, `Scan::X86`): 4-byte slots, two for a
   `double` or a 64-bit integer, 4 bytes for `%p`, `%zd` and `%Id`.
-- Structures are dual (`abi_struct!`, D1108): `FILE`, `lconv`, the locale
+- Structures are dual (`abi_struct!`, D1126): `FILE`, `lconv`, the locale
   objects, the onexit table, the per-thread data.
 - A `double` comes back in ST0. An x87 register quiets a signalling NaN on its
   way through, as it does on Windows. So `_chgsign` of one returns it quiet,
@@ -34,7 +34,7 @@ included. `vcruntime140_1.dll` exists only for x64. `msvcp140.dll` stays
 
 - `_except_handler3`, `_except_handler4_common`, `_local_unwind2`, `_setjmp3`
   and `longjmp` are in the 32-bit ntdll (`seh32.rs`), over the frames its
-  `RtlUnwind` walks (D1113). The CRT DLLs forward to them.
+  `RtlUnwind` walks (D1131). The CRT DLLs forward to them.
 - C++ exceptions: `crt::cxxeh::x86` decides, `vcruntime-eh`'s `eh32` runs it.
   The x86 tables have the shape of x64's FH3 with addresses in place of RVAs.
   The state is in the frame. Catch blocks and unwind actions are funclets on

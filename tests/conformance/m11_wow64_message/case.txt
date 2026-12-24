@@ -1,4 +1,4 @@
-# M11, D1119, self-checking (tests/guest-progs/m11_wow64_message.c):
+# M11, D1137, self-checking (tests/guest-progs/m11_wow64_message.c):
 # m11_crypt_verify_message built for x86: crypt32's signed messages and
 # wintrust's state data with 32-bit structures. The inputs are t46_trust's,
 # as there. No goldens: it must exit 0 (D49).

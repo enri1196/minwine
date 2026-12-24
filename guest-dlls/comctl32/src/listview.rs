@@ -1,4 +1,4 @@
-//! `SysListView32` (D1124): the items and columns, the selection and its
+//! `SysListView32` (D1142): the items and columns, the selection and its
 //! notifications, items the parent keeps (LVS_OWNERDATA), the four views,
 //! scrolling, the keys, the mouse, check boxes, sorting, custom drawing and
 //! the classic look. Where the items are and how the selection moves is

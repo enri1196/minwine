@@ -1,9 +1,9 @@
-# D1114. M11 WoW64 slice 2: the host call thunks, and what 32-bit code sees (amends D1112)
+# D1132. M11 WoW64 slice 2: the host call thunks, and what 32-bit code sees (amends D1130)
 
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1116, D1117, D1125, D1133, D1134
+- **Amended by:** D1134, D1135, D1143, D1151, D1152
 - **Superseded by:** —
 
 **Decision.** A system call from 32-bit code reaches the ordinary x64 handler through a thunk in nt-abi's `wow64` module, as Windows' wow64.dll does:
@@ -11,14 +11,14 @@
 - it points the call there;
 - once the handler returns, it narrows the outputs back into the caller's memory.
 
-Slice 2 converts the calls and information classes the 32-bit ntdll, kernelbase and kernel32 make, and applies the remaining D1110 rules:
+Slice 2 converts the calls and information classes the 32-bit ntdll, kernelbase and kernel32 make, and applies the remaining D1128 rules:
 - System32 redirection;
 - the registry's 32-bit view;
 - the environment;
 - the system information;
 - no alignment faults.
 
-It also lays out static TLS and the loader lists for 32-bit code, and starts 32-bit child processes. It replaces D1112's per-call IOSB scratch (`TebBlock.wow64_io_status`) and its rule that every other call fails. The self-checking case `m11_wow64_kernel32` covers it against native runs 49922160311 and 49924811442 (`docs/m11-evidence/wow64/`).
+It also lays out static TLS and the loader lists for 32-bit code, and starts 32-bit child processes. It replaces D1130's per-call IOSB scratch (`TebBlock.wow64_io_status`) and its rule that every other call fails. The self-checking case `m11_wow64_kernel32` covers it against native runs 49922160311 and 49924811442 (`docs/m11-evidence/wow64/`).
 
 This was decided autonomously while the user was away, under their instruction of 2026-12-17 to carry WoW64 through to real 32-bit installers. It is flagged for review in the pull request.
 
@@ -54,7 +54,7 @@ A class that would need a conversion not written yet fails with `STATUS_NOT_IMPL
 
 ## Paths and the registry
 
-- **File names.** `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryFullAttributesFile` and `NtDeleteFile` rewrite an absolute name under `\??\C:\Windows\System32` or `\SystemRoot\System32` to SysWOW64. The exempt folders are left alone: `catroot`, `catroot2`, `driverstore`, `drivers\etc`, `logfiles` and `spool`. `Sysnative` becomes System32 (D1110).
+- **File names.** `NtCreateFile`, `NtOpenFile`, `NtQueryAttributesFile`, `NtQueryFullAttributesFile` and `NtDeleteFile` rewrite an absolute name under `\??\C:\Windows\System32` or `\SystemRoot\System32` to SysWOW64. The exempt folders are left alone: `catroot`, `catroot2`, `driverstore`, `drivers\etc`, `logfiles` and `spool`. `Sysnative` becomes System32 (D1128).
 - **Turning it off.** Redirection is off while the thread's `TlsSlots[8]` (`WOW64_TLS_FILESYSREDIR`, TEB64 `+0x14C0`) is nonzero. The thunk reads that slot on each call. `RtlWow64EnableFsRedirection(Ex)` sets it, and so do kernelbase's `Wow64DisableWow64FsRedirection`, `Wow64RevertWow64FsRedirection` and `Wow64EnableWow64FsRedirection`. A name relative to a root handle is not rewritten.
 - **Registry view.** `NtCreateKey`, `NtOpenKey`, `NtOpenKeyEx` and `NtCreateKeyTransacted` from 32-bit code get `KEY_WOW64_32KEY` when they name no view. So 32-bit code sees D305's 32-bit view by default.
 - **`KEY_WOW64_64KEY`.** In the nt-layer, a relative open that names `KEY_WOW64_64KEY` now leaves its root's 32-bit view. That is how a 32-bit `RegGetValueW(RRF_SUBKEY_WOW6464KEY)` reads the 64-bit `ProgramFilesDir`, and run 49924811442's `reg.hklm_create_64key` key is invisible to a default open.
@@ -64,10 +64,10 @@ A class that would need a conversion not written yet fails with `STATUS_NOT_IMPL
 
 ## The process
 
-- **Environment.** A 32-bit process's environment block has `PROCESSOR_ARCHITECTURE=x86` and `PROCESSOR_ARCHITEW6432=AMD64`, and `ProgramFiles` and `CommonProgramFiles` name the `(x86)` folders (D1110 `env.*`).
+- **Environment.** A 32-bit process's environment block has `PROCESSOR_ARCHITECTURE=x86` and `PROCESSOR_ARCHITEW6432=AMD64`, and `ProgramFiles` and `CommonProgramFiles` name the `(x86)` folders (D1128 `env.*`).
 - **System information.** `GetSystemInfo` reports architecture 0 and processor type 586, and `GetNativeSystemInfo` reports 9. `IsWow64Process` asks `ProcessWow64Information`. `IsWow64Process2` gives `0x14C` and `0x8664`. `GetSystemWow64Directory(2)` names SysWOW64; a machine other than i386 fails with error 160.
 - **Loader lists.** The PEB32 gets `Ldr`. The loader data and entries are written in the i686 layout, with 4-byte `LIST_ENTRY`s and `UNICODE_STRING32` names, because only 32-bit code reads them in such a process. A DLL mapped from SysWOW64 is recorded under its System32 name, as Windows records it (`fs.kernel32_loaded_from`).
-- **Static TLS.** A 32-bit image's TLS directory is laid out as on x64. The pointer array goes in the TEB32's `ThreadLocalStoragePointer` too, with 4-byte elements. This replaces D1112's refusal.
+- **Static TLS.** A 32-bit image's TLS directory is laid out as on x64. The pointer array goes in the TEB32's `ThreadLocalStoragePointer` too, with 4-byte elements. This replaces D1130's refusal.
 - **Children.** `CreateProcess` of a PE32 i386 exe starts a 32-bit child, which runs as a WoW64 process of its own. `IsWow64Process` on another process's handle still answers FALSE: the nt-layer keeps no machine per process yet.
 
 ## What stays unconverted

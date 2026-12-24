@@ -33,13 +33,13 @@ fn value(v: u64) -> u64 {
 }
 
 /// A pointer arm of the union (`bstrVal`, `punkVal`, `parray`, `byref`):
-/// its first `Ptr`, 4 bytes in i686 (D1109, D1115).
+/// its first `Ptr`, 4 bytes in i686 (D1127, D1133).
 fn ptr_value(v: u64) -> u64 {
     nt_types::wide(field!(var(v), Variant.value).cast::<nt_types::Ptr>().read())
 }
 
 /// `VT_RECORD`'s `pRecInfo`: after `pvRecord`, so the union's second
-/// `Ptr` (offset 16 in x64, 12 in x86; D1115).
+/// `Ptr` (offset 16 in x64, 12 in x86; D1133).
 #[cfg(target_pointer_width = "64")]
 fn record_info(v: u64) -> u64 {
     field!(var(v), Variant.record_info).read()

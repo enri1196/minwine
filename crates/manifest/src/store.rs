@@ -2,7 +2,7 @@
 //! in-box Common-Controls 6.0 and 5.82, written to
 //! `C:\Windows\WinSxS\Manifests` when the prefix is created. Their files
 //! resolve to `C:\Windows\System32`, which is SysWOW64 to a 32-bit
-//! process (D1135).
+//! process (D1153).
 
 use crate::compile::Ident;
 
@@ -128,7 +128,7 @@ macro_rules! comctl6 {
 /// (`comctl-v6-context index=2 ... version="6.0.26100.8037"`, D605). Its
 /// versioned class names are `6.0.26100.8037!<class>`.
 pub const COMCTL6: &str = comctl6!("6.0.26100.8037", "amd64");
-/// The same for 32-bit processes (D1135).
+/// The same for 32-bit processes (D1153).
 pub const COMCTL6_X86: &str = comctl6!("6.0.26100.8037", "x86");
 
 /// The Common-Controls 5.82 manifest for architecture `$arch`.
@@ -153,7 +153,7 @@ macro_rules! comctl5 {
 /// manifest Windows redirects comctl32.dll to its 5.82 assembly, and
 /// `Button` is not versioned).
 pub const COMCTL5: &str = comctl5!("amd64");
-/// The same for 32-bit processes (D1135).
+/// The same for 32-bit processes (D1153).
 pub const COMCTL5_X86: &str = comctl5!("x86");
 
 /// Texts an earlier minwine wrote for a store file that a later one
@@ -171,7 +171,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("x86_microsoft.windows.common-controls_6595b64144ccf1df_5.82_none.manifest", COMCTL5_X86),
 ];
 
-/// A process's `processorArchitecture` (D1135): 64-bit, and 32-bit.
+/// A process's `processorArchitecture` (D1153): 64-bit, and 32-bit.
 pub const AMD64: &str = "amd64";
 pub const X86: &str = "x86";
 

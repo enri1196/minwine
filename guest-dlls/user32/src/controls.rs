@@ -234,7 +234,7 @@ fn ctlcolor_message(style: u32) -> u32 {
 
 /// Take the visible siblings above `h` out of `hdc`'s clipping region: a
 /// group box is made after the controls in it, so it is painted after them
-/// and its background would hide them (D1123).
+/// and its background would hide them (D1141).
 fn exclude_siblings_above(h: u64, hdc: u64) {
     let mut above = h;
     loop {
@@ -833,7 +833,7 @@ fn paint_static(h: u64, hdc: u64) {
             let old_font = if font != 0 { select(hdc, font) } else { 0 };
             // The text's background is the parent's answer too: the DC is
             // opaque in the colour WM_CTLCOLORSTATIC left, unless the
-            // parent made it transparent (D1123).
+            // parent made it transparent (D1141).
             if disabled {
                 set_text_color(hdc, crate::draw::GetSysColor(COLOR_GRAYTEXT as i32));
             }

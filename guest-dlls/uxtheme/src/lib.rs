@@ -1,4 +1,4 @@
-//! Original uxtheme (D437, D1121): the functions Notepad++ 8.9.9 and
+//! Original uxtheme (D437, D1139): the functions Notepad++ 8.9.9 and
 //! SumatraPDF 3.6.1 import and the rest Delphi's VCL looks up, with visual
 //! styles off.
 //!
@@ -159,7 +159,7 @@ pub extern "system" fn GetThemeTransitionDuration(
 }
 
 /// Functions of a theme handle: OpenThemeData hands out none, so each
-/// answers E_HANDLE and leaves its outputs alone (D437, D1121).
+/// answers E_HANDLE and leaves its outputs alone (D437, D1139).
 macro_rules! refuse {
     ($($(#[$m:meta])* $name:ident($($t:ty),*);)*) => {
         $(

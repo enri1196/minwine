@@ -1,4 +1,4 @@
-# D1132: m9_crtshell in a 32-bit process, over the i686 ucrtbase.dll and
+# D1150: m9_crtshell in a 32-bit process, over the i686 ucrtbase.dll and
 # vcruntime140.dll (tests/guest-progs/m11_wow64_crtshell.c).
 exe = m11_wow64_crtshell.exe
 since = M11

@@ -5,7 +5,7 @@
 //! costing) sits in a session object of msi.dll's handle table, so the
 //! exports reach it by handle; the install takes it back when the entry
 //! point returns. A DLL of the other width runs in a server process
-//! (`server.rs`, D1133), whose session object asks the installing process.
+//! (`server.rs`, D1151), whose session object asks the installing process.
 
 use guest_common::ptr;
 use msi_install::script::When;

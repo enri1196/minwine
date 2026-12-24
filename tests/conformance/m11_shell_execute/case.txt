@@ -1,4 +1,4 @@
-# M11, D1120, self-checking (tests/guest-progs/m11_shell_execute.c):
+# M11, D1138, self-checking (tests/guest-progs/m11_shell_execute.c):
 # ShellExecuteExW, ShellExecuteW and ShellExecuteA start a program with its
 # parameters, directory, show command and hProcess, by path, by name and by
 # the class exefile; `runas` starts an elevated one (TokenElevation, high

@@ -1,4 +1,4 @@
-//! shfolder.dll (D1118): the redistributable that gave old Windows
+//! shfolder.dll (D1136): the redistributable that gave old Windows
 //! `SHGetFolderPath`. Installers still load it by name: an NSIS stub takes
 //! `SHGetFolderPathW` from it and calls what it gets without a check. Both
 //! functions are shell32's (`exports.def`).

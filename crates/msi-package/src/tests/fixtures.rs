@@ -865,7 +865,7 @@ pub(crate) fn ca_package(dll: &[u8]) -> Vec<u8> {
 /// The custom action DLL of `ca.msi`.
 const CA_DLL: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca64.dll");
 /// The same DLL built for i686, for the twin of the case in a 32-bit
-/// process (D1133), from tests/guest-progs/m11_wow64_msi_ca.c.
+/// process (D1151), from tests/guest-progs/m11_wow64_msi_ca.c.
 const CA_DLL32: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca32.dll");
 /// The custom action EXE `ca_package` embeds (D932), built from
 /// tests/guest-progs/m11_msi_ca_exe.c.
@@ -879,7 +879,7 @@ fn ca_case_path(case: &str) -> PathBuf {
 #[test]
 fn ca_fixture() {
     // The program's width in the case's name, then the DLL's: the last two
-    // run it in the msiexec.exe of its own width (D1133).
+    // run it in the msiexec.exe of its own width (D1151).
     for (case, dll) in [
         ("m11_msi_custom_action", CA_DLL),
         ("m11_wow64_msi_custom_action", CA_DLL32),

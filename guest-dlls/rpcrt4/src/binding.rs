@@ -38,7 +38,7 @@ pub(crate) struct Client {
 }
 
 /// The server's handle for the call in progress.
-#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1130)
+#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1148)
 #[derive(Debug)]
 pub(crate) struct Call {
     pub pipe: u64,
@@ -48,7 +48,7 @@ pub(crate) struct Call {
     pub auth: Option<Auth>,
 }
 
-#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1130)
+#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1148)
 #[derive(Debug)]
 pub(crate) enum Obj {
     Client(Client),
@@ -153,7 +153,7 @@ fn connect(endpoint: &[u16]) -> Result<u64, u32> {
 
 /// A connection taken from a binding for one call, with the context the
 /// interface is bound in.
-#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1130)
+#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1148)
 #[derive(Debug)]
 pub(crate) struct Assoc {
     pub binding: u64,

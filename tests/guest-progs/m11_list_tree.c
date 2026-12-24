@@ -2,7 +2,7 @@
 // link: user32 gdi32 comctl32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1124): the list view, header, tree view and progress bar, as the
+// M11 (D1142): the list view, header, tree view and progress bar, as the
 // pages of installers and the programs they install use them.
 //
 //   progress  the range, the position, the step and what it draws

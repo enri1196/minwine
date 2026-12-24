@@ -1,4 +1,4 @@
-# D1132: msvcrt_state in a 32-bit process, over the i686 msvcrt.dll
+# D1150: msvcrt_state in a 32-bit process, over the i686 msvcrt.dll
 # (tests/guest-progs/m11_wow64_msvcrt_state.c).
 exe = m11_wow64_msvcrt_state.exe
 args = one "two words" three

@@ -1,6 +1,6 @@
 //! The `Interlocked*` functions that only a 32-bit kernel32 exports: x64
 //! compilers make them intrinsics, and old 32-bit programs (Inno Setup's
-//! loader) import them (D1118). `exports32.def` lists them.
+//! loader) import them (D1136). `exports32.def` lists them.
 
 use guest_common::ptr;
 use nt_types::Ptr;

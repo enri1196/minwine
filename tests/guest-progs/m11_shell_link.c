@@ -2,7 +2,7 @@
 // link: user32 shell32 ole32 oleaut32 gdi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1121): shortcuts and the icons of files.
+// M11 (D1139): shortcuts and the icons of files.
 //
 //   link     CLSID_ShellLink by CoCreateInstance: IShellLinkW, IShellLinkA
 //            and IPersistFile are one object; its properties, IsDirty and

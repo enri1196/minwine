@@ -6,7 +6,7 @@
 //! value is an ABI break and must be recorded in `docs/abi.md`.
 
 #![no_std]
-// On i686 only the ported structures are re-exported (D1109); the rest stay
+// On i686 only the ported structures are re-exported (D1127); the rest stay
 // in their modules, unused.
 #![cfg_attr(target_pointer_width = "32", allow(dead_code, unused_imports))]
 

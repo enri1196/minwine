@@ -385,7 +385,7 @@ fn store_names_and_blob_validation() {
     );
     assert_eq!(store::file_name(&id("X", "6.0.0.0", "x86", ""), store::AMD64, &mut buf), None);
     assert_eq!(store::file_name(&id("X", "6.0.0.0", "amd64", "en-us"), store::AMD64, &mut buf), None);
-    // A 32-bit process has the x86 assemblies, by either name (D1135).
+    // A 32-bit process has the x86 assemblies, by either name (D1153).
     for arch in ["x86", "X86", "*"] {
         let name =
             store::file_name(&id("Microsoft.Windows.Common-Controls", "6.0.0.0", arch, "*"), store::X86, &mut buf);

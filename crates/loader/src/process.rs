@@ -212,7 +212,7 @@ pub struct ProcessParams {
     /// creator's console (D654 item 2, D662 item 1).
     pub console_flags: u32,
     /// `WindowFlags` with `STARTF_USESHOWWINDOW` and `ShowWindowFlags`, the
-    /// creator's `STARTUPINFO.wShowWindow` (D1120); `None`: both 0.
+    /// creator's `STARTUPINFO.wShowWindow` (D1138); `None`: both 0.
     pub show_window: Option<u16>,
     /// `RuntimeData`: a child's creator's `STARTUPINFO.lpReserved2` bytes
     /// (D674 item 7), at most 65,535; `None` leaves it empty.

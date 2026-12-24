@@ -1,4 +1,4 @@
-//! `CLSID_ShellLink` (D1121): the object behind shortcuts, with
+//! `CLSID_ShellLink` (D1139): the object behind shortcuts, with
 //! `IShellLinkW`, `IShellLinkA`, `IPersistFile` and `IPropertyStore` (what
 //! the taskbar identifies a program by, such as its
 //! `System.AppUserModel.ID`, is a property of its shortcut), over `shell::lnk`'s

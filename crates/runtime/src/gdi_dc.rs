@@ -1,7 +1,7 @@
 //! A DC's state, mapping and clipping, regions, pens and brushes, lines
 //! and shapes, pixels, colour tables, alpha blending, palettes and the
 //! display DC (D438), transparent blits and gradient fills (D737), and the
-//! getters, arcs, region painting, flood fills and masked blits of D1121,
+//! getters, arcs, region painting, flood fills and masked blits of D1139,
 //! behind the private window bridge: the logic is the `gdi` crate's; this
 //! reads and writes the guest's structures.
 

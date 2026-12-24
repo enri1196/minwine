@@ -1,7 +1,7 @@
-//! `ShellExecuteA`, `ShellExecuteW` and `ShellExecuteExW` (D1120): a
+//! `ShellExecuteA`, `ShellExecuteW` and `ShellExecuteExW` (D1138): a
 //! program (`.exe`, `.com`, or a file given the class of one) is started
 //! with `CreateProcessW`; the verb `runas` starts it elevated. A shell link
-//! (`.lnk`) starts the program it points to (D1121).
+//! (`.lnk`) starts the program it points to (D1139).
 //!
 //! minwine's prefix registers no other file type, URL protocol or verb
 //! handler, so any other request is SE_ERR_NOASSOC with the last error
@@ -158,7 +158,7 @@ fn start(r: &Request) -> Result<u64, u32> {
     create(verb, &mut path, r)
 }
 
-/// Start the target of the shell link at `path` (D1121): with the link's
+/// Start the target of the shell link at `path` (D1139): with the link's
 /// arguments, then the caller's, in the link's directory and, when the
 /// caller asks for a normal window, with the link's show command. A link to
 /// a link is not followed.
@@ -216,7 +216,7 @@ fn create(verb: Verb, path: &mut PathBuf, r: &Request) -> Result<u64, u32> {
         },
         ..StartupInfoExW::default()
     };
-    // `runas`: minwine asks nobody and elevates (D1120).
+    // `runas`: minwine asks nobody and elevates (D1138).
     let mut attributes = None;
     if verb == Verb::RunAs {
         let mut size: Ptr = 0;
@@ -301,7 +301,7 @@ pub extern "system" fn ShellExecuteA(_hwnd: SPtr, verb: Ptr, file: Ptr, params: 
     run(&Request { verb, file, params, dir, show, mask: 0, class: 0 })
 }
 
-/// `BOOL ShellExecuteExW(SHELLEXECUTEINFOW *pExecInfo)` (D907, D1120): as
+/// `BOOL ShellExecuteExW(SHELLEXECUTEINFOW *pExecInfo)` (D907, D1138): as
 /// ShellExecuteW, with `lpClass` (`SEE_MASK_CLASSNAME`) and the new
 /// process's handle in `hProcess` (`SEE_MASK_NOCLOSEPROCESS`). A failure is
 /// FALSE with the code in `hInstApp` and `hProcess` left alone. A NULL
