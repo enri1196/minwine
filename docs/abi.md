@@ -488,9 +488,10 @@ by a `u32` id. The runtime knows no extension by name.
   - A misaligned or unwritable `Result`: the pointer checks' status.
   - The extension's own failure status passes through unchanged, and
     `Result` is not written.
-- **32-bit callers** (D1186). The five arguments are 64-bit values in both
+- **32-bit callers** (D1180, D1186). The five arguments are 64-bit values in both
   widths, and a block's fields have the same fixed widths, so one block
-  layout serves both. Of the 32-bit DLLs only the media ones call it.
+  layout serves both. Of the 32-bit DLLs the media ones and the Steam bridge
+  call it.
 - **What an extension is given** (`runtime::extension::Call`): the
   operation, the block, the guest's memory, the log, and `paths` (D1043), which
   converts file names over the process's namespace. `host_path` takes an
@@ -510,6 +511,11 @@ by a `u32` id. The runtime knows no extension by name.
   `steam.exe` helper's: slot 0 a buffer of UTF-16 units, slot 1 its
   length. The result is 1 with the client DLL's Windows path written there,
   NUL-terminated, or 0 when no Linux Steam client runs.
+  - Three operations serve the 32-bit bridge, whose game cannot name the
+    client's memory (D1180): 14 `CLIENT_READ` (client address, game address,
+    length; result 1), 15 `CLIENT_TEXT` (client address, game buffer, size;
+    result the length with its NUL, written only when it fits) and 16
+    `CLIENT_WRITE` (client address, game address, length; result 1).
   - A block of another size: `STATUS_INVALID_PARAMETER`.
   - A fault in the block's strings: `STATUS_ACCESS_VIOLATION`.
   - No client library: `STATUS_DLL_NOT_FOUND`.
@@ -535,8 +541,10 @@ by a `u32` id. The runtime knows no extension by name.
   module path is mapped without running it, and each export jumps to the
   target's export of the same name, or to a fail-closed thunk (D790's
   rule, now generic). Under `--steam` with the user's Valve-signed client,
-  the one redirect is `C:\Program Files (x86)\Steam\steamclient64.dll` to
-  `minwine_steamclient64.dll` beside it.
+  there are two redirects under `C:\Program Files (x86)\Steam\`:
+  `steamclient64.dll` to `minwine_steamclient64.dll`, and `steamclient.dll` to
+  `minwine_steamclient.dll` (D1181). The jump written over an export is 14 bytes
+  in a PE32+ image and 5 (`E9`, relative) in a PE32 one.
 
 `MinwinePowerInformation(level, output, length)` (161, D778) is
 powrprof's `CallNtPowerInformation` (ntdll's `NtPowerInformation`
@@ -7238,7 +7246,7 @@ ntdll under a registration at `fs:[0]` (D1143).
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
 
 **DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
-D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1185, D1186: ntdll, kernelbase, kernel32,
+D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1180, D1185, D1186: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
@@ -7246,7 +7254,8 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, mfplat, mfreadwrite, and the programs `regsvr32.exe` and
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, mfplat, mfreadwrite, steamclient64 (as `steamclient.dll`, installed by `--steam`),
+and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the

@@ -1262,6 +1262,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ISteamGameSearch 001 (which does nothing in the Steam client itself) and the server
   browser's question for friends on a server: beacons and joining a party, Remote Play
   sessions, invites, their input and mouse cursors (M11, D1058).
+- Steam for 32-bit games (M11, D1180, D1181): under `--steam`, a 32-bit game's
+  `steam_api.dll` reaches the user's Steam client through a 32-bit `steamclient.dll`,
+  with everything the 64-bit bridge forwards.
+- Steam interfaces of old games (M11, D1182): 192 interface versions, back to
+  SteamClient006 of 2007, in both widths.
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
