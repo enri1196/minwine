@@ -1319,7 +1319,8 @@ static const char *http_get(void) {
 // never printed, and nothing is subscribed to, downloaded, voted on or made.
 //
 // SteamUGCDetails_t in the Windows layout, and room behind it: the struct of
-// 010, 015 and 016 ends at 0x2630, that of 020 and 021 eight bytes later.
+// 010, 015, 016 and 018 ends at 0x2630, that of 020 and 021 eight bytes later, and
+// that of 001 eight bytes before, without `children` (D1182).
 typedef struct {
     uint64_t id;
     int32_t result, type;
@@ -1341,7 +1342,7 @@ typedef struct {
 } Details;
 _Static_assert(offsetof(Details, owner) == 8160 && offsetof(Details, tags) == 8187 && offsetof(Details, guard) == 0x262C,
                "the Windows layout");
-enum { OLD_DETAILS = 0x2630, NEW_DETAILS = 0x2638 };
+enum { FIRST_DETAILS = 0x2628, OLD_DETAILS = 0x2630, NEW_DETAILS = 0x2638 };
 
 // SteamUGCQueryCompleted_t (3401). The page ends at `cached`; the client's own
 // struct goes on for 256 bytes, which hold the cursor of the next page.
@@ -1356,14 +1357,16 @@ _Static_assert(offsetof(QueryDone, next) == 21 && sizeof(QueryDone) == 280, "the
 
 static const struct {
     const char *version;
-    int cursor, page, send, result, release, subscribed, state; // slots
+    int cursor, page, send, result, release, subscribed, state; // slots, -1 for none
     int size;                                                   // of SteamUGCDetails_t
 } UGC[] = {{"STEAMUGC_INTERFACE_VERSION010", -1, 1, 3, 4, 13, 57, 59, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION001", -1, 1, 2, 3, 4, -1, -1, FIRST_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION015", 1, 2, 4, 5, 18, 65, 67, OLD_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION016", 1, 2, 4, 5, 18, 67, 69, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION018", 1, 2, 4, 5, 19, 70, 72, OLD_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION020", 1, 2, 4, 5, 21, 74, 76, NEW_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION021", 1, 2, 4, 5, 21, 74, 76, NEW_DETAILS}};
-enum { UGC_VERSIONS = sizeof UGC / sizeof *UGC };
+enum { UGC_VERSIONS = sizeof UGC / sizeof *UGC, TWENTY = UGC_VERSIONS - 2 };
 static void *ugc[UGC_VERSIONS];
 static uint64_t ugc_item; // one the query found, with its details
 static int ugc_objects(void) {
@@ -1411,12 +1414,14 @@ static const char *read_details(int i, uint64_t query, uint32_t index, Details *
 }
 
 // Whether two answers about an item agree. Behind a string's end the client
-// leaves whatever its memory held, which another answer need not repeat.
-static int same_details(const Details *a, const Details *b) {
+// leaves whatever its memory held, which another answer need not repeat. `size` is
+// the shorter answer's.
+static int same_details(const Details *a, const Details *b, int size) {
 #define TO(from, end) !memcmp(&a->from, &b->from, offsetof(Details, end) - offsetof(Details, from))
     return TO(id, title) && !strcmp(a->title, b->title) && !strcmp(a->description, b->description) && TO(owner, tags) &&
            !strcmp(a->tags, b->tags) && TO(file, file_name) && !strcmp(a->file_name, b->file_name) && TO(file_size, url) &&
-           !strcmp(a->url, b->url) && TO(up, guard);
+           !strcmp(a->url, b->url) && TO(up, children) &&
+           (size == FIRST_DETAILS || a->children == b->children);
 #undef TO
 }
 
@@ -1441,7 +1446,7 @@ static const char *run_query(int i, uint64_t query, QueryDone *done) {
             if (wrong) {
                 return wrong;
             }
-            if (!same_details(&d[0], &d[1])) {
+            if (!same_details(&d[0], &d[1], UGC[v].size)) {
                 return "versions-differ";
             }
             if (d[0].result == 1) {
@@ -1523,7 +1528,7 @@ static const char *ugc_old_result(void) {
     memset(guard, 0xEE, sizeof guard);
     for (int i = 0; i < 2; i++) {
         // The client's own size is asked of 703, whatever the game's is.
-        uint64_t call = SLOT(ugc[3], 43, uint64_t(*)(void *, uint64_t, uint32_t))(ugc[3], ugc_item, 0);
+        uint64_t call = SLOT(ugc[TWENTY], 43, uint64_t(*)(void *, uint64_t, uint32_t))(ugc[TWENTY], ugc_item, 0);
         const char *r = wait_completed(call, 3402, NEW);
         if (strcmp(r, CALL_OK)) {
             return r;
@@ -1538,7 +1543,7 @@ static const char *ugc_old_result(void) {
     }
     const Details *a = (Details *)old, *b = (Details *)now;
     // This old method may not know (9) an item the query described.
-    int good = a->id == ugc_item && a->result && same_details(a, b) && now[NEW_DETAILS] <= 1 &&
+    int good = a->id == ugc_item && a->result && same_details(a, b, OLD_DETAILS) && now[NEW_DETAILS] <= 1 &&
                !memcmp(old + OLD_DETAILS, now + OLD_DETAILS, 8) && (a->result == 1 || a->file == UINT64_MAX);
     return good ? "cut-to-its-size" : "not-the-windows-layout";
 }
@@ -1556,6 +1561,9 @@ static const char *ugc_subscribed(void) {
         // The last version's two have a `bool bIncludeLocallyDisabled` more: a
         // 32-bit method takes its arguments off the stack, so each is called as it is.
         int last = i == UGC_VERSIONS - 1;
+        if (UGC[i].subscribed < 0) {
+            continue;
+        }
         uint32_t n = last ? SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *, uint8_t))(ugc[i], 0)
                           : SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *))(ugc[i]);
         if (i && n != count) {
@@ -2831,9 +2839,14 @@ static const char *gs_start(void) {
         return "the-clients-pipe";
     }
     static const char *const VERSIONS[] = {"SteamGameServer012", "SteamGameServer014", "SteamGameServer015",
-                                           "SteamGameServerStats001", "SteamUtils010"};
-    void *objects[5];
-    for (int i = 0; i < 5; i++) {
+                                           "SteamGameServerStats001", "SteamUtils010",
+                                           // D1182: the versions before them.
+                                           "SteamGameServer005", "SteamGameServer008", "SteamGameServer009",
+                                           "SteamGameServer010", "SteamGameServer011", "SteamGameServer013",
+                                           "SteamMasterServerUpdater001"};
+    enum { COUNT = sizeof VERSIONS / sizeof *VERSIONS };
+    void *objects[COUNT];
+    for (int i = 0; i < COUNT; i++) {
         objects[i] = server_interface(VERSIONS[i]);
         for (int j = 0; j < i; j++) {
             if (objects[i] == objects[j]) {
@@ -3204,6 +3217,94 @@ static const char *remote_sessions(void) {
     return count[0] > 100 ? "too-many" : "same-in-every-version";
 }
 
+// D1182: the versions games of 2007 to 2015 ask for. A read or two of each old
+// version whose methods read something gives today's answer: its methods are where
+// the description has them. Names and IDs are compared, never printed.
+enum { NUMBER, YES_NO, TEXT, STEAM_ID, USER };
+static const struct {
+    const char *name, *versions; // the interface, and the old versions
+    int slot;                    // of the method in each of them
+    const char *today;           // a version of today, and the slot there
+    int today_slot, kind;
+} OLD[] = {
+    {"SteamUser", "006 007 008 009 010 011 012 013 014 015 016 018 020 022", 0, "023", 0, NUMBER}, // GetHSteamUser
+    {"SteamUser", "008 009 010 011 012 013 014 015 016 018 020 022", 1, "023", 1, YES_NO}, // BLoggedOn
+    {"SteamUser", "006 007", 3, "023", 1, YES_NO}, // BLoggedOn
+    {"SteamUser", "008 009 010 011 012 013 014 015 016 018 020 022", 2, "023", 2, STEAM_ID}, // GetSteamID
+    {"SteamUser", "006 007", 4, "023", 2, STEAM_ID}, // GetSteamID
+    {"SteamFriends", "003 004 005 006 007 008 009 010 011 012 013 014", 0, "018", 0, TEXT}, // GetPersonaName
+    {"SteamFriends", "003 004 005 006 007 008 009 010 011 012 013 014", 2, "018", 1, NUMBER}, // GetPersonaState
+    {"SteamUtils", "002 004 005 006 008", 2, "010", 2, NUMBER}, // GetConnectedUniverse
+    {"SteamUtils", "002 004 005 006 008", 9, "010", 9, NUMBER}, // GetAppID
+    {"STEAMAPPS_INTERFACE_VERSION", "002 003 004 005 007", 0, "009", 0, YES_NO}, // BIsSubscribed
+    {"STEAMAPPS_INTERFACE_VERSION", "002 003 004 005 007", 4, "009", 4, TEXT}, // GetCurrentGameLanguage
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "002", 4, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "001", 5, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "003", 9, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "004 005 006 007", 11, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "008 009 010 011 012", 15, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "013", 18, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "003", 13, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "004 005 006 007", 15, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "008 009 010 011 012", 19, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "013", 22, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"SteamMatchMaking", "002 003 004 005 006 007 008", 0, "009", 0, NUMBER}, // GetFavoriteGameCount
+    {"STEAMUGC_INTERFACE_VERSION", "002 003 004", 27, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "005", 40, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "006", 44, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "007", 50, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "008", 55, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "009", 56, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "012", 59, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "013", 61, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "014", 62, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "017 018", 70, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"SteamClient", "007 008 009 010 011 012 013 016 018 019", 5, "", 0, USER}, // GetISteamUser
+    {"SteamClient", "006", 6, "", 0, USER}, // GetISteamUser
+};
+static int same_answer(void *a, int slot_a, void *b, int slot_b, int kind) {
+    if (kind == NUMBER) {
+        return SLOT(a, slot_a, int (*)(void *))(a) == SLOT(b, slot_b, int (*)(void *))(b);
+    }
+    if (kind == YES_NO) {
+        return SLOT(a, slot_a, uint8_t(*)(void *))(a) == SLOT(b, slot_b, uint8_t(*)(void *))(b);
+    }
+    if (kind == TEXT) {
+        const char *s = SLOT(a, slot_a, const char *(*)(void *))(a), *t = SLOT(b, slot_b, const char *(*)(void *))(b);
+        return s && t && *s && !strcmp(s, t);
+    }
+    uint64_t id[2] = {0, 0};
+    SLOT(a, slot_a, uint64_t * (*)(void *, uint64_t *))(a, &id[0]);
+    SLOT(b, slot_b, uint64_t * (*)(void *, uint64_t *))(b, &id[1]);
+    return id[0] && id[0] == id[1];
+}
+static const char *old_versions(void) {
+    static char wrong[96];
+    for (size_t i = 0; i < sizeof OLD / sizeof *OLD; i++) {
+        for (const char *v = OLD[i].versions; *v; v += v[3] ? 4 : 3) {
+            char version[64], today[64];
+            snprintf(version, sizeof version, "%s%.3s", OLD[i].name, v);
+            snprintf(today, sizeof today, "%s%s", OLD[i].name, OLD[i].today);
+            int same;
+            if (OLD[i].kind == USER) {
+                // GetISteamUser(user, pipe, version): the object there is already. Not
+                // GetISteamUtils, for which 006 and 007 have another (observed).
+                typedef void *(METHOD *GetUser)(void *, int, int, const char *);
+                void *old = create_interface(version, NULL), *user = interface_of("SteamUser023");
+                same = old && user && SLOT(old, OLD[i].slot, GetUser)(old, user_handle, pipe_handle, "SteamUser023") == user;
+            } else {
+                void *old = interface_of(version), *now = interface_of(today);
+                same = old && now && same_answer(old, OLD[i].slot, now, OLD[i].today_slot, OLD[i].kind);
+            }
+            if (!same) {
+                snprintf(wrong, sizeof wrong, "differs-in-%s-slot-%d", version, OLD[i].slot);
+                return wrong;
+            }
+        }
+    }
+    return "answer-as-todays";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -3275,6 +3376,7 @@ static const struct {
     {"html.shutdown", "yes", html_end},
     {"parties.read", "counted", parties_read},
     {"remoteplay.sessions", "same-in-every-version", remote_sessions},
+    {"versions.old", "answer-as-todays", old_versions},
     {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };

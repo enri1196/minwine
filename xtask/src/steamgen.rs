@@ -189,7 +189,7 @@ struct Iface {
     methods: Vec<Method>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Method {
     slot: u16,
     linux: u16,
@@ -409,6 +409,32 @@ fn ret(word: &str, interfaces: &[Iface]) -> Option<String> {
     })
 }
 
+/// A `<first>[-<last>] same <version> <slot>` line (D1182): the last interface
+/// gets the methods of an earlier one, from its `slot` on, at its own slots.
+fn same(words: &[&str], interfaces: &mut [Iface]) -> std::result::Result<(), &'static str> {
+    let shape = "<first>[-<last>] same <version> <slot>";
+    let [slots, _, version, from] = words[..] else { return Err(shape) };
+    let (first, last) = slots.split_once('-').unwrap_or((slots, slots));
+    let number = |n: &str| n.parse::<u16>().map_err(|_| shape);
+    let (first, last, from) = (number(first)?, number(last)?, number(from)?);
+    let (iface, earlier) = interfaces.split_last_mut().ok_or("a slot before any interface")?;
+    let source = earlier.iter().find(|i| i.version == version).ok_or("no interface of that version above")?;
+    if first > last || last >= iface.slots || iface.methods.last().is_some_and(|m| m.slot >= first) {
+        return Err("slot out of range or out of order");
+    }
+    for slot in first..=last {
+        let there = u32::from(from) + u32::from(slot - first);
+        let method = source.methods.iter().find(|m| u32::from(m.slot) == there);
+        let mut m = method.ok_or("the other version does not name every one of these slots")?.clone();
+        // An overload's Linux slot lies as far from its Windows one as there.
+        let linux = i32::from(m.linux) - i32::from(m.slot) + i32::from(slot);
+        m.linux = u16::try_from(linux).map_err(|_| "a linux slot below 0")?;
+        m.slot = slot;
+        iface.methods.push(m);
+    }
+    Ok(())
+}
+
 fn parse(text: &str) -> Result<Desc> {
     let mut desc = Desc { exports: Vec::new(), interfaces: Vec::new(), structs: Vec::new(), callbacks: Vec::new() };
     for (n, raw) in text.lines().enumerate() {
@@ -462,6 +488,7 @@ fn parse(text: &str) -> Result<Desc> {
                 }
                 desc.interfaces.push(Iface { version: version.into(), slots, methods: Vec::new() });
             }
+            _ if words.get(1) == Some(&"same") => same(&words, &mut desc.interfaces).map_err(bad)?,
             _ => {
                 let [slot, name, c, r, rest @ ..] = &words[..] else { return Err(bad("<slot> <Name> <conv> <ret>")) };
                 let ret = ret(r, &desc.interfaces).ok_or_else(|| bad("unknown return kind"))?;
@@ -1245,9 +1272,11 @@ callback 11 Empty_t
     fn the_run_frames_pump() {
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         for i in &d.interfaces {
+            // Versions 001 and 002 have no action events to give (D1182).
+            let events = i.methods.iter().any(|m| m.name == "EnableActionEventCallbacks");
             for m in &i.methods {
                 let want = match i.version.trim_end_matches(|c: char| c.is_ascii_digit()) {
-                    "SteamInput" if m.name == "RunFrame" => pump("pump=action-event"),
+                    "SteamInput" if m.name == "RunFrame" && events => pump("pump=action-event"),
                     "SteamUtils" | "SteamClient" if m.name == "RunFrame" => pump("pump"),
                     "SteamNetworkingSockets" if m.name == "RunCallbacks" => pump("pump=net-callbacks"),
                     _ => None,
@@ -1256,7 +1285,7 @@ callback 11 Empty_t
                 assert_ne!(m.why.as_deref(), Some("needs-c7"), "{} {}", i.version, m.name);
             }
         }
-        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4 + 6 + 3);
+        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 8 + 17 + 4);
     }
 
     /// D1046: the flag of the calls that reach other people, in a list of its
@@ -1299,7 +1328,10 @@ callback 11 Empty_t
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
         let tags: BTreeSet<&str> = methods().filter_map(|m| m.why.as_deref()).collect();
-        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call", "windows-answer"]));
+        // Two of the oldest versions' (D1182) need a conversion no game has asked
+        // for: a struct of pointers by value, and another response object.
+        let known = ["bridge-objects", "deprecated", "needs-c4", "needs-c9", "sync-guest-call", "windows-answer"];
+        assert!(tags.into_iter().eq(known));
         let refused: BTreeSet<&str> =
             methods().filter(|m| m.conv == "Refuse").filter_map(|m| m.why.as_deref()).collect();
         assert!(refused.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call"]));
@@ -1592,6 +1624,36 @@ callback 11 Empty_t
             });
             assert!(nested || methods().any(|m| m.args.iter().any(|a| a.starts_with(&argument))), "{}", s.name);
         }
+    }
+
+    /// D1182: an old version's methods are an earlier described one's, at their own
+    /// slots, with the overloads as far apart.
+    #[test]
+    fn a_version_takes_methods_of_another() {
+        let start = "interface New 5\n0 A forward void\n1 B forward i32 int linux=2\n2 C forward f32 linux=1\n\
+                     3 D refuse void int why=deprecated\ninterface Old 4\n";
+        let d = parse(&format!("{start}0 Own forward void\n1-3 same New 1\n")).unwrap();
+        let [new, old] = &d.interfaces[..] else { panic!("two interfaces") };
+        assert_eq!(old.methods[0].name, "Own");
+        assert_eq!(old.methods[1..], new.methods[1..]);
+        let d = parse(&format!("{start}0-1 same New 1\n3 same New 3\n")).unwrap();
+        let slots: Vec<_> = d.interfaces[1].methods.iter().map(|m| (m.slot, m.linux, m.name.as_str())).collect();
+        assert_eq!(slots, [(0, 1, "B"), (1, 0, "C"), (3, 3, "D")]);
+        for bad in [
+            "0-1 same New",
+            "0-1 same New 1 2",
+            "0-x same New 1",
+            "1-0 same New 1",
+            "0-4 same New 0",
+            "0 same Old 0",
+            "0 same Newer 0",
+            "0-1 same New 3",
+            "0 same New 2",
+            "1 same New 1\n1 same New 1",
+        ] {
+            assert!(parse(&format!("{start}{bad}\n")).is_err(), "{bad}");
+        }
+        assert!(parse("0 same New 0").is_err());
     }
 
     #[test]

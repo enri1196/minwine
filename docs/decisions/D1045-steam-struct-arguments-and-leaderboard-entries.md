@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1049, D1058, D1180
+- **Amended by:** D1049, D1058, D1180, D1182
 - **Superseded by:** —
 
 A struct that a Steam method's argument points to is converted between the

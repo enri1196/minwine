@@ -23,7 +23,11 @@
 //! only the calls named, for work on one of them: a name, or the start of some
 //! and `*`; no version is asked for then.
 //!
-//! `cargo xtask steam-check --x86 --bridge ...` (D1180) is the same with the
+//! `cargo xtask steam-check --x86` (D1180, D1181) runs `m11_wow64_steam_api.exe`
+//! with a 32-bit game's `steam_api.dll`: the one in `MINWINE_STEAM_API`, else a known
+//! path. It is copied as the 64-bit one is.
+//!
+//! `cargo xtask steam-check --x86 --bridge ...` (D1180) is `--bridge` with the
 //! 32-bit program, `m11_wow64_steam_bridge.exe`, and the 32-bit bridge,
 //! `steamclient.dll`: the same lines are wanted.
 //!
@@ -40,6 +44,10 @@ use crate::util::{self, Result};
 /// Known copies of a `steam_api64.dll` whose SDK the description covers
 /// (SteamClient023, SteamUser023, SteamUtils010), below the Steam library.
 const KNOWN: [&str; 1] = ["steamapps/common/Deadlock/game/bin/win64/steam_api64.dll"];
+
+/// Known copies of a 32-bit `steam_api.dll` that asks for the versions
+/// `m11_wow64_steam_api.c` calls (SteamClient011, SteamUser016, SteamUtils005).
+const KNOWN_X86: [&str; 1] = ["steamapps/common/Batman Arkham City GOTY/Binaries/Win32/steam_api.dll"];
 
 /// The lines a good run prints, in order.
 const EXPECTED: [&str; 24] = [
@@ -71,12 +79,31 @@ const EXPECTED: [&str; 24] = [
     "shutdown: done",
 ];
 
+/// The lines a good `--x86` run prints, in order.
+const EXPECTED_X86: [&str; 15] = [
+    "load: ok",
+    "steam-running: yes",
+    "install-path: steams-folder",
+    "restart: not-needed",
+    "init: ok",
+    "client-module: yes",
+    "interfaces: yes",
+    "logged-on: yes",
+    "steam-id-valid: yes",
+    "app-id-is-480: yes",
+    "warning-hook: set",
+    "check-file-signature-call: yes",
+    "call-completed-callback: yes",
+    "check-file-signature-result: yes",
+    "shutdown: done",
+];
+
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 67] = [
+const BRIDGE_CHECKS: [&str; 68] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -191,6 +218,8 @@ const BRIDGE_CHECKS: [&str; 67] = [
     // nobody is invited and no session is touched.
     "parties.read: counted",
     "remoteplay.sessions: same-in-every-version",
+    // D1182: reads of the old versions, whose answers are those of today's.
+    "versions.old: answer-as-todays",
     "netutils.relay-status: not-started",
 ];
 
@@ -202,12 +231,19 @@ const CLIENT_NULL: [&str; 0] = [];
 /// makes a P2P listen socket for its messages interface, which starts its access
 /// to Valve's relays (D1053): nothing asks for that one. The game-server ones are
 /// for a server's user, and `gs.init` asks for them on the server's pipe (D1054).
-const NOT_ASKED: [&str; 5] = [
+const NOT_ASKED: [&str; 12] = [
     "SteamNetworkingMessages002",
     "SteamGameServer012",
     "SteamGameServer014",
     "SteamGameServer015",
     "SteamGameServerStats001",
+    "SteamGameServer013",
+    "SteamGameServer011",
+    "SteamGameServer010",
+    "SteamGameServer009",
+    "SteamGameServer008",
+    "SteamGameServer005",
+    "SteamMasterServerUpdater001",
 ];
 
 /// What a run's log says when the client asked the program for its place in Valve's
@@ -226,13 +262,13 @@ fn steam_pid(home: &Path) -> Option<i32> {
     Path::new(&format!("/proc/{pid}")).exists().then_some(pid)
 }
 
-/// The DLL to test: `MINWINE_STEAM_API64`, else the first known path.
-fn find_dll(home: &Path) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("MINWINE_STEAM_API64") {
+/// The DLL to test: the one `variable` names, else the first of `known`.
+fn find_dll(home: &Path, variable: &str, known: &[&str]) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(variable) {
         return Some(PathBuf::from(p));
     }
     let library = home.join(".local/share/Steam");
-    KNOWN.iter().map(|k| library.join(k)).find(|p| p.is_file())
+    known.iter().map(|k| library.join(k)).find(|p| p.is_file())
 }
 
 /// Whether `line` is the `expected` one, or one of its answers when it is
@@ -347,18 +383,23 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         let (names, expected) = only.unwrap_or_else(|| (&[], bridge_expected(&versions)));
         return launch(root, &app, &exe, names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
     }
-    let Some(dll) = find_dll(&home) else {
-        return skip("no steam_api64.dll (set MINWINE_STEAM_API64 to one)");
+    let (name, variable, known, folder, program, expected): (_, _, &[&str], _, _, &[&str]) = if x86 {
+        ("steam_api.dll", "MINWINE_STEAM_API", &KNOWN_X86, "app-x86", "m11_wow64_steam_api.exe", &EXPECTED_X86)
+    } else {
+        ("steam_api64.dll", "MINWINE_STEAM_API64", &KNOWN, "app", "m11_steam_init.exe", &EXPECTED)
+    };
+    let Some(dll) = find_dll(&home, variable, known) else {
+        return skip(&format!("no {name} (set {variable} to one)"));
     };
     build(root)?;
-    let (app, exe) = app_folder(root, "app", "m11_steam_init.exe")?;
-    let copy = app.join("steam_api64.dll");
+    let (app, exe) = app_folder(root, folder, program)?;
+    let copy = app.join(name);
     std::fs::copy(&dll, &copy).map_err(|e| format!("{}: {e}", dll.display()))?;
     let mut perms = std::fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
     perms.set_readonly(true);
     std::fs::set_permissions(&copy, perms).map_err(|e| e.to_string())?;
     println!("steam-check: {} copied read-only into {}", dll.display(), app.display());
-    launch(root, &app, &exe, &[], &EXPECTED)
+    launch(root, &app, &exe, &[], expected)
 }
 
 /// Build what a run uses: the CLI, the guest DLLs and the guest programs.
@@ -585,6 +626,9 @@ mod tests {
         for k in KNOWN {
             assert!(k.starts_with("steamapps/common/") && k.ends_with("steam_api64.dll"));
             assert!(!k.to_ascii_lowercase().contains("witcher"));
+        }
+        for k in KNOWN_X86 {
+            assert!(k.starts_with("steamapps/common/") && k.ends_with("/steam_api.dll"));
         }
     }
 }

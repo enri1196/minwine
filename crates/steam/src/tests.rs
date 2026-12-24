@@ -309,7 +309,7 @@ fn mem() -> FakeMem {
     let mut m = FakeMem::default();
     m.put(CLIENT, b"SteamClient023\0");
     m.put(USER, b"SteamUser023\0");
-    m.put(UNKNOWN, b"SteamFriends014\0");
+    m.put(UNKNOWN, b"SteamFriends999\0");
     m.put(UNTERMINATED, &[b'x'; 80]);
     m.put(UTILS, b"SteamUtils010\0");
     m
@@ -435,7 +435,7 @@ fn interfaces_are_kept_by_number_and_version() {
     // A version the description lacks: NULL without asking the client.
     assert_eq!(r.call(op::CREATE_INTERFACE, &[UNKNOWN]), Ok(0));
     assert_eq!(*r.h.next.borrow(), 1);
-    assert!(r.lines.borrow()[0].contains("SteamFriends014 is not bridged"));
+    assert!(r.lines.borrow()[0].contains("SteamFriends999 is not bridged"));
     assert_eq!(r.call(op::CREATE_INTERFACE, &[UNTERMINATED]), Err(CallError::Fault));
     assert_eq!(r.call(op::CREATE_INTERFACE, &[0xdead]), Err(CallError::Fault));
     // GetISteamUser(user, pipe, "SteamUser023"): forwarded, then wrapped.

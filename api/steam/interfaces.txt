@@ -27,6 +27,9 @@
 # interface <version> <slots>
 #     the vtable of one interface version, slots 0 to <slots> - 1. A slot
 #     not listed is anonymous: its thunk logs "not bridged" and returns 0.
+# <first>[-<last>] same <version> <slot>
+#     slots <first> to <last> are the methods the interface <version>, above,
+#     has from its <slot> on (D1182); an overload's linux= moves with it.
 # <slot> <Name> <conversion> <return> [<argument> ...] [linux=<slot>]
 #        [pump[=action-event|=net-callbacks]] [social] [why=<tag>]
 #     conversion:
@@ -336,6 +339,9 @@ struct SteamNetConnectionInfo_t m_identityRemote:SteamNetworkingIdentity m_nUser
 # bytes, as both clients' code reads and writes them. GetBeaconLocationData takes
 # one by value.
 struct SteamPartyBeaconLocation_t m_eType:enum m_ulLocationID:u64
+# The one of ISteamUGC's first version ends before m_unNumChildren (D1182), as
+# lsteamclient's converter has it (read for behaviour only).
+struct SteamUGCDetailsV001_t m_nPublishedFileId:u64 m_eResult:enum m_eFileType:enum m_nCreatorAppID:u32 m_nConsumerAppID:u32 m_rgchTitle:u8*129 m_rgchDescription:u8*8000 m_ulSteamIDOwner:u64 m_rtimeCreated:u32 m_rtimeUpdated:u32 m_rtimeAddedToUserList:u32 m_eVisibility:enum m_bBanned:bool m_bAcceptedForUse:bool m_bTagsTruncated:bool m_rgchTags:u8*1025 m_hFile:u64 m_hPreviewFile:u64 m_pchFileName:u8*260 m_nFileSize:i32 m_nPreviewFileSize:i32 m_rgchURL:u8*256 m_unVotesUp:u32 m_unVotesDown:u32 m_flScore:f32
 
 # ------------------------------------------------------------ interfaces
 # The object steam_api64.dll keeps for its legacy SteamClient() accessor
@@ -3787,3 +3793,634 @@ interface SteamMatchGameSearch001 14
 11 CancelRequestPlayersForGame           forward   i32 social
 12 SubmitPlayerResult                    forward   i32 i64 i64 int social
 13 EndGame                               forward   i32 i64 social
+
+# D1182: the versions before those above, back to the SDKs of 2007, which games of
+# those years ask for. Each is mostly its successor's methods at other slots. The
+# names, their order and the kinds of argument of what a successor lacks come from
+# the reference pages of the methods that replaced them and from lsteamclient's
+# symbols and its code's argument widths; the bytes each takes on x86 are those
+# Valve's 32-bit DLL pops, and every Linux slot is the one lsteamclient calls.
+# - ISteamUserStats up to 010 gives leaderboard entries without m_hUGC, 20 bytes
+#   that are the same on both sides: a plain pointer.
+# - An old PublishedFile request takes a struct of pointers by value (needs-c4),
+#   and the first server browser's list object has methods without a request
+#   (needs-c9): no game here asks for either.
+# - SetRegistryString and the like of SteamUser007 are not documented: their
+#   return is given whole, as the client leaves it.
+
+interface STEAMAPPS_INTERFACE_VERSION007 24
+0-23 same STEAMAPPS_INTERFACE_VERSION008 0
+
+interface STEAMAPPS_INTERFACE_VERSION005 20
+0-16 same STEAMAPPS_INTERFACE_VERSION006 0
+17 GetInstalledDepots                    forward   u32 ptr int
+18-19 same STEAMAPPS_INTERFACE_VERSION006 18
+
+interface STEAMAPPS_INTERFACE_VERSION004 14
+0-13 same STEAMAPPS_INTERFACE_VERSION005 0
+
+interface STEAMAPPS_INTERFACE_VERSION003 8
+0-7 same STEAMAPPS_INTERFACE_VERSION004 0
+
+interface STEAMAPPS_INTERFACE_VERSION002 7
+0-6 same STEAMAPPS_INTERFACE_VERSION003 0
+
+interface STEAMAPPS_INTERFACE_VERSION001 1
+0  GetAppData                            forward   i32 int str ptr int
+
+interface SteamClient019 41
+0-18 same SteamClient017 0
+19-40 same SteamClient020 19
+
+interface SteamClient018 40
+0-39 same SteamClient019 0
+
+interface SteamClient016 34
+0-33 same SteamClient017 0
+
+interface SteamClient013 30
+0-26 same SteamClient014 0
+27-28 same SteamClient017 34
+29 same SteamClient014 27
+
+interface SteamClient012 27
+0-26 same SteamClient013 0
+
+interface SteamClient011 25
+0-10 same SteamClient012 0
+11 GetISteamMasterServerUpdater          forward   interface:2 int int str
+12-24 same SteamClient012 11
+
+interface SteamClient010 24
+0-18 same SteamClient011 0
+19-23 same SteamClient011 20
+
+interface SteamClient009 22
+0-21 same SteamClient010 0
+
+interface SteamClient008 21
+0-14 same SteamClient009 0
+15-20 same SteamClient009 16
+
+interface SteamClient007 22
+0-2 same SteamClient008 0
+3  CreateLocalUser                       forward   i32 ptr
+4-10 same SteamClient008 4
+11 GetISteamContentServer                forward   interface:2 int int str
+12-14 same SteamClient008 11
+15-16 same SteamClient008 18
+17-19 same SteamClient008 14
+20 same SteamClient008 20
+21 same SteamClient008 17
+
+interface SteamClient006 21
+0-1 same SteamClient007 0
+2  CreateGlobalUser                      forward   i32 ptr
+3-6 same SteamClient007 2
+7  GetIVAC                               unbridged u64 int why=deprecated
+8-9 same SteamClient007 6
+10 GetUniverseName                       forward   text int
+11-12 same SteamClient007 8
+13 GetISteamBilling                      forward   interface:2 int int str
+14 same SteamClient007 10
+15 same SteamClient007 18
+16-18 same SteamClient007 11
+19-20 same SteamClient007 15
+
+interface SteamController007 34
+0-33 same SteamController008 0
+
+interface SteamController005 26
+0-7 same SteamController006 0
+8-25 same SteamController006 12
+
+interface SteamController004 22
+0-16 same SteamController005 0
+17-21 same SteamController005 19
+
+interface SteamController003 17
+0-16 same SteamController004 0
+
+interface SteamFriends014 64
+0-9 same SteamFriends015 0
+10 same SteamFriends015 11
+11-63 same SteamFriends015 17
+
+interface SteamFriends013 63
+0-9 same SteamFriends014 0
+10-62 same SteamFriends014 11
+
+interface SteamFriends012 63
+0-23 same SteamFriends013 0
+24 ActivateGameOverlayToStore            forward   void int
+25-62 same SteamFriends013 25
+
+interface SteamFriends011 63
+0 same SteamFriends012 0
+1  SetPersonaName                        forward   void str social
+2-62 same SteamFriends012 2
+
+interface SteamFriends010 59
+0-40 same SteamFriends011 0
+41-58 same SteamFriends011 42
+
+interface SteamFriends009 44
+0-14 same SteamFriends010 0
+15-43 same SteamFriends010 17
+
+interface SteamFriends008 34
+0-33 same SteamFriends009 0
+
+interface SteamFriends007 28
+0-27 same SteamFriends008 0
+
+interface SteamFriends006 26
+0-7 same SteamFriends007 0
+8  GetFriendAvatar                       forward   i32 i64 int
+9-25 same SteamFriends007 8
+
+interface SteamFriends005 24
+0-14 same SteamFriends006 0
+15-23 same SteamFriends006 16
+
+interface SteamFriends004 20
+0-8 same SteamFriends005 0
+9  GetFriendGamePlayed                   forward   bool i64 ptr ptr ptr ptr
+10-19 same SteamFriends005 10
+
+interface SteamFriends003 20
+0-7 same SteamFriends004 0
+8  GetFriendAvatar                       forward   i32 i64
+9-19 same SteamFriends004 9
+
+interface SteamGameCoordinator001 3
+0  SendMessage                           forward   i32 int ptr int
+1  IsMessageAvailable                    forward   bool ptr
+2  RetrieveMessage                       forward   i32 ptr ptr int ptr
+
+interface SteamGameServer013 44
+0-35 same SteamGameServer012 0
+36-38 same SteamGameServer014 33
+39-43 same SteamGameServer012 39
+
+interface SteamGameServer011 44
+0-4 same SteamGameServer012 0
+5  LogOn                                 forward   void str str
+6-43 same SteamGameServer012 6
+
+interface SteamGameServer010 23
+0  LogOn                                 forward   void
+1-4 same SteamGameServer011 7
+5-8 same SteamGameServer011 24
+9  BSetServerType                        forward   bool int int u16 u16 u16 str str bool
+10 UpdateServerStatus                    forward   void int int int str str str
+11 UpdateSpectatorPort                   forward   void u16
+12 same SteamGameServer011 21
+13-14 same SteamGameServer011 34
+15 same SteamGameServer011 33
+16 same SteamGameServer011 36
+17 same SteamGameServer011 22
+18 same SteamGameServer011 32
+19-22 same SteamGameServer011 28
+
+interface SteamGameServer009 19
+0-11 same SteamGameServer010 0
+12 SetGameType                           forward   void str
+13 BGetUserAchievementStatus             forward   bool i64 str
+14 same SteamGameServer010 13
+15-18 same SteamGameServer010 15
+
+interface SteamGameServer008 17
+0-16 same SteamGameServer009 0
+
+interface SteamGameServer005 14
+0-13 same SteamGameServer008 0
+
+interface SteamGameStats001 13
+0  GetNewSession                         forward   u64 i8 i64 int int
+1  EndSession                            forward   u64 i64 int int
+2  AddSessionAttributeInt                forward   i32 i64 str int
+3  AddSessionAttributeString             forward   i32 i64 str str
+4  AddSessionAttributeFloat              forward   i32 i64 str f32
+5  AddNewRow                             forward   i32 ptr i64 str
+6  CommitRow                             forward   i32 i64
+7  CommitOutstandingRows                 forward   i32 i64
+8  AddRowAttributeInt                    forward   i32 i64 str int
+9  AddRowAtributeString                  forward   i32 i64 str str
+10 AddRowAttributeFloat                  forward   i32 i64 str f32
+11 AddSessionAttributeInt64              forward   i32 i64 str i64
+12 AddRowAttributeInt64                  forward   i32 i64 str i64
+
+interface STEAMHTMLSURFACE_INTERFACE_VERSION_003 36
+0-32 same STEAMHTMLSURFACE_INTERFACE_VERSION_004 0
+33-35 same STEAMHTMLSURFACE_INTERFACE_VERSION_004 34
+
+interface STEAMHTMLSURFACE_INTERFACE_VERSION_002 35
+0-31 same STEAMHTMLSURFACE_INTERFACE_VERSION_003 0
+32-34 same STEAMHTMLSURFACE_INTERFACE_VERSION_003 33
+
+interface STEAMHTMLSURFACE_INTERFACE_VERSION_001 33
+0-29 same STEAMHTMLSURFACE_INTERFACE_VERSION_002 0
+30-32 same STEAMHTMLSURFACE_INTERFACE_VERSION_002 32
+
+interface STEAMHTTP_INTERFACE_VERSION001 15
+0-5 same STEAMHTTP_INTERFACE_VERSION002 0
+6-11 same STEAMHTTP_INTERFACE_VERSION002 7
+12-14 same STEAMHTTP_INTERFACE_VERSION002 14
+
+interface SteamInput002 35
+0  Init                                  forward   bool
+1 same SteamInput005 1
+2  RunFrame                              forward   void
+3 same SteamInput005 6
+4-13 same SteamInput005 9
+14-16 same SteamInput005 20
+17 GetGlyphForActionOrigin               forward   host-path int
+18 same SteamInput005 26
+19-21 same SteamInput005 28
+22 same SteamInput005 33
+23 TriggerHapticPulse                    forward   void i64 int u16
+24 TriggerRepeatedHapticPulse            forward   void i64 int u16 u16 u16 int
+25-34 same SteamInput005 36
+
+interface SteamInput001 35
+0-34 same SteamInput002 0
+
+interface STEAMINVENTORY_INTERFACE_V001 24
+0-1 same STEAMINVENTORY_INTERFACE_V002 0
+2-23 same STEAMINVENTORY_INTERFACE_V002 3
+
+interface SteamMasterServerUpdater001 14
+0  SetActive                             forward   void bool
+1  SetHeartbeatInterval                  forward   void int
+2  HandleIncomingPacket                  forward   bool ptr int int u16
+3  GetNextOutgoingPacket                 forward   i32 ptr int ptr ptr
+4  SetBasicServerData                    forward   void u16 bool str str u16 bool str
+5  ClearAllKeyValues                     forward   void
+6  SetKeyValue                           forward   void str str
+7  NotifyShutdown                        forward   void
+8  WasRestartRequested                   forward   bool
+9  ForceHeartbeat                        forward   void
+10 AddMasterServer                       forward   bool str
+11 RemoveMasterServer                    forward   bool str
+12 GetNumMasterServers                   forward   i32
+13 GetMasterServerAddress                forward   i32 int ptr int
+
+interface SteamMatchMaking008 36
+0-10 same SteamMatchMaking009 0
+11-35 same SteamMatchMaking009 12
+
+interface SteamMatchMaking007 34
+0-8 same SteamMatchMaking008 0
+9-33 same SteamMatchMaking008 11
+
+interface SteamMatchMaking006 28
+0-4 same SteamMatchMaking007 0
+5  AddRequestLobbyListFilter             forward   void str str
+6-7 same SteamMatchMaking007 6
+8 same SteamMatchMaking007 9
+9  CreateLobby                           forward   u64 int social
+10-16 same SteamMatchMaking007 11
+17-26 same SteamMatchMaking007 21
+27 same SteamMatchMaking007 32
+
+interface SteamMatchMaking005 31
+0-3 same SteamMatchMaking006 0
+4  RequestLobbyList                      forward   void
+5-6 same SteamMatchMaking006 5
+7  AddRequestLobbyListSlotsAvailableFilter forward   void
+8-9 same SteamMatchMaking006 7
+10 CreateLobby                           forward   void int social
+11 JoinLobby                             forward   void i64 social
+12-26 same SteamMatchMaking006 11
+27 RequestFriendsLobbies                 forward   bool
+28-29 same SteamMatchMaking006 26
+30 GetLobbyDistance                      forward   f32 i64
+
+interface SteamMatchMaking004 27
+0-7 same SteamMatchMaking005 0
+8 same SteamMatchMaking005 9
+9  CreateLobby                           forward   void bool social
+10-26 same SteamMatchMaking005 11
+
+interface SteamMatchMaking003 28
+0-25 same SteamMatchMaking004 0
+26 SetLobbyVoiceEnabled                  forward   void i64 bool
+27 same SteamMatchMaking004 26
+
+interface SteamMatchMaking002 20
+0-4 same SteamMatchMaking003 0
+5-19 same SteamMatchMaking003 8
+
+interface SteamMatchMakingServers001 16
+0  RequestInternetServerList             unbridged void int ptr int ptr why=needs-c9
+1  RequestLANServerList                  unbridged void int ptr why=needs-c9
+2  RequestFriendsServerList              unbridged void int ptr int ptr why=needs-c9
+3  RequestFavoritesServerList            unbridged void int ptr int ptr why=needs-c9
+4  RequestHistoryServerList              unbridged void int ptr int ptr why=needs-c9
+5  RequestSpectatorServerList            unbridged void int ptr int ptr why=needs-c9
+6  GetServerDetails                      forward   data-372 int int
+7  CancelQuery                           forward   void int
+8  RefreshQuery                          forward   void int
+9  IsRefreshing                          forward   bool int
+10 GetServerCount                        forward   i32 int
+11 RefreshServer                         forward   void int int
+12-15 same SteamMatchMakingServers002 13
+
+interface SteamNetworking004 20
+0-4 same SteamNetworking005 0
+5 same SteamNetworking005 6
+6 same SteamNetworking005 8
+7  CreateP2PConnectionSocket             forward   u32 i64 int int bool
+8-19 same SteamNetworking005 10
+
+interface SteamNetworking003 20
+0  SendP2PPacket                         forward   bool i64 ptr int int social
+1  IsP2PPacketAvailable                  forward   bool ptr
+2  ReadP2PPacket                         forward   bool ptr int ptr ptr
+3-19 same SteamNetworking004 3
+
+interface SteamNetworking002 14
+0-13 same SteamNetworking003 6
+
+interface SteamNetworking001 12
+0  CreateListenSocket                    forward   u32 int int u16
+1  CreateP2PConnectionSocket             forward   u32 i64 int int
+2-11 same SteamNetworking002 2
+
+interface SteamNetworkingSockets009 41
+0-38 same SteamNetworkingSockets011 0
+39 same SteamNetworkingSockets011 40
+40 DestructISteamNetworkingSockets       refuse    void int why=bridge-objects
+
+interface SteamNetworkingUtils003 23
+0-13 same SteamNetworkingUtils004 0
+14-15 same SteamNetworkingUtils004 16
+16 GetConfigValueInfo                    forward   bool int text-out ptr ptr ptr
+17 GetFirstConfigValue                   forward   i32
+18-19 same SteamNetworkingUtils004 20
+20-22 same SteamNetworkingUtils004 23
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION013 55
+0-54 same STEAMREMOTESTORAGE_INTERFACE_VERSION014 0
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION012 52
+0-1 same STEAMREMOTESTORAGE_INTERFACE_VERSION013 0
+2-51 same STEAMREMOTESTORAGE_INTERFACE_VERSION013 5
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION011 52
+0-23 same STEAMREMOTESTORAGE_INTERFACE_VERSION012 0
+24 UGCRead                               forward   i32 i64 ptr int int
+25-51 same STEAMREMOTESTORAGE_INTERFACE_VERSION012 25
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION010 52
+0-35 same STEAMREMOTESTORAGE_INTERFACE_VERSION011 0
+36 GetPublishedFileDetails               forward   u64 i64
+37-51 same STEAMREMOTESTORAGE_INTERFACE_VERSION011 37
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION009 51
+0-20 same STEAMREMOTESTORAGE_INTERFACE_VERSION010 0
+21 UGCDownload                           forward   u64 i64
+22-50 same STEAMREMOTESTORAGE_INTERFACE_VERSION010 22
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION008 51
+0-23 same STEAMREMOTESTORAGE_INTERFACE_VERSION009 0
+24 UGCRead                               forward   i32 i64 ptr int
+25-50 same STEAMREMOTESTORAGE_INTERFACE_VERSION009 25
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION007 47
+0-5 same STEAMREMOTESTORAGE_INTERFACE_VERSION008 0
+6-46 same STEAMREMOTESTORAGE_INTERFACE_VERSION008 10
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION006 47
+0-42 same STEAMREMOTESTORAGE_INTERFACE_VERSION007 0
+43 PublishVideo                          forward   u64 str str int str str int strings social
+44-46 same STEAMREMOTESTORAGE_INTERFACE_VERSION007 44
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION005 31
+0-17 same STEAMREMOTESTORAGE_INTERFACE_VERSION006 0
+18-21 same STEAMREMOTESTORAGE_INTERFACE_VERSION006 19
+22 PublishFile                           forward   u64 str str int str str int strings social
+23 PublishWorkshopFile                   forward   u64 str str int str str strings social
+24 UpdatePublishedFile                   unbridged u64 mem-40 why=needs-c4
+25-30 same STEAMREMOTESTORAGE_INTERFACE_VERSION006 32
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION004 22
+0-21 same STEAMREMOTESTORAGE_INTERFACE_VERSION005 0
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION003 20
+0-4 same STEAMREMOTESTORAGE_INTERFACE_VERSION004 0
+5-8 same STEAMREMOTESTORAGE_INTERFACE_VERSION004 6
+9-19 same STEAMREMOTESTORAGE_INTERFACE_VERSION004 11
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION002 7
+0 same STEAMREMOTESTORAGE_INTERFACE_VERSION003 0
+1 same STEAMREMOTESTORAGE_INTERFACE_VERSION003 7
+2 same STEAMREMOTESTORAGE_INTERFACE_VERSION003 1
+3 same STEAMREMOTESTORAGE_INTERFACE_VERSION003 5
+4-6 same STEAMREMOTESTORAGE_INTERFACE_VERSION003 9
+
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION001 8
+0-3 same STEAMREMOTESTORAGE_INTERFACE_VERSION002 0
+4 same STEAMREMOTESTORAGE_INTERFACE_VERSION003 3
+5-7 same STEAMREMOTESTORAGE_INTERFACE_VERSION002 4
+
+interface STEAMSCREENSHOTS_INTERFACE_VERSION002 7
+0-6 same STEAMSCREENSHOTS_INTERFACE_VERSION003 0
+
+interface STEAMSCREENSHOTS_INTERFACE_VERSION001 6
+0-5 same STEAMSCREENSHOTS_INTERFACE_VERSION002 0
+
+interface STEAMUGC_INTERFACE_VERSION018 90
+0-17 same STEAMUGC_INTERFACE_VERSION016 0
+18-32 same STEAMUGC_INTERFACE_VERSION020 20
+33-61 same STEAMUGC_INTERFACE_VERSION020 36
+62-89 same STEAMUGC_INTERFACE_VERSION020 66
+
+interface STEAMUGC_INTERFACE_VERSION017 89
+0-47 same STEAMUGC_INTERFACE_VERSION018 0
+48-59 same STEAMUGC_INTERFACE_VERSION016 47
+60-88 same STEAMUGC_INTERFACE_VERSION018 60
+
+interface STEAMUGC_INTERFACE_VERSION014 79
+0-5 same STEAMUGC_INTERFACE_VERSION015 0
+6-78 same STEAMUGC_INTERFACE_VERSION015 9
+
+interface STEAMUGC_INTERFACE_VERSION013 78
+0-16 same STEAMUGC_INTERFACE_VERSION014 0
+17-77 same STEAMUGC_INTERFACE_VERSION014 18
+
+interface STEAMUGC_INTERFACE_VERSION012 76
+0-12 same STEAMUGC_INTERFACE_VERSION013 0
+13-42 same STEAMUGC_INTERFACE_VERSION010 12
+43 same STEAMUGC_INTERFACE_VERSION013 44
+44-75 same STEAMUGC_INTERFACE_VERSION013 46
+
+interface STEAMUGC_INTERFACE_VERSION009 67
+0-22 same STEAMUGC_INTERFACE_VERSION010 0
+23-66 same STEAMUGC_INTERFACE_VERSION010 24
+
+interface STEAMUGC_INTERFACE_VERSION008 63
+0-15 same STEAMUGC_INTERFACE_VERSION009 0
+16-62 same STEAMUGC_INTERFACE_VERSION009 17
+
+interface STEAMUGC_INTERFACE_VERSION007 58
+0-9 same STEAMUGC_INTERFACE_VERSION008 0
+10 GetQueryUGCAdditionalPreview          forward   bool i64 int int ptr int ptr
+11-41 same STEAMUGC_INTERFACE_VERSION008 11
+42-57 same STEAMUGC_INTERFACE_VERSION008 47
+
+interface STEAMUGC_INTERFACE_VERSION006 50
+0-10 same STEAMUGC_INTERFACE_VERSION007 0
+11-13 same STEAMUGC_INTERFACE_VERSION007 13
+14-24 same STEAMUGC_INTERFACE_VERSION007 17
+25-35 same STEAMUGC_INTERFACE_VERSION007 29
+36-49 same STEAMUGC_INTERFACE_VERSION007 42
+
+interface STEAMUGC_INTERFACE_VERSION005 46
+0-18 same STEAMUGC_INTERFACE_VERSION006 0
+19-28 same STEAMUGC_INTERFACE_VERSION006 20
+29-35 same STEAMUGC_INTERFACE_VERSION006 31
+36-45 same STEAMUGC_INTERFACE_VERSION006 40
+
+interface STEAMUGC_INTERFACE_VERSION004 33
+0-1 same STEAMUGC_INTERFACE_VERSION005 0
+2-3 same STEAMUGC_INTERFACE_VERSION005 3
+4-7 same STEAMUGC_INTERFACE_VERSION005 11
+8-18 same STEAMUGC_INTERFACE_VERSION005 18
+19-24 same STEAMUGC_INTERFACE_VERSION005 30
+25-32 same STEAMUGC_INTERFACE_VERSION005 38
+
+interface STEAMUGC_INTERFACE_VERSION003 31
+0-28 same STEAMUGC_INTERFACE_VERSION004 0
+29 same STEAMUGC_INTERFACE_VERSION004 30
+30 GetItemUpdateInfo                     forward   bool i64 ptr ptr ptr ptr
+
+interface STEAMUGC_INTERFACE_VERSION002 31
+0-28 same STEAMUGC_INTERFACE_VERSION003 0
+29 GetItemInstallInfo                    forward   bool i64 ptr path-out:3 int
+30 same STEAMUGC_INTERFACE_VERSION003 30
+
+interface STEAMUGC_INTERFACE_VERSION001 14
+0-2 same STEAMUGC_INTERFACE_VERSION002 0
+3  GetQueryUGCResult                     forward   bool i64 int out:SteamUGCDetailsV001_t
+4-8 same STEAMUGC_INTERFACE_VERSION002 4
+9-12 same STEAMUGC_INTERFACE_VERSION002 10
+13 RequestUGCDetails                     forward   u64 i64
+
+interface SteamUser022 32
+0-13 same SteamUser023 0
+14-31 same SteamUser023 15
+
+interface SteamUser020 31
+0-28 same SteamUser019 0
+29-30 same SteamUser021 29
+
+interface SteamUser018 25
+0-24 same SteamUser019 0
+
+interface SteamUser016 22
+0-21 same SteamUser017 0
+
+interface SteamUser015 22
+0-8 same SteamUser016 0
+9  GetAvailableVoice                     forward   i32 ptr ptr
+10 GetVoice                              forward   i32 bool ptr int ptr bool ptr int ptr
+11-21 same SteamUser016 11
+
+interface SteamUser014 21
+0-10 same SteamUser015 0
+11 DecompressVoice                       forward   i32 ptr int ptr int ptr
+12-20 same SteamUser015 13
+
+interface SteamUser013 17
+0-16 same SteamUser014 0
+
+interface SteamUser012 16
+0-8 same SteamUser013 0
+9  GetCompressedVoice                    forward   i32 ptr int ptr
+10-15 same SteamUser013 11
+
+interface SteamUser011 11
+0-10 same SteamUser012 0
+
+interface SteamUser010 6
+0-5 same SteamUser011 0
+
+interface SteamUser009 7
+0-2 same SteamUser010 0
+3  InitiateGameConnection                forward   i32 ptr int i64 i64 int u16 bool social
+4-5 same SteamUser010 4
+6  RefreshSteam2Login                    forward   i32
+
+interface SteamUser008 7
+0-2 same SteamUser009 0
+3  InitiateGameConnection                forward   i32 ptr int i64 i64 int u16 bool ptr int social
+4-6 same SteamUser009 4
+
+interface SteamUser007 13
+0 same SteamUser008 0
+1  LogOn                                 forward   void i64
+2  LogOff                                forward   void
+3-4 same SteamUser008 1
+5  SetRegistryString                     forward   i32 int str str
+6  GetRegistryString                     forward   i32 int str ptr int
+7  SetRegistryInt                        forward   i32 int str int
+8  GetRegistryInt                        forward   i32 int str ptr
+9-12 same SteamUser008 3
+
+interface SteamUser006 12
+0-8 same SteamUser007 0
+9-11 same SteamUser009 3
+
+interface STEAMUSERSTATS_INTERFACE_VERSION010 41
+0-13 same STEAMUSERSTATS_INTERFACE_VERSION011 0
+14-27 same STEAMUSERSTATS_INTERFACE_VERSION011 16
+28 GetDownloadedLeaderboardEntry         forward   bool i64 int ptr ptr int
+29-40 same STEAMUSERSTATS_INTERFACE_VERSION011 31
+
+interface STEAMUSERSTATS_INTERFACE_VERSION009 32
+0-31 same STEAMUSERSTATS_INTERFACE_VERSION010 0
+
+interface STEAMUSERSTATS_INTERFACE_VERSION008 31
+0-26 same STEAMUSERSTATS_INTERFACE_VERSION009 0
+27-30 same STEAMUSERSTATS_INTERFACE_VERSION009 28
+
+interface STEAMUSERSTATS_INTERFACE_VERSION007 30
+0-28 same STEAMUSERSTATS_INTERFACE_VERSION008 0
+29 same STEAMUSERSTATS_INTERFACE_VERSION008 30
+
+interface STEAMUSERSTATS_INTERFACE_VERSION006 28
+0-8 same STEAMUSERSTATS_INTERFACE_VERSION007 0
+9-16 same STEAMUSERSTATS_INTERFACE_VERSION007 10
+17-27 same STEAMUSERSTATS_INTERFACE_VERSION007 19
+
+interface STEAMUSERSTATS_INTERFACE_VERSION005 27
+0-25 same STEAMUSERSTATS_INTERFACE_VERSION006 0
+26 UploadLeaderboardScore                forward   u64 i64 int ptr int social
+
+interface STEAMUSERSTATS_INTERFACE_VERSION004 17
+0-16 same STEAMUSERSTATS_INTERFACE_VERSION005 0
+
+interface STEAMUSERSTATS_INTERFACE_VERSION003 13
+0-12 same STEAMUSERSTATS_INTERFACE_VERSION004 0
+
+interface SteamUtils008 28
+0-27 same SteamUtils009 0
+
+interface SteamUtils006 25
+0-19 same SteamUtils007 0
+20 ShowGamepadTextInput                  forward   bool int int str int
+21-24 same SteamUtils007 21
+
+interface SteamUtils005 23
+0-22 same SteamUtils006 0
+
+interface SteamUtils004 18
+0-17 same SteamUtils005 0
+
+interface SteamUtils002 14
+0-13 same SteamUtils004 0
+
+interface STEAMVIDEO_INTERFACE_V001 2
+0-1 same STEAMVIDEO_INTERFACE_V002 0

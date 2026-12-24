@@ -230,18 +230,18 @@ struct Obj {
     pipe: AtomicU32,
 }
 
-/// The most objects a process holds (one per interface version, user and pipe).
-const POOL: usize = 256;
+/// The most objects a process holds (one per interface version, user and pipe):
+/// room for every described version twice over.
+const POOL: usize = 512;
 
 #[allow(clippy::declare_interior_mutable_const)]
 const FREE: Obj = Obj { vtable: AtomicPointer::new(0), handle: AtomicU64::new(0), pipe: AtomicU32::new(0) };
 static OBJECTS: [Obj; POOL] = [FREE; POOL];
 
 /// The vtables, one after another, in interface order.
-/// Every interface's slots must fit (D1047: 1640, and about 2500 with the
-/// whole of docs/steam-bridge-plan.md); steam-abi's tests check the table
-/// against this number, a multiple of 64.
-const WORDS: usize = 2560;
+/// Every interface's slots must fit (6125 with the old versions, D1182);
+/// steam-abi's tests check the table against this number, a multiple of 64.
+const WORDS: usize = 6400;
 #[allow(clippy::declare_interior_mutable_const)]
 const NO_THUNK: AtomicPointer = AtomicPointer::new(0);
 static VTABLES: [AtomicPointer; WORDS] = [NO_THUNK; WORDS];
@@ -292,7 +292,7 @@ fn wrap(encoded: u64, pipe: u32) -> u64 {
             return o as *const Obj as u64;
         }
     }
-    POOL_FULL.log(1, &[NAME, b": more than 256 interface objects; the game gets NULL"]);
+    POOL_FULL.log(1, &[NAME, b": more than 512 interface objects; the game gets NULL"]);
     0
 }
 

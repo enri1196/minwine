@@ -1666,3 +1666,50 @@ folder: 23238808 bytes, sha256 `60af67757a081fd4`, not committed.
   `x86_64-unknown-linux-gnu` with an assertion for each size and offset: all hold.
 - **The live runs.** `cargo xtask steam-check --bridge` and `--x86 --bridge`, one
   after the other as app 480 against the same client: 133 equal lines each.
+
+## How a 32-bit game finds the client (D1180, D1181)
+
+Read on 2026-12-24 in the code of Batman: Arkham City's `steam_api.dll` (2012, 124296
+bytes, sha256 `fa91d03d2a73939b`, not committed), and then observed by running it.
+
+- **`SteamAPI_IsSteamRunning`** reads the DWORD `pid` of
+  `HKCU\Software\Valve\Steam\ActiveProcess`, opens that process with
+  `PROCESS_QUERY_INFORMATION` and wants the exit code 259 (still active). No window,
+  event or process name is looked at.
+- **`SteamAPI_GetSteamInstallPath`** makes the same check, then gives the folder of
+  the text `SteamClientDll` in the same key.
+- **`SteamAPI_Init`** loads the file `SteamClientDll` names, by its whole path, once
+  the check above passed. It calls its `CreateInterface` for `SteamClient011`, makes
+  a pipe, connects to the global user and reads the app ID through `SteamUtils005`. It
+  sets `SteamAppId` and `SteamGameId` when they are missing. Then it asks for eleven
+  interfaces: SteamUser016, SteamFriends009, SteamUtils005, SteamMatchMaking008,
+  SteamMatchMakingServers002, STEAMUSERSTATS 010, STEAMAPPS 004, SteamNetworking005,
+  STEAMREMOTESTORAGE 004, STEAMSCREENSHOTS 001 and STEAMHTTP 001. One that is NULL
+  fails it.
+- **`SteamAPI_RestartAppIfNecessary`** answers no at once when `SteamAppId` is set or
+  `steam_appid.txt` names an app. Otherwise it reads `InstallPath` of
+  `HKLM\Software\Valve\Steam`, and also answers no when there is none.
+- **`SteamAPI_RunCallbacks`** gets its callbacks from `Steam_BGetCallback`,
+  `Steam_FreeLastCallback` and `Steam_GetAPICallResult` of the client DLL. A
+  callback object has its flags at 4 and its id at 8. Its vtable has the call-result
+  `Run`, the callback `Run` and the size, in that order: the two overloads are
+  reversed, as on x64.
+- **`steam-check --x86`** runs that DLL against the running client, as app 480 in the
+  throwaway prefix: 15 lines, all good. In minwine's log Valve's signed
+  `steamclient.dll` is mapped and leads to `minwine_steamclient.dll`.
+- **BioShock** has no `steam_api.dll`. Its program and Batman's both have a `.bind`
+  section, Valve's wrapper; it was not decoded, so which versions it asks for is not
+  known.
+
+## The interface versions of old games (D1182)
+
+- **Linux slots.** The slot every described method names was compared with the one the
+  function of that version and method calls in Proton 11.0's `lsteamclient.so`: 6034 of
+  6034 agree. 33 showed no call to compare.
+- **x86 pops.** `steamclient32-pops.txt` now covers the old versions: 4248 of 6048
+  slots gave a number, and the thunks agree with all of them.
+- **Another object.** SteamClient006 and 007 give another object for
+  `GetISteamUtils` than SteamClient008 and later do, so the probe compares their
+  `GetISteamUser`.
+- **The live runs** of `steam-check --bridge` and `--x86 --bridge` on 2026-12-24: 248
+  equal lines each, 179 of them objects, none of them NULL.
