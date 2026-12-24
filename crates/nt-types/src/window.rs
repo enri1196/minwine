@@ -523,8 +523,9 @@ pub mod gdi_dc {
     /// changes it. The value is the previous one.
     pub const STATE: u64 = 0;
     /// `[hdc, which, x, y, out*]`: SetViewportOrgEx (0), SetWindowOrgEx (1),
-    /// OffsetWindowOrgEx (2), SetBrushOrgEx (3), MoveToEx (4); the previous
-    /// point into the POINT at `out` unless NULL.
+    /// OffsetWindowOrgEx (2), SetBrushOrgEx (3), MoveToEx (4),
+    /// OffsetViewportOrgEx (5, D1200); the previous point into the POINT at
+    /// `out` unless NULL.
     pub const POINT: u64 = 1;
     /// `[hdc, points*, count]`: DPtoLP, in place.
     pub const DP_TO_LP: u64 = 2;
@@ -644,6 +645,17 @@ pub mod gdi_dc {
     /// `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my, rop4]`:
     /// MaskBlt (D1139).
     pub const MASK_BLT: u64 = 46;
+    /// `[hdc, window, how, x, y, dx, dy, out*]`: the viewport's (0) or the
+    /// window's (1) extent read (0), set to `x`, `y` (1) or scaled by `x` /
+    /// `dx`, `y` / `dy` (2); the previous one into the SIZE at `out` unless
+    /// NULL (D1200).
+    pub const EXTENT: u64 = 47;
+    /// `[hdc, OBJ_*]`: GetCurrentObject (D1200).
+    pub const CURRENT_OBJECT: u64 = 48;
+    /// `[hdc, x, y]`: PtVisible; sets [`OK`] (D1200).
+    pub const PT_VISIBLE: u64 = 49;
+    /// `[handle]`: GetObjectType (D1200).
+    pub const OBJECT_TYPE: u64 = 50;
 }
 
 crate::abi_struct! {

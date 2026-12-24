@@ -7576,3 +7576,27 @@ msi.dll MsiSetFeatureStateW          partial  tests=conformance:m11_msi_install,
 msi.dll MsiSetTargetPathA            partial  tests=conformance:m11_msi_install,conformance:m11_wow64_msi_install   # as MsiSetTargetPathW (D1198)
 msi.dll MsiSetTargetPathW            partial  tests=conformance:m11_msi_install,conformance:m11_wow64_msi_install   # the directory and those below it (Learn) (D1198)
 kernelbase.dll IsValidSecurityDescriptor    partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,rtl::acl   # revision, SIDs and ACLs of an absolute or self-relative descriptor (Learn); NULL is FALSE (inferred) (D1198)
+# D1200 (M11, WoW64): what BioShock, Batman: Arkham City and their setups
+# import from gdi32.
+gdi32.dll CreateDCA                                tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # CreateDCW with the names converted (D1200)
+gdi32.dll CreateFontA                              tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll CreateFontIndirectA                      tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll Escape                                   partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # 0 for every escape, as for one a device lacks; no printer exists (D1200)
+gdi32.dll ExtEscape                                partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # 0 for every escape, as for one a device lacks; no printer exists (D1200)
+gdi32.dll GetCharacterPlacementA                   partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # the W function over the converted string (D1200)
+gdi32.dll GetCharacterPlacementW                   partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # one glyph per character in order; GCP_JUSTIFY is ERROR_NOT_SUPPORTED (D1200)
+gdi32.dll GetCurrentObject                         tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll GetFontLanguageInfo                      partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # 0 for every font but a DBCS one (D1200)
+gdi32.dll GetMapMode                               tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll GetObjectType                            tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll GetOutlineTextMetricsA                   tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # the names after the fixed part, both widths (D1200)
+gdi32.dll GetTextMetricsA                          tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll GetViewportExtEx                         tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll GetWindowExtEx                           tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll OffsetViewportOrgEx                      tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll PtVisible                                tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # D1200
+gdi32.dll ScaleViewportExtEx                       tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # zero factors ERROR_INVALID_PARAMETER, inferred (D1200)
+gdi32.dll ScaleWindowExtEx                         tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # zero factors ERROR_INVALID_PARAMETER, inferred (D1200)
+gdi32.dll SetViewportExtEx                         tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # MM_ISOTROPIC evens the axes out; ignored in the fixed modes (D1200)
+gdi32.dll SetWindowExtEx                           tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # MM_ISOTROPIC evens the axes out; ignored in the fixed modes (D1200)
+gdi32.dll TranslateCharsetInfo                     partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # TCI_SRCLOCALE is ERROR_NOT_SUPPORTED (D1200)

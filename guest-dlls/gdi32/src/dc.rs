@@ -4,6 +4,7 @@
 //! GDI_DC. Structures a function only reads (RECT, LOGBRUSH) are read here,
 //! so a bad pointer faults in the caller as on Windows.
 
+use crate::imports::HeapBlock;
 use crate::ptr::GuestPtr;
 use crate::{call, ptr, s};
 use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, LogBrush, LogPen, Rect};
@@ -135,6 +136,79 @@ pub extern "system" fn OffsetWindowOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) ->
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn OffsetViewportOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
+    point(nt_types::wide_s(hdc), 5, x, y, nt_types::wide(old))
+}
+
+/// The viewport's or the window's extent (D1200): `how` 0 reads it, 1 sets
+/// it to `x`, `y`, 2 scales it by `x` / `dx`, `y` / `dy`.
+#[allow(clippy::too_many_arguments)]
+fn extent(hdc: SPtr, window: bool, how: u64, x: i32, y: i32, dx: i32, dy: i32, out: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    dc(d::EXTENT, &[hdc, u64::from(window), how, s(x), s(y), s(dx), s(dy), nt_types::wide(out)]) as u32
+}
+
+/// `BOOL SetWindowExtEx(HDC, int x, int y, LPSIZE)`: ignored, and TRUE,
+/// outside MM_ISOTROPIC and MM_ANISOTROPIC.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowExtEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
+    extent(hdc, true, 1, x, y, 0, 0, old)
+}
+
+/// `BOOL SetViewportExtEx(HDC, int x, int y, LPSIZE)`: as SetWindowExtEx.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetViewportExtEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
+    extent(hdc, false, 1, x, y, 0, 0, old)
+}
+
+/// `BOOL ScaleWindowExtEx(HDC, int xn, int xd, int yn, int yd, LPSIZE)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ScaleWindowExtEx(hdc: SPtr, xn: i32, xd: i32, yn: i32, yd: i32, old: Ptr) -> u32 {
+    extent(hdc, true, 2, xn, yn, xd, yd, old)
+}
+
+/// `BOOL ScaleViewportExtEx(HDC, int xn, int dx, int yn, int yd, LPSIZE)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ScaleViewportExtEx(hdc: SPtr, xn: i32, xd: i32, yn: i32, yd: i32, old: Ptr) -> u32 {
+    extent(hdc, false, 2, xn, yn, xd, yd, old)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowExtEx(hdc: SPtr, out: Ptr) -> u32 {
+    if out == 0 {
+        return 0;
+    }
+    extent(hdc, true, 0, 0, 0, 0, 0, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetViewportExtEx(hdc: SPtr, out: Ptr) -> u32 {
+    if out == 0 {
+        return 0;
+    }
+    extent(hdc, false, 0, 0, 0, 0, 0, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMapMode(hdc: SPtr) -> i32 {
+    state(nt_types::wide_s(hdc), 7, None).unwrap_or(0) as i32
+}
+
+/// `HGDIOBJ GetCurrentObject(HDC, UINT type)`: the selected pen, brush,
+/// palette, font or bitmap; NULL for another type, OBJ_COLORSPACE (no DC
+/// has one here) included.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentObject(hdc: SPtr, kind: u32) -> u64 {
+    dc(d::CURRENT_OBJECT, &[nt_types::wide_s(hdc), u64::from(kind)])
+}
+
+/// `DWORD GetObjectType(HGDIOBJ)`: `OBJ_*`, 0 for no object.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetObjectType(h: SPtr) -> u32 {
+    dc(d::OBJECT_TYPE, &[nt_types::wide_s(h)]) as u32
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn MoveToEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
     let hdc = nt_types::wide_s(hdc);
     let old = nt_types::wide(old);
@@ -258,6 +332,13 @@ pub extern "system" fn RectVisible(hdc: SPtr, r: Ptr) -> u32 {
     let r = nt_types::wide(r);
     let [l, t, rr, b] = rect(r);
     dc(d::RECT_VISIBLE, &[hdc, s(l), s(t), s(rr), s(b)]) as u32
+}
+
+/// `BOOL PtVisible(HDC, int x, int y)`: whether the point is in the clipping
+/// region; -1 without a DC.
+#[unsafe(no_mangle)]
+pub extern "system" fn PtVisible(hdc: SPtr, x: i32, y: i32) -> i32 {
+    dc_ok(d::PT_VISIBLE, &[nt_types::wide_s(hdc), s(x), s(y)]).map_or(-1, |v| v as i32)
 }
 
 // ------------------------------------------------------------ pens and brushes
@@ -720,6 +801,38 @@ pub extern "system" fn CreateDCW(driver: Ptr, device: Ptr, _output: Ptr, _mode: 
     let _output = nt_types::wide(_output);
     let _mode = nt_types::wide(_mode);
     dc(d::DISPLAY_DC, &[driver, device])
+}
+
+/// `HDC CreateDCA(LPCSTR driver, LPCSTR device, LPCSTR, const DEVMODEA *)`:
+/// CreateDCW's, the names in the ANSI code page (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateDCA(driver: Ptr, device: Ptr, _output: Ptr, _mode: Ptr) -> u64 {
+    let wide = |name: Ptr| match nt_types::wide(name) {
+        0 => Some(None),
+        at => crate::text::widen(at, ptr::strlen(at) as i32 + 1).map(|(b, _)| Some(b)),
+    };
+    let (Some(driver), Some(device)) = (wide(driver), wide(device)) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let at = |b: &Option<HeapBlock>| b.as_ref().map_or(0, HeapBlock::addr);
+    dc(d::DISPLAY_DC, &[at(&driver), at(&device)])
+}
+
+/// `int ExtEscape(HDC, int escape, int, LPCSTR, int, LPSTR)`: 0, Learn's
+/// answer for an escape the driver does not implement, which is every one
+/// here, QUERYESCSUPPORT's question about any included; SP_ERROR without a
+/// DC (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn ExtEscape(hdc: SPtr, _escape: i32, _cin: i32, _in: Ptr, _cout: i32, _out: Ptr) -> i32 {
+    const SP_ERROR: i32 = -1;
+    if state(nt_types::wide_s(hdc), 0, None).is_some() { 0 } else { SP_ERROR }
+}
+
+/// `int Escape(HDC, int escape, int, LPCSTR, LPVOID)`: as ExtEscape.
+#[unsafe(no_mangle)]
+pub extern "system" fn Escape(hdc: SPtr, escape: i32, cin: i32, input: Ptr, output: Ptr) -> i32 {
+    ExtEscape(hdc, escape, cin, input, 0, output)
 }
 
 #[unsafe(no_mangle)]

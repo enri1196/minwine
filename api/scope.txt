@@ -899,6 +899,8 @@ plan kernel*.dll|api-ms-win-core-file-* QueryDosDeviceA|QueryDosDeviceW M11
 plan oleaut32.dll VarBstrCat|VarBstrCmp M11
 plan secur32.dll GetComputerObjectNameA|GetComputerObjectNameW M11
 plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-downlevel-advapi32-*.dll IsValidSecurityDescriptor M11
+# D1200 (M11, WoW64): the two games of docs/wow64-games-plan.md section 10.
+plan gdi32.dll CreateDCA|CreateFontA|CreateFontIndirectA|Escape|ExtEscape|GetCharacterPlacementA|GetCharacterPlacementW|GetCurrentObject|GetFontLanguageInfo|GetMapMode|GetObjectType|GetOutlineTextMetricsA|GetTextMetricsA|GetViewportExtEx|GetWindowExtEx|OffsetViewportOrgEx|PtVisible|ScaleViewportExtEx|ScaleWindowExtEx|SetViewportExtEx|SetWindowExtEx|TranslateCharsetInfo M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11

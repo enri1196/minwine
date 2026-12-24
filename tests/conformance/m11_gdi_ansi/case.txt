@@ -1,0 +1,7 @@
+# M11, D1200, self-checking (tests/guest-progs/m11_gdi_ansi.c): a DC's
+# extents and scaled drawing and text, and gdi32's ANSI, character set and
+# character placement functions, against Learn's rules. No goldens: it must
+# exit 0 (D49).
+exe = m11_gdi_ansi.exe
+since = M11
+oracle = no

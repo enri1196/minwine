@@ -386,6 +386,14 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// gdi32's ANSI and character placement functions (D1200).
+pod!(
+    nt_types::abi::CharsetInfo,
+    nt_types::abi::GcpResults,
+    nt_types::abi::OutlineTextMetricA,
+    nt_types::abi::OutlineTextMetricW,
+    nt_types::abi::TextMetricA,
+);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,

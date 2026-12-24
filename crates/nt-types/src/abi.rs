@@ -217,29 +217,30 @@ pub(crate) use firmware::{
 pub use firmware::SystemFirmwareTableInformation;
 #[cfg(target_pointer_width = "64")]
 pub use gdi::{
-    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
-    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA,
-    DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
-    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
-    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
-    PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAdapterAddress,
+    D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
+    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
+    D3dkmtSegmentSizeInfo, DevModeA, DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA,
+    EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GcpResults, GlyphMetrics, GradientRect, GradientTriangle,
+    LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
+    NewTextMetricW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
+    TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, FontSignature, GlyphMetrics, GradientRect,
-    GradientTriangle, LogPalette, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TriVertex,
-    TtPolyCurveHead, TtPolygonHeader, XForm,
+    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GlyphMetrics, GradientRect, GradientTriangle, LogPalette,
+    NewTextMetricW, PaletteEntry, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
-    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
-    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeW,
-    DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA,
-    NewTextMetricExA, NewTextMetricExW, TextMetricA, TextMetricW,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAdapterAddress,
+    D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
+    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
+    D3dkmtSegmentSizeInfo, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults,
+    LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, OutlineTextMetricA,
+    OutlineTextMetricW, Panose, TextMetricA, TextMetricW,
 };
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
