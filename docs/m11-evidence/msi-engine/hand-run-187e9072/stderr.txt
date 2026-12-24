@@ -1,0 +1,1 @@
+minwine: OpenGL: this host has no hardware Vulkan (no graphics card in /dev/dri): GALLIUM_DRIVER=llvmpipe, on the processor
