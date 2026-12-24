@@ -826,7 +826,7 @@ plan ncrypt.dll NCryptFreeObject|NCryptGetProperty M11
 plan crypt32.dll CryptVerifyMessageSignature|CryptDecodeObject|CertVerifyTimeValidity|CryptMemAlloc|CryptMemFree|CertAddStoreToCollection M11
 plan wintrust.dll WTHelperProvDataFromStateData|WTHelperGetProvSignerFromChain|WTHelperGetProvCertFromChain M11
 # D1015: NVIDIA Streamline's check of its plug-ins' nested signature.
-plan crypt32.dll CryptMsgOpenToDecode|CryptMsgUpdate|CryptDecodeObjectEx M11
+plan crypt32.dll CryptMsgOpenToDecode|CryptMsgUpdate|CryptDecodeObjectEx|CertGetIssuerCertificateFromStore M11
 # D1027: Hogwarts Legacy's check of steam_api64.dll's Authenticode signature.
 plan crypt32.dll CryptMsgControl|CertFindExtension|CryptHashCertificate2 M11
 plan ncrypt.dll * later

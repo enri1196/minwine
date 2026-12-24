@@ -58,5 +58,6 @@ CryptMsgUpdate
 ; (a WIN_CERTIFICATE as a blob, CryptMsgControl, SIP_INDIRECT_DATA) and the
 ; other crypt32 functions it resolves by name.
 CertFindExtension
+CertGetIssuerCertificateFromStore
 CryptHashCertificate2
 CryptMsgControl
