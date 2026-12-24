@@ -129,6 +129,9 @@ bytes Windows verifies). `crates/certs`' tests also use the already pinned
 `sha1`, `sha2`, `md-5`, `rsa`, `crypto-bigint`, `p256` and `p384` as
 dev-dependencies.
 
+The CLI uses `rsa`, `crypto-bigint`, `sha1` and `sha2` at the same versions,
+with `crates/certs`, to check Valve's signature on `Steam.dll` (D1184).
+
 ## 1g. winhttp's HTTP and TLS (D750)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
