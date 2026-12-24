@@ -70,7 +70,9 @@ pub mod op {
     /// (each followed by the column's name), the selected columns in
     /// order. A query outside the documented SELECT form answers
     /// [`super::reason::BAD_QUERY`] with a [`super::bad_query`] detail; a
-    /// table the package lacks, [`super::reason::NO_TABLE`].
+    /// table the package lacks, [`super::reason::NO_TABLE`]. ``ALTER TABLE
+    /// `table` HOLD`` and `FREE` prepare a view of no columns that runs to
+    /// no rows (D1197).
     pub const PREPARE: u32 = 9;
     /// Run a prepared view. Input [`super::ExecuteRequest`] then exactly
     /// `markers` values, each a [`super::ValueHeader`] (`NULL`, `INT` or
@@ -86,6 +88,13 @@ pub mod op {
     /// Input the `u32` view id. Output [`super::Outcome`]. The id is not
     /// reused.
     pub const FINISH: u32 = 12;
+    /// Add a temporary row through a view of one table (D1197). Input
+    /// [`super::ExecuteRequest`] then `count` values as [`EXECUTE`]'s, one
+    /// per column of the view from the first; the columns left are null.
+    /// Output [`super::Outcome`]; [`super::reason::REFUSED_ROW`] when the
+    /// row does not go into the table. The row is the table's last until the
+    /// package closes; the file does not change.
+    pub const INSERT: u32 = 13;
 }
 
 /// [`Outcome::reason`].
@@ -108,6 +117,10 @@ pub mod reason {
     /// A query outside the documented SELECT form (D923); the
     /// [`super::Outcome::detail`] is a [`super::bad_query`] value.
     pub const BAD_QUERY: u32 = 7;
+    /// A row [`super::op::INSERT`] cannot add: a primary key the table has,
+    /// a null in a column that takes none, a value of the wrong type, more
+    /// values than columns, or a view of no table or of more than one.
+    pub const REFUSED_ROW: u32 = 8;
 }
 
 /// [`Outcome::detail`] with [`reason::BAD_QUERY`]: what the query broke.
@@ -283,12 +296,13 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
-    /// [`op::EXECUTE`]'s input, followed by the values.
+    /// [`op::EXECUTE`]'s and [`op::INSERT`]'s input, followed by the values.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExecuteRequest {
         pub view: u32 = 0,
-        /// The values that follow; the view's `markers` exactly.
+        /// The values that follow; for `EXECUTE` the view's `markers`
+        /// exactly.
         pub count: u32 = 4,
     }
 }

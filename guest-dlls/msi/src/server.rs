@@ -55,6 +55,7 @@ mod kind {
     pub const LOG: u32 = 23;
     pub const FEATURE: u32 = 24;
     pub const COMPONENT: u32 = 25;
+    pub const TARGET_PATH: u32 = 26;
 }
 
 /// The two ends one process holds.
@@ -236,6 +237,7 @@ fn serve(link: Link, path: &str, entry: &str, state: &mut Install) -> Result<u32
             kind::CONDITION => Ask::Condition(one),
             kind::FEATURE => Ask::Feature(one),
             kind::COMPONENT => Ask::Component(one),
+            kind::TARGET_PATH => Ask::TargetPath(one),
             kind::LOG => {
                 crate::install::log_line(one);
                 link.send(kind::ANSWER, ERROR_SUCCESS, &[], &[])?;
@@ -266,6 +268,7 @@ pub(crate) fn ask(link: Link, ask: Ask<'_>) -> Option<Answer> {
         Ask::Log(line) => (kind::LOG, 0, line, ""),
         Ask::Feature(name) => (kind::FEATURE, 0, name, ""),
         Ask::Component(name) => (kind::COMPONENT, 0, name, ""),
+        Ask::TargetPath(name) => (kind::TARGET_PATH, 0, name, ""),
     };
     let _one = ASKING.lock();
     link.send(kind, code, one.as_bytes(), two.as_bytes()).ok()?;

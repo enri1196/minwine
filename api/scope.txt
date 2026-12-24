@@ -1028,6 +1028,8 @@ plan msi.dll MsiConfigureProductA|MsiConfigureProductExA|MsiConfigureProductExW|
 plan msi.dll MsiCloseAllHandles|MsiCloseHandle|MsiCreateRecord|MsiDatabaseGetPrimaryKeysA|MsiDatabaseGetPrimaryKeysW|MsiDatabaseIsTablePersistentA|MsiDatabaseIsTablePersistentW|MsiDatabaseOpenViewA|MsiDatabaseOpenViewW|MsiGetDatabaseState|MsiGetSummaryInformationA|MsiGetSummaryInformationW|MsiOpenDatabaseA|MsiOpenDatabaseW|MsiRecordClearData|MsiRecordDataSize|MsiRecordGetFieldCount|MsiRecordGetInteger|MsiRecordGetStringA|MsiRecordGetStringW|MsiRecordIsNull|MsiRecordReadStream|MsiRecordSetInteger|MsiRecordSetStringA|MsiRecordSetStringW|MsiSummaryInfoGetPropertyA|MsiSummaryInfoGetPropertyCount|MsiSummaryInfoGetPropertyW|MsiViewClose|MsiViewExecute|MsiViewFetch|MsiViewGetColumnInfo M11
 # D1151: what WixDependencyCheck asks of its session.
 plan msi.dll MsiGetComponentStateA|MsiGetComponentStateW|MsiGetFeatureStateA|MsiGetFeatureStateW M11
+# D1197: what the side-by-side merge module's custom action asks.
+plan msi.dll MsiGetLastErrorRecord|MsiGetTargetPathA|MsiGetTargetPathW|MsiViewModify M11
 plan msi.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11

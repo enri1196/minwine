@@ -80,6 +80,7 @@ guest_common::own_entry! {
     MsiGetFeatureStateA => session::MsiGetFeatureStateA,
     MsiGetFeatureStateW => session::MsiGetFeatureStateW,
     MsiGetLanguage => session::MsiGetLanguage,
+    MsiGetLastErrorRecord => MsiGetLastErrorRecord,
     MsiGetMode => session::MsiGetMode,
     minwine_custom_action => server::minwine_custom_action,
     MsiGetProductInfoA => install::MsiGetProductInfoA,
@@ -88,6 +89,8 @@ guest_common::own_entry! {
     MsiGetPropertyW => session::MsiGetPropertyW,
     MsiGetSummaryInformationA => MsiGetSummaryInformationA,
     MsiGetSummaryInformationW => MsiGetSummaryInformationW,
+    MsiGetTargetPathA => session::MsiGetTargetPathA,
+    MsiGetTargetPathW => session::MsiGetTargetPathW,
     MsiInstallProductA => install::MsiInstallProductA,
     MsiInstallProductW => install::MsiInstallProductW,
     MsiOpenDatabaseA => MsiOpenDatabaseA,
@@ -116,6 +119,7 @@ guest_common::own_entry! {
     MsiViewExecute => MsiViewExecute,
     MsiViewFetch => MsiViewFetch,
     MsiViewGetColumnInfo => MsiViewGetColumnInfo,
+    MsiViewModify => MsiViewModify,
 }
 
 guest_common::dll_entry!();
@@ -148,6 +152,10 @@ const MSICONDITION_ERROR: u32 = 3;
 /// `MSIDBSTATE`.
 const MSIDBSTATE_ERROR: i32 = -1;
 const MSIDBSTATE_READ: i32 = 0;
+/// `MSIMODIFY_INSERT_TEMPORARY`, and the first and last `MSIMODIFY`.
+const MSIMODIFY_INSERT_TEMPORARY: i32 = 7;
+const MSIMODIFY_SEEK: i32 = -1;
+const MSIMODIFY_VALIDATE_DELETE: i32 = 11;
 /// `MSICOLINFO`.
 const MSICOLINFO_NAMES: u32 = 0;
 const MSICOLINFO_TYPES: u32 = 1;
@@ -624,6 +632,37 @@ fn set_state(h: u32, state: ViewState) {
     });
 }
 
+/// `EXECUTE`'s or `INSERT`'s input for `view`: fields 1 to `count` of
+/// `record`, or `count` nulls for no record. A field the record lacks is
+/// null; a stream field is `ERROR_FUNCTION_FAILED`.
+fn values_input(view: u32, record: u32, count: u32) -> Result<Bytes, u32> {
+    let mut input = host::bytes();
+    if input.try_reserve(ExecuteRequest::SIZE).is_err() {
+        return Err(ERROR_NOT_ENOUGH_MEMORY);
+    }
+    input.resize(ExecuteRequest::SIZE, 0);
+    ExecuteRequest { view, count }.write_to(&mut input);
+    let mut push = |field: Option<&Field>| {
+        let ok = match field {
+            None | Some(Field::Null) => host::push_value(&mut input, value_tag::NULL, 0, &[]),
+            Some(Field::Int(i)) => host::push_value(&mut input, value_tag::INT, *i as u32, &[]),
+            Some(Field::Str(w)) => match text::utf8_of(w) {
+                Some(s) => host::push_value(&mut input, value_tag::STRING, s.len() as u32, &s),
+                None => false,
+            },
+            Some(Field::Stream { .. }) => return Err(ERROR_FUNCTION_FAILED),
+        };
+        if ok { Ok(()) } else { Err(ERROR_NOT_ENOUGH_MEMORY) }
+    };
+    if record == 0 {
+        (0..count).try_for_each(|_| push(None))?;
+    } else {
+        with_record(record, |r| (1..=count as usize).try_for_each(|n| push(r.fields.get(n))))
+            .ok_or(ERROR_INVALID_HANDLE)??;
+    }
+    Ok(input)
+}
+
 /// `UINT MsiViewExecute(MSIHANDLE hView, MSIHANDLE hRecord)`: field `n` of
 /// `hRecord` is the `n`th `?`'s value (Learn). A field the record lacks,
 /// or no record, is null (inferred, as `MsiRecordIsNull` answers for a
@@ -638,42 +677,10 @@ pub extern "system" fn MsiViewExecute(h: u32, record: u32) -> u32 {
     {
         return ERROR_FUNCTION_FAILED;
     }
-    let mut input = host::bytes();
-    if input.try_reserve(ExecuteRequest::SIZE).is_err() {
-        return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    input.resize(ExecuteRequest::SIZE, 0);
-    ExecuteRequest { view: id, count: markers }.write_to(&mut input);
-    if record != 0 {
-        let encoded = with_record(record, |r| {
-            for n in 1..=markers as usize {
-                let ok = match r.fields.get(n) {
-                    None | Some(Field::Null) => host::push_value(&mut input, value_tag::NULL, 0, &[]),
-                    Some(Field::Int(i)) => host::push_value(&mut input, value_tag::INT, *i as u32, &[]),
-                    Some(Field::Str(w)) => match text::utf8_of(w) {
-                        Some(s) => host::push_value(&mut input, value_tag::STRING, s.len() as u32, &s),
-                        None => false,
-                    },
-                    Some(Field::Stream { .. }) => return Err(ERROR_FUNCTION_FAILED),
-                };
-                if !ok {
-                    return Err(ERROR_NOT_ENOUGH_MEMORY);
-                }
-            }
-            Ok(())
-        });
-        match encoded {
-            None => return ERROR_INVALID_HANDLE,
-            Some(Err(e)) => return e,
-            Some(Ok(())) => {}
-        }
-    } else {
-        for _ in 0..markers {
-            if !host::push_value(&mut input, value_tag::NULL, 0, &[]) {
-                return ERROR_NOT_ENOUGH_MEMORY;
-            }
-        }
-    }
+    let input = match values_input(id, record, markers) {
+        Ok(input) => input,
+        Err(e) => return e,
+    };
     let (outcome, rest) = match host::call(package, op::EXECUTE, &input, host::OUTCOME_ONLY + 4) {
         Ok(r) => r,
         Err(e) => return e,
@@ -760,6 +767,42 @@ pub extern "system" fn MsiViewClose(h: u32) -> u32 {
     }
     set_state(h, ViewState::Prepared);
     ERROR_SUCCESS
+}
+
+/// `UINT MsiViewModify(MSIHANDLE hView, MSIMODIFY eModifyMode, MSIHANDLE
+/// hRecord)`: `MSIMODIFY_INSERT_TEMPORARY` only (D1197), a row that is in the
+/// table until the database closes. The view need not have been executed,
+/// as Microsoft's own custom actions expect. A row the table does not take
+/// (its primary key is there already, Learn) is `ERROR_FUNCTION_FAILED`; the
+/// other modes write the database, or read it back, and are
+/// `ERROR_CALL_NOT_IMPLEMENTED` (D924).
+pub extern "system" fn MsiViewModify(h: u32, mode: i32, record: u32) -> u32 {
+    let Some((package, id, _, _)) = view_of(h) else { return ERROR_INVALID_HANDLE };
+    if !(MSIMODIFY_SEEK..=MSIMODIFY_VALIDATE_DELETE).contains(&mode) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if mode != MSIMODIFY_INSERT_TEMPORARY {
+        guest_common::log::log(&[b"msi: MsiViewModify adds temporary rows only (D1197); another mode was asked"]);
+        return ERROR_CALL_NOT_IMPLEMENTED;
+    }
+    let Some(count) = with_record(record, |r| r.fields.len() as u32 - 1) else { return ERROR_INVALID_HANDLE };
+    let input = match values_input(id, record, count) {
+        Ok(input) => input,
+        Err(e) => return e,
+    };
+    match host::call(package, op::INSERT, &input, host::OUTCOME_ONLY) {
+        Ok((outcome, _)) if outcome.reason == reason::OK => ERROR_SUCCESS,
+        Ok(_) => ERROR_FUNCTION_FAILED,
+        Err(e) => e,
+    }
+}
+
+/// `MSIHANDLE MsiGetLastErrorRecord()`: always 0, which Learn gives for no
+/// error to report: minwine keeps no error record, so a program that asks
+/// after a failure learns nothing more (D1197).
+pub extern "system" fn MsiGetLastErrorRecord() -> u32 {
+    guest_common::log::log(&[b"msi: MsiGetLastErrorRecord has no record to give (D1197)"]);
+    0
 }
 
 /// A column's `MSICOLINFO_TYPES` text: its type letter, upper case when

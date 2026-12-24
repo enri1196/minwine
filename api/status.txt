@@ -5676,6 +5676,7 @@ msi.dll MsiGetDatabaseState                partial  tests=conformance:m11_msi_da
 msi.dll MsiGetFeatureStateA                partial  tests=conformance:m11_msi_custom_action   # MsiGetFeatureStateW with an ANSI name (D1151)
 msi.dll MsiGetFeatureStateW                partial  tests=conformance:m11_msi_custom_action   # as MsiGetComponentStateW for a feature, 1606 for an unknown one (D1151)
 msi.dll MsiGetLanguage                     partial  tests=conformance:m11_msi_custom_action,msi_install::custom::tests   # ProductLanguage (D930); in-script sessions their product's language, 0 in commit actions (D935)
+msi.dll MsiGetLastErrorRecord              partial  tests=conformance:m11_msi_database   # always 0, no error record to report: minwine keeps none (D1197)
 msi.dll MsiGetMode                         partial  tests=conformance:m11_msi_custom_action,msi_install::custom::tests   # immediate actions: maintenance, rollback enabled and short names, the rest FALSE (D930); in-script actions: their own SCHEDULED, ROLLBACK or COMMIT only (D934)
 msi.dll MsiGetProductInfoA                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiGetProductInfoW with ANSI strings (D927)
 msi.dll MsiGetProductInfoW                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # the properties D926's layout holds, ERROR_MORE_DATA protocol; 1605, 1608 (D927)
@@ -5683,6 +5684,8 @@ msi.dll MsiGetPropertyA                    implemented   # MsiGetPropertyW with 
 msi.dll MsiGetPropertyW                    partial  tests=conformance:m11_msi_custom_action,msi_install::custom::tests   # a custom action's session properties, ERROR_MORE_DATA protocol (D930)
 msi.dll MsiGetSummaryInformationA          partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiGetSummaryInformationW with an ANSI path (D924)
 msi.dll MsiGetSummaryInformationW          partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # from a database handle or a path; the update count accepted, no setter exported (D924)
+msi.dll MsiGetTargetPathA                  partial  tests=conformance:m11_msi_database   # MsiGetTargetPathW with ANSI strings (D1197)
+msi.dll MsiGetTargetPathW                  partial  tests=conformance:m11_msi_database   # a Directory row's target after CostFinalize, else ERROR_DIRECTORY; the case checks only a handle that is no session (D1197)
 msi.dll MsiInstallProductA                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiInstallProductW with ANSI strings (D927)
 msi.dll MsiInstallProductW                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # per-machine install, removal (REMOVE=ALL) and rollback of D925's actions, no UI; NULL 87, missing 2 (D925, D926, D927)
 msi.dll MsiOpenDatabaseA                   partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiOpenDatabaseW's subset, the path through CP_ACP (D924)
@@ -5711,6 +5714,7 @@ msi.dll MsiViewClose                       partial  tests=conformance:m11_msi_da
 msi.dll MsiViewExecute                     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # ? values from the record's fields 1..n, a missing field or no record null (inferred); executing again before the end without MsiViewClose ERROR_FUNCTION_FAILED (inferred code) (D924)
 msi.dll MsiViewFetch                       partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # a new record per row, ERROR_NO_MORE_ITEMS at the end, ERROR_FUNCTION_FAILED before MsiViewExecute (Learn); one host call per row (D924)
 msi.dll MsiViewGetColumnInfo               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSICOLINFO_NAMES and MSICOLINFO_TYPES (s/l/i/v, width, upper case nullable) (D924)
+msi.dll MsiViewModify                      partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSIMODIFY_INSERT_TEMPORARY only; the other modes ERROR_CALL_NOT_IMPLEMENTED (D1197)
 msi.dll minwine_custom_action              partial  tests=conformance:m11_msi_custom_action_dll32,conformance:m11_wow64_msi_custom_action_dll64   # private (D1151): the custom action server that msiexec.exe runs for an installing process of the other width
 
 # M11 (D862): the KERNEL32 functions Microsoft's mfc140u.dll imports that

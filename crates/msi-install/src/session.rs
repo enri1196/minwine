@@ -204,6 +204,13 @@ impl<A: Alloc> State<A> {
         self.tables.push((text(&self.a, name), table));
     }
 
+    /// Read these tables again when they are next asked for: a custom action
+    /// may have added temporary rows to them (D1197). Rows added to a table
+    /// that costing has read are not seen.
+    pub(crate) fn after_custom_action(&mut self) {
+        self.tables.retain(|(n, _)| !matches!(n.as_slice(), b"Registry" | b"CreateFolder"));
+    }
+
     /// The target path of directory `key` (with its `\`), as its property
     /// or the Directory table says.
     pub fn directory_path(&self, key: &str) -> Option<Text<A>> {

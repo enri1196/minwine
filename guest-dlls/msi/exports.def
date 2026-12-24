@@ -39,6 +39,7 @@ MsiGetDatabaseState @52
 MsiGetFeatureStateA @57
 MsiGetFeatureStateW @58
 MsiGetLanguage @63
+MsiGetLastErrorRecord @48
 MsiGetMode @64
 MsiGetProductInfoA @67
 MsiGetProductInfoW @70
@@ -46,6 +47,8 @@ MsiGetPropertyA @73
 MsiGetPropertyW @74
 MsiGetSummaryInformationA @77
 MsiGetSummaryInformationW @78
+MsiGetTargetPathA @79
+MsiGetTargetPathW @80
 MsiInstallProductA @87
 MsiInstallProductW @88
 MsiOpenDatabaseA @91
@@ -74,4 +77,5 @@ MsiViewClose @158
 MsiViewExecute @159
 MsiViewFetch @160
 MsiViewGetColumnInfo @166
+MsiViewModify @163
 minwine_custom_action @1000
