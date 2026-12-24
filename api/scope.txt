@@ -815,7 +815,7 @@ plan iphlpapi.dll GetAdaptersInfo M11
 # D818: dsound's DirectSoundCreate, DirectSoundCreate8 and
 # DirectSoundEnumerateA/W, over our mmdevapi.dll (a target program's Bink
 # videos); dsound leaves the absent list.
-plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW M11
+plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW|DllCanUnloadNow|DllGetClassObject M11
 # D904, D905, D907: Clair Obscur: Expedition 33's imports minwine lacked.
 plan advapi32.dll CryptEnumProvidersW|CryptGetProvParam|CryptGetUserKey|CryptDestroyKey|CryptExportKey|CryptDecrypt|CryptSignHashW|CryptSetHashParam M11
 plan crypt32.dll CertOpenStore|CertOpenSystemStoreW|CertOpenSystemStoreA|CertEnumCertificatesInStore|CertDuplicateCertificateContext|CertGetEnhancedKeyUsage|CertGetIntendedKeyUsage M11

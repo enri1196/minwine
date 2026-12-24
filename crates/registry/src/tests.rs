@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 21);
+    assert_eq!(seed::LEVEL, 22);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1797,6 +1797,31 @@ fn a_store_has_directinputs_classes_in_the_32_bit_view() {
         assert_eq!(server.replace(r"Wow6432Node\", ""), server64);
         assert_eq!(value(class, ""), Some((REG_SZ, seed::sz(name))));
         assert_eq!(value(server, ""), Some((REG_SZ, seed::sz(&format!(r"C:\Windows\SysWOW64\{dll}")))));
+        assert_eq!(value(server, "ThreadingModel"), Some((REG_SZ, seed::sz("Both"))));
+    }
+}
+
+/// Level 22 (D1188): an older store gains DirectSound's classes in both views,
+/// each served by its own width's DLL.
+#[test]
+fn an_older_store_gains_directsounds_classes_in_both_views() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+    txn.set_seed_level(21).unwrap();
+    seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    drop(txn);
+    let value = |p: &str, name: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let k = t.key(t.lookup(ROOT, &refs)?)?;
+        k.value(&u(name)).map(|v| (v.ty, v.data.clone()))
+    };
+    for (class, server, name, dll) in seed::DIRECTSOUND_CLASSES {
+        let view = if class.contains("Wow6432Node") { "SysWOW64" } else { "System32" };
+        assert_eq!(dll, format!(r"%SystemRoot%\{view}\dsound.dll"));
+        assert_eq!(value(class, ""), Some((REG_SZ, seed::sz(name))));
+        assert_eq!(value(server, ""), Some((seed::REG_EXPAND_SZ, seed::sz(dll))));
         assert_eq!(value(server, "ThreadingModel"), Some((REG_SZ, seed::sz("Both"))));
     }
 }
