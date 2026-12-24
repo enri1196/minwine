@@ -146,6 +146,97 @@ pub extern "system" fn CharLowerBuffW(p: Ptr, n: u32) -> u32 {
     case_buff_w(p, n, false)
 }
 
+/// `c`'s case mapping for a string of the process code page: `c` itself when
+/// the mapped character is not in that page or takes another number of bytes
+/// there, since the A functions convert in place (inferred: no Windows run
+/// asked; D1187).
+fn map_case_a(c: u16, upper: bool) -> u16 {
+    let m = map_case(c, upper);
+    if m == c || (c < 0x80 && m < 0x80) {
+        return m;
+    }
+    let units = [c, m];
+    let mut bytes = [[0u8; 4]; 2];
+    let mut len = [0i32; 2];
+    for i in 0..2 {
+        let to = bytes[i].as_mut_ptr() as u64;
+        len[i] = k::WideCharToMultiByte(CP_ACP, 0, units.as_ptr() as u64 + 2 * i as u64, 1, to, 4, 0, 0);
+    }
+    let mut back = 0u16;
+    let from = bytes[1].as_ptr() as u64;
+    let n = k::MultiByteToWideChar(CP_ACP, 0, from, len[1], &raw mut back as u64, 1);
+    if len[0] == len[1] && n == 1 && back == m { m } else { c }
+}
+
+/// The `n` bytes at `p` converted in place. A string that is not valid in the
+/// code page has only its ASCII letters converted.
+fn case_a(p: u64, n: usize, upper: bool) {
+    if n == 0 {
+        return;
+    }
+    if let (Some(w), Some(o)) = (crate::proc::buf(2 * n as u64), crate::proc::buf(n as u64)) {
+        let units = k::MultiByteToWideChar(CP_ACP, 0, p, n as i32, w.addr(), n as i32);
+        for i in 0..units.max(0) as usize {
+            let a = GuestPtr::<u16>::new(w.addr()).add(i);
+            a.write(map_case_a(a.read(), upper));
+        }
+        if units > 0 && k::WideCharToMultiByte(CP_ACP, 0, w.addr(), units, o.addr(), n as i32, 0, 0) == n as i32 {
+            ptr::copy(p, o.addr(), n as u64);
+            return;
+        }
+    }
+    for i in 0..n {
+        let a = GuestPtr::<u8>::new(p).add(i);
+        let c = a.read();
+        a.write(if upper { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() });
+    }
+}
+
+/// As [`case_w`], with one byte as the character.
+fn case_str_a(p: u64, upper: bool) -> u64 {
+    if p >> 16 == 0 {
+        let mut c = p as u8;
+        case_a(&raw mut c as u64, 1, upper);
+        return u64::from(c);
+    }
+    case_a(p, ptr::strlen(p), upper);
+    p
+}
+
+/// `LPSTR CharUpperA(LPSTR lpsz)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharUpperA(p: Ptr) -> u64 {
+    case_str_a(nt_types::wide(p), true)
+}
+
+/// `LPSTR CharLowerA(LPSTR lpsz)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharLowerA(p: Ptr) -> u64 {
+    case_str_a(nt_types::wide(p), false)
+}
+
+/// `DWORD CharUpperBuffA(LPSTR lpsz, DWORD cchLength)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharUpperBuffA(p: Ptr, n: u32) -> u32 {
+    let p = nt_types::wide(p);
+    if p == 0 {
+        return 0;
+    }
+    case_a(p, n as usize, true);
+    n
+}
+
+/// `DWORD CharLowerBuffA(LPSTR lpsz, DWORD cchLength)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CharLowerBuffA(p: Ptr, n: u32) -> u32 {
+    let p = nt_types::wide(p);
+    if p == 0 {
+        return 0;
+    }
+    case_a(p, n as usize, false);
+    n
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn IsCharAlphaW(c: u32) -> u32 {
     u32::from(props(c as u16).0)

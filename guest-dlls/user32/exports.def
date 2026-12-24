@@ -24,6 +24,8 @@ ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
 ChangeWindowMessageFilter
 ChangeWindowMessageFilterEx
+CharLowerA
+CharLowerBuffA
 CharLowerBuffW
 CharLowerW
 CharNextA
@@ -36,6 +38,8 @@ CharToOemA
 CharToOemBuffA
 CharToOemBuffW
 CharToOemW
+CharUpperA
+CharUpperBuffA
 CharUpperBuffW
 CharUpperW
 CheckDlgButton

@@ -2467,3 +2467,5 @@ ref kernel32.dll OpenThreadToken
 ref shell32.dll DllGetClassObject
 ref shell32.dll DllCanUnloadNow
 ref uxtheme.dll OpenThemeDataForDpi
+# D1187: what Microsoft's DXSETUP.exe, dsetup32.dll and dxupdate.dll import.
+plan user32.dll CharLowerA|CharLowerBuffA|CharUpperA|CharUpperBuffA M11

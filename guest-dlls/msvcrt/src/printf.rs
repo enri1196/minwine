@@ -181,6 +181,55 @@ pub extern "C" fn _vsnprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 
     }
 }
 
+/// [`BufOut`] in UTF-16 units.
+#[cfg(target_arch = "x86")]
+struct WideOut {
+    buf: u64,
+    cap: u64,
+    n: u64,
+}
+
+#[cfg(target_arch = "x86")]
+impl Out<u16> for WideOut {
+    fn put(&mut self, s: &[u16]) {
+        let k = (s.len() as u64).min(self.cap.saturating_sub(self.n));
+        if k > 0 {
+            ptr::copy(self.buf + 2 * self.n, s.as_ptr() as u64, 2 * k);
+        }
+        self.n += s.len() as u64;
+    }
+}
+
+/// `int _vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format,
+/// va_list args)`: [`_vsnprintf`]'s rules in UTF-16 units. Only the 32-bit
+/// DLL exports it: Microsoft's XAudio2_7.dll imports it (D1187).
+#[cfg(target_arch = "x86")]
+#[unsafe(no_mangle)]
+pub extern "C" fn _vsnwprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let count = nt_types::wide(count);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
+    if format == 0 || (buf == 0 && count != 0) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let mut out = WideOut { buf, cap: count, n: 0 };
+    let r = printf::format::<u16, _, _>(format, &mut GuestEnv { va: VaList::new(va) }, &mut out, &config());
+    let len = match r {
+        Ok(n) => n as u64,
+        Err(e) => return to_result(Err(e)),
+    };
+    if buf == 0 || len == count {
+        len.min(i32::MAX as u64) as i32
+    } else if len < count {
+        GuestPtr::<u16>::new(buf).add(len as usize).write(0);
+        len as i32
+    } else {
+        -1
+    }
+}
+
 /// `int _vscprintf(const char *format, va_list args)`: the length of the
 /// output, without the terminating NUL.
 #[unsafe(no_mangle)]

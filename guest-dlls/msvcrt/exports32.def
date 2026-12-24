@@ -51,3 +51,14 @@ _CItanh = ucrtbase._CItanh
 _CIatan2 = ucrtbase._CIatan2
 _CIfmod = ucrtbase._CIfmod
 _CIpow = ucrtbase._CIpow
+; What Microsoft's own XAudio2_7.dll and XAPOFX1_5.dll import besides (D1187).
+; A block from _aligned_malloc is only ever freed by _aligned_free, so both
+; may be ucrtbase's.
+_vsnwprintf
+_aligned_free = ucrtbase._aligned_free
+_aligned_malloc = ucrtbase._aligned_malloc
+ceil = ucrtbase.ceil
+cos = ucrtbase.cos
+floor = ucrtbase.floor
+sin = ucrtbase.sin
+sqrt = ucrtbase.sqrt
