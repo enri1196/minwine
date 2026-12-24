@@ -43,6 +43,11 @@ pub struct MockHost {
     pub written: BTreeSet<u64>,
     /// Every `written` call: address, length, max, reset.
     pub scans: Vec<(u64, u64, u64, bool)>,
+    /// Locked pages (D1111), and whether the next `lock` fails, half done.
+    pub locked: BTreeSet<u64>,
+    pub fail_lock: bool,
+    /// Every `will_need` call.
+    pub prefetched: Vec<(u64, u64)>,
 }
 
 impl MockHost {
@@ -165,6 +170,9 @@ impl Host for MockHost {
     }
 
     fn decommit(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        if self.locked.range(addr..addr + len).next().is_some() {
+            return Err(HostError::Other("a locked page".into()));
+        }
         for p in Self::each_page(addr, len) {
             self.page(p)?;
         }
@@ -272,6 +280,37 @@ impl Host for MockHost {
             }
         }
         pages.extend(found);
+        Ok(())
+    }
+
+    /// As the real host, a lock that ignores the watch writes the pages.
+    fn lock(&mut self, addr: u64, len: u64, watched: bool) -> Result<(), HostError> {
+        if !watched {
+            self.written.extend(Self::each_page(addr, len).filter(|p| self.watched.contains(p)));
+        }
+        self.locked.extend(Self::each_page(addr, len));
+        if std::mem::take(&mut self.fail_lock) { Err(HostError::Denied) } else { Ok(()) }
+    }
+
+    fn unlock(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        self.locked.retain(|p| !(addr..addr + len).contains(p));
+        Ok(())
+    }
+
+    /// As the real host, a locked page refuses it.
+    fn discard(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        if self.locked.range(addr..addr + len).next().is_some() {
+            return Err(HostError::Denied);
+        }
+        for p in Self::each_page(addr, len) {
+            self.page(p)?;
+            self.pages.get_mut(&p).unwrap().1.fill(0);
+        }
+        Ok(())
+    }
+
+    fn will_need(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        self.prefetched.push((addr, len));
         Ok(())
     }
 }

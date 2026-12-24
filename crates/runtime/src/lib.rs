@@ -288,6 +288,27 @@ impl Host for LinuxHost {
     fn written(&mut self, addr: u64, len: u64, max: u64, reset: bool, pages: &mut Vec<u64>) -> Result<(), HostError> {
         self.ww()?.scan(addr, len, max, reset, pages).map_err(os)
     }
+
+    fn lock(&mut self, addr: u64, len: u64, watched: bool) -> Result<(), HostError> {
+        let lock = if watched { sys::residency::lock_unwritten } else { sys::residency::lock };
+        lock(addr, len).map_err(os)
+    }
+
+    fn unlock(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        sys::residency::unlock(addr, len).map_err(os)
+    }
+
+    fn discard(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        sys::residency::discard(addr, len).map_err(os)
+    }
+
+    fn cold(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        sys::residency::cold(addr, len).map_err(os)
+    }
+
+    fn will_need(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        sys::residency::will_need(addr, len).map_err(os)
+    }
 }
 
 /// What `minwine run` runs.

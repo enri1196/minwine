@@ -249,7 +249,12 @@ impl<H: Host> Runtime<H> {
                     _ => None,
                 })
                 .collect();
+            // The parent and the jobs its attributes name (D1110).
+            let links = nt.child_links(req.parent_process, &req.job_list, inherit)?;
             let export = nt.export_inheritable(only.as_deref(), pid, &duplicates)?;
+            if let Some(parent) = &links.parent_member {
+                family.set_parent(export.member, parent)?;
+            }
             // A child started with a pseudoconsole attribute attaches to it,
             // as its first process (D655 item 4); one without a console
             // flag attaches to its creator's console (D651 item 1): the
@@ -266,9 +271,10 @@ impl<H: Host> Runtime<H> {
                 }
                 _ => None,
             };
-            Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export, console))
+            let parent_pid = links.parent_pid().unwrap_or(nt.process_id() as u32);
+            Ok::<_, NtStatus>((pid, tid, parent_pid, export, console, links))
         })?;
-        let (pid, tid, parent_pid, export, console) = prepared;
+        let (pid, tid, parent_pid, export, console, links) = prepared;
         // Their indices follow the export's (index 0 is the metadata).
         let console_source = console.as_ref().map(|(_, tty, group, fresh)| {
             let next = export.fds.len() as u32 + 1;
@@ -380,6 +386,7 @@ impl<H: Host> Runtime<H> {
             status: status_r,
             create_time: self.time().system_time(),
             suspended,
+            links,
         };
         let attrs = |bit: u32| if req.flags & bit != 0 { nt_types::file::OBJ_INHERIT } else { 0 };
         let process = (nt_layer::handles::PROCESS_ALL_ACCESS, attrs(cp::FLAG_INHERIT_PROCESS_HANDLE));

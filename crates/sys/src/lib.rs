@@ -50,6 +50,8 @@
 //!   and restored, the window size, owned PTY pairs (M9 Task 40, D651).
 //! - [`write_watch`]: the process's userfaultfd in async write-protect mode
 //!   and `PAGEMAP_SCAN`, for `MEM_WRITE_WATCH` regions (M9 Task 52, D730).
+//! - [`residency`]: `mlock`, `munlock` and `madvise` on guest pages, for
+//!   `VirtualLock` and its companions (M11, D1111).
 //! - [`vulkan`]: the host's Vulkan loader, `libvulkan.so.1` opened with
 //!   `dlopen` at the first use, and the generic System V caller of
 //!   vulkan-1.dll's commands (M10, D754).
@@ -92,6 +94,7 @@ pub mod power;
 pub mod process;
 pub mod procmap;
 pub mod random;
+pub mod residency;
 pub mod resolver;
 pub mod sdl;
 pub mod shm;

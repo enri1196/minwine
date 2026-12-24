@@ -24,7 +24,7 @@ const SYNCHRONIZE: u32 = 0x0010_0000;
 
 /// A host child running `script` with the bootstrap socket at 3 and the
 /// status pipe at 4, as `minwine-child` gets them.
-fn kid(script: &str, pid: u32, suspended: bool) -> ChildSpec {
+pub(super) fn kid(script: &str, pid: u32, suspended: bool) -> ChildSpec {
     let (ours, theirs) = sys::fd::socketpair().unwrap();
     let (r, w) = sys::process::status_pipe().unwrap();
     let argv = [OsStr::new("sh"), OsStr::new("-c"), OsStr::new(script)];
@@ -40,11 +40,12 @@ fn kid(script: &str, pid: u32, suspended: bool) -> ChildSpec {
         status: r,
         create_time: 1_000,
         suspended,
+        links: Default::default(),
     }
 }
 
 /// Wait for the child to end, then reap it as the runtime's watcher does.
-fn reap(c: &ChildProcess) {
+pub(super) fn reap(c: &ChildProcess) {
     sys::process::wait_exit(c.pidfd.as_fd(), false, true).unwrap();
     assert!(c.reap(2_000));
 }
@@ -60,12 +61,12 @@ fn record(status: u32) -> String {
 }
 
 impl T {
-    fn insert(&mut self, spec: ChildSpec) -> (Arc<ChildProcess>, Handle, Handle) {
+    pub(super) fn insert(&mut self, spec: ChildSpec) -> (Arc<ChildProcess>, Handle, Handle) {
         let all = crate::handles::PROCESS_ALL_ACCESS;
         self.b.insert_child(spec, (all, 0), (crate::handles::THREAD_ALL_ACCESS, 0)).unwrap()
     }
 
-    fn basic(&mut self, h: Handle) -> (NtStatus, ProcessBasicInformation) {
+    pub(super) fn basic(&mut self, h: Handle) -> (NtStatus, ProcessBasicInformation) {
         let size = ProcessBasicInformation::SIZE as u64;
         let st = self.call(RawCall::new(Sysno::NtQueryInformationProcess, &[h.0, 0, INFO, size, 0]));
         (st, self.m.read_pod(GuestPtr::new(INFO)).unwrap())
@@ -83,14 +84,14 @@ impl T {
         self.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout.addr()]))
     }
 
-    fn dup_with(&mut self, h: Handle, access: u32) -> Handle {
+    pub(super) fn dup_with(&mut self, h: Handle, access: u32) -> Handle {
         let st =
             self.call(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, h.0, u64::MAX, OUT, access as u64, 0, 0]));
         assert_eq!(st, NtStatus::SUCCESS);
         Handle(self.m.read_u64(OUT).unwrap())
     }
 
-    fn open_process(&mut self, pid: u64, access: u32) -> (NtStatus, Handle) {
+    pub(super) fn open_process(&mut self, pid: u64, access: u32) -> (NtStatus, Handle) {
         // No name: Length, ObjectName and Attributes (the root is already 0).
         self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
         self.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: pid, unique_thread: 0 }).unwrap();
@@ -369,7 +370,7 @@ fn an_inheritable_child_handle_refuses_the_export() {
 /// Another live member of the family, simulated in this process: a second
 /// arena mapping that holds its own liveness lock (D272), as another
 /// process's would.
-fn live_member(t: &mut T, pid: u32) -> crate::family::Family {
+pub(super) fn live_member(t: &mut T, pid: u32) -> crate::family::Family {
     let fam = t.b.family().unwrap();
     let i = fam.reserve_member(pid).unwrap();
     let other = crate::family::Family::attach(fam.fd().try_clone_to_owned().unwrap(), i).unwrap();

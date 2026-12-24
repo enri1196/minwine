@@ -392,3 +392,46 @@ pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: u64) -> u32 {
     out.add(1).write(u64::from(r.group));
     TRUE
 }
+
+// ------------------------------------------------------------ M11 (D1112)
+
+/// `BOOL GetNumaNodeProcessorMask2(USHORT NodeNumber, PGROUP_AFFINITY
+/// ProcessorMasks, USHORT ProcessorMaskCount, PUSHORT RequiredMaskCount)`:
+/// one `GROUP_AFFINITY` for each group the node has processors in: one in
+/// minwine, none for a node without processors. Learn: too few elements is
+/// `ERROR_INSUFFICIENT_BUFFER` with the count needed, a node past the highest
+/// `ERROR_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumaNodeProcessorMask2(node: u16, masks: u64, count: u16, required: u64) -> u32 {
+    let mut nodes = [NumaNodeRelationship::default(); 64];
+    let n = numa_records(&mut nodes);
+    let Some(r) = nodes[..n].iter().find(|r| r.node_number == u32::from(node)) else {
+        return fail(err::INVALID_PARAMETER);
+    };
+    let need = u16::from(r.mask != 0);
+    GuestPtr::<u16>::new(required).write(need);
+    if count < need {
+        return fail(err::INSUFFICIENT_BUFFER);
+    }
+    if need != 0 {
+        let out = GuestPtr::<u64>::new(masks);
+        out.write(r.mask);
+        out.add(1).write(u64::from(r.group));
+    }
+    TRUE
+}
+
+/// `BOOL GetNumaProximityNodeEx(ULONG ProximityId, PUSHORT NodeNumber)`: the
+/// node whose number is the proximity domain's. Windows reads the domains
+/// from the ACPI tables, which the host keeps to itself; that the two
+/// numberings agree is inferred. An unknown domain is
+/// `ERROR_INVALID_PARAMETER` with the node 0xFFFF (inferred from
+/// `GetNumaProximityNode`'s documented 0xFF).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumaProximityNodeEx(proximity: u32, node: u64) -> u32 {
+    let mut nodes = [NumaNodeRelationship::default(); 64];
+    let n = numa_records(&mut nodes);
+    let known = nodes[..n].iter().any(|r| r.node_number == proximity);
+    GuestPtr::<u16>::new(node).write(if known { proximity as u16 } else { 0xFFFF });
+    if known { TRUE } else { fail(err::INVALID_PARAMETER) }
+}

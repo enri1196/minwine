@@ -417,6 +417,10 @@ plan kernel32.dll|kernelbase.dll SetSearchPathMode|Beep|RegisterWaitForSingleObj
 # Their API set contracts, hosted by kernel32 or kernelbase.
 plan api-ms-win-core-*.dll Beep|OpenFileById|GetNamedPipeHandleStateA|GlobalAddAtomExA|GlobalAddAtomExW|Heap32First|Heap32ListFirst|Heap32ListNext|Heap32Next|Module32First|Module32Next|SetEnvironmentStringsA M11
 
+# M11 (D1110 to D1113), agreed by the user on 2026-12-24: processes and memory of kernel32.
+plan kernel32.dll|kernelbase.dll|api-ms-win-*.dll CheckRemoteDebuggerPresent|CreateFileMappingFromApp|CreateFileMappingNumaA|CreateFileMappingNumaW|CreateJobSet|DiscardVirtualMemory|FreeMemoryJobObject|GetMachineTypeAttributes|GetNumaAvailableMemoryNode|GetNumaAvailableMemoryNodeEx|GetNumaNodeNumberFromHandle|GetNumaNodeProcessorMask2|GetNumaProximityNode|GetNumaProximityNodeEx|GetProcessDEPPolicy|GetProcessInformation|GetProcessIoCounters|GetProcessPriorityBoost|GetProcessShutdownParameters|GetProcessVersion|GetProcessWorkingSetSize|GetProcessWorkingSetSizeEx|GetProcessesInVirtualizationContext|GetSystemDEPPolicy|GetSystemFileCacheSize|GetSystemRegistryQuota|GetSystemTimes|IsProcessCritical|MapViewOfFileExNuma|MapViewOfFileFromApp|OfferVirtualMemory|PrefetchVirtualMemory|QueryIoRateControlInformationJobObject|ReclaimVirtualMemory|SetIoRateControlInformationJobObject|SetProcessDEPPolicy|SetProcessDynamicEHContinuationTargets|SetProcessDynamicEnforcedCetCompatibleRanges|SetProcessInformation|SetProcessMitigationPolicy|SetProcessPriorityBoost|SetProcessShutdownParameters|SetProcessWorkingSetSize|SetProcessWorkingSetSizeEx|SetSystemFileCacheSize|TerminateJobObject|UnmapViewOfFileEx|WTSGetActiveConsoleSessionId|WinExec|WriteProcessMemory M11
+plan ntdll.dll NtLockVirtualMemory|NtSetInformationVirtualMemory|NtTerminateJobObject|NtUnlockVirtualMemory|NtWriteVirtualMemory|ZwLockVirtualMemory|ZwSetInformationVirtualMemory|ZwTerminateJobObject|ZwUnlockVirtualMemory|ZwWriteVirtualMemory M11
+
 # ------------------------------------------------------- M11 a target program
 # D795: the fiber family the game's kernel32!CreateFiber stopped on (D791),
 # with ntdll's RtlUserFiberStart, where a new fiber starts.

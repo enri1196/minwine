@@ -522,6 +522,11 @@ pub enum NtRequest {
         job: Handle,
         process: Handle,
     },
+    /// `NtTerminateJobObject(JobHandle, ExitStatus)` (D1113).
+    TerminateJobObject {
+        job: Handle,
+        exit_status: u32,
+    },
     /// `NtIsProcessInJob(ProcessHandle, JobHandle)` (D907).
     IsProcessInJob {
         process: Handle,
@@ -1656,6 +1661,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         Sysno::NtAssignProcessToJobObject => {
             Ok(NtRequest::AssignProcessToJobObject { job: Handle(a[0]), process: Handle(a[1]) })
         }
+        Sysno::NtTerminateJobObject => {
+            Ok(NtRequest::TerminateJobObject { job: Handle(a[0]), exit_status: a[1] as u32 })
+        }
         Sysno::NtIsProcessInJob => Ok(NtRequest::IsProcessInJob { process: Handle(a[0]), job: Handle(a[1]) }),
         Sysno::NtOpenThreadToken => Ok(NtRequest::OpenThreadToken {
             thread: Handle(a[0]),
@@ -2363,6 +2371,16 @@ fn decode_set_information_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits
 /// Other classes copy nothing: the layer refuses them.
 fn decode_set_information_process(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtStatus> {
     let (process, class, buffer, length) = (Handle(a[0]), a[1] as u32, a[2], a[3] as u32 as usize);
+    if let Some((fits, align)) = process_setting_shape(class, length) {
+        if !fits {
+            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+        }
+        if !buffer.is_multiple_of(align) {
+            return Err(NtStatus::DATATYPE_MISALIGNMENT);
+        }
+        let data = mem.read_vec(buffer, length)?;
+        return Ok(NtRequest::SetInformationProcess { process, class, data });
+    }
     use nt_types::memory as m;
     let (align, sizes): (u64, &[usize]) = match class {
         m::PROCESS_INSTRUMENTATION_CALLBACK => (8, &[8, 16]),
@@ -2378,6 +2396,18 @@ fn decode_set_information_process(a: &[u64], mem: &dyn GuestMemory) -> Result<Nt
     }
     let data = mem.read_vec(buffer, length)?;
     Ok(NtRequest::SetInformationProcess { process, class, data })
+}
+
+/// The settings of D1112: whether `length` is one the class takes, and its
+/// buffer's alignment. `None` for every other class.
+fn process_setting_shape(class: u32, length: usize) -> Option<(bool, u64)> {
+    use nt_types::procinfo as p;
+    Some(match class {
+        p::PROCESS_QUOTA_LIMITS => (length == p::QUOTA_LIMITS_SIZE || length == p::QuotaLimitsEx::SIZE, 8),
+        p::PROCESS_PRIORITY_BOOST | p::PROCESS_PAGE_PRIORITY => (length == 4, 4),
+        p::PROCESS_POWER_THROTTLING => (length == p::PowerThrottling::SIZE, 4),
+        _ => return None,
+    })
 }
 
 /// Copy a reply back to the guest and produce the status it receives.

@@ -29,6 +29,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtAssignProcessToJobObject(job: u64, process: u64) -> u32;
     fn NtSetInformationJobObject(job: u64, class: u32, info: u64, length: u32) -> u32;
     fn NtQueryInformationJobObject(job: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
+    fn NtTerminateJobObject(job: u64, status: u32) -> u32;
+    fn NtQueryInformationProcess(process: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -102,6 +104,23 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
     fn GetProcessHeaps(n: u32, heaps: u64) -> u32;
     fn HeapWalk(heap: u64, entry: u64) -> u32;
+    fn CreateFileMappingNumaW(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64, node: u32) -> u64;
+    fn CreateProcessA(
+        app: u64,
+        cmd: u64,
+        pa: u64,
+        ta: u64,
+        inherit: u32,
+        flags: u32,
+        env: u64,
+        cwd: u64,
+        si: u64,
+        pi: u64,
+    ) -> u32;
+    fn GetFileType(file: u64) -> u32;
+    fn GetNumaHighestNodeNumber(highest: u64) -> u32;
+    fn GetNumaProximityNodeEx(proximity: u32, node: u64) -> u32;
+    fn GlobalMemoryStatusEx(status: u64) -> u32;
 }
 
 // kernel32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

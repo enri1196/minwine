@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D803, D828, D909
+- **Amended by:** D803, D828, D909, D1113
 - **Superseded by:** —
 
 **Decision.** God of War (2018) and God of War Ragnarok statically import

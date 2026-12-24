@@ -248,6 +248,12 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 192 | NtGetNextThread | Broker | 6 |
 | 193 | NtSetInformationProcess | Broker | 4 |
 | 194 | NtCreateUserProcess | Local | 11 |
+| 200 | NtWriteVirtualMemory | Local | 5 |
+| 201 | NtLockVirtualMemory | Local | 4 |
+| 202 | NtUnlockVirtualMemory | Local | 4 |
+| 203 | NtSetInformationVirtualMemory | Local | 6 |
+| 204 | NtTerminateJobObject | Broker | 2 |
+| 205 | MinwineAdviseVirtualMemory | Local | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -2439,15 +2445,16 @@ guests.
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
   (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
-  8-byte-aligned 144-byte request block
+  8-byte-aligned 168-byte request block
   (`nt_types::create_process::CreateProcessRequest`, D701;
-  128 bytes before D674),
+  128 bytes before D674, 144 before D1110),
   little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
   flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`
   (0x1C); environment block pointer + units with its double NUL, flags `u32`
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
   inheritable, 8 a handle list present, 16 a pseudoconsole attribute
-  present, D655, 32 runtime data present, D674); current directory pointer + units,
+  present, D655, 32 runtime data present, D674, 64 a parent process and
+  128 a job list present, D1110); current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
   standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
   the creator's current ones; the runtime applies D328's table); outputs on success: process handle
@@ -2456,7 +2463,10 @@ guests.
   with flag 16; an `HPCON` the process does not hold is
   `STATUS_INVALID_PARAMETER`); the runtime data, read with flag 32 (D674
   item 7, D676 item 7): pointer `u64` (0x80), length in bytes `u32` (0x88,
-  1 to 65,535) and a reserved `u32` (0x8C) that is always 0. Kernelbase
+  1 to 65,535) and a reserved `u32` (0x8C) that is always 0; the parent
+  process handle (0x90, read with flag 64), the job handle list pointer
+  (0x98) and count `u32` (0xA0), both read with flag 128, and a reserved
+  `u32` (0xA4) that is always 0 (D1110). Kernelbase
   sets flag 32 from `STARTUPINFO.cbReserved2` (offset 66) and `lpReserved2`
   (offset 72) when both are nonzero (Microsoft documents them as reserved,
   0 and NULL; one without the other passes nothing), for `CreateProcessW`
@@ -6863,6 +6873,38 @@ the gate directly, as winhttp does with `MinwineHttp`.
   guest may close its handle once OPEN answers. The host keeps the
   package's bytes, the last stream read and the files of the last
   cabinet, decompressed whole at its first FILE.
+## M11 process and memory calls of kernel32 (D1110 to D1113)
+
+- **`NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
+  NumberOfBytesToWrite, NumberOfBytesWritten)`, 200.** `NtReadVirtualMemory`
+  (191, D988) the other way, with its checks in its order: the current process
+  only (another one `STATUS_NOT_SUPPORTED`), the whole range or nothing,
+  `STATUS_PARTIAL_COPY` with 0 written when a page is not writable.
+- **`NtLockVirtualMemory` (201) and `NtUnlockVirtualMemory` (202)
+  `(ProcessHandle, *BaseAddress, *RegionSize, MapType)`.** `MapType` 1
+  (`MAP_PROCESS`); 2 (`MAP_SYSTEM`) is `STATUS_PRIVILEGE_NOT_HELD`, 0 or
+  another bit `STATUS_INVALID_PARAMETER`. The rounded range is written back.
+  `STATUS_WAS_LOCKED` when all of it was locked already,
+  `STATUS_ACCESS_VIOLATION` for a page not committed or not accessible,
+  `STATUS_WORKING_SET_QUOTA` past the limit, `STATUS_NOT_LOCKED`.
+- **`NtSetInformationVirtualMemory(ProcessHandle, Class, NumberOfEntries,
+  VirtualAddresses, VmInformation, VmInformationLength)`, 203.** Class 0
+  (`VmPrefetchInformation`) with a 4-byte flags word of 0 and 16-byte
+  ranges (address, size); the other known classes
+  `STATUS_NOT_SUPPORTED`.
+- **`NtTerminateJobObject(JobHandle, ExitStatus)`, 204** (D1113).
+- **`MinwineAdviseVirtualMemory(Operation, BaseAddress, Size)`, 205.**
+  Private: kernelbase's `DiscardVirtualMemory` (1), `OfferVirtualMemory` (2)
+  and `ReclaimVirtualMemory` (3), over whole committed pages (D1111).
+- **`NtQueryInformationProcess` and `NtSetInformationProcess`** also take
+  (D1112) `ProcessQuotaLimits` (1, 48 or 88 bytes), `ProcessPriorityBoost`
+  (22), `ProcessPagePriority` (39) and `ProcessPowerThrottlingState` (77, 12
+  bytes); the query also `ProcessIoCounters` (2, 48 bytes),
+  `ProcessDebugPort` (7) and `ProcessBreakOnTermination` (29).
+  `NtQuerySystemInformation` also answers
+  `SystemProcessorPerformanceInformation` (8) and
+  `SystemRegistryQuotaInformation` (37).
+
 ## M11 the DLL directory (D908)
 
 - **`LdrLoadDll`'s `DllPath`** (call 15): bit 0 set still carries

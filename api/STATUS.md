@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 548 | 77 | 397 | 2 | 647 | 0 | 32.8% |
+| api-ms-win-core-* | 1671 | 562 | 77 | 420 | 0 | 612 | 0 | 33.6% |
 | api-ms-win-crt-* | 2383 | 919 | 418 | 930 | 2 | 114 | 0 | 38.6% |
-| kernel32.dll | 1709 | 585 | 89 | 328 | 2 | 705 | 0 | 34.2% |
-| ntdll.dll | 2523 | 456 | 30 | 279 | 2 | 1756 | 0 | 18.1% |
+| kernel32.dll | 1709 | 605 | 89 | 360 | 0 | 655 | 0 | 35.4% |
+| ntdll.dll | 2523 | 456 | 30 | 289 | 2 | 1746 | 0 | 18.1% |
 | ucrtbase.dll | 2391 | 923 | 418 | 930 | 2 | 118 | 0 | 38.6% |
 | vcruntime140.dll | 71 | 23 | 6 | 6 | 0 | 36 | 0 | 32.4% |
-| **total** | 10748 | 3454 | 1038 | 2870 | 10 | 3376 | 0 | 32.1% |
+| **total** | 10748 | 3488 | 1038 | 2935 | 6 | 3281 | 0 | 32.5% |
 
 ### Core tier by target milestone
 
@@ -24,15 +24,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3 | 130 | 116 | 0 | 14 | 0 | 0 |
-| M4 | 894 | 700 | 145 | 45 | 4 | 0 |
+| M4 | 894 | 702 | 145 | 47 | 0 | 0 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 394 | 376 | 0 | 18 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 21 | 1 | 98 | 0 | 0 |
-| M11 | 3018 | 1437 | 577 | 984 | 4 | 16 |
-| later | 2564 | 28 | 18 | 76 | 0 | 2442 |
+| M11 | 3112 | 1469 | 577 | 1047 | 4 | 15 |
+| later | 2470 | 28 | 18 | 76 | 0 | 2348 |
 | wontfix | 932 | 2 | 8 | 4 | 0 | 918 |
 
 ## Later tier
@@ -142,7 +142,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-162 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+167 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -336,3 +336,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 192 | NtGetNextThread | Broker | 6 |
 | 193 | NtSetInformationProcess | Broker | 4 |
 | 194 | NtCreateUserProcess | Local | 11 |
+| 200 | NtWriteVirtualMemory | Local | 5 |
+| 201 | NtLockVirtualMemory | Local | 4 |
+| 202 | NtUnlockVirtualMemory | Local | 4 |
+| 203 | NtSetInformationVirtualMemory | Local | 6 |
+| 204 | NtTerminateJobObject | Broker | 2 |
+| 205 | MinwineAdviseVirtualMemory | Local | 3 |

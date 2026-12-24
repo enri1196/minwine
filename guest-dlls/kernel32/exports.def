@@ -1056,3 +1056,56 @@ _llseek
 _lopen
 _lread
 _lwrite
+; M11 (D1110 to D1113), each in the form Windows' kernel32 has it (run
+; 49113584341): its own code, code that jumps to kernelbase's, and
+; forwarders.
+GetProcessIoCounters
+GetProcessDEPPolicy
+SetProcessDEPPolicy
+GetSystemDEPPolicy
+GetProcessesInVirtualizationContext
+GetSystemRegistryQuota
+WTSGetActiveConsoleSessionId
+WinExec
+TerminateJobObject
+CreateJobSet
+FreeMemoryJobObject
+QueryIoRateControlInformationJobObject
+SetIoRateControlInformationJobObject
+CreateFileMappingNumaA
+GetNumaAvailableMemoryNode
+GetNumaAvailableMemoryNodeEx
+GetNumaProximityNode
+GetNumaNodeNumberFromHandle
+GetProcessInformation = k32_GetProcessInformation
+SetProcessInformation = k32_SetProcessInformation
+GetProcessPriorityBoost = k32_GetProcessPriorityBoost
+SetProcessPriorityBoost = k32_SetProcessPriorityBoost
+GetProcessShutdownParameters = k32_GetProcessShutdownParameters
+SetProcessShutdownParameters = k32_SetProcessShutdownParameters
+GetProcessVersion = k32_GetProcessVersion
+GetProcessWorkingSetSize = k32_GetProcessWorkingSetSize
+GetProcessWorkingSetSizeEx = k32_GetProcessWorkingSetSizeEx
+SetProcessWorkingSetSize = k32_SetProcessWorkingSetSize
+SetProcessWorkingSetSizeEx = k32_SetProcessWorkingSetSizeEx
+GetSystemTimes = k32_GetSystemTimes
+GetSystemFileCacheSize = k32_GetSystemFileCacheSize
+SetSystemFileCacheSize = k32_SetSystemFileCacheSize
+CheckRemoteDebuggerPresent = k32_CheckRemoteDebuggerPresent
+WriteProcessMemory = k32_WriteProcessMemory
+MapViewOfFileExNuma = k32_MapViewOfFileExNuma
+CreateFileMappingNumaW = k32_CreateFileMappingNumaW
+GetNumaProximityNodeEx = k32_GetNumaProximityNodeEx
+SetProcessMitigationPolicy = kernelbase.SetProcessMitigationPolicy
+IsProcessCritical = kernelbase.IsProcessCritical
+SetProcessDynamicEHContinuationTargets = kernelbase.SetProcessDynamicEHContinuationTargets
+SetProcessDynamicEnforcedCetCompatibleRanges = kernelbase.SetProcessDynamicEnforcedCetCompatibleRanges
+GetMachineTypeAttributes = kernelbase.GetMachineTypeAttributes
+DiscardVirtualMemory = kernelbase.DiscardVirtualMemory
+OfferVirtualMemory = kernelbase.OfferVirtualMemory
+ReclaimVirtualMemory = kernelbase.ReclaimVirtualMemory
+PrefetchVirtualMemory = kernelbase.PrefetchVirtualMemory
+CreateFileMappingFromApp = kernelbase.CreateFileMappingFromApp
+MapViewOfFileFromApp = kernelbase.MapViewOfFileFromApp
+UnmapViewOfFileEx = kernelbase.UnmapViewOfFileEx
+GetNumaNodeProcessorMask2 = kernelbase.GetNumaNodeProcessorMask2

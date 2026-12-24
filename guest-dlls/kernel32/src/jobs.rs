@@ -205,3 +205,59 @@ pub extern "system" fn SetInformationJobObject(job: u64, class: u32, info: u64, 
 pub extern "system" fn QueryInformationJobObject(job: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
     bool_of(imports::NtQueryInformationJobObject(job, class, info, length, ret))
 }
+
+/// `BOOL TerminateJobObject(HANDLE hJob, UINT uExitCode)` (D1113): every
+/// process of the job ends with `uExitCode`, as by `TerminateProcess`
+/// (Learn), the calling one last when it is in the job. The handle needs
+/// `JOB_OBJECT_TERMINATE`.
+#[unsafe(no_mangle)]
+pub extern "system" fn TerminateJobObject(job: u64, code: u32) -> u32 {
+    bool_of(imports::NtTerminateJobObject(job, code))
+}
+
+/// `ERROR_NOT_SUPPORTED`.
+const ERROR_NOT_SUPPORTED: u32 = 50;
+
+fn fail(e: u32) -> u32 {
+    imports::SetLastError(e);
+    0
+}
+
+/// `BOOL CreateJobSet(ULONG NumJob, PJOB_SET_ARRAY UserJobSet, ULONG
+/// Flags)`: sets of jobs are what nested jobs replaced, and minwine keeps
+/// none: `ERROR_NOT_SUPPORTED`. Fewer than two jobs, no array or a flag is
+/// `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateJobSet(count: u32, set: u64, flags: u32) -> u32 {
+    fail(if count < 2 || set == 0 || flags != 0 { ERROR_INVALID_PARAMETER } else { ERROR_NOT_SUPPORTED })
+}
+
+/// `VOID FreeMemoryJobObject(VOID *Buffer)`: a block of the process heap, as
+/// `QueryIoRateControlInformationJobObject` would allocate it.
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeMemoryJobObject(buffer: u64) {
+    drop(imports::HeapBlock::from_raw(buffer));
+}
+
+/// `DWORD QueryIoRateControlInformationJobObject(HANDLE hJob, PCWSTR
+/// VolumeName, JOBOBJECT_IO_RATE_CONTROL_INFORMATION **InfoBlocks, ULONG
+/// *InfoBlockCount)`: Learn: "Windows 10, version 1607, and newer: This
+/// function is not supported." 0 with `ERROR_NOT_SUPPORTED` (the error is
+/// inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryIoRateControlInformationJobObject(
+    _job: u64,
+    _volume: u64,
+    _blocks: u64,
+    _count: u64,
+) -> u32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
+
+/// `BOOL SetIoRateControlInformationJobObject(HANDLE hJob,
+/// JOBOBJECT_IO_RATE_CONTROL_INFORMATION *IoRateControlInfo)`: as
+/// [`QueryIoRateControlInformationJobObject`].
+#[unsafe(no_mangle)]
+pub extern "system" fn SetIoRateControlInformationJobObject(_job: u64, _info: u64) -> u32 {
+    fail(ERROR_NOT_SUPPORTED)
+}

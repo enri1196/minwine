@@ -19,6 +19,8 @@
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
 //! - [`symlink`]: symbolic links (M11, D833);
+//! - [`procinfo`], [`residency`]: process and system information, code
+//!   writes, page locks and page advice (M11, D1111, D1112);
 //! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
@@ -66,9 +68,11 @@ pub mod pipe;
 pub mod pool;
 pub mod power;
 pub mod process;
+pub mod procinfo;
 pub mod psapi;
 pub mod registry;
 pub mod registry_a;
+pub mod residency;
 pub mod resource;
 pub mod security;
 pub mod shlwapi;

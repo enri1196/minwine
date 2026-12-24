@@ -401,6 +401,55 @@ fn stat_times(path: &str) -> io::Result<(u64, u64)> {
     Ok((num(11)? * per, num(12)? * per))
 }
 
+/// What process `pid` has read and written, from `/proc/<pid>/io`: the
+/// read calls, write calls, bytes read and bytes written (`syscr`, `syscw`,
+/// `rchar`, `wchar`). They count every read and write call the process
+/// makes, its runtime's own included.
+pub fn io_of(pid: i32) -> io::Result<[u64; 4]> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/io"))?;
+    let get = |name: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':')?.trim().parse::<u64>().ok())
+            .ok_or_else(|| io::Error::other("bad io"))
+    };
+    Ok([get("syscr")?, get("syscw")?, get("rchar")?, get("wchar")?])
+}
+
+/// One processor's times since boot, in 100 ns units.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CpuTimes {
+    /// Idle, waiting for I/O included.
+    pub idle: u64,
+    /// Kernel mode, interrupts included, the idle time not.
+    pub kernel: u64,
+    pub user: u64,
+    /// Interrupt and softirq time, part of `kernel`.
+    pub interrupt: u64,
+}
+
+/// Every online processor's times, from `/proc/stat`: Linux's number and
+/// the times.
+pub fn cpu_times() -> io::Result<Vec<(u32, CpuTimes)>> {
+    Ok(parse_cpu_times(&std::fs::read_to_string("/proc/stat")?, 10_000_000 / clock_ticks().max(1)))
+}
+
+/// The `cpu<N>` lines of `/proc/stat`: user, nice, system, idle, iowait, irq
+/// and softirq in clock ticks of `per` units (the guest times are part of
+/// user and nice already).
+fn parse_cpu_times(stat: &str, per: u64) -> Vec<(u32, CpuTimes)> {
+    stat.lines()
+        .filter_map(|l| {
+            let mut f = l.strip_prefix("cpu")?.split_ascii_whitespace();
+            let cpu: u32 = f.next().filter(|_| !l.starts_with("cpu "))?.parse().ok()?;
+            let t: Vec<u64> = f.map_while(|v| v.parse().ok()).collect();
+            let at = |i: usize| t.get(i).copied().unwrap_or(0) * per;
+            let interrupt = at(5) + at(6);
+            let times = CpuTimes { idle: at(3) + at(4), kernel: at(2) + interrupt, user: at(0) + at(1), interrupt };
+            Some((cpu, times))
+        })
+        .collect()
+}
+
 /// When process `pid` started, as an NT system time (100 ns units since
 /// 1601): the boot time from `/proc/stat` plus field 22 of
 /// `/proc/<pid>/stat` (D534).
@@ -455,6 +504,22 @@ mod tests {
         let argv: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let env = [(OsStr::new("PATH"), OsStr::new("/usr/bin:/bin"))];
         ExecPlan::new(OsStr::new(path), &argv, env, fd3, fd4).unwrap()
+    }
+
+    #[test]
+    fn processor_times_and_io_counters_are_read() {
+        let stat = "cpu  9 9 9 9\ncpu0 1 2 3 4 5 6 7 8 9 0\ncpu12 1 0 0 0\nintr 5\n";
+        let zero = CpuTimes::default();
+        assert_eq!(
+            parse_cpu_times(stat, 10),
+            [(0, CpuTimes { idle: 90, kernel: 160, user: 30, interrupt: 130 }), (12, CpuTimes { user: 10, ..zero })]
+        );
+        assert!(cpu_times().unwrap().iter().any(|(_, t)| t.idle + t.user > 0));
+        let me = std::process::id() as i32;
+        let before = io_of(me).unwrap();
+        let after = io_of(me).unwrap();
+        assert!(after[0] > before[0] && after[2] > before[2], "reading them reads: {before:?} {after:?}");
+        assert!(io_of(-1).is_err());
     }
 
     #[test]

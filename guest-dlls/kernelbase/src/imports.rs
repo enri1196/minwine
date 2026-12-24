@@ -242,6 +242,11 @@ guest_common::imports! {
     fn NtLoadKeyEx(target: u64, file: u64, flags: u32, trust: u64, event: u64, access: u32, root: u64, iosb: u64) -> u32;
     fn NtSaveKeyEx(key: u64, file: u64, format: u32) -> u32;
     fn NtRestoreKey(key: u64, file: u64, flags: u32) -> u32;
+    // M11: the memory calls of D1111.
+    fn NtWriteVirtualMemory(process: u64, base: u64, buffer: u64, size: u64, written: u64) -> u32;
+    fn NtLockVirtualMemory(process: u64, base: u64, size: u64, map: u32) -> u32;
+    fn NtUnlockVirtualMemory(process: u64, base: u64, size: u64, map: u32) -> u32;
+    fn NtSetInformationVirtualMemory(process: u64, class: u32, count: u64, ranges: u64, info: u64, length: u32) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

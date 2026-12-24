@@ -73,6 +73,8 @@ fn the_standard_handle_rules() {
         std_handles: std.map(Handle),
         pseudoconsole: None,
         runtime_data: None,
+        parent_process: None,
+        job_list: Vec::new(),
     };
     const USE: u32 = cp::STARTF_USESTDHANDLES;
     let v = [0, 0x24, 0x28];

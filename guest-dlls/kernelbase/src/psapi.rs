@@ -315,7 +315,7 @@ const LIST_MODULES_64BIT: u32 = 0x2;
 
 /// The access handle `h` grants (`NtQueryObject(ObjectBasicInformation)`);
 /// every right for the pseudo handle.
-fn granted(h: u64) -> u32 {
+pub(crate) fn granted(h: u64) -> u32 {
     if h == u64::MAX {
         return u32::MAX;
     }

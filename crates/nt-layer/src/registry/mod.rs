@@ -235,6 +235,15 @@ impl Registry {
         Registry { prefix, ..Registry::default() }
     }
 
+    /// The bytes the registry takes: the files of the prefix's store and
+    /// the loaded hives' (`GetSystemRegistryQuota`, D1112).
+    pub(crate) fn used_bytes(&self) -> u64 {
+        let dir = self.prefix.as_ref().and_then(|p| std::fs::read_dir(p.join("registry")).ok());
+        let store = dir.into_iter().flatten().flatten().filter_map(|e| e.metadata().ok());
+        let loaded = self.mounts.iter().flatten().filter_map(|m| m.file.metadata().ok());
+        store.chain(loaded).filter(|m| m.is_file()).map(|m| m.len()).sum()
+    }
+
     /// The prefix store, opened on first use (D304).
     pub(crate) fn store(&mut self) -> Result<Arc<Store>, NtStatus> {
         if let Some(s) = &self.store {

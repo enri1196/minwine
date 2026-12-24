@@ -318,6 +318,30 @@ pub trait Host: Send + 'static {
     /// with `reset`, exactly the pages appended read as unwritten again,
     /// and a write racing the call is never lost.
     fn written(&mut self, addr: u64, len: u64, max: u64, reset: bool, pages: &mut Vec<u64>) -> Result<(), HostError>;
+
+    /// Keep committed, accessible pages in memory (D1111); `watched` when
+    /// some of them are write-watched, which must not read as written for
+    /// it. On failure some of them may be locked.
+    fn lock(&mut self, _addr: u64, _len: u64, _watched: bool) -> Result<(), HostError> {
+        Err(HostError::Denied)
+    }
+    /// Undo [`Host::lock`].
+    fn unlock(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    /// Drop the contents of private committed pages, none of them locked:
+    /// they read as zero (D1111).
+    fn discard(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Err(HostError::Denied)
+    }
+    /// Advice: these pages are the first to reclaim.
+    fn cold(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    /// Advice: these pages will be read soon.
+    fn will_need(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Ok(())
+    }
 }
 
 fn align_down(v: u64, a: u64) -> u64 {
@@ -471,7 +495,11 @@ pub struct Vm<H: Host> {
     end: u64,
     regions: BTreeMap<u64, Region<H::Source>>,
     next_view: u64,
+    /// The page ranges the program locked (D1111), start to end, disjoint.
+    locked: BTreeMap<u64, u64>,
 }
+
+mod residency;
 
 /// How many occupied candidates a placement search skips before giving up.
 const MAX_PLACEMENT_RETRIES: usize = 1024;
@@ -481,7 +509,7 @@ impl<H: Host> Vm<H> {
     pub fn new(host: H, start: u64, end: u64) -> Self {
         assert!(start.is_multiple_of(ALLOCATION_GRANULARITY) && end.is_multiple_of(ALLOCATION_GRANULARITY));
         assert!(start < end);
-        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1 }
+        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1, locked: BTreeMap::new() }
     }
 
     pub fn host(&self) -> &H {
@@ -1001,7 +1029,9 @@ impl<H: Host> Vm<H> {
             Some(v) if id.is_none_or(|id| id == v.id) => {}
             _ => return Err(VmError::NotAtBase { addr: base }),
         }
-        self.host.release(r.base, r.size)?;
+        let size = r.size;
+        self.drop_locks(base, base + size);
+        self.host.release(base, size)?;
         let r = self.regions.remove(&base).expect("checked above");
         Ok(r.view.expect("checked above"))
     }
@@ -1057,6 +1087,7 @@ impl<H: Host> Vm<H> {
     pub fn decommit(&mut self, addr: u64, size: u64) -> Result<(), VmError> {
         let (start, end) = self.page_range(addr, size)?;
         let watched = self.region_of(start, end)?.watched;
+        self.drop_locks(start, end);
         self.host.decommit(start, end - start)?;
         self.set_pages(start, end, None);
         // Decommitted pages are unwritten on Windows (r1
@@ -1077,6 +1108,7 @@ impl<H: Host> Vm<H> {
             // makes it explicit, so its failure changes nothing.
             let _ = self.host.unwatch(base, size);
         }
+        self.drop_locks(base, base + size);
         self.host.release(base, size)?;
         self.regions.remove(&base);
         Ok(())
@@ -1094,6 +1126,7 @@ impl<H: Host> Vm<H> {
             // As in `release`: the pages left on either side stay watched.
             let _ = self.host.unwatch(start, end - start);
         }
+        self.drop_locks(start, end);
         self.host.release(start, end - start)?;
         let r = self.regions.remove(&base).expect("checked by region_of");
         let (a, b, r_end) = (r.page_index(start), r.page_index(end), r.end());

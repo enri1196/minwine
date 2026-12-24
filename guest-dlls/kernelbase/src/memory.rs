@@ -221,17 +221,25 @@ pub extern "system" fn VirtualQuery(addr: u64, info: u64, len: u64) -> u64 {
     VirtualQueryEx(base::CURRENT_PROCESS, addr, info, len)
 }
 
-/// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)`: pages cannot be
-/// pinned in memory; fails closed.
+/// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): the pages
+/// are locked in the host's memory (`mlock`). Learn: they must be committed
+/// and accessible, and a process may lock its minimum working set less a
+/// small overhead (`SetProcessWorkingSetSize`): past it
+/// `ERROR_WORKING_SET_QUOTA`, which the host's own limit gives too
+/// (`RLIMIT_MEMLOCK`). The other errors are inferred: `ERROR_NOACCESS` for
+/// a page not committed or not accessible, `ERROR_INVALID_PARAMETER` for
+/// size 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualLock(_addr: u64, _size: u64) -> u32 {
-    fail(err::NOT_SUPPORTED)
+pub extern "system" fn VirtualLock(addr: u64, size: u64) -> u32 {
+    crate::residency::lock(true, addr, size)
 }
 
-/// `BOOL VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize)`
+/// `BOOL VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): one call
+/// unlocks a page however often it was locked, and a range with a page that
+/// is not locked is `ERROR_NOT_LOCKED` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualUnlock(_addr: u64, _size: u64) -> u32 {
-    fail(err::NOT_SUPPORTED)
+pub extern "system" fn VirtualUnlock(addr: u64, size: u64) -> u32 {
+    crate::residency::lock(false, addr, size)
 }
 
 // ------------------------------------------------------------ heaps

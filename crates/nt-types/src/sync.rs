@@ -217,6 +217,7 @@ pub mod job {
     /// `JOB_OBJECT_LIMIT_*`: the basic structure's flags (0x1 to 0x80), the
     /// extended one's (to `SUBSET_AFFINITY`), and the two minwine acts on.
     pub const LIMIT_SCHEDULING_CLASS: u32 = 0x0080;
+    pub const LIMIT_BREAKAWAY_OK: u32 = 0x0800;
     pub const LIMIT_SILENT_BREAKAWAY_OK: u32 = 0x1000;
     pub const LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
     pub const BASIC_LIMIT_VALID: u32 = 0x00FF;

@@ -751,7 +751,7 @@ fn process_information() {
     assert_eq!(t.call(q(u64::MAX, 0, BUF + 2, 48, 0)), NtStatus::DATATYPE_MISALIGNMENT);
     assert_eq!(t.call(q(u64::MAX, 0, BUF + 0x10000 - 8, 48, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, RO)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.call(q(u64::MAX, 7, BUF, 48, 0)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(q(u64::MAX, 9, BUF, 48, 0)), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(q(u64::MAX, 0x1000, BUF, 48, 0)), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.call(q(u64::MAX - 1, 0, BUF, 48, 0)), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(q(STD_OUTPUT.0, 0, BUF, 48, 0)), NtStatus::OBJECT_TYPE_MISMATCH);
@@ -915,6 +915,7 @@ mod inherit;
 mod m11_gpushare;
 mod m11_hid;
 mod m11_k32_cpu;
+mod m11_k32_process;
 mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;

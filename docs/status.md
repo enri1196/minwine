@@ -2152,6 +2152,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     `GlobalAddAtomEx`, `SetEnvironmentStringsA`,
     `RegisterWaitForSingleObjectEx`, `SetTimerQueueTimer` and
     `CancelTimerQueueTimer`.
+- Processes and memory of kernel32 (M11, D1110 to D1113): CreateProcess takes a parent
+  process and a job list, checks the scheduling hints, and accepts the policies launchers
+  and Chromium pass, which are not enforced and never reported as on
+  (`SetProcessMitigationPolicy` the same; D1110). `VirtualLock` locks within the working set
+  minimum, `WriteProcessMemory` writes this process's memory, code included, and
+  `DiscardVirtualMemory`, `OfferVirtualMemory`, `ReclaimVirtualMemory` and
+  `PrefetchVirtualMemory` act on the host's pages (D1111). `GetProcessInformation` and
+  its relatives keep and answer a process's settings; system times, file cache, registry quota,
+  machine types and NUMA memory are answered (D1112). `TerminateJobObject` ends a job's
+  processes and their children, and `WinExec` starts a program (D1113). Another process's
+  memory is still out of reach (D988). Cases `m11_k32_process`, `m11_k32_memory` and
+  `m11_k32_create`; the probe `m11_k32_procmem_probe.c` waits for a native run.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

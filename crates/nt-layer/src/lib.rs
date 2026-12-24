@@ -70,6 +70,7 @@ pub mod pending;
 pub mod pipes;
 pub mod ports;
 pub mod process;
+mod procinfo;
 pub mod registry;
 mod reparse;
 pub mod sections;
@@ -439,6 +440,8 @@ pub struct NtLayer {
     pub(crate) privileges: tokens::Privileges,
     /// The job this process is in (D798): the children it creates join it.
     pub(crate) own_job: Option<Arc<jobs::JobCore>>,
+    /// What the program set on itself (D1112).
+    pub(crate) settings: procinfo::Settings,
     /// Family members opened by id that are not children (D534).
     members: Vec<std::sync::Weak<process::ChildProcess>>,
     /// Member objects the runtime has not started watching yet (D534).
@@ -566,6 +569,7 @@ impl NtLayer {
             children: Vec::new(),
             privileges: tokens::Privileges::default(),
             own_job: None,
+            settings: procinfo::Settings::default(),
             members: Vec::new(),
             member_watches: Vec::new(),
             create_time: 0,
@@ -1635,7 +1639,8 @@ impl NtLayer {
                 cpu_sets::query_process(self, process, class, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
-                process::query(self, process, class, length, buffer.addr())
+                procinfo::query(self, process, class, length, buffer.addr())
+                    .or_else(|| process::query(self, process, class, length, buffer.addr()))
                     .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
@@ -1651,8 +1656,10 @@ impl NtLayer {
                 info::query_processes(self, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
-                info::query_system(self, class, length, buffer.addr())
-                    .map(|data| query_reply(buffer.addr(), data, return_length))
+                procinfo::query_system(self, class, buffer, length, return_length).unwrap_or_else(|| {
+                    info::query_system(self, class, length, buffer.addr())
+                        .map(|data| query_reply(buffer.addr(), data, return_length))
+                })
             }
             NtRequest::QueryFirmwareTable { head, buffer, length, return_length } => {
                 firmware::query(self, head, buffer, length, return_length)
@@ -1717,6 +1724,10 @@ impl NtLayer {
             }
             NtRequest::OpenJobObject { handle_out, access, object } => jobs::open(self, handle_out, access, &object),
             NtRequest::AssignProcessToJobObject { job, process } => jobs::assign(self, job, process),
+            NtRequest::TerminateJobObject { job, exit_status } => match jobs::terminate(self, job, exit_status) {
+                Ok(true) => self.terminate_process(ctx, Handle::CURRENT_PROCESS, exit_status),
+                r => r.map(|_| NtReply::Status(NtStatus::SUCCESS)),
+            },
             NtRequest::IsProcessInJob { process, job } => jobs::is_in_job(self, process, job),
             NtRequest::OpenThreadToken { thread, access, open_as_self: _, attributes, handle_out } => {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
@@ -1764,7 +1775,8 @@ impl NtLayer {
             NtRequest::GetNextThread { process, thread, access, attributes, flags, handle_out } => {
                 threads::get_next(self, ctx, process, thread, access, attributes, flags, handle_out)
             }
-            NtRequest::SetInformationProcess { process, class, data } => info::set_process(self, process, class, &data),
+            NtRequest::SetInformationProcess { process, class, data } => procinfo::set(self, process, class, &data)
+                .unwrap_or_else(|| info::set_process(self, process, class, &data)),
             NtRequest::OpenThread { handle_out, access, object, client_id } => {
                 threads::open(self, handle_out, access, &object, client_id)
             }

@@ -9,8 +9,9 @@
 //! objects ([`jobs`], D738, D798 item 6), the private profile files
 //! ([`profile`], D740, D798 item 1; the win.ini forms, D862),
 //! `GetNumaNodeProcessorMask` (D798 item 4), the atom functions
-//! ([`atom`], D862) and the 16-bit file functions with other old ones
-//! ([`legacy`]).
+//! ([`atom`], D862), the 16-bit file functions with other old ones
+//! ([`legacy`]) and the process and system functions of [`procinfo`]
+//! (D1112).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -21,6 +22,7 @@ pub mod atom;
 mod imports;
 pub mod jobs;
 pub mod legacy;
+pub mod procinfo;
 pub mod profile;
 pub mod resupdate;
 pub mod toolhelp;

@@ -1388,14 +1388,31 @@ impl<H: Host> Runtime<H> {
             // D988: the handle through the NT layer, the copy on the VA
             // manager's view, outside its lock.
             LocalRequest::ReadVirtualMemory { process, address, buffer, length, bytes_read } => {
-                let own = match process {
-                    Handle::CURRENT_PROCESS => Ok(()),
-                    h => match self.in_process.as_ref() {
-                        Some(g) => g.with_nt_layer(|nt| nt.own_process(h, nt_types::sync::process::VM_READ)),
-                        None => Err(NtStatus::INVALID_HANDLE),
-                    },
-                };
+                let own = self.own_process(process, nt_types::sync::process::VM_READ);
                 status(local::read_virtual_memory(&self.vm, mem, own, (address, buffer, length, bytes_read)))
+            }
+            // D1111: the memory calls of `VirtualLock`, `WriteProcessMemory`,
+            // `DiscardVirtualMemory` and `PrefetchVirtualMemory`.
+            LocalRequest::WriteVirtualMemory { process, address, buffer, length, bytes_written } => {
+                use nt_types::sync::process::{VM_OPERATION, VM_WRITE};
+                let own = self.own_process(process, VM_WRITE | VM_OPERATION);
+                status(local::write_virtual_memory(&self.vm, mem, own, (address, buffer, length, bytes_written)))
+            }
+            LocalRequest::LockVirtualMemory { lock, process, base_ptr, base, size_ptr, size, map_type } => {
+                let minimum = match &self.in_process {
+                    Some(g) => g.with_nt_layer(|nt| nt.working_set_minimum()),
+                    None => nt_types::procinfo::DEFAULT_WORKING_SET_MIN,
+                };
+                let how = (lock, map_type, local::lock_limit(minimum));
+                let r = local::lock(&mut self.lock_vm(), how, process, (base_ptr, base), (size_ptr, size));
+                reply(r, mem)
+            }
+            LocalRequest::PrefetchVirtualMemory { process, ranges } => {
+                let own = self.own_process(process, nt_types::sync::process::VM_OPERATION);
+                status(local::prefetch(&mut self.lock_vm(), own, &ranges))
+            }
+            LocalRequest::AdviseVirtualMemory { operation, base, size } => {
+                status(local::advise(&mut self.lock_vm(), operation, base, size))
             }
             LocalRequest::FlushVirtualMemory { process, base_ptr, base, size_ptr, size, io_status } => {
                 let plan = local::flush_plan(&self.lock_vm(), process, base, size);
@@ -1479,6 +1496,16 @@ impl<H: Host> Runtime<H> {
                 }
                 reply(r, mem)
             }
+        }
+    }
+
+    /// Whether `process` is this one, with `rights` when it is a real
+    /// handle (`nt_layer`'s `own_process`).
+    fn own_process(&self, process: Handle, rights: u32) -> Result<(), NtStatus> {
+        match (process, &self.in_process) {
+            (Handle::CURRENT_PROCESS, _) => Ok(()),
+            (h, Some(g)) => g.with_nt_layer(|nt| nt.own_process(h, rights)),
+            (_, None) => Err(NtStatus::INVALID_HANDLE),
         }
     }
 

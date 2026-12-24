@@ -1,0 +1,12 @@
+# M11, D1111, self-checking (tests/guest-progs/m11_k32_memory.c): VirtualLock
+# and VirtualUnlock with their limit and errors, WriteProcessMemory over data
+# and code pages, DiscardVirtualMemory, OfferVirtualMemory,
+# ReclaimVirtualMemory and PrefetchVirtualMemory, and the FromApp and Numa
+# forms of the mapping functions with UnmapViewOfFileEx. What D1111 infers is
+# printed as "observe" lines for a native run. No golden: Wine lacks some and
+# answers others differently.
+exe = m11_k32_memory.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

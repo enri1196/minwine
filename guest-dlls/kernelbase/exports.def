@@ -1024,3 +1024,37 @@ OpenFileById
 GetFileInformationByName
 GetNamedPipeAttribute
 ReleasePseudoConsole
+; M11 (D1110 to D1112): process settings and information, code writes, page
+; advice, mappings and NUMA.
+GetProcessInformation
+SetProcessInformation
+GetProcessPriorityBoost
+SetProcessPriorityBoost
+GetProcessShutdownParameters
+SetProcessShutdownParameters
+GetProcessVersion
+GetProcessWorkingSetSize
+GetProcessWorkingSetSizeEx
+SetProcessWorkingSetSize
+SetProcessWorkingSetSizeEx
+GetSystemTimes
+GetSystemFileCacheSize
+SetSystemFileCacheSize
+CheckRemoteDebuggerPresent
+WriteProcessMemory
+MapViewOfFileExNuma
+CreateFileMappingNumaW
+GetNumaProximityNodeEx
+SetProcessMitigationPolicy
+IsProcessCritical
+SetProcessDynamicEHContinuationTargets
+SetProcessDynamicEnforcedCetCompatibleRanges
+GetMachineTypeAttributes
+DiscardVirtualMemory
+OfferVirtualMemory
+ReclaimVirtualMemory
+PrefetchVirtualMemory
+CreateFileMappingFromApp
+MapViewOfFileFromApp
+UnmapViewOfFileEx
+GetNumaNodeProcessorMask2

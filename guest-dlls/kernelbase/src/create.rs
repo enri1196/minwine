@@ -5,7 +5,7 @@
 //! call (`nt_types::create_process::CreateProcessRequest`, D701).
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
 use nt_types::abi::{
     KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW, SystemBasicInformation,
 };
@@ -180,30 +180,103 @@ fn is_directory(p: u64) -> bool {
 }
 
 /// The attributes `CreateProcess` takes from a list: the
-/// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (D278) and the
+/// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (D278), the
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (its value is the
-/// `HPCON` itself, D655 item 4), each `None` if absent; any other attribute
-/// is `ERROR_NOT_SUPPORTED`.
-type Attributes = (Option<(u64, u32)>, Option<u64>);
+/// `HPCON` itself, D655 item 4), and the parent process and the job list
+/// (D1110), each `None` if absent.
+#[derive(Default)]
+struct Attributes {
+    handles: Option<(u64, u32)>,
+    pseudoconsole: Option<u64>,
+    parent: Option<u64>,
+    jobs: Option<(u64, u32)>,
+}
 
+/// The attributes of `list`, each accepted or refused as D1110 says:
+///
+/// - the handle list, the pseudoconsole, the parent process and the job list
+///   take effect;
+/// - the hints (preferred node, group affinity, ideal processor) are checked
+///   and change nothing, as minwine's affinity calls;
+/// - the policies that restrict the child or report on it (mitigation,
+///   audit, child process, desktop app, all application packages, component
+///   filter) are accepted and not enforced (D89), and the child's
+///   `GetProcessMitigationPolicy` reports them off;
+/// - the machine must be AMD64 and the protection level the creator's own;
+/// - anything else is `ERROR_NOT_SUPPORTED`: security capabilities
+///   (AppContainer), another protection level, optional `XSTATE` features,
+///   UMS threads.
+///
+/// The error for a machine or hint value that does not exist,
+/// `ERROR_INVALID_PARAMETER`, is inferred.
 fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
+    let mut found = Attributes::default();
     if list.is_null() {
-        return Ok((None, None));
+        return Ok(found);
     }
-    let count = field!(list, AttributeList.count).read();
-    let (mut handles, mut pseudo) = (None, None);
-    for i in 0..count {
+    for i in 0..field!(list, AttributeList.count).read() {
         let e = entry(list, i);
-        match field!(e, AttributeEntry.attribute).read() {
+        let value = field!(e, AttributeEntry.value).read();
+        let handles = Some((value, (field!(e, AttributeEntry.size).read() / 8) as u32));
+        let ok = match field!(e, AttributeEntry.attribute).read() {
             cp::ATTRIBUTE_HANDLE_LIST => {
-                let value = field!(e, AttributeEntry.value).read();
-                handles = Some((value, (field!(e, AttributeEntry.size).read() / 8) as u32));
+                found.handles = handles;
+                true
             }
-            cp::ATTRIBUTE_PSEUDOCONSOLE => pseudo = Some(field!(e, AttributeEntry.value).read()),
+            cp::ATTRIBUTE_JOB_LIST => {
+                found.jobs = handles;
+                true
+            }
+            cp::ATTRIBUTE_PSEUDOCONSOLE => {
+                found.pseudoconsole = Some(value);
+                true
+            }
+            cp::ATTRIBUTE_PARENT_PROCESS => {
+                found.parent = Some(read_u64(value));
+                true
+            }
+            cp::ATTRIBUTE_MACHINE_TYPE => read_u16(value) == 0x8664,
+            cp::ATTRIBUTE_PREFERRED_NODE => {
+                let mut mask = [0u64; 2];
+                crate::cpu::GetNumaNodeProcessorMaskEx(read_u16(value), addr_of(&mut mask)) != 0
+            }
+            // GROUP_AFFINITY: the mask, then the group and three words 0.
+            cp::ATTRIBUTE_GROUP_AFFINITY => {
+                let (words, active) = (GuestPtr::<u64>::new(value), active_processors()?);
+                let mask = words.read();
+                words.add(1).read() == 0 && mask != 0 && mask & !active == 0
+            }
+            // PROCESSOR_NUMBER: the group, the number, a byte 0.
+            cp::ATTRIBUTE_IDEAL_PROCESSOR => {
+                let (n, active) = (read_u32(value), active_processors()?);
+                n & 0xFF00_FFFF == 0 && active.checked_shr(n >> 16).is_some_and(|m| m & 1 != 0)
+            }
+            cp::ATTRIBUTE_MITIGATION_POLICY
+            | cp::ATTRIBUTE_MITIGATION_AUDIT_POLICY
+            | cp::ATTRIBUTE_CHILD_PROCESS_POLICY
+            | cp::ATTRIBUTE_DESKTOP_APP_POLICY
+            | cp::ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY
+            | cp::ATTRIBUTE_COMPONENT_FILTER => true,
+            cp::ATTRIBUTE_PROTECTION_LEVEL if read_u32(value) == cp::PROTECTION_LEVEL_SAME => true,
+            cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES if read_u64(value) == 0 => true,
             _ => return Err(err::NOT_SUPPORTED),
+        };
+        if !ok {
+            return Err(err::INVALID_PARAMETER);
         }
     }
-    Ok((handles, pseudo))
+    Ok(found)
+}
+
+/// The mask of the system's processors.
+fn active_processors() -> Result<u64, u32> {
+    let mut b = SystemBasicInformation::default();
+    let s = imports::NtQuerySystemInformation(0, addr_of(&mut b), size_of::<SystemBasicInformation>() as u32, 0);
+    if NtStatus(s).is_success() {
+        Ok(b.active_processors_affinity_mask)
+    } else {
+        Err(imports::RtlNtStatusToDosError(s))
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -272,7 +345,7 @@ fn create(
     } else {
         GuestPtr::null()
     };
-    let (list, pseudoconsole) = attributes(attribute_list)?;
+    let attributes = attributes(attribute_list)?;
     // The request (D701): built whole on this stack, every field not set
     // here zero.
     let mut req = CreateProcessRequest::default();
@@ -286,14 +359,23 @@ fn create(
     if base::inherit(thread_attributes) != 0 {
         fl |= cp::FLAG_INHERIT_THREAD_HANDLE;
     }
-    if let Some((handles, count)) = list {
+    if let Some((handles, count)) = attributes.handles {
         fl |= cp::FLAG_HANDLE_LIST;
         req.handle_list = handles;
         req.handle_count = count;
     }
-    if let Some(hpc) = pseudoconsole {
+    if let Some(hpc) = attributes.pseudoconsole {
         fl |= cp::FLAG_PSEUDOCONSOLE;
         req.pseudoconsole = hpc;
+    }
+    if let Some(parent) = attributes.parent {
+        fl |= cp::FLAG_PARENT_PROCESS;
+        req.parent_process = parent;
+    }
+    if let Some((jobs, count)) = attributes.jobs {
+        fl |= cp::FLAG_JOB_LIST;
+        req.job_list = jobs;
+        req.job_count = count;
     }
     // The C runtime's data (D674 item 7): cbReserved2 bytes at lpReserved2,
     // which the child finds in its RuntimeData. Microsoft documents both as
@@ -624,26 +706,40 @@ pub extern "system" fn InitializeProcThreadAttributeList(list: u64, count: u32, 
     TRUE
 }
 
-/// The size an attribute's value must have (`None`: any multiple of 8 but
-/// 0; `Some(0)`: not an attribute this list accepts).
-fn attribute_size(attribute: u64) -> Option<u64> {
-    match attribute {
-        cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None, // handle list, job list
-        cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => Some(8), // parent, pseudoconsole
-        0x3_0003 | 0x3_0006 => Some(16),              // group affinity, UMS thread
-        0x2_0004 | 0x2_0019 => Some(2),               // preferred node, machine type
-        0x3_0005 | 0x2_000B | 0x2_000E | 0x2_000F | 0x2_0012 | 0x2_001A => Some(4),
-        0x2_0009 => Some(24), // security capabilities
-        0x2_0007 => Some(8),  // mitigation policy (the first 64 bits)
-        _ => Some(0),
-    }
+/// Does an attribute take a value of `size` bytes? `None` for one this list
+/// does not accept. The mitigation policy is a `DWORD`, a `DWORD64` or two
+/// of them (Learn); three are what newer headers pass (inferred).
+fn attribute_fits(attribute: u64, size: u64) -> Option<bool> {
+    Some(match attribute {
+        cp::ATTRIBUTE_HANDLE_LIST | cp::ATTRIBUTE_JOB_LIST => size != 0 && size.is_multiple_of(8),
+        cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE | cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES => {
+            size == 8
+        }
+        cp::ATTRIBUTE_GROUP_AFFINITY | cp::ATTRIBUTE_UMS_THREAD => size == 16,
+        cp::ATTRIBUTE_PREFERRED_NODE | cp::ATTRIBUTE_MACHINE_TYPE => size == 2,
+        cp::ATTRIBUTE_IDEAL_PROCESSOR
+        | cp::ATTRIBUTE_PROTECTION_LEVEL
+        | cp::ATTRIBUTE_CHILD_PROCESS_POLICY
+        | cp::ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY
+        | cp::ATTRIBUTE_DESKTOP_APP_POLICY
+        | cp::ATTRIBUTE_COMPONENT_FILTER => size == 4,
+        cp::ATTRIBUTE_SECURITY_CAPABILITIES => size == 24,
+        cp::ATTRIBUTE_MITIGATION_POLICY => matches!(size, 4 | 8 | 16 | 24),
+        cp::ATTRIBUTE_MITIGATION_AUDIT_POLICY => matches!(size, 8 | 16),
+        _ => return None,
+    })
 }
+
+/// `ERROR_OBJECT_NAME_EXISTS`.
+const ERROR_OBJECT_NAME_EXISTS: u32 = 698;
 
 /// `BOOL UpdateProcThreadAttribute(LPPROC_THREAD_ATTRIBUTE_LIST
 /// lpAttributeList, DWORD dwFlags, DWORD_PTR Attribute, PVOID lpValue,
-/// SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize)`: stored;
-/// `CreateProcess` accepts only the handle list (D278) and the
-/// pseudoconsole (D655 item 4).
+/// SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize)`: the size
+/// checked and the value's address stored (Learn: the value must stay until
+/// the list is deleted); [`attributes`] says what `CreateProcess` does with
+/// it. An attribute the list already holds is `ERROR_OBJECT_NAME_EXISTS`
+/// (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateProcThreadAttribute(
     list: u64,
@@ -657,17 +753,17 @@ pub extern "system" fn UpdateProcThreadAttribute(
     if list == 0 || flags != 0 || previous != 0 || return_size != 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    match attribute_size(attribute) {
-        Some(0) => return fail(err::NOT_SUPPORTED),
-        Some(n) if size != n && !(attribute == 0x2_0007 && matches!(size, 16 | 24)) => {
-            return fail(ERROR_BAD_LENGTH);
-        }
-        None if size == 0 || !size.is_multiple_of(8) => return fail(ERROR_BAD_LENGTH),
-        _ => {}
+    match attribute_fits(attribute, size) {
+        None => return fail(err::NOT_SUPPORTED),
+        Some(false) => return fail(ERROR_BAD_LENGTH),
+        Some(true) => {}
     }
     // The entry first, then the count that publishes it, as before.
     let list = GuestPtr::<AttributeList>::new(list);
     let count = field!(list, AttributeList.count).read();
+    if (0..count).any(|i| field!(entry(list, i), AttributeEntry.attribute).read() == attribute) {
+        return fail(ERROR_OBJECT_NAME_EXISTS);
+    }
     if count >= field!(list, AttributeList.capacity).read() {
         return fail(err::INSUFFICIENT_BUFFER);
     }

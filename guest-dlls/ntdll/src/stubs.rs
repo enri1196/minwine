@@ -2623,3 +2623,48 @@ pub extern "system" fn NtQueryOpenSubKeys(target: u64, count: u64) -> u32 {
 pub extern "system" fn NtQueryOpenSubKeysEx(target: u64, length: u32, buffer: u64, required: u64) -> u32 {
     call(Sysno::NtQueryOpenSubKeysEx, &[target, length as u64, buffer, required])
 }
+
+// ------------------------------------------------------------ M11 (D1111, D1113)
+
+/// `NTSTATUS NtWriteVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
+/// PVOID Buffer, SIZE_T NumberOfBytesToWrite, PSIZE_T NumberOfBytesWritten)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtWriteVirtualMemory(process: u64, base: u64, buffer: u64, size: u64, written: u64) -> u32 {
+    call(Sysno::NtWriteVirtualMemory, &[process, base, buffer, size, written])
+}
+
+/// `NTSTATUS NtLockVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
+/// PSIZE_T RegionSize, ULONG MapType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtLockVirtualMemory(process: u64, base: u64, size: u64, map: u32) -> u32 {
+    call(Sysno::NtLockVirtualMemory, &[process, base, size, map as u64])
+}
+
+/// `NTSTATUS NtUnlockVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
+/// PSIZE_T RegionSize, ULONG MapType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtUnlockVirtualMemory(process: u64, base: u64, size: u64, map: u32) -> u32 {
+    call(Sysno::NtUnlockVirtualMemory, &[process, base, size, map as u64])
+}
+
+/// `NTSTATUS NtSetInformationVirtualMemory(HANDLE ProcessHandle,
+/// VIRTUAL_MEMORY_INFORMATION_CLASS VmInformationClass, ULONG_PTR
+/// NumberOfEntries, PMEMORY_RANGE_ENTRY VirtualAddresses, PVOID
+/// VmInformation, ULONG VmInformationLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetInformationVirtualMemory(
+    process: u64,
+    class: u32,
+    count: u64,
+    ranges: u64,
+    info: u64,
+    length: u32,
+) -> u32 {
+    call(Sysno::NtSetInformationVirtualMemory, &[process, class as u64, count, ranges, info, length as u64])
+}
+
+/// `NTSTATUS NtTerminateJobObject(HANDLE JobHandle, NTSTATUS ExitStatus)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtTerminateJobObject(job: u64, status: u32) -> u32 {
+    call(Sysno::NtTerminateJobObject, &[job, status as u64])
+}
