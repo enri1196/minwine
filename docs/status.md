@@ -2389,6 +2389,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Sockets, `WSASendDisconnect`, and `TraceMessage` without a session;
   `SHGetDesktopFolder` with a small `IShellFolder`; and the msvcrt.dll names that D3DX
   and the redistributables' setups import.
+- Processes and native calls (M11, D1220 to D1222), in both widths: a new process answers
+  questions about its image at once, running or suspended, and `EnumProcesses` lists the
+  prefix's processes. A thread-pool wait whose handle the program closes is lost and no
+  longer stops the thread's other waits or uses a core. 32-bit programs have the native
+  calls that 64-bit ones have, `NtCreateUserProcess`, `NtSetTimerEx`,
+  `NtQueryDirectoryObject` and `NtQueryOpenSubKeysEx` included.
+- comctl32's up-down control with `CreateUpDownControl`, its hot key control (M11, D1223)
+  and `ComboBoxEx32` (M11, D1224), in both widths.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
@@ -2397,11 +2405,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs (WoW64, M11) lack:
   - Direct3D 12 (D1155) and type libraries for i686;
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
-  - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
-    `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few
-    more, which fail visibly (D1132, D1135);
-  - the up-down, hot key and `ComboBoxEx32` controls, in both
-    widths.
+  - another thread's x86 `CONTEXT`, an x86 minidump, and the instrumentation
+    callback of `NtSetInformationProcess`, which fail visibly (D1131, D1222).
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check

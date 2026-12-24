@@ -7235,8 +7235,12 @@ keeps that key's view (D1151). An `IO_STATUS_BLOCK32` is passed
 on by its own address, marked in the upper half, and written in place in its
 8-byte layout, by a request that pends too (D1135); `NtGetWriteWatch`'s
 address array is marked the same way and gets 4-byte addresses (D1152). Another thread's x86
-`CONTEXT` and the classes not converted return `STATUS_NOT_IMPLEMENTED` with
-a log line. `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
+`CONTEXT` and `ProcessInstrumentationCallback` return `STATUS_NOT_IMPLEMENTED` with
+a log line; a class that no caller is served gets the handler's own status, as 64-bit
+code does (D1222). Lists whose records point to strings behind them
+(`NtQueryDirectoryObject`, `NtQueryOpenSubKeysEx`) are built in the thunk area, and as
+many records as fit are given in their x86 form. `NtCreateUserProcess` takes the x86
+process parameters, attribute list and `PS_CREATE_INFO` (0x48 bytes, inferred). `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
 low 16 bits of the thread id, then of the recursion level (D1143).
 
 **Which processes are 32-bit** (D1152): `ProcessWow64Information` (class 26,

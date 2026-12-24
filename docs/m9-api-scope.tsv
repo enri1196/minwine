@@ -2054,7 +2054,7 @@ api-ms-win-core-psapi-l1-1-0.dll	K32EnumDeviceDrivers	core	M11	stub	POST	post-M9
 api-ms-win-core-psapi-l1-1-0.dll	K32EnumPageFilesW	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-psapi-l1-1-0.dll	K32EnumProcessModules	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-psapi-l1-1-0.dll	K32EnumProcessModulesEx	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-psapi-l1-1-0.dll	K32EnumProcesses	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-psapi-l1-1-0.dll	K32EnumProcesses	core	M10	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-psapi-l1-1-0.dll	K32GetDeviceDriverBaseNameW	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-psapi-l1-1-0.dll	K32GetDeviceDriverFileNameW	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-psapi-l1-1-0.dll	K32GetMappedFileNameW	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -6648,7 +6648,7 @@ comctl32.dll	CreateStatusWindowA	later	later	missing	POST	post-M9	tier-default-p
 comctl32.dll	CreateStatusWindowW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	CreateToolbar	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	CreateToolbarEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-comctl32.dll	CreateUpDownControl	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+comctl32.dll	CreateUpDownControl	later	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	DPA_Clone	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	DPA_Create	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	DPA_CreateEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -10703,7 +10703,7 @@ kernel32.dll	K32EnumPageFilesA	core	M11	partial	POST	post-M9	tier-default-post-m
 kernel32.dll	K32EnumPageFilesW	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32EnumProcessModules	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32EnumProcessModulesEx	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	K32EnumProcesses	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	K32EnumProcesses	core	M10	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32GetDeviceDriverBaseNameA	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32GetDeviceDriverBaseNameW	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32GetDeviceDriverFileNameA	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11979,7 +11979,7 @@ kernelbase.dll	K32EnumPageFilesA	core	M11	partial	POST	post-M9	tier-default-post
 kernelbase.dll	K32EnumPageFilesW	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32EnumProcessModules	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32EnumProcessModulesEx	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	K32EnumProcesses	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	K32EnumProcesses	core	M10	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32GetDeviceDriverBaseNameA	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32GetDeviceDriverBaseNameW	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32GetDeviceDriverFileNameA	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19109,7 +19109,7 @@ psapi.dll	EnumPageFilesA	later	M11	partial	POST	post-M9	tier-default-post-m9	pos
 psapi.dll	EnumPageFilesW	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 psapi.dll	EnumProcessModules	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 psapi.dll	EnumProcessModulesEx	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
-psapi.dll	EnumProcesses	later	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+psapi.dll	EnumProcesses	later	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 psapi.dll	GetDeviceDriverBaseNameA	later	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 psapi.dll	GetDeviceDriverBaseNameW	later	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 psapi.dll	GetDeviceDriverFileNameA	later	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
