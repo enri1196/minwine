@@ -2,5 +2,6 @@
 # the hook procedures' i386 structures and text, and GetGlyphOutlineA. The
 # output is the x64 program's own.
 exe = m11_wow64_gl_exports.exe
+files = m11_wow64_hook_dll.dll
 since = M11
 golden-of = m10_gl_exports

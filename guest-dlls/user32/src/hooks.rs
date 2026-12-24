@@ -425,7 +425,7 @@ fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
     // The program's exe is no module for a global hook (native run
     // 51456555842, D1094): the host refuses it as it does NULL, which only
     // the low-level hooks may have.
-    let exe = field!(ptr::peb(), Peb.image_base_address).read();
+    let exe = nt_types::wide(field!(ptr::peb(), Peb.image_base_address).read());
     let module = if thread == 0 && module == exe { 0 } else { module };
     // Another module has to be loaded, for a low-level hook too: 126 (native
     // run 51538894530, D1097).

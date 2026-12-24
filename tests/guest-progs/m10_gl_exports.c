@@ -213,12 +213,17 @@ static LRESULT CALLBACK nop(int code, WPARAM wp, LPARAM lp) { return CallNextHoo
 
 // A global hook needs the module of a DLL (D1094): hook_dll.dll's procedure
 // calls `proc`. One at a time.
+#ifdef __i386__
+#define HOOK_DLL L"m11_wow64_hook_dll.dll"
+#else
+#define HOOK_DLL L"hook_dll.dll"
+#endif
 static HMODULE dll;
 static HOOKPROC dll_proc;
 
 static HHOOK global_hook(int id, HOOKPROC proc) {
     if (!dll) {
-        dll = LoadLibraryW(L"hook_dll.dll");
+        dll = LoadLibraryW(HOOK_DLL);
         dll_proc = (HOOKPROC)(void *)GetProcAddress(dll, "hook_proc");
     }
     void (*forward)(HOOKPROC) = (void (*)(HOOKPROC))(void *)GetProcAddress(dll, "hook_forward");
