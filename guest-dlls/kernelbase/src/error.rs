@@ -1,6 +1,7 @@
-//! `FormatMessage`: messages from a string, with inserts. Message tables
-//! (`FORMAT_MESSAGE_FROM_SYSTEM`, `FROM_HMODULE`) are resources, which do
-//! not exist yet (M6), so those fail with `ERROR_MR_MID_NOT_FOUND`.
+//! `FormatMessage`: messages from a string, a module's message table
+//! (`FORMAT_MESSAGE_FROM_HMODULE`, through `RtlFindMessage`) or the system's
+//! (`FORMAT_MESSAGE_FROM_SYSTEM`, the texts of the `win32-messages` crate,
+//! D1115), with inserts.
 //!
 //! Inserts: `%1`..`%99`, optionally `!fmt!` with one printf conversion
 //! (`s`, `S`, `c`, `C`, `d`, `i`, `u`, `x`, `X`, `o`, `p`, with the flags
@@ -9,10 +10,11 @@
 //! `%n` is CR LF, and `%%`, `%.`, `%!`, `%\ ` and `%t` stand for
 //! themselves.
 
+use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, read_u64, write_u64};
 
 use crate::base::{self, err};
-use crate::imports::HeapBlock;
+use crate::imports::{self, HeapBlock};
 
 const ALLOCATE_BUFFER: u32 = 0x100;
 const IGNORE_INSERTS: u32 = 0x200;
@@ -54,7 +56,9 @@ impl rtl::message::Out for Out {
 
 /// D188: use the native-tested NT text engine for public wide messages.
 /// The existing insert formatter remains this adapter's bounded subset.
-fn format_wide(src: u64, flags: u32, slots: u64, out: &mut Out) -> bool {
+/// `wide_args`: `%s` takes wide strings (`FormatMessageW`), else ANSI ones,
+/// as a table's wide message has them in `FormatMessageA` (inferred).
+fn format_wide(src: u64, flags: u32, slots: u64, wide_args: bool, out: &mut Out) -> bool {
     let opts = rtl::message::Options {
         width: flags & MAX_WIDTH_MASK,
         ignore_inserts: flags & IGNORE_INSERTS != 0,
@@ -68,7 +72,7 @@ fn format_wide(src: u64, flags: u32, slots: u64, out: &mut Out) -> bool {
         |ins, put| {
             let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
             let mut text = Out { buf, len: 0 };
-            insert(&mut text, &ins.spec[..ins.len], GuestPtr::<u64>::new(slots).add(ins.slot).read(), true);
+            insert(&mut text, &ins.spec[..ins.len], GuestPtr::<u64>::new(slots).add(ins.slot).read(), wide_args);
             for i in 0..text.len {
                 put(GuestPtr::<u16>::new(text.buf.addr()).add(i).read());
             }
@@ -341,17 +345,99 @@ fn format(src: u64, wide: bool, flags: u32, args: u64, out: &mut Out) -> bool {
     true
 }
 
+/// `RT_MESSAGETABLE`.
+const RT_MESSAGETABLE: u32 = 11;
+/// `ERROR_RESOURCE_LANG_NOT_FOUND`.
+const RESOURCE_LANG_NOT_FOUND: u32 = 1815;
+
+/// A NUL-terminated copy of `n` units.
+fn text(n: usize, unit: impl Fn(usize) -> u16) -> Result<HeapBlock, u32> {
+    let buf = HeapBlock::new(2 * (n as u64 + 1)).ok_or(err::NOT_ENOUGH_MEMORY)?;
+    let to = GuestPtr::<u16>::new(buf.addr());
+    for i in 0..n {
+        to.add(i).write(unit(i));
+    }
+    to.add(n).write(0);
+    Ok(buf)
+}
+
+/// Message `id` of `module`'s message table (NULL: the program's, Learn).
+/// Language 0 is any, in the loader's order; another one is only itself
+/// (Learn). The errors are the status's: 1813 for no table, 1815 for no such
+/// language, 317 for no such message.
+fn module_message(module: u64, id: u32, lang: u32) -> Result<HeapBlock, u32> {
+    use nt_types::abi::Peb;
+    let module = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { module };
+    let mut entry = 0u64;
+    let s = imports::RtlFindMessage(module, RT_MESSAGETABLE, lang, id, ptr::addr_of(&mut entry));
+    if s != 0 {
+        return Err(imports::RtlNtStatusToDosError(s));
+    }
+    // MESSAGE_RESOURCE_ENTRY: Length (with this header), Flags, the text,
+    // NUL-padded; `RtlFindMessage` has checked that it is in the table.
+    let head = GuestPtr::<u16>::new(entry);
+    let bytes = usize::from(head.read()).saturating_sub(rtl::message_table::ENTRY_HEADER);
+    let from = entry + rtl::message_table::ENTRY_HEADER as u64;
+    if head.add(1).read() == rtl::message_table::UNICODE {
+        let at = |i: usize| GuestPtr::<u16>::new(from).add(i).read();
+        text((0..bytes / 2).find(|&i| at(i) == 0).unwrap_or(bytes / 2), at)
+    } else {
+        let at = |i: usize| GuestPtr::<u8>::new(from).add(i).read();
+        let n = (0..bytes).find(|&i| at(i) == 0).unwrap_or(bytes);
+        text(n, |i| rtl::cp1252::to_unicode(at(i)))
+    }
+}
+
+/// The system's message `id` (D1115), which ends in a line break as Windows'
+/// do. The texts are English (United States) only: another language than that
+/// or a neutral one is `ERROR_RESOURCE_LANG_NOT_FOUND` (Learn), as on a
+/// Windows without that language.
+fn system_message(id: u32, lang: u32) -> Result<HeapBlock, u32> {
+    if lang != 0 && lang != 0x409 {
+        return Err(RESOURCE_LANG_NOT_FOUND);
+    }
+    let message = win32_messages::text(id).ok_or(err::MR_MID_NOT_FOUND)?;
+    let units = || message.encode_utf16().chain("\r\n".encode_utf16());
+    let buf = text(units().count(), |_| 0)?;
+    for (i, u) in units().enumerate() {
+        GuestPtr::<u16>::new(buf.addr()).add(i).write(u);
+    }
+    Ok(buf)
+}
+
+/// The message a `FROM_HMODULE` or `FROM_SYSTEM` call names. With both, the
+/// module's table first, then the system's (Learn).
+fn table_message(flags: u32, module: u64, id: u32, lang: u32) -> Result<HeapBlock, u32> {
+    // Every sublanguage of LANG_NEUTRAL looks like 0 (inferred).
+    let lang = if lang & 0x3FF == 0 { 0 } else { lang & 0xFFFF };
+    if flags & FROM_HMODULE != 0 {
+        let found = module_message(module, id, lang);
+        if found.is_ok() || flags & FROM_SYSTEM == 0 {
+            return found;
+        }
+    }
+    system_message(id, lang)
+}
+
 /// The shared body: returns the units written without the NUL, or 0.
 #[allow(clippy::too_many_arguments)]
-fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, size: u32, args: u64, wide: bool) -> u32 {
-    if flags & (FROM_SYSTEM | FROM_HMODULE) != 0 && flags & FROM_STRING == 0 {
-        base::set_error(err::MR_MID_NOT_FOUND);
-        return 0;
-    }
-    if flags & FROM_STRING == 0 || source == 0 || buffer == 0 {
+fn format_message(flags: u32, source: u64, id: u32, lang: u32, buffer: u64, size: u32, args: u64, wide: bool) -> u32 {
+    let from_string = flags & FROM_STRING != 0;
+    if buffer == 0 || (from_string && source == 0) || flags & (FROM_STRING | FROM_SYSTEM | FROM_HMODULE) == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
+    let table = if from_string {
+        None
+    } else {
+        match table_message(flags, source, id, lang) {
+            Ok(m) => Some(m),
+            Err(e) => {
+                base::set_error(e);
+                return 0;
+            }
+        }
+    };
     let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
@@ -366,8 +452,11 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
     } else {
         read_u64(args)
     };
-    let ok =
-        if wide { format_wide(source, flags, slots, &mut out) } else { format(source, false, flags, slots, &mut out) };
+    let ok = match &table {
+        Some(m) => format_wide(m.addr(), flags, slots, wide, &mut out),
+        None if wide => format_wide(source, flags, slots, true, &mut out),
+        None => format(source, false, flags, slots, &mut out),
+    };
     if !ok {
         base::set_error(err::INVALID_PARAMETER);
         return 0;

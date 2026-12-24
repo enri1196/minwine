@@ -300,13 +300,13 @@ const LOCALE_INVARIANT: u32 = 0x7f;
 
 /// How a locale argument resolves (D183): English (United States), the
 /// invariant locale (whose different data is not retained), or neither.
-enum Which {
+pub(crate) enum Which {
     EnUs,
     Invariant,
     Other,
 }
 
-fn which_lcid(lcid: u32) -> Which {
+pub(crate) fn which_lcid(lcid: u32) -> Which {
     match lcid {
         0 | 0x400 | 0x800 | 0x409 => Which::EnUs,
         LOCALE_INVARIANT => Which::Invariant,
@@ -352,7 +352,7 @@ fn name_is(name: u64, s: &str) -> bool {
 /// any other name (a real locale's data, or the invariant-like data of an
 /// unknown one such as "xx-YY"); minwine has no data for those and fails
 /// them with `ERROR_INVALID_PARAMETER` (D107).
-fn which_ex_name(name: u64) -> Which {
+pub(crate) fn which_ex_name(name: u64) -> Which {
     match which_name(name) {
         Which::Other if name_is(name, "en") || name_is(name, "en_US") => Which::EnUs,
         w => w,

@@ -531,6 +531,11 @@ impl Modules {
         self.loaded.iter_mut().find(|m| m.name == key)
     }
 
+    /// The DOS path of the module loaded at `base` (D1118).
+    pub fn path_of(&self, base: u64) -> Option<&str> {
+        self.by_base(base).map(|m| m.path.as_str())
+    }
+
     fn by_base(&self, base: u64) -> Option<&LoadedModule> {
         self.loaded.iter().find(|m| m.base == base)
     }

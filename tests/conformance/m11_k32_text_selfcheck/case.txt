@@ -1,0 +1,12 @@
+# M11, self-checking (tests/guest-progs/m11_k32_text.c in its selfcheck mode,
+# D1116, D1117): what Learn has and Wine 11.23 answers otherwise: a search that
+# ignores case finds the first match, one that finds nothing leaves
+# ERROR_SUCCESS, flags that exclude each other are ERROR_INVALID_FLAGS,
+# FIND_FROMSTART is FindStringOrdinal's default; the index of invalid Unicode,
+# an unknown form; and an unassigned code point in a name (RFC 3454). No golden.
+# No native run of it yet.
+exe = m11_k32_text.exe
+arg = selfcheck
+since = M11
+oracle = no
+profiles = no-display

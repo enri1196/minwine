@@ -48,6 +48,8 @@ pub struct MockHost {
     pub fail_lock: bool,
     /// Every `will_need` call.
     pub prefetched: Vec<(u64, u64)>,
+    /// The pages in memory (D1118); the others read as absent.
+    pub resident: BTreeMap<u64, sys::pagemap::PageState>,
 }
 
 impl MockHost {
@@ -88,6 +90,17 @@ impl Host for MockHost {
 
     fn source_is_anonymous(source: &MockSource) -> bool {
         source.held.as_ref().is_some_and(|b| b.is_anonymous())
+    }
+
+    fn source_path(source: &MockSource) -> Option<Vec<u8>> {
+        crate::LinuxHost::source_path(source.held.as_ref()?)
+    }
+
+    fn page_states(&self, addr: u64, out: &mut [sys::pagemap::PageState]) -> Result<(), HostError> {
+        for (p, s) in Self::each_page(addr, out.len() as u64 * PAGE_SIZE).zip(out) {
+            *s = self.resident.get(&p).copied().unwrap_or_default();
+        }
+        Ok(())
     }
 
     /// Bookkeeping only: the pages start zeroed. A byte array cannot share

@@ -17,6 +17,7 @@ nt-types.workspace = true
 guest-common.workspace = true
 pe-core.workspace = true
 rtl.workspace = true
+win32-messages.workspace = true
 manifest.workspace = true
 crt.workspace = true
 shell.workspace = true

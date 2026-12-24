@@ -1,0 +1,14 @@
+Ex: 1
+  valid 1, protection 4, shared 0
+  valid 1, protection 2, shared 0
+  valid 0, protection 0, shared 0
+emptied: 1
+a module: its file yes, length yes
+ANSI: length yes
+the image: device path yes, its file yes, length yes
+ANSI: length yes
+a small buffer: 0, error 122
+a bad handle: 0, error 6
+a view: its file yes
+read by id: 1, 11 bytes, equal yes
+id 0: 1, 11 bytes, equal yes

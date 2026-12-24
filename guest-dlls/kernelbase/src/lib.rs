@@ -85,6 +85,7 @@ pub mod tls;
 pub mod uilang;
 pub mod version;
 pub mod volume;
+pub mod working_set;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -123,3 +124,4 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
 
 pub mod nls;
 pub mod nls_a;
+pub mod nls_text;

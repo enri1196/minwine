@@ -155,3 +155,43 @@ fn the_handle_count_follows_created_and_closed_handles() {
     assert_eq!(t.call(q(0, 4, BUF)), NtStatus::INVALID_HANDLE);
     assert_eq!(t.call(q(h.0, 4, BUF)), NtStatus::INVALID_HANDLE, "a stale handle");
 }
+
+/// D1118: `ProcessImageFileName` is `ProcessImageFileNameWin32`'s path in
+/// device form.
+#[test]
+fn the_image_file_name_is_the_path_in_device_form() {
+    let mut t = T::new("m11-image-name");
+    t.b.set_image_path("C:\\app\\Prog.exe");
+    let q = |h: u64, class: u32, len, buf| {
+        RawCall::new(Sysno::NtQueryInformationProcess, &[h, u64::from(class), buf, len, OUT])
+    };
+    const DEVICE: u32 = nt_types::memory::PROCESS_IMAGE_FILE_NAME;
+    let text = |t: &T| {
+        let mut b = vec![0; usize::from(t.m.read_u16(BUF).unwrap())];
+        t.m.read(BUF + 16, &mut b).unwrap();
+        String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
+    };
+    assert_eq!(t.call(q(u64::MAX, nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32, 0x200, BUF)), NtStatus::SUCCESS);
+    assert_eq!(text(&t), r"C:\app\Prog.exe");
+    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, BUF)), NtStatus::SUCCESS);
+    assert_eq!(text(&t), r"\Device\HarddiskVolume1\app\Prog.exe");
+    let need = 16 + 2 * text(&t).len() as u64 + 2;
+    assert_eq!(u64::from(t.m.read_u32(OUT).unwrap()), need);
+    assert_eq!(t.call(q(u64::MAX, DEVICE, need, BUF)), NtStatus::SUCCESS);
+    // Bad lengths, buffers and handles.
+    for len in [0, 15, need - 1] {
+        t.m.write(OUT, &[0; 4]).unwrap();
+        assert_eq!(t.call(q(u64::MAX, DEVICE, len, BUF)), NtStatus::INFO_LENGTH_MISMATCH, "length {len}");
+        assert_eq!(u64::from(t.m.read_u32(OUT).unwrap()), need, "the size needed");
+    }
+    assert_eq!(t.call(q(u64::MAX, DEVICE, u32::MAX.into(), BUF)), NtStatus::SUCCESS, "a huge length");
+    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, BUF + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, RO)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(u64::MAX - 1, DEVICE, 0x200, BUF)), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(q(STD_OUTPUT.0, DEVICE, 0x200, BUF)), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(q(0x1230, DEVICE, 0x200, BUF)), NtStatus::INVALID_HANDLE);
+    // A path with no volume behind it.
+    t.b.set_image_path(r"\\server\share\Prog.exe");
+    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, BUF)), NtStatus::UNSUCCESSFUL);
+}

@@ -54,6 +54,7 @@ pub mod image;
 pub mod math;
 pub mod message;
 pub mod misc;
+pub mod normalize;
 pub mod path;
 pub mod pool;
 pub mod process;

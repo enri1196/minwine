@@ -73,6 +73,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn ReplaceFileW(replaced: u64, replacement: u64, backup: u64, flags: u32, exclude: u64, reserved: u64) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn ReadProcessMemory(process: u64, base: u64, buffer: u64, size: u64, read: u64) -> u32;
     fn GetActiveProcessorCount(group: u32) -> u32;
     fn GetProcessAffinityMask(process: u64, process_mask: u64, system_mask: u64) -> u32;
     fn GetLogicalProcessorInformationEx(relationship: u32, buffer: u64, length: u64) -> u32;

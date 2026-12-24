@@ -1058,3 +1058,37 @@ CreateFileMappingFromApp
 MapViewOfFileFromApp
 UnmapViewOfFileEx
 GetNumaNodeProcessorMask2
+; M11 (D1116, D1117): text searches, folding, normalization and domain names
+; (nls_text.rs).
+GetSystemDefaultLCID
+GetSystemDefaultLangID
+GetUserDefaultLangID
+ConvertDefaultLocale
+FindNLSString
+FindNLSStringEx
+FindStringOrdinal
+FoldStringA
+FoldStringW
+NormalizeString
+IsNormalizedString
+IdnToAscii
+IdnToNameprepUnicode
+IdnToUnicode
+; M11 (D1118): the rest of the process status functions (working_set.rs).
+K32EmptyWorkingSet
+K32EnumDeviceDrivers
+K32EnumPageFilesA
+K32EnumPageFilesW
+K32GetDeviceDriverBaseNameA
+K32GetDeviceDriverBaseNameW
+K32GetDeviceDriverFileNameA
+K32GetDeviceDriverFileNameW
+K32GetMappedFileNameA
+K32GetMappedFileNameW
+K32GetProcessImageFileNameA
+K32GetProcessImageFileNameW
+K32GetWsChanges
+K32GetWsChangesEx
+K32InitializeProcessForWsWatch
+K32QueryWorkingSet
+K32QueryWorkingSetEx

@@ -234,7 +234,9 @@ Rules that follow from this:
   (use `cargo xtask apiset-table`), `crates/keyboard/src/tables.rs` (use
   `cargo xtask keyboard-tables`, D407) and
   `crates/sys/data/gamecontrollerdb-linux.txt` (use `cargo xtask gamepad-db`,
-  D455), `docs/m9-cng-matrix.tsv` (use the command on its line 3, D574) and
+  D455), `crates/win32-messages/src/table.rs` (use `cargo xtask message-table`,
+  D1115), `crates/rtl/src/unicode_data.rs` (use `cargo xtask unicode-tables`,
+  D1116), `docs/m9-cng-matrix.tsv` (use the command on its line 3, D574) and
   the `MATRIX` rows of `tests/guest-progs/m9_bcrypt_object.c` (use the awk
   line above them, D576; `cargo test -p cng` checks both), and the `R4` rows
   of `tests/guest-progs/m9_bcrypt_hash.c` (use the awk line above them, D592;
@@ -360,6 +362,8 @@ cargo xtask api-status [--check|--write|--strict]
 cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/apiset_table.rs
 cargo xtask keyboard-tables [--check]  # native run r2 of m9_keyboard_probe -> crates/keyboard/src/tables.rs (D407)
 cargo xtask gamepad-db [--check]       # pinned SDL_GameControllerDB -> crates/sys/data/gamecontrollerdb-linux.txt (D455)
+cargo xtask message-table [--check]    # pinned Microsoft documentation pages -> crates/win32-messages/src/table.rs (D1115)
+cargo xtask unicode-tables [--check]   # unicode-normalization and RFC 3454 -> crates/rtl/src/unicode_data.rs (D1116)
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
 cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
 cargo xtask check-guest-unsafe

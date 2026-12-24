@@ -1,0 +1,10 @@
+# M11, self-checking (tests/guest-progs/m11_k32_message.c in its selfcheck mode,
+# D1115): FORMAT_MESSAGE_FROM_SYSTEM's texts are the ones Microsoft documents,
+# which Wine words in its own way: a few of them, an HRESULT of a Win32 error,
+# a text's insert, a language the system lacks and an NTSTATUS, which is not in
+# that table. No golden. No native run of it yet.
+exe = m11_k32_message.exe
+arg = selfcheck
+since = M11
+oracle = no
+profiles = no-display

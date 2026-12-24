@@ -126,6 +126,7 @@ impl NtStatus {
     pub const ORDINAL_NOT_FOUND: Self = Self(0xC000_0138);
     pub const ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
     pub const INVALID_ADDRESS: Self = Self(0xC000_0141);
+    pub const FILE_INVALID: Self = Self(0xC000_0098);
     pub const DLL_INIT_FAILED: Self = Self(0xC000_0142);
     /// Fail-fast termination, including RaiseFailFastException without a record.
     pub const FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
@@ -373,6 +374,7 @@ impl NtStatus {
             0xC000_0138 => "STATUS_ORDINAL_NOT_FOUND",
             0xC000_0139 => "STATUS_ENTRYPOINT_NOT_FOUND",
             0xC000_0141 => "STATUS_INVALID_ADDRESS",
+            0xC000_0098 => "STATUS_FILE_INVALID",
             0xC000_0142 => "STATUS_DLL_INIT_FAILED",
             0xC000_014B => "STATUS_PIPE_BROKEN",
             0xC000_00B1 => "STATUS_PIPE_CLOSING",

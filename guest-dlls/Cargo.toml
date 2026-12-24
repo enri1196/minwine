@@ -26,6 +26,8 @@ nt-types = { path = "../crates/nt-types" }
 gpu-driver = { path = "../crates/gpu-driver", default-features = false }
 steam-abi = { path = "../crates/steam-abi" }
 rtl = { path = "../crates/rtl" }
+# The system message texts of FormatMessage (D1115): CC BY 4.0 data.
+win32-messages = { path = "../crates/win32-messages" }
 pe-core = { path = "../crates/pe-core" }
 heap-core = { path = "../crates/heap-core" }
 manifest = { path = "../crates/manifest" }

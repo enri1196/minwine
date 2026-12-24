@@ -1,0 +1,10 @@
+[package]
+name = "win32-messages"
+description = "The texts of FORMAT_MESSAGE_FROM_SYSTEM (D1115). src/table.rs is generated from Microsoft's documentation and is under CC BY 4.0, not minwine's licence: docs/third-party/win32-messages. no_std, no dependencies; shared with kernelbase.dll."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

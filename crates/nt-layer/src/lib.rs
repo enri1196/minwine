@@ -1629,9 +1629,11 @@ impl NtLayer {
                 pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
-                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 =>
+                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32
+                    || class == nt_types::memory::PROCESS_IMAGE_FILE_NAME =>
             {
-                process::image_name(self, process, length, buffer.addr(), return_length)
+                let device = class == nt_types::memory::PROCESS_IMAGE_FILE_NAME;
+                process::image_name(self, process, device, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
                 if cpu_sets::has_class(class) =>

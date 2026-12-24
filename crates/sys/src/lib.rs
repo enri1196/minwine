@@ -88,6 +88,7 @@ pub mod media;
 pub mod mm;
 pub mod net;
 pub mod notify;
+pub mod pagemap;
 pub mod park;
 pub mod pipe;
 pub mod power;

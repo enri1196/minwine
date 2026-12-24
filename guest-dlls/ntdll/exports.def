@@ -817,3 +817,10 @@ ZwLockVirtualMemory = NtLockVirtualMemory
 ZwUnlockVirtualMemory = NtUnlockVirtualMemory
 ZwSetInformationVirtualMemory = NtSetInformationVirtualMemory
 ZwTerminateJobObject = NtTerminateJobObject
+; M11 (D1116): Unicode normalization and internationalized domain names
+; (normalize.rs).
+RtlNormalizeString
+RtlIsNormalizedString
+RtlIdnToAscii
+RtlIdnToNameprepUnicode
+RtlIdnToUnicode

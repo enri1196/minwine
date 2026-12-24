@@ -1,0 +1,51 @@
+default identifiers: 409 409 409
+converted: 409 409 407
+the first: 4, 3 long, Ex 4
+no flag: 4, 3 long, Ex 4
+the last: 8, 3 long, Ex 8
+at the start: 0, 3 long, Ex 0
+at the end: 4, 3 long, Ex 4
+a longer match: 1, 2 long, Ex 1
+a shorter match: 1, 1 long, Ex 1
+ignoring accents: 0, 4 long, Ex 0
+ordinal, the last: 4
+ordinal, at the start: -1, error 0
+ordinal, at the end: 4
+ordinal, case: -1, error 0
+ordinal, ignoring it: 1
+ordinal, a decomposed one: -1, error 0
+ordinal, a longer value: -1, error 0
+ordinal, no text: -1, error 87
+ordinal, a bad flag: -1, error 1004
+composed: "<c4><e9>x<0>" 4
+decomposed: "A<308>e<301>x<0>" 6
+compatibility: "Afi1<e9><0>" 6
+both: "Ae<301><0>" 4
+digits: "11 7x<0>" 6
+ligatures: "aeAEoe<0>" 7
+composed and decomposed: 0, error 1004
+ligatures and composed: 0, error 1004
+no flag: 0, error 1004
+into itself: 0, error 87
+no text: 0, error 87
+A: 4 "aex"
+C: "<1e69> <1e69> <fb01> <c5> <ac01> <2460><0>", error 0, normalized 0 1
+D: "s<323><307> s<323><307> <fb01> A<30a> <1100><1161><11a8> <2460><0>", error 0, normalized 0 1
+KC: "<1e69> <1e69> fi <c5> <ac01> 1<0>", error 0, normalized 0 1
+KD: "s<323><307> s<323><307> fi A<30a> <1100><1161><11a8> 1<0>", error 0, normalized 0 1
+another plane: "<d834><dd57><d834><dd65><4e3d><0>", error 0, normalized 0 1
+the size: enough
+"e<301>e<301>" of a counted string
+a small buffer: negative, error 122
+to ASCII: "xn--bcher-kva.example<0>" size 22
+an ideographic dot: "xn--fiq228c.com<0>" size 16
+ASCII already: "www.example.com<0>" size 16
+nameprep: "strasse.<e5>b<0>" size 11
+to Unicode: "b<fc>cher.example<0>" size 15
+a prohibited character: 0, error 123
+an empty label: 0, error 123
+a space: 0, error 123
+a hyphen first: 0, error 123
+unassigned, allowed: "xn--ab-19a<0>" size 11
+bad Punycode: 0, error 123
+a small buffer: 0, error 122

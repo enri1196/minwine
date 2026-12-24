@@ -24,6 +24,8 @@ pub struct Deps {
     pub mesa: Mesa,
     pub ffmpeg: Built,
     pub nasm: Built,
+    pub win32_messages: Texts,
+    pub unicode_text: Texts,
 }
 
 /// A pinned archive: where it comes from, its hash, and where it is unpacked.
@@ -104,6 +106,17 @@ pub struct Mesa {
     pub archive: Pin,
     pub dll_dir: String,
     pub dlls: Vec<PinnedFile>,
+    pub licenses: Vec<PinnedFile>,
+}
+
+/// Published texts that a table in the repository is generated from (D1115,
+/// D1116): each file is `base` and its `name`, a path. The vendored licence
+/// files are in `docs/third-party/<entry>/`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Texts {
+    pub base: String,
+    pub files: Vec<PinnedFile>,
     pub licenses: Vec<PinnedFile>,
 }
 
@@ -188,6 +201,19 @@ impl Deps {
                 }
                 files.iter().try_for_each(|f| pinned_file(&format!("[{entry}] {key}"), f))?;
             }
+        }
+        for (entry, t) in [("win32-messages", &self.win32_messages), ("unicode-text", &self.unicode_text)] {
+            if !t.base.starts_with("https://") || !t.base.ends_with('/') || t.base.contains(char::is_whitespace) {
+                return Err(format!("[{entry}] base: {:?} is not an https URL that ends in `/`", t.base));
+            }
+            if t.files.is_empty() || t.licenses.is_empty() {
+                return Err(format!("[{entry}]: has no files or no licenses"));
+            }
+            for f in &t.files {
+                relative(&format!("[{entry}] files"), &f.name)?;
+                hash(&format!("[{entry}] files: {}", f.name), &f.sha256, 64)?;
+            }
+            t.licenses.iter().try_for_each(|f| pinned_file(&format!("[{entry}] licenses"), f))?;
         }
         hash("[vkd3d-proton] commit", &v.commit, 40)?;
         pinned_file("[dxvk-nvapi] tests", &n.tests)
@@ -337,6 +363,10 @@ mod tests {
         pins.extend([&deps.cmake.archive, &deps.sdl3.archive, &deps.faudio.archive].map(|a| a.check_path.as_str()));
         for files in [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls] {
             pins.extend(files.iter().map(|f| f.sha256.as_str()));
+        }
+        for t in [&deps.win32_messages, &deps.unicode_text] {
+            pins.push(&t.base);
+            pins.extend(t.files.iter().map(|f| f.sha256.as_str()));
         }
         for path in util::walk(&root.join("xtask/src")).iter().filter(|p| p.extension().is_some_and(|e| e == "rs")) {
             let code = util::read(path).unwrap();

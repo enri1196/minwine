@@ -24,7 +24,8 @@
 //!   `clock` (D182);
 //! - [`nls`]: kernelbase's English (United States) locale information,
 //!   date and time pictures and word sort (D183); [`collation`]: the root
-//!   DUCET collation behind CompareStringW (D185); [`conio`]: UCRT conio's
+//!   DUCET collation behind CompareStringW (D185), and [`find`]: the
+//!   searches of FindNLSStringEx and FindStringOrdinal (D1117); [`conio`]: UCRT conio's
 //!   extended keys, pushback and line rules (D656); [`fdinherit`]: the
 //!   descriptor table a child receives in `lpReserved2` (D674 item 7);
 //!   [`spawn`]: the command line, environment block, program search and
@@ -62,6 +63,7 @@ pub mod collation;
 pub mod conio;
 pub mod fdinherit;
 pub mod fileinfo;
+pub mod find;
 pub mod locale;
 pub mod nls;
 pub mod sort;

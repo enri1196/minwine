@@ -69,6 +69,7 @@ mod timers;
 pub mod vm;
 pub mod wait_trace;
 pub mod window_trace;
+pub mod working_set;
 
 #[cfg(test)]
 mod testing;
@@ -150,11 +151,13 @@ impl From<LoadError> for RunError {
 #[derive(Debug)]
 pub struct LinuxHost {
     write_watch: Option<Result<sys::write_watch::WriteWatch, String>>,
+    /// Opened at the first working-set query (D1118).
+    page_map: std::cell::OnceCell<sys::pagemap::PageMap>,
 }
 
 impl LinuxHost {
     pub fn new() -> Self {
-        LinuxHost { write_watch: None }
+        LinuxHost { write_watch: None, page_map: std::cell::OnceCell::new() }
     }
 
     /// The open write watch: watched ranges exist only once it opened.
@@ -200,6 +203,29 @@ impl Host for LinuxHost {
 
     fn source_is_anonymous(source: &Self::Source) -> bool {
         source.is_anonymous()
+    }
+
+    /// `/proc` names a file's descriptor by its path, with a mark after it
+    /// once the file is deleted.
+    fn source_path(source: &Self::Source) -> Option<Vec<u8>> {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStringExt;
+        if source.is_anonymous() {
+            return None;
+        }
+        let link = std::fs::read_link(format!("/proc/self/fd/{}", source.descriptor().as_raw_fd())).ok()?;
+        Some(link.into_os_string().into_vec()).filter(|p| p.starts_with(b"/") && !p.ends_with(b" (deleted)"))
+    }
+
+    fn page_states(&self, addr: u64, out: &mut [sys::pagemap::PageState]) -> Result<(), HostError> {
+        let map = match self.page_map.get() {
+            Some(m) => m,
+            None => {
+                let m = sys::pagemap::PageMap::open().map_err(os)?;
+                self.page_map.get_or_init(|| m)
+            }
+        };
+        map.read(addr, out).map_err(os)
     }
 
     fn map_view(

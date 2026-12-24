@@ -657,3 +657,31 @@ fn put_block(le: u64, heap: u64, e: &ProcessHeapEntry, index: u32) {
         heap_id: heap,
     });
 }
+
+/// `BOOL Toolhelp32ReadProcessMemory(DWORD th32ProcessID, LPCVOID
+/// lpBaseAddress, LPVOID lpBuffer, SIZE_T cbRead, SIZE_T
+/// *lpNumberOfBytesRead)` (D1118): `ReadProcessMemory` on the process with
+/// that id, 0 for this one (Learn), opened with `PROCESS_VM_READ`; its
+/// errors are those of the two calls (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn Toolhelp32ReadProcessMemory(pid: u32, base: u64, buffer: u64, size: u64, read: u64) -> u32 {
+    const PROCESS_VM_READ: u32 = 0x10;
+    const CURRENT_PROCESS: u64 = u64::MAX;
+    if pid == 0 {
+        return imports::ReadProcessMemory(CURRENT_PROCESS, base, buffer, size, read);
+    }
+    // `ReadProcessMemory` asks the id of a handle, which takes the limited
+    // right too.
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    let h = imports::OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if h == 0 {
+        return FALSE;
+    }
+    let ok = imports::ReadProcessMemory(h, base, buffer, size, read);
+    let error = imports::GetLastError();
+    imports::CloseHandle(h);
+    if ok == FALSE {
+        imports::SetLastError(error);
+    }
+    ok
+}

@@ -954,6 +954,7 @@ dependencies = [
  "pe-core",
  "rtl",
  "shell",
+ "win32-messages",
 ]
 
 [[package]]
@@ -1885,6 +1886,10 @@ version = "0.0.1"
 dependencies = [
  "nt-types",
 ]
+
+[[package]]
+name = "win32-messages"
+version = "0.0.1"
 
 [[package]]
 name = "winhttp"

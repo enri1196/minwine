@@ -23,6 +23,7 @@ mod loopback;
 mod m9;
 mod m9check;
 mod mesa;
+mod messages;
 mod nvapi;
 mod oracle;
 mod package;
@@ -33,8 +34,10 @@ mod steamgen;
 mod sway;
 mod target_run;
 mod targets;
+mod texts;
 mod threadcpu;
 mod tone;
+mod unicode;
 mod util;
 mod vkd3d;
 mod vkgen;
@@ -68,6 +71,10 @@ API coverage
   keyboard-tables [probe-stdout.txt] [--check] the Windows layouts of crates/keyboard from native run r2 (D407)
   gamepad-db [--check] [--commit <sha> --sha256 <hash>]
                                               the pinned SDL_GameControllerDB's Linux mappings into crates/sys/data (D455)
+  message-table [--check]                     the system message texts of crates/win32-messages from the pinned
+                                              MicrosoftDocs pages (D1115); downloads them once
+  unicode-tables [--check]                    the normalization and IDNA tables of crates/rtl from the
+                                              unicode-normalization crate and the pinned RFC 3454 (D1116)
   vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
   steam-gen [--check|--report]                the Steam bridge's tables from api/steam/interfaces.txt (D787); --report
                                               counts its slots per interface and why= class (D1038)
@@ -446,6 +453,14 @@ fn main() -> ExitCode {
         "mesa-stage" => no_more(&args).and_then(|()| mesa::stage(&root)),
         "nvapi-check" => no_more(&args).and_then(|()| nvapi::check(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
+        "message-table" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| messages::run(&root, check))
+        }
+        "unicode-tables" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| unicode::run(&root, check))
+        }
         "vk-gen" => vkgen::run(&root, &args),
         "steam-gen" => steamgen::run(&root, &args),
         "steam-check" => steamcheck::run(&root, &args),

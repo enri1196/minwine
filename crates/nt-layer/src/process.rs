@@ -483,26 +483,32 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
     })())
 }
 
-/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D543): the main
-/// image's path as a `UNICODE_STRING` whose buffer follows it, for the
-/// process itself or a family member, with
-/// `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too small is
-/// `STATUS_INFO_LENGTH_MISMATCH` with the size in `ReturnLength`; a member
-/// whose path was too long to record is `STATUS_NAME_TOO_LONG`.
+/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D543), and
+/// `ProcessImageFileName` with `device` (D1118), which gives the path in
+/// device form (Learn's `GetProcessImageFileName`): the main image's path as
+/// a `UNICODE_STRING` whose buffer follows it, for the process itself or a
+/// family member, with `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too
+/// small is `STATUS_INFO_LENGTH_MISMATCH` with the size in `ReturnLength`; a
+/// member whose path was too long to record is `STATUS_NAME_TOO_LONG`.
 pub(crate) fn image_name(
     b: &NtLayer,
     h: Handle,
+    device: bool,
     length: u32,
     buffer: u64,
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
-    let units = match process_of(b, h, pr::QUERY_LIMITED_INFORMATION)? {
+    let mut units = match process_of(b, h, pr::QUERY_LIMITED_INFORMATION)? {
         Proc::Current => b.image_path.clone(),
         Proc::Child(c) => {
             let f = b.engine.family().ok_or(NtStatus::UNSUCCESSFUL)?;
             f.image_path_of_pid(c.pid)?.ok_or(NtStatus::UNSUCCESSFUL)?
         }
     };
+    if device {
+        let path = String::from_utf16_lossy(&units);
+        units = crate::vfs::Root::device_path(&path).ok_or(NtStatus::UNSUCCESSFUL)?.encode_utf16().collect();
+    }
     let size = UnicodeString::SIZE + 2 * units.len() + 2;
     let mut outputs = Vec::new();
     if let Some(rl) = return_length {

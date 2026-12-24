@@ -719,9 +719,13 @@ PEB and the TEB. The exe and the DLLs go at their preferred bases if those
 are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
-It answers `MemoryBasicInformation` (class 0) and `MemoryRegionInformation`
-(class 3: the whole allocation, 32 or 48 bytes, D997); the other classes
-below 16 are `STATUS_NOT_IMPLEMENTED`.
+It answers `MemoryBasicInformation` (class 0), `MemoryRegionInformation`
+(class 3: the whole allocation, 32 or 48 bytes, D997) and, for the working
+set and mapped files (D1118), `MemoryWorkingSetInformation` (1: a count and
+8 bytes a page), `MemoryMappedFilenameInformation` (2: a `UNICODE_STRING` and
+its text, a device path) and `MemoryWorkingSetExInformation` (4: 16-byte
+entries, addresses in and attributes out); the other classes below 16 are
+`STATUS_NOT_IMPLEMENTED`. The class numbers are phnt's, not observed.
 
 ## Process entry (M2 to M7)
 

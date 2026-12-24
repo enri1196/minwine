@@ -1,0 +1,8 @@
+# M11 (tests/guest-progs/m11_k32_text.c): the default locale identifiers,
+# FindNLSString, FindNLSStringEx, FindStringOrdinal, FoldStringA, FoldStringW,
+# NormalizeString, IsNormalizedString, IdnToAscii, IdnToNameprepUnicode and
+# IdnToUnicode, as Learn documents them and Wine 11.23 answers alike: what they
+# find and give, the sizes, and the errors (D107, D1116, D1117). No native run of
+# it yet. Case m11_k32_text_selfcheck has the rest.
+exe = m11_k32_text.exe
+since = M11

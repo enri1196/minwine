@@ -36,6 +36,17 @@ impl Root {
         }
     }
 
+    /// The DOS path `dos` in the device form `NtQueryVirtualMemory` and
+    /// `NtQueryInformationProcess` name files by (D1118); `None` for a path
+    /// that is not on `C:` or `Z:`.
+    pub fn device_path(dos: &str) -> Option<String> {
+        let (root, rest) = [Root::C, Root::Z].into_iter().find_map(|r| {
+            let (drive, rest) = dos.split_at_checked(2)?;
+            r.prefix().ends_with(&drive.to_ascii_uppercase()).then_some((r, rest))
+        })?;
+        rest.starts_with('\\').then(|| format!("{}{rest}", root.device_prefix()))
+    }
+
     fn prefix(self) -> &'static str {
         match self {
             Root::C => r"\??\C:",

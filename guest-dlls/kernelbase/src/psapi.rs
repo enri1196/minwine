@@ -305,8 +305,8 @@ pub extern "system" fn ReadProcessMemory(h: u64, base: u64, buffer: u64, size: u
 
 /// `PROCESS_QUERY_INFORMATION` and `PROCESS_VM_READ`, which listing a
 /// process's modules needs (Learn).
-const PROCESS_QUERY_INFORMATION: u32 = 0x400;
-const PROCESS_VM_READ: u32 = 0x10;
+pub(crate) const PROCESS_QUERY_INFORMATION: u32 = 0x400;
+pub(crate) const PROCESS_VM_READ: u32 = 0x10;
 /// `ERROR_PARTIAL_COPY`.
 const ERROR_PARTIAL_COPY: u32 = 299;
 /// `LIST_MODULES_32BIT` and `LIST_MODULES_64BIT`.

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1097 entries: 1084 active, 13 superseded.
+1101 entries: 1088 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1117,6 +1117,10 @@ is in `claude.md`, section "Decisions".
 | D1111 | VirtualLock locks, WriteProcessMemory writes code, and what discarded and offered pages hold | active | M11 | — | — | [D1111-virtuallock-locks-writeprocessmemory-writes-code-and-the-discard-offer-and-prefetch-calls.md](D1111-virtuallock-locks-writeprocessmemory-writes-code-and-the-discard-offer-and-prefetch-calls.md) |
 | D1112 | Process settings are kept and read back, and the system queries of kernel32 | active | M11 | — | — | [D1112-process-settings-are-kept-and-read-back-and-the-system-queries-of-kernel32.md](D1112-process-settings-are-kept-and-read-back-and-the-system-queries-of-kernel32.md) |
 | D1113 | TerminateJobObject ends the processes of a job, and the job functions Windows dropped (amends D798) | active | M11 | — | — | [D1113-terminatejobobject-ends-the-processes-of-a-job-and-the-job-functions-windows-dropped.md](D1113-terminatejobobject-ends-the-processes-of-a-job-and-the-job-functions-windows-dropped.md) |
+| D1115 | FormatMessage reads message tables, and the system's texts come from Microsoft's documentation | active | M11 | — | — | [D1115-message-texts-from-module-tables-and-from-microsoft-s-documentation.md](D1115-message-texts-from-module-tables-and-from-microsoft-s-documentation.md) |
+| D1116 | Unicode normalization and IDNA2003 names over generated tables | active | M11 | — | — | [D1116-normalization-and-idna2003-over-generated-tables.md](D1116-normalization-and-idna2003-over-generated-tables.md) |
+| D1117 | Text searches, FoldString and the default locale identifiers | active | M11 | — | — | [D1117-text-searches-folding-and-the-default-locale-identifiers.md](D1117-text-searches-folding-and-the-default-locale-identifiers.md) |
+| D1118 | The working set, mapped file names and the rest of the process status functions | active | M11 | — | — | [D1118-the-working-set-mapped-file-names-and-the-rest-of-psapi.md](D1118-the-working-set-mapped-file-names-and-the-rest-of-psapi.md) |
 | D1119 | LoadLibraryEx maps data files and image resources behind tagged handles | active | M11 | — | — | [D1119-loadlibraryex-maps-data-files-and-image-resources-behind-tagged-handles.md](D1119-loadlibraryex-maps-data-files-and-image-resources-behind-tagged-handles.md) |
 | D1120 | Files open by id, and paths may refuse reparse points | active | M11 | — | — | [D1120-files-open-by-id-and-paths-may-refuse-reparse-points.md](D1120-files-open-by-id-and-paths-may-refuse-reparse-points.md) |
 | D1121 | 0x0011002C sets a pipe attribute; the GET request is 0x00110028 | active | M11 | — | — | [D1121-0x11002c-sets-a-pipe-attribute.md](D1121-0x11002c-sets-a-pipe-attribute.md) |

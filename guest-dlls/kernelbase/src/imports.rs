@@ -85,6 +85,12 @@ guest_common::imports! {
     fn LdrResolveDelayLoadedAPI(base: u64, descriptor: u64, dll_hook: u64, sys_hook: u64, thunk: u64, flags: u32) -> u64;
     fn LdrResolveDelayLoadsFromDll(base: u64, name: u64, flags: u32) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
+    fn RtlFindMessage(base: u64, kind: u32, language: u32, id: u32, out: u64) -> u32;
+    fn RtlNormalizeString(form: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32;
+    fn RtlIsNormalizedString(form: u32, src: u64, len: i32, normalized: u64) -> u32;
+    fn RtlIdnToAscii(flags: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32;
+    fn RtlIdnToNameprepUnicode(flags: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32;
+    fn RtlIdnToUnicode(flags: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32;
     fn NtQueryDefaultUILanguage(out: u64) -> u32;
     fn NtAllocateLocallyUniqueId(luid: u64) -> u32;
     fn NtQueryInstallUILanguage(out: u64) -> u32;

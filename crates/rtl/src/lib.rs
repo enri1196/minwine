@@ -42,7 +42,11 @@
 //! - [`md5`], `MD5Init`, `MD5Update` and `MD5Final` over an `MD5_CTX`
 //!   (D971);
 //! - [`procparams`], the blocks of `RtlCreateProcessParametersEx` and
-//!   their normal and offset forms (D986).
+//!   their normal and offset forms (D986);
+//! - [`normalize`], the Unicode normalization forms, and [`idn`], domain
+//!   names in IDNA2003 (D1116);
+//! - [`message_table`], the messages of an `RT_MESSAGETABLE` resource
+//!   (D1115).
 
 #![no_std]
 
@@ -62,9 +66,12 @@ pub mod except;
 pub mod fiber;
 pub mod hash;
 pub mod heap;
+pub mod idn;
 pub mod md5;
 pub mod message;
+pub mod message_table;
 pub mod mui;
+pub mod normalize;
 pub mod number;
 pub mod path;
 pub mod privilege;
@@ -79,6 +86,8 @@ pub mod stackwalk;
 pub mod time;
 pub mod tone;
 pub mod uilang;
+#[rustfmt::skip]
+mod unicode_data;
 pub mod unwind;
 pub mod utf8;
 pub mod version;

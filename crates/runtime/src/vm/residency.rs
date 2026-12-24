@@ -58,6 +58,11 @@ impl<H: Host> Vm<H> {
         parts
     }
 
+    /// Whether the page at `page` is locked (D1118).
+    pub fn is_locked(&self, page: u64) -> bool {
+        self.locked.range(..=page).next_back().is_some_and(|(_, &end)| page < end)
+    }
+
     /// Forget the locks of `[start, end)`, the parts outside it kept.
     fn forget_locks(&mut self, start: u64, end: u64) {
         let from = self.locked.range(..=start).next_back().map_or(start, |(&a, _)| a);

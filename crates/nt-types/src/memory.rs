@@ -56,9 +56,20 @@ pub const WRITE_WATCH_FLAG_RESET: u32 = 0x01;
 
 /// `MEMORY_INFORMATION_CLASS`.
 pub const MEMORY_BASIC_INFORMATION: u32 = 0;
+/// `MemoryWorkingSetInformation` (phnt's number, not observed): what
+/// `QueryWorkingSet` returns, a count and a `PSAPI_WORKING_SET_BLOCK` per
+/// page (D1118).
+pub const MEMORY_WORKING_SET_INFORMATION: u32 = 1;
+/// `MemoryMappedFilenameInformation` (phnt's number, not observed): the
+/// mapped file's NT path as a `UNICODE_STRING` (D1118).
+pub const MEMORY_MAPPED_FILENAME_INFORMATION: u32 = 2;
 /// `MemoryRegionInformation` (phnt's number, not observed): a
 /// `MEMORY_REGION_INFORMATION` of the whole allocation (D997).
 pub const MEMORY_REGION_INFORMATION: u32 = 3;
+/// `MemoryWorkingSetExInformation` (phnt's number, not observed): an array
+/// of `PSAPI_WORKING_SET_EX_INFORMATION`, the addresses in and the
+/// attributes out (D1118).
+pub const MEMORY_WORKING_SET_EX_INFORMATION: u32 = 4;
 /// `MEMORY_REGION_INFORMATION`'s region type bits (Learn's
 /// `WIN32_MEMORY_REGION_INFORMATION`, D997).
 pub const REGION_PRIVATE: u32 = 0x1;
@@ -73,6 +84,9 @@ pub const PROCESS_TIMES: u32 = 4;
 /// `ProcessHandleCount` (phnt's number, not observed): a `ULONG`, or a
 /// `PROCESS_HANDLE_INFORMATION` (count and high watermark) (D832).
 pub const PROCESS_HANDLE_COUNT: u32 = 20;
+/// `ProcessImageFileName` (Learn's `NtQueryInformationProcess`): the image
+/// path as a UNICODE_STRING, in device form (D1118).
+pub const PROCESS_IMAGE_FILE_NAME: u32 = 27;
 pub const PROCESS_COOKIE: u32 = 36;
 /// `ProcessCycleTime` (phnt's number, not observed): a
 /// `PROCESS_CYCLE_TIME_INFORMATION`, the accumulated cycles and the current

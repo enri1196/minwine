@@ -38,6 +38,7 @@ use std::fmt;
 use std::ops::Range;
 
 use nt_types::layout::{ALLOCATION_GRANULARITY, PAGE_SIZE};
+use sys::pagemap::PageState;
 
 /// Windows page protection (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +245,17 @@ pub trait Host: Send + 'static {
 
     /// Whether this source is pagefile-backed, without host I/O (D173).
     fn source_is_anonymous(source: &Self::Source) -> bool;
+
+    /// The host path of the file a source is, for a file still there
+    /// (D1118).
+    fn source_path(_source: &Self::Source) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// The states of the `out.len()` pages from `addr` on (D1118).
+    fn page_states(&self, _addr: u64, _out: &mut [PageState]) -> Result<(), HostError> {
+        Err(HostError::Other("no page states on this host".into()))
+    }
 
     /// Reserve `len` bytes at exactly `addr`, inaccessible, without
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
@@ -560,6 +572,36 @@ impl<H: Host> Vm<H> {
             committed: r.pages.committed() * PAGE_SIZE,
             pagefile_view: r.view.as_ref().map(|v| H::source_is_anonymous(&v.source)),
         })
+    }
+
+    /// Call `f` with each page of `range` that is in memory and committed
+    /// with an access, ascending: its address, protection and state (D1118).
+    pub fn residents(&self, range: Range<u64>, mut f: impl FnMut(u64, Protect, PageState)) -> Result<(), VmError> {
+        /// Pages asked of the host at once.
+        const CHUNK: u64 = 4096;
+        let mut states = Vec::new();
+        let first = self.region_at(range.start).map_or(range.start, |(base, _, _)| base);
+        for r in self.regions.range(first..range.end.max(first)).map(|(_, r)| r) {
+            let (start, end) = (align_down(range.start, PAGE_SIZE).max(r.base), range.end.min(r.end()));
+            if start >= end {
+                continue;
+            }
+            for (a, b, state) in r.pages.runs_in(r.page_index(start), (end - r.base).div_ceil(PAGE_SIZE)) {
+                let Some(protect) = state.filter(|p| *p != Protect::NoAccess) else { continue };
+                let mut at = a;
+                while at < b {
+                    let n = (b - at).min(CHUNK);
+                    states.clear();
+                    states.resize(n as usize, PageState::default());
+                    self.host.page_states(r.base + at * PAGE_SIZE, &mut states)?;
+                    for (i, s) in states.iter().enumerate().filter(|(_, s)| s.present) {
+                        f(r.base + (at + i as u64) * PAGE_SIZE, protect, *s);
+                    }
+                    at += n;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Page-aligned `[addr, addr + size)`, rounded outwards.

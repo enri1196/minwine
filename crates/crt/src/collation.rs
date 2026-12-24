@@ -14,6 +14,7 @@ use crate::nls::{
     NORM_IGNORESYMBOLS, NORM_IGNOREWIDTH, SORT_DIGITSASNUMBERS, SORT_STRINGSORT,
 };
 use core::cmp::Ordering;
+use core::ops::RangeInclusive;
 
 #[path = "collation_data.rs"]
 mod data;
@@ -36,6 +37,20 @@ struct Opts {
     width: bool,
     kana: bool,
     string: bool,
+}
+
+impl Opts {
+    fn of(flags: u32) -> Opts {
+        let ignore_symbols = flags & NORM_IGNORESYMBOLS != 0;
+        Opts {
+            word: flags & SORT_STRINGSORT == 0 && !ignore_symbols,
+            ignore_symbols,
+            numbers: flags & SORT_DIGITSASNUMBERS != 0,
+            width: flags & NORM_IGNOREWIDTH != 0,
+            kana: flags & NORM_IGNOREKANATYPE != 0,
+            string: flags & SORT_STRINGSORT != 0 && !ignore_symbols,
+        }
+    }
 }
 
 fn primary(e: u32) -> u32 {
@@ -109,7 +124,7 @@ fn implicit(cp: u32) -> Option<[u32; 2]> {
 }
 
 /// The value of a decimal digit (one element whose primary is a digit's).
-fn digit(cp: u32) -> Option<u32> {
+pub fn digit(cp: u32) -> Option<u32> {
     let entry = single(cp)?;
     if entry & COUNT != 1 {
         return None;
@@ -166,6 +181,20 @@ impl<'s, S: Fn(usize) -> u16> Elements<'s, S> {
             let (cp, len) = decode(self.s, self.n, at);
             (fold(cp, self.o), len)
         })
+    }
+
+    /// Read the next character and queue its elements; false at the end.
+    fn advance(&mut self) -> bool {
+        let at = self.pos;
+        let Some((cp, len)) = self.next_cp() else { return false };
+        self.pos += len;
+        self.weigh(cp, at, true);
+        true
+    }
+
+    /// Is every element of the characters read so far taken?
+    fn idle(&self) -> bool {
+        self.pending.is_empty() && self.extra_at == self.extra_len && self.jamo_len == 0
     }
 
     fn set_extra(&mut self, e: [u32; 2], len: usize) {
@@ -274,10 +303,9 @@ impl<S: Fn(usize) -> u16> Iterator for Elements<'_, S> {
                 self.weigh(cp, self.pos, false);
                 continue;
             }
-            let at = self.pos;
-            let (cp, len) = self.next_cp()?;
-            self.pos += len;
-            self.weigh(cp, at, true);
+            if !self.advance() {
+                return None;
+            }
         }
     }
 }
@@ -393,18 +421,77 @@ fn special(a: &impl Fn(usize) -> u16, la: usize, b: &impl Fn(usize) -> u16, lb: 
     }
 }
 
+/// The lengths at which a start of `text` (`n` units) has the primary weights
+/// of `value` (`vn` units), and so may compare equal to it under `flags`:
+/// from the end of the last character that weighs to the next one that does.
+/// `None` when it has other weights, or ends inside a character's.
+pub fn ends(
+    text: &impl Fn(usize) -> u16,
+    n: usize,
+    value: &impl Fn(usize) -> u16,
+    vn: usize,
+    flags: u32,
+) -> Option<RangeInclusive<usize>> {
+    let o = Opts::of(flags);
+    let mut e = Elements::new(text, n, o);
+    for want in Elements::new(value, vn, o).map(primary).filter(|&p| p != 0) {
+        if e.by_ref().map(primary).find(|&p| p != 0) != Some(want) {
+            return None;
+        }
+    }
+    let mut found = None;
+    loop {
+        while !e.idle() {
+            if e.next().is_some_and(|e| primary(e) != 0) {
+                return found;
+            }
+        }
+        found = Some(found.map_or(e.pos, |f: RangeInclusive<usize>| *f.start())..=e.pos);
+        if !e.advance() {
+            return found;
+        }
+    }
+}
+
+/// Has the first character of `text` (`n` units) no weight at all under
+/// `flags`, as a soft hyphen has none?
+pub fn is_ignored(text: &impl Fn(usize) -> u16, n: usize, flags: u32) -> bool {
+    let o = Opts::of(flags);
+    let mut e = Elements::new(text, n, o);
+    if o.word && n > 0 && matches!(u32::from(text(0)), HYPHEN | APOSTROPHE) {
+        return false;
+    }
+    if !e.advance() {
+        return false;
+    }
+    while !e.idle() {
+        if e.next().is_some_and(|e| e != 0) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is the first character of `text` (`n` units) a mark on the one before it:
+/// has it only weights below the primary level?
+pub fn is_mark(text: &impl Fn(usize) -> u16, n: usize) -> bool {
+    let mut e = Elements::new(text, n, Opts::of(0));
+    e.advance();
+    let mut mark = false;
+    while !e.idle() {
+        match e.next() {
+            Some(e) if primary(e) != 0 => return false,
+            Some(e) => mark |= secondary(e) != 0,
+            None => break,
+        }
+    }
+    mark
+}
+
 /// Compare `a` (`la` units) and `b` (`lb` units) with CompareString
 /// `flags` already checked against [`crate::nls::COMPARE_FLAGS`] (D185).
 pub fn compare(a: impl Fn(usize) -> u16, la: usize, b: impl Fn(usize) -> u16, lb: usize, flags: u32) -> Ordering {
-    let ignore_symbols = flags & NORM_IGNORESYMBOLS != 0;
-    let o = Opts {
-        word: flags & SORT_STRINGSORT == 0 && !ignore_symbols,
-        ignore_symbols,
-        numbers: flags & SORT_DIGITSASNUMBERS != 0,
-        width: flags & NORM_IGNOREWIDTH != 0,
-        kana: flags & NORM_IGNOREKANATYPE != 0,
-        string: flags & SORT_STRINGSORT != 0 && !ignore_symbols,
-    };
+    let o = Opts::of(flags);
     let ea = || Elements::new(&a, la, o);
     let eb = || Elements::new(&b, lb, o);
     // NORM_IGNORENONSPACE ignores the secondary level; it and

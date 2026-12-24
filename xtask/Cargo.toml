@@ -21,6 +21,8 @@ rustix.workspace = true
 # (at the lock's version). Reading only: no `display`, so no TOML writer.
 serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
+# D1116: the Unicode data of `unicode-tables`. Never in a guest DLL (D976).
+unicode-normalization.workspace = true
 
 [lints]
 workspace = true

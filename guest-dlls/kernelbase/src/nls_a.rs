@@ -25,7 +25,7 @@ fn utf8(flags: u32) -> bool {
 
 /// The `n` ANSI bytes at `s` as UTF-16 units, NUL-terminated on the
 /// process heap, and their count (embedded NULs kept).
-fn widen(utf8: bool, s: u64, n: usize) -> Option<(HeapBlock, usize)> {
+pub(crate) fn widen(utf8: bool, s: u64, n: usize) -> Option<(HeapBlock, usize)> {
     let mut units = 0usize;
     crate::ansi::decode_as(utf8, s, n, |_| units += 1);
     let w = HeapBlock::new(2 * (units as u64 + 1))?;
@@ -41,7 +41,7 @@ fn widen(utf8: bool, s: u64, n: usize) -> Option<(HeapBlock, usize)> {
 /// The `n` UTF-16 units at `w` as ANSI bytes at `dst` of `cap` bytes, the
 /// buffer rules of the A forms (Learn): `cap` 0 asks for the size, a
 /// smaller buffer is `ERROR_INSUFFICIENT_BUFFER`. Returns the bytes, or 0.
-fn narrow(utf8: bool, w: u64, n: usize, dst: u64, cap: i32) -> i32 {
+pub(crate) fn narrow(utf8: bool, w: u64, n: usize, dst: u64, cap: i32) -> i32 {
     let units = || (0..n).map(|i| GuestPtr::<u16>::new(w).add(i).read());
     let need = if utf8 {
         let mut k = 0usize;

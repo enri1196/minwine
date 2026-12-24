@@ -1,0 +1,171 @@
+//! The searches of `FindNLSStringEx` and `FindStringOrdinal` (D1117),
+//! without guest memory.
+
+use crate::collation;
+
+/// The find flags of both functions.
+const FIND_STARTSWITH: u32 = 0x10_0000;
+const FIND_ENDSWITH: u32 = 0x20_0000;
+const FIND_FROMSTART: u32 = 0x40_0000;
+const FIND_FROMEND: u32 = 0x80_0000;
+
+/// Where to look for the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    FromStart,
+    FromEnd,
+    StartsWith,
+    EndsWith,
+}
+
+impl Mode {
+    /// The mode in `flags` and the flags that are left; `None` for two modes
+    /// at once (Learn: "mutually exclusive"). None is `FIND_FROMSTART`.
+    pub fn split(flags: u32) -> Option<(Mode, u32)> {
+        let all = FIND_STARTSWITH | FIND_ENDSWITH | FIND_FROMSTART | FIND_FROMEND;
+        let mode = match flags & all {
+            0 | FIND_FROMSTART => Mode::FromStart,
+            FIND_FROMEND => Mode::FromEnd,
+            FIND_STARTSWITH => Mode::StartsWith,
+            FIND_ENDSWITH => Mode::EndsWith,
+            _ => return None,
+        };
+        Some((mode, flags & !all))
+    }
+}
+
+/// The start in a text of `n` units, tried in `mode`'s order, for which
+/// `at` finds something.
+fn search<T>(mode: Mode, n: usize, mut at: impl FnMut(usize) -> Option<T>) -> Option<T> {
+    match mode {
+        Mode::FromStart => (0..=n).find_map(at),
+        Mode::FromEnd | Mode::EndsWith => (0..=n).rev().find_map(at),
+        Mode::StartsWith => at(0),
+    }
+}
+
+/// `FindStringOrdinal`: the index in a text of `n` units of a value of `vn`,
+/// units compared by `same(text index, value index)`.
+pub fn ordinal(mode: Mode, n: usize, vn: usize, same: impl Fn(usize, usize) -> bool) -> Option<usize> {
+    let last = n.checked_sub(vn)?;
+    let at = |i: usize| (0..vn).all(|k| same(i + k, k)).then_some(i);
+    if mode == Mode::EndsWith { at(last) } else { search(mode, last, at) }
+}
+
+/// `FindNLSStringEx`: the index and length of the part of the `n` units
+/// `text` that compares equal to the `vn` units `value` under the CompareString
+/// `flags`. `equal(start, length)` is that comparison.
+///
+/// A match takes whole characters with the marks on them: "a" is not found
+/// in "a" + U+030A unless the flags ignore the mark, and then the match has
+/// it too. A match does not begin with a character that has no weight, as
+/// Learn documents for .NET's `CompareInfo.IndexOf`, which calls this function:
+/// a soft hyphen and "m" are found in "ani" + U+00AD + "mal" at 4. Learn says
+/// that the lengths can differ; which of several equal lengths Windows gives
+/// (here the longest) is inferred.
+pub fn linguistic(
+    mode: Mode,
+    text: impl Fn(usize) -> u16,
+    n: usize,
+    value: impl Fn(usize) -> u16,
+    vn: usize,
+    flags: u32,
+    equal: impl Fn(usize, usize) -> bool,
+) -> Option<(usize, usize)> {
+    let inside = |i: usize| {
+        i > 0
+            && i < n
+            && ((text(i) & 0xFC00 == 0xDC00 && text(i - 1) & 0xFC00 == 0xD800)
+                || collation::is_mark(&|k| text(i + k), n - i))
+    };
+    let weighs =
+        |t: &dyn Fn(usize) -> u16, n: usize| (0..n).any(|i| !collation::is_ignored(&|k| t(i + k), n - i, flags));
+    let skip = mode != Mode::StartsWith && weighs(&value, vn);
+    search(mode, n, |start| {
+        if inside(start) || (skip && collation::is_ignored(&|k| text(start + k), n - start, flags)) {
+            return None;
+        }
+        let ends = collation::ends(&|k| text(start + k), n - start, &value, vn, flags)?;
+        ends.rev()
+            .filter(|&len| (mode != Mode::EndsWith || start + len == n) && !inside(start + len))
+            .find(|&len| equal(start, len))
+            .map(|len| (start, len))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use std::vec::Vec;
+
+    use super::*;
+    use crate::nls::{NORM_IGNORECASE, NORM_IGNORENONSPACE, NORM_IGNORESYMBOLS};
+
+    fn units(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    fn nls(mode: Mode, text: &str, value: &str, flags: u32) -> Option<(usize, usize)> {
+        let (t, v) = (units(text), units(value));
+        linguistic(
+            mode,
+            |i| t[i],
+            t.len(),
+            |i| v[i],
+            v.len(),
+            flags,
+            |at, len| collation::compare(|i| t[at + i], len, |i| v[i], v.len(), flags).is_eq(),
+        )
+    }
+
+    #[test]
+    fn the_modes_exclude_each_other() {
+        assert_eq!(Mode::split(1), Some((Mode::FromStart, 1)));
+        assert_eq!(Mode::split(FIND_FROMEND | 1), Some((Mode::FromEnd, 1)));
+        assert_eq!(Mode::split(FIND_FROMEND | FIND_FROMSTART), None);
+    }
+
+    #[test]
+    fn ordinal_searches() {
+        let find = |mode, t: &str, v: &str| {
+            let (t, v) = (units(t), units(v));
+            ordinal(mode, t.len(), v.len(), |i, k| t[i] == v[k])
+        };
+        assert_eq!(find(Mode::FromStart, "abcabc", "bc"), Some(1));
+        assert_eq!(find(Mode::FromEnd, "abcabc", "bc"), Some(4));
+        assert_eq!(find(Mode::StartsWith, "abcabc", "bc"), None);
+        assert_eq!(find(Mode::StartsWith, "abcabc", "abc"), Some(0));
+        assert_eq!(find(Mode::EndsWith, "abcabc", "abc"), Some(3));
+        assert_eq!(find(Mode::EndsWith, "abcabc", "ab"), None);
+        assert_eq!(find(Mode::FromStart, "ab", "abc"), None);
+        assert_eq!((find(Mode::FromStart, "ab", ""), find(Mode::FromEnd, "ab", "")), (Some(0), Some(2)));
+    }
+
+    #[test]
+    fn linguistic_searches() {
+        use Mode::*;
+        assert_eq!(nls(FromStart, "one Two two", "two", 0), Some((8, 3)));
+        assert_eq!(nls(FromStart, "one Two two", "two", NORM_IGNORECASE), Some((4, 3)));
+        assert_eq!(nls(FromEnd, "two Two one", "two", NORM_IGNORECASE), Some((4, 3)));
+        assert_eq!(nls(StartsWith, "one two", "one", 0), Some((0, 3)));
+        assert_eq!(nls(StartsWith, "one two", "two", 0), None);
+        assert_eq!(nls(EndsWith, "one two", "TWO", NORM_IGNORECASE), Some((4, 3)));
+        assert_eq!(nls(EndsWith, "one two", "one", 0), None);
+        // Learn's example of two lengths: A ring, composed and not.
+        assert_eq!(nls(FromStart, "xA\u{30a}y", "\u{c5}", 0), Some((1, 2)));
+        assert_eq!(nls(FromStart, "x\u{c5}y", "A\u{30a}", 0), Some((1, 1)));
+        assert_eq!(nls(FromStart, "xA\u{30a}y", "A", 0), None);
+        assert_eq!(nls(FromStart, "xA\u{30a}y", "A", NORM_IGNORENONSPACE), Some((1, 2)));
+        assert_eq!(nls(FromStart, "a co-op", "co-", 0), Some((2, 3)));
+        assert_eq!(nls(FromStart, "a co-op", "co", 0), Some((2, 2)));
+        assert_eq!(nls(FromStart, "a co-op", "coop", 0), None);
+        assert_eq!(nls(FromStart, "a co-op", "coop", NORM_IGNORESYMBOLS), Some((2, 5)));
+        // Learn's soft hyphen examples of CompareInfo.IndexOf.
+        assert_eq!(nls(FromStart, "ani\u{ad}mal", "\u{ad}m", 0), Some((4, 1)));
+        assert_eq!(nls(FromStart, "animal", "\u{ad}m", 0), Some((3, 1)));
+        assert_eq!(nls(FromStart, "animal", "\u{ad}", 0).map(|m| m.0), Some(0));
+        // A part of an expansion is no match.
+        assert_eq!(nls(FromStart, "\u{fb01}", "f", NORM_IGNORECASE), None);
+    }
+}

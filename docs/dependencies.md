@@ -3,13 +3,15 @@
 This record is the pin table for M9 Task 02 (`docs/m9-implementation-tasks.md`).
 Every upstream input is named by an exact version, a commit or a SHA-256, and a
 licence. Nothing is fetched by a build or at application start. Only
-`cargo xtask fetch-tools` (and the build commands that call it) and
-`cargo xtask gamepad-db` download, and each file is checked against its
+`cargo xtask fetch-tools` (and the build commands that call it),
+`cargo xtask gamepad-db`, `cargo xtask message-table` and
+`cargo xtask unicode-tables` download, and each file is checked against its
 SHA-256 before it is unpacked or used.
 
 The pins of SDL3, FAudio, DXVK, vkd3d-proton, DXVK-NVAPI, Mesa, FFmpeg, NASM
 and CMake that `xtask` downloads by (version, URL, SHA-256, folders, and the
-hashes of the staged DLLs and the licences) are in `xtask/deps.toml` (D1083).
+hashes of the staged DLLs and the licences) are in `xtask/deps.toml` (D1083),
+with those of the two texts tables are generated from (D1115, D1116).
 Its header says what else changes with a version. The table below repeats the
 archives' SHA-256, and `cargo test -p xtask` fails when the two differ.
 
@@ -31,6 +33,8 @@ yanked) release at that time, selected by version number, not by upload order.
 | NASM | 3.02 | release archive `https://www.nasm.us/pub/nasm/releasebuilds/3.02/nasm-3.02.tar.gz`, SHA-256 `f504227b2f529e658d41629075f0503b38d67d790af345f34eba4af60c6a5998` (hashed locally; upstream publishes no digest) | BSD-2-Clause | FFmpeg's x86 assembly (D1003) | built by `cargo xtask nasm-build` into `target/deps/nasm-3.02-install` (`nasm -v` checked); build tool only, nothing of it ships |
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio; unpacks Mesa's `.7z` (`cmake -E tar`, D1087) | fetched, verified, runs (`cmake version 4.4.5`) |
 | SDL_GameControllerDB | commit `01af257a606ebec9b932f274129c383873bbda67` (2026-11-26) | `https://github.com/mdqinc/SDL_GameControllerDB`; `gamecontrollerdb.txt` (616,066 bytes) SHA-256 `70215ee73f266b91e863fe42bd798bd5a1cee471932748c6660d9c9b97b96c7c`; `LICENSE` (884 bytes) SHA-256 `97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127` | Zlib | `sys`'s gamepad part, through `SDL_AddGamepadMapping` (D454, D455) | fetched and verified by `cargo xtask gamepad-db`; its 753 `platform:Linux` lines vendored as the generated `crates/sys/data/gamecontrollerdb-linux.txt`, the licence beside it (`--check` regenerates and compares) |
+| Windows system message texts | MicrosoftDocs/win32, commit `bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583` | 20 Markdown pages, ten of "System Error Codes" and ten of "COM Error Codes"; each page's SHA-256 in `xtask/deps.toml` and `docs/third-party/win32-messages/SOURCE.txt`; `LICENSE` SHA-256 `7183ef9749eb9b75e710a81a4c812a9405cc184f087500581a973e5929ac3f5e`, `ThirdPartyNotices` SHA-256 `d45b694be4373592e745f6c46b3f20b8465a1e2fb9c648b1e9b19de2843ac22b` | CC BY 4.0 (`docs/third-party/win32-messages/`) | `FormatMessage` with `FORMAT_MESSAGE_FROM_SYSTEM`, through `crates/win32-messages` (D1115) | extracted, changed and written to `crates/win32-messages/src/table.rs` by `cargo xtask message-table`; the pages are not in the repository; the notice ships with kernelbase.dll |
+| RFC 3454 | December 2002 | `https://www.rfc-editor.org/rfc/rfc3454.txt`, SHA-256 `eb722fa698fb7e8823b835d9fd263e4cdb8f1c7b0d234edf7f0e3bd2ccbb2c79` | the RFC's copyright statement (`docs/third-party/unicode-text/`) | nameprep's tables in `crates/rtl` (D1116) | converted by `cargo xtask unicode-tables` into `crates/rtl/src/unicode_data.rs`; the notice ships with ntdll.dll |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
 | Rust toolchain | 1.100.1 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | moved from 1.97.0 on 2026-12-01 for stable custom allocators (D622) |
 | llvm-mingw | 20261006 (repo pin) | `docs/decisions/README.md` | per project | guest DLLs and test programs | unchanged; latest is 20261104 (see §4) |
@@ -293,6 +297,12 @@ already there.
 | `toml_parser` | 1.1.7+spec-1.1.0 | `0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a` | MIT OR Apache-2.0 | toml |
 | `serde_spanned` | 1.1.3 | `9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782` | MIT OR Apache-2.0 | toml |
 | `winnow` | 1.0.5 | `8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef` | MIT | toml, toml_parser |
+
+## 1n. Unicode normalization data (D1116)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `unicode-normalization` | 0.1.26 (`=0.1.26`, `default-features = false`, feature `std`) | crates.io; crate SHA-256 `75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d` | MIT OR Apache-2.0; its data Unicode-3.0 | `xtask` (`unicode-tables` reads the decompositions and combining classes through it); `crates/rtl`'s tests, which compare with it | Never in the runtime or a guest DLL: `crates/rtl` has its own code over the generated tables. Unicode 18.0.0. Its dependency `tinyvec` was already in `Cargo.lock`, so it adds one package. The data's licence ships (`docs/third-party/unicode-text/LICENSE-UNICODE`). |
 
 ## 1e. CI-only test inputs (D477, D511)
 

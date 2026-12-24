@@ -34,6 +34,7 @@ use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrR
 use nt_types::file::{access, options, share};
 use nt_types::memory::MEM_COMMIT;
 use rtl::heap::RecursiveLock;
+use rtl::message_table;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
@@ -41,7 +42,7 @@ use pe_core::image::{
     Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, IMAGE_RESOURCE_DATA_IS_DIRECTORY,
     IMAGE_RESOURCE_NAME_IS_STRING, ImageDataDirectory, ImageDosHeader, ImageHeaders, ImageResourceDataEntry,
     ImageResourceDirStringU, ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader, Infallibly,
-    MessageResourceBlock, MessageResourceData, MessageResourceEntry, OPTIONAL_HEADER,
+    OPTIONAL_HEADER,
 };
 
 use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader, headers};
@@ -744,54 +745,16 @@ pub extern "system" fn RtlFindMessage(base: u64, kind: u32, language: u32, id: u
     if out == 0 {
         return INVALID;
     }
-    // The table's header (`NumberOfBlocks`) and an entry's (`Length` and
-    // `Flags`): 4 bytes each.
-    const DATA_HEADER: u64 = offset_of!(MessageResourceData, blocks) as u64;
-    const ENTRY_HEADER: u64 = offset_of!(MessageResourceEntry, text) as u64;
     let result = (|| -> Result<u64, u32> {
         let mut info = LdrResourceInfo { type_: u64::from(kind), name: 1, language: u64::from(language) };
         let f = find_mui(base, addr_of(&mut info), 3, false)?;
         let (p, len) = f.data(base)?;
-        if u64::from(len) < DATA_HEADER {
-            return Err(BAD);
+        match message_table::find(crate::ptr::bytes(p, len as usize), id) {
+            Ok(at) => Ok(p + at as u64),
+            Err(message_table::Error::Malformed) => Err(BAD),
+            // STATUS_MESSAGE_NOT_FOUND.
+            Err(message_table::Error::NotFound) => Err(0xC000_0109),
         }
-        let table = GuestPtr::<MessageResourceData>::new(p);
-        let count = field!(table, MessageResourceData.number_of_blocks).read();
-        if u64::from(count) > (u64::from(len) - DATA_HEADER) / size_of::<MessageResourceBlock>() as u64 {
-            return Err(BAD);
-        }
-        let blocks = field!(table, MessageResourceData.blocks).cast::<MessageResourceBlock>();
-        for i in 0..count {
-            let b = blocks.add(i as usize);
-            let lo = field!(b, MessageResourceBlock.low_id).read();
-            let hi = field!(b, MessageResourceBlock.high_id).read();
-            if hi < lo {
-                return Err(BAD);
-            }
-            if id < lo || id > hi {
-                continue;
-            }
-            let mut offset = u64::from(field!(b, MessageResourceBlock.offset_to_entries).read());
-            // Each entry before it takes at least its header.
-            if (id - lo) as u64 > len as u64 / ENTRY_HEADER {
-                return Err(BAD);
-            }
-            for current in lo..=id {
-                if offset > len as u64 || len as u64 - offset < ENTRY_HEADER {
-                    return Err(BAD);
-                }
-                let entry = GuestPtr::<MessageResourceEntry>::new(p + offset);
-                let size = u64::from(field!(entry, MessageResourceEntry.length).read());
-                if size < ENTRY_HEADER || size > len as u64 - offset {
-                    return Err(BAD);
-                }
-                if current == id {
-                    return Ok(p + offset);
-                }
-                offset += size;
-            }
-        }
-        Err(0xC000_0109)
     })();
     match result {
         Ok(p) => {

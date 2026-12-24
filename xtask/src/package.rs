@@ -1006,6 +1006,20 @@ below keep their own licences; NOTICE.txt neither replaces nor limits them.
   Texts: guest/licenses/mesa/. SOURCE.txt there names the exact sources and
   says which text belongs to what.
 
+Windows system message texts, from Microsoft's documentation
+  (https://github.com/MicrosoftDocs/win32, Microsoft and contributors)
+  Licence: CC BY 4.0. Shipped: a table generated from them, changed as
+  SOURCE.txt says, in guest/system32/kernelbase.dll (D1115). Microsoft does
+  not endorse minwine.
+  Texts: guest/licenses/win32-messages/ (LICENSE, ThirdPartyNotices and
+  SOURCE.txt).
+
+Unicode Character Database {unicode} and the tables of RFC 3454
+  Licence: Unicode License v3; the RFC's own copyright statement. Shipped:
+  tables generated from them, in guest/system32/ntdll.dll (D1116).
+  Texts: guest/licenses/unicode-text/ (LICENSE-UNICODE,
+  RFC3454-COPYRIGHT.txt and SOURCE.txt).
+
 {sdl}
   Licence: zlib, with bundled code under its own terms (hidapi, used here
   under its BSD licence; yuv2rgb, BSD-3-Clause; libm from FreeBSD/Sun; and
@@ -1045,6 +1059,7 @@ The Rust standard library (rustc 1.100.1)
         mesa = deps.mesa.archive.label(),
         sdl = deps.sdl3.archive.label(),
         faudio = deps.faudio.archive.label(),
+        unicode = crate::unicode::version(),
     );
     s.push_str(&format!(
         "Rust crates ({crates} crates)\n  Licences: as each crate declares. Shipped: compiled into the host binaries\n  \
@@ -2306,6 +2321,11 @@ mod tests {
         }
         for part in ["LLVM", "zlib", "DirectX-Headers"] {
             assert!(entries.iter().any(|e| e.starts_with(&deps.mesa.archive.label()) && e.contains(part)), "{part}");
+        }
+        for (folder, t) in crate::texts::all(&deps) {
+            let entry = entries.iter().find(|e| e.contains(&format!("guest/licenses/{folder}/"))).unwrap();
+            assert!(entry.contains("SOURCE.txt"), "{entry}");
+            assert!(t.licenses.iter().all(|f| entry.contains(&f.name)), "{entry}");
         }
         assert!(text.contains("Rust crates (7 crates)") && text.contains("  - a gap\n"));
     }

@@ -369,6 +369,15 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-heap-l1-1-0.dll HeapWalk M10
 plan gdi32.dll DescribePixelFormat|GetPixelFormat|GetGlyphOutlineA M10
 plan user32.dll SetWindowsHookExA|ChangeDisplaySettingsA|ChangeDisplaySettingsExA M10
 
+# D1115 to D1118 (the scope agreed on 2026-12-24): text searches, folding and
+# the default identifiers, and the rest of the process status functions, brought
+# forward from `later`. NormalizeString, IsNormalizedString and Idn* are M11
+# already.
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-*.dll GetSystemDefaultLCID|GetSystemDefaultLangID|GetUserDefaultLangID|ConvertDefaultLocale|FindNLSString|FindNLSStringEx|FindStringOrdinal|FoldStringA|FoldStringW M11
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-*.dll K32EmptyWorkingSet|K32EnumDeviceDrivers|K32EnumPageFilesA|K32EnumPageFilesW|K32GetDeviceDriverBaseNameA|K32GetDeviceDriverBaseNameW|K32GetDeviceDriverFileNameA|K32GetDeviceDriverFileNameW|K32GetMappedFileNameA|K32GetMappedFileNameW|K32GetProcessImageFileNameA|K32GetProcessImageFileNameW|K32GetWsChanges|K32GetWsChangesEx|K32InitializeProcessForWsWatch|K32QueryWorkingSet|K32QueryWorkingSetEx M11
+plan kernel32.dll|api-ms-win-core-*.dll Toolhelp32ReadProcessMemory M11
+plan api-ms-win-downlevel-normaliz-*.dll IdnToAscii|IdnToUnicode M11
+
 # ------------------------------------------------------- M10 target program
 # D770 to D780: what The target program's DX12 build and its middleware import
 # beyond what minwine had, in the order the launch reached them, placed

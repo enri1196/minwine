@@ -1109,3 +1109,37 @@ CreateFileMappingFromApp = kernelbase.CreateFileMappingFromApp
 MapViewOfFileFromApp = kernelbase.MapViewOfFileFromApp
 UnmapViewOfFileEx = kernelbase.UnmapViewOfFileEx
 GetNumaNodeProcessorMask2 = kernelbase.GetNumaNodeProcessorMask2
+; M11 (D1116, D1117): code that jumps to kernelbase's.
+GetSystemDefaultLCID = k32_GetSystemDefaultLCID
+GetSystemDefaultLangID = k32_GetSystemDefaultLangID
+GetUserDefaultLangID = k32_GetUserDefaultLangID
+ConvertDefaultLocale = k32_ConvertDefaultLocale
+FindNLSString = k32_FindNLSString
+FindNLSStringEx = k32_FindNLSStringEx
+FindStringOrdinal = k32_FindStringOrdinal
+FoldStringA = k32_FoldStringA
+FoldStringW = k32_FoldStringW
+NormalizeString = k32_NormalizeString
+IsNormalizedString = k32_IsNormalizedString
+IdnToAscii = k32_IdnToAscii
+IdnToNameprepUnicode = k32_IdnToNameprepUnicode
+IdnToUnicode = k32_IdnToUnicode
+; M11 (D1118): code that jumps to kernelbase's, and toolhelp's own.
+K32EmptyWorkingSet = k32_K32EmptyWorkingSet
+K32EnumDeviceDrivers = k32_K32EnumDeviceDrivers
+K32EnumPageFilesA = k32_K32EnumPageFilesA
+K32EnumPageFilesW = k32_K32EnumPageFilesW
+K32GetDeviceDriverBaseNameA = k32_K32GetDeviceDriverBaseNameA
+K32GetDeviceDriverBaseNameW = k32_K32GetDeviceDriverBaseNameW
+K32GetDeviceDriverFileNameA = k32_K32GetDeviceDriverFileNameA
+K32GetDeviceDriverFileNameW = k32_K32GetDeviceDriverFileNameW
+K32GetMappedFileNameA = k32_K32GetMappedFileNameA
+K32GetMappedFileNameW = k32_K32GetMappedFileNameW
+K32GetProcessImageFileNameA = k32_K32GetProcessImageFileNameA
+K32GetProcessImageFileNameW = k32_K32GetProcessImageFileNameW
+K32GetWsChanges = k32_K32GetWsChanges
+K32GetWsChangesEx = k32_K32GetWsChangesEx
+K32InitializeProcessForWsWatch = k32_K32InitializeProcessForWsWatch
+K32QueryWorkingSet = k32_K32QueryWorkingSet
+K32QueryWorkingSetEx = k32_K32QueryWorkingSetEx
+Toolhelp32ReadProcessMemory

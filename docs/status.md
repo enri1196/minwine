@@ -2164,6 +2164,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   processes and their children, and `WinExec` starts a program (D1113). Another process's
   memory is still out of reach (D988). Cases `m11_k32_process`, `m11_k32_memory` and
   `m11_k32_create`; the probe `m11_k32_procmem_probe.c` waits for a native run.
+- Error texts (M11, D1115): `FormatMessageA/W` reads a module's message table
+  (`FORMAT_MESSAGE_FROM_HMODULE`) and gives the system's messages
+  (`FORMAT_MESSAGE_FROM_SYSTEM`) in English, from Microsoft's documentation (CC BY 4.0,
+  `docs/third-party/win32-messages/`). A text can differ from the one Windows prints, and
+  codes the pages do not have, NTSTATUS values among them, have none.
+- Unicode text (M11, D1116, D1117): `NormalizeString`, `IsNormalizedString`,
+  `IdnToAscii`, `IdnToNameprepUnicode`, `IdnToUnicode` (IDNA2003) and ntdll's five
+  functions under them; `FindNLSString`, `FindNLSStringEx`, `FindStringOrdinal`,
+  `FoldStringA/W`, `ConvertDefaultLocale` and the default language identifiers.
+- Process status (M11, D1118): `K32QueryWorkingSet` and `K32QueryWorkingSetEx` from the
+  host's page map, `K32GetMappedFileNameA/W` and `K32GetProcessImageFileNameA/W` as device
+  paths, `Toolhelp32ReadProcessMemory`. No drivers, page files or working-set watch: those
+  functions say so with an error, or list nothing.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

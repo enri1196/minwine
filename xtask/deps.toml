@@ -11,6 +11,9 @@
 #   dxvk-stage, vkd3d-stage, nvapi-stage,
 #   nvapi-check                              the Direct3D and NVAPI DLLs
 #   mesa-stage                               Mesa's OpenGL DLLs, CMake
+#   message-table                            the pages of the system messages
+#   unicode-tables                           RFC 3454
+#   guest-dlls                               the notices of the two above
 #   package, compat-tool                     what they ship
 #   m9-check                                 SDL3's version, for its report
 #
@@ -24,6 +27,11 @@
 #   prefix          where xtask installs what it builds from the archive
 #   dll_dir, dlls   the 64-bit DLLs' folder under unpack_dir, and the DLLs staged
 #   licenses        the vendored files in docs/third-party/<name>/
+#
+# The two texts that tables are generated from have, instead of an archive:
+#   base            the https URL the files are under
+#   files           each file's path under base, and its SHA-256
+#   licenses        as above
 #
 # To move one to another version, change its table (the version is also in the
 # URL, the file and the paths), then:
@@ -219,3 +227,51 @@ sha256 = "f504227b2f529e658d41629075f0503b38d67d790af345f34eba4af60c6a5998"
 file = "nasm-3.02.tar.gz"
 unpack_dir = "target/deps"
 check_path = "nasm-3.02/configure"
+
+# The texts of FORMAT_MESSAGE_FROM_SYSTEM (D1115): Microsoft's "System Error
+# Codes" and "COM Error Codes" pages, at one commit. `message-table` makes
+# crates/win32-messages/src/table.rs from them; the pages themselves are not in
+# the repository. The licence files are the commit's LICENSE (CC BY 4.0) and
+# ThirdPartyNotices (the grant), byte for byte.
+[win32-messages]
+base = "https://raw.githubusercontent.com/MicrosoftDocs/win32/bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583/desktop-src/"
+files = [
+    { name = "Debug/system-error-codes--0-499-.md", sha256 = "01ee28615b6cb98f5e043a80dd48a534a9bb55d5bc75c279953a3423d838d12d" },
+    { name = "Debug/system-error-codes--500-999-.md", sha256 = "0adf1a67a962b193abbcbee644625cc6db1e87541df61201ede41a9be0c0b19f" },
+    { name = "Debug/system-error-codes--1000-1299-.md", sha256 = "c62bc70df55a2e4878ddaad84a549e137cb190f96af82da037a5893aad2554db" },
+    { name = "Debug/system-error-codes--1300-1699-.md", sha256 = "58e1a9167bb83d7a8c7a77455e0303f484953e940f5e83ba81213823868f3b1f" },
+    { name = "Debug/system-error-codes--1700-3999-.md", sha256 = "947491494fa3ac2b8f420b8e3aca79928493d9950efd8c426d9c77b2cdd43cdd" },
+    { name = "Debug/system-error-codes--4000-5999-.md", sha256 = "a66617b1037d8fc064fc75e71bc5e19d62050f55826eb7a7af66f7f052c14455" },
+    { name = "Debug/system-error-codes--6000-8199-.md", sha256 = "14765342ad9a0482232d3c2d4b7fc317ce2c7de0760ced70960dadb16b294a07" },
+    { name = "Debug/system-error-codes--8200-8999-.md", sha256 = "24894e68506a718023e7142e0094444d4e6fefd2e2c7d786a03bf03e1e8754ad" },
+    { name = "Debug/system-error-codes--9000-11999-.md", sha256 = "ea09d429278aca34a0a98257b6c0b070a94c59342725ef2c7bcf0c7621a6eeaf" },
+    { name = "Debug/system-error-codes--12000-15999-.md", sha256 = "1d2d14c0be7eba38f802481021e5164b7045ea874336e31a005c291cd1b069a3" },
+    { name = "com/com-error-codes-1.md", sha256 = "8d12cccf3f1dc245ab9c864db3539955392adc9ff45c8f1aa27adadce9dc08b9" },
+    { name = "com/com-error-codes-2.md", sha256 = "3b6af044f8b7dfdaadb2372d9efd1e0f7b4e36e260feb178405d86bfe72bf739" },
+    { name = "com/com-error-codes-3.md", sha256 = "1df4f259697eaf419b0ae2edabc36e64c17d6360e40b1156d4b5fcb492c3cc9c" },
+    { name = "com/com-error-codes-4.md", sha256 = "9a3e5e0f44f90d3b78e4fba86c0d86cbad32b8cbd592cc118f6e029d0c4fe38b" },
+    { name = "com/com-error-codes-5.md", sha256 = "da245613ce2c18e573765079877b9109d34ed2779a7d41e06c04e5f783d19361" },
+    { name = "com/com-error-codes-6.md", sha256 = "4fda37c3cdbaf5391afe048f8fe8ac83a610cf4f5b6ca319e0f918f3d54d9ea3" },
+    { name = "com/com-error-codes-7.md", sha256 = "dc4a7a4f080e8fdc3d6e5ffd86e6254120550d364a2510b6e78b097ccddd21f3" },
+    { name = "com/com-error-codes-8.md", sha256 = "c8d2ecd65d672c131da0543bf67c774f06bfd168d0c012d3ba7a03ed8851fdc0" },
+    { name = "com/com-error-codes-9.md", sha256 = "e6cd067e12d3ed7a38050b3cc3cbc818742347971d29329d5aa2ef29c88a5b4c" },
+    { name = "com/com-error-codes-10.md", sha256 = "3a6173698c40a65ab0b6be747a4812c637c1ab9176f61a40d168cb3832ad60df" },
+]
+licenses = [
+    { name = "LICENSE", sha256 = "7183ef9749eb9b75e710a81a4c812a9405cc184f087500581a973e5929ac3f5e" },
+    { name = "ThirdPartyNotices", sha256 = "d45b694be4373592e745f6c46b3f20b8465a1e2fb9c648b1e9b19de2843ac22b" },
+]
+
+# The text behind the normalization and IDN tables of crates/rtl (D1116): RFC
+# 3454's tables. The Unicode data comes from the `unicode-normalization` crate,
+# which Cargo.toml pins. The notices are that crate's LICENSE-UNICODE, byte for
+# byte, and the RFC's copyright statement.
+[unicode-text]
+base = "https://www.rfc-editor.org/rfc/"
+files = [
+    { name = "rfc3454.txt", sha256 = "eb722fa698fb7e8823b835d9fd263e4cdb8f1c7b0d234edf7f0e3bd2ccbb2c79" },
+]
+licenses = [
+    { name = "LICENSE-UNICODE", sha256 = "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1" },
+    { name = "RFC3454-COPYRIGHT.txt", sha256 = "475ba3686069755d12800946f4b1e426d711e4573ad86813d5f03ce038c2e1da" },
+]

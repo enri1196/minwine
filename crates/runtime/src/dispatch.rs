@@ -30,6 +30,9 @@ use nt_abi::{NtReply, Output};
 use nt_types::abi::{Peb, Plain};
 use nt_types::file::access;
 use nt_types::layout::PAGE_SIZE;
+use nt_types::memory::{
+    MEMORY_MAPPED_FILENAME_INFORMATION, MEMORY_WORKING_SET_EX_INFORMATION, MEMORY_WORKING_SET_INFORMATION,
+};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
 use sys::entry::{GuestReturn, IntegerReturn, Win64CallFrame};
@@ -1441,6 +1444,35 @@ impl<H: Host> Runtime<H> {
                     Output::io_status(io_status, result, 0),
                 ];
                 reply(NtReply::Out { status: result, outputs }, mem)
+            }
+            // D1118: these need the page map, the module list or the name
+            // space, and copy in and out around the VA manager's lock.
+            LocalRequest::QueryVirtualMemory { process, address, class, buffer, length, return_length }
+                if matches!(
+                    class,
+                    MEMORY_WORKING_SET_INFORMATION
+                        | MEMORY_WORKING_SET_EX_INFORMATION
+                        | MEMORY_MAPPED_FILENAME_INFORMATION
+                ) =>
+            {
+                use crate::working_set::{self as ws, Mapped};
+                let answer = ws::Answer { buffer: buffer.addr(), length, return_length };
+                status(match class {
+                    MEMORY_WORKING_SET_INFORMATION => ws::query(&self.vm, mem, process, answer),
+                    MEMORY_WORKING_SET_EX_INFORMATION => ws::query_ex(&self.vm, mem, process, answer),
+                    _ => {
+                        let name = |what| match what {
+                            Mapped::Module(base) => {
+                                lock(&self.modules).path_of(base).map(str::to_string).ok_or(NtStatus::INVALID_ADDRESS)
+                            }
+                            Mapped::File(host) => {
+                                let g = self.in_process.as_ref().ok_or(NtStatus::NOT_SUPPORTED)?;
+                                Ok(g.with_nt_layer(|nt| nt.vfs()).dos_path(&host))
+                            }
+                        };
+                        ws::file_name(&self.vm, mem, (process, address), name, answer)
+                    }
+                })
             }
             // D730: the outputs are probed and written outside the VA
             // manager's lock.
