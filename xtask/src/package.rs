@@ -29,6 +29,7 @@
 //! host cannot show is printed as SKIPPED, and again in the last line.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -236,7 +237,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     )?;
 
     // The privacy scan of every file that ships.
-    let (files, bytes, hits) = scan_tree(&dest, &private.tokens)?;
+    let (files, bytes, hits) = scan_tree(&dest, &dest, &private.tokens)?;
     if !hits.is_empty() {
         for h in &hits {
             eprintln!("package: private value in {h}");
@@ -1535,6 +1536,30 @@ fn tokens(what: &str, value: &str, numeric: bool) -> Vec<Token> {
     ]
 }
 
+/// What the scan calls `git config user.name`, the one value that
+/// [`signature`] lets a package hold.
+const GIT_NAME: &str = "the git user name";
+
+/// The copyright line of the repository's `LICENSE`, which `NOTICE.txt` has
+/// (D1123). It names the copyright holder, who may be who builds the package.
+fn copyright_line() -> Option<&'static str> {
+    include_str!("../../LICENSE").lines().find(|l| l.starts_with("Copyright (c) "))
+}
+
+/// Where in `NOTICE.txt`'s `data` the git user name may stand (D1174): each
+/// line that is [`copyright_line`] exactly.
+fn signature(data: &[u8]) -> Vec<Range<usize>> {
+    let Some(want) = copyright_line() else { return Vec::new() };
+    let mut at = 0;
+    data.split(|&b| b == b'\n')
+        .filter_map(|line| {
+            let start = at;
+            at += line.len() + 1;
+            (line == want.as_bytes()).then_some(start..start + line.len())
+        })
+        .collect()
+}
+
 /// The private values of this machine that must never ship.
 #[derive(Debug, Default)]
 struct Private {
@@ -1574,9 +1599,9 @@ impl Private {
             .or_else(|_| std::fs::read_to_string("/etc/hostname"))
             .unwrap_or_default();
         p.add(tokens("the host name", &host, false));
-        for key in ["user.name", "user.email"] {
+        for (key, what) in [("user.name", GIT_NAME), ("user.email", "the git email address")] {
             if let Ok(v) = util::output(Command::new("git").arg("-C").arg(root).args(["config", key])) {
-                p.add(tokens("the git identity", &v, false));
+                p.add(tokens(what, &v, false));
             }
         }
         // Steam: read only. The users Steam remembers, its per-account
@@ -1702,8 +1727,9 @@ fn uuid_tokens(u: &[u8; 16]) -> Vec<Token> {
     out
 }
 
-/// The tokens found in `data`, each once, with its first offset.
-fn find_tokens(data: &[u8], tokens: &[Token]) -> Vec<(usize, usize)> {
+/// The tokens found in `data`, each once, with its first offset. The git user
+/// name does not count inside `signed`; anywhere else it does.
+fn find_tokens(data: &[u8], tokens: &[Token], signed: &[Range<usize>]) -> Vec<(usize, usize)> {
     let mut first: Vec<Vec<usize>> = vec![Vec::new(); 256];
     for (i, t) in tokens.iter().enumerate() {
         if let Some(&b) = t.bytes.first() {
@@ -1724,15 +1750,22 @@ fn find_tokens(data: &[u8], tokens: &[Token]) -> Vec<(usize, usize)> {
             {
                 continue;
             }
+            let end = pos + t.bytes.len();
+            if t.what == GIT_NAME && signed.iter().any(|s| s.start <= pos && end <= s.end) {
+                continue;
+            }
             found[ti] = Some(pos);
         }
     }
     found.into_iter().enumerate().filter_map(|(i, f)| Some((i, f?))).collect()
 }
 
-/// Scan every file under `dir`; returns (files, bytes, hits as
+/// Scan every file under `dir`, which is or holds the package's folder
+/// `package`; returns (files, bytes, hits as
 /// `<relative path>: <what> at byte N`). Links are reported, not followed.
-fn scan_tree(dir: &Path, tokens: &[Token]) -> Result<(usize, u64, Vec<String>)> {
+/// Only `package`'s own `NOTICE.txt` may have a [`signature`].
+fn scan_tree(dir: &Path, package: &Path, tokens: &[Token]) -> Result<(usize, u64, Vec<String>)> {
+    let notice = package.join("NOTICE.txt");
     let (mut files, mut bytes, mut hits) = (0, 0, Vec::new());
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -1748,7 +1781,8 @@ fn scan_tree(dir: &Path, tokens: &[Token]) -> Result<(usize, u64, Vec<String>)> 
                 let data = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 files += 1;
                 bytes += data.len() as u64;
-                for (ti, at) in find_tokens(&data, tokens) {
+                let signed = if p == notice { signature(&data) } else { Vec::new() };
+                for (ti, at) in find_tokens(&data, tokens, &signed) {
                     let t = &tokens[ti];
                     hits.push(format!(
                         "{rel}: {} ({}) at byte {at}",
@@ -1955,7 +1989,7 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
 
     // The extracted copy holds no private value either.
     let private = Private::gather(root, &PathBuf::from(std::env::var_os("HOME").unwrap_or_default()))?;
-    let (files, bytes, hits) = scan_tree(&cli_dir, &private.tokens)?;
+    let (files, bytes, hits) = scan_tree(&cli_dir, &cli_dir.join(compattool::NAME), &private.tokens)?;
     if !hits.is_empty() {
         return Err(format!("package-check: private values in the extracted copy: {hits:?}"));
     }
@@ -2282,25 +2316,83 @@ mod tests {
         toks.extend(tokens("an id", "1234567", true));
         assert!(tokens("short", "bob", false).is_empty() && tokens("short", "12345", true).is_empty());
         let utf16: Vec<u8> = "x/home/alice/y".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let hits = find_tokens(&utf16, &toks);
+        let hits = find_tokens(&utf16, &toks, &[]);
         assert_eq!(hits.len(), 1);
         assert_eq!(toks[hits[0].0].unit, 2);
-        assert_eq!(find_tokens(b"path /home/alice/x", &toks), [(0, 11)]);
+        assert_eq!(find_tokens(b"path /home/alice/x", &toks, &[]), [(0, 11)]);
         // A number inside a longer number is not the value.
-        assert!(find_tokens(b"91234567 12345678", &toks).is_empty());
-        assert_eq!(find_tokens(b"[U:1:1234567]", &toks), [(2, 5)]);
+        assert!(find_tokens(b"91234567 12345678", &toks, &[]).is_empty());
+        assert_eq!(find_tokens(b"[U:1:1234567]", &toks, &[]), [(2, 5)]);
         let w: Vec<u8> = "71234567".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        assert!(find_tokens(&w, &toks).is_empty());
-        assert!(find_tokens(b"nothing private here", &toks).is_empty());
+        assert!(find_tokens(&w, &toks, &[]).is_empty());
+        assert!(find_tokens(b"nothing private here", &toks, &[]).is_empty());
 
         let base = temp("scan");
         std::fs::create_dir_all(base.join("bin")).unwrap();
         std::fs::write(base.join("bin/a"), b"clean").unwrap();
         std::fs::write(base.join("b.txt"), b"by alice").unwrap();
         std::os::unix::fs::symlink("b.txt", base.join("link")).unwrap();
-        let (files, bytes, hits) = scan_tree(&base, &toks).unwrap();
+        let (files, bytes, hits) = scan_tree(&base, &base, &toks).unwrap();
         assert_eq!((files, bytes), (2, 13));
         assert_eq!(hits, ["b.txt: a name (UTF-8) at byte 3", "link: a link, which a package must not hold"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// D1174. The build user here is the copyright holder of `LICENSE`.
+    #[test]
+    fn the_git_user_name_may_stand_only_in_the_copyright_line_of_the_notice() {
+        let line = copyright_line().unwrap();
+        let name = line.split(' ').nth(3).unwrap();
+        let email = format!("{name}@example.org");
+        let mut toks = tokens(GIT_NAME, name, false);
+        toks.extend(tokens("the git email address", &email, false));
+        let base = temp("signature");
+        let package = base.join("minwine");
+        std::fs::create_dir_all(package.join("licenses")).unwrap();
+        // What the scan finds with `text` in `file`, over the package alone
+        // and over the folder that holds it, as `check` scans.
+        let hits = |file: &Path, text: &[u8]| {
+            std::fs::write(file, text).unwrap();
+            let alone = scan_tree(&package, &package, &toks).unwrap().2;
+            let above = scan_tree(&base, &package, &toks).unwrap().2;
+            std::fs::remove_file(file).unwrap();
+            assert_eq!(above.len(), alone.len() + usize::from(!file.starts_with(&package)));
+            above.into_iter().map(|h| h.split_once(": ").unwrap().1.to_string()).collect::<Vec<_>>()
+        };
+        let notice = package.join("NOTICE.txt");
+        let found = |at: usize| vec![format!("{GIT_NAME} (UTF-8) at byte {at}")];
+
+        // The line passes, in the text that ships.
+        assert!(NOTICE.lines().any(|l| l == line));
+        assert!(hits(&notice, NOTICE.as_bytes()).is_empty());
+        // The name on another line does not, before or after the line.
+        assert_eq!(hits(&notice, format!("{name}\n{line}\n").as_bytes()), found(0));
+        let text = format!("{line}\nby {name}\n");
+        assert_eq!(hits(&notice, text.as_bytes()), found(line.len() + 4));
+        // Nor a line that only holds it, or is not quite it.
+        for (before, after) in [("", "."), (" ", ""), ("", "\r")] {
+            let text = format!("{before}{line}{after}\n");
+            assert_eq!(hits(&notice, text.as_bytes()), found(text.find(name).unwrap()), "{text:?}");
+        }
+        let utf16: Vec<u8> = line.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(hits(&notice, &utf16).len(), 1);
+        // Nor the line in another file, one of the same name included.
+        for other in [
+            package.join("README.txt"),
+            package.join("licenses/NOTICE.txt"),
+            package.join("notice.txt"),
+            base.join("NOTICE.txt"),
+        ] {
+            assert_eq!(hits(&other, line.as_bytes()), found(line.find(name).unwrap()), "{}", other.display());
+        }
+        // The email address never passes, nor another private value that
+        // reads as the name.
+        let text = format!("{line}\n{email}\n");
+        assert_eq!(hits(&notice, text.as_bytes()).len(), 2);
+        assert_eq!(
+            find_tokens(line.as_bytes(), &tokens("a Steam account name", name, false), &signature(line.as_bytes())),
+            [(0, line.find(name).unwrap())]
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
