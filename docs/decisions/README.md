@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1134 entries: 1121 active, 13 superseded.
+1139 entries: 1126 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1159,5 +1159,10 @@ is in `claude.md`, section "Decisions".
 | D1153 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 | D1154 | M11 WoW64: kernel32's newer functions and thread stops in 32-bit programs (amends D1106, D1112, D1118, D1122, D1129, D1139) | active | M11 | — | — | [D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md](D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md) |
 | D1155 | M11 32-bit games: Direct3D 8 to 11 and OpenGL over a converting Vulkan, without Direct3D 12 (amends D1149) | active | M11 | — | — | [D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md](D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md) |
+| D1160 | M11: the 32-bit Vulkan layouts are tables from the registry, and one converter reads them | active | M11 | D1164 | — | [D1160-m11-the-32-bit-vulkan-layouts-are-tables-from-the-registry-and-one-converter-reads-them.md](D1160-m11-the-32-bit-vulkan-layouts-are-tables-from-the-registry-and-one-converter-reads-them.md) |
+| D1161 | M11: a 32-bit program's dispatchable handles belong to a parent and are forgotten before the driver frees them | active | M11 | D1164 | — | [D1161-m11-a-32-bit-programs-dispatchable-handles-belong-to-a-parent-and-are-forgotten-before-the-driver-frees-them.md](D1161-m11-a-32-bit-programs-dispatchable-handles-belong-to-a-parent-and-are-forgotten-before-the-driver-frees-them.md) |
+| D1162 | M11: what a 32-bit Vulkan call refuses, and where it differs from a 64-bit one | active | M11 | — | — | [D1162-m11-what-a-32-bit-vulkan-call-refuses-and-where-it-differs-from-a-64-bit-one.md](D1162-m11-what-a-32-bit-vulkan-call-refuses-and-where-it-differs-from-a-64-bit-one.md) |
+| D1163 | M11: a 32-bit program's Vulkan commands are never deferred | active | M11 | — | — | [D1163-m11-a-32-bit-programs-vulkan-commands-are-never-deferred.md](D1163-m11-a-32-bit-programs-vulkan-commands-are-never-deferred.md) |
+| D1164 | M11: 32-bit Vulkan pools belong to their device, and a required pipeline state that cannot be read fails (amends D1160, D1161) | active | M11 | — | — | [D1164-m11-32-bit-vulkan-pools-belong-to-their-device-and-a-required-pipeline-state-that-cannot-be-read-fails.md](D1164-m11-32-bit-vulkan-pools-belong-to-their-device-and-a-required-pipeline-state-that-cannot-be-read-fails.md) |
 
 <!-- index:end -->
