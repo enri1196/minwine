@@ -922,6 +922,8 @@ plan msvcrt.dll _tempnam M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11
+# D1223 (M11): the up-down control's own function.
+plan comctl32.dll CreateUpDownControl M11
 plan gdi32.dll AddFontResourceW|Arc|Chord|CreateDIBitmap|CreateHalftonePalette|CreatePenIndirect|EnumFontsW|ExtFloodFill|FillRgn|FloodFill|FrameRgn|GdiFlush|GetBitmapBits|GetBrushOrgEx|GetCurrentPositionEx|GetDCOrgEx|GetPaletteEntries|GetRgnBox|GetSystemPaletteEntries|GetViewportOrgEx|GetWindowOrgEx|InvertRgn|LineDDA|MaskBlt|PaintRgn|Pie|UnrealizeObject M11
 plan kernel32.dll GetProcessDEPPolicy|GetSystemDEPPolicy|SetProcessDEPPolicy|SetSearchPathMode M11
 plan kernelbase.dll SetSearchPathMode M11

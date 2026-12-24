@@ -29,6 +29,7 @@ use core::mem::size_of;
 
 mod actctx;
 mod audioclient;
+mod comboex;
 mod commctrl;
 mod commdlg;
 mod console;
@@ -95,6 +96,10 @@ pub use actctx::{
 pub use audioclient::{
     AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
     IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
+};
+pub use comboex::{
+    CBE_MAX_STR_LEN, ComboBoxExItemW, NmCbeDragBeginA, NmCbeDragBeginW, NmCbeEndEditA, NmCbeEndEditW, NmComboBoxExW,
+    NmUpDown, UdAccel,
 };
 #[cfg(target_pointer_width = "64")]
 pub use commctrl::{

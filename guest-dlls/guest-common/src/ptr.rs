@@ -439,6 +439,17 @@ pod!(
     nt_types::abi::NmTvDispInfoW,
     nt_types::abi::NmTvCustomDraw,
 );
+// The up-down control and ComboBoxEx (D1223, D1224).
+pod!(
+    nt_types::abi::UdAccel,
+    nt_types::abi::NmUpDown,
+    nt_types::abi::ComboBoxExItemW,
+    nt_types::abi::NmComboBoxExW,
+    nt_types::abi::NmCbeEndEditA,
+    nt_types::abi::NmCbeEndEditW,
+    nt_types::abi::NmCbeDragBeginA,
+    nt_types::abi::NmCbeDragBeginW,
+);
 #[cfg(target_pointer_width = "64")]
 pod!(
     nt_types::abi::UnicodeString,

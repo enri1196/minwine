@@ -10,7 +10,9 @@
 //! (TaskDialog, TaskDialogIndirect, LoadIconWithScaleDown) work in both
 //! (D434). D440 adds the window classes Notepad++'s main window needs:
 //! SysTabControl32, ToolbarWindow32, tooltips_class32,
-//! msctls_statusbar32 and ReBarWindow32, and D743 msctls_trackbar32,
+//! msctls_statusbar32 and ReBarWindow32, D743 msctls_trackbar32, D1142 the
+//! list view, header, tree view and progress bar, D1196 the animation, D1223
+//! msctls_updown32 and msctls_hotkey32 and D1224 ComboBoxEx32,
 //! registered by the families InitCommonControls and InitCommonControlsEx
 //! ask for; the others still say they have no class. GetMUILanguage and InitMUILanguage (M9 Task 41,
 //! D667 item 1) are at Windows' ordinals 38 and 84.
@@ -18,8 +20,10 @@
 #![allow(non_snake_case)]
 
 mod animate;
+mod comboex;
 mod ctl;
 mod header;
+mod hotkey;
 mod icon;
 mod imagelist;
 mod imports;
@@ -35,6 +39,7 @@ mod toolbar;
 mod tooltip;
 mod trackbar;
 mod treeview;
+mod updown;
 
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -265,12 +270,12 @@ const CLASSES: [(u32, &[u8], Register); 19] = [
     (HEADER, b"SysHeader32", Some(header::register)),
     (TREEVIEW, b"SysTreeView32", Some(treeview::register)),
     (TRACKBAR, b"msctls_trackbar32", Some(trackbar::register)),
-    (UPDOWN, b"msctls_updown32", None),
+    (UPDOWN, b"msctls_updown32", Some(updown::register)),
     (PROGRESS, b"msctls_progress32", Some(progress::register)),
-    (HOTKEY, b"msctls_hotkey32", None),
+    (HOTKEY, b"msctls_hotkey32", Some(hotkey::register)),
     (ANIMATE, b"SysAnimate32", Some(animate::register)),
     (DATE, b"SysDateTimePick32 SysMonthCal32", None),
-    (COMBOEX, b"ComboBoxEx32", None),
+    (COMBOEX, b"ComboBoxEx32", Some(comboex::register)),
     (IPADDRESS, b"SysIPAddress32", None),
     (PAGER, b"SysPager", None),
     (NATIVEFONT, b"NativeFontCtl", None),
@@ -362,6 +367,12 @@ fn register_families(icc: u32, caller: &[u8]) -> bool {
         log(&[b"comctl32: ", caller, b": no window class yet for ", &line[..n], b"(D372, D440)"]);
     }
     false
+}
+
+/// The up-down control's class for CreateUpDownControl, whose caller need not
+/// have asked for it (inferred).
+pub(crate) fn register_updown() -> bool {
+    register_families(0x10, b"CreateUpDownControl")
 }
 
 /// ICC_WIN95_CLASSES: the families InitCommonControls registers.

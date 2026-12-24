@@ -1,0 +1,7 @@
+# M11, D1223, self-checking (tests/guest-progs/m11_updown.c): the up-down control.
+# No goldens: it must exit 0 (D49).
+exe = m11_updown.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

@@ -1,0 +1,7 @@
+# M11, D1224, self-checking (tests/guest-progs/m11_wow64_comboex.c, x86): the extended combo box.
+# No goldens: it must exit 0 (D49).
+exe = m11_wow64_comboex.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60
