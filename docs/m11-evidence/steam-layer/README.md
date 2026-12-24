@@ -1713,3 +1713,20 @@ bytes, sha256 `fa91d03d2a73939b`, not committed), and then observed by running i
   `GetISteamUser`.
 - **The live runs** of `steam-check --bridge` and `--x86 --bridge` on 2026-12-24: 248
   equal lines each, 179 of them objects, none of them NULL.
+
+## The filters of a server list (D1183)
+
+Read on 2026-12-24 in the clients' code: which form of `ppchFilters` the client
+takes, the addresses of `nFilters` structs or the address of one pointer to an array.
+
+- **Valve's 32-bit `steamclient.dll`** (sha256 `60af67757a081fd4`), slot 0 of its
+  adapter for SteamMatchMakingServers002, at `0x3865FD10`: for a `ppchFilters` that is
+  not NULL it reads one pointer there and passes that and `nFilters` on. For NULL it
+  passes NULL. It reads no second pointer.
+- **The Linux client's `steamclient.so`** (64-bit, 54919112 bytes), the same slot of
+  the same adapter, at `0x1487320`: the same.
+- SteamMatchMakingServers004 has the pointer itself as its argument, and its adapter
+  passes it on as it is.
+
+So the game's `ppchFilters` is the address of one pointer, to `nFilters`
+`MatchMakingKeyValuePair_t` of 512 bytes one after another.

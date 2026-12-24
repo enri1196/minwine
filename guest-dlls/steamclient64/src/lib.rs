@@ -307,10 +307,11 @@ fn entry(this: u64) -> Option<&'static Obj> {
     Some(&OBJECTS[(off / size) as usize])
 }
 
-/// The host object of the guest object `this`, if it is one of the pool's.
-fn handle_of(this: u64) -> Option<u64> {
-    let h = entry(this)?.handle.load(Ordering::Acquire);
-    (h != 0 && h != u64::MAX).then_some(h)
+/// The host object of the guest object `this`, if it is one of the pool's and of
+/// interface `index`: a place the game released with its pipe may be another
+/// interface's by now, whose methods are others (D1183).
+fn handle_of(index: u16, this: u64) -> Option<u64> {
+    object::of(entry(this)?.handle.load(Ordering::Acquire), index)
 }
 
 // ------------------------------------------------------------- thunks
@@ -346,9 +347,9 @@ fn say(index: u16, slot: u16, what: &[u8]) {
 
 /// A forwarded method: the host's answer, or 0 when the call failed.
 pub(crate) fn forward(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    let Some(h) = handle_of(this) else {
+    let Some(h) = handle_of(index, this) else {
         if first_time(index, slot) {
-            say(index, slot, b"was called on an object that is not one of ours; it returns 0");
+            say(index, slot, b"was called on an object that is none of ours, or no longer; it returns 0");
         }
         return 0;
     };
@@ -541,7 +542,7 @@ pub(crate) fn sret_struct(index: u16, slot: u16, this: u64, ret: u64, size: usiz
 /// before the host is asked, so that a second call, or one on another thread,
 /// finds no object, and free for the next object after it.
 pub(crate) fn destroy_object(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    let claimed = handle_of(this)
+    let claimed = handle_of(index, this)
         .zip(entry(this))
         .filter(|(h, o)| o.handle.compare_exchange(*h, u64::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok());
     let Some((h, o)) = claimed else { return forward(index, slot, this, args) };
@@ -556,7 +557,7 @@ pub(crate) fn destroy_object(index: u16, slot: u16, this: u64, args: &[u64]) -> 
 pub(crate) fn release_pipe(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
     let pipe = args[0] as u32;
     let mut claimed = [false; POOL];
-    if handle_of(this).is_some() && pipe != 0 {
+    if handle_of(index, this).is_some() && pipe != 0 {
         for (o, claimed) in OBJECTS.iter().zip(&mut claimed) {
             let h = o.handle.load(Ordering::Acquire);
             *claimed = h != 0

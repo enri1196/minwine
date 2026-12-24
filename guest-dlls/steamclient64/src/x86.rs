@@ -9,11 +9,12 @@
 //!
 //! - a text or a `gameserveritem_t` a method returns has one copy for each address
 //!   of the client's, which is written again when the client's differs, so a game
-//!   may keep the pointer as long as Windows' client lets it ([`Copies`]);
+//!   may keep the pointer as long as Windows' client lets it; a request's servers go
+//!   with it ([`Copies`]);
 //! - a callback's struct, and what an HTML surface's points to, lies in a block that
 //!   goes with `Steam_FreeLastCallback` ([`next_callback`]);
 //! - an `HServerListRequest`, a pointer of the client's nobody reads, is a small
-//!   number ([`Tokens`]);
+//!   number ([`Requests`]);
 //! - a networking message is one of this DLL's (`steam_abi::net_message::x86`).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -27,7 +28,7 @@ use steam_abi::{
     self as st, BLOCK_SLOTS, CallbackMsg, Conv, net_config,
     net_message::x86 as message,
     op,
-    x86::{Pointee, callback, callback_msg, option},
+    x86::{Pointee, callback, callback_msg, function_value, option, requests::Requests},
 };
 
 use crate::imports::HeapBlock;
@@ -46,14 +47,14 @@ impl<const W: usize> Mem<W> {
 
 /// An argument to convert, by its number.
 pub(crate) enum Fix {
-    /// An `HServerListRequest` of [`TOKENS`].
+    /// An `HServerListRequest` of [`REQUESTS`].
     Handle(usize),
     /// A `const SteamParamStringArray_t *`.
     Strings(usize),
     /// A `char **` the client writes a text's address to.
     TextOut(usize),
-    /// An array of pointers, and the argument that is its length.
-    Pointers(usize, usize),
+    /// The address of one pointer.
+    Pointer(usize),
     /// An array of `SteamNetworkingConfigValue_t`, and the argument that is its
     /// length.
     Options(usize, usize),
@@ -66,6 +67,7 @@ pub(crate) enum Back {
     Text,
     /// The address of so many bytes.
     Data(u32),
+    /// An `HServerListRequest`; the last argument is the response object.
     Handle,
 }
 
@@ -78,29 +80,35 @@ fn no_memory() {
 // ------------------------------------------------------------- copies
 
 /// What precedes a copy's bytes: the next copy of its bucket, how many bytes it has
-/// room for, and the client's address.
+/// room for, the client's address, and the request it goes with, 0 for none.
 #[repr(C)]
 struct Copy {
     next: u32,
     room: u32,
     theirs: u64,
+    request: u32,
+    // The copy is 8-byte aligned, as the client's is.
+    _pad: u32,
 }
 
 /// The copies of what the client's methods returned, by the client's address.
 /// They stay as long as the process, as the client's own texts mostly do; so does a
-/// copy that grew too small for its text, for the game may have it.
+/// copy that grew too small for its text, for the game may have it. What goes with a
+/// server list request goes when the game releases that (D1183).
 struct Copies([u32; 256]);
 
 static COPIES: SpinLock<Copies> = SpinLock::new(Copies([0; 256]));
 
 impl Copies {
-    /// The game's address for `bytes`, which are the client's at `theirs`; 0
-    /// without memory.
-    fn keep(&mut self, theirs: u64, bytes: &[u8]) -> u64 {
+    /// The game's address for `bytes`, which are the client's at `theirs` as long as
+    /// `request` lives; 0 without memory.
+    fn keep(&mut self, theirs: u64, request: u32, bytes: &[u8]) -> u64 {
         let bucket = &mut self.0[(theirs >> 4 ^ theirs >> 12) as usize % 256];
         let mut copy = GuestPtr::<Copy>::new(u64::from(*bucket));
         while !copy.is_null()
-            && (field!(copy, Copy.theirs).read() != theirs || (field!(copy, Copy.room).read() as usize) < bytes.len())
+            && (field!(copy, Copy.theirs).read() != theirs
+                || field!(copy, Copy.request).read() != request
+                || (field!(copy, Copy.room).read() as usize) < bytes.len())
         {
             copy = GuestPtr::new(field!(copy, Copy.next).read().into());
         }
@@ -112,6 +120,7 @@ impl Copies {
             field!(copy, Copy.next).write(*bucket);
             field!(copy, Copy.room).write(room as u32);
             field!(copy, Copy.theirs).write(theirs);
+            field!(copy, Copy.request).write(request);
             *bucket = copy.addr() as u32;
             ptr::write_bytes(copy.add(1).cast(), bytes);
         } else if ptr::bytes(copy.add(1).addr(), bytes.len()) != bytes {
@@ -119,6 +128,32 @@ impl Copies {
             ptr::write_bytes(copy.add(1).cast(), bytes);
         }
         copy.add(1).addr()
+    }
+
+    /// Free what goes with `request`, which the game releases.
+    fn release(&mut self, request: u32) {
+        if request == 0 {
+            return;
+        }
+        for bucket in &mut self.0 {
+            let mut before = GuestPtr::<Copy>::new(0);
+            let mut at = *bucket;
+            while at != 0 {
+                let copy = GuestPtr::<Copy>::new(at.into());
+                let next = field!(copy, Copy.next).read();
+                if field!(copy, Copy.request).read() != request {
+                    before = copy;
+                } else {
+                    if before.is_null() {
+                        *bucket = next;
+                    } else {
+                        field!(before, Copy.next).write(next);
+                    }
+                    drop(HeapBlock::from_raw(at.into()));
+                }
+                at = next;
+            }
+        }
     }
 }
 
@@ -132,7 +167,7 @@ fn text(theirs: u64) -> u64 {
     let copy = if len == 0 {
         0
     } else if len <= short.len() as u64 {
-        COPIES.with(|c| c.keep(theirs, &short[..len as usize]))
+        COPIES.with(|c| c.keep(theirs, 0, &short[..len as usize]))
     } else {
         long_text(theirs, len)
     };
@@ -149,7 +184,7 @@ fn long_text(theirs: u64, mut len: u64) -> u64 {
         let room = len;
         len = client_text(theirs, b.addr(), room);
         if len != 0 && len <= room {
-            return COPIES.with(|c| c.keep(theirs, ptr::bytes(b.addr(), len as usize)));
+            return COPIES.with(|c| c.keep(theirs, 0, ptr::bytes(b.addr(), len as usize)));
         }
     }
     0
@@ -166,14 +201,15 @@ fn client_read(theirs: u64, to: u64, len: u64) -> bool {
     len == 0 || call(op::CLIENT_READ, &[theirs, to, len]).is_ok()
 }
 
-/// The game's copy of the client's `len` bytes at `theirs`; NULL for NULL.
-fn data(theirs: u64, len: u32) -> u64 {
+/// The game's copy of the client's `len` bytes at `theirs`, which go with the
+/// game's `request` (0 for none); NULL for NULL.
+fn data(theirs: u64, request: u32, len: u32) -> u64 {
     if theirs == 0 {
         return 0;
     }
     let copy = HeapBlock::new(u64::from(len))
         .filter(|b| client_read(theirs, b.addr(), u64::from(len)))
-        .map_or(0, |b| COPIES.with(|c| c.keep(theirs, ptr::bytes(b.addr(), len as usize))));
+        .map_or(0, |b| COPIES.with(|c| c.keep(theirs, request, ptr::bytes(b.addr(), len as usize))));
     if copy == 0 {
         no_memory();
     }
@@ -182,43 +218,8 @@ fn data(theirs: u64, len: u32) -> u64 {
 
 // ------------------------------------------------------------- server list requests
 
-/// The client's requests, each under its place's number plus 1. A list's calls to
-/// the response object name the request, before the method that made it returned
-/// too, so a request is known by its value.
-struct Tokens([u64; 128]);
-
-static TOKENS: SpinLock<Tokens> = SpinLock::new(Tokens([0; 128]));
-
-/// The game's number of the client's request `theirs`, NULL's is 0.
-fn token(theirs: u64) -> u64 {
-    if theirs == 0 {
-        return 0;
-    }
-    let n = TOKENS.with(|Tokens(t)| {
-        let n = t.iter().position(|&v| v == theirs).or_else(|| t.iter().position(|&v| v == 0))?;
-        t[n] = theirs;
-        Some(n as u64 + 1)
-    });
-    n.unwrap_or_else(|| {
-        LINES.log(2, &[NAME, b": more than 128 server list requests; the game gets NULL (D1180)"]);
-        0
-    })
-}
-
-/// The client's request of the game's `number`; NULL for any that is none.
-fn request(number: u64) -> u64 {
-    let at = (number as usize).wrapping_sub(1);
-    TOKENS.with(|Tokens(t)| t.get(at).copied().unwrap_or(0))
-}
-
-/// The game released its `number`.
-fn forget(number: u64) {
-    TOKENS.with(|Tokens(t)| {
-        if let Some(v) = t.get_mut((number as usize).wrapping_sub(1)) {
-            *v = 0;
-        }
-    });
-}
+/// The client's requests by the game's numbers.
+static REQUESTS: SpinLock<Requests> = SpinLock::new(Requests::new());
 
 // ------------------------------------------------------------- methods
 
@@ -236,6 +237,7 @@ fn pointers(array: u64, count: u32) -> Option<HeapBlock> {
 pub(crate) fn convert(index: u16, slot: u16, this: u64, args: &[u64], fixes: &[Fix], back: Back) -> u64 {
     // The most a method has is two arrays of strings.
     const FIXES: usize = 2;
+    let releases = st::method(index, slot).is_some_and(|m| m.conv == Conv::ReleaseRequest);
     let mut given = [0u64; BLOCK_SLOTS - 2];
     given[..args.len()].copy_from_slice(args);
     // What the arguments point to, until the client has answered.
@@ -244,8 +246,17 @@ pub(crate) fn convert(index: u16, slot: u16, this: u64, args: &[u64], fixes: &[F
     let mut out = [0u64; FIXES];
     for (((fix, block), strings), out) in fixes.iter().zip(&mut blocks).zip(&mut strings).zip(&mut out) {
         let (at, made) = match *fix {
-            Fix::Handle(i) => (i, Some(request(args[i]))),
-            Fix::TextOut(i) if args[i] != 0 => (i, Some(ptr::addr_of(out))),
+            Fix::Handle(i) if releases => {
+                // First what goes with the request, then its number, then the
+                // client's: nothing finds a request there that is no more (D1183).
+                COPIES.with(|c| c.release(args[i] as u32));
+                (i, Some(REQUESTS.with(|r| r.take(args[i] as u32))))
+            }
+            Fix::Handle(i) => (i, Some(REQUESTS.with(|r| r.get(args[i] as u32)))),
+            Fix::TextOut(i) if args[i] != 0 => {
+                *out = ptr::read_ptr(args[i]);
+                (i, Some(ptr::addr_of(out)))
+            }
             Fix::Strings(i) if args[i] != 0 => {
                 // `{ const char **m_ppStrings; int32 m_nNumStrings; }`
                 let [array, count] = GuestPtr::<[u32; 2]>::new(args[i]).read();
@@ -255,16 +266,16 @@ pub(crate) fn convert(index: u16, slot: u16, this: u64, args: &[u64], fixes: &[F
                 *strings = [if array == 0 { 0 } else { block.as_ref().map_or(0, |b| b.addr()) }, u64::from(count)];
                 (i, block.is_some().then(|| ptr::addr_of(strings)))
             }
-            Fix::Pointers(i, count) if args[i] != 0 => {
-                *block = pointers(args[i], (args[count] as i32).max(0) as u32);
-                (i, block.as_ref().map(|b| b.addr()))
+            Fix::Pointer(i) if args[i] != 0 => {
+                strings[0] = ptr::read_ptr(args[i]);
+                (i, Some(ptr::addr_of(strings)))
             }
             Fix::Options(i, count) if args[i] != 0 && (1..=net_config::MAX_OPTIONS).contains(&(args[count] as u32)) => {
                 *block = options(args[i], args[count] as u32);
                 (i, block.as_ref().map(|b| b.addr()))
             }
             // NULL, and a count the host answers for.
-            Fix::TextOut(i) | Fix::Strings(i) | Fix::Pointers(i, _) | Fix::Options(i, _) => (i, Some(args[i])),
+            Fix::TextOut(i) | Fix::Strings(i) | Fix::Pointer(i) | Fix::Options(i, _) => (i, Some(args[i])),
         };
         let Some(made) = made else {
             if first_time(index, slot) {
@@ -274,21 +285,37 @@ pub(crate) fn convert(index: u16, slot: u16, this: u64, args: &[u64], fixes: &[F
         };
         given[at] = made;
     }
+    let response = args.last().map_or(0, |&a| a as u32);
+    // The request's number before the client is asked: one without is none the game
+    // could release (D1183).
+    let number = match back {
+        Back::Handle => match REQUESTS.with(|r| r.reserve(response)) {
+            Some(n) => n,
+            None => {
+                LINES.log(2, &[NAME, b": more than 1024 server list requests; the game gets NULL (D1180)"]);
+                return 0;
+            }
+        },
+        _ => 0,
+    };
     let r = forward(index, slot, this, &given[..args.len()]);
     for (fix, out) in fixes.iter().zip(out) {
-        match *fix {
-            Fix::TextOut(i) if args[i] != 0 => ptr::write_ptr(args[i], text(out)),
-            Fix::Handle(i) if st::method(index, slot).is_some_and(|m| m.conv == Conv::ReleaseRequest) => {
-                forget(args[i]);
-            }
-            _ => {}
+        if let Fix::TextOut(i) = *fix
+            && args[i] != 0
+            // Only what the client wrote: a method that fails writes nothing.
+            && out != ptr::read_ptr(args[i])
+        {
+            ptr::write_ptr(args[i], text(out));
         }
     }
     match back {
         Back::Value => r,
         Back::Text => text(r),
-        Back::Data(len) => data(r, len),
-        Back::Handle => token(r),
+        Back::Data(len) => {
+            let of = fixes.iter().find_map(|f| if let Fix::Handle(i) = *f { Some(args[i] as u32) } else { None });
+            data(r, of.unwrap_or(0), len)
+        }
+        Back::Handle => REQUESTS.with(|t| t.returned(number, response, r)).into(),
     }
 }
 
@@ -325,8 +352,8 @@ pub(crate) fn net_config_set(index: u16, slot: u16, this: u64, args: &[u64]) -> 
 /// are 4 bytes wide.
 pub(crate) fn net_config_get(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
     let &[value, scope, object, kind, data, size] = args else { return 0 };
-    let theirs = if size == 0 { 0 } else { ptr::read_u32(size) };
-    let mut room = u64::from(theirs);
+    let theirs = (size != 0).then(|| ptr::read_u32(size));
+    let mut room = u64::from(theirs.unwrap_or(0));
     let function = net_config::is_function(value as i32);
     let mut address = 0u64;
     let to = if function && data != 0 {
@@ -336,19 +363,20 @@ pub(crate) fn net_config_get(index: u16, slot: u16, this: u64, args: &[u64]) -> 
         data
     };
     let sizes = if size == 0 { 0 } else { ptr::addr_of(&mut room) };
-    let mut r = forward(index, slot, this, &[value, scope, object, kind, to, sizes]);
-    if function && matches!(r as i32, net_config::OK | net_config::OK_INHERITED | net_config::BUFFER_TOO_SMALL) {
-        room = 4;
-        if data != 0 && size != 0 && theirs < 4 {
-            r = u64::from(net_config::BUFFER_TOO_SMALL as u32);
-        } else if data != 0 {
+    let r = forward(index, slot, this, &[value, scope, object, kind, to, sizes]);
+    let (result, written) = if function {
+        let a = function_value(r as i32, data != 0, theirs);
+        if a.address {
             ptr::write_ptr(data, address);
         }
+        (u64::from(a.result as u32), a.size)
+    } else {
+        (r, Some(room as u32))
+    };
+    if let Some(n) = written.filter(|_| size != 0) {
+        ptr::write_u32(size, n);
     }
-    if size != 0 {
-        ptr::write_u32(size, room as u32);
-    }
-    r
+    result
 }
 
 // ------------------------------------------------------------- callbacks
@@ -364,10 +392,25 @@ fn payload(id: i32, param: u64, size: u32) -> Option<(HeapBlock, u32)> {
         let b = HeapBlock::new(u64::from(size))?;
         return client_read(param, b.addr(), u64::from(size)).then_some((b, size));
     };
+    if !c.is_known(size as usize) {
+        let (mut n, mut m) = ([0; 10], [0; 10]);
+        LINES.log(
+            16,
+            &[
+                NAME,
+                b": callback ",
+                dec(id as u32, &mut n),
+                b" came with ",
+                dec(size, &mut m),
+                b" bytes, not the description's; the game gets it without its texts (D1183)",
+            ],
+        );
+    }
     // One of the HTML surface's, all of which are shorter than this.
     let mut theirs = [0u8; 128];
-    let theirs = theirs.get_mut(..size as usize)?;
-    if !client_read(param, theirs.as_ptr() as u64, u64::from(size)) {
+    let n = theirs.len().min(size as usize);
+    let theirs = &mut theirs[..n];
+    if !client_read(param, theirs.as_ptr() as u64, n as u64) {
         return None;
     }
     let theirs = &*theirs;
@@ -445,7 +488,10 @@ pub(crate) mod respond {
     use nt_types::narrow;
 
     pub fn list(f: u64, this: u64, request: u64, n: u32) {
-        call_this(narrow(f), narrow(this), &[super::token(request) as u32, n]);
+        // One the game has released has no number: the client called before that.
+        if let Some(request) = super::REQUESTS.with(|r| r.called(narrow(this), request)) {
+            call_this(narrow(f), narrow(this), &[request, n]);
+        }
     }
     pub fn one(f: u64, this: u64, server: u64) {
         call_this(narrow(f), narrow(this), &[narrow(server)]);
@@ -532,7 +578,7 @@ impl message::Guest for Game {
 
 /// `ISteamNetworkingUtils::AllocateMessage(int cbAllocateBuffer)`.
 pub(crate) fn allocate_message(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    if (args[0] as i32) < 0 || handle_of(this).is_none() {
+    if (args[0] as i32) < 0 || handle_of(index, this).is_none() {
         return 0;
     }
     ALLOCATE.store(u32::from(index) << 16 | u32::from(slot), Ordering::Relaxed);
@@ -557,7 +603,7 @@ pub(crate) fn receive_messages(index: u16, slot: u16, this: u64, args: &[u64]) -
 /// `SendMessages(nMessages, pMessages, pOutMessageNumberOrResult[,
 /// bDeleteFailedMessages])`; without the last argument failed messages are deleted.
 pub(crate) fn send_messages(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    if handle_of(this).is_none() {
+    if handle_of(index, this).is_none() {
         return forward(index, slot, this, args);
     }
     let delete = args.get(3).is_none_or(|v| v & 0xff != 0);

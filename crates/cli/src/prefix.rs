@@ -13,6 +13,15 @@ pub struct Prefix {
     system32: PathBuf,
 }
 
+/// What [`Prefix::install_steam_client`] put in place.
+#[derive(Debug)]
+pub struct SteamClient {
+    /// Whether the 64-bit and the 32-bit client are Valve's copies.
+    pub signed: [bool; 2],
+    /// Why there is no 32-bit client.
+    pub no_32_bit: Option<io::Error>,
+}
+
 /// The DLLs an ordinary run needs at least: what [`Prefix::install`] copies,
 /// and what makes a folder a guest DLL set.
 const CORE_DLLS: [&str; 6] =
@@ -134,6 +143,17 @@ fn keep_equal(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
+/// Remove `dir/name` (any case), a file an earlier run installed; a link goes
+/// itself, never what it names.
+fn remove_ours(dir: &Path, name: &str) -> io::Result<()> {
+    for e in fs::read_dir(dir)?.flatten() {
+        if e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)) && !e.file_type()?.is_dir() {
+            fs::remove_file(e.path())?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether `bytes` are a PE32+ x64 DLL, the user's Valve client library as
 /// the loader will map it (D790).
 pub fn is_pe32plus_dll(bytes: &[u8]) -> bool {
@@ -143,6 +163,11 @@ pub fn is_pe32plus_dll(bytes: &[u8]) -> bool {
 /// The same for a 32-bit process: a PE32 i386 DLL (D1181).
 pub fn is_pe32_dll(bytes: &[u8]) -> bool {
     pe::parse_x86(bytes).is_ok_and(|image| image.is_dll)
+}
+
+/// Whether the file at `path` is a 32-bit program or DLL.
+pub fn is_32_bit(path: &Path) -> bool {
+    fs::read(path).is_ok_and(|bytes| pe::parse_x86(&bytes).is_ok())
 }
 
 fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -420,23 +445,32 @@ impl Prefix {
     /// Each file is written where missing and replaced when it differs, so a
     /// Steam update or a new build is taken at the next launch. Returns, for
     /// each, whether Valve's copy is in place.
-    pub fn install_steam_client(&self, source: &Path, valve: [Option<&[u8]>; 2]) -> io::Result<[bool; 2]> {
+    ///
+    /// A build without the 32-bit bridge is `no_32_bit`: only a 32-bit program
+    /// needs it. What an earlier run left of the 32-bit client then goes, for
+    /// Valve's DLL without its bridge would run (D1183).
+    pub fn install_steam_client(&self, source: &Path, valve: [Option<&[u8]>; 2]) -> io::Result<SteamClient> {
         let build = |dir: &Path, name: &str| {
             fs::read(dir.join(name)).map_err(|e| {
                 io::Error::other(format!("{}: {e} (run `cargo xtask guest-dlls`)", dir.join(name).display()))
             })
         };
-        let syswow64 = source.with_file_name("syswow64");
-        let bridges = [
-            Some(build(source, CLIENTS[0].0)?),
-            if syswow64.is_dir() { Some(build(&syswow64, CLIENTS[1].0)?) } else { None },
-        ];
+        let (bridge_32, no_32_bit) = match build(&source.with_file_name("syswow64"), CLIENTS[1].0) {
+            Ok(bridge) => (Some(bridge), None),
+            Err(e) => (None, Some(e)),
+        };
+        let bridges = [Some(build(source, CLIENTS[0].0)?), bridge_32];
         let helper = build(source, HELPER_EXE)?;
         let dir = ensure_dir(&self.drive_c, "Program Files (x86)/Steam")?;
         keep_equal(&dir, HELPER_EXE, &helper)?;
         let mut signed = [false; 2];
         for (i, (client, beside)) in CLIENTS.into_iter().enumerate() {
-            let Some(bridge) = &bridges[i] else { continue };
+            let Some(bridge) = &bridges[i] else {
+                for name in [client, beside] {
+                    remove_ours(&dir, name)?;
+                }
+                continue;
+            };
             if let Some(valve) = valve[i] {
                 keep_equal(&dir, client, valve)?;
                 keep_equal(&dir, beside, bridge)?;
@@ -445,7 +479,7 @@ impl Prefix {
                 keep_equal(&dir, client, bridge)?;
             }
         }
-        Ok(signed)
+        Ok(SteamClient { signed, no_32_bit })
     }
 
     /// D859: the DLLs `redist::vc::MFC` names, Microsoft's own, taken from
@@ -656,7 +690,9 @@ mod tests {
         fs::write(source.join("steamclient64.dll"), b"one").unwrap();
         assert!(p.install_steam_client(&source, none).is_err(), "so is a build without the helper");
         fs::write(source.join("steam.exe"), b"helper").unwrap();
-        assert_eq!(p.install_steam_client(&source, none).unwrap(), [false; 2]);
+        let installed = p.install_steam_client(&source, none).unwrap();
+        assert_eq!(installed.signed, [false; 2]);
+        assert!(installed.no_32_bit.is_some_and(|e| e.to_string().contains("steamclient.dll")));
         let dir = p.drive_c.join("Program Files (x86)/Steam");
         let dll = dir.join("steamclient64.dll");
         assert_eq!(fs::read(&dll).unwrap(), b"one");
@@ -665,10 +701,10 @@ mod tests {
         p.install_steam_client(&source, none).unwrap();
         assert_eq!(fs::read(&dll).unwrap(), b"two", "a newer build replaces it");
         // D790: Valve's copy at the client path, the bridge beside it.
-        assert_eq!(p.install_steam_client(&source, [Some(b"valve"), Some(b"v32")]).unwrap(), [true, false]);
+        assert_eq!(p.install_steam_client(&source, [Some(b"valve"), Some(b"v32")]).unwrap().signed, [true, false]);
         assert_eq!(fs::read(&dll).unwrap(), b"valve");
         assert_eq!(fs::read(dir.join("minwine_steamclient64.dll")).unwrap(), b"two");
-        assert_eq!(p.install_steam_client(&source, [Some(b"valve 2"), None]).unwrap(), [true, false]);
+        assert_eq!(p.install_steam_client(&source, [Some(b"valve 2"), None]).unwrap().signed, [true, false]);
         assert_eq!(fs::read(&dll).unwrap(), b"valve 2", "a Steam update is taken at the next launch");
         assert!(!is_pe32plus_dll(b"valve") && !is_pe32_dll(b"valve"));
         // D1181: the 32-bit client, where the set has 32-bit DLLs.
@@ -676,13 +712,26 @@ mod tests {
         assert!(!dll.exists(), "none without a 32-bit set");
         let syswow64 = base.join("syswow64");
         fs::create_dir_all(&syswow64).unwrap();
-        assert!(p.install_steam_client(&source, none).is_err(), "a 32-bit set without it is an error");
+        let without = p.install_steam_client(&source, none).unwrap();
+        assert!(without.no_32_bit.is_some() && !dll.exists(), "a 32-bit set without it is no error of a 64-bit run");
         fs::write(syswow64.join("steamclient.dll"), b"three").unwrap();
-        assert_eq!(p.install_steam_client(&source, none).unwrap(), [false; 2]);
+        let both = p.install_steam_client(&source, none).unwrap();
+        assert!(both.no_32_bit.is_none() && both.signed == [false; 2]);
         assert_eq!(fs::read(&dll).unwrap(), b"three");
-        assert_eq!(p.install_steam_client(&source, [None, Some(b"v32")]).unwrap(), [false, true]);
+        assert_eq!(p.install_steam_client(&source, [None, Some(b"v32")]).unwrap().signed, [false, true]);
         assert_eq!(fs::read(&dll).unwrap(), b"v32");
         assert_eq!(fs::read(dir.join("minwine_steamclient.dll")).unwrap(), b"three");
+        // D1183: a later build without the bridge leaves no Valve DLL behind, whose
+        // code would run; a link goes, not the file it names.
+        fs::remove_file(syswow64.join("steamclient.dll")).unwrap();
+        let theirs = base.join("theirs.dll");
+        fs::write(&theirs, b"v32").unwrap();
+        fs::remove_file(&dll).unwrap();
+        std::os::unix::fs::symlink(&theirs, dir.join("SteamClient.dll")).unwrap();
+        assert_eq!(p.install_steam_client(&source, [Some(b"valve"), Some(b"v32")]).unwrap().signed, [true, false]);
+        assert!(!present(&dir, "steamclient.dll").unwrap() && !present(&dir, "minwine_steamclient.dll").unwrap());
+        assert_eq!(fs::read(&theirs).unwrap(), b"v32");
+        assert_eq!(fs::read(dir.join("steamclient64.dll")).unwrap(), b"valve");
         fs::remove_dir_all(base).unwrap();
     }
 

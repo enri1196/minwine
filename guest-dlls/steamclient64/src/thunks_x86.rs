@@ -2992,7 +2992,7 @@ pub extern "thiscall" fn s18_37(this: u32, a0: u64, a1: u64) -> u32 {
 // SteamMatchMakingServers002 (19)
 
 pub extern "thiscall" fn s19_0(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(19, 0, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(19, 0, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s19_1(this: u32, a0: u32, a1: u32) -> u32 {
@@ -3000,19 +3000,19 @@ pub extern "thiscall" fn s19_1(this: u32, a0: u32, a1: u32) -> u32 {
 }
 
 pub extern "thiscall" fn s19_2(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(19, 2, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(19, 2, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s19_3(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(19, 3, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(19, 3, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s19_4(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(19, 4, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(19, 4, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s19_5(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(19, 5, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(19, 5, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s19_6(this: u32, a0: u32) -> u32 {
@@ -6302,7 +6302,7 @@ pub extern "thiscall" fn s43_43(this: u32, a0: u32, a1: u32, a2: u32) -> u32 {
 // SteamMatchMakingServers003 (44)
 
 pub extern "thiscall" fn s44_0(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(44, 0, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(44, 0, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s44_1(this: u32, a0: u32, a1: u32) -> u32 {
@@ -6310,19 +6310,19 @@ pub extern "thiscall" fn s44_1(this: u32, a0: u32, a1: u32) -> u32 {
 }
 
 pub extern "thiscall" fn s44_2(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(44, 2, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(44, 2, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s44_3(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(44, 3, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(44, 3, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s44_4(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(44, 4, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(44, 4, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s44_5(this: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
-    convert(44, 5, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointers(1, 2)], Back::Handle) as u32
+    convert(44, 5, u64::from(this), &[u64::from(a0), u64::from(a1), u64::from(a2), u64::from(a3)], &[Fix::Pointer(1)], Back::Handle) as u32
 }
 
 pub extern "thiscall" fn s44_6(this: u32, a0: u32) -> u32 {

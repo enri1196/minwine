@@ -149,6 +149,28 @@ pub trait Host {
 /// The longest text of the client's a 32-bit game gets a copy of (D1180).
 const MAX_TEXT: usize = 16 << 20;
 
+/// The client's text at `theirs` for a 32-bit game, with its NUL, at most
+/// [`MAX_TEXT`] bytes before it (D1183). In pieces that end with a page: what
+/// follows the text may not be there.
+fn client_text(host: &dyn Host, theirs: u64) -> Result<Vec<u8>, Fault> {
+    const PAGE: usize = 4096;
+    let mut text = Vec::new();
+    let mut piece = [0u8; PAGE];
+    while text.len() < MAX_TEXT {
+        let at = theirs.checked_add(text.len() as u64).ok_or(Fault)?;
+        let piece = &mut piece[..PAGE - at as usize % PAGE];
+        host.read_client(at, piece).then_some(()).ok_or(Fault)?;
+        let end = piece.iter().position(|&b| b == 0);
+        text.extend_from_slice(&piece[..end.unwrap_or(piece.len())]);
+        if end.is_some() {
+            break;
+        }
+    }
+    text.truncate(MAX_TEXT);
+    text.push(0);
+    Ok(text)
+}
+
 /// Copy `len` bytes between the client's memory at `theirs` and the game's at
 /// `game` (D1180), to the game's for `out`: a bad address on either side is a
 /// fault.
@@ -725,8 +747,7 @@ impl Engine {
                 if block[0] == 0 {
                     return Err(CallError::Fault);
                 }
-                let mut text = host.string(block[0], MAX_TEXT);
-                text.push(0);
+                let text = client_text(host, block[0]).map_err(|_| CallError::Fault)?;
                 if text.len() as u64 <= block[2] {
                     mem.write(block[1], &text).map_err(|_| CallError::Fault)?;
                 }
@@ -826,7 +847,8 @@ impl Engine {
             Conv::NetConfigSet => self.net_config_set(host, mem, log, m, address, args),
             Conv::NetConfigGet => self.net_config_get(host, mem, log, m, address, args),
             Conv::ReleaseRequest | Conv::CancelQuery => {
-                host.call(m.name, address, m.linux, args);
+                // Out before the client is asked: it may give the address or the
+                // number to another thread's request before this one is back (D1183).
                 let id = {
                     let mut st = self.lock();
                     if m.conv == Conv::ReleaseRequest {
@@ -837,6 +859,8 @@ impl Engine {
                         i.map(|i| st.queries.remove(i).1)
                     }
                 };
+                host.call(m.name, address, m.linux, args);
+                // Only now is the client done with the response object.
                 if let Some(id) = id {
                     host.release_responder(id);
                 }

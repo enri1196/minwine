@@ -104,7 +104,7 @@ pub(crate) fn receive_messages(index: u16, slot: u16, this: u64, args: &[u64]) -
 /// bDeleteFailedMessages])`; without the last argument failed messages are
 /// deleted.
 pub(crate) fn send_messages(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    if handle_of(this).is_none() {
+    if handle_of(index, this).is_none() {
         return forward(index, slot, this, args);
     }
     let delete = args.get(3).is_none_or(|v| v & 0xff != 0);

@@ -5,6 +5,8 @@
 //! laid out there. Everything else is laid out as on x64: both Windows
 //! compilers pack Steam's structs to 8 bytes.
 
+pub mod requests;
+
 use crate::net_config;
 pub use crate::table::X86_CALLBACKS;
 
@@ -60,10 +62,24 @@ pub enum Pointee {
 }
 
 impl Callback {
+    /// Whether `size` bytes are the x64 struct. The host passes a struct of another
+    /// size than the description's as the client laid it out: nobody knows where
+    /// its pointers are (D1183).
+    pub fn is_known(&self, size: usize) -> bool {
+        crate::callback(self.id).is_some_and(|c| usize::from(c.windows_size) == size)
+    }
+
+    /// The members of `bytes` whose place is known: every one of the x64 struct, and
+    /// those before the first pointer of any other.
+    fn members(&'static self, bytes: &[u8]) -> impl Iterator<Item = &'static Field> + use<> {
+        let known = self.is_known(bytes.len());
+        self.fields.iter().take_while(move |f| known || f.kind == Kind::Plain)
+    }
+
     /// The pointers in the x64 struct `bytes` that are not NULL: the member's
     /// offset on x86, and what it points to.
     pub fn pointers<'a>(&'static self, bytes: &'a [u8]) -> impl Iterator<Item = (u16, Pointee)> + 'a {
-        self.fields.iter().filter_map(move |f| {
+        self.members(bytes).filter_map(move |f| {
             let at = usize::from(f.x64);
             let address = u64::from(word(bytes, at)) | u64::from(word(bytes, at + 4)) << 32;
             let pointee = match f.kind {
@@ -82,7 +98,7 @@ impl Callback {
     /// The members of the x64 struct `bytes` that are no pointers: the offset on
     /// x86 and the bytes.
     pub fn plain<'a>(&'static self, bytes: &'a [u8]) -> impl Iterator<Item = (u16, &'a [u8])> + 'a {
-        self.fields.iter().filter(|f| f.kind == Kind::Plain).filter_map(move |f| {
+        self.members(bytes).filter(|f| f.kind == Kind::Plain).filter_map(move |f| {
             Some((f.x86, bytes.get(usize::from(f.x64)..usize::from(f.x64) + usize::from(f.size))?))
         })
     }
@@ -106,6 +122,32 @@ pub const TYPE_STRING: i32 = 4;
 pub const fn option(words: [u64; net_config::OPTION_WORDS]) -> [u64; net_config::OPTION_WORDS] {
     let kind = (words[0] >> 32) as i32;
     if kind == TYPE_STRING || kind == net_config::TYPE_PTR { [words[0], words[1] & 0xFFFF_FFFF] } else { words }
+}
+
+/// What a 32-bit game gets of the client's 8-byte answer to `GetConfigValue` for a
+/// value that is a function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FunctionValue {
+    pub result: i32,
+    /// The size for the game's `size_t`; `None` leaves it as it is.
+    pub size: Option<u32>,
+    /// Whether the game's buffer gets the address.
+    pub address: bool,
+}
+
+/// That for the client's `result`, by whether the game has a `buffer` and the
+/// `room` it says the buffer has: only an answer that names a size changes the
+/// game's (D1183).
+pub fn function_value(result: i32, buffer: bool, room: Option<u32>) -> FunctionValue {
+    match result {
+        net_config::OK | net_config::OK_INHERITED => {
+            let small = buffer && room.is_some_and(|n| n < 4);
+            let result = if small { net_config::BUFFER_TOO_SMALL } else { result };
+            FunctionValue { result, size: Some(4), address: buffer && !small }
+        }
+        net_config::BUFFER_TOO_SMALL => FunctionValue { result, size: Some(4), address: false },
+        _ => FunctionValue { result, size: None, address: false },
+    }
 }
 
 #[cfg(test)]
@@ -159,7 +201,48 @@ mod tests {
         let c = callback(4503).unwrap();
         assert_eq!(c.pointers(&request).collect::<Vec<_>>(), [(4, Pointee::Text(1)), (12, Pointee::Text(2))]);
         assert_eq!(c.plain(&request).last(), Some((16, &[1u8][..])));
-        assert_eq!(c.plain(&request[..8]).count(), 1, "a short struct has the members it has");
+    }
+
+    /// D1183: a struct of another size is not taken apart at the offsets of this one.
+    #[test]
+    fn a_struct_of_another_size_has_no_pointers() {
+        for c in X86_CALLBACKS {
+            let size = usize::from(crate::callback(c.id).unwrap().windows_size);
+            let first = c.fields.iter().position(|f| f.kind != Kind::Plain).unwrap();
+            for n in [0, 4, size - 4, size - 1, size + 1, size + 8, 128] {
+                let bytes = vec![1u8; n];
+                assert!(!c.is_known(n));
+                assert_eq!(c.pointers(&bytes).count(), 0, "{} with {n} bytes", c.id);
+                let there = c.fields[..first].iter().filter(|f| usize::from(f.x64 + f.size) <= n).count();
+                assert_eq!(c.plain(&bytes).count(), there, "{} with {n} bytes", c.id);
+            }
+            assert!(c.is_known(size) && c.pointers(&vec![1u8; size]).count() != 0);
+            // Up to there every layout is the same.
+            assert!(c.fields[..first].iter().all(|f| f.x64 == f.x86));
+            let linux = crate::callback(c.id).unwrap().fields;
+            assert!(linux[..first].iter().all(|f| f.windows == f.linux));
+        }
+    }
+
+    /// D1183: what a 32-bit game gets of a config value that is a function.
+    #[test]
+    fn a_function_in_a_config_value() {
+        use net_config::{BAD_SCOPE_OBJ, BUFFER_TOO_SMALL, OK, OK_INHERITED};
+        let of = |result, buffer, room| {
+            let a = function_value(result, buffer, room);
+            (a.result, a.size, a.address)
+        };
+        for ok in [OK, OK_INHERITED] {
+            assert_eq!(of(ok, true, Some(4)), (ok, Some(4), true));
+            assert_eq!(of(ok, true, Some(64)), (ok, Some(4), true));
+            assert_eq!(of(ok, true, None), (ok, Some(4), true));
+            assert_eq!(of(ok, true, Some(3)), (BUFFER_TOO_SMALL, Some(4), false));
+            assert_eq!(of(ok, false, Some(0)), (ok, Some(4), false));
+        }
+        assert_eq!(of(BUFFER_TOO_SMALL, false, Some(0)), (BUFFER_TOO_SMALL, Some(4), false));
+        for failed in [BAD_SCOPE_OBJ, -1, 0] {
+            assert_eq!(of(failed, true, Some(16)), (failed, None, false), "the game's size stays");
+        }
     }
 
     #[test]

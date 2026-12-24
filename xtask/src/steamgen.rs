@@ -306,11 +306,7 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
     Some(match word {
         // One word or two on x86's stack, one register on x64 (D1180).
         "int" | "i64" | "handle" => "Int".into(),
-        "ptr" | "strings" | "text-out" => "Ptr".into(),
-        w if w.starts_with("pointers:") => {
-            w["pointers:".len()..].parse::<u8>().ok()?;
-            "Ptr".into()
-        }
+        "ptr" | "strings" | "text-out" | "pointer-in" => "Ptr".into(),
         "str" => "Str".into(),
         "fnptr" => "FnPtr".into(),
         "path-in" => "PathIn".into(),
@@ -1002,7 +998,7 @@ callback 11 Empty_t
         let d = parse(
             "interface Net001 4\n\
              0 Listen forward u32 int mem-20 u16 bool\n\
-             1 List forward handle int pointers:2 int list-response\n\
+             1 List forward handle int pointer-in int list-response\n\
              2 Release release-request void int\n\
              3 Change local-file-change u64 int ptr ptr\n\
              callback 7 Fail_t a:steamid b:u8\n\

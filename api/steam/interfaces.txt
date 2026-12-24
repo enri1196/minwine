@@ -128,8 +128,9 @@
 #       handle          what a method returned as handle
 #       strings         a const SteamParamStringArray_t *: a 32-bit game's
 #                       pointers are widened for the call
-#       pointers:<n>    a const void * const *, as many as argument <n>, an int,
-#                       says: the same
+#       pointer-in      the address of one pointer the client reads, a server
+#                       list's MatchMakingKeyValuePair_t **: a 32-bit game's
+#                       pointer is widened for the call (D1183)
 #       text-out        a const char ** the client writes the address of a text
 #                       of its own to: as the return word text
 #                       A method with one of the last four, or that returns
@@ -1639,12 +1640,12 @@ interface SteamMatchMaking009 38
 # GetServerDetails' pointer and the ping answer's reference pass as they
 # are.
 interface SteamMatchMakingServers002 17
-0  RequestInternetServerList             forward   handle int pointers:2 int list-response
+0  RequestInternetServerList             forward   handle int pointer-in int list-response
 1  RequestLANServerList                  forward   handle int list-response
-2  RequestFriendsServerList              forward   handle int pointers:2 int list-response
-3  RequestFavoritesServerList            forward   handle int pointers:2 int list-response
-4  RequestHistoryServerList              forward   handle int pointers:2 int list-response
-5  RequestSpectatorServerList            forward   handle int pointers:2 int list-response
+2  RequestFriendsServerList              forward   handle int pointer-in int list-response
+3  RequestFavoritesServerList            forward   handle int pointer-in int list-response
+4  RequestHistoryServerList              forward   handle int pointer-in int list-response
+5  RequestSpectatorServerList            forward   handle int pointer-in int list-response
 6  ReleaseRequest                        release-request void handle
 7  GetServerDetails                      forward   data-372 handle int
 8  CancelQuery                           forward   void handle
@@ -1958,7 +1959,8 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION014 55
 54 UGCDownloadToLocation                 forward   u64 i64 path-in int
 
 # D1001: the same DLL. Slots 0 to 21 from its flat exports, the same names
-# in the same order as SteamNetworking006, whose conversions are taken.
+# in the same order as SteamNetworking006, whose conversions are taken. But the
+# address of slots 8 and 10 is a uint32 here (D1183).
 interface SteamNetworking005 22
 0  SendP2PPacket                         forward   bool i64 ptr int int int social
 1  IsP2PPacketAvailable                  forward   bool ptr int
@@ -2703,12 +2705,12 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 # (docs/m11-evidence/steam-layer/README.md, "S17"). It asks the server at an
 # address for the user's friends who play there.
 interface SteamMatchMakingServers003 18
-0  RequestInternetServerList             forward   handle int pointers:2 int list-response
+0  RequestInternetServerList             forward   handle int pointer-in int list-response
 1  RequestLANServerList                  forward   handle int list-response
-2  RequestFriendsServerList              forward   handle int pointers:2 int list-response
-3  RequestFavoritesServerList            forward   handle int pointers:2 int list-response
-4  RequestHistoryServerList              forward   handle int pointers:2 int list-response
-5  RequestSpectatorServerList            forward   handle int pointers:2 int list-response
+2  RequestFriendsServerList              forward   handle int pointer-in int list-response
+3  RequestFavoritesServerList            forward   handle int pointer-in int list-response
+4  RequestHistoryServerList              forward   handle int pointer-in int list-response
+5  RequestSpectatorServerList            forward   handle int pointer-in int list-response
 6  ReleaseRequest                        release-request void handle
 7  GetServerDetails                      forward   data-372 handle int
 8  CancelQuery                           forward   void handle

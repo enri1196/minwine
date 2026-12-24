@@ -450,7 +450,15 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
             valve_steam_client(steam_abi::CLIENT_DLL, prefix::is_pe32plus_dll),
             valve_steam_client(steam_abi::CLIENT_DLL_32, prefix::is_pe32_dll),
         ];
-        steam_signed_client = prefix.install_steam_client(&source, valve.each_ref().map(Option::as_deref))?;
+        let client = prefix.install_steam_client(&source, valve.each_ref().map(Option::as_deref))?;
+        steam_signed_client = client.signed;
+        // Only a 32-bit program needs the 32-bit bridge (D1183).
+        if let Some(e) = client.no_32_bit {
+            if prefix::is_32_bit(&o.exe) {
+                return Err(e);
+            }
+            eprintln!("minwine: steam: no 32-bit Steam client: {e}; a 32-bit program of this run has none (D1183)");
+        }
         if !steam_signed_client[0] {
             eprintln!(
                 "minwine: steam: no Valve steamclient64.dll (PE32+) in the Steam root (~/.steam/root); the game gets \

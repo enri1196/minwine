@@ -63,6 +63,8 @@ struct FakeHost {
     handled: RefCell<Vec<u64>>,
     /// D1180: the client's own memory, which the guest's does not reach.
     theirs: FakeMem,
+    /// D1183: what another thread does while the next method runs.
+    meanwhile: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 impl FakeHost {
@@ -95,6 +97,10 @@ impl Host for FakeHost {
         self.calls.borrow_mut().push((object, slot, args.to_vec()));
         if self.real == Some(object) {
             return crate::host::SysHost.call(name, object, slot, args);
+        }
+        let meanwhile = self.meanwhile.borrow_mut().take();
+        if let Some(f) = meanwhile {
+            f();
         }
         *self.rax.borrow()
     }
@@ -4463,6 +4469,30 @@ fn the_new_callbacks_are_converted() {
     assert_eq!(&w[8..20], &[1, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0]);
 }
 
+/// D1183: the client may give the address of a request it releases to another
+/// thread's before ReleaseRequest is back: that one keeps its response object. The
+/// same with the number of a query.
+#[test]
+fn a_released_request_is_forgotten_before_the_client_is_asked() {
+    let r: &'static Run = Box::leak(Box::new(with_d915()));
+    let servers = r.call(op::CREATE_INTERFACE, &[SERVERS]).unwrap();
+    // RequestLANServerList and ReleaseRequest; ServerRules and CancelServerQuery.
+    for (ask, release, answer) in [([1, 480, 0x5000, 0], 6, 0x7_0000_BEEF), ([15, 1, 2, 0x5000], 16, 7)] {
+        *r.h.rax.borrow_mut() = answer;
+        let request = move || r.call(op::METHOD, &[&[servers][..], &ask].concat());
+        assert_eq!(request(), Ok(answer));
+        let old = r.h.responders.borrow().len() as u64;
+        *r.h.meanwhile.borrow_mut() = Some(Box::new(move || {
+            assert_ne!(r.h.released.borrow().last(), Some(&old), "the client still has the object");
+            assert_eq!(request(), Ok(answer));
+        }));
+        assert_eq!(r.call(op::METHOD, &[servers, release, answer]), Ok(0));
+        assert_eq!(r.h.released.borrow().last(), Some(&old));
+        assert_eq!(r.call(op::METHOD, &[servers, release, answer]), Ok(0));
+        assert_eq!(r.h.released.borrow().last(), Some(&(old + 1)), "the new one is still known");
+    }
+}
+
 /// D1180: a 32-bit game's DLL copies what the client answers with pointers to.
 #[test]
 fn a_32_bit_game_gets_copies_of_the_clients_memory() {
@@ -4485,8 +4515,10 @@ fn a_32_bit_game_gets_copies_of_the_clients_memory() {
         assert_eq!(r.call(op::CLIENT_WRITE, &[theirs, game, 6]), Err(CallError::Fault), "{theirs:#x}");
     }
 
-    // The fake host reads texts where they are.
-    let text = c"persona".as_ptr() as u64;
+    // A text ends where the client's memory may end: at a page's end, here in the
+    // second page it reaches.
+    let text = THEIRS + 0x5_0000 - 8;
+    r.h.theirs.put(text, b"persona\0");
     r.m.put(OUT, &[0x55; 16]);
     assert_eq!(r.call(op::CLIENT_TEXT, &[text, OUT, 7]), Ok(8), "its length, and nothing written");
     assert_eq!(r.m.get(OUT, 1), [0x55]);
@@ -4495,4 +4527,14 @@ fn a_32_bit_game_gets_copies_of_the_clients_memory() {
     assert_eq!(r.call(op::CLIENT_TEXT, &[text, 0, 0]), Ok(8));
     assert_eq!(r.call(op::CLIENT_TEXT, &[0, OUT, 16]), Err(CallError::Fault));
     assert_eq!(r.call(op::CLIENT_TEXT, &[text, 0, 8]), Err(CallError::Fault));
+    let long: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8 + 1).chain([0]).collect();
+    let at = text + 8 - long.len() as u64;
+    r.h.theirs.put(at, &long);
+    assert_eq!(r.call(op::CLIENT_TEXT, &[at, OUT, 20_000]), Ok(10_001));
+    assert_eq!(r.m.get(OUT, long.len()), long);
+    // D1183: an address that is not there, and a text without an end, are errors.
+    r.h.theirs.put(text, b"no end..");
+    for gone in [text + 8, text, at, u64::MAX - 8] {
+        assert_eq!(r.call(op::CLIENT_TEXT, &[gone, OUT, 20_000]), Err(CallError::Fault), "{gone:#x}");
+    }
 }

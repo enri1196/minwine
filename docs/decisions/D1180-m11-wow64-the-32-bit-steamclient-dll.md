@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1183
 - **Superseded by:** —
 
 **Decision.** A 32-bit game's `steam_api.dll` gets a `steamclient.dll` that is

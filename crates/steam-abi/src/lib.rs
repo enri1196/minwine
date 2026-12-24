@@ -797,6 +797,12 @@ pub mod object {
         let interface = u16::try_from(v >> 32).ok()?;
         (low != 0).then(|| (interface, low - 1))
     }
+
+    /// `v` when it is an object of `interface`: a method's own, not one that took
+    /// the place of an object the game has released (D1183).
+    pub fn of(v: u64, interface: u16) -> Option<u64> {
+        decode(v).is_some_and(|(i, _)| i == interface).then_some(v)
+    }
 }
 
 /// The app ID in `steam_appid.txt`'s bytes or a `SteamAppId` value: the
@@ -2890,6 +2896,10 @@ mod tests {
         assert_eq!(object::decode(object::encode(1, 41)), Some((1, 41)));
         assert_eq!(object::decode(0), None);
         assert_eq!(object::decode(5 << 32), None);
+        let o = object::encode(3, 7);
+        assert_eq!((object::of(o, 3), object::of(o, 4)), (Some(o), None));
+        // The two words of a place in the DLL's pool that is no object.
+        assert_eq!((object::of(0, 0), object::of(u64::MAX, u16::MAX)), (None, None));
     }
 
     #[test]

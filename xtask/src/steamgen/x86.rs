@@ -74,11 +74,8 @@ fn fixes(args: &[String]) -> Vec<String> {
             "handle" => format!("Fix::Handle({i})"),
             "strings" => format!("Fix::Strings({i})"),
             "text-out" => format!("Fix::TextOut({i})"),
-            w => match (w.strip_prefix("pointers:"), w.strip_prefix("net-options:")) {
-                (Some(n), _) => format!("Fix::Pointers({i}, {n})"),
-                (_, Some(n)) => format!("Fix::Options({i}, {n})"),
-                _ => return None,
-            },
+            "pointer-in" => format!("Fix::Pointer({i})"),
+            w => format!("Fix::Options({i}, {})", w.strip_prefix("net-options:")?),
         })
     };
     args.iter().enumerate().filter_map(fix).collect()
@@ -104,15 +101,11 @@ pub(super) fn fits(
     if converted
         && (other || !matches!(conv, "forward" | "refuse" | "unbridged" | "release-request" | "local-file-change"))
     {
-        return Err("a handle, text, data, strings, text-out, pointers or net-options word goes on a plain forward");
+        return Err("a handle, text, data, strings, text-out, pointer-in or net-options word goes on a plain forward");
     }
-    for n in args.iter().filter_map(|a| a.strip_prefix("pointers:")) {
-        if n.parse::<usize>().ok().and_then(|n| args.get(n)).map(String::as_str) != Some("int") {
-            return Err("the count of pointers:<n> is the int argument <n>");
-        }
-    }
-    if args.iter().any(|a| a == "list-response") && ret != "handle" {
-        return Err("a list-response method returns the request's handle");
+    let list = args.iter().position(|a| a == "list-response");
+    if (ret == "handle") != list.is_some() || list.is_some_and(|n| n + 1 != args.len()) {
+        return Err("a method returns a handle when its last argument, and no other, is a list-response");
     }
     Ok(())
 }
@@ -338,7 +331,7 @@ mod tests {
              3 Rate forward f32 i64 f32 f64\n\
              4 Name forward text i64\n\
              5 Loc forward u64 mem:Loc_t ptr int\n\
-             6 List forward handle int pointers:2 int list-response\n\
+             6 List forward handle int pointer-in int list-response\n\
              7 Drop release-request void handle\n\
              8 Tags forward bool i64 strings text-out\n\
              9 Item forward data-372 handle int\n\
@@ -353,7 +346,7 @@ mod tests {
             "fn s0_3(this: u32, a0: u64, a1: f32, a2: f64) -> f32 {\n    f32::from_bits(forward(0, 3, u64::from(this), &[a0, u64::from(a1.to_bits()), a2.to_bits()]) as u32)\n}",
             "fn s0_4(this: u32, a0: u64) -> u32 {\n    convert(0, 4, u64::from(this), &[a0], &[], Back::Text) as u32\n}",
             "fn s0_5(this: u32, a0: Mem<4>, a1: u32, a2: u32) -> u64 {\n    forward(0, 5, ",
-            "&[Fix::Pointers(1, 2)], Back::Handle) as u32",
+            "&[Fix::Pointer(1)], Back::Handle) as u32",
             "&[Fix::Handle(0)], Back::Value) as u32",
             "&[Fix::Strings(1), Fix::TextOut(2)], Back::Value) as u32",
             "&[Fix::Handle(0)], Back::Data(372)) as u32",
@@ -365,15 +358,16 @@ mod tests {
         let pops: Vec<usize> = d.interfaces[0].methods.iter().map(|m| popped(&d, m)).collect();
         assert_eq!(pops, [16, 4, 4 + 8 + 20 + 4, 8 + 4 + 8, 8, 16 + 8, 16, 4, 16, 8, 16]);
         for bad in [
-            "forward void pointers:1 u16",
-            "forward void pointers int",
+            "forward void pointers:1 int",
+            "forward handle int",
+            "forward handle list-response int",
             "forward handle path-in",
             "forward text path-in",
             "forward data-0",
             "forward void strings pump",
             "forward u64 int list-response",
             "cancel-query void handle",
-            "net-receive i32 pointers:1 int",
+            "net-receive i32 pointer-in int",
         ] {
             assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
         }
