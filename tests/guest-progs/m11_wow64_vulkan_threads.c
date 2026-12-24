@@ -1,17 +1,19 @@
 // arch: x86
 // level: crt
 //
-// M11, D1106, D1154 and D1165: SuspendThread and TerminateThread on a thread
+// M11, D1106, D1154, D1165 and D1169: SuspendThread and TerminateThread on a thread
 // of a 32-bit program that is in a call of the 64-bit Vulkan driver.
 //
 //   waiting    a thread in vkWaitForFences on a fence nothing signals:
 //              suspended, it does not go on when the wait's time is over;
 //              resumed, it does
-//   calling    threads that make short calls all the time: each suspend
-//              stops the count, each resume starts it
+//   calling    threads that make short calls all the time, which reach the
+//              driver without the gate (D1169): each suspend stops the count,
+//              each resume starts it
 //   ended      TerminateThread on a thread in the wait: it ends with the
 //              code when the driver's call is over (rule), and the driver
-//              still works for the others
+//              still works for the others; so does TerminateThread on
+//              threads that make short calls
 //
 // Self-checking (oracle = no).
 #include "m11_vk.h"
@@ -111,6 +113,15 @@ int main(void) {
     Sleep(100);
     check("TerminateThread in the driver", TerminateThread(t, 9));
     check("it ends with the code", ended(t, 9) && !k.done);
+    int all = 1;
+    for (int n = 0; n < 40; n++) {
+        c[0].stop = c[0].count = 0;
+        t = CreateThread(NULL, 0, calls, &c[0], 0, NULL);
+        until(&c[0].count);
+        all &= TerminateThread(t, 9);
+        all &= ended(t, 9);
+    }
+    check("TerminateThread between short calls", all);
     check("the driver still answers", fence_status(device, fence) == 1);
     VkResult(VKAPI * idle)(VkDispatchable) = device_command("vkDeviceWaitIdle");
     check("vkDeviceWaitIdle", idle(device) == 0);

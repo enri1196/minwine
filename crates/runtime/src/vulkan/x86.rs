@@ -7,11 +7,12 @@ use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
 use nt_types::layout::ALLOCATION_GRANULARITY;
+use nt_types::vulkan::{Command, Dispatch};
 use vulkan::engine::CallError;
 use vulkan::handles32::Table;
 use vulkan::low_memory::{LowMemory, Space};
 use vulkan::memory::Scratch;
-use vulkan::x86::Error;
+use vulkan::x86::{Error, Handles};
 
 use super::*;
 use crate::dispatch::Runtime;
@@ -53,7 +54,40 @@ fn low_memory() -> &'static LowMemory {
 
 fn handles() -> &'static Table {
     static HANDLES: OnceLock<Table> = OnceLock::new();
-    HANDLES.get_or_init(Table::new)
+    HANDLES.get_or_init(|| {
+        let kind = |(c, i): (&Command, u16)| direct(i).then_some(c.dispatch);
+        let _ = DIRECT.set(nt_types::vulkan::COMMANDS.iter().zip(0..).map(kind).collect());
+        host::direct_from_32(direct_handle);
+        Table::new()
+    })
+}
+
+/// Per command that may run directly, the kind of its first handle. Made in a
+/// gate call: a direct one must not allocate, as the thread can be parked in
+/// it for good.
+static DIRECT: OnceLock<Box<[Option<Dispatch>]>> = OnceLock::new();
+
+/// Whether 32-bit code may run command `index` in the driver itself (D1169):
+/// - it needs no conversion but its first handle's
+///   ([`nt_types::vulkan::x86::passes`]);
+/// - a 64-bit program's call is direct too (D827: not served, no window
+///   system, no wait, no compiler);
+/// - neither the handle table nor the low memory has a part in it.
+fn direct(index: u16) -> bool {
+    nt_types::vulkan::x86::passes(index)
+        && vulkan::engine::direct(index)
+        && !vulkan::low_memory::has_part_in(index)
+        && !ENDS_HANDLES.contains(&nt_types::vulkan::COMMANDS[usize::from(index)].name)
+}
+
+/// The commands without a conversion that make the converter forget handles.
+const ENDS_HANDLES: [&str; 3] = ["vkDestroyInstance", "vkDestroyDevice", "vkDestroyCommandPool"];
+
+/// [`sys::vulkan::Resolve`]: the driver's handle for a direct call.
+fn direct_handle(index: u16, value: u32) -> u64 {
+    let kind = DIRECT.get().and_then(|d| d.get(usize::from(index)).copied().flatten());
+    let Some(kind) = kind else { return 0 };
+    handles().to_driver(kind, value).unwrap_or(0)
 }
 
 type Block = [u64; BLOCK_SLOTS];
@@ -134,5 +168,48 @@ mod tests {
                 .map(|why| format!("vulkan: vkGetBufferDeviceAddress from 32-bit code failed: {why} (reported once)"))
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// What a direct call skips does nothing for its command: neither the
+    /// converter nor the handle table, checked against the converter itself.
+    #[test]
+    fn a_direct_call_is_what_the_converter_makes_of_it() {
+        struct Fake;
+        impl Handles for Fake {
+            fn to_driver(&self, _: Dispatch, value: u32) -> Option<u64> {
+                Some(0x7F00_0000_0000 + u64::from(value))
+            }
+            fn to_program(&self, _: Dispatch, _: u64, _: u64) -> Option<u32> {
+                panic!("a new handle")
+            }
+            fn forget(&self, _: Dispatch, _: u64) {
+                panic!("a handle goes")
+            }
+        }
+        let mut names = Vec::new();
+        for (c, index) in nt_types::vulkan::COMMANDS.iter().zip(0..).filter(|&(_, i)| direct(i)) {
+            names.push(c.name);
+            let mut block = [0u64; BLOCK_SLOTS];
+            for (i, slot) in block.iter_mut().enumerate().take(c.params.into()) {
+                *slot = if c.allocator & (1 << i) != 0 { 0 } else { 0x100 * (i as u64 + 1) };
+            }
+            let mut made = Vec::new();
+            let mut next = |_: &dyn Memory, _: &mut dyn Scratch, c: u16, b: &Block| {
+                made.push((c, *b));
+                Ok(0x9_0000_0001)
+            };
+            let r = vulkan::x86::call(&mut next, &HostScratch::new(), &mut HostScratch::new(), &Fake, index, &block);
+            assert_eq!(r, Ok(0x9_0000_0001), "{}", c.name);
+            block[0] += 0x7F00_0000_0000;
+            assert_eq!(made, [(index, block)], "{}", c.name);
+        }
+        for name in
+            ["vkCmdSetViewport", "vkCmdBindDescriptorSets", "vkCmdPushConstants", "vkCmdDraw", "vkCmdDrawIndexed"]
+        {
+            assert!(names.contains(&name), "{name}");
+        }
+        for name in ["vkUnmapMemory", "vkFreeMemory", "vkDestroyDevice", "vkDeviceWaitIdle", "vkGetDeviceProcAddr"] {
+            assert!(!names.contains(&name), "{name}");
+        }
     }
 }

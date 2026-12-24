@@ -20,9 +20,10 @@
 //! [`vkCreateDevice`] is the generated thunk, then vkd3d-proton's shader
 //! cache folder of the device's GPU (D948, [`cache`]).
 //!
-//! The 32-bit DLL (D1165) has thunks of its own, `thunks86.rs`: every call
-//! takes the gate and the host converts it ([`nt_types::vulkan`]'s block has
-//! the same 64-bit slots). vkd3d-proton and AMD's D3D12 driver have no 32-bit
+//! The 32-bit DLL (D1165) has thunks of its own, `thunks86.rs`: a call takes
+//! the gate and the host converts it ([`nt_types::vulkan`]'s block has the same
+//! 64-bit slots), or, where nothing needs converting, the transition page's
+//! entry to the driver ([`run`], D1169). vkd3d-proton and AMD's D3D12 driver have no 32-bit
 //! form here (D1155), so [`vkCreateDevice`] is the thunk alone there.
 
 #![no_std]
@@ -61,6 +62,20 @@ pub(crate) fn call(index: u16, args: &[u64]) -> u64 {
         return failed(index);
     }
     result
+}
+
+/// Command `I` with `args`, from a thunk of the 32-bit DLL: the driver runs it
+/// without the gate where the host allows that (D1169), which the thunk of a
+/// command that needs a conversion does not ask.
+#[cfg(target_arch = "x86")]
+#[inline(always)]
+pub(crate) fn run<const I: u16>(args: &[u64]) -> u64 {
+    if const { vk::x86::passes(I) }
+        && let Some(r) = ptr::direct(I, args)
+    {
+        return r;
+    }
+    call(I, args)
 }
 
 /// What a command whose call failed returns, by its return kind (D761):

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1168, D1169
 - **Superseded by:** —
 
 The 32-bit `vulkan-1.dll` (SysWOW64, base `0x7AC0_0000`) is the 64-bit one's

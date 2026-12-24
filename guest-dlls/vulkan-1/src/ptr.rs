@@ -1,5 +1,5 @@
-//! vulkan-1.dll's direct calls (D827, x64 only): the only `unsafe` of this
-//! DLL.
+//! vulkan-1.dll's direct calls (D827; from 32-bit code D1169): the only
+//! `unsafe` of this DLL.
 //!
 //! A command whose first parameter is a device, a queue or a command buffer
 //! may call the host's driver function itself, without the gate, when the
@@ -20,9 +20,39 @@
 
 pub use guest_common::ptr::*;
 
-// 32-bit code cannot call the host's driver: its calls take the gate (D1165).
 #[cfg(not(target_arch = "x86"))]
 pub(crate) use direct::{direct, direct_call};
+
+/// Command `index` with `args`, a slot for each of its parameters, run by the
+/// host's driver without the gate (D1169): 32-bit code cannot call the driver
+/// itself, but the transition page's Vulkan entry can. `None` when the host
+/// leaves the call to the gate; then nothing ran.
+#[cfg(target_arch = "x86")]
+#[inline(always)]
+pub(crate) fn direct(index: u16, args: &[u64]) -> Option<u64> {
+    use nt_types::layout::{VULKAN_ENTRY32, VULKAN32_DONE, VULKAN32_STOP};
+    // SAFETY: the runtime maps the transition page (read-only) before any
+    // 32-bit code runs, with the entry's address in this word.
+    let entry = unsafe { (VULKAN_ENTRY32 as u32 as *const u32).read_volatile() };
+    let (low, high, flags): (u32, u32, u32);
+    // SAFETY: the entry takes the address of live slots in ECX and the
+    // command in EDX, and answers in EDX:EAX and ECX; it keeps what the C
+    // convention keeps.
+    unsafe {
+        core::arch::asm!(
+            "call eax",
+            inlateout("eax") entry => low,
+            inlateout("ecx") args.as_ptr() => flags,
+            inlateout("edx") u32::from(index) => high,
+            clobber_abi("C"),
+        );
+    }
+    if flags & VULKAN32_STOP != 0 {
+        // Any gate call stops on its way out when that was asked for.
+        gate_call(&nt_types::RawCall::new(nt_types::Sysno::NtYieldExecution, &[]));
+    }
+    (flags & VULKAN32_DONE != 0).then_some(u64::from(high) << 32 | u64::from(low))
+}
 
 #[cfg(not(target_arch = "x86"))]
 mod direct {

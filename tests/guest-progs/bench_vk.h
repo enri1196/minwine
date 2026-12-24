@@ -325,7 +325,7 @@ static const void *vk_memory_next;
 /// What a workload records: the command buffer and everything bound.
 struct vk_bench {
     VkDispatchable cb, instance, physical, device;
-    VkHandle layout, set, pipeline, buffer, memory;
+    VkHandle layout, set_layout, set, pipeline, buffer, memory;
     PFN_GetProcAddr gipa, gdpa;
     PFN_BeginCommandBuffer begin;
     PFN_EndCommandBuffer end;
@@ -507,6 +507,7 @@ static struct vk_bench vk_setup(void) {
     b.physical = pd;
     b.device = device;
     b.buffer = buffer;
+    b.set_layout = set_layout;
     b.memory = mem;
     b.gipa = gipa;
     b.gdpa = gdpa;

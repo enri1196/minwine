@@ -139,6 +139,12 @@ fn of(index: u16) -> Option<Of> {
     table.get(usize::from(index)).copied().flatten()
 }
 
+/// Whether [`LowMemory::call`] does more with command `index` than pass it on:
+/// such a call must come through it.
+pub fn has_part_in(index: u16) -> bool {
+    of(index).is_some()
+}
+
 fn index(name: &str) -> u16 {
     command_index(name).expect("a command of the registry")
 }

@@ -21,7 +21,7 @@ fn get_u32(at: u32) -> u32 {
     u32::from_le_bytes(b)
 }
 
-/// The three 32-bit routines the test runs, 64 bytes apart.
+/// The three 32-bit routines the test runs, at 0, 0x40 and 0xC0.
 fn code() -> Vec<u8> {
     let mut c = vec![0xCC; 0x100];
     // 0x00: return the TEB32 (fs:[0x18]) plus the first argument.
@@ -57,6 +57,28 @@ fn code() -> Vec<u8> {
         0xC3, // ret
     ]);
     c[0x40..0x40 + g.len()].copy_from_slice(&g);
+    // 0xC0: a Vulkan call (D1169): the slots' address and the command are the
+    // arguments, the third says what to return (0: EAX, 1: EDX, 2: ECX, else
+    // whether FS is still the TEB32).
+    let mut v = vec![
+        0x8B, 0x4C, 0x24, 0x04, // mov ecx, [esp+4]
+        0x8B, 0x54, 0x24, 0x08, // mov edx, [esp+8]
+        0xA1, // mov eax, [PAGE+4]
+    ];
+    v.extend((PAGE + 4).to_le_bytes());
+    v.extend([
+        0xFF, 0xD0, // call eax
+        0x83, 0x7C, 0x24, 0x0C, 0x01, // cmp dword [esp+12], 1
+        0x72, 0x0E, // jb done
+        0x74, 0x0A, // je edx
+        0x83, 0x7C, 0x24, 0x0C, 0x02, // cmp dword [esp+12], 2
+        0x77, 0x06, // ja fs
+        0x89, 0xC8, 0xC3, // mov eax, ecx; ret
+        0x89, 0xD0, // edx: mov eax, edx
+        0xC3, // done: ret
+        0x64, 0xA1, 0x18, 0, 0, 0, 0xC3, // fs: mov eax, fs:[0x18]; ret
+    ]);
+    c[0xC0..0xC0 + v.len()].copy_from_slice(&v);
     c
 }
 
@@ -70,6 +92,11 @@ fn transition_page_jumps_to_the_host_stubs() {
     assert_eq!(p[0x50..0x52], [0x49, 0xBB]);
     assert_eq!(p[0x52..0x5A], (minwine_wow64_gate as *const () as usize as u64).to_le_bytes());
     assert_eq!(p[0x5A..0x5D], [0x41, 0xFF, 0xE3]);
+    // D1169: the second word and its stub.
+    assert_eq!(u64::from(VULKAN32_OFFSET) + 0x7FFD_0000, 0x7FFD_00C0);
+    assert_eq!(p[4..8], 0x7FFD_00C0u32.to_le_bytes());
+    assert_eq!(p[0xC1..0xC5], 0x7FFD_00D0u32.to_le_bytes());
+    assert_eq!(p[0xD2..0xDA], (minwine_wow64_vulkan as *const () as usize as u64).to_le_bytes());
     assert_eq!(p[0x81..0x85], 0x7FFD_0090u32.to_le_bytes());
     assert_eq!(p[0x92..0x9A], (minwine_wow64_return as *const () as usize as u64).to_le_bytes());
 }
@@ -89,7 +116,7 @@ fn runs_32_bit_code_and_its_gate_calls() {
     put(PAGE, &transition_page(PAGE));
     put(TEB32 + 0x18, &TEB32.to_le_bytes());
     protect(u64::from(CODE), 0x1000, Prot::RX).unwrap();
-    protect(u64::from(PAGE), 0x1000, Prot::RX).unwrap();
+    protect(u64::from(PAGE), 0x1000, Prot::RWX).unwrap();
     activate(PAGE);
     let ldt = match LdtEntry::new(TEB32, 0x2000) {
         Ok(l) => l,
@@ -134,6 +161,27 @@ fn runs_32_bit_code_and_its_gate_calls() {
             }),
         );
         assert_eq!(enter_guest32(CODE + 0x40, top, &[0]), Ok(GuestReturn::Returned(u64::from(TEB32 + 1))));
+        drop(_gate);
+
+        // A Vulkan call runs the driver's function without the gate (D1169).
+        crate::vulkan::x86::tests::publish();
+        crate::vulkan::x86::tests::TEB.set(TEB64.into());
+        let value = u64::from(crate::vulkan::x86::tests::VALUE);
+        let slots = PAGE + 0x800;
+        put(slots, &[value, 0x1234, 0x5678, 0].map(u64::to_le_bytes).concat());
+        let vk = |command: &str, want: u32| {
+            let command = nt_types::vulkan::command_index(command).unwrap().into();
+            enter_guest32(CODE + 0xC0, top, &[slots, command, want])
+        };
+        let answer = |v: u32| Ok(GuestReturn::Returned(v.into()));
+        assert_eq!(vk("vkCmdDispatch", 2), answer(0), "a thread without a gate stack has no host code to run on");
+        let _gate = install(&stack, Rc::new(|_| panic!("a gate call")));
+        assert_eq!(vk("vkCmdDispatch", 0), answer(0x5678));
+        assert_eq!(vk("vkCmdDispatch", 1), answer(0x1234));
+        assert_eq!(vk("vkCmdDispatch", 2), answer(nt_types::layout::VULKAN32_DONE));
+        assert_eq!(vk("vkCmdDispatch", 3), answer(TEB32));
+        assert_eq!(vk("vkCmdDraw", 2), answer(0), "not published");
+        assert_eq!(host_fs_base().unwrap(), host);
     })
     .join()
     .unwrap();

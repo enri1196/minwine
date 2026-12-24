@@ -15,6 +15,10 @@
 //!   the host's FS base, keeps the guest's MXCSR and x87 control word, calls
 //!   [`crate::gate::gate_entry`] and far-returns to the caller with FS
 //!   reloaded.
+//! - **A direct Vulkan call** from 32-bit code (D1169): ECX holds the address
+//!   of the arguments and EDX the command; the page's third stub leads to
+//!   `minwine_wow64_vulkan`, which runs the driver's function on the host's
+//!   gate stack, without the gate.
 //! - **Signals**: every handler minwine installs is reached through
 //!   [`hook`]'s prologue. Where FS's base is below 4 GiB, the interrupted
 //!   code had the TEB32 there: the prologue restores the host's base first
@@ -44,6 +48,9 @@ pub const ENTRY32_OFFSET: u32 = 0x40;
 /// Its "back to 64" stub, the return address of every entry into 32-bit
 /// code.
 pub const RETURN32_OFFSET: u32 = 0x80;
+/// Its entry for direct Vulkan calls, which the page's second `u32` names
+/// (`nt_types::layout::VULKAN_ENTRY32`, D1169).
+pub const VULKAN32_OFFSET: u32 = 0xC0;
 
 /// Whether this process runs 32-bit code: the signal prologue only reads
 /// FS's base (`rdfsbase`, which needs FSGSBASE, D1125) once it is set.
@@ -185,6 +192,58 @@ core::arch::global_asm!(
     "push r14",
     ".byte 0x48, 0xCB", // retfq
     ".size minwine_wow64_gate, .-minwine_wow64_gate",
+    // The transition page's Vulkan stub lands here (D1169): ECX is the
+    // address of the arguments' slots, EDX the command, [ESP] the 32-bit
+    // caller's return address. The answer is in EDX:EAX, what became of the
+    // call in ECX. The gate stack is not marked as taken: no guest code runs
+    // before the return. A thread inside a gate call's nested guest code has
+    // the stack re-armed below that call.
+    ".p2align 4",
+    ".globl minwine_wow64_vulkan",
+    ".hidden minwine_wow64_vulkan",
+    ".type minwine_wow64_vulkan,@function",
+    "minwine_wow64_vulkan:",
+    "mov esp, esp",
+    "mov ecx, ecx",
+    // `wrfsbase` of the TEB32 on the way back, without a load of the
+    // selector, measured slower (D1169).
+    "mov r13d, fs",
+    "mov r8d, dword ptr fs:[0x18]",
+    "mov rax, qword ptr [r8 - {host_fs}]",
+    "wrfsbase rax",
+    "mov r12, rsp",
+    "mov rax, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+    "mov r9, qword ptr fs:[rax]",
+    "xor eax, eax",
+    "test r9, r9",
+    "jz 2f",
+    "mov rsp, r9",
+    // SysV code does not keep these two; it keeps EBX, EBP, R12 and R13.
+    "push rdi",
+    "push rsi",
+    "cld",
+    "mov edi, edx",
+    "mov rsi, rcx",
+    "lea rdx, [r8 - 0x2000]",
+    "call {vulkan}",
+    "pop rsi",
+    "pop rdi",
+    "mov ecx, edx",
+    "mov rdx, rax",
+    "shr rdx, 32",
+    "3:",
+    "mov rsp, r12",
+    "mov fs, r13d",
+    "mov r14d, dword ptr [rsp]",
+    "add rsp, 4",
+    "push {cs32}",
+    "push r14",
+    ".byte 0x48, 0xCB", // retfq
+    "2:",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "jmp 3b",
+    ".size minwine_wow64_vulkan, .-minwine_wow64_vulkan",
     // Every signal minwine handles comes here first (`hook`): RDI is the
     // signal number, RSI the siginfo, RDX the ucontext.
     ".p2align 4",
@@ -221,6 +280,7 @@ core::arch::global_asm!(
     cs32 = const CS32,
     host_fs = const -HOST_FS_FROM_TEB32,
     gate = sym crate::gate::gate_entry,
+    vulkan = sym crate::vulkan::x86::direct,
     targets = sym TARGETS,
     active = sym ACTIVE,
 );
@@ -229,17 +289,20 @@ unsafe extern "sysv64" {
     fn minwine_call_entry32(entry: u64, stack_top: u64, args: *const u32, count: u64, fs: u64, ret32: u64)
     -> RawReturn;
     fn minwine_wow64_gate();
+    fn minwine_wow64_vulkan();
     fn minwine_wow64_return();
     fn minwine_wow64_exit();
     fn minwine_wow64_signal();
 }
 
 /// The bytes of the transition page at `page` (D1128): its first `u32` is
-/// the 32-bit entry's address. The 32-bit entry and the "back to 64" stub
-/// far-jump to `0x33` stubs on the page, which jump on to the host.
+/// the 32-bit entry's address, its second the Vulkan entry's (D1169). They and
+/// the "back to 64" stub far-jump to `0x33` stubs on the page, which jump on
+/// to the host.
 pub fn transition_page(page: u32) -> Vec<u8> {
     let mut p = vec![0xCCu8; 4096];
     p[..4].copy_from_slice(&(page + ENTRY32_OFFSET).to_le_bytes()); // byte-offset: the page's entry word (D1128)
+    p[4..8].copy_from_slice(&(page + VULKAN32_OFFSET).to_le_bytes()); // byte-offset: the page's Vulkan word (D1169)
     let mut put = |at: u32, target: u64| {
         let at = at as usize;
         // jmp far 0x33:page+at+0x10
@@ -254,6 +317,7 @@ pub fn transition_page(page: u32) -> Vec<u8> {
     };
     put(ENTRY32_OFFSET, minwine_wow64_gate as *const () as usize as u64);
     put(RETURN32_OFFSET, minwine_wow64_return as *const () as usize as u64);
+    put(VULKAN32_OFFSET, minwine_wow64_vulkan as *const () as usize as u64);
     p
 }
 

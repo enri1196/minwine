@@ -20,6 +20,15 @@ pub const KUSER_SHARED_DATA: u64 = 0x7FFE_0000;
 /// 64 KiB aligned, just below `KUSER_SHARED_DATA`.
 pub const GATE_PAGE: u64 = 0x7FFD_0000;
 
+/// In a 32-bit process, whose transition page is at [`GATE_PAGE`]: the page's
+/// second `u32`, the address of the entry for direct Vulkan calls (D1169).
+pub const VULKAN_ENTRY32: u64 = GATE_PAGE + 4;
+/// What that entry answers in ECX: the driver ran the command (without it the
+/// call takes the gate).
+pub const VULKAN32_DONE: u32 = 1;
+/// Another thread wants the calling thread to stop: it enters the gate now.
+pub const VULKAN32_STOP: u32 = 2;
+
 /// Windows allocation granularity, used by the VA manager.
 pub const ALLOCATION_GRANULARITY: u64 = 0x1_0000;
 pub const PAGE_SIZE: u64 = 0x1000;
