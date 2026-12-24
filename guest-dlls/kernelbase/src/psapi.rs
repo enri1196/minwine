@@ -2,11 +2,10 @@
 //! `api-ms-win-core-psapi` hosts them, kernel32 forwarding: the modules of
 //! the calling process from its loader list, read under the loader lock.
 //!
-//! minwine does not read another process's loader list and has no list of
-//! the system's processes (the `toolhelp-system` limit, D738):
-//! `K32EnumProcesses` lists the calling process only, and the module
+//! minwine does not read another process's loader list: the module
 //! functions given another process's handle fail with
-//! `ERROR_NOT_SUPPORTED`.
+//! `ERROR_NOT_SUPPORTED`. `K32EnumProcesses` lists the prefix's processes,
+//! as toolhelp does (D832, D1220).
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32};
@@ -63,16 +62,23 @@ fn entry(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
 }
 
 /// `BOOL K32EnumProcesses(DWORD *lpidProcess, DWORD cb, LPDWORD
-/// lpcbNeeded)`: the calling process's id, if it fits; `*lpcbNeeded` is
-/// the bytes written (Learn).
+/// lpcbNeeded)`: the ids of `SystemProcessInformation`'s list (D1220), as
+/// many as fit; `*lpcbNeeded` is the bytes written (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn K32EnumProcesses(ids: Ptr, cb: u32, needed: Ptr) -> u32 {
+    use nt_types::abi::SystemProcessInformation;
     let ids = nt_types::wide(ids);
     let needed = nt_types::wide(needed);
-    let mut written = 0;
-    if cb >= 4 {
-        write_u32(ids, crate::process::GetCurrentProcessId());
-        written = 4;
+    let Some(list) = process_list() else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let (mut at, mut written) = (list.addr(), 0);
+    while cb - written >= 4 {
+        let p = GuestPtr::<SystemProcessInformation>::new(at).read();
+        write_u32(ids + u64::from(written), nt_types::wide_s(p.unique_process_id) as u32);
+        written += 4;
+        if p.next_entry_offset == 0 {
+            break;
+        }
+        at += u64::from(p.next_entry_offset);
     }
     write_u32(needed, written);
     TRUE

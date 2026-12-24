@@ -283,6 +283,9 @@ impl<H: Host> Runtime<H> {
             if wow64 {
                 family.mark_wow64(export.member);
             }
+            // What the child records itself once its DLLs are mapped, for
+            // whoever asks before (D1220).
+            family.set_member_image_path(export.member, &image.encode_utf16().collect::<Vec<_>>());
             if let Some(parent) = &links.parent_member {
                 family.set_parent(export.member, parent)?;
             }

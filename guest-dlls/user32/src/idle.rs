@@ -12,10 +12,6 @@ use nt_types::{SPtr, narrow, wide_s};
 const WAIT_FAILED: u32 = u32::MAX;
 const WAIT_TIMEOUT: u32 = 258;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
-const ERROR_GEN_FAILURE: u32 = 31;
-const INFINITE: u32 = u32::MAX;
-/// Milliseconds between two looks for the image name.
-const STEP: u32 = 5;
 const PREFIX: &[u8] = b"Local\\minwine.input-idle.";
 
 static TOLD: AtomicBool = AtomicBool::new(false);
@@ -97,19 +93,7 @@ pub extern "system" fn WaitForInputIdle(process: SPtr, ms: u32) -> u32 {
     if pid == 0 {
         return WAIT_FAILED;
     }
-    // A process just made has no image name for a moment.
-    let (mut left, mut graphical) = (ms, is_graphical(process));
-    while graphical.is_none() && ptr::last_error() == ERROR_GEN_FAILURE && left > STEP {
-        let mut one = narrow(process);
-        if k::WaitForMultipleObjects(1, ptr::addr_of(&mut one), 0, STEP) != WAIT_TIMEOUT {
-            return WAIT_FAILED;
-        }
-        if ms != INFINITE {
-            left -= STEP;
-        }
-        graphical = is_graphical(process);
-    }
-    if graphical == Some(false) {
+    if is_graphical(process) == Some(false) {
         return WAIT_FAILED;
     }
     let h = event(pid);
@@ -118,7 +102,7 @@ pub extern "system" fn WaitForInputIdle(process: SPtr, ms: u32) -> u32 {
         return WAIT_FAILED;
     }
     let mut handles = [narrow(h), narrow(process)];
-    let r = k::WaitForMultipleObjects(2, GuestPtr::of(&mut handles).addr(), 0, left);
+    let r = k::WaitForMultipleObjects(2, GuestPtr::of(&mut handles).addr(), 0, ms);
     k::CloseHandle(h);
     match r {
         0 | WAIT_TIMEOUT => r,
