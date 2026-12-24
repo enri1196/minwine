@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1133 entries: 1120 active, 13 superseded.
+1134 entries: 1121 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1158,5 +1158,6 @@ is in `claude.md`, section "Decisions".
 | D1152 | M11: a process says whether another one is 32-bit, and 32-bit GetWriteWatch (amends D1128, D1132) | active | M11 | — | — | [D1152-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md](D1152-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md) |
 | D1153 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 | D1154 | M11 WoW64: kernel32's newer functions and thread stops in 32-bit programs (amends D1106, D1112, D1118, D1122, D1129, D1139) | active | M11 | — | — | [D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md](D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md) |
+| D1160 | Broad Windows API support: 3,954 functions move to M11 (user decision) | active | M11 | — | — | [D1160-broad-windows-api-support-3954-functions-move-to-m11.md](D1160-broad-windows-api-support-3954-functions-move-to-m11.md) |
 
 <!-- index:end -->

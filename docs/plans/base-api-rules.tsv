@@ -2,6 +2,7 @@
 # Input of docs/plans/base-api-ledger.py, whose output is docs/plans/base-api-ledger.tsv.
 # Columns: package <TAB> dll regex (whole name) <TAB> function regex (anywhere) <TAB> family.
 # FIRST MATCH WINS. OUT = left out of this plan, with the reason as the family.
+OUT	ucrtbase.dll	^_wctype$	a data table; the M9 ledger cannot tell it from wctype
 OUT	ntdll.dll|kernel32.dll|advapi32.dll	Alpc|^(Nt|Zw).*Port(Ex)?$|^Csr|(Nt|Zw)(Read|Write)RequestData|QueryInformationPort|PortInformationProcess	Windows' private IPC (ALPC, ports, CSRSS)
 OUT	ntdll.dll|advapi32.dll|kernel32.dll	^Etwp?(?!Event|TraceMessage|GetTrace|RegisterTraceGuidsW|UnregisterTraceGuids)|^EvtInt|^Wmi|^Perf|^Elf|^WdmWmi|^(Nt|Zw)Trace|^TraceSetInf|^TraceQueryInf|EtwLogSys	trace sessions, performance counters and WMI internals
 OUT	ntdll.dll|kernel32.dll|advapi32.dll	Enclave|AppContainer|Appx|LowBox|Package|Placeholder|CloudFiles|StateSeparation|Silo|Capabilit|HotPatch|SigningLevel|WorkOnBehalf|FiberShadow|ProtectedPolicy|ResourcePolicy|Container(Imp|Of)|LocalUserService|UserServiceName|ProcessTrustLabel|ScopedPolicy|Claims	app containers, enclaves, packages and code-signing levels

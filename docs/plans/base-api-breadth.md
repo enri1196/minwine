@@ -13,11 +13,11 @@
 | | functions |
 |---|---:|
 | missing in the eleven DLLs below, `wontfix` not counted | 6,150 |
-| **in this plan, in 19 packages** | **3,955** |
-| left out, each with a reason | 2,195 |
+| **in this plan, in 19 packages** | **3,954** |
+| left out, each with a reason | 2,196 |
 
 The DLLs are ntdll, kernel32, ucrtbase, msvcrt, advapi32, user32, gdi32, ole32, oleaut32, shlwapi
-and ws2_32. Of the core tier's 1,657 missing functions (ntdll, kernel32, ucrtbase), 1,218 are in.
+and ws2_32. Of the core tier's 1,657 missing functions (ntdll, kernel32, ucrtbase), 1,217 are in.
 
 `Nt*` and `Zw*` names are counted separately, as the coverage report does. Left out are Windows'
 private IPC (ALPC, CSRSS), trace sessions, app containers, enclaves, driver entry points, COM proxy
@@ -35,8 +35,8 @@ fails with the error Windows documents, and is `stub` or `partial` in `api/statu
 - `base-api-ledger.py`: writes the ledger. `--left` counts what each package still lacks, and
   `--left P03` names it, after `cargo xtask api-status --write`.
 
-The ledger is written once, before wave 1, and then stays fixed. All three files and the anchors of
-section 3 are deleted at close-out.
+The ledger is written once, before wave 1, and then stays fixed. All three files are deleted at
+close-out.
 
 ## 2. Packages and waves
 
@@ -45,7 +45,7 @@ one before it is merged and green.
 
 | Wave | Package | Functions | What it is | Needs |
 |---|---|---:|---|---|
-| 1 | P01 | 246 | ntdll's C runtime names; what ucrtbase lacks | |
+| 1 | P01 | 245 | ntdll's C runtime names; what ucrtbase lacks | |
 | 1 | P02 | 108 | ntdll: SIDs, ACLs, security descriptors, privileges | |
 | 1 | P03 | 159 | ntdll: bitmaps, tables, trees, hash tables, atoms, resource locks, compression | |
 | 2 | P04 | 265 | ntdll: IP, OEM and GUID text, registry helpers, time, paths, loader, heap, pool | |
@@ -65,7 +65,7 @@ one before it is merged and green.
 | 6 | P17 | 402 | shlwapi's strings, paths, URLs and registry; the rest of Winsock | |
 | 7 | P15 | 347 | oleaut32: variant arithmetic and formatting, arrays, type libraries, pictures | P14 |
 
-Running totals after each wave: 513, 964, 1,692, 2,508, 2,937, 3,608, 3,955. The base system comes
+Running totals after each wave: 512, 963, 1,691, 2,507, 2,936, 3,607, 3,954. The base system comes
 first, so stopping after any wave still leaves a branch worth merging.
 
 Notes per package:
@@ -97,11 +97,11 @@ Notes per package:
 3. **codegraph.** `CLAUDE.md` requires its MCP tools, which this session does not have. The same
    questions go through its command line: `codegraph query`, `explore`, `node`, `callers`,
    `callees`, `impact`, `files`, `status`. Each worktree has its own index.
-4. **D1160** records the scope: these 3,955 functions move from `later` to M11 in `api/scope.txt`.
+4. **D1160** records the scope: these 3,954 functions move from `later` to M11 in `api/scope.txt`.
    The user's yes to this plan is that decision.
-5. **Anchors.** Every file that several packages edit gets one marked, empty block per package, so
-   that merges do not conflict: each `exports.def`, `api/status.txt`, `api/scope.txt`,
-   `docs/abi.md`, `docs/status.md`, `nt-types`' call table, and the `mod` lists.
+5. **Shared lists.** `exports.def`, `api/status.txt`, `docs/abi.md` and `docs/status.md` merge with
+   git's `union` driver, set in the lead's checkout only: an agent appends one commented block to
+   each, and both sides are kept. `api/scope.txt` is the lead's.
 6. **Numbers,** reserved so that agents never compete:
 
    | | |
@@ -127,7 +127,7 @@ lead's branch, with its own `CARGO_TARGET_DIR`. It:
 4. runs the slice checks (section 5);
 5. records its decision, and reports.
 
-It edits only its own modules and its own blocks. If it needs a change to code that another package
+It edits only its own modules, and appends its own block to a shared list. If it needs a change to code that another package
 owns, it says so in its report. It never regenerates `api/STATUS.md`, `docs/m9-api-scope.tsv` or the
 decision index, never pushes, starts no native run, and starts no agents.
 
@@ -147,7 +147,7 @@ copied Wine code. The lead fixes what it confirms or sends it back to the packag
 >   copied (D1). Label what you infer as inferred.
 > - A function works, or fails with the documented error. No success stubs.
 > - 32-bit programs get the same functions: build and check both widths.
-> - Edit only your modules and your marked blocks.
+> - Edit only your modules, and append one commented block per shared list.
 > - Stop and report if a function needs a new dependency, a new architecture or another package's
 >   code.
 >
@@ -175,7 +175,7 @@ copied Wine code. The lead fixes what it confirms or sends it back to the packag
 - One commit per slice, merged by package. The lead pushes after every wave, since the container
   does not outlive the session.
 - Before the pull request: merge master, renumber decisions or calls if the other work took ours,
-  delete the ledger files and anchors, update `docs/status.md` and `docs/plan.md`, run section 5's
+  delete the ledger files, update `docs/status.md` and `docs/plan.md`, run section 5's
   last row.
 - One pull request to master: functions added per DLL, what stayed missing and why, the decisions to
   review, test results with every failure named, and what no native run has confirmed.
@@ -185,7 +185,7 @@ copied Wine code. The lead fixes what it confirms or sends it back to the packag
 | Risk | Answer |
 |---|---|
 | Breadth without correctness | the 85 % rule, the review agent, statuses that follow the tests |
-| Agents break each other's code | separate worktrees, marked blocks, three packages at a time |
+| Agents break each other's code | separate worktrees, one block per package, three packages at a time |
 | Conflicts with the 32-bit graphics work | no shared crates, reserved numbers, master merged after each wave |
 | The container ends in the middle | a push after every wave; a package in progress can be lost |
 | P05, P09, P14 or P15 grows too large | its agent stops at a finished slice; the rest is listed, not rushed |

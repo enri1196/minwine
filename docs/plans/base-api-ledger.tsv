@@ -1926,6 +1926,7 @@ OUT	ucrtbase.dll	__dcrt_get_wide_environment_from_os	exception-handling internal
 OUT	ucrtbase.dll	__dcrt_initial_narrow_environment	exception-handling internals that vcruntime140 has
 OUT	ucrtbase.dll	__report_gsfailure	exception-handling internals that vcruntime140 has
 OUT	ucrtbase.dll	__std_terminate	exception-handling internals that vcruntime140 has
+OUT	ucrtbase.dll	_wctype	a data table; the M9 ledger cannot tell it from wctype
 OUT	user32.dll	BuildReasonArray	undocumented, touch/pen or shell-private
 OUT	user32.dll	CalcMenuBar	undocumented, touch/pen or shell-private
 OUT	user32.dll	CancelShutdown	undocumented, touch/pen or shell-private
@@ -2425,7 +2426,6 @@ P01	ucrtbase.dll	_strtoumax_l	ucrtbase remainder
 P01	ucrtbase.dll	_tempnam	ucrtbase remainder
 P01	ucrtbase.dll	_wcstoimax_l	ucrtbase remainder
 P01	ucrtbase.dll	_wcstoumax_l	ucrtbase remainder
-P01	ucrtbase.dll	_wctype	ucrtbase remainder
 P01	ucrtbase.dll	_wsopen	ucrtbase remainder
 P01	ucrtbase.dll	_wtempnam	ucrtbase remainder
 P01	ucrtbase.dll	_wtmpnam	ucrtbase remainder
