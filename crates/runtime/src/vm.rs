@@ -513,6 +513,9 @@ pub struct Vm<H: Host> {
     limit32: Option<u64>,
     /// The page ranges the program locked (D1111), start to end, disjoint.
     locked: BTreeMap<u64, u64>,
+    /// The page ranges the program offered and has not reclaimed (D1156),
+    /// as `locked`.
+    offered: BTreeMap<u64, u64>,
 }
 
 mod residency;
@@ -525,7 +528,16 @@ impl<H: Host> Vm<H> {
     pub fn new(host: H, start: u64, end: u64) -> Self {
         assert!(start.is_multiple_of(ALLOCATION_GRANULARITY) && end.is_multiple_of(ALLOCATION_GRANULARITY));
         assert!(start < end);
-        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1, limit32: None, locked: BTreeMap::new() }
+        Vm {
+            host,
+            start,
+            end,
+            regions: BTreeMap::new(),
+            next_view: 1,
+            limit32: None,
+            locked: BTreeMap::new(),
+            offered: BTreeMap::new(),
+        }
     }
 
     pub fn host(&self) -> &H {
@@ -1092,6 +1104,7 @@ impl<H: Host> Vm<H> {
         let size = r.size;
         self.drop_locks(base, base + size);
         self.host.release(base, size)?;
+        self.forget_offer(base, base + size);
         let r = self.regions.remove(&base).expect("checked above");
         Ok(r.view.expect("checked above"))
     }
@@ -1111,6 +1124,7 @@ impl<H: Host> Vm<H> {
     }
 
     fn set_pages(&mut self, start: u64, end: u64, state: Option<Protect>) {
+        self.forget_offer(start, end);
         let r = self.region_mut(start);
         let (a, b) = (r.page_index(start), r.page_index(end));
         r.pages.fill(a, b, state);
@@ -1170,6 +1184,7 @@ impl<H: Host> Vm<H> {
         }
         self.drop_locks(base, base + size);
         self.host.release(base, size)?;
+        self.forget_offer(base, base + size);
         self.regions.remove(&base);
         Ok(())
     }
@@ -1188,6 +1203,7 @@ impl<H: Host> Vm<H> {
         }
         self.drop_locks(start, end);
         self.host.release(start, end - start)?;
+        self.forget_offer(start, end);
         let r = self.regions.remove(&base).expect("checked by region_of");
         let (a, b, r_end) = (r.page_index(start), r.page_index(end), r.end());
         if start > r.base {
