@@ -247,6 +247,9 @@ fn throw_info_matching_and_adjustment() {
     let ct = t.find(&m, &handler(8, BASE + 0x5400)).unwrap().unwrap();
     assert_eq!(ct.address, BASE + 0x6140);
     assert!(t.find(&m, &handler(8, BASE + 0x5500)).unwrap().is_none());
+    // `_is_exception_typeof` (D1161): by the names, whatever the handler.
+    let is_a = |td| t.is_a(&m, BASE + td);
+    assert_eq!([is_a(0x5200), is_a(0x5400), is_a(0x5500)], [Ok(true), Ok(true), Ok(false)]);
     // The virtual-base PMD (0, 0, 4): the vbtable pointer is at the
     // object, and its entry at +4 holds the base's offset, 16.
     m.stack64(STACK + 0x100, BASE + 0x7000);

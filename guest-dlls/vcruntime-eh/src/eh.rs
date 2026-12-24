@@ -83,6 +83,18 @@ fn is_ours(record: u64) -> bool {
         && field!(params_of(record), ConsolidationParams.tag).read() & !0xFF == TAG
 }
 
+/// [`crate::is_type_of`].
+pub(crate) fn is_type_of(record: u64, td: u64) -> Option<bool> {
+    if record == 0 || !is_cxx(record) {
+        return Some(false);
+    }
+    if param_of(record, 2) == 0 {
+        return None;
+    }
+    let thrown = Thrown::read(&Pointee, param_of(record, 1), param_of(record, 2), param_of(record, 3));
+    Some(thrown.and_then(|t| t.is_a(&Pointee, td)).unwrap_or_else(bad))
+}
+
 /// The thrown object of a C++ exception record, 0 for any other.
 fn object_of(record: u64) -> u64 {
     if record != 0 && is_cxx(record) { param_of(record, 1) } else { 0 }
@@ -335,6 +347,9 @@ pub fn handle<R: Runtime, T: Tables>(
             unwinding.write(unwinding.read().saturating_sub(1));
         }
         return disp::CONTINUE_SEARCH;
+    }
+    if !is_cxx(record) && t.try_count() != 0 && !t.ehs() {
+        crate::translate::<R>(field!(record_at(record), ExceptionRecord.exception_code).read(), record, context);
     }
     let (exc_record, exc) = exception_of(&env.mem, record);
     match frame::search(&env, t, &f, &exc).unwrap_or_else(bad) {

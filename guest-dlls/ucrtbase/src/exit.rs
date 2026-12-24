@@ -187,9 +187,12 @@ pub extern "C" fn _o_abort() -> ! {
     abort_in(State::Os)
 }
 
-/// `_purecall` in `st` (D892): `st`'s `abort`. ucrtbase exports no
-/// `_set_purecall_handler` yet, so no purecall handler runs first.
+/// `_purecall` in `st` (D892): the application's `_set_purecall_handler`
+/// handler (D1161; the OS state has none), then `st`'s `abort`.
 fn purecall_in(st: State) -> i32 {
+    if st == State::App {
+        crate::cxxstate::run_purecall_handler();
+    }
     abort_in(st)
 }
 

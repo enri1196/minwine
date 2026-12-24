@@ -188,6 +188,24 @@ fn locator<M: Mem + ?Sized>(m: &M, arch: Arch, inptr: u64) -> Result<(RttiComple
     Ok((col, Image { arch, base: col_at.wrapping_sub(col.p_self as i64 as u64) }))
 }
 
+/// The address of the complete object of the polymorphic sub-object at
+/// `inptr`, whose locator is `col`.
+fn complete_object<M: Mem + ?Sized>(m: &M, inptr: u64, col: &RttiCompleteObjectLocator) -> Result<u64> {
+    let mut complete = inptr.wrapping_sub(u64::from(col.offset));
+    if col.cd_offset != 0 {
+        let at = BuffPtr::<u8>::new(inptr).add(-i64::from(col.cd_offset) as usize).addr();
+        let cd: i32 = read_value(m, at)?;
+        complete = complete.wrapping_sub(cd as i64 as u64);
+    }
+    Ok(complete)
+}
+
+/// `dynamic_cast<void *>` of the polymorphic sub-object at `inptr`
+/// (`__RTCastToVoid`, D1161): its complete object. `inptr` is not null.
+pub fn cast_to_void<M: Mem + ?Sized>(m: &M, arch: Arch, inptr: u64) -> Result<u64> {
+    complete_object(m, inptr, &locator(m, arch, inptr)?.0)
+}
+
 /// `typeid` of the polymorphic object at `inptr` (`__RTtypeid`, D907): the
 /// type descriptor of its complete object, from its locator. `inptr` is
 /// not null (the caller throws `std::bad_typeid` for null).
@@ -209,12 +227,7 @@ pub fn dynamic_cast<M: Mem + ?Sized>(
     target: u64,
 ) -> Result<Option<u64>> {
     let (col, image) = locator(m, arch, inptr)?;
-    let mut complete = inptr.wrapping_sub(u64::from(col.offset));
-    if col.cd_offset != 0 {
-        let at = BuffPtr::<u8>::new(inptr).add(-i64::from(col.cd_offset) as usize).addr();
-        let cd: i32 = read_value(m, at)?;
-        complete = complete.wrapping_sub(cd as i64 as u64);
-    }
+    let complete = complete_object(m, inptr, &col)?;
     let source = inptr.wrapping_sub(vf_delta as i64 as u64);
     let chd: RttiClassHierarchyDescriptor = read_value(m, image.at(col.p_class_descriptor))?;
     if chd.num_base_classes > MAX_ENTRIES {
@@ -444,6 +457,9 @@ mod tests {
         assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_a), Ok(Some(c)));
         assert_eq!(dynamic_cast(&m, Arch::X64, c, 0, td_a, td_b), Ok(Some(c + 8)));
         assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_x), Ok(None));
+        // `dynamic_cast<void *>` from either.
+        assert_eq!([c, c + 8].map(|p| cast_to_void(&m, Arch::X64, p)), [Ok(c), Ok(c)]);
+        assert!(cast_to_void(&m, Arch::X64, BASE + 0x3800).is_err(), "no vftable");
         // An ambiguous target fails.
         m.u32(bcd_a + 20, BCD_AMBIGUOUS);
         assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_a), Ok(None));
@@ -494,6 +510,7 @@ mod tests {
         assert_eq!(cast(c + 4, td_b, td_a), Ok(Some(c)));
         assert_eq!(cast(c, td_a, td_b), Ok(Some(c + 4)));
         assert_eq!(type_id(&m, Arch::X86, c + 4), Ok(td_c.into()));
+        assert_eq!(cast_to_void(&m, Arch::X86, c + 4), Ok(c));
         // `__std_type_info_data` starts at the undecorated name's pointer.
         let mut h = 2_166_136_261u32;
         for b in b"?AUC@@" {

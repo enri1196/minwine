@@ -84,6 +84,12 @@ impl FuncInfo {
         self.eh_flags & fh3::EH_FLAG_EHS != 0
     }
 
+    /// Does a structured exception reach the function's `try` blocks, so that
+    /// `_set_se_translator`'s function is called for it (D1161)?
+    pub fn translates(&self) -> bool {
+        self.try_count != 0 && !self.ehs()
+    }
+
     fn noexcept(&self) -> bool {
         self.eh_flags & fh3::EH_FLAG_NOEXCEPT != 0
     }
@@ -189,6 +195,16 @@ impl Thrown32 {
             size: ct.size_or_offset,
             copy: ct.copy_function.into(),
         })
+    }
+
+    /// [`Thrown::is_a`].
+    pub fn is_a<M: Mem + ?Sized>(&self, m: &M, td: u32) -> Result<bool> {
+        for i in 0..self.count {
+            if same_type(m, self.catchable(m, i)?.type_descriptor as u32, td)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The first catchable type `h` catches, in array order.
@@ -398,6 +414,8 @@ mod tests {
         let f = FuncInfo::read(&m, INFO).unwrap();
         let thrown = Thrown32::read(&m, OBJECT, THROW).unwrap();
         assert_eq!((thrown.object, thrown.destructor), (OBJECT, 0x40_3000));
+        assert_eq!([DERIVED, PARENT2, OBJECT].map(|td| thrown.is_a(&m, td)), [Ok(true), Ok(true), Ok(false)]);
+        assert!(f.translates());
         let found = search(&m, &f, 1, None, Some(&thrown)).unwrap();
         let object = Some((-20, CatchObject::Store(u64::from(OBJECT) + 4)));
         assert_eq!(found, Search::Catch(Catch { try_index: 1, low: 1, state: 2, funclet: 0x40_2100, object }));
@@ -423,6 +441,7 @@ mod tests {
         assert_eq!(search(&m, &f, 3, Some(1), None), Ok(inner));
         let m = mock(fh3::EH_FLAG_EHS.into());
         let f = FuncInfo::read(&m, INFO).unwrap();
+        assert!(!f.translates());
         assert_eq!(search(&m, &f, 3, Some(1), None), Ok(Search::ContinueSearch));
     }
 

@@ -9,7 +9,9 @@
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
-use nt_types::abi::Teb;
+use guest_common::field;
+use guest_common::ptr::GuestPtr;
+use nt_types::abi::{ProcessHeapEntry, Teb};
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::imports::{GetProcessHeap, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap, RtlSizeHeap};
@@ -315,6 +317,61 @@ const HEAPBADNODE: i32 = -4;
 #[unsafe(no_mangle)]
 pub extern "C" fn _heapchk() -> i32 {
     if crate::imports::RtlValidateHeap(heap(), 0, 0) != 0 { HEAPOK } else { HEAPBADNODE }
+}
+
+/// `_HEAPBADBEGIN`, `_HEAPEND`, `_HEAPBADPTR` (`malloc.h`).
+const HEAPBADBEGIN: i32 = -3;
+const HEAPEND: i32 = -5;
+const HEAPBADPTR: i32 = -6;
+/// `ERROR_NO_MORE_ITEMS`.
+const NO_MORE_ITEMS: u32 = 259;
+
+/// `_HEAPINFO` (`malloc.h`).
+#[repr(C)]
+struct HeapInfo {
+    /// `_pentry`: the block, NULL to begin.
+    entry: Ptr,
+    /// `_size`: its size.
+    size: Ptr,
+    /// `_useflag`: `_FREEENTRY` 0 or `_USEDENTRY` 1.
+    used: i32,
+}
+
+/// `int _heapwalk(_HEAPINFO *entryinfo)` (D1161, Learn "_heapwalk"): the
+/// block after `entryinfo`'s, `_HEAPOK`; `_HEAPEND` after the last. The
+/// walk is `HeapWalk`'s over the CRT's heap, the process heap, its blocks
+/// only: a segment and its uncommitted end are no blocks. A used block that
+/// is none of the heap's is `_HEAPBADNODE`, a heap that cannot be begun
+/// `_HEAPBADBEGIN`, a NULL argument an invalid parameter (`_HEAPBADPTR`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _heapwalk(info: Ptr) -> i32 {
+    let info = GuestPtr::<HeapInfo>::new(nt_types::wide(info));
+    if info.is_null() {
+        return invalid::fail(HEAPBADPTR);
+    }
+    let from = field!(info, HeapInfo.entry).read();
+    let mut e = ProcessHeapEntry { data: from, ..Default::default() };
+    if from != 0 && field!(info, HeapInfo.used).read() == 1 {
+        if crate::imports::RtlValidateHeap(heap(), 0, nt_types::wide(from)) == 0 {
+            return HEAPBADNODE;
+        }
+        e.flags = ProcessHeapEntry::BUSY;
+    }
+    loop {
+        if crate::imports::HeapWalk(heap(), guest_common::ptr::addr_of(&mut e)) == 0 {
+            return match crate::imports::GetLastError() {
+                NO_MORE_ITEMS => HEAPEND,
+                _ if from == 0 => HEAPBADBEGIN,
+                _ => HEAPBADNODE,
+            };
+        }
+        if e.flags & (ProcessHeapEntry::REGION | ProcessHeapEntry::UNCOMMITTED_RANGE) == 0 {
+            field!(info, HeapInfo.entry).write(e.data);
+            field!(info, HeapInfo.size).write(e.cb_data as Ptr);
+            field!(info, HeapInfo.used).write(i32::from(e.flags & ProcessHeapEntry::BUSY != 0));
+            return HEAPOK;
+        }
+    }
 }
 
 /// `void __std_type_info_destroy_list(__type_info_node *root)` (D892):

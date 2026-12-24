@@ -84,9 +84,11 @@ macro_rules! twin_l {
 pub mod aligned;
 #[cfg(target_arch = "x86")]
 mod ci32;
+mod classes;
 pub mod conio;
 pub mod convert;
 pub mod cxxeh;
+pub mod cxxstate;
 pub mod errno;
 pub mod exit;
 pub mod files;
@@ -109,6 +111,7 @@ pub mod splitpath;
 pub mod startup;
 pub mod stdio;
 pub mod string;
+mod tempnames;
 pub mod thread;
 pub mod utility;
 

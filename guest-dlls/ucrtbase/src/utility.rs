@@ -347,6 +347,54 @@ pub extern "C" fn _byteswap_ulong(v: u32) -> u32 {
     v.swap_bytes()
 }
 
+/// `unsigned __int64 _byteswap_uint64(unsigned __int64)` (D1161)
+#[unsafe(no_mangle)]
+pub extern "C" fn _byteswap_uint64(v: u64) -> u64 {
+    v.swap_bytes()
+}
+
+/// The rotations (D1161, Learn "_rotl, _rotl64, _rotr, _rotr64" and "_lrotl,
+/// _lrotr"): `shift` counts modulo the width, so a negative one rotates the
+/// other way.
+macro_rules! rotations {
+    ($($name:ident: $t:ty, $rotate:ident;)*) => {$(
+        #[doc = concat!("`", stringify!($name), "(value, int shift)`")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(value: $t, shift: i32) -> $t {
+            value.$rotate(shift as u32 % <$t>::BITS)
+        }
+    )*};
+}
+
+rotations! {
+    _rotl: u32, rotate_left;
+    _rotr: u32, rotate_right;
+    _lrotl: u32, rotate_left;
+    _lrotr: u32, rotate_right;
+    _rotl64: u64, rotate_left;
+    _rotr64: u64, rotate_right;
+}
+
+/// `_set_error_mode`'s mode; 0, `_OUT_TO_DEFAULT`, at first.
+static ERROR_MODE: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+/// `_OUT_TO_MSGBOX`, the last mode, and `_REPORT_ERRMODE`.
+const OUT_TO_MSGBOX: i32 = 2;
+const REPORT_ERRMODE: i32 = 3;
+
+/// `int _set_error_mode(int mode)` (D1161, Learn "_set_error_mode"): where
+/// the CRT reports a fatal error; the previous mode, or the current one,
+/// unchanged, for `_REPORT_ERRMODE`. Any other mode is an invalid parameter
+/// (-1, `EINVAL`). An assertion is reported on stderr in every mode:
+/// `_OUT_TO_MSGBOX`'s message box is not implemented (`_wassert`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
+    match mode {
+        0..=OUT_TO_MSGBOX => ERROR_MODE.swap(mode, core::sync::atomic::Ordering::Relaxed),
+        REPORT_ERRMODE => ERROR_MODE.load(core::sync::atomic::Ordering::Relaxed),
+        _ => crate::invalid::fail_in(State::App, -1),
+    }
+}
+
 /// The assertion report on stderr, then `abort`: "Assertion failed:
 /// message, file file, line line" and a blank line. `text(put, file)`
 /// writes the message (`file` false) or the file name (true) through `put`.

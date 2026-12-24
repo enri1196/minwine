@@ -260,6 +260,14 @@ twin! {
 fn mb_cur_max_in(st: errno::State) -> i32 {
     state_in(st).get(2).mb_max()
 }
+
+/// `int ___mb_cur_max_l_func(_locale_t locale)` (D1161): `MB_CUR_MAX` of the
+/// `_locale_t`'s `LC_CTYPE`, or of the application's for NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn ___mb_cur_max_l_func(locale: Ptr) -> i32 {
+    ctype_of(errno::State::App, nt_types::wide(locale)).mb_max()
+}
+
 /// CRT paths use ACP for C and ANSI, UTF-8 only when explicitly selected.
 pub fn file_codepage() -> u32 {
     file_codepage_in(errno::State::App)
@@ -663,6 +671,20 @@ fn create_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
         return 0;
     }
     let Some(state) = crt::locale::create(category, crate::ptr::cstr(name)) else { return 0 };
+    locale_object(st, state)
+}
+
+/// `_locale_t _get_current_locale(void)` (D1161, Learn
+/// "_get_current_locale"): a new [`LocaleObject`] of the thread's locale,
+/// freed with `_free_locale`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_current_locale() -> u64 {
+    locale_object(errno::State::App, state())
+}
+
+/// A [`LocaleObject`] of `state`, allocated in CRT state `st`; 0 if it
+/// cannot be.
+fn locale_object(st: errno::State, state: State) -> u64 {
     let block = crate::heap::alloc_in(st, size_of::<LocaleObject>() as u64, true);
     if block == 0 {
         return 0;
@@ -1281,6 +1303,60 @@ twin! {
     /// `size_t mbrtoc32(char32_t *pc32, const char *s, size_t n, mbstate_t
     /// *state)`: see [`mbrtoc32_in`].
     mbrtoc32, _o_mbrtoc32 => mbrtoc32_in(out: Ptr, src: Ptr, n: Ptr, ps: Ptr) -> u64
+}
+
+/// `c16rtomb`'s and `c32rtomb`'s internal `mbstate_t` objects (D1161), one
+/// per function as `mbrtoc16`'s and `mbrtoc32`'s are.
+static C16RTOMB_STATE: AtomicU64 = AtomicU64::new(0);
+static C32RTOMB_STATE: AtomicU64 = AtomicU64::new(0);
+
+/// `size_t c16rtomb(char *mbstr, char16_t c16, mbstate_t *mbstate)` (D1161,
+/// Learn "c16rtomb, c32rtomb"): UTF-8 in every locale. A high surrogate is
+/// kept in the state and stores nothing (0); the low one after it stores the
+/// character. Any other surrogate, or anything else after a high one, is -1
+/// with `EILSEQ`, the state reset. A NULL `mbstr` is a NUL to a buffer of the
+/// function's own.
+#[unsafe(no_mangle)]
+pub extern "C" fn c16rtomb(out: Ptr, c: u16, ps: Ptr) -> u64 {
+    let ps = state_at(nt_types::wide(ps), &C16RTOMB_STATE);
+    let c = if nt_types::wide(out) == 0 { 0 } else { c };
+    let kept = field!(GuestPtr::<MbState>::new(ps), MbState.wchar);
+    // A null character ends in the initial state, whatever was kept (Learn).
+    let high = if c == 0 { 0 } else { kept.read() };
+    let ch = match (high, c) {
+        (0, 0xd800..=0xdbff) => {
+            kept.write(c.into());
+            return 0;
+        }
+        (0, _) => c.into(),
+        (_, 0xdc00..=0xdfff) => 0x10000 + ((high & 0x3ff) << 10) + (u32::from(c) & 0x3ff),
+        _ => u32::MAX,
+    };
+    utf8_out(nt_types::wide(out), ch, ps)
+}
+
+/// `size_t c32rtomb(char *mbstr, char32_t c32, mbstate_t *mbstate)` (D1161):
+/// the UTF-8 of `c32`; see [`c16rtomb`].
+#[unsafe(no_mangle)]
+pub extern "C" fn c32rtomb(out: Ptr, c: u32, ps: Ptr) -> u64 {
+    let ps = state_at(nt_types::wide(ps), &C32RTOMB_STATE);
+    utf8_out(nt_types::wide(out), if nt_types::wide(out) == 0 { 0 } else { c }, ps)
+}
+
+/// `ch` in UTF-8 at `out` (nowhere for NULL) and its length, or -1 with
+/// `EILSEQ` when it is no character; the state at `ps` reset.
+fn utf8_out(out: u64, ch: u32, ps: u64) -> u64 {
+    store_pending(ps, Pending::default());
+    let Some(ch) = char::from_u32(ch) else {
+        errno::set_in(errno::State::App, EILSEQ);
+        return u64::MAX;
+    };
+    let mut buf = [0u8; 4];
+    let text = ch.encode_utf8(&mut buf).as_bytes();
+    if out != 0 {
+        ptr::copy(out, text.as_ptr() as u64, text.len() as u64);
+    }
+    text.len() as u64
 }
 
 /// `mbsrtowcs_s`'s internal state, shared by the twin as `mbsrtowcs`'s

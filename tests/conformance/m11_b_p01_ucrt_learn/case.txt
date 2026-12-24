@@ -1,0 +1,12 @@
+# M11, D1161 (tests/guest-progs/m11_b_p01_ucrt_learn.c): ucrtbase functions
+# that are stubs in Wine (c16rtomb, c32rtomb, __wcsncnt, _iswcsym_l,
+# _iswcsymf_l), whose answer depends on the machine (tmpnam, _tempnam,
+# _heapwalk) or that differ there from Microsoft Learn (_set_error_mode's
+# bad argument, _isblank_l of a tab, _strnset's result); __wcserror_s,
+# __pxcptinfoptrs in a signal handler, unexpected's handler, setjmp and
+# _local_unwind as ntdll's. The program checks itself: no native run.
+exe = m11_b_p01_ucrt_learn.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

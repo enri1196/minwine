@@ -236,6 +236,17 @@ twin! {
     _sopen, _o__sopen => sopen_in(path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
+/// `int _wsopen(const wchar_t *path, int oflag, int shflag, ...)` (D1161):
+/// [`sopen_in`] with a wide name.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wsopen(path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    let path = nt_types::wide(path);
+    if path == 0 {
+        return invalid::fail_in(State::App, -1);
+    }
+    open_wide_in(State::App, path, oflags, shflag, pmode)
+}
+
 /// `_sopen_dispatch` (D893): the narrow [`wsopen_dispatch_in`], what the
 /// SDK's inline `_sopen` and `_open` reach; `secure` is not read, as there.
 fn sopen_dispatch_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, _secure: i32) -> i32 {

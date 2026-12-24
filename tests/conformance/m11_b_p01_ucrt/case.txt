@@ -1,0 +1,10 @@
+# M11, D1161 (tests/guest-progs/m11_b_p01_ucrt.c): what ucrtbase lacked,
+# against Wine's: the character classes with a locale, wctrans, the current
+# locale, rotations, the intmax_t conversions, _strset, _strnset, wcsncat,
+# _memccpy, memmove_s, _wsopen, _set_error_mode, the thread's id and
+# handle, the purecall, unexpected and translator handlers' setters, the
+# type_info functions and the exception pointers outside an exception.
+exe = m11_b_p01_ucrt.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

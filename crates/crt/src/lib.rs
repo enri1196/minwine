@@ -31,6 +31,9 @@
 //!   [`spawn`]: the command line, environment block, program search and
 //!   `_pipe` modes of the spawn and exec family (D675, D676);
 //!   [`dosmap`]: the Win32 error to `errno` table (D104, D675 item 7);
+//! - [`cstring`]: the string and memory functions of `string.h` over a
+//!   caller's memory, [`ntcrt`] and [`ntprintf`]: the character classes,
+//!   numbers and formatted output of ntdll's own C runtime (D1161);
 //! - [`abi`]: the CRT's public structures (`FILE`, `_stat64`, `lconv`,
 //!   `tm`, ...) as `#[repr(C)]` types (D688 rule 5).
 
@@ -61,11 +64,14 @@ pub mod syserr;
 pub mod classification;
 pub mod collation;
 pub mod conio;
+pub mod cstring;
 pub mod fdinherit;
 pub mod fileinfo;
 pub mod find;
 pub mod locale;
 pub mod nls;
+pub mod ntcrt;
+pub mod ntprintf;
 pub mod sort;
 pub mod spawn;
 pub mod time;

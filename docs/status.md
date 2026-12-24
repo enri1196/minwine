@@ -2319,6 +2319,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `RtlAcquirePrivilege` enables them for the whole process.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
+- P01 (D1161, D1162): the C runtime names of ntdll and what ucrtbase lacked, in both
+  widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
+  number, character-class, printf, scanf, sorting and path functions, without
+  a locale or an invalid parameter handler, and a per-thread `_errno`.
+  ucrtbase exports 87 more: the character classes with a locale,
+  `c16rtomb`/`c32rtomb`, the `intmax_t` conversions, `tmpnam` and `_tempnam`,
+  `_heapwalk`, the rotations, and the C++ runtime names it has beside
+  vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
+  purecall and unexpected handlers). A failed `dynamic_cast` to a reference
+  still ends the process.
 - ntdll's containers and algorithms (P03, D1165): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block

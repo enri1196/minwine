@@ -204,9 +204,32 @@ pub fn tmpnam_stem(pid: u32, wide: bool) -> [u8; 4] {
     [if wide { b't' } else { b's' }, b'9' - (pid % 10) as u8, b'a' + (rest % 26) as u8, b'a' + (rest / 26 % 26) as u8]
 }
 
+/// `n` in decimal, in the last bytes of the array from the index returned
+/// (`_tempnam`'s number, D1161).
+pub fn decimal(mut n: u32) -> ([u8; 10], usize) {
+    let mut d = [b'0'; 10];
+    let mut at = d.len();
+    loop {
+        at -= 1;
+        d[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            return (d, at);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_digits() {
+        for (n, text) in [(0, "0"), (7, "7"), (10, "10"), (4096, "4096"), (u32::MAX, "4294967295")] {
+            let (d, at) = decimal(n);
+            assert_eq!(&d[at..], text.as_bytes());
+        }
+    }
 
     /// r3's class pattern for both widths, the widths' stems apart.
     #[test]

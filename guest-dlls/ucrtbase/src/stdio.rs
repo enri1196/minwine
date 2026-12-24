@@ -2385,7 +2385,7 @@ fn next_tmpnam(out: &mut [u16; 300], wide: bool) -> Option<usize> {
 /// (Learn's table names no handler for it; inferred). The narrow name is
 /// in the file code page of `st`'s locale. The twins share the plain
 /// functions' counters (D897).
-fn tmpnam_s_at(st: State, str: u64, size: u64, wide: bool) -> i32 {
+pub(crate) fn tmpnam_s_at(st: State, str: u64, size: u64, wide: bool) -> i32 {
     if str == 0 {
         return invalid::fail_in(st, EINVAL);
     }

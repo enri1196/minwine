@@ -1,0 +1,7 @@
+# M11, D1161: m11_b_p01_ntdll_format in a 32-bit process, over the i686
+# ntdll.dll (tests/guest-progs/m11_b_p01_wow64_ntdll_format.c).
+exe = m11_b_p01_wow64_ntdll_format.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+golden-of = m11_b_p01_ntdll_format

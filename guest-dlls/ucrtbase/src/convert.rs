@@ -69,6 +69,8 @@ strtoi! {
     _strtoui64 / _o__strtoui64: u64, false, 64, false;
     strtoimax: i64, true, 64, false;
     strtoumax: u64, false, 64, false;
+    wcstoimax: i64, true, 64, true;
+    wcstoumax: u64, false, 64, true;
     wcstol / _o_wcstol: i32, true, 32, true;
     wcstoul / _o_wcstoul: u32, false, 32, true;
     wcstoll / _o_wcstoll: i64, true, 64, true;
@@ -166,20 +168,23 @@ twin! {
 // core with the `_locale_t` not read, as every locale minwine has uses '.'
 // and the "C" spaces (D889); the twins report in the OS state.
 
-/// The integer `strto*` and `wcsto*` `_l` exports and their OS-mode twins.
+/// The integer `strto*` and `wcsto*` `_l` exports; an entry with `/ _o_name`
+/// also gets its OS-mode twin.
 macro_rules! strtoi_l {
-    ($($name:ident / $o_name:ident: $ret:ty, $signed:expr, $bits:expr, $wide:expr;)*) => {$(
+    ($($name:ident $(/ $o_name:ident)?: $ret:ty, $signed:expr, $bits:expr, $wide:expr;)*) => {$(
         #[doc = concat!("`", stringify!($name), "(s, end, base, locale)` (D895)")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(s: Ptr, end: Ptr, base: i32, _locale: Ptr) -> $ret {
             integer(State::App, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
         }
 
-        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D154, D895).")]
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name(s: Ptr, end: Ptr, base: i32, _locale: Ptr) -> $ret {
-            integer(State::Os, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
-        }
+        $(
+            #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D154, D895).")]
+            #[unsafe(no_mangle)]
+            pub extern "C" fn $o_name(s: Ptr, end: Ptr, base: i32, _locale: Ptr) -> $ret {
+                integer(State::Os, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
+            }
+        )?
     )*};
 }
 
@@ -195,6 +200,10 @@ strtoi_l! {
     _wcstoull_l / _o__wcstoull_l: u64, false, 64, true;
     _wcstoi64_l / _o__wcstoi64_l: i64, true, 64, true;
     _wcstoui64_l / _o__wcstoui64_l: u64, false, 64, true;
+    _strtoimax_l: i64, true, 64, false;
+    _strtoumax_l: u64, false, 64, false;
+    _wcstoimax_l: i64, true, 64, true;
+    _wcstoumax_l: u64, false, 64, true;
 }
 
 twin_l! {

@@ -235,7 +235,20 @@ twin! {
     memcpy_s, _o_memcpy_s => memcpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
+/// `errno_t memmove_s(void *dest, size_t numberOfElements, const void *src,
+/// size_t count)` (D1161): `wmemmove_s`'s rules in bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn memmove_s(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32 {
+    let [dst, size, src, count] = [dst, size, src, count].map(nt_types::wide);
+    move_s(State::App, dst, size, src, count, 1)
+}
+
 fn wmemmove_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
+    move_s(st, dst, size, src, count, 2)
+}
+
+/// Move `count` units of `unit` bytes, by the rules at [`wmemmove_s`].
+fn move_s(st: State, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
     let e = if count == 0 {
         return 0;
     } else if dst == 0 || src == 0 {
@@ -243,7 +256,7 @@ fn wmemmove_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
     } else if size < count {
         errno::ERANGE
     } else {
-        ptr::copy(dst, src, count.saturating_mul(2));
+        ptr::copy(dst, src, count.saturating_mul(unit));
         return 0;
     };
     invalid::parameter_for(st);

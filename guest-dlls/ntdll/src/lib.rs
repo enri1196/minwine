@@ -26,6 +26,9 @@
 //! - M11: the DLL directory of `SetDllDirectory` ([`dlldir`], D908), and
 //!   raw `syscall` instructions, which the runtime resumes in [`rawsys`]
 //!   (D953).
+//!   The C runtime names of `string.h`, `stdlib.h`, `ctype.h` and
+//!   `stdio.h` are in the `crt*` modules over the host-tested `crt` crate
+//!   (D1161).
 //! - M11: SIDs and access masks ([`sid`]), access control lists ([`acl`]),
 //!   security descriptors ([`secdesc`], [`objsec`]), tokens and privileges
 //!   ([`token`]) and boundary descriptors ([`boundary`]), D1163.
@@ -52,7 +55,15 @@ pub mod boundary;
 pub mod compress;
 pub mod convert;
 pub mod critsec;
+pub mod crtctype;
+pub mod crtfmt;
+pub mod crtmem;
+pub mod crtnarrow;
+pub mod crtnum;
+pub mod crtpath;
+pub mod crtsort;
 pub mod crtstr;
+pub mod crtwide;
 pub mod delayload;
 pub mod digest;
 pub mod dlldir;

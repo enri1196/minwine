@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1161
 - **Superseded by:** —
 
 ntdll exports `wcsncat`, `mbstowcs` and `wcstoul` (`guest-dlls/ntdll/src/crtstr.rs`)

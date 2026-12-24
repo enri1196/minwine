@@ -1,0 +1,12 @@
+# M11, D1161 (tests/guest-progs/m11_b_p01_ntdll_learn.c): ntdll's C runtime
+# functions Wine lacks (_strset_s, _strnset_s, _wcsset_s, _wcsnset_s,
+# sscanf_s, swscanf_s, _snscanf_s, _snwscanf_s) or answers otherwise than
+# Microsoft Learn (_strupr, _vscprintf, an empty needle, strncat_s, bad
+# bases, precision with the 0 flag) or than D187 (%n) and D984; and what
+# D1162 has: _errno takes no TLS index, _snwprintf_s formats floating point.
+# The program checks itself: no native run.
+exe = m11_b_p01_ntdll_learn.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -934,7 +934,7 @@ pub fn getenv_in(st: errno::State, name: u64) -> u64 {
     getenv_impl(st, name, false)
 }
 
-fn wgetenv_in(st: errno::State, name: u64) -> u64 {
+pub(crate) fn wgetenv_in(st: errno::State, name: u64) -> u64 {
     getenv_impl(st, name, true)
 }
 

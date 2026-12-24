@@ -12,7 +12,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::Ptr;
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::State;
 use crate::invalid;
@@ -125,7 +125,7 @@ pub extern "C" fn _seh_filter_dll(_code: u32, _info: Ptr) -> i32 {
 /// `SIGILL`; floating point: `SIGFPE`) whose handler is set runs it and
 /// continues; otherwise the search goes on. The twin reads the OS state's
 /// table (D888), whose handlers stay `SIG_DFL`.
-fn seh_filter_exe_in(st: State, code: u32, _info: u64) -> i32 {
+fn seh_filter_exe_in(st: State, code: u32, info: u64) -> i32 {
     let sig = match code {
         0xc000_0005 => SIGSEGV,
         0xc000_001d | 0xc000_0096 => SIGILL,
@@ -137,6 +137,10 @@ fn seh_filter_exe_in(st: State, code: u32, _info: u64) -> i32 {
         SIG_DFL => EXCEPTION_CONTINUE_SEARCH,
         SIG_IGN => EXCEPTION_CONTINUE_EXECUTION,
         _ => {
+            // `_pxcptinfoptrs` for the handler (Learn "signal", D1161).
+            let pointers = GuestPtr::<u64>::new(crate::cxxstate::__pxcptinfoptrs());
+            let saved = pointers.read();
+            pointers.write(info);
             if code == 0xc000_0096 {
                 // Native direct-call control keeps SIGILL installed for this
                 // code: probe_seh_filter-stdout.txt:115 (D188). Other dispatch
@@ -145,6 +149,7 @@ fn seh_filter_exe_in(st: State, code: u32, _info: u64) -> i32 {
             } else {
                 deliver(sig, s, (sig == SIGFPE).then_some(u64::from(code)));
             }
+            pointers.write(saved);
             EXCEPTION_CONTINUE_EXECUTION
         }
     }

@@ -1,0 +1,7 @@
+# M11, D1161 (tests/guest-progs/m11_b_p01_ntdll_string.c): ntdll's memory,
+# string, character class and case functions, narrow and wide, with their
+# bad arguments, called by address from ntdll.dll.
+exe = m11_b_p01_ntdll_string.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

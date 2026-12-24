@@ -77,6 +77,19 @@ pub fn wctype(name: &[u8]) -> u16 {
     }
 }
 
+/// `wctrans("toupper")` and `wctrans("tolower")`: what `towctrans` takes.
+pub const TO_UPPER: u16 = 1;
+pub const TO_LOWER: u16 = 2;
+
+/// `wctrans(name)` (D1161): 0 for a name C does not define.
+pub fn wctrans(name: &[u8]) -> u16 {
+    match name {
+        b"toupper" => TO_UPPER,
+        b"tolower" => TO_LOWER,
+        _ => 0,
+    }
+}
+
 /// None means outside the declared table, not an unclassified character.
 pub fn ctype1(unit: u16) -> Option<u16> {
     let i = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
@@ -268,6 +281,12 @@ mod tests {
         for (a, b) in casing::CASE.iter().zip(&casing::CASE[1..]) {
             assert!(a.0 < b.0);
         }
+    }
+
+    #[test]
+    fn mapping_names() {
+        assert_eq!([wctrans(b"toupper"), wctrans(b"tolower")], [TO_UPPER, TO_LOWER]);
+        assert_eq!([wctrans(b""), wctrans(b"TOUPPER"), wctrans(b"toupper ")], [0; 3]);
     }
 
     #[test]

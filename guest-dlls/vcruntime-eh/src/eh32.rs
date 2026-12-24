@@ -97,6 +97,14 @@ fn thrown(record: u32) -> Option<Thrown32> {
     Some(Thrown32::read(&Memory, object, info).unwrap_or_else(bad))
 }
 
+/// [`crate::is_type_of`].
+pub(crate) fn is_type_of(record: u32, td: u32) -> Option<bool> {
+    if record == 0 || !is_cxx(&record_at(record)) {
+        return Some(false);
+    }
+    thrown(record).map(|t| t.is_a(&Memory, td).unwrap_or_else(bad))
+}
+
 // ------------------------------------------------------------ guarded calls
 
 /// A registration whose handler terminates on a C++ exception.
@@ -200,6 +208,9 @@ fn search<R: Runtime>(record: u32, context: u32, at: Place, f: &FuncInfo) -> u32
         if exception == 0 {
             R::terminate();
         }
+    }
+    if !is_cxx(&r) && f.translates() {
+        crate::translate::<R>(r.exception_code, record.into(), context.into());
     }
     let t = thrown(exception);
     match x86::search(&Memory, f, state(at.function).read(), at.inside, t.as_ref()).unwrap_or_else(bad) {

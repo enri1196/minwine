@@ -112,6 +112,17 @@ impl Thrown {
         Ok(CatchableType { address: at, properties, type_descriptor, pmd, size, copy })
     }
 
+    /// Is the type at `td` among the types it can be caught as, whatever the
+    /// qualifiers (`_is_exception_typeof`, D1161)?
+    pub fn is_a<M: Mem + ?Sized>(&self, m: &M, td: u64) -> Result<bool> {
+        for i in 0..self.count {
+            if same_type(m, self.catchable(m, i)?.type_descriptor, td)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The first catchable type `h` catches, in array order (D165), or
     /// `None`. `h` must not be a `catch (...)`.
     pub fn find<M: Mem + ?Sized>(&self, m: &M, h: &Handler) -> Result<Option<CatchableType>> {

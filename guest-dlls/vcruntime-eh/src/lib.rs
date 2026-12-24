@@ -31,6 +31,11 @@ pub trait Runtime: 'static {
     fn block() -> u64;
     /// `terminate()`.
     fn terminate() -> !;
+    /// The calling thread's `_set_se_translator` function, 0 for none: only
+    /// ucrtbase exports it (D1161).
+    fn se_translator() -> u64 {
+        0
+    }
     /// ntdll's `RtlUnwindEx`.
     #[cfg(not(target_arch = "x86"))]
     fn rtl_unwind_ex(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64);
@@ -41,6 +46,31 @@ pub trait Runtime: 'static {
     /// told of the exception `record`; it comes back to the caller.
     #[cfg(target_arch = "x86")]
     fn rtl_unwind(frame: u32, record: u32);
+}
+
+/// Call the thread's `_set_se_translator` function, if there is one, for the
+/// structured exception `record` with code `code` that reached a function
+/// with `try` blocks compiled with `/EHa` (D1161, Learn
+/// "_set_se_translator"). What it throws is a new exception, dispatched from
+/// here, which the same `try` blocks may catch; it does not come back then.
+/// A breakpoint is a debugger's and is not translated (inferred).
+fn translate<R: Runtime>(code: u32, record: u64, context: u64) {
+    const BREAKPOINT: u32 = 0x8000_0003;
+    let function = R::se_translator();
+    if function != 0 && code != BREAKPOINT {
+        // `EXCEPTION_POINTERS`.
+        let mut pointers = [nt_types::narrow(record), nt_types::narrow(context)];
+        guest_common::ptr::cdecl::call2(function, code.into(), guest_common::ptr::addr_of(&mut pointers));
+    }
+}
+
+/// `_is_exception_typeof`'s test (D1161): whether a handler of type `td`
+/// could catch what the exception `record` throws; `None` for a `throw;`.
+pub fn is_type_of(record: u64, td: u64) -> Option<bool> {
+    #[cfg(target_arch = "x86")]
+    return eh32::is_type_of(record as u32, td as u32);
+    #[cfg(not(target_arch = "x86"))]
+    eh::is_type_of(record, td)
 }
 
 /// End the process on bad metadata (D165).

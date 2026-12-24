@@ -1,0 +1,7 @@
+# M11, D1161 (tests/guest-progs/m11_b_p01_ntdll_number.c): ntdll's number
+# conversions both ways, wcstombs, sorting and searching, path splitting
+# and _errno, called by address from ntdll.dll.
+exe = m11_b_p01_ntdll_number.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

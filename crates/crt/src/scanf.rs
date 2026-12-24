@@ -43,6 +43,9 @@ pub trait Scan {
     /// The caller is 32-bit code, whose pointers and `size_t` have 4 bytes
     /// (D1150).
     const X86: bool = false;
+    /// The floating-point conversions exist. ntdll's scanf has none (D1161):
+    /// their letters mean nothing there.
+    const FLOATS: bool = true;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
     /// The input unit at index `i`, or `None` at the end of the input.
@@ -208,7 +211,7 @@ impl<S: Scan> State<'_, S> {
                 self.text(conv.to_ascii_lowercase(), suppress, width, wide)
             }
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => self.integer(conv, suppress, width, size),
-            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => self.floating(suppress, width, size),
+            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' if S::FLOATS => self.floating(suppress, width, size),
             // Same rule; the sizes and width before it are dropped.
             _ => self.literal(u32::from(conv)),
         }

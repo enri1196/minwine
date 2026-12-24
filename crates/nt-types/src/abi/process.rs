@@ -196,7 +196,7 @@ crate::abi_struct! {
     /// The two pages minwine reserves for each thread's TEB
     /// ([`Teb::ALLOC_SIZE`]): Windows' TEB, then minwine's own slots past
     /// its end (0x1838), where no program looks. ntdll `heap.rs` reaches
-    /// `heap_cache` through it; the host writes the [`Teb`] and
+    /// `heap_cache` through it and `crtctype.rs` `crt_errno`; the host writes the [`Teb`] and
     /// `raw_syscall_stack`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,7 +246,10 @@ crate::abi_struct! {
         /// here, reached from the TEB32 at `-0x2000`, when 32-bit code
         /// leaves. Unused elsewhere. At 0x1928 until D1154.
         pub wow64_host_fs: u64 = 0x1938 | 0x1078,
-        pub _r1: [u8; crate::pick(0x6C0, 0xF80)] = 0x1940 | 0x1080,
+        /// The thread's `errno` in ntdll's C runtime, an `int` that
+        /// `ntdll!_errno` returns the address of (D1162).
+        pub crt_errno: u32 = 0x1940 | 0x1080,
+        pub _r1: [u8; crate::pick(0x6BC, 0xF7C)] = 0x1944 | 0x1084,
     }
 }
 

@@ -339,62 +339,98 @@ mod x86 {
     }
 }
 
-// `int _snwprintf_s(wchar_t *buffer, size_t sizeOfBuffer, size_t count,
-// const wchar_t *format, ...)` (D984): stable Rust cannot define a
-// C-variadic function, so the export is this thunk, as msvcrt's (D103).
-// The four fixed arguments stay in RCX, RDX, R8 and R9; the variadic ones
-// start at the caller's fifth slot, 40 bytes above the return address
-// (Win64 passes every variadic argument in an 8-byte slot), whose address
-// is the `va_list` given to `message::snwprintf_s_va` as its fifth
-// argument. The stack stays 16-byte aligned at the call. rustc exports
-// only Rust items, so the `.drectve` section exports the thunk (D12).
-#[cfg(all(windows, target_arch = "x86_64"))]
-core::arch::global_asm!(
-    "    .text",
-    "    .globl _snwprintf_s",
-    "    .def _snwprintf_s; .scl 2; .type 32; .endef",
-    "    .p2align 4",
-    "_snwprintf_s:",
-    "    .seh_proc _snwprintf_s",
-    "    sub rsp, 56",
-    "    .seh_stackalloc 56",
-    "    .seh_endprologue",
-    // 56 bytes of ours, the return address, the four home slots.
-    "    lea rax, [rsp + 96]",
-    "    mov [rsp + 32], rax",
-    "    call {target}",
-    "    add rsp, 56",
-    "    ret",
-    "    .seh_endproc",
-    "    .section .drectve,\"yni\"",
-    "    .ascii \" -export:_snwprintf_s\"",
-    "    .text",
-    target = sym crate::message::snwprintf_s_va,
-);
+/// A variadic export of `$fixed` arguments and `...` (D984, D1161): stable
+/// Rust cannot define a C-variadic function, so the export is this thunk,
+/// as msvcrt's (D103). `$target` takes the fixed arguments and then the
+/// address of the first variable one, a `va_list`.
+///
+/// x64: the four registers go to the caller's home slots, which makes the
+/// arguments one run of 8-byte slots (Win64 passes every variadic argument
+/// in one); `$slot` is the first variable one, past 56 bytes of ours, the
+/// return address and the fixed ones. The stack stays 16-byte aligned at
+/// the call. x86 (cdecl, D1150): the arguments are on the stack already;
+/// the fixed ones, the last at `$last` with one word pushed, again, then
+/// the address. rustc exports only Rust items, so the `.drectve` section
+/// exports the thunk (D12).
+macro_rules! variadic {
+    ($name:literal, 2, $target:path) => {
+        variadic!(@ $name, $target, "80", "    mov r8, rax\n", "12",
+            "    push dword ptr [esp + 12]\n    push dword ptr [esp + 12]\n");
+    };
+    ($name:literal, 3, $target:path) => {
+        variadic!(@ $name, $target, "88", "    mov r9, rax\n", "16",
+            "    push dword ptr [esp + 16]\n    push dword ptr [esp + 16]\n    push dword ptr [esp + 16]\n");
+    };
+    ($name:literal, 4, $target:path) => {
+        variadic!(@ $name, $target, "96", "    mov [rsp + 32], rax\n", "20",
+            "    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n");
+    };
+    (@ $name:literal, $target:path, $slot:literal, $pass:literal, $last:literal, $again:literal) => {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl ", $name, "\n",
+                "    .def ", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                $name, ":\n",
+                "    .seh_proc ", $name, "\n",
+                "    mov [rsp + 8], rcx\n",
+                "    mov [rsp + 16], rdx\n",
+                "    mov [rsp + 24], r8\n",
+                "    mov [rsp + 32], r9\n",
+                "    sub rsp, 56\n",
+                "    .seh_stackalloc 56\n",
+                "    .seh_endprologue\n",
+                "    lea rax, [rsp + ", $slot, "]\n",
+                $pass,
+                "    call {target}\n",
+                "    add rsp, 56\n",
+                "    ret\n",
+                "    .seh_endproc\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
+            ),
+            target = sym $target,
+        );
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl _", $name, "\n",
+                "    .def _", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                "_", $name, ":\n",
+                "    lea eax, [esp + ", $last, "]\n",
+                "    push eax\n",
+                $again,
+                "    call {target}\n",
+                "    add esp, ", $last, "\n",
+                "    ret\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
+            ),
+            target = sym $target,
+        );
+    };
+}
 
-// The same on x86 (cdecl), where the arguments are on the stack already:
-// the four fixed ones again, then the address of the fifth slot (D1150).
-#[cfg(all(windows, target_arch = "x86"))]
-core::arch::global_asm!(
-    "    .text",
-    "    .globl __snwprintf_s",
-    "    .def __snwprintf_s; .scl 2; .type 32; .endef",
-    "    .p2align 4",
-    "__snwprintf_s:",
-    "    lea eax, [esp + 20]",
-    "    push eax",
-    "    push dword ptr [esp + 20]",
-    "    push dword ptr [esp + 20]",
-    "    push dword ptr [esp + 20]",
-    "    push dword ptr [esp + 20]",
-    "    call {target}",
-    "    add esp, 20",
-    "    ret",
-    "    .section .drectve,\"yni\"",
-    "    .ascii \" -export:_snwprintf_s\"",
-    "    .text",
-    target = sym crate::message::snwprintf_s_va,
-);
+variadic!("sprintf", 2, crate::crtfmt::vsprintf);
+variadic!("swprintf", 2, crate::crtfmt::_vswprintf);
+variadic!("_swprintf", 2, crate::crtfmt::_vswprintf);
+variadic!("sscanf", 2, crate::crtfmt::sscanf_va);
+variadic!("sscanf_s", 2, crate::crtfmt::sscanf_s_va);
+variadic!("swscanf_s", 2, crate::crtfmt::swscanf_s_va);
+variadic!("_snprintf", 3, crate::crtfmt::_vsnprintf);
+variadic!("_snwprintf", 3, crate::crtfmt::_vsnwprintf);
+variadic!("sprintf_s", 3, crate::crtfmt::vsprintf_s);
+variadic!("swprintf_s", 3, crate::crtfmt::vswprintf_s);
+variadic!("_snscanf_s", 3, crate::crtfmt::snscanf_s_va);
+variadic!("_snwscanf_s", 3, crate::crtfmt::snwscanf_s_va);
+variadic!("_snprintf_s", 4, crate::crtfmt::_vsnprintf_s);
+variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
 
 // `NTSTATUS RtlInitializeSidEx(PSID, PSID_IDENTIFIER_AUTHORITY, UCHAR, ...)`
 // (D1163), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9

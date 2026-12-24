@@ -23,9 +23,9 @@ pub(crate) const LOWER: u32 = 0x2;
 pub(crate) const DIGIT: u32 = 0x4;
 pub(crate) const SPACE: u32 = 0x8;
 pub(crate) const PUNCT: u32 = 0x10;
-const CONTROL: u32 = 0x20;
+pub(crate) const CONTROL: u32 = 0x20;
 pub(crate) const BLANK: u32 = 0x40;
-const HEX: u32 = 0x80;
+pub(crate) const HEX: u32 = 0x80;
 pub(crate) const ALPHA: u32 = 0x100 | UPPER | LOWER;
 
 /// The table bits of `c` (0 to 0x7F) in the "C" locale.
@@ -289,7 +289,7 @@ twin! {
     iswctype, _o_iswctype => iswctype_in(c: u16, mask: u16) -> i32
 }
 
-fn iswctype_in(_st: State, c: u16, mask: u16) -> i32 {
+pub(crate) fn iswctype_in(_st: State, c: u16, mask: u16) -> i32 {
     if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
 }
 
@@ -1106,6 +1106,14 @@ twin! {
     __wcserror, _o___wcserror => wcserror_prefixed_in(prefix: Ptr) -> u64
 }
 
+/// `errno_t __wcserror_s(wchar_t *buffer, size_t sizeInWords, const wchar_t
+/// *strErrMsg)` (D1161): `_strerror_s` in UTF-16 units.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wcserror_s(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32 {
+    let (text, n) = error_text(nt_types::wide(prefix), 2, errno::get_in(State::App), true);
+    error_text_s(State::App, nt_types::wide(buffer), nt_types::wide(size), &text[..n], 2)
+}
+
 fn wcserror_s_in(st: State, buffer: u64, size: u64, errnum: i32) -> i32 {
     let (text, n) = error_text(0, 2, errnum, false);
     error_text_s(st, buffer, size, &text[..n], 2)
@@ -1600,6 +1608,71 @@ fn wcsnset_in(st: State, s: u64, c: u16, count: u64) -> u64 {
 twin! {
     /// `wchar_t *_wcsnset(wchar_t *str, wchar_t c, size_t count)` (D894)
     _wcsnset, _o__wcsnset => wcsnset_in(s: Ptr, c: u16, count: Ptr) -> u64
+}
+
+/// `char *_strset(char *str, int c)` (D1161, Learn "_strset, ...")
+#[unsafe(no_mangle)]
+pub extern "C" fn _strset(s: Ptr, c: i32) -> u64 {
+    strset(nt_types::wide(s), c, u64::MAX)
+}
+
+/// `char *_strnset(char *str, int c, size_t count)` (D1161, Learn "_strnset,
+/// ...")
+#[unsafe(no_mangle)]
+pub extern "C" fn _strnset(s: Ptr, c: i32, count: Ptr) -> u64 {
+    strset(nt_types::wide(s), c, nt_types::wide(count))
+}
+
+fn strset(s: u64, c: i32, count: u64) -> u64 {
+    if s == 0 {
+        return invalid::fail_in(State::App, 0);
+    }
+    set_units(s, (c as u8).into(), count, 1);
+    s
+}
+
+/// `wchar_t *wcsncat(wchar_t *dest, const wchar_t *src, size_t count)`
+/// (D1161): at most `count` units and a NUL after `dest`'s.
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsncat(dest: Ptr, src: Ptr, count: Ptr) -> u64 {
+    let (dest, src) = (nt_types::wide(dest), nt_types::wide(src));
+    let n = __wcsncnt(nt_types::narrow(src), count);
+    let end = dest + 2 * ptr::wcslen(dest) as u64;
+    ptr::copy(end, src, 2 * n);
+    GuestPtr::<u16>::new(end).add(n as usize).write(0);
+    dest
+}
+
+/// `size_t __strncnt(const char *str, size_t count)` (D1161; `string.h`
+/// names no contract): the characters of `str` before its NUL, at most
+/// `count`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __strncnt(s: Ptr, count: Ptr) -> u64 {
+    strnlen(s, count)
+}
+
+/// `size_t __wcsncnt(const wchar_t *str, size_t count)` (D1161): see
+/// [`__strncnt`].
+#[unsafe(no_mangle)]
+pub extern "C" fn __wcsncnt(s: Ptr, count: Ptr) -> u64 {
+    let (s, count) = (GuestPtr::<u16>::new(nt_types::wide(s)), nt_types::wide(count));
+    (0..count).find(|&i| s.add(i as usize).read() == 0).unwrap_or(count)
+}
+
+/// `void *_memccpy(void *dest, const void *src, int c, size_t count)`
+/// (D1161, Learn "_memccpy"): bytes up to and including the first `c`, at
+/// most `count`; the byte after the copied `c`, or NULL when there was none.
+#[unsafe(no_mangle)]
+pub extern "C" fn _memccpy(dest: Ptr, src: Ptr, c: i32, count: Ptr) -> u64 {
+    let (dest, src) = (GuestPtr::<u8>::new(nt_types::wide(dest)), GuestPtr::<u8>::new(nt_types::wide(src)));
+    for i in 0..nt_types::wide(count) as usize {
+        let b = src.add(i).read();
+        dest.add(i).write(b);
+        if b == c as u8 {
+            return dest.add(i + 1).addr();
+        }
+    }
+    0
 }
 
 /// The `_s` forms' checks, then [`set_units`].

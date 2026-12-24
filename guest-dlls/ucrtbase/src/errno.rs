@@ -27,8 +27,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 4832, x86 = 4688, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 4832-byte (4688 on x86) process-heap block a heap walk or `HeapSize`
+    #[layout(size = 5632, x86 = 5488, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 5632-byte (5488 on x86) process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -125,6 +125,13 @@ nt_types::abi_struct! {
         /// `__CxxFrameHandler3` caught, its catch-record chain and its
         /// unwinding count (`__uncaught_exception`).
         pub cxx: ThreadExceptionBlock = 4792 | 4648,
+        /// `_set_se_translator`'s function and `_pxcptinfoptrs` (D1161).
+        pub se_translator: u64 = 4832 | 4688,
+        pub exception_pointers: u64 = 4840 | 4696,
+        /// `tmpnam`'s and `_wtmpnam`'s own buffers (D1161): `L_tmpnam`
+        /// characters and padding.
+        pub tmpnam: [u8; 264] = 4848 | 4704,
+        pub wtmpnam: [u16; 260] = 5112 | 4968,
     }
 }
 

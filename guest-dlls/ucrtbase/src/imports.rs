@@ -125,6 +125,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLogicalDrives() -> u32;
     fn GetLocalTime(st: Ptr) -> ();
     fn SetLocalTime(st: Ptr) -> u32;
+    fn HeapWalk(heap: SPtr, entry: Ptr) -> u32;
     fn GetTempPathW(n: u32, buffer: Ptr) -> u32;
     fn GetTempFileNameW(dir: Ptr, prefix: Ptr, unique: u32, name: Ptr) -> u32;
 }

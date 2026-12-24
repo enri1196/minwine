@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1138 entries: 1125 active, 13 superseded.
+1141 entries: 1128 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -995,7 +995,7 @@ is in `claude.md`, section "Decisions".
 | D984 | \KnownDlls is an object directory of image sections of minwine's own System32 DLLs, with the four directory and symbolic-link calls and ntdll's _snwprintf_s | active | M11 | — | — | [D984-knowndlls-is-an-object-directory-of-image-sections-of-minwine-s-own-system32-dlls.md](D984-knowndlls-is-an-object-directory-of-image-sections-of-minwine-s-own-system32-dlls.md) |
 | D985 | Every read and write of a regular file moves the caller's whole length, in rounds of 64 MiB (amends D312, D392, D983) | active | M11 | — | — | [D985-every-read-and-write-of-a-regular-file-moves-the-caller-s-whole-length-in-rounds.md](D985-every-read-and-write-of-a-regular-file-moves-the-caller-s-whole-length-in-rounds.md) |
 | D986 | ntdll builds process parameter blocks with RtlCreateProcessParametersEx, RtlCreateProcessParameters, RtlDestroyProcessParameters and the normalize pair | active | M11 | — | — | [D986-ntdll-builds-process-parameter-blocks-with-rtlcreateprocessparametersex.md](D986-ntdll-builds-process-parameter-blocks-with-rtlcreateprocessparametersex.md) |
-| D987 | ntdll's wcsncat, mbstowcs and wcstoul read text in the ANSI code page and report no errno | active | M11 | — | — | [D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md](D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md) |
+| D987 | ntdll's wcsncat, mbstowcs and wcstoul read text in the ANSI code page and report no errno | active | M11 | D1161 | — | [D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md](D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md) |
 | D988 | NtReadVirtualMemory copies the whole range or nothing, in the current process | active | M11 | — | — | [D988-ntreadvirtualmemory-copies-the-whole-range-or-nothing-in-the-current-process.md](D988-ntreadvirtualmemory-copies-the-whole-range-or-nothing-in-the-current-process.md) |
 | D989 | NtGetNextThread walks the current process's live threads in creation order | active | M11 | — | — | [D989-ntgetnextthread-walks-the-current-process-s-live-threads-in-creation-order.md](D989-ntgetnextthread-walks-the-current-process-s-live-threads-in-creation-order.md) |
 | D990 | The process instrumentation callback runs at every system call return: ntdll's stubs and raw syscalls | active | M11 | — | — | [D990-the-process-instrumentation-callback-runs-at-every-system-call-return-ntdll-s-stubs-and-raw-syscalls.md](D990-the-process-instrumentation-callback-runs-at-every-system-call-return-ntdll-s-stubs-and-raw-syscalls.md) |
@@ -1159,9 +1159,12 @@ is in `claude.md`, section "Decisions".
 | D1153 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 | D1154 | M11 WoW64: kernel32's newer functions and thread stops in 32-bit programs (amends D1106, D1112, D1118, D1122, D1129, D1139) | active | M11 | — | — | [D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md](D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md) |
 | D1160 | Broad Windows API support: 3,954 functions move to M11 (user decision) | active | M11 | — | — | [D1160-broad-windows-api-support-3954-functions-move-to-m11.md](D1160-broad-windows-api-support-3954-functions-move-to-m11.md) |
+| D1161 | ntdll's C runtime names and the rest of ucrtbase's | active | M11 | D1162 | — | [D1161-ntdll-s-c-runtime-names-and-the-rest-of-ucrtbase-s.md](D1161-ntdll-s-c-runtime-names-and-the-rest-of-ucrtbase-s.md) |
+| D1162 | Each import comes from the DLL its block names, and ntdll's C runtime is corrected | active | M11 | D1199 | — | [D1162-each-import-comes-from-the-dll-its-block-names-and-ntdll-s-c-runtime-is-corrected.md](D1162-each-import-comes-from-the-dll-its-block-names-and-ntdll-s-c-runtime-is-corrected.md) |
 | D1163 | ntdll's SIDs, ACLs, security descriptors, privileges and token checks | active | M11 | D1164 | — | [D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md](D1163-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md) |
 | D1164 | ntdll's security functions: reviewed rules and sources | active | M11 | — | — | [D1164-ntdll-security-functions-reviewed-rules-and-sources.md](D1164-ntdll-security-functions-reviewed-rules-and-sources.md) |
 | D1165 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1166 | — | [D1165-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1165-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
 | D1166 | ntdll's containers and compression: reviewed rules and sources | active | M11 | — | — | [D1166-m11-ntdll-containers-reviewed-rules-and-sources.md](D1166-m11-ntdll-containers-reviewed-rules-and-sources.md) |
+| D1199 | ntdll's wide classes come from CTYPE1 and Learn, and what D1162 leaves out | active | M11 | — | — | [D1199-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1162-leaves-out.md](D1199-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1162-leaves-out.md) |
 
 <!-- index:end -->
