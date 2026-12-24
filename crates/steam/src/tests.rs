@@ -617,6 +617,15 @@ fn callbacks_are_converted_by_id_and_kept_until_freed() {
     r.call(op::FREE_LAST_CALLBACK, &[1]).unwrap();
     assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
     assert_eq!(r.lines.borrow().iter().filter(|l| l.contains("1040044 has no layout")).count(), 1);
+    // The client's own in the size it has on Windows passes too, and the log says
+    // that nothing is missing (D1211).
+    r.call(op::FREE_LAST_CALLBACK, &[1]).unwrap();
+    let raw = RawCallback { user: 1, id: 1_270_025, param: 0xCCCC, size: 4 };
+    r.h.callbacks.borrow_mut().push((raw, vec![1, 2, 3, 4]));
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
+    assert_eq!((msg.id, msg.size), (1_270_025, 4));
+    assert!(r.lines.borrow().iter().any(|l| l.contains("callback 1270025 is the Steam client's own")));
     // A message the guest cannot take is released at once.
     let freed = r.h.freed.borrow().len();
     assert_eq!(r.call(op::BGET_CALLBACK, &[2, 0x100]), Err(CallError::Fault));

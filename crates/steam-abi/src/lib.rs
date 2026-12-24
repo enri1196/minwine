@@ -758,6 +758,25 @@ pub fn callback(id: i32) -> Option<&'static Callback> {
     CALLBACKS.binary_search_by_key(&id, |c| c.id).ok().map(|i| &CALLBACKS[i])
 }
 
+/// The callbacks the Steam client sends to itself, id and size, in id order (D1211).
+/// A pipe gives them to its program too. Their bytes are the same in the Linux and the
+/// Windows client of either width; what they mean no public page says.
+pub const CLIENT_OWN: [(i32, u16); 8] = [
+    (1_040_011, 260),
+    (1_040_044, 784),
+    (1_100_035, 4),
+    (1_100_038, 4),
+    (1_200_002, 1),
+    (1_270_003, 12),
+    (1_270_006, 16),
+    (1_270_025, 4),
+];
+
+/// Whether `size` bytes of callback `id` are one of [`CLIENT_OWN`].
+pub fn is_client_own(id: i32, size: usize) -> bool {
+    CLIENT_OWN.iter().any(|&(i, s)| i == id && usize::from(s) == size)
+}
+
 /// The index of `version` in [`INTERFACES`].
 pub fn interface_index(version: &[u8]) -> Option<u16> {
     INTERFACES.iter().position(|i| i.version.as_bytes() == version).map(|i| i as u16)
@@ -1067,6 +1086,18 @@ mod tests {
             assert_eq!(helper::has_client_on_path(id), on, "{id}");
         }
         assert!(!helper::has_client_on_path(80_000) && !helper::has_client_on_path(u32::MAX));
+    }
+
+    /// D1211: the client's own callbacks are none a game can register for, and a size
+    /// that changed is not taken for the one that was read.
+    #[test]
+    fn the_clients_own_callbacks_are_not_described() {
+        assert!(CLIENT_OWN.windows(2).all(|w| w[0].0 < w[1].0));
+        for (id, size) in CLIENT_OWN {
+            assert!(callback(id).is_none(), "{id}");
+            assert!(is_client_own(id, size.into()) && !is_client_own(id, usize::from(size) + 4), "{id}");
+        }
+        assert!(!is_client_own(703, 16));
     }
 
     /// D900: an app's key under `Apps` is its id in decimal.

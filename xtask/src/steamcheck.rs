@@ -634,12 +634,12 @@ mod tests {
     }
 
     /// D1058: a run in which the client asked for the program's place in the relay
-    /// network fails, by the line the guest DLL writes for a callback without a
-    /// layout, which 1200002 therefore must stay.
+    /// network fails, by the line the bridge writes for a callback of the
+    /// client's own (D1211) or without a layout, which 1200002 therefore must stay.
     #[test]
     fn a_run_that_was_asked_for_its_relay_place_fails() {
-        let line = "minwine[guest]: steam: callback 1200002 has no layout in the description (D788); passed as \
-                    the client laid it out";
+        let line =
+            "minwine[guest]: steam: callback 1200002 is the Steam client's own, the same bytes on Windows (D1211)";
         assert!(bridge_line(line), "and the line is shown");
         let described = util::read(&util::root().join(crate::steamgen::INPUT)).unwrap();
         assert!(!described.lines().any(|l| l.starts_with("callback 1200002 ")));

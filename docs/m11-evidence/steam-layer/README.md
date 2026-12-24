@@ -1785,3 +1785,29 @@ called:
 path: client-first
 by-name: found
 ```
+
+## The client's own callbacks (D1211)
+
+Read on 2026-12-24 in the four clients of one Steam installation: `steamclient.dll`
+(23238808 bytes), `steamclient64.dll` (29461656), `linux32/steamclient.so` (56453568) and
+`linux64/steamclient.so` (54919112). Every place with one of the ids as a number was found
+by a byte search. It is a send, a check of the id before one, or the registration of one of
+the client's own handlers.
+
+| id | size at the sends | read at, 32-bit Windows | read at, 64-bit Linux |
+|---|---|---|---|
+| 1040011 | 260 | `0x38541d45` | `0x1253a1f` |
+| 1040044 | 784 | `0x388a4152` | `0x18a37b0` |
+| 1100035 | 4 | `0x3884e36c` | `0x181ca94` |
+| 1100038 | 4 | `0x3884e48f` | `0x181cc44` |
+| 1200002 | 1 | `0x384ebdef` | `0x1199cd4` |
+| 1270003 | 12 | `0x3889fed0` | `0x18a3560` |
+| 1270006 | 16 | `0x384742a0` | `0x10d2316` |
+| 1270025 | 4 | `0x3846e2d7` | `0x10db0a1` |
+
+- 1270003 is three 32-bit values and 1270006 four. The byte of 1200002 is never written:
+  it stands for a struct without members.
+- 1040044 was read in `steamclient64.dll` (`0x138a816e2`) and in the 32-bit Linux client
+  (`0x19ee6a0`) too: the same offsets.
+- `SteamAPI_ManualDispatch_GetNextCallback` of a current `steam_api64.dll` (319128 bytes,
+  `0x13b407d40`) goes straight to `Steam_BGetCallback`, without a look at the id.

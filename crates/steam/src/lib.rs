@@ -1065,7 +1065,8 @@ impl Engine {
 
     /// The Windows bytes of callback `id` from the client's `linux` bytes:
     /// converted when the table has it and the sizes agree, else as they
-    /// are, reported once per id.
+    /// are, reported once per id. The client's own are the same bytes on
+    /// Windows (D1211); the line stays, for it shows what the client did.
     fn to_windows(&self, log: &dyn Fn(&str), id: i32, linux: Vec<u8>) -> Vec<u8> {
         match steam::callback(id) {
             Some(cb) if usize::from(cb.linux_size) == linux.len() => {
@@ -1084,6 +1085,13 @@ impl Engine {
                         linux.len(),
                         cb.linux_size
                     ),
+                );
+                linux
+            }
+            None if steam::is_client_own(id, linux.len()) => {
+                self.once(
+                    log,
+                    format!("steam: callback {id} is the Steam client's own, the same bytes on Windows (D1211)"),
                 );
                 linux
             }
