@@ -2080,6 +2080,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Direct3D 11 programs; fixed by a second patch to the pinned SDL.
 - Open (M10): OpenTTD draws at the size it asked for when sway gives its window another
   one, and leaves the rest black. Other programs are told the new size and follow it.
+- Class information and ANSI controls (M10, D1103, D1104): `GetClassInfoA/W`, which ended
+  the program before, and their Ex forms give a class's procedure and menu name in the
+  caller's character set, so an ANSI program can build its own class around Edit or
+  Button. `EM_REPLACESEL`, `EM_GETLINE` and `EM_SETPASSWORDCHAR` are converted between
+  ANSI and Unicode senders and procedures. Control messages with pointers cannot be
+  posted (`ERROR_MESSAGE_SYNC_ONLY`). Cases `m10_class_info` and `m10_edit_text`, each
+  with a self-checking one.
 - Vsync for OpenGL (M10, D1089): at a swap interval of 1, the default,
   `SwapBuffers` goes at the pace of the display, by the compositor's frame
   callback instead of Mesa's sleep: 16.06 ms a frame at 60 Hz with a deviation

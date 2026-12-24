@@ -168,22 +168,11 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
 }
 
 /// `f` with a sent message's parameters, its text converted to ANSI
-/// (`to_ansi`) or Unicode from the other: [`proc::with_text`]'s, and the
-/// string of an edit control's. Native run 51442191743 shows LB_ADDSTRING's
-/// and EM_REPLACESEL's converted; the other messages are inferred (D1093).
+/// (`to_ansi`) or Unicode from the other. Native run 51442191743 shows
+/// LB_ADDSTRING's and EM_REPLACESEL's converted; the other messages are
+/// inferred (D1093, D1104).
 fn sent_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
-    if lp > 0xFFFF && msg == crate::edit::EM_REPLACESEL && is_edit(hwnd) {
-        return proc::with_string(lp, to_ansi, 0, |s| f(wp, s));
-    }
     proc::with_text(hwnd, msg, wp, lp, to_ansi, f)
-}
-
-/// Is `hwnd`'s class Edit? Another class's message with an edit control's
-/// number may have a program's own values.
-fn is_edit(hwnd: u64) -> bool {
-    let mut b = [0u16; 16];
-    let n = crate::state::GetClassNameW(hwnd, ptr::addr_of(&mut b), 16).max(0) as usize;
-    n == 4 && b.iter().zip(b"edit").all(|(&u, &c)| u8::try_from(u).is_ok_and(|u| u.to_ascii_lowercase() == c))
 }
 
 nt_types::abi_struct! {

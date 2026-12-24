@@ -1,0 +1,13 @@
+# M10, self-checking (tests/guest-progs/m10_class_info.c in its selfcheck
+# mode, D1103): a class's procedure of the other character set is the one
+# GetClassLongPtr gives (Learn, WNDCLASS: for CallWindowProc) and a class can be
+# registered with it; the menu's name is the class's own copy; GetClassInfo at a
+# bad address is an access violation, GetClassInfoEx without a structure
+# ERROR_NOACCESS; and a window gets the menu its ANSI or Unicode class names by a
+# string. Wine 11.23 passes these checks too; what it only observes differs.
+# No golden. No native run of it yet.
+exe = m10_class_info.exe
+arg = selfcheck
+since = M10
+oracle = no
+profiles = no-display

@@ -173,14 +173,28 @@ fn register(ex: &mut WndClassExW, ansi: bool) -> u16 {
             ex.class_name = b.addr();
         }
     }
+    // The class has its own copy of the menu's name (run r1, cl-get-menuname).
+    let Some((menu, block)) = state::menu_name(ex.menu_name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    ex.menu_name = menu;
     let atom = call(op::REGISTER, &[ptr::addr_of(ex), u64::from(ansi)]) as u16;
     drop(name_buf);
+    if atom != 0 {
+        block.map(HeapBlock::into_raw);
+    }
     atom
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterClassExW(class: u64) -> u16 {
-    call(op::REGISTER, &[class, 0]) as u16
+    let at = GuestPtr::<WndClassExW>::new(class);
+    if at.is_null() || field!(at, WndClassExW.cb_size).read() != 80 {
+        // The host answers with the error.
+        return call(op::REGISTER, &[class, 0]) as u16;
+    }
+    register(&mut at.read(), false)
 }
 
 #[unsafe(no_mangle)]
@@ -454,7 +468,8 @@ fn class_menu(style: u32, menu: u64, class: u64, instance: u64) -> (u64, bool) {
     let error = ptr::last_error();
     let mut wc = WndClassExW { cb_size: 80, ..WndClassExW::default() };
     let mut loaded = 0;
-    if state::GetClassInfoExW(instance, class, ptr::addr_of(&mut wc)) != 0 && wc.menu_name != 0 {
+    let request = [op::class::INFO, instance, class, ptr::addr_of(&mut wc), op::class::INFO_CREATE];
+    if call(op::CLASS, &request) != 0 && wc.menu_name != 0 {
         loaded = menu::LoadMenuW(wc.instance, wc.menu_name);
     }
     ptr::set_last_error(error);
@@ -842,7 +857,8 @@ fn long(hwnd: u64, index: i32, set: bool, value: u64, width: u64, ansi: bool) ->
 }
 
 fn class_long(hwnd: u64, index: i32, width: u64, ansi: bool) -> u64 {
-    call(op::CLASS_LONG, &[hwnd, index as u64, 0, 0, width, u64::from(ansi)])
+    let value = call(op::CLASS_LONG, &[hwnd, index as u64, 0, 0, width, u64::from(ansi)]);
+    if index == state::GCLP_MENUNAME { state::menu_name_for(value, ansi) } else { value }
 }
 
 #[unsafe(no_mangle)]
@@ -1331,6 +1347,7 @@ guest_common::dll_entry!(dll_main);
 /// (M9 Task 26, D371, D386).
 extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
     if reason == 1 {
+        state::set_module(instance);
         menu::register_system_classes(instance);
     }
     1

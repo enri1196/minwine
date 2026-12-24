@@ -18,6 +18,7 @@ use crate::ptr::{GuestPtr, GuestSlice, HeapUnits};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs, Undo};
+use controls::edittext::{EM_GETLINE, EM_REPLACESEL, EM_SETPASSWORDCHAR};
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{CreateStructW, Msg, TextMetricW};
@@ -74,15 +75,12 @@ const EM_SETHANDLE: u32 = 0xBC;
 const EM_GETHANDLE: u32 = 0xBD;
 const EM_GETTHUMB: u32 = 0xBE;
 const EM_LINELENGTH: u32 = 0xC1;
-pub(crate) const EM_REPLACESEL: u32 = 0xC2;
-pub(crate) const EM_GETLINE: u32 = 0xC4;
 const EM_LIMITTEXT: u32 = 0xC5;
 const EM_CANUNDO: u32 = 0xC6;
 const EM_UNDO: u32 = 0xC7;
 const EM_FMTLINES: u32 = 0xC8;
 const EM_LINEFROMCHAR: u32 = 0xC9;
 const EM_SETTABSTOPS: u32 = 0xCB;
-pub(crate) const EM_SETPASSWORDCHAR: u32 = 0xCC;
 const EM_EMPTYUNDOBUFFER: u32 = 0xCD;
 const EM_GETFIRSTVISIBLELINE: u32 = 0xCE;
 const EM_SETREADONLY: u32 = 0xCF;
@@ -152,12 +150,6 @@ const EDIT: &[u16] = &[69, 100, 105, 116, 0];
 pub(crate) fn register(instance: u64) {
     let p = edit_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
     crate::controls::class(EDIT, 0x88, p as usize as u64, instance, IBEAM, 8);
-}
-
-/// Is `proc` the Edit procedure? (Its messages with text are converted
-/// between ANSI and Unicode callers, proc.rs.)
-pub(crate) fn is_edit_proc(proc: u64) -> bool {
-    proc == edit_proc as extern "system" fn(u64, u32, u64, u64) -> u64 as usize as u64
 }
 
 // ------------------------------------------------------------ memory

@@ -3,7 +3,7 @@ use super::*;
 use guest_mem::{GuestPtr, field};
 use nt_types::abi::{
     CompositionForm, InputContext, Msg, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard,
-    RawMouse, Rect, RidDeviceInfo, RidDeviceInfoKeyboard,
+    RawMouse, Rect, RidDeviceInfo, RidDeviceInfoKeyboard, WndClassExW,
 };
 use nt_types::window::{self as op, HookStep, ImeEvent, MessageRecord, WindowCall, WindowResult};
 use platform::{
@@ -145,6 +145,69 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     assert!(trace.lock().unwrap().iter().filter(|c| matches!(c, Video::Destroy { .. })).count() >= 3);
     client.stop();
     join.join().unwrap();
+}
+/// GetClassInfoEx's answer for each character set and instance, and a class
+/// registered with the procedure handle it gives (D1103); the control messages
+/// that cannot be posted (D1104).
+#[test]
+fn class_information_is_the_callers_and_pointers_are_not_posted() {
+    let t = T::new("window-class-info");
+    t.mock();
+    let base_out = t.page + 0x600;
+    assert_eq!(
+        t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), base_out])),
+        NtStatus::SUCCESS
+    );
+    let base = t.mem.read_u64(base_out).unwrap();
+    let (name, class, info) = (t.page + 0x900, t.page + 0x800, t.page + 0x1000);
+    let register = |letter: u8, procedure: u64, ansi: u64| {
+        t.mem.write(name, &[letter, 0, 0, 0]).unwrap();
+        let wc = WndClassExW {
+            cb_size: 80,
+            wnd_proc: procedure,
+            instance: base,
+            class_name: name,
+            ..WndClassExW::default()
+        };
+        t.mem.write_pod(GuestPtr::new(class), &wc).unwrap();
+        win(&t, op::REGISTER, &[class, ansi])
+    };
+    let ask = |instance: u64, atom: u64, flags: u64| {
+        t.mem.write_pod(GuestPtr::new(info), &WndClassExW { cb_size: 7, ..WndClassExW::default() }).unwrap();
+        let r = win(&t, op::CLASS, &[op::class::INFO, instance, atom, info, flags]);
+        (r, t.mem.read_pod(GuestPtr::<WndClassExW>::new(info)).unwrap())
+    };
+    let (wide, error) = register(b'w', base + 0x1000, 0);
+    assert_eq!(error, 0);
+    let (r, w) = ask(base, wide, 0);
+    assert_eq!((r, w.wnd_proc, w.instance, w.cb_size), ((wide, 0), base + 0x1000, base, 7));
+    let (r, a) = ask(base, wide, op::class::INFO_ANSI);
+    assert_eq!((r, a.wnd_proc & !0xFFFF), ((wide, 0), 0xFFFF_0000));
+    // Without an instance the program's own class is not found, but to make
+    // a window.
+    assert_eq!(ask(0, wide, 0).0, (0, 1411));
+    let (r, c) = ask(0, wide, op::class::INFO_CREATE);
+    assert_eq!((r, c.instance), ((wide, 0), base));
+    // An ANSI class with that handle has the Unicode procedure.
+    let (same, error) = register(b's', a.wnd_proc, 1);
+    assert_eq!(error, 0);
+    assert_eq!(ask(base, same, 0).1.wnd_proc, base + 0x1000);
+    assert_eq!(ask(base, same, op::class::INFO_ANSI).1.wnd_proc, a.wnd_proc);
+    // An ANSI class the other way.
+    let (ansi, error) = register(b'a', base + 0x1010, 1);
+    assert_eq!(error, 0);
+    assert_eq!(ask(base, ansi, op::class::INFO_ANSI).1.wnd_proc, base + 0x1010);
+    let handle = ask(base, ansi, 0).1.wnd_proc;
+    assert!(handle != a.wnd_proc && handle & !0xFFFF == 0xFFFF_0000);
+    assert_eq!(win(&t, op::CLASS, &[op::class::INFO, base, wide, 0x10]), (0, 998));
+
+    // LB_ADDSTRING, CB_GETLBTEXT, EM_REPLACESEL, whatever their lParam;
+    // LB_RESETCONTENT goes on to the thread, which there is none of.
+    for m in [0x180, 0x148, 0xC2] {
+        assert_eq!(win(&t, op::POST_THREAD, &[0xFFFF_FFF0, m, 0, 0]), (0, 1159), "{m:#x}");
+        assert_eq!(win(&t, op::POST, &[0, m, 0, 0]), (0, 1159), "{m:#x}");
+    }
+    assert_eq!(win(&t, op::POST_THREAD, &[0xFFFF_FFF0, 0x184, 0, 0]), (0, 1444));
 }
 /// D543: a message-only window has no native window, so nothing about it
 /// reaches the platform: not its creation, title, show, size, icon or

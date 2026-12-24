@@ -3213,8 +3213,8 @@ user32.dll EnumPropsA                               implemented   # post-M9 row
 user32.dll GetDlgItem                               partial  tests=nt_layer::windows   # post-M9 row; direct children by id (D366)
 user32.dll GetClassNameW                            partial  tests=nt_layer::windows   # post-M9 row (D366)
 user32.dll GetClassNameA                            partial  tests=nt_layer::windows   # post-M9 row; counts bytes
-user32.dll GetClassInfoExW                          partial  tests=nt_layer::windows   # post-M9 row; this process's classes
-user32.dll GetClassInfoExA                          partial  tests=nt_layer::windows   # post-M9 row; this process's classes
+user32.dll GetClassInfoExW                          partial  tests=nt_layer::windows,conformance:m10_class_info,conformance:m10_class_info_selfcheck   # post-M9 row; this process's classes; the procedure and the menu's name for the caller's character set (D1103)
+user32.dll GetClassInfoExA                          partial  tests=nt_layer::windows,conformance:m10_class_info,conformance:m10_class_info_selfcheck   # post-M9 row; this process's classes; the procedure and the menu's name for the caller's character set (D1103)
 user32.dll FindWindowW                              partial  tests=nt_layer::windows   # post-M9 row; this process's windows (D334)
 user32.dll FindWindowA                              partial  tests=nt_layer::windows   # post-M9 row; this process's windows (D334)
 user32.dll FindWindowExW                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
@@ -7142,3 +7142,5 @@ gdi32.dll GetGlyphOutlineA                              partial  tests=conforman
 user32.dll ChangeDisplaySettingsA                       partial  tests=conformance:m10_gl_exports_selfcheck   # as ChangeDisplaySettingsW (D342)
 user32.dll ChangeDisplaySettingsExA                     partial  tests=conformance:m10_gl_exports_selfcheck   # as ChangeDisplaySettingsExW (D342)
 user32.dll SetWindowsHookExA                            partial  tests=nt_layer::hooks,conformance:m10_gl_exports,conformance:m10_gl_exports_selfcheck   # SetWindowsHookExW's hooks and limits (D442); text shown as ANSI as a native run has it (D1085, D1093); inferred for control messages other than LB_ADDSTRING and EM_REPLACESEL
+user32.dll GetClassInfoA                            partial  tests=nt_layer::windows,conformance:m10_class_info,conformance:m10_class_info_selfcheck   # as GetClassInfoExA without cbSize and the small icon; a system class's ANSI procedure is a CallWindowProc handle (D1103)
+user32.dll GetClassInfoW                            partial  tests=nt_layer::windows,conformance:m10_class_info,conformance:m10_class_info_selfcheck   # as GetClassInfoExW without cbSize and the small icon; a system class's ANSI procedure is a CallWindowProc handle (D1103)

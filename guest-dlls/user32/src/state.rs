@@ -8,9 +8,10 @@ use crate::imports::HeapBlock;
 use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{SendMessageA, SendMessageW, call, call_e, ptr};
+use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
-use nt_types::abi::{CreateStructW, Point, WndClassExW};
-use nt_types::window::{self as op, query as q, text as t};
+use nt_types::abi::{CreateStructW, Point, WndClassExW, WndClassW};
+use nt_types::window::{self as op, class, query as q, text as t};
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_SETTEXT: u32 = 0x0C;
@@ -124,18 +125,18 @@ pub extern "system" fn SetParent(hwnd: u64, parent: u64) -> u64 {
 /// GetDlgItem: the direct child with that id (ERROR_CONTROL_ID_NOT_FOUND).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDlgItem(hwnd: u64, id: i32) -> u64 {
-    call(op::CLASS, &[nt_types::window::class::DLG_ITEM, hwnd, id as i64 as u64])
+    call(op::CLASS, &[class::DLG_ITEM, hwnd, id as i64 as u64])
 }
 
 fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     if !ansi {
-        return call(op::CLASS, &[nt_types::window::class::NAME, hwnd, buf, count.max(0) as u64]) as i32;
+        return call(op::CLASS, &[class::NAME, hwnd, buf, count.max(0) as u64]) as i32;
     }
     if count <= 0 {
-        return call(op::CLASS, &[nt_types::window::class::NAME, hwnd, buf, 0]) as i32;
+        return call(op::CLASS, &[class::NAME, hwnd, buf, 0]) as i32;
     }
     let Some(w) = crate::proc::buf(2 * 257) else { return 0 };
-    let n = call(op::CLASS, &[nt_types::window::class::NAME, hwnd, w.addr(), 257]);
+    let n = call(op::CLASS, &[class::NAME, hwnd, w.addr(), 257]);
     if n == 0 {
         return 0;
     }
@@ -159,28 +160,87 @@ pub extern "system" fn GetClassNameA(hwnd: u64, buf: u64, count: i32) -> i32 {
     class_name(hwnd, buf, count, true)
 }
 
-/// GetClassInfoEx: the class's fields; lpszClassName is the caller's name
-/// (run r3 own-classinfo-name same); ERROR_CLASS_DOES_NOT_EXIST for a
-/// class unknown or of another instance.
+/// user32's own module handle, the instance of the system classes.
+static MODULE: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn set_module(instance: u64) {
+    MODULE.store(instance, Ordering::Relaxed);
+}
+
+/// GetClassInfo's and GetClassInfoEx's common part (D366, D1103): the class's
+/// fields in the WNDCLASSEX at `wcx`, whose cbSize is neither read nor
+/// written; lpszClassName is the caller's name (run r3 own-classinfo-name
+/// same), lpfnWndProc one for the caller's character set, hInstance the one
+/// asked for, NULL for user32's own. The class's atom, or 0 with
+/// ERROR_CLASS_DOES_NOT_EXIST for a class unknown or of another instance.
+fn class_info(instance: u64, name: u64, wcx: u64, ansi: bool) -> u32 {
+    let w = if ansi && name > 0xFFFF {
+        let Some(b) = proc::a_to_w(name) else {
+            ptr::set_last_error(8);
+            return 0;
+        };
+        Some(b)
+    } else {
+        None
+    };
+    let n = w.as_ref().map_or(name, |b| b.addr());
+    let flags = if ansi { class::INFO_ANSI } else { 0 };
+    let atom = call(op::CLASS, &[class::INFO, instance, n, wcx, flags]) as u32;
+    if atom != 0 {
+        // WNDCLASSEXA has WNDCLASSEXW's layout.
+        let wc = GuestPtr::<WndClassExW>::new(wcx);
+        field!(wc, WndClassExW.class_name).write(name);
+        let menu = field!(wc, WndClassExW.menu_name);
+        menu.write(menu_name_for(menu.read(), ansi));
+        if instance == MODULE.load(Ordering::Relaxed) {
+            field!(wc, WndClassExW.instance).write(0);
+        }
+    }
+    atom
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClassInfoExW(instance: u64, name: u64, wcx: u64) -> u32 {
-    let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, name, wcx]);
-    if a != 0 {
-        field!(GuestPtr::<WndClassExW>::new(wcx), WndClassExW.class_name).write(name);
-    }
-    a as u32
+    class_info(instance, name, wcx, false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClassInfoExA(instance: u64, name: u64, wcx: u64) -> u32 {
-    let w = if name > 0xFFFF { proc::a_to_w(name) } else { None };
-    let n = w.as_ref().map_or(name, |b| b.addr());
-    let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, n, wcx]);
-    if a != 0 {
-        // WNDCLASSEXA has WNDCLASSEXW's layout.
-        field!(GuestPtr::<WndClassExW>::new(wcx), WndClassExW.class_name).write(name);
+    class_info(instance, name, wcx, true)
+}
+
+/// GetClassInfo: [`class_info`] in a WNDCLASS, which has no cbSize and no small
+/// icon. A failure leaves the caller's alone; a bad pointer is an access
+/// violation, not an error as GetClassInfoEx's (D1103).
+fn class_info_short(instance: u64, name: u64, wc: u64, ansi: bool) -> u32 {
+    let mut ex = WndClassExW { cb_size: 80, ..WndClassExW::default() };
+    let atom = class_info(instance, name, ptr::addr_of(&mut ex), ansi);
+    if atom != 0 {
+        GuestPtr::<WndClassW>::new(wc).write(WndClassW {
+            style: ex.style,
+            wnd_proc: ex.wnd_proc,
+            cls_extra: ex.cls_extra,
+            wnd_extra: ex.wnd_extra,
+            instance: ex.instance,
+            icon: ex.icon,
+            cursor: ex.cursor,
+            background: ex.background,
+            menu_name: ex.menu_name,
+            class_name: ex.class_name,
+            ..WndClassW::default()
+        });
     }
-    a as u32
+    atom
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassInfoW(instance: u64, name: u64, wc: u64) -> u32 {
+    class_info_short(instance, name, wc, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassInfoA(instance: u64, name: u64, wc: u64) -> u32 {
+    class_info_short(instance, name, wc, true)
 }
 
 fn find(parent: u64, after: u64, class: u64, title: u64, ansi: bool) -> u64 {
@@ -188,7 +248,7 @@ fn find(parent: u64, after: u64, class: u64, title: u64, ansi: bool) -> u64 {
     let tw = if ansi && title != 0 { proc::a_to_w(title) } else { None };
     let c = cw.as_ref().map_or(class, |b| b.addr());
     let t = tw.as_ref().map_or(title, |b| b.addr());
-    call(op::CLASS, &[nt_types::window::class::FIND, parent, after, c, t])
+    call(op::CLASS, &[class::FIND, parent, after, c, t])
 }
 
 /// FindWindow: the top-level windows by class and title (case-insensitive,
@@ -396,17 +456,31 @@ pub extern "system" fn GetWindowTextLengthA(hwnd: u64) -> i32 {
 
 // ------------------------------------------------------------ class longs
 
-/// GCLP_MENUNAME takes a copy of a string (run r1 cl-get-menuname: not the
-/// caller's pointer); a resource ordinal is kept as it is. The copy is the
-/// class's for the process's lifetime.
-fn menu_name(value: u64, ansi: bool) -> Option<u64> {
+pub(crate) const GCLP_MENUNAME: i32 = -8;
+
+/// The value a class keeps for a menu name: a copy of a string (run r1
+/// cl-get-menuname: not the caller's pointer), a resource ordinal as it is.
+/// The copy is the block that comes with it, which is to live as long as the
+/// process: a program may hold the pointer after the class is gone. It has the
+/// string in UTF-16 and, after its NUL, in ANSI, for the A functions
+/// ([`menu_name_for`], D1103).
+pub(crate) fn menu_name(value: u64, ansi: bool) -> Option<(u64, Option<HeapBlock>)> {
     if value <= 0xFFFF {
-        return Some(value);
+        return Some((value, None));
     }
-    let w = if ansi { proc::a_to_w(value)? } else { proc::w_copy(value)? };
-    let p = w.addr();
-    core::mem::forget(w);
-    Some(p)
+    let (w, a) = if ansi { (proc::a_to_w(value)?, None) } else { (proc::w_copy(value)?, Some(proc::w_to_a(value)?)) };
+    let a = a.as_ref().map_or(value, |b| b.addr());
+    let (wide, narrow) = (2 * (ptr::wcslen(w.addr()) as u64 + 1), ptr::strlen(a) as u64 + 1);
+    let both = proc::buf(wide + narrow)?;
+    ptr::copy(both.addr(), w.addr(), wide);
+    ptr::copy(both.addr() + wide, a, narrow);
+    Some((both.addr(), Some(both)))
+}
+
+/// A class's menu name `value`, as [`menu_name`] made it, for an ANSI or a
+/// Unicode caller.
+pub(crate) fn menu_name_for(value: u64, ansi: bool) -> u64 {
+    if ansi && value > 0xFFFF { value + 2 * (ptr::wcslen(value) as u64 + 1) } else { value }
 }
 
 fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> u64 {
@@ -426,18 +500,20 @@ fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> 
         });
         return old.0;
     }
-    let value = if index == -8 {
-        match menu_name(value, ansi) {
-            Some(v) => v,
-            None => {
-                ptr::set_last_error(8);
-                return 0;
-            }
-        }
-    } else {
-        value
+    if index != GCLP_MENUNAME {
+        return call(op::CLASS_LONG, &[hwnd, index as u64, 1, value, width, u64::from(ansi)]);
+    }
+    let Some((value, block)) = menu_name(value, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
     };
-    call(op::CLASS_LONG, &[hwnd, index as u64, 1, value, width, u64::from(ansi)])
+    let (old, error) = call_e(op::CLASS_LONG, &[hwnd, index as u64, 1, value, width, u64::from(ansi)]);
+    if error != 0 {
+        ptr::set_last_error(error);
+        return old;
+    }
+    block.map(HeapBlock::into_raw);
+    menu_name_for(old, ansi)
 }
 
 #[unsafe(no_mangle)]

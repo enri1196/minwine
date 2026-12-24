@@ -1,0 +1,12 @@
+# M10 (tests/guest-progs/m10_class_info.c): GetClassInfoA, GetClassInfoW and
+# their Ex forms, as Learn documents them and Wine 11.23 answers alike: the
+# fields and the last error for classes registered as ANSI and as Unicode ones,
+# the procedure and the menu's name in the caller's character set, the lookup by
+# name and atom with the program's, a NULL, user32's and another instance,
+# system classes, unknown classes, any cbSize, no structure (D366, D1103); Edit and
+# Button superclassed with GetClassInfoA and CallWindowProcA; and
+# GetClassLongPtr's menu name. Message-only windows (D543), no display. No
+# native run of it yet; run r3 of m9_focus_probe has GetClassInfoExW. Case
+# m10_class_info_selfcheck has the rest.
+exe = m10_class_info.exe
+since = M10

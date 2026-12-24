@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1103, D1104
 - **Superseded by:** —
 
 **Decision.** user32 converts the strings of `LB_ADDSTRING`, `LB_INSERTSTRING`,

@@ -581,7 +581,13 @@ pub fn hwnd_parts(hwnd: u64) -> Option<(usize, u32)> {
 /// The first procedure handle; handles are `HANDLE_BASE | index`.
 pub const HANDLE_BASE: u64 = 0xFFFF_0000;
 impl Windows {
-    pub fn register(&mut self, c: Class) -> Result<u16> {
+    /// Add class `c`. A procedure handle as its procedure, as GetClassInfoA
+    /// gives a Unicode class's, is the procedure behind it with its character
+    /// set (D1103, as SetWindowLongPtr's, D332).
+    pub fn register(&mut self, mut c: Class) -> Result<u16> {
+        if let Some((proc, unicode)) = self.resolve_proc(c.proc) {
+            (c.proc, c.unicode) = (proc, unicode);
+        }
         if self.classes.iter().filter_map(|s| s.value.as_ref()).any(|x| {
             x.pid == c.pid
                 && x.system == c.system
@@ -638,9 +644,22 @@ impl Windows {
     /// instance: Learn, "About Window Classes", D440), then the system
     /// classes, which any instance finds (D386).
     pub fn find(&self, mem: &dyn GuestMemory, selector: u64, instance: u64, pid: u32) -> Result<u16> {
+        self.class_of(mem, selector, instance, pid, instance == 0)
+    }
+
+    /// [`find`](Self::find) for GetClassInfo, where instance 0 is no
+    /// program's: it finds the global and the system classes only (Learn,
+    /// GetClassInfoEx's hInstance; D1103).
+    pub fn find_info(&self, mem: &dyn GuestMemory, selector: u64, instance: u64, pid: u32) -> Result<u16> {
+        self.class_of(mem, selector, instance, pid, false)
+    }
+
+    /// `any`: a class of any instance will do.
+    fn class_of(&self, mem: &dyn GuestMemory, selector: u64, instance: u64, pid: u32, any: bool) -> Result<u16> {
+        let of = |c: &Class| any || (instance != 0 && c.instance == instance);
         if selector <= 0xffff {
             let c = self.class(selector as u16)?;
-            let mine = c.pid == pid && (instance == 0 || c.instance == instance || c.style & CS_GLOBALCLASS != 0);
+            let mine = c.pid == pid && (of(c) || c.style & CS_GLOBALCLASS != 0);
             return if c.system || mine { Ok(selector as u16) } else { Err(1411) };
         }
         let name = wide(mem, selector)?.to_lowercase();
@@ -649,7 +668,7 @@ impl Windows {
                 let c = s.value.as_ref()?;
                 let ok = c.name.to_lowercase() == name
                     && match kind {
-                        0 => !c.system && c.pid == pid && (c.instance == instance || instance == 0),
+                        0 => !c.system && c.pid == pid && of(c),
                         1 => !c.system && c.pid == pid && c.style & CS_GLOBALCLASS != 0,
                         _ => c.system,
                     };
@@ -1887,6 +1906,49 @@ mod tests {
         }
     }
     const CTX: CallCtx = CallCtx { pid: 1, tid: 2 };
+    /// GetClassInfo's instance 0 finds global and system classes, not a
+    /// program's own, by name and by atom; CreateWindowEx's finds any (D1103).
+    #[test]
+    fn class_information_without_an_instance_is_not_a_programs_own() {
+        let mem = VecMemory::new();
+        mem.map(0x10000, 0x1000);
+        for (at, name) in [(0x10000, "own"), (0x10100, "shared"), (0x10200, "edit"), (0x10300, "none")] {
+            let bytes: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            mem.write(at, &bytes).unwrap();
+        }
+        let mut w = Windows::default();
+        let own = w.register(Class { name: "Own".into(), ..class() }).unwrap();
+        let shared = w.register(Class { name: "Shared".into(), style: CS_GLOBALCLASS, ..class() }).unwrap();
+        let edit = w.register(Class { name: "Edit".into(), instance: 0, system: true, ..class() }).unwrap();
+        for by_atom in [false, true] {
+            let name = |at: u64, atom: u16| if by_atom { u64::from(atom) } else { at };
+            for (instance, found) in [(0, Err(1411)), (1, Ok(own)), (2, Err(1411))] {
+                assert_eq!(w.find_info(&mem, name(0x10000, own), instance, 1), found, "{instance}");
+                assert_eq!(w.find_info(&mem, name(0x10100, shared), instance, 1), Ok(shared));
+                assert_eq!(w.find_info(&mem, name(0x10200, edit), instance, 1), Ok(edit));
+            }
+            assert_eq!(w.find(&mem, name(0x10000, own), 0, 1), Ok(own));
+            assert_eq!(w.find(&mem, name(0x10000, own), 2, 1), Err(1411));
+        }
+        assert_eq!(w.find_info(&mem, 0x10300, 1, 1), Err(1411));
+        assert_eq!(w.find_info(&mem, 0, 1, 1), Err(1411));
+    }
+    /// A class registered with the handle another one's information gives has
+    /// the procedure behind it, whose character set it takes; any other value
+    /// is a procedure (D1103).
+    #[test]
+    fn a_class_registered_with_a_procedure_handle_has_its_procedure() {
+        let mut w = Windows::default();
+        let handle = w.proc_value(0x4000, true, false, true);
+        assert_eq!(handle & !0xFFFF, HANDLE_BASE);
+        let atom = w.register(Class { proc: handle, unicode: false, ..class() }).unwrap();
+        let c = w.class(atom).unwrap();
+        assert_eq!((c.proc, c.unicode), (0x4000, true));
+        let plain = Class { proc: HANDLE_BASE | 0x77, unicode: false, name: "other".into(), ..class() };
+        let atom = w.register(plain).unwrap();
+        let c = w.class(atom).unwrap();
+        assert_eq!((c.proc, c.unicode), (HANDLE_BASE | 0x77, false));
+    }
     #[test]
     fn hwnds_are_32_bit_and_read_from_their_low_half() {
         assert_eq!(hwnd_of(0, 1), 0x0001_0001);

@@ -2084,9 +2084,15 @@ pub mod class {
     /// units and a NUL; the value is the units copied; `count` 0 is
     /// ERROR_INSUFFICIENT_BUFFER.
     pub const NAME: u64 = 0;
-    /// `[instance, name or atom, WNDCLASSEXW*]`: GetClassInfoEx: every
+    /// `[instance, name or atom, WNDCLASSEXW*, flags]`: GetClassInfoEx: every
     /// field but cbSize and lpszClassName; the value is the class atom.
+    /// `flags`: [`INFO_ANSI`], [`INFO_CREATE`].
     pub const INFO: u64 = 1;
+    /// lpfnWndProc is for an ANSI caller (D1103).
+    pub const INFO_ANSI: u64 = 1;
+    /// The class CreateWindowEx would take: a NULL instance finds a class of
+    /// any, and hInstance is the class's own (D1103).
+    pub const INFO_CREATE: u64 = 2;
     /// `[parent, after, class or 0, title* or 0]`: FindWindowEx (parent 0:
     /// the top-level windows); the value is the window or 0.
     pub const FIND: u64 = 2;

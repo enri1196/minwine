@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** D1094, D1097, D1098
+- **Amended by:** D1094, D1097, D1098, D1104
 - **Superseded by:** —
 
 **Decision.** The parts of D1085 that were inferred follow native run 51442191743

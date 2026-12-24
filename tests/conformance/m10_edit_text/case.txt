@@ -1,0 +1,10 @@
+# M10 (tests/guest-progs/m10_edit_text.c): EM_REPLACESEL, EM_GETLINE and
+# EM_SETPASSWORDCHAR between ANSI and Unicode senders, edit controls, subclasses
+# and a program's own classes around Edit, as Wine 11.23 answers alike; and the
+# messages of edit controls, scroll bars, combo boxes and list boxes with
+# pointers, which PostMessage, PostThreadMessage, SendNotifyMessage and
+# SendMessageCallback refuse with ERROR_MESSAGE_SYNC_ONLY (Learn, PostMessage;
+# D1104). Message-only windows (D543), no display. No native run of it yet.
+# Case m10_edit_text_selfcheck has the rest.
+exe = m10_edit_text.exe
+since = M10

@@ -482,16 +482,28 @@ impl<H: Host> Runtime<H> {
                 Ok(n as u64)
             }
             sel::INFO => {
-                let (instance, name, out) = (a[1], a[2], a[3]);
-                let ui = lock(&self.windows);
-                let atom = ui.windows.find(&*self.mem, name, instance, pid).map_err(|_| 1411u32)?;
+                let (instance, name, out, flags) = (a[1], a[2], a[3], a[4]);
+                let create = flags & sel::INFO_CREATE != 0;
+                let mut ui = lock(&self.windows);
+                let atom = if create {
+                    ui.windows.find(&*self.mem, name, instance, pid)
+                } else {
+                    ui.windows.find_info(&*self.mem, name, instance, pid)
+                }
+                .map_err(|_| 1411u32)?;
+                // The procedure as the caller's character set has it, a handle
+                // for the other set's (D1103).
+                let c = ui.windows.class(atom)?;
+                let (proc, unicode) = (c.proc, c.unicode);
+                let proc = ui.windows.proc_value(proc, unicode, flags & sel::INFO_ANSI == 0, true);
                 let c = ui.windows.class(atom)?;
                 let b = to_bytes(&WndClassExW {
                     style: c.style,
-                    wnd_proc: c.proc,
+                    wnd_proc: proc,
                     cls_extra: c.class_extra.len() as i32,
                     wnd_extra: c.window_extra as i32,
-                    instance: c.instance,
+                    // The instance asked for, also for a global class (D1103).
+                    instance: if create { c.instance } else { instance },
                     icon: c.icon,
                     cursor: c.cursor,
                     background: c.brush,

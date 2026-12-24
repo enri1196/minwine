@@ -130,8 +130,10 @@ GetAwarenessFromDpiAwarenessContext
 GetCapture
 GetCaretBlinkTime
 GetCaretPos
+GetClassInfoA
 GetClassInfoExA
 GetClassInfoExW
+GetClassInfoW
 GetClassLongA
 GetClassLongPtrA
 GetClassLongPtrW

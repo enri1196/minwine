@@ -14,6 +14,7 @@
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr};
 use controls::boxtext::{self, Text};
+use controls::edittext::{self, EM_GETLINE, EM_REPLACESEL, EM_SETPASSWORDCHAR};
 use guest_common::field;
 use nt_types::abi::{CreateStructW, ExceptionRecord, disposition as disp};
 
@@ -176,9 +177,10 @@ pub fn char_w_to_a(wp: u64) -> u64 {
 }
 
 /// The messages whose WPARAM is a character (D408): WM_IME_CHAR too (r2
-/// and r4 cp-*-sendw-imechar-to-a-3042: `?`).
+/// and r4 cp-*-sendw-imechar-to-a-3042: `?`), and an edit control's password
+/// character (inferred, D1104).
 fn is_char(m: u32) -> bool {
-    matches!(m, WM_CHAR | WM_DEADCHAR | WM_SYSCHAR | WM_SYSDEADCHAR | WM_IME_CHAR)
+    matches!(m, WM_CHAR | WM_DEADCHAR | WM_SYSCHAR | WM_SYSDEADCHAR | WM_IME_CHAR | EM_SETPASSWORDCHAR)
 }
 
 /// Convert a posted message's character WPARAM for the retrieving
@@ -197,8 +199,9 @@ pub fn convert_char(m: u32, wp: u64, to_ansi: bool) -> u64 {
 /// is ANSI (`from_ansi`) or Unicode, converting what the character sets
 /// change: WM_SETTEXT's string, WM_GETTEXT's buffer, the character
 /// messages' WPARAM, the names of WM_NCCREATE's and WM_CREATE's
-/// CREATESTRUCT (run r1, the aw family), and a list box's or combo box's
-/// strings, buffers and lengths ([`box_text`]). Other messages pass unchanged.
+/// CREATESTRUCT (run r1, the aw family), a list box's or combo box's
+/// strings, buffers and lengths ([`box_text`]), and an edit control's string
+/// and line buffer (D1104). Other messages pass unchanged.
 #[allow(clippy::too_many_arguments)]
 pub fn call_proc(
     guard: Guard,
@@ -216,18 +219,7 @@ pub fn call_proc(
     }
     match msg {
         WM_GETTEXT if lp != 0 => get_text(guard, proc, hwnd, wp, lp, to_ansi),
-        // The Edit class's messages with text (D394): its string, its line
-        // buffer and its password character, from an ANSI caller.
-        m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_REPLACESEL && lp != 0 => {
-            let Some(b) = a_to_w(lp) else { return 0 };
-            call4(guard, proc, hwnd, u64::from(msg), wp, b.addr())
-        }
-        m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_GETLINE && lp != 0 => {
-            edit_line_a(guard, proc, hwnd, wp, lp)
-        }
-        m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_SETPASSWORDCHAR => {
-            call4(guard, proc, hwnd, u64::from(msg), char_a_to_w(wp & 0xFF), lp)
-        }
+        EM_GETLINE if lp > 0xFFFF => edit_line(lp, to_ansi, |lp| call4(guard, proc, hwnd, u64::from(msg), wp, lp)),
         _ => {
             let call = |msg: u32, wp, lp| call4(guard, proc, hwnd, u64::from(msg), wp, lp);
             match box_text(hwnd, msg) {
@@ -259,12 +251,14 @@ pub fn with_string(s: u64, to_ansi: bool, no_memory: u64, f: impl FnOnce(u64) ->
 /// (`to_ansi`) or Unicode from the other: WM_SETTEXT's string (0 and no call
 /// when there is no memory for it), the character messages' WPARAM, the
 /// names of WM_NCCREATE's and WM_CREATE's CREATESTRUCT, the string of a list
-/// box's or combo box's message (a number is none). Other messages'
-/// parameters pass unchanged.
+/// box's, combo box's or edit control's message (a number is none). Other
+/// messages' parameters pass unchanged.
 pub fn with_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
     match msg {
         WM_SETTEXT if lp != 0 => with_string(lp, to_ansi, 0, |s| f(wp, s)),
         WM_NCCREATE | WM_CREATE if lp != 0 => with_names(lp, to_ansi, |cs| f(wp, cs)),
+        // EM_REPLACESEL has no answer: nothing to say without memory.
+        EM_REPLACESEL if lp > 0xFFFF => with_string(lp, to_ansi, 0, |s| f(wp, s)),
         m => match box_text(hwnd, m) {
             Some(Text::In { no_memory }) if lp > 0xFFFF => with_string(lp, to_ansi, no_memory, |s| f(wp, s)),
             _ => f(convert_char(m, wp, to_ansi), lp),
@@ -362,18 +356,43 @@ pub fn with_names(lp: u64, to_ansi: bool, f: impl FnOnce(u64) -> u64) -> u64 {
     f(ptr::addr_of(&mut cs))
 }
 
-/// EM_GETLINE from an ANSI caller: the line in UTF-16, then as many ANSI
-/// bytes as the caller's buffer (its first word) holds; the bytes copied.
-fn edit_line_a(guard: Guard, proc: u64, hwnd: u64, wp: u64, lp: u64) -> u64 {
-    let max = u64::from(ptr::read_u16(lp));
-    let Some(tmp) = buf(2 * max + 4) else { return 0 };
-    ptr::write_u16(tmp.addr(), max as u16);
-    let n = call4(guard, proc, hwnd, u64::from(crate::edit::EM_GETLINE), wp, tmp.addr());
+/// EM_GETLINE across character sets, the buffer at `lp` with its size in its
+/// first WORD: the line the procedure `call` reaches gives, converted, as many
+/// whole characters as the buffer holds and no terminator; their number in the
+/// caller's characters (D1104).
+fn edit_line(lp: u64, to_ansi: bool, call: impl FnOnce(u64) -> u64) -> u64 {
+    let max = ptr::read_u16(lp);
+    let request = edittext::line_request(max, max_char_size(), to_ansi);
+    let unit = if to_ansi { 1 } else { 2 };
+    // Two bytes at least, for the WORD.
+    let Some(line) = buf(unit * u64::from(request) + 2) else { return 0 };
+    ptr::write_u16(line.addr(), request);
+    let n = call(line.addr()).min(u64::from(request)) as i32;
     if n == 0 {
         return 0;
     }
-    let bytes = k::WideCharToMultiByte(0, 0, tmp.addr(), n as i32, lp, max as i32, 0, 0);
-    bytes.max(0) as u64
+    let max = usize::from(max);
+    let wide = |at: u64, at_unit: usize| GuestPtr::<u16>::new(at).add(at_unit).read();
+    if to_ansi {
+        let units = k::MultiByteToWideChar(0, 0, line.addr(), n, 0, 0).max(0);
+        let Some(w) = buf(2 * units as u64) else { return 0 };
+        k::MultiByteToWideChar(0, 0, line.addr(), n, w.addr(), units);
+        let fit = edittext::whole_characters(units as usize, max, |i| wide(w.addr(), i), |_, units| units);
+        ptr::copy(lp, w.addr(), 2 * fit as u64);
+        return fit as u64;
+    }
+    let bytes = |at: usize, units: i32| {
+        k::WideCharToMultiByte(0, 0, line.addr() + 2 * at as u64, units, 0, 0, 0, 0).max(0) as usize
+    };
+    let fit = if bytes(0, n) <= max {
+        n as usize
+    } else {
+        edittext::whole_characters(n as usize, max, |i| wide(line.addr(), i), |at, units| bytes(at, units as i32))
+    };
+    if fit == 0 {
+        return 0;
+    }
+    k::WideCharToMultiByte(0, 0, line.addr(), fit as i32, lp, max as i32, 0, 0).max(0) as u64
 }
 
 /// WM_GETTEXT across character sets (run r1): an ANSI procedure gets a

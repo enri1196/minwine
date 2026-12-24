@@ -112,6 +112,11 @@ const SMTO_NOTIMEOUTIFNOTHUNG: u64 = 8;
 /// WM_SETTEXT and WM_GETTEXT measured, the rest Microsoft's documented
 /// pointer-carrying messages, D329).
 pub(crate) fn sync_only(m: u32) -> bool {
+    has_system_pointer(m) || controls::pointers::has_pointer(m)
+}
+
+/// [`sync_only`]'s messages that are no control's.
+fn has_system_pointer(m: u32) -> bool {
     matches!(
         m,
         0x0001 // WM_CREATE
@@ -1739,7 +1744,7 @@ impl<H: Host> Runtime<H> {
         let ctx = self.window_ctx();
         let now = self.now_ms();
         let (i, g) = model::hwnd_parts(hwnd).ok_or(Error::Win(1400))?;
-        if sync_only(message) && message != WM_COPYDATA {
+        if has_system_pointer(message) && message != WM_COPYDATA {
             self.log(&format!("message {message:#x} to another process's window: not marshaled (D538)"));
             return Err(Error::Win(SYNC_ONLY));
         }

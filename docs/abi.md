@@ -2919,8 +2919,10 @@ M9 Task 26 appends operation **97** (`nt_types::window::CLASS`,
 `[selector, a, b, c, d]`): 0 GetClassName (`[hwnd, buffer*, count]`,
 UTF-16, at most `count - 1` units and a NUL; `count` 0 is
 ERROR_INSUFFICIENT_BUFFER; the desktop window's class is `#32769`), 1 GetClassInfoEx (`[instance, name or atom,
-WNDCLASSEXW*]`: every field but cbSize and lpszClassName; the value is the
-atom), 2 FindWindowEx (`[parent or 0, after, class or 0, title* or 0]`), 3
+WNDCLASSEXW*, flags]`: every field but cbSize and lpszClassName; the value is the
+atom; flag 1 gives lpfnWndProc for an ANSI caller; flag 2 looks the class up as
+CreateWindowEx does, a NULL instance being any, and gives its own hInstance, else the
+one asked for; D1103), 2 FindWindowEx (`[parent or 0, after, class or 0, title* or 0]`), 3
 GetDlgItem (`[hwnd, id]`). Operation 95 gains selector 8 (the windows a
 window owns, `[out*, capacity]`) and 9 (the "hidden with its minimized
 owner" mark, `[0 clear | 1 set | 2 read]`). Operation 93 (SetParent) takes
@@ -3241,7 +3243,8 @@ realized by `crates/text` (cosmic-text) in the host.
   added; the controls draw through gdi32 and user32.
 - **Application global classes** (D440). The runtime's class lookup
   (`nt_layer::windows::Windows::find`, behind CreateWindowEx,
-  GetClassInfo, FindWindow and UnregisterClass) finds a module's own class
+  GetClassInfo, FindWindow and UnregisterClass; for GetClassInfo a NULL
+  instance skips the module's own classes, D1103) finds a module's own class
   first, then a CS_GLOBALCLASS class of the process for any instance, then
   a system class.
 - **Tooltip windows** (D440). A top-level window of a class named

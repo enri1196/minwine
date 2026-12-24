@@ -1,0 +1,103 @@
+a class registered as ANSI:
+  A: the atom yes, error 12345, style 8, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure yes
+  W: the atom yes, error 12345, style 8, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure no
+  ExA: the atom yes, error 12345, style 8, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure yes, cbSize 80
+  ExW: the atom yes, error 12345, style 8, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure no, cbSize 80
+a class registered as Unicode:
+  A: the atom yes, error 12345, style 2, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure no
+  W: the atom yes, error 12345, style 2, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure yes
+  ExA: the atom yes, error 12345, style 2, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure no, cbSize 80
+  ExW: the atom yes, error 12345, style 2, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu the string, name yes, own procedure yes, cbSize 80
+a menu's ordinal:
+  A: the atom yes, error 12345, style 4000, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu 12, name yes, own procedure yes
+  W: the atom yes, error 12345, style 4000, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu 12, name yes, own procedure no
+  ExA: the atom yes, error 12345, style 4000, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu 12, name yes, own procedure yes, cbSize 80
+  ExW: the atom yes, error 12345, style 4000, extra 24 40, instance yes, icon yes, cursor yes, brush yes
+     menu 12, name yes, own procedure no, cbSize 80
+the program's instance:
+  a class of the program: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  in another case: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  by its atom: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  a global class: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  by its atom: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  Edit: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  BUTTON: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  ListBox: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  ComboBox: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  Static: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  ScrollBar: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  the dialog class: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  no such class: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+NULL:
+  a class of the program: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  in another case: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  by its atom: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  a global class: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  by its atom: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  Edit: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  BUTTON: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  ListBox: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  ComboBox: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  Static: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  ScrollBar: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  the dialog class: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  no such class: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+user32's:
+  a class of the program: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  in another case: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  by its atom: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  a global class: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  by its atom: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  Edit: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  BUTTON: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  ListBox: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  ComboBox: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  Static: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  ScrollBar: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  the dialog class: found, instance NULL; found, instance NULL; found, instance NULL; found, instance NULL;
+  no such class: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+kernel32's:
+  a class of the program: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  in another case: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  by its atom: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+  a global class: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  by its atom: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  Edit: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  BUTTON: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  ListBox: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  ComboBox: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  Static: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  ScrollBar: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  the dialog class: found, instance the one given; found, instance the one given; found, instance the one given; found, instance the one given;
+  no such class: 0 1411; 0 1411; 0 1411; 0 1411; untouched yes
+cbSize 0: yes yes, afterwards 0 0
+cbSize 1: yes yes, afterwards 1 1
+cbSize 72: yes yes, afterwards 72 72
+cbSize 80: yes yes, afterwards 80 80
+cbSize 200: yes yes, afterwards 200 200
+Ex without a structure: 0 998 0 998
+MyEdit from Edit: yes, registered yes, made yes, Unicode 0
+  its text: 2 yes, 2 yes
+  set as ANSI: 6 yes
+  set as Unicode: 2 yes
+  its procedure saw 2 messages, 10 high bytes
+MyButton from BUTTON: yes, registered yes, made yes, Unicode 0
+  its text: 2 yes, 2 yes
+  set as ANSI: 6 yes
+  set as Unicode: 2 yes
+  its procedure saw 2 messages, 10 high bytes
+GetClassLongPtr's menu name, OwnA: the string, the string
+GetClassLongPtr's menu name, OwnW: the string, the string
+changed as ANSI: yes yes yes
+changed to an ordinal: yes 7 7

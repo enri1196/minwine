@@ -1,0 +1,14 @@
+# M10, self-checking (tests/guest-progs/m10_edit_text.c in its selfcheck
+# mode, D1104): EM_GETLINE writes no terminator, whoever asks (Learn; Wine 11.23
+# writes one), nothing into a buffer of no characters (Wine answers its length)
+# and never past the buffer; an edit control of another thread; the control
+# messages without a pointer are posted, a password character converted on its
+# way; hooks see the text in their character set, whatever the window's class; a
+# small number is no string (Wine faults there); and in a process whose
+# manifest selects UTF-8 (D314) a line is cut between characters. No golden. No
+# native run of it yet.
+exe = m10_edit_text.exe
+arg = selfcheck
+since = M10
+oracle = no
+profiles = no-display

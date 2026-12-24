@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D442
+- **Amended by:** D442, D1104
 - **Superseded by:** —
 
 **Context.** Task 04 called window procedures from the runtime through the

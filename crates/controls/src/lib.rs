@@ -12,6 +12,9 @@
 //!   window's bar shows, and the parts' layout and hit testing;
 //! - [`listbox`]: the ListBox control's index logic (D396);
 //! - [`boxtext`]: the list box and combo box messages that carry text;
+//! - [`edittext`]: the edit control messages that do (D1104);
+//! - [`pointers`]: the control messages that carry pointers, which cannot be
+//!   posted (D1104);
 //! - [`dialog`]: dialog templates, dialog units, the tab and group order
 //!   and GetDlgItemInt's number (D397);
 //! - [`imagelist`]: comctl32's image-list layout and indexes (D398);
@@ -31,9 +34,11 @@ pub mod boxtext;
 pub mod dialog;
 pub mod dwm;
 pub mod edit;
+pub mod edittext;
 pub mod icons;
 pub mod imagelist;
 pub mod listbox;
+pub mod pointers;
 pub mod rebar;
 pub mod scroll;
 pub mod status;
