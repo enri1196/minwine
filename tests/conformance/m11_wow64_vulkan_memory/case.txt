@@ -1,8 +1,9 @@
-# M11, D1166 and D1167, self-checking
+# M11, D1166 to D1168 and D1179, self-checking
 # (tests/guest-progs/m11_wow64_vulkan_memory.c): Vulkan's mapped memory below
 # 4 GiB in a 32-bit process, 10,000 maps without a leak, a full address space,
-# and the values of queues and command buffers. The host needs a Vulkan driver,
-# lavapipe included. No native run: lines marked "(rule)" are minwine's rules.
+# sparse and shared memory, and the values of queues and command buffers. The
+# host needs a Vulkan driver, lavapipe included. No native run: lines marked
+# "(rule)" are minwine's rules.
 exe = m11_wow64_vulkan_memory.exe
 since = M11
 oracle = no

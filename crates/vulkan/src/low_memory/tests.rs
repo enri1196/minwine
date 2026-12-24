@@ -90,6 +90,10 @@ struct Driver {
     types: u32,
     /// The next result of a map.
     map_result: i32,
+    /// The result of `vkUnmapMemory2`, and whether `vkUnmapMemory` is not
+    /// found.
+    unmap_result: i32,
+    no_unmap: bool,
     memory: BTreeMap<u64, Allocation>,
     next_memory: u64,
     /// Each map: where, its offset and its size.
@@ -113,6 +117,8 @@ impl Driver {
             features,
             types: u32::MAX,
             map_result: 0,
+            unmap_result: 0,
+            no_unmap: false,
             memory: BTreeMap::new(),
             next_memory: 0x77,
             maps: Vec::new(),
@@ -207,14 +213,46 @@ impl Driver {
                 return Err(CallError::Dispatch(DispatchError::NoFunction));
             }
             "vkGetPhysicalDeviceFeatures2" | "vkGetPhysicalDeviceFeatures2KHR" => {
-                let [(stype::FEATURES_2, _), (stype::PLACED_FEATURES, at)] = Driver::chain(mem, a[1])[..] else {
-                    panic!()
-                };
-                for (i, f) in self.features.iter().enumerate() {
-                    set(mem, at, 16 + 4 * i, &f.to_le_bytes());
+                // Every feature is there, but for placed memory.
+                for (s_type, at) in Driver::chain(mem, a[1]) {
+                    let size = match s_type {
+                        stype::PLACED_FEATURES => {
+                            for (i, f) in self.features.iter().enumerate() {
+                                set(mem, at, 16 + 4 * i, &f.to_le_bytes());
+                            }
+                            continue;
+                        }
+                        stype::FEATURES_2 => 236,
+                        ATOMIC_INT64 | EXTENDED_SPARSE => 24,
+                        ATOMIC_FLOAT | ATOMIC_FLOAT_2 => 64,
+                        other => panic!("{other}"),
+                    };
+                    set(mem, at, 16, &1u32.to_le_bytes().repeat((size - 16) / 4));
                 }
                 0
             }
+            "vkGetPhysicalDeviceFeatures" => {
+                mem.write(a[1], &1u32.to_le_bytes().repeat(55)).unwrap();
+                0
+            }
+            // Two families, each with every kind of queue.
+            "vkGetPhysicalDeviceQueueFamilyProperties" | "vkGetPhysicalDeviceQueueFamilyProperties2" => {
+                mem.write_u32(a[1], 2).unwrap();
+                let (size, at) = if name.ends_with('2') { (40, 16) } else { (24, 0) };
+                for i in (0..2).filter(|_| a[2] != 0) {
+                    set(mem, a[2] + i * size, at, &[0x1F, 0, 0, 0, 7, 0, 0, 0]);
+                }
+                0
+            }
+            "vkGetPhysicalDeviceSparseImageFormatProperties" => {
+                mem.write_u32(a[6], 1).unwrap();
+                0
+            }
+            "vkGetPhysicalDeviceSparseImageFormatProperties2" => {
+                mem.write_u32(a[2], 1).unwrap();
+                0
+            }
+            "vkGetPhysicalDeviceImageFormatProperties" | "vkGetPhysicalDeviceImageFormatProperties2" => 0,
             "vkGetPhysicalDeviceProperties2" | "vkGetPhysicalDeviceProperties2KHR" => {
                 let [(stype::PROPERTIES_2, _), (_, at)] = Driver::chain(mem, a[1])[..] else { panic!() };
                 set(mem, at, 16, &0x1000u64.to_le_bytes());
@@ -265,6 +303,7 @@ impl Driver {
                 assert_eq!(u32_at(a[1], 16), u32::from(placed.is_some()), "09570");
                 self.map(mem, u64_at(a[1], 24), placed, u64_at(a[1], 32), u64_at(a[1], 40), a[2])
             }
+            "vkUnmapMemory" if self.no_unmap => return Err(CallError::Dispatch(DispatchError::NoFunction)),
             "vkUnmapMemory" => {
                 assert!(self.memory.get_mut(&a[1]).unwrap().mapped.take().is_some());
                 0
@@ -272,6 +311,9 @@ impl Driver {
             "vkUnmapMemory2" | "vkUnmapMemory2KHR" => {
                 assert_eq!(u32_at(a[1], 0), stype::MEMORY_UNMAP_INFO);
                 assert!(u32_at(a[1], 16) == 0 || self.enabled_features.unwrap()[2] == 1, "09579");
+                if self.unmap_result != 0 {
+                    return Ok(vk_result(self.unmap_result));
+                }
                 assert!(self.memory.get_mut(&u64_at(a[1], 24)).unwrap().mapped.take().is_some());
                 0
             }
@@ -306,11 +348,15 @@ impl Program {
     }
 
     fn call(&mut self, name: &str, args: &[u64]) -> i32 {
+        self.try_call(name, args).unwrap() as i32
+    }
+
+    fn try_call(&mut self, name: &str, args: &[u64]) -> Result<u64, CallError> {
         let driver = &mut self.driver;
         let mut next =
             |mem: &dyn Memory, _: &mut dyn Scratch, index: u16, a: &[u64; BLOCK_SLOTS]| driver.call(mem, index, a);
         let log = |s: &str| self.log.borrow_mut().push(s.to_string());
-        let r = self.low.call(
+        self.low.call(
             &self.space,
             &log,
             &mut next,
@@ -318,8 +364,7 @@ impl Program {
             &mut &self.mem,
             command_index(name).unwrap(),
             &block(args),
-        );
-        r.unwrap() as i32
+        )
     }
 
     /// A structure of `size` bytes with fields of 4 or 8 bytes.
@@ -340,8 +385,13 @@ impl Program {
 
     /// `vkCreateDevice` with `extensions` and `next`.
     fn device(&mut self, extensions: &[&str], next: u64) -> i32 {
+        self.device_with(extensions, next, 0)
+    }
+
+    /// The same with `pEnabledFeatures`.
+    fn device_with(&mut self, extensions: &[&str], next: u64, features: u64) -> i32 {
         let names = self.names(extensions);
-        let info = self.info(3, next, 72, &[(48, extensions.len() as u64, 4), (56, names, 8)]);
+        let info = self.info(3, next, 72, &[(48, extensions.len() as u64, 4), (56, names, 8), (64, features, 8)]);
         let out = self.mem.zeroed(8);
         let before = u64_in(&self.mem, info, 8);
         let r = self.call("vkCreateDevice", &[PHYSICAL, info, 0, out]);
@@ -371,6 +421,11 @@ impl Program {
         self.call("vkUnmapMemory", &[DEVICE, memory]);
     }
 }
+
+const ATOMIC_INT64: u32 = 1_000_234_000;
+const ATOMIC_FLOAT: u32 = 1_000_260_000;
+const ATOMIC_FLOAT_2: u32 = 1_000_273_000;
+const EXTENDED_SPARSE: u32 = 1_000_492_000;
 
 const ALL: [&str; 4] = [HOST, MAP_2, EXTERNAL_MEMORY, PLACED];
 
@@ -414,6 +469,59 @@ fn a_whole_object_is_placed() {
     let dedicated = p.info(stype::MEMORY_DEDICATED_ALLOCATE_INFO, 0, 32, &[]);
     let d = p.allocate(5000, 1, dedicated).unwrap();
     assert_eq!(p.driver.memory[&d].size, 5000);
+}
+
+/// An opaque handle is imported with the size it was exported with: the
+/// program knows only its own.
+#[test]
+fn an_exported_object_keeps_its_size() {
+    let mut p = placed([1, 0, 1]);
+    let export = p.info(stype::EXPORT_MEMORY_ALLOCATE_INFO, 0, 24, &[(16, 2, 4)]);
+    let import = p.info(stype::IMPORT_MEMORY_WIN32_HANDLE_INFO, 0, 40, &[(16, 2, 4)]);
+    let [e, i] = [export, import].map(|next| p.allocate(5000, 1, next).unwrap());
+    assert_eq!((p.driver.memory[&e].size, p.driver.memory[&i].size), (5000, 5000));
+}
+
+/// A driver that cannot leave the range reserved leaves the memory mapped:
+/// the range goes back once nothing is mapped there.
+#[test]
+fn an_unmap_that_cannot_reserve() {
+    let mut p = placed([1, 0, 1]);
+    let m = p.allocate(0x1000, 1, 0).unwrap();
+    p.driver.unmap_result = ERROR_MEMORY_MAP_FAILED;
+    for v2 in [false, true] {
+        p.map(m, 0, WHOLE_SIZE).unwrap();
+        if v2 {
+            let info = p.info(stype::MEMORY_UNMAP_INFO, 0, 32, &[(24, m, 8)]);
+            assert_eq!(p.call("vkUnmapMemory2", &[DEVICE, info]), 0);
+        } else {
+            p.unmap(m);
+        }
+        assert_eq!(p.driver.calls[p.driver.calls.len() - 2..], ["vkUnmapMemory2KHR", "vkUnmapMemory"]);
+        assert_eq!((p.driver.memory[&m].mapped, p.space.used()), (None, 0));
+    }
+    // Nothing unmapped it: the range is kept, and goes with the memory.
+    p.map(m, 0, WHOLE_SIZE).unwrap();
+    p.driver.no_unmap = true;
+    assert!(p.try_call("vkUnmapMemory", &[DEVICE, m]).is_err());
+    assert_eq!((p.driver.memory[&m].mapped, p.space.used()), (Some(0x100_0000), 1));
+    p.call("vkFreeMemory", &[DEVICE, m, 0]);
+    assert_eq!(p.space.used(), 0);
+}
+
+/// A map whose address the program cannot be given is undone.
+#[test]
+fn a_map_with_nowhere_to_write_its_address() {
+    for mut p in [placed([1, 0, 1]), imported()] {
+        let own = p.info(stype::IMPORT_MEMORY_HOST_POINTER_INFO, 0, 32, &[(16, 0x80, 4), (24, 0x4000_0000, 8)]);
+        for next in [0, own] {
+            let m = p.allocate(0x1000, 1, next).unwrap();
+            let used = p.space.used();
+            assert_eq!(p.try_call("vkMapMemory", &[DEVICE, m, 0, WHOLE_SIZE, 0, 0x10]), Err(CallError::Fault));
+            assert_eq!((p.driver.memory[&m].mapped, p.space.used()), (None, used));
+            assert!(p.map(m, 0, WHOLE_SIZE).is_ok());
+        }
+    }
 }
 
 /// With `memoryMapRangePlaced` only the pages asked for take address space.
@@ -497,6 +605,101 @@ fn memory_is_imported_from_low_pages() {
     p.driver.types = 1;
     let m = p.allocate(0x1000, 1, 0).unwrap();
     assert_eq!((p.driver.memory[&m].imported, p.space.used()), (None, 0));
+    assert_eq!(p.map(m, 0, WHOLE_SIZE), Err(ERROR_MEMORY_MAP_FAILED));
+    let log = p.log.borrow();
+    assert!(log.len() == 2 && log[0].contains("shares with another API"), "{log:?}");
+    assert!(log[1].contains("cannot import pages for its memory type"), "{log:?}");
+}
+
+/// Imported memory has no sparse binding (D1179): the program finds none and
+/// cannot enable it. Everything else stays, and so does placed memory's.
+#[test]
+fn sparse_is_for_placed_memory_only() {
+    let core: Vec<usize> = (176..=208).step_by(4).collect();
+    let chained = [
+        (ATOMIC_INT64, 24, vec![20]),
+        (ATOMIC_FLOAT, 64, vec![56, 60]),
+        (ATOMIC_FLOAT_2, 64, vec![60]),
+        (EXTENDED_SPARSE, 24, vec![16]),
+    ];
+    for (mut p, sparse) in [(placed([1, 0, 1]), true), (imported(), false)] {
+        // The fields of a structure that are off.
+        let off = |p: &Program, at: u64, from: usize, end: usize| -> Vec<usize> {
+            (from..end).step_by(4).filter(|&f| u32_in(&p.mem, at, f) == 0).collect()
+        };
+        let hidden = |fields: &[usize]| if sparse { Vec::new() } else { fields.to_vec() };
+        let features = p.mem.zeroed(220);
+        p.call("vkGetPhysicalDeviceFeatures", &[PHYSICAL, features]);
+        assert_eq!(off(&p, features, 0, 220), hidden(&core));
+        let mut head = 0;
+        let parts: Vec<_> = chained
+            .iter()
+            .map(|(ty, size, fields)| {
+                head = p.info(*ty, head, *size, &[]);
+                (head, *size, fields)
+            })
+            .collect();
+        let features_2 = p.info(stype::FEATURES_2, head, 240, &[]);
+        p.call("vkGetPhysicalDeviceFeatures2", &[PHYSICAL, features_2]);
+        let in_2: Vec<usize> = core.iter().map(|f| f + 16).collect();
+        assert_eq!(off(&p, features_2, 16, 236), hidden(&in_2));
+        for (at, size, fields) in &parts {
+            assert_eq!(off(&p, *at, 16, *size), hidden(fields));
+        }
+
+        let count = p.mem.zeroed(4);
+        for (name, size, at) in
+            [("vkGetPhysicalDeviceQueueFamilyProperties", 24, 0), ("vkGetPhysicalDeviceQueueFamilyProperties2", 40, 16)]
+        {
+            p.call(name, &[PHYSICAL, count, 0]);
+            let families = p.mem.zeroed(2 * size);
+            p.call(name, &[PHYSICAL, count, families]);
+            for i in 0..2 {
+                let (flags, n) = (at + i * size, at + 4 + i * size);
+                assert_eq!(u32_in(&p.mem, families, flags), if sparse { 0x1F } else { 0x17 });
+                assert_eq!(u32_in(&p.mem, families, n), 7);
+            }
+        }
+
+        let formats = u32::from(sparse);
+        p.call("vkGetPhysicalDeviceSparseImageFormatProperties", &[PHYSICAL, 37, 1, 1, 1, 0, count, 0]);
+        assert_eq!(p.mem.read_u32(count), Ok(formats));
+        p.mem.write_u32(count, 9).unwrap();
+        p.call("vkGetPhysicalDeviceSparseImageFormatProperties2", &[PHYSICAL, 0, count, 0]);
+        assert_eq!(p.mem.read_u32(count), Ok(formats));
+        let refused = if sparse { 0 } else { -11 };
+        for (flags, r) in [(8, 0), (1, refused), (3, refused)] {
+            assert_eq!(p.call("vkGetPhysicalDeviceImageFormatProperties", &[PHYSICAL, 37, 1, 0, 1, flags, 0]), r);
+            let info = p.info(1_000_059_004, 0, 40, &[(32, flags, 4)]);
+            assert_eq!(p.call("vkGetPhysicalDeviceImageFormatProperties2", &[PHYSICAL, info, 0]), r);
+        }
+
+        // What it was told, it can enable; more it cannot.
+        assert_eq!((p.device_with(&[], 0, features), p.device(&[], features_2)), (0, 0));
+        let refused = if sparse { 0 } else { -8 };
+        for &f in &core {
+            let one = p.mem.zeroed(220);
+            set(&p.mem, one, f, &1u32.to_le_bytes());
+            assert_eq!(p.device_with(&[], 0, one), refused);
+            let one = p.info(stype::FEATURES_2, 0, 240, &[(f + 16, 1, 4)]);
+            assert_eq!(p.device(&[], one), refused);
+        }
+        for (ty, size, fields) in &chained {
+            for &f in fields {
+                let one = p.info(*ty, 0, *size, &[(f, 1, 4)]);
+                assert_eq!(p.device(&[], one), refused);
+            }
+        }
+        // Nor does it get a sparse resource.
+        let refused = if sparse { 0 } else { result::ERROR_UNKNOWN };
+        for (name, ty, size) in [("vkCreateBuffer", 12, 56), ("vkCreateImage", 14, 88)] {
+            for (flags, r) in [(8, 0), (1, refused), (4, refused)] {
+                let info = p.info(ty, 0, size, &[(16, flags, 4)]);
+                assert_eq!(p.call(name, &[DEVICE, info, 0, 0]), r, "{name} {flags}");
+            }
+        }
+        assert_eq!(p.log.borrow().len(), if sparse { 0 } else { 2 }, "{:?}", p.log.borrow());
+    }
 }
 
 /// A pointer the program imports itself is a low one already.

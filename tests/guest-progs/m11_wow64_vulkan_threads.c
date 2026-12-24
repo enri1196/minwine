@@ -14,6 +14,11 @@
 //              code when the driver's call is over (rule), and the driver
 //              still works for the others; so does TerminateThread on
 //              threads that make short calls
+//   recording  10,000 commands into a command buffer, which reach the driver
+//              without the gate too
+//
+// The case compares the number of calls that took the gate
+// (MINWINE_VULKAN_GATE_COUNTS): the short ones would add thousands.
 //
 // Self-checking (oracle = no).
 #include "m11_vk.h"
@@ -58,6 +63,25 @@ static int until(volatile LONG *flag) {
     for (int i = 0; !*flag && i < LIMIT; i++)
         Sleep(1);
     return *flag != 0;
+}
+
+static void recording(void) {
+    VkSmallCreateInfo pi = {39, NULL, 0, queue_family};
+    VkHandle pool = 0;
+    ((Create)device_command("vkCreateCommandPool"))(device, &pi, NULL, &pool);
+    VkCommandBufferAllocateInfo bi = {40, NULL, pool, 0, 1};
+    VkDispatchable cb = 0;
+    ((VkResult(VKAPI *)(VkDispatchable, const void *, VkDispatchable *))device_command("vkAllocateCommandBuffers"))(
+        device, &bi, &cb);
+    VkSmallCreateInfo begin = {42, NULL, 0, 0};
+    int ok = cb && ((VkResult(VKAPI *)(VkDispatchable, const void *))device_command("vkBeginCommandBuffer"))(
+                       cb, &begin) == 0;
+    void(VKAPI * width)(VkDispatchable, float) = device_command("vkCmdSetLineWidth");
+    for (int i = 0; ok && i < 10000; i++)
+        width(cb, 1.0f);
+    ok = ok && ((VkResult(VKAPI *)(VkDispatchable))device_command("vkEndCommandBuffer"))(cb) == 0;
+    check("10,000 commands are recorded", ok);
+    ((Destroy)device_command("vkDestroyCommandPool"))(device, pool, NULL);
 }
 
 int main(void) {
@@ -123,6 +147,7 @@ int main(void) {
     }
     check("TerminateThread between short calls", all);
     check("the driver still answers", fence_status(device, fence) == 1);
+    recording();
     VkResult(VKAPI * idle)(VkDispatchable) = device_command("vkDeviceWaitIdle");
     check("vkDeviceWaitIdle", idle(device) == 0);
     ((Destroy)device_command("vkDestroyFence"))(device, fence, NULL);
