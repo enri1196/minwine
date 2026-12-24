@@ -276,6 +276,19 @@ pub extern "system" fn SendInput(count: u32, _inputs: Ptr, size: i32) -> u32 {
     if size != INPUT_SIZE {
         return fail(ERROR_INVALID_PARAMETER);
     }
+    refuse_input(b"SendInput", count);
+    0
+}
+
+/// `void keybd_event(BYTE, BYTE, DWORD, ULONG_PTR)`: one key through
+/// SendInput's path (Learn: superseded by it), so refused as it is (D1201).
+#[unsafe(no_mangle)]
+pub extern "system" fn keybd_event(_key: u8, _scan: u8, _flags: u32, _extra: Ptr) {
+    refuse_input(b"keybd_event", 1);
+}
+
+/// `count` synthetic inputs refused: logged once, ERROR_NOT_SUPPORTED.
+fn refuse_input(function: &[u8], count: u32) {
     if SEND_INPUT_LOGGED.swap(1, Ordering::Relaxed) == 0 {
         let mut n = [0u8; 10];
         let mut i = n.len();
@@ -289,10 +302,12 @@ pub extern "system" fn SendInput(count: u32, _inputs: Ptr, size: i32) -> u32 {
             }
         }
         guest_common::log::log(&[
-            b"user32: SendInput of ",
+            b"user32: ",
+            function,
+            b" of ",
             &n[i..],
             b" inputs refused: synthetic input is not implemented (D405, D428, D905)",
         ]);
     }
-    fail(ERROR_NOT_SUPPORTED)
+    ptr::set_last_error(ERROR_NOT_SUPPORTED);
 }

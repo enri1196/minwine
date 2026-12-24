@@ -7600,3 +7600,19 @@ gdi32.dll ScaleWindowExtEx                         tested   tests=conformance:m1
 gdi32.dll SetViewportExtEx                         tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # MM_ISOTROPIC evens the axes out; ignored in the fixed modes (D1200)
 gdi32.dll SetWindowExtEx                           tested   tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # MM_ISOTROPIC evens the axes out; ignored in the fixed modes (D1200)
 gdi32.dll TranslateCharsetInfo                     partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # TCI_SRCLOCALE is ERROR_NOT_SUPPORTED (D1200)
+# D1201 (M11, WoW64): what BioShock, Batman: Arkham City and the libraries
+# beside them import from user32.
+user32.dll DefMDIChildProcA                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the child messages Learn lists, sent to the client window; minwine has no MDICLIENT class (D1201)
+user32.dll DefMDIChildProcW                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the child messages Learn lists, sent to the client window; minwine has no MDICLIENT class (D1201)
+user32.dll DrawTextA                                tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # DrawTextW over the converted text; DT_MODIFYSTRING converts back (D1201)
+user32.dll DrawTextExA                              tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # DrawTextExW over the converted text (D1201)
+user32.dll FlashWindow                              partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the previous active state; no caption flashes (D1201)
+user32.dll GetMenuCheckMarkDimensions               tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # SM_CXMENUCHECK and SM_CYMENUCHECK (D1201)
+user32.dll GetMenuItemInfoA                         tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # both structure sizes; the text in the code page (D1201)
+user32.dll GetMenuStringA                           tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # D1201
+user32.dll GetWindowContextHelpId                   tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # D1201
+user32.dll InsertMenuItemA                          tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # D1201
+user32.dll SetMenuItemInfoA                         tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # both structure sizes (D1201)
+user32.dll SetWindowContextHelpId                   tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # kept as a window property, which EnumProps lists (D1201)
+user32.dll WaitForInputIdle                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the first wait for a message with an empty queue; a console program is WAIT_FAILED at once (D1201)
+user32.dll keybd_event                              stub     tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # synthetic input out of scope (D405, D428); logged once, nothing inserted, as SendInput (D905, D1201)

@@ -1,0 +1,8 @@
+# M11, D1201, self-checking (tests/guest-progs/m11_user_ansi.c): user32's
+# ANSI menu and text functions, the help context, DefMDIChildProc with a
+# client of the program's own, FlashWindow, keybd_event's refusal and
+# WaitForInputIdle on a graphical and a console child, against Learn. No
+# goldens: it must exit 0 (D49).
+exe = m11_user_ansi.exe
+since = M11
+oracle = no

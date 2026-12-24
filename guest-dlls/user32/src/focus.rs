@@ -570,3 +570,24 @@ pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u3
     }
     1
 }
+
+/// `BOOL FlashWindow(HWND, BOOL invert)` (D1201): FlashWindowEx for the
+/// caption once, or to the window's own state; nonzero when the caption was
+/// drawn as active before the call (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn FlashWindow(hwnd: SPtr, invert: u32) -> u32 {
+    if crate::state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    let active = GetActiveWindow() == GetAncestor(hwnd, 2);
+    let mut info = FlashWInfo {
+        cb_size: size_of::<FlashWInfo>() as u32,
+        hwnd,
+        flags: u32::from(invert != 0),
+        count: 1,
+        ..FlashWInfo::default()
+    };
+    FlashWindowEx(nt_types::narrow(ptr::addr_of(&mut info)));
+    u32::from(active)
+}
