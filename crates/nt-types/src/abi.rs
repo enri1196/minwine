@@ -429,7 +429,7 @@ pub use win32::{
     SecurityFunctionTable, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
     SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
     SystemThreadInformation, SystemTime, ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo,
-    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData, Win32MemoryRegionInformation,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -558,6 +558,24 @@ pub struct UnicodeString {
     pub length: u16,
     pub maximum_length: u16,
     pub buffer: BuffPtr<u16>,
+}
+
+/// The strings within the structures 32-bit code passes (D1222): without it
+/// a nested one would keep its lengths and lose its buffer.
+#[cfg(target_pointer_width = "64")]
+impl Wow64Struct for UnicodeString {
+    const X86_SIZE: usize = UnicodeString32::SIZE;
+
+    fn convert(widen: bool, from: &[u8], to: &mut [u8], map: &mut dyn FnMut(u64) -> u64) {
+        if widen {
+            let Some(UnicodeString32 { length, maximum_length, buffer }) = UnicodeString32::read_from(from) else {
+                return;
+            };
+            UnicodeString { length, maximum_length, buffer: BuffPtr::new(u64::from(buffer)) }.write_to(to);
+        } else if let Some(UnicodeString { length, maximum_length, buffer }) = UnicodeString::read_from(from) {
+            UnicodeString32 { length, maximum_length, buffer: map(buffer.addr()) as u32 }.write_to(to);
+        }
+    }
 }
 
 /// The most bytes a `UNICODE_STRING` built here counts: the even maximum

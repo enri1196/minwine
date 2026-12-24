@@ -15,11 +15,11 @@ use guest_mem::{GuestMemory, GuestMemoryExt};
 use nt_types::NtStatus;
 use nt_types::abi::{
     CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
-    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, NumaNodeRelationship,
-    ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship, SectionBasicInformation,
-    SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32, SystemBasicInformation,
-    SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation, ThreadBasicInformation,
-    UnicodeString, UnicodeString32, Wow64Convert, Wow64Struct,
+    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, MemoryRegionInformation,
+    NumaNodeRelationship, ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship,
+    SectionBasicInformation, SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32,
+    SystemBasicInformation, SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation,
+    ThreadBasicInformation, UnicodeString, UnicodeString32, Win32MemoryRegionInformation, Wow64Convert, Wow64Struct,
 };
 
 use super::{A, Ctx, Fixup, Thunk, handle64, redirect_system32};
@@ -594,7 +594,17 @@ pub(super) fn memory(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             }
             return Ok(());
         }
-        _ => return Err(NtStatus::NOT_IMPLEMENTED),
+        // A buffer too short for all of it gets the documented part (D997).
+        nt_types::memory::MEMORY_REGION_INFORMATION
+            if t.call.args[4] as u32 as usize >= MemoryRegionInformation::X86_SIZE =>
+        {
+            (of::<MemoryRegionInformation>(), Fix::None)
+        }
+        nt_types::memory::MEMORY_REGION_INFORMATION => (of::<Win32MemoryRegionInformation>(), Fix::None),
+        // minwine's own bit is no class of a program's.
+        c if c & nt_types::memory::MEMORY_WORKING_SET_X86 != 0 => return Err(NtStatus::INVALID_INFO_CLASS),
+        // The others are the handler's to refuse.
+        _ => return Ok(()),
     };
     out(t, shape, fix, [3, 4, 5], true)
 }
@@ -680,7 +690,10 @@ pub(super) fn section(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         0 => out(t, Shape::SectionBasic, Fix::None, [2, 3, 4], true),
         // SectionImageInformation.
         1 => out(t, of::<SectionImageInformation>(), Fix::None, [2, 3, 4], true),
-        _ => Err(NtStatus::NOT_IMPLEMENTED),
+        // SectionOriginalBaseInformation.
+        3 => out(t, Shape::Ptr, Fix::None, [2, 3, 4], true),
+        // The others are the handler's to refuse.
+        _ => Ok(()),
     }
 }
 

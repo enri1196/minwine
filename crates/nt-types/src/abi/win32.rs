@@ -532,7 +532,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x1C, no_padding, plain)]
     /// `MEMORY_REGION_INFORMATION` (`NtQueryVirtualMemory` class 3, D997):
     /// the first 32 bytes are Learn's `WIN32_MEMORY_REGION_INFORMATION`;
     /// `PartitionId` and `NodePreference` follow (phnt, inferred). Runtime
@@ -540,14 +540,30 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MemoryRegionInformation {
-        pub allocation_base: u64 = 0,
-        pub allocation_protect: u32 = 8,
+        pub allocation_base: crate::Ptr = 0 | 0x0,
+        pub allocation_protect: u32 = 8 | 0x4,
         /// The `REGION_*` bits (`nt_types::memory`).
-        pub region_type: u32 = 12,
-        pub region_size: u64 = 16,
-        pub commit_size: u64 = 24,
-        pub partition_id: u64 = 32,
-        pub node_preference: u64 = 40,
+        pub region_type: u32 = 12 | 0x8,
+        pub region_size: crate::Ptr = 16 | 0xC,
+        pub commit_size: crate::Ptr = 24 | 0x10,
+        pub partition_id: crate::Ptr = 32 | 0x14,
+        pub node_preference: crate::Ptr = 40 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
+    /// `WIN32_MEMORY_REGION_INFORMATION` (Learn): the first fields of
+    /// [`MemoryRegionInformation`], all that a buffer too short for the rest
+    /// is given (D997). nt-abi narrows it for 32-bit code (D1222).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Win32MemoryRegionInformation {
+        pub allocation_base: crate::Ptr = 0 | 0x0,
+        pub allocation_protect: u32 = 8 | 0x4,
+        pub region_type: u32 = 12 | 0x8,
+        pub region_size: crate::Ptr = 16 | 0xC,
+        pub commit_size: crate::Ptr = 24 | 0x10,
     }
 }
 

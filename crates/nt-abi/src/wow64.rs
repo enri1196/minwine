@@ -20,6 +20,7 @@
 //! on as it is, so the handler answers it with the status Windows gives.
 
 mod info;
+mod native;
 mod window;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
@@ -30,6 +31,7 @@ use nt_types::abi::{
 use nt_types::{NtStatus, RawCall, Sysno};
 
 pub use info::Out;
+pub use native::Native;
 pub use window::Window;
 
 /// What the thunks need of the calling thread and its process.
@@ -273,8 +275,10 @@ fn plan(nr: Sysno) -> Plan {
         S::NtSetInformationVirtualMemory => return Plan::Special,
         S::NtTerminateJobObject => &[V, V],
         S::MinwineAdviseVirtualMemory => &[V, V, V],
-        // x86 CONTEXTs of other threads (D1131),
-        // and the classes with pointer arrays: not converted yet.
+        S::NtCreateUserProcess | S::NtSetTimerEx | S::NtQueryDirectoryObject | S::NtQueryOpenSubKeysEx => {
+            return Plan::Special;
+        }
+        // x86 CONTEXTs of other threads (D1131): not converted yet.
         _ => return Plan::NoneYet,
     })
 }
@@ -322,6 +326,8 @@ pub enum Fixup {
     Processes { guest: u64, len: u32, ret: u64 },
     /// The structures of a `MinwineWindow` operation.
     Window(Window),
+    /// The native calls of [`native`] (D1222).
+    Native(Native),
 }
 
 /// The folders under `System32` that 32-bit code sees unredirected: D1128's
@@ -709,11 +715,10 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         S::NtCompactKeys => t.handles(1, a[0] & 0xFFFF_FFFF, 1024),
         S::NtQueryMultipleValueKey => t.value_entries(1, a[2] as u32 as usize),
         S::NtNotifyChangeMultipleKeys => {
-            // One subordinate key at most here: its OBJECT_ATTRIBUTES.
-            if a[1] as u32 > 1 {
-                return Err(NtStatus::NOT_IMPLEMENTED);
-            }
-            t.args(&[V, V, Oa, V, V, V, Io, V, V, V, V, V])
+            // The one subordinate key's OBJECT_ATTRIBUTES; more are refused
+            // without a look at them.
+            let keys = if a[1] as u32 == 1 { Oa } else { V };
+            t.args(&[V, V, keys, V, V, V, Io, V, V, V, V, V])
         }
         S::NtRemoveIoCompletionEx => {
             use nt_types::abi::FileIoCompletionInformation;
@@ -762,6 +767,10 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         S::NtQueryInformationThread => info::thread(t),
         S::NtSetInformationThread => info::set_thread(t),
         S::NtQuerySection => info::section(t),
+        S::NtCreateUserProcess => native::create_user_process(t),
+        S::NtSetTimerEx => native::set_timer_ex(t),
+        S::NtQueryDirectoryObject => native::query_directory(t),
+        S::NtQueryOpenSubKeysEx => native::open_subkeys(t),
         S::NtQueryInformationToken => info::token(t),
         S::NtQueryMutant => info::mutant(t),
         S::MinwineWindow => window::window(t),
@@ -809,6 +818,7 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
         }
         Fixup::Window(w) if status.is_success() => w.finish(mem)?,
         Fixup::Window(_) => {}
+        Fixup::Native(n) => n.finish(status, mem)?,
         Fixup::ClientId { scratch, guest } if status.is_success() => {
             let c = mem.read_pod(GuestPtr::<ClientId>::new(*scratch)).map_err(av)?;
             let x86 = ClientId32 { unique_process: c.unique_process as u32, unique_thread: c.unique_thread as u32 };
@@ -853,5 +863,7 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
     Ok(())
 }
 
+#[cfg(test)]
+mod native_tests;
 #[cfg(test)]
 mod tests;

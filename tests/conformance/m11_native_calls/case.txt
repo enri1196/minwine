@@ -1,0 +1,10 @@
+# M11, D1222, self-checking (tests/guest-progs/m11_native_calls.c): the
+# native calls that 32-bit code had no conversion for, in x64: NtSetTimerEx,
+# NtQueryDirectoryObject, NtQueryOpenSubKeysEx, MemoryRegionInformation,
+# SectionOriginalBaseInformation and NtCreateUserProcess. No goldens: it must
+# exit 0 (D49).
+exe = m11_native_calls.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 120

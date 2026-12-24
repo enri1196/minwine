@@ -396,8 +396,8 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
-    /// `TIMER_SET_COALESCABLE_TIMER_INFO` (phnt `ntexapi.h`, x64),
+    #[layout(size = 48, x86 = 0x20, no_padding, plain)]
+    /// `TIMER_SET_COALESCABLE_TIMER_INFO` (phnt `ntexapi.h`),
     /// `NtSetTimerEx`'s class 0. It replaces nt-abi
     /// `local::TIMER_SET_COALESCABLE` (48) and the literals
     /// `decode_set_timer_ex` read it at (0, 8, 16, 24, 32, 40). Copied in
@@ -406,17 +406,17 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TimerSetCoalescableTimerInfo {
         /// `LARGE_INTEGER DueTime`.
-        pub due_time: i64 = 0,
+        pub due_time: i64 = 0 | 0x0,
         /// `PTIMER_APC_ROUTINE TimerApcRoutine`.
-        pub timer_apc_routine: u64 = 8,
-        pub timer_context: u64 = 16,
+        pub timer_apc_routine: crate::Ptr = 8 | 0x8,
+        pub timer_context: crate::Ptr = 16 | 0xC,
         /// `PCOUNTED_REASON_CONTEXT WakeContext`.
-        pub wake_context: u64 = 24,
+        pub wake_context: crate::Ptr = 24 | 0x10,
         /// `ULONG Period`, which a negative `LONG` refuses.
-        pub period: u32 = 32,
-        pub tolerable_delay: u32 = 36,
+        pub period: u32 = 32 | 0x14,
+        pub tolerable_delay: u32 = 36 | 0x18,
         /// `PBOOLEAN PreviousState`.
-        pub previous_state: u64 = 40,
+        pub previous_state: crate::Ptr = 40 | 0x1C,
     }
 }
 
