@@ -2230,8 +2230,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_wow64_winsock`, `_wsa_overlapped`, `_winsock_database`,
   `_winsock_address_text` and `m11_wow64_small_dlls`.
 - 32-bit programs, sound (M11, D1147): winmm (the time functions, waveOut and
-  PlaySound) and mmdevapi (WASAPI's shared mode). xaudio2_9 is 64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
+  PlaySound) and mmdevapi (WASAPI's shared mode). Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
   `_playsound`, `_mmdevice` and `m11_wow64_wasapi*`.
+- 32-bit programs, XAudio2 and video (M11, D1185 to D1188): XAudio2 2.9 with
+  X3DAudio and the built-in effects, and Media Foundation's attributes, samples
+  and source reader over a program's own byte stream. Microsoft's own 32-bit
+  XAudio2 2.7, X3DAudio and XAPOFX from the DirectX redistributable load and
+  play. In both widths DirectSound can be created through `CoCreateInstance`, and
+  user32 has `CharUpperA`, `CharLowerA`, `CharUpperBuffA` and `CharLowerBuffA`.
+  Cases `m11_wow64_xaudio2*`, `m11_wow64_dsound*`, `m11_mf_reader`,
+  `m11_char_case_a` and their `m11_wow64_` twins.
 - 32-bit programs, five more DLLs (M11, D1148): usp10, setupapi, winhttp and
   gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
   binding functions (its server and MIDL stubs are 64-bit only). Cases
@@ -2339,7 +2347,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 ## Open
 
 - 32-bit programs (WoW64, M11) lack:
-  - Direct3D 12 (D1155), xaudio2_9 and type libraries for i686;
+  - Direct3D 12 (D1155) and type libraries for i686;
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
   - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
     `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few

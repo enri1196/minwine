@@ -7389,8 +7389,8 @@ dsound.dll	DirectSoundCreate8	later	M11	partial	POST	post-M9	dsound-over-wasapi-
 dsound.dll	DirectSoundEnumerateA	later	M11	partial	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
 dsound.dll	DirectSoundEnumerateW	later	M11	partial	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
 dsound.dll	DirectSoundFullDuplexCreate	later	later	missing	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
-dsound.dll	DllCanUnloadNow	later	later	missing	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
-dsound.dll	DllGetClassObject	later	later	missing	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
+dsound.dll	DllCanUnloadNow	later	M11	implemented	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
+dsound.dll	DllGetClassObject	later	M11	partial	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
 dsound.dll	GetDeviceID	later	later	missing	POST	post-M9	dsound-over-wasapi-m11-post-m9	dsound-m11
 dwmapi.dll	DwmAttachMilContent	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dwmapi.dll	DwmDefWindowProc	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -24063,8 +24063,8 @@ user32.dll	ChangeMenuA	later	later	missing	POST	post-M9	user32-unowned-post-m9	u
 user32.dll	ChangeMenuW	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ChangeWindowMessageFilter	later	later	partial	POST	post-M9	notepadpp-handover-m10-post-m9	m10-notepadpp-handover
 user32.dll	ChangeWindowMessageFilterEx	later	M9	partial	T46	M9	target-blockers	t46-shape
-user32.dll	CharLowerA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
-user32.dll	CharLowerBuffA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	CharLowerA	later	later	tested	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	CharLowerBuffA	later	later	tested	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	CharLowerBuffW	later	M9	implemented	T26	M9	user32-drawing-helpers	t26-user32-drawing
 user32.dll	CharLowerW	later	M9	implemented	T26	M9	user32-drawing-helpers	t26-user32-drawing
 user32.dll	CharNextA	later	M11	tested	POST	post-M9	user32-unowned-post-m9	user32-rest
@@ -24077,8 +24077,8 @@ user32.dll	CharToOemA	later	M9	partial	T26	M9	user32-drawing-helpers	t26-user32-
 user32.dll	CharToOemBuffA	later	M9	partial	T26	M9	user32-drawing-helpers	t26-user32-drawing
 user32.dll	CharToOemBuffW	later	M9	partial	T26	M9	user32-drawing-helpers	t26-user32-drawing
 user32.dll	CharToOemW	later	M9	partial	T26	M9	user32-drawing-helpers	t26-user32-drawing
-user32.dll	CharUpperA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
-user32.dll	CharUpperBuffA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	CharUpperA	later	later	tested	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	CharUpperBuffA	later	later	tested	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	CharUpperBuffW	later	M9	implemented	T26	M9	user32-drawing-helpers	t26-user32-drawing
 user32.dll	CharUpperW	later	M9	implemented	T26	M9	user32-drawing-helpers	t26-user32-drawing
 user32.dll	CheckDBCSEnabledExt	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest

@@ -488,6 +488,9 @@ by a `u32` id. The runtime knows no extension by name.
   - A misaligned or unwritable `Result`: the pointer checks' status.
   - The extension's own failure status passes through unchanged, and
     `Result` is not written.
+- **32-bit callers** (D1186). The five arguments are 64-bit values in both
+  widths, and a block's fields have the same fixed widths, so one block
+  layout serves both. Of the 32-bit DLLs only the media ones call it.
 - **What an extension is given** (`runtime::extension::Call`): the
   operation, the block, the guest's memory, the log, and `paths` (D1043), which
   converts file names over the process's namespace. `host_path` takes an
@@ -5312,6 +5315,7 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS` (ChannelCount above 0) and gets the last pass's peak and RMS levels in the program's arrays, ChannelCount of each (at most 64), those past the meter's channels 0 (D560 item 5, D561, D563) |
 | 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
 | 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
+| 46 `EFFECT_KIND` | voice, index | high half the effect's kind (34's code), `XAUDIO2_E_INVALID_CALL` past the chain; the 32-bit DLLs ask it to widen the meter's level pointers (D1185) |
 
 **Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
 struct in `nt_types::window::xaudio2` that xaudio2_9 and the runtime both
@@ -5382,9 +5386,9 @@ one more shared-mode stream.
 
 **Exports**, at Windows' ordinals (not yet confirmed by a native export
 dump, D818): `DirectSoundCreate` 1, `DirectSoundEnumerateA` 2,
-`DirectSoundEnumerateW` 3, `DirectSoundCreate8` 11. Windows' other eight
-exports (`DllCanUnloadNow` 4, `DllGetClassObject` 5, the capture and
-full-duplex functions 6 to 8, 10 and 12, `GetDeviceID` 9) are absent
+`DirectSoundEnumerateW` 3, `DllCanUnloadNow` 4, `DllGetClassObject` 5
+(D1188), `DirectSoundCreate8` 11. Windows' other six exports (the capture
+and full-duplex functions 6 to 8, 10 and 12, `GetDeviceID` 9) are absent
 (GetProcAddress NULL, D735's rule).
 
 **Objects.** Each COM object the program holds is a zeroed 16-byte
@@ -7222,7 +7226,7 @@ ntdll under a registration at `fs:[0]` (D1143).
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
 
 **DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
-D1147, D1148, D1150, D1151, D1165, D1171, D1175: ntdll, kernelbase, kernel32,
+D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1185, D1186: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
@@ -7230,7 +7234,7 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, and the programs `regsvr32.exe` and
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, mfplat, mfreadwrite, and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
@@ -7245,7 +7249,8 @@ forwarders and aliases where they are another function's (D1150). The DLLs'
 preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
 `0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
-msvcp140_2 `0x6E40_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
+msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, mfplat `0x6D40_0000`,
+mfreadwrite `0x6D00_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
 processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
 `nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL
 fails the load (D1135). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`
