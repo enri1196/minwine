@@ -19,6 +19,8 @@
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
 //! - [`symlink`]: symbolic links (M11, D833);
+//! - [`procinfo`], [`residency`]: process and system information, code
+//!   writes, page locks and page advice (M11, D1111, D1112);
 //! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
@@ -35,15 +37,20 @@ extern crate alloc;
 pub mod actctx;
 pub mod ansi;
 mod base;
+pub mod beep;
 pub mod console;
 mod copy;
 pub mod cpu;
+pub mod cpu_sets;
 pub mod create;
+pub mod cycles;
+mod datafile;
 pub mod env;
 pub mod error;
 pub mod except;
 pub mod fiber;
 pub mod file;
+pub mod file2;
 pub mod file_version;
 pub mod fileops;
 pub mod find;
@@ -61,9 +68,11 @@ pub mod pipe;
 pub mod pool;
 pub mod power;
 pub mod process;
+pub mod procinfo;
 pub mod psapi;
 pub mod registry;
 pub mod registry_a;
+pub mod residency;
 pub mod resource;
 pub mod security;
 pub mod shlwapi;
@@ -76,6 +85,7 @@ pub mod tls;
 pub mod uilang;
 pub mod version;
 pub mod volume;
+pub mod working_set;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -114,3 +124,4 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
 
 pub mod nls;
 pub mod nls_a;
+pub mod nls_text;

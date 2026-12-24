@@ -289,21 +289,25 @@ pub extern "system" fn VirtualQuery(addr: Ptr, info: Ptr, len: Ptr) -> u64 {
     )
 }
 
-/// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)`: pages cannot be
-/// pinned in memory; fails closed.
+/// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): the pages
+/// are locked in the host's memory (`mlock`). Learn: they must be committed
+/// and accessible, and a process may lock its minimum working set less a
+/// small overhead (`SetProcessWorkingSetSize`): past it
+/// `ERROR_WORKING_SET_QUOTA`, which the host's own limit gives too
+/// (`RLIMIT_MEMLOCK`). The other errors are inferred: `ERROR_NOACCESS` for
+/// a page not committed or not accessible, `ERROR_INVALID_PARAMETER` for
+/// size 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualLock(_addr: Ptr, _size: Ptr) -> u32 {
-    let _addr = nt_types::wide(_addr);
-    let _size = nt_types::wide(_size);
-    fail(err::NOT_SUPPORTED)
+pub extern "system" fn VirtualLock(addr: Ptr, size: Ptr) -> u32 {
+    crate::residency::lock(true, nt_types::wide(addr), nt_types::wide(size))
 }
 
-/// `BOOL VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize)`
+/// `BOOL VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): one call
+/// unlocks a page however often it was locked, and a range with a page that
+/// is not locked is `ERROR_NOT_LOCKED` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualUnlock(_addr: Ptr, _size: Ptr) -> u32 {
-    let _addr = nt_types::wide(_addr);
-    let _size = nt_types::wide(_size);
-    fail(err::NOT_SUPPORTED)
+pub extern "system" fn VirtualUnlock(addr: Ptr, size: Ptr) -> u32 {
+    crate::residency::lock(false, nt_types::wide(addr), nt_types::wide(size))
 }
 
 // ------------------------------------------------------------ heaps

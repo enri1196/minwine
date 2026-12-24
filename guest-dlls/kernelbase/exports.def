@@ -1000,3 +1000,104 @@ WerRegisterRuntimeExceptionModule
 OpenThreadToken
 AccessCheck
 GetFileSecurityW
+; D1107: thread and process CPU sets, processor groups, thread information
+; and cycle times (cpu.rs, cpu_sets.rs, cycles.rs).
+GetThreadInformation
+GetThreadGroupAffinity
+GetProcessGroupAffinity
+GetThreadSelectedCpuSets
+GetThreadSelectedCpuSetMasks
+SetThreadSelectedCpuSetMasks
+GetProcessDefaultCpuSets
+GetProcessDefaultCpuSetMasks
+SetProcessDefaultCpuSets
+SetProcessDefaultCpuSetMasks
+QueryProcessAffinityUpdateMode
+SetProcessAffinityUpdateMode
+QueryThreadCycleTime
+QueryProcessCycleTime
+QueryIdleProcessorCycleTime
+QueryIdleProcessorCycleTimeEx
+GetProcessorSystemCycleTime
+EnableProcessOptionalXStateFeatures
+; D1119 to D1122: old and new kernel32 functions whose code is kernelbase's
+; on Windows too (run 49113584341).
+Beep
+RegisterWaitForSingleObjectEx
+CreateDirectory2A
+CreateDirectory2W
+RemoveDirectory2A
+RemoveDirectory2W
+DeleteFile2A
+DeleteFile2W
+CreateFile3
+OpenFileById
+GetFileInformationByName
+GetNamedPipeAttribute
+ReleasePseudoConsole
+; M11 (D1110 to D1112): process settings and information, code writes, page
+; advice, mappings and NUMA.
+GetProcessInformation
+SetProcessInformation
+GetProcessPriorityBoost
+SetProcessPriorityBoost
+GetProcessShutdownParameters
+SetProcessShutdownParameters
+GetProcessVersion
+GetProcessWorkingSetSize
+GetProcessWorkingSetSizeEx
+SetProcessWorkingSetSize
+SetProcessWorkingSetSizeEx
+GetSystemTimes
+GetSystemFileCacheSize
+SetSystemFileCacheSize
+CheckRemoteDebuggerPresent
+WriteProcessMemory
+MapViewOfFileExNuma
+CreateFileMappingNumaW
+GetNumaProximityNodeEx
+SetProcessMitigationPolicy
+IsProcessCritical
+SetProcessDynamicEHContinuationTargets
+SetProcessDynamicEnforcedCetCompatibleRanges
+GetMachineTypeAttributes
+DiscardVirtualMemory
+OfferVirtualMemory
+ReclaimVirtualMemory
+PrefetchVirtualMemory
+CreateFileMappingFromApp
+MapViewOfFileFromApp
+UnmapViewOfFileEx
+GetNumaNodeProcessorMask2
+; M11 (D1116, D1117): text searches, folding, normalization and domain names
+; (nls_text.rs).
+GetSystemDefaultLCID
+ConvertDefaultLocale
+FindNLSString
+FindNLSStringEx
+FindStringOrdinal
+FoldStringA
+FoldStringW
+NormalizeString
+IsNormalizedString
+IdnToAscii
+IdnToNameprepUnicode
+IdnToUnicode
+; M11 (D1118): the rest of the process status functions (working_set.rs).
+K32EmptyWorkingSet
+K32EnumDeviceDrivers
+K32EnumPageFilesA
+K32EnumPageFilesW
+K32GetDeviceDriverBaseNameA
+K32GetDeviceDriverBaseNameW
+K32GetDeviceDriverFileNameA
+K32GetDeviceDriverFileNameW
+K32GetMappedFileNameA
+K32GetMappedFileNameW
+K32GetProcessImageFileNameA
+K32GetProcessImageFileNameW
+K32GetWsChanges
+K32GetWsChangesEx
+K32InitializeProcessForWsWatch
+K32QueryWorkingSet
+K32QueryWorkingSetEx

@@ -7,7 +7,8 @@ use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE
 use nt_types::memory::{
     PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESS_HANDLE_COUNT, PROCESS_INSTRUMENTATION_CALLBACK,
     PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_BASIC_INFORMATION, SYSTEM_CPU_SET_INFORMATION,
-    SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, SYSTEM_PROCESSOR_INFORMATION,
+    SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION,
+    SYSTEM_PROCESSOR_IDLE_CYCLE_TIME_INFORMATION, SYSTEM_PROCESSOR_INFORMATION,
 };
 use nt_types::{Handle, NtStatus};
 
@@ -95,15 +96,18 @@ pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buf
     Ok(out)
 }
 
-/// `NtSetInformationProcess` (D990). Only `ProcessInstrumentationCallback`
-/// is served: nt-abi checked its buffer's alignment and length and copied
+/// `NtSetInformationProcess` (D990). `ProcessInstrumentationCallback` is
+/// served here, D1107's two classes by `cpu_sets`: nt-abi checked its buffer's alignment and length and copied
 /// it; here the handle (`PROCESS_SET_INFORMATION`, a thread handle is
 /// `STATUS_OBJECT_TYPE_MISMATCH` as native run 50495258775 shows) and, in
 /// the 16-byte form, `Version` 0 (inferred: phnt names no other). The
 /// callback itself lives in ntdll, which installs it once this succeeds.
 /// Another process's callback is `STATUS_NOT_SUPPORTED`; other classes
 /// are `STATUS_NOT_IMPLEMENTED`, or an invalid class past the last one.
-pub(crate) fn set_process(b: &NtLayer, h: Handle, class: u32, data: &[u8]) -> Result<NtReply, NtStatus> {
+pub(crate) fn set_process(b: &mut NtLayer, h: Handle, class: u32, data: &[u8]) -> Result<NtReply, NtStatus> {
+    if let Some(r) = crate::cpu_sets::set_process(b, h, class, data) {
+        return r.map(NtReply::Status);
+    }
     if class != PROCESS_INSTRUMENTATION_CALLBACK {
         return Err(if class < MAX_PROCESS_CLASS { NtStatus::NOT_IMPLEMENTED } else { NtStatus::INVALID_INFO_CLASS });
     }
@@ -331,7 +335,8 @@ pub(crate) fn query_processes(
 /// `NtQuerySystemInformationEx` (D777): the processor records for the
 /// `LOGICAL_PROCESSOR_RELATIONSHIP` in `input`, or the CPU sets (the input
 /// an optional process handle, which changes nothing: no CPU set is
-/// allocated). A short buffer is `STATUS_INFO_LENGTH_MISMATCH` with the
+/// allocated), or the processors' idle or interrupt cycles (D1107). A short
+/// buffer is `STATUS_INFO_LENGTH_MISMATCH` with the
 /// length needed; another class is `STATUS_INVALID_INFO_CLASS` (inferred:
 /// phnt's class numbers, and the statuses, are not observed).
 pub(crate) fn query_system_ex(
@@ -354,6 +359,9 @@ pub(crate) fn query_system_ex(
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             b.topology().cpu_sets()
+        }
+        SYSTEM_PROCESSOR_IDLE_CYCLE_TIME_INFORMATION | SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION => {
+            crate::cycles::processors(b, class, input)?
         }
         c if c < MAX_SYSTEM_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),

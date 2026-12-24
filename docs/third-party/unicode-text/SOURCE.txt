@@ -1,0 +1,34 @@
+The Unicode data and the RFC 3454 tables in minwine (D1116)
+
+ntdll.dll holds tables that Unicode normalization and internationalized
+domain names need (RtlNormalizeString, RtlIdnToAscii and their relatives, and
+the kernel32 functions over them). `cargo xtask unicode-tables` writes them
+into crates/rtl/src/unicode_data.rs from two sources.
+
+1. Decompositions, compositions and combining classes
+   Author:   Unicode, Inc.
+   Data:     Unicode Character Database 18.0.0,
+             https://www.unicode.org/Public/18.0.0/ucd/
+   Through:  the Rust crate unicode-normalization 0.1.26 (MIT OR Apache-2.0),
+             https://crates.io/crates/unicode-normalization
+             crate SHA-256 75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d
+             The crate runs in the generator and in tests. None of its code is
+             in minwine.
+   Licence:  Unicode License v3, LICENSE-UNICODE beside this file, copied byte
+             for byte from the crate
+             (SHA-256 f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1).
+
+2. The tables of "stringprep"
+   Title:    Preparation of Internationalized Strings ("stringprep"), RFC 3454
+   Authors:  P. Hoffman, M. Blanchet; published by the IETF
+   Source:   https://www.rfc-editor.org/rfc/rfc3454.txt
+             SHA-256 eb722fa698fb7e8823b835d9fd263e4cdb8f1c7b0d234edf7f0e3bd2ccbb2c79
+   Copied:   tables A.1, B.1, B.2, C.1.2, C.2.2, C.3 to C.9, D.1 and D.2
+   Changed:  converted to the source form of the generated file, the names and
+             comments left out, neighbouring ranges joined
+   Licence:  the RFC's copyright statement, RFC3454-COPYRIGHT.txt beside this
+             file
+             (SHA-256 475ba3686069755d12800946f4b1e426d711e4573ad86813d5f03ce038c2e1da).
+
+RFC 3454 is defined on Unicode 3.2 and the normalization data is Unicode 18.
+Nameprep's own tables treat what Unicode 3.2 did not have as unassigned.

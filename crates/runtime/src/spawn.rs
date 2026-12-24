@@ -19,7 +19,7 @@ use nt_abi::{NtReply, Output};
 use nt_types::abi::{ClientId, Context};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
-use sys::entry::GuestReturn;
+use sys::entry::{GuestReturn, StartReturn};
 use sys::gate::GateResult;
 
 use crate::dispatch::{InitError, Runtime, SysCaller, completion, lock, status};
@@ -163,10 +163,15 @@ impl<H: Host> Runtime<H> {
             Err(RunError::StackTooLarge(_)) => return undo(NtStatus::INVALID_PARAMETER),
             Err(_) => return undo(NtStatus::NO_MEMORY),
         };
-        // What NtGetContextThread reports until the thread starts (D792).
+        let info = ThreadInfo::new(tid, mem.teb);
+        // What NtGetContextThread reports until the thread starts (D792),
+        // and how other threads stop it afterwards (D1106).
         if let Some(g) = &self.in_process {
+            let context = initial_context(start_at, ct.start, ct.argument, mem.stack_base - START_GAP);
+            info.park.set_start(&context);
             g.with_nt_layer(|nt| {
-                nt.set_start_context(tid, &initial_context(start_at, &ct, mem.stack_base - START_GAP))
+                nt.set_start_context(tid, &context);
+                nt.set_thread_park(tid, info.park.clone());
             });
         }
         if publish {
@@ -183,7 +188,6 @@ impl<H: Host> Runtime<H> {
                 return undo(out.status);
             }
         }
-        let info = ThreadInfo::new(tid, mem.teb);
         self.threads.add(info.clone());
         let ctx = CallCtx { pid: self.ctx.pid, tid };
         let job = ThreadJob {
@@ -277,35 +281,41 @@ impl<H: Host> Runtime<H> {
         match self.thread_started(job.info.teb) {
             Completion::Return(s) if s.is_success() => {}
             Completion::ExitProcess(code) => return Ok(Ended::Process(code)),
-            Completion::Park => sys::park::park_now(),
+            Completion::Park => {
+                sys::park::killed_or_park();
+            }
             // Terminated before it ran, or refused.
             _ => return Ok(Ended::Thread),
         }
+        let ended = if sys::park::killed().is_some() { Ok(Ended::Thread) } else { self.run_started(job, &caller) };
+        // Another thread ended it (D1106).
+        match self.finish_killed_thread(job.ctx.tid) {
+            Some(code) => Ok(Ended::Process(code)),
+            None => ended,
+        }
+    }
+
+    /// The thread's run once it has passed its start gate.
+    fn run_started(&self, job: &ThreadJob, caller: &SysCaller) -> Result<Ended, RunError> {
         // A context NtSetContextThread gave before the thread passed its
         // gate (D792): it goes on the stack below its RSP, and the
         // thread's start calls (DLL_THREAD_ATTACH, APCs) run below it, as
         // LdrInitializeThunk runs below the initial context on Windows
         // (inferred); then RtlRestoreContext loads it.
         // 32-bit start contexts are not converted yet (D1132).
+        let wow64 = self.wow64_process.get().is_some();
         let restore = match self
             .in_process
             .as_ref()
             .filter(|_| !wow64)
             .and_then(|g| g.with_nt_layer(|nt| nt.take_start_context(job.ctx.tid)))
         {
-            Some(c) => match self.place_start_context(&c) {
-                Some(at) => {
-                    caller.set_stack_top(at);
-                    Some(at)
-                }
-                None => {
-                    self.log(&format!(
-                        "thread {}: its start context (RSP {:#x}) cannot be placed; the thread ends",
-                        job.ctx.tid, c.rsp
-                    ));
-                    return Ok(Ended::Thread);
-                }
-            },
+            Some(c) => {
+                job.info.park.set_start(&c);
+                let Some(at) = self.place_start_context(&c) else { return Ok(Ended::Thread) };
+                caller.set_stack_top(at);
+                Some(c)
+            }
             None => None,
         };
         match self.thread_attach(job.info.teb, job.flags & th::SKIP_THREAD_ATTACH == 0) {
@@ -322,23 +332,23 @@ impl<H: Host> Runtime<H> {
             Err(GateResult::Exit(code)) => return Ok(Ended::Process(code)),
             Err(_) => return Ok(Ended::Thread),
         }
-        let r = match restore {
-            Some(at) => sys::entry::enter_guest(self.context_restore.load(Ordering::Relaxed), at, [at, 0, 0]),
+        let top = job.mem.stack_base - START_GAP;
+        let r = if wow64 {
             // The 32-bit RtlUserThreadStart(start, argument), stdcall (D1131).
-            None if wow64 => sys::wow64::enter_guest32(
-                job.start_at as u32,
-                (job.mem.stack_base - START_GAP) as u32,
-                &[job.start as u32, job.argument as u32],
-            ),
-            None => sys::entry::enter_guest(job.start_at, job.mem.stack_base - START_GAP, [job.start, job.argument, 0]),
+            sys::wow64::enter_guest32(job.start_at as u32, top as u32, &[job.start as u32, job.argument as u32])
+                .map(Some)
+        } else {
+            self.enter_start(initial_context(job.start_at, job.start, job.argument, top), restore)
         }
         .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
         Ok(match r {
-            GuestReturn::ThreadExited(_) => Ended::Thread,
-            GuestReturn::Exited(code) => Ended::Process(code),
+            // Its context could not be placed.
+            None => Ended::Thread,
+            Some(GuestReturn::ThreadExited(_)) => Ended::Thread,
+            Some(GuestReturn::Exited(code)) => Ended::Process(code),
             // RtlUserThreadStart never returns; if it did, end the thread
             // as RtlExitUserThread would.
-            GuestReturn::Returned(code) => match self.exit_thread(sys::entry::IntegerReturn(code).u32()) {
+            Some(GuestReturn::Returned(code)) => match self.exit_thread(sys::entry::IntegerReturn(code).u32()) {
                 GateResult::Exit(code) => Ended::Process(code),
                 _ => Ended::Thread,
             },
@@ -449,12 +459,12 @@ const START_GAP: u64 = 0x798 - START_RSP_BELOW_TOP;
 /// word (as `RtlInitializeContext` gives). Windows' RIP, RCX and RDX for a
 /// suspended thread are as widely described; its RSP, 0x798 below the
 /// stack base, was observed (D799).
-fn initial_context(start_at: u64, ct: &CreateThread, stack_top: u64) -> Context {
+pub(crate) fn initial_context(start_at: u64, start: u64, argument: u64, stack_top: u64) -> Context {
     let mut c = Context {
         context_flags: Context::FULL | Context::SEGMENTS,
         rip: start_at,
-        rcx: ct.start,
-        rdx: ct.argument,
+        rcx: start,
+        rdx: argument,
         rsp: stack_top - START_RSP_BELOW_TOP,
         eflags: 0x202,
         seg_cs: Context::USER_CS,
@@ -473,15 +483,70 @@ fn initial_context(start_at: u64, ct: &CreateThread, stack_top: u64) -> Context 
 
 impl<H: Host> Runtime<H> {
     /// Write a start context `c` on the guest stack below its RSP, 64-byte
-    /// aligned (D792): its address, or `None` if it cannot be written or
-    /// ntdll has no `RtlRestoreContext`.
+    /// aligned (D792): its address, or `None`, logged, if it cannot be
+    /// written or ntdll has no `RtlRestoreContext`: the thread ends.
     fn place_start_context(&self, c: &Context) -> Option<u64> {
-        if self.context_restore.load(Ordering::Relaxed) == 0 {
-            return None;
+        let place = || {
+            if self.context_restore.load(Ordering::Relaxed) == 0 {
+                return None;
+            }
+            let at = c.rsp.checked_sub(core::mem::size_of::<Context>() as u64)? & !63;
+            self.mem.write(at, &guest_mem::to_bytes(c)).ok()?;
+            Some(at)
+        };
+        let at = place();
+        if at.is_none() {
+            let (tid, rsp) = (self.tid(), c.rsp);
+            self.log(&format!("thread {tid}: its start context (RSP {rsp:#x}) cannot be placed; the thread ends"));
         }
-        let at = c.rsp.checked_sub(core::mem::size_of::<Context>() as u64)? & !63;
-        self.mem.write(at, &guest_mem::to_bytes(c)).ok()?;
-        Some(at)
+        at
+    }
+
+    /// The calling thread enters guest code as `start` says, or with the
+    /// registers `restore` if `NtSetContextThread` gave it some, before it
+    /// ran (D792) or up to this very moment (D1106). `None`: they could not
+    /// be placed.
+    pub(crate) fn enter_start(
+        &self,
+        start: Context,
+        mut restore: Option<Context>,
+    ) -> Result<Option<GuestReturn>, sys::entry::EntryError> {
+        loop {
+            let r = match &restore {
+                Some(c) => {
+                    let Some(at) = self.place_start_context(c) else { return Ok(None) };
+                    sys::entry::enter_start(self.context_restore.load(Ordering::Relaxed), at, [at, 0, 0])?
+                }
+                None => {
+                    let top = start.rsp + START_RSP_BELOW_TOP;
+                    sys::entry::enter_start(start.rip, top, [start.rcx, start.rdx, 0])?
+                }
+            };
+            match r {
+                StartReturn::Ended(r) => return Ok(Some(r)),
+                StartReturn::Changed(c, flags) => restore.get_or_insert(start).copy_parts(&c, flags),
+            }
+        }
+    }
+
+    /// The calling thread `tid`, past its start gate, has left guest code
+    /// for good. If another thread ended it (D1106), it gives back what it
+    /// holds here, as one that calls `NtTerminateThread` itself keeps
+    /// nothing: the loader lock and its windows. No `DLL_THREAD_DETACH` and
+    /// no TLS callback runs (`TerminateThread`'s documentation). Then its
+    /// NT object is signaled. The process's exit code if it was the last.
+    pub(crate) fn finish_killed_thread(&self, tid: u32) -> Option<u32> {
+        sys::park::killed()?;
+        let gateway = self.in_process.as_ref()?;
+        self.loader.release_all(tid);
+        let _ = self.shutdown_windows();
+        match gateway.with_nt_layer(|nt| nt.finish_killed_thread(tid))? {
+            NtReply::ExitProcess { exit_status } => {
+                self.note_exit_recorded();
+                Some(exit_status)
+            }
+            _ => None,
+        }
     }
 }
 

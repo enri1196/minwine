@@ -257,7 +257,7 @@ Designed before starting: D69 to D74.
   A wait blocks the calling thread's broker worker. No object state is shared with the guest and there is no `futex_waitv` (D62, D69). The engine follows ntsync's interface; no kernel device is used (D239). `NtDelayExecution` and `NtYieldExecution` are `Local` (D74).
 - `NtWaitForAlertByThreadId`/`NtAlertThreadByThreadId` are `Local` calls on a futex in runtime memory. In ntdll, `RtlWaitOnAddress` is built on them, and on it SRW locks, condition variables, `InitOnce` and critical-section contention. Heaps get a lock each (D73).
 - The ring spins for about 2 µs before sleeping, on both sides, if `cargo xtask bench` shows it pays (D70).
-- `NtTerminateThread` works on the current thread only; for any other thread it returns `STATUS_NOT_IMPLEMENTED`. Process exit while threads are running parks the other threads at a safe point, cancels their broker waits, detaches the DLLs on the exiting thread, then uses `exit_group` (D72).
+- `NtTerminateThread` works on the current thread only; for any other thread it returns `STATUS_NOT_IMPLEMENTED` (since D1106 it ends any thread of the process). Process exit while threads are running parks the other threads at a safe point, cancels their broker waits, detaches the DLLs on the exiting thread, then uses `exit_group` (D72).
 - **Exit:** a multi-threaded producer/consumer test and a test of TLS plus `DLL_THREAD_ATTACH` pass 1000 times in a row.
 
 ### M7: SEH and C++ exceptions (3 to 5 weeks)

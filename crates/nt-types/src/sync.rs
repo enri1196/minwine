@@ -217,6 +217,7 @@ pub mod job {
     /// `JOB_OBJECT_LIMIT_*`: the basic structure's flags (0x1 to 0x80), the
     /// extended one's (to `SUBSET_AFFINITY`), and the two minwine acts on.
     pub const LIMIT_SCHEDULING_CLASS: u32 = 0x0080;
+    pub const LIMIT_BREAKAWAY_OK: u32 = 0x0800;
     pub const LIMIT_SILENT_BREAKAWAY_OK: u32 = 0x1000;
     pub const LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
     pub const BASIC_LIMIT_VALID: u32 = 0x00FF;
@@ -240,6 +241,7 @@ pub mod process {
     pub const QUERY_INFORMATION: u32 = 0x0400;
     pub const SUSPEND_RESUME: u32 = 0x0800;
     pub const QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    pub const SET_LIMITED_INFORMATION: u32 = 0x2000;
     pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0xFFFF;
     pub const MAPPING: Mapping = Mapping {
         read: STANDARD_RIGHTS | VM_READ | QUERY_INFORMATION,
@@ -331,8 +333,18 @@ pub mod thread {
     pub const IS_IO_PENDING: u32 = 16;
     pub const HIDE_FROM_DEBUGGER_CLASS: u32 = 17;
     pub const IS_TERMINATED: u32 = 20;
+    /// `ThreadCycleTime`: a `THREAD_CYCLE_TIME_INFORMATION`, the accumulated
+    /// cycles and the current cycle count (this class and the ones D1107
+    /// adds below have phnt's numbers, not observed).
+    pub const CYCLE_TIME: u32 = 23;
+    /// `ThreadPagePriority`: the memory priority, a `ULONG` (D1107).
+    pub const PAGE_PRIORITY: u32 = 24;
     pub const SUSPEND_COUNT: u32 = 35;
     pub const NAME_INFORMATION: u32 = 38;
+    /// `ThreadSelectedCpuSets`: a `KAFFINITY` per processor group (D1107).
+    pub const SELECTED_CPU_SETS: u32 = 39;
+    /// `ThreadDynamicCodePolicyInfo`: a `ULONG` (D1107).
+    pub const DYNAMIC_CODE_POLICY: u32 = 42;
     /// One past the last class 10.0.26100 defines (`MaxThreadInfoClass`):
     /// r1 `classes-thread-query`, 59 the last valid one, 60 and up
     /// `STATUS_INVALID_INFO_CLASS` (D597).

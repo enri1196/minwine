@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M6
-- **Amended by:** D436, D536, D795, D805, D836, D978, D1018
+- **Amended by:** D436, D536, D795, D805, D836, D978, D1018, D1106, D1107
 - **Superseded by:** —
 
 Answered by the user at the start of M6, then refined while building it.

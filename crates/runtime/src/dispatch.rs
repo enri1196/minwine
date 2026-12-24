@@ -32,6 +32,10 @@ use nt_abi::{NtReply, Output};
 use nt_types::abi::{Peb, Plain};
 use nt_types::file::access;
 use nt_types::layout::PAGE_SIZE;
+use nt_types::memory::{
+    MEMORY_MAPPED_FILENAME_INFORMATION, MEMORY_WORKING_SET_EX_INFORMATION, MEMORY_WORKING_SET_INFORMATION,
+    MEMORY_WORKING_SET_X86,
+};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
 use sys::entry::{GuestReturn, IntegerReturn, Win64CallFrame};
@@ -289,8 +293,9 @@ pub(crate) fn completion(c: Completion) -> GateResult {
         Completion::Return(s) => status(s),
         Completion::ExitProcess(code) => GateResult::Exit(code),
         Completion::ExitThread(code) => GateResult::ExitThread(code),
-        // The call was cancelled or is not served: the process exits.
-        Completion::Park => sys::park::park_now(),
+        // The call was cancelled or is not served: the process exits, or
+        // another thread ends this one (D1106).
+        Completion::Park => GateResult::ExitThread(sys::park::killed_or_park()),
     }
 }
 
@@ -700,6 +705,11 @@ impl<H: Host> Runtime<H> {
             cur.info.park.set_in_broker(false);
         }
         c
+    }
+
+    /// The NT layer recorded the process's exit without a gateway call.
+    pub(crate) fn note_exit_recorded(&self) {
+        self.exit_recorded.store(true, Ordering::Release);
     }
 
     /// The process ends with `code`. Every orderly exit goes through the
@@ -1323,11 +1333,10 @@ impl<H: Host> Runtime<H> {
                             (e, b)
                         })
                     });
-                    blocked(|| {
-                        while let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
-                            std::thread::sleep(left);
-                        }
-                    });
+                    let left = until.saturating_duration_since(Instant::now());
+                    // True if another thread ends this one meanwhile
+                    // (D1106): it does as it leaves the gate.
+                    blocked(|| sys::park::sleep_unless_killed(Some(left)));
                     if let Some((e, b)) = port {
                         e.end_blocking(b);
                     }
@@ -1492,14 +1501,31 @@ impl<H: Host> Runtime<H> {
             // D988: the handle through the NT layer, the copy on the VA
             // manager's view, outside its lock.
             LocalRequest::ReadVirtualMemory { process, address, buffer, length, bytes_read } => {
-                let own = match process {
-                    Handle::CURRENT_PROCESS => Ok(()),
-                    h => match self.in_process.as_ref() {
-                        Some(g) => g.with_nt_layer(|nt| nt.own_process(h, nt_types::sync::process::VM_READ)),
-                        None => Err(NtStatus::INVALID_HANDLE),
-                    },
-                };
+                let own = self.own_process(process, nt_types::sync::process::VM_READ);
                 status(local::read_virtual_memory(&self.vm, mem, own, (address, buffer, length, bytes_read)))
+            }
+            // D1111: the memory calls of `VirtualLock`, `WriteProcessMemory`,
+            // `DiscardVirtualMemory` and `PrefetchVirtualMemory`.
+            LocalRequest::WriteVirtualMemory { process, address, buffer, length, bytes_written } => {
+                use nt_types::sync::process::{VM_OPERATION, VM_WRITE};
+                let own = self.own_process(process, VM_WRITE | VM_OPERATION);
+                status(local::write_virtual_memory(&self.vm, mem, own, (address, buffer, length, bytes_written)))
+            }
+            LocalRequest::LockVirtualMemory { lock, process, base_ptr, base, size_ptr, size, map_type } => {
+                let minimum = match &self.in_process {
+                    Some(g) => g.with_nt_layer(|nt| nt.working_set_minimum()),
+                    None => nt_types::procinfo::DEFAULT_WORKING_SET_MIN,
+                };
+                let how = (lock, map_type, local::lock_limit(minimum));
+                let r = local::lock(&mut self.lock_vm(), how, process, (base_ptr, base), (size_ptr, size));
+                reply(r, mem)
+            }
+            LocalRequest::PrefetchVirtualMemory { process, ranges } => {
+                let own = self.own_process(process, nt_types::sync::process::VM_OPERATION);
+                status(local::prefetch(&mut self.lock_vm(), own, &ranges))
+            }
+            LocalRequest::AdviseVirtualMemory { operation, base, size } => {
+                status(local::advise(&mut self.lock_vm(), operation, base, size))
             }
             LocalRequest::FlushVirtualMemory { process, base_ptr, base, size_ptr, size, io_status } => {
                 let plan = local::flush_plan(&self.lock_vm(), process, base, size);
@@ -1528,6 +1554,34 @@ impl<H: Host> Runtime<H> {
                     Output::io_status(io_status, result, 0),
                 ];
                 reply(NtReply::Out { status: result, outputs }, mem)
+            }
+            // D1118: these need the page map, the module list or the name
+            // space, and copy in and out around the VA manager's lock.
+            LocalRequest::QueryVirtualMemory { process, address, class, buffer, length, return_length }
+                if matches!(
+                    class & !MEMORY_WORKING_SET_X86,
+                    MEMORY_WORKING_SET_INFORMATION | MEMORY_WORKING_SET_EX_INFORMATION
+                ) || class == MEMORY_MAPPED_FILENAME_INFORMATION =>
+            {
+                use crate::working_set::{self as ws, Mapped, Width};
+                let answer = ws::Answer { buffer: buffer.addr(), length, return_length };
+                let width = if class & MEMORY_WORKING_SET_X86 == 0 { Width::X64 } else { Width::X86 };
+                status(match class & !MEMORY_WORKING_SET_X86 {
+                    MEMORY_WORKING_SET_INFORMATION => ws::query(&self.vm, mem, process, width, answer),
+                    MEMORY_WORKING_SET_EX_INFORMATION => ws::query_ex(&self.vm, mem, process, width, answer),
+                    _ => {
+                        let name = |what| match what {
+                            Mapped::Module(base) => {
+                                lock(&self.modules).path_of(base).map(str::to_string).ok_or(NtStatus::INVALID_ADDRESS)
+                            }
+                            Mapped::File(host) => {
+                                let g = self.in_process.as_ref().ok_or(NtStatus::NOT_SUPPORTED)?;
+                                Ok(g.with_nt_layer(|nt| nt.vfs()).dos_path(&host))
+                            }
+                        };
+                        ws::file_name(&self.vm, mem, (process, address), name, answer)
+                    }
+                })
             }
             // D730: the outputs are probed and written outside the VA
             // manager's lock.
@@ -1583,6 +1637,16 @@ impl<H: Host> Runtime<H> {
                 }
                 reply(r, mem)
             }
+        }
+    }
+
+    /// Whether `process` is this one, with `rights` when it is a real
+    /// handle (`nt_layer`'s `own_process`).
+    fn own_process(&self, process: Handle, rights: u32) -> Result<(), NtStatus> {
+        match (process, &self.in_process) {
+            (Handle::CURRENT_PROCESS, _) => Ok(()),
+            (h, Some(g)) => g.with_nt_layer(|nt| nt.own_process(h, rights)),
+            (_, None) => Err(NtStatus::INVALID_HANDLE),
         }
     }
 
@@ -1705,7 +1769,7 @@ impl<H: Host> Runtime<H> {
         let call = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code.to_raw() as u64]);
         match self.gw_call(&call) {
             Completion::ExitProcess(c) => GateResult::Exit(c),
-            Completion::Park => sys::park::park_now(),
+            Completion::Park => GateResult::ExitThread(sys::park::killed_or_park()),
             _ => GateResult::Exit(code.to_raw()),
         }
     }

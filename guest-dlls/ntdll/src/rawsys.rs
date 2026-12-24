@@ -442,6 +442,7 @@ extern "system" fn raw_syscall_target(nr: u32) -> u64 {
     loop {
         match STATE.compare_exchange(0, 1, Ordering::Acquire, Ordering::Acquire) {
             Ok(_) => {
+                let _whole = guest_common::sync::NoStop::new();
                 build();
                 STATE.store(2, Ordering::Release);
                 break;

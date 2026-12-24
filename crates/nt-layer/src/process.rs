@@ -46,6 +46,27 @@ pub struct ChildSpec {
     /// NT system time of the creation.
     pub create_time: u64,
     pub suspended: bool,
+    /// The parent and the jobs its creation attributes name (D1110).
+    pub links: ChildLinks,
+}
+
+/// What a child's creation attributes tie it to (D1110): the process
+/// `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` names, unless it is the creator,
+/// and the jobs of `PROC_THREAD_ATTRIBUTE_JOB_LIST`, held until the child is
+/// in them.
+#[derive(Debug, Default)]
+pub struct ChildLinks {
+    parent: Option<Arc<ChildProcess>>,
+    /// The named parent's family slot.
+    pub parent_member: Option<crate::family::MemberRef>,
+    jobs: Vec<Arc<crate::jobs::Job>>,
+}
+
+impl ChildLinks {
+    /// The named parent's process id.
+    pub fn parent_pid(&self) -> Option<u32> {
+        self.parent.as_ref().map(|p| p.pid)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -56,6 +77,8 @@ struct State {
     terminate: Option<u32>,
     /// User and kernel time at the reap.
     times: Option<(u64, u64)>,
+    /// The I/O counters at the reap (D1112).
+    io: Option<[u64; 4]>,
     /// The initial thread's suspend count before its start.
     suspend: u32,
     /// The resume record went (or the thread was never suspended).
@@ -84,6 +107,8 @@ pub struct ChildProcess {
     /// Set for a family member this process did not create, opened by id
     /// (D534): not waitable with `waitid`, not terminable from here.
     pub member: Option<crate::family::MemberRef>,
+    /// What this process set on it (D1112).
+    pub(crate) settings: Mutex<crate::procinfo::Settings>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -123,6 +148,7 @@ impl ChildProcess {
             channel: Mutex::new(Some(spec.channel)),
             status: Mutex::new(Some(spec.status)),
             member: None,
+            settings: Mutex::default(),
         })
     }
 
@@ -148,6 +174,7 @@ impl ChildProcess {
             channel: Mutex::new(None),
             status: Mutex::new(None),
             member: Some(r),
+            settings: Mutex::default(),
         })
     }
 
@@ -211,7 +238,8 @@ impl ChildProcess {
             // its status is unknown.
             Err(_) => None,
         };
-        // The zombie still has its times.
+        // The zombie still has its times and its counters.
+        let io = sys::process::io_of(self.host_pid).ok();
         let times = sys::process::times_of(self.host_pid).ok();
         let _ = sys::process::wait_exit(self.pidfd.as_fd(), true, false);
         let record = lock(&self.status).take().and_then(|fd| sys::process::read_status(fd.as_fd()));
@@ -221,6 +249,7 @@ impl ChildProcess {
             st.exit = Some(exit_code(exit, record, st.terminate));
             st.exit_time = now;
             st.times = times;
+            st.io = io;
         }
         let _ = self.engine.set_event(&self.exited);
         true
@@ -276,8 +305,18 @@ impl ChildProcess {
         Ok(st.suspend - 1)
     }
 
+    /// The I/O counters, the final ones once it has ended; `None` when the
+    /// host no longer has them (a member that is not a child).
+    pub(crate) fn io_counters(&self) -> Option<[u64; 4]> {
+        let last = {
+            let st = lock(&self.state);
+            if st.exit.is_some() || st.no_code { Some(st.io) } else { None }
+        };
+        last.unwrap_or_else(|| sys::process::io_of(self.host_pid).ok())
+    }
+
     /// `KERNEL_USER_TIMES`: creation, exit, kernel and user time.
-    fn times(&self) -> [u64; 4] {
+    pub(crate) fn times(&self) -> [u64; 4] {
         let st = lock(&self.state);
         let (user, kernel) = match st.times {
             Some(t) => t,
@@ -452,26 +491,32 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
     })())
 }
 
-/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D543): the main
-/// image's path as a `UNICODE_STRING` whose buffer follows it, for the
-/// process itself or a family member, with
-/// `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too small is
-/// `STATUS_INFO_LENGTH_MISMATCH` with the size in `ReturnLength`; a member
-/// whose path was too long to record is `STATUS_NAME_TOO_LONG`.
+/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D543), and
+/// `ProcessImageFileName` with `device` (D1118), which gives the path in
+/// device form (Learn's `GetProcessImageFileName`): the main image's path as
+/// a `UNICODE_STRING` whose buffer follows it, for the process itself or a
+/// family member, with `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too
+/// small is `STATUS_INFO_LENGTH_MISMATCH` with the size in `ReturnLength`; a
+/// member whose path was too long to record is `STATUS_NAME_TOO_LONG`.
 pub(crate) fn image_name(
     b: &NtLayer,
     h: Handle,
+    device: bool,
     length: u32,
     buffer: u64,
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
-    let units = match process_of(b, h, pr::QUERY_LIMITED_INFORMATION)? {
+    let mut units = match process_of(b, h, pr::QUERY_LIMITED_INFORMATION)? {
         Proc::Current => b.image_path.clone(),
         Proc::Child(c) => {
             let f = b.engine.family().ok_or(NtStatus::UNSUCCESSFUL)?;
             f.image_path_of_pid(c.pid)?.ok_or(NtStatus::UNSUCCESSFUL)?
         }
     };
+    if device {
+        let path = String::from_utf16_lossy(&units);
+        units = crate::vfs::Root::device_path(&path).ok_or(NtStatus::UNSUCCESSFUL)?.encode_utf16().collect();
+    }
     let size = UnicodeString::SIZE + 2 * units.len() + 2;
     let mut outputs = Vec::new();
     if let Some(rl) = return_length {
@@ -591,6 +636,31 @@ pub(crate) fn get_next(
 }
 
 impl NtLayer {
+    /// Resolve the parent and job list attributes of a creation (D1110),
+    /// before anything is launched. The parent needs
+    /// `PROCESS_CREATE_PROCESS` and each job `JOB_OBJECT_ASSIGN_PROCESS`
+    /// (documented). The parent must be this process or a live member of its
+    /// family; the handles of another process cannot be inherited here, so
+    /// `inherit` with one is `STATUS_NOT_SUPPORTED`.
+    pub fn child_links(&self, parent: Option<Handle>, jobs: &[Handle], inherit: bool) -> Result<ChildLinks, NtStatus> {
+        let mut links = ChildLinks::default();
+        if let Some(h) = parent
+            && let Proc::Child(p) = process_of(self, h, pr::CREATE_PROCESS)?
+        {
+            if !p.running() {
+                return Err(NtStatus::PROCESS_IS_TERMINATING);
+            }
+            if inherit {
+                return Err(NtStatus::NOT_SUPPORTED);
+            }
+            let f = self.engine.family().ok_or(NtStatus::NOT_SUPPORTED)?;
+            links.parent_member = Some(f.live_member_of_pid(p.pid).ok_or(NtStatus::PROCESS_IS_TERMINATING)?);
+            links.parent = Some(p);
+        }
+        links.jobs = jobs.iter().map(|&h| crate::jobs::assignable(self, h)).collect::<Result<_, _>>()?;
+        Ok(links)
+    }
+
     /// Publish a child the runtime launched (D278): its process and initial
     /// thread handles with these access masks and `OBJ_INHERIT` attributes.
     pub fn insert_child(
@@ -599,7 +669,10 @@ impl NtLayer {
         process: (u32, u32),
         thread: (u32, u32),
     ) -> Result<(Arc<ChildProcess>, Handle, Handle), NtStatus> {
-        let c = Arc::new(ChildProcess::new(&self.engine, self.process_id as u32, spec)?);
+        let mut spec = spec;
+        let links = std::mem::take(&mut spec.links);
+        let parent_pid = links.parent_pid().unwrap_or(self.process_id as u32);
+        let c = Arc::new(ChildProcess::new(&self.engine, parent_pid, spec)?);
         let ph = self.handles.insert_entry(entry(Object::Child(c.clone()), process.0, process.1))?;
         let th = match self.handles.insert_entry(entry(Object::ChildThread(c.clone()), thread.0, thread.1)) {
             Ok(h) => h,
@@ -610,7 +683,15 @@ impl NtLayer {
         };
         self.children.retain(|w| w.strong_count() > 0);
         self.children.push(Arc::downgrade(&c));
-        crate::jobs::join_own(self, &c);
+        // A job object is one of what the parent attribute's process gives
+        // (documented): its jobs known here, else this process's.
+        match &links.parent {
+            Some(p) => crate::jobs::join_jobs_of(self, p, &c),
+            None => crate::jobs::join_own(self, &c),
+        }
+        for j in &links.jobs {
+            j.core.add(&c, &[]);
+        }
         Ok((c, ph, th))
     }
 

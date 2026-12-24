@@ -269,8 +269,8 @@ pub fn exit_thread(code: u32) -> ! {
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
-/// `BOOL TerminateThread(HANDLE hThread, DWORD dwExitCode)`: only a thread
-/// that has not started can be ended (plan §1).
+/// `BOOL TerminateThread(HANDLE hThread, DWORD dwExitCode)`: a thread that
+/// runs ends as soon as it leaves the runtime's code (D1106).
 #[unsafe(no_mangle)]
 pub extern "system" fn TerminateThread(h: SPtr, code: u32) -> u32 {
     let h = nt_types::wide_s(h);
@@ -310,7 +310,7 @@ pub extern "system" fn QueueUserAPC(routine: Ptr, h: SPtr, data: Ptr) -> u32 {
 }
 
 /// `DWORD SuspendThread(HANDLE hThread)`: the previous suspend count, or
-/// -1. Only a thread that has not started can be suspended (plan §1).
+/// -1. A thread that runs has stopped once the call returns (D1106).
 #[unsafe(no_mangle)]
 pub extern "system" fn SuspendThread(h: SPtr) -> u32 {
     let h = nt_types::wide_s(h);

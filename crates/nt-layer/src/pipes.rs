@@ -620,8 +620,11 @@ pub(crate) fn fs_control(
     let attribute = matches!(
         code,
         pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE
+            | pipe::FSCTL_PIPE_SET_PIPE_ATTRIBUTE
             | pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE
+            | pipe::FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE
             | pipe::FSCTL_PIPE_GET_HANDLE_ATTRIBUTE
+            | pipe::FSCTL_PIPE_SET_HANDLE_ATTRIBUTE
             | pipe::FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE
     );
     if notify.event != Handle::NULL || notify.apc_routine != 0 {
@@ -699,16 +702,18 @@ pub(crate) fn fs_control(
     Ok(NtReply::io_data(status, output, out, io_status))
 }
 
-/// The pipe attribute requests (D347, Task 15 follow-up npipe-id probe runs
-/// r1 and r2): the name must end with its NUL (else
+/// The pipe attribute requests (D347, D1121; Task 15 follow-up npipe-id
+/// probe runs r1 and r2): a GET's name must end with its NUL (else
 /// `STATUS_INVALID_PARAMETER`) and is matched exactly; the output takes the
 /// 4-byte value (`STATUS_BUFFER_TOO_SMALL` below that). The connection
 /// attribute knows `ClientProcessId` and `ClientSessionId`
-/// (`STATUS_NOT_FOUND` with no client connected); the pipe attribute is
-/// `STATUS_ACCESS_DENIED` to a program, as Windows answers it, and the
-/// handle attribute knows no name. The pipe attribute answers the
-/// connection attributes' names with success and nothing (run r1/r2
-/// fsctl-pipe-attribute-client-pid). The server's ids come by minwine's
+/// (`STATUS_NOT_FOUND` with no client connected); the pipe and the handle
+/// attributes know no name (the pipe's inferred). Setting a pipe attribute
+/// is `STATUS_ACCESS_DENIED` to a program, and with the connection
+/// attributes' names success and nothing, both as the runs show for
+/// `0x11002C` (their `fsctl-pipe-attribute-*` lines, which took the code
+/// for the GET one). Setting a connection or handle attribute is not
+/// supported: `STATUS_NOT_SUPPORTED`. The server's ids come by minwine's
 /// private request. The session is 0, the PEB's.
 fn attribute_of(
     f: &FileObject,
@@ -717,13 +722,21 @@ fn attribute_of(
     input: &[u8],
     output_length: u32,
 ) -> Result<Option<u32>, NtStatus> {
-    let Some((&0, name)) = input.split_last() else { return Err(NtStatus::INVALID_PARAMETER) };
-    if code == pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE {
-        return match name {
-            b"ClientProcessId" | b"ClientSessionId" => Ok(None),
-            _ => Err(NtStatus::ACCESS_DENIED),
+    // A SET's value follows the name's NUL.
+    if matches!(
+        code,
+        pipe::FSCTL_PIPE_SET_PIPE_ATTRIBUTE
+            | pipe::FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE
+            | pipe::FSCTL_PIPE_SET_HANDLE_ATTRIBUTE
+    ) {
+        let end = input.iter().position(|&b| b == 0).ok_or(NtStatus::INVALID_PARAMETER)?;
+        return match (code, &input[..end]) {
+            (pipe::FSCTL_PIPE_SET_PIPE_ATTRIBUTE, b"ClientProcessId" | b"ClientSessionId") => Ok(None),
+            (pipe::FSCTL_PIPE_SET_PIPE_ATTRIBUTE, _) => Err(NtStatus::ACCESS_DENIED),
+            _ => Err(NtStatus::NOT_SUPPORTED),
         };
     }
+    let Some((&0, name)) = input.split_last() else { return Err(NtStatus::INVALID_PARAMETER) };
     let (server, client) = match &p.named {
         Some(ne) => crate::named::connection_ids(f, ne, p.ids),
         None => ((p.ids.server != 0).then_some(p.ids.server), (p.ids.client != 0).then_some(p.ids.client)),

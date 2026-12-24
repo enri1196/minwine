@@ -1,0 +1,207 @@
+//! Threads that run, suspended, ended, read and changed by others (D1106).
+//! A host thread with a park state in host code stands in for the guest
+//! thread; `sys` tests what a stop does to guest code.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nt_types::abi::Context;
+use sys::park::ParkState;
+
+use super::*;
+
+const CONTEXT: u64 = BUF + 0x1000;
+
+/// A running thread of the test process and the host thread behind it.
+struct Running {
+    h: Handle,
+    tid: u32,
+    park: Arc<ParkState>,
+    end: Arc<AtomicBool>,
+    host: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Running {
+    fn new(t: &mut T) -> Running {
+        sys::park::install_handler().unwrap();
+        let (_, h, tid) = t.create_thread(0);
+        let park = Arc::new(ParkState::default());
+        let start = Context { context_flags: Context::FULL, rip: 0x1000_0000, rcx: 7, ..Context::default() };
+        park.set_start(&start);
+        t.b.set_thread_park(tid, park.clone());
+        let started = t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 });
+        assert_eq!(started, NtReply::Status(NtStatus::SUCCESS));
+        let end = Arc::new(AtomicBool::new(false));
+        let (p, e, (tx, rx)) = (park.clone(), end.clone(), std::sync::mpsc::channel());
+        let host = std::thread::spawn(move || {
+            // The handler needs more than the stack std gives it.
+            let _alt = sys::signals::install_fault_handlers().unwrap();
+            let _g = sys::park::register(p);
+            tx.send(()).unwrap();
+            while !e.load(Ordering::Relaxed) {
+                sleep(Duration::from_millis(1));
+            }
+        });
+        rx.recv().unwrap();
+        Running { h, tid, park, end, host: Some(host) }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.end.store(true, Ordering::Relaxed);
+        let r = self.host.take().map(std::thread::JoinHandle::join);
+        assert!(std::thread::panicking() || matches!(r, Some(Ok(()))));
+    }
+}
+
+impl T {
+    /// `NtSuspendThread` or `NtResumeThread`: the status and the count
+    /// before, 0xDEAD if none was written.
+    fn suspend_count(&mut self, nr: Sysno, h: u64) -> (NtStatus, u32) {
+        self.m.write_u32(PREV, 0xDEAD).unwrap();
+        let s = self.call(RawCall::new(nr, &[h, PREV]));
+        (s, self.m.read_u32(PREV).unwrap())
+    }
+
+    fn context(&mut self, nr: Sysno, h: Handle, c: &Context) -> (NtStatus, Context) {
+        self.m.write_pod(GuestPtr::new(CONTEXT), c).unwrap();
+        let s = self.call(RawCall::new(nr, &[h.0, CONTEXT]));
+        (s, self.m.read_pod(GuestPtr::new(CONTEXT)).unwrap())
+    }
+}
+
+use Sysno::{
+    NtGetContextThread as Get, NtResumeThread as Resume, NtSetContextThread as Set, NtSuspendThread as Suspend,
+    NtTerminateThread as Terminate,
+};
+
+const OK: NtStatus = NtStatus::SUCCESS;
+
+#[test]
+fn a_running_thread_is_suspended_and_resumed_by_count() {
+    let mut t = T::new("suspendrunning");
+    let r = Running::new(&mut t);
+    assert_eq!(t.suspend_count(Suspend, r.h.0), (OK, 0));
+    assert_eq!(t.suspend_count(Suspend, r.h.0), (OK, 1));
+    assert_eq!(t.query_thread(r.h, th::SUSPEND_COUNT, 4), OK);
+    assert_eq!(t.qbuf::<u32>(), 2);
+    // Its wait takes nothing while it is suspended.
+    let e = ok(t.event(0, false, true));
+    let wait = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&ctx(r.tid), wait));
+    assert_eq!(t.suspend_count(Resume, r.h.0), (OK, 2));
+    sleep(Duration::from_millis(20));
+    assert!(!waiter.is_finished(), "still suspended once");
+    assert_eq!(t.suspend_count(Resume, r.h.0), (OK, 1));
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(OK))));
+    assert_eq!(t.suspend_count(Resume, r.h.0), (OK, 0));
+    // The ceiling holds for it, too.
+    for n in 0..0x7F {
+        assert_eq!(t.suspend_count(Suspend, r.h.0), (OK, n));
+    }
+    assert_eq!(t.suspend_count(Suspend, r.h.0), (NtStatus::SUSPEND_COUNT_EXCEEDED, 0xDEAD));
+}
+
+#[test]
+fn a_thread_suspends_itself_without_waiting_for_itself() {
+    let mut t = T::new("suspendself");
+    let r = Running::new(&mut t);
+    assert_eq!(t.call_as(&ctx(r.tid), RawCall::new(Suspend, &[Handle::CURRENT_THREAD.0, 0])), OK);
+    assert_eq!(t.suspend_count(Resume, r.h.0), (OK, 1));
+}
+
+#[test]
+fn a_running_thread_is_ended_with_the_first_code() {
+    let mut t = T::new("terminaterunning");
+    let r = Running::new(&mut t);
+    let never = ok(t.event(0, false, false));
+    let wait = RawCall::new(Sysno::NtWaitForSingleObject, &[never.0, 0, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&ctx(r.tid), wait));
+    assert_eq!(t.suspend_count(Suspend, r.h.0), (OK, 0));
+    assert_eq!(t.call(RawCall::new(Terminate, &[r.h.0, 5])), OK);
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Cancelled), "its wait ends");
+    assert_eq!(r.park.killed(), Some(5));
+    assert_eq!(t.call(RawCall::new(Terminate, &[r.h.0, 6])), OK, "ending already");
+    assert_eq!(t.suspend_count(Suspend, r.h.0).0, NtStatus::THREAD_IS_TERMINATING);
+    assert_eq!(t.poll(r.h), NtStatus::TIMEOUT, "not before it has left");
+    let m = ok(t.mutant(0, false));
+    assert_eq!(t.b.finish_killed_thread(12), None, "nobody ended the main thread");
+    assert_eq!(t.b.finish_killed_thread(r.tid), Some(NtReply::ExitThread { exit_status: 5 }));
+    assert_eq!(t.b.finish_killed_thread(r.tid), None);
+    assert_eq!((t.poll(r.h), t.poll(m)), (NtStatus(0), NtStatus(0)));
+    assert_eq!(t.query_thread(r.h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), OK);
+    assert_eq!(t.tbi().exit_status, 5);
+    // The last thread ends the process.
+    let last = Running::new(&mut t);
+    assert_eq!(t.exit_thread(12, 1), NtReply::ExitThread { exit_status: 1 });
+    assert_eq!(t.call_as(&ctx(r.tid), RawCall::new(Terminate, &[last.h.0, 8])), OK);
+    assert_eq!(t.b.finish_killed_thread(last.tid), Some(NtReply::ExitProcess { exit_status: 8 }));
+}
+
+#[test]
+fn the_context_of_a_running_thread_is_read_and_changed() {
+    let mut t = T::new("contextrunning");
+    let r = Running::new(&mut t);
+    let ask = |flags| Context { context_flags: flags, rbx: 0x55, ..Context::default() };
+    let (s, c) = t.context(Get, r.h, &ask(Context::CONTROL | Context::EXCEPTION_REQUEST));
+    assert_eq!((s, c.rip, c.rcx, c.rbx), (OK, 0x1000_0000, 0, 0x55), "only the parts asked for");
+    assert_eq!(c.context_flags & Context::EXCEPTION_REPORTING, Context::EXCEPTION_REPORTING);
+    let new = Context { context_flags: Context::INTEGER, rcx: 9, rip: 1, ..Context::default() };
+    assert_eq!(t.context(Set, r.h, &new).0, OK);
+    let (s, c) = t.context(Get, r.h, &ask(Context::FULL));
+    assert_eq!((s, c.rip, c.rcx, c.context_flags), (OK, 0x1000_0000, 9, Context::FULL));
+    // Registers no thread can have.
+    let debug = Context { context_flags: Context::DEBUG_REGISTERS, dr0: 1, dr7: 1, ..Context::default() };
+    assert_eq!(t.context(Set, r.h, &debug).0, NtStatus::NOT_SUPPORTED);
+    let out = Context { context_flags: Context::CONTROL, rip: 0xFFFF_8000_0000_0000, ..Context::default() };
+    assert_eq!(t.context(Set, r.h, &out).0, NtStatus::INVALID_PARAMETER);
+    // Once it has gone there is none.
+    assert_eq!(t.call(RawCall::new(Terminate, &[r.h.0, 1])), OK);
+    t.b.finish_killed_thread(r.tid).unwrap();
+    assert_eq!(t.context(Get, r.h, &ask(Context::FULL)).0, NtStatus::UNSUCCESSFUL);
+    assert_eq!(t.context(Set, r.h, &new).0, NtStatus::UNSUCCESSFUL);
+}
+
+#[test]
+fn bad_arguments_for_a_running_thread() {
+    let mut t = T::new("suspendbad");
+    let r = Running::new(&mut t);
+    let full = Context { context_flags: Context::FULL, ..Context::default() };
+    for (nr, access) in [
+        (Get, th::GET_CONTEXT),
+        (Set, th::SET_CONTEXT),
+        (Suspend, th::SUSPEND_RESUME),
+        (Resume, th::SUSPEND_RESUME),
+        (Terminate, th::TERMINATE),
+    ] {
+        let context = matches!(nr, Get | Set);
+        let second = if context { CONTEXT } else { 0 };
+        t.m.write_pod(GuestPtr::new(CONTEXT), &full).unwrap();
+        let weak = ok(t.open_thread(th::QUERY_INFORMATION, CTX.pid as u64, r.tid as u64));
+        for (h, s) in [
+            (weak.0, NtStatus::ACCESS_DENIED),
+            (Handle::CURRENT_PROCESS.0, NtStatus::OBJECT_TYPE_MISMATCH),
+            (0x9998, NtStatus::INVALID_HANDLE),
+        ] {
+            assert_eq!(t.call(RawCall::new(nr, &[h, second])), s, "{nr:?} {h:#x}");
+        }
+        // The access that is needed is enough.
+        let own = ok(t.open_thread(access, CTX.pid as u64, r.tid as u64));
+        if nr != Terminate {
+            assert_eq!(t.call(RawCall::new(nr, &[own.0, second])), OK, "{nr:?}");
+        }
+        t.call(RawCall::new(Sysno::NtClose, &[own.0]));
+        assert_eq!(t.call(RawCall::new(nr, &[own.0, second])), NtStatus::INVALID_HANDLE, "{nr:?} closed");
+        if context {
+            for (p, s) in [
+                (0, NtStatus::ACCESS_VIOLATION),
+                (CONTEXT + 8, NtStatus::DATATYPE_MISALIGNMENT),
+                (BUF + 0x1_0000, NtStatus::ACCESS_VIOLATION),
+                (BUF + 0x1_0000 - 0x400, NtStatus::ACCESS_VIOLATION),
+            ] {
+                assert_eq!(t.call(RawCall::new(nr, &[r.h.0, p])), s, "{nr:?} {p:#x}");
+            }
+        }
+    }
+}

@@ -1,0 +1,125 @@
+The Windows system message texts in minwine (D1115)
+
+kernelbase.dll holds a table of message texts, which FormatMessage gives for
+FORMAT_MESSAGE_FROM_SYSTEM. The texts are from Microsoft's documentation of
+the Windows API, the "System Error Codes" and "COM Error Codes" pages listed
+below.
+
+Author:      Microsoft and contributors
+Repository:  https://github.com/MicrosoftDocs/win32
+Commit:      bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583
+Licence:     licensed under CC BY 4.0, the Creative Commons Attribution 4.0
+             International Public License,
+             https://creativecommons.org/licenses/by/4.0/legalcode
+             The licence contains a disclaimer of warranties and a limitation
+             of liability (its section 5), which apply to these texts.
+
+ThirdPartyNotices, the commit's file of that name, is where the licence is
+granted and where Microsoft reserves its names, logos and trademarks. LICENSE
+is the commit's text of CC BY 4.0. Both are copied byte for byte:
+
+  LICENSE            18650 bytes, SHA-256 7183ef9749eb9b75e710a81a4c812a9405cc184f087500581a973e5929ac3f5e
+  ThirdPartyNotices  1128 bytes, SHA-256 d45b694be4373592e745f6c46b3f20b8465a1e2fb9c648b1e9b19de2843ac22b
+
+The texts were CHANGED. `cargo xtask message-table`:
+  - extracted each code and its description from the Markdown pages, and left
+    out everything else: the constants' names, the introductions, the tables
+    of requirements;
+  - removed the markup: Markdown escapes, bold type, HTML tags and entities;
+    of a link, only its text is kept;
+  - joined the lines of each text into one;
+  - left out the codes the pages do not give clearly: ranges that name
+    another page, a value that is no 32-bit number, a value given twice with
+    different texts;
+  - wrote the rest, sorted by code, as the table
+    crates/win32-messages/src/table.rs.
+minwine adds a line end to a text when a program asks for it. No wording was
+corrected, so a text can differ from the one Windows prints.
+
+Microsoft does not endorse or sponsor minwine, and has no part in it.
+
+The table stays under CC BY 4.0. minwine's own licence does not cover it.
+
+Source pages, with the title each one has. The Learn addresses are where
+Microsoft publishes them; the files below are what was used:
+
+  "System Error Codes (0-499) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-
+    desktop-src/Debug/system-error-codes--0-499-.md, 49012 bytes,
+    SHA-256 01ee28615b6cb98f5e043a80dd48a534a9bb55d5bc75c279953a3423d838d12d
+  "System Error Codes (500-999) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--500-999-
+    desktop-src/Debug/system-error-codes--500-999-.md, 67648 bytes,
+    SHA-256 0adf1a67a962b193abbcbee644625cc6db1e87541df61201ede41a9be0c0b19f
+  "System Error Codes (1000-1299) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-
+    desktop-src/Debug/system-error-codes--1000-1299-.md, 50611 bytes,
+    SHA-256 c62bc70df55a2e4878ddaad84a549e137cb190f96af82da037a5893aad2554db
+  "System Error Codes (1300-1699) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1300-1699-
+    desktop-src/Debug/system-error-codes--1300-1699-.md, 51657 bytes,
+    SHA-256 58e1a9167bb83d7a8c7a77455e0303f484953e940f5e83ba81213823868f3b1f
+  "System Error Codes (1700-3999) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1700-3999-
+    desktop-src/Debug/system-error-codes--1700-3999-.md, 46784 bytes,
+    SHA-256 947491494fa3ac2b8f420b8e3aca79928493d9950efd8c426d9c77b2cdd43cdd
+  "System Error Codes (4000-5999) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--4000-5999-
+    desktop-src/Debug/system-error-codes--4000-5999-.md, 69097 bytes,
+    SHA-256 a66617b1037d8fc064fc75e71bc5e19d62050f55826eb7a7af66f7f052c14455
+  "System Error Codes (6000-8199) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--6000-8199-
+    desktop-src/Debug/system-error-codes--6000-8199-.md, 59926 bytes,
+    SHA-256 14765342ad9a0482232d3c2d4b7fc317ce2c7de0760ced70960dadb16b294a07
+  "System Error Codes (8200-8999) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--8200-8999-
+    desktop-src/Debug/system-error-codes--8200-8999-.md, 102525 bytes,
+    SHA-256 24894e68506a718023e7142e0094444d4e6fefd2e2c7d786a03bf03e1e8754ad
+  "System Error Codes (9000-11999) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--9000-11999-
+    desktop-src/Debug/system-error-codes--9000-11999-.md, 47796 bytes,
+    SHA-256 ea09d429278aca34a0a98257b6c0b070a94c59342725ef2c7bcf0c7621a6eeaf
+  "System Error Codes (12000-15999) (WinError.h)"
+    https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--12000-15999-
+    desktop-src/Debug/system-error-codes--12000-15999-.md, 102437 bytes,
+    SHA-256 1d2d14c0be7eba38f802481021e5164b7045ea874336e31a005c291cd1b069a3
+  "COM Error Codes (Generic) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-1
+    desktop-src/com/com-error-codes-1.md, 78731 bytes,
+    SHA-256 8d12cccf3f1dc245ab9c864db3539955392adc9ff45c8f1aa27adadce9dc08b9
+  "COM Error Codes (XACT, SCHED, OLE) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-2
+    desktop-src/com/com-error-codes-2.md, 135890 bytes,
+    SHA-256 3b6af044f8b7dfdaadb2372d9efd1e0f7b4e36e260feb178405d86bfe72bf739
+  "COM Error Codes (STG, RPC) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-3
+    desktop-src/com/com-error-codes-3.md, 54999 bytes,
+    SHA-256 1df4f259697eaf419b0ae2edabc36e64c17d6360e40b1156d4b5fcb492c3cc9c
+  "COM Error Codes (Security and Setup) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-4
+    desktop-src/com/com-error-codes-4.md, 281578 bytes,
+    SHA-256 9a3e5e0f44f90d3b78e4fba86c0d86cbad32b8cbd592cc118f6e029d0c4fe38b
+  "COM Error Codes (COMADMIN, FILTER, GRAPHICS) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-5
+    desktop-src/com/com-error-codes-5.md, 277667 bytes,
+    SHA-256 da245613ce2c18e573765079877b9109d34ed2779a7d41e06c04e5f783d19361
+  "COM Error Codes (TPM, PLA, FVE) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-6
+    desktop-src/com/com-error-codes-6.md, 529719 bytes,
+    SHA-256 4fda37c3cdbaf5391afe048f8fe8ac83a610cf4f5b6ca319e0f918f3d54d9ea3
+  "COM Error Codes (FWP, WS, NDIS, HyperV) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-7
+    desktop-src/com/com-error-codes-7.md, 124508 bytes,
+    SHA-256 dc4a7a4f080e8fdc3d6e5ffd86e6254120550d364a2510b6e78b097ccddd21f3
+  "COM Error Codes (VOLMGR, BCD, VHD, SDIAG) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-8
+    desktop-src/com/com-error-codes-8.md, 83873 bytes,
+    SHA-256 c8d2ecd65d672c131da0543bf67c774f06bfd168d0c012d3ba7a03ed8851fdc0
+  "COM Error Codes (WPN, MBN, P2P, Bluetooth) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-9
+    desktop-src/com/com-error-codes-9.md, 43895 bytes,
+    SHA-256 e6cd067e12d3ed7a38050b3cc3cbc818742347971d29329d5aa2ef29c88a5b4c
+  "COM Error Codes (UI, Audio, DirectX, Codec) (Winerror.h)"
+    https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-10
+    desktop-src/com/com-error-codes-10.md, 49861 bytes,
+    SHA-256 3a6173698c40a65ab0b6be747a4812c637c1ab9176f61a40d168cb3832ad60df

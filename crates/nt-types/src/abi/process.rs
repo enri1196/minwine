@@ -227,12 +227,26 @@ crate::abi_struct! {
         /// `minwine_raw_syscall`'s scratch word: the resume address, held
         /// for the few instructions before it is on the raw-syscall stack.
         pub raw_syscall_resume: u64 = 0x1920 | 0x1060,
+        /// How many of minwine's own guest-side spin locks the thread holds
+        /// (D1106): while it is not 0 the thread is neither stopped nor
+        /// ended, or the lock's other users would spin for good. Written by
+        /// the thread alone; its signal handler and gate exit read it. In a
+        /// 32-bit process it is the TEB32's (D1154).
+        pub no_stop: u32 = 0x1928 | 0x1068,
+        /// Not 0 while a node on the thread's stack is linked in ntdll's
+        /// wait table (D1106): the thread can be suspended, but is ended
+        /// only once it has unlinked the node.
+        pub no_kill: u32 = 0x192C | 0x106C,
+        /// Nonzero when a stop or an end was put off for one of the two
+        /// counts above: the thread clears it as the count returns to 0 and
+        /// enters the gate, where it stops or ends.
+        pub stop_pending: u64 = 0x1930 | 0x1070,
         /// In a 32-bit process (D1125, D1129), the host's FS base for this
         /// thread: the mode switch and the signal handlers restore it from
         /// here, reached from the TEB32 at `-0x2000`, when 32-bit code
-        /// leaves. Unused elsewhere.
-        pub wow64_host_fs: u64 = 0x1928 | 0x1068,
-        pub _r1: [u8; crate::pick(0x6D0, 0xF90)] = 0x1930 | 0x1070,
+        /// leaves. Unused elsewhere. At 0x1928 until D1154.
+        pub wow64_host_fs: u64 = 0x1938 | 0x1078,
+        pub _r1: [u8; crate::pick(0x6C0, 0xF80)] = 0x1940 | 0x1080,
     }
 }
 
@@ -241,7 +255,19 @@ impl TebBlock {
     /// its lowest page left reserved as a guard and the rest committed.
     /// `raw_syscall_stack` is its end.
     pub const RAW_SYSCALL_STACK_SIZE: u64 = 0x1_0000;
+    /// Where the 32-bit guest DLLs keep `no_stop`, with `no_kill` after it,
+    /// and `stop_pending`: the host's stop code reads them in the TEB32's
+    /// block (D1154).
+    pub const NO_STOP_32: usize = 0x1068;
+    pub const STOP_PENDING_32: usize = 0x1070;
 }
+
+#[cfg(target_arch = "x86")]
+const _: () = {
+    assert!(core::mem::offset_of!(TebBlock, no_stop) == TebBlock::NO_STOP_32);
+    assert!(core::mem::offset_of!(TebBlock, no_kill) == TebBlock::NO_STOP_32 + 4);
+    assert!(core::mem::offset_of!(TebBlock, stop_pending) == TebBlock::STOP_PENDING_32);
+};
 
 crate::abi_struct! {
     #[layout(size = 0x7C8, x86 = 0x488, no_padding, plain)]

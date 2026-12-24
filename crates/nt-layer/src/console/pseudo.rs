@@ -24,6 +24,9 @@
 //!   (D654), waits at most [`CLOSE_DRAIN`] for them to leave and for the
 //!   output the master holds to be relayed, then stops the relays and
 //!   closes the master: the output pipe's reader then sees its end.
+//! - **Release** (`ReleasePseudoConsole`, D1122) leaves the pseudoconsole
+//!   open until every process that attached to it has left, then closes it
+//!   as above. The `HPCON` stays the caller's to close.
 //! - **The `HPCON`** is an opaque value of the creating process
 //!   ([`HPCON_BASE`] plus 16 per pseudoconsole); its exit closes every
 //!   pseudoconsole it holds, without waiting ([`close_all_at_exit`]).
@@ -46,8 +49,10 @@ use crate::handles::{Access, Object};
 /// The longest `ClosePseudoConsole` waits for the attached processes to
 /// leave and the output to drain (D655 item 4).
 pub const CLOSE_DRAIN: Duration = Duration::from_secs(5);
-/// The first `HPCON` value.
-pub const HPCON_BASE: u64 = 0x0000_0C0F_0000_0010;
+/// The first `HPCON` value. 32-bit code holds one in 32 bits (D1154).
+pub const HPCON_BASE: u64 = 0x0C0F_0010;
+/// How often a released pseudoconsole looks whether its processes left.
+const RELEASE_POLL: Duration = Duration::from_millis(20);
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -63,6 +68,8 @@ pub struct PseudoConsole {
     stop: OwnedFd,
     relays: Mutex<Vec<std::thread::JoinHandle<()>>>,
     closed: AtomicBool,
+    /// `ReleasePseudoConsole` was called.
+    released: AtomicBool,
 }
 
 impl std::fmt::Debug for PseudoConsole {
@@ -100,6 +107,7 @@ impl PseudoConsole {
             stop,
             relays: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
+            released: AtomicBool::new(false),
         });
         let spawn = |name: &str, from: OwnedFd, to: OwnedFd, stop: OwnedFd| {
             std::thread::Builder::new().name(name.into()).spawn(move || {
@@ -138,6 +146,28 @@ impl PseudoConsole {
     /// closes. Once.
     pub fn close(&self) {
         self.close_with(CLOSE_DRAIN);
+    }
+
+    /// `ReleasePseudoConsole` (D1122): from now on it closes by itself when
+    /// the last process attached to it has left. A process that dies says
+    /// nothing, so a host thread looks at the record every
+    /// [`RELEASE_POLL`]. Before the first process attaches it stays open.
+    fn release(self: &Arc<Self>) -> std::io::Result<()> {
+        if self.released.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        let weak = Arc::downgrade(self);
+        let watch = move || loop {
+            std::thread::sleep(RELEASE_POLL);
+            let Some(pc) = weak.upgrade() else { return };
+            if pc.closed.load(Ordering::Acquire) {
+                return;
+            }
+            if pc.console.had_processes() && pc.console.processes().0 == 0 {
+                return pc.close();
+            }
+        };
+        std::thread::Builder::new().name("minwine-pty-end".into()).spawn(watch).map(|_| ())
     }
 
     fn close_with(&self, drain: Duration) {
@@ -247,6 +277,12 @@ pub(crate) fn request(
                 pc.close();
                 NtReply::Status(NtStatus::SUCCESS)
             })))
+        }
+        alloc_op::RELEASE_PSEUDO => {
+            let ClosePseudoRequest { hpcon } = arg(input)?;
+            let pc = b.pseudoconsoles.get(&hpcon).cloned().ok_or(NtStatus::INVALID_PARAMETER)?;
+            pc.release().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+            Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)))
         }
         _ => Err(NtStatus::INVALID_PARAMETER),
     }

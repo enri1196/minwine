@@ -1,0 +1,84 @@
+//! The memory calls of D1111 on the VA manager: `NtWriteVirtualMemory`,
+//! `NtLockVirtualMemory` and `NtUnlockVirtualMemory`,
+//! `NtSetInformationVirtualMemory(VmPrefetchInformation)`, and
+//! `MinwineAdviseVirtualMemory`.
+
+use nt_types::procinfo::{self, MemoryRange, advise};
+
+use super::*;
+
+/// `NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
+/// NumberOfBytesToWrite, NumberOfBytesWritten)` of the current process: the
+/// copy of [`read_virtual_memory`] the other way, with its checks and their
+/// order (D988, observed for the read; for the write inferred). A page that
+/// is not writable makes it `STATUS_PARTIAL_COPY` with nothing written:
+/// `WriteProcessMemory` opens code pages itself.
+pub fn write_virtual_memory<H: Host>(
+    vm: &Mutex<Vm<H>>,
+    mem: &dyn GuestMemory,
+    process: Result<(), NtStatus>,
+    (address, buffer, length, bytes_written): (u64, u64, u64, u64),
+) -> NtStatus {
+    read_virtual_memory(vm, mem, process, (buffer, address, length, bytes_written))
+}
+
+/// The pages a process whose working set minimum is `minimum` bytes may
+/// lock: "the number of pages in its minimum working set minus a small
+/// overhead" (documented; the size of the overhead is inferred).
+pub fn lock_limit(minimum: u64) -> u64 {
+    (minimum / PAGE_SIZE).saturating_sub(procinfo::LOCK_OVERHEAD_PAGES)
+}
+
+/// `NtLockVirtualMemory` (`lock`) and `NtUnlockVirtualMemory`: the process,
+/// then `MapType`, `MAP_PROCESS` or `MAP_SYSTEM`; the latter needs the lock
+/// pages privilege, which programs do not hold. The rounded range goes back.
+/// The order of the checks is inferred.
+pub fn lock<H: Host>(
+    vm: &mut Vm<H>,
+    (lock, map_type, max_pages): (bool, u32, u64),
+    process: Handle,
+    (base_ptr, base): (GuestPtr<u64>, u64),
+    (size_ptr, size): (GuestPtr<u64>, u64),
+) -> NtReply {
+    let mut run = || {
+        current(process)?;
+        if map_type == 0 || map_type & !(procinfo::MAP_PROCESS | procinfo::MAP_SYSTEM) != 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        if map_type & procinfo::MAP_SYSTEM != 0 {
+            return Err(NtStatus::PRIVILEGE_NOT_HELD);
+        }
+        let (start, end, status) = if lock {
+            let (a, b, was) = vm.lock_pages(base, size, max_pages)?;
+            (a, b, if was { NtStatus::WAS_LOCKED } else { NtStatus::SUCCESS })
+        } else {
+            let (a, b) = vm.unlock_pages(base, size)?;
+            (a, b, NtStatus::SUCCESS)
+        };
+        Ok(NtReply::Out { status, outputs: vec![Output::u64(base_ptr, start), Output::u64(size_ptr, end - start)] })
+    };
+    run().unwrap_or_else(NtReply::Status)
+}
+
+/// `VmPrefetchInformation` of the current process: documented as a strong
+/// hint, so a range with nothing to read in is no error.
+pub fn prefetch<H: Host>(vm: &mut Vm<H>, process: Result<(), NtStatus>, ranges: &[MemoryRange]) -> NtStatus {
+    if let Err(s) = process {
+        return s;
+    }
+    for r in ranges {
+        vm.prefetch_pages(r.address, r.size);
+    }
+    NtStatus::SUCCESS
+}
+
+/// `MinwineAdviseVirtualMemory(Operation, BaseAddress, Size)`.
+pub fn advise<H: Host>(vm: &mut Vm<H>, operation: u32, base: u64, size: u64) -> NtStatus {
+    let r = match operation {
+        advise::DISCARD => vm.discard_pages(base, size),
+        advise::OFFER => vm.offer_pages(base, size),
+        advise::RECLAIM => vm.reclaim_pages(base, size),
+        _ => Err(NtStatus::INVALID_PARAMETER_1),
+    };
+    r.err().unwrap_or(NtStatus::SUCCESS)
+}

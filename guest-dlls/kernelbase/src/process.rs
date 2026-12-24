@@ -171,7 +171,7 @@ pub extern "system" fn IsWow64Process(process: SPtr, wow64: Ptr) -> u32 {
 
 /// Whether `process` is a WoW64 one; `None` with the last error set if it
 /// cannot be asked.
-fn is_wow64(process: u64) -> Option<bool> {
+pub(crate) fn is_wow64(process: u64) -> Option<bool> {
     /// `ProcessWow64Information`.
     const PROCESS_WOW64_INFORMATION: u32 = 26;
     let mut peb32 = Ptr::default();

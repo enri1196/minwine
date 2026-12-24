@@ -21,6 +21,7 @@ pub mod http;
 pub mod layout;
 pub mod memory;
 pub mod msi;
+pub mod procinfo;
 pub mod redist;
 pub mod registry;
 pub mod section;

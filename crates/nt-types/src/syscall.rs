@@ -371,6 +371,16 @@ syscalls! {
     192 NtGetNextThread             Broker  6;
     193 NtSetInformationProcess     Broker  4;
     194 NtCreateUserProcess         Local   11;
+    // D1111, D1113: writing, locking and prefetching memory, ending a job
+    // (M11, the kernel32 gaps). MinwineAdviseVirtualMemory is private: the
+    // operations of Discard-, Offer- and ReclaimVirtualMemory
+    // (`nt_types::procinfo::advise`): operation, base, size.
+    200 NtWriteVirtualMemory        Local   5;
+    201 NtLockVirtualMemory         Local   4;
+    202 NtUnlockVirtualMemory       Local   4;
+    203 NtSetInformationVirtualMemory Local 6;
+    204 NtTerminateJobObject        Broker  2;
+    205 MinwineAdviseVirtualMemory  Local   3;
 }
 
 impl Sysno {
@@ -656,7 +666,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(194), Some(Sysno::NtCreateUserProcess));
         assert_eq!(Sysno::NtReadVirtualMemory.desc().class, Class::Local);
         assert_eq!(Sysno::NtCreateUserProcess.desc().argc, 11);
-        assert_eq!(Sysno::from_raw(195), None);
+        // D1111, D1113: appended from 200.
+        assert_eq!(Sysno::from_raw(200), Some(Sysno::NtWriteVirtualMemory));
+        assert_eq!(Sysno::NtWriteVirtualMemory.desc().class, Class::Local);
+        assert_eq!(Sysno::NtSetInformationVirtualMemory.desc().argc, 6);
+        assert_eq!(Sysno::from_raw(204), Some(Sysno::NtTerminateJobObject));
+        assert_eq!(Sysno::NtTerminateJobObject.desc().class, Class::Broker);
+        assert_eq!(Sysno::from_raw(205), Some(Sysno::MinwineAdviseVirtualMemory));
+        assert_eq!(Sysno::from_raw(206), None);
     }
 
     #[test]

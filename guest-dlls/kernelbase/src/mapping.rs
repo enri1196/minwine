@@ -157,3 +157,126 @@ pub extern "system" fn FlushViewOfFile(address: Ptr, size: Ptr) -> u32 {
     let s = imports::NtFlushVirtualMemory(CURRENT_PROCESS, addr_of(&mut base), addr_of(&mut length), addr_of(&mut io));
     if s == NtStatus::NOT_MAPPED_DATA.to_raw() { TRUE } else { bool_of(s) }
 }
+
+// ------------------------------------------------------------ M11 (D1111)
+
+/// `NUMA_NO_PREFERRED_NODE`.
+const NUMA_NO_PREFERRED_NODE: u32 = u32::MAX;
+/// `UnmapViewOfFileEx`'s flags.
+const MEM_UNMAP_WITH_TRANSIENT_BOOST: u32 = 1;
+const MEM_PRESERVE_PLACEHOLDER: u32 = 2;
+
+/// Is `node` a preference the system can take? A node past the highest is
+/// `ERROR_INVALID_PARAMETER` (inferred). The preference itself is a hint:
+/// the host places the pages.
+fn node_ok(node: u32) -> bool {
+    let mut highest = 0u32;
+    let ok = node == NUMA_NO_PREFERRED_NODE
+        || crate::cpu::GetNumaHighestNodeNumber(nt_types::narrow(addr_of(&mut highest))) != 0 && node <= highest;
+    if !ok {
+        base::set_error(err::INVALID_PARAMETER);
+    }
+    ok
+}
+
+/// `HANDLE CreateFileMappingNumaW(HANDLE hFile, LPSECURITY_ATTRIBUTES
+/// lpFileMappingAttributes, DWORD flProtect, DWORD dwMaximumSizeHigh, DWORD
+/// dwMaximumSizeLow, LPCWSTR lpName, DWORD nndPreferred)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFileMappingNumaW(
+    file: SPtr,
+    sa: Ptr,
+    protect: u32,
+    hi: u32,
+    lo: u32,
+    name: Ptr,
+    node: u32,
+) -> u64 {
+    let file = nt_types::wide_s(file);
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    if node_ok(node) {
+        CreateFileMappingW(nt_types::narrow(file), nt_types::narrow(sa), protect, hi, lo, nt_types::narrow(name))
+    } else {
+        0
+    }
+}
+
+/// `LPVOID MapViewOfFileExNuma(HANDLE hFileMappingObject, DWORD
+/// dwDesiredAccess, DWORD dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T
+/// dwNumberOfBytesToMap, LPVOID lpBaseAddress, DWORD nndPreferred)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn MapViewOfFileExNuma(
+    section: SPtr,
+    access: u32,
+    hi: u32,
+    lo: u32,
+    size: Ptr,
+    address: Ptr,
+    node: u32,
+) -> u64 {
+    let section = nt_types::wide_s(section);
+    let size = nt_types::wide(size);
+    let address = nt_types::wide(address);
+    if node_ok(node) {
+        MapViewOfFileEx(nt_types::narrow(section), access, hi, lo, nt_types::narrow(size), nt_types::narrow(address))
+    } else {
+        0
+    }
+}
+
+/// `HANDLE CreateFileMappingFromApp(HANDLE hFile, PSECURITY_ATTRIBUTES
+/// SecurityAttributes, ULONG PageProtection, ULONG64 MaximumSize, PCWSTR
+/// Name)`: `CreateFileMappingW` without executable protections (Learn),
+/// which are `ERROR_INVALID_PARAMETER` as `VirtualAlloc2FromApp`'s are
+/// (observed there, inferred here).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFileMappingFromApp(file: SPtr, sa: Ptr, protect: u32, maximum: u64, name: Ptr) -> u64 {
+    let file = nt_types::wide_s(file);
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    if !matches!(protect & !sec::KNOWN, PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY) {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    CreateFileMappingW(
+        nt_types::narrow(file),
+        nt_types::narrow(sa),
+        protect,
+        (maximum >> 32) as u32,
+        maximum as u32,
+        nt_types::narrow(name),
+    )
+}
+
+/// `PVOID MapViewOfFileFromApp(HANDLE hFileMappingObject, ULONG
+/// DesiredAccess, ULONG64 FileOffset, SIZE_T NumberOfBytesToMap)`:
+/// `MapViewOfFile` without executable views, which are
+/// `ERROR_INVALID_PARAMETER` (inferred, as above).
+#[unsafe(no_mangle)]
+pub extern "system" fn MapViewOfFileFromApp(section: SPtr, access: u32, offset: u64, size: Ptr) -> u64 {
+    let section = nt_types::wide_s(section);
+    let size = nt_types::wide(size);
+    if access & file_map::EXECUTE != 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    MapViewOfFile(nt_types::narrow(section), access, (offset >> 32) as u32, offset as u32, nt_types::narrow(size))
+}
+
+/// `BOOL UnmapViewOfFileEx(PVOID BaseAddress, ULONG UnmapFlags)`: the
+/// transient boost is a hint about the pages' priority (Learn) and changes
+/// nothing. minwine maps no view into a placeholder, so there is none to
+/// keep: `MEM_PRESERVE_PLACEHOLDER` is `ERROR_NOT_SUPPORTED`. Another flag is
+/// `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn UnmapViewOfFileEx(address: Ptr, flags: u32) -> u32 {
+    let address = nt_types::wide(address);
+    match flags {
+        0 | MEM_UNMAP_WITH_TRANSIENT_BOOST => UnmapViewOfFile(nt_types::narrow(address)),
+        f if f & !(MEM_UNMAP_WITH_TRANSIENT_BOOST | MEM_PRESERVE_PLACEHOLDER) != 0 => {
+            base::fail(err::INVALID_PARAMETER)
+        }
+        _ => base::fail(err::NOT_SUPPORTED),
+    }
+}

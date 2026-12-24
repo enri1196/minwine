@@ -30,6 +30,7 @@ pub mod err {
     pub const MOD_NOT_FOUND: u32 = 126;
     pub const NEGATIVE_SEEK: u32 = 131;
     pub const NOT_LOCKED: u32 = 158;
+    pub const BAD_EXE_FORMAT: u32 = 193;
     pub const ALREADY_EXISTS: u32 = 183;
     pub const MORE_DATA: u32 = 234;
     pub const FILENAME_EXCED_RANGE: u32 = 206;

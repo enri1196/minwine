@@ -2,7 +2,10 @@
 
 use std::fmt;
 
+use nt_types::abi::Context;
+
 use crate::mm;
+use crate::park::{self, Leave, Place};
 
 // SysV bridge returns two independent words: full RAX and an exit kind in
 // RDX. The entry-frame slot and gate stack nest as before (D230).
@@ -124,6 +127,7 @@ core::arch::global_asm!(
 
 unsafe extern "sysv64" {
     fn minwine_call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame, rearm: u64) -> RawReturn;
+    fn minwine_exit_to_entry();
 }
 
 /// Bounded scalar Win64 arguments. Aggregate/hidden result arguments are
@@ -192,8 +196,8 @@ const _: () = {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct RawReturn {
-    value: u64,
-    kind: u64,
+    pub(crate) value: u64,
+    pub(crate) kind: u64,
 }
 
 /// Typed integer result conversions, only at a declared narrow ABI boundary.
@@ -235,13 +239,24 @@ impl GuestReturn {
 }
 
 /// Run `f` (a call into guest code) with the thread marked as outside host
-/// Rust code; a thread asked to park does so first (D72).
-fn in_guest<R>(f: impl FnOnce() -> R) -> R {
-    crate::park::park_if_requested();
-    let was_host = crate::park::set_in_host(false);
-    let r = f();
-    crate::park::set_in_host(was_host);
+/// Rust code; a thread asked to park or stop does so first (D72), and one
+/// that is to end does not call `f` (D1106). `None` if the thread's start
+/// registers were changed ([`Place::Start`]).
+pub(crate) fn in_guest(place: Place, f: impl FnOnce() -> RawReturn) -> Option<RawReturn> {
+    let was_host = park::in_host();
+    let r = match park::leave(false, place) {
+        Leave::Go => Some(f()),
+        Leave::End(code) => Some(RawReturn { value: u64::from(code), kind: 3 }),
+        Leave::Changed => None,
+    };
+    park::set_in_host(was_host);
     r
+}
+
+/// The address of `minwine_exit_to_entry`, which ends the innermost call
+/// into guest code: RDI is the code, with the kind in bits 32 and 33.
+pub(crate) fn exit_address() -> u64 {
+    minwine_exit_to_entry as *const () as usize as u64
 }
 
 /// Call guest code at `entry` with the declared Win64 scalar frame,
@@ -267,8 +282,8 @@ fn in_guest<R>(f: impl FnOnce() -> R) -> R {
 pub unsafe fn call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> GuestReturn {
     // SAFETY: the caller upholds the contract above, which is exactly what
     // `minwine_call_entry` needs.
-    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, frame, 0) });
-    GuestReturn::from_raw(v)
+    let v = in_guest(Place::Enter, || unsafe { minwine_call_entry(entry, stack_top, frame, 0) });
+    GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 }))
 }
 
 /// [`call_entry`] from inside a gate call, with the gate re-armed below the
@@ -281,8 +296,8 @@ pub unsafe fn call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> 
 /// enough of it left below the current frame for the nested gate calls.
 pub(crate) unsafe fn call_entry_rearmed(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> GuestReturn {
     // SAFETY: the caller upholds the contract above.
-    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, frame, 1) });
-    GuestReturn::from_raw(v)
+    let v = in_guest(Place::Enter, || unsafe { minwine_call_entry(entry, stack_top, frame, 1) });
+    GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 }))
 }
 
 /// Why [`enter_guest`] refused to enter.
@@ -344,6 +359,28 @@ pub(crate) fn check_frame(entry: u64, stack_top: u64, frame: &Win64CallFrame) ->
 /// assumption (see [`call_entry`]).
 pub fn enter_guest(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<GuestReturn, EntryError> {
     enter_frame(entry, stack_top, &args.into())
+}
+
+/// How [`enter_start`] ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartReturn {
+    Ended(GuestReturn),
+    /// Another thread changed these parts of the registers the thread
+    /// starts with (D1106): nothing ran; the caller starts it with them.
+    Changed(Box<Context>, u32),
+}
+
+/// [`enter_guest`] for a thread's own code, which starts with the registers
+/// of [`crate::park::ParkState::set_start`].
+pub fn enter_start(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<StartReturn, EntryError> {
+    let frame = args.into();
+    check_frame(entry, stack_top, &frame)?;
+    // SAFETY: as in `enter_frame`.
+    let v = in_guest(Place::Start, || unsafe { minwine_call_entry(entry, stack_top, &frame, 0) });
+    Ok(match (v, park::take_start_change()) {
+        (None, Some((c, flags))) => StartReturn::Changed(Box::new(c), flags),
+        (v, _) => StartReturn::Ended(GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 }))),
+    })
 }
 
 /// Enter guest code with an explicit scalar Win64 call frame.

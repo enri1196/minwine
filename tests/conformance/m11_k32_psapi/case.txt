@@ -1,0 +1,6 @@
+# M11 (tests/guest-progs/m11_k32_psapi.c): QueryWorkingSetEx, EmptyWorkingSet,
+# GetMappedFileName, GetProcessImageFileName and Toolhelp32ReadProcessMemory, as
+# Learn documents them and Wine 11.23 answers alike (D107, D1118). No native run
+# of it yet. Case m11_k32_psapi_selfcheck has the rest.
+exe = m11_k32_psapi.exe
+since = M11

@@ -308,6 +308,32 @@ pub extern "system" fn RegisterWaitForSingleObject(
     TRUE
 }
 
+/// `HANDLE RegisterWaitForSingleObjectEx(HANDLE hObject, WAITORTIMERCALLBACK
+/// Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)`: the
+/// registration returned rather than stored, NULL on failure. Learn has no
+/// page of it: the prototype is Windows 8's `winbase.h`'s, the same
+/// behaviour as [`RegisterWaitForSingleObject`]'s is inferred.
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterWaitForSingleObjectEx(h: SPtr, callback: Ptr, ctx: Ptr, ms: u32, flags: u32) -> u64 {
+    let h = nt_types::wide_s(h);
+    let callback = nt_types::wide(callback);
+    let ctx = nt_types::wide(ctx);
+    let mut out = 0u64;
+    if RegisterWaitForSingleObject(
+        nt_types::narrow(addr_of(&mut out)),
+        nt_types::narrow(h),
+        nt_types::narrow(callback),
+        nt_types::narrow(ctx),
+        ms,
+        flags,
+    ) == 0
+    {
+        0
+    } else {
+        out
+    }
+}
+
 /// `BOOL UnregisterWaitEx(HANDLE WaitHandle, HANDLE CompletionEvent)`: no more callbacks.
 /// Running ones are waited for (unless this is one of them, which then
 /// frees the registration itself); an event is set once they are done.

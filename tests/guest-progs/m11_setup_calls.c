@@ -80,7 +80,7 @@ static void test_dep(HMODULE k) {
     system_dep_fn system = (system_dep_fn)(void *)GetProcAddress(k, "GetSystemDEPPolicy");
     get_dep_fn get = (get_dep_fn)(void *)GetProcAddress(k, "GetProcessDEPPolicy");
     set_dep_fn set = (set_dep_fn)(void *)GetProcAddress(k, "SetProcessDEPPolicy");
-    check("dep system", system() == DEPPolicyAlwaysOn);
+    check("dep system", system() == DEPPolicyOptIn);
     DWORD flags = 9;
     BOOL permanent = 9;
 #ifdef _M_IX86

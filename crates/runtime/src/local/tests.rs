@@ -1057,3 +1057,72 @@ fn an_image_view_of_a_32_bit_process_lies_below_its_limit() {
     assert!(base != 0x2000_0000 && base < 0x7FFF_0000);
     assert_eq!(status, NtStatus::IMAGE_NOT_AT_BASE);
 }
+
+/// `NtWriteVirtualMemory` of the current process (D1111): the read's rules
+/// the other way.
+#[test]
+fn write_virtual_memory_writes_whole_writable_ranges_only() {
+    let r = R::new();
+    let write = |process, address, buffer, length, out| {
+        r.m.write_u64(READ, UNTOUCHED).unwrap();
+        let c = RawCall::new(Sysno::NtWriteVirtualMemory, &[u64::MAX, address, buffer, length, out]);
+        let Ok(LocalRequest::WriteVirtualMemory { address, buffer, length, bytes_written, .. }) =
+            nt_abi::local::decode(&c, &r.m)
+        else {
+            panic!()
+        };
+        let s = write_virtual_memory(&r.vm, &r.m, process, (address, buffer, length, bytes_written));
+        (s, r.m.read_u64(READ).unwrap())
+    };
+    let before = r.m.read_vec(r.src, 0x2000).unwrap();
+    // A read-only or partly free target, a bad source.
+    for (what, to, from) in
+        [("read-only", r.src, r.dst), ("straddle", r.dst + 0x1000, r.src), ("null", 0, r.src), ("source", r.dst, 0)]
+    {
+        assert_eq!(write(Ok(()), to, from, 0x2000, READ), (NtStatus::PARTIAL_COPY, 0), "{what}");
+    }
+    assert!(r.dst_untouched() && r.m.read_vec(r.src, 0x2000).unwrap() == before);
+    assert_eq!(write(Ok(()), r.dst, u64::MAX - 4, 8, READ), (NtStatus::ACCESS_VIOLATION, UNTOUCHED));
+    assert_eq!(write(Err(NtStatus::NOT_SUPPORTED), r.dst, r.src, 8, READ), (NtStatus::NOT_SUPPORTED, UNTOUCHED));
+    assert_eq!(write(Ok(()), r.dst, r.src, 8, 0xdead_0000).0, NtStatus::ACCESS_VIOLATION);
+    assert_eq!(write(Ok(()), r.dst, r.src, 0x1000, READ), (NtStatus::SUCCESS, 0x1000));
+    assert_eq!(r.m.read_vec(r.dst, 0x1000).unwrap(), before[..0x1000]);
+    assert_eq!(write(Ok(()), r.dst + 0x1000, r.src, 1, 0).0, NtStatus::SUCCESS, "no count wanted");
+}
+
+/// The lock calls (D1111), decoded, on the VA manager.
+#[test]
+fn lock_and_unlock_virtual_memory() {
+    let mut t = T::new();
+    assert_eq!(t.alloc(0, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    let base = t.out().0;
+    let mut call = |on: bool, process: u64, base: u64, size: u64, map_type: u64| {
+        t.set(base, size);
+        let nr = if on { Sysno::NtLockVirtualMemory } else { Sysno::NtUnlockVirtualMemory };
+        let c = RawCall::new(nr, &[process, ARGS, SIZE.addr(), map_type]);
+        let Ok(LocalRequest::LockVirtualMemory { lock: l, process, base_ptr, base, size_ptr, size, map_type }) =
+            nt_abi::local::decode(&c, &t.m)
+        else {
+            panic!()
+        };
+        let r = lock(&mut t.vm, (l, map_type, 2), process, (base_ptr, base), (size_ptr, size));
+        (nt_abi::complete(&r, &t.m).status, t.out())
+    };
+    let me = u64::MAX;
+    assert_eq!(call(true, me, base + 0x10, 0x1000, 1), (NtStatus::SUCCESS, (base, 0x2000)), "rounded");
+    assert_eq!(call(true, me, base, 0x1000, 1).0, NtStatus::WAS_LOCKED);
+    assert_eq!(call(true, me, base, 0x3000, 1).0, NtStatus::WORKING_SET_QUOTA);
+    assert_eq!(call(false, me, base, 0x3000, 1).0, NtStatus::NOT_LOCKED);
+    assert_eq!(call(false, me, base, 0x2000, 1).0, NtStatus::SUCCESS);
+    assert_eq!(call(true, 0, base, 1, 1).0, NtStatus::INVALID_HANDLE);
+    for (map_type, want) in
+        [(0, NtStatus::INVALID_PARAMETER), (4, NtStatus::INVALID_PARAMETER), (2, NtStatus::PRIVILEGE_NOT_HELD)]
+    {
+        assert_eq!(call(true, me, base, 1, map_type).0, want, "MapType {map_type}");
+    }
+    assert_eq!(lock_limit(204_800), 42);
+    assert_eq!(lock_limit(0), 0);
+    assert_eq!(advise(&mut t.vm, 9, base, 0x1000), NtStatus::INVALID_PARAMETER_1);
+    let bad = Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(prefetch(&mut t.vm, bad, &[]), NtStatus::OBJECT_TYPE_MISMATCH);
+}

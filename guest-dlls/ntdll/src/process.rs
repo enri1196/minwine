@@ -85,7 +85,9 @@ pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
 /// the DLLs get `DLL_PROCESS_DETACH`, then the process ends. The loader
 /// lock, the PEB lock and the process heap's lock are taken first, so no
 /// other thread is stopped while it holds one (D72, D75); the loader lock
-/// stays held through the detach calls.
+/// stays held through the detach calls. If one of them will never be free,
+/// its owner ended or suspended by another thread, the process ends without
+/// the detach calls (D1106, [`crate::exit`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
     // Before anything is locked or detached, so the stack is the caller's
@@ -93,14 +95,15 @@ pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
     if crate::except::exit_stack_wanted(status) {
         crate::except::log_exit_stack(status);
     }
-    let mut cookie = 0u64;
-    stubs::LdrLockLoaderLock(0, 0, nt_types::narrow(addr_of(&mut cookie)));
-    RtlAcquirePebLock();
-    let heap = crate::heap::process_heap();
-    crate::heap::RtlLockHeap(nt_types::narrow(heap));
+    if !crate::exit::take_locks() {
+        stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
+        stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), status);
+        guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
+    }
     stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
+    crate::exit::others_ended(status);
     crate::sync::discard_terminated_waiters();
-    crate::heap::RtlUnlockHeap(nt_types::narrow(heap));
+    crate::heap::RtlUnlockHeap(nt_types::narrow(crate::heap::process_heap()));
     RtlReleasePebLock();
     // Before the DLLs' detach notifications, whose destructors may free a
     // block twice (D1079).

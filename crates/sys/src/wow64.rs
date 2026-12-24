@@ -35,8 +35,8 @@ pub const CS32: u16 = 0x23;
 pub const DS32: u16 = 0x2B;
 
 /// Where the TEB64's `wow64_host_fs` is from the TEB32 (TEB32 = TEB64 +
-/// 0x2000, D1124; the field is at 0x1928 of the TEB64, D1129).
-pub const HOST_FS_FROM_TEB32: i64 = 0x1928 - 0x2000;
+/// 0x2000, D1124; the field is at 0x1938 of the TEB64, D1154).
+pub const HOST_FS_FROM_TEB32: i64 = 0x1938 - 0x2000;
 
 /// The transition page's 32-bit entry, which the page's first `u32` names
 /// (D1128).
@@ -144,6 +144,18 @@ core::arch::global_asm!(
     "cld",
     "jmp minwine_entry_epilogue",
     ".size minwine_wow64_return, .-minwine_wow64_return",
+    // `on_park` sends a thread that another one ends from 32-bit code here
+    // (D1154): RDI is `minwine_exit_to_entry`'s, FS the guest's.
+    ".p2align 4",
+    ".globl minwine_wow64_exit",
+    ".hidden minwine_wow64_exit",
+    ".type minwine_wow64_exit,@function",
+    "minwine_wow64_exit:",
+    "mov eax, dword ptr fs:[0x18]",
+    "mov rax, qword ptr [rax - {host_fs}]",
+    "wrfsbase rax",
+    "jmp minwine_exit_to_entry",
+    ".size minwine_wow64_exit, .-minwine_wow64_exit",
     // The transition page's gate stub lands here: ECX is the RawCall's
     // address, [ESP] the 32-bit caller's return address.
     ".p2align 4",
@@ -218,6 +230,7 @@ unsafe extern "sysv64" {
     -> RawReturn;
     fn minwine_wow64_gate();
     fn minwine_wow64_return();
+    fn minwine_wow64_exit();
     fn minwine_wow64_signal();
 }
 
@@ -249,6 +262,11 @@ pub fn transition_page(page: u32) -> Vec<u8> {
 pub fn activate(page: u32) {
     PAGE.store(page, Ordering::Release);
     ACTIVE.store(true, Ordering::Release);
+}
+
+/// [`crate::entry::exit_address`] for a thread interrupted in 32-bit code.
+pub(crate) fn exit_address() -> u64 {
+    minwine_wow64_exit as *const () as usize as u64
 }
 
 /// The host's FS base of the calling thread, for its TEB64's
@@ -374,14 +392,13 @@ fn raw_call32(entry: u32, stack_top: u32, args: &[u32], rearm: bool) -> Result<G
     }
     let fs = u64::from(sel) | u64::from(rearm) << 32;
     let ret32 = u64::from(page + RETURN32_OFFSET);
-    crate::park::park_if_requested();
-    let was_host = crate::park::set_in_host(false);
     // A thread starts with Windows' x87 control word: a 32-bit program
     // computes on that unit. A callback keeps what the program set.
     let host_cw = crate::fp::x87_control();
     if !rearm {
         crate::fp::load_x87_control(nt_types::abi::Context::DEFAULT_FPU_CW);
     }
+    let (stack, count) = (u64::from(stack_top), args.len() as u64);
     // SAFETY: `entry` and the stack lie in the guest range below 4 GiB
     // (checked), where no Rust object lives; `args` is a live slice of
     // `args.len()` words. The guest code is trusted to honour the 32-bit
@@ -389,14 +406,12 @@ fn raw_call32(entry: u32, stack_top: u32, args: &[u32], rearm: bool) -> Result<G
     // gate's exit path, as for 64-bit entries (`crate::entry::call_entry`,
     // plan §2). The thread's FS selector names an LDT entry whose base is
     // its TEB32, and its TEB64 holds the host's FS base.
-    let v = unsafe {
-        minwine_call_entry32(u64::from(entry), u64::from(stack_top), args.as_ptr(), args.len() as u64, fs, ret32)
-    };
+    let call = || unsafe { minwine_call_entry32(u64::from(entry), stack, args.as_ptr(), count, fs, ret32) };
+    let v = crate::entry::in_guest(crate::park::Place::Enter, call);
     if !rearm {
         crate::fp::load_x87_control(host_cw);
     }
-    crate::park::set_in_host(was_host);
-    Ok(GuestReturn::from_raw(v))
+    Ok(GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 })))
 }
 
 /// Call 32-bit guest code at `entry` with `args` (pushed right to left, as

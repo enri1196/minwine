@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 550 | 77 | 379 | 2 | 663 | 0 | 32.9% |
+| api-ms-win-core-* | 1671 | 573 | 77 | 440 | 8 | 573 | 0 | 34.3% |
 | api-ms-win-crt-* | 2383 | 919 | 418 | 930 | 2 | 114 | 0 | 38.6% |
-| kernel32.dll | 1709 | 569 | 89 | 299 | 2 | 750 | 0 | 33.3% |
-| ntdll.dll | 2523 | 458 | 30 | 279 | 2 | 1754 | 0 | 18.2% |
+| kernel32.dll | 1709 | 615 | 89 | 381 | 8 | 616 | 0 | 36.0% |
+| ntdll.dll | 2523 | 458 | 30 | 294 | 2 | 1739 | 0 | 18.2% |
 | ucrtbase.dll | 2391 | 923 | 418 | 930 | 2 | 118 | 0 | 38.6% |
 | vcruntime140.dll | 71 | 23 | 6 | 6 | 0 | 36 | 0 | 32.4% |
-| **total** | 10748 | 3442 | 1038 | 2823 | 10 | 3435 | 0 | 32.0% |
+| **total** | 10748 | 3511 | 1038 | 2981 | 22 | 3196 | 0 | 32.7% |
 
 ### Core tier by target milestone
 
@@ -24,15 +24,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3 | 130 | 116 | 0 | 14 | 0 | 0 |
-| M4 | 894 | 700 | 145 | 45 | 4 | 0 |
+| M4 | 894 | 702 | 145 | 47 | 0 | 0 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 394 | 376 | 0 | 18 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 21 | 1 | 98 | 0 | 0 |
-| M11 | 2950 | 1412 | 577 | 937 | 4 | 20 |
-| later | 2632 | 28 | 18 | 76 | 0 | 2510 |
+| M11 | 3169 | 1479 | 577 | 1093 | 20 | 0 |
+| later | 2413 | 28 | 18 | 76 | 0 | 2291 |
 | wontfix | 932 | 15 | 8 | 4 | 0 | 905 |
 
 ## Later tier
@@ -42,7 +42,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | advapi32.dll | 879 | 15 | 7 | 150 | 0 | 707 | 0 | 1.7% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
-| api-ms-win-downlevel-* | 595 | 53 | 6 | 114 | 0 | 422 | 0 | 8.9% |
+| api-ms-win-downlevel-* | 595 | 53 | 6 | 116 | 0 | 420 | 0 | 8.9% |
 | api-ms-win-eventing-* | 64 | 3 | 0 | 4 | 0 | 57 | 0 | 4.7% |
 | api-ms-win-eventlog-* | 3 | 1 | 0 | 2 | 0 | 0 | 0 | 33.3% |
 | api-ms-win-gaming-* | 30 | 0 | 0 | 0 | 0 | 30 | 0 | 0.0% |
@@ -126,7 +126,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14634 | 668 | 158 | 1418 | 19 | 12371 | 666 | 4.6% |
+| **total** | 14634 | 668 | 158 | 1420 | 19 | 12369 | 666 | 4.6% |
 
 ### Later tier by target milestone
 
@@ -135,8 +135,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 471 | 165 | 18 | 279 | 4 | 5 |
-| later | 11879 | 30 | 23 | 132 | 0 | 11694 |
+| M11 | 473 | 165 | 18 | 281 | 4 | 5 |
+| later | 11877 | 30 | 23 | 132 | 0 | 11692 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
@@ -146,7 +146,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-162 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+167 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -340,3 +340,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 192 | NtGetNextThread | Broker | 6 |
 | 193 | NtSetInformationProcess | Broker | 4 |
 | 194 | NtCreateUserProcess | Local | 11 |
+| 200 | NtWriteVirtualMemory | Local | 5 |
+| 201 | NtLockVirtualMemory | Local | 4 |
+| 202 | NtUnlockVirtualMemory | Local | 4 |
+| 203 | NtSetInformationVirtualMemory | Local | 6 |
+| 204 | NtTerminateJobObject | Broker | 2 |
+| 205 | MinwineAdviseVirtualMemory | Local | 3 |

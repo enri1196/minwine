@@ -119,6 +119,12 @@ guest_common::imports! {
     fn RtlQueryEnvironmentVariable_U(env: Ptr, name: Ptr, value: Ptr) -> u32;
     fn RtlSetEnvironmentVariable(env: Ptr, name: Ptr, value: Ptr) -> u32;
     fn RtlExpandEnvironmentStrings_U(env: Ptr, source: Ptr, dest: Ptr, ret: Ptr) -> u32;
+    fn RtlFindMessage(base: Ptr, kind: u32, language: u32, id: u32, out: Ptr) -> u32;
+    fn RtlNormalizeString(form: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
+    fn RtlIsNormalizedString(form: u32, src: Ptr, len: i32, normalized: Ptr) -> u32;
+    fn RtlIdnToAscii(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
+    fn RtlIdnToNameprepUnicode(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
+    fn RtlIdnToUnicode(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32;
     fn RtlExitUserProcess(status: u32) -> ();
     fn RtlFreeUnicodeString(s: Ptr) -> ();
     fn RtlAcquirePebLock() -> ();
@@ -128,6 +134,7 @@ guest_common::imports! {
     fn RtlSetThreadErrorMode(mode: u32, old: Ptr) -> u32;
     fn RtlGetSystemTimePrecise() -> u64;
     fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64;
+    fn RtlImageNtHeaderEx(flags: u32, base: Ptr, size: u64, out: Ptr) -> u32;
     // M6: synchronization objects, waits and threads.
     fn NtCreateEvent(handle: Ptr, access: u32, oa: Ptr, event_type: u32, initial: u8) -> u32;
     fn NtOpenEvent(handle: Ptr, access: u32, oa: Ptr) -> u32;
@@ -172,6 +179,7 @@ guest_common::imports! {
     fn NtAccessCheck(sd: Ptr, token: SPtr, desired: u32, mapping: Ptr, privileges: Ptr, length: Ptr, granted: Ptr, status: Ptr) -> u32;
     fn NtQuerySecurityObject(handle: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32;
     fn NtQueryEvent(handle: Ptr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn NtSetInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32) -> u32;
     fn RtlExitUserThread(status: u32) -> ();
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
@@ -242,6 +250,11 @@ guest_common::imports! {
     fn NtLoadKeyEx(target: Ptr, file: Ptr, flags: u32, trust: SPtr, event: SPtr, access: u32, root: Ptr, iosb: Ptr) -> u32;
     fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32;
     fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32;
+    // M11: the memory calls of D1111.
+    fn NtWriteVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32;
+    fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
+    fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
+    fn NtSetInformationVirtualMemory(process: SPtr, class: u32, count: Ptr, ranges: Ptr, info: Ptr, length: u32) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

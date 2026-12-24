@@ -807,3 +807,22 @@ wcsncat
 wcstoul
 wine_get_version
 __wine_dbg_output
+; M11 (D1111, D1113): memory writes, page locks, prefetches and job
+; termination.
+NtWriteVirtualMemory
+NtLockVirtualMemory
+NtUnlockVirtualMemory
+NtSetInformationVirtualMemory
+NtTerminateJobObject
+ZwWriteVirtualMemory = NtWriteVirtualMemory
+ZwLockVirtualMemory = NtLockVirtualMemory
+ZwUnlockVirtualMemory = NtUnlockVirtualMemory
+ZwSetInformationVirtualMemory = NtSetInformationVirtualMemory
+ZwTerminateJobObject = NtTerminateJobObject
+; M11 (D1116): Unicode normalization and internationalized domain names
+; (normalize.rs).
+RtlNormalizeString
+RtlIsNormalizedString
+RtlIdnToAscii
+RtlIdnToNameprepUnicode
+RtlIdnToUnicode

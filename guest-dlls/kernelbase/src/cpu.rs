@@ -1,13 +1,13 @@
 //! The processors' layout (M10, D777): `GetLogicalProcessorInformationEx`
 //! and `GetSystemCpuSetInformation` over `NtQuerySystemInformationEx`
-//! (nt-layer `topology.rs` builds the records), and the thread calls that
-//! name processors: `SetThreadSelectedCpuSets` and `SetThreadInformation`.
+//! (nt-layer `topology.rs` builds the records), and `SetThreadInformation`
+//! and `GetThreadInformation`. The CPU sets a thread or the process selects
+//! are in `cpu_sets.rs`.
 //!
-//! minwine applies no thread placement (`SetThreadAffinityMask` is recorded,
-//! not applied) and no power or memory priority: these calls check their
-//! arguments and change nothing. Observed (native run 48535403403, D781):
-//! an unknown relationship is `ERROR_GEN_FAILURE`; a CPU set id that is not
-//! one is `ERROR_CPU_SET_INVALID`; a bad throttling version and a wrong
+//! minwine applies no power or memory priority: the memory priority is
+//! recorded and reported back (D1107), the throttling state only checked.
+//! Observed (native run 48535403403, D781): an unknown relationship is
+//! `ERROR_GEN_FAILURE`; a bad throttling version and a wrong
 //! `SetThreadInformation` size are `ERROR_INVALID_PARAMETER`. Inferred: a
 //! NULL length pointer and an unknown class are `ERROR_INVALID_PARAMETER`.
 
@@ -16,29 +16,25 @@ use guest_common::ptr::{GuestPtr, addr_of, read_u32, write_u32};
 use nt_types::NtStatus;
 use nt_types::abi::{
     CacheRelationship, GroupAffinity, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
-    LogicalProcessorNumaInformation, NumaNodeRelationship, ProcessorRelationship, SystemCpuSetInformation,
-    SystemLogicalProcessorInformation,
+    LogicalProcessorNumaInformation, NumaNodeRelationship, ProcessorRelationship, SystemLogicalProcessorInformation,
 };
 use nt_types::memory::{SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION};
+use nt_types::sync::thread as th;
 
-use crate::base::{FALSE, TRUE, err, fail, nt_error};
+use crate::base::{FALSE, TRUE, bool_of, err, fail, nt_error};
 use crate::imports;
 use crate::imports::HeapBlock;
 use nt_types::{Ptr, SPtr};
 
-/// `ERROR_CPU_SET_INVALID`.
-const ERROR_CPU_SET_INVALID: u32 = 813;
 /// `THREAD_INFORMATION_CLASS`.
 const THREAD_MEMORY_PRIORITY: u32 = 0;
+const THREAD_ABSOLUTE_CPU_PRIORITY: u32 = 1;
+const THREAD_DYNAMIC_CODE_POLICY: u32 = 2;
 const THREAD_POWER_THROTTLING: u32 = 3;
-/// `MEMORY_PRIORITY_VERY_LOW` to `MEMORY_PRIORITY_NORMAL`.
-const MEMORY_PRIORITIES: core::ops::RangeInclusive<u32> = 1..=5;
 /// `THREAD_POWER_THROTTLING_CURRENT_VERSION`.
 const POWER_THROTTLING_VERSION: u32 = 1;
 /// `THREAD_POWER_THROTTLING_EXECUTION_SPEED`, the only state (Learn).
 const POWER_THROTTLING_VALID: u32 = 0x1;
-/// The most CPU sets: one per processor, at most 64.
-const MAX_SETS: usize = 64;
 
 /// One `NtQuerySystemInformationEx` into a caller's buffer with an in/out
 /// length: TRUE, or FALSE with `ERROR_INSUFFICIENT_BUFFER` and the length
@@ -138,58 +134,11 @@ pub extern "system" fn GetSystemCpuSetInformation(
     query_into(SYSTEM_CPU_SET_INFORMATION, input, input_length, info, length, returned)
 }
 
-/// The CPU set ids there are.
-fn set_ids(out: &mut [u32; MAX_SETS]) -> usize {
-    let mut sets = [SystemCpuSetInformation::default(); MAX_SETS];
-    let mut needed = 0u32;
-    let size = core::mem::size_of_val(&sets) as u32;
-    let s = imports::NtQuerySystemInformationEx(
-        SYSTEM_CPU_SET_INFORMATION,
-        0,
-        0,
-        addr_of(&mut sets),
-        size,
-        addr_of(&mut needed),
-    );
-    if s != 0 {
-        return 0;
-    }
-    let n = (needed as usize / size_of::<SystemCpuSetInformation>()).min(MAX_SETS);
-    for (o, s) in out.iter_mut().zip(&sets[..n]) {
-        *o = s.id;
-    }
-    n
-}
-
-/// `BOOL SetThreadSelectedCpuSets(HANDLE Thread, const ULONG *CpuSetIds,
-/// ULONG CpuSetIdCount)`: each id one of `GetSystemCpuSetInformation`'s;
-/// none clears the selection. Accepted, not applied.
-#[unsafe(no_mangle)]
-pub extern "system" fn SetThreadSelectedCpuSets(thread: SPtr, ids: Ptr, count: u32) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let ids = nt_types::wide(ids);
-    if crate::thread::basic(thread).is_err() {
-        return FALSE;
-    }
-    if count != 0 && ids == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut known = [0u32; MAX_SETS];
-    let n = set_ids(&mut known);
-    let ids = GuestPtr::<u32>::new(ids);
-    for i in 0..count as usize {
-        if !known[..n].contains(&ids.add(i).read()) {
-            return fail(ERROR_CPU_SET_INVALID);
-        }
-    }
-    TRUE
-}
-
 /// `BOOL SetThreadInformation(HANDLE hThread, THREAD_INFORMATION_CLASS
 /// ThreadInformationClass, LPVOID ThreadInformation, DWORD
-/// ThreadInformationSize)`: `ThreadMemoryPriority` and
+/// ThreadInformationSize)`: `ThreadMemoryPriority` is recorded (D1107),
 /// `ThreadPowerThrottling` checked and accepted; minwine has neither memory
-/// priorities nor EcoQoS, so nothing changes.
+/// priorities nor EcoQoS, so nothing else changes.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadInformation(thread: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
     let thread = nt_types::wide_s(thread);
@@ -199,7 +148,9 @@ pub extern "system" fn SetThreadInformation(thread: SPtr, class: u32, info: Ptr,
     }
     let words = GuestPtr::<u32>::new(info);
     let ok = match class {
-        THREAD_MEMORY_PRIORITY => size == 4 && info != 0 && MEMORY_PRIORITIES.contains(&words.read()),
+        THREAD_MEMORY_PRIORITY if size == 4 && info != 0 => {
+            return bool_of(imports::NtSetInformationThread(thread, th::PAGE_PRIORITY, info, size));
+        }
         THREAD_POWER_THROTTLING => {
             size == 12 && info != 0 && {
                 let (version, control, state) = (words.read(), words.add(1).read(), words.add(2).read());
@@ -209,6 +160,45 @@ pub extern "system" fn SetThreadInformation(thread: SPtr, class: u32, info: Ptr,
         _ => false,
     };
     if ok { TRUE } else { fail(err::INVALID_PARAMETER) }
+}
+
+/// `BOOL GetThreadInformation(HANDLE hThread, THREAD_INFORMATION_CLASS
+/// ThreadInformationClass, LPVOID ThreadInformation, DWORD
+/// ThreadInformationSize)` (D1107), with `THREAD_QUERY_INFORMATION`. Learn's
+/// three classes, a DWORD each: the memory priority (what
+/// `SetThreadInformation` recorded, else normal), the absolute CPU priority
+/// (the thread's dynamic priority, inferred) and the dynamic code policy (0:
+/// no exemption, minwine having no arbitrary-code guard). Another class
+/// (`ThreadPowerThrottling`, which Learn gives `SetThreadInformation` only)
+/// or size is `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThreadInformation(thread: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let info = nt_types::wide(info);
+    let nt_class = match class {
+        THREAD_MEMORY_PRIORITY => th::PAGE_PRIORITY,
+        THREAD_ABSOLUTE_CPU_PRIORITY | THREAD_DYNAMIC_CODE_POLICY => th::DYNAMIC_CODE_POLICY,
+        _ => return fail(err::INVALID_PARAMETER),
+    };
+    if size != 4 || info == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    // The absolute priority is the basic class's, which needs only the
+    // limited right: the policy class is asked first for the full one.
+    let mut value = 0u32;
+    let s = imports::NtQueryInformationThread(thread, nt_class, addr_of(&mut value), 4, 0);
+    if s != 0 {
+        nt_error(s);
+        return FALSE;
+    }
+    if class == THREAD_ABSOLUTE_CPU_PRIORITY {
+        match crate::thread::basic(thread) {
+            Ok(b) => value = b.priority as u32,
+            Err(_) => return FALSE,
+        }
+    }
+    write_u32(info, value);
+    TRUE
 }
 
 // ------------------------------------------------------------ M11 (D832)
@@ -420,4 +410,48 @@ pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: Ptr) -> u32 {
     field!(out, GroupAffinity.reserved1).write(0);
     field!(out, GroupAffinity.reserved2).write(0);
     TRUE
+}
+
+// ------------------------------------------------------------ M11 (D1112)
+
+/// `BOOL GetNumaNodeProcessorMask2(USHORT NodeNumber, PGROUP_AFFINITY
+/// ProcessorMasks, USHORT ProcessorMaskCount, PUSHORT RequiredMaskCount)`:
+/// one `GROUP_AFFINITY` for each group the node has processors in: one in
+/// minwine, none for a node without processors. Learn: too few elements is
+/// `ERROR_INSUFFICIENT_BUFFER` with the count needed, a node past the highest
+/// `ERROR_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumaNodeProcessorMask2(node: u16, masks: Ptr, count: u16, required: Ptr) -> u32 {
+    let masks = nt_types::wide(masks);
+    let required = nt_types::wide(required);
+    let mut nodes = [NumaNodeRelationship::default(); 64];
+    let n = numa_records(&mut nodes);
+    let Some(r) = nodes[..n].iter().find(|r| r.node_number == u32::from(node)) else {
+        return fail(err::INVALID_PARAMETER);
+    };
+    let need = u16::from(r.mask != 0);
+    GuestPtr::<u16>::new(required).write(need);
+    if count < need {
+        return fail(err::INSUFFICIENT_BUFFER);
+    }
+    if need != 0 {
+        crate::cpu_sets::give_affinity(masks, nt_types::wide(r.mask), r.group);
+    }
+    TRUE
+}
+
+/// `BOOL GetNumaProximityNodeEx(ULONG ProximityId, PUSHORT NodeNumber)`: the
+/// node whose number is the proximity domain's. Windows reads the domains
+/// from the ACPI tables, which the host keeps to itself; that the two
+/// numberings agree is inferred. An unknown domain is
+/// `ERROR_INVALID_PARAMETER` with the node 0xFFFF (inferred from
+/// `GetNumaProximityNode`'s documented 0xFF).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32 {
+    let node = nt_types::wide(node);
+    let mut nodes = [NumaNodeRelationship::default(); 64];
+    let n = numa_records(&mut nodes);
+    let known = nodes[..n].iter().any(|r| r.node_number == proximity);
+    GuestPtr::<u16>::new(node).write(if known { proximity as u16 } else { 0xFFFF });
+    if known { TRUE } else { fail(err::INVALID_PARAMETER) }
 }

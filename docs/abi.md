@@ -248,6 +248,12 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 192 | NtGetNextThread | Broker | 6 |
 | 193 | NtSetInformationProcess | Broker | 4 |
 | 194 | NtCreateUserProcess | Local | 11 |
+| 200 | NtWriteVirtualMemory | Local | 5 |
+| 201 | NtLockVirtualMemory | Local | 4 |
+| 202 | NtUnlockVirtualMemory | Local | 4 |
+| 203 | NtSetInformationVirtualMemory | Local | 6 |
+| 204 | NtTerminateJobObject | Broker | 2 |
+| 205 | MinwineAdviseVirtualMemory | Local | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -265,7 +271,11 @@ buffer is `STATUS_INFO_LENGTH_MISMATCH` with the length needed; an
 unknown relationship or a wrong input length `STATUS_INVALID_PARAMETER`.
 The records' layout is `nt_types::abi`'s `ProcessorRelationship`,
 `NumaNodeRelationship`, `CacheRelationship`, `GroupRelationship` and
-`SystemCpuSetInformation`.
+`SystemCpuSetInformation`. Two more classes (D1107, phnt's numbers) take a
+2-byte processor group and give a `ULONG64` per processor:
+`SystemProcessorIdleCycleTimeInformation` (83) and
+`SystemProcessorCycleTimeInformation` (108, interrupts and DPCs). A group
+other than 0 is `STATUS_INVALID_PARAMETER`.
 
 `NtFlushProcessWriteBuffers()` (171, D832) takes no arguments and returns
 `STATUS_SUCCESS` once every thread of the process has passed a memory
@@ -326,6 +336,20 @@ the caller created (another family member is `STATUS_NOT_SUPPORTED`).
 `KERNEL_USER_TIMES` with the thread's creation time, its exit time (0
 while it runs) and its kernel and user time, read from the host thread's
 `/proc` entry; another length is `STATUS_INFO_LENGTH_MISMATCH`.
+
+The scheduling classes of D1107 (phnt's numbers, statuses inferred). All
+are recorded, none is applied to the host:
+
+| class | call | information |
+|---|---|---|
+| thread 23 `ThreadCycleTime` | query, limited right | accumulated cycles, the counter now (16 bytes) |
+| thread 24 `ThreadPagePriority` | query, set | `ULONG` 1 to 5, 5 at first |
+| thread 39 `ThreadSelectedCpuSets` | query, set, limited rights | a processor mask (8 bytes), 0 for none |
+| thread 42 `ThreadDynamicCodePolicyInfo` | query | `ULONG` 0 |
+| process 38 `ProcessCycleTime` | query, limited right | as thread 23; a child's too |
+| process 45 `ProcessAffinityUpdateMode` | query, set | `ULONG` 0 or 1; 1 after a 0 was set is `STATUS_ACCESS_DENIED` |
+| process 47 `ProcessGroupInformation` | query, limited right | a `USHORT` 0; a child's too; no room is `STATUS_BUFFER_TOO_SMALL` with the length needed |
+| process 66 `ProcessDefaultCpuSetsInformation` | query, set, limited rights | as thread 39 |
 
 Keyed events (183 to 186, D978), as native run 50316184658 shows them on
 Windows 26100. `NtWaitForKeyedEvent(Handle, Key, Alertable, Timeout)` and
@@ -397,8 +421,10 @@ The packer's four calls (191 to 194, D988 to D991), as native run
   - ntdll then returns every `Nt*` stub call and every raw `syscall`
     through the callback, with RAX the status, RCX the callback and R10
     the return address;
-  - other classes are `STATUS_NOT_IMPLEMENTED`, and a query of class 40
-    is `STATUS_INVALID_INFO_CLASS`.
+  - a query of class 40 is `STATUS_INVALID_INFO_CLASS`.
+
+  It also serves classes 45 and 66 (D1107, above). Other classes are
+  `STATUS_NOT_IMPLEMENTED`.
 - `NtCreateUserProcess` (194, `Local`) takes the image from
   `PS_ATTRIBUTE_IMAGE_NAME` (a `\??\` path) and normalized parameters, and
   starts the child the way `MinwineCreateProcess` does. The image may be a
@@ -693,9 +719,13 @@ PEB and the TEB. The exe and the DLLs go at their preferred bases if those
 are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
-It answers `MemoryBasicInformation` (class 0) and `MemoryRegionInformation`
-(class 3: the whole allocation, 32 or 48 bytes, D997); the other classes
-below 16 are `STATUS_NOT_IMPLEMENTED`.
+It answers `MemoryBasicInformation` (class 0), `MemoryRegionInformation`
+(class 3: the whole allocation, 32 or 48 bytes, D997) and, for the working
+set and mapped files (D1118), `MemoryWorkingSetInformation` (1: a count and
+8 bytes a page), `MemoryMappedFilenameInformation` (2: a `UNICODE_STRING` and
+its text, a device path) and `MemoryWorkingSetExInformation` (4: 16-byte
+entries, addresses in and attributes out); the other classes below 16 are
+`STATUS_NOT_IMPLEMENTED`. The class numbers are phnt's, not observed.
 
 ## Process entry (M2 to M7)
 
@@ -784,7 +814,25 @@ below 16 are `STATUS_NOT_IMPLEMENTED`.
   objects are signaled with `status`) and parks them at a safe point with
   glibc's `SIGRTMIN` (D72, D75); `RtlExitUserProcess` takes the loader
   lock, the PEB lock and the process heap's lock first. After it, and
-  before the DLLs' detach, no heap releases memory any more (D1079).
+  before the DLLs' detach, no heap releases memory any more (D1079). A
+  lock whose owner has ended or stays suspended is not waited for: the
+  exit then skips the DLLs' detach (D1106).
+- `NtSuspendThread`, `NtGetContextThread`, `NtSetContextThread` and
+  `NtTerminateThread` take any thread of the process (D1106). The same
+  signal stops a thread in guest code where it is; one in host code stops
+  as its call returns, and its registers are those of the call:
+  - RIP after the stub's `call` to the gate, RSP, RBX, RBP, RSI, RDI, R12
+    to R15 and XMM6 to XMM15 as the program had them, the others 0.
+    `CONTEXT_EXCEPTION_REQUEST` answers `CONTEXT_EXCEPTION_REPORTING`,
+    with `CONTEXT_SERVICE_ACTIVE` in a call;
+  - registers set meanwhile take effect as the call returns; they do not
+    end a wait.
+- A guest DLL that takes one of minwine's own spin locks raises the TEB's
+  no-stop count (0x1928) first. The signal handler then sets 0x1930 and lets
+  the thread go on; the code that brings the count back to 0 calls the gate
+  if 0x1930 is set. 0x192C does the same for ending the thread only, around
+  a node of the wait table on its stack. 32-bit code keeps the three in its
+  TEB32, at 0x1068, 0x106C and 0x1070 (D1154).
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
@@ -1392,7 +1440,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977) |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -2423,16 +2471,17 @@ guests.
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
   (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
-  8-byte-aligned 144-byte request block
+  8-byte-aligned 168-byte request block
   (`nt_types::create_process::CreateProcessRequest`, D701;
-  128 bytes before D674),
+  128 bytes before D674, 144 before D1110),
   little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
   flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`
   (0x1C); environment block pointer + units with its double NUL, flags `u32`
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
   inheritable, 8 a handle list present, 16 a pseudoconsole attribute
-  present, D655, 32 runtime data present, D674, 64 the child runs elevated,
-  D1138); current directory pointer + units,
+  present, D655, 32 runtime data present, D674, 64 a parent process and
+  128 a job list present, D1110, 256 the child runs elevated, D1138, D1154);
+  current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
   standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
   the creator's current ones; the runtime applies D328's table); outputs on success: process handle
@@ -2442,7 +2491,10 @@ guests.
   `STATUS_INVALID_PARAMETER`); the runtime data, read with flag 32 (D674
   item 7, D676 item 7): pointer `u64` (0x80), length in bytes `u32` (0x88,
   1 to 65,535); `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW`, else
-  0 (`u32`, 0x8C, at most 0xFFFF, D1138; reserved before). Kernelbase
+  0 (`u32`, 0x8C, at most 0xFFFF, D1138; reserved before); the parent
+  process handle (0x90, read with flag 64), the job handle list pointer
+  (0x98) and count `u32` (0xA0), both read with flag 128, and a reserved
+  `u32` (0xA4) that is always 0 (D1110). Kernelbase
   sets flag 32 from `STARTUPINFO.cbReserved2` (offset 66) and `lpReserved2`
   (offset 72) when both are nonzero (Microsoft documents them as reserved,
   0 and NULL; one without the other passes nothing), for `CreateProcessW`
@@ -3343,9 +3395,12 @@ or layout changes.
 
 No new call. `NtFsControlFile` on a pipe end answers
 `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` (0x00110030; names `ClientProcessId`,
-`ClientSessionId`), `FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x0011002C) and
-`FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does, and
-minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
+`ClientSessionId`), `FSCTL_PIPE_SET_PIPE_ATTRIBUTE` (0x0011002C) and
+`FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does,
+`FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x00110028) with no name known,
+`FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE` (0x00110034) and
+`FSCTL_PIPE_SET_HANDLE_ATTRIBUTE` (0x0011003C) with
+`STATUS_NOT_SUPPORTED` (D1121), and minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
 with the names `ServerProcessId` and `ServerSessionId`: the input is the
 name with its NUL, the output a 4-byte value. A named pipe's slot record
 (the pipe directory's `lock` file, D284) holds the server's Windows process
@@ -5519,7 +5574,9 @@ not served`, `dsound: writing the primary buffer is not served`,
   for them to leave and the master's pending output to be relayed, then the
   relays stop and the master closes (the output pipe's reader sees its
   end). An unknown `HPCON` is `STATUS_INVALID_PARAMETER`. The creator's exit
-  closes every pseudoconsole it holds without waiting.
+  closes every pseudoconsole it holds without waiting. 42 RELEASE_PSEUDO
+  (D1122): input `u64` `HPCON`; it closes as 41 does once the processes
+  attached to it have left, and stays open until a first one attaches.
 - **Control-event sources (D654 item 3).** A Ctrl-C byte parsed with
   `ENABLE_PROCESSED_INPUT` raises `CTRL_C_EVENT` in every attached process
   (and ends the waiting line reads with `STATUS_READ_ABORTED`); while
@@ -6904,6 +6961,38 @@ the gate directly, as winhttp does with `MinwineHttp`.
   guest may close its handle once OPEN answers. The host keeps the
   package's bytes, the last stream read and the files of the last
   cabinet, decompressed whole at its first FILE.
+## M11 process and memory calls of kernel32 (D1110 to D1113)
+
+- **`NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
+  NumberOfBytesToWrite, NumberOfBytesWritten)`, 200.** `NtReadVirtualMemory`
+  (191, D988) the other way, with its checks in its order: the current process
+  only (another one `STATUS_NOT_SUPPORTED`), the whole range or nothing,
+  `STATUS_PARTIAL_COPY` with 0 written when a page is not writable.
+- **`NtLockVirtualMemory` (201) and `NtUnlockVirtualMemory` (202)
+  `(ProcessHandle, *BaseAddress, *RegionSize, MapType)`.** `MapType` 1
+  (`MAP_PROCESS`); 2 (`MAP_SYSTEM`) is `STATUS_PRIVILEGE_NOT_HELD`, 0 or
+  another bit `STATUS_INVALID_PARAMETER`. The rounded range is written back.
+  `STATUS_WAS_LOCKED` when all of it was locked already,
+  `STATUS_ACCESS_VIOLATION` for a page not committed or not accessible,
+  `STATUS_WORKING_SET_QUOTA` past the limit, `STATUS_NOT_LOCKED`.
+- **`NtSetInformationVirtualMemory(ProcessHandle, Class, NumberOfEntries,
+  VirtualAddresses, VmInformation, VmInformationLength)`, 203.** Class 0
+  (`VmPrefetchInformation`) with a 4-byte flags word of 0 and 16-byte
+  ranges (address, size); the other known classes
+  `STATUS_NOT_SUPPORTED`.
+- **`NtTerminateJobObject(JobHandle, ExitStatus)`, 204** (D1113).
+- **`MinwineAdviseVirtualMemory(Operation, BaseAddress, Size)`, 205.**
+  Private: kernelbase's `DiscardVirtualMemory` (1), `OfferVirtualMemory` (2)
+  and `ReclaimVirtualMemory` (3), over whole committed pages (D1111).
+- **`NtQueryInformationProcess` and `NtSetInformationProcess`** also take
+  (D1112) `ProcessQuotaLimits` (1, 48 or 88 bytes), `ProcessPriorityBoost`
+  (22), `ProcessPagePriority` (39) and `ProcessPowerThrottlingState` (77, 12
+  bytes); the query also `ProcessIoCounters` (2, 48 bytes),
+  `ProcessDebugPort` (7) and `ProcessBreakOnTermination` (29).
+  `NtQuerySystemInformation` also answers
+  `SystemProcessorPerformanceInformation` (8) and
+  `SystemRegistryQuotaInformation` (37).
+
 ## M11 the DLL directory (D908)
 
 - **`LdrLoadDll`'s `DllPath`** (call 15): bit 0 set still carries
@@ -7117,7 +7206,7 @@ ntdll under a registration at `fs:[0]` (D1143).
 | block | where | notes |
 |---|---|---|
 | TEB64 + TEB32 | one allocation of two TEB sizes; TEB32 = TEB64 + `0x2000` | TEB64 `WowTebOffset` (`+0x180C`) = `+0x2000`, TEB32 `WowTebOffset` (`+0xFDC`) = `-0x2000`; TEB32 `ExceptionList` = `0xFFFFFFFF`, `WOW32Reserved` (`+0xC0`) = the transition entry |
-| `TebBlock.wow64_host_fs` | TEB64 `+0x1928` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
+| `TebBlock.wow64_host_fs` | TEB64 `+0x1938` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
 | thunk area | TEB64 `+0x4000`, `0x4_0000` bytes, in the same allocation (`TEB_BLOCK_SIZE`) | written only by the host's call thunks (D1132) |
 | static TLS | TEB32 `ThreadLocalStoragePointer` (`+0x2C`) | the same per-thread array as the TEB64's, 4-byte elements (D1132) |
 | PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1128), and `GALLIUM_DRIVER=llvmpipe` for `zink`; a 64-bit child gets the 64-bit values back (D1149) |
@@ -7156,3 +7245,25 @@ code and converted per operation, but for `GetRawInputBuffer`'s records, which
 are x64's as on Windows. Menu, cursor, accelerator and input context handles
 have a narrow form there: kind in bits 28 to 30 (menu 1, cursor 2, accelerator
 3, input context 4), generation in bits 16 to 27, slot + 1 below.
+
+## M11 opens by file id, and paths without reparse points (D1120)
+
+No new call.
+
+- **`FILE_OPEN_BY_FILE_ID`** (`NtCreateFile`, `NtOpenFile`): the object name
+  is the id's 8 bytes (`FILE_INTERNAL_INFORMATION`) or 16
+  (`FILE_ID_INFORMATION`), the root directory a handle to any file of the
+  volume (or NULL, and the id after `\??\C:\`), the disposition `FILE_OPEN`. Only an id this process was given is
+  found, else `STATUS_INVALID_PARAMETER`; 16 bytes that are no file id are
+  `STATUS_OBJECT_NAME_NOT_FOUND`.
+- **`OBJ_DONT_REPARSE`** (0x1000): a path through a symbolic link reparse
+  point is `STATUS_REPARSE_POINT_ENCOUNTERED` (0xC000050B, Win32 error
+  4395). A drive letter is not one.
+
+## M11 data-file module handles (D1119)
+
+`LoadLibraryEx` gives a file mapped flat for its resources as its base with
+bit 0 set (`LOAD_LIBRARY_AS_DATAFILE`, `_EXCLUSIVE`), and one mapped as an
+image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
+functions (`LdrFindResource_U`, `LdrAccessResource`,
+`LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.

@@ -696,6 +696,55 @@ mod local_calls {
         );
     }
 
+    #[test]
+    fn the_memory_calls_of_d1111() {
+        let m = mem();
+        let c = RawCall::new(Sysno::NtWriteVirtualMemory, &[u64::MAX, 0x1000, 0, u64::MAX, 0xdead]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::WriteVirtualMemory {
+                process: Handle::CURRENT_PROCESS,
+                address: 0x1000,
+                buffer: 0,
+                length: u64::MAX,
+                bytes_written: 0xdead,
+            })
+        );
+        // Lock and unlock: both in-out pointers aligned and readable.
+        m.write_pod(GuestPtr::new(OUT), &[0x5000u64, 1]).unwrap();
+        let lock = |nr, base, size| local::decode(&RawCall::new(nr, &[u64::MAX, base, size, 1]), &m);
+        let Ok(LocalRequest::LockVirtualMemory { lock: true, base: 0x5000, size: 1, map_type: 1, .. }) =
+            lock(Sysno::NtLockVirtualMemory, OUT, OUT + 8)
+        else {
+            panic!()
+        };
+        let Ok(LocalRequest::LockVirtualMemory { lock: false, .. }) = lock(Sysno::NtUnlockVirtualMemory, OUT, OUT + 8)
+        else {
+            panic!()
+        };
+        assert_eq!(lock(Sysno::NtLockVirtualMemory, 0, OUT), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(lock(Sysno::NtLockVirtualMemory, OUT, OUT + 4), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        assert_eq!(lock(Sysno::NtUnlockVirtualMemory, OUT, 0xdead_0000), Err(NtStatus::ACCESS_VIOLATION));
+        // The prefetch: class, count, ranges, flags, length.
+        let set = |class: u64, count: u64, list: u64, info: u64, len: u64| {
+            local::decode(&RawCall::new(Sysno::NtSetInformationVirtualMemory, &[4, class, count, list, info, len]), &m)
+        };
+        m.write_pod(GuestPtr::new(OUT + 0x20), &[0u32, 1]).unwrap();
+        let ranges = vec![nt_types::procinfo::MemoryRange { address: 0x5000, size: 1 }];
+        assert_eq!(
+            set(0, 1, OUT, OUT + 0x20, 4),
+            Ok(LocalRequest::PrefetchVirtualMemory { process: Handle(4), ranges })
+        );
+        assert_eq!(set(1, 1, OUT, OUT + 0x20, 4), Err(NtStatus::NOT_SUPPORTED));
+        assert_eq!(set(99, 1, OUT, OUT + 0x20, 4), Err(NtStatus::INVALID_PARAMETER_2));
+        assert_eq!(set(0, 0, OUT, OUT + 0x20, 4), Err(NtStatus::INVALID_PARAMETER_3));
+        assert_eq!(set(0, u64::MAX, OUT, OUT + 0x20, 4), Err(NtStatus::INVALID_PARAMETER_3));
+        assert_eq!(set(0, 1, 0, OUT + 0x20, 4), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(set(0, 100, OUT, OUT + 0x20, 4), Err(NtStatus::ACCESS_VIOLATION), "past the mapping");
+        assert_eq!(set(0, 1, OUT, OUT + 0x24, 4), Err(NtStatus::INVALID_PARAMETER_5), "flags");
+        assert_eq!(set(0, 1, OUT, OUT + 0x20, 8), Err(NtStatus::INVALID_PARAMETER_6));
+    }
+
     // NtCreateUserProcess (D991): the guest layout of the tests.
     const CUP: u64 = 0x80_000; // PS_CREATE_INFO
     const LIST: u64 = 0x80_100; // PS_ATTRIBUTE_LIST: TotalLength, then the attributes
@@ -1401,6 +1450,14 @@ mod create_process {
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.show_window, Some(7));
         assert_eq!(r.pseudoconsole, None);
+        assert_eq!((r.parent_process, r.job_list), (None, vec![]), "no such attributes");
+        // The parent and the job list (D1110).
+        m.write_pod(field!(blk(), R.flags), &(cp::FLAG_PARENT_PROCESS | cp::FLAG_JOB_LIST)).unwrap();
+        m.write_pod(field!(blk(), R.parent_process), &0x30).unwrap();
+        m.write_pod(field!(blk(), R.job_list), &(STR + 0x400)).unwrap();
+        m.write_pod(field!(blk(), R.job_count), &2).unwrap();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        assert_eq!((r.parent_process, r.job_list), (Some(Handle(0x30)), vec![Handle(0x10), Handle(0x14)]));
         // An empty command line is allowed (the runtime gets none).
         m.write_pod(field!(blk(), R.command_line_len), &0).unwrap();
         assert!(local::decode(&call(BLOCK), &m).is_ok());
@@ -1449,6 +1506,19 @@ mod create_process {
         bad(&runtime(4, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(4, u64::MAX - 1), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(cp::MAX_RUNTIME_DATA, STR), NtStatus::ACCESS_VIOLATION);
+        // The job list (D1110), and its reserved word.
+        bad(&w32(field!(blk(), R.reserved2), 1), NtStatus::INVALID_PARAMETER);
+        let jobs = |count: u32, list: u64| {
+            move |m: &VecMemory| {
+                m.write_pod(field!(blk(), R.flags), &cp::FLAG_JOB_LIST).unwrap();
+                m.write_pod(field!(blk(), R.job_count), &count).unwrap();
+                m.write_pod(field!(blk(), R.job_list), &list).unwrap();
+            }
+        };
+        bad(&jobs(0, STR), NtStatus::INVALID_PARAMETER);
+        bad(&jobs(cp::MAX_JOBS + 1, STR), NtStatus::INVALID_PARAMETER);
+        bad(&jobs(1, 0), NtStatus::ACCESS_VIOLATION);
+        bad(&jobs(2, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
         bad(&w32(field!(blk(), R.image_len), cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
         bad(&w32(field!(blk(), R.command_line_len), u32::MAX), NtStatus::INVALID_PARAMETER);
         bad(&w32(field!(blk(), R.environment_len), cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);

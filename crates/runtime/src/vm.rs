@@ -38,6 +38,7 @@ use std::fmt;
 use std::ops::Range;
 
 use nt_types::layout::{ALLOCATION_GRANULARITY, PAGE_SIZE};
+use sys::pagemap::PageState;
 
 /// Windows page protection (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +246,17 @@ pub trait Host: Send + 'static {
     /// Whether this source is pagefile-backed, without host I/O (D173).
     fn source_is_anonymous(source: &Self::Source) -> bool;
 
+    /// The host path of the file a source is, for a file still there
+    /// (D1118).
+    fn source_path(_source: &Self::Source) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// The states of the `out.len()` pages from `addr` on (D1118).
+    fn page_states(&self, _addr: u64, _out: &mut [PageState]) -> Result<(), HostError> {
+        Err(HostError::Other("no page states on this host".into()))
+    }
+
     /// Reserve `len` bytes at exactly `addr`, inaccessible, without
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
@@ -318,6 +330,30 @@ pub trait Host: Send + 'static {
     /// with `reset`, exactly the pages appended read as unwritten again,
     /// and a write racing the call is never lost.
     fn written(&mut self, addr: u64, len: u64, max: u64, reset: bool, pages: &mut Vec<u64>) -> Result<(), HostError>;
+
+    /// Keep committed, accessible pages in memory (D1111); `watched` when
+    /// some of them are write-watched, which must not read as written for
+    /// it. On failure some of them may be locked.
+    fn lock(&mut self, _addr: u64, _len: u64, _watched: bool) -> Result<(), HostError> {
+        Err(HostError::Denied)
+    }
+    /// Undo [`Host::lock`].
+    fn unlock(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    /// Drop the contents of private committed pages, none of them locked:
+    /// they read as zero (D1111).
+    fn discard(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Err(HostError::Denied)
+    }
+    /// Advice: these pages are the first to reclaim.
+    fn cold(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    /// Advice: these pages will be read soon.
+    fn will_need(&mut self, _addr: u64, _len: u64) -> Result<(), HostError> {
+        Ok(())
+    }
 }
 
 fn align_down(v: u64, a: u64) -> u64 {
@@ -475,7 +511,11 @@ pub struct Vm<H: Host> {
     /// 32-bit code can address. Placement without an address stays below
     /// it.
     limit32: Option<u64>,
+    /// The page ranges the program locked (D1111), start to end, disjoint.
+    locked: BTreeMap<u64, u64>,
 }
+
+mod residency;
 
 /// How many occupied candidates a placement search skips before giving up.
 const MAX_PLACEMENT_RETRIES: usize = 1024;
@@ -485,7 +525,7 @@ impl<H: Host> Vm<H> {
     pub fn new(host: H, start: u64, end: u64) -> Self {
         assert!(start.is_multiple_of(ALLOCATION_GRANULARITY) && end.is_multiple_of(ALLOCATION_GRANULARITY));
         assert!(start < end);
-        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1, limit32: None }
+        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1, limit32: None, locked: BTreeMap::new() }
     }
 
     pub fn host(&self) -> &H {
@@ -536,6 +576,36 @@ impl<H: Host> Vm<H> {
             committed: r.pages.committed() * PAGE_SIZE,
             pagefile_view: r.view.as_ref().map(|v| H::source_is_anonymous(&v.source)),
         })
+    }
+
+    /// Call `f` with each page of `range` that is in memory and committed
+    /// with an access, ascending: its address, protection and state (D1118).
+    pub fn residents(&self, range: Range<u64>, mut f: impl FnMut(u64, Protect, PageState)) -> Result<(), VmError> {
+        /// Pages asked of the host at once.
+        const CHUNK: u64 = 4096;
+        let mut states = Vec::new();
+        let first = self.region_at(range.start).map_or(range.start, |(base, _, _)| base);
+        for r in self.regions.range(first..range.end.max(first)).map(|(_, r)| r) {
+            let (start, end) = (align_down(range.start, PAGE_SIZE).max(r.base), range.end.min(r.end()));
+            if start >= end {
+                continue;
+            }
+            for (a, b, state) in r.pages.runs_in(r.page_index(start), (end - r.base).div_ceil(PAGE_SIZE)) {
+                let Some(protect) = state.filter(|p| *p != Protect::NoAccess) else { continue };
+                let mut at = a;
+                while at < b {
+                    let n = (b - at).min(CHUNK);
+                    states.clear();
+                    states.resize(n as usize, PageState::default());
+                    self.host.page_states(r.base + at * PAGE_SIZE, &mut states)?;
+                    for (i, s) in states.iter().enumerate().filter(|(_, s)| s.present) {
+                        f(r.base + (at + i as u64) * PAGE_SIZE, protect, *s);
+                    }
+                    at += n;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Page-aligned `[addr, addr + size)`, rounded outwards.
@@ -1019,7 +1089,9 @@ impl<H: Host> Vm<H> {
             Some(v) if id.is_none_or(|id| id == v.id) => {}
             _ => return Err(VmError::NotAtBase { addr: base }),
         }
-        self.host.release(r.base, r.size)?;
+        let size = r.size;
+        self.drop_locks(base, base + size);
+        self.host.release(base, size)?;
         let r = self.regions.remove(&base).expect("checked above");
         Ok(r.view.expect("checked above"))
     }
@@ -1075,6 +1147,7 @@ impl<H: Host> Vm<H> {
     pub fn decommit(&mut self, addr: u64, size: u64) -> Result<(), VmError> {
         let (start, end) = self.page_range(addr, size)?;
         let watched = self.region_of(start, end)?.watched;
+        self.drop_locks(start, end);
         self.host.decommit(start, end - start)?;
         self.set_pages(start, end, None);
         // Decommitted pages are unwritten on Windows (r1
@@ -1095,6 +1168,7 @@ impl<H: Host> Vm<H> {
             // makes it explicit, so its failure changes nothing.
             let _ = self.host.unwatch(base, size);
         }
+        self.drop_locks(base, base + size);
         self.host.release(base, size)?;
         self.regions.remove(&base);
         Ok(())
@@ -1112,6 +1186,7 @@ impl<H: Host> Vm<H> {
             // As in `release`: the pages left on either side stay watched.
             let _ = self.host.unwatch(start, end - start);
         }
+        self.drop_locks(start, end);
         self.host.release(start, end - start)?;
         let r = self.regions.remove(&base).expect("checked by region_of");
         let (a, b, r_end) = (r.page_index(start), r.page_index(end), r.end());

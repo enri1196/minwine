@@ -1,0 +1,8 @@
+# M11 (tests/guest-progs/m11_k32_message.c): FormatMessageA and FormatMessageW
+# with FORMAT_MESSAGE_FROM_HMODULE, as Learn documents them and Wine 11.23
+# answers alike: messages in Unicode and in code page 1252 from the program's
+# table, inserts from an array and a va_list, languages, the system's message
+# after the module's, and the errors (D181, D1115). No native run of it yet. Case
+# m11_k32_message_selfcheck has the system's texts.
+exe = m11_k32_message.exe
+since = M11

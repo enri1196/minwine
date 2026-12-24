@@ -200,6 +200,21 @@ pub extern "system" fn GlobalAddAtomA(name: Ptr) -> u32 {
     named(sel::ADD, sel::GLOBAL, name, Text::ansi)
 }
 
+/// `ATOM GlobalAddAtomExW(LPCWSTR lpString, DWORD Flags)`: Learn names no
+/// flag, so any is ignored (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GlobalAddAtomExW(name: Ptr, _flags: u32) -> u32 {
+    let name = nt_types::wide(name);
+    GlobalAddAtomW(nt_types::narrow(name))
+}
+
+/// `ATOM GlobalAddAtomExA(LPCSTR lpString, DWORD Flags)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GlobalAddAtomExA(name: Ptr, _flags: u32) -> u32 {
+    let name = nt_types::wide(name);
+    GlobalAddAtomA(nt_types::narrow(name))
+}
+
 /// `ATOM GlobalFindAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalFindAtomW(name: Ptr) -> u32 {

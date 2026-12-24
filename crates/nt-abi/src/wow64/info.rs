@@ -433,6 +433,7 @@ const UNICODE: Shape = Shape::Unicode { head64: UnicodeString::SIZE, head86: Uni
 /// `NtQueryInformationProcess` (`ProcessHandle, Class, Buffer, Length,
 /// ReturnLength`).
 pub(super) fn process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::procinfo as p;
     let a = t.call.args;
     let (shape, fix) = match a[1] as u32 {
         nt_types::memory::PROCESS_BASIC_INFORMATION => (of::<ProcessBasicInformation>(), Fix::Peb),
@@ -442,11 +443,47 @@ pub(super) fn process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         49 | nt_types::memory::PROCESS_WOW64_INFORMATION => (Shape::Ptr, Fix::None),
         // ProcessImageFileName, ...Win32, ProcessCommandLineInformation.
         27 | nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 | 60 => (UNICODE, Fix::None),
-        // ProcessQuotaLimits, ProcessVmCounters, ProcessImageInformation.
-        1 | 3 | 37 => return Err(NtStatus::NOT_IMPLEMENTED),
+        p::PROCESS_QUOTA_LIMITS if a[3] as u32 as usize == p::QuotaLimits::X86_SIZE => {
+            (of::<p::QuotaLimits>(), Fix::None)
+        }
+        p::PROCESS_QUOTA_LIMITS => (of::<p::QuotaLimitsEx>(), Fix::None),
+        // ProcessVmCounters, ProcessImageInformation.
+        3 | 37 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
     };
     out(t, shape, fix, [2, 3, 4], false)
+}
+
+/// `NtSetInformationProcess` (`ProcessHandle, Class, Buffer, Length`).
+pub(super) fn set_process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::procinfo as p;
+    match t.call.args[1] as u32 {
+        p::PROCESS_QUOTA_LIMITS if t.call.args[3] as u32 as usize == p::QuotaLimits::X86_SIZE => {
+            widen_struct::<p::QuotaLimits>(t, [2, 3])
+        }
+        p::PROCESS_QUOTA_LIMITS => widen_struct::<p::QuotaLimitsEx>(t, [2, 3]),
+        // A callback the runtime would enter as 64-bit code.
+        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => Err(NtStatus::NOT_IMPLEMENTED),
+        _ => Ok(()),
+    }
+}
+
+/// `NtSetInformationVirtualMemory` (`ProcessHandle, Class, NumberOfEntries,
+/// VirtualAddresses, ...`): each `MEMORY_RANGE_ENTRY` widened.
+pub(super) fn memory_ranges(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::procinfo::{MemoryRange, VM_MAX_RANGES};
+    let (count, list) = (t.call.args[2], t.call.args[3]);
+    if count == 0 || count > VM_MAX_RANGES {
+        return Ok(());
+    }
+    let Ok(x86) = t.mem.read_vec(list, count as usize * MemoryRange::X86_SIZE) else { return Ok(()) };
+    let mut x64 = vec![0u8; count as usize * MemoryRange::SIZE];
+    let to = x64.as_chunks_mut::<{ MemoryRange::SIZE }>().0;
+    for (from, to) in x86.as_chunks::<{ MemoryRange::X86_SIZE }>().0.iter().zip(to) {
+        MemoryRange::convert(true, from, to, &mut |p| p);
+    }
+    t.call.args[3] = t.put(&x64)?;
+    Ok(())
 }
 
 /// `NtQuerySystemInformation` (`Class, Buffer, Length, ReturnLength`).
@@ -454,6 +491,7 @@ pub(super) fn system(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     use nt_types::memory as m;
     let (shape, fix) = match t.call.args[0] as u32 {
         m::SYSTEM_BASIC_INFORMATION => (of::<SystemBasicInformation>(), Fix::SystemBasic),
+        nt_types::procinfo::SYSTEM_REGISTRY_QUOTA_INFORMATION => (of::<nt_types::procinfo::RegistryQuota>(), Fix::None),
         // SystemEmulationBasicInformation: what 32-bit code is given.
         62 => {
             t.call.args[0] = u64::from(m::SYSTEM_BASIC_INFORMATION);
@@ -543,6 +581,19 @@ pub(super) fn memory(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         nt_types::memory::MEMORY_BASIC_INFORMATION => (of::<MemoryBasicInformation>(), Fix::Memory),
         // MemoryMappedFilenameInformation.
         2 => (UNICODE, Fix::None),
+        // How long a working set is, is not known beforehand, so the handler
+        // writes the x86 blocks itself (D1154). The return length is a slot.
+        c
+        @ (nt_types::memory::MEMORY_WORKING_SET_INFORMATION | nt_types::memory::MEMORY_WORKING_SET_EX_INFORMATION) => {
+            t.call.args[2] = u64::from(c | nt_types::memory::MEMORY_WORKING_SET_X86);
+            t.call.args[4] &= 0xFFFF_FFFF;
+            if let guest @ 1.. = t.call.args[5] {
+                let scratch = t.put(&[0u8; 8])?;
+                t.call.args[5] = scratch;
+                t.fixups.push(Fixup::Slot { scratch, guest, before: 0 });
+            }
+            return Ok(());
+        }
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     };
     out(t, shape, fix, [3, 4, 5], true)

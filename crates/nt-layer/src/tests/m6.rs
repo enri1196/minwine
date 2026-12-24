@@ -611,7 +611,7 @@ fn threads_start_exit_and_are_waited_for() {
     assert_eq!(t.qbuf::<u64>(), 0x1234);
     assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
     assert_eq!(t.qbuf::<u32>(), 0);
-    // A running thread cannot be suspended or terminated from outside.
+    // Without a park state (D1106) a running thread cannot be reached.
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, PREV])), NtStatus::SUCCESS);
@@ -1382,6 +1382,7 @@ fn an_exited_thread_keeps_no_alert() {
     assert!(!t.b.engine().take_alert(tid3));
 }
 
+mod suspend;
 mod timers;
 
 // ------------------------------------------------------------ NtAlertResumeThread and NtQueueApcThreadEx (D349)

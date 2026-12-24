@@ -369,6 +369,50 @@ fn pseudo_close_bound() -> Duration {
     crate::console::pseudo::CLOSE_DRAIN
 }
 
+/// `ReleasePseudoConsole` (D1122): the output pipe ends once the last
+/// process that attached has left, not before the first one has come; the
+/// `HPCON` still closes.
+#[test]
+fn a_released_pseudoconsole_ends_with_its_last_process() {
+    let mut t = T::new("pseudo-release");
+    let (in_r, _in_w) = t.anon(Create::default());
+    let (out_r, out_w) = t.anon(Create::default());
+    let mut v = [80i16.to_le_bytes(), 25i16.to_le_bytes()].concat();
+    v.extend(con::PSEUDOCONSOLE_INHERIT_CURSOR.to_le_bytes());
+    v.extend(in_r.0.to_le_bytes());
+    v.extend(out_w.0.to_le_bytes());
+    assert_eq!(t.ac(Handle::NULL, ao::CREATE_PSEUDO, &v, 8), NtStatus::SUCCESS);
+    assert_eq!(t.close(out_w), NtStatus::SUCCESS);
+    let hpc = t.m.read_u64(OUTB).unwrap();
+    // Bad arguments: another value, a short input.
+    assert_eq!(t.ac(Handle::NULL, ao::RELEASE_PSEUDO, &(hpc + 16).to_le_bytes(), 0), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.ac(Handle::NULL, ao::RELEASE_PSEUDO, &[0; 4], 0), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.ac(Handle::NULL, ao::RELEASE_PSEUDO, &hpc.to_le_bytes(), 0), NtStatus::SUCCESS);
+    assert_eq!(t.ac(Handle::NULL, ao::RELEASE_PSEUDO, &hpc.to_le_bytes(), 0), NtStatus::SUCCESS, "again");
+    std::thread::sleep(Duration::from_millis(100));
+    let (record, tty) = t.b.pseudoconsole_source(hpc).unwrap();
+    let mut c = T::new("pseudo-release-child");
+    c.b.attach_console(record, Some(tty), 0).unwrap();
+    let (s, cout) = c.create(0, r"\??\CONOUT$", RW, disp::FILE_OPEN, SYNC);
+    assert_eq!(s, NtStatus::SUCCESS);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(c.a_write(cout, "alive"), NtStatus::SUCCESS);
+    c.b.free_console();
+    // What it wrote, then the end.
+    let mut got = Vec::new();
+    loop {
+        let (s, d) = t.read(out_r, 64, None);
+        if s == NtStatus::PIPE_BROKEN {
+            break;
+        }
+        assert_eq!(s, NtStatus::SUCCESS);
+        got.extend(d);
+    }
+    assert!(got.ends_with(b"alive"), "{got:?}");
+    assert_eq!(t.ac(Handle::NULL, ao::CLOSE_PSEUDO, &hpc.to_le_bytes(), 0), NtStatus::SUCCESS);
+    assert_eq!(t.ac(Handle::NULL, ao::RELEASE_PSEUDO, &hpc.to_le_bytes(), 0), NtStatus::INVALID_PARAMETER);
+}
+
 /// `PSEUDOCONSOLE_INHERIT_CURSOR` (D655 item 4): no start sequence, and
 /// the cursor is asked of the terminal on first need.
 #[test]

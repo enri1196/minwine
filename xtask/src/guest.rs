@@ -384,6 +384,11 @@ pub fn build_dlls_into(
     unmark(&sys32)?;
     let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta))?;
     println!("copied {} DLLs to {}", written.len(), sys32.display());
+    // The notices of the texts the DLLs' tables are generated from (D1115,
+    // D1116), where the staged components keep theirs.
+    if let Some(guest) = sys32.parent() {
+        crate::texts::stage_notices(root, &crate::deps::load(root)?, guest)?;
+    }
     // The guest programs minwine installs (D837's `steam.exe`, which the CLI
     // copies into the prefix under `--steam`): beside the DLLs, so a build
     // or a package carries them as one set.

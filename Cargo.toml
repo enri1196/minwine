@@ -48,6 +48,10 @@ wayland-sys = { version = "=0.31.11", default-features = false, features = ["cli
 # Already in the lock as wayland-client's own scanner.
 wayland-scanner = "=0.31.11"
 
+# The Unicode data `cargo xtask unicode-tables` writes into `rtl` (D1116).
+# Build-time and tests only: it needs an allocator.
+unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
+
 # Text output (M9 Task 26, D385): font discovery, shaping and rasterizing,
 # pure Rust; fontconfig off (fontdb scans the font folders itself).
 cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }

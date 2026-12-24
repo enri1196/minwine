@@ -253,6 +253,10 @@ pub mod alloc_op {
     /// `ClosePseudoConsole`: input `u64` the `HPCON`. Returns once the
     /// pseudoconsole is closed (its output drained, at most 5 s).
     pub const CLOSE_PSEUDO: u32 = 41;
+    /// `ReleasePseudoConsole` (D1122): input `u64` the `HPCON`. The
+    /// pseudoconsole then closes by itself once every process that attached
+    /// to it has left; the `HPCON` still takes [`CLOSE_PSEUDO`].
+    pub const RELEASE_PSEUDO: u32 = 42;
 }
 
 /// [`alloc_op::ALLOC`]'s flags.

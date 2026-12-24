@@ -191,3 +191,10 @@ read-only page (`0x7FFD_0000`).
 
 Where each kind of new code goes, and the invariants it must keep, are in
 [`CLAUDE.md`](CLAUDE.md).
+
+## Licence
+
+minwine is under the MIT licence ([`LICENSE`](LICENSE)). The third-party
+components and data it uses keep their own licences:
+[`docs/dependencies.md`](docs/dependencies.md) and
+[`docs/third-party/`](docs/third-party/).

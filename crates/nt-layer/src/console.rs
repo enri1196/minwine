@@ -1026,6 +1026,12 @@ impl Console {
         (self.record.get(&g, at::ATTACHED_COUNT), listed.into_iter().map(|(_, id)| id).collect())
     }
 
+    /// Has a process ever attached to the console (listed or not)?
+    pub(crate) fn had_processes(&self) -> bool {
+        let g = self.record.lock();
+        self.record.get(&g, at::SEQ_NEXT) != 0
+    }
+
     /// Save the terminal's state, unless it is saved already, and own it:
     /// what a process does before it first changes the terminal (D650
     /// item 1). Whether this call saved it.
@@ -1705,7 +1711,10 @@ pub(crate) fn request(
             b.free_console();
             return Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)));
         }
-        con::alloc_op::CREATE_PSEUDO | con::alloc_op::RESIZE_PSEUDO | con::alloc_op::CLOSE_PSEUDO => {
+        con::alloc_op::CREATE_PSEUDO
+        | con::alloc_op::RESIZE_PSEUDO
+        | con::alloc_op::CLOSE_PSEUDO
+        | con::alloc_op::RELEASE_PSEUDO => {
             return pseudo::request(b, operation, input, output, output_length);
         }
         _ => {}

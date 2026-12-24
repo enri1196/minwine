@@ -42,6 +42,8 @@ use nt_types::{Handle, NtStatus};
 
 pub mod cng;
 pub mod console;
+mod cpu_sets;
+mod cycles;
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
@@ -69,6 +71,7 @@ pub mod pending;
 pub mod pipes;
 pub mod ports;
 pub mod process;
+mod procinfo;
 pub mod registry;
 mod reparse;
 pub mod sections;
@@ -217,6 +220,9 @@ pub enum Blocking {
     Diagnostic(diag::DiagnosticWrite),
     Wait(waits::WaitOp),
     Start(threads::StartOp),
+    /// Another thread's answer to a suspension, an end, or a read or change
+    /// of its context (D1106).
+    Thread(Box<threads::control::ControlOp>),
     /// `NtLockFile`'s attempt; a conflict waits for a release, then the
     /// call is dispatched again (D289).
     Lock(locks::LockOp),
@@ -315,6 +321,7 @@ impl Blocking {
             Blocking::Keyed(k) => k.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
             Blocking::Start(s) => s.run(),
+            Blocking::Thread(op) => return Unblocked::Reply(op.run()),
             Blocking::Lock(op) => return op.run(),
             Blocking::Section(op) => {
                 return match op.run() {
@@ -367,6 +374,10 @@ pub struct NtLayer {
     /// The processors' layout (D777): the host's, read at the first
     /// query and kept for the process (D1072).
     topology: topology::Layout,
+    /// Cycles per nanosecond of CPU time (D1107).
+    cycles: cycles::CycleClock,
+    /// The default CPU sets and the affinity update mode (D1107).
+    cpu_sets: cpu_sets::ProcessCpuSets,
     exit_status: Option<u32>,
     process_id: u64,
     main_thread_id: u64,
@@ -438,6 +449,8 @@ pub struct NtLayer {
     elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
     pub(crate) own_job: Option<Arc<jobs::JobCore>>,
+    /// What the program set on itself (D1112).
+    pub(crate) settings: procinfo::Settings,
     /// Family members opened by id that are not children (D534).
     members: Vec<std::sync::Weak<process::ChildProcess>>,
     /// Member objects the runtime has not started watching yet (D534).
@@ -527,6 +540,8 @@ impl NtLayer {
             vfs: Arc::new(vfs),
             system,
             topology: topology::Layout::default(),
+            cycles: cycles::CycleClock::new(),
+            cpu_sets: cpu_sets::ProcessCpuSets::default(),
             exit_status: None,
             process_id,
             main_thread_id,
@@ -565,6 +580,7 @@ impl NtLayer {
             privileges: tokens::Privileges::default(),
             elevated: false,
             own_job: None,
+            settings: procinfo::Settings::default(),
             members: Vec::new(),
             member_watches: Vec::new(),
             create_time: 0,
@@ -906,6 +922,19 @@ impl NtLayer {
         self.started = true;
         self.peb = peb;
         Ok(())
+    }
+
+    /// How other threads stop thread `tid` (D1106): its park state, with its
+    /// start registers, before it starts.
+    pub fn set_thread_park(&mut self, tid: u32, park: Arc<sys::park::ParkState>) {
+        threads::set_park(self, tid, park);
+    }
+
+    /// Thread `tid`, which another thread ended (D1106), has left guest code
+    /// for good; called on its own host thread. `None` if it had exited, or
+    /// nobody ended it.
+    pub fn finish_killed_thread(&mut self, tid: u32) -> Option<NtReply> {
+        threads::control::finish_killed(self, tid)
     }
 
     /// The registered thread `tid`'s initial context (D792), which
@@ -1645,12 +1674,20 @@ impl NtLayer {
                 pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
-                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 =>
+                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32
+                    || class == nt_types::memory::PROCESS_IMAGE_FILE_NAME =>
             {
-                process::image_name(self, process, length, buffer.addr(), return_length)
+                let device = class == nt_types::memory::PROCESS_IMAGE_FILE_NAME;
+                process::image_name(self, process, device, length, buffer.addr(), return_length)
+            }
+            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
+                if cpu_sets::has_class(class) =>
+            {
+                cpu_sets::query_process(self, process, class, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
-                process::query(self, process, class, length, buffer.addr())
+                procinfo::query(self, process, class, length, buffer.addr())
+                    .or_else(|| process::query(self, process, class, length, buffer.addr()))
                     .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
@@ -1666,8 +1703,10 @@ impl NtLayer {
                 info::query_processes(self, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
-                info::query_system(self, class, length, buffer.addr())
-                    .map(|data| query_reply(buffer.addr(), data, return_length))
+                procinfo::query_system(self, class, buffer, length, return_length).unwrap_or_else(|| {
+                    info::query_system(self, class, length, buffer.addr())
+                        .map(|data| query_reply(buffer.addr(), data, return_length))
+                })
             }
             NtRequest::QueryFirmwareTable { head, buffer, length, return_length } => {
                 firmware::query(self, head, buffer, length, return_length)
@@ -1698,11 +1737,21 @@ impl NtLayer {
                 waits::query(self, ctx, kind, handle, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
-            NtRequest::TerminateThread { thread, exit_status } => threads::terminate(self, ctx, thread, exit_status),
+            NtRequest::TerminateThread { thread, exit_status } => {
+                match threads::control::split(threads::terminate(self, ctx, thread, exit_status)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
+            }
             NtRequest::AlertThread { thread } => {
                 threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
-            NtRequest::AlertResumeThread { thread, previous } => threads::alert_resume(self, ctx, thread, previous),
+            NtRequest::AlertResumeThread { thread, previous } => {
+                match threads::control::split(threads::alert_resume(self, ctx, thread, previous)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
+            }
             NtRequest::QueryTimerResolution { minimum, maximum, current } => Ok(NtReply::Out {
                 status: NtStatus::SUCCESS,
                 outputs: vec![
@@ -1713,9 +1762,17 @@ impl NtLayer {
             }),
 
             NtRequest::GetContextThread { thread, context, given } => {
-                threads::get_context(self, ctx, thread, context, &given)
+                match threads::control::split(threads::get_context(self, ctx, thread, context, &given)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
             }
-            NtRequest::SetContextThread { thread, given } => threads::set_context(self, ctx, thread, &given),
+            NtRequest::SetContextThread { thread, given } => {
+                match threads::control::split(threads::set_context(self, ctx, thread, &given)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
+            }
             NtRequest::AdjustPrivilegesToken { token, disable_all, new_state, length, previous, return_length } => {
                 tokens::adjust(
                     self,
@@ -1732,6 +1789,10 @@ impl NtLayer {
             }
             NtRequest::OpenJobObject { handle_out, access, object } => jobs::open(self, handle_out, access, &object),
             NtRequest::AssignProcessToJobObject { job, process } => jobs::assign(self, job, process),
+            NtRequest::TerminateJobObject { job, exit_status } => match jobs::terminate(self, job, exit_status) {
+                Ok(true) => self.terminate_process(ctx, Handle::CURRENT_PROCESS, exit_status),
+                r => r.map(|_| NtReply::Status(NtStatus::SUCCESS)),
+            },
             NtRequest::IsProcessInJob { process, job } => jobs::is_in_job(self, process, job),
             NtRequest::OpenThreadToken { thread, access, open_as_self: _, attributes, handle_out } => {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
@@ -1766,8 +1827,14 @@ impl NtLayer {
                 jobs::query_information(self, job, class, buffer, length, return_length)
             }
             NtRequest::SuspendResume { thread, resume, previous } => {
-                process::suspend_resume(self, thread, resume, previous)
-                    .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))
+                if let Some(r) = process::suspend_resume(self, thread, resume, previous) {
+                    r
+                } else {
+                    match threads::control::split(threads::suspend_resume(self, ctx, thread, resume, previous)) {
+                        Ok(r) => r,
+                        Err(op) => return Handled::Block(Blocking::Thread(op)),
+                    }
+                }
             }
             NtRequest::OpenProcess { handle_out, access, object, client_id } => {
                 process::open(self, handle_out, access, &object, client_id)
@@ -1779,7 +1846,8 @@ impl NtLayer {
             NtRequest::GetNextThread { process, thread, access, attributes, flags, handle_out } => {
                 threads::get_next(self, ctx, process, thread, access, attributes, flags, handle_out)
             }
-            NtRequest::SetInformationProcess { process, class, data } => info::set_process(self, process, class, &data),
+            NtRequest::SetInformationProcess { process, class, data } => procinfo::set(self, process, class, &data)
+                .unwrap_or_else(|| info::set_process(self, process, class, &data)),
             NtRequest::OpenThread { handle_out, access, object, client_id } => {
                 threads::open(self, handle_out, access, &object, client_id)
             }
@@ -2039,6 +2107,41 @@ impl NtLayer {
         Ok(Some((f.nt_path(), (m.dev(), m.ino()))))
     }
 
+    /// `FILE_OPEN_BY_FILE_ID` (D1120): the path and the identity of the file
+    /// whose id is the name's bytes, on the volume of the root handle, or
+    /// after the volume's name when there is no root (`\??\C:\<id>`; every
+    /// id is of the one volume). 8 bytes are a file id, 16 a 128-bit file
+    /// id, or an object id, which no file has. Documented: the two sizes and
+    /// that the file must exist. Inferred: `STATUS_INVALID_PARAMETER` for an
+    /// id no file has (as programs report NTFS to answer) and for any
+    /// disposition but `FILE_OPEN`. minwine's limit: only an id this process
+    /// was given is known.
+    fn id_target(&self, cf: &CreateFile) -> Result<Reopen, NtStatus> {
+        let object = &cf.object;
+        let mut name = object.name.as_deref().unwrap_or(&[]);
+        if object.root == Handle::NULL {
+            name = vfs::after_volume(name).ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+        } else if object.root.is_pseudo() {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        } else {
+            match &self.handles.get(object.root)?.object {
+                Object::File(f) if matches!(f.nt_path(), NtPath::File { .. }) => {}
+                Object::File(_) => return Err(NtStatus::INVALID_PARAMETER),
+                _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            }
+        }
+        if cf.disposition != nt_types::file::disposition::FILE_OPEN {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let name: Vec<u8> = name.iter().flat_map(|u| u.to_le_bytes()).collect();
+        let id = match name.as_chunks::<8>() {
+            ([id], []) | ([id, [0, 0, 0, 0, 0, 0, 0, 0]], []) => u64::from_le_bytes(*id),
+            ([_, _], []) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+            _ => return Err(NtStatus::INVALID_PARAMETER),
+        };
+        self.ids.lock().unwrap_or_else(|p| p.into_inner()).home(id).ok_or(NtStatus::INVALID_PARAMETER)
+    }
+
     pub(crate) fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
         let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
         if object.root == Handle::NULL {
@@ -2119,9 +2222,6 @@ impl NtLayer {
         }
         // Without either synchronous option the file object is asynchronous
         // (D260): its reads and writes need an explicit offset and may pend.
-        if o & opt::FILE_OPEN_BY_FILE_ID != 0 {
-            return Err(NtStatus::NOT_SUPPORTED);
-        }
         // Delete-on-close needs the right to delete (Windows checks this
         // before the open).
         if o & opt::FILE_DELETE_ON_CLOSE != 0 && access & acc::DELETE == 0 {
@@ -2133,13 +2233,17 @@ impl NtLayer {
         if access & acc::MAXIMUM_ALLOWED != 0 {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
+        let by_id = if o & opt::FILE_OPEN_BY_FILE_ID != 0 { Some(self.id_target(&cf)?) } else { None };
         // Relative to a pipe end or the pipe root (D282): the client end of
         // an anonymous pipe, or a named pipe (D284).
-        if let Some(r) = pipes::open_relative(self, &cf, access) {
+        if by_id.is_none()
+            && let Some(r) = pipes::open_relative(self, &cf, access)
+        {
             return r;
         }
         // A named pipe by its absolute name (D284).
-        if cf.object.root == Handle::NULL
+        if by_id.is_none()
+            && cf.object.root == Handle::NULL
             && let Some(name) = cf.object.name.as_deref().and_then(named::absolute_pipe_name)
             && !name.is_empty()
         {
@@ -2148,7 +2252,13 @@ impl NtLayer {
         }
         // A file reopened through its own handle (ReOpenFile, D833): its
         // current name, and the identity the new open must find there.
-        let (path, reopen) = match self.reopen_target(&cf.object)? {
+        // An open by file id (D1120) finds the file the same way.
+        let gone = if by_id.is_some() { NtStatus::INVALID_PARAMETER } else { NtStatus::INVALID_HANDLE };
+        let target = match by_id {
+            Some(t) => Some(t),
+            None => self.reopen_target(&cf.object)?,
+        };
+        let (path, reopen) = match target {
             Some((path, id)) => (path, Some(id)),
             None => (self.normalize(&cf.object)?, None),
         };
@@ -2203,6 +2313,11 @@ impl NtLayer {
                 let mut retried = false;
                 // A symlink reparse point is opened itself (D833).
                 let link_only = o & opt::FILE_OPEN_REPARSE_POINT != 0;
+                if cf.object.attributes & nt_types::file::OBJ_DONT_REPARSE != 0
+                    && self.vfs.meets_reparse(&path, link_only)?
+                {
+                    return Err(NtStatus::REPARSE_POINT_ENCOUNTERED);
+                }
                 let (opened, meta, rec) = loop {
                     let linked = if link_only { self.vfs.open_link(&path, &mode)? } else { None };
                     let opened = match linked.map_or_else(|| self.vfs.open(&path, &mode), Ok) {
@@ -2221,12 +2336,12 @@ impl NtLayer {
                         }
                         // The name no longer leads to the file (D833).
                         Err(NtStatus::OBJECT_NAME_NOT_FOUND | NtStatus::OBJECT_PATH_NOT_FOUND) if reopen.is_some() => {
-                            return Err(NtStatus::INVALID_HANDLE);
+                            return Err(gone);
                         }
                         r => r?,
                     };
                     if reopen.is_some_and(|id| id != (opened.meta.dev(), opened.meta.ino())) {
-                        return Err(NtStatus::INVALID_HANDLE);
+                        return Err(gone);
                     }
                     // Vfs opens without truncating: a sharing failure must leave data intact.
                     // The open's own stat (D390).

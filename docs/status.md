@@ -144,7 +144,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `target/package/minwine-<commit>-x86_64.tar.xz` with `SHA256SUMS`:
   the release build in compat-tool's layout, usable as a Steam tool or
   from the command line, behind a launcher that refuses an older glibc,
-  with a README, a testing-only notice and every third-party licence,
+  with a README, minwine's MIT licence (D1123) and every third-party licence,
   built with its paths remapped and scanned for private values;
   `cargo xtask package-check` runs an extracted copy (D823), with a Vulkan
   and an OpenGL program on a headless display of its own, and names each check
@@ -2259,6 +2259,59 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   A 32-bit program's manifest counts as a 64-bit one's does: Common Controls 6 for
   x86, the UTF-8 code page, the version answer and activation contexts (D1153, case
   `m11_wow64_actctx`).
+- 32-bit programs, kernel32's newer functions (M11, D1154): what D1106 to
+  D1122 added works in 32-bit programs too, except another thread's registers
+  and the XSTATE functions. A 32-bit thread can be suspended and ended from
+  another. Cases `m11_wow64_k32_*` and `m11_wow64_suspend`.
+- CPU sets, processor groups and cycle times (M11, D1107): the CPU sets of a
+  thread and of the process are recorded and read back; threads stay where Linux
+  puts them. `QueryThreadCycleTime` and its relatives count CPU time at the
+  time-stamp counter's rate. Cases `m11_k32_cpu_sets` and `m11_k32_cycles`.
+- The missing kernel32 functions of loading and files (M11, D1119 to D1122):
+  - `LoadLibraryEx` with the data-file and image-resource flags maps files of
+    any machine for their resources, behind handles the resource functions
+    take (D1119); `SetSearchPathMode`;
+  - `OpenFileById` for ids the process was given, `CreateFile3`,
+    `CreateDirectory2`, `RemoveDirectory2`, `DeleteFile2` and
+    `GetFileInformationByName`, with paths that refuse symbolic links (D1120);
+  - `GetNamedPipeAttribute` and `SetNamedPipeAttribute` (minwine keeps none to
+    set), and `GetNamedPipeHandleStateA` (D1121);
+  - `ReleasePseudoConsole`, `Beep` over winmm, and Toolhelp's heap lists and
+    ANSI module lists of the process itself (D1122);
+  - the 16-bit file functions (`_lopen` ...), the profile structures,
+    `GlobalAddAtomEx`, `SetEnvironmentStringsA`,
+    `RegisterWaitForSingleObjectEx`, `SetTimerQueueTimer` and
+    `CancelTimerQueueTimer`.
+- Processes and memory of kernel32 (M11, D1110 to D1113): CreateProcess takes a parent
+  process and a job list, checks the scheduling hints, and accepts the policies launchers
+  and Chromium pass, which are not enforced and never reported as on
+  (`SetProcessMitigationPolicy` the same; D1110). `VirtualLock` locks within the working set
+  minimum, `WriteProcessMemory` writes this process's memory, code included, and
+  `DiscardVirtualMemory`, `OfferVirtualMemory`, `ReclaimVirtualMemory` and
+  `PrefetchVirtualMemory` act on the host's pages (D1111). `GetProcessInformation` and
+  its relatives keep and answer a process's settings; system times, file cache, registry quota,
+  machine types and NUMA memory are answered (D1112). `TerminateJobObject` ends a job's
+  processes and their children, and `WinExec` starts a program (D1113). Another process's
+  memory is still out of reach (D988). Cases `m11_k32_process`, `m11_k32_memory` and
+  `m11_k32_create`; the probe `m11_k32_procmem_probe.c` waits for a native run.
+- Error texts (M11, D1115): `FormatMessageA/W` reads a module's message table
+  (`FORMAT_MESSAGE_FROM_HMODULE`) and gives the system's messages
+  (`FORMAT_MESSAGE_FROM_SYSTEM`) in English, from Microsoft's documentation (CC BY 4.0,
+  `docs/third-party/win32-messages/`). A text can differ from the one Windows prints, and
+  codes the pages do not have, NTSTATUS values among them, have none.
+- Unicode text (M11, D1116, D1117): `NormalizeString`, `IsNormalizedString`,
+  `IdnToAscii`, `IdnToNameprepUnicode`, `IdnToUnicode` (IDNA2003) and ntdll's five
+  functions under them; `FindNLSString`, `FindNLSStringEx`, `FindStringOrdinal`,
+  `FoldStringA/W`, `ConvertDefaultLocale` and the default language identifiers.
+- Process status (M11, D1118): `K32QueryWorkingSet` and `K32QueryWorkingSetEx` from the
+  host's page map, `K32GetMappedFileNameA/W` and `K32GetProcessImageFileNameA/W` as device
+  paths, `Toolhelp32ReadProcessMemory`. No drivers, page files or working-set watch: those
+  functions say so with an error, or list nothing.
+- Threads stopped from outside (M11, D1106): `SuspendThread`, `TerminateThread`,
+  `GetThreadContext` and `SetThreadContext` work on running threads. A thread in host code
+  stops before its next guest instruction, never inside a host lock. The Vulkan commands
+  that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
+  was ended or is suspended; it then skips the DLLs' detach.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

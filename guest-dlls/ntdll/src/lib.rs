@@ -48,6 +48,7 @@ pub mod etw;
 pub mod except;
 #[cfg(target_arch = "x86")]
 mod except32;
+mod exit;
 pub mod fls;
 
 // x64 function tables and extended state; not part of x86 (D1131).
@@ -60,6 +61,7 @@ pub mod image;
 pub mod math;
 pub mod message;
 pub mod misc;
+pub mod normalize;
 pub mod path;
 pub mod pool;
 pub mod process;

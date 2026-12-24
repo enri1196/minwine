@@ -101,6 +101,13 @@ static INIT: AtomicU32 = AtomicU32::new(0);
 /// Load the host client once, with this process's app ID. False when it
 /// could not be loaded (logged once).
 fn ensure_init() -> bool {
+    match INIT.load(Ordering::Acquire) {
+        2 => return true,
+        3 => return false,
+        _ => {}
+    }
+    // The threads that wait below need this one to finish (D1106).
+    let _whole = guest_common::sync::NoStop::new();
     match INIT.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => {
             let id = app_id();

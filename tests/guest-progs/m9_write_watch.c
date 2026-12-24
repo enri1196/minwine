@@ -13,7 +13,7 @@
 // value or r3's), each a difference D730 records:
 // - a read that first touches a committed page is not a write (basic
 //   `*-after-reads` and the lines after them until the reset, decommit
-//   page 11, touch `*-read-*`);
+//   page 11, touch `*-read-*`), nor is a VirtualLock that does (D1111);
 // - a request's whole buffer is not reported, only the pages written (kio
 //   and kio2: a read at end of file, a short read, a pending read's buffer
 //   at submission, the output of a call failing for its length);
@@ -26,10 +26,9 @@
 //   private memory (refused as without the flag); a SEC_RESERVE view and
 //   NtMapViewOfSection with it;
 // - VirtualProtect's OldProtect on a refused protection, VirtualFree's last
-//   error on success (decommit-page3), VirtualLock (fails closed),
-//   ReadProcessMemory and WriteProcessMemory (not exported);
-//   MemoryRegionInformation and QueryVirtualMemoryInformation (D730: class
-//   7's bit comes with the class); an overlapped unbuffered read at end of
+//   error on success (decommit-page3); MemoryRegionInformation and
+//   QueryVirtualMemoryInformation (D730: class 7's bit comes with the
+//   class); an overlapped unbuffered read at end of
 //   file (minwine pends it, Windows fails it at once);
 // - the timings (`us=`, `-us`) and the thread race's counts, which vary
 //   between runs: `threads-never` must still be 0.
@@ -90,20 +89,10 @@ static const struct {
     {"vp-p5-", SKIP_, 0},
     {"vp-p6-rw-guard ", SKIP_, 0},
     {"vp-p7-rw-nocache ", SKIP_, 0},
-    {"kio-wpm", SKIP_, 0},
-    {"gw-kio-wpm", SKIP_, 0},
-    {"kio-rpm", SKIP_, 0},
-    {"gw-kio-rpm", SKIP_, 0},
-    {"kio2-wpm-31 ", SKIP_, 0},
-    {"gw-kio2-wpm-31 ", SKIP_, 0},
-    {"kio2-rpm-", SKIP_, 0},
-    {"gw-kio2-rpm-", SKIP_, 0},
     {"kio2-nobuf-ov-read-eof-28 ", SKIP_, 0},
     {"region-", SKIP_, 0},
     {"region2-", SKIP_, 0},
     {"qvmi-", SKIP_, 0},
-    {"touch-virtuallock-", SKIP_, 0},
-    {"gw-touch-after-virtuallock-untouched-12-13 ", SKIP_, 0},
     {"va-physical-", SKIP_, 0},
     {"vq-physical-", SKIP_, 0},
     {"gw-physical-", SKIP_, 0},
@@ -146,6 +135,8 @@ static const struct {
     MW("ngw-touch-ro-then-rw-read-2 ", "st=0x0 count=0 gran=4096 pages=-"),
     MW("gw-touch-reserved-commit-read-5 ", "r=0 err=12345 count=0 gran=4096 pages=-"),
     MW("ngw-touch-reserved-commit-read-5 ", "st=0x0 count=0 gran=4096 pages=-"),
+    // D1111: as a first-touch read.
+    MW("gw-touch-after-virtuallock-untouched-12-13 ", "r=0 err=12345 count=0 gran=4096 pages=-"),
     // D730: only the pages a request writes.
     MW("gw-kio-sync-read-0-eof ", "r=0 err=12345 count=0 gran=4096 pages=-"),
     MW("gw-kio-npipe-while-pending ", "r=0 err=12345 count=0 gran=4096 pages=-"),

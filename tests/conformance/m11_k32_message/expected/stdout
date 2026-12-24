@@ -1,0 +1,22 @@
+W, a message: 17 "One, in caf<e9> <20ac>.<d><a>"
+A, a message: 17 "One, in caf<e9> <80>.<d><a>"
+the program's own table: 17 "One, in caf<e9> <20ac>.<d><a>"
+in English: 17 "One, in caf<e9> <20ac>.<d><a>"
+in German: 7 "Eins.<d><a>"
+one that German lacks: 0, error 317
+W, inserts: 39 "Hello World, you are -3 of    07.<d><a>Next"
+A, inserts: 39 "Hello W<f6>rld, you are -3 of    07.<d><a>Next"
+inserts ignored: 42 "Hello %1, you are %2!d! of %3!5.2d!.<d><a>Next"
+inserts without arguments: 0, error 87
+without line breaks: 61 "World has a tail that is longer than the line and its break. "
+W, an ANSI entry: 18 "ANSI caf<e9>: World<d><a>"
+A, an ANSI entry: 18 "ANSI caf<e9>: W<f6>rld<d><a>"
+a va_list: 39 "Hello World, you are -3 of    07.<d><a>Next"
+no such message: 0, error 317
+no table: 0, its error yes
+allocated: 17 "One, in caf<e9> <20ac>.<d><a>"
+a small buffer: 0, error 122
+the system's after it: found
+the module's before it: 17 "One, in caf<e9> <20ac>.<d><a>"
+in neither: 0, error 317
+no such system message: 0, error 317

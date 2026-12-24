@@ -1,0 +1,12 @@
+# M11, D1112, self-checking (tests/guest-progs/m11_k32_process.c): what a
+# process is told about itself and sets on itself (Get/SetProcessInformation,
+# the priority boost, the shutdown parameters, the working set sizes, the
+# version, I/O counters, DEP), and the system's times, file cache limits,
+# registry quota, machine types and NUMA memory, each by its documented
+# contract. What D1112 infers is printed as "observe" lines for a native run.
+# No golden: Wine lacks several and answers others differently.
+exe = m11_k32_process.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

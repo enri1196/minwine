@@ -136,8 +136,8 @@ fn after_wait(status: u32) -> u32 {
     status
 }
 
-/// `NtGetContextThread`/`NtSetContextThread` on another thread (D792):
-/// the broker answers for a thread that has not started yet.
+/// `NtGetContextThread`/`NtSetContextThread` on another thread (D792,
+/// D1106): the broker answers.
 #[cfg(not(target_arch = "x86"))]
 pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
     call(nr, &[thread, context])
@@ -3176,4 +3176,65 @@ pub extern "system" fn NtQueryOpenSubKeysEx(target: Ptr, length: u32, buffer: Pt
     let buffer = nt_types::wide(buffer);
     let required = nt_types::wide(required);
     call(Sysno::NtQueryOpenSubKeysEx, &[target, length as u64, buffer, required])
+}
+
+// ------------------------------------------------------------ M11 (D1111, D1113)
+
+/// `NTSTATUS NtWriteVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
+/// PVOID Buffer, SIZE_T NumberOfBytesToWrite, PSIZE_T NumberOfBytesWritten)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtWriteVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let base = nt_types::wide(base);
+    let buffer = nt_types::wide(buffer);
+    let size = nt_types::wide(size);
+    let written = nt_types::wide(written);
+    call(Sysno::NtWriteVirtualMemory, &[process, base, buffer, size, written])
+}
+
+/// `NTSTATUS NtLockVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
+/// PSIZE_T RegionSize, ULONG MapType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32 {
+    let process = nt_types::wide_s(process);
+    let base = nt_types::wide(base);
+    let size = nt_types::wide(size);
+    call(Sysno::NtLockVirtualMemory, &[process, base, size, map as u64])
+}
+
+/// `NTSTATUS NtUnlockVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
+/// PSIZE_T RegionSize, ULONG MapType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32 {
+    let process = nt_types::wide_s(process);
+    let base = nt_types::wide(base);
+    let size = nt_types::wide(size);
+    call(Sysno::NtUnlockVirtualMemory, &[process, base, size, map as u64])
+}
+
+/// `NTSTATUS NtSetInformationVirtualMemory(HANDLE ProcessHandle,
+/// VIRTUAL_MEMORY_INFORMATION_CLASS VmInformationClass, ULONG_PTR
+/// NumberOfEntries, PMEMORY_RANGE_ENTRY VirtualAddresses, PVOID
+/// VmInformation, ULONG VmInformationLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetInformationVirtualMemory(
+    process: SPtr,
+    class: u32,
+    count: Ptr,
+    ranges: Ptr,
+    info: Ptr,
+    length: u32,
+) -> u32 {
+    let process = nt_types::wide_s(process);
+    let count = nt_types::wide(count);
+    let ranges = nt_types::wide(ranges);
+    let info = nt_types::wide(info);
+    call(Sysno::NtSetInformationVirtualMemory, &[process, class as u64, count, ranges, info, length as u64])
+}
+
+/// `NTSTATUS NtTerminateJobObject(HANDLE JobHandle, NTSTATUS ExitStatus)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtTerminateJobObject(job: SPtr, status: u32) -> u32 {
+    let job = nt_types::wide_s(job);
+    call(Sysno::NtTerminateJobObject, &[job, status as u64])
 }

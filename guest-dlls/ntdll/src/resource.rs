@@ -30,9 +30,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo};
+use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, MemoryBasicInformation};
 use nt_types::file::{access, options, share};
+use nt_types::memory::MEM_COMMIT;
 use rtl::heap::RecursiveLock;
+use rtl::message_table;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
@@ -40,7 +42,7 @@ use pe_core::image::{
     Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, IMAGE_RESOURCE_DATA_IS_DIRECTORY,
     IMAGE_RESOURCE_NAME_IS_STRING, ImageDataDirectory, ImageDosHeader, ImageHeaders, ImageResourceDataEntry,
     ImageResourceDirStringU, ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader, Infallibly,
-    MessageResourceBlock, MessageResourceData, MessageResourceEntry, OPTIONAL_HEADER,
+    OPTIONAL_HEADER,
 };
 
 use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader, headers};
@@ -77,6 +79,26 @@ fn resource_dir(nt: u64) -> Result<(u64, u64), u32> {
     Ok((u64::from(d.virtual_address), u64::from(d.size)))
 }
 
+/// The tag of a handle to a file mapped flat (`LDR_IS_DATAFILE`).
+const LDR_DATAFILE: u64 = 1;
+
+/// The bytes mapped alike from `base`, a view's first page: a flat view's
+/// length, page-rounded.
+fn extent(base: u64) -> Option<u64> {
+    let mut info = MemoryBasicInformation::default();
+    let size = size_of::<MemoryBasicInformation>() as u64;
+    let s = stubs::NtQueryVirtualMemory(
+        nt_types::narrow(CURRENT_PROCESS),
+        nt_types::narrow(base),
+        0,
+        nt_types::narrow(addr_of(&mut info)),
+        nt_types::narrow(size),
+        0,
+    );
+    (s == 0 && info.allocation_base == nt_types::narrow(base) && info.state == MEM_COMMIT)
+        .then_some(nt_types::wide(info.region_size))
+}
+
 struct Tree {
     base: u64,
     root: u64,
@@ -89,10 +111,16 @@ struct Tree {
 }
 
 impl Tree {
-    /// A loaded image's tree.
-    fn new(base: u64) -> Result<Self, u32> {
-        if base == 0 || base & 3 != 0 {
+    /// The tree of a module handle: a loaded image's, or a file's that
+    /// `LoadLibraryEx` mapped for its resources (D1119): flat with bit 0
+    /// set, as an image with bit 1.
+    fn new(module: u64) -> Result<Self, u32> {
+        let base = module & !3;
+        if base == 0 || module & 3 == 3 {
             return Err(INVALID);
+        }
+        if module & LDR_DATAFILE != 0 {
+            return Self::flat(base, extent(base).ok_or(INVALID)?);
         }
         let nt = RtlImageNtHeader(nt_types::narrow(base));
         if nt == 0 {
@@ -748,10 +776,6 @@ pub extern "system" fn RtlFindMessage(base: Ptr, kind: u32, language: u32, id: u
     if out == 0 {
         return INVALID;
     }
-    // The table's header (`NumberOfBlocks`) and an entry's (`Length` and
-    // `Flags`): 4 bytes each.
-    const DATA_HEADER: u64 = offset_of!(MessageResourceData, blocks) as u64;
-    const ENTRY_HEADER: u64 = offset_of!(MessageResourceEntry, text) as u64;
     let result = (|| -> Result<u64, u32> {
         let mut info = LdrResourceInfo {
             type_: nt_types::narrow(u64::from(kind)),
@@ -760,46 +784,12 @@ pub extern "system" fn RtlFindMessage(base: Ptr, kind: u32, language: u32, id: u
         };
         let f = find_mui(base, addr_of(&mut info), 3, false)?;
         let (p, len) = f.data(base)?;
-        if u64::from(len) < DATA_HEADER {
-            return Err(BAD);
+        match message_table::find(crate::ptr::bytes(p, len as usize), id) {
+            Ok(at) => Ok(p + at as u64),
+            Err(message_table::Error::Malformed) => Err(BAD),
+            // STATUS_MESSAGE_NOT_FOUND.
+            Err(message_table::Error::NotFound) => Err(0xC000_0109),
         }
-        let table = GuestPtr::<MessageResourceData>::new(p);
-        let count = field!(table, MessageResourceData.number_of_blocks).read();
-        if u64::from(count) > (u64::from(len) - DATA_HEADER) / size_of::<MessageResourceBlock>() as u64 {
-            return Err(BAD);
-        }
-        let blocks = field!(table, MessageResourceData.blocks).cast::<MessageResourceBlock>();
-        for i in 0..count {
-            let b = blocks.add(i as usize);
-            let lo = field!(b, MessageResourceBlock.low_id).read();
-            let hi = field!(b, MessageResourceBlock.high_id).read();
-            if hi < lo {
-                return Err(BAD);
-            }
-            if id < lo || id > hi {
-                continue;
-            }
-            let mut offset = u64::from(field!(b, MessageResourceBlock.offset_to_entries).read());
-            // Each entry before it takes at least its header.
-            if (id - lo) as u64 > len as u64 / ENTRY_HEADER {
-                return Err(BAD);
-            }
-            for current in lo..=id {
-                if offset > len as u64 || len as u64 - offset < ENTRY_HEADER {
-                    return Err(BAD);
-                }
-                let entry = GuestPtr::<MessageResourceEntry>::new(p + offset);
-                let size = u64::from(field!(entry, MessageResourceEntry.length).read());
-                if size < ENTRY_HEADER || size > len as u64 - offset {
-                    return Err(BAD);
-                }
-                if current == id {
-                    return Ok(p + offset);
-                }
-                offset += size;
-            }
-        }
-        Err(0xC000_0109)
     })();
     match result {
         Ok(p) => {
@@ -1132,13 +1122,16 @@ pub extern "system" fn LdrResGetRCConfig(module: Ptr, length: Ptr, config: Ptr, 
 
 /// `VOID LdrpResGetMappingSize(PVOID BaseAddress, PSIZE_T Size, ULONG
 /// Flags, BOOLEAN GetFileSizeFromLoadAsDataTable)` (phnt): an image's
-/// SizeOfImage (r2 `ldrres-gen-mapsize-*`: `eq-image=yes`).
+/// SizeOfImage (r2 `ldrres-gen-mapsize-*`: `eq-image=yes`); a data file's
+/// view (D1119, inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrpResGetMappingSize(base: Ptr, size: Ptr, _flags: u32, _from_table: u8) {
     let base = nt_types::wide(base);
     let size = nt_types::wide(size);
     let nt = RtlImageNtHeader(nt_types::narrow(base & !3));
-    if size != 0 {
+    if size != 0 && base & LDR_DATAFILE != 0 {
+        write_ptr(size, extent(base & !3).unwrap_or(0));
+    } else if size != 0 {
         write_ptr(size, if nt == 0 { 0 } else { u64::from(headers(nt).size_of_image().infallible()) });
     }
 }

@@ -5,12 +5,12 @@
 //! the struct's asserts repeat.
 
 crate::abi_struct! {
-    #[layout(size = 144, no_padding, plain)]
+    #[layout(size = 168, no_padding, plain)]
     /// The request (D701). 8-byte aligned, little-endian; the strings are
     /// counted UTF-16 units (no terminator needed; the environment block's
     /// count includes its double NUL). The outputs are written back into
-    /// the block on success. 144 bytes since D674 item 7 (128 before: no
-    /// runtime data).
+    /// the block on success. 168 bytes since D1110 (144 before: no parent
+    /// process and no job list).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CreateProcessRequest {
@@ -51,6 +51,14 @@ crate::abi_struct! {
         /// `STARTUPINFO.wShowWindow` with [`STARTF_USESHOWWINDOW`], else 0
         /// (D1138; a reserved `u32` before).
         pub show_window: u32 = 140,
+        /// `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`'s handle (with
+        /// [`FLAG_PARENT_PROCESS`]; D1110).
+        pub parent_process: u64 = 144,
+        /// `PROC_THREAD_ATTRIBUTE_JOB_LIST`'s handles, `job_count` of them
+        /// (with [`FLAG_JOB_LIST`]; D1110), and a reserved `u32`, always 0.
+        pub job_list: u64 = 152,
+        pub job_count: u32 = 160,
+        pub reserved2: u32 = 164,
     }
 }
 
@@ -68,9 +76,13 @@ pub const FLAG_PSEUDOCONSOLE: u32 = 16;
 /// Runtime data is present: `runtime_data` and `runtime_data_len`
 /// (D674 item 7).
 pub const FLAG_RUNTIME_DATA: u32 = 32;
-/// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1138).
-pub const FLAG_ELEVATED: u32 = 64;
-pub const FLAGS_VALID: u32 = 127;
+/// A parent process attribute is present: `parent_process` (D1110).
+pub const FLAG_PARENT_PROCESS: u32 = 64;
+/// A job list attribute is present: `job_list` and `job_count` (D1110).
+pub const FLAG_JOB_LIST: u32 = 128;
+/// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1138; 64 until D1154).
+pub const FLAG_ELEVATED: u32 = 256;
+pub const FLAGS_VALID: u32 = 511;
 
 /// Bounds: a path or the command line (32,767 units, Windows' limit),
 /// the environment block, the handle list.
@@ -142,6 +154,31 @@ pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
 /// Information service creates such a process; a number Windows does not
 /// use, with the value's bytes not read.
 pub const ATTRIBUTE_ELEVATED: u64 = 0x2_F0E1;
+/// The other `PROC_THREAD_ATTRIBUTE_*` values of `winbase.h` (D1110 says
+/// what `CreateProcess` does with each).
+pub const ATTRIBUTE_GROUP_AFFINITY: u64 = 0x3_0003;
+pub const ATTRIBUTE_PREFERRED_NODE: u64 = 0x2_0004;
+pub const ATTRIBUTE_IDEAL_PROCESSOR: u64 = 0x3_0005;
+pub const ATTRIBUTE_UMS_THREAD: u64 = 0x3_0006;
+pub const ATTRIBUTE_MITIGATION_POLICY: u64 = 0x2_0007;
+pub const ATTRIBUTE_SECURITY_CAPABILITIES: u64 = 0x2_0009;
+pub const ATTRIBUTE_PROTECTION_LEVEL: u64 = 0x2_000B;
+pub const ATTRIBUTE_JOB_LIST: u64 = 0x2_000D;
+pub const ATTRIBUTE_CHILD_PROCESS_POLICY: u64 = 0x2_000E;
+pub const ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: u64 = 0x2_000F;
+pub const ATTRIBUTE_WIN32K_FILTER: u64 = 0x2_0010;
+pub const ATTRIBUTE_DESKTOP_APP_POLICY: u64 = 0x2_0012;
+pub const ATTRIBUTE_MITIGATION_AUDIT_POLICY: u64 = 0x2_0018;
+pub const ATTRIBUTE_MACHINE_TYPE: u64 = 0x2_0019;
+pub const ATTRIBUTE_COMPONENT_FILTER: u64 = 0x2_001A;
+pub const ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES: u64 = 0x3_001B;
+pub const ATTRIBUTE_TRUSTED_APP: u64 = 0x2_001D;
+/// `PROTECTION_LEVEL_SAME`: the only documented level a program may ask
+/// for. `PROTECTION_LEVEL_NONE` is what an unprotected process reports.
+pub const PROTECTION_LEVEL_SAME: u32 = 0xFFFF_FFFF;
+pub const PROTECTION_LEVEL_NONE: u32 = 0xFFFF_FFFE;
+/// The most jobs one list names here.
+pub const MAX_JOBS: u32 = 64;
 
 /// `NtCreateUserProcess` (D991): its `PS_CREATE_INFO`, attribute list and
 /// flags. The numbers are phnt's; native run 50495258775 observed the size,

@@ -575,6 +575,13 @@ struct State {
     port_entries: HashMap<u64, u32>,
     /// The fast-sync arena (D421), once the NT layer has one.
     arena: Option<Arc<Arena>>,
+    /// Suspended owners (D1106), each with the port it gave its active slot
+    /// of up; `None` if it had none, or counts there no more anyway (it
+    /// waits, or blocks outside the engine).
+    suspended: HashMap<u32, Option<u64>>,
+    /// Owners between [`Engine::begin_blocking`] and
+    /// [`Engine::end_blocking`] that gave up a slot.
+    blocking: HashSet<u32>,
 }
 
 #[derive(Debug, Default)]
@@ -587,6 +594,8 @@ struct Shared {
     /// The fast-sync arena (D421): objects made with the `_fast` calls
     /// get slots in it once it is set.
     fast: OnceLock<Arc<Arena>>,
+    /// A suspended owner was resumed, or cancelled.
+    resumed: Condvar,
 }
 
 /// A value alone on its cache lines (two, for the adjacent-line prefetcher).
@@ -818,6 +827,10 @@ impl State {
     /// which may release a remover there. The port, if it has one.
     fn deactivate(&mut self, owner: u32) -> Option<u64> {
         let p = *self.assoc.get(&owner)?;
+        // A suspended owner has given its slot up already.
+        if let Some(slot) = self.suspended.get_mut(&owner) {
+            return slot.take();
+        }
         // A family port: atomic counts in the arena, no arena lock (D277).
         if let (Some(&e), Some(fam)) = (self.port_entries.get(&p), &self.family) {
             fam.active_add(e, -1);
@@ -833,6 +846,11 @@ impl State {
     /// `owner` runs again: it counts on port `p` if it is still associated
     /// with it (it may exceed the concurrency value for a while, D267).
     fn reactivate(&mut self, owner: u32, p: u64) {
+        // A suspended owner counts again when it is resumed.
+        if let Some(slot) = self.suspended.get_mut(&owner) {
+            *slot = Some(p);
+            return;
+        }
         if self.assoc.get(&owner) == Some(&p)
             && let (Some(&e), Some(fam)) = (self.port_entries.get(&p), &self.family)
         {
@@ -1312,6 +1330,50 @@ impl Engine {
         let mut st = lock(&self.shared);
         st.cancelled.insert(owner);
         st.end_cancelled();
+        self.shared.resumed.notify_all();
+    }
+
+    /// `owner` is gone: a later owner of the same id waits again.
+    pub fn uncancel(&self, owner: u32) {
+        lock(&self.shared).cancelled.remove(&owner);
+    }
+
+    /// `owner` is suspended (D1106): until [`resume`](Self::resume) its
+    /// waits take nothing. A queued wait leaves its queues and starts again
+    /// then, with the deadline it had; one that has ended stays ended. It
+    /// stops counting as active on its port, which may release a remover
+    /// there (D270).
+    pub fn suspend(&self, owner: u32) {
+        let mut st = lock(&self.shared);
+        if st.suspended.contains_key(&owner) {
+            return;
+        }
+        let queued: Vec<u64> = st.waiters.iter().filter(|(_, w)| w.owner == owner).map(|(&wid, _)| wid).collect();
+        let slot = if queued.is_empty() && !st.blocking.contains(&owner) { st.deactivate(owner) } else { None };
+        st.suspended.insert(owner, slot);
+        for wid in queued {
+            st.finish_retry(wid);
+        }
+    }
+
+    /// `owner` runs again: it counts on its port, and its waits go on.
+    pub fn resume(&self, owner: u32) {
+        let mut st = lock(&self.shared);
+        if let Some(slot) = st.suspended.remove(&owner) {
+            if let Some(p) = slot {
+                st.reactivate(owner, p);
+            }
+            self.shared.resumed.notify_all();
+        }
+    }
+
+    /// Sleep while `owner`, the calling thread, is suspended; at once if it
+    /// is not, or is cancelled.
+    fn while_suspended<'a>(&'a self, mut st: MutexGuard<'a, State>, owner: u32) -> MutexGuard<'a, State> {
+        while !st.suspended.is_empty() && st.suspended.contains_key(&owner) && !st.cancelled(owner) {
+            st = self.shared.resumed.wait(st).unwrap_or_else(|p| p.into_inner());
+        }
+        st
     }
 
     /// Cancel every owner's waits but `except`'s (process exit, D72), or
@@ -1324,6 +1386,7 @@ impl Engine {
             _ => except,
         });
         st.end_cancelled();
+        self.shared.resumed.notify_all();
     }
 
     /// Is `owner` cancelled?
@@ -1475,7 +1538,7 @@ impl Engine {
         outcome: &Arc<Outcome>,
         spin: Duration,
     ) -> Ended {
-        let mut st = lock(&self.shared);
+        let mut st = self.while_suspended(lock(&self.shared), owner);
         if self.shared.family.get().is_some()
             && ids
                 .iter()
@@ -1592,6 +1655,12 @@ impl Engine {
             }
             let ended = outcome.ended();
             outcome.word.store(0, Ordering::Relaxed);
+            // Suspended (D1106): look again once it is resumed.
+            if !matches!(ended, Some(Ended::Done(_))) && st.suspended.contains_key(&owner) && !st.cancelled(owner) {
+                drop(g);
+                drop(self.while_suspended(st, owner));
+                continue;
+            }
             // The local objects, and a local signal's, pinned for the round
             // (D421).
             let pinned: Vec<u64> = objs
@@ -1823,9 +1892,11 @@ impl Engine {
     /// (alertable, user APCs queued or an alert), `Abandoned` (the port
     /// closed) or `Cancelled` (process exit) take none.
     pub fn remove(&self, r: RemoveSpec<'_>) -> Result<Vec<Packet>, SyncError> {
+        let deadline = Deadline::new(r.timeout);
         loop {
-            // `None`: the port was promoted while this removal waited (D277).
-            if let Some(p) = self.remove_local(r)? {
+            // `None`: the port was promoted (D277), or the caller suspended
+            // (D1106), while this removal waited.
+            if let Some(p) = self.remove_local(r, deadline)? {
                 return Ok(p);
             }
         }
@@ -1834,10 +1905,15 @@ impl Engine {
     /// A removal from a family port (D277): the remover takes packets
     /// itself under the arena lock and then the engine lock, else sleeps on
     /// its poke word, the most recent remover first.
-    fn remove_family(&self, fam: &Arc<Family>, r: RemoveSpec<'_>, fid: ObjId) -> Result<Vec<Packet>, SyncError> {
-        let RemoveSpec { port, owner, max, timeout, alertable } = r;
+    fn remove_family(
+        &self,
+        fam: &Arc<Family>,
+        r: RemoveSpec<'_>,
+        fid: ObjId,
+        deadline: Deadline,
+    ) -> Result<Vec<Packet>, SyncError> {
+        let RemoveSpec { port, owner, max, timeout: _, alertable } = r;
         let id = self.id(port)?;
-        let deadline = Deadline::new(timeout);
         let outcome = Arc::new(Outcome::default());
         let mut slot: Option<u32> = None;
         let mut queued: Option<u64> = None;
@@ -1853,6 +1929,13 @@ impl Engine {
             }
             let ended = outcome.ended();
             outcome.word.store(0, Ordering::Relaxed);
+            // Suspended (D1106): look again once it is resumed.
+            if !matches!(ended, Some(Ended::Done(_))) && st.suspended.contains_key(&owner) && !st.cancelled(owner) {
+                fam.remover_left(&g, fid);
+                drop(g);
+                drop(self.while_suspended(st, owner));
+                continue;
+            }
             // Leaving without a packet: the thread runs again and counts on
             // the port, and the next most recent remover may take a packet.
             let leave = |st: &mut State, first: bool, e: SyncError| {
@@ -1943,15 +2026,14 @@ impl Engine {
     }
 
     /// A removal from an engine port: `Ok(None)` to start again (the port
-    /// became a family port).
-    fn remove_local(&self, r: RemoveSpec<'_>) -> Result<Option<Vec<Packet>>, SyncError> {
+    /// became a family port, or the caller was suspended).
+    fn remove_local(&self, r: RemoveSpec<'_>, deadline: Deadline) -> Result<Option<Vec<Packet>>, SyncError> {
         if let Some((fam, fid)) = self.family_of(r.port) {
-            return self.remove_family(fam, r, fid).map(Some);
+            return self.remove_family(fam, r, fid, deadline).map(Some);
         }
-        let RemoveSpec { port, owner, max, timeout, alertable } = r;
+        let RemoveSpec { port, owner, max, timeout: _, alertable } = r;
         let id = self.id(port)?;
-        let deadline = Deadline::new(timeout);
-        let mut st = lock(&self.shared);
+        let mut st = self.while_suspended(lock(&self.shared), owner);
         if matches!(st.objs.get(&id).map(|o| o.kind), Some(Kind::Shared(_))) {
             return Ok(None);
         }
@@ -2016,7 +2098,7 @@ impl Engine {
         let spin = if multiprocessor() { SPIN } else { Duration::ZERO };
         match self.block(st, wid, &outcome, owner, deadline, spin) {
             Ended::Done(r) => r?,
-            // The port was promoted: start again on the family path.
+            // The port was promoted, or the caller suspended: start again.
             Ended::Retry => return Ok(None),
         };
         Ok(Some(std::mem::take(&mut *outcome.packets.lock().unwrap_or_else(|e| e.into_inner()))))
@@ -2069,13 +2151,20 @@ impl Engine {
     /// it stops counting as active on its port (D267 item 7), which may
     /// release a remover. [`end_blocking`](Self::end_blocking) counts it again.
     pub fn begin_blocking(&self, owner: u32) -> Blocked {
-        Blocked { owner, port: lock(&self.shared).deactivate(owner) }
+        let mut st = lock(&self.shared);
+        let port = st.deactivate(owner);
+        if port.is_some() {
+            st.blocking.insert(owner);
+        }
+        Blocked { owner, port }
     }
 
     /// The thread of `b` runs again.
     pub fn end_blocking(&self, b: Blocked) {
         if let Some(p) = b.port {
-            lock(&self.shared).reactivate(b.owner, p);
+            let mut st = lock(&self.shared);
+            st.blocking.remove(&b.owner);
+            st.reactivate(b.owner, p);
         }
     }
 }

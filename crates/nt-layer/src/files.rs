@@ -74,6 +74,18 @@ const FS_ATTRIBUTES: u32 = 0x0000_0046;
 #[derive(Debug, Default)]
 pub struct FileIds {
     ids: HashMap<(u64, u64), u64>,
+    /// Where the file of an id handed to the guest was last seen, for an
+    /// open by id (D1120).
+    homes: HashMap<u64, Home>,
+}
+
+/// The device and inode a file id stands for, and its path then: `dir`, or
+/// `name` in it.
+#[derive(Debug)]
+struct Home {
+    key: (u64, u64),
+    dir: Arc<NtPath>,
+    name: Option<Box<str>>,
 }
 
 impl FileIds {
@@ -92,6 +104,33 @@ impl FileIds {
             return *self.ids.get(&key).unwrap_or(&0);
         }
         *self.ids.entry(key).or_insert(next)
+    }
+
+    /// Remember that the file `m` (whose id the guest is given) is at `dir`,
+    /// or at `name` in it.
+    fn seen(&mut self, m: &Stat, dir: &Arc<NtPath>, name: Option<&str>) {
+        let id = self.id(m);
+        if id != 0 {
+            self.homes.insert(id, Home { key: (m.dev(), m.ino()), dir: dir.clone(), name: name.map(Into::into) });
+        }
+    }
+
+    /// The path and the identity (device, inode) of the file `id`, if the
+    /// guest was given it (D1120).
+    pub(crate) fn home(&self, id: u64) -> Option<(NtPath, (u64, u64))> {
+        let h = self.homes.get(&id)?;
+        let path = match &h.name {
+            Some(n) => vfs::normalize_relative(&h.dir, n).ok()?,
+            None => NtPath::clone(&h.dir),
+        };
+        Some((path, h.key))
+    }
+
+    /// The file `key` was renamed to `path`.
+    fn moved(&mut self, key: (u64, u64), path: &NtPath) {
+        if let Some(h) = self.ids.get(&key).and_then(|id| self.homes.get_mut(id)) {
+            (h.dir, h.name) = (Arc::new(path.clone()), None);
+        }
     }
 }
 
@@ -1983,6 +2022,9 @@ pub(crate) fn query_information(
     let sparse = m.is_file() && !m.is_reparse() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = file_id(&b.ids, &m);
+    if matches!(class, ic::FILE_INTERNAL_INFORMATION | ic::FILE_ALL_INFORMATION | ic::FILE_ID_INFORMATION) {
+        b.ids.lock().unwrap_or_else(|p| p.into_inner()).seen(&m, &Arc::new(f.nt_path()), None);
+    }
     let name = utf16_bytes(&volume_path(&f.nt_path()));
     let mode = f.mode;
     let fixed: Vec<u8> = match class {
@@ -2593,6 +2635,10 @@ fn rename(
         rec.renamed(crate::share::host_path(&new).as_deref());
     }
     *host = Some(new);
+    if let Ok(m) = f.file.metadata() {
+        let m = Stat::from(&m);
+        b.ids.lock().unwrap_or_else(|p| p.into_inner()).moved((m.dev(), m.ino()), &target);
+    }
     *f.path.lock().unwrap_or_else(|p| p.into_inner()) = target;
     Ok(())
 }
@@ -2814,11 +2860,17 @@ pub(crate) fn query_directory(
     if s.next >= s.entries.len() {
         return Err(if s.next == 0 { NtStatus::NO_SUCH_FILE } else { NtStatus::NO_MORE_FILES });
     }
+    // The classes that give an id: where its file is (D1120).
+    let dir = matches!(class, ic::FILE_ID_FULL_DIRECTORY_INFORMATION | ic::FILE_ID_BOTH_DIRECTORY_INFORMATION)
+        .then(|| Arc::new(f.nt_path()));
     let mut out: Vec<u8> = Vec::new();
     let mut prev: Option<usize> = None;
     let mut status = NtStatus::SUCCESS;
     while s.next < s.entries.len() {
         let e = &s.entries[s.next];
+        if let Some(dir) = dir.as_ref().filter(|_| e.name != "." && e.name != "..") {
+            b.ids.lock().unwrap_or_else(|p| p.into_inner()).seen(&e.meta, dir, Some(&e.name));
+        }
         let name = utf16_bytes(&e.name);
         let start = out.len().next_multiple_of(8);
         let room = (length as usize).saturating_sub(start + header);

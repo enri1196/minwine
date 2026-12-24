@@ -130,14 +130,19 @@ pub(crate) struct Staged<'a> {
 }
 
 /// The components `guest-dlls` does not build, which `install` and a package
-/// must hold (D1080, D1087, D1088).
-pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 4] {
+/// must hold (D1080, D1087, D1088), and the notices of the tables in
+/// minwine's DLLs that keep their own licence (D1115, D1116).
+pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 6] {
     let (d, v, n, m) = (&deps.dxvk, &deps.vkd3d_proton, &deps.dxvk_nvapi, &deps.mesa);
+    let [(messages, w), (unicode, u)] = crate::texts::all(deps);
     [
-        ("dxvk-stage", &d.dlls, &[][..], "dxvk", &d.licenses),
-        ("vkd3d-stage", &v.dlls, &[], "vkd3d-proton", &v.licenses),
-        ("nvapi-stage", &n.dlls, &[], "dxvk-nvapi", &n.licenses),
-        ("mesa-stage", &m.dlls, &m.dlls32, "mesa", &m.licenses),
+        ("dxvk-stage", &d.dlls[..], &[][..], "dxvk", &d.licenses),
+        ("vkd3d-stage", &v.dlls[..], &[], "vkd3d-proton", &v.licenses),
+        ("nvapi-stage", &n.dlls[..], &[], "dxvk-nvapi", &n.licenses),
+        ("mesa-stage", &m.dlls[..], &m.dlls32, "mesa", &m.licenses),
+        // Tables in minwine's own DLLs: only their notices are staged.
+        ("guest-dlls --release", &[][..], &[], messages, &w.licenses),
+        ("guest-dlls --release", &[][..], &[], unicode, &u.licenses),
     ]
     .map(|(command, dlls, dlls32, folder, licenses)| Staged { command, dlls, dlls32, folder, licenses })
 }

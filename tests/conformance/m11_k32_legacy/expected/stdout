@@ -1,0 +1,47 @@
+_lopen of no file no err=2
+_lcreat yes
+_lwrite 10
+_llseek to 4 4
+_lread 3 3
+the bytes at 4 yes
+_llseek by -2 5
+_hwrite 2
+_llseek to the end 10
+_lread at the end 0
+_llseek before the start -1
+  error 131
+_llseek to 8 8
+_lwrite of nothing 0
+  the file's size 8
+_lclose 0
+_lclose again -1
+  error 6
+_lread of a closed file -1
+  error 6
+_lopen yes
+_hread 8
+the bytes yes
+_lwrite of a read-only open -1
+  error 5
+_lopen for writing while denied no err=32
+_lopen for reading yes
+_lcreat empties the file 0
+deleted yes
+_lcreat read-only yes
+deleted yes
+path yes
+WritePrivateProfileStructW yes
+  its text "01ABFF0042ED"
+GetPrivateProfileStructA yes
+  its bytes yes
+WritePrivateProfileStructA yes
+GetPrivateProfileStructW yes
+  its bytes yes
+another size no
+no such key no
+a wrong checksum no
+a NULL struct yes
+  deletes the key 0
+a NULL key yes
+  deletes the section 0
+deleted yes

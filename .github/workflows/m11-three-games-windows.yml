@@ -145,6 +145,23 @@ name: m11-three-games-windows
 #                            manager's handles and lock (on a hardware or
 #                            WARP Direct3D 11 device), MFInvokeCallback's
 #                            thread and MFASYNCRESULT.hEvent
+#   m11_k32_threads_probe.exe  kernel32's thread functions (D1106, D1107):
+#                            suspending, ending, reading and changing a
+#                            thread that runs or waits, CPU sets, processor
+#                            groups and cycle times
+#   m11_k32_procmem_probe.exe  its process and memory functions (D1110 to
+#                            D1113): the creation attributes, mitigation
+#                            policies, locked, discarded and offered pages,
+#                            process information classes, jobs
+#   m11_k32_files_probe.exe  its loading and file functions (D1119 to D1122):
+#                            files loaded as data, opens by id, the older
+#                            file, pipe, timer and profile functions; Beep
+#                            with refused frequencies only, so no sound
+#   m11_k32_text_probe.exe   its text and process status functions (D1115 to
+#                            D1118): which system messages exist and their
+#                            lengths (never a text), normalization, IDNA
+#                            names, folding, searches, the working set, mapped
+#                            file names, drivers
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
@@ -167,7 +184,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 

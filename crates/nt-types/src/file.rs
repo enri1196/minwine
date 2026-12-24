@@ -119,6 +119,10 @@ pub const FILE_ATTRIBUTE_VALID_FLAGS: u32 = 0x0000_7FB7;
 /// (`OBJ_VALID_ATTRIBUTES`).
 pub const OBJ_VALID_ATTRIBUTES: u32 = 0x0000_1FF2;
 pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+/// `OBJ_DONT_REPARSE`: the open fails with
+/// `STATUS_REPARSE_POINT_ENCOUNTERED` rather than follow a reparse point
+/// (D1120).
+pub const OBJ_DONT_REPARSE: u32 = 0x1000;
 
 /// `IO_STATUS_BLOCK.Information` after `NtCreateFile`.
 pub mod created {
@@ -326,11 +330,14 @@ pub mod pipe {
     pub const FSCTL_PIPE_LISTEN: u32 = 0x0011_0008;
     pub const FSCTL_PIPE_WAIT: u32 = 0x0011_0018;
     pub const FSCTL_PIPE_TRANSCEIVE: u32 = 0x0011_C017;
-    /// `FSCTL_PIPE_GET_PIPE_ATTRIBUTE`, `_GET_CONNECTION_ATTRIBUTE`,
-    /// `_GET_HANDLE_ATTRIBUTE` (D347): an attribute name, NUL included, in.
-    pub const FSCTL_PIPE_GET_PIPE_ATTRIBUTE: u32 = 0x0011_002C;
+    /// The attribute requests of `ntifs.h` (D347, D1121): a GET takes an
+    /// attribute name, NUL included; a SET the name and then the value.
+    pub const FSCTL_PIPE_GET_PIPE_ATTRIBUTE: u32 = 0x0011_0028;
+    pub const FSCTL_PIPE_SET_PIPE_ATTRIBUTE: u32 = 0x0011_002C;
     pub const FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE: u32 = 0x0011_0030;
+    pub const FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE: u32 = 0x0011_0034;
     pub const FSCTL_PIPE_GET_HANDLE_ATTRIBUTE: u32 = 0x0011_0038;
+    pub const FSCTL_PIPE_SET_HANDLE_ATTRIBUTE: u32 = 0x0011_003C;
     /// minwine's private request for the server end's ids (function 0x800,
     /// METHOD_BUFFERED, FILE_ANY_ACCESS; D347, `docs/abi.md`): the names
     /// `ServerProcessId` and `ServerSessionId`, as the connection

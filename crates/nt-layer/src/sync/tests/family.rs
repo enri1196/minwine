@@ -11,7 +11,7 @@ use super::super::*;
 use crate::family::Family;
 
 /// Two engines of one family: the creator's (member 0) and a child's.
-fn pair() -> (Engine, Engine) {
+pub(super) fn pair() -> (Engine, Engine) {
     let parent = Engine::new();
     let fam = Arc::new(Family::create(8, 16).unwrap());
     let child_member = fam.reserve_member(100).unwrap();
@@ -25,7 +25,7 @@ fn pair() -> (Engine, Engine) {
 
 /// Export `o` from `from` to `to`, as the bootstrap does: promote, give the
 /// child's member a reference, import there.
-fn share(from: &Engine, o: &SyncObject, to: &Engine) -> SyncObject {
+pub(super) fn share(from: &Engine, o: &SyncObject, to: &Engine) -> SyncObject {
     let fid = from.promote(o).unwrap();
     let fam = from.family().unwrap();
     let g = fam.lock();

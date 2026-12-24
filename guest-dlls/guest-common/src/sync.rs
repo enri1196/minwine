@@ -6,16 +6,98 @@
 //! layout and are not this.
 //!
 //! Hold it only for short work on minwine's memory: never across a call
-//! into the program, a wait, or a call that may take this lock again.
+//! into the program, a wait, or a call that may take this lock again. The
+//! thread that holds it is not suspended or ended by another one before it
+//! lets go (D1106).
 
 use core::cell::UnsafeCell;
 use core::fmt;
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use nt_types::abi::RtlCriticalSection;
+use nt_types::abi::{RtlCriticalSection, TebBlock};
 use nt_types::{RawCall, Sysno};
+
+use crate::ptr::{teb_read_u32, teb_write_u32};
+
+// ------------------------------------------------------------ stops (D1106)
+
+const NO_STOP: usize = offset_of!(TebBlock, no_stop);
+const NO_KILL: usize = offset_of!(TebBlock, no_kill);
+const STOP_PENDING: usize = offset_of!(TebBlock, stop_pending);
+
+/// Until [`no_stop_leave`], another thread neither suspends nor ends the
+/// calling one (D1106): for code that holds one of minwine's own spin locks,
+/// which other threads would wait for in vain. It nests. The host's signal
+/// handler reads the count on this very thread.
+#[inline]
+pub fn no_stop_enter() {
+    teb_write_u32(NO_STOP, teb_read_u32(NO_STOP) + 1);
+}
+
+/// The end of [`no_stop_enter`]: a stop that came meanwhile happens here.
+#[inline]
+pub fn no_stop_leave() {
+    let n = teb_read_u32(NO_STOP) - 1;
+    teb_write_u32(NO_STOP, n);
+    if n == 0 && stop_pending() {
+        stop_now();
+    }
+}
+
+/// Until [`no_kill_leave`], another thread does not end the calling one,
+/// which has something on its stack that others reach. It must get there
+/// soon once [`stop_pending`] says so; alert waits return at once then.
+#[inline]
+pub fn no_kill_enter() {
+    teb_write_u32(NO_KILL, teb_read_u32(NO_KILL) + 1);
+}
+
+/// The end of [`no_kill_enter`]. A thread that is to end ends here.
+#[inline]
+pub fn no_kill_leave() {
+    let n = teb_read_u32(NO_KILL) - 1;
+    teb_write_u32(NO_KILL, n);
+    if n == 0 && stop_pending() {
+        stop_now();
+    }
+}
+
+/// A stop of the calling thread was put off. Outside [`no_stop_enter`] it is
+/// one that ends the thread.
+#[inline]
+pub fn stop_pending() -> bool {
+    teb_read_u32(STOP_PENDING) != 0
+}
+
+/// Enter the gate, where the thread stops.
+#[cold]
+fn stop_now() {
+    teb_write_u32(STOP_PENDING, 0);
+    yield_now();
+}
+
+/// [`no_stop_enter`] and [`no_stop_leave`] as a guard.
+#[derive(Debug)]
+#[must_use = "stops are allowed again when the guard drops"]
+pub struct NoStop(());
+
+impl NoStop {
+    #[allow(clippy::new_without_default)] // taking it is an act
+    pub fn new() -> NoStop {
+        no_stop_enter();
+        NoStop(())
+    }
+}
+
+impl Drop for NoStop {
+    fn drop(&mut self) {
+        no_stop_leave();
+    }
+}
+
+// ------------------------------------------------------------ spin locks
 
 /// Give the processor away while another thread holds a lock.
 fn yield_now() {
@@ -41,6 +123,7 @@ impl<T> SpinLock<T> {
 
     /// Take the lock, yielding while another thread holds it.
     pub fn lock(&self) -> SpinGuard<'_, T> {
+        no_stop_enter();
         while self.busy.compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
             yield_now();
         }
@@ -84,6 +167,7 @@ impl<T> DerefMut for SpinGuard<'_, T> {
 impl<T> Drop for SpinGuard<'_, T> {
     fn drop(&mut self) {
         self.lock.busy.store(0, Ordering::Release);
+        no_stop_leave();
     }
 }
 
@@ -100,6 +184,7 @@ pub struct BusyWord {
 impl BusyWord {
     /// Take the word at `addr`, yielding while another thread holds it.
     pub fn lock(addr: u64) -> BusyWord {
+        no_stop_enter();
         while !crate::ptr::cas_u32(addr, 0, 1) {
             yield_now();
         }
@@ -116,6 +201,7 @@ impl fmt::Debug for BusyWord {
 impl Drop for BusyWord {
     fn drop(&mut self) {
         crate::ptr::store_u32(self.addr, 0);
+        no_stop_leave();
     }
 }
 

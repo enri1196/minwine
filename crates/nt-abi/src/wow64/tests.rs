@@ -462,6 +462,88 @@ fn a_key_is_opened_in_the_32_bit_view_unless_a_view_is_named() {
 }
 
 #[test]
+fn quota_limits_change_layout_both_ways() {
+    use nt_types::procinfo::{PROCESS_QUOTA_LIMITS, QuotaLimits, QuotaLimitsEx};
+    let m = mem();
+    let class = u64::from(PROCESS_QUOTA_LIMITS);
+    let me = Handle::CURRENT_PROCESS.0;
+    let x86: Vec<u8> = (1..=14u32).flat_map(u32::to_le_bytes).collect();
+    m.write(OUT, &x86).unwrap();
+    // The long form, the short one, and neither.
+    let t = tr(Sysno::NtSetInformationProcess, &[me, class, OUT, 56], &m).unwrap();
+    assert_eq!(t.call.args[3], 88);
+    let e: QuotaLimitsEx = m.read_pod(GuestPtr::new(t.call.args[2])).unwrap();
+    assert_eq!((e.min_working_set, e.max_working_set, e.pagefile), (3, 4, 5));
+    assert_eq!((e.time_limit, e.working_set_limit, e.flags, e.cpu_rate_limit), (7 | 8 << 32, 9, 13, 14));
+    let t = tr(Sysno::NtSetInformationProcess, &[me, class, OUT, 32], &m).unwrap();
+    assert_eq!(t.call.args[3], 48);
+    let q: QuotaLimits = m.read_pod(GuestPtr::new(t.call.args[2])).unwrap();
+    assert_eq!((q.paged_pool, q.pagefile, q.time_limit), (1, 5, 7 | 8 << 32));
+    let refused = tr(Sysno::NtSetInformationProcess, &[me, class, OUT, 88], &m).unwrap();
+    assert_eq!(refused.call.args[3], 0, "the x64 size");
+    for (len, x64) in [(56u64, guest_mem::to_bytes(&e)), (32, guest_mem::to_bytes(&q))] {
+        let t = tr(Sysno::NtQueryInformationProcess, &[me, class, OUT + 0x200, len, RET_AT], &m).unwrap();
+        assert_eq!(t.call.args[3], x64.len() as u64);
+        m.write(t.call.args[2], &x64).unwrap();
+        m.write_u32(t.call.args[4], x64.len() as u32).unwrap();
+        assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+        assert_eq!(rd(&m, OUT + 0x200, 20), x86[..20]);
+        assert_eq!(rd(&m, OUT + 0x218, 8), x86[24..32]);
+        assert_eq!(m.read_u32(RET_AT).unwrap(), len as u32);
+    }
+    // The runtime would enter the callback as 64-bit code.
+    let callback = u64::from(nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK);
+    let s = tr(Sysno::NtSetInformationProcess, &[me, callback, OUT, 8], &m).unwrap_err();
+    assert_eq!(s, NtStatus::NOT_IMPLEMENTED);
+}
+
+#[test]
+fn a_registry_quota_and_memory_ranges_change_layout() {
+    use nt_types::procinfo::{MemoryRange, RegistryQuota, SYSTEM_REGISTRY_QUOTA_INFORMATION, VM_MAX_RANGES};
+    let m = mem();
+    let class = u64::from(SYSTEM_REGISTRY_QUOTA_INFORMATION);
+    let t = tr(Sysno::NtQuerySystemInformation, &[class, OUT, 12, RET_AT], &m).unwrap();
+    assert_eq!(t.call.args[2], 16);
+    m.write_pod(GuestPtr::new(t.call.args[1]), &RegistryQuota { allowed: 9, used: 4, paged_pool: 7 }).unwrap();
+    m.write_u32(t.call.args[3], 16).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!([0, 1, 2].map(|i| m.read_pod(GuestPtr::<u32>::new(OUT).add(i)).unwrap()), [9, 4, 7]);
+    assert_eq!(m.read_u32(RET_AT).unwrap(), 12);
+
+    for (i, v) in [0x40_0000u32, 0x1000, 0xFFFF_0000, 0x2000].into_iter().enumerate() {
+        m.write_pod(GuestPtr::<u32>::new(OUT).add(i), &v).unwrap();
+    }
+    let ranges = |count: u64, list: u64| {
+        tr(Sysno::NtSetInformationVirtualMemory, &[u64::MAX, 0, count, list, OUT + 0x80, 4], &m).unwrap()
+    };
+    let list = GuestPtr::<MemoryRange>::new(ranges(2, OUT).call.args[3]);
+    assert_eq!(m.read_pod(list).unwrap(), MemoryRange { address: 0x40_0000, size: 0x1000 });
+    assert_eq!(m.read_pod(list.add(1)).unwrap(), MemoryRange { address: 0xFFFF_0000, size: 0x2000 });
+    // The handler refuses these itself.
+    for (count, list) in [(0, OUT), (VM_MAX_RANGES + 1, OUT), (1, 0), (1, 0x10)] {
+        assert_eq!(ranges(count, list).call.args[3], list);
+    }
+}
+
+#[test]
+fn a_working_set_query_asks_for_4_byte_blocks() {
+    use nt_types::memory::{MEMORY_WORKING_SET_EX_INFORMATION, MEMORY_WORKING_SET_INFORMATION, MEMORY_WORKING_SET_X86};
+    let m = mem();
+    for class in [MEMORY_WORKING_SET_INFORMATION, MEMORY_WORKING_SET_EX_INFORMATION] {
+        let ask = |ret| tr(Sysno::NtQueryVirtualMemory, &[u64::MAX, 0, u64::from(class), OUT, 64, ret], &m).unwrap();
+        let t = ask(RET_AT);
+        assert_eq!(t.call.args[2..5], [u64::from(class | MEMORY_WORKING_SET_X86), OUT, 64]);
+        m.write(RET_AT, &[0xAB; 8]).unwrap();
+        m.write_u64(t.call.args[5], 12).unwrap();
+        // The length needed comes back with a refusal too.
+        let s = finish(&t.fixups, NtStatus::INFO_LENGTH_MISMATCH, &CTX, &m);
+        assert_eq!(s, NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!([0, 1].map(|i| m.read_pod(GuestPtr::<u32>::new(RET_AT).add(i)).unwrap()), [12, 0xABAB_ABAB]);
+        assert_eq!(ask(0).call.args[5], 0);
+    }
+}
+
+#[test]
 fn job_limits_change_layout_both_ways() {
     use nt_types::abi::{JobObjectBasicLimitInformation as Basic, JobObjectExtendedLimitInformation as Extended};
     use nt_types::sync::job as j;

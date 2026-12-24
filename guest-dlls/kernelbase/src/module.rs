@@ -12,6 +12,7 @@ use guest_common::sync::SpinLock;
 use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb, UnicodeString};
 
 use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
+use crate::datafile;
 use crate::imports::{self, HeapBlock};
 use nt_types::{Ptr, SPtr};
 
@@ -133,8 +134,23 @@ const STATUS_NO_MEMORY: u32 = 0xC000_0017;
 /// Slots for directories added by `AddDllDirectory` (D179). A slot owns a
 /// NUL-terminated UTF-16 copy, or is free. A cookie is the slot number plus
 /// one.
-const USER_DIR_SLOTS: usize = 8;
+pub(crate) const USER_DIR_SLOTS: usize = 8;
 static USER_DIRS: SpinLock<[Option<HeapBlock>; USER_DIR_SLOTS]> = SpinLock::new([const { None }; USER_DIR_SLOTS]);
+
+/// The directory of slot `slot` copied to `out` (which has room for a path):
+/// its length. The copy is made under the lock: once it is let go,
+/// `RemoveDllDirectory` may free the slot's.
+pub(crate) fn user_dir(slot: usize, out: u64) -> Option<usize> {
+    USER_DIRS.with(|dirs| {
+        let dir = GuestPtr::<u16>::new(dirs[slot].as_ref()?.addr());
+        let out = GuestPtr::<u16>::new(out);
+        let dn = ptr::wcslen(dir.addr());
+        for i in 0..dn {
+            out.add(i).write(dir.add(i).read());
+        }
+        Some(dn)
+    })
+}
 
 /// Tries the user directories for a bare name when the search asks for them
 /// (`LOAD_LIBRARY_SEARCH_USER_DIRS`, or `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`
@@ -191,19 +207,8 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
         }
     };
     for slot in 0..USER_DIR_SLOTS {
-        // The directory is copied into the path under the lock: once it is
-        // let go, RemoveDllDirectory may free it, and the loader is never
-        // called under it.
-        let dir_len = USER_DIRS.with(|dirs| {
-            let dir = GuestPtr::<u16>::new(dirs[slot].as_ref()?.addr());
-            let out = GuestPtr::<u16>::new(buf.addr());
-            let dn = ptr::wcslen(dir.addr());
-            for i in 0..dn {
-                out.add(i).write(dir.add(i).read());
-            }
-            Some(dn)
-        });
-        let Some(dn) = dir_len else { continue };
+        // The loader is never called under the directories' lock.
+        let Some(dn) = user_dir(slot, buf.addr()) else { continue };
         if let Some(h) = try_dir(dn)? {
             return Ok(Some(h));
         }
@@ -232,11 +237,6 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    // Data-file and resource loads need resources (M6): fail closed.
-    if flags & (AS_DATAFILE | AS_IMAGE_RESOURCE | AS_DATAFILE_EXCLUSIVE) != 0 {
-        base::set_error(err::NOT_SUPPORTED);
-        return 0;
-    }
     // LOAD_WITH_ALTERED_SEARCH_PATH "cannot be combined with any
     // LOAD_LIBRARY_SEARCH flag"; with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR "the
     // lpFileName parameter must specify a fully qualified path" (D445): a
@@ -246,6 +246,25 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
     {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
+    }
+    // A file mapped for its resources alone (D1119).
+    if flags & (AS_DATAFILE | AS_IMAGE_RESOURCE | AS_DATAFILE_EXCLUSIVE) != 0 {
+        let kind = datafile::Kind {
+            data: flags & (AS_DATAFILE | AS_DATAFILE_EXCLUSIVE) != 0,
+            exclusive: flags & AS_DATAFILE_EXCLUSIVE != 0,
+            image: flags & AS_IMAGE_RESOURCE != 0,
+        };
+        let search = match flags & SEARCH_FLAGS {
+            0 => DEFAULT_DIRS.load(Ordering::Relaxed),
+            f => f,
+        };
+        return match datafile::load(name, kind, search) {
+            Ok(h) => h,
+            Err(e) => {
+                base::set_error(e);
+                0
+            }
+        };
     }
     let n = ptr::wcslen(name);
     let has_sep = (0..n).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F));
@@ -402,14 +421,15 @@ pub extern "system" fn GetPackageFamilyName(process: SPtr, length: Ptr, _name: P
     no_package(length, err::APPMODEL_NO_PACKAGE)
 }
 
-/// `BOOL FreeLibrary(HMODULE hLibModule)`
+/// `BOOL FreeLibrary(HMODULE hLibModule)`: a data file's or an image
+/// resource's handle is unmapped (D1119).
 #[unsafe(no_mangle)]
 pub extern "system" fn FreeLibrary(h: Ptr) -> u32 {
     let h = nt_types::wide(h);
     if h == 0 {
         return fail(err::INVALID_HANDLE);
     }
-    bool_of(imports::LdrUnloadDll(h))
+    bool_of(if h & datafile::TAGS != 0 { datafile::free(h) } else { imports::LdrUnloadDll(h) })
 }
 
 /// `void FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)`
@@ -619,7 +639,7 @@ pub extern "system" fn SetDllDirectoryA(path: Ptr) -> u32 {
 /// with it when it does not fit, an empty string then stored when the
 /// buffer has room for one unit; `Err(0)` for another failure, the error
 /// set.
-fn dll_directory(size: u32, buffer: u64) -> Result<u32, u32> {
+pub(crate) fn dll_directory(size: u32, buffer: u64) -> Result<u32, u32> {
     let max = if buffer == 0 { 0 } else { (u64::from(size) * 2).min(0xFFFE) as u16 };
     let mut us = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(buffer) };
     match imports::LdrGetDllDirectory(addr_of(&mut us)) {

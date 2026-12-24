@@ -6,9 +6,9 @@
 // SetThreadIdealProcessorEx, the thread description's HRESULTs (which D836
 // found to be Wine's after all: HRESULT_FROM_NT(STATUS_SUCCESS), 0x10000000),
 // MutantOwnerInformation, the wait calls' parameter statuses and the
-// thread query's length and class checks, and the plan's non-goals, which
-// fail closed (suspending or terminating a running thread, zeroing a TLS
-// cell from the broker). It prints "FAIL <check>" for each check that does
+// thread query's length and class checks, suspending and terminating a
+// running thread (D1106, m11_k32_suspend has the rest), and zeroing a TLS
+// cell from the broker, which fails closed. It prints "FAIL <check>" for each check that does
 // not hold and exits with the number of failures. The case has
 // `oracle = no`.
 
@@ -104,13 +104,15 @@ static void native(HMODULE nt) {
     expect("ThreadZeroTlsCell is not implemented (TlsFree does it, D75)",
            set_thread(GetCurrentThread(), 10, &cell, 4) == (LONG)0xC0000002);
 
-    // Non-goals of plan §1: a thread that runs guest code cannot be
-    // suspended or terminated from outside.
+    // A thread that runs is suspended and terminated from outside (D1106).
     HANDLE t = CreateThread(0, 0, parked, e == 0 ? 0 : CreateEventA(0, TRUE, FALSE, 0), 0, 0);
     Sleep(20);
-    expect("suspending a running thread fails", SuspendThread(t) == (DWORD)-1);
-    expect("with ERROR_INVALID_FUNCTION", GetLastError() == ERROR_INVALID_FUNCTION);
-    expect("terminating a running thread fails", !TerminateThread(t, 1));
+    expect("suspending a running thread", SuspendThread(t) == 0);
+    expect("and resuming it", ResumeThread(t) == 1);
+    DWORD code = 0;
+    expect("terminating a running thread", TerminateThread(t, 7));
+    expect("ends it with the code",
+           WaitForSingleObject(t, 10000) == WAIT_OBJECT_0 && GetExitCodeThread(t, &code) && code == 7);
     CloseHandle(t);
     CloseHandle(e);
     CloseHandle(m);

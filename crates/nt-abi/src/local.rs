@@ -343,6 +343,40 @@ pub enum LocalRequest {
         length: u64,
         bytes_read: u64,
     },
+    /// `NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
+    /// NumberOfBytesToWrite, NumberOfBytesWritten)` (D1111). Guest values
+    /// only, as [`LocalRequest::ReadVirtualMemory`].
+    WriteVirtualMemory {
+        process: Handle,
+        address: u64,
+        buffer: u64,
+        length: u64,
+        bytes_written: u64,
+    },
+    /// `NtLockVirtualMemory` (`lock`) and `NtUnlockVirtualMemory`
+    /// `(ProcessHandle, BaseAddress*, RegionSize*, MapType)` (D1111).
+    LockVirtualMemory {
+        lock: bool,
+        process: Handle,
+        base_ptr: GuestPtr<u64>,
+        base: u64,
+        size_ptr: GuestPtr<u64>,
+        size: u64,
+        map_type: u32,
+    },
+    /// `NtSetInformationVirtualMemory(VmPrefetchInformation)` (D1111): the
+    /// ranges to bring in, copied once.
+    PrefetchVirtualMemory {
+        process: Handle,
+        ranges: Vec<nt_types::procinfo::MemoryRange>,
+    },
+    /// `MinwineAdviseVirtualMemory(Operation, BaseAddress, Size)` (D1111):
+    /// `nt_types::procinfo::advise`.
+    AdviseVirtualMemory {
+        operation: u32,
+        base: u64,
+        size: u64,
+    },
     /// `NtCreateUserProcess` (D991), decoded.
     CreateUserProcess(CreateUserProcess),
 }
@@ -389,6 +423,10 @@ pub struct CreateProcess {
     /// `STARTUPINFO.lpReserved2`'s `cbReserved2` bytes, when present
     /// (D674 item 7): never empty.
     pub runtime_data: Option<Vec<u8>>,
+    /// The parent process attribute's handle, when present (D1110).
+    pub parent_process: Option<Handle>,
+    /// The job list attribute's jobs, in order (D1110).
+    pub job_list: Vec<Handle>,
 }
 
 fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Vec<u16>, NtStatus> {
@@ -439,7 +477,11 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     };
     // wShowWindow is a WORD (D1138).
     let show = u16::try_from(r.show_window).map_err(|_| NtStatus::INVALID_PARAMETER)?;
-    // The runtime data (D674 item 7): 1 to 65,535 bytes.
+    // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
+    // is always 0.
+    if r.reserved2 != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
         let len = r.runtime_data_len;
         if len == 0 || len > cp::MAX_RUNTIME_DATA {
@@ -451,6 +493,20 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         Some(mem.read_vec(r.runtime_data, len as usize)?)
     } else {
         None
+    };
+    // The job list (D1110): 1 to MAX_JOBS handles.
+    let job_list = if flags & cp::FLAG_JOB_LIST != 0 {
+        let count = r.job_count;
+        if count == 0 || count > cp::MAX_JOBS {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        if r.job_list == 0 {
+            return Err(NtStatus::ACCESS_VIOLATION);
+        }
+        let bytes = mem.read_vec(r.job_list, count as usize * 8)?;
+        bytes.as_chunks::<8>().0.iter().map(|&c| Handle(u64::from_le_bytes(c))).collect()
+    } else {
+        Vec::new()
     };
     Ok(CreateProcess {
         block: ptr,
@@ -466,7 +522,38 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         std_handles: r.std_handles.map(Handle),
         pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then_some(r.pseudoconsole),
         runtime_data,
+        parent_process: (flags & cp::FLAG_PARENT_PROCESS != 0).then_some(Handle(r.parent_process)),
+        job_list,
     })
+}
+
+/// `NtSetInformationVirtualMemory(ProcessHandle, VmInformationClass,
+/// NumberOfEntries, VirtualAddresses, VmInformation, VmInformationLength)`
+/// (D1111). Only `VmPrefetchInformation` is served: a `ULONG` of flags that
+/// must be 0 (documented for `PrefetchVirtualMemory`). The statuses for the
+/// classes Windows has and minwine has not, and the order of the checks, are
+/// inferred.
+fn decode_prefetch(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, NtStatus> {
+    use nt_types::procinfo::{self, MemoryRange};
+    let class = a[1] as u32;
+    if class > procinfo::VM_MAX_CLASS {
+        return Err(NtStatus::INVALID_PARAMETER_2);
+    }
+    if class != procinfo::VM_PREFETCH_INFORMATION {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    if a[2] == 0 || a[2] > procinfo::VM_MAX_RANGES {
+        return Err(NtStatus::INVALID_PARAMETER_3);
+    }
+    if a[5] as u32 != 4 {
+        return Err(NtStatus::INVALID_PARAMETER_6);
+    }
+    let list = out_ptr::<MemoryRange>(a[3], 8)?;
+    if mem.read_u32(out_ptr::<u32>(a[4], 4)?.addr())? != 0 {
+        return Err(NtStatus::INVALID_PARAMETER_5);
+    }
+    let ranges = (0..a[2] as usize).map(|i| mem.read_pod(list.add(i))).collect::<Result<Vec<_>, _>>()?;
+    Ok(LocalRequest::PrefetchVirtualMemory { process: Handle(a[0]), ranges })
 }
 
 /// The most `PS_ATTRIBUTE`s read from one list.
@@ -653,6 +740,8 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
         std_handles: [Handle(p.standard_input), Handle(p.standard_output), Handle(p.standard_error)],
         pseudoconsole: None,
         runtime_data,
+        parent_process: None,
+        job_list: Vec::new(),
     };
     Ok(CreateUserProcess { request, process_out, thread_out, create_info, client_id })
 }
@@ -1199,6 +1288,31 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             length: a[3],
             bytes_read: a[4],
         }),
+        // D1111: as NtReadVirtualMemory, the checks are the runtime's.
+        Sysno::NtWriteVirtualMemory => Ok(LocalRequest::WriteVirtualMemory {
+            process: Handle(a[0]),
+            address: a[1],
+            buffer: a[2],
+            length: a[3],
+            bytes_written: a[4],
+        }),
+        Sysno::NtLockVirtualMemory | Sysno::NtUnlockVirtualMemory => {
+            let (base_ptr, base) = in_out(mem, a[1])?;
+            let (size_ptr, size) = in_out(mem, a[2])?;
+            Ok(LocalRequest::LockVirtualMemory {
+                lock: nr == Sysno::NtLockVirtualMemory,
+                process: Handle(a[0]),
+                base_ptr,
+                base,
+                size_ptr,
+                size,
+                map_type: a[3] as u32,
+            })
+        }
+        Sysno::NtSetInformationVirtualMemory => decode_prefetch(mem, a),
+        Sysno::MinwineAdviseVirtualMemory => {
+            Ok(LocalRequest::AdviseVirtualMemory { operation: a[0] as u32, base: a[1], size: a[2] })
+        }
         Sysno::NtCreateUserProcess => decode_create_user_process(mem, a).map(LocalRequest::CreateUserProcess),
         // D754: an unknown command is refused before anything is read; the
         // block is copied in once, here. D827's FAST_DEVICES query takes the

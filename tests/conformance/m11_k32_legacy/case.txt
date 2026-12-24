@@ -1,0 +1,6 @@
+# M11: kernel32's 16-bit file functions and the profile structures
+# (tests/guest-progs/m11_k32_legacy.c).
+exe = m11_k32_legacy.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

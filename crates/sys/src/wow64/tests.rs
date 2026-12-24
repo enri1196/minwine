@@ -104,7 +104,7 @@ fn runs_32_bit_code_and_its_gate_calls() {
         let _alt = crate::signals::install_fault_handlers().unwrap();
         // The thread's host FS base, where the mode switch finds it.
         let host = host_fs_base().unwrap();
-        put(TEB64 + 0x1928, &host.to_le_bytes());
+        put(TEB64 + 0x1938, &host.to_le_bytes());
         SELECTOR.with(|s| s.set(sel));
         let top = STACK + 0x1_0000;
 

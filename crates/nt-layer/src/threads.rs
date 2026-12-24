@@ -11,11 +11,12 @@
 //! - `NtTerminateThread` of the current thread records the exit code,
 //!   signals the thread object and abandons its mutexes; the last thread
 //!   to exit ends the process with its code.
-//!   Another thread can be terminated or suspended only before it runs
-//!   guest code; one that runs gets `STATUS_NOT_IMPLEMENTED` (plan §1).
-//! - Priority, affinity, ideal processor, priority boost and the
-//!   description are recorded and reported back, never applied to the host
-//!   (D75).
+//! - Another thread is terminated, suspended, read and changed at its start
+//!   gate if it has not passed it, else through its park state
+//!   ([`control`], D1106).
+//! - Priority, affinity, ideal processor, priority boost, the description,
+//!   the selected CPU sets and the memory priority (D1107) are recorded and
+//!   reported back, never applied to the host (D75).
 //! - User APCs (D245) queue FIFO on their thread. Queueing, taking and
 //!   dropping them hold the thread's state lock and set or take the
 //!   engine's alert for that thread in the same step, so the alert is
@@ -39,9 +40,15 @@ use nt_types::{Handle, NtStatus};
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
 use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
+use control::{Done, Wanted};
+
+pub(crate) mod control;
 
 /// `MAXIMUM_SUSPEND_COUNT`.
 const MAX_SUSPEND: u32 = 0x7F;
+/// `MEMORY_PRIORITY_VERY_LOW` and `MEMORY_PRIORITY_NORMAL`, the default.
+const MEMORY_PRIORITY_VERY_LOW: u32 = 1;
+const MEMORY_PRIORITY_NORMAL: u32 = 5;
 
 /// A queued user APC (D245): `routine(context, argument1, argument2)`
 /// runs on the target thread at a delivery point. Guest values only: the
@@ -76,6 +83,12 @@ struct ThreadState {
     running: bool,
     /// Terminated before it ever ran.
     killed: bool,
+    /// How another thread stops it (D1106), given by the runtime; `None`
+    /// for a thread without one, which only its start gate stops.
+    park: Option<Arc<sys::park::ParkState>>,
+    /// Another thread ended it with this code while it ran; its exit is
+    /// recorded once it has left guest code.
+    dying: Option<u32>,
     suspend: u32,
     /// The base-priority increment: -2..=2, or ±16 (saturation).
     priority: i32,
@@ -107,6 +120,12 @@ struct ThreadState {
     host_tid: u32,
     /// Its exit time, kernel and user time, kept when it ended.
     end_times: Option<(u64, u64, u64)>,
+    /// Its CPU time in nanoseconds, kept with `end_times` (D1107).
+    end_cpu_ns: u64,
+    /// The selected CPU sets, a bit per processor, and the memory priority
+    /// (`None`: normal), both recorded, not applied (D1107).
+    cpu_sets: u64,
+    memory_priority: Option<u32>,
     /// Alerted by `NtAlertResumeThread` and not yet taken (D349): an
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
@@ -509,16 +528,16 @@ pub(crate) fn alert_resume(
     ctx: &CallCtx,
     h: Handle,
     out: Option<guest_mem::GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
+) -> Result<Done, NtStatus> {
     let t = thread_of(b, ctx, h, th::SUSPEND_RESUME)?;
     {
         let mut st = t.state();
         // An exited thread: success and a count of 0 (run r1 ar-exited).
         if st.exit_code.is_some() {
-            return Ok(match out {
+            return Ok(Done::Reply(match out {
                 Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, 0)] },
                 None => NtReply::Status(NtStatus::SUCCESS),
-            });
+            }));
         }
         if !st.not_started() {
             st.kernel_alerted = true;
@@ -545,7 +564,16 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
         // The caller is the thread: its own host thread's times.
         let (user, kernel) = sys::process::thread_times(sys::thread::gettid()).unwrap_or((0, 0));
         st.end_times = Some((nt_now(), kernel, user));
+        st.end_cpu_ns = sys::cputime::this_thread_ns();
         drop_apcs(&b.engine, t, &mut st);
+        // Another thread suspended or ended it on its way here (D1106): a
+        // later thread may get its id.
+        if std::mem::take(&mut st.suspend) != 0 {
+            b.engine.resume(t.tid);
+        }
+        if st.dying.take().is_some() {
+            b.engine.uncancel(t.tid);
+        }
     }
     let _ = b.engine.set_event(&t.exited);
     b.engine.abandon(t.tid);
@@ -577,8 +605,9 @@ pub(crate) fn end_others(b: &mut NtLayer, ctx: &CallCtx, code: u32) {
     }
 }
 
-/// `NtTerminateThread`.
-pub(crate) fn terminate(b: &mut NtLayer, ctx: &CallCtx, h: Handle, code: u32) -> Result<NtReply, NtStatus> {
+/// `NtTerminateThread`. A thread that runs is certain to end once the call
+/// returns, and its object is signaled when it has (D1106).
+pub(crate) fn terminate(b: &mut NtLayer, ctx: &CallCtx, h: Handle, code: u32) -> Result<Done, NtStatus> {
     let t = if h == Handle::NULL {
         // The current thread, unless it is the last one.
         let t = b.threads.current(ctx)?;
@@ -590,19 +619,26 @@ pub(crate) fn terminate(b: &mut NtLayer, ctx: &CallCtx, h: Handle, code: u32) ->
         thread_of(b, ctx, h, th::TERMINATE)?
     };
     if t.tid == ctx.tid {
-        return Ok(exit_current(b, &t, code));
+        return Ok(Done::Reply(exit_current(b, &t, code)));
     }
-    let st = t.state();
+    let done = Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)));
+    let mut st = t.state();
     if st.exit_code.is_some() {
         return Err(NtStatus::THREAD_IS_TERMINATING);
     }
     if st.has_run() {
-        // Ending a thread that runs guest code is a non-goal (plan §1).
-        return Err(NtStatus::NOT_IMPLEMENTED);
+        let Some(park) = st.park.clone() else { return Err(NtStatus::NOT_IMPLEMENTED) };
+        if st.dying.is_some() {
+            // On its way out already: the first code stays [inferred].
+            return done;
+        }
+        st.dying = Some(code);
+        control::kill(&b.engine, &t, &park, code);
+        return Ok(Done::wait(park, Wanted::Killed));
     }
     drop(st);
     kill_unstarted(b, &t, code);
-    Ok(NtReply::Status(NtStatus::SUCCESS))
+    done
 }
 
 /// A thread that never ran ends at its start gate with `code`.
@@ -652,29 +688,44 @@ pub(crate) fn take_start_context(b: &NtLayer, tid: u32) -> Option<nt_types::abi:
     st.start_context.take().map(|c| *c)
 }
 
-/// The thread behind `h` for `NtGetContextThread`/`NtSetContextThread`
-/// (D792), and its state: only one that has not passed its start gate
-/// (its context is the one it will start with). A thread that runs guest
-/// code is not stopped and read (`STATUS_NOT_IMPLEMENTED`, as before);
-/// one that ended, `STATUS_UNSUCCESSFUL`: `GetThreadContext` on a thread
-/// that exited failed with `ERROR_GEN_FAILURE` (native run 48656215886,
-/// D799; the status is inferred from that error).
-fn unstarted_thread(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
+/// The park state of thread `tid` (D1106), before it starts.
+pub(crate) fn set_park(b: &NtLayer, tid: u32, park: Arc<sys::park::ParkState>) {
+    if let Some(t) = b.threads.all.get(&tid).and_then(Weak::upgrade) {
+        t.state().park = Some(park);
+    }
+}
+
+/// The thread behind `h` for `NtGetContextThread`/`NtSetContextThread`, and
+/// its park state if it has passed its start gate (D1106); before that its
+/// context is the one it will start with (D792). One that ended is
+/// `STATUS_UNSUCCESSFUL`: `GetThreadContext` on a thread that exited failed
+/// with `ERROR_GEN_FAILURE` (native run 48656215886, D799; the status is
+/// inferred from that error).
+#[allow(clippy::type_complexity)]
+fn context_target(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    needed: u32,
+) -> Result<(Arc<ThreadObject>, Option<Arc<sys::park::ParkState>>), NtStatus> {
     let t = thread_of(b, ctx, h, needed)?;
-    {
+    let park = {
         let st = t.state();
         if st.exit_code.is_some() {
             return Err(NtStatus::UNSUCCESSFUL);
         }
-        if st.has_run() || st.start_context.is_none() {
-            return Err(NtStatus::NOT_IMPLEMENTED);
+        match (st.has_run(), &st.park, &st.start_context) {
+            (true, Some(p), _) => Some(p.clone()),
+            (false, _, Some(_)) => None,
+            _ => return Err(NtStatus::NOT_IMPLEMENTED),
         }
-    }
-    Ok(t)
+    };
+    Ok((t, park))
 }
 
-/// `NtGetContextThread` on a thread that has not started (D792): the
-/// parts `ContextFlags` names, from the context it will start with; the
+/// `NtGetContextThread` on another thread: the parts `ContextFlags` names,
+/// from its registers now (D1106; meaningful only while it is suspended, as
+/// Microsoft documents) or from the context it will start with (D792); the
 /// rest of the caller's `CONTEXT` as it was. Needs `THREAD_GET_CONTEXT`.
 pub(crate) fn get_context(
     b: &NtLayer,
@@ -682,46 +733,58 @@ pub(crate) fn get_context(
     h: Handle,
     out: guest_mem::GuestPtr<nt_types::abi::Context>,
     given: &nt_types::abi::Context,
-) -> Result<NtReply, NtStatus> {
-    let t = unstarted_thread(b, ctx, h, th::GET_CONTEXT)?;
+) -> Result<Done, NtStatus> {
+    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT)?;
+    if let Some(park) = park {
+        return Ok(Done::wait(park, Wanted::Context { out, given: Box::new(*given) }));
+    }
     let st = t.state();
     let Some(start) = st.start_context.as_deref() else { return Err(NtStatus::NOT_IMPLEMENTED) };
     let mut c = *given;
     c.copy_parts(start, given.context_flags);
-    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::of(out, &c)] })
+    Ok(Done::Reply(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::of(out, &c)] }))
 }
 
-/// `NtSetContextThread` on a thread that has not started (D792): the
-/// parts `ContextFlags` names replace those of the context it will start
-/// with. Needs `THREAD_SET_CONTEXT`; a nonzero debug register is
+/// `NtSetContextThread` on another thread: the parts `ContextFlags` names
+/// replace its registers (D1106: at once in guest code, else as its system
+/// call returns), or those of the context it will start with (D792). Needs
+/// `THREAD_SET_CONTEXT`; a nonzero debug register is
 /// `STATUS_NOT_SUPPORTED`, as for the calling thread (D78).
 pub(crate) fn set_context(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     given: &nt_types::abi::Context,
-) -> Result<NtReply, NtStatus> {
-    let t = unstarted_thread(b, ctx, h, th::SET_CONTEXT)?;
+) -> Result<Done, NtStatus> {
+    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT)?;
     let flags = given.context_flags;
     if given.sets_debug_registers(flags) {
         return Err(NtStatus::NOT_SUPPORTED);
     }
+    let flags = nt_types::abi::Context::without_debug_registers(flags);
+    if let Some(park) = park {
+        if control::bad_context(given, flags) {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        return Ok(Done::wait(park, Wanted::Change { given: Box::new(*given), flags }));
+    }
     let mut st = t.state();
     let Some(start) = st.start_context.as_deref_mut() else { return Err(NtStatus::NOT_IMPLEMENTED) };
-    start.copy_parts(given, nt_types::abi::Context::without_debug_registers(flags));
+    start.copy_parts(given, flags);
     st.context_set = true;
-    Ok(NtReply::Status(NtStatus::SUCCESS))
+    Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)))
 }
 
-/// `NtResumeThread` and `NtSuspendThread`. Only a thread that has not run
-/// guest code yet can be suspended (plan §1): its start gate closes.
+/// `NtResumeThread` and `NtSuspendThread`. A thread that has not run guest
+/// code stops at its start gate, which closes; one that runs is asked to
+/// stop (D1106), and has once the call returns.
 pub(crate) fn suspend_resume(
     b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     resume: bool,
     out: Option<guest_mem::GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
+) -> Result<Done, NtStatus> {
     let needed = if resume { th::RESUME } else { th::SUSPEND_RESUME };
     let t = thread_of(b, ctx, h, needed).or_else(|e| match e {
         // THREAD_SUSPEND_RESUME also allows resuming.
@@ -729,18 +792,17 @@ pub(crate) fn suspend_resume(
         e => Err(e),
     })?;
     let mut st = t.state();
+    let prev = st.suspend;
+    let reply = match out {
+        Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
+        None => NtReply::Status(NtStatus::SUCCESS),
+    };
     // Resuming a thread that ended does nothing (the oracle); suspending
     // one fails.
-    if st.exit_code.is_some() && !resume {
-        return Err(NtStatus::THREAD_IS_TERMINATING);
+    if st.exit_code.is_some() || st.dying.is_some() {
+        return if resume { Ok(Done::Reply(reply)) } else { Err(NtStatus::THREAD_IS_TERMINATING) };
     }
-    let prev = st.suspend;
-    if st.exit_code.is_some() {
-        return Ok(match out {
-            Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
-            None => NtReply::Status(NtStatus::SUCCESS),
-        });
-    }
+    let ran = st.has_run();
     if resume {
         if st.suspend > 0 {
             st.suspend -= 1;
@@ -748,24 +810,31 @@ pub(crate) fn suspend_resume(
                 st.running = true;
                 drop(st);
                 let _ = b.engine.set_event(&t.gate);
+            } else if let (0, Some(park)) = (st.suspend, &st.park) {
+                control::resume(&b.engine, &t, park);
             }
         }
-    } else {
-        if st.has_run() {
-            return Err(NtStatus::NOT_IMPLEMENTED);
-        }
-        if st.suspend >= MAX_SUSPEND {
-            return Err(NtStatus::SUSPEND_COUNT_EXCEEDED);
-        }
-        st.suspend += 1;
-        if std::mem::replace(&mut st.running, false) {
-            let _ = b.engine.reset_event(&t.gate);
-        }
+        return Ok(Done::Reply(reply));
     }
-    Ok(match out {
-        Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
-        None => NtReply::Status(NtStatus::SUCCESS),
-    })
+    if ran && st.park.is_none() {
+        return Err(NtStatus::NOT_IMPLEMENTED);
+    }
+    if st.suspend >= MAX_SUSPEND {
+        return Err(NtStatus::SUSPEND_COUNT_EXCEEDED);
+    }
+    st.suspend += 1;
+    if let (true, Some(park)) = (ran, st.park.clone()) {
+        let by_itself = t.tid == ctx.tid;
+        if prev == 0 {
+            control::suspend(&b.engine, &t, &park, by_itself);
+        }
+        if !by_itself {
+            return Ok(Done::wait(park, Wanted::Suspended(reply)));
+        }
+    } else if std::mem::replace(&mut st.running, false) {
+        let _ = b.engine.reset_event(&t.gate);
+    }
+    Ok(Done::Reply(reply))
 }
 
 /// `NtOpenThread`, by client id.
@@ -873,6 +942,9 @@ pub(crate) fn query(
         th::AM_I_LAST_THREAD | th::PRIORITY_BOOST | th::IS_IO_PENDING | th::IS_TERMINATED | th::SUSPEND_COUNT => {
             (4, th::QUERY_LIMITED_INFORMATION)
         }
+        th::CYCLE_TIME => (16, th::QUERY_LIMITED_INFORMATION),
+        th::SELECTED_CPU_SETS => (8, th::QUERY_LIMITED_INFORMATION),
+        th::PAGE_PRIORITY | th::DYNAMIC_CODE_POLICY => (4, th::QUERY_INFORMATION),
         th::HIDE_FROM_DEBUGGER_CLASS => (1, th::QUERY_INFORMATION),
         th::NAME_INFORMATION => (0, th::QUERY_LIMITED_INFORMATION),
         th::TIMES => (KernelUserTimes::SIZE, th::QUERY_LIMITED_INFORMATION),
@@ -907,6 +979,12 @@ pub(crate) fn query(
         th::SUSPEND_COUNT => u32_data(st.suspend),
         th::HIDE_FROM_DEBUGGER_CLASS => vec![st.hidden as u8],
         th::TIMES => to_bytes(&thread_times(b, ctx, &t, &st)),
+        th::CYCLE_TIME => b.cycles.information(b, cpu_ns(ctx, &t, &st)),
+        th::SELECTED_CPU_SETS => st.cpu_sets.to_le_bytes().to_vec(),
+        th::PAGE_PRIORITY => u32_data(st.memory_priority.unwrap_or(MEMORY_PRIORITY_NORMAL)),
+        // minwine has no arbitrary-code guard, so no thread has an
+        // exemption from one.
+        th::DYNAMIC_CODE_POLICY => u32_data(0),
         _ => {
             // THREAD_NAME_INFORMATION: a UNICODE_STRING, then the text (no
             // NUL).
@@ -953,6 +1031,17 @@ fn thread_times(b: &NtLayer, ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) 
     }
 }
 
+/// The CPU time of a thread's host thread in nanoseconds (D1107), as
+/// [`thread_times`] finds it: 0 before it started, kept at its end.
+fn cpu_ns(ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> u64 {
+    match st.end_times {
+        Some(_) => st.end_cpu_ns,
+        None if t.tid == ctx.tid => sys::cputime::this_thread_ns(),
+        None if st.host_tid == 0 => 0,
+        None => sys::cputime::thread_ns(st.host_tid).unwrap_or(0),
+    }
+}
+
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
@@ -980,6 +1069,8 @@ pub(crate) fn set(
         th::AFFINITY_MASK | th::QUERY_SET_WIN32_START_ADDRESS => (8, th::SET_INFORMATION),
         th::HIDE_FROM_DEBUGGER_CLASS => (0, th::SET_INFORMATION),
         th::NAME_INFORMATION => (16, th::SET_LIMITED_INFORMATION),
+        th::SELECTED_CPU_SETS => (8, th::SET_LIMITED_INFORMATION),
+        th::PAGE_PRIORITY => (4, th::SET_INFORMATION),
         // Zeroing a TLS cell in every thread is done in the guest (D75).
         c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
@@ -1028,6 +1119,18 @@ pub(crate) fn set(
         }
         th::PRIORITY_BOOST => st.boost_disabled = u32_value() != 0,
         th::HIDE_FROM_DEBUGGER_CLASS => st.hidden = true,
+        th::SELECTED_CPU_SETS => {
+            // 0 clears the selection; a processor there is not has no set.
+            let m = u64_value();
+            if m & !process_affinity(processors) != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            st.cpu_sets = m;
+        }
+        th::PAGE_PRIORITY => match u32_value() {
+            p @ MEMORY_PRIORITY_VERY_LOW..=MEMORY_PRIORITY_NORMAL => st.memory_priority = Some(p),
+            _ => return Err(NtStatus::INVALID_PARAMETER),
+        },
         _ => st.name = name.ok_or(NtStatus::INVALID_PARAMETER)?.to_vec(),
     }
     Ok(NtStatus::SUCCESS)

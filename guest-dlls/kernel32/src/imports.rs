@@ -18,6 +18,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtAssignProcessToJobObject(job: SPtr, process: SPtr) -> u32;
     fn NtSetInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32) -> u32;
     fn NtQueryInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn NtTerminateJobObject(job: SPtr, status: u32) -> u32;
+    fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -51,6 +53,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn ReplaceFileW(replaced: Ptr, replacement: Ptr, backup: Ptr, flags: u32, exclude: Ptr, reserved: Ptr) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn ReadProcessMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr) -> u32;
     fn GetActiveProcessorCount(group: u32) -> u32;
     fn GetProcessAffinityMask(process: SPtr, process_mask: Ptr, system_mask: Ptr) -> u32;
     fn GetLogicalProcessorInformationEx(relationship: u32, buffer: Ptr, length: Ptr) -> u32;
@@ -58,6 +61,47 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64;
     fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64;
     fn UnmapViewOfFile(address: Ptr) -> u32;
+    fn CreateFileA(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
+    fn CreateTimerQueueTimer(
+        out: Ptr,
+        queue: Ptr,
+        callback: Ptr,
+        parameter: Ptr,
+        due: u32,
+        period: u32,
+        flags: u32,
+    ) -> u32;
+    fn DeleteTimerQueueTimer(queue: Ptr, timer: Ptr, event: Ptr) -> u32;
+    fn GetNamedPipeHandleStateW(
+        h: SPtr,
+        state: Ptr,
+        cur: Ptr,
+        max_count: Ptr,
+        collect_timeout: Ptr,
+        user: Ptr,
+        user_size: u32,
+    ) -> u32;
+    fn SetEnvironmentStringsW(new: Ptr) -> u32;
+    fn GetProcessHeap() -> u64;
+    fn GetProcessHeaps(n: u32, heaps: Ptr) -> u32;
+    fn HeapWalk(heap: Ptr, entry: Ptr) -> u32;
+    fn CreateFileMappingNumaW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr, node: u32) -> u64;
+    fn CreateProcessA(
+        app: Ptr,
+        cmd: Ptr,
+        pa: Ptr,
+        ta: Ptr,
+        inherit: u32,
+        flags: u32,
+        env: Ptr,
+        cwd: Ptr,
+        si: Ptr,
+        pi: Ptr,
+    ) -> u32;
+    fn GetFileType(file: SPtr) -> u32;
+    fn GetNumaHighestNodeNumber(highest: Ptr) -> u32;
+    fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32;
+    fn GlobalMemoryStatusEx(status: Ptr) -> u32;
 }
 
 // kernel32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

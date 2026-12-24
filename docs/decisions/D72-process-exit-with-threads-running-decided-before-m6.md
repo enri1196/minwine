@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** —
+- **Amended by:** D1106
 - **Superseded by:** —
 
 Answered by the user. Windows' `ExitProcess` first ends every other thread, then runs `DLL_PROCESS_DETACH` on the exiting thread alone, then ends the process; detach code may rely on that. Ending another thread is a non-goal (plan §1), but exit needs the effect, so the other threads are parked:

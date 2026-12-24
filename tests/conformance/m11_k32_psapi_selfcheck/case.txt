@@ -1,0 +1,11 @@
+# M11, self-checking (tests/guest-progs/m11_k32_psapi.c in its selfcheck mode,
+# D1118): QueryWorkingSet, which Wine 11.23 does not have; a mapped file's name
+# in device form or cut, and the rights Learn asks for, which Wine does
+# otherwise; a private copy of an image's page; and what minwine does not have,
+# with its errors (inferred): drivers, page files, the working-set watch. No
+# golden. No native run of it yet.
+exe = m11_k32_psapi.exe
+arg = selfcheck
+since = M11
+oracle = no
+profiles = no-display

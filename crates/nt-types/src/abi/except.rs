@@ -189,6 +189,14 @@ impl Context {
     pub const XSTATE: u32 = Self::AMD64 | 0x40;
     /// `CONTEXT_UNWOUND_TO_CALL`: RIP is a return address.
     pub const UNWOUND_TO_CALL: u32 = 0x2000_0000;
+    /// `CONTEXT_EXCEPTION_REQUEST`, set by a caller that wants to know
+    /// where the thread was, and the answer: `CONTEXT_EXCEPTION_REPORTING`
+    /// with `CONTEXT_SERVICE_ACTIVE` for a thread in a system call or
+    /// `CONTEXT_EXCEPTION_ACTIVE` for one delivering an exception.
+    pub const EXCEPTION_REQUEST: u32 = 0x4000_0000;
+    pub const EXCEPTION_REPORTING: u32 = 0x8000_0000;
+    pub const SERVICE_ACTIVE: u32 = 0x1000_0000;
+    pub const EXCEPTION_ACTIVE: u32 = 0x0800_0000;
 
     /// User-mode selectors: Linux's and Windows' are the same values.
     pub const USER_CS: u16 = 0x33;

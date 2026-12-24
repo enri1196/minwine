@@ -263,6 +263,12 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreateThreadEx => return Plan::Special,
         // `MEM_EXTENDED_PARAMETER` is 16 bytes in both (a `DWORD64` union).
         S::NtAllocateVirtualMemoryEx => &[V, P, P, V, V, V, V],
+        S::NtSetInformationProcess => return Plan::Special,
+        S::NtWriteVirtualMemory => &[V, V, V, V, P],
+        S::NtLockVirtualMemory | S::NtUnlockVirtualMemory => &[V, P, P, V],
+        S::NtSetInformationVirtualMemory => return Plan::Special,
+        S::NtTerminateJobObject => &[V, V],
+        S::MinwineAdviseVirtualMemory => &[V, V, V],
         // x86 CONTEXTs of other threads (D1131),
         // and the classes with pointer arrays: not converted yet.
         _ => return Plan::NoneYet,
@@ -675,6 +681,7 @@ fn info_buffer(nr: Sysno) -> Option<(usize, usize)> {
         | S::NtSetInformationFile
         | S::NtQueryVolumeInformationFile
         | S::NtQueryInformationProcess
+        | S::NtSetInformationProcess
         | S::NtQueryInformationThread
         | S::NtSetInformationThread
         | S::NtQueryInformationToken
@@ -738,6 +745,8 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             }
             Ok(())
         }
+        S::NtSetInformationVirtualMemory => info::memory_ranges(t),
+        S::NtSetInformationProcess => info::set_process(t),
         S::NtSetInformationJobObject => info::set_job(t),
         S::NtQueryInformationJobObject => info::job(t),
         S::NtQuerySystemInformationEx => info::system_ex(t),

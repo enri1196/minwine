@@ -1,0 +1,114 @@
+written yes
+32-bit data file
+  loaded yes
+  tag 0x1
+  starts with MZ yes
+  FindResourceW by name yes
+  size 5 yes
+  data yes
+  FindResourceA by id yes
+  FindResourceExW yes
+  no such name no err=1814
+  no such type no err=1813
+  EnumResourceTypesW yes
+  one type, two names, two languages yes
+  GetProcAddress no
+  GetModuleHandleW no
+  a second load is another mapping yes
+  FreeLibrary yes
+ARM64 data file
+  loaded yes
+  tag 0x1
+  starts with MZ yes
+  FindResourceW by name yes
+  size 5 yes
+  data yes
+  FindResourceA by id yes
+  FindResourceExW yes
+  no such name no err=1814
+  no such type no err=1813
+  EnumResourceTypesW yes
+  one type, two names, two languages yes
+  GetProcAddress no
+  GetModuleHandleW no
+  a second load is another mapping yes
+  FreeLibrary yes
+exclusive data file
+  loaded yes
+  tag 0x1
+  starts with MZ yes
+  FindResourceW by name yes
+  size 5 yes
+  data yes
+  FindResourceA by id yes
+  FindResourceExW yes
+  no such name no err=1814
+  no such type no err=1813
+  EnumResourceTypesW yes
+  one type, two names, two languages yes
+  GetProcAddress no
+  GetModuleHandleW no
+  a second load is another mapping yes
+  FreeLibrary yes
+32-bit image resource
+  loaded yes
+  tag 0x2
+  starts with MZ yes
+  FindResourceW by name yes
+  size 5 yes
+  data yes
+  FindResourceA by id yes
+  FindResourceExW yes
+  no such name no err=1814
+  no such type no err=1813
+  EnumResourceTypesW yes
+  one type, two names, two languages yes
+  GetProcAddress no
+  GetModuleHandleW no
+  a second load is another mapping yes
+  FreeLibrary yes
+data file or image resource
+  loaded yes
+  tag 0x2
+  starts with MZ yes
+  FindResourceW by name yes
+  size 5 yes
+  data yes
+  FindResourceA by id yes
+  FindResourceExW yes
+  no such name no err=1814
+  no such type no err=1813
+  EnumResourceTypesW yes
+  one type, two names, two languages yes
+  GetProcAddress no
+  GetModuleHandleW no
+  a second load is another mapping yes
+  FreeLibrary yes
+no extension
+  loaded yes
+  tag 0x1
+  starts with MZ yes
+  FindResourceW by name yes
+  size 5 yes
+  data yes
+  FindResourceA by id yes
+  FindResourceExW yes
+  no such name no err=1814
+  no such type no err=1813
+  EnumResourceTypesW yes
+  one type, two names, two languages yes
+  GetProcAddress no
+  GetModuleHandleW no
+  a second load is another mapping yes
+  FreeLibrary yes
+LoadLibraryExA yes
+open for writing while exclusive no err=32
+open for reading while exclusive yes
+freed yes
+open for writing after FreeLibrary yes
+a loaded module's own handle yes
+freed yes
+a missing file no err=2
+no image no err=193
+an ARM64 image as a program's DLL no err=193
+removed yes

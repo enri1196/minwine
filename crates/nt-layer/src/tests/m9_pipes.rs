@@ -715,9 +715,18 @@ fn pipe_attribute_requests_follow_run_r2() {
     assert_eq!(attr(&mut t, r, c, b"clientprocessid\0", 4), NtStatus::NOT_FOUND);
     assert_eq!(attr(&mut t, r, c, b"ServerProcessId\0", 4), NtStatus::NOT_FOUND);
     assert_eq!(attr(&mut t, r, c, b"ClientProcessId\0", 3), NtStatus::BUFFER_TOO_SMALL);
-    assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE, b"ServerProcessId\0", 4), NtStatus::ACCESS_DENIED);
-    assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE, b"ClientProcessId\0", 4), NtStatus::SUCCESS);
+    // Setting an attribute (D1121; the probe's `fsctl-pipe-attribute-*`).
+    let set = pipe::FSCTL_PIPE_SET_PIPE_ATTRIBUTE;
+    assert_eq!(attr(&mut t, r, set, b"ServerProcessId\0", 4), NtStatus::ACCESS_DENIED);
+    assert_eq!(attr(&mut t, r, set, b"ServerProcessId\0\x01\0\0\0", 0), NtStatus::ACCESS_DENIED);
+    assert_eq!(attr(&mut t, r, set, b"ServerProcessId", 4), NtStatus::INVALID_PARAMETER);
+    assert_eq!(attr(&mut t, r, set, b"ClientProcessId\0", 4), NtStatus::SUCCESS);
     assert_eq!(t.info(), 0);
+    for code in [pipe::FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE, pipe::FSCTL_PIPE_SET_HANDLE_ATTRIBUTE] {
+        assert_eq!(attr(&mut t, r, code, b"Name\0value", 0), NtStatus::NOT_SUPPORTED);
+        assert_eq!(attr(&mut t, r, code, b"Name", 0), NtStatus::INVALID_PARAMETER);
+    }
+    assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE, b"ServerProcessId\0", 4), NtStatus::NOT_FOUND);
     assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_HANDLE_ATTRIBUTE, b"ClientProcessId\0", 4), NtStatus::NOT_FOUND);
     // Not a pipe: a bad handle, a pseudo handle.
     assert_eq!(attr(&mut t, Handle(0x7770), c, b"ClientProcessId\0", 4), NtStatus::INVALID_HANDLE);

@@ -33,6 +33,7 @@ use nt_types::file::OBJ_CASE_INSENSITIVE;
 use nt_types::sync::{OBJ_OPENIF, job, process as pr};
 use nt_types::{Handle, NtStatus};
 
+use crate::family::{Family, MemberRef, Started};
 use crate::process::{ChildProcess, Proc};
 use crate::waits::{Named, new_entry, object_name};
 use crate::{NtLayer, Object};
@@ -42,7 +43,15 @@ use crate::{NtLayer, Object};
 #[derive(Debug)]
 struct State {
     limits: Extended,
-    members: Vec<Arc<ChildProcess>>,
+    members: Vec<Member>,
+}
+
+/// A member child, and the processes it had already created when it was
+/// assigned: those are not in the job.
+#[derive(Debug)]
+struct Member {
+    child: Arc<ChildProcess>,
+    outside: Vec<MemberRef>,
 }
 
 /// What a job is, shared by its handles and its members.
@@ -64,18 +73,18 @@ impl JobCore {
         lock(&self.state).limits.basic.limit_flags
     }
 
-    /// Add a child (once).
-    fn add(&self, c: &Arc<ChildProcess>) {
+    /// Add a child (once), with the children it already has.
+    pub(crate) fn add(&self, c: &Arc<ChildProcess>, outside: &[MemberRef]) {
         let mut st = lock(&self.state);
-        st.members.retain(|m| m.running());
-        if !st.members.iter().any(|m| Arc::ptr_eq(m, c)) {
-            st.members.push(c.clone());
+        st.members.retain(|m| m.child.running());
+        if !st.members.iter().any(|m| Arc::ptr_eq(&m.child, c)) {
+            st.members.push(Member { child: c.clone(), outside: outside.to_vec() });
         }
     }
 
     /// Is `c` a member?
     fn has(&self, c: &Arc<ChildProcess>) -> bool {
-        lock(&self.state).members.iter().any(|m| Arc::ptr_eq(m, c))
+        lock(&self.state).members.iter().any(|m| Arc::ptr_eq(&m.child, c))
     }
 
     /// Terminate the member children (exit code 0, inferred). The process
@@ -83,7 +92,44 @@ impl JobCore {
     fn kill_members(&self) {
         let members = std::mem::take(&mut lock(&self.state).members);
         for m in members {
-            let _ = m.terminate(0);
+            let _ = m.child.terminate(0);
+        }
+    }
+
+    /// `NtTerminateJobObject` (D1113): end the member children with `code`,
+    /// and the processes they created in turn, which are in the job as
+    /// their creators are (documented), unless the job lets processes break
+    /// away: who did is not known here. A process whose creator in the job
+    /// has already ended is not found (`limit job-orphans`).
+    fn terminate(&self, family: Option<&Family>, code: u32) {
+        let members = {
+            let mut st = lock(&self.state);
+            st.members.retain(|m| m.child.running());
+            st.members.iter().map(|m| (m.child.clone(), m.outside.clone())).collect::<Vec<_>>()
+        };
+        let follow = self.flags() & (job::LIMIT_BREAKAWAY_OK | job::LIMIT_SILENT_BREAKAWAY_OK) == 0;
+        let mut parents = Vec::new();
+        let mut done: Vec<MemberRef> = Vec::new();
+        for (c, outside) in &members {
+            // Taken before the kill, which frees its slot.
+            if follow
+                && let Some(member) = family.and_then(|f| f.live_member_of_pid(c.pid))
+                && let Some(ticks) = sys::process::live_start_ticks(member.host_pid)
+            {
+                parents.push(Started { member, ticks });
+                done.push(member);
+            }
+            done.extend(outside);
+            let _ = c.terminate(code);
+        }
+        let Some(f) = family else { return };
+        while !parents.is_empty() {
+            parents = f.children_of(&parents);
+            parents.retain(|s| !done.iter().any(|d| (d.index, d.generation) == (s.member.index, s.member.generation)));
+            for s in &parents {
+                f.kill_member(&s.member, code);
+                done.push(s.member);
+            }
         }
     }
 }
@@ -184,10 +230,34 @@ pub(crate) fn assign(b: &mut NtLayer, job_h: Handle, process: Handle) -> Result<
             if !c.running() {
                 return Err(NtStatus::PROCESS_IS_TERMINATING);
             }
-            j.core.add(&c);
+            let has: Vec<MemberRef> = b
+                .engine
+                .family()
+                .and_then(|f| {
+                    let member = f.live_member_of_pid(c.pid)?;
+                    let ticks = sys::process::live_start_ticks(member.host_pid)?;
+                    Some(f.children_of(&[Started { member, ticks }]).iter().map(|s| s.member).collect())
+                })
+                .unwrap_or_default();
+            j.core.add(&c, &has);
         }
     }
     Ok(NtReply::Status(NtStatus::SUCCESS))
+}
+
+/// The job of a job list attribute (D1110): it needs
+/// `JOB_OBJECT_ASSIGN_PROCESS`, as an assignment does.
+pub(crate) fn assignable(b: &NtLayer, job_h: Handle) -> Result<Arc<Job>, NtStatus> {
+    job_of(b, job_h, job::ASSIGN_PROCESS)
+}
+
+/// `NtTerminateJobObject` (D1113): the job needs `JOB_OBJECT_TERMINATE`.
+/// Its processes end with `code`; this process last, when it is in the job
+/// (`true`: the caller ends it).
+pub(crate) fn terminate(b: &NtLayer, job_h: Handle, code: u32) -> Result<bool, NtStatus> {
+    let j = job_of(b, job_h, job::TERMINATE)?;
+    j.core.terminate(b.engine.family().map(|f| &**f), code);
+    Ok(b.own_job.as_ref().is_some_and(|own| Arc::ptr_eq(own, &j.core)))
 }
 
 /// `NtIsProcessInJob` (D907): `STATUS_PROCESS_IN_JOB` or
@@ -233,7 +303,26 @@ pub(crate) fn join_own(b: &NtLayer, c: &Arc<ChildProcess>) {
     if let Some(core) = &b.own_job
         && core.flags() & job::LIMIT_SILENT_BREAKAWAY_OK == 0
     {
-        core.add(c);
+        core.add(c, &[]);
+    }
+}
+
+/// `c` joins the jobs process `parent` is in, as far as this process knows
+/// them (D1110): its own job and those its handles name.
+pub(crate) fn join_jobs_of(b: &NtLayer, parent: &Arc<ChildProcess>, c: &Arc<ChildProcess>) {
+    let mut cores: Vec<Arc<JobCore>> = b.own_job.iter().cloned().collect();
+    for h in b.handles.values() {
+        if let Ok(e) = b.handles.get(h)
+            && let Object::Job(j) = &e.object
+            && !cores.iter().any(|k| Arc::ptr_eq(k, &j.core))
+        {
+            cores.push(j.core.clone());
+        }
+    }
+    for core in cores {
+        if core.has(parent) && core.flags() & job::LIMIT_SILENT_BREAKAWAY_OK == 0 {
+            core.add(c, &[]);
+        }
     }
 }
 

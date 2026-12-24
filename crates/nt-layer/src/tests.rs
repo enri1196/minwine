@@ -574,7 +574,11 @@ fn create_option_and_access_checks() {
     );
     assert_eq!(c(&mut t, RW, SYNC | 0x0100_0000), NtStatus::INVALID_PARAMETER);
     assert_eq!(c(&mut t, RW, SYNC | opt::FILE_DELETE_ON_CLOSE), NtStatus::INVALID_PARAMETER, "without DELETE");
-    assert_eq!(c(&mut t, RW, SYNC | opt::FILE_OPEN_BY_FILE_ID), NtStatus::NOT_SUPPORTED);
+    assert_eq!(
+        c(&mut t, RW, SYNC | opt::FILE_OPEN_BY_FILE_ID),
+        NtStatus::INVALID_PARAMETER,
+        "the name after the volume is no id (D1120)"
+    );
     assert_eq!(c(&mut t, RW | acc::ACCESS_SYSTEM_SECURITY, SYNC), NtStatus::PRIVILEGE_NOT_HELD);
     assert!(!t._dirs.path("work/f").exists(), "nothing was created by a refused call");
     // Neither synchronous option: an asynchronous file object (D260; it was
@@ -747,7 +751,7 @@ fn process_information() {
     assert_eq!(t.call(q(u64::MAX, 0, BUF + 2, 48, 0)), NtStatus::DATATYPE_MISALIGNMENT);
     assert_eq!(t.call(q(u64::MAX, 0, BUF + 0x10000 - 8, 48, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, RO)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.call(q(u64::MAX, 7, BUF, 48, 0)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(q(u64::MAX, 9, BUF, 48, 0)), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(q(u64::MAX, 0x1000, BUF, 48, 0)), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.call(q(u64::MAX - 1, 0, BUF, 48, 0)), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(q(STD_OUTPUT.0, 0, BUF, 48, 0)), NtStatus::OBJECT_TYPE_MISMATCH);
@@ -910,9 +914,12 @@ fn unknown_and_local_calls_fail_closed() {
 mod inherit;
 mod m11_gpushare;
 mod m11_hid;
+mod m11_k32_cpu;
+mod m11_k32_process;
 mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;
+mod m11_openid;
 mod m11_pspc_ntcalls;
 mod m11_reparse;
 mod m11_sysinfo;

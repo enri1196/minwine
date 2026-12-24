@@ -50,6 +50,8 @@
 //!   and restored, the window size, owned PTY pairs (M9 Task 40, D651).
 //! - [`write_watch`]: the process's userfaultfd in async write-protect mode
 //!   and `PAGEMAP_SCAN`, for `MEM_WRITE_WATCH` regions (M9 Task 52, D730).
+//! - [`residency`]: `mlock`, `munlock` and `madvise` on guest pages, for
+//!   `VirtualLock` and its companions (M11, D1111).
 //! - [`vulkan`]: the host's Vulkan loader, `libvulkan.so.1` opened with
 //!   `dlopen` at the first use, and the generic System V caller of
 //!   vulkan-1.dll's commands (M10, D754).
@@ -67,6 +69,7 @@ compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)"
 
 pub mod amdgpu;
 pub mod cpu;
+pub mod cputime;
 pub mod entry;
 pub mod faudio;
 pub mod fd;
@@ -85,12 +88,14 @@ pub mod media;
 pub mod mm;
 pub mod net;
 pub mod notify;
+pub mod pagemap;
 pub mod park;
 pub mod pipe;
 pub mod power;
 pub mod process;
 pub mod procmap;
 pub mod random;
+pub mod residency;
 pub mod resolver;
 pub mod sdl;
 pub mod shm;

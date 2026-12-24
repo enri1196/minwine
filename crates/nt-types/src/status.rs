@@ -31,6 +31,9 @@ impl NtStatus {
     /// the fixups (D445).
     pub const IMAGE_NOT_AT_BASE: Self = Self(0x4000_0003);
     pub const IMAGE_MACHINE_TYPE_MISMATCH: Self = Self(0x4000_000E);
+    /// `NtLockVirtualMemory` of a range with pages already locked (a success
+    /// status, D1111).
+    pub const WAS_LOCKED: Self = Self(0x4000_0019);
     /// An image view mapped with `MEM_DIFFERENT_IMAGE_BASE_OK` away from
     /// the image's preferred base (native runs 50464881772 and 50465955894,
     /// D981).
@@ -63,6 +66,8 @@ impl NtStatus {
     pub const ACCESS_DENIED: Self = Self(0xC000_0022);
     pub const BUFFER_TOO_SMALL: Self = Self(0xC000_0023);
     pub const OBJECT_TYPE_MISMATCH: Self = Self(0xC000_0024);
+    /// `NtUnlockVirtualMemory` of a page that is not locked (D1111).
+    pub const NOT_LOCKED: Self = Self(0xC000_002A);
     pub const NOT_COMMITTED: Self = Self(0xC000_002D);
     pub const INVALID_PARAMETER_MIX: Self = Self(0xC000_0030);
     pub const OBJECT_NAME_INVALID: Self = Self(0xC000_0033);
@@ -89,6 +94,8 @@ impl NtStatus {
     pub const INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
     pub const FREE_VM_NOT_AT_BASE: Self = Self(0xC000_009F);
     pub const MEMORY_NOT_ALLOCATED: Self = Self(0xC000_00A0);
+    /// More pages locked than the minimum working set allows (D1111).
+    pub const WORKING_SET_QUOTA: Self = Self(0xC000_00A1);
     /// The open of a file in a prefix whose share catalog cannot be used (D294).
     pub const DEVICE_NOT_READY: Self = Self(0xC000_00A3);
     pub const FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
@@ -119,6 +126,7 @@ impl NtStatus {
     pub const ORDINAL_NOT_FOUND: Self = Self(0xC000_0138);
     pub const ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
     pub const INVALID_ADDRESS: Self = Self(0xC000_0141);
+    pub const FILE_INVALID: Self = Self(0xC000_0098);
     pub const DLL_INIT_FAILED: Self = Self(0xC000_0142);
     /// Fail-fast termination, including RaiseFailFastException without a record.
     pub const FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
@@ -183,6 +191,9 @@ impl NtStatus {
     /// M11 (D833): a reparse buffer whose lengths or names are wrong; an
     /// empty symlink target (`ERROR_INVALID_REPARSE_DATA`, 4392).
     pub const IO_REPARSE_DATA_INVALID: Self = Self(0xC000_0278);
+    /// M11 (D1120): a name opened with `OBJ_DONT_REPARSE` leads through a
+    /// reparse point (`ERROR_REPARSE_POINT_ENCOUNTERED`, 4395).
+    pub const REPARSE_POINT_ENCOUNTERED: Self = Self(0xC000_050B);
     // M7: exceptions.
     pub const GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
     pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);
@@ -279,6 +290,7 @@ impl NtStatus {
             0x4000_0000 => "STATUS_OBJECT_NAME_EXISTS",
             0x4000_0003 => "STATUS_IMAGE_NOT_AT_BASE",
             0x4000_000E => "STATUS_IMAGE_MACHINE_TYPE_MISMATCH",
+            0x4000_0019 => "STATUS_WAS_LOCKED",
             0x4000_0036 => "STATUS_IMAGE_AT_DIFFERENT_BASE",
             0x8000_0002 => "STATUS_DATATYPE_MISALIGNMENT",
             0x8000_0005 => "STATUS_BUFFER_OVERFLOW",
@@ -304,6 +316,7 @@ impl NtStatus {
             0xC000_0022 => "STATUS_ACCESS_DENIED",
             0xC000_0023 => "STATUS_BUFFER_TOO_SMALL",
             0xC000_0024 => "STATUS_OBJECT_TYPE_MISMATCH",
+            0xC000_002A => "STATUS_NOT_LOCKED",
             0xC000_002D => "STATUS_NOT_COMMITTED",
             0xC000_0030 => "STATUS_INVALID_PARAMETER_MIX",
             0xC000_0033 => "STATUS_OBJECT_NAME_INVALID",
@@ -335,6 +348,7 @@ impl NtStatus {
             0xC000_009A => "STATUS_INSUFFICIENT_RESOURCES",
             0xC000_009F => "STATUS_FREE_VM_NOT_AT_BASE",
             0xC000_00A0 => "STATUS_MEMORY_NOT_ALLOCATED",
+            0xC000_00A1 => "STATUS_WORKING_SET_QUOTA",
             0xC000_00A3 => "STATUS_DEVICE_NOT_READY",
             0xC000_00BA => "STATUS_FILE_IS_A_DIRECTORY",
             0xC000_00BB => "STATUS_NOT_SUPPORTED",
@@ -360,6 +374,7 @@ impl NtStatus {
             0xC000_0138 => "STATUS_ORDINAL_NOT_FOUND",
             0xC000_0139 => "STATUS_ENTRYPOINT_NOT_FOUND",
             0xC000_0141 => "STATUS_INVALID_ADDRESS",
+            0xC000_0098 => "STATUS_FILE_INVALID",
             0xC000_0142 => "STATUS_DLL_INIT_FAILED",
             0xC000_014B => "STATUS_PIPE_BROKEN",
             0xC000_00B1 => "STATUS_PIPE_CLOSING",

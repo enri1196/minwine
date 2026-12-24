@@ -165,7 +165,11 @@ pub fn wow64_field(
     to: &mut [u8],
     map: &mut dyn FnMut(u64) -> u64,
 ) {
-    let (w64, w86) = (x64.1.saturating_sub(x64.0).min(size), x86.1.saturating_sub(x86.0));
+    let (pointer, signed) = pointer_type(ty);
+    // A pointer's x86 span may end in padding that is no part of it (a
+    // 64-bit field after it).
+    let size86 = if pointer { size / 2 } else { usize::MAX };
+    let (w64, w86) = (x64.1.saturating_sub(x64.0).min(size), x86.1.saturating_sub(x86.0).min(size86));
     let ((src, sw), (dst, dw)) = if widen { ((x86.0, w86), (x64.0, w64)) } else { ((x64.0, w64), (x86.0, w86)) };
     if sw == 0 || dw == 0 {
         return;
@@ -175,7 +179,6 @@ pub fn wow64_field(
         convert(widen, src, dst, map);
         return;
     }
-    let (pointer, signed) = pointer_type(ty);
     if pointer && w64 == 2 * w86 {
         // Each element: 8 bytes in x64, 4 in x86.
         for (s, d) in src.chunks_exact(if widen { 4 } else { 8 }).zip(dst.chunks_exact_mut(if widen { 8 } else { 4 })) {

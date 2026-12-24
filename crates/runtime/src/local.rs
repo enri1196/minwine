@@ -27,6 +27,9 @@ use nt_types::{Handle, NtStatus};
 
 use crate::vm::{Host, MemType, Protect, State, View, Vm, VmError};
 
+mod residency;
+pub use residency::{advise, lock, lock_limit, prefetch, write_virtual_memory};
+
 /// `STATUS_INVALID_PARAMETER_3`: a bad `ZeroBits`.
 const STATUS_INVALID_PARAMETER_3: NtStatus = NtStatus(0xC000_00F1);
 

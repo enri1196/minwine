@@ -450,3 +450,4 @@ fn ready_sources_are_observed_and_never_consumed_by_a_wait() {
 mod family;
 mod ports;
 mod stress;
+mod suspend;

@@ -1,0 +1,7 @@
+# M11, D1107, self-checking (tests/guest-progs/m11_k32_cpu_sets.c):
+# the CPU sets a thread selects and the process's default ones by id and by
+# mask, processor groups, the affinity update mode and GetThreadInformation,
+# through their documented contracts. No golden: Wine lacks several.
+exe = m11_k32_cpu_sets.exe
+since = M11
+oracle = no
