@@ -47,7 +47,7 @@ static void message(DWORD flags, HMODULE m, DWORD id, DWORD lang) {
 
 static void messages(void) {
     static const DWORD ids[] = {0, 1, 2, 5, 87, 122, 183, 317, 1223, 15841, 0x80004005, 0x80070005, 0x80280087, 0xC0000005, 0x7FFFFFF0};
-    static const DWORD langs[] = {0, 0x400, 0x409, 0x9, 0x809, 0x410, 0x7F, 0xFFFF};
+    static const DWORD langs[] = {0, 0x400, 0x409, 0x9, 0x809, 0x410, 0x7F, 0xFFFF, 0x800, 0xC00, 0xC09, 0x10, 0x7, 0x3FF, 0x3333, 0x10409};
     for (int i = 0; i < (int)(sizeof ids / sizeof *ids); i++)
         message(FORMAT_MESSAGE_FROM_SYSTEM, NULL, ids[i], 0);
     for (int i = 0; i < (int)(sizeof langs / sizeof *langs); i++)
@@ -103,6 +103,31 @@ static void normalizing(void) {
         normalize("u105c9", forms[i], L"\xd801\xddc9", 2);
         normalize("empty", forms[i], L"", 0);
         normalize("terminated", forms[i], L"\u00e9", -1);
+        // Other text that is not Unicode, and where it is noticed.
+        normalize("low surrogate", forms[i], L"ab\xdc00" L"c", 4);
+        normalize("high surrogate at the end", forms[i], L"ab\xd800", 3);
+        normalize("two high surrogates", forms[i], L"ab\xd800\xd800\xdc00", 5);
+        normalize("fdd0", forms[i], L"ab\xfdd0", 3);
+        normalize("1fffe", forms[i], L"ab\xd83f\xdffe", 4);
+        // Normalization data between Unicode 6.1 and 13: no character of
+        // 7.0 to 12.0 but these has a mapping.
+        normalize("ua69c", forms[i], L"\ua69c", 1);
+        normalize("uab5c", forms[i], L"\uab5c", 1);
+        normalize("u32ff", forms[i], L"\u32ff", 1);
+        // Estimates of longer text.
+        static const int counts[] = {3, 4, 5, 21, 22, 40, 57, 64, 65, 100, 1000};
+        static WCHAR letters[1000];
+        wmemset(letters, L'a', 1000);
+        printf("normalize lengths form %d:", forms[i]);
+        for (int k = 0; k < 11; k++)
+            printf(" %d=%d", counts[k], NormalizeString(forms[i], letters, counts[k], NULL, 0));
+        printf("\n");
+        WCHAR small[16];
+        wmemset(letters, L'\u00e9', 1000);
+        printf("normalize retries form %d:", forms[i]);
+        for (int k = 0; k < 5; k++)
+            printf(" %d=%d", counts[k], NormalizeString(forms[i], letters, counts[k], small, 2));
+        printf("\n");
     }
     WCHAR w[2];
     SetLastError(0);
@@ -153,14 +178,23 @@ static void domains(void) {
     for (int i = 0; i < 4; i++)
         idn(i == 0 ? "name of 253" : i == 1 ? "name of 254" : i == 2 ? "name of 255" : "name of 256", 0, name255, lengths[i]);
     idn("bad flags", 0x100, L"a", -1);
+    idn("coded address", IDN_EMAIL_ADDRESS, L"xl--bcher-kva@xn--bcher-kva.example", -1);
+    idn("two at signs", IDN_EMAIL_ADDRESS, L"b\u00fc@c@d\u00fc.example", -1);
+    idn("address without a local part", IDN_EMAIL_ADDRESS, L"@a.example", -1);
+    idn("address without a domain", IDN_EMAIL_ADDRESS, L"a@", -1);
+    idn("address with a space", IDN_EMAIL_ADDRESS, L"a b@c", -1);
+    idn("local part of 64", IDN_EMAIL_ADDRESS, label64, 64);
+    idn("never assigned", 0, L"\u0378.example", -1);
+    idn("assigned in 6.1", 0, L"\ua7f8.example", -1);
+    idn("assigned in 14", 0, L"\u061d.example", -1);
 }
 
 // ------------------------------------------------------------ folding, searches
 
 static void folding(void) {
     // A digit of each kind, and letters that join two.
-    static const WCHAR digits[] = L"\u00b2\u00bc\u0663\u0967\u2074\u2083\u2460\u2473\u2488\u2776\u3007\u3021\u4e00\uff15";
-    static const WCHAR letters[] = L"\u00e6\u00c6\u00df\u0132\u0133\u0152\u0153\u01c4\u01c6\u01e3\u01fd\u0238\u05f0\ua733\ufb00\ufb01\ufb03\ufb05\ufb13\ufdf2";
+    static const WCHAR digits[] = L"\u00b2\u00bc\u0663\u0967\u2074\u2083\u2460\u2473\u2488\u2776\u2474\u247c\u2490\u24ea\u24f5\u3007\u3021\u4e00\uff15";
+    static const WCHAR letters[] = L"\u00e6\u00c6\u00df\u0132\u0133\u0152\u0153\u01c4\u01c5\u01c6\u01c7\u01cb\u01f1\u01e2\u01e3\u01fc\u01fd\u0238\u0239\u05f0\u05f1\u05f2\ua733\ufb00\ufb01\ufb03\ufb05\ufb06\ufb13\ufb17\ufdf2";
     static const DWORD flags[] = {MAP_FOLDCZONE, MAP_FOLDDIGITS, MAP_EXPAND_LIGATURES, MAP_PRECOMPOSED, MAP_COMPOSITE};
     for (int f = 0; f < 5; f++)
         for (int set = 0; set < 2; set++)
@@ -203,7 +237,7 @@ static void searches(void) {
         printf(" %d", FindStringOrdinal(from[i], L"", 0, L"", 0, FALSE));
         printf(" error %lu\n", GetLastError());
     }
-    static const LCID ids[] = {0, 0x400, 0x800, 0x7F, 0x9, 0x409, 0x809, 0x10, 0x410, 0xC00, 0x1000, 0x1400, 0x4, 0x7C04, 0x1A, 0x14, 0xFFFF};
+    static const LCID ids[] = {0, 0x400, 0x800, 0x7F, 0x9, 0x409, 0x809, 0x10, 0x410, 0xC00, 0x1000, 0x1400, 0x4, 0x7C04, 0x1A, 0x14, 0xFFFF, 0xA, 0x16, 0x7, 0x3C, 0x7C1A, 0x7814, 0x5F, 0x3FF, 0x1007F};
     for (int i = 0; i < (int)(sizeof ids / sizeof *ids); i++)
         printf("default locale of %lx: %lx\n", ids[i], ConvertDefaultLocale(ids[i]));
 }
@@ -273,6 +307,15 @@ static void process_status(void) {
     line("watch", InitializeProcessForWsWatch(GetCurrentProcess()));
     line("watch again", InitializeProcessForWsWatch(GetCurrentProcess()));
     line("changes, small buffer", GetWsChanges(GetCurrentProcess(), one, 8));
+    line("changes", GetWsChanges(GetCurrentProcess(), one, sizeof one));
+    PSAPI_WS_WATCH_INFORMATION_EX wide[2];
+    DWORD bytes = sizeof wide;
+    // llvm-mingw declares the last parameter as a DWORD; Learn, a pointer.
+    typedef BOOL(WINAPI * changes_ex)(HANDLE, PSAPI_WS_WATCH_INFORMATION_EX *, DWORD *);
+    changes_ex ex = (changes_ex)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32GetWsChangesEx");
+    SetLastError(0);
+    line("changes ex", ex(GetCurrentProcess(), wide, &bytes));
+    line("changes ex count is whole entries", bytes % sizeof *wide == 0);
     WCHAR w[64];
     line("driver name of NULL", GetDeviceDriverBaseNameW(NULL, w, 64));
     line("driver name of a bad address", GetDeviceDriverBaseNameW((void *)0x1230000, w, 64));

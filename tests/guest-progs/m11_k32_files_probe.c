@@ -6,6 +6,11 @@
 // `name value error` line for each question and checks nothing. No sound is
 // played: Beep is called with refused frequencies only. The missing
 // functions print "absent". It removes what it writes.
+//
+// Run 51620172278 ended at the wait on a bad handle with 0xC000070A
+// (STATUS_THREADPOOL_HANDLE_EXCEPTION), and the sections after it did not run.
+// The calls that can end the process now run in children of their own, whose
+// exit code is the answer.
 
 #include "k32.h"
 #include <tlhelp32.h>
@@ -46,6 +51,96 @@ static void write_file(const WCHAR *name, const char *data, DWORD n) {
     WriteFile(h, data, n, &w, 0);
     CloseHandle(h);
     SetLastError(0);
+}
+
+/// What follows the program's name on the command line, or "".
+static const WCHAR *argument(void) {
+    const WCHAR *c = GetCommandLineW();
+    if (*c == L'"') {
+        for (c++; *c && *c != L'"'; c++)
+            ;
+        c += *c != 0;
+    } else {
+        while (*c && *c != L' ')
+            c++;
+    }
+    while (*c == L' ')
+        c++;
+    return c;
+}
+
+/// Run this program with the argument `what` and print its exit code.
+static void in_child(const char *what) {
+    static WCHAR command[MAX_PATH + 40];
+    static STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    command[0] = L'"';
+    DWORD n = 1 + GetModuleFileNameW(0, command + 1, MAX_PATH);
+    command[n++] = L'"';
+    command[n++] = L' ';
+    for (const char *c = what; *c; c++)
+        command[n++] = (WCHAR)*c;
+    command[n] = 0;
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    out("child-");
+    if (!CreateProcessW(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+        line("did-not-start", 0);
+        return;
+    }
+    DWORD code = 0;
+    if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
+        TerminateProcess(pi.hProcess, 0xDEAD);
+    WaitForSingleObject(pi.hProcess, 10000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    show(what, code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    SetLastError(0);
+}
+
+static VOID CALLBACK no_wait(PVOID p, BOOLEAN timeout) {
+    (void)p, (void)timeout;
+}
+
+/// The calls of `in_child`.
+static int child(const WCHAR *what) {
+    HANDLE(WINAPI * wait)(HANDLE, WAITORTIMERCALLBACK, PVOID, ULONG, ULONG) =
+        (void *)get("RegisterWaitForSingleObjectEx");
+    HANDLE h = 0;
+    // Told apart by their last letter.
+    const WCHAR *end = what;
+    while (*end)
+        end++;
+    switch (end == what ? 0 : end[-1]) {
+    case L'n': // wait-never-open
+        line("wait-bad-handle", wait && wait((HANDLE)0x1234, no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
+        break;
+    case L'l': // wait-null
+        line("wait-null-handle", wait && wait(0, no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
+        break;
+    case L'd': // wait-closed
+        h = CreateEventW(0, 0, 0, 0);
+        CloseHandle(h);
+        line("wait-closed-handle", wait && wait(h, no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
+        break;
+    case L's': // wait-process
+        line("wait-current-process", wait && wait(GetCurrentProcess(), no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
+        break;
+    case L'r': // register-other: the older function
+        line("register-bad-handle",
+             RegisterWaitForSingleObject(&h, (HANDLE)0x1234, no_wait, 0, 10, WT_EXECUTEONLYONCE));
+        break;
+    default:
+        return 0;
+    }
+    Sleep(200);
+    line("wait-after", 1);
+    ExitProcess(0);
 }
 
 static void data_files(void) {
@@ -95,16 +190,47 @@ static void files(void) {
         p.flags = 0;
         p.size = 7;
         handle("create3-size-7", create3(L"kp_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        p.size = 40;
+        handle("create3-size-40", create3(L"kp_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        p.size = 32;
+        p.flags = 0x10000;
+        handle("create3-disallowed-no-link", create3(L"kp_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        p.flags = 0;
     }
     if (directory2) {
         handle("directory2-through-link-disallowed", directory2(L"kp_link\\d", GENERIC_READ, ALL, 1, 0));
         handle("directory2-undefined-flag", directory2(L"kp_d2", GENERIC_READ, ALL, 8, 0));
         RemoveDirectoryW(L"kp_d2");
         handle("directory2-exists", directory2(L"kp_dir", GENERIC_READ, ALL, 0, 0));
+        // GENERIC_READ alone was refused for each; now with SYNCHRONIZE.
+        static const DWORD access = GENERIC_READ | SYNCHRONIZE;
+        handle("directory2-sync-through-link", directory2(L"kp_link\\d", access, ALL, 1, 0));
+        handle("directory2-sync-undefined-flag", directory2(L"kp_d2", access, ALL, 8, 0));
+        line("directory2-sync-undefined-flag-made", RemoveDirectoryW(L"kp_d2"));
+        handle("directory2-sync-exists", directory2(L"kp_dir", access, ALL, 0, 0));
+        handle("directory2-sync-new", directory2(L"kp_d2", access, ALL, 0, 0));
+        line("directory2-sync-new-made", RemoveDirectoryW(L"kp_d2"));
+        handle("directory2-sync-disallowed", directory2(L"kp_d2", access, ALL, 1, 0));
+        line("directory2-sync-disallowed-made", RemoveDirectoryW(L"kp_d2"));
+        handle("directory2-list-only", directory2(L"kp_d2", FILE_LIST_DIRECTORY, ALL, 0, 0));
+        handle("directory2-sync-only", directory2(L"kp_d2", SYNCHRONIZE, ALL, 0, 0));
+        RemoveDirectoryW(L"kp_d2");
+        handle("directory2-no-access", directory2(L"kp_d2", 0, ALL, 0, 0));
+        RemoveDirectoryW(L"kp_d2");
+        SetLastError(0);
     }
     if (delete2) {
         line("delete2-through-link-disallowed", delete2(L"kp_link\\f.txt", 0x10000));
         line("delete2-undefined-flag", delete2(L"kp_dir\\none.txt", 1));
+        write_file(L"kp_dir\\g.txt", "x", 1);
+        line("delete2-undefined-flag-of-a-file", delete2(L"kp_dir\\g.txt", 1));
+        line("delete2-undefined-flag-file-left", DeleteFileW(L"kp_dir\\g.txt"));
+    }
+    if (remove2) {
+        CreateDirectoryW(L"kp_d3", 0);
+        SetLastError(0);
+        line("remove2-undefined-flag", remove2(L"kp_d3", 1));
+        line("remove2-undefined-flag-left", RemoveDirectoryW(L"kp_d3"));
     }
     if (by_name) {
         ULONGLONG s[16];
@@ -115,6 +241,9 @@ static void files(void) {
         line("by-name-case-directory", by_name(L"kp_dir", 2, &c, 4) ? c : -1);
         c = 9;
         line("by-name-case-file", by_name(L"kp_dir\\f.txt", 2, &c, 4) ? c : -1);
+        line("by-name-case-missing", by_name(L"kp_dir\\none.txt", 2, &c, 4));
+        line("by-name-class-1", by_name(L"kp_dir\\f.txt", 1, s, sizeof s));
+        line("by-name-class-4", by_name(L"kp_dir\\f.txt", 4, s, sizeof s));
         line("by-name-stat", by_name(L"kp_dir\\f.txt", 0, s, sizeof s));
         show("by-name-effective-access", s[8] >> 32);
     }
@@ -147,6 +276,8 @@ static void files(void) {
     line("search-mode-0", SetSearchPathMode(0));
     line("search-mode-permanent", SetSearchPathMode(0x8001));
     line("search-mode-permanent-again", SetSearchPathMode(0x8001));
+    line("search-mode-other-permanent", SetSearchPathMode(0x18000));
+    line("search-mode-other", SetSearchPathMode(0x10000));
 }
 
 static void old_files(void) {
@@ -156,9 +287,25 @@ static void old_files(void) {
     line("lwrite-0", _lwrite(h, "", 0));
     line("lwrite-0-size", _llseek(h, 0, 2));
     line("lclose", _lclose(h));
-    line("lopen-mode-3", _lopen("kp_l.txt", 3) != HFILE_ERROR);
-    line("lopen-share-0x50", _lopen("kp_l.txt", 0x50) != HFILE_ERROR);
-    DeleteFileA("kp_l.txt");
+    // Which access mode 3 has, and what share mode 0x50 lets others do.
+    HFILE o = _lopen("kp_l.txt", 3);
+    char c;
+    line("lopen-mode-3", o != HFILE_ERROR);
+    line("lopen-mode-3-reads", (int)_lread(o, &c, 1));
+    line("lopen-mode-3-writes", (int)_lwrite(o, "z", 1));
+    _lclose(o);
+    SetLastError(0);
+    o = _lopen("kp_l.txt", 0x50);
+    line("lopen-share-0x50", o != HFILE_ERROR);
+    HFILE second = _lopen("kp_l.txt", 2);
+    line("lopen-share-0x50-shares", second != HFILE_ERROR);
+    _lclose(second);
+    _lclose(o);
+    o = _lopen("kp_l.txt", 0x100);
+    line("lopen-bit-0x100", o != HFILE_ERROR);
+    _lclose(o);
+    SetLastError(0);
+    line("lopen-file-deleted", DeleteFileA("kp_l.txt"));
 
     char ini[MAX_PATH], text[64] = "";
     unsigned char data[4] = {1, 0xAB, 0xFF, 0}, back[4];
@@ -208,9 +355,12 @@ static void timers(void) {
         line("wait-registered", w != 0);
         UnregisterWaitEx(w, INVALID_HANDLE_VALUE);
         SetLastError(0);
-        w = wait((HANDLE)0x1234, fired, 0, 10, WT_EXECUTEONLYONCE);
-        line("wait-bad-handle", w != 0);
     }
+    in_child("wait-never-open");
+    in_child("wait-null");
+    in_child("wait-closed");
+    in_child("wait-process");
+    in_child("register-other");
 }
 
 static void pipes(void) {
@@ -274,6 +424,8 @@ static void heaps(void) {
 }
 
 void entry(void) {
+    if (*argument() && !child(argument()))
+        ExitProcess(2);
     SetLastError(0);
     data_files();
     files();
