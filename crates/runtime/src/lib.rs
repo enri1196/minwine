@@ -831,8 +831,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     // The app identity, before any window (D375).
     let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The manifest, before any guest code (D314): a bad one ends the start.
-    let read = |p: &str| rt.read_file(p);
-    let context = actctx::process_context(&read, image_path, &exe, wow64).map_err(|e| RunError::Status {
+    let context = actctx::process_context(&**rt, image_path, &exe, wow64).map_err(|e| RunError::Status {
         what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
         status: NtStatus(e.status()),
     })?;

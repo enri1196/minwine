@@ -15,7 +15,9 @@ use msi_engine::sequence::{self, Step};
 use crate::custom::{CA_ASYNC, CA_CONTINUE};
 use crate::registry;
 use crate::script::{self, Op, RegKey, Source};
-use crate::session::{COMPONENT_64BIT, Component, Costed, Directory, Feature, File, Init, Session, int_at, str_at};
+use crate::session::{
+    Assembly, COMPONENT_64BIT, Component, Costed, Directory, Feature, File, Init, Session, int_at, str_at,
+};
 use crate::{
     Alloc, ERROR_INSTALL_FAILURE, ERROR_INVALID_COMMAND_LINE, ERROR_SUCCESS, Machine, Package, Root, Table, Text,
     as_str, text, version,
@@ -59,8 +61,6 @@ const BY_TABLE: &[(&str, &[&str])] = &[
     ("InstallSFPCatalogFile", &["FileSFPCatalog"]),
     ("IsolateComponents", &["IsolatedComponent"]),
     ("MoveFiles", &["MoveFile"]),
-    ("MsiPublishAssemblies", &["MsiAssembly"]),
-    ("MsiUnpublishAssemblies", &["MsiAssembly"]),
     ("PatchFiles", &["Patch"]),
     ("PublishComponents", &["PublishComponent"]),
     ("UnpublishComponents", &["PublishComponent"]),
@@ -305,6 +305,8 @@ pub fn action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         "FindRelatedProducts" => crate::register::find_related_products(s),
         "RemoveExistingProducts" => crate::register::remove_existing_products(s),
         "ProcessComponents" => crate::register::process_components(s),
+        "MsiPublishAssemblies" => assemblies(s, name, InstallState::Local),
+        "MsiUnpublishAssemblies" => assemblies(s, name, InstallState::Absent),
         "RegisterProduct" => crate::register::register_product(s),
         "PublishFeatures" => crate::register::publish_features(s),
         "UnpublishFeatures" => crate::register::unpublish_features(s),
@@ -675,10 +677,12 @@ fn cost_initialize<A: Alloc>(s: &mut Session<'_, A>) -> Done {
                 attributes: int_at(r, at).unwrap_or(0) as u32,
                 condition: str_at(r, c).map(|v| text(&a, v)),
                 key_path: str_at(r, kp).map(|v| text(&a, v)),
+                assembly: None,
                 selection: Selection::default(),
             });
         }
     }
+    cost_assemblies(s, &mut costed)?;
     if let Some(t) = s.table("File").map_err(Stop)? {
         let (k, c, n, sz, v, l, at, sq) = (
             t.column("File"),
@@ -713,6 +717,70 @@ fn cost_initialize<A: Alloc>(s: &mut Session<'_, A>) -> Done {
         s.table(t).map_err(Stop)?;
     }
     s.state.costed = Some(costed);
+    Ok(())
+}
+
+/// `msidbAssemblyAttributesWin32`.
+const ASSEMBLY_WIN32: i32 = 1;
+
+/// The components with an MsiAssembly row (D1195): a shared Win32
+/// assembly's entry name comes from its MsiAssemblyName rows.
+fn cost_assemblies<A: Alloc>(s: &mut Session<'_, A>, costed: &mut Costed<A>) -> Done {
+    if !s.has_rows("MsiAssembly").map_err(Stop)? {
+        return Ok(());
+    }
+    s.table("MsiAssemblyName").map_err(Stop)?;
+    let a = s.state.a.clone();
+    let names = s.state.table("MsiAssemblyName");
+    // Attribute `name` of component `c`'s assembly.
+    let attribute = |c: &str, name: &str| -> &str {
+        let Some(t) = names else { return "" };
+        let (cc, nc, vc) = (t.column("Component_"), t.column("Name"), t.column("Value"));
+        let row = t.rows.iter().find(|r| {
+            str_at(r, cc) == Some(c) && str_at(r, nc).is_some_and(|n| msi_engine::text::eq_ignore_case(n, name))
+        });
+        row.and_then(|r| str_at(r, vc)).unwrap_or("")
+    };
+    let Some(t) = s.state.table("MsiAssembly") else { return Ok(()) };
+    let (cc, mc, pc, ac) =
+        (t.column("Component_"), t.column("File_Manifest"), t.column("File_Application"), t.column("Attributes"));
+    for r in &t.rows {
+        let Some(c) = str_at(r, cc) else { continue };
+        let Some(component) = costed.components.iter_mut().find(|x| x.key.as_slice() == c.as_bytes()) else { continue };
+        let shared = || -> Option<Assembly<A>> {
+            let manifest = str_at(r, mc)?;
+            let win32 = int_at(r, ac).unwrap_or(0) == ASSEMBLY_WIN32
+                && matches!(attribute(c, "type"), "win32" | "win32-policy")
+                && matches!(attribute(c, "language"), "" | "*" | "neutral");
+            if !win32 || str_at(r, pc).is_some() {
+                return None;
+            }
+            let version = manifest::schema::parse_version(attribute(c, "version"))?;
+            let (arch, token) = (attribute(c, "processorArchitecture"), attribute(c, "publicKeyToken"));
+            let entry = manifest::installed::entry_name(arch, attribute(c, "name"), token, version)?;
+            Some(Assembly::Shared { entry: text(&a, entry.as_str()), manifest: text(&a, manifest) })
+        };
+        component.assembly = Some(shared().unwrap_or(Assembly::Unsupported));
+    }
+    Ok(())
+}
+
+/// `MsiPublishAssemblies` and `MsiUnpublishAssemblies`: a shared Win32
+/// assembly is its files, which `InstallFiles` and `RemoveFiles` place
+/// (D1195); any other kind fails the install.
+fn assemblies<A: Alloc>(s: &mut Session<'_, A>, name: &str, state: InstallState) -> Done {
+    for i in components_to(s, state) {
+        if matches!(component(s, i).assembly, Some(Assembly::Unsupported)) {
+            let key = component(s, i).key.clone();
+            s.log(&[
+                name,
+                ": component ",
+                as_str(&key),
+                " is a .NET or a private assembly, which minwine does not install yet; the install fails (D1195)",
+            ]);
+            return Err(fail());
+        }
+    }
     Ok(())
 }
 
@@ -890,6 +958,10 @@ fn installed_directories<A: Alloc>(s: &mut Session<'_, A>) {
     for i in 0..count {
         let (guid, directory, attributes, key_path) = {
             let c = &s.state.costed.as_ref().expect("costed").components[i];
+            if c.assembly.is_some() {
+                // Its files are not in its directory (D1195).
+                continue;
+            }
             (c.guid.clone(), c.directory.clone(), c.attributes, c.key_path.clone())
         };
         let (Some(guid), Some(key_path)) = (guid, key_path) else { continue };
@@ -923,12 +995,22 @@ pub(crate) fn queue<A: Alloc>(s: &mut Session<'_, A>, op: Op<A>) -> Done {
     }
 }
 
-/// The components whose action is `state`: their indexes.
-fn components_to<A: Alloc>(s: &Session<'_, A>, state: InstallState) -> Vec<usize, A> {
-    let mut out = Vec::new_in(s.state.a.clone());
+/// The components whose action is `state`: their indexes. One to remove
+/// that another product has too stays.
+fn components_to<A: Alloc>(s: &mut Session<'_, A>, state: InstallState) -> Vec<usize, A> {
+    let a = s.state.a.clone();
+    let mut out = Vec::new_in(a.clone());
+    let mut product = Vec::new_in(a.clone());
+    crate::register::pack(s.state.get("ProductCode"), &mut product);
     if let Some(c) = s.state.costed.as_ref() {
         for (i, x) in c.components.iter().enumerate() {
-            if x.selection.action == state {
+            let kept = |machine: &mut dyn Machine<A>| {
+                state == InstallState::Absent
+                    && x.guid
+                        .as_ref()
+                        .is_some_and(|g| crate::register::shared(&a, machine, as_str(g), as_str(&product)))
+            };
+            if x.selection.action == state && !kept(s.machine) {
                 out.push(i);
             }
         }
@@ -1001,11 +1083,10 @@ fn install_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
         files.sort_unstable_by_key(|&(i, f)| (f.sequence, i));
         for (_, f) in files {
             let comp = &costed.components[f.component];
-            let Some(mut path) = s.state.directory_path(as_str(&comp.directory)) else {
+            let Some(path) = s.state.target_path(f, s.state.file_name(f)) else {
                 s.machine.log("InstallFiles: a component's directory has no target path");
                 return Err(fail());
             };
-            path.extend_from_slice(s.state.file_name(f).as_bytes());
             let is_compressed = if f.attributes & FILE_COMPRESSED != 0 {
                 true
             } else if f.attributes & FILE_NONCOMPRESSED != 0 {
@@ -1102,9 +1183,7 @@ fn remove_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
             if !absent.contains(&f.component) {
                 continue;
             }
-            let comp = &costed.components[f.component];
-            let Some(mut path) = s.state.directory_path(as_str(&comp.directory)) else { continue };
-            path.extend_from_slice(s.state.file_name(f).as_bytes());
+            let Some(path) = s.state.target_path(f, s.state.file_name(f)) else { continue };
             ops.push(Op::RemoveFile { path });
         }
     }
@@ -1128,8 +1207,23 @@ fn remove_recorded_folders<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     let mut dirs: Vec<Text<A>, A> = Vec::new_in(a.clone());
     let absent = components_to(s, InstallState::Absent);
     for &i in absent.iter() {
-        let directory = component(s, i).directory.clone();
-        if let Some(p) = s.state.directory_path(as_str(&directory)) {
+        let c = component(s, i);
+        let path = match &c.assembly {
+            Some(Assembly::Shared { entry, .. }) => {
+                for folder in ["Manifests", "Catalogs"] {
+                    let mut p = s.state.assembly_store();
+                    p.extend_from_slice(folder.as_bytes());
+                    p.push(b'\\');
+                    dirs.push(p);
+                }
+                let mut p = s.state.assembly_store();
+                p.extend_from_slice(entry);
+                p.push(b'\\');
+                Some(p)
+            }
+            _ => s.state.directory_path(as_str(&c.directory)),
+        };
+        if let Some(p) = path {
             dirs.push(p);
         }
     }

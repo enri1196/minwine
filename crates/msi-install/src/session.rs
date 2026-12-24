@@ -45,7 +45,20 @@ pub struct Component<A: Alloc> {
     pub attributes: u32,
     pub condition: Option<Text<A>>,
     pub key_path: Option<Text<A>>,
+    /// Its MsiAssembly row's, if it has one.
+    pub assembly: Option<Assembly<A>>,
     pub selection: Selection,
+}
+
+/// What a component's MsiAssembly row makes of it (D1195).
+#[derive(Clone, Debug)]
+pub enum Assembly<A: Alloc> {
+    /// A shared Win32 assembly or publisher policy: its entry in the
+    /// side-by-side store and the File key of its manifest.
+    Shared { entry: Text<A>, manifest: Text<A> },
+    /// A .NET assembly, one private to an application, or one whose
+    /// identity names no entry. Not implemented.
+    Unsupported,
 }
 
 /// A row of the File table.
@@ -239,6 +252,42 @@ impl<A: Alloc> State<A> {
         }
     }
 
+    /// Where `file` is or goes: its component's directory, or its place in
+    /// the side-by-side store when the component is a shared assembly
+    /// (D1195). `None` when the directory has no target path.
+    pub fn target_path(&self, file: &File<A>, name: &str) -> Option<Text<A>> {
+        let component = &self.costed.as_ref()?.components[file.component];
+        let Some(Assembly::Shared { entry, manifest }) = &component.assembly else {
+            let mut path = self.directory_path(as_str(&component.directory))?;
+            path.extend_from_slice(name.as_bytes());
+            return Some(path);
+        };
+        let mut path = self.assembly_store();
+        // Manifests and catalogs are kept apart from the assembly's files.
+        let catalog = name.len() >= 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".cat");
+        let (folder, suffix) = match (file.key == *manifest, catalog) {
+            (true, _) => ("Manifests\\", ".manifest"),
+            (_, true) => ("Catalogs\\", ".cat"),
+            _ => ("", ""),
+        };
+        path.extend_from_slice(folder.as_bytes());
+        path.extend_from_slice(entry);
+        if suffix.is_empty() {
+            path.push(b'\\');
+            path.extend_from_slice(name.as_bytes());
+        } else {
+            path.extend_from_slice(suffix.as_bytes());
+        }
+        Some(path)
+    }
+
+    /// The side-by-side store, with its `\`.
+    pub(crate) fn assembly_store(&self) -> Text<A> {
+        let mut path = text(&self.a, self.get("WindowsFolder").trim_end_matches('\\'));
+        path.extend_from_slice(b"\\WinSxS\\");
+        path
+    }
+
     /// Where a component is or will be: its directory when its action
     /// (or, with no action, its installed state) is local.
     fn component_local(&self, c: &Component<A>) -> bool {
@@ -287,8 +336,6 @@ impl<A: Alloc> Env for State<A> {
         if !costed.finalized || !self.component_local(component) {
             return;
         }
-        let Some(dir) = self.directory_path(as_str(&component.directory)) else { return };
-        out.push_str(as_str(&dir));
         let name = as_str(&file.name);
         let name = match name.split_once('|') {
             Some((s, l)) => {
@@ -300,7 +347,9 @@ impl<A: Alloc> Env for State<A> {
             }
             None => name,
         };
-        out.push_str(name);
+        if let Some(path) = self.target_path(file, name) {
+            out.push_str(as_str(&path));
+        }
     }
 
     fn component_directory(&self, key: &str, out: &mut dyn Sink) {

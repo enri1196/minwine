@@ -248,8 +248,7 @@ impl<H: Host> Runtime<H> {
         }
         // A manifest Windows would refuse fails the creation here, in the
         // parent (D314: error 14001, 1006 or 14105).
-        let read = |p: &str| self.read_file(p);
-        crate::actctx::process_context(&read, &image, &bytes, wow64).map_err(|e| NtStatus(e.status()))?;
+        crate::actctx::process_context(self, &image, &bytes, wow64).map_err(|e| NtStatus(e.status()))?;
         drop(bytes);
         // The directory: it must open as one.
         let cwd = utf16_string(&req.current_directory)?;

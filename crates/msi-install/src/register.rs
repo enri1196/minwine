@@ -195,6 +195,19 @@ pub fn component_value<A: Alloc>(
     read_text(a, machine, &k, packed_product)
 }
 
+/// Whether another registered product has the component `guid`: its files
+/// and registry values then stay when this product goes (Microsoft's
+/// "Organizing Applications into Components"; D1195).
+pub(crate) fn shared<A: Alloc>(a: &A, machine: &mut dyn Machine<A>, guid: &str, packed_product: &str) -> bool {
+    let mut c = Vec::new_in(a.clone());
+    if !pack(guid, &mut c) {
+        return false;
+    }
+    let mut products = Vec::new_in(a.clone());
+    machine.names(key(a, &[USER_DATA, "Components", as_str(&c)]).key(), false, &mut products);
+    products.iter().any(|p: &Text<A>| !p.eq_ignore_ascii_case(packed_product.as_bytes()))
+}
+
 /// The state a feature or component ends in: its action, or its installed
 /// state when costing changes nothing.
 pub(crate) fn final_state(sel: &msi_engine::cost::Selection) -> InstallState {
@@ -306,11 +319,11 @@ fn key_path<A: Alloc>(s: &mut Session<'_, A>, i: usize) -> Result<Text<A>, Stop>
     }
     match s.state.file(as_str(&key_path)) {
         Some(f) => {
-            let f = f.clone();
-            let comp = s.state.costed.as_ref().expect("costed").components[f.component].directory.clone();
-            let mut path = directory_of(s, as_str(&comp))?;
-            path.extend_from_slice(s.state.file_name(&f).as_bytes());
-            Ok(path)
+            if let Some(path) = s.state.target_path(f, s.state.file_name(f)) {
+                return Ok(path);
+            }
+            s.log(&["ProcessComponents: a component's key path file has no target path"]);
+            Err(Stop(ERROR_INSTALL_FAILURE))
         }
         None => {
             s.log(&["ProcessComponents: a component's KeyPath names no File row"]);

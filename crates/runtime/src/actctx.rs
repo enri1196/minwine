@@ -4,7 +4,7 @@
 
 use manifest::blob::{ASM_PRIVATE, ASM_STORE};
 use manifest::compile::{self, Ident, Source};
-use manifest::{Error, schema, store, text};
+use manifest::{Error, installed, schema, store, text};
 use nt_types::NtStatus;
 
 /// One manifest the context is built from.
@@ -15,9 +15,40 @@ struct Item {
     flags: u32,
 }
 
-/// Manifests read through NT file requests (`read` takes an NT path).
+/// The files a context is built from, by NT path: [`crate::Runtime`]'s, over
+/// NT file requests, or a test's function that reads.
+pub trait Files {
+    fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus>;
+    /// The names in a directory; none when it cannot be read.
+    fn list(&self, _directory: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+impl<F: Fn(&str) -> Result<Vec<u8>, NtStatus>> Files for F {
+    fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+        self(path)
+    }
+}
+
+/// [`installed::resolve`]'s view of the store.
+struct Installed<'r>(&'r dyn Files);
+
+impl installed::Store for Installed<'_> {
+    fn list(&mut self, _prefix: &str, f: &mut dyn FnMut(&str)) {
+        for name in self.0.list(&format!(r"\??\{}", store::DIR)) {
+            f(&name);
+        }
+    }
+    fn text(&mut self, name: &str, f: &mut dyn FnMut(&str) -> Result<(), Error>) -> Result<(), Error> {
+        let bytes = self.0.read(&format!(r"\??\{}\{name}", store::DIR)).map_err(|_| Error::MissingDependency)?;
+        f(&decode(&bytes)?)
+    }
+}
+
+/// Manifests read through NT file requests.
 struct HostSource<'r> {
-    read: &'r dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
+    files: &'r dyn Files,
     /// The application directory, without a trailing backslash.
     app_dir: String,
     /// The process's architecture in the store (D1153).
@@ -52,7 +83,7 @@ impl HostSource<'_> {
     /// A private assembly at `path` (D316): its own identity must name the
     /// same assembly and, when one was asked for, the same version.
     fn private(&mut self, path: &str, id: &Ident) -> Result<Option<usize>, Error> {
-        let Ok(bytes) = (self.read)(&format!(r"\??\{path}")) else { return Ok(None) };
+        let Ok(bytes) = self.files.read(&format!(r"\??\{path}")) else { return Ok(None) };
         let text = decode(&bytes)?;
         let mut own = OwnIdentity(None);
         schema::parse(&text, &mut own)?;
@@ -87,13 +118,21 @@ impl Source for HostSource<'_> {
         let mut buf = [0u8; 512];
         if let Some(name) = store::file_name(id, self.arch, &mut buf) {
             let path = format!(r"{}\{name}", store::DIR);
-            let text = match (self.read)(&format!(r"\??\{path}")) {
+            let text = match self.files.read(&format!(r"\??\{path}")) {
                 Ok(bytes) => Some(decode(&bytes)?),
                 Err(_) => store::FILES.iter().find(|(n, _)| *n == name).map(|(_, t)| t.to_string()),
             };
             if let Some(text) = text {
                 return Ok(Some(self.add(text, store::FILES_DIR.to_string(), path, ASM_STORE)));
             }
+        }
+        // An assembly an installer put into the store (D1195).
+        if let Some(file) = installed::resolve(&mut Installed(self.files), id, self.arch)? {
+            let file = file.as_str();
+            let path = format!(r"{}\{file}", store::DIR);
+            let bytes = self.files.read(&format!(r"\??\{path}")).map_err(|_| Error::MissingDependency)?;
+            let dir = format!(r"{}\{}", installed::ROOT, installed::entry_of(file));
+            return Ok(Some(self.add(decode(&bytes)?, dir, path, ASM_STORE)));
         }
         // Private assemblies, in Microsoft's documented probing order for
         // manifest files.
@@ -121,17 +160,12 @@ fn build(src: &mut HostSource<'_>) -> Result<Vec<u8>, Error> {
 /// `RT_MANIFEST` ID 1 resource in any language, otherwise
 /// `<exe>.manifest` (D314, run r1). A 32-bit (`wow64`) process has the
 /// store's x86 assemblies (D1153).
-pub fn process_context(
-    read: &dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
-    image_path: &str,
-    exe: &[u8],
-    wow64: bool,
-) -> Result<Option<Vec<u8>>, Error> {
+pub fn process_context(files: &dyn Files, image_path: &str, exe: &[u8], wow64: bool) -> Result<Option<Vec<u8>>, Error> {
     let (bytes, manifest_path) = match pe::resource_file::resource(exe, 24, 1) {
         Ok(Some(b)) => (b.to_vec(), image_path.to_string()),
         _ => {
             let path = format!("{image_path}.manifest");
-            match read(&format!(r"\??\{path}")) {
+            match files.read(&format!(r"\??\{path}")) {
                 Ok(b) => (b, path),
                 Err(_) => return Ok(None),
             }
@@ -140,7 +174,7 @@ pub fn process_context(
     let text = decode(&bytes)?;
     let app_dir = image_path.rsplit_once('\\').map_or(String::new(), |(d, _)| d.to_string());
     let arch = if wow64 { store::X86 } else { store::AMD64 };
-    let mut src = HostSource { read, app_dir: app_dir.clone(), arch, items: Vec::new() };
+    let mut src = HostSource { files, app_dir: app_dir.clone(), arch, items: Vec::new() };
     src.items.push(Item { text, dir: app_dir, manifest: manifest_path, flags: 0 });
     build(&mut src).map(Some)
 }
@@ -220,6 +254,66 @@ mod tests {
         assert_eq!(process_context(&empty, r"C:\app\a.exe", b"x", false), Err(Error::Empty));
     }
 
+    /// An installed assembly is found through its publisher policy, its
+    /// files in its own directory; without the policy only the exact version
+    /// is (D1195).
+    #[test]
+    fn an_installed_assembly_through_its_publisher_policy() {
+        struct Disk(Vec<(String, String)>);
+        impl Files for Disk {
+            fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+                let found = self.0.iter().find(|(p, _)| p.eq_ignore_ascii_case(path));
+                found.map(|(_, t)| t.clone().into_bytes()).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
+            }
+            fn list(&self, directory: &str) -> Vec<String> {
+                let dir = format!("{directory}\\");
+                self.0.iter().filter_map(|(p, _)| p.strip_prefix(&dir).map(str::to_string)).collect()
+            }
+        }
+        let open = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">";
+        let id = |name: &str, version: &str| {
+            format!(
+                "<assemblyIdentity type=\"win32\" name=\"{name}\" version=\"{version}\" \
+                 processorArchitecture=\"x86\" publicKeyToken=\"0123456789abcdef\"/>"
+            )
+        };
+        let entry = |name: &str, v: [u16; 4]| {
+            installed::entry_name("x86", name, "0123456789abcdef", v).unwrap().as_str().to_string()
+        };
+        let lib = entry("Vendor.CRT", [9, 0, 300, 1]);
+        let policy = entry("policy.9.0.Vendor.CRT", [9, 0, 300, 1]);
+        let file = |e: &str| format!(r"\??\{}\{e}.manifest", store::DIR);
+        let mut disk = Disk(vec![
+            (
+                r"\??\C:\app\a.exe.manifest".into(),
+                format!(
+                    "{open}<dependency><dependentAssembly>{}</dependentAssembly></dependency></assembly>",
+                    id("Vendor.CRT", "9.0.200.8")
+                ),
+            ),
+            (file(&lib), format!("{open}{}<file name=\"vcrt.dll\"/></assembly>", id("Vendor.CRT", "9.0.300.1"))),
+            (
+                file(&policy),
+                format!(
+                    "{open}{}<dependency><dependentAssembly>{}<bindingRedirect oldVersion=\"9.0.0.0-9.0.200.8\" \
+                     newVersion=\"9.0.300.1\"/></dependentAssembly></dependency></assembly>",
+                    id("policy.9.0.Vendor.CRT", "9.0.300.1"),
+                    id("Vendor.CRT", "0.0.0.0")
+                ),
+            ),
+        ]);
+        let b = process_context(&disk, r"C:\app\a.exe", b"x", true).unwrap().unwrap();
+        let blob = Blob::new(&b).unwrap();
+        assert_eq!((blob.assembly(1).version, blob.assembly(1).flags), ([9, 0, 300, 1], ASM_STORE));
+        let f = blob.find(blob::S_DLL, "vcrt.dll".encode_utf16()).unwrap();
+        let path: String = char::decode_utf16(blob.units(blob.dll_path(&f))).map(|c| c.unwrap()).collect();
+        assert_eq!(path, format!(r"C:\Windows\WinSxS\{lib}\vcrt.dll"));
+        let none = Err(Error::MissingDependency);
+        assert_eq!(process_context(&disk, r"C:\app\a.exe", b"x", false), none, "another width's");
+        disk.0.pop();
+        assert_eq!(process_context(&disk, r"C:\app\a.exe", b"x", true), none, "no policy, another version");
+    }
+
     /// Visual Studio's own dependency line names the program's architecture
     /// (D1153): each width finds its own, and not the other's.
     #[test]
@@ -261,7 +355,7 @@ mod tests {
     fn the_built_system_default_is_the_compiled_one() {
         let none = |_: &str| -> Result<Vec<u8>, NtStatus> { Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
         for (i, built) in [(1, SYSTEM_DEFAULT), (3, SYSTEM_DEFAULT_X86)] {
-            let mut src = HostSource { read: &none, app_dir: String::new(), arch: store::AMD64, items: Vec::new() };
+            let mut src = HostSource { files: &none, app_dir: String::new(), arch: store::AMD64, items: Vec::new() };
             src.items.push(Item {
                 text: store::FILES[i].1.to_string(),
                 dir: store::FILES_DIR.to_string(),

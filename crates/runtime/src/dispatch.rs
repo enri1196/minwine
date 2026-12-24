@@ -318,6 +318,15 @@ pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
 /// The next [`Runtime::id`].
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 
+impl<H: Host> crate::actctx::Files for Runtime<H> {
+    fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.read_file(path)
+    }
+    fn list(&self, directory: &str) -> Vec<String> {
+        self.with_client(|c| c.list_directory(directory)).unwrap_or_default()
+    }
+}
+
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
         // The NT layer's image sections parse with the loader's PE code (D445).
