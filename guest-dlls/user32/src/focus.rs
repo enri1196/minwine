@@ -4,6 +4,7 @@
 //! window's thread, as Windows' kernel sends them.
 
 use crate::imports::HeapBlock;
+use crate::keyboard::{SC_RESTORE, WM_SYSCOMMAND};
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
@@ -223,7 +224,14 @@ pub(crate) fn native_foreground(hwnd: u64) -> u64 {
     } else {
         hwnd
     };
-    u64::from(foreground(if target != 0 { target } else { hwnd }, true))
+    let target = if target != 0 { target } else { hwnd };
+    // The user came back to a window the program had minimized: Wayland has
+    // no other sign of a restore, and Windows' taskbar sends this command
+    // (D1206).
+    if crate::geometry::IsIconic(nt_types::narrow(target)) != 0 {
+        SendMessageW(nt_types::narrow(target), WM_SYSCOMMAND, nt_types::narrow(SC_RESTORE), 0);
+    }
+    u64::from(foreground(target, true))
 }
 
 /// AllowSetForegroundWindow and LockSetForegroundWindow keep their
