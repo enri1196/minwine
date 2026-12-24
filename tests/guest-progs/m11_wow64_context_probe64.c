@@ -3,11 +3,13 @@
 // Observation only: Wow64GetThreadContext, Wow64SetThreadContext and
 // GetThreadContext of 64-bit code on a 64-bit thread and on the threads of a
 // 32-bit process (D1191). Needs m11_wow64_context_probe.exe beside it, which it
-// starts suspended and then lets run. No addresses.
+// starts suspended and then lets run. Then what D1190, D1218 and D1219 infer
+// of any thread. No addresses.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
 #include <tlhelp32.h>
+#include "m11_context_wait.h"
 
 #define ALL32 (WOW64_CONTEXT_FULL | WOW64_CONTEXT_FLOATING_POINT | WOW64_CONTEXT_EXTENDED_REGISTERS | WOW64_CONTEXT_SEGMENTS)
 
@@ -73,5 +75,11 @@ int main(void) {
         CloseHandle(t);
     }
     TerminateProcess(pi.hProcess, 0);
+    printf("-- wait\n");
+    context_wait();
+    printf("-- odd\n");
+    context_odd();
+    printf("-- flags\n");
+    context_flags();
     return 0;
 }

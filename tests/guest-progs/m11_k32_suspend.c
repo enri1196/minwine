@@ -1,8 +1,9 @@
 // level: crt
-// link: ws2_32
+// link: ws2_32 synchronization
 //
 // M11 (D1106): SuspendThread, GetThreadContext, SetThreadContext and
-// TerminateThread on threads that run, wait, or hold a lock. Self-checking
+// TerminateThread on threads that run, wait, hold a lock, or were sent away
+// from a wait (D1218), and flags host code must not see (D1219). Self-checking
 // (oracle = no); it checks the documented contract, except the lines marked
 // "(rule)", which D1106 infers or decides for minwine. No addresses or ids.
 // m11_wow64_k32_suspend.c builds it for x86 (D1190).
@@ -20,12 +21,14 @@
 #define SP Rsp
 #define BX Rbx
 #define CX Rcx
+#define SP_NAME "rsp"
 #else
 #define MARK 0x5AFEC0DEu
 #define IP Eip
 #define SP Esp
 #define BX Ebx
 #define CX Ecx
+#define SP_NAME "esp"
 #endif
 #define LIMIT 20000
 
@@ -318,6 +321,211 @@ static void killed(void) {
         CloseHandle(many[i]);
 }
 
+// Threads sent away from a wait on an address (D1218).
+static volatile LONG place, other, detours, new_code;
+
+static DWORD WINAPI wait_place(void *arg) {
+    work *w = arg;
+    LONG zero = 0;
+    w->ready = 1;
+    WaitOnAddress(&place, &zero, sizeof zero, INFINITE);
+    w->count = 1;
+    while (!w->stop)
+        ;
+    return 7;
+}
+
+// What a stub that comes back runs: a wait of its own, on the same address
+// or on another one, inside the one the thread was sent away from.
+static void __cdecl __attribute__((used)) detour(void) {
+    LONG zero = 0;
+    detours++;
+    WaitOnAddress(&other, &zero, sizeof zero, 20);
+    WaitOnAddress(&place, &zero, sizeof zero, 20);
+}
+
+// Entered with the address to go back to on the stack, as if the code there
+// had called it.
+void come_back(void);
+#ifdef _WIN64
+__asm__(".globl come_back\ncome_back:\n\tsubq $136, %rsp\n\tcall detour\n\txorl %eax, %eax\n\taddq $136, %rsp\n\tret");
+#else
+__asm__(".globl _come_back\n_come_back:\n\tcall _detour\n\txorl %eax, %eax\n\tret");
+#endif
+
+static void __cdecl __attribute__((used)) stay(void) {
+    LONG zero = 0;
+    new_code = 1;
+    WaitOnAddress(&other, &zero, sizeof zero, INFINITE);
+    ExitThread(8);
+}
+
+static void __cdecl __attribute__((used)) only_run(void) {
+    for (;;)
+        new_code = 1;
+}
+
+static HANDLE start_waiting(work *w) {
+    memset(w, 0, sizeof *w);
+    HANDLE t = start(wait_place, w);
+    wait_ready(w);
+    Sleep(30);
+    return t;
+}
+
+static int send_to(HANDLE t, void (*f)(void)) {
+    CONTEXT c = {.ContextFlags = CONTEXT_FULL};
+    int ok = SuspendThread(t) == 0 && GetThreadContext(t, &c);
+    if (f == come_back) {
+        c.SP -= sizeof(void *);
+        *(ULONG_PTR *)c.SP = c.IP;
+    } else {
+        c.SP = ((c.SP - 256) & ~(ULONG_PTR)15) - sizeof(void *);
+    }
+    c.IP = (ULONG_PTR)f;
+    return ok && SetThreadContext(t, &c);
+}
+
+static void sent_away(void) {
+    printf("-- a thread sent away from its wait\n");
+    LONG zero = 0;
+    work w, x;
+    HANDLE t = start_waiting(&w), u;
+    int ok = send_to(t, come_back) && ResumeThread(t) == 1;
+    place = 1;
+    WakeByAddressAll((void *)&place);
+    for (int i = 0; !w.count && i < LIMIT; i++)
+        Sleep(1);
+    check("comes back to it after waits of its own", ok && w.count && detours == 1);
+    check("and can be ended", TerminateThread(t, 26) && ended(t, 26));
+    CloseHandle(t);
+
+    place = 0;
+    t = start_waiting(&w);
+    ok = send_to(t, only_run);
+    check("ends instead of running the new code (rule)", ok && TerminateThread(t, 27) && ended(t, 27) && !new_code);
+    CloseHandle(t);
+
+    t = start_waiting(&w);
+    ok = send_to(t, stay) && ResumeThread(t) == 1;
+    place = 1;
+    WakeByAddressAll((void *)&place);
+    for (int i = 0; !new_code && i < LIMIT; i++)
+        Sleep(1);
+    Sleep(30);
+    place = 0;
+    // It waits elsewhere: the one wake-up is for the thread that waits here.
+    u = start_waiting(&x);
+    x.stop = 1;
+    place = 1;
+    WakeByAddressSingle((void *)&place);
+    check("leaves the address to others", ok && new_code && ended(u, 7));
+    CloseHandle(u);
+    check("and ends elsewhere", TerminateThread(t, 28) && ended(t, 28));
+    CloseHandle(t);
+
+    // Ended before it waits again, with its stack freed.
+    place = 0;
+    new_code = 0;
+    t = start_waiting(&w);
+    ok = send_to(t, only_run);
+    ok &= ResumeThread(t) == 1;
+    place = 1;
+    WakeByAddressAll((void *)&place);
+    for (int i = 0; !new_code && i < LIMIT; i++)
+        Sleep(1);
+    check("runs the new code", ok && new_code);
+    check("ends there", TerminateThread(t, 29) && ended(t, 29));
+    CloseHandle(t);
+    place = 0;
+    Sleep(50);
+    SetLastError(0);
+    check("and leaves nothing in the address's list",
+          !WaitOnAddress(&place, &zero, sizeof zero, 50) && GetLastError() == ERROR_TIMEOUT);
+}
+
+// AC (alignment checks) and NT, set by the program: host code runs without
+// them, and the program keeps them (D1219).
+static DWORD WINAPI set_flags(void *arg) {
+    work *w = arg;
+    ULONG_PTR got;
+    __asm__ volatile("pushf\n\tor %0, (%%" SP_NAME ")\n\tpopf" : : "r"((ULONG_PTR)w->object) : "memory", "cc");
+    Sleep(1);
+    __asm__ volatile("pushf\n\tpop %0" : "=r"(got));
+    w->count = (LONG_PTR)got;
+    w->ready = 1;
+    for (;;)
+        Sleep(1);
+}
+
+static void program_flags(void) {
+    printf("-- the program's flags\n");
+    static const struct {
+        ULONG_PTR bits;
+        const char *kept, *stops;
+    } cases[] = {
+        {0x40000, "AC outlives a call", "its thread stops, changes and ends (rule)"},
+        {0x4000, "NT outlives a call", "its thread stops, changes and ends (rule)"},
+        {0x44000, "both do", "their thread stops, changes and ends (rule)"},
+    };
+    for (int i = 0; i < 3; i++) {
+        work w = {0};
+        CONTEXT c = {.ContextFlags = CONTEXT_FULL};
+        w.object = (HANDLE)cases[i].bits;
+        HANDLE t = start(set_flags, &w);
+        wait_ready(&w);
+        check(cases[i].kept, (w.count & 0x44000) == (LONG_PTR)cases[i].bits);
+        int ok = 1;
+        for (int n = 0; n < 20; n++) {
+            ok &= SuspendThread(t) == 0 && GetThreadContext(t, &c);
+            if (n < 19)
+                ok &= ResumeThread(t) == 1;
+        }
+        redirect(&c, 44);
+        c.EFlags = 0x202;
+        ok &= SetThreadContext(t, &c) && ResumeThread(t) == 1;
+        check(cases[i].stops, ok && ended(t, 44));
+        CloseHandle(t);
+    }
+}
+
+// What a caller may pass besides the documented values.
+static void odd_contexts(void) {
+    printf("-- odd contexts\n");
+    work w = {0};
+    HANDLE t = start(spin, &w);
+    wait_ready(&w);
+    SuspendThread(t);
+    CONTEXT c = {.ContextFlags = CONTEXT_FULL}, d;
+    GetThreadContext(t, &c);
+#ifdef _WIN64
+    // Every flag, minwine's own mark of a 32-bit context included (D1190).
+    memset(&d, 0, sizeof d);
+    d.ContextFlags = 0xFFFFFFFF;
+    check("every flag gives whole registers (rule)", GetThreadContext(t, &d) && d.Rip == c.Rip && d.Rsp == c.Rsp);
+    d.ContextFlags = 0xFFFFFFFF;
+    d.Rbx = 0x123456789ABCull;
+    check("and sets whole registers (rule)", SetThreadContext(t, &d) && GetThreadContext(t, &c) && c.Rip == d.Rip &&
+                                                 c.Rsp == d.Rsp && c.Rbx == 0x123456789ABCull);
+    memset(&d, 0, sizeof d);
+    d.ContextFlags = 0xFFFFFFFF;
+    check("the calling thread's too (rule)",
+          GetThreadContext(GetCurrentThread(), &d) && in_module("ntdll", d.Rip) | in_module("kernelbase", d.Rip) |
+                                                          in_module("kernel32", d.Rip) | in_module(NULL, d.Rip));
+#else
+    memset(&d, 0, sizeof d);
+    c.ContextFlags = d.ContextFlags = CONTEXT_FULL | CONTEXT_SEGMENTS;
+    GetThreadContext(t, &c);
+    c.SegCs = 0x33;
+    c.SegSs = c.SegFs = c.SegGs = c.SegDs = c.SegEs = 0;
+    int ok = SetThreadContext(t, &c) && GetThreadContext(t, &d);
+    check("the selectors of 32-bit code stay (rule)", ok && d.SegCs == 0x23 && d.SegSs == 0x2B && d.SegDs == 0x2B &&
+                                                          d.SegEs == 0x2B && d.SegFs == 0x53 && d.SegGs == 0x2B);
+#endif
+    check("and the thread ends", TerminateThread(t, 45) && ended(t, 45));
+    CloseHandle(t);
+}
+
 static DWORD WINAPI call_accept(void *arg) {
     accept((SOCKET)arg, NULL, NULL);
     return 0;
@@ -508,6 +716,9 @@ int main(int argc, char **argv) {
     waiting();
     counts();
     killed();
+    sent_away();
+    program_flags();
+    odd_contexts();
     sockets();
     printf("-- threads that allocate\n");
     stress(2000);

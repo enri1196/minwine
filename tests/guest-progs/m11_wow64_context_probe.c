@@ -18,11 +18,15 @@
 //   icb          the instrumentation callback's forms (D1192)
 //   icb-regs     the registers it is entered with (D1192)
 //   dump         a minidump's system and thread streams (D1193)
+//   wait         a waiter's context changed, then its end and wake-ups (D1218)
+//   flags        AC and NT over a call and in a get (D1219)
+//   odd          flags words and selectors no program needs (D1190)
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
 #include <dbghelp.h>
+#include "m11_context_wait.h"
 
 #define EXT(c, at) (*(DWORD *)&(c)->ExtendedRegisters[at])
 #define SELF ((HANDLE)-1)
@@ -488,7 +492,8 @@ static const struct {
     void (*run)(void);
 } sections[] = {{"start", start},       {"parts", parts},           {"running", running},         {"call", call},
                 {"direct", direct},     {"xstate", xstate},         {"icb", icb_forms},           {"icb-regs-4", icb_regs_4},
-                {"icb-regs-12", icb_regs_12}, {"icb-regs-12-version-0", icb_regs_12_0}, {"icb-regs-16", icb_regs_16}, {"dump", dump}};
+                {"icb-regs-12", icb_regs_12}, {"icb-regs-12-version-0", icb_regs_12_0}, {"icb-regs-16", icb_regs_16}, {"dump", dump},
+                {"wait", context_wait}, {"flags", context_flags},   {"odd", context_odd}};
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
