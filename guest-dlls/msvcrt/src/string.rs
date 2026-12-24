@@ -325,6 +325,21 @@ pub extern "C" fn tolower(c: i32) -> i32 {
     if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
 }
 
+/// `char *_strlwr(char *s)`: in place, as [`tolower`]. NULL sets `EINVAL`
+/// and returns NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _strlwr(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
+    if s == 0 {
+        crate::errno::set(crate::errno::EINVAL);
+        return 0;
+    }
+    for (i, &c) in cstr(s).iter().enumerate() {
+        GuestPtr::<u8>::new(s).add(i).write(tolower(i32::from(c)) as u8);
+    }
+    s
+}
+
 /// `int toupper(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn toupper(c: i32) -> i32 {
@@ -455,53 +470,6 @@ pub extern "C" fn _mbstrlen(s: Ptr) -> u64 {
         n += 1;
     }
     n
-}
-
-/// The character at unit `i` of the UTF-16 string at `s`, and its units.
-fn char_at(s: u64, i: u64) -> (u32, u64) {
-    let c = wide_at(s, i);
-    if (0xd800..0xdc00).contains(&c) {
-        let low = wide_at(s, i + 1);
-        if (0xdc00..0xe000).contains(&low) {
-            return (0x10000 + ((u32::from(c) - 0xd800) << 10) + (u32::from(low) - 0xdc00), 2);
-        }
-    }
-    (u32::from(c), 1)
-}
-
-/// `size_t wcstombs(char *dst, const wchar_t *src, size_t n)`: the bytes
-/// written, without the NUL, which is written only if there is room; with a
-/// NULL `dst` the bytes needed; -1 and `EILSEQ` for a character the locale
-/// has not.
-#[unsafe(no_mangle)]
-pub extern "C" fn wcstombs(dst: Ptr, src: Ptr, n: Ptr) -> u64 {
-    let (dst, src, n) = (nt_types::wide(dst), nt_types::wide(src), nt_types::wide(n));
-    if src == 0 {
-        crate::errno::set(crate::errno::EINVAL);
-        return u64::MAX;
-    }
-    let (mut i, mut out) = (0, 0u64);
-    loop {
-        let (c, units) = char_at(src, i);
-        if c == 0 {
-            if dst != 0 && out < n {
-                ptr::copy(dst + out, [0u8].as_ptr() as u64, 1);
-            }
-            return out;
-        }
-        let Some((bytes, k)) = crate::locale::wide_to_mb(c) else {
-            crate::errno::set(crate::errno::EILSEQ);
-            return u64::MAX;
-        };
-        if dst != 0 {
-            if out + k as u64 > n {
-                return out;
-            }
-            ptr::copy(dst + out, bytes.as_ptr() as u64, k as u64);
-        }
-        out += k as u64;
-        i += units;
-    }
 }
 
 /// `int wctomb(char *dst, wchar_t c)`: the bytes of `c`; 0 for a NULL

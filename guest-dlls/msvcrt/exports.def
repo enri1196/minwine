@@ -226,17 +226,18 @@ _snprintf
 wcstombs
 wctomb
 _mbstrlen
+_strlwr
+atol
+_tempnam
 ; No state of the C runtime's in them: ucrtbase's (D1150).
 _finite = ucrtbase._finite
 _isnan = ucrtbase._isnan
 _fpclass = ucrtbase._fpclass
 _itoa = ucrtbase._itoa
 _ultoa = ucrtbase._ultoa
-_strlwr = ucrtbase._strlwr
 _strupr = ucrtbase._strupr
 modf = ucrtbase.modf
 fabs = ucrtbase.fabs
-atol = ucrtbase.atol
 _callnewh = ucrtbase._callnewh
 _strdate = ucrtbase._strdate
 _strtime = ucrtbase._strtime

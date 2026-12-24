@@ -1,4 +1,4 @@
-//! `strtol`, `strtoul`, `_strtoi64`, `_strtoui64`, `atoi`, `strtod` and `atof`
+//! `strtol`, `strtoul`, `_strtoi64`, `_strtoui64`, `atoi`, `atol`, `strtod` and `atof`
 //! (M9 Task 46 step 2, D738): busybox's, over `crt::strto` as ucrtbase's
 //! are (D106). `long` is 32 bits. Out-of-range values saturate with
 //! `ERANGE`. msvcrt has no invalid-parameter handler ABI here (D177): a
@@ -62,16 +62,26 @@ pub extern "C" fn atof(s: Ptr) -> f64 {
     strtod(s, 0)
 }
 
-/// `double strtod(const char *s, char **end)`
+/// `long atol(const char *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn atol(s: Ptr) -> i32 {
+    atoi(s)
+}
+
+/// `double strtod(const char *s, char **end)`: out of range is an infinity
+/// or 0 with `ERANGE`.
 #[unsafe(no_mangle)]
 pub extern "C" fn strtod(s: Ptr, end: Ptr) -> f64 {
     let (s, end) = (nt_types::wide(s), nt_types::wide(end));
+    if end != 0 {
+        ptr::write_ptr(end, s);
+    }
     if s == 0 {
         errno::set(EINVAL);
         return 0.0;
     }
     let r = strto::float(at8(s));
-    if end != 0 {
+    if end != 0 && r.end > 0 {
         ptr::write_ptr(end, s + r.end as u64);
     }
     if r.range {

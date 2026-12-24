@@ -7550,9 +7550,9 @@ msvcrt.dll sqrt                                      tested   tests=conformance:
 msvcrt.dll pow                                       tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll atan2                                     tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll fmod                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # over crates/crt, with msvcrt's errno (D1196)
-msvcrt.dll strtod                                    tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # as atof, "C" locale (D1196)
-msvcrt.dll _snprintf                                 partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # as _vsnprintf (D1196)
-msvcrt.dll wcstombs                                  tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # msvcrt's LC_CTYPE (D1196)
+msvcrt.dll strtod                                    tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # as atof, "C" locale (D1196)
+msvcrt.dll _snprintf                                 partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # as _vsnprintf (D1196)
+msvcrt.dll wcstombs                                  tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # msvcrt's LC_CTYPE (D1196)
 msvcrt.dll wctomb                                    tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # msvcrt's LC_CTYPE (D1196)
 msvcrt.dll _mbstrlen                                 tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # msvcrt's LC_CTYPE (D1196)
 kernelbase.dll QueryDosDeviceA                       partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # C: and Z:, no other device name (D1196)
@@ -7636,3 +7636,10 @@ advapi32.dll TraceMessage                             partial  tests=conformance
 
 # D1204 (M11, WoW64): SHGetDesktopFolder.
 shell32.dll SHGetDesktopFolder                       partial  tests=conformance:m11_shell_folder,conformance:m11_wow64_shell_folder   # IShellFolder over ID lists for the desktop, This PC and directories, with IEnumIDList; no view, context menu, icon handler or rename (D1204)
+
+# M11, WoW64: the msvcrt names D3DX (BioShock's d3dx9_33.dll) and the
+# redistributables' setups import.
+msvcrt.dll _fpclass                                 tested   tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # the _FPCLASS_* bit, from the bits
+msvcrt.dll _strlwr                                  partial  tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # ASCII letters only, as tolower (D178); EINVAL for NULL
+msvcrt.dll _tempnam                                 tested   tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # TMP, dir, then the root; the number is inferred
+msvcrt.dll atol                                     tested   tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # atoi, with msvcrt's own errno
