@@ -18,6 +18,7 @@ use crate::ptr;
 use crate::ptr::GuestPtr;
 use crate::sample::IID_IMFMEDIABUFFER;
 use guest_common::field;
+use nt_types::narrow;
 
 pub const IID_IMFDXGIBUFFER: Guid =
     mfcore::guid(0xe7174cfa, 0x1c9e, 0x48b1, [0x88, 0x66, 0x62, 0x62, 0x26, 0xbf, 0xc2, 0x58]);
@@ -77,7 +78,7 @@ pub fn create(riid: u64, surface: u64, sub: u32, _bottom_up: u32, out: u64) -> u
     if out == 0 {
         return hr::E_POINTER;
     }
-    ptr::write_u64(out, 0);
+    ptr::write_ptr(out, 0);
     if riid == 0 || surface == 0 {
         return hr::E_INVALIDARG;
     }
@@ -95,33 +96,36 @@ pub fn create(riid: u64, surface: u64, sub: u32, _bottom_up: u32, out: u64) -> u
         return hr::E_OUTOFMEMORY;
     };
     let o = o.into_raw();
-    ptr::write_u64(o, VTBL.load(Ordering::Acquire));
+    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
     field!(at(o), Dxgi.dxgi_vtbl).write(DXGI_VTBL.load(Ordering::Acquire));
     field!(at(o), Dxgi.refs).write(1);
     field!(at(o), Dxgi.sub).write(sub);
     field!(at(o), Dxgi.texture).write(tex);
-    ptr::write_u64(out, o);
+    ptr::write_ptr(out, o);
     hr::S_OK
 }
 
-extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
     let want = com::read_guid(iid);
     if want == IID_IMFDXGIBUFFER {
-        add_ref(this);
-        ptr::write_u64(out, this + 8);
+        add_ref(narrow(this));
+        ptr::write_ptr(out, this + 8);
         return hr::S_OK;
     }
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFMEDIABUFFER], add_ref)
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(field!(at(this), Dxgi.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(at(this), Dxgi.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         com::release(field!(at(this), Dxgi.texture).read());
@@ -130,19 +134,21 @@ extern "system" fn release(this: u64) -> u32 {
     n
 }
 
-extern "system" fn lock(_this: u64, data: u64, _max: u64, _cur: u64) -> u32 {
+extern "system" fn lock(_this: nt_types::Ptr, data: nt_types::Ptr, _max: nt_types::Ptr, _cur: nt_types::Ptr) -> u32 {
+    let data = nt_types::wide(data);
     com::once(1 << 21, &[b"mfplat: Lock on a DXGI surface buffer (a CPU map of the texture) is not served (D1006)"]);
     if data != 0 {
-        ptr::write_u64(data, 0);
+        ptr::write_ptr(data, 0);
     }
     hr::E_NOTIMPL
 }
 
-extern "system" fn unlock(_this: u64) -> u32 {
+extern "system" fn unlock(_this: nt_types::Ptr) -> u32 {
     hr::E_NOTIMPL
 }
 
-extern "system" fn get_current_length(this: u64, out: u64) -> u32 {
+extern "system" fn get_current_length(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -150,7 +156,8 @@ extern "system" fn get_current_length(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn set_current_length(this: u64, len: u32) -> u32 {
+extern "system" fn set_current_length(this: nt_types::Ptr, len: u32) -> u32 {
+    let this = nt_types::wide(this);
     field!(at(this), Dxgi.cur).write(len);
     if len > field!(at(this), Dxgi.max).read() {
         field!(at(this), Dxgi.max).write(len);
@@ -158,7 +165,8 @@ extern "system" fn set_current_length(this: u64, len: u32) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn get_max_length(this: u64, out: u64) -> u32 {
+extern "system" fn get_max_length(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -166,26 +174,31 @@ extern "system" fn get_max_length(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn d_qi(this: u64, iid: u64, out: u64) -> u32 {
-    qi(this - 8, iid, out)
+extern "system" fn d_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
+    qi(narrow(this - 8), narrow(iid), narrow(out))
 }
 
-extern "system" fn d_add_ref(this: u64) -> u32 {
-    add_ref(this - 8)
+extern "system" fn d_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    add_ref(narrow(this - 8))
 }
 
-extern "system" fn d_release(this: u64) -> u32 {
-    release(this - 8)
+extern "system" fn d_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    release(narrow(this - 8))
 }
 
-extern "system" fn get_resource(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn get_resource(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
     com::query_interface(field!(at(this - 8), Dxgi.texture).read(), iid, out)
 }
 
-extern "system" fn get_subresource_index(this: u64, out: u64) -> u32 {
+extern "system" fn get_subresource_index(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -193,14 +206,20 @@ extern "system" fn get_subresource_index(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn get_unknown(_this: u64, _key: u64, _iid: u64, out: u64) -> u32 {
+extern "system" fn get_unknown(
+    _this: nt_types::Ptr,
+    _key: nt_types::Ptr,
+    _iid: nt_types::Ptr,
+    out: nt_types::Ptr,
+) -> u32 {
+    let out = nt_types::wide(out);
     if out != 0 {
-        ptr::write_u64(out, 0);
+        ptr::write_ptr(out, 0);
     }
     MF_E_ATTRIBUTENOTFOUND
 }
 
-extern "system" fn set_unknown(_this: u64, _key: u64, _unk: u64) -> u32 {
+extern "system" fn set_unknown(_this: nt_types::Ptr, _key: nt_types::Ptr, _unk: nt_types::Ptr) -> u32 {
     com::once(1 << 22, &[b"mfplat: IMFDXGIBuffer::SetUnknown keeps nothing (D1006)"]);
     hr::E_NOTIMPL
 }

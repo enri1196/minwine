@@ -187,6 +187,8 @@ fn plan(nr: Sysno) -> Plan {
         S::MinwineConsole => return Plan::Special,
         S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
+        // A block of an extension's own fixed widths (D1186).
+        S::MinwineExtension => &[V, V, V, V, V],
         // A record of fixed offsets (nt_types::hid, D940).
         S::MinwineHidDevice => &[V, V, V],
         // A block of 64-bit slots and a 64-bit result, in both widths (D1165).

@@ -16,11 +16,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::log::Once;
-use guest_common::ptr::{self, GuestPtr, addr_of, call1, call2, call3, call4, call6};
+use guest_common::ptr::{self, Arg64, GuestFn, GuestPtr, PTR_BYTES, addr_of, call1, call2, call3, call4};
 use mfcore::bridge::{self, op};
 use mfcore::ids::*;
 use mfcore::{Guid, hr};
-use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
 
 mod imports;
 use imports::{self as k, HeapBlock};
@@ -30,7 +30,7 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
@@ -69,7 +69,13 @@ fn bridge_call(operation: u64, args: &[u64], reply: &mut [u64; bridge::REPLY_SLO
 // ------------------------------------------------------------ COM helpers
 
 fn method(o: u64, slot: u64) -> u64 {
-    GuestPtr::<u64>::new(ptr::read_u64(o)).add(slot as usize).read()
+    ptr::read_ptr(ptr::read_ptr(o) + PTR_BYTES * slot)
+}
+
+/// A method called with a 64-bit value after `this` (`SetSampleTime`,
+/// `SetCurrentPosition`): one slot on x64, two on x86.
+fn call_64(f: u64, o: u64, v: u64) -> u32 {
+    GuestFn::<extern "system" fn(Ptr, Arg64) -> u32>::new(f).call((narrow(o), Arg64(v)))
 }
 
 fn add_ref(o: u64) {
@@ -120,21 +126,24 @@ fn set_u32(o: u64, key: &Guid, v: u32) {
 
 fn set_u64(o: u64, key: &Guid, v: u64) {
     let mut k_ = *key;
-    call3(method(o, 22), o, addr_of(&mut k_), v);
+    type SetUint64 = extern "system" fn(Ptr, Ptr, Arg64) -> u32;
+    GuestFn::<SetUint64>::new(method(o, 22)).call((narrow(o), narrow(addr_of(&mut k_)), Arg64(v)));
 }
 
 fn pair(hi: u32, lo: u32) -> u64 {
     u64::from(hi) << 32 | u64::from(lo)
 }
 
-/// A `PROPVARIANT`: its type, then the value's 8 bytes (and 8 more).
+/// A `PROPVARIANT`'s type and the 8 bytes of a scalar value: all of one on
+/// x86; an x64 one is [`PROPVARIANT_SIZE`] long.
 #[repr(C)]
 pub struct PropVariant {
     pub vt: u16,
     pub reserved: [u16; 3],
     pub value: u64,
-    pub extra: u64,
 }
+
+const PROPVARIANT_SIZE: u64 = 8 + 2 * PTR_BYTES;
 
 // ------------------------------------------------------------ the reader
 
@@ -222,9 +231,9 @@ fn init() -> bool {
         guest_common::fn_addr!(get_service_for_stream),
         guest_common::fn_addr!(get_presentation_attribute),
     ];
-    let Some(v) = HeapBlock::new_zeroed(8 * fns.len() as u64) else { return false };
+    let Some(v) = HeapBlock::new_zeroed(PTR_BYTES * fns.len() as u64) else { return false };
     for (i, f) in fns.iter().enumerate() {
-        GuestPtr::<u64>::new(v.addr()).add(i).write(*f);
+        ptr::write_ptr(v.addr() + PTR_BYTES * i as u64, *f);
     }
     VTBL.store(v.into_raw(), Ordering::Release);
     true
@@ -260,7 +269,7 @@ fn drive(
         let Some(c) = chunk.as_ref() else { return Err(NtStatus::NO_MEMORY) };
         let bs = field!(at(o), Reader.byte_stream).read();
         let mut got = 0u32;
-        let ok = call2(method(bs, 7), bs, offset) as u32 == hr::S_OK
+        let ok = call_64(method(bs, 7), bs, offset) == hr::S_OK
             && call4(method(bs, 9), bs, c.addr(), len, addr_of(&mut got)) as u32 == hr::S_OK;
         let got = if ok { u64::from(got) } else { 0 };
         r = bridge_call(op::FEED, &[session, c.addr(), got, read.0, read.1], reply)?;
@@ -271,11 +280,16 @@ fn drive(
 /// `HRESULT MFCreateSourceReaderFromByteStream(IMFByteStream *pByteStream,
 /// IMFAttributes *pAttributes, IMFSourceReader **ppSourceReader)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateSourceReaderFromByteStream(stream: u64, attributes: u64, out: u64) -> u32 {
+pub extern "system" fn MFCreateSourceReaderFromByteStream(
+    stream: nt_types::Ptr,
+    attributes: nt_types::Ptr,
+    out: nt_types::Ptr,
+) -> u32 {
+    let (stream, attributes, out) = (nt_types::wide(stream), nt_types::wide(attributes), nt_types::wide(out));
     if stream == 0 || out == 0 {
         return hr::E_POINTER;
     }
-    ptr::write_u64(out, 0);
+    ptr::write_ptr(out, 0);
     let mut len = 0u64;
     if call2(method(stream, 4), stream, addr_of(&mut len)) as u32 != hr::S_OK {
         once(1, &[b"mfreadwrite: the byte stream has no length; MF_E_UNSUPPORTED_BYTESTREAM_TYPE (D1005)"]);
@@ -294,7 +308,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(stream: u64, attribute
         return hr::E_OUTOFMEMORY;
     };
     let o = o.into_raw();
-    ptr::write_u64(o, VTBL.load(Ordering::Acquire));
+    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
     field!(at(o), Reader.refs).write(1);
     field!(at(o), Reader.session).write(session);
     field!(at(o), Reader.byte_stream).write(stream);
@@ -306,7 +320,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(stream: u64, attribute
             3,
             &[b"mfreadwrite: the host cannot read this stream's container (D1005); MF_E_UNSUPPORTED_BYTESTREAM_TYPE"],
         );
-        reader_release(o);
+        reader_release(narrow(o));
         return hr::MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
     }
     let count = (reply[0] as usize).min(MAX_STREAMS);
@@ -345,7 +359,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(stream: u64, attribute
             field!(at(o), Reader.callback).write(cb);
             let ev = k::CreateEventW(0, 0, 0, 0);
             field!(at(o), Reader.wake).write(ev);
-            reader_add_ref(o);
+            reader_add_ref(narrow(o));
             let t = k::CreateThread(0, 0, guest_common::fn_addr!(worker), o, 0, 0);
             if t != 0 {
                 k::CloseHandle(t);
@@ -361,30 +375,33 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(stream: u64, attribute
             release(d3d);
         }
     }
-    ptr::write_u64(out, o);
+    ptr::write_ptr(out, o);
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
     let want = read_guid(iid);
     if want == IID_IUNKNOWN || want == IID_IMFSOURCEREADER {
-        reader_add_ref(this);
-        ptr::write_u64(out, this);
+        reader_add_ref(narrow(this));
+        ptr::write_ptr(out, this);
         hr::S_OK
     } else {
-        ptr::write_u64(out, 0);
+        ptr::write_ptr(out, 0);
         hr::E_NOINTERFACE
     }
 }
 
-extern "system" fn reader_add_ref(this: u64) -> u32 {
+extern "system" fn reader_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(field!(at(this), Reader.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn reader_release(this: u64) -> u32 {
+extern "system" fn reader_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(at(this), Reader.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 1 && field!(at(this), Reader.wake).read() != 0 {
         // Only the worker's reference is left: it ends.
@@ -421,7 +438,8 @@ fn resolve(this: u64, index: u32) -> Option<usize> {
     (0..count).find(|&i| field!(stream_at(this, i), Stream.kind).read() == want)
 }
 
-extern "system" fn get_stream_selection(this: u64, index: u32, out: u64) -> u32 {
+extern "system" fn get_stream_selection(this: nt_types::Ptr, index: u32, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -430,7 +448,8 @@ extern "system" fn get_stream_selection(this: u64, index: u32, out: u64) -> u32 
     hr::S_OK
 }
 
-extern "system" fn set_stream_selection(this: u64, index: u32, selected: u32) -> u32 {
+extern "system" fn set_stream_selection(this: nt_types::Ptr, index: u32, selected: u32) -> u32 {
+    let this = nt_types::wide(this);
     let sel = u32::from(selected != 0);
     if index == ANY_STREAM {
         for i in 0..field!(at(this), Reader.count).read() as usize {
@@ -556,7 +575,8 @@ fn format_of(kind: u32, sub: &Guid) -> Option<u64> {
     }
 }
 
-extern "system" fn get_native_media_type(this: u64, index: u32, type_index: u32, out: u64) -> u32 {
+extern "system" fn get_native_media_type(this: nt_types::Ptr, index: u32, type_index: u32, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -565,11 +585,12 @@ extern "system" fn get_native_media_type(this: u64, index: u32, type_index: u32,
         return hr::MF_E_NO_MORE_TYPES;
     }
     let t = media_type(&stream_at(this, i).read(), 0);
-    ptr::write_u64(out, t);
+    ptr::write_ptr(out, t);
     if t == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn get_current_media_type(this: u64, index: u32, out: u64) -> u32 {
+extern "system" fn get_current_media_type(this: nt_types::Ptr, index: u32, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -581,11 +602,17 @@ extern "system" fn get_current_media_type(this: u64, index: u32, out: u64) -> u3
     } else {
         media_type(&s, 0)
     };
-    ptr::write_u64(out, t);
+    ptr::write_ptr(out, t);
     if t == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn set_current_media_type(this: u64, index: u32, _reserved: u64, t: u64) -> u32 {
+extern "system" fn set_current_media_type(
+    this: nt_types::Ptr,
+    index: u32,
+    _reserved: nt_types::Ptr,
+    t: nt_types::Ptr,
+) -> u32 {
+    let (this, t) = (nt_types::wide(this), nt_types::wide(t));
     if t == 0 {
         return hr::E_POINTER;
     }
@@ -615,7 +642,8 @@ extern "system" fn set_current_media_type(this: u64, index: u32, _reserved: u64,
     hr::S_OK
 }
 
-extern "system" fn set_current_position(this: u64, format: u64, pv: u64) -> u32 {
+extern "system" fn set_current_position(this: nt_types::Ptr, format: nt_types::Ptr, pv: nt_types::Ptr) -> u32 {
+    let (this, format, pv) = (nt_types::wide(this), nt_types::wide(format), nt_types::wide(pv));
     if pv == 0 {
         return hr::E_POINTER;
     }
@@ -677,6 +705,14 @@ fn pitch(format: u64, w: u32) -> u32 {
     }
 }
 
+/// `D3D11_SUBRESOURCE_DATA`.
+#[repr(C)]
+struct SubresourceData {
+    sys_mem: Ptr,
+    pitch: u32,
+    slice_pitch: u32,
+}
+
 /// A sample whose one buffer is a new shader-readable texture on `device`
 /// holding the frame at `data`; 0 on failure.
 fn texture_sample(device: u64, format: u64, w: u32, h: u32, data: u64, len: u32) -> u64 {
@@ -691,8 +727,7 @@ fn texture_sample(device: u64, format: u64, w: u32, h: u32, data: u64, len: u32)
     // D3D11_TEXTURE2D_DESC: Width, Height, MipLevels, ArraySize, Format,
     // SampleDesc {1, 0}, Usage DEFAULT, BindFlags SHADER_RESOURCE, 0, 0.
     let mut desc: [u32; 11] = [w, h, 1, 1, fmt, 1, 0, 0, 8, 0, 0];
-    // D3D11_SUBRESOURCE_DATA: pSysMem, SysMemPitch, SysMemSlicePitch.
-    let mut init = [data, u64::from(pitch(format, w)) | (u64::from(len) << 32)];
+    let mut init = SubresourceData { sys_mem: narrow(data), pitch: pitch(format, w), slice_pitch: len };
     let mut tex = 0u64;
     let r = call4(method(device, 5), device, addr_of(&mut desc), addr_of(&mut init), addr_of(&mut tex)) as u32;
     if r != hr::S_OK || tex == 0 {
@@ -792,8 +827,8 @@ fn read_one(this: u64, index: u32) -> Result<(u32, u32, i64, u64), u32> {
                 }
                 release(buffer);
                 let (time, duration) = (reply[1] as i64, reply[2] as i64);
-                call2(method(sample, 36), sample, time as u64);
-                call2(method(sample, 38), sample, duration as u64);
+                call_64(method(sample, 36), sample, time as u64);
+                call_64(method(sample, 38), sample, duration as u64);
                 field!(s, Stream.last).write(time);
                 return Ok((i as u32, 0, time, sample));
             }
@@ -806,14 +841,21 @@ fn read_one(this: u64, index: u32) -> Result<(u32, u32, i64, u64), u32> {
 }
 
 extern "system" fn read_sample(
-    this: u64,
+    this: nt_types::Ptr,
     index: u32,
     _flags: u32,
-    actual: u64,
-    stream_flags: u64,
-    timestamp: u64,
-    sample: u64,
+    actual: nt_types::Ptr,
+    stream_flags: nt_types::Ptr,
+    timestamp: nt_types::Ptr,
+    sample: nt_types::Ptr,
 ) -> u32 {
+    let (this, actual, stream_flags, timestamp, sample) = (
+        nt_types::wide(this),
+        nt_types::wide(actual),
+        nt_types::wide(stream_flags),
+        nt_types::wide(timestamp),
+        nt_types::wide(sample),
+    );
     let cb = field!(at(this), Reader.callback).read();
     if cb != 0 {
         if actual != 0 || stream_flags != 0 || timestamp != 0 || sample != 0 {
@@ -849,11 +891,11 @@ extern "system" fn read_sample(
             if stream_flags != 0 {
                 ptr::write_u32(stream_flags, f);
             }
-            ptr::write_u64(sample, s);
+            ptr::write_ptr(sample, s);
             hr::S_OK
         }
         Err(e) => {
-            ptr::write_u64(sample, 0);
+            ptr::write_ptr(sample, 0);
             e
         }
     }
@@ -861,12 +903,13 @@ extern "system" fn read_sample(
 
 /// The asynchronous reader's thread: each queued ReadSample, answered
 /// through IMFSourceReaderCallback::OnReadSample in order.
-extern "system" fn worker(this: u64) -> u32 {
+extern "system" fn worker(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     loop {
         k::WaitForSingleObject(field!(at(this), Reader.wake).read(), u32::MAX);
         loop {
             if field!(at(this), Reader.refs).read() == 1 {
-                reader_release(this);
+                reader_release(narrow(this));
                 return 0;
             }
             lock(this);
@@ -886,13 +929,15 @@ extern "system" fn worker(this: u64) -> u32 {
                 Ok((i, f, t, s)) => (hr::S_OK, i, f, t, s),
                 Err(e) => (e, index, READERF_ERROR, 0, 0),
             };
-            call6(method(cb, 3), cb, u64::from(status), u64::from(i), u64::from(f), t as u64, s);
+            type OnReadSample = extern "system" fn(Ptr, u32, u32, u32, Arg64, Ptr) -> u32;
+            GuestFn::<OnReadSample>::new(method(cb, 3)).call((narrow(cb), status, i, f, Arg64(t as u64), narrow(s)));
             release(s);
         }
     }
 }
 
-extern "system" fn flush(this: u64, index: u32) -> u32 {
+extern "system" fn flush(this: nt_types::Ptr, index: u32) -> u32 {
+    let this = nt_types::wide(this);
     let cb = field!(at(this), Reader.callback).read();
     lock(this);
     field!(at(this), Reader.len).write(0);
@@ -903,20 +948,33 @@ extern "system" fn flush(this: u64, index: u32) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn get_service_for_stream(_this: u64, _index: u32, _service: u64, _iid: u64, out: u64) -> u32 {
+extern "system" fn get_service_for_stream(
+    _this: nt_types::Ptr,
+    _index: u32,
+    _service: nt_types::Ptr,
+    _iid: nt_types::Ptr,
+    out: nt_types::Ptr,
+) -> u32 {
+    let out = nt_types::wide(out);
     if out != 0 {
-        ptr::write_u64(out, 0);
+        ptr::write_ptr(out, 0);
     }
     hr::MF_E_UNSUPPORTED_SERVICE
 }
 
-extern "system" fn get_presentation_attribute(this: u64, index: u32, key: u64, pv: u64) -> u32 {
+extern "system" fn get_presentation_attribute(
+    this: nt_types::Ptr,
+    index: u32,
+    key: nt_types::Ptr,
+    pv: nt_types::Ptr,
+) -> u32 {
+    let (this, key, pv) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv));
     if key == 0 || pv == 0 {
         return hr::E_POINTER;
     }
     let k_ = read_guid(key);
     if index == MEDIASOURCE {
-        ptr::fill(pv, 24, 0);
+        ptr::fill(pv, PROPVARIANT_SIZE, 0);
         if k_ == MF_PD_DURATION {
             ptr::write_u16(pv, 21); // VT_UI8
             field!(GuestPtr::<PropVariant>::new(pv), PropVariant.value).write(field!(at(this), Reader.duration).read());
