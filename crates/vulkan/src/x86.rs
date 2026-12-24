@@ -9,13 +9,30 @@
 //! [`call`](crate::engine::Engine::call), or what the process puts in front
 //! of it (memory mapped below 4 GiB). Nothing here knows the host driver.
 //!
+//! The tables that say what differs are generated from the registry
+//! (`nt_types::vulkan::x86`, D1160). A command whose arguments are the same in
+//! both but for the handle it starts with goes straight to `next`; for the
+//! others, [`convert`] builds the x86-64 copies.
+//!
 //! What cannot be converted fails the call with [`Error::Unconverted`] and is
-//! never passed through (invariant 5).
+//! never passed through (invariant 5). Those are the commands and structures
+//! of [`nt_types::vulkan::x86::UNCONVERTED`] and the parts in
+//! [`refused_parts`].
 
-use nt_types::vulkan::{BLOCK_SLOTS, Dispatch, command};
+mod convert;
+mod layout;
+#[cfg(test)]
+mod tests;
+
+use core::mem::offset_of;
+use std::cell::RefCell;
+
+use nt_types::vulkan::x86::{PLANS, Plan, Side};
+use nt_types::vulkan::{BLOCK_SLOTS, COMMANDS, Command, Dispatch, Ret, command, result};
 
 use crate::engine::CallError;
 use crate::memory::{Memory, Scratch};
+use convert::{Converter, Joined, JoinedScratch, NoValue, element, to_driver};
 
 /// Why a converted call did not run, or its result could not be returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +56,28 @@ impl From<CallError> for Error {
 /// The 32-bit values that stand for the driver's dispatchable handles: the
 /// addresses of its objects, which lie above 4 GiB. Every other Vulkan handle
 /// is 64 bits wide in both layouts and passes as it is.
+///
+/// Entries are keyed by kind and handle: a command buffer and a queue may have
+/// the same number. Each belongs to a parent, whose end is its own:
+///
+/// | kind | parent |
+/// |---|---|
+/// | instance | 0 |
+/// | physical device | its instance |
+/// | device | its physical device |
+/// | queue | its device |
+/// | command pool | its device |
+/// | command buffer | its command pool |
+///
+/// A command pool is not dispatchable and needs no value, but the program frees
+/// a pool's command buffers with it. [`Dispatch::Global`], which no handle is,
+/// stands for one here: [`call`] announces a new pool with
+/// `to_program(Global, pool, device)`, ignores the value, and forgets it when
+/// the pool is destroyed.
+///
+/// [`call`] asks for a new handle's value after a call that made it, and
+/// forgets one before the call that destroys it: the driver may give the same
+/// address to another thread's object as soon as it is free (D761).
 pub trait Handles {
     /// The driver's handle behind `value`; `None` for one never given out, or
     /// of another kind. 0 is the caller's to handle: it is NULL in both.
@@ -47,16 +86,50 @@ pub trait Handles {
     /// The value for the driver's `handle`, made on first sight, which stays
     /// the same until `handle` is forgotten. `parent` is the driver's handle
     /// it came from (0 for an instance): forgetting that one forgets this.
-    /// `None` when no value is left.
+    /// `None` when no value is left. Never called with a `handle` of 0.
     fn to_program(&self, kind: Dispatch, handle: u64, parent: u64) -> Option<u32>;
 
-    /// The driver destroyed or freed `handle`.
+    /// The driver is about to destroy or free `handle`, and with it everything
+    /// that has it as its parent, and theirs.
     fn forget(&self, kind: Dispatch, handle: u64);
 }
 
 /// The 64-bit call behind a converted one. The memory it is given reads and
-/// writes both the program's addresses and the scratch buffers.
+/// writes both the program's addresses and the scratch buffers. A
+/// `pAllocator` is always NULL.
 pub type Next<'a> = dyn FnMut(&dyn Memory, &mut dyn Scratch, u16, &[u64; BLOCK_SLOTS]) -> Result<u64, CallError> + 'a;
+
+/// What is not converted inside a structure that otherwise is: the name in the
+/// [`Error::Unconverted`], and why.
+pub const fn refused_parts() -> &'static [(&'static str, &'static str)] {
+    &convert::REFUSED_PARTS
+}
+
+/// The index of a command that the converter treats by name.
+const fn index_of(name: &str) -> u16 {
+    let name = name.as_bytes();
+    let mut i = 0;
+    while i < COMMANDS.len() {
+        let c = COMMANDS[i].name.as_bytes();
+        let mut k = 0;
+        while k < c.len() && k < name.len() && c[k] == name[k] {
+            k += 1;
+        }
+        if k == c.len() && k == name.len() {
+            return i as u16;
+        }
+        i += 1;
+    }
+    panic!("no such command")
+}
+
+const DESTROY_INSTANCE: u16 = index_of("vkDestroyInstance");
+const DESTROY_DEVICE: u16 = index_of("vkDestroyDevice");
+const CREATE_COMMAND_POOL: u16 = index_of("vkCreateCommandPool");
+const DESTROY_COMMAND_POOL: u16 = index_of("vkDestroyCommandPool");
+const ALLOCATE_COMMAND_BUFFERS: u16 = index_of("vkAllocateCommandBuffers");
+const FREE_COMMAND_BUFFERS: u16 = index_of("vkFreeCommandBuffers");
+const GET_SHADER_INFO: u16 = index_of("vkGetShaderInfoAMD");
 
 /// One command of a 32-bit caller: `index` is checked by the decoder,
 /// `args` holds one slot per Vulkan parameter, a 64-bit one already joined
@@ -70,36 +143,126 @@ pub fn call(
     index: u16,
     args: &[u64; BLOCK_SLOTS],
 ) -> Result<u64, Error> {
-    let _ = (next, mem, scratch, handles, args);
-    Err(Error::Unconverted(command(index).map_or("a command outside the table", |c| c.name)))
-}
+    let Some(c) = command(index) else { return Err(Error::Unconverted("a command outside the table")) };
+    let (fields, side) = match PLANS[usize::from(index)] {
+        Plan::Passes => return passes(next, mem, scratch, handles, index, c, args),
+        Plan::Converts(fields, side) => (fields, side),
+        Plan::Unconverted => return Err(Error::Unconverted(c.name)),
+    };
+    let host = match side {
+        Side::Device => false,
+        Side::Host => true,
+        // VK_ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_KHR
+        Side::Asked(i) => args[usize::from(i)] as u32 == 0,
+    };
+    let scratch = RefCell::new(scratch);
+    let joined = || Joined { program: mem, scratch: &scratch };
+    let mut converter = Converter::new(mem, &scratch, handles, host);
+    let mut block = [0; BLOCK_SLOTS];
+    let params = usize::from(c.params);
+    block[..params].copy_from_slice(&converter.arguments(c.name, fields, &args[..params])?);
+    without_allocator(c, &mut block);
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::memory::fake::FakeMemory;
-
-    struct NoHandles;
-
-    impl Handles for NoHandles {
-        fn to_driver(&self, _: Dispatch, _: u32) -> Option<u64> {
-            None
+    let device = block[0];
+    // The driver's handle that what the call makes belongs to.
+    let parent = match index {
+        ALLOCATE_COMMAND_BUFFERS => {
+            let info = u64::from(args[1] as u32);
+            mem.read_u64(info + offset_of!(layout::CommandBufferAllocateInfo, command_pool) as u64)?
         }
-        fn to_program(&self, _: Dispatch, _: u64, _: u64) -> Option<u32> {
-            None
+        _ if c.dispatch == Dispatch::Global => 0,
+        _ => device,
+    };
+    if index == FREE_COMMAND_BUFFERS && block[3] != 0 {
+        for i in 0..args[2] as u32 as usize {
+            let buffer = joined().read_u64(element(block[3], i, size_of::<u64>()))?;
+            if buffer != 0 {
+                handles.forget(Dispatch::CommandBuffer, buffer);
+            }
         }
-        fn forget(&self, _: Dispatch, _: u64) {}
+    }
+    // Its statistics are the one structure behind a plain pointer that has two
+    // layouts, and pInfoSize is the size of it.
+    let statistics = index == GET_SHADER_INFO && args[3] as u32 == 0;
+    if statistics {
+        block[5] = converter.shader_statistics(args[5] as u32, block[4])?;
     }
 
-    #[test]
-    fn an_unconverted_command_never_reaches_the_driver() {
-        let mem = FakeMemory::new();
-        let mut next =
-            |_: &dyn Memory, _: &mut dyn Scratch, _: u16, _: &[u64; BLOCK_SLOTS]| -> Result<u64, CallError> {
-                panic!("passed through")
-            };
-        let index = nt_types::vulkan::command_index("vkCreateInstance").unwrap();
-        let r = call(&mut next, &mem, &mut &mem, &NoHandles, index, &[0; BLOCK_SLOTS]);
-        assert_eq!(r, Err(Error::Unconverted("vkCreateInstance")));
+    let mut run = |index, block: &[u64; BLOCK_SLOTS]| next(&joined(), &mut JoinedScratch(joined()), index, block);
+    let r = run(index, &block)?;
+    let made = c.ret != Ret::I32 || r as i32 >= 0;
+    if statistics {
+        converter.shader_statistics_size(block[4])?;
+    }
+    if let Err(NoValue { kind, handles: orphans, at }) = converter.finish(parent, made)? {
+        // The program never sees them, so they go now.
+        for &h in &orphans {
+            if h != 0 {
+                handles.forget(kind, h);
+            }
+        }
+        let mut undo = [0; BLOCK_SLOTS];
+        match kind {
+            Dispatch::Instance | Dispatch::Device => {
+                undo[0] = orphans[0];
+                run(if kind == Dispatch::Instance { DESTROY_INSTANCE } else { DESTROY_DEVICE }, &undo)?;
+            }
+            Dispatch::CommandBuffer => {
+                undo[..4].copy_from_slice(&[device, parent, orphans.len() as u64, at]);
+                run(FREE_COMMAND_BUFFERS, &undo)?;
+            }
+            // Those are the driver's own, and nobody frees them.
+            Dispatch::Global | Dispatch::PhysicalDevice | Dispatch::Queue => {}
+        }
+        return if c.ret == Ret::I32 {
+            Ok(u64::from(result::ERROR_OUT_OF_HOST_MEMORY as u32))
+        } else {
+            Err(Error::AddressTooHigh)
+        };
+    }
+    if index == CREATE_COMMAND_POOL && made {
+        let pool = mem.read_u64(u64::from(args[3] as u32))?;
+        let _ = handles.to_program(Dispatch::Global, pool, device);
+    }
+    Ok(r)
+}
+
+/// A command whose arguments are the same in both layouts but for the handle
+/// it starts with. Nothing is allocated: most of a frame's commands are here.
+fn passes(
+    next: &mut Next<'_>,
+    mem: &dyn Memory,
+    scratch: &mut dyn Scratch,
+    handles: &dyn Handles,
+    index: u16,
+    c: &Command,
+    args: &[u64; BLOCK_SLOTS],
+) -> Result<u64, Error> {
+    let mut block = *args;
+    if c.dispatch != Dispatch::Global {
+        block[0] = to_driver(handles, c.dispatch, args[0] as u32)?;
+    }
+    without_allocator(c, &mut block);
+    let gone = match index {
+        DESTROY_INSTANCE => (Dispatch::Instance, block[0]),
+        DESTROY_DEVICE => (Dispatch::Device, block[0]),
+        DESTROY_COMMAND_POOL => (Dispatch::Global, block[1]),
+        _ => (Dispatch::Global, 0),
+    };
+    if gone.1 != 0 {
+        handles.forget(gone.0, gone.1);
+    }
+    let scratch = RefCell::new(scratch);
+    let joined = || Joined { program: mem, scratch: &scratch };
+    Ok(next(&joined(), &mut JoinedScratch(joined()), index, &block)?)
+}
+
+/// The engine makes every `pAllocator` NULL (D754 "Filtering"), but not
+/// everything that `next` may be.
+fn without_allocator(c: &Command, block: &mut [u64; BLOCK_SLOTS]) {
+    let mut left = c.allocator;
+    while left != 0 {
+        block[left.trailing_zeros() as usize] = 0;
+        left &= left - 1;
     }
 }

@@ -1,0 +1,694 @@
+//! The converter between a 32-bit program's memory and a fake driver. The
+//! program's structures are lists of 4-byte words, a 64-bit member low word
+//! first; the driver's are read at their x86-64 offsets.
+
+use std::cell::RefCell;
+
+use nt_types::vulkan::x86::{by_name, passes};
+use nt_types::vulkan::{BLOCK_SLOTS, COMMANDS, Dispatch, command, command_index};
+
+use super::{Error, Handles, call};
+use crate::dispatch::DispatchError;
+use crate::engine::CallError;
+use crate::memory::fake::FakeMemory;
+use crate::memory::{Fault, HostScratch, Memory, Scratch};
+
+const FAULT: Error = Error::Call(CallError::Fault);
+const UNKNOWN_HANDLE: Error = Error::Call(CallError::Dispatch(DispatchError::UnknownHandle));
+
+const INSTANCE: u64 = 0x7F00_0000_1000;
+const PHYSICAL: u64 = 0x7F00_0000_2000;
+const DEVICE: u64 = 0x7F00_0000_3000;
+const QUEUE: u64 = 0x7F00_0000_4000;
+const BUFFER: u64 = 0x7F00_0000_5000;
+const POOL: u64 = 0xDEAD_0000_0009;
+
+/// The handle table as the runtime's: values from 0x10 on, and parents.
+#[derive(Default)]
+pub(crate) struct Table {
+    /// Kind, handle, parent, value.
+    entries: RefCell<Vec<(Dispatch, u64, u64, u32)>>,
+    next: std::cell::Cell<u32>,
+    full: std::cell::Cell<bool>,
+}
+
+impl Table {
+    pub(crate) fn value(&self, kind: Dispatch, handle: u64) -> Option<u32> {
+        self.entries.borrow().iter().find(|e| (e.0, e.1) == (kind, handle)).map(|e| e.3)
+    }
+
+    /// Adds an entry the way a call would.
+    fn with(self, kind: Dispatch, handle: u64, parent: u64) -> Table {
+        self.to_program(kind, handle, parent).unwrap();
+        self
+    }
+
+    fn all() -> Table {
+        Table::default()
+            .with(Dispatch::Instance, INSTANCE, 0)
+            .with(Dispatch::PhysicalDevice, PHYSICAL, INSTANCE)
+            .with(Dispatch::Device, DEVICE, PHYSICAL)
+            .with(Dispatch::Queue, QUEUE, DEVICE)
+            .with(Dispatch::Global, POOL, DEVICE)
+            .with(Dispatch::CommandBuffer, BUFFER, POOL)
+    }
+
+    fn v(&self, kind: Dispatch, handle: u64) -> u64 {
+        self.value(kind, handle).unwrap().into()
+    }
+}
+
+impl Handles for Table {
+    fn to_driver(&self, kind: Dispatch, value: u32) -> Option<u64> {
+        self.entries.borrow().iter().find(|e| (e.0, e.3) == (kind, value)).map(|e| e.1)
+    }
+
+    fn to_program(&self, kind: Dispatch, handle: u64, parent: u64) -> Option<u32> {
+        assert_ne!(handle, 0);
+        if let Some(v) = self.value(kind, handle) {
+            return Some(v);
+        }
+        if self.full.get() {
+            return None;
+        }
+        self.next.set(self.next.get() + 0x10);
+        self.entries.borrow_mut().push((kind, handle, parent, self.next.get()));
+        Some(self.next.get())
+    }
+
+    fn forget(&self, kind: Dispatch, handle: u64) {
+        let mut gone = vec![(kind, handle)];
+        while let Some((kind, handle)) = gone.pop() {
+            self.entries.borrow_mut().retain(|e| (e.0, e.1) != (kind, handle));
+            gone.extend(self.entries.borrow().iter().filter(|e| e.2 == handle).map(|e| (e.0, e.1)));
+        }
+    }
+}
+
+struct Program {
+    mem: FakeMemory,
+    handles: Table,
+}
+
+impl Program {
+    fn new() -> Program {
+        Program { mem: FakeMemory::new(), handles: Table::all() }
+    }
+
+    /// The address of a structure of these words.
+    fn put(&self, words: &[u32]) -> u32 {
+        self.mem.map(&words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>()) as u32
+    }
+
+    fn cstr(&self, s: &str) -> u32 {
+        self.mem.cstr(s) as u32
+    }
+
+    fn words(&self, at: u32, n: usize) -> Vec<u32> {
+        (0..n as u64).map(|i| r32(&self.mem, u64::from(at) + 4 * i)).collect()
+    }
+
+    fn device(&self) -> u64 {
+        self.handles.v(Dispatch::Device, DEVICE)
+    }
+
+    fn call(
+        &self,
+        name: &str,
+        args: &[u64],
+        mut driver: impl FnMut(&dyn Memory, &str, &[u64]) -> u64,
+    ) -> Result<u64, Error> {
+        let mut block = [0; BLOCK_SLOTS];
+        block[..args.len()].copy_from_slice(args);
+        let mut next = |m: &dyn Memory, s: &mut dyn Scratch, i: u16, b: &[u64; BLOCK_SLOTS]| {
+            // Whatever `next` is, it may allocate and write what it allocated.
+            let own = s.alloc(16);
+            w64(m, own + 8, 7);
+            assert_eq!(r64(s, own + 8), 7);
+            Ok(driver(m, command(i).unwrap().name, b))
+        };
+        call(&mut next, &self.mem, &mut HostScratch::new(), &self.handles, command_index(name).unwrap(), &block)
+    }
+
+    /// A call that must fail before the driver sees it.
+    fn refused(&self, name: &str, args: &[u64]) -> Error {
+        self.call(name, args, |_, name, _| panic!("{name} reached the driver")).unwrap_err()
+    }
+}
+
+fn r32(m: &dyn Memory, at: u64) -> u32 {
+    m.read_u32(at).unwrap()
+}
+
+fn r64(m: &dyn Memory, at: u64) -> u64 {
+    m.read_u64(at).unwrap()
+}
+
+fn w32(m: &dyn Memory, at: u64, v: u32) {
+    m.write_u32(at, v).unwrap();
+}
+
+fn w64(m: &dyn Memory, at: u64, v: u64) {
+    m.write_u64(at, v).unwrap();
+}
+
+fn text(m: &dyn Memory, at: u64) -> String {
+    String::from_utf8(m.read_cstr(at, 256).unwrap()).unwrap()
+}
+
+/// The `sType` of each node of the chain of the structure at `at`.
+fn chain(m: &dyn Memory, at: u64) -> Vec<u32> {
+    let mut p = r64(m, at + 8);
+    let mut all = Vec::new();
+    while p != 0 {
+        all.push(r32(m, p));
+        p = r64(m, p + 8);
+    }
+    all
+}
+
+#[test]
+fn an_instance_is_created_and_destroyed() {
+    let p = Program { mem: FakeMemory::new(), handles: Table::default() };
+    let app = p.put(&[0, 0, p.cstr("game"), 3, p.cstr("engine"), 4, 0x40_3000]);
+    let names = p.put(&[p.cstr("VK_KHR_surface"), p.cstr("VK_KHR_win32_surface")]);
+    // VkValidationFeaturesEXT, two arrays that are the same in both.
+    let chained = p.put(&[1_000_247_000, 0, 1, p.put(&[2]), 0, 0]);
+    let info = p.put(&[1, chained, 0, app, 0, 0, 2, names]);
+    let out = p.put(&[0xCCCC_CCCC, 0xCCCC_CCCC]);
+    let create = || {
+        p.call("vkCreateInstance", &[info.into(), 0x1234, out.into()], |m, name, a| {
+            assert_eq!(name, "vkCreateInstance");
+            assert_eq!(a[1], 0, "no allocator");
+            assert_eq!((r32(m, a[0]), chain(m, a[0])), (1, vec![1_000_247_000]));
+            let features = r64(m, a[0] + 8);
+            assert_eq!((r32(m, features + 16), r32(m, r64(m, features + 24))), (1, 2));
+            let app = r64(m, a[0] + 24);
+            assert_eq!((text(m, r64(m, app + 16)), r32(m, app + 24)), ("game".into(), 3));
+            assert_eq!((text(m, r64(m, app + 32)), r32(m, app + 44)), ("engine".into(), 0x40_3000));
+            assert_eq!((r32(m, a[0] + 48), r32(m, a[0] + 32)), (2, 0));
+            assert_eq!(text(m, r64(m, r64(m, a[0] + 56) + 8)), "VK_KHR_win32_surface");
+            w64(m, a[2], INSTANCE);
+            0
+        })
+    };
+    assert_eq!(create(), Ok(0));
+    let value = p.handles.value(Dispatch::Instance, INSTANCE).unwrap();
+    assert_eq!(p.words(out, 2), [value, 0xCCCC_CCCC], "4 bytes and no more");
+    assert_eq!(p.handles.entries.borrow()[0].2, 0, "an instance has no parent");
+
+    // Two physical devices in the two calls, and one array too short.
+    let two = |m: &dyn Memory, _: &str, a: &[u64]| {
+        assert_eq!(a[0], INSTANCE);
+        let n = if a[2] == 0 { 2 } else { r32(m, a[1]).min(2) };
+        for i in 0..u64::from(if a[2] == 0 { 0 } else { n }) {
+            w64(m, a[2] + 8 * i, PHYSICAL + i);
+        }
+        w32(m, a[1], n);
+        if n < 2 { 5 } else { 0 }
+    };
+    let (count, list) = (p.put(&[9]), p.put(&[0xAAAA_AAAA; 4]));
+    let args = |list: u32| [value.into(), u64::from(count), list.into()];
+    assert_eq!(p.call("vkEnumeratePhysicalDevices", &args(0), two), Ok(0));
+    assert_eq!(p.words(count, 1), [2]);
+    w32(&p.mem, count.into(), 1);
+    assert_eq!(p.call("vkEnumeratePhysicalDevices", &args(list), two), Ok(5), "VK_INCOMPLETE");
+    assert_eq!(p.words(list, 2)[1], 0xAAAA_AAAA);
+    w32(&p.mem, count.into(), 4);
+    assert_eq!(p.call("vkEnumeratePhysicalDevices", &args(list), two), Ok(0));
+    let values = [PHYSICAL, PHYSICAL + 1].map(|h| p.handles.value(Dispatch::PhysicalDevice, h).unwrap());
+    assert_eq!(p.words(list, 4), [values[0], values[1], 0xAAAA_AAAA, 0xAAAA_AAAA], "only what there is");
+
+    let r = p.call("vkDestroyInstance", &[value.into(), 0x1234], |_, _, a| {
+        assert!(p.handles.entries.borrow().is_empty(), "forgotten, its devices too, before the driver frees it");
+        assert_eq!(a[..2], [INSTANCE, 0]);
+        0
+    });
+    assert_eq!(r, Ok(0));
+    assert_eq!(p.refused("vkDestroyInstance", &[value.into(), 0]), UNKNOWN_HANDLE);
+
+    // No value left: the driver's instance goes again.
+    p.handles.full.set(true);
+    let mut seen = Vec::new();
+    let r = p.call("vkCreateInstance", &[info.into(), 0, out.into()], |m, name, a| {
+        seen.push((name.to_string(), a[0]));
+        if name == "vkCreateInstance" {
+            w64(m, a[2], INSTANCE);
+        }
+        0
+    });
+    assert_eq!(r, Ok(0xFFFF_FFFF), "VK_ERROR_OUT_OF_HOST_MEMORY");
+    assert_eq!(seen[1..], [("vkDestroyInstance".to_string(), INSTANCE)]);
+}
+
+#[test]
+fn a_device_and_its_queues() {
+    let p = Program::new();
+    let priorities = p.put(&[1f32.to_bits()]);
+    let queues = p.put(&[2, 0, 0, 3, 1, priorities, 2, 0, 0, 4, 1, priorities]);
+    // VkPhysicalDeviceFeatures2 and, behind it, VkDeviceGroupDeviceCreateInfo.
+    let physical = p.handles.v(Dispatch::PhysicalDevice, PHYSICAL);
+    let group = p.put(&[1_000_070_001, 0, 1, p.put(&[physical as u32])]);
+    let mut features = vec![1_000_059_000, group];
+    features.extend([1; 55]);
+    let info = p.put(&[3, p.put(&features), 0, 2, queues, 0, 0, 1, p.put(&[p.cstr("VK_KHR_swapchain")]), 0]);
+    let out = p.put(&[0]);
+    p.handles.forget(Dispatch::Device, DEVICE);
+    let r = p.call("vkCreateDevice", &[physical, info.into(), 0, out.into()], |m, _, a| {
+        assert_eq!(a[0], PHYSICAL);
+        assert_eq!(chain(m, a[1]), [1_000_059_000, 1_000_070_001]);
+        let features = r64(m, a[1] + 8);
+        assert_eq!((r32(m, features + 16), r32(m, features + 16 + 54 * 4)), (1, 1));
+        let group = r64(m, features + 8);
+        assert_eq!(r64(m, r64(m, group + 24)), PHYSICAL, "a handle in an array");
+        let queues = r64(m, a[1] + 24);
+        assert_eq!((r32(m, queues + 20), r32(m, queues + 40 + 20)), (3, 4), "an array of structures");
+        assert_eq!(r32(m, r64(m, queues + 40 + 32)), 1f32.to_bits());
+        assert_eq!(text(m, r64(m, r64(m, a[1] + 56))), "VK_KHR_swapchain");
+        w64(m, a[3], DEVICE);
+        0
+    });
+    assert_eq!(r, Ok(0));
+    let device = p.words(out, 1)[0];
+    assert_eq!(p.handles.to_driver(Dispatch::Device, device), Some(DEVICE));
+    assert!(p.handles.entries.borrow().iter().any(|e| e.1 == DEVICE && e.2 == PHYSICAL));
+    let r = p.call("vkGetDeviceQueue", &[device.into(), 3, 0, out.into()], |m, _, a| {
+        assert_eq!(a[..3], [DEVICE, 3, 0]);
+        w64(m, a[3], QUEUE);
+        0
+    });
+    assert_eq!((r, p.words(out, 1)[0]), (Ok(0), p.handles.value(Dispatch::Queue, QUEUE).unwrap()));
+    assert!(p.handles.entries.borrow().iter().any(|e| e.1 == QUEUE && e.2 == DEVICE));
+}
+
+#[test]
+fn memory_buffers_and_images() {
+    let p = Program::new();
+    let out = p.put(&[0, 0]);
+    let flags = p.put(&[1_000_060_000, 0, 2, 0]);
+    let info = p.put(&[5, flags, 0x10, 1, 7, 0]);
+    let r = p.call("vkAllocateMemory", &[p.device(), info.into(), 0, out.into()], |m, _, a| {
+        assert_eq!((r64(m, a[1] + 16), r32(m, a[1] + 24)), (0x1_0000_0010, 7));
+        assert_eq!(chain(m, a[1]), [1_000_060_000]);
+        w64(m, a[3], 0xABCD_0000_0001);
+        0
+    });
+    assert_eq!((r, p.words(out, 2)), (Ok(0), vec![1, 0xABCD]), "a 64-bit handle is the program's own memory's");
+
+    // vkMapMemory: device, memory, offset, size, flags, ppData.
+    let map = |address: u64| {
+        w64(&p.mem, out.into(), 0x5555_5555_5555_5555);
+        p.call("vkMapMemory", &[p.device(), 0xABCD_0000_0001, 0, u64::MAX, 0, out.into()], |m, _, a| {
+            assert_eq!((a[1], a[3]), (0xABCD_0000_0001, u64::MAX));
+            w64(m, a[5], address);
+            0
+        })
+    };
+    assert_eq!(map(0x1234_0000), Ok(0));
+    assert_eq!(p.words(out, 2), [0x1234_0000, 0x5555_5555]);
+    assert_eq!(map(0x7F00_1234_0000), Err(Error::AddressTooHigh));
+    assert_eq!(p.words(out, 2), [0x5555_5555, 0x5555_5555]);
+
+    // VkBufferCreateInfo: size at 16, the queue families last.
+    let info = p.put(&[12, 0, 0, 0, 0x100, 0, 0x80, 1, 2, p.put(&[4, 5])]);
+    let r = p.call("vkCreateBuffer", &[p.device(), info.into(), 0, out.into()], |m, _, a| {
+        assert_eq!((r64(m, a[1] + 24), r32(m, a[1] + 32), r32(m, a[1] + 40)), (0x100, 0x80, 2));
+        assert_eq!(r32(m, r64(m, a[1] + 48) + 4), 5);
+        0
+    });
+    assert_eq!(r, Ok(0));
+    let mut image = [0u32; 17];
+    (image[0], image[4], image[5], image[14], image[15]) = (14, 44, 640, 1, p.put(&[9]));
+    image[16] = 8;
+    let info = p.put(&image);
+    let r = p.call("vkCreateImage", &[p.device(), info.into(), 0, out.into()], |m, _, a| {
+        assert_eq!((r32(m, a[1] + 24), r32(m, a[1] + 28)), (44, 640));
+        assert_eq!((r32(m, a[1] + 64), r32(m, r64(m, a[1] + 72)), r32(m, a[1] + 80)), (1, 9, 8));
+        0
+    });
+    assert_eq!(r, Ok(0));
+}
+
+/// The words of a VkGraphicsPipelineCreateInfo with one stage.
+fn pipeline(stages: u32, states: [u32; 9]) -> Vec<u32> {
+    let mut w = vec![28, 0, 0, 1, stages];
+    w.extend(states);
+    w.extend([0x11, 0, 0x22, 0, 3, 0, 0x33, 0, u32::MAX, 0]);
+    w
+}
+
+#[test]
+fn pipelines() {
+    let p = Program::new();
+    // Specialization constants: a size_t in each entry, one for the data.
+    let entries = p.put(&[1, 0, 4, 2, 4, 8]);
+    let data = p.put(&[10, 20, 30]);
+    let constants = p.put(&[2, entries, 12, data]);
+    let stage = |bit: u32| [18, 0, 0, bit, 0x77, 0x1, p.cstr("main"), constants];
+    let stages = p.put(&stage(1));
+    let raster = p.put(&[23, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+    let input = p.put(&[19, 0, 0, 0, 0, 0, 0]);
+    let assembly = p.put(&[20, 0, 0, 3, 0]);
+    let garbage = 0xBAD0_0000;
+    let (viewport, blend) = (p.put(&[22, 0, 0, 1, 0, 1, 0]), p.put(&[26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    let multisample = p.put(&[24, 0, 0, 1, 0, 0, 0, 0, 0]);
+    let dynamic = p.put(&[27, 0, 0, 1, p.put(&[1_000_377_001])]);
+    let out = p.put(&[0; 4]);
+    let run = |info: u32, n: u32, check: &dyn Fn(&dyn Memory, u64)| {
+        let args = [p.device(), 0, n.into(), info.into(), 0, out.into()];
+        p.call("vkCreateGraphicsPipelines", &args, |m, _, a| {
+            assert_eq!(a[2], u64::from(n));
+            check(m, a[3]);
+            0
+        })
+    };
+    // No tessellation: that state is not read, whatever it is. The depth
+    // state is not one either.
+    let info = pipeline(stages, [input, assembly, garbage, viewport, raster, multisample, stages, blend, 0]);
+    let r = run(p.put(&info), 1, &|m, i| {
+        let stage = r64(m, i + 24);
+        assert_eq!(
+            (r32(m, stage + 20), r64(m, stage + 24), text(m, r64(m, stage + 32))),
+            (1, 0x1_0000_0077, "main".into())
+        );
+        let c = r64(m, stage + 40);
+        assert_eq!((r32(m, c), r64(m, c + 16), r32(m, r64(m, c + 24) + 8)), (2, 12, 30));
+        let e = r64(m, c + 8);
+        assert_eq!((r32(m, e + 16), r32(m, e + 20), r64(m, e + 24)), (2, 4, 8), "the second entry");
+        let states: Vec<u32> =
+            (0..9).map(|k| r64(m, i + 32 + 8 * k)).map(|s| if s == 0 { 0 } else { r32(m, s) }).collect();
+        assert_eq!(states, [19, 20, 0, 22, 23, 24, 0, 26, 0]);
+        assert_eq!((r64(m, i + 104), r64(m, i + 112), r32(m, i + 120)), (0x11, 0x22, 3));
+        assert_eq!((r64(m, i + 128), r32(m, i + 136)), (0x33, u32::MAX));
+    });
+    assert_eq!(r, Ok(0));
+
+    // Rasterization off: neither are the four that follow it.
+    let off = p.put(&[23, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0]);
+    let info = pipeline(stages, [input, assembly, 0, viewport, off, multisample, garbage, blend, 0]);
+    let twice = [info.clone(), info].concat();
+    let r = run(p.put(&twice), 2, &|m, i| {
+        for i in [i, i + 144] {
+            assert_eq!((r32(m, i), r64(m, i + 56), r64(m, i + 72), r64(m, i + 88)), (28, 0, 0, 0));
+            assert_ne!(r64(m, i + 64), 0);
+        }
+    });
+    assert_eq!(r, Ok(0));
+    // Unless it is dynamic.
+    let info = pipeline(stages, [input, assembly, 0, viewport, off, multisample, 0, blend, dynamic]);
+    let r = run(p.put(&info), 1, &|m, i| assert_ne!(r64(m, i + 56), 0));
+    assert_eq!(r, Ok(0));
+
+    // A compute pipeline embeds its stage, with its own chain.
+    let mut info = vec![29, 0, 0, 0];
+    let size = p.put(&[1_000_225_001, 0, 32]);
+    info.extend([18, size, 0, 0x20, 0x77, 0, p.cstr("main"), constants]);
+    info.extend([0x44, 0, 0, 0, 0, 0]);
+    info.splice(2..4, [0]);
+    // sType, pNext, flags, (padding), stage at 16.
+    info.insert(3, 0);
+    let args = [p.device(), 0, 1, p.put(&info).into(), 0, out.into()];
+    let r = p.call("vkCreateComputePipelines", &args, |m, _, a| {
+        let i = a[3];
+        assert_eq!((r32(m, i + 24), chain(m, i + 24), r32(m, i + 44)), (18, vec![1_000_225_001], 0x20));
+        assert_eq!((r64(m, r64(m, i + 64) + 16), r64(m, i + 72)), (12, 0x44));
+        0
+    });
+    assert_eq!(r, Ok(0));
+}
+
+#[test]
+fn command_buffers_and_submission() {
+    let p = Program::new();
+    let out = p.put(&[0; 3]);
+    let r = p.call("vkCreateCommandPool", &[p.device(), p.put(&[39, 0, 2, 0]).into(), 0, out.into()], |m, _, a| {
+        w64(m, a[3], POOL + 1);
+        0
+    });
+    assert_eq!(r, Ok(0));
+    assert!(p.handles.entries.borrow().iter().any(|e| (e.0, e.1, e.2) == (Dispatch::Global, POOL + 1, DEVICE)));
+
+    let pool = POOL + 1;
+    let info = p.put(&[40, 0, pool as u32, (pool >> 32) as u32, 0, 3]);
+    let give = |m: &dyn Memory, name: &str, a: &[u64]| {
+        if name == "vkAllocateCommandBuffers" {
+            assert_eq!((r64(m, a[1] + 16), r32(m, a[1] + 28)), (pool, 3));
+            for i in 0..3 {
+                w64(m, a[2] + 8 * i, BUFFER + 0x10 + i);
+            }
+        }
+        0
+    };
+    assert_eq!(p.call("vkAllocateCommandBuffers", &[p.device(), info.into(), out.into()], give), Ok(0));
+    let buffers = p.words(out, 3);
+    let handles = |v: &[u32]| v.iter().map(|&v| p.handles.to_driver(Dispatch::CommandBuffer, v)).collect::<Vec<_>>();
+    assert_eq!(handles(&buffers), [0x10, 0x11, 0x12].map(|i| Some(BUFFER + i)));
+    assert!(p.handles.entries.borrow().iter().any(|e| e.1 == BUFFER + 0x10 && e.2 == pool), "they belong to the pool");
+
+    // VkSubmitInfo: two wait semaphores, two buffers, a timeline chain.
+    let queue = p.handles.v(Dispatch::Queue, QUEUE);
+    let values = p.put(&[5, 0, 6, 0]);
+    let timeline = p.put(&[1_000_207_003, 0, 2, values, 0, 0]);
+    let submit = p.put(&[4, timeline, 2, p.put(&[1, 0, 2, 0]), p.put(&[8, 8]), 2, p.put(&buffers[..2]), 0, 0]);
+    let r = p.call("vkQueueSubmit", &[queue, 1, submit.into(), 0x99], |m, _, a| {
+        assert_eq!((a[0], a[1], a[3]), (QUEUE, 1, 0x99));
+        let s = a[2];
+        assert_eq!((r32(m, s + 16), r64(m, r64(m, s + 24) + 8), r32(m, r64(m, s + 32) + 4)), (2, 2, 8));
+        assert_eq!((r32(m, s + 40), r64(m, r64(m, s + 48) + 8)), (2, BUFFER + 0x11));
+        let t = r64(m, s + 8);
+        assert_eq!((r32(m, t), r32(m, t + 16), r64(m, r64(m, t + 24) + 8)), (1_000_207_003, 2, 6));
+        0
+    });
+    assert_eq!(r, Ok(0));
+    // VkSubmitInfo2: the handle is in a structure of an array.
+    let infos = p.put(&[1_000_314_006, 0, buffers[0], 1, 1_000_314_006, 0, buffers[2], 1]);
+    let submit = p.put(&[1_000_314_004, 0, 0, 0, 0, 2, infos, 0, 0]);
+    let r = p.call("vkQueueSubmit2", &[queue, 1, submit.into(), 0], |m, _, a| {
+        let infos = r64(m, a[2] + 40);
+        assert_eq!((r32(m, a[2] + 32), r64(m, infos + 32 + 16), r32(m, infos + 32 + 24)), (2, BUFFER + 0x12, 1));
+        0
+    });
+    assert_eq!(r, Ok(0));
+
+    // A primary buffer's pInheritanceInfo is ignored.
+    let begin = p.put(&[42, 0, 1, 0xBAD0_0000]);
+    let r = p.call("vkBeginCommandBuffer", &[buffers[0].into(), begin.into()], |m, _, a| {
+        assert_eq!((a[0], r32(m, a[1] + 16), r64(m, a[1] + 24)), (BUFFER + 0x10, 1, 0));
+        0
+    });
+    assert_eq!(r, Ok(0));
+    let r = p.call("vkCmdExecuteCommands", &[buffers[0].into(), 1, u64::from(out) + 4], |m, _, a| {
+        assert_eq!((a[0], r64(m, a[2])), (BUFFER + 0x10, BUFFER + 0x11));
+        0
+    });
+    assert_eq!(r, Ok(0));
+
+    // Freed one at a time, NULL among them, then with the pool.
+    let some = p.put(&[buffers[0], 0]);
+    let r = p.call("vkFreeCommandBuffers", &[p.device(), pool, 2, some.into()], |m, _, a| {
+        assert_eq!((r64(m, a[3]), r64(m, a[3] + 8)), (BUFFER + 0x10, 0));
+        assert_eq!(handles(&buffers)[0], None, "forgotten before the driver frees it");
+        0
+    });
+    assert_eq!(r, Ok(0));
+    assert_eq!(handles(&buffers), [None, Some(BUFFER + 0x11), Some(BUFFER + 0x12)]);
+    assert_eq!(p.refused("vkEndCommandBuffer", &[buffers[0].into()]), UNKNOWN_HANDLE);
+    assert_eq!(
+        p.refused("vkQueueSubmit", &[queue, 1, p.put(&[4, 0, 0, 0, 0, 1, some, 0, 0]).into(), 0]),
+        UNKNOWN_HANDLE
+    );
+    let r = p.call("vkDestroyCommandPool", &[p.device(), pool, 0x1234], |_, _, a| {
+        assert_eq!((a[1], a[2]), (pool, 0));
+        assert_eq!(handles(&buffers), [None, None, None]);
+        0
+    });
+    assert_eq!(r, Ok(0));
+
+    // A failure leaves NULLs; no value left frees what the driver made.
+    let failed = p.call("vkAllocateCommandBuffers", &[p.device(), info.into(), out.into()], |_, _, _| 0xFFFF_FFFE);
+    assert_eq!((failed, p.words(out, 3)), (Ok(0xFFFF_FFFE), vec![0; 3]));
+    p.handles.full.set(true);
+    let mut freed = Vec::new();
+    let r = p.call("vkAllocateCommandBuffers", &[p.device(), info.into(), out.into()], |m, name, a| {
+        if name == "vkFreeCommandBuffers" {
+            freed = vec![a[0], a[1], a[2], r64(m, a[3] + 16)];
+        }
+        give(m, name, a)
+    });
+    assert_eq!(r, Ok(0xFFFF_FFFF));
+    assert_eq!(freed, [DEVICE, pool, 3, BUFFER + 0x12]);
+}
+
+#[test]
+fn a_command_that_passes_costs_no_scratch() {
+    let p = Program::new();
+    struct NoScratch;
+    impl Memory for NoScratch {
+        fn read(&self, _: u64, _: &mut [u8]) -> Result<(), Fault> {
+            panic!()
+        }
+        fn write(&self, _: u64, _: &[u8]) -> Result<(), Fault> {
+            panic!()
+        }
+    }
+    impl Scratch for NoScratch {
+        fn alloc(&mut self, _: usize) -> u64 {
+            panic!()
+        }
+    }
+    let run = |name: &str, args: &[u64]| {
+        let mut block = [0; BLOCK_SLOTS];
+        block[..args.len()].copy_from_slice(args);
+        let mut got = [0; BLOCK_SLOTS];
+        let mut next = |_: &dyn Memory, _: &mut dyn Scratch, _: u16, b: &[u64; BLOCK_SLOTS]| {
+            got = *b;
+            Ok(0xDEAD)
+        };
+        let i = command_index(name).unwrap();
+        assert!(passes(i) || COMMANDS[usize::from(i)].ret == nt_types::vulkan::Ret::Ptr, "{name}");
+        let r = call(&mut next, &p.mem, &mut NoScratch, &p.handles, i, &block);
+        r.map(|r| (r, got[..args.len()].to_vec()))
+    };
+    let cb = p.handles.v(Dispatch::CommandBuffer, BUFFER);
+    let bias = 1.5f32.to_bits().into();
+    assert_eq!(run("vkCmdSetDepthBias", &[cb, bias, 0, 7]), Ok((0xDEAD, vec![BUFFER, bias, 0, 7])));
+    assert_eq!(run("vkCmdDraw", &[cb, 3, 1, 0, 0]), Ok((0xDEAD, vec![BUFFER, 3, 1, 0, 0])));
+    assert_eq!(run("vkCmdDraw", &[0, 3, 1, 0, 0]), Ok((0xDEAD, vec![0, 3, 1, 0, 0])), "NULL is next's to refuse");
+    assert_eq!(run("vkCmdDraw", &[cb + 1, 3, 1, 0, 0]), Err(UNKNOWN_HANDLE));
+    assert_eq!(run("vkCmdDraw", &[p.device(), 3, 1, 0, 0]), Err(UNKNOWN_HANDLE), "a device is no command buffer");
+    assert_eq!(run("vkDestroyBuffer", &[p.device(), 5, 0x1234]), Ok((0xDEAD, vec![DEVICE, 5, 0])), "no allocator");
+    assert_eq!(run("vkGetInstanceProcAddr", &[0, 0x1234]), Ok((0xDEAD, vec![0, 0x1234])));
+    assert_eq!(run("vkEnumerateInstanceVersion", &[0x1234]), Ok((0xDEAD, vec![0x1234])));
+}
+
+#[test]
+fn an_answer_changes_only_what_the_driver_changed() {
+    let p = Program::new();
+    let physical = p.handles.v(Dispatch::PhysicalDevice, PHYSICAL);
+    // VkPhysicalDeviceProperties: minMemoryMapAlignment, a size_t, is in the
+    // limits (x86-64: 296 + 304).
+    let layout = by_name("VkPhysicalDeviceProperties").unwrap();
+    let out = p.put(&vec![0xCCCC_CCCC; layout.size32 as usize / 4 + 1]);
+    let size_t = layout.fields.iter().find(|f| f.kind == nt_types::vulkan::x86::Kind::Size).unwrap();
+    let r = p.call("vkGetPhysicalDeviceProperties", &[physical, out.into()], |m, _, a| {
+        w32(m, a[1], 0x40_2000);
+        w64(m, a[1] + u64::from(size_t.at64), 0x1_0000_0000);
+        0
+    });
+    assert_eq!(r, Ok(0));
+    let after = p.words(out, layout.size32 as usize / 4 + 1);
+    assert_eq!(after[0], 0x40_2000);
+    assert_eq!(after[usize::from(size_t.at32) / 4], u32::MAX, "a size_t it cannot hold is the most it can");
+    assert_eq!(after.iter().filter(|&&w| w == 0xCCCC_CCCC).count(), after.len() - 2);
+
+    // An array of structures with chains, the count behind a pointer, and
+    // one more than there are.
+    let priority = p.put(&[&[1_000_388_001, 0][..], &[9; 17]].concat());
+    let mut families = [0xCCCC_CCCC; 24];
+    (families[0], families[1], families[8], families[9]) = (1_000_059_005, 0, 1_000_059_005, 0);
+    (families[16], families[17]) = (1_000_059_005, priority);
+    let (count, families) = (p.put(&[3]), p.put(&families));
+    let args = [physical, count.into(), families.into()];
+    let r = p.call("vkGetPhysicalDeviceQueueFamilyProperties2", &args, |m, _, a| {
+        assert_eq!(chain(m, a[2] + 80), [1_000_388_001]);
+        w32(m, a[2] + 16, 0xF);
+        w32(m, a[2] + 40 + 20, 2);
+        w32(m, a[2] + 80 + 20, 77);
+        w32(m, a[1], 2);
+        0
+    });
+    assert_eq!((r, p.words(count, 1)), (Ok(0), vec![2]));
+    assert_eq!(p.words(families, 4), [1_000_059_005, 0, 0xF, 0xCCCC_CCCC]);
+    assert_eq!(p.words(families + 32, 4), [1_000_059_005, 0, 0xCCCC_CCCC, 2]);
+    assert_eq!(p.words(families + 64, 4), [1_000_059_005, priority, 0xCCCC_CCCC, 0xCCCC_CCCC], "past the answer");
+
+    // A chain of answers, each its own.
+    let vulkan11 = by_name("VkPhysicalDeviceVulkan12Features").unwrap();
+    let mut words = vec![0xCCCC_CCCC; vulkan11.size32 as usize / 4];
+    (words[0], words[1]) = (51, 0);
+    let second = p.put(&words);
+    let mut words = vec![0xCCCC_CCCC; 2 + 55];
+    (words[0], words[1]) = (1_000_059_000, second);
+    let first = p.put(&words);
+    let r = p.call("vkGetPhysicalDeviceFeatures2", &[physical, first.into()], |m, _, a| {
+        w32(m, a[1] + 16, 1);
+        w32(m, r64(m, a[1] + 8) + 20, 1);
+        0
+    });
+    assert_eq!(r, Ok(0));
+    assert_eq!(p.words(first, 4), [1_000_059_000, second, 1, 0xCCCC_CCCC], "pNext stays the program's");
+    assert_eq!(p.words(second, 5), [51, 0, 0xCCCC_CCCC, 1, 0xCCCC_CCCC]);
+
+    // vkGetPipelineCacheData: a size_t in and out, the data as it is.
+    let size = p.put(&[100, 0xCCCC_CCCC]);
+    let r = p.call("vkGetPipelineCacheData", &[p.device(), 1, size.into(), 0x4000], |m, _, a| {
+        assert_eq!((r64(m, a[2]), a[3]), (100, 0x4000));
+        w64(m, a[2], 32);
+        0
+    });
+    assert_eq!((r, p.words(size, 2)), (Ok(0), vec![32, 0xCCCC_CCCC]));
+
+    // Device groups: a count and handles in a structure, both the driver's.
+    let mut group = vec![0xCCCC_CCCC; by_name("VkPhysicalDeviceGroupProperties").unwrap().size32 as usize / 4];
+    (group[0], group[1]) = (1_000_070_000, 0);
+    let (count, group) = (p.put(&[1]), p.put(&group));
+    let instance = p.handles.v(Dispatch::Instance, INSTANCE);
+    let r = p.call("vkEnumeratePhysicalDeviceGroups", &[instance, count.into(), group.into()], |m, _, a| {
+        assert_eq!(r64(m, a[2] + 24), 0, "what was in the program's array is no handle");
+        w32(m, a[2] + 16, 1);
+        w64(m, a[2] + 24, PHYSICAL);
+        0
+    });
+    assert_eq!((r, p.words(group, 5)), (Ok(0), vec![1_000_070_000, 0, 1, physical as u32, 0xCCCC_CCCC]));
+}
+
+#[test]
+fn bad_data_fails_the_call() {
+    let p = Program::new();
+    let out = p.put(&[0]);
+    let create = |info: u32| p.refused("vkCreateBuffer", &[p.device(), info.into(), 0, out.into()]);
+    assert_eq!(create(0xBAD0_0000), FAULT);
+    assert_eq!(create(p.put(&[12, 0, 0])), FAULT, "the end of it is not there");
+    let buffer = |next: u32| p.put(&[12, next, 0, 0, 0x100, 0, 0x80, 0, 0, 0]);
+    assert_eq!(create(buffer(0xBAD0_0000)), FAULT);
+    assert_eq!(create(buffer(p.put(&[0x7777_7777, 0]))), Error::UnknownStructure(0x7777_7777));
+    // VkBufferCollectionCreateInfoFUCHSIA, whose size the registry does not
+    // say.
+    assert_eq!(create(buffer(p.put(&[1_000_366_000, 0]))), Error::UnknownStructure(1_000_366_000));
+    assert_eq!(
+        create(buffer(p.put(&[1_000_366_005, 0]))),
+        Error::Unconverted("VkBufferCollectionBufferCreateInfoFUCHSIA")
+    );
+    // A chain that ends in itself, and structures that contain themselves.
+    let node = p.put(&[1_000_072_000, 0, 1]);
+    w32(&p.mem, u64::from(node) + 4, node);
+    assert_eq!(create(buffer(node)), FAULT);
+    // VkGraphicsPipelineShaderGroupsCreateInfoNV: groups in a chain of the
+    // structure they are in.
+    let groups = p.put(&[1_000_277_002, 0, 1, 0, 0, 0]);
+    let group = p.put(&[1_000_277_001, groups, 0, 0, 0, 0]);
+    w32(&p.mem, u64::from(groups) + 12, group);
+    let mut info = pipeline(0, [0; 9]);
+    (info[1], info[3]) = (groups, 0);
+    let args = [p.device(), 0, 1, p.put(&info).into(), 0, out.into()];
+    assert_eq!(p.refused("vkCreateGraphicsPipelines", &args), FAULT);
+
+    // Counts the memory does not hold allocate nothing.
+    let queue = p.handles.v(Dispatch::Queue, QUEUE);
+    assert_eq!(p.refused("vkQueueSubmit", &[queue, 0xFFFF_FFFF, p.put(&[4; 9]).into(), 0]), FAULT);
+    let n = p.put(&[0xFFFF_FFFF]);
+    let instance = p.handles.v(Dispatch::Instance, INSTANCE);
+    assert_eq!(p.refused("vkEnumeratePhysicalDevices", &[instance, n.into(), out.into()]), FAULT);
+    assert_eq!(p.refused("vkEnumeratePhysicalDevices", &[instance, 0xBAD0_0000, out.into()]), FAULT);
+    assert_eq!(p.refused("vkEnumeratePhysicalDevices", &[7, n.into(), out.into()]), UNKNOWN_HANDLE);
+    let cb = p.handles.v(Dispatch::CommandBuffer, BUFFER);
+    assert_eq!(p.refused("vkCreateXlibSurfaceKHR", &[instance]), Error::Unconverted("vkCreateXlibSurfaceKHR"));
+    // NULL where the specification wants a pointer is next's to refuse.
+    let r = p.call("vkBeginCommandBuffer", &[cb, 0], |_, _, a| u64::from(a[1] != 0));
+    assert_eq!(r, Ok(0));
+    let r = call(&mut |_, _, _, _| panic!(), &p.mem, &mut HostScratch::new(), &p.handles, u16::MAX, &[0; BLOCK_SLOTS]);
+    assert!(matches!(r, Err(Error::Unconverted(_))));
+    // An answer that cannot be written.
+    let r = p.call("vkGetDeviceQueue", &[p.device(), 0, 0, u64::from(p.put(&[0])) + 2], |_, _, _| 0);
+    assert_eq!(r, Err(FAULT));
+}

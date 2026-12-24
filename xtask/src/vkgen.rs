@@ -14,6 +14,8 @@ use xmlparser::{ElementEnd, Token, Tokenizer};
 
 use crate::util::{self, Result};
 
+mod layouts;
+
 pub const TABLE: &str = "crates/nt-types/src/vulkan/table.rs";
 pub const THUNKS: &str = "guest-dlls/vulkan-1/src/thunks.rs";
 pub const DEF: &str = "guest-dlls/vulkan-1/exports.def";
@@ -34,7 +36,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let (input, check) = match args {
         [input] if !input.starts_with('-') => (input, false),
         [input, flag] if flag == "--check" => (input, true),
-        _ => return Err(format!("usage: vk-gen <vk.xml> [--check], not {args:?}")),
+        [input, flag, _] if flag == "--compile" => (input, false),
+        _ => return Err(format!("usage: vk-gen <vk.xml> [--check | --compile <include dir>], not {args:?}")),
     };
     let input = Path::new(input);
     let hash = crate::corpus::sha256(input)?;
@@ -44,14 +47,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             input.display()
         ));
     }
-    let registry = Registry::parse(&util::read(input)?)?;
+    let xml = util::read(input)?;
+    let registry = Registry::parse(&xml)?;
     let table = root.join(TABLE);
     let previous = if table.exists() { previous_order(&util::read(&table)?) } else { Vec::new() };
     let order = order(&registry, &previous)?;
+    if let [_, _, headers] = args {
+        return layouts::probe(root, &xml, &order, Path::new(headers));
+    }
     let outputs = [
         (TABLE, render(&registry, &order)?),
         (THUNKS, render_thunks(&registry, &order)),
         (DEF, render_def(&registry, &order)),
+        (layouts::LAYOUTS, layouts::render(&xml, &order)?),
     ];
     if check {
         for (path, text) in &outputs {
@@ -59,7 +67,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 return Err(format!("{path} is stale: run `cargo xtask vk-gen {}`", input.display()));
             }
         }
-        println!("vk-gen: {TABLE}, {THUNKS} and {DEF} up to date");
+        println!("vk-gen: {TABLE}, {THUNKS}, {DEF} and {} up to date", layouts::LAYOUTS);
         return Ok(());
     }
     for (path, text) in &outputs {

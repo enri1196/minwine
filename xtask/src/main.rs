@@ -75,7 +75,9 @@ API coverage
                                               MicrosoftDocs pages (D1115); downloads them once
   unicode-tables [--check]                    the normalization and IDNA tables of crates/rtl from the
                                               unicode-normalization crate and the pinned RFC 3454 (D1116)
-  vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
+  vk-gen <vk.xml> [--check | --compile <dir>] the Vulkan tables from the pinned registry (D754, D1160);
+                                              --compile: the C compiler's x86 and x64 offsets, from the
+                                              headers in <dir>, for the test of the layout tables
   steam-gen [--check|--report]                the Steam bridge's tables from api/steam/interfaces.txt (D787); --report
                                               counts its slots per interface and why= class (D1038)
   steam-check [--bridge [--only <name>...]]   SteamAPI_Init as app 480 under minwine, with the user's Steam (D787);

@@ -5,6 +5,8 @@
 //! Scratch buffers are real host memory ([`HostScratch`]) whose addresses
 //! the driver gets; tests put both in one fake address space.
 
+use std::cell::Cell;
+
 /// A guest address could not be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fault;
@@ -69,7 +71,9 @@ pub trait Scratch: Memory {
 /// Scratch buffers in host memory, freed with the value.
 #[derive(Debug, Default)]
 pub struct HostScratch {
-    buffers: Vec<Box<[u64]>>,
+    /// Cells: the driver writes into them behind the engine's back, and the
+    /// engine through a shared reference.
+    buffers: Vec<Box<[Cell<u64>]>>,
 }
 
 impl HostScratch {
@@ -77,54 +81,71 @@ impl HostScratch {
         HostScratch::default()
     }
 
-    fn find(&self, addr: u64, len: usize) -> Option<(usize, usize)> {
-        self.buffers.iter().enumerate().find_map(|(i, b)| {
+    /// The buffer that holds `len` bytes at `addr`, and where in it; the
+    /// newest first, which is the one in use.
+    fn find(&self, addr: u64, len: usize) -> Option<(&[Cell<u64>], usize)> {
+        self.buffers.iter().rev().find_map(|b| {
             let base = b.as_ptr() as u64;
             let end = base + 8 * b.len() as u64;
-            (addr >= base && addr.checked_add(len as u64)? <= end).then(|| (i, (addr - base) as usize))
+            (addr >= base && addr.checked_add(len as u64)? <= end).then(|| (&**b, (addr - base) as usize))
         })
     }
+
+    fn add(&mut self, words: impl Iterator<Item = u64>) -> u64 {
+        let b: Box<[Cell<u64>]> = words.map(Cell::new).collect();
+        // The driver writes through it, as a cell allows.
+        let addr = b.as_ptr() as u64;
+        self.buffers.push(b);
+        addr
+    }
+}
+
+/// The parts of `len` bytes at `off` that lie in one word each: the word, the
+/// first byte in it, and the part's range.
+fn words(off: usize, len: usize) -> impl Iterator<Item = (usize, usize, std::ops::Range<usize>)> {
+    let mut done = 0;
+    std::iter::from_fn(move || {
+        let (word, skip) = ((off + done) / 8, (off + done) % 8);
+        let part = done..len.min(done + 8 - skip);
+        done = part.end;
+        (!part.is_empty()).then_some((word, skip, part))
+    })
 }
 
 impl Memory for HostScratch {
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
-        let (i, off) = self.find(addr, buf.len()).ok_or(Fault)?;
-        for (k, out) in buf.iter_mut().enumerate() {
-            let at = off + k;
-            *out = self.buffers[i][at / 8].to_le_bytes()[at % 8];
+        let (b, off) = self.find(addr, buf.len()).ok_or(Fault)?;
+        for (word, skip, part) in words(off, buf.len()) {
+            let n = part.len();
+            buf[part].copy_from_slice(&b[word].get().to_le_bytes()[skip..skip + n]);
         }
         Ok(())
     }
 
     fn write(&self, addr: u64, data: &[u8]) -> Result<(), Fault> {
-        // Writes go through `put`, which owns the buffer mutably; a shared
-        // write is only refused here.
-        let _ = (addr, data);
-        Err(Fault)
+        let (b, off) = self.find(addr, data.len()).ok_or(Fault)?;
+        for (word, skip, part) in words(off, data.len()) {
+            let mut w = b[word].get().to_le_bytes();
+            w[skip..skip + part.len()].copy_from_slice(&data[part]);
+            b[word].set(u64::from_le_bytes(w));
+        }
+        Ok(())
     }
 }
 
 impl Scratch for HostScratch {
     fn alloc(&mut self, len: usize) -> u64 {
-        let words = len.div_ceil(8).max(1);
-        let mut b: Box<[u64]> = vec![0u64; words].into_boxed_slice();
-        // The driver writes through it: a mutable pointer, as `put`'s.
-        let addr = b.as_mut_ptr() as u64;
-        self.buffers.push(b);
-        addr
+        self.add(std::iter::repeat_n(0, len.div_ceil(8).max(1)))
     }
 
     fn put(&mut self, data: &[u8]) -> u64 {
         let words = data.len().div_ceil(8).max(1);
-        let mut b: Box<[u64]> = vec![0u64; words].into_boxed_slice();
-        for (k, chunk) in data.chunks(8).enumerate() {
+        self.add((0..words).map(|k| {
             let mut w = [0u8; 8];
+            let chunk = &data[8 * k..data.len().min(8 * k + 8)];
             w[..chunk.len()].copy_from_slice(chunk);
-            b[k] = u64::from_le_bytes(w);
-        }
-        let addr = b.as_mut_ptr() as u64;
-        self.buffers.push(b);
-        addr
+            u64::from_le_bytes(w)
+        }))
     }
 }
 
@@ -225,6 +246,11 @@ mod tests {
         assert_eq!(s.read_cstr(a, 64).unwrap(), b"hello, scratch!", "the padding ends it");
         let full = s.put(b"0123456789abcdef");
         assert_eq!(s.read_cstr(full, 64), Err(Fault), "no NUL inside the buffer");
+        s.write(a + 5, b" - written").unwrap();
+        s.read(a, &mut b).unwrap();
+        assert_eq!(&b, b"hello - written", "across words, and only there");
+        assert_eq!(s.write(a + 10, &[0; 8]), Err(Fault), "past the end");
+        assert_eq!(s.put(b"") % 8, 0);
     }
 
     #[test]
