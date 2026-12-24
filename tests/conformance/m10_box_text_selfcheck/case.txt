@@ -1,0 +1,15 @@
+# M10, self-checking (tests/guest-progs/m10_box_text.c in its selfcheck
+# mode): a combo box answers line by line as the list box of case m10_box_text
+# does (Wine makes no combo box without a display, so there is no golden; Wine
+# 11.23 on a display agrees); a drop-down's edit and SendDlgItemMessageA; a bad
+# address for a box's string or buffer is an exception or an error, and the
+# box goes on; a small number in a message with a box's number reaches
+# another class's window as it is (Wine 11.23 faults there); and in a process whose
+# manifest selects UTF-8 (D314), where the ANSI and the Unicode lengths
+# differ, the texts go through whole and a length is never less than the text's
+# (Learn, LB_GETTEXTLEN). No golden. No native run of it yet.
+exe = m10_box_text.exe
+arg = selfcheck
+since = M10
+oracle = no
+profiles = no-display

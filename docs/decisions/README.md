@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1078 entries: 1065 active, 13 superseded.
+1080 entries: 1067 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -356,7 +356,7 @@ is in `claude.md`, section "Decisions".
 | D329 | M9 Task 23: sent messages, window procedures called by user32, and exceptions (amends D233, D235) | active | M9 | D442 | — | [D329-m9-task-23-sent-messages-procedures-called-by-user32-and-exceptions-amends-d233-d235.md](D329-m9-task-23-sent-messages-procedures-called-by-user32-and-exceptions-amends-d233-d235.md) |
 | D330 | M9 Task 23: queue status, retrieval order, timers and paint generation (amends D240) | active | M9 | D336, D406, D442 | — | [D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md](D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md) |
 | D331 | M9 Task 23: MsgWaitForMultipleObjects and queue waits on the queue's readiness source | active | M9 | — | — | [D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md](D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md) |
-| D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | D408 | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
+| D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | D408, D1098 | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
 | D334 | M9 Task 23: message scope across processes | active | M9 | D538 | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
 | D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385, D438, D744 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
@@ -1098,10 +1098,12 @@ is in `claude.md`, section "Decisions".
 | D1089 | SwapBuffers at a swap interval of 1 waits for the compositor's frame callback (amends D754, D1086) | active | M10 | D1090, D1091 | — | [D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md](D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md) |
 | D1090 | A FIFO present to a window that is not drawn does not reach the driver (amends D754, D1086, D1089) | active | M10 | D1091 | — | [D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md](D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md) |
 | D1091 | A window that is not drawn goes at the pace of its display (amends D1089, D1090) | active | M10 | — | — | [D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md](D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md) |
-| D1092 | gdi32 answers for bad DCs and a second pixel format as Windows' opengl32 does (amends D905, D1087) | active | M10 | D1095 | — | [D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md](D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md) |
-| D1093 | What hooks and HeapWalk show, after a native run (amends D442, D1085) | active | M10 | D1094 | — | [D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md](D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md) |
-| D1094 | A global hook needs the module of a DLL (amends D442, D1093) | active | M10 | — | — | [D1094-a-global-hook-needs-the-module-of-a-dll.md](D1094-a-global-hook-needs-the-module-of-a-dll.md) |
+| D1092 | gdi32 answers for bad DCs and a second pixel format as Windows' opengl32 does (amends D905, D1087) | active | M10 | D1095, D1097 | — | [D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md](D1092-gdi32-answers-for-bad-dcs-and-a-second-pixel-format-as-windows-opengl32-does.md) |
+| D1093 | What hooks and HeapWalk show, after a native run (amends D442, D1085) | active | M10 | D1094, D1097, D1098 | — | [D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md](D1093-hooks-and-heapwalk-as-windows-server-2025-shows-them.md) |
+| D1094 | A global hook needs the module of a DLL (amends D442, D1093) | active | M10 | D1097 | — | [D1094-a-global-hook-needs-the-module-of-a-dll.md](D1094-a-global-hook-needs-the-module-of-a-dll.md) |
 | D1095 | A window keeps its pixel format, whether or not opengl32.dll is loaded (amends D1092) | active | M10 | — | — | [D1095-a-window-keeps-its-pixel-format-without-opengl32-loaded.md](D1095-a-window-keeps-its-pixel-format-without-opengl32-loaded.md) |
 | D1096 | A swapchain of another size than the window is made, and is out of date at its first acquire (amends D754) | active | M10 | — | — | [D1096-a-swapchain-of-another-size-than-the-window-is-made-and-is-out-of-date-at-its-first-acquire.md](D1096-a-swapchain-of-another-size-than-the-window-is-made-and-is-out-of-date-at-its-first-acquire.md) |
+| D1097 | A global hook's module must be loaded, and what the third native run showed (amends D1092, D1093, D1094) | active | M10 | — | — | [D1097-a-global-hook-s-module-must-be-loaded-and-what-the-third-native-run-showed.md](D1097-a-global-hook-s-module-must-be-loaded-and-what-the-third-native-run-showed.md) |
+| D1098 | List box and combo box strings are converted by message number and window style (amends D332, D1093) | active | M10 | — | — | [D1098-list-box-and-combo-box-strings-are-converted-by-message-and-style.md](D1098-list-box-and-combo-box-strings-are-converted-by-message-and-style.md) |
 
 <!-- index:end -->

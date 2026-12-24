@@ -1,0 +1,28 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 51538894530 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m10_gl_pixel_formats
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m10_gl_pixel_formats
+host = GitHub-hosted runner win25-vs2026 20261213.340.1 (workflow m9-inherit-windows, run 51538894530 attempt 1)
+recorded = 2026-12-24
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.34034
+os-build = 26100
+os-ubr = 34034
+build-capture = winver.txt
+source = tests/guest-progs/m10_gl_pixel_formats.c
+source-revision = 2fd8d690d607aa919b5ac2e874c9481367397b66
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 2fd8d690d607aa919b5ac2e874c9481367397b66 with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m10_gl_pixel_formats.exe
+exe-sha256 = 0fb51dd7349e4e09add8b42ecf627a2d8fcea25e2a32183b773b2881cc3ea9b3
+not-retained = m10_gl_pixel_formats.exe
+not-retained = hook_dll.dll
+not-retained = libgallium_wgl.dll
+not-retained = opengl32.dll
+not-retained = vulkan_lvp.dll
+runner = run.ps1
+stdout = m10_gl_pixel_formats-stdout.txt
+stderr = m10_gl_pixel_formats-stderr.txt
+exit = m10_gl_pixel_formats-exit.txt

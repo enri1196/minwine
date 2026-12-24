@@ -12,6 +12,10 @@ use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
+use controls::boxtext::{LB_ADDFILE, LB_DIR, list_has_strings as has_strings};
+pub(crate) use controls::boxtext::{
+    LB_ADDSTRING, LB_FINDSTRING, LB_FINDSTRINGEXACT, LB_GETTEXT, LB_GETTEXTLEN, LB_INSERTSTRING, LB_SELECTSTRING,
+};
 use controls::listbox::{self as lb, Sel};
 use core::cmp::Ordering;
 use core::mem::size_of;
@@ -61,8 +65,6 @@ const DRAG_TIMER: u64 = 0xFFFF_5C02;
 const DRAG_SCROLL_MS: u32 = 100;
 const WM_CTLCOLORLISTBOX: u32 = 0x134;
 
-pub(crate) const LB_ADDSTRING: u32 = 0x180;
-pub(crate) const LB_INSERTSTRING: u32 = 0x181;
 pub(crate) const LB_DELETESTRING: u32 = 0x182;
 const LB_SELITEMRANGEEX: u32 = 0x183;
 pub(crate) const LB_RESETCONTENT: u32 = 0x184;
@@ -70,20 +72,14 @@ const LB_SETSEL: u32 = 0x185;
 pub(crate) const LB_SETCURSEL: u32 = 0x186;
 const LB_GETSEL: u32 = 0x187;
 pub(crate) const LB_GETCURSEL: u32 = 0x188;
-pub(crate) const LB_GETTEXT: u32 = 0x189;
-pub(crate) const LB_GETTEXTLEN: u32 = 0x18A;
 pub(crate) const LB_GETCOUNT: u32 = 0x18B;
-pub(crate) const LB_SELECTSTRING: u32 = 0x18C;
-const LB_DIR: u32 = 0x18D;
 pub(crate) const LB_GETTOPINDEX: u32 = 0x18E;
-pub(crate) const LB_FINDSTRING: u32 = 0x18F;
 const LB_GETSELCOUNT: u32 = 0x190;
 const LB_GETSELITEMS: u32 = 0x191;
 const LB_SETTABSTOPS: u32 = 0x192;
 pub(crate) const LB_GETHORIZONTALEXTENT: u32 = 0x193;
 pub(crate) const LB_SETHORIZONTALEXTENT: u32 = 0x194;
 const LB_SETCOLUMNWIDTH: u32 = 0x195;
-const LB_ADDFILE: u32 = 0x196;
 pub(crate) const LB_SETTOPINDEX: u32 = 0x197;
 const LB_GETITEMRECT: u32 = 0x198;
 pub(crate) const LB_GETITEMDATA: u32 = 0x199;
@@ -95,7 +91,6 @@ pub(crate) const LB_SETCARETINDEX: u32 = 0x19E;
 const LB_GETCARETINDEX: u32 = 0x19F;
 pub(crate) const LB_SETITEMHEIGHT: u32 = 0x1A0;
 pub(crate) const LB_GETITEMHEIGHT: u32 = 0x1A1;
-pub(crate) const LB_FINDSTRINGEXACT: u32 = 0x1A2;
 pub(crate) const LB_SETLOCALE: u32 = 0x1A5;
 pub(crate) const LB_GETLOCALE: u32 = 0x1A6;
 const LB_SETCOUNT: u32 = 0x1A7;
@@ -115,7 +110,6 @@ const LBS_NOREDRAW: u32 = 0x4;
 const LBS_MULTIPLESEL: u32 = 0x8;
 const LBS_OWNERDRAWFIXED: u32 = 0x10;
 const LBS_OWNERDRAWVARIABLE: u32 = 0x20;
-const LBS_HASSTRINGS: u32 = 0x40;
 const LBS_USETABSTOPS: u32 = 0x80;
 const LBS_NOINTEGRALHEIGHT: u32 = 0x100;
 const LBS_MULTICOLUMN: u32 = 0x200;
@@ -367,18 +361,6 @@ fn set_height(st: &State, i: u32, height: i32) {
 
 fn height_of(st: &State, style: u32, i: u32) -> i32 {
     if style & LBS_OWNERDRAWVARIABLE != 0 { field!(item(st, i), Item.height).read().max(1) } else { st.item_h.max(1) }
-}
-
-pub(crate) fn has_strings(style: u32) -> bool {
-    style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) == 0 || style & LBS_HASSTRINGS != 0
-}
-
-/// The messages whose lParam is a string to a list that has strings.
-pub(crate) fn takes_string(m: u32) -> bool {
-    matches!(
-        m,
-        LB_ADDSTRING | LB_INSERTSTRING | LB_SELECTSTRING | LB_DIR | LB_FINDSTRING | LB_ADDFILE | LB_FINDSTRINGEXACT
-    )
 }
 
 fn multi(style: u32) -> bool {

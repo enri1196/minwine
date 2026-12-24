@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D408
+- **Amended by:** D408, D1098
 - **Superseded by:** —
 
 **Context.** The user chose (2026-11-16) an ANSI twin for every Unicode

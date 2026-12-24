@@ -24566,7 +24566,7 @@ user32.dll	ScrollChildren	later	later	missing	POST	post-M9	user32-unowned-post-m
 user32.dll	ScrollDC	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ScrollWindow	later	M9	implemented	T26	M9	user32-scroll-list-combo	t26-user32-scroll-list
 user32.dll	ScrollWindowEx	later	M9	partial	T26	M9	user32-scroll-list-combo	t26-user32-scroll-list
-user32.dll	SendDlgItemMessageA	later	M9	implemented	T26	M9	user32-dialogs-messagebox	t26-user32-dialogs
+user32.dll	SendDlgItemMessageA	later	M9	tested	T26	M9	user32-dialogs-messagebox	t26-user32-dialogs
 user32.dll	SendDlgItemMessageW	later	M9	implemented	T26	M9	user32-dialogs-messagebox	t26-user32-dialogs
 user32.dll	SendIMEMessageExA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	SendIMEMessageExW	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest

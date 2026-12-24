@@ -1,0 +1,51 @@
+list, SendMessageA:
+  add 0 1
+  insert 0 3
+  add a Unicode one 4
+  item 0: 5 w:61:70:70:6c:65 | 5 a:61:70:70:6c:65 | the lengths 5 5 | the next byte cc
+  item 1: 4 w:70:65:61:72 | 4 a:70:65:61:72 | the lengths 4 4 | the next byte cc
+  item 2: 6 w:63:61:66:e9:20:20ac | 6 a:63:61:66:e9:20:80 | the lengths 6 6 | the next byte cc
+  item 3: 0 w | 0 a | the lengths 0 0 | the next byte cc
+  item 4: 3 w:3042:78:e9 | 3 a:3f:78:e9 | the lengths 3 3 | the next byte cc
+  find 2 1 -1
+  find exactly 1 -1
+  select 2, the selection 2, another -1
+  no such item -1 -1 keep
+  5000 characters: 5000 5000 1
+list, owner-drawn:
+  no strings: 0 0, the values 1 1
+  its text 8: the value 1, nothing after it 1, the length 8
+  the value found: 1
+  with strings: 0
+  item 0: 6 w:63:61:66:e9:20:20ac | 6 a:63:61:66:e9:20:80 | the lengths 6 6 | the next byte cc
+list, a Unicode subclass, Unicode 1:
+  sees w:63:61:66:e9:20:20ac w:e9:74:e9 w:e9:74 w:63:61:66:e9:20:20ac
+  gives w:e9:74:e9 w:63:61:66:e9:20:20ac
+  the callers get 3 a:e9:74:e9, 6 w:63:61:66:e9:20:20ac
+  the lengths 3 6
+  found 0 1
+list, an ANSI subclass, Unicode 0:
+  sees a:63:61:66:e9:20:80 a:e9:74:e9 a:e9:74 a:63:61:66:e9:20:80
+  gives a:e9:74:e9 a:63:61:66:e9:20:80
+  the callers get 3 a:e9:74:e9, 6 w:63:61:66:e9:20:20ac
+  the lengths 3 6
+  found 0 1
+  CallWindowProcA 2
+  item 2: 6 w:63:61:66:e9:20:20ac | 6 a:63:61:66:e9:20:80 | the lengths 6 6 | the next byte cc
+  no strings: 1
+list, an ANSI superclass, Unicode 0:
+  sees a:63:61:66:e9:20:80 a:e9:74:e9 a:e9:74 a:63:61:66:e9:20:80
+  gives a:e9:74:e9 a:63:61:66:e9:20:80
+  the callers get 3 a:e9:74:e9, 6 w:63:61:66:e9:20:20ac
+  the lengths 3 6
+  found 0 1
+list, a Unicode superclass, Unicode 1:
+  sees w:63:61:66:e9:20:20ac w:e9:74:e9 w:e9:74 w:63:61:66:e9:20:20ac
+  gives w:e9:74:e9 w:63:61:66:e9:20:20ac
+  the callers get 3 a:e9:74:e9, 6 w:63:61:66:e9:20:20ac
+  the lengths 3 6
+  found 0 1
+SendMessageTimeoutA: 1 0
+  item 0: 6 w:63:61:66:e9:20:20ac | 6 a:63:61:66:e9:20:80 | the lengths 6 6 | the next byte cc
+another thread's list: 0
+  item 0: 6 w:63:61:66:e9:20:20ac | 6 a:63:61:66:e9:20:80 | the lengths 6 6 | the next byte cc

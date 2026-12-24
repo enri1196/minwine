@@ -3548,7 +3548,7 @@ user32.dll MessageBoxExW                            partial   # post-M9 row; as 
 user32.dll MessageBoxIndirectA                      partial   # post-M9 row; as MessageBoxA; MB_USERICON, the help id and callback (D397)
 user32.dll MessageBoxIndirectW                      partial   # post-M9 row; as MessageBoxW; MB_USERICON, the help id and callback (D397)
 user32.dll MessageBoxW                              partial   # post-M9 row; a #32770 dialog as Windows builds it; its layout is minwine's; no sound (D397)
-user32.dll SendDlgItemMessageA                      implemented   # post-M9 row; SendMessageA to the item (D397)
+user32.dll SendDlgItemMessageA                      tested   tests=conformance:m10_box_text_selfcheck   # post-M9 row; SendMessageA to the item (D397)
 user32.dll SendDlgItemMessageW                      implemented   # post-M9 row; SendMessageW to the item (D397)
 user32.dll SetDlgItemInt                            implemented   # post-M9 row; the number as WM_SETTEXT (D397)
 user32.dll SetDlgItemTextA                          implemented   # post-M9 row; WM_SETTEXT to the item; last error 0 (D397)

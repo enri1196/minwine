@@ -131,6 +131,20 @@ static void error_cases(void) {
         SetLastError(0);
         h = SetWindowsHookExW(WH_GETMESSAGE, nop_proc, self, 0);
         expect("install-global-exe-error", h ? 0 : GetLastError(), 1428);
+        // A module that is not loaded, for a low-level hook too (D1097).
+        static const int types[] = {WH_GETMESSAGE, WH_KEYBOARD_LL};
+        for (int i = 0; i < 2; i++) {
+            SetLastError(0);
+            h = SetWindowsHookExW(types[i], nop_proc, (HMODULE)0x7ffe43210000, 0);
+            expect(i ? "install-ll-no-such-module-error" : "install-global-no-such-module-error",
+                   h ? 0 : GetLastError(), 126);
+        }
+        // A hook that is installed leaves 0 (D1097).
+        SetLastError(5);
+        h = global_hook(WH_GETMESSAGE, nop_proc);
+        expect("install-global-dll", h != 0, 1);
+        expect("install-global-dll-error", GetLastError(), 0);
+        UnhookWindowsHookEx(h);
     }
     SetLastError(0);
     h = SetWindowsHookExW(WH_CBT, 0, 0, main_tid);

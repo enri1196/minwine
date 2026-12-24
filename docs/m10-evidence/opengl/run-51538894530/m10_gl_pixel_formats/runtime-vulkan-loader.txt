@@ -1,0 +1,7 @@
+mesa = https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+mesa-sha256 = c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+vulkan-loader = C:\Windows\System32\vulkan-1.dll (the system's)
+vulkan-loader-sha256 = 591d4c316a0a39f96792979ce5ebb1bb380f0015c30707ba7ac611b35ae01cfc
+vulkan-driver-registered = D:\a\minwine\minwine\binary\lvp_icd.x86_64.json (HKLM\SOFTWARE\Khronos\Vulkan\Drivers)
+vulkan-drivers-key = D:\a\minwine\minwine\binary\lvp_icd.x86_64.json
+vulkan-loader-version = 1.3.300.0

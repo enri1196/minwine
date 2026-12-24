@@ -2101,6 +2101,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Hiding or showing a window while its frames are presented no longer ends the
   display connection, for OpenGL, Direct3D and Vulkan (M10, D1089): a present and
   a hide or show of the same window take turns.
+- List box and combo box strings through the ANSI API (M10): `SendMessageA` with
+  LB_ADDSTRING, LB_FINDSTRING, LB_GETTEXT and their relatives, and the CB_* ones,
+  converts between the program's code page and Unicode, as do SendDlgItemMessageA,
+  SendMessageTimeoutA and CallWindowProcA. ANSI and Unicode subclasses each see
+  their own characters. The bytes were taken as UTF-16 before. An owner-drawn box
+  without strings keeps the program's values (D1098). Cases `m10_box_text` and
+  `m10_box_text_selfcheck`.
+- A global hook whose module is not loaded is refused with 126 (M10, D1097), as a native
+  run shows.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -11,6 +11,7 @@
 //! - [`scroll`]: scroll bars (D395): range, page and position, when a
 //!   window's bar shows, and the parts' layout and hit testing;
 //! - [`listbox`]: the ListBox control's index logic (D396);
+//! - [`boxtext`]: the list box and combo box messages that carry text;
 //! - [`dialog`]: dialog templates, dialog units, the tab and group order
 //!   and GetDlgItemInt's number (D397);
 //! - [`imagelist`]: comctl32's image-list layout and indexes (D398);
@@ -26,6 +27,7 @@
 
 #![no_std]
 
+pub mod boxtext;
 pub mod dialog;
 pub mod dwm;
 pub mod edit;

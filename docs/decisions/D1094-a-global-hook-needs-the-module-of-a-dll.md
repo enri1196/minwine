@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1097
 - **Superseded by:** —
 
 **Decision.** `SetWindowsHookExW` and `SetWindowsHookExA` refuse a global hook

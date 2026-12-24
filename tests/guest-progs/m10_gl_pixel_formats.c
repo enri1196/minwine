@@ -15,7 +15,8 @@
 //   check P-memory   a memory DC has formats, takes none, and has nothing to swap
 //   check P-swap     a swap of a window without a format is FALSE with 6
 //   check P-none     NULL, no handle, a deleted, a released DC and one of a
-//                    destroyed window are 0 with 6 for each function
+//                    destroyed window are 0 with 6 for each function; Windows
+//                    has 50 at times for a deleted or destroyed one (D1097)
 //   observe          a format and another one without opengl32.dll loaded
 //
 // The program has opengl32.dll loaded, as each one that draws with OpenGL does. In
@@ -31,13 +32,14 @@
 static int fails;
 
 // The result and the last error of one call; an error of -1 is one left alone.
-#define WANT(what, expr, result, code)                                                                                 \
+#define WANT(what, expr, result, code) WANT2(what, expr, result, code, code)
+#define WANT2(what, expr, result, code, other)                                                                         \
     do {                                                                                                               \
         SetLastError(UNTOUCHED);                                                                                       \
         long long r_ = (long long)(expr);                                                                              \
         long e_ = (long)GetLastError();                                                                                \
         e_ = e_ == UNTOUCHED ? -1 : e_;                                                                                \
-        if (r_ != (long long)(result) || e_ != (code)) {                                                               \
+        if (r_ != (long long)(result) || (e_ != (code) && e_ != (other))) {                                            \
             printf("FAIL %s: %lld error %ld, not %lld error %ld\n", what, r_, e_, (long long)(result), (long)(code));  \
             fails++;                                                                                                   \
         }                                                                                                              \
@@ -57,13 +59,15 @@ static HWND make(const char *class) {
 }
 
 /// Every function for a DC that is none, once SetPixelFormat was called.
-static void none(const char *what, HDC dc) {
+/// `gone`: it was one, for which Windows' error is 50 in some runs.
+static void none(const char *what, HDC dc, int gone) {
+    long other = gone ? ERROR_NOT_SUPPORTED : ERROR_INVALID_HANDLE;
     char name[64];
 #define NAME(f) (snprintf(name, sizeof name, "P-none %s, %s", what, f), name)
     descriptor();
-    WANT(NAME("ChoosePixelFormat"), ChoosePixelFormat(dc, &p), 0, ERROR_INVALID_HANDLE);
-    WANT(NAME("DescribePixelFormat"), DescribePixelFormat(dc, 1, sizeof p, &p), 0, ERROR_INVALID_HANDLE);
-    WANT(NAME("SetPixelFormat"), SetPixelFormat(dc, 1, &p), 0, ERROR_INVALID_HANDLE);
+    WANT2(NAME("ChoosePixelFormat"), ChoosePixelFormat(dc, &p), 0, ERROR_INVALID_HANDLE, other);
+    WANT2(NAME("DescribePixelFormat"), DescribePixelFormat(dc, 1, sizeof p, &p), 0, ERROR_INVALID_HANDLE, other);
+    WANT2(NAME("SetPixelFormat"), SetPixelFormat(dc, 1, &p), 0, ERROR_INVALID_HANDLE, other);
     WANT(NAME("GetPixelFormat"), GetPixelFormat(dc), 0, ERROR_INVALID_PIXEL_FORMAT);
     WANT(NAME("SwapBuffers"), SwapBuffers(dc), 0, ERROR_INVALID_HANDLE);
 #undef NAME
@@ -116,16 +120,16 @@ static int test(void) {
     WANT("P-memory GetPixelFormat", GetPixelFormat(memory), 0, ERROR_INVALID_PIXEL_FORMAT);
     WANT("P-memory SwapBuffers", SwapBuffers(memory), 1, -1);
 
-    none("NULL", NULL);
-    none("no handle", (HDC)(ULONG_PTR)0x7ffe4321);
+    none("NULL", NULL, 0);
+    none("no handle", (HDC)(ULONG_PTR)0x7ffe4321, 0);
     DeleteDC(memory);
-    none("a deleted DC", memory);
+    none("a deleted DC", memory, 1);
     DestroyWindow(w);
-    none("a destroyed window's", dc);
+    none("a destroyed window's", dc, 1);
     w = make("shared dc");
     dc = GetDC(w);
     ReleaseDC(w, dc);
-    none("a released DC", dc);
+    none("a released DC", dc, 0);
     DestroyWindow(w);
 
     FreeLibrary(gl);

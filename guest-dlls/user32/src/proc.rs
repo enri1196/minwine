@@ -13,6 +13,7 @@
 
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr};
+use controls::boxtext::{self, Text};
 use guest_common::field;
 use nt_types::abi::{CreateStructW, ExceptionRecord, disposition as disp};
 
@@ -196,7 +197,8 @@ pub fn convert_char(m: u32, wp: u64, to_ansi: bool) -> u64 {
 /// is ANSI (`from_ansi`) or Unicode, converting what the character sets
 /// change: WM_SETTEXT's string, WM_GETTEXT's buffer, the character
 /// messages' WPARAM, the names of WM_NCCREATE's and WM_CREATE's
-/// CREATESTRUCT (run r1, the aw family). Other messages pass unchanged.
+/// CREATESTRUCT (run r1, the aw family), and a list box's or combo box's
+/// strings, buffers and lengths ([`box_text`]). Other messages pass unchanged.
 #[allow(clippy::too_many_arguments)]
 pub fn call_proc(
     guard: Guard,
@@ -226,24 +228,122 @@ pub fn call_proc(
         m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_SETPASSWORDCHAR => {
             call4(guard, proc, hwnd, u64::from(msg), char_a_to_w(wp & 0xFF), lp)
         }
-        _ => with_text(msg, wp, lp, to_ansi, |wp, lp| call4(guard, proc, hwnd, u64::from(msg), wp, lp)),
+        _ => {
+            let call = |msg: u32, wp, lp| call4(guard, proc, hwnd, u64::from(msg), wp, lp);
+            match box_text(hwnd, msg) {
+                Some(Text::Out { length }) if lp > 0xFFFF => box_get_text(msg, length, wp, lp, to_ansi, call),
+                Some(Text::Length { text }) => box_text_length(msg, text, wp, lp, to_ansi, call),
+                _ => with_text(hwnd, msg, wp, lp, to_ansi, |wp, lp| call(msg, wp, lp)),
+            }
+        }
+    }
+}
+
+/// The text of a list box's or combo box's message, by its number and
+/// `hwnd`'s style: a program's class around the system's has a name of its own,
+/// and the numbers below WM_USER are the system's (Learn, WM_USER).
+fn box_text(hwnd: u64, msg: u32) -> Option<Text> {
+    boxtext::text_of(msg, || crate::controls::style_of(hwnd))
+}
+
+/// `f` with a copy of the string at `s` converted to ANSI (`to_ansi`) or
+/// Unicode from the other; `no_memory` and no call when there is none for it.
+pub fn with_string(s: u64, to_ansi: bool, no_memory: u64, f: impl FnOnce(u64) -> u64) -> u64 {
+    match if to_ansi { w_to_a(s) } else { a_to_w(s) } {
+        Some(b) => f(b.addr()),
+        None => no_memory,
     }
 }
 
 /// `f` with a message's parameters whose text goes in converted to ANSI
 /// (`to_ansi`) or Unicode from the other: WM_SETTEXT's string (0 and no call
 /// when there is no memory for it), the character messages' WPARAM, the
-/// names of WM_NCCREATE's and WM_CREATE's CREATESTRUCT. Other messages'
+/// names of WM_NCCREATE's and WM_CREATE's CREATESTRUCT, the string of a list
+/// box's or combo box's message (a number is none). Other messages'
 /// parameters pass unchanged.
-pub fn with_text(msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
+pub fn with_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
     match msg {
-        WM_SETTEXT if lp != 0 => {
-            let Some(b) = (if to_ansi { w_to_a(lp) } else { a_to_w(lp) }) else { return 0 };
-            f(wp, b.addr())
-        }
+        WM_SETTEXT if lp != 0 => with_string(lp, to_ansi, 0, |s| f(wp, s)),
         WM_NCCREATE | WM_CREATE if lp != 0 => with_names(lp, to_ansi, |cs| f(wp, cs)),
-        m => f(convert_char(m, wp, to_ansi), lp),
+        m => match box_text(hwnd, m) {
+            Some(Text::In { no_memory }) if lp > 0xFFFF => with_string(lp, to_ansi, no_memory, |s| f(wp, s)),
+            _ => f(convert_char(m, wp, to_ansi), lp),
+        },
     }
+}
+
+/// Item `wp`'s text from a list box or combo box whose procedure `call`
+/// reaches, as that procedure gives it (message `text`), in a buffer of the
+/// `n` characters it says and a NUL; the error it answers, or LB_ERR without
+/// memory.
+fn box_item(text: u32, wp: u64, n: u64, to_ansi: bool, call: impl Fn(u32, u64, u64) -> u64) -> Result<HeapBlock, u64> {
+    let unit = if to_ansi { 1 } else { 2 };
+    if n > i32::MAX as u64 {
+        return Err(boxtext::ERR);
+    }
+    let b = buf(unit * (n + 1)).ok_or(boxtext::ERR)?;
+    let r = call(text, wp, b.addr());
+    if (r as i64) < 0 { Err(r) } else { Ok(b) }
+}
+
+/// LB_GETTEXT and CB_GETLBTEXT (`msg`) across character sets. The caller's
+/// buffer has no size: Learn has it hold the text and its NUL, so the text goes
+/// in whole. The answer is its length in the caller's characters, "excluding the
+/// terminating null character".
+fn box_get_text(
+    msg: u32,
+    length: u32,
+    wp: u64,
+    lp: u64,
+    to_ansi: bool,
+    call: impl Fn(u32, u64, u64) -> u64 + Copy,
+) -> u64 {
+    let n = call(length, wp, 0);
+    if (n as i64) < 0 {
+        return n;
+    }
+    let item = match box_item(msg, wp, n, to_ansi, call) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    with_string(item.addr(), !to_ansi, boxtext::ERR, |s| {
+        let (n, unit) = if to_ansi { (ptr::wcslen(s) as u64, 2) } else { (ptr::strlen(s) as u64, 1) };
+        ptr::copy(lp, s, unit * (n + 1));
+        n
+    })
+}
+
+/// LB_GETTEXTLEN and CB_GETLBTEXTLEN (`msg`) across character sets: the
+/// text's length in the caller's characters. Learn lets the answer be larger,
+/// never smaller. A code page of single bytes has as many bytes as units, so the
+/// procedure's own answer does; another one's text is asked for and measured.
+fn box_text_length(
+    msg: u32,
+    text: u32,
+    wp: u64,
+    lp: u64,
+    to_ansi: bool,
+    call: impl Fn(u32, u64, u64) -> u64 + Copy,
+) -> u64 {
+    let n = call(msg, wp, lp);
+    if n as i64 <= 0 || max_char_size() == 1 {
+        return n;
+    }
+    let Ok(item) = box_item(text, wp, n, to_ansi, call) else { return n };
+    let with_nul = if to_ansi {
+        k::MultiByteToWideChar(0, 0, item.addr(), -1, 0, 0)
+    } else {
+        k::WideCharToMultiByte(0, 0, item.addr(), -1, 0, 0, 0, 0)
+    };
+    if with_nul > 0 { with_nul as u64 - 1 } else { n }
+}
+
+/// The most bytes a character of the process's ANSI code page takes.
+fn max_char_size() -> u32 {
+    // CPINFO, 20 bytes: MaxCharSize first.
+    let mut info = [0u32; 5];
+    k::GetCPInfo(0, ptr::addr_of(&mut info));
+    info[0]
 }
 
 /// `f` with the address of a copy of the CREATESTRUCT at `lp`, its names

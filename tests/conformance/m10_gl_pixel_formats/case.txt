@@ -5,8 +5,9 @@
 # destroyed window: values and last errors as Windows' own opengl32 gives them
 # (native run 51442191743, docs/m10-evidence/opengl/, the "system." lines of
 # m10_gl_probe). In native run 51456555842 the program had no opengl32.dll
-# loaded, and Windows forgot the format (D1095); it loads the DLL now, and has not
-# run on Windows since. Needs `cargo xtask mesa-stage` and a Wayland display.
+# loaded, and Windows forgot the format (D1095); it loads the DLL now. Native
+# run 51538894530 had error 50 in place of 6 in four checks of a deleted or
+# destroyed DC, which are accepted since (D1097). Needs `cargo xtask mesa-stage` and a Wayland display.
 exe = m10_gl_pixel_formats.exe
 since = M10
 oracle = no

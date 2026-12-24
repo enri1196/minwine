@@ -169,42 +169,21 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
 
 /// `f` with a sent message's parameters, its text converted to ANSI
 /// (`to_ansi`) or Unicode from the other: [`proc::with_text`]'s, and the
-/// string of a list box's, combo box's or edit control's message.
+/// string of an edit control's. Native run 51442191743 shows LB_ADDSTRING's
+/// and EM_REPLACESEL's converted; the other messages are inferred (D1093).
 fn sent_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
-    if lp > 0xFFFF && control_string(hwnd, msg) {
-        let Some(b) = (if to_ansi { proc::w_to_a(lp) } else { proc::a_to_w(lp) }) else { return 0 };
-        return f(wp, b.addr());
+    if lp > 0xFFFF && msg == crate::edit::EM_REPLACESEL && is_edit(hwnd) {
+        return proc::with_string(lp, to_ansi, 0, |s| f(wp, s));
     }
-    proc::with_text(msg, wp, lp, to_ansi, f)
+    proc::with_text(hwnd, msg, wp, lp, to_ansi, f)
 }
 
-/// Is the lParam of `msg` to window `hwnd` a string it hands to a control?
-/// Native run 51442191743 shows LB_ADDSTRING's and EM_REPLACESEL's converted;
-/// the other messages of the same controls are inferred (D1093). A list without
-/// strings has a program's own values there, and another class's message
-/// with such a number may too: neither is a string.
-fn control_string(hwnd: u64, msg: u32) -> bool {
-    use crate::{combo, controls, edit, listbox};
-    let has = |strings: fn(u32) -> bool| strings(controls::style_of(hwnd));
-    if msg == edit::EM_REPLACESEL {
-        is_class(hwnd, &[b"edit"])
-    } else if listbox::takes_string(msg) {
-        is_class(hwnd, &[b"listbox", b"combolbox"]) && has(listbox::has_strings)
-    } else if combo::takes_string(msg) {
-        is_class(hwnd, &[b"combobox"]) && has(combo::has_strings)
-    } else {
-        false
-    }
-}
-
-/// Is `hwnd`'s class one of `names` (lower case)?
-fn is_class(hwnd: u64, names: &[&[u8]]) -> bool {
+/// Is `hwnd`'s class Edit? Another class's message with an edit control's
+/// number may have a program's own values.
+fn is_edit(hwnd: u64) -> bool {
     let mut b = [0u16; 16];
     let n = crate::state::GetClassNameW(hwnd, ptr::addr_of(&mut b), 16).max(0) as usize;
-    names.iter().any(|name| {
-        n == name.len()
-            && b.iter().zip(*name).all(|(&u, &c)| u8::try_from(u).is_ok_and(|u| u.to_ascii_lowercase() == c))
-    })
+    n == 4 && b.iter().zip(b"edit").all(|(&u, &c)| u8::try_from(u).is_ok_and(|u| u.to_ascii_lowercase() == c))
 }
 
 nt_types::abi_struct! {
@@ -423,6 +402,13 @@ fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
     // the low-level hooks may have.
     let exe = field!(ptr::peb(), Peb.image_base_address).read();
     let module = if thread == 0 && module == exe { 0 } else { module };
+    // Another module has to be loaded, for a low-level hook too: 126 (native
+    // run 51538894530, D1097).
+    let named = thread == 0 && module != 0;
+    let mut name = [0u16; 260];
+    if named && crate::imports::GetModuleFileNameW(module, ptr::addr_of(&mut name), 260) == 0 {
+        return 0;
+    }
     let (h, e) = call_e(op::HOOK, &[hk::INSTALL, id as i64 as u64, proc, module, u64::from(thread), u64::from(ansi)]);
     if h == 0 {
         ptr::set_last_error(e);
@@ -430,6 +416,9 @@ fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
     }
     if let Some(c) = slot(id) {
         c.fetch_add(1, Ordering::AcqRel);
+    }
+    if named {
+        ptr::set_last_error(0);
     }
     h
 }

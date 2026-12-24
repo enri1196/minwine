@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** D1095
+- **Amended by:** D1095, D1097
 - **Superseded by:** —
 
 **Decision.** gdi32's `ChoosePixelFormat`, `DescribePixelFormat`,

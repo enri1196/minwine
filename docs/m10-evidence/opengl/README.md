@@ -1,7 +1,7 @@
 # M10: OpenGL, undrawn windows, hooks and HeapWalk on Windows
 
 Recorded 2026-12-23. The facts behind D1091 (the pace of windows that are not
-drawn), D1092 and D1095 (gdi32's pixel formats), D1093 and D1094 (hooks, HeapWalk). Each Windows
+drawn), D1092 and D1095 (gdi32's pixel formats), D1093, D1094 and D1097 (hooks, HeapWalk). Each Windows
 claim is marked **observed** (a line of the run) or **inferred**.
 
 ## Run 51442191743
@@ -40,7 +40,7 @@ Vulkan driver that runs on the processor only when asked, so Mesa has no pixel f
 only when nothing asked for Zink (D1087), so the case has the same outcome here.
 
 **Hooks** (`m10_exports_probe`, groups `hooks` and `cbt`) **[observed]**. minwine has
-the same lines now, all of them.
+the same lines now, but for those of a second window that Windows makes (D1097).
 
 **HeapWalk** (group `heap` and the `heap_*` ones) **[observed]**. minwine follows the
 order, the flags and the fields, not the sizes. Bad arguments are access violations on
@@ -66,11 +66,14 @@ The same workflow, runner image and Mesa DLLs, at commit 95eb43f8, recorded
 2): two checks failed, the second of two return hooks at WM_GETTEXT and the regions of
 a large heap. D1094 has both. The programs are corrected since.
 
-## Open
+## Run 51538894530
 
-The corrected programs have not run on Windows:
+The same workflow, runner image and Mesa DLLs, at commit 2fd8d690, recorded 2026-12-24:
+the programs as corrected after run 51456555842, with `hook_dll.dll`. The output is
+unedited, the programs are not kept.
 
-- `m10_exports_probe`, group `global`: every hook type with no module, the exe, a DLL and
-  no such module, and whether a DLL's global hook is called;
-- `m10_gl_pixel_formats` with `opengl32.dll` loaded, and after `FreeLibrary`;
-- `m10_gl_exports` with a DLL's global hook, and its selfcheck's regions of a large heap.
+| Folder | Exit code | Used by |
+|---|---|---|
+| `m10_exports_probe` | 0 | D1097: a global hook's module must be loaded (126); D1094's inferred parts hold |
+| `m10_gl_exports` | 0 | the golden, line by line; its selfcheck (group `gl_exports`) passes |
+| `m10_gl_pixel_formats` | 4 | D1095 holds; error 50 in place of 6 for some DCs that are gone (D1097) |

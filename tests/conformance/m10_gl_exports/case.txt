@@ -7,7 +7,8 @@
 # region entry and its end. Message-only windows (D543), no display. Case
 # m10_gl_exports_selfcheck checks the rest. Native runs 51442191743 and
 # 51456555842 answer alike but for the global hook, whose module was the exe
-# then, which Windows refuses (D1094). It is a DLL's now, not yet run on Windows.
+# then, which Windows refuses (D1094). It is a DLL's now, and native run 51538894530
+# has the golden's lines, all of them.
 exe = m10_gl_exports.exe
 files = hook_dll.dll
 since = M10

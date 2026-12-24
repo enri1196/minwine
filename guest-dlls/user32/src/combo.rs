@@ -15,6 +15,10 @@ use crate::listbox as lbm;
 use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
+use controls::boxtext::{
+    CB_ADDSTRING, CB_DIR, CB_FINDSTRING, CB_FINDSTRINGEXACT, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_INSERTSTRING,
+    CB_SELECTSTRING,
+};
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{
@@ -57,17 +61,10 @@ const WM_CTLCOLOREDIT: u32 = 0x133;
 const CB_GETEDITSEL: u32 = 0x140;
 const CB_LIMITTEXT: u32 = 0x141;
 const CB_SETEDITSEL: u32 = 0x142;
-const CB_ADDSTRING: u32 = 0x143;
 const CB_DELETESTRING: u32 = 0x144;
-const CB_DIR: u32 = 0x145;
 const CB_GETCOUNT: u32 = 0x146;
 const CB_GETCURSEL: u32 = 0x147;
-const CB_GETLBTEXT: u32 = 0x148;
-const CB_GETLBTEXTLEN: u32 = 0x149;
-const CB_INSERTSTRING: u32 = 0x14A;
 const CB_RESETCONTENT: u32 = 0x14B;
-const CB_FINDSTRING: u32 = 0x14C;
-const CB_SELECTSTRING: u32 = 0x14D;
 const CB_SETCURSEL: u32 = 0x14E;
 const CB_SHOWDROPDOWN: u32 = 0x14F;
 const CB_GETITEMDATA: u32 = 0x150;
@@ -78,7 +75,6 @@ const CB_GETITEMHEIGHT: u32 = 0x154;
 const CB_SETEXTENDEDUI: u32 = 0x155;
 const CB_GETEXTENDEDUI: u32 = 0x156;
 const CB_GETDROPPEDSTATE: u32 = 0x157;
-const CB_FINDSTRINGEXACT: u32 = 0x158;
 const CB_SETLOCALE: u32 = 0x159;
 const CB_GETLOCALE: u32 = 0x15A;
 const CB_GETTOPINDEX: u32 = 0x15B;
@@ -230,16 +226,6 @@ fn save(h: u64, st: &State) {
 
 fn kind(style: u32) -> u32 {
     style & 3
-}
-
-/// Does a combo box of `style` keep strings?
-pub(crate) fn has_strings(style: u32) -> bool {
-    style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) == 0 || style & CBS_HASSTRINGS != 0
-}
-
-/// The messages whose lParam is a string to a combo box that has strings.
-pub(crate) fn takes_string(m: u32) -> bool {
-    matches!(m, CB_ADDSTRING | CB_DIR | CB_INSERTSTRING | CB_FINDSTRING | CB_SELECTSTRING | CB_FINDSTRINGEXACT)
 }
 
 fn notify(h: u64, code: u32) {

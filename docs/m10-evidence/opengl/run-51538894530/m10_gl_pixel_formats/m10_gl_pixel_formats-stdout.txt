@@ -1,0 +1,7 @@
+observe a format: 1 of more than one: 1
+FAIL P-none a deleted DC, ChoosePixelFormat: 0 error 50, not 0 error 6
+FAIL P-none a deleted DC, DescribePixelFormat: 0 error 50, not 0 error 6
+FAIL P-none a deleted DC, SetPixelFormat: 0 error 50, not 0 error 6
+FAIL P-none a destroyed window's, ChoosePixelFormat: 0 error 50, not 0 error 6
+observe after FreeLibrary: loaded 0, a format 1, GetPixelFormat has it 0, another format 1, loaded 0
+FAIL: 4 failure(s)

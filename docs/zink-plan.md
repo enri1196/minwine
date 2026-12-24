@@ -492,8 +492,9 @@ follows CLAUDE.md's codegraph rule, with `codegraph_impact` before each edit.
 - **Second native run, 51456555842:** a global hook with the exe as its module is
   refused (D1094), and Windows keeps a pixel format only while `opengl32.dll` is loaded
   (D1095). The programs are corrected.
-- **Left, for the third native run:** the corrected `m10_exports_probe`,
-  `m10_gl_exports` and `m10_gl_pixel_formats`.
+- **Third and last native run, 51538894530:** the corrected `m10_exports_probe`,
+  `m10_gl_exports` and `m10_gl_pixel_formats`. D1094 and D1095 hold; a global hook's
+  module must be loaded (D1097).
 
 ### Slice 8. Speed
 

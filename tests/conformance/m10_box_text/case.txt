@@ -1,0 +1,10 @@
+# M10 (tests/guest-progs/m10_box_text.c): the strings of list box messages
+# between ANSI and Unicode senders, windows, subclasses and a program's own
+# classes around the system's: adding, inserting, finding, selecting, texts and
+# their lengths, as Learn documents them and Wine 11.23 answers alike; an
+# owner-drawn box without strings keeps the caller's value. Through
+# SendMessage, SendMessageTimeoutA, CallWindowProcA and from another thread.
+# Message-only windows (D543), no display. No native run of it yet. Case
+# m10_box_text_selfcheck has the combo box and the rest.
+exe = m10_box_text.exe
+since = M10
