@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1133 entries: 1120 active, 13 superseded.
+1134 entries: 1121 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1152,11 +1152,12 @@ is in `claude.md`, section "Decisions".
 | D1146 | M11 WoW64: Winsock and the small system DLLs for 32-bit programs | active | M11 | — | — | [D1146-m11-winsock-and-the-small-system-dlls-for-32-bit-programs.md](D1146-m11-winsock-and-the-small-system-dlls-for-32-bit-programs.md) |
 | D1147 | M11 WoW64: winmm and mmdevapi for 32-bit programs | active | M11 | — | — | [D1147-m11-winmm-and-mmdevapi-for-32-bit-programs.md](D1147-m11-winmm-and-mmdevapi-for-32-bit-programs.md) |
 | D1148 | usp10, setupapi, winhttp, gdiplus and rpcrt4 for 32-bit programs | active | M11 | — | — | [D1148-m11-usp10-setupapi-winhttp-gdiplus-and-rpcrt4-for-32-bit-programs.md](D1148-m11-usp10-setupapi-winhttp-gdiplus-and-rpcrt4-for-32-bit-programs.md) |
-| D1149 | M11 32-bit OpenGL on llvmpipe, environments across widths, and the 32-bit DLL set in the package (amends D1087, D1088, D1129) | active | M11 | — | — | [D1149-m11-32-bit-opengl-on-llvmpipe-environments-across-widths-and-the-32-bit-set-in-the-package.md](D1149-m11-32-bit-opengl-on-llvmpipe-environments-across-widths-and-the-32-bit-set-in-the-package.md) |
+| D1149 | M11 32-bit OpenGL on llvmpipe, environments across widths, and the 32-bit DLL set in the package (amends D1087, D1088, D1129) | active | M11 | D1155 | — | [D1149-m11-32-bit-opengl-on-llvmpipe-environments-across-widths-and-the-32-bit-set-in-the-package.md](D1149-m11-32-bit-opengl-on-llvmpipe-environments-across-widths-and-the-32-bit-set-in-the-package.md) |
 | D1150 | M11 the 32-bit C runtimes: ucrtbase, vcruntime140 and msvcrt for i686, x86 exception handling and x87 arithmetic (amends D1129, D1131) | active | M11 | — | — | [D1150-m11-the-32-bit-c-runtimes.md](D1150-m11-the-32-bit-c-runtimes.md) |
 | D1151 | M11 the last installer DLLs for i686, and a custom action server of the other width (amends D930, D931, D1129, D1132) | active | M11 | — | — | [D1151-m11-the-last-installer-dlls-for-i686-and-a-custom-action-server-of-the-other-width.md](D1151-m11-the-last-installer-dlls-for-i686-and-a-custom-action-server-of-the-other-width.md) |
 | D1152 | M11: a process says whether another one is 32-bit, and 32-bit GetWriteWatch (amends D1128, D1132) | active | M11 | — | — | [D1152-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md](D1152-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md) |
 | D1153 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 | D1154 | M11 WoW64: kernel32's newer functions and thread stops in 32-bit programs (amends D1106, D1112, D1118, D1122, D1129, D1139) | active | M11 | — | — | [D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md](D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md) |
+| D1155 | M11 32-bit games: Direct3D 8 to 11 and OpenGL over a converting Vulkan, without Direct3D 12 (amends D1149) | active | M11 | — | — | [D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md](D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md) |
 
 <!-- index:end -->
