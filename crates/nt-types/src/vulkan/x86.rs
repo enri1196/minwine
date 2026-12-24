@@ -72,12 +72,18 @@ pub enum Kind {
         len: Len,
         /// The driver writes through it.
         out: bool,
-        /// The specification lets a program leave an invalid pointer here
-        /// when the structure is ignored.
+        /// The specification says in words when this is a valid pointer
+        /// (`noautovalidity`): it may be anything where it is ignored.
         loose: bool,
     },
     /// `pNext`.
     Next,
+    /// A `VkBaseOutStructure*`: a chain of any of the registry's structures,
+    /// which the driver writes.
+    Chain,
+    /// The `VkDeferredOperationKHR` a command may be deferred on. The driver
+    /// would read the converted data after the call, so it gets none.
+    Deferred,
     /// [`UNIONS`]`[index]`, whose member the enumerant at the selector picks.
     Union { index: u16, selector32: u16, selector64: u16 },
     /// `VkDeviceOrHostAddress[Const]KHR`: a device address, or a pointer in a

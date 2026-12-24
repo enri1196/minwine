@@ -13,6 +13,7 @@ use nt_types::vulkan::{BLOCK_SLOTS, Dispatch};
 
 use super::*;
 use crate::layout::{field_u32, field_u64, set_field_u32, set_field_u64};
+use crate::memory::fake::{High, Low};
 use crate::x86::tests::Table;
 
 thread_local! {
@@ -109,7 +110,7 @@ impl Narrow<'_> {
                     narrow[to..to + usize::from(n)].copy_from_slice(&wide[from..from + usize::from(n)]);
                     continue;
                 }
-                Kind::HostAddress => {
+                Kind::HostAddress | Kind::Deferred => {
                     set_field_u64(narrow, to, word());
                     continue;
                 }
@@ -134,7 +135,7 @@ impl Narrow<'_> {
                 }
                 Kind::Size | Kind::Handle | Kind::Address | Kind::Name | Kind::Refused => word() as u32,
                 Kind::Dispatchable(kind) => self.value(kind, word()),
-                Kind::Next => self.chain(word()),
+                Kind::Next | Kind::Chain => self.chain(word()),
                 Kind::Pointer { to, len, .. } => {
                     let n = self.len(len, fields, &wide[base..]);
                     self.array(word(), to, n)
@@ -275,8 +276,9 @@ pub(super) fn call(
         Plan::Unconverted => panic!("{} has no conversion", command.name),
     }
     let mut next = |m: &dyn Memory, s: &mut dyn Scratch, i: u16, b: &[u64; BLOCK_SLOTS]| e.call(h, m, s, i, b);
-    let mut scratch: &FakeMemory = h.mem;
-    let r = crate::x86::call(&mut next, h.mem, &mut scratch, handles, index, &block);
+    // Neither side reaches the other's part, as in a process.
+    let (program, mut scratch) = (Low(h.mem), High(h.mem));
+    let r = crate::x86::call(&mut next, &program, &mut scratch, handles, index, &block);
     n.widen();
     match r {
         Ok(v) => Ok(v),

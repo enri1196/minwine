@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use nt_types::vulkan::x86::{BY_STYPE, Field, Kind, LAYOUTS, PLANS, Plan, UNCONVERTED, UNIONS, Union, by_name, passes};
-use nt_types::vulkan::{COMMANDS, Ret, command_index, extension, structure};
+use nt_types::vulkan::{COMMANDS, Command, EXTENSIONS, Origin, Ret, command_index, extension, structure};
 
 struct Member {
     name: &'static str,
@@ -156,6 +156,10 @@ fn everything_else_is_the_same_in_both() {
         if by_name(name).is_some() || inside.contains(name) || union(name).is_some() || one_member(name) {
             continue;
         }
+        // Nothing is one: a pointer to it is a chain.
+        if name == "VkBaseOutStructure" {
+            continue;
+        }
         assert_eq!(c.size.0, c.size.1, "{name}");
         for m in &c.members {
             assert_eq!(m.x86, m.x64, "{name}.{}", m.name);
@@ -174,6 +178,93 @@ fn stypes_lead_to_the_registrys_structures() {
         assert_eq!((l.name, l.size64), (s.name, s.size));
         assert_eq!((l.fields[0].at32, l.fields[0].kind), (0, Kind::Same(4)), "{}: sType", l.name);
         assert_eq!((l.fields[1].at32, l.fields[1].at64, l.fields[1].kind), (4, 8, Kind::Next), "{}", l.name);
+    }
+}
+
+/// A command's parameter as `vulkan-commands.txt` has it.
+struct Parameter {
+    ty: &'static str,
+    stars: usize,
+    /// Its size, and that of what it points to, on x86 and x86-64.
+    size: (u32, u32),
+    behind: (u32, u32),
+}
+
+/// Every command of the registry with its parameters; `None` for one that is
+/// not converted.
+fn commands() -> Vec<(&'static str, Option<Vec<Parameter>>)> {
+    let pair = |s: &str| {
+        let (a, b) = s.split_once('+').unwrap();
+        (a.parse().unwrap(), b.parse().unwrap())
+    };
+    lines(include_str!("data/vulkan-commands.txt"))
+        .map(|l| {
+            let (name, rest) = l.split_once(' ').unwrap_or((l, ""));
+            let parameter = |w: &'static str| {
+                let p: Vec<&str> = w.split(':').collect();
+                let ty = p[0].trim_end_matches('*');
+                Parameter { ty, stars: p[0].len() - ty.len(), size: pair(p[1]), behind: pair(p[2]) }
+            };
+            (name, (rest != "-").then(|| rest.split_whitespace().map(parameter).collect()))
+        })
+        .collect()
+}
+
+/// Which commands need nothing but their first handle converted, by the types
+/// of their parameters and the C compiler's layouts, for every command.
+#[test]
+fn a_command_passes_when_its_types_are_the_same() {
+    let all = compiled();
+    // The same bytes, without a pointer in them.
+    fn same(all: &HashMap<&str, Compiled>, ty: &str) -> bool {
+        all.get(ty).is_none_or(|c| {
+            c.size.0 == c.size.1 && c.members.iter().all(|m| m.x86 == m.x64 && m.ty != "*" && same(all, m.ty))
+        })
+    }
+    const DISPATCHABLE: [&str; 5] = ["VkInstance", "VkPhysicalDevice", "VkDevice", "VkQueue", "VkCommandBuffer"];
+    let commands = commands();
+    assert_eq!(commands.len(), COMMANDS.len());
+    let mut n = 0;
+    for (i, (c, (name, parameters))) in COMMANDS.iter().zip(&commands).enumerate() {
+        assert_eq!(c.name, *name);
+        let Some(parameters) = parameters else {
+            assert_eq!(PLANS[i], Plan::Unconverted, "{name}");
+            continue;
+        };
+        assert_eq!(parameters.len(), usize::from(c.params), "{name}");
+        let passing = |(k, p): (usize, &Parameter)| match p.stars {
+            0 if DISPATCHABLE.contains(&p.ty) => k == 0,
+            0 => p.size.0 == p.size.1,
+            // It is NULL for the driver.
+            1 if p.ty == "VkAllocationCallbacks" => true,
+            1 => p.behind.0 == p.behind.1 && same(&all, p.ty),
+            _ => false,
+        };
+        // A handle of the kind that another argument names may be one of the
+        // dispatchable ones.
+        let object = parameters.iter().any(|p| p.stars == 0 && p.ty.ends_with("ObjectType"));
+        let expected = c.ret != Ret::Ptr && !object && parameters.iter().enumerate().all(passing);
+        assert_eq!(passes(i as u16), expected, "{name}");
+        n += usize::from(expected);
+
+        // A `VkDeferredOperationKHR` is for deferring, but for the commands of
+        // the operation itself.
+        let own = extension_of(c).contains(&"VK_KHR_deferred_host_operations");
+        for (k, _) in parameters.iter().enumerate().filter(|(_, p)| p.ty == "VkDeferredOperationKHR" && p.stars == 0) {
+            match PLANS[i] {
+                Plan::Converts(fields, _) => assert_eq!(fields[k].kind, Kind::Deferred, "{name}"),
+                _ => assert!(own, "{name}"),
+            }
+        }
+    }
+    // And the two whose result is a pointer, `vkGet*ProcAddr`, have the plan.
+    assert_eq!((n, PLANS.iter().filter(|p| **p == Plan::Passes).count()), (351, 353));
+}
+
+fn extension_of(c: &Command) -> Vec<&'static str> {
+    match c.origin {
+        Origin::Core(_) => Vec::new(),
+        Origin::Extensions(list) => list.iter().map(|&i| EXTENSIONS[usize::from(i)].name).collect(),
     }
 }
 

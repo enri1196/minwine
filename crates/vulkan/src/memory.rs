@@ -162,16 +162,32 @@ pub(crate) mod fake {
         /// Mapped regions: base -> bytes.
         regions: RefCell<BTreeMap<u64, Vec<u8>>>,
         next: RefCell<u64>,
+        /// The next address of [`FakeMemory::high`].
+        next_high: RefCell<u64>,
     }
+
+    /// The part of a [`FakeMemory`] below 4 GiB, which is a 32-bit program's.
+    pub struct Low<'a>(pub &'a FakeMemory);
+
+    /// The part above, as scratch buffers.
+    pub struct High<'a>(pub &'a FakeMemory);
 
     impl FakeMemory {
         pub fn new() -> FakeMemory {
-            FakeMemory { regions: RefCell::new(BTreeMap::new()), next: RefCell::new(0x7000_0000) }
+            FakeMemory {
+                regions: RefCell::new(BTreeMap::new()),
+                next: RefCell::new(0x7000_0000),
+                next_high: RefCell::new(0x7E00_0000_0000),
+            }
         }
 
         /// Maps `data` at a fresh address.
         pub fn map(&self, data: &[u8]) -> u64 {
-            let mut next = self.next.borrow_mut();
+            self.map_at(&self.next, data)
+        }
+
+        fn map_at(&self, next: &RefCell<u64>, data: &[u8]) -> u64 {
+            let mut next = next.borrow_mut();
             let addr = *next;
             *next += (data.len() as u64).div_ceil(0x100).max(1) * 0x100 + 0x100;
             self.regions.borrow_mut().insert(addr, data.to_vec());
@@ -207,6 +223,32 @@ pub(crate) mod fake {
 
         fn write(&self, addr: u64, data: &[u8]) -> Result<(), Fault> {
             self.with(addr, data.len(), |b| b.copy_from_slice(data))
+        }
+    }
+
+    impl Memory for Low<'_> {
+        fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
+            if addr >> 32 == 0 { self.0.read(addr, buf) } else { Err(Fault) }
+        }
+
+        fn write(&self, addr: u64, data: &[u8]) -> Result<(), Fault> {
+            if addr >> 32 == 0 { self.0.write(addr, data) } else { Err(Fault) }
+        }
+    }
+
+    impl Memory for High<'_> {
+        fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
+            if addr >> 32 != 0 { self.0.read(addr, buf) } else { Err(Fault) }
+        }
+
+        fn write(&self, addr: u64, data: &[u8]) -> Result<(), Fault> {
+            if addr >> 32 != 0 { self.0.write(addr, data) } else { Err(Fault) }
+        }
+    }
+
+    impl Scratch for High<'_> {
+        fn alloc(&mut self, len: usize) -> u64 {
+            self.0.map_at(&self.0.next_high, &vec![0; len])
         }
     }
 

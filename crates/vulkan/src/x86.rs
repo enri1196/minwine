@@ -27,7 +27,7 @@ pub(crate) mod tests;
 use core::mem::offset_of;
 use std::cell::RefCell;
 
-use nt_types::vulkan::x86::{PLANS, Plan, Side};
+use nt_types::vulkan::x86::{Field, Kind, PLANS, Plan, Side};
 use nt_types::vulkan::{BLOCK_SLOTS, COMMANDS, Command, Dispatch, Ret, command, result};
 
 use crate::engine::CallError;
@@ -73,7 +73,9 @@ impl From<CallError> for Error {
 /// a pool's command buffers with it. [`Dispatch::Global`], which no handle is,
 /// stands for one here: [`call`] announces a new pool with
 /// `to_program(Global, pool, device)`, ignores the value, and forgets it when
-/// the pool is destroyed.
+/// the pool is destroyed. `pool` is not the driver's handle, which two devices
+/// may both have, but a number [`call`] makes from the device and that handle:
+/// its top bit is set, so it is no address either.
 ///
 /// [`call`] asks for a new handle's value after a call that made it, and
 /// forgets one before the call that destroys it: the driver may give the same
@@ -123,6 +125,22 @@ const fn index_of(name: &str) -> u16 {
     panic!("no such command")
 }
 
+/// The number that stands for a command pool in [`Handles`] (D1164): the
+/// device's address and the pool's handle, mixed. For one device no two pools
+/// share all 64 bits before the top one is set; across devices, and for that
+/// bit, it is a 63-bit hash.
+fn pool_key(device: u64, pool: u64) -> u64 {
+    // The finalizer of SplitMix64.
+    let mix = |mut z: u64| {
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    mix(pool ^ mix(device)) | 1 << 63
+}
+
+const VK_OPERATION_NOT_DEFERRED_KHR: u64 = 1_000_268_003;
+
 const DESTROY_INSTANCE: u16 = index_of("vkDestroyInstance");
 const DESTROY_DEVICE: u16 = index_of("vkDestroyDevice");
 const CREATE_COMMAND_POOL: u16 = index_of("vkCreateCommandPool");
@@ -164,12 +182,16 @@ pub fn call(
     without_allocator(c, &mut block);
 
     let device = block[0];
-    // The driver's handle that what the call makes belongs to.
-    let parent = match index {
+    let pool = match index {
         ALLOCATE_COMMAND_BUFFERS => {
             let info = u64::from(args[1] as u32);
             mem.read_u64(info + offset_of!(layout::CommandBufferAllocateInfo, command_pool) as u64)?
         }
+        _ => 0,
+    };
+    // The driver's handle that what the call makes belongs to.
+    let parent = match index {
+        ALLOCATE_COMMAND_BUFFERS => pool_key(device, pool),
         _ if c.dispatch == Dispatch::Global => 0,
         _ => device,
     };
@@ -208,7 +230,7 @@ pub fn call(
                 run(if kind == Dispatch::Instance { DESTROY_INSTANCE } else { DESTROY_DEVICE }, &undo)?;
             }
             Dispatch::CommandBuffer => {
-                undo[..4].copy_from_slice(&[device, parent, orphans.len() as u64, at]);
+                undo[..4].copy_from_slice(&[device, pool, orphans.len() as u64, at]);
                 run(FREE_COMMAND_BUFFERS, &undo)?;
             }
             // Those are the driver's own, and nobody frees them.
@@ -222,7 +244,13 @@ pub fn call(
     }
     if index == CREATE_COMMAND_POOL && made {
         let pool = mem.read_u64(u64::from(args[3] as u32))?;
-        let _ = handles.to_program(Dispatch::Global, pool, device);
+        let _ = handles.to_program(Dispatch::Global, pool_key(device, pool), device);
+    }
+    // The driver was given no operation, so it did the work in the call. The
+    // program's stays as it was made: complete, with VK_SUCCESS.
+    let deferrable = |(f, &a): (&Field, &u64)| f.kind == Kind::Deferred && a != 0;
+    if c.ret == Ret::I32 && r as u32 == 0 && fields.iter().zip(args).any(deferrable) {
+        return Ok(VK_OPERATION_NOT_DEFERRED_KHR);
     }
     Ok(r)
 }
@@ -246,7 +274,7 @@ fn passes(
     let gone = match index {
         DESTROY_INSTANCE => (Dispatch::Instance, block[0]),
         DESTROY_DEVICE => (Dispatch::Device, block[0]),
-        DESTROY_COMMAND_POOL => (Dispatch::Global, block[1]),
+        DESTROY_COMMAND_POOL if block[1] != 0 => (Dispatch::Global, pool_key(block[0], block[1])),
         _ => (Dispatch::Global, 0),
     };
     if gone.1 != 0 {

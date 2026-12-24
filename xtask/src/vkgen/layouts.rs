@@ -18,21 +18,12 @@ use crate::util::{self, Result};
 pub const LAYOUTS: &str = "crates/nt-types/src/vulkan/layouts.rs";
 /// The C compiler's sizes and offsets.
 pub const COMPILED: &str = "crates/nt-types/tests/data/vulkan-layouts.txt";
+/// The commands' parameters, with its sizes.
+pub const COMPILED_COMMANDS: &str = "crates/nt-types/tests/data/vulkan-commands.txt";
 
-/// Pointers a program may leave invalid where the specification says the
-/// structure is ignored ("ignored if", for `VkGraphicsPipelineCreateInfo` and
-/// `VkCommandBufferBeginInfo`).
-const LOOSE: [(&str, &str); 9] = [
-    ("VkGraphicsPipelineCreateInfo", "pVertexInputState"),
-    ("VkGraphicsPipelineCreateInfo", "pInputAssemblyState"),
-    ("VkGraphicsPipelineCreateInfo", "pTessellationState"),
-    ("VkGraphicsPipelineCreateInfo", "pViewportState"),
-    ("VkGraphicsPipelineCreateInfo", "pRasterizationState"),
-    ("VkGraphicsPipelineCreateInfo", "pMultisampleState"),
-    ("VkGraphicsPipelineCreateInfo", "pDepthStencilState"),
-    ("VkGraphicsPipelineCreateInfo", "pColorBlendState"),
-    ("VkCommandBufferBeginInfo", "pInheritanceInfo"),
-];
+/// The extension of `VkDeferredOperationKHR`: its own commands work on an
+/// operation, every other one with such a parameter may be deferred on it.
+const DEFERRED: &str = "VK_KHR_deferred_host_operations";
 
 /// A string the driver returns, which the specification lets be NULL.
 const NAMES: [(&str, &str); 1] = [("VkDisplayPropertiesKHR", "displayName")];
@@ -93,6 +84,9 @@ struct Decl {
     stars: usize,
     /// Declared `const` (what it points to).
     constant: bool,
+    /// `noautovalidity`: the specification says in words when it is valid,
+    /// so a pointer may be anything where it is ignored.
+    loose: bool,
     dims: Vec<u32>,
     bits: Option<u32>,
     len: Option<String>,
@@ -114,6 +108,8 @@ enum K {
     Name,
     Pointer { to: To, len: Len, out: bool, loose: bool },
     Next,
+    Chain,
+    Deferred,
     Union { name: String, selector: (u32, u32) },
     HostAddress,
     Refused(&'static str),
@@ -159,6 +155,8 @@ struct Model {
     order: Vec<String>,
     values: HashMap<String, u32>,
     commands: HashMap<String, Vec<Decl>>,
+    /// The commands that may answer `VK_OPERATION_DEFERRED_KHR`.
+    defer: BTreeSet<String>,
     aliases: HashMap<String, String>,
     /// The extensions that bring a type or command, and whether every one of
     /// them is another platform's; core ones are not here.
@@ -193,6 +191,7 @@ fn decl(owner: &str, m: &Element, constants: &HashMap<String, u32>) -> Result<De
         ty,
         stars: before.matches('*').count(),
         constant: before.contains("const"),
+        loose: m.attr("noautovalidity") == Some("true"),
         dims,
         bits,
         len: m.attr("len").map(|l| l.split(',').next().unwrap_or(l).to_string()),
@@ -210,6 +209,7 @@ fn plain(name: &str, ty: &str, stars: usize) -> Decl {
         ty: ty.into(),
         stars,
         constant: false,
+        loose: false,
         dims: Vec::new(),
         bits: None,
         len: None,
@@ -355,7 +355,7 @@ impl Model {
             types.insert(name, t);
         }
 
-        let mut commands = HashMap::new();
+        let (mut commands, mut defer) = (HashMap::new(), BTreeSet::new());
         let mut aliases = HashMap::new();
         for c in
             root.element("commands").ok_or("vk.xml: no <commands>")?.elements("command").filter(|c| c.for_vulkan("api"))
@@ -376,6 +376,9 @@ impl Model {
                     Ok(d)
                 })
                 .collect();
+            if c.attr("successcodes").is_some_and(|s| s.split(',').any(|c| c == "VK_OPERATION_DEFERRED_KHR")) {
+                defer.insert(name.clone());
+            }
             commands.insert(name, params?);
         }
 
@@ -416,7 +419,18 @@ impl Model {
         let foreign =
             brought.keys().filter(|n| !core.contains(*n) && !native.contains(*n)).cloned().collect::<BTreeSet<_>>();
         brought.retain(|n, _| !core.contains(n));
-        Ok(Model { types, order, values, commands, aliases, brought, foreign, required, memo: RefCell::default() })
+        Ok(Model {
+            types,
+            order,
+            values,
+            commands,
+            defer,
+            aliases,
+            brought,
+            foreign,
+            required,
+            memo: RefCell::default(),
+        })
     }
 
     /// The name and type an alias chain ends at.
@@ -620,6 +634,8 @@ impl Model {
             }
         } else if m.name == "pNext" {
             K::Next
+        } else if name == "VkBaseOutStructure" && m.stars == 1 && !m.constant {
+            K::Chain
         } else if owned(&NAMES) {
             K::Name
         } else {
@@ -650,9 +666,7 @@ impl Model {
             let to = if m.stars == 2 && to.is_none() { Some(To::Address) } else { to };
             match to {
                 None => K::Address,
-                Some(to) => {
-                    K::Pointer { to, len: self.len(owner, members, at, m)?, out: !m.constant, loose: owned(&LOOSE) }
-                }
+                Some(to) => K::Pointer { to, len: self.len(owner, members, at, m)?, out: !m.constant, loose: m.loose },
             }
         };
         out.push(F { at: at_m, kind });
@@ -703,6 +717,15 @@ impl Model {
         let mut out = Vec::new();
         for (p, at_p) in params.iter().zip(&at) {
             self.field(target, params, &at, p, at_p.unwrap_or_default(), &mut out)?;
+        }
+        let own = self.by(target).iter().any(|e| e == DEFERRED);
+        for (p, f) in params.iter().zip(&mut out) {
+            if p.stars == 0 && p.ty == "VkDeferredOperationKHR" && !own {
+                f.kind = K::Deferred;
+            }
+        }
+        if self.defer.contains(target) && !out.iter().any(|f| f.kind == K::Deferred) {
+            return Err(format!("{command}: deferred without an operation"));
         }
         // A value narrower than its slot is zero-extended there.
         for f in &mut out {
@@ -913,6 +936,8 @@ pub fn render(xml: &str, order: &[&str]) -> Result<String> {
                 format!("Pointer {{ to: {}, len: {}, out: {out}, loose: {loose} }}", to(t), len(l))
             }
             K::Next => "Next".into(),
+            K::Chain => "Chain".into(),
+            K::Deferred => "Deferred".into(),
             K::Union { name, selector } => format!(
                 "Union {{ index: {}, selector32: {}, selector64: {} }}",
                 unions[name.as_str()],
@@ -1018,7 +1043,7 @@ fn passes(fields: &[F]) -> bool {
 
 /// `cargo xtask vk-gen <vk.xml> --compile <include dir>`: the C compiler's
 /// sizes and offsets of every structure the tables and commands know, from the
-/// pinned registry's own headers, into [`COMPILED`].
+/// pinned registry's own headers, into [`COMPILED`] and [`COMPILED_COMMANDS`].
 pub fn probe(root: &Path, xml: &str, order: &[&str], headers: &Path) -> Result<()> {
     let m = Model::parse(xml)?;
     let t = Tables::build(&m, order)?;
@@ -1057,6 +1082,20 @@ pub fn probe(root: &Path, xml: &str, order: &[&str], headers: &Path) -> Result<(
         }
         entries += 1 + 2 * members.len();
         rows.push((n.clone(), members));
+    }
+    // Each parameter's size, and that of what it points to.
+    let parameters: Vec<Option<&Vec<Decl>>> = order
+        .iter()
+        .zip(&t.plans)
+        .map(|(n, plan)| plan.is_ok().then(|| &m.commands[m.aliases.get(*n).map_or(*n, String::as_str)]))
+        .collect();
+    for p in parameters.iter().flatten().flat_map(|ps| ps.iter()) {
+        let own = if p.stars > 0 { "void*" } else { &p.ty };
+        let _ = match (p.stars, p.ty.as_str()) {
+            (0, _) | (_, "void") => writeln!(c, "sizeof({own}), 0,"),
+            _ => writeln!(c, "sizeof({own}), sizeof({}),", p.ty),
+        };
+        entries += 2;
     }
     c.push_str("};\n");
     let dir = root.join("target/vk-layouts");
@@ -1107,6 +1146,23 @@ pub fn probe(root: &Path, xml: &str, order: &[&str], headers: &Path) -> Result<(
         s.push('\n');
     }
     util::write(&root.join(COMPILED), &s)?;
+    let mut s = format!(
+        "# The parameters of Vulkan's commands and their sizes on 32-bit and 64-bit Windows, as the C compiler\n\
+         # has them (`cargo xtask vk-gen <vk.xml> --compile <include dir>`, D1160). Do not edit.\n\
+         # Registry: {PIN_VERSION}.\n\
+         # <command>, then per parameter <type>[*]:<size, x86>+<size, x86-64>:<size of what it points to>, 0+0 for\n\
+         # a value and for void. `-` for a command that is not converted.\n"
+    );
+    for (name, params) in order.iter().zip(&parameters) {
+        s.push_str(name);
+        for p in params.map_or(&[][..], Vec::as_slice) {
+            let (own, behind) = (both()?, both()?);
+            let stars = "*".repeat(p.stars);
+            let _ = write!(s, " {}{stars}:{}+{}:{}+{}", p.ty, own.0, own.1, behind.0, behind.1);
+        }
+        s.push_str(if params.is_some() { "\n" } else { " -\n" });
+    }
+    util::write(&root.join(COMPILED_COMMANDS), &s)?;
     println!("vk-gen: {} structures compiled into {COMPILED}", rows.len());
     Ok(())
 }
@@ -1121,7 +1177,12 @@ mod tests {
 <type category="basetype">typedef <type>uint64_t</type> <name>VkDeviceSize</name>;</type>
 <type category="handle"><type>VK_DEFINE_HANDLE</type>(<name>VkDevice</name>)</type>
 <type category="handle"><type>VK_DEFINE_NON_DISPATCHABLE_HANDLE</type>(<name>VkThing</name>)</type>
+<type category="handle"><type>VK_DEFINE_NON_DISPATCHABLE_HANDLE</type>(<name>VkDeferredOperationKHR</name>)</type>
 <type category="enum" name="VkStructureType"/>
+<type category="enum" name="VkResult"/>
+<type category="struct" name="VkBaseOutStructure">
+<member><type>VkStructureType</type> <name>sType</name></member>
+<member>struct <type>VkBaseOutStructure</type>* <name>pNext</name></member></type>
 <type category="struct" name="VkPart"><member><type>uint32_t</type> <name>x</name></member></type>
 <type category="struct" name="VkShaderStatisticsInfoAMD"><member><type>size_t</type> <name>n</name></member></type>
 <type category="struct" name="VkInfo">
@@ -1153,11 +1214,22 @@ mod tests {
 <param><type>VkDevice</type> <name>device</name></param>
 <param><type>uint32_t</type>* <name>pCount</name></param>
 <param len="pCount"><type>VkInfo</type>* <name>pInfos</name></param></command>
+<command successcodes="VK_SUCCESS,VK_OPERATION_DEFERRED_KHR"><proto><type>VkResult</type> <name>vkMake</name></proto>
+<param><type>VkDevice</type> <name>device</name></param>
+<param optional="true"><type>VkDeferredOperationKHR</type> <name>deferredOperation</name></param>
+<param noautovalidity="true">const <type>VkInfo</type>* <name>pInfo</name></param>
+<param><type>VkBaseOutStructure</type>* <name>pAny</name></param></command>
+<command successcodes="VK_SUCCESS"><proto><type>VkResult</type> <name>vkJoin</name></proto>
+<param><type>VkDevice</type> <name>device</name></param>
+<param><type>VkDeferredOperationKHR</type> <name>operation</name></param></command>
 </commands>
 <feature api="vulkan" name="VK_VERSION_1_0" number="1.0"><require>
-<type name="VkInfo"/><type name="VkOdd"/><command name="vkSet"/><command name="vkGet"/>
+<type name="VkInfo"/><type name="VkOdd"/><command name="vkSet"/><command name="vkGet"/><command name="vkMake"/>
 </require></feature>
-<extensions></extensions>
+<extensions>
+<extension name="VK_KHR_deferred_host_operations" number="269" supported="vulkan"><require>
+<type name="VkDeferredOperationKHR"/><command name="vkJoin"/></require></extension>
+</extensions>
 </registry>"#;
 
     fn f(at32: u32, at64: u32, kind: K) -> F {
@@ -1173,7 +1245,7 @@ mod tests {
         assert_eq!(m.layout("VkInfo", Width::X64), Some((80, 8)));
         assert_eq!(m.layout("VkOdd", Width::X86), None);
 
-        let t = Tables::build(&m, &["vkSet", "vkGet"]).unwrap();
+        let t = Tables::build(&m, &["vkSet", "vkGet", "vkMake", "vkJoin"]).unwrap();
         let strings = K::Pointer { to: To::Address, len: Len::At(24), out: false, loose: false };
         assert_eq!(
             t.layouts["VkInfo"],
@@ -1195,5 +1267,19 @@ mod tests {
         );
         let infos = K::Pointer { to: To::Struct("VkInfo".into()), len: Len::Behind(8), out: true, loose: false };
         assert_eq!(t.plans[1].as_ref().unwrap()[2], f(16, 16, infos));
+
+        let info = K::Pointer { to: To::Struct("VkInfo".into()), len: Len::One, out: false, loose: true };
+        let device = f(0, 0, K::Dispatchable("Device"));
+        assert_eq!(
+            t.plans[2],
+            Ok(vec![device.clone(), f(8, 8, K::Deferred), f(16, 16, info), f(24, 24, K::Chain)]),
+            "it may be deferred, and answers with any structure"
+        );
+        assert_eq!(t.plans[3], Ok(vec![device, f(8, 8, K::Same(8))]), "an operation's own command");
+        // One that may be deferred without an operation to say so.
+        let m = Model::parse(
+            &XML.replace("<command><proto>", "<command successcodes=\"VK_OPERATION_DEFERRED_KHR\"><proto>"),
+        );
+        assert!(Tables::build(&m.unwrap(), &["vkSet"]).is_err());
     }
 }

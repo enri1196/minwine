@@ -47,6 +47,60 @@ pub struct GraphicsPipelineCreateInfo {
     pub p_dynamic_state: u32,
 }
 
+/// `VkGraphicsShaderGroupCreateInfoNV`.
+#[repr(C)]
+pub struct GraphicsShaderGroupCreateInfo {
+    pub s_type: u32,
+    pub p_next: u32,
+    pub stage_count: u32,
+    pub p_stages: u32,
+    pub p_vertex_input_state: u32,
+    pub p_tessellation_state: u32,
+}
+
+/// `VkGraphicsPipelineLibraryCreateInfoEXT`.
+#[repr(C)]
+pub struct GraphicsPipelineLibraryCreateInfo {
+    pub s_type: u32,
+    pub p_next: u32,
+    pub flags: u32,
+}
+
+/// `VkPipelineLibraryCreateInfoKHR`.
+#[repr(C)]
+pub struct PipelineLibraryCreateInfo {
+    pub s_type: u32,
+    pub p_next: u32,
+    pub library_count: u32,
+    pub p_libraries: u32,
+}
+
+/// `VkPipelineCreateFlags2CreateInfo`, whose flags are 64 bits: the low half.
+#[repr(C)]
+pub struct PipelineCreateFlags2CreateInfo {
+    pub s_type: u32,
+    pub p_next: u32,
+    pub flags: u32,
+    pub flags_high: u32,
+}
+
+/// `VkPipelineViewportShadingRateImageStateCreateInfoNV`.
+#[repr(C)]
+pub struct PipelineViewportShadingRateImageStateCreateInfo {
+    pub s_type: u32,
+    pub p_next: u32,
+    pub shading_rate_image_enable: u32,
+    pub viewport_count: u32,
+    pub p_shading_rate_palettes: u32,
+}
+
+/// `VkShadingRatePaletteNV`.
+#[repr(C)]
+pub struct ShadingRatePalette {
+    pub entry_count: u32,
+    pub p_entries: u32,
+}
+
 /// `VkPipelineRasterizationStateCreateInfo`, up to `rasterizerDiscardEnable`.
 #[repr(C)]
 pub struct PipelineRasterizationStateCreateInfo {
@@ -100,6 +154,8 @@ mod tests {
         use GraphicsPipelineCreateInfo as G;
         for at in [
             offset_of!(G, p_stages),
+            offset_of!(G, p_vertex_input_state),
+            offset_of!(G, p_input_assembly_state),
             offset_of!(G, p_tessellation_state),
             offset_of!(G, p_viewport_state),
             offset_of!(G, p_rasterization_state),
@@ -109,6 +165,27 @@ mod tests {
             offset_of!(G, p_dynamic_state),
         ] {
             assert!(matches!(kind("VkGraphicsPipelineCreateInfo", at), Kind::Pointer { .. }), "{at}");
+        }
+        let group = "VkGraphicsShaderGroupCreateInfoNV";
+        for at in [
+            offset_of!(GraphicsShaderGroupCreateInfo, p_stages),
+            offset_of!(GraphicsShaderGroupCreateInfo, p_vertex_input_state),
+            offset_of!(GraphicsShaderGroupCreateInfo, p_tessellation_state),
+        ] {
+            assert!(matches!(kind(group, at), Kind::Pointer { loose, .. } if loose == (at > 12)), "{at}");
+        }
+        let palettes = "VkPipelineViewportShadingRateImageStateCreateInfoNV";
+        let at = offset_of!(PipelineViewportShadingRateImageStateCreateInfo, p_shading_rate_palettes);
+        assert!(matches!(kind(palettes, at), Kind::Pointer { loose: true, .. }));
+        for (name, size) in [
+            (group, size_of::<GraphicsShaderGroupCreateInfo>()),
+            (palettes, size_of::<PipelineViewportShadingRateImageStateCreateInfo>()),
+            ("VkShadingRatePaletteNV", size_of::<ShadingRatePalette>()),
+            ("VkGraphicsPipelineLibraryCreateInfoEXT", size_of::<GraphicsPipelineLibraryCreateInfo>()),
+            ("VkPipelineLibraryCreateInfoKHR", size_of::<PipelineLibraryCreateInfo>()),
+            ("VkPipelineCreateFlags2CreateInfo", size_of::<PipelineCreateFlags2CreateInfo>()),
+        ] {
+            assert_eq!(size, by_name(name).unwrap().size32 as usize, "{name}");
         }
         let stage = by_name("VkPipelineShaderStageCreateInfo").unwrap();
         assert_eq!(size_of::<PipelineShaderStageCreateInfo>(), stage.size32 as usize);

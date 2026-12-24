@@ -14,8 +14,9 @@ use nt_types::vulkan::x86::{Field, Kind, LAYOUTS, Layout, Len, To, UNIONS, Varia
 use nt_types::vulkan::{Dispatch, structure};
 
 use super::layout::{
-    self as x86, GraphicsPipelineCreateInfo as Pipeline, PipelineDynamicStateCreateInfo as Dynamic,
-    PipelineRasterizationStateCreateInfo as Rasterization, PipelineShaderStageCreateInfo as Stage,
+    self as x86, GraphicsPipelineCreateInfo as Pipeline, GraphicsShaderGroupCreateInfo as ShaderGroup,
+    PipelineDynamicStateCreateInfo as Dynamic, PipelineRasterizationStateCreateInfo as Rasterization,
+    PipelineShaderStageCreateInfo as Stage, PipelineViewportShadingRateImageStateCreateInfo as Palettes,
 };
 use super::{Error, Handles};
 use crate::dispatch::DispatchError;
@@ -36,7 +37,16 @@ const MAX_SCRATCH: usize = 1 << 30;
 const READ: usize = 1 << 16;
 
 const VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE: u32 = 1_000_377_001;
+const VK_DYNAMIC_STATE_VERTEX_INPUT_EXT: u32 = 1_000_352_000;
+const VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV: u32 = 1_000_164_004;
 const VK_SHADER_STAGE_TESSELLATION: u32 = 0x2 | 0x4;
+const VK_SHADER_STAGE_MESH: u32 = 0x80;
+const VK_PIPELINE_CREATE_LIBRARY: u32 = 0x800;
+// VkGraphicsPipelineLibraryFlagBitsEXT.
+const VERTEX_INPUT_INTERFACE: u32 = 1;
+const PRE_RASTERIZATION: u32 = 2;
+const FRAGMENT_SHADER: u32 = 4;
+const FRAGMENT_OUTPUT: u32 = 8;
 const VK_GEOMETRY_TYPE_INSTANCES_KHR: u32 = 2;
 
 /// What is refused inside a structure that is converted, by the name in its
@@ -147,6 +157,19 @@ struct Place {
     name: &'static str,
 }
 
+/// What decides which of a graphics pipeline's pointers are ignored.
+#[derive(Clone, Copy, Debug, Default)]
+struct State {
+    /// `VkShaderStageFlagBits` of all its stages.
+    stages: u32,
+    /// Its `pDynamicState`.
+    dynamic: u32,
+    /// The parts it makes itself, see [`Converter::parts`].
+    parts: u32,
+    /// Rasterization is off, and not dynamic.
+    discards: bool,
+}
+
 pub(super) struct Converter<'a, 's> {
     mem: &'a dyn Memory,
     scratch: &'a RefCell<&'s mut dyn Scratch>,
@@ -159,6 +182,8 @@ pub(super) struct Converter<'a, 's> {
     /// A stack of the structures being converted, in both layouts.
     work: Vec<u8>,
     depth: u32,
+    /// The graphics pipeline, or the shader group of one, being converted.
+    state: State,
     back: Vec<Back>,
     sent: Vec<u8>,
 }
@@ -185,6 +210,13 @@ fn as_address(a: u64) -> Result<u32, Error> {
 fn variant(index: u16, selector: u32) -> Option<&'static Variant> {
     let all = UNIONS[usize::from(index)].variants;
     all.iter().find(|v| v.when.contains(&selector)).or_else(|| all.iter().find(|v| v.when.is_empty()))
+}
+
+/// The member of a union in a structure the driver writes that is converted on
+/// the way in too: one without pointers to follow.
+fn variant_out(index: u16, selector: u32) -> Option<&'static Variant> {
+    let follows = |f: &Field| matches!(f.kind, Kind::Pointer { .. } | Kind::Next | Kind::Chain | Kind::Union { .. });
+    variant(index, selector).filter(|v| !v.fields.iter().any(follows))
 }
 
 fn statistics() -> &'static Layout {
@@ -228,6 +260,7 @@ impl<'a, 's> Converter<'a, 's> {
             used: 0,
             work: Vec::with_capacity(1024),
             depth: 0,
+            state: State::default(),
             back: Vec::new(),
             sent: Vec::new(),
         }
@@ -358,6 +391,11 @@ impl<'a, 's> Converter<'a, 's> {
                     let first = word(self);
                     self.nested(|c| c.chain(first, p.out))?
                 }
+                Kind::Chain => {
+                    let first = word(self);
+                    self.nested(|c| c.chain(first, true))?
+                }
+                Kind::Deferred => 0,
                 Kind::Pointer { loose: true, .. } if self.ignored(f, p) => 0,
                 Kind::Pointer { to, len, out, .. } => {
                     let (n, count) = self.count(len, p)?;
@@ -367,8 +405,10 @@ impl<'a, 's> Converter<'a, 's> {
                 Kind::Union { index, selector32, .. } => {
                     let selector = field_u32(&self.work, p.from + usize::from(selector32));
                     match variant(index, selector) {
+                        // The driver writes both the selector and the member,
+                        // so this may be anything: see `back`.
+                        _ if p.out && variant_out(index, selector).is_none() => {}
                         Some(v) => self.fields(v.fields, Place { from, to, ..p })?,
-                        None if p.out => {}
                         None => return Err(Error::Unconverted(UNIONS[usize::from(index)].name)),
                     }
                     continue;
@@ -472,7 +512,14 @@ impl<'a, 's> Converter<'a, 's> {
         {
             return Err(Error::Unconverted(ARRAY_OF_POINTERS));
         }
-        self.fields(layout.fields, p)
+        if !matches!(layout.name, "VkGraphicsPipelineCreateInfo" | "VkGraphicsShaderGroupCreateInfoNV") {
+            return self.fields(layout.fields, p);
+        }
+        let state = self.state(layout.name, p.from);
+        let outer = std::mem::replace(&mut self.state, state);
+        let r = self.fields(layout.fields, p);
+        self.state = outer;
+        r
     }
 
     /// A `pNext` chain, one node after the other: a program's chain may be
@@ -506,63 +553,165 @@ impl<'a, 's> Converter<'a, 's> {
     }
 
     /// True for a pointer the driver does not read, which may then be anything
-    /// at all: the specification's rules for a graphics pipeline's states, and
-    /// for the rest a structure that is not there or has another `sType`.
+    /// at all, by the specification's rules for each structure. Any other one
+    /// is converted, and a bad one fails the call.
     fn ignored(&self, f: &Field, p: Place) -> bool {
         let at = |o: usize| field_u32(&self.work, p.from + o);
         if at(f.at32.into()) == 0 {
             return true;
         }
-        if p.name == "VkGraphicsPipelineCreateInfo" {
-            const TESSELLATION: usize = offset_of!(Pipeline, p_tessellation_state);
-            const VIEWPORT: usize = offset_of!(Pipeline, p_viewport_state);
-            const MULTISAMPLE: usize = offset_of!(Pipeline, p_multisample_state);
-            const DEPTH_STENCIL: usize = offset_of!(Pipeline, p_depth_stencil_state);
-            const COLOR_BLEND: usize = offset_of!(Pipeline, p_color_blend_state);
-            let ignored = match f.at32.into() {
-                TESSELLATION => {
-                    !self.tessellates(at(offset_of!(Pipeline, stage_count)), at(offset_of!(Pipeline, p_stages)))
+        let s = &self.state;
+        match p.name {
+            "VkGraphicsPipelineCreateInfo" => {
+                const VERTEX_INPUT: usize = offset_of!(Pipeline, p_vertex_input_state);
+                const INPUT_ASSEMBLY: usize = offset_of!(Pipeline, p_input_assembly_state);
+                const TESSELLATION: usize = offset_of!(Pipeline, p_tessellation_state);
+                const VIEWPORT: usize = offset_of!(Pipeline, p_viewport_state);
+                const RASTERIZATION: usize = offset_of!(Pipeline, p_rasterization_state);
+                const MULTISAMPLE: usize = offset_of!(Pipeline, p_multisample_state);
+                const DEPTH_STENCIL: usize = offset_of!(Pipeline, p_depth_stencil_state);
+                const COLOR_BLEND: usize = offset_of!(Pipeline, p_color_blend_state);
+                let without = |parts: u32| s.parts & parts == 0;
+                match f.at32.into() {
+                    VERTEX_INPUT => without(VERTEX_INPUT_INTERFACE) || self.no_vertex_input(),
+                    INPUT_ASSEMBLY => without(VERTEX_INPUT_INTERFACE) || s.stages & VK_SHADER_STAGE_MESH != 0,
+                    TESSELLATION => without(PRE_RASTERIZATION) || s.stages & VK_SHADER_STAGE_TESSELLATION == 0,
+                    VIEWPORT => without(PRE_RASTERIZATION) || s.discards,
+                    RASTERIZATION => without(PRE_RASTERIZATION),
+                    MULTISAMPLE => without(FRAGMENT_SHADER | FRAGMENT_OUTPUT) || s.discards,
+                    // Whether the render pass has such an attachment is not
+                    // known here, and without one these two are ignored.
+                    DEPTH_STENCIL => without(FRAGMENT_SHADER) || s.discards || self.is_another(f, p),
+                    COLOR_BLEND => without(FRAGMENT_OUTPUT) || s.discards || self.is_another(f, p),
+                    _ => false,
                 }
-                VIEWPORT | MULTISAMPLE | DEPTH_STENCIL | COLOR_BLEND => self.discards(
-                    at(offset_of!(Pipeline, p_rasterization_state)).into(),
-                    at(offset_of!(Pipeline, p_dynamic_state)).into(),
-                ),
-                _ => false,
-            };
-            if ignored {
-                return true;
             }
+            "VkGraphicsShaderGroupCreateInfoNV" => {
+                const VERTEX_INPUT: usize = offset_of!(ShaderGroup, p_vertex_input_state);
+                const TESSELLATION: usize = offset_of!(ShaderGroup, p_tessellation_state);
+                match f.at32.into() {
+                    VERTEX_INPUT => self.no_vertex_input(),
+                    TESSELLATION => s.stages & VK_SHADER_STAGE_TESSELLATION == 0,
+                    _ => false,
+                }
+            }
+            "VkPipelineViewportShadingRateImageStateCreateInfoNV" => {
+                // Without the image nothing reads them, but the enable may be
+                // dynamic, so good ones are kept.
+                let n = at(offset_of!(Palettes, viewport_count)) as usize;
+                self.is_dynamic(VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV)
+                    || at(offset_of!(Palettes, shading_rate_image_enable)) == 0
+                        && !self.readable(at(f.at32.into()).into(), n, size_of::<x86::ShadingRatePalette>())
+            }
+            // Ignored for a primary command buffer, and which one it is, is
+            // not known here.
+            "VkCommandBufferBeginInfo" => self.is_another(f, p),
+            _ => false,
         }
-        let Kind::Pointer { to: To::Struct(l), .. } = f.kind else { return false };
-        let expected = &LAYOUTS[usize::from(l)];
-        let stype = self.mem.read_u32(at(f.at32.into()).into());
-        !stype.is_ok_and(|s| by_stype(s).is_some_and(|l| l.name == expected.name))
     }
 
-    /// True when one of the `n` shader stages at `stages` is a tessellation
-    /// shader.
-    fn tessellates(&self, n: u32, stages: u32) -> bool {
+    /// True when the structure a pointer points to cannot be read, or has
+    /// another `sType` than the one that belongs there.
+    fn is_another(&self, f: &Field, p: Place) -> bool {
+        let Kind::Pointer { to: To::Struct(l), .. } = f.kind else { return false };
+        let stype = self.mem.read_u32(field_u32(&self.work, p.from + usize::from(f.at32)).into());
+        !stype.is_ok_and(|s| by_stype(s).is_some_and(|there| there.name == LAYOUTS[usize::from(l)].name))
+    }
+
+    fn readable(&self, addr: u64, n: usize, size: usize) -> bool {
+        let last = n.checked_sub(1).map(|i| element(addr, i, size));
+        last.is_none_or(|last| [addr, last].iter().all(|&a| self.mem.read_u32(a).is_ok()))
+    }
+
+    /// The vertex input state is neither a mesh pipeline's nor a dynamic one's.
+    fn no_vertex_input(&self) -> bool {
+        self.state.stages & VK_SHADER_STAGE_MESH != 0 || self.is_dynamic(VK_DYNAMIC_STATE_VERTEX_INPUT_EXT)
+    }
+
+    /// What the specification's "ignored" depends on, for the pipeline or the
+    /// shader group at `from` in the work stack.
+    fn state(&self, name: &str, from: usize) -> State {
+        let at = |o: usize| field_u32(&self.work, from + o);
+        if name == "VkGraphicsShaderGroupCreateInfoNV" {
+            // The dynamic states are its pipeline's.
+            let stages = self.stages(at(offset_of!(ShaderGroup, stage_count)), at(offset_of!(ShaderGroup, p_stages)));
+            return State { stages, ..self.state };
+        }
+        let mut state = State {
+            stages: self.stages(at(offset_of!(Pipeline, stage_count)), at(offset_of!(Pipeline, p_stages))),
+            dynamic: at(offset_of!(Pipeline, p_dynamic_state)),
+            parts: self.parts(at(offset_of!(Pipeline, p_next)), at(offset_of!(Pipeline, flags))),
+            discards: false,
+        };
+        // Without that part, the pipeline's library has the state.
+        state.discards = state.parts & PRE_RASTERIZATION != 0
+            && self.discards(at(offset_of!(Pipeline, p_rasterization_state)).into(), state.dynamic);
+        state
+    }
+
+    /// The parts of a graphics pipeline that this one makes itself
+    /// (`VkGraphicsPipelineLibraryFlagsEXT`): what its chain says, none in a
+    /// library or a linked pipeline that does not say, and else all.
+    fn parts(&self, mut next: u32, mut flags: u32) -> u32 {
+        let (mut said, mut linked) = (None, false);
+        for _ in 0..MAX_CHAIN {
+            let node = u64::from(next);
+            let word = |field: u64| self.mem.read_u32(field).unwrap_or(0);
+            match by_stype(word(node + offset_of!(x86::BaseStructure, s_type) as u64))
+                .filter(|_| node != 0)
+                .map(|l| l.name)
+            {
+                None => break,
+                Some("VkGraphicsPipelineLibraryCreateInfoEXT") => {
+                    said = Some(word(node + offset_of!(x86::GraphicsPipelineLibraryCreateInfo, flags) as u64));
+                }
+                Some("VkPipelineLibraryCreateInfoKHR") => {
+                    linked |= word(node + offset_of!(x86::PipelineLibraryCreateInfo, library_count) as u64) != 0;
+                }
+                // Used instead of the structure's own.
+                Some("VkPipelineCreateFlags2CreateInfo") => {
+                    flags = word(node + offset_of!(x86::PipelineCreateFlags2CreateInfo, flags) as u64);
+                }
+                Some(_) => {}
+            }
+            next = word(node + offset_of!(x86::BaseStructure, p_next) as u64);
+        }
+        let all = VERTEX_INPUT_INTERFACE | PRE_RASTERIZATION | FRAGMENT_SHADER | FRAGMENT_OUTPUT;
+        said.unwrap_or(if linked || flags & VK_PIPELINE_CREATE_LIBRARY != 0 { 0 } else { all })
+    }
+
+    /// The `VkShaderStageFlagBits` of the `n` stages at `stages`.
+    fn stages(&self, n: u32, stages: u32) -> u32 {
         (0..n as usize)
             .map(|i| element(stages.into(), i, size_of::<Stage>()))
             .map_while(|s| self.mem.read_u32(s + offset_of!(Stage, stage) as u64).ok())
-            .any(|s| s & VK_SHADER_STAGE_TESSELLATION != 0)
+            .fold(0, |all, s| all | s)
     }
 
     /// True when the rasterization state at `raster` turns rasterization off,
     /// and the dynamic state at `dynamic` does not leave that to the command
     /// buffer.
-    fn discards(&self, raster: u64, dynamic: u64) -> bool {
+    fn discards(&self, raster: u64, dynamic: u32) -> bool {
         let discard = raster + offset_of!(Rasterization, rasterizer_discard_enable) as u64;
-        if raster == 0 || !self.mem.read_u32(discard).is_ok_and(|d| d != 0) {
+        raster != 0
+            && self.mem.read_u32(discard).is_ok_and(|d| d != 0)
+            && !self.has_dynamic(dynamic, VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE)
+    }
+
+    /// Whether `state` is one of the current pipeline's dynamic states.
+    fn is_dynamic(&self, state: u32) -> bool {
+        self.has_dynamic(self.state.dynamic, state)
+    }
+
+    fn has_dynamic(&self, dynamic: u32, state: u32) -> bool {
+        if dynamic == 0 {
             return false;
         }
-        let is_dynamic = || {
-            let n = self.mem.read_u32(dynamic + offset_of!(Dynamic, dynamic_state_count) as u64).ok()?;
-            let states = self.mem.read_u32(dynamic + offset_of!(Dynamic, p_dynamic_states) as u64).ok()?;
-            let state = |i| self.mem.read_u32(element(states.into(), i, size_of::<u32>())).ok();
-            Some((0..n as usize).map_while(state).any(|s| s == VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE))
-        };
-        dynamic == 0 || is_dynamic() != Some(true)
+        let (info, word) = (u64::from(dynamic), |field: u64| self.mem.read_u32(field).unwrap_or(0));
+        let states = word(info + offset_of!(Dynamic, p_dynamic_states) as u64);
+        (0..word(info + offset_of!(Dynamic, dynamic_state_count) as u64) as usize)
+            .map_while(|i| self.mem.read_u32(element(states.into(), i, size_of::<u32>())).ok())
+            .any(|s| s == state)
     }
 
     /// Writes what the call changed back to the program. `parent` is the
@@ -587,7 +736,7 @@ impl<'a, 's> Converter<'a, 's> {
                         let now = &self.work[i * size..(i + 1) * size];
                         let sent = &self.sent[b.sent + i * size..][..size];
                         if let Err(kind) =
-                            self.back(l.fields, b.program + u64::from(l.size32) * i as u64, sent, now, 0, parent)?
+                            self.back(l.fields, b.program + u64::from(l.size32) * i as u64, Some(sent), now, 0, parent)?
                         {
                             return Ok(Err(NoValue { kind, handles: Vec::new(), at: 0 }));
                         }
@@ -634,14 +783,14 @@ impl<'a, 's> Converter<'a, 's> {
         if handle == 0 { Some(0) } else { self.handles.to_program(kind, handle, parent) }
     }
 
-    /// The fields of one structure that differ from what was `sent`, to the
-    /// program's one at `program`. `base` is where they start in the x86-64
+    /// The fields of one structure that differ from what was `sent`, or all of
+    /// them without it, to the program's one at `program`. `base` is where they start in the x86-64
     /// one. `Err` is a handle without a value.
     fn back(
         &self,
         fields: &[Field],
         program: u64,
-        sent: &[u8],
+        sent: Option<&[u8]>,
         now: &[u8],
         base: usize,
         parent: u64,
@@ -649,10 +798,15 @@ impl<'a, 's> Converter<'a, 's> {
         for f in fields {
             let (at, from) = (program + u64::from(f.at32), base + usize::from(f.at64));
             let word = |b: &[u8]| field_u64(b, from);
-            let changed = || word(sent) != word(now);
+            let changed = || sent.is_none_or(|s| word(s) != word(now));
             match f.kind {
                 Kind::Same(n) => {
-                    let (sent, now) = (&sent[from..from + usize::from(n)], &now[from..from + usize::from(n)]);
+                    let part = from..from + usize::from(n);
+                    let now = &now[part.clone()];
+                    let Some(sent) = sent.map(|s| &s[part]) else {
+                        self.mem.write(at, now)?;
+                        continue;
+                    };
                     if let Some(first) = sent.iter().zip(now).position(|(a, b)| a != b) {
                         let last = sent.iter().zip(now).rposition(|(a, b)| a != b).unwrap_or(first);
                         self.mem.write(at + first as u64, &now[first..=last])?;
@@ -680,9 +834,13 @@ impl<'a, 's> Converter<'a, 's> {
                     }
                 }
                 Kind::Union { index, selector64, .. } => {
-                    if let Some(v) = variant(index, field_u32(now, base + usize::from(selector64)))
-                        && let Err(kind) = self.back(v.fields, at, sent, now, from, parent)?
-                    {
+                    let selector = base + usize::from(selector64);
+                    let Some(v) = variant(index, field_u32(now, selector)) else { continue };
+                    // Another member than the one that was sent, if one was:
+                    // its bytes there say nothing about the program's.
+                    let before = sent.and_then(|s| variant_out(index, field_u32(s, selector)));
+                    let sent = sent.filter(|_| before.is_some_and(|b| std::ptr::eq(b, v)));
+                    if let Err(kind) = self.back(v.fields, at, sent, now, from, parent)? {
                         return Ok(Err(kind));
                     }
                 }

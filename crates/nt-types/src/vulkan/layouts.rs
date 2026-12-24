@@ -17,7 +17,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkAccelerationStructureCaptureDescriptorDataInfoEXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkAccelerationStructureCreateInfo2KHR", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkAccelerationStructureCreateInfoKHR", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(48))] },
-    Layout { name: "VkAccelerationStructureCreateInfoNV", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Next), f(24, 40, Same(16)), f(40, 56, Pointer { to: To::Struct(294), len: Len::At(36), out: false, loose: false })] },
+    Layout { name: "VkAccelerationStructureCreateInfoNV", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Next), f(24, 40, Same(16)), f(40, 56, Pointer { to: To::Struct(293), len: Len::At(36), out: false, loose: false })] },
     Layout { name: "VkAccelerationStructureDenseGeometryFormatTrianglesDataAMDX", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, HostAddress), f(16, 24, Same(28))] },
     Layout { name: "VkAccelerationStructureDeviceAddressInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkAccelerationStructureGeometryAabbsDataKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, HostAddress), f(16, 24, Same(8))] },
@@ -28,7 +28,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkAccelerationStructureGeometryMotionTrianglesDataNV", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, HostAddress)] },
     Layout { name: "VkAccelerationStructureGeometrySpheresDataNV", size32: 80, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, HostAddress), f(24, 32, Same(12)), f(40, 48, HostAddress), f(48, 56, Same(12)), f(64, 72, HostAddress), f(72, 80, Same(8))] },
     Layout { name: "VkAccelerationStructureGeometryTrianglesDataKHR", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, HostAddress), f(24, 32, Same(16)), f(40, 48, HostAddress), f(48, 56, HostAddress)] },
-    Layout { name: "VkAccelerationStructureInfoNV", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Pointer { to: To::Struct(294), len: Len::At(20), out: false, loose: false })] },
+    Layout { name: "VkAccelerationStructureInfoNV", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Pointer { to: To::Struct(293), len: Len::At(20), out: false, loose: false })] },
     Layout { name: "VkAccelerationStructureMemoryRequirementsInfoNV", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkAccelerationStructureMotionInfoNV", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkAccelerationStructureTrianglesDisplacementMicromapNV", size32: 112, size64: 128, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, HostAddress), f(24, 32, Same(8)), f(32, 40, HostAddress), f(40, 48, Same(8)), f(48, 56, HostAddress), f(56, 64, Same(12)), f(72, 80, HostAddress), f(80, 88, Same(16)), f(96, 104, Address), f(100, 112, Pointer { to: To::Address, len: Len::At(92), out: false, loose: false }), f(104, 120, Same(8))] },
@@ -48,7 +48,6 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkAttachmentReferenceStencilLayout", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkAttachmentSampleCountInfoAMD", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4))] },
     Layout { name: "VkAttachmentSampleLocationsEXT", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Same(4)), f(8, 16, Next), f(12, 24, Same(16)), f(28, 40, Address)] },
-    Layout { name: "VkBaseOutStructure", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Next)] },
     Layout { name: "VkBeginCustomResolveInfoEXT", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Next)] },
     Layout { name: "VkBindAccelerationStructureMemoryInfoNV", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Address)] },
     Layout { name: "VkBindBufferMemoryDeviceGroupInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
@@ -63,13 +62,13 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkBindImagePlaneMemoryInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkBindIndexBuffer3InfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkBindMemoryStatus", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
-    Layout { name: "VkBindSparseInfo", size32: 48, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Pointer { to: To::Struct(1031), len: Len::At(16), out: false, loose: false }), f(24, 48, Same(4)), f(28, 56, Pointer { to: To::Struct(1035), len: Len::At(24), out: false, loose: false }), f(32, 64, Same(4)), f(36, 72, Pointer { to: To::Struct(1033), len: Len::At(32), out: false, loose: false }), f(40, 80, Same(4)), f(44, 88, Address)] },
+    Layout { name: "VkBindSparseInfo", size32: 48, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Pointer { to: To::Struct(1030), len: Len::At(16), out: false, loose: false }), f(24, 48, Same(4)), f(28, 56, Pointer { to: To::Struct(1034), len: Len::At(24), out: false, loose: false }), f(32, 64, Same(4)), f(36, 72, Pointer { to: To::Struct(1032), len: Len::At(32), out: false, loose: false }), f(40, 80, Same(4)), f(44, 88, Address)] },
     Layout { name: "VkBindTensorMemoryInfoARM", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkBindTransformFeedbackBuffer2InfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkBindVertexBuffer3InfoKHR", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36))] },
     Layout { name: "VkBindVideoSessionMemoryInfoKHR", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkBlitImageCubicWeightsInfoQCOM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkBlitImageInfo2", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(313), len: Len::At(36), out: false, loose: false }), f(44, 56, Same(4))] },
+    Layout { name: "VkBlitImageInfo2", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(312), len: Len::At(36), out: false, loose: false }), f(44, 56, Same(4))] },
     Layout { name: "VkBufferCaptureDescriptorDataInfoEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkBufferCopy2", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkBufferCreateInfo", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Address)] },
@@ -94,9 +93,9 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkClusterAccelerationStructureTriangleClusterInputNV", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkCoarseSampleOrderCustomNV", size32: 16, size64: 24, fields: &[f(0, 0, Same(12)), f(12, 16, Address)] },
     Layout { name: "VkCommandBufferAllocateInfo", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkCommandBufferBeginInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(86), len: Len::One, out: false, loose: true })] },
+    Layout { name: "VkCommandBufferBeginInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(85), len: Len::One, out: false, loose: true })] },
     Layout { name: "VkCommandBufferInheritanceConditionalRenderingInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkCommandBufferInheritanceDescriptorHeapInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(45), len: Len::One, out: false, loose: false }), f(12, 24, Pointer { to: To::Struct(45), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkCommandBufferInheritanceDescriptorHeapInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(44), len: Len::One, out: false, loose: false }), f(12, 24, Pointer { to: To::Struct(44), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkCommandBufferInheritanceInfo", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36))] },
     Layout { name: "VkCommandBufferInheritanceRenderPassTransformInfoQCOM", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkCommandBufferInheritanceRenderingInfo", size32: 36, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Address), f(24, 40, Same(12))] },
@@ -104,7 +103,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkCommandBufferSubmitInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Dispatchable(D::CommandBuffer)), f(12, 24, Same(4))] },
     Layout { name: "VkCommandPoolCreateInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkComputeOccupancyPriorityParametersNV", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
-    Layout { name: "VkComputePipelineCreateInfo", size32: 72, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Next), f(24, 40, Same(16)), f(40, 56, Address), f(44, 64, Pointer { to: To::Struct(1036), len: Len::One, out: false, loose: false }), f(48, 72, Same(20))] },
+    Layout { name: "VkComputePipelineCreateInfo", size32: 72, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Next), f(24, 40, Same(16)), f(40, 56, Address), f(44, 64, Pointer { to: To::Struct(1035), len: Len::One, out: false, loose: false }), f(48, 72, Same(20))] },
     Layout { name: "VkComputePipelineIndirectBufferInfoNV", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkConditionalRenderingBeginInfo2EXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkConditionalRenderingBeginInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
@@ -116,30 +115,30 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkCooperativeVectorPropertiesNV", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkCopyAccelerationStructureInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkCopyAccelerationStructureToMemoryInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, HostAddress), f(24, 32, Same(4))] },
-    Layout { name: "VkCopyBufferInfo2", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(60), len: Len::At(24), out: false, loose: false })] },
-    Layout { name: "VkCopyBufferToImageInfo2", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(65), len: Len::At(28), out: false, loose: false })] },
+    Layout { name: "VkCopyBufferInfo2", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(59), len: Len::At(24), out: false, loose: false })] },
+    Layout { name: "VkCopyBufferToImageInfo2", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(64), len: Len::At(28), out: false, loose: false })] },
     Layout { name: "VkCopyCommandTransformInfoQCOM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkCopyDescriptorSet", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36))] },
-    Layout { name: "VkCopyDeviceMemoryImageInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(214), len: Len::At(16), out: false, loose: false })] },
-    Layout { name: "VkCopyDeviceMemoryInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(213), len: Len::At(8), out: false, loose: false })] },
-    Layout { name: "VkCopyImageInfo2", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(317), len: Len::At(36), out: false, loose: false })] },
-    Layout { name: "VkCopyImageToBufferInfo2", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Pointer { to: To::Struct(65), len: Len::At(32), out: false, loose: false })] },
-    Layout { name: "VkCopyImageToImageInfo", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(40)), f(48, 56, Pointer { to: To::Struct(317), len: Len::At(44), out: false, loose: false })] },
-    Layout { name: "VkCopyImageToMemoryInfo", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(337), len: Len::At(28), out: false, loose: false })] },
+    Layout { name: "VkCopyDeviceMemoryImageInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(213), len: Len::At(16), out: false, loose: false })] },
+    Layout { name: "VkCopyDeviceMemoryInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(212), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkCopyImageInfo2", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(316), len: Len::At(36), out: false, loose: false })] },
+    Layout { name: "VkCopyImageToBufferInfo2", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Pointer { to: To::Struct(64), len: Len::At(32), out: false, loose: false })] },
+    Layout { name: "VkCopyImageToImageInfo", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(40)), f(48, 56, Pointer { to: To::Struct(316), len: Len::At(44), out: false, loose: false })] },
+    Layout { name: "VkCopyImageToMemoryInfo", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(336), len: Len::At(28), out: false, loose: false })] },
     Layout { name: "VkCopyMemoryIndirectInfoKHR", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(40))] },
     Layout { name: "VkCopyMemoryToAccelerationStructureInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, HostAddress), f(16, 24, Same(12))] },
     Layout { name: "VkCopyMemoryToImageIndirectInfoKHR", size32: 56, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(44)), f(52, 64, Address)] },
-    Layout { name: "VkCopyMemoryToImageInfo", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(397), len: Len::At(28), out: false, loose: false })] },
+    Layout { name: "VkCopyMemoryToImageInfo", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(396), len: Len::At(28), out: false, loose: false })] },
     Layout { name: "VkCopyMemoryToMicromapInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, HostAddress), f(16, 24, Same(12))] },
     Layout { name: "VkCopyMicromapInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkCopyMicromapToMemoryInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, HostAddress), f(24, 32, Same(4))] },
-    Layout { name: "VkCopyTensorInfoARM", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(1079), len: Len::At(24), out: false, loose: false })] },
+    Layout { name: "VkCopyTensorInfoARM", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(1078), len: Len::At(24), out: false, loose: false })] },
     Layout { name: "VkCuFunctionCreateInfoNVX", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address)] },
     Layout { name: "VkCuLaunchInfoNVX", size32: 64, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Size), f(48, 64, Pointer { to: To::Address, len: Len::At(44), out: false, loose: false }), f(52, 72, Size), f(56, 80, Pointer { to: To::Address, len: Len::At(52), out: false, loose: false })] },
     Layout { name: "VkCuModuleCreateInfoNVX", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Size), f(12, 24, Address)] },
     Layout { name: "VkCuModuleTexturingModeCreateInfoNVX", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkCudaFunctionCreateInfoNV", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address)] },
-    Layout { name: "VkCudaLaunchInfoNV", size32: 64, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Size), f(48, 64, Pointer { to: To::Address, len: Len::At(44), out: false, loose: false }), f(52, 72, Size), f(56, 80, Pointer { to: To::Address, len: Len::At(52), out: false, loose: false })] },
+    Layout { name: "VkCudaLaunchInfoNV", size32: 64, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Size), f(48, 64, Pointer { to: To::Address, len: Len::At(44), out: false, loose: true }), f(52, 72, Size), f(56, 80, Pointer { to: To::Address, len: Len::At(52), out: false, loose: true })] },
     Layout { name: "VkCudaModuleCreateInfoNV", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Size), f(12, 24, Address)] },
     Layout { name: "VkCustomResolveCreateInfoEXT", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Same(8))] },
     Layout { name: "VkD3D12FenceSubmitInfoKHR", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Address)] },
@@ -149,7 +148,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDataGraphPipelineCompilerControlCreateInfoARM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
     Layout { name: "VkDataGraphPipelineConstantARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkDataGraphPipelineConstantTensorSemiStructuredSparsityInfoARM", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
-    Layout { name: "VkDataGraphPipelineCreateInfoARM", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(146), len: Len::At(24), out: false, loose: false })] },
+    Layout { name: "VkDataGraphPipelineCreateInfoARM", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(145), len: Len::At(24), out: false, loose: false })] },
     Layout { name: "VkDataGraphPipelineDispatchInfoARM", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkDataGraphPipelineIdentifierCreateInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkDataGraphPipelineInfoARM", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
@@ -164,16 +163,16 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDataGraphPipelineSessionCreateInfoARM", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkDataGraphPipelineSessionMemoryRequirementsInfoARM", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkDataGraphPipelineSessionNeuralStatisticsCreateInfoARM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkDataGraphPipelineShaderModuleCreateInfoARM", size32: 32, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Pointer { to: To::Struct(1036), len: Len::One, out: false, loose: false }), f(24, 40, Same(4)), f(28, 48, Pointer { to: To::Struct(136), len: Len::At(24), out: false, loose: false })] },
+    Layout { name: "VkDataGraphPipelineShaderModuleCreateInfoARM", size32: 32, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Pointer { to: To::Struct(1035), len: Len::One, out: false, loose: false }), f(24, 40, Same(4)), f(28, 48, Pointer { to: To::Struct(135), len: Len::At(24), out: false, loose: false })] },
     Layout { name: "VkDataGraphPipelineSingleNodeConnectionARM", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
-    Layout { name: "VkDataGraphPipelineSingleNodeCreateInfoARM", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(154), len: Len::At(12), out: false, loose: false })] },
+    Layout { name: "VkDataGraphPipelineSingleNodeCreateInfoARM", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(153), len: Len::At(12), out: false, loose: false })] },
     Layout { name: "VkDataGraphProcessingEngineCreateInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkDebugMarkerMarkerInfoEXT", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address), f(12, 24, Same(16))] },
     Layout { name: "VkDebugMarkerObjectNameInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, Object { type_at: 8 }), f(24, 32, Address)] },
     Layout { name: "VkDebugMarkerObjectTagInfoEXT", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, Object { type_at: 8 }), f(24, 32, Same(8)), f(32, 40, Size), f(36, 48, Address)] },
     Layout { name: "VkDebugReportCallbackCreateInfoEXT", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Address)] },
     Layout { name: "VkDebugUtilsLabelEXT", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address), f(12, 24, Same(16))] },
-    Layout { name: "VkDebugUtilsMessengerCallbackDataEXT", size32: 48, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Address), f(24, 48, Same(4)), f(28, 56, Pointer { to: To::Struct(161), len: Len::At(24), out: false, loose: false }), f(32, 64, Same(4)), f(36, 72, Pointer { to: To::Struct(161), len: Len::At(32), out: false, loose: false }), f(40, 80, Same(4)), f(44, 88, Pointer { to: To::Struct(164), len: Len::At(40), out: false, loose: false })] },
+    Layout { name: "VkDebugUtilsMessengerCallbackDataEXT", size32: 48, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Address), f(24, 48, Same(4)), f(28, 56, Pointer { to: To::Struct(160), len: Len::At(24), out: false, loose: false }), f(32, 64, Same(4)), f(36, 72, Pointer { to: To::Struct(160), len: Len::At(32), out: false, loose: false }), f(40, 80, Same(4)), f(44, 88, Pointer { to: To::Struct(163), len: Len::At(40), out: false, loose: false })] },
     Layout { name: "VkDebugUtilsMessengerCreateInfoEXT", size32: 28, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Address), f(24, 40, Address)] },
     Layout { name: "VkDebugUtilsObjectNameInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, Object { type_at: 8 }), f(24, 32, Address)] },
     Layout { name: "VkDebugUtilsObjectTagInfoEXT", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, Object { type_at: 8 }), f(24, 32, Same(8)), f(32, 40, Size), f(36, 48, Address)] },
@@ -181,7 +180,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDedicatedAllocationBufferCreateInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkDedicatedAllocationImageCreateInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkDedicatedAllocationMemoryAllocateInfoNV", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkDependencyInfo", size32: 36, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(379), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(67), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(327), len: Len::At(28), out: false, loose: false })] },
+    Layout { name: "VkDependencyInfo", size32: 36, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(378), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(66), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(326), len: Len::At(28), out: false, loose: false })] },
     Layout { name: "VkDepthBiasInfoEXT", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkDepthBiasRepresentationInfoEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkDescriptorAddressInfoEXT", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
@@ -196,16 +195,16 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDescriptorSetBindingReferenceVALVE", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkDescriptorSetLayoutBinding", size32: 20, size64: 24, fields: &[f(0, 0, Same(16)), f(16, 16, Address)] },
     Layout { name: "VkDescriptorSetLayoutBindingFlagsCreateInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
-    Layout { name: "VkDescriptorSetLayoutCreateInfo", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(183), len: Len::At(12), out: false, loose: false })] },
+    Layout { name: "VkDescriptorSetLayoutCreateInfo", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(182), len: Len::At(12), out: false, loose: false })] },
     Layout { name: "VkDescriptorSetLayoutHostMappingInfoVALVE", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Size), f(12, 24, Same(4))] },
     Layout { name: "VkDescriptorSetLayoutSupport", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkDescriptorSetVariableDescriptorCountAllocateInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkDescriptorSetVariableDescriptorCountLayoutSupport", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkDescriptorUpdateTemplateCreateInfo", size32: 56, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(191), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Same(28))] },
+    Layout { name: "VkDescriptorUpdateTemplateCreateInfo", size32: 56, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(190), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Same(28))] },
     Layout { name: "VkDescriptorUpdateTemplateEntry", size32: 24, size64: 32, fields: &[f(0, 0, Same(16)), f(16, 16, Size), f(20, 24, Size)] },
     Layout { name: "VkDeviceAddressBindingCallbackDataEXT", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28))] },
-    Layout { name: "VkDeviceBufferMemoryRequirements", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(61), len: Len::One, out: false, loose: false })] },
-    Layout { name: "VkDeviceCreateInfo", size32: 40, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(220), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Address, len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Address, len: Len::At(28), out: false, loose: false }), f(36, 64, Address)] },
+    Layout { name: "VkDeviceBufferMemoryRequirements", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(60), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkDeviceCreateInfo", size32: 40, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(219), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Address, len: Len::At(20), out: false, loose: true }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Address, len: Len::At(28), out: false, loose: false }), f(36, 64, Address)] },
     Layout { name: "VkDeviceDeviceMemoryReportCreateInfoEXT", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Address)] },
     Layout { name: "VkDeviceDiagnosticsConfigCreateInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkDeviceEventInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -222,8 +221,8 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDeviceGroupRenderPassBeginInfo", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address)] },
     Layout { name: "VkDeviceGroupSubmitInfo", size32: 32, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Address), f(24, 48, Same(4)), f(28, 56, Address)] },
     Layout { name: "VkDeviceGroupSwapchainCreateInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkDeviceImageMemoryRequirements", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(319), len: Len::One, out: false, loose: false }), f(12, 24, Same(4))] },
-    Layout { name: "VkDeviceImageSubresourceInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(319), len: Len::One, out: false, loose: false }), f(12, 24, Pointer { to: To::Struct(334), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkDeviceImageMemoryRequirements", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(318), len: Len::One, out: false, loose: false }), f(12, 24, Same(4))] },
+    Layout { name: "VkDeviceImageSubresourceInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(318), len: Len::One, out: false, loose: false }), f(12, 24, Pointer { to: To::Struct(333), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkDeviceMemoryCopyKHR", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(44))] },
     Layout { name: "VkDeviceMemoryImageCopyKHR", size32: 80, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(72))] },
     Layout { name: "VkDeviceMemoryOpaqueCaptureAddressInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
@@ -235,9 +234,9 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDeviceQueueGlobalPriorityCreateInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkDeviceQueueInfo2", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkDeviceQueueShaderCoreControlCreateInfoARM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkDeviceTensorMemoryRequirementsARM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(1080), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkDeviceTensorMemoryRequirementsARM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(1079), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkDirectDriverLoadingInfoLUNARG", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
-    Layout { name: "VkDirectDriverLoadingListLUNARG", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(225), len: Len::At(12), out: false, loose: false })] },
+    Layout { name: "VkDirectDriverLoadingListLUNARG", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(224), len: Len::At(12), out: false, loose: false })] },
     Layout { name: "VkDispatchGraphCountInfoAMDX", size32: 24, size64: 24, fields: &[f(0, 0, Same(4)), f(8, 8, Refused), f(16, 16, Same(8))] },
     Layout { name: "VkDispatchIndirect2InfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkDispatchParametersARM", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
@@ -261,7 +260,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkDrmFormatModifierPropertiesList2EXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkDrmFormatModifierPropertiesListEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkEventCreateInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkExecutionGraphPipelineCreateInfoAMDX", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(908), len: Len::At(12), out: false, loose: false }), f(20, 32, Pointer { to: To::Struct(894), len: Len::One, out: false, loose: false }), f(24, 40, Same(20))] },
+    Layout { name: "VkExecutionGraphPipelineCreateInfoAMDX", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(907), len: Len::At(12), out: false, loose: false }), f(20, 32, Pointer { to: To::Struct(893), len: Len::One, out: false, loose: false }), f(24, 40, Same(20))] },
     Layout { name: "VkExecutionGraphPipelineScratchSizeAMDX", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkExportFenceCreateInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkExportFenceWin32HandleInfoKHR", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(0), len: Len::One, out: false, loose: false }), f(12, 24, Same(4)), f(16, 32, Address)] },
@@ -295,7 +294,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkFrameBoundaryEXT", size32: 56, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Address), f(32, 48, Same(4)), f(36, 56, Address), f(40, 64, Same(8)), f(48, 72, Size), f(52, 80, Address)] },
     Layout { name: "VkFrameBoundaryTensorsARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkFramebufferAttachmentImageInfo", size32: 36, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Address)] },
-    Layout { name: "VkFramebufferAttachmentsCreateInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(283), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkFramebufferAttachmentsCreateInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(282), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkFramebufferCreateInfo", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Address), f(32, 48, Same(12))] },
     Layout { name: "VkFramebufferMixedSamplesCombinationNV", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkGeneratedCommandsInfoEXT", size32: 88, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(76))] },
@@ -307,15 +306,15 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkGeometryAABBNV", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkGeometryNV", size32: 144, size64: 168, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Next), f(24, 40, Same(84)), f(108, 128, Next), f(112, 136, Same(28))] },
     Layout { name: "VkGeometryTrianglesNV", size32: 88, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(80))] },
-    Layout { name: "VkGetLatencyMarkerInfoNV", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(372), len: Len::At(8), out: true, loose: false })] },
+    Layout { name: "VkGetLatencyMarkerInfoNV", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(371), len: Len::At(8), out: true, loose: false })] },
     Layout { name: "VkGpaDeviceClockModeInfoAMD", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkGpaDeviceGetClockInfoAMD", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkGpaSampleBeginInfoAMD", size32: 72, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Address), f(36, 48, Same(4)), f(40, 56, Same(32))] },
     Layout { name: "VkGpaSessionCreateInfoAMD", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
-    Layout { name: "VkGraphicsPipelineCreateInfo", size32: 96, size64: 144, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(908), len: Len::At(12), out: false, loose: false }), f(20, 32, Pointer { to: To::Struct(915), len: Len::One, out: false, loose: true }), f(24, 40, Pointer { to: To::Struct(892), len: Len::One, out: false, loose: true }), f(28, 48, Pointer { to: To::Struct(913), len: Len::One, out: false, loose: true }), f(32, 56, Pointer { to: To::Struct(921), len: Len::One, out: false, loose: true }), f(36, 64, Pointer { to: To::Struct(901), len: Len::One, out: false, loose: true }), f(40, 72, Pointer { to: To::Struct(895), len: Len::One, out: false, loose: true }), f(44, 80, Pointer { to: To::Struct(880), len: Len::One, out: false, loose: true }), f(48, 88, Pointer { to: To::Struct(871), len: Len::One, out: false, loose: true }), f(52, 96, Pointer { to: To::Struct(882), len: Len::One, out: false, loose: false }), f(56, 104, Same(36))] },
+    Layout { name: "VkGraphicsPipelineCreateInfo", size32: 96, size64: 144, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(907), len: Len::At(12), out: false, loose: true }), f(20, 32, Pointer { to: To::Struct(914), len: Len::One, out: false, loose: true }), f(24, 40, Pointer { to: To::Struct(891), len: Len::One, out: false, loose: true }), f(28, 48, Pointer { to: To::Struct(912), len: Len::One, out: false, loose: true }), f(32, 56, Pointer { to: To::Struct(920), len: Len::One, out: false, loose: true }), f(36, 64, Pointer { to: To::Struct(900), len: Len::One, out: false, loose: true }), f(40, 72, Pointer { to: To::Struct(894), len: Len::One, out: false, loose: true }), f(44, 80, Pointer { to: To::Struct(879), len: Len::One, out: false, loose: true }), f(48, 88, Pointer { to: To::Struct(870), len: Len::One, out: false, loose: true }), f(52, 96, Pointer { to: To::Struct(881), len: Len::One, out: false, loose: false }), f(56, 104, Same(36))] },
     Layout { name: "VkGraphicsPipelineLibraryCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkGraphicsPipelineShaderGroupsCreateInfoNV", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(304), len: Len::At(8), out: false, loose: false }), f(16, 32, Same(4)), f(20, 40, Address)] },
-    Layout { name: "VkGraphicsShaderGroupCreateInfoNV", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(908), len: Len::At(8), out: false, loose: false }), f(16, 32, Pointer { to: To::Struct(915), len: Len::One, out: false, loose: false }), f(20, 40, Pointer { to: To::Struct(913), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkGraphicsPipelineShaderGroupsCreateInfoNV", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(303), len: Len::At(8), out: false, loose: false }), f(16, 32, Same(4)), f(20, 40, Address)] },
+    Layout { name: "VkGraphicsShaderGroupCreateInfoNV", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(907), len: Len::At(8), out: false, loose: false }), f(16, 32, Pointer { to: To::Struct(914), len: Len::One, out: false, loose: true }), f(20, 40, Pointer { to: To::Struct(912), len: Len::One, out: false, loose: true })] },
     Layout { name: "VkHdrMetadataEXT", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(48))] },
     Layout { name: "VkHdrVividDynamicMetadataHUAWEI", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Size), f(12, 24, Address)] },
     Layout { name: "VkHeadlessSurfaceCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -331,7 +330,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkImageCopy2", size32: 76, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(68))] },
     Layout { name: "VkImageCreateFlags2CreateInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkImageCreateInfo", size32: 68, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(52)), f(60, 72, Address), f(64, 80, Same(4))] },
-    Layout { name: "VkImageDescriptorInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(342), len: Len::One, out: false, loose: false }), f(12, 24, Same(4))] },
+    Layout { name: "VkImageDescriptorInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(341), len: Len::One, out: false, loose: false }), f(12, 24, Same(4))] },
     Layout { name: "VkImageDrmFormatModifierExplicitCreateInfoEXT", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Address)] },
     Layout { name: "VkImageDrmFormatModifierListCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkImageDrmFormatModifierPropertiesEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
@@ -368,14 +367,14 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkImportMemoryWin32HandleInfoNV", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Handle)] },
     Layout { name: "VkImportSemaphoreFdInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkImportSemaphoreWin32HandleInfoKHR", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Handle), f(28, 40, Address)] },
-    Layout { name: "VkIndirectCommandsLayoutCreateInfoEXT", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Pointer { to: To::Struct(360), len: Len::At(32), out: false, loose: false })] },
-    Layout { name: "VkIndirectCommandsLayoutCreateInfoNV", size32: 32, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(361), len: Len::At(16), out: false, loose: false }), f(24, 40, Same(4)), f(28, 48, Address)] },
+    Layout { name: "VkIndirectCommandsLayoutCreateInfoEXT", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Pointer { to: To::Struct(359), len: Len::At(32), out: false, loose: false })] },
+    Layout { name: "VkIndirectCommandsLayoutCreateInfoNV", size32: 32, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(360), len: Len::At(16), out: false, loose: false }), f(24, 40, Same(4)), f(28, 48, Address)] },
     Layout { name: "VkIndirectCommandsLayoutPushDataTokenNV", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkIndirectCommandsLayoutTokenEXT", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Union { index: 4, selector32: 8, selector64: 16 }), f(16, 32, Same(4))] },
     Layout { name: "VkIndirectCommandsLayoutTokenNV", size32: 72, size64: 88, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(52)), f(60, 72, Address), f(64, 80, Address)] },
     Layout { name: "VkIndirectExecutionSetCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Union { index: 5, selector32: 8, selector64: 16 })] },
     Layout { name: "VkIndirectExecutionSetPipelineInfoEXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
-    Layout { name: "VkIndirectExecutionSetShaderInfoEXT", size32: 32, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Pointer { to: To::Struct(365), len: Len::At(8), out: false, loose: false }), f(20, 40, Same(8)), f(28, 48, Address)] },
+    Layout { name: "VkIndirectExecutionSetShaderInfoEXT", size32: 32, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Pointer { to: To::Struct(364), len: Len::At(8), out: false, loose: false }), f(20, 40, Same(8)), f(28, 48, Address)] },
     Layout { name: "VkIndirectExecutionSetShaderLayoutInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkInitializePerformanceApiInfoINTEL", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
     Layout { name: "VkInstanceCreateInfo", size32: 32, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(29), len: Len::One, out: false, loose: false }), f(16, 32, Same(4)), f(20, 40, Pointer { to: To::Address, len: Len::At(16), out: false, loose: false }), f(24, 48, Same(4)), f(28, 56, Pointer { to: To::Address, len: Len::At(24), out: false, loose: false })] },
@@ -385,7 +384,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkLatencySurfaceCapabilitiesNV", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkLatencyTimingsFrameReportNV", size32: 120, size64: 128, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(112))] },
     Layout { name: "VkLayerSettingEXT", size32: 20, size64: 32, fields: &[f(0, 0, Address), f(4, 8, Address), f(8, 16, Same(8)), f(0, 0, Union { index: 6, selector32: 8, selector64: 16 })] },
-    Layout { name: "VkLayerSettingsCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(373), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkLayerSettingsCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(372), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkMappedMemoryRange", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkMemoryAllocateFlagsInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkMemoryAllocateInfo", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
@@ -406,7 +405,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkMemoryOpaqueCaptureAddressAllocateInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkMemoryPriorityAllocateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkMemoryRangeBarrierKHR", size32: 72, size64: 80, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(60))] },
-    Layout { name: "VkMemoryRangeBarriersInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(394), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkMemoryRangeBarriersInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(393), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkMemoryRequirements2", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkMemoryToImageCopy", size32: 60, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address), f(12, 24, Same(48))] },
     Layout { name: "VkMemoryUnmapInfo", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
@@ -419,9 +418,9 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkMultisampledRenderToSingleSampledInfoEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkMultiviewPerViewAttributesInfoNVX", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkMultiviewPerViewRenderAreasRenderPassBeginInfoQCOM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
-    Layout { name: "VkMutableDescriptorTypeCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(409), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkMutableDescriptorTypeCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(408), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkMutableDescriptorTypeListEXT", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Address)] },
-    Layout { name: "VkOpaqueCaptureDataCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(308), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkOpaqueCaptureDataCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(307), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkOpaqueCaptureDescriptorDataCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
     Layout { name: "VkOpticalFlowExecuteInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address)] },
     Layout { name: "VkOpticalFlowImageFormatInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -433,7 +432,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPartitionedAccelerationStructureInstancesInputNV", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkPastPresentationTimingEXT", size32: 56, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Address), f(32, 48, Same(20))] },
     Layout { name: "VkPastPresentationTimingInfoEXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkPastPresentationTimingPropertiesEXT", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(420), len: Len::At(24), out: true, loose: false })] },
+    Layout { name: "VkPastPresentationTimingPropertiesEXT", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Pointer { to: To::Struct(419), len: Len::At(24), out: true, loose: false })] },
     Layout { name: "VkPerTileBeginInfoQCOM", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Next)] },
     Layout { name: "VkPerTileEndInfoQCOM", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Next)] },
     Layout { name: "VkPerfHintInfoQCOM", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
@@ -558,7 +557,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPhysicalDeviceExternalMemoryHostPropertiesEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkPhysicalDeviceExternalMemoryRDMAFeaturesNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceExternalSemaphoreInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkPhysicalDeviceExternalTensorInfoARM", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1082), len: Len::One, out: false, loose: false }), f(20, 32, Same(4))] },
+    Layout { name: "VkPhysicalDeviceExternalTensorInfoARM", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1081), len: Len::One, out: false, loose: false }), f(20, 32, Same(4))] },
     Layout { name: "VkPhysicalDeviceFaultFeaturesEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkPhysicalDeviceFaultFeaturesKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkPhysicalDeviceFaultPropertiesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -620,7 +619,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPhysicalDeviceInternallySynchronizedQueuesFeaturesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceInvocationMaskFeaturesHUAWEI", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceLayeredApiPropertiesKHR", size32: 276, size64: 288, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(268))] },
-    Layout { name: "VkPhysicalDeviceLayeredApiPropertiesListKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(608), len: Len::At(8), out: true, loose: false })] },
+    Layout { name: "VkPhysicalDeviceLayeredApiPropertiesListKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(607), len: Len::At(8), out: true, loose: false })] },
     Layout { name: "VkPhysicalDeviceLayeredApiVulkanPropertiesKHR", size32: 832, size64: 856, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Next), f(16, 32, Same(596)), f(612, 632, Size), f(616, 640, Same(212))] },
     Layout { name: "VkPhysicalDeviceLayeredDriverPropertiesMSFT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceLegacyDitheringFeaturesEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -852,7 +851,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPhysicalDeviceVideoEncodeAV1FeaturesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceVideoEncodeFeedback2FeaturesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceVideoEncodeIntraRefreshFeaturesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(1182), len: Len::One, out: false, loose: false }), f(12, 24, Same(4))] },
+    Layout { name: "VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(1181), len: Len::One, out: false, loose: false }), f(12, 24, Same(4))] },
     Layout { name: "VkPhysicalDeviceVideoEncodeQuantizationMapFeaturesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceVideoEncodeRgbConversionFeaturesVALVE", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceVideoFormatInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -873,13 +872,13 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPhysicalDeviceYcbcrImageArraysFeaturesEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceZeroInitializeDeviceMemoryFeaturesEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkPipelineBinaryCreateInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(868), len: Len::One, out: false, loose: false }), f(16, 24, Same(8)), f(24, 32, Pointer { to: To::Struct(878), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkPipelineBinaryCreateInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Pointer { to: To::Struct(867), len: Len::One, out: false, loose: false }), f(16, 24, Same(8)), f(24, 32, Pointer { to: To::Struct(877), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkPipelineBinaryDataInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkPipelineBinaryDataKHR", size32: 8, size64: 16, fields: &[f(0, 0, Size), f(4, 8, Address)] },
     Layout { name: "VkPipelineBinaryHandlesInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPipelineBinaryInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPipelineBinaryKeyKHR", size32: 44, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36))] },
-    Layout { name: "VkPipelineBinaryKeysAndDataKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Pointer { to: To::Struct(867), len: Len::At(0), out: false, loose: false }), f(8, 16, Pointer { to: To::Struct(864), len: Len::At(0), out: false, loose: false })] },
+    Layout { name: "VkPipelineBinaryKeysAndDataKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Pointer { to: To::Struct(866), len: Len::At(0), out: false, loose: false }), f(8, 16, Pointer { to: To::Struct(863), len: Len::At(0), out: false, loose: false })] },
     Layout { name: "VkPipelineCacheCreateInfo", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Size), f(16, 32, Address)] },
     Layout { name: "VkPipelineColorBlendAdvancedStateCreateInfoEXT", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkPipelineColorBlendStateCreateInfo", size32: 44, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Address), f(28, 40, Same(16))] },
@@ -919,7 +918,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPipelineRepresentativeFragmentTestStateCreateInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPipelineRobustnessCreateInfo", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkPipelineSampleLocationsStateCreateInfoEXT", size32: 40, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Same(4)), f(16, 32, Next), f(20, 40, Same(16)), f(36, 56, Address)] },
-    Layout { name: "VkPipelineShaderStageCreateInfo", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Address), f(28, 40, Pointer { to: To::Struct(1036), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkPipelineShaderStageCreateInfo", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Address), f(28, 40, Pointer { to: To::Struct(1035), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkPipelineShaderStageModuleIdentifierCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPipelineShaderStageNodeCreateInfoAMDX", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address), f(12, 24, Same(4))] },
     Layout { name: "VkPipelineShaderStageRequiredSubgroupSizeCreateInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -927,11 +926,11 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPipelineTessellationStateCreateInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkPipelineVertexInputDivisorStateCreateInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPipelineVertexInputStateCreateInfo", size32: 28, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Same(4)), f(24, 40, Address)] },
-    Layout { name: "VkPipelineViewportCoarseSampleOrderStateCreateInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(81), len: Len::At(12), out: false, loose: false })] },
+    Layout { name: "VkPipelineViewportCoarseSampleOrderStateCreateInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(80), len: Len::At(12), out: false, loose: false })] },
     Layout { name: "VkPipelineViewportDepthClampControlCreateInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPipelineViewportDepthClipControlCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPipelineViewportExclusiveScissorStateCreateInfoNV", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
-    Layout { name: "VkPipelineViewportShadingRateImageStateCreateInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1028), len: Len::At(12), out: false, loose: false })] },
+    Layout { name: "VkPipelineViewportShadingRateImageStateCreateInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1027), len: Len::At(12), out: false, loose: true })] },
     Layout { name: "VkPipelineViewportStateCreateInfo", size32: 28, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Same(4)), f(24, 40, Address)] },
     Layout { name: "VkPipelineViewportSwizzleStateCreateInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address)] },
     Layout { name: "VkPipelineViewportWScalingStateCreateInfoNV", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address)] },
@@ -939,18 +938,18 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkPresentIdKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPresentInfoKHR", size32: 32, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Address), f(24, 48, Address), f(28, 56, Address)] },
     Layout { name: "VkPresentRegionKHR", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Address)] },
-    Layout { name: "VkPresentRegionsKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(927), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkPresentRegionsKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(926), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkPresentTimesInfoGOOGLE", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkPresentTimingInfoEXT", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkPresentTimingSurfaceCapabilitiesEXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkPresentTimingsInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(930), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkPresentTimingsInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(929), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkPresentWait2InfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkPrivateDataSlotCreateInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkProtectedSubmitInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPushConstantBankInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkPushConstantsInfo", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Address)] },
     Layout { name: "VkPushDataInfoEXT", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Size)] },
-    Layout { name: "VkPushDescriptorSetInfo", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(1193), len: Len::At(28), out: false, loose: false })] },
+    Layout { name: "VkPushDescriptorSetInfo", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Pointer { to: To::Struct(1192), len: Len::At(28), out: false, loose: false })] },
     Layout { name: "VkPushDescriptorSetWithTemplateInfo", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Address)] },
     Layout { name: "VkQueryLowLatencySupportNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
     Layout { name: "VkQueryPoolCreateInfo", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
@@ -971,8 +970,8 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkQueueFamilyQueryResultStatusPropertiesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkQueueFamilyVideoPropertiesKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkRayTracingPipelineClusterAccelerationStructureCreateInfoNV", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkRayTracingPipelineCreateInfoKHR", size32: 72, size64: 104, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(908), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(963), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(894), len: Len::One, out: false, loose: false }), f(36, 64, Pointer { to: To::Struct(962), len: Len::One, out: false, loose: false }), f(40, 72, Pointer { to: To::Struct(882), len: Len::One, out: false, loose: false }), f(48, 80, Same(20))] },
-    Layout { name: "VkRayTracingPipelineCreateInfoNV", size32: 56, size64: 80, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(908), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(964), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Same(20))] },
+    Layout { name: "VkRayTracingPipelineCreateInfoKHR", size32: 72, size64: 104, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(907), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(962), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(893), len: Len::One, out: false, loose: false }), f(36, 64, Pointer { to: To::Struct(961), len: Len::One, out: false, loose: false }), f(40, 72, Pointer { to: To::Struct(881), len: Len::One, out: false, loose: false }), f(48, 80, Same(20))] },
+    Layout { name: "VkRayTracingPipelineCreateInfoNV", size32: 56, size64: 80, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(907), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(963), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Same(20))] },
     Layout { name: "VkRayTracingPipelineInterfaceCreateInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkRayTracingShaderGroupCreateInfoKHR", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20)), f(28, 40, Address)] },
     Layout { name: "VkRayTracingShaderGroupCreateInfoNV", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
@@ -980,8 +979,8 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkReleaseSwapchainImagesInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Address)] },
     Layout { name: "VkRenderPassAttachmentBeginInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkRenderPassBeginInfo", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Address)] },
-    Layout { name: "VkRenderPassCreateInfo", size32: 36, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(1042), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Address)] },
-    Layout { name: "VkRenderPassCreateInfo2", size32: 44, size64: 80, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(30), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(1043), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(1041), len: Len::At(28), out: false, loose: false }), f(36, 64, Same(4)), f(40, 72, Address)] },
+    Layout { name: "VkRenderPassCreateInfo", size32: 36, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Address), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(1041), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Address)] },
+    Layout { name: "VkRenderPassCreateInfo2", size32: 44, size64: 80, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(30), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(1042), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(1040), len: Len::At(28), out: false, loose: false }), f(36, 64, Same(4)), f(40, 72, Address)] },
     Layout { name: "VkRenderPassCreationControlEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkRenderPassCreationFeedbackCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
     Layout { name: "VkRenderPassFragmentDensityMapCreateInfoEXT", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
@@ -989,10 +988,10 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkRenderPassInputAttachmentAspectCreateInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkRenderPassMultiviewCreateInfo", size32: 32, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(4)), f(20, 40, Address), f(24, 48, Same(4)), f(28, 56, Address)] },
     Layout { name: "VkRenderPassPerformanceCountersByRegionBeginInfoARM", size32: 28, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Same(8)), f(24, 40, Address)] },
-    Layout { name: "VkRenderPassSampleLocationsBeginInfoEXT", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(36), len: Len::At(8), out: false, loose: false }), f(16, 32, Same(4)), f(20, 40, Pointer { to: To::Struct(1047), len: Len::At(16), out: false, loose: false })] },
-    Layout { name: "VkRenderPassStripeBeginInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(980), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkRenderPassSampleLocationsBeginInfoEXT", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(36), len: Len::At(8), out: false, loose: false }), f(16, 32, Same(4)), f(20, 40, Pointer { to: To::Struct(1046), len: Len::At(16), out: false, loose: false })] },
+    Layout { name: "VkRenderPassStripeBeginInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(979), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkRenderPassStripeInfoARM", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkRenderPassStripeSubmitInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1014), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkRenderPassStripeSubmitInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1013), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkRenderPassSubpassFeedbackCreateInfoEXT", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Address)] },
     Layout { name: "VkRenderPassTileShadingCreateInfoQCOM", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkRenderPassTransformBeginInfoQCOM", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -1003,9 +1002,9 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkRenderingEndInfoKHR", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Next)] },
     Layout { name: "VkRenderingFragmentDensityMapAttachmentInfoEXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkRenderingFragmentShadingRateAttachmentInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
-    Layout { name: "VkRenderingInfo", size32: 52, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(987), len: Len::At(36), out: false, loose: false }), f(44, 56, Pointer { to: To::Struct(987), len: Len::One, out: false, loose: false }), f(48, 64, Pointer { to: To::Struct(987), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkRenderingInfo", size32: 52, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(986), len: Len::At(36), out: false, loose: false }), f(44, 56, Pointer { to: To::Struct(986), len: Len::One, out: false, loose: false }), f(48, 64, Pointer { to: To::Struct(986), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkRenderingInputAttachmentIndexInfo", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Address), f(20, 40, Address)] },
-    Layout { name: "VkResolveImageInfo2", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(330), len: Len::At(36), out: false, loose: false })] },
+    Layout { name: "VkResolveImageInfo2", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32)), f(40, 48, Pointer { to: To::Struct(329), len: Len::At(36), out: false, loose: false })] },
     Layout { name: "VkResolveImageModeInfoKHR", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkResourceDescriptorInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Union { index: 8, selector32: 8, selector64: 16 })] },
     Layout { name: "VkSampleLocationsInfoEXT", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Address)] },
@@ -1031,8 +1030,8 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkSetDescriptorBufferOffsetsInfoEXT", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24)), f(32, 40, Address), f(36, 48, Address)] },
     Layout { name: "VkSetLatencyMarkerInfoNV", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkSetPresentConfigNV", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
-    Layout { name: "VkShaderCreateInfoEXT", size32: 56, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Size), f(28, 40, Address), f(32, 48, Address), f(36, 56, Same(4)), f(40, 64, Address), f(44, 72, Same(4)), f(48, 80, Address), f(52, 88, Pointer { to: To::Struct(1036), len: Len::One, out: false, loose: false })] },
-    Layout { name: "VkShaderDescriptorSetAndBindingMappingInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(181), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkShaderCreateInfoEXT", size32: 56, size64: 96, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16)), f(24, 32, Size), f(28, 40, Address), f(32, 48, Address), f(36, 56, Same(4)), f(40, 64, Address), f(44, 72, Same(4)), f(48, 80, Address), f(52, 88, Pointer { to: To::Struct(1035), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkShaderDescriptorSetAndBindingMappingInfoEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(180), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkShaderInstrumentationCreateInfoARM", size32: 8, size64: 16, fields: &[f(0, 0, Same(4)), f(4, 8, Next)] },
     Layout { name: "VkShaderInstrumentationMetricDescriptionARM", size32: 520, size64: 528, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(512))] },
     Layout { name: "VkShaderModuleCreateInfo", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Size), f(16, 32, Address)] },
@@ -1047,10 +1046,10 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkSparseImageMemoryBindInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(12)), f(12, 16, Address)] },
     Layout { name: "VkSparseImageMemoryRequirements2", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(48))] },
     Layout { name: "VkSparseImageOpaqueMemoryBindInfo", size32: 16, size64: 24, fields: &[f(0, 0, Same(12)), f(12, 16, Address)] },
-    Layout { name: "VkSpecializationInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Pointer { to: To::Struct(1037), len: Len::At(0), out: false, loose: false }), f(8, 16, Size), f(12, 24, Address)] },
+    Layout { name: "VkSpecializationInfo", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Pointer { to: To::Struct(1036), len: Len::At(0), out: false, loose: false }), f(8, 16, Size), f(12, 24, Address)] },
     Layout { name: "VkSpecializationMapEntry", size32: 12, size64: 16, fields: &[f(0, 0, Same(8)), f(8, 8, Size)] },
     Layout { name: "VkSubmitInfo", size32: 36, size64: 72, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Address), f(20, 40, Same(4)), f(24, 48, Pointer { to: To::Dispatchable(D::CommandBuffer), len: Len::At(20), out: false, loose: false }), f(28, 56, Same(4)), f(32, 64, Address)] },
-    Layout { name: "VkSubmitInfo2", size32: 36, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1014), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(90), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(1014), len: Len::At(28), out: false, loose: false })] },
+    Layout { name: "VkSubmitInfo2", size32: 36, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1013), len: Len::At(12), out: false, loose: false }), f(20, 32, Same(4)), f(24, 40, Pointer { to: To::Struct(89), len: Len::At(20), out: false, loose: false }), f(28, 48, Same(4)), f(32, 56, Pointer { to: To::Struct(1013), len: Len::At(28), out: false, loose: false })] },
     Layout { name: "VkSubpassBeginInfo", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkSubpassDependency2", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkSubpassDescription", size32: 40, size64: 72, fields: &[f(0, 0, Same(12)), f(12, 16, Address), f(16, 24, Same(4)), f(20, 32, Address), f(24, 40, Address), f(28, 48, Address), f(32, 56, Same(4)), f(36, 64, Address)] },
@@ -1091,8 +1090,8 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkSwapchainTimingPropertiesEXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkTensorCaptureDescriptorDataInfoARM", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkTensorCopyARM", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address), f(16, 32, Address), f(20, 40, Address)] },
-    Layout { name: "VkTensorCreateInfoARM", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1082), len: Len::One, out: false, loose: false }), f(20, 32, Same(8)), f(28, 40, Address)] },
-    Layout { name: "VkTensorDependencyInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1085), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkTensorCreateInfoARM", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1081), len: Len::One, out: false, loose: false }), f(20, 32, Same(8)), f(28, 40, Address)] },
+    Layout { name: "VkTensorDependencyInfoARM", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1084), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkTensorDescriptionARM", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Address), f(24, 40, Address), f(32, 48, Same(8))] },
     Layout { name: "VkTensorExplicitTilingFormatPropertiesARM", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(40))] },
     Layout { name: "VkTensorFormatPropertiesARM", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
@@ -1114,7 +1113,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkValidationFlagsEXT", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Address)] },
     Layout { name: "VkVertexInputAttributeDescription2EXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVertexInputBindingDescription2EXT", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkVideoBeginCodingInfoKHR", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Pointer { to: To::Struct(1185), len: Len::At(32), out: false, loose: false })] },
+    Layout { name: "VkVideoBeginCodingInfoKHR", size32: 40, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(28)), f(36, 48, Pointer { to: To::Struct(1184), len: Len::At(32), out: false, loose: false })] },
     Layout { name: "VkVideoCapabilitiesKHR", size32: 328, size64: 336, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(316))] },
     Layout { name: "VkVideoCodingControlInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkVideoDecodeAV1DpbSlotInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused)] },
@@ -1126,13 +1125,13 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkVideoDecodeH264InlineSessionParametersInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused), f(12, 24, Refused)] },
     Layout { name: "VkVideoDecodeH264PictureInfoKHR", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused), f(12, 24, Same(4)), f(16, 32, Address)] },
     Layout { name: "VkVideoDecodeH264SessionParametersAddInfoKHR", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Refused), f(16, 32, Same(4)), f(20, 40, Refused)] },
-    Layout { name: "VkVideoDecodeH264SessionParametersCreateInfoKHR", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1114), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkVideoDecodeH264SessionParametersCreateInfoKHR", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1113), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkVideoDecodeH265DpbSlotInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused)] },
     Layout { name: "VkVideoDecodeH265InlineSessionParametersInfoKHR", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused), f(12, 24, Refused), f(16, 32, Refused)] },
     Layout { name: "VkVideoDecodeH265PictureInfoKHR", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused), f(12, 24, Same(4)), f(16, 32, Address)] },
     Layout { name: "VkVideoDecodeH265SessionParametersAddInfoKHR", size32: 32, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Refused), f(16, 32, Same(4)), f(20, 40, Refused), f(24, 48, Same(4)), f(28, 56, Refused)] },
-    Layout { name: "VkVideoDecodeH265SessionParametersCreateInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(1119), len: Len::One, out: false, loose: false })] },
-    Layout { name: "VkVideoDecodeInfoKHR", size32: 96, size64: 120, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Next), f(48, 64, Same(32)), f(80, 96, Pointer { to: To::Struct(1185), len: Len::One, out: false, loose: false }), f(84, 104, Same(4)), f(88, 112, Pointer { to: To::Struct(1185), len: Len::At(84), out: false, loose: false })] },
+    Layout { name: "VkVideoDecodeH265SessionParametersCreateInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(1118), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkVideoDecodeInfoKHR", size32: 96, size64: 120, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Next), f(48, 64, Same(32)), f(80, 96, Pointer { to: To::Struct(1184), len: Len::One, out: false, loose: false }), f(84, 104, Same(4)), f(88, 112, Pointer { to: To::Struct(1184), len: Len::At(84), out: false, loose: false })] },
     Layout { name: "VkVideoDecodeUsageInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
     Layout { name: "VkVideoDecodeVP9PictureInfoKHR", size32: 36, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused), f(12, 24, Same(24))] },
     Layout { name: "VkVideoEncodeAV1DpbSlotInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused)] },
@@ -1148,28 +1147,28 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkVideoEncodeH264DpbSlotInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused)] },
     Layout { name: "VkVideoEncodeH264GopRemainingFrameInfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVideoEncodeH264NaluSliceInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Refused)] },
-    Layout { name: "VkVideoEncodeH264PictureInfoKHR", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1136), len: Len::At(8), out: false, loose: false }), f(16, 32, Refused), f(20, 40, Same(4))] },
+    Layout { name: "VkVideoEncodeH264PictureInfoKHR", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1135), len: Len::At(8), out: false, loose: false }), f(16, 32, Refused), f(20, 40, Same(4))] },
     Layout { name: "VkVideoEncodeH264QualityLevelPropertiesKHR", size32: 52, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(44))] },
     Layout { name: "VkVideoEncodeH264QuantizationMapCapabilitiesKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkVideoEncodeH264RateControlInfoKHR", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkVideoEncodeH264RateControlLayerInfoKHR", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(48))] },
     Layout { name: "VkVideoEncodeH264SessionParametersAddInfoKHR", size32: 24, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Refused), f(16, 32, Same(4)), f(20, 40, Refused)] },
-    Layout { name: "VkVideoEncodeH264SessionParametersCreateInfoKHR", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1142), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkVideoEncodeH264SessionParametersCreateInfoKHR", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1141), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkVideoEncodeH264SessionParametersFeedbackInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkVideoEncodeH264SessionParametersGetInfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVideoEncodeH265DpbSlotInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Refused)] },
     Layout { name: "VkVideoEncodeH265GopRemainingFrameInfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVideoEncodeH265NaluSliceSegmentInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Refused)] },
-    Layout { name: "VkVideoEncodeH265PictureInfoKHR", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1148), len: Len::At(8), out: false, loose: false }), f(16, 32, Refused)] },
+    Layout { name: "VkVideoEncodeH265PictureInfoKHR", size32: 20, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1147), len: Len::At(8), out: false, loose: false }), f(16, 32, Refused)] },
     Layout { name: "VkVideoEncodeH265QualityLevelPropertiesKHR", size32: 48, size64: 56, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(40))] },
     Layout { name: "VkVideoEncodeH265QuantizationMapCapabilitiesKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkVideoEncodeH265RateControlInfoKHR", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkVideoEncodeH265RateControlLayerInfoKHR", size32: 56, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(48))] },
     Layout { name: "VkVideoEncodeH265SessionParametersAddInfoKHR", size32: 32, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Refused), f(16, 32, Same(4)), f(20, 40, Refused), f(24, 48, Same(4)), f(28, 56, Refused)] },
-    Layout { name: "VkVideoEncodeH265SessionParametersCreateInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(1154), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkVideoEncodeH265SessionParametersCreateInfoKHR", size32: 24, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(1153), len: Len::One, out: false, loose: false })] },
     Layout { name: "VkVideoEncodeH265SessionParametersFeedbackInfoKHR", size32: 20, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12))] },
     Layout { name: "VkVideoEncodeH265SessionParametersGetInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
-    Layout { name: "VkVideoEncodeInfoKHR", size32: 96, size64: 128, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Next), f(48, 64, Same(32)), f(80, 96, Pointer { to: To::Struct(1185), len: Len::One, out: false, loose: false }), f(84, 104, Same(4)), f(88, 112, Pointer { to: To::Struct(1185), len: Len::At(84), out: false, loose: false }), f(92, 120, Same(4))] },
+    Layout { name: "VkVideoEncodeInfoKHR", size32: 96, size64: 128, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(36)), f(44, 56, Next), f(48, 64, Same(32)), f(80, 96, Pointer { to: To::Struct(1184), len: Len::One, out: false, loose: false }), f(84, 104, Same(4)), f(88, 112, Pointer { to: To::Struct(1184), len: Len::At(84), out: false, loose: false }), f(92, 120, Same(4))] },
     Layout { name: "VkVideoEncodeIntraRefreshCapabilitiesKHR", size32: 28, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(20))] },
     Layout { name: "VkVideoEncodeIntraRefreshInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkVideoEncodeProfileRgbConversionInfoVALVE", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -1178,7 +1177,7 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkVideoEncodeQuantizationMapCapabilitiesKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
     Layout { name: "VkVideoEncodeQuantizationMapInfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVideoEncodeQuantizationMapSessionParametersCreateInfoKHR", size32: 16, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8))] },
-    Layout { name: "VkVideoEncodeRateControlInfoKHR", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(1168), len: Len::At(16), out: false, loose: false }), f(24, 40, Same(8))] },
+    Layout { name: "VkVideoEncodeRateControlInfoKHR", size32: 32, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(12)), f(20, 32, Pointer { to: To::Struct(1167), len: Len::At(16), out: false, loose: false }), f(24, 40, Same(8))] },
     Layout { name: "VkVideoEncodeRateControlLayerInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkVideoEncodeRgbConversionCapabilitiesVALVE", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVideoEncodeSessionIntraRefreshCreateInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -1194,10 +1193,10 @@ pub static LAYOUTS: &[Layout] = &[
     Layout { name: "VkVideoInlineQueryInfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
     Layout { name: "VkVideoPictureResourceInfoKHR", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkVideoProfileInfoKHR", size32: 24, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(16))] },
-    Layout { name: "VkVideoProfileListInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1182), len: Len::At(8), out: false, loose: false })] },
+    Layout { name: "VkVideoProfileListInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1181), len: Len::At(8), out: false, loose: false })] },
     Layout { name: "VkVideoReferenceIntraRefreshInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
-    Layout { name: "VkVideoReferenceSlotInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1181), len: Len::One, out: false, loose: false })] },
-    Layout { name: "VkVideoSessionCreateInfoKHR", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1182), len: Len::One, out: false, loose: false }), f(20, 32, Same(24)), f(44, 56, Address)] },
+    Layout { name: "VkVideoReferenceSlotInfoKHR", size32: 16, size64: 32, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(12, 24, Pointer { to: To::Struct(1180), len: Len::One, out: false, loose: false })] },
+    Layout { name: "VkVideoSessionCreateInfoKHR", size32: 48, size64: 64, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(8)), f(16, 24, Pointer { to: To::Struct(1181), len: Len::One, out: false, loose: false }), f(20, 32, Same(24)), f(44, 56, Address)] },
     Layout { name: "VkVideoSessionMemoryRequirementsKHR", size32: 40, size64: 48, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(32))] },
     Layout { name: "VkVideoSessionParametersCreateInfoKHR", size32: 32, size64: 40, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(24))] },
     Layout { name: "VkVideoSessionParametersUpdateInfoKHR", size32: 12, size64: 24, fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4))] },
@@ -1217,181 +1216,181 @@ pub static LAYOUTS: &[Layout] = &[
 /// Every union whose members have two layouts.
 pub static UNIONS: &[Choice] = &[
     Choice { name: "VkAccelerationStructureGeometryDataKHR", size32: 56, size64: 64, variants: &[Variant { when: &[0], fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, HostAddress), f(24, 32, Same(16)), f(40, 48, HostAddress), f(48, 56, HostAddress)] }, Variant { when: &[1], fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, HostAddress), f(16, 24, Same(8))] }, Variant { when: &[2], fields: &[f(0, 0, Same(4)), f(4, 8, Next), f(8, 16, Same(4)), f(16, 24, HostAddress)] }] },
-    Choice { name: "VkClusterAccelerationStructureOpInputNV", size32: 4, size64: 8, variants: &[Variant { when: &[1], fields: &[f(0, 0, Pointer { to: To::Struct(76), len: Len::One, out: true, loose: false })] }, Variant { when: &[2, 3, 4, 5], fields: &[f(0, 0, Pointer { to: To::Struct(80), len: Len::One, out: true, loose: false })] }, Variant { when: &[0], fields: &[f(0, 0, Pointer { to: To::Struct(79), len: Len::One, out: true, loose: false })] }] },
-    Choice { name: "VkDescriptorDataEXT", size32: 8, size64: 8, variants: &[Variant { when: &[0], fields: &[f(0, 0, Address)] }, Variant { when: &[1], fields: &[f(0, 0, Address)] }, Variant { when: &[10], fields: &[f(0, 0, Address)] }, Variant { when: &[2], fields: &[f(0, 0, Address)] }, Variant { when: &[3], fields: &[f(0, 0, Address)] }, Variant { when: &[4], fields: &[f(0, 0, Pointer { to: To::Struct(173), len: Len::One, out: false, loose: false })] }, Variant { when: &[5], fields: &[f(0, 0, Pointer { to: To::Struct(173), len: Len::One, out: false, loose: false })] }, Variant { when: &[6], fields: &[f(0, 0, Pointer { to: To::Struct(173), len: Len::One, out: false, loose: false })] }, Variant { when: &[7], fields: &[f(0, 0, Pointer { to: To::Struct(173), len: Len::One, out: false, loose: false })] }, Variant { when: &[1000150000, 1000165000], fields: &[f(0, 0, Same(8))] }] },
-    Choice { name: "VkDescriptorMappingSourceDataEXT", size32: 48, size64: 56, variants: &[Variant { when: &[0], fields: &[f(0, 0, Same(8)), f(8, 8, Pointer { to: To::Struct(1001), len: Len::One, out: false, loose: false }), f(12, 16, Same(8))] }, Variant { when: &[1], fields: &[f(0, 0, Same(16)), f(16, 16, Pointer { to: To::Struct(1001), len: Len::One, out: false, loose: false }), f(20, 24, Same(20))] }, Variant { when: &[2], fields: &[f(0, 0, Same(20)), f(20, 24, Pointer { to: To::Struct(1001), len: Len::One, out: false, loose: false }), f(24, 32, Same(24))] }, Variant { when: &[3], fields: &[f(0, 0, Same(16)), f(16, 16, Pointer { to: To::Struct(1001), len: Len::One, out: false, loose: false }), f(20, 24, Same(20))] }, Variant { when: &[4], fields: &[f(0, 0, Same(8))] }, Variant { when: &[5], fields: &[f(0, 0, Same(4))] }, Variant { when: &[6], fields: &[f(0, 0, Same(4))] }, Variant { when: &[7], fields: &[f(0, 0, Same(8))] }, Variant { when: &[8], fields: &[f(0, 0, Same(16)), f(16, 16, Pointer { to: To::Struct(1001), len: Len::One, out: false, loose: false }), f(20, 24, Same(20))] }, Variant { when: &[9], fields: &[f(0, 0, Same(4))] }, Variant { when: &[10], fields: &[f(0, 0, Same(4))] }] },
+    Choice { name: "VkClusterAccelerationStructureOpInputNV", size32: 4, size64: 8, variants: &[Variant { when: &[1], fields: &[f(0, 0, Pointer { to: To::Struct(75), len: Len::One, out: true, loose: false })] }, Variant { when: &[2, 3, 4, 5], fields: &[f(0, 0, Pointer { to: To::Struct(79), len: Len::One, out: true, loose: false })] }, Variant { when: &[0], fields: &[f(0, 0, Pointer { to: To::Struct(78), len: Len::One, out: true, loose: false })] }] },
+    Choice { name: "VkDescriptorDataEXT", size32: 8, size64: 8, variants: &[Variant { when: &[0], fields: &[f(0, 0, Address)] }, Variant { when: &[1], fields: &[f(0, 0, Address)] }, Variant { when: &[10], fields: &[f(0, 0, Address)] }, Variant { when: &[2], fields: &[f(0, 0, Address)] }, Variant { when: &[3], fields: &[f(0, 0, Address)] }, Variant { when: &[4], fields: &[f(0, 0, Pointer { to: To::Struct(172), len: Len::One, out: false, loose: false })] }, Variant { when: &[5], fields: &[f(0, 0, Pointer { to: To::Struct(172), len: Len::One, out: false, loose: false })] }, Variant { when: &[6], fields: &[f(0, 0, Pointer { to: To::Struct(172), len: Len::One, out: false, loose: false })] }, Variant { when: &[7], fields: &[f(0, 0, Pointer { to: To::Struct(172), len: Len::One, out: false, loose: false })] }, Variant { when: &[1000150000, 1000165000], fields: &[f(0, 0, Same(8))] }] },
+    Choice { name: "VkDescriptorMappingSourceDataEXT", size32: 48, size64: 56, variants: &[Variant { when: &[0], fields: &[f(0, 0, Same(8)), f(8, 8, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(12, 16, Same(8))] }, Variant { when: &[1], fields: &[f(0, 0, Same(16)), f(16, 16, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(20, 24, Same(20))] }, Variant { when: &[2], fields: &[f(0, 0, Same(20)), f(20, 24, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(24, 32, Same(24))] }, Variant { when: &[3], fields: &[f(0, 0, Same(16)), f(16, 16, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(20, 24, Same(20))] }, Variant { when: &[4], fields: &[f(0, 0, Same(8))] }, Variant { when: &[5], fields: &[f(0, 0, Same(4))] }, Variant { when: &[6], fields: &[f(0, 0, Same(4))] }, Variant { when: &[7], fields: &[f(0, 0, Same(8))] }, Variant { when: &[8], fields: &[f(0, 0, Same(16)), f(16, 16, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(20, 24, Same(20))] }, Variant { when: &[9], fields: &[f(0, 0, Same(4))] }, Variant { when: &[10], fields: &[f(0, 0, Same(4))] }] },
     Choice { name: "VkIndirectCommandsTokenDataEXT", size32: 4, size64: 8, variants: &[Variant { when: &[1, 2, 1000135000, 1000135001], fields: &[f(0, 0, Address)] }, Variant { when: &[4], fields: &[f(0, 0, Address)] }, Variant { when: &[3], fields: &[f(0, 0, Address)] }, Variant { when: &[0], fields: &[f(0, 0, Address)] }, Variant { when: &[], fields: &[] }] },
-    Choice { name: "VkIndirectExecutionSetInfoEXT", size32: 4, size64: 8, variants: &[Variant { when: &[0], fields: &[f(0, 0, Pointer { to: To::Struct(363), len: Len::One, out: false, loose: false })] }, Variant { when: &[1], fields: &[f(0, 0, Pointer { to: To::Struct(364), len: Len::One, out: false, loose: false })] }] },
+    Choice { name: "VkIndirectExecutionSetInfoEXT", size32: 4, size64: 8, variants: &[Variant { when: &[0], fields: &[f(0, 0, Pointer { to: To::Struct(362), len: Len::One, out: false, loose: false })] }, Variant { when: &[1], fields: &[f(0, 0, Pointer { to: To::Struct(363), len: Len::One, out: false, loose: false })] }] },
     Choice { name: "VkLayerSettingEXT", size32: 20, size64: 32, variants: &[Variant { when: &[7], fields: &[f(16, 24, Pointer { to: To::Address, len: Len::At(12), out: false, loose: false })] }, Variant { when: &[], fields: &[f(16, 24, Address)] }] },
     Choice { name: "VkPerformanceValueDataINTEL", size32: 8, size64: 8, variants: &[Variant { when: &[0], fields: &[f(0, 0, Same(4))] }, Variant { when: &[1], fields: &[f(0, 0, Same(8))] }, Variant { when: &[2], fields: &[f(0, 0, Same(4))] }, Variant { when: &[3], fields: &[f(0, 0, Same(4))] }, Variant { when: &[4], fields: &[f(0, 0, Address)] }] },
-    Choice { name: "VkResourceDescriptorDataEXT", size32: 4, size64: 8, variants: &[Variant { when: &[2, 3, 10, 1000440001, 1000440000], fields: &[f(0, 0, Pointer { to: To::Struct(320), len: Len::One, out: false, loose: false })] }, Variant { when: &[4, 5], fields: &[f(0, 0, Pointer { to: To::Struct(1090), len: Len::One, out: false, loose: false })] }, Variant { when: &[1000150000, 6, 7], fields: &[f(0, 0, Address)] }, Variant { when: &[1000460000], fields: &[f(0, 0, Pointer { to: To::Struct(1089), len: Len::One, out: false, loose: false })] }] },
+    Choice { name: "VkResourceDescriptorDataEXT", size32: 4, size64: 8, variants: &[Variant { when: &[2, 3, 10, 1000440001, 1000440000], fields: &[f(0, 0, Pointer { to: To::Struct(319), len: Len::One, out: false, loose: false })] }, Variant { when: &[4, 5], fields: &[f(0, 0, Pointer { to: To::Struct(1089), len: Len::One, out: false, loose: false })] }, Variant { when: &[1000150000, 6, 7], fields: &[f(0, 0, Address)] }, Variant { when: &[1000460000], fields: &[f(0, 0, Pointer { to: To::Struct(1088), len: Len::One, out: false, loose: false })] }] },
 ];
 
 /// `sType` and the index in [`LAYOUTS`], sorted.
 pub static BY_STYPE: &[(u32, u16)] = &[
-    (0, 29), (1, 367), (2, 220), (3, 194), (4, 1038), (5, 377), (6, 375), (7, 52),
-    (8, 273), (9, 1010), (10, 249), (11, 942), (12, 61), (13, 71), (14, 319), (15, 342),
-    (16, 1024), (17, 869), (18, 908), (19, 915), (20, 892), (21, 913), (22, 921), (23, 901),
-    (24, 895), (25, 880), (26, 871), (27, 882), (28, 301), (29, 93), (30, 893), (31, 1001),
-    (32, 185), (33, 178), (34, 180), (35, 1193), (36, 108), (37, 285), (38, 969), (39, 91),
-    (40, 82), (41, 86), (42, 83), (43, 968), (44, 66), (45, 326), (46, 378), (49, 847),
-    (50, 848), (51, 849), (52, 850), (53, 851), (54, 852), (55, 853), (56, 854), (1000001000, 1067),
-    (1000001001, 926), (1000002000, 232), (1000002001, 243), (1000003000, 240), (1000009000, 1192), (1000011000, 160), (1000018000, 902), (1000022000, 158),
-    (1000022001, 159), (1000022002, 157), (1000023000, 1182), (1000023001, 1104), (1000023002, 1181), (1000023003, 1187), (1000023004, 56), (1000023005, 1186),
-    (1000023006, 1188), (1000023007, 1189), (1000023008, 1103), (1000023009, 1175), (1000023010, 1105), (1000023011, 1185), (1000023012, 958), (1000023013, 1183),
-    (1000023014, 844), (1000023015, 1178), (1000023016, 957), (1000024000, 1121), (1000024001, 1110), (1000024002, 1122), (1000026000, 168), (1000026001, 167),
-    (1000026002, 169), (1000028000, 827), (1000028001, 828), (1000028002, 903), (1000029000, 125), (1000029001, 123), (1000029002, 124), (1000029004, 126),
-    (1000030000, 343), (1000030001, 340), (1000038001, 1143), (1000038002, 1142), (1000038003, 1137), (1000038004, 1134), (1000038005, 1136), (1000038006, 1135),
-    (1000038008, 1140), (1000038009, 1141), (1000038011, 1138), (1000038012, 1145), (1000038013, 1144), (1000039001, 1155), (1000039002, 1154), (1000039003, 1149),
-    (1000039004, 1146), (1000039005, 1148), (1000039006, 1147), (1000039009, 1152), (1000039010, 1153), (1000039012, 1150), (1000039013, 1157), (1000039014, 1156),
-    (1000040001, 1113), (1000040004, 1115), (1000040005, 1114), (1000040006, 1111), (1000041000, 1091), (1000044000, 992), (1000044001, 987), (1000044002, 904),
-    (1000044003, 528), (1000044004, 88), (1000044006, 991), (1000044007, 990), (1000044008, 35), (1000044009, 406), (1000050000, 482), (1000053000, 976),
-    (1000053001, 648), (1000053002, 652), (1000056000, 269), (1000056001, 255), (1000057000, 354), (1000057001, 257), (1000058000, 1191), (1000059000, 551),
-    (1000059001, 700), (1000059002, 277), (1000059003, 325), (1000059004, 589), (1000059005, 956), (1000059006, 639), (1000059007, 1032), (1000059008, 802),
-    (1000060000, 376), (1000060003, 208), (1000060004, 204), (1000060005, 209), (1000060006, 203), (1000060007, 206), (1000060008, 335), (1000060009, 48),
-    (1000060010, 24), (1000060011, 207), (1000060012, 210), (1000060013, 40), (1000060014, 46), (1000061000, 1100), (1000063000, 757), (1000066000, 817),
-    (1000067000, 339), (1000067001, 439), (1000068000, 906), (1000068001, 681), (1000068002, 682), (1000070000, 577), (1000070001, 205), (1000071000, 543),
-    (1000071001, 265), (1000071002, 540), (1000071003, 260), (1000071004, 582), (1000072000, 267), (1000072001, 268), (1000072002, 254), (1000073000, 353),
-    (1000073001, 256), (1000073002, 399), (1000073003, 387), (1000074000, 351), (1000074001, 384), (1000074002, 385), (1000075000, 1190), (1000076000, 546),
-    (1000076001, 271), (1000077000, 258), (1000078000, 356), (1000078001, 259), (1000078002, 131), (1000078003, 1012), (1000079000, 355), (1000079001, 1011),
-    (1000080000, 707), (1000081000, 84), (1000081001, 465), (1000081002, 96), (1000082000, 762), (1000083000, 436), (1000084000, 928), (1000085000, 190),
-    (1000087000, 923), (1000090000, 1052), (1000091000, 239), (1000091001, 197), (1000091002, 231), (1000091003, 1066), (1000092000, 929), (1000094000, 803),
-    (1000097000, 649), (1000098000, 922), (1000099000, 523), (1000099001, 881), (1000101000, 466), (1000101001, 897), (1000102000, 501), (1000102001, 898),
-    (1000105000, 305), (1000108000, 600), (1000108001, 284), (1000108002, 283), (1000108003, 967), (1000109000, 30), (1000109001, 33), (1000109002, 1043),
-    (1000109003, 1041), (1000109004, 970), (1000109005, 1040), (1000109006, 1045), (1000110000, 727), (1000111000, 1030), (1000112000, 542), (1000112001, 264),
-    (1000113000, 252), (1000114000, 350), (1000114001, 253), (1000114002, 275), (1000115000, 349), (1000115001, 274), (1000116000, 670), (1000116001, 671),
-    (1000116002, 943), (1000116003, 433), (1000116004, 25), (1000116005, 430), (1000116006, 429), (1000117000, 683), (1000117001, 975), (1000117002, 348),
-    (1000117003, 912), (1000119000, 809), (1000119001, 1053), (1000119002, 1058), (1000120000, 831), (1000121000, 241), (1000121001, 238), (1000121002, 233),
-    (1000121003, 237), (1000121004, 236), (1000127000, 383), (1000127001, 381), (1000128000, 164), (1000128001, 165), (1000128002, 161), (1000128003, 162),
-    (1000128004, 163), (1000130000, 734), (1000130001, 1005), (1000133000, 572), (1000133001, 574), (1000133002, 299), (1000133003, 300), (1000133004, 297),
-    (1000133005, 573), (1000133006, 298), (1000134000, 759), (1000134001, 760), (1000134002, 251), (1000134003, 250), (1000134004, 910), (1000135000, 1090),
-    (1000135001, 320), (1000135002, 996), (1000135003, 45), (1000135004, 938), (1000135005, 181), (1000135006, 1021), (1000135007, 410), (1000135008, 509),
-    (1000135009, 508), (1000135010, 85), (1000135011, 1004), (1000135012, 359), (1000135013, 1051), (1000135014, 510), (1000138000, 604), (1000138001, 605),
-    (1000138002, 1196), (1000138003, 179), (1000141000, 748), (1000143000, 997), (1000143001, 978), (1000143002, 907), (1000143003, 733), (1000143004, 404),
-    (1000145000, 935), (1000145001, 701), (1000145002, 702), (1000145003, 222), (1000146000, 68), (1000146001, 328), (1000146002, 331), (1000146003, 396),
-    (1000146004, 1034), (1000147000, 324), (1000148000, 447), (1000148001, 448), (1000148002, 870), (1000149000, 876), (1000150000, 1), (1000150002, 8),
-    (1000150003, 9), (1000150004, 10), (1000150005, 16), (1000150006, 11), (1000150007, 1194), (1000150009, 23), (1000150010, 103), (1000150011, 104),
-    (1000150012, 116), (1000150013, 440), (1000150014, 441), (1000150015, 960), (1000150016, 963), (1000150017, 5), (1000150018, 962), (1000150020, 2),
-    (1000152000, 874), (1000154000, 787), (1000154001, 788), (1000156000, 1006), (1000156001, 1008), (1000156002, 49), (1000156003, 329), (1000156004, 735),
-    (1000156005, 1007), (1000157000, 41), (1000157001, 47), (1000158000, 248), (1000158002, 588), (1000158003, 322), (1000158004, 321), (1000158005, 323),
-    (1000158006, 247), (1000160000, 1098), (1000160001, 1026), (1000161000, 184), (1000161001, 511), (1000161002, 512), (1000161003, 188), (1000161004, 189),
-    (1000163000, 684), (1000163001, 685), (1000164000, 920), (1000164001, 800), (1000164002, 801), (1000164005, 916), (1000165000, 961), (1000165001, 6),
-    (1000165003, 294), (1000165004, 295), (1000165005, 293), (1000165006, 39), (1000165007, 1195), (1000165008, 18), (1000165009, 725), (1000165011, 964),
-    (1000165012, 17), (1000166000, 730), (1000166001, 905), (1000168000, 621), (1000168001, 187), (1000170000, 598), (1000170001, 276), (1000172000, 469),
-    (1000173000, 531), (1000174000, 221), (1000175000, 791), (1000177000, 438), (1000178000, 352), (1000178001, 388), (1000178002, 544), (1000180000, 747),
-    (1000181000, 749), (1000183000, 873), (1000184000, 73), (1000185000, 754), (1000187001, 1120), (1000187002, 1119), (1000187004, 1118), (1000187005, 1116),
-    (1000189000, 216), (1000190000, 834), (1000190001, 914), (1000190002, 832), (1000192000, 879), (1000196000, 526), (1000197000, 552), (1000199000, 502),
-    (1000199001, 1044), (1000201000, 463), (1000202000, 641), (1000202001, 643), (1000203000, 562), (1000204000, 767), (1000205000, 919), (1000205002, 532),
-    (1000206000, 75), (1000206001, 948), (1000207000, 824), (1000207001, 825), (1000207002, 1015), (1000207003, 1097), (1000207004, 1016), (1000207005, 1013),
-    (1000208000, 691), (1000208001, 1077), (1000208002, 1076), (1000208003, 932), (1000208004, 930), (1000208005, 421), (1000208006, 422), (1000208007, 420),
-    (1000208008, 931), (1000208009, 1065), (1000209000, 772), (1000210000, 944), (1000210001, 366), (1000210002, 431), (1000210003, 434), (1000210004, 432),
-    (1000210005, 426), (1000211000, 855), (1000212000, 663), (1000213000, 235), (1000213001, 1068), (1000215000, 795), (1000218000, 556), (1000218001, 561),
-    (1000218002, 973), (1000221000, 736), (1000225000, 805), (1000225001, 911), (1000225002, 804), (1000226000, 280), (1000226001, 889), (1000226002, 569),
-    (1000226003, 567), (1000226004, 568), (1000227000, 753), (1000229000, 459), (1000231000, 750), (1000232000, 529), (1000232001, 988), (1000232002, 993),
-    (1000233000, 742), (1000233001, 202), (1000233002, 743), (1000234000, 766), (1000235000, 784), (1000237000, 635), (1000238000, 638), (1000238001, 393),
-    (1000239000, 1064), (1000240000, 495), (1000241000, 740), (1000241001, 34), (1000241002, 31), (1000244000, 453), (1000244001, 64), (1000244002, 63),
-    (1000245000, 826), (1000246000, 333), (1000247000, 1099), (1000248000, 693), (1000249000, 472), (1000249001, 101), (1000249002, 476), (1000250000, 483),
-    (1000250001, 875), (1000250002, 286), (1000251000, 564), (1000252000, 859), (1000253000, 830), (1000254000, 703), (1000254001, 900), (1000254002, 704),
-    (1000255000, 1059), (1000255001, 1060), (1000255002, 1054), (1000256000, 307), (1000257000, 452), (1000257002, 69), (1000257003, 392), (1000257004, 215),
-    (1000259000, 615), (1000259001, 899), (1000259002, 616), (1000260000, 746), (1000261000, 581), (1000265000, 601), (1000267000, 536), (1000269000, 676),
-    (1000269001, 891), (1000269002, 885), (1000269003, 883), (1000269004, 886), (1000269005, 884), (1000270000, 579), (1000270001, 580), (1000270002, 397),
-    (1000270003, 337), (1000270004, 114), (1000270005, 118), (1000270006, 311), (1000270007, 113), (1000270008, 1049), (1000270009, 310), (1000271000, 389),
-    (1000271001, 398), (1000272000, 633), (1000272001, 634), (1000272002, 390), (1000273000, 745), (1000274000, 1062), (1000274001, 1063), (1000274002, 1061),
-    (1000275000, 810), (1000275001, 1072), (1000275002, 1074), (1000275003, 1073), (1000275004, 1075), (1000275005, 966), (1000276000, 756), (1000277000, 520),
-    (1000277001, 304), (1000277002, 303), (1000277003, 361), (1000277004, 358), (1000277005, 288), (1000277006, 290), (1000277007, 518), (1000278000, 603),
-    (1000278001, 89), (1000280000, 770), (1000280001, 771), (1000281000, 814), (1000281001, 815), (1000282000, 87), (1000282001, 984), (1000283000, 497),
-    (1000283001, 171), (1000283002, 172), (1000284000, 521), (1000284001, 195), (1000284002, 217), (1000286000, 731), (1000286001, 732), (1000287000, 1003),
-    (1000287001, 489), (1000287002, 488), (1000288000, 816), (1000290000, 894), (1000292000, 686), (1000292001, 1055), (1000292002, 1071), (1000294000, 925),
-    (1000294001, 688), (1000295000, 698), (1000295001, 219), (1000295002, 934), (1000297000, 675), (1000299000, 1158), (1000299001, 1167), (1000299002, 1168),
-    (1000299003, 1132), (1000299004, 1174), (1000299005, 945), (1000299006, 841), (1000299007, 1163), (1000299008, 1162), (1000299009, 1172), (1000299010, 1171),
-    (1000300000, 522), (1000300001, 196), (1000302000, 425), (1000302001, 709), (1000302002, 710), (1000303000, 592), (1000304000, 779), (1000304001, 780),
-    (1000305000, 789), (1000305001, 790), (1000307000, 129), (1000307001, 127), (1000307002, 128), (1000307003, 486), (1000307004, 487), (1000309000, 822),
-    (1000309001, 823), (1000309002, 983), (1000309003, 423), (1000309004, 424), (1000309005, 230), (1000310000, 941), (1000314000, 379), (1000314001, 67),
-    (1000314002, 327), (1000314003, 170), (1000314004, 1039), (1000314005, 1014), (1000314006, 90), (1000314007, 811), (1000314008, 947), (1000314009, 74),
-    (1000316000, 505), (1000316001, 503), (1000316002, 504), (1000316003, 173), (1000316004, 176), (1000316005, 59), (1000316006, 314), (1000316007, 341),
-    (1000316008, 1000), (1000316009, 3), (1000316010, 411), (1000316011, 174), (1000316012, 175), (1000318000, 213), (1000318001, 110), (1000318002, 214),
-    (1000318003, 109), (1000318004, 395), (1000318005, 394), (1000318006, 515), (1000318007, 50), (1000318008, 55), (1000318009, 245), (1000318010, 246),
-    (1000318011, 228), (1000318012, 95), (1000318013, 54), (1000318014, 391), (1000318015, 4), (1000320000, 575), (1000320001, 576), (1000320002, 302),
-    (1000321000, 758), (1000322000, 563), (1000323000, 794), (1000325000, 861), (1000326000, 566), (1000326001, 565), (1000326002, 888), (1000327000, 14),
-    (1000327001, 721), (1000327002, 19), (1000328000, 640), (1000328001, 642), (1000330000, 857), (1000332000, 554), (1000332001, 555), (1000333000, 107),
-    (1000335000, 595), (1000336000, 856), (1000337000, 105), (1000337001, 111), (1000337002, 106), (1000337003, 112), (1000337004, 58), (1000337005, 994),
-    (1000337006, 60), (1000337007, 317), (1000337008, 313), (1000337009, 65), (1000337010, 330), (1000338000, 586), (1000338001, 315), (1000338002, 1050),
-    (1000338003, 334), (1000338004, 316), (1000339000, 446), (1000340000, 437), (1000341000, 548), (1000341001, 198), (1000341002, 200), (1000342000, 712),
-    (1000344000, 711), (1000347000, 722), (1000347001, 723), (1000348013, 714), (1000351000, 653), (1000351002, 408), (1000352000, 836), (1000352001, 1102),
-    (1000352002, 1101), (1000353000, 527), (1000354000, 442), (1000354001, 192), (1000355000, 500), (1000355001, 918), (1000356000, 695), (1000360000, 278),
-    (1000361000, 690), (1000369000, 1048), (1000369001, 807), (1000369002, 808), (1000370000, 607), (1000371000, 386), (1000371001, 545), (1000372000, 896),
-    (1000372001, 679), (1000375000, 570), (1000375001, 281), (1000376000, 646), (1000376001, 1046), (1000376002, 405), (1000377000, 533), (1000381000, 460),
-    (1000381001, 872), (1000382000, 696), (1000386000, 720), (1000387000, 799), (1000388000, 571), (1000388001, 953), (1000390000, 843), (1000390001, 1169),
-    (1000390002, 1161), (1000390003, 1173), (1000391000, 599), (1000391001, 344), (1000392000, 644), (1000392001, 645), (1000393000, 583), (1000395000, 796),
-    (1000395001, 797), (1000396000, 400), (1000396001, 403), (1000396002, 120), (1000396003, 121), (1000396004, 119), (1000396005, 657), (1000396006, 659),
-    (1000396007, 402), (1000396008, 401), (1000396009, 21), (1000397000, 524), (1000397001, 525), (1000397002, 20), (1000404000, 456), (1000404001, 457),
-    (1000404002, 458), (1000411000, 449), (1000411001, 999), (1000412000, 664), (1000413000, 622), (1000413001, 623), (1000413002, 193), (1000413003, 211),
-    (1000415000, 755), (1000416000, 793), (1000417000, 223), (1000417001, 738), (1000417002, 739), (1000417003, 229), (1000417004, 737), (1000418000, 596),
-    (1000418001, 346), (1000420000, 514), (1000420001, 182), (1000420002, 186), (1000421000, 499), (1000422000, 656), (1000424000, 728), (1000424001, 729),
-    (1000424002, 979), (1000424003, 980), (1000424004, 981), (1000425000, 559), (1000425001, 560), (1000425002, 974), (1000426000, 480), (1000426001, 481),
-    (1000427000, 636), (1000427001, 637), (1000428000, 516), (1000428001, 94), (1000428002, 890), (1000429008, 719), (1000429009, 12), (1000429010, 15),
-    (1000430000, 617), (1000434000, 775), (1000437000, 587), (1000440000, 593), (1000440001, 594), (1000440002, 345), (1000451000, 654), (1000451001, 655),
-    (1000453000, 266), (1000455000, 534), (1000455001, 535), (1000458000, 806), (1000458001, 971), (1000458002, 972), (1000458003, 982), (1000459000, 225),
-    (1000459001, 226), (1000460000, 1080), (1000460001, 1089), (1000460002, 53), (1000460003, 1198), (1000460004, 813), (1000460005, 1084), (1000460006, 1082),
-    (1000460007, 1086), (1000460008, 1085), (1000460009, 812), (1000460010, 224), (1000460011, 122), (1000460012, 1079), (1000460013, 1081), (1000460014, 382),
-    (1000460015, 547), (1000460016, 272), (1000460017, 270), (1000460018, 506), (1000460019, 507), (1000460020, 177), (1000460021, 1078), (1000460022, 1088),
-    (1000460023, 282), (1000462000, 777), (1000462001, 778), (1000462002, 909), (1000462003, 1025), (1000464000, 661), (1000464001, 662), (1000464002, 413),
-    (1000464003, 414), (1000464004, 415), (1000464005, 412), (1000464010, 416), (1000465000, 612), (1000466000, 680), (1000470000, 624), (1000470001, 625),
-    (1000470003, 985), (1000470004, 212), (1000470005, 877), (1000470006, 70), (1000476000, 444), (1000476001, 27), (1000476002, 28), (1000478000, 496),
-    (1000478001, 7), (1000479000, 1056), (1000479001, 924), (1000479002, 687), (1000480000, 1057), (1000480001, 692), (1000480002, 933), (1000481000, 724),
-    (1000482000, 782), (1000482001, 783), (1000482002, 1020), (1000483000, 672), (1000483001, 862), (1000483002, 866), (1000483003, 867), (1000483004, 673),
-    (1000483005, 965), (1000483006, 863), (1000483007, 878), (1000483008, 218), (1000483009, 865), (1000484000, 821), (1000484001, 1096), (1000485000, 443),
-    (1000485001, 26), (1000488000, 651), (1000490000, 716), (1000490001, 718), (1000491000, 477), (1000491001, 478), (1000491002, 102), (1000491004, 97),
-    (1000492000, 538), (1000492001, 539), (1000495000, 613), (1000495001, 614), (1000496000, 374), (1000497000, 751), (1000497001, 752), (1000498000, 677),
-    (1000499000, 530), (1000504000, 606), (1000505000, 369), (1000505001, 368), (1000505002, 1018), (1000505003, 296), (1000505004, 372), (1000505005, 370),
-    (1000505006, 417), (1000505007, 1070), (1000505008, 371), (1000506000, 471), (1000506001, 100), (1000506002, 475), (1000507000, 138), (1000507001, 150),
-    (1000507002, 146), (1000507003, 136), (1000507004, 151), (1000507005, 42), (1000507006, 491), (1000507007, 153), (1000507008, 145), (1000507009, 141),
-    (1000507010, 135), (1000507011, 149), (1000507012, 148), (1000507013, 140), (1000507014, 139), (1000507015, 137), (1000507016, 156), (1000507017, 950),
-    (1000507018, 951), (1000507019, 708), (1000508000, 952), (1000510000, 650), (1000510001, 407), (1000511000, 464), (1000512001, 1108), (1000512004, 1109),
-    (1000512005, 1106), (1000513001, 1131), (1000513002, 1126), (1000513003, 1124), (1000513004, 838), (1000513006, 1129), (1000513007, 1130), (1000513008, 1127),
-    (1000513010, 1125), (1000514000, 837), (1000514002, 1123), (1000515000, 845), (1000515001, 1180), (1000516000, 667), (1000518000, 590), (1000518001, 591),
-    (1000518002, 998), (1000519000, 1002), (1000519001, 485), (1000519002, 57), (1000520000, 858), (1000520001, 1009), (1000521000, 484), (1000524000, 445),
-    (1000525000, 833), (1000527000, 829), (1000527001, 32), (1000528000, 764), (1000530000, 611), (1000544000, 761), (1000545000, 626), (1000545001, 627),
-    (1000545002, 51), (1000545003, 44), (1000545004, 937), (1000545005, 939), (1000545006, 940), (1000545007, 1017), (1000545008, 43), (1000546000, 513),
-    (1000547000, 819), (1000547001, 820), (1000547002, 1094), (1000547003, 1093), (1000547004, 1095), (1000549000, 479), (1000549002, 115), (1000549003, 117),
-    (1000550002, 166), (1000551000, 244), (1000551001, 234), (1000552000, 1159), (1000552001, 1170), (1000552002, 1160), (1000552003, 1184), (1000552004, 840),
-    (1000553000, 1164), (1000553001, 1179), (1000553002, 1165), (1000553003, 1139), (1000553004, 1151), (1000553005, 1166), (1000553006, 1177), (1000553007, 1128),
-    (1000553008, 1176), (1000553009, 842), (1000555000, 713), (1000556000, 263), (1000556001, 261), (1000556002, 262), (1000556003, 541), (1000558000, 785),
-    (1000559000, 461), (1000562000, 628), (1000562001, 629), (1000562002, 609), (1000562003, 608), (1000562004, 610), (1000563000, 744), (1000564000, 786),
-    (1000565000, 1083), (1000565001, 1087), (1000567000, 763), (1000568000, 726), (1000569000, 454), (1000569001, 455), (1000569002, 76), (1000569003, 80),
-    (1000569004, 79), (1000569005, 78), (1000569006, 77), (1000569007, 959), (1000570000, 665), (1000570001, 666), (1000570002, 1197), (1000570003, 419),
-    (1000570004, 72), (1000570005, 418), (1000572000, 517), (1000572001, 519), (1000572002, 289), (1000572003, 362), (1000572004, 287), (1000572006, 357),
-    (1000572007, 360), (1000572008, 1199), (1000572009, 1200), (1000572010, 363), (1000572011, 364), (1000572012, 365), (1000572013, 291), (1000572014, 292),
-    (1000573000, 549), (1000573001, 550), (1000573002, 201), (1000573003, 199), (1000574000, 630), (1000574002, 380), (1000575000, 584), (1000575001, 585),
-    (1000575002, 312), (1000579000, 765), (1000580000, 936), (1000580001, 705), (1000580002, 706), (1000581000, 715), (1000581001, 717), (1000582000, 498),
-    (1000582001, 917), (1000584000, 631), (1000584001, 632), (1000584002, 955), (1000586000, 846), (1000586001, 1112), (1000586002, 1117), (1000586003, 1107),
-    (1000590000, 578), (1000590001, 306), (1000593000, 467), (1000593001, 98), (1000593002, 468), (1000596000, 678), (1000598000, 839), (1000598001, 1133),
-    (1000598002, 946), (1000605000, 668), (1000605001, 669), (1000605002, 427), (1000605003, 428), (1000605004, 977), (1000607000, 768), (1000607001, 769),
-    (1000607002, 1022), (1000607003, 1023), (1000608000, 835), (1000609000, 553), (1000611000, 557), (1000611001, 558), (1000611002, 887), (1000613000, 1019),
-    (1000613001, 689), (1000616000, 647), (1000616001, 1069), (1000619003, 989), (1000620000, 860), (1000623000, 658), (1000623001, 660), (1000623002, 13),
-    (1000623003, 22), (1000627000, 741), (1000628000, 490), (1000628001, 38), (1000628002, 130), (1000629000, 492), (1000629001, 134), (1000630000, 618),
-    (1000630001, 619), (1000630002, 986), (1000630004, 995), (1000631000, 494), (1000631001, 949), (1000631002, 143), (1000631003, 132), (1000631004, 133),
-    (1000631005, 144), (1000631006, 147), (1000631007, 155), (1000631008, 154), (1000635000, 773), (1000635001, 774), (1000637000, 674), (1000642000, 798),
-    (1000645000, 92), (1000645001, 462), (1000657000, 620), (1000657001, 954), (1000659000, 474), (1000659001, 473), (1000659002, 99), (1000662000, 792),
-    (1000668000, 279), (1000668001, 318), (1000668002, 338), (1000668003, 347), (1000668004, 537), (1000668005, 332), (1000668006, 1029), (1000672000, 781),
-    (1000673000, 776), (1000674000, 818), (1000674001, 1092), (1000676000, 142), (1000676001, 152), (1000676002, 493), (1000678000, 694), (1000687000, 597),
-    (1000687001, 336), (1000689000, 470), (1000707000, 697), (1000708000, 602), (1000709000, 450), (1000709001, 451), (1000709002, 62),
+    (0, 29), (1, 366), (2, 219), (3, 193), (4, 1037), (5, 376), (6, 374), (7, 51),
+    (8, 272), (9, 1009), (10, 248), (11, 941), (12, 60), (13, 70), (14, 318), (15, 341),
+    (16, 1023), (17, 868), (18, 907), (19, 914), (20, 891), (21, 912), (22, 920), (23, 900),
+    (24, 894), (25, 879), (26, 870), (27, 881), (28, 300), (29, 92), (30, 892), (31, 1000),
+    (32, 184), (33, 177), (34, 179), (35, 1192), (36, 107), (37, 284), (38, 968), (39, 90),
+    (40, 81), (41, 85), (42, 82), (43, 967), (44, 65), (45, 325), (46, 377), (49, 846),
+    (50, 847), (51, 848), (52, 849), (53, 850), (54, 851), (55, 852), (56, 853), (1000001000, 1066),
+    (1000001001, 925), (1000002000, 231), (1000002001, 242), (1000003000, 239), (1000009000, 1191), (1000011000, 159), (1000018000, 901), (1000022000, 157),
+    (1000022001, 158), (1000022002, 156), (1000023000, 1181), (1000023001, 1103), (1000023002, 1180), (1000023003, 1186), (1000023004, 55), (1000023005, 1185),
+    (1000023006, 1187), (1000023007, 1188), (1000023008, 1102), (1000023009, 1174), (1000023010, 1104), (1000023011, 1184), (1000023012, 957), (1000023013, 1182),
+    (1000023014, 843), (1000023015, 1177), (1000023016, 956), (1000024000, 1120), (1000024001, 1109), (1000024002, 1121), (1000026000, 167), (1000026001, 166),
+    (1000026002, 168), (1000028000, 826), (1000028001, 827), (1000028002, 902), (1000029000, 124), (1000029001, 122), (1000029002, 123), (1000029004, 125),
+    (1000030000, 342), (1000030001, 339), (1000038001, 1142), (1000038002, 1141), (1000038003, 1136), (1000038004, 1133), (1000038005, 1135), (1000038006, 1134),
+    (1000038008, 1139), (1000038009, 1140), (1000038011, 1137), (1000038012, 1144), (1000038013, 1143), (1000039001, 1154), (1000039002, 1153), (1000039003, 1148),
+    (1000039004, 1145), (1000039005, 1147), (1000039006, 1146), (1000039009, 1151), (1000039010, 1152), (1000039012, 1149), (1000039013, 1156), (1000039014, 1155),
+    (1000040001, 1112), (1000040004, 1114), (1000040005, 1113), (1000040006, 1110), (1000041000, 1090), (1000044000, 991), (1000044001, 986), (1000044002, 903),
+    (1000044003, 527), (1000044004, 87), (1000044006, 990), (1000044007, 989), (1000044008, 35), (1000044009, 405), (1000050000, 481), (1000053000, 975),
+    (1000053001, 647), (1000053002, 651), (1000056000, 268), (1000056001, 254), (1000057000, 353), (1000057001, 256), (1000058000, 1190), (1000059000, 550),
+    (1000059001, 699), (1000059002, 276), (1000059003, 324), (1000059004, 588), (1000059005, 955), (1000059006, 638), (1000059007, 1031), (1000059008, 801),
+    (1000060000, 375), (1000060003, 207), (1000060004, 203), (1000060005, 208), (1000060006, 202), (1000060007, 205), (1000060008, 334), (1000060009, 47),
+    (1000060010, 24), (1000060011, 206), (1000060012, 209), (1000060013, 39), (1000060014, 45), (1000061000, 1099), (1000063000, 756), (1000066000, 816),
+    (1000067000, 338), (1000067001, 438), (1000068000, 905), (1000068001, 680), (1000068002, 681), (1000070000, 576), (1000070001, 204), (1000071000, 542),
+    (1000071001, 264), (1000071002, 539), (1000071003, 259), (1000071004, 581), (1000072000, 266), (1000072001, 267), (1000072002, 253), (1000073000, 352),
+    (1000073001, 255), (1000073002, 398), (1000073003, 386), (1000074000, 350), (1000074001, 383), (1000074002, 384), (1000075000, 1189), (1000076000, 545),
+    (1000076001, 270), (1000077000, 257), (1000078000, 355), (1000078001, 258), (1000078002, 130), (1000078003, 1011), (1000079000, 354), (1000079001, 1010),
+    (1000080000, 706), (1000081000, 83), (1000081001, 464), (1000081002, 95), (1000082000, 761), (1000083000, 435), (1000084000, 927), (1000085000, 189),
+    (1000087000, 922), (1000090000, 1051), (1000091000, 238), (1000091001, 196), (1000091002, 230), (1000091003, 1065), (1000092000, 928), (1000094000, 802),
+    (1000097000, 648), (1000098000, 921), (1000099000, 522), (1000099001, 880), (1000101000, 465), (1000101001, 896), (1000102000, 500), (1000102001, 897),
+    (1000105000, 304), (1000108000, 599), (1000108001, 283), (1000108002, 282), (1000108003, 966), (1000109000, 30), (1000109001, 33), (1000109002, 1042),
+    (1000109003, 1040), (1000109004, 969), (1000109005, 1039), (1000109006, 1044), (1000110000, 726), (1000111000, 1029), (1000112000, 541), (1000112001, 263),
+    (1000113000, 251), (1000114000, 349), (1000114001, 252), (1000114002, 274), (1000115000, 348), (1000115001, 273), (1000116000, 669), (1000116001, 670),
+    (1000116002, 942), (1000116003, 432), (1000116004, 25), (1000116005, 429), (1000116006, 428), (1000117000, 682), (1000117001, 974), (1000117002, 347),
+    (1000117003, 911), (1000119000, 808), (1000119001, 1052), (1000119002, 1057), (1000120000, 830), (1000121000, 240), (1000121001, 237), (1000121002, 232),
+    (1000121003, 236), (1000121004, 235), (1000127000, 382), (1000127001, 380), (1000128000, 163), (1000128001, 164), (1000128002, 160), (1000128003, 161),
+    (1000128004, 162), (1000130000, 733), (1000130001, 1004), (1000133000, 571), (1000133001, 573), (1000133002, 298), (1000133003, 299), (1000133004, 296),
+    (1000133005, 572), (1000133006, 297), (1000134000, 758), (1000134001, 759), (1000134002, 250), (1000134003, 249), (1000134004, 909), (1000135000, 1089),
+    (1000135001, 319), (1000135002, 995), (1000135003, 44), (1000135004, 937), (1000135005, 180), (1000135006, 1020), (1000135007, 409), (1000135008, 508),
+    (1000135009, 507), (1000135010, 84), (1000135011, 1003), (1000135012, 358), (1000135013, 1050), (1000135014, 509), (1000138000, 603), (1000138001, 604),
+    (1000138002, 1195), (1000138003, 178), (1000141000, 747), (1000143000, 996), (1000143001, 977), (1000143002, 906), (1000143003, 732), (1000143004, 403),
+    (1000145000, 934), (1000145001, 700), (1000145002, 701), (1000145003, 221), (1000146000, 67), (1000146001, 327), (1000146002, 330), (1000146003, 395),
+    (1000146004, 1033), (1000147000, 323), (1000148000, 446), (1000148001, 447), (1000148002, 869), (1000149000, 875), (1000150000, 1), (1000150002, 8),
+    (1000150003, 9), (1000150004, 10), (1000150005, 16), (1000150006, 11), (1000150007, 1193), (1000150009, 23), (1000150010, 102), (1000150011, 103),
+    (1000150012, 115), (1000150013, 439), (1000150014, 440), (1000150015, 959), (1000150016, 962), (1000150017, 5), (1000150018, 961), (1000150020, 2),
+    (1000152000, 873), (1000154000, 786), (1000154001, 787), (1000156000, 1005), (1000156001, 1007), (1000156002, 48), (1000156003, 328), (1000156004, 734),
+    (1000156005, 1006), (1000157000, 40), (1000157001, 46), (1000158000, 247), (1000158002, 587), (1000158003, 321), (1000158004, 320), (1000158005, 322),
+    (1000158006, 246), (1000160000, 1097), (1000160001, 1025), (1000161000, 183), (1000161001, 510), (1000161002, 511), (1000161003, 187), (1000161004, 188),
+    (1000163000, 683), (1000163001, 684), (1000164000, 919), (1000164001, 799), (1000164002, 800), (1000164005, 915), (1000165000, 960), (1000165001, 6),
+    (1000165003, 293), (1000165004, 294), (1000165005, 292), (1000165006, 38), (1000165007, 1194), (1000165008, 18), (1000165009, 724), (1000165011, 963),
+    (1000165012, 17), (1000166000, 729), (1000166001, 904), (1000168000, 620), (1000168001, 186), (1000170000, 597), (1000170001, 275), (1000172000, 468),
+    (1000173000, 530), (1000174000, 220), (1000175000, 790), (1000177000, 437), (1000178000, 351), (1000178001, 387), (1000178002, 543), (1000180000, 746),
+    (1000181000, 748), (1000183000, 872), (1000184000, 72), (1000185000, 753), (1000187001, 1119), (1000187002, 1118), (1000187004, 1117), (1000187005, 1115),
+    (1000189000, 215), (1000190000, 833), (1000190001, 913), (1000190002, 831), (1000192000, 878), (1000196000, 525), (1000197000, 551), (1000199000, 501),
+    (1000199001, 1043), (1000201000, 462), (1000202000, 640), (1000202001, 642), (1000203000, 561), (1000204000, 766), (1000205000, 918), (1000205002, 531),
+    (1000206000, 74), (1000206001, 947), (1000207000, 823), (1000207001, 824), (1000207002, 1014), (1000207003, 1096), (1000207004, 1015), (1000207005, 1012),
+    (1000208000, 690), (1000208001, 1076), (1000208002, 1075), (1000208003, 931), (1000208004, 929), (1000208005, 420), (1000208006, 421), (1000208007, 419),
+    (1000208008, 930), (1000208009, 1064), (1000209000, 771), (1000210000, 943), (1000210001, 365), (1000210002, 430), (1000210003, 433), (1000210004, 431),
+    (1000210005, 425), (1000211000, 854), (1000212000, 662), (1000213000, 234), (1000213001, 1067), (1000215000, 794), (1000218000, 555), (1000218001, 560),
+    (1000218002, 972), (1000221000, 735), (1000225000, 804), (1000225001, 910), (1000225002, 803), (1000226000, 279), (1000226001, 888), (1000226002, 568),
+    (1000226003, 566), (1000226004, 567), (1000227000, 752), (1000229000, 458), (1000231000, 749), (1000232000, 528), (1000232001, 987), (1000232002, 992),
+    (1000233000, 741), (1000233001, 201), (1000233002, 742), (1000234000, 765), (1000235000, 783), (1000237000, 634), (1000238000, 637), (1000238001, 392),
+    (1000239000, 1063), (1000240000, 494), (1000241000, 739), (1000241001, 34), (1000241002, 31), (1000244000, 452), (1000244001, 63), (1000244002, 62),
+    (1000245000, 825), (1000246000, 332), (1000247000, 1098), (1000248000, 692), (1000249000, 471), (1000249001, 100), (1000249002, 475), (1000250000, 482),
+    (1000250001, 874), (1000250002, 285), (1000251000, 563), (1000252000, 858), (1000253000, 829), (1000254000, 702), (1000254001, 899), (1000254002, 703),
+    (1000255000, 1058), (1000255001, 1059), (1000255002, 1053), (1000256000, 306), (1000257000, 451), (1000257002, 68), (1000257003, 391), (1000257004, 214),
+    (1000259000, 614), (1000259001, 898), (1000259002, 615), (1000260000, 745), (1000261000, 580), (1000265000, 600), (1000267000, 535), (1000269000, 675),
+    (1000269001, 890), (1000269002, 884), (1000269003, 882), (1000269004, 885), (1000269005, 883), (1000270000, 578), (1000270001, 579), (1000270002, 396),
+    (1000270003, 336), (1000270004, 113), (1000270005, 117), (1000270006, 310), (1000270007, 112), (1000270008, 1048), (1000270009, 309), (1000271000, 388),
+    (1000271001, 397), (1000272000, 632), (1000272001, 633), (1000272002, 389), (1000273000, 744), (1000274000, 1061), (1000274001, 1062), (1000274002, 1060),
+    (1000275000, 809), (1000275001, 1071), (1000275002, 1073), (1000275003, 1072), (1000275004, 1074), (1000275005, 965), (1000276000, 755), (1000277000, 519),
+    (1000277001, 303), (1000277002, 302), (1000277003, 360), (1000277004, 357), (1000277005, 287), (1000277006, 289), (1000277007, 517), (1000278000, 602),
+    (1000278001, 88), (1000280000, 769), (1000280001, 770), (1000281000, 813), (1000281001, 814), (1000282000, 86), (1000282001, 983), (1000283000, 496),
+    (1000283001, 170), (1000283002, 171), (1000284000, 520), (1000284001, 194), (1000284002, 216), (1000286000, 730), (1000286001, 731), (1000287000, 1002),
+    (1000287001, 488), (1000287002, 487), (1000288000, 815), (1000290000, 893), (1000292000, 685), (1000292001, 1054), (1000292002, 1070), (1000294000, 924),
+    (1000294001, 687), (1000295000, 697), (1000295001, 218), (1000295002, 933), (1000297000, 674), (1000299000, 1157), (1000299001, 1166), (1000299002, 1167),
+    (1000299003, 1131), (1000299004, 1173), (1000299005, 944), (1000299006, 840), (1000299007, 1162), (1000299008, 1161), (1000299009, 1171), (1000299010, 1170),
+    (1000300000, 521), (1000300001, 195), (1000302000, 424), (1000302001, 708), (1000302002, 709), (1000303000, 591), (1000304000, 778), (1000304001, 779),
+    (1000305000, 788), (1000305001, 789), (1000307000, 128), (1000307001, 126), (1000307002, 127), (1000307003, 485), (1000307004, 486), (1000309000, 821),
+    (1000309001, 822), (1000309002, 982), (1000309003, 422), (1000309004, 423), (1000309005, 229), (1000310000, 940), (1000314000, 378), (1000314001, 66),
+    (1000314002, 326), (1000314003, 169), (1000314004, 1038), (1000314005, 1013), (1000314006, 89), (1000314007, 810), (1000314008, 946), (1000314009, 73),
+    (1000316000, 504), (1000316001, 502), (1000316002, 503), (1000316003, 172), (1000316004, 175), (1000316005, 58), (1000316006, 313), (1000316007, 340),
+    (1000316008, 999), (1000316009, 3), (1000316010, 410), (1000316011, 173), (1000316012, 174), (1000318000, 212), (1000318001, 109), (1000318002, 213),
+    (1000318003, 108), (1000318004, 394), (1000318005, 393), (1000318006, 514), (1000318007, 49), (1000318008, 54), (1000318009, 244), (1000318010, 245),
+    (1000318011, 227), (1000318012, 94), (1000318013, 53), (1000318014, 390), (1000318015, 4), (1000320000, 574), (1000320001, 575), (1000320002, 301),
+    (1000321000, 757), (1000322000, 562), (1000323000, 793), (1000325000, 860), (1000326000, 565), (1000326001, 564), (1000326002, 887), (1000327000, 14),
+    (1000327001, 720), (1000327002, 19), (1000328000, 639), (1000328001, 641), (1000330000, 856), (1000332000, 553), (1000332001, 554), (1000333000, 106),
+    (1000335000, 594), (1000336000, 855), (1000337000, 104), (1000337001, 110), (1000337002, 105), (1000337003, 111), (1000337004, 57), (1000337005, 993),
+    (1000337006, 59), (1000337007, 316), (1000337008, 312), (1000337009, 64), (1000337010, 329), (1000338000, 585), (1000338001, 314), (1000338002, 1049),
+    (1000338003, 333), (1000338004, 315), (1000339000, 445), (1000340000, 436), (1000341000, 547), (1000341001, 197), (1000341002, 199), (1000342000, 711),
+    (1000344000, 710), (1000347000, 721), (1000347001, 722), (1000348013, 713), (1000351000, 652), (1000351002, 407), (1000352000, 835), (1000352001, 1101),
+    (1000352002, 1100), (1000353000, 526), (1000354000, 441), (1000354001, 191), (1000355000, 499), (1000355001, 917), (1000356000, 694), (1000360000, 277),
+    (1000361000, 689), (1000369000, 1047), (1000369001, 806), (1000369002, 807), (1000370000, 606), (1000371000, 385), (1000371001, 544), (1000372000, 895),
+    (1000372001, 678), (1000375000, 569), (1000375001, 280), (1000376000, 645), (1000376001, 1045), (1000376002, 404), (1000377000, 532), (1000381000, 459),
+    (1000381001, 871), (1000382000, 695), (1000386000, 719), (1000387000, 798), (1000388000, 570), (1000388001, 952), (1000390000, 842), (1000390001, 1168),
+    (1000390002, 1160), (1000390003, 1172), (1000391000, 598), (1000391001, 343), (1000392000, 643), (1000392001, 644), (1000393000, 582), (1000395000, 795),
+    (1000395001, 796), (1000396000, 399), (1000396001, 402), (1000396002, 119), (1000396003, 120), (1000396004, 118), (1000396005, 656), (1000396006, 658),
+    (1000396007, 401), (1000396008, 400), (1000396009, 21), (1000397000, 523), (1000397001, 524), (1000397002, 20), (1000404000, 455), (1000404001, 456),
+    (1000404002, 457), (1000411000, 448), (1000411001, 998), (1000412000, 663), (1000413000, 621), (1000413001, 622), (1000413002, 192), (1000413003, 210),
+    (1000415000, 754), (1000416000, 792), (1000417000, 222), (1000417001, 737), (1000417002, 738), (1000417003, 228), (1000417004, 736), (1000418000, 595),
+    (1000418001, 345), (1000420000, 513), (1000420001, 181), (1000420002, 185), (1000421000, 498), (1000422000, 655), (1000424000, 727), (1000424001, 728),
+    (1000424002, 978), (1000424003, 979), (1000424004, 980), (1000425000, 558), (1000425001, 559), (1000425002, 973), (1000426000, 479), (1000426001, 480),
+    (1000427000, 635), (1000427001, 636), (1000428000, 515), (1000428001, 93), (1000428002, 889), (1000429008, 718), (1000429009, 12), (1000429010, 15),
+    (1000430000, 616), (1000434000, 774), (1000437000, 586), (1000440000, 592), (1000440001, 593), (1000440002, 344), (1000451000, 653), (1000451001, 654),
+    (1000453000, 265), (1000455000, 533), (1000455001, 534), (1000458000, 805), (1000458001, 970), (1000458002, 971), (1000458003, 981), (1000459000, 224),
+    (1000459001, 225), (1000460000, 1079), (1000460001, 1088), (1000460002, 52), (1000460003, 1197), (1000460004, 812), (1000460005, 1083), (1000460006, 1081),
+    (1000460007, 1085), (1000460008, 1084), (1000460009, 811), (1000460010, 223), (1000460011, 121), (1000460012, 1078), (1000460013, 1080), (1000460014, 381),
+    (1000460015, 546), (1000460016, 271), (1000460017, 269), (1000460018, 505), (1000460019, 506), (1000460020, 176), (1000460021, 1077), (1000460022, 1087),
+    (1000460023, 281), (1000462000, 776), (1000462001, 777), (1000462002, 908), (1000462003, 1024), (1000464000, 660), (1000464001, 661), (1000464002, 412),
+    (1000464003, 413), (1000464004, 414), (1000464005, 411), (1000464010, 415), (1000465000, 611), (1000466000, 679), (1000470000, 623), (1000470001, 624),
+    (1000470003, 984), (1000470004, 211), (1000470005, 876), (1000470006, 69), (1000476000, 443), (1000476001, 27), (1000476002, 28), (1000478000, 495),
+    (1000478001, 7), (1000479000, 1055), (1000479001, 923), (1000479002, 686), (1000480000, 1056), (1000480001, 691), (1000480002, 932), (1000481000, 723),
+    (1000482000, 781), (1000482001, 782), (1000482002, 1019), (1000483000, 671), (1000483001, 861), (1000483002, 865), (1000483003, 866), (1000483004, 672),
+    (1000483005, 964), (1000483006, 862), (1000483007, 877), (1000483008, 217), (1000483009, 864), (1000484000, 820), (1000484001, 1095), (1000485000, 442),
+    (1000485001, 26), (1000488000, 650), (1000490000, 715), (1000490001, 717), (1000491000, 476), (1000491001, 477), (1000491002, 101), (1000491004, 96),
+    (1000492000, 537), (1000492001, 538), (1000495000, 612), (1000495001, 613), (1000496000, 373), (1000497000, 750), (1000497001, 751), (1000498000, 676),
+    (1000499000, 529), (1000504000, 605), (1000505000, 368), (1000505001, 367), (1000505002, 1017), (1000505003, 295), (1000505004, 371), (1000505005, 369),
+    (1000505006, 416), (1000505007, 1069), (1000505008, 370), (1000506000, 470), (1000506001, 99), (1000506002, 474), (1000507000, 137), (1000507001, 149),
+    (1000507002, 145), (1000507003, 135), (1000507004, 150), (1000507005, 41), (1000507006, 490), (1000507007, 152), (1000507008, 144), (1000507009, 140),
+    (1000507010, 134), (1000507011, 148), (1000507012, 147), (1000507013, 139), (1000507014, 138), (1000507015, 136), (1000507016, 155), (1000507017, 949),
+    (1000507018, 950), (1000507019, 707), (1000508000, 951), (1000510000, 649), (1000510001, 406), (1000511000, 463), (1000512001, 1107), (1000512004, 1108),
+    (1000512005, 1105), (1000513001, 1130), (1000513002, 1125), (1000513003, 1123), (1000513004, 837), (1000513006, 1128), (1000513007, 1129), (1000513008, 1126),
+    (1000513010, 1124), (1000514000, 836), (1000514002, 1122), (1000515000, 844), (1000515001, 1179), (1000516000, 666), (1000518000, 589), (1000518001, 590),
+    (1000518002, 997), (1000519000, 1001), (1000519001, 484), (1000519002, 56), (1000520000, 857), (1000520001, 1008), (1000521000, 483), (1000524000, 444),
+    (1000525000, 832), (1000527000, 828), (1000527001, 32), (1000528000, 763), (1000530000, 610), (1000544000, 760), (1000545000, 625), (1000545001, 626),
+    (1000545002, 50), (1000545003, 43), (1000545004, 936), (1000545005, 938), (1000545006, 939), (1000545007, 1016), (1000545008, 42), (1000546000, 512),
+    (1000547000, 818), (1000547001, 819), (1000547002, 1093), (1000547003, 1092), (1000547004, 1094), (1000549000, 478), (1000549002, 114), (1000549003, 116),
+    (1000550002, 165), (1000551000, 243), (1000551001, 233), (1000552000, 1158), (1000552001, 1169), (1000552002, 1159), (1000552003, 1183), (1000552004, 839),
+    (1000553000, 1163), (1000553001, 1178), (1000553002, 1164), (1000553003, 1138), (1000553004, 1150), (1000553005, 1165), (1000553006, 1176), (1000553007, 1127),
+    (1000553008, 1175), (1000553009, 841), (1000555000, 712), (1000556000, 262), (1000556001, 260), (1000556002, 261), (1000556003, 540), (1000558000, 784),
+    (1000559000, 460), (1000562000, 627), (1000562001, 628), (1000562002, 608), (1000562003, 607), (1000562004, 609), (1000563000, 743), (1000564000, 785),
+    (1000565000, 1082), (1000565001, 1086), (1000567000, 762), (1000568000, 725), (1000569000, 453), (1000569001, 454), (1000569002, 75), (1000569003, 79),
+    (1000569004, 78), (1000569005, 77), (1000569006, 76), (1000569007, 958), (1000570000, 664), (1000570001, 665), (1000570002, 1196), (1000570003, 418),
+    (1000570004, 71), (1000570005, 417), (1000572000, 516), (1000572001, 518), (1000572002, 288), (1000572003, 361), (1000572004, 286), (1000572006, 356),
+    (1000572007, 359), (1000572008, 1198), (1000572009, 1199), (1000572010, 362), (1000572011, 363), (1000572012, 364), (1000572013, 290), (1000572014, 291),
+    (1000573000, 548), (1000573001, 549), (1000573002, 200), (1000573003, 198), (1000574000, 629), (1000574002, 379), (1000575000, 583), (1000575001, 584),
+    (1000575002, 311), (1000579000, 764), (1000580000, 935), (1000580001, 704), (1000580002, 705), (1000581000, 714), (1000581001, 716), (1000582000, 497),
+    (1000582001, 916), (1000584000, 630), (1000584001, 631), (1000584002, 954), (1000586000, 845), (1000586001, 1111), (1000586002, 1116), (1000586003, 1106),
+    (1000590000, 577), (1000590001, 305), (1000593000, 466), (1000593001, 97), (1000593002, 467), (1000596000, 677), (1000598000, 838), (1000598001, 1132),
+    (1000598002, 945), (1000605000, 667), (1000605001, 668), (1000605002, 426), (1000605003, 427), (1000605004, 976), (1000607000, 767), (1000607001, 768),
+    (1000607002, 1021), (1000607003, 1022), (1000608000, 834), (1000609000, 552), (1000611000, 556), (1000611001, 557), (1000611002, 886), (1000613000, 1018),
+    (1000613001, 688), (1000616000, 646), (1000616001, 1068), (1000619003, 988), (1000620000, 859), (1000623000, 657), (1000623001, 659), (1000623002, 13),
+    (1000623003, 22), (1000627000, 740), (1000628000, 489), (1000628001, 37), (1000628002, 129), (1000629000, 491), (1000629001, 133), (1000630000, 617),
+    (1000630001, 618), (1000630002, 985), (1000630004, 994), (1000631000, 493), (1000631001, 948), (1000631002, 142), (1000631003, 131), (1000631004, 132),
+    (1000631005, 143), (1000631006, 146), (1000631007, 154), (1000631008, 153), (1000635000, 772), (1000635001, 773), (1000637000, 673), (1000642000, 797),
+    (1000645000, 91), (1000645001, 461), (1000657000, 619), (1000657001, 953), (1000659000, 473), (1000659001, 472), (1000659002, 98), (1000662000, 791),
+    (1000668000, 278), (1000668001, 317), (1000668002, 337), (1000668003, 346), (1000668004, 536), (1000668005, 331), (1000668006, 1028), (1000672000, 780),
+    (1000673000, 775), (1000674000, 817), (1000674001, 1091), (1000676000, 141), (1000676001, 151), (1000676002, 492), (1000678000, 693), (1000687000, 596),
+    (1000687001, 335), (1000689000, 469), (1000707000, 696), (1000708000, 601), (1000709000, 449), (1000709001, 450), (1000709002, 61),
 ];
 
 /// How each command of [`super::COMMANDS`] is converted.
 pub static PLANS: &[Plan] = &[
-    Plan::Converts(&[f(0, 0, Pointer { to: To::Struct(367), len: Len::One, out: false, loose: false }), f(8, 8, Address), f(16, 16, Pointer { to: To::Dispatchable(D::Instance), len: Len::One, out: true, loose: false })], Side::Device), // vkCreateInstance
+    Plan::Converts(&[f(0, 0, Pointer { to: To::Struct(366), len: Len::One, out: false, loose: false }), f(8, 8, Address), f(16, 16, Pointer { to: To::Dispatchable(D::Instance), len: Len::One, out: true, loose: false })], Side::Device), // vkCreateInstance
     Plan::Passes, // vkDestroyInstance
     Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Address), f(16, 16, Pointer { to: To::Dispatchable(D::PhysicalDevice), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDevices
     Plan::Passes, // vkGetDeviceProcAddr
     Plan::Passes, // vkGetInstanceProcAddr
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(699), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceProperties
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(698), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceProperties
     Plan::Passes, // vkGetPhysicalDeviceQueueFamilyProperties
     Plan::Passes, // vkGetPhysicalDeviceMemoryProperties
     Plan::Passes, // vkGetPhysicalDeviceFeatures
     Plan::Passes, // vkGetPhysicalDeviceFormatProperties
     Plan::Passes, // vkGetPhysicalDeviceImageFormatProperties
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(194), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Dispatchable(D::Device), len: Len::One, out: true, loose: false })], Side::Device), // vkCreateDevice
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(193), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Dispatchable(D::Device), len: Len::One, out: true, loose: false })], Side::Device), // vkCreateDevice
     Plan::Passes, // vkDestroyDevice
     Plan::Passes, // vkEnumerateInstanceVersion
     Plan::Passes, // vkEnumerateInstanceLayerProperties
@@ -1399,15 +1398,15 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkEnumerateDeviceLayerProperties
     Plan::Passes, // vkEnumerateDeviceExtensionProperties
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Dispatchable(D::Queue), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceQueue
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1038), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueSubmit
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1037), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueSubmit
     Plan::Passes, // vkQueueWaitIdle
     Plan::Passes, // vkDeviceWaitIdle
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(377), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkAllocateMemory
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(376), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkAllocateMemory
     Plan::Passes, // vkFreeMemory
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkMapMemory
     Plan::Passes, // vkUnmapMemory
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(375), len: Len::At(8), out: false, loose: false })], Side::Device), // vkFlushMappedMemoryRanges
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(375), len: Len::At(8), out: false, loose: false })], Side::Device), // vkInvalidateMappedMemoryRanges
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(374), len: Len::At(8), out: false, loose: false })], Side::Device), // vkFlushMappedMemoryRanges
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(374), len: Len::At(8), out: false, loose: false })], Side::Device), // vkInvalidateMappedMemoryRanges
     Plan::Passes, // vkGetDeviceMemoryCommitment
     Plan::Passes, // vkGetBufferMemoryRequirements
     Plan::Passes, // vkBindBufferMemory
@@ -1415,67 +1414,67 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkBindImageMemory
     Plan::Passes, // vkGetImageSparseMemoryRequirements
     Plan::Passes, // vkGetPhysicalDeviceSparseImageFormatProperties
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(52), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueBindSparse
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(273), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateFence
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(51), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueBindSparse
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(272), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateFence
     Plan::Passes, // vkDestroyFence
     Plan::Passes, // vkResetFences
     Plan::Passes, // vkGetFenceStatus
     Plan::Passes, // vkWaitForFences
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1010), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSemaphore
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1009), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSemaphore
     Plan::Passes, // vkDestroySemaphore
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(249), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateEvent
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(248), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateEvent
     Plan::Passes, // vkDestroyEvent
     Plan::Passes, // vkGetEventStatus
     Plan::Passes, // vkSetEvent
     Plan::Passes, // vkResetEvent
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(942), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateQueryPool
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(941), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateQueryPool
     Plan::Passes, // vkDestroyQueryPool
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Size), f(40, 40, Address), f(48, 48, Same(8)), f(56, 56, Same(8))], Side::Device), // vkGetQueryPoolResults
     Plan::Passes, // vkResetQueryPool
     Plan::Passes, // vkResetQueryPoolEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(61), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateBuffer
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(60), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateBuffer
     Plan::Passes, // vkDestroyBuffer
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(71), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateBufferView
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(70), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateBufferView
     Plan::Passes, // vkDestroyBufferView
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(319), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateImage
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(318), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateImage
     Plan::Passes, // vkDestroyImage
     Plan::Passes, // vkGetImageSubresourceLayout
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(342), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateImageView
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(341), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateImageView
     Plan::Passes, // vkDestroyImageView
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1024), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateShaderModule
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1023), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateShaderModule
     Plan::Passes, // vkDestroyShaderModule
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(869), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePipelineCache
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(868), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePipelineCache
     Plan::Passes, // vkDestroyPipelineCache
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetPipelineCacheData
     Plan::Passes, // vkMergePipelineCaches
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(301), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateGraphicsPipelines
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(93), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateComputePipelines
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(300), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateGraphicsPipelines
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(92), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateComputePipelines
     Plan::Passes, // vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI
     Plan::Passes, // vkDestroyPipeline
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(893), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePipelineLayout
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(892), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePipelineLayout
     Plan::Passes, // vkDestroyPipelineLayout
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1001), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSampler
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSampler
     Plan::Passes, // vkDestroySampler
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(185), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorSetLayout
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(184), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorSetLayout
     Plan::Passes, // vkDestroyDescriptorSetLayout
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(178), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorPool
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(177), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorPool
     Plan::Passes, // vkDestroyDescriptorPool
     Plan::Passes, // vkResetDescriptorPool
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(180), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkAllocateDescriptorSets
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(179), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkAllocateDescriptorSets
     Plan::Passes, // vkFreeDescriptorSets
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1193), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(108), len: Len::At(24), out: false, loose: false })], Side::Device), // vkUpdateDescriptorSets
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(285), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateFramebuffer
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1192), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(107), len: Len::At(24), out: false, loose: false })], Side::Device), // vkUpdateDescriptorSets
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(284), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateFramebuffer
     Plan::Passes, // vkDestroyFramebuffer
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(969), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateRenderPass
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(968), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateRenderPass
     Plan::Passes, // vkDestroyRenderPass
     Plan::Passes, // vkGetRenderAreaGranularity
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(985), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetRenderingAreaGranularityKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(91), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCommandPool
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(984), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetRenderingAreaGranularityKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(90), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCommandPool
     Plan::Passes, // vkDestroyCommandPool
     Plan::Passes, // vkResetCommandPool
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(82), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Dispatchable(D::CommandBuffer), len: Len::Within { pointer: 8, field: 20 }, out: true, loose: false })], Side::Device), // vkAllocateCommandBuffers
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Dispatchable(D::CommandBuffer), len: Len::At(16), out: false, loose: false })], Side::Device), // vkFreeCommandBuffers
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(83), len: Len::One, out: false, loose: false })], Side::Device), // vkBeginCommandBuffer
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(81), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Dispatchable(D::CommandBuffer), len: Len::Within { pointer: 8, field: 20 }, out: true, loose: false })], Side::Device), // vkAllocateCommandBuffers
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Dispatchable(D::CommandBuffer), len: Len::At(16), out: false, loose: true })], Side::Device), // vkFreeCommandBuffers
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(82), len: Len::One, out: false, loose: false })], Side::Device), // vkBeginCommandBuffer
     Plan::Passes, // vkEndCommandBuffer
     Plan::Passes, // vkResetCommandBuffer
     Plan::Passes, // vkCmdBindPipeline
@@ -1519,43 +1518,43 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkCmdResolveImage
     Plan::Passes, // vkCmdSetEvent
     Plan::Passes, // vkCmdResetEvent
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Same(8)), f(48, 48, Pointer { to: To::Struct(378), len: Len::At(40), out: false, loose: false }), f(56, 56, Same(8)), f(64, 64, Pointer { to: To::Struct(66), len: Len::At(56), out: false, loose: false }), f(72, 72, Same(8)), f(80, 80, Pointer { to: To::Struct(326), len: Len::At(72), out: false, loose: false })], Side::Device), // vkCmdWaitEvents
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Struct(378), len: Len::At(32), out: false, loose: false }), f(48, 48, Same(8)), f(56, 56, Pointer { to: To::Struct(66), len: Len::At(48), out: false, loose: false }), f(64, 64, Same(8)), f(72, 72, Pointer { to: To::Struct(326), len: Len::At(64), out: false, loose: false })], Side::Device), // vkCmdPipelineBarrier
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Same(8)), f(48, 48, Pointer { to: To::Struct(377), len: Len::At(40), out: false, loose: false }), f(56, 56, Same(8)), f(64, 64, Pointer { to: To::Struct(65), len: Len::At(56), out: false, loose: false }), f(72, 72, Same(8)), f(80, 80, Pointer { to: To::Struct(325), len: Len::At(72), out: false, loose: false })], Side::Device), // vkCmdWaitEvents
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Struct(377), len: Len::At(32), out: false, loose: false }), f(48, 48, Same(8)), f(56, 56, Pointer { to: To::Struct(65), len: Len::At(48), out: false, loose: false }), f(64, 64, Same(8)), f(72, 72, Pointer { to: To::Struct(325), len: Len::At(64), out: false, loose: false })], Side::Device), // vkCmdPipelineBarrier
     Plan::Passes, // vkCmdBeginQuery
     Plan::Passes, // vkCmdEndQuery
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(96), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginConditionalRenderingEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(95), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginConditionalRenderingEXT
     Plan::Passes, // vkCmdEndConditionalRenderingEXT
     Plan::Passes, // vkCmdResetQueryPool
     Plan::Passes, // vkCmdWriteTimestamp
     Plan::Passes, // vkCmdCopyQueryPoolResults
     Plan::Passes, // vkCmdPushConstants
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(968), len: Len::One, out: false, loose: false }), f(16, 16, Same(8))], Side::Device), // vkCmdBeginRenderPass
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(967), len: Len::One, out: false, loose: false }), f(16, 16, Same(8))], Side::Device), // vkCmdBeginRenderPass
     Plan::Passes, // vkCmdNextSubpass
     Plan::Passes, // vkCmdEndRenderPass
     Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Dispatchable(D::CommandBuffer), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdExecuteCommands
     Plan::Unconverted, // vkCreateAndroidSurfaceKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(242), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceDisplayPropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(241), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceDisplayPropertiesKHR
     Plan::Passes, // vkGetPhysicalDeviceDisplayPlanePropertiesKHR
     Plan::Passes, // vkGetDisplayPlaneSupportedDisplaysKHR
     Plan::Passes, // vkGetDisplayModePropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(232), len: Len::One, out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkCreateDisplayModeKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(231), len: Len::One, out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkCreateDisplayModeKHR
     Plan::Passes, // vkGetDisplayPlaneCapabilitiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(243), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDisplayPlaneSurfaceKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1067), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkCreateSharedSwapchainsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(242), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDisplayPlaneSurfaceKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1066), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkCreateSharedSwapchainsKHR
     Plan::Passes, // vkDestroySurfaceKHR
     Plan::Passes, // vkGetPhysicalDeviceSurfaceSupportKHR
     Plan::Passes, // vkGetPhysicalDeviceSurfaceCapabilitiesKHR
     Plan::Passes, // vkGetPhysicalDeviceSurfaceFormatsKHR
     Plan::Passes, // vkGetPhysicalDeviceSurfacePresentModesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1067), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSwapchainKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1066), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSwapchainKHR
     Plan::Passes, // vkDestroySwapchainKHR
     Plan::Passes, // vkGetSwapchainImagesKHR
     Plan::Passes, // vkAcquireNextImageKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(926), len: Len::One, out: false, loose: false })], Side::Device), // vkQueuePresentKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(925), len: Len::One, out: false, loose: false })], Side::Device), // vkQueuePresentKHR
     Plan::Unconverted, // vkCreateViSurfaceNN
     Plan::Unconverted, // vkCreateWaylandSurfaceKHR
     Plan::Unconverted, // vkGetPhysicalDeviceWaylandPresentationSupportKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(1192), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateWin32SurfaceKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(1191), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateWin32SurfaceKHR
     Plan::Passes, // vkGetPhysicalDeviceWin32PresentationSupportKHR
     Plan::Unconverted, // vkCreateXlibSurfaceKHR
     Plan::Unconverted, // vkGetPhysicalDeviceXlibPresentationSupportKHR
@@ -1570,93 +1569,93 @@ pub static PLANS: &[Plan] = &[
     Plan::Unconverted, // vkCreateDebugReportCallbackEXT
     Plan::Passes, // vkDestroyDebugReportCallbackEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Object { type_at: 16 }), f(32, 32, Size), f(40, 40, Same(8)), f(48, 48, Address), f(56, 56, Address)], Side::Device), // vkDebugReportMessageEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(158), len: Len::One, out: false, loose: false })], Side::Device), // vkDebugMarkerSetObjectNameEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(159), len: Len::One, out: false, loose: false })], Side::Device), // vkDebugMarkerSetObjectTagEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(157), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDebugMarkerBeginEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(157), len: Len::One, out: false, loose: false })], Side::Device), // vkDebugMarkerSetObjectNameEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(158), len: Len::One, out: false, loose: false })], Side::Device), // vkDebugMarkerSetObjectTagEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(156), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDebugMarkerBeginEXT
     Plan::Passes, // vkCmdDebugMarkerEndEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(157), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDebugMarkerInsertEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(156), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDebugMarkerInsertEXT
     Plan::Passes, // vkGetPhysicalDeviceExternalImageFormatPropertiesNV
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryWin32HandleNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(288), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdExecuteGeneratedCommandsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(288), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPreprocessGeneratedCommandsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(287), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdExecuteGeneratedCommandsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(287), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPreprocessGeneratedCommandsNV
     Plan::Passes, // vkCmdBindPipelineShaderGroupNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(290), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetGeneratedCommandsMemoryRequirementsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(358), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateIndirectCommandsLayoutNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(289), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetGeneratedCommandsMemoryRequirementsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(357), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateIndirectCommandsLayoutNV
     Plan::Passes, // vkDestroyIndirectCommandsLayoutNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(551), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFeatures2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(551), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFeatures2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(700), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceProperties2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(700), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(277), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFormatProperties2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(277), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFormatProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(589), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(325), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceImageFormatProperties2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(589), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(325), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceImageFormatProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(956), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyProperties2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(956), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(639), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceMemoryProperties2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(639), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceMemoryProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(802), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1032), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSparseImageFormatProperties2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(802), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1032), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSparseImageFormatProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Struct(1193), len: Len::At(32), out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSetKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(550), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFeatures2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(550), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFeatures2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(699), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceProperties2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(699), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(276), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFormatProperties2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(276), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFormatProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(588), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(324), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceImageFormatProperties2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(588), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(324), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceImageFormatProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(955), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyProperties2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(955), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(638), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceMemoryProperties2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(638), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceMemoryProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(801), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1031), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSparseImageFormatProperties2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(801), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1031), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSparseImageFormatProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Struct(1192), len: Len::At(32), out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSetKHR
     Plan::Passes, // vkTrimCommandPool
     Plan::Passes, // vkTrimCommandPoolKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(540), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(260), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalBufferProperties
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(540), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(260), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalBufferPropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(387), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryWin32HandleKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Handle), f(24, 24, Pointer { to: To::Struct(399), len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryWin32HandlePropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(385), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetMemoryFdKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(384), len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryFdPropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(539), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(259), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalBufferProperties
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(539), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(259), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalBufferPropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(386), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryWin32HandleKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Handle), f(24, 24, Pointer { to: To::Struct(398), len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryWin32HandlePropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(384), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetMemoryFdKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(383), len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryFdPropertiesKHR
     Plan::Unconverted, // vkGetMemoryZirconHandleFUCHSIA
     Plan::Unconverted, // vkGetMemoryZirconHandlePropertiesFUCHSIA
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(386), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryRemoteAddressNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(546), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(271), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalSemaphoreProperties
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(546), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(271), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalSemaphorePropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1012), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetSemaphoreWin32HandleKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(356), len: Len::One, out: false, loose: false })], Side::Device), // vkImportSemaphoreWin32HandleKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1011), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetSemaphoreFdKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(355), len: Len::One, out: false, loose: false })], Side::Device), // vkImportSemaphoreFdKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(385), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryRemoteAddressNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(545), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(270), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalSemaphoreProperties
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(545), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(270), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalSemaphorePropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1011), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetSemaphoreWin32HandleKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(355), len: Len::One, out: false, loose: false })], Side::Device), // vkImportSemaphoreWin32HandleKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1010), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetSemaphoreFdKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(354), len: Len::One, out: false, loose: false })], Side::Device), // vkImportSemaphoreFdKHR
     Plan::Unconverted, // vkGetSemaphoreZirconHandleFUCHSIA
     Plan::Unconverted, // vkImportSemaphoreZirconHandleFUCHSIA
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(542), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(264), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalFenceProperties
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(542), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(264), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalFencePropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(275), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetFenceWin32HandleKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(350), len: Len::One, out: false, loose: false })], Side::Device), // vkImportFenceWin32HandleKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(274), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetFenceFdKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(349), len: Len::One, out: false, loose: false })], Side::Device), // vkImportFenceFdKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(541), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(263), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalFenceProperties
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(541), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(263), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalFencePropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(274), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Handle, len: Len::One, out: true, loose: false })], Side::Device), // vkGetFenceWin32HandleKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(349), len: Len::One, out: false, loose: false })], Side::Device), // vkImportFenceWin32HandleKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(273), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetFenceFdKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(348), len: Len::One, out: false, loose: false })], Side::Device), // vkImportFenceFdKHR
     Plan::Passes, // vkReleaseDisplayEXT
     Plan::Unconverted, // vkAcquireXlibDisplayEXT
     Plan::Unconverted, // vkGetRandROutputDisplayEXT
     Plan::Passes, // vkAcquireWinrtDisplayNV
     Plan::Passes, // vkGetWinrtDisplayNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(239), len: Len::One, out: false, loose: false })], Side::Device), // vkDisplayPowerControlEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(197), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkRegisterDeviceEventEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(231), len: Len::One, out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkRegisterDisplayEventEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(238), len: Len::One, out: false, loose: false })], Side::Device), // vkDisplayPowerControlEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(196), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkRegisterDeviceEventEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(230), len: Len::One, out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkRegisterDisplayEventEXT
     Plan::Passes, // vkGetSwapchainCounterEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1052), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSurfaceCapabilities2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(577), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceGroups
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(577), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceGroupsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1051), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSurfaceCapabilities2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(576), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceGroups
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(576), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceGroupsKHR
     Plan::Passes, // vkGetDeviceGroupPeerMemoryFeatures
     Plan::Passes, // vkGetDeviceGroupPeerMemoryFeaturesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(41), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindBufferMemory2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(41), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindBufferMemory2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(47), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindImageMemory2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(47), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindImageMemory2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(40), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindBufferMemory2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(40), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindBufferMemory2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(46), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindImageMemory2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(46), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindImageMemory2KHR
     Plan::Passes, // vkCmdSetDeviceMask
     Plan::Passes, // vkCmdSetDeviceMaskKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(206), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceGroupPresentCapabilitiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(205), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceGroupPresentCapabilitiesKHR
     Plan::Passes, // vkGetDeviceGroupSurfacePresentModesKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(24), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkAcquireNextImage2KHR
     Plan::Passes, // vkCmdDispatchBase
     Plan::Passes, // vkCmdDispatchBaseKHR
     Plan::Passes, // vkGetPhysicalDevicePresentRectanglesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(190), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorUpdateTemplate
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(190), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorUpdateTemplateKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(189), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorUpdateTemplate
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(189), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDescriptorUpdateTemplateKHR
     Plan::Passes, // vkDestroyDescriptorUpdateTemplate
     Plan::Passes, // vkDestroyDescriptorUpdateTemplateKHR
     Plan::Passes, // vkUpdateDescriptorSetWithTemplate
     Plan::Passes, // vkUpdateDescriptorSetWithTemplateKHR
     Plan::Passes, // vkCmdPushDescriptorSetWithTemplateKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(305), len: Len::At(8), out: false, loose: false })], Side::Device), // vkSetHdrMetadataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(304), len: Len::At(8), out: false, loose: false })], Side::Device), // vkSetHdrMetadataEXT
     Plan::Passes, // vkGetSwapchainStatusKHR
     Plan::Passes, // vkGetRefreshCycleDurationGOOGLE
     Plan::Passes, // vkGetPastPresentationTimingGOOGLE
@@ -1667,70 +1666,70 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkCmdSetDiscardRectangleEXT
     Plan::Passes, // vkCmdSetDiscardRectangleEnableEXT
     Plan::Passes, // vkCmdSetDiscardRectangleModeEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(997), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetSampleLocationsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(404), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceMultisamplePropertiesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(809), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1053), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSurfaceCapabilities2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(809), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1058), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSurfaceFormats2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(241), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceDisplayProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(238), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceDisplayPlaneProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(233), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDisplayModeProperties2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(237), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(236), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDisplayPlaneCapabilities2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(68), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetBufferMemoryRequirements2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(68), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetBufferMemoryRequirements2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(328), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageMemoryRequirements2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(328), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageMemoryRequirements2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(331), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1034), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetImageSparseMemoryRequirements2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(331), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1034), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetImageSparseMemoryRequirements2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(193), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceBufferMemoryRequirements
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(193), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceBufferMemoryRequirementsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(211), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageMemoryRequirements
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(211), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageMemoryRequirementsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(211), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1034), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDeviceImageSparseMemoryRequirements
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(211), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1034), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDeviceImageSparseMemoryRequirementsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1006), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSamplerYcbcrConversion
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1006), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSamplerYcbcrConversionKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(996), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetSampleLocationsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(403), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceMultisamplePropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(808), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1052), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSurfaceCapabilities2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(808), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1057), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSurfaceFormats2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(240), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceDisplayProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(237), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceDisplayPlaneProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(232), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDisplayModeProperties2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(236), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(235), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDisplayPlaneCapabilities2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(67), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetBufferMemoryRequirements2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(67), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetBufferMemoryRequirements2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(327), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageMemoryRequirements2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(327), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageMemoryRequirements2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(330), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1033), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetImageSparseMemoryRequirements2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(330), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1033), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetImageSparseMemoryRequirements2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(192), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceBufferMemoryRequirements
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(192), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceBufferMemoryRequirementsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(210), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageMemoryRequirements
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(210), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageMemoryRequirementsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(210), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1033), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDeviceImageSparseMemoryRequirements
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(210), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1033), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDeviceImageSparseMemoryRequirementsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1005), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSamplerYcbcrConversion
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1005), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateSamplerYcbcrConversionKHR
     Plan::Passes, // vkDestroySamplerYcbcrConversion
     Plan::Passes, // vkDestroySamplerYcbcrConversionKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(222), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Dispatchable(D::Queue), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceQueue2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1098), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateValidationCacheEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(221), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Dispatchable(D::Queue), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceQueue2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1097), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateValidationCacheEXT
     Plan::Passes, // vkDestroyValidationCacheEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetValidationCacheDataEXT
     Plan::Passes, // vkMergeValidationCachesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(185), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(187), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetLayoutSupport
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(185), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(187), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetLayoutSupportKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(184), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(186), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetLayoutSupport
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(184), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(186), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetLayoutSupportKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(40, 40, Address)], Side::Device), // vkGetShaderInfoAMD
     Plan::Passes, // vkSetLocalDimmingAMD
     Plan::Passes, // vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
     Plan::Passes, // vkGetPhysicalDeviceCalibrateableTimeDomainsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(73), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkGetCalibratedTimestampsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(73), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkGetCalibratedTimestampsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(164), len: Len::One, out: false, loose: false })], Side::Device), // vkSetDebugUtilsObjectNameEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(165), len: Len::One, out: false, loose: false })], Side::Device), // vkSetDebugUtilsObjectTagEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(161), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueBeginDebugUtilsLabelEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(72), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkGetCalibratedTimestampsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(72), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkGetCalibratedTimestampsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(163), len: Len::One, out: false, loose: false })], Side::Device), // vkSetDebugUtilsObjectNameEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(164), len: Len::One, out: false, loose: false })], Side::Device), // vkSetDebugUtilsObjectTagEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(160), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueBeginDebugUtilsLabelEXT
     Plan::Passes, // vkQueueEndDebugUtilsLabelEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(161), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueInsertDebugUtilsLabelEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(161), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginDebugUtilsLabelEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(160), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueInsertDebugUtilsLabelEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(160), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginDebugUtilsLabelEXT
     Plan::Passes, // vkCmdEndDebugUtilsLabelEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(161), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdInsertDebugUtilsLabelEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(163), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDebugUtilsMessengerEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(160), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdInsertDebugUtilsLabelEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(162), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDebugUtilsMessengerEXT
     Plan::Passes, // vkDestroyDebugUtilsMessengerEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(162), len: Len::One, out: false, loose: false })], Side::Device), // vkSubmitDebugUtilsMessageEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(388), len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryHostPointerPropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(161), len: Len::One, out: false, loose: false })], Side::Device), // vkSubmitDebugUtilsMessageEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(387), len: Len::One, out: true, loose: false })], Side::Device), // vkGetMemoryHostPointerPropertiesEXT
     Plan::Passes, // vkCmdWriteBufferMarkerAMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(970), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateRenderPass2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(970), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateRenderPass2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(968), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1040), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRenderPass2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(968), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1040), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRenderPass2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1040), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1045), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdNextSubpass2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1040), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1045), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdNextSubpass2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1045), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRenderPass2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1045), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRenderPass2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(969), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateRenderPass2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(969), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateRenderPass2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(967), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1039), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRenderPass2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(967), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1039), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRenderPass2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1039), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1044), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdNextSubpass2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1039), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1044), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdNextSubpass2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1044), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRenderPass2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1044), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRenderPass2KHR
     Plan::Passes, // vkGetSemaphoreCounterValue
     Plan::Passes, // vkGetSemaphoreCounterValueKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1016), len: Len::One, out: false, loose: false }), f(16, 16, Same(8))], Side::Device), // vkWaitSemaphores
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1016), len: Len::One, out: false, loose: false }), f(16, 16, Same(8))], Side::Device), // vkWaitSemaphoresKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1013), len: Len::One, out: false, loose: false })], Side::Device), // vkSignalSemaphore
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1013), len: Len::One, out: false, loose: false })], Side::Device), // vkSignalSemaphoreKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1015), len: Len::One, out: false, loose: false }), f(16, 16, Same(8))], Side::Device), // vkWaitSemaphores
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1015), len: Len::One, out: false, loose: false }), f(16, 16, Same(8))], Side::Device), // vkWaitSemaphoresKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1012), len: Len::One, out: false, loose: false })], Side::Device), // vkSignalSemaphore
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1012), len: Len::One, out: false, loose: false })], Side::Device), // vkSignalSemaphoreKHR
     Plan::Unconverted, // vkGetAndroidHardwareBufferPropertiesANDROID
     Plan::Unconverted, // vkGetMemoryAndroidHardwareBufferANDROID
     Plan::Passes, // vkCmdDrawIndirectCount
@@ -1740,7 +1739,7 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkCmdDrawIndexedIndirectCountKHR
     Plan::Passes, // vkCmdDrawIndexedIndirectCountAMD
     Plan::Passes, // vkCmdSetCheckpointNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(75), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetQueueCheckpointDataNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(74), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetQueueCheckpointDataNV
     Plan::Passes, // vkCmdBindTransformFeedbackBuffersEXT
     Plan::Passes, // vkCmdBeginTransformFeedbackEXT
     Plan::Passes, // vkCmdEndTransformFeedbackEXT
@@ -1750,8 +1749,8 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkCmdSetExclusiveScissorNV
     Plan::Passes, // vkCmdSetExclusiveScissorEnableNV
     Plan::Passes, // vkCmdBindShadingRateImageNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1028), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdSetViewportShadingRatePaletteNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(81), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdSetCoarseSampleOrderNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1027), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdSetViewportShadingRatePaletteNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(80), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdSetCoarseSampleOrderNV
     Plan::Passes, // vkCmdDrawMeshTasksNV
     Plan::Passes, // vkCmdDrawMeshTasksIndirectNV
     Plan::Passes, // vkCmdDrawMeshTasksIndirectCountNV
@@ -1763,15 +1762,15 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkCmdBindInvocationMaskHUAWEI
     Plan::Passes, // vkDestroyAccelerationStructureKHR
     Plan::Passes, // vkDestroyAccelerationStructureNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(18), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetAccelerationStructureMemoryRequirementsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(39), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindAccelerationStructureMemoryNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(18), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetAccelerationStructureMemoryRequirementsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(38), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindAccelerationStructureMemoryNV
     Plan::Passes, // vkCmdCopyAccelerationStructureNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(103), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyAccelerationStructureKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(103), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyAccelerationStructureKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(104), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyAccelerationStructureToMemoryKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(104), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyAccelerationStructureToMemoryKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(116), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToAccelerationStructureKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(116), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyMemoryToAccelerationStructureKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(102), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyAccelerationStructureKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Pointer { to: To::Struct(102), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyAccelerationStructureKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(103), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyAccelerationStructureToMemoryKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Pointer { to: To::Struct(103), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyAccelerationStructureToMemoryKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(115), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToAccelerationStructureKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Pointer { to: To::Struct(115), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyMemoryToAccelerationStructureKHR
     Plan::Passes, // vkCmdWriteAccelerationStructuresPropertiesKHR
     Plan::Passes, // vkCmdWriteAccelerationStructuresPropertiesNV
     Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(17), len: Len::One, out: false, loose: false }), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Same(8)), f(48, 48, Same(8)), f(56, 56, Same(8)), f(64, 64, Same(8))], Side::Device), // vkCmdBuildAccelerationStructureNV
@@ -1782,61 +1781,61 @@ pub static PLANS: &[Plan] = &[
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Size), f(40, 40, Address)], Side::Device), // vkGetRayTracingShaderGroupHandlesNV
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Size), f(40, 40, Address)], Side::Device), // vkGetRayTracingCaptureReplayShaderGroupHandlesKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Size), f(24, 24, Address)], Side::Device), // vkGetAccelerationStructureHandleNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(961), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateRayTracingPipelinesNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(960), len: Len::At(24), out: false, loose: false }), f(40, 40, Address), f(48, 48, Address)], Side::Device), // vkCreateRayTracingPipelinesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(101), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixPropertiesNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(960), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateRayTracingPipelinesNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(959), len: Len::At(24), out: false, loose: false }), f(40, 40, Address), f(48, 48, Address)], Side::Device), // vkCreateRayTracingPipelinesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(100), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixPropertiesNV
     Plan::Passes, // vkCmdTraceRaysIndirectKHR
     Plan::Passes, // vkCmdTraceRaysIndirect2KHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(23), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetDeviceAccelerationStructureCompatibilityKHR
     Plan::Passes, // vkGetRayTracingShaderGroupStackSizeKHR
     Plan::Passes, // vkCmdSetRayTracingPipelineStackSizeKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(343), len: Len::One, out: false, loose: false })], Side::Device), // vkGetImageViewHandleNVX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(340), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageViewAddressNVX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(809), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkGetPhysicalDeviceSurfacePresentModes2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(809), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetDeviceGroupSurfacePresentModes2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(342), len: Len::One, out: false, loose: false })], Side::Device), // vkGetImageViewHandleNVX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(339), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageViewAddressNVX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(808), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkGetPhysicalDeviceSurfacePresentModes2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(808), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetDeviceGroupSurfacePresentModes2EXT
     Plan::Passes, // vkAcquireFullScreenExclusiveModeEXT
     Plan::Passes, // vkReleaseFullScreenExclusiveModeEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(430), len: Len::Behind(16), out: true, loose: false }), f(32, 32, Pointer { to: To::Struct(429), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(943), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(429), len: Len::Behind(16), out: true, loose: false }), f(32, 32, Pointer { to: To::Struct(428), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(942), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(25), len: Len::One, out: false, loose: false })], Side::Device), // vkAcquireProfilingLockKHR
     Plan::Passes, // vkReleaseProfilingLockKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(323), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageDrmFormatModifierPropertiesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(64), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferOpaqueCaptureAddress
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(64), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferOpaqueCaptureAddressKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(64), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferDeviceAddress
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(64), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferDeviceAddressKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(64), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferDeviceAddressEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(307), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateHeadlessSurfaceEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(286), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(366), len: Len::One, out: false, loose: false })], Side::Device), // vkInitializePerformanceApiINTEL
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(322), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageDrmFormatModifierPropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(63), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferOpaqueCaptureAddress
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(63), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferOpaqueCaptureAddressKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(63), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferDeviceAddress
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(63), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferDeviceAddressKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(63), len: Len::One, out: false, loose: false })], Side::Device), // vkGetBufferDeviceAddressEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Instance)), f(8, 8, Pointer { to: To::Struct(306), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateHeadlessSurfaceEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(285), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(365), len: Len::One, out: false, loose: false })], Side::Device), // vkInitializePerformanceApiINTEL
     Plan::Passes, // vkUninitializePerformanceApiINTEL
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(431), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetPerformanceMarkerINTEL
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(434), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetPerformanceStreamMarkerINTEL
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(432), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetPerformanceOverrideINTEL
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(426), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkAcquirePerformanceConfigurationINTEL
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(430), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetPerformanceMarkerINTEL
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(433), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetPerformanceStreamMarkerINTEL
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(431), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetPerformanceOverrideINTEL
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(425), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkAcquirePerformanceConfigurationINTEL
     Plan::Passes, // vkReleasePerformanceConfigurationINTEL
     Plan::Passes, // vkQueueSetPerformanceConfigurationINTEL
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(435), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPerformanceParameterINTEL
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(215), len: Len::One, out: false, loose: false })], Side::Device), // vkGetDeviceMemoryOpaqueCaptureAddress
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(215), len: Len::One, out: false, loose: false })], Side::Device), // vkGetDeviceMemoryOpaqueCaptureAddressKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(891), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(885), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPipelineExecutablePropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(883), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(886), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPipelineExecutableStatisticsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(883), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(884), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPipelineExecutableInternalRepresentationsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(434), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPerformanceParameterINTEL
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(214), len: Len::One, out: false, loose: false })], Side::Device), // vkGetDeviceMemoryOpaqueCaptureAddress
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(214), len: Len::One, out: false, loose: false })], Side::Device), // vkGetDeviceMemoryOpaqueCaptureAddressKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(890), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(884), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPipelineExecutablePropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(882), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(885), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPipelineExecutableStatisticsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(882), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(883), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPipelineExecutableInternalRepresentationsKHR
     Plan::Passes, // vkCmdSetLineStippleEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(826), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceToolProperties
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(826), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceToolPropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(825), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceToolProperties
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(825), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceToolPropertiesEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(5), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateAccelerationStructureKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1), len: Len::At(8), out: false, loose: false }), f(24, 24, Pointer { to: To::Address, len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdBuildAccelerationStructuresKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address), f(40, 40, Pointer { to: To::Address, len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdBuildAccelerationStructuresIndirectKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1), len: Len::At(16), out: false, loose: false }), f(32, 32, Pointer { to: To::Address, len: Len::At(16), out: false, loose: false })], Side::Host), // vkBuildAccelerationStructuresKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1), len: Len::At(16), out: false, loose: false }), f(32, 32, Pointer { to: To::Address, len: Len::At(16), out: false, loose: false })], Side::Host), // vkBuildAccelerationStructuresKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(8), len: Len::One, out: false, loose: false })], Side::Device), // vkGetAccelerationStructureDeviceAddressKHR
     Plan::Passes, // vkCreateDeferredOperationKHR
     Plan::Passes, // vkDestroyDeferredOperationKHR
     Plan::Passes, // vkGetDeferredOperationMaxConcurrencyKHR
     Plan::Passes, // vkGetDeferredOperationResultKHR
     Plan::Passes, // vkDeferredOperationJoinKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(93), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPipelineIndirectMemoryRequirementsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(890), len: Len::One, out: false, loose: false })], Side::Device), // vkGetPipelineIndirectDeviceAddressNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(92), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPipelineIndirectMemoryRequirementsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(889), len: Len::One, out: false, loose: false })], Side::Device), // vkGetPipelineIndirectDeviceAddressNV
     Plan::Passes, // vkCmdSetCullMode
     Plan::Passes, // vkCmdSetCullModeEXT
     Plan::Passes, // vkCmdSetFrontFace
@@ -1901,83 +1900,83 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkCmdSetShadingRateImageEnableNV
     Plan::Passes, // vkCmdSetCoverageReductionModeNV
     Plan::Passes, // vkCmdSetRepresentativeFragmentTestEnableNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(934), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePrivateDataSlot
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(934), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePrivateDataSlotEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(933), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePrivateDataSlot
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(933), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreatePrivateDataSlotEXT
     Plan::Passes, // vkDestroyPrivateDataSlot
     Plan::Passes, // vkDestroyPrivateDataSlotEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Object { type_at: 8 }), f(24, 24, Same(8)), f(32, 32, Same(8))], Side::Device), // vkSetPrivateData
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Object { type_at: 8 }), f(24, 24, Same(8)), f(32, 32, Same(8))], Side::Device), // vkSetPrivateDataEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Object { type_at: 8 }), f(24, 24, Same(8)), f(32, 32, Address)], Side::Device), // vkGetPrivateData
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Object { type_at: 8 }), f(24, 24, Same(8)), f(32, 32, Address)], Side::Device), // vkGetPrivateDataEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(105), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBuffer2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(105), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBuffer2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(111), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImage2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(111), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImage2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(58), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBlitImage2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(58), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBlitImage2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(106), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBufferToImage2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(106), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBufferToImage2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(112), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImageToBuffer2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(112), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImageToBuffer2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(994), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdResolveImage2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(994), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdResolveImage2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(104), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBuffer2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(104), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBuffer2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(110), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImage2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(110), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImage2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(57), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBlitImage2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(57), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBlitImage2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(105), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBufferToImage2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(105), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyBufferToImage2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(111), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImageToBuffer2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(111), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImageToBuffer2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(993), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdResolveImage2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(993), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdResolveImage2KHR
     Plan::Passes, // vkCmdSetFragmentShadingRateKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(568), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFragmentShadingRatesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(567), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceFragmentShadingRatesKHR
     Plan::Passes, // vkCmdSetFragmentShadingRateEnumNV
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1), len: Len::One, out: false, loose: false }), f(24, 24, Address), f(32, 32, Pointer { to: To::Struct(2), len: Len::One, out: true, loose: false })], Side::Asked(1)), // vkGetAccelerationStructureBuildSizesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1102), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(1101), len: Len::At(24), out: false, loose: false })], Side::Device), // vkCmdSetVertexInputEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1101), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(1100), len: Len::At(24), out: false, loose: false })], Side::Device), // vkCmdSetVertexInputEXT
     Plan::Passes, // vkCmdSetColorWriteEnableEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(170), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetEvent2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(170), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetEvent2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(169), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetEvent2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(169), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetEvent2KHR
     Plan::Passes, // vkCmdResetEvent2
     Plan::Passes, // vkCmdResetEvent2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(170), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdWaitEvents2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(170), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdWaitEvents2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(170), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPipelineBarrier2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(170), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPipelineBarrier2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1039), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueSubmit2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1039), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueSubmit2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(169), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdWaitEvents2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(169), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdWaitEvents2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(169), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPipelineBarrier2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(169), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPipelineBarrier2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1038), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueSubmit2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1038), len: Len::At(8), out: false, loose: false }), f(24, 24, Same(8))], Side::Device), // vkQueueSubmit2KHR
     Plan::Passes, // vkCmdWriteTimestamp2
     Plan::Passes, // vkCmdWriteTimestamp2KHR
     Plan::Passes, // vkCmdWriteBufferMarker2AMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(74), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetQueueCheckpointData2NV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(118), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyMemoryToImageEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(114), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToMemoryEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(113), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToImageEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(311), len: Len::At(8), out: false, loose: false })], Side::Device), // vkTransitionImageLayoutEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(1182), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1104), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceVideoCapabilitiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(844), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1178), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceVideoFormatPropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(841), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1163), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1186), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateVideoSessionKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(73), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetQueueCheckpointData2NV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(117), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyMemoryToImageEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(113), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToMemoryEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(112), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToImageEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(310), len: Len::At(8), out: false, loose: false })], Side::Device), // vkTransitionImageLayoutEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(1181), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1103), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceVideoCapabilitiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(843), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1177), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceVideoFormatPropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(840), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1162), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1185), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateVideoSessionKHR
     Plan::Passes, // vkDestroyVideoSessionKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1188), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateVideoSessionParametersKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1189), len: Len::One, out: false, loose: false })], Side::Device), // vkUpdateVideoSessionParametersKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1172), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1171), len: Len::One, out: true, loose: false }), f(24, 24, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(32, 32, Address)], Side::Device), // vkGetEncodedVideoSessionParametersKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1187), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateVideoSessionParametersKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1188), len: Len::One, out: false, loose: false })], Side::Device), // vkUpdateVideoSessionParametersKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1171), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1170), len: Len::One, out: true, loose: false }), f(24, 24, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(32, 32, Address)], Side::Device), // vkGetEncodedVideoSessionParametersKHR
     Plan::Passes, // vkDestroyVideoSessionParametersKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1187), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetVideoSessionMemoryRequirementsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(56), len: Len::At(16), out: false, loose: false })], Side::Device), // vkBindVideoSessionMemoryKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1121), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDecodeVideoKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1103), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginVideoCodingKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1105), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdControlVideoCodingKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1175), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndVideoCodingKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1158), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEncodeVideoKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1186), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetVideoSessionMemoryRequirementsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(55), len: Len::At(16), out: false, loose: false })], Side::Device), // vkBindVideoSessionMemoryKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1120), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDecodeVideoKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1102), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginVideoCodingKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1104), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdControlVideoCodingKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1174), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndVideoCodingKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1157), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEncodeVideoKHR
     Plan::Passes, // vkCmdDecompressMemoryNV
     Plan::Passes, // vkCmdDecompressMemoryIndirectCountNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(125), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCuModuleNVX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(123), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCuFunctionNVX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(124), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCuModuleNVX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(122), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCuFunctionNVX
     Plan::Passes, // vkDestroyCuModuleNVX
     Plan::Passes, // vkDestroyCuFunctionNVX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(124), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCuLaunchKernelNVX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(123), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCuLaunchKernelNVX
     Plan::Passes, // vkGetDescriptorSetLayoutSizeEXT
     Plan::Passes, // vkGetDescriptorSetLayoutBindingOffsetEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(176), len: Len::One, out: false, loose: false }), f(16, 16, Size), f(24, 24, Address)], Side::Device), // vkGetDescriptorEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(174), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdBindDescriptorBuffersEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(175), len: Len::One, out: false, loose: false }), f(16, 16, Size), f(24, 24, Address)], Side::Device), // vkGetDescriptorEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(173), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdBindDescriptorBuffersEXT
     Plan::Passes, // vkCmdSetDescriptorBufferOffsetsEXT
     Plan::Passes, // vkCmdBindDescriptorBufferEmbeddedSamplersEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(59), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetBufferOpaqueCaptureDescriptorDataEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(314), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetImageOpaqueCaptureDescriptorDataEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(341), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetImageViewOpaqueCaptureDescriptorDataEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1000), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetSamplerOpaqueCaptureDescriptorDataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(58), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetBufferOpaqueCaptureDescriptorDataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(313), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetImageOpaqueCaptureDescriptorDataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(340), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetImageViewOpaqueCaptureDescriptorDataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(999), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetSamplerOpaqueCaptureDescriptorDataEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(3), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT
     Plan::Passes, // vkSetDeviceMemoryPriorityEXT
     Plan::Passes, // vkAcquireDrmDisplayEXT
@@ -1988,147 +1987,147 @@ pub static PLANS: &[Plan] = &[
     Plan::Unconverted, // vkSetBufferCollectionImageConstraintsFUCHSIA
     Plan::Unconverted, // vkDestroyBufferCollectionFUCHSIA
     Plan::Unconverted, // vkGetBufferCollectionPropertiesFUCHSIA
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(129), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCudaModuleNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(128), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCudaModuleNV
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetCudaModuleCacheNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(127), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCudaFunctionNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(126), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateCudaFunctionNV
     Plan::Passes, // vkDestroyCudaModuleNV
     Plan::Passes, // vkDestroyCudaFunctionNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(128), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCudaLaunchKernelNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(992), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRendering
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(992), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRenderingKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(127), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCudaLaunchKernelNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(991), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRendering
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(991), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginRenderingKHR
     Plan::Passes, // vkCmdEndRendering
     Plan::Passes, // vkCmdEndRenderingKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(182), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(186), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetLayoutHostMappingInfoVALVE
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(181), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(185), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetLayoutHostMappingInfoVALVE
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkGetDescriptorSetHostMappingVALVE
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(402), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateMicromapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(400), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdBuildMicromapsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(400), len: Len::At(16), out: false, loose: false })], Side::Host), // vkBuildMicromapsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(401), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateMicromapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(399), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdBuildMicromapsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(399), len: Len::At(16), out: false, loose: false })], Side::Host), // vkBuildMicromapsEXT
     Plan::Passes, // vkDestroyMicromapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(120), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMicromapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(120), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyMicromapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(121), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMicromapToMemoryEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(121), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyMicromapToMemoryEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(119), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToMicromapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(119), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyMemoryToMicromapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(119), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMicromapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Pointer { to: To::Struct(119), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyMicromapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(120), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMicromapToMemoryEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Pointer { to: To::Struct(120), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyMicromapToMemoryEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(118), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToMicromapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Pointer { to: To::Struct(118), len: Len::One, out: false, loose: false })], Side::Host), // vkCopyMemoryToMicromapEXT
     Plan::Passes, // vkCmdWriteMicromapsPropertiesEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Same(8)), f(32, 32, Size), f(40, 40, Address), f(48, 48, Size)], Side::Device), // vkWriteMicromapsPropertiesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(403), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetDeviceMicromapCompatibilityEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(400), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(401), len: Len::One, out: true, loose: false })], Side::Asked(1)), // vkGetMicromapBuildSizesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1025), len: Len::One, out: true, loose: false })], Side::Device), // vkGetShaderModuleIdentifierEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1024), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1025), len: Len::One, out: true, loose: false })], Side::Device), // vkGetShaderModuleCreateInfoIdentifierEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(334), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(1050), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageSubresourceLayout2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(334), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(1050), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageSubresourceLayout2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(891), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(37), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPipelinePropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(402), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetDeviceMicromapCompatibilityEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(399), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(400), len: Len::One, out: true, loose: false })], Side::Asked(1)), // vkGetMicromapBuildSizesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1024), len: Len::One, out: true, loose: false })], Side::Device), // vkGetShaderModuleIdentifierEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1023), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1024), len: Len::One, out: true, loose: false })], Side::Device), // vkGetShaderModuleCreateInfoIdentifierEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(333), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(1049), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageSubresourceLayout2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(333), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(1049), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageSubresourceLayout2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(890), len: Len::One, out: false, loose: false }), f(16, 16, Chain)], Side::Device), // vkGetPipelinePropertiesEXT
     Plan::Unconverted, // vkExportMetalObjectsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1096), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetFramebufferTilePropertiesQCOM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(992), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1096), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDynamicRenderingTilePropertiesQCOM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(413), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(414), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceOpticalFlowImageFormatsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(415), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateOpticalFlowSessionNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(1095), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetFramebufferTilePropertiesQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(991), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1095), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDynamicRenderingTilePropertiesQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(412), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(413), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceOpticalFlowImageFormatsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(414), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateOpticalFlowSessionNV
     Plan::Passes, // vkDestroyOpticalFlowSessionNV
     Plan::Passes, // vkBindOpticalFlowSessionImageNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(412), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdOpticalFlowExecuteNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(198), len: Len::One, out: true, loose: false }), f(16, 16, Pointer { to: To::Struct(200), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceFaultInfoEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(171), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetDepthBias2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(966), len: Len::One, out: false, loose: false })], Side::Device), // vkReleaseSwapchainImagesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(212), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1050), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageSubresourceLayoutKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(389), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkMapMemory2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(398), len: Len::One, out: false, loose: false })], Side::Device), // vkUnmapMemory2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1020), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkCreateShadersEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(411), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdOpticalFlowExecuteNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(197), len: Len::One, out: true, loose: false }), f(16, 16, Pointer { to: To::Struct(199), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceFaultInfoEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(170), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetDepthBias2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(965), len: Len::One, out: false, loose: false })], Side::Device), // vkReleaseSwapchainImagesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(211), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1049), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageSubresourceLayoutKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(388), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkMapMemory2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(397), len: Len::One, out: false, loose: false })], Side::Device), // vkUnmapMemory2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1019), len: Len::At(8), out: false, loose: false }), f(24, 24, Address), f(32, 32, Address)], Side::Device), // vkCreateShadersEXT
     Plan::Passes, // vkDestroyShaderEXT
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetShaderBinaryDataEXT
     Plan::Passes, // vkCmdBindShadersEXT
     Plan::Unconverted, // vkGetScreenBufferPropertiesQNX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(100), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(251), len: Len::One, out: true, loose: false })], Side::Device), // vkGetExecutionGraphPipelineScratchSizeAMDX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(910), len: Len::One, out: false, loose: false }), f(24, 24, Address)], Side::Device), // vkGetExecutionGraphPipelineNodeIndexAMDX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(250), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateExecutionGraphPipelinesAMDX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(99), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(250), len: Len::One, out: true, loose: false })], Side::Device), // vkGetExecutionGraphPipelineScratchSizeAMDX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(909), len: Len::One, out: false, loose: false }), f(24, 24, Address)], Side::Device), // vkGetExecutionGraphPipelineNodeIndexAMDX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(249), len: Len::At(16), out: false, loose: false }), f(32, 32, Address), f(40, 40, Address)], Side::Device), // vkCreateExecutionGraphPipelinesAMDX
     Plan::Passes, // vkCmdInitializeGraphScratchMemoryAMDX
     Plan::Unconverted, // vkCmdDispatchGraphAMDX
     Plan::Unconverted, // vkCmdDispatchGraphIndirectAMDX
     Plan::Passes, // vkCmdDispatchGraphIndirectCountAMDX
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(44), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindDescriptorSets2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(937), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushConstants2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(939), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSet2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(940), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSetWithTemplate2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1017), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetDescriptorBufferOffsets2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(43), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindDescriptorBufferEmbeddedSamplers2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(369), len: Len::One, out: false, loose: false })], Side::Device), // vkSetLatencySleepModeNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(368), len: Len::One, out: false, loose: false })], Side::Device), // vkLatencySleepNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1018), len: Len::One, out: false, loose: false })], Side::Device), // vkSetLatencyMarkerNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(296), len: Len::One, out: true, loose: false })], Side::Device), // vkGetLatencyTimingsNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(417), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueNotifyOutOfBandNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(862), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(865), len: Len::One, out: true, loose: false })], Side::Device), // vkCreatePipelineBinariesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(43), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindDescriptorSets2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(936), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushConstants2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(938), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSet2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(939), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSetWithTemplate2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1016), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetDescriptorBufferOffsets2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(42), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindDescriptorBufferEmbeddedSamplers2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(368), len: Len::One, out: false, loose: false })], Side::Device), // vkSetLatencySleepModeNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(367), len: Len::One, out: false, loose: false })], Side::Device), // vkLatencySleepNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1017), len: Len::One, out: false, loose: false })], Side::Device), // vkSetLatencyMarkerNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(295), len: Len::One, out: true, loose: false })], Side::Device), // vkGetLatencyTimingsNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(416), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueNotifyOutOfBandNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(861), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(864), len: Len::One, out: true, loose: false })], Side::Device), // vkCreatePipelineBinariesKHR
     Plan::Passes, // vkDestroyPipelineBinaryKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(878), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(867), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPipelineKeyKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(863), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(867), len: Len::One, out: true, loose: false }), f(24, 24, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(32, 32, Address)], Side::Device), // vkGetPipelineBinaryDataKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(965), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkReleaseCapturedPipelineDataKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(985), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetRenderingAreaGranularity
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(877), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(866), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPipelineKeyKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(862), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(866), len: Len::One, out: true, loose: false }), f(24, 24, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(32, 32, Address)], Side::Device), // vkGetPipelineBinaryDataKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(964), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkReleaseCapturedPipelineDataKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(984), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetRenderingAreaGranularity
     Plan::Passes, // vkCmdSetPrimitiveRestartIndexEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(115), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryIndirectKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(117), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToImageIndirectKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(38), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginCustomResolveEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(114), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryIndirectKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(116), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToImageIndirectKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(37), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginCustomResolveEXT
     Plan::Unconverted, // vkCreateSurfaceOHOS
     Plan::Unconverted, // vkCreateUbmSurfaceSEC
     Plan::Unconverted, // vkGetPhysicalDeviceUbmPresentationSupportSEC
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(287), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdExecuteGeneratedCommandsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(287), len: Len::One, out: false, loose: false }), f(16, 16, Dispatchable(D::CommandBuffer))], Side::Device), // vkCmdPreprocessGeneratedCommandsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(289), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetGeneratedCommandsMemoryRequirementsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(357), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateIndirectCommandsLayoutEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(286), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdExecuteGeneratedCommandsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(286), len: Len::One, out: false, loose: false }), f(16, 16, Dispatchable(D::CommandBuffer))], Side::Device), // vkCmdPreprocessGeneratedCommandsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(288), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetGeneratedCommandsMemoryRequirementsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(356), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateIndirectCommandsLayoutEXT
     Plan::Passes, // vkDestroyIndirectCommandsLayoutEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(362), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateIndirectExecutionSetEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(361), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateIndirectExecutionSetEXT
     Plan::Passes, // vkDestroyIndirectExecutionSetEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1199), len: Len::At(16), out: false, loose: false })], Side::Device), // vkUpdateIndirectExecutionSetPipelineEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1200), len: Len::At(16), out: false, loose: false })], Side::Device), // vkUpdateIndirectExecutionSetShaderEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Struct(1193), len: Len::At(32), out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSet
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1198), len: Len::At(16), out: false, loose: false })], Side::Device), // vkUpdateIndirectExecutionSetPipelineEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(1199), len: Len::At(16), out: false, loose: false })], Side::Device), // vkUpdateIndirectExecutionSetShaderEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Same(8)), f(40, 40, Pointer { to: To::Struct(1192), len: Len::At(32), out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSet
     Plan::Passes, // vkCmdPushDescriptorSetWithTemplate
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(78), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(2), len: Len::One, out: true, loose: false })], Side::Device), // vkGetClusterAccelerationStructureBuildSizesNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(77), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBuildClusterAccelerationStructureIndirectNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(343), len: Len::One, out: false, loose: false })], Side::Device), // vkGetImageViewHandle64NVX
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(77), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(2), len: Len::One, out: true, loose: false })], Side::Device), // vkGetClusterAccelerationStructureBuildSizesNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(76), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBuildClusterAccelerationStructureIndirectNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(342), len: Len::One, out: false, loose: false })], Side::Device), // vkGetImageViewHandle64NVX
     Plan::Passes, // vkGetDeviceCombinedImageSamplerIndexNVX
     Plan::Passes, // vkCmdSetLineStipple
     Plan::Passes, // vkCmdSetLineStippleKHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(27), len: Len::One, out: false, loose: false })], Side::Device), // vkAntiLagUpdateAMD
     Plan::Passes, // vkCmdBindIndexBuffer2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(118), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyMemoryToImage
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(114), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToMemory
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(113), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToImage
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(311), len: Len::At(8), out: false, loose: false })], Side::Device), // vkTransitionImageLayout
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(419), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(2), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPartitionedAccelerationStructuresBuildSizesNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(72), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBuildPartitionedAccelerationStructuresNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(166), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDecompressMemoryEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(117), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyMemoryToImage
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(113), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToMemory
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(112), len: Len::One, out: false, loose: false })], Side::Device), // vkCopyImageToImage
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(310), len: Len::At(8), out: false, loose: false })], Side::Device), // vkTransitionImageLayout
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(418), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(2), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPartitionedAccelerationStructuresBuildSizesNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(71), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBuildPartitionedAccelerationStructuresNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(165), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDecompressMemoryEXT
     Plan::Passes, // vkCmdDecompressMemoryIndirectCountEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(933), len: Len::One, out: false, loose: false })], Side::Device), // vkWaitForPresent2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(989), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRendering2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(989), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRendering2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(334), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(1050), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageSubresourceLayout2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1093), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindTileMemoryQCOM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(201), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDeviceFaultReportsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(199), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceFaultDebugInfoKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(966), len: Len::One, out: false, loose: false })], Side::Device), // vkReleaseSwapchainImagesKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(212), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1050), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageSubresourceLayout
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(389), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkMapMemory2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(398), len: Len::One, out: false, loose: false })], Side::Device), // vkUnmapMemory2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(932), len: Len::One, out: false, loose: false })], Side::Device), // vkWaitForPresent2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(988), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRendering2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(988), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndRendering2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(333), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(1049), len: Len::One, out: true, loose: false })], Side::Device), // vkGetImageSubresourceLayout2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(1092), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindTileMemoryQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(200), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDeviceFaultReportsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(198), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceFaultDebugInfoKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(965), len: Len::One, out: false, loose: false })], Side::Device), // vkReleaseSwapchainImagesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(211), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(1049), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceImageSubresourceLayout
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(388), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Address, len: Len::One, out: true, loose: false })], Side::Device), // vkMapMemory2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(397), len: Len::One, out: false, loose: false })], Side::Device), // vkUnmapMemory2
     Plan::Passes, // vkSetSwapchainPresentTimingQueueSizeEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1077), len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetSwapchainTimingPropertiesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1076), len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetSwapchainTimeDomainPropertiesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(421), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(422), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPastPresentationTimingEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(473), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(99), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixProperties2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(300), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateGpaSessionAMD
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1076), len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetSwapchainTimingPropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1075), len: Len::One, out: true, loose: false }), f(24, 24, Address)], Side::Device), // vkGetSwapchainTimeDomainPropertiesEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(420), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(421), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPastPresentationTimingEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(472), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(98), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixProperties2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(299), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateGpaSessionAMD
     Plan::Passes, // vkDestroyGpaSessionAMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(297), len: Len::One, out: true, loose: false })], Side::Device), // vkSetGpaDeviceClockModeAMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(298), len: Len::One, out: true, loose: false })], Side::Device), // vkGetGpaDeviceClockInfoAMD
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(296), len: Len::One, out: true, loose: false })], Side::Device), // vkSetGpaDeviceClockModeAMD
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(297), len: Len::One, out: true, loose: false })], Side::Device), // vkGetGpaDeviceClockInfoAMD
     Plan::Passes, // vkCmdBeginGpaSessionAMD
     Plan::Passes, // vkCmdEndGpaSessionAMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(299), len: Len::One, out: false, loose: false }), f(24, 24, Address)], Side::Device), // vkCmdBeginGpaSampleAMD
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(298), len: Len::One, out: false, loose: false }), f(24, 24, Address)], Side::Device), // vkCmdBeginGpaSampleAMD
     Plan::Passes, // vkCmdEndGpaSampleAMD
     Plan::Passes, // vkGetGpaSessionStatusAMD
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Size, len: Len::One, out: true, loose: false }), f(32, 32, Address)], Side::Device), // vkGetGpaSessionResultsAMD
     Plan::Passes, // vkResetGpaSessionAMD
     Plan::Passes, // vkCmdCopyGpaSessionResultsAMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(44), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindDescriptorSets2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(937), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushConstants2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(939), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSet2
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(940), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSetWithTemplate2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(43), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindDescriptorSets2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(936), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushConstants2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(938), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSet2
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(939), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDescriptorSetWithTemplate2
     Plan::Passes, // vkSetLatencySleepModeLegacyNV
     Plan::Passes, // vkLatencySleepLegacyNV
     Plan::Passes, // vkSetLatencyMarkerLegacyNV
@@ -2136,92 +2135,92 @@ pub static PLANS: &[Plan] = &[
     Plan::Passes, // vkQueueNotifyOutOfBandLegacyNV
     Plan::Passes, // vkGetSleepStatusLegacyNV
     Plan::Passes, // vkShutdownLatencyDeviceLegacyNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(988), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingAttachmentLocations
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(988), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingAttachmentLocationsKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(993), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingInputAttachmentIndices
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(993), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingInputAttachmentIndicesKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(987), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingAttachmentLocations
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(987), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingAttachmentLocationsKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(992), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingInputAttachmentIndices
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(992), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetRenderingInputAttachmentIndicesKHR
     Plan::Passes, // vkCmdSetDepthClampRangeEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(98), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(97), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV
     Plan::Unconverted, // vkGetMemoryMetalHandleEXT
     Plan::Unconverted, // vkGetMemoryMetalHandlePropertiesEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(102), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeVectorPropertiesNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(97), len: Len::One, out: false, loose: false })], Side::Host), // vkConvertCooperativeVectorMatrixNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(97), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdConvertCooperativeVectorMatrixNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(230), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDispatchTileQCOM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(423), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginPerTileExecutionQCOM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(424), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndPerTileExecutionQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(101), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceCooperativeVectorPropertiesNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(96), len: Len::One, out: false, loose: false })], Side::Host), // vkConvertCooperativeVectorMatrixNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(96), len: Len::At(8), out: false, loose: false })], Side::Device), // vkCmdConvertCooperativeVectorMatrixNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(229), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDispatchTileQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(422), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginPerTileExecutionQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(423), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdEndPerTileExecutionQCOM
     Plan::Unconverted, // vkCreateExternalComputeQueueNV
     Plan::Unconverted, // vkDestroyExternalComputeQueueNV
     Plan::Unconverted, // vkGetExternalComputeQueueDataNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(1023), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1022), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateShaderInstrumentationARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Address), f(16, 16, Pointer { to: To::Struct(1022), len: Len::Behind(8), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1021), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateShaderInstrumentationARM
     Plan::Passes, // vkDestroyShaderInstrumentationARM
     Plan::Passes, // vkCmdBeginShaderInstrumentationARM
     Plan::Passes, // vkCmdEndShaderInstrumentationARM
     Plan::Passes, // vkGetShaderInstrumentationValuesARM
     Plan::Passes, // vkClearShaderInstrumentationMetricsARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1080), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateTensorARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1079), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateTensorARM
     Plan::Passes, // vkDestroyTensorARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1089), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateTensorViewARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1088), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateTensorViewARM
     Plan::Passes, // vkDestroyTensorViewARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1086), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetTensorMemoryRequirementsARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(53), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindTensorMemoryARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(224), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceTensorMemoryRequirementsARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(122), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyTensorARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1078), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetTensorOpaqueCaptureDescriptorDataARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1088), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetTensorViewOpaqueCaptureDescriptorDataARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(547), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(272), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalTensorPropertiesARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(138), len: Len::At(24), out: false, loose: false }), f(40, 40, Address), f(48, 48, Address)], Side::Device), // vkCreateDataGraphPipelinesARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(150), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDataGraphPipelineSessionARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(149), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(148), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDataGraphPipelineSessionBindPointRequirementsARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(151), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(396), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDataGraphPipelineSessionMemoryRequirementsARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(42), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindDataGraphPipelineSessionMemoryARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1085), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetTensorMemoryRequirementsARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(52), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindTensorMemoryARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(223), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDeviceTensorMemoryRequirementsARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(121), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyTensorARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1077), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetTensorOpaqueCaptureDescriptorDataARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1087), len: Len::One, out: false, loose: false }), f(16, 16, Address)], Side::Device), // vkGetTensorViewOpaqueCaptureDescriptorDataARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(546), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(271), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceExternalTensorPropertiesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Deferred), f(16, 16, Same(8)), f(24, 24, Same(8)), f(32, 32, Pointer { to: To::Struct(137), len: Len::At(24), out: false, loose: false }), f(40, 40, Address), f(48, 48, Address)], Side::Device), // vkCreateDataGraphPipelinesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(149), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateDataGraphPipelineSessionARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(148), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(147), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetDataGraphPipelineSessionBindPointRequirementsARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(150), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(395), len: Len::One, out: true, loose: false })], Side::Device), // vkGetDataGraphPipelineSessionMemoryRequirementsARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(41), len: Len::At(8), out: false, loose: false })], Side::Device), // vkBindDataGraphPipelineSessionMemoryARM
     Plan::Passes, // vkDestroyDataGraphPipelineSessionARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(139), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDispatchDataGraphARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(141), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkGetDataGraphPipelineAvailablePropertiesARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(141), len: Len::One, out: false, loose: false }), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(145), len: Len::At(16), out: true, loose: false })], Side::Device), // vkGetDataGraphPipelinePropertiesARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(951), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(708), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(950), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(138), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDispatchDataGraphARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(140), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkGetDataGraphPipelineAvailablePropertiesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(140), len: Len::One, out: false, loose: false }), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(144), len: Len::At(16), out: true, loose: false })], Side::Device), // vkGetDataGraphPipelinePropertiesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(950), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Pointer { to: To::Struct(707), len: Len::One, out: false, loose: false }), f(16, 16, Pointer { to: To::Struct(949), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM
     Plan::Unconverted, // vkGetNativeBufferPropertiesOHOS
     Plan::Unconverted, // vkGetMemoryNativeBufferOHOS
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(425), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueSetPerfHintQCOM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(427), len: Len::Behind(16), out: true, loose: false }), f(32, 32, Pointer { to: To::Struct(428), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(92), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetComputeOccupancyPriorityNV
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1001), len: Len::At(8), out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(309), len: Len::At(8), out: false, loose: false })], Side::Device), // vkWriteSamplerDescriptorsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(996), len: Len::At(8), out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(309), len: Len::At(8), out: false, loose: false })], Side::Device), // vkWriteResourceDescriptorsEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(45), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindSamplerHeapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(45), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindResourceHeapEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(938), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDataEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1003), len: Len::One, out: false, loose: false }), f(16, 16, Same(8)), f(24, 24, Address)], Side::Device), // vkRegisterCustomBorderColorEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Queue)), f(8, 8, Pointer { to: To::Struct(424), len: Len::One, out: false, loose: false })], Side::Device), // vkQueueSetPerfHintQCOM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(426), len: Len::Behind(16), out: true, loose: false }), f(32, 32, Pointer { to: To::Struct(427), len: Len::Behind(16), out: true, loose: false })], Side::Device), // vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(91), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetComputeOccupancyPriorityNV
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(1000), len: Len::At(8), out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(308), len: Len::At(8), out: false, loose: false })], Side::Device), // vkWriteSamplerDescriptorsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(995), len: Len::At(8), out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(308), len: Len::At(8), out: false, loose: false })], Side::Device), // vkWriteResourceDescriptorsEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(44), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindSamplerHeapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(44), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindResourceHeapEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(937), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdPushDataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(1002), len: Len::One, out: false, loose: false }), f(16, 16, Same(8)), f(24, 24, Address)], Side::Device), // vkRegisterCustomBorderColorEXT
     Plan::Passes, // vkUnregisterCustomBorderColorEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(309), len: Len::At(8), out: true, loose: false })], Side::Device), // vkGetImageOpaqueCaptureDataEXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(308), len: Len::At(8), out: true, loose: false })], Side::Device), // vkGetImageOpaqueCaptureDataEXT
     Plan::Passes, // vkGetPhysicalDeviceDescriptorSizeEXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(309), len: Len::At(8), out: true, loose: false })], Side::Device), // vkGetTensorOpaqueCaptureDataARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(110), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(109), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToImageKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(109), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImageToMemoryKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Same(8)), f(16, 16, Address), f(24, 24, Pointer { to: To::Struct(308), len: Len::At(8), out: true, loose: false })], Side::Device), // vkGetTensorOpaqueCaptureDataARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(109), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(108), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyMemoryToImageKHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(108), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdCopyImageToMemoryKHR
     Plan::Passes, // vkCmdUpdateMemoryKHR
     Plan::Passes, // vkCmdFillMemoryKHR
     Plan::Passes, // vkCmdCopyQueryPoolResultsToMemoryKHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(95), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginConditionalRendering2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(54), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdBindTransformFeedbackBuffers2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(54), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdBeginTransformFeedback2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(54), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdEndTransformFeedback2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(54), len: Len::One, out: false, loose: false }), f(32, 32, Same(8)), f(40, 40, Same(8))], Side::Device), // vkCmdDrawIndirectByteCount2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(391), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdWriteMarkerToMemoryAMD
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(50), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindIndexBuffer3KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(55), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdBindVertexBuffers3KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(245), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndirect2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(245), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndexedIndirect2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(246), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndirectCount2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(246), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndexedIndirectCount2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(245), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawMeshTasksIndirect2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(246), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawMeshTasksIndirectCount2EXT
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(228), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDispatchIndirect2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(94), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBeginConditionalRendering2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(53), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdBindTransformFeedbackBuffers2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(53), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdBeginTransformFeedback2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(53), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdEndTransformFeedback2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(53), len: Len::One, out: false, loose: false }), f(32, 32, Same(8)), f(40, 40, Same(8))], Side::Device), // vkCmdDrawIndirectByteCount2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(390), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdWriteMarkerToMemoryAMD
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(49), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdBindIndexBuffer3KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Same(8)), f(16, 16, Same(8)), f(24, 24, Pointer { to: To::Struct(54), len: Len::At(16), out: false, loose: false })], Side::Device), // vkCmdBindVertexBuffers3KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(244), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndirect2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(244), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndexedIndirect2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(245), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndirectCount2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(245), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawIndexedIndirectCount2KHR
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(244), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawMeshTasksIndirect2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(245), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDrawMeshTasksIndirectCount2EXT
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(227), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdDispatchIndirect2KHR
     Plan::Converts(&[f(0, 0, Dispatchable(D::Device)), f(8, 8, Pointer { to: To::Struct(4), len: Len::One, out: false, loose: false }), f(16, 16, Address), f(24, 24, Address)], Side::Device), // vkCreateAccelerationStructure2KHR
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(951), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(37), len: Len::One, out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(229), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetDispatchParametersARM
-    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(951), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(132), len: Len::One, out: false, loose: false }), f(32, 32, Address), f(40, 40, Pointer { to: To::Struct(133), len: Len::Behind(32), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(950), len: Len::One, out: false, loose: false }), f(24, 24, Chain)], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::CommandBuffer)), f(8, 8, Pointer { to: To::Struct(228), len: Len::One, out: false, loose: false })], Side::Device), // vkCmdSetDispatchParametersARM
+    Plan::Converts(&[f(0, 0, Dispatchable(D::PhysicalDevice)), f(8, 8, Same(8)), f(16, 16, Pointer { to: To::Struct(950), len: Len::One, out: false, loose: false }), f(24, 24, Pointer { to: To::Struct(131), len: Len::One, out: false, loose: false }), f(32, 32, Address), f(40, 40, Pointer { to: To::Struct(132), len: Len::Behind(32), out: true, loose: false })], Side::Device), // vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM
 ];
 
 /// The commands, then the structures, that are not converted, or not whole.
