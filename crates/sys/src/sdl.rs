@@ -216,6 +216,11 @@ impl Owner {
         }
         default_signals()?;
         mouse_hints()?;
+        // A smaller mode's picture keeps its aspect on the output (D342, D1205).
+        // SAFETY: static valid strings, copied by SDL.
+        if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_VIDEO_WAYLAND_MODE_SCALING, c"aspect".as_ptr()) } {
+            return Err(last_error());
+        }
         // SDL inhibits the screen saver at video initialization unless told
         // otherwise; Windows lets it run until a program asks (D436).
         // SAFETY: static valid strings, copied by SDL.
@@ -770,19 +775,33 @@ impl Owner {
     /// toplevel, so the position itself is refused, and a fullscreen
     /// window is moved to the display); the window then fullscreens there
     /// (`xdg_toplevel.set_fullscreen` with that output).
-    pub fn set_fullscreen(&mut self, id: u64, on: bool, display: u32) -> Result<(), String> {
+    ///
+    /// `mode` is the size of the mode the program set there, when it is not
+    /// the output's own (D1205): the window becomes that size and the
+    /// compositor scales it to the output (SDL's `wp_viewport`); the output's
+    /// mode never changes. A last [`WindowEvent::Size`] tells the window's
+    /// size, which SDL does not report when it stays the same.
+    pub fn set_fullscreen(&mut self, id: u64, on: bool, display: u32, mode: Option<(i32, i32)>) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
-        // SAFETY: live SDL window, current owner; NULL mode is the desktop mode.
-        unsafe { sdl3_sys::video::SDL_SetWindowFullscreenMode(p, std::ptr::null()) };
-        if on && display != 0 {
+        let mode = if on { mode.and_then(|size| fullscreen_mode(p, display, size)) } else { None };
+        // SAFETY: live SDL window, current owner.
+        let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+        if on && flags & sdl3_sys::video::SDL_WINDOW_FULLSCREEN != 0 {
             // A window already fullscreen on another display leaves
             // fullscreen first: SDL takes a second fullscreen request as
             // done, so the window would stay where it is (D1020).
             // SAFETY: as above.
             let now = unsafe { sdl3_sys::video::SDL_GetDisplayForWindow(p) };
+            let elsewhere = display != 0 && now != display;
+            // So does one shown in a mode of another shape: a compositor may
+            // answer the smaller picture with a configure of that size, which
+            // SDL would fit the next mode into (sway 1.12, D1205).
             // SAFETY: as above.
-            let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
-            if flags & sdl3_sys::video::SDL_WINDOW_FULLSCREEN != 0 && now != display {
+            let shown = unsafe { sdl3_sys::video::SDL_GetWindowFullscreenMode(p) };
+            // SAFETY: SDL's mode of the window or null, read at once.
+            let shown = unsafe { shown.as_ref() }.map(|m| (m.w, m.h));
+            let reshaped = shown.is_some_and(|s| mode.as_ref().is_none_or(|m| !same_shape(s, (m.w, m.h))));
+            if elsewhere || reshaped {
                 // SAFETY: as above.
                 unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, false) };
                 // The compositor applies the change before the next one, or
@@ -790,13 +809,28 @@ impl Owner {
                 // SAFETY: as above.
                 unsafe { sdl3_sys::video::SDL_SyncWindow(p) };
             }
+        }
+        // SAFETY: live SDL window, current owner; the mode is copied, and NULL
+        // is the desktop mode.
+        unsafe {
+            sdl3_sys::video::SDL_SetWindowFullscreenMode(p, mode.as_ref().map_or(std::ptr::null(), std::ptr::from_ref))
+        };
+        if on && display != 0 {
             let at = (sdl3_sys::video::SDL_WINDOWPOS_CENTERED_MASK | (display & 0xFFFF)) as i32;
             // SAFETY: as above. The result is not looked at: a toplevel's
             // position is refused on Wayland, after the pending display is set.
             unsafe { sdl3_sys::video::SDL_SetWindowPosition(p, at, at) };
         }
         // SAFETY: as above.
-        if unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, on) } { Ok(()) } else { Err(last_error()) }
+        if !unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, on) } {
+            return Err(last_error());
+        }
+        if mode.is_some()
+            && let Ok((_, _, lw, lh, pw, ph)) = self.window_place(id)
+        {
+            self.events.push(WindowEvent::Size(id, lw, lh, pw, ph));
+        }
+        Ok(())
     }
 
     /// Decorations on or off (D824): a Windows window without a caption
@@ -893,6 +927,12 @@ impl Owner {
             } else {
                 // SAFETY: non-null mode SDL keeps for the display's lifetime.
                 let m = unsafe { &*mode };
+                // While a fullscreen window has a mode of its own, SDL's
+                // bounds are that mode's (D1205); the output is as before.
+                if (u.x, u.y, u.w, u.h) == (b.x, b.y, b.w, b.h) {
+                    (u.w, u.h) = (m.w, m.h);
+                }
+                (b.w, b.h) = (m.w, m.h);
                 (m.pixel_density, m.refresh_rate)
             };
             let density = if density > 0.0 { density } else { 1.0 };
@@ -1596,6 +1636,92 @@ pub struct WsiWindow {
     /// The window's own `wl_surface`.
     pub surface: u64,
     pub size: WsiSize,
+}
+
+/// SDL's fullscreen mode for a program's mode of `size` on `display` (0: the
+/// window's own); `None` when SDL lists none, which leaves the desktop mode.
+fn fullscreen_mode(
+    p: *mut sdl3_sys::video::SDL_Window,
+    display: u32,
+    size: (i32, i32),
+) -> Option<sdl3_sys::video::SDL_DisplayMode> {
+    let display = if display != 0 {
+        sdl3_sys::video::SDL_DisplayID(display)
+    } else {
+        // SAFETY: live SDL window, current owner.
+        unsafe { sdl3_sys::video::SDL_GetDisplayForWindow(p) }
+    };
+    let mut n = 0;
+    // SAFETY: video is initialized on this owner thread; SDL allocates the array.
+    let list = unsafe { sdl3_sys::video::SDL_GetFullscreenDisplayModes(display, &mut n) };
+    if list.is_null() {
+        return None;
+    }
+    // SAFETY: SDL returned `n` mode pointers at `list`, freed below.
+    let at = unsafe { std::slice::from_raw_parts(list, n.max(0) as usize) };
+    let mut modes: Vec<_> = at
+        .iter()
+        .map(|&m| {
+            // SAFETY: a mode SDL keeps until the display's list changes, which
+            // happens only on this thread.
+            unsafe { m.read() }
+        })
+        .collect();
+    // SAFETY: the array SDL allocated above.
+    unsafe { sdl3_sys::stdinc::SDL_free(list.cast()) };
+    let sizes: Vec<_> = modes.iter().map(|m| (m.w, m.h)).collect();
+    closest_mode(&sizes, size).map(|i| modes.swap_remove(i))
+}
+
+/// The mode of `sizes` that shows a picture of `want` (D1205): its own size,
+/// else the largest one of the closest shape, whose scaled part of the output
+/// the picture fills.
+fn closest_mode(sizes: &[(i32, i32)], want: (i32, i32)) -> Option<usize> {
+    if let Some(i) = sizes.iter().position(|s| *s == want) {
+        return Some(i);
+    }
+    let best = sizes.iter().map(|&s| apart(s, want)).min_by(f64::total_cmp)?;
+    let near = |s: (i32, i32)| apart(s, want) <= best + SHAPE;
+    (0..sizes.len()).filter(|&i| near(sizes[i])).max_by_key(|&i| i64::from(sizes[i].0) * i64::from(sizes[i].1))
+}
+
+/// 1366x768 is 16:9 but for a pixel: shapes this near are the same.
+const SHAPE: f64 = 0.002;
+
+/// How far apart the shapes of two sizes are, the same either way round.
+fn apart(a: (i32, i32), b: (i32, i32)) -> f64 {
+    let shape = |(w, h): (i32, i32)| f64::from(w.max(1)) / f64::from(h.max(1));
+    (shape(a) / shape(b)).ln().abs()
+}
+
+fn same_shape(a: (i32, i32), b: (i32, i32)) -> bool {
+    apart(a, b) <= SHAPE
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::{closest_mode, same_shape};
+
+    #[test]
+    fn a_pixel_does_not_change_a_shape() {
+        assert!(same_shape((1920, 1080), (1366, 768)));
+        assert!(same_shape((1440, 1080), (800, 600)));
+        assert!(!same_shape((1440, 1080), (1920, 1080)));
+        assert!(!same_shape((1280, 1024), (1440, 1080)));
+    }
+
+    #[test]
+    fn a_mode_is_its_own_size_or_the_largest_of_its_shape() {
+        let modes = [(1920, 1080), (1680, 1050), (1600, 900), (1440, 1080), (1280, 1024), (1280, 720), (640, 480)];
+        let pick = |w, h| closest_mode(&modes, (w, h)).map(|i| modes[i]);
+        assert_eq!(pick(1280, 720), Some((1280, 720)));
+        assert_eq!(pick(640, 480), Some((640, 480)));
+        assert_eq!(pick(1366, 768), Some((1920, 1080)));
+        assert_eq!(pick(1360, 768), Some((1920, 1080)));
+        assert_eq!(pick(1024, 768), Some((1440, 1080)));
+        assert_eq!(pick(1600, 1024), Some((1680, 1050)));
+        assert_eq!(closest_mode(&[], (640, 480)), None);
+    }
 }
 
 /// A window's drawable size as a Vulkan surface sees it (D754).

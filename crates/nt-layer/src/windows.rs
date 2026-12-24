@@ -317,6 +317,13 @@ pub struct Geometry {
     /// whose rectangle the window covers, whichever output the compositor
     /// first showed it on; 0 when not fullscreen.
     pub fullscreen_monitor: u64,
+    /// The size of the emulated mode compositor fullscreen was asked in
+    /// (D1205): the compositor scales that size to the output. `None` in the
+    /// output's own mode, or when not fullscreen.
+    pub fullscreen_mode: Option<(i32, i32)>,
+    /// A Vulkan surface shows the window (D754): its picture fills the
+    /// native window, where GDI's frame keeps its aspect (D342, D1205).
+    pub surface: bool,
     /// Whether SDL was last asked for decorations (D824): a window with a
     /// caption has them, one without (WS_POPUP) has none; `None` until a
     /// commit sends it.
@@ -338,6 +345,11 @@ pub struct Geometry {
     /// answers arrive later, one per configure, and are acknowledgements,
     /// not a user's resize (D341).
     pub requested: Vec<(i32, i32)>,
+    /// When the last size was asked, and the size it replaced soon after that
+    /// one was asked: a compositor's late answer to the replaced size is no
+    /// resize of its own (D1205).
+    pub asked_at: Option<u64>,
+    pub replaced: Option<((i32, i32), u64)>,
     pub requested_states: Vec<u32>,
     /// SWP_FRAMECHANGED: WM_ERASEBKGND over the client once, leaving no
     /// update region (run r2, spw-trace-framechanged).
@@ -400,6 +412,10 @@ pub struct PendingPos {
     pub old_state: ShowState,
 }
 
+/// How long after its last request a compositor may still answer the one
+/// before, in milliseconds (D1205).
+const LATE_ANSWER: u64 = 250;
+
 impl Geometry {
     /// Note a size asked of the compositor.
     pub fn ask_size(&mut self, size: (i32, i32)) {
@@ -408,6 +424,22 @@ impl Geometry {
             self.requested.remove(0);
         }
         self.requested.push(size);
+    }
+
+    /// [`ask_size`](Self::ask_size) for a window that may have asked for
+    /// another size a moment ago.
+    pub fn ask_new_size(&mut self, size: (i32, i32), now: u64) {
+        if size != self.asked && self.asked_at.is_some_and(|t| now < t + LATE_ANSWER) {
+            self.replaced = Some((self.asked, now));
+        }
+        self.asked_at = Some(now);
+        self.ask_size(size);
+    }
+
+    /// Is `size`, which the compositor gave the window, its late answer to a
+    /// size the program has replaced? Asked once for each.
+    pub fn late_answer(&mut self, size: (i32, i32), now: u64) -> bool {
+        self.replaced.take_if(|(s, at)| *s == size && now < *at + LATE_ANSWER).is_some()
     }
 
     /// Is `size` the answer to a request (then it and older ones are done)?
@@ -2469,6 +2501,22 @@ mod paint_tests {
         let mut w = s.get(h).unwrap().clone();
         w.phase = Phase::Live;
         w
+    }
+
+    #[test]
+    fn a_late_answer_to_a_replaced_size_is_told_once() {
+        let mut g = Geometry::default();
+        g.ask_new_size((1366, 768), 1000);
+        g.ask_new_size((320, 240), 1001);
+        assert!(!g.late_answer((800, 600), 1010), "a size nobody asked");
+        assert!(!g.late_answer((320, 240), 1010), "the size asked");
+        assert!(g.late_answer((1366, 768), 1010));
+        assert!(!g.late_answer((1366, 768), 1011), "the user's from then on");
+        // Sizes asked at leisure have no late answer, nor does one stay late.
+        g.ask_new_size((640, 480), 5000);
+        assert!(!g.late_answer((320, 240), 5001));
+        g.ask_new_size((641, 480), 5010);
+        assert!(!g.late_answer((640, 480), 6000));
     }
 
     #[test]

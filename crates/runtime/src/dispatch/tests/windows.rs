@@ -692,6 +692,118 @@ fn geometry_answers_write_their_slots_and_nothing_else() {
 /// monitor updates `monitor`, queues `WM_DPICHANGED`, sends `Video::Fullscreen`
 /// without a stale `Video::Resize(2048, 1152)`, drops stale `FROM_COMPOSITOR`
 /// moves while fullscreen, and keeps the monitor rect on `DPI_CHANGE`.
+/// D1205: a window that covers its monitor in a mode the program set is
+/// fullscreen in that mode's size, whether the mode or the window came first;
+/// a mode change alone touches no other window, and the output's own mode asks
+/// for none.
+#[test]
+fn fullscreen_follows_the_mode_the_program_set() {
+    use display::Rect as R;
+    use display::topology::Output;
+    use nt_types::window::pos;
+
+    let t = T::new("fullscreen-mode");
+    let native = Native::default();
+    let trace = native.trace.clone();
+    let (mut owner, client) = Owner::new(native);
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let h = live_window(&t, "fs-mode");
+    let other = live_window(&t, "beside");
+    let out = Output {
+        key: 3,
+        name: "DP-1".into(),
+        logical: R::sized(0, 0, 1920, 1080),
+        usable: R::sized(0, 0, 1920, 1080),
+        pixels: (1920, 1080),
+        scale_milli: 1000,
+        refresh_mhz: 60_000,
+        primary: true,
+        compositor_primary: true,
+        connector: None,
+        edid: None,
+    };
+    {
+        let mut ui = lock(&t.rt.windows);
+        ui.display.known = true;
+        ui.display.topology.update(&[out]);
+        for (id, style, r) in
+            [(h, 0x9400_0000, R::sized(0, 0, 1280, 720)), (other, 0x14CF_0000, R::sized(0, 0, 800, 600))]
+        {
+            let w = ui.windows.get_mut(id).unwrap();
+            w.style = style;
+            w.visible = true;
+            w.geo.rect = r;
+            w.geo.normal = r;
+            w.geo.client = R::sized(0, 0, r.width(), r.height());
+            w.geo.asked = (r.width(), r.height());
+        }
+    }
+    let devmode = t.page + 0x3400;
+    let change = |w: u32, height: u32| {
+        let dm = nt_types::abi::DevModeW {
+            size: size_of::<nt_types::abi::DevModeW>() as u16,
+            fields: 0x18_0000,
+            pels_width: w,
+            pels_height: height,
+            ..Default::default()
+        };
+        t.mem.write(devmode, &guest_mem::to_bytes(&dm)).unwrap();
+        trace.lock().unwrap().clear();
+        assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, devmode, 0, 4, 0, 0]), (0, 0));
+        fullscreens(&trace)
+    };
+    let geo = |id: u64| {
+        let ui = lock(&t.rt.windows);
+        let g = &ui.windows.get(id).unwrap().geo;
+        (g.fullscreen, g.fullscreen_mode, g.asked)
+    };
+    // The window was there first: the mode makes it cover its monitor.
+    assert_eq!(change(1280, 720), [(h, true, 3, Some((1280, 720)))]);
+    assert_eq!(geo(h), (true, Some((1280, 720)), (1280, 720)));
+    assert!(!geo(other).0);
+    // The same mode again changes nothing.
+    assert_eq!(change(1280, 720), []);
+    // Another mode: the window still has the old size, until it is placed.
+    assert_eq!(change(800, 600), []);
+    assert_eq!(geo(h).1, Some((1280, 720)));
+    let place = |w: i32, height: i32| {
+        let (wpos, params) = (t.page + 0x3000, t.page + 0x3100);
+        trace.lock().unwrap().clear();
+        win(&t, op::POS_BEGIN, &[h, 0, 0, 0, w as u64, height as u64, 0x14, wpos, 0]);
+        win(&t, op::POS_CALC, &[wpos, 0, params]);
+        t.mem.write(params, &R::new(0, 0, w, height).to_bytes()).unwrap();
+        assert_ne!(win(&t, op::POS_COMMIT, &[wpos, params]).0 & pos::CHANGED, 0);
+        fullscreens(&trace)
+    };
+    assert_eq!(place(800, 600), [(h, true, 3, Some((800, 600)))]);
+    // Back to the output's mode, and the window with it: SDL's desktop mode.
+    assert_eq!(change(1920, 1080), []);
+    assert_eq!(place(1920, 1080), [(h, true, 3, None)]);
+    assert_eq!(geo(h), (true, None, (1920, 1080)));
+    // Smaller than the monitor: no longer fullscreen.
+    assert_eq!(place(640, 480), [(h, false, 0, None)]);
+    assert_eq!(geo(h), (false, None, (640, 480)));
+
+    client.stop();
+    join.join().unwrap();
+}
+
+/// A fullscreen request: window, on, SDL display, mode.
+type Fullscreen = (u64, bool, u32, Option<(i32, i32)>);
+
+/// The fullscreen requests in `trace`.
+fn fullscreens(trace: &std::sync::Mutex<Vec<Video>>) -> Vec<Fullscreen> {
+    let commands = trace.lock().unwrap();
+    commands
+        .iter()
+        .filter_map(|c| match c {
+            Video::Fullscreen { id, on, display, mode } => Some((*id, *on, *display, *mode)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn fullscreen_monitor_change_updates_dpi_and_drops_stale_compositor_move() {
     use display::Rect as R;
@@ -774,7 +886,7 @@ fn fullscreen_monitor_change_updates_dpi_and_drops_stale_compositor_move() {
         assert_eq!(w.geo.asked, (2560, 1440));
     }
     let cmds = trace.lock().unwrap().clone();
-    assert!(cmds.contains(&Video::Fullscreen { id: h, on: true, display: 3 }), "{cmds:?}");
+    assert!(cmds.contains(&Video::Fullscreen { id: h, on: true, display: 3, mode: None }), "{cmds:?}");
     assert!(
         !cmds.iter().any(|c| matches!(c, Video::Resize { .. })),
         "must not send stale resize on fullscreen: {cmds:?}"
@@ -819,6 +931,7 @@ fn a_shown_window_takes_the_size_the_compositor_gives_it() {
     t.mock();
     let native = Native::default();
     let events = native.events.clone();
+    let trace = native.trace.clone();
     let place = native.place.clone();
     let (mut owner, client) = Owner::new(native);
     t.rt.platform.set(client.clone()).unwrap();
@@ -938,6 +1051,23 @@ fn a_shown_window_takes_the_size_the_compositor_gives_it() {
         assert_eq!(client_of(h), size);
         assert_eq!(work(), 0);
     }
+
+    // A late answer to a size the program has replaced since: the window goes
+    // to the last one (D1205).
+    let h = hidden("late-answer");
+    configure(h, &[]);
+    show(h);
+    set_pos(h, 816, 639, 0x16, 0, None);
+    set_pos(h, 416, 339, 0x16, 0, None);
+    assert_eq!((client_of(h), work()), ((400, 300), 0));
+    // SDL's own two, then the compositor's for the first.
+    configure(h, &[(800, 600), (400, 300), (800, 600)]);
+    let c = platform::service::Command::Window(Video::Place { id: h });
+    client.submit(client.generation(), c).unwrap().wait(std::time::Duration::from_secs(10)).unwrap();
+    assert_eq!(work(), 1);
+    answer(h, None);
+    assert_eq!(client_of(h), (400, 300));
+    assert!(matches!(trace.lock().unwrap().last(), Some(Video::Resize { id, width: 400, height: 300 }) if *id == h));
 
     // SDL's own steps to the size asked are none.
     let h = hidden("own-steps");

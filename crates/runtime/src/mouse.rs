@@ -22,6 +22,17 @@ const CS_DBLCLKS: u32 = 0x8;
 const DOUBLE_CX: i32 = 4;
 const DOUBLE_CY: i32 = 4;
 
+/// The centred, aspect-keeping part of `w`'s `l` logical units that
+/// `sys::sdl::Owner::present` draws its frame of `n` pixels in while it is
+/// fullscreen (D342); `None` when the picture fills the native window, as a
+/// Vulkan surface's always does (D1205).
+fn fitted(w: &nt_layer::windows::Window, (nw, nh): (i64, i64), (lw, lh): (i64, i64)) -> Option<(i64, i64)> {
+    if !w.geo.fullscreen || w.geo.surface || lw * nh == lh * nw {
+        return None;
+    }
+    Some(if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) })
+}
+
 /// SDL's point in toplevel `id`'s logical units (fixed point, D429) as a
 /// point of the physical view: through the frame (and a fullscreen fit,
 /// D342), then the native rectangle's place in the window's view.
@@ -36,9 +47,7 @@ pub(crate) fn canonical(ui: &Desktop, id: u64, x: i32, y: i32) -> Option<(i32, i
     };
     let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
     let (x, y) = (i64::from(x), i64::from(y));
-    let (fx, fy) = if w.geo.fullscreen && lw * nh != lh * nw {
-        // The centred, aspect-keeping part `sys::sdl::Owner::present` draws.
-        let (tw, th) = if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) };
+    let (fx, fy) = if let Some((tw, th)) = fitted(w, (nw, nh), (lw, lh)) {
         let (ox, oy) = ((lw - tw) * one / 2, (lh - th) * one / 2);
         (((x - ox) * nw / tw).clamp(0, nw * one - 1), ((y - oy) * nh / th).clamp(0, nh * one - 1))
     } else {
@@ -71,8 +80,7 @@ pub(crate) fn logical_of(ui: &Desktop, id: u64, px: i32, py: i32) -> Option<(i32
     let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
     // The pixel's centre, so the warp lands on it.
     let (fx, fy) = (fx * one + one / 2, fy * one + one / 2);
-    let (x, y) = if w.geo.fullscreen && lw * nh != lh * nw {
-        let (tw, th) = if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) };
+    let (x, y) = if let Some((tw, th)) = fitted(w, (nw, nh), (lw, lh)) {
         ((lw - tw) * one / 2 + fx * tw / nw, (lh - th) * one / 2 + fy * th / nh)
     } else {
         (fx * lw / nw, fy * lh / nh)
@@ -108,11 +116,7 @@ fn physical_delta(ui: &Desktop, id: u64, dx: i32, dy: i32) -> Option<(i64, i64)>
         _ => (nw, nh),
     };
     let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
-    let (tw, th) = if w.geo.fullscreen && lw * nh != lh * nw {
-        if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) }
-    } else {
-        (lw, lh)
-    };
+    let (tw, th) = fitted(w, (nw, nh), (lw, lh)).unwrap_or((lw, lh));
     let s = surface(ui, id)?;
     let (sw, sh) = (i64::from(s.width().max(1)), i64::from(s.height().max(1)));
     Some((i64::from(dx) * sw / tw, i64::from(dy) * sh / th))
@@ -977,6 +981,15 @@ mod tests {
         assert_eq!(canonical(&ui, hwnd, fixed(960.0), fixed(540.0)), Some((400, 300)));
         // The black border maps to the nearest edge.
         assert_eq!(canonical(&ui, hwnd, fixed(10.0), fixed(0.0)), Some((0, 0)));
+        // A Vulkan surface's picture fills the native window (D1205).
+        ui.windows.get_mut(hwnd).unwrap().geo.surface = true;
+        assert_eq!(canonical(&ui, hwnd, fixed(240.0), fixed(540.0)), Some((100, 300)));
+        let (x, y) = logical_of(&ui, hwnd, 799, 599).unwrap();
+        assert!(x > fixed(1917.6) && y > fixed(1078.2), "{x} {y}");
+        assert_eq!(canonical(&ui, hwnd, x, y), Some((799, 599)));
+        // SDL's window in the mode's own size: one to one.
+        ui.windows.get_mut(hwnd).unwrap().geo.asked = (800, 600);
+        assert_eq!(canonical(&ui, hwnd, fixed(400.0), fixed(300.0)), Some((400, 300)));
         assert_eq!(pack(-30, -20), 0xFFFF_FFFF_FFEC_FFE2);
     }
 
