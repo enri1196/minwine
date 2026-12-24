@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 573 | 77 | 442 | 8 | 571 | 0 | 34.3% |
+| api-ms-win-core-* | 1671 | 573 | 77 | 443 | 8 | 570 | 0 | 34.3% |
 | api-ms-win-crt-* | 2383 | 920 | 418 | 930 | 2 | 113 | 0 | 38.6% |
-| kernel32.dll | 1709 | 615 | 89 | 383 | 8 | 614 | 0 | 36.0% |
+| kernel32.dll | 1709 | 615 | 89 | 384 | 8 | 613 | 0 | 36.0% |
 | ntdll.dll | 2523 | 458 | 30 | 294 | 2 | 1739 | 0 | 18.2% |
 | ucrtbase.dll | 2392 | 924 | 418 | 931 | 2 | 117 | 0 | 38.6% |
 | vcruntime140.dll | 71 | 24 | 6 | 6 | 0 | 35 | 0 | 33.8% |
-| **total** | 10749 | 3514 | 1038 | 2986 | 22 | 3189 | 0 | 32.7% |
+| **total** | 10749 | 3514 | 1038 | 2988 | 22 | 3187 | 0 | 32.7% |
 
 ### Core tier by target milestone
 
@@ -31,15 +31,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 21 | 1 | 98 | 0 | 0 |
-| M11 | 3177 | 1482 | 577 | 1098 | 20 | 0 |
-| later | 2406 | 28 | 18 | 76 | 0 | 2284 |
+| M11 | 3179 | 1482 | 577 | 1100 | 20 | 0 |
+| later | 2404 | 28 | 18 | 76 | 0 | 2282 |
 | wontfix | 932 | 15 | 8 | 4 | 0 | 905 |
 
 ## Later tier
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| advapi32.dll | 879 | 15 | 7 | 151 | 0 | 706 | 0 | 1.7% |
+| advapi32.dll | 879 | 15 | 7 | 152 | 0 | 705 | 0 | 1.7% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
 | api-ms-win-downlevel-* | 595 | 53 | 6 | 117 | 0 | 419 | 0 | 8.9% |
@@ -65,12 +65,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | comdlg32.dll | 28 | 1 | 0 | 15 | 0 | 12 | 0 | 3.6% |
 | crypt32.dll | 298 | 14 | 0 | 29 | 0 | 255 | 0 | 4.7% |
 | d3dcompiler_47.dll | 29 | 1 | 0 | 0 | 0 | 28 | 28 | 3.4% |
-| dbghelp.dll | 231 | 9 | 0 | 7 | 0 | 215 | 0 | 3.9% |
+| dbghelp.dll | 231 | 9 | 0 | 11 | 0 | 211 | 0 | 3.9% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
 | dinput8.dll | 6 | 3 | 0 | 0 | 0 | 3 | 0 | 50.0% |
 | dsound.dll | 12 | 0 | 1 | 5 | 0 | 6 | 0 | 0.0% |
 | dwmapi.dll | 41 | 2 | 0 | 4 | 0 | 35 | 0 | 4.9% |
-| gdi32.dll | 971 | 36 | 0 | 104 | 15 | 816 | 0 | 3.7% |
+| faultrep.dll | 11 | 0 | 0 | 1 | 0 | 10 | 0 | 0.0% |
+| gdi32.dll | 971 | 52 | 0 | 110 | 15 | 794 | 0 | 5.4% |
 | gdiplus.dll | 630 | 0 | 0 | 40 | 0 | 590 | 0 | 0.0% |
 | hid.dll | 44 | 20 | 0 | 6 | 0 | 18 | 0 | 45.5% |
 | imagehlp.dll | 148 | 0 | 0 | 3 | 0 | 145 | 0 | 0.0% |
@@ -85,7 +86,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | msftedit.dll | 14 | 0 | 0 | 1 | 0 | 13 | 13 | 0.0% |
 | msi.dll | 291 | 0 | 7 | 75 | 0 | 209 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
-| msvcrt.dll | 1255 | 144 | 9 | 71 | 0 | 1031 | 0 | 11.5% |
+| msvcrt.dll | 1255 | 145 | 8 | 72 | 0 | 1030 | 0 | 11.6% |
 | ncrypt.dll | 150 | 0 | 0 | 2 | 0 | 148 | 0 | 0.0% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
@@ -100,12 +101,12 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 1 | 0 | 17 | 1 | 740 | 0 | 0.1% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
-| shell32.dll | 388 | 13 | 1 | 32 | 0 | 342 | 0 | 3.4% |
+| shell32.dll | 388 | 13 | 1 | 35 | 0 | 339 | 0 | 3.4% |
 | shfolder.dll | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 50.0% |
 | shlwapi.dll | 457 | 40 | 0 | 17 | 0 | 400 | 0 | 8.8% |
 | tbs.dll | 22 | 1 | 0 | 4 | 0 | 17 | 0 | 4.5% |
 | uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
-| user32.dll | 981 | 131 | 87 | 259 | 1 | 503 | 0 | 13.4% |
+| user32.dll | 981 | 140 | 87 | 263 | 2 | 489 | 0 | 14.3% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 82 | 56 | 1 | 2 | 0 | 23 | 0 | 68.3% |
@@ -116,8 +117,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
 | wintrust.dll | 158 | 2 | 0 | 2 | 0 | 154 | 0 | 1.3% |
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
-| ws2_32.dll | 197 | 1 | 0 | 61 | 0 | 135 | 0 | 0.5% |
-| wsock32.dll | 75 | 2 | 2 | 31 | 0 | 40 | 0 | 2.7% |
+| ws2_32.dll | 197 | 5 | 0 | 61 | 0 | 131 | 0 | 2.5% |
+| wsock32.dll | 75 | 5 | 2 | 31 | 0 | 37 | 0 | 6.7% |
 | wtsapi32.dll | 68 | 0 | 0 | 2 | 0 | 66 | 0 | 0.0% |
 | x3daudio1_7.dll | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0.0% |
 | xapofx1_5.dll | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0.0% |
@@ -127,7 +128,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14679 | 724 | 162 | 1494 | 27 | 12272 | 666 | 4.9% |
+| **total** | 14690 | 757 | 161 | 1514 | 28 | 12230 | 666 | 5.2% |
 
 ### Later tier by target milestone
 
@@ -136,14 +137,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 609 | 217 | 22 | 353 | 12 | 5 |
-| later | 11786 | 34 | 23 | 134 | 0 | 11595 |
+| M11 | 659 | 247 | 21 | 373 | 13 | 5 |
+| later | 11747 | 37 | 23 | 134 | 0 | 11553 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
 ## Out of scope
 
-793 DLLs / API set families with 73514 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
+792 DLLs / API set families with 73503 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

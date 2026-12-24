@@ -2374,6 +2374,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs from before data execution prevention (M11, D1199): a program whose
   exe is not marked NX compatible runs code from its data pages, stack and heap, as
   Windows allows by default. BioShock's exe starts that way.
+- Fullscreen programs in a smaller display mode (M11, D1205): the picture of a Direct3D,
+  Vulkan or OpenGL window has the mode's size and fills the screen, its shape kept, and
+  the mouse follows it. Before, only GDI pictures were scaled.
+- What old games and their setups import (M11, D1200 to D1204), in both widths:
+  gdi32's window and viewport extents with their scaling, character placement and the
+  ANSI font, metrics and device context functions; user32's ANSI menu and text functions,
+  the MDI child default procedure and `WaitForInputIdle`; `OpenFile`, dbghelp's older
+  module and symbol calls, `Shell_NotifyIconA`, and faultrep.dll, whose `ReportFault`
+  reports that there is no error reporting client; the window-message calls of Windows
+  Sockets, `WSASendDisconnect`, and `TraceMessage` without a session;
+  `SHGetDesktopFolder` with a small `IShellFolder`; and the msvcrt.dll names that D3DX
+  and the redistributables' setups import.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

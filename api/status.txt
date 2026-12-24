@@ -7639,7 +7639,6 @@ shell32.dll SHGetDesktopFolder                       partial  tests=conformance:
 
 # M11, WoW64: the msvcrt names D3DX (BioShock's d3dx9_33.dll) and the
 # redistributables' setups import.
-msvcrt.dll _fpclass                                 tested   tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # the _FPCLASS_* bit, from the bits
 msvcrt.dll _strlwr                                  partial  tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # ASCII letters only, as tolower (D178); EINVAL for NULL
 msvcrt.dll _tempnam                                 tested   tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # TMP, dir, then the root; the number is inferred
 msvcrt.dll atol                                     tested   tests=conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # atoi, with msvcrt's own errno
