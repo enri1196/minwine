@@ -8,6 +8,7 @@
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::IAudioRenderClientVtbl;
@@ -20,7 +21,7 @@ use wasapi::hr;
 
 use crate::base::{self, read_guid};
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
 use crate::{client, f};
 
 nt_types::abi_struct! {
@@ -90,9 +91,9 @@ pub fn create(what: Service, c: u64, out: u64) -> u32 {
     field!(o, ClientService.vt_clock2).write(VT_CLOCK2.load(Ordering::Acquire));
     field!(o, ClientService.refs).write(1);
     field!(o, ClientService.kind).write(kind);
-    client::add_ref(c);
+    client::add_ref(nt_types::narrow(c));
     field!(o, ClientService.client).write(c);
-    write_u64(out, base::counted(object));
+    write_ptr(out, base::counted(object));
     hr::S_OK
 }
 
@@ -120,12 +121,15 @@ fn client_of(this: u64) -> u64 {
     field!(at(object(this)), ClientService.client).read()
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let o = object(this);
@@ -138,20 +142,22 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         (VOLUME, x) if x == IID_IAUDIOSTREAMVOLUME => o,
         (CAPTURE, x) if x == IID_IAUDIOCAPTURECLIENT => o,
         _ => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             return hr::E_NOINTERFACE;
         }
     };
     ptr::fetch_add_u32(refs(o), 1);
-    write_u64(out, p);
+    write_ptr(out, p);
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(object(this)), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let o = object(this);
     let n = ptr::fetch_add_u32(refs(o), u32::MAX).wrapping_sub(1);
     if n == 0 {
@@ -160,7 +166,7 @@ extern "system" fn release(this: u64) -> u32 {
             client::kept_service_gone(c, o);
         }
         base::free_object(o);
-        client::release(c);
+        client::release(nt_types::narrow(c));
     }
     n
 }
@@ -168,46 +174,64 @@ extern "system" fn release(this: u64) -> u32 {
 // ------------------------------------------------------------ IAudioRenderClient (D485)
 
 /// `HRESULT GetBuffer(UINT32, BYTE **)`.
-extern "system" fn get_buffer(this: u64, frames: u32, out: u64) -> u32 {
+extern "system" fn get_buffer(this: Ptr, frames: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     client::get_buffer(client_of(this), frames, out)
 }
 
 /// `HRESULT ReleaseBuffer(UINT32, DWORD)`.
-extern "system" fn release_buffer(this: u64, frames: u32, flags: u32) -> u32 {
+extern "system" fn release_buffer(this: Ptr, frames: u32, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
     client::release_buffer(client_of(this), frames, flags)
 }
 
 // ------------------------------------------------------------ IAudioCaptureClient (D488)
 
 /// `HRESULT GetBuffer(BYTE **, UINT32 *, DWORD *, UINT64 *, UINT64 *)`.
-extern "system" fn capture_get_buffer(this: u64, data: u64, frames: u64, flags: u64, position: u64, qpc: u64) -> u32 {
+extern "system" fn capture_get_buffer(this: Ptr, data: Ptr, frames: Ptr, flags: Ptr, position: Ptr, qpc: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let data = nt_types::wide(data);
+    let frames = nt_types::wide(frames);
+    let flags = nt_types::wide(flags);
+    let position = nt_types::wide(position);
+    let qpc = nt_types::wide(qpc);
     client::capture_get_buffer(client_of(this), data, frames, flags, position, qpc)
 }
 
 /// `HRESULT ReleaseBuffer(UINT32)`.
-extern "system" fn capture_release_buffer(this: u64, frames: u32) -> u32 {
+extern "system" fn capture_release_buffer(this: Ptr, frames: u32) -> u32 {
+    let this = nt_types::wide(this);
     client::capture_release_buffer(client_of(this), frames)
 }
 
 /// `HRESULT GetNextPacketSize(UINT32 *)`.
-extern "system" fn get_next_packet_size(this: u64, out: u64) -> u32 {
+extern "system" fn get_next_packet_size(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     client::next_packet_size(client_of(this), out)
 }
 
 // ------------------------------------------------------------ IAudioClock, IAudioClock2 (D486 item 3)
 
-extern "system" fn get_frequency(this: u64, out: u64) -> u32 {
+extern "system" fn get_frequency(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     client::clock_frequency(client_of(this), out)
 }
 
-extern "system" fn get_position(this: u64, out: u64, qpc: u64) -> u32 {
+extern "system" fn get_position(this: Ptr, out: Ptr, qpc: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
+    let qpc = nt_types::wide(qpc);
     client::clock_position(client_of(this), out, qpc)
 }
 
 /// "reserved for future use"; Windows writes 1,
 /// `AUDIOCLOCK_CHARACTERISTIC_FIXED_FREQ` (D517: native run r4
 /// `clock-characteristics 1`), and the frequency is fixed here too.
-extern "system" fn get_characteristics(_this: u64, out: u64) -> u32 {
+extern "system" fn get_characteristics(_this: Ptr, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -215,29 +239,41 @@ extern "system" fn get_characteristics(_this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn get_device_position(this: u64, out: u64, qpc: u64) -> u32 {
+extern "system" fn get_device_position(this: Ptr, out: Ptr, qpc: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
+    let qpc = nt_types::wide(qpc);
     client::device_position(client_of(this), out, qpc)
 }
 
 // ------------------------------------------------------------ IAudioStreamVolume (D486 item 4)
 
-extern "system" fn get_channel_count(this: u64, out: u64) -> u32 {
+extern "system" fn get_channel_count(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     client::channel_count(client_of(this), out)
 }
 
-extern "system" fn set_channel_volume(this: u64, i: u32, level: f32) -> u32 {
+extern "system" fn set_channel_volume(this: Ptr, i: u32, level: f32) -> u32 {
+    let this = nt_types::wide(this);
     client::set_channel_volume(client_of(this), i, level)
 }
 
-extern "system" fn get_channel_volume(this: u64, i: u32, out: u64) -> u32 {
+extern "system" fn get_channel_volume(this: Ptr, i: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     client::channel_volume(client_of(this), i, out)
 }
 
-extern "system" fn set_all_volumes(this: u64, count: u32, levels: u64) -> u32 {
+extern "system" fn set_all_volumes(this: Ptr, count: u32, levels: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let levels = nt_types::wide(levels);
     client::set_all_volumes(client_of(this), count, levels)
 }
 
-extern "system" fn get_all_volumes(this: u64, count: u32, out: u64) -> u32 {
+extern "system" fn get_all_volumes(this: Ptr, count: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     client::all_volumes(client_of(this), count, out)
 }
 
@@ -245,14 +281,14 @@ pub fn init() -> bool {
     let unknown = base::unknown(f!(query_interface), f!(add_ref), f!(release));
     let table = |rest: &[u64]| {
         let mut fns = [0u64; 8];
-        fns[..3].copy_from_slice(&[unknown.query_interface, unknown.add_ref, unknown.release]);
+        fns[..3].copy_from_slice(&[unknown.query_interface, unknown.add_ref, unknown.release].map(nt_types::wide));
         fns[3..3 + rest.len()].copy_from_slice(rest);
         base::vtable(&fns[..3 + rest.len()])
     };
     let r = base::vtable_of(IAudioRenderClientVtbl {
         unknown,
-        get_buffer: f!(get_buffer),
-        release_buffer: f!(release_buffer),
+        get_buffer: nt_types::narrow(f!(get_buffer)),
+        release_buffer: nt_types::narrow(f!(release_buffer)),
     });
     let c = table(&[f!(get_frequency), f!(get_position), f!(get_characteristics)]);
     let c2 = table(&[f!(get_device_position)]);

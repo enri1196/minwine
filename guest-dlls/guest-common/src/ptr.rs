@@ -830,6 +830,18 @@ pod!(
 // The structures ported to i686 (D1109); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
 pod!(
+    nt_types::abi::WaveHdr,
+    nt_types::abi::MidiHdr,
+    nt_types::abi::MmTime,
+    nt_types::abi::TimeCaps,
+    nt_types::abi::IActivateAudioInterfaceCompletionHandlerVtbl,
+    nt_types::abi::IMMDeviceEnumeratorVtbl,
+    nt_types::abi::IMMDeviceCollectionVtbl,
+    nt_types::abi::IMMDeviceVtbl,
+    nt_types::abi::IAudioRenderClientVtbl,
+    nt_types::abi::IActivateAudioInterfaceAsyncOperationVtbl,
+    nt_types::abi::ISimpleAudioVolumeVtbl,
+    nt_types::abi::IChannelAudioVolumeVtbl,
     nt_types::abi::WsaData,
     nt_types::abi::HostEnt,
     nt_types::abi::ProtoEnt,

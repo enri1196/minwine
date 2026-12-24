@@ -89,14 +89,7 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
     PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
-#[cfg(target_pointer_width = "64")]
 pub use audioclient::{
-    AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
-    IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
-};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use audioclient::{
     AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
     IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
 };
@@ -301,27 +294,12 @@ pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrDa
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
-#[cfg(target_pointer_width = "64")]
 pub use mmdeviceapi::{
     IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
     IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use mmdeviceapi::{
-    IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
-    IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
-};
-#[cfg(target_pointer_width = "64")]
 pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use mmreg::{WaveFormatEx, WaveFormatExtensible};
-#[cfg(target_pointer_width = "64")]
 pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
 #[cfg(target_pointer_width = "64")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,

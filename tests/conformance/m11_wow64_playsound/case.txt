@@ -1,0 +1,15 @@
+# m9_playsound in a 32-bit process (D1129): PlaySound and sndPlaySound over waveOut.
+exe = m11_wow64_playsound.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 5000
+audio-tone = left 550 0.5 600 0..3000
+audio-tone = right 1210 0.25 600 600..4000
+stderr-has = minwine[guest]: restriction winmm-acm absent: PlaySound
+stderr-has = minwine[guest]: restriction winmm-format absent: PlaySound
+stderr-has = minwine[guest]: restriction winmm-playsound-system absent: PlaySound
+stderr-lacks = minwine[guest]: winmm:
+stderr-lacks = minwine[guest]: mmdevapi:

@@ -210,9 +210,9 @@ pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
 pub const SYSWOW64: &str = "target/guest/syswow64";
 
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
-/// and slice 4's (D1115), then D1119's, D1126's and D1128's. The others
+/// and slice 4's (D1115), then D1119's, D1126's, D1128's and D1129's. The others
 /// follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 43] = [
+pub const WOW64_DLLS: [&str; 45] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -256,13 +256,21 @@ pub const WOW64_DLLS: [&str; 43] = [
     "imagehlp",
     "cfgmgr32",
     "cryptsp",
+    "winmm",
+    "mmdevapi",
 ];
+
+/// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
+/// where a host crate has it (`crates/winmm`, the logic of our winmm.dll).
+fn wow64_package(dll: &'static str) -> &'static str {
+    if dll == "winmm" { "winmm-dll" } else { dll }
+}
 
 /// The package selections of the 32-bit build: [`WOW64_DLLS`] and
 /// [`WOW64_EXES`] split as
 /// [`selections`] splits the workspace (D976).
 fn wow64_selections(group: &[String]) -> Vec<Vec<String>> {
-    let all = WOW64_DLLS.into_iter().chain(WOW64_EXES);
+    let all = WOW64_DLLS.into_iter().map(wow64_package).chain(WOW64_EXES);
     let (alloc, rest): (Vec<&str>, Vec<&str>) = all.partition(|d| group.iter().any(|g| g == d));
     [alloc, rest]
         .into_iter()
@@ -769,21 +777,7 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
             cmd.args(extra.split_whitespace());
         }
         if let Some(rc) = header_value(&text, "rc") {
-            let windres = match std::env::var_os("WINDRES") {
-                Some(w) => PathBuf::from(w),
-                None => toolchain_bin(&cc)?.join("x86_64-w64-mingw32-windres"),
-            };
-            let dir = root.join("tests/guest-progs");
-            let obj = out.join(format!("{}.res.o", src.file_stem().unwrap().to_string_lossy()));
-            util::run(
-                Command::new(&windres)
-                    .args(["--no-preprocess", "-O", "coff", "-I"])
-                    .arg(&dir)
-                    .arg(dir.join(rc))
-                    .arg("-o")
-                    .arg(&obj),
-            )?;
-            cmd.arg(&obj);
+            cmd.arg(resources(&cc, &out, &src, rc, false)?);
         }
         util::run(&mut cmd)?;
         println!("built {}", exe.display());
@@ -804,14 +798,11 @@ fn arch_is_x86(src: &str) -> Result<bool> {
 /// Build one `// arch: x86` program with the toolchain's i686 clang, next
 /// to `$MINGW_CC` (`$MINGW_CC_X86` overrides), the same way as an x86-64
 /// one: the same levels, `// link:` (the toolchain's i686 libraries only),
-/// `// cflags:`, entry point `entry` for the levels below `crt`, and DLLs
+/// `// cflags:`, `// rc:`, entry point `entry` for the levels below `crt`, and DLLs
 /// (`// output: dll`, D1121) entered at `DllMain`.
 fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
     if header_value(text, "abi").is_some() {
         return Err("`// abi:` is not supported with `// arch: x86`".into());
-    }
-    if header_value(text, "rc").is_some() {
-        return Err("`// rc:` is not supported with `// arch: x86`".into());
     }
     let cpp = src.extension().is_some_and(|e| e == "cpp");
     let var = if cpp { "MINGW_CXX_X86" } else { "MINGW_CC_X86" };
@@ -851,7 +842,34 @@ fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bo
     if let Some(extra) = header_value(text, "cflags") {
         cmd.args(extra.split_whitespace());
     }
+    if let Some(rc) = header_value(text, "rc") {
+        cmd.arg(resources(cc, out, src, rc, true)?);
+    }
     util::run(&mut cmd)
+}
+
+/// Compile the `// rc:` script `rc`, next to the program `src`, with the
+/// toolchain's windres of the program's width (`$WINDRES`, or
+/// `$WINDRES_X86` for a 32-bit one, overrides): the object to link in.
+fn resources(cc: &str, out: &Path, src: &Path, rc: &str, x86: bool) -> Result<PathBuf> {
+    let (var, name) =
+        if x86 { ("WINDRES_X86", "i686-w64-mingw32-windres") } else { ("WINDRES", "x86_64-w64-mingw32-windres") };
+    let windres = match std::env::var_os(var) {
+        Some(w) => PathBuf::from(w),
+        None => toolchain_bin(cc)?.join(name),
+    };
+    let dir = src.parent().ok_or_else(|| format!("{} has no directory", src.display()))?;
+    let stem = src.file_stem().ok_or_else(|| format!("{} has no name", src.display()))?;
+    let obj = out.join(format!("{}.res.o", stem.to_string_lossy()));
+    util::run(
+        Command::new(&windres)
+            .args(["--no-preprocess", "-O", "coff", "-I"])
+            .arg(dir)
+            .arg(dir.join(rc))
+            .arg("-o")
+            .arg(&obj),
+    )?;
+    Ok(obj)
 }
 
 /// The directory of the pinned llvm-mingw toolchain: the one that holds

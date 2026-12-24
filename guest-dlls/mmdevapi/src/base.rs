@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use nt_types::abi::{Guid as AbiGuid, IUnknownVtbl};
 use nt_types::window::{self as op};
-use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
 use wasapi::guid::Guid;
 use wasapi::{hr, status};
 
@@ -19,8 +19,11 @@ use crate::ptr::{self, GuestPtr, GuestSlice, Pod, vtbl};
 /// rest of the process; 0 without memory. For the interfaces whose vtable
 /// `nt_types::abi` does not define; the others are [`vtable_of`]'s.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
+    HeapBlock::new_zeroed(size_of::<Ptr>() as u64 * fns.len() as u64).map_or(0, |v| {
+        let slots = GuestSlice::new(GuestPtr::<Ptr>::new(v.addr()), fns.len());
+        for (i, &f) in fns.iter().enumerate() {
+            slots.set(i, narrow(f));
+        }
         v.into_raw()
     })
 }
@@ -37,7 +40,7 @@ pub fn vtable_of<V: Pod>(v: V) -> u64 {
 
 /// The IUnknown part of a vtable of this DLL's.
 pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl {
-    IUnknownVtbl { query_interface, add_ref, release }
+    IUnknownVtbl { query_interface: narrow(query_interface), add_ref: narrow(add_ref), release: narrow(release) }
 }
 
 /// Method `slot` of the COM object `o`: element `slot` of its vtable's
@@ -46,22 +49,23 @@ pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl
 /// IUnknown's methods are [`release`]'s, [`add_ref`]'s and
 /// [`query_interface`]'s.
 pub fn method(o: u64, slot: usize) -> u64 {
-    GuestPtr::<u64>::new(GuestPtr::<u64>::new(o).read()).add(slot).read()
+    let slots = GuestPtr::<Ptr>::new(ptr::read_ptr(o));
+    nt_types::wide(slots.add(slot).read())
 }
 
 /// `IUnknown::QueryInterface` on `o`.
 pub fn query_interface(o: u64, iid: u64, out: u64) -> u32 {
-    ptr::call3(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.query_interface).read(), o, iid, out) as u32
+    ptr::call3(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.query_interface).read()), o, iid, out) as u32
 }
 
 /// `IUnknown::Release` on `o`.
 pub fn release(o: u64) {
-    ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
+    ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
 }
 
 /// `IUnknown::AddRef` on `o`.
 pub fn add_ref(o: u64) {
-    ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.add_ref).read(), o);
+    ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.add_ref).read()), o);
 }
 
 /// The GUID at `addr` (a bad pointer faults in the caller).

@@ -23,14 +23,16 @@
 //! Visual C++ runtime's key ([`vc_runtime_entries`]), level 16 (D929) the
 //! processor architecture, level 17 (D958) the machine's `MachineGuid`
 //! ([`machine_guid`]), level 18 (M11, D1110) the 32-bit view's own
-//! `CurrentVersion` keys ([`wow64_entries`]).
+//! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1121) the shell
+//! classes of both views, level 20 (D1129) the 32-bit view's device
+//! enumerator.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 19;
+pub const LEVEL: u32 = 20;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -860,6 +862,29 @@ fn shell_class_entries() -> Vec<Entry> {
     out
 }
 
+/// [`MMDEVICE_CLASS`] in the 32-bit view (D1129).
+pub const WOW64_MMDEVICE_CLASS: (&str, &str) = (
+    r"SOFTWARE\Classes\Wow6432Node\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}",
+    r"SOFTWARE\Classes\Wow6432Node\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}\InprocServer32",
+);
+
+/// Level 20 (M11, D1129): MMDeviceEnumerator for 32-bit programs, as
+/// [`audio_entries`] has it with the server of SysWOW64.
+fn wow64_audio_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 20, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let (class, server) = WOW64_MMDEVICE_CLASS;
+    vec![
+        Entry { values: vec![("", REG_SZ, sz(MMDEVICE_CLASS_NAME))], ..key(class) },
+        Entry {
+            values: vec![
+                ("", REG_EXPAND_SZ, sz(r"%SystemRoot%\SysWOW64\MMDevApi.dll")),
+                ("ThreadingModel", REG_SZ, sz("Both")),
+            ],
+            ..key(server)
+        },
+    ]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -879,7 +904,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(vc_runtime_entries())
         .chain(environment_entries())
         .chain(wow64_entries(ctx))
-        .chain(shell_class_entries());
+        .chain(shell_class_entries())
+        .chain(wow64_audio_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

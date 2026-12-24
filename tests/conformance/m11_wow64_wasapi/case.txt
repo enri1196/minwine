@@ -1,0 +1,12 @@
+# m9_wasapi in a 32-bit process (D1129): IAudioClient's shared mode, its render client, clock and stream volume.
+exe = m11_wow64_wasapi.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 6000
+audio-tone = left 880 0.5 600 0..2500
+audio-tone = right 1320 0.25 600 600..4500
+stderr-lacks = minwine[guest]: mmdevapi:
+stderr-lacks = minwine[guest]: restriction wasapi-audio-service

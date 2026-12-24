@@ -59,6 +59,7 @@
 // "observe" lines, never as a failure.
 
 #include "k32.h"
+#include "fault_code.h"
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <propsys.h>
@@ -414,11 +415,7 @@ static IMMDevice *find_sink(void) {
 /// (D512: Windows faults on a NULL pointer, run r3).
 static DWORD get_fault(IActivateAudioInterfaceAsyncOperation *op, HRESULT *r, IUnknown **i) {
     DWORD code = 0;
-    __try {
-        M(op, GetActivateResult, r, i);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        code = GetExceptionCode();
-    }
+    FAULT_CODE(code, M(op, GetActivateResult, r, i));
     return code;
 }
 
@@ -555,11 +552,7 @@ static void refs_after(Family *f, const char *point, LONG want) {
 /// `async-null-iid`, and minwine reads the IID the same way.)
 static DWORD null_iid_fault(IActivateAudioInterfaceCompletionHandler *hd, IActivateAudioInterfaceAsyncOperation **op) {
     DWORD code = 0;
-    __try {
-        activate_async(render_if, 0, 0, hd, op);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        code = GetExceptionCode();
-    }
+    FAULT_CODE(code, activate_async(render_if, 0, 0, hd, op));
     return code;
 }
 

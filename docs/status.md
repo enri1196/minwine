@@ -2229,6 +2229,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   imagehlp, cfgmgr32 and cryptsp, each with what its 64-bit build has. Cases
   `m11_wow64_winsock`, `_wsa_overlapped`, `_winsock_database`,
   `_winsock_address_text` and `m11_wow64_small_dlls`.
+- 32-bit programs, sound (M11, D1129): winmm (the time functions, waveOut and
+  PlaySound) and mmdevapi (WASAPI's shared mode). dsound and xaudio2_9 are
+  64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
+  `_playsound`, `_mmdevice` and `m11_wow64_wasapi*`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -4,6 +4,7 @@
 //! decisions are `wasapi::session`'s; the table is `session`'s.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::{Guid as AbiGuid, IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl};
@@ -19,7 +20,7 @@ use wasapi::session::{self as ws, Handle, Key, Ref, Text};
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, CoTaskBlock, HeapBlock};
-use crate::ptr::{self, GuestPtr, GuestSlice, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_ptr, write_u32};
 use crate::{client, f, session};
 
 nt_types::abi_struct! {
@@ -109,7 +110,7 @@ fn make(kind: u32, h: Handle, out: u64) -> u32 {
     field!(o, SessionObject.refs).write(1);
     field!(o, SessionObject.kind).write(kind);
     field!(o, SessionObject.session).write(h.to_raw());
-    write_u64(out, base::counted(object));
+    write_ptr(out, base::counted(object));
     hr::S_OK
 }
 
@@ -156,18 +157,21 @@ fn push(h: Handle) {
     });
     for &c in &members[..n] {
         client::session_changed(c);
-        client::release(c);
+        client::release(nt_types::narrow(c));
     }
 }
 
 // ------------------------------------------------------------ IUnknown of the session objects
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
@@ -177,19 +181,21 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         _ => g == IID_IUNKNOWN || g == IID_ICHANNELAUDIOVOLUME,
     };
     if !ok {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     }
-    add_ref(this);
-    write_u64(out, this);
+    add_ref(nt_types::narrow(this));
+    write_ptr(out, this);
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let kind = field!(at(this), SessionObject.kind).read();
@@ -216,7 +222,9 @@ const NULL_VALUE: u32 = hr::RPC_X_NULL_REF_POINTER;
 
 // ------------------------------------------------------------ IAudioSessionControl (D489 item 6)
 
-extern "system" fn get_state(this: u64, out: u64) -> u32 {
+extern "system" fn get_state(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -244,11 +252,11 @@ fn get_text(this: u64, which: Text, out: u64) -> u32 {
     let r = session::with(|t| t.text(handle(this), which).map(|p| CoTaskBlock::from_units(units(p))));
     match r {
         Ok(None) => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             hr::E_OUTOFMEMORY
         }
         Ok(Some(s)) => {
-            write_u64(out, s.into_raw());
+            write_ptr(out, s.into_raw());
             hr::S_OK
         }
         Err(e) => e,
@@ -296,23 +304,35 @@ fn set_text(this: u64, which: Text, value: u64, ctx: u64) -> u32 {
     }
 }
 
-extern "system" fn get_display_name(this: u64, out: u64) -> u32 {
+extern "system" fn get_display_name(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_text(this, Text::DisplayName, out)
 }
 
-extern "system" fn set_display_name(this: u64, value: u64, ctx: u64) -> u32 {
+extern "system" fn set_display_name(this: Ptr, value: Ptr, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let value = nt_types::wide(value);
+    let ctx = nt_types::wide(ctx);
     set_text(this, Text::DisplayName, value, ctx)
 }
 
-extern "system" fn get_icon_path(this: u64, out: u64) -> u32 {
+extern "system" fn get_icon_path(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_text(this, Text::IconPath, out)
 }
 
-extern "system" fn set_icon_path(this: u64, value: u64, ctx: u64) -> u32 {
+extern "system" fn set_icon_path(this: Ptr, value: Ptr, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let value = nt_types::wide(value);
+    let ctx = nt_types::wide(ctx);
     set_text(this, Text::IconPath, value, ctx)
 }
 
-extern "system" fn get_grouping_param(this: u64, out: u64) -> u32 {
+extern "system" fn get_grouping_param(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -325,7 +345,10 @@ extern "system" fn get_grouping_param(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn set_grouping_param(this: u64, param: u64, ctx: u64) -> u32 {
+extern "system" fn set_grouping_param(this: Ptr, param: Ptr, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let param = nt_types::wide(param);
+    let ctx = nt_types::wide(ctx);
     if param == 0 {
         return NULL_VALUE;
     }
@@ -336,11 +359,15 @@ extern "system" fn set_grouping_param(this: u64, param: u64, ctx: u64) -> u32 {
     }
 }
 
-extern "system" fn register_notification(this: u64, client: u64) -> u32 {
+extern "system" fn register_notification(this: Ptr, client: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let client = nt_types::wide(client);
     session::register(handle(this), client)
 }
 
-extern "system" fn unregister_notification(this: u64, client: u64) -> u32 {
+extern "system" fn unregister_notification(this: Ptr, client: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let client = nt_types::wide(client);
     if client == 0 {
         return hr::E_POINTER;
     }
@@ -355,7 +382,7 @@ fn identifier(this: u64, out: u64, instance: bool) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let key = match session::with(|t| t.check(handle(this)).map(|()| t.key(handle(this)))) {
         Ok(Some(k)) => k,
         Ok(None) => return hr::E_FAIL,
@@ -368,19 +395,25 @@ fn identifier(this: u64, out: u64, instance: bool) -> u32 {
     let len = ws::identifier(&mut text, &key, &image[..n.min(MAX_PATH)], pid);
     let s = CoTaskBlock::from_units(text[..len].iter().copied());
     let ok = s.is_some();
-    write_u64(out, s.map_or(0, CoTaskBlock::into_raw));
+    write_ptr(out, s.map_or(0, CoTaskBlock::into_raw));
     if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
-extern "system" fn get_session_identifier(this: u64, out: u64) -> u32 {
+extern "system" fn get_session_identifier(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     identifier(this, out, false)
 }
 
-extern "system" fn get_session_instance_identifier(this: u64, out: u64) -> u32 {
+extern "system" fn get_session_instance_identifier(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     identifier(this, out, true)
 }
 
-extern "system" fn get_process_id(this: u64, out: u64) -> u32 {
+extern "system" fn get_process_id(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -392,11 +425,12 @@ extern "system" fn get_process_id(this: u64, out: u64) -> u32 {
 }
 
 /// minwine has no system sounds session.
-extern "system" fn is_system_sounds_session(_this: u64) -> u32 {
+extern "system" fn is_system_sounds_session(_this: Ptr) -> u32 {
     hr::S_FALSE
 }
 
-extern "system" fn set_ducking_preference(this: u64, opt_out: u32) -> u32 {
+extern "system" fn set_ducking_preference(this: Ptr, opt_out: u32) -> u32 {
+    let this = nt_types::wide(this);
     match session::with(|t| t.set_duck_opt_out(handle(this), opt_out != 0)) {
         Ok(()) => hr::S_OK,
         Err(e) => e,
@@ -405,7 +439,9 @@ extern "system" fn set_ducking_preference(this: u64, opt_out: u32) -> u32 {
 
 // ------------------------------------------------------------ ISimpleAudioVolume (D489 item 3)
 
-extern "system" fn set_master_volume(this: u64, level: f32, ctx: u64) -> u32 {
+extern "system" fn set_master_volume(this: Ptr, level: f32, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let ctx = nt_types::wide(ctx);
     let (h, ctx) = (handle(this), context(ctx));
     match session::with(|t| t.set_master(h, level, ctx)) {
         Ok(changed) => {
@@ -418,7 +454,9 @@ extern "system" fn set_master_volume(this: u64, level: f32, ctx: u64) -> u32 {
     }
 }
 
-extern "system" fn get_master_volume(this: u64, out: u64) -> u32 {
+extern "system" fn get_master_volume(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -431,7 +469,9 @@ extern "system" fn get_master_volume(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn set_mute(this: u64, mute: u32, ctx: u64) -> u32 {
+extern "system" fn set_mute(this: Ptr, mute: u32, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let ctx = nt_types::wide(ctx);
     let (h, ctx) = (handle(this), context(ctx));
     match session::with(|t| t.set_mute(h, mute != 0, ctx)) {
         Ok(changed) => {
@@ -444,7 +484,9 @@ extern "system" fn set_mute(this: u64, mute: u32, ctx: u64) -> u32 {
     }
 }
 
-extern "system" fn get_mute(this: u64, out: u64) -> u32 {
+extern "system" fn get_mute(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -459,7 +501,9 @@ extern "system" fn get_mute(this: u64, out: u64) -> u32 {
 
 // ------------------------------------------------------------ IChannelAudioVolume (D489 item 4)
 
-extern "system" fn get_channel_count(this: u64, out: u64) -> u32 {
+extern "system" fn get_channel_count(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -472,7 +516,9 @@ extern "system" fn get_channel_count(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn set_channel_volume(this: u64, i: u32, level: f32, ctx: u64) -> u32 {
+extern "system" fn set_channel_volume(this: Ptr, i: u32, level: f32, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let ctx = nt_types::wide(ctx);
     let (h, ctx) = (handle(this), context(ctx));
     match session::with(|t| t.set_channel(h, i, level, ctx)) {
         Ok(()) => {
@@ -483,7 +529,9 @@ extern "system" fn set_channel_volume(this: u64, i: u32, level: f32, ctx: u64) -
     }
 }
 
-extern "system" fn get_channel_volume(this: u64, i: u32, out: u64) -> u32 {
+extern "system" fn get_channel_volume(this: Ptr, i: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -497,7 +545,10 @@ extern "system" fn get_channel_volume(this: u64, i: u32, out: u64) -> u32 {
     }
 }
 
-extern "system" fn set_all_volumes(this: u64, count: u32, levels: u64, ctx: u64) -> u32 {
+extern "system" fn set_all_volumes(this: Ptr, count: u32, levels: Ptr, ctx: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let levels = nt_types::wide(levels);
+    let ctx = nt_types::wide(ctx);
     if levels == 0 {
         return NULL_VALUE;
     }
@@ -520,7 +571,9 @@ extern "system" fn set_all_volumes(this: u64, count: u32, levels: u64, ctx: u64)
     }
 }
 
-extern "system" fn get_all_volumes(this: u64, count: u32, out: u64) -> u32 {
+extern "system" fn get_all_volumes(this: Ptr, count: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return NULL_VALUE;
     }
@@ -560,7 +613,7 @@ pub fn manager(flow: Flow, guid: &Guid, out: u64) -> u32 {
         return hr::E_OUTOFMEMORY;
     }
     field!(o, SessionManager.ftm).write(inner);
-    write_u64(out, base::counted(object));
+    write_ptr(out, base::counted(object));
     hr::S_OK
 }
 
@@ -573,12 +626,15 @@ fn m_guid(o: u64) -> Guid {
     field!(manager_at(o), SessionManager.guid).read().to_bytes()
 }
 
-extern "system" fn m_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn m_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
@@ -586,19 +642,21 @@ extern "system" fn m_query_interface(this: u64, iid: u64, out: u64) -> u32 {
         return base::ftm_marshal(field!(manager_at(this), SessionManager.ftm).read(), iid, out);
     }
     if ![IID_IUNKNOWN, IID_IAUDIOSESSIONMANAGER, IID_IAUDIOSESSIONMANAGER2].contains(&g) {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     }
-    m_add_ref(this);
-    write_u64(out, this);
+    m_add_ref(nt_types::narrow(this));
+    write_ptr(out, this);
     hr::S_OK
 }
 
-extern "system" fn m_add_ref(this: u64) -> u32 {
+extern "system" fn m_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(m_refs(this), 1).wrapping_add(1)
 }
 
-extern "system" fn m_release(this: u64) -> u32 {
+extern "system" fn m_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(m_refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let (flow, guid) = (m_flow(this), m_guid(this));
@@ -615,7 +673,7 @@ fn by_guid(this: u64, session_guid: u64, cross: bool, kind: u32, out: u64) -> u3
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let (flow, endpoint) = (m_flow(this), m_guid(this));
     let channels = match client::endpoint_of(flow, &endpoint) {
         Ok((mix, _)) => mix.channels,
@@ -628,11 +686,17 @@ fn by_guid(this: u64, session_guid: u64, cross: bool, kind: u32, out: u64) -> u3
     }
 }
 
-extern "system" fn get_audio_session_control(this: u64, guid: u64, flags: u32, out: u64) -> u32 {
+extern "system" fn get_audio_session_control(this: Ptr, guid: Ptr, flags: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
     by_guid(this, guid, flags & STREAMFLAGS_CROSSPROCESS != 0, CONTROL, out)
 }
 
-extern "system" fn get_simple_audio_volume(this: u64, guid: u64, cross: u32, out: u64) -> u32 {
+extern "system" fn get_simple_audio_volume(this: Ptr, guid: Ptr, cross: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
     by_guid(this, guid, cross != 0, SIMPLE, out)
 }
 
@@ -648,26 +712,27 @@ fn not_provided(what: &[u8]) -> u32 {
     hr::E_NOTIMPL
 }
 
-extern "system" fn get_session_enumerator(_this: u64, out: u64) -> u32 {
+extern "system" fn get_session_enumerator(_this: Ptr, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     not_provided(b"GetSessionEnumerator")
 }
 
-extern "system" fn register_session_notification(_this: u64, _client: u64) -> u32 {
+extern "system" fn register_session_notification(_this: Ptr, _client: Ptr) -> u32 {
     not_provided(b"RegisterSessionNotification")
 }
 
-extern "system" fn unregister_session_notification(_this: u64, _client: u64) -> u32 {
+extern "system" fn unregister_session_notification(_this: Ptr, _client: Ptr) -> u32 {
     not_provided(b"UnregisterSessionNotification")
 }
 
-extern "system" fn register_duck_notification(_this: u64, _id: u64, _client: u64) -> u32 {
+extern "system" fn register_duck_notification(_this: Ptr, _id: Ptr, _client: Ptr) -> u32 {
     not_provided(b"RegisterDuckNotification")
 }
 
-extern "system" fn unregister_duck_notification(_this: u64, _client: u64) -> u32 {
+extern "system" fn unregister_duck_notification(_this: Ptr, _client: Ptr) -> u32 {
     not_provided(b"UnregisterDuckNotification")
 }
 
@@ -693,18 +758,18 @@ pub fn init() -> bool {
     ]);
     let s = base::vtable_of(ISimpleAudioVolumeVtbl {
         unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
-        set_master_volume: f!(set_master_volume),
-        get_master_volume: f!(get_master_volume),
-        set_mute: f!(set_mute),
-        get_mute: f!(get_mute),
+        set_master_volume: nt_types::narrow(f!(set_master_volume)),
+        get_master_volume: nt_types::narrow(f!(get_master_volume)),
+        set_mute: nt_types::narrow(f!(set_mute)),
+        get_mute: nt_types::narrow(f!(get_mute)),
     });
     let ch = base::vtable_of(IChannelAudioVolumeVtbl {
         unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
-        get_channel_count: f!(get_channel_count),
-        set_channel_volume: f!(set_channel_volume),
-        get_channel_volume: f!(get_channel_volume),
-        set_all_volumes: f!(set_all_volumes),
-        get_all_volumes: f!(get_all_volumes),
+        get_channel_count: nt_types::narrow(f!(get_channel_count)),
+        set_channel_volume: nt_types::narrow(f!(set_channel_volume)),
+        get_channel_volume: nt_types::narrow(f!(get_channel_volume)),
+        set_all_volumes: nt_types::narrow(f!(set_all_volumes)),
+        get_all_volumes: nt_types::narrow(f!(get_all_volumes)),
     });
     let m = base::vtable(&[
         f!(m_query_interface),

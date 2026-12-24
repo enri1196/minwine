@@ -8,7 +8,7 @@ use mm::mme::{self as m, Header};
 use mm::text::{self, ERROR_TEXT_OK, Family, Write};
 
 use crate::imports as k;
-use crate::ptr::{GuestPtr, GuestSlice, call1, write_u64};
+use crate::ptr::{GuestPtr, GuestSlice, call1, write_ptr};
 
 /// `*GetErrorText*(code, buffer, size)`: `wide` for the W forms (`size` in
 /// characters), else the ANSI form (`size` in bytes; the texts are ASCII,
@@ -46,7 +46,7 @@ pub fn header(hdr: u64, size: u32, min: u32, flags: GuestPtr<u32>) -> Header {
 /// 2 null`, `wave-open-numdevs 2 null`, `midi-stream-open-numdevs 2 null`).
 pub fn null_out(out: u64) {
     if out != 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
 }
 

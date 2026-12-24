@@ -8,6 +8,7 @@
 //! disconnects its sessions.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use alloc::vec::Vec;
 use nt_types::window::audio as sel;
@@ -104,7 +105,7 @@ pub fn start_worker() {
 /// The worker (D481, D490): MTA, its event given to NOTIFY, what was
 /// queued before dropped, the device formats known, then every record and
 /// every session event delivered.
-extern "system" fn worker(_param: u64) -> u32 {
+extern "system" fn worker(_param: Ptr) -> u32 {
     // minwine's own thread: its MTA is not the program's (D561).
     k::minwine_com_internal_thread();
     k::CoInitializeEx(0, COINIT_MULTITHREADED);
@@ -197,8 +198,7 @@ fn deliver_one(note: &Note, formats: &mut Formats) {
     if calls.iter().next().is_none() {
         return;
     }
-    // A PROPERTYKEY is passed by value: a pointer to a copy (D490 item 2).
-    let mut key = props::PKEY_AUDIOENGINE_DEVICEFORMAT;
+    let key = props::PKEY_AUDIOENGINE_DEVICEFORMAT;
     let text = id::format(note.flow, &note.guid);
     let id_ptr = if note.no_endpoint() { 0 } else { text.as_ptr() as u64 };
     if id_ptr == 0 && !matches!(calls.iter().next(), Some(Callback::DefaultChanged { .. })) {
@@ -223,11 +223,11 @@ fn deliver_one(note: &Note, formats: &mut Formats) {
                     call4(m, client, u64::from(flow), u64::from(role), id_ptr);
                 }
                 Callback::PropertyChanged => {
-                    call3(m, client, id_ptr, ptr::addr_of(&mut key));
+                    ptr::property_changed(m, client, id_ptr, &key);
                 }
             }
         }
     }
     k::RtlReleaseSRWLockShared(lock());
-    core::hint::black_box((&text, &key));
+    core::hint::black_box(&text);
 }

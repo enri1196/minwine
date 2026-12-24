@@ -614,7 +614,11 @@ static void family_riff(void) {
 
 static const WCHAR *const K_DEF = L"AppEvents\\Schemes\\Apps\\.Default\\MinwineFixtureAlias";
 static const WCHAR *const K_EXP = L"AppEvents\\Schemes\\Apps\\.Default\\MinwineFixtureExpand";
-static const WCHAR *const K_APP = L"AppEvents\\Schemes\\Apps\\m9_playsound";
+// The program's own file name; the 32-bit twin's differs.
+#ifndef PLAYSOUND_APP
+#define PLAYSOUND_APP L"m9_playsound"
+#endif
+static const WCHAR *const K_APP = L"AppEvents\\Schemes\\Apps\\" PLAYSOUND_APP;
 
 static int set_alias(const WCHAR *key, DWORD type, const WCHAR *value) {
     WCHAR sub[300];

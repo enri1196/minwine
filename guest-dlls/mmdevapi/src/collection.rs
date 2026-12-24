@@ -2,6 +2,7 @@
 //! EnumAudioEndpoints call admitted.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::{Guid as AbiGuid, IMMDeviceCollectionVtbl};
@@ -11,7 +12,7 @@ use wasapi::hr;
 
 use crate::base::{self, read_guid};
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_ptr, write_u32};
 use crate::table::Table;
 use crate::{dev, f};
 
@@ -80,33 +81,38 @@ pub fn create(t: &Table, filter: &Filter, out: u64) -> u32 {
         field!(entry, Entry.guid).write(AbiGuid::from_bytes(e.guid));
         field!(entry, Entry.flow).write(e.flow.edataflow());
     }
-    write_u64(out, base::counted(object));
+    write_ptr(out, base::counted(object));
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
     if g != IID_IUNKNOWN && g != IID_IMMDEVICECOLLECTION {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     }
-    add_ref(this);
-    write_u64(out, this);
+    add_ref(nt_types::narrow(this));
+    write_ptr(out, this);
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         base::free_object(this);
@@ -115,7 +121,9 @@ extern "system" fn release(this: u64) -> u32 {
 }
 
 /// `HRESULT GetCount(UINT *pcDevices)`.
-extern "system" fn get_count(this: u64, out: u64) -> u32 {
+extern "system" fn get_count(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -124,11 +132,13 @@ extern "system" fn get_count(this: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT Item(UINT nDevice, IMMDevice **ppDevice)`.
-extern "system" fn item(this: u64, n: u32, out: u64) -> u32 {
+extern "system" fn item(this: Ptr, n: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let count = field!(at(this), Collection.count).read();
     let k = match device::item(n, count) {
         Ok(k) => k,
@@ -142,8 +152,8 @@ extern "system" fn item(this: u64, n: u32, out: u64) -> u32 {
 pub fn init() -> bool {
     let v = base::vtable_of(IMMDeviceCollectionVtbl {
         unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
-        get_count: f!(get_count),
-        item: f!(item),
+        get_count: nt_types::narrow(f!(get_count)),
+        item: nt_types::narrow(f!(item)),
     });
     VTABLE.store(v, Ordering::Release);
     v != 0

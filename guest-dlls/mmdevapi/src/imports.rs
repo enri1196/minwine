@@ -7,33 +7,33 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn RtlAcquireSRWLockShared(lock: u64) -> ();
-    fn RtlReleaseSRWLockShared(lock: u64) -> ();
-    fn RtlAcquireSRWLockExclusive(lock: u64) -> ();
-    fn RtlReleaseSRWLockExclusive(lock: u64) -> ();
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
-    fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
-    fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
-    fn GetModuleHandleExW(flags: u32, name: u64, out: u64) -> u32;
-    fn CloseHandle(handle: u64) -> u32;
-    fn SetEvent(handle: u64) -> u32;
-    fn GetModuleFileNameW(module: u64, buffer: u64, size: u32) -> u32;
+    fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
+    fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
+    fn WaitForSingleObject(handle: Ptr, ms: u32) -> u32;
+    fn GetModuleHandleExW(flags: u32, name: Ptr, out: Ptr) -> u32;
+    fn CloseHandle(handle: Ptr) -> u32;
+    fn SetEvent(handle: Ptr) -> u32;
+    fn GetModuleFileNameW(module: Ptr, buffer: Ptr, size: u32) -> u32;
     fn GetCurrentProcessId() -> u32;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
-    fn CoTaskMemAlloc(size: u64) -> u64;
-    fn CoTaskMemFree(ptr: u64) -> ();
-    fn CoCreateFreeThreadedMarshaler(outer: u64, out: u64) -> u32;
-    fn CoInitializeEx(reserved: u64, coinit: u32) -> u32;
+    fn CoTaskMemAlloc(size: Ptr) -> u64;
+    fn CoTaskMemFree(ptr: Ptr) -> ();
+    fn CoCreateFreeThreadedMarshaler(outer: Ptr, out: Ptr) -> u32;
+    fn CoInitializeEx(reserved: Ptr, coinit: u32) -> u32;
     fn CoUninitialize() -> ();
     fn minwine_com_internal_thread() -> ();
-    fn CoCreateGuid(guid: u64) -> u32;
+    fn CoCreateGuid(guid: Ptr) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

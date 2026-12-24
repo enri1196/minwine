@@ -3,6 +3,7 @@
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::{Guid as AbiGuid, IMMDeviceVtbl};
@@ -12,7 +13,7 @@ use wasapi::{hr, id};
 
 use crate::base::{self, read_guid};
 use crate::imports::{CoTaskBlock, HeapBlock};
-use crate::ptr::{self, GuestPtr, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
 use crate::table::Table;
 use crate::{client, f, sessobj, store};
 
@@ -74,7 +75,7 @@ pub fn create(flow: Flow, guid: &Guid, out: u64) -> u32 {
         return hr::E_OUTOFMEMORY;
     }
     field!(o, Device.ftm).write(inner);
-    write_u64(out, base::counted(object));
+    write_ptr(out, base::counted(object));
     hr::S_OK
 }
 
@@ -101,12 +102,15 @@ fn state_of(o: u64) -> u32 {
         .map_or(device::DEVICE_STATE_NOTPRESENT, |e| e.state)
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let o = object(this);
@@ -116,20 +120,22 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         x if x == IID_IMMENDPOINT => field!(at(o), Device.vt_endpoint).addr(),
         x if x == IID_IMARSHAL => return base::ftm_marshal(field!(at(o), Device.ftm).read(), iid, out),
         _ => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             return hr::E_NOINTERFACE;
         }
     };
     ptr::fetch_add_u32(refs(o), 1);
-    write_u64(out, p);
+    write_ptr(out, p);
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(object(this)), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let o = object(this);
     let n = ptr::fetch_add_u32(refs(o), u32::MAX).wrapping_sub(1);
     if n == 0 {
@@ -143,7 +149,10 @@ extern "system" fn release(this: u64) -> u32 {
 /// *pActivationParams, void **ppInterface)`: IAudioClient, IAudioClient2
 /// and IAudioClient3 make a client (D483 item 1), IAudioSessionManager and
 /// IAudioSessionManager2 a session manager (D489 item 8).
-extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u64) -> u32 {
+extern "system" fn activate(this: Ptr, iid: Ptr, _ctx: u32, _params: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -153,7 +162,7 @@ extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u
     // address 12, never at a debug build's NULL check (as
     // ActivateAudioInterfaceAsync's IID, D507).
     base::touch_iid(iid);
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let what = device::activation(&read_guid(iid));
     let o = object(this);
     let h = device::activate(state_of(o), what);
@@ -168,11 +177,13 @@ extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u
 }
 
 /// `HRESULT OpenPropertyStore(DWORD stgmAccess, IPropertyStore **)`.
-extern "system" fn open_property_store(this: u64, stgm: u32, out: u64) -> u32 {
+extern "system" fn open_property_store(this: Ptr, stgm: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if let Err(h) = wasapi::props::open_mode(stgm) {
         return h;
     }
@@ -181,7 +192,9 @@ extern "system" fn open_property_store(this: u64, stgm: u32, out: u64) -> u32 {
 }
 
 /// `HRESULT GetId(LPWSTR *ppstrId)`: a CoTaskMem copy.
-extern "system" fn get_id(this: u64, out: u64) -> u32 {
+extern "system" fn get_id(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -189,12 +202,14 @@ extern "system" fn get_id(this: u64, out: u64) -> u32 {
     let text = id::format(flow_of(o), &guid_of(o));
     let p = CoTaskBlock::from_units(text[..id::UNITS].iter().copied());
     let ok = p.is_some();
-    write_u64(out, p.map_or(0, CoTaskBlock::into_raw));
+    write_ptr(out, p.map_or(0, CoTaskBlock::into_raw));
     if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
 /// `HRESULT GetState(DWORD *pdwState)`.
-extern "system" fn get_state(this: u64, out: u64) -> u32 {
+extern "system" fn get_state(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -203,7 +218,9 @@ extern "system" fn get_state(this: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT IMMEndpoint::GetDataFlow(EDataFlow *pDataFlow)`.
-extern "system" fn get_data_flow(this: u64, out: u64) -> u32 {
+extern "system" fn get_data_flow(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -214,10 +231,10 @@ extern "system" fn get_data_flow(this: u64, out: u64) -> u32 {
 pub fn init() -> bool {
     let d = base::vtable_of(IMMDeviceVtbl {
         unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
-        activate: f!(activate),
-        open_property_store: f!(open_property_store),
-        get_id: f!(get_id),
-        get_state: f!(get_state),
+        activate: nt_types::narrow(f!(activate)),
+        open_property_store: nt_types::narrow(f!(open_property_store)),
+        get_id: nt_types::narrow(f!(get_id)),
+        get_state: nt_types::narrow(f!(get_state)),
     });
     let e = base::vtable(&[f!(query_interface), f!(add_ref), f!(release), f!(get_data_flow)]);
     VT_DEVICE.store(d, Ordering::Release);

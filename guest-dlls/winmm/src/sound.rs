@@ -10,6 +10,7 @@
 //! sound that ends bumps [`ENDED`] and wakes its waiters.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use nt_types::Ptr;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -161,7 +162,7 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
     // The block is this call's own, zeroed, and no one reads it before the
     // prepare.
     p.write(WaveHdr {
-        data,
+        data: nt_types::narrow(data),
         buffer_length: len,
         // Until stopped (D514 item 3: max(dwLoops, 1) passes).
         flags: if looped { w::WHDR_BEGINLOOP | w::WHDR_ENDLOOP } else { 0 },
@@ -169,7 +170,7 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
         ..WaveHdr::default()
     });
     let queued = wave::prepare(h, hdr, WAVEHDR_SIZE) == 0 && wave::write(h, hdr, WAVEHDR_SIZE) == 0;
-    let handles = [wave_event, stop_event];
+    let handles = [wave_event, stop_event].map(nt_types::narrow);
     while queued && field!(p, WaveHdr.flags).read() & w::WHDR_DONE == 0 {
         let r = k::WaitForMultipleObjects(2, handles.as_ptr() as u64, 0, INFINITE);
         if r != 0 {
@@ -212,7 +213,8 @@ pub(crate) struct Job {
     stops: u32,
 }
 
-extern "system" fn async_thread(job: u64) -> u32 {
+extern "system" fn async_thread(job: Ptr) -> u32 {
+    let job = nt_types::wide(job);
     // The thread owns the job from here (`play_sound` handed it over); its
     // box is freed now, the sound's copy kept.
     let Job { block, len, format, looped, generation: queued, memory, stops } = *ptr::job_from_raw(job);

@@ -29,6 +29,8 @@
 
 extern crate alloc;
 
+use nt_types::Ptr;
+
 guest_common::explicit_allocators_only!();
 
 #[cfg(windows)]
@@ -56,7 +58,7 @@ pub mod table;
 const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// The vtables, built once at process attach; FALSE without memory.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
@@ -83,7 +85,10 @@ guest_common::own_entry! { ActivateAudioInterfaceAsync, DllCanUnloadNow, DllGetC
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`:
 /// CLSID_MMDeviceEnumerator.
-pub extern "system" fn DllGetClassObject(clsid: u64, iid: u64, out: u64) -> u32 {
+pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     factory::get_class_object(clsid, iid, out)
 }
 
@@ -91,7 +96,12 @@ pub extern "system" fn DllGetClassObject(clsid: u64, iid: u64, out: u64) -> u32 
 /// REFIID riid, PROPVARIANT *activationParams,
 /// IActivateAudioInterfaceCompletionHandler *completionHandler,
 /// IActivateAudioInterfaceAsyncOperation **activationOperation)` (D493).
-pub extern "system" fn ActivateAudioInterfaceAsync(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
+pub extern "system" fn ActivateAudioInterfaceAsync(path: Ptr, iid: Ptr, params: Ptr, handler: Ptr, out: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let iid = nt_types::wide(iid);
+    let params = nt_types::wide(params);
+    let handler = nt_types::wide(handler);
+    let out = nt_types::wide(out);
     activate::call(path, iid, params, handler, out)
 }
 
