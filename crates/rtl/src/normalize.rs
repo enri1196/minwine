@@ -5,11 +5,11 @@
 //! The text is read through a cloneable iterator, as often as needed, and
 //! the result goes to a closure. Combining marks are put in order by reading
 //! a run of them once per combining class it has, so a run may be of any
-//! length. The data is Unicode 18's (`unicode_data.rs`); Windows documents
-//! Unicode 4.0 for these functions, and which version a current Windows has
-//! is not observed. Normalization is stable: assigned characters keep their
+//! length. The data is Unicode 18's (`unicode_data.rs`). A native run shows
+//! that Windows knows the mappings of Unicode 6.1 and not those of Unicode 13
+//! and later (D1159). Normalization is stable: assigned characters keep their
 //! forms from one version to the next, and only characters newer than
-//! Windows' data can differ.
+//! Windows' data differ.
 
 use crate::unicode_data as data;
 
@@ -33,6 +33,12 @@ impl Form {
 
     fn composed(self) -> bool {
         matches!(self, Form::C | Form::Kc)
+    }
+
+    /// The units Windows allows a unit of the text when it estimates the
+    /// length of the result (D1159).
+    fn expansion(self) -> usize {
+        if self.compatible() { 18 } else { 3 }
     }
 
     /// Every string of characters below this one is in the form.
@@ -249,15 +255,49 @@ impl<F: Fn(usize) -> u16> Iterator for Wide<F> {
     }
 }
 
-/// The index of the first unit that is not Unicode text: a lone surrogate,
-/// or U+FFFE (which Windows' text functions take for a byte order mark read
-/// the wrong way round; inferred).
+/// The units `text` has in `form`.
+fn units(form: Form, text: impl Iterator<Item = u32> + Clone) -> usize {
+    let mut n = 0;
+    normalize(form, text, |c| encode(c, &mut |_| n += 1));
+    n
+}
+
+/// The length Windows gives for the `len` units `unit(0..len)` in `form`
+/// without looking at them (D1159): 3 or 18 units for each, up to 64. For a
+/// longer text what it needs is inferred, and the answer is never less than
+/// that.
+pub fn estimate(form: Form, unit: impl Fn(usize) -> u16 + Clone, len: usize) -> usize {
+    (len * form.expansion()).min(64).max(units(form, Wide::new(unit, len)))
+}
+
+/// The length to try after `room` units were too few (D1159): what was
+/// written by then and the estimate for the rest. One native case shows it;
+/// that it holds for the other forms is inferred. Never less than `need`.
+pub fn retry(form: Form, unit: impl Fn(usize) -> u16 + Clone, len: usize, room: usize, need: usize) -> usize {
+    let (mut written, mut left) = (0, len);
+    for c in Wide::new(unit, len) {
+        let more = units(form, core::iter::once(c));
+        if written + more > room {
+            break;
+        }
+        written += more;
+        left -= if c < 0x10000 { 1 } else { 2 };
+    }
+    (written + left * form.expansion()).max(need)
+}
+
+/// Where Windows notices the first unit that is not Unicode text (D1159): at
+/// U+FFFE and U+FFFF themselves, and at the unit after a high surrogate that
+/// is not its low one. That a low surrogate alone is noticed at itself, and
+/// one at the end past it, is inferred.
 pub fn first_invalid(unit: impl Fn(usize) -> u16, len: usize) -> Option<usize> {
     let mut text = Wide::new(unit, len);
     loop {
         let at = text.at;
-        if matches!(text.next()?, 0xD800..=0xDFFF | 0xFFFE) {
-            return Some(at);
+        match text.next()? {
+            0xD800..=0xDBFF => return Some(at + 1),
+            0xDC00..=0xDFFF | 0xFFFE | 0xFFFF => return Some(at),
+            _ => {}
         }
     }
 }
@@ -274,17 +314,36 @@ pub fn encode(c: u32, emit: &mut impl FnMut(u16)) {
 }
 
 /// What `MAP_EXPAND_LIGATURES` of `FoldString` makes of `c`, if it is a
-/// ligature: the Latin letters that Unicode names, or named, a ligature.
-/// Learn gives only "æ" as an example, so the set is inferred.
+/// ligature (D1159). A native run shows U+00C6, U+00DF, U+00E6, U+0132,
+/// U+0133, U+0152, U+0153, U+01C4, U+01C6, U+01E3, U+01FD, U+0238 (as "Db"),
+/// U+05F0, U+FB00, U+FB01, U+FB03, U+FB05 and U+FB13; the letters beside them
+/// of the same kind are inferred.
 pub fn ligature(c: u16) -> Option<&'static [u32]> {
-    match c {
-        0xC6 => Some(&[0x41, 0x45]),
-        0xE6 => Some(&[0x61, 0x65]),
-        0x152 => Some(&[0x4F, 0x45]),
-        0x153 => Some(&[0x6F, 0x65]),
-        0x132 | 0x133 | 0xFB00..=0xFB06 => lookup(data::COMPATIBLE, u32::from(c)),
-        _ => None,
-    }
+    let parts: &[u32; 2] = match c {
+        0xC6 => &[0x41, 0x45],
+        0xDF => &[0x73, 0x73],
+        0xE6 => &[0x61, 0x65],
+        0x152 => &[0x4F, 0x45],
+        0x153 => &[0x6F, 0x65],
+        0x1C4 => &[0x44, 0x17D],
+        0x1C5 => &[0x44, 0x17E],
+        0x1C6 => &[0x64, 0x17E],
+        0x1E2 => &[0x100, 0x112],
+        0x1E3 => &[0x101, 0x113],
+        0x1FC => &[0xC1, 0xC9],
+        0x1FD => &[0xE1, 0xE9],
+        0x238 => &[0x44, 0x62],
+        0x239 => &[0x51, 0x70],
+        0x5F0 => &[0x5D5, 0x5D5],
+        0x5F1 => &[0x5D5, 0x5D9],
+        0x5F2 => &[0x5D9, 0x5D9],
+        0xFB05 => &[0x17F, 0x74],
+        0x132 | 0x133 | 0x1C7..=0x1CC | 0x1F1..=0x1F3 | 0xFB00..=0xFB06 | 0xFB13..=0xFB17 => {
+            return lookup(data::COMPATIBLE, u32::from(c));
+        }
+        _ => return None,
+    };
+    Some(parts)
 }
 
 #[cfg(test)]
@@ -363,9 +422,11 @@ mod tests {
         let at = |i: usize| text[i];
         assert_eq!(Wide::new(at, 4).collect::<Vec<_>>(), [0x61, 0x1F600, 0x62]);
         assert_eq!(first_invalid(at, 4), None);
-        assert_eq!(first_invalid(at, 2), Some(1), "a high surrogate at the end");
-        assert_eq!(first_invalid(|i| [0x61u16, 0xDE00][i], 2), Some(1));
-        assert_eq!(first_invalid(|_| 0xFFFE, 1), Some(0));
+        assert_eq!(first_invalid(at, 2), Some(2), "a high surrogate at the end");
+        let found = |s: &[u16]| first_invalid(|i| s[i], s.len());
+        assert_eq!(found(&[0x61, 0x62, 0xD800, 0x63]), Some(3));
+        assert_eq!(found(&[0x61, 0xDE00]), Some(1));
+        assert_eq!((found(&[0x61, 0x62, 0xFFFE]), found(&[0x61, 0x62, 0xFFFF])), (Some(2), Some(2)));
         let mut back = Vec::new();
         Wide::new(at, 4).for_each(|c| encode(c, &mut |u| back.push(u)));
         assert_eq!(back, text);
@@ -374,5 +435,20 @@ mod tests {
             (ligature(0xE6), ligature(0xFB01), ligature(0x61)),
             (Some(&[0x61, 0x65][..]), Some(&[0x66, 0x69][..]), None)
         );
+        assert_eq!((ligature(0xFB13), ligature(0x1C7)), (Some(&[0x574, 0x576][..]), Some(&[0x4C, 0x4A][..])));
+    }
+
+    #[test]
+    fn lengths_are_estimated() {
+        let all = |form, s: &[u16]| estimate(form, |i| s[i], s.len());
+        let lone = [0x61, 0x62, 0xD800, 0x63];
+        assert_eq!((all(Form::C, &[0xE9]), all(Form::D, &lone), all(Form::Kc, &lone)), (3, 12, 64));
+        assert_eq!((all(Form::Kc, &lone[..3]), all(Form::Kd, &[])), (54, 0));
+        assert_eq!((all(Form::C, &[0x61; 100]), all(Form::D, &[0xE9; 50])), (100, 100), "never too few");
+        // Four units from one.
+        assert_eq!(all(Form::D, &[0x1F82]), 4);
+        let after = |s: &[u16], room, need| retry(Form::D, |i| s[i], s.len(), room, need);
+        assert_eq!(after(&[0xE9; 2], 2, 4), 5);
+        assert_eq!((after(&[0xE9; 2], 1, 4), after(&[0x1F82; 2], 4, 8)), (6, 8));
     }
 }

@@ -23,15 +23,24 @@ pub extern "system" fn GetSystemDefaultLCID() -> u32 {
     EN_US
 }
 
-/// `LCID ConvertDefaultLocale(LCID Locale)`: the default locales Learn lists
-/// become the user's, and so does the neutral one (inferred). Any other value
-/// comes back as it is (Learn), `LOCALE_INVARIANT` too.
+/// `LCID ConvertDefaultLocale(LCID Locale)`: the default locales become the
+/// user's, and a neutral language its default locale. Any other value comes
+/// back as it is (Learn), `LOCALE_INVARIANT` and `LOCALE_CUSTOM_UI_DEFAULT`
+/// too. A native run shows the languages 0x4, 0x9, 0x10, 0x14, 0x1A and
+/// 0x7C04 (D1159); the others are inferred, and only those minwine knows
+/// change.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertDefaultLocale(lcid: u32) -> u32 {
     // LOCALE_NEUTRAL, LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT,
-    // LOCALE_CUSTOM_DEFAULT, _UNSPECIFIED and _UI_DEFAULT.
+    // LOCALE_CUSTOM_DEFAULT and _UNSPECIFIED; Chinese, simplified and
+    // traditional, and Spanish; Norwegian, which `uilang` lacks.
     match lcid {
-        0 | 0x400 | 0x800 | 0xC00 | 0x1000 | 0x1400 => EN_US,
+        0 | 0x400 | 0x800 | 0xC00 | 0x1000 => EN_US,
+        0x4 => 0x804,
+        0x7C04 => 0xC04,
+        0xA => 0xC0A,
+        0x14 => 0x414,
+        1..=0x3FF if rtl::uilang::by_id(lcid as u16).is_some() => lcid | 0x400,
         other => other,
     }
 }
@@ -63,8 +72,9 @@ fn none(e: u32) -> i32 {
 #[allow(clippy::too_many_arguments)]
 fn find_nls(which: Which, flags: u32, text: u64, n: i32, value: u64, vn: i32, found: u64) -> i32 {
     let (Some(ln), Some(lv)) = (length(text, n), length(value, vn)) else { return none(err::INVALID_PARAMETER) };
-    // Learn allows no empty string; the text's zero length is refused with it.
-    if ln == 0 || lv == 0 || matches!(which, Which::Other) {
+    // Learn: a length "cannot be 0". An empty string with -1 is no error
+    // (D1159).
+    if n == 0 || vn == 0 || matches!(which, Which::Other) {
         return none(err::INVALID_PARAMETER);
     }
     let Some((mode, compare)) = Mode::split(flags) else { return none(err::INVALID_FLAGS) };
@@ -184,6 +194,17 @@ fn fold_form(flags: u32) -> Result<Option<Form>, u32> {
     })
 }
 
+/// The digit `MAP_FOLDDIGITS` makes of `u`: a decimal digit's value, and that
+/// of the digits in brackets or with a full stop, of which a native run shows
+/// U+2488 (D1159; the others inferred).
+fn digit(u: u16) -> Option<u32> {
+    match u {
+        0x2474..=0x247C => Some(u32::from(u) - 0x2473),
+        0x2488..=0x2490 => Some(u32::from(u) - 0x2487),
+        _ => crt::collation::digit(u32::from(u)),
+    }
+}
+
 /// The `n` units at `src` folded, on the process heap, and their count.
 fn fold(flags: u32, src: u64, n: usize) -> Result<(HeapBlock, usize), u32> {
     let form = fold_form(flags)?;
@@ -214,8 +235,7 @@ fn fold(flags: u32, src: u64, n: usize) -> Result<(HeapBlock, usize), u32> {
     let each = |put: &mut dyn FnMut(u16)| {
         let mut put = |u: u16| put(u);
         for u in (0..len).map(units(from)) {
-            let digit = if flags & MAP_FOLDDIGITS != 0 { crt::collation::digit(u32::from(u)) } else { None };
-            if let Some(d) = digit {
+            if let Some(d) = digit(u).filter(|_| flags & MAP_FOLDDIGITS != 0) {
                 put(u16::from(b'0') + d as u16);
             } else if let Some(parts) = ligature(u).filter(|_| flags & MAP_EXPAND_LIGATURES != 0) {
                 parts.iter().for_each(|&c| encode(c, &mut put));
@@ -244,10 +264,9 @@ fn zero(e: u32) -> i32 {
 
 /// `int FoldStringW(DWORD dwMapFlags, LPCWCH lpSrcStr, int cchSrc, LPWSTR
 /// lpDestStr, int cchDest)`: Learn defines the accent and compatibility flags
-/// as normalization forms. Which characters are digits (those of Unicode's
-/// decimal value, `crt::collation`) and ligatures (`rtl::normalize`) is
-/// inferred. With `MAP_FOLDDIGITS` Learn lets the size be more than needed;
-/// here it is exact.
+/// as normalization forms. [`digit`] and `rtl::normalize`'s `ligature` have
+/// what is a digit and a ligature. With `MAP_FOLDDIGITS` Learn lets the size
+/// be more than needed; here it is exact.
 #[unsafe(no_mangle)]
 pub extern "system" fn FoldStringW(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
     let src = nt_types::wide(src);
@@ -293,7 +312,7 @@ pub extern "system" fn FoldStringA(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: 
 /// cwSrcLength, LPWSTR lpDstString, int cwDstLength)`. Learn: 0 or less is a
 /// failure, minus the length to try next for `ERROR_INSUFFICIENT_BUFFER` and
 /// minus the index of what is wrong for `ERROR_NO_UNICODE_TRANSLATION`.
-/// Windows estimates the length; here it is exact.
+/// With no room the length is Windows' estimate (D1159).
 #[unsafe(no_mangle)]
 pub extern "system" fn NormalizeString(form: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
     let src = nt_types::wide(src);
@@ -325,10 +344,16 @@ pub extern "system" fn IsNormalizedString(form: u32, s: Ptr, n: i32) -> u32 {
     if yes != 0 { TRUE } else { FALSE }
 }
 
-/// The body of the `IdnTo*` functions around `convert`.
-fn idn(convert: fn(u32, u64, i32, u64, u64) -> u32, flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
-    use rtl::idn::{ALLOW_UNASSIGNED, EMAIL_ADDRESS, RAW_PUNYCODE, USE_STD3_ASCII_RULES};
-    if flags & !(ALLOW_UNASSIGNED | USE_STD3_ASCII_RULES | EMAIL_ADDRESS | RAW_PUNYCODE) != 0 {
+/// The flags of the three `IdnTo*` functions; `IDN_RAW_PUNYCODE` is
+/// `IdnToUnicode`'s alone (D1159).
+const IDN_FLAGS: u32 = {
+    use rtl::idn::{ALLOW_UNASSIGNED, EMAIL_ADDRESS, USE_STD3_ASCII_RULES};
+    ALLOW_UNASSIGNED | USE_STD3_ASCII_RULES | EMAIL_ADDRESS
+};
+
+/// The body of the `IdnTo*` functions around `convert`, whose flags are `all`.
+fn idn(convert: fn(u32, u64, i32, u64, u64) -> u32, all: u32, flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+    if flags & !all != 0 {
         return zero(err::INVALID_FLAGS);
     }
     let mut len = cap;
@@ -342,13 +367,12 @@ fn idn(convert: fn(u32, u64, i32, u64, u64) -> u32, flags: u32, src: u64, n: i32
 
 /// `int IdnToAscii(DWORD dwFlags, LPCWSTR lpUnicodeCharStr, int
 /// cchUnicodeChar, LPWSTR lpASCIICharStr, int cchASCIIChar)`: IDNA 2003 (the
-/// flags are RFC 3490's). An address with `IDN_EMAIL_ADDRESS` is
-/// `ERROR_NOT_SUPPORTED`: minwine has no fallback form for its local part.
+/// flags are RFC 3490's). `rtl::idn` has the form of an address' local part.
 #[unsafe(no_mangle)]
 pub extern "system" fn IdnToAscii(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
     let src = nt_types::wide(src);
     let dst = nt_types::wide(dst);
-    idn(imports::RtlIdnToAscii, flags, src, n, dst, cap)
+    idn(imports::RtlIdnToAscii, IDN_FLAGS, flags, src, n, dst, cap)
 }
 
 /// `int IdnToNameprepUnicode(DWORD dwFlags, LPCWSTR lpUnicodeCharStr, int
@@ -357,7 +381,7 @@ pub extern "system" fn IdnToAscii(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i
 pub extern "system" fn IdnToNameprepUnicode(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
     let src = nt_types::wide(src);
     let dst = nt_types::wide(dst);
-    idn(imports::RtlIdnToNameprepUnicode, flags, src, n, dst, cap)
+    idn(imports::RtlIdnToNameprepUnicode, IDN_FLAGS, flags, src, n, dst, cap)
 }
 
 /// `int IdnToUnicode(DWORD dwFlags, LPCWSTR lpASCIICharStr, int cchASCIIChar,
@@ -366,5 +390,5 @@ pub extern "system" fn IdnToNameprepUnicode(flags: u32, src: Ptr, n: i32, dst: P
 pub extern "system" fn IdnToUnicode(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
     let src = nt_types::wide(src);
     let dst = nt_types::wide(dst);
-    idn(imports::RtlIdnToUnicode, flags, src, n, dst, cap)
+    idn(imports::RtlIdnToUnicode, IDN_FLAGS | rtl::idn::RAW_PUNYCODE, flags, src, n, dst, cap)
 }

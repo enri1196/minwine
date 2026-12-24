@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1159
 - **Superseded by:** —
 
 **Decision.** `FormatMessageA` and `FormatMessageW` take `FORMAT_MESSAGE_FROM_HMODULE` and

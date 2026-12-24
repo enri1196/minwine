@@ -2,8 +2,8 @@
 # D1118): QueryWorkingSet, which Wine 11.23 does not have; a mapped file's name
 # in device form or cut, and the rights Learn asks for, which Wine does
 # otherwise; a private copy of an image's page; and what minwine does not have,
-# with its errors (inferred): drivers, page files, the working-set watch. No
-# golden. No native run of it yet.
+# with its errors: drivers, page files, the working-set watch. Lengths and
+# errors as in run 51620172278 (D1159). No golden.
 exe = m11_k32_psapi.exe
 arg = selfcheck
 since = M11
