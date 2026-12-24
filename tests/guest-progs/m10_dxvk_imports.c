@@ -42,7 +42,9 @@
 //                    array ERROR_INSUFFICIENT_BUFFER (Learn)
 //   check I-kmt      D3DKMTOpenAdapterFromLuid of the path's adapter LUID,
 //                    D3DKMTCreateDevice on it, D3DKMTDestroyDevice and
-//                    D3DKMTCloseAdapter; the other statuses are observed
+//                    D3DKMTCloseAdapter; D3DKMT_OPENADAPTERFROMLUID is 12
+//                    bytes, so nothing after them is touched; the other
+//                    statuses are observed
 //   check I-setupapi SetupDiGetClassDevsW for monitor interfaces gives a set
 //                    and SetupDiDestroyDeviceInfoList frees it; what the set
 //                    holds is observed
@@ -433,8 +435,20 @@ static void kmt(const LUID *adapter, int have_adapter) {
         FAIL("I-kmt: no adapter LUID from QueryDisplayConfig");
         return;
     }
-    OpenFromLuid o = {*adapter, 0};
-    LONG s = D3DKMTOpenAdapterFromLuid(&o);
+    // 12 bytes in both widths, at the end of a page before one without access:
+    // a read or a write past them faults. A value after them would not show a
+    // structure that is read and written back whole.
+    BYTE *page = VirtualAlloc(NULL, 0x2000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    DWORD old;
+    if (!page || !VirtualProtect(page + 0x1000, 0x1000, PAGE_NOACCESS, &old)) {
+        FAIL("I-kmt: a page before one without access");
+        return;
+    }
+    OpenFromLuid *at_end = (OpenFromLuid *)(page + 0x1000) - 1;
+    at_end->AdapterLuid = *adapter;
+    LONG s = D3DKMTOpenAdapterFromLuid(at_end);
+    const OpenFromLuid o = *at_end;
+    VirtualFree(page, 0, MEM_RELEASE);
     if (s) {
         FAIL("I-kmt: D3DKMTOpenAdapterFromLuid %s", nt_status_name(s));
         return;
