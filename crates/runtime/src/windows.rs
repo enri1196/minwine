@@ -1030,6 +1030,22 @@ impl<H: Host> Runtime<H> {
     }
 
     fn create_window(&self, a: [u64; 12]) -> Result<u64> {
+        let made = self.make_window(a);
+        // A window that is not a top-level one of its own has no other line.
+        crate::window_trace::trace_window!("CreateWindowEx {} is {made:x?}", self.asked_window(a[0]));
+        made
+    }
+
+    /// The class, parent and style asked of CreateWindowEx, for the trace.
+    fn asked_window(&self, at: u64) -> String {
+        let cs = model::bytes(&*self.mem, at, CreateStructW::SIZE).ok().and_then(|b| CreateStructW::read_from(&b));
+        let Some(cs) = cs else { return "with an unreadable CREATESTRUCT".into() };
+        let class = if cs.class > 0xFFFF { model::wide(&*self.mem, cs.class).ok() } else { None };
+        let class = class.unwrap_or_else(|| format!("{:#x}", cs.class));
+        format!("class {class:?} parent {:#x} style {:#010x} ex {:#x}", cs.hwnd_parent, cs.style, cs.ex_style)
+    }
+
+    fn make_window(&self, a: [u64; 12]) -> Result<u64> {
         // Other processes can post to this process's windows from now on.
         self.start_inbox();
         // CREATESTRUCTW is guest stack storage belonging to user32 for this call.

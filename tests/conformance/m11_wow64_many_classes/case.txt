@@ -1,0 +1,5 @@
+# M11, D1226, self-checking (tests/guest-progs/m11_wow64_many_classes.c):
+# hundreds of window classes in a 32-bit process. No goldens: it must exit 0 (D49).
+exe = m11_wow64_many_classes.exe
+since = M11
+oracle = no
