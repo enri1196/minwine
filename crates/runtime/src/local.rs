@@ -238,6 +238,8 @@ pub fn get_write_watch<H: Host>(
     (process, flags, base, size): (Handle, u32, u64, u64),
     (addresses, count, granularity): (u64, u64, u64),
 ) -> NtStatus {
+    // 32-bit code's array has 4-byte addresses (D1134).
+    let (addresses, word) = nt_abi::iosb_layout(addresses);
     let run = || -> Result<NtStatus, NtStatus> {
         if size == 0 {
             return Err(NtStatus::INVALID_PARAMETER_4);
@@ -255,7 +257,7 @@ pub fn get_write_watch<H: Host>(
         watch_process(process)?;
         let (start, end) = watched_range(&crate::dispatch::lock(vm), base, size)?;
         let max = entries.min((end - start) / PAGE_SIZE);
-        probe_write(mem, addresses, max * 8)?;
+        probe_write(mem, addresses, max * word as u64)?;
         probe_write(mem, count, 8)?;
         probe_write(mem, granularity, 4)?;
         let mut pages = Vec::new();
@@ -268,7 +270,10 @@ pub fn get_write_watch<H: Host>(
         }
         let mut outputs = Vec::with_capacity(3);
         if !pages.is_empty() {
-            outputs.push(Output::new(addresses, pages.iter().flat_map(|p| p.to_le_bytes()).collect()));
+            outputs.push(Output::new(
+                addresses,
+                pages.iter().flat_map(|p| p.to_le_bytes().into_iter().take(word)).collect(),
+            ));
         }
         outputs.push(Output::u64(GuestPtr::new(count), pages.len() as u64));
         outputs.push(Output::u32(GuestPtr::new(granularity), PAGE_SIZE as u32));

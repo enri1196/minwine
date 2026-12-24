@@ -243,6 +243,21 @@ static void test_memory(void) {
     check("memory virtual", s.dwTotalVirtual == (SIZE_T)ex.ullTotalVirtual && s.dwAvailVirtual <= s.dwTotalVirtual);
 }
 
+// The written pages of a watched range, as an array of addresses (D1134).
+static void test_watch(void) {
+    BYTE *p = VirtualAlloc(NULL, 8 * 4096, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+    PVOID pages[8] = {0};
+    ULONG_PTR n = 8;
+    DWORD size = 0;
+    if (p)
+        p[4096 + 3] = p[5 * 4096] = 1;
+    check("GetWriteWatch", p && GetWriteWatch(WRITE_WATCH_FLAG_RESET, p, 8 * 4096, pages, &n, &size) == 0 && n == 2 &&
+                               size == 4096 && pages[0] == p + 4096 && pages[1] == p + 5 * 4096 && !pages[2]);
+    n = 8;
+    check("GetWriteWatch after a reset", p && GetWriteWatch(0, p, 8 * 4096, pages, &n, &size) == 0 && n == 0);
+    VirtualFree(p, 0, MEM_RELEASE);
+}
+
 static void test_numa(void) {
     struct {
         GROUP_AFFINITY g;
@@ -351,6 +366,7 @@ void entry(void) {
     test_image();
     test_random();
     test_memory();
+    test_watch();
     test_numa();
     test_ideal();
     test_apc();

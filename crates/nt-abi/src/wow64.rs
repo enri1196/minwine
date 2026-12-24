@@ -241,6 +241,9 @@ fn plan(nr: Sysno) -> Plan {
         S::NtOpenProcessTokenEx => &[V, V, V, H],
         S::NtQueryInformationToken => return Plan::Special,
         S::NtResetWriteWatch => &[V, V, V],
+        // The address array is as long as the range has pages: written in
+        // place, 4 bytes each (D1134).
+        S::NtGetWriteWatch => &[V, V, V, V, Io, P, V],
         S::NtAdjustPrivilegesToken => &[V, V, V, V, V, V],
         S::NtCreateJobObject | S::NtOpenJobObject => &[H, V, Oa],
         S::NtAssignProcessToJobObject | S::NtIsProcessInJob => &[V, V],

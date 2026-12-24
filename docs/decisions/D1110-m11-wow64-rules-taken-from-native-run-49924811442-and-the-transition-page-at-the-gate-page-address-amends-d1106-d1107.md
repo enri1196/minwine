@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1134
 - **Superseded by:** —
 
 **Decision.** minwine's i386 processes follow what the native WoW64 probe (`tests/guest-progs/m11_wow64_probe.c`) showed on Windows 11 10.0.26100 in run 49922160311 and in run 49924811442. Both runs are filed unedited under `docs/m11-evidence/wow64/`. The rules are listed below by area. Two of them change earlier entries:

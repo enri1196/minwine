@@ -156,9 +156,8 @@ pub extern "system" fn OutputDebugStringA(_s: Ptr) {
     let _s = nt_types::wide(_s);
 }
 
-/// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: never in a
-/// 64-bit process; from 32-bit code, whether `ProcessWow64Information`
-/// gives the process a PEB32 (D1110).
+/// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: whether
+/// `ProcessWow64Information` gives the process a PEB32 (D1110, D1134).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWow64Process(process: SPtr, wow64: Ptr) -> u32 {
     let process = nt_types::wide_s(process);
@@ -173,19 +172,17 @@ pub extern "system" fn IsWow64Process(process: SPtr, wow64: Ptr) -> u32 {
 /// Whether `process` is a WoW64 one; `None` with the last error set if it
 /// cannot be asked.
 fn is_wow64(process: u64) -> Option<bool> {
-    #[cfg(target_arch = "x86")]
-    {
-        /// `ProcessWow64Information`.
-        const PROCESS_WOW64_INFORMATION: u32 = 26;
-        let mut peb32: u32 = 0;
-        let s = imports::NtQueryInformationProcess(process, PROCESS_WOW64_INFORMATION, addr_of(&mut peb32), 4, 0);
-        (bool_of(s) != FALSE).then_some(peb32 != 0)
-    }
-    #[cfg(not(target_arch = "x86"))]
-    {
-        let _ = process;
-        Some(false)
-    }
+    /// `ProcessWow64Information`.
+    const PROCESS_WOW64_INFORMATION: u32 = 26;
+    let mut peb32 = Ptr::default();
+    let s = imports::NtQueryInformationProcess(
+        process,
+        PROCESS_WOW64_INFORMATION,
+        addr_of(&mut peb32),
+        size_of::<Ptr>() as u32,
+        0,
+    );
+    (bool_of(s) != FALSE).then_some(peb32 != 0)
 }
 
 /// `IMAGE_FILE_MACHINE_I386` and `IMAGE_FILE_MACHINE_AMD64`.

@@ -164,6 +164,26 @@ fn a_child_reports_still_active_then_its_full_recorded_code_and_signals_both_han
     assert!(sys::process::wait_exit(c.pidfd.as_fd(), true, false).is_err());
 }
 
+/// `ProcessWow64Information` (D1134): this process's PEB32, 0 for a child
+/// that recorded none, and the usual errors.
+#[test]
+fn wow64_information_is_the_peb32_or_zero() {
+    let mut t = T::new("p-wow64");
+    let (c, ph, _) = t.insert(kid("exit 0", 112, false));
+    let ask = |t: &mut T, h: Handle, at: u64, size: u64| {
+        let st = t.call(RawCall::new(Sysno::NtQueryInformationProcess, &[h.0, 26, at, size, 0]));
+        (st, t.m.read_pod(GuestPtr::<u64>::new(INFO)).unwrap())
+    };
+    assert_eq!(ask(&mut t, Handle::CURRENT_PROCESS, INFO, 8), (NtStatus::SUCCESS, 0));
+    t.b.set_wow64_peb(0x7FFD_E000);
+    assert_eq!(ask(&mut t, Handle::CURRENT_PROCESS, INFO, 8), (NtStatus::SUCCESS, 0x7FFD_E000));
+    assert_eq!(ask(&mut t, ph, INFO, 8), (NtStatus::SUCCESS, 0));
+    assert_eq!(ask(&mut t, ph, INFO, 4).0, NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(ask(&mut t, ph, 0, 8).0, NtStatus::ACCESS_VIOLATION);
+    assert_eq!(ask(&mut t, Handle(0x7770), INFO, 8).0, NtStatus::INVALID_HANDLE);
+    reap(&c);
+}
+
 #[test]
 fn a_child_without_a_record_gets_its_host_code() {
     let mut t = T::new("p-host-code");

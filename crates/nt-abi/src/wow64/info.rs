@@ -12,6 +12,7 @@
 //! reports.
 
 use guest_mem::{GuestMemory, GuestMemoryExt};
+use nt_types::NtStatus;
 use nt_types::abi::{
     CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
     JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, NumaNodeRelationship,
@@ -20,7 +21,6 @@ use nt_types::abi::{
     SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation, ThreadBasicInformation,
     UnicodeString, UnicodeString32, Wow64Convert, Wow64Struct,
 };
-use nt_types::{Handle, NtStatus};
 
 use super::{A, Ctx, Fixup, Thunk, handle64, redirect_system32};
 
@@ -439,31 +439,14 @@ pub(super) fn process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         // ProcessDebugPort, ProcessDebugObjectHandle.
         7 | 30 => (Shape::Ptr, Fix::None),
         // ProcessConsoleHostProcess.
-        49 => (Shape::Ptr, Fix::None),
+        49 | nt_types::memory::PROCESS_WOW64_INFORMATION => (Shape::Ptr, Fix::None),
         // ProcessImageFileName, ...Win32, ProcessCommandLineInformation.
         27 | nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 | 60 => (UNICODE, Fix::None),
-        // ProcessWow64Information: the PEB32 of a WoW64 process, answered
-        // here for this one; other processes are 64-bit.
-        26 => return wow64_information(t),
         // ProcessQuotaLimits, ProcessVmCounters, ProcessImageInformation.
         1 | 3 | 37 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
     };
     out(t, shape, fix, [2, 3, 4], false)
-}
-
-fn wow64_information(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
-    let a = t.call.args;
-    if a[3] as u32 != 4 {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    let v = if a[0] == Handle::CURRENT_PROCESS.0 { t.ctx.peb32 as u32 } else { 0 };
-    t.mem.write_u32(a[2], v).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
-    if a[4] != 0 {
-        t.mem.write_u32(a[4], 4).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
-    }
-    t.answer = Some(NtStatus::SUCCESS);
-    Ok(())
 }
 
 /// `NtQuerySystemInformation` (`Class, Buffer, Length, ReturnLength`).

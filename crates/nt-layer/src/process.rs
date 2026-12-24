@@ -386,13 +386,14 @@ pub(crate) fn query_thread(b: &NtLayer, h: Handle, class: u32) -> Option<Result<
 }
 
 /// `NtQueryInformationProcess` of a child, or the current process's
-/// `ProcessTimes` (`None`: the current process's other classes, for
+/// `ProcessTimes` and `ProcessWow64Information` (`None`: the current process's other classes, for
 /// `info::query_process`).
 pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64) -> Option<Result<Vec<u8>, NtStatus>> {
-    use nt_types::memory::{PROCESS_BASIC_INFORMATION, PROCESS_TIMES};
+    use nt_types::memory::{PROCESS_BASIC_INFORMATION, PROCESS_TIMES, PROCESS_WOW64_INFORMATION};
     let size = match class {
         PROCESS_BASIC_INFORMATION => ProcessBasicInformation::SIZE,
         PROCESS_TIMES => KernelUserTimes::SIZE,
+        PROCESS_WOW64_INFORMATION => size_of::<u64>(),
         _ => {
             return match process_of(b, h, 0) {
                 Ok(Proc::Child(_)) => Some(Err(NtStatus::NOT_SUPPORTED)),
@@ -401,7 +402,7 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
         }
     };
     let p = match process_of(b, h, 0) {
-        Ok(Proc::Current) if class != PROCESS_TIMES => return None,
+        Ok(Proc::Current) if class == PROCESS_BASIC_INFORMATION => return None,
         Err(_) => return None,
         Ok(p) => p,
     };
@@ -415,6 +416,13 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
         // The rights: re-checked now that the class is known.
         if !h.is_pseudo() {
             process_of(b, h, pr::QUERY_LIMITED_INFORMATION)?;
+        }
+        if class == PROCESS_WOW64_INFORMATION {
+            let peb32 = match &p {
+                Proc::Current => b.wow64_peb,
+                Proc::Child(c) => b.engine.family().map_or(0, |f| f.wow64_peb_of_pid(c.pid)),
+            };
+            return Ok(u64::from(peb32).to_le_bytes().to_vec());
         }
         if class == PROCESS_TIMES {
             let [create_time, exit_time, kernel_time, user_time] = match &p {

@@ -2157,9 +2157,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   32-bit view by default (seed level 18's `Wow6432Node` `CurrentVersion`
   keys), the WoW64 environment and system information. Case
   `m11_wow64_kernel32` checks them against native runs 49922160311 and
-  49924811442. Not yet: another thread's x86 `CONTEXT`, and
-  `IsWow64Process` on another process, which fail visibly or answer FALSE
-  (D1114).
+  49924811442. `IsWow64Process` answers for every process of the prefix, in
+  both widths (D1134, case `m11_environment_width`). Not yet: another thread's
+  x86 `CONTEXT`, which fails visibly (D1114).
 - 32-bit programs, WoW64 slice 4 (M11, D1115, D1116): the DLLs installers
   import before a CRT. bcryptprimitives, advapi32, gdi32, user32, combase,
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
@@ -2255,7 +2255,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   version of a 32-bit file, and `MsiGetFeatureState` and
   `MsiGetComponentState` answer. Cases `m11_wow64_msi_*`,
   `_dinput_scripted`, `_xinput_*`, `_hid_scripted`, `_dsound*`,
-  `_tbs_ntdsapi` and `_delayload`.
+  `_tbs_ntdsapi` and `_delayload`. 32-bit `GetWriteWatch` works too (D1134).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

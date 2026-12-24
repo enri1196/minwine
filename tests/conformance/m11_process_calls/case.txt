@@ -2,7 +2,8 @@
 # whose structures or arguments hold pointers, sizes or handles: Toolhelp's
 # process list, OpenProcess and OpenThread, a child's handle list,
 # RegQueryMultipleValuesW, an image view, CryptGenRandom, GlobalMemoryStatus,
-# GetNumaNodeProcessorMaskEx, SetThreadIdealProcessor and user APCs. No
+# GetNumaNodeProcessorMaskEx, SetThreadIdealProcessor, GetWriteWatch
+# (D1134) and user APCs. No
 # goldens: it must exit 0 (D49).
 exe = m11_process_calls.exe
 since = M11

@@ -7089,10 +7089,17 @@ under System32 are redirected to SysWOW64 unless the thread's
 get `KEY_WOW64_32KEY` when the name is absolute; a name relative to an open key
 keeps that key's view (D1133). An `IO_STATUS_BLOCK32` is passed
 on by its own address, marked in the upper half, and written in place in its
-8-byte layout, by a request that pends too (D1117). Another thread's x86
+8-byte layout, by a request that pends too (D1117); `NtGetWriteWatch`'s
+address array is marked the same way and gets 4-byte addresses (D1134). Another thread's x86
 `CONTEXT` and the classes not converted return `STATUS_NOT_IMPLEMENTED` with
 a log line. `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
 low 16 bits of the thread id, then of the recursion level (D1125).
+
+**Which processes are 32-bit** (D1134): `ProcessWow64Information` (class 26,
+a `ULONG_PTR`) gives a process's PEB32, and 0 for a 64-bit process, for any
+process handle and in both widths. The family arena's member record holds it
+at offset 36. Its creator writes 1 there with the reservation of a 32-bit
+child, which the child replaces once its PEB32 is built.
 
 **Exceptions** (D1113): a fault in 32-bit code resumes in the 32-bit
 `KiUserExceptionDispatcher` with ESP at the `EXCEPTION_POINTERS` words, then

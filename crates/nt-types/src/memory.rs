@@ -81,6 +81,9 @@ pub const PROCESS_COOKIE: u32 = 36;
 pub const PROCESS_INSTRUMENTATION_CALLBACK: u32 = 40;
 /// `ProcessImageFileNameWin32` (D543): the image path as a UNICODE_STRING.
 pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
+/// `ProcessWow64Information`: a `ULONG_PTR`, the PEB32 of a 32-bit process
+/// and 0 for a 64-bit one.
+pub const PROCESS_WOW64_INFORMATION: u32 = 26;
 
 /// `SYSTEM_INFORMATION_CLASS`.
 pub const SYSTEM_BASIC_INFORMATION: u32 = 0;

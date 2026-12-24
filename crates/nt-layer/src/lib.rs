@@ -378,6 +378,8 @@ pub struct NtLayer {
     /// The main image's path as the guest sees it (D543), for
     /// `ProcessImageFileNameWin32`.
     image_path: Vec<u16>,
+    /// This process's PEB32 (D1134); 0 when it is a 64-bit one.
+    wow64_peb: u32,
     diagnostics: Diagnostics,
     /// `\Device\CNG`'s random bytes (D575 item 7), and whether the
     /// process's first failure was reported.
@@ -532,6 +534,7 @@ impl NtLayer {
             started: false,
             cookie: 0,
             image_path: Vec::new(),
+            wow64_peb: 0,
             diagnostics: Diagnostics::stderr(),
             entropy: Arc::new(cng::HostEntropy),
             entropy_reported: Arc::default(),
@@ -806,6 +809,16 @@ impl NtLayer {
         self.image_path = path.encode_utf16().collect();
         if let Some(f) = self.engine.family() {
             f.set_image_path(&self.image_path);
+        }
+    }
+
+    /// Process setup of a 32-bit process: its PEB32, for
+    /// `ProcessWow64Information` here and in other processes (D1134). Not
+    /// reachable from guest calls.
+    pub fn set_wow64_peb(&mut self, peb32: u32) {
+        self.wow64_peb = peb32;
+        if let Some(f) = self.engine.family() {
+            f.set_wow64_peb(peb32);
         }
     }
 

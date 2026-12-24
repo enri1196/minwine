@@ -238,7 +238,10 @@ impl<H: Host> Runtime<H> {
         if !pe::has_pe_signature(&bytes) {
             return Err(NtStatus::INVALID_IMAGE_NOT_MZ);
         }
-        let pe = pe::parse(&bytes).or_else(|_| pe::parse_x86(&bytes)).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
+        let (pe, wow64) = match pe::parse(&bytes) {
+            Ok(pe) => (pe, false),
+            Err(_) => (pe::parse_x86(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?, true),
+        };
         let is_dll = pe.is_dll;
         if is_dll && !dll_image {
             return Err(NtStatus::INVALID_IMAGE_FORMAT);
@@ -276,6 +279,9 @@ impl<H: Host> Runtime<H> {
                 })
                 .collect();
             let export = nt.export_inheritable(only.as_deref(), pid, &duplicates)?;
+            if wow64 {
+                family.mark_wow64(export.member);
+            }
             // A child started with a pseudoconsole attribute attaches to it,
             // as its first process (D655 item 4); one without a console
             // flag attaches to its creator's console (D651 item 1): the

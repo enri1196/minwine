@@ -684,6 +684,19 @@ fn nt_get_write_watch_returns_written_pages_ascending() {
     assert_eq!(w.out(r).0, 1);
 }
 
+/// 32-bit code's array, as its thunk marks it, has 4-byte addresses (D1134).
+#[test]
+fn a_32_bit_array_gets_4_byte_addresses() {
+    let w = W::new();
+    let r = w.watched(8);
+    w.write(r, &[1, 5]);
+    let array = nt_abi::iosb32(ADDRS as u32);
+    assert_eq!(w.call([u64::MAX, 0, r, 8 * PAGE_SIZE, array, COUNT, GRAN], 8), NtStatus::SUCCESS);
+    let want = (r + PAGE_SIZE) as u32 as u64 | ((r + 5 * PAGE_SIZE) as u32 as u64) << 32;
+    assert_eq!((w.m.read_u64(ADDRS).unwrap(), w.m.read_pod(ARRAY.add(1)).unwrap()), (want, UNTOUCHED));
+    assert_eq!(w.m.read_u64(COUNT).unwrap(), 2);
+}
+
 #[test]
 fn nt_get_write_watch_checks_in_order_and_changes_nothing_on_failure() {
     let w = W::new();

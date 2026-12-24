@@ -4,7 +4,9 @@
 // The environment of a child process of the other width (D1131; Learn, "WOW64
 // Implementation Details"): a 64-bit program starts the 32-bit build of this
 // source, m11_wow64_environment.exe, which starts this one again. Each checks
-// what its own variables say of the processor and the program folders.
+// what its own variables say of the processor and the program folders. The
+// parent also asks IsWow64Process of the child, before its first instruction
+// (D1134).
 #include <windows.h>
 #ifdef __i386__
 #include "nocrt32.h"
@@ -12,9 +14,11 @@
 
 #ifdef __i386__
 #define SELF "32-bit"
+#define OTHER_IS_32 0
 #define OTHER L"m11_environment_width.exe"
 #else
 #define SELF "64-bit"
+#define OTHER_IS_32 1
 #define OTHER L"m11_wow64_environment.exe"
 #endif
 
@@ -49,6 +53,23 @@ static const char *vars[][3] = {
     {"CommonProgramW6432", "C:\\Program Files\\Common Files", "C:\\Program Files\\Common Files"},
 };
 
+// Is `h` a process of the width it should have, for IsWow64Process and
+// IsWow64Process2 (D1134)?
+static int width(const char *what, HANDLE h, int is32) {
+    typedef BOOL(WINAPI * two_fn)(HANDLE, USHORT *, USHORT *);
+    two_fn two = (two_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2");
+    BOOL wow = 9;
+    USHORT process = 9, native = 9;
+    int ok = IsWow64Process(h, &wow) && wow == is32 && two && two(h, &process, &native) &&
+             process == (is32 ? IMAGE_FILE_MACHINE_I386 : IMAGE_FILE_MACHINE_UNKNOWN) &&
+             native == IMAGE_FILE_MACHINE_AMD64;
+    out(SELF " sees ");
+    out(what);
+    out(is32 ? " as 32-bit" : " as 64-bit");
+    out(ok ? ": ok\r\n" : ": FAIL\r\n");
+    return !ok;
+}
+
 static int start(const WCHAR *exe, WCHAR step) {
     WCHAR line[64];
     int n = 0;
@@ -61,16 +82,21 @@ static int start(const WCHAR *exe, WCHAR step) {
     line[n] = 0;
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
-    if (!CreateProcessW(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+    if (!CreateProcessW(NULL, line, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
         out("CreateProcess failed\r\n");
         return 1;
     }
+    int bad = width("the child", pi.hProcess, OTHER_IS_32);
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pi.dwProcessId);
+    bad += width("the child, opened by its id", h, OTHER_IS_32);
+    CloseHandle(h);
+    ResumeThread(pi.hThread);
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    return (int)code;
+    return (int)code + bad;
 }
 
 void entry(void) {
@@ -82,6 +108,7 @@ void entry(void) {
     int code = 0;
     for (int i = 0; i < (int)(sizeof vars / sizeof *vars); i++)
         code += show(vars[i][0], vars[i][sizeof(void *) == 8 ? 1 : 2]);
+    code += width("itself", GetCurrentProcess(), !OTHER_IS_32);
     if (step == L'0' || step == L'1')
         code += start(OTHER, step + 1);
     ExitProcess((UINT)code);

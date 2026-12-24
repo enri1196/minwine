@@ -123,7 +123,9 @@ nt_types::abi_struct! {
         exit_set: u32 = 24,
         console_record: u32 = 28,
         console_tty: u32 = 32,
-        _r0: u32 = 36,
+        /// A 32-bit member's PEB32, or [`WOW64_STARTING`] (D1134); 0 for a
+        /// 64-bit one.
+        wow64_peb: u32 = 36,
     }
 }
 
@@ -374,6 +376,10 @@ const M_EXIT_SET: usize = offset_of!(Member, exit_set);
 /// opens them again through `/proc/<host pid>/fd/<n>`.
 const M_CONSOLE_RECORD: usize = offset_of!(Member, console_record);
 const M_CONSOLE_TTY: usize = offset_of!(Member, console_tty);
+/// The PEB32 of a 32-bit member that has not built it yet: not 0, and no
+/// address (D1134).
+pub const WOW64_STARTING: u32 = 1;
+const M_WOW64_PEB: usize = offset_of!(Member, wow64_peb);
 
 // Objects.
 const OBJECTS: usize = offset_of!(Arena, objects);
@@ -1238,6 +1244,7 @@ impl Family {
         self.put(m + M_EXIT_SET, 0);
         self.put(m + M_CONSOLE_RECORD, 0);
         self.put(m + M_CONSOLE_TTY, 0);
+        self.put(m + M_WOW64_PEB, 0);
         self.clear_image(i);
         self.w32(m + M_STATE).store(RESERVED, Ordering::Release);
         drop(g);
@@ -1336,6 +1343,28 @@ impl Family {
                 })
                 .collect(),
         ))
+    }
+
+    /// The reserved member `i` will be a 32-bit process (D1134): its creator
+    /// may ask before it has built its PEB32.
+    pub fn mark_wow64(&self, i: u32) {
+        if (i as usize) < MEMBER_CAP {
+            self.put(self.member_off(i) + M_WOW64_PEB, WOW64_STARTING);
+        }
+    }
+
+    /// Record this member's PEB32 (D1134): it is a 32-bit process.
+    pub fn set_wow64_peb(&self, peb32: u32) {
+        if (self.member as usize) < MEMBER_CAP {
+            self.put(self.member_off(self.member) + M_WOW64_PEB, peb32);
+        }
+    }
+
+    /// The PEB32 of the member with Windows process id `pid`: 0 for a 64-bit
+    /// one and for one no longer in the table, [`WOW64_STARTING`] for one
+    /// that has not built it yet.
+    pub fn wow64_peb_of_pid(&self, pid: u32) -> u32 {
+        self.member_of_pid(pid).map_or(0, |i| self.get(self.member_off(i) + M_WOW64_PEB))
     }
 
     /// The member with Windows process id `pid`, if one is in the table.

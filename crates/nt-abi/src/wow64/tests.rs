@@ -267,17 +267,14 @@ fn thread_basic_information_narrows_its_client_id_and_gives_the_teb32() {
 }
 
 #[test]
-fn this_process_is_a_wow64_one_and_others_are_not() {
+fn a_process_s_peb32_is_a_4_byte_value_in_32_bit_code() {
     let m = mem();
-    let t = tr(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 26, OUT, 4, RET8_AT], &m).unwrap();
-    assert_eq!(t.answer, Some(NtStatus::SUCCESS));
-    assert_eq!((m.read_u32(OUT).unwrap(), m.read_u32(RET8_AT).unwrap()), (CTX.peb32 as u32, 4));
-    let t = tr(Sysno::NtQueryInformationProcess, &[0x44, 26, OUT, 4, 0], &m).unwrap();
-    assert_eq!((t.answer, m.read_u32(OUT).unwrap()), (Some(NtStatus::SUCCESS), 0));
-    assert_eq!(
-        tr(Sysno::NtQueryInformationProcess, &[0x44, 26, OUT, 8, 0], &m).unwrap_err(),
-        NtStatus::INFO_LENGTH_MISMATCH
-    );
+    let t = tr(Sysno::NtQueryInformationProcess, &[0x44, 26, OUT, 4, RET8_AT], &m).unwrap();
+    assert_eq!((t.answer, t.call.args[3]), (None, 8));
+    m.write_pod(GuestPtr::new(t.call.args[2]), &0x7FFD_E000u64).unwrap();
+    m.write_pod(GuestPtr::new(t.call.args[4]), &8u32).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!((m.read_u32(OUT).unwrap(), m.read_u32(RET8_AT).unwrap()), (0x7FFD_E000, 4));
 }
 
 #[test]

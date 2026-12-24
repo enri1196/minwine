@@ -923,9 +923,10 @@ pub fn iosb32(p: u32) -> u64 {
     IOSB32 | u64::from(p)
 }
 
-/// The guest address of the `IO_STATUS_BLOCK` a handler knows as `addr`,
-/// and the size of its two words.
-fn iosb_layout(addr: u64) -> (u64, usize) {
+/// The guest address of the `IO_STATUS_BLOCK`, or of the array of pointers
+/// (`NtGetWriteWatch`'s, D1134), that a handler knows as `addr`, and the size
+/// of its words.
+pub fn iosb_layout(addr: u64) -> (u64, usize) {
     if addr >> 32 == IOSB32 >> 32 { (addr & 0xFFFF_FFFF, 4) } else { (addr, 8) }
 }
 

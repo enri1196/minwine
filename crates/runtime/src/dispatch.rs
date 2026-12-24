@@ -797,10 +797,14 @@ impl<H: Host> Runtime<H> {
     }
 
     /// A WoW64 process's PEB32 is built: point its `Ldr` at the loader
-    /// data, which is in the i686 layout there (D1114).
+    /// data, which is in the i686 layout there (D1114), and tell the NT layer
+    /// where it is (D1134).
     pub fn set_peb32(&self, peb32: u32) -> Result<(), RunError> {
         let ldr = lock(&self.modules).ldr_data().unwrap_or(0) as u32;
         let at = u64::from(peb32) + Peb::x86_offset("ldr") as u64;
+        if let Some(gateway) = &self.in_process {
+            gateway.with_nt_layer(|nt| nt.set_wow64_peb(peb32));
+        }
         self.with_vm(|vm| vm.write(at, &ldr.to_le_bytes())).map_err(|err| RunError::Vm { what: "PEB32", err })
     }
 
