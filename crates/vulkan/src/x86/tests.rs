@@ -941,3 +941,66 @@ fn the_refused_parts_are_a_known_list() {
     let refused: Vec<_> = refused_parts().iter().map(|r| r.0).collect();
     assert_eq!(refused, ["VkAccelerationStructureGeometryInstancesDataKHR::arrayOfPointers in a host build"]);
 }
+
+/// Every command with arguments and structures that are mostly nonsense:
+/// whatever the program passes, the answer is a result or an error.
+#[test]
+fn nonsense_never_panics() {
+    let p = Program::new();
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    const WORDS: usize = 4096;
+    let base = p.put(&[0; WORDS]);
+    let values: Vec<u32> = p.handles.entries.borrow().iter().map(|e| e.3).collect();
+    let (mut reached, mut failed) = (0, 0);
+    for round in 0..8 {
+        for i in 0..WORDS as u64 {
+            let r = random();
+            let pick = (r >> 32) as usize;
+            let word = match r % 16 {
+                0..5 => 0,
+                5..8 => pick as u32 % 4,
+                8..12 => base + pick as u32 % (4 * WORDS as u32),
+                12 | 13 => nt_types::vulkan::x86::BY_STYPE[pick % nt_types::vulkan::x86::BY_STYPE.len()].0,
+                14 => values[pick % values.len()],
+                _ => pick as u32,
+            };
+            w32(&p.mem, u64::from(base) + 4 * i, word);
+        }
+        for (index, c) in COMMANDS.iter().enumerate() {
+            let mut block = [0; BLOCK_SLOTS];
+            for a in &mut block[..usize::from(c.params)] {
+                *a = match random() % 8 {
+                    0 => 0,
+                    1 => random() % 8,
+                    2 => random(),
+                    _ => u64::from(base) + random() % (4 * WORDS as u64),
+                };
+            }
+            // Its table is fresh, as a call may destroy the device.
+            let handles = Table::all();
+            if c.dispatch != Dispatch::Global {
+                let entries = handles.entries.borrow();
+                block[0] = entries.iter().find(|e| e.0 == c.dispatch).unwrap().3.into();
+            }
+            // The driver writes some handles above 4 GiB and small counts.
+            let mut next = |m: &dyn Memory, _: &mut dyn Scratch, _: u16, b: &[u64; BLOCK_SLOTS]| {
+                for (k, &a) in b[1..usize::from(c.params).max(1)].iter().enumerate() {
+                    let v = if round % 2 == 0 { 3 } else { 0x7F00_0000_9000 + k as u64 };
+                    let _ = m.write_u64(a, v);
+                }
+                Ok(0)
+            };
+            match call(&mut next, &p.mem, &mut HostScratch::new(), &handles, index as u16, &block) {
+                Ok(_) => reached += 1,
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    assert!(reached > 500 && failed > 500, "{reached} reached the driver, {failed} did not");
+}
