@@ -2322,7 +2322,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   machine types and NUMA memory are answered (D1112). `TerminateJobObject` ends a job's
   processes and their children, and `WinExec` starts a program (D1113). Another process's
   memory is still out of reach (D988). Cases `m11_k32_process`, `m11_k32_memory` and
-  `m11_k32_create`; the probe `m11_k32_procmem_probe.c` waits for a native run.
+  `m11_k32_create`. The answers follow native run 51620172278 (D1156, D1157):
+  `WriteProcessMemory` writes and counts what comes before the first page it cannot write,
+  and offered pages are inaccessible until they are reclaimed. Files, data files, profile
+  structures, `_lopen` and a wait on a bad handle answer as in that run (D1158), as do
+  `FormatMessage` for languages without texts, size estimates of `NormalizeString`, IDN
+  e-mail addresses, folding and text searches (D1159).
 - Error texts (M11, D1115): `FormatMessageA/W` reads a module's message table
   (`FORMAT_MESSAGE_FROM_HMODULE`) and gives the system's messages
   (`FORMAT_MESSAGE_FROM_SYSTEM`) in English, from Microsoft's documentation (CC BY 4.0,

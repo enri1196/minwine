@@ -6970,8 +6970,9 @@ the gate directly, as winhttp does with `MinwineHttp`.
 - **`NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
   NumberOfBytesToWrite, NumberOfBytesWritten)`, 200.** `NtReadVirtualMemory`
   (191, D988) the other way, with its checks in its order: the current process
-  only (another one `STATUS_NOT_SUPPORTED`), the whole range or nothing,
-  `STATUS_PARTIAL_COPY` with 0 written when a page is not writable.
+  only (another one `STATUS_NOT_SUPPORTED`). It writes what comes before the
+  first page that is not writable and counts it, with `STATUS_PARTIAL_COPY`
+  (D1156).
 - **`NtLockVirtualMemory` (201) and `NtUnlockVirtualMemory` (202)
   `(ProcessHandle, *BaseAddress, *RegionSize, MapType)`.** `MapType` 1
   (`MAP_PROCESS`); 2 (`MAP_SYSTEM`) is `STATUS_PRIVILEGE_NOT_HELD`, 0 or
@@ -6981,13 +6982,20 @@ the gate directly, as winhttp does with `MinwineHttp`.
   `STATUS_WORKING_SET_QUOTA` past the limit, `STATUS_NOT_LOCKED`.
 - **`NtSetInformationVirtualMemory(ProcessHandle, Class, NumberOfEntries,
   VirtualAddresses, VmInformation, VmInformationLength)`, 203.** Class 0
-  (`VmPrefetchInformation`) with a 4-byte flags word of 0 and 16-byte
-  ranges (address, size); the other known classes
+  (`VmPrefetchInformation`) with a 4-byte flags word, whose value is not
+  checked, and 16-byte ranges (address, size), an empty one
+  `STATUS_INVALID_PARAMETER` (D1156); the other known classes
   `STATUS_NOT_SUPPORTED`.
 - **`NtTerminateJobObject(JobHandle, ExitStatus)`, 204** (D1113).
 - **`MinwineAdviseVirtualMemory(Operation, BaseAddress, Size)`, 205.**
   Private: kernelbase's `DiscardVirtualMemory` (1), `OfferVirtualMemory` (2)
-  and `ReclaimVirtualMemory` (3), over whole committed pages (D1111).
+  and `ReclaimVirtualMemory` (3), over whole committed pages (D1111). A
+  discard of pages that are all locked is `STATUS_WAS_LOCKED`, a success.
+  Offered pages are `PAGE_NOACCESS` until reclaimed, and a reclaim of pages
+  not offered is `STATUS_INVALID_PARAMETER` (D1156).
+- **`NtQueryVirtualMemory`** writes no return length on a length mismatch for
+  class 1, and does for class 2; class 4 ignores what is left after the last
+  whole entry (D1159).
 - **`NtQueryInformationProcess` and `NtSetInformationProcess`** also take
   (D1112) `ProcessQuotaLimits` (1, 48 or 88 bytes), `ProcessPriorityBoost`
   (22), `ProcessPagePriority` (39) and `ProcessPowerThrottlingState` (77, 12
