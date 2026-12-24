@@ -12,6 +12,9 @@ pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 /// file, the DLL's).
 const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 
+/// Those whose 32-bit DLL has a name of its own (D1180).
+const WOW64_FILE_NAMES: [(&str, &str); 1] = [("steamclient64.dll", "steamclient.dll")];
+
 /// The guest programs the guest workspace builds, copied beside the DLLs
 /// (D837; msiexec.exe, D927; icacls.exe, D951; regsvr32.exe, D1139).
 const GUEST_EXES: [&str; 4] = ["steam.exe", "msiexec.exe", "icacls.exe", "regsvr32.exe"];
@@ -102,13 +105,13 @@ fn member_dlls(meta: &Json) -> Vec<String> {
 }
 
 /// Copy the built `dlls` from cargo's output folder into `sys32`, under
-/// their names there. Returns those names; every other file of the output
-/// folder stays behind.
-fn copy_dlls(ws: &Path, out_dir: &Path, sys32: &Path, dlls: &[String]) -> Result<Vec<String>> {
+/// their names there: one of `named`, else of [`DLL_FILE_NAMES`]. Returns those
+/// names; every other file of the output folder stays behind.
+fn copy_dlls(ws: &Path, out_dir: &Path, sys32: &Path, dlls: &[String], named: &[(&str, &str)]) -> Result<Vec<String>> {
     let mut written = Vec::new();
     for file in dlls {
         let built = out_dir.join(file);
-        let name = match DLL_FILE_NAMES.iter().find(|(lib, _)| lib == file) {
+        let name = match named.iter().chain(&DLL_FILE_NAMES).find(|(lib, _)| lib == file) {
             Some((_, dll)) => std::ffi::OsString::from(*dll),
             None => installed_name(ws, &built),
         };
@@ -214,7 +217,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
 /// D1150's, D1151's, D1165's, D1171's and D1175's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 73] = [
+pub const WOW64_DLLS: [&str; 74] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -288,6 +291,7 @@ pub const WOW64_DLLS: [&str; 73] = [
     "xaudio2_9",
     "mfplat",
     "mfreadwrite",
+    "steamclient64",
 ];
 
 /// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
@@ -344,7 +348,7 @@ fn build_wow64_dlls(
     unmark(dst_dir)?;
     // The packages' names; cargo names a library's file with underscores.
     let files = WOW64_DLLS.map(|d| format!("{}.dll", d.replace('-', "_")));
-    let mut written = copy_dlls(&ws, &out_dir, dst_dir, &files)?;
+    let mut written = copy_dlls(&ws, &out_dir, dst_dir, &files, &WOW64_FILE_NAMES)?;
     println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
     for exe in WOW64_EXES.map(|e| format!("{e}.exe")) {
         util::copy_new(&out_dir.join(&exe), &dst_dir.join(&exe))?;
@@ -391,7 +395,7 @@ pub fn build_dlls_into(
     std::fs::create_dir_all(&sys32).map_err(|e| e.to_string())?;
     let marker = marker_path(&sys32);
     unmark(&sys32)?;
-    let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta))?;
+    let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta), &[])?;
     println!("copied {} DLLs to {}", written.len(), sys32.display());
     // The notices of the texts the DLLs' tables are generated from (D1115,
     // D1116), where the staged components keep theirs.
@@ -651,6 +655,15 @@ pub fn record(sys32: &Path) -> [(&'static str, Option<String>); 4] {
 pub fn record_json(sys32: &Path) -> crate::m9check::Json {
     use crate::m9check::Json;
     Json::Obj(record(sys32).into_iter().map(|(k, v)| (k.to_string(), v.map_or(Json::Null, Json::Str))).collect())
+}
+
+/// The file name in SysWOW64 of `lib`, one of [`WOW64_DLLS`].
+pub(crate) fn wow64_name(root: &Path, lib: &str) -> String {
+    let file = format!("{lib}.dll");
+    match WOW64_FILE_NAMES.iter().chain(&DLL_FILE_NAMES).find(|(built, _)| *built == file) {
+        Some((_, name)) => (*name).to_string(),
+        None => installed_name(&root.join("guest-dlls"), Path::new(&file)).to_string_lossy().into_owned(),
+    }
 }
 
 /// The name a built DLL takes in System32: its `exports.def`'s `LIBRARY`
@@ -1119,11 +1132,14 @@ mod tests {
             std::fs::write(out.join(f), "built").unwrap();
         }
         std::fs::write(sys32.join("nvapi64.dll"), "staged").unwrap();
-        assert_eq!(copy_dlls(base, &out, &sys32, &dlls).unwrap(), ["ntdll.dll", "vulkan-1.dll"]);
+        assert_eq!(copy_dlls(base, &out, &sys32, &dlls, &[]).unwrap(), ["ntdll.dll", "vulkan-1.dll"]);
         assert_eq!(std::fs::read_to_string(sys32.join("nvapi64.dll")).unwrap(), "staged");
         assert!(sys32.join("vulkan-1.dll").is_file() && !sys32.join("ntdll.pdb").exists());
         // A member's DLL that was not built is an error, not a gap.
-        assert!(copy_dlls(base, &out, &sys32, &["user32.dll".to_string()]).is_err());
+        assert!(copy_dlls(base, &out, &sys32, &["user32.dll".to_string()], &[]).is_err());
+        // One whose name differs in this folder gets that one (D1180).
+        let named = [("vulkan_1.dll", "other.dll")];
+        assert_eq!(copy_dlls(base, &out, &sys32, &dlls, &named).unwrap(), ["ntdll.dll", "other.dll"]);
         let _ = std::fs::remove_dir_all(base);
     }
 

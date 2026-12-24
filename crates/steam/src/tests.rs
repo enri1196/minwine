@@ -61,6 +61,8 @@ struct FakeHost {
     no_memory: Cell<bool>,
     /// D1057: what the host's function was told of the game's handlers.
     handled: RefCell<Vec<u64>>,
+    /// D1180: the client's own memory, which the guest's does not reach.
+    theirs: FakeMem,
 }
 
 impl FakeHost {
@@ -148,6 +150,12 @@ impl Host for FakeHost {
         let (raw, bytes) = c.iter().find(|(raw, _)| raw.param == param).expect("a callback is out");
         assert_eq!((raw.param, raw.size), (param, size));
         bytes.clone()
+    }
+    fn read_client(&self, from: u64, to: &mut [u8]) -> bool {
+        self.theirs.read(from, to).is_ok()
+    }
+    fn write_client(&self, to: u64, from: &[u8]) -> bool {
+        self.theirs.write(to, from).is_ok()
     }
     fn free_last_callback(&self, pipe: i32) -> bool {
         self.freed.borrow_mut().push(pipe);
@@ -3271,9 +3279,9 @@ fn the_interfaces_of_d1052_are_bridged() {
     }
     assert_eq!(forwarded, 22);
     assert!(r.h.calls.borrow().is_empty() && r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
-    for slot in [25, 26] {
-        assert_eq!(r.call(op::METHOD, &[utils, slot, 0, 0]), Err(CallError::NotBridged), "{slot}");
-    }
+    assert_eq!(r.call(op::METHOD, &[utils, 26, 0, 0]), Err(CallError::NotBridged));
+    assert_eq!(r.call(op::METHOD, &[utils, 25, 0, 0]), Ok(0), "the destructor is refused (D1180)");
+    assert!(r.h.calls.borrow().is_empty() && r.lines.borrow_mut().drain(..).count() == 1);
 
     for version in ["014", "016"] {
         r.m.put(0xE40, format!("STEAMREMOTESTORAGE_INTERFACE_VERSION{version}\0").as_bytes());
@@ -4453,4 +4461,38 @@ fn the_new_callbacks_are_converted() {
     let w = r.m.get(OUT, 24);
     assert_eq!(&w[..8], &0x55u64.to_le_bytes());
     assert_eq!(&w[8..20], &[1, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0]);
+}
+
+/// D1180: a 32-bit game's DLL copies what the client answers with pointers to.
+#[test]
+fn a_32_bit_game_gets_copies_of_the_clients_memory() {
+    const THEIRS: u64 = 0x7F00_0000_1000;
+    let mut r = Run::new();
+    let bitmap: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    r.h.theirs.put(THEIRS, &bitmap);
+    assert_eq!(r.call(op::CLIENT_READ, &[THEIRS, OUT, bitmap.len() as u64]), Ok(1));
+    assert_eq!(r.m.get(OUT, bitmap.len()), bitmap);
+    assert_eq!(r.call(op::CLIENT_READ, &[THEIRS, OUT, 0]), Ok(1));
+    for (from, to, len) in
+        [(0, OUT, 1), (THEIRS + 199_999, OUT, 2), (THEIRS, WRITABLE - 1, 1), (u64::MAX - 70_000, OUT, 1 << 20)]
+    {
+        assert_eq!(r.call(op::CLIENT_READ, &[from, to, len]), Err(CallError::Fault), "{from:#x}");
+    }
+
+    assert_eq!(r.call(op::CLIENT_WRITE, &[THEIRS + 5, CLIENT, 6]), Ok(1));
+    assert_eq!(r.h.theirs.get(THEIRS + 4, 8), b"\x04SteamC\x0b");
+    for (theirs, game) in [(THEIRS, 0xDEAD_0000), (WRITABLE - 1, CLIENT)] {
+        assert_eq!(r.call(op::CLIENT_WRITE, &[theirs, game, 6]), Err(CallError::Fault), "{theirs:#x}");
+    }
+
+    // The fake host reads texts where they are.
+    let text = c"persona".as_ptr() as u64;
+    r.m.put(OUT, &[0x55; 16]);
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, OUT, 7]), Ok(8), "its length, and nothing written");
+    assert_eq!(r.m.get(OUT, 1), [0x55]);
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, OUT, 8]), Ok(8));
+    assert_eq!(r.m.get(OUT, 9), b"persona\0\x55");
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, 0, 0]), Ok(8));
+    assert_eq!(r.call(op::CLIENT_TEXT, &[0, OUT, 16]), Err(CallError::Fault));
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, 0, 8]), Err(CallError::Fault));
 }

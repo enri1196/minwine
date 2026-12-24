@@ -72,6 +72,7 @@ except hogwarts SteamGameServer015 42 SetMasterServerHeartbeatInterval_DEPRECATE
 except hogwarts SteamGameServer015 43 ForceMasterServerHeartbeat_DEPRECATED no flat export; interfaces.txt says where the slot is from
 except hogwarts SteamUtils011 13 RunFrame no flat export; interfaces.txt says where the slot is from
 except hogwarts STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except hogwarts SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 
 table deadlock-reread windows
 map deadlock-reread SteamApps STEAMAPPS_INTERFACE_VERSION008
@@ -121,6 +122,7 @@ except deadlock-reread STEAMUGC_INTERFACE_VERSION021 96 MarkDownloadedItemAsUnus
 except deadlock-reread STEAMUGC_INTERFACE_VERSION021 97 GetNumDownloadedItems this SDK is older: the slot was added without a new version
 except deadlock-reread STEAMUGC_INTERFACE_VERSION021 98 GetDownloadedItems this SDK is older: the slot was added without a new version
 except deadlock-reread STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except deadlock-reread SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 
 table gowr windows
 map gowr SteamApps STEAMAPPS_INTERFACE_VERSION008
@@ -174,6 +176,7 @@ except gowr STEAMUGC_INTERFACE_VERSION020 0 CreateQueryUserUGCRequest the older 
 except gowr SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gowr SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except gowr STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except gowr SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 
 table clair windows
 map clair SteamMatchmaking SteamMatchMaking009
@@ -243,6 +246,7 @@ except clair-full SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt s
 except clair-full SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except clair-full SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
 except clair-full STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except clair-full SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 
 table tlou windows
 map tlou SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
@@ -296,6 +300,7 @@ except tlou SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says wh
 except tlou SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except tlou SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
 except tlou STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except tlou SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 
 table gow2018 windows
 map gow2018 SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
@@ -356,6 +361,7 @@ except gow2018 SteamUtils010 35 ShowFloatingGamepadTextInput this SDK is older: 
 except gow2018 SteamUtils010 37 DismissFloatingGamepadTextInput this SDK is older: the slot was added without a new version
 except gow2018 SteamUtils010 38 DismissGamepadTextInput this SDK is older: the slot was added without a new version
 except gow2018 STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except gow2018 SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 
 table nier windows
 map nier SteamAppList STEAMAPPLIST_INTERFACE_VERSION001
@@ -465,6 +471,7 @@ except sts2-linux SteamGameServer015 43 ForceMasterServerHeartbeat_DEPRECATED no
 except sts2-linux SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except sts2-linux SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 except sts2-linux STEAMHTMLSURFACE_INTERFACE_VERSION_005 0 DestructISteamHTMLSurface no flat export; interfaces.txt says where the slot is from
+except sts2-linux SteamNetworkingUtils004 25 DestructISteamNetworkingUtils no flat export; interfaces.txt says where the slot is from
 longer sts2-linux STEAMHTMLSURFACE_INTERFACE_VERSION_005 39 the Linux vtable has two destructor slots, the Windows one has one
 
 overloads STEAMUSERSTATS_INTERFACE_VERSION011 no Linux library of its SDK is here; sts2-linux shows the same pairs swapped in STEAMUSERSTATS_INTERFACE_VERSION012

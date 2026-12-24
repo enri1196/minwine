@@ -439,16 +439,19 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     }
     // D787: the Steam client DLL and D837's steam.exe, from the same
     // directory; D790: with the user's own Valve-signed DLL at the client
-    // path when Steam has it.
-    let mut steam_signed_client = false;
+    // path when Steam has it. D1181: the same for the 32-bit client.
+    let mut steam_signed_client = [false; 2];
     if o.steam {
         let source = system32
             .clone()
             .or(beside)
             .ok_or_else(|| std::io::Error::other("--steam: no guest DLL directory beside minwine"))?;
-        let valve = valve_steam_client();
-        steam_signed_client = prefix.install_steam_client(&source, valve.as_deref())?;
-        if !steam_signed_client {
+        let valve = [
+            valve_steam_client(steam_abi::CLIENT_DLL, prefix::is_pe32plus_dll),
+            valve_steam_client(steam_abi::CLIENT_DLL_32, prefix::is_pe32_dll),
+        ];
+        steam_signed_client = prefix.install_steam_client(&source, valve.each_ref().map(Option::as_deref))?;
+        if !steam_signed_client[0] {
             eprintln!(
                 "minwine: steam: no Valve steamclient64.dll (PE32+) in the Steam root (~/.steam/root); the game gets \
                  minwine's bridge at the client path, which a SteamStub-wrapped game rejects (D790)"
@@ -528,26 +531,28 @@ fn provide(id: u32) -> Option<std::sync::Arc<dyn runtime::extension::Extension>>
 }
 
 /// D837: what `--steam` asks of the runtime: the Steam extension, and with
-/// the user's Valve-signed client DLL (D790) its exports redirected to the
-/// bridge beside it.
-fn steam_host(signed_client: bool) -> runtime::extension::HostSetup {
-    let redirects = if signed_client {
-        vec![runtime::modules::ExportRedirect {
-            module: steam::client_dll_path(),
-            target: steam::client_dir_path(steam_abi::BRIDGE_DLL),
-        }]
-    } else {
-        Vec::new()
-    };
+/// the user's Valve-signed client DLLs (D790, D1181) their exports redirected
+/// to the bridges beside them.
+fn steam_host(signed_client: [bool; 2]) -> runtime::extension::HostSetup {
+    let redirects = steam_abi::CLIENTS
+        .into_iter()
+        .zip(signed_client)
+        .filter(|&(_, signed)| signed)
+        .map(|((client, bridge), _)| runtime::modules::ExportRedirect {
+            module: steam::client_dir_path(client),
+            target: steam::client_dir_path(bridge),
+        })
+        .collect();
     runtime::extension::HostSetup { extensions: vec![steam_abi::EXTENSION_ID], redirects }
 }
 
-/// D790: the bytes of the user's Valve-signed `steamclient64.dll`, in the
-/// Steam root `~/.steam/root`, when it is a PE32+ x64 DLL. Read only.
-fn valve_steam_client() -> Option<Vec<u8>> {
+/// D790: the bytes of the user's Valve-signed client DLL `name`, in the
+/// Steam root `~/.steam/root`, when `right` says it is a DLL of its kind.
+/// Read only.
+fn valve_steam_client(name: &str, right: fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    let bytes = std::fs::read(home.join(".steam/root").join(steam_abi::CLIENT_DLL)).ok()?;
-    prefix::is_pe32plus_dll(&bytes).then_some(bytes)
+    let bytes = std::fs::read(home.join(".steam/root").join(name)).ok()?;
+    right(&bytes).then_some(bytes)
 }
 
 /// `minwine desktop-entry` (D375): the entry on standard output, or in the

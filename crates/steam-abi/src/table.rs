@@ -2,7 +2,7 @@
 //! The interfaces, exports, structs and callbacks of
 //! `api/steam/interfaces.txt` (D787, D788, D1045).
 
-use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Layout, Method, Responder, Ret, Role};
+use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Layout, Method, Responder, Ret, Role, x86};
 
 pub static EXPORTS: &[Export] = &[
     Export { name: "Breakpad_SteamMiniDumpInit", kind: ExportKind::Stub },
@@ -134,7 +134,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 2, linux: 2, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
         Method { slot: 3, linux: 3, name: "InitiateGameConnection_DEPRECATED", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::Int, Arg::U16, Arg::Bool] },
         Method { slot: 4, linux: 4, name: "TerminateGameConnection_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::U16] },
-        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Ptr, Arg::Int, Arg::Str] },
+        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int, Arg::Int, Arg::Str] },
         Method { slot: 6, linux: 6, name: "GetUserDataFolder", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::PathOut(1), Arg::Int] },
         Method { slot: 7, linux: 7, name: "StartVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
         Method { slot: 8, linux: 8, name: "StopVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
@@ -311,7 +311,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 2, linux: 2, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
         Method { slot: 3, linux: 3, name: "InitiateGameConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::Int, Arg::U16, Arg::Bool] },
         Method { slot: 4, linux: 4, name: "TerminateGameConnection", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::U16] },
-        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Ptr, Arg::Int, Arg::Str] },
+        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int, Arg::Int, Arg::Str] },
         Method { slot: 6, linux: 6, name: "GetUserDataFolder", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::PathOut(1), Arg::Int] },
         Method { slot: 7, linux: 7, name: "StartVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
         Method { slot: 8, linux: 8, name: "StopVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
@@ -466,7 +466,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 2, linux: 2, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
         Method { slot: 3, linux: 3, name: "InitiateGameConnection_DEPRECATED", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::Int, Arg::U16, Arg::Bool] },
         Method { slot: 4, linux: 4, name: "TerminateGameConnection_DEPRECATED", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::U16] },
-        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Ptr, Arg::Int, Arg::Str] },
+        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int, Arg::Int, Arg::Str] },
         Method { slot: 6, linux: 6, name: "GetUserDataFolder", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::PathOut(1), Arg::Int] },
         Method { slot: 7, linux: 7, name: "StartVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
         Method { slot: 8, linux: 8, name: "StopVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
@@ -861,7 +861,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 2, linux: 2, name: "GetSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[] },
         Method { slot: 3, linux: 3, name: "InitiateGameConnection", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int, Arg::Int, Arg::Int, Arg::U16, Arg::Bool] },
         Method { slot: 4, linux: 4, name: "TerminateGameConnection", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::U16] },
-        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Ptr, Arg::Int, Arg::Str] },
+        Method { slot: 5, linux: 5, name: "TrackAppUsageEvent", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int, Arg::Int, Arg::Str] },
         Method { slot: 6, linux: 6, name: "GetUserDataFolder", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::PathOut(1), Arg::Int] },
         Method { slot: 7, linux: 7, name: "StartVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
         Method { slot: 8, linux: 8, name: "StopVoiceRecording", conv: Conv::Forward, ret: Ret::Void, args: &[] },
@@ -1107,9 +1107,9 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 5, linux: 5, name: "CloseP2PChannelWithUser", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Int] },
         Method { slot: 6, linux: 6, name: "GetP2PSessionState", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr] },
         Method { slot: 7, linux: 7, name: "AllowP2PPacketRelay", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Bool] },
-        Method { slot: 8, linux: 8, name: "CreateListenSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Mem(20), Arg::U16, Arg::Bool] },
+        Method { slot: 8, linux: 8, name: "CreateListenSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::U16, Arg::Bool] },
         Method { slot: 9, linux: 9, name: "CreateP2PConnectionSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::Int, Arg::Bool] },
-        Method { slot: 10, linux: 10, name: "CreateConnectionSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Mem(20), Arg::U16, Arg::Int] },
+        Method { slot: 10, linux: 10, name: "CreateConnectionSocket", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::U16, Arg::Int] },
         Method { slot: 11, linux: 11, name: "DestroySocket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Bool] },
         Method { slot: 12, linux: 12, name: "DestroyListenSocket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Bool] },
         Method { slot: 13, linux: 13, name: "SendDataOnSocket", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Bool] },
@@ -1322,7 +1322,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 31, linux: 31, name: "PlaylistDidChange", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
     ] },
     Interface { version: "STEAMHTMLSURFACE_INTERFACE_VERSION_004", slots: 37, methods: &[
-        Method { slot: 0, linux: 0, name: "DestructISteamHTMLSurface", conv: Conv::Refuse, ret: Ret::Void, args: &[] },
+        Method { slot: 0, linux: 0, name: "DestructISteamHTMLSurface", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int] },
         Method { slot: 1, linux: 2, name: "Init", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
         Method { slot: 2, linux: 3, name: "Shutdown", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
         Method { slot: 3, linux: 4, name: "CreateBrowser", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Str, Arg::Str] },
@@ -2240,6 +2240,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 22, linux: 22, name: "SteamNetworkingIPAddr_GetFakeIPType", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr] },
         Method { slot: 23, linux: 23, name: "SteamNetworkingIdentity_ToString", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Ptr, Arg::Ptr, Arg::Int] },
         Method { slot: 24, linux: 24, name: "SteamNetworkingIdentity_ParseString", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr, Arg::Str] },
+        Method { slot: 25, linux: 25, name: "DestructISteamNetworkingUtils", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int] },
     ] },
     Interface { version: "SteamNetworkingFakeUDPPort001", slots: 4, methods: &[
         Method { slot: 0, linux: 0, name: "DestroyFakeUDPPort", conv: Conv::Destroy, ret: Ret::Void, args: &[] },
@@ -2552,7 +2553,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 9, linux: 9, name: "StoreUserStats", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
     ] },
     Interface { version: "STEAMHTMLSURFACE_INTERFACE_VERSION_005", slots: 38, methods: &[
-        Method { slot: 0, linux: 0, name: "DestructISteamHTMLSurface", conv: Conv::Refuse, ret: Ret::Void, args: &[] },
+        Method { slot: 0, linux: 0, name: "DestructISteamHTMLSurface", conv: Conv::Refuse, ret: Ret::Void, args: &[Arg::Int] },
         Method { slot: 1, linux: 2, name: "Init", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
         Method { slot: 2, linux: 3, name: "Shutdown", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
         Method { slot: 3, linux: 4, name: "CreateBrowser", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Str, Arg::Str] },
@@ -3975,4 +3976,91 @@ pub static CALLBACKS: &[Callback] = &[
         Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
         Field { windows: 8, linux: 8, size: 1, role: Role::Plain },
     ] } },
+];
+
+pub static X86_CALLBACKS: &[x86::Callback] = &[
+    x86::Callback { id: 4502, size: 48, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Bgra },
+        x86::Field { x64: 16, x86: 8, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 20, x86: 12, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 24, x86: 16, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 28, x86: 20, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 32, x86: 24, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 36, x86: 28, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 40, x86: 32, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 44, x86: 36, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 48, x86: 40, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 52, x86: 44, size: 4, kind: x86::Kind::Plain },
+    ] },
+    x86::Callback { id: 4503, size: 20, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 16, x86: 8, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 24, x86: 12, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 32, x86: 16, size: 1, kind: x86::Kind::Plain },
+    ] },
+    x86::Callback { id: 4505, size: 24, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 16, x86: 8, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 24, x86: 12, size: 1, kind: x86::Kind::Plain },
+        x86::Field { x64: 32, x86: 16, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 40, x86: 20, size: 1, kind: x86::Kind::Plain },
+    ] },
+    x86::Callback { id: 4506, size: 12, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 16, x86: 8, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4507, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4508, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4513, size: 20, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 4, x86: 4, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 8, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 16, x86: 12, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 24, x86: 16, size: 1, kind: x86::Kind::Plain },
+        x86::Field { x64: 25, x86: 17, size: 1, kind: x86::Kind::Plain },
+    ] },
+    x86::Callback { id: 4514, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4515, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4516, size: 12, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 16, x86: 8, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4521, size: 28, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+        x86::Field { x64: 16, x86: 8, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 20, x86: 12, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 24, x86: 16, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 28, x86: 20, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 32, x86: 24, size: 4, kind: x86::Kind::Plain },
+    ] },
+    x86::Callback { id: 4523, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4524, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
+    x86::Callback { id: 4525, size: 8, fields: &[
+        x86::Field { x64: 0, x86: 0, size: 4, kind: x86::Kind::Plain },
+        x86::Field { x64: 8, x86: 4, size: 4, kind: x86::Kind::Text },
+    ] },
 ];

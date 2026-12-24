@@ -1640,3 +1640,29 @@ Spacewar (app 480). Relations and sizes only.
 
 - **`DestroyAllInterfaces`** is called by none of the shutdown paths in
   `steam_api64.dll` of God of War Ragnarök, The Last of Us and The Witcher 3.
+
+## The 32-bit client (D1180, D1181)
+
+Read on 2026-12-24 from `steamclient.dll` in the Linux client's `legacycompat`
+folder: 23238808 bytes, sha256 `60af67757a081fd4`, not committed.
+
+- **Exports.** The 41 names of the 64-bit DLL, no forwarder, and at least 16 bytes
+  from one to the next.
+- **`steamclient32-pops.txt`** has the bytes each interface method takes off the
+  stack. The vtables were found through their run-time type information, one
+  adapter class for each interface version, and each method was followed to its
+  `ret n`. The file says which slots gave none.
+- **What the pops show.** A CSteamID, a SteamAPICall_t and every other 64-bit
+  number by value takes 8 bytes. A `bool`, a `uint8` and a `uint16` take 4. A
+  method that returns a CSteamID or a struct takes 4 more, for the hidden pointer.
+- **The networking message.** The function that makes one (`0x38993c20` and on)
+  stores the data's address at 0, its size at 4, zero at 8 (the connection), 12 and
+  16 (the identity's kind and size), 0x98, 0xA0 and 0xA8 (three 64-bit numbers),
+  the two functions at 0xB0 and 0xB4, -1 at 0xB8 (the channel), zero at 0xBC (the
+  flags) and 16 bits of zero at 0xC8 (the lane). So the identity follows the
+  connection at once, with no gap in front of it.
+- **Struct layouts.** `cargo xtask steam-gen --layouts` compiled every struct of
+  the description for `x86_64-w64-mingw32`, `i686-w64-mingw32` and
+  `x86_64-unknown-linux-gnu` with an assertion for each size and offset: all hold.
+- **The live runs.** `cargo xtask steam-check --bridge` and `--x86 --bridge`, one
+  after the other as app 480 against the same client: 133 equal lines each.

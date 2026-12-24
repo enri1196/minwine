@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::defs;
+use crate::guest::wow64_name;
 use crate::util::{self, Result};
 
 /// Plan §3: every host crate except `sys` uses the workspace lints
@@ -1058,12 +1059,6 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
 const SDK_STALE_DECORATIONS: &[(&str, &str, Option<u32>)] =
     &[("ntdll", "RtlProcessFlsData", Some(8)), ("xaudio2_9", "CreateFX", None)];
 
-/// The file name in SysWOW64 of the guest crate `lib`'s DLL.
-fn wow64_name(root: &Path, lib: &str) -> String {
-    let name = crate::guest::installed_name(&root.join("guest-dlls"), Path::new(&format!("{lib}.dll")));
-    name.to_string_lossy().into_owned()
-}
-
 /// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
 /// (D1126, D1129):
 /// - is a PE32 image at [`x86_image_base`] of its [`GUEST_DLLS`] base and
@@ -1093,7 +1088,10 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
     let mut stack = StackBytes::default();
     for lib in crate::guest::WOW64_DLLS {
         let dll = wow64_name(root, lib);
-        let Some(def) = defs_by_dll.get(&dll) else {
+        // Its `exports.def` and GUEST_DLLS have the 64-bit DLL's name (D1180).
+        let own = crate::guest::installed_name(&root.join("guest-dlls"), Path::new(&format!("{lib}.dll")));
+        let own = own.to_string_lossy();
+        let Some(def) = defs_by_dll.get(&*own) else {
             errs.push(format!("syswow64: {dll} has no exports.def"));
             continue;
         };
@@ -1105,7 +1103,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             errs.push(format!("syswow64: {dll} is not a PE32 image"));
             continue;
         }
-        let Some(&(_, base, allowed)) = GUEST_DLLS.iter().find(|(name, _, _)| *name == dll) else {
+        let Some(&(_, base, allowed)) = GUEST_DLLS.iter().find(|(name, _, _)| *name == own) else {
             errs.push(format!("syswow64: {dll} is not in xtask's GUEST_DLLS"));
             continue;
         };
@@ -1190,11 +1188,13 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             "combase" => &["ole32", "runtimeobject"],
             "riched20" | "msftedit" | "vulkan-1" => &[],
             // C++ names and __cdecl functions: nothing decorated.
-            "msvcp140" | "msvcp140_2" => &[],
+            "msvcp140" | "msvcp140_2" | "steamclient64" => &[],
             _ => &[lib],
         };
         let mut sdk = std::collections::BTreeMap::new();
-        if sdk_libs.is_empty() {
+        if lib == "steamclient64" {
+            sdk.extend(def.exports.iter().map(|e| (e.name.clone(), None)));
+        } else if sdk_libs.is_empty() {
             // A window procedure's four arguments.
             sdk.insert("RichEditANSIWndProc".to_string(), Some(16));
         }

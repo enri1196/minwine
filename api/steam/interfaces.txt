@@ -1,8 +1,16 @@
 # minwine's description of the Steam client's interfaces and exports
 # (D787). `cargo xtask steam-gen` turns it into
-# crates/steam-abi/src/table.rs, guest-dlls/steamclient64/src/thunks.rs
-# and guest-dlls/steamclient64/exports.def; `steam-gen --check` (in ci)
-# says when they are stale.
+# crates/steam-abi/src/table.rs, guest-dlls/steamclient64/src/thunks.rs and
+# thunks_x86.rs (the 32-bit steamclient.dll's, D1180) and
+# guest-dlls/steamclient64/exports.def; `steam-gen --check` (in ci) says when
+# they are stale. `steam-gen --layouts` has clang compute every struct's sizes
+# and offsets for the three targets (64-bit and 32-bit Windows, Linux) and
+# compares them.
+#
+# The 32-bit methods are __thiscall: each takes its arguments off the stack, so
+# how wide a line says they are must be right (D1180). A test compares the bytes
+# each method pops with those Valve's own 32-bit DLL's pops
+# (docs/m11-evidence/steam-layer/steamclient32-pops.txt).
 #
 # Where it comes from (D787 "Sources"); nothing here is from the
 # Steamworks SDK's headers or steam_api.json:
@@ -39,13 +47,13 @@
 #                       queues each event; the guest's function runs on the
 #                       thread whose call raised it, one for the process
 #       release-request forward, then free the host response object of the
-#                       server-list request argument 0 names, dropping its
-#                       queued calls (D915)
+#                       server-list request argument 0 (a handle) names,
+#                       dropping its queued calls (D915)
 #       cancel-query    the same for the server query argument 0 names
 #       local-file-change  forward; a name whose path type (argument 2)
 #                       comes back absolute is a host path, given as
 #                       host-path gives one; any other is an API name, as
-#                       it is (D915, D1043)
+#                       it is (D915, D1043). It returns text
 #       api-call-result GetAPICallResult(call, buffer, size, expected id,
 #                       failed), always bool int ptr int int ptr: the result
 #                       is written in the Windows layout of the expected id,
@@ -102,7 +110,27 @@
 #       host-path       a const char * the client owns, naming a host path:
 #                       the guest gets the DOS path in UTF-8, in memory the
 #                       host keeps, one per path; NULL is NULL (D1043)
+#       text            a const char * the client owns (D1180). It lies above
+#                       4 GiB, so a 32-bit game gets a copy, at one address for
+#                       each of the client's
+#       data-<n>        the address of n bytes of the client's: the same
+#       handle          a pointer of the client's that nobody reads, an
+#                       HServerListRequest: a 32-bit game gets a small number
+#                       for it
 #     argument: int ptr str fnptr
+#       int             32 bits, signed or not, and an enum: never a 64-bit
+#                       number, which takes two words of a 32-bit stack
+#       i64             64 bits: a CSteamID, a SteamAPICall_t, a handle that is
+#                       a uint64, by value (D1180)
+#       handle          what a method returned as handle
+#       strings         a const SteamParamStringArray_t *: a 32-bit game's
+#                       pointers are widened for the call
+#       pointers:<n>    a const void * const *, as many as argument <n>, an int,
+#                       says: the same
+#       text-out        a const char ** the client writes the address of a text
+#                       of its own to: as the return word text
+#                       A method with one of the last four, or that returns
+#                       text, data or a handle, has no path and no pump
 #       f32 f64         a float or a double by value, never int: Windows
 #                       passes it in the XMM register of its position, Linux
 #                       in the next free one (D1042). A pointer to one is ptr.
@@ -155,7 +183,7 @@
 #                       method with a plain return, no path and no response
 #                       object.
 #       net-options:<n> a const SteamNetworkingConfigValue_t * to as many
-#                       options, 16 bytes each on both sides, as argument <n>,
+#                       options, 16 bytes each on every side, as argument <n>,
 #                       an int, says (D1053): at most 1024. A function in one
 #                       goes to the client as net-config-set gives it, in a
 #                       copy of the array; one that cannot be given to the
@@ -221,11 +249,16 @@
 #
 # callback <id> <Name> <member>:<kind>[*<count>] ...
 #     a callback or call-result struct (D788). Windows lays it out with
-#     8-byte packing, Linux with 4; the generator computes both. A callback
+#     8-byte packing, Linux with 4; the generator computes both, and 32-bit
+#     Windows' for one with pointers in it. A callback
 #     the file lacks reaches the game as the Linux client lays it out,
 #     logged once per id.
-#     kind: u8 bool i16 u16 i32 u32 enum f32 u64 i64 steamid f64 ptr, or the
-#       <Name> of a struct line: one struct, never an array of them (D1045)
+#     kind: u8 bool i16 u16 i32 u32 enum f32 u64 i64 steamid f64 text bgra, or
+#       the <Name> of a struct line: one struct, never an array of them (D1045)
+#       text            a const char * the client owns; a 32-bit game gets a
+#                       copy that lives as long as the callback (D1180)
+#       bgra            the address of a picture of 4 bytes a pixel, whose width
+#                       and height are the two u32 members after it: the same
 #       steamid         a CSteamID: 8 bytes, 1-byte aligned on both sides
 #                       (D915: a shipped steam_api64.dll's gameserveritem_t
 #                       holds one at offset 364, and lsteamclient packs
@@ -431,9 +464,9 @@ interface SteamUser023 33
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-3  InitiateGameConnection_DEPRECATED     forward   i32 ptr int int int u16 bool social
+3  InitiateGameConnection_DEPRECATED     forward   i32 ptr int i64 int u16 bool social
 4  TerminateGameConnection_DEPRECATED    forward   void int u16 social
-5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
+5  TrackAppUsageEvent                    refuse    void i64 int str why=deprecated
 6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   forward   void
 8  StopVoiceRecording                    forward   void
@@ -443,12 +476,12 @@ interface SteamUser023 33
 12 GetVoiceOptimalSampleRate             forward   u32
 13 GetAuthSessionTicket                  forward   u32 ptr int ptr ptr
 14 GetAuthTicketForWebApi                forward   u32 ptr
-15 BeginAuthSession                      forward   i32 ptr int int
-16 EndAuthSession                        forward   void int
+15 BeginAuthSession                      forward   i32 ptr int i64
+16 EndAuthSession                        forward   void i64
 17 CancelAuthTicket                      forward   void int
-18 UserHasLicenseForApp                  forward   i32 int int
+18 UserHasLicenseForApp                  forward   i32 i64 int
 19 BIsBehindNAT                          forward   bool
-20 AdvertiseGame                         forward   void int int u16 social
+20 AdvertiseGame                         forward   void i64 int u16 social
 21 RequestEncryptedAppTicket             forward   u64 ptr int
 22 GetEncryptedAppTicket                 forward   bool ptr int ptr
 23 GetGameBadgeLevel                     forward   i32 int bool
@@ -495,16 +528,16 @@ interface SteamUtils010 39
 1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
 3  GetServerRealTime                     forward   u32
-4  GetIPCountry                          forward   u64
+4  GetIPCountry                          forward   text
 5  GetImageSize                          forward   bool int ptr ptr
 6  GetImageRGBA                          forward   bool int ptr int
 7  GetCSERIPPort                         forward   bool ptr ptr
 8  GetCurrentBatteryPower                forward   u8
 9  GetAppID                              forward   u32
 10 SetOverlayNotificationPosition        forward   void int
-11 IsAPICallCompleted                    forward   bool int ptr
-12 GetAPICallFailureReason               forward   i32 int
-13 GetAPICallResult                      api-call-result bool int ptr int int ptr
+11 IsAPICallCompleted                    forward   bool i64 ptr
+12 GetAPICallFailureReason               forward   i32 i64
+13 GetAPICallResult                      api-call-result bool i64 ptr int int ptr
 14 RunFrame                              forward   void pump
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
@@ -514,7 +547,7 @@ interface SteamUtils010 39
 20 ShowGamepadTextInput                  forward   bool int int str int str
 21 GetEnteredGamepadTextLength           forward   u32
 22 GetEnteredGamepadTextInput            forward   bool ptr int
-23 GetSteamUILanguage                    forward   u64
+23 GetSteamUILanguage                    forward   text
 24 IsSteamRunningInVR                    forward   bool
 25 SetOverlayNotificationInset           forward   void int int
 26 IsSteamInBigPictureMode               forward   bool
@@ -523,7 +556,7 @@ interface SteamUtils010 39
 29 SetVRHeadsetStreamingEnabled          forward   void bool
 30 IsSteamChinaLauncher                  forward   bool
 31 InitFilterText                        forward   bool int
-32 FilterText                            forward   i32 int int str ptr int
+32 FilterText                            forward   i32 int i64 str ptr int
 33 GetIPv6ConnectivityState              forward   i32 int
 34 IsSteamRunningOnSteamDeck             forward   bool
 35 ShowFloatingGamepadTextInput          forward   bool int int int int int
@@ -630,16 +663,16 @@ interface SteamUtils007 30
 1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
 3  GetServerRealTime                     forward   u32
-4  GetIPCountry                          forward   u64
+4  GetIPCountry                          forward   text
 5  GetImageSize                          forward   bool int ptr ptr
 6  GetImageRGBA                          forward   bool int ptr int
 7  GetCSERIPPort                         forward   bool ptr ptr
 8  GetCurrentBatteryPower                forward   u8
 9  GetAppID                              forward   u32
 10 SetOverlayNotificationPosition        forward   void int
-11 IsAPICallCompleted                    forward   bool int ptr
-12 GetAPICallFailureReason               forward   i32 int
-13 GetAPICallResult                      api-call-result bool int ptr int int ptr
+11 IsAPICallCompleted                    forward   bool i64 ptr
+12 GetAPICallFailureReason               forward   i32 i64
+13 GetAPICallResult                      api-call-result bool i64 ptr int int ptr
 14 RunFrame                              forward   void pump
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
@@ -649,7 +682,7 @@ interface SteamUtils007 30
 20 ShowGamepadTextInput                  forward   bool int int str int str
 21 GetEnteredGamepadTextLength           forward   u32
 22 GetEnteredGamepadTextInput            forward   bool ptr int
-23 GetSteamUILanguage                    forward   u64
+23 GetSteamUILanguage                    forward   text
 24 IsSteamRunningInVR                    forward   bool
 25 SetOverlayNotificationInset           forward   void int int
 
@@ -670,9 +703,9 @@ interface SteamUser017 24
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-3  InitiateGameConnection                forward   i32 ptr int int int u16 bool social
+3  InitiateGameConnection                forward   i32 ptr int i64 int u16 bool social
 4  TerminateGameConnection               forward   void int u16 social
-5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
+5  TrackAppUsageEvent                    refuse    void i64 int str why=deprecated
 6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   forward   void
 8  StopVoiceRecording                    forward   void
@@ -681,12 +714,12 @@ interface SteamUser017 24
 11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
 12 GetVoiceOptimalSampleRate             forward   u32
 13 GetAuthSessionTicket                  forward   u32 ptr int ptr
-14 BeginAuthSession                      forward   i32 ptr int int
-15 EndAuthSession                        forward   void int
+14 BeginAuthSession                      forward   i32 ptr int i64
+15 EndAuthSession                        forward   void i64
 16 CancelAuthTicket                      forward   void int
-17 UserHasLicenseForApp                  forward   i32 int int
+17 UserHasLicenseForApp                  forward   i32 i64 int
 18 BIsBehindNAT                          forward   bool
-19 AdvertiseGame                         forward   void int int u16 social
+19 AdvertiseGame                         forward   void i64 int u16 social
 20 RequestEncryptedAppTicket             forward   u64 ptr int
 21 GetEncryptedAppTicket                 forward   bool ptr int ptr
 22 GetGameBadgeLevel                     forward   i32 int bool
@@ -713,8 +746,8 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 1  BIsLowViolence                        forward   bool
 2  BIsCybercafe                          forward   bool
 3  BIsVACBanned                          forward   bool
-4  GetCurrentGameLanguage                forward   u64
-5  GetAvailableGameLanguages             forward   u64
+4  GetCurrentGameLanguage                forward   text
+5  GetAvailableGameLanguages             forward   text
 6  BIsSubscribedApp                      forward   bool int
 7  BIsDlcInstalled                       forward   bool int
 8  GetEarliestPurchaseUnixTime           forward   u32 int
@@ -730,7 +763,7 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
-21 GetLaunchQueryParam                   forward   u64 str
+21 GetLaunchQueryParam                   forward   text str
 22 GetDlcDownloadProgress                forward   bool int ptr ptr
 23 GetAppBuildId                         forward   i32
 24 RequestAllProofOfPurchaseKeys         forward   void
@@ -768,27 +801,27 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 9  GetAchievementAndUnlockTime           forward   bool str ptr ptr
 10 StoreStats                            forward   bool
 11 GetAchievementIcon                    forward   i32 str
-12 GetAchievementDisplayAttribute        forward   u64 str str
+12 GetAchievementDisplayAttribute        forward   text str str
 13 IndicateAchievementProgress           forward   bool str int int
 14 GetNumAchievements                    forward   u32
-15 GetAchievementName                    forward   u64 int
-16 RequestUserStats                      forward   u64 int
-17 GetUserStatFloat                      forward   bool int str ptr linux=18
-18 GetUserStatInt32                      forward   bool int str ptr linux=17
-19 GetUserAchievement                    forward   bool int str ptr
-20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
+15 GetAchievementName                    forward   text int
+16 RequestUserStats                      forward   u64 i64
+17 GetUserStatFloat                      forward   bool i64 str ptr linux=18
+18 GetUserStatInt32                      forward   bool i64 str ptr linux=17
+19 GetUserAchievement                    forward   bool i64 str ptr
+20 GetUserAchievementAndUnlockTime       forward   bool i64 str ptr ptr
 21 ResetAllStats                         forward   bool bool
 22 FindOrCreateLeaderboard               forward   u64 str int int social
 23 FindLeaderboard                       forward   u64 str
-24 GetLeaderboardName                    forward   u64 int
-25 GetLeaderboardEntryCount              forward   i32 int
-26 GetLeaderboardSortMethod              forward   i32 int
-27 GetLeaderboardDisplayType             forward   i32 int
-28 DownloadLeaderboardEntries            forward   u64 int int int int
-29 DownloadLeaderboardEntriesForUsers    forward   u64 int ptr int
-30 GetDownloadedLeaderboardEntry         forward   bool int int out:LeaderboardEntry_t ptr int
-31 UploadLeaderboardScore                forward   u64 int int int ptr int social
-32 AttachLeaderboardUGC                  forward   u64 int int social
+24 GetLeaderboardName                    forward   text i64
+25 GetLeaderboardEntryCount              forward   i32 i64
+26 GetLeaderboardSortMethod              forward   i32 i64
+27 GetLeaderboardDisplayType             forward   i32 i64
+28 DownloadLeaderboardEntries            forward   u64 i64 int int int
+29 DownloadLeaderboardEntriesForUsers    forward   u64 i64 ptr int
+30 GetDownloadedLeaderboardEntry         forward   bool i64 int out:LeaderboardEntry_t ptr int
+31 UploadLeaderboardScore                forward   u64 i64 int int ptr int social
+32 AttachLeaderboardUGC                  forward   u64 i64 i64 social
 33 GetNumberOfCurrentPlayers             forward   u64
 34 RequestGlobalAchievementPercentages   forward   u64
 35 GetMostAchievedAchievementInfo        forward   i32 ptr int ptr ptr
@@ -862,9 +895,9 @@ interface SteamUser021 32
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-3  InitiateGameConnection_DEPRECATED     forward   i32 ptr int int int u16 bool social
+3  InitiateGameConnection_DEPRECATED     forward   i32 ptr int i64 int u16 bool social
 4  TerminateGameConnection_DEPRECATED    forward   void int u16 social
-5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
+5  TrackAppUsageEvent                    refuse    void i64 int str why=deprecated
 6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   forward   void
 8  StopVoiceRecording                    forward   void
@@ -873,12 +906,12 @@ interface SteamUser021 32
 11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
 12 GetVoiceOptimalSampleRate             forward   u32
 13 GetAuthSessionTicket                  forward   u32 ptr int ptr
-14 BeginAuthSession                      forward   i32 ptr int int
-15 EndAuthSession                        forward   void int
+14 BeginAuthSession                      forward   i32 ptr int i64
+15 EndAuthSession                        forward   void i64
 16 CancelAuthTicket                      forward   void int
-17 UserHasLicenseForApp                  forward   i32 int int
+17 UserHasLicenseForApp                  forward   i32 i64 int
 18 BIsBehindNAT                          forward   bool
-19 AdvertiseGame                         forward   void int int u16 social
+19 AdvertiseGame                         forward   void i64 int u16 social
 20 RequestEncryptedAppTicket             forward   u64 ptr int
 21 GetEncryptedAppTicket                 forward   bool ptr int ptr
 22 GetGameBadgeLevel                     forward   i32 int bool
@@ -920,42 +953,42 @@ interface SteamInput005 47
 7  EnableDeviceCallbacks                 forward   void
 8  EnableActionEventCallbacks            action-event void fnptr
 9  GetActionSetHandle                    forward   u64 str
-10 ActivateActionSet                     forward   void int int
-11 GetCurrentActionSet                   forward   u64 int
-12 ActivateActionSetLayer                forward   void int int
-13 DeactivateActionSetLayer              forward   void int int
-14 DeactivateAllActionSetLayers          forward   void int
-15 GetActiveActionSetLayers              forward   i32 int ptr
+10 ActivateActionSet                     forward   void i64 i64
+11 GetCurrentActionSet                   forward   u64 i64
+12 ActivateActionSetLayer                forward   void i64 i64
+13 DeactivateActionSetLayer              forward   void i64 i64
+14 DeactivateAllActionSetLayers          forward   void i64
+15 GetActiveActionSetLayers              forward   i32 i64 ptr
 16 GetDigitalActionHandle                forward   u64 str
-17 GetDigitalActionData                  forward   sret-2 int int
-18 GetDigitalActionOrigins               forward   i32 int int int ptr
-19 GetStringForDigitalActionName         forward   u64 int
+17 GetDigitalActionData                  forward   sret-2 i64 i64
+18 GetDigitalActionOrigins               forward   i32 i64 i64 i64 ptr
+19 GetStringForDigitalActionName         forward   text i64
 20 GetAnalogActionHandle                 forward   u64 str
-21 GetAnalogActionData                   forward   sret-13 int int
-22 GetAnalogActionOrigins                forward   i32 int int int ptr
+21 GetAnalogActionData                   forward   sret-13 i64 i64
+22 GetAnalogActionOrigins                forward   i32 i64 i64 i64 ptr
 23 GetGlyphPNGForActionOrigin            forward   host-path int int int
 24 GetGlyphSVGForActionOrigin            forward   host-path int int
 25 GetGlyphForActionOrigin_Legacy        forward   host-path int
-26 GetStringForActionOrigin              forward   u64 int
-27 GetStringForAnalogActionName          forward   u64 int
-28 StopAnalogActionMomentum              forward   void int int
-29 GetMotionData                         forward   sret-40 int
-30 TriggerVibration                      forward   void int u16 u16
-31 TriggerVibrationExtended              forward   void int u16 u16 u16 u16
-32 TriggerSimpleHapticEvent              forward   void int int u8 i8 u8 i8
-33 SetLEDColor                           forward   void int u8 u8 u8 int
-34 Legacy_TriggerHapticPulse             forward   void int int u16
-35 Legacy_TriggerRepeatedHapticPulse     forward   void int int u16 u16 u16 int
-36 ShowBindingPanel                      forward   bool int
-37 GetInputTypeForHandle                 forward   i32 int
+26 GetStringForActionOrigin              forward   text int
+27 GetStringForAnalogActionName          forward   text i64
+28 StopAnalogActionMomentum              forward   void i64 i64
+29 GetMotionData                         forward   sret-40 i64
+30 TriggerVibration                      forward   void i64 u16 u16
+31 TriggerVibrationExtended              forward   void i64 u16 u16 u16 u16
+32 TriggerSimpleHapticEvent              forward   void i64 int u8 i8 u8 i8
+33 SetLEDColor                           forward   void i64 u8 u8 u8 int
+34 Legacy_TriggerHapticPulse             forward   void i64 int u16
+35 Legacy_TriggerRepeatedHapticPulse     forward   void i64 int u16 u16 u16 int
+36 ShowBindingPanel                      forward   bool i64
+37 GetInputTypeForHandle                 forward   i32 i64
 38 GetControllerForGamepadIndex          forward   u64 int
-39 GetGamepadIndexForController          forward   i32 int
-40 GetStringForXboxOrigin                forward   u64 int
+39 GetGamepadIndexForController          forward   i32 i64
+40 GetStringForXboxOrigin                forward   text int
 41 GetGlyphForXboxOrigin                 forward   host-path int
-42 GetActionOriginFromXboxOrigin         forward   i32 int int
+42 GetActionOriginFromXboxOrigin         forward   i32 i64 int
 43 TranslateActionOrigin                 forward   i32 int int
-44 GetDeviceBindingRevision              forward   bool int ptr ptr
-45 GetRemotePlaySessionID                forward   u32 int
+44 GetDeviceBindingRevision              forward   bool i64 ptr ptr
+45 GetRemotePlaySessionID                forward   u32 i64
 46 GetSessionInputConfigurationSettings  forward   u16
 
 # ------------------------------------------------------------- callbacks
@@ -1207,26 +1240,26 @@ callback 4002 VolumeHasChanged_t m_flNewVolume:f32
 # again under another handle, is not on it either: its two members and their order
 # are the client's code, its name is ours.
 callback 4501 HTML_BrowserReady_t unBrowserHandle:u32
-callback 4502 HTML_NeedsPaint_t unBrowserHandle:u32 pBGRA:ptr unWide:u32 unTall:u32 unUpdateX:u32 unUpdateY:u32 unUpdateWide:u32 unUpdateTall:u32 unScrollX:u32 unScrollY:u32 flPageScale:f32 unPageSerial:u32
-callback 4503 HTML_StartRequest_t unBrowserHandle:u32 pchURL:ptr pchTarget:ptr pchPostData:ptr bIsRedirect:bool
+callback 4502 HTML_NeedsPaint_t unBrowserHandle:u32 pBGRA:bgra unWide:u32 unTall:u32 unUpdateX:u32 unUpdateY:u32 unUpdateWide:u32 unUpdateTall:u32 unScrollX:u32 unScrollY:u32 flPageScale:f32 unPageSerial:u32
+callback 4503 HTML_StartRequest_t unBrowserHandle:u32 pchURL:text pchTarget:text pchPostData:text bIsRedirect:bool
 callback 4504 HTML_CloseBrowser_t unBrowserHandle:u32
-callback 4505 HTML_URLChanged_t unBrowserHandle:u32 pchURL:ptr pchPostData:ptr bIsRedirect:bool pchPageTitle:ptr bNewNavigation:bool
-callback 4506 HTML_FinishedRequest_t unBrowserHandle:u32 pchURL:ptr pchPageTitle:ptr
-callback 4507 HTML_OpenLinkInNewTab_t unBrowserHandle:u32 pchURL:ptr
-callback 4508 HTML_ChangedTitle_t unBrowserHandle:u32 pchTitle:ptr
+callback 4505 HTML_URLChanged_t unBrowserHandle:u32 pchURL:text pchPostData:text bIsRedirect:bool pchPageTitle:text bNewNavigation:bool
+callback 4506 HTML_FinishedRequest_t unBrowserHandle:u32 pchURL:text pchPageTitle:text
+callback 4507 HTML_OpenLinkInNewTab_t unBrowserHandle:u32 pchURL:text
+callback 4508 HTML_ChangedTitle_t unBrowserHandle:u32 pchTitle:text
 callback 4509 HTML_SearchResults_t unBrowserHandle:u32 unResults:u32 unCurrentMatch:u32
 callback 4510 HTML_CanGoBackAndForward_t unBrowserHandle:u32 bCanGoBack:bool bCanGoForward:bool
 callback 4511 HTML_HorizontalScroll_t unBrowserHandle:u32 unScrollMax:u32 unScrollCurrent:u32 flPageScale:f32 bVisible:bool unPageSize:u32
 callback 4512 HTML_VerticalScroll_t unBrowserHandle:u32 unScrollMax:u32 unScrollCurrent:u32 flPageScale:f32 bVisible:bool unPageSize:u32
-callback 4513 HTML_LinkAtPosition_t unBrowserHandle:u32 x:u32 y:u32 pchURL:ptr bInput:bool bLiveLink:bool
-callback 4514 HTML_JSAlert_t unBrowserHandle:u32 pchMessage:ptr
-callback 4515 HTML_JSConfirm_t unBrowserHandle:u32 pchMessage:ptr
-callback 4516 HTML_FileOpenDialog_t unBrowserHandle:u32 pchTitle:ptr pchInitialFile:ptr
-callback 4521 HTML_NewWindow_t unBrowserHandle:u32 pchURL:ptr unX:u32 unY:u32 unWide:u32 unTall:u32 unNewWindow_BrowserHandle:u32
+callback 4513 HTML_LinkAtPosition_t unBrowserHandle:u32 x:u32 y:u32 pchURL:text bInput:bool bLiveLink:bool
+callback 4514 HTML_JSAlert_t unBrowserHandle:u32 pchMessage:text
+callback 4515 HTML_JSConfirm_t unBrowserHandle:u32 pchMessage:text
+callback 4516 HTML_FileOpenDialog_t unBrowserHandle:u32 pchTitle:text pchInitialFile:text
+callback 4521 HTML_NewWindow_t unBrowserHandle:u32 pchURL:text unX:u32 unY:u32 unWide:u32 unTall:u32 unNewWindow_BrowserHandle:u32
 callback 4522 HTML_SetCursor_t unBrowserHandle:u32 eMouseCursor:u32
-callback 4523 HTML_StatusText_t unBrowserHandle:u32 pchMsg:ptr
-callback 4524 HTML_ShowToolTip_t unBrowserHandle:u32 pchMsg:ptr
-callback 4525 HTML_UpdateToolTip_t unBrowserHandle:u32 pchMsg:ptr
+callback 4523 HTML_StatusText_t unBrowserHandle:u32 pchMsg:text
+callback 4524 HTML_ShowToolTip_t unBrowserHandle:u32 pchMsg:text
+callback 4525 HTML_UpdateToolTip_t unBrowserHandle:u32 pchMsg:text
 callback 4526 HTML_HideToolTip_t unBrowserHandle:u32
 callback 4527 HTML_BrowserRestarted_t unBrowserHandle:u32 unOldBrowserHandle:u32
 callback 4604 BroadcastUploadStart_t
@@ -1282,86 +1315,86 @@ callback 6002 SteamTimelineEventRecordingExists_t m_ulEventID:u64 m_bRecordingEx
 # typedefs; D1040). GetClanChatMessage and GetFriendMessage write their text,
 # entry type (an enum) and CSteamID in place, the same on both sides.
 interface SteamFriends017 80
-0  GetPersonaName                        forward   u64
+0  GetPersonaName                        forward   text
 1  SetPersonaName                        forward   u64 str social
 2  GetPersonaState                       forward   i32
 3  GetFriendCount                        forward   i32 int
 4  GetFriendByIndex                      forward   sret-u64 int int
-5  GetFriendRelationship                 forward   i32 int
-6  GetFriendPersonaState                 forward   i32 int
-7  GetFriendPersonaName                  forward   u64 int
-8  GetFriendGamePlayed                   forward   bool int ptr
-9  GetFriendPersonaNameHistory           forward   u64 int int
-10 GetFriendSteamLevel                   forward   i32 int
-11 GetPlayerNickname                     forward   u64 int
+5  GetFriendRelationship                 forward   i32 i64
+6  GetFriendPersonaState                 forward   i32 i64
+7  GetFriendPersonaName                  forward   text i64
+8  GetFriendGamePlayed                   forward   bool i64 ptr
+9  GetFriendPersonaNameHistory           forward   text i64 int
+10 GetFriendSteamLevel                   forward   i32 i64
+11 GetPlayerNickname                     forward   text i64
 12 GetFriendsGroupCount                  forward   i32
 13 GetFriendsGroupIDByIndex              forward   i16 int
-14 GetFriendsGroupName                   forward   u64 i16
+14 GetFriendsGroupName                   forward   text i16
 15 GetFriendsGroupMembersCount           forward   i32 i16
 16 GetFriendsGroupMembersList            forward   void i16 ptr int
-17 HasFriend                             forward   bool int int
+17 HasFriend                             forward   bool i64 int
 18 GetClanCount                          forward   i32
 19 GetClanByIndex                        forward   sret-u64 int
-20 GetClanName                           forward   u64 int
-21 GetClanTag                            forward   u64 int
-22 GetClanActivityCounts                 forward   bool int ptr ptr ptr
+20 GetClanName                           forward   text i64
+21 GetClanTag                            forward   text i64
+22 GetClanActivityCounts                 forward   bool i64 ptr ptr ptr
 23 DownloadClanActivityCounts            forward   u64 ptr int
-24 GetFriendCountFromSource              forward   i32 int
-25 GetFriendFromSourceByIndex            forward   sret-u64 int int
-26 IsUserInSource                        forward   bool int int
-27 SetInGameVoiceSpeaking                forward   void int bool
+24 GetFriendCountFromSource              forward   i32 i64
+25 GetFriendFromSourceByIndex            forward   sret-u64 i64 int
+26 IsUserInSource                        forward   bool i64 i64
+27 SetInGameVoiceSpeaking                forward   void i64 bool
 28 ActivateGameOverlay                   forward   void str
-29 ActivateGameOverlayToUser             forward   void str int
+29 ActivateGameOverlayToUser             forward   void str i64
 30 ActivateGameOverlayToWebPage          forward   void str int
 31 ActivateGameOverlayToStore            forward   void int int
-32 SetPlayedWith                         forward   void int social
-33 ActivateGameOverlayInviteDialog       forward   void int social
-34 GetSmallFriendAvatar                  forward   i32 int
-35 GetMediumFriendAvatar                 forward   i32 int
-36 GetLargeFriendAvatar                  forward   i32 int
-37 RequestUserInformation                forward   bool int bool
-38 RequestClanOfficerList                forward   u64 int
-39 GetClanOwner                          forward   sret-u64 int
-40 GetClanOfficerCount                   forward   i32 int
-41 GetClanOfficerByIndex                 forward   sret-u64 int int
+32 SetPlayedWith                         forward   void i64 social
+33 ActivateGameOverlayInviteDialog       forward   void i64 social
+34 GetSmallFriendAvatar                  forward   i32 i64
+35 GetMediumFriendAvatar                 forward   i32 i64
+36 GetLargeFriendAvatar                  forward   i32 i64
+37 RequestUserInformation                forward   bool i64 bool
+38 RequestClanOfficerList                forward   u64 i64
+39 GetClanOwner                          forward   sret-u64 i64
+40 GetClanOfficerCount                   forward   i32 i64
+41 GetClanOfficerByIndex                 forward   sret-u64 i64 int
 42 GetUserRestrictions                   forward   u32
 43 SetRichPresence                       forward   bool str str social
 44 ClearRichPresence                     forward   void social
-45 GetFriendRichPresence                 forward   u64 int str
-46 GetFriendRichPresenceKeyCount         forward   i32 int
-47 GetFriendRichPresenceKeyByIndex       forward   u64 int int
-48 RequestFriendRichPresence             forward   void int
-49 InviteUserToGame                      forward   bool int str social
+45 GetFriendRichPresence                 forward   text i64 str
+46 GetFriendRichPresenceKeyCount         forward   i32 i64
+47 GetFriendRichPresenceKeyByIndex       forward   text i64 int
+48 RequestFriendRichPresence             forward   void i64
+49 InviteUserToGame                      forward   bool i64 str social
 50 GetCoplayFriendCount                  forward   i32
 51 GetCoplayFriend                       forward   sret-u64 int
-52 GetFriendCoplayTime                   forward   i32 int
-53 GetFriendCoplayGame                   forward   u32 int
-54 JoinClanChatRoom                      forward   u64 int social
-55 LeaveClanChatRoom                     forward   bool int social
-56 GetClanChatMemberCount                forward   i32 int
-57 GetChatMemberByIndex                  forward   sret-u64 int int
-58 SendClanChatMessage                   forward   bool int str social
-59 GetClanChatMessage                    forward   i32 int int ptr int ptr ptr
-60 IsClanChatAdmin                       forward   bool int int
-61 IsClanChatWindowOpenInSteam           forward   bool int
-62 OpenClanChatWindowInSteam             forward   bool int social
-63 CloseClanChatWindowInSteam            forward   bool int social
+52 GetFriendCoplayTime                   forward   i32 i64
+53 GetFriendCoplayGame                   forward   u32 i64
+54 JoinClanChatRoom                      forward   u64 i64 social
+55 LeaveClanChatRoom                     forward   bool i64 social
+56 GetClanChatMemberCount                forward   i32 i64
+57 GetChatMemberByIndex                  forward   sret-u64 i64 int
+58 SendClanChatMessage                   forward   bool i64 str social
+59 GetClanChatMessage                    forward   i32 i64 int ptr int ptr ptr
+60 IsClanChatAdmin                       forward   bool i64 i64
+61 IsClanChatWindowOpenInSteam           forward   bool i64
+62 OpenClanChatWindowInSteam             forward   bool i64 social
+63 CloseClanChatWindowInSteam            forward   bool i64 social
 64 SetListenForFriendsMessages           forward   bool bool
-65 ReplyToFriendMessage                  forward   bool int str social
-66 GetFriendMessage                      forward   i32 int int ptr int ptr
-67 GetFollowerCount                      forward   u64 int
-68 IsFollowing                           forward   u64 int
+65 ReplyToFriendMessage                  forward   bool i64 str social
+66 GetFriendMessage                      forward   i32 i64 int ptr int ptr
+67 GetFollowerCount                      forward   u64 i64
+68 IsFollowing                           forward   u64 i64
 69 EnumerateFollowingList                forward   u64 int
-70 IsClanPublic                          forward   bool int
-71 IsClanOfficialGameGroup               forward   bool int
+70 IsClanPublic                          forward   bool i64
+71 IsClanOfficialGameGroup               forward   bool i64
 72 GetNumChatsWithUnreadPriorityMessages forward   i32
-73 ActivateGameOverlayRemotePlayTogetherInviteDialog forward void int social
+73 ActivateGameOverlayRemotePlayTogetherInviteDialog forward void i64 social
 74 RegisterProtocolInOverlayBrowser      forward   bool str
 75 ActivateGameOverlayInviteDialogConnectString forward void str social
-76 RequestEquippedProfileItems           forward   u64 int
-77 BHasEquippedProfileItem               forward   bool int int
-78 GetProfileItemPropertyString          forward   u64 int int int
-79 GetProfileItemPropertyUint            forward   u32 int int int
+76 RequestEquippedProfileItems           forward   u64 i64
+77 BHasEquippedProfileItem               forward   bool i64 int
+78 GetProfileItemPropertyString          forward   text i64 int int
+79 GetProfileItemPropertyUint            forward   u32 i64 int int
 
 # SteamInput006 (D817): a target program's steam_api64.dll asks for it;
 # slots 0 to 47 from its flat exports (target/steam-layer/gowr, the "flat
@@ -1385,44 +1418,44 @@ interface SteamInput006 48
 7  EnableDeviceCallbacks                 forward   void
 8  EnableActionEventCallbacks            action-event void fnptr
 9  GetActionSetHandle                    forward   u64 str
-10 ActivateActionSet                     forward   void int int
-11 GetCurrentActionSet                   forward   u64 int
-12 ActivateActionSetLayer                forward   void int int
-13 DeactivateActionSetLayer              forward   void int int
-14 DeactivateAllActionSetLayers          forward   void int
-15 GetActiveActionSetLayers              forward   i32 int ptr
+10 ActivateActionSet                     forward   void i64 i64
+11 GetCurrentActionSet                   forward   u64 i64
+12 ActivateActionSetLayer                forward   void i64 i64
+13 DeactivateActionSetLayer              forward   void i64 i64
+14 DeactivateAllActionSetLayers          forward   void i64
+15 GetActiveActionSetLayers              forward   i32 i64 ptr
 16 GetDigitalActionHandle                forward   u64 str
-17 GetDigitalActionData                  forward   sret-2 int int
-18 GetDigitalActionOrigins               forward   i32 int int int ptr
-19 GetStringForDigitalActionName         forward   u64 int
+17 GetDigitalActionData                  forward   sret-2 i64 i64
+18 GetDigitalActionOrigins               forward   i32 i64 i64 i64 ptr
+19 GetStringForDigitalActionName         forward   text i64
 20 GetAnalogActionHandle                 forward   u64 str
-21 GetAnalogActionData                   forward   sret-13 int int
-22 GetAnalogActionOrigins                forward   i32 int int int ptr
+21 GetAnalogActionData                   forward   sret-13 i64 i64
+22 GetAnalogActionOrigins                forward   i32 i64 i64 i64 ptr
 23 GetGlyphPNGForActionOrigin            forward   host-path int int int
 24 GetGlyphSVGForActionOrigin            forward   host-path int int
 25 GetGlyphForActionOrigin_Legacy        forward   host-path int
-26 GetStringForActionOrigin              forward   u64 int
-27 GetStringForAnalogActionName          forward   u64 int
-28 StopAnalogActionMomentum              forward   void int int
-29 GetMotionData                         forward   sret-40 int
-30 TriggerVibration                      forward   void int u16 u16
-31 TriggerVibrationExtended              forward   void int u16 u16 u16 u16
-32 TriggerSimpleHapticEvent              forward   void int int u8 i8 u8 i8
-33 SetLEDColor                           forward   void int u8 u8 u8 int
-34 Legacy_TriggerHapticPulse             forward   void int int u16
-35 Legacy_TriggerRepeatedHapticPulse     forward   void int int u16 u16 u16 int
-36 ShowBindingPanel                      forward   bool int
-37 GetInputTypeForHandle                 forward   i32 int
+26 GetStringForActionOrigin              forward   text int
+27 GetStringForAnalogActionName          forward   text i64
+28 StopAnalogActionMomentum              forward   void i64 i64
+29 GetMotionData                         forward   sret-40 i64
+30 TriggerVibration                      forward   void i64 u16 u16
+31 TriggerVibrationExtended              forward   void i64 u16 u16 u16 u16
+32 TriggerSimpleHapticEvent              forward   void i64 int u8 i8 u8 i8
+33 SetLEDColor                           forward   void i64 u8 u8 u8 int
+34 Legacy_TriggerHapticPulse             forward   void i64 int u16
+35 Legacy_TriggerRepeatedHapticPulse     forward   void i64 int u16 u16 u16 int
+36 ShowBindingPanel                      forward   bool i64
+37 GetInputTypeForHandle                 forward   i32 i64
 38 GetControllerForGamepadIndex          forward   u64 int
-39 GetGamepadIndexForController          forward   i32 int
-40 GetStringForXboxOrigin                forward   u64 int
+39 GetGamepadIndexForController          forward   i32 i64
+40 GetStringForXboxOrigin                forward   text int
 41 GetGlyphForXboxOrigin                 forward   host-path int
-42 GetActionOriginFromXboxOrigin         forward   i32 int int
+42 GetActionOriginFromXboxOrigin         forward   i32 i64 int
 43 TranslateActionOrigin                 forward   i32 int int
-44 GetDeviceBindingRevision              forward   bool int ptr ptr
-45 GetRemotePlaySessionID                forward   u32 int
+44 GetDeviceBindingRevision              forward   bool i64 ptr ptr
+45 GetRemotePlaySessionID                forward   u32 i64
 46 GetSessionInputConfigurationSettings  forward   u16
-47 SetDualSenseTriggerEffect             forward   void int ptr
+47 SetDualSenseTriggerEffect             forward   void i64 ptr
 
 # SteamController008 (D817): both a target program games' steam_api64.dll ask
 # for it; slots 0 to 33 from their flat exports (the "flat slots" tables),
@@ -1434,35 +1467,35 @@ interface SteamController008 34
 2  RunFrame                              forward   void
 3  GetConnectedControllers               forward   i32 ptr
 4  GetActionSetHandle                    forward   u64 str
-5  ActivateActionSet                     forward   void int int
-6  GetCurrentActionSet                   forward   u64 int
-7  ActivateActionSetLayer                forward   void int int
-8  DeactivateActionSetLayer              forward   void int int
-9  DeactivateAllActionSetLayers          forward   void int
-10 GetActiveActionSetLayers              forward   i32 int ptr
+5  ActivateActionSet                     forward   void i64 i64
+6  GetCurrentActionSet                   forward   u64 i64
+7  ActivateActionSetLayer                forward   void i64 i64
+8  DeactivateActionSetLayer              forward   void i64 i64
+9  DeactivateAllActionSetLayers          forward   void i64
+10 GetActiveActionSetLayers              forward   i32 i64 ptr
 11 GetDigitalActionHandle                forward   u64 str
-12 GetDigitalActionData                  forward   sret-2 int int
-13 GetDigitalActionOrigins               forward   i32 int int int ptr
+12 GetDigitalActionData                  forward   sret-2 i64 i64
+13 GetDigitalActionOrigins               forward   i32 i64 i64 i64 ptr
 14 GetAnalogActionHandle                 forward   u64 str
-15 GetAnalogActionData                   forward   sret-13 int int
-16 GetAnalogActionOrigins                forward   i32 int int int ptr
+15 GetAnalogActionData                   forward   sret-13 i64 i64
+16 GetAnalogActionOrigins                forward   i32 i64 i64 i64 ptr
 17 GetGlyphForActionOrigin               forward   host-path int
-18 GetStringForActionOrigin              forward   u64 int
-19 StopAnalogActionMomentum              forward   void int int
-20 GetMotionData                         forward   sret-40 int
-21 TriggerHapticPulse                    forward   void int int u16
-22 TriggerRepeatedHapticPulse            forward   void int int u16 u16 u16 int
-23 TriggerVibration                      forward   void int u16 u16
-24 SetLEDColor                           forward   void int u8 u8 u8 int
-25 ShowBindingPanel                      forward   bool int
-26 GetInputTypeForHandle                 forward   i32 int
+18 GetStringForActionOrigin              forward   text int
+19 StopAnalogActionMomentum              forward   void i64 i64
+20 GetMotionData                         forward   sret-40 i64
+21 TriggerHapticPulse                    forward   void i64 int u16
+22 TriggerRepeatedHapticPulse            forward   void i64 int u16 u16 u16 int
+23 TriggerVibration                      forward   void i64 u16 u16
+24 SetLEDColor                           forward   void i64 u8 u8 u8 int
+25 ShowBindingPanel                      forward   bool i64
+26 GetInputTypeForHandle                 forward   i32 i64
 27 GetControllerForGamepadIndex          forward   u64 int
-28 GetGamepadIndexForController          forward   i32 int
-29 GetStringForXboxOrigin                forward   u64 int
+28 GetGamepadIndexForController          forward   i32 i64
+29 GetStringForXboxOrigin                forward   text int
 30 GetGlyphForXboxOrigin                 forward   host-path int
-31 GetActionOriginFromXboxOrigin         forward   i32 int int
+31 GetActionOriginFromXboxOrigin         forward   i32 i64 int
 32 TranslateActionOrigin                 forward   i32 int int
-33 GetControllerBindingRevision          forward   bool int ptr ptr
+33 GetControllerBindingRevision          forward   bool i64 ptr ptr
 
 # The four interfaces Clair Obscur: Expedition 33's steam_api64.dll
 # (Steamworks v157, SteamClient020) asks for after init; given NULL for
@@ -1487,59 +1520,59 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION016 59
 1  FileRead                              forward   i32 str ptr int
 2  FileWriteAsync                        forward   u64 str ptr int
 3  FileReadAsync                         forward   u64 str int int
-4  FileReadAsyncComplete                 forward   bool int ptr int
+4  FileReadAsyncComplete                 forward   bool i64 ptr int
 5  FileForget                            forward   bool str
 6  FileDelete                            forward   bool str
 7  FileShare                             forward   u64 str
 8  SetSyncPlatforms                      forward   bool str int
 9  FileWriteStreamOpen                   forward   u64 str
-10 FileWriteStreamWriteChunk             forward   bool int ptr int
-11 FileWriteStreamClose                  forward   bool int
-12 FileWriteStreamCancel                 forward   bool int
+10 FileWriteStreamWriteChunk             forward   bool i64 ptr int
+11 FileWriteStreamClose                  forward   bool i64
+12 FileWriteStreamCancel                 forward   bool i64
 13 FileExists                            forward   bool str
 14 FilePersisted                         forward   bool str
 15 GetFileSize                           forward   i32 str
 16 GetFileTimestamp                      forward   u64 str
 17 GetSyncPlatforms                      forward   u32 str
 18 GetFileCount                          forward   i32
-19 GetFileNameAndSize                    forward   u64 int ptr
+19 GetFileNameAndSize                    forward   text int ptr
 20 GetQuota                              forward   bool ptr ptr
 21 IsCloudEnabledForAccount              forward   bool
 22 IsCloudEnabledForApp                  forward   bool
 23 SetCloudEnabledForApp                 forward   void bool
-24 UGCDownload                           forward   u64 int int
-25 GetUGCDownloadProgress                forward   bool int ptr ptr
-26 GetUGCDetails                         forward   bool int ptr ptr ptr ptr
-27 UGCRead                               forward   i32 int ptr int int int
+24 UGCDownload                           forward   u64 i64 int
+25 GetUGCDownloadProgress                forward   bool i64 ptr ptr
+26 GetUGCDetails                         forward   bool i64 ptr text-out ptr ptr
+27 UGCRead                               forward   i32 i64 ptr int int int
 28 GetCachedUGCCount                     forward   i32
 29 GetCachedUGCHandle                    forward   u64 int
-30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int social
-31 CreatePublishedFileUpdateRequest      forward   u64 int
-32 UpdatePublishedFileFile               forward   bool int str
-33 UpdatePublishedFilePreviewFile        forward   bool int str
-34 UpdatePublishedFileTitle              forward   bool int str
-35 UpdatePublishedFileDescription        forward   bool int str
-36 UpdatePublishedFileVisibility         forward   bool int int
-37 UpdatePublishedFileTags               forward   bool int ptr
-38 CommitPublishedFileUpdate             forward   u64 int social
-39 GetPublishedFileDetails               forward   u64 int int
-40 DeletePublishedFile                   forward   u64 int social
+30 PublishWorkshopFile                   forward   u64 str str int str str int strings int social
+31 CreatePublishedFileUpdateRequest      forward   u64 i64
+32 UpdatePublishedFileFile               forward   bool i64 str
+33 UpdatePublishedFilePreviewFile        forward   bool i64 str
+34 UpdatePublishedFileTitle              forward   bool i64 str
+35 UpdatePublishedFileDescription        forward   bool i64 str
+36 UpdatePublishedFileVisibility         forward   bool i64 int
+37 UpdatePublishedFileTags               forward   bool i64 strings
+38 CommitPublishedFileUpdate             forward   u64 i64 social
+39 GetPublishedFileDetails               forward   u64 i64 int
+40 DeletePublishedFile                   forward   u64 i64 social
 41 EnumerateUserPublishedFiles           forward   u64 int
-42 SubscribePublishedFile                forward   u64 int
+42 SubscribePublishedFile                forward   u64 i64
 43 EnumerateUserSubscribedFiles          forward   u64 int
-44 UnsubscribePublishedFile              forward   u64 int
-45 UpdatePublishedFileSetChangeDescription forward bool int str
-46 GetPublishedItemVoteDetails           forward   u64 int
-47 UpdateUserPublishedItemVote           forward   u64 int bool social
-48 GetUserPublishedItemVoteDetails       forward   u64 int
-49 EnumerateUserSharedWorkshopFiles      forward   u64 int int ptr ptr
-50 PublishVideo                          forward   u64 int str str str int str str int ptr social
-51 SetUserPublishedFileAction            forward   u64 int int social
+44 UnsubscribePublishedFile              forward   u64 i64
+45 UpdatePublishedFileSetChangeDescription forward bool i64 str
+46 GetPublishedItemVoteDetails           forward   u64 i64
+47 UpdateUserPublishedItemVote           forward   u64 i64 bool social
+48 GetUserPublishedItemVoteDetails       forward   u64 i64
+49 EnumerateUserSharedWorkshopFiles      forward   u64 i64 int strings strings
+50 PublishVideo                          forward   u64 int str str str int str str int strings social
+51 SetUserPublishedFileAction            forward   u64 i64 int social
 52 EnumeratePublishedFilesByUserAction   forward   u64 int int
-53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
-54 UGCDownloadToLocation                 forward   u64 int path-in int
+53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int strings strings
+54 UGCDownloadToLocation                 forward   u64 i64 path-in int
 55 GetLocalFileChangeCount               forward   i32
-56 GetLocalFileChange                    local-file-change u64 int ptr ptr
+56 GetLocalFileChange                    local-file-change text int ptr ptr
 57 BeginFileWriteBatch                   forward   bool
 58 EndFileWriteBatch                     forward   bool
 
@@ -1559,33 +1592,33 @@ interface SteamMatchMaking009 38
 8  AddRequestLobbyListFilterSlotsAvailable forward void int
 9  AddRequestLobbyListDistanceFilter     forward   void int
 10 AddRequestLobbyListResultCountFilter  forward   void int
-11 AddRequestLobbyListCompatibleMembersFilter forward void int
+11 AddRequestLobbyListCompatibleMembersFilter forward void i64
 12 GetLobbyByIndex                       forward   sret-u64 int
 13 CreateLobby                           forward   u64 int int social
-14 JoinLobby                             forward   u64 int social
-15 LeaveLobby                            forward   void int social
-16 InviteUserToLobby                     forward   bool int int social
-17 GetNumLobbyMembers                    forward   i32 int
-18 GetLobbyMemberByIndex                 forward   sret-u64 int int
-19 GetLobbyData                          forward   u64 int str
-20 SetLobbyData                          forward   bool int str str social
-21 GetLobbyDataCount                     forward   i32 int
-22 GetLobbyDataByIndex                   forward   bool int int ptr int ptr int
-23 DeleteLobbyData                       forward   bool int str social
-24 GetLobbyMemberData                    forward   u64 int int str
-25 SetLobbyMemberData                    forward   void int str str social
-26 SendLobbyChatMsg                      forward   bool int ptr int social
-27 GetLobbyChatEntry                     forward   i32 int int ptr ptr int ptr
-28 RequestLobbyData                      forward   bool int
-29 SetLobbyGameServer                    forward   void int int u16 int social
-30 GetLobbyGameServer                    forward   bool int ptr ptr ptr
-31 SetLobbyMemberLimit                   forward   bool int int social
-32 GetLobbyMemberLimit                   forward   i32 int
-33 SetLobbyType                          forward   bool int int social
-34 SetLobbyJoinable                      forward   bool int bool social
-35 GetLobbyOwner                         forward   sret-u64 int
-36 SetLobbyOwner                         forward   bool int int social
-37 SetLinkedLobby                        forward   bool int int social
+14 JoinLobby                             forward   u64 i64 social
+15 LeaveLobby                            forward   void i64 social
+16 InviteUserToLobby                     forward   bool i64 i64 social
+17 GetNumLobbyMembers                    forward   i32 i64
+18 GetLobbyMemberByIndex                 forward   sret-u64 i64 int
+19 GetLobbyData                          forward   text i64 str
+20 SetLobbyData                          forward   bool i64 str str social
+21 GetLobbyDataCount                     forward   i32 i64
+22 GetLobbyDataByIndex                   forward   bool i64 int ptr int ptr int
+23 DeleteLobbyData                       forward   bool i64 str social
+24 GetLobbyMemberData                    forward   text i64 i64 str
+25 SetLobbyMemberData                    forward   void i64 str str social
+26 SendLobbyChatMsg                      forward   bool i64 ptr int social
+27 GetLobbyChatEntry                     forward   i32 i64 int ptr ptr int ptr
+28 RequestLobbyData                      forward   bool i64
+29 SetLobbyGameServer                    forward   void i64 int u16 i64 social
+30 GetLobbyGameServer                    forward   bool i64 ptr ptr ptr
+31 SetLobbyMemberLimit                   forward   bool i64 int social
+32 GetLobbyMemberLimit                   forward   i32 i64
+33 SetLobbyType                          forward   bool i64 int social
+34 SetLobbyJoinable                      forward   bool i64 bool social
+35 GetLobbyOwner                         forward   sret-u64 i64
+36 SetLobbyOwner                         forward   bool i64 i64 social
+37 SetLinkedLobby                        forward   bool i64 i64 social
 
 # ISteamMatchmakingServers: the server browser. Each request takes a guest
 # response object the client calls back (ISteamMatchmakingServerListResponse
@@ -1600,19 +1633,19 @@ interface SteamMatchMaking009 38
 # GetServerDetails' pointer and the ping answer's reference pass as they
 # are.
 interface SteamMatchMakingServers002 17
-0  RequestInternetServerList             forward   u64 int ptr int list-response
-1  RequestLANServerList                  forward   u64 int list-response
-2  RequestFriendsServerList              forward   u64 int ptr int list-response
-3  RequestFavoritesServerList            forward   u64 int ptr int list-response
-4  RequestHistoryServerList              forward   u64 int ptr int list-response
-5  RequestSpectatorServerList            forward   u64 int ptr int list-response
-6  ReleaseRequest                        release-request void int
-7  GetServerDetails                      forward   u64 int int
-8  CancelQuery                           forward   void int
-9  RefreshQuery                          forward   void int
-10 IsRefreshing                          forward   bool int
-11 GetServerCount                        forward   i32 int
-12 RefreshServer                         forward   void int int
+0  RequestInternetServerList             forward   handle int pointers:2 int list-response
+1  RequestLANServerList                  forward   handle int list-response
+2  RequestFriendsServerList              forward   handle int pointers:2 int list-response
+3  RequestFavoritesServerList            forward   handle int pointers:2 int list-response
+4  RequestHistoryServerList              forward   handle int pointers:2 int list-response
+5  RequestSpectatorServerList            forward   handle int pointers:2 int list-response
+6  ReleaseRequest                        release-request void handle
+7  GetServerDetails                      forward   data-372 handle int
+8  CancelQuery                           forward   void handle
+9  RefreshQuery                          forward   void handle
+10 IsRefreshing                          forward   bool handle
+11 GetServerCount                        forward   i32 handle
+12 RefreshServer                         forward   void handle int
 13 PingServer                            forward   i32 int u16 ping-response
 14 PlayerDetails                         forward   i32 int u16 players-response
 15 ServerRules                           forward   i32 int u16 rules-response
@@ -1623,16 +1656,16 @@ interface SteamMatchMakingServers002 17
 # (16 bytes, then a 4-byte type: 20, the evidence README) is passed by
 # value to CreateListenSocket and CreateConnectionSocket: mem-20.
 interface SteamNetworking006 22
-0  SendP2PPacket                         forward   bool int ptr int int int social
+0  SendP2PPacket                         forward   bool i64 ptr int int int social
 1  IsP2PPacketAvailable                  forward   bool ptr int
 2  ReadP2PPacket                         forward   bool ptr int ptr ptr int
-3  AcceptP2PSessionWithUser              forward   bool int social
-4  CloseP2PSessionWithUser               forward   bool int
-5  CloseP2PChannelWithUser               forward   bool int int
-6  GetP2PSessionState                    forward   bool int ptr
+3  AcceptP2PSessionWithUser              forward   bool i64 social
+4  CloseP2PSessionWithUser               forward   bool i64
+5  CloseP2PChannelWithUser               forward   bool i64 int
+6  GetP2PSessionState                    forward   bool i64 ptr
 7  AllowP2PPacketRelay                   forward   bool bool
 8  CreateListenSocket                    forward   u32 int mem-20 u16 bool
-9  CreateP2PConnectionSocket             forward   u32 int int int bool social
+9  CreateP2PConnectionSocket             forward   u32 i64 int int bool social
 10 CreateConnectionSocket                forward   u32 mem-20 u16 int social
 11 DestroySocket                         forward   bool int bool
 12 DestroyListenSocket                   forward   bool int bool
@@ -1655,9 +1688,9 @@ interface SteamUser019 32
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
-3  InitiateGameConnection                forward   i32 ptr int int int u16 bool social
+3  InitiateGameConnection                forward   i32 ptr int i64 int u16 bool social
 4  TerminateGameConnection               forward   void int u16 social
-5  TrackAppUsageEvent                    refuse    void ptr int str why=deprecated
+5  TrackAppUsageEvent                    refuse    void i64 int str why=deprecated
 6  GetUserDataFolder                     forward   bool path-out:1 int
 7  StartVoiceRecording                   forward   void
 8  StopVoiceRecording                    forward   void
@@ -1666,12 +1699,12 @@ interface SteamUser019 32
 11 DecompressVoice                       forward   i32 ptr int ptr int ptr int
 12 GetVoiceOptimalSampleRate             forward   u32
 13 GetAuthSessionTicket                  forward   u32 ptr int ptr
-14 BeginAuthSession                      forward   i32 ptr int int
-15 EndAuthSession                        forward   void int
+14 BeginAuthSession                      forward   i32 ptr int i64
+15 EndAuthSession                        forward   void i64
 16 CancelAuthTicket                      forward   void int
-17 UserHasLicenseForApp                  forward   i32 int int
+17 UserHasLicenseForApp                  forward   i32 i64 int
 18 BIsBehindNAT                          forward   bool
-19 AdvertiseGame                         forward   void int int u16 social
+19 AdvertiseGame                         forward   void i64 int u16 social
 20 RequestEncryptedAppTicket             forward   u64 ptr int
 21 GetEncryptedAppTicket                 forward   bool ptr int ptr
 22 GetGameBadgeLevel                     forward   i32 int bool
@@ -1694,16 +1727,16 @@ interface SteamUtils009 34
 1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
 3  GetServerRealTime                     forward   u32
-4  GetIPCountry                          forward   u64
+4  GetIPCountry                          forward   text
 5  GetImageSize                          forward   bool int ptr ptr
 6  GetImageRGBA                          forward   bool int ptr int
 7  GetCSERIPPort                         forward   bool ptr ptr
 8  GetCurrentBatteryPower                forward   u8
 9  GetAppID                              forward   u32
 10 SetOverlayNotificationPosition        forward   void int
-11 IsAPICallCompleted                    forward   bool int ptr
-12 GetAPICallFailureReason               forward   i32 int
-13 GetAPICallResult                      api-call-result bool int ptr int int ptr
+11 IsAPICallCompleted                    forward   bool i64 ptr
+12 GetAPICallFailureReason               forward   i32 i64
+13 GetAPICallResult                      api-call-result bool i64 ptr int int ptr
 14 RunFrame                              forward   void pump
 15 GetIPCCallCount                       forward   u32
 16 SetWarningMessageHook                 warning-hook void fnptr
@@ -1713,7 +1746,7 @@ interface SteamUtils009 34
 20 ShowGamepadTextInput                  forward   bool int int str int str
 21 GetEnteredGamepadTextLength           forward   u32
 22 GetEnteredGamepadTextInput            forward   bool ptr int
-23 GetSteamUILanguage                    forward   u64
+23 GetSteamUILanguage                    forward   text
 24 IsSteamRunningInVR                    forward   bool
 25 SetOverlayNotificationInset           forward   void int int
 26 IsSteamInBigPictureMode               forward   bool
@@ -1733,78 +1766,78 @@ interface SteamUtils009 34
 # reference page tells of its addition, and lsteamclient passes the URL
 # alone).
 interface SteamFriends015 72
-0  GetPersonaName                        forward   u64
+0  GetPersonaName                        forward   text
 1  SetPersonaName                        forward   u64 str social
 2  GetPersonaState                       forward   i32
 3  GetFriendCount                        forward   i32 int
 4  GetFriendByIndex                      forward   sret-u64 int int
-5  GetFriendRelationship                 forward   i32 int
-6  GetFriendPersonaState                 forward   i32 int
-7  GetFriendPersonaName                  forward   u64 int
-8  GetFriendGamePlayed                   forward   bool int ptr
-9  GetFriendPersonaNameHistory           forward   u64 int int
-10 GetFriendSteamLevel                   forward   i32 int
-11 GetPlayerNickname                     forward   u64 int
+5  GetFriendRelationship                 forward   i32 i64
+6  GetFriendPersonaState                 forward   i32 i64
+7  GetFriendPersonaName                  forward   text i64
+8  GetFriendGamePlayed                   forward   bool i64 ptr
+9  GetFriendPersonaNameHistory           forward   text i64 int
+10 GetFriendSteamLevel                   forward   i32 i64
+11 GetPlayerNickname                     forward   text i64
 12 GetFriendsGroupCount                  forward   i32
 13 GetFriendsGroupIDByIndex              forward   i16 int
-14 GetFriendsGroupName                   forward   u64 i16
+14 GetFriendsGroupName                   forward   text i16
 15 GetFriendsGroupMembersCount           forward   i32 i16
 16 GetFriendsGroupMembersList            forward   void i16 ptr int
-17 HasFriend                             forward   bool int int
+17 HasFriend                             forward   bool i64 int
 18 GetClanCount                          forward   i32
 19 GetClanByIndex                        forward   sret-u64 int
-20 GetClanName                           forward   u64 int
-21 GetClanTag                            forward   u64 int
-22 GetClanActivityCounts                 forward   bool int ptr ptr ptr
+20 GetClanName                           forward   text i64
+21 GetClanTag                            forward   text i64
+22 GetClanActivityCounts                 forward   bool i64 ptr ptr ptr
 23 DownloadClanActivityCounts            forward   u64 ptr int
-24 GetFriendCountFromSource              forward   i32 int
-25 GetFriendFromSourceByIndex            forward   sret-u64 int int
-26 IsUserInSource                        forward   bool int int
-27 SetInGameVoiceSpeaking                forward   void int bool
+24 GetFriendCountFromSource              forward   i32 i64
+25 GetFriendFromSourceByIndex            forward   sret-u64 i64 int
+26 IsUserInSource                        forward   bool i64 i64
+27 SetInGameVoiceSpeaking                forward   void i64 bool
 28 ActivateGameOverlay                   forward   void str
-29 ActivateGameOverlayToUser             forward   void str int
+29 ActivateGameOverlayToUser             forward   void str i64
 30 ActivateGameOverlayToWebPage          forward   void str
 31 ActivateGameOverlayToStore            forward   void int int
-32 SetPlayedWith                         forward   void int social
-33 ActivateGameOverlayInviteDialog       forward   void int social
-34 GetSmallFriendAvatar                  forward   i32 int
-35 GetMediumFriendAvatar                 forward   i32 int
-36 GetLargeFriendAvatar                  forward   i32 int
-37 RequestUserInformation                forward   bool int bool
-38 RequestClanOfficerList                forward   u64 int
-39 GetClanOwner                          forward   sret-u64 int
-40 GetClanOfficerCount                   forward   i32 int
-41 GetClanOfficerByIndex                 forward   sret-u64 int int
+32 SetPlayedWith                         forward   void i64 social
+33 ActivateGameOverlayInviteDialog       forward   void i64 social
+34 GetSmallFriendAvatar                  forward   i32 i64
+35 GetMediumFriendAvatar                 forward   i32 i64
+36 GetLargeFriendAvatar                  forward   i32 i64
+37 RequestUserInformation                forward   bool i64 bool
+38 RequestClanOfficerList                forward   u64 i64
+39 GetClanOwner                          forward   sret-u64 i64
+40 GetClanOfficerCount                   forward   i32 i64
+41 GetClanOfficerByIndex                 forward   sret-u64 i64 int
 42 GetUserRestrictions                   forward   u32
 43 SetRichPresence                       forward   bool str str social
 44 ClearRichPresence                     forward   void social
-45 GetFriendRichPresence                 forward   u64 int str
-46 GetFriendRichPresenceKeyCount         forward   i32 int
-47 GetFriendRichPresenceKeyByIndex       forward   u64 int int
-48 RequestFriendRichPresence             forward   void int
-49 InviteUserToGame                      forward   bool int str social
+45 GetFriendRichPresence                 forward   text i64 str
+46 GetFriendRichPresenceKeyCount         forward   i32 i64
+47 GetFriendRichPresenceKeyByIndex       forward   text i64 int
+48 RequestFriendRichPresence             forward   void i64
+49 InviteUserToGame                      forward   bool i64 str social
 50 GetCoplayFriendCount                  forward   i32
 51 GetCoplayFriend                       forward   sret-u64 int
-52 GetFriendCoplayTime                   forward   i32 int
-53 GetFriendCoplayGame                   forward   u32 int
-54 JoinClanChatRoom                      forward   u64 int social
-55 LeaveClanChatRoom                     forward   bool int social
-56 GetClanChatMemberCount                forward   i32 int
-57 GetChatMemberByIndex                  forward   sret-u64 int int
-58 SendClanChatMessage                   forward   bool int str social
-59 GetClanChatMessage                    forward   i32 int int ptr int ptr ptr
-60 IsClanChatAdmin                       forward   bool int int
-61 IsClanChatWindowOpenInSteam           forward   bool int
-62 OpenClanChatWindowInSteam             forward   bool int social
-63 CloseClanChatWindowInSteam            forward   bool int social
+52 GetFriendCoplayTime                   forward   i32 i64
+53 GetFriendCoplayGame                   forward   u32 i64
+54 JoinClanChatRoom                      forward   u64 i64 social
+55 LeaveClanChatRoom                     forward   bool i64 social
+56 GetClanChatMemberCount                forward   i32 i64
+57 GetChatMemberByIndex                  forward   sret-u64 i64 int
+58 SendClanChatMessage                   forward   bool i64 str social
+59 GetClanChatMessage                    forward   i32 i64 int ptr int ptr ptr
+60 IsClanChatAdmin                       forward   bool i64 i64
+61 IsClanChatWindowOpenInSteam           forward   bool i64
+62 OpenClanChatWindowInSteam             forward   bool i64 social
+63 CloseClanChatWindowInSteam            forward   bool i64 social
 64 SetListenForFriendsMessages           forward   bool bool
-65 ReplyToFriendMessage                  forward   bool int str social
-66 GetFriendMessage                      forward   i32 int int ptr int ptr
-67 GetFollowerCount                      forward   u64 int
-68 IsFollowing                           forward   u64 int
+65 ReplyToFriendMessage                  forward   bool i64 str social
+66 GetFriendMessage                      forward   i32 i64 int ptr int ptr
+67 GetFollowerCount                      forward   u64 i64
+68 IsFollowing                           forward   u64 i64
 69 EnumerateFollowingList                forward   u64 int
-70 IsClanPublic                          forward   bool int
-71 IsClanOfficialGameGroup               forward   bool int
+70 IsClanPublic                          forward   bool i64
+71 IsClanOfficialGameGroup               forward   bool i64
 
 # D1001: NieR Replicant ver.1.22474487139's steam_api64.dll. Slots 0 to
 # 42 from its flat exports, all resolved. Its flat names mark each
@@ -1826,27 +1859,27 @@ interface STEAMUSERSTATS_INTERFACE_VERSION011 43
 9  GetAchievementAndUnlockTime           forward   bool str ptr ptr
 10 StoreStats                            forward   bool
 11 GetAchievementIcon                    forward   i32 str
-12 GetAchievementDisplayAttribute        forward   u64 str str
+12 GetAchievementDisplayAttribute        forward   text str str
 13 IndicateAchievementProgress           forward   bool str int int
 14 GetNumAchievements                    forward   u32
-15 GetAchievementName                    forward   u64 int
-16 RequestUserStats                      forward   u64 int
-17 GetUserStatFloat                      forward   bool int str ptr linux=18
-18 GetUserStatInt32                      forward   bool int str ptr linux=17
-19 GetUserAchievement                    forward   bool int str ptr
-20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
+15 GetAchievementName                    forward   text int
+16 RequestUserStats                      forward   u64 i64
+17 GetUserStatFloat                      forward   bool i64 str ptr linux=18
+18 GetUserStatInt32                      forward   bool i64 str ptr linux=17
+19 GetUserAchievement                    forward   bool i64 str ptr
+20 GetUserAchievementAndUnlockTime       forward   bool i64 str ptr ptr
 21 ResetAllStats                         forward   bool bool
 22 FindOrCreateLeaderboard               forward   u64 str int int social
 23 FindLeaderboard                       forward   u64 str
-24 GetLeaderboardName                    forward   u64 int
-25 GetLeaderboardEntryCount              forward   i32 int
-26 GetLeaderboardSortMethod              forward   i32 int
-27 GetLeaderboardDisplayType             forward   i32 int
-28 DownloadLeaderboardEntries            forward   u64 int int int int
-29 DownloadLeaderboardEntriesForUsers    forward   u64 int ptr int
-30 GetDownloadedLeaderboardEntry         forward   bool int int out:LeaderboardEntry_t ptr int
-31 UploadLeaderboardScore                forward   u64 int int int ptr int social
-32 AttachLeaderboardUGC                  forward   u64 int int social
+24 GetLeaderboardName                    forward   text i64
+25 GetLeaderboardEntryCount              forward   i32 i64
+26 GetLeaderboardSortMethod              forward   i32 i64
+27 GetLeaderboardDisplayType             forward   i32 i64
+28 DownloadLeaderboardEntries            forward   u64 i64 int int int
+29 DownloadLeaderboardEntriesForUsers    forward   u64 i64 ptr int
+30 GetDownloadedLeaderboardEntry         forward   bool i64 int out:LeaderboardEntry_t ptr int
+31 UploadLeaderboardScore                forward   u64 i64 int int ptr int social
+32 AttachLeaderboardUGC                  forward   u64 i64 i64 social
 33 GetNumberOfCurrentPlayers             forward   u64
 34 RequestGlobalAchievementPercentages   forward   u64
 35 GetMostAchievedAchievementInfo        forward   i32 ptr int ptr ptr
@@ -1866,72 +1899,72 @@ interface STEAMREMOTESTORAGE_INTERFACE_VERSION014 55
 1  FileRead                              forward   i32 str ptr int
 2  FileWriteAsync                        forward   u64 str ptr int
 3  FileReadAsync                         forward   u64 str int int
-4  FileReadAsyncComplete                 forward   bool int ptr int
+4  FileReadAsyncComplete                 forward   bool i64 ptr int
 5  FileForget                            forward   bool str
 6  FileDelete                            forward   bool str
 7  FileShare                             forward   u64 str
 8  SetSyncPlatforms                      forward   bool str int
 9  FileWriteStreamOpen                   forward   u64 str
-10 FileWriteStreamWriteChunk             forward   bool int ptr int
-11 FileWriteStreamClose                  forward   bool int
-12 FileWriteStreamCancel                 forward   bool int
+10 FileWriteStreamWriteChunk             forward   bool i64 ptr int
+11 FileWriteStreamClose                  forward   bool i64
+12 FileWriteStreamCancel                 forward   bool i64
 13 FileExists                            forward   bool str
 14 FilePersisted                         forward   bool str
 15 GetFileSize                           forward   i32 str
 16 GetFileTimestamp                      forward   u64 str
 17 GetSyncPlatforms                      forward   u32 str
 18 GetFileCount                          forward   i32
-19 GetFileNameAndSize                    forward   u64 int ptr
+19 GetFileNameAndSize                    forward   text int ptr
 20 GetQuota                              forward   bool ptr ptr
 21 IsCloudEnabledForAccount              forward   bool
 22 IsCloudEnabledForApp                  forward   bool
 23 SetCloudEnabledForApp                 forward   void bool
-24 UGCDownload                           forward   u64 int int
-25 GetUGCDownloadProgress                forward   bool int ptr ptr
-26 GetUGCDetails                         forward   bool int ptr ptr ptr ptr
-27 UGCRead                               forward   i32 int ptr int int int
+24 UGCDownload                           forward   u64 i64 int
+25 GetUGCDownloadProgress                forward   bool i64 ptr ptr
+26 GetUGCDetails                         forward   bool i64 ptr text-out ptr ptr
+27 UGCRead                               forward   i32 i64 ptr int int int
 28 GetCachedUGCCount                     forward   i32
 29 GetCachedUGCHandle                    forward   u64 int
-30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int social
-31 CreatePublishedFileUpdateRequest      forward   u64 int
-32 UpdatePublishedFileFile               forward   bool int str
-33 UpdatePublishedFilePreviewFile        forward   bool int str
-34 UpdatePublishedFileTitle              forward   bool int str
-35 UpdatePublishedFileDescription        forward   bool int str
-36 UpdatePublishedFileVisibility         forward   bool int int
-37 UpdatePublishedFileTags               forward   bool int ptr
-38 CommitPublishedFileUpdate             forward   u64 int social
-39 GetPublishedFileDetails               forward   u64 int int
-40 DeletePublishedFile                   forward   u64 int social
+30 PublishWorkshopFile                   forward   u64 str str int str str int strings int social
+31 CreatePublishedFileUpdateRequest      forward   u64 i64
+32 UpdatePublishedFileFile               forward   bool i64 str
+33 UpdatePublishedFilePreviewFile        forward   bool i64 str
+34 UpdatePublishedFileTitle              forward   bool i64 str
+35 UpdatePublishedFileDescription        forward   bool i64 str
+36 UpdatePublishedFileVisibility         forward   bool i64 int
+37 UpdatePublishedFileTags               forward   bool i64 strings
+38 CommitPublishedFileUpdate             forward   u64 i64 social
+39 GetPublishedFileDetails               forward   u64 i64 int
+40 DeletePublishedFile                   forward   u64 i64 social
 41 EnumerateUserPublishedFiles           forward   u64 int
-42 SubscribePublishedFile                forward   u64 int
+42 SubscribePublishedFile                forward   u64 i64
 43 EnumerateUserSubscribedFiles          forward   u64 int
-44 UnsubscribePublishedFile              forward   u64 int
-45 UpdatePublishedFileSetChangeDescription forward bool int str
-46 GetPublishedItemVoteDetails           forward   u64 int
-47 UpdateUserPublishedItemVote           forward   u64 int bool social
-48 GetUserPublishedItemVoteDetails       forward   u64 int
-49 EnumerateUserSharedWorkshopFiles      forward   u64 int int ptr ptr
-50 PublishVideo                          forward   u64 int str str str int str str int ptr social
-51 SetUserPublishedFileAction            forward   u64 int int social
+44 UnsubscribePublishedFile              forward   u64 i64
+45 UpdatePublishedFileSetChangeDescription forward bool i64 str
+46 GetPublishedItemVoteDetails           forward   u64 i64
+47 UpdateUserPublishedItemVote           forward   u64 i64 bool social
+48 GetUserPublishedItemVoteDetails       forward   u64 i64
+49 EnumerateUserSharedWorkshopFiles      forward   u64 i64 int strings strings
+50 PublishVideo                          forward   u64 int str str str int str str int strings social
+51 SetUserPublishedFileAction            forward   u64 i64 int social
 52 EnumeratePublishedFilesByUserAction   forward   u64 int int
-53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
-54 UGCDownloadToLocation                 forward   u64 int path-in int
+53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int strings strings
+54 UGCDownloadToLocation                 forward   u64 i64 path-in int
 
 # D1001: the same DLL. Slots 0 to 21 from its flat exports, the same names
 # in the same order as SteamNetworking006, whose conversions are taken.
 interface SteamNetworking005 22
-0  SendP2PPacket                         forward   bool int ptr int int int social
+0  SendP2PPacket                         forward   bool i64 ptr int int int social
 1  IsP2PPacketAvailable                  forward   bool ptr int
 2  ReadP2PPacket                         forward   bool ptr int ptr ptr int
-3  AcceptP2PSessionWithUser              forward   bool int social
-4  CloseP2PSessionWithUser               forward   bool int
-5  CloseP2PChannelWithUser               forward   bool int int
-6  GetP2PSessionState                    forward   bool int ptr
+3  AcceptP2PSessionWithUser              forward   bool i64 social
+4  CloseP2PSessionWithUser               forward   bool i64
+5  CloseP2PChannelWithUser               forward   bool i64 int
+6  GetP2PSessionState                    forward   bool i64 ptr
 7  AllowP2PPacketRelay                   forward   bool bool
-8  CreateListenSocket                    forward   u32 int mem-20 u16 bool
-9  CreateP2PConnectionSocket             forward   u32 int int int bool social
-10 CreateConnectionSocket                forward   u32 mem-20 u16 int social
+8  CreateListenSocket                    forward   u32 int int u16 bool
+9  CreateP2PConnectionSocket             forward   u32 i64 int int bool social
+10 CreateConnectionSocket                forward   u32 int u16 int social
 11 DestroySocket                         forward   bool int bool
 12 DestroyListenSocket                   forward   bool int bool
 13 SendDataOnSocket                      forward   bool int ptr int bool social
@@ -1955,33 +1988,33 @@ interface SteamController006 31
 1  Shutdown                              forward   bool
 2  RunFrame                              forward   void
 3  GetConnectedControllers               forward   i32 ptr
-4  ShowBindingPanel                      forward   bool int
+4  ShowBindingPanel                      forward   bool i64
 5  GetActionSetHandle                    forward   u64 str
-6  ActivateActionSet                     forward   void int int
-7  GetCurrentActionSet                   forward   u64 int
-8  ActivateActionSetLayer                forward   void int int
-9  DeactivateActionSetLayer              forward   void int int
-10 DeactivateAllActionSetLayers          forward   void int
-11 GetActiveActionSetLayers              forward   i32 int ptr
+6  ActivateActionSet                     forward   void i64 i64
+7  GetCurrentActionSet                   forward   u64 i64
+8  ActivateActionSetLayer                forward   void i64 i64
+9  DeactivateActionSetLayer              forward   void i64 i64
+10 DeactivateAllActionSetLayers          forward   void i64
+11 GetActiveActionSetLayers              forward   i32 i64 ptr
 12 GetDigitalActionHandle                forward   u64 str
-13 GetDigitalActionData                  forward   sret-2 int int
-14 GetDigitalActionOrigins               forward   i32 int int int ptr
+13 GetDigitalActionData                  forward   sret-2 i64 i64
+14 GetDigitalActionOrigins               forward   i32 i64 i64 i64 ptr
 15 GetAnalogActionHandle                 forward   u64 str
-16 GetAnalogActionData                   forward   sret-13 int int
-17 GetAnalogActionOrigins                forward   i32 int int int ptr
-18 StopAnalogActionMomentum              forward   void int int
-19 TriggerHapticPulse                    forward   void int int u16
-20 TriggerRepeatedHapticPulse            forward   void int int u16 u16 u16 int
-21 TriggerVibration                      forward   void int u16 u16
-22 SetLEDColor                           forward   void int u8 u8 u8 int
-23 GetGamepadIndexForController          forward   i32 int
+16 GetAnalogActionData                   forward   sret-13 i64 i64
+17 GetAnalogActionOrigins                forward   i32 i64 i64 i64 ptr
+18 StopAnalogActionMomentum              forward   void i64 i64
+19 TriggerHapticPulse                    forward   void i64 int u16
+20 TriggerRepeatedHapticPulse            forward   void i64 int u16 u16 u16 int
+21 TriggerVibration                      forward   void i64 u16 u16
+22 SetLEDColor                           forward   void i64 u8 u8 u8 int
+23 GetGamepadIndexForController          forward   i32 i64
 24 GetControllerForGamepadIndex          forward   u64 int
-25 GetMotionData                         forward   sret-40 int
-26 ShowDigitalActionOrigins              forward   bool int int f32 f32 f32
-27 ShowAnalogActionOrigins               forward   bool int int f32 f32 f32
-28 GetStringForActionOrigin              forward   u64 int
+25 GetMotionData                         forward   sret-40 i64
+26 ShowDigitalActionOrigins              forward   bool i64 i64 f32 f32 f32
+27 ShowAnalogActionOrigins               forward   bool i64 i64 f32 f32 f32
+28 GetStringForActionOrigin              forward   text int
 29 GetGlyphForActionOrigin               forward   host-path int
-30 GetInputTypeForHandle                 forward   i32 int
+30 GetInputTypeForHandle                 forward   i32 i64
 
 # D1001: the other versions NieR Replicant ver.1.22474487139 asks for at
 # init. Each count is the number of its DLL's flat exports for the interface
@@ -2012,8 +2045,8 @@ interface STEAMSCREENSHOTS_INTERFACE_VERSION003 9
 2  TriggerScreenshot                     forward   void
 3  HookScreenshots                       forward   void bool
 4  SetLocation                           forward   bool int str
-5  TagUser                               forward   bool int int
-6  TagPublishedFile                      forward   bool int int
+5  TagUser                               forward   bool int i64
+6  TagPublishedFile                      forward   bool int i64
 7  IsScreenshotsHooked                   forward   bool
 8  AddVRScreenshotToLibrary              forward   u32 int path-in path-in
 # D1048: names from the flat exports, one order in every table and in
@@ -2026,7 +2059,7 @@ interface STEAMSCREENSHOTS_INTERFACE_VERSION003 9
 # game names, not to another player.
 interface STEAMHTTP_INTERFACE_VERSION002 25
 0  CreateHTTPRequest                     forward   u32 int str
-1  SetHTTPRequestContextValue            forward   bool int int
+1  SetHTTPRequestContextValue            forward   bool int i64
 2  SetHTTPRequestNetworkActivityTimeout  forward   bool int int
 3  SetHTTPRequestHeaderValue             forward   bool int str str
 4  SetHTTPRequestGetOrPostParameter      forward   bool int str str
@@ -2079,77 +2112,77 @@ interface STEAMUGC_INTERFACE_VERSION010 74
 0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
 1  CreateQueryAllUGCRequest              forward   u64 int int int int int
 2  CreateQueryUGCDetailsRequest          forward   u64 ptr int
-3  SendQueryUGCRequest                   forward   u64 int
-4  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetailsV016_t
-5  GetQueryUGCPreviewURL                 forward   bool int int ptr int
-6  GetQueryUGCMetadata                   forward   bool int int ptr int
-7  GetQueryUGCChildren                   forward   bool int int ptr int
-8  GetQueryUGCStatistic                  forward   bool int int int ptr
-9  GetQueryUGCNumAdditionalPreviews      forward   u32 int int
-10 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
-11 GetQueryUGCNumKeyValueTags            forward   u32 int int
-12 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int
-13 ReleaseQueryUGCRequest                forward   bool int
-14 AddRequiredTag                        forward   bool int str
-15 AddExcludedTag                        forward   bool int str
-16 SetReturnOnlyIDs                      forward   bool int bool
-17 SetReturnKeyValueTags                 forward   bool int bool
-18 SetReturnLongDescription              forward   bool int bool
-19 SetReturnMetadata                     forward   bool int bool
-20 SetReturnChildren                     forward   bool int bool
-21 SetReturnAdditionalPreviews           forward   bool int bool
-22 SetReturnTotalOnly                    forward   bool int bool
-23 SetReturnPlaytimeStats                forward   bool int int
-24 SetLanguage                           forward   bool int str
-25 SetAllowCachedResponse                forward   bool int int
-26 SetCloudFileNameFilter                forward   bool int str
-27 SetMatchAnyTag                        forward   bool int bool
-28 SetSearchText                         forward   bool int str
-29 SetRankedByTrendDays                  forward   bool int int
-30 AddRequiredKeyValueTag                forward   bool int str str
-31 RequestUGCDetails                     forward   u64 int int
+3  SendQueryUGCRequest                   forward   u64 i64
+4  GetQueryUGCResult                     forward   bool i64 int out:SteamUGCDetailsV016_t
+5  GetQueryUGCPreviewURL                 forward   bool i64 int ptr int
+6  GetQueryUGCMetadata                   forward   bool i64 int ptr int
+7  GetQueryUGCChildren                   forward   bool i64 int ptr int
+8  GetQueryUGCStatistic                  forward   bool i64 int int ptr
+9  GetQueryUGCNumAdditionalPreviews      forward   u32 i64 int
+10 GetQueryUGCAdditionalPreview          forward   bool i64 int int ptr int ptr int ptr
+11 GetQueryUGCNumKeyValueTags            forward   u32 i64 int
+12 GetQueryUGCKeyValueTag                forward   bool i64 int int ptr int ptr int
+13 ReleaseQueryUGCRequest                forward   bool i64
+14 AddRequiredTag                        forward   bool i64 str
+15 AddExcludedTag                        forward   bool i64 str
+16 SetReturnOnlyIDs                      forward   bool i64 bool
+17 SetReturnKeyValueTags                 forward   bool i64 bool
+18 SetReturnLongDescription              forward   bool i64 bool
+19 SetReturnMetadata                     forward   bool i64 bool
+20 SetReturnChildren                     forward   bool i64 bool
+21 SetReturnAdditionalPreviews           forward   bool i64 bool
+22 SetReturnTotalOnly                    forward   bool i64 bool
+23 SetReturnPlaytimeStats                forward   bool i64 int
+24 SetLanguage                           forward   bool i64 str
+25 SetAllowCachedResponse                forward   bool i64 int
+26 SetCloudFileNameFilter                forward   bool i64 str
+27 SetMatchAnyTag                        forward   bool i64 bool
+28 SetSearchText                         forward   bool i64 str
+29 SetRankedByTrendDays                  forward   bool i64 int
+30 AddRequiredKeyValueTag                forward   bool i64 str str
+31 RequestUGCDetails                     forward   u64 i64 int
 32 CreateItem                            forward   u64 int int social
-33 StartItemUpdate                       forward   u64 int int
-34 SetItemTitle                          forward   bool int str
-35 SetItemDescription                    forward   bool int str
-36 SetItemUpdateLanguage                 forward   bool int str
-37 SetItemMetadata                       forward   bool int str
-38 SetItemVisibility                     forward   bool int int
-39 SetItemTags                           forward   bool int ptr
-40 SetItemContent                        forward   bool int path-in
-41 SetItemPreview                        forward   bool int path-in
-42 RemoveItemKeyValueTags                forward   bool int str
-43 AddItemKeyValueTag                    forward   bool int str str
-44 AddItemPreviewFile                    forward   bool int path-in int
-45 AddItemPreviewVideo                   forward   bool int str
-46 UpdateItemPreviewFile                 forward   bool int int path-in
-47 UpdateItemPreviewVideo                forward   bool int int str
-48 RemoveItemPreview                     forward   bool int int
-49 SubmitItemUpdate                      forward   u64 int str social
-50 GetItemUpdateProgress                 forward   i32 int ptr ptr
-51 SetUserItemVote                       forward   u64 int bool social
-52 GetUserItemVote                       forward   u64 int
-53 AddItemToFavorites                    forward   u64 int int social
-54 RemoveItemFromFavorites               forward   u64 int int social
-55 SubscribeItem                         forward   u64 int
-56 UnsubscribeItem                       forward   u64 int
+33 StartItemUpdate                       forward   u64 int i64
+34 SetItemTitle                          forward   bool i64 str
+35 SetItemDescription                    forward   bool i64 str
+36 SetItemUpdateLanguage                 forward   bool i64 str
+37 SetItemMetadata                       forward   bool i64 str
+38 SetItemVisibility                     forward   bool i64 int
+39 SetItemTags                           forward   bool i64 strings
+40 SetItemContent                        forward   bool i64 path-in
+41 SetItemPreview                        forward   bool i64 path-in
+42 RemoveItemKeyValueTags                forward   bool i64 str
+43 AddItemKeyValueTag                    forward   bool i64 str str
+44 AddItemPreviewFile                    forward   bool i64 path-in int
+45 AddItemPreviewVideo                   forward   bool i64 str
+46 UpdateItemPreviewFile                 forward   bool i64 int path-in
+47 UpdateItemPreviewVideo                forward   bool i64 int str
+48 RemoveItemPreview                     forward   bool i64 int
+49 SubmitItemUpdate                      forward   u64 i64 str social
+50 GetItemUpdateProgress                 forward   i32 i64 ptr ptr
+51 SetUserItemVote                       forward   u64 i64 bool social
+52 GetUserItemVote                       forward   u64 i64
+53 AddItemToFavorites                    forward   u64 int i64 social
+54 RemoveItemFromFavorites               forward   u64 int i64 social
+55 SubscribeItem                         forward   u64 i64
+56 UnsubscribeItem                       forward   u64 i64
 57 GetNumSubscribedItems                 forward   u32
 58 GetSubscribedItems                    forward   u32 ptr int
-59 GetItemState                          forward   u32 int
-60 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
-61 GetItemDownloadInfo                   forward   bool int ptr ptr
-62 DownloadItem                          forward   bool int bool
+59 GetItemState                          forward   u32 i64
+60 GetItemInstallInfo                    forward   bool i64 ptr path-out:3 int ptr
+61 GetItemDownloadInfo                   forward   bool i64 ptr ptr
+62 DownloadItem                          forward   bool i64 bool
 63 BInitWorkshopForGameServer            forward   bool int path-in
 64 SuspendDownloads                      forward   void bool
 65 StartPlaytimeTracking                 forward   u64 ptr int
 66 StopPlaytimeTracking                  forward   u64 ptr int
 67 StopPlaytimeTrackingForAllItems       forward   u64
-68 AddDependency                         forward   u64 int int social
-69 RemoveDependency                      forward   u64 int int social
-70 AddAppDependency                      forward   u64 int int social
-71 RemoveAppDependency                   forward   u64 int int social
-72 GetAppDependencies                    forward   u64 int
-73 DeleteItem                            forward   u64 int social
+68 AddDependency                         forward   u64 i64 i64 social
+69 RemoveDependency                      forward   u64 i64 i64 social
+70 AddAppDependency                      forward   u64 i64 int social
+71 RemoveAppDependency                   forward   u64 i64 int social
+72 GetAppDependencies                    forward   u64 i64
+73 DeleteItem                            forward   u64 i64 social
 # Both clients, Windows' and Linux', answer it with constants (observed in
 # their code): no apps, build 0, -1 for a name or a folder, with a NUL in the
 # folder's buffer. It is forwarded all the same: the answer is the client's.
@@ -2223,7 +2256,7 @@ interface STEAMMUSICREMOTE_INTERFACE_VERSION001 32
 # - The strings and the pixels a callback points to are the client's own, where the
 #   game reads them: until the next SteamAPI_RunCallbacks, as on Windows.
 interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 37
-0  DestructISteamHTMLSurface             refuse    void why=bridge-objects
+0  DestructISteamHTMLSurface             refuse    void int why=bridge-objects
 1  Init                                  forward   bool linux=2
 2  Shutdown                              forward   bool linux=3
 3  CreateBrowser                         forward   u64 str str linux=4
@@ -2284,7 +2317,7 @@ interface STEAMINVENTORY_INTERFACE_V002 37
 1  GetResultItems                        forward   bool int ptr ptr
 2  GetResultItemProperty                 forward   bool int int str ptr ptr
 3  GetResultTimestamp                    forward   u32 int
-4  CheckResultSteamID                    forward   bool int int
+4  CheckResultSteamID                    forward   bool int i64
 5  DestroyResult                         forward   void int
 6  GetAllItems                           forward   bool ptr
 7  GetItemsByID                          forward   bool ptr ptr int
@@ -2294,29 +2327,29 @@ interface STEAMINVENTORY_INTERFACE_V002 37
 11 GrantPromoItems                       forward   bool ptr
 12 AddPromoItem                          forward   bool ptr int
 13 AddPromoItems                         forward   bool ptr ptr int
-14 ConsumeItem                           forward   bool ptr int int
+14 ConsumeItem                           forward   bool ptr i64 int
 15 ExchangeItems                         forward   bool ptr ptr ptr int ptr ptr int
-16 TransferItemQuantity                  forward   bool ptr int int int
+16 TransferItemQuantity                  forward   bool ptr i64 int i64
 17 SendItemDropHeartbeat                 forward   void
 18 TriggerItemDrop                       forward   bool ptr int
-19 TradeItems                            forward   bool ptr int ptr ptr int ptr ptr int social
+19 TradeItems                            forward   bool ptr i64 ptr ptr int ptr ptr int social
 20 LoadItemDefinitions                   forward   bool
 21 GetItemDefinitionIDs                  forward   bool ptr ptr
 22 GetItemDefinitionProperty             forward   bool int str ptr ptr
-23 RequestEligiblePromoItemDefinitionsIDs forward   u64 int
-24 GetEligiblePromoItemDefinitionIDs     forward   bool int ptr ptr
+23 RequestEligiblePromoItemDefinitionsIDs forward   u64 i64
+24 GetEligiblePromoItemDefinitionIDs     forward   bool i64 ptr ptr
 25 StartPurchase                         forward   u64 ptr ptr int
 26 RequestPrices                         forward   u64
 27 GetNumItemsWithPrices                 forward   u32
 28 GetItemsWithPrices                    forward   bool ptr ptr int
 29 GetItemPrice                          forward   bool int ptr
 30 StartUpdateProperties                 forward   u64
-31 RemoveProperty                        forward   bool int int str
-32 SetPropertyFloat                      forward   bool int int str f32 linux=35
-33 SetPropertyInt64                      forward   bool int int str int linux=34
-34 SetPropertyBool                       forward   bool int int str bool linux=33
-35 SetPropertyString                     forward   bool int int str str linux=32
-36 SubmitUpdateProperties                forward   bool int ptr
+31 RemoveProperty                        forward   bool i64 i64 str
+32 SetPropertyFloat                      forward   bool i64 i64 str f32 linux=35
+33 SetPropertyInt64                      forward   bool i64 i64 str i64 linux=34
+34 SetPropertyBool                       forward   bool i64 i64 str bool linux=33
+35 SetPropertyString                     forward   bool i64 i64 str str linux=32
+36 SubmitUpdateProperties                forward   bool i64 ptr
 interface STEAMVIDEO_INTERFACE_V002 4
 0  GetVideoURL                           forward   void int
 1  IsBroadcasting                        forward   bool ptr
@@ -2353,15 +2386,15 @@ interface SteamUtils011 40
 1  GetSecondsSinceComputerActive         forward   u32
 2  GetConnectedUniverse                  forward   i32
 3  GetServerRealTime                     forward   u32
-4  GetIPCountry                          forward   u64
+4  GetIPCountry                          forward   text
 5  GetImageSize                          forward   bool int ptr ptr
 6  GetImageRGBA                          forward   bool int ptr int
 7  GetCurrentBatteryPower                forward   u8
 8  GetAppID                              forward   u32
 9  SetOverlayNotificationPosition        forward   void int
-10 IsAPICallCompleted                    forward   bool int ptr
-11 GetAPICallFailureReason               forward   i32 int
-12 GetAPICallResult                      api-call-result bool int ptr int int ptr
+10 IsAPICallCompleted                    forward   bool i64 ptr
+11 GetAPICallFailureReason               forward   i32 i64
+12 GetAPICallResult                      api-call-result bool i64 ptr int int ptr
 13 RunFrame                              forward   void pump
 14 GetIPCCallCount                       forward   u32
 15 SetWarningMessageHook                 warning-hook void fnptr
@@ -2371,7 +2404,7 @@ interface SteamUtils011 40
 19 ShowGamepadTextInput                  forward   bool int int str int str
 20 GetEnteredGamepadTextLength           forward   u32
 21 GetEnteredGamepadTextInput            forward   bool ptr int
-22 GetSteamUILanguage                    forward   u64
+22 GetSteamUILanguage                    forward   text
 23 IsSteamRunningInVR                    forward   bool
 24 SetOverlayNotificationInset           forward   void int int
 25 IsSteamInBigPictureMode               forward   bool
@@ -2380,7 +2413,7 @@ interface SteamUtils011 40
 28 SetVRHeadsetStreamingEnabled          forward   void bool
 29 IsSteamChinaLauncher                  forward   bool
 30 InitFilterText                        forward   bool int
-31 FilterText                            forward   i32 int int str ptr int
+31 FilterText                            forward   i32 int i64 str ptr int
 32 GetIPv6ConnectivityState              forward   i32 int
 33 ShowFloatingGamepadTextInput          forward   bool int int int int int
 34 SetGameLauncherMode                   forward   void bool
@@ -2440,8 +2473,8 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 1  BIsLowViolence                        forward   bool
 2  BIsCybercafe                          forward   bool
 3  BIsVACBanned                          forward   bool
-4  GetCurrentGameLanguage                forward   u64
-5  GetAvailableGameLanguages             forward   u64
+4  GetCurrentGameLanguage                forward   text
+5  GetAvailableGameLanguages             forward   text
 6  BIsSubscribedApp                      forward   bool int
 7  BIsDlcInstalled                       forward   bool int
 8  GetEarliestPurchaseUnixTime           forward   u32 int
@@ -2457,7 +2490,7 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
-21 GetLaunchQueryParam                   forward   u64 str
+21 GetLaunchQueryParam                   forward   text str
 
 # D1036: The Witcher 3's steam_api64.dll (the same file as Hogwarts
 # Legacy's, Steamworks v165, sha256 first 16 e6d9bafb9a41e42f) asks for
@@ -2477,8 +2510,8 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 1  BIsLowViolence                        forward   bool
 2  BIsCybercafe                          forward   bool
 3  BIsVACBanned                          forward   bool
-4  GetCurrentGameLanguage                forward   u64
-5  GetAvailableGameLanguages             forward   u64
+4  GetCurrentGameLanguage                forward   text
+5  GetAvailableGameLanguages             forward   text
 6  BIsSubscribedApp                      forward   bool int
 7  BIsDlcInstalled                       forward   bool int
 8  GetEarliestPurchaseUnixTime           forward   u32 int
@@ -2494,7 +2527,7 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
 20 GetAppOwner                           forward   sret-u64
-21 GetLaunchQueryParam                   forward   u64 str
+21 GetLaunchQueryParam                   forward   text str
 22 GetDlcDownloadProgress                forward   bool int ptr ptr
 23 GetAppBuildId                         forward   i32
 24 RequestAllProofOfPurchaseKeys         forward   void
@@ -2521,84 +2554,84 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 # ints) are forwarded, with the signatures of Valve's public API reference.
 # Everything is forwarded, invites, messages and chat rooms too, since D1046.
 interface SteamFriends018 78
-0  GetPersonaName                        forward   u64
+0  GetPersonaName                        forward   text
 1  GetPersonaState                       forward   i32
 2  GetFriendCount                        forward   i32 int
 3  GetFriendByIndex                      forward   sret-u64 int int
-4  GetFriendRelationship                 forward   i32 int
-5  GetFriendPersonaState                 forward   i32 int
-6  GetFriendPersonaName                  forward   u64 int
-7  GetFriendGamePlayed                   forward   bool int ptr
-8  GetFriendPersonaNameHistory           forward   u64 int int
-9  GetFriendSteamLevel                   forward   i32 int
-10 GetPlayerNickname                     forward   u64 int
+4  GetFriendRelationship                 forward   i32 i64
+5  GetFriendPersonaState                 forward   i32 i64
+6  GetFriendPersonaName                  forward   text i64
+7  GetFriendGamePlayed                   forward   bool i64 ptr
+8  GetFriendPersonaNameHistory           forward   text i64 int
+9  GetFriendSteamLevel                   forward   i32 i64
+10 GetPlayerNickname                     forward   text i64
 11 GetFriendsGroupCount                  forward   i32
 12 GetFriendsGroupIDByIndex              forward   i16 int
-13 GetFriendsGroupName                   forward   u64 i16
+13 GetFriendsGroupName                   forward   text i16
 14 GetFriendsGroupMembersCount           forward   i32 i16
 15 GetFriendsGroupMembersList            forward   void i16 ptr int
-16 HasFriend                             forward   bool int int
+16 HasFriend                             forward   bool i64 int
 17 GetClanCount                          forward   i32
 18 GetClanByIndex                        forward   sret-u64 int
-19 GetClanName                           forward   u64 int
-20 GetClanTag                            forward   u64 int
-21 GetClanActivityCounts                 forward   bool int ptr ptr ptr
+19 GetClanName                           forward   text i64
+20 GetClanTag                            forward   text i64
+21 GetClanActivityCounts                 forward   bool i64 ptr ptr ptr
 22 DownloadClanActivityCounts            forward   u64 ptr int
-23 GetFriendCountFromSource              forward   i32 int
-24 GetFriendFromSourceByIndex            forward   sret-u64 int int
-25 IsUserInSource                        forward   bool int int
-26 SetInGameVoiceSpeaking                forward   void int bool
+23 GetFriendCountFromSource              forward   i32 i64
+24 GetFriendFromSourceByIndex            forward   sret-u64 i64 int
+25 IsUserInSource                        forward   bool i64 i64
+26 SetInGameVoiceSpeaking                forward   void i64 bool
 27 ActivateGameOverlay                   forward   void str
-28 ActivateGameOverlayToUser             forward   void str int
+28 ActivateGameOverlayToUser             forward   void str i64
 29 ActivateGameOverlayToWebPage          forward   void str int
 30 ActivateGameOverlayToStore            forward   void int int
-31 SetPlayedWith                         forward   void int social
-32 ActivateGameOverlayInviteDialog       forward   void int social
-33 GetSmallFriendAvatar                  forward   i32 int
-34 GetMediumFriendAvatar                 forward   i32 int
-35 GetLargeFriendAvatar                  forward   i32 int
-36 RequestUserInformation                forward   bool int bool
-37 RequestClanOfficerList                forward   u64 int
-38 GetClanOwner                          forward   sret-u64 int
-39 GetClanOfficerCount                   forward   i32 int
-40 GetClanOfficerByIndex                 forward   sret-u64 int int
+31 SetPlayedWith                         forward   void i64 social
+32 ActivateGameOverlayInviteDialog       forward   void i64 social
+33 GetSmallFriendAvatar                  forward   i32 i64
+34 GetMediumFriendAvatar                 forward   i32 i64
+35 GetLargeFriendAvatar                  forward   i32 i64
+36 RequestUserInformation                forward   bool i64 bool
+37 RequestClanOfficerList                forward   u64 i64
+38 GetClanOwner                          forward   sret-u64 i64
+39 GetClanOfficerCount                   forward   i32 i64
+40 GetClanOfficerByIndex                 forward   sret-u64 i64 int
 41 SetRichPresence                       forward   bool str str social
 42 ClearRichPresence                     forward   void social
-43 GetFriendRichPresence                 forward   u64 int str
-44 GetFriendRichPresenceKeyCount         forward   i32 int
-45 GetFriendRichPresenceKeyByIndex       forward   u64 int int
-46 RequestFriendRichPresence             forward   void int
-47 InviteUserToGame                      forward   bool int str social
+43 GetFriendRichPresence                 forward   text i64 str
+44 GetFriendRichPresenceKeyCount         forward   i32 i64
+45 GetFriendRichPresenceKeyByIndex       forward   text i64 int
+46 RequestFriendRichPresence             forward   void i64
+47 InviteUserToGame                      forward   bool i64 str social
 48 GetCoplayFriendCount                  forward   i32
 49 GetCoplayFriend                       forward   sret-u64 int
-50 GetFriendCoplayTime                   forward   i32 int
-51 GetFriendCoplayGame                   forward   u32 int
-52 JoinClanChatRoom                      forward   u64 int social
-53 LeaveClanChatRoom                     forward   bool int social
-54 GetClanChatMemberCount                forward   i32 int
-55 GetChatMemberByIndex                  forward   sret-u64 int int
-56 SendClanChatMessage                   forward   bool int str social
-57 GetClanChatMessage                    forward   i32 int int ptr int ptr ptr
-58 IsClanChatAdmin                       forward   bool int int
-59 IsClanChatWindowOpenInSteam           forward   bool int
-60 OpenClanChatWindowInSteam             forward   bool int social
-61 CloseClanChatWindowInSteam            forward   bool int social
+50 GetFriendCoplayTime                   forward   i32 i64
+51 GetFriendCoplayGame                   forward   u32 i64
+52 JoinClanChatRoom                      forward   u64 i64 social
+53 LeaveClanChatRoom                     forward   bool i64 social
+54 GetClanChatMemberCount                forward   i32 i64
+55 GetChatMemberByIndex                  forward   sret-u64 i64 int
+56 SendClanChatMessage                   forward   bool i64 str social
+57 GetClanChatMessage                    forward   i32 i64 int ptr int ptr ptr
+58 IsClanChatAdmin                       forward   bool i64 i64
+59 IsClanChatWindowOpenInSteam           forward   bool i64
+60 OpenClanChatWindowInSteam             forward   bool i64 social
+61 CloseClanChatWindowInSteam            forward   bool i64 social
 62 SetListenForFriendsMessages           forward   bool bool
-63 ReplyToFriendMessage                  forward   bool int str social
-64 GetFriendMessage                      forward   i32 int int ptr int ptr
-65 GetFollowerCount                      forward   u64 int
-66 IsFollowing                           forward   u64 int
+63 ReplyToFriendMessage                  forward   bool i64 str social
+64 GetFriendMessage                      forward   i32 i64 int ptr int ptr
+65 GetFollowerCount                      forward   u64 i64
+66 IsFollowing                           forward   u64 i64
 67 EnumerateFollowingList                forward   u64 int
-68 IsClanPublic                          forward   bool int
-69 IsClanOfficialGameGroup               forward   bool int
+68 IsClanPublic                          forward   bool i64
+69 IsClanOfficialGameGroup               forward   bool i64
 70 GetNumChatsWithUnreadPriorityMessages forward   i32
-71 ActivateGameOverlayRemotePlayTogetherInviteDialog forward   void int social
+71 ActivateGameOverlayRemotePlayTogetherInviteDialog forward   void i64 social
 72 RegisterProtocolInOverlayBrowser      forward   bool str
 73 ActivateGameOverlayInviteDialogConnectString forward   void str social
-74 RequestEquippedProfileItems           forward   u64 int
-75 BHasEquippedProfileItem               forward   bool int int
-76 GetProfileItemPropertyString          forward   u64 int int int
-77 GetProfileItemPropertyUint            forward   u32 int int int
+74 RequestEquippedProfileItems           forward   u64 i64
+75 BHasEquippedProfileItem               forward   bool i64 int
+76 GetProfileItemPropertyString          forward   text i64 int int
+77 GetProfileItemPropertyUint            forward   u32 i64 int int
 
 # D1036: the same steam_api64.dll's STEAMUSERSTATS_INTERFACE_VERSION013.
 # Slots 0 to 43 from its flat exports (hogwarts-flat-slots.txt, all
@@ -2620,27 +2653,27 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 8  GetAchievementAndUnlockTime           forward   bool str ptr ptr
 9  StoreStats                            forward   bool
 10 GetAchievementIcon                    forward   i32 str
-11 GetAchievementDisplayAttribute        forward   u64 str str
+11 GetAchievementDisplayAttribute        forward   text str str
 12 IndicateAchievementProgress           forward   bool str int int
 13 GetNumAchievements                    forward   u32
-14 GetAchievementName                    forward   u64 int
-15 RequestUserStats                      forward   u64 int
-16 GetUserStatFloat                      forward   bool int str ptr linux=17
-17 GetUserStatInt32                      forward   bool int str ptr linux=16
-18 GetUserAchievement                    forward   bool int str ptr
-19 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
+14 GetAchievementName                    forward   text int
+15 RequestUserStats                      forward   u64 i64
+16 GetUserStatFloat                      forward   bool i64 str ptr linux=17
+17 GetUserStatInt32                      forward   bool i64 str ptr linux=16
+18 GetUserAchievement                    forward   bool i64 str ptr
+19 GetUserAchievementAndUnlockTime       forward   bool i64 str ptr ptr
 20 ResetAllStats                         forward   bool bool
 21 FindOrCreateLeaderboard               forward   u64 str int int social
 22 FindLeaderboard                       forward   u64 str
-23 GetLeaderboardName                    forward   u64 int
-24 GetLeaderboardEntryCount              forward   i32 int
-25 GetLeaderboardSortMethod              forward   i32 int
-26 GetLeaderboardDisplayType             forward   i32 int
-27 DownloadLeaderboardEntries            forward   u64 int int int int
-28 DownloadLeaderboardEntriesForUsers    forward   u64 int ptr int
-29 GetDownloadedLeaderboardEntry         forward   bool int int out:LeaderboardEntry_t ptr int
-30 UploadLeaderboardScore                forward   u64 int int int ptr int social
-31 AttachLeaderboardUGC                  forward   u64 int int social
+23 GetLeaderboardName                    forward   text i64
+24 GetLeaderboardEntryCount              forward   i32 i64
+25 GetLeaderboardSortMethod              forward   i32 i64
+26 GetLeaderboardDisplayType             forward   i32 i64
+27 DownloadLeaderboardEntries            forward   u64 i64 int int int
+28 DownloadLeaderboardEntriesForUsers    forward   u64 i64 ptr int
+29 GetDownloadedLeaderboardEntry         forward   bool i64 int out:LeaderboardEntry_t ptr int
+30 UploadLeaderboardScore                forward   u64 i64 int int ptr int social
+31 AttachLeaderboardUGC                  forward   u64 i64 i64 social
 32 GetNumberOfCurrentPlayers             forward   u64
 33 RequestGlobalAchievementPercentages   forward   u64
 34 GetMostAchievedAchievementInfo        forward   i32 ptr int ptr ptr
@@ -2664,19 +2697,19 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 # (docs/m11-evidence/steam-layer/README.md, "S17"). It asks the server at an
 # address for the user's friends who play there.
 interface SteamMatchMakingServers003 18
-0  RequestInternetServerList             forward   u64 int ptr int list-response
-1  RequestLANServerList                  forward   u64 int list-response
-2  RequestFriendsServerList              forward   u64 int ptr int list-response
-3  RequestFavoritesServerList            forward   u64 int ptr int list-response
-4  RequestHistoryServerList              forward   u64 int ptr int list-response
-5  RequestSpectatorServerList            forward   u64 int ptr int list-response
-6  ReleaseRequest                        release-request void int
-7  GetServerDetails                      forward   u64 int int
-8  CancelQuery                           forward   void int
-9  RefreshQuery                          forward   void int
-10 IsRefreshing                          forward   bool int
-11 GetServerCount                        forward   i32 int
-12 RefreshServer                         forward   void int int
+0  RequestInternetServerList             forward   handle int pointers:2 int list-response
+1  RequestLANServerList                  forward   handle int list-response
+2  RequestFriendsServerList              forward   handle int pointers:2 int list-response
+3  RequestFavoritesServerList            forward   handle int pointers:2 int list-response
+4  RequestHistoryServerList              forward   handle int pointers:2 int list-response
+5  RequestSpectatorServerList            forward   handle int pointers:2 int list-response
+6  ReleaseRequest                        release-request void handle
+7  GetServerDetails                      forward   data-372 handle int
+8  CancelQuery                           forward   void handle
+9  RefreshQuery                          forward   void handle
+10 IsRefreshing                          forward   bool handle
+11 GetServerCount                        forward   i32 handle
+12 RefreshServer                         forward   void handle int
 13 PingServer                            forward   i32 int u16 ping-response
 14 PlayerDetails                         forward   i32 int u16 players-response
 15 ServerRules                           forward   i32 int u16 rules-response
@@ -2701,44 +2734,44 @@ interface SteamInput007 48
 7  EnableDeviceCallbacks                 forward   void
 8  EnableActionEventCallbacks            action-event void fnptr
 9  GetActionSetHandle                    forward   u64 str
-10 ActivateActionSet                     forward   void int int
-11 GetCurrentActionSet                   forward   u64 int
-12 ActivateActionSetLayer                forward   void int int
-13 DeactivateActionSetLayer              forward   void int int
-14 DeactivateAllActionSetLayers          forward   void int
-15 GetActiveActionSetLayers              forward   i32 int ptr
+10 ActivateActionSet                     forward   void i64 i64
+11 GetCurrentActionSet                   forward   u64 i64
+12 ActivateActionSetLayer                forward   void i64 i64
+13 DeactivateActionSetLayer              forward   void i64 i64
+14 DeactivateAllActionSetLayers          forward   void i64
+15 GetActiveActionSetLayers              forward   i32 i64 ptr
 16 GetDigitalActionHandle                forward   u64 str
-17 GetDigitalActionData                  forward   sret-2 int int
-18 GetDigitalActionOrigins               forward   i32 int int int ptr
-19 GetStringForDigitalActionName         forward   u64 int
+17 GetDigitalActionData                  forward   sret-2 i64 i64
+18 GetDigitalActionOrigins               forward   i32 i64 i64 i64 ptr
+19 GetStringForDigitalActionName         forward   text i64
 20 GetAnalogActionHandle                 forward   u64 str
-21 GetAnalogActionData                   forward   sret-13 int int
-22 GetAnalogActionOrigins                forward   i32 int int int ptr
+21 GetAnalogActionData                   forward   sret-13 i64 i64
+22 GetAnalogActionOrigins                forward   i32 i64 i64 i64 ptr
 23 GetGlyphPNGForActionOrigin            forward   host-path int int int
 24 GetGlyphSVGForActionOrigin            forward   host-path int int
 25 GetGlyphForActionOrigin_Legacy        forward   host-path int
-26 GetStringForActionOrigin              forward   u64 int
-27 GetStringForAnalogActionName          forward   u64 int
-28 StopAnalogActionMomentum              forward   void int int
-29 GetMotionData                         forward   sret-40 int
-30 TriggerVibration                      forward   void int u16 u16
-31 TriggerVibrationExtended              forward   void int u16 u16 u16 u16
-32 TriggerSimpleHapticEvent              forward   void int int u8 i8 u8 i8
-33 SetLEDColor                           forward   void int u8 u8 u8 int
-34 Legacy_TriggerHapticPulse             forward   void int int u16
-35 Legacy_TriggerRepeatedHapticPulse     forward   void int int u16 u16 u16 int
-36 ShowBindingPanel                      forward   bool int
-37 GetInputTypeForHandle                 forward   i32 int
+26 GetStringForActionOrigin              forward   text int
+27 GetStringForAnalogActionName          forward   text i64
+28 StopAnalogActionMomentum              forward   void i64 i64
+29 GetMotionData                         forward   sret-40 i64
+30 TriggerVibration                      forward   void i64 u16 u16
+31 TriggerVibrationExtended              forward   void i64 u16 u16 u16 u16
+32 TriggerSimpleHapticEvent              forward   void i64 int u8 i8 u8 i8
+33 SetLEDColor                           forward   void i64 u8 u8 u8 int
+34 Legacy_TriggerHapticPulse             forward   void i64 int u16
+35 Legacy_TriggerRepeatedHapticPulse     forward   void i64 int u16 u16 u16 int
+36 ShowBindingPanel                      forward   bool i64
+37 GetInputTypeForHandle                 forward   i32 i64
 38 GetControllerForGamepadIndex          forward   u64 int
-39 GetGamepadIndexForController          forward   i32 int
-40 GetStringForXboxOrigin                forward   u64 int
+39 GetGamepadIndexForController          forward   i32 i64
+40 GetStringForXboxOrigin                forward   text int
 41 GetGlyphForXboxOrigin                 forward   host-path int
-42 GetActionOriginFromXboxOrigin         forward   i32 int int
+42 GetActionOriginFromXboxOrigin         forward   i32 i64 int
 43 TranslateActionOrigin                 forward   i32 int int
-44 GetDeviceBindingRevision              forward   bool int ptr ptr
-45 GetRemotePlaySessionID                forward   u32 int
+44 GetDeviceBindingRevision              forward   bool i64 ptr ptr
+45 GetRemotePlaySessionID                forward   u32 i64
 46 GetSessionInputConfigurationSettings  forward   u16
-47 SetDualSenseTriggerEffect             forward   void int ptr
+47 SetDualSenseTriggerEffect             forward   void i64 ptr
 
 # D1047: STEAMVIDEO_INTERFACE_V007, from the flat exports of God of War
 # Ragnarok's steam_api64.dll and others: V002's names at V002's slots. The two
@@ -2768,10 +2801,10 @@ interface STEAMTIMELINE_INTERFACE_V004 18
 3  AddInstantaneousTimelineEvent         forward   u64 str str str int f32 int
 4  AddRangeTimelineEvent                 forward   u64 str str str int f32 f32 int
 5  StartRangeTimelineEvent               forward   u64 str str str int f32 int
-6  UpdateRangeTimelineEvent              forward   void int str str str int int
-7  EndRangeTimelineEvent                 forward   void int f32
-8  RemoveTimelineEvent                   forward   void int
-9  DoesEventRecordingExist               forward   u64 int
+6  UpdateRangeTimelineEvent              forward   void i64 str str str int int
+7  EndRangeTimelineEvent                 forward   void i64 f32
+8  RemoveTimelineEvent                   forward   void i64
+9  DoesEventRecordingExist               forward   u64 i64
 10 StartGamePhase                        forward   void
 11 EndGamePhase                          forward   void
 12 SetGamePhaseID                        forward   void str
@@ -2779,7 +2812,7 @@ interface STEAMTIMELINE_INTERFACE_V004 18
 14 AddGamePhaseTag                       forward   void str str str int
 15 SetGamePhaseAttribute                 forward   void str str int
 16 OpenOverlayToGamePhase                forward   void str
-17 OpenOverlayToTimelineEvent            forward   void int
+17 OpenOverlayToTimelineEvent            forward   void i64
 
 # D1048: STEAMHTTP_INTERFACE_VERSION003, what every DLL here but NieR's asks
 # for: 002's methods at 002's slots. In both clients 002's CreateHTTPRequest
@@ -2787,7 +2820,7 @@ interface STEAMTIMELINE_INTERFACE_V004 18
 # the Linux one 002's slot 22 is a constant true.
 interface STEAMHTTP_INTERFACE_VERSION003 25
 0  CreateHTTPRequest                     forward   u32 int str
-1  SetHTTPRequestContextValue            forward   bool int int
+1  SetHTTPRequestContextValue            forward   bool int i64
 2  SetHTTPRequestNetworkActivityTimeout  forward   bool int int
 3  SetHTTPRequestHeaderValue             forward   bool int str str
 4  SetHTTPRequestGetOrPostParameter      forward   bool int str str
@@ -2818,84 +2851,84 @@ interface STEAMUGC_INTERFACE_VERSION015 84
 1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
 2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
 3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
-4  SendQueryUGCRequest                   forward   u64 int
-5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetailsV016_t
-6  GetQueryUGCNumTags                    forward   u32 int int
-7  GetQueryUGCTag                        forward   bool int int int ptr int
-8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
-9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
-10 GetQueryUGCMetadata                   forward   bool int int ptr int
-11 GetQueryUGCChildren                   forward   bool int int ptr int
-12 GetQueryUGCStatistic                  forward   bool int int int ptr
-13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
-14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
-15 GetQueryUGCNumKeyValueTags            forward   u32 int int
-16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
-17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
-18 ReleaseQueryUGCRequest                forward   bool int
-19 AddRequiredTag                        forward   bool int str
-20 AddRequiredTagGroup                   forward   bool int ptr
-21 AddExcludedTag                        forward   bool int str
-22 SetReturnOnlyIDs                      forward   bool int bool
-23 SetReturnKeyValueTags                 forward   bool int bool
-24 SetReturnLongDescription              forward   bool int bool
-25 SetReturnMetadata                     forward   bool int bool
-26 SetReturnChildren                     forward   bool int bool
-27 SetReturnAdditionalPreviews           forward   bool int bool
-28 SetReturnTotalOnly                    forward   bool int bool
-29 SetReturnPlaytimeStats                forward   bool int int
-30 SetLanguage                           forward   bool int str
-31 SetAllowCachedResponse                forward   bool int int
-32 SetCloudFileNameFilter                forward   bool int str
-33 SetMatchAnyTag                        forward   bool int bool
-34 SetSearchText                         forward   bool int str
-35 SetRankedByTrendDays                  forward   bool int int
-36 AddRequiredKeyValueTag                forward   bool int str str
-37 RequestUGCDetails                     forward   u64 int int
+4  SendQueryUGCRequest                   forward   u64 i64
+5  GetQueryUGCResult                     forward   bool i64 int out:SteamUGCDetailsV016_t
+6  GetQueryUGCNumTags                    forward   u32 i64 int
+7  GetQueryUGCTag                        forward   bool i64 int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool i64 int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool i64 int ptr int
+10 GetQueryUGCMetadata                   forward   bool i64 int ptr int
+11 GetQueryUGCChildren                   forward   bool i64 int ptr int
+12 GetQueryUGCStatistic                  forward   bool i64 int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 i64 int
+14 GetQueryUGCAdditionalPreview          forward   bool i64 int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 i64 int
+16 GetQueryFirstUGCKeyValueTag           forward   bool i64 int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool i64 int int ptr int ptr int linux=16
+18 ReleaseQueryUGCRequest                forward   bool i64
+19 AddRequiredTag                        forward   bool i64 str
+20 AddRequiredTagGroup                   forward   bool i64 strings
+21 AddExcludedTag                        forward   bool i64 str
+22 SetReturnOnlyIDs                      forward   bool i64 bool
+23 SetReturnKeyValueTags                 forward   bool i64 bool
+24 SetReturnLongDescription              forward   bool i64 bool
+25 SetReturnMetadata                     forward   bool i64 bool
+26 SetReturnChildren                     forward   bool i64 bool
+27 SetReturnAdditionalPreviews           forward   bool i64 bool
+28 SetReturnTotalOnly                    forward   bool i64 bool
+29 SetReturnPlaytimeStats                forward   bool i64 int
+30 SetLanguage                           forward   bool i64 str
+31 SetAllowCachedResponse                forward   bool i64 int
+32 SetCloudFileNameFilter                forward   bool i64 str
+33 SetMatchAnyTag                        forward   bool i64 bool
+34 SetSearchText                         forward   bool i64 str
+35 SetRankedByTrendDays                  forward   bool i64 int
+36 AddRequiredKeyValueTag                forward   bool i64 str str
+37 RequestUGCDetails                     forward   u64 i64 int
 38 CreateItem                            forward   u64 int int social
-39 StartItemUpdate                       forward   u64 int int
-40 SetItemTitle                          forward   bool int str
-41 SetItemDescription                    forward   bool int str
-42 SetItemUpdateLanguage                 forward   bool int str
-43 SetItemMetadata                       forward   bool int str
-44 SetItemVisibility                     forward   bool int int
-45 SetItemTags                           forward   bool int ptr
-46 SetItemContent                        forward   bool int path-in
-47 SetItemPreview                        forward   bool int path-in
-48 SetAllowLegacyUpload                  forward   bool int bool
-49 RemoveAllItemKeyValueTags             forward   bool int
-50 RemoveItemKeyValueTags                forward   bool int str
-51 AddItemKeyValueTag                    forward   bool int str str
-52 AddItemPreviewFile                    forward   bool int path-in int
-53 AddItemPreviewVideo                   forward   bool int str
-54 UpdateItemPreviewFile                 forward   bool int int path-in
-55 UpdateItemPreviewVideo                forward   bool int int str
-56 RemoveItemPreview                     forward   bool int int
-57 SubmitItemUpdate                      forward   u64 int str social
-58 GetItemUpdateProgress                 forward   i32 int ptr ptr
-59 SetUserItemVote                       forward   u64 int bool social
-60 GetUserItemVote                       forward   u64 int
-61 AddItemToFavorites                    forward   u64 int int social
-62 RemoveItemFromFavorites               forward   u64 int int social
-63 SubscribeItem                         forward   u64 int
-64 UnsubscribeItem                       forward   u64 int
+39 StartItemUpdate                       forward   u64 int i64
+40 SetItemTitle                          forward   bool i64 str
+41 SetItemDescription                    forward   bool i64 str
+42 SetItemUpdateLanguage                 forward   bool i64 str
+43 SetItemMetadata                       forward   bool i64 str
+44 SetItemVisibility                     forward   bool i64 int
+45 SetItemTags                           forward   bool i64 strings
+46 SetItemContent                        forward   bool i64 path-in
+47 SetItemPreview                        forward   bool i64 path-in
+48 SetAllowLegacyUpload                  forward   bool i64 bool
+49 RemoveAllItemKeyValueTags             forward   bool i64
+50 RemoveItemKeyValueTags                forward   bool i64 str
+51 AddItemKeyValueTag                    forward   bool i64 str str
+52 AddItemPreviewFile                    forward   bool i64 path-in int
+53 AddItemPreviewVideo                   forward   bool i64 str
+54 UpdateItemPreviewFile                 forward   bool i64 int path-in
+55 UpdateItemPreviewVideo                forward   bool i64 int str
+56 RemoveItemPreview                     forward   bool i64 int
+57 SubmitItemUpdate                      forward   u64 i64 str social
+58 GetItemUpdateProgress                 forward   i32 i64 ptr ptr
+59 SetUserItemVote                       forward   u64 i64 bool social
+60 GetUserItemVote                       forward   u64 i64
+61 AddItemToFavorites                    forward   u64 int i64 social
+62 RemoveItemFromFavorites               forward   u64 int i64 social
+63 SubscribeItem                         forward   u64 i64
+64 UnsubscribeItem                       forward   u64 i64
 65 GetNumSubscribedItems                 forward   u32
 66 GetSubscribedItems                    forward   u32 ptr int
-67 GetItemState                          forward   u32 int
-68 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
-69 GetItemDownloadInfo                   forward   bool int ptr ptr
-70 DownloadItem                          forward   bool int bool
+67 GetItemState                          forward   u32 i64
+68 GetItemInstallInfo                    forward   bool i64 ptr path-out:3 int ptr
+69 GetItemDownloadInfo                   forward   bool i64 ptr ptr
+70 DownloadItem                          forward   bool i64 bool
 71 BInitWorkshopForGameServer            forward   bool int path-in
 72 SuspendDownloads                      forward   void bool
 73 StartPlaytimeTracking                 forward   u64 ptr int
 74 StopPlaytimeTracking                  forward   u64 ptr int
 75 StopPlaytimeTrackingForAllItems       forward   u64
-76 AddDependency                         forward   u64 int int social
-77 RemoveDependency                      forward   u64 int int social
-78 AddAppDependency                      forward   u64 int int social
-79 RemoveAppDependency                   forward   u64 int int social
-80 GetAppDependencies                    forward   u64 int
-81 DeleteItem                            forward   u64 int social
+76 AddDependency                         forward   u64 i64 i64 social
+77 RemoveDependency                      forward   u64 i64 i64 social
+78 AddAppDependency                      forward   u64 i64 int social
+79 RemoveAppDependency                   forward   u64 i64 int social
+80 GetAppDependencies                    forward   u64 i64
+81 DeleteItem                            forward   u64 i64 social
 82 ShowWorkshopEULA                      forward   bool
 83 GetWorkshopEULAStatus                 forward   u64
 
@@ -2906,86 +2939,86 @@ interface STEAMUGC_INTERFACE_VERSION016 86
 1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
 2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
 3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
-4  SendQueryUGCRequest                   forward   u64 int
-5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetailsV016_t
-6  GetQueryUGCNumTags                    forward   u32 int int
-7  GetQueryUGCTag                        forward   bool int int int ptr int
-8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
-9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
-10 GetQueryUGCMetadata                   forward   bool int int ptr int
-11 GetQueryUGCChildren                   forward   bool int int ptr int
-12 GetQueryUGCStatistic                  forward   bool int int int ptr
-13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
-14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
-15 GetQueryUGCNumKeyValueTags            forward   u32 int int
-16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
-17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
-18 ReleaseQueryUGCRequest                forward   bool int
-19 AddRequiredTag                        forward   bool int str
-20 AddRequiredTagGroup                   forward   bool int ptr
-21 AddExcludedTag                        forward   bool int str
-22 SetReturnOnlyIDs                      forward   bool int bool
-23 SetReturnKeyValueTags                 forward   bool int bool
-24 SetReturnLongDescription              forward   bool int bool
-25 SetReturnMetadata                     forward   bool int bool
-26 SetReturnChildren                     forward   bool int bool
-27 SetReturnAdditionalPreviews           forward   bool int bool
-28 SetReturnTotalOnly                    forward   bool int bool
-29 SetReturnPlaytimeStats                forward   bool int int
-30 SetLanguage                           forward   bool int str
-31 SetAllowCachedResponse                forward   bool int int
-32 SetCloudFileNameFilter                forward   bool int str
-33 SetMatchAnyTag                        forward   bool int bool
-34 SetSearchText                         forward   bool int str
-35 SetRankedByTrendDays                  forward   bool int int
-36 SetTimeCreatedDateRange               forward   bool int int int
-37 SetTimeUpdatedDateRange               forward   bool int int int
-38 AddRequiredKeyValueTag                forward   bool int str str
-39 RequestUGCDetails                     forward   u64 int int
+4  SendQueryUGCRequest                   forward   u64 i64
+5  GetQueryUGCResult                     forward   bool i64 int out:SteamUGCDetailsV016_t
+6  GetQueryUGCNumTags                    forward   u32 i64 int
+7  GetQueryUGCTag                        forward   bool i64 int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool i64 int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool i64 int ptr int
+10 GetQueryUGCMetadata                   forward   bool i64 int ptr int
+11 GetQueryUGCChildren                   forward   bool i64 int ptr int
+12 GetQueryUGCStatistic                  forward   bool i64 int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 i64 int
+14 GetQueryUGCAdditionalPreview          forward   bool i64 int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 i64 int
+16 GetQueryFirstUGCKeyValueTag           forward   bool i64 int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool i64 int int ptr int ptr int linux=16
+18 ReleaseQueryUGCRequest                forward   bool i64
+19 AddRequiredTag                        forward   bool i64 str
+20 AddRequiredTagGroup                   forward   bool i64 strings
+21 AddExcludedTag                        forward   bool i64 str
+22 SetReturnOnlyIDs                      forward   bool i64 bool
+23 SetReturnKeyValueTags                 forward   bool i64 bool
+24 SetReturnLongDescription              forward   bool i64 bool
+25 SetReturnMetadata                     forward   bool i64 bool
+26 SetReturnChildren                     forward   bool i64 bool
+27 SetReturnAdditionalPreviews           forward   bool i64 bool
+28 SetReturnTotalOnly                    forward   bool i64 bool
+29 SetReturnPlaytimeStats                forward   bool i64 int
+30 SetLanguage                           forward   bool i64 str
+31 SetAllowCachedResponse                forward   bool i64 int
+32 SetCloudFileNameFilter                forward   bool i64 str
+33 SetMatchAnyTag                        forward   bool i64 bool
+34 SetSearchText                         forward   bool i64 str
+35 SetRankedByTrendDays                  forward   bool i64 int
+36 SetTimeCreatedDateRange               forward   bool i64 int int
+37 SetTimeUpdatedDateRange               forward   bool i64 int int
+38 AddRequiredKeyValueTag                forward   bool i64 str str
+39 RequestUGCDetails                     forward   u64 i64 int
 40 CreateItem                            forward   u64 int int social
-41 StartItemUpdate                       forward   u64 int int
-42 SetItemTitle                          forward   bool int str
-43 SetItemDescription                    forward   bool int str
-44 SetItemUpdateLanguage                 forward   bool int str
-45 SetItemMetadata                       forward   bool int str
-46 SetItemVisibility                     forward   bool int int
-47 SetItemTags                           forward   bool int ptr
-48 SetItemContent                        forward   bool int path-in
-49 SetItemPreview                        forward   bool int path-in
-50 SetAllowLegacyUpload                  forward   bool int bool
-51 RemoveAllItemKeyValueTags             forward   bool int
-52 RemoveItemKeyValueTags                forward   bool int str
-53 AddItemKeyValueTag                    forward   bool int str str
-54 AddItemPreviewFile                    forward   bool int path-in int
-55 AddItemPreviewVideo                   forward   bool int str
-56 UpdateItemPreviewFile                 forward   bool int int path-in
-57 UpdateItemPreviewVideo                forward   bool int int str
-58 RemoveItemPreview                     forward   bool int int
-59 SubmitItemUpdate                      forward   u64 int str social
-60 GetItemUpdateProgress                 forward   i32 int ptr ptr
-61 SetUserItemVote                       forward   u64 int bool social
-62 GetUserItemVote                       forward   u64 int
-63 AddItemToFavorites                    forward   u64 int int social
-64 RemoveItemFromFavorites               forward   u64 int int social
-65 SubscribeItem                         forward   u64 int
-66 UnsubscribeItem                       forward   u64 int
+41 StartItemUpdate                       forward   u64 int i64
+42 SetItemTitle                          forward   bool i64 str
+43 SetItemDescription                    forward   bool i64 str
+44 SetItemUpdateLanguage                 forward   bool i64 str
+45 SetItemMetadata                       forward   bool i64 str
+46 SetItemVisibility                     forward   bool i64 int
+47 SetItemTags                           forward   bool i64 strings
+48 SetItemContent                        forward   bool i64 path-in
+49 SetItemPreview                        forward   bool i64 path-in
+50 SetAllowLegacyUpload                  forward   bool i64 bool
+51 RemoveAllItemKeyValueTags             forward   bool i64
+52 RemoveItemKeyValueTags                forward   bool i64 str
+53 AddItemKeyValueTag                    forward   bool i64 str str
+54 AddItemPreviewFile                    forward   bool i64 path-in int
+55 AddItemPreviewVideo                   forward   bool i64 str
+56 UpdateItemPreviewFile                 forward   bool i64 int path-in
+57 UpdateItemPreviewVideo                forward   bool i64 int str
+58 RemoveItemPreview                     forward   bool i64 int
+59 SubmitItemUpdate                      forward   u64 i64 str social
+60 GetItemUpdateProgress                 forward   i32 i64 ptr ptr
+61 SetUserItemVote                       forward   u64 i64 bool social
+62 GetUserItemVote                       forward   u64 i64
+63 AddItemToFavorites                    forward   u64 int i64 social
+64 RemoveItemFromFavorites               forward   u64 int i64 social
+65 SubscribeItem                         forward   u64 i64
+66 UnsubscribeItem                       forward   u64 i64
 67 GetNumSubscribedItems                 forward   u32
 68 GetSubscribedItems                    forward   u32 ptr int
-69 GetItemState                          forward   u32 int
-70 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
-71 GetItemDownloadInfo                   forward   bool int ptr ptr
-72 DownloadItem                          forward   bool int bool
+69 GetItemState                          forward   u32 i64
+70 GetItemInstallInfo                    forward   bool i64 ptr path-out:3 int ptr
+71 GetItemDownloadInfo                   forward   bool i64 ptr ptr
+72 DownloadItem                          forward   bool i64 bool
 73 BInitWorkshopForGameServer            forward   bool int path-in
 74 SuspendDownloads                      forward   void bool
 75 StartPlaytimeTracking                 forward   u64 ptr int
 76 StopPlaytimeTracking                  forward   u64 ptr int
 77 StopPlaytimeTrackingForAllItems       forward   u64
-78 AddDependency                         forward   u64 int int social
-79 RemoveDependency                      forward   u64 int int social
-80 AddAppDependency                      forward   u64 int int social
-81 RemoveAppDependency                   forward   u64 int int social
-82 GetAppDependencies                    forward   u64 int
-83 DeleteItem                            forward   u64 int social
+78 AddDependency                         forward   u64 i64 i64 social
+79 RemoveDependency                      forward   u64 i64 i64 social
+80 AddAppDependency                      forward   u64 i64 int social
+81 RemoveAppDependency                   forward   u64 i64 int social
+82 GetAppDependencies                    forward   u64 i64
+83 DeleteItem                            forward   u64 i64 social
 84 ShowWorkshopEULA                      forward   bool
 85 GetWorkshopEULAStatus                 forward   u64
 
@@ -2997,93 +3030,93 @@ interface STEAMUGC_INTERFACE_VERSION020 94
 1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
 2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
 3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
-4  SendQueryUGCRequest                   forward   u64 int
-5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetails_t
-6  GetQueryUGCNumTags                    forward   u32 int int
-7  GetQueryUGCTag                        forward   bool int int int ptr int
-8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
-9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
-10 GetQueryUGCMetadata                   forward   bool int int ptr int
-11 GetQueryUGCChildren                   forward   bool int int ptr int
-12 GetQueryUGCStatistic                  forward   bool int int int ptr
-13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
-14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
-15 GetQueryUGCNumKeyValueTags            forward   u32 int int
-16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
-17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
-18 GetNumSupportedGameVersions           forward   u32 int int
-19 GetSupportedGameVersionData           forward   bool int int int ptr ptr int
-20 GetQueryUGCContentDescriptors         forward   u32 int int ptr int
-21 ReleaseQueryUGCRequest                forward   bool int
-22 AddRequiredTag                        forward   bool int str
-23 AddRequiredTagGroup                   forward   bool int ptr
-24 AddExcludedTag                        forward   bool int str
-25 SetReturnOnlyIDs                      forward   bool int bool
-26 SetReturnKeyValueTags                 forward   bool int bool
-27 SetReturnLongDescription              forward   bool int bool
-28 SetReturnMetadata                     forward   bool int bool
-29 SetReturnChildren                     forward   bool int bool
-30 SetReturnAdditionalPreviews           forward   bool int bool
-31 SetReturnTotalOnly                    forward   bool int bool
-32 SetReturnPlaytimeStats                forward   bool int int
-33 SetLanguage                           forward   bool int str
-34 SetAllowCachedResponse                forward   bool int int
-35 SetAdminQuery                         forward   bool int bool
-36 SetCloudFileNameFilter                forward   bool int str
-37 SetMatchAnyTag                        forward   bool int bool
-38 SetSearchText                         forward   bool int str
-39 SetRankedByTrendDays                  forward   bool int int
-40 SetTimeCreatedDateRange               forward   bool int int int
-41 SetTimeUpdatedDateRange               forward   bool int int int
-42 AddRequiredKeyValueTag                forward   bool int str str
-43 RequestUGCDetails                     forward   u64 int int
+4  SendQueryUGCRequest                   forward   u64 i64
+5  GetQueryUGCResult                     forward   bool i64 int out:SteamUGCDetails_t
+6  GetQueryUGCNumTags                    forward   u32 i64 int
+7  GetQueryUGCTag                        forward   bool i64 int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool i64 int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool i64 int ptr int
+10 GetQueryUGCMetadata                   forward   bool i64 int ptr int
+11 GetQueryUGCChildren                   forward   bool i64 int ptr int
+12 GetQueryUGCStatistic                  forward   bool i64 int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 i64 int
+14 GetQueryUGCAdditionalPreview          forward   bool i64 int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 i64 int
+16 GetQueryFirstUGCKeyValueTag           forward   bool i64 int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool i64 int int ptr int ptr int linux=16
+18 GetNumSupportedGameVersions           forward   u32 i64 int
+19 GetSupportedGameVersionData           forward   bool i64 int int ptr ptr int
+20 GetQueryUGCContentDescriptors         forward   u32 i64 int ptr int
+21 ReleaseQueryUGCRequest                forward   bool i64
+22 AddRequiredTag                        forward   bool i64 str
+23 AddRequiredTagGroup                   forward   bool i64 strings
+24 AddExcludedTag                        forward   bool i64 str
+25 SetReturnOnlyIDs                      forward   bool i64 bool
+26 SetReturnKeyValueTags                 forward   bool i64 bool
+27 SetReturnLongDescription              forward   bool i64 bool
+28 SetReturnMetadata                     forward   bool i64 bool
+29 SetReturnChildren                     forward   bool i64 bool
+30 SetReturnAdditionalPreviews           forward   bool i64 bool
+31 SetReturnTotalOnly                    forward   bool i64 bool
+32 SetReturnPlaytimeStats                forward   bool i64 int
+33 SetLanguage                           forward   bool i64 str
+34 SetAllowCachedResponse                forward   bool i64 int
+35 SetAdminQuery                         forward   bool i64 bool
+36 SetCloudFileNameFilter                forward   bool i64 str
+37 SetMatchAnyTag                        forward   bool i64 bool
+38 SetSearchText                         forward   bool i64 str
+39 SetRankedByTrendDays                  forward   bool i64 int
+40 SetTimeCreatedDateRange               forward   bool i64 int int
+41 SetTimeUpdatedDateRange               forward   bool i64 int int
+42 AddRequiredKeyValueTag                forward   bool i64 str str
+43 RequestUGCDetails                     forward   u64 i64 int
 44 CreateItem                            forward   u64 int int social
-45 StartItemUpdate                       forward   u64 int int
-46 SetItemTitle                          forward   bool int str
-47 SetItemDescription                    forward   bool int str
-48 SetItemUpdateLanguage                 forward   bool int str
-49 SetItemMetadata                       forward   bool int str
-50 SetItemVisibility                     forward   bool int int
-51 SetItemTags                           forward   bool int ptr bool
-52 SetItemContent                        forward   bool int path-in
-53 SetItemPreview                        forward   bool int path-in
-54 SetAllowLegacyUpload                  forward   bool int bool
-55 RemoveAllItemKeyValueTags             forward   bool int
-56 RemoveItemKeyValueTags                forward   bool int str
-57 AddItemKeyValueTag                    forward   bool int str str
-58 AddItemPreviewFile                    forward   bool int path-in int
-59 AddItemPreviewVideo                   forward   bool int str
-60 UpdateItemPreviewFile                 forward   bool int int path-in
-61 UpdateItemPreviewVideo                forward   bool int int str
-62 RemoveItemPreview                     forward   bool int int
-63 AddContentDescriptor                  forward   bool int int
-64 RemoveContentDescriptor               forward   bool int int
-65 SetRequiredGameVersions               forward   bool int str str
-66 SubmitItemUpdate                      forward   u64 int str social
-67 GetItemUpdateProgress                 forward   i32 int ptr ptr
-68 SetUserItemVote                       forward   u64 int bool social
-69 GetUserItemVote                       forward   u64 int
-70 AddItemToFavorites                    forward   u64 int int social
-71 RemoveItemFromFavorites               forward   u64 int int social
-72 SubscribeItem                         forward   u64 int
-73 UnsubscribeItem                       forward   u64 int
+45 StartItemUpdate                       forward   u64 int i64
+46 SetItemTitle                          forward   bool i64 str
+47 SetItemDescription                    forward   bool i64 str
+48 SetItemUpdateLanguage                 forward   bool i64 str
+49 SetItemMetadata                       forward   bool i64 str
+50 SetItemVisibility                     forward   bool i64 int
+51 SetItemTags                           forward   bool i64 strings bool
+52 SetItemContent                        forward   bool i64 path-in
+53 SetItemPreview                        forward   bool i64 path-in
+54 SetAllowLegacyUpload                  forward   bool i64 bool
+55 RemoveAllItemKeyValueTags             forward   bool i64
+56 RemoveItemKeyValueTags                forward   bool i64 str
+57 AddItemKeyValueTag                    forward   bool i64 str str
+58 AddItemPreviewFile                    forward   bool i64 path-in int
+59 AddItemPreviewVideo                   forward   bool i64 str
+60 UpdateItemPreviewFile                 forward   bool i64 int path-in
+61 UpdateItemPreviewVideo                forward   bool i64 int str
+62 RemoveItemPreview                     forward   bool i64 int
+63 AddContentDescriptor                  forward   bool i64 int
+64 RemoveContentDescriptor               forward   bool i64 int
+65 SetRequiredGameVersions               forward   bool i64 str str
+66 SubmitItemUpdate                      forward   u64 i64 str social
+67 GetItemUpdateProgress                 forward   i32 i64 ptr ptr
+68 SetUserItemVote                       forward   u64 i64 bool social
+69 GetUserItemVote                       forward   u64 i64
+70 AddItemToFavorites                    forward   u64 int i64 social
+71 RemoveItemFromFavorites               forward   u64 int i64 social
+72 SubscribeItem                         forward   u64 i64
+73 UnsubscribeItem                       forward   u64 i64
 74 GetNumSubscribedItems                 forward   u32
 75 GetSubscribedItems                    forward   u32 ptr int
-76 GetItemState                          forward   u32 int
-77 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
-78 GetItemDownloadInfo                   forward   bool int ptr ptr
-79 DownloadItem                          forward   bool int bool
+76 GetItemState                          forward   u32 i64
+77 GetItemInstallInfo                    forward   bool i64 ptr path-out:3 int ptr
+78 GetItemDownloadInfo                   forward   bool i64 ptr ptr
+79 DownloadItem                          forward   bool i64 bool
 80 BInitWorkshopForGameServer            forward   bool int path-in
 81 SuspendDownloads                      forward   void bool
 82 StartPlaytimeTracking                 forward   u64 ptr int
 83 StopPlaytimeTracking                  forward   u64 ptr int
 84 StopPlaytimeTrackingForAllItems       forward   u64
-85 AddDependency                         forward   u64 int int social
-86 RemoveDependency                      forward   u64 int int social
-87 AddAppDependency                      forward   u64 int int social
-88 RemoveAppDependency                   forward   u64 int int social
-89 GetAppDependencies                    forward   u64 int
-90 DeleteItem                            forward   u64 int social
+85 AddDependency                         forward   u64 i64 i64 social
+86 RemoveDependency                      forward   u64 i64 i64 social
+87 AddAppDependency                      forward   u64 i64 int social
+88 RemoveAppDependency                   forward   u64 i64 int social
+89 GetAppDependencies                    forward   u64 i64
+90 DeleteItem                            forward   u64 i64 social
 91 ShowWorkshopEULA                      forward   bool
 92 GetWorkshopEULAStatus                 forward   u64
 93 GetUserContentDescriptorPreferences   forward   u32 ptr int
@@ -3096,99 +3129,99 @@ interface STEAMUGC_INTERFACE_VERSION021 99
 1  CreateQueryAllUGCRequestCursor        forward   u64 int int int int str linux=2
 2  CreateQueryAllUGCRequestPage          forward   u64 int int int int int linux=1
 3  CreateQueryUGCDetailsRequest          forward   u64 ptr int
-4  SendQueryUGCRequest                   forward   u64 int
-5  GetQueryUGCResult                     forward   bool int int out:SteamUGCDetails_t
-6  GetQueryUGCNumTags                    forward   u32 int int
-7  GetQueryUGCTag                        forward   bool int int int ptr int
-8  GetQueryUGCTagDisplayName             forward   bool int int int ptr int
-9  GetQueryUGCPreviewURL                 forward   bool int int ptr int
-10 GetQueryUGCMetadata                   forward   bool int int ptr int
-11 GetQueryUGCChildren                   forward   bool int int ptr int
-12 GetQueryUGCStatistic                  forward   bool int int int ptr
-13 GetQueryUGCNumAdditionalPreviews      forward   u32 int int
-14 GetQueryUGCAdditionalPreview          forward   bool int int int ptr int ptr int ptr
-15 GetQueryUGCNumKeyValueTags            forward   u32 int int
-16 GetQueryFirstUGCKeyValueTag           forward   bool int int str ptr int linux=17
-17 GetQueryUGCKeyValueTag                forward   bool int int int ptr int ptr int linux=16
-18 GetNumSupportedGameVersions           forward   u32 int int
-19 GetSupportedGameVersionData           forward   bool int int int ptr ptr int
-20 GetQueryUGCContentDescriptors         forward   u32 int int ptr int
-21 ReleaseQueryUGCRequest                forward   bool int
-22 AddRequiredTag                        forward   bool int str
-23 AddRequiredTagGroup                   forward   bool int ptr
-24 AddExcludedTag                        forward   bool int str
-25 SetReturnOnlyIDs                      forward   bool int bool
-26 SetReturnKeyValueTags                 forward   bool int bool
-27 SetReturnLongDescription              forward   bool int bool
-28 SetReturnMetadata                     forward   bool int bool
-29 SetReturnChildren                     forward   bool int bool
-30 SetReturnAdditionalPreviews           forward   bool int bool
-31 SetReturnTotalOnly                    forward   bool int bool
-32 SetReturnPlaytimeStats                forward   bool int int
-33 SetLanguage                           forward   bool int str
-34 SetAllowCachedResponse                forward   bool int int
-35 SetAdminQuery                         forward   bool int bool
-36 SetCloudFileNameFilter                forward   bool int str
-37 SetMatchAnyTag                        forward   bool int bool
-38 SetSearchText                         forward   bool int str
-39 SetRankedByTrendDays                  forward   bool int int
-40 SetTimeCreatedDateRange               forward   bool int int int
-41 SetTimeUpdatedDateRange               forward   bool int int int
-42 AddRequiredKeyValueTag                forward   bool int str str
-43 RequestUGCDetails                     forward   u64 int int
+4  SendQueryUGCRequest                   forward   u64 i64
+5  GetQueryUGCResult                     forward   bool i64 int out:SteamUGCDetails_t
+6  GetQueryUGCNumTags                    forward   u32 i64 int
+7  GetQueryUGCTag                        forward   bool i64 int int ptr int
+8  GetQueryUGCTagDisplayName             forward   bool i64 int int ptr int
+9  GetQueryUGCPreviewURL                 forward   bool i64 int ptr int
+10 GetQueryUGCMetadata                   forward   bool i64 int ptr int
+11 GetQueryUGCChildren                   forward   bool i64 int ptr int
+12 GetQueryUGCStatistic                  forward   bool i64 int int ptr
+13 GetQueryUGCNumAdditionalPreviews      forward   u32 i64 int
+14 GetQueryUGCAdditionalPreview          forward   bool i64 int int ptr int ptr int ptr
+15 GetQueryUGCNumKeyValueTags            forward   u32 i64 int
+16 GetQueryFirstUGCKeyValueTag           forward   bool i64 int str ptr int linux=17
+17 GetQueryUGCKeyValueTag                forward   bool i64 int int ptr int ptr int linux=16
+18 GetNumSupportedGameVersions           forward   u32 i64 int
+19 GetSupportedGameVersionData           forward   bool i64 int int ptr ptr int
+20 GetQueryUGCContentDescriptors         forward   u32 i64 int ptr int
+21 ReleaseQueryUGCRequest                forward   bool i64
+22 AddRequiredTag                        forward   bool i64 str
+23 AddRequiredTagGroup                   forward   bool i64 strings
+24 AddExcludedTag                        forward   bool i64 str
+25 SetReturnOnlyIDs                      forward   bool i64 bool
+26 SetReturnKeyValueTags                 forward   bool i64 bool
+27 SetReturnLongDescription              forward   bool i64 bool
+28 SetReturnMetadata                     forward   bool i64 bool
+29 SetReturnChildren                     forward   bool i64 bool
+30 SetReturnAdditionalPreviews           forward   bool i64 bool
+31 SetReturnTotalOnly                    forward   bool i64 bool
+32 SetReturnPlaytimeStats                forward   bool i64 int
+33 SetLanguage                           forward   bool i64 str
+34 SetAllowCachedResponse                forward   bool i64 int
+35 SetAdminQuery                         forward   bool i64 bool
+36 SetCloudFileNameFilter                forward   bool i64 str
+37 SetMatchAnyTag                        forward   bool i64 bool
+38 SetSearchText                         forward   bool i64 str
+39 SetRankedByTrendDays                  forward   bool i64 int
+40 SetTimeCreatedDateRange               forward   bool i64 int int
+41 SetTimeUpdatedDateRange               forward   bool i64 int int
+42 AddRequiredKeyValueTag                forward   bool i64 str str
+43 RequestUGCDetails                     forward   u64 i64 int
 44 CreateItem                            forward   u64 int int social
-45 StartItemUpdate                       forward   u64 int int
-46 SetItemTitle                          forward   bool int str
-47 SetItemDescription                    forward   bool int str
-48 SetItemUpdateLanguage                 forward   bool int str
-49 SetItemMetadata                       forward   bool int str
-50 SetItemVisibility                     forward   bool int int
-51 SetItemTags                           forward   bool int ptr bool
-52 SetItemContent                        forward   bool int path-in
-53 SetItemPreview                        forward   bool int path-in
-54 SetAllowLegacyUpload                  forward   bool int bool
-55 RemoveAllItemKeyValueTags             forward   bool int
-56 RemoveItemKeyValueTags                forward   bool int str
-57 AddItemKeyValueTag                    forward   bool int str str
-58 AddItemPreviewFile                    forward   bool int path-in int
-59 AddItemPreviewVideo                   forward   bool int str
-60 UpdateItemPreviewFile                 forward   bool int int path-in
-61 UpdateItemPreviewVideo                forward   bool int int str
-62 RemoveItemPreview                     forward   bool int int
-63 AddContentDescriptor                  forward   bool int int
-64 RemoveContentDescriptor               forward   bool int int
-65 SetRequiredGameVersions               forward   bool int str str
-66 SubmitItemUpdate                      forward   u64 int str social
-67 GetItemUpdateProgress                 forward   i32 int ptr ptr
-68 SetUserItemVote                       forward   u64 int bool social
-69 GetUserItemVote                       forward   u64 int
-70 AddItemToFavorites                    forward   u64 int int social
-71 RemoveItemFromFavorites               forward   u64 int int social
-72 SubscribeItem                         forward   u64 int
-73 UnsubscribeItem                       forward   u64 int
+45 StartItemUpdate                       forward   u64 int i64
+46 SetItemTitle                          forward   bool i64 str
+47 SetItemDescription                    forward   bool i64 str
+48 SetItemUpdateLanguage                 forward   bool i64 str
+49 SetItemMetadata                       forward   bool i64 str
+50 SetItemVisibility                     forward   bool i64 int
+51 SetItemTags                           forward   bool i64 strings bool
+52 SetItemContent                        forward   bool i64 path-in
+53 SetItemPreview                        forward   bool i64 path-in
+54 SetAllowLegacyUpload                  forward   bool i64 bool
+55 RemoveAllItemKeyValueTags             forward   bool i64
+56 RemoveItemKeyValueTags                forward   bool i64 str
+57 AddItemKeyValueTag                    forward   bool i64 str str
+58 AddItemPreviewFile                    forward   bool i64 path-in int
+59 AddItemPreviewVideo                   forward   bool i64 str
+60 UpdateItemPreviewFile                 forward   bool i64 int path-in
+61 UpdateItemPreviewVideo                forward   bool i64 int str
+62 RemoveItemPreview                     forward   bool i64 int
+63 AddContentDescriptor                  forward   bool i64 int
+64 RemoveContentDescriptor               forward   bool i64 int
+65 SetRequiredGameVersions               forward   bool i64 str str
+66 SubmitItemUpdate                      forward   u64 i64 str social
+67 GetItemUpdateProgress                 forward   i32 i64 ptr ptr
+68 SetUserItemVote                       forward   u64 i64 bool social
+69 GetUserItemVote                       forward   u64 i64
+70 AddItemToFavorites                    forward   u64 int i64 social
+71 RemoveItemFromFavorites               forward   u64 int i64 social
+72 SubscribeItem                         forward   u64 i64
+73 UnsubscribeItem                       forward   u64 i64
 74 GetNumSubscribedItems                 forward   u32 bool
 75 GetSubscribedItems                    forward   u32 ptr int bool
-76 GetItemState                          forward   u32 int
-77 GetItemInstallInfo                    forward   bool int ptr path-out:3 int ptr
-78 GetItemDownloadInfo                   forward   bool int ptr ptr
-79 DownloadItem                          forward   bool int bool
+76 GetItemState                          forward   u32 i64
+77 GetItemInstallInfo                    forward   bool i64 ptr path-out:3 int ptr
+78 GetItemDownloadInfo                   forward   bool i64 ptr ptr
+79 DownloadItem                          forward   bool i64 bool
 80 BInitWorkshopForGameServer            forward   bool int path-in
 81 SuspendDownloads                      forward   void bool
 82 StartPlaytimeTracking                 forward   u64 ptr int
 83 StopPlaytimeTracking                  forward   u64 ptr int
 84 StopPlaytimeTrackingForAllItems       forward   u64
-85 AddDependency                         forward   u64 int int social
-86 RemoveDependency                      forward   u64 int int social
-87 AddAppDependency                      forward   u64 int int social
-88 RemoveAppDependency                   forward   u64 int int social
-89 GetAppDependencies                    forward   u64 int
-90 DeleteItem                            forward   u64 int social
+85 AddDependency                         forward   u64 i64 i64 social
+86 RemoveDependency                      forward   u64 i64 i64 social
+87 AddAppDependency                      forward   u64 i64 int social
+88 RemoveAppDependency                   forward   u64 i64 int social
+89 GetAppDependencies                    forward   u64 i64
+90 DeleteItem                            forward   u64 i64 social
 91 ShowWorkshopEULA                      forward   bool
 92 GetWorkshopEULAStatus                 forward   u64
 93 GetUserContentDescriptorPreferences   forward   u32 ptr int
 94 SetItemsDisabledLocally               forward   bool ptr int bool
 95 SetSubscriptionsLoadOrder             forward   bool ptr int
-96 MarkDownloadedItemAsUnused            forward   bool int
+96 MarkDownloadedItemAsUnused            forward   bool i64
 97 GetNumDownloadedItems                 forward   u32
 98 GetDownloadedItems                    forward   u32 ptr int
 
@@ -3200,7 +3233,7 @@ interface STEAMINVENTORY_INTERFACE_V003 38
 1  GetResultItems                        forward   bool int ptr ptr
 2  GetResultItemProperty                 forward   bool int int str ptr ptr
 3  GetResultTimestamp                    forward   u32 int
-4  CheckResultSteamID                    forward   bool int int
+4  CheckResultSteamID                    forward   bool int i64
 5  DestroyResult                         forward   void int
 6  GetAllItems                           forward   bool ptr
 7  GetItemsByID                          forward   bool ptr ptr int
@@ -3210,29 +3243,29 @@ interface STEAMINVENTORY_INTERFACE_V003 38
 11 GrantPromoItems                       forward   bool ptr
 12 AddPromoItem                          forward   bool ptr int
 13 AddPromoItems                         forward   bool ptr ptr int
-14 ConsumeItem                           forward   bool ptr int int
+14 ConsumeItem                           forward   bool ptr i64 int
 15 ExchangeItems                         forward   bool ptr ptr ptr int ptr ptr int
-16 TransferItemQuantity                  forward   bool ptr int int int
+16 TransferItemQuantity                  forward   bool ptr i64 int i64
 17 SendItemDropHeartbeat                 forward   void
 18 TriggerItemDrop                       forward   bool ptr int
-19 TradeItems                            forward   bool ptr int ptr ptr int ptr ptr int social
+19 TradeItems                            forward   bool ptr i64 ptr ptr int ptr ptr int social
 20 LoadItemDefinitions                   forward   bool
 21 GetItemDefinitionIDs                  forward   bool ptr ptr
 22 GetItemDefinitionProperty             forward   bool int str ptr ptr
-23 RequestEligiblePromoItemDefinitionsIDs forward   u64 int
-24 GetEligiblePromoItemDefinitionIDs     forward   bool int ptr ptr
+23 RequestEligiblePromoItemDefinitionsIDs forward   u64 i64
+24 GetEligiblePromoItemDefinitionIDs     forward   bool i64 ptr ptr
 25 StartPurchase                         forward   u64 ptr ptr int
 26 RequestPrices                         forward   u64
 27 GetNumItemsWithPrices                 forward   u32
 28 GetItemsWithPrices                    forward   bool ptr ptr ptr int
 29 GetItemPrice                          forward   bool int ptr ptr
 30 StartUpdateProperties                 forward   u64
-31 RemoveProperty                        forward   bool int int str
-32 SetPropertyFloat                      forward   bool int int str f32 linux=35
-33 SetPropertyInt64                      forward   bool int int str int linux=34
-34 SetPropertyBool                       forward   bool int int str bool linux=33
-35 SetPropertyString                     forward   bool int int str str linux=32
-36 SubmitUpdateProperties                forward   bool int ptr
+31 RemoveProperty                        forward   bool i64 i64 str
+32 SetPropertyFloat                      forward   bool i64 i64 str f32 linux=35
+33 SetPropertyInt64                      forward   bool i64 i64 str i64 linux=34
+34 SetPropertyBool                       forward   bool i64 i64 str bool linux=33
+35 SetPropertyString                     forward   bool i64 i64 str str linux=32
+36 SubmitUpdateProperties                forward   bool i64 ptr
 37 InspectItem                           forward   bool ptr str
 
 # D1052: ISteamNetworkingUtils, what every steam_api64.dll here since GoW 2018's asks
@@ -3259,13 +3292,14 @@ interface SteamNetworkingUtils004 26
 15 GetRealIdentityForFakeIP              forward   i32 ptr ptr
 16 SetConfigValue                        net-config-set bool int int int int ptr
 17 GetConfigValue                        net-config-get i32 int int int ptr ptr ptr
-18 GetConfigValueInfo                    forward   u64 int ptr ptr
+18 GetConfigValueInfo                    forward   text int ptr ptr
 19 IterateGenericEditableConfigValues    forward   i32 int bool
 20 SteamNetworkingIPAddr_ToString        forward   void ptr ptr int bool
 21 SteamNetworkingIPAddr_ParseString     forward   bool ptr str
 22 SteamNetworkingIPAddr_GetFakeIPType   forward   i32 ptr
 23 SteamNetworkingIdentity_ToString      forward   void ptr ptr int
 24 SteamNetworkingIdentity_ParseString   forward   bool ptr str
+25 DestructISteamNetworkingUtils         refuse    void int why=bridge-objects
 
 # D1053: the peer-to-peer UDP port CreateFakeUDPPort gives, which has no version
 # string: SteamNetworkingFakeUDPPort001 is this file's name for it. The slots are
@@ -3293,7 +3327,7 @@ interface SteamNetworkingSockets011 46
 4  AcceptConnection                      forward   i32 int social
 5  CloseConnection                       forward   bool int int str bool social
 6  CloseListenSocket                     forward   bool int social
-7  SetConnectionUserData                 forward   bool int int
+7  SetConnectionUserData                 forward   bool int i64
 8  GetConnectionUserData                 forward   u64 int
 9  SetConnectionName                     forward   void int str
 10 GetConnectionName                     forward   bool int ptr int
@@ -3341,7 +3375,7 @@ interface SteamNetworkingSockets012 47
 4  AcceptConnection                      forward   i32 int social
 5  CloseConnection                       forward   bool int int str bool social
 6  CloseListenSocket                     forward   bool int social
-7  SetConnectionUserData                 forward   bool int int
+7  SetConnectionUserData                 forward   bool int i64
 8  GetConnectionUserData                 forward   u64 int
 9  SetConnectionName                     forward   void int str
 10 GetConnectionName                     forward   bool int ptr int
@@ -3390,7 +3424,7 @@ interface SteamNetworkingSockets013 47
 4  AcceptConnection                      forward   i32 int social
 5  CloseConnection                       forward   bool int int str bool social
 6  CloseListenSocket                     forward   bool int social
-7  SetConnectionUserData                 forward   bool int int
+7  SetConnectionUserData                 forward   bool int i64
 8  GetConnectionUserData                 forward   u64 int
 9  SetConnectionName                     forward   void int str
 10 GetConnectionName                     forward   bool int ptr int
@@ -3478,14 +3512,14 @@ interface SteamGameServer012 44
 23 SetRegion                             forward   void str
 24 SendUserConnectAndAuthenticate        forward   bool int ptr int ptr social
 25 CreateUnauthenticatedUserConnection   forward   sret-u64
-26 SendUserDisconnect                    forward   void int social
-27 BUpdateUserData                       forward   bool int str int social
+26 SendUserDisconnect                    forward   void i64 social
+27 BUpdateUserData                       forward   bool i64 str int social
 28 GetAuthSessionTicket                  forward   u32 ptr int ptr
-29 BeginAuthSession                      forward   i32 ptr int int
-30 EndAuthSession                        forward   void int
+29 BeginAuthSession                      forward   i32 ptr int i64
+30 EndAuthSession                        forward   void i64
 31 CancelAuthTicket                      forward   void int
-32 UserHasLicenseForApp                  forward   i32 int int
-33 RequestUserGroupStatus                forward   bool int int
+32 UserHasLicenseForApp                  forward   i32 i64 int
+33 RequestUserGroupStatus                forward   bool i64 i64
 34 GetGameplayStats                      forward   void
 35 GetServerReputation                   forward   u64
 36 GetPublicIP                           forward   u32
@@ -3494,8 +3528,8 @@ interface SteamGameServer012 44
 39 EnableHeartbeats                      forward   void bool social
 40 SetHeartbeatInterval                  forward   void int
 41 ForceHeartbeat                        forward   void
-42 AssociateWithClan                     forward   u64 int social
-43 ComputeNewPlayerCompatibility         forward   u64 int
+42 AssociateWithClan                     forward   u64 i64 social
+43 ComputeNewPlayerCompatibility         forward   u64 i64
 
 interface SteamGameServer014 44
 0  InitGameServer                        forward   bool int u16 u16 int int str
@@ -3524,22 +3558,22 @@ interface SteamGameServer014 44
 23 SetRegion                             forward   void str
 24 SetAdvertiseServerActive              forward   void bool social
 25 GetAuthSessionTicket                  forward   u32 ptr int ptr
-26 BeginAuthSession                      forward   i32 ptr int int
-27 EndAuthSession                        forward   void int
+26 BeginAuthSession                      forward   i32 ptr int i64
+27 EndAuthSession                        forward   void i64
 28 CancelAuthTicket                      forward   void int
-29 UserHasLicenseForApp                  forward   i32 int int
-30 RequestUserGroupStatus                forward   bool int int
+29 UserHasLicenseForApp                  forward   i32 i64 int
+30 RequestUserGroupStatus                forward   bool i64 i64
 31 GetGameplayStats                      forward   void
 32 GetServerReputation                   forward   u64
 33 GetPublicIP                           forward   sret-20
 34 HandleIncomingPacket                  forward   bool ptr int int u16
 35 GetNextOutgoingPacket                 forward   i32 ptr int ptr ptr
-36 AssociateWithClan                     forward   u64 int social
-37 ComputeNewPlayerCompatibility         forward   u64 int
+36 AssociateWithClan                     forward   u64 i64 social
+37 ComputeNewPlayerCompatibility         forward   u64 i64
 38 SendUserConnectAndAuthenticate_DEPRECATED forward   bool int ptr int ptr social
 39 CreateUnauthenticatedUserConnection   forward   sret-u64
-40 SendUserDisconnect_DEPRECATED         forward   void int social
-41 BUpdateUserData                       forward   bool int str int social
+40 SendUserDisconnect_DEPRECATED         forward   void i64 social
+41 BUpdateUserData                       forward   bool i64 str int social
 42 SetMasterServerHeartbeatInterval_DEPRECATED forward   void int
 43 ForceMasterServerHeartbeat_DEPRECATED forward   void
 
@@ -3570,22 +3604,22 @@ interface SteamGameServer015 44
 23 SetRegion                             forward   void str
 24 SetAdvertiseServerActive              forward   void bool social
 25 GetAuthSessionTicket                  forward   u32 ptr int ptr ptr
-26 BeginAuthSession                      forward   i32 ptr int int
-27 EndAuthSession                        forward   void int
+26 BeginAuthSession                      forward   i32 ptr int i64
+27 EndAuthSession                        forward   void i64
 28 CancelAuthTicket                      forward   void int
-29 UserHasLicenseForApp                  forward   i32 int int
-30 RequestUserGroupStatus                forward   bool int int
+29 UserHasLicenseForApp                  forward   i32 i64 int
+30 RequestUserGroupStatus                forward   bool i64 i64
 31 GetGameplayStats                      forward   void
 32 GetServerReputation                   forward   u64
 33 GetPublicIP                           forward   sret-20
 34 HandleIncomingPacket                  forward   bool ptr int int u16
 35 GetNextOutgoingPacket                 forward   i32 ptr int ptr ptr
-36 AssociateWithClan                     forward   u64 int social
-37 ComputeNewPlayerCompatibility         forward   u64 int
+36 AssociateWithClan                     forward   u64 i64 social
+37 ComputeNewPlayerCompatibility         forward   u64 i64
 38 SendUserConnectAndAuthenticate_DEPRECATED forward   bool int ptr int ptr social
 39 CreateUnauthenticatedUserConnection   forward   sret-u64
-40 SendUserDisconnect_DEPRECATED         forward   void int social
-41 BUpdateUserData                       forward   bool int str int social
+40 SendUserDisconnect_DEPRECATED         forward   void i64 social
+41 BUpdateUserData                       forward   bool i64 str int social
 42 SetMasterServerHeartbeatInterval_DEPRECATED forward   void int
 43 ForceMasterServerHeartbeat_DEPRECATED forward   void
 
@@ -3595,20 +3629,20 @@ interface SteamGameServer015 44
 # adapters, where slot 4 takes a float on Windows and an int on Linux. Only
 # StoreUserStats sends what was set, so it alone is social.
 interface SteamGameServerStats001 10
-0  RequestUserStats                      forward   u64 int
-1  GetUserStatFloat                      forward   bool int str ptr linux=2
-2  GetUserStatInt32                      forward   bool int str ptr linux=1
-3  GetUserAchievement                    forward   bool int str ptr
-4  SetUserStatFloat                      forward   bool int str f32 linux=5
-5  SetUserStatInt32                      forward   bool int str int linux=4
-6  UpdateUserAvgRateStat                 forward   bool int str f32 f64
-7  SetUserAchievement                    forward   bool int str
-8  ClearUserAchievement                  forward   bool int str
-9  StoreUserStats                        forward   u64 int social
+0  RequestUserStats                      forward   u64 i64
+1  GetUserStatFloat                      forward   bool i64 str ptr linux=2
+2  GetUserStatInt32                      forward   bool i64 str ptr linux=1
+3  GetUserAchievement                    forward   bool i64 str ptr
+4  SetUserStatFloat                      forward   bool i64 str f32 linux=5
+5  SetUserStatInt32                      forward   bool i64 str int linux=4
+6  UpdateUserAvgRateStat                 forward   bool i64 str f32 f64
+7  SetUserAchievement                    forward   bool i64 str
+8  ClearUserAchievement                  forward   bool i64 str
+9  StoreUserStats                        forward   u64 i64 social
 
 # D1057: ISteamHTMLSurface 005; 004 has the notes.
 interface STEAMHTMLSURFACE_INTERFACE_VERSION_005 38
-0  DestructISteamHTMLSurface             refuse    void why=bridge-objects
+0  DestructISteamHTMLSurface             refuse    void int why=bridge-objects
 1  Init                                  forward   bool linux=2
 2  Shutdown                              forward   bool linux=3
 3  CreateBrowser                         forward   u64 str str linux=4
@@ -3656,15 +3690,15 @@ interface STEAMHTMLSURFACE_INTERFACE_VERSION_005 38
 interface SteamParties002 12
 0  GetNumActiveBeacons                   forward   u32
 1  GetBeaconByIndex                      forward   u64 int
-2  GetBeaconDetails                      forward   bool int ptr out:SteamPartyBeaconLocation_t ptr int
-3  JoinParty                             forward   u64 int social
+2  GetBeaconDetails                      forward   bool i64 ptr out:SteamPartyBeaconLocation_t ptr int
+3  JoinParty                             forward   u64 i64 social
 4  GetNumAvailableBeaconLocations        forward   bool ptr
 5  GetAvailableBeaconLocations           forward   bool out:SteamPartyBeaconLocation_t*1 int
 6  CreateBeacon                          forward   u64 int in:SteamPartyBeaconLocation_t str str social
-7  OnReservationCompleted                forward   void int int social
-8  CancelReservation                     forward   void int int social
-9  ChangeNumOpenSlots                    forward   u64 int int social
-10 DestroyBeacon                         forward   bool int social
+7  OnReservationCompleted                forward   void i64 i64 social
+8  CancelReservation                     forward   void i64 i64 social
+9  ChangeNumOpenSlots                    forward   u64 i64 int social
+10 DestroyBeacon                         forward   bool i64 social
 11 GetBeaconLocationData                 forward   bool mem:SteamPartyBeaconLocation_t int ptr int
 
 # D1058: ISteamRemotePlay, the four versions both clients have: slots from the flat
@@ -3678,30 +3712,30 @@ interface STEAMREMOTEPLAY_INTERFACE_VERSION001 7
 0  GetSessionCount                       forward   u32
 1  GetSessionID                          forward   u32 int
 2  GetSessionSteamID                     forward   sret-u64 int
-3  GetSessionClientName                  forward   u64 int
+3  GetSessionClientName                  forward   text int
 4  GetSessionClientFormFactor            forward   i32 int
 5  BGetSessionClientResolution           forward   bool int ptr ptr
-6  BSendRemotePlayTogetherInvite         forward   bool int social
+6  BSendRemotePlayTogetherInvite         forward   bool i64 social
 
 interface STEAMREMOTEPLAY_INTERFACE_VERSION002 8
 0  GetSessionCount                       forward   u32
 1  GetSessionID                          forward   u32 int
 2  GetSessionSteamID                     forward   sret-u64 int
-3  GetSessionClientName                  forward   u64 int
+3  GetSessionClientName                  forward   text int
 4  GetSessionClientFormFactor            forward   i32 int
 5  BGetSessionClientResolution           forward   bool int ptr ptr
 6  BStartRemotePlayTogether              forward   bool bool
-7  BSendRemotePlayTogetherInvite         forward   bool int social
+7  BSendRemotePlayTogetherInvite         forward   bool i64 social
 
 interface STEAMREMOTEPLAY_INTERFACE_VERSION003 15
 0  GetSessionCount                       forward   u32
 1  GetSessionID                          forward   u32 int
 2  GetSessionSteamID                     forward   sret-u64 int
-3  GetSessionClientName                  forward   u64 int
+3  GetSessionClientName                  forward   text int
 4  GetSessionClientFormFactor            forward   i32 int
 5  BGetSessionClientResolution           forward   bool int ptr ptr
 6  ShowRemotePlayTogetherUI              forward   bool
-7  BSendRemotePlayTogetherInvite         forward   bool int social
+7  BSendRemotePlayTogetherInvite         forward   bool i64 social
 8  BEnableRemotePlayTogetherDirectInput  forward   bool
 9  DisableRemotePlayTogetherDirectInput  forward   void
 10 GetInput                              forward   u32 ptr int
@@ -3719,11 +3753,11 @@ interface STEAMREMOTEPLAY_INTERFACE_VERSION004 20
 5  GetSmallSessionAvatar                 forward   i32 int
 6  GetMediumSessionAvatar                forward   i32 int
 7  GetLargeSessionAvatar                 forward   i32 int
-8  GetSessionClientName                  forward   u64 int
+8  GetSessionClientName                  forward   text int
 9  GetSessionClientFormFactor            forward   i32 int
 10 BGetSessionClientResolution           forward   bool int ptr ptr
 11 ShowRemotePlayTogetherUI              forward   bool
-12 BSendRemotePlayTogetherInvite         forward   bool int social
+12 BSendRemotePlayTogetherInvite         forward   bool i64 social
 13 BEnableRemotePlayTogetherDirectInput  forward   bool
 14 DisableRemotePlayTogetherDirectInput  forward   void
 15 GetInput                              forward   u32 ptr int
@@ -3740,16 +3774,16 @@ interface STEAMREMOTEPLAY_INTERFACE_VERSION004 20
 # people are social, as their names say.
 interface SteamMatchGameSearch001 14
 0  AddGameSearchParams                   forward   i32 ptr ptr
-1  SearchForGameWithLobby                forward   i32 int int int social
+1  SearchForGameWithLobby                forward   i32 i64 int int social
 2  SearchForGameSolo                     forward   i32 int int social
 3  AcceptGame                            forward   i32 social
 4  DeclineGame                           forward   i32 social
-5  RetrieveConnectionDetails             forward   i32 int ptr int
+5  RetrieveConnectionDetails             forward   i32 i64 ptr int
 6  EndGameSearch                         forward   i32 social
 7  SetGameHostParams                     forward   i32 ptr ptr
 8  SetConnectionDetails                  forward   i32 ptr int social
 9  RequestPlayersForGame                 forward   i32 int int int social
-10 HostConfirmGameStart                  forward   i32 int social
+10 HostConfirmGameStart                  forward   i32 i64 social
 11 CancelRequestPlayersForGame           forward   i32 social
-12 SubmitPlayerResult                    forward   i32 int int int social
-13 EndGame                               forward   i32 int social
+12 SubmitPlayerResult                    forward   i32 i64 i64 int social
+13 EndGame                               forward   i32 i64 social

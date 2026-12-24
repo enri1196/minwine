@@ -4,6 +4,8 @@
 // by `cargo xtask steam-check --bridge` as Spacewar (app 480), not by
 // conformance: it needs a running, signed-in Steam client, so there are no
 // goldens. The lines a good run prints are in xtask/src/steamcheck.rs.
+// m11_wow64_steam_bridge.c is the same program for a 32-bit process and its
+// steamclient.dll, with the same lines (`--x86`, D1180).
 //
 // No steam_api64.dll takes part. The program loads the client DLL where
 // `minwine run --steam` puts it and does what a steam_api64.dll does (D787,
@@ -88,11 +90,23 @@
 #include <string.h>
 #include <windows.h>
 
+// The client DLL of this process's kind, and the convention of a C++ method: MSVC's
+// __thiscall on x86.
+#ifdef _WIN64
 #define CLIENT_DLL "C:\\Program Files (x86)\\Steam\\steamclient64.dll"
+#define METHOD
+#define X64_OR_X86(x64, x86) (x64)
+#else
+#define CLIENT_DLL "C:\\Program Files (x86)\\Steam\\steamclient.dll"
+#define METHOD __attribute__((thiscall))
+#define X64_OR_X86(x64, x86) (x86)
+#endif
 #define APP 480
 
-// Method `n` of an interface object, as the function type `type`.
-#define SLOT(object, n, type) ((type)(*(void ***)(object))[n])
+// Method `n` of an interface object, as the function type `type`: a pointer to a
+// function, which becomes one to a method. A typedef whose type is given to a variable
+// has METHOD itself.
+#define SLOT(object, n, type) ((__typeof__(type) METHOD)(*(void ***)(object))[n])
 
 // CallbackMsg_t in the Windows layout (D788).
 typedef struct {
@@ -101,7 +115,7 @@ typedef struct {
     void *param;
     int32_t size;
 } CallbackMsg;
-_Static_assert(sizeof(CallbackMsg) == 24, "CallbackMsg_t is 24 bytes on Windows");
+_Static_assert(sizeof(CallbackMsg) == X64_OR_X86(24, 16), "CallbackMsg_t on Windows");
 
 static void *(*create_interface)(const char *version, int *code);
 static uint8_t (*get_callback)(int pipe, CallbackMsg *msg, void **unused);
@@ -251,9 +265,9 @@ static const char *p2p_session_state(void) {
 // the request on this thread.
 typedef struct ListResponse ListResponse;
 typedef struct {
-    void (*responded)(ListResponse *self, void *request, int server);
-    void (*failed)(ListResponse *self, void *request, int server);
-    void (*complete)(ListResponse *self, void *request, int response);
+    void(METHOD *responded)(ListResponse *self, void *request, int server);
+    void(METHOD *failed)(ListResponse *self, void *request, int server);
+    void(METHOD *complete)(ListResponse *self, void *request, int response);
 } ListResponseVtbl;
 struct ListResponse {
     const ListResponseVtbl *vtbl;
@@ -261,8 +275,8 @@ struct ListResponse {
     DWORD thread;
     int completed;
 };
-static void list_server(ListResponse *self, void *request, int server) { (void)self, (void)request, (void)server; }
-static void list_complete(ListResponse *self, void *request, int response) {
+static void METHOD list_server(ListResponse *self, void *request, int server) { (void)self, (void)request, (void)server; }
+static void METHOD list_complete(ListResponse *self, void *request, int response) {
     (void)response;
     self->completed = request == self->request && GetCurrentThreadId() == self->thread ? 1 : -1;
 }
@@ -390,14 +404,14 @@ static const char *battery(void) {
 
 // An int16 argument and return: SteamFriends018 12, GetFriendsGroupIDByIndex,
 // past the end is k_FriendsGroupID_Invalid, -1; 13, GetFriendsGroupName, of
-// that group is NULL, whatever the register's upper bits hold.
+// that group is NULL, whatever the register's or the stack word's upper bits hold.
 static const char *friends_group(void) {
     void *f = interface_of("SteamFriends018");
     if (!f) {
         return "null";
     }
     int id = SLOT(f, 12, int (*)(void *, int))(f, 100000);
-    const char *name = SLOT(f, 13, const char *(*)(void *, uint64_t))(f, 0xEEEEEEEEEEEEFFFF);
+    const char *name = SLOT(f, 13, const char *(*)(void *, uintptr_t))(f, (uintptr_t)0xEEEEEEEEEEEEFFFF);
     return id != -1 ? "not-invalid" : name ? "named" : "invalid";
 }
 
@@ -634,8 +648,8 @@ static const char *set_float(void) {
                  {"STEAMUSERSTATS_INTERFACE_VERSION012", 1, 3},
                  {"STEAMUSERSTATS_INTERFACE_VERSION013", 0, 2}};
     enum { VERSIONS = sizeof STATS / sizeof *STATS };
-    typedef uint8_t (*Get)(void *, const char *, float *);
-    typedef uint8_t (*Set)(void *, const char *, float);
+    typedef uint8_t(METHOD *Get)(void *, const char *, float *);
+    typedef uint8_t(METHOD *Set)(void *, const char *, float);
     void *stats[VERSIONS];
     for (int i = 0; i < VERSIONS; i++) {
         stats[i] = interface_of(STATS[i].version);
@@ -836,7 +850,7 @@ static const char *leaderboard(void) {
                  {"STEAMUSERSTATS_INTERFACE_VERSION012", 30},
                  {"STEAMUSERSTATS_INTERFACE_VERSION013", 29}};
     enum { VERSIONS = sizeof STATS / sizeof *STATS, ASKED = 3, DETAILS = 64 };
-    typedef uint8_t (*GetEntry)(void *, uint64_t, int, void *, int32_t *, int);
+    typedef uint8_t(METHOD *GetEntry)(void *, uint64_t, int, void *, int32_t *, int);
     void *last = interface_of("STEAMUSERSTATS_INTERFACE_VERSION013");
     if (!last) {
         return "null";
@@ -1364,7 +1378,7 @@ static int ugc_objects(void) {
 
 // CreateQueryAllUGCRequest(by publication date, every kind, creator, consumer,
 // page or cursor) of Spacewar's public items. An invalid handle is all ones.
-typedef uint64_t (*QueryPage)(void *, int, int, uint32_t, uint32_t, uint32_t);
+typedef uint64_t(METHOD *QueryPage)(void *, int, int, uint32_t, uint32_t, uint32_t);
 typedef uint64_t (*QueryCursor)(void *, int, int, uint32_t, uint32_t, const char *);
 
 // One item of a query, through version `i`: written to the end of its own
@@ -1458,7 +1472,7 @@ static const char *ugc_query(void) {
     // A page query through each version, which releases it. Page 0 is no page
     // (the reference), and tells the page's form from the cursor's.
     for (int i = 0; i < UGC_VERSIONS && !wrong; i++) {
-        typedef uint8_t (*Release)(void *, uint64_t);
+        typedef uint8_t(METHOD *Release)(void *, uint64_t);
         QueryPage page = SLOT(ugc[i], UGC[i].page, QueryPage);
         Release release = SLOT(ugc[i], UGC[i].release, Release);
         if (page(ugc[i], 1, -1, APP, APP, 0) != INVALID) {
@@ -1539,15 +1553,21 @@ static const char *ugc_subscribed(void) {
     static uint64_t ids[256 + 1];
     uint32_t count = 0;
     for (int i = 0; i < UGC_VERSIONS; i++) {
-        uint32_t n = SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *, uint8_t))(ugc[i], 0);
+        // The last version's two have a `bool bIncludeLocallyDisabled` more: a
+        // 32-bit method takes its arguments off the stack, so each is called as it is.
+        int last = i == UGC_VERSIONS - 1;
+        uint32_t n = last ? SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *, uint8_t))(ugc[i], 0)
+                          : SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *))(ugc[i]);
         if (i && n != count) {
             return "versions-differ";
         }
         count = n;
         uint32_t room = n < 256 ? n : 256;
         memset(ids, 0xEE, sizeof ids);
-        typedef uint32_t (*Subscribed)(void *, uint64_t *, uint32_t, uint8_t);
-        uint32_t written = SLOT(ugc[i], UGC[i].subscribed + 1, Subscribed)(ugc[i], ids, room, 0);
+        typedef uint32_t (*Subscribed)(void *, uint64_t *, uint32_t);
+        typedef uint32_t (*WithDisabled)(void *, uint64_t *, uint32_t, uint8_t);
+        uint32_t written = last ? SLOT(ugc[i], UGC[i].subscribed + 1, WithDisabled)(ugc[i], ids, room, 0)
+                                : SLOT(ugc[i], UGC[i].subscribed + 1, Subscribed)(ugc[i], ids, room);
         if (written != room || ids[room] != 0xEEEEEEEEEEEEEEEE) {
             return "wrong-count";
         }
@@ -1615,7 +1635,7 @@ static void on_ready(const CallbackMsg *msg, void *context) {
 #define MAX_ITEMS 4096
 static const char *read_items(int32_t handle, int *none) {
     static Item items[INVENTORY_VERSIONS][MAX_ITEMS + 1];
-    typedef uint8_t (*Items)(void *, int32_t, Item *, Guarded *);
+    typedef uint8_t(METHOD *Items)(void *, int32_t, Item *, Guarded *);
     int32_t count = -1;
     uint32_t stamp = 0;
     uint64_t me = own_id();
@@ -1661,7 +1681,7 @@ static const char *read_items(int32_t handle, int *none) {
             return "versions-differ";
         }
         stamp = t;
-        typedef uint8_t (*CheckId)(void *, int32_t, uint64_t);
+        typedef uint8_t(METHOD *CheckId)(void *, int32_t, uint64_t);
         CheckId check = SLOT(i, 4, CheckId);
         if (!check(i, handle, me) || check(i, handle, me ^ 1)) {
             return "not-the-users";
@@ -1986,11 +2006,11 @@ static const char *net_identities(void) {
 enum { NET_GLOBAL = 1, NET_INT32 = 1, NET_FLOAT = 3, NET_STRING = 4, NET_FUNCTION = 5 };
 typedef struct {
     int32_t type;
-    uint64_t size;
+    size_t size;
     uint8_t data[40];
 } Value;
 static int net_get(void *n, int value, size_t room, Value *v) {
-    typedef int (*Get)(void *, int, int, intptr_t, int32_t *, void *, uint64_t *);
+    typedef int (*Get)(void *, int, int, intptr_t, int32_t *, void *, size_t *);
     memset(v, 0xEE, sizeof *v);
     v->size = room;
     return SLOT(n, 17, Get)(n, value, NET_GLOBAL, 0, &v->type, v->data, &v->size);
@@ -2076,6 +2096,7 @@ static const char *net_functions(void) {
         int value;
         Function function;
     } STEPS[] = {{201, never_run}, {203, never_run}, {201, never_run_either}, {203, never_run_either}};
+    enum { SIZE = sizeof(Function) };
     void *n = netutils();
     if (!n) {
         return "null";
@@ -2085,16 +2106,16 @@ static const char *net_functions(void) {
     for (int s = 0; s < 4 && !wrong; s++) {
         if (!net_set(n, STEPS[s].value, NET_FUNCTION, &STEPS[s].function)) {
             wrong = "not-set";
-        } else if (net_get(n, STEPS[s].value, 8, &v) != 1 || v.type != NET_FUNCTION || v.size != 8) {
+        } else if (net_get(n, STEPS[s].value, SIZE, &v) != 1 || v.type != NET_FUNCTION || v.size != SIZE) {
             wrong = "not-read";
-        } else if (memcmp(v.data, &STEPS[s].function, 8) || !untouched(v.data + 8, 32)) {
+        } else if (memcmp(v.data, &STEPS[s].function, SIZE) || !untouched(v.data + SIZE, sizeof v.data - SIZE)) {
             wrong = "another-function";
         }
     }
     // NULL for the data resets a global value.
     for (int value = 201; value <= 203; value += 2) {
         static const uint64_t ZERO;
-        if ((!net_set(n, value, NET_FUNCTION, NULL) || net_get(n, value, 8, &v) != 1 || memcmp(v.data, &ZERO, 8)) &&
+        if ((!net_set(n, value, NET_FUNCTION, NULL) || net_get(n, value, SIZE, &v) != 1 || memcmp(v.data, &ZERO, SIZE)) &&
             !wrong) {
             wrong = "not-cleared";
         }
@@ -2127,12 +2148,14 @@ struct Message {
     int64_t user_data;
     uint16_t lane, unused;
 };
-_Static_assert(offsetof(Message, free_data) == 0xB0 && offsetof(Message, user_data) == 0xC8, "as in the clients");
-_Static_assert(sizeof(Message) == 216, "SteamNetworkingMessage_t is 216 bytes on Windows");
+_Static_assert(offsetof(Message, free_data) == 0xB0 && offsetof(Message, user_data) == X64_OR_X86(0xC8, 0xC0),
+               "as in the clients");
+_Static_assert(sizeof(Message) == X64_OR_X86(216, 208), "SteamNetworkingMessage_t on Windows");
 typedef struct {
     int32_t value, type;
     union {
         int32_t number;
+        int64_t long_number;
         void (*function)(void *);
     } data;
 } Option;
@@ -2958,7 +2981,7 @@ typedef struct { // HTML_NeedsPaint_t (4502)
     float scale;
     uint32_t serial;
 } Paint;
-_Static_assert(sizeof(Paint) == 56 && offsetof(Paint, pixels) == 8, "in the Windows layout");
+_Static_assert(sizeof(Paint) == X64_OR_X86(56, 48), "in the Windows layout");
 typedef struct { // HTML_URLChanged_t (4505)
     uint32_t browser;
     const char *url, *post;
@@ -2966,12 +2989,12 @@ typedef struct { // HTML_URLChanged_t (4505)
     const char *title;
     uint8_t new_navigation;
 } Changed;
-_Static_assert(sizeof(Changed) == 48 && offsetof(Changed, title) == 32, "in the Windows layout");
+_Static_assert(sizeof(Changed) == X64_OR_X86(48, 24), "in the Windows layout");
 typedef struct { // HTML_FinishedRequest_t (4506)
     uint32_t browser;
     const char *url, *title;
 } Finished;
-_Static_assert(sizeof(Finished) == 24, "in the Windows layout");
+_Static_assert(sizeof(Finished) == X64_OR_X86(24, 12), "in the Windows layout");
 
 enum { PAGE_WIDE = 200, PAGE_TALL = 120 };
 static struct {

@@ -101,6 +101,10 @@ pub trait Host {
     /// The bytes of the client's string at `text`, a method's result, without
     /// the NUL: at most `max` (D1043).
     fn string(&self, text: u64, max: usize) -> Vec<u8>;
+    /// Copy the client's memory at `from`, which a 32-bit game cannot reach, or
+    /// the game's bytes into it (D1180); `false` when it is not there.
+    fn read_client(&self, from: u64, to: &mut [u8]) -> bool;
+    fn write_client(&self, to: u64, from: &[u8]) -> bool;
     /// `Steam_FreeLastCallback(pipe)`.
     fn free_last_callback(&self, pipe: i32) -> bool;
     /// The result of API call `call` into `out`, asked where `from` says;
@@ -140,6 +144,30 @@ pub trait Host {
     /// Free response object `id` (unknown or freed: nothing) and drop the
     /// calls queued for it.
     fn release_responder(&self, id: u64);
+}
+
+/// The longest text of the client's a 32-bit game gets a copy of (D1180).
+const MAX_TEXT: usize = 16 << 20;
+
+/// Copy `len` bytes between the client's memory at `theirs` and the game's at
+/// `game` (D1180), to the game's for `out`: a bad address on either side is a
+/// fault.
+fn copy(host: &dyn Host, mem: &dyn Memory, theirs: u64, game: u64, len: u64, out: bool) -> Result<(), Fault> {
+    let mut part = vec![0u8; len.min(1 << 16) as usize];
+    let mut done = 0;
+    while done < len {
+        let part = &mut part[..(len - done).min(1 << 16) as usize];
+        let (theirs, game) = (theirs.checked_add(done).ok_or(Fault)?, game.checked_add(done).ok_or(Fault)?);
+        if out {
+            host.read_client(theirs, part).then_some(()).ok_or(Fault)?;
+            mem.write(game, part)?;
+        } else {
+            mem.read(game, part)?;
+            host.write_client(theirs, part).then_some(()).ok_or(Fault)?;
+        }
+        done += part.len() as u64;
+    }
+    Ok(())
 }
 
 /// A callback as the Linux client gives it.
@@ -687,6 +715,22 @@ impl Engine {
             op::CALLBACKS_HANDLED => {
                 host.set_handled(block[0]);
                 Ok(0)
+            }
+            op::CLIENT_READ | op::CLIENT_WRITE => {
+                let out = operation == op::CLIENT_READ;
+                copy(host, mem, block[0], block[1], block[2], out).map_err(|_| CallError::Fault)?;
+                Ok(1)
+            }
+            op::CLIENT_TEXT => {
+                if block[0] == 0 {
+                    return Err(CallError::Fault);
+                }
+                let mut text = host.string(block[0], MAX_TEXT);
+                text.push(0);
+                if text.len() as u64 <= block[2] {
+                    mem.write(block[1], &text).map_err(|_| CallError::Fault)?;
+                }
+                Ok(text.len() as u64)
             }
             _ => Err(CallError::NotBridged),
         }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D789, D915, D1040, D1041, D1043, D1044, D1045, D1049, D1052
+- **Amended by:** D789, D915, D1040, D1041, D1043, D1044, D1045, D1049, D1052, D1180
 - **Superseded by:** —
 
 **Decision.** Slice 2 of the Steam client bridge (D787 "Slices", item 2)

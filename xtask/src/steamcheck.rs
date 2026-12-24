@@ -23,6 +23,10 @@
 //! only the calls named, for work on one of them: a name, or the start of some
 //! and `*`; no version is asked for then.
 //!
+//! `cargo xtask steam-check --x86 --bridge ...` (D1180) is the same with the
+//! 32-bit program, `m11_wow64_steam_bridge.exe`, and the 32-bit bridge,
+//! `steamclient.dll`: the same lines are wanted.
+//!
 //! The programs print relations only (never the Steam ID or the account),
 //! and so does this runner. It is a manual check: CI has no Steam.
 
@@ -313,15 +317,19 @@ fn skip(why: &str) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask steam-check [--bridge [--only <name>...]]`.
+/// `cargo xtask steam-check [--x86] [--bridge [--only <name>...]]`.
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    let (x86, args) = match args {
+        [x, rest @ ..] if x == "--x86" => (true, rest),
+        _ => (false, args),
+    };
     let (bridge, only) = match args {
         [] => (false, None),
         [b] if b == "--bridge" => (true, None),
         [b, o, names @ ..] if b == "--bridge" && o == "--only" && !names.is_empty() => {
             (true, Some((names, only_expected(names)?)))
         }
-        _ => return Err("usage: steam-check [--bridge [--only <name>...]]".into()),
+        _ => return Err("usage: steam-check [--x86] [--bridge [--only <name>...]]".into()),
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let Some(pid) = steam_pid(&home) else { return skip("no Steam client is running (~/.steam/steam.pid)") };
@@ -332,7 +340,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if bridge {
         let versions = asked_versions(root)?;
         build(root)?;
-        let (app, exe) = app_folder(root, "bridge", "m11_steam_bridge.exe")?;
+        let (name, exe) =
+            if x86 { ("bridge-x86", "m11_wow64_steam_bridge.exe") } else { ("bridge", "m11_steam_bridge.exe") };
+        let (app, exe) = app_folder(root, name, exe)?;
         util::write(&app.join("versions.txt"), &versions_file(&versions))?;
         let (names, expected) = only.unwrap_or_else(|| (&[], bridge_expected(&versions)));
         return launch(root, &app, &exe, names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
@@ -369,6 +379,17 @@ fn app_folder(root: &Path, name: &str, exe: &str) -> Result<(PathBuf, PathBuf)> 
     let copy = app.join(exe);
     std::fs::copy(root.join("target/guest-progs").join(exe), &copy).map_err(|e| e.to_string())?;
     Ok((app, copy))
+}
+
+/// Show a run's lines, and minwine's own about the bridge (D787): what was not
+/// bridged. Valve's DLL prints the Steam ID on stderr: its lines are never shown.
+fn show(stdout: &str, stderr: &str) {
+    for line in stdout.lines() {
+        println!("  {line}");
+    }
+    for line in stderr.lines().filter(|l| bridge_line(l)) {
+        println!("  [minwine] {line}");
+    }
 }
 
 /// Run `exe` with `args` in `app` under `minwine run --steam` as app 480, show
@@ -412,20 +433,19 @@ fn launch(root: &Path, app: &Path, exe: &Path, args: &[String], expected: &[&str
             // This run's own child, by its exact pid.
             let _ = child.kill();
             let _ = child.wait();
+            // What it said until then, unless a child of its own still holds the
+            // pipes: the last line names the check that did not come back.
+            std::thread::sleep(Duration::from_secs(1));
+            if out.is_finished() && err.is_finished() {
+                show(&out.join().unwrap_or_default(), &err.join().unwrap_or_default());
+            }
             return Err(format!("steam-check: no exit within {}s", TIMEOUT.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(100));
     };
     let stdout = out.join().unwrap_or_default();
     let stderr = err.join().unwrap_or_default();
-    for line in stdout.lines() {
-        println!("  {line}");
-    }
-    // minwine's own lines about the bridge (D787): what was not bridged.
-    // Valve's DLL prints the Steam ID on stderr: its lines are never shown.
-    for line in stderr.lines().filter(|l| bridge_line(l)) {
-        println!("  [minwine] {line}");
-    }
+    show(&stdout, &stderr);
     println!("steam-check: {status}");
     // First why a run touched the relays: a wrong line may only follow from it.
     match no_relays_asked_for(&stderr).and_then(|()| verdict(expected, &stdout)) {

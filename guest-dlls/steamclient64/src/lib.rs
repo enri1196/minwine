@@ -30,32 +30,47 @@
 //!   resolves it. What the client answers with a path the host has converted.
 //! - The game's answer to "is this callback registered?" (D1057): asked here,
 //!   before a `RunFrame`, for the few callbacks the client asks about in one.
-//! - Networking messages (D1053): the game gets the client's own message, with
-//!   two functions of this DLL in it; [`net_message`] has the rules.
+//! - Networking messages (D1053): `messages`.
+//!
+//! The 32-bit build of this crate is `steamclient.dll`, for a 32-bit game's
+//! `steam_api.dll` (D1180): thunks of its own, and `x86`, which converts what has
+//! pointers in it.
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
+#[cfg(not(target_arch = "x86"))]
+mod messages;
 #[rustfmt::skip]
+#[cfg_attr(target_arch = "x86", path = "thunks_x86.rs")]
 mod thunks;
+#[cfg(target_arch = "x86")]
+mod x86;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::log::{self, Once};
-use guest_common::ptr::{self, GuestFn, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, PTR_BYTES};
+use guest_common::sync::AtomicPointer;
 use nt_types::abi::Plain;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
-use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, Ptr, RawCall, Sysno, wide};
 use steam_abi::{
-    self as st, Arg, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call,
-    net_message::{self, Messages, Problem},
-    object, op,
+    self as st, Arg, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call, object, op,
 };
 
 use imports::HeapBlock;
+#[cfg(not(target_arch = "x86"))]
+use messages::{allocate_message, receive_messages, send_messages};
 
 guest_common::dll_entry!();
+
+/// The DLL's name, for its log lines.
+#[cfg(not(target_arch = "x86"))]
+const NAME: &[u8] = b"steamclient64";
+#[cfg(target_arch = "x86")]
+const NAME: &[u8] = b"steamclient";
 
 /// One call of the Steam extension: operation `operation` with `args`.
 fn call(operation: u64, args: &[u64]) -> Result<u64, NtStatus> {
@@ -114,7 +129,7 @@ fn ensure_init() -> bool {
             let r = call(op::INIT, &[u64::from(id.is_some()), u64::from(id.unwrap_or(0))]);
             if let Err(s) = r {
                 let mut b = [0; 10];
-                log::log(&[b"steamclient64: the host Steam client is not available, status ", hex(s.to_raw(), &mut b)]);
+                log::log(&[NAME, b": the host Steam client is not available, status ", hex(s.to_raw(), &mut b)]);
             }
             INIT.store(if r.is_ok() { 2 } else { 3 }, Ordering::Release);
             r.is_ok()
@@ -210,7 +225,7 @@ fn file_app_id() -> Option<u32> {
 /// being claimed. `pipe` is the one it was asked for on, 0 for none.
 #[repr(C)]
 struct Obj {
-    vtable: AtomicU64,
+    vtable: AtomicPointer,
     handle: AtomicU64,
     pipe: AtomicU32,
 }
@@ -219,7 +234,7 @@ struct Obj {
 const POOL: usize = 256;
 
 #[allow(clippy::declare_interior_mutable_const)]
-const FREE: Obj = Obj { vtable: AtomicU64::new(0), handle: AtomicU64::new(0), pipe: AtomicU32::new(0) };
+const FREE: Obj = Obj { vtable: AtomicPointer::new(0), handle: AtomicU64::new(0), pipe: AtomicU32::new(0) };
 static OBJECTS: [Obj; POOL] = [FREE; POOL];
 
 /// The vtables, one after another, in interface order.
@@ -228,8 +243,8 @@ static OBJECTS: [Obj; POOL] = [FREE; POOL];
 /// against this number, a multiple of 64.
 const WORDS: usize = 2560;
 #[allow(clippy::declare_interior_mutable_const)]
-const ZERO: AtomicU64 = AtomicU64::new(0);
-static VTABLES: [AtomicU64; WORDS] = [ZERO; WORDS];
+const NO_THUNK: AtomicPointer = AtomicPointer::new(0);
+static VTABLES: [AtomicPointer; WORDS] = [NO_THUNK; WORDS];
 
 /// The first vtable word of interface `index`, if all of its slots fit.
 fn vtable_start(index: u16) -> Option<usize> {
@@ -250,7 +265,7 @@ fn vtable(index: u16) -> Option<u64> {
     for slot in 0..i.slots {
         VTABLES[start + usize::from(slot)].store(thunks::thunk(index, slot), Ordering::Relaxed);
     }
-    Some(&VTABLES[start] as *const AtomicU64 as u64)
+    Some(VTABLES[start].addr())
 }
 
 static POOL_FULL: Once = Once::new();
@@ -277,7 +292,7 @@ fn wrap(encoded: u64, pipe: u32) -> u64 {
             return o as *const Obj as u64;
         }
     }
-    POOL_FULL.log(1, &[b"steamclient64: more than 256 interface objects; the game gets NULL"]);
+    POOL_FULL.log(1, &[NAME, b": more than 256 interface objects; the game gets NULL"]);
     0
 }
 
@@ -302,7 +317,7 @@ fn handle_of(this: u64) -> Option<u64> {
 
 /// Once-per-process bits for the "not bridged" and failed-call lines, by
 /// vtable word.
-static UNBRIDGED: [AtomicU64; WORDS / 64] = [ZERO; WORDS / 64];
+static UNBRIDGED: [AtomicU64; WORDS / 64] = [const { AtomicU64::new(0) }; WORDS / 64];
 
 fn first_time(index: u16, slot: u16) -> bool {
     let Some(w) = vtable_start(index).map(|s| s + usize::from(slot)) else { return false };
@@ -317,7 +332,8 @@ fn say(index: u16, slot: u16, what: &[u8]) {
     let name = st::method(index, slot).map_or("anonymous", |m| m.name);
     let mut b = [0; 10];
     log::log(&[
-        b"steamclient64: ",
+        NAME,
+        b": ",
         version.as_bytes(),
         b" slot ",
         dec(u32::from(slot), &mut b),
@@ -395,7 +411,8 @@ enum Given {
 }
 
 /// The host's array for an `Arg::PathInArray` (D1057): the addresses of heap
-/// blocks, each a name as [`full_name`] gives it, and a NULL. It owns them.
+/// blocks, in 8 bytes each, each a name as [`full_name`] gives it, and a NULL. It
+/// owns them.
 struct NameList(HeapBlock);
 
 impl NameList {
@@ -403,12 +420,12 @@ impl NameList {
     /// has more than `MAX_PATH_NAMES` names, one without an absolute form, or
     /// there is no memory.
     fn of(array: u64) -> Option<NameList> {
-        let theirs = GuestPtr::<u64>::new(array);
-        let len = (0..=st::MAX_PATH_NAMES).find(|&n| theirs.add(n).read() == 0)?;
+        let theirs = |n: usize| ptr::read_ptr(array + n as u64 * PTR_BYTES);
+        let len = (0..=st::MAX_PATH_NAMES).find(|&n| theirs(n) == 0)?;
         let list = NameList(HeapBlock::new_zeroed(8 * (len as u64 + 1))?);
         for n in 0..len {
             // Only as long as it is: full_name's block has room for the longest.
-            let full = full_name(theirs.add(n).read())?;
+            let full = full_name(theirs(n))?;
             let name = HeapBlock::from_units(ptr::wide_str(GuestPtr::new(full.addr())).iter())?;
             GuestPtr::<u64>::new(list.0.addr()).add(n).write(name.into_raw());
         }
@@ -460,8 +477,7 @@ fn ask_for_handlers() {
         return;
     }
     // The Windows client looks at the whole eax too.
-    let game = GuestFn::<extern "system" fn(i32) -> u32>::new(check);
-    let handled = st::handled(|id| game.call((id,)) != 0);
+    let handled = st::handled(|id| ptr::cdecl::call1(check, id as u32 as u64) as u32 != 0);
     if handled != HANDLED.load(Ordering::Relaxed) && call(op::CALLBACKS_HANDLED, &[handled]).is_ok() {
         HANDLED.store(handled, Ordering::Relaxed);
     }
@@ -556,124 +572,6 @@ pub(crate) fn release_pipe(index: u16, slot: u16, this: u64, args: &[u64]) -> u6
     r
 }
 
-// ------------------------------------------------------------- networking messages
-
-static MESSAGES: Messages = Messages::new();
-
-/// `m_pfnRelease` of a message the game has.
-extern "system" fn release_message(message: u64) {
-    MESSAGES.release(&Game, message);
-}
-
-/// `m_pfnFreeData` of a message whose data the client's function `K` frees.
-extern "system" fn free_message_data<const K: usize>(message: u64) {
-    MESSAGES.free_data(&Game, K, message);
-}
-
-type MessageFn = extern "system" fn(u64);
-static RELEASE_MESSAGE: MessageFn = release_message;
-static FREE_MESSAGE_DATA: [MessageFn; net_message::FREE_FUNCTIONS] = [
-    free_message_data::<0>,
-    free_message_data::<1>,
-    free_message_data::<2>,
-    free_message_data::<3>,
-    free_message_data::<4>,
-    free_message_data::<5>,
-    free_message_data::<6>,
-    free_message_data::<7>,
-];
-
-static MESSAGE_LINES: Once = Once::new();
-
-/// The process as [`Messages`] needs it.
-struct Game;
-
-impl net_message::Guest for Game {
-    fn read(&self, at: u64) -> u64 {
-        ptr::read_u64(at)
-    }
-    fn write(&self, at: u64, value: u64) {
-        ptr::write_u64(at, value);
-    }
-    fn copy(&self, to: u64, from: u64, len: u64) {
-        ptr::copy(to, from, len);
-    }
-    fn release_fn(&self) -> u64 {
-        RELEASE_MESSAGE as usize as u64
-    }
-    fn free_fn(&self, k: usize) -> u64 {
-        FREE_MESSAGE_DATA[k] as usize as u64
-    }
-    fn lend(&self, copy: &mut [u64; net_message::WORDS]) -> u64 {
-        ptr::addr_of(copy)
-    }
-    fn call_game(&self, function: u64, message: u64) {
-        ptr::call1(function, message);
-    }
-    fn call_client(&self, function: u64, message: u64) {
-        let _ = call(op::MESSAGE_FUNCTION, &[function, message]);
-    }
-    fn buffer(&self, len: u64) -> Option<(u64, u64)> {
-        let mut free = 0u64;
-        let buffer = call(op::MESSAGE_BUFFER, &[len, ptr::addr_of(&mut free)]).ok()?;
-        (buffer != 0).then_some((buffer, free))
-    }
-    fn report(&self, problem: Problem) {
-        let (bit, line): (u64, &[u8]) = match problem {
-            Problem::TooManyFunctions => {
-                (1, b"the client frees messages in more ways than 8; some data is never freed")
-            }
-            Problem::AnotherRelease => (2, b"the client has a second release function; the first is used"),
-            Problem::ReleasedTwice => (4, b"the game released a message twice; the second time does nothing"),
-            Problem::NotTheClients => (8, b"the game sends a message that is not the client's; it is not sent"),
-            Problem::NoMemory => (16, b"no memory for a message's data; it is not sent"),
-        };
-        MESSAGE_LINES.log(bit, &[b"steamclient64: networking messages: ", line, b" (D1053)"]);
-    }
-}
-
-/// A method that gives the game messages: its last two arguments are the
-/// game's array and the array's length.
-pub(crate) fn receive_messages(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    let mut given = [0u64; BLOCK_SLOTS - 2];
-    given[..args.len()].copy_from_slice(args);
-    let at = args.len() - 2;
-    let (array, max) = (args[at], args[at + 1] as i32);
-    let n = MESSAGES.receive(&Game, array, max, |room, n| {
-        given[at] = ptr::addr_of(&mut room[0]);
-        given[at + 1] = n as u32 as u64;
-        forward(index, slot, this, &given[..args.len()]) as i32
-    });
-    n as u32 as u64
-}
-
-/// `SendMessages(nMessages, pMessages, pOutMessageNumberOrResult[,
-/// bDeleteFailedMessages])`; without the last argument failed messages are
-/// deleted.
-pub(crate) fn send_messages(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    if handle_of(this).is_none() {
-        return forward(index, slot, this, args);
-    }
-    let delete = args.get(3).is_none_or(|v| v & 0xff != 0);
-    MESSAGES.send(&Game, (args[0] as i32, args[1], args[2]), delete, |messages, results| {
-        let part =
-            [messages.len() as u64, ptr::addr_of(&mut messages[0]), ptr::addr_of(&mut results[0]), delete.into()];
-        forward(index, slot, this, &part[..args.len()]);
-    });
-    0
-}
-
-/// `ISteamNetworkingUtils::AllocateMessage(int cbAllocateBuffer)`. The client
-/// gives a negative size to its allocator, so it is not asked for one.
-pub(crate) fn allocate_message(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
-    if (args[0] as i32) < 0 {
-        return 0;
-    }
-    let message = forward(index, slot, this, args);
-    MESSAGES.give(&Game, message);
-    message
-}
-
 /// A slot the description does not convert.
 pub(crate) fn unbridged(index: u16, slot: u16) -> u64 {
     if first_time(index, slot) {
@@ -686,7 +584,7 @@ static EXPORT_LINES: Once = Once::new();
 
 fn export_line(e: usize, what: &[u8]) {
     let name = st::EXPORTS.get(e).map_or("?", |x| x.name);
-    EXPORT_LINES.log(1 << (e % 64), &[b"steamclient64: ", name.as_bytes(), what]);
+    EXPORT_LINES.log(1 << (e % 64), &[NAME, b": ", name.as_bytes(), what]);
 }
 
 /// A recorded stub export (the Breakpad crash reporter's).
@@ -707,35 +605,36 @@ pub(crate) fn unbridged_export(e: usize) -> u64 {
 /// `void *CreateInterface(const char *pName, int *pReturnCode)`: the
 /// interface object, or NULL (`*pReturnCode` 0 or 1 when given).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateInterface(name: u64, return_code: u64) -> u64 {
+pub extern "C" fn CreateInterface(name: Ptr, return_code: Ptr) -> Ptr {
+    let (name, return_code) = (wide(name), wide(return_code));
     let o = if ensure_init() { call(op::CREATE_INTERFACE, &[name]).map_or(0, |o| wrap(o, 0)) } else { 0 };
     if return_code != 0 {
         ptr::write_u32(return_code, u32::from(o == 0));
     }
-    o
+    nt_types::narrow(o)
 }
 
 /// `bool Steam_IsKnownInterface(const char *pchVersion)`: the client's
 /// answer.
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_IsKnownInterface(version: u64) -> u32 {
+pub extern "C" fn Steam_IsKnownInterface(version: Ptr) -> u32 {
     if !ensure_init() {
         return 0;
     }
-    call(op::IS_KNOWN_INTERFACE, &[version]).map_or(0, |v| u32::from(v != 0))
+    call(op::IS_KNOWN_INTERFACE, &[wide(version)]).map_or(0, |v| u32::from(v != 0))
 }
 
 /// `void Steam_NotifyMissingInterface(HSteamPipe hSteamPipe, const char *pchVersion)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_NotifyMissingInterface(pipe: u32, version: u64) {
+pub extern "C" fn Steam_NotifyMissingInterface(pipe: u32, version: Ptr) {
     if ensure_init() {
-        let _ = call(op::NOTIFY_MISSING_INTERFACE, &[u64::from(pipe), version]);
+        let _ = call(op::NOTIFY_MISSING_INTERFACE, &[u64::from(pipe), wide(version)]);
     }
 }
 
 /// `void Steam_ReleaseThreadLocalMemory(bool bThreadExit)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_ReleaseThreadLocalMemory(thread_exit: u32) {
+pub extern "C" fn Steam_ReleaseThreadLocalMemory(thread_exit: u32) {
     if INIT.load(Ordering::Acquire) == 2 {
         let _ = call(op::RELEASE_THREAD_LOCAL_MEMORY, &[u64::from(thread_exit & 0xff != 0)]);
     }
@@ -765,7 +664,7 @@ fn run_client_calls(kinds: u64) {
             // `void __cdecl hook(int nSeverity, const char *pchDebugText)`, and
             // the networking debug function's type and text (D1052).
             client_call::WARNING_HOOK | client_call::NET_DEBUG => {
-                ptr::call2(c.function, c.arg as i64 as u64, data);
+                ptr::cdecl::call2(c.function, c.arg as i64 as u64, data);
             }
             client_call::RESPONSE => {
                 let n = (c.len as usize).min(client_call::MAX_DATA);
@@ -774,7 +673,7 @@ fn run_client_calls(kinds: u64) {
             // `void __cdecl callback(SteamInputActionEvent_t *)`, and a
             // networking callback with its own struct (D1052).
             client_call::ACTION_EVENT | client_call::NET_CALLBACK => {
-                ptr::call1(c.function, data);
+                ptr::cdecl::call1(c.function, data);
             }
             _ => {}
         }
@@ -793,60 +692,90 @@ fn respond(c: ClientCall, data: u64, payload: &[u8]) {
     }
     let this = c.function;
     // The object's vtable, then the method's word in it.
-    let f = GuestPtr::<u64>::new(ptr::read_u64(this)).add(slot as usize).read();
+    let f = ptr::read_ptr(ptr::read_ptr(this) + u64::from(slot) * PTR_BYTES);
     let word = |at: usize| payload.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     // The request of a list, the ID of a friend.
     let id = u64::from(word(0)) | u64::from(word(4)) << 32;
     match (kind, slot) {
-        (Responder::List, _) => {
-            // `(HServerListRequest, int)`: the server or the response code.
-            GuestFn::<extern "system" fn(u64, u64, i32)>::new(f).call((this, id, word(8) as i32));
-        }
+        // `(HServerListRequest, int)`: the server or the response code.
+        (Responder::List, _) => respond::list(f, this, id, word(8)),
         // `ServerResponded(gameserveritem_t &server)`.
-        (Responder::Ping, 0) => GuestFn::<extern "system" fn(u64, u64)>::new(f).call((this, data)),
+        (Responder::Ping, 0) => respond::one(f, this, data),
         // `AddPlayerToList(const char *pchName, int nScore, float flTimePlayed)`.
-        (Responder::Players, 0) => GuestFn::<extern "system" fn(u64, u64, i32, f32)>::new(f).call((
-            this,
-            data + 8,
-            word(0) as i32,
-            f32::from_bits(word(4)),
-        )),
+        (Responder::Players, 0) => respond::player(f, this, data + 8, word(0), f32::from_bits(word(4))),
         // `RulesResponded(const char *pchRule, const char *pchValue)`.
         (Responder::Rules, 0) => {
             let rule = payload.iter().position(|&b| b == 0).unwrap_or(payload.len());
-            GuestFn::<extern "system" fn(u64, u64, u64)>::new(f).call((this, data, data + rule as u64 + 1));
+            respond::rule(f, this, data, data + rule as u64 + 1);
         }
-        // `AddFriendToList(CSteamID, const char *, bool)` (D1058): the ID in a
-        // register, as MSVC passes every class of 8 bytes.
-        (Responder::Friends, 0) => {
-            GuestFn::<extern "system" fn(u64, u64, u64, u32)>::new(f).call((this, id, data + 12, word(8)));
-        }
+        // `AddFriendToList(CSteamID, const char *, bool)` (D1058).
+        (Responder::Friends, 0) => respond::friend(f, this, id, data + 12, word(8)),
         // The failed and completed methods take nothing.
-        _ => GuestFn::<extern "system" fn(u64)>::new(f).call((this,)),
+        _ => respond::nothing(f, this),
     }
 }
+
+/// The calls of a response object's methods.
+#[cfg(not(target_arch = "x86"))]
+mod respond {
+    use guest_common::ptr::GuestFn;
+
+    pub fn list(f: u64, this: u64, request: u64, n: u32) {
+        GuestFn::<extern "C" fn(u64, u64, i32)>::new(f).call((this, request, n as i32));
+    }
+    pub fn one(f: u64, this: u64, server: u64) {
+        GuestFn::<extern "C" fn(u64, u64)>::new(f).call((this, server));
+    }
+    pub fn player(f: u64, this: u64, name: u64, score: u32, time: f32) {
+        GuestFn::<extern "C" fn(u64, u64, i32, f32)>::new(f).call((this, name, score as i32, time));
+    }
+    pub fn rule(f: u64, this: u64, rule: u64, value: u64) {
+        GuestFn::<extern "C" fn(u64, u64, u64)>::new(f).call((this, rule, value));
+    }
+    /// The ID is in a register, as MSVC passes every class of 8 bytes.
+    pub fn friend(f: u64, this: u64, id: u64, name: u64, member: u32) {
+        GuestFn::<extern "C" fn(u64, u64, u64, u32)>::new(f).call((this, id, name, member));
+    }
+    pub fn nothing(f: u64, this: u64) {
+        GuestFn::<extern "C" fn(u64)>::new(f).call((this,));
+    }
+}
+
+#[cfg(target_arch = "x86")]
+use x86::respond;
 
 /// `bool Steam_BGetCallback(HSteamPipe hSteamPipe, CallbackMsg_t *pCallbackMsg,
 /// <pointer>)`: the next callback, its payload in the Windows layout.
 /// steam_api64.dll passes a third pointer (observed); it is not used.
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_BGetCallback(pipe: u32, msg: u64, _unused: u64) -> u32 {
+pub extern "C" fn Steam_BGetCallback(pipe: u32, msg: Ptr, _unused: Ptr) -> u32 {
     if INIT.load(Ordering::Acquire) != 2 {
         return 0;
     }
     run_client_calls(client_call::WITH_A_CALLBACK);
-    let got = call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).map_or(0, |v| u32::from(v != 0));
+    let got = u32::from(next_callback(pipe, wide(msg)));
     // What the client queued while it was asked runs now, not a frame later.
     run_client_calls(client_call::WITH_A_CALLBACK);
     got
 }
 
+/// The next callback of `pipe` into the game's message at `msg`.
+#[cfg(not(target_arch = "x86"))]
+fn next_callback(pipe: u32, msg: u64) -> bool {
+    call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).is_ok_and(|v| v != 0)
+}
+
+#[cfg(target_arch = "x86")]
+use x86::next_callback;
+
 /// `bool Steam_FreeLastCallback(HSteamPipe hSteamPipe)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_FreeLastCallback(pipe: u32) -> u32 {
+pub extern "C" fn Steam_FreeLastCallback(pipe: u32) -> u32 {
     if INIT.load(Ordering::Acquire) != 2 {
         return 0;
     }
+    #[cfg(target_arch = "x86")]
+    x86::free_callback(pipe);
     call(op::FREE_LAST_CALLBACK, &[u64::from(pipe)]).map_or(0, |v| u32::from(v != 0))
 }
 
@@ -854,17 +783,17 @@ pub extern "system" fn Steam_FreeLastCallback(pipe: u32) -> u32 {
 /// hSteamAPICall, void *pCallback, int cubCallback, int iCallbackExpected,
 /// bool *pbFailed)`: the call's result in the Windows layout.
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_GetAPICallResult(
+pub extern "C" fn Steam_GetAPICallResult(
     pipe: u32,
     api_call: u64,
-    callback: u64,
+    callback: Ptr,
     size: u32,
     expected: u32,
-    failed: u64,
+    failed: Ptr,
 ) -> u32 {
     if INIT.load(Ordering::Acquire) != 2 {
         return 0;
     }
-    let args = [u64::from(pipe), api_call, callback, u64::from(size), u64::from(expected), failed];
+    let args = [u64::from(pipe), api_call, wide(callback), u64::from(size), u64::from(expected), wide(failed)];
     call(op::GET_API_CALL_RESULT, &args).map_or(0, |v| u32::from(v != 0))
 }

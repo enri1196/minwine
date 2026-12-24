@@ -5013,6 +5013,8 @@ vulkan-1.dll vkCmdSetRenderingInputAttachmentIndices           implemented   # V
 # steamclient.so through the Steam host extension (D837). `cargo xtask steam-check` ran
 # SteamAPI_InitFlat as app 480 through them on 2026-12-10 (a manual check:
 # CI has no Steam). Not bridged yet: logged once, they return 0.
+# The 32-bit steamclient.dll is the same crate with the same exports (D1180);
+# `cargo xtask steam-check --x86 --bridge` runs it.
 steamclient64.dll Breakpad_SteamMiniDumpInit                               stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
 steamclient64.dll Breakpad_SteamSendMiniDump                               stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
 steamclient64.dll Breakpad_SteamSetAppID                                   stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)

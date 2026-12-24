@@ -1,5 +1,5 @@
 //! The Steam client bridge's shared tables (M11, D787, D837): what
-//! `steamclient64.dll`, the guest `steam.exe` helper and the host's Steam
+//! `steamclient64.dll`, its 32-bit twin `steamclient.dll` (D1180), the guest `steam.exe` helper and the host's Steam
 //! extension (`crates/steam`) agree on.
 //!
 //! The bridge reaches the host through the runtime's generic host-extension
@@ -16,6 +16,7 @@
 pub mod net_message;
 #[rustfmt::skip]
 mod table;
+pub mod x86;
 
 pub use table::{CALLBACKS, EXPORTS, INTERFACES, SOCIAL, STRUCTS};
 
@@ -37,11 +38,16 @@ pub const CLIENT_DIR: &str = r"C:\Program Files (x86)\Steam";
 /// copy of the user's Valve-signed DLL (D790).
 pub const CLIENT_DLL: &str = "steamclient64.dll";
 /// The 32-bit client DLL's file name, which `ActiveProcess\SteamClientDll`
-/// names (D787 §3); minwine installs none.
+/// names (D787 §3): the 32-bit build of the bridge (D1180).
 pub const CLIENT_DLL_32: &str = "steamclient.dll";
 /// The bridge's file name in [`CLIENT_DIR`] when [`CLIENT_DLL`] is Valve's
 /// copy (D790): its own module name, beside Valve's.
 pub const BRIDGE_DLL: &str = "minwine_steamclient64.dll";
+/// The 32-bit bridge's, beside Valve's copy of [`CLIENT_DLL_32`] (D1181).
+pub const BRIDGE_DLL_32: &str = "minwine_steamclient.dll";
+/// The two clients, 64-bit first: the client DLL's name and its bridge's
+/// beside Valve's copy.
+pub const CLIENTS: [(&str, &str); 2] = [(CLIENT_DLL, BRIDGE_DLL), (CLIENT_DLL_32, BRIDGE_DLL_32)];
 /// The helper's file name in [`CLIENT_DIR`] (D837).
 pub const HELPER_EXE: &str = "steam.exe";
 
@@ -110,8 +116,20 @@ pub mod op {
     /// function until the next call; before the first, every one is handled. The
     /// result is 0.
     pub const CALLBACKS_HANDLED: u64 = 13;
+    /// Copy the client's memory for a 32-bit game (D1180), which cannot name it:
+    /// slot 0 the client's address, slot 1 the game's, slot 2 the length. The
+    /// result is 1.
+    pub const CLIENT_READ: u64 = 14;
+    /// A text of the client's for a 32-bit game (D1180): slot 0 its address, slot 1
+    /// the game's buffer, slot 2 its size. The result is the text's length with its
+    /// NUL; the buffer has it when it is no longer than the size, and is as it was
+    /// otherwise.
+    pub const CLIENT_TEXT: u64 = 15;
+    /// The other way (D1180), into a networking message the client allocated: slot 0
+    /// the client's address, slot 1 the game's, slot 2 the length. The result is 1.
+    pub const CLIENT_WRITE: u64 = 16;
     /// One past the last operation.
-    pub const COUNT: u64 = 14;
+    pub const COUNT: u64 = 17;
 }
 
 /// A queued client-to-guest call as [`op::NEXT_CLIENT_CALL`] writes it
@@ -199,6 +217,8 @@ pub mod net_config {
     /// written.
     pub const OK: i32 = 1;
     pub const OK_INHERITED: i32 = 2;
+    /// `k_ESteamNetworkingGetConfigValue_BufferTooSmall`.
+    pub const BUFFER_TOO_SMALL: i32 = -3;
     /// `k_ESteamNetworkingConfig_Callback_CreateConnectionSignaling`: a
     /// function whose result the client waits for. No queue can give that one.
     pub const CREATE_SIGNALING: i32 = 206;
@@ -215,6 +235,11 @@ pub mod net_config {
             207 => 1223,
             _ => return None,
         })
+    }
+
+    /// Whether config value `value` holds a function.
+    pub const fn is_function(value: i32) -> bool {
+        callback(value).is_some() || value == CREATE_SIGNALING
     }
 }
 
@@ -2255,13 +2280,16 @@ mod tests {
         // The two of a signaling object wait for the game's answer (D1053).
         let refused = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::Refuse);
         let refused = refused.filter(|m| !m.name.contains("P2PCustomSignal"));
-        assert_eq!(refused.clone().count(), 19);
+        assert_eq!(refused.clone().count(), 20);
         for m in refused {
             // Deprecated by Valve; the others would destroy objects the bridge
-            // holds (the second in the two versions of D1057).
+            // holds (the second in the two versions of D1057, the third by D1180).
             let deprecated = matches!(m.name, "GetISteamUnifiedMessages" | "TrackAppUsageEvent")
                 || m.name.ends_with("_SteamAPI_CPostAPIResultInProcess");
-            let destroys = matches!(m.name, "DestroyAllInterfaces" | "DestructISteamHTMLSurface");
+            let destroys = matches!(
+                m.name,
+                "DestroyAllInterfaces" | "DestructISteamHTMLSurface" | "DestructISteamNetworkingUtils"
+            );
             assert!(deprecated || destroys, "{}", m.name);
         }
 
@@ -2330,11 +2358,11 @@ mod tests {
     fn the_interfaces_of_d1052() {
         let utils = interface_index(b"SteamNetworkingUtils004").unwrap();
         let i = interface(utils).unwrap();
-        assert_eq!((i.slots, i.methods.len()), (26, 25));
-        assert_eq!(method(utils, 25), None, "the destructor");
+        assert_eq!((i.slots, i.methods.len()), (26, 26));
         for m in i.methods {
             assert_eq!(m.linux, m.slot, "{}", m.name);
             let conv = match m.name {
+                "DestructISteamNetworkingUtils" => Conv::Refuse,
                 "SetDebugOutputFunction" => Conv::NetDebug,
                 "SetConfigValue" => Conv::NetConfigSet,
                 "GetConfigValue" => Conv::NetConfigGet,
@@ -2644,7 +2672,7 @@ mod tests {
     /// any other callback is registered whatever they are.
     #[test]
     fn the_callbacks_the_client_asks_about() {
-        assert_eq!((op::CALLBACKS_HANDLED, op::COUNT), (13, 14));
+        assert_eq!(op::CALLBACKS_HANDLED, 13);
         assert_eq!((handled(|_| true), handled(|_| false)), (ALL_HANDLED, 0));
         for (n, id) in ASKED_FOR.into_iter().enumerate() {
             assert!(callback(id).is_some(), "{id} is described");

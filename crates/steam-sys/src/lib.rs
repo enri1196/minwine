@@ -305,6 +305,33 @@ pub fn payload(param: u64, size: i32) -> Vec<u8> {
     unsafe { core::slice::from_raw_parts(param as *const u8, n) }.to_vec()
 }
 
+/// Copy `to.len()` bytes of this process at `from`, the client's memory, for a
+/// 32-bit game (D1180). The kernel copies them, so an address the client gave and
+/// has freed since is `false`, not a crash.
+pub fn read_memory(from: u64, to: &mut [u8]) -> bool {
+    let ours = libc::iovec { iov_base: to.as_mut_ptr().cast(), iov_len: to.len() };
+    let theirs = libc::iovec { iov_base: from as *mut libc::c_void, iov_len: to.len() };
+    // SAFETY: getpid has no preconditions.
+    let me = unsafe { libc::getpid() };
+    // SAFETY: `ours` is `to`, exclusively borrowed; the kernel checks `theirs`,
+    // which it only reads.
+    let n = unsafe { libc::process_vm_readv(me, &raw const ours, 1, &raw const theirs, 1, 0) };
+    usize::try_from(n) == Ok(to.len())
+}
+
+/// Copy `from` to `to` in this process: into a networking message the client made
+/// for a 32-bit game (D1180). `false` when `to` cannot be written.
+pub fn write_memory(to: u64, from: &[u8]) -> bool {
+    let ours = libc::iovec { iov_base: from.as_ptr().cast_mut().cast(), iov_len: from.len() };
+    let theirs = libc::iovec { iov_base: to as *mut libc::c_void, iov_len: from.len() };
+    // SAFETY: getpid has no preconditions.
+    let me = unsafe { libc::getpid() };
+    // SAFETY: the kernel only reads `ours`, which is `from`; `to` is the client's
+    // message, which the client left to the game's side with its AllocateMessage.
+    let n = unsafe { libc::process_vm_writev(me, &raw const ours, 1, &raw const theirs, 1, 0) };
+    usize::try_from(n) == Ok(from.len())
+}
+
 /// What a queued call is for on the guest's side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Callee {
@@ -1056,6 +1083,21 @@ mod tests {
             message_function(free, m.as_ptr() as u64);
         }
         assert_eq!(message_buffer(usize::MAX), None, "no memory");
+    }
+
+    /// D1180: this process's memory by address; one that is not mapped, or is
+    /// halfway, is an answer.
+    #[test]
+    fn memory_is_copied_by_address() {
+        let mut theirs = *b"persona";
+        let mut got = [0u8; 7];
+        assert!(read_memory(theirs.as_ptr() as u64, &mut got) && got == theirs);
+        let at = std::hint::black_box(theirs.as_mut_ptr()) as u64;
+        assert!(write_memory(at + 1, b"ERS"));
+        assert!(read_memory(at, &mut got) && &got == b"pERSona");
+        for bad in [0, 0x1000, u64::MAX - 2] {
+            assert!(!read_memory(bad, &mut got) && !write_memory(bad, b"abc"), "{bad:#x}");
+        }
     }
 
     /// D1045: Steam Input's analog data, 13 bytes packed to one.
