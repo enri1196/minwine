@@ -1506,6 +1506,7 @@ dependencies = [
  "md-5",
  "nt-types",
  "pe-core",
+ "sha1",
 ]
 
 [[package]]

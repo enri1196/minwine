@@ -429,6 +429,35 @@ pub struct Child<'a> {
     pub group: Option<&'a Sid>,
 }
 
+/// Whom a creator SID stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Creator {
+    Owner,
+    Group,
+}
+
+/// Is `sid` `CREATOR OWNER` or `CREATOR GROUP`?
+pub fn creator(sid: &[u8]) -> Option<Creator> {
+    match sid.strip_prefix(&CREATOR)? {
+        [0, 0, 0, 0] => Some(Creator::Owner),
+        [1, 0, 0, 0] => Some(Creator::Group),
+        _ => None,
+    }
+}
+
+/// What a parent's entry with ACE flags `f` is on a child of the kind
+/// `container` says: is it effective there, and which inheritance flags it
+/// keeps for the child's own children. `None`: it does not reach the child.
+pub const fn passes_down(f: u8, container: bool) -> Option<(bool, u8)> {
+    let (oi, ci, np) = (f & OBJECT_INHERIT != 0, f & CONTAINER_INHERIT != 0, f & NO_PROPAGATE_INHERIT != 0);
+    match (container, ci, oi) {
+        (true, true, _) => Some((true, if np { 0 } else { f & (OBJECT_INHERIT | CONTAINER_INHERIT) })),
+        (true, false, true) if !np => Some((false, OBJECT_INHERIT)),
+        (false, _, true) => Some((true, 0)),
+        _ => None,
+    }
+}
+
 /// The ACL an object gets (D844): `own`'s explicit entries (those without
 /// `INHERITED_ACE`, in their order), then what `parent`'s allow and deny
 /// entries pass down to `child`, each flagged `INHERITED_ACE`, in the
@@ -470,8 +499,6 @@ pub fn inherit(
     }
     if let Some(acl) = parent {
         for a in acl.aces()?.filter(|a| a.ty == ACCESS_ALLOWED || a.ty == ACCESS_DENIED) {
-            let f = a.flags;
-            let (oi, ci, np) = (f & OBJECT_INHERIT != 0, f & CONTAINER_INHERIT != 0, f & NO_PROPAGATE_INHERIT != 0);
             let mut sid: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
             let len = sid::length((acl.at)(a.start + 9).min(sid::MAX_SUB_AUTHORITIES));
             if 8 + len > a.size {
@@ -482,25 +509,11 @@ pub fn inherit(
             }
             sid.1 = len;
             let mask = acl.mask(a);
-            // (effective, flags passed further down) for this child.
-            let (effective, onward) = if child.container {
-                if ci {
-                    (true, if np { 0 } else { f & (OBJECT_INHERIT | CONTAINER_INHERIT) })
-                } else if oi && !np {
-                    (false, OBJECT_INHERIT)
-                } else {
-                    continue;
-                }
-            } else if oi {
-                (true, 0)
-            } else {
-                continue;
-            };
-            let creator = sid.1 == 12 && sid.0[..8] == CREATOR && sid.0[9..12] == [0, 0, 0] && sid.0[8] <= 1;
-            let stands_for = match (creator, sid.0[8]) {
-                (true, 0) => child.owner,
-                (true, _) => child.group,
-                _ => None,
+            let Some((effective, onward)) = passes_down(a.flags, child.container) else { continue };
+            let stands_for = match creator(&sid.0[..sid.1]) {
+                Some(Creator::Owner) => child.owner,
+                Some(Creator::Group) => child.group,
+                None => None,
             };
             let special = mask & GENERIC != 0 || stands_for.is_some();
             if effective {

@@ -226,8 +226,135 @@ pub fn well_known_sid(
     }
 }
 
+// ---------------------------------------------------------------------------
+// ntdll's SID functions (D1163).
+
+/// `SECURITY_MANDATORY_LABEL_AUTHORITY` and
+/// `SECURITY_PROCESS_TRUST_AUTHORITY` (`winnt.h`).
+pub const LABEL_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 16];
+pub const TRUST_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 19];
+/// `SECURITY_NT_AUTHORITY`.
+pub const NT_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 5];
+/// S-1-1-0, Everyone; S-1-5-7, Anonymous; S-1-5-18, LocalSystem;
+/// S-1-5-32-544, Administrators.
+pub const EVERYONE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+pub const ANONYMOUS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 7, 0, 0, 0];
+pub const LOCAL_SYSTEM: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+pub const BUILTIN_ADMINISTRATORS: [u8; 16] = [1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 2, 0, 0];
+/// `SECURITY_SERVICE_ID_BASE_RID` and `SECURITY_MAX_BASE_RID`: the first
+/// sub-authorities `RtlCreateVirtualAccountSid` makes SIDs of.
+pub const SERVICE_BASE: u32 = 80;
+pub const MAX_BASE: u32 = 111;
+/// A service SID's length: the base RID and the five words of the name's
+/// SHA-1.
+pub const SERVICE_SID_LENGTH: usize = length(6);
+
+/// `RtlLengthRequiredSid(count)`: `8 + 4 * count`, all ones for a count
+/// above 0x3FFFFFF7 (phnt's note); the limit of 15 is not enforced.
+pub const fn length_required(count: u32) -> u32 {
+    if count > 0x3FFF_FFF7 { u32::MAX } else { 8 + 4 * count }
+}
+
+/// The SID at the start of `b`, cut to its length; `None` if its header is
+/// not valid or `b` is short.
+pub fn first(b: &[u8]) -> Option<&[u8]> {
+    let header: &[u8; 8] = b.first_chunk()?;
+    if !valid_header(header) { None } else { b.get(..length(header[1])) }
+}
+
+/// `RtlEqualPrefixSid`: two valid SIDs with as many sub-authorities, equal
+/// but for the last one (Learn's `EqualPrefixSid`).
+pub fn equal_prefix(a: &[u8], b: &[u8]) -> bool {
+    match (first(a), first(b)) {
+        (Some(a), Some(b)) => a.len() == b.len() && a[..(a.len() - 4).max(8)] == b[..(b.len() - 4).max(8)],
+        _ => false,
+    }
+}
+
+/// The level of a mandatory label's SID (S-1-16-level); `None` for another
+/// SID.
+pub fn label_level(sid: &[u8]) -> Option<u32> {
+    let (authority, subs, count) = decode(sid)?;
+    (authority == LABEL_AUTHORITY && count > 0).then_some(subs[0])
+}
+
+/// The (type, level) of a process trust label's SID (S-1-19-type-level).
+fn trust_label(sid: &[u8]) -> Option<(u32, u32)> {
+    let (authority, subs, count) = decode(sid)?;
+    (authority == TRUST_AUTHORITY && count == 2).then_some((subs[0], subs[1]))
+}
+
+/// `RtlSidDominatesForTrust`: `a`'s type and level are both at least `b`'s.
+/// No label (`None`) is the lowest one, S-1-19-0-0, so anything dominates
+/// it (phnt's note). `None` when a SID given is no trust label.
+pub fn trust_dominates(a: Option<&[u8]>, b: Option<&[u8]>) -> Option<bool> {
+    let part = |s: Option<&[u8]>| s.map_or(Some((0, 0)), trust_label);
+    let (a, b) = (part(a)?, part(b)?);
+    Some(a.0 >= b.0 && a.1 >= b.1)
+}
+
+/// `RtlCreateServiceSid` and `RtlCreateVirtualAccountSid`: S-1-5-`base` and
+/// the SHA-1 of the upcased UTF-16 name as five little-endian words, which
+/// is what `sc showsid` prints for base 80.
+pub fn service(name: impl Iterator<Item = u16>, base: u32) -> ([u8; length(MAX_SUB_AUTHORITIES)], usize) {
+    use sha1::{Digest, Sha1};
+    let mut h = Sha1::new();
+    for u in name {
+        Digest::update(&mut h, crate::case::upcase(u).to_le_bytes());
+    }
+    let digest = h.finalize();
+    let mut subs = [base, 0, 0, 0, 0, 0];
+    for (s, c) in subs[1..].iter_mut().zip(digest.as_chunks::<4>().0) {
+        *s = u32::from_le_bytes(*c);
+    }
+    encode(NT_AUTHORITY, &subs)
+}
+
+/// `SE_GROUP_USE_FOR_DENY_ONLY`, `SE_GROUP_INTEGRITY`.
+const USE_FOR_DENY_ONLY: u32 = 0x10;
+const GROUP_INTEGRITY: u32 = 0x20;
+
+/// The RIDs of the groups User Account Control takes out of a filtered
+/// token (Learn's well-known SIDs of the groups "Windows Internals" lists):
+/// the domain's read-only controllers (498, 521), administrators,
+/// controllers, certificate, schema, enterprise and policy administrators,
+/// RAS servers, then BUILTIN's administrators, power users, account, system,
+/// print and backup operators, pre-Windows 2000 access, network
+/// configuration and cryptographic operators.
+const ELEVATED_RIDS: [u32; 18] =
+    [498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569];
+
+/// `RtlIsElevatedRid`: the last sub-authority is one of [`ELEVATED_RIDS`].
+/// A deny-only group, an integrity label and a SID of a service or virtual
+/// account base (80 to 111) are not (phnt's note; the list is inferred).
+pub fn is_elevated(sid: &[u8], attributes: u32) -> bool {
+    let Some((_, subs, count)) = decode(sid).filter(|&(_, _, n)| n > 0) else { return false };
+    attributes & (USE_FOR_DENY_ONLY | GROUP_INTEGRITY) == 0
+        && !(SERVICE_BASE..=MAX_BASE).contains(&subs[0])
+        && ELEVATED_RIDS.contains(&subs[count - 1])
+}
+
+/// `RtlLengthSidAsUnicodeString`: a bound on the string's bytes, by the
+/// authority's form and the sub-authority count (phnt's note).
+pub fn string_capacity(header: &[u8; 8]) -> u32 {
+    let base = if header[2] != 0 || header[3] != 0 { 36 } else { 28 };
+    base + 22 * u32::from(header[1])
+}
+
+/// `SID_HASH_SIZE` (`winnt.h`): the words of a `SID_AND_ATTRIBUTES_HASH`.
+pub const HASH_SIZE: usize = 32;
+
+/// The two words of the hash whose bit a SID sets: by the low and the high
+/// four bits of its last sub-authority's low byte (inferred, from the
+/// public descriptions of a token's `UserAndGroupsHash`).
+pub fn hash_slots(sid: &[u8]) -> (usize, usize) {
+    let low = if sid.len() >= 12 { sid[sid.len() - 4] } else { 0 };
+    (usize::from(low & 0xF), 16 + usize::from(low >> 4))
+}
+
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
 
     #[test]
@@ -283,5 +410,77 @@ mod tests {
         // A prefix of a group's SID is not that group.
         assert!(!is_enabled_group(&sid(5, &[32]), false));
         assert!(!is_enabled_group(&[], false));
+    }
+
+    fn of(authority: u8, subs: &[u32]) -> std::vec::Vec<u8> {
+        let (b, n) = encode([0, 0, 0, 0, 0, authority], subs);
+        b[..n].to_vec()
+    }
+
+    #[test]
+    fn lengths_and_prefixes() {
+        assert_eq!((length_required(0), length_required(15), length_required(16)), (8, 68, 72));
+        assert_eq!(length_required(0x3FFF_FFF7), 0xFFFF_FFE4);
+        assert_eq!(length_required(0x3FFF_FFF8), u32::MAX);
+        assert!(equal_prefix(&of(5, &[21, 1, 2, 3, 500]), &of(5, &[21, 1, 2, 3, 501])));
+        assert!(!equal_prefix(&of(5, &[21, 1, 2, 3, 500]), &of(5, &[21, 1, 2, 4, 500])));
+        assert!(!equal_prefix(&of(5, &[21, 1]), &of(5, &[21])));
+        assert!(equal_prefix(&of(5, &[1]), &of(5, &[2])));
+        assert!(equal_prefix(&of(5, &[]), &of(5, &[])));
+        assert!(!equal_prefix(&of(5, &[]), &of(1, &[])));
+        assert!(!equal_prefix(&[2, 0, 0, 0, 0, 0, 0, 5], &[2, 0, 0, 0, 0, 0, 0, 5]), "invalid");
+        assert_eq!(first(&[1, 1, 0, 0, 0, 0, 0, 5]), None, "short");
+        assert_eq!(first(&[1, 0, 0, 0, 0, 0, 0, 5, 9]).map(<[u8]>::len), Some(8));
+    }
+
+    #[test]
+    fn labels_and_trust() {
+        assert_eq!(label_level(&of(16, &[0x2000])), Some(0x2000));
+        assert_eq!(label_level(&of(16, &[])), None);
+        assert_eq!(label_level(&of(5, &[18])), None);
+        let (light, full) = (of(19, &[512, 4096]), of(19, &[1024, 8192]));
+        assert_eq!(trust_dominates(Some(&full), Some(&light)), Some(true));
+        assert_eq!(trust_dominates(Some(&light), Some(&full)), Some(false));
+        assert_eq!(trust_dominates(Some(&light), None), Some(true));
+        assert_eq!(trust_dominates(None, Some(&light)), Some(false));
+        assert_eq!(trust_dominates(None, None), Some(true));
+        assert_eq!(trust_dominates(Some(&of(16, &[1])), None), None);
+        assert_eq!(trust_dominates(None, Some(&of(19, &[1]))), None);
+    }
+
+    #[test]
+    fn service_sids_are_the_published_ones() {
+        // Learn and Windows' own ACLs name NT SERVICE\TrustedInstaller's.
+        let want = of(5, &[80, 956008885, 3418522649, 1831038044, 1853292631, 2271478464]);
+        for name in ["TrustedInstaller", "trustedinstaller"] {
+            let (b, n) = service(name.encode_utf16(), SERVICE_BASE);
+            assert_eq!((&b[..n], n), (&want[..], SERVICE_SID_LENGTH));
+        }
+        assert_eq!(service("x".encode_utf16(), 83).0[8], 83);
+    }
+
+    #[test]
+    fn elevated_rids() {
+        assert!(is_elevated(&of(5, &[32, 544]), 7));
+        assert!(is_elevated(&of(5, &[21, 1, 2, 3, 512]), 7));
+        assert!(!is_elevated(&of(5, &[32, 545]), 7));
+        assert!(!is_elevated(&of(5, &[32, 544]), 0x10));
+        assert!(!is_elevated(&of(5, &[32, 544]), 0x20));
+        assert!(!is_elevated(&of(5, &[80, 544]), 7));
+        assert!(!is_elevated(&of(5, &[]), 7));
+        assert!(!is_elevated(&[], 7));
+    }
+
+    #[test]
+    fn hashes_and_capacities() {
+        assert_eq!(hash_slots(&of(5, &[32, 0x221])), (1, 18));
+        assert_eq!(hash_slots(&of(5, &[])), (0, 16));
+        assert_eq!(string_capacity(&[1, 2, 0, 0, 0, 0, 0, 5]), 28 + 44);
+        assert_eq!(string_capacity(&[1, 15, 0, 1, 0, 0, 0, 5]), 36 + 330);
+        for (s, h) in [(&EVERYONE[..], "S-1-1-0"), (&BUILTIN_ADMINISTRATORS, "S-1-5-32-544")] {
+            let mut t = std::string::String::new();
+            crate::sidstr::format(s, &mut |u| t.push(char::from(u as u8))).unwrap();
+            assert_eq!(t, h);
+        }
     }
 }
