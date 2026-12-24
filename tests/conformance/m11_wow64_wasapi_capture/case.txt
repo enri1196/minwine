@@ -1,0 +1,11 @@
+# m9_wasapi_capture in a 32-bit process (D1147): IAudioCaptureClient.
+exe = m11_wow64_wasapi_capture.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-inject = left 1000 0.5 800 1500
+audio-inject = right 1500 0.5 800 3500
+stderr-lacks = minwine[guest]: mmdevapi:
+stderr-lacks = minwine[guest]: restriction wasapi

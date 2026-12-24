@@ -9,6 +9,7 @@
 use guest_common::ptr::{GuestPtr, read_u32, write_u32};
 
 use crate::imports as k;
+use nt_types::Ptr;
 
 const TRUE: u32 = 1;
 const FALSE: u32 = 0;
@@ -36,7 +37,9 @@ pub(crate) fn name(buf: &mut [u16; UNLEN + 1]) -> Option<usize> {
 /// with ERROR_INSUFFICIENT_BUFFER and `*pcbBuffer` the count needed, the NUL
 /// included (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserNameW(out: u64, size: u64) -> u32 {
+pub extern "system" fn GetUserNameW(out: Ptr, size: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
     let mut buf = [0u16; UNLEN + 1];
     let Some(n) = name(&mut buf) else { return fail(ERROR_NONE_MAPPED) };
     let need = n as u32 + 1;
@@ -55,7 +58,9 @@ pub extern "system" fn GetUserNameW(out: u64, size: u64) -> u32 {
 /// `BOOL GetUserNameA(LPSTR lpBuffer, LPDWORD pcbBuffer)`: the name in the
 /// ANSI code page, counted in bytes as `GetUserNameW` counts units.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserNameA(out: u64, size: u64) -> u32 {
+pub extern "system" fn GetUserNameA(out: Ptr, size: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
     let mut buf = [0u16; UNLEN + 1];
     let Some(n) = name(&mut buf) else { return fail(ERROR_NONE_MAPPED) };
     let w = buf.as_ptr() as u64;

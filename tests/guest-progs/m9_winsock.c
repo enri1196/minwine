@@ -202,7 +202,7 @@ static void startup(void) {
     expect_true("WSADATA lpVendorInfo", d.lpVendorInfo == 0);
     observe_str("wsadata-description", d.szDescription);
     observe_str("wsadata-status", d.szSystemStatus);
-    expect("WSADATA size", sizeof d, 408);
+    expect("WSADATA size", sizeof d, sizeof(void *) == 8 ? 408 : 400);
     // Three started: two WSACleanup calls leave one.
     expect("WSACleanup 1", WSACleanup(), 0);
     expect("WSACleanup 2", WSACleanup(), 0);

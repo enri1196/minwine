@@ -1,5 +1,5 @@
 //! The DirectInput structures (D688 rule 5; the step 7 audit's §F unit 2
-//! and §H unit 6): `dinput.h`, on x64, which declares them with no
+//! and §H unit 6): `dinput.h`, on x64 and x86, which declares them with no
 //! `#pragma pack`. nt-layer's `dinput` writes the instances, the object
 //! instances, the capabilities, the records and the property values into
 //! the DLL's buffer, and reads the data format and the property header
@@ -18,7 +18,7 @@ use core::mem::offset_of;
 use super::Guid;
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 24, no_padding, plain)]
     /// `DIDATAFORMAT` (`dinput.h`). Before: nt-layer `dinput.rs`
     /// `FORMAT_SIZE` (32) and `set_format`'s `u32_at(&h, 0..16)` and
     /// `u64_at(&h, 24)`; dinput-core `set_data_format`'s `format + 16`,
@@ -27,24 +27,24 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DiDataFormat {
         /// `dwSize`.
-        pub size: u32 = 0,
+        pub size: u32 = 0 | 0,
         /// `dwObjSize`.
-        pub obj_size: u32 = 4,
+        pub obj_size: u32 = 4 | 4,
         /// `dwFlags` (`DIDF_*`).
-        pub flags: u32 = 8,
+        pub flags: u32 = 8 | 8,
         /// `dwDataSize`.
-        pub data_size: u32 = 12,
+        pub data_size: u32 = 12 | 12,
         /// `dwNumObjs`.
-        pub num_objs: u32 = 16,
+        pub num_objs: u32 = 16 | 16,
         /// The hole before `rgodf`.
-        pub _pad0: u32 = 20,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 20,
         /// `rgodf`: the `dwNumObjs` objects' array.
-        pub objects: u64 = 24,
+        pub objects: crate::Ptr = 24 | 20,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 16, no_padding, plain)]
     /// `DIOBJECTDATAFORMAT` (`dinput.h`). Before: nt-layer `dinput.rs`
     /// `FORMAT_OBJECT_SIZE` (24) and `set_format`'s `u64_at(e, 0)`,
     /// `u32_at(e, 8..16)`; dinput-core `set_data_format`'s `24 * count` and
@@ -53,20 +53,20 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DiObjectDataFormat {
         /// `pguid`: the object's GUID, or NULL for any.
-        pub guid: u64 = 0,
+        pub guid: crate::Ptr = 0 | 0,
         /// `dwOfs`.
-        pub ofs: u32 = 8,
+        pub ofs: u32 = 8 | 4,
         /// `dwType` (`DIDFT_*`).
-        pub ty: u32 = 12,
+        pub ty: u32 = 12 | 8,
         /// `dwFlags` (`DIDOI_*`).
-        pub flags: u32 = 16,
+        pub flags: u32 = 16 | 12,
         /// The tail padding.
-        pub _pad0: u32 = 20,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 16,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 20, no_padding, plain)]
     /// `DIDEVICEOBJECTDATA` (`dinput.h`, DirectInput 8): its first 16 bytes
     /// are `DIDEVICEOBJECTDATA_DX3`. Before: nt-layer `dinput.rs`
     /// `RECORD_SIZE` (24), `RECORD_SIZE_DX3` (16) and `Record::bytes`;
@@ -75,15 +75,15 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DiDeviceObjectData {
         /// `dwOfs`.
-        pub ofs: u32 = 0,
+        pub ofs: u32 = 0 | 0,
         /// `dwData`.
-        pub data: u32 = 4,
+        pub data: u32 = 4 | 4,
         /// `dwTimeStamp`.
-        pub time_stamp: u32 = 8,
+        pub time_stamp: u32 = 8 | 8,
         /// `dwSequence`.
-        pub sequence: u32 = 12,
+        pub sequence: u32 = 12 | 12,
         /// `uAppData`.
-        pub app_data: u64 = 16,
+        pub app_data: crate::Ptr = 16 | 16,
     }
 }
 
@@ -354,7 +354,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 20, no_padding, plain)]
     /// `DIPROPPOINTER` (`dinput.h`, DirectInput 8). Before: nt-layer
     /// `props.rs` `prop_size`'s 24 for `DIPROP_APPDATA` and
     /// `u64_at(data, 0)`.
@@ -362,9 +362,9 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DiPropPointer {
         /// `diph`.
-        pub header: DiPropHeader = 0,
+        pub header: DiPropHeader = 0 | 0,
         /// `uData`.
-        pub data: u64 = 16,
+        pub data: crate::Ptr = 16 | 16,
     }
 }
 

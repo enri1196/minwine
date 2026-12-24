@@ -10,6 +10,8 @@ mod imports;
 mod safearray;
 mod variant;
 
+use nt_types::Ptr;
+
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
@@ -45,11 +47,22 @@ guest_common::own_entry! {
     SafeArrayGetElement => safearray::SafeArrayGetElement,
     SafeArrayPutElement => safearray::SafeArrayPutElement,
     SafeArrayCopy => safearray::SafeArrayCopy,
+    SafeArrayPtrOfIndex => safearray::SafeArrayPtrOfIndex,
+    GetActiveObject => active_object,
     SafeArrayGetVartype => safearray::SafeArrayGetVartype,
     VariantChangeTypeEx => variant::VariantChangeTypeEx,
     SysStringByteLen => bstr::SysStringByteLen,
     SysAllocStringByteLen => bstr::SysAllocStringByteLen,
     SafeArrayCreateVector => safearray::SafeArrayCreateVector,
+}
+
+/// `HRESULT GetActiveObject(REFCLSID, void *reserved, IUnknown **)`
+/// (D1139): MK_E_UNAVAILABLE and NULL. RegisterActiveObject is not
+/// implemented, so no object is ever registered as active.
+extern "system" fn active_object(_clsid: Ptr, _reserved: Ptr, out: Ptr) -> u32 {
+    const MK_E_UNAVAILABLE: u32 = 0x8004_01E3;
+    guest_common::ptr::write_ptr(nt_types::wide(out), 0);
+    MK_E_UNAVAILABLE
 }
 
 // `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` (ordinals 200 to

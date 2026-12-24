@@ -1,0 +1,16 @@
+# m9_wasapi_activate in a 32-bit process (D1147): ActivateAudioInterfaceAsync and its completion handler.
+exe = m11_wow64_wasapi_activate.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 12000
+audio-tone = left 880 0.5 500 0..2500
+audio-tone = right 1320 0.25 500 6500..11000
+audio-hotplug = add 3000
+audio-default = hotplug 3500
+audio-hotplug = remove 6000
+audio-default = test 6500
+stderr-has = minwine[guest]: restriction wasapi-process-loopback absent: ActivateAudioInterfaceAsync
+stderr-lacks = minwine[guest]: mmdevapi:

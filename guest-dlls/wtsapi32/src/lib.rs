@@ -23,6 +23,7 @@ mod imports;
 
 use guest_common::ptr;
 use imports as im;
+use nt_types::SPtr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -43,7 +44,8 @@ fn invalid() -> u32 {
 /// for a window and either flag value, the last error untouched; the
 /// session never changes, so no `WM_WTSSESSION_CHANGE` follows (D858).
 #[unsafe(no_mangle)]
-pub extern "system" fn WTSRegisterSessionNotification(hwnd: u64, flags: u32) -> u32 {
+pub extern "system" fn WTSRegisterSessionNotification(hwnd: SPtr, flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if hwnd == 0 || im::IsWindow(hwnd) == 0 || flags > NOTIFY_FOR_ALL_SESSIONS {
         return invalid();
     }
@@ -53,7 +55,8 @@ pub extern "system" fn WTSRegisterSessionNotification(hwnd: u64, flags: u32) -> 
 /// `BOOL WTSUnRegisterSessionNotification(HWND hWnd)`: TRUE for a window,
 /// whether or not it registered (no registration is kept, D858).
 #[unsafe(no_mangle)]
-pub extern "system" fn WTSUnRegisterSessionNotification(hwnd: u64) -> u32 {
+pub extern "system" fn WTSUnRegisterSessionNotification(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if hwnd == 0 || im::IsWindow(hwnd) == 0 {
         return invalid();
     }

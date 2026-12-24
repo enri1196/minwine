@@ -11,6 +11,7 @@ doctest = false
 bench = false
 [dependencies]
 guest-common.workspace = true
+nt-types.workspace = true
 dinput-core.workspace = true
 [build-dependencies]
 guest-build.workspace = true

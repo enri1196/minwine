@@ -1,0 +1,13 @@
+# m9_dinput_scripted in a 32-bit process (D1151): the DIDATAFORMAT, DIOBJECTDATAFORMAT,
+# DIDEVICEOBJECTDATA and DIPROPPOINTER of x86, over scripted pads.
+exe = m11_wow64_dinput.exe
+since = M11
+args = scripted
+oracle = no
+timeout-seconds = 120
+input = gamepads.txt gamepads.txt
+host-env = MINWINE_TEST_GAMEPADS=gamepads.txt
+stderr-has = minwine[guest]: restriction directinput-joystick-objects truncated
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display

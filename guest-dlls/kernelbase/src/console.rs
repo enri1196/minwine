@@ -27,7 +27,7 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u8, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_ptr, write_u8, write_u32};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
@@ -43,6 +43,7 @@ use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, TRUE, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// Define console functions that fail with `$e`, returning `$r`: D57's
 /// answers, for the calls later slices implement.
@@ -60,43 +61,43 @@ macro_rules! no_console {
 }
 
 no_console! { err::INVALID_HANDLE, FALSE =>
-    fn SetConsoleScreenBufferInfoEx(h: u64, i: u64) -> u32;
-    fn GetCurrentConsoleFont(h: u64, m: u32, f: u64) -> u32;
-    fn GetCurrentConsoleFontEx(h: u64, m: u32, f: u64) -> u32;
-    fn SetCurrentConsoleFontEx(h: u64, m: u32, f: u64) -> u32;
-    fn GetConsoleDisplayMode(m: u64) -> u32;
-    fn SetConsoleDisplayMode(h: u64, f: u32, c: u64) -> u32;
-    fn GetConsoleHistoryInfo(i: u64) -> u32;
-    fn SetConsoleHistoryInfo(i: u64) -> u32;
-    fn GetConsoleSelectionInfo(i: u64) -> u32;
-    fn GetNumberOfConsoleMouseButtons(n: u64) -> u32;
-    fn AddConsoleAliasW(s: u64, t: u64, e: u64) -> u32;
-    fn AddConsoleAliasA(s: u64, t: u64, e: u64) -> u32;
-    fn SetConsoleNumberOfCommandsW(n: u32, e: u64) -> u32;
-    fn SetConsoleNumberOfCommandsA(n: u32, e: u64) -> u32;
-    fn SetConsoleCursor(h: u64, c: u64) -> u32;
-    fn ExpungeConsoleCommandHistoryW(e: u64) -> u32;
-    fn ExpungeConsoleCommandHistoryA(e: u64) -> u32;
-    fn VerifyConsoleIoHandle(h: u64) -> u32;
-    fn CloseConsoleHandle(h: u64) -> u32;
+    fn SetConsoleScreenBufferInfoEx(h: SPtr, i: Ptr) -> u32;
+    fn GetCurrentConsoleFont(h: SPtr, m: u32, f: Ptr) -> u32;
+    fn GetCurrentConsoleFontEx(h: SPtr, m: u32, f: Ptr) -> u32;
+    fn SetCurrentConsoleFontEx(h: SPtr, m: u32, f: Ptr) -> u32;
+    fn GetConsoleDisplayMode(m: Ptr) -> u32;
+    fn SetConsoleDisplayMode(h: SPtr, f: u32, c: Ptr) -> u32;
+    fn GetConsoleHistoryInfo(i: Ptr) -> u32;
+    fn SetConsoleHistoryInfo(i: Ptr) -> u32;
+    fn GetConsoleSelectionInfo(i: Ptr) -> u32;
+    fn GetNumberOfConsoleMouseButtons(n: Ptr) -> u32;
+    fn AddConsoleAliasW(s: Ptr, t: Ptr, e: Ptr) -> u32;
+    fn AddConsoleAliasA(s: Ptr, t: Ptr, e: Ptr) -> u32;
+    fn SetConsoleNumberOfCommandsW(n: u32, e: Ptr) -> u32;
+    fn SetConsoleNumberOfCommandsA(n: u32, e: Ptr) -> u32;
+    fn SetConsoleCursor(h: SPtr, c: SPtr) -> u32;
+    fn ExpungeConsoleCommandHistoryW(e: Ptr) -> u32;
+    fn ExpungeConsoleCommandHistoryA(e: Ptr) -> u32;
+    fn VerifyConsoleIoHandle(h: SPtr) -> u32;
+    fn CloseConsoleHandle(h: SPtr) -> u32;
 }
 
 no_console! { err::INVALID_HANDLE, 0 =>
-    fn GetConsoleAliasW(s: u64, t: u64, n: u32, e: u64) -> u32;
-    fn GetConsoleAliasA(s: u64, t: u64, n: u32, e: u64) -> u32;
-    fn GetConsoleAliasesW(b: u64, n: u32, e: u64) -> u32;
-    fn GetConsoleAliasesA(b: u64, n: u32, e: u64) -> u32;
-    fn GetConsoleAliasesLengthW(e: u64) -> u32;
-    fn GetConsoleAliasesLengthA(e: u64) -> u32;
-    fn GetConsoleAliasExesW(b: u64, n: u32) -> u32;
-    fn GetConsoleAliasExesA(b: u64, n: u32) -> u32;
+    fn GetConsoleAliasW(s: Ptr, t: Ptr, n: u32, e: Ptr) -> u32;
+    fn GetConsoleAliasA(s: Ptr, t: Ptr, n: u32, e: Ptr) -> u32;
+    fn GetConsoleAliasesW(b: Ptr, n: u32, e: Ptr) -> u32;
+    fn GetConsoleAliasesA(b: Ptr, n: u32, e: Ptr) -> u32;
+    fn GetConsoleAliasesLengthW(e: Ptr) -> u32;
+    fn GetConsoleAliasesLengthA(e: Ptr) -> u32;
+    fn GetConsoleAliasExesW(b: Ptr, n: u32) -> u32;
+    fn GetConsoleAliasExesA(b: Ptr, n: u32) -> u32;
     fn GetConsoleAliasExesLengthW() -> u32;
     fn GetConsoleAliasExesLengthA() -> u32;
-    fn GetConsoleCommandHistoryW(b: u64, n: u32, e: u64) -> u32;
-    fn GetConsoleCommandHistoryA(b: u64, n: u32, e: u64) -> u32;
-    fn GetConsoleCommandHistoryLengthW(e: u64) -> u32;
-    fn GetConsoleCommandHistoryLengthA(e: u64) -> u32;
-    fn GetConsoleFontSize(h: u64, f: u32) -> u32;
+    fn GetConsoleCommandHistoryW(b: Ptr, n: u32, e: Ptr) -> u32;
+    fn GetConsoleCommandHistoryA(b: Ptr, n: u32, e: Ptr) -> u32;
+    fn GetConsoleCommandHistoryLengthW(e: Ptr) -> u32;
+    fn GetConsoleCommandHistoryLengthA(e: Ptr) -> u32;
+    fn GetConsoleFontSize(h: SPtr, f: u32) -> u32;
 }
 
 /// `MinwineConsole(h, op, input, in_len, output, out_len, ret)`: the
@@ -125,14 +126,17 @@ fn set_u32(h: u64, op: u32, v: u32) -> u32 {
 
 /// `BOOL GetConsoleMode(HANDLE, LPDWORD)` (D651 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleMode(h: u64, mode: u64) -> u32 {
+pub extern "system" fn GetConsoleMode(h: SPtr, mode: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let mode = nt_types::wide(mode);
     bool_of(call(h, op::GET_MODE, 0, 0, mode, 4, 0))
 }
 
 /// `BOOL SetConsoleMode(HANDLE, DWORD)`: an input mode is stored before it
 /// is checked (D651 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleMode(h: u64, mode: u32) -> u32 {
+pub extern "system" fn SetConsoleMode(h: SPtr, mode: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     set_u32(h, op::SET_MODE, mode)
 }
 
@@ -212,46 +216,60 @@ fn title_a(which: u32, buf: u64, n: u32) -> u32 {
         return 0;
     }
     let cp = GetConsoleCP();
-    let need = crate::string::WideCharToMultiByte(cp, 0, units.addr(), len as i32, 0, 0, 0, 0);
+    let need = crate::string::WideCharToMultiByte(cp, 0, nt_types::narrow(units.addr()), len as i32, 0, 0, 0, 0);
     if need <= 0 || need as u32 + 1 > n {
         write_u8(buf, 0);
         base::set_error(err::SUCCESS);
         return 0;
     }
-    crate::string::WideCharToMultiByte(cp, 0, units.addr(), len as i32, buf, need, 0, 0);
+    crate::string::WideCharToMultiByte(
+        cp,
+        0,
+        nt_types::narrow(units.addr()),
+        len as i32,
+        nt_types::narrow(buf),
+        need,
+        0,
+        0,
+    );
     GuestPtr::<u8>::new(buf).add(need as usize).write(0);
     need as u32
 }
 
 /// `DWORD GetConsoleTitleW(LPWSTR, DWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleTitleW(buf: u64, n: u32) -> u32 {
+pub extern "system" fn GetConsoleTitleW(buf: Ptr, n: u32) -> u32 {
+    let buf = nt_types::wide(buf);
     title_w(0, buf, n)
 }
 
 /// `DWORD GetConsoleTitleA(LPSTR, DWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleTitleA(buf: u64, n: u32) -> u32 {
+pub extern "system" fn GetConsoleTitleA(buf: Ptr, n: u32) -> u32 {
+    let buf = nt_types::wide(buf);
     title_a(0, buf, n)
 }
 
 /// `DWORD GetConsoleOriginalTitleW(LPWSTR, DWORD)`: the image path the
 /// console's first process was started with.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleOriginalTitleW(buf: u64, n: u32) -> u32 {
+pub extern "system" fn GetConsoleOriginalTitleW(buf: Ptr, n: u32) -> u32 {
+    let buf = nt_types::wide(buf);
     title_w(1, buf, n)
 }
 
 /// `DWORD GetConsoleOriginalTitleA(LPSTR, DWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleOriginalTitleA(buf: u64, n: u32) -> u32 {
+pub extern "system" fn GetConsoleOriginalTitleA(buf: Ptr, n: u32) -> u32 {
+    let buf = nt_types::wide(buf);
     title_a(1, buf, n)
 }
 
 /// `BOOL SetConsoleTitleW(LPCWSTR)`: kept in the console, and sent to the
 /// terminal as `OSC 0` (D651 item 6). Past `MAX_TITLE` units it is cut.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleTitleW(t: u64) -> u32 {
+pub extern "system" fn SetConsoleTitleW(t: Ptr) -> u32 {
+    let t = nt_types::wide(t);
     if t == 0 {
         return fail(err::NOACCESS);
     }
@@ -261,7 +279,8 @@ pub extern "system" fn SetConsoleTitleW(t: u64) -> u32 {
 
 /// `BOOL SetConsoleTitleA(LPCSTR)`: through the input code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleTitleA(t: u64) -> u32 {
+pub extern "system" fn SetConsoleTitleA(t: Ptr) -> u32 {
+    let t = nt_types::wide(t);
     if t == 0 {
         return fail(err::NOACCESS);
     }
@@ -273,19 +292,21 @@ pub extern "system" fn SetConsoleTitleA(t: u64) -> u32 {
         Ok(cp) => cp,
         Err(_) => return FALSE,
     };
-    let units = crate::string::MultiByteToWideChar(cp, 0, t, n as i32, 0, 0);
+    let units = crate::string::MultiByteToWideChar(cp, 0, nt_types::narrow(t), n as i32, 0, 0);
     if units <= 0 {
         return FALSE;
     }
     let Some(w) = HeapBlock::new(2 * units as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    crate::string::MultiByteToWideChar(cp, 0, t, n as i32, w.addr(), units);
+    crate::string::MultiByteToWideChar(cp, 0, nt_types::narrow(t), n as i32, nt_types::narrow(w.addr()), units);
     bool_of(call(0, op::SET_TITLE, w.addr(), 2 * (units as usize).min(MAX_TITLE), 0, 0, 0))
 }
 
 /// `BOOL GetConsoleScreenBufferInfo(HANDLE, PCONSOLE_SCREEN_BUFFER_INFO)`
 /// (D651 item 7): the Ex structure's fields after `cbSize`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleScreenBufferInfo(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetConsoleScreenBufferInfo(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     let mut b = ConsoleScreenBufferInfoEx::default();
     let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), size_of::<ConsoleScreenBufferInfoEx>(), 0);
     if !ok(s) {
@@ -298,7 +319,9 @@ pub extern "system" fn GetConsoleScreenBufferInfo(h: u64, info: u64) -> u32 {
 /// `BOOL GetConsoleScreenBufferInfoEx(HANDLE, PCONSOLE_SCREEN_BUFFER_INFOEX)`:
 /// `cbSize` must be the structure's.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleScreenBufferInfoEx(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetConsoleScreenBufferInfoEx(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     const SIZE: usize = size_of::<ConsoleScreenBufferInfoEx>();
     let p = GuestPtr::<ConsoleScreenBufferInfoEx>::new(info);
     if p.is_null() || field!(p, ConsoleScreenBufferInfoEx.cb_size).read() != SIZE as u32 {
@@ -310,33 +333,41 @@ pub extern "system" fn GetConsoleScreenBufferInfoEx(h: u64, info: u64) -> u32 {
 /// `BOOL SetConsoleCursorPosition(HANDLE, COORD)`: inside the buffer, else
 /// 87; the terminal's cursor follows (`CUP`, D653 item 3).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleCursorPosition(h: u64, c: u32) -> u32 {
+pub extern "system" fn SetConsoleCursorPosition(h: SPtr, c: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     set_u32(h, op::SET_CURSOR_POSITION, c)
 }
 
 /// `BOOL GetConsoleCursorInfo(HANDLE, PCONSOLE_CURSOR_INFO)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleCursorInfo(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetConsoleCursorInfo(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     bool_of(call(h, op::GET_CURSOR_INFO, 0, 0, info, size_of::<ConsoleCursorInfo>(), 0))
 }
 
 /// `BOOL SetConsoleCursorInfo(HANDLE, const CONSOLE_CURSOR_INFO*)`: a size
 /// of 1 to 100; the terminal gets `DECTCEM` (D653 item 3).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleCursorInfo(h: u64, info: u64) -> u32 {
+pub extern "system" fn SetConsoleCursorInfo(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     bool_of(call(h, op::SET_CURSOR_INFO, info, size_of::<ConsoleCursorInfo>(), 0, 0, 0))
 }
 
 /// `BOOL SetConsoleScreenBufferSize(HANDLE, COORD)`: the console's record
 /// only, never the terminal (D651 item 7).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleScreenBufferSize(h: u64, c: u32) -> u32 {
+pub extern "system" fn SetConsoleScreenBufferSize(h: SPtr, c: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     set_u32(h, op::SET_BUFFER_SIZE, c)
 }
 
 /// `BOOL SetConsoleWindowInfo(HANDLE, BOOL, const SMALL_RECT*)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleWindowInfo(h: u64, absolute: u32, rect: u64) -> u32 {
+pub extern "system" fn SetConsoleWindowInfo(h: SPtr, absolute: u32, rect: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let rect = nt_types::wide(rect);
     if rect == 0 {
         return fail(err::NOACCESS);
     }
@@ -347,7 +378,8 @@ pub extern "system" fn SetConsoleWindowInfo(h: u64, absolute: u32, rect: u64) ->
 /// `COORD GetLargestConsoleWindowSize(HANDLE)`: the terminal's size (D651
 /// item 7); 0 with the error set.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLargestConsoleWindowSize(h: u64) -> u32 {
+pub extern "system" fn GetLargestConsoleWindowSize(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut c = 0u32;
     let s = call(h, op::GET_LARGEST_WINDOW, 0, 0, addr_of(&mut c), 4, 0);
     if ok(s) {
@@ -397,14 +429,22 @@ fn write_console(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
 /// through the screen buffer's output mode onto the shadow, then to the
 /// terminal as UTF-8 (D653 items 1 and 2).
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleW(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
+pub extern "system" fn WriteConsoleW(h: SPtr, buf: Ptr, n: u32, written: Ptr, _reserved: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let written = nt_types::wide(written);
+    let _reserved = nt_types::wide(_reserved);
     write_console(h, buf, n, written, false)
 }
 
 /// `BOOL WriteConsoleA(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`:
 /// through the output code page; the count is in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleA(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
+pub extern "system" fn WriteConsoleA(h: SPtr, buf: Ptr, n: u32, written: Ptr, _reserved: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let written = nt_types::wide(written);
+    let _reserved = nt_types::wide(_reserved);
     write_console(h, buf, n, written, true)
 }
 
@@ -455,19 +495,28 @@ fn read_output(h: u64, buf: u64, n: u32, coord: u32, read: u64, opn: u32, flags:
 
 /// `BOOL ReadConsoleOutputCharacterW(HANDLE, LPWSTR, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleOutputCharacterW(h: u64, buf: u64, n: u32, coord: u32, read: u64) -> u32 {
+pub extern "system" fn ReadConsoleOutputCharacterW(h: SPtr, buf: Ptr, n: u32, coord: u32, read: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
     read_output(h, buf, n, coord, read, output_op::READ_CHARS, Some(0), 2)
 }
 
 /// `BOOL ReadConsoleOutputCharacterA(...)`: through the output code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleOutputCharacterA(h: u64, buf: u64, n: u32, coord: u32, read: u64) -> u32 {
+pub extern "system" fn ReadConsoleOutputCharacterA(h: SPtr, buf: Ptr, n: u32, coord: u32, read: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
     read_output(h, buf, n, coord, read, output_op::READ_CHARS, Some(rf::ANSI), 1)
 }
 
 /// `BOOL ReadConsoleOutputAttribute(HANDLE, LPWORD, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleOutputAttribute(h: u64, buf: u64, n: u32, coord: u32, read: u64) -> u32 {
+pub extern "system" fn ReadConsoleOutputAttribute(h: SPtr, buf: Ptr, n: u32, coord: u32, read: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
     read_output(h, buf, n, coord, read, output_op::READ_ATTRS, None, 2)
 }
 
@@ -529,19 +578,28 @@ fn write_output(h: u64, buf: u64, n: u32, coord: u32, written: u64, opn: u32, fl
 
 /// `BOOL WriteConsoleOutputCharacterW(HANDLE, LPCWSTR, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleOutputCharacterW(h: u64, buf: u64, n: u32, coord: u32, written: u64) -> u32 {
+pub extern "system" fn WriteConsoleOutputCharacterW(h: SPtr, buf: Ptr, n: u32, coord: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let written = nt_types::wide(written);
     write_output(h, buf, n, coord, written, output_op::WRITE_CHARS, Some(0), 2)
 }
 
 /// `BOOL WriteConsoleOutputCharacterA(...)`: through the output code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleOutputCharacterA(h: u64, buf: u64, n: u32, coord: u32, written: u64) -> u32 {
+pub extern "system" fn WriteConsoleOutputCharacterA(h: SPtr, buf: Ptr, n: u32, coord: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let written = nt_types::wide(written);
     write_output(h, buf, n, coord, written, output_op::WRITE_CHARS, Some(rf::ANSI), 1)
 }
 
 /// `BOOL WriteConsoleOutputAttribute(HANDLE, const WORD*, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleOutputAttribute(h: u64, buf: u64, n: u32, coord: u32, written: u64) -> u32 {
+pub extern "system" fn WriteConsoleOutputAttribute(h: SPtr, buf: Ptr, n: u32, coord: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let written = nt_types::wide(written);
     write_output(h, buf, n, coord, written, output_op::WRITE_ATTRS, None, 2)
 }
 
@@ -566,19 +624,25 @@ fn fill_output(h: u64, kind: u32, value: u32, n: u32, coord: u32, written: u64) 
 
 /// `BOOL FillConsoleOutputCharacterW(HANDLE, WCHAR, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FillConsoleOutputCharacterW(h: u64, ch: u16, n: u32, coord: u32, written: u64) -> u32 {
+pub extern "system" fn FillConsoleOutputCharacterW(h: SPtr, ch: u16, n: u32, coord: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let written = nt_types::wide(written);
     fill_output(h, output_op::fill::CHAR_W, u32::from(ch), n, coord, written)
 }
 
 /// `BOOL FillConsoleOutputCharacterA(HANDLE, CHAR, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FillConsoleOutputCharacterA(h: u64, ch: u8, n: u32, coord: u32, written: u64) -> u32 {
+pub extern "system" fn FillConsoleOutputCharacterA(h: SPtr, ch: u8, n: u32, coord: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let written = nt_types::wide(written);
     fill_output(h, output_op::fill::CHAR_A, u32::from(ch), n, coord, written)
 }
 
 /// `BOOL FillConsoleOutputAttribute(HANDLE, WORD, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FillConsoleOutputAttribute(h: u64, attr: u16, n: u32, coord: u32, written: u64) -> u32 {
+pub extern "system" fn FillConsoleOutputAttribute(h: SPtr, attr: u16, n: u32, coord: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let written = nt_types::wide(written);
     fill_output(h, output_op::fill::ATTRIBUTE, u32::from(attr), n, coord, written)
 }
 
@@ -688,25 +752,37 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
 
 /// `BOOL ReadConsoleOutputW(HANDLE, PCHAR_INFO, COORD, COORD, PSMALL_RECT)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleOutputW(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+pub extern "system" fn ReadConsoleOutputW(h: SPtr, b: Ptr, size: u32, coord: u32, region: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let region = nt_types::wide(region);
     rect_io(h, b, size, coord, region, 0, false)
 }
 
 /// `BOOL ReadConsoleOutputA(...)`: characters through the output code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleOutputA(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+pub extern "system" fn ReadConsoleOutputA(h: SPtr, b: Ptr, size: u32, coord: u32, region: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let region = nt_types::wide(region);
     rect_io(h, b, size, coord, region, rf::ANSI, false)
 }
 
 /// `BOOL WriteConsoleOutputW(HANDLE, const CHAR_INFO*, COORD, COORD, PSMALL_RECT)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleOutputW(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+pub extern "system" fn WriteConsoleOutputW(h: SPtr, b: Ptr, size: u32, coord: u32, region: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let region = nt_types::wide(region);
     rect_io(h, b, size, coord, region, 0, true)
 }
 
 /// `BOOL WriteConsoleOutputA(...)`: characters through the output code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleOutputA(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+pub extern "system" fn WriteConsoleOutputA(h: SPtr, b: Ptr, size: u32, coord: u32, region: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let region = nt_types::wide(region);
     rect_io(h, b, size, coord, region, rf::ANSI, true)
 }
 
@@ -731,21 +807,30 @@ fn scroll(h: u64, src: u64, clip: u64, dest: u32, fill: u64, flags: u32) -> u32 
 
 /// `BOOL ScrollConsoleScreenBufferW(HANDLE, const SMALL_RECT*, const SMALL_RECT*, COORD, const CHAR_INFO*)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ScrollConsoleScreenBufferW(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32 {
+pub extern "system" fn ScrollConsoleScreenBufferW(h: SPtr, s: Ptr, c: Ptr, d: u32, f: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let s = nt_types::wide(s);
+    let c = nt_types::wide(c);
+    let f = nt_types::wide(f);
     scroll(h, s, c, d, f, 0)
 }
 
 /// `BOOL ScrollConsoleScreenBufferA(...)`: the fill through the output
 /// code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn ScrollConsoleScreenBufferA(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32 {
+pub extern "system" fn ScrollConsoleScreenBufferA(h: SPtr, s: Ptr, c: Ptr, d: u32, f: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let s = nt_types::wide(s);
+    let c = nt_types::wide(c);
+    let f = nt_types::wide(f);
     scroll(h, s, c, d, f, rf::ANSI)
 }
 
 /// `BOOL SetConsoleTextAttribute(HANDLE, WORD)`: the attribute of later
 /// writes (r2 `screen-text-attr`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleTextAttribute(h: u64, a: u16) -> u32 {
+pub extern "system" fn SetConsoleTextAttribute(h: SPtr, a: u16) -> u32 {
+    let h = nt_types::wide_s(h);
     set_u32(h, output_op::SET_TEXT_ATTRIBUTE, u32::from(a))
 }
 
@@ -753,7 +838,8 @@ pub extern "system" fn SetConsoleTextAttribute(h: u64, a: u16) -> u32 {
 /// screen for another buffer, the main screen back for the first (D653
 /// item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleActiveScreenBuffer(h: u64) -> u32 {
+pub extern "system" fn SetConsoleActiveScreenBuffer(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     bool_of(call(h, output_op::SET_ACTIVE, 0, 0, 0, 0, 0))
 }
 
@@ -812,14 +898,22 @@ fn read_console(h: u64, buf: u64, n: u32, read: u64, control: u64, ansi: bool) -
 
 /// `BOOL ReadConsoleW(HANDLE, LPVOID, DWORD, LPDWORD, PCONSOLE_READCONSOLE_CONTROL)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleW(h: u64, buf: u64, n: u32, read: u64, control: u64) -> u32 {
+pub extern "system" fn ReadConsoleW(h: SPtr, buf: Ptr, n: u32, read: Ptr, control: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
+    let control = nt_types::wide(control);
     read_console(h, buf, n, read, control, false)
 }
 
 /// `BOOL ReadConsoleA(HANDLE, LPVOID, DWORD, LPDWORD, PCONSOLE_READCONSOLE_CONTROL)`:
 /// through the input code page; counts are bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleA(h: u64, buf: u64, n: u32, read: u64, control: u64) -> u32 {
+pub extern "system" fn ReadConsoleA(h: SPtr, buf: Ptr, n: u32, read: Ptr, control: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
+    let control = nt_types::wide(control);
     read_console(h, buf, n, read, control, true)
 }
 
@@ -846,26 +940,38 @@ fn input_records(h: u64, buf: u64, n: u32, count: u64, flags: u32) -> u32 {
 /// `BOOL PeekConsoleInputW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD)`: the
 /// records stay queued.
 #[unsafe(no_mangle)]
-pub extern "system" fn PeekConsoleInputW(h: u64, b: u64, n: u32, r: u64) -> u32 {
+pub extern "system" fn PeekConsoleInputW(h: SPtr, b: Ptr, n: u32, r: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let r = nt_types::wide(r);
     input_records(h, b, n, r, rf::NOREMOVE)
 }
 
 /// `BOOL PeekConsoleInputA(...)`: characters through the input code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn PeekConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32 {
+pub extern "system" fn PeekConsoleInputA(h: SPtr, b: Ptr, n: u32, r: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let r = nt_types::wide(r);
     input_records(h, b, n, r, rf::NOREMOVE | rf::ANSI)
 }
 
 /// `BOOL ReadConsoleInputW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD)`: waits
 /// for one record.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleInputW(h: u64, b: u64, n: u32, r: u64) -> u32 {
+pub extern "system" fn ReadConsoleInputW(h: SPtr, b: Ptr, n: u32, r: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let r = nt_types::wide(r);
     input_records(h, b, n, r, 0)
 }
 
 /// `BOOL ReadConsoleInputA(...)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32 {
+pub extern "system" fn ReadConsoleInputA(h: SPtr, b: Ptr, n: u32, r: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let r = nt_types::wide(r);
     input_records(h, b, n, r, rf::ANSI)
 }
 
@@ -877,7 +983,10 @@ fn ex_flags(f: u16) -> Option<u32> {
 
 /// `BOOL ReadConsoleInputExW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD, USHORT)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleInputExW(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32 {
+pub extern "system" fn ReadConsoleInputExW(h: SPtr, b: Ptr, n: u32, r: Ptr, f: u16) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let r = nt_types::wide(r);
     match ex_flags(f) {
         Some(flags) => input_records(h, b, n, r, flags),
         None => fail(err::INVALID_PARAMETER),
@@ -886,7 +995,10 @@ pub extern "system" fn ReadConsoleInputExW(h: u64, b: u64, n: u32, r: u64, f: u1
 
 /// `BOOL ReadConsoleInputExA(...)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadConsoleInputExA(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32 {
+pub extern "system" fn ReadConsoleInputExA(h: SPtr, b: Ptr, n: u32, r: Ptr, f: u16) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let r = nt_types::wide(r);
     match ex_flags(f) {
         Some(flags) => input_records(h, b, n, r, flags | rf::ANSI),
         None => fail(err::INVALID_PARAMETER),
@@ -896,7 +1008,9 @@ pub extern "system" fn ReadConsoleInputExA(h: u64, b: u64, n: u32, r: u64, f: u1
 /// `BOOL GetNumberOfConsoleInputEvents(HANDLE, LPDWORD)`: the terminal's
 /// bytes parsed, then the records counted.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumberOfConsoleInputEvents(h: u64, n: u64) -> u32 {
+pub extern "system" fn GetNumberOfConsoleInputEvents(h: SPtr, n: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let n = nt_types::wide(n);
     if n == 0 {
         return fail(err::NOACCESS);
     }
@@ -905,7 +1019,8 @@ pub extern "system" fn GetNumberOfConsoleInputEvents(h: u64, n: u64) -> u32 {
 
 /// `BOOL FlushConsoleInputBuffer(HANDLE)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushConsoleInputBuffer(h: u64) -> u32 {
+pub extern "system" fn FlushConsoleInputBuffer(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     bool_of(call(h, input_op::FLUSH_INPUT, 0, 0, 0, 0, 0))
 }
 
@@ -944,13 +1059,19 @@ fn write_input(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
 
 /// `BOOL WriteConsoleInputW(HANDLE, const INPUT_RECORD*, DWORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleInputW(h: u64, b: u64, n: u32, w: u64) -> u32 {
+pub extern "system" fn WriteConsoleInputW(h: SPtr, b: Ptr, n: u32, w: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let w = nt_types::wide(w);
     write_input(h, b, n, w, false)
 }
 
 /// `BOOL WriteConsoleInputA(...)`: characters through the input code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleInputA(h: u64, b: u64, n: u32, w: u64) -> u32 {
+pub extern "system" fn WriteConsoleInputA(h: SPtr, b: Ptr, n: u32, w: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let b = nt_types::wide(b);
+    let w = nt_types::wide(w);
     write_input(h, b, n, w, true)
 }
 
@@ -959,7 +1080,9 @@ pub extern "system" fn WriteConsoleInputA(h: u64, b: u64, n: u32, w: u64) -> u32
 /// attribute 0x7. The generic rights are the file rights of a console
 /// handle; only `CONSOLE_TEXTMODE_BUFFER` is a buffer (87 for another).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateConsoleScreenBuffer(access: u32, _share: u32, sa: u64, flags: u32, _data: u64) -> u64 {
+pub extern "system" fn CreateConsoleScreenBuffer(access: u32, _share: u32, sa: Ptr, flags: u32, _data: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let _data = nt_types::wide(_data);
     use nt_types::file::access as fa;
     let mut a = access & !(0xF000_0000);
     if access & 0x8000_0000 != 0 || access & 0x1000_0000 != 0 {
@@ -1010,10 +1133,11 @@ fn attached(handles: &[u64; 3]) {
             && handles[i] != 0
             && slot.read() == 0
         {
-            slot.write(handles[i]);
+            slot.write(nt_types::narrow(handles[i]));
         }
     }
-    field!(base::params(), RtlUserProcessParameters.console_handle).write(nt_types::console::CONNECTION_MARKER);
+    field!(base::params(), RtlUserProcessParameters.console_handle)
+        .write(nt_types::narrow(nt_types::console::CONNECTION_MARKER));
     register_ctrl_routine();
 }
 
@@ -1047,7 +1171,9 @@ pub extern "system" fn AllocConsole() -> u32 {
 /// `CREATE_NO_WINDOW`'s console (output mode 0x3, no terminal launched); a
 /// mode past 2 is `E_INVALIDARG`. Both pointers are optional.
 #[unsafe(no_mangle)]
-pub extern "system" fn AllocConsoleWithOptions(options: u64, result: u64) -> u32 {
+pub extern "system" fn AllocConsoleWithOptions(options: Ptr, result: Ptr) -> u32 {
+    let options = nt_types::wide(options);
+    let result = nt_types::wide(result);
     use nt_types::console::{alloc_flag, alloc_result};
     let mode = if options != 0 { read_u32(options) } else { 0 };
     if mode > 2 {
@@ -1104,7 +1230,8 @@ pub extern "system" fn FreeConsole() -> u32 {
 /// first, and their count; a buffer too small gets nothing and the count
 /// needed. 0 with error 6 without a console; a count of 0 is 87.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetConsoleProcessList(list: u64, n: u32) -> u32 {
+pub extern "system" fn GetConsoleProcessList(list: Ptr, n: u32) -> u32 {
+    let list = nt_types::wide(list);
     if n == 0 || list == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -1147,7 +1274,10 @@ fn pseudo_hresult(s: u32) -> u32 {
 /// to the two pipes. A NULL `phPC`, a size not positive, or a handle that
 /// is no pipe or file is `E_INVALIDARG`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePseudoConsole(size: u32, input: u64, output: u64, flags: u32, pc: u64) -> u32 {
+pub extern "system" fn CreatePseudoConsole(size: u32, input: SPtr, output: SPtr, flags: u32, pc: Ptr) -> u32 {
+    let input = nt_types::wide_s(input);
+    let output = nt_types::wide_s(output);
+    let pc = nt_types::wide(pc);
     if pc == 0 {
         return E_INVALIDARG;
     }
@@ -1155,13 +1285,14 @@ pub extern "system" fn CreatePseudoConsole(size: u32, input: u64, output: u64, f
     let mut hpc = 0u64;
     let len = size_of::<CreatePseudoRequest>();
     let s = call(0, nt_types::console::alloc_op::CREATE_PSEUDO, addr_of(&mut req), len, addr_of(&mut hpc), 8, 0);
-    write_u64(pc, if ok(s) { hpc } else { 0 });
+    write_ptr(pc, if ok(s) { hpc } else { 0 });
     pseudo_hresult(s)
 }
 
 /// `HRESULT ResizePseudoConsole(HPCON hPC, COORD size)` (D655 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn ResizePseudoConsole(pc: u64, size: u32) -> u32 {
+pub extern "system" fn ResizePseudoConsole(pc: Ptr, size: u32) -> u32 {
+    let pc = nt_types::wide(pc);
     let mut req = ResizePseudoRequest { hpcon: pc, size: Coord::from_bits(size) };
     let len = size_of::<ResizePseudoRequest>();
     pseudo_hresult(call(0, nt_types::console::alloc_op::RESIZE_PSEUDO, addr_of(&mut req), len, 0, 0, 0))
@@ -1170,7 +1301,8 @@ pub extern "system" fn ResizePseudoConsole(pc: u64, size: u32) -> u32 {
 /// `void ClosePseudoConsole(HPCON hPC)` (D655 item 4): `CTRL_CLOSE_EVENT`
 /// to its processes, its output drained (at most 5 s), its PTY closed.
 #[unsafe(no_mangle)]
-pub extern "system" fn ClosePseudoConsole(pc: u64) {
+pub extern "system" fn ClosePseudoConsole(pc: Ptr) {
+    let pc = nt_types::wide(pc);
     let mut req = ClosePseudoRequest { hpcon: pc };
     call(0, nt_types::console::alloc_op::CLOSE_PSEUDO, addr_of(&mut req), size_of::<ClosePseudoRequest>(), 0, 0, 0);
 }
@@ -1180,7 +1312,8 @@ pub extern "system" fn ClosePseudoConsole(pc: u64) {
 /// `HPCON` still needs [`ClosePseudoConsole`]. Another value is
 /// `E_INVALIDARG`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleasePseudoConsole(pc: u64) -> u32 {
+pub extern "system" fn ReleasePseudoConsole(pc: Ptr) -> u32 {
+    let pc = nt_types::wide(pc);
     let mut req = ClosePseudoRequest { hpcon: pc };
     let len = size_of::<ClosePseudoRequest>();
     pseudo_hresult(call(0, nt_types::console::alloc_op::RELEASE_PSEUDO, addr_of(&mut req), len, 0, 0, 0))
@@ -1218,7 +1351,8 @@ fn ignores_ctrl_c() -> bool {
 /// (it runs first); removing one takes its last registration, and one
 /// that is not there is 87 (r1 `remove-again`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetConsoleCtrlHandler(handler: u64, add: u32) -> u32 {
+pub extern "system" fn SetConsoleCtrlHandler(handler: Ptr, add: u32) -> u32 {
+    let handler = nt_types::wide(handler);
     const CONSOLE_IGNORE_CTRL_C: u32 = RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C;
     if handler == 0 {
         let at = console_flags();
@@ -1274,8 +1408,8 @@ pub extern "system" fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> u32 {
 /// (`gen-c-ignored-calls n=0`). When no handler returns TRUE, the default
 /// handler ends the process with `STATUS_CONTROL_C_EXIT` (r1
 /// `grand-nohandler-exit 0xc000013a`).
-extern "system" fn ctrl_routine(param: u64) -> u32 {
-    let event = param as u32;
+extern "system" fn ctrl_routine(param: Ptr) -> u32 {
+    let event = nt_types::wide(param) as u32;
     if event == ctrl_event::C && ignores_ctrl_c() {
         return 0;
     }
@@ -1296,7 +1430,7 @@ extern "system" fn ctrl_routine(param: u64) -> u32 {
 /// process attach. Without a console the call fails, and no event ever
 /// comes.
 pub(crate) fn register_ctrl_routine() {
-    let routine: extern "system" fn(u64) -> u32 = ctrl_routine;
+    let routine: extern "system" fn(Ptr) -> u32 = ctrl_routine;
     let mut entry = routine as usize as u64;
     call(0, ctrl_op::REGISTER_ROUTINE, addr_of(&mut entry), 8, 0, 0, 0);
 }

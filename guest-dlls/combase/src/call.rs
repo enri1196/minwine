@@ -8,13 +8,14 @@ use core::mem::size_of;
 use com::hr;
 use com::wait::{self as cw, Check};
 use guest_common::field;
-use nt_types::abi::{ExceptionRecord, disposition as disp};
+use nt_types::abi::{ExceptionRecord, Msg, disposition as disp};
 
 use crate::apt::{self, EVENT, MTA, QHEAD, QTAIL};
 use crate::base::{self, lock, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, GuestSlice, write_u32};
+use nt_types::{Ptr, SPtr};
 
 nt_types::abi_struct! {
     // Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
@@ -105,7 +106,8 @@ pub fn run(r: u64) {
     complete(r, result);
 }
 
-extern "system" fn mta_worker(r: u64) -> u32 {
+extern "system" fn mta_worker(r: Ptr) -> u32 {
+    let r = nt_types::wide(r);
     apt::minwine_com_internal_thread();
     apt::CoInitializeEx(0, 0);
     base::ts_set(ts::worker, 1);
@@ -219,7 +221,7 @@ pub fn wait_reply(r: u64) -> u32 {
     let done = field!(rec(r), CallRecord.done).read();
     match apt::own().filter(|&a| apt::is_sta(a)) {
         Some(a) => {
-            let mut hs = [done, EVENT[a].load(Ordering::Acquire)];
+            let mut hs = [done, EVENT[a].load(Ordering::Acquire)].map(nt_types::narrow);
             while ptr::load_u32(field!(rec(r), CallRecord.state).addr()) == 0 {
                 drain();
                 // Sent messages are served while the STA waits (Task 23).
@@ -274,14 +276,27 @@ pub fn call(a: usize, record: &HeapBlock) -> u32 {
 /// leaving the called method is caught, its frames unwound, and the call
 /// returns the exception code (D320: `RPC_E_SERVERFAULT` to the caller).
 #[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, Windows-only
-pub(crate) extern "system" fn guard_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
+pub(crate) extern "system" fn guard_handler(record: Ptr, frame: Ptr, context: Ptr, _dc: Ptr) -> u32 {
+    let record = nt_types::wide(record);
+    let frame = nt_types::wide(frame);
+    let context = nt_types::wide(context);
+    let _dc = nt_types::wide(_dc);
     let r = GuestPtr::<ExceptionRecord>::new(record);
     if field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
     let code = field!(r, ExceptionRecord.exception_code).read();
-    k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
-    disp::CONTINUE_SEARCH
+    #[cfg(target_arch = "x86")]
+    {
+        let _ = context;
+        k::RtlUnwind(frame, 0, record, 0);
+        ptr::guarded_caught32(frame, code)
+    }
+    #[cfg(not(target_arch = "x86"))]
+    {
+        k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
+        disp::CONTINUE_SEARCH
+    }
 }
 
 // ------------------------------------------------------------ the pump hook
@@ -294,7 +309,8 @@ static PUMP_EVENT: AtomicU64 = AtomicU64::new(0);
 /// waits call `pump` each time they wake and wake when the returned event
 /// is signalled. NULL removes the pump.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_com_set_pump(cb: u64) -> u64 {
+pub extern "system" fn minwine_com_set_pump(cb: Ptr) -> u64 {
+    let cb = nt_types::wide(cb);
     let mut e = PUMP_EVENT.load(Ordering::Acquire);
     if e == 0 {
         e = k::CreateEventW(0, 0, 0, 0);
@@ -376,7 +392,7 @@ fn ui() -> Option<Ui> {
 /// run r2, com-sta-sent; posted messages stay, com-sta-thread-message).
 fn serve_sent() {
     if let Some(u) = ui() {
-        let mut msg = [0u64; 6];
+        let mut msg = Msg::default();
         ptr::call5(u.peek, ptr::addr_of(&mut msg), 0, 0, 0, u64::from(PM_QS_SENDMESSAGE));
     }
 }
@@ -385,10 +401,10 @@ fn serve_sent() {
 /// the wait; dispatch every queued message (a WM_QUIT is put back for the
 /// thread's own loop, as Windows' modal loops do).
 fn dispatch_all(u: Ui) {
-    let mut msg = [0u64; 6];
+    let mut msg = Msg::default();
     while ptr::call5(u.peek, ptr::addr_of(&mut msg), 0, 0, 0, 1) != 0 {
-        if msg[1] as u32 == 0x12 {
-            ptr::call1(u.quit, msg[2]);
+        if msg.message == 0x12 {
+            ptr::call1(u.quit, nt_types::wide(msg.w_param));
             break;
         }
         ptr::call1(u.dispatch, ptr::addr_of(&mut msg));
@@ -405,8 +421,9 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
     let all = flags & cw::COWAIT_WAITALL != 0;
     let alertable = u32::from(flags & cw::COWAIT_ALERTABLE != 0);
     let start = k::GetTickCount64();
-    let mut list = [0u64; 64];
-    let handles = GuestPtr::<u64>::new(handles);
+    // `HANDLE`s: 4 bytes each in a 32-bit process.
+    let mut list = [0 as SPtr; 64];
+    let handles = GuestPtr::<SPtr>::new(handles);
     for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
         *slot = handles.add(i).read();
     }
@@ -421,10 +438,10 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
         let mut n = count;
         let sliced = all || count as usize + 2 > 63;
         if !sliced {
-            list[n as usize] = queue;
+            list[n as usize] = nt_types::narrow(queue);
             n += 1;
             if pump != 0 {
-                list[n as usize] = pump;
+                list[n as usize] = nt_types::narrow(pump);
                 n += 1;
             }
         }
@@ -508,9 +525,10 @@ fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32
         }
         return sta_wait(a, flags, ms, count, handles, index);
     }
-    let mut list = [0u64; 64];
+    // `HANDLE`s: 4 bytes each in a 32-bit process.
+    let mut list = [0 as SPtr; 64];
     let n = (count as usize).min(64);
-    let handles = GuestPtr::<u64>::new(handles);
+    let handles = GuestPtr::<SPtr>::new(handles);
     for (i, slot) in list.iter_mut().take(n).enumerate() {
         *slot = handles.add(i).read();
     }
@@ -534,7 +552,9 @@ fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32
 /// `HRESULT CoWaitForMultipleHandles(DWORD dwFlags, DWORD dwTimeout, ULONG cHandles,
 /// LPHANDLE pHandles, LPDWORD lpdwindex)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32, handles: Ptr, index: Ptr) -> u32 {
+    let handles = nt_types::wide(handles);
+    let index = nt_types::wide(index);
     match cw::check_handles(flags, count, handles == 0, index == 0) {
         Check::NoIndex => hr::E_INVALIDARG,
         Check::Untouched(h) => h,
@@ -550,7 +570,9 @@ pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32,
 /// const HANDLE *pHandles, LPDWORD lpdwindex)`: the index is set to 0 first
 /// (a NULL one faults, run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoWaitForMultipleObjects(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+pub extern "system" fn CoWaitForMultipleObjects(flags: u32, ms: u32, count: u32, handles: Ptr, index: Ptr) -> u32 {
+    let handles = nt_types::wide(handles);
+    let index = nt_types::wide(index);
     write_u32(index, 0);
     match cw::check_objects(flags, count) {
         Check::NoIndex => hr::E_INVALIDARG,

@@ -87,7 +87,8 @@ impl Region {
         let mut out: Vec<Rect> = Vec::new();
         type Band = (usize, i32, Vec<(i32, i32)>);
         let mut prev: Option<Band> = None;
-        for (&y, spans) in rows {
+        // No rectangle holds the last row there is, whose end is past an i32.
+        for (&y, spans) in rows.range(..i32::MAX) {
             let mut s: Vec<(i32, i32)> = spans.iter().copied().filter(|&(a, b)| a < b).collect();
             s.sort_unstable();
             let mut band: Vec<(i32, i32)> = Vec::with_capacity(s.len());

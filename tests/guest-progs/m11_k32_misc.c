@@ -154,15 +154,19 @@ static void toolhelp(void) {
     static MODULEENTRY32 m;
     m.dwSize = sizeof m;
     int exe = 0, k32 = 0;
+    char path[MAX_PATH];
+    GetModuleFileNameA(0, path, MAX_PATH);
+    const char *name = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '\\')
+            name = p + 1;
     for (BOOL ok = Module32First(h, &m); ok; ok = Module32Next(h, &m)) {
-        exe += lstrcmpiA(m.szModule, "m11_k32_misc.exe") == 0 && m.hModule == GetModuleHandleW(0);
+        exe += lstrcmpiA(m.szModule, name) == 0 && m.hModule == GetModuleHandleW(0);
         k32 += lstrcmpiA(m.szModule, "kernel32.dll") == 0 && m.modBaseAddr == (BYTE *)GetModuleHandleW(L"kernel32.dll");
     }
     fails_with("Module32Next's end", 0, ERROR_NO_MORE_FILES);
     verify("  the program and kernel32", exe == 1 && k32 == 1);
-    char path[MAX_PATH];
     Module32First(h, &m);
-    GetModuleFileNameA(0, path, MAX_PATH);
     verify("  the first one's path", lstrcmpiA(m.szExePath, path) == 0);
     m.dwSize = 4;
     fails_with("  a small dwSize", Module32First(h, &m), ERROR_BAD_LENGTH);

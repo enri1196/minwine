@@ -12,8 +12,9 @@ pub fn retry(mut allocate: impl FnMut() -> u64, mut handler: impl FnMut() -> boo
     }
 }
 
-/// `_HEAP_MAXREQ` on x64: the largest request the heap functions take.
-pub const HEAP_MAXREQ: u64 = 0xFFFF_FFFF_FFFF_FFE0;
+/// `_HEAP_MAXREQ`: the largest request the heap functions take, as wide as
+/// the DLL's own `size_t`.
+pub const HEAP_MAXREQ: u64 = usize::MAX as u64 & !0x1F;
 
 /// `_recalloc`'s byte count (D865, Learn "_recalloc"): `count * size`, or
 /// `None` (`ENOMEM`) when it overflows or exceeds [`HEAP_MAXREQ`].

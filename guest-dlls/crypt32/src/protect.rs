@@ -24,6 +24,7 @@ use dpapi::text::{self, Guid, SID_TEXT_UNITS};
 use dpapi::{preferred, wipe};
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, set_last_error};
 use guest_common::sync::SpinLock;
+use nt_types::Ptr;
 use nt_types::abi::{CryptBlob, Plain};
 
 use crate::imports::{self as k, LocalBlock, ProcessHeap};
@@ -84,15 +85,15 @@ const BOOT_KEY_PARENT: &str = "SECURITY\\minwine";
 const BOOT_KEY: &str = "SECURITY\\minwine\\CryptProtectMemory";
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0x10, plain)]
     /// `CRYPTPROTECT_PROMPTSTRUCT`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PromptStruct {
-        pub cb_size: u32 = 0,
-        pub prompt_flags: u32 = 4,
-        pub hwnd_app: u64 = 8,
-        pub prompt: u64 = 16,
+        pub cb_size: u32 = 0 | 0x0,
+        pub prompt_flags: u32 = 4 | 0x4,
+        pub hwnd_app: Ptr = 8 | 0x8,
+        pub prompt: Ptr = 16 | 0xc,
     }
 }
 
@@ -192,7 +193,8 @@ fn user_sid() -> Result<([u8; MAX_SID], usize), u32> {
     if ok == 0 {
         return Err(e);
     }
-    let sid = GuestPtr::<u8>::new(info[0]);
+    // Its first field, `PSID Sid`.
+    let sid = GuestPtr::<u8>::new(nt_types::wide(GuestPtr::of(&mut info).cast::<Ptr>().read()));
     let mut head = [0u8; 8];
     GuestSlice::new(sid, 8).read_into(&mut head);
     let n = 8 + 4 * usize::from(head[1]);
@@ -359,7 +361,12 @@ fn machine_store() -> Result<Store, u32> {
     if n == 0 || n >= sys.len() {
         return Err(ERROR_PATH_NOT_FOUND);
     }
-    let dir = join(&[&sys[..n], &wide("\\Microsoft\\Protect\\")?, &wide(masterkey::SYSTEM_SID)?])?;
+    // One store for both widths, as in Windows, where a 64-bit service keeps
+    // it: 32-bit code reaches the real System32 as Sysnative (D1128).
+    let parent = sys[..n].iter().rposition(|&c| c == BACKSLASH).unwrap_or(0);
+    let native = join(&[&sys[..parent], &wide("\\Sysnative")?])?;
+    let system: &[u16] = if cfg!(target_pointer_width = "32") { &native } else { &sys[..n] };
+    let dir = join(&[system, &wide("\\Microsoft\\Protect\\")?, &wide(masterkey::SYSTEM_SID)?])?;
     let secret = system_secret()?;
     Ok(Store { dir, prekey: secret.machine, sid: None })
 }
@@ -456,7 +463,7 @@ fn blob_in(p: u64) -> Result<Bytes, u32> {
     if n > 0 && b.pb_data == 0 {
         return Err(dpapi::ERROR_INVALID_PARAMETER);
     }
-    oom(copy_in(b.pb_data, n))
+    oom(copy_in(nt_types::wide(b.pb_data), n))
 }
 
 /// A prompt struct must be the documented size; a prompt itself is not
@@ -481,7 +488,8 @@ fn check_prompt(p: u64) -> Result<(), u32> {
 fn give(b: &[u8], out: u64) -> Result<(), u32> {
     let block = oom(LocalBlock::new(b.len().max(1) as u64))?;
     GuestSlice::new(GuestPtr::<u8>::new(block.addr()), b.len()).copy_from(b);
-    GuestPtr::<CryptBlob>::new(out).write(CryptBlob { cb_data: b.len() as u32, pb_data: block.into_raw() });
+    GuestPtr::<CryptBlob>::new(out)
+        .write(CryptBlob { cb_data: b.len() as u32, pb_data: nt_types::narrow(block.into_raw()) });
     Ok(())
 }
 
@@ -535,14 +543,19 @@ fn protect_data(data_in: u64, descr: u64, entropy: u64, prompt: u64, flags: u32,
 /// machine's) preferred master key, in a `LocalAlloc` block.
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptProtectData(
-    data_in: u64,
-    descr: u64,
-    entropy: u64,
-    _reserved: u64,
-    prompt: u64,
+    data_in: Ptr,
+    descr: Ptr,
+    entropy: Ptr,
+    _reserved: Ptr,
+    prompt: Ptr,
     flags: u32,
-    data_out: u64,
+    data_out: Ptr,
 ) -> i32 {
+    let data_in = nt_types::wide(data_in);
+    let descr = nt_types::wide(descr);
+    let entropy = nt_types::wide(entropy);
+    let prompt = nt_types::wide(prompt);
+    let data_out = nt_types::wide(data_out);
     result(protect_data(data_in, descr, entropy, prompt, flags, data_out))
 }
 
@@ -564,7 +577,7 @@ fn unprotect_data(data_in: u64, descr_out: u64, entropy: u64, prompt: u64, data_
             wipe(&mut plain);
             return Err(ERROR_NOT_ENOUGH_MEMORY);
         };
-        GuestPtr::<u64>::new(descr_out).write(d.into_raw());
+        ptr::write_ptr(descr_out, d.into_raw());
     }
     let r = give(&plain[..n], data_out);
     wipe(&mut plain);
@@ -579,14 +592,19 @@ fn unprotect_data(data_in: u64, descr_out: u64, entropy: u64, prompt: u64, data_
 /// new protection, as minwine's keys do not roll (D961).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptUnprotectData(
-    data_in: u64,
-    descr_out: u64,
-    entropy: u64,
-    _reserved: u64,
-    prompt: u64,
+    data_in: Ptr,
+    descr_out: Ptr,
+    entropy: Ptr,
+    _reserved: Ptr,
+    prompt: Ptr,
     _flags: u32,
-    data_out: u64,
+    data_out: Ptr,
 ) -> i32 {
+    let data_in = nt_types::wide(data_in);
+    let descr_out = nt_types::wide(descr_out);
+    let entropy = nt_types::wide(entropy);
+    let prompt = nt_types::wide(prompt);
+    let data_out = nt_types::wide(data_out);
     result(unprotect_data(data_in, descr_out, entropy, prompt, data_out))
 }
 
@@ -660,13 +678,15 @@ fn crypt_memory(data: u64, cb: u32, flags: u32, encrypt: bool) -> Result<(), u32
 /// `BOOL CryptProtectMemory(LPVOID pDataIn, DWORD cbDataIn, DWORD dwFlags)`
 /// (D961): in place, AES-256 under the scope's key.
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptProtectMemory(data: u64, cb: u32, flags: u32) -> i32 {
+pub extern "system" fn CryptProtectMemory(data: Ptr, cb: u32, flags: u32) -> i32 {
+    let data = nt_types::wide(data);
     result(crypt_memory(data, cb, flags, true))
 }
 
 /// `BOOL CryptUnprotectMemory(LPVOID pDataIn, DWORD cbDataIn, DWORD dwFlags)`
 /// (D961).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptUnprotectMemory(data: u64, cb: u32, flags: u32) -> i32 {
+pub extern "system" fn CryptUnprotectMemory(data: Ptr, cb: u32, flags: u32) -> i32 {
+    let data = nt_types::wide(data);
     result(crypt_memory(data, cb, flags, false))
 }

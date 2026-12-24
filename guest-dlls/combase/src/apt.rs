@@ -14,7 +14,8 @@ use com::hr;
 use crate::base::{self, lock, read_guid, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{GuestPtr, read_u64, write_u32, write_u64};
+use crate::ptr::{GuestPtr, read_u64, write_ptr, write_u32, write_u64};
+use nt_types::Ptr;
 
 pub const MAX: usize = 64;
 pub const MTA: usize = 0;
@@ -54,18 +55,22 @@ pub fn oxid(i: usize) -> u64 {
 
 // ------------------------------------------------------------ context objects
 
-extern "system" fn ctx_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn ctx_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if read_guid(iid) == IID_IUNKNOWN {
-        write_u64(out, this);
+        write_ptr(out, this);
         return hr::S_OK;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     hr::E_NOINTERFACE
 }
-extern "system" fn ctx_ref(_this: u64) -> u32 {
+extern "system" fn ctx_ref(_this: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
     1
 }
 
@@ -73,7 +78,7 @@ extern "system" fn ctx_ref(_this: u64) -> u32 {
 /// without memory.
 fn new_context() -> u64 {
     HeapBlock::new_zeroed(16).map_or(0, |o| {
-        write_u64(o.addr(), CONTEXT_VT.load(Ordering::Acquire));
+        write_ptr(o.addr(), CONTEXT_VT.load(Ordering::Acquire));
         o.into_raw()
     })
 }
@@ -176,7 +181,8 @@ fn end_sta(i: usize) {
 
 /// `HRESULT CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoInitializeEx(reserved: u64, flags: u32) -> u32 {
+pub extern "system" fn CoInitializeEx(reserved: Ptr, flags: u32) -> u32 {
+    let reserved = nt_types::wide(reserved);
     const STA: u32 = 2;
     if reserved != 0 || flags & !(STA | 4 | 8) != 0 {
         return hr::E_INVALIDARG;
@@ -272,13 +278,14 @@ const COOKIE_DEAD: u64 = 0x4D57_434F_4F4B_4544;
 /// `HRESULT CoIncrementMTAUsage(CO_MTA_USAGE_COOKIE *pCookie)`: a NULL
 /// pointer faults, as on Windows (run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoIncrementMTAUsage(out: u64) -> u32 {
+pub extern "system" fn CoIncrementMTAUsage(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     let Some(c) = HeapBlock::new_zeroed(16) else {
         return hr::E_OUTOFMEMORY;
     };
     write_u64(c.addr(), COOKIE_LIVE);
     // Never freed: a released cookie stays recognizable (below).
-    write_u64(out, c.into_raw());
+    write_ptr(out, c.into_raw());
     let _g = lock();
     join_mta_locked();
     hr::S_OK
@@ -288,7 +295,8 @@ pub extern "system" fn CoIncrementMTAUsage(out: u64) -> u32 {
 /// bogus cookie faults when read; a released one fails fast (run r5). A
 /// cookie's block is never reused, so a released one stays recognizable.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoDecrementMTAUsage(cookie: u64) -> u32 {
+pub extern "system" fn CoDecrementMTAUsage(cookie: Ptr) -> u32 {
+    let cookie = nt_types::wide(cookie);
     match read_u64(cookie) {
         COOKIE_LIVE => {}
         _ => {
@@ -341,7 +349,9 @@ pub extern "system" fn minwine_com_program_mta() -> u32 {
 
 /// `HRESULT CoGetApartmentType(APTTYPE *pAptType, APTTYPEQUALIFIER *pAptQualifier)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetApartmentType(ty: u64, qualifier: u64) -> u32 {
+pub extern "system" fn CoGetApartmentType(ty: Ptr, qualifier: Ptr) -> u32 {
+    let ty = nt_types::wide(ty);
+    let qualifier = nt_types::wide(qualifier);
     if ty == 0 || qualifier == 0 {
         return hr::E_INVALIDARG;
     }
@@ -358,13 +368,14 @@ pub extern "system" fn CoGetApartmentType(ty: u64, qualifier: u64) -> u32 {
 
 /// `HRESULT CoGetContextToken(ULONG_PTR *pToken)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetContextToken(out: u64) -> u32 {
+pub extern "system" fn CoGetContextToken(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     match current() {
         Some(a) => {
-            write_u64(out, CONTEXT[a].load(Ordering::Acquire));
+            write_ptr(out, CONTEXT[a].load(Ordering::Acquire));
             hr::S_OK
         }
         None => hr::CO_E_NOTINITIALIZED,
@@ -374,7 +385,8 @@ pub extern "system" fn CoGetContextToken(out: u64) -> u32 {
 /// `HRESULT CoGetCallerTID(LPDWORD lpdwTID)`: the calling thread of the
 /// incoming call this thread runs; 0 outside one or for an MTA caller.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetCallerTID(out: u64) -> u32 {
+pub extern "system" fn CoGetCallerTID(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -403,7 +415,8 @@ pub extern "system" fn CoReleaseServerProcess() -> u32 {
 /// `HRESULT CoSetCancelObject(IUnknown *pUnk)`: an object needs
 /// ICancelMethodCalls (run r5); NULL clears.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoSetCancelObject(obj: u64) -> u32 {
+pub extern "system" fn CoSetCancelObject(obj: Ptr) -> u32 {
+    let obj = nt_types::wide(obj);
     let new = if obj == 0 {
         0
     } else {
@@ -444,7 +457,8 @@ pub fn mta_ended() {
     ended(MTA);
 }
 
-extern "system" fn host_main(param: u64) -> u32 {
+extern "system" fn host_main(param: Ptr) -> u32 {
+    let param = nt_types::wide(param);
     HOST_TIDS[param as usize].store(k::GetCurrentThreadId(), Ordering::Release);
     CoInitializeEx(0, 2);
     let me = own().map_or(0, |i| i as u32 + 1);

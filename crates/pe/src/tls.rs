@@ -1,6 +1,7 @@
 //! The TLS directory (data directory 9), for static TLS (M2/M4).
 //!
-//! `IMAGE_TLS_DIRECTORY64` holds virtual addresses, not RVAs, and they are
+//! `IMAGE_TLS_DIRECTORY64` (PE32+) and `IMAGE_TLS_DIRECTORY32` (PE32,
+//! D1126) hold virtual addresses, not RVAs, and they are
 //! base-relocated like any other pointer. [`tls`] therefore takes the base
 //! the image's pointers currently refer to: the preferred base before
 //! [`crate::relocate`], the load base after it.
@@ -14,6 +15,9 @@ use crate::{Image, ImageBytes, PeError};
 
 /// `IMAGE_TLS_DIRECTORY64`'s size.
 const DIR_SIZE: u32 = size_of::<ImageTlsDirectory64>() as u32;
+/// `IMAGE_TLS_DIRECTORY32`'s size: four 4-byte addresses, then
+/// `SizeOfZeroFill` and `Characteristics`.
+const DIR32_SIZE: u32 = 24;
 /// Bound on the callbacks the loader walks in one call (real images have a
 /// handful).
 pub const MAX_TLS_CALLBACKS: u32 = 1024;
@@ -42,10 +46,18 @@ pub struct Tls {
 pub fn tls(mapped: &(impl ImageBytes + ?Sized), image: &Image, base: u64) -> Result<Option<Tls>, PeError> {
     let Some(dir) = image.dirs.tls else { return Ok(None) };
     let bad = |reason| PeError::BadTlsDirectory { reason };
-    if dir.size < DIR_SIZE {
-        return Err(bad("smaller than IMAGE_TLS_DIRECTORY64"));
-    }
-    let d = directory(mapped, dir.rva).ok_or(bad("truncated"))?;
+    let width: u32 = if image.pe32plus { 8 } else { 4 };
+    let d = if image.pe32plus {
+        if dir.size < DIR_SIZE {
+            return Err(bad("smaller than IMAGE_TLS_DIRECTORY64"));
+        }
+        directory(mapped, dir.rva).ok_or(bad("truncated"))?
+    } else {
+        if dir.size < DIR32_SIZE {
+            return Err(bad("smaller than IMAGE_TLS_DIRECTORY32"));
+        }
+        directory32(mapped, dir.rva).ok_or(bad("truncated"))?
+    };
     let (start, end, index, callbacks_va) =
         (d.start_address_of_raw_data, d.end_address_of_raw_data, d.address_of_index, d.address_of_call_backs);
     let (zero_fill, characteristics) = (d.size_of_zero_fill, d.characteristics);
@@ -67,9 +79,25 @@ pub fn tls(mapped: &(impl ImageBytes + ?Sized), image: &Image, base: u64) -> Res
 
     let callbacks_rva = match callbacks_va {
         0 => None,
-        va => Some(rva(va, 8).ok_or(bad("callback array outside the image"))?),
+        va => Some(rva(va, width.into()).ok_or(bad("callback array outside the image"))?),
     };
     Ok(Some(Tls { template_rva, template_size, zero_fill, index_rva, callbacks_rva, characteristics }))
+}
+
+/// The `IMAGE_TLS_DIRECTORY32` at `rva` of the mapped PE32 image, widened
+/// to the 64-bit form; `None` if a field is cut short.
+fn directory32(mapped: &(impl ImageBytes + ?Sized), rva: u32) -> Option<ImageTlsDirectory64> {
+    // `parse` checked that the directory lies inside the image, so
+    // `rva + offset` cannot overflow.
+    let at = |offset: u32| u32_at(mapped, rva + offset);
+    Some(ImageTlsDirectory64 {
+        start_address_of_raw_data: at(0)?.into(),
+        end_address_of_raw_data: at(4)?.into(),
+        address_of_index: at(8)?.into(),
+        address_of_call_backs: at(12)?.into(),
+        size_of_zero_fill: at(16)?,
+        characteristics: at(20)?,
+    })
 }
 
 /// The `IMAGE_TLS_DIRECTORY64` at `rva` of the mapped image, read field by

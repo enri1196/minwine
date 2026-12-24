@@ -7,11 +7,12 @@ use core::mem::size_of;
 
 use guest_common::field;
 use guest_common::pool::TpObject;
-use guest_common::ptr::{GuestPtr, addr_of, call1, call2, call6, write_u64};
+use guest_common::ptr::{GuestPtr, addr_of, call1, call2, call6, write_ptr};
 use nt_types::abi::IoStatusBlock;
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, err};
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// A pointer for an `NTSTATUS` and its object: the object, or NULL with
 /// the last error set.
@@ -25,32 +26,41 @@ fn object(s: u32, o: u64) -> u64 {
 
 /// `PTP_POOL CreateThreadpool(PVOID reserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateThreadpool(reserved: u64) -> u64 {
+pub extern "system" fn CreateThreadpool(reserved: Ptr) -> u64 {
+    let reserved = nt_types::wide(reserved);
     let mut p = 0u64;
     object(imports::TpAllocPool(addr_of(&mut p), reserved), p)
 }
 
 /// `BOOL SetThreadpoolThreadMinimum(PTP_POOL ptpp, DWORD cthrdMic)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadpoolThreadMinimum(p: u64, min: u32) -> u32 {
+pub extern "system" fn SetThreadpoolThreadMinimum(p: SPtr, min: u32) -> u32 {
+    let p = nt_types::wide_s(p);
     base::bool_of(imports::TpSetPoolMinThreads(p, min))
 }
 
 /// `BOOL SetThreadpoolStackInformation(PTP_POOL ptpp, PTP_POOL_STACK_INFORMATION ptpsi)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadpoolStackInformation(p: u64, info: u64) -> u32 {
+pub extern "system" fn SetThreadpoolStackInformation(p: SPtr, info: Ptr) -> u32 {
+    let p = nt_types::wide_s(p);
+    let info = nt_types::wide(info);
     base::bool_of(imports::TpSetPoolStackInformation(p, info))
 }
 
 /// `BOOL QueryThreadpoolStackInformation(PTP_POOL ptpp, PTP_POOL_STACK_INFORMATION ptpsi)`
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryThreadpoolStackInformation(p: u64, info: u64) -> u32 {
+pub extern "system" fn QueryThreadpoolStackInformation(p: SPtr, info: Ptr) -> u32 {
+    let p = nt_types::wide_s(p);
+    let info = nt_types::wide(info);
     base::bool_of(imports::TpQueryPoolStackInformation(p, info))
 }
 
 /// `PTP_WORK CreateThreadpoolWork(PTP_WORK_CALLBACK pfnwk, PVOID pv, PTP_CALLBACK_ENVIRON pcbe)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateThreadpoolWork(callback: u64, context: u64, env: u64) -> u64 {
+pub extern "system" fn CreateThreadpoolWork(callback: Ptr, context: Ptr, env: Ptr) -> u64 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let env = nt_types::wide(env);
     let mut o = 0u64;
     object(imports::TpAllocWork(addr_of(&mut o), callback, context, env), o)
 }
@@ -58,14 +68,20 @@ pub extern "system" fn CreateThreadpoolWork(callback: u64, context: u64, env: u6
 /// `PTP_TIMER CreateThreadpoolTimer(PTP_TIMER_CALLBACK pfnti, PVOID pv,
 /// PTP_CALLBACK_ENVIRON pcbe)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateThreadpoolTimer(callback: u64, context: u64, env: u64) -> u64 {
+pub extern "system" fn CreateThreadpoolTimer(callback: Ptr, context: Ptr, env: Ptr) -> u64 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let env = nt_types::wide(env);
     let mut o = 0u64;
     object(imports::TpAllocTimer(addr_of(&mut o), callback, context, env), o)
 }
 
 /// `PTP_WAIT CreateThreadpoolWait(PTP_WAIT_CALLBACK pfnwa, PVOID pv, PTP_CALLBACK_ENVIRON pcbe)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateThreadpoolWait(callback: u64, context: u64, env: u64) -> u64 {
+pub extern "system" fn CreateThreadpoolWait(callback: Ptr, context: Ptr, env: Ptr) -> u64 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let env = nt_types::wide(env);
     let mut o = 0u64;
     object(imports::TpAllocWait(addr_of(&mut o), callback, context, env), o)
 }
@@ -76,18 +92,37 @@ pub extern "system" fn CreateThreadpoolWait(callback: u64, context: u64, env: u6
 /// reserved word (`TpObject::win32_callback`, D691), with the status as a
 /// system error code (NO_ERROR on success). `iosb` is the block ntdll's
 /// worker passes on its stack.
-extern "system" fn io_callback(instance: u64, context: u64, overlapped: u64, iosb: u64, io: u64) {
+extern "system" fn io_callback(instance: Ptr, context: Ptr, overlapped: Ptr, iosb: Ptr, io: Ptr) {
+    let (instance, context, overlapped, iosb, io) = (
+        nt_types::wide(instance),
+        nt_types::wide(context),
+        nt_types::wide(overlapped),
+        nt_types::wide(iosb),
+        nt_types::wide(io),
+    );
     let iosb = GuestPtr::<IoStatusBlock>::new(iosb);
     let status = field!(iosb, IoStatusBlock.status).cast::<u32>().read();
     let result = if status == 0 { 0 } else { imports::RtlNtStatusToDosError(status) };
     let callback = field!(GuestPtr::<TpObject>::new(io), TpObject.win32_callback).read();
-    call6(callback, instance, context, overlapped, result as u64, field!(iosb, IoStatusBlock.information).read(), io);
+    call6(
+        callback,
+        instance,
+        context,
+        overlapped,
+        result as u64,
+        nt_types::wide(field!(iosb, IoStatusBlock.information).read()),
+        io,
+    );
 }
 
 /// `PTP_IO CreateThreadpoolIo(HANDLE fl, PTP_WIN32_IO_CALLBACK pfnio, PVOID pv,
 /// PTP_CALLBACK_ENVIRON pcbe)`: the file is associated with the thread pool's port.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateThreadpoolIo(file: u64, callback: u64, context: u64, env: u64) -> u64 {
+pub extern "system" fn CreateThreadpoolIo(file: SPtr, callback: Ptr, context: Ptr, env: Ptr) -> u64 {
+    let file = nt_types::wide_s(file);
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let env = nt_types::wide(env);
     if callback == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -111,13 +146,17 @@ pub extern "system" fn CreateThreadpoolCleanupGroup() -> u64 {
 /// `BOOL TrySubmitThreadpoolCallback(PTP_SIMPLE_CALLBACK pfns, PVOID pv,
 /// PTP_CALLBACK_ENVIRON pcbe)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TrySubmitThreadpoolCallback(callback: u64, context: u64, env: u64) -> u32 {
+pub extern "system" fn TrySubmitThreadpoolCallback(callback: Ptr, context: Ptr, env: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let env = nt_types::wide(env);
     base::bool_of(imports::TpSimpleTryPost(callback, context, env))
 }
 
 /// `BOOL CallbackMayRunLong(PTP_CALLBACK_INSTANCE pci)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CallbackMayRunLong(instance: u64) -> u32 {
+pub extern "system" fn CallbackMayRunLong(instance: Ptr) -> u32 {
+    let instance = nt_types::wide(instance);
     base::bool_of(imports::TpCallbackMayRunLong(instance))
 }
 
@@ -137,7 +176,8 @@ nt_types::abi_struct! {
 
 /// The simple callback behind `QueueUserWorkItem`: `Function(Context)`,
 /// then the closure goes.
-extern "system" fn work_item(_instance: u64, c: u64) {
+extern "system" fn work_item(_instance: Ptr, c: Ptr) {
+    let c = nt_types::wide(c);
     // The closure `QueueUserWorkItem` posted is the callback's.
     let closure = HeapBlock::from_raw(c);
     let c = GuestPtr::<WorkItem>::new(c);
@@ -149,7 +189,9 @@ extern "system" fn work_item(_instance: u64, c: u64) {
 /// `BOOL QueueUserWorkItem(LPTHREAD_START_ROUTINE Function, PVOID Context, ULONG Flags)`: on
 /// the default pool; the flags are hints.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueueUserWorkItem(f: u64, ctx: u64, _flags: u32) -> u32 {
+pub extern "system" fn QueueUserWorkItem(f: Ptr, ctx: Ptr, _flags: u32) -> u32 {
+    let f = nt_types::wide(f);
+    let ctx = nt_types::wide(ctx);
     let Some(c) = HeapBlock::new(size_of::<WorkItem>() as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
@@ -211,11 +253,12 @@ fn arm(r: Reg) {
 
 /// The pool callback behind a registered wait: `Callback(Context, TimedOut)`, then the wait
 /// is armed again unless it runs once.
-extern "system" fn wait_item(_instance: u64, r: u64, _wait: u64, result: u64) {
+extern "system" fn wait_item(_instance: Ptr, r: Ptr, _wait: Ptr, result: u32) {
+    let r = nt_types::wide(r);
     let r = Reg::new(r);
     field!(r, RegisteredWait.running).write(thread_id());
     let (callback, context) = (field!(r, RegisteredWait.callback).read(), field!(r, RegisteredWait.context).read());
-    call2(callback, context, (result == WAIT_TIMEOUT) as u64);
+    call2(callback, context, (u64::from(result) == WAIT_TIMEOUT) as u64);
     field!(r, RegisteredWait.running).write(0);
     if field!(r, RegisteredWait.free_after).read() != 0 {
         // Unregistered from inside the callback.
@@ -229,13 +272,17 @@ extern "system" fn wait_item(_instance: u64, r: u64, _wait: u64, result: u64) {
 /// WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterWaitForSingleObject(
-    out: u64,
-    h: u64,
-    callback: u64,
-    ctx: u64,
+    out: Ptr,
+    h: SPtr,
+    callback: Ptr,
+    ctx: Ptr,
     ms: u32,
     flags: u32,
 ) -> u32 {
+    let out = nt_types::wide(out);
+    let h = nt_types::wide_s(h);
+    let callback = nt_types::wide(callback);
+    let ctx = nt_types::wide(ctx);
     if out == 0 || callback == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -256,7 +303,7 @@ pub extern "system" fn RegisterWaitForSingleObject(
     }
     field!(r, RegisteredWait.wait).write(w);
     // The program's handle until `UnregisterWaitEx`.
-    write_u64(out, registration.into_raw());
+    write_ptr(out, registration.into_raw());
     arm(r);
     TRUE
 }
@@ -267,16 +314,33 @@ pub extern "system" fn RegisterWaitForSingleObject(
 /// page of it: the prototype is Windows 8's `winbase.h`'s, the same
 /// behaviour as [`RegisterWaitForSingleObject`]'s is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterWaitForSingleObjectEx(h: u64, callback: u64, ctx: u64, ms: u32, flags: u32) -> u64 {
+pub extern "system" fn RegisterWaitForSingleObjectEx(h: SPtr, callback: Ptr, ctx: Ptr, ms: u32, flags: u32) -> u64 {
+    let h = nt_types::wide_s(h);
+    let callback = nt_types::wide(callback);
+    let ctx = nt_types::wide(ctx);
     let mut out = 0u64;
-    if RegisterWaitForSingleObject(addr_of(&mut out), h, callback, ctx, ms, flags) == 0 { 0 } else { out }
+    if RegisterWaitForSingleObject(
+        nt_types::narrow(addr_of(&mut out)),
+        nt_types::narrow(h),
+        nt_types::narrow(callback),
+        nt_types::narrow(ctx),
+        ms,
+        flags,
+    ) == 0
+    {
+        0
+    } else {
+        out
+    }
 }
 
 /// `BOOL UnregisterWaitEx(HANDLE WaitHandle, HANDLE CompletionEvent)`: no more callbacks.
 /// Running ones are waited for (unless this is one of them, which then
 /// frees the registration itself); an event is set once they are done.
 #[unsafe(no_mangle)]
-pub extern "system" fn UnregisterWaitEx(r: u64, event: u64) -> u32 {
+pub extern "system" fn UnregisterWaitEx(r: SPtr, event: SPtr) -> u32 {
+    let r = nt_types::wide_s(r);
+    let event = nt_types::wide_s(event);
     if r == 0 {
         return base::fail(err::INVALID_HANDLE);
     }
@@ -304,8 +368,9 @@ pub extern "system" fn UnregisterWaitEx(r: u64, event: u64) -> u32 {
 
 /// `BOOL UnregisterWait(HANDLE WaitHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UnregisterWait(r: u64) -> u32 {
-    UnregisterWaitEx(r, 0)
+pub extern "system" fn UnregisterWait(r: SPtr) -> u32 {
+    let r = nt_types::wide_s(r);
+    UnregisterWaitEx(nt_types::narrow(r), 0)
 }
 
 // ------------------------------------------------------------ timer queues (M9 Task 08 follow-up, D346)
@@ -356,14 +421,18 @@ pub extern "system" fn CreateTimerQueue() -> u64 {
 /// Period, ULONG Flags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateTimerQueueTimer(
-    out: u64,
-    queue: u64,
-    callback: u64,
-    parameter: u64,
+    out: Ptr,
+    queue: SPtr,
+    callback: Ptr,
+    parameter: Ptr,
     due: u32,
     period: u32,
     flags: u32,
 ) -> u32 {
+    let out = nt_types::wide(out);
+    let queue = nt_types::wide_s(queue);
+    let callback = nt_types::wide(callback);
+    let parameter = nt_types::wide(parameter);
     let q = queue_of(queue);
     if q == 0 {
         return base::fail(err::NOT_ENOUGH_MEMORY);
@@ -374,21 +443,28 @@ pub extern "system" fn CreateTimerQueueTimer(
 /// `BOOL ChangeTimerQueueTimer(HANDLE TimerQueue, HANDLE Timer, ULONG
 /// DueTime, ULONG Period)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeTimerQueueTimer(queue: u64, timer: u64, due: u32, period: u32) -> u32 {
+pub extern "system" fn ChangeTimerQueueTimer(queue: SPtr, timer: SPtr, due: u32, period: u32) -> u32 {
+    let queue = nt_types::wide_s(queue);
+    let timer = nt_types::wide_s(timer);
     base::bool_of(imports::RtlUpdateTimer(queue_of(queue), timer, due, period))
 }
 
 /// `BOOL DeleteTimerQueueTimer(HANDLE TimerQueue, HANDLE Timer, HANDLE
 /// CompletionEvent)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteTimerQueueTimer(queue: u64, timer: u64, event: u64) -> u32 {
+pub extern "system" fn DeleteTimerQueueTimer(queue: SPtr, timer: SPtr, event: SPtr) -> u32 {
+    let queue = nt_types::wide_s(queue);
+    let timer = nt_types::wide_s(timer);
+    let event = nt_types::wide_s(event);
     delete_result(imports::RtlDeleteTimer(queue_of(queue), timer, event))
 }
 
 /// `BOOL DeleteTimerQueueEx(HANDLE TimerQueue, HANDLE CompletionEvent)`: a
 /// NULL queue is ERROR_INVALID_HANDLE (run r2 q-delete-queue-ex-null).
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteTimerQueueEx(queue: u64, event: u64) -> u32 {
+pub extern "system" fn DeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
+    let queue = nt_types::wide_s(queue);
+    let event = nt_types::wide_s(event);
     if queue == 0 {
         return base::fail(err::INVALID_HANDLE);
     }
@@ -397,6 +473,7 @@ pub extern "system" fn DeleteTimerQueueEx(queue: u64, event: u64) -> u32 {
 
 /// `BOOL DeleteTimerQueue(HANDLE TimerQueue)`: the Ex form with no event.
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteTimerQueue(queue: u64) -> u32 {
-    DeleteTimerQueueEx(queue, 0)
+pub extern "system" fn DeleteTimerQueue(queue: SPtr) -> u32 {
+    let queue = nt_types::wide_s(queue);
+    DeleteTimerQueueEx(nt_types::narrow(queue), 0)
 }

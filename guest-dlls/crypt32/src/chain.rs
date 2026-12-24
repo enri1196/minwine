@@ -12,6 +12,9 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use nt_types::Ptr;
+use nt_types::SPtr;
+use nt_types::wide;
 
 use certs::cert::Cert;
 use certs::chain::{self, Want, info};
@@ -126,7 +129,9 @@ fn default_engine(location: u32) -> Engine {
 /// A `cbSize` below Windows 7's first form, a NULL argument or a handle
 /// that is no store is `E_INVALIDARG` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertCreateCertificateChainEngine(config: u64, out: u64) -> i32 {
+pub extern "system" fn CertCreateCertificateChainEngine(config: Ptr, out: Ptr) -> i32 {
+    let config = nt_types::wide(config);
+    let out = nt_types::wide(out);
     if config == 0 || out == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -147,17 +152,17 @@ pub extern "system" fn CertCreateCertificateChainEngine(config: u64, out: u64) -
     let made = (|| -> Result<Engine, u32> {
         let mut e = default_engine(location);
         if c.h_exclusive_root != 0 {
-            e.roots = from(c.h_exclusive_root)?;
+            e.roots = from(nt_types::wide(c.h_exclusive_root))?;
             e.exclusive = true;
         } else if c.h_restricted_root != 0 {
-            let restricted = from(c.h_restricted_root)?;
+            let restricted = from(nt_types::wide(c.h_restricted_root))?;
             e.roots.retain(|r| restricted.iter().any(|x| x.cert == r.cert));
         }
         if c.h_restricted_other != 0 {
-            e.others = from(c.h_restricted_other)?;
+            e.others = from(nt_types::wide(c.h_restricted_other))?;
         }
         for i in 0..c.c_additional_store.min(64) as u64 {
-            let h = GuestPtr::<u64>::new(c.rgh_additional_store + 8 * i).read();
+            let h = ptr::read_ptr(wide(c.rgh_additional_store) + ptr::PTR_BYTES * i);
             let add = from(h)?;
             append(&mut e.others, &add).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
         }
@@ -170,7 +175,7 @@ pub extern "system" fn CertCreateCertificateChainEngine(config: u64, out: u64) -
     let Ok(b) = guest_common::try_box!(e, ProcessHeap::new()) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
     match ENGINES.insert(b) {
         Ok(h) => {
-            ptr::write_u64(out, h);
+            ptr::write_ptr(out, h);
             1
         }
         Err(_) => fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
@@ -180,7 +185,8 @@ pub extern "system" fn CertCreateCertificateChainEngine(config: u64, out: u64) -
 /// `VOID CertFreeCertificateChainEngine(HCERTCHAINENGINE hChainEngine)`:
 /// the default engines and a handle that is no engine are left alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertFreeCertificateChainEngine(engine: u64) {
+pub extern "system" fn CertFreeCertificateChainEngine(engine: SPtr) {
+    let engine = nt_types::wide_s(engine);
     if engine > HCCE_SERIAL_LOCAL_MACHINE {
         drop(ENGINES.remove(engine));
     }
@@ -232,7 +238,7 @@ fn requested(
         return Err(status::E_INVALIDARG);
     }
     for i in 0..n {
-        let p = GuestPtr::<u64>::new(head.rgpsz_usage_identifier + 8 * i as u64).read();
+        let p = ptr::read_ptr(wide(head.rgpsz_usage_identifier) + ptr::PTR_BYTES * i as u64);
         if p == 0 {
             return Err(status::E_INVALIDARG);
         }
@@ -273,19 +279,26 @@ fn release_all(ctxs: &[u64]) {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CertGetCertificateChain(
-    engine: u64,
-    ctx: u64,
-    time: u64,
-    additional: u64,
-    para: u64,
+    engine: SPtr,
+    ctx: Ptr,
+    time: Ptr,
+    additional: Ptr,
+    para: Ptr,
     flags: u32,
-    reserved: u64,
-    out: u64,
+    reserved: Ptr,
+    out: Ptr,
 ) -> i32 {
+    let engine = nt_types::wide_s(engine);
+    let ctx = nt_types::wide(ctx);
+    let time = nt_types::wide(time);
+    let additional = nt_types::wide(additional);
+    let para = nt_types::wide(para);
+    let reserved = nt_types::wide(reserved);
+    let out = nt_types::wide(out);
     if out == 0 || ctx == 0 || para == 0 || reserved != 0 {
         return fail(status::E_INVALIDARG, 0);
     }
-    ptr::write_u64(out, 0);
+    ptr::write_ptr(out, 0);
     let mut raw = [0u8; CertChainParaHead::SIZE];
     let cb = GuestPtr::<u32>::new(para).read();
     if (cb as usize) < CertChainParaHead::SIZE {
@@ -351,7 +364,7 @@ pub extern "system" fn CertGetCertificateChain(
     }
     for (i, el) in built.elements().iter().enumerate() {
         let c = if i == 0 {
-            crate::CertDuplicateCertificateContext(ctx)
+            crate::CertDuplicateCertificateContext(nt_types::narrow(ctx))
         } else {
             let props = eng
                 .roots
@@ -421,7 +434,7 @@ pub extern "system" fn CertGetCertificateChain(
     ptr::write_bytes(GuestPtr::new(block.addr()), &buf);
     match CHAINS.insert(block) {
         Ok(h) => {
-            ptr::write_u64(out, h);
+            ptr::write_ptr(out, h);
             1
         }
         Err(b) => {
@@ -447,10 +460,10 @@ fn chain_elements(chain: u64, mut f: impl FnMut(usize, &CertChainElement)) {
     if c.c_chain == 0 {
         return;
     }
-    let simple_at = GuestPtr::<u64>::new(c.rgp_chain).read();
+    let simple_at = ptr::read_ptr(wide(c.rgp_chain));
     let Some(simple) = read_struct::<CertSimpleChain>(simple_at) else { return };
     for i in 0..simple.c_element as u64 {
-        let at = GuestPtr::<u64>::new(simple.rgp_element + 8 * i).read();
+        let at = ptr::read_ptr(wide(simple.rgp_element) + ptr::PTR_BYTES * i);
         if let Some(e) = read_struct::<CertChainElement>(at) {
             f(i as usize, &e);
         }
@@ -461,13 +474,14 @@ fn chain_elements(chain: u64, mut f: impl FnMut(usize, &CertChainElement)) {
 /// the block and its elements' contexts; NULL or a chain that is not ours
 /// is left alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertFreeCertificateChain(chain: u64) {
+pub extern "system" fn CertFreeCertificateChain(chain: Ptr) {
+    let chain = nt_types::wide(chain);
     if !CHAINS.contains(chain) {
         return;
     }
     chain_elements(chain, |_, e| {
         if e.p_cert_context != 0 {
-            release(e.p_cert_context);
+            release(nt_types::wide(e.p_cert_context));
         }
     });
     drop(CHAINS.remove(chain));
@@ -485,7 +499,11 @@ pub extern "system" fn CertFreeCertificateChain(chain: u64) {
 /// crypt32-chain-policies`); a chain that is not ours or a NULL status
 /// `E_INVALIDARG` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertVerifyCertificateChainPolicy(oid: u64, chain: u64, para: u64, out: u64) -> i32 {
+pub extern "system" fn CertVerifyCertificateChainPolicy(oid: Ptr, chain: Ptr, para: Ptr, out: Ptr) -> i32 {
+    let oid = nt_types::wide(oid);
+    let chain = nt_types::wide(chain);
+    let para = nt_types::wide(para);
+    let out = nt_types::wide(out);
     if out == 0 || !CHAINS.contains(chain) {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -498,7 +516,7 @@ pub extern "system" fn CertVerifyCertificateChainPolicy(oid: u64, chain: u64, pa
     let mut pflags = p.dw_flags;
     let mut name_check = None;
     if ssl && p.pv_extra_policy_para != 0 {
-        let x = read_struct::<SslExtraPolicyPara>(p.pv_extra_policy_para).unwrap_or_default();
+        let x = read_struct::<SslExtraPolicyPara>(nt_types::wide(p.pv_extra_policy_para)).unwrap_or_default();
         pflags |= policy::ssl_flags(x.fdw_checks);
         if x.dw_auth_type == AUTHTYPE_SERVER
             && x.pwsz_server_name != 0
@@ -513,7 +531,7 @@ pub extern "system" fn CertVerifyCertificateChainPolicy(oid: u64, chain: u64, pa
     let mut leaf_ctx = 0u64;
     chain_elements(chain, |i, e| {
         if i == 0 {
-            leaf_ctx = e.p_cert_context;
+            leaf_ctx = nt_types::wide(e.p_cert_context);
         }
         if n < errors.len() {
             errors[n] = e.error_status;
@@ -524,7 +542,7 @@ pub extern "system" fn CertVerifyCertificateChainPolicy(oid: u64, chain: u64, pa
     if verdict.is_none()
         && let Some(server) = name_check
     {
-        let name = wide_name(server);
+        let name = wide_name(nt_types::wide(server));
         let der = context_cert(leaf_ctx);
         let matched = match (name, der.as_deref().map(Cert::parse)) {
             (Some(nm), Some(Ok(c))) => policy::ssl_name_matches(&c, &nm),

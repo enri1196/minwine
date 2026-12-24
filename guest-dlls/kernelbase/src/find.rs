@@ -22,6 +22,7 @@ use crate::base::{
     self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
 };
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// Marks a live find handle.
 const MAGIC: u64 = 0x4846_4E49_4D57_0001;
@@ -129,7 +130,7 @@ fn refill(state: GuestPtr<FindState>, name: u64, restart: bool) -> Result<(), u3
         return Err(s);
     }
     field!(state, FindState.next).write(0);
-    field!(state, FindState.valid).write(iosb.information);
+    field!(state, FindState.valid).write(nt_types::wide(iosb.information));
     Ok(())
 }
 
@@ -161,7 +162,10 @@ fn close_state(state: GuestPtr<FindState>) {
 /// LPVOID lpFindFileData, FINDEX_SEARCH_OPS fSearchOp, LPVOID lpSearchFilter,
 /// DWORD dwAdditionalFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u32, filter: u64, _flags: u32) -> u64 {
+pub extern "system" fn FindFirstFileExW(name: Ptr, level: u32, data: Ptr, op: u32, filter: Ptr, _flags: u32) -> u64 {
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
+    let filter = nt_types::wide(filter);
     let invalid = |e: u32| {
         base::set_error(e);
         INVALID_HANDLE_VALUE
@@ -246,8 +250,10 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
 
 /// `HANDLE FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileW(name: u64, data: u64) -> u64 {
-    FindFirstFileExW(name, 0, data, 0, 0, 0)
+pub extern "system" fn FindFirstFileW(name: Ptr, data: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
+    FindFirstFileExW(nt_types::narrow(name), 0, nt_types::narrow(data), 0, 0, 0)
 }
 
 fn valid(h: u64) -> bool {
@@ -259,7 +265,9 @@ fn valid(h: u64) -> bool {
 
 /// `BOOL FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextFileW(h: u64, data: u64) -> u32 {
+pub extern "system" fn FindNextFileW(h: SPtr, data: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let data = nt_types::wide(data);
     if !valid(h) {
         return fail(err::INVALID_HANDLE);
     }
@@ -272,7 +280,8 @@ pub extern "system" fn FindNextFileW(h: u64, data: u64) -> u32 {
 
 /// `BOOL FindClose(HANDLE hFindFile)`: a file or a stream find handle.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindClose(h: u64) -> u32 {
+pub extern "system" fn FindClose(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if valid(h) {
         close_state(GuestPtr::new(h));
     } else if valid_stream(h) {
@@ -355,7 +364,7 @@ fn query_streams(file: u64) -> Result<(HeapBlock, u64), u32> {
             ic::FILE_STREAM_INFORMATION,
         );
         match NtStatus(s) {
-            NtStatus::SUCCESS => return Ok((b, iosb.information)),
+            NtStatus::SUCCESS => return Ok((b, nt_types::wide(iosb.information))),
             NtStatus::BUFFER_OVERFLOW if size < STREAM_BUFFER_MAX => size *= 2,
             _ => return Err(s),
         }
@@ -367,7 +376,9 @@ fn query_streams(file: u64) -> Result<(HeapBlock, u64), u32> {
 /// `::$DATA` first; a file system with no alternate data streams (ours)
 /// has only that one. A directory has none: `ERROR_HANDLE_EOF`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstStreamW(name: u64, level: u32, data: u64, flags: u32) -> u64 {
+pub extern "system" fn FindFirstStreamW(name: Ptr, level: u32, data: Ptr, flags: u32) -> u64 {
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     let invalid = |e: u32| {
         base::set_error(e);
         INVALID_HANDLE_VALUE
@@ -410,7 +421,9 @@ pub extern "system" fn FindFirstStreamW(name: u64, level: u32, data: u64, flags:
 
 /// `BOOL FindNextStreamW(HANDLE hFindStream, LPVOID lpFindStreamData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextStreamW(h: u64, data: u64) -> u32 {
+pub extern "system" fn FindNextStreamW(h: SPtr, data: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let data = nt_types::wide(data);
     if !valid_stream(h) {
         return fail(err::INVALID_HANDLE);
     }
@@ -431,12 +444,22 @@ fn to_ansi(w: u64, a: u64) {
 
 /// `HANDLE FindFirstFileExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileExA(name: u64, level: u32, data: u64, op: u32, filter: u64, flags: u32) -> u64 {
+pub extern "system" fn FindFirstFileExA(name: Ptr, level: u32, data: Ptr, op: u32, filter: Ptr, flags: u32) -> u64 {
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
+    let filter = nt_types::wide(filter);
     let (Some(w), Some(d)) = (Wide::from_ansi(name), HeapBlock::new(size_of::<Win32FindDataW>() as u64)) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return INVALID_HANDLE_VALUE;
     };
-    let h = FindFirstFileExW(w.ptr(), level, d.addr(), op, filter, flags);
+    let h = FindFirstFileExW(
+        nt_types::narrow(w.ptr()),
+        level,
+        nt_types::narrow(d.addr()),
+        op,
+        nt_types::narrow(filter),
+        flags,
+    );
     if h != INVALID_HANDLE_VALUE {
         to_ansi(d.addr(), data);
     }
@@ -445,15 +468,19 @@ pub extern "system" fn FindFirstFileExA(name: u64, level: u32, data: u64, op: u3
 
 /// `HANDLE FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileA(name: u64, data: u64) -> u64 {
-    FindFirstFileExA(name, 0, data, 0, 0, 0)
+pub extern "system" fn FindFirstFileA(name: Ptr, data: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
+    FindFirstFileExA(nt_types::narrow(name), 0, nt_types::narrow(data), 0, 0, 0)
 }
 
 /// `BOOL FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextFileA(h: u64, data: u64) -> u32 {
+pub extern "system" fn FindNextFileA(h: SPtr, data: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let data = nt_types::wide(data);
     let Some(d) = HeapBlock::new(size_of::<Win32FindDataW>() as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let r = FindNextFileW(h, d.addr());
+    let r = FindNextFileW(nt_types::narrow(h), nt_types::narrow(d.addr()));
     if r != FALSE {
         to_ansi(d.addr(), data);
     }

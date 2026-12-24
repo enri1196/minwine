@@ -4,13 +4,14 @@
 //! `PrefetchVirtualMemory`. The page work is the runtime's
 //! (`crates/runtime/src/vm/residency.rs`).
 
-use guest_common::ptr::{self, addr_of, write_u64};
+use guest_common::ptr::{self, addr_of, write_ptr};
 use nt_types::abi::MemoryBasicInformation;
 use nt_types::memory::{
     MEM_COMMIT, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD,
     PAGE_READWRITE, PAGE_WRITECOPY,
 };
 use nt_types::procinfo::{VM_PREFETCH_INFORMATION, advise};
+use nt_types::{Ptr, SPtr};
 use nt_types::{RawCall, Sysno};
 
 use crate::base::{CURRENT_PROCESS, bool_of, err, fail};
@@ -43,7 +44,7 @@ fn region(at: u64) -> Option<(u64, Region)> {
         PAGE_EXECUTE | PAGE_EXECUTE_READ => Region::Code,
         _ => Region::Closed,
     };
-    Some((m.base_address + m.region_size, kind))
+    Some((nt_types::wide(m.base_address) + nt_types::wide(m.region_size), kind))
 }
 
 /// `BOOL WriteProcessMemory(HANDLE hProcess, LPVOID lpBaseAddress, LPCVOID
@@ -61,9 +62,14 @@ fn region(at: u64) -> Option<(u64, Region)> {
 /// `ERROR_INVALID_ADDRESS`; nothing is written when any page fails. While
 /// code is open it stays executable, for the threads running in it.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteProcessMemory(h: u64, base: u64, buffer: u64, size: u64, written: u64) -> u32 {
+pub extern "system" fn WriteProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let base = nt_types::wide(base);
+    let buffer = nt_types::wide(buffer);
+    let size = nt_types::wide(size);
+    let written = nt_types::wide(written);
     if written != 0 {
-        write_u64(written, 0);
+        write_ptr(written, 0);
     }
     if let Err(e) = crate::psapi::own(h) {
         return fail(e);
@@ -117,7 +123,7 @@ pub extern "system" fn WriteProcessMemory(h: u64, base: u64, buffer: u64, size: 
         at = next;
     }
     if written != 0 {
-        write_u64(written, total);
+        write_ptr(written, total);
     }
     bool_of(status)
 }
@@ -135,7 +141,9 @@ fn advice(operation: u32, address: u64, size: u64) -> u32 {
 /// as zeros; the pages of a mapped view, locked or write-watched ones keep
 /// what they hold. The error is the return value, as for the next two.
 #[unsafe(no_mangle)]
-pub extern "system" fn DiscardVirtualMemory(address: u64, size: u64) -> u32 {
+pub extern "system" fn DiscardVirtualMemory(address: Ptr, size: Ptr) -> u32 {
+    let address = nt_types::wide(address);
+    let size = nt_types::wide(size);
     advice(advise::DISCARD, address, size)
 }
 
@@ -147,7 +155,9 @@ pub extern "system" fn DiscardVirtualMemory(address: u64, size: u64) -> u32 {
 /// finds them, and they stay accessible, which a program that follows Learn
 /// ("should not be accessed") does not see.
 #[unsafe(no_mangle)]
-pub extern "system" fn OfferVirtualMemory(address: u64, size: u64, priority: u32) -> u32 {
+pub extern "system" fn OfferVirtualMemory(address: Ptr, size: Ptr, priority: u32) -> u32 {
+    let address = nt_types::wide(address);
+    let size = nt_types::wide(size);
     if !(1..=4).contains(&priority) {
         return err::INVALID_PARAMETER;
     }
@@ -158,7 +168,9 @@ pub extern "system" fn OfferVirtualMemory(address: u64, size: u64, priority: u32
 /// `ERROR_SUCCESS`, the contents intact (Learn); never `ERROR_BUSY`, which
 /// is for discarded ones.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReclaimVirtualMemory(address: u64, size: u64) -> u32 {
+pub extern "system" fn ReclaimVirtualMemory(address: Ptr, size: Ptr) -> u32 {
+    let address = nt_types::wide(address);
+    let size = nt_types::wide(size);
     advice(advise::RECLAIM, address, size)
 }
 
@@ -166,7 +178,10 @@ pub extern "system" fn ReclaimVirtualMemory(address: u64, size: u64) -> u32 {
 /// PWIN32_MEMORY_RANGE_ENTRY VirtualAddresses, ULONG Flags)`: the host reads
 /// the ranges in; "a strong hint" (Learn). `Flags` is reserved, 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn PrefetchVirtualMemory(h: u64, count: u64, ranges: u64, flags: u32) -> u32 {
+pub extern "system" fn PrefetchVirtualMemory(h: SPtr, count: Ptr, ranges: Ptr, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let count = nt_types::wide(count);
+    let ranges = nt_types::wide(ranges);
     let mut v = flags;
     if v != 0 {
         return fail(err::INVALID_PARAMETER);

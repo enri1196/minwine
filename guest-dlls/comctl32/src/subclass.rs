@@ -29,6 +29,7 @@ use core::mem::size_of;
 use core::sync::atomic::AtomicU64;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::{Ptr, SPtr};
 
 /// The headers' lock (an SRWLOCK): GetWindowSubclass may read from any
 /// thread while the owner changes the chain. Never held across a call.
@@ -159,7 +160,7 @@ fn find(h: Hdr, proc: u64, id: u64) -> Option<GuestPtr<Entry>> {
 }
 
 fn master_addr() -> u64 {
-    let f = master as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let f = master as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     f as usize as u64
 }
 
@@ -244,7 +245,11 @@ fn reserve(h: Hdr) -> bool {
 /// DWORD_PTR dwRefData)`: installs the callback on top, or gives an
 /// installed one its new reference data where it is. A NULL callback, a
 /// window that does not exist or another thread's window is FALSE.
-pub extern "system" fn SetWindowSubclass(hwnd: u64, proc: u64, id: u64, data: u64) -> u32 {
+pub extern "system" fn SetWindowSubclass(hwnd: SPtr, proc: Ptr, id: Ptr, data: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let proc = nt_types::wide(proc);
+    let id = nt_types::wide(id);
+    let data = nt_types::wide(data);
     if proc == 0 || !own_window(hwnd) {
         return 0;
     }
@@ -278,7 +283,11 @@ pub extern "system" fn SetWindowSubclass(hwnd: u64, proc: u64, id: u64, data: u6
 /// `BOOL GetWindowSubclass(HWND, SUBCLASSPROC, UINT_PTR uIdSubclass,
 /// DWORD_PTR *pdwRefData)`: TRUE and the reference data when the callback
 /// is installed; otherwise FALSE and 0 in `*pdwRefData`.
-pub extern "system" fn GetWindowSubclass(hwnd: u64, proc: u64, id: u64, data_out: u64) -> u32 {
+pub extern "system" fn GetWindowSubclass(hwnd: SPtr, proc: Ptr, id: Ptr, data_out: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let proc = nt_types::wide(proc);
+    let id = nt_types::wide(id);
+    let data_out = nt_types::wide(data_out);
     let found = if proc != 0 && im::IsWindow(hwnd) != 0 {
         locked(|| {
             let h = header(hwnd);
@@ -288,7 +297,7 @@ pub extern "system" fn GetWindowSubclass(hwnd: u64, proc: u64, id: u64, data_out
         None
     };
     if data_out != 0 {
-        ptr::write_u64(data_out, found.unwrap_or(0));
+        ptr::write_ptr(data_out, found.unwrap_or(0));
     }
     u32::from(found.is_some())
 }
@@ -297,7 +306,10 @@ pub extern "system" fn GetWindowSubclass(hwnd: u64, proc: u64, id: u64, data_out
 /// TRUE when the callback was installed. During a message the callback
 /// leaves a hole the frames skip; the last callback gone, the original
 /// procedure comes back.
-pub extern "system" fn RemoveWindowSubclass(hwnd: u64, proc: u64, id: u64) -> u32 {
+pub extern "system" fn RemoveWindowSubclass(hwnd: SPtr, proc: Ptr, id: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let proc = nt_types::wide(proc);
+    let id = nt_types::wide(id);
     if proc == 0 || !own_window(hwnd) {
         return 0;
     }
@@ -350,7 +362,10 @@ fn call_next(h: Hdr, hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
 /// callback in the chain, or the original procedure. Called outside any
 /// callback of a subclassed window it is the original procedure; for a
 /// window that is not subclassed it is 0.
-pub extern "system" fn DefSubclassProc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn DefSubclassProc(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let h = header(hwnd);
     if h.is_null() {
         return 0;
@@ -364,7 +379,10 @@ pub extern "system" fn DefSubclassProc(hwnd: u64, msg: u32, wp: u64, lp: u64) ->
 /// The window procedure of a subclassed window: a frame from the top of
 /// the chain; after the last frame, the holes closed, and after
 /// WM_NCDESTROY the header dropped.
-extern "system" fn master(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn master(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let h = header(hwnd);
     if h.is_null() {
         return im::DefWindowProcW(hwnd, msg, wp, lp);

@@ -13,6 +13,7 @@
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use alloc::boxed::Box;
 use guest_common::field;
@@ -33,7 +34,7 @@ use wasapi::hr;
 use crate::com::{self, Endpoint, ID_UNITS};
 use crate::imports::{self as k, ProcessHeap};
 use crate::ptr::{
-    self, GuestPtr, GuestSlice, Locked, call1, call2, call3, call4, call5, call9, vtbl, write_u32, write_u64,
+    self, GuestPtr, GuestSlice, Locked, call1, call2, call3, call4, call5, call9, vtbl, write_ptr, write_u32,
 };
 use crate::{base, f, mme, worker};
 
@@ -172,10 +173,10 @@ impl Headers for Mem {
         field!(hdr(h), WaveHdr.loops).read()
     }
     fn link(&self, h: u64) -> u64 {
-        field!(hdr(h), WaveHdr.reserved).read()
+        nt_types::wide(field!(hdr(h), WaveHdr.reserved).read())
     }
     fn set_link(&mut self, h: u64, next: u64) {
-        field!(hdr(h), WaveHdr.reserved).write(next);
+        field!(hdr(h), WaveHdr.reserved).write(nt_types::narrow(next));
     }
 }
 
@@ -186,7 +187,7 @@ struct Buffer {
 
 impl Sink for Buffer {
     fn copy(&mut self, at: u32, h: u64, from: u32, n: u32) {
-        let data = field!(hdr(h), WaveHdr.data).read();
+        let data = nt_types::wide(field!(hdr(h), WaveHdr.data).read());
         let dst = self.base + u64::from(at);
         if data == 0 {
             ptr::fill(dst, u64::from(n), 0);
@@ -254,7 +255,7 @@ fn give_back_chain(s: u64, mut h: u64) {
 // ------------------------------------------------------------ the devices
 
 /// Read the device list again (worker).
-extern "system" fn cmd_refresh(_arg: u64) -> u64 {
+extern "system" fn cmd_refresh(_arg: Ptr) -> u64 {
     let mut list = [Endpoint::empty(); MAX_DEVICES];
     let n = com::endpoints(&mut list);
     let mut def = [0u16; ID_UNITS];
@@ -426,7 +427,7 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
         return r;
     }
     // The program's handle until `waveOutClose`.
-    write_u64(out, s);
+    write_ptr(out, s);
     // On the caller's thread, inside waveOutOpen (r4 `cb-function-trace
     // open:inst:0:0:caller:in-open`).
     deliver(callback, w::WOM_OPEN, s, instance, 0);
@@ -444,7 +445,12 @@ fn open_code(h: u32) -> u32 {
 
 fn service_of(client: u64, iid: &g::Guid) -> u64 {
     let mut o = 0u64;
-    call3(field!(ac(client), IAudioClientVtbl.get_service).read(), client, iid.as_ptr() as u64, ptr::addr_of(&mut o));
+    call3(
+        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_service).read()),
+        client,
+        iid.as_ptr() as u64,
+        ptr::addr_of(&mut o),
+    );
     o
 }
 
@@ -454,7 +460,8 @@ struct OpenArgs {
 }
 
 /// Make the stream's client and register the stream (worker).
-extern "system" fn cmd_open(a: u64) -> u64 {
+extern "system" fn cmd_open(a: Ptr) -> u64 {
+    let a = nt_types::wide(a);
     ptr::lent(a, open_stream)
 }
 
@@ -472,18 +479,30 @@ fn open_stream(a: &mut OpenArgs) -> u64 {
         Err(h) => return u64::from(open_code(h)),
     };
     let (fmt, _) = o.format.bytes();
-    let h = call9(
-        field!(ac(client), IAudioClientVtbl.initialize).read(),
-        [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0],
-    ) as u32;
+    // `Initialize(this, mode, flags, hnsBuffer, hnsPeriod, format, session)`:
+    // a `REFERENCE_TIME` takes one slot of the Win64 convention and two of
+    // stdcall, which are its low and high halves.
+    #[cfg(target_pointer_width = "64")]
+    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0];
+    #[cfg(target_pointer_width = "32")]
+    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, 0, 0, fmt.as_ptr() as u64, 0];
+    let h = call9(nt_types::wide(field!(ac(client), IAudioClientVtbl.initialize).read()), args) as u32;
     let mut capacity = 0u32;
     let h = if h == hr::S_OK {
-        call2(field!(ac(client), IAudioClientVtbl.get_buffer_size).read(), client, ptr::addr_of(&mut capacity)) as u32
+        call2(
+            nt_types::wide(field!(ac(client), IAudioClientVtbl.get_buffer_size).read()),
+            client,
+            ptr::addr_of(&mut capacity),
+        ) as u32
     } else {
         h
     };
     let h = if h == hr::S_OK {
-        call2(field!(ac(client), IAudioClientVtbl.set_event_handle).read(), client, worker::wake_event()) as u32
+        call2(
+            nt_types::wide(field!(ac(client), IAudioClientVtbl.set_event_handle).read()),
+            client,
+            worker::wake_event(),
+        ) as u32
     } else {
         h
     };
@@ -497,7 +516,7 @@ fn open_stream(a: &mut OpenArgs) -> u64 {
     o.simple = service_of(client, &g::IID_ISIMPLEAUDIOVOLUME);
     o.channel = service_of(client, &g::IID_ICHANNELAUDIOVOLUME);
     o.capacity = capacity;
-    call1(field!(ac(client), IAudioClientVtbl.start).read(), client);
+    call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.start).read()), client);
     let target = o.target;
     let stored = with(|st| {
         let slot = st.streams.iter().position(Option::is_none)?;
@@ -526,7 +545,7 @@ fn open_stream(a: &mut OpenArgs) -> u64 {
 
 fn release_client(o: &mut Stream) {
     if o.client != 0 {
-        call1(field!(ac(o.client), IAudioClientVtbl.stop).read(), o.client);
+        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.stop).read()), o.client);
     }
     for p in [o.render, o.simple, o.channel, o.client] {
         com::release(p);
@@ -542,7 +561,8 @@ fn release_client(o: &mut Stream) {
 /// device buffer (D468, D473): a close lets it play (D514 item 4).
 const DRAIN: u64 = 60 * mm::time::TICKS_PER_MS;
 
-extern "system" fn cmd_close(s: u64) -> u64 {
+extern "system" fn cmd_close(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     let wait = with(|st| {
         let Some(o) = st.stream(s) else { return 0 };
         if o.paused || o.lost || o.moved_at == 0 || o.queue.queued() {
@@ -662,8 +682,11 @@ pub fn write(h: u64, hdr: u64, size: u32) -> u32 {
 /// The client's padding; `Err` with the HRESULT.
 fn padding(o: &Stream) -> Result<u32, u32> {
     let mut p = 0u32;
-    let h =
-        call2(field!(ac(o.client), IAudioClientVtbl.get_current_padding).read(), o.client, ptr::addr_of(&mut p)) as u32;
+    let h = call2(
+        nt_types::wide(field!(ac(o.client), IAudioClientVtbl.get_current_padding).read()),
+        o.client,
+        ptr::addr_of(&mut p),
+    ) as u32;
     if h == hr::S_OK { Ok(p) } else { Err(h) }
 }
 
@@ -699,10 +722,15 @@ fn feed(s: u64) -> u64 {
         if room > 0 && o.queue.has_data() {
             let mut p = 0u64;
             let render = o.render;
-            let get = field!(rc(render), IAudioRenderClientVtbl.get_buffer).read();
+            let get = nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.get_buffer).read());
             if call3(get, render, u64::from(room), ptr::addr_of(&mut p)) as u32 == hr::S_OK && p != 0 {
                 let frames = o.queue.fill(&mut Mem, &mut Buffer { base: p }, room, o.format.block_align());
-                call3(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read(), render, u64::from(frames), 0);
+                call3(
+                    nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read()),
+                    render,
+                    u64::from(frames),
+                    0,
+                );
             }
         }
         0
@@ -751,20 +779,22 @@ fn checked(s: u64, f: impl FnOnce(&mut Stream) -> u32) -> u32 {
     })
 }
 
-extern "system" fn cmd_pause(s: u64) -> u64 {
+extern "system" fn cmd_pause(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     u64::from(checked(s, |o| {
         if !o.paused {
-            call1(field!(ac(o.client), IAudioClientVtbl.stop).read(), o.client);
+            call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.stop).read()), o.client);
             o.paused = true;
         }
         MMSYSERR_NOERROR
     }))
 }
 
-extern "system" fn cmd_restart(s: u64) -> u64 {
+extern "system" fn cmd_restart(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     u64::from(checked(s, |o| {
         if o.paused {
-            call1(field!(ac(o.client), IAudioClientVtbl.start).read(), o.client);
+            call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.start).read()), o.client);
             o.paused = false;
         }
         MMSYSERR_NOERROR
@@ -773,15 +803,16 @@ extern "system" fn cmd_restart(s: u64) -> u64 {
 
 /// Reset (worker): every queued header returned in order before it ends
 /// (D514 item 4).
-extern "system" fn cmd_reset(s: u64) -> u64 {
+extern "system" fn cmd_reset(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     let mut chain = 0u64;
     let r = checked(s, |o| {
-        call1(field!(ac(o.client), IAudioClientVtbl.stop).read(), o.client);
-        call1(field!(ac(o.client), IAudioClientVtbl.reset).read(), o.client);
+        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.stop).read()), o.client);
+        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.reset).read()), o.client);
         chain = o.queue.detach();
         o.returning = chain != 0;
         o.paused = false;
-        call1(field!(ac(o.client), IAudioClientVtbl.start).read(), o.client);
+        call1(nt_types::wide(field!(ac(o.client), IAudioClientVtbl.start).read()), o.client);
         MMSYSERR_NOERROR
     });
     if chain != 0 {
@@ -820,7 +851,8 @@ struct PositionArgs {
     result: u32,
 }
 
-extern "system" fn cmd_position(a: u64) -> u64 {
+extern "system" fn cmd_position(a: Ptr) -> u64 {
+    let a = nt_types::wide(a);
     ptr::lent(a, position_of)
 }
 
@@ -873,14 +905,22 @@ fn session_volume(o: &Stream) -> u32 {
         return w::FULL_VOLUME;
     }
     let mut master = 1.0f32;
-    call2(field!(sv(o.simple), ISimpleAudioVolumeVtbl.get_master_volume).read(), o.simple, ptr::addr_of(&mut master));
+    call2(
+        nt_types::wide(field!(sv(o.simple), ISimpleAudioVolumeVtbl.get_master_volume).read()),
+        o.simple,
+        ptr::addr_of(&mut master),
+    );
     let mut n = 0u32;
-    call2(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read(), o.channel, ptr::addr_of(&mut n));
+    call2(
+        nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read()),
+        o.channel,
+        ptr::addr_of(&mut n),
+    );
     let n = (n as usize).min(MAX_CHANNELS);
     let mut levels = [1.0f32; MAX_CHANNELS];
     if n > 0 {
         call3(
-            field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read(),
+            nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read()),
             o.channel,
             n as u64,
             levels.as_mut_ptr() as u64,
@@ -895,15 +935,21 @@ fn set_session_volume(o: &Stream, word: u32) {
         return;
     }
     let mut n = 0u32;
-    call2(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read(), o.channel, ptr::addr_of(&mut n));
+    call2(
+        nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read()),
+        o.channel,
+        ptr::addr_of(&mut n),
+    );
     let n = (n as usize).min(MAX_CHANNELS);
     let (master, l, r) = w::session_levels(word, n as u32);
-    ptr::GuestFn::<ptr::SetMasterVolume>::new(field!(sv(o.simple), ISimpleAudioVolumeVtbl.set_master_volume).read())
-        .call((o.simple, master, 0));
+    ptr::GuestFn::<ptr::SetMasterVolume>::new(nt_types::wide(
+        field!(sv(o.simple), ISimpleAudioVolumeVtbl.set_master_volume).read(),
+    ))
+    .call((nt_types::narrow(o.simple), master, 0));
     if n > 0 {
         let mut levels = [1.0f32; MAX_CHANNELS];
         call3(
-            field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read(),
+            nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read()),
             o.channel,
             n as u64,
             levels.as_mut_ptr() as u64,
@@ -913,7 +959,7 @@ fn set_session_volume(o: &Stream, word: u32) {
             levels[1] = r;
         }
         call4(
-            field!(cv(o.channel), IChannelAudioVolumeVtbl.set_all_volumes).read(),
+            nt_types::wide(field!(cv(o.channel), IChannelAudioVolumeVtbl.set_all_volumes).read()),
             o.channel,
             n as u64,
             levels.as_ptr() as u64,
@@ -942,7 +988,8 @@ fn plays_to(o: &Stream, d: u32, default: i32) -> bool {
     }
 }
 
-extern "system" fn cmd_volume(a: u64) -> u64 {
+extern "system" fn cmd_volume(a: Ptr) -> u64 {
+    let a = nt_types::wide(a);
     ptr::lent(a, volume_of)
 }
 

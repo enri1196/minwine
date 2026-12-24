@@ -6,6 +6,7 @@
 
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
+use nt_types::Ptr;
 
 use crt::abi::ThreadExceptionBlock;
 use guest_common::field;
@@ -23,14 +24,15 @@ const BLOCK: u64 = size_of::<ThreadExceptionBlock>() as u64;
 const _: () = assert!(BLOCK == 40);
 
 /// The FLS callback: free the thread's block (`block`'s).
-extern "system" fn free_block(block: u64) {
+extern "system" fn free_block(block: Ptr) {
+    let block = nt_types::wide(block);
     drop(HeapBlock::from_raw(block));
 }
 
 /// At process attach: allocate the FLS slot.
 pub(crate) fn attach() -> bool {
     let mut index = 0u32;
-    let callback = free_block as extern "system" fn(u64) as usize as u64;
+    let callback = free_block as extern "system" fn(Ptr) as usize as u64;
     if imports::RtlFlsAlloc(callback, addr_of(&mut index)) != 0 {
         return false;
     }
@@ -41,7 +43,7 @@ pub(crate) fn attach() -> bool {
 /// The calling thread's block, allocated on first use.
 pub(crate) fn block() -> u64 {
     let index = FLS.load(Ordering::Acquire);
-    let mut b = 0u64;
+    let mut b: Ptr = 0;
     if index == u32::MAX || imports::RtlFlsGetValue(index, addr_of(&mut b)) != 0 {
         fast_fail(FAST_FAIL_FATAL_APP_EXIT);
     }
@@ -51,9 +53,9 @@ pub(crate) fn block() -> u64 {
             fast_fail(FAST_FAIL_FATAL_APP_EXIT);
         }
         // The FLS slot's until `free_block`.
-        b = new.into_raw();
+        return new.into_raw();
     }
-    b
+    nt_types::wide(b)
 }
 
 /// `terminate()` (ucrtbase, D104).
@@ -72,9 +74,15 @@ impl Runtime for Vcr {
     fn terminate() -> ! {
         terminate()
     }
+    #[cfg(target_arch = "x86")]
+    fn rtl_unwind(frame: u32, record: u32) {
+        imports::RtlUnwind(frame.into(), 0, record.into(), 0)
+    }
+    #[cfg(not(target_arch = "x86"))]
     fn rtl_unwind_ex(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64) {
         imports::RtlUnwindEx(frame, target_ip, record, retval, context, history)
     }
+    #[cfg(not(target_arch = "x86"))]
     fn rtl_pc_to_file_header(pc: u64, base: u64) -> u64 {
         imports::RtlPcToFileHeader(pc, base)
     }
@@ -101,7 +109,8 @@ pub extern "C" fn __current_exception_context() -> u64 {
 /// dynamic exception specification (Learn), and `unexpected` itself is not
 /// exported.
 #[unsafe(no_mangle)]
-pub extern "C" fn set_unexpected(func: u64) -> u64 {
+pub extern "C" fn set_unexpected(func: Ptr) -> u64 {
+    let func = nt_types::wide(func);
     let slot = field!(GuestPtr::<ThreadExceptionBlock>::new(block()), ThreadExceptionBlock.unexpected);
     let old = slot.read();
     slot.write(func);

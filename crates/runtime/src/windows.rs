@@ -24,7 +24,7 @@ use nt_layer::{
 };
 use nt_types::{
     Handle, NtStatus,
-    abi::{CopyDataStruct, CreateStructW},
+    abi::{CopyDataStruct, CreateStructW, Wow64Struct},
     window::{self as op, MessageRecord, WindowResult, private, record as rec, send as sf},
 };
 use platform::{
@@ -1001,8 +1001,16 @@ impl<H: Host> Runtime<H> {
             },
         };
         let at = base + CopyDataStruct::SIZE as u64;
-        let cds = CopyDataStruct { data: dw_data, cb_data: data.len() as u32, _pad0: 0, lp_data: at };
-        if let Err(e) = self.mem.write_pod(GuestPtr::new(base), &cds).and_then(|()| self.mem.write(at, data)) {
+        let cds =
+            CopyDataStruct { data: dw_data, cb_data: data.len() as u32, lp_data: at, ..CopyDataStruct::default() };
+        let mut head = guest_mem::to_bytes(&cds);
+        if self.is_wow64() {
+            // The 32-bit receiver's form.
+            let mut x86 = vec![0u8; CopyDataStruct::X86_SIZE];
+            CopyDataStruct::convert(false, &head, &mut x86, &mut |p| p);
+            head = x86;
+        }
+        if let Err(e) = self.mem.write(base, &head).and_then(|()| self.mem.write(at, data)) {
             self.log(&format!("WM_COPYDATA from another process: its copy could not be written: {e:?}"));
             let _ = lock(&self.vm).release(base);
             return None;
@@ -1032,7 +1040,9 @@ impl<H: Host> Runtime<H> {
         let instance = cs.instance;
         let atom = {
             let ui = lock(&self.windows);
-            ui.windows.find(&*self.mem, cs.class, instance, ctx.pid)?
+            // ERROR_CANNOT_FIND_WND_CLASS, where the class functions say
+            // ERROR_CLASS_DOES_NOT_EXIST.
+            ui.windows.find(&*self.mem, cs.class, instance, ctx.pid).map_err(|e| if e == 1411 { 1407 } else { e })?
         };
         let style = cs.style as u32;
         let ex_style = cs.ex_style;
@@ -1751,8 +1761,14 @@ impl<H: Host> Runtime<H> {
         // WM_COPYDATA: dwData goes as the record's lParam, the bytes through
         // the region's data pool.
         let data = if message == WM_COPYDATA && lp != 0 {
-            let c = CopyDataStruct::read_from(&model::bytes(&*self.mem, lp, CopyDataStruct::SIZE)?)
-                .expect("the structure's bytes");
+            let mut head = vec![0u8; CopyDataStruct::SIZE];
+            if self.is_wow64() {
+                let x86 = model::bytes(&*self.mem, lp, CopyDataStruct::X86_SIZE)?;
+                CopyDataStruct::convert(true, &x86, &mut head, &mut |p| p);
+            } else {
+                head = model::bytes(&*self.mem, lp, CopyDataStruct::SIZE)?;
+            }
+            let c = CopyDataStruct::read_from(&head).expect("the structure's bytes");
             let (dw, cb, at) = (c.data, c.cb_data as usize, c.lp_data);
             if cb > nt_layer::family::DATA_SLOT_SIZE {
                 return Err(Error::Win(87));

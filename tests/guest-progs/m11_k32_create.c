@@ -130,8 +130,8 @@ static void attributes(void) {
     LPPROC_THREAD_ATTRIBUTE_LIST l = (void *)list;
     InitializeProcThreadAttributeList(l, 2, 0, &size);
     HANDLE self = GetCurrentProcess();
-    check("attr-bad-size", REFUSED(UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &self, 4,
-                                                             NULL, NULL),
+    check("attr-bad-size", REFUSED(UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &self,
+                                                             sizeof self / 2, NULL, NULL),
                                    ERROR_BAD_LENGTH));
     check("attr-unknown", REFUSED(UpdateProcThreadAttribute(l, 0, 0x203FF, &self, 8, NULL, NULL), ERROR_NOT_SUPPORTED));
     check("attr-flags", !UpdateProcThreadAttribute(l, 1, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &self, 8, NULL, NULL));

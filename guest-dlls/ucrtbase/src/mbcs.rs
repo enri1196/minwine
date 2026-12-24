@@ -12,6 +12,7 @@
 //! cannot drift apart. `crt::mbstring` decides over the bytes.
 
 use core::sync::atomic::{AtomicU8, Ordering};
+use nt_types::Ptr;
 
 use crt::locale::Locale;
 use crt::mbstring::{self as mbs, Page};
@@ -29,29 +30,29 @@ use crate::string::{
 /// twin over one core `core(state, args..., locale)`: the plain names pass a
 /// NULL locale (the state's own page and locale), the `_l` names theirs.
 macro_rules! mb_l {
-    ($(#[$m:meta])* $name:ident, $o_name:ident, $name_l:ident, $o_name_l:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+    ($(#[$m:meta])* $name:ident, $o_name:ident, $name_l:ident, $o_name_l:ident => $core:ident($($a:ident: $t:tt),* $(,)?) $(-> $r:ty)?) => {
         $(#[$m])*
         #[unsafe(no_mangle)]
         pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core(State::App $(, $a)*, 0)
+            $core(State::App $(, arg!($t, $a))*, 0)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state's page and locale (D154, D896).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
-            $core(State::Os $(, $a)*, 0)
+            $core(State::Os $(, arg!($t, $a))*, 0)
         }
 
         #[doc = concat!("`", stringify!($name), "` in a `_locale_t`'s code page and locale, the calling state's for NULL (D895, D896).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name_l($($a: $t,)* locale: u64) $(-> $r)? {
-            $core(State::App $(, $a)*, locale)
+        pub extern "C" fn $name_l($($a: $t,)* locale: Ptr) $(-> $r)? {
+            $core(State::App $(, arg!($t, $a))*, nt_types::wide(locale))
         }
 
         #[doc = concat!("`", stringify!($name_l), "`'s OS-mode twin: the passed locale, else the OS state's (D896).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name_l($($a: $t,)* locale: u64) $(-> $r)? {
-            $core(State::Os $(, $a)*, locale)
+        pub extern "C" fn $o_name_l($($a: $t,)* locale: Ptr) $(-> $r)? {
+            $core(State::Os $(, arg!($t, $a))*, nt_types::wide(locale))
         }
     };
 }
@@ -390,13 +391,13 @@ fn ismbstrail_in(st: State, s: u64, current: u64, locale: u64) -> i32 {
 mb_l! {
     /// `int _ismbslead(const unsigned char *str, const unsigned char
     /// *current)` (D896)
-    _ismbslead, _o__ismbslead, _ismbslead_l, _o__ismbslead_l => ismbslead_in(s: u64, current: u64) -> i32
+    _ismbslead, _o__ismbslead, _ismbslead_l, _o__ismbslead_l => ismbslead_in(s: Ptr, current: Ptr) -> i32
 }
 
 mb_l! {
     /// `int _ismbstrail(const unsigned char *str, const unsigned char
     /// *current)` (D896)
-    _ismbstrail, _o__ismbstrail, _ismbstrail_l, _o__ismbstrail_l => ismbstrail_in(s: u64, current: u64) -> i32
+    _ismbstrail, _o__ismbstrail, _ismbstrail_l, _o__ismbstrail_l => ismbstrail_in(s: Ptr, current: Ptr) -> i32
 }
 
 /// `_mbbtype` (Learn's table): `type` 1 (the byte before was a lead byte)
@@ -428,7 +429,7 @@ fn mbsbtype_in(st: State, s: u64, count: u64, locale: u64) -> i32 {
 
 mb_l! {
     /// `int _mbsbtype(const unsigned char *mbstr, size_t count)` (D896)
-    _mbsbtype, _o__mbsbtype, _mbsbtype_l, _o__mbsbtype_l => mbsbtype_in(s: u64, count: u64) -> i32
+    _mbsbtype, _o__mbsbtype, _mbsbtype_l, _o__mbsbtype_l => mbsbtype_in(s: Ptr, count: Ptr) -> i32
 }
 
 // ------------------------------------------------------ character functions
@@ -440,7 +441,7 @@ fn mbclen_in(st: State, c: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `size_t _mbclen(const unsigned char *c)` (D896)
-    _mbclen, _o__mbclen, _mbclen_l, _o__mbclen_l => mbclen_in(c: u64) -> u64
+    _mbclen, _o__mbclen, _mbclen_l, _o__mbclen_l => mbclen_in(c: Ptr) -> u64
 }
 
 /// One character from `src` to `dst` (Learn "_mbccpy, _mbccpy_s"): a lead
@@ -482,7 +483,7 @@ fn mbccpy_in(st: State, dst: u64, src: u64, locale: u64) {
 
 mb_l! {
     /// `void _mbccpy(unsigned char *dest, const unsigned char *src)` (D896)
-    _mbccpy, _o__mbccpy, _mbccpy_l, _o__mbccpy_l => mbccpy_in(dst: u64, src: u64)
+    _mbccpy, _o__mbccpy, _mbccpy_l, _o__mbccpy_l => mbccpy_in(dst: Ptr, src: Ptr)
 }
 
 /// `_mbccpy_s` (Learn's table): NULL, or more bytes than `size`, is the
@@ -510,7 +511,7 @@ fn mbccpy_s_in(st: State, dst: u64, size: u64, copied: u64, src: u64, locale: u6
 mb_l! {
     /// `errno_t _mbccpy_s(unsigned char *dest, size_t buffSizeInBytes, int
     /// *pCopied, const unsigned char *src)` (D896)
-    _mbccpy_s, _o__mbccpy_s, _mbccpy_s_l, _o__mbccpy_s_l => mbccpy_s_in(dst: u64, size: u64, copied: u64, src: u64) -> i32
+    _mbccpy_s, _o__mbccpy_s, _mbccpy_s_l, _o__mbccpy_s_l => mbccpy_s_in(dst: Ptr, size: Ptr, copied: Ptr, src: Ptr) -> i32
 }
 
 /// `_mbcjistojms` (Learn): a JIS X 0208 character as Shift JIS on code
@@ -685,7 +686,7 @@ fn mbschr_in(st: State, s: u64, c: u32, locale: u64) -> u64 {
 
 mb_l! {
     /// `unsigned char *_mbschr(const unsigned char *str, unsigned int c)`
-    _mbschr, _o__mbschr, _mbschr_l, _o__mbschr_l => mbschr_in(s: u64, c: u32) -> u64
+    _mbschr, _o__mbschr, _mbschr_l, _o__mbschr_l => mbschr_in(s: Ptr, c: u32) -> u64
 }
 
 /// `_mbsnbcpy` (D796), Learn "_mbsnbcpy, _mbsnbcpy_l": copies `count`
@@ -732,7 +733,7 @@ fn mbsnbcpy_in(st: State, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsnbcpy(unsigned char *dest, const unsigned char
     /// *src, size_t count)`
-    _mbsnbcpy, _o__mbsnbcpy, _mbsnbcpy_l, _o__mbsnbcpy_l => mbsnbcpy_in(dst: u64, src: u64, count: u64) -> u64
+    _mbsnbcpy, _o__mbsnbcpy, _mbsnbcpy_l, _o__mbsnbcpy_l => mbsnbcpy_in(dst: Ptr, src: Ptr, count: Ptr) -> u64
 }
 
 /// `_mbsspn`: NULL is `EINVAL` and 0 (Learn).
@@ -746,7 +747,7 @@ fn mbsspn_in(st: State, s: u64, set: u64, locale: u64) -> u64 {
 mb_l! {
     /// `size_t _mbsspn(const unsigned char *str, const unsigned char
     /// *strCharSet)`
-    _mbsspn, _o__mbsspn, _mbsspn_l, _o__mbsspn_l => mbsspn_in(s: u64, set: u64) -> u64
+    _mbsspn, _o__mbsspn, _mbsspn_l, _o__mbsspn_l => mbsspn_in(s: Ptr, set: Ptr) -> u64
 }
 
 /// `_mbsspnp` (Learn): the first character of `s` not in `set`; NULL when
@@ -764,7 +765,7 @@ fn mbsspnp_in(st: State, s: u64, set: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsspnp(const unsigned char *str, const unsigned
     /// char *charset)` (D896)
-    _mbsspnp, _o__mbsspnp, _mbsspnp_l, _o__mbsspnp_l => mbsspnp_in(s: u64, set: u64) -> u64
+    _mbsspnp, _o__mbsspnp, _mbsspnp_l, _o__mbsspnp_l => mbsspnp_in(s: Ptr, set: Ptr) -> u64
 }
 
 /// `_mbscspn`: NULL is `EINVAL` and 0 (Learn "strcspn, ...: _mbscspn
@@ -779,7 +780,7 @@ fn mbscspn_in(st: State, s: u64, set: u64, locale: u64) -> u64 {
 mb_l! {
     /// `size_t _mbscspn(const unsigned char *str, const unsigned char
     /// *strCharSet)`
-    _mbscspn, _o__mbscspn, _mbscspn_l, _o__mbscspn_l => mbscspn_in(s: u64, set: u64) -> u64
+    _mbscspn, _o__mbscspn, _mbscspn_l, _o__mbscspn_l => mbscspn_in(s: Ptr, set: Ptr) -> u64
 }
 
 /// `_mbspbrk`: NULL is `EINVAL` and NULL (Learn).
@@ -793,7 +794,7 @@ fn mbspbrk_in(st: State, s: u64, set: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbspbrk(const unsigned char *str, const unsigned
     /// char *strCharSet)`
-    _mbspbrk, _o__mbspbrk, _mbspbrk_l, _o__mbspbrk_l => mbspbrk_in(s: u64, set: u64) -> u64
+    _mbspbrk, _o__mbspbrk, _mbspbrk_l, _o__mbspbrk_l => mbspbrk_in(s: Ptr, set: Ptr) -> u64
 }
 
 /// `_mbsrchr`: the last character equal to `c` (a double-byte one as
@@ -808,7 +809,7 @@ fn mbsrchr_in(st: State, s: u64, c: u32, locale: u64) -> u64 {
 
 mb_l! {
     /// `unsigned char *_mbsrchr(const unsigned char *str, unsigned int c)`
-    _mbsrchr, _o__mbsrchr, _mbsrchr_l, _o__mbsrchr_l => mbsrchr_in(s: u64, c: u32) -> u64
+    _mbsrchr, _o__mbsrchr, _mbsrchr_l, _o__mbsrchr_l => mbsrchr_in(s: Ptr, c: u32) -> u64
 }
 
 /// `_mbsstr`: a match starts on a character; NULL is `EINVAL` and NULL
@@ -823,7 +824,7 @@ fn mbsstr_in(st: State, s: u64, sub: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsstr(const unsigned char *str, const unsigned char
     /// *strSearch)`
-    _mbsstr, _o__mbsstr, _mbsstr_l, _o__mbsstr_l => mbsstr_in(s: u64, sub: u64) -> u64
+    _mbsstr, _o__mbsstr, _mbsstr_l, _o__mbsstr_l => mbsstr_in(s: Ptr, sub: Ptr) -> u64
 }
 
 // ---------------------------------------------------------------- compares
@@ -857,25 +858,25 @@ fn mbsicmp_in(st: State, a: u64, b: u64, locale: u64) -> i32 {
 mb_l! {
     /// `int _mbscmp(const unsigned char *string1, const unsigned char
     /// *string2)`
-    _mbscmp, _o__mbscmp, _mbscmp_l, _o__mbscmp_l => mbscmp_in(a: u64, b: u64) -> i32
+    _mbscmp, _o__mbscmp, _mbscmp_l, _o__mbscmp_l => mbscmp_in(a: Ptr, b: Ptr) -> i32
 }
 
 mb_l! {
     /// `int _mbsicmp(const unsigned char *string1, const unsigned char
     /// *string2)`
-    _mbsicmp, _o__mbsicmp, _mbsicmp_l, _o__mbsicmp_l => mbsicmp_in(a: u64, b: u64) -> i32
+    _mbsicmp, _o__mbsicmp, _mbsicmp_l, _o__mbsicmp_l => mbsicmp_in(a: Ptr, b: Ptr) -> i32
 }
 
 mb_l! {
     /// `int _mbscoll(const unsigned char *string1, const unsigned char
     /// *string2)`: `_mbscmp`'s order.
-    _mbscoll, _o__mbscoll, _mbscoll_l, _o__mbscoll_l => mbscmp_in(a: u64, b: u64) -> i32
+    _mbscoll, _o__mbscoll, _mbscoll_l, _o__mbscoll_l => mbscmp_in(a: Ptr, b: Ptr) -> i32
 }
 
 mb_l! {
     /// `int _mbsicoll(const unsigned char *string1, const unsigned char
     /// *string2)`: `_mbsicmp`'s order.
-    _mbsicoll, _o__mbsicoll, _mbsicoll_l, _o__mbsicoll_l => mbsicmp_in(a: u64, b: u64) -> i32
+    _mbsicoll, _o__mbsicoll, _mbsicoll_l, _o__mbsicoll_l => mbsicmp_in(a: Ptr, b: Ptr) -> i32
 }
 
 /// The bytes of the first `n` characters of `s`.
@@ -926,7 +927,7 @@ macro_rules! ncompares {
 
         mb_l! {
             #[doc = concat!("`int ", stringify!($name), "(const unsigned char *string1, const unsigned char *string2, size_t count)` (D896)")]
-            $name, $o_name, $name_l, $o_name_l => $core(a: u64, b: u64, n: u64) -> i32
+            $name, $o_name, $name_l, $o_name_l => $core(a: Ptr, b: Ptr, n: Ptr) -> i32
         }
     )*};
 }
@@ -952,7 +953,7 @@ fn mbslen_in(st: State, s: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `size_t _mbslen(const unsigned char *str)` (D896)
-    _mbslen, _o__mbslen, _mbslen_l, _o__mbslen_l => mbslen_in(s: u64) -> u64
+    _mbslen, _o__mbslen, _mbslen_l, _o__mbslen_l => mbslen_in(s: Ptr) -> u64
 }
 
 /// `_mbsnlen` (Learn "strnlen, ..., _mbsnlen"): the characters of `s`
@@ -966,7 +967,7 @@ fn mbsnlen_in(st: State, s: u64, max: u64, locale: u64) -> u64 {
 mb_l! {
     /// `size_t _mbsnlen(const unsigned char *str, size_t numberOfElements)`
     /// (D896)
-    _mbsnlen, _o__mbsnlen, _mbsnlen_l, _o__mbsnlen_l => mbsnlen_in(s: u64, max: u64) -> u64
+    _mbsnlen, _o__mbsnlen, _mbsnlen_l, _o__mbsnlen_l => mbsnlen_in(s: Ptr, max: Ptr) -> u64
 }
 
 /// `_mbsinc`: the next character, two bytes past a lead byte (Learn).
@@ -982,7 +983,7 @@ fn mbsinc_in(st: State, s: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `unsigned char *_mbsinc(const unsigned char *current)`
-    _mbsinc, _o__mbsinc, _mbsinc_l, _o__mbsinc_l => mbsinc_in(s: u64) -> u64
+    _mbsinc, _o__mbsinc, _mbsinc_l, _o__mbsinc_l => mbsinc_in(s: Ptr) -> u64
 }
 
 /// `_mbsninc` (Learn): `s` advanced by `count` characters, never past its
@@ -997,7 +998,7 @@ fn mbsninc_in(st: State, s: u64, count: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsninc(const unsigned char *str, size_t count)`
     /// (D896)
-    _mbsninc, _o__mbsninc, _mbsninc_l, _o__mbsninc_l => mbsninc_in(s: u64, count: u64) -> u64
+    _mbsninc, _o__mbsninc, _mbsninc_l, _o__mbsninc_l => mbsninc_in(s: Ptr, count: Ptr) -> u64
 }
 
 /// `_mbsdec` (Learn): the character before `current`, walking from
@@ -1016,7 +1017,7 @@ fn mbsdec_in(st: State, start: u64, current: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsdec(const unsigned char *start, const unsigned
     /// char *current)` (D896)
-    _mbsdec, _o__mbsdec, _mbsdec_l, _o__mbsdec_l => mbsdec_in(start: u64, current: u64) -> u64
+    _mbsdec, _o__mbsdec, _mbsdec_l, _o__mbsdec_l => mbsdec_in(start: Ptr, current: Ptr) -> u64
 }
 
 /// `_mbsnextc` (Learn): the character at `s`, a lead byte and its trail
@@ -1036,7 +1037,7 @@ fn mbsnextc_in(st: State, s: u64, locale: u64) -> u32 {
 
 mb_l! {
     /// `unsigned int _mbsnextc(const unsigned char *str)` (D896)
-    _mbsnextc, _o__mbsnextc, _mbsnextc_l, _o__mbsnextc_l => mbsnextc_in(s: u64) -> u32
+    _mbsnextc, _o__mbsnextc, _mbsnextc_l, _o__mbsnextc_l => mbsnextc_in(s: Ptr) -> u32
 }
 
 /// `_mbsnbcnt` and `_mbsnccnt` (Learn): the bytes of the first `count`
@@ -1065,12 +1066,12 @@ fn mbsnccnt_in(st: State, s: u64, count: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `size_t _mbsnbcnt(const unsigned char *str, size_t number)` (D896)
-    _mbsnbcnt, _o__mbsnbcnt, _mbsnbcnt_l, _o__mbsnbcnt_l => mbsnbcnt_in(s: u64, count: u64) -> u64
+    _mbsnbcnt, _o__mbsnbcnt, _mbsnbcnt_l, _o__mbsnbcnt_l => mbsnbcnt_in(s: Ptr, count: Ptr) -> u64
 }
 
 mb_l! {
     /// `size_t _mbsnccnt(const unsigned char *str, size_t number)` (D896)
-    _mbsnccnt, _o__mbsnccnt, _mbsnccnt_l, _o__mbsnccnt_l => mbsnccnt_in(s: u64, count: u64) -> u64
+    _mbsnccnt, _o__mbsnccnt, _mbsnccnt_l, _o__mbsnccnt_l => mbsnccnt_in(s: Ptr, count: Ptr) -> u64
 }
 
 // ----------------------------------------------------------- in place
@@ -1088,7 +1089,7 @@ fn mbsrev_in(st: State, s: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `unsigned char *_mbsrev(unsigned char *str)`
-    _mbsrev, _o__mbsrev, _mbsrev_l, _o__mbsrev_l => mbsrev_in(s: u64) -> u64
+    _mbsrev, _o__mbsrev, _mbsrev_l, _o__mbsrev_l => mbsrev_in(s: Ptr) -> u64
 }
 
 /// `_mbslwr` and `_mbsupr` (Learn): each single-byte character through
@@ -1112,12 +1113,12 @@ fn mbsupr_in(st: State, s: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `unsigned char *_mbslwr(unsigned char *str)` (D896)
-    _mbslwr, _o__mbslwr, _mbslwr_l, _o__mbslwr_l => mbslwr_in(s: u64) -> u64
+    _mbslwr, _o__mbslwr, _mbslwr_l, _o__mbslwr_l => mbslwr_in(s: Ptr) -> u64
 }
 
 mb_l! {
     /// `unsigned char *_mbsupr(unsigned char *str)` (D896)
-    _mbsupr, _o__mbsupr, _mbsupr_l, _o__mbsupr_l => mbsupr_in(s: u64) -> u64
+    _mbsupr, _o__mbsupr, _mbsupr_l, _o__mbsupr_l => mbsupr_in(s: Ptr) -> u64
 }
 
 /// `crt::secure::in_place`'s checks over the string at `s` of `size`
@@ -1155,12 +1156,12 @@ fn mbsupr_s_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
 
 mb_l! {
     /// `errno_t _mbslwr_s(unsigned char *str, size_t numberOfElements)`
-    _mbslwr_s, _o__mbslwr_s, _mbslwr_s_l, _o__mbslwr_s_l => mbslwr_s_in(s: u64, size: u64) -> i32
+    _mbslwr_s, _o__mbslwr_s, _mbslwr_s_l, _o__mbslwr_s_l => mbslwr_s_in(s: Ptr, size: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsupr_s(unsigned char *str, size_t numberOfElements)`
-    _mbsupr_s, _o__mbsupr_s, _mbsupr_s_l, _o__mbsupr_s_l => mbsupr_s_in(s: u64, size: u64) -> i32
+    _mbsupr_s, _o__mbsupr_s, _mbsupr_s_l, _o__mbsupr_s_l => mbsupr_s_in(s: Ptr, size: Ptr) -> i32
 }
 
 /// The fill character of `_mbsset` and friends: `c` when it is a character
@@ -1223,19 +1224,19 @@ fn mbsnbset_in(st: State, s: u64, c: u32, count: u64, locale: u64) -> u64 {
 
 mb_l! {
     /// `unsigned char *_mbsset(unsigned char *str, unsigned int c)` (D896)
-    _mbsset, _o__mbsset, _mbsset_l, _o__mbsset_l => mbsset_in(s: u64, c: u32) -> u64
+    _mbsset, _o__mbsset, _mbsset_l, _o__mbsset_l => mbsset_in(s: Ptr, c: u32) -> u64
 }
 
 mb_l! {
     /// `unsigned char *_mbsnset(unsigned char *str, unsigned int c, size_t
     /// count)` (D896)
-    _mbsnset, _o__mbsnset, _mbsnset_l, _o__mbsnset_l => mbsnset_in(s: u64, c: u32, count: u64) -> u64
+    _mbsnset, _o__mbsnset, _mbsnset_l, _o__mbsnset_l => mbsnset_in(s: Ptr, c: u32, count: Ptr) -> u64
 }
 
 mb_l! {
     /// `unsigned char *_mbsnbset(unsigned char *str, unsigned int c, size_t
     /// count)` (D896)
-    _mbsnbset, _o__mbsnbset, _mbsnbset_l, _o__mbsnbset_l => mbsnbset_in(s: u64, c: u32, count: u64) -> u64
+    _mbsnbset, _o__mbsnbset, _mbsnbset_l, _o__mbsnbset_l => mbsnbset_in(s: Ptr, c: u32, count: Ptr) -> u64
 }
 
 /// The `_s` fills: [`in_place_s`]'s checks, then the plain fill.
@@ -1266,19 +1267,19 @@ fn mbsnbset_s_in(st: State, s: u64, size: u64, c: u32, count: u64, locale: u64) 
 mb_l! {
     /// `errno_t _mbsset_s(unsigned char *str, size_t size, unsigned int c)`
     /// (D896)
-    _mbsset_s, _o__mbsset_s, _mbsset_s_l, _o__mbsset_s_l => mbsset_s_in(s: u64, size: u64, c: u32) -> i32
+    _mbsset_s, _o__mbsset_s, _mbsset_s_l, _o__mbsset_s_l => mbsset_s_in(s: Ptr, size: Ptr, c: u32) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsnset_s(unsigned char *str, size_t size, unsigned int c,
     /// size_t count)` (D896)
-    _mbsnset_s, _o__mbsnset_s, _mbsnset_s_l, _o__mbsnset_s_l => mbsnset_s_in(s: u64, size: u64, c: u32, count: u64) -> i32
+    _mbsnset_s, _o__mbsnset_s, _mbsnset_s_l, _o__mbsnset_s_l => mbsnset_s_in(s: Ptr, size: Ptr, c: u32, count: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsnbset_s(unsigned char *str, size_t size, unsigned int c,
     /// size_t count)` (D896)
-    _mbsnbset_s, _o__mbsnbset_s, _mbsnbset_s_l, _o__mbsnbset_s_l => mbsnbset_s_in(s: u64, size: u64, c: u32, count: u64) -> i32
+    _mbsnbset_s, _o__mbsnbset_s, _mbsnbset_s_l, _o__mbsnbset_s_l => mbsnbset_s_in(s: Ptr, size: Ptr, c: u32, count: Ptr) -> i32
 }
 
 // ------------------------------------------------- copies and concatenation
@@ -1350,37 +1351,37 @@ fn mbsnbcat_s_in(st: State, dst: u64, size: u64, src: u64, count: u64, locale: u
 mb_l! {
     /// `errno_t _mbscpy_s(unsigned char *dest, size_t size, const unsigned
     /// char *src)` (D896)
-    _mbscpy_s, _o__mbscpy_s, _mbscpy_s_l, _o__mbscpy_s_l => mbscpy_s_in(dst: u64, size: u64, src: u64) -> i32
+    _mbscpy_s, _o__mbscpy_s, _mbscpy_s_l, _o__mbscpy_s_l => mbscpy_s_in(dst: Ptr, size: Ptr, src: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbscat_s(unsigned char *dest, size_t size, const unsigned
     /// char *src)` (D896)
-    _mbscat_s, _o__mbscat_s, _mbscat_s_l, _o__mbscat_s_l => mbscat_s_in(dst: u64, size: u64, src: u64) -> i32
+    _mbscat_s, _o__mbscat_s, _mbscat_s_l, _o__mbscat_s_l => mbscat_s_in(dst: Ptr, size: Ptr, src: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsnbcpy_s(unsigned char *dest, size_t size, const unsigned
     /// char *src, size_t count)` (D896)
-    _mbsnbcpy_s, _o__mbsnbcpy_s, _mbsnbcpy_s_l, _o__mbsnbcpy_s_l => mbsnbcpy_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    _mbsnbcpy_s, _o__mbsnbcpy_s, _mbsnbcpy_s_l, _o__mbsnbcpy_s_l => mbsnbcpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsncpy_s(unsigned char *dest, size_t size, const unsigned
     /// char *src, size_t count)` (D896)
-    _mbsncpy_s, _o__mbsncpy_s, _mbsncpy_s_l, _o__mbsncpy_s_l => mbsncpy_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    _mbsncpy_s, _o__mbsncpy_s, _mbsncpy_s_l, _o__mbsncpy_s_l => mbsncpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsncat_s(unsigned char *dest, size_t size, const unsigned
     /// char *src, size_t count)` (D896)
-    _mbsncat_s, _o__mbsncat_s, _mbsncat_s_l, _o__mbsncat_s_l => mbsncat_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    _mbsncat_s, _o__mbsncat_s, _mbsncat_s_l, _o__mbsncat_s_l => mbsncat_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 mb_l! {
     /// `errno_t _mbsnbcat_s(unsigned char *dest, size_t size, const unsigned
     /// char *src, size_t count)` (D896)
-    _mbsnbcat_s, _o__mbsnbcat_s, _mbsnbcat_s_l, _o__mbsnbcat_s_l => mbsnbcat_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    _mbsnbcat_s, _o__mbsnbcat_s, _mbsnbcat_s_l, _o__mbsnbcat_s_l => mbsnbcat_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 /// `_mbsncpy` (Learn "strncpy, ..., _mbsncpy"): the first `count`
@@ -1407,7 +1408,7 @@ fn mbsncpy_in(st: State, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsncpy(unsigned char *dest, const unsigned char
     /// *src, size_t count)` (D896)
-    _mbsncpy, _o__mbsncpy, _mbsncpy_l, _o__mbsncpy_l => mbsncpy_in(dst: u64, src: u64, count: u64) -> u64
+    _mbsncpy, _o__mbsncpy, _mbsncpy_l, _o__mbsncpy_l => mbsncpy_in(dst: Ptr, src: Ptr, count: Ptr) -> u64
 }
 
 /// `_mbsncat` (Learn "strncat, ..., _mbsncat"): the first `count`
@@ -1427,7 +1428,7 @@ fn mbsncat_in(st: State, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsncat(unsigned char *dest, const unsigned char
     /// *src, size_t count)` (D896)
-    _mbsncat, _o__mbsncat, _mbsncat_l, _o__mbsncat_l => mbsncat_in(dst: u64, src: u64, count: u64) -> u64
+    _mbsncat, _o__mbsncat, _mbsncat_l, _o__mbsncat_l => mbsncat_in(dst: Ptr, src: Ptr, count: Ptr) -> u64
 }
 
 /// `_mbsnbcat` (Learn): the whole characters within the first `count`
@@ -1449,7 +1450,7 @@ fn mbsnbcat_in(st: State, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbsnbcat(unsigned char *dest, const unsigned char
     /// *src, size_t count)` (D896)
-    _mbsnbcat, _o__mbsnbcat, _mbsnbcat_l, _o__mbsnbcat_l => mbsnbcat_in(dst: u64, src: u64, count: u64) -> u64
+    _mbsnbcat, _o__mbsnbcat, _mbsnbcat_l, _o__mbsnbcat_l => mbsnbcat_in(dst: Ptr, src: Ptr, count: Ptr) -> u64
 }
 
 // ------------------------------------------------------------------ tokens
@@ -1458,19 +1459,19 @@ mb_l! {
 /// "strtok, ..., _mbstok"): delimiters are characters of `delim`; the
 /// delimiter after the token, one or two bytes, becomes NULs.
 fn tok(st: State, s: u64, delim: u64, ctx: u64, locale: u64) -> u64 {
-    let p = if s != 0 { s } else { ptr::read_u64(ctx) };
+    let p = if s != 0 { s } else { ptr::read_ptr(ctx) };
     if p == 0 {
         return 0;
     }
     let bytes = cstr(p);
     let Some((start, end, next)) = mbs::token(bytes, cstr(delim), lead_of(st, locale)) else {
-        ptr::write_u64(ctx, 0);
+        ptr::write_ptr(ctx, 0);
         return 0;
     };
     for i in end..next {
         GuestPtr::<u8>::new(p).add(i).write(0);
     }
-    ptr::write_u64(ctx, p + next as u64);
+    ptr::write_ptr(ctx, p + next as u64);
     p + start as u64
 }
 
@@ -1487,14 +1488,14 @@ fn mbstok_in(st: State, s: u64, delim: u64, locale: u64) -> u64 {
 mb_l! {
     /// `unsigned char *_mbstok(unsigned char *str, const unsigned char
     /// *strDelimit)` (D896)
-    _mbstok, _o__mbstok, _mbstok_l, _o__mbstok_l => mbstok_in(s: u64, delim: u64) -> u64
+    _mbstok, _o__mbstok, _mbstok_l, _o__mbstok_l => mbstok_in(s: Ptr, delim: Ptr) -> u64
 }
 
 /// `_mbstok_s` (Learn "strtok_s, ..., _mbstok_s"): the position at
 /// `*context`; a NULL `delim` or `context`, or a NULL `str` with a NULL
 /// `*context`, is the invalid parameter, NULL with `EINVAL`.
 fn mbstok_s_in(st: State, s: u64, delim: u64, context: u64, locale: u64) -> u64 {
-    if delim == 0 || context == 0 || (s == 0 && ptr::read_u64(context) == 0) {
+    if delim == 0 || context == 0 || (s == 0 && ptr::read_ptr(context) == 0) {
         return invalid::fail_in(st, 0);
     }
     tok(st, s, delim, context, locale)
@@ -1503,5 +1504,5 @@ fn mbstok_s_in(st: State, s: u64, delim: u64, context: u64, locale: u64) -> u64 
 mb_l! {
     /// `unsigned char *_mbstok_s(unsigned char *str, const unsigned char
     /// *strDelimit, unsigned char **context)` (D896)
-    _mbstok_s, _o__mbstok_s, _mbstok_s_l, _o__mbstok_s_l => mbstok_s_in(s: u64, delim: u64, context: u64) -> u64
+    _mbstok_s, _o__mbstok_s, _mbstok_s_l, _o__mbstok_s_l => mbstok_s_in(s: Ptr, delim: Ptr, context: Ptr) -> u64
 }

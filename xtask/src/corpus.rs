@@ -264,6 +264,8 @@ mod tests {
             stdin: None,
             compare: Vec::new(),
             oracle: true,
+            golden_of: None,
+            golden_lines: Vec::new(),
             files: files.iter().map(|f| f.to_string()).collect(),
             source,
             inputs: Vec::new(),

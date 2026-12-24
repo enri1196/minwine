@@ -7,12 +7,12 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn NtClose(handle: u64) -> u32;
-    fn NtOpenKey(key: u64, access: u32, oa: u64) -> u32;
-    fn NtEnumerateKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
-    fn NtQueryValueKey(key: u64, name: u64, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+    fn NtClose(handle: SPtr) -> u32;
+    fn NtOpenKey(key: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtEnumerateKey(key: SPtr, index: u32, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
+    fn NtQueryValueKey(key: SPtr, name: Ptr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
 }
 
 // The ProcessHeap of this crate's scratch buffers (D682 item 2).

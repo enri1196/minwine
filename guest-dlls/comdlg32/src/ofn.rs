@@ -18,6 +18,7 @@ use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
 use crate::text::{self, W};
 use crate::tpl::{self, Tpl};
+use nt_types::Ptr;
 
 // OFN_* (commdlg.h).
 const OFN_READONLY: u32 = 0x1;
@@ -86,25 +87,29 @@ type Ofn = GuestPtr<OpenFileNameW>;
 
 /// `BOOL GetOpenFileNameW(LPOPENFILENAMEW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOpenFileNameW(p: u64) -> u32 {
+pub extern "system" fn GetOpenFileNameW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p, false, false)
 }
 
 /// `BOOL GetSaveFileNameW(LPOPENFILENAMEW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSaveFileNameW(p: u64) -> u32 {
+pub extern "system" fn GetSaveFileNameW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p, true, false)
 }
 
 /// `BOOL GetOpenFileNameA(LPOPENFILENAMEA)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOpenFileNameA(p: u64) -> u32 {
+pub extern "system" fn GetOpenFileNameA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p, false, true)
 }
 
 /// `BOOL GetSaveFileNameA(LPOPENFILENAMEA)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSaveFileNameA(p: u64) -> u32 {
+pub extern "system" fn GetSaveFileNameA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p, true, true)
 }
 
@@ -187,24 +192,24 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     let initial = if buf == 0 {
         text::new()
     } else if ansi {
-        let n = (0..max).find(|&i| GuestPtr::<u8>::new(buf).add(i).read() == 0).unwrap_or(max);
-        text::from_a(buf, n)
+        let n = (0..max).find(|&i| GuestPtr::<u8>::new(nt_types::wide(buf)).add(i).read() == 0).unwrap_or(max);
+        text::from_a(nt_types::wide(buf), n)
     } else {
-        text::read_max(buf, max)
+        text::read_max(nt_types::wide(buf), max)
     };
     if name::has_invalid(&initial) {
         return fail(err::FNERR_INVALIDFILENAME);
     }
     let mut spec = file::Spec::new(save);
-    spec.owner = field!(o, OpenFileNameW.owner).read();
-    spec.title = string(field!(o, OpenFileNameW.title).read(), ansi);
-    let blk = block(field!(o, OpenFileNameW.filter).read(), ansi);
+    spec.owner = nt_types::wide(field!(o, OpenFileNameW.owner).read());
+    spec.title = string(nt_types::wide(field!(o, OpenFileNameW.title).read()), ansi);
+    let blk = block(nt_types::wide(field!(o, OpenFileNameW.filter).read()), ansi);
     for (d, pat) in filter::Filters::new(&blk).iter() {
         spec.filters.push((text::of(d), text::of(pat)));
     }
     let index = field!(o, OpenFileNameW.filter_index).read() as usize;
     spec.filter = index.saturating_sub(1).min(spec.filters.len().saturating_sub(1));
-    let dir = string(field!(o, OpenFileNameW.initial_dir).read(), ansi);
+    let dir = string(nt_types::wide(field!(o, OpenFileNameW.initial_dir).read()), ansi);
     let has_folder = initial.iter().any(|&c| c == u16::from(b'\\') || c == u16::from(b'/'));
     if has_folder && name::root_len(&initial) > 0 {
         spec.folder = text::of(name::parent(&initial));
@@ -224,7 +229,7 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     }
     let def = field!(o, OpenFileNameW.def_ext).read();
     let def_ext = (def != 0).then(|| {
-        let e = string(def, ansi);
+        let e = string(nt_types::wide(def), ansi);
         e.strip_prefix(&[u16::from(b'.')]).map_or(e.clone(), text::of)
     });
     spec.def_ext = def_ext.clone();
@@ -245,7 +250,7 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
             spec.opts |= e;
         }
     }
-    let call = Call { ofn: p, ansi, hook, def_ext, child: Cell::new(0) };
+    let call = Call { ofn: p, ansi, hook: nt_types::wide(hook), def_ext, child: Cell::new(0) };
     spec.host = Host::Ofn(&call as *const Call as u64);
     let ended = file::run(spec);
     if ended.failed {
@@ -315,9 +320,9 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     } else if let Some(n) = result::too_small(needed, max) {
         if max >= 1 {
             if call.ansi && max < 2 {
-                ptr::write_u8(buf, n as u8);
+                ptr::write_u8(nt_types::wide(buf), n as u8);
             } else {
-                ptr::write_u16(buf, n);
+                ptr::write_u16(nt_types::wide(buf), n);
             }
         }
         return Err(err::FNERR_BUFFERTOOSMALL);
@@ -325,7 +330,7 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     match &bytes {
         Some(b) => {
             if buf != 0 {
-                ptr::write_bytes(GuestPtr::new(buf), b);
+                ptr::write_bytes(GuestPtr::new(nt_types::wide(buf)), b);
             }
             // The offsets in bytes: the lengths of the prefixes.
             let count = |u: &[u16]| text::to_a(u).len() as u16;
@@ -340,7 +345,7 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
         }
         None if buf == 0 => {}
         None => {
-            let s = ptr::GuestSlice::<u16>::new(GuestPtr::new(buf), units.len());
+            let s = ptr::GuestSlice::<u16>::new(GuestPtr::new(nt_types::wide(buf)), units.len());
             for (i, &c) in units.iter().enumerate() {
                 s.set(i, c);
             }
@@ -353,9 +358,9 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     if title != 0 && !multi {
         let n = name::file_name(&out.paths[0]);
         if call.ansi {
-            let _ = text::write_a(title, title_max, n);
+            let _ = text::write_a(nt_types::wide(title), title_max, n);
         } else {
-            let _ = text::write(title, title_max, n);
+            let _ = text::write(nt_types::wide(title), title_max, n);
         }
     }
     field!(o, OpenFileNameW.filter_index).write(out.filter as u32 + 1);
@@ -398,7 +403,11 @@ fn cdn(c: &Call, h: u64, code: u32) -> u64 {
     if child == 0 {
         return 0;
     }
-    let mut n = OfNotifyW { hdr: NmHdr { hwnd_from: h, id_from: 0, code, _pad0: 0 }, ofn: c.ofn, file: 0 };
+    let mut n = OfNotifyW {
+        hdr: NmHdr { hwnd_from: nt_types::narrow(h), id_from: 0, code, _pad0: Default::default() },
+        ofn: nt_types::narrow(c.ofn),
+        file: 0,
+    };
     let np = GuestPtr::of(&mut n);
     k::SetWindowLongPtrW(child, file::DWLP_MSGRESULT, 0);
     let r = k::SendMessageW(child, file::WM_NOTIFY, 0, np.addr());
@@ -441,7 +450,7 @@ pub fn notify(call: u64, h: u64, e: Event) -> u32 {
             let name = text::z(&text::lit("commdlg_help"));
             let msg = k::RegisterWindowMessageW(text::addr(&name));
             if owner != 0 && msg != 0 {
-                k::SendMessageW(owner, msg, h, c.ofn);
+                k::SendMessageW(nt_types::wide(owner), msg, h, c.ofn);
             }
             0
         }

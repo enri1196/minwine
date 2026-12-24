@@ -6,6 +6,9 @@
 //! value is an ABI break and must be recorded in `docs/abi.md`.
 
 #![no_std]
+// On i686 only the ported structures are re-exported (D1127); the rest stay
+// in their modules, unused.
+#![cfg_attr(target_pointer_width = "32", allow(dead_code, unused_imports))]
 
 pub mod abi;
 pub mod console;
@@ -28,9 +31,11 @@ pub mod sync;
 pub mod syscall;
 pub mod tpm;
 pub mod vulkan;
+pub mod width;
 
 pub use status::NtStatus;
 pub use syscall::{Class, MAX_ARGS, RawCall, SYSCALLS, SyscallDesc, Sysno};
+pub use width::{Ptr, SPtr, narrow, pick, wide, wide_s};
 
 /// A guest handle value as the guest sees it.
 ///

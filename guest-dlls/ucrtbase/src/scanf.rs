@@ -13,6 +13,8 @@
 //! entry point has an `_o_` twin over the same core (D154, D888, D890).
 
 use core::cell::Cell;
+use guest_common::ptr::VaList;
+use nt_types::Ptr;
 
 use crt::scanf::{self, Config, EOF, Scan};
 use guest_common::ptr::{self, GuestPtr};
@@ -23,14 +25,16 @@ use crate::{invalid, locale};
 
 /// The `va_list` and the stores, shared by every input.
 pub(crate) struct Args {
-    pub(crate) va: u64,
+    pub(crate) va: VaList,
 }
 
 impl Args {
+    pub(crate) fn new(va: u64) -> Args {
+        Args { va: VaList::new(va) }
+    }
+
     pub(crate) fn arg(&mut self) -> u64 {
-        let v = ptr::read_u64(self.va);
-        self.va += 8;
-        v
+        self.va.arg()
     }
 }
 
@@ -117,6 +121,8 @@ pub(crate) fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
 }
 
 impl Scan for StrScan {
+    const X86: bool = cfg!(target_arch = "x86");
+
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)
     }
@@ -222,6 +228,8 @@ impl StreamScan<'_> {
 }
 
 impl Scan for StreamScan<'_> {
+    const X86: bool = cfg!(target_arch = "x86");
+
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)
     }
@@ -270,7 +278,7 @@ fn common_vsscanf(st: State, options: u64, input: u64, count: u64, format: u64, 
         fmt_end: Cell::new(usize::MAX),
         input,
         len: usize::try_from(count).unwrap_or(usize::MAX),
-        args: Args { va },
+        args: Args::new(va),
     };
     scanf::scan_with(&mut s, Config::ucrt(options, wide)).result
 }
@@ -285,7 +293,7 @@ fn common_vfscanf(st: State, options: u64, file: u64, format: u64, va: u64, wide
             fmt: Format { addr: format, wide },
             fmt_end: Cell::new(usize::MAX),
             stream,
-            args: Args { va },
+            args: Args::new(va),
             window: [const { Cell::new((0, [0; 4], 0)) }; WINDOW],
             start: Cell::new(0),
             len: Cell::new(0),
@@ -309,7 +317,7 @@ twin! {
     /// `int __stdio_common_vsscanf(unsigned __int64 options, const char *input,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsscanf, _o___stdio_common_vsscanf =>
-        vsscanf_in(options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vsscanf_in(options: u64, input: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vswscanf_in(st: State, options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -320,7 +328,7 @@ twin! {
     /// `int __stdio_common_vswscanf(unsigned __int64 options, const wchar_t
     /// *input, size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswscanf, _o___stdio_common_vswscanf =>
-        vswscanf_in(options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vswscanf_in(options: u64, input: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vfscanf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -331,7 +339,7 @@ twin! {
     /// `int __stdio_common_vfscanf(unsigned __int64 options, FILE *stream,
     /// const char *format, _locale_t locale, va_list args)`
     __stdio_common_vfscanf, _o___stdio_common_vfscanf =>
-        vfscanf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfscanf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vfwscanf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -342,5 +350,5 @@ twin! {
     /// `int __stdio_common_vfwscanf(unsigned __int64 options, FILE *stream,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vfwscanf, _o___stdio_common_vfwscanf =>
-        vfwscanf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfwscanf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }

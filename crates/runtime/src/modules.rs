@@ -44,13 +44,15 @@ use pe::{Image, Symbol};
 
 use crate::RunError;
 use crate::image::{Contents, ImageFile, Opened};
-use crate::process::{reserve_image, write_image};
+use crate::process::{reserve_image, reserve_preferred, write_image};
 use crate::vm::{Host, MemType, Protect, Vm, VmError};
 
 /// The NT paths of the directories DLLs are searched in.
 #[cfg(test)]
 pub const APP: &str = r"\??\C:\app\";
 pub const SYSTEM32: &str = r"\??\C:\Windows\System32\";
+/// Where a process whose exe is i386 finds the system's DLLs (D1126).
+pub const SYSWOW64: &str = r"\??\C:\Windows\SysWOW64\";
 
 /// The syscall number the fail-closed thunks call (D54).
 const THUNK_SYSNO: u32 = nt_types::Sysno::MinwineFailClosedThunk as u32;
@@ -362,14 +364,15 @@ impl ThunkPool {
     const REGION: u64 = 0x1_0000;
     const PER_REGION: usize = (Self::REGION as usize - thunks::STUB_SIZE) / thunks::THUNK_SIZE;
 
-    fn get<H: Host>(&mut self, vm: &mut Vm<H>, name: String) -> Result<u64, VmError> {
+    fn get<H: Host>(&mut self, vm: &mut Vm<H>, name: String, wow64: bool) -> Result<u64, VmError> {
         if self.names.len() >= MAX_THUNKS {
             return Err(VmError::NoMemory { size: thunks::THUNK_SIZE as u64 });
         }
         if self.regions.last().is_none_or(|r| r.1 >= Self::PER_REGION) {
             let b = vm.reserve(None, Self::REGION, MemType::Private, Protect::ReadWrite)?;
             vm.commit(b, Self::REGION, Protect::ReadWrite)?;
-            vm.write(b, &thunks::stub(THUNK_SYSNO))?;
+            let stub = if wow64 { thunks::stub32(THUNK_SYSNO) } else { thunks::stub(THUNK_SYSNO) };
+            vm.write(b, &stub)?;
             vm.protect(b, Self::REGION, Protect::ExecuteRead)?;
             self.regions.push((b, 0));
         }
@@ -422,6 +425,11 @@ pub struct Modules {
     /// The process was created by `NtCreateUserProcess`, which takes a DLL
     /// as its image (D991): the main image may be one.
     dll_main_image: bool,
+    /// The exe's preferred range, held by [`Modules::hold_exe_range`].
+    exe_range: Option<u64>,
+    /// The exe is i386 (WoW64, D1126): every module is a PE32 image from
+    /// SysWOW64, and nothing 64-bit is bound into one (D1130).
+    wow64: bool,
 }
 
 /// An export redirect (D790, generic since D837): loads of the DLL at
@@ -486,6 +494,22 @@ pub struct Loaded {
 impl Modules {
     pub fn new() -> Self {
         Modules { pin_new: true, ..Self::default() }
+    }
+
+    /// The process's exe is i386 (D1126): set before ntdll loads.
+    pub fn set_wow64(&mut self) {
+        self.wow64 = true;
+    }
+
+    pub fn is_wow64(&self) -> bool {
+        self.wow64
+    }
+
+    /// Parse an image as this process loads it: PE32+ x86-64, or PE32 i386
+    /// in a WoW64 process.
+    fn parse(&self, bytes: &[u8]) -> Result<Image, LoadError> {
+        let r = if self.wow64 { pe::parse_x86(bytes) } else { pe::parse(bytes) };
+        r.map_err(LoadError::Pe)
     }
 
     /// Set before even ntdll is loaded, so every application search uses
@@ -575,6 +599,17 @@ impl Modules {
         })
     }
 
+    /// Hold the range the exe asks for, until [`Modules::load_exe`] takes it.
+    /// Windows maps the exe before any DLL, so a DLL that has to move never
+    /// lands on an exe that cannot (D1135). A range that is taken, or an
+    /// image no exe can be, is left for `load_exe` to answer.
+    pub fn hold_exe_range<E: ModuleEnv>(&mut self, env: &mut E, bytes: &[u8]) -> Result<(), RunError> {
+        if let Ok(image) = self.parse(bytes) {
+            self.exe_range = env.vm(|vm| reserve_preferred(vm, &image))?;
+        }
+        Ok(())
+    }
+
     /// Load the exe from its bytes, with its imports. Returns its image and
     /// base.
     pub fn load_exe<E: ModuleEnv>(
@@ -583,7 +618,7 @@ impl Modules {
         image_path: &str,
         bytes: &[u8],
     ) -> Result<(Image, u64), RunError> {
-        let image = pe::parse(bytes).map_err(LoadError::Pe)?;
+        let image = self.parse(bytes)?;
         let (_, file_name) = image_path.rsplit_once('\\').ok_or_else(|| LoadError::BadFileName(image_path.into()))?;
         loader::process::image_path(file_name)?;
         self.set_application_path(image_path)?;
@@ -723,12 +758,14 @@ impl Modules {
         }
         let (path, file) = match self.open_dll(env, req, &key, search) {
             Ok(found) => found,
-            Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
+            Err(RunError::Load(LoadError::DllNotFound(_)))
+                if static_import && !self.wow64 && thunks::is_known_dll(&key) =>
+            {
                 return self.synthesize(env, &key, added);
             }
             Err(e) => return Err(e),
         };
-        let file = Opened::new(file)?;
+        let file = Opened::new(file, self.wow64)?;
         loader::process::check_image(&file.image, &key, true)?;
         let target = self.redirects.iter().find(|r| path.eq_ignore_ascii_case(&r.module)).map(|r| r.target.clone());
         // Nothing of the file stays but the laid-out image, or its mapping,
@@ -804,8 +841,9 @@ impl Modules {
                         Some(n) => format!("{key}!{n}"),
                         None => format!("{key}!#{}", exports.ordinal_base as usize + index),
                     };
-                    let pool = &mut self.thunks;
-                    env.vm(|vm| pool.get(vm, what)).map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
+                    let (pool, wow64) = (&mut self.thunks, self.wow64);
+                    env.vm(|vm| pool.get(vm, what, wow64))
+                        .map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
                 }
             };
             sites.push((rva, to));
@@ -862,6 +900,9 @@ impl Modules {
                 // System32. One that repeats the application directory or
                 // System32 is not read again.
                 let standard = search.app && search.system32;
+                // A 32-bit process's come from SysWOW64, recorded under
+                // System32, as GetModuleFileNameW reports them (D1128).
+                let nt_system = if self.wow64 { SYSWOW64 } else { SYSTEM32 };
                 let system = r"C:\Windows\System32\";
                 let again = |dir: &str| {
                     dir.eq_ignore_ascii_case(system)
@@ -874,7 +915,7 @@ impl Modules {
                     }
                 }
                 if search.system32 {
-                    c.push((format!("{SYSTEM32}{key}"), format!(r"{system}{key}")));
+                    c.push((format!("{nt_system}{key}"), format!(r"{system}{key}")));
                 }
                 if standard {
                     for dir in self.dll_path.after_system.iter().filter(|d| !again(d)) {
@@ -889,6 +930,13 @@ impl Modules {
             if dos.encode_utf16().count() > ldr::MAX_FULL_NAME {
                 return Err(RunError::Status { what: format!("module name {dos}"), status: NtStatus::NAME_TOO_LONG });
             }
+            // A path under System32 is SysWOW64's for 32-bit code, as its
+            // file calls see it (D1128, D1136).
+            let name: Vec<u16> = nt.encode_utf16().collect();
+            let nt = match nt_abi::wow64::redirect_system32(&name, true) {
+                Some(n) if self.wow64 => String::from_utf16_lossy(&n),
+                _ => nt,
+            };
             match env.open_image(&nt) {
                 Ok(file) => return Ok((dos, file)),
                 Err(s) if not_found(s) => continue,
@@ -939,11 +987,12 @@ impl Modules {
         added: &mut Vec<String>,
     ) -> Result<(), RunError> {
         let ldr_err = |err| RunError::Vm { what: "loader data", err };
+        let x86 = self.wow64;
         if self.ldr.is_none() {
             let r = env.vm(|vm| -> Result<u64, VmError> {
                 let b = vm.reserve(None, LdrRegion::SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(b, LdrRegion::SIZE, Protect::ReadWrite)?;
-                vm.write(b, &ldr::ldr_data(b))?;
+                vm.write(b, &ldr::ldr_data(b, x86))?;
                 Ok(b)
             });
             self.ldr = Some(LdrRegion { base: r.map_err(ldr_err)?, slots: vec![false; MAX_MODULES] });
@@ -971,7 +1020,7 @@ impl Modules {
             original_base: base,
             load_reason: if self.pin_new { Le::LOAD_REASON_STATIC_DEPENDENCY } else { Le::LOAD_REASON_DYNAMIC_LOAD },
         };
-        env.vm(|vm| vm.write(at, &ldr::entry(&info, at))).map_err(ldr_err)?;
+        env.vm(|vm| vm.write(at, &ldr::entry(&info, at, x86))).map_err(ldr_err)?;
         self.loaded.push(LoadedModule {
             name: key.to_string(),
             base,
@@ -1007,18 +1056,25 @@ impl Modules {
         let exe_first = self.loaded.iter().filter(|m| m.is_exe).chain(self.loaded.iter().filter(|m| !m.is_exe));
         let order: Vec<u64> = exe_first.map(addr).collect();
         let init: Vec<u64> = self.init_order.iter().filter_map(|n| self.get(n)).map(addr).collect();
-        let mut writes = ldr::link(region.ldr_addr(), List::Load, &order);
-        writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order));
-        writes.extend(ldr::link(region.ldr_addr(), List::Initialization, &init));
+        // A WoW64 process's lists are 32-bit code's (D1132).
+        let x86 = self.wow64;
+        let mut writes = ldr::link(region.ldr_addr(), List::Load, &order, x86);
+        writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order, x86));
+        writes.extend(ldr::link(region.ldr_addr(), List::Initialization, &init, x86));
         for m in self.loaded.iter().filter(|m| !self.init_order.contains(&m.name)) {
-            writes.push(ldr::unlink(addr(m), List::Initialization));
+            writes.push(ldr::unlink(addr(m), List::Initialization, x86));
         }
         env.vm(|vm| -> Result<(), VmError> {
-            // One 16-byte `LIST_ENTRY` store each, in this order.
+            // One `LIST_ENTRY` store each (16 bytes, 8 in x86), in this order.
             for (at, flink, blink) in writes {
-                let mut b = [0u8; ListEntry::SIZE];
-                ListEntry { flink, blink }.write_to(&mut b);
-                vm.write(at, &b)?;
+                if x86 {
+                    let b = [(flink as u32).to_le_bytes(), (blink as u32).to_le_bytes()].concat();
+                    vm.write(at, &b)?;
+                } else {
+                    let mut b = [0u8; ListEntry::SIZE];
+                    ListEntry { flink, blink }.write_to(&mut b);
+                    vm.write(at, &b)?;
+                }
             }
             Ok(())
         })
@@ -1028,7 +1084,8 @@ impl Modules {
     /// Set bits in a module's LDR `Flags`.
     fn set_ldr_flags<E: ModuleEnv>(&self, env: &mut E, key: &str, set: u32) {
         let (Some(region), Some(m)) = (&self.ldr, self.get(key)) else { return };
-        let at = region.slot_addr(m.slot) + (offset_of!(LdrSlot, entry) + offset_of!(Le, flags)) as u64;
+        let flags = if self.wow64 { Le::x86_offset("flags") } else { offset_of!(Le, flags) };
+        let at = region.slot_addr(m.slot) + (offset_of!(LdrSlot, entry) + flags) as u64;
         env.vm(|vm| {
             let mut b = [0u8; 4];
             if vm.read(at, &mut b).is_ok() {
@@ -1058,7 +1115,10 @@ impl Modules {
         if self.get(key).is_some() {
             return Err(LoadError::DuplicateModule(key.to_string()).into());
         }
-        let base = env.vm(|vm| mapped.reserve(vm, image))?;
+        let base = match self.exe_range.take_if(|_| is_exe) {
+            Some(b) => b,
+            None => env.vm(|vm| mapped.reserve(vm, image))?,
+        };
         let entry = (image.entry_rva != 0).then(|| base + image.entry_rva as u64);
         let (tls, callbacks) = match self.assign_tls(&mut mapped, image, base) {
             Ok(t) => t,
@@ -1104,11 +1164,11 @@ impl Modules {
         // kernelbase): load it, as Windows does, and bind again. Each round
         // loads one more module, so this ends.
         let slots = loop {
-            let (table, thunk_pool) = (&self.table, &mut self.thunks);
+            let (table, thunk_pool, wow64) = (&self.table, &mut self.thunks, self.wow64);
             let r = env.vm(|vm| {
                 loader::resolve_imports(&imports, key, table, |e| match e {
                     LoadError::ExportNotFound { dll, symbol } => {
-                        thunk_pool.get(vm, format!("{dll}!{symbol}")).map_err(|_| LoadError::TooManyModules)
+                        thunk_pool.get(vm, format!("{dll}!{symbol}"), wow64).map_err(|_| LoadError::TooManyModules)
                     }
                     e => Err(e),
                 })
@@ -1129,7 +1189,14 @@ impl Modules {
         };
         for (rva, address) in slots {
             // `pe::imports` checked that every slot lies in the image.
-            mapped.write(rva, &address.to_le_bytes());
+            if image.pe32plus {
+                mapped.write(rva, &address.to_le_bytes());
+            } else {
+                // A PE32 image has 4-byte slots (D1126).
+                let address = u32::try_from(address)
+                    .map_err(|_| LoadError::Pe(pe::PeError::BadImportDirectory { reason: "IAT value above 4 GiB" }))?;
+                mapped.write(rva, &address.to_le_bytes());
+            }
         }
         env.vm(|vm| mapped.place(vm, image, base))?;
         Ok(base)
@@ -1180,11 +1247,16 @@ impl Modules {
         if self.tls_threads.iter().any(|t| t.teb == teb_addr) {
             return Ok(());
         }
+        let slot32 = self.tls_slot32(teb_addr);
         let array = env
             .vm(|vm| -> Result<u64, VmError> {
                 let a = vm.reserve(None, TLS_ARRAY_SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(a, TLS_ARRAY_SIZE, Protect::ReadWrite)?;
                 vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &a.to_le_bytes())?;
+                // 32-bit code reads the TEB32's pointer (D1132).
+                if let Some(at) = slot32 {
+                    vm.write(at, &(a as u32).to_le_bytes())?;
+                }
                 Ok(a)
             })
             .map_err(|err| RunError::Vm { what: "static TLS", err })?;
@@ -1198,13 +1270,27 @@ impl Modules {
     pub fn remove_thread<E: ModuleEnv>(&mut self, env: &mut E, teb_addr: u64) {
         let Some(i) = self.tls_threads.iter().position(|t| t.teb == teb_addr) else { return };
         let t = self.tls_threads.remove(i);
+        let slot32 = self.tls_slot32(teb_addr);
         env.vm(|vm| {
             for &b in t.blocks.values() {
                 let _ = vm.release(b);
             }
             let _ = vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &0u64.to_le_bytes());
+            if let Some(at) = slot32 {
+                let _ = vm.write(at, &0u32.to_le_bytes());
+            }
             let _ = vm.release(t.array);
         });
+    }
+
+    /// In a WoW64 process, the TEB32's `ThreadLocalStoragePointer` of the
+    /// thread whose TEB64 is at `teb_addr`.
+    fn tls_slot32(&self, teb_addr: u64) -> Option<u64> {
+        self.wow64.then(|| {
+            teb_addr
+                + u64::from(loader::process::x86::TEB32_OFFSET)
+                + Teb::x86_offset("thread_local_storage_pointer") as u64
+        })
     }
 
     /// The block of module `name` in the thread with TEB `teb`.
@@ -1224,12 +1310,18 @@ impl Modules {
                 }
                 let size = (t.template.len() as u64 + t.zero_fill as u64).max(1);
                 let array = thread.array;
+                let x86 = self.wow64;
                 let block = env
                     .vm(|vm| -> Result<u64, VmError> {
                         let b = vm.reserve(None, size, MemType::Private, Protect::ReadWrite)?;
                         vm.commit(b, size, Protect::ReadWrite)?;
                         vm.write(b, &t.template)?;
-                        vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
+                        // A pointer-sized element: 4 bytes for 32-bit code (D1132).
+                        if x86 {
+                            vm.write(array + 4 * t.index as u64, &(b as u32).to_le_bytes())?;
+                        } else {
+                            vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
+                        }
                         Ok(b)
                     })
                     .map_err(tls_err)?;
@@ -1289,6 +1381,10 @@ impl Modules {
         /// The header's bytes, before the entries.
         const TABLE_HEADER: usize = offset_of!(Table, table_entry);
         const ENTRY: usize = size_of::<InvertedFunctionTableEntry>();
+        // A 32-bit process has no x64 unwind data to publish (D1130).
+        if self.wow64 {
+            return;
+        }
         let symbol = Symbol::Name("KiUserInvertedFunctionTable".into());
         let Ok((_, at)) = self.table.resolve("ntdll.dll", "ntdll.dll", &symbol) else { return };
         let mut images: Vec<&LoadedModule> = self.loaded.iter().collect();

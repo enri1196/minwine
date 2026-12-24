@@ -1,0 +1,6 @@
+# D1150: __try, __except and __finally of the x86 compilers, over
+# _except_handler3 (tests/guest-progs/m11_wow64_seh.c).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_wow64_seh.exe
+since = M11
+oracle = no

@@ -7,7 +7,7 @@ pub use guest_common::ptr::*;
 #[cfg(windows)]
 use crate::call::guard_handler;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -52,16 +52,21 @@ minwine_com_call_caught:
     guard = sym guard_handler,
 );
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 unsafe extern "system" {
     fn minwine_com_call(args: *mut [u64; 8]) -> u64;
     fn minwine_com_call_caught();
 }
 
-/// Call guest code `f(a[0], ..., a[5])`; `Err(code)` if an exception left
+/// Call guest code `f(a[0], ..., a[5])`, each a pointer-sized argument
+/// (marshal.rs's `guarded_wide` splits a 64-bit one on x86); `Err(code)` if an exception left
 /// it (the frames it ran in were unwound).
 pub fn guarded_call(f: u64, a: [u64; 6]) -> Result<u64, u32> {
-    #[cfg(windows)]
+    #[cfg(all(windows, target_arch = "x86"))]
+    {
+        guarded_call32(guard_handler, f, a.map(nt_types::narrow))
+    }
+    #[cfg(all(windows, not(target_arch = "x86")))]
     {
         let mut args = [f, a[0], a[1], a[2], a[3], a[4], a[5], 0];
         // SAFETY: the stub calls `f` with the Win64 convention and six
@@ -80,6 +85,7 @@ pub fn guarded_call(f: u64, a: [u64; 6]) -> Result<u64, u32> {
 }
 
 /// Where the guarded caller's handler unwinds to.
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn caught_landing() -> u64 {
     #[cfg(windows)]
@@ -94,9 +100,32 @@ pub fn caught_landing() -> u64 {
 
 /// 64 random bits from the processor's DRBG (as ucrtbase's `rand_s`,
 /// D178); `None` if it keeps failing.
+#[cfg(target_arch = "x86_64")]
 pub fn rdrand64() -> Option<u64> {
     for _ in 0..16 {
         let v: u64;
+        let ok: u8;
+        // SAFETY: RDRAND writes a register and the carry flag only.
+        unsafe {
+            core::arch::asm!("rdrand {v}", "setc {ok}", v = out(reg) v, ok = out(reg_byte) ok, options(nomem, nostack));
+        }
+        if ok != 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// i686 (D1127): 32-bit code has no 64-bit RDRAND, so two 32-bit draws.
+#[cfg(target_arch = "x86")]
+pub fn rdrand64() -> Option<u64> {
+    Some(u64::from(rdrand32()?) | u64::from(rdrand32()?) << 32)
+}
+
+#[cfg(target_arch = "x86")]
+fn rdrand32() -> Option<u32> {
+    for _ in 0..16 {
+        let v: u32;
         let ok: u8;
         // SAFETY: RDRAND writes a register and the carry flag only.
         unsafe {

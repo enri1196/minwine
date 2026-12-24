@@ -1,0 +1,9 @@
+# M11, D875, D1124 to D1130 (tests/guest-progs/m11_wow64_hello.c): WoW64
+# slice 1, the smallest 32-bit (i686) program. It writes one line through
+# kernel32's WriteFile on the standard output handle and leaves with
+# ExitProcess(42), in the same host process as minwine (D1125's mode switch).
+# Golden files in expected/ are recorded with `cargo xtask oracle
+# m11_wow64_hello` under the pinned Wine, which runs the program in its own
+# WoW64 mode.
+exe = m11_wow64_hello.exe
+since = M11

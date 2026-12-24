@@ -1,0 +1,11 @@
+# M11, D1137, self-checking (tests/guest-progs/m11_wow64_crypto.c): the
+# 32-bit DLLs of WoW64 slice 5 through a 32-bit program: bcrypt hashes and
+# encrypts to published vectors, crypt32 decodes, stores and compares,
+# wintrust refuses an unsigned file, shlwapi, version, sensapi, wininet, mpr,
+# msimg32, dwmapi, uxtheme, imm32 and dbghelp give their documented answers.
+# No goldens: it must exit 0 (D49).
+exe = m11_wow64_crypto.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

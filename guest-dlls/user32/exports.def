@@ -6,6 +6,7 @@ AdjustWindowRect
 AdjustWindowRectEx
 AdjustWindowRectExForDpi
 AllowSetForegroundWindow
+AnimateWindow
 AppendMenuA
 AppendMenuW
 AreDpiAwarenessContextsEqual
@@ -25,6 +26,12 @@ ChangeWindowMessageFilter
 ChangeWindowMessageFilterEx
 CharLowerBuffW
 CharLowerW
+CharNextA
+CharNextExA
+CharNextW
+CharPrevA
+CharPrevExA
+CharPrevW
 CharToOemA
 CharToOemBuffA
 CharToOemBuffW
@@ -40,8 +47,8 @@ ChildWindowFromPointEx
 ClientToScreen
 ClipCursor
 CloseClipboard
-CloseWindow
 CloseTouchInputHandle
+CloseWindow
 CopyAcceleratorTableA
 CopyAcceleratorTableW
 CopyImage
@@ -116,6 +123,7 @@ EnumPropsW
 EnumThreadWindows
 EnumWindows
 EqualRect
+ExitWindowsEx
 FillRect
 FindWindowA
 FindWindowExA
@@ -294,8 +302,8 @@ LoadKeyboardLayoutA
 LoadKeyboardLayoutW
 LoadMenuA
 LoadMenuW
-LoadStringA
-LoadStringW
+LoadStringA = own_LoadStringA
+LoadStringW = own_LoadStringW
 LockSetForegroundWindow
 LockWindowUpdate
 LogicalToPhysicalPointForPerMonitorDPI
@@ -337,6 +345,8 @@ PostMessageW
 PostQuitMessage
 PostThreadMessageA
 PostThreadMessageW
+PrivateExtractIconsA
+PrivateExtractIconsW
 PtInRect
 QueryDisplayConfig
 RedrawWindow
@@ -424,9 +434,13 @@ SetWindowsHookExA
 SetWindowsHookExW
 ShowCaret
 ShowCursor
+ShowOwnedPopups
 ShowScrollBar
 ShowWindow
 ShowWindowAsync
+ShutdownBlockReasonCreate
+ShutdownBlockReasonDestroy
+ShutdownBlockReasonQuery
 SubtractRect
 SystemParametersInfoA
 SystemParametersInfoForDpi
@@ -456,5 +470,7 @@ VkKeyScanW
 WaitMessage
 WindowFromDC
 WindowFromPoint
+wsprintfA
 wsprintfW
+wvsprintfA
 wvsprintfW

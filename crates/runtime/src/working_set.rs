@@ -34,9 +34,6 @@ use crate::vm::{Host, MemType, Protect, Vm, VmError};
 
 /// `ShareCount`'s value for a page that others map too (a lower bound).
 const SHARED_BY_OTHERS: u64 = 2;
-/// `sizeof(PSAPI_WORKING_SET_EX_INFORMATION)`: the address and the
-/// attributes, 8 bytes each.
-const EX_ENTRY: u64 = 16;
 /// The entries of an Ex array copied at once.
 const EX_CHUNK: u64 = 256;
 /// `sizeof(UNICODE_STRING)`.
@@ -84,6 +81,33 @@ fn current(process: Handle) -> Result<(), NtStatus> {
     if process == Handle::CURRENT_PROCESS { Ok(()) } else { Err(NtStatus::INVALID_HANDLE) }
 }
 
+/// The size of the words a working-set query's caller sees: 32-bit code has
+/// 4-byte blocks, the low half of the x64 ones, and only its own 4 GiB
+/// (D1154).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Width {
+    X64,
+    X86,
+}
+
+impl Width {
+    /// `sizeof(ULONG_PTR)`.
+    fn word(self) -> usize {
+        match self {
+            Width::X64 => 8,
+            Width::X86 => 4,
+        }
+    }
+
+    /// The end of the memory the caller can address.
+    fn end(self) -> u64 {
+        match self {
+            Width::X64 => GUEST_END,
+            Width::X86 => 1 << 32,
+        }
+    }
+}
+
 /// Where a query answers: the buffer, its length and `ReturnLength`.
 #[derive(Clone, Copy, Debug)]
 pub struct Answer {
@@ -107,20 +131,21 @@ impl Answer {
 /// each, ascending. A buffer too short gets the number alone, with
 /// `STATUS_INFO_LENGTH_MISMATCH` (`QueryWorkingSet`'s `ERROR_BAD_LENGTH`,
 /// Learn).
-pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle, a: Answer) -> NtStatus {
+pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle, w: Width, a: Answer) -> NtStatus {
+    let word = w.word() as u64;
     let run = || -> Result<NtStatus, NtStatus> {
         current(process)?;
-        if a.length < 8 {
+        if a.length < word {
             return Err(NtStatus::INFO_LENGTH_MISMATCH);
         }
-        if !a.buffer.is_multiple_of(8) {
+        if !a.buffer.is_multiple_of(word) {
             return Err(NtStatus::DATATYPE_MISALIGNMENT);
         }
-        let room = (a.length - 8) / 8;
+        let room = (a.length - word) / word;
         let mut count = 0u64;
         let mut blocks = Vec::new();
         lock(vm)
-            .residents(GUEST_START..GUEST_END, |page, p, s| {
+            .residents(GUEST_START..w.end(), |page, p, s| {
                 count += 1;
                 if count <= room {
                     blocks.push(block(page, p, s));
@@ -131,8 +156,9 @@ pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle,
         if !status.is_success() {
             blocks.clear();
         }
-        let data = std::iter::once(count).chain(blocks).flat_map(u64::to_le_bytes).collect();
-        Ok(a.reply(mem, status, data, 8 + 8 * count))
+        let words = std::iter::once(count).chain(blocks);
+        let data = words.flat_map(|v| v.to_le_bytes().into_iter().take(w.word())).collect();
+        Ok(a.reply(mem, status, data, word + word * count))
     };
     run().unwrap_or_else(|s| s)
 }
@@ -140,13 +166,15 @@ pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle,
 /// `MemoryWorkingSetExInformation`: the attributes of the page holding each
 /// entry's address, 0 (not valid) for one that is not in the working set.
 /// The length is a whole number of entries, at least one.
-pub fn query_ex<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle, a: Answer) -> NtStatus {
+pub fn query_ex<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle, w: Width, a: Answer) -> NtStatus {
+    // The address and the attributes.
+    let entry = 2 * w.word() as u64;
     let run = || -> Result<NtStatus, NtStatus> {
         current(process)?;
-        if a.length == 0 || !a.length.is_multiple_of(EX_ENTRY) {
+        if a.length == 0 || !a.length.is_multiple_of(entry) {
             return Err(NtStatus::INFO_LENGTH_MISMATCH);
         }
-        if !a.buffer.is_multiple_of(8) {
+        if !a.buffer.is_multiple_of(w.word() as u64) {
             return Err(NtStatus::DATATYPE_MISALIGNMENT);
         }
         let end = a.buffer.checked_add(a.length).ok_or(NtStatus::ACCESS_VIOLATION)?;
@@ -154,20 +182,22 @@ pub fn query_ex<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Hand
         let mut chunk = Vec::new();
         while at < end {
             chunk.clear();
-            chunk.resize((end - at).min(EX_CHUNK * EX_ENTRY) as usize, 0);
+            chunk.resize((end - at).min(EX_CHUNK * entry) as usize, 0);
             mem.read(at, &mut chunk)?;
             {
                 let vm = lock(vm);
-                for entry in chunk.as_chunks_mut::<{ EX_ENTRY as usize }>().0 {
-                    let (address, attributes) = entry.split_at_mut(8);
-                    let page = u64::from_le_bytes(address.try_into().expect("8 bytes")) & !(PAGE_SIZE - 1);
+                for entry in chunk.chunks_exact_mut(2 * w.word()) {
+                    let (address, attributes) = entry.split_at_mut(w.word());
+                    let mut wide = [0; 8];
+                    wide[..address.len()].copy_from_slice(address);
+                    let page = u64::from_le_bytes(wide) & !(PAGE_SIZE - 1);
                     let mut value = 0;
                     if (GUEST_START..GUEST_END).contains(&page) {
                         let locked = vm.is_locked(page);
                         vm.residents(page..page + PAGE_SIZE, |_, p, s| value = ex_block(p, s, locked))
                             .map_err(host_status)?;
                     }
-                    attributes.copy_from_slice(&value.to_le_bytes());
+                    attributes.copy_from_slice(&value.to_le_bytes()[..w.word()]);
                 }
             }
             mem.write(at, &chunk)?;
@@ -292,21 +322,21 @@ mod tests {
     #[test]
     fn the_working_set_lists_the_accessible_pages_in_memory() {
         let (vm, m, at) = setup();
-        assert_eq!(query(&vm, &m, ME, answer(BUF, 24)), NtStatus::SUCCESS);
+        assert_eq!(query(&vm, &m, ME, Width::X64, answer(BUF, 24)), NtStatus::SUCCESS);
         assert_eq!(word(&m, 0), 2);
         assert_eq!(word(&m, 1), at | 4, "read-write, not shared");
         assert_eq!(word(&m, 2), (at + PAGE_SIZE) | 1 | 2 << 5 | 1 << 8, "read-only, shared by 2");
         assert_eq!(m.read_pod(LEN).unwrap(), 24);
         // Short of one page: the number alone.
         m.write(BUF + 8, &[0xAB; 8]).unwrap();
-        assert_eq!(query(&vm, &m, ME, answer(BUF, 23)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(query(&vm, &m, ME, Width::X64, answer(BUF, 23)), NtStatus::INFO_LENGTH_MISMATCH);
         assert_eq!((word(&m, 0), word(&m, 1)), (2, 0xABAB_ABAB_ABAB_ABAB));
     }
 
     #[test]
     fn the_working_set_refuses_bad_arguments() {
         let (vm, m, _) = setup();
-        let q = |h, b, l| query(&vm, &m, h, answer(b, l));
+        let q = |h, b, l| query(&vm, &m, h, Width::X64, answer(b, l));
         assert_eq!(q(Handle(0), BUF, 64), NtStatus::INVALID_HANDLE);
         assert_eq!(q(Handle::CURRENT_THREAD, BUF, 64), NtStatus::INVALID_HANDLE);
         assert_eq!(q(ME, BUF, 7), NtStatus::INFO_LENGTH_MISMATCH);
@@ -323,24 +353,61 @@ mod tests {
             m.write_pod(WORDS.add(2 * i), a).unwrap();
             m.write_pod(WORDS.add(2 * i + 1), &u64::MAX).unwrap();
         }
-        assert_eq!(query_ex(&vm, &m, ME, answer(BUF, 96)), NtStatus::SUCCESS);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X64, answer(BUF, 96)), NtStatus::SUCCESS);
         let got: Vec<u64> = (0..6).map(|i| word(&m, 2 * i + 1)).collect();
         assert_eq!(got, [1 | 4 << 4, 1 | 2 << 1 | 2 << 4 | 1 << 15, 0, 0, 0, 0]);
         assert_eq!(word(&m, 0), at + 5, "the address stays");
         vm.lock().unwrap().host_mut_for_tests().resident.insert(at, ALONE);
-        assert_eq!(query_ex(&vm, &m, ME, answer(BUF, 16)), NtStatus::SUCCESS);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X64, answer(BUF, 16)), NtStatus::SUCCESS);
         assert_eq!(word(&m, 1), 1 | 1 << 1 | 4 << 4 | 1 << 15);
         vm.lock().unwrap().lock_pages(at, PAGE_SIZE, 1).unwrap();
-        assert_eq!(query_ex(&vm, &m, ME, answer(BUF, 16)), NtStatus::SUCCESS);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X64, answer(BUF, 16)), NtStatus::SUCCESS);
         assert_eq!(word(&m, 1), 1 | 1 << 1 | 4 << 4 | 1 << 15 | 1 << 22, "locked");
         // More than one chunk.
-        assert_eq!(query_ex(&vm, &m, ME, answer(BUF, 0x3000)), NtStatus::SUCCESS);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X64, answer(BUF, 0x3000)), NtStatus::SUCCESS);
+    }
+
+    #[test]
+    fn a_32_bit_caller_gets_4_byte_blocks_of_its_own_memory() {
+        let (vm, m, at) = setup();
+        assert!(at < 1 << 32);
+        let high = {
+            let mut vm = vm.lock().unwrap();
+            let high =
+                vm.reserve_committed(Some(0x2_0000_0000), PAGE_SIZE, MemType::Private, Protect::ReadWrite).unwrap();
+            vm.host_mut_for_tests().resident.insert(high, PRIVATE);
+            high
+        };
+        /// The buffer 4 bytes in: not 8-aligned.
+        const AT: GuestPtr<u32> = GuestPtr::new(BUF + 4);
+        let u32s = |n| (0..n).map(|i| m.read_pod(AT.add(i)).unwrap()).collect::<Vec<_>>();
+        // Nothing past the length.
+        m.write(BUF, &[0xAB; 32]).unwrap();
+        assert_eq!(query(&vm, &m, ME, Width::X86, answer(AT.addr(), 12)), NtStatus::SUCCESS);
+        let next = (at + PAGE_SIZE) as u32;
+        assert_eq!(u32s(4), [2, at as u32 | 4, next | 1 | 2 << 5 | 1 << 8, 0xABAB_ABAB]);
+        assert_eq!(m.read_pod(LEN).unwrap(), 12);
+        assert_eq!(query(&vm, &m, ME, Width::X64, answer(BUF, 64)), NtStatus::SUCCESS);
+        assert_eq!((word(&m, 0), word(&m, 3)), (3, high | 4), "64-bit code sees the page past 4 GiB");
+        assert_eq!(query(&vm, &m, ME, Width::X86, answer(BUF, 11)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(m.read_u32(BUF).unwrap(), 2);
+        assert_eq!(query(&vm, &m, ME, Width::X86, answer(BUF, 3)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(query(&vm, &m, ME, Width::X86, answer(BUF + 2, 12)), NtStatus::DATATYPE_MISALIGNMENT);
+        // The Ex query: 8-byte entries.
+        for (i, a) in [at as u32 + 5, 7, next, 7, u32::MAX, 7].into_iter().enumerate() {
+            m.write_pod(AT.add(i), &a).unwrap();
+        }
+        assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(AT.addr(), 24)), NtStatus::SUCCESS);
+        assert_eq!(u32s(6), [at as u32 + 5, 1 | 4 << 4, next, 1 | 2 << 1 | 2 << 4 | 1 << 15, u32::MAX, 0]);
+        assert_eq!(m.read_pod(LEN).unwrap(), 24);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(BUF, 12)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(BUF + 1, 8)), NtStatus::DATATYPE_MISALIGNMENT);
     }
 
     #[test]
     fn the_ex_query_refuses_bad_arguments() {
         let (vm, m, _) = setup();
-        let q = |h, b, l| query_ex(&vm, &m, h, answer(b, l));
+        let q = |h, b, l| query_ex(&vm, &m, h, Width::X64, answer(b, l));
         assert_eq!(q(Handle(4), BUF, 16), NtStatus::INVALID_HANDLE);
         for l in [0, 8, 17] {
             assert_eq!(q(ME, BUF, l), NtStatus::INFO_LENGTH_MISMATCH, "{l}");

@@ -19,6 +19,7 @@
 //! returning the string is inferred, not observed (D908).
 
 use nt_types::NtStatus;
+use nt_types::Ptr;
 use nt_types::abi::UnicodeString;
 
 use guest_common::sync::SpinLock;
@@ -78,7 +79,8 @@ fn snapshot() -> Result<Seen, NtStatus> {
 /// (`Length` 0) sets none and takes the current directory out of the
 /// order (D912; how kernelbase hands "" over is inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrSetDllDirectory(dir: u64) -> u32 {
+pub extern "system" fn LdrSetDllDirectory(dir: Ptr) -> u32 {
+    let dir = nt_types::wide(dir);
     let new = if dir == 0 {
         State::Default
     } else {
@@ -104,7 +106,8 @@ pub extern "system" fn LdrSetDllDirectory(dir: u64) -> u32 {
 /// `Length` still the bytes it needs without the NUL (D908, inferred). No
 /// directory is an empty string.
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetDllDirectory(out: u64) -> u32 {
+pub extern "system" fn LdrGetDllDirectory(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     let dir = match snapshot() {
         Ok(d) => d,
         Err(s) => return s.to_raw(),
@@ -137,12 +140,17 @@ pub(crate) fn search_path() -> Result<Option<Scratch>, NtStatus> {
     };
     dir.push(0);
     let src = dir.as_ptr() as u64;
-    let need = path::RtlGetFullPathName_U(src, 0, 0, 0);
+    let need = path::RtlGetFullPathName_U(nt_types::narrow(src), 0, 0, 0);
     if need == 0 {
         return Ok(None);
     }
     let mut full = path::scratch(need as usize / 2 + 1).ok_or(NtStatus::NO_MEMORY)?;
-    let len = path::RtlGetFullPathName_U(src, 2 * full.len() as u32, full.as_mut_ptr() as u64, 0);
+    let len = path::RtlGetFullPathName_U(
+        nt_types::narrow(src),
+        2 * full.len() as u32,
+        nt_types::narrow(full.as_mut_ptr() as u64),
+        0,
+    );
     if len == 0 || len as usize >= 2 * full.len() {
         return Ok(None);
     }
@@ -158,7 +166,7 @@ fn current_directory() -> Result<Option<Scratch>, NtStatus> {
     // One more unit for the leading `;`, and room for a racing change.
     let mut s = path::scratch(need / 2 + 64).ok_or(NtStatus::NO_MEMORY)?;
     let cap = 2 * (s.len() - 1) as u32;
-    let len = path::RtlGetCurrentDirectory_U(cap, s.as_mut_ptr() as u64 + 2) as usize;
+    let len = path::RtlGetCurrentDirectory_U(cap, nt_types::narrow(s.as_mut_ptr() as u64 + 2)) as usize;
     if len == 0 || len >= cap as usize {
         return Ok(None);
     }

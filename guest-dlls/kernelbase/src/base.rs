@@ -222,7 +222,7 @@ pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
 }
 
 /// The `std` and `dir` fields of the process parameters.
-pub fn std_handle_slot(which: u32) -> Option<GuestPtr<u64>> {
+pub fn std_handle_slot(which: u32) -> Option<GuestPtr<nt_types::SPtr>> {
     let p = params();
     match which {
         0xFFFF_FFF6 => Some(field!(p, RtlUserProcessParameters.standard_input)),

@@ -1,0 +1,7 @@
+# D1150: argument lists of 32-bit programs, 4 bytes a slot: FormatMessage,
+# the printf_s and scanf_s families, _spawn* and _exec* with inherited
+# descriptors (tests/guest-progs/m11_wow64_crt_args.c).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_wow64_crt_args.exe
+since = M11
+oracle = no

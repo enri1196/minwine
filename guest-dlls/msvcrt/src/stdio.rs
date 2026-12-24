@@ -33,6 +33,7 @@
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crt::abi::Iobuf;
 use guest_common::field;
@@ -86,19 +87,19 @@ static STD_LOCKS: [CriticalSectionStorage; 3] = [const { CriticalSectionStorage:
 nt_types::abi_struct! {
     // Today's offsets (the lock at the block, the `FILE` at the former
     // `STATE` 48; the block `STATE + SIZE`).
-    #[layout(size = 96, no_padding)]
-    /// A heap stream's block, minwine's own layout: a zeroed 96-byte
-    /// process-heap block (a heap walk or `HeapSize` shows it, D688 rule 3)
+    #[layout(size = 96, x86 = 56, no_padding)]
+    /// A heap stream's block, minwine's own layout: a zeroed
+    /// process-heap block of 96 bytes on x64 (a heap walk or `HeapSize` shows it, D688 rule 3)
     /// holding the stream's lock, then its `FILE`, which is the `FILE *` the
     /// program gets and writes through (`fclose` finds the block from it).
     /// Reached only through `GuestPtr` projections (rule 1); the lock only by
     /// its address, through the `Rtl*CriticalSection` calls.
     #[repr(C)]
     struct HeapStream {
-        lock: RtlCriticalSection = 0,
-        /// The hole before `file`; zero.
-        _pad0: u64 = 40,
-        file: Iobuf = 48,
+        lock: RtlCriticalSection = 0 | 0,
+        /// The hole before `file` on x64; zero.
+        _pad0: [u8; nt_types::pick(8, 0)] = 40 | 24,
+        file: Iobuf = 48 | 24,
     }
 }
 
@@ -167,10 +168,10 @@ impl Stream {
         self.set_flag(self.flag() & !bits);
     }
     fn ptr(self) -> u64 {
-        field!(self.file(), Iobuf.ptr).read()
+        nt_types::wide(field!(self.file(), Iobuf.ptr).read())
     }
     fn set_ptr(self, v: u64) {
-        field!(self.file(), Iobuf.ptr).write(v);
+        field!(self.file(), Iobuf.ptr).write(nt_types::narrow(v));
     }
     /// `_cnt`, which a caller's macro may have taken below zero.
     fn cnt(self) -> u64 {
@@ -180,7 +181,7 @@ impl Stream {
         field!(self.file(), Iobuf.cnt).write(v as i32);
     }
     fn base(self) -> u64 {
-        field!(self.file(), Iobuf.base).read()
+        nt_types::wide(field!(self.file(), Iobuf.base).read())
     }
     fn bufsiz(self) -> u64 {
         u64::from(field!(self.file(), Iobuf.bufsiz).read() as u32)
@@ -198,8 +199,8 @@ impl Stream {
 
     fn set_buffer(self, base: u64, size: u32) {
         let f = self.file();
-        field!(f, Iobuf.base).write(base);
-        field!(f, Iobuf.ptr).write(base);
+        field!(f, Iobuf.base).write(nt_types::narrow(base));
+        field!(f, Iobuf.ptr).write(nt_types::narrow(base));
         field!(f, Iobuf.bufsiz).write(size as i32);
         field!(f, Iobuf.cnt).write(0);
     }
@@ -687,7 +688,11 @@ pub fn stderr() -> u64 {
 
 /// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fwrite(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+pub extern "C" fn fwrite(buffer: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64 {
+    let buffer = nt_types::wide(buffer);
+    let size = nt_types::wide(size);
+    let count = nt_types::wide(count);
+    let file = nt_types::wide(file);
     if size == 0 || count == 0 {
         return 0;
     }
@@ -700,7 +705,11 @@ pub extern "C" fn fwrite(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
 
 /// `size_t fread(void *buffer, size_t size, size_t count, FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fread(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+pub extern "C" fn fread(buffer: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64 {
+    let buffer = nt_types::wide(buffer);
+    let size = nt_types::wide(size);
+    let count = nt_types::wide(count);
+    let file = nt_types::wide(file);
     if size == 0 || count == 0 {
         return 0;
     }
@@ -713,7 +722,9 @@ pub extern "C" fn fread(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
 
 /// `int fputs(const char *str, FILE *stream)`: 0, or `EOF`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fputs(text: u64, file: u64) -> i32 {
+pub extern "C" fn fputs(text: Ptr, file: Ptr) -> i32 {
+    let text = nt_types::wide(text);
+    let file = nt_types::wide(file);
     if text == 0 {
         errno::set(EINVAL);
         return EOF;
@@ -724,44 +735,49 @@ pub extern "C" fn fputs(text: u64, file: u64) -> i32 {
 
 /// `int fputc(int c, FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fputc(c: i32, file: u64) -> i32 {
+pub extern "C" fn fputc(c: i32, file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     with(file, EOF, |s| if s.write_byte(c as u8) { i32::from(c as u8) } else { EOF })
 }
 
 /// `int putc(int c, FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn putc(c: i32, file: u64) -> i32 {
-    fputc(c, file)
+pub extern "C" fn putc(c: i32, file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    fputc(c, nt_types::narrow(file))
 }
 
 /// `int putchar(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn putchar(c: i32) -> i32 {
-    fputc(c, stdout())
+    fputc(c, nt_types::narrow(stdout()))
 }
 
 /// `int fgetc(FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fgetc(file: u64) -> i32 {
+pub extern "C" fn fgetc(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     with(file, EOF, |s| s.read_byte().map_or(EOF, i32::from))
 }
 
 /// `int getc(FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn getc(file: u64) -> i32 {
-    fgetc(file)
+pub extern "C" fn getc(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    fgetc(nt_types::narrow(file))
 }
 
 /// `int getchar(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn getchar() -> i32 {
-    fgetc(stdin())
+    fgetc(nt_types::narrow(stdin()))
 }
 
 /// `int _filbuf(FILE *stream)`: what the `getc` macro calls when `_cnt`
 /// runs out: refill the buffer and take its first byte, or `EOF`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _filbuf(file: u64) -> i32 {
+pub extern "C" fn _filbuf(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     with(file, EOF, |s| {
         if !s.fill() {
             return EOF;
@@ -776,7 +792,9 @@ pub extern "C" fn _filbuf(file: u64) -> i32 {
 /// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
 /// through the first newline; NULL if the stream had nothing.
 #[unsafe(no_mangle)]
-pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
+pub extern "C" fn fgets(buffer: Ptr, n: i32, file: Ptr) -> u64 {
+    let buffer = nt_types::wide(buffer);
+    let file = nt_types::wide(file);
     if buffer == 0 || n <= 0 {
         errno::set(EINVAL);
         return 0;
@@ -808,7 +826,8 @@ pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
 /// buffered bytes, where the next read (or the `getc` macro) finds it.
 /// One byte is always possible; more while there is room before `_ptr`.
 #[unsafe(no_mangle)]
-pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
+pub extern "C" fn ungetc(c: i32, file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     if c == EOF {
         return EOF;
     }
@@ -835,7 +854,8 @@ pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
 
 /// `int fflush(FILE *stream)`: NULL flushes every stream.
 #[unsafe(no_mangle)]
-pub extern "C" fn fflush(file: u64) -> i32 {
+pub extern "C" fn fflush(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     if file == 0 {
         return if flush_all() { 0 } else { EOF };
     }
@@ -849,7 +869,10 @@ const IONBF_MODE: i32 = 0x0004;
 
 /// `int setvbuf(FILE *stream, char *buffer, int mode, size_t size)`
 #[unsafe(no_mangle)]
-pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
+pub extern "C" fn setvbuf(file: Ptr, buffer: Ptr, mode: i32, size: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    let buffer = nt_types::wide(buffer);
+    let size = nt_types::wide(size);
     if mode != IOFBF && mode != IOLBF && mode != IONBF_MODE {
         errno::set(EINVAL);
         return -1;
@@ -879,17 +902,20 @@ pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
 
 /// `void setbuf(FILE *stream, char *buffer)`
 #[unsafe(no_mangle)]
-pub extern "C" fn setbuf(file: u64, buffer: u64) {
+pub extern "C" fn setbuf(file: Ptr, buffer: Ptr) {
+    let file = nt_types::wide(file);
+    let buffer = nt_types::wide(buffer);
     if buffer == 0 {
-        setvbuf(file, 0, IONBF_MODE, 0);
+        setvbuf(nt_types::narrow(file), 0, IONBF_MODE, 0);
     } else {
-        setvbuf(file, buffer, IOFBF, SETBUF_SIZE);
+        setvbuf(nt_types::narrow(file), nt_types::narrow(buffer), IOFBF, nt_types::narrow(SETBUF_SIZE));
     }
 }
 
 /// `int fclose(FILE *stream)`: a heap stream's block is freed.
 #[unsafe(no_mangle)]
-pub extern "C" fn fclose(file: u64) -> i32 {
+pub extern "C" fn fclose(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     let ok = with(file, false, |s| s.close());
     if file != 0 && !is_std(file) {
         unregister(file);
@@ -902,7 +928,8 @@ pub extern "C" fn fclose(file: u64) -> i32 {
 
 /// `int _fileno(FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _fileno(file: u64) -> i32 {
+pub extern "C" fn _fileno(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     if file == 0 {
         errno::set(EINVAL);
         return -1;
@@ -912,7 +939,8 @@ pub extern "C" fn _fileno(file: u64) -> i32 {
 
 /// `int feof(FILE *stream)`: `_IOEOF` of `_flag`, as the macro reads it.
 #[unsafe(no_mangle)]
-pub extern "C" fn feof(file: u64) -> i32 {
+pub extern "C" fn feof(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     if file == 0 {
         errno::set(EINVAL);
         return 0;
@@ -922,7 +950,8 @@ pub extern "C" fn feof(file: u64) -> i32 {
 
 /// `int ferror(FILE *stream)`: `_IOERR` of `_flag`.
 #[unsafe(no_mangle)]
-pub extern "C" fn ferror(file: u64) -> i32 {
+pub extern "C" fn ferror(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     if file == 0 {
         errno::set(EINVAL);
         return 0;
@@ -932,7 +961,8 @@ pub extern "C" fn ferror(file: u64) -> i32 {
 
 /// `void clearerr(FILE *stream)`: also the descriptor's end of file.
 #[unsafe(no_mangle)]
-pub extern "C" fn clearerr(file: u64) {
+pub extern "C" fn clearerr(file: Ptr) {
+    let file = nt_types::wide(file);
     with(file, (), |s| {
         s.clear(IOERR | IOEOF);
         lowio::clear_eof(s.fd());
@@ -941,13 +971,15 @@ pub extern "C" fn clearerr(file: u64) {
 
 /// `int fseek(FILE *stream, long offset, int origin)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fseek(file: u64, offset: i32, origin: i32) -> i32 {
+pub extern "C" fn fseek(file: Ptr, offset: i32, origin: i32) -> i32 {
+    let file = nt_types::wide(file);
     with(file, -1, |s| s.seek(i64::from(offset), origin))
 }
 
 /// `long ftell(FILE *stream)`: -1 with `EINVAL` past `LONG_MAX`.
 #[unsafe(no_mangle)]
-pub extern "C" fn ftell(file: u64) -> i32 {
+pub extern "C" fn ftell(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     let p = with(file, -1, |s| s.tell());
     if p > i64::from(i32::MAX) {
         errno::set(EINVAL);
@@ -958,7 +990,9 @@ pub extern "C" fn ftell(file: u64) -> i32 {
 
 /// `int fgetpos(FILE *stream, fpos_t *pos)`: `fpos_t` is a 64-bit offset.
 #[unsafe(no_mangle)]
-pub extern "C" fn fgetpos(file: u64, pos: u64) -> i32 {
+pub extern "C" fn fgetpos(file: Ptr, pos: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    let pos = nt_types::wide(pos);
     if pos == 0 {
         errno::set(EINVAL);
         return -1;
@@ -973,7 +1007,9 @@ pub extern "C" fn fgetpos(file: u64, pos: u64) -> i32 {
 
 /// `int fsetpos(FILE *stream, const fpos_t *pos)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fsetpos(file: u64, pos: u64) -> i32 {
+pub extern "C" fn fsetpos(file: Ptr, pos: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    let pos = nt_types::wide(pos);
     if pos == 0 {
         errno::set(EINVAL);
         return -1;
@@ -1075,7 +1111,9 @@ fn open_into(path: u64, mode: u64, into: u64) -> u64 {
 
 /// `FILE *fopen(const char *path, const char *mode)`
 #[unsafe(no_mangle)]
-pub extern "C" fn fopen(path: u64, mode: u64) -> u64 {
+pub extern "C" fn fopen(path: Ptr, mode: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    let mode = nt_types::wide(mode);
     open_into(path, mode, 0)
 }
 
@@ -1083,7 +1121,10 @@ pub extern "C" fn fopen(path: u64, mode: u64) -> u64 {
 /// `stream` is closed (errors ignored) and opened again on `path`; NULL
 /// leaves it closed.
 #[unsafe(no_mangle)]
-pub extern "C" fn freopen(path: u64, mode: u64, file: u64) -> u64 {
+pub extern "C" fn freopen(path: Ptr, mode: Ptr, file: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    let mode = nt_types::wide(mode);
+    let file = nt_types::wide(file);
     with(file, 0, |s| {
         if s.flag() != 0 {
             s.close();
@@ -1095,7 +1136,8 @@ pub extern "C" fn freopen(path: u64, mode: u64, file: u64) -> u64 {
 /// `FILE *_fdopen(int fd, const char *mode)`: a stream over an open
 /// descriptor, whose translation mode stays as it is.
 #[unsafe(no_mangle)]
-pub extern "C" fn _fdopen(fd: i32, mode: u64) -> u64 {
+pub extern "C" fn _fdopen(fd: i32, mode: Ptr) -> u64 {
+    let mode = nt_types::wide(mode);
     if mode == 0 {
         errno::set(EINVAL);
         return 0;

@@ -457,3 +457,84 @@ fn is_shell_link_wants_the_size_and_the_clsid() {
     assert!(!lnk::is_shell_link(&bad));
     assert!(!lnk::is_shell_link(b"[.ShellClassInfo]\r\nLocalizedResourceName=@shell32.dll,-21796\r\n........"));
 }
+
+// ------------------------------------------------------------ whole links and the reader (D1139)
+
+fn text(t: lnk::Text) -> String {
+    match t {
+        lnk::Text::Wide(b) => {
+            String::from_utf16(&b.as_chunks().0.iter().map(|&c| u16::from_le_bytes(c)).collect::<Vec<_>>()).unwrap()
+        }
+        lnk::Text::Ansi(b) => b.iter().map(|&c| c as char).collect(),
+    }
+}
+
+#[test]
+fn a_link_with_every_string_reads_back() {
+    let t = Owned::new("C:\\Program Files (x86)\\App\\\u{3b1}.exe");
+    let (name, dir, args, icon, raw) =
+        (w("An app"), w("C:\\work"), w("-a \"b c\""), w("C:\\i.ico"), w("%ProgramFiles%\\App\\\u{3b1}.exe"));
+    let app = shell::known::guid(0x9F4C_2855, 0x9F79, 0x4B39, [0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3]);
+    let (id, odd) = (w("Vendor.App"), w("odd"));
+    let property = |format, id, value| lnk::Property { format, id, value };
+    let properties = [
+        property(app, 5, lnk::Value::Wide(&id)),
+        property(lnk::CLSID, 2, lnk::Value::U32(9)),
+        property(app, 8, lnk::Value::Bool(true)),
+        property(app, 26, lnk::Value::Clsid(app)),
+        property(app, 6, lnk::Value::Wide(&odd)),
+    ];
+    let link = lnk::Link {
+        target: Some(t.target()),
+        environment: Some(Str { wide: &raw, ansi: b"%ProgramFiles%\\App\\?.exe", exact: false }),
+        name: &name,
+        relative_path: &[],
+        working_dir: &dir,
+        arguments: &args,
+        icon_location: &icon,
+        icon_index: -3,
+        show_command: 7,
+        hot_key: 0x641,
+        properties: &properties,
+    };
+    let mut b = vec![0; lnk::size_of_link(&link).unwrap()];
+    assert_eq!(lnk::write_link(&link, &mut b), Some(b.len()));
+    let r = lnk::read(&b).unwrap();
+    assert_eq!((r.header.icon_index, r.header.show_command, r.header.hot_key), (-3, 7, 0x641));
+    assert_eq!(text(r.base) + &text(r.suffix), "C:\\Program Files (x86)\\App\\\u{3b1}.exe");
+    assert!(!r.network && r.relative_path.is_empty() && r.id_list.is_empty());
+    assert_eq!(
+        [r.name, r.working_dir, r.arguments, r.icon_location].map(text),
+        ["An app", "C:\\work", "-a \"b c\"", "C:\\i.ico"]
+    );
+    assert_eq!(text(r.environment), "%ProgramFiles%\\App\\\u{3b1}.exe");
+    // The properties, gathered by format id.
+    let read: Vec<_> = lnk::properties(r.property_store).collect();
+    assert_eq!(
+        read.iter().map(|p| (p.0 == app, p.1, p.2)).collect::<Vec<_>>(),
+        [
+            (true, 5, lnk::vt::LPWSTR),
+            (true, 8, lnk::vt::BOOL),
+            (true, 26, lnk::vt::CLSID),
+            (true, 6, lnk::vt::LPWSTR),
+            (false, 2, lnk::vt::UI4)
+        ]
+    );
+    assert_eq!(text(lnk::wide_value(read[0].3).unwrap()), "Vendor.App");
+    assert_eq!(text(lnk::wide_value(read[3].3).unwrap()), "odd");
+    assert_eq!((read[1].3, read[2].3, read[4].3), (&[0xFF, 0xFF, 0, 0][..], &app.to_bytes()[..], &[9, 0, 0, 0][..]));
+    // Every cut of the file is refused or reads what is whole: no panic.
+    for n in 0..b.len() {
+        let _ = lnk::read(&b[..n]);
+    }
+}
+
+#[test]
+fn the_specification_example_reads() {
+    let ex = hex(EXAMPLE);
+    let r = lnk::read(&ex).unwrap();
+    assert_eq!(r.id_list.len(), 0xBD);
+    assert_eq!(text(r.base) + &text(r.suffix), "C:\\test\\a.txt");
+    assert_eq!((text(r.relative_path).as_str(), text(r.working_dir).as_str()), (".\\a.txt", "C:\\test"));
+    assert!(r.name.is_empty() && r.arguments.is_empty() && r.environment.is_empty());
+}

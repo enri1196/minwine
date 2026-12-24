@@ -8,6 +8,7 @@
 //! `limit crypt32-stores`) and a collection has no sibling to take them.
 
 use alloc::vec::Vec;
+use nt_types::Ptr;
 
 use certs::cert::Cert;
 use certs::layout::CertCreateContextPara;
@@ -118,16 +119,22 @@ pub(crate) fn create_context(cert: Bytes, props: Props, on_free: Option<(u64, u6
 /// copied all the same and `pfnFree(pvFree, or pbEncoded)` is called when
 /// the context goes, or at once when the call fails (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertCreateContext(ty: u32, encoding: u32, pb: u64, cb: u32, flags: u32, para: u64) -> u64 {
+pub extern "system" fn CertCreateContext(ty: u32, encoding: u32, pb: Ptr, cb: u32, flags: u32, para: Ptr) -> u64 {
+    let pb = nt_types::wide(pb);
+    let para = nt_types::wide(para);
     let mut on_free = None;
     if flags & CERT_CREATE_CONTEXT_NOCOPY_FLAG != 0 && para != 0 {
         let mut raw = [0u8; CertCreateContextPara::SIZE];
         ptr::read_bytes_into(GuestPtr::new(para), &mut raw);
         if let Some(p) = CertCreateContextPara::read_from(&raw)
-            && p.cb_size >= 16
+            && p.cb_size as usize >= core::mem::offset_of!(CertCreateContextPara, pv_free)
             && p.pfn_free != 0
         {
-            on_free = Some((p.pfn_free, if p.cb_size >= 24 && p.pv_free != 0 { p.pv_free } else { pb }));
+            let whole = p.cb_size as usize >= CertCreateContextPara::SIZE;
+            on_free = Some((
+                nt_types::wide(p.pfn_free),
+                if whole && p.pv_free != 0 { nt_types::wide(p.pv_free) } else { pb },
+            ));
         }
     }
     let failed = |e: u32| {
@@ -176,9 +183,12 @@ fn matching(s: &Store, cert: &Cert<'_>) -> Option<usize> {
 /// same issuer and serial number (inferred). A replaced one leaves the
 /// store; its contexts stay valid.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertAddCertificateContextToStore(store: u64, ctx: u64, disposition: u32, out: u64) -> i32 {
+pub extern "system" fn CertAddCertificateContextToStore(store: Ptr, ctx: Ptr, disposition: u32, out: Ptr) -> i32 {
+    let store = nt_types::wide(store);
+    let ctx = nt_types::wide(ctx);
+    let out = nt_types::wide(out);
     if out != 0 {
-        ptr::write_u64(out, 0);
+        ptr::write_ptr(out, 0);
     }
     if store == 0 || !(CERT_STORE_ADD_NEW..=CERT_STORE_ADD_NEWER_INHERIT_PROPERTIES).contains(&disposition) {
         return fail(status::E_INVALIDARG, 0);
@@ -262,7 +272,7 @@ pub extern "system" fn CertAddCertificateContextToStore(store: u64, ctx: u64, di
         Some(Err(e)) => fail(e, 0),
         Some(Ok(c)) => {
             if let Some(c) = c {
-                ptr::write_u64(out, c);
+                ptr::write_ptr(out, c);
             }
             1
         }
@@ -281,7 +291,9 @@ pub extern "system" fn CertAddCertificateContextToStore(store: u64, ctx: u64, di
 /// `..._IGNORE_PERSIST_ERROR_FLAG`, else `ERROR_NOT_SUPPORTED` (`limit
 /// crypt32-stores`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertSetCertificateContextProperty(ctx: u64, id: u32, flags: u32, data: u64) -> i32 {
+pub extern "system" fn CertSetCertificateContextProperty(ctx: Ptr, id: u32, flags: u32, data: Ptr) -> i32 {
+    let ctx = nt_types::wide(ctx);
+    let data = nt_types::wide(data);
     if ctx == 0 || id == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -301,7 +313,7 @@ pub extern "system" fn CertSetCertificateContextProperty(ctx: u64, id: u32, flag
                 if n > MAX_BLOB || (n != 0 && b.pb_data == 0) {
                     return fail(status::E_INVALIDARG, 0);
                 }
-                copy_in(b.pb_data, n)
+                copy_in(nt_types::wide(b.pb_data), n)
             }
         };
         match v {
@@ -335,13 +347,16 @@ pub extern "system" fn CertSetCertificateContextProperty(ctx: u64, id: u32, flag
 /// argument checks' codes are inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptAcquireCertificatePrivateKey(
-    ctx: u64,
+    ctx: Ptr,
     flags: u32,
-    params: u64,
-    out_key: u64,
-    _out_spec: u64,
-    _out_free: u64,
+    params: Ptr,
+    out_key: Ptr,
+    _out_spec: Ptr,
+    _out_free: Ptr,
 ) -> i32 {
+    let ctx = nt_types::wide(ctx);
+    let params = nt_types::wide(params);
+    let out_key = nt_types::wide(out_key);
     if ctx == 0 || out_key == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
@@ -367,7 +382,10 @@ pub extern "system" fn CryptAcquireCertificatePrivateKey(
 /// `PKCS12_PROTECT_TO_DOMAIN_SIDS`, a NULL `pPFX` and a handle that is no
 /// store are `E_INVALIDARG` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PFXExportCertStoreEx(store: u64, pfx: u64, _password: u64, para: u64, flags: u32) -> i32 {
+pub extern "system" fn PFXExportCertStoreEx(store: Ptr, pfx: Ptr, _password: Ptr, para: Ptr, flags: u32) -> i32 {
+    let store = nt_types::wide(store);
+    let pfx = nt_types::wide(pfx);
+    let para = nt_types::wide(para);
     if pfx == 0 || flags & PKCS12_EXPORT_RESERVED_MASK != 0 || (para != 0 && flags & PKCS12_PROTECT_TO_DOMAIN_SIDS == 0)
     {
         return fail(status::E_INVALIDARG, 0);

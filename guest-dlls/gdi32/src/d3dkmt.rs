@@ -41,6 +41,7 @@ use nt_types::window::{self as op, ADAPTER_BOOT_VGA, ADAPTER_LUIDS, AdapterRecor
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 use kmt::{BUFFER_TOO_SMALL, INVALID_PARAMETER, NO_MEMORY, NOT_SUPPORTED, SUCCESS};
+use nt_types::Ptr;
 
 const SLOTS: usize = 64;
 /// A handle is this bit and its slot plus 1, shifted by 6 (the low bits
@@ -80,7 +81,8 @@ fn insert(t: &mut [Slot; SLOTS], slot: Slot) -> Option<u32> {
 /// `NTSTATUS D3DKMTOpenAdapterFromLuid(D3DKMT_OPENADAPTERFROMLUID *)`:
 /// `AdapterLuid` at 0, `hAdapter` out at 8.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTOpenAdapterFromLuid(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTOpenAdapterFromLuid(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -99,7 +101,8 @@ pub extern "system" fn D3DKMTOpenAdapterFromLuid(desc: u64) -> u32 {
 /// `NTSTATUS D3DKMTCloseAdapter(const D3DKMT_CLOSEADAPTER *)`: `hAdapter`
 /// at 0. Its devices stay until destroyed.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTCloseAdapter(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTCloseAdapter(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -117,7 +120,8 @@ pub extern "system" fn D3DKMTCloseAdapter(desc: u64) -> u32 {
 /// (an open adapter's), `hDevice` out at 12. No command buffer or lists:
 /// their pointers and sizes (16 to 56) are written 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTCreateDevice(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTCreateDevice(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -141,7 +145,8 @@ pub extern "system" fn D3DKMTCreateDevice(desc: u64) -> u32 {
 /// `NTSTATUS D3DKMTDestroyDevice(const D3DKMT_DESTROYDEVICE *)`: `hDevice`
 /// at 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTDestroyDevice(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTDestroyDevice(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -158,7 +163,8 @@ pub extern "system" fn D3DKMTDestroyDevice(desc: u64) -> u32 {
 /// `NTSTATUS D3DKMTEscape(const D3DKMT_ESCAPE *)`: `hAdapter` at 0. No
 /// driver takes the escape.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTEscape(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTEscape(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -286,7 +292,8 @@ fn note_type(ty: u32, status: u32) {
 /// written (inferred: Learn leaves `NumAdapters` undefined). Each record's
 /// handle is a new one, which `D3DKMTCloseAdapter` closes (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTEnumAdapters2(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTEnumAdapters2(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -314,7 +321,8 @@ pub extern "system" fn D3DKMTEnumAdapters2(desc: u64) -> u32 {
 /// 0, then 16 `D3DKMT_ADAPTERINFO` records (D849): the same adapters as
 /// `D3DKMTEnumAdapters2`, each with a new handle.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTEnumAdapters(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTEnumAdapters(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }
@@ -350,7 +358,8 @@ fn physical_memory() -> u64 {
 /// `STATUS_INVALID_PARAMETER` (Learn: "Parameters were validated and
 /// determined to be incorrect").
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTQueryAdapterInfo(desc: u64) -> u32 {
+pub extern "system" fn D3DKMTQueryAdapterInfo(desc: Ptr) -> u32 {
+    let desc = nt_types::wide(desc);
     if desc == 0 {
         return INVALID_PARAMETER;
     }

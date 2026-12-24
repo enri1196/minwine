@@ -93,6 +93,14 @@ impl SignalFrame {
         });
     }
 
+    /// [`SignalFrame::redirect`] from 32-bit code (D1154): the host's code
+    /// selector too. DS, ES and SS are flat already.
+    pub(crate) fn redirect_from_32(&mut self, rip: u64, rdi: u64) {
+        let selectors = self.general()[reg::CSGSFS];
+        self.set(reg::CSGSFS, selectors & !0xFFFF | u64::from(Context::USER_CS));
+        self.redirect(rip, rdi);
+    }
+
     fn set_fx(&mut self, save: &XmmSaveArea32) {
         let Some(old) = self.fx() else { return };
         let old = XmmSaveArea32::read_from(&old).unwrap_or_default();

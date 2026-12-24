@@ -9,6 +9,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
+use nt_types::{Ptr, SPtr};
 
 use guest_common::field;
 use guest_common::handles::Table;
@@ -37,6 +38,7 @@ pub(crate) struct Client {
 }
 
 /// The server's handle for the call in progress.
+#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1148)
 #[derive(Debug)]
 pub(crate) struct Call {
     pub pipe: u64,
@@ -46,6 +48,7 @@ pub(crate) struct Call {
     pub auth: Option<Auth>,
 }
 
+#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1148)
 #[derive(Debug)]
 pub(crate) enum Obj {
     Client(Client),
@@ -150,6 +153,7 @@ fn connect(endpoint: &[u16]) -> Result<u64, u32> {
 
 /// A connection taken from a binding for one call, with the context the
 /// interface is bound in.
+#[cfg_attr(target_arch = "x86", allow(dead_code))] // the rest is for the stubs and the server (D1148)
 #[derive(Debug)]
 pub(crate) struct Assoc {
     pub binding: u64,
@@ -167,12 +171,13 @@ fn static_endpoint(spec: u64) -> Option<Units> {
     }
     let spec = GuestPtr::<RpcInterface>::new(spec);
     let n = field!(spec, RpcInterface.rpc_protseq_endpoint_count).read();
-    let table = GuestPtr::<RpcProtseqEndpoint>::new(field!(spec, RpcInterface.rpc_protseq_endpoint).read());
+    let table =
+        GuestPtr::<RpcProtseqEndpoint>::new(nt_types::wide(field!(spec, RpcInterface.rpc_protseq_endpoint).read()));
     let table = GuestSlice::new(table, n.min(64) as usize);
     for e in table.iter() {
-        let protseq = crate::ansi_in(e.rpc_protocol_sequence)?;
+        let protseq = crate::ansi_in(nt_types::wide(e.rpc_protocol_sequence))?;
         if rpc::strbind::check_protseq(&protseq).is_ok() {
-            return crate::ansi_in(e.endpoint);
+            return crate::ansi_in(nt_types::wide(e.endpoint));
         }
     }
     None
@@ -332,7 +337,7 @@ fn from_string(text: Option<Units>, out: u64) -> u32 {
     if out == 0 {
         return RPC_S_INVALID_ARG;
     }
-    ptr::write_u64(out, 0);
+    ptr::store_ptr(out, 0);
     let Some(t) = text else { return RPC_S_INVALID_STRING_BINDING };
     let p = match rpc::strbind::parse(&t, &heap()) {
         Ok(p) => p,
@@ -362,7 +367,7 @@ fn from_string(text: Option<Units>, out: u64) -> u32 {
     c.options.extend_from_slice(&p.options);
     match HANDLES.insert(Box::new_in(Obj::Client(c), heap())) {
         Ok(h) => {
-            ptr::write_u64(out, h);
+            ptr::store_ptr(out, h);
             RPC_S_OK
         }
         Err(_) => RPC_S_OUT_OF_RESOURCES,
@@ -373,24 +378,29 @@ fn from_string(text: Option<Units>, out: u64) -> u32 {
 /// Learn's parse; only `ncalrpc` is carried (D964), other protocol
 /// sequences are `RPC_S_PROTSEQ_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingFromStringBindingA(text: u64, out: u64) -> u32 {
+pub extern "system" fn RpcBindingFromStringBindingA(text: Ptr, out: Ptr) -> u32 {
+    let text = nt_types::wide(text);
+    let out = nt_types::wide(out);
     from_string(crate::ansi_in(text), out)
 }
 
 /// `RPC_STATUS RpcBindingFromStringBindingW(RPC_WSTR StringBinding, RPC_BINDING_HANDLE *Binding)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingFromStringBindingW(text: u64, out: u64) -> u32 {
+pub extern "system" fn RpcBindingFromStringBindingW(text: Ptr, out: Ptr) -> u32 {
+    let text = nt_types::wide(text);
+    let out = nt_types::wide(out);
     from_string(crate::wide_in(text), out)
 }
 
 /// `RPC_STATUS RpcBindingFree(RPC_BINDING_HANDLE *Binding)`: closes its
 /// connections; the handle becomes NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingFree(p: u64) -> u32 {
+pub extern "system" fn RpcBindingFree(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     if p == 0 {
         return RPC_S_INVALID_BINDING;
     }
-    let h = ptr::read_u64(p);
+    let h = ptr::load_ptr(p);
     let kind = HANDLES.with(h, |o| matches!(**o, Obj::Client(_)));
     match kind {
         None => return RPC_S_INVALID_BINDING,
@@ -404,7 +414,7 @@ pub extern "system" fn RpcBindingFree(p: u64) -> u32 {
             k::CloseHandle(conn.pipe);
         }
     }
-    ptr::write_u64(p, 0);
+    ptr::store_ptr(p, 0);
     RPC_S_OK
 }
 
@@ -422,7 +432,7 @@ fn to_string(h: u64, out: u64, ansi: bool) -> u32 {
     match s {
         Ok(s) => {
             let p = crate::string_out(&s, ansi);
-            ptr::write_u64(out, p);
+            ptr::store_ptr(out, p);
             if p == 0 { RPC_S_OUT_OF_MEMORY } else { RPC_S_OK }
         }
         Err(e) => e,
@@ -431,20 +441,26 @@ fn to_string(h: u64, out: u64, ansi: bool) -> u32 {
 
 /// `RPC_STATUS RpcBindingToStringBindingA(RPC_BINDING_HANDLE Binding, RPC_CSTR *StringBinding)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingToStringBindingA(h: u64, out: u64) -> u32 {
+pub extern "system" fn RpcBindingToStringBindingA(h: SPtr, out: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     to_string(h, out, true)
 }
 
 /// `RPC_STATUS RpcBindingToStringBindingW(RPC_BINDING_HANDLE Binding, RPC_WSTR *StringBinding)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingToStringBindingW(h: u64, out: u64) -> u32 {
+pub extern "system" fn RpcBindingToStringBindingW(h: SPtr, out: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     to_string(h, out, false)
 }
 
 /// `RPC_STATUS RpcBindingSetObject(RPC_BINDING_HANDLE Binding, UUID *ObjectUuid)`:
 /// a NULL UUID is the nil UUID.
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingSetObject(h: u64, uuid: u64) -> u32 {
+pub extern "system" fn RpcBindingSetObject(h: SPtr, uuid: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let uuid = nt_types::wide(uuid);
     let u = if uuid == 0 { Uuid::NIL } else { crate::uuid_at(uuid) };
     with_client(h, |c| c.object = u).map_or_else(|e| e, |_| RPC_S_OK)
 }
@@ -452,7 +468,9 @@ pub extern "system" fn RpcBindingSetObject(h: u64, uuid: u64) -> u32 {
 /// `RPC_STATUS RpcBindingInqObject(RPC_BINDING_HANDLE Binding, UUID *ObjectUuid)`:
 /// a client binding's object, or the object of the server's call.
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingInqObject(h: u64, uuid: u64) -> u32 {
+pub extern "system" fn RpcBindingInqObject(h: SPtr, uuid: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let uuid = nt_types::wide(uuid);
     if uuid == 0 {
         return RPC_S_INVALID_ARG;
     }
@@ -514,28 +532,32 @@ fn set_auth(h: u64, level: u32, svc: u32, authz: u32, qos: u64) -> u32 {
 /// sent in the bind; no credential is checked (D89, D966).
 #[unsafe(no_mangle)]
 pub extern "system" fn RpcBindingSetAuthInfoExA(
-    h: u64,
-    _princ: u64,
+    h: SPtr,
+    _princ: Ptr,
     level: u32,
     svc: u32,
-    _id: u64,
+    _id: Ptr,
     authz: u32,
-    qos: u64,
+    qos: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let qos = nt_types::wide(qos);
     set_auth(h, level, svc, authz, qos)
 }
 
 /// `RPC_STATUS RpcBindingSetAuthInfoExW(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RpcBindingSetAuthInfoExW(
-    h: u64,
-    _princ: u64,
+    h: SPtr,
+    _princ: Ptr,
     level: u32,
     svc: u32,
-    _id: u64,
+    _id: Ptr,
     authz: u32,
-    qos: u64,
+    qos: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let qos = nt_types::wide(qos);
     set_auth(h, level, svc, authz, qos)
 }
 
@@ -543,13 +565,15 @@ pub extern "system" fn RpcBindingSetAuthInfoExW(
 /// unsigned long AuthnLevel, unsigned long AuthnSvc, RPC_AUTH_IDENTITY_HANDLE AuthIdentity,
 /// unsigned long AuthzSvc)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingSetAuthInfoA(h: u64, _princ: u64, level: u32, svc: u32, _id: u64, authz: u32) -> u32 {
+pub extern "system" fn RpcBindingSetAuthInfoA(h: SPtr, _princ: Ptr, level: u32, svc: u32, _id: Ptr, authz: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     set_auth(h, level, svc, authz, 0)
 }
 
 /// `RPC_STATUS RpcBindingSetAuthInfoW(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcBindingSetAuthInfoW(h: u64, _princ: u64, level: u32, svc: u32, _id: u64, authz: u32) -> u32 {
+pub extern "system" fn RpcBindingSetAuthInfoW(h: SPtr, _princ: Ptr, level: u32, svc: u32, _id: Ptr, authz: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     set_auth(h, level, svc, authz, 0)
 }
 
@@ -558,7 +582,8 @@ pub extern "system" fn RpcBindingSetAuthInfoW(h: u64, _princ: u64, level: u32, s
 /// management interface's `rpc__mgmt_is_server_listening` (C706 Appendix
 /// Q). A server that cannot be reached is not listening (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcMgmtIsServerListening(h: u64) -> u32 {
+pub extern "system" fn RpcMgmtIsServerListening(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if h == 0 {
         return if crate::server::listening() { RPC_S_OK } else { RPC_S_NOT_LISTENING };
     }

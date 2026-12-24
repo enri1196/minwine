@@ -789,3 +789,19 @@ fn every_search_passes_a_low_host_mapping_in_one_jump() {
     }
     assert_eq!((vm.host().attempts, vm.host().asked.get()), (100 * 2, 100));
 }
+
+#[test]
+fn an_i386_process_places_below_its_32_bit_limit() {
+    let mut vm = vm();
+    vm.set_limit32(0x40_0000);
+    assert_eq!(vm.limit32(), Some(0x40_0000));
+    let a = vm.reserve(None, 0x20_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    assert!(a + 0x20_0000 <= 0x40_0000);
+    // Only what is left below the limit can be placed; an explicit address
+    // above it is the caller's (D1124).
+    assert_eq!(
+        vm.reserve(None, 0x40_0000, MemType::Private, Protect::ReadWrite),
+        Err(VmError::NoMemory { size: 0x40_0000 })
+    );
+    assert_eq!(vm.reserve(Some(0x80_0000), 0x1_0000, MemType::Private, Protect::ReadWrite), Ok(0x80_0000));
+}

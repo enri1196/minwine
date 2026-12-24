@@ -136,6 +136,22 @@ impl Drop for TestEnvironment {
     }
 }
 
+/// The x87 control word.
+pub(crate) fn x87_control() -> u16 {
+    let mut cw = 0u16;
+    // SAFETY: FNSTCW stores two bytes, the live local's.
+    unsafe { core::arch::asm!("fnstcw [{}]", in(reg) &raw mut cw, options(nostack, preserves_flags)) };
+    cw
+}
+
+/// Set the x87 control word, one that masks every exception.
+pub(crate) fn load_x87_control(cw: u16) {
+    debug_assert_eq!(cw & 0x3F, 0x3F);
+    // SAFETY: FLDCW reads the live local; with every exception masked no
+    // pending one is raised by it or by a later x87 instruction.
+    unsafe { core::arch::asm!("fldcw [{}]", in(reg) &raw const cw, options(nostack, preserves_flags)) };
+}
+
 pub fn x87_status() -> u16 {
     let status: u16;
     // SAFETY: FNSTSW only observes the x87 status word into AX.

@@ -1,0 +1,6 @@
+# D1150: msvcrt_varargs in a 32-bit process, over the i686 msvcrt.dll
+# (tests/guest-progs/m11_wow64_msvcrt_varargs.c).
+exe = m11_wow64_msvcrt_varargs.exe
+since = M11
+golden-of = msvcrt_varargs
+golden-line = pointer 33 [0000000000001234 0000000000000000] => pointer 17 [00001234 00000000]

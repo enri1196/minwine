@@ -3,7 +3,7 @@
 //! threads hold for one method and each mixing thread for one pass.
 //!
 //! **COM objects** (D688 rules 1 and 2): what the program holds is a
-//! 16-byte process-heap block, an [`Object`]: its vtable and the slot of
+//! small process-heap block, an [`Object`]: its vtable and the slot of
 //! the table it stands for. The block is reached only through `GuestPtr`
 //! projections and freed when the object's last reference goes. Reference
 //! counts, flags, formats and positions live in the table.
@@ -19,6 +19,7 @@ use alloc::vec::Vec;
 use ds::format::Format;
 use ds::mix::Voice;
 use guest_common::field;
+use nt_types::Ptr;
 
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::ptr::{GuestPtr, Locked};
@@ -29,17 +30,16 @@ pub const MAX_DEVICES: usize = 16;
 pub const MAX_BUFFERS: usize = 1024;
 
 nt_types::abi_struct! {
-    #[layout(size = 16, no_padding)]
-    /// A COM object the program holds: a zeroed 16-byte process-heap block
-    /// whose address is its interface pointer (`IDirectSound8` or
+    #[layout(size = 16, x86 = 8, no_padding)]
+    /// A COM object the program holds: a zeroed process-heap block whose address is its interface pointer (`IDirectSound8` or
     /// `IDirectSoundBuffer8`, each object one interface pointer for all the
     /// interfaces it answers), its vtable first. Reached only through
     /// `GuestPtr` projections (D688 rule 1).
     #[repr(C)]
     pub struct Object {
-        pub vtbl: u64 = 0,
+        pub vtbl: Ptr = 0 | 0,
         /// The table slot it stands for.
-        pub slot: u64 = 8,
+        pub slot: Ptr = 8 | 4,
     }
 }
 
@@ -47,8 +47,8 @@ nt_types::abi_struct! {
 pub fn new_object(vtbl: u64, slot: usize) -> u64 {
     HeapBlock::new_zeroed(size_of::<Object>() as u64).map_or(0, |b| {
         let o = GuestPtr::<Object>::new(b.addr());
-        field!(o, Object.vtbl).write(vtbl);
-        field!(o, Object.slot).write(slot as u64);
+        field!(o, Object.vtbl).write(nt_types::narrow(vtbl));
+        field!(o, Object.slot).write(slot as Ptr);
         b.into_raw()
     })
 }

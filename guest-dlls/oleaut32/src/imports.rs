@@ -6,14 +6,14 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
-    fn GetDateFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32;
-    fn GetTimeFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32;
+    fn GetDateFormatW(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn GetTimeFormatW(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
 }
 
 // combase's `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` are

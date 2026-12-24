@@ -13,8 +13,10 @@
 //! of `opengl32.dll` itself. Other intervals are the OpenGL's business.
 
 use guest_common::sync::SpinLock;
+use nt_types::abi::ExceptionRecord;
 use nt_types::window as op;
 use nt_types::window::swap::{OFF, PRESENTED, Unwaited, WAIT};
+use nt_types::{Ptr, SPtr};
 
 use crate::pixel_format::{Dc, invalid_dc, kind, wgl};
 use crate::ptr;
@@ -115,7 +117,8 @@ fn ask(hdc: u64, what: u64) -> bool {
 /// `BOOL SwapBuffers(HDC hdc)`: `wglSwapBuffers`'s answer; FALSE with the
 /// error when there is none. The rest is for a swap that failed (D1092).
 #[unsafe(no_mangle)]
-pub extern "system" fn SwapBuffers(hdc: u64) -> u32 {
+pub extern "system" fn SwapBuffers(hdc: SPtr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     let f = match wgl("wglSwapBuffers") {
         Ok(f) => f,
         Err(e) => {
@@ -167,9 +170,16 @@ fn swap(f: u64, hdc: u64) -> u32 {
     r
 }
 
-/// An exception leaves the swap: its frame unwinds.
+/// An exception leaves the swap: its frame unwinds. x86 has one handler for
+/// both passes, so the record says which this is (the x64 one is `@unwind`).
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) extern "system" fn unwound(_record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
+pub(crate) extern "system" fn unwound(record: Ptr, _frame: Ptr, _context: Ptr, _dc: Ptr) -> u32 {
+    let record = ptr::GuestPtr::<ExceptionRecord>::new(nt_types::wide(record));
+    if cfg!(target_arch = "x86")
+        && guest_common::field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND == 0
+    {
+        return nt_types::abi::disposition::CONTINUE_SEARCH;
+    }
     swapped();
     nt_types::abi::disposition::CONTINUE_SEARCH
 }

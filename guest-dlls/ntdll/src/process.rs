@@ -15,6 +15,7 @@ use crate::critsec;
 use crate::heap::HeapBlock;
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb, write_u32};
 use crate::stubs;
+use nt_types::Ptr;
 
 /// Set up what the process-wide functions need, once the heap exists:
 /// `PEB.FastPebLock`, `PEB.LoaderLock` (D791) and the TLS bitmaps
@@ -30,18 +31,22 @@ pub(crate) fn init() -> bool {
     // real one and writes its owner here at each change; nothing in
     // minwine enters this section.
     let loader = loader.into_raw();
-    critsec::RtlInitializeCriticalSection(loader);
-    field!(peb, Peb.loader_lock).write(loader);
+    critsec::RtlInitializeCriticalSection(nt_types::narrow(loader));
+    field!(peb, Peb.loader_lock).write(nt_types::narrow(loader));
     // The PEB's for the rest of the process.
     let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
-    critsec::RtlInitializeCriticalSection(lock);
-    field!(peb, Peb.fast_peb_lock).write(lock);
+    critsec::RtlInitializeCriticalSection(nt_types::narrow(lock));
+    field!(peb, Peb.fast_peb_lock).write(nt_types::narrow(lock));
     let (tls, expansion) = (bitmaps, bitmaps.add(1));
     let (tls_bits, expansion_bits) = (field!(peb, Peb.tls_bitmap_bits), field!(peb, Peb.tls_expansion_bitmap_bits));
-    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: 0, buffer: tls_bits.addr() });
-    expansion.write(RtlBitmap { size_of_bitmap: 1024, _pad0: 0, buffer: expansion_bits.addr() });
-    field!(peb, Peb.tls_bitmap).write(tls.addr());
-    field!(peb, Peb.tls_expansion_bitmap).write(expansion.addr());
+    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: Default::default(), buffer: nt_types::narrow(tls_bits.addr()) });
+    expansion.write(RtlBitmap {
+        size_of_bitmap: 1024,
+        _pad0: Default::default(),
+        buffer: nt_types::narrow(expansion_bits.addr()),
+    });
+    field!(peb, Peb.tls_bitmap).write(nt_types::narrow(tls.addr()));
+    field!(peb, Peb.tls_expansion_bitmap).write(nt_types::narrow(expansion.addr()));
     true
 }
 
@@ -49,7 +54,7 @@ pub(crate) fn init() -> bool {
 /// `TlsExpansionBitmap`: 32 bytes of the process heap, a size a program
 /// can see in a heap walk (D688 rule 3).
 type TlsBitmaps = [RtlBitmap; 2];
-const _: () = assert!(size_of::<TlsBitmaps>() == 32);
+const _: () = assert!(size_of::<TlsBitmaps>() == nt_types::pick(32, 16));
 
 /// `VOID RtlAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
@@ -91,27 +96,27 @@ pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
         crate::except::log_exit_stack(status);
     }
     if !crate::exit::take_locks() {
-        stubs::NtTerminateProcess(Handle::NULL.0, status);
-        stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, status);
+        stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
+        stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), status);
         guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
     }
-    stubs::NtTerminateProcess(Handle::NULL.0, status);
+    stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
     crate::exit::others_ended(status);
     crate::sync::discard_terminated_waiters();
-    crate::heap::RtlUnlockHeap(crate::heap::process_heap());
+    crate::heap::RtlUnlockHeap(nt_types::narrow(crate::heap::process_heap()));
     RtlReleasePebLock();
     // Before the DLLs' detach notifications, whose destructors may free a
     // block twice (D1079).
     crate::heap::begin_exit();
     stubs::LdrShutdownProcess();
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, status);
+    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), status);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
 /// `BOOLEAN RtlDllShutdownInProgress(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDllShutdownInProgress() -> u8 {
-    let ldr = GuestPtr::<PebLdrData>::new(field!(peb(), Peb.ldr).read());
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(peb(), Peb.ldr).read()));
     if ldr.is_null() { 0 } else { (field!(ldr, PebLdrData.shutdown_in_progress).read() != 0) as u8 }
 }
 
@@ -133,9 +138,9 @@ fn cookie() -> u32 {
     }
     let mut v = 0u32;
     let s = stubs::NtQueryInformationProcess(
-        Handle::CURRENT_PROCESS.0,
+        nt_types::narrow(Handle::CURRENT_PROCESS.0),
         nt_types::memory::PROCESS_COOKIE,
-        addr_of(&mut v),
+        nt_types::narrow(addr_of(&mut v)),
         4,
         0,
     );
@@ -149,29 +154,33 @@ fn cookie() -> u32 {
 /// `PVOID RtlEncodePointer(PVOID Ptr)`: rotated by the cookie's low six
 /// bits after an XOR with it, as Windows encodes.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEncodePointer(ptr: u64) -> u64 {
-    let c = cookie() as u64;
-    (ptr ^ c).rotate_right((c & 0x3F) as u32)
+pub extern "system" fn RtlEncodePointer(ptr: Ptr) -> u64 {
+    // In the pointer's width: 32-bit code's pointers rotate within 32 bits
+    // (D1131).
+    let c = cookie() as Ptr;
+    nt_types::wide((ptr ^ c).rotate_right(c as u32 & (Ptr::BITS - 1)))
 }
 
 /// `PVOID RtlDecodePointer(PVOID Ptr)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDecodePointer(ptr: u64) -> u64 {
-    let c = cookie() as u64;
-    ptr.rotate_left((c & 0x3F) as u32) ^ c
+pub extern "system" fn RtlDecodePointer(ptr: Ptr) -> u64 {
+    let c = cookie() as Ptr;
+    nt_types::wide(ptr.rotate_left(c as u32 & (Ptr::BITS - 1)) ^ c)
 }
 
 /// `PVOID RtlEncodeSystemPointer(PVOID Ptr)`: XOR with
 /// `KUSER_SHARED_DATA.Cookie`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEncodeSystemPointer(ptr: u64) -> u64 {
+pub extern "system" fn RtlEncodeSystemPointer(ptr: Ptr) -> u64 {
+    let ptr = nt_types::wide(ptr);
     ptr ^ field!(kusd(), KuserSharedData.cookie).read() as u64
 }
 
 /// `PVOID RtlDecodeSystemPointer(PVOID Ptr)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDecodeSystemPointer(ptr: u64) -> u64 {
-    RtlEncodeSystemPointer(ptr)
+pub extern "system" fn RtlDecodeSystemPointer(ptr: Ptr) -> u64 {
+    let ptr = nt_types::wide(ptr);
+    RtlEncodeSystemPointer(nt_types::narrow(ptr))
 }
 
 // ------------------------------------------------------------ version
@@ -240,14 +249,18 @@ pub(crate) fn read_version(info: u64) -> Version {
 
 /// `NTSTATUS RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetVersion(info: u64) -> u32 {
+pub extern "system" fn RtlGetVersion(info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     if fill_version(info, &VERSION) { NtStatus::SUCCESS.to_raw() } else { NtStatus::INVALID_PARAMETER.to_raw() }
 }
 
 /// `VOID RtlGetNtVersionNumbers(PULONG Major, PULONG Minor, PULONG Build)`:
 /// the build has the free-build marker 0xF in its top nibble.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNtVersionNumbers(major: u64, minor: u64, build: u64) {
+pub extern "system" fn RtlGetNtVersionNumbers(major: Ptr, minor: Ptr, build: Ptr) {
+    let major = nt_types::wide(major);
+    let minor = nt_types::wide(minor);
+    let build = nt_types::wide(build);
     if major != 0 {
         write_u32(major, VERSION.major);
     }
@@ -262,7 +275,8 @@ pub extern "system" fn RtlGetNtVersionNumbers(major: u64, minor: u64, build: u64
 /// `NTSTATUS RtlVerifyVersionInfo(PRTL_OSVERSIONINFOEXW VersionInfo, ULONG TypeMask,
 /// ULONGLONG ConditionMask)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlVerifyVersionInfo(info: u64, type_mask: u32, conditions: u64) -> u32 {
+pub extern "system" fn RtlVerifyVersionInfo(info: Ptr, type_mask: u32, conditions: u64) -> u32 {
+    let info = nt_types::wide(info);
     match version::verify(&VERSION, &read_version(info), type_mask, conditions) {
         Ok(()) => NtStatus::SUCCESS.to_raw(),
         Err(s) => s.to_raw(),
@@ -277,7 +291,8 @@ pub extern "system" fn VerSetConditionMask(mask: u64, type_mask: u32, condition:
 
 /// `BOOLEAN RtlGetNtProductType(PNT_PRODUCT_TYPE NtProductType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNtProductType(product: u64) -> u8 {
+pub extern "system" fn RtlGetNtProductType(product: Ptr) -> u8 {
+    let product = nt_types::wide(product);
     if product != 0 {
         write_u32(product, VERSION.product_type as u32);
     }
@@ -305,7 +320,8 @@ pub extern "system" fn RtlGetCurrentProcessorNumber() -> u32 {
 
 /// `VOID RtlGetCurrentProcessorNumberEx(PPROCESSOR_NUMBER ProcessorNumber)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetCurrentProcessorNumberEx(number: u64) {
+pub extern "system" fn RtlGetCurrentProcessorNumberEx(number: Ptr) {
+    let number = nt_types::wide(number);
     if number != 0 {
         write_u32(number, 0);
     }
@@ -327,7 +343,8 @@ pub extern "system" fn RtlGetThreadErrorMode() -> u32 {
 /// `RTL_ERRORMODE_*` bits (`FAILCRITICALERRORS` 0x10, `NOGPFAULTERRORBOX`
 /// 0x20, `NOOPENFILEERRORBOX` 0x40); kernelbase converts the `SEM_*` ones.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: u64) -> u32 {
+pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: Ptr) -> u32 {
+    let old = nt_types::wide(old);
     if mode & !0x70 != 0 {
         return NtStatus::INVALID_PARAMETER_1.to_raw();
     }
@@ -342,6 +359,8 @@ pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: u64) -> u32 {
 /// `NTSTATUS RtlGetNativeSystemInformation(...)`: x64 is native, so the
 /// same as `NtQuerySystemInformation`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNativeSystemInformation(class: u32, info: u64, length: u32, ret: u64) -> u32 {
-    stubs::NtQuerySystemInformation(class, info, length, ret)
+pub extern "system" fn RtlGetNativeSystemInformation(class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
+    let info = nt_types::wide(info);
+    let ret = nt_types::wide(ret);
+    stubs::NtQuerySystemInformation(class, nt_types::narrow(info), length, nt_types::narrow(ret))
 }

@@ -227,14 +227,7 @@ impl<H: Host> Runtime<H> {
             })
         };
         use gdi::objects::text::state;
-        let (old_mode, old_color, old_align) = {
-            let mut g = lock(&self.gdi);
-            (
-                g.text_state(hdc, state::BK_MODE, Some(1))?,
-                g.text_state(hdc, state::TEXT_COLOR, None)?,
-                g.text_state(hdc, state::TEXT_ALIGN, Some(0))?,
-            )
-        };
+        let old_color = lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, None)?;
         let y = band.top + (band.height() - font.metrics.height) / 2;
         for ((text, gray, separator), (left, _)) in items.iter().zip(spans) {
             if *separator || text.is_empty() {
@@ -242,13 +235,9 @@ impl<H: Host> Runtime<H> {
             }
             let color = gdi::objects::SYS_COLORS[if *gray { GRAYTEXT } else { MENUTEXT }];
             lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
-            let clip = Some(band);
-            self.ext_text_out(hdc, band.left + left + ITEM_PAD, y, 4, clip, text, None)?;
+            self.draw_label(hdc, &font, (band.left + left + ITEM_PAD, y), band, text)?;
         }
-        let mut g = lock(&self.gdi);
-        g.text_state(hdc, state::BK_MODE, Some(old_mode))?;
-        g.text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
-        g.text_state(hdc, state::TEXT_ALIGN, Some(old_align))?;
+        lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
         Ok(1)
     }
 
@@ -297,14 +286,7 @@ impl<H: Host> Runtime<H> {
         let items: Vec<nt_layer::menus::Item> =
             lock(&self.windows).menus.get(menu).map_or(Vec::new(), |m| m.items.clone());
         use gdi::objects::text::state;
-        let (old_mode, old_color, old_align) = {
-            let mut g = lock(&self.gdi);
-            (
-                g.text_state(hdc, state::BK_MODE, Some(1))?,
-                g.text_state(hdc, state::TEXT_COLOR, None)?,
-                g.text_state(hdc, state::TEXT_ALIGN, Some(0))?,
-            )
-        };
+        let old_color = lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, None)?;
         for (i, (it, &(top, bottom))) in items.iter().zip(&l.rows).enumerate() {
             let row = Rect::new(f[0], f[1] + top, w - f[2], f[1] + bottom);
             if it.is_separator() {
@@ -332,22 +314,19 @@ impl<H: Host> Runtime<H> {
             let y = row.top + (row.height() - font.metrics.height) / 2;
             let t = it.text.as_deref().unwrap_or(&[]);
             let (label, _) = nt_layer::menus::label(t);
-            self.ext_text_out(hdc, row.left + l.label_left, y, 4, Some(row), &label, None)?;
+            self.draw_label(hdc, &font, (row.left + l.label_left, y), row, &label)?;
             if let Some(tab) = t.iter().position(|&c| c == u16::from(b'\t')) {
-                self.ext_text_out(hdc, row.left + l.accel_left, y, 4, Some(row), &t[tab + 1..], None)?;
+                self.draw_label(hdc, &font, (row.left + l.accel_left, y), row, &t[tab + 1..])?;
             }
             if it.state & mf::CHECKED != 0 {
                 let mark: &[u16] = if it.kind & mf::RADIOCHECK != 0 { &[0x25CF] } else { &[0x2713] };
-                self.ext_text_out(hdc, row.left + s(10), y, 4, Some(row), mark, None)?;
+                self.draw_label(hdc, &font, (row.left + s(10), y), row, mark)?;
             }
             if it.submenu != 0 {
-                self.ext_text_out(hdc, row.right - s(20), y, 4, Some(row), &[0x25B8], None)?;
+                self.draw_label(hdc, &font, (row.right - s(20), y), row, &[0x25B8])?;
             }
         }
-        let mut g = lock(&self.gdi);
-        g.text_state(hdc, state::BK_MODE, Some(old_mode))?;
-        g.text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
-        g.text_state(hdc, state::TEXT_ALIGN, Some(old_align))?;
+        lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
         Ok(1)
     }
 

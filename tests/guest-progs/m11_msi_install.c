@@ -351,7 +351,12 @@ int main(void) {
     package[end] = 0;
     wjoin(folder, MAX_PATH, package, L"");
     wcat(package, MAX_PATH, L"install.msi");
+#ifdef _WIN64
     ExpandEnvironmentStringsW(L"%ProgramFiles%\\Minwine Fixture", install_dir, MAX_PATH);
+#else
+    // The package installs to ProgramFiles64Folder, whoever asks (D1151).
+    ExpandEnvironmentStringsW(L"%ProgramW6432%\\Minwine Fixture", install_dir, MAX_PATH);
+#endif
     WCHAR log[MAX_PATH * 2];
     GetTempPathW(MAX_PATH, log);
     wcat(log, MAX_PATH * 2, L"m11_msi_install.log");

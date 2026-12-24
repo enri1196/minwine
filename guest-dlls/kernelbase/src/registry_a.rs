@@ -14,6 +14,7 @@ use nt_types::registry::value_type as ty;
 
 use crate::base::Wide;
 use crate::registry::{self as r, Buf, e};
+use nt_types::{Ptr, SPtr};
 
 fn is_string(t: u32) -> bool {
     matches!(t, ty::SZ | ty::EXPAND_SZ | ty::MULTI_SZ)
@@ -114,9 +115,12 @@ fn put_name(src: u64, n: usize, dst: u64, cch: u64) -> bool {
 /// `LSTATUS RegOpenKeyExA(HKEY hKey, LPCSTR lpSubKey, DWORD ulOptions, REGSAM samDesired,
 /// PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOpenKeyExA(hkey: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32 {
+pub extern "system" fn RegOpenKeyExA(hkey: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
     wide!(sub);
-    r::RegOpenKeyExW(hkey, sub.ptr(), options, sam, out)
+    r::RegOpenKeyExW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), options, sam, nt_types::narrow(out))
 }
 
 /// `LSTATUS RegCreateKeyExA(HKEY hKey, LPCSTR lpSubKey, DWORD Reserved, LPSTR lpClass,
@@ -125,52 +129,80 @@ pub extern "system" fn RegOpenKeyExA(hkey: u64, sub: u64, options: u32, sam: u32
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegCreateKeyExA(
-    hkey: u64,
-    sub: u64,
+    hkey: SPtr,
+    sub: Ptr,
     reserved: u32,
-    class: u64,
+    class: Ptr,
     options: u32,
     sam: u32,
-    sa: u64,
-    out: u64,
-    disposition: u64,
+    sa: Ptr,
+    out: Ptr,
+    disposition: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let class = nt_types::wide(class);
+    let sa = nt_types::wide(sa);
+    let out = nt_types::wide(out);
+    let disposition = nt_types::wide(disposition);
     wide!(sub, class);
-    r::RegCreateKeyExW(hkey, sub.ptr(), reserved, class.ptr(), options, sam, sa, out, disposition)
+    r::RegCreateKeyExW(
+        nt_types::narrow(hkey),
+        nt_types::narrow(sub.ptr()),
+        reserved,
+        nt_types::narrow(class.ptr()),
+        options,
+        sam,
+        nt_types::narrow(sa),
+        nt_types::narrow(out),
+        nt_types::narrow(disposition),
+    )
 }
 
 /// `LSTATUS RegDeleteKeyExA(HKEY hKey, LPCSTR lpSubKey, REGSAM samDesired, DWORD Reserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyExA(hkey: u64, sub: u64, sam: u32, reserved: u32) -> u32 {
+pub extern "system" fn RegDeleteKeyExA(hkey: SPtr, sub: Ptr, sam: u32, reserved: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
     wide!(sub);
-    r::RegDeleteKeyExW(hkey, sub.ptr(), sam, reserved)
+    r::RegDeleteKeyExW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), sam, reserved)
 }
 
 /// `LSTATUS RegDeleteTreeA(HKEY hKey, LPCSTR lpSubKey)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteTreeA(hkey: u64, sub: u64) -> u32 {
+pub extern "system" fn RegDeleteTreeA(hkey: SPtr, sub: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
     wide!(sub);
-    r::RegDeleteTreeW(hkey, sub.ptr())
+    r::RegDeleteTreeW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()))
 }
 
 /// `LSTATUS RegDeleteValueA(HKEY hKey, LPCSTR lpValueName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteValueA(hkey: u64, name: u64) -> u32 {
+pub extern "system" fn RegDeleteValueA(hkey: SPtr, name: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
     wide!(name);
-    r::RegDeleteValueW(hkey, name.ptr())
+    r::RegDeleteValueW(nt_types::narrow(hkey), nt_types::narrow(name.ptr()))
 }
 
 /// `LSTATUS RegDeleteKeyValueA(HKEY hKey, LPCSTR lpSubKey, LPCSTR lpValueName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyValueA(hkey: u64, sub: u64, name: u64) -> u32 {
+pub extern "system" fn RegDeleteKeyValueA(hkey: SPtr, sub: Ptr, name: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let name = nt_types::wide(name);
     wide!(sub, name);
-    r::RegDeleteKeyValueW(hkey, sub.ptr(), name.ptr())
+    r::RegDeleteKeyValueW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), nt_types::narrow(name.ptr()))
 }
 
 /// `LSTATUS RegSetValueExA(HKEY hKey, LPCSTR lpValueName, DWORD Reserved, DWORD dwType,
 /// const BYTE *lpData, DWORD cbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetValueExA(hkey: u64, name: u64, reserved: u32, t: u32, data: u64, size: u32) -> u32 {
+pub extern "system" fn RegSetValueExA(hkey: SPtr, name: Ptr, reserved: u32, t: u32, data: Ptr, size: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     if reserved != 0 {
         return e::INVALID_PARAMETER;
     }
@@ -179,31 +211,62 @@ pub extern "system" fn RegSetValueExA(hkey: u64, name: u64, reserved: u32, t: u3
     }
     wide!(name);
     if !is_string(t) || data == 0 {
-        return r::RegSetValueExW(hkey, name.ptr(), 0, t, data, size);
+        return r::RegSetValueExW(
+            nt_types::narrow(hkey),
+            nt_types::narrow(name.ptr()),
+            0,
+            t,
+            nt_types::narrow(data),
+            size,
+        );
     }
     let Some(d) = data_to_wide(t, data, size) else { return e::NOT_ENOUGH_MEMORY };
-    r::RegSetValueExW(hkey, name.ptr(), 0, t, d.p(), d.len as u32)
+    r::RegSetValueExW(nt_types::narrow(hkey), nt_types::narrow(name.ptr()), 0, t, nt_types::narrow(d.p()), d.len as u32)
 }
 
 /// `LSTATUS RegSetKeyValueA(HKEY hKey, LPCSTR lpSubKey, LPCSTR lpValueName, DWORD dwType,
 /// LPCVOID lpData, DWORD cbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetKeyValueA(hkey: u64, sub: u64, name: u64, t: u32, data: u64, size: u32) -> u32 {
+pub extern "system" fn RegSetKeyValueA(hkey: SPtr, sub: Ptr, name: Ptr, t: u32, data: Ptr, size: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     if data == 0 && size != 0 {
         return e::NOACCESS;
     }
     wide!(sub, name);
     if !is_string(t) || data == 0 {
-        return r::RegSetKeyValueW(hkey, sub.ptr(), name.ptr(), t, data, size);
+        return r::RegSetKeyValueW(
+            nt_types::narrow(hkey),
+            nt_types::narrow(sub.ptr()),
+            nt_types::narrow(name.ptr()),
+            t,
+            nt_types::narrow(data),
+            size,
+        );
     }
     let Some(d) = data_to_wide(t, data, size) else { return e::NOT_ENOUGH_MEMORY };
-    r::RegSetKeyValueW(hkey, sub.ptr(), name.ptr(), t, d.p(), d.len as u32)
+    r::RegSetKeyValueW(
+        nt_types::narrow(hkey),
+        nt_types::narrow(sub.ptr()),
+        nt_types::narrow(name.ptr()),
+        t,
+        nt_types::narrow(d.p()),
+        d.len as u32,
+    )
 }
 
 /// `LSTATUS RegQueryValueExA(HKEY hKey, LPCSTR lpValueName, LPDWORD lpReserved,
 /// LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryValueExA(hkey: u64, name: u64, reserved: u64, t: u64, data: u64, size: u64) -> u32 {
+pub extern "system" fn RegQueryValueExA(hkey: SPtr, name: Ptr, reserved: Ptr, t: Ptr, data: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let reserved = nt_types::wide(reserved);
+    let t = nt_types::wide(t);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     if reserved != 0 || (data != 0 && size == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -228,15 +291,22 @@ pub extern "system" fn RegQueryValueExA(hkey: u64, name: u64, reserved: u64, t: 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegEnumValueA(
-    hkey: u64,
+    hkey: SPtr,
     index: u32,
-    name: u64,
-    cch: u64,
-    reserved: u64,
-    t: u64,
-    data: u64,
-    size: u64,
+    name: Ptr,
+    cch: Ptr,
+    reserved: Ptr,
+    t: Ptr,
+    data: Ptr,
+    size: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let cch = nt_types::wide(cch);
+    let reserved = nt_types::wide(reserved);
+    let t = nt_types::wide(t);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     if name == 0 || cch == 0 || reserved != 0 || (data != 0 && size == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -262,29 +332,36 @@ pub extern "system" fn RegEnumValueA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegEnumKeyExA(
-    hkey: u64,
+    hkey: SPtr,
     index: u32,
-    name: u64,
-    cch: u64,
-    reserved: u64,
-    class: u64,
-    cch_class: u64,
-    time: u64,
+    name: Ptr,
+    cch: Ptr,
+    reserved: Ptr,
+    class: Ptr,
+    cch_class: Ptr,
+    time: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let cch = nt_types::wide(cch);
+    let reserved = nt_types::wide(reserved);
+    let class = nt_types::wide(class);
+    let cch_class = nt_types::wide(cch_class);
+    let time = nt_types::wide(time);
     if name == 0 || cch == 0 || reserved != 0 || (class != 0 && cch_class == 0) {
         return e::INVALID_PARAMETER;
     }
     let (Some(nb), Some(cb)) = (Buf::with(2 * 260), Buf::with(2 * 32768)) else { return e::NOT_ENOUGH_MEMORY };
     let (mut ncch, mut ccch) = (260u32, 32768u32);
     let res = r::RegEnumKeyExW(
-        hkey,
+        nt_types::narrow(hkey),
         index,
-        nb.p(),
-        addr_of(&mut ncch),
+        nt_types::narrow(nb.p()),
+        nt_types::narrow(addr_of(&mut ncch)),
         0,
-        if class != 0 { cb.p() } else { 0 },
-        if class != 0 { addr_of(&mut ccch) } else { 0 },
-        time,
+        if class != 0 { nt_types::narrow(cb.p()) } else { 0 },
+        if class != 0 { nt_types::narrow(addr_of(&mut ccch)) } else { 0 },
+        nt_types::narrow(time),
     );
     if res != e::SUCCESS {
         return res;
@@ -303,19 +380,31 @@ pub extern "system" fn RegEnumKeyExA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegQueryInfoKeyA(
-    hkey: u64,
-    class: u64,
-    cch_class: u64,
-    reserved: u64,
-    subkeys: u64,
-    max_sub: u64,
-    max_class: u64,
-    values: u64,
-    max_name: u64,
-    max_data: u64,
-    sd: u64,
-    time: u64,
+    hkey: SPtr,
+    class: Ptr,
+    cch_class: Ptr,
+    reserved: Ptr,
+    subkeys: Ptr,
+    max_sub: Ptr,
+    max_class: Ptr,
+    values: Ptr,
+    max_name: Ptr,
+    max_data: Ptr,
+    sd: Ptr,
+    time: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let class = nt_types::wide(class);
+    let cch_class = nt_types::wide(cch_class);
+    let reserved = nt_types::wide(reserved);
+    let subkeys = nt_types::wide(subkeys);
+    let max_sub = nt_types::wide(max_sub);
+    let max_class = nt_types::wide(max_class);
+    let values = nt_types::wide(values);
+    let max_name = nt_types::wide(max_name);
+    let max_data = nt_types::wide(max_data);
+    let sd = nt_types::wide(sd);
+    let time = nt_types::wide(time);
     if reserved != 0 || (class != 0 && cch_class == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -355,7 +444,13 @@ pub extern "system" fn RegQueryInfoKeyA(
 /// string results converted.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size: u64) -> u32 {
+pub extern "system" fn RegGetValueA(hkey: SPtr, sub: Ptr, name: Ptr, flags: u32, t: Ptr, data: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let name = nt_types::wide(name);
+    let t = nt_types::wide(t);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     if flags & r::rrf::RT_ANY == 0 || (data != 0 && size == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -363,13 +458,13 @@ pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, 
     let cap = if data != 0 { read_u32(size) as usize } else { 0 };
     let (mut vt, mut need) = (0u32, 0u32);
     let res = r::RegGetValueW(
-        hkey,
-        sub.ptr(),
-        name.ptr(),
+        nt_types::narrow(hkey),
+        nt_types::narrow(sub.ptr()),
+        nt_types::narrow(name.ptr()),
         flags & !r::rrf::ZEROONFAILURE,
-        addr_of(&mut vt),
+        nt_types::narrow(addr_of(&mut vt)),
         0,
-        addr_of(&mut need),
+        nt_types::narrow(addr_of(&mut need)),
     );
     let res = if res != e::SUCCESS {
         if t != 0 && res == e::FILE_NOT_FOUND {
@@ -382,13 +477,13 @@ pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, 
             Some(b) => {
                 let mut got = need + 4;
                 let res = r::RegGetValueW(
-                    hkey,
-                    sub.ptr(),
-                    name.ptr(),
+                    nt_types::narrow(hkey),
+                    nt_types::narrow(sub.ptr()),
+                    nt_types::narrow(name.ptr()),
                     flags & !r::rrf::ZEROONFAILURE,
-                    addr_of(&mut vt),
-                    b.p(),
-                    addr_of(&mut got),
+                    nt_types::narrow(addr_of(&mut vt)),
+                    nt_types::narrow(b.p()),
+                    nt_types::narrow(addr_of(&mut got)),
                 );
                 if t != 0 {
                     write_u32(t, vt);
@@ -434,7 +529,11 @@ pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, 
 /// LPSTR lpValueBuf, LPDWORD ldwTotsize)`: each value as `RegQueryValueExA`
 /// reads it, packed in order.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32, buffer: u64, total: u64) -> u32 {
+pub extern "system" fn RegQueryMultipleValuesA(hkey: SPtr, list: Ptr, count: u32, buffer: Ptr, total: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let list = nt_types::wide(list);
+    let buffer = nt_types::wide(buffer);
+    let total = nt_types::wide(total);
     if total == 0 {
         return e::INVALID_PARAMETER;
     }
@@ -451,7 +550,7 @@ pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32,
     let list = GuestPtr::<ValentA>::new(list);
     for i in 0..count as usize {
         let v = list.add(i);
-        let Some(name) = w(field!(v, ValentA.valuename).read()) else { return e::NOT_ENOUGH_MEMORY };
+        let Some(name) = w(nt_types::wide(field!(v, ValentA.valuename).read())) else { return e::NOT_ENOUGH_MEMORY };
         let (vt, b, off, n) = match r::read_value(k, name.ptr()) {
             Ok(x) => x,
             Err(s) => return r::st(s),
@@ -466,7 +565,7 @@ pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32,
             }
             // The three fields in this order, never the name or the holes.
             field!(v, ValentA.valuelen).write(len as u32);
-            field!(v, ValentA.valueptr).write(buffer + at as u64);
+            field!(v, ValentA.valueptr).write(nt_types::narrow(buffer + at as u64));
             field!(v, ValentA.type_).write(vt);
         } else {
             fits = false;
@@ -479,30 +578,40 @@ pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32,
 
 /// `LSTATUS RegLoadKeyA(HKEY hKey, LPCSTR lpSubKey, LPCSTR lpFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegLoadKeyA(hkey: u64, sub: u64, file: u64) -> u32 {
+pub extern "system" fn RegLoadKeyA(hkey: SPtr, sub: Ptr, file: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let file = nt_types::wide(file);
     wide!(sub, file);
-    r::RegLoadKeyW(hkey, sub.ptr(), file.ptr())
+    r::RegLoadKeyW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), nt_types::narrow(file.ptr()))
 }
 
 /// `LSTATUS RegLoadAppKeyA(LPCSTR lpFile, PHKEY phkResult, REGSAM samDesired,
 /// DWORD dwOptions, DWORD Reserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegLoadAppKeyA(file: u64, out: u64, sam: u32, options: u32, reserved: u32) -> u32 {
+pub extern "system" fn RegLoadAppKeyA(file: Ptr, out: Ptr, sam: u32, options: u32, reserved: u32) -> u32 {
+    let file = nt_types::wide(file);
+    let out = nt_types::wide(out);
     wide!(file);
-    r::RegLoadAppKeyW(file.ptr(), out, sam, options, reserved)
+    r::RegLoadAppKeyW(nt_types::narrow(file.ptr()), nt_types::narrow(out), sam, options, reserved)
 }
 
 /// `LSTATUS RegRestoreKeyA(HKEY hKey, LPCSTR lpFile, DWORD dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegRestoreKeyA(hkey: u64, file: u64, flags: u32) -> u32 {
+pub extern "system" fn RegRestoreKeyA(hkey: SPtr, file: Ptr, flags: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let file = nt_types::wide(file);
     wide!(file);
-    r::RegRestoreKeyW(hkey, file.ptr(), flags)
+    r::RegRestoreKeyW(nt_types::narrow(hkey), nt_types::narrow(file.ptr()), flags)
 }
 
 /// `LSTATUS RegSaveKeyExA(HKEY hKey, LPCSTR lpFile, const LPSECURITY_ATTRIBUTES
 /// lpSecurityAttributes, DWORD Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSaveKeyExA(hkey: u64, file: u64, sa: u64, flags: u32) -> u32 {
+pub extern "system" fn RegSaveKeyExA(hkey: SPtr, file: Ptr, sa: Ptr, flags: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let file = nt_types::wide(file);
+    let sa = nt_types::wide(sa);
     wide!(file);
-    r::RegSaveKeyExW(hkey, file.ptr(), sa, flags)
+    r::RegSaveKeyExW(nt_types::narrow(hkey), nt_types::narrow(file.ptr()), nt_types::narrow(sa), flags)
 }

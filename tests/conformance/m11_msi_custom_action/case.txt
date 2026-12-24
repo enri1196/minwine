@@ -16,8 +16,9 @@
 # evidence: docs/m11-evidence/msi-custom-action/run-49793174197 (all 22
 # checks pass on Windows Server 2025; D933 from runs 49785920533 and
 # 49789757277), run-49816191734 (slice 4c's probe, D935) and
-# run-49822832112 (all 52 checks pass, closing 4c). No golden:
-# Wine was not run as the oracle.
+# run-49822832112 (all 52 checks pass, closing 4c); the three checks of
+# MsiGetFeatureState and MsiGetComponentState (D1151) came later and are
+# from Learn. No golden: Wine was not run as the oracle.
 exe = m11_msi_custom_action.exe
 files = m11_msi_ca_exe.exe
 since = M11

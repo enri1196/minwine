@@ -125,6 +125,9 @@ pub enum StopError {
     Refused,
 }
 
+/// Where a 32-bit process's TEB32 is from the TEB64 (D1124).
+const TEB32_OFFSET: usize = 0x2000;
+
 /// One thread's park state, shared with the threads that stop it.
 #[derive(Default)]
 pub struct ParkState {
@@ -587,18 +590,31 @@ pub(crate) fn leave(to: bool, place: Place) -> Leave {
     }
 }
 
+/// Does the calling thread run 32-bit code? Its TEB64 then holds the host's
+/// FS base, from before it first enters guest code.
+fn runs_32() -> bool {
+    crate::vulkan::teb_word(offset_of!(TebBlock, wow64_host_fs)).is_some_and(|w| w.load(Ordering::Relaxed) != 0)
+}
+
+/// A word of the TEB block the guest's code uses: at `at`, or for 32-bit
+/// code at `at32` of the TEB32 (D1154).
+fn block_word(at: usize, at32: usize) -> Option<&'static AtomicU64> {
+    crate::vulkan::teb_word(if runs_32() { TEB32_OFFSET + at32 } else { at })
+}
+
 /// The TEB block's `no_stop` and `no_kill` (D1106), 0 on a thread without a
 /// TEB.
 fn guest_counts() -> (u32, u32) {
     const { assert!(offset_of!(TebBlock, no_kill) == offset_of!(TebBlock, no_stop) + 4) };
-    let w = crate::vulkan::teb_word(offset_of!(TebBlock, no_stop)).map_or(0, |w| w.load(Ordering::Relaxed));
+    let w = block_word(offset_of!(TebBlock, no_stop), TebBlock::NO_STOP_32);
+    let w = w.map_or(0, |w| w.load(Ordering::Relaxed));
     (w as u32, (w >> 32) as u32)
 }
 
 /// Have the guest enter the gate as it gives up the count that put a stop
 /// off.
 fn put_off() {
-    if let Some(w) = crate::vulkan::teb_word(offset_of!(TebBlock, stop_pending)) {
+    if let Some(w) = block_word(offset_of!(TebBlock, stop_pending), TebBlock::STOP_PENDING_32) {
         w.store(1, Ordering::Relaxed);
     }
 }
@@ -783,7 +799,12 @@ fn in_guest_code(p: &ParkState, f: &mut SignalFrame) {
                 p.answer(SYNC, 0);
             }
             if no_kill == 0 {
-                f.redirect(crate::entry::exit_address(), u64::from(p.code.load(Ordering::Acquire)) | 3 << 32);
+                let code = u64::from(p.code.load(Ordering::Acquire)) | 3 << 32;
+                if runs_32() {
+                    f.redirect_from_32(crate::wow64::exit_address(), code);
+                } else {
+                    f.redirect(crate::entry::exit_address(), code);
+                }
                 return;
             }
             put_off();
@@ -810,10 +831,13 @@ pub fn install_handler() -> io::Result<()> {
     // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
     // empty mask, no flags, no restorer.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
-    act.sa_sigaction = handler as libc::sighandler_t;
+    // Behind the WoW64 prologue, which gives the handler the host's FS base
+    // when 32-bit code was interrupted (D1125).
+    act.sa_sigaction = crate::wow64::hook(park_signal(), handler) as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
-    // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-    // async-signal-safe `extern "C"` function with the SA_SIGINFO signature.
+    // SAFETY: `act` is a valid `struct sigaction` whose handler is the
+    // prologue, which calls an async-signal-safe `extern "C"` function with
+    // the SA_SIGINFO signature.
     let r = unsafe { libc::sigaction(park_signal(), &act, core::ptr::null_mut()) };
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }

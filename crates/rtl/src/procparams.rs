@@ -136,11 +136,11 @@ pub fn write(
         maximum_length: l.length as u32,
         length: l.length as u32,
         flags: NORMALIZED,
-        console_handle: i.console_handle,
+        console_handle: nt_types::narrow(i.console_handle),
         console_flags: i.console_flags,
         ..RtlUserProcessParameters::default()
     };
-    p.current_directory.handle = i.current_directory_handle;
+    p.current_directory.handle = nt_types::narrow(i.current_directory_handle);
     let mut off = RtlUserProcessParameters::SIZE;
     let runtime_present = i.runtime_data.is_some();
     for (n, ((bytes, slash, room), field)) in strings(i).into_iter().zip(fields(&mut p)).enumerate() {
@@ -163,8 +163,8 @@ pub fn write(
     }
     if !i.environment.is_empty() {
         put(l.environment, i.environment);
-        p.environment = base.wrapping_add(l.environment as u64);
-        p.environment_size = i.environment.len() as u64;
+        p.environment = nt_types::narrow(base.wrapping_add(l.environment as u64));
+        p.environment_size = nt_types::narrow(i.environment.len() as u64);
     }
     if !normalized {
         denormalize(&mut p, base);

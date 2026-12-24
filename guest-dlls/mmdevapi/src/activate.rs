@@ -6,6 +6,7 @@
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::{
@@ -19,7 +20,7 @@ use wasapi::hr;
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, vtbl, write_u64};
+use crate::ptr::{self, GuestPtr, vtbl, write_ptr};
 use crate::table::Table;
 use crate::{client, f};
 
@@ -123,7 +124,7 @@ fn copy_params(p: u64) -> Params {
         return Params::Variant { vt, size: 0, data: false, kind: 0 };
     }
     let size = field!(pv, PropVariant.value).cast::<u32>().read();
-    let data = field!(pv, PropVariant.data).read();
+    let data = nt_types::wide(field!(pv, PropVariant.data).read());
     let blob = GuestPtr::<AudioClientActivationParams>::new(data);
     let kind = if size == wa::ACTIVATION_PARAMS_SIZE && data != 0 {
         field!(blob, AudioClientActivationParams.activation_type).read()
@@ -171,7 +172,7 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
     if let Err(h) = wa::call_args(path != 0, handler != 0, out != 0) {
         return h;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     // A handler that is not agile: no operation, no completion (D507).
     if let Err(h) = wa::agile(answers(handler, IID_IAGILEOBJECT), answers(handler, IID_IMARSHAL)) {
         return h;
@@ -244,12 +245,12 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
     let t = k::CreateThread(0, 0, f!(worker), o, 0, 0);
     if t == 0 {
         // No completion will come: both references go now.
-        release(o);
-        release(o);
+        release(nt_types::narrow(o));
+        release(nt_types::narrow(o));
         return hr::E_OUTOFMEMORY;
     }
     k::CloseHandle(t);
-    write_u64(out, o);
+    write_ptr(out, o);
     hr::S_OK
 }
 
@@ -294,7 +295,8 @@ fn activate(o: u64, iface: &mut u64) -> u32 {
 
 /// The completion thread (D493 item 5): the MTA, the activation, the
 /// result stored, then the handler called once.
-extern "system" fn worker(o: u64) -> u32 {
+extern "system" fn worker(o: Ptr) -> u32 {
+    let o = nt_types::wide(o);
     // minwine's own thread: its MTA is not the program's (D561).
     k::minwine_com_internal_thread();
     let init = k::CoInitializeEx(0, COINIT_MULTITHREADED);
@@ -307,8 +309,8 @@ extern "system" fn worker(o: u64) -> u32 {
     ptr::store_u32(field!(op, Operation.state).addr(), wa::COMPLETE);
     let handler = field!(op, Operation.handler).read();
     type Handler = IActivateAudioInterfaceCompletionHandlerVtbl;
-    ptr::call2(field!(vtbl::<Handler>(handler), Handler.activate_completed).read(), handler, o);
-    release(o);
+    ptr::call2(nt_types::wide(field!(vtbl::<Handler>(handler), Handler.activate_completed).read()), handler, o);
+    release(nt_types::narrow(o));
     if !hr::failed(init) {
         k::CoUninitialize();
     }
@@ -317,12 +319,15 @@ extern "system" fn worker(o: u64) -> u32 {
 
 // ------------------------------------------------------------ IActivateAudioInterfaceAsyncOperation
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
@@ -334,34 +339,41 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     } else if g == IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION {
         this
     } else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     };
-    add_ref(this);
-    write_u64(out, p);
+    add_ref(nt_types::narrow(this));
+    write_ptr(out, p);
     hr::S_OK
 }
 
 // The object's IUnknown (D512): the same object 80 bytes in.
 
-extern "system" fn ident_query_interface(this: u64, iid: u64, out: u64) -> u32 {
-    query_interface(this - IDENT, iid, out)
+extern "system" fn ident_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
+    query_interface(nt_types::narrow(this - IDENT), nt_types::narrow(iid), nt_types::narrow(out))
 }
 
-extern "system" fn ident_add_ref(this: u64) -> u32 {
-    add_ref(this - IDENT)
+extern "system" fn ident_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    add_ref(nt_types::narrow(this - IDENT))
 }
 
-extern "system" fn ident_release(this: u64) -> u32 {
-    release(this - IDENT)
+extern "system" fn ident_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    release(nt_types::narrow(this - IDENT))
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
 /// The last reference releases the client, the handler and the marshaler.
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let op = at(this);
@@ -381,9 +393,10 @@ extern "system" fn release(this: u64) -> u32 {
 /// caller, as on Windows, D512), never at a debug build's NULL check. The
 /// last byte's store is volatile (`ptr::write_u8`), so the compiler keeps
 /// it although the whole store after it covers the byte.
-fn store_u64(p: u64, v: u64) {
-    let out = GuestPtr::<u64>::new(p);
-    ptr::write_u8(last_byte(out).addr(), (v >> 56) as u8);
+fn store_ptr(p: u64, v: u64) {
+    let out = GuestPtr::<Ptr>::new(p);
+    let v = nt_types::narrow(v);
+    ptr::write_u8(last_byte(out).addr(), (v >> (Ptr::BITS - 8)) as u8);
     out.write(v);
 }
 
@@ -401,21 +414,24 @@ fn last_byte<T>(p: GuestPtr<T>) -> GuestPtr<u8> {
 /// `HRESULT GetActivateResult(HRESULT *activateResult, IUnknown
 /// **activatedInterface)` (D493 item 4, amended by D507 and D512): the
 /// interface is written first, then the result; NULL pointers fault.
-extern "system" fn get_activate_result(this: u64, result: u64, out: u64) -> u32 {
+extern "system" fn get_activate_result(this: Ptr, result: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let result = nt_types::wide(result);
+    let out = nt_types::wide(out);
     let op = at(this);
     if let Err(h) = wa::get_result(ptr::load_u32(field!(op, Operation.state).addr())) {
         // Before the completion: the interface NULL, the result untouched
         // (D507).
-        store_u64(out, 0);
+        store_ptr(out, 0);
         return h;
     }
     let h = field!(op, Operation.result).read();
     let c = field!(op, Operation.iface).read();
     if c != 0 && !hr::failed(h) {
-        store_u64(out, c);
+        store_ptr(out, c);
         base::add_ref(c);
     } else {
-        store_u64(out, 0);
+        store_ptr(out, 0);
     }
     store_u32(result, h);
     hr::S_OK
@@ -424,7 +440,7 @@ extern "system" fn get_activate_result(this: u64, result: u64, out: u64) -> u32 
 pub fn init() -> bool {
     let v = base::vtable_of(IActivateAudioInterfaceAsyncOperationVtbl {
         unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
-        get_activate_result: f!(get_activate_result),
+        get_activate_result: nt_types::narrow(f!(get_activate_result)),
     });
     VTABLE.store(v, Ordering::Release);
     let i =

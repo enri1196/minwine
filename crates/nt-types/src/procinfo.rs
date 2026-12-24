@@ -93,26 +93,41 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 88, no_padding, plain)]
+    #[layout(size = 88, x86 = 56, plain)]
     /// `QUOTA_LIMITS_EX` (`winnt.h`); its first 48 bytes are `QUOTA_LIMITS`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct QuotaLimitsEx {
-        pub paged_pool: u64 = 0,
-        pub non_paged_pool: u64 = 8,
-        pub min_working_set: u64 = 16,
-        pub max_working_set: u64 = 24,
-        pub pagefile: u64 = 32,
-        pub time_limit: u64 = 40,
-        pub working_set_limit: u64 = 48,
-        pub reserved: [u64; 3] = 56,
+        pub paged_pool: crate::Ptr = 0 | 0,
+        pub non_paged_pool: crate::Ptr = 8 | 4,
+        pub min_working_set: crate::Ptr = 16 | 8,
+        pub max_working_set: crate::Ptr = 24 | 12,
+        pub pagefile: crate::Ptr = 32 | 16,
+        pub time_limit: u64 = 40 | 24,
+        pub working_set_limit: crate::Ptr = 48 | 32,
+        pub reserved: [crate::Ptr; 3] = 56 | 36,
         /// `QUOTA_LIMITS_HARDWS_*`.
-        pub flags: u32 = 80,
-        pub cpu_rate_limit: u32 = 84,
+        pub flags: u32 = 80 | 48,
+        pub cpu_rate_limit: u32 = 84 | 52,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 32, plain)]
+    /// `QUOTA_LIMITS` (`winnt.h`), the short form of [`QuotaLimitsEx`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct QuotaLimits {
+        pub paged_pool: crate::Ptr = 0 | 0,
+        pub non_paged_pool: crate::Ptr = 8 | 4,
+        pub min_working_set: crate::Ptr = 16 | 8,
+        pub max_working_set: crate::Ptr = 24 | 12,
+        pub pagefile: crate::Ptr = 32 | 16,
+        pub time_limit: u64 = 40 | 24,
     }
 }
 /// `sizeof(QUOTA_LIMITS)`.
-pub const QUOTA_LIMITS_SIZE: usize = 48;
+pub const QUOTA_LIMITS_SIZE: usize = size_of::<QuotaLimits>();
 
 crate::abi_struct! {
     #[layout(size = 12, no_padding, plain)]
@@ -145,24 +160,24 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 12, no_padding, plain)]
     /// `SYSTEM_REGISTRY_QUOTA_INFORMATION` (phnt's layout, inferred).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RegistryQuota {
-        pub allowed: u32 = 0,
-        pub used: u32 = 4,
-        pub paged_pool: u64 = 8,
+        pub allowed: u32 = 0 | 0,
+        pub used: u32 = 4 | 4,
+        pub paged_pool: crate::Ptr = 8 | 8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 8, no_padding, plain)]
     /// `MEMORY_RANGE_ENTRY`, which is `WIN32_MEMORY_RANGE_ENTRY`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MemoryRange {
-        pub address: u64 = 0,
-        pub size: u64 = 8,
+        pub address: crate::Ptr = 0 | 0,
+        pub size: crate::Ptr = 8 | 4,
     }
 }

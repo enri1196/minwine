@@ -37,6 +37,7 @@ use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
 use guest_common::field;
+use nt_types::Ptr;
 
 /// A live-looking hash object: its tag, alignment, kind word and algorithm.
 #[derive(Clone, Copy)]
@@ -177,14 +178,18 @@ fn init_state<E: Engine>(h: u64, end: u64, secret: &[u8]) {
 /// `phHash`, the buffer, the flags and the secret.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptCreateHash(
-    alg: u64,
-    out: u64,
-    buffer: u64,
+    alg: Ptr,
+    out: Ptr,
+    buffer: Ptr,
     cb_buffer: u32,
-    secret: u64,
+    secret: Ptr,
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
+    let alg = nt_types::wide(alg);
+    let out = nt_types::wide(out);
+    let buffer = nt_types::wide(buffer);
+    let secret = nt_types::wide(secret);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::create_hash(&w, out, buffer, cb_buffer, secret, cb_secret, flags);
     }
@@ -265,7 +270,7 @@ pub extern "system" fn BCryptCreateHash(
     cng::with_engine!(kind, E => init_state::<E>(h, end, &key));
     // The tag last: the object is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::HASH);
-    ptr::write_u64(out, obj.publish());
+    ptr::write_ptr(out, obj.publish());
     SUCCESS
 }
 
@@ -288,7 +293,9 @@ fn update<E: Engine>(h: u64, data: &[u8]) {
 /// nonce `STATUS_REQUEST_OUT_OF_SEQUENCE`; after an XOF's partial output
 /// the object restarts.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptHashData(h: u64, input: u64, len: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptHashData(h: Ptr, input: Ptr, len: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let input = nt_types::wide(input);
     if let Some(w) = crate::router::of(h) {
         return crate::router::hash_data(&w, input, len, flags);
     }
@@ -358,7 +365,9 @@ fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
 /// keeps the object squeezing; then a reusable object restarts and another
 /// is finished.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptFinishHash(h: u64, out: u64, cb: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptFinishHash(h: Ptr, out: Ptr, cb: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let out = nt_types::wide(out);
     if let Some(w) = crate::router::of(h) {
         return crate::router::finish_hash(&w, out, cb, flags);
     }
@@ -388,7 +397,10 @@ fn duplicate<E: Engine>(src: u64, dst: u64, end: u64) {
 /// (D584 item 5, D592 item 3): the copy keeps the reusable and finished
 /// state, the key, a nonce, N and S, and an XOF's position.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buffer: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptDuplicateHash(h: Ptr, out: Ptr, buffer: Ptr, cb_buffer: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let out = nt_types::wide(out);
+    let buffer = nt_types::wide(buffer);
     if let Some(w) = crate::router::of(h) {
         return crate::router::duplicate_hash(&w, out, buffer, cb_buffer, flags);
     }
@@ -446,7 +458,7 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
     let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr()) & !object_flag::PROVIDER_ALLOCATED;
     ptr::store_u32(field!(header(d), ObjectHeader.flags).addr(), f | alloc);
     ptr::store_u32(head_tag(d).addr(), tag::HASH);
-    ptr::write_u64(out, obj.publish());
+    ptr::write_ptr(out, obj.publish());
     SUCCESS
 }
 
@@ -457,7 +469,8 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
 /// or a multi-hash object's element states, D586 item 5) are wiped, and a
 /// provider object freed.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDestroyHash(h: u64) -> u32 {
+pub extern "system" fn BCryptDestroyHash(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     if let Some(w) = crate::router::of(h) {
         return crate::router::destroy_hash(&w);
     }
@@ -504,14 +517,18 @@ fn oneshot<E: Engine>(kind: Kind, secret: &[u8], input: u64, len: u32, out: u64,
 /// `STATUS_REQUEST_OUT_OF_SEQUENCE`.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptHash(
-    alg: u64,
-    secret: u64,
+    alg: Ptr,
+    secret: Ptr,
     cb_secret: u32,
-    input: u64,
+    input: Ptr,
     cb_input: u32,
-    out: u64,
+    out: Ptr,
     cb_out: u32,
 ) -> u32 {
+    let alg = nt_types::wide(alg);
+    let secret = nt_types::wide(secret);
+    let input = nt_types::wide(input);
+    let out = nt_types::wide(out);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::hash(&w, secret, cb_secret, input, cb_input, out, cb_out);
     }
@@ -645,15 +662,19 @@ fn init_element<E: Engine>(at: u64, end: u64, secret: &[u8]) {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptCreateMultiHash(
-    alg: u64,
-    out: u64,
+    alg: Ptr,
+    out: Ptr,
     n: u32,
-    buffer: u64,
+    buffer: Ptr,
     cb_buffer: u32,
-    secret: u64,
+    secret: Ptr,
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
+    let alg = nt_types::wide(alg);
+    let out = nt_types::wide(out);
+    let buffer = nt_types::wide(buffer);
+    let secret = nt_types::wide(secret);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::create_multi_hash(&w, out, n, buffer, cb_buffer, secret, cb_secret, flags);
     }
@@ -722,7 +743,7 @@ pub extern "system" fn BCryptCreateMultiHash(
     ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), n);
     ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), 0);
     ptr::store_u32(head_tag(h).addr(), tag::HASH);
-    ptr::write_u64(out, obj.publish());
+    ptr::write_ptr(out, obj.publish());
     SUCCESS
 }
 
@@ -763,7 +784,7 @@ fn operation(ops: u64, i: usize) -> (u32, u32, u64, u32) {
     (
         field!(a, MultiHashOperation.i_hash).read(),
         field!(a, MultiHashOperation.hash_operation).read(),
-        field!(a, MultiHashOperation.pb_buffer).read(),
+        nt_types::wide(field!(a, MultiHashOperation.pb_buffer).read()),
         field!(a, MultiHashOperation.cb_buffer).read(),
     )
 }
@@ -776,7 +797,9 @@ fn operation(ops: u64, i: usize) -> (u32, u32, u64, u32) {
 /// decides; an index past the elements is a success with nothing applied);
 /// then the operations run in order, a fault stopping the call there.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptProcessMultiOperations(h: u64, op_type: u32, ops: u64, cb: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptProcessMultiOperations(h: Ptr, op_type: u32, ops: Ptr, cb: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let ops = nt_types::wide(ops);
     if let Some(w) = crate::router::of(h) {
         return crate::router::process_multi(&w, op_type, ops, cb, flags);
     }
@@ -890,7 +913,10 @@ fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
 /// `STATUS_REQUEST_OUT_OF_SEQUENCE`. The value is taken as a finish takes
 /// it; an AES target decides the expansion with the output length.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDeriveKeyCapi(h: u64, target: u64, out: u64, cb: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptDeriveKeyCapi(h: Ptr, target: Ptr, out: Ptr, cb: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let target = nt_types::wide(target);
+    let out = nt_types::wide(out);
     // A routed hash (D645 item 5: router probe r3 `hash-capi`); an AES
     // target as for the primitive provider's hashes.
     if let Some(w) = crate::router::of(h) {

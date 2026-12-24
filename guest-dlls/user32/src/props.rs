@@ -7,6 +7,7 @@ use crate::proc;
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{call, call_e, ptr};
 use nt_types::window::{self as op, PropEntry, prop};
+use nt_types::{Ptr, SPtr};
 
 /// A name argument in UTF-16: an atom passes as it is; an ANSI string is
 /// converted (the buffer lives as long as the call needs it).
@@ -43,32 +44,46 @@ fn remove(hwnd: u64, name: u64, ansi: bool) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPropW(hwnd: u64, name: u64) -> u64 {
+pub extern "system" fn GetPropW(hwnd: SPtr, name: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let name = nt_types::wide(name);
     get(hwnd, name, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPropA(hwnd: u64, name: u64) -> u64 {
+pub extern "system" fn GetPropA(hwnd: SPtr, name: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let name = nt_types::wide(name);
     get(hwnd, name, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetPropW(hwnd: u64, name: u64, value: u64) -> u32 {
+pub extern "system" fn SetPropW(hwnd: SPtr, name: Ptr, value: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let name = nt_types::wide(name);
+    let value = nt_types::wide_s(value);
     set(hwnd, name, value, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetPropA(hwnd: u64, name: u64, value: u64) -> u32 {
+pub extern "system" fn SetPropA(hwnd: SPtr, name: Ptr, value: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let name = nt_types::wide(name);
+    let value = nt_types::wide_s(value);
     set(hwnd, name, value, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RemovePropW(hwnd: u64, name: u64) -> u64 {
+pub extern "system" fn RemovePropW(hwnd: SPtr, name: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let name = nt_types::wide(name);
     remove(hwnd, name, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RemovePropA(hwnd: u64, name: u64) -> u64 {
+pub extern "system" fn RemovePropA(hwnd: SPtr, name: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let name = nt_types::wide(name);
     remove(hwnd, name, true)
 }
 
@@ -115,21 +130,31 @@ fn enum_props(hwnd: u64, f: u64, data: u64, ex: bool, ansi: bool) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumPropsExW(hwnd: u64, f: u64, data: u64) -> i32 {
+pub extern "system" fn EnumPropsExW(hwnd: SPtr, f: Ptr, data: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let f = nt_types::wide(f);
+    let data = nt_types::wide_s(data);
     enum_props(hwnd, f, data, true, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumPropsExA(hwnd: u64, f: u64, data: u64) -> i32 {
+pub extern "system" fn EnumPropsExA(hwnd: SPtr, f: Ptr, data: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let f = nt_types::wide(f);
+    let data = nt_types::wide_s(data);
     enum_props(hwnd, f, data, true, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumPropsW(hwnd: u64, f: u64) -> i32 {
+pub extern "system" fn EnumPropsW(hwnd: SPtr, f: Ptr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let f = nt_types::wide(f);
     enum_props(hwnd, f, 0, false, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumPropsA(hwnd: u64, f: u64) -> i32 {
+pub extern "system" fn EnumPropsA(hwnd: SPtr, f: Ptr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let f = nt_types::wide(f);
     enum_props(hwnd, f, 0, false, true)
 }

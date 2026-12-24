@@ -1,6 +1,7 @@
 Mesa 26.3.2, as minwine stages it (D1087)
 
-minwine stages the 64-bit opengl32.dll and libgallium_wgl.dll of the
+minwine stages the 64-bit and the 32-bit (D1149) opengl32.dll and
+libgallium_wgl.dll of the
 mesa-dist-win 26.3.2 release, its MSVC build of Mesa 26.3.2 for Windows,
 unmodified. Mesa is mostly under the MIT licence; it links other components
 under their own. The release asset carries no licence file, so the texts here
@@ -25,6 +26,9 @@ Source of Mesa:
 The staged DLLs (x64/ in the asset):
   opengl32.dll          139264 bytes    SHA-256 3dee2306041540295002b30bb483ef6f48e34560426ce4d0eb56775e7c81fb87
   libgallium_wgl.dll    61729280 bytes  SHA-256 147042aa7180b59697a026632c6e69f0a041a74d041a68332d281f787435f4cf
+The 32-bit ones (x86/ in the asset):
+  opengl32.dll          105472 bytes    SHA-256 3718ed9b74718a5ef3f991293bbf715b8aa987ec0a66761d260e4be921796845
+  libgallium_wgl.dll    52118016 bytes  SHA-256 6ad09a13ef02ec8c2f491fc9709ea5acb204bc17babeec8788e468959968a7df
 
 minwine does not modify, rebuild or link the DLLs. mesa-dist-win's build
 script applies a few patches of its own to Mesa (buildscript/modules/

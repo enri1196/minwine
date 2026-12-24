@@ -27,6 +27,7 @@ use cng::state::{self, CBC, CFB, State};
 use cng::status::*;
 use cng::{class, tag};
 use guest_common::field;
+use nt_types::Ptr;
 use nt_types::abi::Plain;
 
 /// Is the value at `h` (a pointer, not a pseudo-handle) a key object? For
@@ -155,7 +156,7 @@ fn build(
     }
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::KEY);
-    ptr::write_u64(out, obj.publish());
+    ptr::write_ptr(out, obj.publish());
     SUCCESS
 }
 
@@ -202,14 +203,18 @@ fn make_cipher(
 /// other class `STATUS_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGenerateSymmetricKey(
-    alg: u64,
-    out: u64,
-    buffer: u64,
+    alg: Ptr,
+    out: Ptr,
+    buffer: Ptr,
     cb_buffer: u32,
-    secret: u64,
+    secret: Ptr,
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
+    let alg = nt_types::wide(alg);
+    let out = nt_types::wide(out);
+    let buffer = nt_types::wide(buffer);
+    let secret = nt_types::wide(secret);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::generate_symmetric_key(&w, out, buffer, cb_buffer, secret, cb_secret, flags);
     }
@@ -251,7 +256,8 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
 /// whole extent is wiped (Windows leaves the caller's buffer zero to its
 /// end); a provider object is freed.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
+pub extern "system" fn BCryptDestroyKey(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     if let Some(w) = crate::router::of(h) {
         return crate::router::destroy_key(&w);
     }
@@ -280,7 +286,10 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
 /// item 6, D613 items 2 and 11): the key, `phNewKey`, the buffer, the
 /// flags; the copy keeps every setting, the IV and RC4's position.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buffer: u32, flags: u32) -> u32 {
+pub extern "system" fn BCryptDuplicateKey(h: Ptr, out: Ptr, buffer: Ptr, cb_buffer: u32, flags: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let out = nt_types::wide(out);
+    let buffer = nt_types::wide(buffer);
     if let Some(w) = crate::router::of(h) {
         return crate::router::duplicate_key(&w, out, buffer, cb_buffer, flags);
     }
@@ -330,7 +339,7 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
         return st;
     }
     ptr::store_u32(head_tag(to).addr(), tag::KEY);
-    ptr::write_u64(out, obj.publish());
+    ptr::write_ptr(out, obj.publish());
     SUCCESS
 }
 
@@ -361,14 +370,19 @@ fn kek(h: u64) -> Result<(Snapshot, u32), u32> {
 /// `STATUS_BUFFER_TOO_SMALL` with the size, nothing written), the blob.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptExportKey(
-    h: u64,
-    export_key: u64,
-    blob_type: u64,
-    output: u64,
+    h: Ptr,
+    export_key: Ptr,
+    blob_type: Ptr,
+    output: Ptr,
     cb_output: u32,
-    result: u64,
+    result: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let export_key = nt_types::wide(export_key);
+    let blob_type = nt_types::wide(blob_type);
+    let output = nt_types::wide(output);
+    let result = nt_types::wide(result);
     if let Err(e) = ck::export_result(result == 0) {
         return e;
     }
@@ -488,16 +502,22 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptImportKey(
-    alg: u64,
-    import_key: u64,
-    blob_type: u64,
-    out: u64,
-    buffer: u64,
+    alg: Ptr,
+    import_key: Ptr,
+    blob_type: Ptr,
+    out: Ptr,
+    buffer: Ptr,
     cb_buffer: u32,
-    input: u64,
+    input: Ptr,
     cb_input: u32,
     flags: u32,
 ) -> u32 {
+    let alg = nt_types::wide(alg);
+    let import_key = nt_types::wide(import_key);
+    let blob_type = nt_types::wide(blob_type);
+    let out = nt_types::wide(out);
+    let buffer = nt_types::wide(buffer);
+    let input = nt_types::wide(input);
     if let Some(w) = crate::router::of(alg) {
         return crate::router::import_key(&w, import_key, blob_type, out, buffer, cb_buffer, input, cb_input, flags);
     }
@@ -796,8 +816,11 @@ fn guest_bytes(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
 /// the data is changed in place), or `STATUS_NO_MEMORY`. Taken where the
 /// crate read them before, after the data was moved.
 fn nonce_aad(info: InfoPtr, cb_nonce: u32) -> Result<(Vec<u8>, Vec<u8>), u32> {
-    let nonce = guest_bytes(field!(info, Info.nonce).read(), cb_nonce as usize)?;
-    let aad = guest_bytes(field!(info, Info.auth_data).read(), field!(info, Info.cb_auth_data).read() as usize)?;
+    let nonce = guest_bytes(nt_types::wide(field!(info, Info.nonce).read()), cb_nonce as usize)?;
+    let aad = guest_bytes(
+        nt_types::wide(field!(info, Info.auth_data).read()),
+        field!(info, Info.cb_auth_data).read() as usize,
+    )?;
     Ok((nonce, aad))
 }
 
@@ -854,8 +877,8 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     let t = i.cb_tag as usize;
     let mut want = [0u8; 16];
     let expect = if dir == Dir::Decrypt && !run.chained {
-        ptr::probe_read(tag_at, t as u64);
-        ptr::copy(want.as_mut_ptr() as u64, tag_at, t as u64);
+        ptr::probe_read(nt_types::wide(tag_at), t as u64);
+        ptr::copy(want.as_mut_ptr() as u64, nt_types::wide(tag_at), t as u64);
         Some(&want[..t])
     } else {
         None
@@ -863,11 +886,11 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     if dir == Dir::Encrypt && !run.chained {
         // A NULL or unmapped pbTag faults before anything is written (r1
         // `auth-gcm-tag null-tag-16=exc:0xc0000005`).
-        ptr::probe_write(tag_at, t as u64);
+        ptr::probe_write(nt_types::wide(tag_at), t as u64);
     }
     let Some(snap) = Snapshot::of(h) else { return INVALID_HANDLE };
     if mode == aead::Mode::ChaCha {
-        return chacha(dir, a, snap.bytes(), info, i.cb_nonce, expect, tag_at);
+        return chacha(dir, a, snap.bytes(), info, i.cb_nonce, expect, nt_types::wide(tag_at));
     }
     if n != 0 {
         ptr::copy(a.output, a.input, n as u64);
@@ -881,7 +904,7 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
         return match r {
             Ok(tag) => {
                 if dir == Dir::Encrypt {
-                    ptr::copy(tag_at, tag.as_ptr() as u64, t as u64);
+                    ptr::copy(nt_types::wide(tag_at), tag.as_ptr() as u64, t as u64);
                 }
                 SUCCESS
             }
@@ -892,7 +915,7 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     let mut st = aead::GcmState { y: [0; 16], cb_data: i.cb_data, cb_aad: i.cb_aad };
     if run.cont {
         let mut m = [0u8; 16];
-        ptr::copy(m.as_mut_ptr() as u64, mac, 16);
+        ptr::copy(m.as_mut_ptr() as u64, nt_types::wide(mac), 16);
         st.y = aead::mac_context(&m);
     }
     let r = ptr::in_place(a.output, n, |data| aead::gcm(snap.bytes(), &nonce, &aad, run, dir, &mut st, data, expect));
@@ -906,7 +929,7 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     if run.chained {
         // The running value, the next counter block, then the lengths and
         // the flag go back to the caller (r2 `chain2-gcm-16-16-32`).
-        ptr::copy(mac, aead::mac_context(&st.y).as_ptr() as u64, 16);
+        ptr::copy(nt_types::wide(mac), aead::mac_context(&st.y).as_ptr() as u64, 16);
         let counter = aead::gcm_counter(snap.bytes(), &nonce, st.cb_data);
         ptr::probe_write(a.iv, ivn);
         ptr::copy(a.iv, counter.as_ptr() as u64, ivn);
@@ -916,11 +939,11 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
         return SUCCESS;
     }
     if dir == Dir::Encrypt {
-        ptr::copy(tag_at, tag.as_ptr() as u64, t as u64);
+        ptr::copy(nt_types::wide(tag_at), tag.as_ptr() as u64, t as u64);
     }
     if run.cont {
         // The chain's last call clears its state (r2 `c3-st=0x0:32:aad=0:data=0:flags=0x0:mac=0...`).
-        ptr::fill(mac, 16, 0);
+        ptr::fill(nt_types::wide(mac), 16, 0);
         ptr::probe_write(a.iv, ivn);
         ptr::fill(a.iv, ivn, 0);
         field!(info, Info.cb_aad).write(0);
@@ -1002,17 +1025,23 @@ fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
 /// ULONG cbOutput, ULONG *pcbResult, ULONG dwFlags)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptEncrypt(
-    h: u64,
-    input: u64,
+    h: Ptr,
+    input: Ptr,
     cb_input: u32,
-    padding_info: u64,
-    iv: u64,
+    padding_info: Ptr,
+    iv: Ptr,
     cb_iv: u32,
-    output: u64,
+    output: Ptr,
     cb_output: u32,
-    result: u64,
+    result: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let input = nt_types::wide(input);
+    let padding_info = nt_types::wide(padding_info);
+    let iv = nt_types::wide(iv);
+    let output = nt_types::wide(output);
+    let result = nt_types::wide(result);
     if let Some(w) = crate::router::of(h) {
         let a = [
             input,
@@ -1033,17 +1062,23 @@ pub extern "system" fn BCryptEncrypt(
 /// `NTSTATUS BCryptDecrypt(...)`, the same arguments.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDecrypt(
-    h: u64,
-    input: u64,
+    h: Ptr,
+    input: Ptr,
     cb_input: u32,
-    padding_info: u64,
-    iv: u64,
+    padding_info: Ptr,
+    iv: Ptr,
     cb_iv: u32,
-    output: u64,
+    output: Ptr,
     cb_output: u32,
-    result: u64,
+    result: Ptr,
     flags: u32,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let input = nt_types::wide(input);
+    let padding_info = nt_types::wide(padding_info);
+    let iv = nt_types::wide(iv);
+    let output = nt_types::wide(output);
+    let result = nt_types::wide(result);
     if let Some(w) = crate::router::of(h) {
         let a = [
             input,

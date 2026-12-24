@@ -45,7 +45,7 @@
 //! one per fiber, inferred from phnt's `FIBER`): every fiber of a thread
 //! shares it.
 
-#[cfg(windows)] // the switch's `global_asm!`, Windows-only
+#[cfg(all(windows, not(target_arch = "x86")))] // the switch's `global_asm!`, Windows-only
 use core::mem::offset_of;
 use core::mem::size_of;
 
@@ -53,11 +53,16 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{Peb, Teb};
 use nt_types::layout::PAGE_SIZE;
-use pe_core::image::{ImageDosHeader, ImageNtHeaders64};
+use pe_core::image::ImageDosHeader;
+#[cfg(target_arch = "x86")]
+use pe_core::image::ImageNtHeaders32 as ImageNtHeaders;
+#[cfg(not(target_arch = "x86"))]
+use pe_core::image::ImageNtHeaders64 as ImageNtHeaders;
 
 use crate::base::{self, FALSE, TRUE, err};
 use crate::imports::{self, HeapBlock};
 use crate::memory;
+use nt_types::Ptr;
 
 /// `FIBER_FLAG_FLOAT_SWITCH`: the only flag (Learn).
 const FIBER_FLAG_FLOAT_SWITCH: u32 = 1;
@@ -127,7 +132,9 @@ nt_types::abi_struct! {
         /// [`KIND_CONVERTED`] or [`KIND_CREATED`].
         kind: u32 = 0x30,
         _pad0: u32 = 0x34,
-        _pad1: u64 = 0x38,
+        /// x86's `NT_TIB.ExceptionList` (`fs:[0]`), which is per fiber
+        /// there (D1131); unused on x64.
+        exception_list: u64 = 0x38,
         context: FiberContext = 0x40,
     }
 }
@@ -137,7 +144,7 @@ nt_types::abi_struct! {
 // of the return, MXCSR and the x87 control word at `save`; load those at
 // `load` and jump to its RIP. A leaf until it loads RSP; nothing unwinds
 // through it (each stack's walk ends at its own frames).
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -211,6 +218,49 @@ minwine_fiber_switch:
     xmm = const offset_of!(FiberContext, xmm),
 );
 
+// The x86 switch (D1131): the same `FiberContext`, its `rip` to `rdi` slots
+// holding EIP, ESP, EBX, EBP, ESI and EDI (what the x86 conventions keep
+// across a call), MXCSR and the x87 control word. `minwine_fiber_switch`
+// is `stdcall`, so the saved ESP is past its two arguments.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl _minwine_fiber_switch@8
+    .p2align 4
+_minwine_fiber_switch@8:
+    mov ecx, [esp + 4]
+    mov edx, [esp + 8]
+    mov [ecx + {rbx}], ebx
+    mov [ecx + {rbp}], ebp
+    mov [ecx + {rsi}], esi
+    mov [ecx + {rdi}], edi
+    mov eax, [esp]
+    mov [ecx + {rip}], eax
+    lea eax, [esp + 12]
+    mov [ecx + {rsp}], eax
+    stmxcsr dword ptr [ecx + {mxcsr}]
+    fnstcw word ptr [ecx + {fpcw}]
+
+    ldmxcsr dword ptr [edx + {mxcsr}]
+    fldcw word ptr [edx + {fpcw}]
+    mov ebx, [edx + {rbx}]
+    mov ebp, [edx + {rbp}]
+    mov esi, [edx + {rsi}]
+    mov edi, [edx + {rdi}]
+    mov esp, [edx + {rsp}]
+    jmp dword ptr [edx + {rip}]
+"#,
+    rip = const core::mem::offset_of!(FiberContext, rip),
+    rsp = const core::mem::offset_of!(FiberContext, rsp),
+    rbx = const core::mem::offset_of!(FiberContext, rbx),
+    rbp = const core::mem::offset_of!(FiberContext, rbp),
+    rsi = const core::mem::offset_of!(FiberContext, rsi),
+    rdi = const core::mem::offset_of!(FiberContext, rdi),
+    mxcsr = const core::mem::offset_of!(FiberContext, mxcsr),
+    fpcw = const core::mem::offset_of!(FiberContext, fpcw),
+);
+
 fn fail0(e: u32) -> u64 {
     base::set_error(e);
     0
@@ -226,38 +276,43 @@ fn context(f: GuestPtr<Fiber>) -> GuestPtr<FiberContext> {
 
 /// The running fiber leaves: the TEB's per-fiber fields go to it.
 fn save_teb(t: GuestPtr<Teb>, f: GuestPtr<Fiber>) {
-    field!(f, Fiber.stack_base).write(field!(t, Teb.stack_base).read());
-    field!(f, Fiber.stack_limit).write(field!(t, Teb.stack_limit).read());
-    field!(f, Fiber.deallocation_stack).write(field!(t, Teb.deallocation_stack).read());
-    field!(f, Fiber.fls_data).write(field!(t, Teb.fls_data).read());
+    field!(f, Fiber.stack_base).write(nt_types::wide(field!(t, Teb.stack_base).read()));
+    field!(f, Fiber.stack_limit).write(nt_types::wide(field!(t, Teb.stack_limit).read()));
+    field!(f, Fiber.deallocation_stack).write(nt_types::wide(field!(t, Teb.deallocation_stack).read()));
+    field!(f, Fiber.fls_data).write(nt_types::wide(field!(t, Teb.fls_data).read()));
     field!(f, Fiber.guaranteed_stack_bytes).write(field!(t, Teb.guaranteed_stack_bytes).read());
+    #[cfg(target_arch = "x86")]
+    field!(f, Fiber.exception_list).write(u64::from(field!(t, Teb.exception_list).read()));
 }
 
 /// `f` runs next: its fields go to the TEB.
 fn load_teb(t: GuestPtr<Teb>, f: GuestPtr<Fiber>) {
-    field!(t, Teb.stack_base).write(field!(f, Fiber.stack_base).read());
-    field!(t, Teb.stack_limit).write(field!(f, Fiber.stack_limit).read());
-    field!(t, Teb.deallocation_stack).write(field!(f, Fiber.deallocation_stack).read());
-    field!(t, Teb.fls_data).write(field!(f, Fiber.fls_data).read());
+    field!(t, Teb.stack_base).write(nt_types::narrow(field!(f, Fiber.stack_base).read()));
+    field!(t, Teb.stack_limit).write(nt_types::narrow(field!(f, Fiber.stack_limit).read()));
+    field!(t, Teb.deallocation_stack).write(nt_types::narrow(field!(f, Fiber.deallocation_stack).read()));
+    field!(t, Teb.fls_data).write(nt_types::narrow(field!(f, Fiber.fls_data).read()));
     field!(t, Teb.guaranteed_stack_bytes).write(field!(f, Fiber.guaranteed_stack_bytes).read());
-    field!(t, Teb.fiber_data).write(f.addr());
+    #[cfg(target_arch = "x86")]
+    field!(t, Teb.exception_list).write(nt_types::narrow(field!(f, Fiber.exception_list).read()));
+    field!(t, Teb.fiber_data).write(nt_types::narrow(f.addr()));
 }
 
 /// The executable's `SizeOfStackCommit` and `SizeOfStackReserve`.
 fn image_stack_sizes() -> (u64, u64) {
     let image = field!(ptr::peb(), Peb.image_base_address).read();
-    let dos = GuestPtr::<ImageDosHeader>::new(image).read();
+    let dos = GuestPtr::<ImageDosHeader>::new(nt_types::wide(image)).read();
     if image == 0 || dos.e_magic != 0x5A4D {
         return (0, 0);
     }
-    let nt = GuestPtr::<ImageNtHeaders64>::new(image + u64::from(dos.e_lfanew)).read();
-    (nt.optional_header.size_of_stack_commit, nt.optional_header.size_of_stack_reserve)
+    let nt = GuestPtr::<ImageNtHeaders>::new(nt_types::wide(image + nt_types::narrow(u64::from(dos.e_lfanew)))).read();
+    (nt_types::wide(nt.optional_header.size_of_stack_commit), nt_types::wide(nt.optional_header.size_of_stack_reserve))
 }
 
 /// `LPVOID ConvertThreadToFiberEx(LPVOID lpParameter, DWORD dwFlags)`: the
 /// thread becomes its first fiber, on its own stack, with its FLS values.
 #[unsafe(no_mangle)]
-pub extern "system" fn ConvertThreadToFiberEx(parameter: u64, flags: u32) -> u64 {
+pub extern "system" fn ConvertThreadToFiberEx(parameter: Ptr, flags: u32) -> u64 {
+    let parameter = nt_types::wide(parameter);
     if flags & !FIBER_FLAG_FLOAT_SWITCH != 0 {
         return fail0(err::INVALID_PARAMETER);
     }
@@ -273,7 +328,7 @@ pub extern "system" fn ConvertThreadToFiberEx(parameter: u64, flags: u32) -> u64
     field!(f, Fiber.flags).write(flags);
     field!(f, Fiber.kind).write(KIND_CONVERTED);
     save_teb(t, f);
-    field!(t, Teb.fiber_data).write(f.addr());
+    field!(t, Teb.fiber_data).write(nt_types::narrow(f.addr()));
     let flags_at = field!(t, Teb.same_teb_flags);
     flags_at.write(flags_at.read() | Teb::HAS_FIBER_DATA);
     // The thread's until `ConvertFiberToThread` or `DeleteFiber`.
@@ -282,8 +337,9 @@ pub extern "system" fn ConvertThreadToFiberEx(parameter: u64, flags: u32) -> u64
 
 /// `LPVOID ConvertThreadToFiber(LPVOID lpParameter)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ConvertThreadToFiber(parameter: u64) -> u64 {
-    ConvertThreadToFiberEx(parameter, 0)
+pub extern "system" fn ConvertThreadToFiber(parameter: Ptr) -> u64 {
+    let parameter = nt_types::wide(parameter);
+    ConvertThreadToFiberEx(nt_types::narrow(parameter), 0)
 }
 
 /// `LPVOID CreateFiberEx(SIZE_T dwStackCommitSize, SIZE_T dwStackReserveSize, DWORD dwFlags,
@@ -292,7 +348,11 @@ pub extern "system" fn ConvertThreadToFiber(parameter: u64) -> u64 {
 /// page, as a thread's (no `PAGE_GUARD` growth in minwine), which starts
 /// at ntdll's `RtlUserFiberStart` the first time it is switched to.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFiberEx(commit: u64, reserve: u64, flags: u32, start: u64, parameter: u64) -> u64 {
+pub extern "system" fn CreateFiberEx(commit: Ptr, reserve: Ptr, flags: u32, start: Ptr, parameter: Ptr) -> u64 {
+    let commit = nt_types::wide(commit);
+    let reserve = nt_types::wide(reserve);
+    let start = nt_types::wide(start);
+    let parameter = nt_types::wide(parameter);
     if flags & !FIBER_FLAG_FLOAT_SWITCH != 0 {
         return fail0(err::INVALID_PARAMETER);
     }
@@ -321,8 +381,19 @@ pub extern "system" fn CreateFiberEx(commit: u64, reserve: u64, flags: u32, star
     // As after a call: the "return address" is the zero at the top of the
     // fresh stack, where every unwind of the fiber ends.
     field!(c, FiberContext.rsp).write(top - 8);
-    field!(c, FiberContext.r12).write(start);
-    field!(c, FiberContext.r13).write(parameter);
+    // `RtlUserFiberStart`'s entry registers: R12 and R13 on x64, EBX and
+    // ESI on x86, where the fiber's registration chain starts empty.
+    #[cfg(not(target_arch = "x86"))]
+    {
+        field!(c, FiberContext.r12).write(start);
+        field!(c, FiberContext.r13).write(parameter);
+    }
+    #[cfg(target_arch = "x86")]
+    {
+        field!(c, FiberContext.rbx).write(start);
+        field!(c, FiberContext.rsi).write(parameter);
+        field!(f, Fiber.exception_list).write(u64::from(u32::MAX));
+    }
     field!(c, FiberContext.mxcsr).write(INITIAL_MXCSR);
     field!(c, FiberContext.fpcw).write(INITIAL_FPCW);
     // The caller's until `DeleteFiber`.
@@ -332,8 +403,11 @@ pub extern "system" fn CreateFiberEx(commit: u64, reserve: u64, flags: u32, star
 /// `LPVOID CreateFiber(SIZE_T dwStackSize, LPFIBER_START_ROUTINE lpStartAddress, LPVOID lpParameter)`:
 /// `dwStackSize` is the commit size (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFiber(stack: u64, start: u64, parameter: u64) -> u64 {
-    CreateFiberEx(stack, 0, 0, start, parameter)
+pub extern "system" fn CreateFiber(stack: Ptr, start: Ptr, parameter: Ptr) -> u64 {
+    let stack = nt_types::wide(stack);
+    let start = nt_types::wide(start);
+    let parameter = nt_types::wide(parameter);
+    CreateFiberEx(nt_types::narrow(stack), 0, 0, nt_types::narrow(start), nt_types::narrow(parameter))
 }
 
 /// `void SwitchToFiber(LPVOID lpFiber)`: the running fiber's registers and
@@ -341,9 +415,10 @@ pub extern "system" fn CreateFiber(stack: u64, start: u64, parameter: u64) -> u6
 /// comes back to the caller's fiber. As on Windows nothing is checked: a
 /// thread that is no fiber, or a bad address, faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn SwitchToFiber(fiber: u64) {
+pub extern "system" fn SwitchToFiber(fiber: Ptr) {
+    let fiber = nt_types::wide(fiber);
     let t = ptr::this_teb();
-    let from = GuestPtr::<Fiber>::new(field!(t, Teb.fiber_data).read());
+    let from = GuestPtr::<Fiber>::new(nt_types::wide(field!(t, Teb.fiber_data).read()));
     let to = GuestPtr::<Fiber>::new(fiber);
     save_teb(t, from);
     load_teb(t, to);
@@ -356,9 +431,10 @@ pub extern "system" fn SwitchToFiber(fiber: u64) {
 /// is the thread's, which the runtime frees when the thread ends, so it
 /// stays.
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteFiber(fiber: u64) {
+pub extern "system" fn DeleteFiber(fiber: Ptr) {
+    let fiber = nt_types::wide(fiber);
     let t = ptr::this_teb();
-    if fiber == field!(t, Teb.fiber_data).read() {
+    if fiber == nt_types::wide(field!(t, Teb.fiber_data).read()) {
         crate::thread::exit_thread(DELETED_SELF_EXIT_CODE);
     }
     let f = GuestPtr::<Fiber>::new(fiber);
@@ -384,7 +460,7 @@ pub extern "system" fn ConvertFiberToThread() -> u32 {
         return FALSE;
     }
     let fiber = field!(t, Teb.fiber_data);
-    drop(HeapBlock::from_raw(fiber.read()));
+    drop(HeapBlock::from_raw(nt_types::wide(fiber.read())));
     fiber.write(0);
     let flags_at = field!(t, Teb.same_teb_flags);
     flags_at.write(flags_at.read() & !Teb::HAS_FIBER_DATA);

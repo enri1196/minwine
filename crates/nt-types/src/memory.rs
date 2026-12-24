@@ -70,6 +70,10 @@ pub const MEMORY_REGION_INFORMATION: u32 = 3;
 /// of `PSAPI_WORKING_SET_EX_INFORMATION`, the addresses in and the
 /// attributes out (D1118).
 pub const MEMORY_WORKING_SET_EX_INFORMATION: u32 = 4;
+/// Set by the 32-bit thunks (minwine's own, no Windows class) in the two
+/// working-set classes: the buffer holds 4-byte blocks and addresses, and
+/// pages past 4 GiB are left out (D1154).
+pub const MEMORY_WORKING_SET_X86: u32 = 0x8000_0000;
 /// `MEMORY_REGION_INFORMATION`'s region type bits (Learn's
 /// `WIN32_MEMORY_REGION_INFORMATION`, D997).
 pub const REGION_PRIVATE: u32 = 0x1;
@@ -99,6 +103,9 @@ pub const PROCESS_CYCLE_TIME: u32 = 38;
 pub const PROCESS_INSTRUMENTATION_CALLBACK: u32 = 40;
 /// `ProcessImageFileNameWin32` (D543): the image path as a UNICODE_STRING.
 pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
+/// `ProcessWow64Information`: a `ULONG_PTR`, the PEB32 of a 32-bit process
+/// and 0 for a 64-bit one.
+pub const PROCESS_WOW64_INFORMATION: u32 = 26;
 /// `ProcessAffinityUpdateMode` (phnt's number, not observed): a `ULONG`
 /// (D1107).
 pub const PROCESS_AFFINITY_UPDATE_MODE: u32 = 45;

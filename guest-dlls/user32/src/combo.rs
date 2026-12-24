@@ -25,6 +25,7 @@ use nt_types::abi::{
     ComboBoxInfo, CompareItemStruct, CreateStructW, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, TextMetricW,
 };
 use nt_types::window as op;
+use nt_types::{Ptr, SPtr};
 
 const WM_CREATE: u32 = 0x01;
 const WM_DESTROY: u32 = 0x02;
@@ -150,8 +151,8 @@ const EDIT: &[u16] = &[69, 100, 105, 116, 0];
 /// Register ComboBox (style 0x8b) and ComboLBox (0x808), 8 extra bytes,
 /// the arrow (run r3 ctl-classinfo-combobox, -combolbox).
 pub(crate) fn register(instance: u64) {
-    let c = combo_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    let l = combolbox_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let c = combo_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
+    let l = combolbox_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     crate::controls::class(COMBOBOX, 0x8B, c as usize as u64, instance, crate::controls::ARROW, 8);
     crate::controls::class(COMBOLBOX, 0x808, l as usize as u64, instance, crate::controls::ARROW, 8);
 }
@@ -229,9 +230,9 @@ fn kind(style: u32) -> u32 {
 }
 
 fn notify(h: u64, code: u32) {
-    let parent = crate::state::GetParent(h);
+    let parent = crate::state::GetParent(nt_types::narrow(h));
     if parent != 0 {
-        let id = crate::focus::GetDlgCtrlID(h) as u32;
+        let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
         send(parent, WM_COMMAND, u64::from(id & 0xFFFF) | (u64::from(code) << 16), h);
     }
 }
@@ -247,7 +248,7 @@ fn cursel(st: &State) -> i32 {
 // ------------------------------------------------------------ layout
 
 fn button_width(h: u64) -> i32 {
-    crate::geometry::GetSystemMetricsForDpi(2, crate::geometry::GetDpiForWindow(h))
+    crate::geometry::GetSystemMetricsForDpi(2, crate::geometry::GetDpiForWindow(nt_types::narrow(h)))
 }
 
 /// The face's rectangle inside the sunken edge, less the button.
@@ -264,7 +265,7 @@ fn button_rect(h: u64, st: &State) -> Rc {
 
 /// The face's height: the font's line, the edit's margins and the edge.
 fn face_height(h: u64, font: u32) -> i32 {
-    let hdc = crate::GetDC(h);
+    let hdc = crate::GetDC(nt_types::narrow(h));
     if hdc == 0 {
         return 22;
     }
@@ -275,7 +276,7 @@ fn face_height(h: u64, font: u32) -> i32 {
     if old != 0 {
         select(hdc, old);
     }
-    crate::ReleaseDC(h, hdc);
+    crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
     let lh = if ok != 0 { field!(p, TextMetricW.height).read() } else { 16 };
     lh + 6
 }
@@ -296,7 +297,7 @@ fn layout(h: u64) {
 // ------------------------------------------------------------ drawing
 
 fn ctlcolor(h: u64, hdc: u64) -> u64 {
-    let parent = crate::state::GetParent(h);
+    let parent = crate::state::GetParent(nt_types::narrow(h));
     if parent != 0 {
         send(parent, WM_CTLCOLOREDIT, hdc, h)
     } else {
@@ -312,7 +313,7 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
     let sel = cursel(st);
     let focused = st.flags & FOCUSED != 0 && st.flags & DROPPED == 0;
     if style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) != 0 {
-        let id = crate::focus::GetDlgCtrlID(h) as u32;
+        let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
         let mut ods = ODS_COMBOBOXEDIT;
         if focused {
             ods |= 0x11;
@@ -324,13 +325,13 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
             item_id: sel as u32,
             item_action: 1,
             item_state: ods,
-            hwnd_item: h,
-            hdc,
+            hwnd_item: nt_types::narrow(h),
+            hdc: nt_types::narrow(hdc),
             rc_item: t.abi(),
-            item_data: data,
+            item_data: nt_types::narrow(data),
             ..DrawItemStruct::default()
         };
-        let parent = crate::state::GetParent(h);
+        let parent = crate::state::GetParent(nt_types::narrow(h));
         if parent != 0 {
             send(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
         }
@@ -353,13 +354,19 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
         {
             list_send(st, lbm::LB_GETTEXT, sel as u64, b.addr());
             let mut r = Rc { l: t.l + 2, ..t }.abi();
-            crate::draw::DrawTextW(hdc, b.addr(), n as i32, ptr::addr_of(&mut r), 0x20 | 0x4 | 0x800);
+            crate::draw::DrawTextW(
+                nt_types::narrow(hdc),
+                nt_types::narrow(b.addr()),
+                n as i32,
+                nt_types::narrow(ptr::addr_of(&mut r)),
+                0x20 | 0x4 | 0x800,
+            );
         }
     }
     crate::controls::set_text_color(hdc, old_text);
     if focused {
         let mut f = t.abi();
-        crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
+        crate::draw::DrawFocusRect(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut f)));
     }
 }
 
@@ -377,14 +384,14 @@ fn paint_face(h: u64, hdc: u64) {
     let r = rect_of(h);
     let face = Rc { b: r.t + st.face, ..r };
     let mut e = face.abi();
-    crate::draw::DrawEdge(hdc, ptr::addr_of(&mut e), 0xA, 0xF);
+    crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut e)), 0xA, 0xF);
     if kind(style) != CBS_SIMPLE {
         let mut b = button_rect(h, &st).abi();
         let mut state = 5 | if st.flags & PRESSED != 0 { 0x200 } else { 0 };
         if style & WS_DISABLED != 0 {
             state |= 0x100;
         }
-        crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut b), 3, state);
+        crate::draw::DrawFrameControl(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 3, state);
     }
     if kind(style) == CBS_DROPDOWNLIST {
         let brush = ctlcolor(h, hdc);
@@ -401,24 +408,24 @@ fn paint_face(h: u64, hdc: u64) {
 
 fn paint(h: u64) {
     let mut ps = [0u8; 72];
-    let hdc = crate::BeginPaint(h, ptr::addr_of(&mut ps));
+    let hdc = crate::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
     if hdc != 0 {
         paint_face(h, hdc);
-        crate::EndPaint(h, ptr::addr_of(&mut ps));
+        crate::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
     }
 }
 
 /// Draw a drop-down list's face now, asking once (run r3
 /// ctl-cb-setcursel-trace).
 fn redraw_selection(h: u64) {
-    if crate::state::IsWindowVisible(h) == 0 {
+    if crate::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
         return;
     }
     let Some(st) = load(h) else { return };
     if kind(style_of(h)) != CBS_DROPDOWNLIST {
         return;
     }
-    let hdc = crate::GetDC(h);
+    let hdc = crate::GetDC(nt_types::narrow(h));
     if hdc == 0 {
         return;
     }
@@ -432,13 +439,13 @@ fn redraw_selection(h: u64) {
     if old_font != 0 {
         select(hdc, old_font);
     }
-    crate::ReleaseDC(h, hdc);
+    crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
 }
 
 /// Repaint the face now (invalidated and updated).
 fn repaint_now(h: u64) {
     invalidate(h, true);
-    crate::UpdateWindow(h);
+    crate::UpdateWindow(nt_types::narrow(h));
 }
 
 // ------------------------------------------------------------ the edit's text
@@ -517,7 +524,7 @@ fn drop_down(h: u64, capture: bool) {
     // Below the combo box, in screen coordinates: the dropped height, or
     // the items' if fewer.
     let mut wr = [0i32; 4];
-    crate::geometry::GetWindowRect(h, ptr::addr_of(&mut wr));
+    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
     let count = list_send(&st, lbm::LB_GETCOUNT, 0, 0) as i32;
     let ih = list_send(&st, lbm::LB_GETITEMHEIGHT, 0, 0) as i32;
     let want = (count.max(1) * ih.max(1) + 2).min(st.drop_h.max(ih + 2));
@@ -536,7 +543,7 @@ fn drop_down(h: u64, capture: bool) {
         save(h, &st);
     }
     if capture {
-        crate::focus::SetCapture(st.list);
+        crate::focus::SetCapture(nt_types::narrow(st.list));
     }
 }
 
@@ -569,7 +576,7 @@ fn close_up(h: u64, ok: bool, mouse: bool) {
     // SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
     crate::geometry::set_window_pos(st.list, 0, 0, 0, 0, 0, 0x97, 0);
     let mut wr = [0i32; 4];
-    crate::geometry::GetWindowRect(h, ptr::addr_of(&mut wr));
+    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
     // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
     crate::geometry::set_window_pos(h, 0, 0, 0, wr[2] - wr[0], wr[3] - wr[1], 0x16, 0);
     let changed = ok && sel != st.sel_at_drop;
@@ -614,7 +621,7 @@ fn face_released(h: u64) {
         crate::focus::ReleaseCapture();
     }
     if st.flags & DROPPED != 0 {
-        crate::focus::SetCapture(st.list);
+        crate::focus::SetCapture(nt_types::narrow(st.list));
     }
     invalidate(h, false);
 }
@@ -670,16 +677,16 @@ fn create_children(h: u64) -> bool {
         let t = text_rect(h, &st);
         st.edit = crate::CreateWindowExW(
             0,
-            EDIT.as_ptr() as u64,
+            nt_types::narrow(EDIT.as_ptr() as u64),
             0,
             es,
             t.l,
             t.t,
             t.r - t.l,
             t.b - t.t,
-            h,
-            EDIT_ID,
-            instance,
+            nt_types::narrow(h),
+            nt_types::narrow(EDIT_ID),
+            nt_types::narrow(instance),
             0,
         );
         crate::edit::mark_in_combo(st.edit);
@@ -706,34 +713,34 @@ fn create_children(h: u64) -> bool {
     st.list = if kind(style) == CBS_SIMPLE {
         crate::CreateWindowExW(
             0,
-            COMBOLBOX.as_ptr() as u64,
+            nt_types::narrow(COMBOLBOX.as_ptr() as u64),
             0,
             ls | WS_VISIBLE,
             0,
             st.face,
             r.r,
             (r.b - st.face).max(0),
-            h,
+            nt_types::narrow(h),
             0,
-            instance,
-            h,
+            nt_types::narrow(instance),
+            nt_types::narrow(h),
         )
     } else {
         // A child of the desktop (run r3 ctl-combo-list-parent desk,
         // -exstyle 0x80), the combo box its creation parameter.
         crate::CreateWindowExW(
             WS_EX_TOOLWINDOW,
-            COMBOLBOX.as_ptr() as u64,
+            nt_types::narrow(COMBOLBOX.as_ptr() as u64),
             0,
             ls,
             0,
             0,
             r.r.max(1),
             st.drop_h.max(1),
-            crate::geometry::GetDesktopWindow(),
+            nt_types::narrow(crate::geometry::GetDesktopWindow()),
             0,
-            instance,
-            h,
+            nt_types::narrow(instance),
+            nt_types::narrow(h),
         )
     };
     if st.list == 0 {
@@ -744,7 +751,7 @@ fn create_children(h: u64) -> bool {
     // The face's height (a drop-down's window is its face).
     if kind(style) != CBS_SIMPLE {
         let mut wr = [0i32; 4];
-        crate::geometry::GetWindowRect(h, ptr::addr_of(&mut wr));
+        crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
         let frame = (wr[3] - wr[1]) - (r.b - r.t);
         crate::geometry::set_window_pos(h, 0, 0, 0, wr[2] - wr[0], st.face + frame, 0x16, 0);
     }
@@ -754,7 +761,7 @@ fn create_children(h: u64) -> bool {
 fn destroy(h: u64) {
     if let Some(st) = load(h) {
         if st.list != 0 && kind(style_of(h)) != CBS_SIMPLE {
-            crate::DestroyWindow(st.list);
+            crate::DestroyWindow(nt_types::narrow(st.list));
         }
         drop(HeapBlock::from_raw(block(h).addr()));
         crate::SetWindowLongPtrW(h, 0, 0);
@@ -767,20 +774,24 @@ fn destroy(h: u64) {
 /// ODT_COMBOBOX, its id and window (Windows documentation of
 /// WM_DRAWITEM for combo boxes).
 fn forward_owner_draw(h: u64, m: u32, lp: u64) -> u64 {
-    let parent = crate::state::GetParent(h);
+    let parent = crate::state::GetParent(nt_types::narrow(h));
     if parent == 0 || lp == 0 {
         return 0;
     }
-    let id = crate::focus::GetDlgCtrlID(h) as u32;
+    let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
     // CtlType and CtlID head all four structures (MEASUREITEMSTRUCT's are
     // DRAWITEMSTRUCT's, asserted at 0 and 4); hwndItem is each one's own.
     let head = GuestPtr::<MeasureItemStruct>::new(lp);
     field!(head, MeasureItemStruct.ctl_type).write(ODT_COMBOBOX);
     field!(head, MeasureItemStruct.ctl_id).write(id);
     match m {
-        WM_DRAWITEM => field!(GuestPtr::<DrawItemStruct>::new(lp), DrawItemStruct.hwnd_item).write(h),
-        WM_DELETEITEM => field!(GuestPtr::<DeleteItemStruct>::new(lp), DeleteItemStruct.hwnd_item).write(h),
-        WM_COMPAREITEM => field!(GuestPtr::<CompareItemStruct>::new(lp), CompareItemStruct.hwnd_item).write(h),
+        WM_DRAWITEM => field!(GuestPtr::<DrawItemStruct>::new(lp), DrawItemStruct.hwnd_item).write(nt_types::narrow(h)),
+        WM_DELETEITEM => {
+            field!(GuestPtr::<DeleteItemStruct>::new(lp), DeleteItemStruct.hwnd_item).write(nt_types::narrow(h))
+        }
+        WM_COMPAREITEM => {
+            field!(GuestPtr::<CompareItemStruct>::new(lp), CompareItemStruct.hwnd_item).write(nt_types::narrow(h))
+        }
         _ => {}
     }
     send(parent, m, u64::from(id), lp)
@@ -912,7 +923,7 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
             }
             0
         }
-        _ => crate::DefWindowProcW(h, WM_KEYDOWN, wp, lp),
+        _ => crate::DefWindowProcW(nt_types::narrow(h), WM_KEYDOWN, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 
@@ -923,13 +934,16 @@ fn mouse_xy(lp: u64) -> (i32, i32) {
 // ------------------------------------------------------------ the procedures
 
 /// The ComboBox window procedure.
-pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     match m {
         WM_NCCREATE => {
             if !create(h, lp) {
                 return 0;
             }
-            crate::DefWindowProcW(h, m, wp, lp)
+            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         WM_CREATE => {
             if create_children(h) {
@@ -942,8 +956,10 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             destroy(h);
             0
         }
-        WM_NCDESTROY => crate::DefWindowProcW(h, m, wp, lp),
-        _ if load(h).is_none() => crate::DefWindowProcW(h, m, wp, lp),
+        WM_NCDESTROY => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
+        _ if load(h).is_none() => {
+            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+        }
         // DLGC_WANTCHARS | DLGC_WANTARROWS (run r3 ctl-dlgcode-combo-* 0x81).
         WM_GETDLGCODE => 0x81,
         WM_PAINT => {
@@ -958,9 +974,9 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_ENABLE => {
             if let Some(st) = load(h) {
                 if st.edit != 0 {
-                    crate::state::EnableWindow(st.edit, u32::from(wp != 0));
+                    crate::state::EnableWindow(nt_types::narrow(st.edit), u32::from(wp != 0));
                 }
-                crate::state::EnableWindow(st.list, u32::from(wp != 0));
+                crate::state::EnableWindow(nt_types::narrow(st.list), u32::from(wp != 0));
             }
             invalidate(h, true);
             0
@@ -985,7 +1001,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let Some(mut st) = load(h) else { return 0 };
             if st.edit != 0 {
                 // The edit's EN_SETFOCUS selects all its text.
-                crate::focus::SetFocus(st.edit);
+                crate::focus::SetFocus(nt_types::narrow(st.edit));
             } else {
                 st.flags |= FOCUSED;
                 save(h, &st);
@@ -1018,7 +1034,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         // The children's colours are the parent's to choose.
         0x132..=0x138 => {
-            let parent = crate::state::GetParent(h);
+            let parent = crate::state::GetParent(nt_types::narrow(h));
             if parent != 0 { send(parent, m, wp, lp) } else { crate::draw::default_ctlcolor(m, wp) }
         }
         WM_DRAWITEM | WM_MEASUREITEM | WM_DELETEITEM | WM_COMPAREITEM => forward_owner_draw(h, m, lp),
@@ -1047,7 +1063,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let Some(st) = load(h) else { return 0 };
             if crate::focus::GetFocus() != h && crate::focus::GetFocus() != st.edit {
-                crate::focus::SetFocus(h);
+                crate::focus::SetFocus(nt_types::narrow(h));
             }
             let (x, y) = mouse_xy(lp);
             let b = button_rect(h, &st);
@@ -1067,7 +1083,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                         st.flags |= PRESSED;
                         save(h, &st);
                         invalidate(h, false);
-                        crate::focus::SetCapture(h);
+                        crate::focus::SetCapture(nt_types::narrow(h));
                     }
                 }
             }
@@ -1084,9 +1100,9 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
             let (x, y) = mouse_xy(lp);
             let mut p = [x, y];
-            crate::geometry::ClientToScreen(h, ptr::addr_of(&mut p));
+            crate::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut p)));
             let mut lr = [0i32; 4];
-            crate::geometry::GetWindowRect(st.list, ptr::addr_of(&mut lr));
+            crate::geometry::GetWindowRect(nt_types::narrow(st.list), nt_types::narrow(ptr::addr_of(&mut lr)));
             if p[0] < lr[0] || p[0] >= lr[2] || p[1] < lr[1] || p[1] >= lr[3] {
                 return 0;
             }
@@ -1096,7 +1112,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if crate::focus::GetCapture() == h {
                 crate::focus::ReleaseCapture();
             }
-            crate::geometry::ScreenToClient(st.list, ptr::addr_of(&mut p));
+            crate::geometry::ScreenToClient(nt_types::narrow(st.list), nt_types::narrow(ptr::addr_of(&mut p)));
             let at = u64::from(p[0] as u16) | (u64::from(p[1] as u16) << 16);
             send(st.list, WM_LBUTTONDOWN, MK_LBUTTON, at);
             0
@@ -1225,7 +1241,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 return CB_ERR;
             }
             let mut wr = [0i32; 4];
-            crate::geometry::GetWindowRect(h, ptr::addr_of(&mut wr));
+            crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
             let w = if st.drop_w > 0 { st.drop_w.max(wr[2] - wr[0]) } else { wr[2] - wr[0] };
             Rc { l: wr[0], t: wr[1], r: wr[0] + w, b: wr[3] + st.drop_h }.write(lp);
             1
@@ -1300,7 +1316,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         CB_GETCOMBOBOXINFO => {
             let Some(st) = load(h) else { return 0 };
             let info = GuestPtr::<ComboBoxInfo>::new(lp);
-            if lp == 0 || field!(info, ComboBoxInfo.cb_size).read() != 64 {
+            if lp == 0 || field!(info, ComboBoxInfo.cb_size).read() != size_of::<ComboBoxInfo>() as u32 {
                 ptr::set_last_error(INVALID_PARAMETER);
                 return 0;
             }
@@ -1311,19 +1327,22 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             field!(info, ComboBoxInfo.rc_item).write(t.abi());
             field!(info, ComboBoxInfo.rc_button).write(b.abi());
             field!(info, ComboBoxInfo.state_button).write(if st.flags & PRESSED != 0 { 8 } else { 0 });
-            field!(info, ComboBoxInfo.hwnd_combo).write(h);
-            field!(info, ComboBoxInfo.hwnd_item).write(st.edit);
-            field!(info, ComboBoxInfo.hwnd_list).write(st.list);
+            field!(info, ComboBoxInfo.hwnd_combo).write(nt_types::narrow(h));
+            field!(info, ComboBoxInfo.hwnd_item).write(nt_types::narrow(st.edit));
+            field!(info, ComboBoxInfo.hwnd_list).write(nt_types::narrow(st.list));
             1
         }
-        _ => crate::DefWindowProcW(h, m, wp, lp),
+        _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 
 /// The ComboLBox window procedure: the ListBox procedure, plus a dropped
 /// list's mouse while it holds the capture: an item follows the mouse, a
 /// click outside cancels, the capture lost closes it.
-pub extern "system" fn combolbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn combolbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let dropped = || {
         let c = list_combo(h);
         c != 0 && load(c).is_some_and(|s| s.flags & DROPPED != 0)
@@ -1344,7 +1363,7 @@ pub extern "system" fn combolbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if crate::focus::GetCapture() == h && !lbm::tracking(h) {
                 lbm::release_quietly(h);
             }
-            lbm::listbox_proc(h, m, wp, lp)
+            lbm::listbox_proc(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         WM_MOUSEMOVE if dropped() => {
             let (x, y) = mouse_xy(lp);
@@ -1369,7 +1388,7 @@ pub extern "system" fn combolbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                     st.flags |= CHOOSING;
                     save(c, &st);
                 }
-                return lbm::listbox_proc(h, m, wp, lp);
+                return lbm::listbox_proc(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp));
             }
             let (x, y) = mouse_xy(lp);
             let r = rect_of(h);
@@ -1382,7 +1401,7 @@ pub extern "system" fn combolbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             close_up(list_combo(h), false, false);
             0
         }
-        _ => lbm::listbox_proc(h, m, wp, lp),
+        _ => lbm::listbox_proc(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 
@@ -1396,6 +1415,8 @@ fn list_combo(h: u64) -> u64 {
 /// ctl-combo-info-not-combo 0 12345); a combo box wants cbSize 64
 /// (ERROR_INVALID_PARAMETER, ctl-combo-info-bad-cbsize 0 87).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetComboBoxInfo(h: u64, info: u64) -> u32 {
-    crate::SendMessageW(h, CB_GETCOMBOBOXINFO, 0, info) as u32
+pub extern "system" fn GetComboBoxInfo(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
+    crate::SendMessageW(nt_types::narrow(h), CB_GETCOMBOBOXINFO, 0, nt_types::narrow(info)) as u32
 }

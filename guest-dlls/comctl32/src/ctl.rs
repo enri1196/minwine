@@ -19,7 +19,7 @@ use core::mem::size_of;
 use crate::imports::{self as im, HeapBlock};
 use controls::theme::Rect;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, Pod};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, Pod};
 use nt_types::abi::{self, CreateStructW, Msg, NmCustomDraw, NmHdr, NmMouse, Point, TextMetricW, TtToolInfoW};
 
 pub(crate) const WM_CREATE: u32 = 0x01;
@@ -47,6 +47,7 @@ pub(crate) const WM_KEYDOWN: u32 = 0x100;
 pub(crate) const WM_COMMAND: u32 = 0x111;
 pub(crate) const WM_TIMER: u32 = 0x113;
 pub(crate) const WM_HSCROLL: u32 = 0x114;
+pub(crate) const WM_VSCROLL: u32 = 0x115;
 pub(crate) const WM_MOUSEFIRST: u32 = 0x200;
 pub(crate) const WM_MOUSEMOVE: u32 = 0x200;
 pub(crate) const WM_LBUTTONDOWN: u32 = 0x201;
@@ -56,6 +57,7 @@ pub(crate) const WM_RBUTTONDOWN: u32 = 0x204;
 pub(crate) const WM_RBUTTONUP: u32 = 0x205;
 pub(crate) const WM_RBUTTONDBLCLK: u32 = 0x206;
 pub(crate) const WM_MBUTTONDOWN: u32 = 0x207;
+pub(crate) const WM_MOUSEWHEEL: u32 = 0x20A;
 pub(crate) const WM_MOUSELAST: u32 = 0x20E;
 pub(crate) const WM_CAPTURECHANGED: u32 = 0x215;
 pub(crate) const WM_MOUSELEAVE: u32 = 0x2A3;
@@ -69,8 +71,11 @@ pub(crate) const CCM_SETWINDOWTHEME: u32 = 0x200B;
 
 pub(crate) const NM_CLICK: i32 = -2;
 pub(crate) const NM_DBLCLK: i32 = -3;
+pub(crate) const NM_RETURN: i32 = -4;
 pub(crate) const NM_RCLICK: i32 = -5;
 pub(crate) const NM_RDBLCLK: i32 = -6;
+pub(crate) const NM_SETFOCUS: i32 = -7;
+pub(crate) const NM_KILLFOCUS: i32 = -8;
 pub(crate) const NM_CUSTOMDRAW: i32 = -12;
 pub(crate) const NM_RELEASEDCAPTURE: i32 = -16;
 pub(crate) const NM_TOOLTIPSCREATED: i32 = -19;
@@ -87,6 +92,7 @@ pub(crate) const CDRF_NOTIFYITEMDRAW: u64 = 0x20;
 pub(crate) const CDRF_NOTIFYPOSTERASE: u64 = 0x40;
 pub(crate) const CDIS_SELECTED: u32 = 0x1;
 pub(crate) const CDIS_DISABLED: u32 = 0x4;
+pub(crate) const CDIS_FOCUS: u32 = 0x10;
 pub(crate) const CDIS_CHECKED: u32 = 0x8;
 pub(crate) const CDIS_HOT: u32 = 0x40;
 pub(crate) const CDIS_MARKED: u32 = 0x80;
@@ -96,6 +102,8 @@ pub(crate) const GWL_STYLE: i32 = -16;
 pub(crate) const GWL_EXSTYLE: i32 = -20;
 pub(crate) const WS_DISABLED: u32 = 0x0800_0000;
 
+pub(crate) const COLOR_WINDOW: i32 = 5;
+pub(crate) const COLOR_WINDOWTEXT: i32 = 8;
 pub(crate) const COLOR_HIGHLIGHT: i32 = 13;
 pub(crate) const COLOR_HIGHLIGHTTEXT: i32 = 14;
 pub(crate) const COLOR_BTNFACE: i32 = 15;
@@ -202,11 +210,11 @@ pub(crate) fn create_block(h: u64, cs: u64, slots: u64) -> bool {
     let b = b.into_raw();
     im::SetWindowLongPtrW(h, 0, b);
     let parent = field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.hwnd_parent).read();
-    set_common(b, cc::parent, parent);
+    set_common(b, cc::parent, nt_types::wide(parent));
     set_common(b, cc::hwnd, h);
     if parent != 0 {
         // NF_QUERY; NFR_ANSI is 1.
-        let f = im::SendMessageW(parent, WM_NOTIFYFORMAT, h, 3);
+        let f = im::SendMessageW(nt_types::wide(parent), WM_NOTIFYFORMAT, h, 3);
         set_common(b, cc::ansi, u64::from(f == 1));
     }
     true
@@ -542,8 +550,8 @@ pub(crate) fn notify(h: u64, nm: u64, code: i32) -> u64 {
     // Field stores: NMHDR's first 20 bytes, its tail padding as the
     // caller's structure has it (D688 rule 10).
     let p = GuestPtr::<NmHdr>::new(nm);
-    field!(p, NmHdr.hwnd_from).write(h);
-    field!(p, NmHdr.id_from).write(id);
+    field!(p, NmHdr.hwnd_from).write(nt_types::narrow(h));
+    field!(p, NmHdr.id_from).write(nt_types::narrow(id));
     field!(p, NmHdr.code).write(code as u32);
     if parent == 0 {
         return 0;
@@ -561,10 +569,10 @@ pub(crate) fn notify_code(h: u64, code: i32) -> u64 {
 /// point.
 pub(crate) fn notify_mouse(h: u64, code: i32, item: u64, data: u64, pt: (i32, i32), hit: u64) -> u64 {
     let mut nm = NmMouse {
-        item_spec: item,
-        item_data: data,
+        item_spec: nt_types::narrow(item),
+        item_data: nt_types::narrow(data),
         pt: Point { x: pt.0, y: pt.1 },
-        hit_info: hit,
+        hit_info: nt_types::narrow(hit),
         ..NmMouse::default()
     };
     notify(h, GuestPtr::of(&mut nm).addr(), code)
@@ -578,11 +586,11 @@ pub(crate) fn notify_mouse(h: u64, code: i32, item: u64, data: u64, pt: (i32, i3
 pub(crate) fn custom_draw(h: u64, nm: u64, stage: u32, hdc: u64, r: Rect, item: u64, state: u32, lparam: u64) -> u64 {
     let p = GuestPtr::<NmCustomDraw>::new(nm);
     field!(p, NmCustomDraw.draw_stage).write(stage);
-    field!(p, NmCustomDraw.hdc).write(hdc);
+    field!(p, NmCustomDraw.hdc).write(nt_types::narrow(hdc));
     field!(p, NmCustomDraw.rc).write(to_abi(r));
-    field!(p, NmCustomDraw.item_spec).write(item);
+    field!(p, NmCustomDraw.item_spec).write(nt_types::narrow(item));
     field!(p, NmCustomDraw.item_state).write(state);
-    field!(p, NmCustomDraw.item_lparam).write(lparam);
+    field!(p, NmCustomDraw.item_lparam).write(nt_types::narrow(lparam));
     notify(h, nm, NM_CUSTOMDRAW)
 }
 
@@ -704,7 +712,7 @@ pub(crate) fn track_leave(h: u64) {
     let mut tme = abi::TrackMouseEvent {
         cb_size: size_of::<abi::TrackMouseEvent>() as u32,
         flags: 2,
-        hwnd_track: h,
+        hwnd_track: nt_types::narrow(h),
         ..abi::TrackMouseEvent::default()
     };
     im::TrackMouseEvent(ptr::addr_of(&mut tme));
@@ -736,10 +744,10 @@ pub(crate) fn set_tool(tip: u64, h: u64, id: u64, r: Rect, add: bool) {
     }
     let mut ti = TtToolInfoW {
         cb_size: size_of::<TtToolInfoW>() as u32,
-        hwnd: h,
-        id,
+        hwnd: nt_types::narrow(h),
+        id: nt_types::narrow(id),
         rect: to_abi(r),
-        text: TEXT_CALLBACK,
+        text: nt_types::narrow(TEXT_CALLBACK),
         ..TtToolInfoW::default()
     };
     im::SendMessageW(tip, if add { TTM_ADDTOOLW } else { TTM_NEWTOOLRECTW }, 0, GuestPtr::of(&mut ti).addr());
@@ -749,7 +757,12 @@ pub(crate) fn del_tool(tip: u64, h: u64, id: u64) {
     if tip == 0 {
         return;
     }
-    let mut ti = TtToolInfoW { cb_size: size_of::<TtToolInfoW>() as u32, hwnd: h, id, ..TtToolInfoW::default() };
+    let mut ti = TtToolInfoW {
+        cb_size: size_of::<TtToolInfoW>() as u32,
+        hwnd: nt_types::narrow(h),
+        id: nt_types::narrow(id),
+        ..TtToolInfoW::default()
+    };
     im::SendMessageW(tip, TTM_DELTOOLW, 0, GuestPtr::of(&mut ti).addr());
 }
 
@@ -758,8 +771,209 @@ pub(crate) fn relay(tip: u64, h: u64, m: u32, wp: u64, lp: u64) {
     if tip == 0 || !(WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
         return;
     }
-    let mut msg = Msg { hwnd: h, message: m, w_param: wp, l_param: lp, ..Msg::default() };
+    let mut msg = Msg {
+        hwnd: nt_types::narrow(h),
+        message: m,
+        w_param: nt_types::narrow(wp),
+        l_param: nt_types::narrow(lp),
+        ..Msg::default()
+    };
     im::SendMessageW(tip, TTM_RELAYEVENT, 0, GuestPtr::of(&mut msg).addr());
+}
+
+// ------------------------------------------------------------ items' text
+
+/// An item's text, ready to draw or copy: the item's own string, or one
+/// its parent gave for LPSTR_TEXTCALLBACK.
+pub(crate) struct Text {
+    /// The parent's answer, kept here.
+    _own: Option<HeapBlock>,
+    pub at: u64,
+    pub n: usize,
+}
+
+impl Text {
+    /// The item's own string `p` (0 for none).
+    pub(crate) fn stored(p: u64) -> Text {
+        Text { _own: None, at: p, n: len(p) }
+    }
+
+    /// The parent's answer at `p`, copied.
+    fn given(p: u64, ansi: bool) -> Text {
+        let own = HeapBlock::from_raw(dup(p, ansi));
+        let at = own.as_ref().map_or(0, HeapBlock::addr);
+        Text { n: len(at), at, _own: own }
+    }
+}
+
+/// The characters a *_GETDISPINFO notification has room for.
+pub(crate) const CALLBACK_TEXT: i32 = 260;
+
+/// Ask the parent for a callback text: `ask(buffer, ansi)` sends the
+/// notification with `buffer` (of [`CALLBACK_TEXT`] characters) as
+/// `pszText` and answers the pointer the parent left there.
+pub(crate) fn ask_text(h: u64, ask: impl FnOnce(u64, bool) -> u64) -> Text {
+    let mut buffer = [0u16; CALLBACK_TEXT as usize];
+    let ansi = common(block(h), cc::ansi) != 0;
+    let p = ask(GuestPtr::of(&mut buffer).addr(), ansi);
+    Text::given(p, ansi)
+}
+
+// ------------------------------------------------------------ images
+
+/// An image list's image size, (0, 0) without a list.
+pub(crate) fn image_size(list: u64) -> (i32, i32) {
+    let mut s = [0i32; 2];
+    if list != 0 {
+        let at = GuestPtr::of(&mut s).addr();
+        crate::imagelist::ImageList_GetIconSize(nt_types::narrow(list), nt_types::narrow(at), nt_types::narrow(at + 4));
+    }
+    (s[0], s[1])
+}
+
+/// Image `i` of `list` at (`x`, `y`), over what is there. ILD_TRANSPARENT.
+pub(crate) fn draw_image(list: u64, i: i32, hdc: u64, x: i32, y: i32) {
+    if list != 0 && i >= 0 {
+        crate::imagelist::ImageList_Draw(nt_types::narrow(list), i, nt_types::narrow(hdc), x, y, 1);
+    }
+}
+
+/// The state images of the check-box styles: `blank` empty images, then an
+/// unchecked and a checked box of the font's size, as DrawFrameControl
+/// draws them (Learn, TVS_CHECKBOXES).
+pub(crate) fn check_images(blank: i32) -> u64 {
+    const SIDE: i32 = 16;
+    let list = crate::imagelist::ImageList_Create(SIDE, SIDE, 0x20, blank + 2, 0);
+    let screen = im::GetDC(0);
+    let dc = im::CreateCompatibleDC(screen);
+    let bitmap = im::CreateCompatibleBitmap(screen, SIDE * (blank + 2), SIDE);
+    im::ReleaseDC(0, screen);
+    let old = im::SelectObject(dc, bitmap);
+    fill(dc, Rect { l: 0, t: 0, r: SIDE * (blank + 2), b: SIDE }, COLOR_WINDOW);
+    for checked in 0..2 {
+        let l = SIDE * (blank + checked);
+        let mut r = [l + 2, 2, l + 15, 15];
+        // DFC_BUTTON, DFCS_BUTTONCHECK | DFCS_FLAT, DFCS_CHECKED.
+        im::DrawFrameControl(dc, ptr::addr_of(&mut r), 4, 0x4000 | if checked == 1 { 0x400 } else { 0 });
+    }
+    im::SelectObject(dc, old);
+    im::DeleteDC(dc);
+    crate::imagelist::ImageList_Add(nt_types::narrow(list), nt_types::narrow(bitmap), nt_types::narrow(0));
+    im::DeleteObject(bitmap);
+    list
+}
+
+// ------------------------------------------------------------ scrolling
+
+/// SB_HORZ and SB_VERT.
+pub(crate) const HORZ: i32 = 0;
+pub(crate) const VERT: i32 = 1;
+
+/// One of the window's scroll bars: `all` positions of which `page` show,
+/// from `pos`. It hides when all show.
+pub(crate) fn set_scroll(h: u64, bar: i32, all: i32, page: i32, pos: i32) {
+    let mut si = abi::ScrollInfo {
+        cb_size: size_of::<abi::ScrollInfo>() as u32,
+        // SIF_RANGE | SIF_PAGE | SIF_POS.
+        mask: 7,
+        min: 0,
+        max: (all - 1).max(0),
+        page: page.max(0) as u32,
+        pos,
+        ..abi::ScrollInfo::default()
+    };
+    im::SetScrollInfo(h, bar, GuestPtr::of(&mut si).addr(), 1);
+}
+
+/// Where WM_HSCROLL or WM_VSCROLL (`wp`) goes from `pos`, unclamped, by
+/// `line` and `page`; `None` when it goes nowhere.
+pub(crate) fn scrolled(h: u64, bar: i32, wp: u64, pos: i32, line: i32, page: i32) -> Option<i32> {
+    Some(match wp as u16 {
+        0 => pos - line,
+        1 => pos + line,
+        2 => pos - page,
+        3 => pos + page,
+        // SB_THUMBPOSITION, SB_THUMBTRACK: all 32 bits of the position.
+        4 | 5 => {
+            let mut si = abi::ScrollInfo {
+                cb_size: size_of::<abi::ScrollInfo>() as u32,
+                mask: 0x10,
+                ..abi::ScrollInfo::default()
+            };
+            im::GetScrollInfo(h, bar, GuestPtr::of(&mut si).addr());
+            si.track_pos
+        }
+        6 => 0,
+        7 => i32::MAX / 2,
+        _ => return None,
+    })
+}
+
+/// Has the mouse moved from `from` far enough to drag (SM_CXDRAG,
+/// SM_CYDRAG)?
+pub(crate) fn dragged(from: (i32, i32), to: (i32, i32)) -> bool {
+    (to.0 - from.0).abs() > im::GetSystemMetrics(68) || (to.1 - from.1).abs() > im::GetSystemMetrics(69)
+}
+
+/// Is the key held?
+pub(crate) fn held(key: i32) -> bool {
+    im::GetKeyState(key) < 0
+}
+
+/// Sort `n` numbers, from 0, with `after(a, b)` ("a belongs after b"): the
+/// order in a block of `n` `u32`s.
+pub(crate) fn sorted(n: usize, after: impl FnMut(u32, u32) -> bool) -> Option<(HeapBlock, GuestSlice<u32>)> {
+    let b = HeapBlock::new(8 * n.max(1) as u64)?;
+    let all = GuestSlice::new(GuestPtr::<u32>::new(b.addr()), 2 * n);
+    (0..n).for_each(|i| all.set(i, i as u32));
+    let place = |spare: bool, i: usize| if spare { n + i } else { i };
+    let get = |spare, i| all.get(place(spare, i));
+    controls::listview::merge_sort(n, get, |spare, i, v| all.set(place(spare, i), v), after);
+    Some((b, GuestSlice::new(all.ptr(), n)))
+}
+
+// ------------------------------------------------------------ messages every control answers
+
+/// The messages the newer controls (D1142) answer alike: the block's end,
+/// the font, the notification format and CCM_*. The rest are
+/// DefWindowProc's.
+pub(crate) fn default(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+    let b = block(h);
+    match m {
+        WM_NCDESTROY => {
+            let r = im::DefWindowProcW(h, m, wp, lp);
+            destroy_block(h);
+            r
+        }
+        WM_SETFONT => {
+            set_common(b, cc::font, wp);
+            if lp & 0xFFFF != 0 {
+                redraw(h);
+            }
+            0
+        }
+        WM_GETFONT => common(b, cc::font),
+        WM_NOTIFYFORMAT => notify_format(h, b, lp),
+        CCM_SETUNICODEFORMAT => {
+            let old = u64::from(common(b, cc::ansi) == 0);
+            set_common(b, cc::ansi, u64::from(wp & 0xFFFF_FFFF == 0));
+            old
+        }
+        CCM_GETUNICODEFORMAT => u64::from(common(b, cc::ansi) == 0),
+        CCM_GETVERSION => {
+            if crate::v6() {
+                6
+            } else {
+                5
+            }
+        }
+        CCM_SETWINDOWTHEME => 0,
+        WM_STYLECHANGED | WM_SIZE => {
+            redraw(h);
+            0
+        }
+        _ => im::DefWindowProcW(h, m, wp, lp),
+    }
 }
 
 // ------------------------------------------------------------ classes
@@ -771,12 +985,12 @@ pub(crate) fn register_class(name: &[u16], style: u32, proc: u64, cursor: u64, b
     let mut wc = abi::WndClassExW {
         cb_size: size_of::<abi::WndClassExW>() as u32,
         style: style | 0x4000,
-        wnd_proc: proc,
+        wnd_proc: nt_types::narrow(proc),
         wnd_extra: 8,
-        instance: crate::instance(),
-        cursor: im::LoadCursorW(0, cursor),
-        background: brush,
-        class_name: name.as_ptr() as u64,
+        instance: nt_types::narrow(crate::instance()),
+        cursor: nt_types::narrow(im::LoadCursorW(0, cursor)),
+        background: nt_types::narrow(brush),
+        class_name: nt_types::narrow(name.as_ptr() as u64),
         ..abi::WndClassExW::default()
     };
     im::RegisterClassExW(ptr::addr_of(&mut wc)) != 0 || ptr::last_error() == 1410

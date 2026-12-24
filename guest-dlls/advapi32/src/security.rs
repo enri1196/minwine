@@ -6,9 +6,10 @@
 //! `rtl::sddl`'s. On Windows the function is sechost's, which advapi32
 //! forwards to; minwine has no sechost.dll, so advapi32 holds it.
 
-use guest_common::ptr::{GuestPtr, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, write_ptr, write_u32};
 
 use crate::imports::{self as k, HeapBlock, LocalBlock};
+use nt_types::Ptr;
 
 const TRUE: u32 = 1;
 const FALSE: u32 = 0;
@@ -51,7 +52,7 @@ fn convert(at: &dyn Fn(usize) -> u16, len: usize, revision: u32, out: u64, size:
         }
     });
     debug_assert_eq!(wrote, Ok(n));
-    write_u64(out, block.into_raw());
+    write_ptr(out, block.into_raw());
     if size != 0 {
         write_u32(size, n as u32);
     }
@@ -63,11 +64,14 @@ fn convert(at: &dyn Fn(usize) -> u16, len: usize, revision: u32, out: u64, size:
 /// *SecurityDescriptor, PULONG SecurityDescriptorSize)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
-    s: u64,
+    s: Ptr,
     revision: u32,
-    out: u64,
-    size: u64,
+    out: Ptr,
+    size: Ptr,
 ) -> u32 {
+    let s = nt_types::wide(s);
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
     if s == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -81,11 +85,14 @@ pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
 /// above 0x7F matches nothing and is refused as the W form refuses it.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorA(
-    s: u64,
+    s: Ptr,
     revision: u32,
-    out: u64,
-    size: u64,
+    out: Ptr,
+    size: Ptr,
 ) -> u32 {
+    let s = nt_types::wide(s);
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
     if s == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -105,12 +112,15 @@ pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorA(
 /// an absolute descriptor is read through its pointers.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
-    sd: u64,
+    sd: Ptr,
     revision: u32,
     info: u32,
-    out: u64,
-    len_out: u64,
+    out: Ptr,
+    len_out: Ptr,
 ) -> u32 {
+    let sd = nt_types::wide(sd);
+    let out = nt_types::wide(out);
+    let len_out = nt_types::wide(len_out);
     if sd == 0 || out == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -134,7 +144,7 @@ pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
         at += 1;
     });
     dst.add(at).write(0);
-    write_u64(out, block.into_raw());
+    write_ptr(out, block.into_raw());
     if len_out != 0 {
         write_u32(len_out, reported as u32);
     }
@@ -151,7 +161,7 @@ fn relative_copy(sd: u64) -> Option<RelCopy> {
         [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)]
     } else {
         let abs = GuestPtr::<SecurityDescriptor>::new(sd).read();
-        [abs.owner, abs.group, abs.sacl, abs.dacl]
+        [abs.owner, abs.group, abs.sacl, abs.dacl].map(nt_types::wide)
     };
     let sid_len = |p: u64| if p == 0 { 0 } else { sid::length(GuestPtr::<u8>::new(p).add(1).read().min(15)) };
     let acl_len = |p: u64| {
@@ -237,15 +247,19 @@ const CURRENT_PROCESS: u64 = u64::MAX;
 /// (Learn): a trustee of form `TRUSTEE_IS_NAME`, type
 /// `TRUSTEE_IS_UNKNOWN`, no multiple trustee.
 #[unsafe(no_mangle)]
-pub extern "system" fn BuildTrusteeWithNameW(trustee: u64, name: u64) {
-    let t = Trustee { trustee_form: TRUSTEE_IS_NAME, name, ..Default::default() };
+pub extern "system" fn BuildTrusteeWithNameW(trustee: Ptr, name: Ptr) {
+    let trustee = nt_types::wide(trustee);
+    let name = nt_types::wide(name);
+    let t = Trustee { trustee_form: TRUSTEE_IS_NAME, name: nt_types::narrow(name), ..Default::default() };
     GuestPtr::<Trustee>::new(trustee).write(t);
 }
 
 /// `BuildTrusteeWithNameA`: as the W form, the name an ANSI string.
 #[unsafe(no_mangle)]
-pub extern "system" fn BuildTrusteeWithNameA(trustee: u64, name: u64) {
-    BuildTrusteeWithNameW(trustee, name);
+pub extern "system" fn BuildTrusteeWithNameA(trustee: Ptr, name: Ptr) {
+    let trustee = nt_types::wide(trustee);
+    let name = nt_types::wide(name);
+    BuildTrusteeWithNameW(nt_types::narrow(trustee), nt_types::narrow(name));
 }
 
 /// `VOID BuildTrusteeWithSidW(PTRUSTEE_W pTrustee, PSID pSid)` (Learn,
@@ -253,8 +267,10 @@ pub extern "system" fn BuildTrusteeWithNameA(trustee: u64, name: u64) {
 /// `TRUSTEE_IS_UNKNOWN`, no multiple trustee, the SID's address in
 /// `ptstrName`. The SID is not read.
 #[unsafe(no_mangle)]
-pub extern "system" fn BuildTrusteeWithSidW(trustee: u64, sid: u64) {
-    let t = Trustee { trustee_form: TRUSTEE_IS_SID, name: sid, ..Default::default() };
+pub extern "system" fn BuildTrusteeWithSidW(trustee: Ptr, sid: Ptr) {
+    let trustee = nt_types::wide(trustee);
+    let sid = nt_types::wide(sid);
+    let t = Trustee { trustee_form: TRUSTEE_IS_SID, name: nt_types::narrow(sid), ..Default::default() };
     GuestPtr::<Trustee>::new(trustee).write(t);
 }
 
@@ -263,13 +279,15 @@ pub extern "system" fn BuildTrusteeWithSidW(trustee: u64, sid: u64) {
 /// DWORD Inheritance)` (Learn): the entry with a name trustee as
 /// `BuildTrusteeWithNameW` makes it.
 #[unsafe(no_mangle)]
-pub extern "system" fn BuildExplicitAccessWithNameW(ea: u64, name: u64, permissions: u32, mode: u32, inheritance: u32) {
+pub extern "system" fn BuildExplicitAccessWithNameW(ea: Ptr, name: Ptr, permissions: u32, mode: u32, inheritance: u32) {
+    let ea = nt_types::wide(ea);
+    let name = nt_types::wide(name);
     let e = ExplicitAccess {
         access_permissions: permissions,
         access_mode: mode,
         inheritance,
         trustee_form: TRUSTEE_IS_NAME,
-        trustee_name: name,
+        trustee_name: nt_types::narrow(name),
         ..Default::default()
     };
     GuestPtr::<ExplicitAccess>::new(ea).write(e);
@@ -277,8 +295,10 @@ pub extern "system" fn BuildExplicitAccessWithNameW(ea: u64, name: u64, permissi
 
 /// `BuildExplicitAccessWithNameA`: as the W form.
 #[unsafe(no_mangle)]
-pub extern "system" fn BuildExplicitAccessWithNameA(ea: u64, name: u64, permissions: u32, mode: u32, inheritance: u32) {
-    BuildExplicitAccessWithNameW(ea, name, permissions, mode, inheritance);
+pub extern "system" fn BuildExplicitAccessWithNameA(ea: Ptr, name: Ptr, permissions: u32, mode: u32, inheritance: u32) {
+    let ea = nt_types::wide(ea);
+    let name = nt_types::wide(name);
+    BuildExplicitAccessWithNameW(nt_types::narrow(ea), nt_types::narrow(name), permissions, mode, inheritance);
 }
 
 /// The SID at guest address `p`, if its header is valid.
@@ -303,7 +323,7 @@ pub(crate) fn read_sid(p: u64) -> Option<Sid> {
 #[repr(C)]
 struct TokenUserBuf {
     /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
-    user: [u64; 2],
+    user: [nt_types::Ptr; 2],
     sid: [u8; sid::length(sid::MAX_SUB_AUTHORITIES)],
 }
 
@@ -395,7 +415,7 @@ fn trustee_at(p: u64, wide: bool) -> Result<Option<Sid>, u32> {
         return Ok(None);
     }
     let t = GuestPtr::<Trustee>::new(p).read();
-    trustee_sid(t.multiple_trustee, t.trustee_form, t.name, wide).map(Some)
+    trustee_sid(nt_types::wide(t.multiple_trustee), t.trustee_form, nt_types::wide(t.name), wide).map(Some)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -429,7 +449,12 @@ fn build_sd(
         if e.access_mode == NOT_USED_ACCESS {
             continue;
         }
-        let sid = match trustee_sid(e.trustee_multiple_trustee, e.trustee_form, e.trustee_name, wide) {
+        let sid = match trustee_sid(
+            nt_types::wide(e.trustee_multiple_trustee),
+            e.trustee_form,
+            nt_types::wide(e.trustee_name),
+            wide,
+        ) {
             Ok(s) => s,
             Err(err) => return err,
         };
@@ -449,7 +474,12 @@ fn build_sd(
             parts = [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)];
         } else {
             let abs = GuestPtr::<SecurityDescriptor>::new(old).read();
-            parts = [abs.owner, abs.group, abs.sacl, abs.dacl];
+            parts = [
+                nt_types::wide(abs.owner),
+                nt_types::wide(abs.group),
+                nt_types::wide(abs.sacl),
+                nt_types::wide(abs.dacl),
+            ];
         }
     }
     let sid_part = |p: u64| if p == 0 { Ok(None) } else { read_sid(p).map(Some).ok_or(ERROR_INVALID_SID) };
@@ -481,7 +511,7 @@ fn build_sd(
     });
     debug_assert_eq!(wrote, Ok(size));
     write_u32(size_out, size as u32);
-    write_u64(sd_out, block.into_raw());
+    write_ptr(sd_out, block.into_raw());
     0
 }
 
@@ -496,16 +526,23 @@ fn build_sd(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BuildSecurityDescriptorW(
-    owner: u64,
-    group: u64,
+    owner: Ptr,
+    group: Ptr,
     count: u32,
-    list: u64,
+    list: Ptr,
     audit_count: u32,
-    _audit_list: u64,
-    old: u64,
-    size_out: u64,
-    sd_out: u64,
+    _audit_list: Ptr,
+    old: Ptr,
+    size_out: Ptr,
+    sd_out: Ptr,
 ) -> u32 {
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let list = nt_types::wide(list);
+    let _audit_list = nt_types::wide(_audit_list);
+    let old = nt_types::wide(old);
+    let size_out = nt_types::wide(size_out);
+    let sd_out = nt_types::wide(sd_out);
     build_sd(owner, group, count, list, audit_count, old, size_out, sd_out, true)
 }
 
@@ -513,16 +550,23 @@ pub extern "system" fn BuildSecurityDescriptorW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BuildSecurityDescriptorA(
-    owner: u64,
-    group: u64,
+    owner: Ptr,
+    group: Ptr,
     count: u32,
-    list: u64,
+    list: Ptr,
     audit_count: u32,
-    _audit_list: u64,
-    old: u64,
-    size_out: u64,
-    sd_out: u64,
+    _audit_list: Ptr,
+    old: Ptr,
+    size_out: Ptr,
+    sd_out: Ptr,
 ) -> u32 {
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let list = nt_types::wide(list);
+    let _audit_list = nt_types::wide(_audit_list);
+    let old = nt_types::wide(old);
+    let size_out = nt_types::wide(size_out);
+    let sd_out = nt_types::wide(sd_out);
     build_sd(owner, group, count, list, audit_count, old, size_out, sd_out, false)
 }
 
@@ -568,7 +612,10 @@ fn lookup_privilege(remote: bool, unit: &dyn Fn(usize) -> u16, luid: u64) -> u32
 /// other computer's LSA). A NULL name is `ERROR_INVALID_PARAMETER`
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn LookupPrivilegeValueW(system: u64, name: u64, luid: u64) -> u32 {
+pub extern "system" fn LookupPrivilegeValueW(system: Ptr, name: Ptr, luid: Ptr) -> u32 {
+    let system = nt_types::wide(system);
+    let name = nt_types::wide(name);
+    let luid = nt_types::wide(luid);
     if name == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -582,7 +629,10 @@ pub extern "system" fn LookupPrivilegeValueW(system: u64, name: u64, luid: u64) 
 /// (`limit lookup-privilege-ansi`: a non-ASCII computer name is not
 /// converted through the code page).
 #[unsafe(no_mangle)]
-pub extern "system" fn LookupPrivilegeValueA(system: u64, name: u64, luid: u64) -> u32 {
+pub extern "system" fn LookupPrivilegeValueA(system: Ptr, name: Ptr, luid: Ptr) -> u32 {
+    let system = nt_types::wide(system);
+    let name = nt_types::wide(name);
+    let luid = nt_types::wide(luid);
     if name == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }

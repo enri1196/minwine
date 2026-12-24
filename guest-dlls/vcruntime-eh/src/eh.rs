@@ -14,8 +14,10 @@ use core::cell::Cell;
 use core::marker::PhantomData;
 use core::mem::{offset_of, size_of};
 
+use crate::bad;
 use crt::abi::{CatchRecord, ConsolidationParams, ThreadExceptionBlock};
 use crt::cxxeh::chain::{self, Words};
+use crt::cxxeh::fh3::FuncInfo;
 use crt::cxxeh::frame::{self, Catch, Env, Exception, Frame, Search, Target};
 use crt::cxxeh::throw::{CatchObject, Thrown, catch_object};
 use crt::cxxeh::{self, Action, Image, Mem, Tables};
@@ -157,11 +159,6 @@ impl Mem for Pointee {
         copy(buf.as_mut_ptr() as u64, addr, buf.len() as u64);
         true
     }
-}
-
-/// End the process on bad metadata (D165).
-pub fn bad<T>(_: cxxeh::Error) -> T {
-    fast_fail(FAST_FAIL_FATAL_APP_EXIT)
 }
 
 /// The chain's words: the records in callback frames and the block's
@@ -348,6 +345,34 @@ pub fn handle<R: Runtime, T: Tables>(
             disp::CONTINUE_SEARCH
         }
     }
+}
+
+/// The FH3 frame handler, `__CxxFrameHandler3` (D165).
+pub fn frame_handler3<R: Runtime>(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
+    let mem = Guest::<R>::new(record, context);
+    let d = dispatcher_at(dc);
+    let image = Image::from_headers(&mem, field!(d, DispatcherContext.image_base).read()).unwrap_or_else(bad);
+    let rva = read_u32(field!(d, DispatcherContext.handler_data).read());
+    let fi = FuncInfo::read(&mem, image, rva).unwrap_or_else(bad);
+    handle::<R, _>(&fi, image, record, frame, context, dc, 3)
+}
+
+/// `_CxxThrowException(object, info)`: raise the C++ exception (D165) with
+/// `raise`, ntdll's `RtlRaiseException`; `(NULL, NULL)` is `throw;`.
+pub fn throw<R: Runtime>(object: u64, info: u64, raise: impl FnOnce(u64)) -> ! {
+    let mut base = 0u64;
+    if info != 0 {
+        R::rtl_pc_to_file_header(info, addr_of(&mut base));
+    }
+    let mut r = ExceptionRecord {
+        exception_code: cxxeh::CXX_CODE,
+        exception_flags: ExceptionRecord::NONCONTINUABLE,
+        number_parameters: cxxeh::CXX_PARAMETERS,
+        ..ExceptionRecord::default()
+    };
+    r.exception_information[..4].copy_from_slice(&[cxxeh::MAGIC_FIRST, object, info, base]);
+    raise(addr_of(&mut r));
+    fast_fail(FAST_FAIL_FATAL_APP_EXIT)
 }
 
 /// Unwind to the catch: `RtlUnwindEx` with a consolidation record whose

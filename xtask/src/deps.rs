@@ -99,13 +99,15 @@ pub struct DxvkNvapi {
     pub tests: PinnedFile,
 }
 
-/// Mesa's OpenGL DLLs: as [`Dxvk`].
+/// Mesa's OpenGL DLLs: as [`Dxvk`], and the 32-bit ones (D1149).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mesa {
     pub archive: Pin,
     pub dll_dir: String,
     pub dlls: Vec<PinnedFile>,
+    pub dll32_dir: String,
+    pub dlls32: Vec<PinnedFile>,
     pub licenses: Vec<PinnedFile>,
 }
 
@@ -193,6 +195,7 @@ impl Deps {
             ("vkd3d-proton", &v.dll_dir, &v.dlls, &v.licenses),
             ("dxvk-nvapi", &n.dll_dir, &n.dlls, &n.licenses),
             ("mesa", &m.dll_dir, &m.dlls, &m.licenses),
+            ("mesa", &m.dll32_dir, &m.dlls32, &m.licenses),
         ] {
             relative(&format!("[{entry}] dll_dir"), dll_dir)?;
             for (key, files) in [("dlls", dlls), ("licenses", licenses)] {
@@ -361,7 +364,9 @@ mod tests {
         }
         pins.extend([&deps.sdl3, &deps.faudio, &deps.ffmpeg, &deps.nasm].map(|b| b.prefix.as_str()));
         pins.extend([&deps.cmake.archive, &deps.sdl3.archive, &deps.faudio.archive].map(|a| a.check_path.as_str()));
-        for files in [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls] {
+        for files in
+            [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls, &deps.mesa.dlls32]
+        {
             pins.extend(files.iter().map(|f| f.sha256.as_str()));
         }
         for t in [&deps.win32_messages, &deps.unicode_text] {

@@ -6,27 +6,31 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn IsWindow(hwnd: u64) -> u32;
-    fn GetParent(hwnd: u64) -> u64;
-    fn GetWindowLongW(hwnd: u64, index: i32) -> u32;
-    fn GetClientRect(hwnd: u64, rect: u64) -> u32;
-    fn MapWindowPoints(from: u64, to: u64, pts: u64, count: u32) -> i32;
-    fn SendMessageW(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64;
+    fn IsWindow(hwnd: SPtr) -> u32;
+    fn GetParent(hwnd: SPtr) -> u64;
+    fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32;
+    fn GetClientRect(hwnd: SPtr, rect: Ptr) -> u32;
+    fn MapWindowPoints(from: SPtr, to: SPtr, pts: Ptr, count: u32) -> i32;
+    fn SendMessageW(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
+    fn GetSysColor(index: i32) -> u32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn SystemParametersInfoW(action: u32, wparam: u32, param: Ptr, flags: u32) -> u32;
 }
 
 guest_common::imports! { "minwine_gdi32", raw_gdi32;
-    fn CreateCompatibleDC(hdc: u64) -> u64;
-    fn CreateCompatibleBitmap(hdc: u64, cx: i32, cy: i32) -> u64;
-    fn CreateDIBSection(hdc: u64, info: u64, usage: u32, bits: u64, section: u64, offset: u32) -> u64;
-    fn DeleteDC(hdc: u64) -> u32;
-    fn DeleteObject(object: u64) -> u32;
-    fn SelectObject(hdc: u64, object: u64) -> u64;
-    fn BitBlt(dst: u64, x: i32, y: i32, cx: i32, cy: i32, src: u64, sx: i32, sy: i32, rop: u32) -> u32;
-    fn GdiAlphaBlend(dst: u64, x: i32, y: i32, cx: i32, cy: i32, src: u64, sx: i32, sy: i32, sw: i32, sh: i32, blend: u32) -> u32;
-    fn SaveDC(hdc: u64) -> i32;
-    fn RestoreDC(hdc: u64, level: i32) -> u32;
-    fn IntersectClipRect(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> i32;
-    fn ExcludeClipRect(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> i32;
-    fn OffsetWindowOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32;
-    fn SetViewportOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32;
+    fn CreateCompatibleDC(hdc: SPtr) -> u64;
+    fn CreateCompatibleBitmap(hdc: SPtr, cx: i32, cy: i32) -> u64;
+    fn CreateDIBSection(hdc: SPtr, info: Ptr, usage: u32, bits: Ptr, section: SPtr, offset: u32) -> u64;
+    fn CreateSolidBrush(color: u32) -> u64;
+    fn DeleteDC(hdc: SPtr) -> u32;
+    fn DeleteObject(object: Ptr) -> u32;
+    fn SelectObject(hdc: SPtr, object: Ptr) -> u64;
+    fn BitBlt(dst: SPtr, x: i32, y: i32, cx: i32, cy: i32, src: SPtr, sx: i32, sy: i32, rop: u32) -> u32;
+    fn GdiAlphaBlend(dst: SPtr, x: i32, y: i32, cx: i32, cy: i32, src: SPtr, sx: i32, sy: i32, sw: i32, sh: i32, blend: u32) -> u32;
+    fn SaveDC(hdc: SPtr) -> i32;
+    fn RestoreDC(hdc: SPtr, level: i32) -> u32;
+    fn IntersectClipRect(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> i32;
+    fn ExcludeClipRect(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> i32;
+    fn OffsetWindowOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32;
+    fn SetViewportOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32;
 }

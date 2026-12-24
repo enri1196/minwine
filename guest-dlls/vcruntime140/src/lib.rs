@@ -17,6 +17,8 @@
 
 #![no_std]
 
+use nt_types::Ptr;
+
 #[allow(non_snake_case)]
 mod imports;
 pub mod memory;
@@ -33,7 +35,7 @@ vcruntime_eh::assembly!(state::Vcr);
 
 /// `DllMain`: allocate the FLS slot of the thread exception block at
 /// process attach.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     const DLL_PROCESS_ATTACH: u32 = 1;
     if reason == DLL_PROCESS_ATTACH && !state::attach() {
         return 0;

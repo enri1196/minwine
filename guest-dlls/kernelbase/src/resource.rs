@@ -4,8 +4,9 @@
 use crate::base::{self, Wide, err};
 use crate::imports::{self, HeapBlock};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u8, write_u64};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_ptr, write_u8};
 use nt_types::abi::{LdrEnumResourceEntry, LdrResourceInfo};
+use nt_types::{Ptr, SPtr};
 use pe_core::image::ImageResourceDirStringU;
 
 fn module(h: u64) -> u64 {
@@ -37,7 +38,11 @@ fn find(h: u64, t: u64, n: u64, l: u16) -> u64 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     };
-    let mut info = LdrResourceInfo { type_: t, name: n, language: u64::from(l) };
+    let mut info = LdrResourceInfo {
+        type_: nt_types::narrow(t),
+        name: nt_types::narrow(n),
+        language: nt_types::narrow(u64::from(l)),
+    };
     let mut entry = 0u64;
     let s = imports::LdrFindResource_U(module(h), addr_of(&mut info), 3, addr_of(&mut entry));
     if s != 0 {
@@ -47,11 +52,17 @@ fn find(h: u64, t: u64, n: u64, l: u16) -> u64 {
     entry
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn FindResourceExW(h: u64, t: u64, n: u64, l: u16) -> u64 {
+pub extern "system" fn FindResourceExW(h: Ptr, t: Ptr, n: Ptr, l: u16) -> u64 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let n = nt_types::wide(n);
     find(h, t, n, l)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn FindResourceW(h: u64, n: u64, t: u64) -> u64 {
+pub extern "system" fn FindResourceW(h: Ptr, n: Ptr, t: Ptr) -> u64 {
+    let h = nt_types::wide(h);
+    let n = nt_types::wide(n);
+    let t = nt_types::wide(t);
     find(h, t, n, 0)
 }
 
@@ -72,7 +83,10 @@ impl AnsiId {
     }
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn FindResourceExA(h: u64, t: u64, n: u64, l: u16) -> u64 {
+pub extern "system" fn FindResourceExA(h: Ptr, t: Ptr, n: Ptr, l: u16) -> u64 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let n = nt_types::wide(n);
     let (Some(t), Some(n)) = (AnsiId::new(t), AnsiId::new(n)) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
@@ -80,11 +94,16 @@ pub extern "system" fn FindResourceExA(h: u64, t: u64, n: u64, l: u16) -> u64 {
     find(h, t.ptr(), n.ptr(), l)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn FindResourceA(h: u64, n: u64, t: u64) -> u64 {
-    FindResourceExA(h, t, n, 0)
+pub extern "system" fn FindResourceA(h: Ptr, n: Ptr, t: Ptr) -> u64 {
+    let h = nt_types::wide(h);
+    let n = nt_types::wide(n);
+    let t = nt_types::wide(t);
+    FindResourceExA(nt_types::narrow(h), nt_types::narrow(t), nt_types::narrow(n), 0)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadResource(h: u64, r: u64) -> u64 {
+pub extern "system" fn LoadResource(h: Ptr, r: Ptr) -> u64 {
+    let h = nt_types::wide(h);
+    let r = nt_types::wide(r);
     if r == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -98,7 +117,9 @@ pub extern "system" fn LoadResource(h: u64, r: u64) -> u64 {
     data
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn SizeofResource(h: u64, r: u64) -> u32 {
+pub extern "system" fn SizeofResource(h: Ptr, r: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let r = nt_types::wide(r);
     if r == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -111,11 +132,12 @@ pub extern "system" fn SizeofResource(h: u64, r: u64) -> u32 {
     size
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn LockResource(r: u64) -> u64 {
-    r
+pub extern "system" fn LockResource(r: Ptr) -> u64 {
+    nt_types::wide(r)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeResource(_r: u64) -> u32 {
+pub extern "system" fn FreeResource(_r: Ptr) -> u32 {
+    let _r = nt_types::wide(_r);
     0
 }
 
@@ -170,7 +192,7 @@ fn enumerate(
         return base::fail(err::INVALID_PARAMETER);
     };
     let h = module(h);
-    let mut info = LdrResourceInfo { type_: tid, name: nid, language: 0 };
+    let mut info = LdrResourceInfo { type_: nt_types::narrow(tid), name: nt_types::narrow(nid), language: 0 };
     let mut count = 0u32;
     let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), 0);
     if s != 0 && s != nt_types::NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
@@ -206,17 +228,19 @@ fn enumerate(
         if flags & 8 != 0
             && level < 2
             && key >> 16 != 0
-            && field!(GuestPtr::<ImageResourceDirStringU>::new(key), ImageResourceDirStringU.length).read() > 260
+            && field!(GuestPtr::<ImageResourceDirStringU>::new(nt_types::wide(key)), ImageResourceDirStringU.length)
+                .read()
+                > 260
         {
             return base::fail(13);
         }
-        let Some((_storage, arg)) = callback_key(key, ansi) else {
+        let Some((_storage, arg)) = callback_key(nt_types::wide(key), ansi) else {
             return base::fail(err::NOT_ENOUGH_MEMORY);
         };
         let result = match level {
             0 => ptr::call3(cb, h, arg, param),
             1 => ptr::call4(cb, h, original.0, arg, param),
-            _ => ptr::call5(cb, h, original.0, original.1, key, param),
+            _ => ptr::call5(cb, h, original.0, original.1, nt_types::wide(key), param),
         };
         if result as u32 == 0 {
             return base::fail(15106);
@@ -225,51 +249,84 @@ fn enumerate(
     1
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesExA(h: u64, cb: u64, param: u64, flags: u32, lang: u16) -> u32 {
+pub extern "system" fn EnumResourceTypesExA(h: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
+    let h = nt_types::wide(h);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
     enumerate(h, 0, 0, cb, param, flags, lang, 0, true, (0, 0))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesA(h: u64, cb: u64, param: u64) -> u32 {
-    EnumResourceTypesExA(h, cb, param, 0, 0)
+pub extern "system" fn EnumResourceTypesA(h: Ptr, cb: Ptr, param: SPtr) -> u32 {
+    let h = nt_types::wide(h);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
+    EnumResourceTypesExA(nt_types::narrow(h), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesExW(h: u64, cb: u64, param: u64, flags: u32, lang: u16) -> u32 {
+pub extern "system" fn EnumResourceTypesExW(h: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
+    let h = nt_types::wide(h);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
     enumerate(h, 0, 0, cb, param, flags, lang, 0, false, (0, 0))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceTypesW(h: u64, cb: u64, param: u64) -> u32 {
-    EnumResourceTypesExW(h, cb, param, 0, 0)
+pub extern "system" fn EnumResourceTypesW(h: Ptr, cb: Ptr, param: SPtr) -> u32 {
+    let h = nt_types::wide(h);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
+    EnumResourceTypesExW(nt_types::narrow(h), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesExA(h: u64, t: u64, cb: u64, param: u64, flags: u32, lang: u16) -> u32 {
+pub extern "system" fn EnumResourceNamesExA(h: Ptr, t: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
     let Some(tw) = AnsiId::new(t) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
     enumerate(h, tw.ptr(), 0, cb, param, flags, lang, 1, true, (t, 0))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesA(h: u64, t: u64, cb: u64, param: u64) -> u32 {
-    EnumResourceNamesExA(h, t, cb, param, 0, 0)
+pub extern "system" fn EnumResourceNamesA(h: Ptr, t: Ptr, cb: Ptr, param: SPtr) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
+    EnumResourceNamesExA(nt_types::narrow(h), nt_types::narrow(t), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesExW(h: u64, t: u64, cb: u64, param: u64, flags: u32, lang: u16) -> u32 {
+pub extern "system" fn EnumResourceNamesExW(h: Ptr, t: Ptr, cb: Ptr, param: SPtr, flags: u32, lang: u16) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
     enumerate(h, t, 0, cb, param, flags, lang, 1, false, (t, 0))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceNamesW(h: u64, t: u64, cb: u64, param: u64) -> u32 {
-    EnumResourceNamesExW(h, t, cb, param, 0, 0)
+pub extern "system" fn EnumResourceNamesW(h: Ptr, t: Ptr, cb: Ptr, param: SPtr) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
+    EnumResourceNamesExW(nt_types::narrow(h), nt_types::narrow(t), nt_types::narrow(cb), nt_types::narrow(param), 0, 0)
 }
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn EnumResourceLanguagesExA(
-    h: u64,
-    t: u64,
-    n: u64,
-    cb: u64,
-    param: u64,
+    h: Ptr,
+    t: Ptr,
+    n: Ptr,
+    cb: Ptr,
+    param: SPtr,
     flags: u32,
     lang: u16,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let n = nt_types::wide(n);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
     let Some(tw) = AnsiId::new(t) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
@@ -279,25 +336,56 @@ pub extern "system" fn EnumResourceLanguagesExA(
     enumerate(h, tw.ptr(), nw.ptr(), cb, param, flags, lang, 2, true, (t, n))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceLanguagesA(h: u64, t: u64, n: u64, cb: u64, param: u64) -> u32 {
-    EnumResourceLanguagesExA(h, t, n, cb, param, 0, 0)
+pub extern "system" fn EnumResourceLanguagesA(h: Ptr, t: Ptr, n: Ptr, cb: Ptr, param: SPtr) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let n = nt_types::wide(n);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
+    EnumResourceLanguagesExA(
+        nt_types::narrow(h),
+        nt_types::narrow(t),
+        nt_types::narrow(n),
+        nt_types::narrow(cb),
+        nt_types::narrow(param),
+        0,
+        0,
+    )
 }
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn EnumResourceLanguagesExW(
-    h: u64,
-    t: u64,
-    n: u64,
-    cb: u64,
-    param: u64,
+    h: Ptr,
+    t: Ptr,
+    n: Ptr,
+    cb: Ptr,
+    param: SPtr,
     flags: u32,
     lang: u16,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let n = nt_types::wide(n);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
     enumerate(h, t, n, cb, param, flags, lang, 2, false, (t, n))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumResourceLanguagesW(h: u64, t: u64, n: u64, cb: u64, param: u64) -> u32 {
-    EnumResourceLanguagesExW(h, t, n, cb, param, 0, 0)
+pub extern "system" fn EnumResourceLanguagesW(h: Ptr, t: Ptr, n: Ptr, cb: Ptr, param: SPtr) -> u32 {
+    let h = nt_types::wide(h);
+    let t = nt_types::wide(t);
+    let n = nt_types::wide(n);
+    let cb = nt_types::wide(cb);
+    let param = nt_types::wide_s(param);
+    EnumResourceLanguagesExW(
+        nt_types::narrow(h),
+        nt_types::narrow(t),
+        nt_types::narrow(n),
+        nt_types::narrow(cb),
+        nt_types::narrow(param),
+        0,
+        0,
+    )
 }
 
 // ------------------------------------------------------------ string tables
@@ -309,12 +397,17 @@ const RT_STRING: u64 = 6;
 /// (0 for an empty slot). `None` when the block is missing, the error set
 /// by `FindResourceExW`.
 pub(crate) fn string_of(h: u64, id: u32, lang: u16) -> Option<(u64, u32)> {
-    let r = FindResourceExW(h, RT_STRING, u64::from((id >> 4) + 1), lang);
+    let r = FindResourceExW(
+        nt_types::narrow(h),
+        nt_types::narrow(RT_STRING),
+        nt_types::narrow(u64::from((id >> 4) + 1)),
+        lang,
+    );
     if r == 0 {
         return None;
     }
-    let size = u64::from(SizeofResource(h, r));
-    let mut p = LoadResource(h, r);
+    let size = u64::from(SizeofResource(nt_types::narrow(h), nt_types::narrow(r)));
+    let mut p = LoadResource(nt_types::narrow(h), nt_types::narrow(r));
     if p == 0 {
         return None;
     }
@@ -347,7 +440,7 @@ pub(crate) fn load_string_w(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i
     }
     let Some((s, n)) = string_of(h, id, lang) else { return 0 };
     if max == 0 {
-        write_u64(buf, s);
+        write_ptr(buf, s);
         return n as i32;
     }
     if max < 0 {
@@ -362,7 +455,9 @@ pub(crate) fn load_string_w(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i
 /// `int LoadStringW(HINSTANCE hInstance, UINT uID, LPWSTR lpBuffer, int
 /// cchBufferMax)`: kernelbase's own (D667 item 1), as user32's.
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringW(h: u64, id: u32, buf: u64, max: i32) -> i32 {
+pub extern "system" fn LoadStringW(h: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
     load_string_w(h, id, buf, max, 0)
 }
 
@@ -370,7 +465,9 @@ pub extern "system" fn LoadStringW(h: u64, id: u32, buf: u64, max: i32) -> i32 {
 /// cchBufferMax)`: the string converted whole in the ANSI code page, then
 /// cut to the buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringA(h: u64, id: u32, buf: u64, max: i32) -> i32 {
+pub extern "system" fn LoadStringA(h: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
     if buf == 0 || max <= 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -384,7 +481,17 @@ pub extern "system" fn LoadStringA(h: u64, id: u32, buf: u64, max: i32) -> i32 {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let all = crate::string::WideCharToMultiByte(0, 0, s, n as i32, t.addr(), 2 * n as i32, 0, 0).max(0);
+    let all = crate::string::WideCharToMultiByte(
+        0,
+        0,
+        nt_types::narrow(s),
+        n as i32,
+        nt_types::narrow(t.addr()),
+        2 * n as i32,
+        0,
+        0,
+    )
+    .max(0);
     let bytes = all.min(max - 1);
     ptr::copy(buf, t.addr(), bytes as u64);
     GuestPtr::<u8>::new(buf).add(bytes as usize).write(0);

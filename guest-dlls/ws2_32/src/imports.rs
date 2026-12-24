@@ -6,18 +6,18 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn NtCreateEvent(handle: u64, access: u32, oa: u64, event_type: u32, initial: u8) -> u32;
-    fn NtSetEvent(handle: u64, previous: u64) -> u32;
-    fn NtResetEvent(handle: u64, previous: u64) -> u32;
-    fn NtClose(handle: u64) -> u32;
-    fn NtWaitForMultipleObjects(count: u32, handles: u64, wait_type: u32, alertable: u8, timeout: u64) -> u32;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn NtCreateEvent(handle: Ptr, access: u32, oa: Ptr, event_type: u32, initial: u8) -> u32;
+    fn NtSetEvent(handle: SPtr, previous: Ptr) -> u32;
+    fn NtResetEvent(handle: SPtr, previous: Ptr) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
+    fn NtWaitForMultipleObjects(count: u32, handles: Ptr, wait_type: u32, alertable: u8, timeout: Ptr) -> u32;
     fn NtDuplicateObject(
-        source_process: u64,
-        source: u64,
-        target_process: u64,
-        target: u64,
+        source_process: SPtr,
+        source: SPtr,
+        target_process: SPtr,
+        target: Ptr,
         access: u32,
         attributes: u32,
         options: u32,
@@ -27,13 +27,13 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn TlsAlloc() -> u32;
     fn TlsGetValue(i: u32) -> u64;
-    fn TlsSetValue(i: u32, v: u64) -> u32;
+    fn TlsSetValue(i: u32, v: Ptr) -> u32;
     fn GetCurrentProcessId() -> u32;
     // D914: an overlapped call's worker thread, its completion routine's
     // APC, and `WSAGetOverlappedResult`'s wait.
-    fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
-    fn QueueUserAPC(routine: u64, thread: u64, data: u64) -> u32;
-    fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
+    fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
+    fn QueueUserAPC(routine: Ptr, thread: SPtr, data: Ptr) -> u32;
+    fn WaitForSingleObject(handle: SPtr, ms: u32) -> u32;
 }
 
 // ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above

@@ -13,6 +13,8 @@
 use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, Plain};
 use std::collections::HashMap;
 
+use crate::marks::Mark;
+
 pub mod png;
 
 pub const INVALID_CURSOR: u32 = 1402;
@@ -151,6 +153,8 @@ struct Slot {
 #[derive(Debug, Default)]
 pub struct Cursors {
     slots: Vec<Slot>,
+    /// A WoW64 process's handles ([`Mark`]).
+    wow64: bool,
     system: HashMap<(bool, u32), u64>,
     /// SetCursor's cursor (0: none).
     pub current: u64,
@@ -164,9 +168,14 @@ pub struct Cursors {
     pub chosen: bool,
 }
 
-const MARK: u64 = 0x4d55;
+const MARK: Mark = Mark { wide: 0x4d55, narrow: 2 };
 
 impl Cursors {
+    /// The process runs 32-bit code: its handles fit 32 bits ([`Mark`]).
+    pub fn set_wow64(&mut self) {
+        self.wow64 = true;
+    }
+
     /// Add an object.
     pub fn create(&mut self, image: Image, shared: bool) -> Result<u64, u32> {
         let i = self.slots.iter().position(|s| s.value.is_none()).unwrap_or(self.slots.len());
@@ -178,16 +187,13 @@ impl Cursors {
         }
         let s = &mut self.slots[i];
         s.value = Some(Object { image, shared, doomed: false });
-        Ok((MARK << 48) | (u64::from(s.generation) << 16) | (i + 1) as u64)
+        Ok(MARK.handle(self.wow64, i, s.generation))
     }
 
     fn index(&self, h: u64) -> Option<usize> {
-        if h >> 48 != MARK || h & 0xFFFF == 0 {
-            return None;
-        }
-        let i = (h & 0xFFFF) as usize - 1;
+        let i = MARK.slot(self.wow64, h)?;
         let s = self.slots.get(i)?;
-        (s.value.is_some() && u64::from(s.generation) == (h >> 16) & 0xFFFF_FFFF).then_some(i)
+        (s.value.is_some() && MARK.handle(self.wow64, i, s.generation) == h).then_some(i)
     }
 
     /// The image of a cursor or icon (ERROR_INVALID_CURSOR_HANDLE).

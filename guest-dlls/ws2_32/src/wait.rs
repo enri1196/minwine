@@ -3,6 +3,7 @@
 //! off its lock for any entry, the timeout or a close.
 
 use alloc::vec::Vec;
+use nt_types::{Ptr, SPtr};
 
 use guest_common::field;
 use nt_types::NtStatus;
@@ -30,7 +31,7 @@ fn read_set(at: u64) -> R<([u64; FD_SETSIZE], usize)> {
     // `fd_count` entries.
     let array = ptr::GuestSlice::from(field!(set, FdSet.array));
     for (i, s) in v.iter_mut().enumerate().take(n) {
-        *s = array.get(i);
+        *s = nt_types::wide_s(array.get(i));
     }
     Ok((v, n))
 }
@@ -93,7 +94,7 @@ fn select_(sets: [u64; 3], timeout: u64) -> R<i32> {
             let i = unique[..count].iter().position(|(h, _)| *h == s).unwrap_or(0);
             let (r, w, x) = poll::select_sets(result(i));
             if [r, w, x][k] {
-                array.set(kept, s);
+                array.set(kept, nt_types::narrow(s));
                 kept += 1;
             }
         }
@@ -105,17 +106,23 @@ fn select_(sets: [u64; 3], timeout: u64) -> R<i32> {
 
 /// `select(nfds, readfds, writefds, exceptfds, timeout)`: `nfds` is
 /// ignored (Learn).
-pub extern "system" fn select(_nfds: i32, readfds: u64, writefds: u64, exceptfds: u64, timeout: u64) -> i32 {
+pub extern "system" fn select(_nfds: i32, readfds: Ptr, writefds: Ptr, exceptfds: Ptr, timeout: Ptr) -> i32 {
+    let readfds = nt_types::wide(readfds);
+    let writefds = nt_types::wide(writefds);
+    let exceptfds = nt_types::wide(exceptfds);
+    let timeout = nt_types::wide(timeout);
     int(select_([readfds, writefds, exceptfds], timeout))
 }
 
 /// `__WSAFDIsSet(s, set)`: whether `s` is among the set's first
 /// `fd_count` sockets.
-pub extern "system" fn __WSAFDIsSet(s: u64, set: u64) -> i32 {
+pub extern "system" fn __WSAFDIsSet(s: SPtr, set: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let set = nt_types::wide(set);
     let set = ptr::GuestPtr::<FdSet>::new(set);
     let n = (field!(set, FdSet.count).read() as usize).min(FD_SETSIZE);
     let array = ptr::GuestSlice::from(field!(set, FdSet.array));
-    i32::from((0..n).any(|i| array.get(i) == s))
+    i32::from((0..n).any(|i| nt_types::wide_s(array.get(i)) == s))
 }
 
 fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
@@ -138,7 +145,7 @@ fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
     input.try_reserve_exact(ns::PollHeader::SIZE + n as usize * ns::PollEntry::SIZE).map_err(|_| WSAENOBUFS)?;
     input.resize(ns::PollHeader::SIZE, 0);
     for i in 0..n as usize {
-        let fd = field!(at(i), WsaPollFd.fd).read();
+        let fd = nt_types::wide_s(field!(at(i), WsaPollFd.fd).read());
         let events = field!(at(i), WsaPollFd.events).read();
         let interest = poll::interest(events)?;
         field!(at(i), WsaPollFd.revents).write(0);
@@ -173,12 +180,15 @@ fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
 
 /// `WSAPoll(fdArray, fds, timeout)`: the number of entries with non-zero
 /// `revents` (D749 item 6).
-pub extern "system" fn WSAPoll(fds: u64, n: u32, timeout: i32) -> i32 {
+pub extern "system" fn WSAPoll(fds: Ptr, n: u32, timeout: i32) -> i32 {
+    let fds = nt_types::wide(fds);
     int(wsa_poll(fds, n, timeout))
 }
 
 /// `WSAEventSelect(s, hEventObject, lNetworkEvents)` (D749 item 7).
-pub extern "system" fn WSAEventSelect(s: u64, event: u64, mask: i32) -> i32 {
+pub extern "system" fn WSAEventSelect(s: SPtr, event: SPtr, mask: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let event = nt_types::wide_s(event);
     int(started().and_then(|()| {
         let m = events::mask_from(mask)?;
         let input: [u8; <ns::EventSelect as Plain>::SIZE] = ns::encoded(&ns::EventSelect { event, mask: m });
@@ -188,7 +198,10 @@ pub extern "system" fn WSAEventSelect(s: u64, event: u64, mask: i32) -> i32 {
 
 /// `WSAEnumNetworkEvents(s, hEventObject, lpNetworkEvents)`: the record,
 /// cleared, and the event reset if given.
-pub extern "system" fn WSAEnumNetworkEvents(s: u64, event: u64, out: u64) -> i32 {
+pub extern "system" fn WSAEnumNetworkEvents(s: SPtr, event: SPtr, out: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let event = nt_types::wide_s(event);
+    let out = nt_types::wide(out);
     int(started().and_then(|()| {
         if out == 0 {
             return Err(WSAEFAULT);
@@ -240,15 +253,18 @@ pub extern "system" fn WSACreateEvent() -> u64 {
     }
 }
 
-pub extern "system" fn WSASetEvent(h: u64) -> i32 {
+pub extern "system" fn WSASetEvent(h: SPtr) -> i32 {
+    let h = nt_types::wide_s(h);
     event_bool(im::NtSetEvent(h, 0))
 }
 
-pub extern "system" fn WSAResetEvent(h: u64) -> i32 {
+pub extern "system" fn WSAResetEvent(h: SPtr) -> i32 {
+    let h = nt_types::wide_s(h);
     event_bool(im::NtResetEvent(h, 0))
 }
 
-pub extern "system" fn WSACloseEvent(h: u64) -> i32 {
+pub extern "system" fn WSACloseEvent(h: SPtr) -> i32 {
+    let h = nt_types::wide_s(h);
     event_bool(im::NtClose(h))
 }
 
@@ -265,11 +281,12 @@ const WAIT_ANY: u32 = 1;
 /// wait's own statuses (SDK).
 pub extern "system" fn WSAWaitForMultipleEvents(
     count: u32,
-    handles: u64,
+    handles: Ptr,
     all: i32,
     timeout: u32,
     alertable: i32,
 ) -> u32 {
+    let handles = nt_types::wide(handles);
     if count == 0 || count > WSA_MAXIMUM_WAIT_EVENTS || handles == 0 {
         fail(WSA_INVALID_PARAMETER);
         return WSA_WAIT_FAILED;

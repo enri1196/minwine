@@ -188,7 +188,7 @@ impl Source for Mem {
     }
     fn load(&mut self, _from: usize, id: &Ident) -> Result<Option<usize>, Error> {
         let mut buf = [0u8; 300];
-        if let Some(name) = store::file_name(id, &mut buf)
+        if let Some(name) = store::file_name(id, store::AMD64, &mut buf)
             && let Some((_, t)) = self.store.iter().find(|(n, _)| n == name)
         {
             let t = t.clone();
@@ -380,11 +380,19 @@ fn store_names_and_blob_validation() {
     };
     let mut buf = [0u8; 200];
     assert_eq!(
-        store::file_name(&id("Microsoft.Windows.Common-Controls", "6.0.0.0", "*", "*"), &mut buf),
+        store::file_name(&id("Microsoft.Windows.Common-Controls", "6.0.0.0", "*", "*"), store::AMD64, &mut buf),
         Some("amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0_none.manifest")
     );
-    assert_eq!(store::file_name(&id("X", "6.0.0.0", "x86", ""), &mut buf), None);
-    assert_eq!(store::file_name(&id("X", "6.0.0.0", "amd64", "en-us"), &mut buf), None);
+    assert_eq!(store::file_name(&id("X", "6.0.0.0", "x86", ""), store::AMD64, &mut buf), None);
+    assert_eq!(store::file_name(&id("X", "6.0.0.0", "amd64", "en-us"), store::AMD64, &mut buf), None);
+    // A 32-bit process has the x86 assemblies, by either name (D1153).
+    for arch in ["x86", "X86", "*"] {
+        let name =
+            store::file_name(&id("Microsoft.Windows.Common-Controls", "6.0.0.0", arch, "*"), store::X86, &mut buf);
+        assert_eq!(name, Some("x86_microsoft.windows.common-controls_6595b64144ccf1df_6.0_none.manifest"));
+        assert!(store::FILES.iter().any(|(n, t)| Some(*n) == name && t.contains("processorArchitecture=\"x86\"")));
+    }
+    assert_eq!(store::file_name(&id("X", "6.0.0.0", "amd64", ""), store::X86, &mut buf), None);
     for (n, t) in store::FILES {
         assert_eq!(check(t), Ok(()), "{n}");
     }

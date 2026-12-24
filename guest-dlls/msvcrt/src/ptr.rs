@@ -23,7 +23,30 @@ pub fn mxcsr() -> u32 {
 /// `.drectve` section exports the thunk (D12).
 macro_rules! variadic2 {
     ($name:literal, $target:path) => {
-        #[cfg(windows)]
+        // cdecl: the arguments are on the stack already, so the third one's
+        // address is the `va_list` (D1150).
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl _", $name, "\n",
+                "    .def _", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                "_", $name, ":\n",
+                "    lea eax, [esp + 12]\n",
+                "    push eax\n",
+                "    push dword ptr [esp + 12]\n",
+                "    push dword ptr [esp + 12]\n",
+                "    call {target}\n",
+                "    add esp, 12\n",
+                "    ret\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
+            ),
+            target = sym $target,
+        );
+        #[cfg(all(windows, target_arch = "x86_64"))]
         core::arch::global_asm!(
             concat!(
                 "    .text\n",

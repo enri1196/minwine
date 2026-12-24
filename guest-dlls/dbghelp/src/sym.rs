@@ -10,14 +10,16 @@
 //! memory is read directly (a `ReadMemoryRoutine` is not called).
 
 use core::sync::atomic::{AtomicU32, Ordering};
+use nt_types::Ptr;
+use nt_types::SPtr;
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{Context, LdrDataTableEntry, Peb, PebLdrData, StackFrame64, SymbolInfo};
+use nt_types::abi::{LdrDataTableEntry, Peb, PebLdrData, StackFrame64, SymbolInfo};
 use pe_core::image::ImageExportDirectory;
 
-use crate::imports;
+use crate::{imports, walk};
 
 const TRUE: u32 = 1;
 const FALSE: u32 = 0;
@@ -25,7 +27,6 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MOD_NOT_FOUND: u32 = 126;
 const ERROR_INVALID_ADDRESS: u32 = 487;
-const IMAGE_FILE_MACHINE_AMD64: u32 = 0x8664;
 /// `AddrModeFlat`.
 const FLAT: u32 = 3;
 /// `SYMFLAG_EXPORT`, `SymTagPublicSymbol`.
@@ -69,7 +70,8 @@ pub extern "system" fn SymGetOptions() -> u32 {
 /// `ERROR_INVALID_HANDLE` (inferred). The search path is not used: no
 /// symbol file is read.
 #[unsafe(no_mangle)]
-pub extern "system" fn SymInitialize(h: u64, _path: u64, _invade: u32) -> u32 {
+pub extern "system" fn SymInitialize(h: SPtr, _path: Ptr, _invade: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     if h == 0 {
         return fail(ERROR_INVALID_HANDLE);
     }
@@ -91,14 +93,17 @@ pub extern "system" fn SymInitialize(h: u64, _path: u64, _invade: u32) -> u32 {
 /// `BOOL SymInitializeW(HANDLE hProcess, PCWSTR UserSearchPath, BOOL
 /// fInvadeProcess)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SymInitializeW(h: u64, path: u64, invade: u32) -> u32 {
-    SymInitialize(h, path, invade)
+pub extern "system" fn SymInitializeW(h: SPtr, path: Ptr, invade: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let path = nt_types::wide(path);
+    SymInitialize(nt_types::narrow(h), nt_types::narrow(path), invade)
 }
 
 /// `BOOL SymCleanup(HANDLE hProcess)`: a handle not initialised is
 /// `ERROR_INVALID_HANDLE` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SymCleanup(h: u64) -> u32 {
+pub extern "system" fn SymCleanup(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let found = h != 0
         && LIVE.with(|l| match l.iter_mut().find(|s| **s == h) {
             Some(s) => {
@@ -113,14 +118,15 @@ pub extern "system" fn SymCleanup(h: u64) -> u32 {
 /// `BOOL SymRefreshModuleList(HANDLE hProcess)`: the modules are read from
 /// the loader list on each call, so there is nothing to refresh.
 #[unsafe(no_mangle)]
-pub extern "system" fn SymRefreshModuleList(h: u64) -> u32 {
+pub extern "system" fn SymRefreshModuleList(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if live(h) { TRUE } else { fail(ERROR_INVALID_HANDLE) }
 }
 
 /// `DWORD64 SymGetModuleBase64(HANDLE hProcess, DWORD64 qwAddr)`: the base
 /// of the module holding the address, or 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn SymGetModuleBase64(_h: u64, addr: u64) -> u64 {
+pub extern "system" fn SymGetModuleBase64(_h: SPtr, addr: u64) -> u64 {
     let mut base = 0u64;
     imports::RtlPcToFileHeader(addr, addr_of(&mut base));
     if base == 0 {
@@ -132,26 +138,8 @@ pub extern "system" fn SymGetModuleBase64(_h: u64, addr: u64) -> u64 {
 /// `PVOID SymFunctionTableAccess64(HANDLE hProcess, DWORD64 AddrBase)`: the
 /// `RUNTIME_FUNCTION` covering the address, or NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn SymFunctionTableAccess64(_h: u64, addr: u64) -> u64 {
-    let mut base = 0u64;
-    imports::RtlLookupFunctionEntry(addr, addr_of(&mut base), 0)
-}
-
-/// Unwind `ctx` (the program's CONTEXT) one frame: through its function's
-/// unwind data, or as a leaf (the return address at RSP).
-fn unwind(ctx: u64) {
-    let c = GuestPtr::<Context>::new(ctx);
-    let pc = field!(c, Context.rip).read();
-    let mut base = 0u64;
-    let function = imports::RtlLookupFunctionEntry(pc, addr_of(&mut base), 0);
-    if function == 0 {
-        let rsp = field!(c, Context.rsp).read();
-        field!(c, Context.rip).write(ptr::read_u64(rsp));
-        field!(c, Context.rsp).write(rsp.wrapping_add(8));
-        return;
-    }
-    let (mut data, mut frame) = (0u64, 0u64);
-    imports::RtlVirtualUnwind(0, base, pc, function, ctx, addr_of(&mut data), addr_of(&mut frame), 0);
+pub extern "system" fn SymFunctionTableAccess64(_h: SPtr, addr: u64) -> u64 {
+    walk::function_entry(addr)
 }
 
 /// `StackFrame64.reserved[0]` once a walk has started: the first call
@@ -159,51 +147,48 @@ fn unwind(ctx: u64) {
 const STARTED: u64 = 0x6D77_7374_6B77_6C6B;
 
 /// `BOOL StackWalk64(DWORD MachineType, HANDLE hProcess, HANDLE hThread,
-/// LPSTACKFRAME64 StackFrame, PVOID ContextRecord, ...)`: x64 only
-/// (another machine is `ERROR_INVALID_PARAMETER`); the context is
+/// LPSTACKFRAME64 StackFrame, PVOID ContextRecord, ...)`: the DLL's own
+/// machine only (another is `ERROR_INVALID_PARAMETER`); the context is
 /// unwound in place, as Learn says it may be. The frame's PC, return
-/// address, stack pointer (`AddrStack`), RBP (`AddrFrame`) and function
+/// address, stack pointer (`AddrStack`), RBP or EBP (`AddrFrame`) and function
 /// table entry are filled. The walk ends (FALSE) when the next PC is 0.
 /// The read, table and module-base routines are not called: the calling
 /// process's memory and unwind data are used directly.
 #[unsafe(no_mangle)]
 pub extern "system" fn StackWalk64(
     machine: u32,
-    _process: u64,
-    _thread: u64,
-    frame: u64,
-    ctx: u64,
-    _read: u64,
-    _table: u64,
-    _module_base: u64,
-    _translate: u64,
+    _process: SPtr,
+    _thread: SPtr,
+    frame: Ptr,
+    ctx: Ptr,
+    _read: Ptr,
+    _table: Ptr,
+    _module_base: Ptr,
+    _translate: Ptr,
 ) -> u32 {
-    if machine != IMAGE_FILE_MACHINE_AMD64 || frame == 0 || ctx == 0 {
+    let frame = nt_types::wide(frame);
+    let ctx = nt_types::wide(ctx);
+    if machine != walk::MACHINE || frame == 0 || ctx == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     let f = GuestPtr::<StackFrame64>::new(frame);
     let started = field!(f, StackFrame64.reserved).cast::<u64>();
     if started.read() == STARTED {
-        unwind(ctx);
+        walk::unwind(ctx);
     } else {
         started.write(STARTED);
     }
-    let c = GuestPtr::<Context>::new(ctx);
-    let pc = field!(c, Context.rip).read();
-    if pc == 0 {
+    let regs = walk::registers(ctx);
+    if regs.pc == 0 {
         return FALSE;
     }
-    // The return address: one frame unwound on a copy.
-    let mut copy = Context::default();
-    ptr::copy(addr_of(&mut copy), ctx, size_of::<Context>() as u64);
-    unwind(addr_of(&mut copy));
     let put = |a: nt_types::abi::Address64, at: GuestPtr<nt_types::abi::Address64>| at.write(a);
     let flat = |offset| nt_types::abi::Address64 { offset, segment: 0, _pad0: 0, mode: FLAT };
-    put(flat(pc), field!(f, StackFrame64.addr_pc));
-    put(flat(copy.rip), field!(f, StackFrame64.addr_return));
-    put(flat(field!(c, Context.rbp).read()), field!(f, StackFrame64.addr_frame));
-    put(flat(field!(c, Context.rsp).read()), field!(f, StackFrame64.addr_stack));
-    field!(f, StackFrame64.func_table_entry).write(SymFunctionTableAccess64(0, pc));
+    put(flat(regs.pc), field!(f, StackFrame64.addr_pc));
+    put(flat(walk::return_address(ctx)), field!(f, StackFrame64.addr_return));
+    put(flat(regs.frame), field!(f, StackFrame64.addr_frame));
+    put(flat(regs.stack), field!(f, StackFrame64.addr_stack));
+    field!(f, StackFrame64.func_table_entry).write(nt_types::narrow(walk::function_entry(regs.pc)));
     TRUE
 }
 
@@ -243,11 +228,14 @@ fn nearest_export(base: u64, addr: u64) -> Option<(u64, u64)> {
 /// NUL); an address in no module, or below every export, is
 /// `ERROR_MOD_NOT_FOUND` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SymFromAddr(h: u64, addr: u64, displacement: u64, symbol: u64) -> u32 {
+pub extern "system" fn SymFromAddr(h: SPtr, addr: u64, displacement: Ptr, symbol: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let displacement = nt_types::wide(displacement);
+    let symbol = nt_types::wide(symbol);
     if !live(h) {
         return fail(ERROR_INVALID_HANDLE);
     }
-    let base = SymGetModuleBase64(h, addr);
+    let base = SymGetModuleBase64(nt_types::narrow(h), addr);
     let Some((at, name)) = (base != 0).then(|| nearest_export(base, addr)).flatten() else {
         return fail(ERROR_MOD_NOT_FOUND);
     };
@@ -282,7 +270,8 @@ pub extern "system" fn SymFromAddr(h: u64, addr: u64, displacement: u64, symbol:
 /// so there is none: `ERROR_INVALID_ADDRESS` (inferred: Windows' answer for
 /// a module without a PDB).
 #[unsafe(no_mangle)]
-pub extern "system" fn SymGetLineFromAddr64(h: u64, _addr: u64, _displacement: u64, _line: u64) -> u32 {
+pub extern "system" fn SymGetLineFromAddr64(h: SPtr, _addr: u64, _displacement: Ptr, _line: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
     if !live(h) {
         return fail(ERROR_INVALID_HANDLE);
     }
@@ -298,7 +287,9 @@ const MAX_MODULES: usize = 1024;
 /// and size, in load order, until it returns FALSE. The list is copied
 /// under the loader lock and the callback called after.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumerateLoadedModules64(_h: u64, callback: u64, context: u64) -> u32 {
+pub extern "system" fn EnumerateLoadedModules64(_h: SPtr, callback: Ptr, context: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
     if callback == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -306,14 +297,17 @@ pub extern "system" fn EnumerateLoadedModules64(_h: u64, callback: u64, context:
     let mut n = 0;
     let mut cookie = 0u64;
     let locked = imports::LdrLockLoaderLock(0, 0, addr_of(&mut cookie)) == 0;
-    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
-    let mut link = ptr::read_u64(head);
+    let mut link = ptr::read_ptr(head);
     while link != head && link != 0 && n < MAX_MODULES {
         let e = GuestPtr::<LdrDataTableEntry>::new(link);
-        list[n] = (field!(e, LdrDataTableEntry.dll_base).read(), field!(e, LdrDataTableEntry.size_of_image).read());
+        list[n] = (
+            nt_types::wide(field!(e, LdrDataTableEntry.dll_base).read()),
+            field!(e, LdrDataTableEntry.size_of_image).read(),
+        );
         n += 1;
-        link = ptr::read_u64(link);
+        link = ptr::read_ptr(link);
     }
     if locked {
         imports::LdrUnlockLoaderLock(0, cookie);
@@ -336,17 +330,17 @@ fn module_path(base: u64, out: &mut [u8]) -> bool {
     let mut found = false;
     let mut cookie = 0u64;
     let locked = imports::LdrLockLoaderLock(0, 0, addr_of(&mut cookie)) == 0;
-    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
-    let mut link = ptr::read_u64(head);
+    let mut link = ptr::read_ptr(head);
     while link != head && link != 0 {
         let entry = GuestPtr::<LdrDataTableEntry>::new(link);
-        if field!(entry, LdrDataTableEntry.dll_base).read() == base {
+        if field!(entry, LdrDataTableEntry.dll_base).read() == nt_types::narrow(base) {
             e = link;
             found = true;
             break;
         }
-        link = ptr::read_u64(link);
+        link = ptr::read_ptr(link);
     }
     if found {
         let name = field!(GuestPtr::<LdrDataTableEntry>::new(e), LdrDataTableEntry.full_dll_name).read();

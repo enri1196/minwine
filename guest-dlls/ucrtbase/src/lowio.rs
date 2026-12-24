@@ -10,6 +10,7 @@
 //! its errors in the OS state (D154, D887; r3 of `m9_crtproc_probe`).
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use nt_types::{Ptr, SPtr};
 
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::StartupInfoW;
@@ -104,7 +105,7 @@ fn inherit() {
     }
     // A copy of the program's bytes, at most 64 KiB once at attach (D688
     // rule 7); without memory nothing is inherited.
-    let bytes = GuestSlice::new(GuestPtr::<u8>::new(lp), usize::from(cb));
+    let bytes = GuestSlice::new(GuestPtr::<u8>::new(nt_types::wide(lp)), usize::from(cb));
     let Some(copy) = guest_common::to_vec_in!(bytes, ProcessHeap::new()) else { return };
     let Some(table) = Table::parse(&copy) else { return };
     for fd in 0..table.count().min(MAX_FDS) {
@@ -295,7 +296,7 @@ pub fn write_raw(st: State, fd: i32, buf: u64, n: u64) -> i64 {
 
 twin! {
     /// `int _write(int fd, const void *buffer, unsigned count)`
-    _write, _o__write => write_in(fd: i32, buffer: u64, count: u32) -> i32
+    _write, _o__write => write_in(fd: i32, buffer: Ptr, count: u32) -> i32
 }
 
 fn write_in(st: State, fd: i32, buffer: u64, count: u32) -> i32 {
@@ -430,7 +431,7 @@ pub fn read_raw(st: State, fd: i32, buf: u64, n: u32) -> i32 {
 
 twin! {
     /// `int _read(int fd, void *buffer, unsigned count)`
-    _read, _o__read => read_in(fd: i32, buffer: u64, count: u32) -> i32
+    _read, _o__read => read_in(fd: i32, buffer: Ptr, count: u32) -> i32
 }
 
 fn read_in(st: State, fd: i32, buffer: u64, count: u32) -> i32 {
@@ -623,7 +624,7 @@ twin! {
     /// `int _open_osfhandle(intptr_t handle, int flags)`: neither text nor
     /// binary asked for takes the state's `_fmode`, the twin the OS
     /// state's own (D888); `EMFILE` in the state.
-    _open_osfhandle, _o__open_osfhandle => open_osfhandle_in(h: u64, oflags: i32) -> i32
+    _open_osfhandle, _o__open_osfhandle => open_osfhandle_in(h: SPtr, oflags: i32) -> i32
 }
 
 fn isatty_in(st: State, fd: i32) -> i32 {

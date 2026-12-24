@@ -56,9 +56,14 @@ pub const ENABLED_GROUPS: [(u8, &[u32]); 7] = [
     (5, &[32, 545]), // S-1-5-32-545, BUILTIN\Users
 ];
 
-/// Is the SID `sid` (its full bytes) one of [`ENABLED_GROUPS`]?
-pub fn is_enabled_group(sid: &[u8]) -> bool {
-    ENABLED_GROUPS.iter().any(|&(authority, subs)| {
+/// The group an elevated process's token has enabled besides (D1138):
+/// S-1-5-32-544, BUILTIN\Administrators.
+pub const ADMINISTRATORS: (u8, &[u32]) = (5, &[32, 544]);
+
+/// Is the SID `sid` (its full bytes) one of [`ENABLED_GROUPS`], or, for an
+/// `elevated` token, [`ADMINISTRATORS`]?
+pub fn is_enabled_group(sid: &[u8], elevated: bool) -> bool {
+    ENABLED_GROUPS.iter().chain(elevated.then_some(&ADMINISTRATORS)).any(|&(authority, subs)| {
         let (bytes, len) = encode([0, 0, 0, 0, 0, authority], subs);
         sid == &bytes[..len]
     })
@@ -266,15 +271,17 @@ mod tests {
             let (b, n) = encode([0, 0, 0, 0, 0, a], s);
             b[..n].to_vec()
         };
-        assert!(is_enabled_group(&sid(1, &[0])));
-        assert!(is_enabled_group(&sid(5, &[32, 545])));
-        assert!(is_enabled_group(&sid(5, &[11])));
+        assert!(is_enabled_group(&sid(1, &[0]), false));
+        assert!(is_enabled_group(&sid(5, &[32, 545]), false));
+        assert!(is_enabled_group(&sid(5, &[11]), false));
         // Administrators, SYSTEM and the medium label are not enabled groups.
-        assert!(!is_enabled_group(&sid(5, &[32, 544])));
-        assert!(!is_enabled_group(&sid(5, &[18])));
-        assert!(!is_enabled_group(&sid(16, &[0x2000])));
+        assert!(!is_enabled_group(&sid(5, &[32, 544]), false));
+        assert!(is_enabled_group(&sid(5, &[32, 544]), true));
+        assert!(!is_enabled_group(&sid(5, &[18]), true));
+        assert!(!is_enabled_group(&sid(5, &[18]), false));
+        assert!(!is_enabled_group(&sid(16, &[0x2000]), false));
         // A prefix of a group's SID is not that group.
-        assert!(!is_enabled_group(&sid(5, &[32])));
-        assert!(!is_enabled_group(&[]));
+        assert!(!is_enabled_group(&sid(5, &[32]), false));
+        assert!(!is_enabled_group(&[], false));
     }
 }

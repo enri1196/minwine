@@ -1,0 +1,5 @@
+; Exports of our riched20.dll (M11, D1144). Windows' has as well the 1.0
+; window procedure, the windowless text services and their interface ids.
+LIBRARY riched20.dll
+EXPORTS
+RichEditANSIWndProc

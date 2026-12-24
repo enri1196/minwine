@@ -7,6 +7,10 @@ use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use alloc::boxed::Box;
 
+use nt_types::abi::PropertyKey;
+#[cfg(target_pointer_width = "32")]
+use nt_types::{Ptr, narrow};
+
 pub use guest_common::ptr::*;
 
 use crate::imports::{self as k, ProcessHeap};
@@ -15,7 +19,35 @@ use crate::imports::{self as k, ProcessHeap};
 /// `IAudioSessionEvents::OnSimpleVolumeChanged`, whose float goes in XMM1
 /// under the Win64 convention, which [`call4`]'s integer arguments would
 /// not do.
-pub type OnSimpleVolumeChanged = extern "system" fn(u64, f32, u32, u64) -> u64;
+pub type OnSimpleVolumeChanged = extern "system" fn(nt_types::Ptr, f32, u32, nt_types::Ptr) -> u32;
+
+/// `IMMNotificationClient::OnPropertyValueChanged(this, id, key)`. The
+/// `PROPERTYKEY` is passed by value: a pointer to a copy under the Win64
+/// convention (D490 item 2), its 20 bytes on the stack under stdcall
+/// (D1147).
+#[cfg(target_pointer_width = "64")]
+pub fn property_changed(method: u64, client: u64, id: u64, key: &PropertyKey) {
+    let mut key = *key;
+    call3(method, client, id, addr_of(&mut key));
+    core::hint::black_box(&key);
+}
+
+/// As the Win64 one, with the key as five stack arguments.
+#[cfg(target_pointer_width = "32")]
+pub fn property_changed(method: u64, client: u64, id: u64, key: &PropertyKey) {
+    type Seven = extern "system" fn(Ptr, Ptr, u32, u32, u32, u32, u32) -> u32;
+    let g = key.fmtid;
+    let [a, b, c, d, e, f, g8, h] = g.data4;
+    GuestFn::<Seven>::new(method).call((
+        narrow(client),
+        narrow(id),
+        g.data1,
+        u32::from(g.data2) | u32::from(g.data3) << 16,
+        u32::from_le_bytes([a, b, c, d]),
+        u32::from_le_bytes([e, f, g8, h]),
+        key.pid,
+    ));
+}
 
 /// A `T` of the DLL's own on the process heap for the rest of the process,
 /// once [`init`](Self::init) boxed it, reached only under its SRW lock:

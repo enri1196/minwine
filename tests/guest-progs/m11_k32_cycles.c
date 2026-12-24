@@ -143,6 +143,7 @@ static void processors(void) {
     check("the interrupt cycles", GetProcessorSystemCycleTime_(0, a, &size) && size == bytes);
 }
 
+#ifndef __i386__
 static void xstate(void) {
     LOOKUP(xstate_t, EnableProcessOptionalXStateFeatures)
     printf("-- extended state\n");
@@ -150,6 +151,7 @@ static void xstate(void) {
     // Bit 62: no processor has it.
     check("a feature there is not", !EnableProcessOptionalXStateFeatures_(1ull << 62));
 }
+#endif
 
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "child")) {
@@ -160,7 +162,9 @@ int main(int argc, char **argv) {
     }
     threads();
     processors();
+#ifndef __i386__ // The 32-bit kernel32 has none of the XSTATE functions (D1154).
     xstate();
+#endif
     printf("done: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

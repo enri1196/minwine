@@ -15,6 +15,8 @@
 //!   D428).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
+use nt_types::SPtr;
 
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
@@ -93,7 +95,10 @@ nt_types::abi_struct! {
 /// (the logon session's SID, not modelled) is ERROR_NOT_SUPPORTED, and the
 /// desktop-only and unknown indexes ERROR_INVALID_PARAMETER (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserObjectInformationW(h: u64, index: i32, info: u64, length: u32, needed: u64) -> u32 {
+pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
+    let needed = nt_types::wide(needed);
     let station = STATION.load(Ordering::Acquire);
     if h == 0 || h != station {
         return fail(ERROR_INVALID_HANDLE);
@@ -134,7 +139,7 @@ const TWF_ALL: u32 = 0x1 | 0x2;
 /// another process's (inferred).
 fn own_window(hwnd: u64) -> Result<(), u32> {
     let mut pid = 0u32;
-    if GetWindowThreadProcessId(hwnd, ptr::addr_of(&mut pid)) == 0 {
+    if GetWindowThreadProcessId(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut pid))) == 0 {
         return Err(ptr::last_error());
     }
     if pid != k::GetCurrentProcessId() {
@@ -149,7 +154,8 @@ fn own_window(hwnd: u64) -> Result<(), u32> {
 /// The registration chooses WM_TOUCH over gesture messages; minwine has no
 /// touch digitizer and sends neither, so nothing else changes.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterTouchWindow(hwnd: u64, flags: u32) -> u32 {
+pub extern "system" fn RegisterTouchWindow(hwnd: SPtr, flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if let Err(e) = own_window(hwnd) {
         return fail(e);
     }
@@ -164,14 +170,14 @@ pub extern "system" fn RegisterTouchWindow(hwnd: u64, flags: u32) -> u32 {
 /// WM_TOUCH's lParam, and minwine sends none, so every handle is unknown:
 /// FALSE with ERROR_INVALID_HANDLE (Learn's error for a bad handle).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTouchInputInfo(_h: u64, _count: u32, _inputs: u64, _size: i32) -> u32 {
+pub extern "system" fn GetTouchInputInfo(_h: SPtr, _count: u32, _inputs: Ptr, _size: i32) -> u32 {
     fail(ERROR_INVALID_HANDLE)
 }
 
 /// `BOOL CloseTouchInputHandle(HTOUCHINPUT hTouchInput)` (D905): no handle
 /// minwine gave exists, so FALSE with ERROR_INVALID_HANDLE.
 #[unsafe(no_mangle)]
-pub extern "system" fn CloseTouchInputHandle(_h: u64) -> u32 {
+pub extern "system" fn CloseTouchInputHandle(_h: SPtr) -> u32 {
     fail(ERROR_INVALID_HANDLE)
 }
 
@@ -201,12 +207,13 @@ fn slot_of(hwnd: u64) -> Option<usize> {
 /// than WDA_NONE at once (ERROR_NOT_ENOUGH_MEMORY past that; a destroyed
 /// window's slot is reused).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowDisplayAffinity(hwnd: u64, affinity: u32) -> u32 {
+pub extern "system" fn SetWindowDisplayAffinity(hwnd: SPtr, affinity: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if let Err(e) = own_window(hwnd) {
         return fail(e);
     }
     if !matches!(affinity, WDA_NONE | WDA_MONITOR | WDA_EXCLUDEFROMCAPTURE)
-        || crate::GetWindowLongW(hwnd, -16) & WS_CHILD != 0
+        || crate::GetWindowLongW(nt_types::narrow(hwnd), -16) & WS_CHILD != 0
     {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -224,7 +231,7 @@ pub extern "system" fn SetWindowDisplayAffinity(hwnd: u64, affinity: u32) -> u32
     }
     for i in 0..SLOTS {
         let w = AFFINITY_WINDOW[i].load(Ordering::Acquire);
-        let free = w == 0 || IsWindow(w) == 0;
+        let free = w == 0 || IsWindow(nt_types::narrow(w)) == 0;
         if free && AFFINITY_WINDOW[i].compare_exchange(w, hwnd, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             AFFINITY_VALUE[i].store(affinity, Ordering::Release);
             return 1;
@@ -238,7 +245,9 @@ pub extern "system" fn SetWindowDisplayAffinity(hwnd: u64, affinity: u32) -> u32
 /// window is ERROR_INVALID_WINDOW_HANDLE, a NULL pointer
 /// ERROR_INVALID_PARAMETER (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowDisplayAffinity(hwnd: u64, affinity: u64) -> u32 {
+pub extern "system" fn GetWindowDisplayAffinity(hwnd: SPtr, affinity: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let affinity = nt_types::wide(affinity);
     if let Err(e) = own_window(hwnd) {
         return fail(e);
     }
@@ -252,8 +261,8 @@ pub extern "system" fn GetWindowDisplayAffinity(hwnd: u64, affinity: u64) -> u32
 
 // ------------------------------------------------------------ SendInput
 
-/// `sizeof(INPUT)` on x64.
-const INPUT_SIZE: i32 = 40;
+/// `sizeof(INPUT)`: 40 on x64, 28 on x86.
+const INPUT_SIZE: i32 = nt_types::pick(40, 28) as i32;
 
 static SEND_INPUT_LOGGED: AtomicU32 = AtomicU32::new(0);
 
@@ -263,7 +272,7 @@ static SEND_INPUT_LOGGED: AtomicU32 = AtomicU32::new(0);
 /// once. A `cbSize` other than `sizeof(INPUT)` is ERROR_INVALID_PARAMETER
 /// first (inferred, as Windows checks the size before the inputs).
 #[unsafe(no_mangle)]
-pub extern "system" fn SendInput(count: u32, _inputs: u64, size: i32) -> u32 {
+pub extern "system" fn SendInput(count: u32, _inputs: Ptr, size: i32) -> u32 {
     if size != INPUT_SIZE {
         return fail(ERROR_INVALID_PARAMETER);
     }

@@ -10,6 +10,7 @@
 //! so CoFreeUnusedLibraries never unloads the code under it.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::IMMDeviceEnumeratorVtbl;
@@ -20,7 +21,7 @@ use wasapi::id;
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, write_u64};
+use crate::ptr::{self, GuestPtr, write_ptr};
 use crate::table::Table;
 use crate::{collection, dev, f, notify};
 
@@ -102,17 +103,20 @@ pub fn create(iid: &Guid, out: u64) -> u32 {
             }
         }
     }
-    add_ref(o);
-    write_u64(out, o);
+    add_ref(nt_types::narrow(o));
+    write_ptr(out, o);
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
@@ -120,15 +124,16 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         return base::ftm_marshal(field!(at(this), Enumerator.ftm).read(), iid, out);
     }
     if g != IID_IUNKNOWN && g != IID_IMMDEVICEENUMERATOR {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     }
-    add_ref(this);
-    write_u64(out, this);
+    add_ref(nt_types::narrow(this));
+    write_ptr(out, this);
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
@@ -140,17 +145,19 @@ pub fn held() -> bool {
 }
 
 /// The DLL keeps its own reference: the object is never freed (D507).
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1)
 }
 
 /// `HRESULT EnumAudioEndpoints(EDataFlow, DWORD dwStateMask,
 /// IMMDeviceCollection **)`.
-extern "system" fn enum_audio_endpoints(_this: u64, flow: u32, mask: u32, out: u64) -> u32 {
+extern "system" fn enum_audio_endpoints(_this: Ptr, flow: u32, mask: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let filter = match device::enum_args(flow, mask) {
         Ok(f) => f,
         Err(h) => return h,
@@ -160,7 +167,8 @@ extern "system" fn enum_audio_endpoints(_this: u64, flow: u32, mask: u32, out: u
 }
 
 /// `HRESULT GetDefaultAudioEndpoint(EDataFlow, ERole, IMMDevice **)`.
-extern "system" fn get_default_audio_endpoint(_this: u64, flow: u32, role: u32, out: u64) -> u32 {
+extern "system" fn get_default_audio_endpoint(_this: Ptr, flow: u32, role: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -168,7 +176,7 @@ extern "system" fn get_default_audio_endpoint(_this: u64, flow: u32, role: u32, 
     if let Err(h) = device::default_role(role) {
         return h;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let flow = match device::default_args(flow, role) {
         Ok(f) => f,
         Err(h) => return h,
@@ -181,11 +189,13 @@ extern "system" fn get_default_audio_endpoint(_this: u64, flow: u32, role: u32, 
 }
 
 /// `HRESULT GetDevice(LPCWSTR pwstrId, IMMDevice **)`.
-extern "system" fn get_device(_this: u64, id_text: u64, out: u64) -> u32 {
+extern "system" fn get_device(_this: Ptr, id_text: Ptr, out: Ptr) -> u32 {
+    let id_text = nt_types::wide(id_text);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if id_text == 0 {
         return hr::E_POINTER;
     }
@@ -203,23 +213,25 @@ extern "system" fn get_device(_this: u64, id_text: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT RegisterEndpointNotificationCallback(IMMNotificationClient *)`.
-extern "system" fn register(_this: u64, client: u64) -> u32 {
+extern "system" fn register(_this: Ptr, client: Ptr) -> u32 {
+    let client = nt_types::wide(client);
     notify::register(client)
 }
 
 /// `HRESULT UnregisterEndpointNotificationCallback(IMMNotificationClient *)`.
-extern "system" fn unregister(_this: u64, client: u64) -> u32 {
+extern "system" fn unregister(_this: Ptr, client: Ptr) -> u32 {
+    let client = nt_types::wide(client);
     notify::unregister(client)
 }
 
 pub fn init() -> bool {
     let v = base::vtable_of(IMMDeviceEnumeratorVtbl {
         unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
-        enum_audio_endpoints: f!(enum_audio_endpoints),
-        get_default_audio_endpoint: f!(get_default_audio_endpoint),
-        get_device: f!(get_device),
-        register_endpoint_notification_callback: f!(register),
-        unregister_endpoint_notification_callback: f!(unregister),
+        enum_audio_endpoints: nt_types::narrow(f!(enum_audio_endpoints)),
+        get_default_audio_endpoint: nt_types::narrow(f!(get_default_audio_endpoint)),
+        get_device: nt_types::narrow(f!(get_device)),
+        register_endpoint_notification_callback: nt_types::narrow(f!(register)),
+        unregister_endpoint_notification_callback: nt_types::narrow(f!(unregister)),
     });
     VTABLE.store(v, Ordering::Release);
     v != 0

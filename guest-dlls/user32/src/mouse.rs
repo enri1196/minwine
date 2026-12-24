@@ -6,6 +6,7 @@
 use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, ptr};
 use guest_common::field;
+use nt_types::Ptr;
 use nt_types::abi::TrackMouseEvent;
 use nt_types::window::{self as op, MessageRecord, TrackState, mouse as sel, record as rec};
 
@@ -50,11 +51,11 @@ fn pack(x: i32, y: i32) -> u64 {
 }
 
 fn style(h: u64) -> u32 {
-    crate::GetWindowLongW(h, -16)
+    crate::GetWindowLongW(nt_types::narrow(h), -16)
 }
 
 fn ex_style(h: u64) -> u32 {
-    crate::GetWindowLongW(h, -20)
+    crate::GetWindowLongW(nt_types::narrow(h), -20)
 }
 
 fn is_child(h: u64) -> bool {
@@ -63,13 +64,13 @@ fn is_child(h: u64) -> bool {
 
 fn window_rect(h: u64) -> [i32; 4] {
     let mut r = [0i32; 4];
-    crate::geometry::GetWindowRect(h, ptr::addr_of(&mut r));
+    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut r)));
     r
 }
 
 fn client_origin(h: u64) -> (i32, i32) {
     let mut p = [0i32; 2];
-    crate::geometry::ClientToScreen(h, ptr::addr_of(&mut p));
+    crate::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut p)));
     (p[0], p[1])
 }
 
@@ -94,19 +95,19 @@ fn deepest(mut w: u64, x: i32, y: i32) -> u64 {
 
 /// The visible, enabled sibling beneath `w` at (x, y), if any.
 fn beneath(w: u64, x: i32, y: i32) -> Option<u64> {
-    let mut s = crate::focus::GetWindow(w, GW_HWNDNEXT);
+    let mut s = crate::focus::GetWindow(nt_types::narrow(w), GW_HWNDNEXT);
     for _ in 0..1024 {
         if s == 0 {
             return None;
         }
-        if crate::state::IsWindowVisible(s) != 0
-            && crate::state::IsWindowEnabled(s) != 0
+        if crate::state::IsWindowVisible(nt_types::narrow(s)) != 0
+            && crate::state::IsWindowEnabled(nt_types::narrow(s)) != 0
             && inside(window_rect(s), x, y)
             && crate::shape::takes_point(s, x, y)
         {
             return Some(s);
         }
-        s = crate::focus::GetWindow(s, GW_HWNDNEXT);
+        s = crate::focus::GetWindow(nt_types::narrow(s), GW_HWNDNEXT);
     }
     None
 }
@@ -124,7 +125,7 @@ fn hit_test(root: u64, x: i32, y: i32) -> (u64, i64) {
     let mut w = deepest(root, x, y);
     for _ in 0..64 {
         let hit = if w == root || crate::shape::takes_point(w, x, y) {
-            SendMessageW(w, WM_NCHITTEST, 0, pack(x, y)) as i32 as i64
+            SendMessageW(nt_types::narrow(w), WM_NCHITTEST, 0, nt_types::narrow(pack(x, y))) as i32 as i64
         } else {
             HTTRANSPARENT
         };
@@ -134,7 +135,7 @@ fn hit_test(root: u64, x: i32, y: i32) -> (u64, i64) {
         if let Some(b) = beneath(w, x, y) {
             w = deepest(b, x, y);
         } else if is_child(w) {
-            w = crate::focus::GetAncestor(w, GA_PARENT);
+            w = crate::focus::GetAncestor(nt_types::narrow(w), GA_PARENT);
         } else {
             return (w, HTNOWHERE);
         }
@@ -160,13 +161,18 @@ fn parent_notify(target: u64, base: u32, wparam: u64, x: i32, y: i32) {
         if !is_child(w) || ex_style(w) & WS_EX_NOPARENTNOTIFY != 0 {
             return;
         }
-        let p = crate::focus::GetAncestor(w, GA_PARENT);
+        let p = crate::focus::GetAncestor(nt_types::narrow(w), GA_PARENT);
         if p == 0 {
             return;
         }
         let (ox, oy) = client_origin(p);
         let hi = if base == 0x20B { wparam & 0xFFFF_0000 } else { 0 };
-        SendMessageW(p, WM_PARENTNOTIFY, u64::from(base) | hi, pack(x - ox, y - oy));
+        SendMessageW(
+            nt_types::narrow(p),
+            WM_PARENTNOTIFY,
+            nt_types::narrow(u64::from(base) | hi),
+            nt_types::narrow(pack(x - ox, y - oy)),
+        );
         w = p;
     }
 }
@@ -182,8 +188,13 @@ pub(crate) fn complete(r: &MessageRecord) {
     let (x, y) = point(lparam);
     // A disabled top-level window: WM_SETCURSOR with HTERROR only (r3
     // `t-click-disabled-b`).
-    if crate::state::IsWindowEnabled(root) == 0 {
-        SendMessageW(root, WM_SETCURSOR, root, makelong(HTERROR, base));
+    if crate::state::IsWindowEnabled(nt_types::narrow(root)) == 0 {
+        SendMessageW(
+            nt_types::narrow(root),
+            WM_SETCURSOR,
+            nt_types::narrow(root),
+            nt_types::narrow(makelong(HTERROR, base)),
+        );
         done(root, HTERROR, true);
         return;
     }
@@ -195,19 +206,29 @@ pub(crate) fn complete(r: &MessageRecord) {
     let mut eat = false;
     if is_press(base) {
         parent_notify(target, base, wparam, x, y);
-        let top = crate::focus::GetAncestor(target, GA_ROOT);
+        let top = crate::focus::GetAncestor(nt_types::narrow(target), GA_ROOT);
         let top = if top == 0 { target } else { top };
         // WM_MOUSEACTIVATE for a child, or a top-level window that is not
         // the active one (r1 `t-dbl-child`; none on the active A).
         if target != top || crate::focus::GetForegroundWindow() != top {
-            let ma = SendMessageW(target, WM_MOUSEACTIVATE, top, makelong(hit, base));
+            let ma = SendMessageW(
+                nt_types::narrow(target),
+                WM_MOUSEACTIVATE,
+                nt_types::narrow(top),
+                nt_types::narrow(makelong(hit, base)),
+            );
             if (ma == MA_ACTIVATE || ma == MA_ACTIVATEANDEAT) && crate::focus::GetForegroundWindow() != top {
                 crate::focus::click_activate(top);
             }
             eat = ma == MA_ACTIVATEANDEAT || ma == MA_NOACTIVATEANDEAT;
         }
     }
-    SendMessageW(target, WM_SETCURSOR, target, makelong(hit, base));
+    SendMessageW(
+        nt_types::narrow(target),
+        WM_SETCURSOR,
+        nt_types::narrow(target),
+        nt_types::narrow(makelong(hit, base)),
+    );
     done(target, hit, eat);
 }
 
@@ -221,7 +242,7 @@ pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
     }
     let (ox, oy) = client_origin(hwnd);
     let mut cr = [0i32; 4];
-    crate::GetClientRect(hwnd, ptr::addr_of(&mut cr));
+    crate::GetClientRect(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut cr)));
     if inside([ox, oy, ox + cr[2], oy + cr[3]], x, y) {
         return HTCLIENT as u64;
     }
@@ -238,13 +259,13 @@ pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
 
 /// DefWindowProc's mouse messages (D430); `None` for others.
 pub(crate) fn default_mouse(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<u64> {
-    let parent = || if is_child(hwnd) { crate::focus::GetAncestor(hwnd, GA_PARENT) } else { 0 };
+    let parent = || if is_child(hwnd) { crate::focus::GetAncestor(nt_types::narrow(hwnd), GA_PARENT) } else { 0 };
     match message {
         // A child asks its parent first (r1 `A.mact` after `C.mact`).
         WM_MOUSEACTIVATE => {
             let p = parent();
             if p != 0 {
-                let r = SendMessageW(p, message, wparam, lparam);
+                let r = SendMessageW(nt_types::narrow(p), message, nt_types::narrow(wparam), nt_types::narrow(lparam));
                 if r != 0 {
                     return Some(r);
                 }
@@ -254,14 +275,23 @@ pub(crate) fn default_mouse(hwnd: u64, message: u32, wparam: u64, lparam: u64) -
         // The wheel goes up to the parent (r1 `t-wheel-over-child-focus-a`).
         0x20A | 0x20E | WM_CONTEXTMENU | WM_APPCOMMAND => {
             let p = parent();
-            Some(if p != 0 { SendMessageW(p, message, wparam, lparam) } else { 0 })
+            Some(if p != 0 {
+                SendMessageW(nt_types::narrow(p), message, nt_types::narrow(wparam), nt_types::narrow(lparam))
+            } else {
+                0
+            })
         }
         // A right release asks for the context menu at the screen point
         // (r1 `A.ctxmenu:A,s250,150`).
         0x205 => {
             let (x, y) = point(lparam);
             let (ox, oy) = client_origin(hwnd);
-            SendMessageW(hwnd, WM_CONTEXTMENU, hwnd, pack(x + ox, y + oy));
+            SendMessageW(
+                nt_types::narrow(hwnd),
+                WM_CONTEXTMENU,
+                nt_types::narrow(hwnd),
+                nt_types::narrow(pack(x + ox, y + oy)),
+            );
             Some(0)
         }
         // An X button's release is a browser command (r1
@@ -269,7 +299,12 @@ pub(crate) fn default_mouse(hwnd: u64, message: u32, wparam: u64, lparam: u64) -
         // FORWARD (2).
         0x20C => {
             let x = (wparam >> 16) & 0xFFFF;
-            SendMessageW(hwnd, WM_APPCOMMAND, hwnd, (0x8000 | x) << 16);
+            SendMessageW(
+                nt_types::narrow(hwnd),
+                WM_APPCOMMAND,
+                nt_types::narrow(hwnd),
+                nt_types::narrow((0x8000 | x) << 16),
+            );
             Some(1)
         }
         WM_MOUSEMOVE => Some(0),
@@ -294,13 +329,14 @@ pub extern "system" fn SetDoubleClickTime(ms: u32) -> u32 {
 const TME_KNOWN: u32 = 0x1 | 0x2 | 0x10 | 0x4000_0000 | 0x8000_0000;
 const TME_QUERY: u32 = 0x4000_0000;
 
-/// TrackMouseEvent (D430; r1 `tme-*`): cbSize must be 24 (87), a flag
+/// TrackMouseEvent (D430; r1 `tme-*`): cbSize must be the structure's (87), a flag
 /// outside TME_HOVER, TME_LEAVE, TME_NONCLIENT, TME_QUERY and TME_CANCEL
 /// is 1004, a missing window 1400; TME_QUERY fills the structure.
 #[unsafe(no_mangle)]
-pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
+pub extern "system" fn TrackMouseEvent(tme: Ptr) -> u32 {
+    let tme = nt_types::wide(tme);
     let tme = GuestPtr::<TrackMouseEvent>::new(tme);
-    if tme.is_null() || field!(tme, TrackMouseEvent.cb_size).read() != 24 {
+    if tme.is_null() || field!(tme, TrackMouseEvent.cb_size).read() != size_of::<TrackMouseEvent>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }
@@ -318,7 +354,7 @@ pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
         call(op::MOUSE, &[sel::TRACK_QUERY, ptr::addr_of(&mut v)]);
         // The fields after cbSize, one by one (D688 rule 10).
         field!(tme, TrackMouseEvent.flags).write(v.flags as u32);
-        field!(tme, TrackMouseEvent.hwnd_track).write(v.hwnd);
+        field!(tme, TrackMouseEvent.hwnd_track).write(nt_types::narrow(v.hwnd));
         field!(tme, TrackMouseEvent.hover_time).write(v.hover as u32);
         return 1;
     }
@@ -329,7 +365,7 @@ pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
     if flags == 0 {
         return 1;
     }
-    call(op::MOUSE, &[sel::TRACK, hwnd, u64::from(flags), u64::from(hover)]) as u32
+    call(op::MOUSE, &[sel::TRACK, nt_types::wide_s(hwnd), u64::from(flags), u64::from(hover)]) as u32
 }
 
 // ------------------------------------------------------------ the cursor's position and clip (D432)
@@ -337,7 +373,8 @@ pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
 /// GetCursorPos: the last point seen over the process's surfaces, in the
 /// caller's view; a null or bad buffer is FALSE with 998 (r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCursorPos(pt: u64) -> u32 {
+pub extern "system" fn GetCursorPos(pt: Ptr) -> u32 {
+    let pt = nt_types::wide(pt);
     call(op::MOUSE, &[sel::GET_POS, pt, 0]) as u32
 }
 
@@ -348,7 +385,8 @@ pub extern "system" fn GetCursorPos(pt: u64) -> u32 {
 /// query (inferred). `cbSize` other than 8 is FALSE with
 /// `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLastInputInfo(plii: u64) -> u32 {
+pub extern "system" fn GetLastInputInfo(plii: Ptr) -> u32 {
+    let plii = nt_types::wide(plii);
     use nt_types::abi::LastInputInfo;
     let p = GuestPtr::<LastInputInfo>::new(plii);
     if p.is_null() {
@@ -365,7 +403,8 @@ pub extern "system" fn GetLastInputInfo(plii: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPhysicalCursorPos(pt: u64) -> u32 {
+pub extern "system" fn GetPhysicalCursorPos(pt: Ptr) -> u32 {
+    let pt = nt_types::wide(pt);
     call(op::MOUSE, &[sel::GET_POS, pt, 1]) as u32
 }
 
@@ -384,11 +423,13 @@ pub extern "system" fn SetPhysicalCursorPos(x: i32, y: i32) -> u32 {
 /// ClipCursor (r1, r2 `clip-*`): NULL ends the clip; a rectangle needs the
 /// foreground (ERROR_ACCESS_DENIED otherwise).
 #[unsafe(no_mangle)]
-pub extern "system" fn ClipCursor(rect: u64) -> u32 {
+pub extern "system" fn ClipCursor(rect: Ptr) -> u32 {
+    let rect = nt_types::wide(rect);
     call(op::MOUSE, &[sel::CLIP, rect]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClipCursor(rect: u64) -> u32 {
+pub extern "system" fn GetClipCursor(rect: Ptr) -> u32 {
+    let rect = nt_types::wide(rect);
     call(op::MOUSE, &[sel::GET_CLIP, rect]) as u32
 }

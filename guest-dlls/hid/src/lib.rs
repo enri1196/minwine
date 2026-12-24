@@ -31,6 +31,7 @@ use imports as im;
 use nt_types::NtStatus;
 use nt_types::abi::{Guid, IoStatusBlock};
 use nt_types::hid::ioctl;
+use nt_types::{Ptr, SPtr};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -83,7 +84,7 @@ fn device_io(h: u64, code: u32, input: u64, input_len: u32, output: u64, output_
     let mut iosb = IoStatusBlock::default();
     let st = im::NtDeviceIoControlFile(h, 0, 0, 0, ptr::addr_of(&mut iosb), code, input, input_len, output, output_len);
     if st as i32 >= 0 {
-        return Some(iosb.information);
+        return Some(nt_types::wide(iosb.information));
     }
     ptr::set_last_error(im::RtlNtStatusToDosError(st));
     None
@@ -96,7 +97,8 @@ fn boolean(r: Option<u64>) -> u32 {
 /// `void HidD_GetHidGuid(LPGUID HidGuid)`:
 /// `{4D1E55B2-F16F-11CF-88CB-001111000030}`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetHidGuid(guid: u64) {
+pub extern "system" fn HidD_GetHidGuid(guid: Ptr) {
+    let guid = nt_types::wide(guid);
     if guid == 0 {
         return;
     }
@@ -146,7 +148,9 @@ fn collection_information(h: u64) -> Option<CollectionInformation> {
 /// `BOOLEAN HidD_GetAttributes(HANDLE HidDeviceObject, PHIDD_ATTRIBUTES
 /// Attributes)`: `Size` 12, the vendor, product and version.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetAttributes(h: u64, attributes: u64) -> u32 {
+pub extern "system" fn HidD_GetAttributes(h: SPtr, attributes: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let attributes = nt_types::wide(attributes);
     let Some(info) = collection_information(h) else { return 0 };
     if attributes == 0 {
         ptr::set_last_error(ERROR_INVALID_PARAMETER);
@@ -163,7 +167,9 @@ pub extern "system" fn HidD_GetAttributes(h: u64, attributes: u64) -> u32 {
 /// `BOOLEAN HidD_GetPreparsedData(HANDLE HidDeviceObject,
 /// PHIDP_PREPARSED_DATA *PreparsedData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetPreparsedData(h: u64, out: u64) -> u32 {
+pub extern "system" fn HidD_GetPreparsedData(h: SPtr, out: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     let Some(info) = collection_information(h) else { return 0 };
     if out == 0 {
         ptr::set_last_error(ERROR_INVALID_PARAMETER);
@@ -178,7 +184,7 @@ pub extern "system" fn HidD_GetPreparsedData(h: u64, out: u64) -> u32 {
     if device_io(h, ioctl::GET_COLLECTION_DESCRIPTOR, 0, 0, block.addr(), size).is_none() {
         return 0;
     }
-    ptr::write_u64(out, block.into_raw());
+    ptr::write_ptr(out, block.into_raw());
     1
 }
 
@@ -193,7 +199,8 @@ fn preparsed<'a>(p: u64) -> Option<Preparsed<'a>> {
 
 /// `BOOLEAN HidD_FreePreparsedData(PHIDP_PREPARSED_DATA PreparsedData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_FreePreparsedData(data: u64) -> u32 {
+pub extern "system" fn HidD_FreePreparsedData(data: Ptr) -> u32 {
+    let data = nt_types::wide(data);
     if preparsed(data).is_none() {
         return 0;
     }
@@ -204,56 +211,72 @@ pub extern "system" fn HidD_FreePreparsedData(data: u64) -> u32 {
 /// `BOOLEAN HidD_GetFeature(HANDLE HidDeviceObject, PVOID ReportBuffer,
 /// ULONG ReportBufferLength)`: the report ID in the buffer's first byte.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetFeature(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_GetFeature(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::GET_FEATURE, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_SetFeature(HANDLE HidDeviceObject, PVOID ReportBuffer,
 /// ULONG ReportBufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_SetFeature(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_SetFeature(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::SET_FEATURE, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_GetInputReport(HANDLE HidDeviceObject, PVOID ReportBuffer,
 /// ULONG ReportBufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetInputReport(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_GetInputReport(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::GET_INPUT_REPORT, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_SetOutputReport(HANDLE HidDeviceObject, PVOID
 /// ReportBuffer, ULONG ReportBufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_SetOutputReport(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_SetOutputReport(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::SET_OUTPUT_REPORT, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_GetManufacturerString(HANDLE HidDeviceObject, PVOID
 /// Buffer, ULONG BufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetManufacturerString(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_GetManufacturerString(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::GET_MANUFACTURER_STRING, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_GetProductString(HANDLE HidDeviceObject, PVOID Buffer,
 /// ULONG BufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetProductString(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_GetProductString(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::GET_PRODUCT_STRING, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_GetSerialNumberString(HANDLE HidDeviceObject, PVOID
 /// Buffer, ULONG BufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetSerialNumberString(h: u64, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_GetSerialNumberString(h: SPtr, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     boolean(device_io(h, ioctl::GET_SERIALNUMBER_STRING, 0, 0, buffer, length))
 }
 
 /// `BOOLEAN HidD_GetIndexedString(HANDLE HidDeviceObject, ULONG
 /// StringIndex, PVOID Buffer, ULONG BufferLength)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetIndexedString(h: u64, index: u32, buffer: u64, length: u32) -> u32 {
+pub extern "system" fn HidD_GetIndexedString(h: SPtr, index: u32, buffer: Ptr, length: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     let mut index = index;
     boolean(device_io(h, ioctl::GET_INDEXED_STRING, ptr::addr_of(&mut index), 4, buffer, length))
 }
@@ -261,21 +284,25 @@ pub extern "system" fn HidD_GetIndexedString(h: u64, index: u32, buffer: u64, le
 /// `BOOLEAN HidD_GetNumInputBuffers(HANDLE HidDeviceObject, PULONG
 /// NumberBuffers)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetNumInputBuffers(h: u64, out: u64) -> u32 {
+pub extern "system" fn HidD_GetNumInputBuffers(h: SPtr, out: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     boolean(device_io(h, ioctl::GET_NUM_DEVICE_INPUT_BUFFERS, 0, 0, out, 4))
 }
 
 /// `BOOLEAN HidD_SetNumInputBuffers(HANDLE HidDeviceObject, ULONG
 /// NumberBuffers)`: 2 to 512 (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_SetNumInputBuffers(h: u64, n: u32) -> u32 {
+pub extern "system" fn HidD_SetNumInputBuffers(h: SPtr, n: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut n = n;
     boolean(device_io(h, ioctl::SET_NUM_DEVICE_INPUT_BUFFERS, ptr::addr_of(&mut n), 4, 0, 0))
 }
 
 /// `BOOLEAN HidD_FlushQueue(HANDLE HidDeviceObject)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_FlushQueue(h: u64) -> u32 {
+pub extern "system" fn HidD_FlushQueue(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     boolean(device_io(h, ioctl::FLUSH_QUEUE, 0, 0, 0, 0))
 }
 
@@ -284,7 +311,9 @@ pub extern "system" fn HidD_FlushQueue(h: u64) -> u32 {
 /// `NTSTATUS HidP_GetCaps(PHIDP_PREPARSED_DATA PreparsedData, PHIDP_CAPS
 /// Capabilities)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidP_GetCaps(data: u64, caps: u64) -> u32 {
+pub extern "system" fn HidP_GetCaps(data: Ptr, caps: Ptr) -> u32 {
+    let data = nt_types::wide(data);
+    let caps = nt_types::wide(caps);
     let Some(p) = preparsed(data) else { return status::INVALID_PREPARSED_DATA };
     ptr::write_bytes(GuestPtr::new(caps), p.caps());
     status::SUCCESS
@@ -332,7 +361,10 @@ fn specific_caps(kind: u32, button: bool, page: u16, link: u16, usage: u16, out:
 /// PHIDP_BUTTON_CAPS ButtonCaps, PUSHORT ButtonCapsLength,
 /// PHIDP_PREPARSED_DATA PreparsedData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidP_GetButtonCaps(kind: u32, caps: u64, length: u64, data: u64) -> u32 {
+pub extern "system" fn HidP_GetButtonCaps(kind: u32, caps: Ptr, length: Ptr, data: Ptr) -> u32 {
+    let caps = nt_types::wide(caps);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
     specific_caps(kind, true, 0, 0, 0, caps, length, data)
 }
 
@@ -346,10 +378,13 @@ pub extern "system" fn HidP_GetSpecificButtonCaps(
     page: u16,
     link: u16,
     usage: u16,
-    caps: u64,
-    length: u64,
-    data: u64,
+    caps: Ptr,
+    length: Ptr,
+    data: Ptr,
 ) -> u32 {
+    let caps = nt_types::wide(caps);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
     specific_caps(kind, true, page, link, usage, caps, length, data)
 }
 
@@ -357,7 +392,10 @@ pub extern "system" fn HidP_GetSpecificButtonCaps(
 /// PHIDP_VALUE_CAPS ValueCaps, PUSHORT ValueCapsLength,
 /// PHIDP_PREPARSED_DATA PreparsedData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidP_GetValueCaps(kind: u32, caps: u64, length: u64, data: u64) -> u32 {
+pub extern "system" fn HidP_GetValueCaps(kind: u32, caps: Ptr, length: Ptr, data: Ptr) -> u32 {
+    let caps = nt_types::wide(caps);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
     specific_caps(kind, false, 0, 0, 0, caps, length, data)
 }
 
@@ -370,10 +408,13 @@ pub extern "system" fn HidP_GetSpecificValueCaps(
     page: u16,
     link: u16,
     usage: u16,
-    caps: u64,
-    length: u64,
-    data: u64,
+    caps: Ptr,
+    length: Ptr,
+    data: Ptr,
 ) -> u32 {
+    let caps = nt_types::wide(caps);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
     specific_caps(kind, false, page, link, usage, caps, length, data)
 }
 
@@ -382,7 +423,10 @@ pub extern "system" fn HidP_GetSpecificValueCaps(
 /// PHIDP_PREPARSED_DATA PreparsedData)`: all of them, or
 /// `HIDP_STATUS_BUFFER_TOO_SMALL` with the number needed (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn HidP_GetLinkCollectionNodes(nodes: u64, length: u64, data: u64) -> u32 {
+pub extern "system" fn HidP_GetLinkCollectionNodes(nodes: Ptr, length: Ptr, data: Ptr) -> u32 {
+    let nodes = nt_types::wide(nodes);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
     let Some(p) = preparsed(data) else { return status::INVALID_PREPARSED_DATA };
     let room = ptr::read_u32(length) as usize;
     let n = p.node_count();
@@ -390,8 +434,10 @@ pub extern "system" fn HidP_GetLinkCollectionNodes(nodes: u64, length: u64, data
     if room < n {
         return status::BUFFER_TOO_SMALL;
     }
+    // The last field, `UserContext`, is a pointer, NULL here.
+    let size = hd::NODE_SIZE - 8 + size_of::<Ptr>();
     for i in 0..n {
-        ptr::write_bytes(GuestPtr::new(nodes + (i * hd::NODE_SIZE) as u64), p.node(i));
+        ptr::write_bytes(GuestPtr::new(nodes + (i * size) as u64), &p.node(i)[..size]);
     }
     status::SUCCESS
 }
@@ -399,7 +445,8 @@ pub extern "system" fn HidP_GetLinkCollectionNodes(nodes: u64, length: u64, data
 /// `ULONG HidP_MaxUsageListLength(HIDP_REPORT_TYPE ReportType, USAGE
 /// UsagePage, PHIDP_PREPARSED_DATA PreparsedData)`: 0 for bad data.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidP_MaxUsageListLength(kind: u32, page: u16, data: u64) -> u32 {
+pub extern "system" fn HidP_MaxUsageListLength(kind: u32, page: u16, data: Ptr) -> u32 {
+    let data = nt_types::wide(data);
     preparsed(data).map_or(0, |p| p.max_usage_list_length(kind, page))
 }
 
@@ -445,12 +492,16 @@ pub extern "system" fn HidP_GetUsages(
     kind: u32,
     page: u16,
     link: u16,
-    list: u64,
-    length: u64,
-    data: u64,
-    at: u64,
+    list: Ptr,
+    length: Ptr,
+    data: Ptr,
+    at: Ptr,
     len: u32,
 ) -> u32 {
+    let list = nt_types::wide(list);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
+    let at = nt_types::wide(at);
     let list = GuestPtr::<u16>::new(list);
     get_usages(kind, page, link, length, data, at, len, |i, _, u| list.add(i as usize).write(u))
 }
@@ -463,12 +514,16 @@ pub extern "system" fn HidP_GetUsages(
 pub extern "system" fn HidP_GetUsagesEx(
     kind: u32,
     link: u16,
-    list: u64,
-    length: u64,
-    data: u64,
-    at: u64,
+    list: Ptr,
+    length: Ptr,
+    data: Ptr,
+    at: Ptr,
     len: u32,
 ) -> u32 {
+    let list = nt_types::wide(list);
+    let length = nt_types::wide(length);
+    let data = nt_types::wide(data);
+    let at = nt_types::wide(at);
     let list = GuestPtr::<UsageAndPage>::new(list);
     get_usages(kind, 0, link, length, data, at, len, |i, pg, u| {
         let e = list.add(i as usize);
@@ -486,11 +541,14 @@ pub extern "system" fn HidP_GetUsageValue(
     page: u16,
     link: u16,
     usage: u16,
-    value: u64,
-    data: u64,
-    at: u64,
+    value: Ptr,
+    data: Ptr,
+    at: Ptr,
     len: u32,
 ) -> u32 {
+    let value = nt_types::wide(value);
+    let data = nt_types::wide(data);
+    let at = nt_types::wide(at);
     let Some(p) = preparsed(data) else { return status::INVALID_PREPARSED_DATA };
     match p.usage_value(kind, page, link, usage, report(at, len)) {
         Ok(v) => {
@@ -510,11 +568,14 @@ pub extern "system" fn HidP_GetScaledUsageValue(
     page: u16,
     link: u16,
     usage: u16,
-    value: u64,
-    data: u64,
-    at: u64,
+    value: Ptr,
+    data: Ptr,
+    at: Ptr,
     len: u32,
 ) -> u32 {
+    let value = nt_types::wide(value);
+    let data = nt_types::wide(data);
+    let at = nt_types::wide(at);
     let Some(p) = preparsed(data) else { return status::INVALID_PREPARSED_DATA };
     match p.scaled_usage_value(kind, page, link, usage, report(at, len)) {
         Ok(v) => {

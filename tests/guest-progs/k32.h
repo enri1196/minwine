@@ -9,6 +9,13 @@
 
 #include <windows.h>
 
+// The symbol of the C function `s`, for an asm label.
+#ifdef __i386__
+#define CSYM(s) "_" s
+#else
+#define CSYM(s) s
+#endif
+
 static void out_n(const char *s, DWORD n) {
     DWORD written;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s, n, &written, 0);

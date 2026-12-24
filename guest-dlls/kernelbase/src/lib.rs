@@ -106,7 +106,7 @@ const DLL_THREAD_DETACH: u32 = 3;
 /// console's control events (D654); every thread joins the list of TEBs
 /// `TlsFree` walks and leaves it when it ends; at process detach the main
 /// thread's FLS callbacks run, as they do when any thread ends.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
             except::install_unhandled_filter();

@@ -331,6 +331,8 @@ pub struct Vfs {
     drive_c: File,
     host: File,
     system32: Option<File>,
+    /// The 32-bit DLLs beside `system32`: `C:\Windows\SysWOW64` (D1140).
+    syswow64: Option<File>,
     work: Option<File>,
     names: Mutex<HashMap<(u64, u64), NameCache>>,
     /// `<prefix>/named-pipes/`, made on first use (D284).
@@ -381,6 +383,8 @@ struct NameCache {
 #[derive(Clone, Debug)]
 pub struct Roots<'a> {
     pub drive_c: &'a Path,
+    /// `C:\Windows\System32`; a `syswow64` beside it is
+    /// `C:\Windows\SysWOW64` (D1140).
     pub system32: Option<&'a Path>,
     pub work: Option<&'a Path>,
 }
@@ -414,6 +418,12 @@ impl Vfs {
             drive_c: dir(roots.drive_c)?,
             host: dir(Path::new("/"))?,
             system32: roots.system32.map(dir).transpose()?,
+            syswow64: roots
+                .system32
+                .map(|s| s.with_file_name("syswow64"))
+                .filter(|s| s.is_dir())
+                .map(|s| dir(&s))
+                .transpose()?,
             work: roots.work.map(dir).transpose()?,
             names: Mutex::new(HashMap::new()),
             pipes: std::sync::OnceLock::new(),
@@ -450,25 +460,33 @@ impl Vfs {
         }
     }
 
-    /// Under a `--system32` overlay, the prefix's own
-    /// `drive_c/Windows/System32`, opened: where a name the overlay lacks
+    /// The overlay `components` (below `root`) are in, and the name of its
+    /// folder in `C:\Windows`: `System32`, or `SysWOW64` (D1140).
+    fn overlay(&self, root: Root, components: &[String]) -> Option<(&File, &'static str)> {
+        let (Root::C, [w, s, ..]) = (root, components) else { return None };
+        if !eq_fold(w, "Windows") {
+            return None;
+        }
+        [(&self.system32, "System32"), (&self.syswow64, "SysWOW64")].into_iter().find_map(|(d, n)| {
+            let dir = d.as_ref()?;
+            eq_fold(s, n).then_some((dir, n))
+        })
+    }
+
+    /// Under a `--system32` overlay, the prefix's own folder of an overlay
+    /// (`drive_c/Windows/System32`), opened: where a name the overlay lacks
     /// is found (D859), so the DLLs a Steam redistributable put in the
     /// prefix load while minwine's own set wins for its names. None without
     /// an overlay, without that folder, or when `components` is not a name
-    /// directly in `C:\Windows\System32`.
-    fn prefix_system32(&self, root: Root, components: &[String]) -> Option<File> {
-        let in_system32 = matches!((root, components), (Root::C, [w, s, _])
-            if eq_fold(w, "Windows") && eq_fold(s, "System32"));
-        if !in_system32 {
-            return None;
-        }
-        self.prefix_system32_dir()
+    /// directly in an overlaid folder.
+    fn prefix_folder(&self, root: Root, components: &[String]) -> Option<File> {
+        let (_, folder) = self.overlay(root, components).filter(|_| components.len() == 3)?;
+        self.prefix_folder_named(folder)
     }
 
-    fn prefix_system32_dir(&self) -> Option<File> {
-        self.system32.as_ref()?;
+    fn prefix_folder_named(&self, folder: &str) -> Option<File> {
         let mut dir = self.drive_c.try_clone().ok()?;
-        for part in ["Windows", "System32"] {
+        for part in ["Windows", folder] {
             let name = self.find(&dir, part).ok()??;
             let fd = sys::fs::open_at(dir.as_fd(), &name, O_RDONLY | O_DIRECTORY, 0).ok()?;
             dir = File::from(fd);
@@ -477,15 +495,15 @@ impl Vfs {
     }
 
     /// Add to `entries`, a listing of the directory `dir`, the prefix's own
-    /// System32 files the overlay lacks when `dir` is `C:\Windows\System32`
-    /// under an overlay (D859), keeping NTFS order. Any other directory is
-    /// left as it is.
-    pub fn add_prefix_system32(&self, dir: &NtPath, entries: &mut Vec<DirEntry>) -> Result<(), NtStatus> {
-        let NtPath::File { root: Root::C, components, .. } = dir else { return Ok(()) };
-        if !matches!(&components[..], [w, s] if eq_fold(w, "Windows") && eq_fold(s, "System32")) {
+    /// files the overlay lacks when `dir` is an overlaid
+    /// `C:\Windows\System32` or `SysWOW64` (D859, D1140), keeping NTFS
+    /// order. Any other directory is left as it is.
+    pub fn add_prefix_entries(&self, dir: &NtPath, entries: &mut Vec<DirEntry>) -> Result<(), NtStatus> {
+        let NtPath::File { root, components, .. } = dir else { return Ok(()) };
+        let Some((_, folder)) = self.overlay(*root, components).filter(|_| components.len() == 2) else {
             return Ok(());
-        }
-        let Some(own) = self.prefix_system32_dir() else { return Ok(()) };
+        };
+        let Some(own) = self.prefix_folder_named(folder) else { return Ok(()) };
         let more: Vec<DirEntry> =
             Vfs::list(&own)?.into_iter().filter(|e| !entries.iter().any(|x| eq_fold(&x.name, &e.name))).collect();
         if !more.is_empty() {
@@ -644,10 +662,10 @@ impl Vfs {
     }
 
     fn base(&self, root: Root, components: &[String]) -> (&File, usize) {
+        if let Some((dir, _)) = self.overlay(root, components) {
+            return (dir, 2);
+        }
         match (root, components) {
-            (Root::C, [w, s, ..]) if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.system32.is_some() => {
-                (self.system32.as_ref().unwrap(), 2)
-            }
             (Root::C, [w, ..]) if eq_fold(w, "work") && self.work.is_some() => (self.work.as_ref().unwrap(), 1),
             (Root::C, _) => (&self.drive_c, 0),
             (Root::Z, _) => (&self.host, 0),
@@ -684,7 +702,7 @@ impl Vfs {
                 // System32 (D928).
                 None if i == 0 => {
                     let own =
-                        self.prefix_system32(root, &components[..skip + 1]).ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
+                        self.prefix_folder(root, &components[..skip + 1]).ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
                     let name = self.find(&own, c)?.ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
                     dir = own;
                     name
@@ -769,7 +787,7 @@ impl Vfs {
         // is created there, and the overlay's file is first copied there.
         let changes = mode.write || truncates || mode.keep_name;
         if (existing.is_none() || changes)
-            && let Some(own) = self.prefix_system32(*root, components)
+            && let Some(own) = self.prefix_folder(*root, components)
         {
             match (existing.take(), self.find(&own, last)?) {
                 (_, Some(name)) => {
@@ -885,7 +903,7 @@ impl Vfs {
         // nothing (`truncates` makes `access` writable).
         if access == O_RDONLY {
             let host = keep(parent, &host_name);
-            let overlay = matches!((&parent_dir, &self.system32), (Dir::Base(d), Some(s)) if std::ptr::eq(*d, s));
+            let overlay = matches!((&parent_dir, self.overlay(*root, components)), (Dir::Base(d), Some((o, _))) if std::ptr::eq(*d, o));
             let information = FILE_OPENED;
             return Ok(Opened { file: probe, meta: probe_meta, is_dir: false, information, host, overlay });
         }
@@ -943,7 +961,7 @@ impl Vfs {
     fn target_parent(&self, root: Root, components: &[String], replace: bool) -> Result<File, NtStatus> {
         let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
         let walked = self.walk(root, parents)?;
-        let Some(own) = self.prefix_system32(root, components) else { return Ok(walked) };
+        let Some(own) = self.prefix_folder(root, components) else { return Ok(walked) };
         if !replace && self.find(&walked, last)?.is_some() {
             return Err(NtStatus::OBJECT_NAME_COLLISION);
         }
@@ -974,7 +992,7 @@ impl Vfs {
             // A name the System32 overlay lacks, from the prefix's own
             // System32 (D859).
             None => {
-                let dir = self.prefix_system32(*root, components).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+                let dir = self.prefix_folder(*root, components).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
                 let name = self.find(&dir, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
                 parent = dir;
                 name
@@ -1108,7 +1126,7 @@ impl Vfs {
             return Err(NtStatus::ACCESS_DENIED);
         };
         // The overlay's name, then the prefix's own System32 (D859, D928).
-        let own = self.prefix_system32(*root, components);
+        let own = self.prefix_folder(*root, components);
         for parent in std::iter::once(self.walk(*root, parents)?).chain(own) {
             let Some(name) = self.find(&parent, last)? else { continue };
             let m = sys::fs::lstat_in(parent.as_fd(), &name).map_err(|_| NtStatus::ACCESS_DENIED)?;
@@ -1246,6 +1264,7 @@ impl Vfs {
             .system32
             .as_ref()
             .and_then(|s| under(s, r"C:\Windows\System32"))
+            .or_else(|| self.syswow64.as_ref().and_then(|s| under(s, r"C:\Windows\SysWOW64")))
             .or_else(|| self.work.as_ref().and_then(|w| under(w, r"C:\work")))
             .or_else(|| under(&self.drive_c, "C:"));
         let s = found.unwrap_or_else(|| format!("Z:{}", String::from_utf8_lossy(host).replace('/', "\\")));
@@ -1376,6 +1395,50 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// The `syswow64` beside the overlay is `C:\Windows\SysWOW64` in the same
+    /// way, each folder with its own files (D1140).
+    #[test]
+    fn the_overlay_s_sibling_is_syswow64() {
+        use nt_types::file::disposition::*;
+        let d = std::env::temp_dir().join(format!("minwine-vfs-syswow64-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for dir in ["c/Windows/System32", "c/Windows/SysWOW64", "guest/system32", "guest/syswow64"] {
+            std::fs::create_dir_all(d.join(dir)).unwrap();
+        }
+        std::fs::write(d.join("guest/system32/a.dll"), b"64").unwrap();
+        std::fs::write(d.join("guest/syswow64/a.dll"), b"32-bit").unwrap();
+        std::fs::write(d.join("c/Windows/SysWOW64/own.dll"), b"own").unwrap();
+        let mode = |disposition, write| OpenMode {
+            disposition,
+            directory: false,
+            non_directory: false,
+            read: true,
+            write,
+            keep_name: false,
+        };
+        let at = |dir: &str, n: &str| file(Root::C, &["Windows", dir, n]);
+        let roots = Roots { drive_c: &d.join("c"), system32: Some(&d.join("guest/system32")), work: None };
+        let vfs = Vfs::new(&roots).unwrap();
+        assert_eq!(vfs.stat(&at("System32", "a.dll")).unwrap().len(), 2);
+        assert_eq!(vfs.stat(&at("SYSWOW64", "A.DLL")).unwrap().len(), 6);
+        assert!(vfs.open(&at("SysWOW64", "a.dll"), &mode(FILE_OPEN, false)).unwrap().overlay);
+        // The prefix's own names, each only in its folder.
+        assert!(!vfs.open(&at("SysWOW64", "own.dll"), &mode(FILE_OPEN, false)).unwrap().overlay);
+        assert_eq!(vfs.stat(&at("System32", "own.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        let mut listed = Vfs::list(&File::open(d.join("guest/syswow64")).unwrap()).unwrap();
+        vfs.add_prefix_entries(&file(Root::C, &["Windows", "SysWOW64"]), &mut listed).unwrap();
+        assert_eq!(listed.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a.dll", "own.dll"]);
+        // A change is made in the prefix, on a copy, never in the build.
+        vfs.open(&at("SysWOW64", "a.dll"), &mode(FILE_OPEN, true)).unwrap();
+        vfs.open(&at("SysWOW64", "new.txt"), &mode(FILE_CREATE, true)).unwrap();
+        let own = d.join("c/Windows/SysWOW64");
+        assert_eq!(std::fs::read(own.join("a.dll")).unwrap(), b"32-bit");
+        assert!(own.join("new.txt").is_file() && !d.join("guest/syswow64/new.txt").exists());
+        let host = d.join("guest/syswow64/a.dll").canonicalize().unwrap();
+        assert_eq!(vfs.dos_path(host.as_os_str().as_encoded_bytes()), r"C:\Windows\SysWOW64\a.dll");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// Under an overlay, the prefix's own System32 answers for names the
     /// overlay lacks (D859); the overlay wins for its own names.
     #[test]
@@ -1430,19 +1493,19 @@ mod tests {
         assert_eq!(vfs.stat(&sys("nvapi64.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         let dir = file(Root::C, &["Windows", "System32"]);
         let mut listed = Vfs::list(&File::open(d.join("sys32")).unwrap()).unwrap();
-        vfs.add_prefix_system32(&dir, &mut listed).unwrap();
+        vfs.add_prefix_entries(&dir, &mut listed).unwrap();
         let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["kernel32.dll", "mfc140u.dll", "new.txt", "nvapi64.dll", "sub"]);
         assert!(!listed.iter().any(|e| e.name.starts_with(".minwine")));
         let mut other = Vec::new();
-        vfs.add_prefix_system32(&file(Root::C, &["Windows"]), &mut other).unwrap();
+        vfs.add_prefix_entries(&file(Root::C, &["Windows"]), &mut other).unwrap();
         assert!(other.is_empty());
         // Without an overlay, C:\Windows\System32 is the prefix's own.
         let plain = Vfs::new(&Roots { drive_c: &d.join("c"), system32: None, work: None }).unwrap();
         assert_eq!(content(plain.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap()), "prefix");
         assert!(!plain.open(&sys("kernel32.dll"), &mode(FILE_OPEN)).unwrap().overlay);
         let mut none = Vec::new();
-        plain.add_prefix_system32(&dir, &mut none).unwrap();
+        plain.add_prefix_entries(&dir, &mut none).unwrap();
         assert!(none.is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }

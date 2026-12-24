@@ -1,0 +1,11 @@
+# M11, D1138, self-checking (tests/guest-progs/m11_shell_execute.c):
+# ShellExecuteExW, ShellExecuteW and ShellExecuteA start a program with its
+# parameters, directory, show command and hProcess, by path, by name and by
+# the class exefile; `runas` starts an elevated one (TokenElevation, high
+# integrity, Administrators), whose children are elevated too; anything else
+# is refused with its SE_ERR_* code. No goldens: it must exit 0 (D49).
+exe = m11_shell_execute.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

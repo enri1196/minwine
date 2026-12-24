@@ -1,0 +1,6 @@
+# t46_usp10 in a 32-bit process (D1148), with t46_usp10's font.
+exe = m11_wow64_usp10.exe
+input = minwine-shape.ttf minwine-shape.ttf
+since = M11
+oracle = no
+timeout-seconds = 60

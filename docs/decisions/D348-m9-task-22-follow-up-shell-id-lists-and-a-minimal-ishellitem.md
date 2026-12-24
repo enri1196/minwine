@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-17
 - **Milestone:** M9
-- **Amended by:** D753
+- **Amended by:** D753, D1145
 - **Superseded by:** —
 
 **Decision.** At the user's request of 2026-11-17 to implement every ledger

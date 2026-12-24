@@ -7,6 +7,7 @@
 
 use crt::strto;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 use crate::errno::{self, EINVAL, ERANGE, State};
 use crate::invalid;
@@ -21,7 +22,7 @@ fn at16(s: u64) -> impl Fn(usize) -> u32 {
 
 fn integer(st: State, s: u64, end: u64, base: i32, signed: bool, bits: u32, wide: bool) -> u64 {
     if end != 0 {
-        ptr::write_u64(end, s);
+        ptr::write_ptr(end, s);
     }
     if s == 0 || base == 1 || !(0..=36).contains(&base) {
         return invalid::fail_in(st, 0);
@@ -32,7 +33,7 @@ fn integer(st: State, s: u64, end: u64, base: i32, signed: bool, bits: u32, wide
         strto::int(at8(s), base as u32, signed, bits)
     };
     if end != 0 && r.end > 0 {
-        ptr::write_u64(end, s + r.end as u64 * if wide { 2 } else { 1 });
+        ptr::write_ptr(end, s + r.end as u64 * if wide { 2 } else { 1 });
     }
     if r.overflow {
         errno::set_in(st, ERANGE);
@@ -46,14 +47,14 @@ macro_rules! strtoi {
     ($($name:ident $(/ $o_name:ident)?: $ret:ty, $signed:expr, $bits:expr, $wide:expr;)*) => {$(
         #[doc = concat!("`", stringify!($name), "(s, end, base)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(s: u64, end: u64, base: i32) -> $ret {
-            integer(State::App, s, end, base, $signed, $bits, $wide) as $ret
+        pub extern "C" fn $name(s: Ptr, end: Ptr, base: i32) -> $ret {
+            integer(State::App, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
         }
         $(
             #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D154, D887).")]
             #[unsafe(no_mangle)]
-            pub extern "C" fn $o_name(s: u64, end: u64, base: i32) -> $ret {
-                integer(State::Os, s, end, base, $signed, $bits, $wide) as $ret
+            pub extern "C" fn $o_name(s: Ptr, end: Ptr, base: i32) -> $ret {
+                integer(State::Os, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
             }
         )?
     )*};
@@ -90,32 +91,32 @@ fn wtoi_in(st: State, s: u64) -> i32 {
 
 twin! {
     /// `int atoi(const char *s)`
-    atoi, _o_atoi => atoi_in(s: u64) -> i32
+    atoi, _o_atoi => atoi_in(s: Ptr) -> i32
 }
 
 twin! {
     /// `long atol(const char *s)`
-    atol, _o_atol => atoi_in(s: u64) -> i32
+    atol, _o_atol => atoi_in(s: Ptr) -> i32
 }
 
 twin! {
     /// `long long atoll(const char *s)`
-    atoll, _o_atoll => atoll_in(s: u64) -> i64
+    atoll, _o_atoll => atoll_in(s: Ptr) -> i64
 }
 
 twin! {
     /// `__int64 _atoi64(const char *s)`
-    _atoi64, _o__atoi64 => atoll_in(s: u64) -> i64
+    _atoi64, _o__atoi64 => atoll_in(s: Ptr) -> i64
 }
 
 twin! {
     /// `int _wtoi(const wchar_t *s)`
-    _wtoi, _o__wtoi => wtoi_in(s: u64) -> i32
+    _wtoi, _o__wtoi => wtoi_in(s: Ptr) -> i32
 }
 
 twin! {
     /// `long _wtol(const wchar_t *s)` (D865): `long` is 32 bits, so `_wtoi`.
-    _wtol, _o__wtol => wtoi_in(s: u64) -> i32
+    _wtol, _o__wtol => wtoi_in(s: Ptr) -> i32
 }
 
 fn wtoi64_in(st: State, s: u64) -> i64 {
@@ -125,7 +126,7 @@ fn wtoi64_in(st: State, s: u64) -> i64 {
 twin! {
     /// `__int64 _wtoi64(const wchar_t *s)` (D892): `_atoi64` in UTF-16
     /// units; saturated with `ERANGE`, NULL an invalid parameter (0).
-    _wtoi64, _o__wtoi64 => wtoi64_in(s: u64) -> i64
+    _wtoi64, _o__wtoi64 => wtoi64_in(s: Ptr) -> i64
 }
 
 // The `_l` forms (D892): the `_locale_t`, or the calling state's locale when
@@ -139,7 +140,7 @@ fn strtol_l_in(st: State, s: u64, end: u64, base: i32, _locale: u64) -> i32 {
 
 twin! {
     /// `long _strtol_l(const char *s, char **end, int base, _locale_t locale)`
-    _strtol_l, _o__strtol_l => strtol_l_in(s: u64, end: u64, base: i32, locale: u64) -> i32
+    _strtol_l, _o__strtol_l => strtol_l_in(s: Ptr, end: Ptr, base: i32, locale: Ptr) -> i32
 }
 
 fn strtod_l_in(st: State, s: u64, end: u64, _locale: u64) -> f64 {
@@ -148,7 +149,7 @@ fn strtod_l_in(st: State, s: u64, end: u64, _locale: u64) -> f64 {
 
 twin! {
     /// `double _strtod_l(const char *s, char **end, _locale_t locale)`
-    _strtod_l, _o__strtod_l => strtod_l_in(s: u64, end: u64, locale: u64) -> f64
+    _strtod_l, _o__strtod_l => strtod_l_in(s: Ptr, end: Ptr, locale: Ptr) -> f64
 }
 
 fn strtof_l_in(st: State, s: u64, end: u64, _locale: u64) -> f32 {
@@ -158,7 +159,7 @@ fn strtof_l_in(st: State, s: u64, end: u64, _locale: u64) -> f32 {
 twin! {
     /// `float _strtof_l(const char *s, char **end, _locale_t locale)`: as
     /// `strtof`, through `double`.
-    _strtof_l, _o__strtof_l => strtof_l_in(s: u64, end: u64, locale: u64) -> f32
+    _strtof_l, _o__strtof_l => strtof_l_in(s: Ptr, end: Ptr, locale: Ptr) -> f32
 }
 
 // The other `_l` forms (D895), by D892's rule: each is its plain function's
@@ -170,14 +171,14 @@ macro_rules! strtoi_l {
     ($($name:ident / $o_name:ident: $ret:ty, $signed:expr, $bits:expr, $wide:expr;)*) => {$(
         #[doc = concat!("`", stringify!($name), "(s, end, base, locale)` (D895)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(s: u64, end: u64, base: i32, _locale: u64) -> $ret {
-            integer(State::App, s, end, base, $signed, $bits, $wide) as $ret
+        pub extern "C" fn $name(s: Ptr, end: Ptr, base: i32, _locale: Ptr) -> $ret {
+            integer(State::App, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D154, D895).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name(s: u64, end: u64, base: i32, _locale: u64) -> $ret {
-            integer(State::Os, s, end, base, $signed, $bits, $wide) as $ret
+        pub extern "C" fn $o_name(s: Ptr, end: Ptr, base: i32, _locale: Ptr) -> $ret {
+            integer(State::Os, nt_types::wide(s), nt_types::wide(end), base, $signed, $bits, $wide) as $ret
         }
     )*};
 }
@@ -198,77 +199,77 @@ strtoi_l! {
 
 twin_l! {
     /// `int _atoi_l(const char *s, _locale_t locale)`
-    _atoi_l, _o__atoi_l => atoi_in(s: u64) -> i32
+    _atoi_l, _o__atoi_l => atoi_in(s: Ptr) -> i32
 }
 
 twin_l! {
     /// `long _atol_l(const char *s, _locale_t locale)`
-    _atol_l, _o__atol_l => atoi_in(s: u64) -> i32
+    _atol_l, _o__atol_l => atoi_in(s: Ptr) -> i32
 }
 
 twin_l! {
     /// `long long _atoll_l(const char *s, _locale_t locale)`
-    _atoll_l, _o__atoll_l => atoll_in(s: u64) -> i64
+    _atoll_l, _o__atoll_l => atoll_in(s: Ptr) -> i64
 }
 
 twin_l! {
     /// `__int64 _atoi64_l(const char *s, _locale_t locale)`
-    _atoi64_l, _o__atoi64_l => atoll_in(s: u64) -> i64
+    _atoi64_l, _o__atoi64_l => atoll_in(s: Ptr) -> i64
 }
 
 twin_l! {
     /// `int _wtoi_l(const wchar_t *s, _locale_t locale)`
-    _wtoi_l, _o__wtoi_l => wtoi_in(s: u64) -> i32
+    _wtoi_l, _o__wtoi_l => wtoi_in(s: Ptr) -> i32
 }
 
 twin_l! {
     /// `long _wtol_l(const wchar_t *s, _locale_t locale)`
-    _wtol_l, _o__wtol_l => wtoi_in(s: u64) -> i32
+    _wtol_l, _o__wtol_l => wtoi_in(s: Ptr) -> i32
 }
 
 twin_l! {
     /// `__int64 _wtoi64_l(const wchar_t *s, _locale_t locale)`
-    _wtoi64_l, _o__wtoi64_l => wtoi64_in(s: u64) -> i64
+    _wtoi64_l, _o__wtoi64_l => wtoi64_in(s: Ptr) -> i64
 }
 
 twin_l! {
     /// `long long _wtoll_l(const wchar_t *s, _locale_t locale)`
-    _wtoll_l, _o__wtoll_l => wtoi64_in(s: u64) -> i64
+    _wtoll_l, _o__wtoll_l => wtoi64_in(s: Ptr) -> i64
 }
 
 twin_l! {
     /// `double _atof_l(const char *s, _locale_t locale)`
-    _atof_l, _o__atof_l => atof_in(s: u64) -> f64
+    _atof_l, _o__atof_l => atof_in(s: Ptr) -> f64
 }
 
 twin_l! {
     /// `double _wtof_l(const wchar_t *s, _locale_t locale)`
-    _wtof_l, _o__wtof_l => wtof_in(s: u64) -> f64
+    _wtof_l, _o__wtof_l => wtof_in(s: Ptr) -> f64
 }
 
 twin_l! {
     /// `double _wcstod_l(const wchar_t *s, wchar_t **end, _locale_t locale)`
-    _wcstod_l, _o__wcstod_l => wcstod_in(s: u64, end: u64) -> f64
+    _wcstod_l, _o__wcstod_l => wcstod_in(s: Ptr, end: Ptr) -> f64
 }
 
 twin_l! {
     /// `float _wcstof_l(const wchar_t *s, wchar_t **end, _locale_t locale)`
-    _wcstof_l, _o__wcstof_l => wcstof_in(s: u64, end: u64) -> f32
+    _wcstof_l, _o__wcstof_l => wcstof_in(s: Ptr, end: Ptr) -> f32
 }
 
 twin_l! {
     /// `int _atodbl_l(_CRT_DOUBLE *value, char *s, _locale_t locale)`
-    _atodbl_l, _o__atodbl_l => atodbl_in(value: u64, s: u64) -> i32
+    _atodbl_l, _o__atodbl_l => atodbl_in(value: Ptr, s: Ptr) -> i32
 }
 
 twin_l! {
     /// `int _atoflt_l(_CRT_FLOAT *value, const char *s, _locale_t locale)`
-    _atoflt_l, _o__atoflt_l => atoflt_in(value: u64, s: u64) -> i32
+    _atoflt_l, _o__atoflt_l => atoflt_in(value: Ptr, s: Ptr) -> i32
 }
 
 twin_l! {
     /// `int _atoldbl_l(_LDOUBLE *value, char *s, _locale_t locale)`
-    _atoldbl_l, _o__atoldbl_l => atoldbl_in(value: u64, s: u64) -> i32
+    _atoldbl_l, _o__atoldbl_l => atoldbl_in(value: Ptr, s: Ptr) -> i32
 }
 
 /// The floating conversions. The decimal point is '.' in every locale ours
@@ -277,14 +278,14 @@ twin_l! {
 /// through the OS state's errno and handler.
 fn floating(st: State, s: u64, end: u64, wide: bool) -> f64 {
     if end != 0 {
-        ptr::write_u64(end, s);
+        ptr::write_ptr(end, s);
     }
     if s == 0 {
         return invalid::fail_in(st, 0.0);
     }
     let r = if wide { strto::float(at16(s)) } else { strto::float(at8(s)) };
     if end != 0 && r.end > 0 {
-        ptr::write_u64(end, s + r.end as u64 * if wide { 2 } else { 1 });
+        ptr::write_ptr(end, s + r.end as u64 * if wide { 2 } else { 1 });
     }
     if r.range {
         errno::set_in(st, ERANGE);
@@ -294,7 +295,7 @@ fn floating(st: State, s: u64, end: u64, wide: bool) -> f64 {
 
 twin! {
     /// `double strtod(const char *s, char **end)`
-    strtod, _o_strtod => strtod_in(s: u64, end: u64) -> f64
+    strtod, _o_strtod => strtod_in(s: Ptr, end: Ptr) -> f64
 }
 
 fn strtod_in(st: State, s: u64, end: u64) -> f64 {
@@ -304,7 +305,7 @@ fn strtod_in(st: State, s: u64, end: u64) -> f64 {
 twin! {
     /// `float strtof(const char *s, char **end)`: through `double` (partial:
     /// a value close to a `float` tie can round twice).
-    strtof, _o_strtof => strtof_in(s: u64, end: u64) -> f32
+    strtof, _o_strtof => strtof_in(s: Ptr, end: Ptr) -> f32
 }
 
 fn strtof_in(st: State, s: u64, end: u64) -> f32 {
@@ -318,7 +319,7 @@ fn strtof_in(st: State, s: u64, end: u64) -> f32 {
 
 twin! {
     /// `double atof(const char *s)`
-    atof, _o_atof => atof_in(s: u64) -> f64
+    atof, _o_atof => atof_in(s: Ptr) -> f64
 }
 
 fn atof_in(st: State, s: u64) -> f64 {
@@ -327,7 +328,7 @@ fn atof_in(st: State, s: u64) -> f64 {
 
 twin! {
     /// `double wcstod(const wchar_t *s, wchar_t **end)`
-    wcstod, _o_wcstod => wcstod_in(s: u64, end: u64) -> f64
+    wcstod, _o_wcstod => wcstod_in(s: Ptr, end: Ptr) -> f64
 }
 
 fn wcstod_in(st: State, s: u64, end: u64) -> f64 {
@@ -336,7 +337,7 @@ fn wcstod_in(st: State, s: u64, end: u64) -> f64 {
 
 twin! {
     /// `double _wtof(const wchar_t *s)`
-    _wtof, _o__wtof => wtof_in(s: u64) -> f64
+    _wtof, _o__wtof => wtof_in(s: Ptr) -> f64
 }
 
 fn wtof_in(st: State, s: u64) -> f64 {
@@ -405,27 +406,27 @@ fn ui64toa_in(st: State, value: u64, buf: u64, radix: i32) -> u64 {
 
 twin! {
     /// `char *_itoa(int value, char *buf, int radix)`: negative only in base 10.
-    _itoa, _o__itoa => itoa_in(value: i32, buf: u64, radix: i32) -> u64
+    _itoa, _o__itoa => itoa_in(value: i32, buf: Ptr, radix: i32) -> u64
 }
 
 twin! {
     /// `char *_ltoa(long value, char *buf, int radix)`
-    _ltoa, _o__ltoa => itoa_in(value: i32, buf: u64, radix: i32) -> u64
+    _ltoa, _o__ltoa => itoa_in(value: i32, buf: Ptr, radix: i32) -> u64
 }
 
 twin! {
     /// `char *_ultoa(unsigned long value, char *buf, int radix)`
-    _ultoa, _o__ultoa => ultoa_in(value: u32, buf: u64, radix: i32) -> u64
+    _ultoa, _o__ultoa => ultoa_in(value: u32, buf: Ptr, radix: i32) -> u64
 }
 
 twin! {
     /// `char *_i64toa(__int64 value, char *buf, int radix)`
-    _i64toa, _o__i64toa => i64toa_in(value: i64, buf: u64, radix: i32) -> u64
+    _i64toa, _o__i64toa => i64toa_in(value: i64, buf: Ptr, radix: i32) -> u64
 }
 
 twin! {
     /// `char *_ui64toa(unsigned __int64 value, char *buf, int radix)`
-    _ui64toa, _o__ui64toa => ui64toa_in(value: u64, buf: u64, radix: i32) -> u64
+    _ui64toa, _o__ui64toa => ui64toa_in(value: u64, buf: Ptr, radix: i32) -> u64
 }
 
 /// [`to_text`] in UTF-16 units (D892): a bad buffer or radix is `st`'s
@@ -461,7 +462,7 @@ fn itow_in(st: State, value: i32, buf: u64, radix: i32) -> u64 {
 twin! {
     /// `wchar_t *_itow(int value, wchar_t *buffer, int radix)` (D892):
     /// `_itoa` in UTF-16 units, negative only in base 10.
-    _itow, _o__itow => itow_in(value: i32, buf: u64, radix: i32) -> u64
+    _itow, _o__itow => itow_in(value: i32, buf: Ptr, radix: i32) -> u64
 }
 
 /// The `_s` forms of `_itoa` and friends: `errno_t` with a buffer size.
@@ -518,24 +519,24 @@ fn ui64tow_s_in(st: State, value: u64, buf: u64, size: u64, radix: i32) -> i32 {
 
 twin! {
     /// `errno_t _itoa_s(int value, char *buffer, size_t size, int radix)`
-    _itoa_s, _o__itoa_s => itoa_s_in(value: i32, buf: u64, size: u64, radix: i32) -> i32
+    _itoa_s, _o__itoa_s => itoa_s_in(value: i32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `errno_t _i64toa_s(__int64 value, char *buffer, size_t size, int radix)`
-    _i64toa_s, _o__i64toa_s => i64toa_s_in(value: i64, buf: u64, size: u64, radix: i32) -> i32
+    _i64toa_s, _o__i64toa_s => i64toa_s_in(value: i64, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `errno_t _ui64toa_s(unsigned __int64 value, char *buffer, size_t size, int radix)`
-    _ui64toa_s, _o__ui64toa_s => ui64toa_s_in(value: u64, buf: u64, size: u64, radix: i32) -> i32
+    _ui64toa_s, _o__ui64toa_s => ui64toa_s_in(value: u64, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `errno_t _ui64tow_s(unsigned __int64 value, wchar_t *buffer, size_t
     /// size, int radix)` (D796): `_ui64toa_s` in UTF-16 units, `size` counted
     /// in them ("_itoa_s, _itow_s functions", Microsoft Learn).
-    _ui64tow_s, _o__ui64tow_s => ui64tow_s_in(value: u64, buf: u64, size: u64, radix: i32) -> i32
+    _ui64tow_s, _o__ui64tow_s => ui64tow_s_in(value: u64, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 /// The wide `_s` forms (D796, D865): `crt::secure::int_text_s`'s checks and
@@ -579,19 +580,19 @@ fn ultow_s_in(st: State, value: u32, buf: u64, size: u64, radix: i32) -> i32 {
 twin! {
     /// `errno_t _itow_s(int value, wchar_t *buffer, size_t size, int radix)`
     /// (D865): as `_itoa_s`, negative only in base 10, in UTF-16 units.
-    _itow_s, _o__itow_s => itow_s_in(value: i32, buf: u64, size: u64, radix: i32) -> i32
+    _itow_s, _o__itow_s => itow_s_in(value: i32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `errno_t _ltow_s(long value, wchar_t *buffer, size_t size, int radix)`
     /// (D865): `long` is 32 bits, so `_itow_s`.
-    _ltow_s, _o__ltow_s => itow_s_in(value: i32, buf: u64, size: u64, radix: i32) -> i32
+    _ltow_s, _o__ltow_s => itow_s_in(value: i32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `errno_t _ultow_s(unsigned long value, wchar_t *buffer, size_t size, int
     /// radix)` (D865)
-    _ultow_s, _o__ultow_s => ultow_s_in(value: u32, buf: u64, size: u64, radix: i32) -> i32
+    _ultow_s, _o__ultow_s => ultow_s_in(value: u32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 // D894: the rest of the integer-to-text family, each over its sibling's
@@ -600,7 +601,7 @@ twin! {
 twin! {
     /// `errno_t _ltoa_s(long value, char *buffer, size_t size, int radix)`
     /// (D894): `long` is 32 bits, so `_itoa_s`.
-    _ltoa_s, _o__ltoa_s => itoa_s_in(value: i32, buf: u64, size: u64, radix: i32) -> i32
+    _ltoa_s, _o__ltoa_s => itoa_s_in(value: i32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 fn ultoa_s_in(st: State, value: u32, buf: u64, size: u64, radix: i32) -> i32 {
@@ -610,13 +611,13 @@ fn ultoa_s_in(st: State, value: u32, buf: u64, size: u64, radix: i32) -> i32 {
 twin! {
     /// `errno_t _ultoa_s(unsigned long value, char *buffer, size_t size, int
     /// radix)` (D894)
-    _ultoa_s, _o__ultoa_s => ultoa_s_in(value: u32, buf: u64, size: u64, radix: i32) -> i32
+    _ultoa_s, _o__ultoa_s => ultoa_s_in(value: u32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `wchar_t *_ltow(long value, wchar_t *buffer, int radix)` (D894):
     /// `long` is 32 bits, so `_itow`.
-    _ltow, _o__ltow => itow_in(value: i32, buf: u64, radix: i32) -> u64
+    _ltow, _o__ltow => itow_in(value: i32, buf: Ptr, radix: i32) -> u64
 }
 
 fn ultow_in(st: State, value: u32, buf: u64, radix: i32) -> u64 {
@@ -625,7 +626,7 @@ fn ultow_in(st: State, value: u32, buf: u64, radix: i32) -> u64 {
 
 twin! {
     /// `wchar_t *_ultow(unsigned long value, wchar_t *buffer, int radix)` (D894)
-    _ultow, _o__ultow => ultow_in(value: u32, buf: u64, radix: i32) -> u64
+    _ultow, _o__ultow => ultow_in(value: u32, buf: Ptr, radix: i32) -> u64
 }
 
 fn i64tow_in(st: State, value: i64, buf: u64, radix: i32) -> u64 {
@@ -639,7 +640,7 @@ fn i64tow_in(st: State, value: i64, buf: u64, radix: i32) -> u64 {
 twin! {
     /// `wchar_t *_i64tow(__int64 value, wchar_t *buffer, int radix)` (D894):
     /// `_i64toa` in UTF-16 units, negative only in base 10.
-    _i64tow, _o__i64tow => i64tow_in(value: i64, buf: u64, radix: i32) -> u64
+    _i64tow, _o__i64tow => i64tow_in(value: i64, buf: Ptr, radix: i32) -> u64
 }
 
 fn ui64tow_in(st: State, value: u64, buf: u64, radix: i32) -> u64 {
@@ -649,7 +650,7 @@ fn ui64tow_in(st: State, value: u64, buf: u64, radix: i32) -> u64 {
 twin! {
     /// `wchar_t *_ui64tow(unsigned __int64 value, wchar_t *buffer, int radix)`
     /// (D894)
-    _ui64tow, _o__ui64tow => ui64tow_in(value: u64, buf: u64, radix: i32) -> u64
+    _ui64tow, _o__ui64tow => ui64tow_in(value: u64, buf: Ptr, radix: i32) -> u64
 }
 
 fn i64tow_s_in(st: State, value: i64, buf: u64, size: u64, radix: i32) -> i32 {
@@ -663,12 +664,12 @@ fn i64tow_s_in(st: State, value: i64, buf: u64, size: u64, radix: i32) -> i32 {
 twin! {
     /// `errno_t _i64tow_s(__int64 value, wchar_t *buffer, size_t size, int
     /// radix)` (D894): `_i64toa_s` in UTF-16 units.
-    _i64tow_s, _o__i64tow_s => i64tow_s_in(value: i64, buf: u64, size: u64, radix: i32) -> i32
+    _i64tow_s, _o__i64tow_s => i64tow_s_in(value: i64, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
 twin! {
     /// `long long _wtoll(const wchar_t *s)` (D894): `_wtoi64`.
-    _wtoll, _o__wtoll => wtoi64_in(s: u64) -> i64
+    _wtoll, _o__wtoll => wtoi64_in(s: Ptr) -> i64
 }
 
 fn wcstof_in(st: State, s: u64, end: u64) -> f32 {
@@ -683,7 +684,7 @@ fn wcstof_in(st: State, s: u64, end: u64) -> f32 {
 twin! {
     /// `float wcstof(const wchar_t *s, wchar_t **end)` (D894): `strtof` in
     /// UTF-16 units, through `double` (partial, as `strtof`).
-    wcstof, _o_wcstof => wcstof_in(s: u64, end: u64) -> f32
+    wcstof, _o_wcstof => wcstof_in(s: Ptr, end: Ptr) -> f32
 }
 
 // `_atodbl`, `_atoflt` and `_atoldbl` (D894, Learn "_atodbl, ..."): the
@@ -719,7 +720,7 @@ fn atodbl_in(st: State, value: u64, s: u64) -> i32 {
 
 twin! {
     /// `int _atodbl(_CRT_DOUBLE *value, char *str)` (D894)
-    _atodbl, _o__atodbl => atodbl_in(value: u64, s: u64) -> i32
+    _atodbl, _o__atodbl => atodbl_in(value: Ptr, s: Ptr) -> i32
 }
 
 fn atoflt_in(st: State, value: u64, s: u64) -> i32 {
@@ -740,7 +741,7 @@ fn atoflt_in(st: State, value: u64, s: u64) -> i32 {
 
 twin! {
     /// `int _atoflt(_CRT_FLOAT *value, const char *str)` (D894)
-    _atoflt, _o__atoflt => atoflt_in(value: u64, s: u64) -> i32
+    _atoflt, _o__atoflt => atoflt_in(value: Ptr, s: Ptr) -> i32
 }
 
 /// `d` in the x87 80-bit extended format: the 64-bit significand, then the
@@ -787,7 +788,7 @@ twin! {
     /// `int _atoldbl(_LDOUBLE *value, char *str)` (D894): the 10-byte x87
     /// value of the parsed double (partial: the double's range and
     /// precision, not the 80-bit format's).
-    _atoldbl, _o__atoldbl => atoldbl_in(value: u64, s: u64) -> i32
+    _atoldbl, _o__atoldbl => atoldbl_in(value: Ptr, s: Ptr) -> i32
 }
 
 // `_ecvt`, `_fcvt`, `_gcvt` and their `_s` forms (D894, Learn's pages),
@@ -843,7 +844,7 @@ twin! {
     /// `count` significant digits in the state's own buffer, which each
     /// call overwrites. A NULL `dec` or `sign`, or a count of 0, is an
     /// invalid parameter: NULL and `EINVAL` (Learn).
-    _ecvt, _o__ecvt => ecvt_in(value: f64, count: i32, pdec: u64, psign: u64) -> u64
+    _ecvt, _o__ecvt => ecvt_in(value: f64, count: i32, pdec: Ptr, psign: Ptr) -> u64
 }
 
 fn fcvt_in(st: State, value: f64, count: i32, pdec: u64, psign: u64) -> u64 {
@@ -853,12 +854,12 @@ fn fcvt_in(st: State, value: f64, count: i32, pdec: u64, psign: u64) -> u64 {
 twin! {
     /// `char *_fcvt(double value, int count, int *dec, int *sign)` (D894):
     /// `count` digits after the point, in `_ecvt`'s buffer.
-    _fcvt, _o__fcvt => fcvt_in(value: f64, count: i32, pdec: u64, psign: u64) -> u64
+    _fcvt, _o__fcvt => fcvt_in(value: f64, count: i32, pdec: Ptr, psign: Ptr) -> u64
 }
 
 fn ecvt_fcvt_s(st: State, buf: u64, size: u64, value: f64, count: i32, out: (u64, u64), fraction: bool) -> i32 {
     let (pdec, psign) = out;
-    if buf == 0 || size == 0 || size > i64::MAX as u64 || pdec == 0 || psign == 0 {
+    if buf == 0 || size == 0 || size > isize::MAX as u64 || pdec == 0 || psign == 0 {
         return invalid::fail_in(st, EINVAL);
     }
     let (out, n, dec, neg) = cvt(value, count, fraction);
@@ -882,7 +883,7 @@ twin! {
     /// count, int *dec, int *sign)` (D894, Learn's error table: a NULL
     /// buffer, `dec` or `sign`, or a size of 0, is `EINVAL`, the buffer
     /// untouched).
-    _ecvt_s, _o__ecvt_s => ecvt_s_in(buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32
+    _ecvt_s, _o__ecvt_s => ecvt_s_in(buf: Ptr, size: Ptr, value: f64, count: i32, pdec: Ptr, psign: Ptr) -> i32
 }
 
 fn fcvt_s_in(st: State, buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32 {
@@ -892,7 +893,7 @@ fn fcvt_s_in(st: State, buf: u64, size: u64, value: f64, count: i32, pdec: u64, 
 twin! {
     /// `errno_t _fcvt_s(char *buffer, size_t sizeInBytes, double value, int
     /// count, int *dec, int *sign)` (D894): `_ecvt_s`'s checks.
-    _fcvt_s, _o__fcvt_s => fcvt_s_in(buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32
+    _fcvt_s, _o__fcvt_s => fcvt_s_in(buf: Ptr, size: Ptr, value: f64, count: i32, pdec: Ptr, psign: Ptr) -> i32
 }
 
 /// `_gcvt`'s text: a sign, then `crt::float::gcvt`'s body or the spelling
@@ -934,7 +935,7 @@ twin! {
     /// "_gcvt" and its example): `digits` significant digits, fixed when the
     /// exponent is from -1 to `digits - 1`, otherwise with a three-digit
     /// exponent. A NULL buffer is an invalid parameter: NULL and `EINVAL`.
-    _gcvt, _o__gcvt => gcvt_in(value: f64, digits: i32, buf: u64) -> u64
+    _gcvt, _o__gcvt => gcvt_in(value: f64, digits: i32, buf: Ptr) -> u64
 }
 
 fn gcvt_s_in(st: State, buf: u64, size: u64, value: f64, digits: i32) -> i32 {
@@ -961,5 +962,5 @@ twin! {
     /// of 0 or a `digits` not below the size is `EINVAL`, the buffer
     /// untouched; text that does not fit `ERANGE` with an empty buffer
     /// (inferred; a negative `digits` is taken as `EINVAL`, inferred).
-    _gcvt_s, _o__gcvt_s => gcvt_s_in(buf: u64, size: u64, value: f64, digits: i32) -> i32
+    _gcvt_s, _o__gcvt_s => gcvt_s_in(buf: Ptr, size: Ptr, value: f64, digits: i32) -> i32
 }

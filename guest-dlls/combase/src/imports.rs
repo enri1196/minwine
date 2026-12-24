@@ -6,14 +6,24 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn RtlReAllocateHeap(heap: u64, flags: u32, ptr: u64, size: u64) -> u64;
-    fn RtlSizeHeap(heap: u64, flags: u32, ptr: u64) -> u64;
-    fn RtlValidateHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn RtlAcquireSRWLockExclusive(lock: u64) -> ();
-    fn RtlReleaseSRWLockExclusive(lock: u64) -> ();
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlReAllocateHeap(heap: SPtr, flags: u32, ptr: Ptr, size: Ptr) -> u64;
+    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u64;
+    fn RtlValidateHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+}
+
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_ntdll", raw_ntdll_x64;
     fn RtlUnwindEx(frame: u64, ip: u64, record: u64, value: u64, context: u64, history: u64) -> ();
+}
+
+// x86 has no RtlUnwindEx (D1131).
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_ntdll", raw_ntdll_x86;
+    fn RtlUnwind(frame: Ptr, ip: Ptr, record: Ptr, value: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -22,35 +32,35 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetLastError(e: u32) -> ();
     fn TlsAlloc() -> u32;
     fn TlsGetValue(i: u32) -> u64;
-    fn TlsSetValue(i: u32, v: u64) -> u32;
+    fn TlsSetValue(i: u32, v: Ptr) -> u32;
     fn GetCurrentThreadId() -> u32;
     fn GetCurrentProcessId() -> u32;
-    fn CreateThread(sa: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
-    fn CreateEventW(sa: u64, manual: u32, initial: u32, name: u64) -> u64;
-    fn SetEvent(h: u64) -> u32;
-    fn ResetEvent(h: u64) -> u32;
-    fn CloseHandle(h: u64) -> u32;
-    fn WaitForSingleObject(h: u64, ms: u32) -> u32;
-    fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u32, ms: u32, alertable: u32) -> u32;
+    fn CreateThread(sa: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
+    fn CreateEventW(sa: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
+    fn SetEvent(h: SPtr) -> u32;
+    fn ResetEvent(h: SPtr) -> u32;
+    fn CloseHandle(h: SPtr) -> u32;
+    fn WaitForSingleObject(h: SPtr, ms: u32) -> u32;
+    fn WaitForMultipleObjectsEx(count: u32, handles: Ptr, all: u32, ms: u32, alertable: u32) -> u32;
     fn Sleep(ms: u32) -> ();
     fn GetTickCount64() -> u64;
-    fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64;
-    fn GetProcAddress(module: u64, name: u64) -> u64;
-    fn GetModuleHandleW(name: u64) -> u64;
-    fn FreeLibrary(module: u64) -> u32;
-    fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
-    fn RegQueryValueExW(key: u64, name: u64, reserved: u64, ty: u64, data: u64, size: u64) -> u32;
-    fn RegCloseKey(key: u64) -> u32;
-    fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) -> u32;
-    fn FindActCtxSectionGuid(flags: u32, ext: u64, section: u32, guid: u64, data: u64) -> u32;
-    fn FindActCtxSectionStringW(flags: u32, ext: u64, section: u32, key: u64, data: u64) -> u32;
-    fn RaiseFailFastException(record: u64, context: u64, flags: u32) -> ();
-    fn GlobalAlloc(flags: u32, size: u64) -> u64;
-    fn GlobalReAlloc(h: u64, size: u64, flags: u32) -> u64;
-    fn GlobalSize(h: u64) -> u64;
-    fn GlobalLock(h: u64) -> u64;
-    fn GlobalUnlock(h: u64) -> u32;
-    fn GlobalFree(h: u64) -> u64;
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn GetModuleHandleW(name: Ptr) -> u64;
+    fn FreeLibrary(module: Ptr) -> u32;
+    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
+    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, ty: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn ExpandEnvironmentStringsW(src: Ptr, dst: Ptr, size: u32) -> u32;
+    fn FindActCtxSectionGuid(flags: u32, ext: Ptr, section: u32, guid: Ptr, data: Ptr) -> u32;
+    fn FindActCtxSectionStringW(flags: u32, ext: Ptr, section: u32, key: Ptr, data: Ptr) -> u32;
+    fn RaiseFailFastException(record: Ptr, context: Ptr, flags: u32) -> ();
+    fn GlobalAlloc(flags: u32, size: Ptr) -> u64;
+    fn GlobalReAlloc(h: Ptr, size: Ptr, flags: u32) -> u64;
+    fn GlobalSize(h: Ptr) -> u64;
+    fn GlobalLock(h: Ptr) -> u64;
+    fn GlobalUnlock(h: Ptr) -> u32;
+    fn GlobalFree(h: Ptr) -> u64;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

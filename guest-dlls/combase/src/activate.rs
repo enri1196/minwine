@@ -16,7 +16,8 @@ use crate::base::{self, Wide, lock, read_guid};
 use crate::call::{self, CallRecord, rec};
 use crate::imports as k;
 use crate::marshal;
-use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_ptr, write_u32};
+use nt_types::Ptr;
 
 const CLSCTX_INPROC_SERVER: u32 = 1;
 /// Every `CLSCTX_*` bit `CoRegisterClassObject` knows.
@@ -111,7 +112,10 @@ fn halves(g: &[u8; 16]) -> (u64, u64) {
 /// `HRESULT CoRegisterClassObject(REFCLSID rclsid, LPUNKNOWN pUnk, DWORD dwClsContext,
 /// DWORD flags, LPDWORD lpdwRegister)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoRegisterClassObject(clsid: u64, unk: u64, ctx: u32, flags: u32, cookie: u64) -> u32 {
+pub extern "system" fn CoRegisterClassObject(clsid: Ptr, unk: Ptr, ctx: u32, flags: u32, cookie: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let unk = nt_types::wide(unk);
+    let cookie = nt_types::wide(cookie);
     let Some(a) = apt::own() else { return hr::CO_E_NOTINITIALIZED };
     if clsid == 0 || unk == 0 || cookie == 0 || flags & !REGCLS_KNOWN != 0 || ctx & !CLSCTX_KNOWN != 0 || ctx == 0 {
         return hr::E_INVALIDARG;
@@ -276,7 +280,7 @@ fn from_context(g: &[u8; 16]) -> Option<(Wide, Model)> {
     if base_addr == 0 || len == 0 {
         return None;
     }
-    let b = Blob::new(ptr::bytes(base_addr, len)).ok()?;
+    let b = Blob::new(ptr::bytes(nt_types::wide(base_addr), len)).ok()?;
     let f = b.find_com(g)?;
     let (model, _progid, dll) = b.com_entry(&f);
     let a = b.assembly((f.roster as usize).checked_sub(1)?);
@@ -338,7 +342,7 @@ pub fn create_here(g: &[u8; 16], class: Class, outer: u64, iid: &[u8; 16]) -> Re
     let mut i = *iid;
     let mut out = 0u64;
     let create = field!(vtbl::<IClassFactoryVtbl>(f), IClassFactoryVtbl.create_instance).read();
-    let r = ptr::call4(create, f, outer, addr_of(&mut i), addr_of(&mut out)) as u32;
+    let r = ptr::call4(nt_types::wide(create), f, outer, addr_of(&mut i), addr_of(&mut out)) as u32;
     base::release(f);
     if base::failed(r) {
         return Err(r);
@@ -478,15 +482,19 @@ pub fn create(g: &[u8; 16], outer: u64, ctx: u32, iid: &[u8; 16]) -> Result<u64,
 /// `HRESULT CoCreateInstance(REFCLSID rclsid, LPUNKNOWN pUnkOuter, DWORD dwClsContext,
 /// REFIID riid, LPVOID *ppv)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoCreateInstance(clsid: u64, outer: u64, ctx: u32, iid: u64, out: u64) -> u32 {
+pub extern "system" fn CoCreateInstance(clsid: Ptr, outer: Ptr, ctx: u32, iid: Ptr, out: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let outer = nt_types::wide(outer);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 || iid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let g = read_guid(clsid);
     match create(&g, outer, ctx, &read_guid(iid)) {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             hr::S_OK
         }
         Err(e) => e,
@@ -496,11 +504,15 @@ pub extern "system" fn CoCreateInstance(clsid: u64, outer: u64, ctx: u32, iid: u
 /// `HRESULT CoGetClassObject(REFCLSID rclsid, DWORD dwClsContext, LPVOID pvReserved,
 /// REFIID riid, LPVOID *ppv)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetClassObject(clsid: u64, ctx: u32, _server: u64, iid: u64, out: u64) -> u32 {
+pub extern "system" fn CoGetClassObject(clsid: Ptr, ctx: u32, _server: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let _server = nt_types::wide(_server);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 || iid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let g = read_guid(clsid);
     let want = read_guid(iid);
     let Some(a) = apt::current() else { return hr::CO_E_NOTINITIALIZED };
@@ -520,7 +532,7 @@ pub extern "system" fn CoGetClassObject(clsid: u64, ctx: u32, _server: u64, iid:
     };
     match r {
         Ok(p) => {
-            write_u64(out, p);
+            write_ptr(out, p);
             hr::S_OK
         }
         Err(e) => e,
@@ -530,7 +542,11 @@ pub extern "system" fn CoGetClassObject(clsid: u64, ctx: u32, _server: u64, iid:
 /// `HRESULT CoCreateInstanceEx(REFCLSID Clsid, IUnknown *punkOuter, DWORD dwClsCtx,
 /// COSERVERINFO *pServerInfo, DWORD dwCount, MULTI_QI *pResults)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoCreateInstanceEx(clsid: u64, outer: u64, ctx: u32, _server: u64, count: u32, mqi: u64) -> u32 {
+pub extern "system" fn CoCreateInstanceEx(clsid: Ptr, outer: Ptr, ctx: u32, _server: Ptr, count: u32, mqi: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let outer = nt_types::wide(outer);
+    let _server = nt_types::wide(_server);
+    let mqi = nt_types::wide(mqi);
     if count == 0 || mqi == 0 {
         return hr::E_INVALIDARG;
     }
@@ -551,10 +567,10 @@ pub extern "system" fn CoCreateInstanceEx(clsid: u64, outer: u64, ctx: u32, _ser
     };
     let mut ok = 0;
     for i in 0..count {
-        let iid = read_guid(field!(entry(i), MultiQi.iid).read());
+        let iid = read_guid(nt_types::wide(field!(entry(i), MultiQi.iid).read()));
         match base::qi(obj, &iid) {
             Ok(p) => {
-                field!(entry(i), MultiQi.itf).write(p);
+                field!(entry(i), MultiQi.itf).write(nt_types::narrow(p));
                 field!(entry(i), MultiQi.hr).write(hr::S_OK);
                 ok += 1;
             }

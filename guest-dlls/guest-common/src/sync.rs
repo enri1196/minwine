@@ -14,7 +14,7 @@ use core::cell::UnsafeCell;
 use core::fmt;
 use core::mem::{offset_of, size_of};
 use core::ops::{Deref, DerefMut};
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use nt_types::abi::{RtlCriticalSection, TebBlock};
 use nt_types::{RawCall, Sysno};
@@ -213,15 +213,19 @@ impl Drop for BusyWord {
 /// in Rust reads it. Its words are atomics because they change, under other
 /// threads, behind the static's shared references.
 #[repr(transparent)]
-pub struct CriticalSectionStorage([AtomicU64; CS_WORDS]);
+pub struct CriticalSectionStorage([CsWord; CS_WORDS]);
 
-const CS_WORDS: usize = size_of::<RtlCriticalSection>() / size_of::<u64>();
+/// One pointer-sized word of the section: the x64 layout is 0x28 bytes at
+/// 8-byte alignment, the i686 one 0x18 bytes at 4 (D1127).
+type CsWord = AtomicWord;
+
+const CS_WORDS: usize = size_of::<RtlCriticalSection>() / size_of::<CsWord>();
 const _: () = assert!(size_of::<CriticalSectionStorage>() == size_of::<RtlCriticalSection>());
 const _: () = assert!(align_of::<CriticalSectionStorage>() == align_of::<RtlCriticalSection>());
 
 impl CriticalSectionStorage {
     pub const fn new() -> CriticalSectionStorage {
-        CriticalSectionStorage([const { AtomicU64::new(0) }; CS_WORDS])
+        CriticalSectionStorage([const { CsWord::new(0) }; CS_WORDS])
     }
 
     /// The section's address, to pass to `Rtl*CriticalSection`.
@@ -239,5 +243,47 @@ impl Default for CriticalSectionStorage {
 impl fmt::Debug for CriticalSectionStorage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "CriticalSectionStorage({:#x})", self.addr())
+    }
+}
+
+#[cfg(target_pointer_width = "64")]
+type AtomicWord = core::sync::atomic::AtomicU64;
+#[cfg(target_pointer_width = "32")]
+type AtomicWord = AtomicU32;
+
+/// A pointer variable a program can reach by its address (`_environ`,
+/// `_acmdln`): 8 bytes on x64, 4 on x86, read and written as a `u64` guest
+/// address (D1150).
+#[repr(transparent)]
+#[derive(Debug, Default)]
+pub struct AtomicPointer(AtomicWord);
+
+impl AtomicPointer {
+    pub const fn new(v: u64) -> AtomicPointer {
+        AtomicPointer(AtomicWord::new(v as usize as nt_types::Ptr))
+    }
+
+    pub fn load(&self, order: Ordering) -> u64 {
+        nt_types::wide(self.0.load(order))
+    }
+
+    pub fn store(&self, v: u64, order: Ordering) {
+        self.0.store(nt_types::narrow(v), order);
+    }
+
+    pub fn swap(&self, v: u64, order: Ordering) -> u64 {
+        nt_types::wide(self.0.swap(nt_types::narrow(v), order))
+    }
+
+    pub fn compare_exchange(&self, current: u64, new: u64, success: Ordering, failure: Ordering) -> Result<u64, u64> {
+        self.0
+            .compare_exchange(nt_types::narrow(current), nt_types::narrow(new), success, failure)
+            .map(nt_types::wide)
+            .map_err(nt_types::wide)
+    }
+
+    /// The variable's address.
+    pub fn addr(&self) -> u64 {
+        self.0.as_ptr() as u64
     }
 }

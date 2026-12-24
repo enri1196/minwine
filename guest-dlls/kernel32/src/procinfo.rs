@@ -7,6 +7,7 @@ use guest_common::ptr::{GuestPtr, addr_of, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::abi::{MemoryStatusEx, ProcessInformation, StartupInfoW};
 use nt_types::procinfo::{IoCounters, PROCESS_IO_COUNTERS, RegistryQuota, SYSTEM_REGISTRY_QUOTA_INFORMATION};
+use nt_types::{Ptr, SPtr};
 
 use crate::ERROR_INVALID_PARAMETER;
 use crate::imports;
@@ -27,7 +28,9 @@ fn nt_fail(status: u32) -> u32 {
 /// counts no other operations: those two members are 0
 /// (`limit io-counters-host`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessIoCounters(process: u64, counters: u64) -> u32 {
+pub extern "system" fn GetProcessIoCounters(process: SPtr, counters: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let counters = nt_types::wide(counters);
     let mut c = IoCounters::default();
     let size = size_of::<IoCounters>() as u32;
     let s = imports::NtQueryInformationProcess(process, PROCESS_IO_COUNTERS, addr_of(&mut c), size, 0);
@@ -45,17 +48,31 @@ pub extern "system" fn GetProcessIoCounters(process: u64, counters: u64) -> u32 
 
 /// `BOOL GetProcessDEPPolicy(HANDLE hProcess, LPDWORD lpFlags, PBOOL
 /// lpPermanent)`: "supported for 32-bit processes only. If this function is
-/// called on a 64-bit process, it fails with ERROR_NOT_SUPPORTED" (Learn).
+/// called on a 64-bit process, it fails with ERROR_NOT_SUPPORTED" (Learn). A
+/// 32-bit process has DEP on for good (D1139): page protections hold for
+/// every program here.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDEPPolicy(_process: u64, _flags: u64, _permanent: u64) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+pub extern "system" fn GetProcessDEPPolicy(process: SPtr, flags: Ptr, permanent: Ptr) -> u32 {
+    const PROCESS_DEP_ENABLE: u32 = 1;
+    if cfg!(not(target_pointer_width = "32")) {
+        return fail(ERROR_NOT_SUPPORTED);
+    }
+    let (mut own, mut system) = (0u64, 0u64);
+    if imports::GetProcessAffinityMask(nt_types::wide_s(process), addr_of(&mut own), addr_of(&mut system)) == 0 {
+        return 0;
+    }
+    write_u32(nt_types::wide(flags), PROCESS_DEP_ENABLE);
+    write_u32(nt_types::wide(permanent), 1);
+    1
 }
 
-/// `BOOL SetProcessDEPPolicy(DWORD dwFlags)`: as [`GetProcessDEPPolicy`]
-/// (Learn).
+/// `BOOL SetProcessDEPPolicy(DWORD dwFlags)`: as [`GetProcessDEPPolicy`] for
+/// a 64-bit process; a 32-bit one's DEP is on for good, so it cannot be
+/// changed: `ERROR_ACCESS_DENIED` (Learn, D1139).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDEPPolicy(_flags: u32) -> u32 {
-    fail(ERROR_NOT_SUPPORTED)
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    fail(if cfg!(target_pointer_width = "32") { ERROR_ACCESS_DENIED } else { ERROR_NOT_SUPPORTED })
 }
 
 /// `DEP_SYSTEM_POLICY_TYPE GetSystemDEPPolicy(VOID)`: `DEPPolicyOptIn`, the
@@ -73,7 +90,7 @@ pub extern "system" fn GetSystemDEPPolicy() -> u32 {
 /// `HRESULT_FROM_WIN32(APPMODEL_ERROR_NO_PACKAGE)`, as the package functions
 /// answer (the error for this one is inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessesInVirtualizationContext(_process: u64, _count: u64, _processes: u64) -> u32 {
+pub extern "system" fn GetProcessesInVirtualizationContext(_process: SPtr, _count: Ptr, _processes: Ptr) -> u32 {
     0x8007_3D54
 }
 
@@ -81,7 +98,9 @@ pub extern "system" fn GetProcessesInVirtualizationContext(_process: u64, _count
 /// pdwQuotaUsed)`: `SystemRegistryQuotaInformation`; each pointer may be NULL
 /// (Learn). The size used is that of minwine's hives in memory.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemRegistryQuota(allowed: u64, used: u64) -> u32 {
+pub extern "system" fn GetSystemRegistryQuota(allowed: Ptr, used: Ptr) -> u32 {
+    let allowed = nt_types::wide(allowed);
+    let used = nt_types::wide(used);
     let mut q = RegistryQuota::default();
     let size = size_of::<RegistryQuota>() as u32;
     let s = imports::NtQuerySystemInformation(SYSTEM_REGISTRY_QUOTA_INFORMATION, addr_of(&mut q), size, 0);
@@ -111,7 +130,8 @@ pub extern "system" fn WTSGetActiveConsoleSessionId() -> u32 {
 /// as 0 (inferred). It returns once the process is created: Learn's wait for
 /// the program's first `GetMessage` is a time-out this call leaves out.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinExec(command: u64, show: u32) -> u32 {
+pub extern "system" fn WinExec(command: Ptr, show: u32) -> u32 {
+    let command = nt_types::wide(command);
     const STARTF_USESHOWWINDOW: u32 = 1;
     const ERROR_BAD_FORMAT: u32 = 11;
     const ERROR_BAD_EXE_FORMAT: u32 = 193;
@@ -133,8 +153,8 @@ pub extern "system" fn WinExec(command: u64, show: u32) -> u32 {
             _ => 0,
         };
     }
-    imports::CloseHandle(pi.thread);
-    imports::CloseHandle(pi.process);
+    imports::CloseHandle(nt_types::wide_s(pi.thread));
+    imports::CloseHandle(nt_types::wide_s(pi.process));
     33
 }
 
@@ -145,14 +165,17 @@ pub extern "system" fn WinExec(command: u64, show: u32) -> u32 {
 /// dwMaximumSizeLow, LPCSTR lpName, DWORD nndPreferred)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFileMappingNumaA(
-    file: u64,
-    sa: u64,
+    file: SPtr,
+    sa: Ptr,
     protect: u32,
     hi: u32,
     lo: u32,
-    name: u64,
+    name: Ptr,
     node: u32,
 ) -> u64 {
+    let file = nt_types::wide_s(file);
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     crate::with_wide(name, |w| imports::CreateFileMappingNumaW(file, sa, protect, hi, lo, w, node))
 }
 
@@ -169,7 +192,8 @@ fn highest_node() -> u32 {
 /// knowing the nodes' own (`limit numa-memory-share`). A node past the
 /// highest is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaAvailableMemoryNodeEx(node: u16, available: u64) -> u32 {
+pub extern "system" fn GetNumaAvailableMemoryNodeEx(node: u16, available: Ptr) -> u32 {
+    let available = nt_types::wide(available);
     let highest = highest_node();
     if u32::from(node) > highest {
         return fail(ERROR_INVALID_PARAMETER);
@@ -184,14 +208,16 @@ pub extern "system" fn GetNumaAvailableMemoryNodeEx(node: u16, available: u64) -
 
 /// `BOOL GetNumaAvailableMemoryNode(UCHAR Node, PULONGLONG AvailableBytes)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaAvailableMemoryNode(node: u8, available: u64) -> u32 {
-    GetNumaAvailableMemoryNodeEx(u16::from(node), available)
+pub extern "system" fn GetNumaAvailableMemoryNode(node: u8, available: Ptr) -> u32 {
+    let available = nt_types::wide(available);
+    GetNumaAvailableMemoryNodeEx(u16::from(node), nt_types::narrow(available))
 }
 
 /// `BOOL GetNumaProximityNode(ULONG ProximityId, PUCHAR NodeNumber)`:
 /// `GetNumaProximityNodeEx`'s node, 0xFF when there is none (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaProximityNode(proximity: u32, node: u64) -> u32 {
+pub extern "system" fn GetNumaProximityNode(proximity: u32, node: Ptr) -> u32 {
+    let node = nt_types::wide(node);
     let mut n = 0u16;
     let ok = imports::GetNumaProximityNodeEx(proximity, addr_of(&mut n));
     GuestPtr::<u8>::new(node).write(if ok != 0 { n as u8 } else { 0xFF });
@@ -204,7 +230,9 @@ pub extern "system" fn GetNumaProximityNode(proximity: u32, node: u64) -> u32 {
 /// (inferred), with more the call is `ERROR_NOT_SUPPORTED`. A handle that is
 /// no file's is the error `GetFileType` gives.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaNodeNumberFromHandle(file: u64, node: u64) -> u32 {
+pub extern "system" fn GetNumaNodeNumberFromHandle(file: SPtr, node: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let node = nt_types::wide(node);
     imports::SetLastError(0);
     // FILE_TYPE_UNKNOWN with an error: not a file.
     if imports::GetFileType(file) == 0 && imports::GetLastError() != 0 {

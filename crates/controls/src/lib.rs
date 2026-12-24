@@ -26,7 +26,11 @@
 //!   comctl32's tab control, toolbar, status bar, rebar and tooltip
 //!   layouts and timing (D440);
 //! - [`trackbar`]: comctl32's trackbar: its position rules, automatic tick
-//!   marks, keys and layout (D743).
+//!   marks, keys and layout (D743);
+//! - [`progress`], [`treeview`] and [`listview`]: the progress bar's
+//!   position rules, the tree view's order and layout, and the header's and
+//!   list view's layout and selection (D1142);
+//! - [`richedit`]: an RTF document's text and RichEdit's positions (D1144).
 
 #![no_std]
 
@@ -38,8 +42,11 @@ pub mod edittext;
 pub mod icons;
 pub mod imagelist;
 pub mod listbox;
+pub mod listview;
 pub mod pointers;
+pub mod progress;
 pub mod rebar;
+pub mod richedit;
 pub mod scroll;
 pub mod status;
 pub mod tabs;
@@ -47,6 +54,7 @@ pub mod theme;
 pub mod toolbar;
 pub mod tooltip;
 pub mod trackbar;
+pub mod treeview;
 
 #[cfg(test)]
 mod tests;

@@ -17,6 +17,7 @@ use core::mem::size_of;
 use guest_common::ptr::{self, GuestPtr, addr_of};
 use imports as k;
 use nt_types::abi::KeyNameInformation;
+use nt_types::{Ptr, SPtr};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -129,7 +130,10 @@ fn check_token(token: u64) -> Result<(), u32> {
 /// LPDWORD lpcchSize)` (D737). A NULL `lpcchSize` is
 /// ERROR_INVALID_PARAMETER (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserProfileDirectoryW(token: u64, buffer: u64, cch: u64) -> u32 {
+pub extern "system" fn GetUserProfileDirectoryW(token: SPtr, buffer: Ptr, cch: Ptr) -> u32 {
+    let token = nt_types::wide_s(token);
+    let buffer = nt_types::wide(buffer);
+    let cch = nt_types::wide(cch);
     let fail = |e: u32| {
         ptr::set_last_error(e);
         0

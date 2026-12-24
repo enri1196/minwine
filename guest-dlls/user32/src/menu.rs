@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{MenuBarInfo, MenuInfo, MenuItemInfoW, MonitorInfo, Msg, Rect, WndClassExW};
 use nt_types::window::{self as op, menu as m};
+use nt_types::{Ptr, SPtr};
 
 const MF_BITMAP: u32 = 0x4;
 const MF_POPUP: u32 = 0x10;
@@ -82,9 +83,9 @@ fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<(MenuItemInf
         kind,
         state: flags & STATES,
         id: id as u32,
-        sub_menu: if popup { id } else { 0 },
-        item_data: data,
-        type_data,
+        sub_menu: if popup { nt_types::narrow(id) } else { 0 },
+        item_data: nt_types::narrow(data),
+        type_data: nt_types::narrow(type_data),
         ..MenuItemInfoW::default()
     };
     Some((b, text))
@@ -119,153 +120,202 @@ pub extern "system" fn CreatePopupMenu() -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DestroyMenu(h: u64) -> u32 {
+pub extern "system" fn DestroyMenu(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     menu(m::DESTROY, &[h]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsMenu(h: u64) -> u32 {
+pub extern "system" fn IsMenu(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     menu(m::IS, &[h]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AppendMenuW(h: u64, flags: u32, id: u64, item: u64) -> u32 {
+pub extern "system" fn AppendMenuW(h: SPtr, flags: u32, id: Ptr, item: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let id = nt_types::wide(id);
+    let item = nt_types::wide(item);
     insert(h, u32::MAX, flags | MF_BYPOSITION, id, item, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AppendMenuA(h: u64, flags: u32, id: u64, item: u64) -> u32 {
+pub extern "system" fn AppendMenuA(h: SPtr, flags: u32, id: Ptr, item: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let id = nt_types::wide(id);
+    let item = nt_types::wide(item);
     insert(h, u32::MAX, flags | MF_BYPOSITION, id, item, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn InsertMenuW(h: u64, at: u32, flags: u32, id: u64, item: u64) -> u32 {
+pub extern "system" fn InsertMenuW(h: SPtr, at: u32, flags: u32, id: Ptr, item: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let id = nt_types::wide(id);
+    let item = nt_types::wide(item);
     insert(h, at, flags, id, item, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn InsertMenuA(h: u64, at: u32, flags: u32, id: u64, item: u64) -> u32 {
+pub extern "system" fn InsertMenuA(h: SPtr, at: u32, flags: u32, id: Ptr, item: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let id = nt_types::wide(id);
+    let item = nt_types::wide(item);
     insert(h, at, flags, id, item, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ModifyMenuW(h: u64, at: u32, flags: u32, id: u64, item: u64) -> u32 {
+pub extern "system" fn ModifyMenuW(h: SPtr, at: u32, flags: u32, id: Ptr, item: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let id = nt_types::wide(id);
+    let item = nt_types::wide(item);
     modify(h, at, flags, id, item, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ModifyMenuA(h: u64, at: u32, flags: u32, id: u64, item: u64) -> u32 {
+pub extern "system" fn ModifyMenuA(h: SPtr, at: u32, flags: u32, id: Ptr, item: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let id = nt_types::wide(id);
+    let item = nt_types::wide(item);
     modify(h, at, flags, id, item, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn InsertMenuItemW(h: u64, at: u32, by_position: u32, mii: u64) -> u32 {
+pub extern "system" fn InsertMenuItemW(h: SPtr, at: u32, by_position: u32, mii: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let mii = nt_types::wide(mii);
     menu(m::INSERT, &[h, u64::from(at), u64::from(by_position != 0), mii]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetMenuItemInfoW(h: u64, at: u32, by_position: u32, mii: u64) -> u32 {
+pub extern "system" fn SetMenuItemInfoW(h: SPtr, at: u32, by_position: u32, mii: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let mii = nt_types::wide(mii);
     menu(m::SET_ITEM, &[h, u64::from(at), u64::from(by_position != 0), mii, 0]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuItemInfoW(h: u64, at: u32, by_position: u32, mii: u64) -> u32 {
+pub extern "system" fn GetMenuItemInfoW(h: SPtr, at: u32, by_position: u32, mii: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let mii = nt_types::wide(mii);
     menu(m::GET_ITEM, &[h, u64::from(at), u64::from(by_position != 0), mii]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteMenu(h: u64, at: u32, flags: u32) -> u32 {
+pub extern "system" fn DeleteMenu(h: SPtr, at: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu(m::DELETE, &[h, u64::from(at), u64::from(flags & MF_BYPOSITION != 0), 1]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveMenu(h: u64, at: u32, flags: u32) -> u32 {
+pub extern "system" fn RemoveMenu(h: SPtr, at: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu(m::DELETE, &[h, u64::from(at), u64::from(flags & MF_BYPOSITION != 0), 0]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckMenuItem(h: u64, id: u32, flags: u32) -> u32 {
+pub extern "system" fn CheckMenuItem(h: SPtr, id: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu_or_minus(m::CHECK, &[h, u64::from(id), u64::from(flags & MF_BYPOSITION != 0), u64::from(flags & 8 != 0)])
         as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckMenuRadioItem(h: u64, first: u32, last: u32, check: u32, flags: u32) -> u32 {
+pub extern "system" fn CheckMenuRadioItem(h: SPtr, first: u32, last: u32, check: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let by = u64::from(flags & MF_BYPOSITION != 0);
     menu(m::RADIO, &[h, u64::from(first), u64::from(last), u64::from(check), by]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnableMenuItem(h: u64, id: u32, flags: u32) -> u32 {
+pub extern "system" fn EnableMenuItem(h: SPtr, id: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let by = u64::from(flags & MF_BYPOSITION != 0);
     menu_or_minus(m::ENABLE, &[h, u64::from(id), by, u64::from(flags & 3)]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuItemCount(h: u64) -> i32 {
+pub extern "system" fn GetMenuItemCount(h: SPtr) -> i32 {
+    let h = nt_types::wide_s(h);
     menu_or_minus(m::COUNT, &[h]) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuItemID(h: u64, pos: i32) -> u32 {
+pub extern "system" fn GetMenuItemID(h: SPtr, pos: i32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu_or_minus(m::ITEM_ID, &[h, pos as u32 as u64]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuState(h: u64, id: u32, flags: u32) -> u32 {
+pub extern "system" fn GetMenuState(h: SPtr, id: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu_or_minus(m::STATE, &[h, u64::from(id), u64::from(flags & MF_BYPOSITION != 0)]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuStringW(h: u64, id: u32, buffer: u64, max: i32, flags: u32) -> i32 {
+pub extern "system" fn GetMenuStringW(h: SPtr, id: u32, buffer: Ptr, max: i32, flags: u32) -> i32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     let by = u64::from(flags & MF_BYPOSITION != 0);
     menu(m::STRING, &[h, u64::from(id), by, buffer, max.max(0) as u64]) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSubMenu(h: u64, pos: i32) -> u64 {
+pub extern "system" fn GetSubMenu(h: SPtr, pos: i32) -> u64 {
+    let h = nt_types::wide_s(h);
     menu(m::SUBMENU, &[h, pos as u32 as u64])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuDefaultItem(h: u64, by_position: u32, flags: u32) -> u32 {
+pub extern "system" fn GetMenuDefaultItem(h: SPtr, by_position: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu_or_minus(m::DEFAULT_GET, &[h, u64::from(by_position != 0), u64::from(flags)]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetMenuDefaultItem(h: u64, item: u32, by_position: u32) -> u32 {
+pub extern "system" fn SetMenuDefaultItem(h: SPtr, item: u32, by_position: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     menu(m::DEFAULT_SET, &[h, u64::from(item), u64::from(by_position != 0)]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetMenuItemBitmaps(h: u64, at: u32, flags: u32, unchecked: u64, checked: u64) -> u32 {
+pub extern "system" fn SetMenuItemBitmaps(h: SPtr, at: u32, flags: u32, unchecked: SPtr, checked: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let unchecked = nt_types::wide_s(unchecked);
+    let checked = nt_types::wide_s(checked);
     let by = u64::from(flags & MF_BYPOSITION != 0);
     menu(m::BITMAPS, &[h, u64::from(at), by, checked, unchecked]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuInfo(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetMenuInfo(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     menu(m::INFO_GET, &[h, info]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetMenuInfo(h: u64, info: u64) -> u32 {
+pub extern "system" fn SetMenuInfo(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     menu(m::INFO_SET, &[h, info]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenu(hwnd: u64) -> u64 {
+pub extern "system" fn GetMenu(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     menu(m::GET_MENU, &[hwnd])
 }
 
 /// SetMenu: the frame is recomputed, which WM_NCCALCSIZE takes the bar's
 /// band from; it ends with no error (run r3 menu-setmenu 1 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetMenu(hwnd: u64, h: u64) -> u32 {
+pub extern "system" fn SetMenu(hwnd: SPtr, h: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let h = nt_types::wide_s(h);
     if menu(m::SET_MENU, &[hwnd, h]) == 0 {
         return 0;
     }
-    crate::geometry::SetWindowPos(hwnd, 0, 0, 0, 0, 0, FRAME_CHANGED);
+    crate::geometry::SetWindowPos(nt_types::narrow(hwnd), 0, 0, 0, 0, 0, FRAME_CHANGED);
     ptr::set_last_error(0);
     1
 }
@@ -273,26 +323,30 @@ pub extern "system" fn SetMenu(hwnd: u64, h: u64) -> u32 {
 /// DrawMenuBar: the frame is recomputed and repainted (run r3
 /// menu-drawmenubar-trace `posing:0x37`).
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawMenuBar(hwnd: u64) -> u32 {
+pub extern "system" fn DrawMenuBar(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     let (bar, e) = call_e(op::MENU, &[m::HAS_BAR, hwnd]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
     if bar != 0 {
-        crate::geometry::SetWindowPos(hwnd, 0, 0, 0, 0, 0, FRAME_CHANGED);
+        crate::geometry::SetWindowPos(nt_types::narrow(hwnd), 0, 0, 0, 0, 0, FRAME_CHANGED);
     }
     ptr::set_last_error(0);
     1
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemMenu(hwnd: u64, revert: u32) -> u64 {
+pub extern "system" fn GetSystemMenu(hwnd: SPtr, revert: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     menu(m::SYSTEM, &[hwnd, u64::from(revert != 0)])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuBarInfo(hwnd: u64, object: i32, item: i32, info: u64) -> u32 {
+pub extern "system" fn GetMenuBarInfo(hwnd: SPtr, object: i32, item: i32, info: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let info = nt_types::wide(info);
     menu(m::BAR_INFO, &[hwnd, object as u32 as u64, item as u32 as u64, info]) as u32
 }
 
@@ -315,12 +369,16 @@ fn load_menu(module: u64, name: u64, ansi: bool) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadMenuW(module: u64, name: u64) -> u64 {
+pub extern "system" fn LoadMenuW(module: Ptr, name: Ptr) -> u64 {
+    let module = nt_types::wide(module);
+    let name = nt_types::wide(name);
     load_menu(module, name, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadMenuA(module: u64, name: u64) -> u64 {
+pub extern "system" fn LoadMenuA(module: Ptr, name: Ptr) -> u64 {
+    let module = nt_types::wide(module);
+    let name = nt_types::wide(name);
     load_menu(module, name, true)
 }
 
@@ -330,12 +388,12 @@ pub(crate) fn paint_bar(hwnd: u64) {
     if call_e(op::MENU, &[m::HAS_BAR, hwnd]).0 == 0 {
         return;
     }
-    let hdc = crate::GetWindowDC(hwnd);
+    let hdc = crate::GetWindowDC(nt_types::narrow(hwnd));
     if hdc == 0 {
         return;
     }
     let (_, _) = call_e(op::MENU, &[m::DRAW_BAR, hwnd, hdc]);
-    crate::ReleaseDC(hwnd, hdc);
+    crate::ReleaseDC(nt_types::narrow(hwnd), nt_types::narrow(hdc));
 }
 
 // ------------------------------------------------------------ popup menus (D370, D386)
@@ -391,15 +449,15 @@ const EXTRA_SELECTED: i32 = 8;
 
 /// Register user32's system classes (D371, D386): at process start.
 pub(crate) fn register_system_classes(instance: u64) {
-    let procedure = menu_window_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let procedure = menu_window_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     let mut wc = WndClassExW {
-        cb_size: 80,
+        cb_size: size_of::<WndClassExW>() as u32,
         style: MENU_CLASS_STYLE,
-        wnd_proc: procedure as usize as u64,
+        wnd_proc: nt_types::narrow(procedure as usize as u64),
         wnd_extra: 24,
-        instance,
+        instance: nt_types::narrow(instance),
         background: 5,
-        class_name: MENU_CLASS.as_ptr() as u64,
+        class_name: nt_types::narrow(MENU_CLASS.as_ptr() as u64),
         ..WndClassExW::default()
     };
     // 2: a system class (op::REGISTER), Unicode.
@@ -411,16 +469,19 @@ pub(crate) fn register_system_classes(instance: u64) {
 fn paint_popup(hwnd: u64) {
     let menu = crate::GetWindowLongPtrW(hwnd, EXTRA_MENU);
     let selected = crate::GetWindowLongPtrW(hwnd, EXTRA_SELECTED);
-    let hdc = crate::GetWindowDC(hwnd);
+    let hdc = crate::GetWindowDC(nt_types::narrow(hwnd));
     if hdc != 0 {
         let _ = call_e(op::MENU, &[m::DRAW_POPUP, hwnd, hdc, menu, selected]);
-        crate::ReleaseDC(hwnd, hdc);
+        crate::ReleaseDC(nt_types::narrow(hwnd), nt_types::narrow(hdc));
     }
 }
 
 /// The `#32768` window procedure: it paints the menu; a close request
 /// (the compositor's `popup_done`) ends the menu.
-pub extern "system" fn menu_window_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn menu_window_proc(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     match message {
         WM_NCPAINT => {
             paint_popup(hwnd);
@@ -428,9 +489,9 @@ pub extern "system" fn menu_window_proc(hwnd: u64, message: u32, wparam: u64, lp
         }
         WM_PAINT => {
             let mut ps = [0u8; 72];
-            if crate::BeginPaint(hwnd, ptr::addr_of(&mut ps)) != 0 {
+            if crate::BeginPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps))) != 0 {
                 paint_popup(hwnd);
-                crate::EndPaint(hwnd, ptr::addr_of(&mut ps));
+                crate::EndPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps)));
             }
             0
         }
@@ -441,7 +502,7 @@ pub extern "system" fn menu_window_proc(hwnd: u64, message: u32, wparam: u64, lp
             EndMenu();
             0
         }
-        _ => crate::DefWindowProcW(hwnd, message, wparam, lparam),
+        _ => crate::DefWindowProcW(nt_types::narrow(hwnd), message, nt_types::narrow(wparam), nt_types::narrow(lparam)),
     }
 }
 
@@ -454,7 +515,7 @@ pub extern "system" fn EndMenu() -> u32 {
 }
 
 fn state_of(menu: u64, i: i32) -> u32 {
-    GetMenuState(menu, i as u32, MF_BYPOSITION)
+    GetMenuState(nt_types::narrow(menu), i as u32, MF_BYPOSITION)
 }
 
 /// WM_MENUSELECT for item `i`: its id (its position for a submenu) and
@@ -464,17 +525,17 @@ fn state_of(menu: u64, i: i32) -> u32 {
 fn menu_select_ex(owner: u64, menu: u64, i: i32, extra: u32) {
     let st = state_of(menu, i);
     let popup = st & MF_POPUP != 0;
-    let id = if popup { i as u32 } else { GetMenuItemID(menu, i) };
+    let id = if popup { i as u32 } else { GetMenuItemID(nt_types::narrow(menu), i) };
     let flags = if popup { (st & 0xFF) | MF_POPUP } else { st & 0xFFFF } | MF_HILITE | extra;
     let wp = u64::from(id & 0xFFFF) | (u64::from(flags & 0xFFFF) << 16);
-    crate::SendMessageW(owner, WM_MENUSELECT, wp, menu);
+    crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, nt_types::narrow(wp), nt_types::narrow(menu));
 }
 
 /// The next selectable item from `from` in direction `step` (separators
 /// skipped; disabled items can be selected, run r3
 /// menu-track-returncmd-down2-enter).
 fn next_item(menu: u64, from: i32, step: i32) -> i32 {
-    let n = GetMenuItemCount(menu);
+    let n = GetMenuItemCount(nt_types::narrow(menu));
     if n <= 0 {
         return -1;
     }
@@ -494,7 +555,8 @@ fn work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32)> {
     let pt = u64::from(x as u32) | (u64::from(y as u32) << 32);
     let mon = crate::geometry::MonitorFromPoint(pt, 2);
     let mut mi = MonitorInfo { cb_size: size_of::<MonitorInfo>() as u32, ..MonitorInfo::default() };
-    if mon == 0 || crate::geometry::GetMonitorInfoW(mon, ptr::addr_of(&mut mi)) == 0 {
+    if mon == 0 || crate::geometry::GetMonitorInfoW(nt_types::narrow(mon), nt_types::narrow(ptr::addr_of(&mut mi))) == 0
+    {
         return None;
     }
     let w = mi.work;
@@ -547,14 +609,26 @@ fn open_window(menu: u64, owner: u64, x: i32, y: i32, flags: u32) -> u64 {
 
 /// A shown `#32768` window for `menu` at (`px`, `py`), `w` by `h`.
 fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32) -> u64 {
-    let window =
-        crate::CreateWindowExW(MENU_EX_STYLE, MENU_CLASS.as_ptr() as u64, 0, MENU_STYLE, px, py, w, h, 0, 0, 0, 0);
+    let window = crate::CreateWindowExW(
+        MENU_EX_STYLE,
+        nt_types::narrow(MENU_CLASS.as_ptr() as u64),
+        0,
+        MENU_STYLE,
+        px,
+        py,
+        w,
+        h,
+        0,
+        0,
+        0,
+        0,
+    );
     if window != 0 {
         crate::SetWindowLongPtrW(window, EXTRA_MENU, menu);
         crate::SetWindowLongPtrW(window, EXTRA_SELECTED, u64::MAX);
         shown_add(window, menu);
         // SW_SHOWNA: shown without taking the activation.
-        crate::ShowWindow(window, 8);
+        crate::ShowWindow(nt_types::narrow(window), 8);
     }
     window
 }
@@ -563,7 +637,7 @@ fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32) -> u64 {
 fn drop_window(window: u64) {
     if window != 0 {
         shown_remove(window);
-        crate::DestroyWindow(window);
+        crate::DestroyWindow(nt_types::narrow(window));
     }
 }
 
@@ -573,7 +647,7 @@ fn drop_window(window: u64) {
 fn open_cascade(menu: u64, owner: u64, parent: u64, item: [i32; 4]) -> u64 {
     let (w, h) = popup_size(menu, owner);
     let mut pr = [0i32; 4];
-    crate::geometry::GetWindowRect(parent, ptr::addr_of(&mut pr));
+    crate::geometry::GetWindowRect(nt_types::narrow(parent), nt_types::narrow(ptr::addr_of(&mut pr)));
     // The frame is as thick on the top as on the left.
     let frame = item[0] - pr[0];
     let (mut px, mut py) = (pr[2], item[1] - frame);
@@ -634,7 +708,7 @@ fn window_showing(menu: u64) -> u64 {
     SHOWN
         .iter()
         .map(|(w, m)| (w.load(Ordering::Acquire), m.load(Ordering::Acquire)))
-        .find(|&(w, m)| w != 0 && m == menu && crate::state::IsWindow(w) != 0)
+        .find(|&(w, m)| w != 0 && m == menu && crate::state::IsWindow(nt_types::narrow(w)) != 0)
         .map_or(0, |(w, _)| w)
 }
 
@@ -651,13 +725,22 @@ fn item_at(args: &[u64]) -> i32 {
 /// `hwnd`'s menu bar when `menu` is it, else in the menu window showing
 /// popup menu `menu`; FALSE when it is not shown.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMenuItemRect(hwnd: u64, menu: u64, item: u32, rect: u64) -> u32 {
+pub extern "system" fn GetMenuItemRect(hwnd: SPtr, menu: SPtr, item: u32, rect: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let menu = nt_types::wide_s(menu);
+    let rect = nt_types::wide(rect);
     if rect == 0 {
         return 0;
     }
-    if hwnd != 0 && GetMenu(hwnd) == menu {
+    if hwnd != 0 && GetMenu(nt_types::narrow(hwnd)) == menu {
         let mut info = MenuBarInfo { cb_size: size_of::<MenuBarInfo>() as u32, ..MenuBarInfo::default() };
-        if GetMenuBarInfo(hwnd, OBJID_MENU, item as i32 + 1, ptr::addr_of(&mut info)) == 0 {
+        if GetMenuBarInfo(
+            nt_types::narrow(hwnd),
+            OBJID_MENU,
+            item as i32 + 1,
+            nt_types::narrow(ptr::addr_of(&mut info)),
+        ) == 0
+        {
             return 0;
         }
         GuestPtr::<Rect>::new(rect).write(info.bar);
@@ -674,10 +757,12 @@ pub extern "system" fn GetMenuItemRect(hwnd: u64, menu: u64, item: u32, rect: u6
 /// value), on window `hwnd`'s menu bar when `menu` is it, else in the menu
 /// window showing popup menu `menu`; -1 for none.
 #[unsafe(no_mangle)]
-pub extern "system" fn MenuItemFromPoint(hwnd: u64, menu: u64, pt: u64) -> i32 {
+pub extern "system" fn MenuItemFromPoint(hwnd: SPtr, menu: SPtr, pt: u64) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let menu = nt_types::wide_s(menu);
     let (x, y) = (pt as u32 as i32, (pt >> 32) as u32 as i32);
     let (x, y) = (x as i64 as u64, y as i64 as u64);
-    if hwnd != 0 && GetMenu(hwnd) == menu {
+    if hwnd != 0 && GetMenu(nt_types::narrow(hwnd)) == menu {
         return item_at(&[m::BAR_ITEM_AT, hwnd, x, y]);
     }
     match window_showing(menu) {
@@ -706,7 +791,12 @@ const SM_CYDOUBLECLK: i32 = 37;
 fn item_select(owner: u64, menu: u64, i: i32, extra: u32) {
     if state_of(menu, i) & MF_SEPARATOR != 0 {
         let flags = MF_SEPARATOR | MF_GRAYED_DISABLED | extra;
-        crate::SendMessageW(owner, WM_MENUSELECT, u64::from(flags & 0xFFFF) << 16, menu);
+        crate::SendMessageW(
+            nt_types::narrow(owner),
+            WM_MENUSELECT,
+            nt_types::narrow(u64::from(flags & 0xFFFF) << 16),
+            nt_types::narrow(menu),
+        );
     } else {
         menu_select_ex(owner, menu, i, extra);
     }
@@ -756,7 +846,7 @@ fn msg_time(msg: GuestPtr<Msg>) -> u32 {
 
 fn screen_rect(window: u64) -> [i32; 4] {
     let mut r = [0i32; 4];
-    crate::geometry::GetWindowRect(window, ptr::addr_of(&mut r));
+    crate::geometry::GetWindowRect(nt_types::narrow(window), nt_types::narrow(ptr::addr_of(&mut r)));
     r
 }
 
@@ -824,7 +914,12 @@ impl Levels {
         self.due = None;
         if self.notify {
             let lp = if o.system { u64::from(MF_SYSMENU) << 16 } else { 0 };
-            crate::SendMessageW(self.owner, WM_UNINITMENUPOPUP, o.menu, lp);
+            crate::SendMessageW(
+                nt_types::narrow(self.owner),
+                WM_UNINITMENUPOPUP,
+                nt_types::narrow(o.menu),
+                nt_types::narrow(lp),
+            );
         }
         drop_window(o.window);
     }
@@ -855,14 +950,19 @@ impl Levels {
     /// nothing (not a submenu, grayed, or too deep).
     fn cascade(&mut self, d: usize, i: i32, first: bool) -> bool {
         let parent = self.open[d];
-        let sub = GetSubMenu(parent.menu, i);
+        let sub = GetSubMenu(nt_types::narrow(parent.menu), i);
         if sub == 0 || state_of(parent.menu, i) & MF_GRAYED_DISABLED != 0 || d + 1 >= MAX_DEPTH {
             return false;
         }
         self.close_to(d + 1);
         self.due = None;
         if self.notify {
-            crate::SendMessageW(self.owner, WM_INITMENUPOPUP, sub, u64::from(i as u32 & 0xFFFF));
+            crate::SendMessageW(
+                nt_types::narrow(self.owner),
+                WM_INITMENUPOPUP,
+                nt_types::narrow(sub),
+                nt_types::narrow(u64::from(i as u32 & 0xFFFF)),
+            );
         }
         let mut r = [0i32; 4];
         let _ = call_e(op::MENU, &[m::ITEM_RECT, parent.window, parent.menu, i as u64, ptr::addr_of(&mut r)]);
@@ -1005,7 +1105,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         ptr::set_last_error(1401);
         return 0;
     }
-    if owner == 0 || crate::state::IsWindow(owner) == 0 {
+    if owner == 0 || crate::state::IsWindow(nt_types::narrow(owner)) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
@@ -1018,11 +1118,11 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     }
     let notify = flags & TPM_NONOTIFY == 0;
     if notify {
-        crate::SendMessageW(owner, WM_ENTERMENULOOP, 1, 0);
-        crate::SendMessageW(owner, WM_INITMENU, menu, 0);
-        crate::SendMessageW(owner, WM_INITMENUPOPUP, menu, 0);
+        crate::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 1, 0);
+        crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(menu), 0);
+        crate::SendMessageW(nt_types::narrow(owner), WM_INITMENUPOPUP, nt_types::narrow(menu), 0);
     }
-    crate::focus::SetCapture(owner);
+    crate::focus::SetCapture(nt_types::narrow(owner));
     let window = open_window(menu, owner, x, y, flags);
     let mut lv = Levels::new(owner, notify);
     lv.open[0] = Open { menu, window, selected: -1, system: false };
@@ -1041,12 +1141,17 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
             break;
         }
         lv.tick(tick());
-        if crate::PeekMessageW(msg.addr(), 0, 0, 0, 1) == 0 {
+        if crate::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 1) == 0 {
             // An empty queue: WM_ENTERIDLE once (run r3
             // menu-track-trace-timer-only `idle:2`), then wait.
             if notify && !idle_sent {
                 idle_sent = true;
-                crate::SendMessageW(owner, WM_ENTERIDLE, MSGF_MENU, window);
+                crate::SendMessageW(
+                    nt_types::narrow(owner),
+                    WM_ENTERIDLE,
+                    nt_types::narrow(MSGF_MENU),
+                    nt_types::narrow(window),
+                );
                 continue;
             }
             crate::MsgWaitForMultipleObjects(0, 0, 0, lv.wait_ms(tick()), 0x4FF);
@@ -1062,7 +1167,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         let wparam = field!(msg, Msg.w_param).read();
         // The pointer, read by its screen point and dispatched only for the
         // right button's release without TPM_RIGHTBUTTON (D446).
-        if let Some(p) = pointer_of(message, wparam) {
+        if let Some(p) = pointer_of(message, nt_types::wide(wparam)) {
             let (px, py) = msg_point(msg);
             let now = tick();
             let at = lv.hit(px, py);
@@ -1082,7 +1187,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                     }
                 }
                 (Pointer::Up(1), _) if !right => {
-                    crate::DispatchMessageW(msg.addr());
+                    crate::DispatchMessageW(nt_types::narrow(msg.addr()));
                 }
                 _ => {}
             }
@@ -1094,7 +1199,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                 break;
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                let vk = wparam as u32;
+                let vk = nt_types::wide(wparam) as u32;
                 match vk {
                     0x28 | 0x26 => lv.step(if vk == 0x28 { 1 } else { -1 }, true),
                     // Right opens a submenu item's cascade, Left closes the
@@ -1129,7 +1234,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                     0x1B | VK_MENU | VK_F10 => break,
                     // Another key's character chooses by mnemonic (D412).
                     _ => {
-                        crate::TranslateMessage(msg.addr());
+                        crate::TranslateMessage(nt_types::narrow(msg.addr()));
                     }
                 }
             }
@@ -1151,7 +1256,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
             // The menu owns the keyboard while it runs.
             WM_KEYUP | WM_SYSKEYUP | WM_DEADCHAR | WM_SYSDEADCHAR => {}
             _ => {
-                crate::DispatchMessageW(msg.addr());
+                crate::DispatchMessageW(nt_types::narrow(msg.addr()));
             }
         }
     }
@@ -1164,17 +1269,17 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     }
     drop_window(window);
     if notify {
-        crate::SendMessageW(owner, WM_UNINITMENUPOPUP, menu, 0);
+        crate::SendMessageW(nt_types::narrow(owner), WM_UNINITMENUPOPUP, nt_types::narrow(menu), 0);
     }
-    crate::SendMessageW(owner, WM_MENUSELECT, 0xFFFF_0000, 0);
+    crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
     if notify {
-        crate::SendMessageW(owner, WM_EXITMENULOOP, 1, 0);
+        crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 1, 0);
     }
     let _ = call_e(op::MENU, &[m::TRACK, owner, menu, 0]);
     if let Some(b) = replay {
         let _ = call_e(op::MOUSE, &[nt_types::window::mouse::REPLAY, u64::from(b)]);
     }
-    let id = chosen.map_or(0, |(m, i)| GetMenuItemID(m, i));
+    let id = chosen.map_or(0, |(m, i)| GetMenuItemID(nt_types::narrow(m), i));
     ptr::set_last_error(0);
     if flags & TPM_RETURNCMD != 0 {
         return id;
@@ -1182,14 +1287,19 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     if let Some((level, i)) = chosen {
         // MIM_STYLE.
         let mut info = MenuInfo { cb_size: size_of::<MenuInfo>() as u32, mask: 0x10, ..MenuInfo::default() };
-        GetMenuInfo(level, ptr::addr_of(&mut info));
+        GetMenuInfo(nt_types::narrow(level), nt_types::narrow(ptr::addr_of(&mut info)));
         let style = info.style;
         // WM_COMMAND after the loop (run r3 menu-track-trace-command-down-enter
         // `cmd:201,0,0`), or WM_MENUCOMMAND under MNS_NOTIFYBYPOS.
         if style & MNS_NOTIFYBYPOS != 0 {
-            crate::PostMessageW(owner, WM_MENUCOMMAND, i as u64, level);
+            crate::PostMessageW(
+                nt_types::narrow(owner),
+                WM_MENUCOMMAND,
+                nt_types::narrow(i as u64),
+                nt_types::narrow(level),
+            );
         } else {
-            crate::PostMessageW(owner, WM_COMMAND, u64::from(id & 0xFFFF), 0);
+            crate::PostMessageW(nt_types::narrow(owner), WM_COMMAND, nt_types::narrow(u64::from(id & 0xFFFF)), 0);
         }
         ptr::set_last_error(0);
     }
@@ -1198,14 +1308,17 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn TrackPopupMenu(
-    menu: u64,
+    menu: SPtr,
     flags: u32,
     x: i32,
     y: i32,
     reserved: i32,
-    owner: u64,
-    rect: u64,
+    owner: SPtr,
+    rect: Ptr,
 ) -> u32 {
+    let menu = nt_types::wide_s(menu);
+    let owner = nt_types::wide_s(owner);
+    let rect = nt_types::wide(rect);
     let _ = (reserved, rect);
     track(menu, flags, x, y, owner, 0)
 }
@@ -1213,7 +1326,10 @@ pub extern "system" fn TrackPopupMenu(
 /// TrackPopupMenuEx: TPMPARAMS (cbSize 20) is checked; its exclusion
 /// rectangle is not used (D386).
 #[unsafe(no_mangle)]
-pub extern "system" fn TrackPopupMenuEx(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
+pub extern "system" fn TrackPopupMenuEx(menu: SPtr, flags: u32, x: i32, y: i32, owner: SPtr, tpm: Ptr) -> u32 {
+    let menu = nt_types::wide_s(menu);
+    let owner = nt_types::wide_s(owner);
+    let tpm = nt_types::wide(tpm);
     track(menu, flags, x, y, owner, tpm)
 }
 
@@ -1263,7 +1379,7 @@ enum Start {
 
 impl Bar {
     fn count(&self) -> i32 {
-        if self.bar != 0 { GetMenuItemCount(self.bar).max(0) } else { 0 }
+        if self.bar != 0 { GetMenuItemCount(nt_types::narrow(self.bar)).max(0) } else { 0 }
     }
 
     /// Select `t` on the top level, telling the owner when it changes (or
@@ -1284,7 +1400,12 @@ impl Bar {
             Top::Item(i) => menu_select_ex(self.owner, self.bar, i, extra),
             Top::System => {
                 let flags = MF_SYSMENU | MF_POPUP | MF_HILITE | extra;
-                crate::SendMessageW(self.owner, WM_MENUSELECT, u64::from(flags) << 16, self.wrapper);
+                crate::SendMessageW(
+                    nt_types::narrow(self.owner),
+                    WM_MENUSELECT,
+                    nt_types::narrow(u64::from(flags) << 16),
+                    nt_types::narrow(self.wrapper),
+                );
             }
             Top::None => {}
         }
@@ -1294,7 +1415,7 @@ impl Bar {
     /// whether it is the system menu.
     fn submenu(&self) -> Option<(u64, i32, bool)> {
         match self.top {
-            Top::Item(i) => match GetSubMenu(self.bar, i) {
+            Top::Item(i) => match GetSubMenu(nt_types::narrow(self.bar), i) {
                 0 => None,
                 s => Some((s, i, false)),
             },
@@ -1315,7 +1436,12 @@ impl Bar {
         let Some((menu, pos, system)) = self.submenu() else { return false };
         self.lv.close_to(0);
         let lp = u64::from(pos as u32 & 0xFFFF) | (u64::from(system) << 16);
-        crate::SendMessageW(self.owner, WM_INITMENUPOPUP, menu, lp);
+        crate::SendMessageW(
+            nt_types::narrow(self.owner),
+            WM_INITMENUPOPUP,
+            nt_types::narrow(menu),
+            nt_types::narrow(lp),
+        );
         let (x, y) = self.popup_origin(pos, system);
         let window = open_window(menu, self.owner, x, y, 0);
         self.lv.open[0] = Open { menu, window, selected: -1, system };
@@ -1331,12 +1457,18 @@ impl Bar {
     fn popup_origin(&self, pos: i32, system: bool) -> (i32, i32) {
         if !system {
             let mut info = MenuBarInfo { cb_size: size_of::<MenuBarInfo>() as u32, ..MenuBarInfo::default() };
-            if GetMenuBarInfo(self.owner, OBJID_MENU, pos + 1, ptr::addr_of(&mut info)) != 0 {
+            if GetMenuBarInfo(
+                nt_types::narrow(self.owner),
+                OBJID_MENU,
+                pos + 1,
+                nt_types::narrow(ptr::addr_of(&mut info)),
+            ) != 0
+            {
                 return (info.bar.left, info.bar.bottom);
             }
         }
         let mut r = Rect::default();
-        crate::geometry::GetWindowRect(self.owner, ptr::addr_of(&mut r));
+        crate::geometry::GetWindowRect(nt_types::narrow(self.owner), nt_types::narrow(ptr::addr_of(&mut r)));
         (r.left, r.top)
     }
 
@@ -1404,7 +1536,12 @@ impl Bar {
             let (count, first) = mnemonic(menu, c);
             if count == 0 {
                 let flags = MF_POPUP | if system { MF_SYSMENU } else { 0 };
-                let r = crate::SendMessageW(self.owner, WM_MENUCHAR, u64::from(c) | u64::from(flags) << 16, menu);
+                let r = crate::SendMessageW(
+                    nt_types::narrow(self.owner),
+                    WM_MENUCHAR,
+                    nt_types::narrow(u64::from(c) | u64::from(flags) << 16),
+                    nt_types::narrow(menu),
+                );
                 return r >> 16 & 0xFFFF == MNC_EXECUTE && self.choose(menu, (r & 0xFFFF) as i32, system);
             }
             self.lv.select(d, first, false);
@@ -1415,7 +1552,12 @@ impl Bar {
         let (count, first) = if self.bar != 0 { mnemonic(self.bar, c) } else { (0, -1) };
         if count == 0 {
             let (menu, flags) = if self.bar != 0 { (self.bar, 0) } else { (self.wrapper, MF_SYSMENU) };
-            let r = crate::SendMessageW(self.owner, WM_MENUCHAR, u64::from(c) | u64::from(flags) << 16, menu);
+            let r = crate::SendMessageW(
+                nt_types::narrow(self.owner),
+                WM_MENUCHAR,
+                nt_types::narrow(u64::from(c) | u64::from(flags) << 16),
+                nt_types::narrow(menu),
+            );
             if r >> 16 & 0xFFFF == MNC_EXECUTE && self.bar != 0 {
                 self.choose(self.bar, (r & 0xFFFF) as i32, false);
             }
@@ -1474,7 +1616,7 @@ impl Bar {
             0x0D => match self.lv.deepest().map(|d| self.lv.open[d]) {
                 Some(o) => o.selected >= 0 && self.choose(o.menu, o.selected, o.system),
                 None => match self.top {
-                    Top::Item(i) if GetSubMenu(self.bar, i) == 0 => self.choose(self.bar, i, false),
+                    Top::Item(i) if GetSubMenu(nt_types::narrow(self.bar), i) == 0 => self.choose(self.bar, i, false),
                     _ => {
                         self.open_popup();
                         false
@@ -1482,7 +1624,7 @@ impl Bar {
                 },
             },
             _ => {
-                crate::TranslateMessage(msg.addr());
+                crate::TranslateMessage(nt_types::narrow(msg.addr()));
                 false
             }
         }
@@ -1495,7 +1637,7 @@ impl Bar {
             return None;
         }
         let mut info = MenuBarInfo { cb_size: size_of::<MenuBarInfo>() as u32, ..MenuBarInfo::default() };
-        if GetMenuBarInfo(self.owner, OBJID_MENU, 0, ptr::addr_of(&mut info)) == 0 {
+        if GetMenuBarInfo(nt_types::narrow(self.owner), OBJID_MENU, 0, nt_types::narrow(ptr::addr_of(&mut info))) == 0 {
             return None;
         }
         let b = info.bar;
@@ -1638,7 +1780,7 @@ impl Bar {
             // The right button's release goes to the owner as ordinary
             // input (r4 `mm-click-file-rclick-open`: `M.rup`, `M.ctxmenu`).
             (Pointer::Up(1), _, _) => {
-                crate::DispatchMessageW(msg.addr());
+                crate::DispatchMessageW(nt_types::narrow(msg.addr()));
             }
             _ => {}
         }
@@ -1663,25 +1805,30 @@ pub(crate) fn bar_mouse_loop(owner: u64, lparam: u64) {
 }
 
 fn run_bar(owner: u64, start: Start) {
-    let child = crate::GetWindowLongW(owner, -16) & 0x4000_0000 != 0;
-    let bar = if child { 0 } else { GetMenu(owner) };
+    let child = crate::GetWindowLongW(nt_types::narrow(owner), -16) & 0x4000_0000 != 0;
+    let bar = if child { 0 } else { GetMenu(nt_types::narrow(owner)) };
     if bar == 0 && matches!(start, Start::Mouse(..)) {
         return;
     }
-    let system = GetSystemMenu(owner, 0);
+    let system = GetSystemMenu(nt_types::narrow(owner), 0);
     let wrapper = CreatePopupMenu();
     if wrapper != 0 && system != 0 {
         let empty = [0u16; 1];
-        AppendMenuW(wrapper, MF_STRING_POPUP, system, empty.as_ptr() as u64);
+        AppendMenuW(
+            nt_types::narrow(wrapper),
+            MF_STRING_POPUP,
+            nt_types::narrow(system),
+            nt_types::narrow(empty.as_ptr() as u64),
+        );
     }
     let top_menu = if bar != 0 { bar } else { wrapper };
     if top_menu == 0 || call(op::MENU, &[m::TRACK, owner, top_menu, 1]) == 0 {
         drop_wrapper(wrapper, system);
         return;
     }
-    crate::SendMessageW(owner, WM_ENTERMENULOOP, 0, 0);
-    crate::SendMessageW(owner, WM_INITMENU, top_menu, 0);
-    crate::focus::SetCapture(owner);
+    crate::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 0, 0);
+    crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(top_menu), 0);
+    crate::focus::SetCapture(nt_types::narrow(owner));
     let mut b = Bar {
         owner,
         bar,
@@ -1720,7 +1867,7 @@ fn run_bar(owner: u64, start: Start) {
             break;
         }
         b.lv.tick(tick());
-        if crate::PeekMessageW(msg.addr(), 0, 0, 0, 1) == 0 {
+        if crate::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 1) == 0 {
             crate::MsgWaitForMultipleObjects(0, 0, 0, b.lv.wait_ms(tick()), 0x4FF);
             continue;
         }
@@ -1730,7 +1877,7 @@ fn run_bar(owner: u64, start: Start) {
         let message = field!(msg, Msg.message).read();
         let wparam = field!(msg, Msg.w_param).read();
         // The pointer, read by its screen point (D446).
-        if let Some(p) = pointer_of(message, wparam) {
+        if let Some(p) = pointer_of(message, nt_types::wide(wparam)) {
             let (x, y) = msg_point(msg);
             if let Some(r) = b.pointer(p, x, y, msg_time(msg), msg) {
                 replay = r;
@@ -1743,12 +1890,12 @@ fn run_bar(owner: u64, start: Start) {
                 crate::PostQuitMessage(wparam as i32);
                 true
             }
-            WM_KEYDOWN | WM_SYSKEYDOWN => b.key(wparam as u32, msg),
+            WM_KEYDOWN | WM_SYSKEYDOWN => b.key(nt_types::wide(wparam) as u32, msg),
             WM_CHAR | WM_SYSCHAR => b.character(wparam as u16),
             // The loop owns the keyboard (D415).
             WM_KEYUP | WM_SYSKEYUP | WM_DEADCHAR | WM_SYSDEADCHAR => false,
             _ => {
-                crate::DispatchMessageW(msg.addr());
+                crate::DispatchMessageW(nt_types::narrow(msg.addr()));
                 false
             }
         };
@@ -1759,8 +1906,8 @@ fn run_bar(owner: u64, start: Start) {
     if crate::focus::GetCapture() == owner {
         crate::focus::ReleaseCapture();
     }
-    crate::SendMessageW(owner, WM_MENUSELECT, 0xFFFF_0000, 0);
-    crate::SendMessageW(owner, WM_EXITMENULOOP, 0, 0);
+    crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
+    crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 0, 0);
     let _ = call_e(op::MENU, &[m::TRACK, owner, top_menu, 0]);
     let chosen = b.chosen;
     drop_wrapper(wrapper, system);
@@ -1768,11 +1915,11 @@ fn run_bar(owner: u64, start: Start) {
         let _ = call_e(op::MOUSE, &[nt_types::window::mouse::REPLAY, u64::from(button)]);
     }
     if let Some((menu, i, sys)) = chosen {
-        let id = GetMenuItemID(menu, i);
+        let id = GetMenuItemID(nt_types::narrow(menu), i);
         if sys {
-            crate::PostMessageW(owner, WM_SYSCOMMAND, u64::from(id), 0);
+            crate::PostMessageW(nt_types::narrow(owner), WM_SYSCOMMAND, nt_types::narrow(u64::from(id)), 0);
         } else {
-            crate::PostMessageW(owner, WM_COMMAND, u64::from(id & 0xFFFF), 0);
+            crate::PostMessageW(nt_types::narrow(owner), WM_COMMAND, nt_types::narrow(u64::from(id & 0xFFFF)), 0);
         }
     }
 }
@@ -1783,7 +1930,7 @@ fn drop_wrapper(wrapper: u64, system: u64) {
         return;
     }
     if system != 0 {
-        RemoveMenu(wrapper, 0, MF_BYPOSITION);
+        RemoveMenu(nt_types::narrow(wrapper), 0, MF_BYPOSITION);
     }
-    DestroyMenu(wrapper);
+    DestroyMenu(nt_types::narrow(wrapper));
 }

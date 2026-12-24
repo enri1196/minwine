@@ -8,6 +8,7 @@
 //! 7); nothing is imported statically.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use guest_common::heap::{Block, Family};
@@ -20,7 +21,7 @@ use wasapi::hr;
 use wasapi::props::PKEY_DEVICE_FRIENDLYNAME;
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, vtbl, write_u64};
+use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, vtbl, write_ptr};
 use crate::{base, f};
 
 /// The longest endpoint ID kept (minwine's are 55 units, D480).
@@ -62,7 +63,7 @@ pub fn proc(dll: &str, name: &core::ffi::CStr) -> u64 {
 /// `IUnknown::Release` on `o` (0: nothing).
 pub fn release(o: u64) {
     if o != 0 {
-        call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
+        call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
     }
 }
 
@@ -171,7 +172,11 @@ fn copy_str(p: u64, d: &mut [u16]) {
 /// IMMDevice::GetId into `d`.
 fn device_id(dev: u64, d: &mut [u16]) -> bool {
     let mut s = 0u64;
-    let h = call2(field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.get_id).read(), dev, ptr::addr_of(&mut s)) as u32;
+    let h = call2(
+        nt_types::wide(field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.get_id).read()),
+        dev,
+        ptr::addr_of(&mut s),
+    ) as u32;
     if h != hr::S_OK {
         return false;
     }
@@ -184,20 +189,20 @@ fn device_id(dev: u64, d: &mut [u16]) -> bool {
 fn friendly_name(dev: u64, d: &mut [u16]) {
     d[0] = 0;
     let mut store = 0u64;
-    let open = field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.open_property_store).read();
+    let open = nt_types::wide(field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.open_property_store).read());
     if call3(open, dev, 0, ptr::addr_of(&mut store)) as u32 != hr::S_OK || store == 0 {
         return;
     }
     let mut pv = PropVariant::default();
     let mut key = PKEY_DEVICE_FRIENDLYNAME;
-    let get = field!(vtbl::<IPropertyStoreVtbl>(store), IPropertyStoreVtbl.get_value).read();
+    let get = nt_types::wide(field!(vtbl::<IPropertyStoreVtbl>(store), IPropertyStoreVtbl.get_value).read());
     let pvp = GuestPtr::of(&mut pv);
     if call3(get, store, GuestPtr::of(&mut key).addr(), pvp.addr()) as u32 == hr::S_OK {
         // The store wrote `pv` through its address: read it back the same
         // way.
         let v = pvp.read();
         if v.vt == VT_LPWSTR && v.value != 0 {
-            copy_str(v.value, d);
+            copy_str(nt_types::wide(v.value), d);
         }
         let pvp = pvp.addr();
         let clear = PROP_VARIANT_CLEAR.load(Ordering::Acquire);
@@ -216,13 +221,14 @@ pub fn endpoints(out: &mut [Endpoint]) -> usize {
         return 0;
     }
     let mut coll = 0u64;
-    let enumerate = field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.enum_audio_endpoints).read();
+    let enumerate =
+        nt_types::wide(field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.enum_audio_endpoints).read());
     if call4(enumerate, e, E_RENDER, DEVICE_STATE_ACTIVE, ptr::addr_of(&mut coll)) as u32 != hr::S_OK || coll == 0 {
         return 0;
     }
     let mut count = 0u32;
     call2(
-        field!(vtbl::<IMMDeviceCollectionVtbl>(coll), IMMDeviceCollectionVtbl.get_count).read(),
+        nt_types::wide(field!(vtbl::<IMMDeviceCollectionVtbl>(coll), IMMDeviceCollectionVtbl.get_count).read()),
         coll,
         ptr::addr_of(&mut count),
     );
@@ -233,7 +239,7 @@ pub fn endpoints(out: &mut [Endpoint]) -> usize {
             break;
         }
         let mut dev = 0u64;
-        let item = field!(vtbl::<IMMDeviceCollectionVtbl>(coll), IMMDeviceCollectionVtbl.item).read();
+        let item = nt_types::wide(field!(vtbl::<IMMDeviceCollectionVtbl>(coll), IMMDeviceCollectionVtbl.item).read());
         if call3(item, coll, u64::from(i), ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
             continue;
         }
@@ -257,7 +263,9 @@ pub fn default_id(d: &mut [u16; ID_UNITS]) -> bool {
         return false;
     }
     let mut dev = 0u64;
-    let default = field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.get_default_audio_endpoint).read();
+    let default = nt_types::wide(
+        field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.get_default_audio_endpoint).read(),
+    );
     if call4(default, e, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
         return false;
     }
@@ -274,13 +282,13 @@ pub fn activate_fixed(id: &[u16; ID_UNITS]) -> Result<u64, u32> {
         return Err(hr::E_FAIL);
     }
     let mut dev = 0u64;
-    let get = field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.get_device).read();
+    let get = nt_types::wide(field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.get_device).read());
     let h = call3(get, e, id.as_ptr() as u64, ptr::addr_of(&mut dev)) as u32;
     if h != hr::S_OK || dev == 0 {
         return Err(h);
     }
     let mut c = 0u64;
-    let activate = field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.activate).read();
+    let activate = nt_types::wide(field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.activate).read());
     let h = call5(activate, dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
     release(dev);
     if h == hr::S_OK && c != 0 { Ok(c) } else { Err(h) }
@@ -306,11 +314,13 @@ pub fn activate_following() -> Result<u64, u32> {
     k::WaitForSingleObject(ev, u32::MAX);
     let mut result = 0u32;
     let mut c = 0u64;
-    let get = field!(
-        vtbl::<IActivateAudioInterfaceAsyncOperationVtbl>(op),
-        IActivateAudioInterfaceAsyncOperationVtbl.get_activate_result
-    )
-    .read();
+    let get = nt_types::wide(
+        field!(
+            vtbl::<IActivateAudioInterfaceAsyncOperationVtbl>(op),
+            IActivateAudioInterfaceAsyncOperationVtbl.get_activate_result
+        )
+        .read(),
+    );
     call3(get, op, ptr::addr_of(&mut result), ptr::addr_of(&mut c));
     release(op);
     if result == hr::S_OK && c != 0 {
@@ -334,39 +344,47 @@ fn make_handler() {
     if ev == 0 {
         return;
     }
-    let unknown = IUnknownVtbl { query_interface: f!(qi), add_ref: f!(add_ref), release: f!(release_m) };
-    GuestPtr::<Vtbl>::new(vt.addr()).write(Vtbl { unknown, activate_completed: f!(activate_completed) });
-    write_u64(o.addr(), vt.addr());
+    let unknown = IUnknownVtbl {
+        query_interface: nt_types::narrow(f!(qi)),
+        add_ref: nt_types::narrow(f!(add_ref)),
+        release: nt_types::narrow(f!(release_m)),
+    };
+    GuestPtr::<Vtbl>::new(vt.addr())
+        .write(Vtbl { unknown, activate_completed: nt_types::narrow(f!(activate_completed)) });
+    write_ptr(o.addr(), vt.addr());
     ACTIVATED.store(ev, Ordering::Release);
     // The static object and its vtable live as long as the process.
     let _ = vt.into_raw();
     HANDLER.store(o.into_raw(), Ordering::Release);
 }
 
-extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     let want = GuestPtr::<Guid>::new(iid).read();
     let known = [g::IID_IUNKNOWN, g::IID_IACTIVATEAUDIOINTERFACECOMPLETIONHANDLER, g::IID_IAGILEOBJECT];
     if known.contains(&want) {
-        write_u64(out, this);
+        write_ptr(out, this);
         hr::S_OK
     } else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         hr::E_NOINTERFACE
     }
 }
 
-extern "system" fn add_ref(_this: u64) -> u32 {
+extern "system" fn add_ref(_this: Ptr) -> u32 {
     1
 }
 
-extern "system" fn release_m(_this: u64) -> u32 {
+extern "system" fn release_m(_this: Ptr) -> u32 {
     1
 }
 
-extern "system" fn activate_completed(_this: u64, _op: u64) -> u32 {
+extern "system" fn activate_completed(_this: Ptr, _op: Ptr) -> u32 {
     k::SetEvent(ACTIVATED.load(Ordering::Acquire));
     hr::S_OK
 }

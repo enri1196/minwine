@@ -1,0 +1,5 @@
+# M11, D1146, self-checking (tests/guest-progs/m11_wow64_winsock_address_text.c): m11_winsock_address_text
+# built for x86: address text. No goldens: it must exit 0 (D49).
+exe = m11_wow64_winsock_address_text.exe
+since = M11
+oracle = no

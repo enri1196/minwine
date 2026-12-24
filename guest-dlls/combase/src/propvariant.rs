@@ -13,11 +13,12 @@ use crate::base;
 use crate::errorinfo::bstr_free;
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, GuestPtr, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, read_ptr, write_ptr};
+use nt_types::Ptr;
 
 // `com::propvariant`'s strides are these structs' sizes.
 const _: () = assert!(size_of::<PropVariant>() as u64 == pv::SIZE);
-const _: () = assert!(size_of::<ClipData>() == 16);
+const _: () = assert!(size_of::<ClipData>() == nt_types::pick(16, 12));
 
 /// The PROPVARIANT at `v`.
 fn var(v: u64) -> GuestPtr<PropVariant> {
@@ -26,7 +27,7 @@ fn var(v: u64) -> GuestPtr<PropVariant> {
 
 /// The value or the pointer.
 fn value(v: u64) -> u64 {
-    field!(var(v), PropVariant.value).read()
+    nt_types::wide(field!(var(v), PropVariant.value).read())
 }
 
 /// A counted arm's count (`cElems`, `cbSize`): the value's low `DWORD`.
@@ -36,7 +37,7 @@ fn count(v: u64) -> u32 {
 
 /// A counted arm's pointer (`pBlobData`, `pElems`).
 fn data(v: u64) -> u64 {
-    field!(var(v), PropVariant.data).read()
+    nt_types::wide(field!(var(v), PropVariant.data).read())
 }
 
 fn release(p: u64) {
@@ -83,7 +84,7 @@ fn safe_array_copy() -> u64 {
 /// Free a `CLIPDATA` block's data (its `pClipData`).
 fn free_clip_data(clip: u64) {
     if clip != 0 {
-        drop(CoTaskBlock::from_raw(field!(GuestPtr::<ClipData>::new(clip), ClipData.clip_data).read()));
+        drop(CoTaskBlock::from_raw(nt_types::wide(field!(GuestPtr::<ClipData>::new(clip), ClipData.clip_data).read())));
     }
 }
 
@@ -111,7 +112,7 @@ fn free(v: u64, plan: Plan, depth: u32) {
         }
         Plan::VersionedStream => {
             if p != 0 {
-                release(field!(GuestPtr::<VersionedStream>::new(p), VersionedStream.stream).read());
+                release(nt_types::wide(field!(GuestPtr::<VersionedStream>::new(p), VersionedStream.stream).read()));
             }
             drop(CoTaskBlock::from_raw(p));
         }
@@ -122,8 +123,8 @@ fn free(v: u64, plan: Plan, depth: u32) {
                     let e = elems + i * size;
                     match each {
                         Element::Nothing => {}
-                        Element::Bstr => bstr_free(read_u64(e)),
-                        Element::CoTask => drop(CoTaskBlock::from_raw(read_u64(e))),
+                        Element::Bstr => bstr_free(read_ptr(e)),
+                        Element::CoTask => drop(CoTaskBlock::from_raw(read_ptr(e))),
                         Element::ClipData => free_clip_data(e),
                         // Each element as PropVariantClear clears it, its
                         // result not kept (Wine's order).
@@ -164,7 +165,8 @@ fn clear(v: u64, depth: u32) -> u32 {
 /// D435). The elements of a vector of PROPVARIANTs are cleared each the
 /// same way, their results not kept.
 #[unsafe(no_mangle)]
-pub extern "system" fn PropVariantClear(v: u64) -> u32 {
+pub extern "system" fn PropVariantClear(v: Ptr) -> u32 {
+    let v = nt_types::wide(v);
     if v == 0 {
         return hr::S_OK;
     }
@@ -214,10 +216,10 @@ fn bstr_copy(p: u64) -> Result<u64, u32> {
 fn clip_copy(dst: u64, src: u64) -> Result<(), u32> {
     let (s, d) = (GuestPtr::<ClipData>::new(src), GuestPtr::<ClipData>::new(dst));
     let size = field!(s, ClipData.size).read();
-    let data = co_task_copy(field!(s, ClipData.clip_data).read(), u64::from(size.saturating_sub(4)))?;
+    let data = co_task_copy(nt_types::wide(field!(s, ClipData.clip_data).read()), u64::from(size.saturating_sub(4)))?;
     field!(d, ClipData.size).write(size);
     field!(d, ClipData.clip_fmt).write(field!(s, ClipData.clip_fmt).read());
-    field!(d, ClipData.clip_data).write(data);
+    field!(d, ClipData.clip_data).write(nt_types::narrow(data));
     Ok(())
 }
 
@@ -226,7 +228,7 @@ fn clip_copy(dst: u64, src: u64) -> Result<(), u32> {
 /// free: each pointer is either the copy or NULL.
 fn deep_copy(dst: u64, src: u64, vt: u16, plan: Plan, depth: u32) -> Result<(), u32> {
     let v = value(src);
-    let set = |p: u64| field!(var(dst), PropVariant.value).write(p);
+    let set = |p: u64| field!(var(dst), PropVariant.value).write(nt_types::narrow(p));
     match plan {
         Plan::Nothing => {}
         Plan::Bstr => {
@@ -244,7 +246,7 @@ fn deep_copy(dst: u64, src: u64, vt: u16, plan: Plan, depth: u32) -> Result<(), 
         Plan::Blob => {
             field!(var(dst), PropVariant.data).write(0);
             let d = co_task_copy(data(src), u64::from(count(src)))?;
-            field!(var(dst), PropVariant.data).write(d);
+            field!(var(dst), PropVariant.data).write(nt_types::narrow(d));
         }
         Plan::Interface => {
             if v != 0 {
@@ -267,7 +269,7 @@ fn deep_copy(dst: u64, src: u64, vt: u16, plan: Plan, depth: u32) -> Result<(), 
                 let c = co_task_copy(v, size_of::<VersionedStream>() as u64)?;
                 let stream = field!(GuestPtr::<VersionedStream>::new(c), VersionedStream.stream).read();
                 if stream != 0 {
-                    base::add_ref(stream);
+                    base::add_ref(nt_types::wide(stream));
                 }
                 set(c);
             }
@@ -303,13 +305,13 @@ fn deep_copy(dst: u64, src: u64, vt: u16, plan: Plan, depth: u32) -> Result<(), 
             } else {
                 ptr::fill(copy, total, 0);
             }
-            field!(var(dst), PropVariant.data).write(b.into_raw());
+            field!(var(dst), PropVariant.data).write(nt_types::narrow(b.into_raw()));
             for i in 0..n {
                 let (d, e) = (copy + i * size, elems + i * size);
                 match each {
                     Element::Nothing => {}
-                    Element::Bstr => write_u64(d, bstr_copy(read_u64(e))?),
-                    Element::CoTask => write_u64(d, string_copy(read_u64(e), vt & !pv::VT_VECTOR == pv::VT_LPWSTR)?),
+                    Element::Bstr => write_ptr(d, bstr_copy(read_ptr(e))?),
+                    Element::CoTask => write_ptr(d, string_copy(read_ptr(e), vt & !pv::VT_VECTOR == pv::VT_LPWSTR)?),
                     Element::ClipData => clip_copy(d, e)?,
                     Element::PropVariant => {
                         let r = copy_into(d, e, depth + 1);
@@ -352,6 +354,8 @@ fn copy_into(dst: u64, src: u64, depth: u32) -> u32 {
 /// `PropVariantClear` refuses is `STG_E_INVALIDPARAMETER` with `pvarDest`
 /// zeroed (inferred); out of memory is `E_OUTOFMEMORY`.
 #[unsafe(no_mangle)]
-pub extern "system" fn PropVariantCopy(dst: u64, src: u64) -> u32 {
+pub extern "system" fn PropVariantCopy(dst: Ptr, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     copy_into(dst, src, 0)
 }

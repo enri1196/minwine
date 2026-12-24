@@ -25,7 +25,7 @@
 use super::{FileTime, Guid};
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `SAFEARRAYBOUND` (`oaidl.h`): one dimension's element count and lower
     /// bound. Before: oleaut32 `safearray.rs` `bound()` and `descriptor`
     /// (`b`, `b + 4`), `SafeArrayCreate`'s reads of the caller's array.
@@ -33,14 +33,14 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SafeArrayBound {
         /// `cElements`.
-        pub elements: u32 = 0,
+        pub elements: u32 = 0 | 0x0,
         /// `lLbound`.
-        pub lbound: i32 = 4,
+        pub lbound: i32 = 4 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
     /// `SAFEARRAY` (`oaidl.h`) with its first bound: the descriptor holds
     /// `cDims` bounds from `rgsabound` on, the last dimension first (D321),
     /// so its size is 24 + 8 * `cDims` (`descriptor_size`). Before: oleaut32
@@ -50,20 +50,20 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SafeArray {
         /// `cDims`.
-        pub dims: u16 = 0,
+        pub dims: u16 = 0 | 0x0,
         /// `fFeatures` (`FADF_*`).
-        pub features: u16 = 2,
+        pub features: u16 = 2 | 0x2,
         /// `cbElements`: one element's size.
-        pub element_size: u32 = 4,
+        pub element_size: u32 = 4 | 0x4,
         /// `cLocks`.
-        pub locks: u32 = 8,
+        pub locks: u32 = 8 | 0x8,
         /// The hole before `pvData`; zero in what oleaut32 makes (its
         /// block is allocated zeroed).
-        pub _pad0: u32 = 12,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0xC,
         /// `pvData`.
-        pub data: u64 = 16,
+        pub data: crate::Ptr = 16 | 0xC,
         /// `rgsabound`: the first of `cDims` bounds.
-        pub bounds: [SafeArrayBound; 1] = 24,
+        pub bounds: [SafeArrayBound; 1] = 24 | 0x10,
     }
 }
 
@@ -76,7 +76,7 @@ impl SafeArray {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 16, no_padding, plain)]
     /// The 16 bytes oleaut32 keeps right before a SAFEARRAY descriptor, in
     /// the same heap block (D321, D693). No SDK header declares it; its
     /// layout is Windows' as run r5 shows it, and programs read it at
@@ -94,9 +94,9 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SafeArrayPrefix {
         /// Zero, or the IID's first 12 bytes.
-        pub iid_head: [u8; 12] = 0,
+        pub iid_head: [u8; 12] = 0 | 0,
         /// The `VARTYPE`, or the IID's last 4 bytes.
-        pub vartype: u32 = 12,
+        pub vartype: u32 = 12 | 12,
     }
 }
 
@@ -118,6 +118,7 @@ impl SafeArrayPrefix {
     }
 }
 
+#[cfg(target_pointer_width = "64")]
 crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `VARIANT` (`oaidl.h`): `vt`, three reserved words, then the 16-byte
@@ -141,20 +142,40 @@ crate::abi_struct! {
     }
 }
 
+#[cfg(target_pointer_width = "32")]
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 16, no_padding, plain)]
+    /// `VARIANT` (`oaidl.h`) in x86 (D1127, D1133): `vt`, three reserved
+    /// words, then the 8-byte union. `value` is the whole union: an 8-byte
+    /// scalar, or a pointer in its low dword; `BRECORD.pRecInfo` is its
+    /// high dword. The union overlaps in x86, so it is not the x64
+    /// structure with x86 offsets, and there is no `record_info` field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Variant {
+        pub vt: u16 = 0,
+        /// `wReserved1` to `wReserved3`, kept as the program wrote them.
+        pub reserved: [u16; 3] = 2,
+        /// The union's 8 bytes.
+        pub value: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 0xc, no_padding, plain)]
     /// `IUnknownVtbl` (`unknwn.h`): the three methods every COM interface's
     /// vtable starts with. Before: `read_u64(vtable + 8 * slot)` with slots
     /// 0 to 2 (oleaut32 `variant.rs` `add_ref`/`release`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IUnknownVtbl {
-        pub query_interface: u64 = 0,
-        pub add_ref: u64 = 8,
-        pub release: u64 = 16,
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
     }
 }
 
+#[cfg(target_pointer_width = "64")]
 crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `PROPVARIANT` (`propidlbase.h`): `vt`, three reserved words, then
@@ -177,6 +198,30 @@ crate::abi_struct! {
         pub value: u64 = 8,
         /// The union's last 8 bytes: a counted arm's pointer.
         pub data: u64 = 16,
+    }
+}
+
+#[cfg(target_pointer_width = "32")]
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `PROPVARIANT` (`propidlbase.h`) in x86 (D1127, D1133): `vt`, three
+    /// reserved words, then the 8-byte union as two dwords. `value` is the
+    /// first: every pointer arm, a scalar of 4 bytes or fewer, and the
+    /// count of the counted arms; `data` is the second: the counted arms'
+    /// pointer, and the high half of an 8-byte scalar (`hVal`, `dblVal`,
+    /// `filetime`). The union overlaps in x86, so it is not the x64
+    /// structure with x86 offsets: code that copies a whole variant copies
+    /// [`PropVariant::SIZE`](crate::abi::Plain::SIZE) bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PropVariant {
+        pub vt: u16 = 0,
+        /// `wReserved1` to `wReserved3`.
+        pub reserved: [u16; 3] = 2,
+        /// The union's first dword: the pointer, the scalar or the count.
+        pub value: u32 = 8,
+        /// The union's second dword: a counted arm's pointer.
+        pub data: u32 = 12,
     }
 }
 
@@ -212,7 +257,7 @@ impl PropertyKey {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0xC, no_padding, plain)]
     /// `CLIPDATA` (`propidlbase.h`). Before: combase `propvariant.rs`
     /// `free_clip_data`'s `pClipData` at 8, and the 16-byte stride of a
     /// `VT_VECTOR | VT_CF` in `com::propvariant`.
@@ -220,30 +265,30 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ClipData {
         /// `cbSize`.
-        pub size: u32 = 0,
+        pub size: u32 = 0 | 0x0,
         /// `ulClipFmt`.
-        pub clip_fmt: i32 = 4,
+        pub clip_fmt: i32 = 4 | 0x4,
         /// `pClipData`.
-        pub clip_data: u64 = 8,
+        pub clip_data: crate::Ptr = 8 | 0x8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x14, no_padding, plain)]
     /// `VERSIONEDSTREAM` (`propidlbase.h`). Before: combase
     /// `propvariant.rs`'s `pStream` at 16.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct VersionedStream {
         /// `guidVersion`.
-        pub guid_version: Guid = 0,
+        pub guid_version: Guid = 0 | 0x0,
         /// `pStream`.
-        pub stream: u64 = 16,
+        pub stream: crate::Ptr = 16 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0xC, no_padding, plain)]
     /// `MULTI_QI` (`objidl.h`): one interface `CoCreateInstanceEx` asks
     /// for. Before: combase `activate.rs` `CoCreateInstanceEx`'s 24-byte
     /// stride, `pIID` at 0, `pItf` at 8 and `hr` at 16.
@@ -251,60 +296,60 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MultiQi {
         /// `pIID`.
-        pub iid: u64 = 0,
+        pub iid: crate::Ptr = 0 | 0x0,
         /// `pItf`.
-        pub itf: u64 = 8,
+        pub itf: crate::Ptr = 8 | 0x4,
         /// `hr`.
-        pub hr: u32 = 16,
+        pub hr: u32 = 16 | 0x8,
         /// The tail padding, as the program left it (never written).
-        pub _pad0: u32 = 20,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding, plain)]
+    #[layout(size = 80, x86 = 0x48, no_padding, plain)]
     /// `STATSTG` (`objidl.h`). Before: combase `stream.rs` `stat`, which
     /// zeroed 80 bytes and wrote `type` at 8 and `cbSize` at 16.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StatStg {
         /// `pwcsName`.
-        pub name: u64 = 0,
+        pub name: crate::Ptr = 0 | 0x0,
         /// `type` (`STGTY_*`).
-        pub kind: u32 = 8,
+        pub kind: u32 = 8 | 0x4,
         /// The hole before `cbSize`.
-        pub _pad0: u32 = 12,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0x8,
         /// `cbSize`.
-        pub size: u64 = 16,
-        pub mtime: FileTime = 24,
-        pub ctime: FileTime = 32,
-        pub atime: FileTime = 40,
+        pub size: u64 = 16 | 0x8,
+        pub mtime: FileTime = 24 | 0x10,
+        pub ctime: FileTime = 32 | 0x18,
+        pub atime: FileTime = 40 | 0x20,
         /// `grfMode`.
-        pub mode: u32 = 48,
+        pub mode: u32 = 48 | 0x28,
         /// `grfLocksSupported`.
-        pub locks_supported: u32 = 52,
-        pub clsid: Guid = 56,
+        pub locks_supported: u32 = 52 | 0x2C,
+        pub clsid: Guid = 56 | 0x30,
         /// `grfStateBits`.
-        pub state_bits: u32 = 72,
-        pub reserved: u32 = 76,
+        pub state_bits: u32 = 72 | 0x40,
+        pub reserved: u32 = 76 | 0x44,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
     /// `IClassFactoryVtbl` (`unknwn.h`). Before: combase `activate.rs`
     /// `create_here`'s slot 3 (`CreateInstance`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IClassFactoryVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub create_instance: u64 = 24,
-        pub lock_server: u64 = 32,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub create_instance: crate::Ptr = 24 | 0xc,
+        pub lock_server: crate::Ptr = 32 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
     /// `ISequentialStreamVtbl` (`objidlbase.h`). Before: combase
     /// `marshal.rs`'s slots 3 (`Read`: `read_objref`, the dispatcher) and
     /// 4 (`Write`: `stream_write`, `s_copyto`, the dispatcher) and
@@ -312,82 +357,127 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ISequentialStreamVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub read: u64 = 24,
-        pub write: u64 = 32,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub read: crate::Ptr = 24 | 0xc,
+        pub write: crate::Ptr = 32 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x20, no_padding, plain)]
     /// `IShellItemVtbl` (`shobjidl.h`): shell32's shell items' vtable,
     /// which shell32 `idl.rs` builds once. Before: a `[u64; 8]` written at
     /// `8 * i`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IShellItemVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub bind_to_handler: u64 = 24,
-        pub get_parent: u64 = 32,
-        pub get_display_name: u64 = 40,
-        pub get_attributes: u64 = 48,
-        pub compare: u64 = 56,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub bind_to_handler: crate::Ptr = 24 | 0xc,
+        pub get_parent: crate::Ptr = 32 | 0x10,
+        pub get_display_name: crate::Ptr = 40 | 0x14,
+        pub get_attributes: crate::Ptr = 48 | 0x18,
+        pub compare: crate::Ptr = 56 | 0x1c,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 112, no_padding, plain)]
+    #[layout(size = 168, x86 = 0x54, no_padding, plain)]
+    /// `IShellLinkVtbl` (`shobjidl_core.h`): of `IShellLinkW` and
+    /// `IShellLinkA`, which differ in their strings only (D1139).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IShellLinkVtbl {
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_path: crate::Ptr = 24 | 0xc,
+        pub get_id_list: crate::Ptr = 32 | 0x10,
+        pub set_id_list: crate::Ptr = 40 | 0x14,
+        pub get_description: crate::Ptr = 48 | 0x18,
+        pub set_description: crate::Ptr = 56 | 0x1c,
+        pub get_working_directory: crate::Ptr = 64 | 0x20,
+        pub set_working_directory: crate::Ptr = 72 | 0x24,
+        pub get_arguments: crate::Ptr = 80 | 0x28,
+        pub set_arguments: crate::Ptr = 88 | 0x2c,
+        pub get_hotkey: crate::Ptr = 96 | 0x30,
+        pub set_hotkey: crate::Ptr = 104 | 0x34,
+        pub get_show_cmd: crate::Ptr = 112 | 0x38,
+        pub set_show_cmd: crate::Ptr = 120 | 0x3c,
+        pub get_icon_location: crate::Ptr = 128 | 0x40,
+        pub set_icon_location: crate::Ptr = 136 | 0x44,
+        pub set_relative_path: crate::Ptr = 144 | 0x48,
+        pub resolve: crate::Ptr = 152 | 0x4c,
+        pub set_path: crate::Ptr = 160 | 0x50,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x24, no_padding, plain)]
+    /// `IPersistFileVtbl` (`objidl.h`) with `IPersist`'s method (D1139).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPersistFileVtbl {
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_class_id: crate::Ptr = 24 | 0xc,
+        pub is_dirty: crate::Ptr = 32 | 0x10,
+        pub load: crate::Ptr = 40 | 0x14,
+        pub save: crate::Ptr = 48 | 0x18,
+        pub save_completed: crate::Ptr = 56 | 0x1c,
+        pub get_cur_file: crate::Ptr = 64 | 0x20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 112, x86 = 0x38, no_padding, plain)]
     /// `IStreamVtbl` (`objidlbase.h`). Before: combase `stream.rs`
     /// `rewind`'s slot 5 (`Seek`) and `marshal.rs` `dispatch`'s 5, 6, 8 to
     /// 13.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IStreamVtbl {
-        pub sequential: ISequentialStreamVtbl = 0,
-        pub seek: u64 = 40,
-        pub set_size: u64 = 48,
-        pub copy_to: u64 = 56,
-        pub commit: u64 = 64,
-        pub revert: u64 = 72,
-        pub lock_region: u64 = 80,
-        pub unlock_region: u64 = 88,
-        pub stat: u64 = 96,
-        pub clone: u64 = 104,
+        pub sequential: ISequentialStreamVtbl = 0 | 0x0,
+        pub seek: crate::Ptr = 40 | 0x14,
+        pub set_size: crate::Ptr = 48 | 0x18,
+        pub copy_to: crate::Ptr = 56 | 0x1c,
+        pub commit: crate::Ptr = 64 | 0x20,
+        pub revert: crate::Ptr = 72 | 0x24,
+        pub lock_region: crate::Ptr = 80 | 0x28,
+        pub unlock_region: crate::Ptr = 88 | 0x2c,
+        pub stat: crate::Ptr = 96 | 0x30,
+        pub clone: crate::Ptr = 104 | 0x34,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x18, no_padding, plain)]
     /// `IClientSecurityVtbl` (`objidl.h`). Before: combase `marshal.rs`
     /// `CoQueryProxyBlanket`'s slot 3 (`QueryBlanket`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IClientSecurityVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub query_blanket: u64 = 24,
-        pub set_blanket: u64 = 32,
-        pub copy_proxy: u64 = 40,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub query_blanket: crate::Ptr = 24 | 0xc,
+        pub set_blanket: crate::Ptr = 32 | 0x10,
+        pub copy_proxy: crate::Ptr = 40 | 0x14,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x20, no_padding, plain)]
     /// `IPropertyStoreVtbl` (`propsys.h`). Before: winmm `com.rs`
     /// `friendly_name`'s `method(store, 5)` (`GetValue`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IPropertyStoreVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_count: u64 = 24,
-        pub get_at: u64 = 32,
-        pub get_value: u64 = 40,
-        pub set_value: u64 = 48,
-        pub commit: u64 = 56,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_count: crate::Ptr = 24 | 0xc,
+        pub get_at: crate::Ptr = 32 | 0x10,
+        pub get_value: crate::Ptr = 40 | 0x14,
+        pub set_value: crate::Ptr = 48 | 0x18,
+        pub commit: crate::Ptr = 56 | 0x1c,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, x86 = 0x14, no_padding)]
     /// `FORMATETC` (`objidl.h`): a clipboard format, its target device, its
     /// aspect, its page and the media it may come in. Before: ole32
     /// `dragdrop.rs` `ask_formats`, a zeroed `[u8; 32]` (`cfFormat` at 0,
@@ -396,24 +486,24 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FormatEtc {
         /// `CLIPFORMAT cfFormat`.
-        pub cf_format: u16 = 0,
+        pub cf_format: u16 = 0 | 0x0,
         /// The hole before `ptd`; zero.
-        pub _pad0: u16 = 2,
-        pub _pad1: u32 = 4,
+        pub _pad0: u16 = 2 | 0x2,
+        pub _pad1: [u8; crate::pick(4, 0)] = 4 | 0x4,
         /// `DVTARGETDEVICE *ptd`.
-        pub ptd: u64 = 8,
+        pub ptd: crate::Ptr = 8 | 0x4,
         /// `DVASPECT_*`.
-        pub aspect: u32 = 16,
-        pub lindex: i32 = 20,
+        pub aspect: u32 = 16 | 0x8,
+        pub lindex: i32 = 20 | 0xC,
         /// `TYMED_*`.
-        pub tymed: u32 = 24,
+        pub tymed: u32 = 24 | 0x10,
         /// The tail padding; zero.
-        pub _pad2: u32 = 28,
+        pub _pad2: [u8; crate::pick(4, 0)] = 28 | 0x14,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0xC, no_padding, plain)]
     /// `STGMEDIUM` (`objidl.h`): the medium's type, the union of its
     /// handles, and the object to release in its place. Before: ole32
     /// `lib.rs` `ReleaseStgMedium` (`tymed` at 0, the handle at 8,
@@ -422,79 +512,79 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StgMedium {
         /// `TYMED_*`.
-        pub tymed: u32 = 0,
+        pub tymed: u32 = 0 | 0x0,
         /// The hole before the union, as the program wrote it.
-        pub _pad0: u32 = 4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
         /// The union: `hGlobal`, `lpszFileName`, `pstm`, `pstg` or a GDI
         /// handle, as `tymed` says.
-        pub handle: u64 = 8,
+        pub handle: crate::Ptr = 8 | 0x4,
         /// `pUnkForRelease`.
-        pub unk_for_release: u64 = 16,
+        pub unk_for_release: crate::Ptr = 16 | 0x8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
     /// `IDropSourceVtbl` (`oleidl.h`). Before: ole32 `dragdrop.rs`'s
     /// `QUERY_CONTINUE_DRAG` (3) and `GIVE_FEEDBACK` (4) slots.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IDropSourceVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub query_continue_drag: u64 = 24,
-        pub give_feedback: u64 = 32,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub query_continue_drag: crate::Ptr = 24 | 0xc,
+        pub give_feedback: crate::Ptr = 32 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
     /// `IDropTargetVtbl` (`oleidl.h`). Before: ole32 `dragdrop.rs`'s
     /// `DRAG_ENTER` (3), `DRAG_OVER` (4), `DRAG_LEAVE` (5) and `DROP` (6)
     /// slots.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IDropTargetVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub drag_enter: u64 = 24,
-        pub drag_over: u64 = 32,
-        pub drag_leave: u64 = 40,
-        pub drop: u64 = 48,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub drag_enter: crate::Ptr = 24 | 0xc,
+        pub drag_over: crate::Ptr = 32 | 0x10,
+        pub drag_leave: crate::Ptr = 40 | 0x14,
+        pub drop: crate::Ptr = 48 | 0x18,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding, plain)]
+    #[layout(size = 96, x86 = 0x30, no_padding, plain)]
     /// `IDataObjectVtbl` (`objidl.h`). Before: ole32 `dragdrop.rs`'s
     /// `QUERY_GET_DATA` (5) and `ENUM_FORMAT_ETC` (8) slots.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IDataObjectVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_data: u64 = 24,
-        pub get_data_here: u64 = 32,
-        pub query_get_data: u64 = 40,
-        pub get_canonical_format_etc: u64 = 48,
-        pub set_data: u64 = 56,
-        pub enum_format_etc: u64 = 64,
-        pub d_advise: u64 = 72,
-        pub d_unadvise: u64 = 80,
-        pub enum_d_advise: u64 = 88,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_data: crate::Ptr = 24 | 0xc,
+        pub get_data_here: crate::Ptr = 32 | 0x10,
+        pub query_get_data: crate::Ptr = 40 | 0x14,
+        pub get_canonical_format_etc: crate::Ptr = 48 | 0x18,
+        pub set_data: crate::Ptr = 56 | 0x1c,
+        pub enum_format_etc: crate::Ptr = 64 | 0x20,
+        pub d_advise: crate::Ptr = 72 | 0x24,
+        pub d_unadvise: crate::Ptr = 80 | 0x28,
+        pub enum_d_advise: crate::Ptr = 88 | 0x2c,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x20, no_padding, plain)]
     /// `IRunnableObjectVtbl` (`objidl.h`). Before: ole32 `lib.rs`
     /// `OleRun`'s slot 4 (`Run`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IRunnableObjectVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_running_class: u64 = 24,
-        pub run: u64 = 32,
-        pub is_running: u64 = 40,
-        pub lock_running: u64 = 48,
-        pub set_contained_object: u64 = 56,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_running_class: crate::Ptr = 24 | 0xc,
+        pub run: crate::Ptr = 32 | 0x10,
+        pub is_running: crate::Ptr = 40 | 0x14,
+        pub lock_running: crate::Ptr = 48 | 0x18,
+        pub set_contained_object: crate::Ptr = 56 | 0x1c,
     }
 }
 

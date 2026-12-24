@@ -15,6 +15,7 @@ use crt::fileinfo;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{FileTime, Win32FindDataW};
+use nt_types::{Ptr, SPtr};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE, State};
 use crate::files::{stat_wide, store_stat32, store_stat32i64, wide_result, with_wide_in};
@@ -66,7 +67,7 @@ fn getdrive_in(st: State) -> i32 {
 
 twin! {
     /// `int _wmkdir(const wchar_t *dirname)`: `EEXIST` or `ENOENT` on failure.
-    _wmkdir, _o__wmkdir => wmkdir_in(path: u64) -> i32
+    _wmkdir, _o__wmkdir => wmkdir_in(path: Ptr) -> i32
 }
 
 fn wmkdir_in(st: State, path: u64) -> i32 {
@@ -91,13 +92,13 @@ fn mkdir_in(st: State, path: u64) -> i32 {
 
 twin! {
     /// `int _mkdir(const char *dirname)`
-    _mkdir, _o__mkdir => mkdir_in(path: u64) -> i32
+    _mkdir, _o__mkdir => mkdir_in(path: Ptr) -> i32
 }
 
 twin! {
     /// `int _wrmdir(const wchar_t *dirname)`: Learn's `ENOTEMPTY` covers a
     /// directory that is not empty and a name that is not a directory.
-    _wrmdir, _o__wrmdir => wrmdir_in(path: u64) -> i32
+    _wrmdir, _o__wrmdir => wrmdir_in(path: Ptr) -> i32
 }
 
 fn wrmdir_in(st: State, path: u64) -> i32 {
@@ -127,7 +128,7 @@ fn rmdir_in(st: State, path: u64) -> i32 {
 twin! {
     /// `int _rmdir(const char *dirname)`: see [`rmdir_in`]; the twin converts
     /// in the OS locale.
-    _rmdir, _o__rmdir => rmdir_in(path: u64) -> i32
+    _rmdir, _o__rmdir => rmdir_in(path: Ptr) -> i32
 }
 
 /// `_chdir` and `_wchdir` (D893, Learn "_chdir, _wchdir"): 0, or -1 with
@@ -151,12 +152,12 @@ fn chdir_in(st: State, path: u64) -> i32 {
 twin! {
     /// `int _chdir(const char *dirname)`: see [`wchdir_in`]; the twin converts
     /// in the OS locale.
-    _chdir, _o__chdir => chdir_in(path: u64) -> i32
+    _chdir, _o__chdir => chdir_in(path: Ptr) -> i32
 }
 
 twin! {
     /// `int _wchdir(const wchar_t *dirname)`: see [`wchdir_in`].
-    _wchdir, _o__wchdir => wchdir_in(path: u64) -> i32
+    _wchdir, _o__wchdir => wchdir_in(path: Ptr) -> i32
 }
 
 /// `ERROR_INVALID_DRIVE`.
@@ -213,7 +214,7 @@ fn getdiskfree_in(st: State, drive: u32, out: u64) -> u32 {
 twin! {
     /// `unsigned _getdiskfree(unsigned drive, struct _diskfree_t *driveinfo)`:
     /// see [`getdiskfree_in`].
-    _getdiskfree, _o__getdiskfree => getdiskfree_in(drive: u32, out: u64) -> u32
+    _getdiskfree, _o__getdiskfree => getdiskfree_in(drive: u32, out: Ptr) -> u32
 }
 
 /// `unsigned long _getdrives(void)` (D893): `GetLogicalDrives`, A: in bit
@@ -227,7 +228,7 @@ pub extern "C" fn _getdrives() -> u32 {
 twin! {
     /// `int _wchmod(const wchar_t *filename, int pmode)`: only `_S_IWRITE`
     /// matters, as the read-only attribute.
-    _wchmod, _o__wchmod => wchmod_in(path: u64, pmode: i32) -> i32
+    _wchmod, _o__wchmod => wchmod_in(path: Ptr, pmode: i32) -> i32
 }
 
 fn wchmod_in(st: State, path: u64, pmode: i32) -> i32 {
@@ -255,7 +256,7 @@ fn chmod_in(st: State, path: u64, pmode: i32) -> i32 {
 
 twin! {
     /// `int _chmod(const char *filename, int pmode)`: see [`chmod_in`].
-    _chmod, _o__chmod => chmod_in(path: u64, pmode: i32) -> i32
+    _chmod, _o__chmod => chmod_in(path: Ptr, pmode: i32) -> i32
 }
 
 /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: with a NULL buffer, a
@@ -296,7 +297,7 @@ fn wide_dir_into(st: State, buffer: u64, maxlen: i32, dir: Option<u64>) -> u64 {
 
 twin! {
     /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: see [`wgetcwd_in`].
-    _wgetcwd, _o__wgetcwd => wgetcwd_in(buffer: u64, maxlen: i32) -> u64
+    _wgetcwd, _o__wgetcwd => wgetcwd_in(buffer: Ptr, maxlen: i32) -> u64
 }
 
 /// `char *_getcwd(char *buffer, int maxlen)` (D892): `_wgetcwd` with the
@@ -340,7 +341,7 @@ fn narrow_dir_into(st: State, buffer: u64, maxlen: i32, dir: Option<u64>) -> u64
 twin! {
     /// `char *_getcwd(char *buffer, int maxlen)`: see [`getcwd_in`]; the twin
     /// converts in the OS locale.
-    _getcwd, _o__getcwd => getcwd_in(buffer: u64, maxlen: i32) -> u64
+    _getcwd, _o__getcwd => getcwd_in(buffer: Ptr, maxlen: i32) -> u64
 }
 
 /// `GetDriveTypeW`'s `DRIVE_NO_ROOT_DIR`: no such drive.
@@ -389,19 +390,19 @@ fn getdcwd_in(st: State, drive: i32, buffer: u64, maxlen: i32) -> u64 {
 twin! {
     /// `char *_getdcwd(int drive, char *buffer, int maxlen)`: see
     /// [`getdcwd_in`]; the twin converts in the OS locale.
-    _getdcwd, _o__getdcwd => getdcwd_in(drive: i32, buffer: u64, maxlen: i32) -> u64
+    _getdcwd, _o__getdcwd => getdcwd_in(drive: i32, buffer: Ptr, maxlen: i32) -> u64
 }
 
 twin! {
     /// `wchar_t *_wgetdcwd(int drive, wchar_t *buffer, int maxlen)`: see
     /// [`wgetdcwd_in`].
-    _wgetdcwd, _o__wgetdcwd => wgetdcwd_in(drive: i32, buffer: u64, maxlen: i32) -> u64
+    _wgetdcwd, _o__wgetdcwd => wgetdcwd_in(drive: i32, buffer: Ptr, maxlen: i32) -> u64
 }
 
 twin! {
     /// `int _wstat64i32(const wchar_t *path, struct _stat64i32 *buffer)`: a
     /// size above 2 GiB - 1 is `EOVERFLOW` (unverified choice).
-    _wstat64i32, _o__wstat64i32 => wstat64i32_in(path: u64, buffer: u64) -> i32
+    _wstat64i32, _o__wstat64i32 => wstat64i32_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 fn wstat64i32_in(st: State, path: u64, buffer: u64) -> i32 {
@@ -454,7 +455,7 @@ twin! {
     /// `int _stat64i32(const char *path, struct _stat64i32 *buffer)`: see
     /// [`stat64i32_in`]; a size above 2 GiB - 1 is `EOVERFLOW`, as
     /// `_wstat64i32`.
-    _stat64i32, _o__stat64i32 => stat64i32_in(path: u64, buffer: u64) -> i32
+    _stat64i32, _o__stat64i32 => stat64i32_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 fn stat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
@@ -485,7 +486,7 @@ fn wstat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
 twin! {
     /// `int _wstat32i64(const wchar_t *path, struct _stat32i64 *buffer)`: see
     /// [`wstat32i64_in`].
-    _wstat32i64, _o__wstat32i64 => wstat32i64_in(path: u64, buffer: u64) -> i32
+    _wstat32i64, _o__wstat32i64 => wstat32i64_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 /// `_stat32` (D893): `_stat64` into a `_stat32` (a size above 2 GiB - 1
@@ -505,7 +506,7 @@ fn stat32_in(st: State, path: u64, buffer: u64) -> i32 {
 twin! {
     /// `int _stat32(const char *path, struct _stat32 *buffer)`: see
     /// [`stat32_in`]; the twin converts in the OS locale.
-    _stat32, _o__stat32 => stat32_in(path: u64, buffer: u64) -> i32
+    _stat32, _o__stat32 => stat32_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 fn wstat32_in(st: State, path: u64, buffer: u64) -> i32 {
@@ -522,14 +523,14 @@ fn wstat32_in(st: State, path: u64, buffer: u64) -> i32 {
 twin! {
     /// `int _wstat32(const wchar_t *path, struct _stat32 *buffer)`: see
     /// [`stat32_in`].
-    _wstat32, _o__wstat32 => wstat32_in(path: u64, buffer: u64) -> i32
+    _wstat32, _o__wstat32 => wstat32_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 twin! {
     /// `int _stat32i64(const char *path, struct _stat32i64 *buffer)` (D892):
     /// `_stat64` with 32-bit times (see [`time32`]); the narrow name as
     /// [`stat64i32_in`]'s.
-    _stat32i64, _o__stat32i64 => stat32i64_in(path: u64, buffer: u64) -> i32
+    _stat32i64, _o__stat32i64 => stat32i64_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 // ------------------------------------------------------------- searches
@@ -660,20 +661,20 @@ fn find_first(st: State, spec: u64, out: u64, layout: Layout) -> i64 {
 twin! {
     /// `intptr_t _findfirst64i32(const char *filespec, struct _finddata64i32_t *fileinfo)`:
     /// the twin converts the pattern and the names in the OS locale (D890).
-    _findfirst64i32, _o__findfirst64i32 => findfirst64i32_in(spec: u64, out: u64) -> i64
+    _findfirst64i32, _o__findfirst64i32 => findfirst64i32_in(spec: Ptr, out: Ptr) -> i64
 }
 
-fn findnext64i32_in(st: State, handle: i64, out: u64) -> i32 {
+fn findnext64i32_in(st: State, handle: u64, out: u64) -> i32 {
     find_next(st, handle, out, Layout::F64i32)
 }
 
 /// `_findnext*` filling `layout` (D893).
-fn find_next(st: State, handle: i64, out: u64, layout: Layout) -> i32 {
-    if out == 0 || handle == -1 {
+fn find_next(st: State, handle: u64, out: u64, layout: Layout) -> i32 {
+    if out == 0 || handle == u64::MAX {
         return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
-    if FindNextFileW(handle as u64, ptr::addr_of(&mut data)) == 0 {
+    if FindNextFileW(handle, ptr::addr_of(&mut data)) == 0 {
         search_error(st);
         return -1;
     }
@@ -686,7 +687,7 @@ fn find_next(st: State, handle: i64, out: u64, layout: Layout) -> i32 {
 
 twin! {
     /// `int _findnext64i32(intptr_t handle, struct _finddata64i32_t *fileinfo)`
-    _findnext64i32, _o__findnext64i32 => findnext64i32_in(handle: i64, out: u64) -> i32
+    _findnext64i32, _o__findnext64i32 => findnext64i32_in(handle: SPtr, out: Ptr) -> i32
 }
 
 /// The other `_findfirst*`/`_findnext*` pairs (D893): [`find_first`] and
@@ -701,16 +702,16 @@ macro_rules! find_pair {
 
         twin! {
             #[doc = concat!("`intptr_t ", stringify!($first), "(filespec, fileinfo)`: see [`find_first`].")]
-            $first, $o_first => $first_in(spec: u64, out: u64) -> i64
+            $first, $o_first => $first_in(spec: Ptr, out: Ptr) -> i64
         }
 
-        fn $next_in(st: State, handle: i64, out: u64) -> i32 {
+        fn $next_in(st: State, handle: u64, out: u64) -> i32 {
             find_next(st, handle, out, $layout)
         }
 
         twin! {
             #[doc = concat!("`int ", stringify!($next), "(handle, fileinfo)`: see [`find_next`].")]
-            $next, $o_next => $next_in(handle: i64, out: u64) -> i32
+            $next, $o_next => $next_in(handle: SPtr, out: Ptr) -> i32
         }
     };
 }
@@ -765,11 +766,11 @@ find_pair!(
 
 twin! {
     /// `int _findclose(intptr_t handle)`: `ENOENT` when it is no search.
-    _findclose, _o__findclose => findclose_in(handle: i64) -> i32
+    _findclose, _o__findclose => findclose_in(handle: SPtr) -> i32
 }
 
-fn findclose_in(st: State, handle: i64) -> i32 {
-    if FindClose(handle as u64) == 0 {
+fn findclose_in(st: State, handle: u64) -> i32 {
+    if FindClose(handle) == 0 {
         lowio::set_os_error_in(st, GetLastError());
         errno::set_in(st, ENOENT);
         return -1;

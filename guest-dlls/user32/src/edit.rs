@@ -10,19 +10,19 @@
 //! that sends a message: a parent's notification handler may send the
 //! control messages of its own.
 
-use crate::controls::{
-    fill_brush, invalidate, notify_parent, rect_of, select, send, set_bk_mode, set_text_color, style_of,
-};
+use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
 use crate::imports::{self as k, GlobalBlock, HeapBlock, LocalBlock};
 use crate::ptr::{GuestPtr, GuestSlice, HeapUnits};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs, Undo};
 use controls::edittext::{EM_GETLINE, EM_REPLACESEL, EM_SETPASSWORDCHAR};
+use controls::richedit;
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{CreateStructW, Msg, TextMetricW};
-use nt_types::window::{self as op, gdi_text as t};
+use nt_types::window::{self as op, gdi_dc as d, gdi_text as t};
+use nt_types::{Ptr, SPtr};
 
 const WM_NCCREATE: u32 = 0x81;
 const WM_NCDESTROY: u32 = 0x82;
@@ -140,6 +140,10 @@ const CF_UNICODETEXT: u32 = 13;
 const CP_OEMCP: u32 = 1;
 /// IDC_IBEAM (run r3 ctl-classinfo-edit cursor=ibeam).
 const IBEAM: u64 = 32513;
+/// The stock object that draws in the DC's own brush colour.
+const DC_BRUSH: u64 = 18;
+/// SetDCBrushColor's state.
+const DC_BRUSH_COLOR: u64 = 5;
 /// The tab stops kept (EM_SETTABSTOPS).
 const MAX_TABS: usize = 64;
 
@@ -148,8 +152,25 @@ const EDIT: &[u16] = &[69, 100, 105, 116, 0];
 /// Register Edit: style 0x88 (CS_DBLCLKS | CS_PARENTDC), 8 extra bytes, the
 /// I-beam (run r3 ctl-classinfo-edit).
 pub(crate) fn register(instance: u64) {
-    let p = edit_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = edit_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     crate::controls::class(EDIT, 0x88, p as usize as u64, instance, IBEAM, 8);
+}
+
+/// Tell the parent, with WM_COMMAND, what happened. A RichEdit's parent
+/// hears of changes and scrolling only when its event mask asks (Windows
+/// documentation of EM_SETEVENTMASK).
+fn notify_parent(h: u64, code: u32) {
+    if let Some(st) = load(h).filter(|s| s.has(e::RICH)) {
+        let bit = match code {
+            EN_CHANGE => richedit::ENM_CHANGE,
+            EN_VSCROLL | EN_HSCROLL => richedit::ENM_SCROLL,
+            _ => 0,
+        };
+        if st.rich.events & bit != bit {
+            return;
+        }
+    }
+    crate::controls::notify_parent(h, code);
 }
 
 // ------------------------------------------------------------ memory
@@ -167,8 +188,8 @@ nt_types::abi_struct! {
     // 13-14, the rectangle 15-18, the font 19, line height 20, average width
     // 21, the text 22-23, the undo store 24-25 and its capacity 26, the tab
     // stops 27-28 and their count 29, the word-break procedure 30-31, the IME
-    // status 32, the goal x 33, the word 34-35, the wheel 36, words 37-39
-    // zero.
+    // status 32, the goal x 33, the word 34-35, the wheel 36, RichEdit's
+    // colours and event mask 37-39.
     #[layout(size = 160, no_padding)]
     /// The edit control's state block, whose address is the window's extra
     /// slot 0 (a program can read it, or replace it with SetWindowLongPtr):
@@ -208,8 +229,10 @@ nt_types::abi_struct! {
         goal_x: i32 = 132,
         word: [u32; 2] = 136,
         wheel: i32 = 144,
-        /// The last three words, zero.
-        _pad: [u32; 3] = 148,
+        /// `controls::edit::Rich`, zero without `RICH` (D1144).
+        rich_back: u32 = 148,
+        rich_text: u32 = 152,
+        rich_events: u32 = 156,
     }
 }
 
@@ -245,7 +268,9 @@ impl From<State> for Block {
             goal_x: s.goal_x,
             word: [s.word.0, s.word.1],
             wheel: s.wheel,
-            _pad: [0; 3],
+            rich_back: s.rich.back,
+            rich_text: s.rich.text,
+            rich_events: s.rich.events,
         }
     }
 }
@@ -279,6 +304,7 @@ impl From<Block> for State {
             goal_x: b.goal_x,
             word: (b.word[0], b.word[1]),
             wheel: b.wheel,
+            rich: e::Rich { back: b.rich_back, text: b.rich_text, events: b.rich_events },
         }
     }
 }
@@ -470,7 +496,7 @@ struct Dc {
 
 impl Dc {
     fn get(h: u64, font: u32) -> Option<Dc> {
-        let hdc = crate::GetDC(h);
+        let hdc = crate::GetDC(nt_types::narrow(h));
         if hdc == 0 {
             return None;
         }
@@ -484,7 +510,7 @@ impl Drop for Dc {
         if self.old != 0 {
             select(self.hdc, self.old);
         }
-        crate::ReleaseDC(self.h, self.hdc);
+        crate::ReleaseDC(nt_types::narrow(self.h), nt_types::narrow(self.hdc));
     }
 }
 
@@ -552,7 +578,13 @@ impl Ctl {
 
     /// Wrapping width: multi-line without ES_AUTOHSCROLL or WS_HSCROLL.
     fn wrap(&self) -> Option<i32> {
-        (self.multi() && self.style & (ES_AUTOHSCROLL | WS_HSCROLL) == 0).then(|| {
+        // A RichEdit with a horizontal scroll bar wraps all the same.
+        let wraps = if self.st.has(e::RICH) {
+            self.style & ES_AUTOHSCROLL == 0 && !self.st.has(e::NO_WRAP)
+        } else {
+            self.style & (ES_AUTOHSCROLL | WS_HSCROLL) == 0
+        };
+        (self.multi() && wraps).then(|| {
             let f = self.format();
             (f.r - f.l).max(1)
         })
@@ -583,7 +615,14 @@ impl Ctl {
     }
 
     fn ctlcolor(&self, hdc: u64) -> u64 {
-        let parent = crate::state::GetParent(self.h);
+        // A RichEdit has its colours itself (EM_SETBKGNDCOLOR).
+        if self.st.has(e::RICH) {
+            set_text_color(hdc, self.st.rich.text);
+            set_bk_color(hdc, self.st.rich.back);
+            let _ = call_e(op::GDI_DC, &[d::STATE, hdc, DC_BRUSH_COLOR, 1, u64::from(self.st.rich.back)]);
+            return call_e(op::GDI_STOCK, &[DC_BRUSH]).0;
+        }
+        let parent = crate::state::GetParent(nt_types::narrow(self.h));
         let m = self.ctlcolor_message();
         if parent != 0 { send(parent, m, hdc, self.h) } else { crate::draw::default_ctlcolor(m, hdc) }
     }
@@ -851,25 +890,25 @@ fn draw_text(c: &Ctl, hdc: u64, brush: u64) {
 /// ctl-edit-replacesel-trace: one WM_CTLCOLOREDIT between EN_UPDATE and
 /// EN_CHANGE).
 fn redraw(c: &Ctl) {
-    if crate::state::IsWindowVisible(c.h) == 0 {
+    if crate::state::IsWindowVisible(nt_types::narrow(c.h)) == 0 {
         return;
     }
     let Some(dc) = Dc::get(c.h, c.st.font) else { return };
     // The caret hidden meanwhile, as Windows' edit hides it: a control
     // without it leaves ERROR_ACCESS_DENIED (run r3
     // dlg-isdialogmessage-char 1 5, D395).
-    crate::cursor::HideCaret(c.h);
+    crate::cursor::HideCaret(nt_types::narrow(c.h));
     let brush = c.ctlcolor(dc.hdc);
     draw_text(c, dc.hdc, brush);
     drop(dc);
-    crate::cursor::ShowCaret(c.h);
+    crate::cursor::ShowCaret(nt_types::narrow(c.h));
 }
 
 /// WM_PAINT: the parent is asked twice, for the background and for the
 /// text (run r3 ctl-create-edit-trace, ctl-edit-settext-trace).
 fn paint(h: u64) {
     let mut ps = [0u8; 72];
-    let hdc = crate::BeginPaint(h, ptr::addr_of(&mut ps));
+    let hdc = crate::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
     if hdc == 0 {
         return;
     }
@@ -886,7 +925,7 @@ fn paint(h: u64) {
             select(hdc, old);
         }
     }
-    crate::EndPaint(h, ptr::addr_of(&mut ps));
+    crate::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
 }
 
 // ------------------------------------------------------------ changes
@@ -921,10 +960,15 @@ fn moved(h: u64, sel_before: (usize, usize)) {
 /// multi-line traces show no frame change).
 fn sync_bars(h: u64) {
     let Some(c) = Ctl::get(h) else { return };
-    if !c.multi() || c.style & (WS_VSCROLL | WS_HSCROLL) == 0 {
+    let rich = c.st.has(e::RICH);
+    let (vertical, horizontal) = if rich {
+        (c.st.has(e::VERTICAL), c.st.has(e::HORIZONTAL))
+    } else {
+        (c.style & WS_VSCROLL != 0, c.style & WS_HSCROLL != 0)
+    };
+    if !c.multi() || !(vertical || horizontal) {
         return;
     }
-    let horizontal = c.style & WS_HSCROLL != 0;
     let Some((count, widest)) = lines(&c, |lay, t| {
         let (mut start, mut n, mut w) = (0, 0usize, 0i32);
         loop {
@@ -942,12 +986,15 @@ fn sync_bars(h: u64) {
     }) else {
         return;
     };
-    if c.style & WS_VSCROLL != 0 {
-        crate::scroll::set_bar(h, crate::scroll::VERT, count as i32 - 1, c.visible() as u32, c.st.first as i32, true);
+    // A RichEdit's bars go away when there is nothing to scroll, unless
+    // ES_DISABLENOSCROLL (ES_NUMBER's bit) keeps them.
+    let keep = !rich || c.style & ES_NUMBER != 0;
+    if vertical {
+        crate::scroll::set_bar(h, crate::scroll::VERT, count as i32 - 1, c.visible() as u32, c.st.first as i32, keep);
     }
     if horizontal {
         let f = c.format();
-        crate::scroll::set_bar(h, crate::scroll::HORZ, widest, (f.r - f.l).max(0) as u32, c.st.x_offset, true);
+        crate::scroll::set_bar(h, crate::scroll::HORZ, widest, (f.r - f.l).max(0) as u32, c.st.x_offset, keep);
     }
 }
 
@@ -958,7 +1005,7 @@ fn sync_bars(h: u64) {
 fn exceeds_view(c: &Ctl, ins: &[u16]) -> bool {
     let single_fixed = !c.multi() && c.style & ES_AUTOHSCROLL == 0;
     let multi_fixed = c.multi() && c.style & ES_AUTOVSCROLL == 0;
-    if !single_fixed && !multi_fixed {
+    if (!single_fixed && !multi_fixed) || c.st.has(e::RICH) {
         return false;
     }
     let Some(dc) = Dc::get(c.h, c.st.font) else { return false };
@@ -1080,15 +1127,19 @@ fn delete(h: u64, forward: bool) {
 /// value and error), ES_UPPERCASE and ES_LOWERCASE convert, ES_OEMCONVERT
 /// goes through the OEM code page and back.
 fn typed(h: u64, ch: u16) -> u64 {
-    let style = style_of(h);
+    let mut style = style_of(h);
+    if load(h).is_some_and(|s| s.has(e::RICH)) {
+        // Other styles' bits in a RichEdit.
+        style &= !(ES_NUMBER | ES_UPPERCASE | ES_LOWERCASE | ES_OEMCONVERT);
+    }
     if style & ES_NUMBER != 0 && !e::is_number_char(ch) {
         return u64::from(crate::cursor::MessageBeep(0xFFFF_FFFF));
     }
     let mut c = [ch, 0u16];
     if style & ES_UPPERCASE != 0 {
-        crate::text::CharUpperBuffW(ptr::addr_of(&mut c), 1);
+        crate::text::CharUpperBuffW(nt_types::narrow(ptr::addr_of(&mut c)), 1);
     } else if style & ES_LOWERCASE != 0 {
-        crate::text::CharLowerBuffW(ptr::addr_of(&mut c), 1);
+        crate::text::CharLowerBuffW(nt_types::narrow(ptr::addr_of(&mut c)), 1);
     }
     if style & ES_OEMCONVERT != 0 {
         let mut b = [0u8; 4];
@@ -1266,7 +1317,7 @@ fn on_keydown(h: u64, wp: u64, lp: u64) -> u64 {
         0x2D if shift_down() => {
             send(h, WM_PASTE, 0, 0);
         }
-        _ => return crate::DefWindowProcW(h, WM_KEYDOWN, wp, lp),
+        _ => return crate::DefWindowProcW(nt_types::narrow(h), WM_KEYDOWN, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
     0
 }
@@ -1432,7 +1483,7 @@ pub(crate) fn mark_in_combo(h: u64) {
 /// SPI_GETWHEELSCROLLLINES (r1 `spi-wheelscrolllines 1 3 0`).
 pub(crate) fn wheel_scroll_lines() -> u32 {
     let mut v = 3u32;
-    crate::geometry::SystemParametersInfoW(0x68, 0, ptr::addr_of(&mut v), 0);
+    crate::geometry::SystemParametersInfoW(0x68, 0, nt_types::narrow(ptr::addr_of(&mut v)), 0);
     v
 }
 
@@ -1468,11 +1519,11 @@ fn copy(h: u64) {
     p.add(part.len()).write(0);
     k::GlobalUnlock(g.addr());
     drop(text);
-    if crate::clipboard::OpenClipboard(h) == 0 {
+    if crate::clipboard::OpenClipboard(nt_types::narrow(h)) == 0 {
         return;
     }
     crate::clipboard::EmptyClipboard();
-    if crate::clipboard::SetClipboardData(CF_UNICODETEXT, g.addr()) != 0 {
+    if crate::clipboard::SetClipboardData(CF_UNICODETEXT, nt_types::narrow(g.addr())) != 0 {
         // The clipboard's now.
         let _ = g.into_raw();
     } else {
@@ -1485,7 +1536,7 @@ fn copy(h: u64) {
 /// first line.
 fn paste(h: u64) {
     let Some(c) = Ctl::get(h) else { return };
-    if c.style & ES_READONLY != 0 || crate::clipboard::OpenClipboard(h) == 0 {
+    if c.style & ES_READONLY != 0 || crate::clipboard::OpenClipboard(nt_types::narrow(h)) == 0 {
         return;
     }
     let g = crate::clipboard::GetClipboardData(CF_UNICODETEXT);
@@ -1520,14 +1571,15 @@ fn create(h: u64, cs: u64) -> bool {
     let mut st = State::new();
     let style = style_of(h);
     let name = if cs != 0 { field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.name).read() } else { 0 };
-    let n = if name != 0 && ptr::read_u16(name) != 0xFFFF { ptr::wcslen(name) } else { 0 };
+    let n =
+        if name != 0 && ptr::read_u16(nt_types::wide(name)) != 0xFFFF { ptr::wcslen(nt_types::wide(name)) } else { 0 };
     let Some(text) = LocalBlock::with_flags(LMEM_MOVEABLE | LMEM_ZEROINIT, 2 * n as u64 + 2) else { return false };
     let p = k::LocalLock(text.addr());
     if p == 0 {
         return false;
     }
     if n > 0 {
-        ptr::copy(p, name, 2 * n as u64);
+        ptr::copy(p, nt_types::wide(name), 2 * n as u64);
     }
     GuestPtr::<u16>::new(p).add(n).write(0);
     k::LocalUnlock(text.addr());
@@ -1614,7 +1666,7 @@ fn set_text_as(h: u64, s: u64, quiet: bool) -> u64 {
         notify_parent(h, EN_ERRSPACE);
         return 0;
     }
-    if c.multi() {
+    if c.multi() && !c.st.has(e::RICH) {
         moved(h, (0, 0));
         invalidate(h, true);
     } else if quiet {
@@ -1717,20 +1769,20 @@ fn set_focus(h: u64) {
     let Some(mut c) = Ctl::get(h) else { return };
     c.st.set(e::FOCUSED, true);
     c.save();
-    crate::cursor::CreateCaret(h, 0, 1, c.line_height());
+    crate::cursor::CreateCaret(nt_types::narrow(h), 0, 1, c.line_height());
     // The composition font (IMN_SETCOMPOSITIONFONT), one drawing, the
     // caret and its composition window (IMN_SETCOMPOSITIONWINDOW), then
     // EN_SETFOCUS (run r3 ctl-edit-setfocus-trace, D418).
     crate::keyboard::ime_font(h, u64::from(c.st.font));
     redraw_hidden_caret(&c);
     moved(h, c.st.sel());
-    crate::cursor::ShowCaret(h);
+    crate::cursor::ShowCaret(nt_types::narrow(h));
     notify_parent(h, EN_SETFOCUS);
 }
 
 /// Draw while the new caret is still hidden.
 fn redraw_hidden_caret(c: &Ctl) {
-    if crate::state::IsWindowVisible(c.h) == 0 {
+    if crate::state::IsWindowVisible(nt_types::narrow(c.h)) == 0 {
         return;
     }
     let Some(dc) = Dc::get(c.h, c.st.font) else { return };
@@ -1770,9 +1822,9 @@ fn set_font(h: u64, font: u64, redraw_now: bool) {
     c.st.margin_right = m;
     c.save();
     if c.focused() {
-        crate::cursor::CreateCaret(h, 0, 1, c.line_height());
+        crate::cursor::CreateCaret(nt_types::narrow(h), 0, 1, c.line_height());
         moved(h, c.st.sel());
-        crate::cursor::ShowCaret(h);
+        crate::cursor::ShowCaret(nt_types::narrow(h));
     }
     if redraw_now {
         invalidate(h, true);
@@ -1871,7 +1923,7 @@ fn scroll_code(h: u64, code: u64, vertical: bool) -> i64 {
 fn context_menu(h: u64, lp: u64) {
     let Some(c) = Ctl::get(h) else { return };
     if crate::focus::GetFocus() != h {
-        crate::focus::SetFocus(h);
+        crate::focus::SetFocus(nt_types::narrow(h));
     }
     let Some(c2) = Ctl::get(h) else { return };
     let (s, en) = c2.st.sel();
@@ -1887,27 +1939,32 @@ fn context_menu(h: u64, lp: u64) {
         for (i, u) in label.encode_utf16().take(15).enumerate() {
             w[i] = u;
         }
-        crate::menu::AppendMenuW(menu, if enabled { 0 } else { 1 }, u64::from(id), ptr::addr_of(&mut w));
+        crate::menu::AppendMenuW(
+            nt_types::narrow(menu),
+            if enabled { 0 } else { 1 },
+            nt_types::narrow(u64::from(id)),
+            nt_types::narrow(ptr::addr_of(&mut w)),
+        );
     };
     item(WM_UNDO, "&Undo", !readonly && c2.st.undo.kind != e::UNDO_NONE);
-    crate::menu::AppendMenuW(menu, 0x800, 0, 0);
+    crate::menu::AppendMenuW(nt_types::narrow(menu), 0x800, 0, 0);
     item(WM_CUT, "Cu&t", !readonly && sel && !pw);
     item(WM_COPY, "&Copy", sel && !pw);
     item(WM_PASTE, "&Paste", !readonly && crate::clipboard::IsClipboardFormatAvailable(CF_UNICODETEXT) != 0);
     item(WM_CLEAR, "&Delete", !readonly && sel);
-    crate::menu::AppendMenuW(menu, 0x800, 0, 0);
+    crate::menu::AppendMenuW(nt_types::narrow(menu), 0x800, 0, 0);
     item(EM_SETSEL, "Select &All", c2.st.len > 0 && !(s == 0 && en == c2.st.len as usize));
     let (mut x, mut y) = mouse_xy(lp);
     if lp as u32 == u32::MAX {
         // From the keyboard: at the caret.
         let mut pt = [0i32; 2];
-        crate::cursor::GetCaretPos(ptr::addr_of(&mut pt));
-        crate::geometry::ClientToScreen(h, ptr::addr_of(&mut pt));
+        crate::cursor::GetCaretPos(nt_types::narrow(ptr::addr_of(&mut pt)));
+        crate::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut pt)));
         (x, y) = (pt[0], pt[1]);
     }
     // TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON.
-    let id = crate::menu::TrackPopupMenu(menu, 0x182, x, y, 0, h, 0);
-    crate::menu::DestroyMenu(menu);
+    let id = crate::menu::TrackPopupMenu(nt_types::narrow(menu), 0x182, x, y, 0, nt_types::narrow(h), 0);
+    crate::menu::DestroyMenu(nt_types::narrow(menu));
     match id {
         0 => {}
         EM_SETSEL => {
@@ -1979,13 +2036,16 @@ fn line_length(h: u64, index: u64) -> u64 {
 }
 
 /// The Edit window procedure.
-pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn edit_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     match m {
         WM_NCCREATE => {
             if !create(h, lp) {
                 return 0;
             }
-            crate::DefWindowProcW(h, m, wp, lp)
+            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         // Created with text: EN_UPDATE and EN_CHANGE (run r3
         // dlg-modeless-create-trace: a dialog's edits with text, D397).
@@ -2001,9 +2061,11 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         WM_NCDESTROY => {
             destroy(h);
-            crate::DefWindowProcW(h, m, wp, lp)
+            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
-        _ if load(h).is_none() => crate::DefWindowProcW(h, m, wp, lp),
+        _ if load(h).is_none() => {
+            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+        }
         // A multi-line control leaves Escape, and Enter without
         // ES_WANTRETURN, to its dialog (D397).
         WM_GETDLGCODE => {
@@ -2050,7 +2112,7 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_SIZE => {
             if let Some(c) = Ctl::get(h) {
                 moved(h, c.st.sel());
-                if crate::state::IsWindowVisible(h) != 0 {
+                if crate::state::IsWindowVisible(nt_types::narrow(h)) != 0 {
                     invalidate(h, true);
                 }
             }
@@ -2061,7 +2123,7 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_LBUTTONDOWN => {
             let had_focus = crate::focus::GetFocus() == h;
             if !had_focus {
-                crate::focus::SetFocus(h);
+                crate::focus::SetFocus(nt_types::narrow(h));
                 // A combo box's edit focused by this press keeps the combo
                 // box's select-all: no capture, no selection (run r5
                 // `t-cb-dd-click-edit`: no `CE2.capchg`, D449).
@@ -2069,7 +2131,7 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                     return 0;
                 }
             }
-            crate::focus::SetCapture(h);
+            crate::focus::SetCapture(nt_types::narrow(h));
             if let Some(mut c) = Ctl::get(h) {
                 c.st.set(e::SELECTING, true);
                 c.st.set(e::WORD_DRAG, false);
@@ -2120,7 +2182,7 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if let Some(p) = hit_at(h, lp)
                 && let Some((s, en)) = word_of(h, p)
             {
-                crate::focus::SetCapture(h);
+                crate::focus::SetCapture(nt_types::narrow(h));
                 if let Some(mut c) = Ctl::get(h) {
                     c.st.set(e::SELECTING, true);
                     c.st.set(e::WORD_DRAG, true);
@@ -2430,8 +2492,37 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if c.multi() { c.st.text } else { 0 }
         }
         EM_SETHANDLE => set_handle(h, wp),
-        _ => crate::DefWindowProcW(h, m, wp, lp),
+        richedit::EM_RICH => set_rich(h, wp, lp),
+        _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
+}
+
+/// RichEdit's settings for the Edit control under it (D1144).
+fn set_rich(h: u64, what: u64, value: u64) -> u64 {
+    use richedit::set;
+    let Some(mut c) = Ctl::get(h) else { return 0 };
+    match what {
+        set::START => {
+            c.st.set(e::RICH, true);
+            c.st.set(e::VERTICAL, c.style & WS_VSCROLL != 0);
+            c.st.set(e::HORIZONTAL, c.style & WS_HSCROLL != 0);
+        }
+        set::LINE_HEIGHT => return c.line_height() as u64,
+        _ if !c.st.has(e::RICH) => return 0,
+        set::BACK => c.st.rich.back = value as u32,
+        set::TEXT => c.st.rich.text = value as u32,
+        set::EVENTS => c.st.rich.events = value as u32,
+        set::NO_WRAP => c.st.set(e::NO_WRAP, value != 0),
+        _ => return 0,
+    }
+    c.save();
+    if what == set::NO_WRAP {
+        moved(h, c.st.sel());
+    }
+    if what != set::EVENTS {
+        invalidate(h, true);
+    }
+    1
 }
 
 /// EM_UNDO and WM_UNDO: EN_UPDATE, EN_CHANGE and an invalidation (run r3
@@ -2440,9 +2531,9 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
 /// changes: a control without it leaves ERROR_ACCESS_DENIED (run r3
 /// ctl-edit-undo 1 5; D395).
 fn undo(h: u64) -> u64 {
-    crate::cursor::HideCaret(h);
+    crate::cursor::HideCaret(nt_types::narrow(h));
     let r = undo_now(h);
-    crate::cursor::ShowCaret(h);
+    crate::cursor::ShowCaret(nt_types::narrow(h));
     r
 }
 

@@ -4,6 +4,7 @@ use crate::{errno, heap, invalid};
 use errno::{EINVAL, ENOMEM};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 nt_types::abi_struct! {
     // Today's offsets before the public pointer (the former `p - 32` to
     // `p - 8`), `crt::aligned::HEADER` bytes (D181).
@@ -64,21 +65,22 @@ fn aligned_malloc_in(st: errno::State, size: u64, align: u64) -> u64 {
 }
 twin! {
     /// `void *_aligned_malloc(size_t size, size_t alignment)`
-    _aligned_malloc, _o__aligned_malloc => aligned_malloc_in(size: u64, align: u64) -> u64
+    _aligned_malloc, _o__aligned_malloc => aligned_malloc_in(size: Ptr, align: Ptr) -> u64
 }
 twin! {
     /// `void *_aligned_offset_malloc(size_t size, size_t alignment, size_t offset)`
-    _aligned_offset_malloc, _o__aligned_offset_malloc => allocate_in(size: u64, align: u64, offset: u64) -> u64
+    _aligned_offset_malloc, _o__aligned_offset_malloc => allocate_in(size: Ptr, align: Ptr, offset: Ptr) -> u64
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _aligned_free(p: u64) {
+pub extern "C" fn _aligned_free(p: Ptr) {
+    let p = nt_types::wide(p);
     if p != 0 {
         heap::release(field!(header(p), Header.block).read());
     }
 }
 twin! {
     /// `size_t _aligned_msize(void *p, size_t alignment, size_t offset)`
-    _aligned_msize, _o__aligned_msize => aligned_msize_in(p: u64, align: u64, offset: u64) -> u64
+    _aligned_msize, _o__aligned_msize => aligned_msize_in(p: Ptr, align: Ptr, offset: Ptr) -> u64
 }
 fn aligned_msize_in(st: errno::State, p: u64, align: u64, offset: u64) -> u64 {
     if p == 0 || !align.is_power_of_two() {
@@ -97,7 +99,7 @@ fn resize(st: errno::State, p: u64, size: u64, align: u64, offset: u64, zero: bo
         return bad_in(st);
     }
     if p != 0 && size == 0 {
-        _aligned_free(p);
+        _aligned_free(nt_types::narrow(p));
         return 0;
     }
     let old = if p == 0 {
@@ -117,7 +119,7 @@ fn resize(st: errno::State, p: u64, size: u64, align: u64, offset: u64, zero: bo
     if zero && size > old {
         ptr::fill(q + old, size - old, 0);
     }
-    _aligned_free(p);
+    _aligned_free(nt_types::narrow(p));
     q
 }
 fn aligned_realloc_in(st: errno::State, p: u64, size: u64, align: u64) -> u64 {
@@ -125,7 +127,7 @@ fn aligned_realloc_in(st: errno::State, p: u64, size: u64, align: u64) -> u64 {
 }
 twin! {
     /// `void *_aligned_realloc(void *memblock, size_t size, size_t alignment)`
-    _aligned_realloc, _o__aligned_realloc => aligned_realloc_in(p: u64, size: u64, align: u64) -> u64
+    _aligned_realloc, _o__aligned_realloc => aligned_realloc_in(p: Ptr, size: Ptr, align: Ptr) -> u64
 }
 fn aligned_offset_realloc_in(st: errno::State, p: u64, size: u64, align: u64, offset: u64) -> u64 {
     resize(st, p, size, align, offset, false)
@@ -134,7 +136,7 @@ twin! {
     /// `void *_aligned_offset_realloc(void *memblock, size_t size, size_t
     /// alignment, size_t offset)`
     _aligned_offset_realloc, _o__aligned_offset_realloc =>
-        aligned_offset_realloc_in(p: u64, size: u64, align: u64, offset: u64) -> u64
+        aligned_offset_realloc_in(p: Ptr, size: Ptr, align: Ptr, offset: Ptr) -> u64
 }
 fn recalloc(st: errno::State, p: u64, n: u64, size: u64, align: u64, offset: u64) -> u64 {
     let Some(total) = n.checked_mul(size) else {
@@ -149,11 +151,11 @@ fn aligned_recalloc_in(st: errno::State, p: u64, n: u64, size: u64, align: u64) 
 twin! {
     /// `void *_aligned_recalloc(void *memblock, size_t num, size_t size,
     /// size_t alignment)`
-    _aligned_recalloc, _o__aligned_recalloc => aligned_recalloc_in(p: u64, n: u64, size: u64, align: u64) -> u64
+    _aligned_recalloc, _o__aligned_recalloc => aligned_recalloc_in(p: Ptr, n: Ptr, size: Ptr, align: Ptr) -> u64
 }
 twin! {
     /// `void *_aligned_offset_recalloc(void *memblock, size_t num, size_t
     /// size, size_t alignment, size_t offset)`
     _aligned_offset_recalloc, _o__aligned_offset_recalloc =>
-        recalloc(p: u64, n: u64, size: u64, align: u64, offset: u64) -> u64
+        recalloc(p: Ptr, n: Ptr, size: Ptr, align: Ptr, offset: Ptr) -> u64
 }

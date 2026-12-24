@@ -12,10 +12,12 @@ use crate::imagelist as il;
 use crate::imports as im;
 use controls::rebar::{self as rl, Metrics};
 use controls::theme::Rect;
+use core::mem::offset_of;
 use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{self, NmCustomDraw, NmRebar, NmRebarChevron, RbHitTestInfo, RebarBandInfoW, RebarInfo};
+use nt_types::{Ptr, SPtr};
 
 /// "ReBarWindow32".
 pub(crate) const CLASS: [u16; 14] = [82, 101, 66, 97, 114, 87, 105, 110, 100, 111, 119, 51, 50, 0];
@@ -265,7 +267,11 @@ fn header_width(h: u64, b: Block, at: At) -> i32 {
     let himl = get!(b, himl);
     if img >= 0 && himl != 0 {
         let (mut cx, mut cy) = (0i32, 0i32);
-        il::ImageList_GetIconSize(himl, ptr::addr_of(&mut cx), ptr::addr_of(&mut cy));
+        il::ImageList_GetIconSize(
+            nt_types::narrow(himl),
+            nt_types::narrow(ptr::addr_of(&mut cx)),
+            nt_types::narrow(ptr::addr_of(&mut cy)),
+        );
         w += cx + if w > 0 { 2 } else { 0 };
     }
     w
@@ -361,6 +367,20 @@ fn fit(h: u64, b: Block, height: i32) {
     let _ = b;
 }
 
+/// The bytes of a `REBARBANDINFOW` up to the end of a 4-byte field (or the
+/// chevron's rectangle): the `cbSize` a program must give to have it read.
+macro_rules! ends {
+    (rc_chevron_location) => {
+        offset_of!(RebarBandInfoW, chevron_state) as u32
+    };
+    (lparam) => {
+        offset_of!(RebarBandInfoW, cx_header) as u32
+    };
+    ($field:ident) => {
+        offset_of!(RebarBandInfoW, $field) as u32 + 4
+    };
+}
+
 /// REBARBANDINFO's fields under its mask into band `i` (fields past
 /// cbSize are not read).
 fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
@@ -381,7 +401,7 @@ fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
     if mask & RBBIM_TEXT != 0 {
         let text = field!(at, Band.text);
         ctl::free_text(text.read());
-        text.write(ctl::dup(field!(p, RebarBandInfoW.text).read(), ansi));
+        text.write(ctl::dup(nt_types::wide(field!(p, RebarBandInfoW.text).read()), ansi));
     }
     if mask & RBBIM_IMAGE != 0 {
         field!(at, Band.image).write(field!(p, RebarBandInfoW.image).read());
@@ -389,7 +409,7 @@ fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
     if mask & RBBIM_CHILD != 0 {
         let old = field!(at, Band.child).read();
         let child = field!(p, RebarBandInfoW.hwnd_child).read();
-        if old != 0 && old != child {
+        if old != 0 && old != nt_types::wide(child) {
             im::ShowWindow(old, 0);
         }
         // The band found again by its index after each call that sends the
@@ -398,9 +418,9 @@ fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
         if i >= count(b) {
             return;
         }
-        field!(bands(b).at(i), Band.child).write(child);
-        if child != 0 && im::GetParent(child) != h {
-            im::SetParent(child, h);
+        field!(bands(b).at(i), Band.child).write(nt_types::wide(child));
+        if child != 0 && im::GetParent(nt_types::wide(child)) != h {
+            im::SetParent(nt_types::wide(child), h);
         }
         if i >= count(b) {
             return;
@@ -410,7 +430,7 @@ fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
     if mask & RBBIM_CHILDSIZE != 0 {
         field!(at, Band.min_cx).write(field!(p, RebarBandInfoW.cx_min_child).read());
         field!(at, Band.min_cy).write(field!(p, RebarBandInfoW.cy_min_child).read());
-        if has(88) {
+        if has(ends!(cy_integral)) {
             field!(at, Band.cy).write(field!(p, RebarBandInfoW.cy_child).read());
             field!(at, Band.max_cy).write(field!(p, RebarBandInfoW.cy_max_child).read());
             field!(at, Band.integral).write(field!(p, RebarBandInfoW.cy_integral).read());
@@ -420,18 +440,18 @@ fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
         field!(at, Band.cx).write(field!(p, RebarBandInfoW.cx).read());
     }
     if mask & RBBIM_BACKGROUND != 0 {
-        field!(at, Band.bitmap).write(field!(p, RebarBandInfoW.hbm_back).read());
+        field!(at, Band.bitmap).write(nt_types::wide(field!(p, RebarBandInfoW.hbm_back).read()));
     }
     if mask & RBBIM_ID != 0 {
         field!(at, Band.id).write(field!(p, RebarBandInfoW.id).read());
     }
-    if mask & RBBIM_IDEALSIZE != 0 && has(92) {
+    if mask & RBBIM_IDEALSIZE != 0 && has(ends!(cx_ideal)) {
         field!(at, Band.ideal).write(field!(p, RebarBandInfoW.cx_ideal).read());
     }
-    if mask & RBBIM_LPARAM != 0 && has(104) {
-        field!(at, Band.lparam).write(field!(p, RebarBandInfoW.lparam).read());
+    if mask & RBBIM_LPARAM != 0 && has(ends!(lparam)) {
+        field!(at, Band.lparam).write(nt_types::wide(field!(p, RebarBandInfoW.lparam).read()));
     }
-    if mask & RBBIM_HEADERSIZE != 0 && has(108) {
+    if mask & RBBIM_HEADERSIZE != 0 && has(ends!(cx_header)) {
         field!(at, Band.header).write(field!(p, RebarBandInfoW.cx_header).read());
         let flags = field!(at, Band.flags);
         flags.write(flags.read() | 2);
@@ -458,18 +478,18 @@ fn get_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
     }
     if mask & RBBIM_TEXT != 0 {
         let (dst, max) = (field!(p, RebarBandInfoW.text).read(), field!(p, RebarBandInfoW.cch).read() as i32);
-        ctl::put(dst, max, field!(at, Band.text).read(), ansi);
+        ctl::put(nt_types::wide(dst), max, field!(at, Band.text).read(), ansi);
     }
     if mask & RBBIM_IMAGE != 0 {
         field!(p, RebarBandInfoW.image).write(field!(at, Band.image).read());
     }
     if mask & RBBIM_CHILD != 0 {
-        field!(p, RebarBandInfoW.hwnd_child).write(field!(at, Band.child).read());
+        field!(p, RebarBandInfoW.hwnd_child).write(nt_types::narrow(field!(at, Band.child).read()));
     }
     if mask & RBBIM_CHILDSIZE != 0 {
         field!(p, RebarBandInfoW.cx_min_child).write(field!(at, Band.min_cx).read());
         field!(p, RebarBandInfoW.cy_min_child).write(field!(at, Band.min_cy).read());
-        if has(88) {
+        if has(ends!(cy_integral)) {
             field!(p, RebarBandInfoW.cy_child).write(field!(at, Band.cy).read());
             field!(p, RebarBandInfoW.cy_max_child).write(field!(at, Band.max_cy).read());
             field!(p, RebarBandInfoW.cy_integral).write(field!(at, Band.integral).read());
@@ -481,33 +501,33 @@ fn get_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
         field!(p, RebarBandInfoW.cx).write(cx);
     }
     if mask & RBBIM_BACKGROUND != 0 {
-        field!(p, RebarBandInfoW.hbm_back).write(field!(at, Band.bitmap).read());
+        field!(p, RebarBandInfoW.hbm_back).write(nt_types::narrow(field!(at, Band.bitmap).read()));
     }
     if mask & RBBIM_ID != 0 {
         field!(p, RebarBandInfoW.id).write(field!(at, Band.id).read());
     }
-    if mask & RBBIM_IDEALSIZE != 0 && has(92) {
+    if mask & RBBIM_IDEALSIZE != 0 && has(ends!(cx_ideal)) {
         field!(p, RebarBandInfoW.cx_ideal).write(field!(at, Band.ideal).read());
     }
-    if mask & RBBIM_LPARAM != 0 && has(104) {
-        field!(p, RebarBandInfoW.lparam).write(field!(at, Band.lparam).read());
+    if mask & RBBIM_LPARAM != 0 && has(ends!(lparam)) {
+        field!(p, RebarBandInfoW.lparam).write(nt_types::narrow(field!(at, Band.lparam).read()));
     }
-    if mask & RBBIM_HEADERSIZE != 0 && has(108) {
+    if mask & RBBIM_HEADERSIZE != 0 && has(ends!(cx_header)) {
         let m = metrics(h, b);
         field!(p, RebarBandInfoW.cx_header).write(rl::header(&m, &band_of(h, b, i)) as u32);
     }
-    if mask & RBBIM_CHEVRONLOCATION != 0 && has(124) {
+    if mask & RBBIM_CHEVRONLOCATION != 0 && has(ends!(rc_chevron_location)) {
         let r = if field!(at, Band.has_chev).read() != 0 { rect(field!(at, Band.chevron)) } else { Rect::default() };
         set_rect(field!(p, RebarBandInfoW.rc_chevron_location), r);
     }
-    if mask & RBBIM_CHEVRONSTATE != 0 && has(128) {
+    if mask & RBBIM_CHEVRONSTATE != 0 && has(ends!(chevron_state)) {
         field!(p, RebarBandInfoW.chevron_state).write(field!(at, Band.chev_state).read());
     }
 }
 
 fn valid_info(p: u64) -> bool {
     // REBARBANDINFO_V3_SIZE (through wID) at least.
-    p != 0 && field!(Info::new(p), RebarBandInfoW.cb_size).read() >= 76
+    p != 0 && field!(Info::new(p), RebarBandInfoW.cb_size).read() >= ends!(id)
 }
 
 fn insert(h: u64, b: Block, i: i64, p: u64, ansi: bool) -> u64 {
@@ -539,7 +559,7 @@ fn delete(h: u64, b: Block, i: usize) -> u64 {
         band: i as u32,
         style: style(at),
         id: field!(at, Band.id).read(),
-        lparam: field!(at, Band.lparam).read(),
+        lparam: nt_types::narrow(field!(at, Band.lparam).read()),
         ..NmRebar::default()
     };
     ctl::notify(h, GuestPtr::of(&mut nm).addr(), RBN_DELETINGBAND);
@@ -612,9 +632,9 @@ fn chevron(h: u64, b: Block, i: usize, app: u64) {
     let mut nm = NmRebarChevron {
         band: i as u32,
         id: field!(at, Band.id).read(),
-        lparam: field!(at, Band.lparam).read(),
+        lparam: nt_types::narrow(field!(at, Band.lparam).read()),
         rc: field!(at, Band.chevron).read(),
-        lparam_nm: app,
+        lparam_nm: nt_types::narrow(app),
         ..NmRebarChevron::default()
     };
     ctl::notify(h, GuestPtr::of(&mut nm).addr(), RBN_CHEVRONPUSHED);
@@ -662,8 +682,12 @@ fn draw_band(h: u64, b: Block, hdc: u64, m: &Metrics, i: usize) {
         let himl = get!(b, himl);
         if img >= 0 && himl != 0 {
             let (mut cx, mut cy) = (0i32, 0i32);
-            il::ImageList_GetIconSize(himl, ptr::addr_of(&mut cx), ptr::addr_of(&mut cy));
-            il::ImageList_Draw(himl, img, hdc, x, r.t + (r.height() - cy) / 2, 1);
+            il::ImageList_GetIconSize(
+                nt_types::narrow(himl),
+                nt_types::narrow(ptr::addr_of(&mut cx)),
+                nt_types::narrow(ptr::addr_of(&mut cy)),
+            );
+            il::ImageList_Draw(nt_types::narrow(himl), img, nt_types::narrow(hdc), x, r.t + (r.height() - cy) / 2, 1);
             x += cx + 2;
         }
         if ctl::len(s) > 0 {
@@ -747,7 +771,7 @@ fn paint(h: u64, b: Block, hdc: u64) {
 }
 
 pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
 }
 
@@ -758,7 +782,10 @@ fn limited(what: &[u8]) {
     }
 }
 
-extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let b = block(h);
     match m {
         WM_NCCREATE => {
@@ -855,8 +882,8 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         RB_DELETEBAND => delete(h, b, wp as usize),
         RB_GETBARINFO => {
             let ri = GuestPtr::<RebarInfo>::new(lp);
-            if !ri.is_null() && field!(ri, RebarInfo.cb_size).read() >= 16 {
-                field!(ri, RebarInfo.himl).write(get!(b, himl));
+            if !ri.is_null() && field!(ri, RebarInfo.cb_size).read() >= size_of::<RebarInfo>() as u32 {
+                field!(ri, RebarInfo.himl).write(nt_types::narrow(get!(b, himl)));
                 1
             } else {
                 0
@@ -864,11 +891,11 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         RB_SETBARINFO => {
             let ri = GuestPtr::<RebarInfo>::new(lp);
-            if ri.is_null() || field!(ri, RebarInfo.cb_size).read() < 16 {
+            if ri.is_null() || field!(ri, RebarInfo.cb_size).read() < size_of::<RebarInfo>() as u32 {
                 return 0;
             }
             if field!(ri, RebarInfo.mask).read() & 1 != 0 {
-                set!(b, himl, field!(ri, RebarInfo.himl).read());
+                set!(b, himl, nt_types::wide(field!(ri, RebarInfo.himl).read()));
             }
             relayout(h, b);
             1

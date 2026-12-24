@@ -12,7 +12,7 @@ use nt_types::abi::{
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 use crate::platform::{Callback, Request};
-use crate::{out_ptr, read_ansi_string, read_unicode_string};
+use crate::{io_status_ptr, out_ptr, read_ansi_string, read_unicode_string};
 
 /// The action of `MinwineUserApcFrame` (D252): 0 leaves, 1 enters an APC
 /// dispatch frame of the calling thread; 2 asks whether one is on its stack.
@@ -411,6 +411,8 @@ pub struct CreateProcess {
     pub current_directory: Vec<u16>,
     pub creation_flags: u32,
     pub startup_flags: u32,
+    /// `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW` (D1138).
+    pub show_window: Option<u16>,
     /// `create_process::FLAG_*`.
     pub flags: u32,
     /// The handle list attribute's handles, when present.
@@ -473,9 +475,11 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     } else {
         None
     };
+    // wShowWindow is a WORD (D1138).
+    let show = u16::try_from(r.show_window).map_err(|_| NtStatus::INVALID_PARAMETER)?;
     // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
     // is always 0.
-    if r.reserved != 0 || r.reserved2 != 0 {
+    if r.reserved2 != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
@@ -512,6 +516,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         current_directory,
         creation_flags: r.creation_flags,
         startup_flags: r.startup_flags,
+        show_window: (r.startup_flags & cp::STARTF_USESHOWWINDOW != 0).then_some(show),
         flags,
         handle_list,
         std_handles: r.std_handles.map(Handle),
@@ -729,6 +734,7 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
         current_directory,
         creation_flags,
         startup_flags: p.window_flags,
+        show_window: (p.window_flags & cp::STARTF_USESHOWWINDOW != 0).then_some(p.show_window_flags as u16),
         flags,
         handle_list,
         std_handles: [Handle(p.standard_input), Handle(p.standard_output), Handle(p.standard_error)],
@@ -1258,7 +1264,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 base,
                 size_ptr,
                 size,
-                io_status: out_ptr(a[3], 8)?,
+                io_status: io_status_ptr(a[3])?,
             })
         }
         // D730: nothing is read here; the order of the checks is the

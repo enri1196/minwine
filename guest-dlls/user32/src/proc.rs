@@ -16,6 +16,7 @@ use crate::ptr::{self, GuestPtr};
 use controls::boxtext::{self, Text};
 use controls::edittext::{self, EM_GETLINE, EM_REPLACESEL, EM_SETPASSWORDCHAR};
 use guest_common::field;
+use nt_types::Ptr;
 use nt_types::abi::{CreateStructW, ExceptionRecord, disposition as disp};
 
 pub const WM_CREATE: u32 = 0x01;
@@ -46,7 +47,11 @@ pub enum Guard {
 /// process ends (run r2, fatal 3 and 4: exit code 0xC000041D, and the
 /// receiver's own handler around its GetMessage loop never runs).
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) extern "system" fn fatal_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
+pub(crate) extern "system" fn fatal_handler(record: Ptr, _frame: Ptr, _context: Ptr, _dc: Ptr) -> u32 {
+    let record = nt_types::wide(record);
+    let _frame = nt_types::wide(_frame);
+    let _context = nt_types::wide(_context);
+    let _dc = nt_types::wide(_dc);
     if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read()
         & ExceptionRecord::UNWIND
         != 0
@@ -59,7 +64,11 @@ pub(crate) extern "system" fn fatal_handler(record: u64, _frame: u64, _context: 
 
 /// An exception leaves a timer procedure: unwound and dropped.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) extern "system" fn swallow_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
+pub(crate) extern "system" fn swallow_handler(record: Ptr, frame: Ptr, context: Ptr, _dc: Ptr) -> u32 {
+    let record = nt_types::wide(record);
+    let frame = nt_types::wide(frame);
+    let context = nt_types::wide(context);
+    let _dc = nt_types::wide(_dc);
     if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read()
         & ExceptionRecord::UNWIND
         != 0
@@ -67,8 +76,17 @@ pub(crate) extern "system" fn swallow_handler(record: u64, frame: u64, context: 
         return disp::CONTINUE_SEARCH;
     }
     let code = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_code).read();
-    k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
-    disp::CONTINUE_SEARCH
+    #[cfg(target_arch = "x86")]
+    {
+        let _ = context;
+        k::RtlUnwind(frame, 0, record, 0);
+        ptr::guarded_caught32(frame, code)
+    }
+    #[cfg(not(target_arch = "x86"))]
+    {
+        k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
+        disp::CONTINUE_SEARCH
+    }
 }
 
 /// `f(a, b, c, d)` under `guard`.
@@ -345,13 +363,13 @@ fn max_char_size() -> u32 {
 pub fn with_names(lp: u64, to_ansi: bool, f: impl FnOnce(u64) -> u64) -> u64 {
     let mut cs = GuestPtr::<CreateStructW>::new(lp).read();
     let conv = |p: u64| if to_ansi { w_to_a(p) } else { a_to_w(p) };
-    let name_b = if cs.name != 0 { conv(cs.name) } else { None };
-    let class_b = if cs.class > 0xFFFF { conv(cs.class) } else { None };
+    let name_b = if cs.name != 0 { conv(nt_types::wide(cs.name)) } else { None };
+    let class_b = if cs.class > 0xFFFF { conv(nt_types::wide(cs.class)) } else { None };
     if let Some(b) = &name_b {
-        cs.name = b.addr();
+        cs.name = nt_types::narrow(b.addr());
     }
     if let Some(b) = &class_b {
-        cs.class = b.addr();
+        cs.class = nt_types::narrow(b.addr());
     }
     f(ptr::addr_of(&mut cs))
 }

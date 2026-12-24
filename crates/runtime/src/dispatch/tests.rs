@@ -485,12 +485,12 @@ fn the_loader_lock_calls_hand_out_cookies() {
     assert_eq!(t.status(lock(0, disp, cookie)), NtStatus::SUCCESS);
     assert_eq!(t.mem.read_u32(disp).unwrap(), threads::LOCK_ACQUIRED);
     let c1 = t.mem.read_u64(cookie).unwrap();
-    assert_eq!(c1, 1 << 32 | 1, "the owner and the level");
+    assert_eq!(c1, 1 << 16 | 1, "the owner and the level");
     assert_eq!(t.status(lock(LOCK_TRY_ONLY as u64, disp, cookie)), NtStatus::SUCCESS);
     let c2 = t.mem.read_u64(cookie).unwrap();
-    assert_eq!((t.mem.read_u32(disp).unwrap(), c2), (threads::LOCK_ACQUIRED, 1 << 32 | 2), "re-entrant");
-    assert_eq!(t.status(unlock(2 << 32 | 2)), NtStatus::INVALID_PARAMETER_2, "another thread's cookie");
-    assert_eq!(t.status(unlock(1 << 32 | 3)), NtStatus::INVALID_PARAMETER_2, "a level not held");
+    assert_eq!((t.mem.read_u32(disp).unwrap(), c2), (threads::LOCK_ACQUIRED, 1 << 16 | 2), "re-entrant");
+    assert_eq!(t.status(unlock(2 << 16 | 2)), NtStatus::INVALID_PARAMETER_2, "another thread's cookie");
+    assert_eq!(t.status(unlock(1 << 16 | 3)), NtStatus::INVALID_PARAMETER_2, "a level not held");
     assert_eq!(t.status(unlock(c2)), NtStatus::SUCCESS);
     assert_eq!(t.status(unlock(c1)), NtStatus::SUCCESS);
     assert_eq!(t.status(unlock(c1)), NtStatus::INVALID_PARAMETER_2, "already released");
@@ -506,7 +506,7 @@ fn the_loader_lock_calls_hand_out_cookies() {
     assert_eq!(t.status(lock(0, disp, 0)), NtStatus::INVALID_PARAMETER_3);
     assert_eq!(t.status(lock(0, disp + 1, cookie)), NtStatus::DATATYPE_MISALIGNMENT);
     assert_eq!(t.status(lock(0, disp, 0x7000_0000)), NtStatus::ACCESS_VIOLATION, "an unmapped cookie");
-    assert_eq!(t.status(unlock(1 << 32 | 1)), NtStatus::INVALID_PARAMETER_2, "and the lock is not held");
+    assert_eq!(t.status(unlock(1 << 16 | 1)), NtStatus::INVALID_PARAMETER_2, "and the lock is not held");
     assert_eq!(t.status(RawCall::new(Sysno::LdrUnlockLoaderLock, &[2, 0])), NtStatus::INVALID_PARAMETER_1);
 }
 

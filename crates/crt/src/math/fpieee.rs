@@ -95,7 +95,9 @@ pub struct Instruction {
 /// general registers `gpr` (Win64 encoding order: RAX, RCX, RDX, RBX, RSP,
 /// RBP, RSI, RDI, R8..R15). `fetch` returns the code byte at an address,
 /// or `None` if it cannot be read. Anything outside D184's subset is `None`.
-pub fn decode(fetch: &mut dyn FnMut(u64) -> Option<u8>, rip: u64, gpr: &[u64; 16]) -> Option<Instruction> {
+/// In 32-bit code (`x86`) the displacement without a base is an address, not
+/// relative to the next instruction (D1150).
+pub fn decode(fetch: &mut dyn FnMut(u64) -> Option<u8>, rip: u64, gpr: &[u64; 16], x86: bool) -> Option<Instruction> {
     let mut at = 0u64;
     let mut next = |at: &mut u64| {
         let byte = fetch(rip.wrapping_add(*at));
@@ -151,7 +153,7 @@ pub fn decode(fetch: &mut dyn FnMut(u64) -> Option<u8>, rip: u64, gpr: &[u64; 16
             // Base 5 with mode 0 means a 32-bit displacement and no base.
             base = if sib & 7 == 5 && mode == 0 { None } else { Some((sib & 7) | extend_base) };
         } else if rm == 5 && mode == 0 {
-            rip_relative = true;
+            rip_relative = !x86;
         } else {
             base = Some(rm | extend_base);
         }
@@ -175,7 +177,7 @@ pub fn decode(fetch: &mut dyn FnMut(u64) -> Option<u8>, rip: u64, gpr: &[u64; 16
             // The displacement is relative to the next instruction.
             address = address.wrapping_add(rip).wrapping_add(at);
         }
-        Source::Memory(address)
+        Source::Memory(if x86 { address & 0xFFFF_FFFF } else { address })
     };
     let (own, other) = if single { (FORMAT_FP32, FORMAT_FP64) } else { (FORMAT_FP64, FORMAT_FP32) };
     Some(Instruction {
@@ -268,7 +270,17 @@ mod tests {
 
     fn decode_bytes(bytes: &[u8], gpr: &[u64; 16]) -> Option<Instruction> {
         let mut fetch = |at: u64| bytes.get((at - 0x1000) as usize).copied();
-        decode(&mut fetch, 0x1000, gpr)
+        decode(&mut fetch, 0x1000, gpr, false)
+    }
+
+    #[test]
+    fn a_bare_displacement_is_an_address_in_32_bit_code() {
+        let bytes = [0xf3, 0x0f, 0x58, 0x0d, 0x10, 0x20, 0x40, 0x80];
+        let mut fetch = |at: u64| bytes.get((at - 0x1000) as usize).copied();
+        let i = decode(&mut fetch, 0x1000, &[0; 16], true).unwrap();
+        assert_eq!((i.dest, i.length, i.source), (1, 8, Source::Memory(0x8040_2010)));
+        let i = decode_bytes(&bytes, &[0; 16]).unwrap();
+        assert_eq!(i.source, Source::Memory(0xFFFF_FFFF_8040_2010u64.wrapping_add(0x1008)));
     }
 
     #[test]

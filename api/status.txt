@@ -445,6 +445,10 @@ kernelbase.dll GetSystemTimeAsFileTime                      tested   tests=confo
 kernelbase.dll GetSystemTimePreciseAsFileTime               tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll GetSystemWindowsDirectoryA                   tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetSystemWindowsDirectoryW                   implemented
+kernelbase.dll GetSystemWow64Directory2A               tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll GetSystemWow64Directory2W               tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll GetSystemWow64DirectoryA                tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll GetSystemWow64DirectoryW                tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll GetTempFileNameA                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetTempFileNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetTempPath2A                                implemented
@@ -501,8 +505,8 @@ kernelbase.dll IsDebuggerPresent                            tested   tests=confo
 kernelbase.dll IsProcessorFeaturePresent                    tested   tests=conformance:k32_more,rtl::version
 kernelbase.dll IsTimeZoneRedirectionEnabled                 tested   tests=conformance:k32_selfcheck,rtl::time
 kernelbase.dll IsValidCodePage                              tested   tests=conformance:k32_more
-kernelbase.dll IsWow64Process                               tested   tests=conformance:k32_more
-kernelbase.dll IsWow64Process2                              tested   tests=conformance:k32_more
+kernelbase.dll IsWow64Process                               tested   tests=conformance:k32_more,conformance:m11_environment_width
+kernelbase.dll IsWow64Process2                              tested   tests=conformance:k32_more,conformance:m11_environment_width
 kernelbase.dll LoadLibraryA                                 tested   tests=conformance:k32_basics,conformance:k32_dllmain
 kernelbase.dll LoadLibraryExA                               partial  tests=conformance:k32_more,conformance:image_sections,conformance:m11_k32_datafile   # data-file and image-resource loads mapped behind tagged handles, of any machine (D1119); DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies, which take the search flags (D445)
 kernelbase.dll LoadLibraryExW                               partial  tests=conformance:image_sections,conformance:m11_pspc_gaps,runtime::modules,conformance:m11_k32_datafile   # data-file and image-resource loads mapped behind tagged handles, of any machine (D1119); DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies (a full path required), which take the search flags (D445); LOAD_WITH_ALTERED_SEARCH_PATH with a path searches the DLL's directory, then System32, for them (D957)
@@ -727,6 +731,9 @@ kernelbase.dll VirtualQuery                                 tested   tests=confo
 kernelbase.dll VirtualQueryEx                               tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualUnlock                                tested   tests=conformance:m11_k32_memory,conformance:m9_write_watch,runtime::vm::residency,runtime::local::tests,nt_abi::tests   # D1111: ERROR_NOT_LOCKED when a page is not locked
 kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
+kernelbase.dll Wow64DisableWow64FsRedirection          tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll Wow64EnableWow64FsRedirection           tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll Wow64RevertWow64FsRedirection           tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # console: through the output code page (UTF-8 carried) and output mode onto the shadow, UTF-8 to the terminal (D653 items 1 and 2); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleInputA                           implemented   # console: records queued as typed, characters through the input code page (D652 item 4); no console: error 6 (D57)
 kernelbase.dll WriteConsoleInputW                           tested   tests=conformance:m9_console   # console: records queued as typed (D652 item 4); no console: error 6 (D57)
@@ -1052,6 +1059,8 @@ ntdll.dll RtlUnwindEx                                    tested   tests=conforma
 ntdll.dll RtlVirtualUnwind                               tested   tests=conformance:k32_context,conformance:k32_cxx,rtl::unwind::tests
 ntdll.dll RtlVirtualUnwind2                              implemented
 ntdll.dll RtlWalkFrameChain                              implemented
+ntdll.dll RtlWow64EnableFsRedirection                  tested   tests=conformance:m11_wow64_kernel32   # 32-bit only; NOT_IMPLEMENTED in a 64-bit process (D1128)
+ntdll.dll RtlWow64EnableFsRedirectionEx                tested   tests=conformance:m11_wow64_kernel32   # 32-bit only; NOT_IMPLEMENTED in a 64-bit process (D1128)
 ntdll.dll ZwContinue                                     implemented   # (alias of NtContinue)
 ntdll.dll ZwContinueEx                                   implemented   # (alias of NtContinueEx)
 ntdll.dll ZwGetContextThread                           partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # (alias of NtGetContextThread); any thread of the process; one in a call has its nonvolatile registers, RIP and RSP, the volatile ones 0 (Windows' values not observed); no AVX state; debug registers read as zero (D78, D792, D1106)
@@ -2431,7 +2440,7 @@ ntdll.dll NtOpenProcessToken                           partial  tests=conformanc
 ntdll.dll ZwOpenProcessToken                           partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtOpenProcessToken)
 ntdll.dll NtOpenProcessTokenEx                         partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: as NtOpenProcessToken; HandleAttributes OBJ_INHERIT only
 ntdll.dll ZwOpenProcessTokenEx                         partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtOpenProcessTokenEx)
-ntdll.dll NtQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium, S-1-16-8192, 28 bytes; BUFFER_TOO_SMALL with the size); D794: TokenUser, the prefix's user SID; other valid classes NOT_IMPLEMENTED
+ntdll.dll NtQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium, S-1-16-8192, 28 bytes; BUFFER_TOO_SMALL with the size); D794: TokenUser, the prefix's user SID; TokenElevation, TokenElevationType and the high level of an elevated process (D1138); other valid classes NOT_IMPLEMENTED
 ntdll.dll ZwQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # (alias of NtQueryInformationToken)
 kernelbase.dll OpenProcessToken                        partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: read-only tokens; other rights ERROR_ACCESS_DENIED
 kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium); D794: TokenUser; other classes ERROR_CALL_NOT_IMPLEMENTED
@@ -3357,6 +3366,8 @@ user32.dll OemToCharBuffA                           partial   # post-M9 row; no 
 user32.dll OemToCharW                               partial   # post-M9 row; no best-fit mappings (D387)
 user32.dll wsprintfW                                implemented   # post-M9 row; no floating point, as Windows (D387)
 user32.dll wvsprintfW                               implemented   # post-M9 row; as wsprintfW
+user32.dll wsprintfA                                tested  tests=conformance:m11_wow64_user32   # wsprintfW in ANSI (D1134)
+user32.dll wvsprintfA                               implemented   # as wsprintfA (D1134)
 user32.dll LoadStringW                              tested   tests=conformance:m9_mui   # the block in the thread's UI-language order, satellites included; an empty string 0 with the last error untouched; a missing block FindResource's error (m9_mui_probe r2 fallback, satellite; D668 item 3)
 user32.dll LoadStringA                              tested   tests=conformance:m9_mui   # as LoadStringW, converted whole in the ANSI code page then cut
 user32.dll GetSysColor                              implemented   # post-M9 row
@@ -3575,8 +3586,8 @@ comctl32.dll ImageList_GetImageInfo                 implemented   # the list's o
 comctl32.dll ImageList_Remove                       implemented   # -1 empties the list; later images move down (D398)
 comctl32.dll ImageList_ReplaceIcon                  tested   tests=conformance:png_icons,conformance:png_icons_oracle   # -1 appends; ends with ERROR_INVALID_HANDLE as r3 (D398)
 comctl32.dll ImageList_SetIconSize                  implemented   # empties the list (D398)
-comctl32.dll InitCommonControls                     partial  tests=conformance:cc_ordinals,conformance:cc_status   # #17; registers ICC_WIN95_CLASSES' tab, tooltip, toolbar, status bar and trackbar classes; a diagnostic names the classes not built (D434, D440, D743)
-comctl32.dll InitCommonControlsEx                   partial  tests=conformance:cc_tab,conformance:cc_toolbar,conformance:cc_tooltip,conformance:cc_status,conformance:cc_rebar,conformance:cc_trackbar   # registers SysTabControl32, tooltips_class32, ToolbarWindow32, msctls_statusbar32, ReBarWindow32 and msctls_trackbar32 (ICC_BAR_CLASSES now TRUE); a family with a class not built is FALSE with ERROR_NOT_SUPPORTED (D372, D398, D440, D743)
+comctl32.dll InitCommonControls                     partial  tests=conformance:cc_ordinals,conformance:cc_status   # #17; registers ICC_WIN95_CLASSES' tab, tooltip, toolbar, status bar and trackbar classes; a diagnostic names the classes not built (D434, D440, D743); the list view, header, tree view and progress bar classes (D1142)
+comctl32.dll InitCommonControlsEx                   partial  tests=conformance:cc_tab,conformance:cc_toolbar,conformance:cc_tooltip,conformance:cc_status,conformance:cc_rebar,conformance:cc_trackbar,conformance:m11_list_tree   # registers SysListView32, SysHeader32, SysTreeView32, msctls_progress32 (D1142), SysTabControl32, tooltips_class32, ToolbarWindow32, msctls_statusbar32, ReBarWindow32 and msctls_trackbar32 (ICC_BAR_CLASSES now TRUE); a family with a class not built is FALSE with ERROR_NOT_SUPPORTED (D372, D398, D440, D743)
 comctl32.dll LoadIconWithScaleDown                  tested   tests=conformance:cc_ordinals,conformance:cc_selfcheck,conformance:png_icons,controls::tests::icons   # #381; a larger image scaled down; PNG images chosen like DIBs (D434, D441)
 comctl32.dll RemoveWindowSubclass                   tested   tests=conformance:cc_ordinals   # #412; during a message a hole, the original procedure back when empty (D434)
 comctl32.dll SetWindowSubclass                      tested   tests=conformance:cc_ordinals,conformance:cc_selfcheck   # #410; keyed by (callback, id), newest first; this thread's windows only (D434)
@@ -4535,7 +4546,7 @@ shlwapi.dll ColorHLSToRGB                         partial  tests=conformance:t46
 shlwapi.dll ColorAdjustLuma                       partial  tests=conformance:t46_step2,shell::color   # n in 0.1% of the range, added with fScale, clamped to 0..240 (D738 item 11)
 kernelbase.dll AllocateAndInitializeSid           partial  tests=conformance:t46_step2,rtl::sid   # a process-heap SID; more than 8 ERROR_INVALID_SID, inferred (D738 item 12)
 kernelbase.dll FreeSid                            partial  tests=conformance:t46_step2   # the process-heap block freed, NULL; limit freesid-failure: never hands the SID back (D738 item 12)
-kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid   # NULL token: the token's user (D794) and the medium-level token's enabled groups, Administrators not; token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
+kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid   # NULL token: the token's user (D794) and the medium-level token's enabled groups, Administrators only when elevated (D1138); token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
 
 # M9 Task 46 step 3 (D739): crypt32's ten functions and wintrust's
 # WinVerifyTrust over crates/certs, hashes and signatures through bcrypt.
@@ -5198,8 +5209,8 @@ user32.dll GetKeyboardLayoutNameA                    tested   tests=conformance:
 user32.dll RegisterDeviceNotificationW               partial  tests=conformance:m10_witcher_imports   # interface and handle filters for a window; never notified: minwine models no device arrival or removal; no service handles; a NULL filter ERROR_INVALID_PARAMETER (D784), other filters ERROR_INVALID_DATA (D775, D781)
 user32.dll UnregisterDeviceNotification              tested   tests=conformance:m10_witcher_imports   # ends a live registration; another ERROR_INVALID_HANDLE (inferred) (D775)
 shell32.dll SHCreateDirectoryExW                     partial  tests=conformance:m10_witcher_imports   # the directory and its missing parents; Learn's codes for relative and too-long paths, ERROR_ALREADY_EXISTS for an existing one; no UI, never ERROR_CANCELLED (D776)
-shell32.dll ShellExecuteA                            partial   # SE_ERR_NOASSOC and ERROR_NO_ASSOCIATION for every request: the prefix associates nothing, and nothing is started (D789)
-shell32.dll ShellExecuteW                            partial   # as ShellExecuteA (D789)
+shell32.dll ShellExecuteA                               partial  tests=conformance:m11_shell_execute,conformance:m11_wow64_execute   # as ShellExecuteW (D1138)
+shell32.dll ShellExecuteW                               partial  tests=conformance:m11_shell_execute,conformance:m11_wow64_execute,shell::execute   # starts .exe and .com files, `runas` elevated; any other file, verb or URL is SE_ERR_NOASSOC: no associations (D1138, D789)
 ntdll.dll NtQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests,nt_layer::tests::m11_k32_cpu   # SystemLogicalProcessorAndGroupInformation and SystemCpuSetInformation (phnt's numbers, inferred): the host's layout over minwine's processors, one group (D777); SystemProcessorIdleCycleTimeInformation and SystemProcessorCycleTimeInformation of group 0 (D1107)
 ntdll.dll ZwQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests,nt_layer::tests::m11_k32_cpu   # as NtQuerySystemInformationEx (D777); SystemProcessorIdleCycleTimeInformation and SystemProcessorCycleTimeInformation of group 0 (D1107)
 kernelbase.dll GetLogicalProcessorInformationEx       tested   tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # the host's cores, caches, packages, dies and NUMA nodes over minwine's processors, Windows' numbering, one group; RelationAll's order inferred (D777)
@@ -5406,12 +5417,12 @@ rpcrt4.dll UuidToStringW                            tested   tests=conformance:m
 iphlpapi.dll GetAdaptersInfo                           partial  tests=conformance:m11_rpcrt4   # ERROR_NO_DATA: no adapters are reported (limit iphlpapi-adapters, D808)
 
 # D818 (M11): dsound over our mmdevapi.dll, for a target program's Bink
-# videos; the logic is in crates/dsound. No conformance case yet (it would
-# play audio).
-dsound.dll DirectSoundCreate                          partial  tests=dsound::tests   # the default render endpoint only (NULL, DSDEVID_DefaultPlayback, DSDEVID_DefaultVoicePlayback; another GUID DSERR_NODRIVER); IDirectSound8's methods and IDirectSoundBuffer8's (Lock, Play, Stop, cursors, volume, pan, frequency, primary format), one mixing thread per object, a shared-mode WASAPI client; no 3D, notifications, effects or primary-buffer writing (logged); answers Microsoft's pages, inferred where D818 says (D818)
-dsound.dll DirectSoundCreate8                         partial  tests=dsound::tests   # as DirectSoundCreate, the object answering IDirectSound8 and its buffers IDirectSoundBuffer8 (D818)
-dsound.dll DirectSoundEnumerateA                      partial  tests=dsound::tests   # the "Primary Sound Driver" entry (NULL GUID) only; no per-endpoint entry (D818)
-dsound.dll DirectSoundEnumerateW                      partial  tests=dsound::tests   # the "Primary Sound Driver" entry (NULL GUID) only; no per-endpoint entry (D818)
+# videos; the logic is in crates/dsound. The cases play audio on a loopback
+# device, or have none (D1151).
+dsound.dll DirectSoundCreate                          partial  tests=dsound::tests,conformance:m11_dsound,conformance:m11_dsound_nodevice   # the default render endpoint only (NULL, DSDEVID_DefaultPlayback, DSDEVID_DefaultVoicePlayback; another GUID DSERR_NODRIVER); IDirectSound8's methods and IDirectSoundBuffer8's (Lock, Play, Stop, cursors, volume, pan, frequency, primary format), one mixing thread per object, a shared-mode WASAPI client; no 3D, notifications, effects or primary-buffer writing (logged); answers Microsoft's pages, inferred where D818 says (D818)
+dsound.dll DirectSoundCreate8                         partial  tests=dsound::tests,conformance:m11_dsound,conformance:m11_dsound_nodevice   # as DirectSoundCreate, the object answering IDirectSound8 and its buffers IDirectSoundBuffer8 (D818)
+dsound.dll DirectSoundEnumerateA                      partial  tests=dsound::tests,conformance:m11_dsound,conformance:m11_dsound_nodevice   # the "Primary Sound Driver" entry (NULL GUID) only; no per-endpoint entry (D818)
+dsound.dll DirectSoundEnumerateW                      partial  tests=dsound::tests,conformance:m11_dsound,conformance:m11_dsound_nodevice   # the "Primary Sound Driver" entry (NULL GUID) only; no per-endpoint entry (D818)
 
 kernelbase.dll ReOpenFile                             tested   tests=conformance:m11_reopen_symlink,nt_layer::tests::m11_reparse   # NtCreateFile relative to the handle with no name (D833): a new open's sharing checks, its own position; attribute and SECURITY_* bits ERROR_INVALID_PARAMETER; a directory 5, a pipe 231, another object or a bad handle 6, NULL 161, a file renamed or replaced since its open 6 (run 48995863837)
 kernelbase.dll CreateSymbolicLinkW                    partial  tests=conformance:m11_reopen_symlink,nt_layer::tests::m11_reparse   # IO_REPARSE_TAG_SYMLINK data on a new file or directory (D833): the flag decides 0x420/0x410, absolute targets as \??\ NT paths with flags 0, others as given with flags 1, print name first; 183, 3, 4392, 87 as run 48995863837; the token has no SeCreateSymbolicLinkPrivilege, so only SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE with developer mode creates (else 1314). Stored as marked host symlinks: absolute targets resolve through the drives once, at creation; UNC and other non-drive targets ERROR_NOT_SUPPORTED; a \??\ or forward-slash relative target opens as ERROR_FILE_NOT_FOUND (Windows 123); a directory link made without the flag opens through (Windows 5)
@@ -5651,7 +5662,11 @@ msi.dll MsiEvaluateConditionW              implemented   # a custom action's ses
 msi.dll MsiFormatRecordA                   implemented   # MsiFormatRecordW with an ANSI result (D930)
 msi.dll MsiFormatRecordW                   implemented   # [n] from the record's fields, then the session's formatted text; no session: the fields only (D930); ERROR_INVALID_HANDLE in an in-script action's session (D935, run 49822832112)
 msi.dll MsiGetActiveDatabase               partial  tests=conformance:m11_msi_custom_action,msi_install::custom::tests   # a read-only database handle over the session's package (D930); 0 in an in-script action's session (D935)
+msi.dll MsiGetComponentStateA              implemented   # MsiGetComponentStateW with an ANSI name (D1151)
+msi.dll MsiGetComponentStateW              partial  tests=conformance:m11_msi_custom_action   # a custom action's session: the installed state and the action from CostFinalize; 1607 for an unknown component, and before costing (inferred) (D1151)
 msi.dll MsiGetDatabaseState                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSIDBSTATE_READ always: read-only (D924)
+msi.dll MsiGetFeatureStateA                partial  tests=conformance:m11_msi_custom_action   # MsiGetFeatureStateW with an ANSI name (D1151)
+msi.dll MsiGetFeatureStateW                partial  tests=conformance:m11_msi_custom_action   # as MsiGetComponentStateW for a feature, 1606 for an unknown one (D1151)
 msi.dll MsiGetLanguage                     partial  tests=conformance:m11_msi_custom_action,msi_install::custom::tests   # ProductLanguage (D930); in-script sessions their product's language, 0 in commit actions (D935)
 msi.dll MsiGetMode                         partial  tests=conformance:m11_msi_custom_action,msi_install::custom::tests   # immediate actions: maintenance, rollback enabled and short names, the rest FALSE (D930); in-script actions: their own SCHEDULED, ROLLBACK or COMMIT only (D934)
 msi.dll MsiGetProductInfoA                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiGetProductInfoW with ANSI strings (D927)
@@ -5688,6 +5703,7 @@ msi.dll MsiViewClose                       partial  tests=conformance:m11_msi_da
 msi.dll MsiViewExecute                     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # ? values from the record's fields 1..n, a missing field or no record null (inferred); executing again before the end without MsiViewClose ERROR_FUNCTION_FAILED (inferred code) (D924)
 msi.dll MsiViewFetch                       partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # a new record per row, ERROR_NO_MORE_ITEMS at the end, ERROR_FUNCTION_FAILED before MsiViewExecute (Learn); one host call per row (D924)
 msi.dll MsiViewGetColumnInfo               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSICOLINFO_NAMES and MSICOLINFO_TYPES (s/l/i/v, width, upper case nullable) (D924)
+msi.dll minwine_custom_action              partial  tests=conformance:m11_msi_custom_action_dll32,conformance:m11_wow64_msi_custom_action_dll64   # private (D1151): the custom action server that msiexec.exe runs for an installing process of the other width
 
 # M11 (D862): the KERNEL32 functions Microsoft's mfc140u.dll imports that
 # minwine lacked (a target program Part I), with their families. kernel32's
@@ -6932,7 +6948,7 @@ kernelbase.dll WerRegisterRuntimeExceptionModule         partial  tests=conforma
 ntdll.dll NtIsProcessInJob                               tested   tests=conformance:m11_clair_gaps,nt_layer::tests::m6   # STATUS_PROCESS_IN_JOB / _NOT_IN_JOB (phnt values); query rights checked; this process or its children (D907)
 ntdll.dll ZwIsProcessInJob                               tested   tests=conformance:m11_clair_gaps,nt_layer::tests::m6   # (alias of NtIsProcessInJob)
 combase.dll PropVariantCopy                              implemented tests=conformance:m11_clair_gaps   # ole32 forwards here; the deep copy by PropVariantClear's plan, AddRef for interfaces, SafeArrayCopy through oleaut32; an unknown type STG_E_INVALIDPARAMETER, zeroed (inferred) (D907)
-shell32.dll ShellExecuteExW                              partial  tests=conformance:m11_clair_gaps   # as ShellExecuteW: FALSE, hInstApp SE_ERR_NOASSOC, ERROR_NO_ASSOCIATION; nothing started (D789, D907)
+shell32.dll ShellExecuteExW                             partial  tests=conformance:m11_shell_execute,conformance:m11_wow64_execute,conformance:m11_clair_gaps   # as ShellExecuteW, with the class exefile and hProcess; no message box on failure (D1138, D907)
 ws2_32.dll InetNtopW                                     tested   tests=conformance:m11_clair_gaps   # inet_ntop in UTF-16, the size in characters (D907)
 ws2_32.dll WSARecv                                      partial  tests=conformance:m11_wsa_overlapped,winsock::overlapped   # scatter, MSG_PEEK/OOB/WAITALL; overlapped by event or completion-routine APC through a worker thread; no IOCP, CancelIo does not reach it (D914)
 ws2_32.dll WSASend                                      partial  tests=conformance:m11_wsa_overlapped,winsock::overlapped   # gather, MSG_OOB/DONTROUTE, MSG_PARTIAL refused; overlapped as WSARecv (D914)
@@ -7144,7 +7160,6 @@ user32.dll ChangeDisplaySettingsExA                     partial  tests=conforman
 user32.dll SetWindowsHookExA                            partial  tests=nt_layer::hooks,conformance:m10_gl_exports,conformance:m10_gl_exports_selfcheck   # SetWindowsHookExW's hooks and limits (D442); text shown as ANSI as a native run has it (D1085, D1093); inferred for control messages other than LB_ADDSTRING and EM_REPLACESEL
 user32.dll GetClassInfoA                            partial  tests=nt_layer::windows,conformance:m10_class_info,conformance:m10_class_info_selfcheck   # as GetClassInfoExA without cbSize and the small icon; a system class's ANSI procedure is a CallWindowProc handle (D1103)
 user32.dll GetClassInfoW                            partial  tests=nt_layer::windows,conformance:m10_class_info,conformance:m10_class_info_selfcheck   # as GetClassInfoExW without cbSize and the small icon; a system class's ANSI procedure is a CallWindowProc handle (D1103)
-
 # M11, D1107: CPU sets, processor groups, thread information and cycle times.
 kernel32.dll GetActiveProcessorGroupCount             tested   tests=conformance:m11_k32_cpu_sets   # one group (D179, D1107)
 kernelbase.dll GetThreadInformation                     partial  tests=conformance:m11_k32_cpu_sets,nt_layer::tests::m11_k32_cpu   # Learn's three classes: the recorded memory priority, the dynamic priority (inferred), dynamic code policy 0; other classes, ThreadPowerThrottling too, ERROR_INVALID_PARAMETER (inferred) (D1107)
@@ -7164,10 +7179,9 @@ kernelbase.dll QueryProcessCycleTime                    partial  tests=conforman
 kernelbase.dll QueryIdleProcessorCycleTime              partial  tests=conformance:m11_k32_cycles,nt_layer::tests::m11_k32_cpu   # the host processors' idle time from /proc/stat in 10 ms clock ticks, as cycles; group 0; elements on success as Learn says, not observed (D1107)
 kernelbase.dll QueryIdleProcessorCycleTimeEx            partial  tests=conformance:m11_k32_cycles,nt_layer::tests::m11_k32_cpu   # the host processors' idle time from /proc/stat in 10 ms clock ticks, as cycles; group 0; elements on success as Learn says, not observed (D1107)
 kernelbase.dll GetProcessorSystemCycleTime              partial  tests=conformance:m11_k32_cycles,nt_layer::tests::m11_k32_cpu   # the host processors' interrupt and softirq time from /proc/stat in 10 ms clock ticks, as cycles; group 0 (D1107)
-kernelbase.dll EnableProcessOptionalXStateFeatures      partial  tests=conformance:m11_k32_cycles   # TRUE for features already enabled; others (AMX) ERROR_NOT_SUPPORTED (inferred): contexts carry no such state (D1107)
-
+kernelbase.dll EnableProcessOptionalXStateFeatures      partial  tests=conformance:m11_k32_cycles   # TRUE for features already enabled; others (AMX) ERROR_NOT_SUPPORTED (inferred): contexts carry no such state (D1107); not in the 32-bit DLL (D1154)
 # M11 (D1119 to D1122): loading and files
-kernelbase.dll SetSearchPathMode                        tested   tests=conformance:m11_k32_files2   # SearchPath's safe order, on, off or on for good (Learn); other flag values 87; CreateProcess's search is not affected (D1119)
+kernelbase.dll SetSearchPathMode                        tested   tests=conformance:m11_k32_files2,conformance:m11_wow64_k32_files2,conformance:m11_setup_calls,conformance:m11_wow64_setup   # SearchPath's safe order, on, off or on for good (Learn); other flag values 87; CreateProcess's search is not affected (D1119, D1139)
 kernelbase.dll Beep                                     partial  tests=conformance:m11_k32_misc,rtl::tone   # a square wave through winmm's waveOut, waited for; outside 37 to 32767 Hz 87; never heard: only the argument errors and the wave's frequency are tested; NOT_SUPPORTED without a sound device inferred (D1122)
 kernelbase.dll RegisterWaitForSingleObjectEx            tested   tests=conformance:m11_k32_misc   # RegisterWaitForSingleObject with the registration returned (the SDK's prototype; no Learn page)
 kernelbase.dll CreateDirectory2A                        tested   tests=conformance:m11_k32_files2   # the new directory's handle; a path that may not be redirected fails at a symbolic link; its error 4395 and 87 for undefined flags inferred (D1120)
@@ -7206,12 +7220,11 @@ kernel32.dll _hread                                   tested   tests=conformance
 kernel32.dll _hwrite                                  tested   tests=conformance:m11_k32_legacy   # as _lwrite
 kernel32.dll _llseek                                  tested   tests=conformance:m11_k32_legacy   # the position's low 32 bits or HFILE_ERROR
 kernel32.dll _lclose                                  tested   tests=conformance:m11_k32_legacy   # 0 or HFILE_ERROR
-
 # M11 (D1110 to D1113): processes and memory
 kernel32.dll GetProcessIoCounters                         partial  tests=conformance:m11_k32_process,nt_layer::procinfo,nt_layer::tests::m11_k32_process   # D1112: the host process's reads and writes, minwine's own among them; no other operations (limit io-counters-host)
-kernel32.dll GetProcessDEPPolicy                          tested   tests=conformance:m11_k32_process   # D1112: ERROR_NOT_SUPPORTED, documented for a 64-bit process
-kernel32.dll SetProcessDEPPolicy                          tested   tests=conformance:m11_k32_process   # D1112: ERROR_NOT_SUPPORTED, documented for a 64-bit process
-kernel32.dll GetSystemDEPPolicy                           tested   tests=conformance:m11_k32_process   # D1112: OptIn, the documented default of client Windows
+kernel32.dll GetProcessDEPPolicy                          tested   tests=conformance:m11_k32_process,conformance:m11_wow64_k32_process,conformance:m11_setup_calls,conformance:m11_wow64_setup   # 64-bit: ERROR_NOT_SUPPORTED, as documented (D1112); 32-bit: enabled for good, a change ERROR_ACCESS_DENIED (D1139)
+kernel32.dll SetProcessDEPPolicy                          tested   tests=conformance:m11_k32_process,conformance:m11_wow64_k32_process,conformance:m11_setup_calls,conformance:m11_wow64_setup   # 64-bit: ERROR_NOT_SUPPORTED, as documented (D1112); 32-bit: enabled for good, a change ERROR_ACCESS_DENIED (D1139)
+kernel32.dll GetSystemDEPPolicy                           tested   tests=conformance:m11_k32_process,conformance:m11_setup_calls,conformance:m11_wow64_setup   # OptIn, the documented default of client Windows (D1112, D1154)
 kernel32.dll GetProcessesInVirtualizationContext          partial  tests=conformance:m11_k32_process   # D1112: APPMODEL_ERROR_NO_PACKAGE, no process has a package; the error inferred
 kernel32.dll GetSystemRegistryQuota                       partial  tests=conformance:m11_k32_process,nt_layer::procinfo,nt_layer::tests::m11_k32_process   # D1112: used is the size of minwine's hives in memory; the quota, 4 GiB less one byte, inferred
 kernel32.dll WTSGetActiveConsoleSessionId                 tested   tests=conformance:m11_k32_process   # D1112: the session every process is in
@@ -7244,7 +7257,7 @@ kernelbase.dll CheckRemoteDebuggerPresent                   tested   tests=confo
 kernelbase.dll IsProcessCritical                            tested   tests=conformance:m11_k32_process,nt_layer::procinfo,nt_layer::tests::m11_k32_process   # D1112: no process is critical
 kernelbase.dll SetProcessDynamicEHContinuationTargets       partial  tests=conformance:m11_k32_process   # D1112: ERROR_NOT_SUPPORTED, no user shadow stacks; the error inferred
 kernelbase.dll SetProcessDynamicEnforcedCetCompatibleRanges partial  tests=conformance:m11_k32_process   # D1112: ERROR_NOT_SUPPORTED, no user shadow stacks; the error inferred
-kernelbase.dll GetMachineTypeAttributes                     tested   tests=conformance:m11_k32_process   # D1112: AMD64 user and kernel; nothing else runs in minwine, x86 included
+kernelbase.dll GetMachineTypeAttributes                     tested   tests=conformance:m11_k32_process,conformance:m11_wow64_k32_process   # AMD64: user and kernel; I386: user, in a WoW64 container (D1112, D1154)
 kernelbase.dll SetProcessMitigationPolicy                   partial  tests=conformance:m11_k32_create   # D1110, D89: the policies a program restricts itself with are accepted and not enforced, and the query goes on reporting them off; CFG, the system call filter, shadow stacks, pointer authentication and SEHOP ERROR_NOT_SUPPORTED
 kernelbase.dll WriteProcessMemory                           partial  tests=conformance:m11_k32_memory,conformance:m9_write_watch,runtime::vm::residency,runtime::local::tests,nt_abi::tests   # D1111: the calling process only, another ERROR_NOT_SUPPORTED; code pages opened for the write (inferred); a read-only page ERROR_NOACCESS with 0 written (observed)
 kernelbase.dll DiscardVirtualMemory                         tested   tests=conformance:m11_k32_memory,runtime::vm::residency   # D1111: private pages read as zero; locked, write-watched and mapped pages keep their contents
@@ -7268,7 +7281,6 @@ ntdll.dll ZwLockVirtualMemory                          partial  tests=conformanc
 ntdll.dll ZwUnlockVirtualMemory                        partial  tests=conformance:m11_k32_memory,runtime::vm::residency,runtime::local::tests,nt_abi::tests   # (alias of NtUnlockVirtualMemory) D1111
 ntdll.dll ZwSetInformationVirtualMemory                partial  tests=conformance:m11_k32_memory,runtime::vm::residency,runtime::local::tests,nt_abi::tests   # (alias of NtSetInformationVirtualMemory) D1111
 ntdll.dll ZwTerminateJobObject                         partial  tests=conformance:m11_k32_create,nt_layer::jobs,nt_layer::tests::m11_k32_process   # (alias of NtTerminateJobObject) D1113
-
 # M11 (D1115 to D1118): message texts, normalization and domain names, text searches and folding, the rest of the process status functions.
 ntdll.dll RtlNormalizeString                       partial  tests=rtl::normalize,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # forms C, D, KC, KD and idna (0xD, 0x10D); Unicode 18 data; phnt's prototype; size estimates and Windows' Unicode version inferred (D1116)
 ntdll.dll RtlIsNormalizedString                    partial  tests=rtl::normalize,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # as RtlNormalizeString (D1116)
@@ -7276,8 +7288,8 @@ ntdll.dll RtlIdnToAscii                            partial  tests=rtl::idn,confo
 ntdll.dll RtlIdnToNameprepUnicode                  partial  tests=rtl::idn,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # IDNA2003 (RFC 3490, 3491, 3492, 3454); phnt's prototype; an address with IDN_EMAIL_ADDRESS is refused; IDN_RAW_PUNYCODE inferred (D1116)
 ntdll.dll RtlIdnToUnicode                          partial  tests=rtl::idn,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # IDNA2003 (RFC 3490, 3491, 3492, 3454); phnt's prototype; an address with IDN_EMAIL_ADDRESS is refused; IDN_RAW_PUNYCODE inferred (D1116)
 kernelbase.dll GetSystemDefaultLCID                     tested   tests=conformance:m11_k32_text   # en-US, minwine's one locale (D1117)
-kernelbase.dll GetSystemDefaultLangID                   tested   tests=conformance:m11_k32_text   # en-US, minwine's one locale (D1117)
-kernelbase.dll GetUserDefaultLangID                     tested   tests=conformance:m11_k32_text   # en-US, minwine's one locale (D1117)
+kernelbase.dll GetSystemDefaultLangID                   tested   tests=conformance:m11_k32_text,conformance:m11_shell_files,conformance:m11_wow64_shell   # en-US, minwine's one locale (D1117, D1136)
+kernelbase.dll GetUserDefaultLangID                     tested   tests=conformance:m11_k32_text,conformance:m11_shell_files,conformance:m11_wow64_shell   # en-US, minwine's one locale (D1117, D1136)
 kernelbase.dll ConvertDefaultLocale                     partial  tests=conformance:m11_k32_text   # the default, neutral and invariant identifiers; a neutral one gives its default sublanguage, inferred (D1117)
 kernelbase.dll FindNLSString                            partial  tests=crt::find,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # the root collation of CompareStringEx (D185), en-US for every locale; the match among several lengths and leading ignorable characters inferred (D1117)
 kernelbase.dll FindNLSStringEx                          partial  tests=crt::find,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # the root collation of CompareStringEx (D185), en-US for every locale; the match among several lengths and leading ignorable characters inferred (D1117)
@@ -7289,8 +7301,8 @@ kernelbase.dll IsNormalizedString                       partial  tests=rtl::norm
 kernelbase.dll IdnToAscii                               partial  tests=rtl::idn,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # over RtlIdnToAscii: IDNA2003 with IDN_ALLOW_UNASSIGNED and IDN_USE_STD3_ASCII_RULES; IDN_RAW_PUNYCODE inferred, an address with IDN_EMAIL_ADDRESS ERROR_NOT_SUPPORTED (D1116)
 kernelbase.dll IdnToNameprepUnicode                     partial  tests=rtl::idn,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # over RtlIdnToNameprepUnicode: IDNA2003 with IDN_ALLOW_UNASSIGNED and IDN_USE_STD3_ASCII_RULES; IDN_RAW_PUNYCODE inferred, an address with IDN_EMAIL_ADDRESS ERROR_NOT_SUPPORTED (D1116)
 kernelbase.dll IdnToUnicode                             partial  tests=rtl::idn,conformance:m11_k32_text,conformance:m11_k32_text_selfcheck   # over RtlIdnToUnicode: IDNA2003 with IDN_ALLOW_UNASSIGNED and IDN_USE_STD3_ASCII_RULES; IDN_RAW_PUNYCODE inferred, an address with IDN_EMAIL_ADDRESS ERROR_NOT_SUPPORTED (D1116)
-kernelbase.dll K32QueryWorkingSet                       partial  tests=runtime::working_set,conformance:m11_k32_psapi_selfcheck   # this process; its committed pages in memory (/proc/self/pagemap); ShareCount 2 for any page others map (D1118)
-kernelbase.dll K32QueryWorkingSetEx                     partial  tests=runtime::working_set,conformance:m11_k32_psapi,conformance:m11_k32_psapi_selfcheck   # as K32QueryWorkingSet; Locked as VirtualLock set it; Node and LargePage always 0; the pages of the program and its own DLLs are never Shared, as they are not mapped from their files (D1064, D1118)
+kernelbase.dll K32QueryWorkingSet                       partial  tests=runtime::working_set,conformance:m11_k32_psapi_selfcheck,conformance:m11_wow64_k32_psapi   # this process; its committed pages in memory (/proc/self/pagemap); ShareCount 2 for any page others map (D1118, D1154)
+kernelbase.dll K32QueryWorkingSetEx                     partial  tests=runtime::working_set,conformance:m11_k32_psapi,conformance:m11_k32_psapi_selfcheck,conformance:m11_wow64_k32_psapi   # as K32QueryWorkingSet; Locked as VirtualLock set it; Node and LargePage always 0; the pages of the program and its own DLLs are never Shared, as they are not mapped from their files (D1064, D1118, D1154)
 kernelbase.dll K32EmptyWorkingSet                       partial  tests=conformance:m11_k32_psapi,conformance:m11_k32_psapi_selfcheck   # this process; checks the handle and removes no page: the host decides (D1118)
 kernelbase.dll K32GetMappedFileNameA                    partial  tests=runtime::working_set,conformance:m11_k32_psapi,conformance:m11_k32_psapi_selfcheck   # this process; loaded modules and views of files as device paths; a view of a SEC_IMAGE section ERROR_NOT_SUPPORTED; the errors for memory without a file inferred (D1118)
 kernelbase.dll K32GetMappedFileNameW                    partial  tests=runtime::working_set,conformance:m11_k32_psapi,conformance:m11_k32_psapi_selfcheck   # this process; loaded modules and views of files as device paths; a view of a SEC_IMAGE section ERROR_NOT_SUPPORTED; the errors for memory without a file inferred (D1118)
@@ -7307,3 +7319,135 @@ kernelbase.dll K32InitializeProcessForWsWatch           stub     tests=conforman
 kernelbase.dll K32GetWsChanges                          stub     tests=conformance:m11_k32_psapi_selfcheck   # no page faults are recorded: ERROR_NOT_SUPPORTED (D1118)
 kernelbase.dll K32GetWsChangesEx                        stub     tests=conformance:m11_k32_psapi_selfcheck   # no page faults are recorded: ERROR_NOT_SUPPORTED (D1118)
 kernel32.dll Toolhelp32ReadProcessMemory              partial  tests=conformance:m11_k32_psapi,conformance:m11_k32_psapi_selfcheck   # OpenProcess and ReadProcessMemory, so this process's memory only while ReadProcessMemory is limited to it (D1118)
+kernelbase.dll EnumCalendarInfoW                        partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # the Gregorian calendar, the only one GetCalendarInfoW knows (D1136)
+kernelbase.dll EnumCalendarInfoExW                      partial  # as EnumCalendarInfoW, with the calendar's number (D1136)
+gdi32.dll CreateBrushIndirect                           partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # solid, hatched, null and pattern brushes (D1136)
+user32.dll CharNextA                                    tested   tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # one byte: the ANSI code page has no lead bytes (D1136)
+user32.dll CharNextW                                    tested   tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # one UTF-16 unit (D1136)
+user32.dll CharNextExA                                  implemented # as CharNextA for every code page (D1136)
+user32.dll CharPrevA                                    tested   tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # one byte, never before the start (D1136)
+user32.dll CharPrevW                                    tested   tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # one UTF-16 unit, never before the start (D1136)
+user32.dll CharPrevExA                                  implemented # as CharPrevA for every code page (D1136)
+user32.dll ExitWindowsEx                                partial  # FALSE with ERROR_PRIVILEGE_NOT_HELD: no session to end (D1136)
+shell32.dll SHFileOperationW                            partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell,shell::fileop   # no Recycle Bin, progress window, error box or name mappings; error codes inferred (D1136)
+shell32.dll SHFileOperationA                            partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # as SHFileOperationW (D1136)
+shell32.dll SHGetFileInfoW                              partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell,shell::fileop   # display name, type name, attributes; 0 for icons and SHGFI_EXETYPE (D1136)
+shell32.dll SHGetFileInfoA                              partial  tests=conformance:m11_shell_files,conformance:m11_wow64_shell   # as SHGetFileInfoW (D1136)
+shfolder.dll SHGetFolderPathA                           implemented # an entry jumping to shell32's (D1136)
+shfolder.dll SHGetFolderPathW                           tested   tests=conformance:m11_wow64_shell   # an entry jumping to shell32's (D1136)
+mpr.dll WNetGetConnectionW                              partial  tests=conformance:m11_wow64_crypto   # ERROR_NOT_CONNECTED for a drive, ERROR_BAD_DEVICE for another name: no drive is redirected (D1137)
+mpr.dll WNetGetUniversalNameW                           partial  # ERROR_NOT_CONNECTED: no drive is redirected (D1137)
+mpr.dll WNetOpenEnumW                                   partial  tests=conformance:m11_wow64_crypto   # ERROR_NO_NETWORK (D1137)
+mpr.dll WNetEnumResourceW                               partial  # ERROR_INVALID_HANDLE: no enumeration is ever open (D1137)
+mpr.dll WNetCloseEnum                                   partial  # ERROR_INVALID_HANDLE (D1137)
+riched20.dll RichEditANSIWndProc                        partial  tests=conformance:m11_richedit,conformance:m11_wow64_richedit,controls::richedit   # the procedure of RichEdit20W, RichEdit20A and RICHEDIT50W: text in one font and colour, RTF read as text (D1144)
+msftedit.dll RichEditANSIWndProc                        partial  tests=conformance:m11_richedit,conformance:m11_wow64_richedit,controls::richedit   # an entry jumping to riched20's (D1144)
+shell32.dll SHBrowseForFolderW                         partial  tests=conformance:m11_browse,conformance:m11_wow64_browse,commdlg::browse   # comdlg32's folder tree: the callback, a root, typed names, a new folder; no icons, resizing, network or virtual folders but the desktop and This PC (D1145)
+comdlg32.dll minwine_browse_for_folder             partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # private: the dialog of shell32's SHBrowseForFolder (D1145)
+shell32.dll SHBrowseForFolderA                         partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as SHBrowseForFolderW (D1145)
+shell32.dll SHParseDisplayName                         partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # paths on drives and This PC (D1145)
+shell32.dll ILCreateFromPathW                          partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as SHParseDisplayName; NULL for what is not there (D1145)
+shell32.dll ILCreateFromPathA                          partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as ILCreateFromPathW (D1145)
+# D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
+# look up.
+comctl32.dll InitializeFlatSB                         tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE, as Learn has it with visual styles: no window gets flat scroll bars (D1139)
+comctl32.dll UninitializeFlatSB                       tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # S_OK (D1139)
+comctl32.dll FlatSB_GetScrollProp                     tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE, the value untouched, without flat scroll bars (D1139)
+comctl32.dll FlatSB_SetScrollProp                     tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # FALSE without flat scroll bars (D1139)
+comctl32.dll ImageList_DrawEx                         tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # the size, the background and the blend colour (D1139)
+comctl32.dll ImageList_GetBkColor                     tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+comctl32.dll ImageList_SetBkColor                     tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+comctl32.dll ImageList_SetImageCount                  tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+comctl32.dll ImageList_GetDragImage                   partial  tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # tested without a drag only; the drag list and its points otherwise (D1139)
+comctl32.dll ImageList_DragLeave                      partial  tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # tested without a drag only (D1139)
+gdi32.dll Arc                                      tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll Chord                                    tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll Pie                                      tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll CreateDIBitmap                           tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll CreateHalftonePalette                    tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll CreatePenIndirect                        tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll ExtFloodFill                             tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll FillRgn                                  tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll FloodFill                                tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll FrameRgn                                 tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GdiFlush                                 tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetBitmapBits                            tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetBrushOrgEx                            tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetCurrentPositionEx                     tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetDCOrgEx                               tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetPaletteEntries                        tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetRgnBox                                tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetViewportOrgEx                         tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetWindowOrgEx                           tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll InvertRgn                                tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll LineDDA                                  tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll MaskBlt                                  tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll PaintRgn                                 tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll UnrealizeObject                          tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # D1139
+gdi32.dll GetSystemPaletteEntries                  tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # 0: no display has a palette (D438, D1139)
+gdi32.dll EnumFontsW                               tested   tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # as EnumFontFamiliesW (D1139)
+gdi32.dll AddFontResourceW                         partial  tests=conformance:m11_gdi_areas,conformance:m11_wow64_gdi   # as AddFontResourceExW's public add, which lasts as long as the process; the case tests the refusal of a missing file (D1139)
+ole32.dll IsEqualGUID                              tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+oleaut32.dll SafeArrayPtrOfIndex                      tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+oleaut32.dll GetActiveObject                          partial  tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # MK_E_UNAVAILABLE: there is no running object table to register in (D1139)
+shell32.dll DllGetClassObject                        tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # CLSID_ShellLink's factory (registered by seed level 19, D1139), no aggregation
+shell32.dll ExtractIconW                             tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # D1139
+shell32.dll ExtractIconA                             tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # D1139
+shell32.dll ExtractIconExW                           tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # D1139
+shell32.dll ExtractIconExA                           tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # D1139
+shell32.dll DllCanUnloadNow                          partial  tests=conformance:m11_shell_link,conformance:m11_wow64_link   # S_FALSE always (D1139)
+shell32.dll SHChangeNotify                           partial  tests=conformance:m11_shell_link,conformance:m11_wow64_link   # nothing is told: there is no SHChangeNotifyRegister to be told through (D1139)
+shell32.dll SHGetMalloc                              tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # CoGetMalloc's (D1139)
+user32.dll AnimateWindow                            partial  tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # shows or hides at once: no animation is played (D1139)
+user32.dll ShowOwnedPopups                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # the owner's hide and show of D366 (D1139)
+user32.dll ShutdownBlockReasonCreate                tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # kept with the window; there is no shutdown to block (D1139)
+user32.dll ShutdownBlockReasonDestroy               tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+user32.dll ShutdownBlockReasonQuery                 tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+user32.dll PrivateExtractIconsW                     tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # icons of .ico files and of images (D1139)
+user32.dll PrivateExtractIconsA                     tested   tests=conformance:m11_shell_link,conformance:m11_wow64_link   # D1139
+uxtheme.dll DrawThemeBackgroundEx                    tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll DrawThemeEdge                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll DrawThemeIcon                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll DrawThemeText                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeBackgroundExtent                 tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeBackgroundRegion                 tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeBitmap                           tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeBool                             tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeEnumValue                        tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeFilename                         tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeInt                              tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeIntList                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeMargins                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeMetric                           tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemePosition                         tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemePropertyOrigin                   tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeRect                             tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeStream                           tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeString                           tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeSysFont                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeSysInt                           tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeSysString                        tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeTextExtent                       tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll GetThemeTextMetrics                      tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll HitTestThemeBackground                   tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # E_HANDLE: visual styles are off, so no theme handle exists (D437, D1139)
+uxtheme.dll IsThemeActive                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE (D1139)
+uxtheme.dll IsAppThemed                              tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE (D1139)
+uxtheme.dll IsThemePartDefined                       tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE (D1139)
+uxtheme.dll IsThemeBackgroundPartiallyTransparent    tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE (D1139)
+uxtheme.dll IsThemeDialogTextureEnabled              tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE (D1139)
+uxtheme.dll IsCompositionActive                      tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # TRUE, as DwmIsCompositionEnabled (D1139)
+uxtheme.dll OpenThemeDataEx                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # as OpenThemeData: no theme (D1139)
+uxtheme.dll GetWindowTheme                           tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # NULL (D1139)
+uxtheme.dll EnableTheming                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # S_OK, styles stay off (D1139)
+uxtheme.dll GetThemeAppProperties                    tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+uxtheme.dll SetThemeAppProperties                    tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # kept for GetThemeAppProperties (D1139)
+uxtheme.dll GetCurrentThemeName                      tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # fails: no style is active (D1139)
+uxtheme.dll GetThemeDocumentationProperty            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # fails: there are no style files (D1139)
+uxtheme.dll GetThemeSysColor                         tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+uxtheme.dll GetThemeSysColorBrush                    tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+uxtheme.dll GetThemeSysSize                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # D1139
+uxtheme.dll GetThemeSysBool                          tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # SPI_GETFLATMENU, FALSE while it is not provided (D343, D1139)
+uxtheme.dll OpenThemeDataForDpi                      implemented # as OpenThemeData (D1139)
+# D1142: what NSIS installers ask for by ordinal.
+shell32.dll IsUserAnAdmin                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # #680 too; Administrators in the process token, when elevated (D1142)
+shlwapi.dll IsOS                                     partial  tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # #437 too; questions about logon and server features are FALSE (D1142)

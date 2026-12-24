@@ -684,6 +684,19 @@ fn nt_get_write_watch_returns_written_pages_ascending() {
     assert_eq!(w.out(r).0, 1);
 }
 
+/// 32-bit code's array, as its thunk marks it, has 4-byte addresses (D1152).
+#[test]
+fn a_32_bit_array_gets_4_byte_addresses() {
+    let w = W::new();
+    let r = w.watched(8);
+    w.write(r, &[1, 5]);
+    let array = nt_abi::iosb32(ADDRS as u32);
+    assert_eq!(w.call([u64::MAX, 0, r, 8 * PAGE_SIZE, array, COUNT, GRAN], 8), NtStatus::SUCCESS);
+    let want = (r + PAGE_SIZE) as u32 as u64 | ((r + 5 * PAGE_SIZE) as u32 as u64) << 32;
+    assert_eq!((w.m.read_u64(ADDRS).unwrap(), w.m.read_pod(ARRAY.add(1)).unwrap()), (want, UNTOUCHED));
+    assert_eq!(w.m.read_u64(COUNT).unwrap(), 2);
+}
+
 #[test]
 fn nt_get_write_watch_checks_in_order_and_changes_nothing_on_failure() {
     let w = W::new();
@@ -1015,6 +1028,34 @@ fn read_virtual_memory_copies_whole_ranges_only() {
     };
     assert_eq!(r.read(Ok(()), gone, r.dst, 0x1000, READ), (NtStatus::PARTIAL_COPY, 0));
     assert!(r.dst_untouched());
+}
+
+/// D1143: a 32-bit process's image views stay below its limit, and an i386
+/// image is its own machine's.
+#[test]
+fn an_image_view_of_a_32_bit_process_lies_below_its_limit() {
+    let mut t = T::new();
+    let mut map = |machine: u16, preferred_base: u64, limit32: bool| {
+        if limit32 {
+            t.vm.set_limit32(0x7FFF_0000);
+        }
+        let plan = ViewPlan { base: None, offset: 0, size: 0x2000, limit: None };
+        let pages = vec![2; 2];
+        let image = ImageViewPlan { pages, preferred_base, relocs_stripped: false, machine, different_base_ok: false };
+        let source = crate::testing::MockSource { tag: 1, held: None };
+        let (base, _, status) = map_image_view(&mut t.vm, &plan, &image, source).unwrap();
+        (base, status)
+    };
+    let (i386, amd64) = (pe::MACHINE_I386, pe::MACHINE_AMD64);
+    assert_eq!(map(amd64, 0x1_8000_0000, false), (0x1_8000_0000, NtStatus::SUCCESS));
+    assert_eq!(map(i386, 0x1000_0000, false), (0x1000_0000, NtStatus::IMAGE_MACHINE_TYPE_MISMATCH));
+    assert_eq!(map(i386, 0x2000_0000, true), (0x2000_0000, NtStatus::SUCCESS));
+    let (base, status) = map(amd64, 0x1_9000_0000, true);
+    assert!(base < 0x7FFF_0000, "{base:#x}");
+    assert_eq!(status, NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
+    let (base, status) = map(i386, 0x2000_0000, true);
+    assert!(base != 0x2000_0000 && base < 0x7FFF_0000);
+    assert_eq!(status, NtStatus::IMAGE_NOT_AT_BASE);
 }
 
 /// `NtWriteVirtualMemory` of the current process (D1111): the read's rules

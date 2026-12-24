@@ -9,6 +9,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+use nt_types::SPtr;
 extern crate alloc;
 
 mod imports;
@@ -48,7 +50,7 @@ const WTD_STATEACTION_VERIFY: u32 = 1;
 const WTD_STATEACTION_CLOSE: u32 = 2;
 const WTD_STATEACTION_AUTO_CACHE_FLUSH: u32 = 4;
 /// `WINTRUST_DATA` up to `dwUIContext` (before `pSignatureSettings`).
-const WINTRUST_DATA_MIN: u32 = 80;
+const WINTRUST_DATA_MIN: u32 = core::mem::offset_of!(WintrustData, p_signature_settings) as u32;
 const GENERIC_READ: u32 = 0x8000_0000;
 const FILE_SHARE_READ: u32 = 1;
 const OPEN_EXISTING: u32 = 3;
@@ -187,7 +189,7 @@ impl Drop for Key {
 fn open_key(root: u64, name: &[u16]) -> Option<Key> {
     let mut us = UnicodeString::counted(BuffPtr::of(name), name.len());
     let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
-    oa.root_directory = root;
+    oa.root_directory = nt_types::narrow(root);
     let mut h = 0u64;
     (k::NtOpenKey(addr_of(&mut h), KEY_READ, addr_of(&mut oa)) == 0).then_some(Key(h))
 }
@@ -461,7 +463,7 @@ fn make_state<'a>(
 /// crypt32 refuses it. That Windows' provider data holds the verified
 /// signature's message is inferred.
 fn nested_handles(raw: &[u8]) -> (u64, u64) {
-    let mut blob = CryptBlob { cb_data: raw.len() as u32, pb_data: raw.as_ptr() as u64 };
+    let mut blob = CryptBlob { cb_data: raw.len() as u32, pb_data: nt_types::narrow(raw.as_ptr() as u64) };
     let store = k::CertOpenStore(CERT_STORE_PROV_PKCS7, certs::layout::ENCODING, 0, 0, addr_of(&mut blob));
     let mut msg = k::CryptMsgOpenToDecode(certs::layout::ENCODING, 0, 0, 0, 0, 0);
     if msg != 0 && k::CryptMsgUpdate(msg, raw.as_ptr() as u64, raw.len() as u32, 1) == 0 {
@@ -484,7 +486,7 @@ fn signer_chain(certs: &[ProviderCert], store: u64, time: Option<u64>, policy: &
     let mut para = CertChainParaHead { cb_size: CertChainParaHead::SIZE as u32, ..CertChainParaHead::default() };
     if !policy.no_usage {
         para.c_usage_identifier = 1;
-        para.rgpsz_usage_identifier = oid_list.as_ptr() as u64;
+        para.rgpsz_usage_identifier = nt_types::narrow(oid_list.as_ptr() as u64);
     }
     let mut out = 0u64;
     let ok =
@@ -524,7 +526,7 @@ fn signature_settings(d: GuestPtr<WintrustData>) -> Result<Option<Settings>, u32
     if at == 0 {
         return Ok(None);
     }
-    let s = GuestPtr::<WintrustSignatureSettings>::new(at);
+    let s = GuestPtr::<WintrustSignatureSettings>::new(nt_types::wide(at));
     if (field!(s, WintrustSignatureSettings.cb_struct).read() as usize) < WintrustSignatureSettings::SIZE {
         return Err(status::E_INVALIDARG);
     }
@@ -533,7 +535,9 @@ fn signature_settings(d: GuestPtr<WintrustData>) -> Result<Option<Settings>, u32
         return Err(status::HRESULT_NOT_SUPPORTED);
     }
     let index = if flags & WSS_VERIFY_SPECIFIC != 0 { field!(s, WintrustSignatureSettings.dw_index).read() } else { 0 };
-    let policy = GuestPtr::<CertStrongSignPara>::new(field!(s, WintrustSignatureSettings.p_crypto_policy).read());
+    let policy = GuestPtr::<CertStrongSignPara>::new(nt_types::wide(
+        field!(s, WintrustSignatureSettings.p_crypto_policy).read(),
+    ));
     let strong = if policy.is_null() {
         None
     } else {
@@ -544,7 +548,7 @@ fn signature_settings(d: GuestPtr<WintrustData>) -> Result<Option<Settings>, u32
         match field!(policy, CertStrongSignPara.dw_info_choice).read() {
             CERT_STRONG_SIGN_OID_INFO_CHOICE if choice != 0 => {
                 let mut oid = [0u8; MAX_OID as usize];
-                let text = GuestPtr::<u8>::new(choice);
+                let text = GuestPtr::<u8>::new(nt_types::wide(choice));
                 let len = (0..MAX_OID as usize).find(|&i| text.add(i).read() == 0).ok_or(status::E_INVALIDARG)?;
                 ptr::read_bytes_into(text, &mut oid[..len]);
                 Some(Strong::of_oid(&oid[..len]).ok_or(status::E_INVALIDARG)?)
@@ -553,7 +557,7 @@ fn signature_settings(d: GuestPtr<WintrustData>) -> Result<Option<Settings>, u32
             _ => return Err(status::E_INVALIDARG),
         }
     };
-    Ok(Some(Settings { at, flags, index, strong }))
+    Ok(Some(Settings { at: nt_types::wide(at), flags, index, strong }))
 }
 
 /// The verdict for the file at `path`, signature `settings`; with `keep`
@@ -601,7 +605,9 @@ fn done(v: Verdict) -> i32 {
 /// `LONG WinVerifyTrust(HWND hwnd, GUID *pgActionID, LPVOID pWVTData)`
 /// (D739 §4).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32 {
+pub extern "system" fn WinVerifyTrust(_hwnd: SPtr, action: Ptr, data: Ptr) -> i32 {
+    let action = nt_types::wide(action);
+    let data = nt_types::wide(data);
     if action == 0 {
         return done(Verdict::of(status::TRUST_E_PROVIDER_UNKNOWN));
     }
@@ -620,7 +626,7 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
     let state = field!(d, WintrustData.h_wvt_state_data);
     match field!(d, WintrustData.dw_state_action).read() {
         WTD_STATEACTION_CLOSE => {
-            drop(STATES.remove(state.read()));
+            drop(STATES.remove(nt_types::wide(state.read())));
             state.write(0);
             return done(Verdict::of(status::ERROR_SUCCESS));
         }
@@ -636,7 +642,7 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
     let (verdict, made, count) = if field!(d, WintrustData.dw_union_choice).read() != WTD_CHOICE_FILE {
         (Verdict::of(status::HRESULT_NOT_SUPPORTED), 0, 0)
     } else {
-        let f = GuestPtr::<WintrustFileInfo>::new(field!(d, WintrustData.p_choice).read());
+        let f = GuestPtr::<WintrustFileInfo>::new(nt_types::wide(field!(d, WintrustData.p_choice).read()));
         if f.is_null()
             || (field!(f, WintrustFileInfo.cb_struct).read() as usize) < WintrustFileInfo::SIZE
             || field!(f, WintrustFileInfo.pcwsz_file_path).read() == 0
@@ -644,7 +650,7 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
             (Verdict::of(status::E_INVALIDARG), 0, 0)
         } else {
             verify_path(
-                field!(f, WintrustFileInfo.pcwsz_file_path).read(),
+                nt_types::wide(field!(f, WintrustFileInfo.pcwsz_file_path).read()),
                 field!(d, WintrustData.dw_prov_flags).read(),
                 keep,
                 settings,
@@ -652,7 +658,7 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
         }
     };
     if keep.is_some() {
-        state.write(made);
+        state.write(nt_types::narrow(made));
     }
     // The settings' outputs (D1015): the count when asked, and the index
     // verified (both written whatever the verdict: inferred).
@@ -670,8 +676,8 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
 /// (Learn, D954): the state handle is the provider data's address, so it
 /// is returned as it is (inferred: Windows' handle is that pointer).
 #[unsafe(no_mangle)]
-pub extern "system" fn WTHelperProvDataFromStateData(state: u64) -> u64 {
-    state
+pub extern "system" fn WTHelperProvDataFromStateData(state: Ptr) -> u64 {
+    nt_types::wide(state)
 }
 
 /// `CRYPT_PROVIDER_SGNR *WTHelperGetProvSignerFromChain(CRYPT_PROVIDER_DATA
@@ -680,7 +686,8 @@ pub extern "system" fn WTHelperProvDataFromStateData(state: u64) -> u64 {
 /// `idxCounterSigner`; NULL past the end or for a NULL `pProvData`. It reads
 /// the caller's structure, whoever made it.
 #[unsafe(no_mangle)]
-pub extern "system" fn WTHelperGetProvSignerFromChain(data: u64, signer: u32, counter: i32, counter_index: u32) -> u64 {
+pub extern "system" fn WTHelperGetProvSignerFromChain(data: Ptr, signer: u32, counter: i32, counter_index: u32) -> u64 {
+    let data = nt_types::wide(data);
     if data == 0 {
         return 0;
     }
@@ -689,11 +696,11 @@ pub extern "system" fn WTHelperGetProvSignerFromChain(data: u64, signer: u32, co
     if signer >= n || arr == 0 {
         return 0;
     }
-    let s = arr + u64::from(signer) * CryptProviderSgnr::SIZE as u64;
+    let s = arr + nt_types::narrow(u64::from(signer) * CryptProviderSgnr::SIZE as u64);
     if counter == 0 {
-        return s;
+        return nt_types::wide(s);
     }
-    let g = GuestPtr::<CryptProviderSgnr>::new(s);
+    let g = GuestPtr::<CryptProviderSgnr>::new(nt_types::wide(s));
     let (n, arr) = (
         field!(g, CryptProviderSgnr.cs_counter_signers).read(),
         field!(g, CryptProviderSgnr.pas_counter_signers).read(),
@@ -701,7 +708,7 @@ pub extern "system" fn WTHelperGetProvSignerFromChain(data: u64, signer: u32, co
     if counter_index >= n || arr == 0 {
         return 0;
     }
-    arr + u64::from(counter_index) * CryptProviderSgnr::SIZE as u64
+    nt_types::wide(arr + nt_types::narrow(u64::from(counter_index) * CryptProviderSgnr::SIZE as u64))
 }
 
 /// `CRYPT_PROVIDER_CERT *WTHelperGetProvCertFromChain(CRYPT_PROVIDER_SGNR
@@ -709,7 +716,8 @@ pub extern "system" fn WTHelperGetProvSignerFromChain(data: u64, signer: u32, co
 /// signer's chain (0 the signer's own), NULL past the end or for a NULL
 /// `pSgnr`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WTHelperGetProvCertFromChain(sgnr: u64, index: u32) -> u64 {
+pub extern "system" fn WTHelperGetProvCertFromChain(sgnr: Ptr, index: u32) -> u64 {
+    let sgnr = nt_types::wide(sgnr);
     if sgnr == 0 {
         return 0;
     }
@@ -719,5 +727,5 @@ pub extern "system" fn WTHelperGetProvCertFromChain(sgnr: u64, index: u32) -> u6
     if index >= n || arr == 0 {
         return 0;
     }
-    arr + u64::from(index) * CryptProviderCert::SIZE as u64
+    nt_types::wide(arr + nt_types::narrow(u64::from(index) * CryptProviderCert::SIZE as u64))
 }

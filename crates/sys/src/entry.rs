@@ -195,9 +195,9 @@ const _: () = {
 
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct RawReturn {
-    value: u64,
-    kind: u64,
+pub(crate) struct RawReturn {
+    pub(crate) value: u64,
+    pub(crate) kind: u64,
 }
 
 /// Typed integer result conversions, only at a declared narrow ABI boundary.
@@ -229,7 +229,7 @@ pub enum GuestReturn {
 }
 
 impl GuestReturn {
-    fn from_raw(v: RawReturn) -> GuestReturn {
+    pub(crate) fn from_raw(v: RawReturn) -> GuestReturn {
         match v.kind {
             0 => GuestReturn::Returned(v.value),
             1 => GuestReturn::Exited(v.value as u32),
@@ -242,7 +242,7 @@ impl GuestReturn {
 /// Rust code; a thread asked to park or stop does so first (D72), and one
 /// that is to end does not call `f` (D1106). `None` if the thread's start
 /// registers were changed ([`Place::Start`]).
-fn in_guest(place: Place, f: impl FnOnce() -> RawReturn) -> Option<RawReturn> {
+pub(crate) fn in_guest(place: Place, f: impl FnOnce() -> RawReturn) -> Option<RawReturn> {
     let was_host = park::in_host();
     let r = match park::leave(false, place) {
         Leave::Go => Some(f()),

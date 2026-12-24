@@ -82,4 +82,4 @@ pub(crate) fn job_from_raw(addr: u64) -> Box<Job, ProcessHeap> {
 
 /// `ISimpleAudioVolume::SetMasterVolume(this, level, ctx)`, whose `float`
 /// goes in XMM1, which the integer call helpers do not set.
-pub type SetMasterVolume = extern "system" fn(u64, f32, u64) -> u32;
+pub type SetMasterVolume = extern "system" fn(nt_types::Ptr, f32, nt_types::Ptr) -> u32;

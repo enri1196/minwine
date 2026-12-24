@@ -1,0 +1,12 @@
+# M11, D1135, self-checking (tests/guest-progs/m11_wow64_async.c): WoW64
+# slice 4, a 32-bit program's overlapped pipe reads. The 8-byte status block
+# of a read that pends is written in place when the read completes or is
+# cancelled, CancelIoEx finds the request by its OVERLAPPED, and a completion
+# port hands it back. Then the calls D1135 converts: job limits (112 bytes),
+# the processor records (44, 52 and 76 bytes), OpenThreadToken,
+# IsProcessInJob and ReadProcessMemory. The answers are documented Windows
+# behaviour. No goldens: it must exit 0 (D49).
+exe = m11_wow64_async.exe
+since = M11
+oracle = no
+timeout-seconds = 60

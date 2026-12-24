@@ -427,6 +427,22 @@ fn loads_an_exe_without_imports_and_refuses_the_wrong_kinds() {
 /// `STATUS_INVALID_IMAGE_FORMAT`, before anything is reserved; the sizes
 /// native run 48995863837 refused (0x7FFFF000 and up) are.
 #[test]
+fn a_dll_loaded_first_leaves_the_exe_its_range() {
+    let (mut e, mut m) = (env(), modules());
+    let exe = fixture("min.exe");
+    let want = pe::parse(&exe).unwrap().preferred_base;
+    // A DLL that asks for the same place, loaded before the exe.
+    let mut dll = plain_dll();
+    let at = u32::from_le_bytes(dll[60..64].try_into().unwrap()) as usize + 24 + 24;
+    dll[at..at + 8].copy_from_slice(&want.to_le_bytes());
+    e.sys("early.dll", dll);
+    m.hold_exe_range(&mut e, &exe).unwrap();
+    let moved = m.load_dll(&mut e, "early.dll", "").unwrap();
+    assert_ne!(moved, want);
+    assert_eq!(m.load_exe(&mut e, r"C:\app\min.exe", &exe).unwrap().1, want);
+}
+
+#[test]
 fn an_image_past_the_size_limit_is_an_invalid_image() {
     for size in [pe::MAX_IMAGE_SIZE + 1, 0x7FFF_F000, 0x8000_0000, 0x8000_1000, 0xF000_0000] {
         let (mut e, mut m) = (env(), modules());

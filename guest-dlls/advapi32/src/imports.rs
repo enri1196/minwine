@@ -8,53 +8,53 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlNtStatusToDosError(status: u32) -> u32;
-    fn RtlDosPathNameToNtPathName_U_WithStatus(name: u64, nt: u64, file_part: u64, rel: u64) -> u32;
-    fn RtlFreeUnicodeString(s: u64) -> ();
-    fn NtReplaceKey(new_file: u64, key: u64, old_file: u64) -> u32;
-    fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32;
-    fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
-    fn NtClose(handle: u64) -> u32;
-    fn NtQuerySecurityObject(handle: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32;
-    fn NtSetSecurityObject(handle: u64, info: u32, sd: u64) -> u32;
+    fn RtlDosPathNameToNtPathName_U_WithStatus(name: Ptr, nt: Ptr, file_part: Ptr, rel: Ptr) -> u32;
+    fn RtlFreeUnicodeString(s: Ptr) -> ();
+    fn NtReplaceKey(new_file: Ptr, key: SPtr, old_file: Ptr) -> u32;
+    fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
+    fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
+    fn NtQuerySecurityObject(handle: SPtr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32;
+    fn NtSetSecurityObject(handle: SPtr, info: u32, sd: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetComputerNameW(out: u64, size: u64) -> u32;
-    fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
-    fn RegCreateKeyExW(key: u64, sub: u64, reserved: u32, class: u64, options: u32, sam: u32, sa: u64, out: u64, disposition: u64) -> u32;
-    fn RegCloseKey(key: u64) -> u32;
-    fn RegDeleteKeyExW(key: u64, sub: u64, sam: u32, reserved: u32) -> u32;
-    fn RegDeleteKeyExA(key: u64, sub: u64, sam: u32, reserved: u32) -> u32;
-    fn RegEnumKeyExW(key: u64, index: u32, name: u64, cch: u64, reserved: u64, class: u64, cch_class: u64, time: u64) -> u32;
-    fn RegEnumKeyExA(key: u64, index: u32, name: u64, cch: u64, reserved: u64, class: u64, cch_class: u64, time: u64) -> u32;
-    fn RegQueryValueExW(key: u64, name: u64, reserved: u64, ty: u64, data: u64, size: u64) -> u32;
-    fn RegQueryValueExA(key: u64, name: u64, reserved: u64, ty: u64, data: u64, size: u64) -> u32;
-    fn RegSetValueExW(key: u64, name: u64, reserved: u32, ty: u32, data: u64, size: u32) -> u32;
-    fn RegSetValueExA(key: u64, name: u64, reserved: u32, ty: u32, data: u64, size: u32) -> u32;
-    fn RegQueryInfoKeyW(key: u64, class: u64, cch_class: u64, reserved: u64, subkeys: u64, max_sub: u64, max_class: u64, values: u64, max_name: u64, max_data: u64, sd: u64, time: u64) -> u32;
-    fn RegCopyTreeW(src: u64, sub: u64, dst: u64) -> u32;
-    fn RegSaveKeyExW(key: u64, file: u64, sa: u64, flags: u32) -> u32;
-    fn RegSaveKeyExA(key: u64, file: u64, sa: u64, flags: u32) -> u32;
+    fn GetComputerNameW(out: Ptr, size: Ptr) -> u32;
+    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
+    fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, sam: u32, sa: Ptr, out: Ptr, disposition: Ptr) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn RegDeleteKeyExW(key: SPtr, sub: Ptr, sam: u32, reserved: u32) -> u32;
+    fn RegDeleteKeyExA(key: SPtr, sub: Ptr, sam: u32, reserved: u32) -> u32;
+    fn RegEnumKeyExW(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, class: Ptr, cch_class: Ptr, time: Ptr) -> u32;
+    fn RegEnumKeyExA(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, class: Ptr, cch_class: Ptr, time: Ptr) -> u32;
+    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, ty: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegQueryValueExA(key: SPtr, name: Ptr, reserved: Ptr, ty: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, ty: u32, data: Ptr, size: u32) -> u32;
+    fn RegSetValueExA(key: SPtr, name: Ptr, reserved: u32, ty: u32, data: Ptr, size: u32) -> u32;
+    fn RegQueryInfoKeyW(key: SPtr, class: Ptr, cch_class: Ptr, reserved: Ptr, subkeys: Ptr, max_sub: Ptr, max_class: Ptr, values: Ptr, max_name: Ptr, max_data: Ptr, sd: Ptr, time: Ptr) -> u32;
+    fn RegCopyTreeW(src: SPtr, sub: Ptr, dst: SPtr) -> u32;
+    fn RegSaveKeyExW(key: SPtr, file: Ptr, sa: Ptr, flags: u32) -> u32;
+    fn RegSaveKeyExA(key: SPtr, file: Ptr, sa: Ptr, flags: u32) -> u32;
     fn SetLastError(e: u32) -> ();
-    fn LocalAlloc(flags: u32, size: u64) -> u64;
-    fn LocalFree(mem: u64) -> u64;
-    fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
-    fn WideCharToMultiByte(cp: u32, flags: u32, w: u64, wn: i32, out: u64, n: i32, default: u64, used: u64) -> i32;
-    fn RegGetKeySecurity(key: u64, info: u32, sd: u64, size: u64) -> u32;
-    fn RegSetKeySecurity(key: u64, info: u32, sd: u64) -> u32;
-    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
-    fn GetFileAttributesW(name: u64) -> u32;
-    fn GetFullPathNameW(name: u64, size: u32, out: u64, file_part: u64) -> u32;
+    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
+    fn LocalFree(mem: Ptr) -> u64;
+    fn GetEnvironmentVariableW(name: Ptr, out: Ptr, size: u32) -> u32;
+    fn WideCharToMultiByte(cp: u32, flags: u32, w: Ptr, wn: i32, out: Ptr, n: i32, default: Ptr, used: Ptr) -> i32;
+    fn RegGetKeySecurity(key: SPtr, info: u32, sd: Ptr, size: Ptr) -> u32;
+    fn RegSetKeySecurity(key: SPtr, info: u32, sd: Ptr) -> u32;
+    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
+    fn GetFileAttributesW(name: Ptr) -> u32;
+    fn GetFullPathNameW(name: Ptr, size: u32, out: Ptr, file_part: Ptr) -> u32;
     fn GetLastError() -> u32;
 }
 
 // D738 item 6: the random-number part of the CryptoAPI and RtlGenRandom
 // take their bytes from bcryptprimitives (D737's `\Device\CNG` path).
 guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
-    fn ProcessPrng(data: u64, len: u64) -> u32;
+    fn ProcessPrng(data: Ptr, len: Ptr) -> u32;
 }
 
 // advapi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

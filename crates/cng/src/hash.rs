@@ -20,6 +20,7 @@ use crate::tables::{self, ALGS};
 use aes::{Aes128, Aes192, Aes256};
 use cmac::Cmac;
 use digest::{Digest, KeyInit, Mac};
+use nt_types::Ptr;
 
 /// The fixed-length hash functions of the matrix that HMAC and the KDFs
 /// can name: the seven of build 19045 and SHA3-256/384/512 (D590).
@@ -934,7 +935,7 @@ pub mod custom {
 // ------------------------------------------------------------ multi-hash
 
 nt_types::abi_struct! {
-    #[layout(size = 24)]
+    #[layout(size = 24, x86 = 0x10)]
     /// `BCRYPT_MULTI_HASH_OPERATION` on x64 (mingw-w64's `bcrypt.h`; D584
     /// item 9): one element of `BCryptProcessMultiOperations`' array, in the
     /// program's memory, read field by field (the 4 bytes after `cbBuffer`
@@ -942,11 +943,11 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MultiHashOperation {
-        pub i_hash: u32 = 0,
+        pub i_hash: u32 = 0 | 0x0,
         /// [`HASH_DATA`] or [`FINISH_HASH`].
-        pub hash_operation: u32 = 4,
-        pub pb_buffer: u64 = 8,
-        pub cb_buffer: u32 = 16,
+        pub hash_operation: u32 = 4 | 0x4,
+        pub pb_buffer: Ptr = 8 | 0x8,
+        pub cb_buffer: u32 = 16 | 0xc,
     }
 }
 

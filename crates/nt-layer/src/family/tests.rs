@@ -568,6 +568,20 @@ fn members_image_paths_are_read_by_process_id() {
     assert_eq!(f.image_path_of_pid(41), Err(NtStatus::INVALID_PARAMETER), "no such member");
 }
 
+/// A 32-bit member's PEB32 tells the others what it is (D1152).
+#[test]
+fn members_that_are_32_bit_say_so() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    assert_eq!(f.wow64_peb_of_pid(40), 0);
+    f.mark_wow64(i);
+    assert_eq!(f.wow64_peb_of_pid(40), WOW64_STARTING, "known before it runs");
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    other.set_wow64_peb(0x7FFD_E000);
+    assert_eq!((f.wow64_peb_of_pid(40), f.wow64_peb_of_pid(8), f.wow64_peb_of_pid(41)), (0x7FFD_E000, 0, 0));
+}
+
 /// The tables' marks (D1067): raised with the highest entry taken, lowered by
 /// the sweep that reaps a member, and never past the table.
 #[test]

@@ -49,8 +49,10 @@ fn winmm(name: &[u8]) -> Option<u64> {
         }
         w
     };
-    let m = module::LoadLibraryExW(WINMM.as_ptr() as u64, 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    (m != 0).then(|| module::GetProcAddress(m, name.as_ptr() as u64)).filter(|&f| f != 0)
+    let m = module::LoadLibraryExW(nt_types::narrow(WINMM.as_ptr() as u64), 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    (m != 0)
+        .then(|| module::GetProcAddress(nt_types::narrow(m), nt_types::narrow(name.as_ptr() as u64)))
+        .filter(|&f| f != 0)
 }
 
 /// An `MMRESULT` as success or not.
@@ -96,7 +98,7 @@ fn play(frequency: u32, duration: u32) -> Option<()> {
             Some(())
         };
         for i in 0..BUFFERS {
-            field!(header(i), WaveHdr.data).write(samples(i));
+            field!(header(i), WaveHdr.data).write(nt_types::narrow(samples(i)));
             field!(header(i), WaveHdr.buffer_length).write(2 * CHUNK as u32);
         }
         let mut tone = Tone::new(frequency);

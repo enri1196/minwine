@@ -67,6 +67,91 @@ pub fn update(mxcsr: u32, value: u32, mut mask: u32, preserve_denormal_exception
     Some(result)
 }
 
+/// The x87 unit, which 32-bit code uses beside the SSE one (D1150): its
+/// control and status words, the exception bits of both numbered as
+/// MXCSR's, as Windows' own `_control87` reports them on x86.
+pub mod x87 {
+    use super::{EXCEPTIONS, FLAGS, PRECISION, ROUNDING};
+
+    /// `_MCW_IC`, the infinity control (`_IC_AFFINE`).
+    pub const INFINITY: u32 = 0x40000;
+    /// `_EM_AMBIGUOUS`: the two units' controls differ.
+    pub const AMBIGUOUS: u32 = 0x8000_0000;
+    /// What the x86 forms change.
+    pub const ALL: u32 = EXCEPTIONS | ROUNDING | super::DENORMALS | PRECISION | INFINITY;
+
+    /// The Windows control word of the hardware word `cw`.
+    pub fn word(cw: u16) -> u32 {
+        let cw = u32::from(cw);
+        let precision = match cw & 0x300 {
+            0x300 => 0,
+            0x200 => 0x10000,
+            _ => 0x20000,
+        };
+        super::status(cw) | (cw >> 2 & ROUNDING) | precision | ((cw >> 12 & 1) * INFINITY)
+    }
+
+    /// `cw` with the controls `mask` selects taken from `value`; `_MCW_DN`
+    /// has no x87 counterpart.
+    pub fn update(cw: u16, value: u32, mask: u32) -> u16 {
+        let desired = (word(cw) & !mask) | (value & mask);
+        let mut result = u32::from(cw) & !0x1F3F;
+        for (bit, flag) in FLAGS.iter().enumerate() {
+            if desired & flag != 0 {
+                result |= 1 << bit;
+            }
+        }
+        result |= (desired & ROUNDING) << 2;
+        result |= match desired & PRECISION {
+            0 => 0x300,
+            0x10000 => 0x200,
+            _ => 0,
+        };
+        if desired & INFINITY != 0 {
+            result |= 0x1000;
+        }
+        result as u16
+    }
+
+    /// Both units' controls as one word: the bits of either, with
+    /// [`AMBIGUOUS`] where the exception masks or the rounding differ.
+    pub fn combined(x87: u32, sse: u32) -> u32 {
+        let differ = (x87 ^ sse) & (EXCEPTIONS | ROUNDING) != 0;
+        x87 | sse | if differ { AMBIGUOUS } else { 0 }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_default_word_is_cw_default() {
+            // 0x27F is `_CW_DEFAULT` 0x9001F with `_EM_DENORMAL`.
+            assert_eq!(word(0x27F), 0x9001F);
+            assert_eq!(combined(word(0x27F), super::super::word(0x1F80)), 0x9001F);
+        }
+
+        #[test]
+        fn precision_rounding_and_masks_go_both_ways() {
+            assert_eq!(update(0x27F, 0x20000, PRECISION), 0x07F);
+            assert_eq!(update(0x27F, 0, PRECISION), 0x37F);
+            assert_eq!(update(0x27F, 0x300, ROUNDING), 0xE7F);
+            assert_eq!(update(0x27F, 0, 0x10 | 8), 0x27A);
+            assert_eq!(update(0x27F, INFINITY, INFINITY), 0x127F);
+            for cw in [0x27F, 0x07F, 0x37F, 0xE7F, 0x127F, 0x240] {
+                assert_eq!(update(cw, word(cw), ALL), cw);
+            }
+        }
+
+        #[test]
+        fn differing_units_are_ambiguous() {
+            assert_eq!(combined(0x9001F, 0x8001E), 0x9001F | AMBIGUOUS);
+            // The precision is the x87 unit's alone.
+            assert_eq!(combined(0xA001F, 0x8001F), 0xA001F);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

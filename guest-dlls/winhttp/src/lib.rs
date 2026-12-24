@@ -33,6 +33,7 @@ mod query;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use nt_types::{Ptr, SPtr};
 
 use guest_common::handles::Table;
 use guest_common::ptr::{self, GuestPtr, addr_of};
@@ -84,7 +85,7 @@ const WINHTTP_FLAG_ESCAPE_DISABLE: u32 = 0x40;
 const WINHTTP_FLAG_ESCAPE_DISABLE_QUERY: u32 = 0x80;
 const WINHTTP_FLAG_BYPASS_PROXY_CACHE: u32 = 0x100;
 /// `WINHTTP_INVALID_STATUS_CALLBACK`.
-const INVALID_STATUS_CALLBACK: u64 = u64::MAX;
+const INVALID_STATUS_CALLBACK: u64 = nt_types::wide(Ptr::MAX);
 
 /// `WINHTTP_CALLBACK_STATUS_*` (SDK).
 mod status {
@@ -384,15 +385,15 @@ fn notify_handle(h: u64, st: u32) {
     if with_any(h, |o| o.cb.context).unwrap_or(0) == 0 {
         return;
     }
-    let mut hv = h;
-    notify(h, st, addr_of(&mut hv), 8);
+    let mut hv = nt_types::narrow(h);
+    notify(h, st, addr_of(&mut hv), size_of::<Ptr>() as u32);
 }
 
 /// `REQUEST_ERROR` with a `WINHTTP_ASYNC_RESULT { DWORD_PTR dwResult;
 /// DWORD dwError; }` (16 bytes).
 fn notify_error(h: u64, api: u64, error: u32) {
-    let mut r = [api, u64::from(error)];
-    notify(h, status::REQUEST_ERROR, addr_of(&mut r), 16);
+    let mut r = [nt_types::narrow(api), nt_types::narrow(u64::from(error))];
+    notify(h, status::REQUEST_ERROR, addr_of(&mut r), size_of_val(&r) as u32);
 }
 
 fn notify_secure(h: u64, flags: u32) {
@@ -542,7 +543,8 @@ fn start_callbacks() -> Result<(), u32> {
 
 /// The callback thread (`param` is the queue's event): wait, then drain
 /// and deliver until the queue is empty, for the process's lifetime.
-extern "system" fn callback_thread(event: u64) -> u32 {
+extern "system" fn callback_thread(event: SPtr) -> u32 {
+    let event = nt_types::wide_s(event);
     let mut wait_ms = 0u32;
     loop {
         if wait_ms == 0 {
@@ -848,7 +850,10 @@ fn request_in(h: u64, phase: u32) -> Result<(u64, bool), u32> {
 /// pszProxyW, LPCWSTR pszProxyBypassW, DWORD dwFlags)` (D750 items 7 and
 /// 8).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpOpen(agent: u64, access: u32, proxy: u64, bypass: u64, flags: u32) -> u64 {
+pub extern "system" fn WinHttpOpen(agent: Ptr, access: u32, proxy: Ptr, bypass: Ptr, flags: u32) -> u64 {
+    let agent = nt_types::wide(agent);
+    let proxy = nt_types::wide(proxy);
+    let bypass = nt_types::wide(bypass);
     open(agent, access, proxy, bypass, flags).unwrap_or_else(fail_null)
 }
 
@@ -908,7 +913,8 @@ fn insert(o: Inet, host: u64) -> Result<u64, u32> {
 /// `BOOL WinHttpCloseHandle(HINTERNET hInternet)` (D750 item 9, D751
 /// item 5, D1059).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpCloseHandle(h: u64) -> u32 {
+pub extern "system" fn WinHttpCloseHandle(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let me = k::GetCurrentThreadId();
     let callbacks = callback_tid();
     let Ok((kind, host)) = with(h, |o| {
@@ -987,7 +993,10 @@ fn finish_close(h: u64) {
 /// `HINTERNET WinHttpConnect(HINTERNET hSession, LPCWSTR pswzServerName,
 /// INTERNET_PORT nServerPort, DWORD dwReserved)` (D750 item 10).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpConnect(session: u64, server: u64, port: u64, reserved: u32) -> u64 {
+pub extern "system" fn WinHttpConnect(session: Ptr, server: Ptr, port: Ptr, reserved: u32) -> u64 {
+    let session = nt_types::wide(session);
+    let server = nt_types::wide(server);
+    let port = nt_types::wide(port);
     let r = (|| {
         let (asynchronous, host, cb) = with_kind(session, Kind::Session, |o| (o.asynchronous, o.host, o.cb))?;
         if server == 0 || reserved != 0 {
@@ -1013,14 +1022,20 @@ pub extern "system" fn WinHttpConnect(session: u64, server: u64, port: u64, rese
 /// LPCWSTR *ppwszAcceptTypes, DWORD dwFlags)` (D750 items 4 and 10).
 #[unsafe(no_mangle)]
 pub extern "system" fn WinHttpOpenRequest(
-    connect: u64,
-    verb: u64,
-    object: u64,
-    version: u64,
-    referrer: u64,
-    accept: u64,
+    connect: Ptr,
+    verb: Ptr,
+    object: Ptr,
+    version: Ptr,
+    referrer: Ptr,
+    accept: Ptr,
     flags: u32,
 ) -> u64 {
+    let connect = nt_types::wide(connect);
+    let verb = nt_types::wide(verb);
+    let object = nt_types::wide(object);
+    let version = nt_types::wide(version);
+    let referrer = nt_types::wide(referrer);
+    let accept = nt_types::wide(accept);
     open_request(connect, verb, object, version, referrer, accept, flags).unwrap_or_else(fail_null)
 }
 
@@ -1063,7 +1078,7 @@ fn open_request(
     let mut types = bytes();
     if accept != 0 {
         for i in 0..64 {
-            let p = GuestPtr::<u64>::new(accept).add(i).read();
+            let p = ptr::load_ptr(accept + (i * size_of::<Ptr>()) as u64);
             if p == 0 {
                 break;
             }
@@ -1148,7 +1163,10 @@ fn open_request(
 /// WINHTTP_STATUS_CALLBACK lpfnInternetCallback, DWORD
 /// dwNotificationFlags, DWORD_PTR dwReserved)` (D750 item 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpSetStatusCallback(h: u64, func: u64, flags: u32, reserved: u64) -> u64 {
+pub extern "system" fn WinHttpSetStatusCallback(h: SPtr, func: Ptr, flags: u32, reserved: Ptr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let func = nt_types::wide(func);
+    let reserved = nt_types::wide(reserved);
     let r = with(h, |o| {
         if reserved != 0 {
             return Err(ERROR_INVALID_PARAMETER);
@@ -1170,7 +1188,8 @@ pub extern "system" fn WinHttpSetStatusCallback(h: u64, func: u64, flags: u32, r
 /// `BOOL WinHttpSetTimeouts(HINTERNET hInternet, int nResolveTimeout, int
 /// nConnectTimeout, int nSendTimeout, int nReceiveTimeout)` (D750 item 6).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpSetTimeouts(h: u64, resolve: u32, connect: u32, send: u32, receive: u32) -> u32 {
+pub extern "system" fn WinHttpSetTimeouts(h: SPtr, resolve: u32, connect: u32, send: u32, receive: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let r = (|| {
         let (kind, host) = with(h, |o| (o.kind, o.host))?;
         if kind == Kind::Connect {
@@ -1201,14 +1220,18 @@ pub extern "system" fn WinHttpSetTimeouts(h: u64, resolve: u32, connect: u32, se
 /// dwTotalLength, DWORD_PTR dwContext)` (D750 items 4 and 9).
 #[unsafe(no_mangle)]
 pub extern "system" fn WinHttpSendRequest(
-    h: u64,
-    headers: u64,
+    h: SPtr,
+    headers: Ptr,
     headers_len: u32,
-    optional: u64,
+    optional: Ptr,
     optional_len: u32,
     total: u32,
-    context: u64,
+    context: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let headers = nt_types::wide(headers);
+    let optional = nt_types::wide(optional);
+    let context = nt_types::wide(context);
     send_request(h, headers, headers_len, optional, optional_len, total, context).unwrap_or_else(fail)
 }
 
@@ -1272,7 +1295,10 @@ fn send_request(
 /// body bytes WinHttpSendRequest's `dwTotalLength` declared past its
 /// optional data, after the send and before the receive.
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpWriteData(h: u64, buf: u64, len: u32, written: u64) -> u32 {
+pub extern "system" fn WinHttpWriteData(h: SPtr, buf: Ptr, len: u32, written: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let written = nt_types::wide(written);
     let r = (|| {
         let (host, asynchronous) = request_in(h, SENT)?;
         if buf == 0 && len != 0 {
@@ -1330,7 +1356,9 @@ pub extern "system" fn WinHttpWriteData(h: u64, buf: u64, len: u32, written: u64
 /// `BOOL WinHttpReceiveResponse(HINTERNET hRequest, LPVOID lpReserved)`
 /// (D750 items 4, 5 and 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpReceiveResponse(h: u64, reserved: u64) -> u32 {
+pub extern "system" fn WinHttpReceiveResponse(h: SPtr, reserved: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let reserved = nt_types::wide(reserved);
     let r = (|| {
         let (host, asynchronous) = request_in(h, SENT)?;
         if reserved != 0 {
@@ -1353,7 +1381,9 @@ pub extern "system" fn WinHttpReceiveResponse(h: u64, reserved: u64) -> u32 {
 /// `BOOL WinHttpQueryDataAvailable(HINTERNET hRequest, LPDWORD
 /// lpdwNumberOfBytesAvailable)` (D750 items 4 and 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpQueryDataAvailable(h: u64, available: u64) -> u32 {
+pub extern "system" fn WinHttpQueryDataAvailable(h: SPtr, available: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let available = nt_types::wide(available);
     let r = (|| {
         let (host, asynchronous) = request_in(h, RECEIVED)?;
         if asynchronous {
@@ -1381,7 +1411,10 @@ pub extern "system" fn WinHttpQueryDataAvailable(h: u64, available: u64) -> u32 
 /// dwNumberOfBytesToRead, LPDWORD lpdwNumberOfBytesRead)` (D750 items 4
 /// and 9).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpReadData(h: u64, buf: u64, len: u32, read: u64) -> u32 {
+pub extern "system" fn WinHttpReadData(h: SPtr, buf: Ptr, len: u32, read: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
     let r = (|| {
         let (host, asynchronous) = request_in(h, RECEIVED)?;
         if buf == 0 && len != 0 {
@@ -1422,7 +1455,12 @@ pub extern "system" fn WinHttpReadData(h: u64, buf: u64, len: u32, read: u64) ->
 /// LPCWSTR pwszName, LPVOID lpBuffer, LPDWORD lpdwBufferLength, LPDWORD
 /// lpdwIndex)` (D750 item 11).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpQueryHeaders(h: u64, level: u32, name: u64, buf: u64, len: u64, index: u64) -> u32 {
+pub extern "system" fn WinHttpQueryHeaders(h: SPtr, level: u32, name: Ptr, buf: Ptr, len: Ptr, index: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let name = nt_types::wide(name);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
+    let index = nt_types::wide(index);
     let r = (|| {
         let block = with_kind(h, Kind::Request, |o| {
             o.headers.as_ref().map(|b| {
@@ -1440,6 +1478,8 @@ pub extern "system" fn WinHttpQueryHeaders(h: u64, level: u32, name: u64, buf: u
 /// `BOOL WinHttpCrackUrl(LPCWSTR pwszUrl, DWORD dwUrlLength, DWORD
 /// dwFlags, LPURL_COMPONENTS lpUrlComponents)` (D750 item 12).
 #[unsafe(no_mangle)]
-pub extern "system" fn WinHttpCrackUrl(url: u64, len: u32, flags: u32, uc: u64) -> u32 {
+pub extern "system" fn WinHttpCrackUrl(url: Ptr, len: u32, flags: u32, uc: Ptr) -> u32 {
+    let url = nt_types::wide(url);
+    let uc = nt_types::wide(uc);
     crack::crack(url, len, flags, uc)
 }

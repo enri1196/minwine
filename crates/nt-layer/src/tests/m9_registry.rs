@@ -465,6 +465,19 @@ fn links_trust_and_the_32_bit_view() {
     let (s, clsid) = r.open(Handle::NULL, r"\Registry\Machine\SOFTWARE\Classes\CLSID", ka::READ | ka::WOW64_32KEY, 0);
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(r.name_of(clsid), r"\REGISTRY\MACHINE\SOFTWARE\Classes\Wow6432Node\CLSID");
+    // Through a root opened in the 32-bit view, as 32-bit code opens one
+    // (D1128): KEY_WOW64_64KEY names the 64-bit view.
+    let (s, _, _) = r.create(Handle::NULL, r"\Registry\Machine\SOFTWARE\Probe64", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, hklm32) = r.open(Handle::NULL, r"\Registry\Machine", ka::READ | ka::WOW64_32KEY, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.open(hklm32, r"SOFTWARE\Probe64", ka::READ, 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let (s, k64) = r.open(hklm32, r"SOFTWARE\Probe64", ka::READ | ka::WOW64_64KEY, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(k64), r"\REGISTRY\MACHINE\SOFTWARE\Probe64");
+    let (s, rel64) = r.open(k64, "", ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(rel64), r"\REGISTRY\MACHINE\SOFTWARE\Probe64", "a 64-bit open keeps no 32-bit view");
 }
 
 #[test]

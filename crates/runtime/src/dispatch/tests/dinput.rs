@@ -38,13 +38,13 @@ fn put_format(t: &T, fmt: u64, objs: u64, flags: u32, size: u32, list: &[(u64, u
         flags,
         data_size: size,
         num_objs: list.len() as u32,
-        _pad0: 0,
+        _pad0: [0; 4],
         objects: objs,
     };
     t.mem.write_pod(GuestPtr::new(fmt), &format).unwrap();
     let array = GuestPtr::<DiObjectDataFormat>::new(objs);
     for (i, &(guid, ofs, ty)) in list.iter().enumerate() {
-        t.mem.write_pod(array.add(i), &DiObjectDataFormat { guid, ofs, ty, flags: 0, _pad0: 0 }).unwrap();
+        t.mem.write_pod(array.add(i), &DiObjectDataFormat { guid, ofs, ty, flags: 0, _pad0: [0; 4] }).unwrap();
     }
 }
 

@@ -30,7 +30,7 @@ impl Source for Fuzz<'_> {
     }
     fn load(&mut self, _from: usize, id: &Ident) -> Result<Option<usize>, manifest::Error> {
         let mut buf = [0u8; 400];
-        let Some(name) = store::file_name(id, &mut buf) else { return Ok(None) };
+        let Some(name) = store::file_name(id, store::AMD64, &mut buf) else { return Ok(None) };
         let Some(&(_, t)) = store::FILES.iter().find(|(n, _)| *n == name) else { return Ok(None) };
         if let Some(i) = self.texts.iter().position(|x| x.0 == t) {
             return Ok(Some(i));

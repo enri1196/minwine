@@ -1,0 +1,5 @@
+# D1150: crt_strings in a 32-bit process, over the i686 ucrtbase.dll and
+# vcruntime140.dll (tests/guest-progs/m11_wow64_crt_strings.c).
+exe = m11_wow64_crt_strings.exe
+since = M11
+golden-of = crt_strings

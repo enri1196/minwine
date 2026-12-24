@@ -1,0 +1,138 @@
+# The scripted virtual pads of case m9_xinput_scripted (D454, docs/abi.md
+# "Test script"): one step per XInputEnable(TRUE) of
+# tests/guest-progs/m9_xinput.c's `scripted` mode, which checks each step's
+# result. Keep the two in step: the fixture numbers its steps as here.
+
+# Step 0, at the gamepad part's start: one wired pad with rumble.
+attach p1 045e 028e wired rumble Scripted Pad One
+sync
+# Step 1: the vibration the fixture gave p1; a wireless pad without rumble.
+rumble p1 4660 43981
+attach p2 054c 0ce6 wireless norumble Scripted Pad Two
+sync
+# Steps 2 to 17: p1's fifteen buttons one at a time, in SDL's order, then none.
+button p1 south down
+sync
+button p1 south up
+button p1 east down
+sync
+button p1 east up
+button p1 west down
+sync
+button p1 west up
+button p1 north down
+sync
+button p1 north up
+button p1 back down
+sync
+button p1 back up
+button p1 guide down
+sync
+button p1 guide up
+button p1 start down
+sync
+button p1 start up
+button p1 leftstick down
+sync
+button p1 leftstick up
+button p1 rightstick down
+sync
+button p1 rightstick up
+button p1 leftshoulder down
+sync
+button p1 leftshoulder up
+button p1 rightshoulder down
+sync
+button p1 rightshoulder up
+button p1 dpup down
+sync
+button p1 dpup up
+button p1 dpdown down
+sync
+button p1 dpdown up
+button p1 dpleft down
+sync
+button p1 dpleft up
+button p1 dpright down
+sync
+button p1 dpright up
+sync
+# Steps 18 and 19: the Guide button alone, down and up.
+button p1 guide down
+sync
+button p1 guide up
+sync
+# Steps 20 to 25: the sticks' endpoints (SDL's Y is positive down) and the triggers.
+axis p1 leftx -32768
+axis p1 lefty -32768
+sync
+axis p1 leftx 32767
+axis p1 lefty 32767
+sync
+axis p1 leftx 0
+axis p1 lefty 0
+axis p1 rightx 32767
+axis p1 righty -32768
+sync
+axis p1 rightx -32768
+axis p1 righty 32767
+sync
+axis p1 rightx 0
+axis p1 righty 0
+axis p1 lefttrigger 32767
+axis p1 righttrigger 32767
+sync
+axis p1 lefttrigger -32768
+axis p1 righttrigger -32768
+sync
+# Steps 26 to 30: keystrokes, their repeat and XUSER_INDEX_ANY's order.
+button p1 south down
+sync
+button p1 south up
+sync
+button p2 east down
+sync
+button p1 west down
+sync
+button p2 east up
+button p1 west up
+sync
+# Step 31: held input for XInputEnable(FALSE).
+button p1 north down
+axis p1 leftx 32767
+sync
+# Step 32: XInputEnable(FALSE) stopped the motors and enabling sent nothing.
+rumble p1 0 0
+sync
+# Step 33: the fixture's new vibration; p1 at rest.
+rumble p1 4369 8738
+button p1 north up
+axis p1 leftx 0
+sync
+# Step 34: the value set while disabled, sent at enable.
+rumble p1 5 6
+sync
+# Step 35: a zero vibration stops the motors.
+rumble p1 0 0
+sync
+# Steps 36 to 38: slots 2 and 3, then a fifth pad that waits.
+attach p3 1234 0001 wired norumble Scripted Pad Three
+sync
+attach p4 1234 0002 wired norumble Scripted Pad Four
+sync
+attach p5 1234 0005 wired norumble Scripted Pad Five
+sync
+# Step 39: p2 goes; the waiting pad takes slot 1.
+detach p2
+sync
+# Step 40: p1 goes; slot 0 is empty.
+detach p1
+sync
+# Step 41: the same pad comes back, a new connection in slot 0.
+attach p1b 045e 028e wired rumble Scripted Pad One
+sync
+# Step 42: every pad goes.
+detach p1b
+detach p3
+detach p4
+detach p5

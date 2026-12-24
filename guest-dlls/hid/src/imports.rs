@@ -4,20 +4,20 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtDeviceIoControlFile(
-        file: u64,
-        event: u64,
-        apc_routine: u64,
-        apc_context: u64,
-        iosb: u64,
+        file: SPtr,
+        event: SPtr,
+        apc_routine: Ptr,
+        apc_context: Ptr,
+        iosb: Ptr,
         code: u32,
-        input: u64,
+        input: Ptr,
         input_length: u32,
-        output: u64,
+        output: Ptr,
         output_length: u32,
     ) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

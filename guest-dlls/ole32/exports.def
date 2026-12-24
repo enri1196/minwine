@@ -13,6 +13,7 @@ ReleaseStgMedium
 RegisterDragDrop
 RevokeDragDrop
 DoDragDrop
+IsEqualGUID
 CLSIDFromProgID = combase.CLSIDFromProgID
 CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
 CLSIDFromString = combase.CLSIDFromString

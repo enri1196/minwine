@@ -1,0 +1,14 @@
+# M11, D1128, D1131, D1132, self-checking (tests/guest-progs/m11_wow64_kernel32.c):
+# WoW64 slice 2, what a 32-bit program sees through the 32-bit ntdll,
+# kernelbase and kernel32: IsWow64Process, the system information and
+# SysWOW64 directory functions, the environment, System32 redirection, the
+# registry's 32-bit view, exceptions through a vectored handler and an
+# fs:[0] frame, static TLS, threads and the default pool, a 32-bit child
+# process and CopyFileExW's progress routine. The values of its wow,
+# sysinfo, env, fs, reg and seh families are those of native runs
+# 49922160311 and 49924811442 of m11_wow64_probe
+# (docs/m11-evidence/wow64/). No goldens: it must exit 0 (D49).
+exe = m11_wow64_kernel32.exe
+since = M11
+oracle = no
+timeout-seconds = 60

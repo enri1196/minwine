@@ -4,6 +4,7 @@
 //! kernel32 forwards.
 
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 use nt_types::abi::SystemPowerStatus;
 use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
@@ -46,7 +47,8 @@ pub extern "system" fn SetThreadExecutionState(flags: u32) -> u32 {
 /// local [`SystemPowerStatus`], which is written here, so a bad pointer
 /// faults in the caller's thread.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemPowerStatus(out: u64) -> u32 {
+pub extern "system" fn GetSystemPowerStatus(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     let mut s = SystemPowerStatus::default();
     if let Err(e) = call(op::power::STATUS, ptr::addr_of(&mut s)) {
         ptr::set_last_error(e);

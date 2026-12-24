@@ -9,6 +9,7 @@ use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
 use nt_types::window::{self as op, FocusStep, focus as f, relation as rel};
+use nt_types::{Ptr, SPtr};
 
 const WM_WINDOWPOSCHANGING: u32 = 0x46;
 const WM_WINDOWPOSCHANGED: u32 = 0x47;
@@ -38,14 +39,19 @@ pub(crate) fn send_steps(id: u64) {
         }
         match r.kind {
             f::STEP_SEND => {
-                SendMessageW(r.hwnd, r.message as u32, r.wparam, r.lparam);
+                SendMessageW(
+                    nt_types::narrow(r.hwnd),
+                    r.message as u32,
+                    nt_types::narrow(r.wparam),
+                    nt_types::narrow(r.lparam),
+                );
             }
             f::STEP_ZTOP => {
                 let hwnd = r.hwnd;
-                SendMessageW(hwnd, WM_WINDOWPOSCHANGING, 0, wpos.addr());
+                SendMessageW(nt_types::narrow(hwnd), WM_WINDOWPOSCHANGING, 0, nt_types::narrow(wpos.addr()));
                 if call_e(op::FOCUS, &[f::ZORDER, hwnd, r.nested]).0 != 0 {
                     field!(wpos, WindowPos.flags).write(ZTOP_CHANGED);
-                    SendMessageW(hwnd, WM_WINDOWPOSCHANGED, 0, wpos.addr());
+                    SendMessageW(nt_types::narrow(hwnd), WM_WINDOWPOSCHANGED, 0, nt_types::narrow(wpos.addr()));
                 }
             }
             _ => return,
@@ -105,21 +111,26 @@ pub extern "system" fn GetForegroundWindow() -> u64 {
 /// SetForegroundWindow, a click, the compositor's focus); the activations
 /// a plan makes inside other calls are not told.
 fn activation_vetoed(hwnd: u64, mouse: bool) -> bool {
-    if !crate::hooks::installed(crate::hooks::WH_CBT) || crate::state::IsWindow(hwnd) == 0 {
+    if !crate::hooks::installed(crate::hooks::WH_CBT) || crate::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
         return false;
     }
     let active = GetActiveWindow();
     if hwnd == active {
         return false;
     }
-    let mut s = CbtActivateStruct { mouse: u32::from(mouse), hwnd_active: active, ..CbtActivateStruct::default() };
+    let mut s = CbtActivateStruct {
+        mouse: u32::from(mouse),
+        hwnd_active: nt_types::narrow(active),
+        ..CbtActivateStruct::default()
+    };
     crate::hooks::cbt(crate::hooks::HCBT_ACTIVATE, hwnd, ptr::addr_of(&mut s))
 }
 
 /// SetActiveWindow: the previous active window (D367); 0 when a WH_CBT
 /// hook vetoes it (D442).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetActiveWindow(hwnd: u64) -> u64 {
+pub extern "system" fn SetActiveWindow(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     if activation_vetoed(hwnd, false) {
         return 0;
     }
@@ -129,8 +140,11 @@ pub extern "system" fn SetActiveWindow(hwnd: u64) -> u64 {
 /// SetFocus: the previous focus window (D367); 0 when a WH_CBT hook
 /// vetoes the change with HCBT_SETFOCUS (D442).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFocus(hwnd: u64) -> u64 {
-    if crate::hooks::installed(crate::hooks::WH_CBT) && (hwnd == 0 || crate::state::IsWindow(hwnd) != 0) {
+pub extern "system" fn SetFocus(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    if crate::hooks::installed(crate::hooks::WH_CBT)
+        && (hwnd == 0 || crate::state::IsWindow(nt_types::narrow(hwnd)) != 0)
+    {
         let old = GetFocus();
         if hwnd != old && crate::hooks::cbt(crate::hooks::HCBT_SETFOCUS, hwnd, old) {
             return 0;
@@ -141,7 +155,8 @@ pub extern "system" fn SetFocus(hwnd: u64) -> u64 {
 
 /// SetCapture: the previous capture window (D367).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetCapture(hwnd: u64) -> u64 {
+pub extern "system" fn SetCapture(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     let mut plan = 0u64;
     let (v, e) = call_e(op::FOCUS, &[f::SET_CAPTURE, hwnd, ptr::addr_of(&mut plan)]);
     if e != 0 {
@@ -168,7 +183,8 @@ pub extern "system" fn ReleaseCapture() -> u32 {
 /// SetForegroundWindow (D367): FALSE, the window asking for attention,
 /// while another client holds the native focus.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetForegroundWindow(hwnd: u64) -> u32 {
+pub extern "system" fn SetForegroundWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     foreground(hwnd, false)
 }
 
@@ -202,7 +218,11 @@ pub(crate) fn click_activate(hwnd: u64) {
 /// The user focused `hwnd` natively (D367): its last active popup when it
 /// is disabled (a modal dialog in front of its owner), else itself.
 pub(crate) fn native_foreground(hwnd: u64) -> u64 {
-    let target = if crate::state::IsWindowEnabled(hwnd) == 0 { GetLastActivePopup(hwnd) } else { hwnd };
+    let target = if crate::state::IsWindowEnabled(nt_types::narrow(hwnd)) == 0 {
+        GetLastActivePopup(nt_types::narrow(hwnd))
+    } else {
+        hwnd
+    };
     u64::from(foreground(if target != 0 { target } else { hwnd }, true))
 }
 
@@ -234,10 +254,11 @@ pub extern "system" fn AllowSetForegroundWindow(pid: u32) -> u32 {
 /// FLASHW_CAPTION or FLASHW_TRAY; the value is 0 when the window was
 /// flashing, else 0x8000 (desk-flash 32768, desk-flash-stop 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn FlashWindowEx(info: u64) -> u32 {
+pub extern "system" fn FlashWindowEx(info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     const WM_NCACTIVATE: u32 = 0x86;
     let info = GuestPtr::<FlashWInfo>::new(info);
-    if info.is_null() || field!(info, FlashWInfo.cb_size).read() != 32 {
+    if info.is_null() || field!(info, FlashWInfo.cb_size).read() != size_of::<FlashWInfo>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }
@@ -248,9 +269,9 @@ pub extern "system" fn FlashWindowEx(info: u64) -> u32 {
     }
     if flags & 1 != 0 {
         let active = GetActiveWindow() == GetAncestor(hwnd, 2);
-        SendMessageW(hwnd, WM_NCACTIVATE, u64::from(active), 0);
+        SendMessageW(hwnd, WM_NCACTIVATE, nt_types::narrow(u64::from(active)), 0);
     }
-    let (v, e) = call_e(op::FOCUS, &[f::FLASH, hwnd, u64::from(flags)]);
+    let (v, e) = call_e(op::FOCUS, &[f::FLASH, nt_types::wide_s(hwnd), u64::from(flags)]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
@@ -264,14 +285,16 @@ pub extern "system" fn FlashWindowEx(info: u64) -> u32 {
 /// ERROR_INVALID_PARAMETER, a bad window ERROR_INVALID_WINDOW_HANDLE (run
 /// r3 desk-lock-*).
 #[unsafe(no_mangle)]
-pub extern "system" fn LockWindowUpdate(hwnd: u64) -> u32 {
+pub extern "system" fn LockWindowUpdate(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::FOCUS, &[f::LOCK_UPDATE, hwnd]) as u32
 }
 
 /// `HWND WindowFromDC(HDC)` (D401): a window DC's window, the screen DC's
 /// desktop window, else NULL with no error (run r3 desk-windowfromdc-*).
 #[unsafe(no_mangle)]
-pub extern "system" fn WindowFromDC(hdc: u64) -> u64 {
+pub extern "system" fn WindowFromDC(hdc: SPtr) -> u64 {
+    let hdc = nt_types::wide_s(hdc);
     call_e(op::RELATION, &[0, rel::FROM_DC, hdc]).0
 }
 
@@ -282,8 +305,10 @@ pub extern "system" fn WindowFromDC(hdc: u64) -> u64 {
 /// desk-windowinfo-bad-size 1 87); a bad window is
 /// ERROR_INVALID_WINDOW_HANDLE.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowInfo(hwnd: u64, info: u64) -> u32 {
-    if crate::state::IsWindow(hwnd) == 0 {
+pub extern "system" fn GetWindowInfo(hwnd: SPtr, info: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let info = nt_types::wide(info);
+    if crate::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
@@ -295,16 +320,16 @@ pub extern "system" fn GetWindowInfo(hwnd: u64, info: u64) -> u32 {
     let info = GuestPtr::<WindowInfo>::new(info);
     let bad_size = field!(info, WindowInfo.cb_size).read() != 60;
     let mut wr = Rect::default();
-    crate::geometry::GetWindowRect(hwnd, ptr::addr_of(&mut wr));
+    crate::geometry::GetWindowRect(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut wr)));
     let mut cr = Rect::default();
-    crate::GetClientRect(hwnd, ptr::addr_of(&mut cr));
+    crate::GetClientRect(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut cr)));
     let mut origin = Point::default();
-    crate::geometry::ClientToScreen(hwnd, ptr::addr_of(&mut origin));
+    crate::geometry::ClientToScreen(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut origin)));
     let client = Rect { left: origin.x, top: origin.y, right: origin.x + cr.right, bottom: origin.y + cr.bottom };
     field!(info, WindowInfo.window).write(wr);
     field!(info, WindowInfo.client).write(client);
-    let style = crate::GetWindowLongW(hwnd, -16);
-    let ex = crate::GetWindowLongW(hwnd, -20);
+    let style = crate::GetWindowLongW(nt_types::narrow(hwnd), -16);
+    let ex = crate::GetWindowLongW(nt_types::narrow(hwnd), -20);
     field!(info, WindowInfo.style).write(style);
     field!(info, WindowInfo.ex_style).write(ex);
     // WS_ACTIVECAPTION (run r3 desk-windowinfo-b-status 0x0 for an
@@ -329,7 +354,8 @@ pub extern "system" fn LockSetForegroundWindow(_code: u32) -> u32 {
 /// BringWindowToTop: SetWindowPos(HWND_TOP) with activation (run r3
 /// act-bringtotop-b-trace).
 #[unsafe(no_mangle)]
-pub extern "system" fn BringWindowToTop(hwnd: u64) -> u32 {
+pub extern "system" fn BringWindowToTop(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     crate::geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, 0x3, 0)
 }
 
@@ -346,36 +372,43 @@ fn relation(hwnd: u64, selector: u64, a: u64, b: u64, c: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindow(hwnd: u64, cmd: u32) -> u64 {
+pub extern "system" fn GetWindow(hwnd: SPtr, cmd: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     relation(hwnd, rel::GET_WINDOW, u64::from(cmd), 0, 0)
 }
 
 /// GetTopWindow: the first child of `hwnd`, or the topmost top-level
 /// window for NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTopWindow(hwnd: u64) -> u64 {
+pub extern "system" fn GetTopWindow(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     let h = if hwnd == 0 { crate::geometry::GetDesktopWindow() } else { hwnd };
-    GetWindow(h, 5)
+    GetWindow(nt_types::narrow(h), 5)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAncestor(hwnd: u64, flags: u32) -> u64 {
+pub extern "system" fn GetAncestor(hwnd: SPtr, flags: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     relation(hwnd, rel::ANCESTOR, u64::from(flags), 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsChild(parent: u64, hwnd: u64) -> u32 {
+pub extern "system" fn IsChild(parent: SPtr, hwnd: SPtr) -> u32 {
+    let parent = nt_types::wide_s(parent);
+    let hwnd = nt_types::wide_s(hwnd);
     relation(parent, rel::IS_CHILD, hwnd, 0, 0) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLastActivePopup(hwnd: u64) -> u64 {
+pub extern "system" fn GetLastActivePopup(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     relation(hwnd, rel::LAST_POPUP, 0, 0, 0)
 }
 
 /// GetDlgCtrlID: a child's id; 0 for a top-level window (no error).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDlgCtrlID(hwnd: u64) -> i32 {
+pub extern "system" fn GetDlgCtrlID(hwnd: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::QUERY, &[hwnd, nt_types::window::query::CONTROL_ID]) as i32
 }
 
@@ -400,7 +433,7 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSl
 /// exists; false when it answered FALSE.
 fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
     for h in list.1.iter() {
-        if crate::state::IsWindow(h) == 0 {
+        if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
             continue;
         }
         if ptr::call4(proc, h, lparam, 0, 0) as u32 == 0 {
@@ -416,7 +449,9 @@ fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: i
 /// EnumWindows: the process's top-level windows in z-order (D366; other
 /// clients' windows are not windows here, D334).
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumWindows(proc: u64, lparam: u64) -> u32 {
+pub extern "system" fn EnumWindows(proc: Ptr, lparam: SPtr) -> u32 {
+    let proc = nt_types::wide(proc);
+    let lparam = nt_types::wide_s(lparam);
     let Some(list) = snapshot(0, rel::TOP_LEVEL, 0) else { return 0 };
     u32::from(each(&list, proc, lparam, |_| true))
 }
@@ -425,9 +460,45 @@ pub extern "system" fn EnumWindows(proc: u64, lparam: u64) -> u32 {
 /// no thread calls nothing, answers TRUE and sets ERROR_INVALID_PARAMETER
 /// (run r3 own-enumthread-garbage).
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumThreadWindows(thread: u32, proc: u64, lparam: u64) -> u32 {
+pub extern "system" fn EnumThreadWindows(thread: u32, proc: Ptr, lparam: SPtr) -> u32 {
+    let proc = nt_types::wide(proc);
+    let lparam = nt_types::wide_s(lparam);
     let Some(list) = snapshot(0, rel::TOP_LEVEL, u64::from(thread)) else { return 1 };
     u32::from(each(&list, proc, lparam, |_| true))
+}
+
+/// `BOOL ShowOwnedPopups(HWND, BOOL show)` (D1139): hides the visible
+/// windows `hwnd` owns, or shows again those that it or a minimize hid
+/// (D366).
+#[unsafe(no_mangle)]
+pub extern "system" fn ShowOwnedPopups(hwnd: SPtr, show: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    if crate::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    if show != 0 {
+        crate::geometry::owned_show(hwnd)
+    } else {
+        crate::geometry::owned_hide(hwnd)
+    }
+    1
+}
+
+/// `f(child)` for each child of `parent` in z-order that is this thread's
+/// and still exists when its turn comes.
+pub(crate) fn own_children(parent: u64, mut f: impl FnMut(u64)) {
+    if call_e(op::RELATION, &[parent, rel::CHILDREN, 0, 0, 0]).0 == 0 {
+        return;
+    }
+    let me = crate::imports::GetCurrentThreadId();
+    let Some((_block, list)) = snapshot(parent, rel::CHILDREN, 0) else { return };
+    for h in list.iter() {
+        // The thread is 0 once the window is gone.
+        if call_e(op::QUERY, &[h, nt_types::window::query::THREAD]).0 as u32 == me {
+            f(h);
+        }
+    }
 }
 
 fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
@@ -441,7 +512,10 @@ fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
 /// EnumChildWindows: depth first in z-order (run r3 own-enumchild-a-order);
 /// FALSE with no error when there are no children (own-enumchild-c2).
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumChildWindows(parent: u64, proc: u64, lparam: u64) -> u32 {
+pub extern "system" fn EnumChildWindows(parent: SPtr, proc: Ptr, lparam: SPtr) -> u32 {
+    let parent = nt_types::wide_s(parent);
+    let proc = nt_types::wide(proc);
+    let lparam = nt_types::wide_s(lparam);
     let parent = if parent == 0 { crate::geometry::GetDesktopWindow() } else { parent };
     let mut seen = false;
     let done = enum_children(parent, proc, lparam, &mut seen);
@@ -455,7 +529,8 @@ pub extern "system" fn WindowFromPoint(pt: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ChildWindowFromPointEx(hwnd: u64, pt: u64, flags: u32) -> u64 {
+pub extern "system" fn ChildWindowFromPointEx(hwnd: SPtr, pt: u64, flags: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     relation(
         hwnd,
         rel::CHILD_FROM_POINT,
@@ -478,8 +553,9 @@ pub(crate) fn child_hit(hwnd: u64, pt: u64, flags: u32) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
-    ChildWindowFromPointEx(hwnd, pt, 0)
+pub extern "system" fn ChildWindowFromPoint(hwnd: SPtr, pt: u64) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    ChildWindowFromPointEx(nt_types::narrow(hwnd), pt, 0)
 }
 
 /// ChangeWindowMessageFilter (D543): TRUE, and nothing changes. Every

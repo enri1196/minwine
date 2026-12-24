@@ -1,0 +1,12 @@
+# m9_wasapi_session in a 32-bit process (D1147): the session's volume, control and events.
+exe = m11_wow64_wasapi_session.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 5000
+audio-tone = left 660 0.5 500 0..2000
+audio-tone = right 990 0.25 500 500..3500
+stderr-has = minwine[guest]: restriction wasapi-session-enumeration absent: IAudioSessionManager2::GetSessionEnumerator
+stderr-lacks = minwine[guest]: mmdevapi:

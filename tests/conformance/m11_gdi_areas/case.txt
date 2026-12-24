@@ -1,0 +1,7 @@
+# M11, D1139, self-checking (tests/guest-progs/m11_gdi_areas.c): the GDI
+# and comctl32 functions Inno Setup's 32-bit programs import, on an
+# off-screen bitmap, against Learn's rules. No goldens: it must exit 0
+# (D49).
+exe = m11_gdi_areas.exe
+since = M11
+oracle = no

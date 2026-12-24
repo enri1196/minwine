@@ -1,0 +1,5 @@
+# D1150: msvcrt_threads in a 32-bit process, over the i686 msvcrt.dll
+# (tests/guest-progs/m11_wow64_msvcrt_threads.c).
+exe = m11_wow64_msvcrt_threads.exe
+since = M11
+golden-of = msvcrt_threads

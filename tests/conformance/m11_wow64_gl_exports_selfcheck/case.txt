@@ -1,0 +1,6 @@
+# m10_gl_exports_selfcheck in a 32-bit process, on Mesa's x86 opengl32.dll (D1149).
+exe = m11_wow64_gl_exports.exe
+arg = selfcheck
+since = M11
+oracle = no
+profiles = no-display

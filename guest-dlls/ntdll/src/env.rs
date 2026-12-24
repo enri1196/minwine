@@ -11,8 +11,9 @@ use rtl::env;
 use crate::heap::VirtualRegion;
 use crate::path::{Scratch, scratch};
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, GuestSlice, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_ptr};
 use crate::strings::set;
+use nt_types::Ptr;
 
 /// Longest block followed, in units (bounds a corrupt block).
 const MAX_BLOCK_UNITS: usize = 1 << 20;
@@ -36,13 +37,13 @@ fn block<'a>(addr: u64) -> &'a [u8] {
 }
 
 /// `RTL_USER_PROCESS_PARAMETERS.Environment`: the process's block.
-fn process_environment() -> GuestPtr<u64> {
+fn process_environment() -> GuestPtr<nt_types::Ptr> {
     field!(ptr::process_parameters(), RtlUserProcessParameters.environment)
 }
 
 /// The process's block, or `env` if given.
 fn which(env: u64) -> u64 {
-    if env != 0 { env } else { process_environment().read() }
+    if env != 0 { env } else { nt_types::wide(process_environment().read()) }
 }
 
 /// The units of a `UNICODE_STRING` (an odd last byte left out), copied
@@ -75,11 +76,10 @@ fn lookup(env: u64, n: Option<Scratch>) -> Result<Option<(u64, usize)>, NtStatus
 /// PUNICODE_STRING Value)`: `STATUS_BUFFER_TOO_SMALL` with `Value->Length`
 /// set to what is needed.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryEnvironmentVariable_U(
-    environment: u64,
-    name: GuestPtr<UnicodeString>,
-    value: GuestPtr<UnicodeString>,
-) -> u32 {
+pub extern "system" fn RtlQueryEnvironmentVariable_U(environment: Ptr, name: Ptr, value: Ptr) -> u32 {
+    let environment = nt_types::wide(environment);
+    let name = GuestPtr::<UnicodeString>::new(nt_types::wide(name));
+    let value = GuestPtr::<UnicodeString>::new(nt_types::wide(value));
     let lock = environment == 0;
     if lock {
         RtlAcquirePebLock();
@@ -117,13 +117,19 @@ pub extern "system" fn RtlQueryEnvironmentVariable_U(
 /// units; `ReturnLength` is the value's length without the NUL.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryEnvironmentVariable(
-    environment: u64,
-    name: u64,
-    name_len: u64,
-    value: u64,
-    value_len: u64,
-    ret: u64,
+    environment: Ptr,
+    name: Ptr,
+    name_len: Ptr,
+    value: Ptr,
+    value_len: Ptr,
+    ret: Ptr,
 ) -> u32 {
+    let environment = nt_types::wide(environment);
+    let name = nt_types::wide(name);
+    let name_len = nt_types::wide(name_len);
+    let value = nt_types::wide(value);
+    let value_len = nt_types::wide(value_len);
+    let ret = nt_types::wide(ret);
     let lock = environment == 0;
     if lock {
         RtlAcquirePebLock();
@@ -132,7 +138,7 @@ pub extern "system" fn RtlQueryEnvironmentVariable(
         let n = ptr::bytes(name, 2 * name_len as usize);
         let (at, len) = lookup(which(environment), to_units(n))?.ok_or(NtStatus::VARIABLE_NOT_FOUND)?;
         if ret != 0 {
-            write_u64(ret, len as u64);
+            write_ptr(ret, len as u64);
         }
         if len as u64 >= value_len {
             return Err(NtStatus::BUFFER_TOO_SMALL);
@@ -164,11 +170,10 @@ fn release(block: u64) {
 /// `NTSTATUS RtlSetEnvironmentVariable(PVOID *Environment, PCUNICODE_STRING Name,
 /// PCUNICODE_STRING Value)`: a NULL `Value` removes the variable.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetEnvironmentVariable(
-    environment: u64,
-    name: GuestPtr<UnicodeString>,
-    value: GuestPtr<UnicodeString>,
-) -> u32 {
+pub extern "system" fn RtlSetEnvironmentVariable(environment: Ptr, name: Ptr, value: Ptr) -> u32 {
+    let environment = nt_types::wide(environment);
+    let name = GuestPtr::<UnicodeString>::new(nt_types::wide(name));
+    let value = GuestPtr::<UnicodeString>::new(nt_types::wide(value));
     let Some(nu) = name_units(name.read()) else { return NtStatus::NO_MEMORY.to_raw() };
     if !env::valid_name(&nu) {
         return NtStatus::INVALID_PARAMETER.to_raw();
@@ -188,18 +193,19 @@ pub extern "system" fn RtlSetEnvironmentVariable(
     let slot = if process { process_environment() } else { GuestPtr::new(environment) };
     let old = slot.read();
     let r = (|| -> Result<(), NtStatus> {
-        let b = block(old);
+        let b = block(nt_types::wide(old));
         let v = vu.as_deref();
         let units = env::set_len(b, &nu, v);
         let mut new = allocate(units).ok_or(NtStatus::NO_MEMORY)?;
         // The new block, still only `new`'s: its `2 * units` bytes.
         let used = env::set(b, &nu, v, new.as_mut_bytes());
         // The slot's environment now (the PEB's or the caller's).
-        slot.write(new.into_raw());
+        slot.write(nt_types::narrow(new.into_raw()));
         if process {
-            field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size).write(2 * used as u64);
+            field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
+                .write(nt_types::narrow(2 * used as u64));
         }
-        release(old);
+        release(nt_types::wide(old));
         Ok(())
     })();
     if process {
@@ -215,12 +221,11 @@ pub extern "system" fn RtlSetEnvironmentVariable(
 /// PUNICODE_STRING Destination, PULONG ReturnedLength)`: `ReturnedLength`
 /// in bytes with the NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlExpandEnvironmentStrings_U(
-    environment: u64,
-    source: GuestPtr<UnicodeString>,
-    dest: GuestPtr<UnicodeString>,
-    ret: u64,
-) -> u32 {
+pub extern "system" fn RtlExpandEnvironmentStrings_U(environment: Ptr, source: Ptr, dest: Ptr, ret: Ptr) -> u32 {
+    let environment = nt_types::wide(environment);
+    let source = GuestPtr::<UnicodeString>::new(nt_types::wide(source));
+    let dest = GuestPtr::<UnicodeString>::new(nt_types::wide(dest));
+    let ret = nt_types::wide(ret);
     let Some(su) = name_units(source.read()) else { return NtStatus::NO_MEMORY.to_raw() };
     let lock = environment == 0;
     if lock {
@@ -260,13 +265,19 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
 /// `runtime.dll`) finds it by walking ntdll's exports.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExpandEnvironmentStrings(
-    environment: u64,
-    source: u64,
-    source_len: u64,
-    dest: u64,
-    dest_len: u64,
-    ret: u64,
+    environment: Ptr,
+    source: Ptr,
+    source_len: Ptr,
+    dest: Ptr,
+    dest_len: Ptr,
+    ret: Ptr,
 ) -> u32 {
+    let environment = nt_types::wide(environment);
+    let source = nt_types::wide(source);
+    let source_len = nt_types::wide(source_len);
+    let dest = nt_types::wide(dest);
+    let dest_len = nt_types::wide(dest_len);
+    let ret = nt_types::wide(ret);
     let n = source_len as usize;
     if n > MAX_BLOCK_UNITS || (source == 0 && n != 0) {
         return NtStatus::INVALID_PARAMETER.to_raw();
@@ -284,7 +295,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings(
         RtlReleasePebLock();
     }
     if ret != 0 {
-        write_u64(ret, n as u64 + 1);
+        ptr::write_ptr(ret, n as u64 + 1);
     }
     if n + 1 > room || dest == 0 {
         return NtStatus::BUFFER_TOO_SMALL.to_raw();
@@ -297,44 +308,48 @@ pub extern "system" fn RtlExpandEnvironmentStrings(
 
 /// `NTSTATUS RtlCreateEnvironment(BOOLEAN CloneCurrentEnvironment, PVOID *Environment)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: u64) -> u32 {
+pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: Ptr) -> u32 {
+    let environment = nt_types::wide(environment);
     RtlAcquirePebLock();
     let src = process_environment().read();
-    let units = if clone != 0 { block_units(src) } else { 2 };
+    let units = if clone != 0 { block_units(nt_types::wide(src)) } else { 2 };
     let new = allocate(units);
     if let Some(new) = new.as_ref()
         && clone != 0
     {
-        ptr::copy(new.addr(), src, 2 * units as u64);
+        ptr::copy(new.addr(), nt_types::wide(src), 2 * units as u64);
     }
     RtlReleasePebLock();
     let Some(new) = new else { return NtStatus::NO_MEMORY.to_raw() };
     // The caller's, for `RtlDestroyEnvironment`.
-    write_u64(environment, new.into_raw());
+    write_ptr(environment, new.into_raw());
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS RtlDestroyEnvironment(PVOID Environment)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDestroyEnvironment(environment: u64) -> u32 {
+pub extern "system" fn RtlDestroyEnvironment(environment: Ptr) -> u32 {
+    let environment = nt_types::wide(environment);
     release(environment);
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS RtlSetCurrentEnvironment(PVOID Environment, PVOID *PreviousEnvironment)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetCurrentEnvironment(environment: u64, previous: u64) -> u32 {
+pub extern "system" fn RtlSetCurrentEnvironment(environment: Ptr, previous: Ptr) -> u32 {
+    let environment = nt_types::wide(environment);
+    let previous = nt_types::wide(previous);
     RtlAcquirePebLock();
     let slot = process_environment();
     let old = slot.read();
-    slot.write(environment);
+    slot.write(nt_types::narrow(environment));
     field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
-        .write(2 * block_units(environment) as u64);
+        .write(nt_types::narrow(2 * block_units(environment) as u64));
     RtlReleasePebLock();
     if previous != 0 {
-        write_u64(previous, old);
+        write_ptr(previous, nt_types::wide(old));
     } else {
-        release(old);
+        release(nt_types::wide(old));
     }
     NtStatus::SUCCESS.to_raw()
 }

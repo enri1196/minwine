@@ -13,8 +13,11 @@ pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 
 /// The guest programs the guest workspace builds, copied beside the DLLs
-/// (D837; msiexec.exe, D927; icacls.exe, D951).
-const GUEST_EXES: [&str; 3] = ["steam.exe", "msiexec.exe", "icacls.exe"];
+/// (D837; msiexec.exe, D927; icacls.exe, D951; regsvr32.exe, D1139).
+const GUEST_EXES: [&str; 4] = ["steam.exe", "msiexec.exe", "icacls.exe", "regsvr32.exe"];
+
+/// Those of them that SysWOW64 has too, built for i686 (D1139, D1151).
+const WOW64_EXES: [&str; 2] = ["regsvr32", "msiexec"];
 
 /// The guest crate whose RustCrypto closure turns on `alloc` features
 /// (`zeroize/alloc` through rsa, dsa and der; `hybrid-array/alloc` through
@@ -176,10 +179,12 @@ pub fn alloc_outside_group(root: &Path) -> Result<Vec<String>> {
 /// warnings` over the guest workspace for `target`, in the build's two
 /// selections (D976). rustc asks for a global allocator when it checks a
 /// DLL that links `alloc`, so one run over the whole workspace fails on the
-/// DLLs that have none, as the build would.
+/// DLLs that have none, as the build would. For [`GUEST_TARGET32`] it takes
+/// [`WOW64_DLLS`] only.
 pub fn clippy(root: &Path, target: &str) -> Result<()> {
     let ws = root.join("guest-dlls");
-    for selection in selections(&alloc_group(&guest_metadata(&ws, &|_| {})?)?) {
+    let group = alloc_group(&guest_metadata(&ws, &|_| {})?)?;
+    for selection in if target == GUEST_TARGET32 { wow64_selections(&group) } else { selections(&group) } {
         util::run(
             cargo()
                 .current_dir(&ws)
@@ -197,7 +202,152 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
     build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})
 }
 
-/// [`build_dlls`] into the System32 folder `sys32`, with the guest
+/// The Rust target of the 32-bit guest DLLs (D1125, D1126).
+pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
+
+/// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1126):
+/// beside the System32 folder `sys32`, where the runtime looks (D1140).
+pub fn syswow64(sys32: &Path) -> PathBuf {
+    sys32.with_file_name("syswow64")
+}
+
+/// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
+/// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
+/// D1150's and D1151's. The others follow as their modules are ported.
+pub const WOW64_DLLS: [&str; 66] = [
+    "ntdll",
+    "kernelbase",
+    "kernel32",
+    "bcryptprimitives",
+    "advapi32",
+    "gdi32",
+    "user32",
+    "combase",
+    "ole32",
+    "oleaut32",
+    "shell32",
+    "shfolder",
+    "comctl32",
+    "comdlg32",
+    "shcore",
+    "winspool",
+    "msimg32",
+    "version",
+    "mpr",
+    "riched20",
+    "msftedit",
+    "shlwapi",
+    "uxtheme",
+    "dwmapi",
+    "imm32",
+    "bcrypt",
+    "crypt32",
+    "wintrust",
+    "sensapi",
+    "wininet",
+    "dbghelp",
+    "ws2_32",
+    "wsock32",
+    "iphlpapi",
+    "psapi",
+    "powrprof",
+    "userenv",
+    "wtsapi32",
+    "secur32",
+    "ncrypt",
+    "imagehlp",
+    "cfgmgr32",
+    "cryptsp",
+    "winmm",
+    "mmdevapi",
+    "usp10",
+    "setupapi",
+    "winhttp",
+    "gdiplus",
+    "rpcrt4",
+    "msvcrt",
+    "ucrtbase",
+    "vcruntime140",
+    "avrt",
+    "tbs",
+    "ntdsapi",
+    "hid",
+    "xinput1_1",
+    "xinput1_2",
+    "xinput1_3",
+    "xinput1_4",
+    "xinput9_1_0",
+    "dinput",
+    "dinput8",
+    "dsound",
+    "msi",
+];
+
+/// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
+/// where a host crate has it (`crates/winmm`, the logic of our winmm.dll).
+fn wow64_package(dll: &'static str) -> &'static str {
+    match dll {
+        "winmm" => "winmm-dll",
+        "dsound" => "dsound-dll",
+        _ => dll,
+    }
+}
+
+/// The package selections of the 32-bit build: [`WOW64_DLLS`] and
+/// [`WOW64_EXES`] split as
+/// [`selections`] splits the workspace (D976).
+fn wow64_selections(group: &[String]) -> Vec<Vec<String>> {
+    let all = WOW64_DLLS.into_iter().map(wow64_package).chain(WOW64_EXES);
+    let (alloc, rest): (Vec<&str>, Vec<&str>) = all.partition(|d| group.iter().any(|g| g == d));
+    [alloc, rest]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.iter().flat_map(|p| ["-p".to_string(), p.to_string()]).collect())
+        .collect()
+}
+
+/// Build [`WOW64_DLLS`] for [`GUEST_TARGET32`] into the folder `dst_dir`,
+/// otherwise as [`build_dlls_into`] builds the 64-bit set, with a marker of
+/// its own (D821, D1149).
+fn build_wow64_dlls(
+    root: &Path,
+    profile: Profile,
+    dst_dir: &Path,
+    group: &[String],
+    target_dir: Option<&Path>,
+    adjust: &dyn Fn(&mut Command),
+) -> Result<()> {
+    let ws = root.join("guest-dlls");
+    let release = profile == Profile::Release;
+    for selection in wow64_selections(group) {
+        let mut cmd = cargo();
+        cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET32]).args(&selection);
+        if release {
+            cmd.arg("--release");
+        }
+        if let Some(t) = target_dir {
+            cmd.arg("--target-dir").arg(t);
+        }
+        adjust(&mut cmd);
+        util::run(&mut cmd)?;
+    }
+    let out_dir = target_dir.map_or_else(|| ws.join("target"), Path::to_path_buf);
+    let out_dir = out_dir.join(GUEST_TARGET32).join(profile.name());
+    std::fs::create_dir_all(dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
+    unmark(dst_dir)?;
+    let mut written = copy_dlls(&ws, &out_dir, dst_dir, &WOW64_DLLS.map(|d| format!("{d}.dll")))?;
+    println!("copied {} 32-bit DLLs to {}", written.len(), dst_dir.display());
+    for exe in WOW64_EXES.map(|e| format!("{e}.exe")) {
+        util::copy_new(&out_dir.join(&exe), &dst_dir.join(&exe))?;
+        written.push(exe);
+    }
+    let m = write_marker(dst_dir, profile, &crate::compattool::commit(root), written)?;
+    println!("wrote {} ({} set of {} files, D821)", marker_path(dst_dir).display(), m.profile.name(), m.files.len());
+    Ok(())
+}
+
+/// [`build_dlls`] into the System32 folder `sys32`, and the 32-bit set into
+/// the folder `syswow64` beside it, with the guest
 /// workspace's own target directory unless `target_dir` names another, and
 /// `adjust` applied to each cargo command (D823's package build: its own
 /// target directory, remapped paths and stripped symbols). The workspace
@@ -230,13 +380,8 @@ pub fn build_dlls_into(
     let out_dir = target_dir.map_or_else(|| ws.join("target"), Path::to_path_buf).join(GUEST_TARGET).join(profile);
     let sys32 = sys32.to_path_buf();
     std::fs::create_dir_all(&sys32).map_err(|e| e.to_string())?;
-    // D821: the old marker goes first, so a copy that fails part way leaves
-    // an unmarked folder, which no release run or install takes.
     let marker = marker_path(&sys32);
-    match std::fs::remove_file(&marker) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", marker.display())),
-        _ => {}
-    }
+    unmark(&sys32)?;
     let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta))?;
     println!("copied {} DLLs to {}", written.len(), sys32.display());
     // The notices of the texts the DLLs' tables are generated from (D1115,
@@ -269,7 +414,18 @@ pub fn build_dlls_into(
         m.files.len(),
         m.commit
     );
-    Ok(())
+    build_wow64_dlls(root, profile, &syswow64(&sys32), &group, target_dir, adjust)
+}
+
+/// D821: the old marker of the set in `dir` goes before a copy, so one that
+/// fails part way leaves an unmarked folder, which no release run or install
+/// takes.
+fn unmark(dir: &Path) -> Result<()> {
+    let marker = marker_path(dir);
+    match std::fs::remove_file(&marker) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", marker.display())),
+        _ => Ok(()),
+    }
 }
 
 /// Where `guest-dlls` puts the guest DLLs, relative to the checkout.
@@ -490,7 +646,7 @@ pub fn record_json(sys32: &Path) -> crate::m9check::Json {
 
 /// The name a built DLL takes in System32: its `exports.def`'s `LIBRARY`
 /// when that is not a `.dll` (winspool.drv, D753), else the file's name.
-fn installed_name(ws: &Path, built: &Path) -> std::ffi::OsString {
+pub(crate) fn installed_name(ws: &Path, built: &Path) -> std::ffi::OsString {
     let stem = built.file_stem().unwrap_or_default();
     let def = ws.join(stem).join("exports.def");
     if let Ok(text) = std::fs::read_to_string(&def)
@@ -581,6 +737,13 @@ pub fn level_of(src: &str) -> Result<Level> {
 ///
 /// `// abi: msvc` builds the program for the Microsoft C++ ABI instead
 /// (D167): see [`build_msvc`].
+///
+/// `// arch: x86` builds a 32-bit (i386) program with the toolchain's
+/// `i686-w64-mingw32-clang` (`$MINGW_CC_X86` overrides) and its own import
+/// libraries (D1126); no header, or `// arch: x64`, is the default x86-64.
+/// Its import libraries, of the `.def` files and of 32-bit test DLLs, are
+/// in `x86/` below the output directory; a `.def` name is a cdecl function
+/// or data there, as the CRT's are (D1150).
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -593,7 +756,8 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         None => toolchain_bin(&cc)?.join("x86_64-w64-mingw32-dlltool"),
     };
     let out = root.join("target/guest-progs");
-    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let lib32 = out.join("x86");
+    std::fs::create_dir_all(&lib32).map_err(|e| e.to_string())?;
     let mut built = Vec::new();
     let mut defs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
         .map_err(|e| e.to_string())?
@@ -606,6 +770,8 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         let lib = out.join(format!("lib{}.a", def.file_stem().unwrap().to_string_lossy()));
         util::run(Command::new(&dlltool).args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&lib))?;
         println!("built {}", lib.display());
+        let lib = lib32.join(lib.file_name().unwrap());
+        util::run(Command::new(&dlltool).args(["-m", "i386", "-d"]).arg(&def).arg("-l").arg(&lib))?;
     }
     let mut srcs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
         .map_err(|e| e.to_string())?
@@ -623,11 +789,19 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     progs.sort_by_key(|(dll, _, _)| !*dll);
     for (dll, src, text) in progs {
         let level = level_of(&text).map_err(|e| format!("{}: {e}", src.display()))?;
+        let x86 = arch_is_x86(&text).map_err(|e| format!("{}: {e}", src.display()))?;
         let exe = out.join(src.with_extension(if dll { "dll" } else { "exe" }).file_name().unwrap());
+        if x86 {
+            build_x86(&cc, &out, &src, &text, &exe, dll, level).map_err(|e| format!("{}: {e}", src.display()))?;
+            println!("built {}", exe.display());
+            built.push(exe);
+            continue;
+        }
         match header_value(&text, "abi") {
             None => {}
             Some("msvc") => {
-                build_msvc(&cc, &out, &src, &text, &exe, dll, level).map_err(|e| format!("{}: {e}", src.display()))?;
+                build_msvc(&cc, &out, &src, &text, &exe, dll, level, false)
+                    .map_err(|e| format!("{}: {e}", src.display()))?;
                 println!("built {}", exe.display());
                 built.push(exe);
                 continue;
@@ -662,21 +836,7 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
             cmd.args(extra.split_whitespace());
         }
         if let Some(rc) = header_value(&text, "rc") {
-            let windres = match std::env::var_os("WINDRES") {
-                Some(w) => PathBuf::from(w),
-                None => toolchain_bin(&cc)?.join("x86_64-w64-mingw32-windres"),
-            };
-            let dir = root.join("tests/guest-progs");
-            let obj = out.join(format!("{}.res.o", src.file_stem().unwrap().to_string_lossy()));
-            util::run(
-                Command::new(&windres)
-                    .args(["--no-preprocess", "-O", "coff", "-I"])
-                    .arg(&dir)
-                    .arg(dir.join(rc))
-                    .arg("-o")
-                    .arg(&obj),
-            )?;
-            cmd.arg(&obj);
+            cmd.arg(resources(&cc, &out, &src, rc, false)?);
         }
         util::run(&mut cmd)?;
         println!("built {}", exe.display());
@@ -685,9 +845,93 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(built)
 }
 
+/// Whether a program's `// arch:` header asks for a 32-bit build (D1126).
+fn arch_is_x86(src: &str) -> Result<bool> {
+    match header_value(src, "arch") {
+        None | Some("x64") => Ok(false),
+        Some("x86") => Ok(true),
+        Some(o) => Err(format!("unknown arch {o:?}")),
+    }
+}
+
+/// Build one `// arch: x86` program with the toolchain's i686 clang, next
+/// to `$MINGW_CC` (`$MINGW_CC_X86` overrides), the same way as an x86-64
+/// one: the same levels, `// link:` (searched in `x86/` below `out` first),
+/// `// cflags:`, `// rc:`, entry point `entry` for the levels below `crt`, and DLLs
+/// (`// output: dll`, D1139) entered at `DllMain`.
+fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
+    match header_value(text, "abi") {
+        None => {}
+        Some("msvc") => return build_msvc(cc, out, src, text, image, dll, level, true),
+        Some(o) => return Err(format!("unknown abi {o:?}")),
+    }
+    let cpp = src.extension().is_some_and(|e| e == "cpp");
+    let var = if cpp { "MINGW_CXX_X86" } else { "MINGW_CC_X86" };
+    let compiler = match std::env::var_os(var) {
+        Some(c) => PathBuf::from(c),
+        None => toolchain_bin(cc)?.join(if cpp { "i686-w64-mingw32-clang++" } else { "i686-w64-mingw32-clang" }),
+    };
+    let lib32 = out.join("x86");
+    let mut cmd = Command::new(compiler);
+    cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(image).arg(src);
+    if level != Level::Crt {
+        cmd.arg("-nostdlib");
+    }
+    if dll {
+        let implib = lib32.join(format!("lib{}.a", src.file_stem().unwrap().to_string_lossy()));
+        cmd.args(["-shared", "-Wl,--entry,DllMain"]).arg(format!("-Wl,--out-implib,{}", implib.display()));
+    } else if level != Level::Crt {
+        cmd.args(["-e", "entry", "-Wl,--subsystem,console"]);
+    }
+    if let Some(libs) = header_value(text, "link") {
+        cmd.arg(format!("-L{}", lib32.display()));
+        cmd.args(libs.split_whitespace().map(|l| format!("-l{l}")));
+    }
+    match level {
+        Level::NtdllOnly => {
+            cmd.arg("-lntdll");
+        }
+        Level::Kernel32Only => {
+            cmd.arg("-lkernel32");
+        }
+        Level::Freestanding | Level::Crt => {}
+    }
+    if let Some(extra) = header_value(text, "cflags") {
+        cmd.args(extra.split_whitespace());
+    }
+    if let Some(rc) = header_value(text, "rc") {
+        cmd.arg(resources(cc, out, src, rc, true)?);
+    }
+    util::run(&mut cmd)
+}
+
+/// Compile the `// rc:` script `rc`, next to the program `src`, with the
+/// toolchain's windres of the program's width (`$WINDRES`, or
+/// `$WINDRES_X86` for a 32-bit one, overrides): the object to link in.
+fn resources(cc: &str, out: &Path, src: &Path, rc: &str, x86: bool) -> Result<PathBuf> {
+    let (var, name) =
+        if x86 { ("WINDRES_X86", "i686-w64-mingw32-windres") } else { ("WINDRES", "x86_64-w64-mingw32-windres") };
+    let windres = match std::env::var_os(var) {
+        Some(w) => PathBuf::from(w),
+        None => toolchain_bin(cc)?.join(name),
+    };
+    let dir = src.parent().ok_or_else(|| format!("{} has no directory", src.display()))?;
+    let stem = src.file_stem().ok_or_else(|| format!("{} has no name", src.display()))?;
+    let obj = out.join(format!("{}.res.o", stem.to_string_lossy()));
+    util::run(
+        Command::new(&windres)
+            .args(["--no-preprocess", "-O", "coff", "-I"])
+            .arg(dir)
+            .arg(dir.join(rc))
+            .arg("-o")
+            .arg(&obj),
+    )?;
+    Ok(obj)
+}
+
 /// The directory of the pinned llvm-mingw toolchain: the one that holds
 /// `$MINGW_CC`, found on `PATH` when it is a bare name.
-fn toolchain_bin(cc: &str) -> Result<PathBuf> {
+pub(crate) fn toolchain_bin(cc: &str) -> Result<PathBuf> {
     let p = Path::new(cc);
     let found = if p.components().count() > 1 {
         Some(p.to_path_buf())
@@ -700,7 +944,7 @@ fn toolchain_bin(cc: &str) -> Result<PathBuf> {
 }
 
 /// Build one `// abi: msvc` program or DLL for the Microsoft C++ ABI (D167):
-/// clang with `--target=x86_64-pc-windows-msvc`, which emits FH3 metadata
+/// clang with `--target=x86_64-pc-windows-msvc` (i686 for `x86`), which emits FH3 metadata
 /// (`__CxxFrameHandler3`, `_CxxThrowException`), then lld-link. Both come
 /// from the pinned llvm-mingw toolchain next to `$MINGW_CC` (override with
 /// `$MSVC_CC` and `$LLD_LINK`). There are no MSVC headers, libraries or
@@ -711,20 +955,30 @@ fn toolchain_bin(cc: &str) -> Result<PathBuf> {
 /// is refused. lld-link writes `<name>.map` next to the image (the
 /// ThrowInfo symbols `tools/cxxeh/inspect.py --map` reads) and `/brepro`
 /// makes the image reproducible. clang cannot emit FH4 metadata at all.
-fn build_msvc(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
+///
+/// With `x86` it is a 32-bit image (D1150), its handlers in no SafeSEH table:
+/// the import libraries' objects have none to go with.
+#[allow(clippy::too_many_arguments)]
+fn build_msvc(
+    cc: &str,
+    out: &Path,
+    src: &Path,
+    text: &str,
+    image: &Path,
+    dll: bool,
+    level: Level,
+    x86: bool,
+) -> Result<()> {
+    let arch = if x86 { "i686" } else { "x86_64" };
+    let libs_dir = if x86 { out.join("x86") } else { out.to_path_buf() };
     let bin = toolchain_bin(cc)?;
     let clang = std::env::var_os("MSVC_CC").map(PathBuf::from).unwrap_or_else(|| bin.join("clang"));
     let lld = std::env::var_os("LLD_LINK").map(PathBuf::from).unwrap_or_else(|| bin.join("lld-link"));
     let stem = src.file_stem().unwrap().to_string_lossy().into_owned();
     let obj = out.join(format!("{stem}.obj"));
     let mut cmd = Command::new(&clang);
-    cmd.args([
-        "--target=x86_64-pc-windows-msvc",
-        "-fms-compatibility",
-        "-fms-extensions",
-        "-ffreestanding",
-        "-nostdlibinc",
-    ]);
+    cmd.arg(format!("--target={arch}-pc-windows-msvc"));
+    cmd.args(["-fms-compatibility", "-fms-extensions", "-ffreestanding", "-nostdlibinc"]);
     if src.extension().is_some_and(|e| e == "cpp") {
         cmd.args(["-fexceptions", "-fcxx-exceptions"]);
     }
@@ -735,17 +989,22 @@ fn build_msvc(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: b
     util::run(&mut cmd)?;
     let mut link = Command::new(&lld);
     link.args(["/nologo", "/nodefaultlib", "/brepro", "/subsystem:console"]);
+    if x86 {
+        link.arg("/safeseh:no");
+    }
     link.arg(format!("/out:{}", image.display())).arg(format!("/map:{}", image.with_extension("map").display()));
     if dll {
-        link.args(["/dll", "/entry:DllMain"]).arg(format!("/implib:{}", out.join(format!("lib{stem}.a")).display()));
+        link.args(["/dll", "/entry:DllMain"])
+            .arg(format!("/implib:{}", libs_dir.join(format!("lib{stem}.a")).display()));
     } else {
         link.arg("/entry:entry");
     }
     link.arg(&obj);
     if let Some(libs) = header_value(text, "link") {
-        link.args(libs.split_whitespace().map(|l| out.join(format!("lib{l}.a"))));
+        link.args(libs.split_whitespace().map(|l| libs_dir.join(format!("lib{l}.a"))));
     }
-    let sysroot_lib = bin.parent().map(|p| p.join("x86_64-w64-mingw32/lib")).ok_or("toolchain has no sysroot")?;
+    let sysroot_lib =
+        bin.parent().map(|p| p.join(format!("{arch}-w64-mingw32/lib"))).ok_or("toolchain has no sysroot")?;
     match level {
         Level::Kernel32Only => {
             link.arg(sysroot_lib.join("libkernel32.a"));
@@ -877,6 +1136,14 @@ mod tests {
                     rtl v0.0.0 (/w/crates/rtl) []\n";
         assert_eq!(with_alloc(tree), ["zeroize v1.9.2"]);
         assert!(with_alloc("hybrid-array v0.4.15 [zeroize]\n").is_empty());
+    }
+
+    #[test]
+    fn reads_arch_header() {
+        assert!(!arch_is_x86("// level: crt\n").unwrap());
+        assert!(!arch_is_x86("// arch: x64\n").unwrap());
+        assert!(arch_is_x86("// level: crt\n// arch: x86\n").unwrap());
+        assert!(arch_is_x86("// arch: arm64").is_err());
     }
 
     fn temp_sys32(tag: &str) -> PathBuf {

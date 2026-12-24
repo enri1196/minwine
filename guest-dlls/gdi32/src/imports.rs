@@ -4,23 +4,23 @@
 //! compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn NtAllocateVirtualMemory(process: u64, base: u64, zero_bits: u64, size: u64, kind: u32, protect: u32) -> u32;
-    fn NtFreeVirtualMemory(process: u64, base: u64, size: u64, kind: u32) -> u32;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, p: u64) -> u32;
-    fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32;
-    fn RtlUnicodeToMultiByteN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32;
-    fn RtlDosPathNameToNtPathName_U(name: u64, nt: u64, file_part: u64, relative: u64) -> u8;
-    fn RtlFreeUnicodeString(s: u64) -> ();
-    fn NtOpenFile(handle: u64, access: u32, attributes: u64, iosb: u64, share: u32, options: u32) -> u32;
-    fn NtQueryInformationFile(file: u64, iosb: u64, info: u64, length: u32, class: u32) -> u32;
-    fn NtReadFile(file: u64, event: u64, apc: u64, context: u64, iosb: u64, buffer: u64, length: u32, offset: u64, key: u64) -> u32;
-    fn NtClose(handle: u64) -> u32;
-    fn NtMapViewOfSection(section: u64, process: u64, base: u64, zero_bits: u64, commit: u64, offset: u64, size: u64, inherit: u32, allocation: u32, protect: u32) -> u32;
-    fn NtUnmapViewOfSection(process: u64, base: u64) -> u32;
-    fn NtQuerySystemInformation(class: u32, info: u64, length: u32, returned: u64) -> u32;
-    fn LdrLoadDll(path: u64, flags: u64, name: u64, handle: u64) -> u32;
-    fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u32, address: u64) -> u32;
+    fn NtAllocateVirtualMemory(process: SPtr, base: Ptr, zero_bits: Ptr, size: Ptr, kind: u32, protect: u32) -> u32;
+    fn NtFreeVirtualMemory(process: SPtr, base: Ptr, size: Ptr, kind: u32) -> u32;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, p: Ptr) -> u32;
+    fn RtlMultiByteToUnicodeN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32;
+    fn RtlUnicodeToMultiByteN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32;
+    fn RtlDosPathNameToNtPathName_U(name: Ptr, nt: Ptr, file_part: Ptr, relative: Ptr) -> u8;
+    fn RtlFreeUnicodeString(s: Ptr) -> ();
+    fn NtOpenFile(handle: Ptr, access: u32, attributes: Ptr, iosb: Ptr, share: u32, options: u32) -> u32;
+    fn NtQueryInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn NtReadFile(file: SPtr, event: SPtr, apc: Ptr, context: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
+    fn NtMapViewOfSection(section: SPtr, process: SPtr, base: Ptr, zero_bits: Ptr, commit: Ptr, offset: Ptr, size: Ptr, inherit: u32, allocation: u32, protect: u32) -> u32;
+    fn NtUnmapViewOfSection(process: SPtr, base: Ptr) -> u32;
+    fn NtQuerySystemInformation(class: u32, info: Ptr, length: u32, returned: Ptr) -> u32;
+    fn LdrLoadDll(path: Ptr, flags: Ptr, name: Ptr, handle: Ptr) -> u32;
+    fn LdrGetProcedureAddress(module: Ptr, name: Ptr, ordinal: u32, address: Ptr) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
 }
 

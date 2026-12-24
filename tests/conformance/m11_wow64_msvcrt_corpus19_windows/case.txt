@@ -1,0 +1,5 @@
+# D1150: msvcrt_corpus19_windows in a 32-bit process, over the i686 msvcrt.dll
+# (tests/guest-progs/m11_wow64_msvcrt_corpus19_windows.c).
+exe = m11_wow64_msvcrt_corpus19_windows.exe
+since = M11
+oracle = no

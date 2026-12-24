@@ -187,6 +187,21 @@ impl<H: Host> Runtime<H> {
         self.launch_image(req, false)
     }
 
+    /// The program a 32-bit creator's `image` names with its file system
+    /// redirection (D1128, D1139): `System32`'s is `SysWOW64`'s, and
+    /// `Sysnative`'s the real `System32`'s. `None` if it stays as it is. A
+    /// program SysWOW64 lacks is then System32's: minwine has some of its
+    /// own only for x64.
+    fn wow64_image(&self, image: &str) -> Option<String> {
+        if !self.is_wow64() {
+            return None;
+        }
+        let teb = crate::threads::current().map_or(0, |c| c.info.teb);
+        let nt: Vec<u16> = r"\??\".encode_utf16().chain(image.encode_utf16()).collect();
+        let nt = nt_abi::wow64::redirect_system32(&nt, self.fs_redirect(teb))?;
+        String::from_utf16(&nt[4..]).ok()
+    }
+
     /// [`Runtime::launch`]; with `dll_image`, the image may be a DLL, as
     /// `NtCreateUserProcess` allows (D991): the child runs its entry as the
     /// process's start.
@@ -201,9 +216,20 @@ impl<H: Host> Runtime<H> {
         if req.handle_list.is_some() && !inherit {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        // The image: found, a PE32+ x86-64 executable (D278).
-        let image = utf16_string(&req.image)?;
-        let bytes = self.read_image(&format!(r"\??\{image}"))?;
+        // The image: found, a PE32+ x86-64 executable (D278), or a PE32 i386
+        // one, which runs as a 32-bit (WoW64) child (D1126).
+        let mut image = utf16_string(&req.image)?;
+        let mut found = None;
+        if let Some(other) = self.wow64_image(&image)
+            && let Ok(bytes) = self.read_image(&format!(r"\??\{other}"))
+        {
+            image = other;
+            found = Some(bytes);
+        }
+        let bytes = match found {
+            Some(bytes) => bytes,
+            None => self.read_image(&format!(r"\??\{image}"))?,
+        };
         // D281: an empty file is a bad image (193); a non-empty file with no PE
         // signature at e_lfanew is not an image at all (216).
         if bytes.is_empty() {
@@ -212,7 +238,10 @@ impl<H: Host> Runtime<H> {
         if !pe::has_pe_signature(&bytes) {
             return Err(NtStatus::INVALID_IMAGE_NOT_MZ);
         }
-        let pe = pe::parse(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
+        let (pe, wow64) = match pe::parse(&bytes) {
+            Ok(pe) => (pe, false),
+            Err(_) => (pe::parse_x86(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?, true),
+        };
         let is_dll = pe.is_dll;
         if is_dll && !dll_image {
             return Err(NtStatus::INVALID_IMAGE_FORMAT);
@@ -220,7 +249,7 @@ impl<H: Host> Runtime<H> {
         // A manifest Windows would refuse fails the creation here, in the
         // parent (D314: error 14001, 1006 or 14105).
         let read = |p: &str| self.read_file(p);
-        crate::actctx::process_context(&read, &image, &bytes).map_err(|e| NtStatus(e.status()))?;
+        crate::actctx::process_context(&read, &image, &bytes, wow64).map_err(|e| NtStatus(e.status()))?;
         drop(bytes);
         // The directory: it must open as one.
         let cwd = utf16_string(&req.current_directory)?;
@@ -252,6 +281,9 @@ impl<H: Host> Runtime<H> {
             // The parent and the jobs its attributes name (D1110).
             let links = nt.child_links(req.parent_process, &req.job_list, inherit)?;
             let export = nt.export_inheritable(only.as_deref(), pid, &duplicates)?;
+            if wow64 {
+                family.mark_wow64(export.member);
+            }
             if let Some(parent) = &links.parent_member {
                 family.set_parent(export.member, parent)?;
             }
@@ -272,9 +304,10 @@ impl<H: Host> Runtime<H> {
                 _ => None,
             };
             let parent_pid = links.parent_pid().unwrap_or(nt.process_id() as u32);
-            Ok::<_, NtStatus>((pid, tid, parent_pid, export, console, links))
+            Ok::<_, NtStatus>((pid, tid, parent_pid, export, console, links, nt.elevated()))
         })?;
-        let (pid, tid, parent_pid, export, console, links) = prepared;
+        let (pid, tid, parent_pid, export, console, links, creator_elevated) = prepared;
+        let elevated = creator_elevated || req.flags & cp::FLAG_ELEVATED != 0;
         // Their indices follow the export's (index 0 is the metadata).
         let console_source = console.as_ref().map(|(_, tty, group, fresh)| {
             let next = export.fds.len() as u32 + 1;
@@ -299,13 +332,15 @@ impl<H: Host> Runtime<H> {
             member: export.member,
             creation_flags: req.creation_flags,
             thread_flags: if suspended { children::THREAD_SUSPENDED } else { 0 }
-                | if is_dll { children::THREAD_DLL_IMAGE } else { 0 },
+                | if is_dll { children::THREAD_DLL_IMAGE } else { 0 }
+                | if elevated { children::THREAD_ELEVATED } else { 0 },
+            show_window: req.show_window,
             console_flags: initial_console_flags(
                 req.creation_flags,
                 creator_ignores,
                 req.pseudoconsole.is_none() && attaches(req.creation_flags),
             ),
-            image: req.image.clone(),
+            image: image.encode_utf16().collect(),
             command_line: req.command_line.clone(),
             environment: req.environment.clone(),
             current_directory: req.current_directory.clone(),

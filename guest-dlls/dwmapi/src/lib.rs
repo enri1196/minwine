@@ -10,6 +10,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+use nt_types::SPtr;
 mod imports;
 
 use controls::dwm::{self, Effect, Refusal};
@@ -71,7 +73,9 @@ fn restriction(row: &str, what: &str) {
 /// E_INVALIDARG. The attributes are not kept: none has an effect here and
 /// minwine has no DwmGetWindowAttribute.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmSetWindowAttribute(hwnd: u64, attribute: u32, value: u64, size: u32) -> u32 {
+pub extern "system" fn DwmSetWindowAttribute(hwnd: SPtr, attribute: u32, value: Ptr, size: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let value = nt_types::wide(value);
     if im::IsWindow(hwnd) == 0 {
         return E_HANDLE;
     }
@@ -107,7 +111,9 @@ pub extern "system" fn DwmSetWindowAttribute(hwnd: u64, attribute: u32, value: u
 /// the frame is the compositor's (D437). A window that does not exist is
 /// E_HANDLE, NULL margins E_INVALIDARG.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: u64, margins: u64) -> u32 {
+pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: SPtr, margins: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let margins = nt_types::wide(margins);
     if im::IsWindow(hwnd) == 0 {
         return E_HANDLE;
     }
@@ -128,7 +134,9 @@ pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: u64, margins: u64) -> 
 /// an opaque blend (D606, amending D437's 0xC40078D7); a NULL output is
 /// E_POINTER.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmGetColorizationColor(color: u64, opaque: u64) -> u32 {
+pub extern "system" fn DwmGetColorizationColor(color: Ptr, opaque: Ptr) -> u32 {
+    let color = nt_types::wide(color);
+    let opaque = nt_types::wide(opaque);
     if color == 0 || opaque == 0 {
         return E_POINTER;
     }
@@ -186,7 +194,8 @@ impl Refresh {
 /// since Windows 8 composition is always on and cannot be turned off. A
 /// NULL pointer is E_INVALIDARG (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmIsCompositionEnabled(enabled: u64) -> u32 {
+pub extern "system" fn DwmIsCompositionEnabled(enabled: Ptr) -> u32 {
+    let enabled = nt_types::wide(enabled);
     if enabled == 0 {
         return E_INVALIDARG;
     }
@@ -223,7 +232,9 @@ pub extern "system" fn DwmFlush() -> u32 {
 /// QPC 0), and `qpcCompose` (the next blank, when the next pass would
 /// start). Every frame and present counter is 0: no DWM frame is counted.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmGetCompositionTimingInfo(hwnd: u64, info: u64) -> u32 {
+pub extern "system" fn DwmGetCompositionTimingInfo(hwnd: SPtr, info: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let info = nt_types::wide(info);
     if hwnd != 0 || info == 0 {
         return E_INVALIDARG;
     }

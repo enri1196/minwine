@@ -18,9 +18,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#ifdef __i386__
+#include "seh32.h"
+#endif
 
 static HINSTANCE self;
 static int fails;
+
+// A structure's size as the 64-bit one's: WNDCLASS and WNDCLASSEX are both 32
+// bytes smaller in 32-bit code.
+static UINT shown(UINT size) {
+    return sizeof(void *) == 4 && (size == sizeof(WNDCLASSA) || size == sizeof(WNDCLASSEXA)) ? size + 32 : size;
+}
 
 static void check(const char *what, int ok) {
     printf("%s: %s\n", what, ok ? "ok" : "FAIL");
@@ -108,13 +117,13 @@ static void fields(const char *what, const char *name_a, const WCHAR *name_w, AT
     printf("  ExA: the atom %s, error %lu, %s\n", yes(r == atom), GetLastError(),
            common(ax.style, ax.cbClsExtra, ax.cbWndExtra, ax.hInstance, ax.hIcon, ax.hCursor, ax.hbrBackground));
     printf("     menu %s, name %s, own procedure %s, cbSize %u\n", menu_a(ax.lpszMenuName),
-           yes(ax.lpszClassName == name_a), yes((void *)ax.lpfnWndProc == own), ax.cbSize);
+           yes(ax.lpszClassName == name_a), yes((void *)ax.lpfnWndProc == own), shown(ax.cbSize));
     SetLastError(12345);
     r = GetClassInfoExW(self, name_w, &wx);
     printf("  ExW: the atom %s, error %lu, %s\n", yes(r == atom), GetLastError(),
            common(wx.style, wx.cbClsExtra, wx.cbWndExtra, wx.hInstance, wx.hIcon, wx.hCursor, wx.hbrBackground));
     printf("     menu %s, name %s, own procedure %s, cbSize %u\n", menu_w(wx.lpszMenuName),
-           yes(wx.lpszClassName == name_w), yes((void *)wx.lpfnWndProc == own), wx.cbSize);
+           yes(wx.lpszClassName == name_w), yes((void *)wx.lpfnWndProc == own), shown(wx.cbSize));
 }
 
 // ------------------------------------------------------------ the lookup
@@ -181,7 +190,7 @@ static void sizes(void) {
         WNDCLASSEXA a = {size[i]};
         WNDCLASSEXW w = {size[i]};
         BOOL ra = GetClassInfoExA(self, "OwnA", &a), rw = GetClassInfoExW(self, L"OwnA", &w);
-        printf("cbSize %u: %s %s, afterwards %u %u\n", size[i], yes(ra), yes(rw), a.cbSize, w.cbSize);
+        printf("cbSize %u: %s %s, afterwards %u %u\n", shown(size[i]), yes(ra), yes(rw), shown(a.cbSize), shown(w.cbSize));
     }
     SetLastError(12345);
     BOOL r = GetClassInfoExA(self, "OwnA", NULL);
@@ -316,6 +325,13 @@ static void copied(void) {
 // Where GetClassInfoEx gives ERROR_NOACCESS, GetClassInfo writes to the
 // caller's address itself.
 static int raises(WNDCLASSA *at, int wide) {
+#ifdef __i386__
+    struct frame32 f;
+    if (GUARD32(f))
+        wide ? GetClassInfoW(self, L"OwnA", (WNDCLASSW *)at) : GetClassInfoA(self, "OwnA", at);
+    unguard32(&f);
+    return f.code == EXCEPTION_ACCESS_VIOLATION;
+#else
     __try {
         if (wide)
             GetClassInfoW(self, L"OwnA", (WNDCLASSW *)at);
@@ -325,17 +341,28 @@ static int raises(WNDCLASSA *at, int wide) {
         return 1;
     }
     return 0;
+#endif
 }
 
 // 0 with ERROR_NOACCESS is 1, an access violation 2.
 static int refused(void *at, int wide) {
     SetLastError(12345);
+#ifdef __i386__
+    struct frame32 f;
+    volatile BOOL r = 1;
+    if (GUARD32(f))
+        r = wide ? GetClassInfoExW(self, L"OwnA", at) : GetClassInfoExA(self, "OwnA", at);
+    unguard32(&f);
+    if (f.code)
+        return 2;
+#else
     BOOL r = 1;
     __try {
         r = wide ? GetClassInfoExW(self, L"OwnA", at) : GetClassInfoExA(self, "OwnA", at);
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION) {
         return 2;
     }
+#endif
     return r == 0 && GetLastError() == ERROR_NOACCESS;
 }
 

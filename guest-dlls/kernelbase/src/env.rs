@@ -10,11 +10,14 @@ use nt_types::abi::RtlUserProcessParameters;
 
 use crate::base::{self, BuffPtr, FALSE, UnicodeString, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
+use nt_types::Ptr;
 
 /// `DWORD GetEnvironmentVariableW(LPCWSTR lpName, LPWSTR lpBuffer, DWORD nSize)`: the
 /// length without the NUL, or the size needed with it.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetEnvironmentVariableW(name: u64, buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetEnvironmentVariableW(name: Ptr, buffer: Ptr, size: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let buffer = nt_types::wide(buffer);
     let mut n = base::unicode_string(name);
     let max = (size as u64 * 2).min(0xFFFE) as u16;
     let mut v = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(buffer) };
@@ -37,11 +40,13 @@ pub extern "system" fn GetEnvironmentVariableW(name: u64, buffer: u64, size: u32
 
 /// `DWORD GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetEnvironmentVariableA(name: u64, buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetEnvironmentVariableA(name: Ptr, buffer: Ptr, size: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let buffer = nt_types::wide(buffer);
     let (Some(w), Some(b)) = (Wide::from_ansi(name), HeapBlock::new(2 * 32768)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let n = GetEnvironmentVariableW(w.ptr(), b.addr(), 32768);
+    let n = GetEnvironmentVariableW(nt_types::narrow(w.ptr()), nt_types::narrow(b.addr()), 32768);
     if n == 0 || n >= 32768 {
         return n;
     }
@@ -50,7 +55,9 @@ pub extern "system" fn GetEnvironmentVariableA(name: u64, buffer: u64, size: u32
 
 /// `BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue)`: NULL removes it.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEnvironmentVariableW(name: u64, value: u64) -> u32 {
+pub extern "system" fn SetEnvironmentVariableW(name: Ptr, value: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let value = nt_types::wide(value);
     let mut n = base::unicode_string(name);
     let mut v = base::unicode_string(value);
     let vp = if value == 0 { 0 } else { addr_of(&mut v) };
@@ -59,9 +66,11 @@ pub extern "system" fn SetEnvironmentVariableW(name: u64, value: u64) -> u32 {
 
 /// `BOOL SetEnvironmentVariableA(LPCSTR lpName, LPCSTR lpValue)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEnvironmentVariableA(name: u64, value: u64) -> u32 {
+pub extern "system" fn SetEnvironmentVariableA(name: Ptr, value: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let value = nt_types::wide(value);
     match (Wide::from_ansi(name), Wide::from_ansi(value)) {
-        (Some(n), Some(v)) => SetEnvironmentVariableW(n.ptr(), v.ptr()),
+        (Some(n), Some(v)) => SetEnvironmentVariableW(nt_types::narrow(n.ptr()), nt_types::narrow(v.ptr())),
         _ => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -71,11 +80,11 @@ pub extern "system" fn SetEnvironmentVariableA(name: u64, value: u64) -> u32 {
 pub(crate) fn block() -> (u64, usize) {
     let b = field!(base::params(), RtlUserProcessParameters.environment).read();
     let mut i = 0usize;
-    let units = GuestPtr::<u16>::new(b);
+    let units = GuestPtr::<u16>::new(nt_types::wide(b));
     while units.add(i).read() != 0 || units.add(i + 1).read() != 0 {
         i += 1;
     }
-    (b, i + 2)
+    (nt_types::wide(b), i + 2)
 }
 
 /// `LPWCH GetEnvironmentStringsW(void)`: a copy, freed with
@@ -123,7 +132,8 @@ pub extern "system" fn GetEnvironmentStringsA() -> u64 {
 /// `BOOL SetEnvironmentStringsW(LPWCH NewEnvironment)`: every variable of
 /// the block, set one at a time over an emptied environment.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
+pub extern "system" fn SetEnvironmentStringsW(new: Ptr) -> u32 {
+    let new = nt_types::wide(new);
     if new == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -149,7 +159,7 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
             break;
         }
         GuestPtr::<u16>::new(names.addr()).add(len).write(0);
-        if SetEnvironmentVariableW(names.addr(), 0) == FALSE {
+        if SetEnvironmentVariableW(nt_types::narrow(names.addr()), 0) == FALSE {
             return FALSE;
         }
     }
@@ -160,7 +170,8 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
         let Some(eq) = eq else { return fail(err::INVALID_PARAMETER) };
         ptr::copy(names.addr(), at, 2 * eq as u64);
         GuestPtr::<u16>::new(names.addr()).add(eq).write(0);
-        if SetEnvironmentVariableW(names.addr(), at + 2 * (eq as u64 + 1)) == FALSE {
+        if SetEnvironmentVariableW(nt_types::narrow(names.addr()), nt_types::narrow(at + 2 * (eq as u64 + 1))) == FALSE
+        {
             return FALSE;
         }
         at += 2 * (n as u64 + 1);
@@ -171,7 +182,9 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
 /// `DWORD ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)`: the
 /// units needed with the NUL, written or not.
 #[unsafe(no_mangle)]
-pub extern "system" fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) -> u32 {
+pub extern "system" fn ExpandEnvironmentStringsW(src: Ptr, dst: Ptr, size: u32) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     let mut s = base::unicode_string(src);
     let max = (size as u64 * 2).min(0xFFFE) as u16;
     let mut d = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(dst) };
@@ -186,11 +199,13 @@ pub extern "system" fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) 
 
 /// `DWORD ExpandEnvironmentStringsA(LPCSTR lpSrc, LPSTR lpDst, DWORD nSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ExpandEnvironmentStringsA(src: u64, dst: u64, size: u32) -> u32 {
+pub extern "system" fn ExpandEnvironmentStringsA(src: Ptr, dst: Ptr, size: u32) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     let (Some(w), Some(b)) = (Wide::from_ansi(src), HeapBlock::new(2 * 32768)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let n = ExpandEnvironmentStringsW(w.ptr(), b.addr(), 32768);
+    let n = ExpandEnvironmentStringsW(nt_types::narrow(w.ptr()), nt_types::narrow(b.addr()), 32768);
     if n == 0 || n > 32768 {
         return n;
     }

@@ -124,7 +124,8 @@ Checks
   nvapi-stage                                 the pinned DXVK-NVAPI's nvapi64.dll, hash-checked, into target/guest/system32, its
                                               licence into target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
   mesa-stage                                  the pinned Mesa's x64 opengl32.dll and libgallium_wgl.dll, hash-checked, into
-                                              target/guest/system32, the licences into target/guest/licenses/mesa (D1087)
+                                              target/guest/system32, the 32-bit ones into target/guest/syswow64 (D1149), the
+                                              licences into target/guest/licenses/mesa (D1087)
   nvapi-check                                 DXVK-NVAPI's own unit tests, from the pinned archive, under minwine (D1080; needs
                                               guest-dlls, dxvk-stage and vkd3d-stage, no card, Vulkan driver or display)
   sdl-build                                   build and install the pinned SDL3 into target/deps

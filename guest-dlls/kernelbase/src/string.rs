@@ -11,6 +11,7 @@ use nt_types::abi::{CpInfo, CpInfoExA, CpInfoExW};
 use rtl::{cp437, cp1252, utf8};
 
 use crate::base::{self, FALSE, TRUE, err, fail};
+use nt_types::Ptr;
 
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
@@ -69,7 +70,9 @@ pub extern "system" fn IsValidCodePage(cp: u32) -> u32 {
 /// `int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, LPCCH lpMultiByteStr,
 /// int cbMultiByte, LPWSTR lpWideCharStr, int cchWideChar)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     let Some(cp) = resolve(cp) else {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -133,13 +136,17 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
 pub extern "system" fn WideCharToMultiByte(
     cp: u32,
     flags: u32,
-    src: u64,
+    src: Ptr,
     len: i32,
-    dst: u64,
+    dst: Ptr,
     cap: i32,
-    default: u64,
-    used_default: u64,
+    default: Ptr,
+    used_default: Ptr,
 ) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
+    let default = nt_types::wide(default);
+    let used_default = nt_types::wide(used_default);
     let Some(cp) = resolve(cp) else {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -215,7 +222,8 @@ fn unicode_default(cp: u32) -> u16 {
 /// `BOOL GetCPInfo(UINT CodePage, LPCPINFO lpCPInfo)`: all 20 bytes, the
 /// hole zero.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCPInfo(cp: u32, info: u64) -> u32 {
+pub extern "system" fn GetCPInfo(cp: u32, info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
     GuestPtr::<CpInfo>::new(info).write(cpinfo(cp));
     TRUE
@@ -233,7 +241,8 @@ fn cp_name(cp: u32) -> &'static str {
 /// `BOOL GetCPInfoExW(UINT CodePage, DWORD dwFlags, LPCPINFOEXW lpCPInfoEx)`:
 /// all 544 bytes, the name's tail zero.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCPInfoExW(cp: u32, _flags: u32, info: u64) -> u32 {
+pub extern "system" fn GetCPInfoExW(cp: u32, _flags: u32, info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
     let head = cpinfo(cp);
     let mut name = [0u16; 260];
@@ -254,7 +263,8 @@ pub extern "system" fn GetCPInfoExW(cp: u32, _flags: u32, info: u64) -> u32 {
 /// `BOOL GetCPInfoExA(UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx)`:
 /// all 284 bytes, the name's tail zero.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCPInfoExA(cp: u32, _flags: u32, info: u64) -> u32 {
+pub extern "system" fn GetCPInfoExA(cp: u32, _flags: u32, info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
     let head = cpinfo(cp);
     let mut name = [0u8; 260];
@@ -276,19 +286,23 @@ pub extern "system" fn GetCPInfoExA(cp: u32, _flags: u32, info: u64) -> u32 {
 
 /// `int lstrlenW(LPCWSTR lpString)`: NULL is 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrlenW(s: u64) -> i32 {
+pub extern "system" fn lstrlenW(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     if s == 0 { 0 } else { ptr::wcslen(s) as i32 }
 }
 
 /// `int lstrlenA(LPCSTR lpString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrlenA(s: u64) -> i32 {
+pub extern "system" fn lstrlenA(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     if s == 0 { 0 } else { ptr::strlen(s) as i32 }
 }
 
 /// `LPWSTR lstrcpyW(LPWSTR lpString1, LPCWSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcpyW(dst: u64, src: u64) -> u64 {
+pub extern "system" fn lstrcpyW(dst: Ptr, src: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 {
         return 0;
     }
@@ -298,7 +312,9 @@ pub extern "system" fn lstrcpyW(dst: u64, src: u64) -> u64 {
 
 /// `LPSTR lstrcpyA(LPSTR lpString1, LPCSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcpyA(dst: u64, src: u64) -> u64 {
+pub extern "system" fn lstrcpyA(dst: Ptr, src: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 {
         return 0;
     }
@@ -309,7 +325,9 @@ pub extern "system" fn lstrcpyA(dst: u64, src: u64) -> u64 {
 /// `LPWSTR lstrcpynW(LPWSTR lpString1, LPCWSTR lpString2, int iMaxLength)`: at most
 /// `iMaxLength - 1` units and a NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcpynW(dst: u64, src: u64, max: i32) -> u64 {
+pub extern "system" fn lstrcpynW(dst: Ptr, src: Ptr, max: i32) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 || max <= 0 {
         return 0;
     }
@@ -329,7 +347,9 @@ pub extern "system" fn lstrcpynW(dst: u64, src: u64, max: i32) -> u64 {
 
 /// `LPSTR lstrcpynA(LPSTR lpString1, LPCSTR lpString2, int iMaxLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcpynA(dst: u64, src: u64, max: i32) -> u64 {
+pub extern "system" fn lstrcpynA(dst: Ptr, src: Ptr, max: i32) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 || max <= 0 {
         return 0;
     }
@@ -349,21 +369,25 @@ pub extern "system" fn lstrcpynA(dst: u64, src: u64, max: i32) -> u64 {
 
 /// `LPWSTR lstrcatW(LPWSTR lpString1, LPCWSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcatW(dst: u64, src: u64) -> u64 {
+pub extern "system" fn lstrcatW(dst: Ptr, src: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 {
         return 0;
     }
-    lstrcpyW(dst + 2 * ptr::wcslen(dst) as u64, src);
+    lstrcpyW(nt_types::narrow(dst + 2 * ptr::wcslen(dst) as u64), nt_types::narrow(src));
     dst
 }
 
 /// `LPSTR lstrcatA(LPSTR lpString1, LPCSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcatA(dst: u64, src: u64) -> u64 {
+pub extern "system" fn lstrcatA(dst: Ptr, src: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 {
         return 0;
     }
-    lstrcpyA(dst + ptr::strlen(dst) as u64, src);
+    lstrcpyA(nt_types::narrow(dst + ptr::strlen(dst) as u64), nt_types::narrow(src));
     dst
 }
 
@@ -413,25 +437,33 @@ fn cmp_a(a: u64, b: u64, fold: fn(u16) -> u16) -> i32 {
 
 /// `int lstrcmpW(LPCWSTR lpString1, LPCWSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcmpW(a: u64, b: u64) -> i32 {
+pub extern "system" fn lstrcmpW(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     cmp_w(a, b, |c| c)
 }
 
 /// `int lstrcmpiW(LPCWSTR lpString1, LPCWSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcmpiW(a: u64, b: u64) -> i32 {
+pub extern "system" fn lstrcmpiW(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     cmp_w(a, b, rtl::case::upcase)
 }
 
 /// `int lstrcmpA(LPCSTR lpString1, LPCSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcmpA(a: u64, b: u64) -> i32 {
+pub extern "system" fn lstrcmpA(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     cmp_a(a, b, |c| c)
 }
 
 /// `int lstrcmpiA(LPCSTR lpString1, LPCSTR lpString2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn lstrcmpiA(a: u64, b: u64) -> i32 {
+pub extern "system" fn lstrcmpiA(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     cmp_a(a, b, rtl::case::upcase)
 }
 
@@ -439,50 +471,62 @@ pub extern "system" fn lstrcmpiA(a: u64, b: u64) -> i32 {
 
 /// `int uaw_lstrlenW(PCUWSTR String)`: unaligned strings are fine anyway.
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_lstrlenW(s: u64) -> i32 {
-    lstrlenW(s)
+pub extern "system" fn uaw_lstrlenW(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
+    lstrlenW(nt_types::narrow(s))
 }
 
 /// `int uaw_lstrcmpW(PCUWSTR String1, PCUWSTR String2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_lstrcmpW(a: u64, b: u64) -> i32 {
-    lstrcmpW(a, b)
+pub extern "system" fn uaw_lstrcmpW(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
+    lstrcmpW(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 /// `int uaw_lstrcmpiW(PCUWSTR String1, PCUWSTR String2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_lstrcmpiW(a: u64, b: u64) -> i32 {
-    lstrcmpiW(a, b)
+pub extern "system" fn uaw_lstrcmpiW(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
+    lstrcmpiW(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 /// `size_t uaw_wcslen(PCUWSTR String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcslen(s: u64) -> u64 {
+pub extern "system" fn uaw_wcslen(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     ptr::wcslen(s) as u64
 }
 
 /// `PUWSTR uaw_wcscpy(PUWSTR Destination, PCUWSTR Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcscpy(dst: u64, src: u64) -> u64 {
-    lstrcpyW(dst, src)
+pub extern "system" fn uaw_wcscpy(dst: Ptr, src: Ptr) -> u64 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
+    lstrcpyW(nt_types::narrow(dst), nt_types::narrow(src))
 }
 
 /// `int uaw_wcsicmp(PCUWSTR String1, PCUWSTR String2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcsicmp(a: u64, b: u64) -> i32 {
-    lstrcmpiW(a, b)
+pub extern "system" fn uaw_wcsicmp(a: Ptr, b: Ptr) -> i32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
+    lstrcmpiW(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 /// `PUWSTR uaw_wcschr(PCUWSTR String, WCHAR Character)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcschr(s: u64, c: u16) -> u64 {
+pub extern "system" fn uaw_wcschr(s: Ptr, c: u16) -> u64 {
+    let s = nt_types::wide(s);
     let n = ptr::wcslen(s) as u64;
     (0..=n).map(|i| s + 2 * i).find(|&p| read_u16(p) == c).unwrap_or(0)
 }
 
 /// `PUWSTR uaw_wcsrchr(PCUWSTR String, WCHAR Character)`
 #[unsafe(no_mangle)]
-pub extern "system" fn uaw_wcsrchr(s: u64, c: u16) -> u64 {
+pub extern "system" fn uaw_wcsrchr(s: Ptr, c: u16) -> u64 {
+    let s = nt_types::wide(s);
     let n = ptr::wcslen(s) as u64;
     (0..=n).rev().map(|i| s + 2 * i).find(|&p| read_u16(p) == c).unwrap_or(0)
 }

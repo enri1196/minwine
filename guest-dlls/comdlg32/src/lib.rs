@@ -9,6 +9,7 @@
 //!   no printer installed (D753 §8).
 //! - `CommDlgExtendedError`, per thread (D753 §3, inferred).
 //! - `GetFileTitleA/W` (D798 item 8).
+//! - [`browse`]: shell32's `SHBrowseForFolder` dialog (D1145).
 //!
 //! The pure rules (filters, names, results, colours, sizes) are the host
 //! crate `commdlg`'s.
@@ -18,6 +19,7 @@
 
 extern crate alloc;
 
+mod browse;
 mod color;
 mod com;
 mod file;
@@ -33,6 +35,7 @@ mod tpl;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use imports as k;
+use nt_types::Ptr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -114,14 +117,22 @@ pub extern "system" fn CommDlgExtendedError() -> u32 {
 
 // ------------------------------------------------------------ COM
 
+// shell32, which this DLL imports from, exports both names too, and the
+// linker would take its import for the 32-bit export (D1143).
+guest_common::own_entry! {
+    own_DllGetClassObject => DllGetClassObject,
+    own_DllCanUnloadNow => DllCanUnloadNow,
+}
+
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`.
-#[unsafe(no_mangle)]
-pub extern "system" fn DllGetClassObject(clsid: u64, iid: u64, out: u64) -> u32 {
+pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     com::get_class_object(clsid, iid, out)
 }
 
 /// `HRESULT DllCanUnloadNow(void)`.
-#[unsafe(no_mangle)]
 pub extern "system" fn DllCanUnloadNow() -> u32 {
     com::can_unload_now()
 }
@@ -136,7 +147,9 @@ pub extern "system" fn DllCanUnloadNow() -> u32 {
 /// name (Learn: an unknown result) is -1 (inferred). Nothing touches the
 /// common dialog error.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileTitleW(file: u64, buf: u64, size: u16) -> i16 {
+pub extern "system" fn GetFileTitleW(file: Ptr, buf: Ptr, size: u16) -> i16 {
+    let file = nt_types::wide(file);
+    let buf = nt_types::wide(buf);
     let path = text::read(file);
     let Some(title) = commdlg::name::file_title(&path) else { return -1 };
     if text::write(buf, usize::from(size), title) { 0 } else { (title.len() + 1).min(i16::MAX as usize) as i16 }
@@ -145,7 +158,9 @@ pub extern "system" fn GetFileTitleW(file: u64, buf: u64, size: u16) -> i16 {
 /// `short GetFileTitleA(LPCSTR lpszFile, LPSTR Buf, WORD cchSize)`: the W
 /// form's title in the ANSI code page, sizes in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileTitleA(file: u64, buf: u64, size: u16) -> i16 {
+pub extern "system" fn GetFileTitleA(file: Ptr, buf: Ptr, size: u16) -> i16 {
+    let file = nt_types::wide(file);
+    let buf = nt_types::wide(buf);
     let path = text::read_a(file);
     let Some(title) = commdlg::name::file_title(&path) else { return -1 };
     if text::write_a(buf, usize::from(size), title) {

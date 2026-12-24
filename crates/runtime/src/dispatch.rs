@@ -21,6 +21,8 @@
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+
+use crate::wow64::Wow64Process;
 use std::time::{Duration, Instant};
 
 use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
@@ -32,6 +34,7 @@ use nt_types::file::access;
 use nt_types::layout::PAGE_SIZE;
 use nt_types::memory::{
     MEMORY_MAPPED_FILENAME_INFORMATION, MEMORY_WORKING_SET_EX_INFORMATION, MEMORY_WORKING_SET_INFORMATION,
+    MEMORY_WORKING_SET_X86,
 };
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
@@ -154,6 +157,12 @@ pub struct Runtime<H: Host> {
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
     pub(crate) raw_syscall_entry: AtomicU64,
+    /// The exe is i386 (WoW64, D1125): calls come from 32-bit code and go
+    /// through `nt_abi::wow64` (D1130).
+    pub(crate) wow64: AtomicBool,
+    /// The WoW64 process's PEB, PEB32 and 32-bit limit, once built: what
+    /// the call thunks need (D1132).
+    pub(crate) wow64_process: OnceLock<Wow64Process>,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
     /// The exe's `SizeOfStackCommit` (D805).
@@ -336,6 +345,8 @@ impl<H: Host> Runtime<H> {
             init_routine: AtomicU64::new(0),
             tls_routine: AtomicU64::new(0),
             raw_syscall_entry: AtomicU64::new(0),
+            wow64: AtomicBool::new(false),
+            wow64_process: OnceLock::new(),
             default_stack: AtomicU64::new(0),
             default_commit: AtomicU64::new(0),
             clock: Mutex::new(None),
@@ -757,11 +768,12 @@ impl<H: Host> Runtime<H> {
         })
     }
 
-    /// Load ntdll, then the exe from `bytes` with its imports. Returns the
-    /// exe's image and base.
+    /// Load ntdll, then the exe from `bytes` with its imports, in the range
+    /// it asks for (D1135). Returns the exe's image and base.
     pub fn load_process_modules(&self, image_path: &str, bytes: &[u8]) -> Result<(Image, u64), RunError> {
         self.with_modules(|m, env| {
             m.set_application_path(image_path)?;
+            m.hold_exe_range(env, bytes)?;
             m.load_dll(env, "ntdll.dll", "")?;
             // Windows' process start loads kernel32 (and with it kernelbase)
             // before the exe's imports, so they follow ntdll in the loader
@@ -794,6 +806,18 @@ impl<H: Host> Runtime<H> {
             .map_err(|err| RunError::Vm { what: "PEB", err })
     }
 
+    /// A WoW64 process's PEB32 is built: point its `Ldr` at the loader
+    /// data, which is in the i686 layout there (D1132), and tell the NT layer
+    /// where it is (D1152).
+    pub fn set_peb32(&self, peb32: u32) -> Result<(), RunError> {
+        let ldr = lock(&self.modules).ldr_data().unwrap_or(0) as u32;
+        let at = u64::from(peb32) + Peb::x86_offset("ldr") as u64;
+        if let Some(gateway) = &self.in_process {
+            gateway.with_nt_layer(|nt| nt.set_wow64_peb(peb32));
+        }
+        self.with_vm(|vm| vm.write(at, &ldr.to_le_bytes())).map_err(|err| RunError::Vm { what: "PEB32", err })
+    }
+
     /// The main thread's TEB is built: lay out its static TLS.
     pub fn set_main_teb(&self, teb: u64) -> Result<(), RunError> {
         self.with_modules(|m, env| m.set_main_teb(env, teb))
@@ -818,6 +842,15 @@ impl<H: Host> Runtime<H> {
         };
         if let Some(addr) = export("KiUserExceptionDispatcher") {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
+        }
+        // In a WoW64 process that is the 32-bit ntdll's dispatcher, which
+        // takes the x86 frame (D1131), and the 32-bit RtlUserThreadStart,
+        // stdcall (start, parameter). Its other routines take 32-bit frames
+        // and contexts the host does not build yet (D1130).
+        if self.is_wow64() {
+            let addr = export("RtlUserThreadStart")?;
+            self.thread_start.store(addr, Ordering::Relaxed);
+            return Some(addr);
         }
         if let Some(addr) = export("RtlRestoreContext") {
             self.context_restore.store(addr, Ordering::Relaxed);
@@ -983,10 +1016,14 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn call_tls_callbacks(&self, s: &InitStep, reason: u64) -> Result<(), InitError> {
         let Some(array) = s.callbacks else { return Ok(()) };
         let via = if reason == DLL_THREAD_ATTACH { self.tls_routine.load(Ordering::Relaxed) } else { 0 };
+        // A 32-bit image's array holds 4-byte pointers (D1126).
+        let width = if self.is_wow64() { 4 } else { 8 };
+        let entry_at = |at: u64| {
+            let mut b = [0u8; 8];
+            self.mem.read(at, &mut b[..width as usize]).ok().map(|()| u64::from_le_bytes(b))
+        };
         for i in 0..u64::from(pe::MAX_TLS_CALLBACKS) {
-            let Some(cb) =
-                array.checked_add(8 * i).and_then(|at| guest_mem::GuestMemoryExt::read_u64(&*self.mem, at).ok())
-            else {
+            let Some(cb) = array.checked_add(width * i).and_then(entry_at) else {
                 self.log(&format!(
                     "{}: TLS callback array entry {i} at {array:#x} is unreadable; the walk ends",
                     s.name
@@ -1001,6 +1038,70 @@ impl<H: Host> Runtime<H> {
         }
         self.log(&format!("{}: more than {} TLS callbacks; the walk ends", s.name, pe::MAX_TLS_CALLBACKS));
         Ok(())
+    }
+
+    /// The process's exe is i386 (D1125): set before any guest code runs.
+    pub fn set_wow64(&self) {
+        self.wow64.store(true, Ordering::Relaxed);
+        lock(&self.modules).set_wow64();
+        lock(&self.windows).set_wow64();
+    }
+
+    pub(crate) fn is_wow64(&self) -> bool {
+        self.wow64.load(Ordering::Relaxed)
+    }
+
+    /// The WoW64 process is built: its PEB32 and limit, for the thunks.
+    pub fn set_wow64_process(&self, w: Wow64Process) {
+        let _ = self.wow64_process.set(w);
+    }
+
+    /// Is a WoW64 thread's file system redirection on? The flag of
+    /// Wow64DisableWow64FsRedirection, `TlsSlots[WOW64_TLS_FILESYSREDIR]` of
+    /// the TEB64 at `teb`, is nonzero while it is off (D1128).
+    pub(crate) fn fs_redirect(&self, teb: u64) -> bool {
+        const WOW64_TLS_FILESYSREDIR: u64 = 8;
+        let at = teb + std::mem::offset_of!(nt_types::abi::Teb, tls_slots) as u64 + WOW64_TLS_FILESYSREDIR * 8;
+        let mut slot = [0u8; 8];
+        self.mem.read(at, &mut slot).is_ok() && slot == [0; 8]
+    }
+
+    /// A call from 32-bit code (D1125 option 2, D1130, D1132): translated by
+    /// `nt_abi::wow64` into the thread's thunk area, handled as a 64-bit
+    /// call, its outputs converted back.
+    fn dispatch32(&self, nr: Sysno, call: &RawCall) -> GateResult {
+        use loader::process::x86 as lp32;
+        let w = self.wow64_process.get().copied().unwrap_or_default();
+        let teb = threads::current().map_or(0, |c| c.info.teb);
+        let ctx = nt_abi::wow64::Ctx {
+            scratch: teb + u64::from(lp32::THUNK_OFFSET),
+            scratch_len: u64::from(lp32::THUNK_SIZE),
+            peb64: w.peb64,
+            peb32: w.peb32,
+            teb32_delta: u64::from(lp32::TEB32_OFFSET),
+            user_max: w.user_max,
+            fs_redirect: self.fs_redirect(teb),
+        };
+        let t = match nt_abi::wow64::translate(nr, call, &ctx, &*self.mem) {
+            Ok(t) => t,
+            Err(s) => {
+                if s == NtStatus::NOT_IMPLEMENTED {
+                    self.log(&format!("{nr:?} from 32-bit code is not converted yet (D1132)"));
+                }
+                return status(s);
+            }
+        };
+        let r = match t.answer {
+            Some(s) => GateResult::Return(s.0),
+            None => self.dispatch_nr(nr, &t.call),
+        };
+        match r {
+            GateResult::Return(raw) if !t.fixups.is_empty() => {
+                let s = NtStatus(raw);
+                status(nt_abi::wow64::finish(&t.fixups, s, &ctx, &*self.mem))
+            }
+            r => r,
+        }
     }
 
     /// Handle the call whose `RawCall` is at guest address `call`.
@@ -1052,6 +1153,9 @@ impl<H: Host> Runtime<H> {
 
     /// Call `nr` through the wait trace when it is on, else directly.
     fn dispatch_wait_or_nr(&self, nr: Sysno, call: &RawCall) -> GateResult {
+        if self.is_wow64() {
+            return self.dispatch32(nr, call);
+        }
         // The wait trace (D820), when `MINWINE_TRACE_WAITS` names a file.
         if let Some(trace) = crate::wait_trace::get()
             && let Some(kind) = crate::wait_trace::Kind::of(nr)
@@ -1285,8 +1389,9 @@ impl<H: Host> Runtime<H> {
                     return status(NtStatus::SUCCESS);
                 }
                 let tid = self.tid();
-                let count = cookie as u32;
-                if cookie >> 32 != tid as u64 || !self.loader.held_at(tid, count) || !self.loader.release(tid) {
+                let count = cookie as u32 & 0xFFFF;
+                if cookie != loader_cookie(tid, count) || !self.loader.held_at(tid, count) || !self.loader.release(tid)
+                {
                     return status(NtStatus::INVALID_PARAMETER_2);
                 }
                 status(NtStatus::SUCCESS)
@@ -1454,17 +1559,16 @@ impl<H: Host> Runtime<H> {
             // space, and copy in and out around the VA manager's lock.
             LocalRequest::QueryVirtualMemory { process, address, class, buffer, length, return_length }
                 if matches!(
-                    class,
-                    MEMORY_WORKING_SET_INFORMATION
-                        | MEMORY_WORKING_SET_EX_INFORMATION
-                        | MEMORY_MAPPED_FILENAME_INFORMATION
-                ) =>
+                    class & !MEMORY_WORKING_SET_X86,
+                    MEMORY_WORKING_SET_INFORMATION | MEMORY_WORKING_SET_EX_INFORMATION
+                ) || class == MEMORY_MAPPED_FILENAME_INFORMATION =>
             {
-                use crate::working_set::{self as ws, Mapped};
+                use crate::working_set::{self as ws, Mapped, Width};
                 let answer = ws::Answer { buffer: buffer.addr(), length, return_length };
-                status(match class {
-                    MEMORY_WORKING_SET_INFORMATION => ws::query(&self.vm, mem, process, answer),
-                    MEMORY_WORKING_SET_EX_INFORMATION => ws::query_ex(&self.vm, mem, process, answer),
+                let width = if class & MEMORY_WORKING_SET_X86 == 0 { Width::X64 } else { Width::X86 };
+                status(match class & !MEMORY_WORKING_SET_X86 {
+                    MEMORY_WORKING_SET_INFORMATION => ws::query(&self.vm, mem, process, width, answer),
+                    MEMORY_WORKING_SET_EX_INFORMATION => ws::query_ex(&self.vm, mem, process, width, answer),
                     _ => {
                         let name = |what| match what {
                             Mapped::Module(base) => {
@@ -1790,9 +1894,10 @@ pub(crate) fn blocked<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// The cookie `LdrLockLoaderLock` returns: the owner's thread id and the
-/// recursion level the call took.
+/// recursion level the call took, the low 16 bits of each: a `ULONG_PTR`,
+/// which has 32 bits in 32-bit code (D1143). The lock itself knows its owner.
 fn loader_cookie(tid: u32, count: u32) -> u64 {
-    (tid as u64) << 32 | count as u64
+    u64::from(tid << 16 | count & 0xFFFF)
 }
 
 fn pointer_reply(r: Result<u64, NtStatus>, out: guest_mem::GuestPtr<u64>) -> NtReply {

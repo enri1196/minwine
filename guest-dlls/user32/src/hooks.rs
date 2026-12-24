@@ -20,6 +20,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use nt_types::abi::{CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, MouseHookStruct, Msg, Peb};
 use nt_types::window::{self as op, HookStep, hook as hk, private, record as rec};
+use nt_types::{Ptr, SPtr};
 
 pub const WH_MSGFILTER: i32 = -1;
 pub const WH_KEYBOARD: i32 = 2;
@@ -100,9 +101,9 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
             if cbt.lpcs == 0 {
                 return call(lp);
             }
-            let cs = GuestPtr::<CreateStructW>::new(cbt.lpcs);
-            proc::with_names(cbt.lpcs, to_ansi, |copy| {
-                cbt.lpcs = copy;
+            let cs = GuestPtr::<CreateStructW>::new(nt_types::wide(cbt.lpcs));
+            proc::with_names(nt_types::wide(cbt.lpcs), to_ansi, |copy| {
+                cbt.lpcs = nt_types::narrow(copy);
                 let v = call(ptr::addr_of(&mut cbt));
                 // The position, the size and the place in the Z order are
                 // the hook's to change (Learn, CBTProc); the names stay.
@@ -118,10 +119,17 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
         }
         WH_CALLWNDPROC => {
             let mut s = GuestPtr::<CwpStruct>::new(lp).read();
-            sent_text(s.hwnd, s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
-                (s.w_param, s.l_param) = (wp, lp);
-                call(ptr::addr_of(&mut s))
-            })
+            sent_text(
+                nt_types::wide_s(s.hwnd),
+                s.message,
+                nt_types::wide(s.w_param),
+                nt_types::wide(s.l_param),
+                to_ansi,
+                |wp, lp| {
+                    (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
+                    call(ptr::addr_of(&mut s))
+                },
+            )
         }
         WH_CALLWNDPROCRET => {
             let mut s = GuestPtr::<CwpRetStruct>::new(lp).read();
@@ -134,10 +142,17 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
                 }
                 return call(ptr::addr_of(&mut s));
             }
-            sent_text(s.hwnd, s.message, s.w_param, s.l_param, to_ansi, |wp, lp| {
-                (s.w_param, s.l_param) = (wp, lp);
-                call(ptr::addr_of(&mut s))
-            })
+            sent_text(
+                nt_types::wide_s(s.hwnd),
+                s.message,
+                nt_types::wide(s.w_param),
+                nt_types::wide(s.l_param),
+                to_ansi,
+                |wp, lp| {
+                    (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
+                    call(ptr::addr_of(&mut s))
+                },
+            )
         }
         // The next hook after an A hook sees the MSG as that one did: no
         // conversion back between them (native run 51442191743, D1093).
@@ -147,7 +162,7 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
             // GetMsgProc), with a character's WPARAM converted meanwhile.
             let at = GuestPtr::<Msg>::new(lp);
             let was = at.read();
-            let shown = proc::convert_char(was.message, was.w_param, to_ansi);
+            let shown = nt_types::narrow(proc::convert_char(was.message, nt_types::wide(was.w_param), to_ansi));
             if shown != was.w_param {
                 field!(at, Msg.w_param).write(shown);
             }
@@ -156,7 +171,7 @@ fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) 
             let back = if (now.message, now.w_param) == (was.message, shown) {
                 was.w_param
             } else {
-                proc::convert_char(now.message, now.w_param, !to_ansi)
+                nt_types::narrow(proc::convert_char(now.message, nt_types::wide(now.w_param), !to_ansi))
             };
             if back != now.w_param {
                 field!(at, Msg.w_param).write(back);
@@ -299,7 +314,13 @@ pub(crate) fn around_sent(
 ) -> u64 {
     let hooked = installed(WH_CALLWNDPROC);
     if hooked {
-        let mut cwp = CwpStruct { l_param: lp, w_param: wp, message: msg, hwnd, ..CwpStruct::default() };
+        let mut cwp = CwpStruct {
+            l_param: nt_types::narrow(lp),
+            w_param: nt_types::narrow(wp),
+            message: msg,
+            hwnd: nt_types::narrow(hwnd),
+            ..CwpStruct::default()
+        };
         call_text(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp), ansi);
     }
     let result = f(hooked);
@@ -308,15 +329,21 @@ pub(crate) fn around_sent(
         // the window's character set, whatever the sender's and the hook's
         // (native run 51442191743, D1093): back from the sender's buffer, as
         // much of it as the procedure says it filled.
-        let window_ansi = msg == proc::WM_GETTEXT && lp != 0 && crate::IsWindowUnicode(hwnd) == 0;
+        let window_ansi = msg == proc::WM_GETTEXT && lp != 0 && crate::IsWindowUnicode(nt_types::narrow(hwnd)) == 0;
         let text = if msg == proc::WM_GETTEXT && lp != 0 && window_ansi != ansi {
             proc::text_of(lp, result.min(wp), window_ansi)
         } else {
             None
         };
         let lp = text.as_ref().map_or(lp, |b| b.addr());
-        let mut ret =
-            CwpRetStruct { l_result: result, l_param: lp, w_param: wp, message: msg, hwnd, ..CwpRetStruct::default() };
+        let mut ret = CwpRetStruct {
+            l_result: nt_types::narrow(result),
+            l_param: nt_types::narrow(lp),
+            w_param: nt_types::narrow(wp),
+            message: msg,
+            hwnd: nt_types::narrow(hwnd),
+            ..CwpRetStruct::default()
+        };
         call_text(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret), ansi);
     }
     result
@@ -340,9 +367,9 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
     );
     let blocked = if (0x100..=0x105).contains(&m) && m != 0x102 && m != 0x103 {
         installed(WH_KEYBOARD) && {
-            let b = call(WH_KEYBOARD, code, wp & 0xFF, lp) != 0;
+            let b = call(WH_KEYBOARD, code, nt_types::wide(wp & 0xFF), nt_types::wide(lp)) != 0;
             if b {
-                call(WH_CBT, HCBT_KEYSKIPPED, wp & 0xFF, lp);
+                call(WH_CBT, HCBT_KEYSKIPPED, nt_types::wide(wp & 0xFF), nt_types::wide(lp));
             }
             b
         }
@@ -351,10 +378,15 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
             // MOUSEHOOKSTRUCT: the screen point, the window, the hit test
             // (a non-client message's wParam, else HTCLIENT), the extra
             // information.
-            let hit = if m < 0x200 { (wp & 0xFFFF) as u32 } else { 1 };
+            let hit = if m < 0x200 { (nt_types::wide(wp) & 0xFFFF) as u32 } else { 1 };
             let pt = field!(p, Msg.pt).read();
-            let mut mhs =
-                MouseHookStruct { pt, hwnd, hit_test_code: hit, extra_info: r.extra, ..MouseHookStruct::default() };
+            let mut mhs = MouseHookStruct {
+                pt,
+                hwnd,
+                hit_test_code: hit,
+                extra_info: nt_types::narrow(r.extra),
+                ..MouseHookStruct::default()
+            };
             let b = call(WH_MOUSE, code, u64::from(m), ptr::addr_of(&mut mhs)) != 0;
             if b {
                 call(WH_CBT, HCBT_CLICKSKIPPED, u64::from(m), ptr::addr_of(&mut mhs));
@@ -374,14 +406,18 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
 /// global hooks, which reach every thread of this process (not other
 /// processes, not even minwine's own children).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowsHookExW(id: i32, proc: u64, module: u64, thread: u32) -> u64 {
+pub extern "system" fn SetWindowsHookExW(id: i32, proc: Ptr, module: Ptr, thread: u32) -> u64 {
+    let proc = nt_types::wide(proc);
+    let module = nt_types::wide(module);
     install(id, proc, module, thread, false)
 }
 
 /// SetWindowsHookExA (D1085): SetWindowsHookExW's hook, whose procedure
 /// takes ANSI text.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowsHookExA(id: i32, proc: u64, module: u64, thread: u32) -> u64 {
+pub extern "system" fn SetWindowsHookExA(id: i32, proc: Ptr, module: Ptr, thread: u32) -> u64 {
+    let proc = nt_types::wide(proc);
+    let module = nt_types::wide(module);
     install(id, proc, module, thread, true)
 }
 
@@ -389,7 +425,7 @@ fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
     // The program's exe is no module for a global hook (native run
     // 51456555842, D1094): the host refuses it as it does NULL, which only
     // the low-level hooks may have.
-    let exe = field!(ptr::peb(), Peb.image_base_address).read();
+    let exe = nt_types::wide(field!(ptr::peb(), Peb.image_base_address).read());
     let module = if thread == 0 && module == exe { 0 } else { module };
     // Another module has to be loaded, for a low-level hook too: 126 (native
     // run 51538894530, D1097).
@@ -415,7 +451,8 @@ fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
 /// UnhookWindowsHookEx: FALSE with ERROR_INVALID_HOOK_HANDLE for a handle
 /// that is no hook.
 #[unsafe(no_mangle)]
-pub extern "system" fn UnhookWindowsHookEx(hhook: u64) -> u32 {
+pub extern "system" fn UnhookWindowsHookEx(hhook: SPtr) -> u32 {
+    let hhook = nt_types::wide_s(hhook);
     // The value carries the hook's type, for the fast path's count.
     let (ok, e) = call_e(op::HOOK, &[hk::REMOVE, hhook]);
     if ok == 0 {
@@ -430,7 +467,10 @@ pub extern "system" fn UnhookWindowsHookEx(hhook: u64) -> u32 {
 /// this thread is calling, or 0 when there is none (or no hook is being
 /// called).
 #[unsafe(no_mangle)]
-pub extern "system" fn CallNextHookEx(_hhk: u64, code: i32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn CallNextHookEx(_hhk: SPtr, code: i32, wp: Ptr, lp: SPtr) -> u64 {
+    let _hhk = nt_types::wide_s(_hhk);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let mut r = HookStep::default();
     if call_e(op::HOOK, &[hk::NEXT, ptr::addr_of(&mut r)]).0 == 0 {
         return 0;
@@ -441,4 +481,6 @@ pub extern "system" fn CallNextHookEx(_hhk: u64, code: i32, wp: u64, lp: u64) ->
 /// NotifyWinEvent: minwine has no SetWinEventHook, so no event has a
 /// listener, and Windows then does nothing (the function returns nothing).
 #[unsafe(no_mangle)]
-pub extern "system" fn NotifyWinEvent(_event: u32, _hwnd: u64, _object: i32, _child: i32) {}
+pub extern "system" fn NotifyWinEvent(_event: u32, _hwnd: SPtr, _object: i32, _child: i32) {
+    let _hwnd = nt_types::wide_s(_hwnd);
+}

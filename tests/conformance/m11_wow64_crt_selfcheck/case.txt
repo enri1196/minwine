@@ -1,0 +1,5 @@
+# D1150: crt_selfcheck in a 32-bit process, over the i686 ucrtbase.dll and
+# vcruntime140.dll (tests/guest-progs/m11_wow64_crt_selfcheck.c).
+exe = m11_wow64_crt_selfcheck.exe
+since = M11
+oracle = no

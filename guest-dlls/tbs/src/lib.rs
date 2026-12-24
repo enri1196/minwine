@@ -25,6 +25,7 @@ use imports as im;
 use nt_types::NtStatus;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::tpm::{MAX_BUFFER, info, ioctl};
+use nt_types::{Ptr, SPtr};
 use tbs_core::{LogAnswer, result};
 
 #[cfg(windows)]
@@ -91,7 +92,7 @@ fn control(dev: u64, code: u32, input: u64, input_len: u32, output: u64, output_
     if st != NtStatus::SUCCESS.to_raw() {
         return Err(NtStatus(st));
     }
-    Ok(iosb.information as u32)
+    Ok(nt_types::wide(iosb.information) as u32)
 }
 
 /// The device's information record: (TPM version, interface type,
@@ -107,7 +108,9 @@ fn device_info(dev: u64) -> Result<[u32; 4], NtStatus> {
 /// PTBS_HCONTEXT phContext)`: a context on a TPM of a version the
 /// parameters ask for, else `TBS_E_TPM_NOT_FOUND` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsi_Context_Create(params: u64, out: u64) -> u32 {
+pub extern "system" fn Tbsi_Context_Create(params: Ptr, out: Ptr) -> u32 {
+    let params = nt_types::wide(params);
+    let out = nt_types::wide(out);
     if params == 0 {
         return result::BAD_PARAMETER;
     }
@@ -142,7 +145,7 @@ pub extern "system" fn Tbsi_Context_Create(params: u64, out: u64) -> u32 {
         im::NtClose(dev);
         return result::TOO_MANY_TBS_CONTEXTS;
     };
-    ptr::write_u64(out, TAG + 1 + slot as u64);
+    ptr::write_ptr(out, TAG + 1 + slot as u64);
     result::SUCCESS
 }
 
@@ -150,7 +153,8 @@ pub extern "system" fn Tbsi_Context_Create(params: u64, out: u64) -> u32 {
 /// device handle closed, which flushes its objects; `TBS_E_INVALID_CONTEXT`
 /// for anything else (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsip_Context_Close(h: u64) -> u32 {
+pub extern "system" fn Tbsip_Context_Close(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let dev = {
         let Some(slot) = h.checked_sub(TAG + 1).filter(|&s| s < CONTEXTS as u64) else {
             return result::INVALID_CONTEXT;
@@ -168,7 +172,8 @@ pub extern "system" fn Tbsip_Context_Close(h: u64) -> u32 {
 /// `TBS_RESULT Tbsi_GetDeviceInfo(UINT32 Size, PVOID Info)`: the
 /// `TPM_DEVICE_INFO` record of the TPM, or `TBS_E_TPM_NOT_FOUND` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsi_GetDeviceInfo(size: u32, out: u64) -> u32 {
+pub extern "system" fn Tbsi_GetDeviceInfo(size: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if let Err(e) = tbs_core::device_info_check(size, out != 0) {
         return e;
     }
@@ -191,7 +196,10 @@ pub extern "system" fn Tbsi_GetDeviceInfo(size: u32, out: u64) -> u32 {
 /// PUINT32 pOutputBufLen)`: the firmware's event log, or its size for a
 /// zero-length request; `*pOutputBufLen` is left alone on failure (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsi_Get_TCG_Log(h: u64, buf: u64, len_ptr: u64) -> u32 {
+pub extern "system" fn Tbsi_Get_TCG_Log(h: SPtr, buf: Ptr, len_ptr: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
+    let len_ptr = nt_types::wide(len_ptr);
     let Some(dev) = device_of(h) else { return result::INVALID_CONTEXT };
     if len_ptr == 0 {
         return result::BAD_PARAMETER;
@@ -225,14 +233,18 @@ pub extern "system" fn Tbsi_Get_TCG_Log(h: u64, buf: u64, len_ptr: u64) -> u32 {
 /// `TBS_E_INSUFFICIENT_BUFFER` with `*pcbResult` the size needed (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn Tbsip_Submit_Command(
-    h: u64,
+    h: SPtr,
     locality: u32,
     priority: u32,
-    command: u64,
+    command: Ptr,
     command_len: u32,
-    out: u64,
-    out_len_ptr: u64,
+    out: Ptr,
+    out_len_ptr: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let command = nt_types::wide(command);
+    let out = nt_types::wide(out);
+    let out_len_ptr = nt_types::wide(out_len_ptr);
     let Some(dev) = device_of(h) else { return result::INVALID_CONTEXT };
     if let Err(e) = tbs_core::submit_check(
         locality,

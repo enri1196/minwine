@@ -234,7 +234,7 @@ nt_types::abi_struct! {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, x86 = 0x4, no_padding)]
     /// The head of every `BCRYPT_*_FUNCTION_TABLE` of `bcrypt_provider.h`
     /// (D633: the header as microsoft/win32metadata republishes it;
     /// mingw-w64 ships no `bcrypt_provider.h`): `BCRYPT_INTERFACE_VERSION`,
@@ -245,16 +245,16 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FunctionTable {
-        pub version: InterfaceVersion = 0,
-        pub _pad: u32 = 4,
+        pub version: InterfaceVersion = 0 | 0x0,
+        pub _pad: [u8; nt_types::pick(4, 0)] = 4 | 0x4,
         /// The entries, `entries[slot]` the function of [`layout`]`[slot]`.
-        pub entries: [u64; 0] = 8,
+        pub entries: [nt_types::Ptr; 0] = 8 | 0x4,
     }
 }
 
 /// The byte offset of entry `slot` in a [`FunctionTable`].
 pub fn entry_offset(slot: usize) -> u64 {
-    (core::mem::offset_of!(FunctionTable, entries) + size_of::<u64>() * slot) as u64
+    (core::mem::offset_of!(FunctionTable, entries) + size_of::<nt_types::Ptr>() * slot) as u64
 }
 
 /// A table's version word (its [`InterfaceVersion`], read little-endian):

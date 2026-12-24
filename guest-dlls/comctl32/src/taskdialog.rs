@@ -26,6 +26,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{LogFontW, NonClientMetricsW, TaskDialogButton, TaskDialogConfig, TextMetricW};
+use nt_types::{Ptr, SPtr};
 
 const S_OK: u32 = 0;
 const S_FALSE: u64 = 1;
@@ -98,8 +99,8 @@ const TDM_CLICK_VERIFICATION: u32 = 0x471;
 const TDM_UPDATE_ELEMENT_TEXT: u32 = 0x472;
 const TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE: u32 = 0x473;
 const TDM_UPDATE_ICON: u32 = 0x474;
-const DWLP_MSGRESULT: i32 = 0;
-const DWLP_USER: i32 = 16;
+const DWLP_MSGRESULT: i32 = nt_types::window::dwlp::MSGRESULT;
+const DWLP_USER: i32 = nt_types::window::dwlp::USER;
 const BN_CLICKED: u64 = 0;
 
 // Control ids: ours, out of the way of the caller's button ids, which map
@@ -344,8 +345,8 @@ fn message_font() -> (u16, [u16; 33]) {
 /// system icons; a resource of hInstance; else a system icon.
 fn main_icon(cfg: Cfg, flags: u32) -> u64 {
     icon_of(
-        field!(cfg, TaskDialogConfig.hinstance).read(),
-        field!(cfg, TaskDialogConfig.main_icon).read(),
+        nt_types::wide(field!(cfg, TaskDialogConfig.hinstance).read()),
+        nt_types::wide(field!(cfg, TaskDialogConfig.main_icon).read()),
         flags & TDF_USE_HICON_MAIN != 0,
     )
 }
@@ -380,7 +381,11 @@ fn icon_of(inst: u64, v: u64, handle: bool) -> u64 {
 /// button, radio button and check box state the dialog ended with. A NULL
 /// configuration, a size other than TASKDIALOGCONFIG's, or buttons named
 /// with no array is E_INVALIDARG.
-pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: u64, verify_out: u64) -> u32 {
+pub extern "system" fn TaskDialogIndirect(cfg: Ptr, button_out: Ptr, radio_out: Ptr, verify_out: Ptr) -> u32 {
+    let cfg = nt_types::wide(cfg);
+    let button_out = nt_types::wide(button_out);
+    let radio_out = nt_types::wide(radio_out);
+    let verify_out = nt_types::wide(verify_out);
     let c = Cfg::new(cfg);
     if c.is_null() || field!(c, TaskDialogConfig.cb_size).read() != CONFIG_SIZE {
         return E_INVALIDARG;
@@ -428,8 +433,8 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
         k += 1;
     };
     for i in 0..u64::from(nb) {
-        let b = button_at(buttons, i);
-        let (p, mut len) = text(inst, field!(b, TaskDialogButton.button_text).read());
+        let b = button_at(nt_types::wide(buttons), i);
+        let (p, mut len) = text(nt_types::wide(inst), nt_types::wide(field!(b, TaskDialogButton.button_text).read()));
         if links {
             // A command link's first line is its label here.
             len = (0..len).find(|&j| GuestPtr::<u16>::new(p).add(j).read() == 0x0A).unwrap_or(len);
@@ -450,7 +455,8 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     let ids = |i: u64| field!(entry(list, i), ButtonEntry.id).read() as u32;
     let cancel = flags & TDF_ALLOW_DIALOG_CANCELLATION != 0 || (0..total).any(|i| ids(i) == IDCANCEL);
     for i in 0..u64::from(nr) {
-        radio_at(rlist, i).write(u64::from(field!(button_at(radios, i), TaskDialogButton.button_id).read() as u32));
+        radio_at(rlist, i)
+            .write(u64::from(field!(button_at(nt_types::wide(radios), i), TaskDialogButton.button_id).read() as u32));
     }
 
     // The template.
@@ -463,11 +469,17 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
         field!(c, TaskDialogConfig.verification_text),
     ]
     .iter()
-    .map(|f| text(inst, f.read()).1)
+    .map(|f| text(nt_types::wide(inst), nt_types::wide(f.read())).1)
     .sum::<usize>();
     let blens = (0..total).map(|i| field!(entry(list, i), ButtonEntry.len).read() as usize).sum::<usize>();
     let rlens = (0..u64::from(nr))
-        .map(|i| text(inst, field!(button_at(radios, i), TaskDialogButton.button_text).read()).1)
+        .map(|i| {
+            text(
+                nt_types::wide(inst),
+                nt_types::wide(field!(button_at(nt_types::wide(radios), i), TaskDialogButton.button_text).read()),
+            )
+            .1
+        })
         .sum::<usize>();
     let cap = 256 + lens + blens + rlens + 16 * (total as usize + nr as usize + 8);
     let Some(template) = HeapBlock::new_zeroed(2 * cap as u64) else { return E_OUTOFMEMORY };
@@ -476,9 +488,9 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     wr.dw(DIALOG_STYLE | if flags & TDF_CAN_BE_MINIMIZED != 0 { WS_MINIMIZEBOX } else { 0 });
     wr.dw(0);
     let icon = main_icon(c, flags);
-    let get_text = |f: GuestPtr<u64>| text(inst, f.read());
-    let present = |f: GuestPtr<u64>| get_text(f).1 != 0;
-    let has = |f: GuestPtr<u64>| u16::from(present(f));
+    let get_text = |f: GuestPtr<nt_types::Ptr>| text(nt_types::wide(inst), nt_types::wide(f.read()));
+    let present = |f: GuestPtr<nt_types::Ptr>| get_text(f).1 != 0;
+    let has = |f: GuestPtr<nt_types::Ptr>| u16::from(present(f));
     let has_verify = present(field!(c, TaskDialogConfig.verification_text));
     let count = u16::from(icon != 0)
         + has(field!(c, TaskDialogConfig.main_instruction))
@@ -526,7 +538,13 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     for i in 0..u64::from(nr) {
         let style = WS_CHILD_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON | if i == 0 { WS_GROUP } else { 0 };
         wr.item(style, RADIO_BASE + i as u16, CLASS_BUTTON);
-        wr.text(text(inst, field!(button_at(radios, i), TaskDialogButton.button_text).read()), false);
+        wr.text(
+            text(
+                nt_types::wide(inst),
+                nt_types::wide(field!(button_at(nt_types::wide(radios), i), TaskDialogButton.button_text).read()),
+            ),
+            false,
+        );
         wr.w(0);
     }
     if has_verify {
@@ -575,9 +593,9 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     // Reached only through `s` from here on: the dialog procedure changes
     // it while the dialog runs.
     let s = St::of(&mut st);
-    let p = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     let parent = field!(c, TaskDialogConfig.hwnd_parent).read();
-    let r = im::DialogBoxIndirectParamW(inst, tpl, parent, p as usize as u64, s.addr());
+    let r = im::DialogBoxIndirectParamW(nt_types::wide(inst), tpl, nt_types::wide(parent), p as usize as u64, s.addr());
     let error = ptr::last_error();
     drop((template, buttons_block, radios_block));
     if r == -1 {
@@ -606,28 +624,35 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
 /// *pnButton)`: TaskDialogIndirect with those members.
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn TaskDialog(
-    owner: u64,
-    inst: u64,
-    title: u64,
-    instruction: u64,
-    content: u64,
+    owner: SPtr,
+    inst: Ptr,
+    title: Ptr,
+    instruction: Ptr,
+    content: Ptr,
     common: u32,
-    icon: u64,
-    button_out: u64,
+    icon: Ptr,
+    button_out: Ptr,
 ) -> u32 {
+    let owner = nt_types::wide_s(owner);
+    let inst = nt_types::wide(inst);
+    let title = nt_types::wide(title);
+    let instruction = nt_types::wide(instruction);
+    let content = nt_types::wide(content);
+    let icon = nt_types::wide(icon);
+    let button_out = nt_types::wide(button_out);
     // The same 160 bytes as before: these members, every other byte zero.
     let mut cfg = TaskDialogConfig {
         cb_size: CONFIG_SIZE,
-        hwnd_parent: owner,
-        hinstance: inst,
+        hwnd_parent: nt_types::narrow(owner),
+        hinstance: nt_types::narrow(inst),
         common_buttons: common,
-        window_title: title,
-        main_icon: icon,
-        main_instruction: instruction,
-        content,
+        window_title: nt_types::narrow(title),
+        main_icon: nt_types::narrow(icon),
+        main_instruction: nt_types::narrow(instruction),
+        content: nt_types::narrow(content),
         ..TaskDialogConfig::default()
     };
-    TaskDialogIndirect(GuestPtr::of(&mut cfg).addr(), button_out, 0, 0)
+    TaskDialogIndirect(nt_types::narrow(GuestPtr::of(&mut cfg).addr()), nt_types::narrow(button_out), 0, 0)
 }
 
 // ------------------------------------------------------------ the dialog
@@ -638,7 +663,7 @@ fn notify(h: u64, st: St, n: u64, wp: u64, lp: u64) -> u64 {
     if cb == 0 {
         return 0;
     }
-    ptr::call5(cb, h, n, wp, lp, field!(cfg, TaskDialogConfig.callback_data).read())
+    ptr::call5(nt_types::wide(cb), h, n, wp, lp, nt_types::wide(field!(cfg, TaskDialogConfig.callback_data).read()))
 }
 
 fn button_index(st: St, id: u32) -> Option<u64> {
@@ -658,7 +683,7 @@ fn end(h: u64, st: St, id: u32) {
     set!(st, ended, 1);
     set!(st, result, u64::from(id));
     im::KillTimer(h, TIMER_ID);
-    im::EndDialog(h, i64::from(id));
+    im::EndDialog(h, u64::from(id));
 }
 
 /// A button pressed (by the user or TDM_CLICK_BUTTON): TDN_BUTTON_CLICKED,
@@ -836,8 +861,8 @@ fn layout(h: u64, st: St) {
     let (ww, wh) = (wr[2] - wr[0], wr[3] - wr[1]);
     let parent = field!(cfg, TaskDialogConfig.hwnd_parent).read();
     let mut area = work;
-    if flags & TDF_POSITION_RELATIVE_TO_WINDOW != 0 && parent != 0 && im::IsWindowVisible(parent) != 0 {
-        im::GetWindowRect(parent, ptr::addr_of(&mut area));
+    if flags & TDF_POSITION_RELATIVE_TO_WINDOW != 0 && parent != 0 && im::IsWindowVisible(nt_types::wide(parent)) != 0 {
+        im::GetWindowRect(nt_types::wide(parent), ptr::addr_of(&mut area));
     }
     let x = (area[0] + (area[2] - area[0] - ww) / 2).max(work[0]);
     let y = (area[1] + (area[3] - area[1] - wh) / 2).max(work[1]);
@@ -927,7 +952,7 @@ fn element_text(h: u64, st: St, element: u64, value: u64, relayout: bool) {
         return;
     }
     let inst = field!(Cfg::new(get!(st, config)), TaskDialogConfig.hinstance).read();
-    let (p, len) = text(inst, value);
+    let (p, len) = text(nt_types::wide(inst), value);
     let Some(text) = HeapBlock::new_zeroed(2 * len as u64 + 2) else { return };
     if len != 0 {
         ptr::copy(text.addr(), p, 2 * len as u64);
@@ -972,7 +997,7 @@ fn message(h: u64, st: St, m: u32, wp: u64, lp: u64) -> bool {
             if wp == 0 {
                 let c = im::GetDlgItem(h, i32::from(ID_ICON));
                 let inst = field!(Cfg::new(get!(st, config)), TaskDialogConfig.hinstance).read();
-                let icon = icon_of(inst, lp, get!(st, flags) as u32 & TDF_USE_HICON_MAIN != 0);
+                let icon = icon_of(nt_types::wide(inst), lp, get!(st, flags) as u32 & TDF_USE_HICON_MAIN != 0);
                 if c != 0 {
                     im::SendMessageW(c, STM_SETICON, icon, 0);
                 }
@@ -990,7 +1015,10 @@ fn message(h: u64, st: St, m: u32, wp: u64, lp: u64) -> bool {
 }
 
 /// The task dialog's dialog procedure.
-extern "system" fn dialog_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn dialog_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     if m == WM_INITDIALOG {
         init(h, St::new(lp));
         return 0;

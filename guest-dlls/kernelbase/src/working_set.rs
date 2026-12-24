@@ -12,6 +12,7 @@ use nt_types::memory::{
     MEMORY_MAPPED_FILENAME_INFORMATION, MEMORY_WORKING_SET_EX_INFORMATION, MEMORY_WORKING_SET_INFORMATION,
     PROCESS_IMAGE_FILE_NAME,
 };
+use nt_types::{Ptr, SPtr};
 
 use crate::base::{self, TRUE, err, fail};
 use crate::imports::{self, HeapBlock};
@@ -42,7 +43,9 @@ fn done(status: u32) -> u32 {
 /// handle needs `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ` (Learn).
 /// `ShareCount` is 2 for a page others map too, however many they are.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32QueryWorkingSet(h: u64, info: u64, cb: u32) -> u32 {
+pub extern "system" fn K32QueryWorkingSet(h: SPtr, info: Ptr, cb: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     if let Err(e) = own_with(h, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ) {
         return fail(e);
     }
@@ -56,7 +59,9 @@ pub extern "system" fn K32QueryWorkingSet(h: u64, info: u64, cb: u32) -> u32 {
 /// entries is `ERROR_BAD_LENGTH` (inferred). `Locked` is set for a page
 /// `VirtualLock` holds (D1111); `Node` and `LargePage` stay 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32QueryWorkingSetEx(h: u64, info: u64, cb: u32) -> u32 {
+pub extern "system" fn K32QueryWorkingSetEx(h: SPtr, info: Ptr, cb: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     if let Err(e) = own_with(h, PROCESS_QUERY_INFORMATION) {
         return fail(e);
     }
@@ -69,7 +74,8 @@ pub extern "system" fn K32QueryWorkingSetEx(h: u64, info: u64, cb: u32) -> u32 {
 /// `PROCESS_QUERY_INFORMATION` or `PROCESS_QUERY_LIMITED_INFORMATION`
 /// (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EmptyWorkingSet(h: u64) -> u32 {
+pub extern "system" fn K32EmptyWorkingSet(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if let Err(e) = own_with(h, PROCESS_SET_QUOTA) {
         return fail(e);
     }
@@ -82,7 +88,8 @@ pub extern "system" fn K32EmptyWorkingSet(h: u64) -> u32 {
 /// `BOOL K32InitializeProcessForWsWatch(HANDLE hProcess)`: minwine records
 /// no page faults, so the monitoring cannot start: `ERROR_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32InitializeProcessForWsWatch(h: u64) -> u32 {
+pub extern "system" fn K32InitializeProcessForWsWatch(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(err::NOT_SUPPORTED))
 }
 
@@ -91,14 +98,16 @@ pub extern "system" fn K32InitializeProcessForWsWatch(h: u64) -> u32 {
 /// ([`K32InitializeProcessForWsWatch`]), so there is nothing to give:
 /// `ERROR_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetWsChanges(h: u64, _info: u64, _cb: u32) -> u32 {
+pub extern "system" fn K32GetWsChanges(h: SPtr, _info: Ptr, _cb: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(err::NOT_SUPPORTED))
 }
 
 /// `BOOL K32GetWsChangesEx(HANDLE hProcess, PPSAPI_WS_WATCH_INFORMATION_EX
 /// lpWatchInfoEx, PDWORD cb)`: as [`K32GetWsChanges`].
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetWsChangesEx(h: u64, _info: u64, _cb: u64) -> u32 {
+pub extern "system" fn K32GetWsChangesEx(h: SPtr, _info: Ptr, _cb: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
     fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(err::NOT_SUPPORTED))
 }
 
@@ -158,7 +167,10 @@ fn cut<const SIZE: u64>(out: u64, size: u32, text: u64, units: u32) -> u32 {
 /// pagefile section), and a view of a `SEC_IMAGE` section is
 /// `ERROR_NOT_SUPPORTED` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetMappedFileNameW(h: u64, address: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetMappedFileNameW(h: SPtr, address: Ptr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let address = nt_types::wide(address);
+    let out = nt_types::wide(out);
     match mapped_name(h, address) {
         Some((_block, text, units)) => cut::<2>(out, size, text, units),
         None => 0,
@@ -167,7 +179,10 @@ pub extern "system" fn K32GetMappedFileNameW(h: u64, address: u64, out: u64, siz
 
 /// `DWORD K32GetMappedFileNameA(...)`: the wide name in the ANSI code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetMappedFileNameA(h: u64, address: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetMappedFileNameA(h: SPtr, address: Ptr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let address = nt_types::wide(address);
+    let out = nt_types::wide(out);
     match mapped_name(h, address).map(|(_block, text, units)| ansi(text, units)) {
         Some(Some((block, n))) => cut::<1>(out, size, block.addr(), n),
         Some(None) => fail(err::NOT_ENOUGH_MEMORY),
@@ -201,7 +216,9 @@ fn whole<const SIZE: u64>(out: u64, size: u32, text: u64, units: u32) -> u32 {
 /// this process or a child. The handle needs `PROCESS_QUERY_INFORMATION` or
 /// `PROCESS_QUERY_LIMITED_INFORMATION` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetProcessImageFileNameW(h: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetProcessImageFileNameW(h: SPtr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     match image_name(h) {
         Some((_block, text, units)) => whole::<2>(out, size, text, units),
         None => 0,
@@ -211,7 +228,9 @@ pub extern "system" fn K32GetProcessImageFileNameW(h: u64, out: u64, size: u32) 
 /// `DWORD K32GetProcessImageFileNameA(...)`: the wide name in the ANSI code
 /// page.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetProcessImageFileNameA(h: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetProcessImageFileNameA(h: SPtr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     match image_name(h).map(|(_block, text, units)| ansi(text, units)) {
         Some(Some((block, n))) => whole::<1>(out, size, block.addr(), n),
         Some(None) => fail(err::NOT_ENOUGH_MEMORY),
@@ -223,7 +242,8 @@ pub extern "system" fn K32GetProcessImageFileNameA(h: u64, out: u64, size: u32) 
 /// lpcbNeeded)`: minwine loads no kernel drivers and invents none:
 /// `ERROR_NOT_SUPPORTED`, with `*lpcbNeeded` 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EnumDeviceDrivers(_bases: u64, _cb: u32, needed: u64) -> u32 {
+pub extern "system" fn K32EnumDeviceDrivers(_bases: Ptr, _cb: u32, needed: Ptr) -> u32 {
+    let needed = nt_types::wide(needed);
     if needed != 0 {
         write_u32(needed, 0);
     }
@@ -239,28 +259,28 @@ fn no_driver() -> u32 {
 /// `DWORD K32GetDeviceDriverBaseNameA(LPVOID ImageBase, LPSTR lpFilename,
 /// DWORD nSize)`: no driver has that address.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetDeviceDriverBaseNameA(_base: u64, _out: u64, _size: u32) -> u32 {
+pub extern "system" fn K32GetDeviceDriverBaseNameA(_base: Ptr, _out: Ptr, _size: u32) -> u32 {
     no_driver()
 }
 
 /// `DWORD K32GetDeviceDriverBaseNameW(LPVOID ImageBase, LPWSTR lpBaseName,
 /// DWORD nSize)`: no driver has that address.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetDeviceDriverBaseNameW(_base: u64, _out: u64, _size: u32) -> u32 {
+pub extern "system" fn K32GetDeviceDriverBaseNameW(_base: Ptr, _out: Ptr, _size: u32) -> u32 {
     no_driver()
 }
 
 /// `DWORD K32GetDeviceDriverFileNameA(LPVOID ImageBase, LPSTR lpFilename,
 /// DWORD nSize)`: no driver has that address.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetDeviceDriverFileNameA(_base: u64, _out: u64, _size: u32) -> u32 {
+pub extern "system" fn K32GetDeviceDriverFileNameA(_base: Ptr, _out: Ptr, _size: u32) -> u32 {
     no_driver()
 }
 
 /// `DWORD K32GetDeviceDriverFileNameW(LPVOID ImageBase, LPWSTR lpFilename,
 /// DWORD nSize)`: no driver has that address.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetDeviceDriverFileNameW(_base: u64, _out: u64, _size: u32) -> u32 {
+pub extern "system" fn K32GetDeviceDriverFileNameW(_base: Ptr, _out: Ptr, _size: u32) -> u32 {
     no_driver()
 }
 
@@ -270,13 +290,13 @@ pub extern "system" fn K32GetDeviceDriverFileNameW(_base: u64, _out: u64, _size:
 /// physical memory, so it succeeds without a call (inferred for a system
 /// without page files). The host's swap is not shown.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EnumPageFilesW(_callback: u64, _context: u64) -> u32 {
+pub extern "system" fn K32EnumPageFilesW(_callback: Ptr, _context: Ptr) -> u32 {
     TRUE
 }
 
 /// `BOOL K32EnumPageFilesA(PENUM_PAGE_FILE_CALLBACKA pCallBackRoutine,
 /// LPVOID pContext)`: as [`K32EnumPageFilesW`].
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EnumPageFilesA(_callback: u64, _context: u64) -> u32 {
+pub extern "system" fn K32EnumPageFilesA(_callback: Ptr, _context: Ptr) -> u32 {
     TRUE
 }

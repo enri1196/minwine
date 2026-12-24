@@ -78,12 +78,12 @@ impl Ident {
         })
     }
 
-    /// `processorArchitecture` is amd64 or `*`, and `language` neutral
-    /// (D316).
-    pub fn is_amd64_neutral(&self) -> bool {
+    /// `processorArchitecture` is `arch`, the process's own, or `*`, and
+    /// `language` neutral (D316, D1153).
+    pub fn is_neutral_for(&self, arch: &str) -> bool {
         let a = self.arch.as_str();
         let l = self.language.as_str();
-        (a.eq_ignore_ascii_case("amd64") || a == "*") && (l.is_empty() || l == "*" || l.eq_ignore_ascii_case("neutral"))
+        (a.eq_ignore_ascii_case(arch) || a == "*") && (l.is_empty() || l == "*" || l.eq_ignore_ascii_case("neutral"))
     }
 }
 

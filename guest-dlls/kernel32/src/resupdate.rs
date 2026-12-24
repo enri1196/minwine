@@ -23,6 +23,7 @@ use guest_common::ptr::{self, GuestPtr};
 
 use crate::imports::{self, ProcessHeap};
 
+use nt_types::{Ptr, SPtr};
 use pe_core::resource_write::{self, ImageError, Key};
 
 const ERROR_FILE_INVALID: u32 = 1006;
@@ -141,7 +142,8 @@ fn read_file(path: &[u16]) -> Result<(HeapVec<u8>, usize), u32> {
 
 /// `HANDLE BeginUpdateResourceW(LPCWSTR pFileName, BOOL bDeleteExistingResources)`
 #[unsafe(no_mangle)]
-pub extern "system" fn BeginUpdateResourceW(name: u64, delete_existing: u32) -> u64 {
+pub extern "system" fn BeginUpdateResourceW(name: Ptr, delete_existing: u32) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -197,12 +199,13 @@ fn begin(name: u64, units: u32, delete_existing: bool) -> Result<u64, u32> {
 
 /// `HANDLE BeginUpdateResourceA(LPCSTR pFileName, BOOL bDeleteExistingResources)`
 #[unsafe(no_mangle)]
-pub extern "system" fn BeginUpdateResourceA(name: u64, delete_existing: u32) -> u64 {
+pub extern "system" fn BeginUpdateResourceA(name: Ptr, delete_existing: u32) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     match ansi(name) {
-        Some(w) => BeginUpdateResourceW(addr(&w), delete_existing),
+        Some(w) => BeginUpdateResourceW(nt_types::narrow(addr(&w)), delete_existing),
         None => fail(ERROR_NOT_ENOUGH_MEMORY),
     }
 }
@@ -255,7 +258,11 @@ impl KeyArg {
 /// a deletion of a resource the table lacks give 87 (r2 `delete`,
 /// `badhandle`). Replacing or adding appends the new record.
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, data: u64, size: u32) -> u32 {
+pub extern "system" fn UpdateResourceW(h: SPtr, ty: Ptr, name: Ptr, lang: u16, data: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ty = nt_types::wide(ty);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     if !UPDATES.contains(h) || (data == 0) != (size == 0) {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -305,12 +312,21 @@ pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, da
 /// WORD wLanguage, LPVOID lpData, DWORD cb)`: strings in the ANSI code
 /// page, then as UpdateResourceW (r2 `ansi`).
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateResourceA(h: u64, ty: u64, name: u64, lang: u16, data: u64, size: u32) -> u32 {
+pub extern "system" fn UpdateResourceA(h: SPtr, ty: Ptr, name: Ptr, lang: u16, data: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ty = nt_types::wide(ty);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     let conv = |v: u64| if v >> 16 == 0 { Some(None) } else { ansi(v).map(Some) };
     match (conv(ty), conv(name)) {
-        (Some(t), Some(n)) => {
-            UpdateResourceW(h, t.as_deref().map_or(ty, addr), n.as_deref().map_or(name, addr), lang, data, size)
-        }
+        (Some(t), Some(n)) => UpdateResourceW(
+            nt_types::narrow(h),
+            t.as_deref().map_or(nt_types::narrow(ty), |b| nt_types::narrow(addr(b))),
+            n.as_deref().map_or(nt_types::narrow(name), |b| nt_types::narrow(addr(b))),
+            lang,
+            nt_types::narrow(data),
+            size,
+        ),
         _ => fail(ERROR_NOT_ENOUGH_MEMORY),
     }
 }
@@ -318,7 +334,8 @@ pub extern "system" fn UpdateResourceA(h: u64, ty: u64, name: u64, lang: u16, da
 /// `BOOL EndUpdateResourceW(HANDLE hUpdate, BOOL fDiscard)`: NULL 87, an
 /// unknown handle 6 (r2 `badhandle`); the handle is freed either way.
 #[unsafe(no_mangle)]
-pub extern "system" fn EndUpdateResourceW(h: u64, discard: u32) -> u32 {
+pub extern "system" fn EndUpdateResourceW(h: SPtr, discard: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     if h == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
@@ -340,8 +357,9 @@ pub extern "system" fn EndUpdateResourceW(h: u64, discard: u32) -> u32 {
 
 /// `BOOL EndUpdateResourceA(HANDLE hUpdate, BOOL fDiscard)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EndUpdateResourceA(h: u64, discard: u32) -> u32 {
-    EndUpdateResourceW(h, discard)
+pub extern "system" fn EndUpdateResourceA(h: SPtr, discard: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    EndUpdateResourceW(nt_types::narrow(h), discard)
 }
 
 fn commit(state: &UpdateState) -> Result<(), u32> {

@@ -6,5 +6,5 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn IsWindow(hwnd: u64) -> u32;
+    fn IsWindow(hwnd: SPtr) -> u32;
 }

@@ -11,6 +11,7 @@ use nt_types::abi::UnicodeString;
 
 use crate::base::{bool_of, fail};
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// `ERROR_CALL_NOT_IMPLEMENTED`: a token class minwine does not answer.
 const CALL_NOT_IMPLEMENTED: u32 = 120;
@@ -18,7 +19,9 @@ const CALL_NOT_IMPLEMENTED: u32 = 120;
 /// OpenProcessToken (D543): through `NtOpenProcessToken`; only query rights
 /// are granted.
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenProcessToken(process: u64, access: u32, token: u64) -> u32 {
+pub extern "system" fn OpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let token = nt_types::wide(token);
     bool_of(imports::NtOpenProcessToken(process, access, token))
 }
 
@@ -26,7 +29,10 @@ pub extern "system" fn OpenProcessToken(process: u64, access: u32, token: u64) -
 /// small is ERROR_INSUFFICIENT_BUFFER with the size in `ReturnLength`, any
 /// other class ERROR_CALL_NOT_IMPLEMENTED.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTokenInformation(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+pub extern "system" fn GetTokenInformation(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
+    let token = nt_types::wide_s(token);
+    let info = nt_types::wide(info);
+    let ret = nt_types::wide(ret);
     let s = imports::NtQueryInformationToken(token, class, info, length, ret);
     if s == NtStatus::NOT_IMPLEMENTED.to_raw() {
         return fail(CALL_NOT_IMPLEMENTED);
@@ -37,7 +43,8 @@ pub extern "system" fn GetTokenInformation(token: u64, class: u32, info: u64, le
 /// GetSidSubAuthority: the address of the SID's sub-authority `n`, not
 /// checked against its count (as on Windows); the last error is 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSidSubAuthority(sid: u64, n: u32) -> u64 {
+pub extern "system" fn GetSidSubAuthority(sid: Ptr, n: u32) -> u64 {
+    let sid = nt_types::wide(sid);
     ptr::set_last_error(0);
     sid + 8 + 4 * u64::from(n)
 }
@@ -45,7 +52,8 @@ pub extern "system" fn GetSidSubAuthority(sid: u64, n: u32) -> u64 {
 /// GetSidSubAuthorityCount: the address of the SID's sub-authority count;
 /// the last error is 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSidSubAuthorityCount(sid: u64) -> u64 {
+pub extern "system" fn GetSidSubAuthorityCount(sid: Ptr) -> u64 {
+    let sid = nt_types::wide(sid);
     ptr::set_last_error(0);
     sid + 1
 }
@@ -66,7 +74,9 @@ fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITI
 /// valid and equal byte for byte (Learn); the last error is 0 on an answer
 /// and ERROR_INVALID_SID (inferred) when either is not valid.
 #[unsafe(no_mangle)]
-pub extern "system" fn EqualSid(a: u64, b: u64) -> u32 {
+pub extern "system" fn EqualSid(a: Ptr, b: Ptr) -> u32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     let (mut x, mut y) = (
         [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
         [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
@@ -81,14 +91,16 @@ pub extern "system" fn EqualSid(a: u64, b: u64) -> u32 {
 /// `DWORD GetLengthSid(PSID pSid)` (D794): `8 + 4 * SubAuthorityCount`,
 /// not checked (Learn: the SID must be valid).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLengthSid(sid: u64) -> u32 {
+pub extern "system" fn GetLengthSid(sid: Ptr) -> u32 {
+    let sid = nt_types::wide(sid);
     rtl::sid::length(GuestPtr::<u8>::new(sid + 1).read()) as u32
 }
 
 /// `BOOL IsValidSid(PSID pSid)` (D794): revision 1 and at most 15
 /// sub-authorities.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsValidSid(sid: u64) -> u32 {
+pub extern "system" fn IsValidSid(sid: Ptr) -> u32 {
+    let sid = nt_types::wide(sid);
     let mut header = [0u8; 8];
     ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
     u32::from(rtl::sid::valid_header(&header))
@@ -104,7 +116,9 @@ const NOT_ENOUGH_MEMORY: u32 = 8;
 /// checked: native run 48735496584 copied a SID of revision 9 with TRUE
 /// and last error 0 (D806).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopySid(length: u32, dst: u64, src: u64) -> u32 {
+pub extern "system" fn CopySid(length: u32, dst: Ptr, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     let n = rtl::sid::length(GuestPtr::<u8>::new(src + 1).read());
     if (length as usize) < n {
         return fail(INSUFFICIENT_BUFFER);
@@ -129,7 +143,10 @@ pub extern "system" fn CopySid(length: u32, dst: u64, src: u64) -> u32 {
 /// unknown type, a NULL `cbSid` and a `DomainSid` that is not valid are
 /// `ERROR_INVALID_PARAMETER` (inferred for the last two).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateWellKnownSid(ty: u32, domain: u64, sid: u64, size: u64) -> u32 {
+pub extern "system" fn CreateWellKnownSid(ty: u32, domain: Ptr, sid: Ptr, size: Ptr) -> u32 {
+    let domain = nt_types::wide(domain);
+    let sid = nt_types::wide(sid);
+    let size = nt_types::wide(size);
     use rtl::sid::{MAX_SUB_AUTHORITIES, WellKnown, length};
 
     if size == 0 {
@@ -178,7 +195,10 @@ pub extern "system" fn CreateWellKnownSid(ty: u32, domain: u64, sid: u64, size: 
 /// for the path and its NUL is ERROR_INSUFFICIENT_BUFFER; `*size` becomes
 /// the length without the NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out: u64, size: u64) -> u32 {
+pub extern "system" fn QueryFullProcessImageNameW(process: SPtr, flags: u32, out: Ptr, size: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
     use nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 as CLASS;
     if flags != 0 || size == 0 {
         return fail(INVALID_PARAMETER);
@@ -220,7 +240,10 @@ pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out:
 /// (Learn: `lpdwSize` is the buffer's size in characters on input, the
 /// characters written without the NUL on success).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryFullProcessImageNameA(process: u64, flags: u32, out: u64, size: u64) -> u32 {
+pub extern "system" fn QueryFullProcessImageNameA(process: SPtr, flags: u32, out: Ptr, size: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
     /// `UNICODE_STRING`'s longest text, in units.
     const MAX_UNITS: u32 = 0x7FFF;
     if flags != 0 || size == 0 {
@@ -230,7 +253,13 @@ pub extern "system" fn QueryFullProcessImageNameA(process: u64, flags: u32, out:
         return fail(NOT_ENOUGH_MEMORY);
     };
     let mut units = MAX_UNITS + 1;
-    if QueryFullProcessImageNameW(process, flags, name.addr(), ptr::addr_of(&mut units)) == 0 {
+    if QueryFullProcessImageNameW(
+        nt_types::narrow(process),
+        flags,
+        nt_types::narrow(name.addr()),
+        nt_types::narrow(ptr::addr_of(&mut units)),
+    ) == 0
+    {
         return 0;
     }
     let room = GuestPtr::<u32>::new(size);
@@ -259,13 +288,17 @@ const SECURITY_DELEGATION: u32 = 3;
 /// (Learn), a failure FALSE with the status's error.
 #[unsafe(no_mangle)]
 pub extern "system" fn AdjustTokenPrivileges(
-    token: u64,
+    token: SPtr,
     disable_all: u32,
-    new_state: u64,
+    new_state: Ptr,
     length: u32,
-    previous: u64,
-    ret: u64,
+    previous: Ptr,
+    ret: Ptr,
 ) -> u32 {
+    let token = nt_types::wide_s(token);
+    let new_state = nt_types::wide(new_state);
+    let previous = nt_types::wide(previous);
+    let ret = nt_types::wide(ret);
     let s = imports::NtAdjustPrivilegesToken(token, u8::from(disable_all != 0), new_state, length, previous, ret);
     if s == NtStatus::NOT_ALL_ASSIGNED.to_raw() {
         ptr::set_last_error(NOT_ALL_ASSIGNED);
@@ -315,7 +348,9 @@ pub extern "system" fn RevertToSelf() -> u32 {
 /// OpenAsSelf, PHANDLE TokenHandle)` (D909): `NtOpenThreadToken`. A thread
 /// that is not impersonating has no token: `ERROR_NO_TOKEN` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThreadToken(thread: u64, access: u32, as_self: u32, token: u64) -> u32 {
+pub extern "system" fn OpenThreadToken(thread: SPtr, access: u32, as_self: u32, token: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let token = nt_types::wide(token);
     bool_of(imports::NtOpenThreadToken(thread, access, u8::from(as_self != 0), token))
 }
 
@@ -329,15 +364,22 @@ pub extern "system" fn OpenThreadToken(thread: u64, access: u32, as_self: u32, t
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn AccessCheck(
-    sd: u64,
-    token: u64,
+    sd: Ptr,
+    token: SPtr,
     desired: u32,
-    mapping: u64,
-    privileges: u64,
-    length: u64,
-    granted: u64,
-    status: u64,
+    mapping: Ptr,
+    privileges: Ptr,
+    length: Ptr,
+    granted: Ptr,
+    status: Ptr,
 ) -> u32 {
+    let sd = nt_types::wide(sd);
+    let token = nt_types::wide_s(token);
+    let mapping = nt_types::wide(mapping);
+    let privileges = nt_types::wide(privileges);
+    let length = nt_types::wide(length);
+    let granted = nt_types::wide(granted);
+    let status = nt_types::wide(status);
     let mut verdict = 0u32;
     let s =
         imports::NtAccessCheck(sd, token, desired, mapping, privileges, length, granted, ptr::addr_of(&mut verdict));
@@ -360,7 +402,10 @@ pub extern "system" fn AccessCheck(
 /// `NtQuerySecurityObject` (D844), self-relative. A buffer too short is
 /// `ERROR_INSUFFICIENT_BUFFER` with the size in `*lpnLengthNeeded` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileSecurityW(name: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32 {
+pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let sd = nt_types::wide(sd);
+    let needed = nt_types::wide(needed);
     use nt_types::file::access::{ACCESS_SYSTEM_SECURITY, READ_CONTROL};
     /// `SACL_SECURITY_INFORMATION`.
     const SACL: u32 = 8;
@@ -390,11 +435,14 @@ const INVALID_SID: u32 = 1337;
 const NO_IMPERSONATION_TOKEN: u32 = 1309;
 /// `TokenIntegrityLevel`, queried only to learn whether a handle is a token.
 const TOKEN_INTEGRITY_LEVEL: u32 = 25;
+/// `TokenElevation`.
+const TOKEN_ELEVATION: u32 = 20;
 
 /// `BOOL AllocateLocallyUniqueId(PLUID Luid)` (D764):
 /// `NtAllocateLocallyUniqueId`, its status as the last error.
 #[unsafe(no_mangle)]
-pub extern "system" fn AllocateLocallyUniqueId(luid: u64) -> u32 {
+pub extern "system" fn AllocateLocallyUniqueId(luid: Ptr) -> u32 {
+    let luid = nt_types::wide(luid);
     bool_of(imports::NtAllocateLocallyUniqueId(luid))
 }
 
@@ -408,7 +456,7 @@ pub extern "system" fn AllocateLocallyUniqueId(luid: u64) -> u32 {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn AllocateAndInitializeSid(
-    authority: u64,
+    authority: Ptr,
     count: u8,
     s0: u32,
     s1: u32,
@@ -418,8 +466,10 @@ pub extern "system" fn AllocateAndInitializeSid(
     s5: u32,
     s6: u32,
     s7: u32,
-    out: u64,
+    out: Ptr,
 ) -> u32 {
+    let authority = nt_types::wide(authority);
+    let out = nt_types::wide(out);
     use rtl::sid;
     if count > sid::MAX_ALLOCATE_SUB_AUTHORITIES {
         return fail(INVALID_SID);
@@ -432,7 +482,7 @@ pub extern "system" fn AllocateAndInitializeSid(
         return fail(NOT_ENOUGH_MEMORY);
     };
     // The caller owns the SID until `FreeSid`.
-    ptr::write_u64(out, block.into_raw());
+    ptr::write_ptr(out, block.into_raw());
     1
 }
 
@@ -440,7 +490,8 @@ pub extern "system" fn AllocateAndInitializeSid(
 /// and returns NULL (Learn). A pointer that is not a process-heap block is
 /// the heap's error, as for any free (D682); the SID is not handed back.
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeSid(sid: u64) -> u64 {
+pub extern "system" fn FreeSid(sid: Ptr) -> u64 {
+    let sid = nt_types::wide(sid);
     drop(HeapBlock::from_raw(sid));
     0
 }
@@ -454,7 +505,7 @@ const TOKEN_QUERY: u32 = 0x8;
 #[repr(C)]
 struct TokenUserBuf {
     /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
-    user: [u64; 2],
+    user: [nt_types::Ptr; 2],
     sid: [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
 }
 
@@ -483,19 +534,37 @@ fn token_user(out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -
     Some(rtl::sid::length(header[1]))
 }
 
+/// The process's token is an elevated one (`TokenElevation`, D1138).
+fn elevated() -> bool {
+    let mut token = 0u64;
+    if !NtStatus(imports::NtOpenProcessToken(u64::MAX, TOKEN_QUERY, ptr::addr_of(&mut token))).is_success() {
+        return false;
+    }
+    let (mut yes, mut need) = (0u32, 0u32);
+    let size = size_of::<u32>() as u32;
+    let st =
+        imports::NtQueryInformationToken(token, TOKEN_ELEVATION, ptr::addr_of(&mut yes), size, ptr::addr_of(&mut need));
+    imports::NtClose(token);
+    NtStatus(st).is_success() && yes != 0
+}
+
 /// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
 /// IsMember)` (D738 item 12, D794). NULL is the calling thread's token, a
 /// copy of the process's primary token (minwine has no impersonation): the
 /// SID is a member when it is the token's user (D794: Windows' membership
 /// check counts the user SID, Learn's `CheckTokenMembership` "enabled in
 /// the token") or one of the groups the token has enabled
-/// (`rtl::sid::ENABLED_GROUPS`, inferred). A token handle must be an
+/// (`rtl::sid::ENABLED_GROUPS`, inferred; Administrators too when the
+/// process is elevated, D1138). A token handle must be an
 /// impersonation token (Learn); every minwine token is a primary one, so it
 /// is `ERROR_NO_IMPERSONATION_TOKEN` (inferred), and a handle that is not
 /// a token is the query's error. A SID that is not valid is
 /// `ERROR_INVALID_SID` (inferred). A bad pointer faults (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckTokenMembership(token: u64, sid: u64, member: u64) -> u32 {
+pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) -> u32 {
+    let token = nt_types::wide_s(token);
+    let sid = nt_types::wide(sid);
+    let member = nt_types::wide(member);
     use rtl::sid as s;
     if token != 0 {
         let mut need = 0u32;
@@ -516,7 +585,7 @@ pub extern "system" fn CheckTokenMembership(token: u64, sid: u64, member: u64) -
     ptr::read_bytes_into(GuestPtr::new(sid), &mut bytes[..len]);
     let mut user = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
     let is_user = token_user(&mut user).is_some_and(|n| user.get(..n) == bytes.get(..len));
-    ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len])));
+    ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len], elevated())));
     1
 }
 
@@ -535,7 +604,8 @@ use rtl::acl::{self, Part};
 /// pSecurityDescriptor, DWORD dwRevision)` (Learn): an absolute descriptor
 /// with no parts.
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeSecurityDescriptor(sd: u64, revision: u32) -> u32 {
+pub extern "system" fn InitializeSecurityDescriptor(sd: Ptr, revision: u32) -> u32 {
+    let sd = nt_types::wide(sd);
     match acl::init_security_descriptor(revision) {
         Ok(v) => {
             GuestPtr::<SecurityDescriptor>::new(sd).write(v);
@@ -562,7 +632,9 @@ fn set_sd_part(sd: u64, part: Part, value: u64, defaulted: u32) -> u32 {
 /// bDaclDefaulted)` (Learn): `bDaclPresent` FALSE clears
 /// `SE_DACL_PRESENT` and ignores the other two.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSecurityDescriptorDacl(sd: u64, present: u32, dacl: u64, defaulted: u32) -> u32 {
+pub extern "system" fn SetSecurityDescriptorDacl(sd: Ptr, present: u32, dacl: Ptr, defaulted: u32) -> u32 {
+    let sd = nt_types::wide(sd);
+    let dacl = nt_types::wide(dacl);
     let part = if present != 0 { Part::Dacl } else { Part::NoDacl };
     set_sd_part(sd, part, dacl, defaulted)
 }
@@ -570,14 +642,18 @@ pub extern "system" fn SetSecurityDescriptorDacl(sd: u64, present: u32, dacl: u6
 /// `BOOL SetSecurityDescriptorOwner(PSECURITY_DESCRIPTOR
 /// pSecurityDescriptor, PSID pOwner, BOOL bOwnerDefaulted)` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSecurityDescriptorOwner(sd: u64, owner: u64, defaulted: u32) -> u32 {
+pub extern "system" fn SetSecurityDescriptorOwner(sd: Ptr, owner: Ptr, defaulted: u32) -> u32 {
+    let sd = nt_types::wide(sd);
+    let owner = nt_types::wide(owner);
     set_sd_part(sd, Part::Owner, owner, defaulted)
 }
 
 /// `BOOL SetSecurityDescriptorGroup(PSECURITY_DESCRIPTOR
 /// pSecurityDescriptor, PSID pGroup, BOOL bGroupDefaulted)` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSecurityDescriptorGroup(sd: u64, group: u64, defaulted: u32) -> u32 {
+pub extern "system" fn SetSecurityDescriptorGroup(sd: Ptr, group: Ptr, defaulted: u32) -> u32 {
+    let sd = nt_types::wide(sd);
+    let group = nt_types::wide(group);
     set_sd_part(sd, Part::Group, group, defaulted)
 }
 
@@ -592,7 +668,8 @@ fn put<T: Plain>(at: u64, v: &T) {
 /// (Learn): the header of an empty ACL; the bytes after it are left as
 /// they are.
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeAcl(p: u64, len: u32, revision: u32) -> u32 {
+pub extern "system" fn InitializeAcl(p: Ptr, len: u32, revision: u32) -> u32 {
+    let p = nt_types::wide(p);
     match acl::init_acl(len, revision) {
         Ok(h) => {
             put(p, &h);
@@ -606,7 +683,9 @@ pub extern "system" fn InitializeAcl(p: u64, len: u32, revision: u32) -> u32 {
 /// AccessMask, PSID pSid)` (Learn): an allow entry with no inheritance
 /// flags after the ACL's entries.
 #[unsafe(no_mangle)]
-pub extern "system" fn AddAccessAllowedAce(p: u64, revision: u32, mask: u32, sid: u64) -> u32 {
+pub extern "system" fn AddAccessAllowedAce(p: Ptr, revision: u32, mask: u32, sid: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let sid = nt_types::wide(sid);
     let mut header = [0u8; 8];
     ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
     let bytes = GuestPtr::<u8>::new(p);
@@ -629,7 +708,9 @@ pub extern "system" fn AddAccessAllowedAce(p: u64, revision: u32, mask: u32, sid
 /// GenericMapping)` (Learn): the generic rights replaced by the specific
 /// rights the mapping gives them (`rtl::secdesc::map_generic`).
 #[unsafe(no_mangle)]
-pub extern "system" fn MapGenericMask(mask: u64, mapping: u64) {
+pub extern "system" fn MapGenericMask(mask: Ptr, mapping: Ptr) {
+    let mask = nt_types::wide(mask);
+    let mapping = nt_types::wide(mapping);
     let m = GuestPtr::<u32>::new(mapping);
     let mapping = rtl::secdesc::Mapping {
         read: m.read(),

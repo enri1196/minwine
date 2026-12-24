@@ -13,6 +13,7 @@
 
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::SpinLock;
+use nt_types::{Ptr, SPtr};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -108,20 +109,25 @@ fn set(name: u64, unit: u64, index: u64) -> u64 {
 
 /// `HANDLE AvSetMmThreadCharacteristicsA(LPCSTR TaskName, LPDWORD
 /// TaskIndex)`: an association handle; NULL on failure.
-pub extern "system" fn AvSetMmThreadCharacteristicsA(name: u64, index: u64) -> u64 {
+pub extern "system" fn AvSetMmThreadCharacteristicsA(name: Ptr, index: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let index = nt_types::wide(index);
     set(name, 1, index)
 }
 
 /// `HANDLE AvSetMmThreadCharacteristicsW(LPCWSTR TaskName, LPDWORD
 /// TaskIndex)`.
-pub extern "system" fn AvSetMmThreadCharacteristicsW(name: u64, index: u64) -> u64 {
+pub extern "system" fn AvSetMmThreadCharacteristicsW(name: Ptr, index: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let index = nt_types::wide(index);
     set(name, 2, index)
 }
 
 /// `BOOL AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY
 /// Priority)`: a priority outside the enumeration is
 /// `ERROR_INVALID_PARAMETER`.
-pub extern "system" fn AvSetMmThreadPriority(h: u64, priority: i32) -> u32 {
+pub extern "system" fn AvSetMmThreadPriority(h: SPtr, priority: i32) -> u32 {
+    let h = nt_types::wide_s(h);
     if slot_of(h).is_none() {
         return fail(ERROR_INVALID_HANDLE, 0);
     }
@@ -133,7 +139,8 @@ pub extern "system" fn AvSetMmThreadPriority(h: u64, priority: i32) -> u32 {
 
 /// `BOOL AvRevertMmThreadCharacteristics(HANDLE AvrtHandle)`: the
 /// association ends.
-pub extern "system" fn AvRevertMmThreadCharacteristics(h: u64) -> u32 {
+pub extern "system" fn AvRevertMmThreadCharacteristics(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let Some(i) = slot_of(h) else { return fail(ERROR_INVALID_HANDLE, 0) };
     LIVE.lock()[i] = false;
     1

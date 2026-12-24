@@ -22,14 +22,17 @@
 //! as Windows spells it and the Games task's values, level 15 (D855) the
 //! Visual C++ runtime's key ([`vc_runtime_entries`]), level 16 (D929) the
 //! processor architecture, level 17 (D958) the machine's `MachineGuid`
-//! ([`machine_guid`]).
+//! ([`machine_guid`]), level 18 (M11, D1128) the 32-bit view's own
+//! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1139) the shell
+//! classes of both views, level 20 (D1147) the 32-bit view's device
+//! enumerator, level 21 (D1151) DirectInput's classes there.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 17;
+pub const LEVEL: u32 = 21;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -778,6 +781,149 @@ fn environment_entries() -> Vec<Entry> {
     }]
 }
 
+/// The 32-bit view's `Windows\CurrentVersion` (D1128).
+pub const WOW64_WINDOWS_CURRENT_VERSION: &str = r"SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion";
+
+/// The 32-bit view's `Windows NT\CurrentVersion` (D1128).
+pub const WOW64_CURRENT_VERSION: &str = r"SOFTWARE\Wow6432Node\Microsoft\Windows NT\CurrentVersion";
+
+/// Level 18 (M11, D1128): what a 32-bit program reads through the 32-bit
+/// view, which redirects both `CurrentVersion` keys (D305). Its
+/// `Windows\CurrentVersion` names `Program Files (x86)` as the program
+/// folder, as Windows' does, the `(x86)` and `W6432` values as the 64-bit
+/// key has them; its `Windows NT\CurrentVersion` holds the same version
+/// values as the 64-bit key, the newest level's where two levels seed one.
+fn wow64_entries(ctx: &Context<'_>) -> Vec<Entry> {
+    let x86 = r"C:\Program Files (x86)";
+    let common = r"C:\Program Files (x86)\Common Files";
+    let folders = vec![
+        ("ProgramFilesDir", REG_SZ, sz(x86)),
+        ("ProgramFilesDir (x86)", REG_SZ, sz(x86)),
+        ("ProgramW6432Dir", REG_SZ, sz(r"C:\Program Files")),
+        ("CommonFilesDir", REG_SZ, sz(common)),
+        ("CommonFilesDir (x86)", REG_SZ, sz(common)),
+        ("CommonW6432Dir", REG_SZ, sz(r"C:\Program Files\Common Files")),
+    ];
+    let mut version: Vec<(&'static str, u32, Vec<u8>)> = Vec::new();
+    let sources = entries(ctx).into_iter().chain(version_entries()).chain(client_entries());
+    for e in sources.filter(|e| e.hive == HiveKind::Machine && e.path == CURRENT_VERSION) {
+        for v in e.values {
+            version.retain(|(n, _, _)| *n != v.0);
+            version.push(v);
+        }
+    }
+    vec![
+        Entry { level: 18, hive: HiveKind::Machine, path: WOW64_WINDOWS_CURRENT_VERSION, flags: 0, values: folders },
+        Entry { level: 18, hive: HiveKind::Machine, path: WOW64_CURRENT_VERSION, flags: 0, values: version },
+    ]
+}
+
+/// `CLSID_ShellLink` in both views and the file dialogs in the 32-bit one
+/// (D1139): the class key, its server key, the class's name and its
+/// server, which in the 32-bit view is the DLL in SysWOW64.
+pub const SHELL_CLASSES: [(&str, &str, &str, &str); 4] = [
+    (
+        r"SOFTWARE\Classes\CLSID\{00021401-0000-0000-C000-000000000046}",
+        r"SOFTWARE\Classes\CLSID\{00021401-0000-0000-C000-000000000046}\InprocServer32",
+        "Shortcut",
+        r"%SystemRoot%\System32\shell32.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{00021401-0000-0000-C000-000000000046}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{00021401-0000-0000-C000-000000000046}\InprocServer32",
+        "Shortcut",
+        r"%SystemRoot%\SysWOW64\shell32.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}\InprocServer32",
+        "File Open Dialog",
+        r"%SystemRoot%\SysWOW64\comdlg32.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}\InprocServer32",
+        "File Save Dialog",
+        r"%SystemRoot%\SysWOW64\comdlg32.dll",
+    ),
+];
+
+/// Level 19 (M11, D1139): [`SHELL_CLASSES`], in [`dialog_entries`]' shape.
+fn shell_class_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 19, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for (class, server, name, dll) in SHELL_CLASSES {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![("", REG_EXPAND_SZ, sz(dll)), ("ThreadingModel", REG_SZ, sz("Apartment"))],
+            ..key(server)
+        });
+    }
+    out
+}
+
+/// [`MMDEVICE_CLASS`] in the 32-bit view (D1147).
+pub const WOW64_MMDEVICE_CLASS: (&str, &str) = (
+    r"SOFTWARE\Classes\Wow6432Node\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}",
+    r"SOFTWARE\Classes\Wow6432Node\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}\InprocServer32",
+);
+
+/// Level 20 (M11, D1147): MMDeviceEnumerator for 32-bit programs, as
+/// [`audio_entries`] has it with the server of SysWOW64.
+fn wow64_audio_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 20, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let (class, server) = WOW64_MMDEVICE_CLASS;
+    vec![
+        Entry { values: vec![("", REG_SZ, sz(MMDEVICE_CLASS_NAME))], ..key(class) },
+        Entry {
+            values: vec![
+                ("", REG_EXPAND_SZ, sz(r"%SystemRoot%\SysWOW64\MMDevApi.dll")),
+                ("ThreadingModel", REG_SZ, sz("Both")),
+            ],
+            ..key(server)
+        },
+    ]
+}
+
+/// Level 21 (M11, D1151): [`DIRECTINPUT_CLASSES`] for 32-bit programs, as
+/// [`com_entries`] has them with the servers of SysWOW64 (inferred).
+fn wow64_directinput_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 21, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for ((class, server), (_, _, name, dll)) in WOW64_DIRECTINPUT_CLASSES.into_iter().zip(DIRECTINPUT_CLASSES) {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![
+                ("", REG_SZ, sz(&format!(r"C:\Windows\SysWOW64\{dll}"))),
+                ("ThreadingModel", REG_SZ, sz("Both")),
+            ],
+            ..key(server)
+        });
+    }
+    out
+}
+
+/// The class and server keys of [`DIRECTINPUT_CLASSES`], in its order, in
+/// the 32-bit view.
+pub const WOW64_DIRECTINPUT_CLASSES: [(&str, &str); 4] = [
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E4-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E4-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E5-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E5-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E0-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E0-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E1-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{25E609E1-B259-11CF-BFC7-444553540000}\InProcServer32",
+    ),
+];
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -795,7 +941,11 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(dialog_entries())
         .chain(m10_entries())
         .chain(vc_runtime_entries())
-        .chain(environment_entries());
+        .chain(environment_entries())
+        .chain(wow64_entries(ctx))
+        .chain(shell_class_entries())
+        .chain(wow64_audio_entries())
+        .chain(wow64_directinput_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

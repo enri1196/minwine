@@ -14,6 +14,7 @@
 
 use crate::geometry::{EnumDisplayDevicesW, EnumDisplaySettingsW};
 use crate::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 use nt_types::abi::{DevModeW, DisplayConfigDeviceInfoHeader, DisplayDeviceW};
 use nt_types::window::{ADAPTER_LUID, monitor_device as md};
 
@@ -107,7 +108,7 @@ fn displays(list: &mut [Option<Display>; MAX_DISPLAYS]) -> usize {
     let mut i = 0;
     while count < MAX_DISPLAYS {
         let mut dd = DisplayDeviceW { cb: size_of::<DisplayDeviceW>() as u32, ..DisplayDeviceW::default() };
-        if EnumDisplayDevicesW(0, i, ptr::addr_of(&mut dd), 0) == 0 {
+        if EnumDisplayDevicesW(0, i, nt_types::narrow(ptr::addr_of(&mut dd)), 0) == 0 {
             break;
         }
         i += 1;
@@ -117,13 +118,24 @@ fn displays(list: &mut [Option<Display>; MAX_DISPLAYS]) -> usize {
         let gdi = dd.device_name;
         let n = number(&gdi).max(1);
         let mut mon = DisplayDeviceW { cb: size_of::<DisplayDeviceW>() as u32, ..DisplayDeviceW::default() };
-        let output = if EnumDisplayDevicesW(gdi.as_ptr() as u64, 0, ptr::addr_of(&mut mon), 0) != 0 {
+        let output = if EnumDisplayDevicesW(
+            nt_types::narrow(gdi.as_ptr() as u64),
+            0,
+            nt_types::narrow(ptr::addr_of(&mut mon)),
+            0,
+        ) != 0
+        {
             mon.device_string
         } else {
             [0; 128]
         };
         let mut dm = DevModeW { size: size_of::<DevModeW>() as u16, ..DevModeW::default() };
-        if EnumDisplaySettingsW(gdi.as_ptr() as u64, u32::MAX, ptr::addr_of(&mut dm)) == 0 {
+        if EnumDisplaySettingsW(
+            nt_types::narrow(gdi.as_ptr() as u64),
+            u32::MAX,
+            nt_types::narrow(ptr::addr_of(&mut dm)),
+        ) == 0
+        {
             continue;
         }
         list[count] = Some(Display {
@@ -163,7 +175,9 @@ fn kind(flags: u32) -> Option<u32> {
 /// two modes per display. `QDC_ALL_PATHS` lists the active paths only
 /// (minwine has no inactive targets).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDisplayConfigBufferSizes(flags: u32, paths: u64, modes: u64) -> i32 {
+pub extern "system" fn GetDisplayConfigBufferSizes(flags: u32, paths: Ptr, modes: Ptr) -> i32 {
+    let paths = nt_types::wide(paths);
+    let modes = nt_types::wide(modes);
     if kind(flags).is_none() || paths == 0 || modes == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -319,12 +333,17 @@ fn source_mode(d: &Display) -> Packet<64> {
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryDisplayConfig(
     flags: u32,
-    num_paths: u64,
-    paths: u64,
-    num_modes: u64,
-    modes: u64,
-    topology: u64,
+    num_paths: Ptr,
+    paths: Ptr,
+    num_modes: Ptr,
+    modes: Ptr,
+    topology: Ptr,
 ) -> i32 {
+    let num_paths = nt_types::wide(num_paths);
+    let paths = nt_types::wide(paths);
+    let num_modes = nt_types::wide(num_modes);
+    let modes = nt_types::wide(modes);
+    let topology = nt_types::wide(topology);
     let Some(k) = kind(flags) else { return ERROR_INVALID_PARAMETER };
     if num_paths == 0 || paths == 0 || num_modes == 0 || modes == 0 || (k == QDC_DATABASE_CURRENT) != (topology != 0) {
         return ERROR_INVALID_PARAMETER;
@@ -355,7 +374,8 @@ pub extern "system" fn QueryDisplayConfig(
 /// has no device path; the header's id is not looked at). Another type is `ERROR_NOT_SUPPORTED`; a short
 /// packet, another adapter or an unknown id `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn DisplayConfigGetDeviceInfo(packet: u64) -> i32 {
+pub extern "system" fn DisplayConfigGetDeviceInfo(packet: Ptr) -> i32 {
+    let packet = nt_types::wide(packet);
     if packet == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -407,7 +427,7 @@ pub extern "system" fn DisplayConfigGetDeviceInfo(packet: u64) -> i32 {
         }
         _ => {
             let mut dd = DisplayDeviceW { cb: size_of::<DisplayDeviceW>() as u32, ..DisplayDeviceW::default() };
-            EnumDisplayDevicesW(0, 0, ptr::addr_of(&mut dd), 0);
+            EnumDisplayDevicesW(0, 0, nt_types::narrow(ptr::addr_of(&mut dd)), 0);
             let mut p = Packet([0; 256]);
             p.text(0, 128, &dd.device_string);
             ptr::write_bytes(GuestPtr::new(packet + 20), &p.0);

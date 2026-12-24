@@ -72,7 +72,7 @@ fn put_format(m: &VecMemory, flags: u32, size: u32, objs: &[Fo]) {
         flags,
         data_size: size,
         num_objs: objs.len() as u32,
-        _pad0: 0,
+        _pad0: [0; 4],
         objects: OBJS_AT,
     };
     put(m, FORMAT_AT, &format);
@@ -86,7 +86,7 @@ fn put_format(m: &VecMemory, flags: u32, size: u32, objs: &[Fo]) {
             }
             None => 0,
         };
-        put(m, array.add(i).addr(), &DiObjectDataFormat { guid, ofs, ty, flags, _pad0: 0 });
+        put(m, array.add(i).addr(), &DiObjectDataFormat { guid, ofs, ty, flags, _pad0: [0; 4] });
     }
 }
 

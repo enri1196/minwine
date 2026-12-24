@@ -3,11 +3,11 @@
 //! wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn NtCreateEvent(handle: u64, access: u32, oa: u64, kind: u32, initial: u8) -> u32;
-    fn NtClose(handle: u64) -> u32;
+    fn NtCreateEvent(handle: Ptr, access: u32, oa: Ptr, kind: u32, initial: u8) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, block: u64) -> u32;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32;
 }
 
 // The process heap's blocks: a MIB table this DLL hands out (D958).

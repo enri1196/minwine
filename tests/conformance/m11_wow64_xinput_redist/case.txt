@@ -1,0 +1,10 @@
+# m11_xinput_redist in a 32-bit process (D1151): the older XInput DLLs over the i686 xinput1_4.dll.
+exe = m11_wow64_xinput_redist.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+input = nopads.txt nopads.txt
+host-env = MINWINE_TEST_GAMEPADS=nopads.txt
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display

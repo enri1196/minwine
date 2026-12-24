@@ -1,8 +1,8 @@
-//! DirectSound's structures (`dsound.h`) on x64, for our dsound.dll
+//! DirectSound's structures (`dsound.h`), for our dsound.dll
 //! (D818): `DSBUFFERDESC`, `DSCAPS` and `DSBCAPS`, which programs pass by
 //! address, and the vtables of `IDirectSound8` and `IDirectSoundBuffer8`,
 //! which dsound.dll builds. `dsound.h` declares them with no `#pragma
-//! pack`, so they have their natural x64 layout; none has a hole.
+//! pack`, so they have their natural layout; none has a hole.
 //!
 //! Each size and offset is a literal from the SDK header. The vtables'
 //! slots are also the offsets Bink's `bink2w64.dll` calls through
@@ -20,10 +20,10 @@ use super::{Guid, IUnknownVtbl};
 
 /// `sizeof(DSBUFFERDESC1)`, DirectX 6's form without `guid3DAlgorithm`
 /// (Bink passes it).
-pub const DSBUFFERDESC1_SIZE: u32 = 24;
+pub const DSBUFFERDESC1_SIZE: u32 = crate::pick(24, 20) as u32;
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 36, no_padding, plain)]
     /// `DSBUFFERDESC` (`dsound.h`). A program may pass DirectX 6's
     /// `DSBUFFERDESC1`, the first 24 bytes, with `dwSize` 24; then
     /// `guid_3d_algorithm` is not there to read.
@@ -31,17 +31,17 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DsBufferDesc {
         /// `dwSize`: 24 or 40.
-        pub size: u32 = 0,
+        pub size: u32 = 0 | 0,
         /// `dwFlags` (`DSBCAPS_*`).
-        pub flags: u32 = 4,
+        pub flags: u32 = 4 | 4,
         /// `dwBufferBytes` (0 for the primary buffer).
-        pub buffer_bytes: u32 = 8,
+        pub buffer_bytes: u32 = 8 | 8,
         /// `dwReserved`.
-        pub reserved: u32 = 12,
+        pub reserved: u32 = 12 | 12,
         /// `lpwfxFormat` (NULL for the primary buffer).
-        pub wfx_format: u64 = 16,
+        pub wfx_format: crate::Ptr = 16 | 16,
         /// `guid3DAlgorithm` (DirectX 7 and later).
-        pub guid_3d_algorithm: Guid = 24,
+        pub guid_3d_algorithm: Guid = 24 | 20,
     }
 }
 
@@ -98,56 +98,56 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding, plain)]
+    #[layout(size = 96, x86 = 48, no_padding, plain)]
     /// `IDirectSound8Vtbl` (`dsound.h`); `IDirectSoundVtbl` is its first
     /// 88 bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IDirectSound8Vtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub create_sound_buffer: u64 = 24,
-        pub get_caps: u64 = 32,
-        pub duplicate_sound_buffer: u64 = 40,
-        pub set_cooperative_level: u64 = 48,
-        pub compact: u64 = 56,
-        pub get_speaker_config: u64 = 64,
-        pub set_speaker_config: u64 = 72,
-        pub initialize: u64 = 80,
+        pub unknown: IUnknownVtbl = 0 | 0,
+        pub create_sound_buffer: crate::Ptr = 24 | 12,
+        pub get_caps: crate::Ptr = 32 | 16,
+        pub duplicate_sound_buffer: crate::Ptr = 40 | 20,
+        pub set_cooperative_level: crate::Ptr = 48 | 24,
+        pub compact: crate::Ptr = 56 | 28,
+        pub get_speaker_config: crate::Ptr = 64 | 32,
+        pub set_speaker_config: crate::Ptr = 72 | 36,
+        pub initialize: crate::Ptr = 80 | 40,
         /// `IDirectSound8` only.
-        pub verify_certification: u64 = 88,
+        pub verify_certification: crate::Ptr = 88 | 44,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 192, no_padding, plain)]
+    #[layout(size = 192, x86 = 96, no_padding, plain)]
     /// `IDirectSoundBuffer8Vtbl` (`dsound.h`); `IDirectSoundBufferVtbl`
     /// is its first 168 bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IDirectSoundBuffer8Vtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_caps: u64 = 24,
-        pub get_current_position: u64 = 32,
-        pub get_format: u64 = 40,
-        pub get_volume: u64 = 48,
-        pub get_pan: u64 = 56,
-        pub get_frequency: u64 = 64,
-        pub get_status: u64 = 72,
-        pub initialize: u64 = 80,
-        pub lock: u64 = 88,
-        pub play: u64 = 96,
-        pub set_current_position: u64 = 104,
-        pub set_format: u64 = 112,
-        pub set_volume: u64 = 120,
-        pub set_pan: u64 = 128,
-        pub set_frequency: u64 = 136,
-        pub stop: u64 = 144,
-        pub unlock: u64 = 152,
-        pub restore: u64 = 160,
+        pub unknown: IUnknownVtbl = 0 | 0,
+        pub get_caps: crate::Ptr = 24 | 12,
+        pub get_current_position: crate::Ptr = 32 | 16,
+        pub get_format: crate::Ptr = 40 | 20,
+        pub get_volume: crate::Ptr = 48 | 24,
+        pub get_pan: crate::Ptr = 56 | 28,
+        pub get_frequency: crate::Ptr = 64 | 32,
+        pub get_status: crate::Ptr = 72 | 36,
+        pub initialize: crate::Ptr = 80 | 40,
+        pub lock: crate::Ptr = 88 | 44,
+        pub play: crate::Ptr = 96 | 48,
+        pub set_current_position: crate::Ptr = 104 | 52,
+        pub set_format: crate::Ptr = 112 | 56,
+        pub set_volume: crate::Ptr = 120 | 60,
+        pub set_pan: crate::Ptr = 128 | 64,
+        pub set_frequency: crate::Ptr = 136 | 68,
+        pub stop: crate::Ptr = 144 | 72,
+        pub unlock: crate::Ptr = 152 | 76,
+        pub restore: crate::Ptr = 160 | 80,
         /// `IDirectSoundBuffer8` only, from here.
-        pub set_fx: u64 = 168,
-        pub acquire_resources: u64 = 176,
-        pub get_object_in_path: u64 = 184,
+        pub set_fx: crate::Ptr = 168 | 84,
+        pub acquire_resources: crate::Ptr = 176 | 88,
+        pub get_object_in_path: crate::Ptr = 184 | 92,
     }
 }
 

@@ -1,0 +1,9 @@
+# M11, D1139, self-checking (tests/guest-progs/m11_shell_link.c): the shell
+# link object (IShellLinkW, IShellLinkA, IPersistFile), its .lnk file, and
+# ShellExecuteEx of one; ExtractIcon, ExtractIconEx, PrivateExtractIcons and
+# LoadImage of .ico and .bmp files. No goldens: it must exit 0 (D49).
+exe = m11_shell_link.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -63,7 +63,7 @@ impl Drop for Key {
 fn open_key(root: u64, name: &[u16]) -> Option<Key> {
     let mut us = UnicodeString::counted(BuffPtr::of(name), name.len());
     let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
-    oa.root_directory = root;
+    oa.root_directory = nt_types::narrow(root);
     let mut h = 0u64;
     (k::NtOpenKey(addr_of(&mut h), KEY_READ, addr_of(&mut oa)) == 0).then_some(Key(h))
 }

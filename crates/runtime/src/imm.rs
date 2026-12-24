@@ -6,7 +6,7 @@ use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
 use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_layer::imm::{self, Answer};
 use nt_layer::windows::Desktop;
-use nt_types::abi::{CandidateForm, CompositionForm, LogFontW, Plain, Point, Rect};
+use nt_types::abi::{CandidateForm, CompositionForm, InputContext, LogFontW, Plain, Point, Rect, Wow64Struct};
 use nt_types::window::ImeEvent;
 use nt_types::window::imm::{self as sel, ImcSubBlock, LockedImc};
 use platform::video::Command as Video;
@@ -218,7 +218,14 @@ impl<H: Host> Runtime<H> {
         let c = ui.imm.get(h)?;
         let block = GuestPtr::<LockedImc>::new(c.block);
         let ic = c.input_context(block.addr());
-        self.mem.write_pod(field!(block, LockedImc.input_context), &ic).map_err(|_| BAD_POINTER)?;
+        if self.is_wow64() {
+            // The 32-bit program's structure is the shorter one (D1143).
+            let mut x86 = [0; InputContext::X86_SIZE];
+            InputContext::convert(false, &guest_mem::to_bytes(&ic), &mut x86, &mut |p| p);
+            self.mem.write(block.addr(), &x86).map_err(|_| BAD_POINTER)?;
+        } else {
+            self.mem.write_pod(field!(block, LockedImc.input_context), &ic).map_err(|_| BAD_POINTER)?;
+        }
         if fresh {
             let subs = field!(block, LockedImc.sub_blocks).cast::<ImcSubBlock>();
             for i in 0..4 {

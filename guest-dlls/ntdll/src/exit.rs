@@ -56,7 +56,7 @@ pub(crate) fn about_to_wait() {
 #[cold]
 #[inline(never)]
 fn end_process() {
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, ALONE.load(Ordering::Relaxed) as u32);
+    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), ALONE.load(Ordering::Relaxed) as u32);
 }
 
 /// What became of a lock's owner.
@@ -69,14 +69,19 @@ enum Owner {
 fn owner_state(tid: u64) -> Owner {
     let mut h = 0u64;
     let mut oa = ObjectAttributes::new(0, 0);
-    let mut cid = ClientId { unique_process: 0, unique_thread: tid };
-    let s = stubs::NtOpenThread(addr_of(&mut h), th::QUERY_LIMITED_INFORMATION, addr_of(&mut oa), addr_of(&mut cid));
+    let mut cid = ClientId { unique_process: 0, unique_thread: nt_types::narrow(tid) };
+    let s = stubs::NtOpenThread(
+        nt_types::narrow(addr_of(&mut h)),
+        th::QUERY_LIMITED_INFORMATION,
+        nt_types::narrow(addr_of(&mut oa)),
+        nt_types::narrow(addr_of(&mut cid)),
+    );
     if s == NtStatus::INVALID_CID.to_raw() {
         return Owner::Ended;
     }
     let ask = |class: u32| {
         let mut v = 0u32;
-        stubs::NtQueryInformationThread(h, class, addr_of(&mut v), 4, 0);
+        stubs::NtQueryInformationThread(nt_types::narrow(h), class, nt_types::narrow(addr_of(&mut v)), 4, 0);
         v != 0
     };
     let state = if ask(th::IS_TERMINATED) {
@@ -86,7 +91,7 @@ fn owner_state(tid: u64) -> Owner {
     } else {
         Owner::Runs
     };
-    stubs::NtClose(h);
+    stubs::NtClose(nt_types::narrow(h));
     state
 }
 
@@ -111,14 +116,14 @@ fn take(attempt: impl Fn() -> bool, owner: impl Fn() -> u64) -> bool {
             stubs::NtYieldExecution();
         } else {
             let mut ms = -10_000i64;
-            stubs::NtDelayExecution(0, addr_of(&mut ms));
+            stubs::NtDelayExecution(0, nt_types::narrow(addr_of(&mut ms)));
         }
     }
     true
 }
 
 fn section_owner(section: u64) -> u64 {
-    field!(GuestPtr::<RtlCriticalSection>::new(section), RtlCriticalSection.owning_thread).read()
+    nt_types::wide(field!(GuestPtr::<RtlCriticalSection>::new(section), RtlCriticalSection.owning_thread).read())
 }
 
 /// Take the loader lock, the PEB lock and the process heap's lock, in this
@@ -126,16 +131,21 @@ fn section_owner(section: u64) -> u64 {
 pub(crate) fn take_locks() -> bool {
     let loader = || {
         let (mut cookie, mut disposition) = (0u64, 0u32);
-        let s = stubs::LdrLockLoaderLock(TRY_ONLY, addr_of(&mut disposition), addr_of(&mut cookie));
+        let s = stubs::LdrLockLoaderLock(
+            TRY_ONLY,
+            nt_types::narrow(addr_of(&mut disposition)),
+            nt_types::narrow(addr_of(&mut cookie)),
+        );
         s != 0 || disposition == ACQUIRED
     };
     // The section the guest sees names the owner (D791).
     let loader_owner = || match field!(peb(), Peb.loader_lock).read() {
         0 => 0,
-        section => section_owner(section),
+        section => section_owner(nt_types::wide(section)),
     };
     let peb_lock = field!(peb(), Peb.fast_peb_lock).read();
     take(loader, loader_owner)
-        && (peb_lock == 0 || take(|| critsec::RtlTryEnterCriticalSection(peb_lock) != 0, || section_owner(peb_lock)))
+        && (peb_lock == 0
+            || take(|| critsec::RtlTryEnterCriticalSection(peb_lock) != 0, || section_owner(nt_types::wide(peb_lock))))
         && take(heap::try_lock_process_heap, heap::process_heap_owner)
 }

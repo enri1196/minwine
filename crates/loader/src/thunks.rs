@@ -6,7 +6,8 @@
 //! process with `STATUS_NOT_IMPLEMENTED`: each thunk loads its id into ECX
 //! and jumps to a common stub, which builds a `RawCall` for the runtime's
 //! private `MinwineFailClosedThunk` call on the stack and calls through the
-//! gate page (D54). The call never returns.
+//! gate page (D54). The call never returns. A 32-bit process has its own
+//! stub ([`stub32`], D1135).
 //!
 //! A statically imported DLL that we do not ship, but whose name has the
 //! `synth` flag in `docs/known-dlls.txt`, is synthesized: a module with a minimal PE header
@@ -93,6 +94,10 @@ const ARG1_AT: usize = ARG0_AT + size_of::<u64>();
 /// The arguments after the first, zeroed by `rep stosq`.
 const ZEROED: usize = MAX_ARGS - 1;
 
+/// [`stub32`]'s frame: the `RawCall`, 16-byte aligned.
+const FRAME32: usize = RawCall::SIZE.next_multiple_of(16);
+const _: () = assert!(offset_of!(RawCall, nr) == 0 && GATE_PAGE < 1 << 32);
+
 // Today's bytes (`rsp+0x20/0x24/0x28/0x30`, 15 qwords, a 0xB8 frame); a
 // change to `RawCall` fails here, not in the guest.
 const _: () = {
@@ -152,6 +157,53 @@ pub fn stub(sysno: u32) -> Vec<u8> {
         0xFF, 0xD0, // call rax
         0x0F, 0x0B, // ud2
     ]);
+    debug_assert!(c.len() <= STUB_SIZE);
+    c.resize(STUB_SIZE, 0xCC);
+    c
+}
+
+/// [`stub`] for a 32-bit process (D1135): the same `RawCall`, through the
+/// transition page's 32-bit entry, which the word at [`GATE_PAGE`] names and
+/// which takes the call in ECX (D1128). `mov ecx, imm32` and `jmp rel32` are
+/// the same bytes in 32-bit code, so [`thunk`] serves both.
+pub fn stub32(sysno: u32) -> Vec<u8> {
+    let mut c = vec![
+        0x89, 0xCA, // mov edx, ecx (the id)
+        0x83, 0xE4, 0xF0, // and esp, -16
+        0x81, 0xEC, // sub esp, FRAME32
+    ];
+    c.extend((FRAME32 as u32).to_le_bytes());
+    c.extend([
+        0x31, 0xC0, // xor eax, eax
+        0x89, 0xE7, // mov edi, esp
+        0xB9, // mov ecx, the record's dwords
+    ]);
+    c.extend((RawCall::SIZE as u32 / 4).to_le_bytes());
+    c.extend([
+        0xF3, 0xAB, // rep stosd
+        0xC7, 0x04, 0x24, // mov dword [esp], sysno (nr)
+    ]);
+    c.extend(sysno.to_le_bytes());
+    c.extend([
+        0xC7,
+        0x44,
+        0x24,
+        offset_of!(RawCall, argc) as u8,
+        0x01,
+        0x00,
+        0x00,
+        0x00, // mov dword [esp+argc], 1
+        0x89,
+        0x54,
+        0x24,
+        offset_of!(RawCall, args) as u8, // mov [esp+args], edx
+        0x89,
+        0xE1, // mov ecx, esp
+        0xFF,
+        0x15, // call dword [GATE_PAGE]
+    ]);
+    c.extend((GATE_PAGE as u32).to_le_bytes());
+    c.extend([0x0F, 0x0B]); // ud2
     debug_assert!(c.len() <= STUB_SIZE);
     c.resize(STUB_SIZE, 0xCC);
     c
@@ -241,6 +293,17 @@ mod tests {
         let rel = i32::from_le_bytes(t[6..10].try_into().unwrap()) as i64;
         assert_eq!((at as i64 + 10 + rel) as u64, region, "lands on the stub");
         assert!(t[10..].iter().all(|&b| b == 0xCC));
+    }
+
+    #[test]
+    fn the_32_bit_stub_keeps_its_bytes() {
+        let mut want = vec![0x89, 0xCA, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x90, 0, 0, 0, 0x31, 0xC0, 0x89, 0xE7];
+        want.extend([0xB9, 34, 0, 0, 0, 0xF3, 0xAB, 0xC7, 0x04, 0x24, 22, 0, 0, 0]);
+        want.extend([0xC7, 0x44, 0x24, 0x04, 1, 0, 0, 0, 0x89, 0x54, 0x24, 0x08, 0x89, 0xE1, 0xFF, 0x15]);
+        want.extend((GATE_PAGE as u32).to_le_bytes());
+        want.extend([0x0F, 0x0B]);
+        want.resize(STUB_SIZE, 0xCC);
+        assert_eq!(stub32(22), want);
     }
 
     #[test]

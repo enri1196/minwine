@@ -1,0 +1,8 @@
+# m9_winmm_nodevice in a 32-bit process (D1147): winmm with no audio device.
+exe = m11_wow64_winmm_nodevice.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+release-profiles = no-display
+stderr-lacks = minwine[guest]: winmm:

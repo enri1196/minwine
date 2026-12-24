@@ -83,17 +83,35 @@ impl Tpl {
     /// A control of `class` at (`x`, `y`), `cx` by `cy` dialog units.
     #[allow(clippy::too_many_arguments)]
     pub fn item(&mut self, class: u16, style: u32, id: u16, x: i16, y: i16, cx: i16, cy: i16, text: &[u16]) {
+        self.head(style, id, [x, y, cx, cy]);
+        self.w(0xFFFF);
+        self.w(class);
+        self.tail(text);
+    }
+
+    /// [`Tpl::item`] of the class called `class`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn item_of(&mut self, class: &[u16], style: u32, id: u16, x: i16, y: i16, cx: i16, cy: i16, text: &[u16]) {
+        self.head(style, id, [x, y, cx, cy]);
+        self.text(class);
+        self.tail(text);
+    }
+
+    /// An item up to its class.
+    fn head(&mut self, style: u32, id: u16, place: [i16; 4]) {
         if self.u.len() % 2 == 1 {
             self.w(0);
         }
         self.dw(style);
         self.dw(0);
-        for v in [x, y, cx, cy] {
+        for v in place {
             self.w(v as u16);
         }
         self.w(id);
-        self.w(0xFFFF);
-        self.w(class);
+    }
+
+    /// An item's text and its end.
+    fn tail(&mut self, text: &[u16]) {
         self.text(text);
         self.w(0); // no creation data
         self.count += 1;

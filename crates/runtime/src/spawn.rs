@@ -136,7 +136,29 @@ impl<H: Host> Runtime<H> {
             Err(s)
         };
         let (pid, peb) = (self.ctx.pid as u64, *lock(&self.peb));
-        let mem = match self.with_vm(|vm| process::build_thread(vm, peb, pid, tid as u64, reserve)) {
+        // A WoW64 thread's TEB block holds its TEB32 (D1125) and its
+        // call-thunk area (D1132).
+        let wow64 = self.wow64_process.get().copied();
+        let build = |vm: &mut crate::vm::Vm<H>| {
+            let teb_len =
+                if wow64.is_some() { loader::process::x86::TEB_BLOCK_SIZE } else { nt_types::abi::Teb::ALLOC_SIZE };
+            let mem = process::build_thread(vm, peb, pid, tid as u64, reserve, teb_len)?;
+            if let Some(w) = wow64 {
+                let stack = crate::wow64::Stack32 {
+                    base: mem.stack_base,
+                    limit: mem.deallocation_stack + nt_types::layout::PAGE_SIZE,
+                    deallocation: mem.deallocation_stack,
+                };
+                if let Err(e) =
+                    crate::wow64::write_teb32(vm, mem.teb, w.peb32 as u32, stack, (pid as u32, tid), w.transition)
+                {
+                    process::free_thread(vm, &mem);
+                    return Err(e);
+                }
+            }
+            Ok(mem)
+        };
+        let mem = match self.with_vm(build) {
             Ok(m) => m,
             Err(RunError::StackTooLarge(_)) => return undo(NtStatus::INVALID_PARAMETER),
             Err(_) => return undo(NtStatus::NO_MEMORY),
@@ -229,13 +251,30 @@ impl<H: Host> Runtime<H> {
         let _gate = sys::gate::install(&stack, Rc::new(move |call| d.dispatch(call)));
         let _armed = self.arm_faults(job.mem.deallocation_stack);
         sys::thread::set_gs_base(job.info.teb).map_err(host_err("setting the GS base"))?;
+        // A WoW64 thread's FS for 32-bit code: an LDT entry on its TEB32,
+        // the host's own FS base saved in its TEB64 for the way back (D1125).
+        let wow64 = self.wow64_process.get().is_some();
+        let _ldt = if wow64 {
+            let teb32 = job.info.teb + u64::from(loader::process::x86::TEB32_OFFSET);
+            let e = sys::wow64::LdtEntry::new(teb32 as u32, nt_types::abi::Teb::ALLOC_SIZE as u32)
+                .map_err(host_err("the TEB32's LDT entry"))?;
+            e.use_on_this_thread();
+            let fs = sys::wow64::host_fs_base().map_err(host_err("reading the host FS base"))?;
+            let at = job.info.teb + std::mem::offset_of!(nt_types::abi::TebBlock, wow64_host_fs) as u64;
+            self.with_vm(|vm| vm.write(at, &fs.to_le_bytes())).map_err(|err| RunError::Vm { what: "TEB64", err })?;
+            Some(e)
+        } else {
+            None
+        };
         let _park = sys::park::register(job.info.park.clone());
         job.info.set_host_tid(sys::thread::gettid());
         let caller = Arc::new(SysCaller::new(job.mem.stack_base));
+        let guest_caller: Arc<dyn crate::dispatch::GuestCaller> =
+            if wow64 { Arc::new(crate::wow64::Sys32Caller::new(job.mem.stack_base)) } else { caller.clone() };
         let _current = threads::enter(Current {
             gw: job.gateway.clone(),
             ctx: job.ctx,
-            caller: caller.clone(),
+            caller: guest_caller,
             info: job.info.clone(),
         });
         // The start gate (D75).
@@ -263,16 +302,22 @@ impl<H: Host> Runtime<H> {
         // thread's start calls (DLL_THREAD_ATTACH, APCs) run below it, as
         // LdrInitializeThunk runs below the initial context on Windows
         // (inferred); then RtlRestoreContext loads it.
-        let restore =
-            match self.in_process.as_ref().and_then(|g| g.with_nt_layer(|nt| nt.take_start_context(job.ctx.tid))) {
-                Some(c) => {
-                    job.info.park.set_start(&c);
-                    let Some(at) = self.place_start_context(&c) else { return Ok(Ended::Thread) };
-                    caller.set_stack_top(at);
-                    Some(c)
-                }
-                None => None,
-            };
+        // 32-bit start contexts are not converted yet (D1132).
+        let wow64 = self.wow64_process.get().is_some();
+        let restore = match self
+            .in_process
+            .as_ref()
+            .filter(|_| !wow64)
+            .and_then(|g| g.with_nt_layer(|nt| nt.take_start_context(job.ctx.tid)))
+        {
+            Some(c) => {
+                job.info.park.set_start(&c);
+                let Some(at) = self.place_start_context(&c) else { return Ok(Ended::Thread) };
+                caller.set_stack_top(at);
+                Some(c)
+            }
+            None => None,
+        };
         match self.thread_attach(job.info.teb, job.flags & th::SKIP_THREAD_ATTACH == 0) {
             Ok(()) => {}
             Err(InitError::Exit(code)) => return Ok(Ended::Process(code)),
@@ -287,10 +332,15 @@ impl<H: Host> Runtime<H> {
             Err(GateResult::Exit(code)) => return Ok(Ended::Process(code)),
             Err(_) => return Ok(Ended::Thread),
         }
-        let start = initial_context(job.start_at, job.start, job.argument, job.mem.stack_base - START_GAP);
-        let r = self
-            .enter_start(start, restore)
-            .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
+        let top = job.mem.stack_base - START_GAP;
+        let r = if wow64 {
+            // The 32-bit RtlUserThreadStart(start, argument), stdcall (D1131).
+            sys::wow64::enter_guest32(job.start_at as u32, top as u32, &[job.start as u32, job.argument as u32])
+                .map(Some)
+        } else {
+            self.enter_start(initial_context(job.start_at, job.start, job.argument, top), restore)
+        }
+        .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
         Ok(match r {
             // Its context could not be placed.
             None => Ended::Thread,

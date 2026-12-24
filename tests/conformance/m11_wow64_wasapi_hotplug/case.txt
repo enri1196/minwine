@@ -1,0 +1,12 @@
+# m9_wasapi_hotplug in a 32-bit process (D1147): the notifications of a device that comes and goes.
+exe = m11_wow64_wasapi_hotplug.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-hotplug = add 1500
+audio-hotplug = remove 4500
+audio-hotplug = add 7500
+audio-hotplug = remove 9000
+stderr-lacks = minwine[guest]: mmdevapi:

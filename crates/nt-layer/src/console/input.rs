@@ -652,13 +652,7 @@ impl ReadOp {
 
 /// The `IO_STATUS_BLOCK` address of a header: non-NULL, 8-byte aligned.
 fn io_status_of(addr: u64) -> Result<u64, NtStatus> {
-    if addr == 0 {
-        return Err(NtStatus::ACCESS_VIOLATION);
-    }
-    if !addr.is_multiple_of(8) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    Ok(addr)
+    nt_abi::io_status_ptr(addr).map(|p| p.addr())
 }
 
 /// A read of `handle` as pending request (D255) that a cancel reaches.

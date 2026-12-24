@@ -9,6 +9,7 @@ use nt_types::abi::{PrintDlgExW, PrintDlgW};
 
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 const PD_RETURNDEFAULT: u32 = 0x400;
 const PRINTER_ENUM_LOCAL: u32 = 0x2;
@@ -55,8 +56,8 @@ fn print_dlg(p: u64) -> u32 {
     }
     let e = check(
         field!(pd, PrintDlgW.flags).read(),
-        field!(pd, PrintDlgW.dev_mode).read(),
-        field!(pd, PrintDlgW.dev_names).read(),
+        nt_types::wide(field!(pd, PrintDlgW.dev_mode).read()),
+        nt_types::wide(field!(pd, PrintDlgW.dev_names).read()),
     );
     crate::set_error(e);
     0
@@ -65,13 +66,15 @@ fn print_dlg(p: u64) -> u32 {
 /// `BOOL PrintDlgW(LPPRINTDLGW)`: FALSE with `PDERR_NODEFAULTPRN`, with
 /// or without `PD_RETURNDEFAULT` (D753 §8).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrintDlgW(p: u64) -> u32 {
+pub extern "system" fn PrintDlgW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     print_dlg(p)
 }
 
 /// `BOOL PrintDlgA(LPPRINTDLGA)`: as `PrintDlgW` (the same layout).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrintDlgA(p: u64) -> u32 {
+pub extern "system" fn PrintDlgA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     print_dlg(p)
 }
 
@@ -80,7 +83,8 @@ pub extern "system" fn PrintDlgA(p: u64) -> u32 {
 /// a wrong size is `E_INVALIDARG` (D753 §8). NULL faults, as on Windows
 /// (D756, observed).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrintDlgExW(p: u64) -> u32 {
+pub extern "system" fn PrintDlgExW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     if p == 0 {
         crate::fault();
         return E_POINTER;
@@ -92,8 +96,8 @@ pub extern "system" fn PrintDlgExW(p: u64) -> u32 {
     }
     let e = check(
         field!(pd, PrintDlgExW.flags).read(),
-        field!(pd, PrintDlgExW.dev_mode).read(),
-        field!(pd, PrintDlgExW.dev_names).read(),
+        nt_types::wide(field!(pd, PrintDlgExW.dev_mode).read()),
+        nt_types::wide(field!(pd, PrintDlgExW.dev_names).read()),
     );
     crate::set_error(e);
     if e == err::PDERR_RETDEFFAILURE { E_INVALIDARG } else { E_FAIL }

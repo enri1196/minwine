@@ -12,6 +12,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use nt_types::Ptr;
 
 use guest_common::handles::Table;
 use guest_common::ptr::{self, GuestPtr, addr_of};
@@ -266,7 +267,8 @@ fn close(h: u64) -> bool {
 
 /// `BOOL InternetCloseHandle(HINTERNET hInternet)` (D835 item 1).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetCloseHandle(h: u64) -> u32 {
+pub extern "system" fn InternetCloseHandle(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     if close(h) { 1 } else { crate::fail(ERROR_INVALID_HANDLE) }
 }
 
@@ -317,13 +319,19 @@ fn open(cs: Cs, agent: u64, access: u32, proxy: u64, bypass: u64, flags: u32) ->
 /// `HINTERNET InternetOpenW(LPCWSTR lpszAgent, DWORD dwAccessType, LPCWSTR
 /// lpszProxy, LPCWSTR lpszProxyBypass, DWORD dwFlags)` (D835 item 2).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetOpenW(agent: u64, access: u32, proxy: u64, bypass: u64, flags: u32) -> u64 {
+pub extern "system" fn InternetOpenW(agent: Ptr, access: u32, proxy: Ptr, bypass: Ptr, flags: u32) -> u64 {
+    let agent = nt_types::wide(agent);
+    let proxy = nt_types::wide(proxy);
+    let bypass = nt_types::wide(bypass);
     open(Cs::W, agent, access, proxy, bypass, flags).unwrap_or_else(crate::fail_null)
 }
 
 /// `InternetOpenA`: [`InternetOpenW`] with ANSI strings.
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetOpenA(agent: u64, access: u32, proxy: u64, bypass: u64, flags: u32) -> u64 {
+pub extern "system" fn InternetOpenA(agent: Ptr, access: u32, proxy: Ptr, bypass: Ptr, flags: u32) -> u64 {
+    let agent = nt_types::wide(agent);
+    let proxy = nt_types::wide(proxy);
+    let bypass = nt_types::wide(bypass);
     open(Cs::A, agent, access, proxy, bypass, flags).unwrap_or_else(crate::fail_null)
 }
 
@@ -366,15 +374,21 @@ fn connect(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn InternetConnectW(
-    session: u64,
-    server: u64,
-    port: u64,
-    user: u64,
-    password: u64,
+    session: Ptr,
+    server: Ptr,
+    port: Ptr,
+    user: Ptr,
+    password: Ptr,
     service: u32,
     _flags: u32,
-    context: u64,
+    context: Ptr,
 ) -> u64 {
+    let session = nt_types::wide(session);
+    let server = nt_types::wide(server);
+    let port = nt_types::wide(port);
+    let user = nt_types::wide(user);
+    let password = nt_types::wide(password);
+    let context = nt_types::wide(context);
     connect(Cs::W, session, server, port as u16, user, password, service, context).unwrap_or_else(crate::fail_null)
 }
 
@@ -382,15 +396,21 @@ pub extern "system" fn InternetConnectW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn InternetConnectA(
-    session: u64,
-    server: u64,
-    port: u64,
-    user: u64,
-    password: u64,
+    session: Ptr,
+    server: Ptr,
+    port: Ptr,
+    user: Ptr,
+    password: Ptr,
     service: u32,
     _flags: u32,
-    context: u64,
+    context: Ptr,
 ) -> u64 {
+    let session = nt_types::wide(session);
+    let server = nt_types::wide(server);
+    let port = nt_types::wide(port);
+    let user = nt_types::wide(user);
+    let password = nt_types::wide(password);
+    let context = nt_types::wide(context);
     connect(Cs::A, session, server, port as u16, user, password, service, context).unwrap_or_else(crate::fail_null)
 }
 
@@ -422,7 +442,7 @@ fn open_request(
     let mut types = bytes();
     if accept != 0 {
         for i in 0..64 {
-            let p = GuestPtr::<u64>::new(accept).add(i).read();
+            let p = ptr::read_ptr(accept + ptr::PTR_BYTES * i as u64);
             if p == 0 {
                 break;
             }
@@ -482,15 +502,22 @@ fn open_request(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn HttpOpenRequestW(
-    connect: u64,
-    verb: u64,
-    object: u64,
-    version: u64,
-    referrer: u64,
-    accept: u64,
+    connect: Ptr,
+    verb: Ptr,
+    object: Ptr,
+    version: Ptr,
+    referrer: Ptr,
+    accept: Ptr,
     flags: u32,
-    context: u64,
+    context: Ptr,
 ) -> u64 {
+    let connect = nt_types::wide(connect);
+    let verb = nt_types::wide(verb);
+    let object = nt_types::wide(object);
+    let version = nt_types::wide(version);
+    let referrer = nt_types::wide(referrer);
+    let accept = nt_types::wide(accept);
+    let context = nt_types::wide(context);
     open_request(Cs::W, connect, verb, object, version, referrer, accept, flags, context)
         .unwrap_or_else(crate::fail_null)
 }
@@ -499,15 +526,22 @@ pub extern "system" fn HttpOpenRequestW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn HttpOpenRequestA(
-    connect: u64,
-    verb: u64,
-    object: u64,
-    version: u64,
-    referrer: u64,
-    accept: u64,
+    connect: Ptr,
+    verb: Ptr,
+    object: Ptr,
+    version: Ptr,
+    referrer: Ptr,
+    accept: Ptr,
     flags: u32,
-    context: u64,
+    context: Ptr,
 ) -> u64 {
+    let connect = nt_types::wide(connect);
+    let verb = nt_types::wide(verb);
+    let object = nt_types::wide(object);
+    let version = nt_types::wide(version);
+    let referrer = nt_types::wide(referrer);
+    let accept = nt_types::wide(accept);
+    let context = nt_types::wide(context);
     open_request(Cs::A, connect, verb, object, version, referrer, accept, flags, context)
         .unwrap_or_else(crate::fail_null)
 }
@@ -553,7 +587,9 @@ fn add_headers(cs: Cs, h: u64, headers: u64, len: u32, modifiers: u32) -> Result
 /// `BOOL HttpAddRequestHeadersW(HINTERNET hRequest, LPCWSTR lpszHeaders,
 /// DWORD dwHeadersLength, DWORD dwModifiers)` (D835 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn HttpAddRequestHeadersW(h: u64, headers: u64, len: u32, modifiers: u32) -> u32 {
+pub extern "system" fn HttpAddRequestHeadersW(h: Ptr, headers: Ptr, len: u32, modifiers: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let headers = nt_types::wide(headers);
     add_headers(Cs::W, h, headers, len, modifiers).unwrap_or_else(crate::fail)
 }
 
@@ -610,13 +646,19 @@ fn send_request(cs: Cs, h: u64, headers: u64, len: u32, optional: u64, optional_
 /// dwHeadersLength, LPVOID lpOptional, DWORD dwOptionalLength)` (D835 item
 /// 5).
 #[unsafe(no_mangle)]
-pub extern "system" fn HttpSendRequestW(h: u64, headers: u64, len: u32, optional: u64, optional_len: u32) -> u32 {
+pub extern "system" fn HttpSendRequestW(h: Ptr, headers: Ptr, len: u32, optional: Ptr, optional_len: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let headers = nt_types::wide(headers);
+    let optional = nt_types::wide(optional);
     send_request(Cs::W, h, headers, len, optional, optional_len).unwrap_or_else(crate::fail)
 }
 
 /// `HttpSendRequestA`: [`HttpSendRequestW`] with ANSI headers.
 #[unsafe(no_mangle)]
-pub extern "system" fn HttpSendRequestA(h: u64, headers: u64, len: u32, optional: u64, optional_len: u32) -> u32 {
+pub extern "system" fn HttpSendRequestA(h: Ptr, headers: Ptr, len: u32, optional: Ptr, optional_len: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let headers = nt_types::wide(headers);
+    let optional = nt_types::wide(optional);
     send_request(Cs::A, h, headers, len, optional, optional_len).unwrap_or_else(crate::fail)
 }
 
@@ -663,7 +705,10 @@ fn read_file(h: u64, buf: u64, n: u32, read: u64) -> Result<u32, u32> {
 /// `BOOL InternetReadFile(HINTERNET hFile, LPVOID lpBuffer, DWORD
 /// dwNumberOfBytesToRead, LPDWORD lpdwNumberOfBytesRead)` (D835 item 7).
 #[unsafe(no_mangle)]
-pub extern "system" fn InternetReadFile(h: u64, buf: u64, n: u32, read: u64) -> u32 {
+pub extern "system" fn InternetReadFile(h: Ptr, buf: Ptr, n: u32, read: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let buf = nt_types::wide(buf);
+    let read = nt_types::wide(read);
     read_file(h, buf, n, read).unwrap_or_else(crate::fail)
 }
 

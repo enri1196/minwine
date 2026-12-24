@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_ptr, write_u32};
 use nt_types::NtStatus;
 use nt_types::abi::{
     Copyfile2ExtendedParameters, Curdir, FileRenameInformation, FileTime, KuserSharedData, RtlUserProcessParameters,
@@ -24,6 +24,7 @@ use crate::copy::{COPY_FILE_FAIL_IF_EXISTS, Reporter, copy_file};
 use crate::file;
 use crate::imports;
 use crate::imports::HeapBlock;
+use nt_types::Ptr;
 
 /// `INVALID_FILE_ATTRIBUTES`.
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
@@ -39,7 +40,8 @@ fn full_attributes(name: u64) -> Result<[u64; 7], u32> {
 
 /// `DWORD GetFileAttributesW(LPCWSTR lpFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileAttributesW(name: u64) -> u32 {
+pub extern "system" fn GetFileAttributesW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     match full_attributes(name) {
         Ok(info) => info[6] as u32,
         Err(s) => {
@@ -51,9 +53,10 @@ pub extern "system" fn GetFileAttributesW(name: u64) -> u32 {
 
 /// `DWORD GetFileAttributesA(LPCSTR lpFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileAttributesA(name: u64) -> u32 {
+pub extern "system" fn GetFileAttributesA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => GetFileAttributesW(w.ptr()),
+        Some(w) => GetFileAttributesW(nt_types::narrow(w.ptr())),
         None => {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             INVALID_FILE_ATTRIBUTES
@@ -64,7 +67,9 @@ pub extern "system" fn GetFileAttributesA(name: u64) -> u32 {
 /// `BOOL GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId,
 /// LPVOID lpFileInformation)`: `WIN32_FILE_ATTRIBUTE_DATA`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileAttributesExW(name: u64, level: u32, info: u64) -> u32 {
+pub extern "system" fn GetFileAttributesExW(name: Ptr, level: u32, info: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let info = nt_types::wide(info);
     if level != 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -87,16 +92,19 @@ pub extern "system" fn GetFileAttributesExW(name: u64, level: u32, info: u64) ->
 
 /// `BOOL GetFileAttributesExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileAttributesExA(name: u64, level: u32, info: u64) -> u32 {
+pub extern "system" fn GetFileAttributesExA(name: Ptr, level: u32, info: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let info = nt_types::wide(info);
     match Wide::from_ansi(name) {
-        Some(w) => GetFileAttributesExW(w.ptr(), level, info),
+        Some(w) => GetFileAttributesExW(nt_types::narrow(w.ptr()), level, nt_types::narrow(info)),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
 
 /// `BOOL SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileAttributesW(name: u64, attributes: u32) -> u32 {
+pub extern "system" fn SetFileAttributesW(name: Ptr, attributes: u32) -> u32 {
+    let name = nt_types::wide(name);
     let h = match base::open_dos(name, acc::FILE_WRITE_ATTRIBUTES, opt::FILE_OPEN_FOR_BACKUP_INTENT) {
         Ok(h) => h,
         Err(s) => return bool_of(s),
@@ -110,9 +118,10 @@ pub extern "system" fn SetFileAttributesW(name: u64, attributes: u32) -> u32 {
 
 /// `BOOL SetFileAttributesA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileAttributesA(name: u64, attributes: u32) -> u32 {
+pub extern "system" fn SetFileAttributesA(name: Ptr, attributes: u32) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => SetFileAttributesW(w.ptr(), attributes),
+        Some(w) => SetFileAttributesW(nt_types::narrow(w.ptr()), attributes),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -151,37 +160,43 @@ pub(crate) fn mark_deleted(h: u64) -> u32 {
 
 /// `BOOL DeleteFileW(LPCWSTR lpFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteFileW(name: u64) -> u32 {
+pub extern "system" fn DeleteFileW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     delete(name, false)
 }
 
 /// `BOOL DeleteFileA(LPCSTR lpFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteFileA(name: u64) -> u32 {
+pub extern "system" fn DeleteFileA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => DeleteFileW(w.ptr()),
+        Some(w) => DeleteFileW(nt_types::narrow(w.ptr())),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
 
 /// `BOOL RemoveDirectoryW(LPCWSTR lpPathName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveDirectoryW(name: u64) -> u32 {
+pub extern "system" fn RemoveDirectoryW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     delete(name, true)
 }
 
 /// `BOOL RemoveDirectoryA(LPCSTR lpPathName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveDirectoryA(name: u64) -> u32 {
+pub extern "system" fn RemoveDirectoryA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => RemoveDirectoryW(w.ptr()),
+        Some(w) => RemoveDirectoryW(nt_types::narrow(w.ptr())),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
 
 /// `BOOL CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDirectoryW(name: u64, _sa: u64) -> u32 {
+pub extern "system" fn CreateDirectoryW(name: Ptr, _sa: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let _sa = nt_types::wide(_sa);
     let mut p = match NtPath::new(name) {
         Ok(p) => p,
         Err(s) => return bool_of(s),
@@ -210,9 +225,11 @@ pub extern "system" fn CreateDirectoryW(name: u64, _sa: u64) -> u32 {
 
 /// `BOOL CreateDirectoryA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDirectoryA(name: u64, sa: u64) -> u32 {
+pub extern "system" fn CreateDirectoryA(name: Ptr, sa: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
     match Wide::from_ansi(name) {
-        Some(w) => CreateDirectoryW(w.ptr(), sa),
+        Some(w) => CreateDirectoryW(nt_types::narrow(w.ptr()), nt_types::narrow(sa)),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -221,14 +238,20 @@ pub extern "system" fn CreateDirectoryA(name: u64, sa: u64) -> u32 {
 /// LPSECURITY_ATTRIBUTES lpSecurityAttributes)`: the template's attributes
 /// are not copied.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDirectoryExW(_template: u64, name: u64, sa: u64) -> u32 {
-    CreateDirectoryW(name, sa)
+pub extern "system" fn CreateDirectoryExW(_template: Ptr, name: Ptr, sa: Ptr) -> u32 {
+    let _template = nt_types::wide(_template);
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
+    CreateDirectoryW(nt_types::narrow(name), nt_types::narrow(sa))
 }
 
 /// `BOOL CreateDirectoryExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDirectoryExA(_template: u64, name: u64, sa: u64) -> u32 {
-    CreateDirectoryA(name, sa)
+pub extern "system" fn CreateDirectoryExA(_template: Ptr, name: Ptr, sa: Ptr) -> u32 {
+    let _template = nt_types::wide(_template);
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
+    CreateDirectoryA(nt_types::narrow(name), nt_types::narrow(sa))
 }
 
 /// `MOVEFILE_*`.
@@ -274,7 +297,10 @@ fn name_open(h: u64, to: u64, replace: bool, class: u32) -> u32 {
 /// another drive `ERROR_NOT_SAME_DEVICE`. The security attributes are not
 /// kept: a link shares its file's.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateHardLinkW(new: u64, existing: u64, _security: u64) -> u32 {
+pub extern "system" fn CreateHardLinkW(new: Ptr, existing: Ptr, _security: Ptr) -> u32 {
+    let new = nt_types::wide(new);
+    let existing = nt_types::wide(existing);
+    let _security = nt_types::wide(_security);
     if new == 0 || existing == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -291,12 +317,17 @@ pub extern "system" fn CreateHardLinkW(new: u64, existing: u64, _security: u64) 
 /// LPSECURITY_ATTRIBUTES lpSecurityAttributes)`: both names through the
 /// ANSI code page (D314), then [`CreateHardLinkW`].
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateHardLinkA(new: u64, existing: u64, security: u64) -> u32 {
+pub extern "system" fn CreateHardLinkA(new: Ptr, existing: Ptr, security: Ptr) -> u32 {
+    let new = nt_types::wide(new);
+    let existing = nt_types::wide(existing);
+    let security = nt_types::wide(security);
     if new == 0 || existing == 0 {
         return fail(err::INVALID_PARAMETER);
     }
     match (Wide::from_ansi(new), Wide::from_ansi(existing)) {
-        (Some(n), Some(e)) => CreateHardLinkW(n.ptr(), e.ptr(), security),
+        (Some(n), Some(e)) => {
+            CreateHardLinkW(nt_types::narrow(n.ptr()), nt_types::narrow(e.ptr()), nt_types::narrow(security))
+        }
         _ => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -305,7 +336,11 @@ pub extern "system" fn CreateHardLinkA(new: u64, existing: u64, security: u64) -
 /// LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, DWORD dwFlags)`: a
 /// rename never calls the routine; the copy across volumes does (D302).
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, data: u64, flags: u32) -> u32 {
+pub extern "system" fn MoveFileWithProgressW(from: Ptr, to: Ptr, progress: Ptr, data: Ptr, flags: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    let progress = nt_types::wide(progress);
+    let data = nt_types::wide(data);
     if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 || to == 0 {
         // There is no reboot to wait for.
         return fail(err::ACCESS_DENIED);
@@ -321,7 +356,7 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
         if let Err(e) = copy_file(from, to, copy_flags, Reporter::Ex { routine: progress, data }, 0) {
             return fail(e);
         }
-        return DeleteFileW(from);
+        return DeleteFileW(nt_types::narrow(from));
     }
     if s == NtStatus::OBJECT_NAME_COLLISION.to_raw() {
         return fail(err::ALREADY_EXISTS);
@@ -365,13 +400,18 @@ const UNABLE_TO_MOVE_REPLACEMENT_2: u32 = 1177;
 /// `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn ReplaceFileW(
-    replaced: u64,
-    replacement: u64,
-    backup: u64,
+    replaced: Ptr,
+    replacement: Ptr,
+    backup: Ptr,
     flags: u32,
-    exclude: u64,
-    reserved: u64,
+    exclude: Ptr,
+    reserved: Ptr,
 ) -> u32 {
+    let replaced = nt_types::wide(replaced);
+    let replacement = nt_types::wide(replacement);
+    let backup = nt_types::wide(backup);
+    let exclude = nt_types::wide(exclude);
+    let reserved = nt_types::wide(reserved);
     if replaced == 0 || replacement == 0 || exclude != 0 || reserved != 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -428,14 +468,18 @@ pub extern "system" fn ReplaceFileW(
 
 /// `BOOL MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32 {
-    MoveFileWithProgressW(from, to, 0, 0, flags)
+pub extern "system" fn MoveFileExW(from: Ptr, to: Ptr, flags: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    MoveFileWithProgressW(nt_types::narrow(from), nt_types::narrow(to), 0, 0, flags)
 }
 
 /// `BOOL MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileW(from: u64, to: u64) -> u32 {
-    MoveFileWithProgressW(from, to, 0, 0, MOVEFILE_COPY_ALLOWED)
+pub extern "system" fn MoveFileW(from: Ptr, to: Ptr) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    MoveFileWithProgressW(nt_types::narrow(from), nt_types::narrow(to), 0, 0, MOVEFILE_COPY_ALLOWED)
 }
 
 fn with_two(a: u64, b: u64, f: impl FnOnce(u64, u64) -> u32) -> u32 {
@@ -447,20 +491,36 @@ fn with_two(a: u64, b: u64, f: impl FnOnce(u64, u64) -> u32) -> u32 {
 
 /// `BOOL MoveFileWithProgressA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileWithProgressA(from: u64, to: u64, progress: u64, data: u64, flags: u32) -> u32 {
-    with_two(from, to, |a, b| MoveFileWithProgressW(a, b, progress, data, flags))
+pub extern "system" fn MoveFileWithProgressA(from: Ptr, to: Ptr, progress: Ptr, data: Ptr, flags: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    let progress = nt_types::wide(progress);
+    let data = nt_types::wide(data);
+    with_two(from, to, |a, b| {
+        MoveFileWithProgressW(
+            nt_types::narrow(a),
+            nt_types::narrow(b),
+            nt_types::narrow(progress),
+            nt_types::narrow(data),
+            flags,
+        )
+    })
 }
 
 /// `BOOL MoveFileExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileExA(from: u64, to: u64, flags: u32) -> u32 {
-    with_two(from, to, |a, b| MoveFileExW(a, b, flags))
+pub extern "system" fn MoveFileExA(from: Ptr, to: Ptr, flags: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    with_two(from, to, |a, b| MoveFileExW(nt_types::narrow(a), nt_types::narrow(b), flags))
 }
 
 /// `BOOL MoveFileA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileA(from: u64, to: u64) -> u32 {
-    with_two(from, to, |a, b| MoveFileW(a, b))
+pub extern "system" fn MoveFileA(from: Ptr, to: Ptr) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    with_two(from, to, |a, b| MoveFileW(nt_types::narrow(a), nt_types::narrow(b)))
 }
 
 /// `BOOL CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
@@ -468,7 +528,12 @@ pub extern "system" fn MoveFileA(from: u64, to: u64) -> u32 {
 /// 1 MiB chunks, the progress routine between them, cancel and cleanup as
 /// Windows (D302).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyFileExW(from: u64, to: u64, progress: u64, data: u64, cancel: u64, flags: u32) -> u32 {
+pub extern "system" fn CopyFileExW(from: Ptr, to: Ptr, progress: Ptr, data: Ptr, cancel: Ptr, flags: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    let progress = nt_types::wide(progress);
+    let data = nt_types::wide(data);
+    let cancel = nt_types::wide(cancel);
     match copy_file(from, to, flags, Reporter::Ex { routine: progress, data }, cancel) {
         Ok(()) => TRUE,
         Err(e) => fail(e),
@@ -477,27 +542,55 @@ pub extern "system" fn CopyFileExW(from: u64, to: u64, progress: u64, data: u64,
 
 /// `BOOL CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bFailIfExists)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyFileW(from: u64, to: u64, fail_if_exists: u32) -> u32 {
-    CopyFileExW(from, to, 0, 0, 0, (fail_if_exists != 0) as u32 * COPY_FILE_FAIL_IF_EXISTS)
+pub extern "system" fn CopyFileW(from: Ptr, to: Ptr, fail_if_exists: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    CopyFileExW(
+        nt_types::narrow(from),
+        nt_types::narrow(to),
+        0,
+        0,
+        0,
+        (fail_if_exists != 0) as u32 * COPY_FILE_FAIL_IF_EXISTS,
+    )
 }
 
 /// `BOOL CopyFileA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyFileA(from: u64, to: u64, fail_if_exists: u32) -> u32 {
-    with_two(from, to, |a, b| CopyFileW(a, b, fail_if_exists))
+pub extern "system" fn CopyFileA(from: Ptr, to: Ptr, fail_if_exists: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    with_two(from, to, |a, b| CopyFileW(nt_types::narrow(a), nt_types::narrow(b), fail_if_exists))
 }
 
 /// `BOOL CopyFileExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyFileExA(from: u64, to: u64, progress: u64, data: u64, cancel: u64, flags: u32) -> u32 {
-    with_two(from, to, |a, b| CopyFileExW(a, b, progress, data, cancel, flags))
+pub extern "system" fn CopyFileExA(from: Ptr, to: Ptr, progress: Ptr, data: Ptr, cancel: Ptr, flags: u32) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    let progress = nt_types::wide(progress);
+    let data = nt_types::wide(data);
+    let cancel = nt_types::wide(cancel);
+    with_two(from, to, |a, b| {
+        CopyFileExW(
+            nt_types::narrow(a),
+            nt_types::narrow(b),
+            nt_types::narrow(progress),
+            nt_types::narrow(data),
+            nt_types::narrow(cancel),
+            flags,
+        )
+    })
 }
 
 /// `HRESULT CopyFile2(PCWSTR pwszExistingFileName, PCWSTR pwszNewFileName,
 /// COPYFILE2_EXTENDED_PARAMETERS *pExtendedParameters)`: the copy of
 /// `CopyFileExW` with `CopyFile2`'s messages (D302).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyFile2(from: u64, to: u64, ex: u64) -> u32 {
+pub extern "system" fn CopyFile2(from: Ptr, to: Ptr, ex: Ptr) -> u32 {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
+    let ex = nt_types::wide(ex);
     // `dwSize` first: the rest is read only when it is 32.
     let ex = GuestPtr::<Copyfile2ExtendedParameters>::new(ex);
     let (flags, cancel, rep) = if ex.is_null() {
@@ -507,9 +600,13 @@ pub extern "system" fn CopyFile2(from: u64, to: u64, ex: u64) -> u32 {
             return 0x8007_0057; // E_INVALIDARG, no message (r1)
         }
         let p = ex.read();
-        (p.copy_flags, p.cancel, Reporter::Two { routine: p.progress_routine, context: p.callback_context })
+        (
+            p.copy_flags,
+            p.cancel,
+            Reporter::Two { routine: nt_types::wide(p.progress_routine), context: nt_types::wide(p.callback_context) },
+        )
     };
-    match copy_file(from, to, flags, rep, cancel) {
+    match copy_file(from, to, flags, rep, nt_types::wide(cancel)) {
         Ok(()) => 0,
         Err(e) => {
             base::set_error(e);
@@ -524,7 +621,10 @@ pub extern "system" fn CopyFile2(from: u64, to: u64, ex: u64) -> u32 {
 /// `DWORD GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLength, LPWSTR lpBuffer,
 /// LPWSTR *lpFilePart)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFullPathNameW(name: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
+pub extern "system" fn GetFullPathNameW(name: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let buffer = nt_types::wide(buffer);
+    let file_part = nt_types::wide(file_part);
     let bytes = imports::RtlGetFullPathName_U(name, size.saturating_mul(2), buffer, file_part);
     if bytes == 0 {
         base::set_error(err::INVALID_NAME);
@@ -534,17 +634,25 @@ pub extern "system" fn GetFullPathNameW(name: u64, size: u32, buffer: u64, file_
 
 /// `DWORD GetFullPathNameA(...)`: the file part points into the ANSI buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFullPathNameA(name: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
+pub extern "system" fn GetFullPathNameA(name: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let buffer = nt_types::wide(buffer);
+    let file_part = nt_types::wide(file_part);
     let Some(w) = Wide::from_ansi(name) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let Some(out) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let mut fp = 0u64;
-    let n = GetFullPathNameW(w.ptr(), 32800, out.addr(), addr_of(&mut fp));
+    let n = GetFullPathNameW(
+        nt_types::narrow(w.ptr()),
+        32800,
+        nt_types::narrow(out.addr()),
+        nt_types::narrow(addr_of(&mut fp)),
+    );
     if n == 0 || n >= 32800 {
         return n;
     }
     let r = base::to_ansi(out.addr(), n as usize, buffer, size as usize) as u32;
     if file_part != 0 {
-        write_u64(file_part, if fp != 0 && r == n { buffer + (fp - out.addr()) / 2 } else { 0 });
+        write_ptr(file_part, if fp != 0 && r == n { buffer + (fp - out.addr()) / 2 } else { 0 });
     }
     r
 }
@@ -552,12 +660,14 @@ pub extern "system" fn GetFullPathNameA(name: u64, size: u32, buffer: u64, file_
 /// `DWORD GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer)`:
 /// there are no 8.3 names, so an existing path is already long.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLongPathNameW(short: u64, long: u64, size: u32) -> u32 {
+pub extern "system" fn GetLongPathNameW(short: Ptr, long: Ptr, size: u32) -> u32 {
+    let short = nt_types::wide(short);
+    let long = nt_types::wide(long);
     if short == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    if GetFileAttributesW(short) == INVALID_FILE_ATTRIBUTES {
+    if GetFileAttributesW(nt_types::narrow(short)) == INVALID_FILE_ATTRIBUTES {
         return 0;
     }
     base::copy_wide(short, ptr::wcslen(short), long, size as usize) as u32
@@ -565,14 +675,16 @@ pub extern "system" fn GetLongPathNameW(short: u64, long: u64, size: u32) -> u32
 
 /// `DWORD GetShortPathNameW(LPCWSTR lpszLongPath, LPWSTR lpszShortPath, DWORD cchBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetShortPathNameW(long: u64, short: u64, size: u32) -> u32 {
-    GetLongPathNameW(long, short, size)
+pub extern "system" fn GetShortPathNameW(long: Ptr, short: Ptr, size: u32) -> u32 {
+    let long = nt_types::wide(long);
+    let short = nt_types::wide(short);
+    GetLongPathNameW(nt_types::narrow(long), nt_types::narrow(short), size)
 }
 
-fn path_a(input: u64, out: u64, size: u32, f: extern "system" fn(u64, u64, u32) -> u32) -> u32 {
+fn path_a(input: u64, out: u64, size: u32, f: extern "system" fn(Ptr, Ptr, u32) -> u32) -> u32 {
     let Some(w) = Wide::from_ansi(input) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let Some(o) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = f(w.ptr(), o.addr(), 32800);
+    let n = f(nt_types::narrow(w.ptr()), nt_types::narrow(o.addr()), 32800);
     if n == 0 || n >= 32800 {
         return n;
     }
@@ -581,13 +693,17 @@ fn path_a(input: u64, out: u64, size: u32, f: extern "system" fn(u64, u64, u32) 
 
 /// `DWORD GetLongPathNameA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLongPathNameA(short: u64, long: u64, size: u32) -> u32 {
+pub extern "system" fn GetLongPathNameA(short: Ptr, long: Ptr, size: u32) -> u32 {
+    let short = nt_types::wide(short);
+    let long = nt_types::wide(long);
     path_a(short, long, size, GetLongPathNameW)
 }
 
 /// `DWORD GetShortPathNameA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetShortPathNameA(long: u64, short: u64, size: u32) -> u32 {
+pub extern "system" fn GetShortPathNameA(long: Ptr, short: Ptr, size: u32) -> u32 {
+    let long = nt_types::wide(long);
+    let short = nt_types::wide(short);
     path_a(long, short, size, GetShortPathNameW)
 }
 
@@ -599,7 +715,7 @@ fn env_var(name: &str) -> Option<(HeapBlock, usize)> {
         n[i] = c;
     }
     let b = HeapBlock::new(2 * 32768)?;
-    let len = crate::env::GetEnvironmentVariableW(addr_of(&mut n), b.addr(), 32768);
+    let len = crate::env::GetEnvironmentVariableW(nt_types::narrow(addr_of(&mut n)), nt_types::narrow(b.addr()), 32768);
     (len > 0 && len < 32768).then_some((b, len as usize))
 }
 
@@ -607,12 +723,13 @@ fn env_var(name: &str) -> Option<(HeapBlock, usize)> {
 /// `TEMP`, `USERPROFILE`, then the Windows directory, as a full path with
 /// a trailing `\`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTempPathW(size: u32, buffer: u64) -> u32 {
+pub extern "system" fn GetTempPathW(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
     let found = ["TMP", "TEMP", "USERPROFILE"].iter().find_map(|v| env_var(v));
     let Some(full) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let n = match found {
-        Some((b, _)) => GetFullPathNameW(b.addr(), 32799, full.addr(), 0),
-        None => GetWindowsDirectoryW(full.addr(), 32799),
+        Some((b, _)) => GetFullPathNameW(nt_types::narrow(b.addr()), 32799, nt_types::narrow(full.addr()), 0),
+        None => GetWindowsDirectoryW(nt_types::narrow(full.addr()), 32799),
     } as usize;
     if n == 0 || n >= 32799 {
         return 0;
@@ -627,9 +744,10 @@ pub extern "system" fn GetTempPathW(size: u32, buffer: u64) -> u32 {
 
 /// `DWORD GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTempPathA(size: u32, buffer: u64) -> u32 {
+pub extern "system" fn GetTempPathA(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
     let Some(w) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = GetTempPathW(32800, w.addr());
+    let n = GetTempPathW(32800, nt_types::narrow(w.addr()));
     if n == 0 || n >= 32800 {
         return n;
     }
@@ -638,14 +756,16 @@ pub extern "system" fn GetTempPathA(size: u32, buffer: u64) -> u32 {
 
 /// `DWORD GetTempPath2W(DWORD BufferLength, LPWSTR Buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTempPath2W(size: u32, buffer: u64) -> u32 {
-    GetTempPathW(size, buffer)
+pub extern "system" fn GetTempPath2W(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    GetTempPathW(size, nt_types::narrow(buffer))
 }
 
 /// `DWORD GetTempPath2A(DWORD BufferLength, LPSTR Buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTempPath2A(size: u32, buffer: u64) -> u32 {
-    GetTempPathA(size, buffer)
+pub extern "system" fn GetTempPath2A(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    GetTempPathA(size, nt_types::narrow(buffer))
 }
 
 static TEMP_COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -657,7 +777,10 @@ static TEMP_COUNTER: AtomicU32 = AtomicU32::new(0);
 /// documentation's `.TMP` is not what it does); with `uUnique` 0 the file
 /// is created.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out: u64) -> u32 {
+pub extern "system" fn GetTempFileNameW(path: Ptr, prefix: Ptr, unique: u32, out: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let prefix = nt_types::wide(prefix);
+    let out = nt_types::wide(out);
     let plen = ptr::wcslen(path);
     if plen > 260 - 14 {
         base::set_error(err::BUFFER_OVERFLOW);
@@ -694,7 +817,7 @@ pub extern "system" fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out
     for i in 0..0x1_0000u32 {
         let u = ((start + i) & 0xFFFF).max(1);
         write_name(u);
-        let h = file::CreateFileW(out, acc::GENERIC_WRITE, 0, 0, 1, attribute::NORMAL, 0);
+        let h = file::CreateFileW(nt_types::narrow(out), acc::GENERIC_WRITE, 0, 0, 1, attribute::NORMAL, 0);
         if h != base::INVALID_HANDLE_VALUE {
             base::close(h);
             return u;
@@ -709,11 +832,14 @@ pub extern "system" fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out
 
 /// `UINT GetTempFileNameA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTempFileNameA(path: u64, prefix: u64, unique: u32, out: u64) -> u32 {
+pub extern "system" fn GetTempFileNameA(path: Ptr, prefix: Ptr, unique: u32, out: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let prefix = nt_types::wide(prefix);
+    let out = nt_types::wide(out);
     let (Some(p), Some(x), Some(o)) = (Wide::from_ansi(path), Wide::from_ansi(prefix), HeapBlock::new(2 * 270)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let r = GetTempFileNameW(p.ptr(), x.ptr(), unique, o.addr());
+    let r = GetTempFileNameW(nt_types::narrow(p.ptr()), nt_types::narrow(x.ptr()), unique, nt_types::narrow(o.addr()));
     if r != 0 {
         base::to_ansi(o.addr(), ptr::wcslen(o.addr()), out, 260);
     }
@@ -722,15 +848,17 @@ pub extern "system" fn GetTempFileNameA(path: u64, prefix: u64, unique: u32, out
 
 /// `DWORD GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentDirectoryW(size: u32, buffer: u64) -> u32 {
+pub extern "system" fn GetCurrentDirectoryW(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
     imports::RtlGetCurrentDirectory_U(size.saturating_mul(2), buffer) / 2
 }
 
 /// `DWORD GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentDirectoryA(size: u32, buffer: u64) -> u32 {
+pub extern "system" fn GetCurrentDirectoryA(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
     let Some(w) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = GetCurrentDirectoryW(32800, w.addr());
+    let n = GetCurrentDirectoryW(32800, nt_types::narrow(w.addr()));
     if n == 0 || n >= 32800 {
         return n;
     }
@@ -739,16 +867,18 @@ pub extern "system" fn GetCurrentDirectoryA(size: u32, buffer: u64) -> u32 {
 
 /// `BOOL SetCurrentDirectoryW(LPCWSTR lpPathName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetCurrentDirectoryW(name: u64) -> u32 {
+pub extern "system" fn SetCurrentDirectoryW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     let mut us = base::unicode_string(name);
     bool_of(imports::RtlSetCurrentDirectory_U(addr_of(&mut us)))
 }
 
 /// `BOOL SetCurrentDirectoryA(LPCSTR lpPathName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetCurrentDirectoryA(name: u64) -> u32 {
+pub extern "system" fn SetCurrentDirectoryA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => SetCurrentDirectoryW(w.ptr()),
+        Some(w) => SetCurrentDirectoryW(nt_types::narrow(w.ptr())),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -762,22 +892,37 @@ fn system_root() -> (u64, usize) {
 
 /// `UINT GetWindowsDirectoryW(LPWSTR lpBuffer, UINT uSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowsDirectoryW(buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetWindowsDirectoryW(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     let (at, n) = system_root();
     base::copy_wide(at, n, buffer, size as usize) as u32
 }
 
 /// `UINT GetSystemWindowsDirectoryW(LPWSTR lpBuffer, UINT uSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemWindowsDirectoryW(buffer: u64, size: u32) -> u32 {
-    GetWindowsDirectoryW(buffer, size)
+pub extern "system" fn GetSystemWindowsDirectoryW(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    GetWindowsDirectoryW(nt_types::narrow(buffer), size)
 }
 
 /// `UINT GetSystemDirectoryW(LPWSTR lpBuffer, UINT uSize)`: `<root>\System32`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemDirectoryW(buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetSystemDirectoryW(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    under_root(buffer, size, "\\System32")
+}
+
+/// `<root><tail>` into `buffer` of `size` characters, as
+/// `GetSystemDirectoryW` gives it.
+fn under_root(buffer: u64, size: u32, tail: &str) -> u32 {
     let (at, n) = system_root();
-    let tail: [u16; 9] = [b'\\' as u16, 83, 121, 115, 116, 101, 109, 51, 50]; // \System32
+    let mut t = [0u16; 16];
+    let mut len = 0;
+    for c in tail.encode_utf16() {
+        t[len] = c;
+        len += 1;
+    }
+    let tail = &t[..len];
     let total = n + tail.len();
     if total + 1 > size as usize {
         return (total + 1) as u32;
@@ -790,9 +935,9 @@ pub extern "system" fn GetSystemDirectoryW(buffer: u64, size: u32) -> u32 {
     total as u32
 }
 
-fn dir_a(buffer: u64, size: u32, f: extern "system" fn(u64, u32) -> u32) -> u32 {
+fn dir_a(buffer: u64, size: u32, f: extern "system" fn(Ptr, u32) -> u32) -> u32 {
     let Some(w) = HeapBlock::new(2 * 300) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = f(w.addr(), 300);
+    let n = f(nt_types::narrow(w.addr()), 300);
     if n == 0 || n >= 300 {
         return n;
     }
@@ -801,19 +946,62 @@ fn dir_a(buffer: u64, size: u32, f: extern "system" fn(u64, u32) -> u32) -> u32 
 
 /// `UINT GetWindowsDirectoryA(LPSTR lpBuffer, UINT uSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowsDirectoryA(buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetWindowsDirectoryA(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     dir_a(buffer, size, GetWindowsDirectoryW)
 }
 
 /// `UINT GetSystemWindowsDirectoryA(LPSTR lpBuffer, UINT uSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemWindowsDirectoryA(buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetSystemWindowsDirectoryA(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     dir_a(buffer, size, GetWindowsDirectoryW)
+}
+
+/// `UINT GetSystemWow64DirectoryW(LPWSTR lpBuffer, UINT uSize)`:
+/// `<root>\SysWOW64` (D1128), from 64-bit and 32-bit code alike.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemWow64DirectoryW(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    under_root(buffer, size, "\\SysWOW64")
+}
+
+/// `UINT GetSystemWow64DirectoryA(LPSTR lpBuffer, UINT uSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemWow64DirectoryA(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    dir_a(buffer, size, GetSystemWow64DirectoryW)
+}
+
+/// `ERROR_BAD_ARGUMENTS`: a machine with no WoW64 folder (D1128).
+const BAD_ARGUMENTS: u32 = 160;
+/// `IMAGE_FILE_MACHINE_I386`.
+const MACHINE_I386: u16 = 0x014C;
+
+/// `UINT GetSystemWow64Directory2W(LPWSTR lpBuffer, UINT uSize, WORD
+/// ImageFileMachineType)`: only i386 has one here.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemWow64Directory2W(buffer: Ptr, size: u32, machine: u16) -> u32 {
+    if machine != MACHINE_I386 {
+        return fail(BAD_ARGUMENTS);
+    }
+    GetSystemWow64DirectoryW(buffer, size)
+}
+
+/// `UINT GetSystemWow64Directory2A(LPSTR lpBuffer, UINT uSize, WORD
+/// ImageFileMachineType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemWow64Directory2A(buffer: Ptr, size: u32, machine: u16) -> u32 {
+    if machine != MACHINE_I386 {
+        return fail(BAD_ARGUMENTS);
+    }
+    GetSystemWow64DirectoryA(buffer, size)
 }
 
 /// `UINT GetSystemDirectoryA(LPSTR lpBuffer, UINT uSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemDirectoryA(buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetSystemDirectoryA(buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     dir_a(buffer, size, GetSystemDirectoryW)
 }
 
@@ -823,7 +1011,12 @@ pub extern "system" fn GetSystemDirectoryA(buffer: u64, size: u32) -> u32 {
 /// directory, then `PATH`; in the safe mode of [`SetSearchPathMode`] the
 /// current directory comes after the Windows directory.
 #[unsafe(no_mangle)]
-pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
+pub extern "system" fn SearchPathW(path: Ptr, name: Ptr, ext: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let name = nt_types::wide(name);
+    let ext = nt_types::wide(ext);
+    let buffer = nt_types::wide(buffer);
+    let file_part = nt_types::wide(file_part);
     let safe = SEARCH_MODE.load(Ordering::Relaxed) & BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE != 0;
     let order = if safe { &STANDARD_SEARCH_ORDER } else { &SEARCH_PATH_ORDER };
     search(path, name, ext, size, buffer, file_part, order)
@@ -887,7 +1080,15 @@ fn app_dir(out: u64, cap: u32) -> u32 {
 }
 
 /// [`SearchPathW`] with `order` as its directories when it has no path.
-fn search(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64, order: &[SearchDir]) -> u32 {
+pub(crate) fn search(
+    path: u64,
+    name: u64,
+    ext: u64,
+    size: u32,
+    buffer: u64,
+    file_part: u64,
+    order: &[SearchDir],
+) -> u32 {
     if name == 0 || read_u16(name) == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -916,9 +1117,9 @@ pub(crate) fn search_order(order: &[SearchDir], try_dir: TryDir<'_>) -> Option<u
     for &dir in order {
         let n = match dir {
             SearchDir::Application => app_dir(dirs.addr(), 1024),
-            SearchDir::Current => GetCurrentDirectoryW(1024, dirs.addr()),
-            SearchDir::System => GetSystemDirectoryW(dirs.addr(), 1024),
-            SearchDir::Windows => GetWindowsDirectoryW(dirs.addr(), 1024),
+            SearchDir::Current => GetCurrentDirectoryW(1024, nt_types::narrow(dirs.addr())),
+            SearchDir::System => GetSystemDirectoryW(nt_types::narrow(dirs.addr()), 1024),
+            SearchDir::Windows => GetWindowsDirectoryW(nt_types::narrow(dirs.addr()), 1024),
             SearchDir::Path => {
                 let found = env_var("PATH").and_then(|(b, _)| search_list(b.addr(), try_dir));
                 if found.is_some() {
@@ -972,11 +1173,16 @@ pub(crate) fn search_with(
         ptr::copy(at, ext, 2 * elen as u64);
         at += 2 * elen as u64;
         ptr::write_u16(at, 0);
-        let a = GetFileAttributesW(cand.addr());
+        let a = GetFileAttributesW(nt_types::narrow(cand.addr()));
         if a == INVALID_FILE_ATTRIBUTES || a & attribute::DIRECTORY != 0 {
             return None;
         }
-        Some(GetFullPathNameW(cand.addr(), size, buffer, file_part))
+        Some(GetFullPathNameW(
+            nt_types::narrow(cand.addr()),
+            size,
+            nt_types::narrow(buffer),
+            nt_types::narrow(file_part),
+        ))
     };
     match each(&try_dir) {
         Some(n) => n,
@@ -1006,20 +1212,32 @@ fn search_list(list: u64, try_dir: TryDir<'_>) -> Option<u32> {
 
 /// `DWORD SearchPathA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SearchPathA(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
+pub extern "system" fn SearchPathA(path: Ptr, name: Ptr, ext: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let name = nt_types::wide(name);
+    let ext = nt_types::wide(ext);
+    let buffer = nt_types::wide(buffer);
+    let file_part = nt_types::wide(file_part);
     let (Some(p), Some(n), Some(e), Some(o)) =
         (Wide::from_ansi(path), Wide::from_ansi(name), Wide::from_ansi(ext), HeapBlock::new(2 * 32800))
     else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
     let mut fp = 0u64;
-    let r = SearchPathW(p.ptr(), n.ptr(), e.ptr(), 32800, o.addr(), addr_of(&mut fp));
+    let r = SearchPathW(
+        nt_types::narrow(p.ptr()),
+        nt_types::narrow(n.ptr()),
+        nt_types::narrow(e.ptr()),
+        32800,
+        nt_types::narrow(o.addr()),
+        nt_types::narrow(addr_of(&mut fp)),
+    );
     if r == 0 || r >= 32800 {
         return r;
     }
     let a = base::to_ansi(o.addr(), r as usize, buffer, size as usize) as u32;
     if file_part != 0 {
-        write_u64(file_part, if fp != 0 && a == r { buffer + (fp - o.addr()) / 2 } else { 0 });
+        write_ptr(file_part, if fp != 0 && a == r { buffer + (fp - o.addr()) / 2 } else { 0 });
     }
     a
 }
@@ -1028,7 +1246,9 @@ pub extern "system" fn SearchPathA(path: u64, name: u64, ext: u64, size: u32, bu
 /// is compressed, so the size, except for a sparse file: its allocation
 /// (D302).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCompressedFileSizeW(name: u64, high: u64) -> u32 {
+pub extern "system" fn GetCompressedFileSizeW(name: Ptr, high: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let high = nt_types::wide(high);
     match full_attributes(name) {
         Ok(n) => {
             // FILE_NETWORK_OPEN_INFORMATION: AllocationSize, EndOfFile,
@@ -1048,9 +1268,11 @@ pub extern "system" fn GetCompressedFileSizeW(name: u64, high: u64) -> u32 {
 
 /// `DWORD GetCompressedFileSizeA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCompressedFileSizeA(name: u64, high: u64) -> u32 {
+pub extern "system" fn GetCompressedFileSizeA(name: Ptr, high: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let high = nt_types::wide(high);
     match Wide::from_ansi(name) {
-        Some(w) => GetCompressedFileSizeW(w.ptr(), high),
+        Some(w) => GetCompressedFileSizeW(nt_types::narrow(w.ptr()), nt_types::narrow(high)),
         None => {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             u32::MAX
@@ -1061,7 +1283,8 @@ pub extern "system" fn GetCompressedFileSizeA(name: u64, high: u64) -> u32 {
 /// `BOOL NeedCurrentDirectoryForExePathW(LPCWSTR ExeName)`: TRUE unless the
 /// name has a path or `NoDefaultCurrentDirectoryInExePath` is set.
 #[unsafe(no_mangle)]
-pub extern "system" fn NeedCurrentDirectoryForExePathW(name: u64) -> u32 {
+pub extern "system" fn NeedCurrentDirectoryForExePathW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     if (0..ptr::wcslen(name)).any(|i| GuestPtr::<u16>::new(name).add(i).read() == b'\\' as u16) {
         return TRUE;
     }
@@ -1070,9 +1293,10 @@ pub extern "system" fn NeedCurrentDirectoryForExePathW(name: u64) -> u32 {
 
 /// `BOOL NeedCurrentDirectoryForExePathA(LPCSTR ExeName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NeedCurrentDirectoryForExePathA(name: u64) -> u32 {
+pub extern "system" fn NeedCurrentDirectoryForExePathA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => NeedCurrentDirectoryForExePathW(w.ptr()),
+        Some(w) => NeedCurrentDirectoryForExePathW(nt_types::narrow(w.ptr())),
         None => TRUE,
     }
 }

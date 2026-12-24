@@ -18,6 +18,14 @@
 //!                                        oracle = no           (optional: a self-checking program for
 //!                                                               functions the installed Wine lacks; it has
 //!                                                               no goldens and must exit 0, D49)
+//!                                        golden-of = msvcrt_stdio
+//!                                                              (optional: the goldens are that case's, recorded
+//!                                                               from the same program's x64 build; a 32-bit
+//!                                                               twin must print what it does, D1150)
+//!                                        golden-line = stride 48 => stride 32
+//!                                                              (optional, repeatable, with `golden-of`: a line
+//!                                                               of that golden stdout which the pointer's size
+//!                                                               changes, and what the twin prints for it)
 //!                                        profiles = nested-wayland native-windows
 //!                                                              (optional, default `no-display`: the M9 host
 //!                                                               profiles the case is valid under, see
@@ -139,6 +147,11 @@ pub struct Case {
     pub compare: Vec<String>,
     /// False for a self-checking case with no goldens (D49).
     pub oracle: bool,
+    /// The case whose goldens this one's output is compared with
+    /// (`golden-of`, D1150) when it has none of its own.
+    pub golden_of: Option<PathBuf>,
+    /// The lines of that golden stdout that differ here (`golden-line`).
+    pub golden_lines: Vec<(String, String)>,
     /// More files of the source that go next to the exe in `C:\app` (test
     /// DLLs, corpus companions), at their own relative paths.
     pub files: Vec<String>,
@@ -200,6 +213,34 @@ pub fn parse_capture(v: &str) -> Result<Capture> {
 }
 
 impl Case {
+    /// The directory of the goldens: the case's own, or its `golden-of`'s.
+    pub fn expected_dir(&self) -> PathBuf {
+        self.golden_of.as_ref().unwrap_or(&self.dir).join("expected")
+    }
+
+    /// The golden stdout `text` with the `golden-line` lines replaced; each
+    /// must be there.
+    pub fn golden_stdout(&self, text: Vec<u8>) -> Result<Vec<u8>> {
+        if self.golden_lines.is_empty() {
+            return Ok(text);
+        }
+        let mut lines: Vec<Vec<u8>> = text.split_inclusive(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+        for (from, to) in &self.golden_lines {
+            let mut found = false;
+            for line in &mut lines {
+                let end = line.iter().rposition(|b| !b"\r\n".contains(b)).map_or(0, |i| i + 1);
+                if line[..end] == *from.as_bytes() {
+                    line.splice(..end, to.bytes());
+                    found = true;
+                }
+            }
+            if !found {
+                return Err(format!("{}/case.txt: golden-line: no line {from:?} in the golden stdout", self.name));
+            }
+        }
+        Ok(lines.concat())
+    }
+
     /// The Windows exit code a self-checking run must end with.
     pub fn expected_exit(&self) -> u32 {
         self.expect_exit.unwrap_or(0)
@@ -499,6 +540,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut xfail: Vec<String> = Vec::new();
         let mut second_launch: Option<Vec<String>> = None;
         let mut captures: Vec<Capture> = Vec::new();
+        let (mut golden_of, mut golden_lines) = (None, Vec::new());
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -532,6 +574,18 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                         "no" => false,
                         _ => return Err(at("oracle must be yes or no".into())),
                     }
+                }
+                "golden-of" => {
+                    let of = v.trim();
+                    if !is_check_id(of) || !base.join(of).join("case.txt").is_file() {
+                        return Err(at(format!("golden-of: no case {of:?}")));
+                    }
+                    golden_of = Some(base.join(of));
+                }
+                "golden-line" => {
+                    let (from, to) =
+                        v.split_once(" => ").ok_or_else(|| at("golden-line takes <golden line> => <line>".into()))?;
+                    golden_lines.push((from.trim_start().to_string(), to.to_string()));
                 }
                 "compare" => {
                     compare = v.split_whitespace().map(String::from).collect();
@@ -630,6 +684,12 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 "{name}/case.txt: physical-evidence and the physical-audio profile go together (D529)"
             ));
         }
+        if golden_of.is_some() && (!use_oracle || dir.join("expected").exists()) {
+            return Err(format!("{name}/case.txt: golden-of is for a case with neither goldens nor oracle = no"));
+        }
+        if golden_of.is_none() && !golden_lines.is_empty() {
+            return Err(format!("{name}/case.txt: golden-line needs golden-of"));
+        }
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
         }
@@ -682,6 +742,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             stdin,
             compare,
             oracle: use_oracle,
+            golden_of,
+            golden_lines,
             files,
             source,
             inputs,
@@ -829,8 +891,10 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     for case in cases.iter().filter(|c| {
         if !c.oracle {
             println!("{}: no oracle (self-checking)", c.name);
+        } else if let Some(of) = &c.golden_of {
+            println!("{}: the goldens are {}'s", c.name, of.file_name().unwrap_or_default().to_string_lossy());
         }
-        c.oracle
+        c.oracle && c.golden_of.is_none()
     }) {
         let drive_c = prefix.join("drive_c");
         let (work, app) = (drive_c.join("work"), drive_c.join("app"));
@@ -929,6 +993,21 @@ mod tests {
         assert_eq!(get("CurrentMajorVersionNumber"), Some(("REG_DWORD", "10")));
         assert_eq!(get("CurrentMinorVersionNumber"), Some(("REG_DWORD", "0")));
         assert!(get("Version").is_none());
+    }
+
+    /// A 32-bit twin is compared with the x64 program's goldens, less the
+    /// lines the pointer's size changes (D1150).
+    #[test]
+    fn a_case_can_have_another_ones_goldens() {
+        let base = "exe = a.exe\nsince = M1\n";
+        assert!(load("g-none", &format!("{base}golden-of = missing\n")).is_err());
+        assert!(load("g-line", &format!("{base}golden-line = a => b\n")).is_err());
+        assert!(load("g-no", &format!("{base}oracle = no\ngolden-of = c\n")).is_err());
+        let c = load("g", &format!("{base}golden-of = c\ngolden-line = size 8 => size 4\n")).unwrap().remove(0);
+        assert_eq!(c.expected_dir(), c.dir.join("expected"));
+        assert_eq!(c.golden_stdout(b"x\r\nsize 8\r\nsize 80\r\n".to_vec()).unwrap(), b"x\r\nsize 4\r\nsize 80\r\n");
+        assert_eq!(c.golden_stdout(b"size 8".to_vec()).unwrap(), b"size 4");
+        assert!(c.golden_stdout(b"x\r\n".to_vec()).is_err());
     }
 
     #[test]

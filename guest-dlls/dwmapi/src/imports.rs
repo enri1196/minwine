@@ -6,12 +6,12 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlQueryPerformanceCounter(counter: u64) -> u8;
-    fn RtlQueryPerformanceFrequency(frequency: u64) -> u8;
-    fn NtDelayExecution(alertable: u8, interval: u64) -> u32;
+    fn RtlQueryPerformanceCounter(counter: Ptr) -> u8;
+    fn RtlQueryPerformanceFrequency(frequency: Ptr) -> u8;
+    fn NtDelayExecution(alertable: u8, interval: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn IsWindow(hwnd: u64) -> u32;
-    fn EnumDisplaySettingsW(device: u64, mode: u32, devmode: u64) -> u32;
+    fn IsWindow(hwnd: SPtr) -> u32;
+    fn EnumDisplaySettingsW(device: Ptr, mode: u32, devmode: Ptr) -> u32;
 }

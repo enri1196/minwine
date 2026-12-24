@@ -213,12 +213,17 @@ static LRESULT CALLBACK nop(int code, WPARAM wp, LPARAM lp) { return CallNextHoo
 
 // A global hook needs the module of a DLL (D1094): hook_dll.dll's procedure
 // calls `proc`. One at a time.
+#ifdef __i386__
+#define HOOK_DLL L"m11_wow64_hook_dll.dll"
+#else
+#define HOOK_DLL L"hook_dll.dll"
+#endif
 static HMODULE dll;
 static HOOKPROC dll_proc;
 
 static HHOOK global_hook(int id, HOOKPROC proc) {
     if (!dll) {
-        dll = LoadLibraryW(L"hook_dll.dll");
+        dll = LoadLibraryW(HOOK_DLL);
         dll_proc = (HOOKPROC)(void *)GetProcAddress(dll, "hook_proc");
     }
     void (*forward)(HOOKPROC) = (void (*)(HOOKPROC))(void *)GetProcAddress(dll, "hook_forward");
@@ -427,8 +432,8 @@ static void hook_text_check(void) {
     // A list that keeps no strings has the program's own values there.
     a = SetWindowsHookExA(WH_CALLWNDPROC, call_a, NULL, tid);
     HWND data = CreateWindowExW(0, L"LISTBOX", L"", WS_POPUP | LBS_OWNERDRAWFIXED, 1, 2, 30, 40, 0, 0, self, 0);
-    SendMessageW(data, LB_ADDSTRING, 0, 0x7ffe00001234);
-    check("an item that is no string", SendMessageW(data, LB_GETITEMDATA, 0, 0) == 0x7ffe00001234);
+    SendMessageW(data, LB_ADDSTRING, 0, (LPARAM)0x7ffe00001234);
+    check("an item that is no string", SendMessageW(data, LB_GETITEMDATA, 0, 0) == (LRESULT)0x7ffe00001234);
     DestroyWindow(data);
     UnhookWindowsHookEx(a);
     target = unicode;
@@ -634,9 +639,9 @@ static void heap_walk_check(void) {
             // Only a busy block's reserved words are written, never hMem.
             const DWORD *words = (const DWORD *)&e.Block;
             int is_busy = e.wFlags == PROCESS_HEAP_ENTRY_BUSY;
-            fields &= words[0] == 0xcccccccc && words[1] == 0xcccccccc && words[5] == 0xcccccccc;
-            for (int i = 2; i < 5; i++)
-                fields &= words[i] == (is_busy ? 0 : 0xcccccccc);
+            const int first = sizeof(HANDLE) / sizeof *words;
+            for (int i = 0; i < (int)(sizeof e.Block / sizeof *words); i++)
+                fields &= words[i] == (is_busy && i >= first && i < first + 3 ? 0 : 0xcccccccc);
             if (is_busy) {
                 busy++;
                 sized &= HeapSize(heap, 0, at) == e.cbData;
@@ -766,8 +771,9 @@ static void pixel_formats(void) {
         check("DescribePixelFormat is wglDescribePixelFormat", n == describe(dc, 1, sizeof p, &p));
         check("GetPixelFormat is wglGetPixelFormat", cur == get(dc));
     } else {
-        check("DescribePixelFormat without a WGL", n == 0 && en == ERROR_PROC_NOT_FOUND);
-        check("GetPixelFormat without a WGL", cur == 0 && ec == ERROR_PROC_NOT_FOUND);
+        DWORD error = gl ? ERROR_PROC_NOT_FOUND : ERROR_MOD_NOT_FOUND;
+        check("DescribePixelFormat without a WGL", n == 0 && en == error);
+        check("GetPixelFormat without a WGL", cur == 0 && ec == error);
     }
     DeleteDC(dc);
 }

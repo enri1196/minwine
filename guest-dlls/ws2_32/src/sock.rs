@@ -5,6 +5,7 @@
 //! family first), and translates the answer back.
 
 use core::mem::size_of;
+use nt_types::{Ptr, SPtr};
 
 use alloc::vec::Vec;
 
@@ -98,15 +99,18 @@ fn wsa_socket(af: i32, ty: i32, protocol: i32, info_at: u64, group: u32, flags: 
     create(f, k, p, flags & WSA_FLAG_NO_HANDLE_INHERIT == 0)
 }
 
-pub extern "system" fn WSASocketW(af: i32, ty: i32, protocol: i32, info: u64, group: u32, flags: u32) -> u64 {
+pub extern "system" fn WSASocketW(af: i32, ty: i32, protocol: i32, info: Ptr, group: u32, flags: u32) -> u64 {
+    let info = nt_types::wide(info);
     socket_result(wsa_socket(af, ty, protocol, info, group, flags))
 }
 
-pub extern "system" fn WSASocketA(af: i32, ty: i32, protocol: i32, info: u64, group: u32, flags: u32) -> u64 {
+pub extern "system" fn WSASocketA(af: i32, ty: i32, protocol: i32, info: Ptr, group: u32, flags: u32) -> u64 {
+    let info = nt_types::wide(info);
     socket_result(wsa_socket(af, ty, protocol, info, group, flags))
 }
 
-pub extern "system" fn closesocket(s: u64) -> i32 {
+pub extern "system" fn closesocket(s: SPtr) -> i32 {
+    let s = nt_types::wide_s(s);
     int(started().and_then(|()| check(gate(s, op::CLOSE, &[], 0, 0, 0))).map(|()| 0))
 }
 
@@ -136,7 +140,9 @@ fn sockaddr_out(a: &Addr, name: u64, namelen: u64) -> R<()> {
     Ok(())
 }
 
-pub extern "system" fn bind(s: u64, name: u64, len: i32) -> i32 {
+pub extern "system" fn bind(s: SPtr, name: Ptr, len: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let name = nt_types::wide(name);
     int(started().and_then(|()| {
         let a = sockaddr_in(name, len)?;
         check(gate(s, op::BIND, &a.encode(), 0, 0, 0)).map(|()| 0)
@@ -145,7 +151,9 @@ pub extern "system" fn bind(s: u64, name: u64, len: i32) -> i32 {
 
 /// `connect`: a blocking socket waits (D749 item 3); a non-blocking one
 /// fails with `WSAEWOULDBLOCK` while the connect is in progress (item 4).
-pub extern "system" fn connect(s: u64, name: u64, len: i32) -> i32 {
+pub extern "system" fn connect(s: SPtr, name: Ptr, len: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let name = nt_types::wide(name);
     int(started().and_then(|()| {
         let a = sockaddr_in(name, len)?;
         check(gate(s, op::CONNECT, &a.encode(), 0, 0, 0)).map(|()| 0)
@@ -159,9 +167,15 @@ pub extern "system" fn connect(s: u64, name: u64, len: i32) -> i32 {
 /// `WSAEPROTONOSUPPORT` ("not supported by the service provider"), a flow
 /// specification `WSAEOPNOTSUPP` ("cannot be satisfied"), and the callee
 /// data's `len` is 0 after the connect (no data came back).
-pub extern "system" fn WSAConnect(s: u64, name: u64, len: i32, caller: u64, callee: u64, sqos: u64, gqos: u64) -> i32 {
+pub extern "system" fn WSAConnect(s: SPtr, name: Ptr, len: i32, caller: Ptr, callee: Ptr, sqos: Ptr, gqos: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let name = nt_types::wide(name);
+    let caller = nt_types::wide(caller);
+    let callee = nt_types::wide(callee);
+    let sqos = nt_types::wide(sqos);
+    let gqos = nt_types::wide(gqos);
     int(started().and_then(|()| {
-        // `WSABUF`: `ULONG len` at 0, the buffer at 8.
+        // `WSABUF.len` is its first field.
         if caller != 0 && ptr::GuestPtr::<u32>::new(caller).read() != 0 {
             return Err(WSAEPROTONOSUPPORT);
         }
@@ -177,7 +191,8 @@ pub extern "system" fn WSAConnect(s: u64, name: u64, len: i32, caller: u64, call
     }))
 }
 
-pub extern "system" fn listen(s: u64, backlog: i32) -> i32 {
+pub extern "system" fn listen(s: SPtr, backlog: i32) -> i32 {
+    let s = nt_types::wide_s(s);
     int(started().and_then(|()| check(gate(s, op::LISTEN, &backlog.to_le_bytes(), 0, 0, 0)).map(|()| 0)))
 }
 
@@ -205,7 +220,10 @@ fn accept_(s: u64, addr: u64, addrlen: u64) -> R<u64> {
 }
 
 /// `accept`: the new socket has the listening socket's properties (Learn).
-pub extern "system" fn accept(s: u64, addr: u64, addrlen: u64) -> u64 {
+pub extern "system" fn accept(s: SPtr, addr: Ptr, addrlen: Ptr) -> u64 {
+    let s = nt_types::wide_s(s);
+    let addr = nt_types::wide(addr);
+    let addrlen = nt_types::wide(addrlen);
     socket_result(accept_(s, addr, addrlen))
 }
 
@@ -221,15 +239,22 @@ fn name(s: u64, which: u32, name: u64, namelen: u64) -> R<i32> {
     Ok(0)
 }
 
-pub extern "system" fn getsockname(s: u64, n: u64, namelen: u64) -> i32 {
+pub extern "system" fn getsockname(s: SPtr, n: Ptr, namelen: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let n = nt_types::wide(n);
+    let namelen = nt_types::wide(namelen);
     int(name(s, 0, n, namelen))
 }
 
-pub extern "system" fn getpeername(s: u64, n: u64, namelen: u64) -> i32 {
+pub extern "system" fn getpeername(s: SPtr, n: Ptr, namelen: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let n = nt_types::wide(n);
+    let namelen = nt_types::wide(namelen);
     int(name(s, 1, n, namelen))
 }
 
-pub extern "system" fn shutdown(s: u64, how: i32) -> i32 {
+pub extern "system" fn shutdown(s: SPtr, how: i32) -> i32 {
+    let s = nt_types::wide_s(s);
     int(started().and_then(|()| {
         let h = proto::shutdown_how(how)?;
         check(gate(s, op::SHUTDOWN, &h.to_le_bytes(), 0, 0, 0)).map(|()| 0)
@@ -274,11 +299,16 @@ fn transmit(s: u64, buf: u64, len: i32, flags: i32, to: Option<Addr>) -> R<i32> 
     Ok(sent as i32)
 }
 
-pub extern "system" fn send(s: u64, buf: u64, len: i32, flags: i32) -> i32 {
+pub extern "system" fn send(s: SPtr, buf: Ptr, len: i32, flags: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let buf = nt_types::wide(buf);
     int(started().and_then(|()| transmit(s, buf, len, flags, None)))
 }
 
-pub extern "system" fn sendto(s: u64, buf: u64, len: i32, flags: i32, to: u64, tolen: i32) -> i32 {
+pub extern "system" fn sendto(s: SPtr, buf: Ptr, len: i32, flags: i32, to: Ptr, tolen: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let buf = nt_types::wide(buf);
+    let to = nt_types::wide(to);
     int(started().and_then(|()| {
         let to = if to == 0 { None } else { Some(sockaddr_in(to, tolen)?) };
         transmit(s, buf, len, flags, to)
@@ -320,11 +350,17 @@ fn receive(s: u64, buf: u64, len: i32, flags: i32, from: u64, fromlen: u64) -> R
     Ok(got as i32)
 }
 
-pub extern "system" fn recv(s: u64, buf: u64, len: i32, flags: i32) -> i32 {
+pub extern "system" fn recv(s: SPtr, buf: Ptr, len: i32, flags: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let buf = nt_types::wide(buf);
     int(receive(s, buf, len, flags, 0, 0))
 }
 
-pub extern "system" fn recvfrom(s: u64, buf: u64, len: i32, flags: i32, from: u64, fromlen: u64) -> i32 {
+pub extern "system" fn recvfrom(s: SPtr, buf: Ptr, len: i32, flags: i32, from: Ptr, fromlen: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let buf = nt_types::wide(buf);
+    let from = nt_types::wide(from);
+    let fromlen = nt_types::wide(fromlen);
     int(receive(s, buf, len, flags, from, fromlen))
 }
 
@@ -336,7 +372,9 @@ fn option_for(s: u64, level: i32, name: i32) -> R<Opt> {
     Ok(o)
 }
 
-pub extern "system" fn setsockopt(s: u64, level: i32, name: i32, val: u64, len: i32) -> i32 {
+pub extern "system" fn setsockopt(s: SPtr, level: i32, name: i32, val: Ptr, len: i32) -> i32 {
+    let s = nt_types::wide_s(s);
+    let val = nt_types::wide(val);
     int(started().and_then(|()| {
         if val == 0 || len < 0 {
             return Err(WSAEFAULT);
@@ -358,7 +396,10 @@ pub extern "system" fn setsockopt(s: u64, level: i32, name: i32, val: u64, len: 
     }))
 }
 
-pub extern "system" fn getsockopt(s: u64, level: i32, name: i32, val: u64, lenp: u64) -> i32 {
+pub extern "system" fn getsockopt(s: SPtr, level: i32, name: i32, val: Ptr, lenp: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let val = nt_types::wide(val);
+    let lenp = nt_types::wide(lenp);
     int(started().and_then(|()| {
         if val == 0 || lenp == 0 {
             return Err(WSAEFAULT);
@@ -387,7 +428,9 @@ fn ioctl(s: u64, cmd: u32, arg: u32) -> R<u32> {
 
 /// `ioctlsocket(FIONBIO | FIONREAD | SIOCATMARK)`; any other command is
 /// `WSAEINVAL` (D749 item 4).
-pub extern "system" fn ioctlsocket(s: u64, cmd: i32, argp: u64) -> i32 {
+pub extern "system" fn ioctlsocket(s: SPtr, cmd: i32, argp: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let argp = nt_types::wide(argp);
     int(started().and_then(|()| {
         if argp == 0 {
             return Err(WSAEFAULT);
@@ -447,16 +490,22 @@ fn interface_list(s: u64, out: u64, outlen: u32, returned: u64) -> R<()> {
 /// `WSAEOPNOTSUPP` (D749 item 12).
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn WSAIoctl(
-    s: u64,
+    s: SPtr,
     code: u32,
-    inbuf: u64,
+    inbuf: Ptr,
     inlen: u32,
-    outbuf: u64,
+    outbuf: Ptr,
     outlen: u32,
-    returned: u64,
-    overlapped: u64,
-    completion: u64,
+    returned: Ptr,
+    overlapped: Ptr,
+    completion: Ptr,
 ) -> i32 {
+    let s = nt_types::wide_s(s);
+    let inbuf = nt_types::wide(inbuf);
+    let outbuf = nt_types::wide(outbuf);
+    let returned = nt_types::wide(returned);
+    let overlapped = nt_types::wide(overlapped);
+    let completion = nt_types::wide(completion);
     int(started().and_then(|()| {
         if overlapped != 0 || completion != 0 {
             return Err(WSAEOPNOTSUPP);
@@ -500,7 +549,9 @@ const CURRENT_PROCESS: u64 = !0;
 /// `WSADuplicateSocketW` for the calling process only (D749 item 11): a
 /// duplicate handle in `dwProviderReserved` that `WSASocket` returns once.
 /// Another process is `WSAEINVAL`, a recorded limit.
-pub extern "system" fn WSADuplicateSocketW(s: u64, pid: u32, out: u64) -> i32 {
+pub extern "system" fn WSADuplicateSocketW(s: SPtr, pid: u32, out: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let out = nt_types::wide(out);
     int(started().and_then(|()| {
         if out == 0 {
             return Err(WSAEFAULT);

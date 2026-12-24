@@ -8,6 +8,7 @@
 //! finished runs, which the thread raises under the lock and wakes.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use mm::timer::{self as tm, Action, Fire, Kill, Table};
 
@@ -159,7 +160,7 @@ fn run(f: Fire) {
 }
 
 /// The timer thread (D505 item 3).
-extern "system" fn thread(_param: u64) -> u32 {
+extern "system" fn thread(_param: Ptr) -> u32 {
     let command = COMMAND.load(Ordering::Acquire);
     let timer = TIMER.load(Ordering::Acquire);
     loop {
@@ -193,7 +194,7 @@ fn wait_until(command: u64, timer: u64, deadline: u64, now: u64) {
     let left = deadline.saturating_sub(now).max(1);
     let mut due = -(left.min(i64::MAX as u64) as i64);
     if k::SetWaitableTimer(timer, ptr::addr_of(&mut due), 0, 0, 0, 0) != 0 {
-        let handles = [command, timer];
+        let handles = [command, timer].map(nt_types::narrow);
         k::WaitForMultipleObjects(2, handles.as_ptr() as u64, 0, INFINITE);
     } else {
         let ms = left.div_ceil(mm::time::TICKS_PER_MS).min(u64::from(INFINITE - 1)) as u32;

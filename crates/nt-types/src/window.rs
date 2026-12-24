@@ -619,6 +619,31 @@ pub mod gdi_dc {
     /// gdiplus.dll's GdipDrawRectangleI (D746): the rectangle in world
     /// units and the pen's width as [`GP_LINE`]'s, as `f32` bits.
     pub const GP_FRAME: u64 = 37;
+    /// `[hdc, which, out*]`: GetViewportOrgEx (0), GetWindowOrgEx (1),
+    /// GetBrushOrgEx (3), GetCurrentPositionEx (4) as [`POINT`]'s, and
+    /// GetDCOrgEx (5) (D1139).
+    pub const GET_POINT: u64 = 38;
+    /// `[hrgn, rect*]`: GetRgnBox; the region's type (D1139).
+    pub const RGN_BOX: u64 = 39;
+    /// `[hpal, start, count, entries*]`: GetPaletteEntries; without a
+    /// buffer the number of entries (D1139).
+    pub const PALETTE_ENTRIES: u64 = 40;
+    /// `[]`: CreateHalftonePalette (D1139).
+    pub const HALFTONE: u64 = 41;
+    /// `[hbitmap, count, bits*]`: GetBitmapBits; without a buffer the size
+    /// (D1139).
+    pub const BITMAP_BITS: u64 = 42;
+    /// `[hdc, op, hrgn, hbrush, w, h]`: FillRgn (0), FrameRgn (1), PaintRgn
+    /// (2) or InvertRgn (3) (D1139).
+    pub const RGN_PAINT: u64 = 43;
+    /// `[hdc, close, l, t, r, b, x1, y1, x2, y2]`: Arc (0), Chord (1) or Pie
+    /// (2) (D1139).
+    pub const ARC: u64 = 44;
+    /// `[hdc, x, y, color, type]`: ExtFloodFill (D1139).
+    pub const FLOOD: u64 = 45;
+    /// `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my, rop4]`:
+    /// MaskBlt (D1139).
+    pub const MASK_BLT: u64 = 46;
 }
 
 crate::abi_struct! {
@@ -844,6 +869,11 @@ pub mod dinput {
     /// `[id]`: SendDeviceData's answer (its count is set to 0 when the
     /// answer is E_NOTIMPL).
     pub const SEND: u64 = 19;
+
+    /// The size [`DATA`] takes and writes for a DIDEVICEOBJECTDATA: x64's,
+    /// for a 32-bit DLL too, which drops the high half of each `uAppData`
+    /// (the thunk area could not hold every record).
+    pub const RECORD: u32 = 24;
 
     /// The most records one device keeps, whatever DIPROP_BUFFERSIZE asks
     /// (minwine's bound on memory): [`DATA`]'s count never exceeds it, so a
@@ -1524,7 +1554,7 @@ pub mod imm {
     use crate::abi::InputContext;
 
     crate::abi_struct! {
-        #[layout(size = 64, no_padding, plain)]
+        #[layout(size = 64, x86 = 64, no_padding, plain)]
         /// One of [`LockedImc`]'s sub-blocks (D417, D696): `dwSize` 64,
         /// then zero. Written by runtime `imm.rs` `write_block` at the
         /// first lock. Before: nt-layer `imm.rs` `SUB_BLOCK` (64), the size
@@ -1532,8 +1562,8 @@ pub mod imm {
         #[repr(C)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct ImcSubBlock {
-            pub size: u32 = 0,
-            pub _rest: [u8; 60] = 4,
+            pub size: u32 = 0 | 0,
+            pub _rest: [u8; 60] = 4 | 4,
         }
     }
 
@@ -1543,19 +1573,23 @@ pub mod imm {
     }
 
     crate::abi_struct! {
-        #[layout(size = 608, no_padding)]
+        #[layout(size = 608, x86 = 608, no_padding)]
         /// ImmLockIMC's block (D417, D696): allocated and freed by imm32
         /// (608 bytes of the process heap), written by the host (the
         /// [`InputContext`] nt-layer builds, at the first lock and after
         /// every setter; the sub-blocks at the first lock), read by the
         /// program. `hCompStr` to `hPrivate` hold the sub-blocks'
-        /// addresses. Before: nt-layer `imm.rs` `BLOCK_SIZE` (352 + 4 *
-        /// 64), which imm32's `BLOCK_SIZE` (608) repeated.
+        /// addresses. A 32-bit program's [`InputContext`] is 32 bytes
+        /// shorter; its sub-blocks stay at 352 (D1143). Before: nt-layer
+        /// `imm.rs` `BLOCK_SIZE` (352 + 4 * 64), which imm32's
+        /// `BLOCK_SIZE` (608) repeated.
         #[repr(C)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct LockedImc {
-            pub input_context: InputContext = 0,
-            pub sub_blocks: [ImcSubBlock; 4] = 352,
+            pub input_context: InputContext = 0 | 0,
+            /// The hole after a 32-bit [`InputContext`].
+            pub _pad: [u8; crate::pick(0, 32)] = 352 | 320,
+            pub sub_blocks: [ImcSubBlock; 4] = 352 | 352,
         }
     }
 }
@@ -2679,4 +2713,14 @@ crate::abi_struct! {
         /// 1 when the bar shows.
         pub shown: u32 = 24,
     }
+}
+
+/// The window bytes of a dialog (`winuser.h`'s `DWLP_*` offsets): three
+/// pointer-sized values, 4 bytes each in 32-bit code.
+pub mod dwlp {
+    pub const MSGRESULT: i32 = 0;
+    pub const DLGPROC: i32 = crate::pick(8, 4) as i32;
+    pub const USER: i32 = crate::pick(16, 8) as i32;
+    /// The first byte after them (`DLGWINDOWEXTRA` is 30 in both).
+    pub const PRIVATE: i32 = crate::pick(24, 12) as i32;
 }

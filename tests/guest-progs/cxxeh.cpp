@@ -328,7 +328,7 @@ static void run_all() {
     rethrow_and_nested();
 }
 
-static DWORD thread_main(void *) {
+static DWORD __stdcall thread_main(void *) {
     out("thread\n");
     run_all();
     return 0;

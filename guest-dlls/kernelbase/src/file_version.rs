@@ -4,6 +4,7 @@ use crate::imports::{HeapBlock, ProcessHeap};
 use crate::{file, process};
 use alloc::vec::Vec;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32};
+use nt_types::Ptr;
 // Shared with the host through `pe_core` (D682 item 5): kernelbase uses
 // `version` and `resource`; the host also uses `first_resource`.
 pub(crate) use pe_core::resource_file;
@@ -38,13 +39,13 @@ fn with_file<T>(name: u64, flags: u32, search: bool, f: impl FnOnce(u64) -> Opti
         None
     };
     let name = found.as_ref().map_or(name, |b| b.addr());
-    let h = file::CreateFileW(name, 0x80000000, 7, 0, 3, 0, 0);
+    let h = file::CreateFileW(nt_types::narrow(name), 0x80000000, 7, 0, 3, 0, 0);
     if h == u64::MAX {
         return None;
     }
     let result = f(h);
     let e = ptr::last_error();
-    process::CloseHandle(h);
+    process::CloseHandle(nt_types::narrow(h));
     base::set_error(e);
     result
 }
@@ -55,11 +56,18 @@ fn read_at(h: u64, at: u64, buf: &mut [u8]) -> Option<()> {
     if buf.is_empty() {
         return Some(());
     }
-    if file::SetFilePointerEx(h, at as i64, 0, 0) == 0 {
+    if file::SetFilePointerEx(nt_types::narrow(h), at as i64, 0, 0) == 0 {
         return None;
     }
     let mut read = 0u32;
-    if file::ReadFile(h, buf.as_mut_ptr() as u64, buf.len() as u32, addr_of(&mut read), 0) == 0 {
+    if file::ReadFile(
+        nt_types::narrow(h),
+        nt_types::narrow(buf.as_mut_ptr() as u64),
+        buf.len() as u32,
+        nt_types::narrow(addr_of(&mut read)),
+        0,
+    ) == 0
+    {
         return None;
     }
     if read as usize != buf.len() {
@@ -89,7 +97,7 @@ const RESOURCE_MAX: u32 = 256 * 1024 * 1024;
 fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     with_file(name, flags, true, |h| {
         let mut len = 0u64;
-        if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
+        if file::GetFileSizeEx(nt_types::narrow(h), nt_types::narrow(addr_of(&mut len))) == 0 {
             return None;
         }
         let zeros = |n: usize| {
@@ -139,7 +147,7 @@ fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
 fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     with_file(name, flags, false, |h| {
         let mut len = 0u64;
-        if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
+        if file::GetFileSizeEx(nt_types::narrow(h), nt_types::narrow(addr_of(&mut len))) == 0 {
             return None;
         }
         // An explicit implementation limit, not a Windows file-size limit.
@@ -155,7 +163,14 @@ fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
         };
         b.truncate(len as usize);
         let mut read = 0u32;
-        if file::ReadFile(h, b.as_mut_ptr() as u64, len as u32, addr_of(&mut read), 0) == 0 {
+        if file::ReadFile(
+            nt_types::narrow(h),
+            nt_types::narrow(b.as_mut_ptr() as u64),
+            len as u32,
+            nt_types::narrow(addr_of(&mut read)),
+            0,
+        ) == 0
+        {
             return None;
         }
         if read as u64 != len {
@@ -253,15 +268,19 @@ fn ansi_block(v: &[u8], len: u32, out: u64) {
 /// (D767); Windows answered the W size equal to the A size in native run
 /// 48503769901 (D768). 0 when there is no block.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoSizeExW(flags: u32, name: u64, handle: u64) -> u32 {
+pub extern "system" fn GetFileVersionInfoSizeExW(flags: u32, name: Ptr, handle: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let handle = nt_types::wide(handle);
     if handle != 0 {
         write_u32(handle, 0);
     }
     version(name, flags).map_or(0, |(_, n)| 2 * n + 4)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoSizeW(name: u64, handle: u64) -> u32 {
-    GetFileVersionInfoSizeExW(2, name, handle)
+pub extern "system" fn GetFileVersionInfoSizeW(name: Ptr, handle: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let handle = nt_types::wide(handle);
+    GetFileVersionInfoSizeExW(2, nt_types::narrow(name), nt_types::narrow(handle))
 }
 /// `BOOL GetFileVersionInfoExW(DWORD dwFlags, LPCWSTR lpwstrFilename, DWORD
 /// dwHandle, DWORD dwLen, LPVOID lpData)`: the block, truncated to `dwLen`.
@@ -271,7 +290,9 @@ pub extern "system" fn GetFileVersionInfoSizeW(name: u64, handle: u64) -> u32 {
 /// `VerQueryValueA` fails a string on this block, as D767 has it. A
 /// shorter buffer gets the block alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32, len: u32, out: u64) -> u32 {
+pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: Ptr, _handle: u32, len: u32, out: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     if out == 0 || len == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -286,35 +307,43 @@ pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32
     1
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoW(name: u64, handle: u32, len: u32, out: u64) -> u32 {
-    GetFileVersionInfoExW(2, name, handle, len, out)
+pub extern "system" fn GetFileVersionInfoW(name: Ptr, handle: u32, len: u32, out: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
+    GetFileVersionInfoExW(2, nt_types::narrow(name), handle, len, nt_types::narrow(out))
 }
 /// `DWORD GetFileVersionInfoSizeExA(DWORD dwFlags, LPCSTR lptstrFilename,
 /// LPDWORD lpdwHandle)`: twice the block's size plus 4, room for the ANSI
 /// copies of its strings (D767; Windows answered 2n + 4 in native run
 /// 48496565596). The wide size, which is the same (D768).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoSizeExA(flags: u32, name: u64, handle: u64) -> u32 {
+pub extern "system" fn GetFileVersionInfoSizeExA(flags: u32, name: Ptr, handle: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let handle = nt_types::wide(handle);
     if name == 0 {
-        return GetFileVersionInfoSizeExW(flags, 0, handle);
+        return GetFileVersionInfoSizeExW(flags, 0, nt_types::narrow(handle));
     }
     let Some(w) = Wide::from_ansi(name) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    GetFileVersionInfoSizeExW(flags, w.ptr(), handle)
+    GetFileVersionInfoSizeExW(flags, nt_types::narrow(w.ptr()), nt_types::narrow(handle))
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoSizeA(name: u64, handle: u64) -> u32 {
-    GetFileVersionInfoSizeExA(2, name, handle)
+pub extern "system" fn GetFileVersionInfoSizeA(name: Ptr, handle: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let handle = nt_types::wide(handle);
+    GetFileVersionInfoSizeExA(2, nt_types::narrow(name), nt_types::narrow(handle))
 }
 /// `BOOL GetFileVersionInfoExA(DWORD dwFlags, LPCSTR lpwstrFilename, DWORD
 /// dwHandle, DWORD dwLen, LPVOID lpData)`: the block, and with the room
 /// `GetFileVersionInfoSizeExA` asks for, the ANSI copies of its strings
 /// that `VerQueryValueA` answers (D767, [`ansi_block`]).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoExA(flags: u32, name: u64, handle: u32, len: u32, out: u64) -> u32 {
+pub extern "system" fn GetFileVersionInfoExA(flags: u32, name: Ptr, handle: u32, len: u32, out: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     if name == 0 || out == 0 || len == 0 {
-        return GetFileVersionInfoExW(flags, 0, handle, len, out);
+        return GetFileVersionInfoExW(flags, 0, handle, len, nt_types::narrow(out));
     }
     let Some(w) = Wide::from_ansi(name) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
@@ -326,8 +355,10 @@ pub extern "system" fn GetFileVersionInfoExA(flags: u32, name: u64, handle: u32,
     .unwrap_or(0)
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileVersionInfoA(name: u64, handle: u32, len: u32, out: u64) -> u32 {
-    GetFileVersionInfoExA(2, name, handle, len, out)
+pub extern "system" fn GetFileVersionInfoA(name: Ptr, handle: u32, len: u32, out: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
+    GetFileVersionInfoExA(2, nt_types::narrow(name), handle, len, nt_types::narrow(out))
 }
 
 // Private app-file placement only. Shared-system policy and in-use detection
@@ -361,7 +392,7 @@ fn find_file(flags: u32, name: u64, app: u64, cur: u64, cur_len: u64, dest: u64,
     ptr::copy(path.addr(), app, 2 * n as u64);
     GuestPtr::<u16>::new(path.addr()).add(n).write(92);
     ptr::copy(path.addr() + 2 * (n + 1) as u64, name, 2 * (m + 1) as u64);
-    let exists = crate::fileops::GetFileAttributesW(path.addr()) != u32::MAX;
+    let exists = crate::fileops::GetFileAttributesW(nt_types::narrow(path.addr())) != u32::MAX;
     let empty = [0u16];
     let cp = if exists { app } else { empty.as_ptr() as u64 };
     let cc = read_u32(cur_len);
@@ -376,28 +407,42 @@ fn find_file(flags: u32, name: u64, app: u64, cur: u64, cur_len: u64, dest: u64,
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn VerFindFileW(
     flags: u32,
-    name: u64,
-    _win: u64,
-    app: u64,
-    cur: u64,
-    cur_len: u64,
-    dest: u64,
-    dest_len: u64,
+    name: Ptr,
+    _win: Ptr,
+    app: Ptr,
+    cur: Ptr,
+    cur_len: Ptr,
+    dest: Ptr,
+    dest_len: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let _win = nt_types::wide(_win);
+    let app = nt_types::wide(app);
+    let cur = nt_types::wide(cur);
+    let cur_len = nt_types::wide(cur_len);
+    let dest = nt_types::wide(dest);
+    let dest_len = nt_types::wide(dest_len);
     find_file(flags, name, app, cur, cur_len, dest, dest_len, false)
 }
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn VerFindFileA(
     flags: u32,
-    name: u64,
-    _win: u64,
-    app: u64,
-    cur: u64,
-    cur_len: u64,
-    dest: u64,
-    dest_len: u64,
+    name: Ptr,
+    _win: Ptr,
+    app: Ptr,
+    cur: Ptr,
+    cur_len: Ptr,
+    dest: Ptr,
+    dest_len: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let _win = nt_types::wide(_win);
+    let app = nt_types::wide(app);
+    let cur = nt_types::wide(cur);
+    let cur_len = nt_types::wide(cur_len);
+    let dest = nt_types::wide(dest);
+    let dest_len = nt_types::wide(dest_len);
     if name == 0 || app == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 4;
@@ -413,7 +458,11 @@ pub extern "system" fn VerFindFileA(
 /// *lplpBuffer, PUINT puLen)` (D740 item 1): the value of the node the
 /// path names, as a pointer into the block and its `wValueLength`.
 #[unsafe(no_mangle)]
-pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) -> u32 {
+pub extern "system" fn VerQueryValueW(block: Ptr, sub: Ptr, out: Ptr, len: Ptr) -> u32 {
+    let block = nt_types::wide(block);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
+    let len = nt_types::wide(len);
     if block == 0 || sub == 0 {
         return 0;
     }
@@ -429,7 +478,7 @@ pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) 
     match resource_file::query_value(&b, &p) {
         Some((at, n)) => {
             if out != 0 {
-                ptr::write_u64(out, block + at as u64);
+                ptr::write_ptr(out, block + at as u64);
             }
             if len != 0 {
                 write_u32(len, n);
@@ -451,7 +500,11 @@ pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) 
 /// (D768), or a short buffer) fails. A node there with no value (a table)
 /// answers as in `VerQueryValueW`.
 #[unsafe(no_mangle)]
-pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) -> u32 {
+pub extern "system" fn VerQueryValueA(block: Ptr, sub: Ptr, out: Ptr, len: Ptr) -> u32 {
+    let block = nt_types::wide(block);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
+    let len = nt_types::wide(len);
     if block == 0 || sub == 0 {
         return 0;
     }
@@ -465,10 +518,21 @@ pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) 
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
     if !strings {
-        return VerQueryValueW(block, w.ptr(), out, len);
+        return VerQueryValueW(
+            nt_types::narrow(block),
+            nt_types::narrow(w.ptr()),
+            nt_types::narrow(out),
+            nt_types::narrow(len),
+        );
     }
     let (mut value, mut n) = (0u64, 0u32);
-    if VerQueryValueW(block, w.ptr(), addr_of(&mut value), addr_of(&mut n)) == 0 {
+    if VerQueryValueW(
+        nt_types::narrow(block),
+        nt_types::narrow(w.ptr()),
+        nt_types::narrow(addr_of(&mut value)),
+        nt_types::narrow(addr_of(&mut n)),
+    ) == 0
+    {
         return 0;
     }
     if n != 0 {
@@ -481,7 +545,7 @@ pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) 
         n = bytes;
     }
     if out != 0 {
-        ptr::write_u64(out, value);
+        ptr::write_ptr(out, value);
     }
     if len != 0 {
         write_u32(len, n);

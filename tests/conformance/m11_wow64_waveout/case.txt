@@ -1,0 +1,18 @@
+# m9_waveout in a 32-bit process (D1147): waveOut with its headers and callbacks.
+exe = m11_wow64_waveout.exe
+since = M11
+oracle = no
+timeout-seconds = 90
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 11000
+audio-tone = left 440 0.5 600 0..4000
+audio-tone = right 770 0.25 600 500..5000
+audio-hotplug = add 5000
+audio-default = hotplug 5500
+audio-hotplug = remove 8500
+audio-default = test 9000
+stderr-has = minwine[guest]: restriction winmm-acm absent: waveOutOpen
+stderr-has = minwine[guest]: restriction winmm-format absent: waveOutOpen
+stderr-lacks = minwine[guest]: winmm:
+stderr-lacks = minwine[guest]: mmdevapi:

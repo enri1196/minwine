@@ -13,7 +13,7 @@
 //! is the specification's.
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
     /// `SYSTEM_FIRMWARE_TABLE_INFORMATION` (phnt `ntexapi.h`, inferred):
     /// `ProviderSignature`, `Action` (`SystemFirmwareTable_Enumerate` 0,
     /// `SystemFirmwareTable_Get` 1), `TableID`, `TableBufferLength`, then
@@ -23,10 +23,10 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SystemFirmwareTableInformation {
-        pub provider_signature: u32 = 0,
-        pub action: u32 = 4,
-        pub table_id: u32 = 8,
-        pub table_buffer_length: u32 = 12,
+        pub provider_signature: u32 = 0 | 0x0,
+        pub action: u32 = 4 | 0x4,
+        pub table_id: u32 = 8 | 0x8,
+        pub table_buffer_length: u32 = 12 | 0xC,
     }
 }
 

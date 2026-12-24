@@ -14,13 +14,13 @@ use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{NmCustomDraw, NmTrbThumbPosChanging, TtToolInfoW};
+use nt_types::{Ptr, SPtr};
 
 /// "msctls_trackbar32".
 pub(crate) const CLASS: [u16; 18] = [109, 115, 99, 116, 108, 115, 95, 116, 114, 97, 99, 107, 98, 97, 114, 51, 50, 0];
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_KEYUP: u32 = 0x101;
-const WM_VSCROLL: u32 = 0x115;
 const WM_CTLCOLORSTATIC: u32 = 0x138;
 const WM_QUERYUISTATE: u32 = 0x129;
 
@@ -70,7 +70,6 @@ const TTM_UPDATETIPTEXTW: u32 = 0x439;
 const TIP_FLAGS: u32 = 0x1 | 0x20 | 0x80;
 
 const COLOR_3DDKSHADOW: i32 = 21;
-const CDIS_FOCUS: u32 = 0x10;
 const TIMER_PAGE: u64 = 1;
 /// The page repeat's interval while the button is held (D743, inferred).
 const REPEAT_MS: u32 = 100;
@@ -344,9 +343,9 @@ fn tool(h: u64, text: u64) -> TtToolInfoW {
     TtToolInfoW {
         cb_size: size_of::<TtToolInfoW>() as u32,
         flags: TIP_FLAGS,
-        hwnd: h,
-        id: h,
-        text,
+        hwnd: nt_types::narrow(h),
+        id: nt_types::narrow(h),
+        text: nt_types::narrow(text),
         ..TtToolInfoW::default()
     }
 }
@@ -634,7 +633,7 @@ fn paint(h: u64, hdc: u64) {
 // ------------------------------------------------------------ the class
 
 pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     // CS_DBLCLKS | CS_GLOBALCLASS (D743, as D440's classes).
     ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
 }
@@ -645,7 +644,10 @@ fn redraw_if(h: u64, wp: u64) {
     }
 }
 
-extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let b = block(h);
     match m {
         WM_NCCREATE => {

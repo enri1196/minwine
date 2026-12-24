@@ -10,6 +10,7 @@ use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{self, CreateStructW, DrawItemStruct};
+use nt_types::{Ptr, SPtr};
 
 /// "msctls_statusbar32".
 pub(crate) const CLASS: [u16; 19] =
@@ -295,10 +296,10 @@ fn draw_part(h: u64, b: Block, hdc: u64, p: P, r: Rect, i: u32) {
             item_id: i,
             // ODA_DRAWENTIRE.
             item_action: 1,
-            hwnd_item: h,
-            hdc,
+            hwnd_item: nt_types::narrow(h),
+            hdc: nt_types::narrow(hdc),
             rc_item: abi::Rect { left: inner.l, top: inner.t, right: inner.r, bottom: inner.b },
-            item_data: field!(p, Part.text).read(),
+            item_data: nt_types::narrow(field!(p, Part.text).read()),
             ..DrawItemStruct::default()
         };
         let parent = common(b.addr(), cc::parent);
@@ -389,11 +390,14 @@ fn click(h: u64, b: Block, code: i32, lp: u64) {
 }
 
 pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
 }
 
-extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let b = block(h);
     match m {
         WM_NCCREATE => {
@@ -405,7 +409,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if let Some(p) = parts(b).insert(0) {
                 field!(p, Part.edge).write(u32::MAX);
                 let name = field!(GuestPtr::<CreateStructW>::new(lp), CreateStructW.name).read();
-                field!(p, Part.text).write(ctl::dup(name, false));
+                field!(p, Part.text).write(ctl::dup(nt_types::wide(name), false));
             }
             im::DefWindowProcW(h, m, wp, lp)
         }

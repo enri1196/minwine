@@ -294,6 +294,7 @@ impl NtLayer {
             return Ok(f.clone());
         }
         let fam = Arc::new(Family::create(self.process_id as u32, self.client_ids.next)?);
+        fam.set_wow64_peb(self.wow64_peb);
         self.give_sections_dir(&fam);
         self.engine.set_family(fam.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
         self.client_ids.family = Some(fam.clone());

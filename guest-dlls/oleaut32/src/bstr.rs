@@ -4,9 +4,10 @@
 
 use com::bstr::{HEADER, Header, block_size};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, read_ptr, write_ptr};
 
 use crate::imports as k;
+use nt_types::Ptr;
 
 fn heap() -> u64 {
     k::GetProcessHeap()
@@ -64,7 +65,8 @@ pub fn of_units(s: &[u16]) -> u64 {
 }
 
 /// `BSTR SysAllocString(const OLECHAR *psz)`
-pub extern "system" fn SysAllocString(s: u64) -> u64 {
+pub extern "system" fn SysAllocString(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
     if s == 0 {
         return 0;
     }
@@ -73,60 +75,69 @@ pub extern "system" fn SysAllocString(s: u64) -> u64 {
 }
 
 /// `BSTR SysAllocStringLen(const OLECHAR *strIn, UINT ui)`
-pub extern "system" fn SysAllocStringLen(s: u64, n: u32) -> u64 {
+pub extern "system" fn SysAllocStringLen(s: Ptr, n: u32) -> u64 {
+    let s = nt_types::wide(s);
     let bytes = 2 * u64::from(n);
     make(s, bytes, bytes)
 }
 
 /// `BSTR SysAllocStringByteLen(LPCSTR psz, UINT len)`
-pub extern "system" fn SysAllocStringByteLen(s: u64, n: u32) -> u64 {
+pub extern "system" fn SysAllocStringByteLen(s: Ptr, n: u32) -> u64 {
+    let s = nt_types::wide(s);
     make(s, u64::from(n), u64::from(n))
 }
 
 /// `void SysFreeString(BSTR bstrString)`
-pub extern "system" fn SysFreeString(p: u64) {
+pub extern "system" fn SysFreeString(p: Ptr) {
+    let p = nt_types::wide(p);
     free(p);
 }
 
 /// `UINT SysStringLen(BSTR pbstr)`
-pub extern "system" fn SysStringLen(p: u64) -> u32 {
+pub extern "system" fn SysStringLen(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     byte_len(p) / 2
 }
 
 /// `UINT SysStringByteLen(BSTR bstr)`
-pub extern "system" fn SysStringByteLen(p: u64) -> u32 {
+pub extern "system" fn SysStringByteLen(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     byte_len(p)
 }
 
 /// `INT SysReAllocString(BSTR *pbstr, const OLECHAR *psz)`: NULL frees and
 /// stores NULL; the source may lie in the old string. A NULL `pbstr`
 /// faults, as on Windows.
-pub extern "system" fn SysReAllocString(pb: u64, s: u64) -> i32 {
-    let old = read_u64(pb);
+pub extern "system" fn SysReAllocString(pb: Ptr, s: Ptr) -> i32 {
+    let pb = nt_types::wide(pb);
+    let s = nt_types::wide(s);
+    let old = read_ptr(pb);
     if s == 0 {
         free(old);
-        write_u64(pb, 0);
+        write_ptr(pb, 0);
         return 1;
     }
-    let new = SysAllocString(s);
+    let new = SysAllocString(nt_types::narrow(s));
     if new == 0 {
         return 0;
     }
     free(old);
-    write_u64(pb, new);
+    write_ptr(pb, new);
     1
 }
 
 /// `INT SysReAllocStringLen(BSTR *pbstr, const OLECHAR *psz, unsigned int len)`:
 /// a NULL source keeps the old content up to `len`.
-pub extern "system" fn SysReAllocStringLen(pb: u64, s: u64, n: u32) -> i32 {
-    let old = read_u64(pb);
+pub extern "system" fn SysReAllocStringLen(pb: Ptr, s: Ptr, n: u32) -> i32 {
+    let pb = nt_types::wide(pb);
+    let s = nt_types::wide(s);
+    let old = read_ptr(pb);
     let bytes = 2 * u64::from(n);
     let new = if s == 0 { make(old, bytes, u64::from(byte_len(old))) } else { make(s, bytes, bytes) };
     if new == 0 {
         return 0;
     }
     free(old);
-    write_u64(pb, new);
+    write_ptr(pb, new);
     1
 }

@@ -48,7 +48,7 @@ pub mod frame_flags {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x28, no_padding, plain)]
+    #[layout(size = 0x28, x86 = 0x18, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_STACK` (phnt `ntsxs.h`): what
     /// `TEB.ActivationContextStackPointer` (0x2C8) points to. Today: ntdll
     /// `actctx.rs` `mod st` (`ACTIVE` 0, `FLAGS` 0x18, `NEXT_SEQ` 0x1C, `ID`
@@ -58,20 +58,20 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActivationContextStack {
         /// `PRTL_ACTIVATION_CONTEXT_STACK_FRAME ActiveFrame`.
-        pub active_frame: u64 = 0,
+        pub active_frame: crate::Ptr = 0 | 0x0,
         /// `LIST_ENTRY FrameListCache` (`Flink`, `Blink`); minwine keeps
         /// it zero.
-        pub frame_list_cache: [u64; 2] = 0x8,
-        pub flags: u32 = 0x18,
-        pub next_cookie_sequence_number: u32 = 0x1C,
-        pub stack_id: u32 = 0x20,
+        pub frame_list_cache: [crate::Ptr; 2] = 0x8 | 0x4,
+        pub flags: u32 = 0x18 | 0xC,
+        pub next_cookie_sequence_number: u32 = 0x1C | 0x10,
+        pub stack_id: u32 = 0x20 | 0x14,
         /// The tail padding; zero.
-        pub _pad: u32 = 0x24,
+        pub _pad: [u8; crate::pick(4, 0)] = 0x24 | 0x18,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x18, no_padding, plain)]
+    #[layout(size = 0x18, x86 = 0xC, no_padding, plain)]
     /// `RTL_ACTIVATION_CONTEXT_STACK_FRAME` (phnt `ntsxs.h`; D683 item 8).
     /// Today: ntdll `actctx.rs` `mod fr` (`PREV` 0, `CTX` 8, `FLAGS` 0x10,
     /// `HEADER` 0x18); `push` and `push_init_frame` write the 4 bytes after
@@ -79,32 +79,32 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RtlActivationContextStackFrame {
-        pub previous: u64 = 0,
-        pub activation_context: u64 = 0x8,
+        pub previous: crate::Ptr = 0 | 0x0,
+        pub activation_context: crate::Ptr = 0x8 | 0x4,
         /// [`frame_flags`].
-        pub flags: u32 = 0x10,
+        pub flags: u32 = 0x10 | 0x8,
         /// The tail padding; zero.
-        pub _pad: u32 = 0x14,
+        pub _pad: [u8; crate::pick(4, 0)] = 0x14 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_BASIC_INFORMATION` (`winnt.h`), information
     /// class 1. Today: ntdll `RtlQueryInformationActivationContext` writes
     /// the handle at 0 and a zero `u64` at 8 (`dwFlags` and the hole).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActivationContextBasicInformation {
-        pub act_ctx: u64 = 0,
-        pub flags: u32 = 8,
+        pub act_ctx: crate::SPtr = 0 | 0x0,
+        pub flags: u32 = 8 | 0x4,
         /// The tail padding; zero.
-        pub _pad: u32 = 12,
+        pub _pad: [u8; crate::pick(4, 0)] = 12 | 0x8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x30, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_DETAILED_INFORMATION` (`winnt.h`), class 2: the
     /// fixed part, before the strings ntdll writes after it. Today: ntdll
     /// `actctx.rs` `detailed` zeroes 64 bytes, then writes 4, 8, 12, 16,
@@ -112,25 +112,25 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActivationContextDetailedInformation {
-        pub flags: u32 = 0,
-        pub format_version: u32 = 4,
-        pub assembly_count: u32 = 8,
-        pub root_manifest_path_type: u32 = 12,
-        pub root_manifest_path_chars: u32 = 16,
-        pub root_configuration_path_type: u32 = 20,
-        pub root_configuration_path_chars: u32 = 24,
-        pub app_dir_path_type: u32 = 28,
-        pub app_dir_path_chars: u32 = 32,
+        pub flags: u32 = 0 | 0x0,
+        pub format_version: u32 = 4 | 0x4,
+        pub assembly_count: u32 = 8 | 0x8,
+        pub root_manifest_path_type: u32 = 12 | 0xC,
+        pub root_manifest_path_chars: u32 = 16 | 0x10,
+        pub root_configuration_path_type: u32 = 20 | 0x14,
+        pub root_configuration_path_chars: u32 = 24 | 0x18,
+        pub app_dir_path_type: u32 = 28 | 0x1C,
+        pub app_dir_path_chars: u32 = 32 | 0x20,
         /// The hole before `lpRootManifestPath`; zero.
-        pub _pad: u32 = 36,
-        pub root_manifest_path: u64 = 40,
-        pub root_configuration_path: u64 = 48,
-        pub app_dir_path: u64 = 56,
+        pub _pad: [u8; crate::pick(4, 0)] = 36 | 0x24,
+        pub root_manifest_path: crate::Ptr = 40 | 0x24,
+        pub root_configuration_path: crate::Ptr = 48 | 0x28,
+        pub app_dir_path: crate::Ptr = 56 | 0x2C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 104, no_padding, plain)]
+    #[layout(size = 104, x86 = 0x58, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_ASSEMBLY_DETAILED_INFORMATION` (`winnt.h`),
     /// class 3: the fixed part. The lengths are in bytes. Today: ntdll
     /// `actctx.rs` `assembly` zeroes 104 bytes, then writes 0, 4, 8, 12,
@@ -138,43 +138,43 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActivationContextAssemblyDetailedInformation {
-        pub flags: u32 = 0,
-        pub encoded_assembly_identity_length: u32 = 4,
-        pub manifest_path_type: u32 = 8,
-        pub manifest_path_length: u32 = 12,
+        pub flags: u32 = 0 | 0x0,
+        pub encoded_assembly_identity_length: u32 = 4 | 0x4,
+        pub manifest_path_type: u32 = 8 | 0x8,
+        pub manifest_path_length: u32 = 12 | 0xC,
         /// `LARGE_INTEGER liManifestLastWriteTime`.
-        pub manifest_last_write_time: u64 = 16,
-        pub policy_path_type: u32 = 24,
-        pub policy_path_length: u32 = 28,
+        pub manifest_last_write_time: u64 = 16 | 0x10,
+        pub policy_path_type: u32 = 24 | 0x18,
+        pub policy_path_length: u32 = 28 | 0x1C,
         /// `LARGE_INTEGER liPolicyLastWriteTime`.
-        pub policy_last_write_time: u64 = 32,
-        pub metadata_satellite_roster_index: u32 = 40,
-        pub manifest_version_major: u32 = 44,
-        pub manifest_version_minor: u32 = 48,
-        pub policy_version_major: u32 = 52,
-        pub policy_version_minor: u32 = 56,
-        pub assembly_directory_name_length: u32 = 60,
-        pub assembly_encoded_assembly_identity: u64 = 64,
-        pub assembly_manifest_path: u64 = 72,
-        pub assembly_policy_path: u64 = 80,
-        pub assembly_directory_name: u64 = 88,
-        pub file_count: u32 = 96,
+        pub policy_last_write_time: u64 = 32 | 0x20,
+        pub metadata_satellite_roster_index: u32 = 40 | 0x28,
+        pub manifest_version_major: u32 = 44 | 0x2C,
+        pub manifest_version_minor: u32 = 48 | 0x30,
+        pub policy_version_major: u32 = 52 | 0x34,
+        pub policy_version_minor: u32 = 56 | 0x38,
+        pub assembly_directory_name_length: u32 = 60 | 0x3C,
+        pub assembly_encoded_assembly_identity: crate::Ptr = 64 | 0x40,
+        pub assembly_manifest_path: crate::Ptr = 72 | 0x44,
+        pub assembly_policy_path: crate::Ptr = 80 | 0x48,
+        pub assembly_directory_name: crate::Ptr = 88 | 0x4C,
+        pub file_count: u32 = 96 | 0x50,
         /// The tail padding; zero.
-        pub _pad: u32 = 100,
+        pub _pad: u32 = 100 | 0x54,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
+    #[layout(size = 12, x86 = 0xC, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION` (`winnt.h`), class 5;
     /// `RunLevel` is the `ACTCTX_REQUESTED_RUN_LEVEL` enum. Today: ntdll
     /// writes 0, the level and the UI access at 0, 4 and 8.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActivationContextRunLevelInformation {
-        pub flags: u32 = 0,
-        pub run_level: u32 = 4,
-        pub ui_access: u32 = 8,
+        pub flags: u32 = 0 | 0x0,
+        pub run_level: u32 = 4 | 0x4,
+        pub ui_access: u32 = 8 | 0x8,
     }
 }
 
@@ -195,7 +195,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x20, no_padding, plain)]
     /// `COMPATIBILITY_CONTEXT_ELEMENT` (`winnt.h`): one of
     /// [`ActivationContextCompatibilityInformation`]'s elements, and the
     /// record of the compiled context's compatibility section (D708),
@@ -207,11 +207,11 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CompatibilityContextElement {
-        pub id: Guid = 0,
-        pub kind: u32 = 16,
+        pub id: Guid = 0 | 0x0,
+        pub kind: u32 = 16 | 0x10,
         /// The hole before `MaxVersionTested`; zero.
-        pub _pad0: u32 = 20,
-        pub max_version_tested: u64 = 24,
+        pub _pad0: u32 = 20 | 0x14,
+        pub max_version_tested: u64 = 24 | 0x18,
     }
 }
 
@@ -275,26 +275,26 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
     /// `ACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA` (`winnt.h`): the tail
     /// of [`ActCtxSectionKeyedData`]. ntdll does not write it.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActCtxSectionKeyedDataAssemblyMetadata {
-        pub information: u64 = 0,
-        pub section_base: u64 = 8,
-        pub section_length: u32 = 16,
+        pub information: crate::Ptr = 0 | 0x0,
+        pub section_base: crate::Ptr = 8 | 0x4,
+        pub section_length: u32 = 16 | 0x8,
         /// The hole before `lpSectionGlobalDataBase`.
-        pub _pad0: u32 = 20,
-        pub section_global_data_base: u64 = 24,
-        pub section_global_data_length: u32 = 32,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0xC,
+        pub section_global_data_base: crate::Ptr = 24 | 0xC,
+        pub section_global_data_length: u32 = 32 | 0x10,
         /// The tail padding.
-        pub _pad1: u32 = 36,
+        pub _pad1: [u8; crate::pick(4, 0)] = 36 | 0x14,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 112, no_padding, plain)]
+    #[layout(size = 112, x86 = 0x40, no_padding, plain)]
     /// `ACTCTX_SECTION_KEYED_DATA` (`winbase.h`): the answer of a section
     /// lookup, written up to the caller's `cbSize` and never whole (D689
     /// §4); see the `SIZE_*` constants. Today: ntdll `actctx.rs`
@@ -307,31 +307,31 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActCtxSectionKeyedData {
-        pub cb_size: u32 = 0,
-        pub data_format_version: u32 = 4,
-        pub data: u64 = 8,
-        pub length: u32 = 16,
+        pub cb_size: u32 = 0 | 0x0,
+        pub data_format_version: u32 = 4 | 0x4,
+        pub data: crate::Ptr = 8 | 0x8,
+        pub length: u32 = 16 | 0xC,
         /// The hole before `lpSectionGlobalData`.
-        pub _pad0: u32 = 20,
-        pub section_global_data: u64 = 24,
-        pub section_global_data_length: u32 = 32,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0x10,
+        pub section_global_data: crate::Ptr = 24 | 0x10,
+        pub section_global_data_length: u32 = 32 | 0x14,
         /// The hole before `lpSectionBase`.
-        pub _pad1: u32 = 36,
-        pub section_base: u64 = 40,
-        pub section_total_length: u32 = 48,
+        pub _pad1: [u8; crate::pick(4, 0)] = 36 | 0x18,
+        pub section_base: crate::Ptr = 40 | 0x18,
+        pub section_total_length: u32 = 48 | 0x1C,
         /// The hole before `hActCtx`.
-        pub _pad2: u32 = 52,
-        pub act_ctx: u64 = 56,
-        pub assembly_roster_index: u32 = 64,
-        pub flags: u32 = 68,
-        pub assembly_metadata: ActCtxSectionKeyedDataAssemblyMetadata = 72,
+        pub _pad2: [u8; crate::pick(4, 0)] = 52 | 0x20,
+        pub act_ctx: crate::SPtr = 56 | 0x20,
+        pub assembly_roster_index: u32 = 64 | 0x24,
+        pub flags: u32 = 68 | 0x28,
+        pub assembly_metadata: ActCtxSectionKeyedDataAssemblyMetadata = 72 | 0x2C,
     }
 }
 
 impl ActCtxSectionKeyedData {
-    /// The `cbSize` that ends with `hActCtx` (0x40): the smallest ntdll
-    /// accepts.
-    pub const SIZE_TO_ACT_CTX: u32 = (offset_of!(ActCtxSectionKeyedData, act_ctx) + 8) as u32;
+    /// The `cbSize` that ends with `hActCtx` (0x40, 0x24 in 32-bit code): the
+    /// smallest ntdll accepts.
+    pub const SIZE_TO_ACT_CTX: u32 = (offset_of!(ActCtxSectionKeyedData, act_ctx) + size_of::<crate::SPtr>()) as u32;
     /// The `cbSize` that ends with `ulAssemblyRosterIndex` (68): from it
     /// on, ntdll writes the index.
     pub const SIZE_TO_ASSEMBLY_ROSTER_INDEX: u32 =
@@ -342,29 +342,29 @@ impl ActCtxSectionKeyedData {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x20, no_padding, plain)]
     /// `ACTCTXW` (`winbase.h`). Today: kernelbase `actctx.rs` `create`
     /// reads `cbSize` 0, `dwFlags` 4, `lpSource` 8, `lpAssemblyDirectory`
     /// 24 and `lpResourceName` 32, field by field (D689 §4).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActCtxW {
-        pub cb_size: u32 = 0,
-        pub flags: u32 = 4,
-        pub source: u64 = 8,
-        pub processor_architecture: u16 = 16,
-        pub lang_id: u16 = 18,
+        pub cb_size: u32 = 0 | 0x0,
+        pub flags: u32 = 4 | 0x4,
+        pub source: crate::Ptr = 8 | 0x8,
+        pub processor_architecture: u16 = 16 | 0xC,
+        pub lang_id: u16 = 18 | 0xE,
         /// The hole before `lpAssemblyDirectory`.
-        pub _pad: u32 = 20,
-        pub assembly_directory: u64 = 24,
-        pub resource_name: u64 = 32,
-        pub application_name: u64 = 40,
-        pub module: u64 = 48,
+        pub _pad: [u8; crate::pick(4, 0)] = 20 | 0x10,
+        pub assembly_directory: crate::Ptr = 24 | 0x10,
+        pub resource_name: crate::Ptr = 32 | 0x14,
+        pub application_name: crate::Ptr = 40 | 0x18,
+        pub module: crate::Ptr = 48 | 0x1C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x20, no_padding, plain)]
     /// `ACTCTXA` (`winbase.h`): [`ActCtxW`]'s layout with ANSI strings.
     /// Today: kernelbase `CreateActCtxA` reads it whole as `[u64; 7]` and
     /// replaces the strings at 8, 24, 32 and 40 (D689 §4: one 56-byte
@@ -372,22 +372,22 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActCtxA {
-        pub cb_size: u32 = 0,
-        pub flags: u32 = 4,
-        pub source: u64 = 8,
-        pub processor_architecture: u16 = 16,
-        pub lang_id: u16 = 18,
+        pub cb_size: u32 = 0 | 0x0,
+        pub flags: u32 = 4 | 0x4,
+        pub source: crate::Ptr = 8 | 0x8,
+        pub processor_architecture: u16 = 16 | 0xC,
+        pub lang_id: u16 = 18 | 0xE,
         /// The hole before `lpAssemblyDirectory`.
-        pub _pad: u32 = 20,
-        pub assembly_directory: u64 = 24,
-        pub resource_name: u64 = 32,
-        pub application_name: u64 = 40,
-        pub module: u64 = 48,
+        pub _pad: [u8; crate::pick(4, 0)] = 20 | 0x10,
+        pub assembly_directory: crate::Ptr = 24 | 0x10,
+        pub resource_name: crate::Ptr = 32 | 0x14,
+        pub application_name: crate::Ptr = 40 | 0x18,
+        pub module: crate::Ptr = 48 | 0x1C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x10, no_padding, plain)]
     /// `PS_ATTRIBUTE` (phnt `ntpsapi.h`): `ULONG_PTR Attribute`, `SIZE_T
     /// Size`, the `Value`/`ValuePtr` union and `PSIZE_T ReturnLength`.
     /// Today: kernelbase `CreateRemoteThreadEx` and ntdll
@@ -397,10 +397,10 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PsAttribute {
         /// `PS_ATTRIBUTE_*` (`nt_types::sync::thread::ATTRIBUTE_*`).
-        pub attribute: u64 = 0,
-        pub size: u64 = 8,
-        pub value: u64 = 16,
-        pub return_length: u64 = 24,
+        pub attribute: crate::Ptr = 0 | 0x0,
+        pub size: crate::Ptr = 8 | 0x4,
+        pub value: crate::Ptr = 16 | 0x8,
+        pub return_length: crate::Ptr = 24 | 0xC,
     }
 }
 
@@ -411,7 +411,7 @@ crate::abi_struct! {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PsAttributeList<const N: usize> {
-    pub total_length: u64,
+    pub total_length: crate::Ptr,
     pub attributes: [PsAttribute; N],
 }
 
@@ -427,7 +427,7 @@ impl<const N: usize> Plain for PsAttributeList<N> {
     fn read_from(bytes: &[u8]) -> Option<Self> {
         let bytes = bytes.get(..Self::SIZE)?;
         Some(PsAttributeList {
-            total_length: u64::read_from(&bytes[offset_of!(Self, total_length)..])?,
+            total_length: crate::Ptr::read_from(&bytes[offset_of!(Self, total_length)..])?,
             attributes: <[PsAttribute; N]>::read_from(&bytes[offset_of!(Self, attributes)..])?,
         })
     }

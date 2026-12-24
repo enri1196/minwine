@@ -6,6 +6,7 @@
 
 use guest_common::ptr::{self, GuestPtr};
 use inet::{Part, Text, Unit, Want};
+use nt_types::Ptr;
 use nt_types::abi::{Plain, UrlComponents};
 
 use crate::{ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER};
@@ -32,11 +33,11 @@ impl Text for Url {
 }
 
 /// One component: `(pointer, length)` fields of the structure.
-fn component(url: &Url, part: Part, decode: bool, pointer: &mut u64, length: &mut u32) -> bool {
+fn component(url: &Url, part: Part, decode: bool, pointer: &mut Ptr, length: &mut u32) -> bool {
     match inet::want(*pointer == 0, *length) {
         Want::Nothing => true,
         Want::Pointer => {
-            *pointer = url.at + (part.start * 2) as u64;
+            *pointer = nt_types::narrow(url.at + (part.start * 2) as u64);
             *length = part.len as u32;
             true
         }
@@ -46,7 +47,7 @@ fn component(url: &Url, part: Part, decode: bool, pointer: &mut u64, length: &mu
                 *length = need;
                 return false;
             }
-            let out = GuestPtr::<u16>::new(*pointer);
+            let out = GuestPtr::<u16>::new(nt_types::wide(*pointer));
             let mut i = 0;
             if decode {
                 inet::decode(url, part, |c| {

@@ -83,7 +83,7 @@ static void information(void) {
     ULONG leap[2] = {7, 7};
     check("leap-second", pGetProcessInformation(SELF, 8, leap, 8) && leap[0] <= 1);
     USHORT machine[4] = {0};
-    check("machine", pGetProcessInformation(SELF, 9, machine, 8) && machine[0] == 0x8664 && (machine[2] & 1));
+    check("machine", pGetProcessInformation(SELF, 9, machine, 8) && machine[0] == (sizeof(void *) == 8 ? 0x8664 : 0x014C) && (machine[2] & 1));
     check("info-bad-handle", REFUSED(pGetProcessInformation(BAD, 0, &p, 4), ERROR_INVALID_HANDLE));
     OBSERVE("info-size", pGetProcessInformation(SELF, 0, &p, 5));
     OBSERVE("info-class-99", pGetProcessInformation(SELF, 99, &p, 4));
@@ -173,8 +173,13 @@ static void identity(void) {
                                   c.WriteOperationCount >= a.WriteOperationCount + 16);
 
     DWORD flags;
+#ifdef __i386__ // DEP is on for good in a 32-bit program (D1139).
+    check("dep-get-32-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && flags == PROCESS_DEP_ENABLE && b);
+    check("dep-set-32-bit", REFUSED(pSetProcessDEPPolicy(1), ERROR_ACCESS_DENIED));
+#else
     check("dep-get-64-bit", REFUSED(pGetProcessDEPPolicy(SELF, &flags, &b), ERROR_NOT_SUPPORTED));
     check("dep-set-64-bit", REFUSED(pSetProcessDEPPolicy(1), ERROR_NOT_SUPPORTED));
+#endif
     int policy = pGetSystemDEPPolicy();
     check("dep-system", policy >= 0 && policy <= 3);
     observe("dep-system-policy", policy, 0);
@@ -219,9 +224,8 @@ static void system_wide(void) {
     int a = 0;
     check("machine-amd64", pGetMachineTypeAttributes(0x8664, &a) == S_OK && a == 3);
     check("machine-unknown", pGetMachineTypeAttributes(0x1234, &a) == S_OK && a == 0);
-    // 32-bit x86: Windows runs it, minwine does not.
-    pGetMachineTypeAttributes(0x014C, &a);
-    observe("machine-i386", a, 0);
+    // 32-bit x86 runs under WoW64: UserEnabled | Wow64Container (D1154).
+    check("machine-i386", pGetMachineTypeAttributes(0x014C, &a) == S_OK && a == 5);
 }
 
 static void numa(void) {

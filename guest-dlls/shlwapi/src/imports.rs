@@ -6,14 +6,15 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetFileAttributesW(name: u64) -> u32;
-    fn GetFileAttributesA(name: u64) -> u32;
+    fn GetFileAttributesW(name: Ptr) -> u32;
+    fn GetFileAttributesA(name: Ptr) -> u32;
     fn GetLastError() -> u32;
+    fn GetVersionExW(info: Ptr) -> u32;
     fn SetLastError(e: u32) -> ();
-    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
-    fn PathIsUNCW(path: u64) -> u32;
-    fn PathIsUNCA(path: u64) -> u32;
-    fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
-    fn RegCloseKey(key: u64) -> u32;
-    fn RegGetValueW(key: u64, sub: u64, name: u64, flags: u32, ty: u64, data: u64, size: u64) -> u32;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
+    fn PathIsUNCW(path: Ptr) -> u32;
+    fn PathIsUNCA(path: Ptr) -> u32;
+    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn RegGetValueW(key: SPtr, sub: Ptr, name: Ptr, flags: u32, ty: Ptr, data: Ptr, size: Ptr) -> u32;
 }

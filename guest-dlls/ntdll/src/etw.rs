@@ -12,6 +12,7 @@
 //! prints Windows' answer as an observe line).
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 const ERROR_SUCCESS: u32 = 0;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -36,7 +37,11 @@ fn live(handle: u64) -> bool {
 /// handle in `*RegHandle`. The callback is never called (no session). A
 /// NULL provider or handle pointer is `ERROR_INVALID_PARAMETER` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwEventRegister(provider: u64, _callback: u64, _context: u64, out: u64) -> u32 {
+pub extern "system" fn EtwEventRegister(provider: Ptr, _callback: Ptr, _context: Ptr, out: Ptr) -> u32 {
+    let provider = nt_types::wide(provider);
+    let _callback = nt_types::wide(_callback);
+    let _context = nt_types::wide(_context);
+    let out = nt_types::wide(out);
     if provider == 0 || out == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -78,7 +83,9 @@ fn write(handle: u64, descriptor: u64) -> u32 {
 /// `ULONG EtwEventWrite(REGHANDLE RegHandle, PCEVENT_DESCRIPTOR
 /// EventDescriptor, ULONG UserDataCount, PEVENT_DATA_DESCRIPTOR UserData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwEventWrite(handle: u64, descriptor: u64, _count: u32, _data: u64) -> u32 {
+pub extern "system" fn EtwEventWrite(handle: u64, descriptor: Ptr, _count: u32, _data: Ptr) -> u32 {
+    let descriptor = nt_types::wide(descriptor);
+    let _data = nt_types::wide(_data);
     write(handle, descriptor)
 }
 
@@ -88,12 +95,16 @@ pub extern "system" fn EtwEventWrite(handle: u64, descriptor: u64, _count: u32, 
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwEventWriteTransfer(
     handle: u64,
-    descriptor: u64,
-    _activity: u64,
-    _related: u64,
+    descriptor: Ptr,
+    _activity: Ptr,
+    _related: Ptr,
     _count: u32,
-    _data: u64,
+    _data: Ptr,
 ) -> u32 {
+    let descriptor = nt_types::wide(descriptor);
+    let _activity = nt_types::wide(_activity);
+    let _related = nt_types::wide(_related);
+    let _data = nt_types::wide(_data);
     write(handle, descriptor)
 }
 
@@ -104,7 +115,8 @@ pub extern "system" fn EtwEventWriteTransfer(
 /// visible without a session; another class is `ERROR_NOT_SUPPORTED`
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, _info: u64, _len: u32) -> u32 {
+pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, _info: Ptr, _len: u32) -> u32 {
+    let _info = nt_types::wide(_info);
     if !live(handle) {
         return ERROR_INVALID_HANDLE;
     }
@@ -114,7 +126,8 @@ pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, _info: u6
 /// `BOOLEAN EtwEventEnabled(REGHANDLE RegHandle, PCEVENT_DESCRIPTOR
 /// EventDescriptor)`: FALSE, no session enables a provider.
 #[unsafe(no_mangle)]
-pub extern "system" fn EtwEventEnabled(_handle: u64, _descriptor: u64) -> u8 {
+pub extern "system" fn EtwEventEnabled(_handle: u64, _descriptor: Ptr) -> u8 {
+    let _descriptor = nt_types::wide(_descriptor);
     0
 }
 

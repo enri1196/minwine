@@ -17,6 +17,7 @@ use nt_types::abi::Createfile2ExtendedParameters;
 use nt_types::file::{
     OBJ_DONT_REPARSE, access as acc, attribute, disposition as d, fs_class, info_class as ic, options as opt, share,
 };
+use nt_types::{Ptr, SPtr};
 
 use crate::base::{
     self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE,
@@ -86,7 +87,9 @@ fn redirects(disallowed: bool) -> u32 {
 /// `CREATEFILE2_EXTENDED_PARAMETERS`' layout; its `dwSize` is not checked,
 /// as `CreateFile2`'s is not (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFile3(name: u64, access: u32, share: u32, creation: u32, ex: u64) -> u64 {
+pub extern "system" fn CreateFile3(name: Ptr, access: u32, share: u32, creation: u32, ex: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let ex = nt_types::wide(ex);
     let ex = GuestPtr::<Createfile2ExtendedParameters>::new(ex);
     let (attributes, flags, sa) = if ex.is_null() {
         (0, 0, 0)
@@ -99,7 +102,7 @@ pub extern "system" fn CreateFile3(name: u64, access: u32, share: u32, creation:
     };
     let path = FILE_FLAG_DISALLOW_PATH_REDIRECTS | FILE_FLAG_IGNORE_IMPERSONATED_DEVICEMAP;
     let lookup = redirects(flags & FILE_FLAG_DISALLOW_PATH_REDIRECTS != 0);
-    file::create(name, access, share, sa, creation, attributes | flags & !path, lookup)
+    file::create(name, access, share, nt_types::wide(sa), creation, attributes | flags & !path, lookup)
 }
 
 /// `HANDLE CreateDirectory2W(LPCWSTR lpPathName, DWORD dwDesiredAccess, DWORD dwShareMode,
@@ -107,7 +110,9 @@ pub extern "system" fn CreateFile3(name: u64, access: u32, share: u32, creation:
 /// the new directory's handle, or `INVALID_HANDLE_VALUE` (Learn's example
 /// checks for that one; its return section speaks of zero).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDirectory2W(name: u64, access: u32, share: u32, flags: u32, sa: u64) -> u64 {
+pub extern "system" fn CreateDirectory2W(name: Ptr, access: u32, share: u32, flags: u32, sa: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
     if flags & !DIRECTORY_FLAGS_DISALLOW_PATH_REDIRECTS != 0 {
         return no_handle(err::INVALID_PARAMETER);
     }
@@ -128,9 +133,11 @@ pub extern "system" fn CreateDirectory2W(name: u64, access: u32, share: u32, fla
 
 /// `HANDLE CreateDirectory2A(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDirectory2A(name: u64, access: u32, share: u32, flags: u32, sa: u64) -> u64 {
+pub extern "system" fn CreateDirectory2A(name: Ptr, access: u32, share: u32, flags: u32, sa: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
     match Wide::from_ansi(name) {
-        Some(w) => CreateDirectory2W(w.ptr(), access, share, flags, sa),
+        Some(w) => CreateDirectory2W(nt_types::narrow(w.ptr()), access, share, flags, nt_types::narrow(sa)),
         None => no_handle(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -149,7 +156,8 @@ fn delete(name: u64, directory: bool, disallow: bool) -> u32 {
 
 /// `BOOL RemoveDirectory2W(LPCWSTR lpPathName, DIRECTORY_FLAGS DirectoryFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveDirectory2W(name: u64, flags: u32) -> u32 {
+pub extern "system" fn RemoveDirectory2W(name: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
     if flags & !DIRECTORY_FLAGS_DISALLOW_PATH_REDIRECTS != 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -158,16 +166,18 @@ pub extern "system" fn RemoveDirectory2W(name: u64, flags: u32) -> u32 {
 
 /// `BOOL RemoveDirectory2A(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveDirectory2A(name: u64, flags: u32) -> u32 {
+pub extern "system" fn RemoveDirectory2A(name: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => RemoveDirectory2W(w.ptr(), flags),
+        Some(w) => RemoveDirectory2W(nt_types::narrow(w.ptr()), flags),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
 
 /// `BOOL DeleteFile2W(LPCWSTR lpFileName, DWORD Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteFile2W(name: u64, flags: u32) -> u32 {
+pub extern "system" fn DeleteFile2W(name: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
     if flags & !FILE_FLAG_DISALLOW_PATH_REDIRECTS != 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -176,9 +186,10 @@ pub extern "system" fn DeleteFile2W(name: u64, flags: u32) -> u32 {
 
 /// `BOOL DeleteFile2A(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteFile2A(name: u64, flags: u32) -> u32 {
+pub extern "system" fn DeleteFile2A(name: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
     match Wide::from_ansi(name) {
-        Some(w) => DeleteFile2W(w.ptr(), flags),
+        Some(w) => DeleteFile2W(nt_types::narrow(w.ptr()), flags),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -200,7 +211,10 @@ nt_types::abi_struct! {
 /// Only an id this process was given is found (D1120). Inferred: `dwSize`
 /// is not checked.
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenFileById(volume: u64, id: u64, access: u32, share: u32, sa: u64, flags: u32) -> u64 {
+pub extern "system" fn OpenFileById(volume: SPtr, id: Ptr, access: u32, share: u32, sa: Ptr, flags: u32) -> u64 {
+    let volume = nt_types::wide_s(volume);
+    let id = nt_types::wide(id);
+    let sa = nt_types::wide(sa);
     let id = GuestPtr::<FileIdDescriptor>::new(id);
     if id.is_null() {
         return no_handle(err::INVALID_PARAMETER);
@@ -214,7 +228,7 @@ pub extern "system" fn OpenFileById(volume: u64, id: u64, access: u32, share: u3
     let mut name =
         UnicodeString { length, maximum_length: length, buffer: BuffPtr::new(field!(id, FileIdDescriptor.id).addr()) };
     let mut oa = ObjectAttributes::new(addr_of(&mut name), OBJ_CASE_INSENSITIVE | base::inherit(sa));
-    oa.root_directory = volume;
+    oa.root_directory = nt_types::narrow(volume);
     let (options, extra) = file::create_options(flags);
     let options = options | opt::FILE_OPEN_BY_FILE_ID;
     match nt_create(&mut oa, access | extra, share, d::FILE_OPEN, options, 0) {
@@ -233,7 +247,9 @@ pub extern "system" fn OpenFileById(volume: u64, id: u64, access: u32, share: u3
 /// the `Lx*` members are 0 (no WSL metadata); a directory is not case
 /// sensitive, and a file has no such information.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileInformationByName(name: u64, class: u32, info: u64, size: u32) -> u32 {
+pub extern "system" fn GetFileInformationByName(name: Ptr, class: u32, info: Ptr, size: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let info = nt_types::wide(info);
     // FileStatByNameInfo, FileStatLxByNameInfo, FileCaseSensitiveByNameInfo
     // and FileStatBasicByNameInfo.
     let need = match class {

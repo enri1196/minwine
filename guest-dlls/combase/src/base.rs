@@ -32,10 +32,10 @@ impl Drop for Guard {
 /// A vtable on the heap holding `fns`, built once, at attach, for the
 /// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        let slots = GuestPtr::<u64>::new(v.addr());
+    HeapBlock::new_zeroed(ptr::PTR_BYTES * fns.len() as u64).map_or(0, |v| {
+        let slots = GuestPtr::<nt_types::Ptr>::new(v.addr());
         for (i, &f) in fns.iter().enumerate() {
-            slots.add(i).write(f);
+            slots.add(i).write(nt_types::narrow(f));
         }
         v.into_raw()
     })
@@ -50,11 +50,11 @@ pub fn unknown(obj: u64) -> GuestPtr<IUnknownVtbl> {
 }
 
 pub fn add_ref(obj: u64) -> u32 {
-    ptr::call1(field!(unknown(obj), IUnknownVtbl.add_ref).read(), obj) as u32
+    ptr::call1(nt_types::wide(field!(unknown(obj), IUnknownVtbl.add_ref).read()), obj) as u32
 }
 
 pub fn release(obj: u64) -> u32 {
-    ptr::call1(field!(unknown(obj), IUnknownVtbl.release).read(), obj) as u32
+    ptr::call1(nt_types::wide(field!(unknown(obj), IUnknownVtbl.release).read()), obj) as u32
 }
 
 /// `obj->QueryInterface(iid)`: the interface or the HRESULT.
@@ -62,7 +62,7 @@ pub fn qi(obj: u64, iid: &[u8; 16]) -> Result<u64, u32> {
     let mut g = *iid;
     let mut out = 0u64;
     let query = field!(unknown(obj), IUnknownVtbl.query_interface).read();
-    let hr = ptr::call3(query, obj, addr_of(&mut g), addr_of(&mut out)) as u32;
+    let hr = ptr::call3(nt_types::wide(query), obj, addr_of(&mut g), addr_of(&mut out)) as u32;
     if hr & 0x8000_0000 != 0 {
         Err(hr)
     } else if out == 0 {

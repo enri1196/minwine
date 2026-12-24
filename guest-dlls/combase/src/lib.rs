@@ -12,6 +12,7 @@ mod activate;
 mod apt;
 /// `f!(function)`: a function's guest address, for a vtable or a thread.
 pub(crate) use guest_common::fn_addr as f;
+use nt_types::Ptr;
 
 mod base;
 mod call;
@@ -30,7 +31,9 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 const DLL_PROCESS_ATTACH: u32 = 1;
 const DLL_THREAD_DETACH: u32 = 3;
 
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+    let _instance = nt_types::wide(_instance);
+    let _reserved = nt_types::wide(_reserved);
     match reason {
         DLL_PROCESS_ATTACH => u32::from(
             base::init_tls() && memory::init() && apt::init() && marshal::init() && stream::init() && errorinfo::init(),

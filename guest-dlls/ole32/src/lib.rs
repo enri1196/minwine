@@ -19,11 +19,19 @@ use guest_common::ptr::{self, GuestPtr, addr_of, vtbl};
 use nt_types::abi::{IRunnableObjectVtbl, IUnknownVtbl, StgMedium};
 
 use imports as k;
+use nt_types::{Ptr, SPtr};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 const COINIT_APARTMENTTHREADED: u32 = 2;
+
+/// `BOOL IsEqualGUID(REFGUID, REFGUID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn IsEqualGUID(a: Ptr, b: Ptr) -> u32 {
+    let read = |p: Ptr| GuestPtr::<[u8; 16]>::new(nt_types::wide(p)).read();
+    u32::from(read(a) == read(b))
+}
 
 // ------------------------------------------------------------ initialization
 
@@ -48,7 +56,9 @@ fn set_ole_count(v: u64) {
     }
 }
 
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+    let _instance = nt_types::wide(_instance);
+    let _reserved = nt_types::wide(_reserved);
     if reason == 1 {
         let s = k::TlsAlloc();
         OLE_SLOT.store(s, Ordering::Relaxed);
@@ -62,7 +72,8 @@ guest_common::dll_entry!(dll_main);
 /// `HRESULT CoInitialize(LPVOID pvReserved)`: the STA form of
 /// `CoInitializeEx`; a non-NULL argument is `E_INVALIDARG` (run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoInitialize(reserved: u64) -> u32 {
+pub extern "system" fn CoInitialize(reserved: Ptr) -> u32 {
+    let reserved = nt_types::wide(reserved);
     if reserved != 0 {
         return hr::E_INVALIDARG;
     }
@@ -74,7 +85,8 @@ pub extern "system" fn CoInitialize(reserved: u64) -> u32 {
 /// (run r3 dd-oleinitialize 0x0 after CoInitializeEx), a later one S_FALSE
 /// (Task 21 run r3 ole-initialize-again 0x1).
 #[unsafe(no_mangle)]
-pub extern "system" fn OleInitialize(reserved: u64) -> u32 {
+pub extern "system" fn OleInitialize(reserved: Ptr) -> u32 {
+    let reserved = nt_types::wide(reserved);
     if reserved != 0 {
         return hr::E_INVALIDARG;
     }
@@ -103,28 +115,30 @@ pub extern "system" fn OleUninitialize() {
 // ------------------------------------------------------------ OleRun, ReleaseStgMedium
 
 pub(crate) fn add_ref(obj: u64) {
-    ptr::call1(field!(vtbl::<IUnknownVtbl>(obj), IUnknownVtbl.add_ref).read(), obj);
+    ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(obj), IUnknownVtbl.add_ref).read()), obj);
 }
 
 pub(crate) fn release(obj: u64) {
-    ptr::call1(field!(vtbl::<IUnknownVtbl>(obj), IUnknownVtbl.release).read(), obj);
+    ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(obj), IUnknownVtbl.release).read()), obj);
 }
 
 /// `HRESULT OleRun(LPUNKNOWN pUnknown)`: `IRunnableObject::Run` when the
 /// object has it, else `S_OK`.
 #[unsafe(no_mangle)]
-pub extern "system" fn OleRun(unk: u64) -> u32 {
+pub extern "system" fn OleRun(unk: Ptr) -> u32 {
+    let unk = nt_types::wide(unk);
     if unk == 0 {
         return hr::E_INVALIDARG;
     }
     let mut iid = IID_IRUNNABLEOBJECT;
     let mut r = 0u64;
     let qi = field!(vtbl::<IUnknownVtbl>(unk), IUnknownVtbl.query_interface).read();
-    let q = ptr::call3(qi, unk, addr_of(&mut iid), addr_of(&mut r)) as u32;
+    let q = ptr::call3(nt_types::wide(qi), unk, addr_of(&mut iid), addr_of(&mut r)) as u32;
     if q & 0x8000_0000 != 0 || r == 0 {
         return hr::S_OK;
     }
-    let res = ptr::call2(field!(vtbl::<IRunnableObjectVtbl>(r), IRunnableObjectVtbl.run).read(), r, 0) as u32;
+    let res =
+        ptr::call2(nt_types::wide(field!(vtbl::<IRunnableObjectVtbl>(r), IRunnableObjectVtbl.run).read()), r, 0) as u32;
     release(r);
     res
 }
@@ -138,7 +152,8 @@ const TYMED_ISTORAGE: u32 = 8;
 /// `pUnkForRelease`; `tymed` becomes `TYMED_NULL`, the handle field stays
 /// (run r5). GDI media are left (Task 24).
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleaseStgMedium(m: u64) {
+pub extern "system" fn ReleaseStgMedium(m: Ptr) {
+    let m = nt_types::wide(m);
     if m == 0 {
         return;
     }
@@ -147,15 +162,15 @@ pub extern "system" fn ReleaseStgMedium(m: u64) {
     let h = field!(medium, StgMedium.handle).read();
     let unk = field!(medium, StgMedium.unk_for_release).read();
     if unk != 0 {
-        release(unk);
+        release(nt_types::wide(unk));
     } else if h != 0 {
         match ty {
-            TYMED_HGLOBAL => drop(k::GlobalBlock::from_raw(h)),
+            TYMED_HGLOBAL => drop(k::GlobalBlock::from_raw(nt_types::wide(h))),
             TYMED_FILE => {
-                k::DeleteFileW(h);
-                drop(k::CoTaskBlock::from_raw(h));
+                k::DeleteFileW(nt_types::wide(h));
+                drop(k::CoTaskBlock::from_raw(nt_types::wide(h)));
             }
-            TYMED_ISTREAM | TYMED_ISTORAGE => release(h),
+            TYMED_ISTREAM | TYMED_ISTORAGE => release(nt_types::wide(h)),
             _ => {}
         }
     }
@@ -213,7 +228,9 @@ fn has_apartment() -> bool {
 /// the window's `OleDropTargetInterface` property (D373). OLE must be
 /// initialized in the process: E_OUTOFMEMORY otherwise (D378).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterDragDrop(hwnd: u64, target: u64) -> u32 {
+pub extern "system" fn RegisterDragDrop(hwnd: SPtr, target: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let target = nt_types::wide(target);
     if !is_window(hwnd) {
         return hr::DRAGDROP_E_INVALIDHWND;
     }
@@ -245,7 +262,8 @@ pub extern "system" fn RegisterDragDrop(hwnd: u64, target: u64) -> u32 {
 
 /// `HRESULT RevokeDragDrop(HWND hwnd)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RevokeDragDrop(hwnd: u64) -> u32 {
+pub extern "system" fn RevokeDragDrop(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if !is_window(hwnd) {
         return hr::DRAGDROP_E_INVALIDHWND;
     }

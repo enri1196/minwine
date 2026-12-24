@@ -365,7 +365,7 @@ cargo xtask gamepad-db [--check]       # pinned SDL_GameControllerDB -> crates/s
 cargo xtask message-table [--check]    # pinned Microsoft documentation pages -> crates/win32-messages/src/table.rs (D1115)
 cargo xtask unicode-tables [--check]   # unicode-normalization and RFC 3454 -> crates/rtl/src/unicode_data.rs (D1116)
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
-cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
+cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def; 32-bit imports push what their exports pop (D1143)
 cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)

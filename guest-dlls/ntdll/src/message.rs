@@ -10,7 +10,8 @@
 use crt::printf::{self, Config, Env, LEGACY_WIDE_SPECIFIERS, Out};
 use rtl::message::{self, Error, Insert, Options};
 
-use crate::ptr::{GuestPtr, read_u8, read_u16, read_u64, write_u32};
+use crate::ptr::{GuestPtr, read_ptr, read_u8, read_u16, read_u64, write_u32};
+use nt_types::Ptr;
 
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -21,7 +22,13 @@ struct Slots {
 }
 
 impl Env for Slots {
+    const X86: bool = cfg!(target_arch = "x86");
     fn arg(&mut self) -> u64 {
+        let v = read_ptr(self.next);
+        self.next += crate::ptr::PTR_BYTES;
+        v
+    }
+    fn arg64(&mut self) -> u64 {
         let v = read_u64(self.next);
         self.next += 8;
         v
@@ -114,7 +121,7 @@ fn format_message(
         return STATUS_INVALID_PARAMETER;
     }
     // A va_list is a pointer to the slots; an array is the slots.
-    let base = if args == 0 || array != 0 { args } else { read_u64(args) };
+    let base = if args == 0 || array != 0 { args } else { read_ptr(args) };
     let opts = Options { width, ignore_inserts: ignore_inserts != 0, array: array != 0, has_args: args != 0 };
     let cfg = Config {
         options: if ansi != 0 { 0 } else { LEGACY_WIDE_SPECIFIERS },
@@ -141,7 +148,7 @@ fn format_message(
         let mut f = [0u16; message::MAX_SPEC + 2];
         f[0] = u16::from(b'%');
         f[1..=spec.len()].copy_from_slice(spec);
-        let mut env = Slots { next: base + 8 * ins.slot as u64 };
+        let mut env = Slots { next: base + crate::ptr::PTR_BYTES * ins.slot as u64 };
         printf::format::<u16, _, _>(f.as_ptr() as u64, &mut env, &mut Put { f: put }, &cfg)
             .map(|_| ())
             .map_err(|_| Error::Invalid)
@@ -168,16 +175,20 @@ fn format_message(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessage(
-    format: u64,
+    format: Ptr,
     width: u32,
     ignore_inserts: u8,
     ansi: u8,
     array: u8,
-    args: u64,
-    buffer: u64,
+    args: Ptr,
+    buffer: Ptr,
     size: u32,
-    returned: u64,
+    returned: Ptr,
 ) -> u32 {
+    let format = nt_types::wide(format);
+    let args = nt_types::wide(args);
+    let buffer = nt_types::wide(buffer);
+    let returned = nt_types::wide(returned);
     format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
 }
 
@@ -188,17 +199,19 @@ pub extern "system" fn RtlFormatMessage(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessageEx(
-    format: u64,
+    format: Ptr,
     width: u32,
     ignore_inserts: u8,
     ansi: u8,
     array: u8,
-    args: u64,
-    buffer: u64,
+    args: Ptr,
+    buffer: Ptr,
     size: u32,
-    returned: u64,
+    returned: Ptr,
     _flags: u32,
 ) -> u32 {
+    let (format, args, buffer, returned) =
+        (nt_types::wide(format), nt_types::wide(args), nt_types::wide(buffer), nt_types::wide(returned));
     format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
 }
 
@@ -231,7 +244,10 @@ impl Out<u16> for Capped {
 /// invalid parameter handler or `errno` to report through (inferred: its
 /// CRT is the kernel-mode one). `%s` is wide, as in every Windows wide
 /// printf without `_CRT_STDIO_ISO_WIDE_SPECIFIERS`.
-pub extern "system" fn snwprintf_s_va(buf: u64, size: u64, count: u64, format: u64, va: u64) -> i32 {
+pub extern "C" fn snwprintf_s_va(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let truncate = count == crt::secure::TRUNCATE as Ptr;
+    let (buf, size, count) = (nt_types::wide(buf), nt_types::wide(size), nt_types::wide(count));
+    let (format, va) = (nt_types::wide(format), nt_types::wide(va));
     if format == 0 {
         return -1;
     }
@@ -247,7 +263,6 @@ pub extern "system" fn snwprintf_s_va(buf: u64, size: u64, count: u64, format: u
         terminate(0);
         return -1;
     }
-    let truncate = count == crt::secure::TRUNCATE;
     // What may be stored before the terminator.
     let cap = if truncate || count >= size { size - 1 } else { count };
     let cfg = Config {

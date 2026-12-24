@@ -27,8 +27,8 @@
 typedef struct {
     DWORD code, flags;
     void *record, *address;
-    DWORD count, pad;
-    unsigned long long info[15];
+    DWORD count;
+    __UINTPTR_TYPE__ info[15];
 } Record;
 
 typedef struct {
@@ -37,9 +37,9 @@ typedef struct {
 } Pointers;
 
 extern "C" {
-__declspec(dllimport) void *SetUnhandledExceptionFilter(long (*)(Pointers *));
-__declspec(dllimport) HANDLE GetModuleHandleA(const char *);
-__declspec(dllimport) const char *GetCommandLineA(void);
+__declspec(dllimport) void *__stdcall SetUnhandledExceptionFilter(long(__stdcall *)(Pointers *));
+__declspec(dllimport) HANDLE __stdcall GetModuleHandleA(const char *);
+__declspec(dllimport) const char *__stdcall GetCommandLineA(void);
 void (*signal(int, void (*)(int)))(int);
 }
 
@@ -81,16 +81,18 @@ static void finish(void) {
     ExitProcess((unsigned)msvc_failures);
 }
 
-static long filter(Pointers *p) {
+static long __stdcall filter(Pointers *p) {
     Record *r = p->record;
     check("unhandled filter called", stage == 1);
     check("  code 0xE06D7363", r->code == 0xE06D7363u);
     check("  noncontinuable", (r->flags & 1) != 0);
-    check("  four parameters", r->count == 4);
+    check("  every parameter", r->count == CXX_PARAMETERS);
     check("  magic 0x19930520", r->info[0] == 0x19930520u);
     check("  the thrown object", (const void *)r->info[1] == thrown_at);
     check("  a ThrowInfo", r->info[2] != 0);
+#ifndef __i386__
     check("  this image's base", (HANDLE)r->info[3] == GetModuleHandleA(0));
+#endif
     check("  no destructor ran (the local and the thrown object live)", live == 2);
     finish();
     return 0;

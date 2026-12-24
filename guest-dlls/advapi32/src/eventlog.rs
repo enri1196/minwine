@@ -12,6 +12,7 @@ use guest_common::handles::Table;
 use guest_common::ptr::GuestPtr;
 
 use crate::imports::{self as k, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 const FALSE: u32 = 0;
 const TRUE: u32 = 1;
@@ -62,7 +63,9 @@ fn put_utf16(p: u64, max: usize, out: &mut [u8], mut n: usize) -> usize {
 /// registered under `Services\EventLog` (Learn: the Application log is
 /// used then).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterEventSourceW(server: u64, source: u64) -> u64 {
+pub extern "system" fn RegisterEventSourceW(server: Ptr, source: Ptr) -> u64 {
+    let server = nt_types::wide(server);
+    let source = nt_types::wide(source);
     if !crate::local(server) {
         fail(RPC_S_SERVER_UNAVAILABLE);
         return 0;
@@ -94,7 +97,8 @@ pub extern "system" fn RegisterEventSourceW(server: u64, source: u64) -> u64 {
 /// `BOOL DeregisterEventSource(HANDLE hEventLog)` (Learn): the handle
 /// closed; one that is not open is `ERROR_INVALID_HANDLE`.
 #[unsafe(no_mangle)]
-pub extern "system" fn DeregisterEventSource(h: u64) -> u32 {
+pub extern "system" fn DeregisterEventSource(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     match SOURCES.remove(h) {
         Some(_) => TRUE,
         None => fail(ERROR_INVALID_HANDLE),
@@ -125,16 +129,20 @@ fn type_name(ty: u16) -> Option<&'static [u8]> {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ReportEventW(
-    h: u64,
+    h: SPtr,
     ty: u32,
     _category: u32,
     event_id: u32,
-    _sid: u64,
+    _sid: Ptr,
     count: u32,
     _data_size: u32,
-    strings: u64,
-    _raw: u64,
+    strings: Ptr,
+    _raw: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let _sid = nt_types::wide(_sid);
+    let strings = nt_types::wide(strings);
+    let _raw = nt_types::wide(_raw);
     // WORD arguments arrive with undefined upper bits.
     let (ty, count) = (ty as u16, count as u16);
     let mut source = [0u8; MAX_SOURCE];
@@ -155,7 +163,7 @@ pub extern "system" fn ReportEventW(
     let mut text = [0u8; 200];
     let mut n = 0usize;
     for i in 0..usize::from(count) {
-        let s = GuestPtr::<u64>::new(strings).add(i).read();
+        let s = nt_types::wide(GuestPtr::<nt_types::Ptr>::new(strings).add(i).read());
         if i != 0 && n + 3 <= text.len() {
             text[n..n + 3].copy_from_slice(b" | ");
             n += 3;

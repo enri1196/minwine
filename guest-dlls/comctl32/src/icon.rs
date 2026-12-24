@@ -12,6 +12,7 @@ use crate::imports::{self as im, HeapBlock};
 use controls::icons::{self, DirHeader, FileEntry, GroupEntry, Image};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 use nt_types::abi::BitmapInfoHeader;
 
 const E_INVALIDARG: u32 = 0x8007_0057;
@@ -161,11 +162,14 @@ fn from_ico(buf: u64, size: u64, cx: i32, cy: i32) -> u64 {
 /// int cy, HICON *phico)`: S_OK and a new icon of cx by cy, or the error
 /// as an HRESULT with `*phico` NULL. A NULL `phico` or name is
 /// E_INVALIDARG.
-pub extern "system" fn LoadIconWithScaleDown(module: u64, name: u64, cx: i32, cy: i32, out: u64) -> u32 {
+pub extern "system" fn LoadIconWithScaleDown(module: Ptr, name: Ptr, cx: i32, cy: i32, out: Ptr) -> u32 {
+    let module = nt_types::wide(module);
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_INVALIDARG;
     }
-    ptr::write_u64(out, 0);
+    ptr::write_ptr(out, 0);
     if name == 0 {
         return E_INVALIDARG;
     }
@@ -183,6 +187,6 @@ pub extern "system" fn LoadIconWithScaleDown(module: u64, name: u64, cx: i32, cy
     if icon == 0 {
         return hresult_from_last_error();
     }
-    ptr::write_u64(out, icon);
+    ptr::write_ptr(out, icon);
     0
 }

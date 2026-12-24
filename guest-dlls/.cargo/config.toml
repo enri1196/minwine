@@ -5,3 +5,7 @@ target = "x86_64-pc-windows-gnu"
 # llvm-mingw (pinned in docs/decisions/README.md). Its lld handles the .drectve
 # forwarders and the --entry/--image-base flags set in guest-build.
 linker = "x86_64-w64-mingw32-clang"
+
+[target.i686-pc-windows-gnu]
+# The same llvm-mingw's i686 driver, for the 32-bit set (D1126).
+linker = "i686-w64-mingw32-clang"

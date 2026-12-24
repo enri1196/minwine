@@ -3,8 +3,9 @@
 //! helpers `__std_exception_copy` and `__std_exception_destroy`.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
-use guest_common::ptr::call0;
+use guest_common::ptr::cdecl::call0;
 
 use crate::imports;
 use crate::state::terminate;
@@ -39,7 +40,8 @@ pub extern "C" fn _purecall() -> i32 {
 /// (D790): the process's handler, the previous one returned; NULL
 /// restores the default.
 #[unsafe(no_mangle)]
-pub extern "C" fn _set_purecall_handler(function: u64) -> u64 {
+pub extern "C" fn _set_purecall_handler(function: Ptr) -> u64 {
+    let function = nt_types::wide(function);
     PURECALL_HANDLER.swap(function, Ordering::AcqRel)
 }
 
@@ -54,14 +56,17 @@ pub extern "C" fn _get_purecall_handler() -> u64 {
 /// the copy cannot be allocated, `to` gets no message (D168, open). The
 /// core is guest-common's, which ucrtbase's export shares (D894).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_exception_copy(from: u64, to: u64) {
+pub extern "C" fn __std_exception_copy(from: Ptr, to: Ptr) {
+    let from = nt_types::wide(from);
+    let to = nt_types::wide(to);
     guest_common::stdexcept::copy(from, to, imports::malloc);
 }
 
 /// `void __std_exception_destroy(__std_exception_data *data)`: free an owned
 /// message, then `{NULL, false}`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_exception_destroy(data: u64) {
+pub extern "C" fn __std_exception_destroy(data: Ptr) {
+    let data = nt_types::wide(data);
     guest_common::stdexcept::destroy(data, imports::free);
 }
 
@@ -70,9 +75,9 @@ pub extern "C" fn __std_exception_destroy(data: u64) {
 /// does nothing in it since the 2015 runtime's telemetry was taken out
 /// (inferred, not observed). Nothing is recorded or sent here.
 #[unsafe(no_mangle)]
-pub extern "C" fn __telemetry_main_invoke_trigger(_instance: u64) {}
+pub extern "C" fn __telemetry_main_invoke_trigger(_instance: Ptr) {}
 
 /// `void __telemetry_main_return_trigger(HINSTANCE)` (D913): the matching
 /// no-op after `main`/`DllMain` returns.
 #[unsafe(no_mangle)]
-pub extern "C" fn __telemetry_main_return_trigger(_instance: u64) {}
+pub extern "C" fn __telemetry_main_return_trigger(_instance: Ptr) {}

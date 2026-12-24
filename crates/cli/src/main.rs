@@ -82,7 +82,8 @@ driver, or llvmpipe, on the processor, when the host has no Vulkan driver for
 a graphics card (D1087; one line says so). --env GALLIUM_DRIVER=llvmpipe, a
 Steam launch option of that name and the program itself win over both. On a
 host with a software Vulkan driver alone, Zink also needs
---env LIBGL_ALWAYS_SOFTWARE=1.
+--env LIBGL_ALWAYS_SOFTWARE=1. 32-bit programs have no Vulkan, so their OpenGL
+is always llvmpipe's (D1149).
 
 doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
@@ -427,6 +428,14 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         Ok(Some(line)) => eprintln!("minwine: {line}"),
         Ok(None) => {}
         Err(e) => eprintln!("minwine: fsr4: {e}; the FSR upgrade is off for this run"),
+    }
+    // D1130: the 32-bit guest DLLs beside the 64-bit ones (D1129), into the
+    // prefix's SysWOW64. Where a set overlays System32, the 32-bit one beside
+    // it overlays SysWOW64 instead (D1084, D1140).
+    if system32.is_none()
+        && let Some(source) = default_system32().map(|s| s.with_file_name("syswow64")).filter(|s| s.is_dir())
+    {
+        prefix.install_syswow64(&source)?;
     }
     // D787: the Steam client DLL and D837's steam.exe, from the same
     // directory; D790: with the user's own Valve-signed DLL at the client

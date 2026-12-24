@@ -2,6 +2,7 @@
 //! `ws2tcpip.h`), Win64 layouts (M9 Task 46, D749 item 8). ws2_32.dll
 //! reads and writes them whole.
 
+#[cfg(target_pointer_width = "64")]
 crate::abi_struct! {
     #[layout(size = 408)]
     /// `WSADATA` on Win64: the two `unsigned short` counts and the vendor
@@ -24,33 +25,51 @@ crate::abi_struct! {
     }
 }
 
+#[cfg(target_pointer_width = "32")]
 crate::abi_struct! {
-    #[layout(size = 32, plain)]
+    #[layout(size = 400)]
+    /// `WSADATA` as 32-bit programs have it: the texts before the counts.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct WsaData {
+        pub version: u16 = 0,
+        pub high_version: u16 = 2,
+        pub description: [u8; 257] = 4,
+        pub system_status: [u8; 129] = 261,
+        pub max_sockets: u16 = 390,
+        pub max_udp_dg: u16 = 392,
+        pub vendor_info: u32 = 396,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x10, plain)]
     /// `hostent`: `h_addrtype` and `h_length` are `short`, and
     /// `h_addr_list` is aligned to 8.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HostEnt {
-        pub name: u64 = 0,
-        pub aliases: u64 = 8,
-        pub addrtype: i16 = 16,
-        pub length: i16 = 18,
-        pub addr_list: u64 = 24,
+        pub name: crate::Ptr = 0 | 0x0,
+        pub aliases: crate::Ptr = 8 | 0x4,
+        pub addrtype: i16 = 16 | 0x8,
+        pub length: i16 = 18 | 0xA,
+        pub addr_list: crate::Ptr = 24 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0xC, plain)]
     /// `protoent`: `p_proto` is a `short` in host order.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ProtoEnt {
-        pub name: u64 = 0,
-        pub aliases: u64 = 8,
-        pub proto: i16 = 16,
+        pub name: crate::Ptr = 0 | 0x0,
+        pub aliases: crate::Ptr = 8 | 0x4,
+        pub proto: i16 = 16 | 0x8,
     }
 }
 
+#[cfg(target_pointer_width = "64")]
 crate::abi_struct! {
     #[layout(size = 32, plain)]
     /// `servent` on Win64: `s_proto` comes before `s_port`, the reverse of
@@ -58,28 +77,42 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ServEnt {
-        pub name: u64 = 0,
-        pub aliases: u64 = 8,
-        pub proto: u64 = 16,
+        pub name: crate::Ptr = 0,
+        pub aliases: crate::Ptr = 8,
+        pub proto: crate::Ptr = 16,
         pub port: [u8; 2] = 24,
     }
 }
 
+#[cfg(target_pointer_width = "32")]
 crate::abi_struct! {
-    #[layout(size = 48, plain)]
+    #[layout(size = 16, plain)]
+    /// `SERVENT` as 32-bit programs have it: the port before the protocol.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ServEnt {
+        pub name: crate::Ptr = 0,
+        pub aliases: crate::Ptr = 4,
+        pub port: [u8; 2] = 8,
+        pub proto: crate::Ptr = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 0x20, plain)]
     /// `ADDRINFOA` and `ADDRINFOW`: `ai_addrlen` is a `size_t`, and
     /// `ai_canonname` comes before `ai_addr` (glibc has the reverse).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AddrInfo {
-        pub flags: i32 = 0,
-        pub family: i32 = 4,
-        pub socktype: i32 = 8,
-        pub protocol: i32 = 12,
-        pub addrlen: u64 = 16,
-        pub canonname: u64 = 24,
-        pub addr: u64 = 32,
-        pub next: u64 = 40,
+        pub flags: i32 = 0 | 0x0,
+        pub family: i32 = 4 | 0x4,
+        pub socktype: i32 = 8 | 0x8,
+        pub protocol: i32 = 12 | 0xC,
+        pub addrlen: crate::Ptr = 16 | 0x10,
+        pub canonname: crate::Ptr = 24 | 0x14,
+        pub addr: crate::Ptr = 32 | 0x18,
+        pub next: crate::Ptr = 40 | 0x1C,
     }
 }
 
@@ -112,14 +145,14 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x8, plain)]
     /// `WSAPOLLFD`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct WsaPollFd {
-        pub fd: u64 = 0,
-        pub events: i16 = 8,
-        pub revents: i16 = 10,
+        pub fd: crate::SPtr = 0 | 0x0,
+        pub events: i16 = 8 | 0x4,
+        pub revents: i16 = 10 | 0x6,
     }
 }
 
@@ -163,14 +196,14 @@ crate::abi_struct! {
 pub const FD_SETSIZE: usize = 64;
 
 crate::abi_struct! {
-    #[layout(size = 520, plain)]
+    #[layout(size = 520, x86 = 0x104, plain)]
     /// `fd_set` on Win64: `u_int fd_count` (padded to 8), then
     /// `SOCKET fd_array[FD_SETSIZE]`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct FdSet {
-        pub count: u32 = 0,
-        pub array: [u64; FD_SETSIZE] = 8,
+        pub count: u32 = 0 | 0x0,
+        pub array: [crate::SPtr; FD_SETSIZE] = 8 | 0x4,
     }
 }
 
@@ -237,5 +270,17 @@ crate::abi_struct! {
         pub message_size: u32 = 108,
         pub provider_reserved: u32 = 112,
         pub protocol_name: [u16; 256] = 116,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
+    /// `WSABUF`: a buffer of `WSARecv` and `WSASend`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WsaBuf {
+        pub len: u32 = 0 | 0x0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub buf: crate::Ptr = 8 | 0x4,
     }
 }

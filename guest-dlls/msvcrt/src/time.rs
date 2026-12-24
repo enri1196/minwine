@@ -9,6 +9,7 @@
 //! argument sets `EINVAL`.
 
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use nt_types::Ptr;
 
 use crt::calendar::{self, Context, FtimeError, TimeLocale, Tm, Zone};
 use guest_common::field;
@@ -19,7 +20,8 @@ use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _time64(out: u64) -> i64 {
+pub extern "C" fn _time64(out: Ptr) -> i64 {
+    let out = nt_types::wide(out);
     let mut ticks = 0u64;
     crate::imports::GetSystemTimeAsFileTime(&mut ticks as *mut u64 as u64);
     let seconds = crt::time::filetime_to_time64(ticks).unwrap_or(-1);
@@ -102,7 +104,7 @@ fn cstr<'a>(addr: u64) -> &'a [u8] {
 /// `void _tzset(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _tzset() {
-    let tz = crate::startup::getenv(c"TZ".as_ptr() as u64);
+    let tz = crate::startup::getenv(nt_types::narrow(c"TZ".as_ptr() as u64));
     match (tz != 0).then(|| calendar::parse_tz(cstr(tz))).flatten() {
         Some((z, std, dst)) => {
             save(&z);
@@ -145,20 +147,23 @@ fn convert(src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
 /// `struct tm *_gmtime64(const __time64_t *time)`: NULL with `EINVAL`
 /// before 1970 or after year 3000.
 #[unsafe(no_mangle)]
-pub extern "C" fn _gmtime64(src: u64) -> u64 {
+pub extern "C" fn _gmtime64(src: Ptr) -> u64 {
+    let src = nt_types::wide(src);
     convert(src, calendar::gmtime)
 }
 
 /// `struct tm *_localtime64(const __time64_t *time)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _localtime64(src: u64) -> u64 {
+pub extern "C" fn _localtime64(src: Ptr) -> u64 {
+    let src = nt_types::wide(src);
     let z = zone();
     convert(src, |t| calendar::localtime(t, &z))
 }
 
 /// `__time64_t _mktime64(struct tm *timeptr)`: -1 outside the range.
 #[unsafe(no_mangle)]
-pub extern "C" fn _mktime64(tm: u64) -> i64 {
+pub extern "C" fn _mktime64(tm: Ptr) -> i64 {
+    let tm = nt_types::wide(tm);
     if tm == 0 {
         errno::set(EINVAL);
         return -1;
@@ -195,7 +200,11 @@ impl calendar::Output for ProgramBuffer {
 /// struct tm *timeptr)`: 0 when the result and its terminator do not fit
 /// (`ERANGE`) or an argument is bad (`EINVAL`).
 #[unsafe(no_mangle)]
-pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+pub extern "C" fn strftime(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64 {
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let format = nt_types::wide(format);
+    let tm = nt_types::wide(tm);
     if buf == 0 || size == 0 || format == 0 || tm == 0 {
         errno::set(EINVAL);
         return 0;

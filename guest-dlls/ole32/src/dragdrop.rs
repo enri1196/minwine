@@ -20,6 +20,8 @@ use nt_types::{RawCall, Sysno};
 
 use crate::imports as k;
 use crate::{add_ref, ole_count, prop_name, release};
+use nt_types::Ptr;
+use nt_types::SPtr;
 
 const WM_KEYFIRST: u32 = 0x100;
 const WM_KEYLAST: u32 = 0x109;
@@ -59,7 +61,10 @@ static CLASS_NAME: [u16; 21] = {
     o
 };
 
-extern "system" fn tracker_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn tracker_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     k::DefWindowProcW(h, m, wp, lp)
 }
 
@@ -69,11 +74,11 @@ fn tracker() -> u64 {
     let mut name = [0u16; 22];
     name[..21].copy_from_slice(&CLASS_NAME);
     if CLASS.load(Ordering::Acquire) == 0 {
-        let p = tracker_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+        let p = tracker_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
         let mut wc = WndClassExW {
             cb_size: size_of::<WndClassExW>() as u32,
-            wnd_proc: p as usize as u64,
-            class_name: name.as_ptr() as u64,
+            wnd_proc: nt_types::narrow(p as usize as u64),
+            class_name: nt_types::narrow(name.as_ptr() as u64),
             ..WndClassExW::default()
         };
         let atom = k::RegisterClassExW(addr_of(&mut wc));
@@ -130,7 +135,7 @@ const CF_HDROP: u16 = 15;
 fn ask_formats(data: u64) {
     let mut e = 0u64;
     let r = ptr::call3(
-        field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.enum_format_etc).read(),
+        nt_types::wide(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.enum_format_etc).read()),
         data,
         DATADIR_GET,
         addr_of(&mut e),
@@ -140,7 +145,11 @@ fn ask_formats(data: u64) {
     }
     // The holes zero.
     let mut fe = FormatEtc { cf_format: CF_HDROP, aspect: 1, lindex: -1, tymed: 1, ..FormatEtc::default() };
-    ptr::call2(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.query_get_data).read(), data, addr_of(&mut fe));
+    ptr::call2(
+        nt_types::wide(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.query_get_data).read()),
+        data,
+        addr_of(&mut fe),
+    );
 }
 
 /// The keys an input leaves (MK_* as QueryContinueDrag takes them).
@@ -187,7 +196,10 @@ struct Over {
 
 fn leave(over: &mut Option<Over>) {
     if let Some(o) = over.take() {
-        ptr::call1(field!(vtbl::<IDropTargetVtbl>(o.target), IDropTargetVtbl.drag_leave).read(), o.target);
+        ptr::call1(
+            nt_types::wide(field!(vtbl::<IDropTargetVtbl>(o.target), IDropTargetVtbl.drag_leave).read()),
+            o.target,
+        );
         release(o.target);
     }
 }
@@ -221,7 +233,7 @@ fn turn(
     told_none: &mut bool,
 ) -> Option<(u32, u32)> {
     let r = ptr::call3(
-        field!(vtbl::<IDropSourceVtbl>(source), IDropSourceVtbl.query_continue_drag).read(),
+        nt_types::wide(field!(vtbl::<IDropSourceVtbl>(source), IDropSourceVtbl.query_continue_drag).read()),
         source,
         u64::from(escape),
         u64::from(keys),
@@ -232,7 +244,7 @@ fn turn(
         if over.as_ref().is_some_and(|o| o.hwnd == hwnd && o.target == target) {
             let t = over.as_ref().expect("over").target;
             ptr::call4(
-                field!(vtbl::<IDropTargetVtbl>(t), IDropTargetVtbl.drag_over).read(),
+                nt_types::wide(field!(vtbl::<IDropTargetVtbl>(t), IDropTargetVtbl.drag_over).read()),
                 t,
                 u64::from(keys),
                 pt,
@@ -247,7 +259,7 @@ fn turn(
             if target != 0 {
                 add_ref(target);
                 let h = ptr::call5(
-                    field!(vtbl::<IDropTargetVtbl>(target), IDropTargetVtbl.drag_enter).read(),
+                    nt_types::wide(field!(vtbl::<IDropTargetVtbl>(target), IDropTargetVtbl.drag_enter).read()),
                     target,
                     data,
                     u64::from(keys),
@@ -267,7 +279,7 @@ fn turn(
         if over.is_some() || !*told_none {
             *told_none = over.is_none();
             ptr::call2(
-                field!(vtbl::<IDropSourceVtbl>(source), IDropSourceVtbl.give_feedback).read(),
+                nt_types::wide(field!(vtbl::<IDropSourceVtbl>(source), IDropSourceVtbl.give_feedback).read()),
                 source,
                 u64::from(eff),
             );
@@ -283,7 +295,7 @@ fn turn(
             let o = over.take().expect("over");
             let mut eff = ok;
             ptr::call5(
-                field!(vtbl::<IDropTargetVtbl>(o.target), IDropTargetVtbl.drop).read(),
+                nt_types::wide(field!(vtbl::<IDropTargetVtbl>(o.target), IDropTargetVtbl.drop).read()),
                 o.target,
                 data,
                 u64::from(keys),
@@ -313,7 +325,10 @@ fn turn(
 ///   the drag DRAGDROP_S_DROP either way; the effect returned is the drop's,
 ///   else DROPEFFECT_NONE.
 #[unsafe(no_mangle)]
-pub extern "system" fn DoDragDrop(data: u64, source: u64, ok: u32, effect: u64) -> u32 {
+pub extern "system" fn DoDragDrop(data: Ptr, source: Ptr, ok: u32, effect: Ptr) -> u32 {
+    let data = nt_types::wide(data);
+    let source = nt_types::wide(source);
+    let effect = nt_types::wide(effect);
     if data == 0 || source == 0 {
         return hr::E_INVALIDARG;
     }
@@ -350,12 +365,12 @@ pub extern "system" fn DoDragDrop(data: u64, source: u64, ok: u32, effect: u64) 
             }
             let mouse = (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m);
             if mouse || (WM_KEYFIRST..=WM_KEYLAST).contains(&m) {
-                keys = keys_after(keys, m, wp);
+                keys = keys_after(keys, m, nt_types::wide(wp));
                 if mouse {
                     let p = field!(msg, Msg.pt).read();
                     pt = u64::from(p.x as u32) | (u64::from(p.y as u32) << 32);
                 }
-                escape |= (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && wp == VK_ESCAPE;
+                escape |= (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && wp == nt_types::narrow(VK_ESCAPE);
                 now_turn |= !started || m != WM_MOUSEMOVE;
                 started = true;
                 continue;

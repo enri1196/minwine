@@ -15,10 +15,11 @@ use cipher::consts::U16;
 use cipher::{BlockCipherEncrypt, BlockModeEncrypt, InnerIvInit, IvState, KeyInit, StreamCipher, StreamCipherSeek};
 use ghash::GHash;
 use ghash::universal_hash::UniversalHash;
+use nt_types::Ptr;
 use zeroize::Zeroize;
 
 nt_types::abi_struct! {
-    #[layout(size = 88)]
+    #[layout(size = 88, x86 = 0x40)]
     /// `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` on x64 (Learn, mingw-w64's
     /// `bcrypt.h`; D611), in the program's memory. bcrypt.dll reads and
     /// writes it field by field (the chain state's `cbAAD`, `cbData` and
@@ -26,19 +27,19 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AuthenticatedCipherModeInfo {
-        pub cb_size: u32 = 0,
-        pub info_version: u32 = 4,
-        pub nonce: u64 = 8,
-        pub cb_nonce: u32 = 16,
-        pub auth_data: u64 = 24,
-        pub cb_auth_data: u32 = 32,
-        pub tag: u64 = 40,
-        pub cb_tag: u32 = 48,
-        pub mac_context: u64 = 56,
-        pub cb_mac_context: u32 = 64,
-        pub cb_aad: u32 = 68,
-        pub cb_data: u64 = 72,
-        pub flags: u32 = 80,
+        pub cb_size: u32 = 0 | 0x0,
+        pub info_version: u32 = 4 | 0x4,
+        pub nonce: Ptr = 8 | 0x8,
+        pub cb_nonce: u32 = 16 | 0xc,
+        pub auth_data: Ptr = 24 | 0x10,
+        pub cb_auth_data: u32 = 32 | 0x14,
+        pub tag: Ptr = 40 | 0x18,
+        pub cb_tag: u32 = 48 | 0x1c,
+        pub mac_context: Ptr = 56 | 0x20,
+        pub cb_mac_context: u32 = 64 | 0x24,
+        pub cb_aad: u32 = 68 | 0x28,
+        pub cb_data: u64 = 72 | 0x30,
+        pub flags: u32 = 80 | 0x38,
     }
 }
 

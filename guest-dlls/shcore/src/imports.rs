@@ -6,9 +6,9 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn LocalAlloc(flags: u32, size: u64) -> u64;
-    fn LocalFree(mem: u64) -> u64;
-    fn GetModuleFileNameW(module: u64, buf: u64, size: u32) -> u32;
+    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
+    fn LocalFree(mem: Ptr) -> u64;
+    fn GetModuleFileNameW(module: Ptr, buf: Ptr, size: u32) -> u32;
     fn SetLastError(e: u32) -> ();
 }
 

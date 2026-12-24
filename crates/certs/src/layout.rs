@@ -4,8 +4,9 @@
 
 use nt_types::abi::{
     CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo, CryptAlgorithmIdentifier, CryptAttribute,
-    CryptAttributes, CryptBitBlob, CryptBlob, Plain,
+    CryptAttributes, CryptBitBlob, CryptBlob, FileTime, Plain,
 };
+use nt_types::{Ptr, narrow, wide};
 
 use crate::asn1;
 use crate::cert::{Algorithm, Cert};
@@ -36,8 +37,8 @@ impl<'o> Arena<'o> {
         at
     }
 
-    fn addr(&self, at: usize) -> u64 {
-        self.base + at as u64
+    fn addr(&self, at: usize) -> Ptr {
+        narrow(self.base + at as u64)
     }
 
     fn put<T: Plain>(&mut self, at: usize, v: &T) {
@@ -72,7 +73,7 @@ impl<'o> Arena<'o> {
     }
 
     /// The OID's dotted form, NUL-terminated: its address.
-    fn oid(&mut self, oid: &[u8]) -> u64 {
+    fn oid(&mut self, oid: &[u8]) -> Ptr {
         let start = self.at;
         struct W<'w, 'o>(&'w mut Arena<'o>);
         impl core::fmt::Write for W<'_, '_> {
@@ -102,7 +103,7 @@ impl<'o> Arena<'o> {
         }
         let off = part.as_ptr() as usize - whole.as_ptr() as usize;
         debug_assert!(off + part.len() <= whole.len());
-        CryptBlob { cb_data: part.len() as u32, pb_data: copy.pb_data + off as u64 }
+        CryptBlob { cb_data: part.len() as u32, pb_data: copy.pb_data + off as Ptr }
     }
 }
 
@@ -135,8 +136,8 @@ fn context(cert: &Cert<'_>, base: u64, store: u64, out: Option<&mut [u8]>) -> us
         serial_number: serial,
         signature_algorithm,
         issuer: a.within(enc, cert.raw, cert.issuer),
-        not_before: asn1::filetime(cert.not_before),
-        not_after: asn1::filetime(cert.not_after),
+        not_before: FileTime::from_ticks(asn1::filetime(cert.not_before)),
+        not_after: FileTime::from_ticks(asn1::filetime(cert.not_after)),
         subject: a.within(enc, cert.raw, cert.subject),
         subject_public_key_info: CertPublicKeyInfo {
             algorithm: key_algorithm,
@@ -153,7 +154,7 @@ fn context(cert: &Cert<'_>, base: u64, store: u64, out: Option<&mut [u8]>) -> us
         pb_cert_encoded: enc.pb_data,
         cb_cert_encoded: enc.cb_data,
         p_cert_info: a.addr(info_at),
-        h_cert_store: store,
+        h_cert_store: narrow(store),
     };
     a.put(ctx_at, &ctx);
     a.at
@@ -172,13 +173,13 @@ pub fn write_context(cert: &Cert<'_>, base: u64, store: u64, out: &mut [u8]) {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x8, plain)]
     /// `CERT_ENHKEY_USAGE` (`CTL_USAGE`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CtlUsage {
-        pub c_usage_identifier: u32 = 0,
-        pub rgpsz_usage_identifier: u64 = 8,
+        pub c_usage_identifier: u32 = 0 | 0x0,
+        pub rgpsz_usage_identifier: Ptr = 8 | 0x4,
     }
 }
 
@@ -189,10 +190,10 @@ fn enhkey_usage<'a>(oids: impl Iterator<Item = &'a [u8]> + Clone, base: u64, out
     let mut a = Arena { out, base, at: 0 };
     let head = a.reserve(CtlUsage::SIZE);
     let n = oids.clone().count();
-    let arr = a.reserve(8 * n);
+    let arr = a.reserve(size_of::<Ptr>() * n);
     for (i, o) in oids.enumerate() {
         let p = a.oid(o);
-        a.put(arr + 8 * i, &p);
+        a.put(arr + size_of::<Ptr>() * i, &p);
     }
     let rg = if n == 0 { 0 } else { a.addr(arr) };
     a.put(head, &CtlUsage { c_usage_identifier: n as u32, rgpsz_usage_identifier: rg });
@@ -273,30 +274,30 @@ pub fn write_signer_info(s: &SignerInfo<'_>, base: u64, out: &mut [u8]) {
 // ------------------------------------------- Authenticode content (D1027)
 
 nt_types::abi_struct! {
-    #[layout(size = 64, plain)]
+    #[layout(size = 64, x86 = 0x20, plain)]
     /// `SIP_INDIRECT_DATA` (`mssip.h`): `Data` is a
     /// `CRYPT_ATTRIBUTE_TYPE_VALUE` (the OID, then the value's encoding).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SipIndirectData {
-        pub data_psz_obj_id: u64 = 0,
-        pub data_value: CryptBlob = 8,
-        pub digest_algorithm: CryptAlgorithmIdentifier = 24,
-        pub digest: CryptBlob = 48,
+        pub data_psz_obj_id: Ptr = 0 | 0x0,
+        pub data_value: CryptBlob = 8 | 0x4,
+        pub digest_algorithm: CryptAlgorithmIdentifier = 24 | 0xc,
+        pub digest: CryptBlob = 48 | 0x18,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 32, plain)]
+    #[layout(size = 32, x86 = 0x14, plain)]
     /// `CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA` (`wincrypt.h`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CmsgCtrlVerifySignatureExPara {
-        pub cb_size: u32 = 0,
-        pub h_crypt_prov: u64 = 8,
-        pub dw_signer_index: u32 = 16,
-        pub dw_signer_type: u32 = 20,
-        pub pv_signer: u64 = 24,
+        pub cb_size: u32 = 0 | 0x0,
+        pub h_crypt_prov: Ptr = 8 | 0x4,
+        pub dw_signer_index: u32 = 16 | 0x8,
+        pub dw_signer_type: u32 = 20 | 0xc,
+        pub pv_signer: Ptr = 24 | 0x10,
     }
 }
 
@@ -334,148 +335,148 @@ pub fn write_sip_indirect_data(d: &IndirectData<'_>, base: u64, out: &mut [u8]) 
 // ------------------------------------------------------------- chains (D910)
 
 nt_types::abi_struct! {
-    #[layout(size = 72, plain)]
+    #[layout(size = 72, x86 = 0x38, plain)]
     /// `CERT_CHAIN_CONTEXT` (its `TrustStatus` and `ChainId` inline).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertChainContext {
-        pub cb_size: u32 = 0,
-        pub error_status: u32 = 4,
-        pub info_status: u32 = 8,
-        pub c_chain: u32 = 12,
-        pub rgp_chain: u64 = 16,
-        pub c_lower_quality_chain_context: u32 = 24,
-        pub rgp_lower_quality_chain_context: u64 = 32,
-        pub f_has_revocation_freshness_time: u32 = 40,
-        pub dw_revocation_freshness_time: u32 = 44,
-        pub dw_create_flags: u32 = 48,
-        pub chain_id0: u32 = 52,
-        pub chain_id1: u32 = 56,
-        pub chain_id2: u32 = 60,
-        pub chain_id3: u32 = 64,
+        pub cb_size: u32 = 0 | 0x0,
+        pub error_status: u32 = 4 | 0x4,
+        pub info_status: u32 = 8 | 0x8,
+        pub c_chain: u32 = 12 | 0xc,
+        pub rgp_chain: Ptr = 16 | 0x10,
+        pub c_lower_quality_chain_context: u32 = 24 | 0x14,
+        pub rgp_lower_quality_chain_context: Ptr = 32 | 0x18,
+        pub f_has_revocation_freshness_time: u32 = 40 | 0x1c,
+        pub dw_revocation_freshness_time: u32 = 44 | 0x20,
+        pub dw_create_flags: u32 = 48 | 0x24,
+        pub chain_id0: u32 = 52 | 0x28,
+        pub chain_id1: u32 = 56 | 0x2c,
+        pub chain_id2: u32 = 60 | 0x30,
+        pub chain_id3: u32 = 64 | 0x34,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 40, plain)]
+    #[layout(size = 40, x86 = 0x20, plain)]
     /// `CERT_SIMPLE_CHAIN`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertSimpleChain {
-        pub cb_size: u32 = 0,
-        pub error_status: u32 = 4,
-        pub info_status: u32 = 8,
-        pub c_element: u32 = 12,
-        pub rgp_element: u64 = 16,
-        pub p_trust_list_info: u64 = 24,
-        pub f_has_revocation_freshness_time: u32 = 32,
-        pub dw_revocation_freshness_time: u32 = 36,
+        pub cb_size: u32 = 0 | 0x0,
+        pub error_status: u32 = 4 | 0x4,
+        pub info_status: u32 = 8 | 0x8,
+        pub c_element: u32 = 12 | 0xc,
+        pub rgp_element: Ptr = 16 | 0x10,
+        pub p_trust_list_info: Ptr = 24 | 0x14,
+        pub f_has_revocation_freshness_time: u32 = 32 | 0x18,
+        pub dw_revocation_freshness_time: u32 = 36 | 0x1c,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 56, plain)]
+    #[layout(size = 56, x86 = 0x20, plain)]
     /// `CERT_CHAIN_ELEMENT`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertChainElement {
-        pub cb_size: u32 = 0,
-        pub p_cert_context: u64 = 8,
-        pub error_status: u32 = 16,
-        pub info_status: u32 = 20,
-        pub p_revocation_info: u64 = 24,
-        pub p_issuance_usage: u64 = 32,
-        pub p_application_usage: u64 = 40,
-        pub pwsz_extended_error_info: u64 = 48,
+        pub cb_size: u32 = 0 | 0x0,
+        pub p_cert_context: Ptr = 8 | 0x4,
+        pub error_status: u32 = 16 | 0x8,
+        pub info_status: u32 = 20 | 0xc,
+        pub p_revocation_info: Ptr = 24 | 0x10,
+        pub p_issuance_usage: Ptr = 32 | 0x14,
+        pub p_application_usage: Ptr = 40 | 0x18,
+        pub pwsz_extended_error_info: Ptr = 48 | 0x1c,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 32, plain)]
+    #[layout(size = 32, x86 = 0x10, plain)]
     /// The head of `CERT_CHAIN_PARA`: `cbSize` and `RequestedUsage` (the
     /// rest is read only when `cbSize` covers it, and nothing there is used).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertChainParaHead {
-        pub cb_size: u32 = 0,
-        pub _pad0: u32 = 4,
-        pub usage_type: u32 = 8,
-        pub _pad1: u32 = 12,
-        pub c_usage_identifier: u32 = 16,
-        pub rgpsz_usage_identifier: u64 = 24,
+        pub cb_size: u32 = 0 | 0x0,
+        pub _pad0: [u8; nt_types::pick(4, 0)] = 4 | 0x4,
+        pub usage_type: u32 = 8 | 0x4,
+        pub _pad1: [u8; nt_types::pick(4, 0)] = 12 | 0x8,
+        pub c_usage_identifier: u32 = 16 | 0x8,
+        pub rgpsz_usage_identifier: Ptr = 24 | 0xc,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 88, plain)]
+    #[layout(size = 88, x86 = 0x34, plain)]
     /// `CERT_CHAIN_ENGINE_CONFIG` (Windows 7's, with the exclusive stores).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertChainEngineConfig {
-        pub cb_size: u32 = 0,
-        pub h_restricted_root: u64 = 8,
-        pub h_restricted_trust: u64 = 16,
-        pub h_restricted_other: u64 = 24,
-        pub c_additional_store: u32 = 32,
-        pub rgh_additional_store: u64 = 40,
-        pub dw_flags: u32 = 48,
-        pub dw_url_retrieval_timeout: u32 = 52,
-        pub maximum_cached_certificates: u32 = 56,
-        pub cycle_detection_modulus: u32 = 60,
-        pub h_exclusive_root: u64 = 64,
-        pub h_exclusive_trusted_people: u64 = 72,
-        pub dw_exclusive_flags: u32 = 80,
+        pub cb_size: u32 = 0 | 0x0,
+        pub h_restricted_root: Ptr = 8 | 0x4,
+        pub h_restricted_trust: Ptr = 16 | 0x8,
+        pub h_restricted_other: Ptr = 24 | 0xc,
+        pub c_additional_store: u32 = 32 | 0x10,
+        pub rgh_additional_store: Ptr = 40 | 0x14,
+        pub dw_flags: u32 = 48 | 0x18,
+        pub dw_url_retrieval_timeout: u32 = 52 | 0x1c,
+        pub maximum_cached_certificates: u32 = 56 | 0x20,
+        pub cycle_detection_modulus: u32 = 60 | 0x24,
+        pub h_exclusive_root: Ptr = 64 | 0x28,
+        pub h_exclusive_trusted_people: Ptr = 72 | 0x2c,
+        pub dw_exclusive_flags: u32 = 80 | 0x30,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0xc, plain)]
     /// `CERT_CHAIN_POLICY_PARA`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertChainPolicyPara {
-        pub cb_size: u32 = 0,
-        pub dw_flags: u32 = 4,
-        pub pv_extra_policy_para: u64 = 8,
+        pub cb_size: u32 = 0 | 0x0,
+        pub dw_flags: u32 = 4 | 0x4,
+        pub pv_extra_policy_para: Ptr = 8 | 0x8,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0x14, plain)]
     /// `CERT_CHAIN_POLICY_STATUS`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertChainPolicyStatus {
-        pub cb_size: u32 = 0,
-        pub dw_error: u32 = 4,
-        pub l_chain_index: i32 = 8,
-        pub l_element_index: i32 = 12,
-        pub pv_extra_policy_status: u64 = 16,
+        pub cb_size: u32 = 0 | 0x0,
+        pub dw_error: u32 = 4 | 0x4,
+        pub l_chain_index: i32 = 8 | 0x8,
+        pub l_element_index: i32 = 12 | 0xc,
+        pub pv_extra_policy_status: Ptr = 16 | 0x10,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0x10, plain)]
     /// `SSL_EXTRA_CERT_CHAIN_POLICY_PARA` (`HTTPSPolicyCallbackData`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SslExtraPolicyPara {
-        pub cb_size: u32 = 0,
-        pub dw_auth_type: u32 = 4,
-        pub fdw_checks: u32 = 8,
-        pub pwsz_server_name: u64 = 16,
+        pub cb_size: u32 = 0 | 0x0,
+        pub dw_auth_type: u32 = 4 | 0x4,
+        pub fdw_checks: u32 = 8 | 0x8,
+        pub pwsz_server_name: Ptr = 16 | 0xc,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24, plain)]
+    #[layout(size = 24, x86 = 0xc, plain)]
     /// `CERT_CREATE_CONTEXT_PARA` (its first three members).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CertCreateContextPara {
-        pub cb_size: u32 = 0,
-        pub pfn_free: u64 = 8,
-        pub pv_free: u64 = 16,
+        pub cb_size: u32 = 0 | 0x0,
+        pub pfn_free: Ptr = 8 | 0x4,
+        pub pv_free: Ptr = 16 | 0x8,
     }
 }
 
@@ -503,19 +504,19 @@ fn chain_context(
 ) -> usize {
     let mut a = Arena { out, base, at: 0 };
     let ctx_at = a.reserve(CertChainContext::SIZE);
-    let chains_at = a.reserve(8);
+    let chains_at = a.reserve(size_of::<Ptr>());
     let simple_at = a.reserve(CertSimpleChain::SIZE);
     let n = items.len();
-    let rg_at = a.reserve(8 * n);
+    let rg_at = a.reserve(size_of::<Ptr>() * n);
     let el_at = a.reserve(CertChainElement::SIZE * n);
     for (i, it) in items.iter().enumerate() {
         let usage = match it.usage {
             Some(list) => {
                 let head = a.reserve(CtlUsage::SIZE);
-                let arr = a.reserve(8 * list.len());
+                let arr = a.reserve(size_of::<Ptr>() * list.len());
                 for (k, o) in list.iter().enumerate() {
                     let p = a.oid(o);
-                    a.put(arr + 8 * k, &p);
+                    a.put(arr + size_of::<Ptr>() * k, &p);
                 }
                 let rg = if list.is_empty() { 0 } else { a.addr(arr) };
                 a.put(head, &CtlUsage { c_usage_identifier: list.len() as u32, rgpsz_usage_identifier: rg });
@@ -525,7 +526,7 @@ fn chain_context(
         };
         let el = CertChainElement {
             cb_size: CertChainElement::SIZE as u32,
-            p_cert_context: it.ctx,
+            p_cert_context: narrow(it.ctx),
             error_status: it.error,
             info_status: it.info,
             p_application_usage: usage,
@@ -534,7 +535,7 @@ fn chain_context(
         let at = el_at + i * CertChainElement::SIZE;
         a.put(at, &el);
         let p = a.addr(at);
-        a.put(rg_at + 8 * i, &p);
+        a.put(rg_at + size_of::<Ptr>() * i, &p);
     }
     let simple = CertSimpleChain {
         cb_size: CertSimpleChain::SIZE as u32,
@@ -574,91 +575,91 @@ pub fn write_chain_context(items: &[ChainItem<'_>], status: (u32, u32), create_f
 // ----------------------------------------------- wintrust's state (D954)
 
 nt_types::abi_struct! {
-    #[layout(size = 240, plain)]
+    #[layout(size = 240, x86 = 0x88, plain)]
     /// `CRYPT_PROVIDER_DATA` (`wintrust.h`, with Windows 8's `pSigState`
     /// and `pSigSettings`); the offsets of mingw-w64's header up to
     /// `dwUIStateFlags`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptProviderData {
-        pub cb_struct: u32 = 0,
-        pub p_wintrust_data: u64 = 8,
-        pub f_opened_file: u32 = 16,
-        pub h_wnd_parent: u64 = 24,
-        pub pg_action_id: u64 = 32,
-        pub h_prov: u64 = 40,
-        pub dw_error: u32 = 48,
-        pub dw_reg_security_settings: u32 = 52,
-        pub dw_reg_policy_settings: u32 = 56,
-        pub ps_pfns: u64 = 64,
-        pub cdw_trust_step_errors: u32 = 72,
-        pub padw_trust_step_errors: u64 = 80,
-        pub ch_stores: u32 = 88,
-        pub pah_stores: u64 = 96,
-        pub dw_encoding: u32 = 104,
-        pub h_msg: u64 = 112,
-        pub cs_signers: u32 = 120,
-        pub pas_signers: u64 = 128,
-        pub cs_prov_priv_data: u32 = 136,
-        pub pas_prov_priv_data: u64 = 144,
-        pub dw_subject_choice: u32 = 152,
-        pub p_pd_sip: u64 = 160,
-        pub psz_usage_oid: u64 = 168,
-        pub f_recall_with_state: u32 = 176,
-        pub sft_system_time_low: u32 = 180,
-        pub sft_system_time_high: u32 = 184,
-        pub psz_ctl_signer_usage_oid: u64 = 192,
-        pub dw_prov_flags: u32 = 200,
-        pub dw_final_error: u32 = 204,
-        pub p_request_usage: u64 = 208,
-        pub dw_trust_pub_settings: u32 = 216,
-        pub dw_ui_state_flags: u32 = 220,
-        pub p_sig_state: u64 = 224,
-        pub p_sig_settings: u64 = 232,
+        pub cb_struct: u32 = 0 | 0x0,
+        pub p_wintrust_data: Ptr = 8 | 0x4,
+        pub f_opened_file: u32 = 16 | 0x8,
+        pub h_wnd_parent: Ptr = 24 | 0xc,
+        pub pg_action_id: Ptr = 32 | 0x10,
+        pub h_prov: Ptr = 40 | 0x14,
+        pub dw_error: u32 = 48 | 0x18,
+        pub dw_reg_security_settings: u32 = 52 | 0x1c,
+        pub dw_reg_policy_settings: u32 = 56 | 0x20,
+        pub ps_pfns: Ptr = 64 | 0x24,
+        pub cdw_trust_step_errors: u32 = 72 | 0x28,
+        pub padw_trust_step_errors: Ptr = 80 | 0x2c,
+        pub ch_stores: u32 = 88 | 0x30,
+        pub pah_stores: Ptr = 96 | 0x34,
+        pub dw_encoding: u32 = 104 | 0x38,
+        pub h_msg: Ptr = 112 | 0x3c,
+        pub cs_signers: u32 = 120 | 0x40,
+        pub pas_signers: Ptr = 128 | 0x44,
+        pub cs_prov_priv_data: u32 = 136 | 0x48,
+        pub pas_prov_priv_data: Ptr = 144 | 0x4c,
+        pub dw_subject_choice: u32 = 152 | 0x50,
+        pub p_pd_sip: Ptr = 160 | 0x54,
+        pub psz_usage_oid: Ptr = 168 | 0x58,
+        pub f_recall_with_state: u32 = 176 | 0x5c,
+        pub sft_system_time_low: u32 = 180 | 0x60,
+        pub sft_system_time_high: u32 = 184 | 0x64,
+        pub psz_ctl_signer_usage_oid: Ptr = 192 | 0x68,
+        pub dw_prov_flags: u32 = 200 | 0x6c,
+        pub dw_final_error: u32 = 204 | 0x70,
+        pub p_request_usage: Ptr = 208 | 0x74,
+        pub dw_trust_pub_settings: u32 = 216 | 0x78,
+        pub dw_ui_state_flags: u32 = 220 | 0x7c,
+        pub p_sig_state: Ptr = 224 | 0x80,
+        pub p_sig_settings: Ptr = 232 | 0x84,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 64, plain)]
+    #[layout(size = 64, x86 = 0x2c, plain)]
     /// `CRYPT_PROVIDER_SGNR`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptProviderSgnr {
-        pub cb_struct: u32 = 0,
-        pub sft_verify_as_of_low: u32 = 4,
-        pub sft_verify_as_of_high: u32 = 8,
-        pub cs_cert_chain: u32 = 12,
-        pub pas_cert_chain: u64 = 16,
-        pub dw_signer_type: u32 = 24,
-        pub ps_signer: u64 = 32,
-        pub dw_error: u32 = 40,
-        pub cs_counter_signers: u32 = 44,
-        pub pas_counter_signers: u64 = 48,
-        pub p_chain_context: u64 = 56,
+        pub cb_struct: u32 = 0 | 0x0,
+        pub sft_verify_as_of_low: u32 = 4 | 0x4,
+        pub sft_verify_as_of_high: u32 = 8 | 0x8,
+        pub cs_cert_chain: u32 = 12 | 0xc,
+        pub pas_cert_chain: Ptr = 16 | 0x10,
+        pub dw_signer_type: u32 = 24 | 0x14,
+        pub ps_signer: Ptr = 32 | 0x18,
+        pub dw_error: u32 = 40 | 0x1c,
+        pub cs_counter_signers: u32 = 44 | 0x20,
+        pub pas_counter_signers: Ptr = 48 | 0x24,
+        pub p_chain_context: Ptr = 56 | 0x28,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 88, plain)]
+    #[layout(size = 88, x86 = 0x3c, plain)]
     /// `CRYPT_PROVIDER_CERT`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CryptProviderCert {
-        pub cb_struct: u32 = 0,
-        pub p_cert: u64 = 8,
-        pub f_commercial: u32 = 16,
-        pub f_trusted_root: u32 = 20,
-        pub f_self_signed: u32 = 24,
-        pub f_test_cert: u32 = 28,
-        pub dw_revoked_reason: u32 = 32,
-        pub dw_confidence: u32 = 36,
-        pub dw_error: u32 = 40,
-        pub p_trust_list_context: u64 = 48,
-        pub f_trust_list_signer_cert: u32 = 56,
-        pub p_ctl_context: u64 = 64,
-        pub dw_ctl_error: u32 = 72,
-        pub f_is_cyclic: u32 = 76,
-        pub p_chain_element: u64 = 80,
+        pub cb_struct: u32 = 0 | 0x0,
+        pub p_cert: Ptr = 8 | 0x4,
+        pub f_commercial: u32 = 16 | 0x8,
+        pub f_trusted_root: u32 = 20 | 0xc,
+        pub f_self_signed: u32 = 24 | 0x10,
+        pub f_test_cert: u32 = 28 | 0x14,
+        pub dw_revoked_reason: u32 = 32 | 0x18,
+        pub dw_confidence: u32 = 36 | 0x1c,
+        pub dw_error: u32 = 40 | 0x20,
+        pub p_trust_list_context: Ptr = 48 | 0x24,
+        pub f_trust_list_signer_cert: u32 = 56 | 0x28,
+        pub p_ctl_context: Ptr = 64 | 0x2c,
+        pub dw_ctl_error: u32 = 72 | 0x30,
+        pub f_is_cyclic: u32 = 76 | 0x34,
+        pub p_chain_element: Ptr = 80 | 0x38,
     }
 }
 
@@ -728,7 +729,7 @@ fn provider_sgnr(
     for (i, c) in certs.iter().enumerate() {
         let pc = CryptProviderCert {
             cb_struct: CryptProviderCert::SIZE as u32,
-            p_cert: c.ctx,
+            p_cert: narrow(c.ctx),
             f_trusted_root: u32::from(c.trusted_root),
             f_self_signed: u32::from(c.self_signed),
             dw_confidence: c.confidence,
@@ -740,7 +741,7 @@ fn provider_sgnr(
     let n = signer_info_size(s);
     let info = a.reserve(n);
     let info_addr = a.addr(info);
-    signer_info(s, info_addr, a.out.as_deref_mut().map(|o| &mut o[info..info + n]));
+    signer_info(s, wide(info_addr), a.out.as_deref_mut().map(|o| &mut o[info..info + n]));
     let g = CryptProviderSgnr {
         cb_struct: CryptProviderSgnr::SIZE as u32,
         sft_verify_as_of_low: time as u32,
@@ -750,7 +751,7 @@ fn provider_sgnr(
         dw_signer_type: ty,
         ps_signer: info_addr,
         dw_error: error,
-        p_chain_context: chain_context,
+        p_chain_context: narrow(chain_context),
         ..CryptProviderSgnr::default()
     };
     a.put(at, &g);
@@ -769,9 +770,9 @@ fn provider_data(v: &ProviderView<'_, '_>, base: u64, out: Option<&mut [u8]>) ->
         o[guid..guid + 16].copy_from_slice(&v.action);
     }
     let steps = a.reserve(4 * TRUSTERROR_MAX_STEPS);
-    let stores = if v.store != 0 { a.reserve(8) } else { 0 };
+    let stores = if v.store != 0 { a.reserve(size_of::<Ptr>()) } else { 0 };
     if v.store != 0 {
-        a.put(stores, &v.store);
+        a.put(stores, &narrow(v.store));
     }
     let mut signers = 0;
     if let Some((s, error, time)) = v.signer {
@@ -788,14 +789,14 @@ fn provider_data(v: &ProviderView<'_, '_>, base: u64, out: Option<&mut [u8]>) ->
     }
     let d = CryptProviderData {
         cb_struct: CryptProviderData::SIZE as u32,
-        p_wintrust_data: v.wintrust_data,
+        p_wintrust_data: narrow(v.wintrust_data),
         pg_action_id: a.addr(guid),
         cdw_trust_step_errors: TRUSTERROR_MAX_STEPS as u32,
         padw_trust_step_errors: a.addr(steps),
         ch_stores: u32::from(v.store != 0),
         pah_stores: if v.store != 0 { a.addr(stores) } else { 0 },
         dw_encoding: ENCODING,
-        h_msg: v.msg,
+        h_msg: narrow(v.msg),
         cs_signers: u32::from(signers != 0),
         pas_signers: signers,
         f_recall_with_state: 1,

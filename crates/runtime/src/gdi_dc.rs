@@ -1,11 +1,13 @@
 //! A DC's state, mapping and clipping, regions, pens and brushes, lines
 //! and shapes, pixels, colour tables, alpha blending, palettes and the
-//! display DC (D438), transparent blits and gradient fills (D737) behind the private window bridge: the logic is the
-//! `gdi` crate's; this reads and writes the guest's structures.
+//! display DC (D438), transparent blits and gradient fills (D737), and the
+//! getters, arcs, region painting, flood fills and masked blits of D1139,
+//! behind the private window bridge: the logic is the `gdi` crate's; this
+//! reads and writes the guest's structures.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::objects::dc::state;
-use gdi::objects::shapes::Shape;
+use gdi::objects::shapes::{Close, Shape};
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
@@ -326,8 +328,89 @@ impl<H: Host> Runtime<H> {
             sel::DISPLAY_DC => self.display_dc(a[1], a[2]),
             sel::GAMMA => self.gamma(hdc, a[2], a[3] != 0),
             sel::ICM => self.icm(hdc, a[2], a[3]),
+            sel::GET_POINT => {
+                if a[3] == 0 {
+                    return Err(INVALID_PARAMETER);
+                }
+                let p =
+                    if a[2] == 5 { self.dc_origin(hdc)? } else { lock(&self.gdi).get_dc_point(hdc, a[2] as u32)? };
+                self.write_dc_point(a[3], p)?;
+                Ok(1)
+            }
+            sel::RGN_BOX => {
+                let (kind, r) = {
+                    let g = lock(&self.gdi);
+                    let r = g.region(a[1]).ok_or(gdi::objects::err::INVALID_HANDLE)?;
+                    (r.kind(), r.bounds())
+                };
+                self.mem.write(a[2], &r.to_bytes()).map_err(|_| BAD_POINTER)?;
+                Ok(kind as u64)
+            }
+            sel::PALETTE_ENTRIES => {
+                let g = lock(&self.gdi);
+                let (n, v) = g.palette_entries(a[1], a[2] as u32, a[3] as u32)?;
+                if a[4] == 0 {
+                    return Ok(u64::from(n));
+                }
+                if !v.is_empty() {
+                    self.mem.write(a[4], v.as_flattened()).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(v.len() as u64)
+            }
+            sel::HALFTONE => lock(&self.gdi).create_halftone_palette(),
+            sel::BITMAP_BITS => {
+                let count = (a[3] != 0).then_some(a[2] as u32);
+                let (size, b) = lock(&self.gdi).bitmap_bits(mem, a[1], count)?;
+                if count.is_none() {
+                    return Ok(u64::from(size));
+                }
+                if !b.is_empty() {
+                    self.mem.write(a[3], &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(b.len() as u64)
+            }
+            sel::RGN_PAINT => {
+                let f = self.rt_frames();
+                lock(&self.gdi).region_paint(hdc, mem, &f, a[2] as u32, a[3], a[4], (i(a[5]), i(a[6]))).map(|()| 1)
+            }
+            sel::ARC => {
+                let close = match a[2] {
+                    0 => Close::Open,
+                    1 => Close::Chord,
+                    _ => Close::Pie,
+                };
+                let f = self.rt_frames();
+                let r = Rect::new(i(a[3]), i(a[4]), i(a[5]), i(a[6]));
+                let shape = Shape::Arc(close, (i(a[7]), i(a[8])), (i(a[9]), i(a[10])));
+                lock(&self.gdi).shape(hdc, mem, &f, r, shape).map(|()| 1)
+            }
+            sel::FLOOD => {
+                let f = self.rt_frames();
+                let at = (i(a[2]), i(a[3]));
+                lock(&self.gdi).flood_fill(hdc, mem, &f, at, a[4] as u32, a[5] as u32).map(|()| 1)
+            }
+            sel::MASK_BLT => {
+                let f = self.rt_frames();
+                let d = (i(a[3]), i(a[4]), i(a[2]), i(a[2] >> 32));
+                let (s, m) = ((i(a[6]), i(a[7])), (i(a[9]), i(a[10])));
+                lock(&self.gdi).mask_blt(mem, &f, a[1], d, a[5], s, a[8], m, a[11] as u32).map(|()| 1)
+            }
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// GetDCOrgEx: where the DC's (0, 0) is on the screen, in the caller's
+    /// view; (0, 0) for a memory DC.
+    fn dc_origin(&self, hdc: u64) -> std::result::Result<(i32, i32), u32> {
+        let (hwnd, (ox, oy)) = lock(&self.gdi).dc_place(hdc)?;
+        if hwnd == 0 {
+            return Ok((0, 0));
+        }
+        self.display_ready();
+        let tid = self.tid();
+        let ui = lock(&self.windows);
+        let (x, y) = self.client_origin(&ui, tid, hwnd)?;
+        Ok((x.saturating_add(ox), y.saturating_add(oy)))
     }
 
     /// GdiGradientFill (D737): `[hdc, vertices*, count, mesh*, count,

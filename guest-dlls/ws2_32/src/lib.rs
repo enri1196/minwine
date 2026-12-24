@@ -34,6 +34,7 @@ mod sock;
 mod wait;
 
 use core::sync::atomic::{AtomicU32, Ordering};
+use nt_types::Ptr;
 
 use imports::HeapBlock;
 use nt_types::{NtStatus, RawCall, Sysno};
@@ -113,7 +114,7 @@ guest_common::own_entry! {
 const DLL_PROCESS_ATTACH: u32 = 1;
 const DLL_THREAD_DETACH: u32 = 3;
 
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => u32::from(thread::init()),
         DLL_THREAD_DETACH => {
@@ -177,7 +178,8 @@ pub(crate) fn started() -> R<()> {
 
 /// `WSAStartup(wVersionRequested, lpWSAData)`: the error is returned, not
 /// set (Learn).
-extern "system" fn WSAStartup(requested: u16, data: u64) -> i32 {
+extern "system" fn WSAStartup(requested: u16, data: Ptr) -> i32 {
+    let data = nt_types::wide(data);
     if data == 0 {
         return WSAEFAULT as i32;
     }
@@ -192,7 +194,7 @@ extern "system" fn WSAStartup(requested: u16, data: u64) -> i32 {
     r as i32
 }
 
-/// `WSADATA` (Win64 layout), whole.
+/// `WSADATA` in the program's layout, whole.
 fn write_wsa_data(at: u64, d: &nt_types::abi::WsaData) {
     ptr::GuestPtr::<nt_types::abi::WsaData>::new(at).write(*d);
 }

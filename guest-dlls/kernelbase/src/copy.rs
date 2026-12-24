@@ -8,13 +8,13 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, Pod, addr_of, read_u32};
-use nt_types::NtStatus;
+use guest_common::ptr::{self, Arg64, GuestPtr, Pod, addr_of, read_u32};
 use nt_types::abi::{
     Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted,
     DuplicateExtentsData,
 };
 use nt_types::file::{access as acc, attribute, fsctl, info_class as ic};
+use nt_types::{NtStatus, Ptr, SPtr};
 
 use crate::base::{self, IoStatusBlock, err};
 use crate::file;
@@ -108,7 +108,12 @@ impl Copy {
         if routine == 0 {
             return Next::Go;
         }
-        let r = ptr::call9(routine, [self.size, done, self.size, done, 1, reason, self.src, self.dst, data]) as u32;
+        // `LPPROGRESS_ROUTINE`: four `LARGE_INTEGER`s (8 bytes each on any
+        // stack), two `DWORD`s, two `HANDLE`s and the `LPVOID`.
+        type Routine = extern "system" fn(Arg64, Arg64, Arg64, Arg64, u32, u32, Ptr, Ptr, Ptr) -> u32;
+        let (size, done) = (Arg64(self.size), Arg64(done));
+        let (src, dst, data) = (nt_types::narrow(self.src), nt_types::narrow(self.dst), nt_types::narrow(data));
+        let r = ptr::GuestFn::<Routine>::new(routine).call((size, done, size, done, 1, reason as u32, src, dst, data));
         match r {
             PROGRESS_CANCEL => Next::Cancel,
             PROGRESS_STOP if first => Next::Stop,
@@ -125,7 +130,7 @@ impl Copy {
     /// One `CopyFile2` message of `kind`, whose `Info` arm `info` makes
     /// from the stream number (1) and the two handles. The message is
     /// zeroed whole first, so every byte the arm leaves out is zero.
-    fn message<I: Pod>(&mut self, kind: u32, info: impl FnOnce(u32, u64, u64) -> I) -> Next {
+    fn message<I: Pod>(&mut self, kind: u32, info: impl FnOnce(u32, SPtr, SPtr) -> I) -> Next {
         const { assert!(size_of::<I>() <= size_of::<[u64; 9]>()) };
         let Reporter::Two { routine, context } = self.rep else { return Next::Go };
         if routine == 0 {
@@ -135,7 +140,11 @@ impl Copy {
             return Next::Go;
         };
         m.write(Copyfile2Message { message_type: kind, ..Default::default() });
-        field!(m, Copyfile2Message.info).cast::<I>().write(info(1, self.src, self.dst));
+        field!(m, Copyfile2Message.info).cast::<I>().write(info(
+            1,
+            nt_types::narrow(self.src),
+            nt_types::narrow(self.dst),
+        ));
         match ptr::call2(routine, m.addr(), context) as u32 {
             // COPYFILE2_PROGRESS_CANCEL and _STOP (r1: both delete).
             1 | 2 => Next::Cancel,
@@ -171,7 +180,8 @@ impl Copy {
 /// Returns the bytes copied (fewer at the source's end) or the status.
 fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> Result<u64, u32> {
     let mut input = DuplicateExtentsData {
-        file_handle: src,
+        file_handle: nt_types::narrow(src),
+        _pad0: Default::default(),
         source_file_offset: off as i64,
         target_file_offset: off as i64,
         byte_count: n as i64,
@@ -190,7 +200,7 @@ fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> R
         0,
     );
     if s == 0 {
-        return Ok(iosb.information);
+        return Ok(nt_types::wide(iosb.information));
     }
     if s != NtStatus::INVALID_DEVICE_REQUEST.to_raw() {
         return Err(s);
@@ -212,17 +222,17 @@ fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> R
     let got = iosb.information;
     let mut at = off as i64;
     let mut iosb = IoStatusBlock::default();
-    let s = imports::NtWriteFile(dst, 0, 0, 0, addr_of(&mut iosb), b, got as u32, addr_of(&mut at), 0);
+    let s = imports::NtWriteFile(dst, 0, 0, 0, addr_of(&mut iosb), b, nt_types::wide(got) as u32, addr_of(&mut at), 0);
     if !NtStatus(s).is_success() {
         return Err(s);
     }
-    Ok(got)
+    Ok(nt_types::wide(got))
 }
 
 /// The source's file id and an existing destination's: the same file
 /// through any alias is a sharing violation (r1).
 fn same_file(src: u64, to: u64) -> bool {
-    let probe = file::CreateFileW(to, acc::FILE_READ_ATTRIBUTES, 7, 0, 3, 0, 0);
+    let probe = file::CreateFileW(nt_types::narrow(to), acc::FILE_READ_ATTRIBUTES, 7, 0, 3, 0, 0);
     if probe == base::INVALID_HANDLE_VALUE {
         return false;
     }
@@ -239,7 +249,7 @@ pub fn copy_file(from: u64, to: u64, flags: u32, rep: Reporter, cancel: u64) -> 
         return Err(err::INVALID_PARAMETER);
     }
     // The source: read, sharing read, write and delete (r1, r2).
-    let src = file::CreateFileW(from, acc::GENERIC_READ, 7, 0, 3, 0x0800_0000, 0);
+    let src = file::CreateFileW(nt_types::narrow(from), acc::GENERIC_READ, 7, 0, 3, 0x0800_0000, 0);
     if src == base::INVALID_HANDLE_VALUE {
         return Err(ptr::last_error());
     }
@@ -261,7 +271,8 @@ fn copy_open(src: u64, to: u64, flags: u32, rep: Reporter, cancel: u64) -> Resul
         | attribute::ARCHIVE;
     let creation = if flags & COPY_FILE_FAIL_IF_EXISTS != 0 { 1 } else { 2 };
     // The destination: write, sharing read and write, no delete (r1, r2).
-    let dst = file::CreateFileW(to, acc::GENERIC_WRITE, 3, 0, creation, attrs & !attribute::READONLY, 0);
+    let dst =
+        file::CreateFileW(nt_types::narrow(to), acc::GENERIC_WRITE, 3, 0, creation, attrs & !attribute::READONLY, 0);
     if dst == base::INVALID_HANDLE_VALUE {
         return Err(ptr::last_error());
     }
@@ -282,7 +293,7 @@ fn copy_open(src: u64, to: u64, flags: u32, rep: Reporter, cancel: u64) -> Resul
     };
     base::close(dst);
     if !keep {
-        crate::fileops::DeleteFileW(to);
+        crate::fileops::DeleteFileW(nt_types::narrow(to));
     }
     r.map_err(|(e, _)| e)
 }

@@ -1,0 +1,5 @@
+# D1150: task21_native_windows in a 32-bit process, over the i686 ucrtbase.dll and
+# vcruntime140.dll (tests/guest-progs/m11_wow64_task21_native_windows.c).
+exe = m11_wow64_task21_native_windows.exe
+since = M11
+oracle = no

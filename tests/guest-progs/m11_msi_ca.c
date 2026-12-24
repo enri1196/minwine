@@ -13,7 +13,10 @@
 //   Report  reads CA_SEEN back, and writes HKLM\SOFTWARE\MinwineCa (64-bit
 //           view): Seen (CA_SEEN), Scheduled (MsiGetMode SCHEDULED),
 //           PropertyRows (the Property table's rows through
-//           MsiGetActiveDatabase and a view), Language (MsiGetLanguage);
+//           MsiGetActiveDatabase and a view), Language (MsiGetLanguage),
+//           FeatureError, FeatureInstalled and FeatureAction (what
+//           MsiGetFeatureStateW gives for the feature Main), NoFeature and
+//           NoComponent (the errors for names the package lacks) (D1151);
 //           and posts an INFO message with MsiProcessMessage
 //   Fail    returns ERROR_INSTALL_FAILURE
 //   Skip    returns ERROR_NO_MORE_ITEMS
@@ -73,6 +76,12 @@ __declspec(dllexport) UINT __stdcall Report(MSIHANDLE h) {
     }
     MsiCloseHandle(db);
     put_dword(k, L"PropertyRows", rows);
+    INSTALLSTATE installed = -9, action = -9;
+    put_dword(k, L"FeatureError", MsiGetFeatureStateW(h, L"Main", &installed, &action));
+    put_dword(k, L"FeatureInstalled", (DWORD)installed);
+    put_dword(k, L"FeatureAction", (DWORD)action);
+    put_dword(k, L"NoFeature", MsiGetFeatureStateA(h, "None", &installed, &action));
+    put_dword(k, L"NoComponent", MsiGetComponentStateW(h, L"None", &installed, &action));
     RegCloseKey(k);
     MSIHANDLE msg = MsiCreateRecord(1);
     MsiRecordSetStringW(msg, 0, L"m11_msi_ca: [1]");

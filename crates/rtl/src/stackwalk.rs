@@ -123,15 +123,7 @@ pub fn module_at<M: Memory + ?Sized>(m: &M, ldr: u64, addr: u64) -> Option<Modul
             let length = read_u16(m, name + offset_of!(UnicodeString, length) as u64).ok()?;
             let buffer = read_u64(m, name + offset_of!(UnicodeString, buffer) as u64).ok()?;
             let mut module = Module { base, size, name: [0; MAX_NAME], name_len: 0 };
-            let n = usize::from(length / 2).min(MAX_NAME);
-            let mut units = [0u8; 2 * MAX_NAME];
-            if m.read(buffer, &mut units[..2 * n]) {
-                for (c, u) in module.name.iter_mut().zip(units[..2 * n].as_chunks::<2>().0) {
-                    let u = u16::from_le_bytes(*u);
-                    *c = if (0x20..0x7F).contains(&u) { u as u8 } else { b'?' };
-                }
-                module.name_len = n;
-            }
+            module_name(m, &mut module, length, buffer);
             return Some(module);
         }
         link = flink(link)?;
@@ -139,14 +131,32 @@ pub fn module_at<M: Memory + ?Sized>(m: &M, ldr: u64, addr: u64) -> Option<Modul
     None
 }
 
+/// Give `module` the name of `length` bytes of UTF-16 at `buffer`.
+fn module_name<M: Memory + ?Sized>(m: &M, module: &mut Module, length: u16, buffer: u64) {
+    let n = usize::from(length / 2).min(MAX_NAME);
+    let mut units = [0u8; 2 * MAX_NAME];
+    if m.read(buffer, &mut units[..2 * n]) {
+        for (c, u) in module.name.iter_mut().zip(units[..2 * n].as_chunks::<2>().0) {
+            let u = u16::from_le_bytes(*u);
+            *c = if (0x20..0x7F).contains(&u) { u as u8 } else { b'?' };
+        }
+        module.name_len = n;
+    }
+}
+
 /// The NT headers of the PE32+ image at `base`.
 fn nt_headers<M: Memory + ?Sized>(r: &Headers<'_, M>, base: u64) -> Option<u64> {
+    let nt = any_nt_headers(r, base)?;
+    (ImageHeaders::new(r, nt).magic().ok()? == IMAGE_NT_OPTIONAL_HDR64_MAGIC).then_some(nt)
+}
+
+/// The NT headers of the PE32 or PE32+ image at `base`.
+fn any_nt_headers<M: Memory + ?Sized>(r: &Headers<'_, M>, base: u64) -> Option<u64> {
     if ImageHeaders::dos_magic(r, base).ok()? != IMAGE_DOS_SIGNATURE {
         return None;
     }
     let nt = base.checked_add(u64::from(ImageHeaders::e_lfanew(r, base).ok()?))?;
-    let h = ImageHeaders::new(r, nt);
-    (h.signature().ok()? == IMAGE_NT_SIGNATURE && h.magic().ok()? == IMAGE_NT_OPTIONAL_HDR64_MAGIC).then_some(nt)
+    (ImageHeaders::new(r, nt).signature().ok()? == IMAGE_NT_SIGNATURE).then_some(nt)
 }
 
 /// The exception directory (`.pdata`) of the image at `base`: the table's
@@ -217,7 +227,7 @@ fn code_section<M: Memory + ?Sized>(m: &M, module: &Module, addr: u64) -> Option
     }
     let rva = addr - module.base;
     let r = Headers(m);
-    let h = ImageHeaders::new(&r, nt_headers(&r, module.base)?);
+    let h = ImageHeaders::new(&r, any_nt_headers(&r, module.base)?);
     let (Ok(count), Ok(optional)) = (h.number_of_sections(), h.size_of_optional_header()) else { return None };
     let first = h.section_table(optional);
     (0..u64::from(count.min(MAX_SECTIONS))).find_map(|i| {
@@ -495,7 +505,11 @@ const REGS: [&[u8]; 16] = [
 
 /// `module+0xOFFSET (0xADDR)`, or `? (0xADDR)` outside every module.
 fn push_address<M: Memory + ?Sized>(l: &mut Line, p: &Process<'_, M>, addr: u64) {
-    if let Some(module) = (p.module)(addr) {
+    push_module(l, (p.module)(addr), addr);
+}
+
+fn push_module(l: &mut Line, module: Option<Module>, addr: u64) {
+    if let Some(module) = module {
         l.push(if module.name_len == 0 { b"?" } else { module.name() });
         l.push(b"+").hex(addr - module.base, 1).push(b" ");
     } else {
@@ -719,6 +733,8 @@ fn frames<M: Memory + ?Sized>(p: &Process<'_, M>, ctx: &Context, skip: usize, na
         out(b" scan found nothing");
     }
 }
+
+pub mod x86;
 
 #[cfg(test)]
 mod tests;

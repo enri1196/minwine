@@ -10,6 +10,7 @@
 //! defaults.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::ptr;
 
@@ -45,7 +46,8 @@ fn slot(st: State, sig: i32) -> Option<&'static AtomicU64> {
 /// `void (*signal(int sig, void (*handler)(int)))(int)`: the application's
 /// table.
 #[unsafe(no_mangle)]
-pub extern "C" fn signal(sig: i32, handler: u64) -> u64 {
+pub extern "C" fn signal(sig: i32, handler: Ptr) -> u64 {
+    let handler = nt_types::wide(handler);
     let Some(s) = slot(State::App, sig) else { return invalid::fail(SIG_ERR) };
     if handler == SIG_ERR || (handler > SIG_IGN && handler < 0x10000) {
         return invalid::fail(SIG_ERR);
@@ -56,8 +58,8 @@ pub extern "C" fn signal(sig: i32, handler: u64) -> u64 {
 fn deliver(sig: i32, s: &AtomicU64, extra: Option<u64>) {
     let h = s.swap(SIG_DFL, Ordering::AcqRel);
     match extra {
-        Some(code) => ptr::call2(h, sig as u64, code),
-        None => ptr::call1(h, sig as u64),
+        Some(code) => ptr::cdecl::call2(h, sig as u64, code),
+        None => ptr::cdecl::call1(h, sig as u64),
     };
 }
 
@@ -113,7 +115,7 @@ const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 /// without a signal handler, and calls no handler. D187 confirms this for
 /// the 66 native DLL calls, including NULL/mismatched records, on 26100.33674.
 #[unsafe(no_mangle)]
-pub extern "C" fn _seh_filter_dll(_code: u32, _info: u64) -> i32 {
+pub extern "C" fn _seh_filter_dll(_code: u32, _info: Ptr) -> i32 {
     EXCEPTION_CONTINUE_SEARCH
 }
 
@@ -139,7 +141,7 @@ fn seh_filter_exe_in(st: State, code: u32, _info: u64) -> i32 {
                 // Native direct-call control keeps SIGILL installed for this
                 // code: probe_seh_filter-stdout.txt:115 (D188). Other dispatch
                 // mechanisms are a separate, still unverified probe item.
-                ptr::call1(s.load(Ordering::Acquire), sig as u64);
+                ptr::cdecl::call1(s.load(Ordering::Acquire), sig as u64);
             } else {
                 deliver(sig, s, (sig == SIGFPE).then_some(u64::from(code)));
             }
@@ -151,5 +153,5 @@ fn seh_filter_exe_in(st: State, code: u32, _info: u64) -> i32 {
 twin! {
     /// `int _seh_filter_exe(unsigned long code, struct _EXCEPTION_POINTERS
     /// *info)`: see [`seh_filter_exe_in`].
-    _seh_filter_exe, _o__seh_filter_exe => seh_filter_exe_in(code: u32, info: u64) -> i32
+    _seh_filter_exe, _o__seh_filter_exe => seh_filter_exe_in(code: u32, info: Ptr) -> i32
 }

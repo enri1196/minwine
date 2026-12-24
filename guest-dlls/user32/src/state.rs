@@ -12,6 +12,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{CreateStructW, Point, WndClassExW, WndClassW};
 use nt_types::window::{self as op, class, query as q, text as t};
+use nt_types::{Ptr, SPtr};
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_SETTEXT: u32 = 0x0C;
@@ -24,7 +25,8 @@ fn query(hwnd: u64, which: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWindow(hwnd: u64) -> u32 {
+pub extern "system" fn IsWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     query(hwnd, q::IS_WINDOW) as u32
 }
 
@@ -37,12 +39,14 @@ pub extern "system" fn IsWindow(hwnd: u64) -> u32 {
 pub extern "system" fn DisableProcessWindowsGhosting() {}
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWindowVisible(hwnd: u64) -> u32 {
+pub extern "system" fn IsWindowVisible(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     query(hwnd, q::VISIBLE) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWindowEnabled(hwnd: u64) -> u32 {
+pub extern "system" fn IsWindowEnabled(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     query(hwnd, q::ENABLED) as u32
 }
 
@@ -50,7 +54,8 @@ pub extern "system" fn IsWindowEnabled(hwnd: u64) -> u32 {
 /// WM_ENABLE only when the state changes (run r1 enable-*); the value is
 /// nonzero if the window was disabled.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnableWindow(hwnd: u64, enable: u32) -> u32 {
+pub extern "system" fn EnableWindow(hwnd: SPtr, enable: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     let (enabled, e) = call_e(op::QUERY, &[hwnd, q::ENABLED]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -64,7 +69,7 @@ pub extern "system" fn EnableWindow(hwnd: u64, enable: u32) -> u32 {
     let was_disabled = enabled == 0;
     let enable = enable != 0;
     if !enable {
-        SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_CANCELMODE, 0, 0);
         // The focus leaves a window being disabled and its descendants;
         // the activation stays (M9 Task 26, run r3 act-disable-focus-trace).
         if !was_disabled {
@@ -77,7 +82,7 @@ pub extern "system" fn EnableWindow(hwnd: u64, enable: u32) -> u32 {
             ptr::set_last_error(e);
             return u32::from(was_disabled);
         }
-        SendMessageW(hwnd, WM_ENABLE, u64::from(enable), 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_ENABLE, nt_types::narrow(u64::from(enable)), 0);
     }
     u32::from(was_disabled)
 }
@@ -85,7 +90,9 @@ pub extern "system" fn EnableWindow(hwnd: u64, enable: u32) -> u32 {
 /// GetWindowThreadProcessId: the thread, and the process if `pid` is not
 /// NULL; 0 and ERROR_INVALID_WINDOW_HANDLE (pid unchanged) for a bad window.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowThreadProcessId(hwnd: u64, pid: u64) -> u32 {
+pub extern "system" fn GetWindowThreadProcessId(hwnd: SPtr, pid: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let pid = nt_types::wide(pid);
     let (tid, e) = call_e(op::QUERY, &[hwnd, q::THREAD]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -98,7 +105,8 @@ pub extern "system" fn GetWindowThreadProcessId(hwnd: u64, pid: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetParent(hwnd: u64) -> u64 {
+pub extern "system" fn GetParent(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     query(hwnd, q::PARENT)
 }
 
@@ -106,7 +114,9 @@ pub extern "system" fn GetParent(hwnd: u64) -> u64 {
 /// real parent keeps its position in the new parent's client: SetWindowPos
 /// with SWP_NOSIZE | SWP_NOZORDER (run r3 own-setparent-child-trace).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetParent(hwnd: u64, parent: u64) -> u64 {
+pub extern "system" fn SetParent(hwnd: SPtr, parent: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let parent = nt_types::wide_s(parent);
     // D719: the window's position in its new parent's client.
     let mut at = Point::default();
     let (old, e) = call_e(op::SET_PARENT, &[hwnd, parent, ptr::addr_of(&mut at)]);
@@ -124,7 +134,8 @@ pub extern "system" fn SetParent(hwnd: u64, parent: u64) -> u64 {
 
 /// GetDlgItem: the direct child with that id (ERROR_CONTROL_ID_NOT_FOUND).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDlgItem(hwnd: u64, id: i32) -> u64 {
+pub extern "system" fn GetDlgItem(hwnd: SPtr, id: i32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::CLASS, &[class::DLG_ITEM, hwnd, id as i64 as u64])
 }
 
@@ -151,12 +162,16 @@ fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
 /// ERROR_INSUFFICIENT_BUFFER (run r3 own-classname-*); the A form counts
 /// bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassNameW(hwnd: u64, buf: u64, count: i32) -> i32 {
+pub extern "system" fn GetClassNameW(hwnd: SPtr, buf: Ptr, count: i32) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let buf = nt_types::wide(buf);
     class_name(hwnd, buf, count, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassNameA(hwnd: u64, buf: u64, count: i32) -> i32 {
+pub extern "system" fn GetClassNameA(hwnd: SPtr, buf: Ptr, count: i32) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let buf = nt_types::wide(buf);
     class_name(hwnd, buf, count, true)
 }
 
@@ -189,9 +204,9 @@ fn class_info(instance: u64, name: u64, wcx: u64, ansi: bool) -> u32 {
     if atom != 0 {
         // WNDCLASSEXA has WNDCLASSEXW's layout.
         let wc = GuestPtr::<WndClassExW>::new(wcx);
-        field!(wc, WndClassExW.class_name).write(name);
+        field!(wc, WndClassExW.class_name).write(nt_types::narrow(name));
         let menu = field!(wc, WndClassExW.menu_name);
-        menu.write(menu_name_for(menu.read(), ansi));
+        menu.write(nt_types::narrow(menu_name_for(nt_types::wide(menu.read()), ansi)));
         if instance == MODULE.load(Ordering::Relaxed) {
             field!(wc, WndClassExW.instance).write(0);
         }
@@ -200,20 +215,20 @@ fn class_info(instance: u64, name: u64, wcx: u64, ansi: bool) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassInfoExW(instance: u64, name: u64, wcx: u64) -> u32 {
-    class_info(instance, name, wcx, false)
+pub extern "system" fn GetClassInfoExW(instance: Ptr, name: Ptr, wcx: Ptr) -> u32 {
+    class_info(nt_types::wide(instance), nt_types::wide(name), nt_types::wide(wcx), false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassInfoExA(instance: u64, name: u64, wcx: u64) -> u32 {
-    class_info(instance, name, wcx, true)
+pub extern "system" fn GetClassInfoExA(instance: Ptr, name: Ptr, wcx: Ptr) -> u32 {
+    class_info(nt_types::wide(instance), nt_types::wide(name), nt_types::wide(wcx), true)
 }
 
 /// GetClassInfo: [`class_info`] in a WNDCLASS, which has no cbSize and no small
 /// icon. A failure leaves the caller's alone; a bad pointer is an access
 /// violation, not an error as GetClassInfoEx's (D1103).
 fn class_info_short(instance: u64, name: u64, wc: u64, ansi: bool) -> u32 {
-    let mut ex = WndClassExW { cb_size: 80, ..WndClassExW::default() };
+    let mut ex = WndClassExW { cb_size: size_of::<WndClassExW>() as u32, ..WndClassExW::default() };
     let atom = class_info(instance, name, ptr::addr_of(&mut ex), ansi);
     if atom != 0 {
         GuestPtr::<WndClassW>::new(wc).write(WndClassW {
@@ -234,13 +249,13 @@ fn class_info_short(instance: u64, name: u64, wc: u64, ansi: bool) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassInfoW(instance: u64, name: u64, wc: u64) -> u32 {
-    class_info_short(instance, name, wc, false)
+pub extern "system" fn GetClassInfoW(instance: Ptr, name: Ptr, wc: Ptr) -> u32 {
+    class_info_short(nt_types::wide(instance), nt_types::wide(name), nt_types::wide(wc), false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassInfoA(instance: u64, name: u64, wc: u64) -> u32 {
-    class_info_short(instance, name, wc, true)
+pub extern "system" fn GetClassInfoA(instance: Ptr, name: Ptr, wc: Ptr) -> u32 {
+    class_info_short(nt_types::wide(instance), nt_types::wide(name), nt_types::wide(wc), true)
 }
 
 fn find(parent: u64, after: u64, class: u64, title: u64, ansi: bool) -> u64 {
@@ -254,23 +269,35 @@ fn find(parent: u64, after: u64, class: u64, title: u64, ansi: bool) -> u64 {
 /// FindWindow: the top-level windows by class and title (case-insensitive,
 /// D366).
 #[unsafe(no_mangle)]
-pub extern "system" fn FindWindowW(class: u64, title: u64) -> u64 {
+pub extern "system" fn FindWindowW(class: Ptr, title: Ptr) -> u64 {
+    let class = nt_types::wide(class);
+    let title = nt_types::wide(title);
     find(0, 0, class, title, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn FindWindowA(class: u64, title: u64) -> u64 {
+pub extern "system" fn FindWindowA(class: Ptr, title: Ptr) -> u64 {
+    let class = nt_types::wide(class);
+    let title = nt_types::wide(title);
     find(0, 0, class, title, true)
 }
 
 /// FindWindowEx: a parent's direct children after `after`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindWindowExW(parent: u64, after: u64, class: u64, title: u64) -> u64 {
+pub extern "system" fn FindWindowExW(parent: SPtr, after: SPtr, class: Ptr, title: Ptr) -> u64 {
+    let parent = nt_types::wide_s(parent);
+    let after = nt_types::wide_s(after);
+    let class = nt_types::wide(class);
+    let title = nt_types::wide(title);
     find(parent, after, class, title, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn FindWindowExA(parent: u64, after: u64, class: u64, title: u64) -> u64 {
+pub extern "system" fn FindWindowExA(parent: SPtr, after: SPtr, class: Ptr, title: Ptr) -> u64 {
+    let parent = nt_types::wide_s(parent);
+    let after = nt_types::wide_s(after);
+    let class = nt_types::wide(class);
+    let title = nt_types::wide(title);
     find(parent, after, class, title, true)
 }
 
@@ -285,10 +312,10 @@ pub(crate) fn default_nccreate(hwnd: u64, cs: u64, ansi: bool) {
     }
     let name = field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.name).read();
     // A resource ordinal (0xFFFF, id) names nothing here.
-    if name == 0 || (!ansi && ptr::read_u16(name) == 0xFFFF) {
+    if name == 0 || (!ansi && ptr::read_u16(nt_types::wide(name)) == 0xFFFF) {
         return;
     }
-    default_settext(hwnd, name, ansi);
+    default_settext(hwnd, nt_types::wide(name), ansi);
 }
 
 /// DefWindowProc's WM_SETTEXT: TRUE.
@@ -351,17 +378,21 @@ fn valid(hwnd: u64) -> bool {
 /// TRUE whatever the procedure returns, even for a bad window, whose error
 /// is ERROR_INVALID_WINDOW_HANDLE (run r2 text-set-*).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowTextW(hwnd: u64, text: u64) -> u32 {
+pub extern "system" fn SetWindowTextW(hwnd: SPtr, text: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let text = nt_types::wide(text);
     if valid(hwnd) {
-        SendMessageW(hwnd, WM_SETTEXT, 0, text);
+        SendMessageW(nt_types::narrow(hwnd), WM_SETTEXT, 0, nt_types::narrow(text));
     }
     1
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowTextA(hwnd: u64, text: u64) -> u32 {
+pub extern "system" fn SetWindowTextA(hwnd: SPtr, text: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let text = nt_types::wide(text);
     if valid(hwnd) {
-        SendMessageA(hwnd, WM_SETTEXT, 0, text);
+        SendMessageA(nt_types::narrow(hwnd), WM_SETTEXT, 0, nt_types::narrow(text));
     }
     1
 }
@@ -391,7 +422,11 @@ fn get_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
         return foreign_text(hwnd, buf, count, ansi);
     }
     let wp = count as i64 as u64;
-    (if ansi { SendMessageA(hwnd, WM_GETTEXT, wp, buf) } else { SendMessageW(hwnd, WM_GETTEXT, wp, buf) }) as i32
+    (if ansi {
+        SendMessageA(nt_types::narrow(hwnd), WM_GETTEXT, nt_types::narrow(wp), nt_types::narrow(buf))
+    } else {
+        SendMessageW(nt_types::narrow(hwnd), WM_GETTEXT, nt_types::narrow(wp), nt_types::narrow(buf))
+    }) as i32
 }
 
 /// Is `hwnd` a window of another process (D538)?
@@ -415,12 +450,16 @@ fn foreign_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowTextW(hwnd: u64, buf: u64, count: i32) -> i32 {
+pub extern "system" fn GetWindowTextW(hwnd: SPtr, buf: Ptr, count: i32) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let buf = nt_types::wide(buf);
     get_text(hwnd, buf, count, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowTextA(hwnd: u64, buf: u64, count: i32) -> i32 {
+pub extern "system" fn GetWindowTextA(hwnd: SPtr, buf: Ptr, count: i32) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let buf = nt_types::wide(buf);
     get_text(hwnd, buf, count, true)
 }
 
@@ -428,30 +467,32 @@ pub extern "system" fn GetWindowTextA(hwnd: u64, buf: u64, count: i32) -> i32 {
 /// text is fetched with WM_GETTEXT and measured in UTF-16 (run r1,
 /// text-length-a-window-trace).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowTextLengthW(hwnd: u64) -> i32 {
+pub extern "system" fn GetWindowTextLengthW(hwnd: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if !valid(hwnd) {
         return 0;
     }
     if foreign(hwnd) {
         return call(op::TEXT, &[hwnd, t::LENGTH]) as i32;
     }
-    let n = SendMessageW(hwnd, WM_GETTEXTLENGTH, 0, 0);
-    if crate::IsWindowUnicode(hwnd) != 0 || n == 0 {
+    let n = SendMessageW(nt_types::narrow(hwnd), WM_GETTEXTLENGTH, 0, 0);
+    if crate::IsWindowUnicode(nt_types::narrow(hwnd)) != 0 || n == 0 {
         return n as i32;
     }
     let Some(b) = crate::proc::buf(n + 1) else { return n as i32 };
     ptr::fill(b.addr(), n + 1, 0);
-    let got = SendMessageA(hwnd, WM_GETTEXT, n + 1, b.addr());
+    let got = SendMessageA(nt_types::narrow(hwnd), WM_GETTEXT, nt_types::narrow(n + 1), nt_types::narrow(b.addr()));
     let units = crate::imports::MultiByteToWideChar(0, 0, b.addr(), got as i32, 0, 0);
     units.max(0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowTextLengthA(hwnd: u64) -> i32 {
+pub extern "system" fn GetWindowTextLengthA(hwnd: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
     if !valid(hwnd) {
         return 0;
     }
-    SendMessageA(hwnd, WM_GETTEXTLENGTH, 0, 0) as i32
+    SendMessageA(nt_types::narrow(hwnd), WM_GETTEXTLENGTH, 0, 0) as i32
 }
 
 // ------------------------------------------------------------ class longs
@@ -516,22 +557,28 @@ fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> 
     menu_name_for(old, ansi)
 }
 
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetClassLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
-    set_class_long(hwnd, index, value, 8, false)
+    set_class_long(hwnd, index, value, crate::ptr_width(index), false)
 }
 
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetClassLongPtrA(hwnd: u64, index: i32, value: u64) -> u64 {
-    set_class_long(hwnd, index, value, 8, true)
+    set_class_long(hwnd, index, value, crate::ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetClassLongW(hwnd: u64, index: i32, value: u32) -> u32 {
-    set_class_long(hwnd, index, u64::from(value), 4, false) as u32
+pub extern "system" fn SetClassLongW(hwnd: SPtr, index: i32, value: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    set_class_long(hwnd, index, u64::from(value), crate::long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetClassLongA(hwnd: u64, index: i32, value: u32) -> u32 {
-    set_class_long(hwnd, index, u64::from(value), 4, true) as u32
+pub extern "system" fn SetClassLongA(hwnd: SPtr, index: i32, value: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    set_class_long(hwnd, index, u64::from(value), crate::long_width(index), true) as u32
 }

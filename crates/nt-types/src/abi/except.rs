@@ -29,16 +29,16 @@
 use core::mem::align_of;
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
     /// `M128A` (`winnt.h`): a 128-bit register image, 16-byte aligned
     /// (`DECLSPEC_ALIGN(16)`), the low quadword first.
     #[repr(C, align(16))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct M128A {
         /// `ULONGLONG Low`.
-        pub low: u64 = 0,
+        pub low: u64 = 0 | 0x0,
         /// `LONGLONG High`.
-        pub high: i64 = 8,
+        pub high: i64 = 8 | 0x8,
     }
 }
 
@@ -308,7 +308,7 @@ impl Context {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x98, no_padding, plain)]
+    #[layout(size = 0x98, x86 = 0x50, no_padding, plain)]
     /// `EXCEPTION_RECORD` (`winnt.h`, x64). Before: `layout::exception_record`
     /// (0, 4, 8, 0x10, 0x18, the information at 0x20, size 0x98), which
     /// ntdll `except.rs` and `stubs.rs` read records at and built them
@@ -321,18 +321,18 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExceptionRecord {
-        pub exception_code: u32 = 0x00,
+        pub exception_code: u32 = 0x00 | 0x0,
         /// `ExceptionFlags` ([`ExceptionRecord::NONCONTINUABLE`] and the
         /// others).
-        pub exception_flags: u32 = 0x04,
+        pub exception_flags: u32 = 0x04 | 0x4,
         /// `struct _EXCEPTION_RECORD *ExceptionRecord`: the chained record.
-        pub exception_record: u64 = 0x08,
-        pub exception_address: u64 = 0x10,
-        pub number_parameters: u32 = 0x18,
+        pub exception_record: crate::Ptr = 0x08 | 0x8,
+        pub exception_address: crate::Ptr = 0x10 | 0xC,
+        pub number_parameters: u32 = 0x18 | 0x10,
         /// The hole before `ExceptionInformation`; zero.
-        pub _pad0: u32 = 0x1C,
+        pub _pad0: [u8; crate::pick(4, 0)] = 0x1C | 0x14,
         /// `ULONG_PTR ExceptionInformation[EXCEPTION_MAXIMUM_PARAMETERS]`.
-        pub exception_information: [u64; 15] = 0x20,
+        pub exception_information: [crate::Ptr; 15] = 0x20 | 0x14,
     }
 }
 
@@ -469,7 +469,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0xC, no_padding, plain)]
     /// `TEB_ACTIVE_FRAME` (phnt `ntpebteb.h`, x64): an entry of the list
     /// `TEB.ActiveFrame` (`Teb::active_frame`) heads, which
     /// `RtlPushFrame` and `RtlPopFrame` keep. Today: ntdll `except.rs`,
@@ -477,13 +477,13 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TebActiveFrame {
-        pub flags: u32 = 0,
+        pub flags: u32 = 0 | 0x0,
         /// The hole before `Previous`.
-        pub _pad0: u32 = 4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
         /// `struct _TEB_ACTIVE_FRAME *Previous`.
-        pub previous: u64 = 8,
+        pub previous: crate::Ptr = 8 | 0x4,
         /// `PTEB_ACTIVE_FRAME_CONTEXT Context`.
-        pub context: u64 = 16,
+        pub context: crate::Ptr = 16 | 0x8,
     }
 }
 
@@ -746,66 +746,66 @@ mod tests {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, plain)]
+    #[layout(size = 16, x86 = 0x10, plain)]
     /// `ADDRESS64` (`dbghelp.h`): an address of a stack frame (D774).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Address64 {
-        pub offset: u64 = 0,
-        pub segment: u16 = 8,
+        pub offset: u64 = 0 | 0x0,
+        pub segment: u16 = 8 | 0x8,
         /// The hole before `Mode`.
-        pub _pad0: u16 = 10,
+        pub _pad0: u16 = 10 | 0xa,
         /// `ADDRESS_MODE`: `AddrModeFlat` is 3.
-        pub mode: u32 = 12,
+        pub mode: u32 = 12 | 0xc,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 264, plain)]
+    #[layout(size = 264, x86 = 0x108, plain)]
     /// `STACKFRAME64` (`dbghelp.h`): `StackWalk64`'s frame (D774).
     /// `KdHelp` (`KDHELP64`) is not used on x64 and kept as bytes.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StackFrame64 {
-        pub addr_pc: Address64 = 0,
-        pub addr_return: Address64 = 16,
-        pub addr_frame: Address64 = 32,
-        pub addr_stack: Address64 = 48,
-        pub addr_bstore: Address64 = 64,
+        pub addr_pc: Address64 = 0 | 0x0,
+        pub addr_return: Address64 = 16 | 0x10,
+        pub addr_frame: Address64 = 32 | 0x20,
+        pub addr_stack: Address64 = 48 | 0x30,
+        pub addr_bstore: Address64 = 64 | 0x40,
         /// `FuncTableEntry`: the frame's `RUNTIME_FUNCTION`, or NULL.
-        pub func_table_entry: u64 = 80,
-        pub params: [u64; 4] = 88,
-        pub far: u32 = 120,
-        pub virtual_: u32 = 124,
-        pub reserved: [u64; 3] = 128,
-        pub kd_help: [u64; 14] = 152,
+        pub func_table_entry: crate::Ptr = 80 | 0x50,
+        pub params: [u64; 4] = 88 | 0x58,
+        pub far: u32 = 120 | 0x78,
+        pub virtual_: u32 = 124 | 0x7c,
+        pub reserved: [u64; 3] = 128 | 0x80,
+        pub kd_help: [u64; 14] = 152 | 0x98,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 88, plain)]
+    #[layout(size = 88, x86 = 0x58, plain)]
     /// `SYMBOL_INFO` (`dbghelp.h`): its fixed part, then `MaxNameLen`
     /// characters of `Name` from offset 84 (D774).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SymbolInfo {
-        pub size_of_struct: u32 = 0,
-        pub type_index: u32 = 4,
-        pub reserved: [u64; 2] = 8,
-        pub index: u32 = 24,
-        pub size: u32 = 28,
-        pub mod_base: u64 = 32,
-        pub flags: u32 = 40,
+        pub size_of_struct: u32 = 0 | 0x0,
+        pub type_index: u32 = 4 | 0x4,
+        pub reserved: [u64; 2] = 8 | 0x8,
+        pub index: u32 = 24 | 0x18,
+        pub size: u32 = 28 | 0x1c,
+        pub mod_base: u64 = 32 | 0x20,
+        pub flags: u32 = 40 | 0x28,
         /// The hole before `Value`.
-        pub _pad0: u32 = 44,
-        pub value: u64 = 48,
-        pub address: u64 = 56,
-        pub register: u32 = 64,
-        pub scope: u32 = 68,
-        pub tag: u32 = 72,
-        pub name_len: u32 = 76,
-        pub max_name_len: u32 = 80,
+        pub _pad0: u32 = 44 | 0x2c,
+        pub value: u64 = 48 | 0x30,
+        pub address: u64 = 56 | 0x38,
+        pub register: u32 = 64 | 0x40,
+        pub scope: u32 = 68 | 0x44,
+        pub tag: u32 = 72 | 0x48,
+        pub name_len: u32 = 76 | 0x4c,
+        pub max_name_len: u32 = 80 | 0x50,
         /// The first characters of `Name`.
-        pub name: [u8; 4] = 84,
+        pub name: [u8; 4] = 84 | 0x54,
     }
 }

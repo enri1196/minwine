@@ -38,6 +38,7 @@ use crate::state::State;
 use crate::status::*;
 use crate::tables::{self, ALGS};
 use alloc::vec::Vec;
+use nt_types::Ptr;
 use nt_types::abi::Plain;
 
 pub use rng::Rng;
@@ -73,7 +74,7 @@ pub mod pad {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 16)]
+    #[layout(size = 16, x86 = 0x8)]
     /// `BCRYPT_PSS_PADDING_INFO` (mingw-w64's `bcrypt.h`): `pPaddingInfo`
     /// of a PSS signature, in the program's memory, read field by field.
     /// `alg_id` is also the only field of `BCRYPT_PKCS1_PADDING_INFO`, at
@@ -81,26 +82,26 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BCryptPssPaddingInfo {
-        pub alg_id: u64 = 0,
-        pub cb_salt: u32 = 8,
+        pub alg_id: Ptr = 0 | 0x0,
+        pub cb_salt: u32 = 8 | 0x4,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24)]
+    #[layout(size = 24, x86 = 0xc)]
     /// `BCRYPT_OAEP_PADDING_INFO` (mingw-w64's `bcrypt.h`): `pPaddingInfo`
     /// of an OAEP encryption, in the program's memory, read field by field.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BCryptOaepPaddingInfo {
-        pub alg_id: u64 = 0,
-        pub label: u64 = 8,
-        pub cb_label: u32 = 16,
+        pub alg_id: Ptr = 0 | 0x0,
+        pub label: Ptr = 8 | 0x4,
+        pub cb_label: u32 = 16 | 0x8,
     }
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 24)]
+    #[layout(size = 24, x86 = 0xc)]
     /// `BCRYPT_PQDSA_PADDING_INFO` (Microsoft Learn, "Using ML-DSA with
     /// CNG", D616; not in mingw-w64's `bcrypt.h`; the asym probe's `PQ_`
     /// asserts its 24 bytes): `pPaddingInfo` of an ML-DSA signature, in the
@@ -108,9 +109,9 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BCryptPqdsaPaddingInfo {
-        pub ctx: u64 = 0,
-        pub cb_ctx: u32 = 8,
-        pub prehash_alg_id: u64 = 16,
+        pub ctx: Ptr = 0 | 0x0,
+        pub cb_ctx: u32 = 8 | 0x4,
+        pub prehash_alg_id: Ptr = 16 | 0x8,
     }
 }
 

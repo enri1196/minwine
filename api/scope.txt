@@ -38,6 +38,10 @@ tier psapi.dll                     later
 tier d3dcompiler_47.dll            later
 tier rpcrt4.dll                    later
 tier shell32.dll                   later
+tier shfolder.dll                  later
+tier mpr.dll                       later
+tier riched20.dll                  later
+tier msftedit.dll                  later
 tier shlwapi.dll                   later
 tier ole32.dll                     later
 tier combase.dll                   later
@@ -853,6 +857,9 @@ plan ntdll.dll NtReadVirtualMemory|ZwReadVirtualMemory|NtGetNextThread|ZwGetNext
 # D993: the PS PC SDK packer resolves user32's CloseWindow and stops
 # when the export is missing.
 plan user32.dll CloseWindow M11
+# D1134: the ANSI wsprintf pair and the size-less GetClassInfo, which older
+# 32-bit programs and their installers import.
+plan user32.dll GetClassInfoA|GetClassInfoW|wsprintfA|wvsprintfA M11
 # D998: the PS PC SDK packer looks NtRaiseHardError up among ntdll's
 # exports and reads its code.
 plan ntdll.dll NtRaiseHardError|ZwRaiseHardError M11
@@ -861,7 +868,36 @@ plan ntdll.dll NtRaiseHardError|ZwRaiseHardError M11
 plan ntdll.dll DbgBreakPoint|DbgUserBreakPoint|DbgUiRemoteBreakin|DbgUiIssueRemoteBreakin|RtlpQueryProcessDebugInformationRemote|NtCreateThread|ZwCreateThread|NtCreateSectionEx|ZwCreateSectionEx|NtCreateWorkerFactory|ZwCreateWorkerFactory|LdrEnumerateLoadedModules|RtlRandomEx M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
+# D1136: what the target installers (NSIS, Inno Setup) import. shfolder.dll
+# is loaded by name.
+plan shell32.dll SHFileOperationA|SHFileOperationW|SHGetFileInfoA|SHGetFileInfoW M11
+plan user32.dll CharNextA|CharNextExA|CharNextW|CharPrevA|CharPrevExA|CharPrevW|ExitWindowsEx M11
+plan gdi32.dll CreateBrushIndirect M11
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll EnumCalendarInfoW|EnumCalendarInfoExW|GetSystemDefaultLangID|GetUserDefaultLangID M11
+plan shfolder.dll SHGetFolderPathA|SHGetFolderPathW M11
+# D1137: the network drive names Inno Setup asks for.
+plan mpr.dll WNetCloseEnum|WNetEnumResourceW|WNetGetConnectionW|WNetGetUniversalNameW|WNetOpenEnumW M11
+# D1144: RichEdit's window procedure; installers load the DLLs by name.
+plan riched20.dll RichEditANSIWndProc M11
+plan msftedit.dll RichEditANSIWndProc M11
+# D1145: the folder dialog of NSIS installers' Browse button.
+plan shell32.dll SHBrowseForFolderA|SHBrowseForFolderW|SHParseDisplayName|ILCreateFromPathA|ILCreateFromPathW M11
+plan comdlg32.dll minwine_browse_for_folder M11
+# D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
+# look up.
+plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11
+plan gdi32.dll AddFontResourceW|Arc|Chord|CreateDIBitmap|CreateHalftonePalette|CreatePenIndirect|EnumFontsW|ExtFloodFill|FillRgn|FloodFill|FrameRgn|GdiFlush|GetBitmapBits|GetBrushOrgEx|GetCurrentPositionEx|GetDCOrgEx|GetPaletteEntries|GetRgnBox|GetSystemPaletteEntries|GetViewportOrgEx|GetWindowOrgEx|InvertRgn|LineDDA|MaskBlt|PaintRgn|Pie|UnrealizeObject M11
+plan kernel32.dll GetProcessDEPPolicy|GetSystemDEPPolicy|SetProcessDEPPolicy|SetSearchPathMode M11
+plan kernelbase.dll SetSearchPathMode M11
+plan ole32.dll IsEqualGUID M11
+plan oleaut32.dll GetActiveObject|SafeArrayPtrOfIndex M11
+plan shell32.dll DllCanUnloadNow|DllGetClassObject|ExtractIconA|ExtractIconExA|ExtractIconExW|ExtractIconW|SHChangeNotify|SHGetMalloc M11
+plan user32.dll AnimateWindow|PrivateExtractIconsA|PrivateExtractIconsW|ShowOwnedPopups|ShutdownBlockReasonCreate|ShutdownBlockReasonDestroy|ShutdownBlockReasonQuery M11
+plan uxtheme.dll DrawThemeBackgroundEx|DrawThemeEdge|DrawThemeIcon|DrawThemeText|EnableTheming|GetCurrentThemeName|GetThemeAppProperties|GetThemeBackgroundExtent|GetThemeBackgroundRegion|GetThemeBitmap|GetThemeBool|GetThemeDocumentationProperty|GetThemeEnumValue|GetThemeFilename|GetThemeInt|GetThemeIntList|GetThemeMargins|GetThemeMetric|GetThemePosition|GetThemePropertyOrigin|GetThemeRect|GetThemeStream|GetThemeString|GetThemeSysBool|GetThemeSysColor|GetThemeSysColorBrush|GetThemeSysFont|GetThemeSysInt|GetThemeSysSize|GetThemeSysString|GetThemeTextExtent|GetThemeTextMetrics|GetWindowTheme|HitTestThemeBackground|IsAppThemed|IsCompositionActive|IsThemeActive|IsThemeBackgroundPartiallyTransparent|IsThemeDialogTextureEnabled|IsThemePartDefined|OpenThemeDataEx|OpenThemeDataForDpi|SetThemeAppProperties M11
 plan ws2_32.dll InetNtopW M11
+# D1142: what NSIS installers ask for by ordinal.
+plan shell32.dll IsUserAnAdmin M11
+plan shlwapi.dll IsOS M11
 # D1074: the protocol and service lookups a target's online SDK imports.
 plan ws2_32.dll getprotobyname|getprotobynumber|getservbyname|getservbyport M11
 # D1075: socket addresses as text, for the same SDK.
@@ -976,6 +1012,8 @@ plan imagehlp.dll * later
 # install API (slice 3d); the rest of msi is absent.
 plan msi.dll MsiConfigureProductA|MsiConfigureProductExA|MsiConfigureProductExW|MsiConfigureProductW|MsiEnableLogA|MsiEnableLogW|MsiEnumProductsA|MsiEnumProductsW|MsiEnumRelatedProductsA|MsiEnumRelatedProductsW|MsiGetProductInfoA|MsiGetProductInfoW|MsiInstallProductA|MsiInstallProductW|MsiQueryProductStateA|MsiQueryProductStateW|MsiSetInternalUI M11
 plan msi.dll MsiCloseAllHandles|MsiCloseHandle|MsiCreateRecord|MsiDatabaseGetPrimaryKeysA|MsiDatabaseGetPrimaryKeysW|MsiDatabaseIsTablePersistentA|MsiDatabaseIsTablePersistentW|MsiDatabaseOpenViewA|MsiDatabaseOpenViewW|MsiGetDatabaseState|MsiGetSummaryInformationA|MsiGetSummaryInformationW|MsiOpenDatabaseA|MsiOpenDatabaseW|MsiRecordClearData|MsiRecordDataSize|MsiRecordGetFieldCount|MsiRecordGetInteger|MsiRecordGetStringA|MsiRecordGetStringW|MsiRecordIsNull|MsiRecordReadStream|MsiRecordSetInteger|MsiRecordSetStringA|MsiRecordSetStringW|MsiSummaryInfoGetPropertyA|MsiSummaryInfoGetPropertyCount|MsiSummaryInfoGetPropertyW|MsiViewClose|MsiViewExecute|MsiViewFetch|MsiViewGetColumnInfo M11
+# D1151: what WixDependencyCheck asks of its session.
+plan msi.dll MsiGetComponentStateA|MsiGetComponentStateW|MsiGetFeatureStateA|MsiGetFeatureStateW M11
 plan msi.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11
@@ -1049,8 +1087,6 @@ plan kernel32.dll CreateNlsSecurityDescriptor later
 plan kernel32.dll EnumCalendarInfoA later
 plan kernel32.dll EnumCalendarInfoExA later
 plan kernel32.dll EnumCalendarInfoExEx later
-plan kernel32.dll EnumCalendarInfoExW later
-plan kernel32.dll EnumCalendarInfoW later
 plan kernel32.dll EnumDateFormatsA later
 plan kernel32.dll EnumDateFormatsExA later
 plan kernel32.dll EnumDateFormatsExEx later
@@ -1100,14 +1136,12 @@ plan kernel32.dll GetStringTypeA later
 plan kernel32.dll GetStringTypeExA later
 plan kernel32.dll GetStringTypeExW later
 plan kernel32.dll GetSystemDefaultLCID later
-plan kernel32.dll GetSystemDefaultLangID later
 plan kernel32.dll GetThreadLocale later
 plan kernel32.dll GetTimeFormatA later
 plan kernel32.dll GetTimeFormatAWorker later
 plan kernel32.dll GetTimeFormatEx later
 plan kernel32.dll GetTimeFormatWWorker later
 plan kernel32.dll GetUserDefaultGeoName later
-plan kernel32.dll GetUserDefaultLangID later
 plan kernel32.dll GetUserGeoID later
 plan kernel32.dll IsCalendarLeapDay later
 plan kernel32.dll IsCalendarLeapMonth later
@@ -1173,8 +1207,6 @@ plan kernelbase.dll CompareStringA later
 plan kernelbase.dll CompareStringEx later
 plan kernelbase.dll ConvertDefaultLocale later
 plan kernelbase.dll EnumCalendarInfoExEx later
-plan kernelbase.dll EnumCalendarInfoExW later
-plan kernelbase.dll EnumCalendarInfoW later
 plan kernelbase.dll EnumDateFormatsExEx later
 plan kernelbase.dll EnumDateFormatsExW later
 plan kernelbase.dll EnumDateFormatsW later
@@ -1201,12 +1233,10 @@ plan kernelbase.dll GetStringScripts later
 plan kernelbase.dll GetStringTypeA later
 plan kernelbase.dll GetStringTypeExW later
 plan kernelbase.dll GetSystemDefaultLCID later
-plan kernelbase.dll GetSystemDefaultLangID later
 plan kernelbase.dll GetThreadLocale later
 plan kernelbase.dll GetTimeFormatA later
 plan kernelbase.dll GetTimeFormatEx later
 plan kernelbase.dll GetUserDefaultGeoName later
-plan kernelbase.dll GetUserDefaultLangID later
 plan kernelbase.dll GetUserGeoID later
 plan kernelbase.dll IsDBCSLeadByte later
 plan kernelbase.dll IsNLSDefinedString later
@@ -2429,3 +2459,8 @@ ref kernel32.dll RegSetValueExW
 # m11_exports_probe); mingw-w64's kernel32 import library leaves it out.
 # Clair Obscur's dbghelp.dll imports it from kernel32.
 ref kernel32.dll OpenThreadToken
+# D1139: the class object of shell32.dll and OpenThemeDataForDpi, which
+# Windows exports and mingw-w64's import libraries leave out.
+ref shell32.dll DllGetClassObject
+ref shell32.dll DllCanUnloadNow
+ref uxtheme.dll OpenThemeDataForDpi

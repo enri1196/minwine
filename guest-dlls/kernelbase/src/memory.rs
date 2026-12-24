@@ -21,11 +21,15 @@ use nt_types::memory::{
 
 use crate::base::{self, FALSE, TRUE, bool_of, err, fail};
 use crate::imports;
+use nt_types::{Ptr, SPtr};
 
 /// `LPVOID VirtualAllocEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
 /// DWORD flAllocationType, DWORD flProtect)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualAllocEx(process: u64, addr: u64, size: u64, kind: u32, protect: u32) -> u64 {
+pub extern "system" fn VirtualAllocEx(process: SPtr, addr: Ptr, size: Ptr, kind: u32, protect: u32) -> u64 {
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
     let (mut base, mut sz) = (addr, size);
     let s = imports::NtAllocateVirtualMemory(process, addr_of(&mut base), 0, addr_of(&mut sz), kind, protect);
     if s != 0 {
@@ -37,21 +41,32 @@ pub extern "system" fn VirtualAllocEx(process: u64, addr: u64, size: u64, kind: 
 
 /// `LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualAlloc(addr: u64, size: u64, kind: u32, protect: u32) -> u64 {
-    VirtualAllocEx(base::CURRENT_PROCESS, addr, size, kind, protect)
+pub extern "system" fn VirtualAlloc(addr: Ptr, size: Ptr, kind: u32, protect: u32) -> u64 {
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    VirtualAllocEx(
+        nt_types::narrow(base::CURRENT_PROCESS),
+        nt_types::narrow(addr),
+        nt_types::narrow(size),
+        kind,
+        protect,
+    )
 }
 
 /// `LPVOID VirtualAllocExNuma(..., DWORD nndPreferred)`: one node.
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualAllocExNuma(
-    process: u64,
-    addr: u64,
-    size: u64,
+    process: SPtr,
+    addr: Ptr,
+    size: Ptr,
     kind: u32,
     protect: u32,
     _node: u32,
 ) -> u64 {
-    VirtualAllocEx(process, addr, size, kind, protect)
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    VirtualAllocEx(nt_types::narrow(process), nt_types::narrow(addr), nt_types::narrow(size), kind, protect)
 }
 
 /// `PVOID VirtualAlloc2(HANDLE Process, PVOID BaseAddress, SIZE_T Size,
@@ -60,14 +75,18 @@ pub extern "system" fn VirtualAllocExNuma(
 /// `NtAllocateVirtualMemoryEx`; a NULL process is the current one (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualAlloc2(
-    process: u64,
-    addr: u64,
-    size: u64,
+    process: SPtr,
+    addr: Ptr,
+    size: Ptr,
     kind: u32,
     protect: u32,
-    parameters: u64,
+    parameters: Ptr,
     count: u32,
 ) -> u64 {
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    let parameters = nt_types::wide(parameters);
     let process = if process == 0 { base::CURRENT_PROCESS } else { process };
     let (mut at, mut sz) = (addr, size);
     let s = imports::NtAllocateVirtualMemoryEx(
@@ -93,14 +112,18 @@ pub extern "system" fn VirtualAlloc2(
 /// (Learn; native run 48995863837).
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualAlloc2FromApp(
-    process: u64,
-    addr: u64,
-    size: u64,
+    process: SPtr,
+    addr: Ptr,
+    size: Ptr,
     kind: u32,
     protect: u32,
-    parameters: u64,
+    parameters: Ptr,
     count: u32,
 ) -> u64 {
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    let parameters = nt_types::wide(parameters);
     const EXECUTE: u32 = nt_types::memory::PAGE_EXECUTE
         | nt_types::memory::PAGE_EXECUTE_READ
         | nt_types::memory::PAGE_EXECUTE_READWRITE
@@ -109,12 +132,23 @@ pub extern "system" fn VirtualAlloc2FromApp(
         fail(err::INVALID_PARAMETER);
         return 0;
     }
-    VirtualAlloc2(process, addr, size, kind, protect, parameters, count)
+    VirtualAlloc2(
+        nt_types::narrow(process),
+        nt_types::narrow(addr),
+        nt_types::narrow(size),
+        kind,
+        protect,
+        nt_types::narrow(parameters),
+        count,
+    )
 }
 
 /// `BOOL VirtualFreeEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualFreeEx(process: u64, addr: u64, size: u64, kind: u32) -> u32 {
+pub extern "system" fn VirtualFreeEx(process: SPtr, addr: Ptr, size: Ptr, kind: u32) -> u32 {
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
     if kind & MEM_RELEASE != 0 && size != 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -124,22 +158,24 @@ pub extern "system" fn VirtualFreeEx(process: u64, addr: u64, size: u64, kind: u
 
 /// `BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualFree(addr: u64, size: u64, kind: u32) -> u32 {
-    VirtualFreeEx(base::CURRENT_PROCESS, addr, size, kind)
+pub extern "system" fn VirtualFree(addr: Ptr, size: Ptr, kind: u32) -> u32 {
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    VirtualFreeEx(nt_types::narrow(base::CURRENT_PROCESS), nt_types::narrow(addr), nt_types::narrow(size), kind)
 }
 
 /// A fiber's stack (fiber.rs, D795): `reserve` bytes reserved, and all
 /// but the lowest page committed read-write, as a thread's stack is. The
 /// reservation's base, or 0 with the error set.
 pub(crate) fn alloc_stack(reserve: u64) -> u64 {
-    let stack = VirtualAlloc(0, reserve, nt_types::memory::MEM_RESERVE, PAGE_READWRITE);
+    let stack = VirtualAlloc(0, nt_types::narrow(reserve), nt_types::memory::MEM_RESERVE, PAGE_READWRITE);
     if stack == 0 {
         return 0;
     }
     let page = nt_types::layout::PAGE_SIZE;
-    if VirtualAlloc(stack + page, reserve - page, MEM_COMMIT, PAGE_READWRITE) == 0 {
+    if VirtualAlloc(nt_types::narrow(stack + page), nt_types::narrow(reserve - page), MEM_COMMIT, PAGE_READWRITE) == 0 {
         let e = ptr::last_error();
-        VirtualFree(stack, 0, MEM_RELEASE);
+        VirtualFree(nt_types::narrow(stack), 0, MEM_RELEASE);
         base::set_error(e);
         return 0;
     }
@@ -148,13 +184,17 @@ pub(crate) fn alloc_stack(reserve: u64) -> u64 {
 
 /// Release a stack [`alloc_stack`] made.
 pub(crate) fn free_stack(stack: u64) {
-    VirtualFree(stack, 0, MEM_RELEASE);
+    VirtualFree(nt_types::narrow(stack), 0, MEM_RELEASE);
 }
 
 /// `BOOL VirtualProtectEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
 /// DWORD flNewProtect, PDWORD lpflOldProtect)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualProtectEx(process: u64, addr: u64, size: u64, new: u32, old: u64) -> u32 {
+pub extern "system" fn VirtualProtectEx(process: SPtr, addr: Ptr, size: Ptr, new: u32, old: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    let old = nt_types::wide(old);
     if old == 0 {
         return fail(err::NOACCESS);
     }
@@ -164,8 +204,17 @@ pub extern "system" fn VirtualProtectEx(process: u64, addr: u64, size: u64, new:
 
 /// `BOOL VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, PDWORD lpflOldProtect)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualProtect(addr: u64, size: u64, new: u32, old: u64) -> u32 {
-    VirtualProtectEx(base::CURRENT_PROCESS, addr, size, new, old)
+pub extern "system" fn VirtualProtect(addr: Ptr, size: Ptr, new: u32, old: Ptr) -> u32 {
+    let addr = nt_types::wide(addr);
+    let size = nt_types::wide(size);
+    let old = nt_types::wide(old);
+    VirtualProtectEx(
+        nt_types::narrow(base::CURRENT_PROCESS),
+        nt_types::narrow(addr),
+        nt_types::narrow(size),
+        new,
+        nt_types::narrow(old),
+    )
 }
 
 /// `UINT GetWriteWatch(DWORD dwFlags, PVOID lpBaseAddress, SIZE_T
@@ -176,12 +225,17 @@ pub extern "system" fn VirtualProtect(addr: u64, size: u64, new: u32, old: u64) 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetWriteWatch(
     flags: u32,
-    base: u64,
-    size: u64,
-    addresses: u64,
-    count: u64,
-    granularity: u64,
+    base: Ptr,
+    size: Ptr,
+    addresses: Ptr,
+    count: Ptr,
+    granularity: Ptr,
 ) -> u32 {
+    let base = nt_types::wide(base);
+    let size = nt_types::wide(size);
+    let addresses = nt_types::wide(addresses);
+    let count = nt_types::wide(count);
+    let granularity = nt_types::wide(granularity);
     let s = imports::NtGetWriteWatch(base::CURRENT_PROCESS, flags, base, size, addresses, count, granularity);
     if s != 0 {
         base::nt_error(s);
@@ -193,7 +247,9 @@ pub extern "system" fn GetWriteWatch(
 /// `UINT ResetWriteWatch(LPVOID lpBaseAddress, SIZE_T dwRegionSize)`
 /// (D730): 0, or `(UINT)-1` with the last error (r1 `rw-*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ResetWriteWatch(base: u64, size: u64) -> u32 {
+pub extern "system" fn ResetWriteWatch(base: Ptr, size: Ptr) -> u32 {
+    let base = nt_types::wide(base);
+    let size = nt_types::wide(size);
     let s = imports::NtResetWriteWatch(base::CURRENT_PROCESS, base, size);
     if s != 0 {
         base::nt_error(s);
@@ -205,7 +261,11 @@ pub extern "system" fn ResetWriteWatch(base: u64, size: u64) -> u32 {
 /// `SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress,
 /// PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualQueryEx(process: u64, addr: u64, info: u64, len: u64) -> u64 {
+pub extern "system" fn VirtualQueryEx(process: SPtr, addr: Ptr, info: Ptr, len: Ptr) -> u64 {
+    let process = nt_types::wide_s(process);
+    let addr = nt_types::wide(addr);
+    let info = nt_types::wide(info);
+    let len = nt_types::wide(len);
     let mut ret = 0u64;
     let s = imports::NtQueryVirtualMemory(process, addr, 0, info, len, addr_of(&mut ret));
     if s != 0 {
@@ -217,8 +277,16 @@ pub extern "system" fn VirtualQueryEx(process: u64, addr: u64, info: u64, len: u
 
 /// `SIZE_T VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualQuery(addr: u64, info: u64, len: u64) -> u64 {
-    VirtualQueryEx(base::CURRENT_PROCESS, addr, info, len)
+pub extern "system" fn VirtualQuery(addr: Ptr, info: Ptr, len: Ptr) -> u64 {
+    let addr = nt_types::wide(addr);
+    let info = nt_types::wide(info);
+    let len = nt_types::wide(len);
+    VirtualQueryEx(
+        nt_types::narrow(base::CURRENT_PROCESS),
+        nt_types::narrow(addr),
+        nt_types::narrow(info),
+        nt_types::narrow(len),
+    )
 }
 
 /// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): the pages
@@ -230,16 +298,16 @@ pub extern "system" fn VirtualQuery(addr: u64, info: u64, len: u64) -> u64 {
 /// a page not committed or not accessible, `ERROR_INVALID_PARAMETER` for
 /// size 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualLock(addr: u64, size: u64) -> u32 {
-    crate::residency::lock(true, addr, size)
+pub extern "system" fn VirtualLock(addr: Ptr, size: Ptr) -> u32 {
+    crate::residency::lock(true, nt_types::wide(addr), nt_types::wide(size))
 }
 
 /// `BOOL VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): one call
 /// unlocks a page however often it was locked, and a range with a page that
 /// is not locked is `ERROR_NOT_LOCKED` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn VirtualUnlock(addr: u64, size: u64) -> u32 {
-    crate::residency::lock(false, addr, size)
+pub extern "system" fn VirtualUnlock(addr: Ptr, size: Ptr) -> u32 {
+    crate::residency::lock(false, nt_types::wide(addr), nt_types::wide(size))
 }
 
 // ------------------------------------------------------------ heaps
@@ -253,19 +321,22 @@ pub extern "system" fn GetProcessHeap() -> u64 {
 /// `BOOL FreeEnvironmentStringsW(LPWCH penv)`: the process-heap block
 /// `GetEnvironmentStringsW` made.
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeEnvironmentStringsW(p: u64) -> u32 {
-    HeapFree(base::process_heap(), 0, p)
+pub extern "system" fn FreeEnvironmentStringsW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    HeapFree(nt_types::narrow(base::process_heap()), 0, nt_types::narrow(p))
 }
 
 /// `BOOL FreeEnvironmentStringsA(LPCH penv)`: as the W form.
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeEnvironmentStringsA(p: u64) -> u32 {
-    HeapFree(base::process_heap(), 0, p)
+pub extern "system" fn FreeEnvironmentStringsA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    HeapFree(nt_types::narrow(base::process_heap()), 0, nt_types::narrow(p))
 }
 
 /// `DWORD GetProcessHeaps(DWORD NumberOfHeaps, PHANDLE ProcessHeaps)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessHeaps(n: u32, heaps: u64) -> u32 {
+pub extern "system" fn GetProcessHeaps(n: u32, heaps: Ptr) -> u32 {
+    let heaps = nt_types::wide(heaps);
     imports::RtlGetProcessHeaps(n, heaps)
 }
 
@@ -276,7 +347,9 @@ const HEAP_REALLOC_IN_PLACE_ONLY: u32 = 0x10;
 
 /// `HANDLE HeapCreate(DWORD flOptions, SIZE_T dwInitialSize, SIZE_T dwMaximumSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapCreate(flags: u32, initial: u64, max: u64) -> u64 {
+pub extern "system" fn HeapCreate(flags: u32, initial: Ptr, max: Ptr) -> u64 {
+    let initial = nt_types::wide(initial);
+    let max = nt_types::wide(max);
     let flags = flags | if max == 0 { HEAP_GROWABLE } else { 0 };
     let h = imports::RtlCreateHeap(flags, 0, max, initial, 0, 0);
     if h == 0 {
@@ -287,39 +360,47 @@ pub extern "system" fn HeapCreate(flags: u32, initial: u64, max: u64) -> u64 {
 
 /// `BOOL HeapDestroy(HANDLE hHeap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapDestroy(h: u64) -> u32 {
+pub extern "system" fn HeapDestroy(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if imports::RtlDestroyHeap(h) == 0 { TRUE } else { fail(err::INVALID_HANDLE) }
 }
 
 /// `BOOL HeapFree(HANDLE hHeap, DWORD dwFlags, LPVOID lpMem)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapFree(h: u64, flags: u32, p: u64) -> u32 {
+pub extern "system" fn HeapFree(h: SPtr, flags: u32, p: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let p = nt_types::wide(p);
     if imports::RtlFreeHeap(h, flags, p) != 0 { TRUE } else { fail(err::INVALID_PARAMETER) }
 }
 
 /// `BOOL HeapValidate(HANDLE hHeap, DWORD dwFlags, LPCVOID lpMem)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapValidate(h: u64, flags: u32, p: u64) -> u32 {
+pub extern "system" fn HeapValidate(h: SPtr, flags: u32, p: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let p = nt_types::wide(p);
     imports::RtlValidateHeap(h, flags, p) as u32
 }
 
 /// `SIZE_T HeapCompact(HANDLE hHeap, DWORD dwFlags)`: nothing is coalesced
 /// (D48), so there is no largest free block to report.
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapCompact(_h: u64, _flags: u32) -> u64 {
+pub extern "system" fn HeapCompact(_h: SPtr, _flags: u32) -> u64 {
+    let _h = nt_types::wide_s(_h);
     base::set_error(err::SUCCESS);
     0
 }
 
 /// `BOOL HeapLock(HANDLE hHeap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapLock(h: u64) -> u32 {
+pub extern "system" fn HeapLock(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     imports::RtlLockHeap(h) as u32
 }
 
 /// `BOOL HeapUnlock(HANDLE hHeap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapUnlock(h: u64) -> u32 {
+pub extern "system" fn HeapUnlock(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     imports::RtlUnlockHeap(h) as u32
 }
 
@@ -339,7 +420,9 @@ pub extern "system" fn HeapUnlock(h: u64) -> u32 {
 /// has no entry at `ERROR_INVALID_PARAMETER`: Windows reads through either and
 /// raises an access violation.
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
+pub extern "system" fn HeapWalk(h: SPtr, entry: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let entry = nt_types::wide(entry);
     let entry = GuestPtr::<ProcessHeapEntry>::new(entry);
     let from = entry.read();
     let mut e = RtlHeapWalkEntry { data_address: from.data, ..Default::default() };
@@ -354,16 +437,16 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
     let locked = imports::RtlLockHeap(h) != 0;
     if e.flags == 0
         && h == base::process_heap()
-        && let Some(Local::Moveable(block)) = classify(from.data)
+        && let Some(Local::Moveable(block)) = classify(nt_types::wide(from.data))
     {
-        e.data_address = block;
+        e.data_address = nt_types::narrow(block);
     }
     let s = imports::RtlWalkHeap(h, addr_of(&mut e));
     let moveable = s == 0
         && h == base::process_heap()
         && e.flags == RtlHeapWalkEntry::BUSY
-        && e.data_size >= PREFIX
-        && field!(prefix(e.data_address), MoveablePrefix.magic).read() == MOVEABLE_MAGIC;
+        && nt_types::wide(e.data_size) >= PREFIX
+        && field!(prefix(nt_types::wide(e.data_address)), MoveablePrefix.magic).read() == MOVEABLE_MAGIC;
     if locked {
         imports::RtlUnlockHeap(h);
     }
@@ -378,9 +461,13 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
         _ => 0,
     };
     let extra = if moveable { PREFIX } else { 0 };
-    let size = if flags == ProcessHeapEntry::REGION { e.first_entry - e.data_address } else { e.data_size - extra };
+    let size = if flags == ProcessHeapEntry::REGION {
+        nt_types::wide(e.first_entry - e.data_address)
+    } else {
+        nt_types::wide(e.data_size) - extra
+    };
     let of_blocks = flags & (ProcessHeapEntry::REGION | ProcessHeapEntry::UNCOMMITTED_RANGE) == 0;
-    field!(entry, ProcessHeapEntry.data).write(e.data_address + extra);
+    field!(entry, ProcessHeapEntry.data).write(nt_types::narrow(nt_types::wide(e.data_address) + extra));
     // A DWORD: a larger block or range is 0xFFFFFFFF (inferred).
     field!(entry, ProcessHeapEntry.cb_data).write(u32::try_from(size).unwrap_or(u32::MAX));
     field!(entry, ProcessHeapEntry.cb_overhead).write(e.overhead_bytes.saturating_add(extra as u8));
@@ -392,9 +479,11 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
         field!(entry, ProcessHeapEntry.first_block).write(e.first_entry);
         field!(entry, ProcessHeapEntry.last_block).write(e.last_entry);
     } else if flags == ProcessHeapEntry::BUSY {
-        // Block.dwReserved, three DWORDs.
-        field!(entry, ProcessHeapEntry.first_block).write(0);
-        GuestPtr::<u32>::new(field!(entry, ProcessHeapEntry.last_block).addr()).write(0);
+        // Block.dwReserved, the three DWORDs after hMem's pointer.
+        let reserved = field!(entry, ProcessHeapEntry.committed_size).addr() + size_of::<Ptr>() as u64;
+        for i in 0..3 {
+            GuestPtr::<u32>::new(reserved + 4 * i).write(0);
+        }
     }
     TRUE
 }
@@ -402,14 +491,21 @@ pub extern "system" fn HeapWalk(h: u64, entry: u64) -> u32 {
 /// `BOOL HeapQueryInformation(HANDLE HeapHandle, HEAP_INFORMATION_CLASS HeapInformationClass,
 /// PVOID HeapInformation, SIZE_T HeapInformationLength, PSIZE_T ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapQueryInformation(h: u64, class: u32, info: u64, len: u64, ret: u64) -> u32 {
+pub extern "system" fn HeapQueryInformation(h: SPtr, class: u32, info: Ptr, len: Ptr, ret: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
+    let len = nt_types::wide(len);
+    let ret = nt_types::wide(ret);
     bool_of(imports::RtlQueryHeapInformation(h, class, info, len, ret))
 }
 
 /// `BOOL HeapSetInformation(HANDLE HeapHandle, HEAP_INFORMATION_CLASS HeapInformationClass,
 /// PVOID HeapInformation, SIZE_T HeapInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapSetInformation(h: u64, class: u32, info: u64, len: u64) -> u32 {
+pub extern "system" fn HeapSetInformation(h: SPtr, class: u32, info: Ptr, len: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
+    let len = nt_types::wide(len);
     bool_of(imports::RtlSetHeapInformation(h, class, info, len))
 }
 
@@ -600,43 +696,44 @@ macro_rules! local_family {
     ($alloc:ident, $free:ident, $realloc:ident, $size:ident, $lock:ident, $unlock:ident, $flags:ident, $handle:ident) => {
         /// `HLOCAL LocalAlloc(UINT uFlags, SIZE_T uBytes)` (and the `Global` twin)
         #[unsafe(no_mangle)]
-        pub extern "system" fn $alloc(flags: u32, size: u64) -> u64 {
-            local_alloc(flags, size)
+        pub extern "system" fn $alloc(flags: u32, size: Ptr) -> u64 {
+            local_alloc(flags, nt_types::wide(size))
         }
         /// `HLOCAL LocalFree(HLOCAL hMem)`: NULL on success.
         #[unsafe(no_mangle)]
-        pub extern "system" fn $free(h: u64) -> u64 {
-            local_free(h)
+        pub extern "system" fn $free(h: Ptr) -> u64 {
+            local_free(nt_types::wide(h))
         }
         /// `HLOCAL LocalReAlloc(HLOCAL hMem, SIZE_T uBytes, UINT uFlags)`
         #[unsafe(no_mangle)]
-        pub extern "system" fn $realloc(h: u64, size: u64, flags: u32) -> u64 {
-            local_realloc(h, size, flags)
+        pub extern "system" fn $realloc(h: Ptr, size: Ptr, flags: u32) -> u64 {
+            local_realloc(nt_types::wide(h), nt_types::wide(size), flags)
         }
         /// `SIZE_T LocalSize(HLOCAL hMem)`
         #[unsafe(no_mangle)]
-        pub extern "system" fn $size(h: u64) -> u64 {
-            local_size(h)
+        pub extern "system" fn $size(h: Ptr) -> u64 {
+            local_size(nt_types::wide(h))
         }
         /// `LPVOID LocalLock(HLOCAL hMem)`: the handle is the address.
         #[unsafe(no_mangle)]
-        pub extern "system" fn $lock(h: u64) -> u64 {
-            local_lock(h)
+        pub extern "system" fn $lock(h: Ptr) -> u64 {
+            local_lock(nt_types::wide(h))
         }
         /// `BOOL LocalUnlock(HLOCAL hMem)`
         #[unsafe(no_mangle)]
-        pub extern "system" fn $unlock(h: u64) -> u32 {
-            local_unlock(h)
+        pub extern "system" fn $unlock(h: Ptr) -> u32 {
+            local_unlock(nt_types::wide(h))
         }
         /// `UINT LocalFlags(HLOCAL hMem)`: the lock count; nothing is ever
         /// discarded.
         #[unsafe(no_mangle)]
-        pub extern "system" fn $flags(h: u64) -> u32 {
-            local_flags(h)
+        pub extern "system" fn $flags(h: Ptr) -> u32 {
+            local_flags(nt_types::wide(h))
         }
         /// `HLOCAL LocalHandle(LPCVOID pMem)`: the address is the handle.
         #[unsafe(no_mangle)]
-        pub extern "system" fn $handle(p: u64) -> u64 {
+        pub extern "system" fn $handle(p: Ptr) -> u64 {
+            let p = nt_types::wide(p);
             if local_of(p).is_some() { p } else { 0 }
         }
     };
@@ -653,7 +750,8 @@ pub extern "system" fn LocalCompact(_min: u32) -> u64 {
 
 /// `SIZE_T LocalShrink(HLOCAL hMem, UINT cbNewSize)`: obsolete.
 #[unsafe(no_mangle)]
-pub extern "system" fn LocalShrink(_h: u64, _size: u32) -> u64 {
+pub extern "system" fn LocalShrink(_h: Ptr, _size: u32) -> u64 {
+    let _h = nt_types::wide(_h);
     0x10_0000
 }
 
@@ -665,22 +763,27 @@ pub extern "system" fn GlobalCompact(_min: u32) -> u64 {
 
 /// `void GlobalFix(HGLOBAL hMem)`: obsolete.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalFix(_h: u64) {}
+pub extern "system" fn GlobalFix(_h: Ptr) {
+    let _h = nt_types::wide(_h);
+}
 
 /// `void GlobalUnfix(HGLOBAL hMem)`: obsolete.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalUnfix(_h: u64) {}
+pub extern "system" fn GlobalUnfix(_h: Ptr) {
+    let _h = nt_types::wide(_h);
+}
 
 /// `LPVOID GlobalWire(HGLOBAL hMem)`: obsolete, `GlobalLock`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalWire(h: u64) -> u64 {
-    h
+pub extern "system" fn GlobalWire(h: Ptr) -> u64 {
+    nt_types::wide(h)
 }
 
 /// `BOOL GlobalUnWire(HGLOBAL hMem)`: obsolete, `GlobalUnlock`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalUnWire(h: u64) -> u32 {
-    GlobalUnlock(h)
+pub extern "system" fn GlobalUnWire(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    GlobalUnlock(nt_types::narrow(h))
 }
 
 /// `SYSTEM_BASIC_INFORMATION`.
@@ -697,7 +800,7 @@ pub(crate) fn memory() -> Option<(u64, u64)> {
     let page = b.page_size as u64;
     let pages = b.number_of_physical_pages as u64;
     let (lo, hi) = (b.minimum_user_mode_address, b.maximum_user_mode_address);
-    Some((page * pages, hi - lo + 1))
+    Some((page * pages, nt_types::wide(hi - lo + 1)))
 }
 
 /// `SIZE_T GetLargePageMinimum(void)`: `KUSER_SHARED_DATA.LargePageMinimum`,
@@ -713,7 +816,8 @@ pub extern "system" fn GetLargePageMinimum() -> u64 {
 
 /// `BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalMemoryStatusEx(m: u64) -> u32 {
+pub extern "system" fn GlobalMemoryStatusEx(m: Ptr) -> u32 {
+    let m = nt_types::wide(m);
     let m = GuestPtr::<MemoryStatusEx>::new(m);
     if field!(m, MemoryStatusEx.length).read() != size_of::<MemoryStatusEx>() as u32 {
         return fail(err::INVALID_PARAMETER);
@@ -740,7 +844,8 @@ pub extern "system" fn GlobalMemoryStatusEx(m: u64) -> u32 {
 /// whole GiB, as installed memory comes in whole GiB (inferred;
 /// m10_witcher_imports observes Windows' relation).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPhysicallyInstalledSystemMemory(total: u64) -> u32 {
+pub extern "system" fn GetPhysicallyInstalledSystemMemory(total: Ptr) -> u32 {
+    let total = nt_types::wide(total);
     if total == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -752,18 +857,27 @@ pub extern "system" fn GetPhysicallyInstalledSystemMemory(total: u64) -> u32 {
 
 /// `void GlobalMemoryStatus(LPMEMORYSTATUS lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalMemoryStatus(m: u64) {
+pub extern "system" fn GlobalMemoryStatus(m: Ptr) {
+    let m = nt_types::wide(m);
     let Some((phys, virt)) = memory() else { return };
     let m = GuestPtr::<MemoryStatus>::new(m);
+    // 32-bit code has 32-bit fields (Learn): a 2 GB process is told of no
+    // more than 2 GB, and one with a larger space -1 for what does not fit.
+    let most = match usize::BITS {
+        32 if virt < 1 << 31 => 0x7FFF_FFFF,
+        32 => u64::from(u32::MAX),
+        _ => u64::MAX,
+    };
+    let physical = nt_types::narrow(phys.min(most));
     // It sets `dwLength` itself.
     field!(m, MemoryStatus.length).write(size_of::<MemoryStatus>() as u32);
     field!(m, MemoryStatus.memory_load).write(0);
-    field!(m, MemoryStatus.total_phys).write(phys);
-    field!(m, MemoryStatus.avail_phys).write(phys);
-    field!(m, MemoryStatus.total_page_file).write(phys);
-    field!(m, MemoryStatus.avail_page_file).write(phys);
-    field!(m, MemoryStatus.total_virtual).write(virt);
-    field!(m, MemoryStatus.avail_virtual).write(virt);
+    field!(m, MemoryStatus.total_phys).write(physical);
+    field!(m, MemoryStatus.avail_phys).write(physical);
+    field!(m, MemoryStatus.total_page_file).write(physical);
+    field!(m, MemoryStatus.avail_page_file).write(physical);
+    field!(m, MemoryStatus.total_virtual).write(nt_types::narrow(virt));
+    field!(m, MemoryStatus.avail_virtual).write(nt_types::narrow(virt));
 }
 
 // ------------------------------------------------------------ memory resource notifications (D907)
@@ -821,7 +935,9 @@ pub extern "system" fn CreateMemoryResourceNotification(kind: u32) -> u64 {
 /// Learn describes; a handle that is not an event fails with the query's
 /// error, a NULL `ResourceState` is `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryMemoryResourceNotification(h: u64, state: u64) -> u32 {
+pub extern "system" fn QueryMemoryResourceNotification(h: SPtr, state: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let state = nt_types::wide(state);
     if state == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -850,7 +966,7 @@ fn pages_ok(p: u64, n: u64, ok: &[u32]) -> bool {
         if mbi.state != MEM_COMMIT || !ok.contains(&(mbi.protect & 0xFF)) {
             return false;
         }
-        at = mbi.base_address + mbi.region_size;
+        at = nt_types::wide(mbi.base_address + mbi.region_size);
     }
     true
 }
@@ -862,7 +978,9 @@ const EXECUTABLE: [u32; 4] = [PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READ
 
 /// `BOOL IsBadReadPtr(const VOID *lp, UINT_PTR ucb)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadReadPtr(p: u64, n: u64) -> u32 {
+pub extern "system" fn IsBadReadPtr(p: Ptr, n: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let n = nt_types::wide(n);
     if n == 0 {
         return FALSE;
     }
@@ -871,7 +989,9 @@ pub extern "system" fn IsBadReadPtr(p: u64, n: u64) -> u32 {
 
 /// `BOOL IsBadWritePtr(LPVOID lp, UINT_PTR ucb)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadWritePtr(p: u64, n: u64) -> u32 {
+pub extern "system" fn IsBadWritePtr(p: Ptr, n: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let n = nt_types::wide(n);
     if n == 0 {
         return FALSE;
     }
@@ -880,19 +1000,24 @@ pub extern "system" fn IsBadWritePtr(p: u64, n: u64) -> u32 {
 
 /// `BOOL IsBadHugeReadPtr(const VOID *lp, UINT_PTR ucb)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadHugeReadPtr(p: u64, n: u64) -> u32 {
-    IsBadReadPtr(p, n)
+pub extern "system" fn IsBadHugeReadPtr(p: Ptr, n: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let n = nt_types::wide(n);
+    IsBadReadPtr(nt_types::narrow(p), nt_types::narrow(n))
 }
 
 /// `BOOL IsBadHugeWritePtr(LPVOID lp, UINT_PTR ucb)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadHugeWritePtr(p: u64, n: u64) -> u32 {
-    IsBadWritePtr(p, n)
+pub extern "system" fn IsBadHugeWritePtr(p: Ptr, n: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let n = nt_types::wide(n);
+    IsBadWritePtr(nt_types::narrow(p), nt_types::narrow(n))
 }
 
 /// `BOOL IsBadCodePtr(FARPROC lpfn)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadCodePtr(p: u64) -> u32 {
+pub extern "system" fn IsBadCodePtr(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     (p == 0 || !pages_ok(p, 1, &EXECUTABLE)) as u32
 }
 
@@ -922,12 +1047,16 @@ fn bad_string(p: u64, max: u64, unit: u64) -> u32 {
 
 /// `BOOL IsBadStringPtrA(LPCSTR lpsz, UINT_PTR ucchMax)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadStringPtrA(p: u64, max: u64) -> u32 {
+pub extern "system" fn IsBadStringPtrA(p: Ptr, max: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let max = nt_types::wide(max);
     bad_string(p, max, 1)
 }
 
 /// `BOOL IsBadStringPtrW(LPCWSTR lpsz, UINT_PTR ucchMax)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsBadStringPtrW(p: u64, max: u64) -> u32 {
+pub extern "system" fn IsBadStringPtrW(p: Ptr, max: Ptr) -> u32 {
+    let p = nt_types::wide(p);
+    let max = nt_types::wide(max);
     bad_string(p, max, 2)
 }

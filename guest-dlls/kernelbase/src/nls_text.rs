@@ -11,6 +11,7 @@ use crate::imports::{self, HeapBlock};
 use crate::nls::{Which, which_ex_name, which_lcid};
 use crt::find::{self, Mode};
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u32};
+use nt_types::Ptr;
 use rtl::normalize::{Form, encode, ligature};
 
 /// English (United States), as a language and as a locale identifier.
@@ -19,18 +20,6 @@ const EN_US: u32 = 0x409;
 /// `LCID GetSystemDefaultLCID(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemDefaultLCID() -> u32 {
-    EN_US
-}
-
-/// `LANGID GetSystemDefaultLangID(void)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetSystemDefaultLangID() -> u32 {
-    EN_US
-}
-
-/// `LANGID GetUserDefaultLangID(void)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetUserDefaultLangID() -> u32 {
     EN_US
 }
 
@@ -107,7 +96,10 @@ fn find_nls(which: Which, flags: u32, text: u64, n: i32, value: u64, vn: i32, fo
 /// lpStringSource, int cchSource, LPCWSTR lpStringValue, int cchValue, LPINT
 /// pcchFound)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNLSString(lcid: u32, flags: u32, text: u64, n: i32, value: u64, vn: i32, found: u64) -> i32 {
+pub extern "system" fn FindNLSString(lcid: u32, flags: u32, text: Ptr, n: i32, value: Ptr, vn: i32, found: Ptr) -> i32 {
+    let text = nt_types::wide(text);
+    let value = nt_types::wide(value);
+    let found = nt_types::wide(found);
     find_nls(which_lcid(lcid), flags, text, n, value, vn, found)
 }
 
@@ -118,17 +110,24 @@ pub extern "system" fn FindNLSString(lcid: u32, flags: u32, text: u64, n: i32, v
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn FindNLSStringEx(
-    name: u64,
+    name: Ptr,
     flags: u32,
-    text: u64,
+    text: Ptr,
     n: i32,
-    value: u64,
+    value: Ptr,
     vn: i32,
-    found: u64,
-    version: u64,
-    reserved: u64,
-    handle: u64,
+    found: Ptr,
+    version: Ptr,
+    reserved: Ptr,
+    handle: Ptr,
 ) -> i32 {
+    let name = nt_types::wide(name);
+    let text = nt_types::wide(text);
+    let value = nt_types::wide(value);
+    let found = nt_types::wide(found);
+    let version = nt_types::wide(version);
+    let reserved = nt_types::wide(reserved);
+    let handle = nt_types::wide(handle);
     if version != 0 || reserved != 0 || handle != 0 {
         return none(err::INVALID_PARAMETER);
     }
@@ -140,7 +139,9 @@ pub extern "system" fn FindNLSStringEx(
 /// bIgnoreCase)`: ignoring case compares the units in Windows' upper case
 /// (`rtl::case`), "the operating system uppercase table" of Learn.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindStringOrdinal(flags: u32, text: u64, n: i32, value: u64, vn: i32, ignore_case: u32) -> i32 {
+pub extern "system" fn FindStringOrdinal(flags: u32, text: Ptr, n: i32, value: Ptr, vn: i32, ignore_case: u32) -> i32 {
+    let text = nt_types::wide(text);
+    let value = nt_types::wide(value);
     let (Some(ln), Some(lv)) = (length(text, n), length(value, vn)) else { return none(err::INVALID_PARAMETER) };
     let Some((mode, 0)) = Mode::split(flags) else { return none(err::INVALID_FLAGS) };
     let (t, v) = (units(text), units(value));
@@ -248,7 +249,9 @@ fn zero(e: u32) -> i32 {
 /// inferred. With `MAP_FOLDDIGITS` Learn lets the size be more than needed;
 /// here it is exact.
 #[unsafe(no_mangle)]
-pub extern "system" fn FoldStringW(flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn FoldStringW(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || n == 0 || cap < 0 || (cap > 0 && (dst == 0 || dst == src)) {
         return zero(err::INVALID_PARAMETER);
     }
@@ -269,7 +272,9 @@ pub extern "system" fn FoldStringW(flags: u32, src: u64, n: i32, dst: u64, cap: 
 /// the code page has no character for, such as the accents of
 /// `MAP_COMPOSITE`, becomes its default character.
 #[unsafe(no_mangle)]
-pub extern "system" fn FoldStringA(flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn FoldStringA(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || n == 0 || cap < 0 || (cap > 0 && (dst == 0 || dst == src)) {
         return zero(err::INVALID_PARAMETER);
     }
@@ -290,7 +295,9 @@ pub extern "system" fn FoldStringA(flags: u32, src: u64, n: i32, dst: u64, cap: 
 /// minus the index of what is wrong for `ERROR_NO_UNICODE_TRANSLATION`.
 /// Windows estimates the length; here it is exact.
 #[unsafe(no_mangle)]
-pub extern "system" fn NormalizeString(form: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn NormalizeString(form: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     let mut len = cap;
     let s = imports::RtlNormalizeString(form, src, n, dst, addr_of(&mut len));
     if s == 0 {
@@ -306,7 +313,8 @@ pub extern "system" fn NormalizeString(form: u32, src: u64, n: i32, dst: u64, ca
 /// `BOOL IsNormalizedString(NORM_FORM NormForm, LPCWSTR lpString, int
 /// cwLength)`: FALSE without an error is `ERROR_SUCCESS` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsNormalizedString(form: u32, s: u64, n: i32) -> u32 {
+pub extern "system" fn IsNormalizedString(form: u32, s: Ptr, n: i32) -> u32 {
+    let s = nt_types::wide(s);
     let mut yes = 0u8;
     let status = imports::RtlIsNormalizedString(form, s, n, addr_of(&mut yes));
     if status != 0 {
@@ -337,20 +345,26 @@ fn idn(convert: fn(u32, u64, i32, u64, u64) -> u32, flags: u32, src: u64, n: i32
 /// flags are RFC 3490's). An address with `IDN_EMAIL_ADDRESS` is
 /// `ERROR_NOT_SUPPORTED`: minwine has no fallback form for its local part.
 #[unsafe(no_mangle)]
-pub extern "system" fn IdnToAscii(flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn IdnToAscii(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     idn(imports::RtlIdnToAscii, flags, src, n, dst, cap)
 }
 
 /// `int IdnToNameprepUnicode(DWORD dwFlags, LPCWSTR lpUnicodeCharStr, int
 /// cchUnicodeChar, LPWSTR lpNameprepCharStr, int cchNameprepChar)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IdnToNameprepUnicode(flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn IdnToNameprepUnicode(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     idn(imports::RtlIdnToNameprepUnicode, flags, src, n, dst, cap)
 }
 
 /// `int IdnToUnicode(DWORD dwFlags, LPCWSTR lpASCIICharStr, int cchASCIIChar,
 /// LPWSTR lpUnicodeCharStr, int cchUnicodeChar)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IdnToUnicode(flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn IdnToUnicode(flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     idn(imports::RtlIdnToUnicode, flags, src, n, dst, cap)
 }

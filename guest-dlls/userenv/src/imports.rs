@@ -6,13 +6,13 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn NtQueryKey(key: u64, class: u32, buf: u64, len: u32, result: u64) -> u32;
-    fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
+    fn NtQueryKey(key: SPtr, class: u32, buf: Ptr, len: u32, result: Ptr) -> u32;
+    fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn RegOpenCurrentUser(sam: u32, out: u64) -> u32;
-    fn RegCloseKey(key: u64) -> u32;
-    fn RegGetValueW(key: u64, sub: u64, name: u64, flags: u32, ty: u64, data: u64, size: u64) -> u32;
+    fn RegOpenCurrentUser(sam: u32, out: Ptr) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn RegGetValueW(key: SPtr, sub: Ptr, name: Ptr, flags: u32, ty: Ptr, data: Ptr, size: Ptr) -> u32;
 }

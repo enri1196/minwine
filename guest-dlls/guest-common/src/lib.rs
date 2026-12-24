@@ -64,7 +64,7 @@ pub use nt_types;
 macro_rules! own_entry {
     (import $prefix:literal: $($name:ident),* $(,)?) => {
         $(
-            #[cfg(windows)]
+            #[cfg(all(windows, not(target_arch = "x86")))]
             core::arch::global_asm!(
                 ".text",
                 concat!(".globl ", $prefix, stringify!($name)),
@@ -73,11 +73,31 @@ macro_rules! own_entry {
                 concat!($prefix, stringify!($name), ":"),
                 concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
             );
+            // On i686 a C symbol carries a leading underscore, as in
+            // guest-build's `import_entries_asm_for` (D1126).
+            #[cfg(all(windows, target_arch = "x86"))]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl _", $prefix, stringify!($name)),
+                concat!(".def _", $prefix, stringify!($name), "; .scl 2; .type 32; .endef"),
+                ".p2align 4",
+                concat!("_", $prefix, stringify!($name), ":"),
+                concat!("jmp dword ptr [__imp__", stringify!($name), "]"),
+            );
         )*
     };
     ($($name:ident => $f:path),* $(,)?) => {
         $(
-            #[cfg(windows)]
+            #[cfg(all(windows, target_arch = "x86"))]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl _", stringify!($name)),
+                concat!(".def _", stringify!($name), "; .scl 2; .type 32; .endef"),
+                concat!("_", stringify!($name), ":"),
+                "jmp {f}",
+                f = sym $f,
+            );
+            #[cfg(all(windows, not(target_arch = "x86")))]
             core::arch::global_asm!(
                 ".text",
                 concat!(".globl ", stringify!($name)),
@@ -113,12 +133,14 @@ macro_rules! fn_addr {
 
 /// Define the DLL entry point `DllMainCRTStartup` in `global_asm!`, so
 /// rustc does not export it (D11). Without an argument the entry returns
-/// TRUE. With the path of an `extern "system" fn(instance: u64, reason:
-/// u32, reserved: u64) -> u32`, the entry jumps there, arguments untouched.
+/// TRUE. With the path of an `extern "system" fn(instance: Ptr, reason:
+/// u32, reserved: Ptr) -> u32`, the entry jumps there, arguments untouched.
+/// On i686 the label carries the C underscore and the bare entry pops its
+/// 12 bytes of `stdcall` arguments (D1127).
 #[macro_export]
 macro_rules! dll_entry {
     () => {
-        #[cfg(windows)]
+        #[cfg(all(windows, target_arch = "x86_64"))]
         core::arch::global_asm!(
             ".text",
             ".globl DllMainCRTStartup",
@@ -127,9 +149,18 @@ macro_rules! dll_entry {
             "mov eax, 1",
             "ret",
         );
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!(
+            ".text",
+            ".globl _DllMainCRTStartup",
+            ".def _DllMainCRTStartup; .scl 2; .type 32; .endef",
+            "_DllMainCRTStartup:",
+            "mov eax, 1",
+            "ret 12",
+        );
     };
     ($f:path) => {
-        #[cfg(windows)]
+        #[cfg(all(windows, target_arch = "x86_64"))]
         core::arch::global_asm!(
             ".text",
             ".globl DllMainCRTStartup",
@@ -138,9 +169,18 @@ macro_rules! dll_entry {
             "jmp {f}",
             f = sym $f,
         );
-        // Elsewhere (a host type-check), only check the signature.
-        #[cfg(not(windows))]
-        const _: extern "system" fn(u64, u32, u64) -> u32 = $f;
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!(
+            ".text",
+            ".globl _DllMainCRTStartup",
+            ".def _DllMainCRTStartup; .scl 2; .type 32; .endef",
+            "_DllMainCRTStartup:",
+            "jmp {f}",
+            f = sym $f,
+        );
+        // Check the signature on every target: on i686 a `u64` parameter
+        // would take 8 stack bytes (D1127).
+        const _: extern "system" fn($crate::nt_types::Ptr, u32, $crate::nt_types::Ptr) -> u32 = $f;
     };
 }
 

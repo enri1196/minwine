@@ -79,12 +79,12 @@ impl Message {
         Msg {
             hwnd: self.hwnd,
             message: self.message,
-            _pad0: 0,
+            _pad0: Default::default(),
             w_param: self.wparam,
             l_param: self.lparam,
             time: self.time,
             pt: Point { x: self.x, y: self.y },
-            l_private: 0,
+            l_private: Default::default(),
         }
         .write_to(&mut b);
         b

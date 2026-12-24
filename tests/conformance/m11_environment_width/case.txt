@@ -1,0 +1,11 @@
+# M11, D1149, self-checking (tests/guest-progs/m11_environment_width.c): a
+# child of the other width gets the processor and program folder variables of
+# its own width, from 64-bit to 32-bit code and back, as Learn's "WOW64
+# Implementation Details" says. IsWow64Process and IsWow64Process2 tell each
+# program and its child of the other width apart (D1152).
+exe = m11_environment_width.exe
+files = m11_wow64_environment.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

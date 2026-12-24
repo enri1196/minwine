@@ -84,7 +84,8 @@ fn a_frame_is_todays_three_fields_and_a_zero_word_with_the_cookie_after_it() {
         today.w64(8, ctx);
         today.w32(0x10, flags);
         today.w32(0x10 + 4, 0);
-        let f = RtlActivationContextStackFrame { previous: prev, activation_context: ctx, flags, _pad: 0 };
+        let f =
+            RtlActivationContextStackFrame { previous: prev, activation_context: ctx, flags, _pad: Default::default() };
         let mut b = whole(&f, 0x20);
         assert_eq!(&b[0x18..], &[0xAA; 8], "the cookie's word is not the frame's");
         today.w64(0x18, 0x1000_0001_0000_0002);

@@ -1,0 +1,10 @@
+# m11_msi_custom_action in a 32-bit process with the ca.msi whose custom
+# action DLL is 64-bit (D1151): the 32-bit msi.dll runs its actions in the
+# 64-bit msiexec.exe of System32.
+exe = m11_wow64_msi_custom_action.exe
+files = m11_msi_ca_exe.exe
+since = M11
+oracle = no
+timeout-seconds = 240
+profiles = no-display
+input = ca.msi ca.msi

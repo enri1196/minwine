@@ -1,0 +1,14 @@
+# M11, D1133, D1134, self-checking (tests/guest-progs/m11_wow64_user32.c):
+# WoW64 slice 4, a 32-bit program over the 32-bit user32, gdi32, ole32,
+# oleaut32, shell32 and comctl32. Each structure it passes has its x86
+# layout (WNDCLASSEXW 48 bytes, MSG 28, MENUITEMINFOW 48 and 44, MENUINFO 28,
+# ICONINFO 20, BITMAP 24, DIBSECTION 84, LOGBRUSH 12, EXTLOGPEN 24 and its
+# entries, OUTLINETEXTMETRICW 216), and handles, message results and 64-bit
+# arguments come through 32-bit code. The answers are documented Windows
+# behaviour. No goldens: it must exit 0 (D49). Its windows are message-only
+# (D543).
+exe = m11_wow64_user32.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

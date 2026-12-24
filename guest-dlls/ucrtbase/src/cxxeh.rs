@@ -11,14 +11,11 @@
 //! current exception of the handler that caught it.
 
 use crt::abi::ThreadExceptionBlock;
-use crt::cxxeh::fh3::FuncInfo;
-use crt::cxxeh::{self, Image};
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, read_u32};
-use nt_types::abi::{DispatcherContext, ExceptionRecord};
+use guest_common::ptr::GuestPtr;
+use nt_types::Ptr;
 
-use vcruntime_eh::eh::{Guest, bad, handle};
-use vcruntime_eh::{FAST_FAIL_FATAL_APP_EXIT, Runtime, fast_fail};
+use vcruntime_eh::Runtime;
 
 use crate::imports;
 
@@ -32,9 +29,15 @@ impl Runtime for Ucrt {
     fn terminate() -> ! {
         crate::exit::terminate()
     }
+    #[cfg(target_arch = "x86")]
+    fn rtl_unwind(frame: u32, record: u32) {
+        imports::RtlUnwind(frame.into(), 0, record.into(), 0)
+    }
+    #[cfg(not(target_arch = "x86"))]
     fn rtl_unwind_ex(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64) {
         imports::RtlUnwindEx(frame, target_ip, record, retval, context, history)
     }
+    #[cfg(not(target_arch = "x86"))]
     fn rtl_pc_to_file_header(pc: u64, base: u64) -> u64 {
         imports::RtlPcToFileHeader(pc, base)
     }
@@ -42,34 +45,30 @@ impl Runtime for Ucrt {
 
 /// `EXCEPTION_DISPOSITION __CxxFrameHandler3(EXCEPTION_RECORD *, void
 /// *EstablisherFrame, CONTEXT *, DISPATCHER_CONTEXT *)`: the FH3 frame
-/// handler (D165), ucrtbase's instance (D913).
+/// handler (D165), ucrtbase's instance (D913). The x86 one is assembly
+/// (`vcruntime_eh::assembly!`, D1150).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    let mem = Guest::<Ucrt>::new(record, context);
-    let d = GuestPtr::<DispatcherContext>::new(dc);
-    let image = Image::from_headers(&mem, field!(d, DispatcherContext.image_base).read()).unwrap_or_else(bad);
-    let rva = read_u32(field!(d, DispatcherContext.handler_data).read());
-    let fi = FuncInfo::read(&mem, image, rva).unwrap_or_else(bad);
-    handle::<Ucrt, _>(&fi, image, record, frame, context, dc, 3)
+    vcruntime_eh::eh::frame_handler3::<Ucrt>(record, frame, context, dc)
 }
 
 /// `void _CxxThrowException(void *object, _ThrowInfo *info)`: raise the
 /// C++ exception (D165); `(NULL, NULL)` is `throw;`.
 #[unsafe(no_mangle)]
-pub extern "system" fn _CxxThrowException(object: u64, info: u64) -> ! {
-    let mut base = 0u64;
-    if info != 0 {
-        imports::RtlPcToFileHeader(info, addr_of(&mut base));
-    }
-    let mut r = ExceptionRecord {
-        exception_code: cxxeh::CXX_CODE,
-        exception_flags: ExceptionRecord::NONCONTINUABLE,
-        number_parameters: cxxeh::CXX_PARAMETERS,
-        ..ExceptionRecord::default()
-    };
-    r.exception_information[..4].copy_from_slice(&[cxxeh::MAGIC_FIRST, object, info, base]);
-    imports::RtlRaiseException(addr_of(&mut r));
-    fast_fail(FAST_FAIL_FATAL_APP_EXIT)
+pub extern "system" fn _CxxThrowException(object: Ptr, info: Ptr) -> ! {
+    #[cfg(target_arch = "x86")]
+    vcruntime_eh::eh32::throw(object, info, imports::RtlRaiseException);
+    #[cfg(not(target_arch = "x86"))]
+    vcruntime_eh::eh::throw::<Ucrt>(object, info, imports::RtlRaiseException)
+}
+
+/// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
+/// `longjmp` calls for a function with C++ exception handling.
+#[cfg(target_arch = "x86")]
+#[unsafe(no_mangle)]
+pub extern "system" fn __CxxLongjmpUnwind(buffer: Ptr) {
+    vcruntime_eh::eh32::longjmp_unwind::<Ucrt>(buffer);
 }
 
 /// `bool __uncaught_exception(void)` (D913): whether frames' unwind actions
@@ -94,7 +93,10 @@ const MAX_NAME: usize = 1024;
 /// a NULL `mangled` or `memget`, or a failed allocation (inferred: the
 /// failure answers are not observed).
 #[unsafe(no_mangle)]
-pub extern "C" fn __unDName(buffer: u64, mangled: u64, buflen: i32, memget: u64, _memfree: u64, flags: u16) -> u64 {
+pub extern "C" fn __unDName(buffer: Ptr, mangled: Ptr, buflen: i32, memget: Ptr, _memfree: Ptr, flags: u16) -> u64 {
+    let buffer = nt_types::wide(buffer);
+    let mangled = nt_types::wide(mangled);
+    let memget = nt_types::wide(memget);
     undname(buffer, mangled, buflen, memget, u32::from(flags))
 }
 
@@ -105,14 +107,17 @@ pub extern "C" fn __unDName(buffer: u64, mangled: u64, buflen: i32, memget: u64,
 /// parameter placeholders.
 #[unsafe(no_mangle)]
 pub extern "C" fn __unDNameEx(
-    buffer: u64,
-    mangled: u64,
+    buffer: Ptr,
+    mangled: Ptr,
     buflen: i32,
-    memget: u64,
-    _memfree: u64,
-    _get_parameter: u64,
+    memget: Ptr,
+    _memfree: Ptr,
+    _get_parameter: Ptr,
     flags: u32,
 ) -> u64 {
+    let buffer = nt_types::wide(buffer);
+    let mangled = nt_types::wide(mangled);
+    let memget = nt_types::wide(memget);
     undname(buffer, mangled, buflen, memget, flags)
 }
 
@@ -138,7 +143,7 @@ fn undname(buffer: u64, mangled: u64, buflen: i32, memget: u64, flags: u32) -> u
     let Some(len) = crt::cxxeh::undname::symbol(&name[..n], flags, &mut text) else { return 0 };
     let (out, room) = if buffer == 0 {
         // `void *(*memget)(size_t)`.
-        let p = guest_common::ptr::call1(memget, len as u64 + 1);
+        let p = guest_common::ptr::cdecl::call1(memget, len as u64 + 1);
         if p == 0 {
             return 0;
         }

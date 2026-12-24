@@ -149,7 +149,7 @@ fn peer_of(h: u64) -> Peer {
 }
 
 fn entry(r: &Routed, op: Op) -> Result<u64, u32> {
-    r.entry(op, ptr::read_u64)
+    r.entry(op, ptr::read_ptr)
 }
 
 /// Call `op` on `r` with `args` (the provider's handle first).
@@ -336,7 +336,7 @@ fn make(
     } else {
         p
     };
-    ptr::write_u64(out, handle);
+    ptr::write_ptr(out, handle);
     SUCCESS
 }
 
@@ -378,7 +378,7 @@ fn z(s: &[u16]) -> Vec<u16> {
 
 impl cr::Provider for Image {
     fn read(&mut self, addr: u64) -> u64 {
-        ptr::read_u64(addr)
+        ptr::read_ptr(addr)
     }
     fn get_interface(&mut self, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> (u32, u64) {
         let (p, a) = (z(provider), z(alg));
@@ -442,7 +442,7 @@ pub fn open(out: u64, flags: u32, module: u64, f: u64, iface: u32, provider: &[u
     };
     // The program's handle: BCryptCloseAlgorithmProvider takes it back
     // (`free_wrapper`).
-    ptr::write_u64(out, wrapped.into_raw());
+    ptr::write_ptr(out, wrapped.into_raw());
     Outcome::of(SUCCESS)
 }
 

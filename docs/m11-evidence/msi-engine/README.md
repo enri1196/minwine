@@ -60,3 +60,13 @@ The folder holds the package, `cab1.cab` and the program. The prefix is new. The
 
 All 84 checks pass. D929 lists what they show. The log keeps minwine's own `msvcp140.dll`,
 `vcruntime140.dll` and `vcruntime140_1.dll` ("kept the existing ... (file versioning rules)").
+
+## The uninstall without `IGNOREDEPENDENCIES=ALL` (D931's exit, D1151), 2026-12-24
+
+`hand-run-187e9072/`, from the build of commit 187e9072: the same inputs and method, with the overlay
+copied together with its `syswow64` (one folder, `system32` and `syswow64`). The program no longer
+expects `/x` to fail: `/x {CE16724D-0E59-47A4-9E10-6C836A8C069D} /quiet` removes the product. Its
+`WixDependencyCheck` is a function of a 32-bit DLL, which runs in SysWOW64's `msiexec.exe`.
+
+The files are those above, and `vcx.log`, the uninstall's `/l*v` log. All 67 checks pass, and the
+overlay's files are unchanged.

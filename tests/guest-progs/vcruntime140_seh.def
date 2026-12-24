@@ -1,0 +1,9 @@
+; vcruntime140's x86 structured exception handling and longjmp, for
+; m11_wow64_seh.c and m11_wow64_seh4.c (D1150).
+LIBRARY vcruntime140.dll
+EXPORTS
+_except_handler3
+_except_handler4_common
+_setjmp3
+longjmp
+memset

@@ -1,0 +1,5 @@
+# D1150: msvcrt_corpus19 in a 32-bit process, over the i686 msvcrt.dll
+# (tests/guest-progs/m11_wow64_msvcrt_corpus19.c).
+exe = m11_wow64_msvcrt_corpus19.exe
+since = M11
+golden-of = msvcrt_corpus19

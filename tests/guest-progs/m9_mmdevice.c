@@ -55,6 +55,7 @@
 // needs the audio-loopback harness. Under minwine nothing changes.
 
 #include "k32.h"
+#include "fault_code.h"
 #include <mmdeviceapi.h>
 #include <propsys.h>
 
@@ -631,11 +632,7 @@ static void family_properties(void) {
 static DWORD null_iid_fault(IMMDevice *d) {
     DWORD code = 0;
     IUnknown *u = PAT;
-    __try {
-        M(d, Activate, 0, CLSCTX_ALL, 0, (void **)&u);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        code = GetExceptionCode();
-    }
+    FAULT_CODE(code, M(d, Activate, 0, CLSCTX_ALL, 0, (void **)&u));
     return code;
 }
 

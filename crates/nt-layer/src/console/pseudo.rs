@@ -49,8 +49,8 @@ use crate::handles::{Access, Object};
 /// The longest `ClosePseudoConsole` waits for the attached processes to
 /// leave and the output to drain (D655 item 4).
 pub const CLOSE_DRAIN: Duration = Duration::from_secs(5);
-/// The first `HPCON` value.
-pub const HPCON_BASE: u64 = 0x0000_0C0F_0000_0010;
+/// The first `HPCON` value. 32-bit code holds one in 32 bits (D1154).
+pub const HPCON_BASE: u64 = 0x0C0F_0010;
 /// How often a released pseudoconsole looks whether its processes left.
 const RELEASE_POLL: Duration = Duration::from_millis(20);
 

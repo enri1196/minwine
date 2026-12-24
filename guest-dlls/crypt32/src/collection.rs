@@ -9,6 +9,7 @@
 //! Siblings are taken highest priority first (Learn's `dwPriority`).
 
 use alloc::vec::Vec;
+use nt_types::Ptr;
 
 use certs::status;
 
@@ -92,7 +93,9 @@ fn sync_depth(h: u64, depth: u32) {
 /// (inferred). `dwUpdateFlags` only matters for writes, which a collection
 /// does not take (`limit crypt32-store-writes`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertAddStoreToCollection(coll: u64, sibling: u64, _update: u32, priority: u32) -> i32 {
+pub extern "system" fn CertAddStoreToCollection(coll: Ptr, sibling: Ptr, _update: u32, priority: u32) -> i32 {
+    let coll = nt_types::wide(coll);
+    let sibling = nt_types::wide(sibling);
     if coll == sibling || STORES.with(sibling, |_| ()).is_none() {
         return fail(status::E_INVALIDARG, 0);
     }

@@ -17,6 +17,8 @@
 pub use guest_common::ptr::*;
 
 use alloc::vec::Vec;
+#[cfg(target_arch = "x86")]
+use cng::status::INVALID_PARAMETER;
 use cng::status::NO_MEMORY;
 
 fn check<T>(addr: u64, end: u64) {
@@ -161,6 +163,7 @@ pub fn probe_write(addr: u64, len: u64) {
 /// a guest pointer in a 64-bit slot (a `ULONG` is passed zero-extended, as
 /// the callee reads its low half), the NTSTATUS in EAX. Ten arguments at
 /// most (`Encrypt`/`Decrypt`).
+#[cfg(not(target_arch = "x86"))]
 pub fn call(f: u64, a: &[u64]) -> u32 {
     type Ten = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u32;
     let mut x = [0u64; 10];
@@ -172,4 +175,33 @@ pub fn call(f: u64, a: &[u64]) -> u32 {
     // under the Win64 convention: the caller owns the argument slots and
     // the callee reads only its own.
     GuestFn::<Ten>::new(f).call((x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]))
+}
+
+/// [`call`] for x86: `stdcall`, whose callee removes its arguments, so `a`
+/// has exactly the prototype's (every one a 4-byte slot).
+#[cfg(target_arch = "x86")]
+pub fn call(f: u64, a: &[u64]) -> u32 {
+    use nt_types::Ptr;
+    macro_rules! by_count {
+        ($($n:literal: [$($i:tt)*])*) => {
+            match a.len() {
+                $( $n => GuestFn::<extern "system" fn($(by_count!(@ $i)),*) -> u32>::new(f)
+                    .call(($(nt_types::narrow(a[$i]),)*)), )*
+                _ => INVALID_PARAMETER,
+            }
+        };
+        (@ $i:tt) => { Ptr };
+    }
+    by_count! {
+        1: [0]
+        2: [0 1]
+        3: [0 1 2]
+        4: [0 1 2 3]
+        5: [0 1 2 3 4]
+        6: [0 1 2 3 4 5]
+        7: [0 1 2 3 4 5 6]
+        8: [0 1 2 3 4 5 6 7]
+        9: [0 1 2 3 4 5 6 7 8]
+        10: [0 1 2 3 4 5 6 7 8 9]
+    }
 }

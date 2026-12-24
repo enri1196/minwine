@@ -1,0 +1,5 @@
+# m10_class_info in a 32-bit process (tests/guest-progs/m11_wow64_class_info.c):
+# the output is the x64 program's own.
+exe = m11_wow64_class_info.exe
+since = M11
+golden-of = m10_class_info

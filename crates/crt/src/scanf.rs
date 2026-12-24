@@ -40,11 +40,14 @@ pub const LEGACY_MSVCRT_COMPATIBILITY: u64 = 0x4;
 
 /// What the engine needs from its caller.
 pub trait Scan {
+    /// The caller is 32-bit code, whose pointers and `size_t` have 4 bytes
+    /// (D1150).
+    const X86: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
     /// The input unit at index `i`, or `None` at the end of the input.
     fn input(&self, i: usize) -> Option<u32>;
-    /// The next 8-byte slot of the `va_list`: a pointer to store through.
+    /// The next slot of the `va_list`, a pointer to store through or a size.
     fn arg(&mut self) -> u64;
     /// Store the low `size` bytes of `value` at `addr`.
     fn store(&mut self, addr: u64, value: u64, size: usize);
@@ -87,7 +90,7 @@ enum Size {
     Short,
     Long,
     LongLong,
-    /// `I`, `j`, `z`, `t`: pointer-sized.
+    /// `I`, `z`, `t`: pointer-sized.
     Ptr,
     /// `L`.
     LongDouble,
@@ -189,7 +192,7 @@ impl<S: Scan> State<'_, S> {
             b'n' => {
                 if !suppress {
                     let addr = self.s.arg();
-                    self.s.store(addr, self.i as u64, int_size(size));
+                    self.s.store(addr, self.i as u64, int_size::<S>(size));
                 }
                 Ok(())
             }
@@ -246,7 +249,8 @@ impl<S: Scan> State<'_, S> {
             b'l' => (Size::Long, 1),
             b'L' => (Size::LongDouble, 1),
             b'w' => (Size::Wide, 1),
-            b'j' | b'z' | b't' => (Size::Ptr, 1),
+            b'j' => (Size::LongLong, 1),
+            b'z' | b't' => (Size::Ptr, 1),
             // The format is read no further than its NUL.
             b'I' => {
                 if c(1) == u32::from(b'6') && c(2) == u32::from(b'4') {
@@ -292,7 +296,7 @@ impl<S: Scan> State<'_, S> {
         self.i += r.end;
         if !suppress {
             let addr = self.s.arg();
-            let n = if conv == b'p' { 8 } else { int_size(size) };
+            let n = int_size::<S>(if conv == b'p' { Size::Ptr } else { size });
             self.s.store(addr, r.value, n);
         }
         self.done(suppress);
@@ -472,10 +476,11 @@ impl<S: Scan> State<'_, S> {
     }
 }
 
-fn int_size(size: Size) -> usize {
+fn int_size<S: Scan>(size: Size) -> usize {
     match size {
         Size::Char => 1,
         Size::Short => 2,
+        Size::Ptr if S::X86 => 4,
         Size::LongLong | Size::Ptr => 8,
         _ => 4,
     }
@@ -696,5 +701,41 @@ mod tests {
         assert_eq!(r, Scanned { result: 1, consumed: 2 });
         let (r, _) = run_cfg("  word rest", "%s", Config::default(), &[]);
         assert_eq!(r, Scanned { result: 1, consumed: 6 });
+    }
+
+    /// A 32-bit program's scan: its pointers and `size_t` have 4 bytes.
+    struct X86(T);
+
+    impl Scan for X86 {
+        const X86: bool = true;
+        fn fmt(&self, i: usize) -> u32 {
+            self.0.fmt(i)
+        }
+        fn input(&self, i: usize) -> Option<u32> {
+            self.0.input(i)
+        }
+        fn arg(&mut self) -> u64 {
+            self.0.arg()
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            self.0.store(addr, value, size)
+        }
+        fn commit(&mut self, i: usize) {
+            self.0.commit(i)
+        }
+    }
+
+    #[test]
+    fn pointer_sized_values_of_a_32_bit_program() {
+        let (_, t) = run_cfg("", "", Config::default(), &[]);
+        let mut s = X86(T { fmt: units("%p %zd %Id %I64d %td"), input: units("00001234 -2 -3 -4 -5"), ..t });
+        assert_eq!(scan(&mut s), 5);
+        let t = s.0;
+        assert_eq!((t.int(0, 4), t.int(1, 4), t.int(2, 4)), (0x1234, -2, -3));
+        assert_eq!((t.int(3, 8), t.int(4, 4)), (-4, -5));
+        for k in [0, 1, 2, 4] {
+            assert_eq!(t.mem[16 * k + 4], 0xee, "4 bytes are written");
+        }
+        assert_eq!(t.mem[16 * 3 + 8], 0xee);
     }
 }

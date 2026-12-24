@@ -11,20 +11,22 @@
 
 use core::fmt;
 use core::marker::PhantomData;
-use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
 
 use core::mem::offset_of;
 
 use nt_types::abi::{KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb};
 use nt_types::layout::{GATE_PAGE, KUSER_SHARED_DATA};
-use nt_types::{NtStatus, RawCall};
+use nt_types::{NtStatus, Ptr, RawCall, narrow};
 
 /// The runtime's gate entry (`extern "win64"`, which `"system"` is on the
 /// guest target).
+#[cfg(not(target_arch = "x86"))]
 type GateFn = extern "system" fn(*const RawCall) -> u32;
 
 /// Call through the gate page (plan §4.2). The first 8 bytes of
 /// [`GATE_PAGE`] hold the address of the runtime's gate entry.
+#[cfg(not(target_arch = "x86"))]
 pub fn gate_call(call: &RawCall) -> NtStatus {
     // SAFETY: the guest runtime maps the gate page (read-only) before any
     // guest code runs and stores a valid `extern "win64"` entry address in
@@ -36,13 +38,51 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     NtStatus(GuestFn::<GateFn>::new(entry).call((call as *const RawCall,)))
 }
 
-/// Read a 32-bit TEB field at `offset` (`gs:[offset]`).
+/// Call through the transition page (D1125, D1128): in a 32-bit process the first
+/// 4 bytes of [`GATE_PAGE`] hold the address of the runtime's 32-bit entry,
+/// which takes the `RawCall`'s address in ECX and returns the status in EAX.
+#[cfg(target_arch = "x86")]
+pub fn gate_call(call: &RawCall) -> NtStatus {
+    // SAFETY: the runtime maps the transition page (read-only) before any
+    // 32-bit code runs and stores the entry's address in its first word.
+    let entry = unsafe { core::ptr::read_volatile(GATE_PAGE as *const u32) };
+    let status: u32;
+    // SAFETY: the entry follows D1125's convention: ECX holds the address of
+    // a live `RawCall`, EAX returns the status, EBX/ESI/EDI/EBP/ESP are
+    // preserved and the rest of the C ABI's caller-saved state is not.
+    unsafe {
+        core::arch::asm!(
+            "call eax",
+            inlateout("eax") entry => status,
+            in("ecx") call as *const RawCall,
+            clobber_abi("C"),
+        );
+    }
+    NtStatus(status)
+}
+
+/// The segment register based at this thread's TEB: GS on x64, FS (the
+/// TEB32's LDT entry, D1125) on x86.
+#[cfg(target_arch = "x86_64")]
+macro_rules! teb_seg {
+    () => {
+        "gs"
+    };
+}
+#[cfg(target_arch = "x86")]
+macro_rules! teb_seg {
+    () => {
+        "fs"
+    };
+}
+
+/// Read a 32-bit TEB field at `offset` (`gs:[offset]`, `fs:[offset]` on x86).
 pub fn teb_read_u32(offset: usize) -> u32 {
     let v: u32;
-    // SAFETY: GS points at this thread's TEB (set by the runtime before
-    // entry); `offset` is a field offset inside the TEB.
+    // SAFETY: GS (FS on x86) points at this thread's TEB (set by the runtime
+    // before entry); `offset` is a field offset inside the TEB.
     unsafe {
-        core::arch::asm!("mov {v:e}, dword ptr gs:[{o}]", v = out(reg) v, o = in(reg) offset, options(nostack, readonly, preserves_flags))
+        core::arch::asm!(concat!("mov {v:e}, dword ptr ", teb_seg!(), ":[{o}]"), v = out(reg) v, o = in(reg) offset, options(nostack, readonly, preserves_flags))
     };
     v
 }
@@ -51,7 +91,7 @@ pub fn teb_read_u32(offset: usize) -> u32 {
 pub fn teb_write_u32(offset: usize, value: u32) {
     // SAFETY: as for `teb_read_u32`; the TEB is writable by its own thread.
     unsafe {
-        core::arch::asm!("mov dword ptr gs:[{o}], {v:e}", v = in(reg) value, o = in(reg) offset, options(nostack, preserves_flags))
+        core::arch::asm!(concat!("mov dword ptr ", teb_seg!(), ":[{o}], {v:e}"), v = in(reg) value, o = in(reg) offset, options(nostack, preserves_flags))
     };
 }
 
@@ -106,6 +146,22 @@ pub fn write_u64(addr: u64, v: u64) {
     unsafe { core::ptr::write_unaligned(addr as *mut u64, v) }
 }
 
+/// A pointer-sized word (`PVOID`, `HANDLE`, `SIZE_T`, `ULONG_PTR`): 8 bytes
+/// on x64, 4 on x86, where it is zero-extended (D1127, D1131). Every guest slot
+/// of one of these types is read and written through these, so that a 32-bit
+/// process's 4-byte slot is never written past.
+pub fn read_ptr(addr: u64) -> u64 {
+    // SAFETY: guest-pointer contract above.
+    unsafe { core::ptr::read_unaligned(addr as *const usize) as u64 }
+}
+
+/// See [`read_ptr`]; a value wider than the word is truncated, as a
+/// 32-bit store of it would be.
+pub fn write_ptr(addr: u64, v: u64) {
+    // SAFETY: guest-pointer contract above.
+    unsafe { core::ptr::write_unaligned(addr as *mut usize, v as usize) }
+}
+
 /// `memmove`: the ranges may overlap.
 pub fn copy(dst: u64, src: u64, len: u64) {
     if len == 0 {
@@ -133,6 +189,20 @@ pub fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
     // SAFETY: guest-pointer contract above; bytes have no alignment
     // requirement.
     unsafe { core::slice::from_raw_parts(addr as *const u8, len) }
+}
+
+/// The UTF-16 units at `addr`, which is 2-aligned (a block of the DLL's
+/// own; a program's string may not be: read that through a
+/// [`GuestSlice`]). As for [`bytes`], the caller must not write them while
+/// the slice is alive.
+pub fn units<'a>(addr: u64, len: usize) -> &'a [u16] {
+    if len == 0 {
+        return &[];
+    }
+    debug_assert!(addr.is_multiple_of(2));
+    // SAFETY: guest-pointer contract above; the caller's address is
+    // aligned.
+    unsafe { core::slice::from_raw_parts(addr as *const u16, len) }
 }
 
 /// Length of the NUL-terminated byte string at `addr`.
@@ -169,7 +239,18 @@ pub fn compare_exchange_i32(addr: u64, old: i32, new: i32) -> bool {
     a.compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire).is_ok()
 }
 
+/// `InterlockedCompareExchange` on an `i32`; returns the previous value.
+#[inline]
+pub fn compare_swap_i32(addr: u64, old: i32, new: i32) -> i32 {
+    // SAFETY: as for `atomic_add_i32`.
+    let a = unsafe { AtomicI32::from_ptr(addr as *mut i32) };
+    match a.compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(v) | Err(v) => v,
+    }
+}
+
 /// The TEB (`gs:[0x30]`).
+#[cfg(target_arch = "x86_64")]
 pub fn teb() -> u64 {
     let v: u64;
     // SAFETY: GS points at this thread's TEB (set by the runtime before
@@ -180,6 +261,18 @@ pub fn teb() -> u64 {
     v
 }
 
+/// The 32-bit TEB (`fs:[0x18]`) of a WoW64 thread (D1125).
+#[cfg(target_arch = "x86")]
+pub fn teb() -> u64 {
+    let v: u32;
+    // SAFETY: FS selects this thread's LDT entry, whose base is its TEB32
+    // (set by the runtime before entry), and `NtTib.Self` is at 0x18.
+    unsafe {
+        core::arch::asm!("mov {v}, dword ptr fs:[0x18]", v = out(reg) v, options(nostack, readonly, preserves_flags))
+    };
+    u64::from(v)
+}
+
 /// This thread's TEB ([`teb`]), typed.
 pub fn this_teb() -> GuestPtr<Teb> {
     GuestPtr::new(teb())
@@ -187,12 +280,12 @@ pub fn this_teb() -> GuestPtr<Teb> {
 
 /// The process's PEB (`TEB.ProcessEnvironmentBlock`).
 pub fn peb() -> GuestPtr<Peb> {
-    GuestPtr::new(crate::field!(this_teb(), Teb.process_environment_block).read())
+    GuestPtr::new(nt_types::wide(crate::field!(this_teb(), Teb.process_environment_block).read()))
 }
 
 /// The process's `RTL_USER_PROCESS_PARAMETERS` (`PEB.ProcessParameters`).
 pub fn process_parameters() -> GuestPtr<RtlUserProcessParameters> {
-    GuestPtr::new(crate::field!(peb(), Peb.process_parameters).read())
+    GuestPtr::new(nt_types::wide(crate::field!(peb(), Peb.process_parameters).read()))
 }
 
 /// `KUSER_SHARED_DATA` (read-only; the host keeps its clocks live).
@@ -223,6 +316,15 @@ pub fn compare_exchange_u64(addr: u64, old: u64, new: u64) -> u64 {
     let a = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
     match a.compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire) {
         Ok(v) | Err(v) => v,
+    }
+}
+
+/// [`compare_exchange_u64`] of a pointer-size field.
+pub fn compare_exchange_ptr(addr: u64, old: u64, new: u64) -> u64 {
+    // SAFETY: as for `atomic_add_i32`.
+    let a = unsafe { AtomicUsize::from_ptr(addr as *mut usize) };
+    match a.compare_exchange(old as usize, new as usize, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(v) | Err(v) => v as u64,
     }
 }
 
@@ -284,6 +386,48 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// RichEdit (D1144).
+pod!(
+    nt_types::abi::CharFormat,
+    nt_types::abi::CharRange,
+    nt_types::abi::EditStream,
+    nt_types::abi::FindTextEx,
+    nt_types::abi::GetTextEx,
+    nt_types::abi::MsgFilter,
+    nt_types::abi::ParaFormat,
+    nt_types::abi::ReqResize,
+    nt_types::abi::SelChange,
+    nt_types::abi::TextEx,
+    nt_types::abi::TextRange,
+);
+// The list, tree and progress controls (D1142).
+pod!(
+    nt_types::abi::PbRange,
+    nt_types::abi::LvItemW,
+    nt_types::abi::LvColumnW,
+    nt_types::abi::LvHitTestInfo,
+    nt_types::abi::LvFindInfoW,
+    nt_types::abi::NmListView,
+    nt_types::abi::NmItemActivate,
+    nt_types::abi::NmLvDispInfoW,
+    nt_types::abi::NmLvKeyDown,
+    nt_types::abi::NmLvCustomDraw,
+    nt_types::abi::NmLvCacheHint,
+    nt_types::abi::NmLvFindItemW,
+    nt_types::abi::HdItemW,
+    nt_types::abi::HdLayout,
+    nt_types::abi::HdHitTestInfo,
+    nt_types::abi::NmHeaderW,
+    nt_types::abi::TvItemExW,
+    nt_types::abi::TvItemW,
+    nt_types::abi::TvInsertStructW,
+    nt_types::abi::TvHitTestInfo,
+    nt_types::abi::TvSortCb,
+    nt_types::abi::NmTreeViewW,
+    nt_types::abi::NmTvDispInfoW,
+    nt_types::abi::NmTvCustomDraw,
+);
+#[cfg(target_pointer_width = "64")]
 pod!(
     nt_types::abi::UnicodeString,
     // D807: d3dcompiler_47's reflection descriptions.
@@ -336,6 +480,7 @@ pod!(
     nt_types::abi::MemoryBasicInformation,
     pe_core::image::ImageDosHeader,
     pe_core::image::ImageNtHeaders64,
+    pe_core::image::ImageNtHeaders32,
     nt_types::abi::Win32FindDataW,
     nt_types::abi::ModuleEntry32W,
     nt_types::abi::ModuleInfo,
@@ -548,6 +693,7 @@ pod!(
     // gdi32's pens, glyph transforms and font enumeration (the step 7
     // audit's §A unit 10).
     nt_types::abi::LogBrush,
+    nt_types::abi::LogPen,
     nt_types::abi::Fixed,
     nt_types::abi::Mat2,
     nt_types::abi::FontSignature,
@@ -556,6 +702,7 @@ pod!(
     // The message box's font (the step 7 audit's §A unit 6).
     nt_types::abi::NonClientMetricsW,
     // An icon resource's DIB header (comctl32 `image_of`).
+    nt_types::abi::BitmapCoreHeader,
     nt_types::abi::BitmapInfoHeader,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
@@ -566,9 +713,12 @@ pod!(
     nt_types::abi::EnumLogFontExW,
     // shell32's shell item vtable (the step 7 audit's §A unit 12).
     nt_types::abi::IShellItemVtbl,
+    nt_types::abi::IShellLinkVtbl,
+    nt_types::abi::IPersistFileVtbl,
     // comdlg32's structures and the file dialog's vtables (D753).
     nt_types::abi::OpenFileNameW,
     nt_types::abi::OfNotifyW,
+    nt_types::abi::BrowseInfoW,
     nt_types::abi::ChooseColorW,
     nt_types::abi::ChooseFontW,
     nt_types::abi::PrintDlgW,
@@ -681,6 +831,7 @@ pod!(
     nt_types::abi::AddrInfo,
     nt_types::abi::SockAddrIn,
     nt_types::abi::SockAddrIn6,
+    nt_types::abi::WsaBuf,
     nt_types::abi::WsaPollFd,
     nt_types::abi::TimeVal,
     nt_types::abi::WsaNetworkEvents,
@@ -688,13 +839,332 @@ pod!(
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
 );
+// The structures ported to i686 (D1127); the rest are not re-exported there.
+#[cfg(target_pointer_width = "32")]
+pod!(
+    nt_types::abi::WaveHdr,
+    nt_types::abi::MidiHdr,
+    nt_types::abi::MmTime,
+    nt_types::abi::TimeCaps,
+    nt_types::abi::IActivateAudioInterfaceCompletionHandlerVtbl,
+    nt_types::abi::IMMDeviceEnumeratorVtbl,
+    nt_types::abi::IMMDeviceCollectionVtbl,
+    nt_types::abi::IMMDeviceVtbl,
+    nt_types::abi::IAudioRenderClientVtbl,
+    nt_types::abi::IActivateAudioInterfaceAsyncOperationVtbl,
+    nt_types::abi::ISimpleAudioVolumeVtbl,
+    nt_types::abi::IChannelAudioVolumeVtbl,
+    nt_types::abi::WsaData,
+    nt_types::abi::HostEnt,
+    nt_types::abi::ProtoEnt,
+    nt_types::abi::ServEnt,
+    nt_types::abi::AddrInfo,
+    nt_types::abi::SockAddrIn,
+    nt_types::abi::SockAddrIn6,
+    nt_types::abi::WsaBuf,
+    nt_types::abi::WsaPollFd,
+    nt_types::abi::TimeVal,
+    nt_types::abi::WsaNetworkEvents,
+    nt_types::abi::InterfaceInfo,
+    nt_types::abi::FdSet,
+    nt_types::abi::WsaProtocolInfoW,
+    nt_types::abi::ActCtxA,
+    nt_types::abi::ActCtxSectionKeyedData,
+    nt_types::abi::ActCtxSectionKeyedDataAssemblyMetadata,
+    nt_types::abi::ActCtxW,
+    nt_types::abi::ActivationContextAssemblyDetailedInformation,
+    nt_types::abi::ActivationContextBasicInformation,
+    nt_types::abi::ActivationContextCompatibilityInformation,
+    nt_types::abi::ActivationContextDetailedInformation,
+    nt_types::abi::ActivationContextRunLevelInformation,
+    nt_types::abi::ActivationContextStack,
+    nt_types::abi::Address64,
+    nt_types::abi::AnsiString,
+    nt_types::abi::ByHandleFileInformation,
+    nt_types::abi::CacheRelationship,
+    nt_types::abi::CertContext,
+    nt_types::abi::CertInfo,
+    nt_types::abi::CharInfo,
+    nt_types::abi::ClientId,
+    nt_types::abi::ConsoleReadConsoleControl,
+    nt_types::abi::ConsoleScreenBufferInfo,
+    nt_types::abi::ConsoleScreenBufferInfoEx,
+    nt_types::abi::Context32,
+    nt_types::abi::ContextChunk,
+    nt_types::abi::Coord,
+    nt_types::abi::Copyfile2ChunkFinished,
+    nt_types::abi::Copyfile2ChunkStarted,
+    nt_types::abi::Copyfile2ExtendedParameters,
+    nt_types::abi::Copyfile2Message,
+    nt_types::abi::Copyfile2StreamFinished,
+    nt_types::abi::Copyfile2StreamStarted,
+    nt_types::abi::CpInfo,
+    nt_types::abi::CpInfoExA,
+    nt_types::abi::CpInfoExW,
+    nt_types::abi::Createfile2ExtendedParameters,
+    nt_types::abi::CryptBlob,
+    nt_types::abi::Curdir,
+    nt_types::abi::CurrencyFmtW,
+    nt_types::abi::DynamicTimeZoneInformation,
+    nt_types::abi::ExceptionRecord,
+    nt_types::abi::ExceptionRecord32,
+    nt_types::abi::FileDirectoryInformation,
+    nt_types::abi::FilePipePeekBuffer,
+    nt_types::abi::FilePipeWaitForBuffer,
+    nt_types::abi::FileRenameInformation,
+    nt_types::abi::FileStreamInformation,
+    nt_types::abi::FileTime,
+    nt_types::abi::FloatingSaveArea,
+    nt_types::abi::GdiplusStartupInput,
+    nt_types::abi::GdiplusStartupOutput,
+    nt_types::abi::Guid,
+    nt_types::abi::ImageCodecInfo,
+    nt_types::abi::IoStatusBlock,
+    nt_types::abi::KSystemTime,
+    nt_types::abi::KeyBasicInformation,
+    nt_types::abi::KeyFullInformation,
+    nt_types::abi::KeyNodeInformation,
+    nt_types::abi::KeyValueBasicInformation,
+    nt_types::abi::KeyValueEntry,
+    nt_types::abi::KeyValueFullInformation,
+    nt_types::abi::KeyValuePartialInformation,
+    nt_types::abi::KuserSharedData,
+    nt_types::abi::LdrEnumResourceEntry,
+    nt_types::abi::LdrResourceInfo,
+    nt_types::abi::LogicalProcessorCacheInformation,
+    nt_types::abi::LogicalProcessorCoreInformation,
+    nt_types::abi::LogicalProcessorNumaInformation,
+    nt_types::abi::Luid,
+    nt_types::abi::MemoryBasicInformation,
+    nt_types::abi::HeapEntry32,
+    nt_types::abi::HeapList32,
+    nt_types::abi::ModuleEntry32A,
+    nt_types::abi::ModuleEntry32W,
+    nt_types::abi::ModuleInfo,
+    nt_types::abi::NumaNodeRelationship,
+    nt_types::abi::NumberFmtW,
+    nt_types::abi::ObjectAttributes,
+    nt_types::abi::OsVersionInfoExA,
+    nt_types::abi::Overlapped,
+    nt_types::abi::Peb,
+    nt_types::abi::PerformanceInformation,
+    nt_types::abi::ProcessEntry32A,
+    nt_types::abi::ProcessEntry32W,
+    nt_types::abi::ProcessInformation,
+    nt_types::abi::ProcessMemoryCountersEx,
+    nt_types::abi::ProcessorRelationship,
+    nt_types::abi::PsAttribute,
+    nt_types::abi::RectF,
+    nt_types::abi::RtlActivationContextStackFrame,
+    nt_types::abi::RtlBitmap,
+    nt_types::abi::RtlHeapWalkEntry,
+    nt_types::abi::ProcessHeapEntry,
+    nt_types::abi::RtlUserProcessParameters,
+    nt_types::abi::SecurityAttributes,
+    nt_types::abi::SecurityDescriptor,
+    nt_types::abi::SecurityFunctionTable,
+    nt_types::abi::SmallRect,
+    nt_types::abi::StackFrame64,
+    nt_types::abi::StartupInfoExW,
+    nt_types::abi::StartupInfoW,
+    nt_types::abi::SymbolInfo,
+    nt_types::abi::SymlinkReparseHeader,
+    nt_types::abi::SystemFirmwareTableInformation,
+    nt_types::abi::SystemInfo,
+    nt_types::abi::SystemLogicalProcessorInformation,
+    nt_types::abi::SystemPowerStatus,
+    nt_types::abi::SystemProcessInformation,
+    nt_types::abi::SystemProcessorInformation,
+    nt_types::abi::SystemThreadInformation,
+    nt_types::abi::SystemTime,
+    nt_types::abi::Teb,
+    nt_types::abi::TebBlock,
+    nt_types::abi::ThreadBasicInformation,
+    nt_types::abi::ThreadEntry32,
+    nt_types::abi::TimeFields,
+    nt_types::abi::TimeZoneInformation,
+    nt_types::abi::UnicodeString,
+    nt_types::abi::UrlComponents,
+    nt_types::abi::ValentW,
+    nt_types::abi::Win32FileAttributeData,
+    nt_types::abi::Win32FindDataW,
+    nt_types::abi::Win32FindStreamData,
+    nt_types::abi::WintrustData,
+    nt_types::abi::WintrustFileInfo,
+    nt_types::abi::XmmSaveArea32,
+    crt::abi::CatchRecord,
+    crt::abi::ConsolidationParams,
+    crt::abi::Diskfree,
+    crt::abi::FEnv,
+    crt::abi::Finddata32,
+    crt::abi::Finddata32i64,
+    crt::abi::Finddata64,
+    crt::abi::Finddata64i32,
+    crt::abi::Iobuf,
+    crt::abi::Lconv,
+    crt::abi::LocaleObject,
+    crt::abi::MbState,
+    crt::abi::OnexitTable,
+    crt::abi::Stat32,
+    crt::abi::Stat32i64,
+    crt::abi::Stat64,
+    crt::abi::Stat64i32,
+    crt::abi::StdExceptionData,
+    crt::abi::ThreadExceptionBlock,
+    crt::abi::Timeb32,
+    crt::abi::Timeb64,
+    crt::abi::Timespec32,
+    crt::abi::Timespec64,
+    crt::abi::Tm,
+    crt::abi::Utimbuf32,
+    crt::abi::Utimbuf64,
+    crt::abi::Wfinddata32,
+    crt::abi::Wfinddata32i64,
+    crt::abi::Wfinddata64,
+    crt::abi::Wfinddata64i32,
+    nt_types::console::ReadHeader,
+    nt_types::console::RectRequest,
+    nt_types::console::WriteCharsHeader,
+    nt_types::console::WriteInputHeader,
+    nt_types::create_process::CreateProcessRequest,
+    nt_types::window::AdapterRecord,
+    nt_types::window::GpString,
+    nt_types::window::GpTarget,
+    nt_types::window::PropEntry,
+    pe_core::image::ImageDosHeader,
+    pe_core::image::ImageNtHeaders32,
+    pe_core::image::ImageNtHeaders64,
+    // D1133: the 64-bit list structures that are ported to i686 too.
+    nt_types::abi::Accel,
+    nt_types::abi::Bitmap,
+    nt_types::abi::BitmapCoreHeader,
+    nt_types::abi::BitmapInfoHeader,
+    nt_types::abi::BpAnimationParams,
+    nt_types::abi::BpPaintParams,
+    nt_types::abi::BrowseInfoW,
+    nt_types::abi::CbtActivateStruct,
+    nt_types::abi::CbtCreateWnd,
+    nt_types::abi::ChooseColorW,
+    nt_types::abi::ChooseFontW,
+    nt_types::abi::ClipData,
+    nt_types::abi::ComboBoxInfo,
+    nt_types::abi::ComdlgFilterSpec,
+    nt_types::abi::CompareItemStruct,
+    nt_types::abi::CreateStructW,
+    nt_types::abi::CursorInfo,
+    nt_types::abi::CwpRetStruct,
+    nt_types::abi::CwpStruct,
+    nt_types::abi::DeleteItemStruct,
+    nt_types::abi::DisplayConfigDeviceInfoHeader,
+    nt_types::abi::DrawItemStruct,
+    nt_types::abi::DrawTextParams,
+    nt_types::abi::EnumLogFontExW,
+    nt_types::abi::ExplicitAccess,
+    nt_types::abi::FlashWInfo,
+    nt_types::abi::HelpInfo,
+    nt_types::abi::IClassFactoryVtbl,
+    nt_types::abi::IClientSecurityVtbl,
+    nt_types::abi::IDataObjectVtbl,
+    nt_types::abi::IDropSourceVtbl,
+    nt_types::abi::IDropTargetVtbl,
+    nt_types::abi::IEnumShellItemsVtbl,
+    nt_types::abi::IFileDialogControlEventsVtbl,
+    nt_types::abi::IFileDialogCustomizeVtbl,
+    nt_types::abi::IFileDialogEventsVtbl,
+    nt_types::abi::IFileOpenDialogVtbl,
+    nt_types::abi::IFileSaveDialogVtbl,
+    nt_types::abi::IOleWindowVtbl,
+    nt_types::abi::IRunnableObjectVtbl,
+    nt_types::abi::ISequentialStreamVtbl,
+    nt_types::abi::IShellItemArrayVtbl,
+    nt_types::abi::IShellItemVtbl,
+    nt_types::abi::IPropertyStoreVtbl,
+    nt_types::abi::PropertyKey,
+    nt_types::abi::IShellLinkVtbl,
+    nt_types::abi::IPersistFileVtbl,
+    nt_types::abi::IStreamVtbl,
+    nt_types::abi::IUnknownVtbl,
+    nt_types::abi::ImageInfo,
+    nt_types::abi::LastInputInfo,
+    nt_types::abi::LogFontA,
+    nt_types::abi::LogFontW,
+    nt_types::abi::MeasureItemStruct,
+    nt_types::abi::MinMaxInfo,
+    nt_types::abi::MouseHookStruct,
+    nt_types::abi::Msg,
+    nt_types::abi::MsgBoxParamsW,
+    nt_types::abi::MultiQi,
+    nt_types::abi::NcCalcSizeParams,
+    nt_types::abi::NmCustomDraw,
+    nt_types::abi::NmHdr,
+    nt_types::abi::NmMouse,
+    nt_types::abi::NmRebar,
+    nt_types::abi::NmRebarChevron,
+    nt_types::abi::NmTbCustomDraw,
+    nt_types::abi::NmTbDispInfoW,
+    nt_types::abi::NmTbGetInfoTipW,
+    nt_types::abi::NmTbHotItem,
+    nt_types::abi::NmTcKeyDown,
+    nt_types::abi::NmToolTipsCreated,
+    nt_types::abi::NmToolbarW,
+    nt_types::abi::NmTrbThumbPosChanging,
+    nt_types::abi::NmTtDispInfoA,
+    nt_types::abi::NmTtDispInfoW,
+    nt_types::abi::NonClientMetricsW,
+    nt_types::abi::OfNotifyW,
+    nt_types::abi::OpenFileNameW,
+    nt_types::abi::PaintStruct,
+    nt_types::abi::Point,
+    nt_types::abi::PrintDlgExW,
+    nt_types::abi::PrintDlgW,
+    nt_types::abi::PropVariant,
+    nt_types::abi::RbHitTestInfo,
+    nt_types::abi::RebarBandInfoW,
+    nt_types::abi::RebarInfo,
+    nt_types::abi::Rect,
+    nt_types::abi::SafeArray,
+    nt_types::abi::SafeArrayBound,
+    nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::ScrollBarInfo,
+    nt_types::abi::ScrollInfo,
+    nt_types::abi::SecurityDescriptorRelative,
+    nt_types::abi::Size,
+    nt_types::abi::StatStg,
+    nt_types::abi::StgMedium,
+    nt_types::abi::TaskDialogButton,
+    nt_types::abi::TaskDialogConfig,
+    nt_types::abi::TbAddBitmap,
+    nt_types::abi::TbButton,
+    nt_types::abi::TbButtonInfoW,
+    nt_types::abi::TbInsertMark,
+    nt_types::abi::TbMetrics,
+    nt_types::abi::TcHitTestInfo,
+    nt_types::abi::TcItemW,
+    nt_types::abi::TextMetricW,
+    nt_types::abi::TrackMouseEvent,
+    nt_types::abi::Trustee,
+    nt_types::abi::TtGetTitle,
+    nt_types::abi::TtHitTestInfoW,
+    nt_types::abi::TtToolInfoW,
+    nt_types::abi::Variant,
+    nt_types::abi::VersionedStream,
+    nt_types::abi::WindowInfo,
+    nt_types::abi::WindowPlacement,
+    nt_types::abi::WindowPos,
+    nt_types::abi::WndClassExW,
+    nt_types::abi::WndClassW,
+    nt_types::abi::LogBrush,
+    nt_types::abi::LogPen,
+    nt_types::abi::Mat2,
+    nt_types::abi::NewTextMetricExW,
+);
 
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 
-// SAFETY: `#[repr(C)]`: a `u64` and an array of `PsAttribute`s, which are
-// `Pod` (four `u64`s each, 8-aligned): 8 + 32 * N bytes and no padding,
-// for any `N`.
+// SAFETY: `#[repr(C)]`: a `Ptr` and an array of `PsAttribute`s, which are
+// `Pod` (four `Ptr`s each, `Ptr`-aligned): 8 + 32 * N bytes on x64, 4 +
+// 16 * N on x86 (D1127), and no padding, for any `N`.
 unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 
 // SAFETY: a `#[repr(transparent)]` `u64` (and a zero-sized marker): any
@@ -764,6 +1234,12 @@ impl<T> GuestPtr<T> {
 
     pub const fn is_null(self) -> bool {
         self.addr == 0
+    }
+
+    /// The address as a pointer-sized argument of an export (D1127): what
+    /// one export passes when it calls another.
+    pub const fn arg(self) -> nt_types::Ptr {
+        nt_types::narrow(self.addr)
     }
 
     /// The `n`th `T` after this one (`p + n` in C).
@@ -1196,9 +1672,69 @@ pub fn cas_u32(addr: u64, old: u32, new: u32) -> bool {
     atomic_u32(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
+// Pointer-sized words, atomically: the `u64` forms on x64, 4-byte words on
+// x86 (D1131). Values are zero-extended; wider ones are truncated.
+
+fn atomic_ptr<'a>(addr: u64) -> &'a core::sync::atomic::AtomicUsize {
+    // SAFETY: as for `atomic_u64`, for a naturally aligned pointer-sized word.
+    unsafe { core::sync::atomic::AtomicUsize::from_ptr(addr as *mut usize) }
+}
+
+#[inline]
+pub fn load_ptr(addr: u64) -> u64 {
+    atomic_ptr(addr).load(Ordering::SeqCst) as u64
+}
+
+pub fn store_ptr(addr: u64, v: u64) {
+    atomic_ptr(addr).store(v as usize, Ordering::SeqCst)
+}
+
+/// As [`store_u64_release`].
+pub fn store_ptr_release(addr: u64, v: u64) {
+    atomic_ptr(addr).store(v as usize, Ordering::Release)
+}
+
+/// Returns the previous value.
+pub fn swap_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).swap(v as usize, Ordering::SeqCst) as u64
+}
+
+/// Returns the previous value.
+pub fn fetch_add_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).fetch_add(v as usize, Ordering::SeqCst) as u64
+}
+
+/// Returns the previous value.
+pub fn fetch_or_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).fetch_or(v as usize, Ordering::SeqCst) as u64
+}
+
+/// Returns the previous value.
+pub fn fetch_and_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).fetch_and(v as usize, Ordering::SeqCst) as u64
+}
+
+/// True if the word held `old` and now holds `new`.
+pub fn cas_ptr(addr: u64, old: u64, new: u64) -> bool {
+    atomic_ptr(addr).compare_exchange(old as usize, new as usize, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+/// As [`cas_u64_seen`].
+#[inline]
+pub fn cas_ptr_seen(addr: u64, old: u64, new: u64) -> Result<(), u64> {
+    atomic_ptr(addr)
+        .compare_exchange(old as usize, new as usize, Ordering::SeqCst, Ordering::SeqCst)
+        .map(drop)
+        .map_err(|v| v as u64)
+}
+
+/// The width of a pointer-sized word, in bytes (8 on x64, 4 on x86).
+pub const PTR_BYTES: u64 = core::mem::size_of::<usize>() as u64;
+
 /// `cmpxchg16b` on the 16-byte aligned pair at `addr` (low word first):
 /// if it holds `old`, store `new`. Returns whether it did and the value it
 /// held.
+#[cfg(target_arch = "x86_64")]
 pub fn cas_u128(addr: u64, old: (u64, u64), new: (u64, u64)) -> (bool, (u64, u64)) {
     let (mut lo, mut hi) = old;
     let ok: u64;
@@ -1233,8 +1769,9 @@ pub fn fence() {
 
 // ------------------------------------------------------------ guest calls
 
-/// An `extern "system" fn` pointer type, of up to ten arguments, that code
-/// at a guest address can have (D682 item 9).
+/// An `extern "system" fn` or `extern "C" fn` pointer type, of up to ten
+/// arguments, that code at a guest address can have (D682 item 9). The two are
+/// one convention on x64, and `stdcall` and `cdecl` on x86 (D1150).
 pub trait Signature: Copy {
     /// The arguments, as a tuple.
     type Args;
@@ -1244,21 +1781,62 @@ pub trait Signature: Copy {
     fn call_at(addr: u64, args: Self::Args) -> Self::Output;
 }
 
-/// Implements [`Signature`] for `extern "system" fn` of each argument
-/// count. The one place a guest address becomes a function pointer.
+/// An argument type a callback may take (D1127). On x64 every type; on
+/// i686 only those with a 32-bit meaning, so a callback still typed with a
+/// `u64` pointer fails to compile there instead of passing 8 bytes. A
+/// genuinely 64-bit argument goes through [`Arg64`].
+pub trait Arg32 {}
+
+#[cfg(not(target_arch = "x86"))]
+impl<T> Arg32 for T {}
+
+#[cfg(target_arch = "x86")]
+impl Arg32 for u32 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for i32 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for u16 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for i16 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for u8 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for i8 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for f32 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for f64 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for Arg64 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for () {}
+
+/// A genuinely 64-bit callback argument (`ULONGLONG`, `LARGE_INTEGER` by
+/// value): 8 bytes on both targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Arg64(pub u64);
+
+/// Implements [`Signature`] for `extern "system" fn` and `extern "C" fn` of
+/// each argument count. The one place a guest address becomes a function
+/// pointer.
 macro_rules! signature {
     ($($t:ident $v:ident),*) => {
-        impl<R, $($t),*> Signature for extern "system" fn($($t),*) -> R {
+        signature!(@abi "system" $($t $v),*);
+        signature!(@abi "C" $($t $v),*);
+    };
+    (@abi $abi:literal $($t:ident $v:ident),*) => {
+        impl<R: Arg32, $($t: Arg32),*> Signature for extern $abi fn($($t),*) -> R {
             type Args = ($($t,)*);
             type Output = R;
             fn call_at(addr: u64, ($($v,)*): ($($t,)*)) -> R {
                 // SAFETY: `addr` is code the program (or the runtime, or an
                 // image the DLL loaded) gave for this signature, and calling
-                // it with the Win64 convention is what Windows does, under
+                // it with its convention is what Windows does, under
                 // the guest-pointer contract: a bad address faults in the
                 // guest, as it would on Windows. A function pointer is an
                 // address whatever its signature, so the sizes match.
-                let f = unsafe { core::mem::transmute::<u64, Self>(addr) };
+                let f = unsafe { core::mem::transmute::<usize, Self>(addr as usize) };
                 f($($v),*)
             }
         }
@@ -1319,54 +1897,393 @@ impl<F: Signature> GuestFn<F> {
 }
 
 /// The vtable of the COM interface pointer `obj`: the address its first
-/// qword holds, as a `V`, one of `nt_types::abi`'s vtable structs
+/// pointer-sized word holds, as a `V`, one of `nt_types::abi`'s vtable structs
 /// (`IUnknownVtbl`, ...). A method's address is then read by its name with
 /// [`field!`](crate::field), never by a slot number.
 pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
-    GuestPtr::new(GuestPtr::<u64>::new(obj).read())
+    GuestPtr::new(read_ptr(obj))
 }
 
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread
 /// start routines, callbacks.
 pub fn call1(f: u64, a: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64) -> u64>::new(f).call((a,))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr) -> Ptr>::new(f).call((narrow(a),)))
 }
 
-/// As [`call1`], with no argument: `_initterm`'s `void (*)(void)` and
-/// `int (*)(void)` entries (the result is RAX).
+/// As [`call1`], with no argument.
 pub fn call0(f: u64) -> u64 {
-    GuestFn::<extern "system" fn() -> u64>::new(f).call(())
+    nt_types::wide(GuestFn::<extern "system" fn() -> Ptr>::new(f).call(()))
 }
 
-/// As [`call1`], with five arguments: the CRT's invalid-parameter handler.
+/// As [`call1`], with five arguments.
 pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d, e))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
+        narrow(a),
+        narrow(b),
+        narrow(c),
+        narrow(d),
+        narrow(e),
+    )))
 }
 
 /// As [`call1`], with six arguments: a Win32 thread-pool I/O callback
 /// (D268).
 pub fn call6(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g6: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d, e, g6))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
+        narrow(a),
+        narrow(b),
+        narrow(c),
+        narrow(d),
+        narrow(e),
+        narrow(g6),
+    )))
 }
 
 /// As [`call1`], with nine arguments: `CopyFileEx`'s `LPPROGRESS_ROUTINE`
 /// (D302).
 pub fn call9(f: u64, a: [u64; 9]) -> u64 {
-    type Nine = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
-    GuestFn::<Nine>::new(f).call((a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]))
+    type Nine = extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr;
+    let a = a.map(narrow);
+    nt_types::wide(GuestFn::<Nine>::new(f).call((a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])))
 }
 
 /// As [`call1`], with two arguments.
 pub fn call2(f: u64, a: u64, b: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64) -> u64>::new(f).call((a, b))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b))))
 }
 
 /// As [`call1`], with three arguments.
 pub fn call3(f: u64, a: u64, b: u64, c: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64) -> u64>::new(f).call((a, b, c))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b), narrow(c))))
 }
 
 /// As [`call1`], with four arguments.
 pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
+        narrow(a),
+        narrow(b),
+        narrow(c),
+        narrow(d),
+    )))
+}
+
+/// The calls above for `__cdecl` callbacks, the C runtime's (D1150): one
+/// convention with them on x64, not on x86.
+pub mod cdecl {
+    use super::{GuestFn, Ptr, narrow};
+    use nt_types::wide;
+
+    /// `_initterm`'s `void (*)(void)` and `int (*)(void)` entries (the result
+    /// is RAX or EAX).
+    pub fn call0(f: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn() -> Ptr>::new(f).call(()))
+    }
+
+    /// With one argument.
+    pub fn call1(f: u64, a: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn(Ptr) -> Ptr>::new(f).call((narrow(a),)))
+    }
+
+    /// With two arguments: `qsort`'s comparison.
+    pub fn call2(f: u64, a: u64, b: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn(Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b))))
+    }
+
+    /// With three arguments.
+    pub fn call3(f: u64, a: u64, b: u64, c: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn(Ptr, Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b), narrow(c))))
+    }
+
+    /// With five arguments: the invalid-parameter handler.
+    pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
+        type Five = extern "C" fn(Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr;
+        wide(GuestFn::<Five>::new(f).call((narrow(a), narrow(b), narrow(c), narrow(d), narrow(e))))
+    }
+}
+
+/// A `va_list`: the slots of a variadic call's arguments, 8 bytes each on
+/// Win64 and 4 on x86, where a `long long` or a `double` takes two (D1150).
+#[derive(Clone, Copy, Debug)]
+pub struct VaList {
+    /// The next slot.
+    pub at: u64,
+}
+
+impl VaList {
+    /// The slots from the address `at` on.
+    pub const fn new(at: u64) -> VaList {
+        VaList { at }
+    }
+
+    /// The next slot, zero-extended.
+    pub fn arg(&mut self) -> u64 {
+        let v = read_ptr(self.at);
+        self.at += PTR_BYTES;
+        v
+    }
+
+    /// The next 8-byte argument.
+    pub fn arg64(&mut self) -> u64 {
+        let v = read_u64(self.at);
+        self.at += 8;
+        v
+    }
+
+    /// The list `slot` slots on.
+    pub const fn skip(self, slot: usize) -> VaList {
+        VaList { at: self.at + PTR_BYTES * slot as u64 }
+    }
+}
+
+// ------------------------------------------------------------ guarded calls (x86)
+
+// `u32 minwine_guarded_call32(u32 *args, u32 count, u32 handler, u32 *caught)`
+// (cdecl): `args[0](args[1], ..., args[count - 1])` under a registration of
+// its own (x86 SEH is a chain at `fs:[0]`, D1131) whose handler is `handler`.
+// ESP comes back from EBP, so a cdecl or a stdcall callee both return here.
+//
+// `minwine_guarded_caught32(u32 frame, u32 code)` (cdecl): where `handler`
+// goes once it has unwound to `frame`, that registration: `*caught` becomes 1
+// and the guarded call returns `code`. The registration is 20 bytes below the
+// guarded call's EBP, after EBX, ESI and EDI.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl _minwine_guarded_call32
+    .p2align 4
+_minwine_guarded_call32:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push esi
+    push edi
+    push dword ptr [ebp + 16]
+    push dword ptr fs:[0]
+    mov fs:[0], esp
+    mov ebx, [ebp + 8]
+    mov ecx, [ebp + 12]
+1:
+    dec ecx
+    jle 2f
+    push dword ptr [ebx + 4 * ecx]
+    jmp 1b
+2:
+    call dword ptr [ebx]
+minwine_guarded_done32:
+    mov ecx, [ebp - 20]
+    mov fs:[0], ecx
+    lea esp, [ebp - 12]
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+    .globl _minwine_guarded_caught32
+    .p2align 4
+_minwine_guarded_caught32:
+    mov eax, [esp + 8]
+    mov ebp, [esp + 4]
+    add ebp, 20
+    mov ecx, [ebp + 20]
+    mov dword ptr [ecx], 1
+    jmp minwine_guarded_done32
+"#
+);
+
+#[cfg(all(windows, target_arch = "x86"))]
+mod guarded32 {
+    unsafe extern "C" {
+        pub fn minwine_guarded_call32(args: *const u32, count: u32, handler: u32, caught: *mut u32) -> u32;
+        pub fn minwine_guarded_caught32(frame: u32, code: u32) -> !;
+    }
+}
+
+/// An x86 exception handler of a registration:
+/// `handler(record, frame, context, dispatcher context)`.
+#[cfg(target_arch = "x86")]
+pub type Handler32 = extern "system" fn(Ptr, Ptr, Ptr, Ptr) -> u32;
+
+/// Call guest code `f(args...)`, the arguments as the stack words they are
+/// (a 64-bit one is two), under a registration of `handler`; `Err(code)` if
+/// the handler ended the call with [`guarded_caught32`]. The result is
+/// sign-extended, as an `LRESULT` or an `HRESULT` is.
+#[cfg(target_arch = "x86")]
+pub fn guarded_call32<const N: usize>(handler: Handler32, f: u64, args: [u32; N]) -> Result<u64, u32> {
+    #[repr(C)]
+    struct Call<const N: usize> {
+        f: u32,
+        args: [u32; N],
+    }
+    let call = Call { f: narrow(f), args };
+    let mut caught = 0u32;
+    #[cfg(windows)]
+    {
+        // SAFETY: the stub reads the `N + 1` words of `call` (one C layout,
+        // no padding: all `u32`), calls `f` under the guest-pointer contract
+        // and restores the registers cdecl keeps, ESP and `fs:[0]`, whether it
+        // returns or `guarded_caught32` ends it; `caught` outlives the call.
+        let r = unsafe {
+            guarded32::minwine_guarded_call32(
+                core::ptr::from_ref(&call).cast(),
+                N as u32 + 1,
+                handler as usize as u32,
+                &mut caught,
+            )
+        };
+        if caught != 0 { Err(r) } else { Ok(nt_types::wide_s(r)) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (&call, &mut caught, handler);
+        crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}
+
+/// End the guarded call whose registration is at `frame` with `Err(code)`:
+/// for its handler, after `RtlUnwind(frame, ...)`.
+#[cfg(target_arch = "x86")]
+pub fn guarded_caught32(frame: u64, code: u32) -> ! {
+    #[cfg(windows)]
+    {
+        // SAFETY: `frame` is the registration `minwine_guarded_call32` made,
+        // which its handler was given; the frames below it were unwound, and
+        // its own is live, so its EBP is 20 bytes above.
+        unsafe { guarded32::minwine_guarded_caught32(narrow(frame), code) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (frame, code);
+        crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}
+
+// ------------------------------------------------------------ frames (x86)
+
+/// Code that runs in another function's frame: the filters, handlers and
+/// funclets the x86 compilers emit, which take that function's EBP and no
+/// argument (D1150).
+#[cfg(target_arch = "x86")]
+pub mod frame32 {
+    #[cfg(windows)]
+    core::arch::global_asm!(
+        r#"
+    .text
+    // u32 minwine_call_frame32(code, ebp) (cdecl): the code's EAX.
+    .globl _minwine_call_frame32
+    .p2align 4
+_minwine_call_frame32:
+    push ebp
+    push ebx
+    push esi
+    push edi
+    mov eax, [esp + 20]
+    mov ebp, [esp + 24]
+    call eax
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+    // minwine_enter_frame32(code, ebp, esp) (cdecl): go to the code, which
+    // does not return; ESP stays below this call when `esp` is 0, for code
+    // that reloads its own.
+    .globl _minwine_enter_frame32
+    .p2align 4
+_minwine_enter_frame32:
+    mov eax, [esp + 4]
+    mov ebp, [esp + 8]
+    mov ecx, [esp + 12]
+    test ecx, ecx
+    je 1f
+    mov esp, ecx
+1:
+    xor ebx, ebx
+    xor ecx, ecx
+    xor edx, edx
+    xor esi, esi
+    xor edi, edi
+    jmp eax
+
+    // u32 minwine_call_this32(method, this, count, args) (cdecl): a thiscall
+    // method, `this` in ECX; ESP comes back from EBP.
+    .globl _minwine_call_this32
+    .p2align 4
+_minwine_call_this32:
+    push ebp
+    mov ebp, esp
+    mov ecx, [ebp + 16]
+    mov edx, [ebp + 20]
+1:
+    dec ecx
+    js 2f
+    push dword ptr [edx + 4 * ecx]
+    jmp 1b
+2:
+    mov ecx, [ebp + 12]
+    call dword ptr [ebp + 8]
+    mov esp, ebp
+    pop ebp
+    ret
+"#
+    );
+
+    #[cfg(windows)]
+    unsafe extern "C" {
+        fn minwine_call_frame32(code: u32, ebp: u32) -> u32;
+        fn minwine_enter_frame32(code: u32, ebp: u32, esp: u32) -> !;
+        fn minwine_call_this32(method: u32, this: u32, count: u32, args: *const u32) -> u32;
+    }
+
+    /// Call the code at `code` with `ebp`: a filter's or a `__finally`
+    /// block's, which returns; its EAX.
+    pub fn call(code: u32, ebp: u32) -> u32 {
+        #[cfg(windows)]
+        {
+            // SAFETY: the stub keeps the registers cdecl keeps, EBP among
+            // them; the code is guest code its function's tables name, called
+            // under the guest-pointer contract with that function's EBP.
+            unsafe { minwine_call_frame32(code, ebp) }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (code, ebp);
+            crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+        }
+    }
+
+    /// Go on at `code` with `ebp`, and `esp` unless that is 0 (the code
+    /// reloads its own): an `__except` block's, or the code after a `catch`.
+    pub fn enter(code: u32, ebp: u32, esp: u32) -> ! {
+        #[cfg(windows)]
+        {
+            // SAFETY: the stack below the function's frame is unwound (the
+            // caller's part), and the code is guest code its tables name,
+            // entered as the compiler expects.
+            unsafe { minwine_enter_frame32(code, ebp, esp) }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (code, ebp, esp);
+            crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+        }
+    }
+
+    /// Call the `__thiscall` method at `method` on `this`.
+    pub fn call_this(method: u32, this: u32, args: &[u32]) -> u32 {
+        #[cfg(windows)]
+        {
+            // SAFETY: the stub reads `args.len()` words of `args` and takes
+            // ESP back from EBP; the method is guest code, called under the
+            // guest-pointer contract.
+            unsafe { minwine_call_this32(method, this, args.len() as u32, args.as_ptr()) }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (method, this, args);
+            crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+        }
+    }
 }

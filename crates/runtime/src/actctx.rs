@@ -20,6 +20,8 @@ struct HostSource<'r> {
     read: &'r dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
     /// The application directory, without a trailing backslash.
     app_dir: String,
+    /// The process's architecture in the store (D1153).
+    arch: &'static str,
     items: Vec<Item>,
 }
 
@@ -83,7 +85,7 @@ impl Source for HostSource<'_> {
         // The store: the prefix's file, or the same built-in text when an
         // older prefix lacks it.
         let mut buf = [0u8; 512];
-        if let Some(name) = store::file_name(id, &mut buf) {
+        if let Some(name) = store::file_name(id, self.arch, &mut buf) {
             let path = format!(r"{}\{name}", store::DIR);
             let text = match (self.read)(&format!(r"\??\{path}")) {
                 Ok(bytes) => Some(decode(&bytes)?),
@@ -117,11 +119,13 @@ fn build(src: &mut HostSource<'_>) -> Result<Vec<u8>, Error> {
 
 /// The exe's compiled context, `None` without a manifest: its
 /// `RT_MANIFEST` ID 1 resource in any language, otherwise
-/// `<exe>.manifest` (D314, run r1).
+/// `<exe>.manifest` (D314, run r1). A 32-bit (`wow64`) process has the
+/// store's x86 assemblies (D1153).
 pub fn process_context(
     read: &dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
     image_path: &str,
     exe: &[u8],
+    wow64: bool,
 ) -> Result<Option<Vec<u8>>, Error> {
     let (bytes, manifest_path) = match pe::resource_file::resource(exe, 24, 1) {
         Ok(Some(b)) => (b.to_vec(), image_path.to_string()),
@@ -135,9 +139,16 @@ pub fn process_context(
     };
     let text = decode(&bytes)?;
     let app_dir = image_path.rsplit_once('\\').map_or(String::new(), |(d, _)| d.to_string());
-    let mut src = HostSource { read, app_dir: app_dir.clone(), items: Vec::new() };
+    let arch = if wow64 { store::X86 } else { store::AMD64 };
+    let mut src = HostSource { read, app_dir: app_dir.clone(), arch, items: Vec::new() };
     src.items.push(Item { text, dir: app_dir, manifest: manifest_path, flags: 0 });
     build(&mut src).map(Some)
+}
+
+/// Whether a compiled context asks for `requireAdministrator` (D1138).
+pub fn requires_administrator(blob: &[u8]) -> bool {
+    const REQUIRE_ADMINISTRATOR: u32 = 3;
+    manifest::blob::Blob::new(blob).is_ok_and(|b| b.run_level().0 == REQUIRE_ADMINISTRATOR)
 }
 
 /// A setting of a compiled context (`namespace`, `name`), as text.
@@ -152,6 +163,8 @@ pub fn setting(blob: &[u8], namespace: &str, name: &str) -> Option<String> {
 /// The system default context: Common-Controls 5.82 (D316), compiled by the
 /// build script (D1066).
 pub const SYSTEM_DEFAULT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/system_default.actctx"));
+/// The same for a 32-bit process (D1153).
+pub const SYSTEM_DEFAULT_X86: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/system_default_x86.actctx"));
 
 #[cfg(test)]
 mod tests {
@@ -182,7 +195,7 @@ mod tests {
 
     #[test]
     fn an_external_manifest_with_store_and_private_dependencies() {
-        let b = process_context(&files, r"C:\app\a.exe", b"not a PE").unwrap().unwrap();
+        let b = process_context(&files, r"C:\app\a.exe", b"not a PE", false).unwrap().unwrap();
         let blob = Blob::new(&b).unwrap();
         assert_eq!(blob.count(blob::S_ASSEMBLY), 3);
         assert_eq!(blob.assembly(1).flags, ASM_STORE, "the store's built-in text when the prefix lacks the file");
@@ -194,7 +207,7 @@ mod tests {
 
     #[test]
     fn no_manifest_a_wrong_private_version_and_a_bad_manifest() {
-        assert_eq!(process_context(&files, r"C:\app\b.exe", b"x").unwrap(), None);
+        assert_eq!(process_context(&files, r"C:\app\b.exe", b"x", false).unwrap(), None);
         let wrong = |p: &str| -> Result<Vec<u8>, NtStatus> {
             match p {
                 r"\??\C:\app\a.exe.manifest" => Ok(ROOT.as_bytes().to_vec()),
@@ -202,9 +215,36 @@ mod tests {
                 _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
             }
         };
-        assert_eq!(process_context(&wrong, r"C:\app\a.exe", b"x"), Err(Error::MissingDependency));
+        assert_eq!(process_context(&wrong, r"C:\app\a.exe", b"x", false), Err(Error::MissingDependency));
         let empty = |_: &str| -> Result<Vec<u8>, NtStatus> { Ok(Vec::new()) };
-        assert_eq!(process_context(&empty, r"C:\app\a.exe", b"x"), Err(Error::Empty));
+        assert_eq!(process_context(&empty, r"C:\app\a.exe", b"x", false), Err(Error::Empty));
+    }
+
+    /// Visual Studio's own dependency line names the program's architecture
+    /// (D1153): each width finds its own, and not the other's.
+    #[test]
+    fn a_process_finds_the_common_controls_of_its_width() {
+        let run = |arch: &str, wow64: bool| {
+            let m = format!(
+                "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><dependency>\
+                 <dependentAssembly><assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" \
+                 version=\"6.0.0.0\" processorArchitecture=\"{arch}\" publicKeyToken=\"6595b64144ccf1df\" \
+                 language=\"*\"/></dependentAssembly></dependency></assembly>"
+            );
+            let files = |p: &str| match p {
+                r"\??\C:\app\a.exe.manifest" => Ok(m.clone().into_bytes()),
+                _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+            };
+            process_context(&files, r"C:\app\a.exe", b"x", wow64).map(|b| {
+                let b = b.unwrap();
+                Blob::new(&b).unwrap().assembly(1).version
+            })
+        };
+        for (arch, wow64) in [("amd64", false), ("*", false), ("x86", true), ("X86", true), ("*", true)] {
+            assert_eq!(run(arch, wow64), Ok([6, 0, 26100, 8037]), "{arch} {wow64}");
+        }
+        assert_eq!(run("x86", false), Err(Error::MissingDependency));
+        assert_eq!(run("amd64", true), Err(Error::MissingDependency));
     }
 
     #[test]
@@ -220,13 +260,15 @@ mod tests {
     #[test]
     fn the_built_system_default_is_the_compiled_one() {
         let none = |_: &str| -> Result<Vec<u8>, NtStatus> { Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
-        let mut src = HostSource { read: &none, app_dir: String::new(), items: Vec::new() };
-        src.items.push(Item {
-            text: store::COMCTL5.to_string(),
-            dir: store::FILES_DIR.to_string(),
-            manifest: format!(r"{}\{}", store::DIR, store::FILES[1].0),
-            flags: ASM_STORE,
-        });
-        assert!(build(&mut src).unwrap() == SYSTEM_DEFAULT);
+        for (i, built) in [(1, SYSTEM_DEFAULT), (3, SYSTEM_DEFAULT_X86)] {
+            let mut src = HostSource { read: &none, app_dir: String::new(), arch: store::AMD64, items: Vec::new() };
+            src.items.push(Item {
+                text: store::FILES[i].1.to_string(),
+                dir: store::FILES_DIR.to_string(),
+                manifest: format!(r"{}\{}", store::DIR, store::FILES[i].0),
+                flags: ASM_STORE,
+            });
+            assert!(build(&mut src).unwrap() == built);
+        }
     }
 }

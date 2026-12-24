@@ -31,7 +31,7 @@
 // The floating-point marker MSVC objects reference; no CRT defines it here.
 extern "C" int _fltused = 0;
 
-typedef unsigned long long size_t;
+typedef __SIZE_TYPE__ size_t;
 struct FILE;
 
 extern "C" {
@@ -138,7 +138,7 @@ static void eh(const char *prefix) {
     check(name("eh-uncaught-in-plain-destructor"), !uncaught_in_dtor);
 }
 
-static DWORD thread(void *) {
+static DWORD __stdcall thread(void *) {
     eh("thread-");
     return 0;
 }

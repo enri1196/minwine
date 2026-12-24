@@ -15,17 +15,19 @@ pub extern "C" fn _fdclass(value: f32) -> i16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _dtest(value: u64) -> i16 {
+pub extern "C" fn _dtest(value: Ptr) -> i16 {
+    let value = nt_types::wide(value);
     crt::math::private_class::classify(crt::math::Format::Binary64, guest_common::ptr::read_u64(value))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _ldtest(value: u64) -> i16 {
+pub extern "C" fn _ldtest(value: Ptr) -> i16 {
     _dtest(value)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _fdtest(value: u64) -> i16 {
+pub extern "C" fn _fdtest(value: Ptr) -> i16 {
+    let value = nt_types::wide(value);
     crt::math::private_class::classify(crt::math::Format::Binary32, u64::from(guest_common::ptr::read_u32(value)))
 }
 
@@ -149,7 +151,8 @@ fn private_unscale_pointer(format: Format, exponent: u64, value: u64) -> i16 {
 macro_rules! private_scale_exports {
     ($scale:ident,$unscale:ident,$os_scale:ident,$format:ident) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn $scale(value: u64, exponent: i32) -> i16 {
+        pub extern "C" fn $scale(value: Ptr, exponent: i32) -> i16 {
+            let value = nt_types::wide(value);
             private_scale_pointer(
                 Format::$format,
                 value,
@@ -159,11 +162,14 @@ macro_rules! private_scale_exports {
             )
         }
         #[unsafe(no_mangle)]
-        pub extern "C" fn $unscale(exponent: u64, value: u64) -> i16 {
+        pub extern "C" fn $unscale(exponent: Ptr, value: Ptr) -> i16 {
+            let exponent = nt_types::wide(exponent);
+            let value = nt_types::wide(value);
             private_unscale_pointer(Format::$format, exponent, value)
         }
         #[unsafe(no_mangle)]
-        pub extern "C" fn $os_scale(value: u64, exponent: i32) -> i16 {
+        pub extern "C" fn $os_scale(value: Ptr, exponent: i32) -> i16 {
+            let value = nt_types::wide(value);
             private_scale_pointer(
                 Format::$format,
                 value,
@@ -179,12 +185,16 @@ private_scale_exports!(_ldscale, _ldunscale, _o__ldscale, Binary64);
 private_scale_exports!(_fdscale, _fdunscale, _o__fdscale, Binary32);
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__dunscale(exponent: u64, value: u64) -> i16 {
+pub extern "C" fn _o__dunscale(exponent: Ptr, value: Ptr) -> i16 {
+    let exponent = nt_types::wide(exponent);
+    let value = nt_types::wide(value);
     private_unscale_pointer(Format::Binary64, exponent, value)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__ldunscale(exponent: u64, value: u64) -> i16 {
+pub extern "C" fn _o__ldunscale(exponent: Ptr, value: Ptr) -> i16 {
+    let exponent = nt_types::wide(exponent);
+    let value = nt_types::wide(value);
     private_unscale_pointer(Format::Binary64, exponent, value)
 }
 
@@ -218,11 +228,12 @@ fn private_integer_pointer(format: Format, value: u64, exponent: i16) -> i16 {
 macro_rules! private_integer_exports {
     ($name:ident,$os:ident,$format:ident) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(value: u64, exponent: i16) -> i16 {
+        pub extern "C" fn $name(value: Ptr, exponent: i16) -> i16 {
+            let value = nt_types::wide(value);
             private_integer_pointer(Format::$format, value, exponent)
         }
         #[unsafe(no_mangle)]
-        pub extern "C" fn $os(value: u64, exponent: i16) -> i16 {
+        pub extern "C" fn $os(value: Ptr, exponent: i16) -> i16 {
             $name(value, exponent)
         }
     };

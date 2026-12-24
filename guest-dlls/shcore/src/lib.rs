@@ -11,6 +11,7 @@ mod argv;
 mod imports;
 mod ptr;
 
+use nt_types::Ptr;
 use nt_types::{RawCall, Sysno, window as op};
 
 guest_common::dll_entry!();
@@ -41,7 +42,10 @@ const E_NOT_SUPPORTED: u32 = 0x8007_0032;
 /// is ERROR_NOT_SUPPORTED with both 0 (minwine takes no physical size from
 /// a scale, D340); another type or monitor leaves the outputs alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDpiForMonitor(monitor: u64, kind: u32, x: u64, y: u64) -> u32 {
+pub extern "system" fn GetDpiForMonitor(monitor: Ptr, kind: u32, x: Ptr, y: Ptr) -> u32 {
+    let monitor = nt_types::wide(monitor);
+    let x = nt_types::wide(x);
+    let y = nt_types::wide(y);
     if x == 0 || y == 0 {
         return E_INVALID_ADDRESS;
     }
@@ -65,7 +69,9 @@ pub extern "system" fn GetDpiForMonitor(monitor: u64, kind: u32, x: u64, y: u64)
 /// `HRESULT GetScaleFactorForMonitor(HMONITOR, DEVICE_SCALE_FACTOR *)`:
 /// S_OK always, 100 for a monitor that does not exist (run r2).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetScaleFactorForMonitor(monitor: u64, out: u64) -> u32 {
+pub extern "system" fn GetScaleFactorForMonitor(monitor: Ptr, out: Ptr) -> u32 {
+    let monitor = nt_types::wide(monitor);
+    let out = nt_types::wide(out);
     let (v, _) = call_e(op::MONITOR_DPI, &[monitor, 100]);
     ptr::write_u32(out, v as u32);
     S_OK
@@ -82,7 +88,9 @@ pub extern "system" fn GetScaleFactorForDevice(device: u32) -> u32 {
 /// process (NULL or the current-process pseudo-handle); any other handle
 /// is E_INVALIDARG with -1 written (run r1, bad-handle).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDpiAwareness(process: u64, out: u64) -> u32 {
+pub extern "system" fn GetProcessDpiAwareness(process: Ptr, out: Ptr) -> u32 {
+    let process = nt_types::wide(process);
+    let out = nt_types::wide(out);
     if process != 0 && process != u64::MAX {
         ptr::write_u32(out, u32::MAX);
         return E_INVALIDARG;

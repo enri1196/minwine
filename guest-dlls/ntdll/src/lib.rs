@@ -46,10 +46,16 @@ pub mod dlldir;
 pub mod env;
 pub mod etw;
 pub mod except;
+#[cfg(target_arch = "x86")]
+mod except32;
 mod exit;
 pub mod fls;
+
+// x64 function tables and extended state; not part of x86 (D1131).
+#[cfg(not(target_arch = "x86"))]
 pub mod functable;
 pub mod heap;
+#[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
 pub mod math;
@@ -61,8 +67,14 @@ pub mod pool;
 pub mod process;
 pub mod procparams;
 mod ptr;
+#[cfg(not(target_arch = "x86"))]
 pub mod rawsys;
 pub mod resource;
+
+#[cfg(target_arch = "x86")]
+mod seh32;
+
+#[cfg_attr(target_arch = "x86", path = "slist32.rs")]
 pub mod slist;
 pub mod strings;
 pub mod stubs;
@@ -71,6 +83,10 @@ pub mod thread;
 pub mod time;
 pub mod tqueue;
 pub mod uilang;
+pub mod wow64;
+
+// x64 function tables and extended state; not part of x86 (D1131).
+#[cfg(not(target_arch = "x86"))]
 pub mod xstate;
 
 #[cfg(windows)]
@@ -79,7 +95,7 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 // Windows' shape, `mov r10, rcx; mov eax, N`, that jumps to the Rust
 // function `NtX`; `N` is the export's raw-syscall number (D953). Generated
 // by guest-build from exports.def.
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/syscall_stubs.s")));
 
 guest_common::dll_entry!(dll_main);
@@ -97,7 +113,7 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 /// Creates the process heap unless the PEB already has one, then the PEB
 /// lock and the TLS bitmaps. Returns FALSE (the runtime then refuses to
 /// start the exe) if that fails.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     if reason == DLL_PROCESS_ATTACH {
         let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
         if slot.read() == 0 {
@@ -105,7 +121,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             if h == 0 {
                 return 0;
             }
-            slot.write(h);
+            slot.write(nt_types::narrow(h));
         }
         if !process::init() {
             return 0;

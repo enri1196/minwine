@@ -1,9 +1,10 @@
 extern crate std;
 
 use std::string::String;
+use std::vec;
 use std::vec::Vec;
 
-use crate::{Buf, color, filter, font, name, result};
+use crate::{Buf, browse, color, filter, font, name, result};
 
 fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
@@ -159,4 +160,25 @@ fn font_sizes_and_heights() {
     assert!(font::listed(&w("@MS Gothic"), false));
     assert_eq!(font::style_of(700, true), 3);
     assert_eq!(font::style_of(400, false), 0);
+}
+
+#[test]
+fn the_folder_trees_paths_and_names() {
+    let below = |root: &str, path: &str| {
+        browse::below(&w(root), &w(path)).map(|i| i.map(String::from_utf16_lossy).collect::<Vec<_>>())
+    };
+    assert_eq!(below("C:\\", "c:\\Program Files\\App"), Some(vec!["Program Files".into(), "App".into()]));
+    assert_eq!(below("C:\\Program Files", "C:\\program files\\App\\"), Some(vec!["App".into()]));
+    assert_eq!(below("C:\\", "C:\\"), Some(vec![]));
+    assert_eq!(below("C:\\", "C:"), Some(vec![]));
+    assert_eq!(below("C:\\Prog", "C:\\Program"), None);
+    assert_eq!(below("C:\\", "D:\\"), None);
+    assert_eq!(below("C:\\Program Files", "C:\\"), None);
+    let new = |n| {
+        let mut b = Buf::<32>::new();
+        browse::new_folder(n, &mut b);
+        String::from_utf16_lossy(b.units())
+    };
+    assert_eq!([new(1), new(2), new(10)], ["New folder", "New folder (2)", "New folder (10)"]);
+    assert!(browse::same(&w("aZ1"), &w("Az1")) && !browse::same(&w("a"), &w("ab")));
 }

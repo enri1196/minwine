@@ -19,9 +19,11 @@
 //!   the process with exit code 255, without the C termination, as
 //!   `_exit` does.
 
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
+use nt_types::Ptr;
 
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, PTR_BYTES};
+use guest_common::sync::AtomicPointer;
 
 use crate::heap;
 use crate::imports::{ExitProcess, GetStdHandle, WriteFile};
@@ -42,12 +44,12 @@ const GROW_MAX: u64 = 512;
 static NO_FLUSH: AtomicBool = AtomicBool::new(false);
 
 /// msvcrt's own `atexit`/`_onexit` table, `begin..end`.
-static ONEXIT_BEGIN: AtomicU64 = AtomicU64::new(0);
-static ONEXIT_END: AtomicU64 = AtomicU64::new(0);
+static ONEXIT_BEGIN: AtomicPointer = AtomicPointer::new(0);
+static ONEXIT_END: AtomicPointer = AtomicPointer::new(0);
 
 /// Called from `DLL_PROCESS_ATTACH`: the empty table, or false.
 pub fn init() -> bool {
-    let table = heap::alloc(8 * INITIAL, false);
+    let table = heap::alloc(PTR_BYTES * INITIAL, false);
     ONEXIT_BEGIN.store(table, Ordering::Relaxed);
     ONEXIT_END.store(table, Ordering::Relaxed);
     table != 0
@@ -61,8 +63,8 @@ pub fn rollback() {
 
 /// Append `func` to the table at `*begin..*end`.
 fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
-    let begin = ptr::read_u64(pbegin);
-    let end = ptr::read_u64(pend);
+    let begin = ptr::read_ptr(pbegin);
+    let end = ptr::read_ptr(pend);
     if begin == 0 || end < begin {
         return 0;
     }
@@ -71,9 +73,9 @@ fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
     if capacity == u64::MAX {
         return 0;
     }
-    let (begin, end) = if capacity < used + 8 {
-        let more = (used / 8).clamp(GROW_MIN, GROW_MAX);
-        let grown = heap::resize(begin, used + 8 * more);
+    let (begin, end) = if capacity < used + PTR_BYTES {
+        let more = (used / PTR_BYTES).clamp(GROW_MIN, GROW_MAX);
+        let grown = heap::resize(begin, used + PTR_BYTES * more);
         if grown == 0 {
             return 0;
         }
@@ -81,15 +83,18 @@ fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
     } else {
         (begin, end)
     };
-    ptr::write_u64(end, func);
-    ptr::write_u64(pbegin, begin);
-    ptr::write_u64(pend, end + 8);
+    ptr::write_ptr(end, func);
+    ptr::write_ptr(pbegin, begin);
+    ptr::write_ptr(pend, end + PTR_BYTES);
     func
 }
 
 /// `_onexit_t __dllonexit(_onexit_t func, _PVFV **begin, _PVFV **end)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __dllonexit(func: u64, pbegin: u64, pend: u64) -> u64 {
+pub extern "C" fn __dllonexit(func: Ptr, pbegin: Ptr, pend: Ptr) -> u64 {
+    let func = nt_types::wide(func);
+    let pbegin = nt_types::wide(pbegin);
+    let pend = nt_types::wide(pend);
     if pbegin == 0 || pend == 0 {
         return 0;
     }
@@ -102,14 +107,16 @@ pub extern "C" fn __dllonexit(func: u64, pbegin: u64, pend: u64) -> u64 {
 /// `_onexit_t _onexit(_onexit_t func)`: `func`, or NULL when the table
 /// cannot grow.
 #[unsafe(no_mangle)]
-pub extern "C" fn _onexit(func: u64) -> u64 {
-    __dllonexit(func, ONEXIT_BEGIN.as_ptr() as u64, ONEXIT_END.as_ptr() as u64)
+pub extern "C" fn _onexit(func: Ptr) -> u64 {
+    let func = nt_types::wide(func);
+    __dllonexit(nt_types::narrow(func), nt_types::narrow(ONEXIT_BEGIN.addr()), nt_types::narrow(ONEXIT_END.addr()))
 }
 
 /// `int atexit(void (*func)(void))`: 0, or -1 when the table cannot grow.
 #[unsafe(no_mangle)]
-pub extern "C" fn atexit(func: u64) -> i32 {
-    if _onexit(func) != 0 { 0 } else { -1 }
+pub extern "C" fn atexit(func: Ptr) -> i32 {
+    let func = nt_types::wide(func);
+    if _onexit(nt_types::narrow(func)) != 0 { 0 } else { -1 }
 }
 
 /// Run and empty msvcrt's table, last registered first.
@@ -122,10 +129,10 @@ fn run_onexit_table() {
             break;
         }
         // `end[-1]`, the last entry.
-        let f = GuestPtr::<u64>::new(end - 8).read();
-        ONEXIT_END.store(end - 8, Ordering::Relaxed);
+        let f = ptr::read_ptr(end - PTR_BYTES);
+        ONEXIT_END.store(end - PTR_BYTES, Ordering::Relaxed);
         if f != 0 {
-            ptr::call0(f);
+            ptr::cdecl::call0(f);
         }
     }
     lock::_unlock(EXIT_LOCK1);

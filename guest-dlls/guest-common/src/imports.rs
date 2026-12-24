@@ -15,25 +15,41 @@
 /// host `cargo check` there is nothing to link, so the wrappers fail fast
 /// there. This is the one copy of what each DLL's `imports.rs` defined
 /// for itself (D682).
+///
+/// A parameter typed `Ptr` or `SPtr` (D1127) is pointer-sized in the
+/// export: its wrapper takes a `u64` and narrows it, so callers pass the
+/// `u64` they compute with on both targets. Parameter types are single
+/// tokens.
 #[macro_export]
 macro_rules! imports {
-    ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {
+    ($lib:literal, $raw:ident; $($fns:tt)*) => {
+        $crate::imports!(@emit "system", $lib, $raw; $($fns)*);
+    };
+    // The C runtimes' functions, `__cdecl` (D1150): the same convention as
+    // the others' but on x86.
+    (cdecl $lib:literal, $raw:ident; $($fns:tt)*) => {
+        $crate::imports!(@emit "C", $lib, $raw; $($fns)*);
+    };
+    (@emit $abi:literal, $lib:literal, $raw:ident;
+        $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:ty; )*) => {
         #[cfg(windows)]
         mod $raw {
+            #[allow(unused_imports)]
+            use $crate::nt_types::{Ptr, SPtr};
             #[link(name = $lib, kind = "dylib")]
-            unsafe extern "system" {
+            unsafe extern $abi {
                 $( pub fn $name($($arg: $ty),*) -> $ret; )*
             }
         }
         $(
             #[allow(clippy::too_many_arguments, clippy::unused_unit)]
-            pub fn $name($($arg: $ty),*) -> $ret {
+            pub fn $name($($arg: $crate::imports!(@outer $ty)),*) -> $ret {
                 #[cfg(windows)]
                 {
                     // SAFETY: an export of our own DLL with this exact
                     // signature (see its source); every argument is a
                     // plain integer or a guest pointer passed through.
-                    unsafe { $raw::$name($($arg),*) }
+                    unsafe { $raw::$name($($crate::imports!(@inner $ty, $arg)),*) }
                 }
                 #[cfg(not(windows))]
                 {
@@ -43,4 +59,10 @@ macro_rules! imports {
             }
         )*
     };
+    (@outer Ptr) => { u64 };
+    (@outer SPtr) => { u64 };
+    (@outer $t:tt) => { $t };
+    (@inner Ptr, $a:ident) => { $crate::nt_types::narrow($a) };
+    (@inner SPtr, $a:ident) => { $crate::nt_types::narrow($a) };
+    (@inner $t:tt, $a:ident) => { $a };
 }

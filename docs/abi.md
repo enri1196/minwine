@@ -831,7 +831,8 @@ entries, addresses in and attributes out); the other classes below 16 are
   no-stop count (0x1928) first. The signal handler then sets 0x1930 and lets
   the thread go on; the code that brings the count back to 0 calls the gate
   if 0x1930 is set. 0x192C does the same for ending the thread only, around
-  a node of the wait table on its stack.
+  a node of the wait table on its stack. 32-bit code keeps the three in its
+  TEB32, at 0x1068, 0x106C and 0x1070 (D1154).
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
@@ -1054,6 +1055,10 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | ntdsapi.dll (M11, D956) | `0x3FF8_4800_0000` |
 | mfplat.dll (M11, D1002) | `0x3FF8_4900_0000` |
 | mfreadwrite.dll (M11, D1002) | `0x3FF8_4A00_0000` |
+| shfolder.dll (M11, D1136) | `0x3FF8_4B00_0000` |
+| mpr.dll (M11, D1137) | `0x3FF8_4C00_0000` |
+| riched20.dll (M11, D1144) | `0x3FF8_4D00_0000` |
+| msftedit.dll (M11, D1144) | `0x3FF8_4E00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -1435,7 +1440,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106) |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -2065,7 +2070,7 @@ guests.
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
   version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 7,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 8,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2475,7 +2480,8 @@ guests.
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
   inheritable, 8 a handle list present, 16 a pseudoconsole attribute
   present, D655, 32 runtime data present, D674, 64 a parent process and
-  128 a job list present, D1110); current directory pointer + units,
+  128 a job list present, D1110, 256 the child runs elevated, D1138, D1154);
+  current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
   standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
   the creator's current ones; the runtime applies D328's table); outputs on success: process handle
@@ -2484,7 +2490,8 @@ guests.
   with flag 16; an `HPCON` the process does not hold is
   `STATUS_INVALID_PARAMETER`); the runtime data, read with flag 32 (D674
   item 7, D676 item 7): pointer `u64` (0x80), length in bytes `u32` (0x88,
-  1 to 65,535) and a reserved `u32` (0x8C) that is always 0; the parent
+  1 to 65,535); `STARTUPINFO.wShowWindow` with `STARTF_USESHOWWINDOW`, else
+  0 (`u32`, 0x8C, at most 0xFFFF, D1138; reserved before); the parent
   process handle (0x90, read with flag 64), the job handle list pointer
   (0x98) and count `u32` (0xA0), both read with flag 128, and a reserved
   `u32` (0xA4) that is always 0 (D1110). Kernelbase
@@ -2493,10 +2500,17 @@ guests.
   0 and NULL; one without the other passes nothing), for `CreateProcessW`
   and `CreateProcessA` alike. Bounds: 32,767 units for a path or the command line, 4 Mi units for
   the environment, 4,096 handles, 65,535 bytes of runtime data; an unknown
-  flag, an empty path, an environment without its double NUL, a reserved
-  word that is not 0, runtime data of 0 bytes or a bound passed is
+  flag, an empty path, an environment without its double NUL, a show
+  command past 0xFFFF, runtime data of 0 bytes or a bound passed is
   `STATUS_INVALID_PARAMETER`; a bad pointer `STATUS_ACCESS_VIOLATION`. The
   runtime launches the child (below) and returns the creation's status.
+- **Elevation and the show command (D1138).** `UpdateProcThreadAttribute`
+  accepts minwine's own attribute `0x2F0E1` (a 4-byte value that is not
+  read), which shell32's `runas` passes: request flag 64, then
+  `thread_flags` bit 2 of the bootstrap's process section, also set by an
+  elevated creator. That section is 32 bytes since version 8, the last
+  `u32` being `0x1_0000 | wShowWindow` or 0. The child's
+  `RTL_USER_PROCESS_PARAMETERS` gets `WindowFlags` 1 and `ShowWindowFlags`.
 - **The runtime data (D674 item 7).** The bytes cross in bootstrap section
   11 `RUNTIME_DATA` (optional, critical: a `u32` byte count, 1 to 65,535,
   then the bytes; metadata version 6). The child finds them in
@@ -2566,7 +2580,10 @@ Context handles are the addresses of ntdll's context objects; NULL is the
 process default.
 
 New prefixes get `C:\Windows\WinSxS\Manifests\` with the built-in store's
-manifests (D316); their files resolve to `C:\Windows\System32`.
+manifests (D316), for amd64 and for x86 (D1153); their files resolve to
+`C:\Windows\System32`. In a 32-bit process the PEB32 names the contexts too
+(0x1F8 and 0x200), and a cookie is
+`0x10000000 | (stack id & 0xFFF) << 16 | sequence & 0xFFFF` (D1153).
 
 ## M9 COM (D318 to D322)
 
@@ -2583,6 +2600,9 @@ guest memory. Guest-visible details:
   combase export of minwine's own (D320): an STA's waits call `pump` each
   time they wake and wake when the returned auto-reset event is signalled;
   NULL removes the pump. Task 23 sets it to the real message pump.
+- **The folder dialog.** `PIDLIST_ABSOLUTE minwine_browse_for_folder(BROWSEINFO
+  *info, BOOL ansi)`, a comdlg32 export of minwine's own (D1145): shell32's
+  `SHBrowseForFolderA/W`, which load comdlg32 when they are called.
 - **minwine's own worker threads** (D561). `void
   minwine_com_internal_thread(void)` and `BOOL
   minwine_com_program_mta(void)`, combase exports of minwine's own:
@@ -3292,6 +3312,10 @@ realized by `crates/text` (cosmic-text) in the host.
   CS_GLOBALCLASS classes of comctl32's instance with 8 window extra bytes:
   the address of the control's heap block of state. No bridge operation is
   added; the controls draw through gdi32 and user32.
+- **`SysListView32`, `SysHeader32`, `SysTreeView32` and
+  `msctls_progress32`** (D1142) are classes of the same kind. A tree view's
+  HTREEITEM is its item's slot number plus one, never an address; a list
+  view's header is its child window with id 0.
 - **Application global classes** (D440). The runtime's class lookup
   (`nt_layer::windows::Windows::find`, behind CreateWindowEx,
   GetClassInfo, FindWindow and UnregisterClass; for GetClassInfo a NULL
@@ -3752,7 +3776,10 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
   functions of `exports.def` by name only (lld's ordinals 1 to 16).
 - **No theme handles.** OpenThemeData always answers NULL, so every
-  HTHEME a program passes is E_HANDLE.
+  HTHEME a program passes is E_HANDLE. D1139 adds the rest of the documented
+  theme API on that rule; `GetThemeSys*` with a NULL handle answer from
+  user32 (GetSysColor, GetSysColorBrush, GetSystemMetrics,
+  SystemParametersInfoW).
 - **Animation buffers** are slots of a 64-entry table in the DLL: a memory
   DC with the buffer's bitmap selected, the target rectangle's size, its
   viewport origin putting the rectangle's top-left at the buffer's (D438).
@@ -3825,6 +3852,22 @@ a failure; the others answer 0 for a failure as every bridge call does.
   GRADIENT_RECT or GRADIENT_TRIANGLE array (`nt_types::abi::{TriVertex,
   GradientRect, GradientTriangle}`); a NULL array with a count is
   ERROR_INVALID_PARAMETER, one that cannot be read ERROR_NOACCESS.
+- 38 GET_POINT `[hdc, which, out*]` (D1139): GetViewportOrgEx (0),
+  GetWindowOrgEx (1), GetBrushOrgEx (3), GetCurrentPositionEx (4),
+  GetDCOrgEx (5).
+- 39 RGN_BOX `[hrgn, rect*]` (D1139): GetRgnBox; the region's type.
+- 40 PALETTE_ENTRIES `[hpal, start, count, entries*]` (D1139):
+  GetPaletteEntries; without a buffer the number of entries.
+- 41 HALFTONE `[]` (D1139): CreateHalftonePalette.
+- 42 BITMAP_BITS `[hbitmap, count, bits*]` (D1139): GetBitmapBits; without
+  a buffer the size.
+- 43 RGN_PAINT `[hdc, op, hrgn, hbrush, w, h]` (D1139): FillRgn (0),
+  FrameRgn (1), PaintRgn (2), InvertRgn (3).
+- 44 ARC `[hdc, close, l, t, r, b, x1, y1, x2, y2]` (D1139): Arc (0), Chord
+  (1), Pie (2).
+- 45 FLOOD `[hdc, x, y, color, type]` (D1139): ExtFloodFill.
+- 46 MASK_BLT `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my,
+  rop4]` (D1139): MaskBlt.
 - Another selector is ERROR_INVALID_PARAMETER (87).
 
 gdi32 exports, besides the targets' 49 imports of these functions,
@@ -3975,6 +4018,30 @@ information calls, which msi.dll now also imports.
   `ERROR_INSTALL_PACKAGE_OPEN_FAILED` for a missing package,
   `ERROR_CALL_NOT_IMPLEMENTED` for `/a`, `/j`, `/p`, `/f`, `/update`, `/y`
   and `/z`.
+- **The custom action server** (D1151). `msiexec.exe /MinwineCustomAction
+  <read> <write>`, two inherited pipe handles in decimal, calls msi.dll's own
+  export `minwine_custom_action(HANDLE, HANDLE)` (ordinal 1000). It runs one DLL
+  action for an installing process of the other width. A message is four
+  `ULONG`s (kind, code, the lengths of two texts) and the texts in UTF-8. The
+  installing process sends the package's path and the action, answers the
+  session's questions, and gets the entry point's result or a Windows error.
+
+## M11 regsvr32.exe and shell links (D1139)
+
+No NT call is added.
+
+- **`regsvr32.exe`** (`guest-dlls/regsvr32`) is in System32 (image base
+  `0x1_4000_0000`) and, built for i686, in SysWOW64 (image base `0x40_0000`).
+  It imports kernelbase, ole32 and user32. `shell::regsvr` reads the command
+  line: `/s`, `/u`, `/n`, `/i[:text]` and the DLL. Its exit codes are 0, 1
+  (command line), 2 (`OleInitialize`), 3 (`LoadLibrary`), 4 (entry point)
+  and 5 (the call failed). A DLL of the other width goes to the other
+  folder's regsvr32, `SysWOW64`'s or `Sysnative`'s.
+- **shell32.dll** exports `DllGetClassObject` and `DllCanUnloadNow`. Its one
+  class is `CLSID_ShellLink` (`{00021401-0000-0000-C000-000000000046}`,
+  apartment threaded, registered in both views by seed level 19) with
+  `IShellLinkW`, `IShellLinkA`, `IPersistFile` and `IPropertyStore`.
+  `shell::lnk` has the file format.
 
 ## M11 icacls.exe, account names, SID and descriptor strings, file labels (D951)
 
@@ -4528,7 +4595,7 @@ of which each links its own copy. They import only ntdll
 (D11), and neither the registration exports nor `GetdfDIJoystick` (D459).
 A module handle is valid when `RtlPcToFileHeader(hinst)` gives `hinst`
 back. The registry's seed level 4 adds the four DirectInput classes below
-`HKLM\SOFTWARE\Classes\CLSID` (D460).
+`HKLM\SOFTWARE\Classes\CLSID` (D460), level 21 those of the 32-bit view (D1151).
 
 **Answers.** The value's low 32 bits are the HRESULT the method returns;
 `ENUM`, `OBJECTS` and `DATA` put a count in the high 32 bits, `CREATE`
@@ -4573,7 +4640,7 @@ an A one (ANSI names are the ASCII names, other characters `?`).
 | 14 `UNACQUIRE` | id | Unacquire |
 | 15 `POLL` | id | Poll |
 | 16 `STATE` | id, size, out* | GetDeviceState: exactly the format's size, `size` bytes |
-| 17 `DATA` | id, record size, out*, count, flags | GetDeviceData with the caller's `*pdwInOut` as `count`, `out` 0 for a NULL buffer: the records (24 bytes, or 16 for a legacy device), oldest first; high half: the count to store back. `out` must hold min(count, 65536) records (a device keeps at most 65536) |
+| 17 `DATA` | id, record size, out*, count, flags | GetDeviceData with the caller's `*pdwInOut` as `count`, `out` 0 for a NULL buffer: the records (24 bytes, or 16 for a legacy device), oldest first; high half: the count to store back. `out` must hold min(count, 65536) records (a device keeps at most 65536). 32-bit dinput takes the 24-byte form too (D1151) |
 | 18 `NOTIFY` | id, event handle | SetEventNotification: the runtime resolves the handle (EVENT_MODIFY_STATE) to the event object, which the device keeps |
 | 19 `SEND` | id | SendDeviceData's answer: DIERR_NOTACQUIRED, DIERR_INPUTLOST, or E_NOTIMPL when acquired (the DLL then sets the count to 0) |
 
@@ -7075,6 +7142,109 @@ is their only user.
   `LOAD_WITH_ALTERED_SEARCH_PATH` and a name with a path separator; for a
   bare name it keeps the standard order (Learn leaves that case
   undefined). Before D957 kernelbase dropped the flag.
+
+## M11 32-bit (WoW64) processes (D1124 to D1134)
+
+An i386 (PE32) exe runs in the same host process and thread as minwine, with
+its code under selector `0x23` (D1125). Slice 2 runs what the 32-bit ntdll,
+kernelbase and kernel32 do: threads, exceptions, static TLS, child processes,
+the registry's 32-bit view and System32 redirection (D1131, D1132); what is not
+converted yet fails visibly.
+
+**Limit.** Everything the guest's 32-bit code sees is placed below
+`0x7FFF_0000`, or `0xFFFF_0000` for a large-address-aware image (D1124, D1128).
+The exe and DLLs go at their preferred bases when free.
+
+**Transition page** (D1128), mapped execute-read at the gate page's address
+`0x7FFD_0000`, where an i386 process has no 64-bit gate page:
+
+| offset | contents |
+|---|---|
+| `+0x00` | `ULONG`: the 32-bit entry's address (`page + 0x40`) |
+| `+0x40` | 32-bit entry: `jmp far 0x33:page+0x50` |
+| `+0x50` | 64-bit stub to the host's 32-bit gate |
+| `+0x80` | "back to 64": `jmp far 0x33:page+0x90`, the return address of every host call into 32-bit code |
+| `+0x90` | 64-bit stub to the host's return path |
+
+The rest of the page is `int3`. A 32-bit ntdll stub passes the address of
+a `RawCall` (u64 arguments, handles sign-extended) in `ECX` and calls the
+entry (D1125). FS holds a per-thread LDT selector whose base is the TEB32;
+the transition restores the host's FS base from `TebBlock.wow64_host_fs`.
+
+**System calls from 32-bit code** (D1132): nt-abi's `wow64` thunks widen
+each call's structures (`OBJECT_ATTRIBUTES32`, `UNICODE_STRING32`,
+pointer-sized in/out values, handles) into the thread's
+thunk area, call the x64 handler, and narrow its outputs back; information
+classes with pointer-sized fields are converted one by one. File opens
+under System32 are redirected to SysWOW64 unless the thread's
+`TlsSlots[8]` (TEB64 `+0x14C0`) is nonzero, and key opens that name no view
+get `KEY_WOW64_32KEY` when the name is absolute; a name relative to an open key
+keeps that key's view (D1151). An `IO_STATUS_BLOCK32` is passed
+on by its own address, marked in the upper half, and written in place in its
+8-byte layout, by a request that pends too (D1135); `NtGetWriteWatch`'s
+address array is marked the same way and gets 4-byte addresses (D1152). Another thread's x86
+`CONTEXT` and the classes not converted return `STATUS_NOT_IMPLEMENTED` with
+a log line. `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
+low 16 bits of the thread id, then of the recursion level (D1143).
+
+**Which processes are 32-bit** (D1152): `ProcessWow64Information` (class 26,
+a `ULONG_PTR`) gives a process's PEB32, and 0 for a 64-bit process, for any
+process handle and in both widths. The family arena's member record holds it
+at offset 36. Its creator writes 1 there with the reservation of a 32-bit
+child, which the child replaces once its PEB32 is built.
+
+**Exceptions** (D1131): a fault in 32-bit code resumes in the 32-bit
+`KiUserExceptionDispatcher` with ESP at the `EXCEPTION_POINTERS` words, then
+the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
+`DS`/`ES`/`SS`/`GS 0x2B`), below the faulting ESP. Threads start in the
+32-bit `RtlUserThreadStart(start, argument)`, with the x87 control word 0x27F
+(D1150). User APCs run in the 32-bit
+ntdll under a registration at `fs:[0]` (D1143).
+
+**Process blocks** (D1128, D1130):
+
+| block | where | notes |
+|---|---|---|
+| TEB64 + TEB32 | one allocation of two TEB sizes; TEB32 = TEB64 + `0x2000` | TEB64 `WowTebOffset` (`+0x180C`) = `+0x2000`, TEB32 `WowTebOffset` (`+0xFDC`) = `-0x2000`; TEB32 `ExceptionList` = `0xFFFFFFFF`, `WOW32Reserved` (`+0xC0`) = the transition entry |
+| `TebBlock.wow64_host_fs` | TEB64 `+0x1938` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
+| thunk area | TEB64 `+0x4000`, `0x4_0000` bytes, in the same allocation (`TEB_BLOCK_SIZE`) | written only by the host's call thunks (D1132) |
+| static TLS | TEB32 `ThreadLocalStoragePointer` (`+0x2C`) | the same per-thread array as the TEB64's, 4-byte elements (D1132) |
+| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1128), and `GALLIUM_DRIVER=llvmpipe` for `zink`; a 64-bit child gets the 64-bit values back (D1149) |
+| loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
+
+**DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
+D1147, D1148, D1150, D1151: ntdll, kernelbase, kernel32,
+bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
+shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
+wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
+mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
+wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
+mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
+vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
+dinput, dinput8, dsound, msi, and the programs `regsvr32.exe` and
+`msiexec.exe`) is built for
+`i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
+installed in the prefix's `Windows\SysWOW64`, the search directory after the
+application's. Under
+`--system32 DIR`, a `syswow64` beside `DIR` overlays that folder instead (D1140).
+`cargo xtask mesa-stage` adds the pinned Mesa's x86 `opengl32.dll` and
+`libgallium_wgl.dll` (D1149). A path under `System32` names `SysWOW64`'s file, for the loader
+as for file calls (D1136), and for the program `CreateProcess` starts, where
+System32's stands in for one SysWOW64 lacks (D1139). `exports32.def` in a DLL's crate lists the names
+only its 32-bit build exports, as kernel32's Interlocked functions, with
+forwarders and aliases where they are another function's (D1150). The DLLs'
+preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
+k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
+`0x7080_0000`. A missing export binds to a fail-closed thunk; a missing DLL
+fails the load (D1135). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`
+and `RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED`
+in a 64-bit process (D1132).
+
+**Window system** (D1134): `MinwineWindow`'s structures are x86's in 32-bit
+code and converted per operation, but for `GetRawInputBuffer`'s records, which
+are x64's as on Windows. Menu, cursor, accelerator and input context handles
+have a narrow form there: kind in bits 28 to 30 (menu 1, cursor 2, accelerator
+3, input context 4), generation in bits 16 to 27, slot + 1 below.
 
 ## M11 opens by file id, and paths without reparse points (D1120)
 

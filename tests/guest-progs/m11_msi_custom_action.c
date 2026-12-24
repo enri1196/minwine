@@ -321,6 +321,12 @@ int main(void) {
     check(dword(L"Scheduled") == 0, "run-mode-not-scheduled");
     check(dword(L"Language") == 1033, "run-language");
     check(dword(L"PropertyRows") == 6, "run-active-database");
+    // The feature is absent and is being installed (D1151).
+    check(dword(L"FeatureError") == ERROR_SUCCESS && dword(L"FeatureInstalled") == INSTALLSTATE_ABSENT &&
+              dword(L"FeatureAction") == INSTALLSTATE_LOCAL,
+          "run-feature-state");
+    check(dword(L"NoFeature") == ERROR_UNKNOWN_FEATURE, "run-unknown-feature");
+    check(dword(L"NoComponent") == ERROR_UNKNOWN_COMPONENT, "run-unknown-component");
     check(MsiQueryProductStateW(L"{4D696E77-696E-4500-8000-0000000000C1}") == INSTALLSTATE_UNKNOWN, "run-no-registration");
 
     // EXE actions (D932): the EXE beside this program, by path.

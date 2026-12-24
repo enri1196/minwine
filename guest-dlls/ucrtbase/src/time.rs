@@ -9,6 +9,9 @@
 //! `strftime` formats in the current `LC_TIME` locale (D107).
 
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use guest_common::ptr::PTR_BYTES;
+use guest_common::sync::AtomicPointer;
+use nt_types::Ptr;
 
 use crt::calendar::{self, Context, FtimeError, Rule, Rules, TimeLocale, Tm, Zone};
 use guest_common::field;
@@ -20,7 +23,8 @@ use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
 use crate::invalid;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _time64(out: u64) -> i64 {
+pub extern "C" fn _time64(out: Ptr) -> i64 {
+    let out = nt_types::wide(out);
     let mut ticks = 0u64;
     crate::imports::GetSystemTimeAsFileTime(&mut ticks as *mut u64 as u64);
     let seconds = crt::time::filetime_to_time64(ticks).unwrap_or(-1);
@@ -34,7 +38,8 @@ pub extern "C" fn _time64(out: u64) -> i64 {
 /// [`_time64`] as `__time32_t`, -1 past 2038 (D892's rule, inferred), into
 /// `destTime` too when it is not NULL.
 #[unsafe(no_mangle)]
-pub extern "C" fn _time32(out: u64) -> i32 {
+pub extern "C" fn _time32(out: Ptr) -> i32 {
+    let out = nt_types::wide(out);
     let seconds = time32(_time64(0));
     if out != 0 {
         ptr::write_u32(out, seconds as u32);
@@ -99,7 +104,7 @@ fn ftime32_in(st: State, out: u64) {
 twin! {
     /// `void _ftime32(struct __timeb32 *timeptr)`: see [`ftime32_in`]; the
     /// twin reads the OS state's zone (D888).
-    _ftime32, _o__ftime32 => ftime32_in(out: u64)
+    _ftime32, _o__ftime32 => ftime32_in(out: Ptr)
 }
 
 /// `_ftime64_s` and `_ftime32_s` (D893, Learn "_ftime_s, ..."): the plain
@@ -122,12 +127,12 @@ fn ftime32_s_in(st: State, out: u64) -> i32 {
 
 twin! {
     /// `errno_t _ftime64_s(struct __timeb64 *timeptr)`: see [`ftime64_s_in`].
-    _ftime64_s, _o__ftime64_s => ftime64_s_in(out: u64) -> i32
+    _ftime64_s, _o__ftime64_s => ftime64_s_in(out: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _ftime32_s(struct __timeb32 *timeptr)`: see [`ftime64_s_in`].
-    _ftime32_s, _o__ftime32_s => ftime32_s_in(out: u64) -> i32
+    _ftime32_s, _o__ftime32_s => ftime32_s_in(out: Ptr) -> i32
 }
 
 /// `TIME_UTC`, the one base `timespec_get` supports.
@@ -172,13 +177,13 @@ fn timespec32_get_in(st: State, ts: u64, base: i32) -> i32 {
 twin! {
     /// `int _timespec64_get(struct _timespec64 *ts, int base)`: see
     /// [`timespec_get_in`].
-    _timespec64_get, _o__timespec64_get => timespec64_get_in(ts: u64, base: i32) -> i32
+    _timespec64_get, _o__timespec64_get => timespec64_get_in(ts: Ptr, base: i32) -> i32
 }
 
 twin! {
     /// `int _timespec32_get(struct _timespec32 *ts, int base)`: see
     /// [`timespec_get_in`].
-    _timespec32_get, _o__timespec32_get => timespec32_get_in(ts: u64, base: i32) -> i32
+    _timespec32_get, _o__timespec32_get => timespec32_get_in(ts: Ptr, base: i32) -> i32
 }
 
 /// The local time as `GetLocalTime` gives it: the `tm` (its day of the
@@ -223,7 +228,7 @@ fn getsystime_in(st: State, tp: u64) -> u32 {
 
 twin! {
     /// `unsigned _getsystime(struct tm *tp)`: see [`getsystime_in`].
-    _getsystime, _o__getsystime => getsystime_in(tp: u64) -> u32
+    _getsystime, _o__getsystime => getsystime_in(tp: Ptr) -> u32
 }
 
 /// `unsigned _setsystime(struct tm *tp, unsigned ms)` (D893; no Learn page,
@@ -270,7 +275,7 @@ fn setsystime_in(st: State, tp: u64, ms: u32) -> u32 {
 twin! {
     /// `unsigned _setsystime(struct tm *tp, unsigned ms)`: see
     /// [`setsystime_in`].
-    _setsystime, _o__setsystime => setsystime_in(tp: u64, ms: u32) -> u32
+    _setsystime, _o__setsystime => setsystime_in(tp: Ptr, ms: u32) -> u32
 }
 
 /// `MM/DD/YY` (`time` false) or `HH:MM:SS` of the operating system's local
@@ -354,35 +359,35 @@ fn wstrtime_s_in(st: State, out: u64, size: u64) -> i32 {
 
 twin! {
     /// `char *_strdate(char *datestr)`: see [`strdate_at`].
-    _strdate, _o__strdate => strdate_in(out: u64) -> u64
+    _strdate, _o__strdate => strdate_in(out: Ptr) -> u64
 }
 twin! {
     /// `wchar_t *_wstrdate(wchar_t *datestr)`
-    _wstrdate, _o__wstrdate => wstrdate_in(out: u64) -> u64
+    _wstrdate, _o__wstrdate => wstrdate_in(out: Ptr) -> u64
 }
 twin! {
     /// `char *_strtime(char *timestr)`
-    _strtime, _o__strtime => strtime_in(out: u64) -> u64
+    _strtime, _o__strtime => strtime_in(out: Ptr) -> u64
 }
 twin! {
     /// `wchar_t *_wstrtime(wchar_t *timestr)`
-    _wstrtime, _o__wstrtime => wstrtime_in(out: u64) -> u64
+    _wstrtime, _o__wstrtime => wstrtime_in(out: Ptr) -> u64
 }
 twin! {
     /// `errno_t _strdate_s(char *buffer, size_t size)`: see [`strdate_s_at`].
-    _strdate_s, _o__strdate_s => strdate_s_in(out: u64, size: u64) -> i32
+    _strdate_s, _o__strdate_s => strdate_s_in(out: Ptr, size: Ptr) -> i32
 }
 twin! {
     /// `errno_t _wstrdate_s(wchar_t *buffer, size_t size)`
-    _wstrdate_s, _o__wstrdate_s => wstrdate_s_in(out: u64, size: u64) -> i32
+    _wstrdate_s, _o__wstrdate_s => wstrdate_s_in(out: Ptr, size: Ptr) -> i32
 }
 twin! {
     /// `errno_t _strtime_s(char *buffer, size_t size)`
-    _strtime_s, _o__strtime_s => strtime_s_in(out: u64, size: u64) -> i32
+    _strtime_s, _o__strtime_s => strtime_s_in(out: Ptr, size: Ptr) -> i32
 }
 twin! {
     /// `errno_t _wstrtime_s(wchar_t *buffer, size_t size)`
-    _wstrtime_s, _o__wstrtime_s => wstrtime_s_in(out: u64, size: u64) -> i32
+    _wstrtime_s, _o__wstrtime_s => wstrtime_s_in(out: Ptr, size: Ptr) -> i32
 }
 
 twin! {
@@ -391,7 +396,7 @@ twin! {
     /// time is in effect now, after the state's `_tzset` if nobody ran it
     /// (Learn "_ftime, _ftime32, _ftime64"); NULL is an invalid parameter
     /// with `EINVAL`. The twin reads the OS state's zone (D888).
-    _ftime64, _o__ftime64 => ftime64_in(out: u64)
+    _ftime64, _o__ftime64 => ftime64_in(out: Ptr)
 }
 
 // ------------------------------------------------------------- zone
@@ -412,7 +417,7 @@ static RULES: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] };
 static RULE_KIND: [AtomicI32; 2] = [const { AtomicI32::new(1) }; 2];
 /// `_tzname`: two pointers to 64-byte names.
 static NAMES: [[[AtomicU64; 8]; 2]; 2] = [const { [const { [const { AtomicU64::new(0) }; 8] }; 2] }; 2];
-static TZNAME: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] }; 2];
+static TZNAME: [[AtomicPointer; 2]; 2] = [const { [const { AtomicPointer::new(0) }; 2] }; 2];
 static SET: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 
 const NAME_LEN: u64 = 64;
@@ -563,7 +568,7 @@ fn tzname_in(st: State) -> u64 {
         TZNAME[i][0].store(name_addr(st, 0), Ordering::Relaxed);
         TZNAME[i][1].store(name_addr(st, 1), Ordering::Relaxed);
     }
-    TZNAME[i].as_ptr() as u64
+    TZNAME[i][0].addr()
 }
 
 twin! {
@@ -594,17 +599,17 @@ fn get_dstbias_in(st: State, out: u64) -> i32 {
 twin! {
     /// `errno_t _get_timezone(long *seconds)`: the state's own (D888, r1
     /// `tz-o-get-timezone-matches`).
-    _get_timezone, _o__get_timezone => get_timezone_in(out: u64) -> i32
+    _get_timezone, _o__get_timezone => get_timezone_in(out: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _get_daylight(int *hours)`: the state's own (D888).
-    _get_daylight, _o__get_daylight => get_daylight_in(out: u64) -> i32
+    _get_daylight, _o__get_daylight => get_daylight_in(out: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _get_dstbias(long *seconds)`: the state's own (D888).
-    _get_dstbias, _o__get_dstbias => get_dstbias_in(out: u64) -> i32
+    _get_dstbias, _o__get_dstbias => get_dstbias_in(out: Ptr) -> i32
 }
 
 /// `_get_tzname` of `st`: the size the name needs with its terminator, and
@@ -616,7 +621,7 @@ fn get_tzname_in(st: State, ret: u64, buf: u64, size: u64, index: i32) -> i32 {
     tzname_in(st);
     let name = crate::ptr::cstr(name_addr(st, index as usize));
     let need = name.len() as u64 + 1;
-    ptr::write_u64(ret, need);
+    ptr::write_ptr(ret, need);
     if buf == 0 {
         return 0;
     }
@@ -632,7 +637,7 @@ fn get_tzname_in(st: State, ret: u64, buf: u64, size: u64, index: i32) -> i32 {
 twin! {
     /// `errno_t _get_tzname(size_t *returnValue, char *timeZoneName, size_t
     /// sizeInBytes, int index)`: the state's own names (D888).
-    _get_tzname, _o__get_tzname => get_tzname_in(ret: u64, buf: u64, size: u64, index: i32) -> i32
+    _get_tzname, _o__get_tzname => get_tzname_in(ret: Ptr, buf: Ptr, size: Ptr, index: i32) -> i32
 }
 
 // ------------------------------------------------------------- conversions
@@ -697,18 +702,22 @@ fn gmtime64_in(st: State, src: u64) -> u64 {
 twin! {
     /// `struct tm *_gmtime64(const __time64_t *time)`: the twin fills the
     /// OS state's own `tm` (D888); no time zone is read.
-    _gmtime64, _o__gmtime64 => gmtime64_in(src: u64) -> u64
+    _gmtime64, _o__gmtime64 => gmtime64_in(src: Ptr) -> u64
 }
 
 /// `errno_t _gmtime64_s(struct tm *tmDest, const __time64_t *time)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _gmtime64_s(dst: u64, src: u64) -> i32 {
+pub extern "C" fn _gmtime64_s(dst: Ptr, src: Ptr) -> i32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     convert_s(State::App, dst, src, false, calendar::gmtime)
 }
 
 /// `_gmtime64_s`'s OS-mode twin (D154, D887): no time zone is read.
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__gmtime64_s(dst: u64, src: u64) -> i32 {
+pub extern "C" fn _o__gmtime64_s(dst: Ptr, src: Ptr) -> i32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     convert_s(State::Os, dst, src, false, calendar::gmtime)
 }
 
@@ -720,7 +729,7 @@ fn localtime64_in(st: State, src: u64) -> u64 {
 twin! {
     /// `struct tm *_localtime64(const __time64_t *time)`: the twin reads the
     /// OS state's zone and fills its own `tm` (D888).
-    _localtime64, _o__localtime64 => localtime64_in(src: u64) -> u64
+    _localtime64, _o__localtime64 => localtime64_in(src: Ptr) -> u64
 }
 
 fn localtime64_s_in(st: State, dst: u64, src: u64) -> i32 {
@@ -731,7 +740,7 @@ fn localtime64_s_in(st: State, dst: u64, src: u64) -> i32 {
 twin! {
     /// `errno_t _localtime64_s(struct tm *tmDest, const __time64_t *time)`:
     /// the twin reads the OS state's zone (D888).
-    _localtime64_s, _o__localtime64_s => localtime64_s_in(dst: u64, src: u64) -> i32
+    _localtime64_s, _o__localtime64_s => localtime64_s_in(dst: Ptr, src: Ptr) -> i32
 }
 
 /// `mktime` and `_mkgmtime`: the time, with the caller's `tm` normalized;
@@ -761,18 +770,20 @@ fn mktime64_in(st: State, tm: u64) -> i64 {
 twin! {
     /// `__time64_t _mktime64(struct tm *timeptr)`: the twin reads the OS
     /// state's zone (D888).
-    _mktime64, _o__mktime64 => mktime64_in(tm: u64) -> i64
+    _mktime64, _o__mktime64 => mktime64_in(tm: Ptr) -> i64
 }
 
 /// `__time64_t _mkgmtime64(struct tm *timeptr)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _mkgmtime64(tm: u64) -> i64 {
+pub extern "C" fn _mkgmtime64(tm: Ptr) -> i64 {
+    let tm = nt_types::wide(tm);
     make(State::App, tm, MAX_TIME64, calendar::mkgmtime)
 }
 
 /// `_mkgmtime64`'s OS-mode twin (D154, D887): no time zone is read.
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__mkgmtime64(tm: u64) -> i64 {
+pub extern "C" fn _o__mkgmtime64(tm: Ptr) -> i64 {
+    let tm = nt_types::wide(tm);
     make(State::Os, tm, MAX_TIME64, calendar::mkgmtime)
 }
 
@@ -802,7 +813,7 @@ fn gmtime32_in(st: State, src: u64) -> u64 {
 twin! {
     /// `struct tm *_gmtime32(const __time32_t *time)`: the twin fills the OS
     /// state's own `tm` (D888).
-    _gmtime32, _o__gmtime32 => gmtime32_in(src: u64) -> u64
+    _gmtime32, _o__gmtime32 => gmtime32_in(src: Ptr) -> u64
 }
 
 fn gmtime32_s_in(st: State, dst: u64, src: u64) -> i32 {
@@ -811,7 +822,7 @@ fn gmtime32_s_in(st: State, dst: u64, src: u64) -> i32 {
 
 twin! {
     /// `errno_t _gmtime32_s(struct tm *tmDest, const __time32_t *time)`
-    _gmtime32_s, _o__gmtime32_s => gmtime32_s_in(dst: u64, src: u64) -> i32
+    _gmtime32_s, _o__gmtime32_s => gmtime32_s_in(dst: Ptr, src: Ptr) -> i32
 }
 
 fn localtime32_in(st: State, src: u64) -> u64 {
@@ -822,7 +833,7 @@ fn localtime32_in(st: State, src: u64) -> u64 {
 twin! {
     /// `struct tm *_localtime32(const __time32_t *time)`: the twin reads the
     /// OS state's zone and fills its own `tm` (D888).
-    _localtime32, _o__localtime32 => localtime32_in(src: u64) -> u64
+    _localtime32, _o__localtime32 => localtime32_in(src: Ptr) -> u64
 }
 
 fn localtime32_s_in(st: State, dst: u64, src: u64) -> i32 {
@@ -833,7 +844,7 @@ fn localtime32_s_in(st: State, dst: u64, src: u64) -> i32 {
 twin! {
     /// `errno_t _localtime32_s(struct tm *tmDest, const __time32_t *time)`:
     /// the twin reads the OS state's zone (D888).
-    _localtime32_s, _o__localtime32_s => localtime32_s_in(dst: u64, src: u64) -> i32
+    _localtime32_s, _o__localtime32_s => localtime32_s_in(dst: Ptr, src: Ptr) -> i32
 }
 
 fn mktime32_in(st: State, tm: u64) -> i32 {
@@ -844,7 +855,7 @@ fn mktime32_in(st: State, tm: u64) -> i32 {
 twin! {
     /// `__time32_t _mktime32(struct tm *timeptr)`: the twin reads the OS
     /// state's zone (D888).
-    _mktime32, _o__mktime32 => mktime32_in(tm: u64) -> i32
+    _mktime32, _o__mktime32 => mktime32_in(tm: Ptr) -> i32
 }
 
 fn mkgmtime32_in(st: State, tm: u64) -> i32 {
@@ -853,7 +864,7 @@ fn mkgmtime32_in(st: State, tm: u64) -> i32 {
 
 twin! {
     /// `__time32_t _mkgmtime32(struct tm *timeptr)`: no time zone is read.
-    _mkgmtime32, _o__mkgmtime32 => mkgmtime32_in(tm: u64) -> i32
+    _mkgmtime32, _o__mkgmtime32 => mkgmtime32_in(tm: Ptr) -> i32
 }
 
 fn difftime32_in(st: State, end: i32, start: i32) -> f64 {
@@ -918,22 +929,22 @@ twin! {
     /// `errno_t _ctime64_s(char *buffer, size_t numberOfElements, const
     /// __time64_t *sourceTime)`: see [`ctime_s_at`]; the twin reads the OS
     /// state's zone (D888).
-    _ctime64_s, _o__ctime64_s => ctime64_s_in(out: u64, n: u64, src: u64) -> i32
+    _ctime64_s, _o__ctime64_s => ctime64_s_in(out: Ptr, n: Ptr, src: Ptr) -> i32
 }
 twin! {
     /// `errno_t _ctime32_s(char *buffer, size_t numberOfElements, const
     /// __time32_t *sourceTime)`
-    _ctime32_s, _o__ctime32_s => ctime32_s_in(out: u64, n: u64, src: u64) -> i32
+    _ctime32_s, _o__ctime32_s => ctime32_s_in(out: Ptr, n: Ptr, src: Ptr) -> i32
 }
 twin! {
     /// `errno_t _wctime64_s(wchar_t *buffer, size_t numberOfElements, const
     /// __time64_t *sourceTime)`
-    _wctime64_s, _o__wctime64_s => wctime64_s_in(out: u64, n: u64, src: u64) -> i32
+    _wctime64_s, _o__wctime64_s => wctime64_s_in(out: Ptr, n: Ptr, src: Ptr) -> i32
 }
 twin! {
     /// `errno_t _wctime32_s(wchar_t *buffer, size_t numberOfElements, const
     /// __time32_t *sourceTime)`
-    _wctime32_s, _o__wctime32_s => wctime32_s_in(out: u64, n: u64, src: u64) -> i32
+    _wctime32_s, _o__wctime32_s => wctime32_s_in(out: Ptr, n: Ptr, src: Ptr) -> i32
 }
 
 /// `_wctime64` and `_wctime32` (D893): `_wasctime(_localtime64(t))`, as
@@ -962,11 +973,11 @@ fn wctime32_in(st: State, src: u64) -> u64 {
 twin! {
     /// `wchar_t *_wctime64(const __time64_t *sourceTime)`: see
     /// [`wctime_at`]; the twin reads the OS state's zone and buffers (D888).
-    _wctime64, _o__wctime64 => wctime64_in(src: u64) -> u64
+    _wctime64, _o__wctime64 => wctime64_in(src: Ptr) -> u64
 }
 twin! {
     /// `wchar_t *_wctime32(const __time32_t *sourceTime)`
-    _wctime32, _o__wctime32 => wctime32_in(src: u64) -> u64
+    _wctime32, _o__wctime32 => wctime32_in(src: Ptr) -> u64
 }
 
 // ------------------------------------------------------------- strftime
@@ -1047,7 +1058,7 @@ twin! {
     /// `size_t strftime(char *dest, size_t maxsize, const char *format, const
     /// struct tm *timeptr)`: the twin formats in the OS state's `LC_TIME`
     /// locale and time zone (D888, D890).
-    strftime, _o_strftime => strftime_in(buf: u64, size: u64, format: u64, tm: u64) -> u64
+    strftime, _o_strftime => strftime_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64
 }
 
 fn strftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
@@ -1058,7 +1069,7 @@ twin! {
     /// `size_t _strftime_l(char *dest, size_t maxsize, const char *format,
     /// const struct tm *timeptr, _locale_t locale)` (D895): `strftime` in the
     /// `_locale_t`'s `LC_TIME` locale, or the calling state's for NULL.
-    _strftime_l, _o__strftime_l => ftime(buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64
+    _strftime_l, _o__strftime_l => ftime(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr, locale: Ptr) -> u64
 }
 
 twin! {
@@ -1068,7 +1079,7 @@ twin! {
     /// format's other characters are copied as they are. 0 when the result and
     /// its terminator do not fit (`ERANGE`), as `strftime`. The twin was an
     /// alias; it formats as `_o_strftime` does now (D888, D890).
-    wcsftime, _o_wcsftime => wcsftime_in(buf: u64, size: u64, format: u64, tm: u64) -> u64
+    wcsftime, _o_wcsftime => wcsftime_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64
 }
 
 fn wcsftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
@@ -1080,7 +1091,7 @@ twin! {
     /// *format, const struct tm *timeptr, _locale_t locale)` (D895):
     /// `wcsftime` in the `_locale_t`'s `LC_TIME` locale, or the calling
     /// state's for NULL.
-    _wcsftime_l, _o__wcsftime_l => wcsftime_l_in(buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64
+    _wcsftime_l, _o__wcsftime_l => wcsftime_l_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr, locale: Ptr) -> u64
 }
 
 fn wcsftime_l_in(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
@@ -1196,16 +1207,15 @@ const TNAMES_LOCALE: &[u8] = b"en-US";
 fn gettnames_in(st: State) -> u64 {
     let names = calendar::time_names(time_locale(st, 0));
     let narrow: u64 = names.iter().map(|n| n.len() as u64 + 1).sum();
-    let wide_at = (TNAMES_WORDS * 8 + narrow).next_multiple_of(2);
+    let wide_at = (TNAMES_WORDS * PTR_BYTES + narrow).next_multiple_of(2);
     let wide: u64 = names.iter().map(|n| 2 * (n.len() as u64 + 1)).sum();
     let size = wide_at + wide + 2 * (TNAMES_LOCALE.len() as u64 + 1);
     let b = crate::heap::alloc_in(st, size, false);
     if b == 0 {
         return 0;
     }
-    let words = GuestPtr::<u64>::new(b);
-    let word = |i: u64, v: u64| words.add(i as usize).write(v);
-    let mut at = b + TNAMES_WORDS * 8;
+    let word = |i: u64, v: u64| ptr::write_ptr(b + PTR_BYTES * i, v);
+    let mut at = b + TNAMES_WORDS * PTR_BYTES;
     for (i, n) in names.iter().enumerate() {
         word(i as u64, at);
         ptr::write_bytes(GuestPtr::new(at), n.as_bytes());
@@ -1296,7 +1306,7 @@ twin! {
 /// 40), or `None` for NULL: then the calling state's locale (r3
 /// `timenames-*-strftime-null`, `-block-*`).
 fn block_locale(tnames: u64) -> Option<TimeLocale> {
-    (tnames != 0).then(|| calendar::block_locale(crate::ptr::cstr(GuestPtr::<u64>::new(tnames).add(40).read())))
+    (tnames != 0).then(|| calendar::block_locale(crate::ptr::cstr(ptr::read_ptr(tnames + PTR_BYTES * 40))))
 }
 
 fn strftime_names_in(st: State, buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64 {
@@ -1315,14 +1325,14 @@ twin! {
     /// the conventions of a `_Gettnames` block, or in the calling state's
     /// locale for NULL; with a block `%c` is `%x %X` (r3
     /// `timenames-C-strftime-block-C`).
-    _Strftime, _o__Strftime => strftime_names_in(buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64
+    _Strftime, _o__Strftime => strftime_names_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr, tnames: Ptr) -> u64
 }
 
 twin! {
     /// `size_t _Wcsftime(wchar_t *dest, size_t maxsize, const wchar_t
     /// *format, const struct tm *timeptr, void *lc_time_arg)` (D897):
     /// `_Strftime` as `wcsftime`.
-    _Wcsftime, _o__Wcsftime => wcsftime_names_in(buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64
+    _Wcsftime, _o__Wcsftime => wcsftime_names_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr, tnames: Ptr) -> u64
 }
 
 /// `asctime`'s text into `out`, a failure reported in `st` (D154).
@@ -1357,11 +1367,11 @@ fn wasctime_s_in(st: State, out: u64, cap: u64, src: u64) -> i32 {
 }
 twin! {
     /// `errno_t asctime_s(char *buffer, size_t size, const struct tm *tm)`
-    asctime_s, _o_asctime_s => asctime_s_in(out: u64, cap: u64, src: u64) -> i32
+    asctime_s, _o_asctime_s => asctime_s_in(out: Ptr, cap: Ptr, src: Ptr) -> i32
 }
 twin! {
     /// `errno_t _wasctime_s(wchar_t *buffer, size_t size, const struct tm *tm)`
-    _wasctime_s, _o__wasctime_s => wasctime_s_in(out: u64, cap: u64, src: u64) -> i32
+    _wasctime_s, _o__wasctime_s => wasctime_s_in(out: Ptr, cap: Ptr, src: Ptr) -> i32
 }
 fn asctime_in(st: State, src: u64) -> u64 {
     let out = st.asctime();
@@ -1370,7 +1380,7 @@ fn asctime_in(st: State, src: u64) -> u64 {
 twin! {
     /// `char *asctime(const struct tm *tm)`: the thread's text buffer; the
     /// twin's is the OS state's own (D888, r1 `buffers-asctime-*`).
-    asctime, _o_asctime => asctime_in(src: u64) -> u64
+    asctime, _o_asctime => asctime_in(src: Ptr) -> u64
 }
 fn wasctime_in(st: State, src: u64) -> u64 {
     let out = st.wasctime();
@@ -1379,7 +1389,7 @@ fn wasctime_in(st: State, src: u64) -> u64 {
 twin! {
     /// `wchar_t *_wasctime(const struct tm *tm)`: as [`asctime`], wide; the
     /// twin's buffer is the OS state's own (D888, r1 `buffers-wasctime-*`).
-    _wasctime, _o__wasctime => wasctime_in(src: u64) -> u64
+    _wasctime, _o__wasctime => wasctime_in(src: Ptr) -> u64
 }
 
 /// `char *_ctime64(const __time64_t *sourceTime)` (D796), Learn "ctime,
@@ -1389,12 +1399,13 @@ twin! {
 /// time past 23:59:59 December 31, 3000 UTC is NULL with `EINVAL` without
 /// the handler, as `_localtime64` reports it.
 #[unsafe(no_mangle)]
-pub extern "C" fn _ctime64(src: u64) -> u64 {
-    let tm = _localtime64(src);
+pub extern "C" fn _ctime64(src: Ptr) -> u64 {
+    let src = nt_types::wide(src);
+    let tm = _localtime64(nt_types::narrow(src));
     if tm == 0 {
         return 0;
     }
-    asctime(tm)
+    asctime(nt_types::narrow(tm))
 }
 
 /// `char *_ctime32(const __time32_t *sourceTime)` (D1030): as [`_ctime64`]
@@ -1403,7 +1414,8 @@ pub extern "C" fn _ctime64(src: u64) -> u64 {
 /// January 18, 2038 UTC NULL with `EINVAL`, no handler (Learn "ctime, ...",
 /// as `_wctime32`, D893).
 #[unsafe(no_mangle)]
-pub extern "C" fn _ctime32(src: u64) -> u64 {
+pub extern "C" fn _ctime32(src: Ptr) -> u64 {
+    let src = nt_types::wide(src);
     let st = State::App;
     if src == 0 || read_time(src, true) < 0 {
         return invalid::fail_in(st, 0);

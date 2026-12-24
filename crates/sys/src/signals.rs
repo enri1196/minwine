@@ -49,7 +49,9 @@ use std::marker::PhantomData;
 use core::mem::{offset_of, size_of};
 
 use nt_types::NtStatus;
-use nt_types::abi::{Context, ExceptionFrame, ExceptionRecord, MachineFrame, Plain, XmmSaveArea32};
+use nt_types::abi::{
+    Context, Context32, ExceptionFrame, ExceptionRecord, ExceptionRecord32, MachineFrame, Plain, XmmSaveArea32,
+};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use crate::mm::HostStack;
@@ -112,6 +114,8 @@ mod reg {
     pub const EFL: usize = libc::REG_EFL as usize;
     pub const ERR: usize = libc::REG_ERR as usize;
     pub const TRAPNO: usize = libc::REG_TRAPNO as usize;
+    /// CS (bits 0 to 15), GS, FS and SS: CS 0x23 is 32-bit code (D1125).
+    pub const CSGSFS: usize = libc::REG_CSGSFS as usize;
     /// `NGREG`: `uc_mcontext.gregs`' length (`on_fault` reads the array as
     /// `[greg_t; COUNT]`, so a different length fails the build).
     pub const COUNT: usize = 23;
@@ -219,6 +223,8 @@ pub struct FatalContext {
     pub eflags: u64,
     /// The thread's GS base, its TEB (0 if unknown).
     pub teb: u64,
+    /// 32-bit code faulted (CS 0x23, D1125).
+    pub code32: bool,
 }
 
 /// The report of a fatal guest fault (D843).
@@ -264,7 +270,8 @@ fn report_guest_fault(g: &[u64; reg::COUNT]) {
     // report's guarded reads is recovered, not a nested fault.
     DELIVERING.with(|d| d.set(None));
     let teb = crate::thread::gs_base().unwrap_or(0);
-    report(&FatalContext { gpr: GPR.map(|r| g[r]), rip: g[reg::RIP], eflags: g[reg::EFL], teb });
+    let code32 = g[reg::CSGSFS] & 0xFFFF == u64::from(Context32::USER_CS);
+    report(&FatalContext { gpr: GPR.map(|r| g[r]), rip: g[reg::RIP], eflags: g[reg::EFL], teb, code32 });
 }
 
 pub(crate) fn copy_ready() -> bool {
@@ -738,6 +745,87 @@ fn frame_address(rsp: u64) -> Option<u64> {
     (at >= GUEST_START && rsp <= GUEST_END).then_some(at)
 }
 
+/// The x86 exception frame (D1131): what the 32-bit
+/// `KiUserExceptionDispatcher` finds at ESP. The pointers to the record and
+/// the context, as its two stack arguments, then the `EXCEPTION_RECORD`
+/// and the `CONTEXT` themselves.
+const FRAME32_SIZE: usize = 8 + size_of::<ExceptionRecord32>() + size_of::<Context32>();
+
+/// Where the x86 frame goes below `esp`: 16-byte aligned, inside the guest
+/// range and below 4 GiB.
+fn frame_address32(esp: u64) -> Option<u64> {
+    let at = esp.checked_sub(FRAME32_SIZE as u64)? & !15;
+    (at >= GUEST_START && esp <= u64::from(u32::MAX)).then_some(at)
+}
+
+/// The x86 exception frame for `e` at `at` (D1131), from the faulting
+/// registers' low halves and the FXSAVE image, if any.
+fn build_frame32(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>, at: u32, out: &mut [u8]) {
+    let r32 = |r: usize| g[r] as u32;
+    let mut eflags = r32(reg::EFL);
+    if e.clear_tf {
+        eflags &= !Context::EFLAGS_TF;
+    }
+    let mut c = Context32 {
+        context_flags: Context32::ALL,
+        seg_gs: Context32::USER_DS,
+        seg_fs: Context32::USER_FS,
+        seg_es: Context32::USER_DS,
+        seg_ds: Context32::USER_DS,
+        edi: r32(reg::RDI),
+        esi: r32(reg::RSI),
+        ebx: r32(reg::RBX),
+        edx: r32(reg::RDX),
+        ecx: r32(reg::RCX),
+        eax: r32(reg::RAX),
+        ebp: r32(reg::RBP),
+        eip: e.address as u32,
+        seg_cs: Context32::USER_CS,
+        eflags,
+        esp: r32(reg::RSP),
+        seg_ss: Context32::USER_DS,
+        ..Context32::default()
+    };
+    match fx {
+        Some(fx) => {
+            // The FXSAVE image as `ExtendedRegisters`, and its x87 half as
+            // `FloatSave`: control, status and the eight 80-bit registers
+            // (each in the first 10 of its 16 bytes).
+            for (dst, chunk) in c.extended_registers.iter_mut().zip(fx.as_chunks::<32>().0) {
+                *dst = *chunk;
+            }
+            let word = |at: usize| u32::from(u16::from_le_bytes([fx[at], fx[at + 1]]));
+            c.float_save.control_word = word(0) | 0xFFFF_0000;
+            c.float_save.status_word = word(2) | 0xFFFF_0000;
+            c.float_save.tag_word = 0xFFFF_FFFF;
+            for (i, st) in c.float_save.register_area.iter_mut().enumerate() {
+                st.copy_from_slice(&fx[32 + 16 * i..32 + 16 * i + 10]);
+            }
+        }
+        None => {
+            c.float_save.control_word = u32::from(Context::DEFAULT_FPU_CW);
+            c.float_save.tag_word = 0xFFFF_FFFF;
+        }
+    }
+    let mut record = ExceptionRecord32 {
+        exception_code: e.code,
+        exception_address: e.address as u32,
+        number_parameters: e.nparams,
+        ..ExceptionRecord32::default()
+    };
+    for (d, s) in record.exception_information.iter_mut().zip(e.params) {
+        *d = s as u32;
+    }
+    let rec_at = at + 8;
+    let ctx_at = rec_at + size_of::<ExceptionRecord32>() as u32;
+    out[..4].copy_from_slice(&rec_at.to_le_bytes()); // byte-offset: EXCEPTION_POINTERS32's ExceptionRecord
+    out[4..8].copy_from_slice(&ctx_at.to_le_bytes()); // byte-offset: EXCEPTION_POINTERS32's ContextRecord
+    let rec_off = 8;
+    let ctx_off = rec_off + size_of::<ExceptionRecord32>();
+    record.write_to(&mut out[rec_off..ctx_off]);
+    c.write_to(&mut out[ctx_off..]);
+}
+
 /// Linux has no distinct si_code for an SSE denormal-operand exception.
 /// Decode unmasked pending exceptions from the saved MXCSR, in architectural
 /// priority order. Masked sticky flags must not change the delivered status.
@@ -889,18 +977,29 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     }
     DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));
     let rsp = g[reg::RSP];
-    let Some(at) = frame_address(rsp) else {
+    // 32-bit code (CS 0x23, D1125) gets the x86 frame (D1131).
+    let code32 = g[reg::CSGSFS] & 0xFFFF == u64::from(Context32::USER_CS);
+    let at = if code32 { frame_address32(rsp) } else { frame_address(rsp) };
+    let Some(at) = at else {
         fatal(sig, e.code, rip, addr, b"bad stack", Some(&g));
     };
     if at < guard_hi && rsp > guard_lo {
         fatal(sig, overflow, rip, addr, b"stack overflow", Some(&g));
     }
-    let mut frame = [0u8; size_of::<ExceptionFrame>()];
-    build_frame(&e, &g, fx.as_ref()).write_to(&mut frame);
-    // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
-    // and above the guard page; if it is not writable, the fault is a nested
-    // one and fatal. No host data lives there.
-    unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, frame.len()) };
+    if code32 {
+        let mut frame = [0u8; FRAME32_SIZE];
+        build_frame32(&e, &g, fx.as_ref(), at as u32, &mut frame);
+        // SAFETY: as for the x64 frame below: `at..at + FRAME32_SIZE` lies
+        // in the guest range below the guest ESP.
+        unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, frame.len()) };
+    } else {
+        let mut frame = [0u8; size_of::<ExceptionFrame>()];
+        build_frame(&e, &g, fx.as_ref()).write_to(&mut frame);
+        // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
+        // and above the guard page; if it is not writable, the fault is a nested
+        // one and fatal. No host data lives there.
+        unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, frame.len()) };
+    }
 
     // Resume in the dispatcher, with a clean floating-point environment.
     set(reg::RIP, dispatcher);
@@ -991,13 +1090,15 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
     // empty mask, no flags, no restorer.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
-    act.sa_sigaction = handler as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
     mask_park_signal(&mut act);
     for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
-        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-        // async-signal-safe `extern "C"` function with the SA_SIGINFO
-        // signature.
+        // Behind the WoW64 prologue, which gives the handler the host's FS
+        // base when 32-bit code was interrupted (D1125).
+        act.sa_sigaction = crate::wow64::hook(sig, handler) as libc::sighandler_t;
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is the
+        // WoW64 prologue in front of an async-signal-safe `extern "C"`
+        // function with the SA_SIGINFO signature.
         let r = unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) };
         if r != 0 {
             return Err(io::Error::last_os_error());
@@ -1178,12 +1279,13 @@ fn install_restarting(
     // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
     // empty mask, no flags, no restorer.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
-    act.sa_sigaction = handler as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
     for &sig in sigs {
-        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-        // async-signal-safe `extern "C"` function with the SA_SIGINFO
-        // signature.
+        // Behind the WoW64 prologue (D1125).
+        act.sa_sigaction = crate::wow64::hook(sig, handler) as libc::sighandler_t;
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is the
+        // WoW64 prologue in front of an async-signal-safe `extern "C"`
+        // function with the SA_SIGINFO signature.
         if unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) } != 0 {
             return Err(io::Error::last_os_error());
         }

@@ -57,7 +57,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 120, no_padding, plain)]
+    #[layout(size = 120, x86 = 0x3C, no_padding, plain)]
     /// `IAudioClientVtbl` (`audioclient.h`). Before: winmm `wave.rs`'s and
     /// xaudio2_9 `engine.rs`'s `AC_*` slots (`Initialize` 3,
     /// `GetBufferSize` 4, `GetCurrentPadding` 6, `GetMixFormat` 8, `Start`
@@ -65,63 +65,63 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IAudioClientVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub initialize: u64 = 24,
-        pub get_buffer_size: u64 = 32,
-        pub get_stream_latency: u64 = 40,
-        pub get_current_padding: u64 = 48,
-        pub is_format_supported: u64 = 56,
-        pub get_mix_format: u64 = 64,
-        pub get_device_period: u64 = 72,
-        pub start: u64 = 80,
-        pub stop: u64 = 88,
-        pub reset: u64 = 96,
-        pub set_event_handle: u64 = 104,
-        pub get_service: u64 = 112,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub initialize: crate::Ptr = 24 | 0xC,
+        pub get_buffer_size: crate::Ptr = 32 | 0x10,
+        pub get_stream_latency: crate::Ptr = 40 | 0x14,
+        pub get_current_padding: crate::Ptr = 48 | 0x18,
+        pub is_format_supported: crate::Ptr = 56 | 0x1C,
+        pub get_mix_format: crate::Ptr = 64 | 0x20,
+        pub get_device_period: crate::Ptr = 72 | 0x24,
+        pub start: crate::Ptr = 80 | 0x28,
+        pub stop: crate::Ptr = 88 | 0x2C,
+        pub reset: crate::Ptr = 96 | 0x30,
+        pub set_event_handle: crate::Ptr = 104 | 0x34,
+        pub get_service: crate::Ptr = 112 | 0x38,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
     /// `IAudioRenderClientVtbl` (`audioclient.h`). Before: the `RC_*` slots
     /// of winmm and xaudio2_9 (`GetBuffer` 3, `ReleaseBuffer` 4).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IAudioRenderClientVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_buffer: u64 = 24,
-        pub release_buffer: u64 = 32,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_buffer: crate::Ptr = 24 | 0xC,
+        pub release_buffer: crate::Ptr = 32 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x1C, no_padding, plain)]
     /// `ISimpleAudioVolumeVtbl` (`audioclient.h`). Before: winmm's `SV_*`
     /// slots (`SetMasterVolume` 3, `GetMasterVolume` 4).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ISimpleAudioVolumeVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub set_master_volume: u64 = 24,
-        pub get_master_volume: u64 = 32,
-        pub set_mute: u64 = 40,
-        pub get_mute: u64 = 48,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub set_master_volume: crate::Ptr = 24 | 0xC,
+        pub get_master_volume: crate::Ptr = 32 | 0x10,
+        pub set_mute: crate::Ptr = 40 | 0x14,
+        pub get_mute: crate::Ptr = 48 | 0x18,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x20, no_padding, plain)]
     /// `IChannelAudioVolumeVtbl` (`audioclient.h`). Before: winmm's `CV_*`
     /// slots (`GetChannelCount` 3, `SetAllVolumes` 6, `GetAllVolumes` 7).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IChannelAudioVolumeVtbl {
-        pub unknown: IUnknownVtbl = 0,
-        pub get_channel_count: u64 = 24,
-        pub set_channel_volume: u64 = 32,
-        pub get_channel_volume: u64 = 40,
-        pub set_all_volumes: u64 = 48,
-        pub get_all_volumes: u64 = 56,
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub get_channel_count: crate::Ptr = 24 | 0xC,
+        pub set_channel_volume: crate::Ptr = 32 | 0x10,
+        pub get_channel_volume: crate::Ptr = 40 | 0x14,
+        pub set_all_volumes: crate::Ptr = 48 | 0x18,
+        pub get_all_volumes: crate::Ptr = 56 | 0x1C,
     }
 }
 

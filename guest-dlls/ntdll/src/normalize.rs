@@ -7,6 +7,7 @@
 //! Learn lists.
 
 use guest_common::ptr::{GuestPtr, wcslen, write_u8, write_u16, write_u32};
+use nt_types::Ptr;
 use rtl::idn::{self, Target};
 use rtl::normalize::{self, Form, Wide, encode, first_invalid};
 
@@ -69,7 +70,10 @@ fn deliver(dst: u64, dst_len: u64, make: impl Fn(&mut dyn FnMut(u16)) -> Result<
 /// DestinationStringLength)`: for text that is not Unicode, the length is the
 /// index of the unit at fault.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlNormalizeString(form: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32 {
+pub extern "system" fn RtlNormalizeString(form: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
+    let dst_len = nt_types::wide(dst_len);
     let (Some(form), Some(n)) = (Form::from_number(form), units(src, len)) else { return INVALID_PARAMETER };
     if dst_len == 0 {
         return INVALID_PARAMETER;
@@ -88,7 +92,9 @@ pub extern "system" fn RtlNormalizeString(form: u32, src: u64, len: i32, dst: u6
 /// `NTSTATUS RtlIsNormalizedString(ULONG NormForm, PCWSTR SourceString, LONG
 /// SourceStringLength, PBOOLEAN Normalized)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsNormalizedString(form: u32, src: u64, len: i32, normalized: u64) -> u32 {
+pub extern "system" fn RtlIsNormalizedString(form: u32, src: Ptr, len: i32, normalized: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let normalized = nt_types::wide(normalized);
     let (Some(form), Some(n)) = (Form::from_number(form), units(src, len)) else { return INVALID_PARAMETER };
     if normalized == 0 {
         return INVALID_PARAMETER;
@@ -120,18 +126,27 @@ fn convert(target: Target, flags: u32, src: u64, len: i32, dst: u64, dst_len: u6
 /// SourceStringLength, PWSTR DestinationString, PLONG
 /// DestinationStringLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIdnToAscii(flags: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32 {
+pub extern "system" fn RtlIdnToAscii(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
+    let dst_len = nt_types::wide(dst_len);
     convert(Target::Ascii, flags, src, len, dst, dst_len)
 }
 
 /// `NTSTATUS RtlIdnToNameprepUnicode(...)`: `RtlIdnToAscii`'s parameters.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIdnToNameprepUnicode(flags: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32 {
+pub extern "system" fn RtlIdnToNameprepUnicode(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
+    let dst_len = nt_types::wide(dst_len);
     convert(Target::Nameprep, flags, src, len, dst, dst_len)
 }
 
 /// `NTSTATUS RtlIdnToUnicode(...)`: `RtlIdnToAscii`'s parameters.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIdnToUnicode(flags: u32, src: u64, len: i32, dst: u64, dst_len: u64) -> u32 {
+pub extern "system" fn RtlIdnToUnicode(flags: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
+    let dst_len = nt_types::wide(dst_len);
     convert(Target::Unicode, flags, src, len, dst, dst_len)
 }

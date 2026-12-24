@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1154
 - **Superseded by:** —
 
 **Decision.** kernelbase has the 17 K32 functions it lacked, and kernel32

@@ -284,7 +284,7 @@ fn context_and_signer_info_layouts() {
     assert_eq!(cstr(&out, info.signature_algorithm.psz_obj_id), "1.2.840.113549.1.1.11");
     assert_eq!(cstr(&out, info.subject_public_key_info.algorithm.psz_obj_id), "1.2.840.10045.2.1");
     assert_eq!(info.subject_public_key_info.public_key.cb_data, 65);
-    assert_eq!(info.not_before, asn1::filetime(at_(2024)));
+    assert_eq!(info.not_before.ticks(), asn1::filetime(at_(2024)));
     assert_eq!(info.c_extension, 4);
     let e0 = CertExtension::read_from(&out[off(info.rg_extension)..]).unwrap();
     assert_eq!(cstr(&out, e0.psz_obj_id), "2.5.29.37");

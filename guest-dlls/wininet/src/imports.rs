@@ -6,10 +6,10 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn RtlMultiByteToUnicodeN(dst: u64, max_bytes: u32, result: u64, src: u64, src_bytes: u32) -> u32;
-    fn RtlUnicodeToMultiByteN(dst: u64, max_bytes: u32, result: u64, src: u64, src_bytes: u32) -> u32;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlMultiByteToUnicodeN(dst: Ptr, max_bytes: u32, result: Ptr, src: Ptr, src_bytes: u32) -> u32;
+    fn RtlUnicodeToMultiByteN(dst: Ptr, max_bytes: u32, result: Ptr, src: Ptr, src_bytes: u32) -> u32;
 }
 
 // wininet.dll's ProcessHeap over the two heap imports above (D682 item 2):

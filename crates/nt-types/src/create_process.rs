@@ -45,17 +45,17 @@ crate::abi_struct! {
         pub pseudoconsole: u64 = 120,
         /// `STARTUPINFO.lpReserved2` and `cbReserved2`, the C runtime's data
         /// (with [`FLAG_RUNTIME_DATA`]; M9 Task 42, D674 item 7): its
-        /// address, its length in bytes (at most [`MAX_RUNTIME_DATA`]) and a
-        /// reserved `u32` that is always 0.
+        /// address and its length in bytes (at most [`MAX_RUNTIME_DATA`]).
         pub runtime_data: u64 = 128,
         pub runtime_data_len: u32 = 136,
-        pub reserved: u32 = 140,
+        /// `STARTUPINFO.wShowWindow` with [`STARTF_USESHOWWINDOW`], else 0
+        /// (D1138; a reserved `u32` before).
+        pub show_window: u32 = 140,
         /// `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`'s handle (with
         /// [`FLAG_PARENT_PROCESS`]; D1110).
         pub parent_process: u64 = 144,
         /// `PROC_THREAD_ATTRIBUTE_JOB_LIST`'s handles, `job_count` of them
-        /// (with [`FLAG_JOB_LIST`]; D1110), and a second reserved `u32`,
-        /// always 0.
+        /// (with [`FLAG_JOB_LIST`]; D1110), and a reserved `u32`, always 0.
         pub job_list: u64 = 152,
         pub job_count: u32 = 160,
         pub reserved2: u32 = 164,
@@ -80,7 +80,9 @@ pub const FLAG_RUNTIME_DATA: u32 = 32;
 pub const FLAG_PARENT_PROCESS: u32 = 64;
 /// A job list attribute is present: `job_list` and `job_count` (D1110).
 pub const FLAG_JOB_LIST: u32 = 128;
-pub const FLAGS_VALID: u32 = 255;
+/// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1138; 64 until D1154).
+pub const FLAG_ELEVATED: u32 = 256;
+pub const FLAGS_VALID: u32 = 511;
 
 /// Bounds: a path or the command line (32,767 units, Windows' limit),
 /// the environment block, the handle list.
@@ -90,6 +92,8 @@ pub const MAX_HANDLES: u32 = 4096;
 /// The runtime data's bound: `cbReserved2` is a WORD.
 pub const MAX_RUNTIME_DATA: u32 = 65_535;
 
+/// `STARTF_USESHOWWINDOW`: `wShowWindow` counts.
+pub const STARTF_USESHOWWINDOW: u32 = 0x1;
 /// `STARTF_USESTDHANDLES`.
 pub const STARTF_USESTDHANDLES: u32 = 0x100;
 
@@ -145,6 +149,11 @@ pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x2_0000;
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`: its value is the `HPCON`
 /// itself.
 pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
+/// minwine's own attribute (D1138), which shell32's `runas` gives
+/// `CreateProcessW`: the child runs elevated. On Windows the Application
+/// Information service creates such a process; a number Windows does not
+/// use, with the value's bytes not read.
+pub const ATTRIBUTE_ELEVATED: u64 = 0x2_F0E1;
 /// The other `PROC_THREAD_ATTRIBUTE_*` values of `winbase.h` (D1110 says
 /// what `CreateProcess` does with each).
 pub const ATTRIBUTE_GROUP_AFFINITY: u64 = 0x3_0003;

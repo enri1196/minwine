@@ -27,21 +27,36 @@
 
 extern crate alloc;
 
+/// An export's parameter as its core takes it: a pointer-wide one (`Ptr`)
+/// widened to 64 bits (D1150), with its sign for an `intptr_t` (`SPtr`), any
+/// other unchanged.
+macro_rules! arg {
+    (Ptr, $a:ident) => {
+        nt_types::wide($a)
+    };
+    (SPtr, $a:ident) => {
+        nt_types::wide_s($a)
+    };
+    ($t:tt, $a:ident) => {
+        $a
+    };
+}
+
 /// A plain export and its OS-mode twin over one core that takes the CRT
 /// state first (D154, D887): the plain name passes `State::App`, the twin
 /// `State::Os`. The core is the only body, so the two cannot drift apart.
 macro_rules! twin {
-    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:tt),* $(,)?) $(-> $r:ty)?) => {
         $(#[$m])*
         #[unsafe(no_mangle)]
         pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core($crate::errno::State::App $(, $a)*)
+            $core($crate::errno::State::App $(, arg!($t, $a))*)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D887).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
-            $core($crate::errno::State::Os $(, $a)*)
+            $core($crate::errno::State::Os $(, arg!($t, $a))*)
         }
     };
 }
@@ -51,22 +66,24 @@ macro_rules! twin {
 /// argument) not read. The plain name passes `State::App`, the twin
 /// `State::Os`, for the `errno` and handler a failure reports through.
 macro_rules! twin_l {
-    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:tt),* $(,)?) $(-> $r:ty)?) => {
         $(#[$m])*
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t,)* _locale: u64) $(-> $r)? {
-            $core($crate::errno::State::App $(, $a)*)
+        pub extern "C" fn $name($($a: $t,)* _locale: nt_types::Ptr) $(-> $r)? {
+            $core($crate::errno::State::App $(, arg!($t, $a))*)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D895).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name($($a: $t,)* _locale: u64) $(-> $r)? {
-            $core($crate::errno::State::Os $(, $a)*)
+        pub extern "C" fn $o_name($($a: $t,)* _locale: nt_types::Ptr) $(-> $r)? {
+            $core($crate::errno::State::Os $(, arg!($t, $a))*)
         }
     };
 }
 
 pub mod aligned;
+#[cfg(target_arch = "x86")]
+mod ci32;
 pub mod conio;
 pub mod convert;
 pub mod cxxeh;
@@ -95,6 +112,8 @@ pub mod string;
 pub mod thread;
 pub mod utility;
 
+use nt_types::Ptr;
+
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
@@ -114,7 +133,7 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 /// ucrtbase's entry point: the heap, per-thread data, descriptors and
 /// streams at attach (D104); a final flush at detach, whichever exit path
 /// led to it (D891).
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
             heap::init();

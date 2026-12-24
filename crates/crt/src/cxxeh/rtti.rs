@@ -16,13 +16,14 @@
 //!   (an upcast), or else one that is neither invisible nor ambiguous (a
 //!   down- or cross-cast). The rules for private bases inside other bases
 //!   are not modelled (inferred, a partial status).
-
-use core::mem::size_of;
+//!
+//! 32-bit code's records ([`Arch::X86`], D1150) have the same fields with
+//! absolute addresses for the RVAs, so a locator needs no `pSelf`, and 4-byte
+//! pointers in objects and `type_info`s; its hash is 32-bit FNV-1a.
 
 use nt_types::abi::BuffPtr;
 
-use super::throw::{adjust, same_type};
-use super::{Error, MAX_ENTRIES, MAX_NAME, Mem, Result, read_u8, read_u64, read_value};
+use super::{Error, MAX_ENTRIES, MAX_NAME, Mem, Result, read_u8, read_u32, read_u64, read_value, throw, x86};
 use crate::abi::{Pmd, RttiBaseClassDescriptor, RttiClassHierarchyDescriptor, RttiCompleteObjectLocator};
 
 /// `CHD_MULTINH`, `CHD_VIRTINH`.
@@ -34,34 +35,97 @@ const BCD_AMBIGUOUS: u32 = 2;
 /// The x64 locator's signature (`COL_SIG_REV1`, image-relative).
 const COL_SIG_REV1: u32 = 1;
 
+/// Which compiler's records are read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arch {
+    X64,
+    X86,
+}
+
+impl Arch {
+    /// The arch of this build's programs.
+    pub const OWN: Arch = if cfg!(target_arch = "x86") { Arch::X86 } else { Arch::X64 };
+
+    fn pointer_bytes(self) -> u64 {
+        match self {
+            Arch::X64 => 8,
+            Arch::X86 => 4,
+        }
+    }
+
+    fn read_ptr<M: Mem + ?Sized>(self, m: &M, addr: u64) -> Result<u64> {
+        match self {
+            Arch::X64 => read_u64(m, addr),
+            Arch::X86 => Ok(read_u32(m, addr)?.into()),
+        }
+    }
+}
+
+/// The module whose records are read: what their addresses are relative to.
+#[derive(Clone, Copy)]
+struct Image {
+    arch: Arch,
+    /// 0 on x86, whose records hold addresses.
+    base: u64,
+}
+
+impl Image {
+    fn at(self, r: i32) -> u64 {
+        match self.arch {
+            Arch::X64 => self.base.wrapping_add(r as i64 as u64),
+            Arch::X86 => u64::from(r as u32),
+        }
+    }
+
+    fn same_type<M: Mem + ?Sized>(self, m: &M, a: u64, b: u64) -> Result<bool> {
+        match self.arch {
+            Arch::X64 => throw::same_type(m, a, b),
+            Arch::X86 => x86::same_type(m, a as u32, b as u32),
+        }
+    }
+
+    fn adjust<M: Mem + ?Sized>(self, m: &M, object: u64, pmd: Pmd) -> Result<u64> {
+        match self.arch {
+            Arch::X64 => throw::adjust(m, object, pmd),
+            Arch::X86 => Ok(x86::adjust(m, object as u32, pmd)?.into()),
+        }
+    }
+}
+
 /// The decorated name of `__std_type_info_data` at `data` (after its
 /// `_UndecoratedName` pointer), past the leading `.`.
-fn decorated_name(data: u64) -> BuffPtr<u8> {
-    BuffPtr::<u8>::new(data).add(size_of::<u64>() + 1)
+fn decorated_name(arch: Arch, data: u64) -> BuffPtr<u8> {
+    BuffPtr::<u8>::new(data).add(arch.pointer_bytes() as usize + 1)
 }
 
 /// `size_t __std_type_info_hash(const __std_type_info_data *data)`.
-pub fn type_info_hash<M: Mem + ?Sized>(m: &M, data: u64) -> Result<u64> {
-    let name = decorated_name(data);
-    let mut h: u64 = 14_695_981_039_346_656_037;
+pub fn type_info_hash<M: Mem + ?Sized>(m: &M, arch: Arch, data: u64) -> Result<u64> {
+    let name = decorated_name(arch, data);
+    let (mut h, prime) = match arch {
+        Arch::X64 => (14_695_981_039_346_656_037u64, 1_099_511_628_211),
+        Arch::X86 => (2_166_136_261, 16_777_619),
+    };
     for i in 0..MAX_NAME as usize {
         let c = read_u8(m, name.add(i).addr())?;
         if c == 0 {
             return Ok(h ^ (h >> 32));
         }
         h ^= u64::from(c);
-        h = h.wrapping_mul(1_099_511_628_211);
+        h = h.wrapping_mul(prime);
+        if arch == Arch::X86 {
+            h &= u64::from(u32::MAX);
+        }
     }
     Err(Error::Table("type_info name too long"))
 }
 
 /// `int __std_type_info_compare(const __std_type_info_data *lhs, const
 /// __std_type_info_data *rhs)`: the sign of `strcmp` of the names.
-pub fn type_info_compare<M: Mem + ?Sized>(m: &M, lhs: u64, rhs: u64) -> Result<i32> {
+pub fn type_info_compare<M: Mem + ?Sized>(m: &M, arch: Arch, lhs: u64, rhs: u64) -> Result<i32> {
     if lhs == rhs {
         return Ok(0);
     }
-    let (a, b) = (decorated_name(lhs), decorated_name(rhs));
+    let (a, b) = (decorated_name(arch, lhs), decorated_name(arch, rhs));
     for i in 0..MAX_NAME as usize {
         let (x, y) = (read_u8(m, a.add(i).addr())?, read_u8(m, b.add(i).addr())?);
         if x != y {
@@ -83,16 +147,12 @@ struct Base {
     attributes: u32,
 }
 
-fn rva(image: u64, r: i32) -> u64 {
-    image.wrapping_add(r as i64 as u64)
-}
-
 /// The `i`th base class of the array at `array`.
-fn base_at<M: Mem + ?Sized>(m: &M, image: u64, array: u64, i: u32) -> Result<Base> {
+fn base_at<M: Mem + ?Sized>(m: &M, image: Image, array: u64, i: u32) -> Result<Base> {
     let entry: i32 = read_value(m, BuffPtr::<i32>::new(array).add(i as usize).addr())?;
-    let bcd: RttiBaseClassDescriptor = read_value(m, rva(image, entry))?;
+    let bcd: RttiBaseClassDescriptor = read_value(m, image.at(entry))?;
     Ok(Base {
-        type_desc: rva(image, bcd.p_type_descriptor),
+        type_desc: image.at(bcd.p_type_descriptor),
         contained: bcd.num_contained_bases,
         pmd: bcd.pmd,
         attributes: bcd.attributes,
@@ -100,32 +160,55 @@ fn base_at<M: Mem + ?Sized>(m: &M, image: u64, array: u64, i: u32) -> Result<Bas
 }
 
 /// The complete object locator of the polymorphic object at `inptr` and
-/// its image's base (from the locator's `pSelf`).
-fn locator<M: Mem + ?Sized>(m: &M, inptr: u64) -> Result<(RttiCompleteObjectLocator, u64)> {
-    let vftable = read_u64(m, inptr)?;
+/// its image (on x64 from the locator's `pSelf`).
+fn locator<M: Mem + ?Sized>(m: &M, arch: Arch, inptr: u64) -> Result<(RttiCompleteObjectLocator, Image)> {
+    let vftable = arch.read_ptr(m, inptr)?;
     // The locator's address is the slot before the vftable's first.
-    let col_at: u64 = read_value(m, BuffPtr::<u8>::new(vftable).add(-8i64 as usize).addr())?;
+    let col_at = arch.read_ptr(m, vftable.wrapping_sub(arch.pointer_bytes()))?;
+    if arch == Arch::X86 {
+        let words = BuffPtr::<u32>::new(col_at);
+        let word = |i: usize| read_u32(m, words.add(i).addr());
+        if word(0)? != 0 {
+            return Err(Error::Table("x86 complete object locator signature"));
+        }
+        let col = RttiCompleteObjectLocator {
+            signature: 0,
+            offset: word(1)?,
+            cd_offset: word(2)?,
+            p_type_descriptor: word(3)? as i32,
+            p_class_descriptor: word(4)? as i32,
+            p_self: 0,
+        };
+        return Ok((col, Image { arch, base: 0 }));
+    }
     let col: RttiCompleteObjectLocator = read_value(m, col_at)?;
     if col.signature != COL_SIG_REV1 {
         return Err(Error::Table("complete object locator signature"));
     }
-    Ok((col, col_at.wrapping_sub(col.p_self as i64 as u64)))
+    Ok((col, Image { arch, base: col_at.wrapping_sub(col.p_self as i64 as u64) }))
 }
 
 /// `typeid` of the polymorphic object at `inptr` (`__RTtypeid`, D907): the
 /// type descriptor of its complete object, from its locator. `inptr` is
 /// not null (the caller throws `std::bad_typeid` for null).
-pub fn type_id<M: Mem + ?Sized>(m: &M, inptr: u64) -> Result<u64> {
-    let (col, image) = locator(m, inptr)?;
-    Ok(rva(image, col.p_type_descriptor))
+pub fn type_id<M: Mem + ?Sized>(m: &M, arch: Arch, inptr: u64) -> Result<u64> {
+    let (col, image) = locator(m, arch, inptr)?;
+    Ok(image.at(col.p_type_descriptor))
 }
 
 /// `dynamic_cast` of the polymorphic sub-object at `inptr` (whose vfptr is
 /// `vf_delta` bytes into the source object), statically of type `src`, to
 /// `target`: the target sub-object's address, or `None` when the cast
 /// fails. `inptr` is not null (the caller answers null with null).
-pub fn dynamic_cast<M: Mem + ?Sized>(m: &M, inptr: u64, vf_delta: i32, src: u64, target: u64) -> Result<Option<u64>> {
-    let (col, image) = locator(m, inptr)?;
+pub fn dynamic_cast<M: Mem + ?Sized>(
+    m: &M,
+    arch: Arch,
+    inptr: u64,
+    vf_delta: i32,
+    src: u64,
+    target: u64,
+) -> Result<Option<u64>> {
+    let (col, image) = locator(m, arch, inptr)?;
     let mut complete = inptr.wrapping_sub(u64::from(col.offset));
     if col.cd_offset != 0 {
         let at = BuffPtr::<u8>::new(inptr).add(-i64::from(col.cd_offset) as usize).addr();
@@ -133,24 +216,24 @@ pub fn dynamic_cast<M: Mem + ?Sized>(m: &M, inptr: u64, vf_delta: i32, src: u64,
         complete = complete.wrapping_sub(cd as i64 as u64);
     }
     let source = inptr.wrapping_sub(vf_delta as i64 as u64);
-    let chd: RttiClassHierarchyDescriptor = read_value(m, rva(image, col.p_class_descriptor))?;
+    let chd: RttiClassHierarchyDescriptor = read_value(m, image.at(col.p_class_descriptor))?;
     if chd.num_base_classes > MAX_ENTRIES {
         return Err(Error::Table("too many base classes"));
     }
-    let (array, count) = (rva(image, chd.p_base_class_array), chd.num_base_classes);
+    let (array, count) = (image.at(chd.p_base_class_array), chd.num_base_classes);
     let found = if chd.attributes & (CHD_MULTINH | CHD_VIRTINH) == 0 {
         single(m, image, array, count, target)?
     } else {
         multiple(m, image, array, count, complete, source, src, target)?
     };
-    found.map(|b| adjust(m, complete, b.pmd)).transpose()
+    found.map(|b| image.adjust(m, complete, b.pmd)).transpose()
 }
 
 /// Single inheritance: the first visible base of the target type.
-fn single<M: Mem + ?Sized>(m: &M, image: u64, array: u64, count: u32, target: u64) -> Result<Option<Base>> {
+fn single<M: Mem + ?Sized>(m: &M, image: Image, array: u64, count: u32, target: u64) -> Result<Option<Base>> {
     for i in 0..count {
         let b = base_at(m, image, array, i)?;
-        if b.attributes & BCD_NOTVISIBLE == 0 && same_type(m, b.type_desc, target)? {
+        if b.attributes & BCD_NOTVISIBLE == 0 && image.same_type(m, b.type_desc, target)? {
             return Ok(Some(b));
         }
     }
@@ -161,7 +244,7 @@ fn single<M: Mem + ?Sized>(m: &M, image: u64, array: u64, count: u32, target: u6
 #[allow(clippy::too_many_arguments)]
 fn multiple<M: Mem + ?Sized>(
     m: &M,
-    image: u64,
+    image: Image,
     array: u64,
     count: u32,
     complete: u64,
@@ -173,7 +256,7 @@ fn multiple<M: Mem + ?Sized>(
     let mut from = None;
     for i in 0..count {
         let b = base_at(m, image, array, i)?;
-        if same_type(m, b.type_desc, src)? && adjust(m, complete, b.pmd)? == source {
+        if image.same_type(m, b.type_desc, src)? && image.adjust(m, complete, b.pmd)? == source {
             from = Some((i, b));
             break;
         }
@@ -182,7 +265,7 @@ fn multiple<M: Mem + ?Sized>(
     // An upcast: a base of the target type among the source's own bases.
     for i in at..=at.saturating_add(s.contained).min(count - 1) {
         let b = base_at(m, image, array, i)?;
-        if same_type(m, b.type_desc, target)? {
+        if image.same_type(m, b.type_desc, target)? {
             return Ok((b.attributes & BCD_NOTVISIBLE == 0).then_some(b));
         }
     }
@@ -193,7 +276,7 @@ fn multiple<M: Mem + ?Sized>(
     }
     for i in 0..count {
         let b = base_at(m, image, array, i)?;
-        if same_type(m, b.type_desc, target)? {
+        if image.same_type(m, b.type_desc, target)? {
             return Ok((b.attributes & (BCD_NOTVISIBLE | BCD_AMBIGUOUS) == 0).then_some(b));
         }
     }
@@ -204,6 +287,7 @@ fn multiple<M: Mem + ?Sized>(
 mod tests {
     extern crate std;
     use super::*;
+    use core::mem::size_of;
     use std::vec::Vec;
 
     const BASE: u64 = 0x1_4000_0000;
@@ -293,11 +377,11 @@ mod tests {
         for c in b"?AVA@@" {
             h = (h ^ u64::from(*c)).wrapping_mul(1_099_511_628_211);
         }
-        assert_eq!(type_info_hash(&m, a), Ok(h ^ (h >> 32)));
-        assert_eq!(type_info_compare(&m, a, b), Ok(-1));
-        assert_eq!(type_info_compare(&m, b, a), Ok(1));
-        assert_eq!(type_info_compare(&m, a, a), Ok(0));
-        assert!(type_info_hash(&m, 0x10).is_err());
+        assert_eq!(type_info_hash(&m, Arch::X64, a), Ok(h ^ (h >> 32)));
+        assert_eq!(type_info_compare(&m, Arch::X64, a, b), Ok(-1));
+        assert_eq!(type_info_compare(&m, Arch::X64, b, a), Ok(1));
+        assert_eq!(type_info_compare(&m, Arch::X64, a, a), Ok(0));
+        assert!(type_info_hash(&m, Arch::X64, 0x10).is_err());
     }
 
     /// class Base { virtual ~Base(); }; class Derived : public Base {};
@@ -321,17 +405,17 @@ mod tests {
     fn single_inheritance_downcasts_and_refuses_unrelated_types() {
         let (m, td_d, td_b, td_o) = single_image();
         let obj = BASE + 0x3000;
-        assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_d), Ok(Some(obj)));
-        assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_b), Ok(Some(obj)));
-        assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_o), Ok(None));
-        assert!(dynamic_cast(&m, BASE + 0x3800, 0, td_b, td_d).is_err(), "no vftable");
+        assert_eq!(dynamic_cast(&m, Arch::X64, obj, 0, td_b, td_d), Ok(Some(obj)));
+        assert_eq!(dynamic_cast(&m, Arch::X64, obj, 0, td_b, td_b), Ok(Some(obj)));
+        assert_eq!(dynamic_cast(&m, Arch::X64, obj, 0, td_b, td_o), Ok(None));
+        assert!(dynamic_cast(&m, Arch::X64, BASE + 0x3800, 0, td_b, td_d).is_err(), "no vftable");
     }
 
     #[test]
     fn type_id_is_the_complete_object_s_descriptor() {
         let (m, td_d, ..) = single_image();
-        assert_eq!(type_id(&m, BASE + 0x3000), Ok(td_d));
-        assert!(type_id(&m, BASE + 0x3800).is_err(), "no vftable");
+        assert_eq!(type_id(&m, Arch::X64, BASE + 0x3000), Ok(td_d));
+        assert!(type_id(&m, Arch::X64, BASE + 0x3800).is_err(), "no vftable");
     }
 
     /// struct A { virtual f(); }; struct B { virtual g(); };
@@ -356,12 +440,67 @@ mod tests {
         m.u64(c, BASE + 0x508);
         m.u64(c + 8, BASE + 0x608);
         // From B (at c + 8): down to C, across to A.
-        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_c), Ok(Some(c)));
-        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_a), Ok(Some(c)));
-        assert_eq!(dynamic_cast(&m, c, 0, td_a, td_b), Ok(Some(c + 8)));
-        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_x), Ok(None));
+        assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_c), Ok(Some(c)));
+        assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_a), Ok(Some(c)));
+        assert_eq!(dynamic_cast(&m, Arch::X64, c, 0, td_a, td_b), Ok(Some(c + 8)));
+        assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_x), Ok(None));
         // An ambiguous target fails.
         m.u32(bcd_a + 20, BCD_AMBIGUOUS);
-        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_a), Ok(None));
+        assert_eq!(dynamic_cast(&m, Arch::X64, c + 8, 0, td_b, td_a), Ok(None));
+    }
+
+    /// A 32-bit module's records for `struct A { virtual f(); }; struct B {
+    /// virtual g(); }; struct C : A, B {};`, B at offset 4 of the C at
+    /// 0x3000: addresses for the RVAs, no `pSelf`.
+    #[test]
+    fn x86_records_hold_addresses() {
+        const AT: u32 = 0x40_0000;
+        struct Img32(Vec<u8>);
+        impl Mem for Img32 {
+            fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+                let Some(o) = addr.checked_sub(AT.into()).map(|o| o as usize) else { return false };
+                let Some(src) = self.0.get(o..o + buf.len()) else { return false };
+                buf.copy_from_slice(src);
+                true
+            }
+        }
+        let mut m = Img32(std::vec![0; 0x4000]);
+        let mut words = |at: u32, w: &[u32]| {
+            for (i, v) in w.iter().enumerate() {
+                let o = (at - AT) as usize + 4 * i;
+                m.0[o..o + 4].copy_from_slice(&v.to_le_bytes());
+            }
+        };
+        let (td_c, td_a, td_b) = (AT + 0x100, AT + 0x140, AT + 0x180);
+        let (bcd_c, bcd_a, bcd_b) = (AT + 0x200, AT + 0x240, AT + 0x280);
+        let (chd, col_a, col_b) = (AT + 0x300, AT + 0x400, AT + 0x440);
+        for (at, td, contained, mdisp) in [(bcd_c, td_c, 2, 0), (bcd_a, td_a, 0, 0), (bcd_b, td_b, 0, 4)] {
+            words(at, &[td, contained, mdisp, u32::MAX, 0, 0]);
+        }
+        words(chd, &[0, CHD_MULTINH, 3, AT + 0x340]);
+        words(AT + 0x340, &[bcd_c, bcd_a, bcd_b]);
+        words(col_a, &[0, 0, 0, td_c, chd]);
+        words(col_b, &[0, 4, 0, td_c, chd]);
+        words(AT + 0x504, &[col_a]);
+        words(AT + 0x604, &[col_b]);
+        words(AT + 0x3000, &[AT + 0x508, AT + 0x608]);
+        for (td, name) in [(td_c, ".?AUC@@"), (td_a, ".?AUA@@"), (td_b, ".?AUB@@")] {
+            let o = (td - AT) as usize + 8;
+            m.0[o..o + name.len()].copy_from_slice(name.as_bytes());
+        }
+        let c = u64::from(AT) + 0x3000;
+        let cast = |from: u64, src: u32, to: u32| dynamic_cast(&m, Arch::X86, from, 0, src.into(), to.into());
+        assert_eq!(cast(c + 4, td_b, td_c), Ok(Some(c)));
+        assert_eq!(cast(c + 4, td_b, td_a), Ok(Some(c)));
+        assert_eq!(cast(c, td_a, td_b), Ok(Some(c + 4)));
+        assert_eq!(type_id(&m, Arch::X86, c + 4), Ok(td_c.into()));
+        // `__std_type_info_data` starts at the undecorated name's pointer.
+        let mut h = 2_166_136_261u32;
+        for b in b"?AUC@@" {
+            h = (h ^ u32::from(*b)).wrapping_mul(16_777_619);
+        }
+        let data = |td: u32| u64::from(td) + 4;
+        assert_eq!(type_info_hash(&m, Arch::X86, data(td_c)), Ok(h.into()));
+        assert_eq!(type_info_compare(&m, Arch::X86, data(td_a), data(td_b)), Ok(-1));
     }
 }

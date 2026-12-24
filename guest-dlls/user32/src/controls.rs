@@ -10,7 +10,8 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{DrawItemStruct, Rect, TextMetricW, WndClassExW};
-use nt_types::window::{self as op, gdi_text as t};
+use nt_types::window::{self as op, gdi_dc, gdi_text as t};
+use nt_types::{Ptr, SPtr};
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_SETTEXT: u32 = 0x0C;
@@ -90,13 +91,13 @@ const BS_NOTIFY: u32 = 0x4000;
 /// cursor `cursor` (run r3 ctl-classinfo-*).
 pub(crate) fn class(name: &[u16], style: u32, procedure: u64, instance: u64, cursor: u64, extra: u32) {
     let mut wc = WndClassExW {
-        cb_size: 80,
+        cb_size: size_of::<WndClassExW>() as u32,
         style,
-        wnd_proc: procedure,
+        wnd_proc: nt_types::narrow(procedure),
         wnd_extra: extra as i32,
-        instance,
-        cursor: crate::cursor::LoadCursorW(0, cursor),
-        class_name: name.as_ptr() as u64,
+        instance: nt_types::narrow(instance),
+        cursor: nt_types::narrow(crate::cursor::LoadCursorW(0, nt_types::narrow(cursor))),
+        class_name: nt_types::narrow(name.as_ptr() as u64),
         ..WndClassExW::default()
     };
     let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
@@ -112,8 +113,8 @@ pub(crate) const ARROW: u64 = 32512;
 /// r3 shows them, Edit (D394), ScrollBar (D395), ListBox, ComboBox and
 /// ComboLBox (D396).
 pub(crate) fn register(instance: u64) {
-    let b = button_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    let s = static_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let b = button_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
+    let s = static_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     class(BUTTON, 0x8B, b as usize as u64, instance, ARROW, 8);
     class(STATIC, 0x88, s as usize as u64, instance, ARROW, 8);
     crate::edit::register(instance);
@@ -124,16 +125,16 @@ pub(crate) fn register(instance: u64) {
 }
 
 pub(crate) fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
-    crate::SendMessageW(h, m, wp, lp)
+    crate::SendMessageW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
 }
 
 pub(crate) fn style_of(h: u64) -> u32 {
-    crate::GetWindowLongW(h, GWL_STYLE)
+    crate::GetWindowLongW(nt_types::narrow(h), GWL_STYLE)
 }
 
 pub(crate) fn rect_of(h: u64) -> Rc {
     let mut b = Rect::default();
-    crate::GetClientRect(h, ptr::addr_of(&mut b));
+    crate::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut b)));
     Rc::from(b)
 }
 
@@ -162,14 +163,20 @@ pub(crate) fn select(hdc: u64, object: u64) -> u64 {
 
 fn draw_text(hdc: u64, text: u64, n: i32, r: &mut Rc, flags: u32) -> i32 {
     let mut b = r.abi();
-    let v = crate::draw::DrawTextW(hdc, text, n, ptr::addr_of(&mut b), flags);
+    let v = crate::draw::DrawTextW(
+        nt_types::narrow(hdc),
+        nt_types::narrow(text),
+        n,
+        nt_types::narrow(ptr::addr_of(&mut b)),
+        flags,
+    );
     *r = Rc::from(b);
     v
 }
 
 pub(crate) fn notify_parent(h: u64, code: u32) {
-    let parent = crate::state::GetParent(h);
-    let id = crate::focus::GetDlgCtrlID(h) as u32;
+    let parent = crate::state::GetParent(nt_types::narrow(h));
+    let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
     if parent != 0 {
         send(parent, WM_COMMAND, u64::from(id & 0xFFFF) | (u64::from(code) << 16), h);
     }
@@ -187,23 +194,22 @@ fn kind(style: u32) -> u32 {
 }
 
 /// The button's state (window extra bytes 0 to 3) and font (4 to 7: GDI
-/// handles are 32-bit).
+/// handles are 32-bit), as LONGs: a LONG_PTR is one of them in the 32-bit
+/// build.
 fn state(h: u64) -> u64 {
-    crate::GetWindowLongPtrW(h, 0) & 0xFFFF_FFFF
+    u64::from(crate::GetWindowLongW(nt_types::narrow(h), 0))
 }
 
 fn font(h: u64) -> u64 {
-    crate::GetWindowLongPtrW(h, 0) >> 32
+    u64::from(crate::GetWindowLongW(nt_types::narrow(h), 4))
 }
 
 fn set_state(h: u64, s: u64) {
-    let v = crate::GetWindowLongPtrW(h, 0);
-    crate::SetWindowLongPtrW(h, 0, (v & !0xFFFF_FFFF) | (s & 0xFFFF_FFFF));
+    crate::SetWindowLongW(nt_types::narrow(h), 0, s as u32);
 }
 
 fn set_font(h: u64, f: u64) {
-    let v = crate::GetWindowLongPtrW(h, 0);
-    crate::SetWindowLongPtrW(h, 0, (v & 0xFFFF_FFFF) | ((f & 0xFFFF_FFFF) << 32));
+    crate::SetWindowLongW(nt_types::narrow(h), 4, f as u32);
 }
 
 fn dlgcode(style: u32) -> u64 {
@@ -226,18 +232,40 @@ fn ctlcolor_message(style: u32) -> u32 {
     }
 }
 
+/// Take the visible siblings above `h` out of `hdc`'s clipping region: a
+/// group box is made after the controls in it, so it is painted after them
+/// and its background would hide them (D1141).
+fn exclude_siblings_above(h: u64, hdc: u64) {
+    let mut above = h;
+    loop {
+        above = crate::focus::GetWindow(nt_types::narrow(above), 3);
+        if above == 0 {
+            return;
+        }
+        if crate::state::IsWindowVisible(nt_types::narrow(above)) == 0 {
+            continue;
+        }
+        let mut r = Rect::default();
+        let at = nt_types::narrow(ptr::addr_of(&mut r));
+        crate::geometry::GetWindowRect(nt_types::narrow(above), at);
+        crate::geometry::MapWindowPoints(nt_types::narrow(0), nt_types::narrow(h), at, 2);
+        let side = |v: i32| v as i64 as u64;
+        call_e(op::GDI_DC, &[gdi_dc::CLIP_RECT, hdc, side(r.left), side(r.top), side(r.right), side(r.bottom), 1]);
+    }
+}
+
 /// Paint button `h` on `hdc` (the parent is asked for its colours first).
 fn paint_button(h: u64, hdc: u64) {
     let style = style_of(h);
     let st = state(h);
-    let parent = crate::state::GetParent(h);
+    let parent = crate::state::GetParent(nt_types::narrow(h));
     let brush = if parent != 0 { send(parent, ctlcolor_message(style), hdc, h) } else { 0 };
     let r = rect_of(h);
     let disabled = style & WS_DISABLED != 0;
     if kind(style) == BS_OWNERDRAW {
         // DRAWITEMSTRUCT: CtlType ODT_BUTTON (4), CtlID, itemID 0, the action
         // and state, the window, the DC, the rectangle, item data 0.
-        let id = crate::focus::GetDlgCtrlID(h) as u32;
+        let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
         let mut ods = 0u32;
         if st & BST_PUSHED != 0 {
             ods |= 1;
@@ -253,8 +281,8 @@ fn paint_button(h: u64, hdc: u64) {
             ctl_id: id,
             item_action: 1,
             item_state: ods,
-            hwnd_item: h,
-            hdc,
+            hwnd_item: nt_types::narrow(h),
+            hdc: nt_types::narrow(hdc),
             rc_item: r.abi(),
             ..DrawItemStruct::default()
         };
@@ -270,13 +298,15 @@ fn paint_button(h: u64, hdc: u64) {
     let ink = if disabled { COLOR_GRAYTEXT } else { COLOR_BTNTEXT };
     match kind(style) {
         BS_GROUPBOX => {
+            call_e(op::GDI_DC, &[gdi_dc::SAVE, hdc]);
+            exclude_siblings_above(h, hdc);
             fill_brush(hdc, r, brush);
             let mut m = TextMetricW::default();
             let mp = GuestPtr::of(&mut m);
             call_e(op::GDI_TEXT, &[t::METRICS, hdc, mp.addr(), 0]);
             let th = field!(mp, TextMetricW.height).read();
             let mut frame = Rc { t: r.t + th / 2, ..r }.abi();
-            crate::draw::DrawEdge(hdc, ptr::addr_of(&mut frame), 6, 0xF);
+            crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut frame)), 6, 0xF);
             if tn > 0 {
                 let mut tr = Rc { l: r.l + 8, t: r.t, r: r.r - 8, b: r.t + th };
                 draw_text(hdc, tp, tn, &mut tr, 0x420);
@@ -285,6 +315,9 @@ fn paint_button(h: u64, hdc: u64) {
                 let mut tr2 = Rc { l: r.l + 8, t: r.t, r: r.r - 8, b: r.t + th };
                 draw_text(hdc, tp, tn, &mut tr2, 0x20);
             }
+            // No bitmap was selected since: nothing to free.
+            let mut free = op::FreeBits::default();
+            call_e(op::GDI_DC, &[gdi_dc::RESTORE, hdc, -1i64 as u64, ptr::addr_of(&mut free)]);
         }
         BS_CHECKBOX | BS_AUTOCHECKBOX | BS_3STATE | BS_AUTO3STATE | BS_RADIOBUTTON | BS_AUTORADIOBUTTON => {
             fill_brush(hdc, r, brush);
@@ -309,7 +342,7 @@ fn paint_button(h: u64, hdc: u64) {
             if disabled {
                 dfcs |= 0x100;
             }
-            crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut boxr), 4, dfcs);
+            crate::draw::DrawFrameControl(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut boxr)), 4, dfcs);
             set_text_color(
                 hdc,
                 crate::draw::GetSysColor(if disabled { COLOR_GRAYTEXT } else { COLOR_WINDOWTEXT } as i32),
@@ -322,7 +355,7 @@ fn paint_button(h: u64, hdc: u64) {
                 let h2 = fr.b - fr.t;
                 let ft = r.t + (r.b - r.t - h2) / 2;
                 let mut f = Rc { l: fr.l - 1, t: ft - 1, r: fr.r + 1, b: ft + h2 + 1 }.abi();
-                crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
+                crate::draw::DrawFocusRect(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut f)));
             }
         }
         _ => {
@@ -338,14 +371,19 @@ fn paint_button(h: u64, hdc: u64) {
             }
             let mut fb = face.abi();
             let pushed = if st & BST_PUSHED != 0 { 0x200 } else { 0 };
-            crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut fb), 4, 0x10 | pushed);
+            crate::draw::DrawFrameControl(
+                nt_types::narrow(hdc),
+                nt_types::narrow(ptr::addr_of(&mut fb)),
+                4,
+                0x10 | pushed,
+            );
             set_text_color(hdc, crate::draw::GetSysColor(ink as i32));
             let off = if pushed != 0 { 1 } else { 0 };
             let mut tr = Rc { l: face.l + off, t: face.t + off, r: face.r + off, b: face.b + off };
             draw_text(hdc, tp, tn, &mut tr, 0x25);
             if st & BST_FOCUS != 0 && !hides_focus(h) {
                 let mut f = Rc { l: face.l + 3, t: face.t + 3, r: face.r - 3, b: face.b - 3 }.abi();
-                crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
+                crate::draw::DrawFocusRect(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut f)));
             }
         }
     }
@@ -374,31 +412,31 @@ pub(crate) fn fill_brush(hdc: u64, r: Rc, brush: u64) {
 /// Paint a visible control now through its DC, `times` times (the number
 /// of WM_CTLCOLOR* r3 shows for the change).
 fn repaint(h: u64, times: u32, paint: fn(u64, u64)) {
-    if crate::state::IsWindowVisible(h) == 0 {
+    if crate::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
         return;
     }
     for _ in 0..times {
-        let hdc = crate::GetDC(h);
+        let hdc = crate::GetDC(nt_types::narrow(h));
         if hdc != 0 {
             paint(h, hdc);
-            crate::ReleaseDC(h, hdc);
+            crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
         }
     }
 }
 
 pub(crate) fn invalidate(h: u64, erase: bool) {
-    crate::InvalidateRect(h, 0, u32::from(erase));
+    crate::InvalidateRect(nt_types::narrow(h), 0, u32::from(erase));
 }
 
 /// The next sibling of `h`, wrapping to the first.
 fn next_sibling(h: u64) -> u64 {
-    let n = crate::focus::GetWindow(h, 2);
-    if n != 0 { n } else { crate::focus::GetWindow(h, 0) }
+    let n = crate::focus::GetWindow(nt_types::narrow(h), 2);
+    if n != 0 { n } else { crate::focus::GetWindow(nt_types::narrow(h), 0) }
 }
 
 fn prev_sibling(h: u64) -> u64 {
-    let n = crate::focus::GetWindow(h, 3);
-    if n != 0 { n } else { crate::focus::GetWindow(h, 1) }
+    let n = crate::focus::GetWindow(nt_types::narrow(h), 3);
+    if n != 0 { n } else { crate::focus::GetWindow(nt_types::narrow(h), 1) }
 }
 
 /// An auto radio button checked: itself, then the other radio buttons of
@@ -489,22 +527,25 @@ fn release(h: u64, click: bool) {
 }
 
 /// The Button window procedure.
-pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn button_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     match m {
         WM_GETDLGCODE => dlgcode(style_of(h)),
         WM_PAINT => {
             let mut ps = [0u8; 72];
-            let hdc = crate::BeginPaint(h, ptr::addr_of(&mut ps));
+            let hdc = crate::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
             if hdc != 0 {
                 paint_button(h, hdc);
-                crate::EndPaint(h, ptr::addr_of(&mut ps));
+                crate::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
             }
             0
         }
         WM_ERASEBKGND => 1,
         WM_NCHITTEST if kind(style_of(h)) == BS_GROUPBOX => HTTRANSPARENT,
         WM_SETTEXT => {
-            let v = crate::DefWindowProcW(h, m, wp, lp);
+            let v = crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp));
             repaint(h, 2, paint_button);
             v
         }
@@ -542,7 +583,7 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         // dlg-isdialogmessage-tab-trace-0, D397).
         0x128 => {
             let before = crate::dialog::query_ui_state(h);
-            crate::DefWindowProcW(h, m, wp, lp);
+            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp));
             if (before ^ crate::dialog::query_ui_state(h)) & 3 != 0 {
                 repaint(h, 2, paint_button);
             }
@@ -575,8 +616,8 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             // BS_NOTIFY (run r5 `t-bt-dbl`, `t-bt-dbl-check`,
             // `t-bt-dbl-radio`).
             set_state(h, state(h) | DOWN | TRACK);
-            crate::focus::SetFocus(h);
-            crate::focus::SetCapture(h);
+            crate::focus::SetFocus(nt_types::narrow(h));
+            crate::focus::SetCapture(nt_types::narrow(h));
             send(h, BM_SETSTATE, 1, 0);
             0
         }
@@ -667,7 +708,7 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             0
         }
         BM_GETIMAGE | BM_SETIMAGE => 0,
-        _ => crate::DefWindowProcW(h, m, wp, lp),
+        _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 
@@ -687,6 +728,7 @@ const SS_BITMAP: u32 = 0xE;
 const SS_ETCHEDHORZ: u32 = 0x10;
 const SS_ETCHEDVERT: u32 = 0x11;
 const SS_ETCHEDFRAME: u32 = 0x12;
+const SS_REALSIZECONTROL: u32 = 0x40;
 const SS_NOPREFIX: u32 = 0x80;
 const SS_NOTIFY: u32 = 0x100;
 const SS_CENTERIMAGE: u32 = 0x200;
@@ -708,13 +750,13 @@ fn static_slot(h: u64) -> u64 {
 
 fn paint_static(h: u64, hdc: u64) {
     let style = style_of(h);
-    let parent = crate::state::GetParent(h);
+    let parent = crate::state::GetParent(nt_types::narrow(h));
     let brush = if parent != 0 { send(parent, WM_CTLCOLORSTATIC, hdc, h) } else { 0 };
     let mut r = rect_of(h);
     let disabled = style & WS_DISABLED != 0;
     if style & SS_SUNKEN != 0 {
         let mut b = r.abi();
-        crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 0xA, 0xF | 0x2000);
+        crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0xA, 0xF | 0x2000);
         r = Rc::from(b);
     }
     match static_type(style) {
@@ -739,7 +781,7 @@ fn paint_static(h: u64, hdc: u64) {
                 _ => 0xF,
             };
             let mut b = r.abi();
-            crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 6, flags);
+            crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 6, flags);
         }
         SS_ICON => {
             fill_brush(hdc, r, brush);
@@ -750,17 +792,17 @@ fn paint_static(h: u64, hdc: u64) {
                 } else {
                     (r.l, r.t, r.r - r.l, r.b - r.t)
                 };
-                crate::cursor::DrawIconEx(hdc, x, y, icon, w, hh, 0, 0, 3);
+                crate::cursor::DrawIconEx(nt_types::narrow(hdc), x, y, nt_types::narrow(icon), w, hh, 0, 0, 3);
             }
         }
         SS_OWNERDRAW => {
-            let id = crate::focus::GetDlgCtrlID(h) as u32;
+            let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
             let mut dis = DrawItemStruct {
                 ctl_type: 6,
                 ctl_id: id,
                 item_action: 1,
-                hwnd_item: h,
-                hdc,
+                hwnd_item: nt_types::narrow(h),
+                hdc: nt_types::narrow(hdc),
                 rc_item: r.abi(),
                 ..DrawItemStruct::default()
             };
@@ -768,14 +810,30 @@ fn paint_static(h: u64, hdc: u64) {
                 send(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
             }
         }
-        SS_BITMAP => fill_brush(hdc, r, brush),
+        SS_BITMAP => {
+            fill_brush(hdc, r, brush);
+            let bitmap = static_slot(h);
+            if let Some(size) = crate::drawstate::bitmap_size(bitmap) {
+                let client = (r.r - r.l, r.b - r.t);
+                let (at, to) = if style & SS_REALSIZECONTROL != 0 {
+                    ((r.l, r.t), client)
+                } else if style & SS_CENTERIMAGE != 0 {
+                    ((r.l + (client.0 - size.0) / 2, r.t + (client.1 - size.1) / 2), size)
+                } else {
+                    ((r.l, r.t), size)
+                };
+                crate::drawstate::draw_bitmap(hdc, bitmap, at, to, size);
+            }
+        }
         ty => {
             // Text: SS_LEFT, SS_CENTER, SS_RIGHT word-wrapped; SS_SIMPLE and
             // SS_LEFTNOWORDWRAP on one line each.
             fill_brush(hdc, r, brush);
             let font = static_slot(h);
             let old_font = if font != 0 { select(hdc, font) } else { 0 };
-            let old_mode = set_bk_mode(hdc, 1);
+            // The text's background is the parent's answer too: the DC is
+            // opaque in the colour WM_CTLCOLORSTATIC left, unless the
+            // parent made it transparent (D1141).
             if disabled {
                 set_text_color(hdc, crate::draw::GetSysColor(COLOR_GRAYTEXT as i32));
             }
@@ -803,7 +861,6 @@ fn paint_static(h: u64, hdc: u64) {
                 let mut tr = r;
                 draw_text(hdc, b.addr(), n, &mut tr, flags);
             }
-            set_bk_mode(hdc, old_mode);
             if old_font != 0 {
                 select(hdc, old_font);
             }
@@ -811,29 +868,54 @@ fn paint_static(h: u64, hdc: u64) {
     }
 }
 
+/// Give the bitmap static `h` its bitmap's size (Learn, SS_BITMAP: "The
+/// control ... ignores the specified width and height"), unless its style
+/// keeps its own.
+fn size_to_bitmap(h: u64, bitmap: u64) {
+    let style = style_of(h);
+    if static_type(style) != SS_BITMAP || style & (SS_CENTERIMAGE | SS_REALSIZECONTROL) != 0 {
+        return;
+    }
+    let Some((w, hh)) = crate::drawstate::bitmap_size(bitmap) else { return };
+    let client = rect_of(h);
+    if (client.r, client.b) == (w, hh) {
+        return;
+    }
+    // The window is larger than its client area by its borders.
+    let mut outer = Rect::default();
+    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut outer)));
+    let cx = w + (outer.right - outer.left) - client.r;
+    let cy = hh + (outer.bottom - outer.top) - client.b;
+    const NOMOVE_NOZORDER_NOACTIVATE: u32 = 0x16;
+    crate::geometry::SetWindowPos(nt_types::narrow(h), nt_types::narrow(0), 0, 0, cx, cy, NOMOVE_NOZORDER_NOACTIVATE);
+}
+
 /// The Static window procedure.
-pub extern "system" fn static_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn static_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     match m {
         WM_GETDLGCODE => DLGC_STATIC,
         WM_PAINT => {
             let mut ps = [0u8; 72];
-            let hdc = crate::BeginPaint(h, ptr::addr_of(&mut ps));
+            let hdc = crate::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
             if hdc != 0 {
                 paint_static(h, hdc);
-                crate::EndPaint(h, ptr::addr_of(&mut ps));
+                crate::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
             }
             0
         }
         WM_ERASEBKGND => 1,
         WM_NCHITTEST => {
             if style_of(h) & SS_NOTIFY != 0 {
-                crate::DefWindowProcW(h, m, wp, lp)
+                crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
             } else {
                 HTTRANSPARENT
             }
         }
         WM_SETTEXT => {
-            let v = crate::DefWindowProcW(h, m, wp, lp);
+            let v = crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp));
             repaint(h, 1, paint_static);
             v
         }
@@ -866,6 +948,7 @@ pub extern "system" fn static_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 return 0;
             }
             let old = crate::SetWindowLongPtrW(h, 0, image);
+            size_to_bitmap(h, image);
             invalidate(h, true);
             old
         }
@@ -884,6 +967,6 @@ pub extern "system" fn static_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             notify_parent(h, 1);
             0
         }
-        _ => crate::DefWindowProcW(h, m, wp, lp),
+        _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }

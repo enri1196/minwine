@@ -1,4 +1,4 @@
-//! Bounded PE32+ file resource extraction, shared with kernelbase through
+//! Bounded PE32 and PE32+ file resource extraction, shared with kernelbase through
 //! this crate (D682 item 5).
 //! No allocation, std, guest pointers or unsafe; offsets are checked slices.
 //! The public version subset is RT_VERSION/ID 1 without MUI merging (D181);
@@ -12,10 +12,10 @@
 use core::mem::offset_of;
 
 use crate::image::{
-    Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64,
-    IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, ImageDataDirectory, ImageHeaders, ImageResourceDataEntry,
-    ImageResourceDirStringU, ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader, OutOfBounds,
-    VS_FFI_SIGNATURE, VsFixedFileInfo,
+    Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_I386,
+    IMAGE_NT_SIGNATURE, ImageDataDirectory, ImageHeaders, ImageResourceDataEntry, ImageResourceDirStringU,
+    ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader, OutOfBounds, VS_FFI_SIGNATURE,
+    VsFixedFileInfo,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,8 +90,9 @@ struct Raw<'a> {
 
 /// The optional header up to the end of `DataDirectory[2]`, the resource
 /// directory: the least a file must have.
-const THROUGH_RESOURCES: usize =
-    Format::Pe32Plus.data_directory() + (IMAGE_DIRECTORY_ENTRY_RESOURCE as usize + 1) * size_of::<ImageDataDirectory>();
+const fn through_resources(format: Format) -> usize {
+    format.data_directory() + (IMAGE_DIRECTORY_ENTRY_RESOURCE as usize + 1) * size_of::<ImageDataDirectory>()
+}
 
 impl<'a> Raw<'a> {
     fn new(file: &'a [u8]) -> Result<Self, PeError> {
@@ -99,13 +100,16 @@ impl<'a> Raw<'a> {
             return Err(PeError::InvalidHeader);
         }
         let h = ImageHeaders::new(file, u64::from(ImageHeaders::e_lfanew(file, 0)?));
-        if h.signature()? != IMAGE_NT_SIGNATURE || h.machine()? != IMAGE_FILE_MACHINE_AMD64 {
-            return Err(PeError::InvalidHeader);
-        }
+        // A program of either width reads both widths' files (D1151).
+        let format = match (h.signature()?, h.machine()?) {
+            (IMAGE_NT_SIGNATURE, IMAGE_FILE_MACHINE_AMD64) => Format::Pe32Plus,
+            (IMAGE_NT_SIGNATURE, IMAGE_FILE_MACHINE_I386) => Format::Pe32,
+            _ => return Err(PeError::InvalidHeader),
+        };
         let opts = h.size_of_optional_header()?;
-        if usize::from(opts) < THROUGH_RESOURCES
-            || h.magic()? != IMAGE_NT_OPTIONAL_HDR64_MAGIC
-            || h.number_of_rva_and_sizes(Format::Pe32Plus)? <= IMAGE_DIRECTORY_ENTRY_RESOURCE
+        if usize::from(opts) < through_resources(format)
+            || Format::of(h.magic()?) != Some(format)
+            || h.number_of_rva_and_sizes(format)? <= IMAGE_DIRECTORY_ENTRY_RESOURCE
         {
             return Err(PeError::InvalidHeader);
         }
@@ -116,7 +120,7 @@ impl<'a> Raw<'a> {
             return Err(PeError::InvalidHeader);
         }
         span(file, sections as usize, size_of::<ImageSectionHeader>() * count)?;
-        let res = h.data_directory(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_RESOURCE)?;
+        let res = h.data_directory(format, IMAGE_DIRECTORY_ENTRY_RESOURCE)?;
         Ok(Raw { file, headers: h, sections, count, res: (res.virtual_address, res.size) })
     }
 
@@ -435,6 +439,7 @@ fn version_node(block: &[u8], at: usize, end: usize) -> Option<(usize, u32, usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image::IMAGE_NT_OPTIONAL_HDR64_MAGIC;
     /// A node: header, key, value (text in units or bytes), children.
     fn node(key: &str, text: bool, value: &[u8], value_len: u16, children: &[u8]) -> std::vec::Vec<u8> {
         let mut v = std::vec![0u8; 6];
@@ -594,6 +599,34 @@ mod tests {
             f.extend_from_slice(&rsrc);
         }
         f
+    }
+
+    /// [`image`] as an i386 PE32 file: the optional header is 16 bytes
+    /// shorter, so the section table moves down.
+    fn image32(raw: Option<u32>) -> std::vec::Vec<u8> {
+        let mut f = image(raw);
+        f[0x44..0x46].copy_from_slice(&IMAGE_FILE_MACHINE_I386.to_le_bytes());
+        f[0x54..0x56].copy_from_slice(&224u16.to_le_bytes());
+        f[0x58..0x5A].copy_from_slice(&crate::image::IMAGE_NT_OPTIONAL_HDR32_MAGIC.to_le_bytes());
+        // NumberOfRvaAndSizes and the directories, then the sections.
+        f.copy_within(0x58 + 108..0x148 + 2 * 40, 0x58 + 92);
+        f
+    }
+
+    #[test]
+    fn a_pe32_file_answers_as_a_pe32_plus_one() {
+        extern crate std;
+        let (long, short) = (image(Some(0x4_0000)), image32(Some(0x4_0000)));
+        assert_eq!(version(&short), version(&long));
+        let (a, b) = (resource_ranges(&long).unwrap(), resource_ranges(&short).unwrap());
+        assert_eq!(b.headers, a.headers - 16);
+        assert_eq!(b.section.unwrap().offset, a.section.unwrap().offset);
+        assert_eq!(b.section.unwrap().pointer_at, a.section.unwrap().pointer_at - 16);
+        assert_eq!(version(&image32(None)), Err(PeError::MissingResource));
+        // A machine of one width with the other's optional header.
+        let mut mixed = image32(Some(0x4_0000));
+        mixed[0x44..0x46].copy_from_slice(&IMAGE_FILE_MACHINE_AMD64.to_le_bytes());
+        assert_eq!(version(&mixed), Err(PeError::InvalidHeader));
     }
 
     #[test]

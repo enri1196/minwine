@@ -8,6 +8,9 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use guest_common::ptr::GuestPtr;
+use nt_types::abi::OsVersionInfoExW;
+use nt_types::{Ptr, SPtr};
 mod imports;
 
 use imports as k;
@@ -34,7 +37,8 @@ fn is_directory(attrs: impl FnOnce() -> u32) -> u32 {
 
 /// `BOOL PathIsDirectoryW(LPCWSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsDirectoryW(path: u64) -> u32 {
+pub extern "system" fn PathIsDirectoryW(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -43,7 +47,8 @@ pub extern "system" fn PathIsDirectoryW(path: u64) -> u32 {
 
 /// `BOOL PathIsDirectoryA(LPCSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
+pub extern "system" fn PathIsDirectoryA(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -56,7 +61,8 @@ pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
 /// mounts no network drive (`GetDriveType` is never `DRIVE_REMOTE`), so the
 /// answer is `PathIsUNCW`'s. NULL is FALSE (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsNetworkPathW(path: u64) -> u32 {
+pub extern "system" fn PathIsNetworkPathW(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -65,7 +71,8 @@ pub extern "system" fn PathIsNetworkPathW(path: u64) -> u32 {
 
 /// `BOOL PathIsNetworkPathA(LPCSTR pszPath)`: `PathIsUNCA`'s answer.
 #[unsafe(no_mangle)]
-pub extern "system" fn PathIsNetworkPathA(path: u64) -> u32 {
+pub extern "system" fn PathIsNetworkPathA(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return 0;
     }
@@ -76,7 +83,10 @@ pub extern "system" fn PathIsNetworkPathA(path: u64) -> u32 {
 /// WORD *pwSaturation)` (D738): `shell::color`'s values; a NULL pointer
 /// is not written (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn ColorRGBToHLS(rgb: u32, hue: u64, lum: u64, sat: u64) {
+pub extern "system" fn ColorRGBToHLS(rgb: u32, hue: Ptr, lum: Ptr, sat: Ptr) {
+    let hue = nt_types::wide(hue);
+    let lum = nt_types::wide(lum);
+    let sat = nt_types::wide(sat);
     let (h, l, s) = shell::color::rgb_to_hls(rgb);
     for (p, v) in [(hue, h), (lum, l), (sat, s)] {
         if p != 0 {
@@ -126,7 +136,9 @@ impl shell::text::Text for Wide {
 /// shlwapi's alone, as on Windows. `shell::matchspec` decides; NULL is
 /// FALSE (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathMatchSpecW(file: u64, spec: u64) -> u32 {
+pub extern "system" fn PathMatchSpecW(file: SPtr, spec: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let spec = nt_types::wide(spec);
     if file == 0 || spec == 0 {
         return 0;
     }
@@ -158,7 +170,9 @@ fn ansi_units(s: u64) -> Option<Units> {
 /// FALSE (inferred, as the W form); a string longer than 4095 units is
 /// FALSE (`limit path-match-spec-a-length`).
 #[unsafe(no_mangle)]
-pub extern "system" fn PathMatchSpecA(file: u64, spec: u64) -> u32 {
+pub extern "system" fn PathMatchSpecA(file: SPtr, spec: Ptr) -> u32 {
+    let file = nt_types::wide_s(file);
+    let spec = nt_types::wide(spec);
     if file == 0 || spec == 0 {
         return 0;
     }
@@ -306,7 +320,11 @@ fn assoc_command(flags: u32, assoc: u64, extra: u64) -> Result<Buf, u32> {
 /// `ASSOCSTR_COMMAND` from `HKEY_CLASSES_ROOT`; the other strings are
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit assoc-strings`).
 #[unsafe(no_mangle)]
-pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: u64, extra: u64, out: u64, pcch: u64) -> u32 {
+pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: Ptr, extra: Ptr, out: Ptr, pcch: Ptr) -> u32 {
+    let assoc = nt_types::wide(assoc);
+    let extra = nt_types::wide(extra);
+    let out = nt_types::wide(out);
+    let pcch = nt_types::wide(pcch);
     if assoc == 0 || pcch == 0 {
         return E_INVALIDARG;
     }
@@ -340,3 +358,43 @@ pub extern "system" fn AssocQueryStringW(flags: u32, what: u32, assoc: u64, extr
     guest_common::ptr::write_u32(pcch, (n + 1) as u32);
     0
 }
+
+/// `BOOL IsOS(DWORD dwOS)`, also ordinal 437 (D1142): installers ask it
+/// with `OS_WOW6432`. The questions about Windows 9x, Windows 2000's
+/// editions, embedded Windows, and logon and server features minwine does
+/// not have are FALSE.
+pub extern "system" fn IsOS(os: u32) -> u32 {
+    /// `VER_NT_WORKSTATION`.
+    const WORKSTATION: u8 = 1;
+    let mut info = OsVersionInfoExW {
+        os_version_info_size: size_of::<OsVersionInfoExW>() as u32,
+        major_version: 0,
+        minor_version: 0,
+        build_number: 0,
+        platform_id: 0,
+        csd_version: [0; 128],
+        service_pack_major: 0,
+        service_pack_minor: 0,
+        suite_mask: 0,
+        product_type: WORKSTATION,
+        reserved: 0,
+    };
+    k::GetVersionExW(GuestPtr::of(&mut info).addr());
+    let is = match os {
+        // OS_NT, OS_NT4ORGREATER, OS_WIN2000ORGREATER and OS_XPORGREATER.
+        1 | 3 | 7 | 18 => true,
+        // OS_PROFESSIONAL: a workstation, not the home edition
+        // (VER_SUITE_PERSONAL, OS_HOME).
+        19 => info.product_type == WORKSTATION && info.suite_mask & 0x200 != 0,
+        20 => info.product_type == WORKSTATION && info.suite_mask & 0x200 == 0,
+        // OS_ANYSERVER.
+        29 => info.product_type != WORKSTATION,
+        // OS_WOW6432: is this 32-bit code under WOW64?
+        30 => cfg!(target_pointer_width = "32"),
+        _ => false,
+    };
+    u32::from(is)
+}
+
+// At Windows' ordinal, 437 (D1142).
+guest_common::own_entry! { IsOS }

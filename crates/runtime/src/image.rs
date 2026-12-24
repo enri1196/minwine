@@ -57,8 +57,9 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// Validate the headers ([`pe::parse`]).
-    pub fn new(file: ImageFile) -> Result<Opened, RunError> {
+    /// Validate the headers: [`pe::parse`], or [`pe::parse_x86`] for an
+    /// image of a WoW64 process (D1126).
+    pub fn new(file: ImageFile, wow64: bool) -> Result<Opened, RunError> {
         let bytes = match file {
             ImageFile::Bytes(b) => b,
             ImageFile::File(f) => {
@@ -66,7 +67,8 @@ impl Opened {
                 let mut start = [0u8; START];
                 let start = &mut start[..len.min(START)];
                 read(&f, 0, start)?;
-                if let Ok(image) = pe::parse_start(start, len) {
+                // A PE32 image is always read whole.
+                if !wow64 && let Ok(image) = pe::parse_start(start, len) {
                     return Ok(Opened { image, file: ImageFile::File(f) });
                 }
                 // Refused, or longer headers: the whole file tells.
@@ -75,7 +77,7 @@ impl Opened {
                 bytes
             }
         };
-        let image = pe::parse(&bytes).map_err(LoadError::Pe)?;
+        let image = if wow64 { pe::parse_x86(&bytes) } else { pe::parse(&bytes) }.map_err(LoadError::Pe)?;
         Ok(Opened { image, file: ImageFile::Bytes(bytes) })
     }
 

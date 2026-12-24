@@ -14,7 +14,7 @@
 //! hole.
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x20, no_padding, plain)]
     /// `WAVEHDR` (`mmeapi.h`, packed 1). Before: `crates/winmm` `wave.rs`'s
     /// `HDR_DATA` 0, `HDR_LENGTH` 8, `HDR_FLAGS` 24, `HDR_LOOPS` 28 and
     /// `HDR_RESERVED` 40, `mme.rs`'s `HDR_FLAGS_OFFSET` 24 and
@@ -23,27 +23,27 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct WaveHdr {
         /// `lpData`.
-        pub data: u64 = 0,
+        pub data: crate::Ptr = 0 | 0x0,
         /// `dwBufferLength`.
-        pub buffer_length: u32 = 8,
+        pub buffer_length: u32 = 8 | 0x4,
         /// `dwBytesRecorded`.
-        pub bytes_recorded: u32 = 12,
+        pub bytes_recorded: u32 = 12 | 0x8,
         /// `dwUser`, the program's.
-        pub user: u64 = 16,
+        pub user: crate::Ptr = 16 | 0xC,
         /// `dwFlags` (`WHDR_*`).
-        pub flags: u32 = 24,
+        pub flags: u32 = 24 | 0x10,
         /// `dwLoops`.
-        pub loops: u32 = 28,
+        pub loops: u32 = 28 | 0x14,
         /// `lpNext`, reserved: winmm leaves it as the program wrote it.
-        pub next: u64 = 32,
+        pub next: crate::Ptr = 32 | 0x18,
         /// `reserved`: winmm's queue link while the header is queued (D514
         /// item 1).
-        pub reserved: u64 = 40,
+        pub reserved: crate::Ptr = 40 | 0x1C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 112, no_padding, plain)]
+    #[layout(size = 112, x86 = 0x40, no_padding, plain)]
     /// `MIDIHDR` (`mmeapi.h`, packed 1: `lpNext` at 28, not 32). Before:
     /// `crates/winmm` `mme.rs`'s `MIDIHDR_SIZE` 112 (Windows accepted 112,
     /// r1 `midi-handle-*-long 64`) and `HDR_FLAGS_OFFSET` 24.
@@ -51,23 +51,23 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MidiHdr {
         /// `lpData`.
-        pub data: u64 = 0,
+        pub data: crate::Ptr = 0 | 0x0,
         /// `dwBufferLength`.
-        pub buffer_length: u32 = 8,
+        pub buffer_length: u32 = 8 | 0x4,
         /// `dwBytesRecorded`.
-        pub bytes_recorded: u32 = 12,
+        pub bytes_recorded: u32 = 12 | 0x8,
         /// `dwUser`.
-        pub user: u64 = 16,
+        pub user: crate::Ptr = 16 | 0xC,
         /// `dwFlags` (`MHDR_*`), at 24 as `WAVEHDR`'s.
-        pub flags: u32 = 24,
+        pub flags: u32 = 24 | 0x10,
         /// `lpNext`.
-        pub next: u64 = 28,
+        pub next: crate::Ptr = 28 | 0x14,
         /// `reserved`.
-        pub reserved: u64 = 36,
+        pub reserved: crate::Ptr = 36 | 0x18,
         /// `dwOffset`.
-        pub offset: u32 = 44,
+        pub offset: u32 = 44 | 0x1C,
         /// `dwReserved[8]`.
-        pub reserved_tail: [u64; 8] = 48,
+        pub reserved_tail: [crate::Ptr; 8] = 48 | 0x20,
     }
 }
 

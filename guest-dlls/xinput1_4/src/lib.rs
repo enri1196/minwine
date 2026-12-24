@@ -49,6 +49,7 @@ guest_common::own_entry! {
 }
 
 use core::mem::size_of;
+use nt_types::Ptr;
 
 use guest_common::ptr;
 use nt_types::abi::{XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputKeystroke, XInputState};
@@ -131,21 +132,24 @@ fn get_state(index: u32, out: u64, selector: u64) -> u32 {
 
 /// `DWORD XInputGetState(DWORD dwUserIndex, XINPUT_STATE *pState)`: the
 /// 16-byte XINPUT_STATE, without the Guide button.
-pub extern "system" fn XInputGetState(index: u32, out: u64) -> u32 {
+pub extern "system" fn XInputGetState(index: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     get_state(index, out, sel::STATE)
 }
 
 /// Ordinal 100, `DWORD XInputGetStateEx(DWORD dwUserIndex, XINPUT_STATE
 /// *pState)`: the same, with the Guide button (0x0400). No name, as on
 /// Windows.
-pub extern "system" fn XInputGetStateEx(index: u32, out: u64) -> u32 {
+pub extern "system" fn XInputGetStateEx(index: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     get_state(index, out, sel::STATE_EX)
 }
 
 /// `DWORD XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION
 /// *pVibration)`: the vibration is read (by the operation) only for a
 /// connected slot.
-pub extern "system" fn XInputSetState(index: u32, vibration: u64) -> u32 {
+pub extern "system" fn XInputSetState(index: u32, vibration: Ptr) -> u32 {
+    let vibration = nt_types::wide(vibration);
     if bad_index(index) || vibration == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
@@ -172,7 +176,8 @@ fn caps(index: u32, flags: u32, out: u64, selector: u64, buf: &mut [u8]) -> u32 
 
 /// `DWORD XInputGetCapabilities(DWORD dwUserIndex, DWORD dwFlags,
 /// XINPUT_CAPABILITIES *pCapabilities)`: 20 bytes.
-pub extern "system" fn XInputGetCapabilities(index: u32, flags: u32, out: u64) -> u32 {
+pub extern "system" fn XInputGetCapabilities(index: u32, flags: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if bad_index(index) {
         return ERROR_BAD_ARGUMENTS;
     }
@@ -184,7 +189,8 @@ pub extern "system" fn XInputGetCapabilities(index: u32, flags: u32, out: u64) -
 /// DWORD dwFlags, XINPUT_CAPABILITIES_EX *pCapabilities)`: 32 bytes. The
 /// index comes first, then `a`, which must be 1 (else ERROR_INVALID_DATA,
 /// r1 `capsex-*`). No name, as on Windows.
-pub extern "system" fn XInputGetCapabilitiesEx(a: u32, index: u32, flags: u32, out: u64) -> u32 {
+pub extern "system" fn XInputGetCapabilitiesEx(a: u32, index: u32, flags: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if bad_index(index) {
         return ERROR_BAD_ARGUMENTS;
     }
@@ -205,7 +211,8 @@ pub extern "system" fn XInputEnable(enable: u32) {
 /// XINPUT_BATTERY_INFORMATION *pBatteryInformation)`: 2 bytes, written for
 /// an empty slot too (BATTERY_TYPE_DISCONNECTED, r1 `battery-0-0`). Any
 /// device type is taken.
-pub extern "system" fn XInputGetBatteryInformation(index: u32, device: u8, out: u64) -> u32 {
+pub extern "system" fn XInputGetBatteryInformation(index: u32, device: u8, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if bad_index(index) || out == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
@@ -219,7 +226,8 @@ pub extern "system" fn XInputGetBatteryInformation(index: u32, device: u8, out: 
 /// PXINPUT_KEYSTROKE pKeystroke)`: the 8-byte XINPUT_KEYSTROKE (D456);
 /// XUSER_INDEX_ANY takes the oldest of any slot. The reserved argument is
 /// ignored.
-pub extern "system" fn XInputGetKeystroke(index: u32, _reserved: u32, out: u64) -> u32 {
+pub extern "system" fn XInputGetKeystroke(index: u32, _reserved: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if (bad_index(index) && index != INDEX_ANY) || out == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
@@ -232,7 +240,11 @@ pub extern "system" fn XInputGetKeystroke(index: u32, _reserved: u32, out: u64) 
 /// *pCaptureCount)`: a buffer needs its count and one count is needed (r1,
 /// D456). A connected pad has no headset: both counts 0, an empty string in
 /// a buffer of a unit or more. Not gated by XInputEnable.
-pub extern "system" fn XInputGetAudioDeviceIds(index: u32, rb: u64, rc: u64, cb: u64, cc: u64) -> u32 {
+pub extern "system" fn XInputGetAudioDeviceIds(index: u32, rb: Ptr, rc: Ptr, cb: Ptr, cc: Ptr) -> u32 {
+    let rb = nt_types::wide(rb);
+    let rc = nt_types::wide(rc);
+    let cb = nt_types::wide(cb);
+    let cc = nt_types::wide(cc);
     if bad_index(index) || (rc == 0 && cc == 0) || (rb != 0 && rc == 0) || (cb != 0 && cc == 0) {
         return ERROR_BAD_ARGUMENTS;
     }

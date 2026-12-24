@@ -19,7 +19,8 @@
 //!   thunks in [`ptr`];
 //! - [`string`]: the stateless string and memory functions; `memset` and
 //!   `strlen` are guest-common's assembly, exported by `exports.def`
-//!   aliases.
+//!   aliases;
+//! - `vc6`: what only 32-bit programs import (D1150).
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]); stateless
 //! logic is in `crates/crt`.
@@ -43,6 +44,10 @@ pub mod startup;
 pub mod stdio;
 pub mod string;
 pub mod utility;
+#[cfg(target_arch = "x86")]
+mod vc6;
+
+use nt_types::Ptr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -58,7 +63,8 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 /// unless `_exit` or `_amsg_exit` ended the process (D121); `FreeLibrary`
 /// (a detach with `reserved` NULL) also gives the FLS slot back, so its
 /// callback is not called after msvcrt is unloaded.
-extern "system" fn dll_main(_instance: u64, reason: u32, reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
+    let reserved = nt_types::wide(reserved);
     match reason {
         DLL_PROCESS_ATTACH => {
             heap::init();

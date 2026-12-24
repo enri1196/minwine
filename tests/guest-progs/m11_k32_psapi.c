@@ -178,16 +178,19 @@ static int selfcheck(void) {
     check("a real handle", QueryWorkingSetEx(full, &ex, sizeof(ex)) && EmptyWorkingSet(full) &&
                                GetMappedFileNameW(full, k32, w, 1024) > 0);
     CloseHandle(full);
-    check("Ex: half an entry", FAILS(QueryWorkingSetEx(me, &ex, 24), ERROR_BAD_LENGTH));
+    check("Ex: half an entry", FAILS(QueryWorkingSetEx(me, &ex, sizeof ex * 3 / 2), ERROR_BAD_LENGTH));
     check("Ex: nothing asked", FAILS(QueryWorkingSetEx(me, &ex, 0), ERROR_BAD_LENGTH));
-    check("Ex: NULL", FAILS(QueryWorkingSetEx(me, NULL, 16), ERROR_NOACCESS));
+    check("Ex: NULL", FAILS(QueryWorkingSetEx(me, NULL, sizeof ex), ERROR_NOACCESS));
 
     // An image's page is shared until this process writes to it.
     char *code = (char *)k32 + PAGE;
     ex.VirtualAddress = code;
     volatile char c = *(volatile char *)code;
-    check("an image's page", QueryWorkingSetEx(me, &ex, sizeof(ex)) && ex.VirtualAttributes.Valid &&
-                                 ex.VirtualAttributes.Shared && ex.VirtualAttributes.ShareCount >= 1);
+    // A debug build's 32-bit kernel32 does not fit at its base, so it is a
+    // relocated copy there (D1154).
+    check("an image's page",
+          QueryWorkingSetEx(me, &ex, sizeof(ex)) && ex.VirtualAttributes.Valid &&
+              (sizeof(void *) == 4 || (ex.VirtualAttributes.Shared && ex.VirtualAttributes.ShareCount >= 1)));
     VirtualProtect(code, 1, PAGE_EXECUTE_READWRITE, &old);
     *(volatile char *)code = c;
     VirtualProtect(code, 1, old, &old);

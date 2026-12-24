@@ -6,6 +6,7 @@
 //! ([`crate::wave::service`]).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crate::imports as k;
 use crate::ptr::{self, call1};
@@ -131,7 +132,7 @@ pub fn run(f: u64, arg: u64) -> Option<u64> {
 }
 
 /// The worker (D513 item 2).
-extern "system" fn thread(_param: u64) -> u32 {
+extern "system" fn thread(_param: Ptr) -> u32 {
     let ok = com::init();
     if ok.is_err() {
         base::once(16, &[b"winmm: COM or mmdevapi is not available to waveOut; waveOut has no device (D513)"]);

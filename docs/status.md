@@ -1562,9 +1562,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MsiProcessMessage`, `MsiFormatRecord`, `MsiEvaluateCondition`), and
   their return codes map as documented. msi.dll exports every function at
   Windows' ordinal (run 49670324904). Self-checking case
-  `m11_msi_custom_action`, on our own 64-bit DLL. A 32-bit custom action
-  DLL fails visibly (error 193) until WoW64: so does the Visual C++
-  package's WixDependencyCheck.
+  `m11_msi_custom_action`, on our own 64-bit DLL. A DLL of the other width
+  than the installing process runs in the `msiexec.exe` of its own (D1151), as
+  the Visual C++ package's 32-bit WixDependencyCheck does. Case
+  `m11_msi_custom_action_dll32`.
 - EXE custom actions (M11, installer slice 4b, D932): types 2, 18, 34 and 50
   run as child processes through `CreateProcessW`. A nonzero exit code fails
   the install unless Continue is set. Types 2, 18 and 50 run in System32, as on
@@ -2133,6 +2134,135 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m10_box_text_selfcheck`.
 - A global hook whose module is not loaded is refused with 126 (M10, D1097), as a native
   run shows.
+- 32-bit programs, WoW64 slice 1 (M11, D875, D1124 to D1130): an i386 exe
+  runs in the same host process and thread, its code under selector `0x23`
+  with an LDT FS whose base is the TEB32, entering the host through the
+  transition page at `0x7FFD_0000` (D1125, D1128). The VA manager keeps the
+  process below its 32-bit limit; the loader's WoW64 mode loads PE32 DLLs
+  from `Windows\SysWOW64` with 4-byte IAT slots; the PEB32, TEB32 and
+  32-bit process parameters follow native run 49924811442 (D1128). The
+  i686 ntdll, kernelbase and kernel32 are the same crates, partly ported
+  (D1126, D1127, D1129). Converted calls: `NtClose`, `NtTerminateProcess`,
+  `NtTerminateThread`, `NtYieldExecution`, `LdrShutdownProcess`,
+  `MinwineLog`, and synchronous `NtWriteFile` / `NtReadFile` with a 32-bit
+  `IO_STATUS_BLOCK`. Case `m11_wow64_hello` (golden from Wine 11.21's own
+  WoW64).
+- 32-bit programs, WoW64 slice 2 (M11, D1131, D1132): every call the i686
+  ntdll, kernelbase and kernel32 make goes through nt-abi's widening thunks
+  into the x64 handlers, with the information classes that differ converted
+  one by one. 32-bit threads (`RtlUserThreadStart`), the default thread pool,
+  SEH (vectored handlers and `fs:[0]` frames, faults delivered as x86 frames),
+  static TLS with its callbacks, 32-bit child processes, System32 to
+  SysWOW64 redirection with `Wow64DisableWow64FsRedirection`, the registry's
+  32-bit view by default (seed level 18's `Wow6432Node` `CurrentVersion`
+  keys), the WoW64 environment and system information. Case
+  `m11_wow64_kernel32` checks them against native runs 49922160311 and
+  49924811442. `IsWow64Process` answers for every process of the prefix, in
+  both widths (D1152, case `m11_environment_width`). Not yet: another thread's
+  x86 `CONTEXT`, which fails visibly (D1132).
+- 32-bit programs, WoW64 slice 4 (M11, D1133, D1134): the DLLs installers
+  import before a CRT. bcryptprimitives, advapi32, gdi32, user32, combase,
+  ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
+  for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
+  calls convert the x86 structures. user32 also exports `wsprintfA` and
+  `wvsprintfA` in both widths. Case `m11_wow64_user32`.
+- 32-bit programs, overlapped I/O and real installers' stubs (M11, D1135): a
+  request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
+  `CancelIoEx` finds it, job limits and the processor records have their x86
+  layouts, a missing export binds to a fail-closed thunk, and an exe without
+  relocations always gets its base. Case `m11_wow64_async`.
+- What installers call first (M11, D1136), in both widths: `SHFileOperationA/W`
+  (deletions are permanent: there is no Recycle Bin), `SHGetFileInfoA/W`
+  without icons, `CharNext`/`CharPrev`, `CreateBrushIndirect`,
+  `EnumCalendarInfoW` and shfolder.dll; kernel32's Interlocked functions for
+  32-bit programs. A crash in a 32-bit program ends it with the exception's
+  code. The Notepad++ 8.9.9 installer (NSIS, 32-bit) installs with `/S`.
+  Cases `m11_shell_files` and `m11_wow64_shell`.
+- 32-bit programs, WoW64 slice 5 (M11, D1137): bcrypt, crypt32, wintrust,
+  wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version and
+  dbghelp for i686, and mpr.dll, which knows no network, in both widths. A
+  32-bit stack walk follows saved EBPs; a 32-bit minidump is not written
+  yet. Cases `m11_wow64_crypto`, `m11_wow64_certs` and `m11_wow64_message`.
+- `ShellExecute` starts programs (M11, D1138), and `runas` or a
+  `requireAdministrator` manifest runs them elevated, which only their token
+  shows; no document, URL or registered file type opens. `CreateProcess`
+  passes `wShowWindow` on. Cases `m11_shell_execute` and
+  `m11_wow64_execute`.
+- What installers ask for while they set up (M11, D1139): WinMerge's Inno
+  Setup installer and its uninstaller run to completion silently. Shell links
+  (`CLSID_ShellLink`, saved and loaded as `.lnk` files, which
+  `ShellExecute` follows); minwine's own `regsvr32.exe` in System32 and
+  SysWOW64; icons from files (`ExtractIcon(Ex)`, `PrivateExtractIcons`,
+  `LoadImage` with `LR_LOADFROMFILE`); gdi32's arcs, region painting, flood
+  fills and `MaskBlt`; uxtheme's whole theme API with visual styles off.
+  `CreateProcess` from 32-bit code follows the System32 redirection. Type
+  libraries are missing, so a DLL that registers one fails to register.
+  Cases `m11_gdi_areas`, `m11_setup_calls`, `m11_shell_link`,
+  `m11_regsvr32`, `m11_wow64_gdi`, `m11_wow64_setup`, `m11_wow64_link` and
+  `m11_wow64_regsvr32`.
+- What an installer's pages show (M11, D1141, D1142): the Notepad++ (NSIS)
+  installer runs from its language box to its last page with the mouse.
+  Buttons and dialogs keep the fonts they are given, statics show bitmaps,
+  group boxes leave the controls in them alone, `RedrawWindow` and
+  `UpdateWindow` paint children, and a hidden page draws nothing. comctl32
+  has the list view, header, tree view and progress bar; label editing,
+  groups and tiles are missing. Cases `m11_dialog_look`, `m11_list_tree` and
+  their `m11_wow64_` twins.
+- 32-bit programs, what the project's own tests found built for x86 (M11,
+  D1143): user APCs (`QueueUserAPC`, I/O completion routines, timers),
+  Toolhelp's process list, a child's handle list, image views,
+  `CryptGenRandom`, `CopyFile2`'s callbacks and the crash report's call
+  stack. `check-guest-binaries` compares what the 32-bit DLLs pass each other
+  with what they take. Cases `m11_process_calls`, and `m11_wow64_process_calls`,
+  `_pipes`, `_copyfile`, `_iocp`, `_dirnotify`, `_timer` and `_dpapi`.
+- RichEdit (M11, D1144): riched20.dll and msftedit.dll in both widths, a text
+  control in one font and colour that reads plain text and the text of RTF
+  documents. The licence and information pages of NSIS and Inno Setup
+  installers show and scroll. No formatted runs, links or objects. Cases
+  `m11_richedit` and `m11_wow64_richedit`.
+- `SHBrowseForFolder` (M11, D1145), the Browse button of NSIS installers: a tree of
+  This PC, its drives and folders, with the program's callback and root, a
+  name box and "Make New Folder". `SHParseDisplayName` and
+  `ILCreateFromPath`. Cases `m11_browse` and `m11_wow64_browse`.
+- 32-bit programs, sockets and the small system DLLs (M11, D1146): ws2_32,
+  wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt,
+  imagehlp, cfgmgr32 and cryptsp, each with what its 64-bit build has. Cases
+  `m11_wow64_winsock`, `_wsa_overlapped`, `_winsock_database`,
+  `_winsock_address_text` and `m11_wow64_small_dlls`.
+- 32-bit programs, sound (M11, D1147): winmm (the time functions, waveOut and
+  PlaySound) and mmdevapi (WASAPI's shared mode). xaudio2_9 is 64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
+  `_playsound`, `_mmdevice` and `m11_wow64_wasapi*`.
+- 32-bit programs, five more DLLs (M11, D1148): usp10, setupapi, winhttp and
+  gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
+  binding functions (its server and MIDL stubs are 64-bit only). Cases
+  `m11_wow64_usp10`, `_setupapi`, `_winhttp*`, `_gdiplus` and `_rpc`.
+- 32-bit programs, OpenGL (M11, D1149): Mesa's x86 `opengl32.dll`, always on
+  the processor (llvmpipe), since there is no 32-bit Vulkan. The package and the
+  Steam compatibility tool hold the 32-bit DLLs. A child of the other width
+  gets its own `PROCESSOR_ARCHITECTURE` and `ProgramFiles`. Cases
+  `m11_wow64_gl*` and `m11_environment_width`.
+- 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
+  `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
+  programs import. The x86 compilers' `__try` and C++ exceptions, the x87
+  control word and `_CI*` functions, and descriptors inherited by a 32-bit
+  child work. `msvcp140.dll` is still 64-bit only. Cases `m11_wow64_crt_*`,
+  `_msvcrt_*`, `_cxxeh*`, `_seh`, `_seh4` and `_math_smoke`.
+- 32-bit programs, the last DLLs installers use (M11, D1151): msi and
+  `msiexec.exe`, so that a 32-bit setup program installs 32-bit and 64-bit
+  packages, with custom actions of either width; DirectInput, XInput, HID,
+  DirectSound, avrt, tbs and ntdsapi. The Visual C++ x64 runtime package
+  uninstalls without `IGNOREDEPENDENCIES=ALL`. Programs of both widths read the
+  version of a 32-bit file, and `MsiGetFeatureState` and
+  `MsiGetComponentState` answer. Cases `m11_wow64_msi_*`,
+  `_dinput_scripted`, `_xinput_*`, `_hid_scripted`, `_dsound*`,
+  `_tbs_ntdsapi` and `_delayload`. 32-bit `GetWriteWatch` works too (D1152).
+  A 32-bit program's manifest counts as a 64-bit one's does: Common Controls 6 for
+  x86, the UTF-8 code page, the version answer and activation contexts (D1153, case
+  `m11_wow64_actctx`).
+- 32-bit programs, kernel32's newer functions (M11, D1154): what D1106 to
+  D1122 added works in 32-bit programs too, except another thread's registers
+  and the XSTATE functions. A 32-bit thread can be suspended and ended from
+  another. Cases `m11_wow64_k32_*` and `m11_wow64_suspend`.
 - CPU sets, processor groups and cycle times (M11, D1107): the CPU sets of a
   thread and of the process are recorded and read back; threads stay where Linux
   puts them. `QueryThreadCycleTime` and its relatives count CPU time at the
@@ -2187,6 +2317,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
 ## Open
 
+- 32-bit programs (WoW64, M11) lack:
+  - Direct3D, vulkan-1, xaudio2_9, msvcp140 and type libraries for i686;
+  - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
+    `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few
+    more, which fail visibly (D1132, D1135);
+  - the up-down, hot key, animation and `ComboBoxEx32` controls, in both
+    widths.
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check

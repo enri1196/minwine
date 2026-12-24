@@ -159,7 +159,7 @@ pub(crate) fn dpi_rect_slot() -> GuestPtr<nt_types::abi::Rect> {
 #[cfg(windows)]
 use crate::proc::{fatal_handler, swallow_handler};
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -225,7 +225,7 @@ minwine_user32_caught:
     swallow = sym swallow_handler,
 );
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 unsafe extern "system" {
     fn minwine_user32_call_fatal(args: *mut [u64; 6]) -> u64;
     fn minwine_user32_call_swallow(args: *mut [u64; 6]) -> u64;
@@ -236,7 +236,12 @@ unsafe extern "system" {
 /// process) or the swallowing frame: `None` if an exception left it and
 /// was swallowed (its frames unwound).
 pub fn guarded_call4(fatal: bool, f: u64, a: u64, b: u64, c: u64, d: u64) -> Option<u64> {
-    #[cfg(windows)]
+    #[cfg(all(windows, target_arch = "x86"))]
+    {
+        let handler = if fatal { fatal_handler } else { swallow_handler };
+        guarded_call32(handler, f, [a, b, c, d].map(nt_types::narrow)).ok()
+    }
+    #[cfg(all(windows, not(target_arch = "x86")))]
     {
         let mut args = [f, a, b, c, d, 0];
         // SAFETY: the stubs call `f` with the Win64 convention and four
@@ -256,6 +261,7 @@ pub fn guarded_call4(fatal: bool, f: u64, a: u64, b: u64, c: u64, d: u64) -> Opt
 }
 
 /// Where the swallowing handler unwinds to.
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn caught_landing() -> u64 {
     #[cfg(windows)]
@@ -268,11 +274,12 @@ pub fn caught_landing() -> u64 {
     }
 }
 
-// wsprintfW (M9 Task 26, D387): a C variadic function. Its arguments after
+// wsprintfW (M9 Task 26, D387) and wsprintfA (D1134): C variadic functions.
+// Their arguments after
 // the format are where the x64 convention puts them, the four register
 // arguments spilled to their home slots first, so the third argument's
-// home slot starts the list wvsprintfW reads.
-#[cfg(windows)]
+// home slot starts the list wvsprintf reads.
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -292,4 +299,67 @@ wsprintfW:
     .ascii " -export:wsprintfW"
 "#,
     target = sym crate::text::wvsprintfW,
+);
+#[cfg(all(windows, not(target_arch = "x86")))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl wsprintfA
+    .def wsprintfA; .scl 2; .type 32; .endef
+    .p2align 4
+wsprintfA:
+    mov [rsp + 8], rcx
+    mov [rsp + 16], rdx
+    mov [rsp + 24], r8
+    mov [rsp + 32], r9
+    lea r8, [rsp + 24]
+    jmp {target}
+
+    // rustc exports only Rust items (D12).
+    .section .drectve,"yni"
+    .ascii " -export:wsprintfA"
+"#,
+    target = sym crate::text::wvsprintfA,
+);
+// On x86 the arguments are on the stack already: the list starts after the
+// format. cdecl: the caller takes its arguments back.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl _wsprintfW
+    .def _wsprintfW; .scl 2; .type 32; .endef
+    .p2align 4
+_wsprintfW:
+    lea eax, [esp + 12]
+    push eax
+    push dword ptr [esp + 12]
+    push dword ptr [esp + 12]
+    call {target}
+    ret
+
+    .section .drectve,"yni"
+    .ascii " -export:wsprintfW"
+"#,
+    target = sym crate::text::wvsprintfW,
+);
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl _wsprintfA
+    .def _wsprintfA; .scl 2; .type 32; .endef
+    .p2align 4
+_wsprintfA:
+    lea eax, [esp + 12]
+    push eax
+    push dword ptr [esp + 12]
+    push dword ptr [esp + 12]
+    call {target}
+    ret
+
+    .section .drectve,"yni"
+    .ascii " -export:wsprintfA"
+"#,
+    target = sym crate::text::wvsprintfA,
 );

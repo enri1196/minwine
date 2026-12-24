@@ -6,26 +6,35 @@
 //! DragAcceptFiles are in [`drop`] (D435); CommandLineToArgvW is a
 //! forwarder to shcore; SHAddToRecentDocs, which writes a shell link into
 //! the Recent folder, is in [`recent`] (D748). ShellExecuteA and
-//! ShellExecuteW, which start nothing, are in [`execute`] (D789). Everything else of Windows'
+//! ShellExecuteW, which start nothing, are in [`execute`] (D789).
+//! SHFileOperation is in [`fileop`] and SHGetFileInfo in [`fileinfo`]
+//! (D1136). The icons of files are in [`icons`] and the shell link object
+//! in [`link`] (D1139). Everything else of Windows'
 //! shell32 is a missing export.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod browse;
 mod drop;
 mod execute;
+mod fileinfo;
+mod fileop;
+mod icons;
 mod idl;
 mod imports;
+mod link;
 mod mkdir;
 mod recent;
 
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_u64};
+use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_ptr};
 use nt_types::abi::KeyNameInformation;
 use shell::hr;
 use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
 use shell::text::BACKSLASH;
 
 use imports::{self as k, CoTaskBlock};
+use nt_types::{Ptr, SPtr};
 
 guest_common::dll_entry!();
 
@@ -375,11 +384,14 @@ fn read_guid(p: u64) -> known::Guid {
 /// PWSTR *ppszPath)`: the path in a CoTaskMem block of its exact size; NULL
 /// on failure (D326).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetKnownFolderPath(rfid: u64, flags: u32, token: u64, out: u64) -> u32 {
+pub extern "system" fn SHGetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, out: Ptr) -> u32 {
+    let rfid = nt_types::wide(rfid);
+    let token = nt_types::wide_s(token);
+    let out = nt_types::wide(out);
     if out == 0 || rfid == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     // The flags first: an unknown folder with refused flags is
     // `E_INVALIDARG` (run r2).
     if !known::flags_ok(flags) {
@@ -396,7 +408,7 @@ pub extern "system" fn SHGetKnownFolderPath(rfid: u64, flags: u32, token: u64, o
     }
     let Some(s) = CoTaskBlock::from_units(p.units().iter().copied()) else { return hr::E_OUTOFMEMORY };
     // The caller's, for `CoTaskMemFree`.
-    write_u64(out, s.into_raw());
+    write_ptr(out, s.into_raw());
     hr::S_OK
 }
 
@@ -428,7 +440,10 @@ fn folder_path(csidl: u32, token: u64, ty: u32, p: &mut PathBuf) -> u32 {
 /// LPWSTR pszPath)`: the path into a `MAX_PATH` buffer, written only on
 /// success.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderPathW(_hwnd: u64, csidl: i32, token: u64, ty: u32, path: u64) -> u32 {
+pub extern "system" fn SHGetFolderPathW(_hwnd: SPtr, csidl: i32, token: SPtr, ty: u32, path: Ptr) -> u32 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let token = nt_types::wide_s(token);
+    let path = nt_types::wide(path);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -446,7 +461,10 @@ pub extern "system" fn SHGetFolderPathW(_hwnd: u64, csidl: i32, token: u64, ty: 
 
 /// `HRESULT SHGetFolderPathA(...)`: the same in the process code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderPathA(_hwnd: u64, csidl: i32, token: u64, ty: u32, path: u64) -> u32 {
+pub extern "system" fn SHGetFolderPathA(_hwnd: SPtr, csidl: i32, token: SPtr, ty: u32, path: Ptr) -> u32 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let token = nt_types::wide_s(token);
+    let path = nt_types::wide(path);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -476,18 +494,22 @@ const CSIDL_FLAG_CREATE: u32 = 0x8000;
 
 /// `BOOL SHGetSpecialFolderPathW(HWND hwnd, LPWSTR pszPath, int csidl, BOOL fCreate)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderPathW(hwnd: u64, path: u64, csidl: i32, create: u32) -> u32 {
+pub extern "system" fn SHGetSpecialFolderPathW(hwnd: SPtr, path: Ptr, csidl: i32, create: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let path = nt_types::wide(path);
     let c = csidl as u32 | if create != 0 { CSIDL_FLAG_CREATE } else { 0 };
-    let h = SHGetFolderPathW(hwnd, c as i32, 0, 0, path);
+    let h = SHGetFolderPathW(nt_types::narrow(hwnd), c as i32, 0, 0, nt_types::narrow(path));
     special_error(c);
     (h == hr::S_OK) as u32
 }
 
 /// `BOOL SHGetSpecialFolderPathA(HWND hwnd, LPSTR pszPath, int csidl, BOOL fCreate)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderPathA(hwnd: u64, path: u64, csidl: i32, create: u32) -> u32 {
+pub extern "system" fn SHGetSpecialFolderPathA(hwnd: SPtr, path: Ptr, csidl: i32, create: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let path = nt_types::wide(path);
     let c = csidl as u32 | if create != 0 { CSIDL_FLAG_CREATE } else { 0 };
-    let h = SHGetFolderPathA(hwnd, c as i32, 0, 0, path);
+    let h = SHGetFolderPathA(nt_types::narrow(hwnd), c as i32, 0, 0, nt_types::narrow(path));
     special_error(c);
     (h == hr::S_OK) as u32
 }
@@ -514,7 +536,10 @@ fn set_value(root: u64, sub: &str, name: &str, ty: u32, v: &mut PathBuf) -> u32 
 /// unexpanded) and its Shell Folders value (D326). Nothing is created or
 /// moved.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHSetKnownFolderPath(rfid: u64, flags: u32, token: u64, path: u64) -> u32 {
+pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, path: Ptr) -> u32 {
+    let rfid = nt_types::wide(rfid);
+    let token = nt_types::wide_s(token);
+    let path = nt_types::wide(path);
     if !known::set_flags_ok(flags) || rfid == 0 {
         return hr::E_INVALIDARG;
     }
@@ -566,3 +591,21 @@ pub extern "system" fn SHSetKnownFolderPath(rfid: u64, flags: u32, token: u64, p
     }
     hr::S_OK
 }
+
+/// `BOOL IsUserAnAdmin(void)`, also ordinal 680 (D1142): Learn's "wrapper
+/// for CheckTokenMembership" with the Administrators group, which this
+/// process's token has enabled when it runs elevated (D1138).
+pub extern "system" fn IsUserAnAdmin() -> u32 {
+    /// `WinBuiltinAdministratorsSid`.
+    const ADMINISTRATORS: u32 = 26;
+    // SECURITY_MAX_SID_SIZE, 68 bytes.
+    let mut sid = [0u32; 17];
+    let mut size = 68u32;
+    let mut member = 0u32;
+    let sid = GuestPtr::of(&mut sid).addr();
+    let made = k::CreateWellKnownSid(ADMINISTRATORS, 0, sid, GuestPtr::of(&mut size).addr());
+    u32::from(made != 0 && k::CheckTokenMembership(0, sid, GuestPtr::of(&mut member).addr()) != 0 && member != 0)
+}
+
+// At Windows' ordinal, 680 (D1142).
+guest_common::own_entry! { IsUserAnAdmin }

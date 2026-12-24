@@ -102,6 +102,9 @@ it off for a run).
 Everything else that works, feature by feature, is in
 [`docs/status.md`](docs/status.md).
 
+32-bit (i386) programs run in the same process, with minwine's DLLs built for
+i686 in the prefix's `Windows\SysWOW64`; `docs/status.md` says what they lack.
+
 The initial directory is the executable's real directory.
 `minwine desktop-entry app.exe` prints a `.desktop` file for a program;
 nothing is installed for you.

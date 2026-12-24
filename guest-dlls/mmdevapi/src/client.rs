@@ -6,6 +6,7 @@
 //! keeps the state.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::field;
 use nt_types::abi::{AudioClientProperties, Guid as AbiGuid, Plain};
@@ -22,7 +23,7 @@ use wasapi::{hr, status};
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, CoTaskBlock, HeapBlock};
-use crate::ptr::{self, GuestPtr, GuestSlice, read_bytes_into, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_bytes_into, write_ptr, write_u32, write_u64};
 use crate::table::Table;
 use crate::{f, service, session, sessobj};
 
@@ -174,7 +175,7 @@ fn make(flow: Flow, guid: Option<&Guid>, out: u64) -> u32 {
         return hr::E_OUTOFMEMORY;
     }
     field!(o, AudioClient.ftm).write(inner);
-    write_u64(out, base::counted(object));
+    write_ptr(out, base::counted(object));
     hr::S_OK
 }
 
@@ -317,18 +318,21 @@ fn stream_status(o: u64, s: &mut Client) -> Result<Status, u32> {
 fn give_format(w: &Wave, out: u64) -> u32 {
     let p = CoTaskBlock::from_bytes(&w.extensible());
     let ok = p.is_some();
-    write_u64(out, p.map_or(0, CoTaskBlock::into_raw));
+    write_ptr(out, p.map_or(0, CoTaskBlock::into_raw));
     if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
 // ------------------------------------------------------------ IUnknown
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     if iid == 0 {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
@@ -345,15 +349,16 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         return base::ftm_marshal(field!(at(this), AudioClient.ftm).read(), ptr::addr_of(&mut marshal_iid), out);
     }
     if ![IID_IUNKNOWN, IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3].contains(&g) {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return hr::E_NOINTERFACE;
     }
-    add_ref(this);
-    write_u64(out, this);
+    add_ref(nt_types::narrow(this));
+    write_ptr(out, this);
     hr::S_OK
 }
 
-pub extern "system" fn add_ref(this: u64) -> u32 {
+pub extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
@@ -379,7 +384,8 @@ fn session_of(o: u64) -> Option<Handle> {
 /// The last reference closes the stream (CLOSE) and frees the buffer;
 /// services hold references, so this runs after the last of them (D486
 /// item 2). The client leaves its session (D489 item 2).
-pub extern "system" fn release(this: u64) -> u32 {
+pub extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let id = id_of(this);
@@ -488,18 +494,23 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
 /// REFERENCE_TIME, const WAVEFORMATEX *, LPCGUID)`: `hnsPeriodicity` is
 /// ignored in shared mode (D483 item 5).
 extern "system" fn initialize_m(
-    this: u64,
+    this: Ptr,
     mode: u32,
     flags: u32,
     hns: i64,
     _period: i64,
-    fmt: u64,
-    session: u64,
+    fmt: Ptr,
+    session: Ptr,
 ) -> u32 {
+    let this = nt_types::wide(this);
+    let fmt = nt_types::wide(fmt);
+    let session = nt_types::wide(session);
     initialize(this, mode, flags, hns, fmt, session)
 }
 
-extern "system" fn get_buffer_size(this: u64, out: u64) -> u32 {
+extern "system" fn get_buffer_size(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -514,7 +525,9 @@ extern "system" fn get_buffer_size(this: u64, out: u64) -> u32 {
 
 /// `HRESULT GetStreamLatency(REFERENCE_TIME *)`: one engine period;
 /// `AUDCLNT_E_DEVICE_INVALIDATED` after a second Initialize (D526).
-extern "system" fn get_stream_latency(this: u64, out: u64) -> u32 {
+extern "system" fn get_stream_latency(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -527,7 +540,9 @@ extern "system" fn get_stream_latency(this: u64, out: u64) -> u32 {
     })
 }
 
-extern "system" fn get_current_padding(this: u64, out: u64) -> u32 {
+extern "system" fn get_current_padding(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -552,9 +567,12 @@ extern "system" fn get_current_padding(this: u64, out: u64) -> u32 {
 
 /// `HRESULT IsFormatSupported(AUDCLNT_SHAREMODE, const WAVEFORMATEX *,
 /// WAVEFORMATEX **)` (D484 item 4).
-extern "system" fn is_format_supported(this: u64, mode: u32, fmt: u64, closest: u64) -> u32 {
+extern "system" fn is_format_supported(this: Ptr, mode: u32, fmt: Ptr, closest: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let fmt = nt_types::wide(fmt);
+    let closest = nt_types::wide(closest);
     if closest != 0 {
-        write_u64(closest, 0);
+        write_ptr(closest, 0);
     }
     if let Err(h) = format::is_format_supported_args(mode, fmt != 0, closest != 0) {
         return h;
@@ -599,11 +617,13 @@ extern "system" fn is_format_supported(this: u64, mode: u32, fmt: u64, closest: 
 }
 
 /// `HRESULT GetMixFormat(WAVEFORMATEX **)` (D484 item 1).
-extern "system" fn get_mix_format(this: u64, out: u64) -> u32 {
+extern "system" fn get_mix_format(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     match endpoint(this) {
         Ok((mix, _)) => give_format(&mix, out),
         Err(h) => h,
@@ -612,7 +632,10 @@ extern "system" fn get_mix_format(this: u64, out: u64) -> u32 {
 
 /// `HRESULT GetDevicePeriod(REFERENCE_TIME *, REFERENCE_TIME *)` (D483
 /// item 5): E_POINTER only when both are NULL.
-extern "system" fn get_device_period(this: u64, default: u64, minimum: u64) -> u32 {
+extern "system" fn get_device_period(this: Ptr, default: Ptr, minimum: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let default = nt_types::wide(default);
+    let minimum = nt_types::wide(minimum);
     if default == 0 && minimum == 0 {
         return hr::E_POINTER;
     }
@@ -629,7 +652,8 @@ extern "system" fn get_device_period(this: u64, default: u64, minimum: u64) -> u
     hr::S_OK
 }
 
-extern "system" fn start(this: u64) -> u32 {
+extern "system" fn start(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     locked(this, |s| {
         if let Err(h) = s.start() {
             return h;
@@ -645,7 +669,8 @@ extern "system" fn start(this: u64) -> u32 {
     })
 }
 
-extern "system" fn stop(this: u64) -> u32 {
+extern "system" fn stop(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     locked(this, |s| match s.stop() {
         Err(h) => h,
         Ok(false) => hr::S_FALSE,
@@ -666,7 +691,8 @@ extern "system" fn stop(this: u64) -> u32 {
     })
 }
 
-extern "system" fn reset(this: u64) -> u32 {
+extern "system" fn reset(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     locked(this, |s| match s.reset() {
         Err(h) => h,
         // S_OK, not the page's S_FALSE (D519: native run r5
@@ -701,7 +727,9 @@ fn epoch_device_frames(o: u64, st: &Status) -> u64 {
 
 /// `HRESULT SetEventHandle(HANDLE)` (D485 item 4): EVENT keeps the event
 /// object, so the DLL keeps no handle.
-extern "system" fn set_event_handle(this: u64, handle: u64) -> u32 {
+extern "system" fn set_event_handle(this: Ptr, handle: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let handle = nt_types::wide(handle);
     locked(this, |s| {
         if let Err(h) = s.set_event(handle) {
             return h;
@@ -715,11 +743,14 @@ extern "system" fn set_event_handle(this: u64, handle: u64) -> u32 {
 }
 
 /// `HRESULT GetService(REFIID, void **)` (D486 item 1).
-extern "system" fn get_service(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn get_service(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     if iid == 0 {
         return hr::E_POINTER;
     }
@@ -758,12 +789,12 @@ fn kept_service(o: u64, svc: Service, out: u64) -> u32 {
     k::RtlAcquireSRWLockExclusive(lock(o));
     let live = slot.read();
     let h = if live != 0 && service::try_add_ref(live) {
-        write_u64(out, live);
+        write_ptr(out, live);
         hr::S_OK
     } else {
         let h = service::create(svc, o, out);
         if h == hr::S_OK {
-            slot.write(GuestPtr::<u64>::new(out).read());
+            slot.write(ptr::read_ptr(out));
         }
         h
     };
@@ -786,7 +817,8 @@ pub fn kept_service_gone(o: u64, svc: u64) {
 // ------------------------------------------------------------ IAudioClient2
 
 /// `HRESULT IsOffloadCapable(AUDIO_STREAM_CATEGORY, BOOL *)`: FALSE.
-extern "system" fn is_offload_capable(_this: u64, _category: u32, out: u64) -> u32 {
+extern "system" fn is_offload_capable(_this: Ptr, _category: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -796,7 +828,9 @@ extern "system" fn is_offload_capable(_this: u64, _category: u32, out: u64) -> u
 
 /// `HRESULT SetClientProperties(const AudioClientProperties *)` (D483
 /// item 6).
-extern "system" fn set_client_properties(this: u64, p: u64) -> u32 {
+extern "system" fn set_client_properties(this: Ptr, p: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let p = nt_types::wide(p);
     if p == 0 {
         return hr::E_POINTER;
     }
@@ -830,7 +864,11 @@ fn checked_format(this: u64, fmt: u64) -> Result<(Wave, Engine), u32> {
 
 /// `HRESULT GetBufferSizeLimits(const WAVEFORMATEX *, BOOL,
 /// REFERENCE_TIME *, REFERENCE_TIME *)` (D483 item 6).
-extern "system" fn get_buffer_size_limits(this: u64, fmt: u64, _event: u32, min: u64, max: u64) -> u32 {
+extern "system" fn get_buffer_size_limits(this: Ptr, fmt: Ptr, _event: u32, min: Ptr, max: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let fmt = nt_types::wide(fmt);
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
     if min == 0 || max == 0 {
         return hr::E_POINTER;
     }
@@ -850,13 +888,19 @@ extern "system" fn get_buffer_size_limits(this: u64, fmt: u64, _event: u32, min:
 /// `HRESULT GetSharedModeEnginePeriod(const WAVEFORMATEX *, UINT32 *,
 /// UINT32 *, UINT32 *, UINT32 *)` (D483 item 7): one period.
 extern "system" fn get_shared_mode_engine_period(
-    this: u64,
-    fmt: u64,
-    default: u64,
-    fundamental: u64,
-    min: u64,
-    max: u64,
+    this: Ptr,
+    fmt: Ptr,
+    default: Ptr,
+    fundamental: Ptr,
+    min: Ptr,
+    max: Ptr,
 ) -> u32 {
+    let this = nt_types::wide(this);
+    let fmt = nt_types::wide(fmt);
+    let default = nt_types::wide(default);
+    let fundamental = nt_types::wide(fundamental);
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
     if default == 0 || fundamental == 0 || min == 0 || max == 0 {
         return hr::E_POINTER;
     }
@@ -873,11 +917,14 @@ extern "system" fn get_shared_mode_engine_period(
 }
 
 /// `HRESULT GetCurrentSharedModeEnginePeriod(WAVEFORMATEX **, UINT32 *)`.
-extern "system" fn get_current_shared_mode_engine_period(this: u64, pp: u64, period: u64) -> u32 {
+extern "system" fn get_current_shared_mode_engine_period(this: Ptr, pp: Ptr, period: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let pp = nt_types::wide(pp);
+    let period = nt_types::wide(period);
     if pp == 0 || period == 0 {
         return hr::E_POINTER;
     }
-    write_u64(pp, 0);
+    write_ptr(pp, 0);
     match endpoint(this) {
         Ok((mix, engine)) => {
             write_u32(period, engine.period_frames(mix.rate));
@@ -890,7 +937,10 @@ extern "system" fn get_current_shared_mode_engine_period(this: u64, pp: u64, per
 /// `HRESULT InitializeSharedAudioStream(DWORD, UINT32, const WAVEFORMATEX
 /// *, LPCGUID)` (D483 item 7): Initialize in shared mode with a duration
 /// of 0, after the flag and period checks.
-extern "system" fn initialize_shared_audio_stream(this: u64, flags: u32, period: u32, fmt: u64, session: u64) -> u32 {
+extern "system" fn initialize_shared_audio_stream(this: Ptr, flags: u32, period: u32, fmt: Ptr, session: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let fmt = nt_types::wide(fmt);
+    let session = nt_types::wide(session);
     if locked(this, |s| s.initialized()) {
         return hr::AUDCLNT_E_ALREADY_INITIALIZED;
     }
@@ -916,13 +966,13 @@ pub fn get_buffer(o: u64, frames: u32, out: u64) -> u32 {
             // 0 frames: S_OK with NULL written (D517: native run r4
             // `render-getbuffer-zero 0x0 null`), nothing checked out.
             Ok(false) => {
-                write_u64(out, 0);
+                write_ptr(out, 0);
                 return hr::S_OK;
             }
             Ok(true) => match stream_status(o, s) {
                 Ok(st) => match s.check_out(frames, field!(at(o), AudioClient.capacity).read(), st.padding) {
                     Ok(()) => {
-                        write_u64(out, buffer_of(o));
+                        write_ptr(out, buffer_of(o));
                         return hr::S_OK;
                     }
                     Err(h) => h,
@@ -931,7 +981,7 @@ pub fn get_buffer(o: u64, frames: u32, out: u64) -> u32 {
             },
             Err(h) => h,
         };
-        write_u64(out, 0);
+        write_ptr(out, 0);
         h
     })
 }
@@ -1192,10 +1242,10 @@ pub fn capture_get_buffer(o: u64, data: u64, frames: u64, flags: u64, position: 
             // AUDCLNT_S_BUFFER_EMPTY: NULL data, the flags and positions
             // untouched (D517: native run r4 `capture-getbuffer-empty
             // 0x8890001 null`, `-frames-flags 0 77`).
-            write_u64(data, 0);
+            write_ptr(data, 0);
         } else {
             write_u32(flags, p.flags);
-            write_u64(data, buffer_of(o));
+            write_ptr(data, buffer_of(o));
             if position != 0 {
                 write_u64(position, p.position);
             }

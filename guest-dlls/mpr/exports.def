@@ -1,0 +1,9 @@
+; Exports of our mpr.dll (M11, D1137): the Windows networking functions that
+; WinMerge's installer imports, on a machine with no network connections.
+LIBRARY mpr.dll
+EXPORTS
+WNetCloseEnum
+WNetEnumResourceW
+WNetGetConnectionW
+WNetGetUniversalNameW
+WNetOpenEnumW

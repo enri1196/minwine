@@ -1,0 +1,46 @@
+# The scripted HID devices of case m11_hid_scripted (D944, docs/abi.md
+# "HID test script"), read by tests/guest-progs/m11_hid.c. Keep the two in
+# step.
+
+# Device 0: a USB game pad, one collection. Report 1: X and Y (physical
+# -128 to 127), 8 buttons; output report 2: 3 bytes; feature report 3:
+# 4 bytes.
+device
+bus 3
+vendor 054c
+product 0ce6
+version 0100
+manufacturer Scripted Maker
+product-string Scripted Pad
+serial AB12
+phys usb-0000:00:14.0-1/input0
+descriptor 05 01 09 05 A1 01 85 01 09 30 09 31 15 00 26 FF 00 35 80 45 7F 75 08 95 02 81 02
+descriptor 05 09 19 01 29 08 15 00 25 01 35 00 45 00 75 01 95 08 81 02
+descriptor 85 02 06 00 FF 09 01 15 00 26 FF 00 75 08 95 03 91 02
+descriptor 85 03 09 02 95 04 B1 02 C0
+feature 03 0a 0b 0c 0d
+input 01 10 20 05
+input 01 30 40 00
+string 7 Seven
+
+# Device 1: a USB keyboard (report 4) and a vendor-defined collection
+# (report 5), interface 2.
+device
+bus 3
+vendor 046d
+product c52b
+version 1201
+interface 2
+phys usb-0000:00:14.0-2/input2
+descriptor 05 01 09 06 A1 01 85 04 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02 C0
+descriptor 06 00 FF 09 01 A1 01 85 05 09 01 15 00 26 FF 00 75 08 95 02 81 02 C0
+
+# Device 2: a Bluetooth joystick without report IDs: X and Y.
+device
+bus 5
+vendor 054c
+product 05c4
+version 0100
+phys bt-adapter|bt-device
+descriptor 05 01 09 04 A1 01 09 30 09 31 15 00 26 FF 00 75 08 95 02 81 02 C0
+input 33 44

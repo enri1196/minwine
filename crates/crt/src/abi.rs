@@ -1,6 +1,7 @@
 //! The C runtime's public structures as `#[repr(C)]` types (D688 rule 5:
 //! CRT structures live here, NT and Win32 ones in `nt_types::abi`): what
-//! ucrtbase and msvcrt hand to programs or read from them, on x64.
+//! ucrtbase and msvcrt hand to programs or read from them, on x64 and, where
+//! a pointer or its alignment makes a difference, on x86 (D1150).
 //!
 //! Each size and offset is a literal from the CRT header (`corecrt_*.h`,
 //! `stdio.h` of the msvcrt SDK), cross-checked against the offsets the DLLs
@@ -19,6 +20,8 @@
 //! [`Decode`] instead. (This crate depends on `nt-types` only for the
 //! Windows structures it reads, such as `TIME_ZONE_INFORMATION`, §G 8.)
 
+use nt_types::{Ptr, pick};
+
 pub use crate::calendar::Tm;
 
 /// The size of the field `field` returns, for [`assert_layout!`]'s padding
@@ -30,23 +33,27 @@ const fn field_size<T, F>(_field: fn(T) -> F) -> usize {
 /// `assert_layout!(Struct, size = N, { field: offset, ... })`: compile-time
 /// asserts of the size and of every field's offset, against literals
 /// written from the header, and that the listed fields add up to the size
-/// (no implicit padding, no field left out).
+/// (no implicit padding, no field left out). `size = N | M` and
+/// `field: x64 | x86` give the two layouts of a structure that has both.
 macro_rules! assert_layout {
-    ($s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
+    ($s:ty, size = $size:literal $(| $size32:literal)?, { $($f:ident: $off:literal $(| $off32:literal)?),+ $(,)? }) => {
         const _: () = {
-            assert!(::core::mem::size_of::<$s>() == $size, concat!("the size of ", stringify!($s)));
+            const SIZE: usize = assert_layout!(@pick $size $($size32)?);
+            assert!(::core::mem::size_of::<$s>() == SIZE, concat!("the size of ", stringify!($s)));
             $(
                 assert!(
-                    ::core::mem::offset_of!($s, $f) == $off,
+                    ::core::mem::offset_of!($s, $f) == assert_layout!(@pick $off $($off32)?),
                     concat!("the offset of ", stringify!($s), ".", stringify!($f)),
                 );
             )+
             assert!(
-                0 $(+ field_size(|s: $s| s.$f))+ == $size,
+                0 $(+ field_size(|s: $s| s.$f))+ == SIZE,
                 concat!(stringify!($s), " has implicit padding, or a field is not listed"),
             );
         };
     };
+    (@pick $x64:literal) => { $x64 };
+    (@pick $x64:literal $x86:literal) => { pick($x64, $x86) };
 }
 
 /// msvcrt's `FILE` (`struct _iobuf`, the msvcrt SDK's `stdio.h`; UCRT's
@@ -57,20 +64,21 @@ macro_rules! assert_layout {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Iobuf {
-    pub ptr: u64,
+    pub ptr: Ptr,
     pub cnt: i32,
-    /// The hole before `_base`; zero.
-    pub _pad0: u32,
-    pub base: u64,
+    /// The hole before `_base` on x64; zero.
+    pub _pad0: [u32; pick(1, 0)],
+    pub base: Ptr,
     pub flag: i32,
     pub file: i32,
     pub charbuf: i32,
     pub bufsiz: i32,
-    pub tmpfname: u64,
+    pub tmpfname: Ptr,
 }
 
-assert_layout!(Iobuf, size = 48, {
-    ptr: 0, cnt: 8, _pad0: 12, base: 16, flag: 24, file: 28, charbuf: 32, bufsiz: 36, tmpfname: 40,
+assert_layout!(Iobuf, size = 48 | 32, {
+    ptr: 0, cnt: 8 | 4, _pad0: 12 | 8, base: 16 | 8, flag: 24 | 12, file: 28 | 16, charbuf: 32 | 20, bufsiz: 36 | 24,
+    tmpfname: 40 | 28,
 });
 
 /// `struct _stat64` (`sys/stat.h`). Checked against `crate::fileinfo::stat`'s
@@ -188,12 +196,12 @@ assert_layout!(FEnv, size = 8, { fe_ctl: 0, fe_stat: 4 });
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OnexitTable {
-    pub first: u64,
-    pub last: u64,
-    pub end: u64,
+    pub first: Ptr,
+    pub last: Ptr,
+    pub end: Ptr,
 }
 
-assert_layout!(OnexitTable, size = 24, { first: 0, last: 8, end: 16 });
+assert_layout!(OnexitTable, size = 24 | 12, { first: 0, last: 8 | 4, end: 16 | 8 });
 
 /// `struct __utimbuf64` (`sys/utime.h`). Checked against ucrtbase
 /// `files.rs` `_futime64` and msvcrt `files.rs` `_utime64` (0, 8), which
@@ -479,18 +487,19 @@ assert_layout!(Wfinddata64i32, size = 560, {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LocaleObject {
-    pub locinfo: u64,
-    pub mbcinfo: u64,
-    pub pctype: u64,
+    pub locinfo: Ptr,
+    pub mbcinfo: Ptr,
+    pub pctype: Ptr,
     pub mb_cur_max: i32,
     pub lc_codepage: u32,
     pub state: u32,
-    /// The tail to the 8-byte alignment; zero.
-    pub _pad0: u32,
+    /// The tail to the 8-byte alignment on x64; zero.
+    pub _pad0: [u32; pick(1, 0)],
 }
 
-assert_layout!(LocaleObject, size = 40, {
-    locinfo: 0, mbcinfo: 8, pctype: 16, mb_cur_max: 24, lc_codepage: 28, state: 32, _pad0: 36,
+assert_layout!(LocaleObject, size = 40 | 24, {
+    locinfo: 0, mbcinfo: 8 | 4, pctype: 16 | 8, mb_cur_max: 24 | 12, lc_codepage: 28 | 16, state: 32 | 20,
+    _pad0: 36 | 24,
 });
 
 /// `struct lconv` (`locale.h`), with the eight `wchar_t *` of the Windows 7
@@ -505,19 +514,19 @@ assert_layout!(LocaleObject, size = 40, {
 ///   `_W_currency_symbol`, `_W_mon_decimal_point`, `_W_mon_thousands_sep`,
 ///   `_W_positive_sign`, `_W_negative_sign`.
 ///
-/// guest-common's `lconv` writes all 152 bytes into each CRT's per-thread
+/// guest-common's `lconv` writes all 152 bytes (80 on x86) into each CRT's per-thread
 /// block (ucrtbase's and msvcrt's `errno::Ptd::lconv`, an `Lconv`).
 /// Today's offsets: that writer's 80 and 88.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lconv {
-    pub narrow: [u64; 10],
+    pub narrow: [Ptr; 10],
     pub chars: [u8; 8],
-    pub wide: [u64; 8],
+    pub wide: [Ptr; 8],
 }
 
-assert_layout!(Lconv, size = 152, { narrow: 0, chars: 80, wide: 88 });
-const _: () = assert!(core::mem::align_of::<Lconv>() == 8);
+assert_layout!(Lconv, size = 152 | 80, { narrow: 0, chars: 80 | 40, wide: 88 | 48 });
+const _: () = assert!(core::mem::align_of::<Lconv>() == pick(8, 4));
 
 /// `__std_exception_data` (`vcruntime_exception.h`): `const char *_What;
 /// bool _DoFree;`. Today: vcruntime140 `std.rs` (`WHAT` 0, `DO_FREE` 8).
@@ -526,13 +535,13 @@ const _: () = assert!(core::mem::align_of::<Lconv>() == 8);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StdExceptionData {
-    pub what: u64,
+    pub what: Ptr,
     pub do_free: u8,
     /// The hole after `_DoFree`; never written.
-    pub _pad0: [u8; 7],
+    pub _pad0: [u8; pick(7, 3)],
 }
 
-assert_layout!(StdExceptionData, size = 16, { what: 0, do_free: 8, _pad0: 9 });
+assert_layout!(StdExceptionData, size = 16 | 8, { what: 0, do_free: 8 | 4, _pad0: 9 | 5 });
 
 // minwine's own vcruntime layouts (D168, D690): the two vcruntime DLLs
 // share them, and programs reach the thread block. The literals are D168's
@@ -915,11 +924,11 @@ decode_impl!(CatchableType { properties, p_type, this_displacement, size_or_offs
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypeDescriptor {
-    pub p_vf_table: u64,
-    pub spare: u64,
+    pub p_vf_table: Ptr,
+    pub spare: Ptr,
 }
 
-assert_layout!(TypeDescriptor, size = 16, { p_vf_table: 0, spare: 8 });
+assert_layout!(TypeDescriptor, size = 16 | 8, { p_vf_table: 0, spare: 8 | 4 });
 
 /// `_RTTICompleteObjectLocator` (`rttidata.h`, x64 `COL_SIG_REV1`): where
 /// a vftable's sub-object sits in its complete object, and the RVAs of the

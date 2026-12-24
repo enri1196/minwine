@@ -5,8 +5,9 @@
 //! settings live in the NT layer (`crates/nt-layer/src/procinfo.rs`).
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use nt_types::{Ptr, SPtr};
 
-use guest_common::ptr::{GuestPtr, addr_of, read_u32, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, addr_of, read_ptr, read_u32, read_u64, write_ptr, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::abi::ProcessMemoryCountersEx;
 use nt_types::create_process::PROTECTION_LEVEL_NONE;
@@ -45,6 +46,10 @@ const MAX_OVERRIDE_PREFETCH: u32 = 11;
 /// KernelEnabled`.
 const MACHINE_AMD64: u16 = 0x8664;
 const AMD64_ATTRIBUTES: u32 = 3;
+/// `IMAGE_FILE_MACHINE_I386`, and its attributes: `UserEnabled |
+/// Wow64Container` (Learn: "requires WOW64"; D1154).
+const MACHINE_I386: u16 = 0x14C;
+const I386_ATTRIBUTES: u32 = 5;
 
 /// `BOOL GetProcessInformation(HANDLE hProcess, PROCESS_INFORMATION_CLASS
 /// ProcessInformationClass, LPVOID ProcessInformation, DWORD
@@ -57,7 +62,9 @@ const AMD64_ATTRIBUTES: u32 = 3;
 /// having no prefetcher. No process is protected, and none runs with leap
 /// seconds enabled.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessInformation(h: u64, class: u32, info: u64, size: u32) -> u32 {
+pub extern "system" fn GetProcessInformation(h: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     let expected = match class {
         MEMORY_PRIORITY | PROTECTION_LEVEL | MAX_OVERRIDE_PREFETCH => 4,
         POWER_THROTTLING => 12,
@@ -78,14 +85,24 @@ pub extern "system" fn GetProcessInformation(h: u64, class: u32, info: u64, size
         APP_MEMORY => {
             let mut m = ProcessMemoryCountersEx::default();
             let cb = size_of::<ProcessMemoryCountersEx>() as u32;
-            if crate::psapi::K32GetProcessMemoryInfo(h, addr_of(&mut m), cb) == FALSE {
+            if crate::psapi::K32GetProcessMemoryInfo(nt_types::narrow(h), nt_types::narrow(addr_of(&mut m)), cb)
+                == FALSE
+            {
                 return FALSE;
             }
             let Some((commit, _)) = crate::memory::memory() else { return fail(err::NOT_ENOUGH_MEMORY) };
             let out = GuestPtr::<u64>::new(info);
             // AvailableCommit is GlobalMemoryStatusEx's free page file, all
             // of it (D58).
-            for (i, v) in [commit, m.private_usage, m.peak_pagefile_usage, m.private_usage].into_iter().enumerate() {
+            for (i, v) in [
+                commit,
+                nt_types::wide(m.private_usage),
+                nt_types::wide(m.peak_pagefile_usage),
+                nt_types::wide(m.private_usage),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 out.add(i).write(v);
             }
             return TRUE;
@@ -93,7 +110,7 @@ pub extern "system" fn GetProcessInformation(h: u64, class: u32, info: u64, size
         _ => {}
     }
     // The rest is the same for every process: only the handle can be wrong.
-    if crate::create::GetProcessId(h) == 0 {
+    if crate::create::GetProcessId(nt_types::narrow(h)) == 0 {
         return FALSE;
     }
     match class {
@@ -103,8 +120,11 @@ pub extern "system" fn GetProcessInformation(h: u64, class: u32, info: u64, size
         MACHINE_TYPE => {
             // PROCESS_MACHINE_INFORMATION: ProcessMachine, Res0, attributes.
             let out = GuestPtr::<u32>::new(info);
-            out.write(u32::from(MACHINE_AMD64));
-            out.add(1).write(AMD64_ATTRIBUTES);
+            let Some(wow64) = crate::process::is_wow64(h) else { return FALSE };
+            let (machine, attributes) =
+                if wow64 { (MACHINE_I386, I386_ATTRIBUTES) } else { (MACHINE_AMD64, AMD64_ATTRIBUTES) };
+            out.write(u32::from(machine));
+            out.add(1).write(attributes);
         }
         _ => return fail(err::NOT_SUPPORTED),
     }
@@ -121,12 +141,15 @@ pub extern "system" fn GetProcessInformation(h: u64, class: u32, info: u64, size
 /// other is `ERROR_NOT_SUPPORTED`, as the remaining settable classes are.
 /// Sizes and unknown classes as in [`GetProcessInformation`].
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessInformation(h: u64, class: u32, info: u64, size: u32) -> u32 {
+pub extern "system" fn SetProcessInformation(h: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     let expected = match class {
         MEMORY_PRIORITY | OVERRIDE_PREFETCH => 4,
         POWER_THROTTLING => 12,
         LEAP_SECOND => 8,
-        MEMORY_EXHAUSTION => 16,
+        // Two USHORTs, an enum and a ULONG_PTR.
+        MEMORY_EXHAUSTION => 8 + size_of::<Ptr>() as u32,
         IN_PRIVATE | TELEMETRY_COVERAGE => return fail(err::NOT_SUPPORTED),
         _ => return fail(err::INVALID_PARAMETER),
     };
@@ -142,7 +165,7 @@ pub extern "system" fn SetProcessInformation(h: u64, class: u32, info: u64, size
         }
         _ => {}
     }
-    if crate::create::GetProcessId(h) == 0 {
+    if crate::create::GetProcessId(nt_types::narrow(h)) == 0 {
         return FALSE;
     }
     match class {
@@ -153,7 +176,7 @@ pub extern "system" fn SetProcessInformation(h: u64, class: u32, info: u64, size
         },
         // PROCESS_MEMORY_EXHAUSTION_INFO: Version 1, Reserved,
         // PMETypeFailFastOnCommitFailure, Value 0 (disabled) or 1.
-        MEMORY_EXHAUSTION => match GuestPtr::<[u64; 2]>::new(info).read() {
+        MEMORY_EXHAUSTION => match [read_u64(info), read_ptr(info + 8)] {
             [1, 0] => TRUE,
             [1, 1] => fail(err::NOT_SUPPORTED),
             _ => fail(err::INVALID_PARAMETER),
@@ -168,7 +191,9 @@ pub extern "system" fn SetProcessInformation(h: u64, class: u32, info: u64, size
 /// pDisablePriorityBoost)`: what [`SetProcessPriorityBoost`] recorded, FALSE
 /// at first. A NULL output faults (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessPriorityBoost(h: u64, disabled: u64) -> u32 {
+pub extern "system" fn GetProcessPriorityBoost(h: SPtr, disabled: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let disabled = nt_types::wide(disabled);
     let mut v = 0u32;
     done(query(h, pi::PROCESS_PRIORITY_BOOST, &mut v).map(|()| write_u32(disabled, v)))
 }
@@ -177,7 +202,8 @@ pub extern "system" fn GetProcessPriorityBoost(h: u64, disabled: u64) -> u32 {
 /// bDisablePriorityBoost)`: recorded. Linux's scheduler has no such boost to
 /// disable.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessPriorityBoost(h: u64, disable: u32) -> u32 {
+pub extern "system" fn SetProcessPriorityBoost(h: SPtr, disable: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut v = u32::from(disable != 0);
     bool_of(imports::NtSetInformationProcess(h, pi::PROCESS_PRIORITY_BOOST, addr_of(&mut v), 4))
 }
@@ -187,11 +213,15 @@ pub extern "system" fn SetProcessPriorityBoost(h: u64, disable: u32) -> u32 {
 /// 50 and 345 pages until they are set (Learn), and one
 /// `QUOTA_LIMITS_HARDWS_*` flag of each pair.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessWorkingSetSizeEx(h: u64, min: u64, max: u64, flags: u64) -> u32 {
+pub extern "system" fn GetProcessWorkingSetSizeEx(h: SPtr, min: Ptr, max: Ptr, flags: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
+    let flags = nt_types::wide(flags);
     let mut q = QuotaLimitsEx::default();
     done(query(h, pi::PROCESS_QUOTA_LIMITS, &mut q).map(|()| {
-        write_u64(min, q.min_working_set);
-        write_u64(max, q.max_working_set);
+        write_ptr(min, nt_types::wide(q.min_working_set));
+        write_ptr(max, nt_types::wide(q.max_working_set));
         write_u32(flags, q.flags);
     }))
 }
@@ -199,9 +229,17 @@ pub extern "system" fn GetProcessWorkingSetSizeEx(h: u64, min: u64, max: u64, fl
 /// `BOOL GetProcessWorkingSetSize(HANDLE hProcess, PSIZE_T
 /// lpMinimumWorkingSetSize, PSIZE_T lpMaximumWorkingSetSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessWorkingSetSize(h: u64, min: u64, max: u64) -> u32 {
+pub extern "system" fn GetProcessWorkingSetSize(h: SPtr, min: Ptr, max: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
     let mut flags = 0u32;
-    GetProcessWorkingSetSizeEx(h, min, max, addr_of(&mut flags))
+    GetProcessWorkingSetSizeEx(
+        nt_types::narrow(h),
+        nt_types::narrow(min),
+        nt_types::narrow(max),
+        nt_types::narrow(addr_of(&mut flags)),
+    )
 }
 
 /// `BOOL SetProcessWorkingSetSizeEx(HANDLE hProcess, SIZE_T
@@ -213,8 +251,16 @@ pub extern "system" fn GetProcessWorkingSetSize(h: u64, min: u64, max: u64) -> u
 /// sizes -1 ask to empty the working set, which Linux does under memory
 /// pressure only.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessWorkingSetSizeEx(h: u64, min: u64, max: u64, flags: u32) -> u32 {
-    let mut q = QuotaLimitsEx { min_working_set: min, max_working_set: max, flags, ..Default::default() };
+pub extern "system" fn SetProcessWorkingSetSizeEx(h: SPtr, min: Ptr, max: Ptr, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
+    let mut q = QuotaLimitsEx {
+        min_working_set: nt_types::narrow(min),
+        max_working_set: nt_types::narrow(max),
+        flags,
+        ..Default::default()
+    };
     let size = size_of::<QuotaLimitsEx>() as u32;
     bool_of(imports::NtSetInformationProcess(h, pi::PROCESS_QUOTA_LIMITS, addr_of(&mut q), size))
 }
@@ -222,8 +268,11 @@ pub extern "system" fn SetProcessWorkingSetSizeEx(h: u64, min: u64, max: u64, fl
 /// `BOOL SetProcessWorkingSetSize(HANDLE hProcess, SIZE_T
 /// dwMinimumWorkingSetSize, SIZE_T dwMaximumWorkingSetSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessWorkingSetSize(h: u64, min: u64, max: u64) -> u32 {
-    SetProcessWorkingSetSizeEx(h, min, max, 0)
+pub extern "system" fn SetProcessWorkingSetSize(h: SPtr, min: Ptr, max: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
+    SetProcessWorkingSetSizeEx(nt_types::narrow(h), nt_types::narrow(min), nt_types::narrow(max), 0)
 }
 
 /// The shutdown level and flags: 0x280 for every process (Learn).
@@ -249,7 +298,9 @@ pub extern "system" fn SetProcessShutdownParameters(level: u32, flags: u32) -> u
 
 /// `BOOL GetProcessShutdownParameters(LPDWORD lpdwLevel, LPDWORD lpdwFlags)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessShutdownParameters(level: u64, flags: u64) -> u32 {
+pub extern "system" fn GetProcessShutdownParameters(level: Ptr, flags: Ptr) -> u32 {
+    let level = nt_types::wide(level);
+    let flags = nt_types::wide(flags);
     write_u32(level, SHUTDOWN_LEVEL.load(Relaxed));
     write_u32(flags, SHUTDOWN_FLAGS.load(Relaxed));
     TRUE
@@ -268,14 +319,20 @@ fn file_version(path: u64) -> Result<u32, u32> {
     const GENERIC_READ: u32 = 0x8000_0000;
     const SHARE_ALL: u32 = 7;
     const OPEN_EXISTING: u32 = 3;
-    let f = crate::file::CreateFileW(path, GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
+    let f = crate::file::CreateFileW(nt_types::narrow(path), GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
     if f == INVALID_HANDLE_VALUE {
         return Err(guest_common::ptr::last_error());
     }
     let word_at = |at: u64| {
         let (mut v, mut n) = (0u32, 0u32);
-        (crate::file::SetFilePointerEx(f, at as i64, 0, 0) != 0
-            && crate::file::ReadFile(f, addr_of(&mut v), 4, addr_of(&mut n), 0) != 0
+        (crate::file::SetFilePointerEx(nt_types::narrow(f), at as i64, 0, 0) != 0
+            && crate::file::ReadFile(
+                nt_types::narrow(f),
+                nt_types::narrow(addr_of(&mut v)),
+                4,
+                nt_types::narrow(addr_of(&mut n)),
+                0,
+            ) != 0
             && n == 4)
             .then_some(v)
     };
@@ -311,7 +368,12 @@ pub extern "system" fn GetProcessVersion(pid: u32) -> u32 {
         base::close(h);
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let named = crate::security::QueryFullProcessImageNameW(h, 0, path.addr(), addr_of(&mut units));
+    let named = crate::security::QueryFullProcessImageNameW(
+        nt_types::narrow(h),
+        0,
+        nt_types::narrow(path.addr()),
+        nt_types::narrow(addr_of(&mut units)),
+    );
     base::close(h);
     if named == FALSE {
         return 0;
@@ -324,18 +386,22 @@ pub extern "system" fn GetProcessVersion(pid: u32) -> u32 {
 /// attaches a debugger. A NULL handle or output is `ERROR_INVALID_PARAMETER`
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckRemoteDebuggerPresent(h: u64, present: u64) -> u32 {
+pub extern "system" fn CheckRemoteDebuggerPresent(h: SPtr, present: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let present = nt_types::wide(present);
     if h == 0 || present == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    let mut port = 0u64;
+    let mut port: Ptr = 0;
     done(query(h, pi::PROCESS_DEBUG_PORT, &mut port).map(|()| write_u32(present, u32::from(port != 0))))
 }
 
 /// `BOOL IsProcessCritical(HANDLE hProcess, PBOOL Critical)`:
 /// `ProcessBreakOnTermination`; no process of minwine's is critical.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsProcessCritical(h: u64, critical: u64) -> u32 {
+pub extern "system" fn IsProcessCritical(h: SPtr, critical: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let critical = nt_types::wide(critical);
     let mut v = 0u32;
     done(query(h, pi::PROCESS_BREAK_ON_TERMINATION, &mut v).map(|()| write_u32(critical, u32::from(v != 0))))
 }
@@ -346,7 +412,7 @@ pub extern "system" fn IsProcessCritical(h: u64, critical: u64) -> u32 {
 /// (Learn), which no minwine process has. `ERROR_NOT_SUPPORTED`; Windows'
 /// error for a process without it is not observed.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: u64, _count: u16, _targets: u64) -> u32 {
+pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: SPtr, _count: u16, _targets: Ptr) -> u32 {
     fail(err::NOT_SUPPORTED)
 }
 
@@ -354,23 +420,30 @@ pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: u64, _count: u
 /// NumberOfRanges, PPROCESS_DYNAMIC_ENFORCED_ADDRESS_RANGE Ranges)`: as
 /// [`SetProcessDynamicEHContinuationTargets`].
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDynamicEnforcedCetCompatibleRanges(_h: u64, _count: u16, _ranges: u64) -> u32 {
+pub extern "system" fn SetProcessDynamicEnforcedCetCompatibleRanges(_h: SPtr, _count: u16, _ranges: Ptr) -> u32 {
     fail(err::NOT_SUPPORTED)
 }
 
 // ------------------------------------------------------------ the system
 
 /// `HRESULT GetMachineTypeAttributes(USHORT Machine, MACHINE_ATTRIBUTES
-/// *MachineTypeAttributes)`: AMD64 runs in user and kernel mode; no other
-/// architecture runs in minwine, 32-bit x86 included, so its attributes are
-/// 0. A NULL output is `E_INVALIDARG` (inferred).
+/// *MachineTypeAttributes)`: AMD64 runs in user and kernel mode and 32-bit
+/// x86 in user mode under WoW64 (D1125, D1154); no other architecture runs in
+/// minwine, so its attributes are 0. A NULL output is `E_INVALIDARG`
+/// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMachineTypeAttributes(machine: u16, attributes: u64) -> u32 {
+pub extern "system" fn GetMachineTypeAttributes(machine: u16, attributes: Ptr) -> u32 {
+    let attributes = nt_types::wide(attributes);
     const E_INVALIDARG: u32 = 0x8007_0057;
     if attributes == 0 {
         return E_INVALIDARG;
     }
-    write_u32(attributes, if machine == MACHINE_AMD64 { AMD64_ATTRIBUTES } else { 0 });
+    let v = match machine {
+        MACHINE_AMD64 => AMD64_ATTRIBUTES,
+        MACHINE_I386 => I386_ATTRIBUTES,
+        _ => 0,
+    };
+    write_u32(attributes, v);
     0
 }
 
@@ -379,7 +452,10 @@ pub extern "system" fn GetMachineTypeAttributes(machine: u16, attributes: u64) -
 /// `SystemProcessorPerformanceInformation`, the kernel time with the idle
 /// time in it (Learn). Each pointer may be NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemTimes(idle: u64, kernel: u64, user: u64) -> u32 {
+pub extern "system" fn GetSystemTimes(idle: Ptr, kernel: Ptr, user: Ptr) -> u32 {
+    let idle = nt_types::wide(idle);
+    let kernel = nt_types::wide(kernel);
+    let user = nt_types::wide(user);
     let mut cpus = [ProcessorPerformance::default(); 64];
     let (size, mut got) = (size_of_val(&cpus) as u32, 0u32);
     let class = pi::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION;
@@ -402,9 +478,13 @@ pub extern "system" fn GetSystemTimes(idle: u64, kernel: u64, user: u64) -> u32 
 /// The sizes Windows then reports are not observed: 1 MiB and 1 TiB are a
 /// choice.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemFileCacheSize(min: u64, max: u64, flags: u64) -> u32 {
-    write_u64(min, 1 << 20);
-    write_u64(max, 1 << 40);
+pub extern "system" fn GetSystemFileCacheSize(min: Ptr, max: Ptr, flags: Ptr) -> u32 {
+    let min = nt_types::wide(min);
+    let max = nt_types::wide(max);
+    let flags = nt_types::wide(flags);
+    write_ptr(min, 1 << 20);
+    // The most a SIZE_T holds on x86.
+    write_ptr(max, if size_of::<Ptr>() == 8 { 1 << 40 } else { 0xFFFF_FFFF });
     write_u32(flags, 0);
     TRUE
 }
@@ -415,7 +495,7 @@ pub extern "system" fn GetSystemFileCacheSize(min: u64, max: u64, flags: u64) ->
 /// (D798 item 5): `ERROR_PRIVILEGE_NOT_HELD`. Both flags of a pair, or an
 /// unknown one, are `ERROR_INVALID_PARAMETER` first (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSystemFileCacheSize(_min: u64, _max: u64, flags: u32) -> u32 {
+pub extern "system" fn SetSystemFileCacheSize(_min: Ptr, _max: Ptr, flags: u32) -> u32 {
     if flags & !0xF != 0 || flags & 3 == 3 || flags & 0xC == 0xC {
         return fail(err::INVALID_PARAMETER);
     }

@@ -23,6 +23,7 @@
 #![allow(non_snake_case)]
 
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::{Ptr, SPtr};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -98,7 +99,9 @@ const IDLIST_FLAGS: u32 = 0x1000_007F;
 /// `CONFIGRET CM_Locate_DevNodeW(PDEVINST pdnDevInst, DEVINSTID_W
 /// pDeviceID, ULONG ulFlags)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Locate_DevNodeW(out: u64, id: u64, flags: u32) -> u32 {
+pub extern "system" fn CM_Locate_DevNodeW(out: Ptr, id: Ptr, flags: u32) -> u32 {
+    let out = nt_types::wide(out);
+    let id = nt_types::wide(id);
     if out == 0 {
         return CR_INVALID_POINTER;
     }
@@ -116,7 +119,8 @@ pub extern "system" fn CM_Locate_DevNodeW(out: u64, id: u64, flags: u32) -> u32 
 /// `CONFIGRET CM_Get_Device_ID_List_SizeW(PULONG pulLen, PCWSTR pszFilter,
 /// ULONG ulFlags)`: 1, the empty list's NUL.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: u64, _filter: u64, flags: u32) -> u32 {
+pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: Ptr, _filter: Ptr, flags: u32) -> u32 {
+    let len = nt_types::wide(len);
     if len == 0 {
         return CR_INVALID_POINTER;
     }
@@ -130,7 +134,8 @@ pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: u64, _filter: u64, flags
 /// `CONFIGRET CM_Get_Device_ID_ListW(PCWSTR pszFilter, PZZWSTR Buffer,
 /// ULONG BufferLen, ULONG ulFlags)`: the empty list.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_ListW(_filter: u64, buffer: u64, len: u32, flags: u32) -> u32 {
+pub extern "system" fn CM_Get_Device_ID_ListW(_filter: Ptr, buffer: Ptr, len: u32, flags: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     if buffer == 0 {
         return CR_INVALID_POINTER;
     }
@@ -150,12 +155,15 @@ pub extern "system" fn CM_Get_Device_ID_ListW(_filter: u64, buffer: u64, len: u3
 #[unsafe(no_mangle)]
 pub extern "system" fn CM_Get_DevNode_PropertyW(
     devinst: u32,
-    key: u64,
-    kind: u64,
-    _buffer: u64,
-    size: u64,
+    key: SPtr,
+    kind: Ptr,
+    _buffer: Ptr,
+    size: Ptr,
     flags: u32,
 ) -> u32 {
+    let key = nt_types::wide_s(key);
+    let kind = nt_types::wide(kind);
+    let size = nt_types::wide(size);
     if key == 0 || kind == 0 || size == 0 {
         return CR_INVALID_POINTER;
     }

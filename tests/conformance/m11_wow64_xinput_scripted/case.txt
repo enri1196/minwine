@@ -1,0 +1,11 @@
+# m9_xinput_scripted in a 32-bit process (D1151): every xinput1_4.dll call over scripted pads.
+exe = m11_wow64_xinput.exe
+since = M11
+args = scripted
+oracle = no
+timeout-seconds = 120
+input = gamepads.txt gamepads.txt
+host-env = MINWINE_TEST_GAMEPADS=gamepads.txt
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display

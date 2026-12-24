@@ -25,13 +25,13 @@ macro_rules! bit_fields {
 }
 
 crate::abi_struct! {
-    #[layout(size = 2, no_padding, plain)]
+    #[layout(size = 2, x86 = 0x2, no_padding, plain)]
     /// `SCRIPT_STATE`: a WORD of bit fields. Read by ScriptItemize,
     /// copied into each item's analysis.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptState {
-        pub bits: u16 = 0,
+        pub bits: u16 = 0 | 0x0,
     }
 }
 
@@ -51,14 +51,14 @@ bit_fields!(ScriptState.bits: u16 {
 });
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `SCRIPT_ANALYSIS`: a WORD of bit fields, then the item's
     /// `SCRIPT_STATE` at 2.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptAnalysis {
-        pub bits: u16 = 0,
-        pub s: ScriptState = 2,
+        pub bits: u16 = 0 | 0x0,
+        pub s: ScriptState = 2 | 0x2,
     }
 }
 
@@ -74,23 +74,23 @@ bit_fields!(ScriptAnalysis.bits: u16 {
 });
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `SCRIPT_ITEM`: an item's first character and its analysis.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptItem {
-        pub char_pos: i32 = 0,
-        pub a: ScriptAnalysis = 4,
+        pub char_pos: i32 = 0 | 0x0,
+        pub a: ScriptAnalysis = 4 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `SCRIPT_CONTROL`: a DWORD of bit fields, read by ScriptItemize.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptControl {
-        pub bits: u32 = 0,
+        pub bits: u32 = 0 | 0x0,
     }
 }
 
@@ -111,13 +111,13 @@ bit_fields!(ScriptControl.bits: u32 {
 });
 
 crate::abi_struct! {
-    #[layout(size = 2, no_padding, plain)]
+    #[layout(size = 2, x86 = 0x2, no_padding, plain)]
     /// `SCRIPT_VISATTR`: a WORD of bit fields per glyph, written by
     /// ScriptShape.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptVisAttr {
-        pub bits: u16 = 0,
+        pub bits: u16 = 0 | 0x0,
     }
 }
 
@@ -132,13 +132,13 @@ bit_fields!(ScriptVisAttr.bits: u16 {
 });
 
 crate::abi_struct! {
-    #[layout(size = 1, no_padding, plain)]
+    #[layout(size = 1, x86 = 0x1, no_padding, plain)]
     /// `SCRIPT_LOGATTR`: a BYTE of bit fields per character, written by
     /// ScriptBreak.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptLogAttr {
-        pub bits: u8 = 0,
+        pub bits: u8 = 0 | 0x0,
     }
 }
 
@@ -152,26 +152,26 @@ bit_fields!(ScriptLogAttr.bits: u8 {
 });
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `GOFFSET`: a glyph's offset, written by ScriptPlace.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct GOffset {
-        pub du: i32 = 0,
-        pub dv: i32 = 4,
+        pub du: i32 = 0 | 0x0,
+        pub dv: i32 = 4 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
+    #[layout(size = 12, x86 = 0xc, no_padding, plain)]
     /// `ABC` (`wingdi.h`): a run's (or a character's) overhangs and ink
     /// width, written by ScriptPlace.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Abc {
-        pub a: i32 = 0,
-        pub b: u32 = 4,
-        pub c: i32 = 8,
+        pub a: i32 = 0 | 0x0,
+        pub b: u32 = 4 | 0x4,
+        pub c: i32 = 8 | 0x8,
     }
 }
 

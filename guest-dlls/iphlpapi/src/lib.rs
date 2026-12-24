@@ -10,6 +10,7 @@
 #![allow(non_snake_case)]
 
 use guest_common::ptr;
+use nt_types::{Ptr, SPtr};
 
 mod imports;
 
@@ -28,7 +29,8 @@ const ERROR_NO_DATA: u32 = 232;
 /// `ERROR_INVALID_PARAMETER` (Learn); `*SizePointer` is left as it was
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAdaptersInfo(_info: u64, size: u64) -> u32 {
+pub extern "system" fn GetAdaptersInfo(_info: Ptr, size: Ptr) -> u32 {
+    let size = nt_types::wide(size);
     if size == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -50,7 +52,9 @@ const AF_INET6: u32 = 23;
 /// is `ERROR_INVALID_PARAMETER` (Learn); `*SizePointer` is left as it was
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAdaptersAddresses(family: u32, _flags: u32, reserved: u64, _out: u64, size: u64) -> u32 {
+pub extern "system" fn GetAdaptersAddresses(family: u32, _flags: u32, reserved: Ptr, _out: Ptr, size: Ptr) -> u32 {
+    let reserved = nt_types::wide(reserved);
+    let size = nt_types::wide(size);
     if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || reserved != 0 || size == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -62,8 +66,8 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
-/// `sizeof(ICMP_ECHO_REPLY)` on x64.
-const ECHO_REPLY_SIZE: u64 = 40;
+/// `sizeof(ICMP_ECHO_REPLY)`: 40 on x64, 28 on x86.
+const ECHO_REPLY_SIZE: u64 = nt_types::pick(40, 28) as u64;
 
 /// `HANDLE IcmpCreateFile(void)` (D907): a handle a program closes with
 /// `IcmpCloseHandle`. Windows' is a handle to the IP driver; minwine's
@@ -85,7 +89,8 @@ pub extern "system" fn IcmpCreateFile() -> u64 {
 /// `BOOL IcmpCloseHandle(HANDLE IcmpHandle)` (D907): closes the handle;
 /// one that is not open is FALSE with `ERROR_INVALID_HANDLE` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn IcmpCloseHandle(h: u64) -> u32 {
+pub extern "system" fn IcmpCloseHandle(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if imports::NtClose(h) != 0 {
         ptr::set_last_error(ERROR_INVALID_HANDLE);
         return 0;
@@ -104,15 +109,16 @@ pub extern "system" fn IcmpCloseHandle(h: u64) -> u32 {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn IcmpSendEcho(
-    _h: u64,
+    _h: SPtr,
     _dest: u32,
-    _data: u64,
+    _data: Ptr,
     size: u16,
-    _options: u64,
-    reply: u64,
+    _options: Ptr,
+    reply: Ptr,
     reply_size: u32,
     _timeout: u32,
 ) -> u32 {
+    let reply = nt_types::wide(reply);
     if reply == 0 || u64::from(reply_size) < ECHO_REPLY_SIZE + u64::from(size) + 8 {
         ptr::set_last_error(ERROR_INSUFFICIENT_BUFFER);
         return 0;
@@ -159,7 +165,8 @@ const IF_TABLE2_HEADER: u64 = 8;
 /// table is a process-heap block the caller frees with `FreeMibTable`. A
 /// NULL `Table` or an unknown level is `ERROR_INVALID_PARAMETER` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetIfTable2Ex(level: u32, table: u64) -> u32 {
+pub extern "system" fn GetIfTable2Ex(level: u32, table: Ptr) -> u32 {
+    let table = nt_types::wide(table);
     if table == 0 || level > MIB_IF_TABLE_LEVEL_MAX {
         return ERROR_INVALID_PARAMETER;
     }
@@ -167,14 +174,14 @@ pub extern "system" fn GetIfTable2Ex(level: u32, table: u64) -> u32 {
     let Some(block) = imports::HeapBlock::new_zeroed(IF_TABLE2_HEADER) else {
         return ERROR_NOT_ENOUGH_MEMORY;
     };
-    ptr::write_u64(table, block.into_raw());
+    ptr::write_ptr(table, block.into_raw());
     0
 }
 
 /// `NETIO_STATUS GetIfTable2(PMIB_IF_TABLE2 *Table)` (D958): `GetIfTable2Ex`
 /// at `MibIfTableNormal` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetIfTable2(table: u64) -> u32 {
+pub extern "system" fn GetIfTable2(table: Ptr) -> u32 {
     GetIfTable2Ex(0, table)
 }
 
@@ -185,7 +192,8 @@ pub extern "system" fn GetIfTable2(table: u64) -> u32 {
 /// NULL row, or one with both unspecified, is `ERROR_INVALID_PARAMETER`
 /// (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetIfEntry2(row: u64) -> u32 {
+pub extern "system" fn GetIfEntry2(row: Ptr) -> u32 {
+    let row = nt_types::wide(row);
     if row == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -201,6 +209,7 @@ pub extern "system" fn GetIfEntry2(row: u64) -> u32 {
 /// `VOID FreeMibTable(PVOID Memory)` (D958): frees a table this DLL handed
 /// out; NULL is nothing to free (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeMibTable(memory: u64) {
+pub extern "system" fn FreeMibTable(memory: Ptr) {
+    let memory = nt_types::wide(memory);
     drop(imports::HeapBlock::from_raw(memory));
 }

@@ -20,6 +20,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#ifdef __i386__
+#include "seh32.h"
+#endif
+
+// A value that is no string: an address of no memory. The 32-bit build has its low
+// half.
+#define VALUE ((LPARAM)0x7ffe12345678)
 
 static HINSTANCE self;
 static int fails;
@@ -145,13 +152,15 @@ static void owner_drawn(const struct box *b) {
     static const char text[] = "a value";
     out("%s, owner-drawn:\n", b->name);
     HWND h = make(b->class, b->style | b->owner_draw);
-    LRESULT i = SendMessageA(h, b->add, 0, (LPARAM)text), j = SendMessageA(h, b->insert, 0, 0x7ffe12345678);
+    LRESULT i = SendMessageA(h, b->add, 0, (LPARAM)text), j = SendMessageA(h, b->insert, 0, VALUE);
     out("  no strings: %lld %lld, the values %d %d\n", (long long)i, (long long)j,
-           SendMessageA(h, b->data, 1, 0) == (LRESULT)text, SendMessageA(h, b->data, 0, 0) == 0x7ffe12345678);
+           SendMessageA(h, b->data, 1, 0) == (LRESULT)text, SendMessageA(h, b->data, 0, 0) == VALUE);
     LONGLONG v[2] = {0, 0x1122334455667788};
-    LRESULT n = SendMessageA(h, b->text, 1, (LPARAM)v);
+    // A value is 8 bytes; the 32-bit build's 4 are printed as those 8.
+    const int scale = 8 / sizeof(LRESULT);
+    LRESULT n = scale * SendMessageA(h, b->text, 1, (LPARAM)v);
     out("  its text %lld: the value %d, nothing after it %d, the length %lld\n", (long long)n,
-           v[0] == (LONGLONG)text, v[1] == 0x1122334455667788, (long long)SendMessageA(h, b->length, 1, 0));
+           v[0] == (LONGLONG)text, v[1] == 0x1122334455667788, (long long)(scale * SendMessageA(h, b->length, 1, 0)));
     out("  the value found: %lld\n", (long long)SendMessageA(h, b->exact, -1, (LPARAM)text));
     DestroyWindow(h);
     h = make(b->class, b->style | b->owner_draw | b->has_strings);
@@ -226,8 +235,8 @@ static void subclasses(const struct box *b) {
     DestroyWindow(h);
     h = make(b->class, b->style | b->owner_draw);
     old_a = (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)proc_a);
-    i = SendMessageW(h, b->add, 0, 0x7ffe12345678);
-    out("  no strings: %d\n", SendMessageW(h, b->data, i, 0) == 0x7ffe12345678);
+    i = SendMessageW(h, b->add, 0, VALUE);
+    out("  no strings: %d\n", SendMessageW(h, b->data, i, 0) == VALUE);
     DestroyWindow(h);
 }
 
@@ -361,11 +370,20 @@ static void dialog_item(void) {
 static int survives(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     LRESULT r = 0;
     int raised = 0;
+#ifdef __i386__
+    struct frame32 f;
+    if (GUARD32(f))
+        r = SendMessageA(h, m, wp, lp);
+    else
+        raised = 1;
+    unguard32(&f);
+#else
     __try {
         r = SendMessageA(h, m, wp, lp);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         raised = 1;
     }
+#endif
     printf("  observe message %x: %s %lld\n", m, raised ? "an exception" : "returned", (long long)r);
     return raised || r <= 0;
 }

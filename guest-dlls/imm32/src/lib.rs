@@ -5,6 +5,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+use nt_types::Ptr;
+use nt_types::SPtr;
 mod imports;
 
 use core::mem::size_of;
@@ -157,7 +159,8 @@ fn to_unit(b: u8) -> u16 {
 // ------------------------------------------------------------ contexts
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetContext(hwnd: u64) -> u64 {
+pub extern "system" fn ImmGetContext(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     let (v, e) = bridge(sel::GET_CONTEXT, &[hwnd]);
     ptr::set_last_error(e);
     if e == 0 { v } else { 0 }
@@ -166,7 +169,7 @@ pub extern "system" fn ImmGetContext(hwnd: u64) -> u64 {
 /// TRUE whatever it is given, the last error left alone (r2
 /// `imm-release-*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmReleaseContext(_hwnd: u64, _ctx: u64) -> u32 {
+pub extern "system" fn ImmReleaseContext(_hwnd: SPtr, _ctx: Ptr) -> u32 {
     1
 }
 
@@ -180,7 +183,8 @@ pub extern "system" fn ImmCreateContext() -> u64 {
 /// A default context is refused with the last error left alone (r2
 /// `imm-destroy-default 0 12345`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmDestroyContext(ctx: u64) -> u32 {
+pub extern "system" fn ImmDestroyContext(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     let (v, e) = bridge(sel::DESTROY, &[ctx]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -212,7 +216,9 @@ fn associate(hwnd: u64, ctx: u64, mode: u64) -> Option<u64> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmAssociateContext(hwnd: u64, ctx: u64) -> u64 {
+pub extern "system" fn ImmAssociateContext(hwnd: SPtr, ctx: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let ctx = nt_types::wide(ctx);
     associate(hwnd, ctx, 0).unwrap_or(0)
 }
 
@@ -220,7 +226,9 @@ pub extern "system" fn ImmAssociateContext(hwnd: u64, ctx: u64) -> u64 {
 /// descendants, IACE_IGNORENOCONTEXT skips windows with none; other flags
 /// associate the window alone (D417).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmAssociateContextEx(hwnd: u64, ctx: u64, flags: u32) -> u32 {
+pub extern "system" fn ImmAssociateContextEx(hwnd: SPtr, ctx: Ptr, flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let ctx = nt_types::wide(ctx);
     let children = if flags & IACE_CHILDREN != 0 { MODE_CHILDREN } else { 0 };
     let mode = if flags & IACE_DEFAULT != 0 {
         MODE_DEFAULT | children
@@ -234,14 +242,15 @@ pub extern "system" fn ImmAssociateContextEx(hwnd: u64, ctx: u64, flags: u32) ->
 
 /// No default IME window (D410).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetDefaultIMEWnd(_hwnd: u64) -> u64 {
+pub extern "system" fn ImmGetDefaultIMEWnd(_hwnd: SPtr) -> u64 {
     0
 }
 
 /// ImmLockIMC: the INPUTCONTEXT in a block of this process's heap, kept
 /// current by the host while locked (D417).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmLockIMC(ctx: u64) -> u64 {
+pub extern "system" fn ImmLockIMC(ctx: Ptr) -> u64 {
+    let ctx = nt_types::wide(ctx);
     if ctx == 0 {
         return 0;
     }
@@ -259,7 +268,8 @@ pub extern "system" fn ImmLockIMC(ctx: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmUnlockIMC(ctx: u64) -> u32 {
+pub extern "system" fn ImmUnlockIMC(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     if ctx == 0 {
         return 0;
     }
@@ -272,7 +282,8 @@ pub extern "system" fn ImmUnlockIMC(ctx: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetIMCLockCount(ctx: u64) -> u32 {
+pub extern "system" fn ImmGetIMCLockCount(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     if ctx == 0 {
         return 0;
     }
@@ -283,40 +294,54 @@ pub extern "system" fn ImmGetIMCLockCount(ctx: u64) -> u32 {
 // ------------------------------------------------------------ the stored state
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCompositionWindow(ctx: u64, form: u64) -> u32 {
+pub extern "system" fn ImmGetCompositionWindow(ctx: Ptr, form: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let form = nt_types::wide(form);
     getter(sel::GET_COMP_FORM, &[ctx, form]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetCompositionWindow(ctx: u64, form: u64) -> u32 {
+pub extern "system" fn ImmSetCompositionWindow(ctx: Ptr, form: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let form = nt_types::wide(form);
     setter(sel::SET_COMP_FORM, ctx, &[form], 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCandidateWindow(ctx: u64, index: u32, form: u64) -> u32 {
+pub extern "system" fn ImmGetCandidateWindow(ctx: Ptr, index: u32, form: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let form = nt_types::wide(form);
     getter(sel::GET_CAND_FORM, &[ctx, u64::from(index), form]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetCandidateWindow(ctx: u64, form: u64) -> u32 {
+pub extern "system" fn ImmSetCandidateWindow(ctx: Ptr, form: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let form = nt_types::wide(form);
     let index = if form != 0 && ctx != 0 { field!(GuestPtr::new(form), CandidateForm.index).read() } else { 0 };
     setter(sel::SET_CAND_FORM, ctx, &[form], index.min(31))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCompositionFontW(ctx: u64, font: u64) -> u32 {
+pub extern "system" fn ImmGetCompositionFontW(ctx: Ptr, font: SPtr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let font = nt_types::wide_s(font);
     getter(sel::GET_FONT, &[ctx, font]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetCompositionFontW(ctx: u64, font: u64) -> u32 {
+pub extern "system" fn ImmSetCompositionFontW(ctx: Ptr, font: SPtr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let font = nt_types::wide_s(font);
     setter(sel::SET_FONT, ctx, &[font], 0)
 }
 
 /// LOGFONTA: LOGFONTW's fixed part, then each of the 32 face units as a
 /// byte of the system code page (a NUL as 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCompositionFontA(ctx: u64, font: u64) -> u32 {
+pub extern "system" fn ImmGetCompositionFontA(ctx: Ptr, font: SPtr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let font = nt_types::wide_s(font);
     let mut w = LogFontW::default();
     let r = getter(sel::GET_FONT, &[ctx, GuestPtr::of(&mut w).addr()]) as u32;
     if r != 0 {
@@ -347,7 +372,9 @@ pub extern "system" fn ImmGetCompositionFontA(ctx: u64, font: u64) -> u32 {
 /// LOGFONTW from the program's LOGFONTA: its fixed part, then each of the
 /// 32 face bytes as a unit (a NUL as 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetCompositionFontA(ctx: u64, font: u64) -> u32 {
+pub extern "system" fn ImmSetCompositionFontA(ctx: Ptr, font: SPtr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let font = nt_types::wide_s(font);
     let mut w = LogFontW::default();
     if font != 0 {
         let a: LogFontA = GuestPtr::new(font).read();
@@ -376,32 +403,42 @@ pub extern "system" fn ImmSetCompositionFontA(ctx: u64, font: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetOpenStatus(ctx: u64) -> u32 {
+pub extern "system" fn ImmGetOpenStatus(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     getter(sel::GET_OPEN, &[ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetOpenStatus(ctx: u64, open: u32) -> u32 {
+pub extern "system" fn ImmSetOpenStatus(ctx: Ptr, open: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     setter(sel::SET_OPEN, ctx, &[u64::from(open != 0)], 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetConversionStatus(ctx: u64, conversion: u64, sentence: u64) -> u32 {
+pub extern "system" fn ImmGetConversionStatus(ctx: Ptr, conversion: Ptr, sentence: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let conversion = nt_types::wide(conversion);
+    let sentence = nt_types::wide(sentence);
     getter(sel::GET_CONVERSION, &[ctx, conversion, sentence]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetConversionStatus(ctx: u64, conversion: u32, sentence: u32) -> u32 {
+pub extern "system" fn ImmSetConversionStatus(ctx: Ptr, conversion: u32, sentence: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     setter(sel::SET_CONVERSION, ctx, &[u64::from(conversion), u64::from(sentence)], 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetStatusWindowPos(ctx: u64, point: u64) -> u32 {
+pub extern "system" fn ImmGetStatusWindowPos(ctx: Ptr, point: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let point = nt_types::wide(point);
     getter(sel::GET_STATUS, &[ctx, point]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetStatusWindowPos(ctx: u64, point: u64) -> u32 {
+pub extern "system" fn ImmSetStatusWindowPos(ctx: Ptr, point: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let point = nt_types::wide(point);
     setter(sel::SET_STATUS, ctx, &[point], 0)
 }
 
@@ -411,16 +448,20 @@ pub extern "system" fn ImmSetStatusWindowPos(ctx: u64, point: u64) -> u32 {
 /// index; a NULL context 0 with the last error left alone (r2
 /// `imm-compstr-*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCompositionStringW(ctx: u64, index: u32, buffer: u64, length: u32) -> i32 {
+pub extern "system" fn ImmGetCompositionStringW(ctx: Ptr, index: u32, buffer: Ptr, length: u32) -> i32 {
+    let ctx = nt_types::wide(ctx);
+    let buffer = nt_types::wide(buffer);
     getter(sel::GET_STRING, &[ctx, u64::from(index), buffer, u64::from(length)]) as i32
 }
 
 /// ImmGetCompositionStringA: each UTF-16 unit of a string is one byte of
 /// the system code page, so the other answers are the W form's (D417).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCompositionStringA(ctx: u64, index: u32, buffer: u64, length: u32) -> i32 {
+pub extern "system" fn ImmGetCompositionStringA(ctx: Ptr, index: u32, buffer: Ptr, length: u32) -> i32 {
+    let ctx = nt_types::wide(ctx);
+    let buffer = nt_types::wide(buffer);
     if !STRING_INDEXES.contains(&index) {
-        return ImmGetCompositionStringW(ctx, index, buffer, length);
+        return ImmGetCompositionStringW(nt_types::narrow(ctx), index, nt_types::narrow(buffer), length);
     }
     let size = getter(sel::GET_STRING, &[ctx, u64::from(index), 0, 0]) as i32;
     if size <= 0 {
@@ -456,12 +497,14 @@ fn set_string(ctx: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetCompositionStringW(ctx: u64, _i: u32, _c: u64, _cl: u32, _r: u64, _rl: u32) -> u32 {
+pub extern "system" fn ImmSetCompositionStringW(ctx: Ptr, _i: u32, _c: Ptr, _cl: u32, _r: Ptr, _rl: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     set_string(ctx)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmSetCompositionStringA(ctx: u64, _i: u32, _c: u64, _cl: u32, _r: u64, _rl: u32) -> u32 {
+pub extern "system" fn ImmSetCompositionStringA(ctx: Ptr, _i: u32, _c: Ptr, _cl: u32, _r: Ptr, _rl: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     set_string(ctx)
 }
 
@@ -477,17 +520,21 @@ fn no_list(ctx: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCandidateListW(ctx: u64, _index: u32, _list: u64, _length: u32) -> u32 {
+pub extern "system" fn ImmGetCandidateListW(ctx: Ptr, _index: u32, _list: Ptr, _length: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     no_list(ctx)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCandidateListA(ctx: u64, _index: u32, _list: u64, _length: u32) -> u32 {
+pub extern "system" fn ImmGetCandidateListA(ctx: Ptr, _index: u32, _list: Ptr, _length: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     no_list(ctx)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCandidateListCountW(ctx: u64, count: u64) -> u32 {
+pub extern "system" fn ImmGetCandidateListCountW(ctx: Ptr, count: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let count = nt_types::wide(count);
     if count != 0 {
         ptr::write_u32(count, 0);
     }
@@ -495,30 +542,33 @@ pub extern "system" fn ImmGetCandidateListCountW(ctx: u64, count: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetCandidateListCountA(ctx: u64, count: u64) -> u32 {
-    ImmGetCandidateListCountW(ctx, count)
+pub extern "system" fn ImmGetCandidateListCountA(ctx: Ptr, count: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
+    let count = nt_types::wide(count);
+    ImmGetCandidateListCountW(nt_types::narrow(ctx), nt_types::narrow(count))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetConversionListW(_hkl: u64, _ctx: u64, _s: u64, _l: u64, _n: u32, _f: u32) -> u32 {
+pub extern "system" fn ImmGetConversionListW(_hkl: SPtr, _ctx: Ptr, _s: Ptr, _l: Ptr, _n: u32, _f: u32) -> u32 {
     0
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetConversionListA(_hkl: u64, _ctx: u64, _s: u64, _l: u64, _n: u32, _f: u32) -> u32 {
+pub extern "system" fn ImmGetConversionListA(_hkl: SPtr, _ctx: Ptr, _s: Ptr, _l: Ptr, _n: u32, _f: u32) -> u32 {
     0
 }
 
 // ------------------------------------------------------------ the engine
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmIsIME(hkl: u64) -> u32 {
+pub extern "system" fn ImmIsIME(hkl: SPtr) -> u32 {
+    let hkl = nt_types::wide_s(hkl);
     let (v, e) = bridge(sel::IS_IME, &[hkl]);
     u32::from(e == 0 && v != 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetProperty(_hkl: u64, index: u32) -> u32 {
+pub extern "system" fn ImmGetProperty(_hkl: SPtr, index: u32) -> u32 {
     match index {
         IGP_GETIMEVERSION => IME_VERSION,
         IGP_PROPERTY => IME_PROPERTY,
@@ -531,7 +581,8 @@ pub extern "system" fn ImmGetProperty(_hkl: u64, index: u32) -> u32 {
 /// `imm-notify-*`). A running composition ends: the result (or nothing)
 /// as WM_IME_COMPOSITION, then WM_IME_ENDCOMPOSITION (D418).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmNotifyIME(ctx: u64, action: u32, index: u32, _value: u32) -> u32 {
+pub extern "system" fn ImmNotifyIME(ctx: Ptr, action: u32, index: u32, _value: u32) -> u32 {
+    let ctx = nt_types::wide(ctx);
     let ok = live(ctx) && action == NI_COMPOSITIONSTR && matches!(index, CPS_COMPLETE | CPS_CANCEL);
     if ok {
         let complete = index == CPS_COMPLETE;
@@ -551,7 +602,7 @@ pub extern "system" fn ImmNotifyIME(ctx: u64, action: u32, index: u32, _value: u
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetIMEFileNameA(_hkl: u64, _buffer: u64, _length: u32) -> u32 {
+pub extern "system" fn ImmGetIMEFileNameA(_hkl: SPtr, _buffer: Ptr, _length: u32) -> u32 {
     0
 }
 
@@ -560,7 +611,7 @@ pub extern "system" fn ImmGetIMEFileNameA(_hkl: u64, _buffer: u64, _length: u32)
 /// minwine's layouts have no IME file (the W form's answer is inferred
 /// from the A form's).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetIMEFileNameW(_hkl: u64, _buffer: u64, _length: u32) -> u32 {
+pub extern "system" fn ImmGetIMEFileNameW(_hkl: SPtr, _buffer: Ptr, _length: u32) -> u32 {
     0
 }
 
@@ -569,11 +620,11 @@ pub extern "system" fn ImmGetIMEFileNameW(_hkl: u64, _buffer: u64, _length: u32)
 /// have no IME engine behind them (D410), so there is none to copy
 /// (inferred, as ImmGetIMEFileNameA's observed 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmGetDescriptionW(_hkl: u64, _buffer: u64, _length: u32) -> u32 {
+pub extern "system" fn ImmGetDescriptionW(_hkl: SPtr, _buffer: Ptr, _length: u32) -> u32 {
     0
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImmEscapeW(_hkl: u64, _ctx: u64, _escape: u32, _data: u64) -> u64 {
+pub extern "system" fn ImmEscapeW(_hkl: SPtr, _ctx: Ptr, _escape: u32, _data: Ptr) -> u64 {
     0
 }

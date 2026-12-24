@@ -18,6 +18,7 @@ mod edit;
 mod focus;
 mod geometry;
 mod hooks;
+mod iconfile;
 mod imports;
 mod keyboard;
 mod listbox;
@@ -31,12 +32,14 @@ mod rawinput;
 mod rect;
 mod scroll;
 mod shape;
+mod shutdown;
 mod state;
 mod station;
 mod text;
 
 use guest_common::field;
 use imports::{self as k, HeapBlock};
+use nt_types::{Ptr, SPtr};
 use nt_types::{
     RawCall, Sysno,
     abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
@@ -145,7 +148,7 @@ fn serve(r: &Record) -> Receipt {
 fn class_ex(wc: u64) -> WndClassExW {
     let wc = GuestPtr::<WndClassW>::new(wc).read();
     WndClassExW {
-        cb_size: 80,
+        cb_size: size_of::<WndClassExW>() as u32,
         style: wc.style,
         wnd_proc: wc.wnd_proc,
         cls_extra: wc.cls_extra,
@@ -165,20 +168,20 @@ fn register(ex: &mut WndClassExW, ansi: bool) -> u16 {
     if ansi {
         let name = ex.class_name;
         if name > 0xFFFF {
-            name_buf = proc::a_to_w(name);
+            name_buf = proc::a_to_w(nt_types::wide(name));
             let Some(b) = &name_buf else {
                 ptr::set_last_error(8);
                 return 0;
             };
-            ex.class_name = b.addr();
+            ex.class_name = nt_types::narrow(b.addr());
         }
     }
     // The class has its own copy of the menu's name (run r1, cl-get-menuname).
-    let Some((menu, block)) = state::menu_name(ex.menu_name, ansi) else {
+    let Some((menu, block)) = state::menu_name(nt_types::wide(ex.menu_name), ansi) else {
         ptr::set_last_error(8);
         return 0;
     };
-    ex.menu_name = menu;
+    ex.menu_name = nt_types::narrow(menu);
     let atom = call(op::REGISTER, &[ptr::addr_of(ex), u64::from(ansi)]) as u16;
     drop(name_buf);
     if atom != 0 {
@@ -188,9 +191,10 @@ fn register(ex: &mut WndClassExW, ansi: bool) -> u16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterClassExW(class: u64) -> u16 {
+pub extern "system" fn RegisterClassExW(class: Ptr) -> u16 {
+    let class = nt_types::wide(class);
     let at = GuestPtr::<WndClassExW>::new(class);
-    if at.is_null() || field!(at, WndClassExW.cb_size).read() != 80 {
+    if at.is_null() || field!(at, WndClassExW.cb_size).read() != size_of::<WndClassExW>() as u32 {
         // The host answers with the error.
         return call(op::REGISTER, &[class, 0]) as u16;
     }
@@ -198,9 +202,10 @@ pub extern "system" fn RegisterClassExW(class: u64) -> u16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterClassExA(class: u64) -> u16 {
+pub extern "system" fn RegisterClassExA(class: Ptr) -> u16 {
+    let class = nt_types::wide(class);
     let class = GuestPtr::<WndClassExW>::new(class);
-    if class.is_null() || field!(class, WndClassExW.cb_size).read() != 80 {
+    if class.is_null() || field!(class, WndClassExW.cb_size).read() != size_of::<WndClassExW>() as u32 {
         ptr::set_last_error(87);
         return 0;
     }
@@ -209,7 +214,8 @@ pub extern "system" fn RegisterClassExA(class: u64) -> u16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterClassW(class: u64) -> u16 {
+pub extern "system" fn RegisterClassW(class: Ptr) -> u16 {
+    let class = nt_types::wide(class);
     if class == 0 {
         ptr::set_last_error(998);
         return 0;
@@ -218,7 +224,8 @@ pub extern "system" fn RegisterClassW(class: u64) -> u16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterClassA(class: u64) -> u16 {
+pub extern "system" fn RegisterClassA(class: Ptr) -> u16 {
+    let class = nt_types::wide(class);
     if class == 0 {
         ptr::set_last_error(998);
         return 0;
@@ -227,14 +234,18 @@ pub extern "system" fn RegisterClassA(class: u64) -> u16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn UnregisterClassW(class: u64, instance: u64) -> u32 {
+pub extern "system" fn UnregisterClassW(class: Ptr, instance: Ptr) -> u32 {
+    let class = nt_types::wide(class);
+    let instance = nt_types::wide(instance);
     call(op::UNREGISTER, &[class, instance]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn UnregisterClassA(class: u64, instance: u64) -> u32 {
+pub extern "system" fn UnregisterClassA(class: Ptr, instance: Ptr) -> u32 {
+    let class = nt_types::wide(class);
+    let instance = nt_types::wide(instance);
     if class <= 0xFFFF {
-        return UnregisterClassW(class, instance);
+        return UnregisterClassW(nt_types::narrow(class), nt_types::narrow(instance));
     }
     let Some(name) = proc::a_to_w(class) else { return 0 };
     call(op::UNREGISTER, &[name.addr(), instance]) as u32
@@ -322,7 +333,7 @@ fn create(cs: u64) -> u64 {
         };
         let before = geometry();
         let was = at.read();
-        let mut cbt = CbtCreateWnd { lpcs: cs, hwnd_insert_after: 0 };
+        let mut cbt = CbtCreateWnd { lpcs: nt_types::narrow(cs), hwnd_insert_after: 0 };
         let cbt = GuestPtr::of(&mut cbt);
         if hooks::cbt(hooks::HCBT_CREATEWND, hwnd, cbt.addr()) {
             call(op::CREATE_DONE, &[hwnd, 0]);
@@ -333,7 +344,7 @@ fn create(cs: u64) -> u64 {
         let moved = geometry() != before;
         let after = field!(cbt, CbtCreateWnd.hwnd_insert_after).read();
         if moved || after != 0 {
-            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, after, u64::from(moved)]);
+            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, nt_types::wide(after), u64::from(moved)]);
         }
     }
     // WM_GETMINMAXINFO before WM_NCCREATE, for overlapped and sizing
@@ -371,7 +382,7 @@ fn create(cs: u64) -> u64 {
             return 0;
         }
         Some(r) if r as i64 == -1 => {
-            DestroyWindow(hwnd);
+            DestroyWindow(nt_types::narrow(hwnd));
             return 0;
         }
         Some(_) => {}
@@ -385,10 +396,10 @@ fn create(cs: u64) -> u64 {
     let mut r = MoveSize::default();
     let bits = call(op::CREATE_GEOMETRY, &[h, 2, ptr::addr_of(&mut r)]);
     if bits & nt_types::window::pos::SIZE != 0 {
-        SendMessageW(h, 0x05, r.size_wparam, r.size_lparam);
+        SendMessageW(nt_types::narrow(h), 0x05, nt_types::narrow(r.size_wparam), nt_types::narrow(r.size_lparam));
     }
     if bits & nt_types::window::pos::MOVE != 0 {
-        SendMessageW(h, 0x03, 0, r.move_lparam);
+        SendMessageW(nt_types::narrow(h), 0x03, 0, nt_types::narrow(r.move_lparam));
     }
     // A child tells its ancestors (M9 Task 26, run r3
     // own-create-child-visible-trace: A.pnotify:0x1,101 before the show).
@@ -421,17 +432,17 @@ fn create_struct(
     param: u64,
 ) -> CreateStructW {
     CreateStructW {
-        create_params: param,
-        instance,
-        menu,
-        hwnd_parent: parent,
+        create_params: nt_types::narrow(param),
+        instance: nt_types::narrow(instance),
+        menu: nt_types::narrow(menu),
+        hwnd_parent: nt_types::narrow(parent),
         cy: height,
         cx: width,
         y,
         x,
         style: style as i32,
-        name: title,
-        class,
+        name: nt_types::narrow(title),
+        class: nt_types::narrow(class),
         ex_style,
         ..CreateStructW::default()
     }
@@ -440,18 +451,24 @@ fn create_struct(
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateWindowExW(
     ex_style: u32,
-    class: u64,
-    title: u64,
+    class: Ptr,
+    title: Ptr,
     style: u32,
     x: i32,
     y: i32,
     width: i32,
     height: i32,
-    parent: u64,
-    menu: u64,
-    instance: u64,
-    param: u64,
+    parent: SPtr,
+    menu: SPtr,
+    instance: Ptr,
+    param: Ptr,
 ) -> u64 {
+    let class = nt_types::wide(class);
+    let title = nt_types::wide(title);
+    let parent = nt_types::wide_s(parent);
+    let menu = nt_types::wide_s(menu);
+    let instance = nt_types::wide(instance);
+    let param = nt_types::wide(param);
     // CREATESTRUCTW stays on this Windows thread's guest stack until callbacks return.
     let loaded = class_menu(style, menu, class, instance);
     let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, loaded.0, instance, param);
@@ -466,7 +483,7 @@ fn class_menu(style: u32, menu: u64, class: u64, instance: u64) -> (u64, bool) {
         return (menu, false);
     }
     let error = ptr::last_error();
-    let mut wc = WndClassExW { cb_size: 80, ..WndClassExW::default() };
+    let mut wc = WndClassExW { cb_size: size_of::<WndClassExW>() as u32, ..WndClassExW::default() };
     let mut loaded = 0;
     let request = [op::class::INFO, instance, class, ptr::addr_of(&mut wc), op::class::INFO_CREATE];
     if call(op::CLASS, &request) != 0 && wc.menu_name != 0 {
@@ -480,7 +497,7 @@ fn class_menu(style: u32, menu: u64, class: u64, instance: u64) -> (u64, bool) {
 fn created(hwnd: u64, loaded: (u64, bool)) -> u64 {
     if hwnd == 0 && loaded.1 {
         let error = ptr::last_error();
-        menu::DestroyMenu(loaded.0);
+        menu::DestroyMenu(nt_types::narrow(loaded.0));
         ptr::set_last_error(error);
     }
     hwnd
@@ -489,18 +506,24 @@ fn created(hwnd: u64, loaded: (u64, bool)) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateWindowExA(
     ex_style: u32,
-    class: u64,
-    title: u64,
+    class: Ptr,
+    title: Ptr,
     style: u32,
     x: i32,
     y: i32,
     width: i32,
     height: i32,
-    parent: u64,
-    menu: u64,
-    instance: u64,
-    param: u64,
+    parent: SPtr,
+    menu: SPtr,
+    instance: Ptr,
+    param: Ptr,
 ) -> u64 {
+    let class = nt_types::wide(class);
+    let title = nt_types::wide(title);
+    let parent = nt_types::wide_s(parent);
+    let menu = nt_types::wide_s(menu);
+    let instance = nt_types::wide(instance);
+    let param = nt_types::wide(param);
     let class_w = if class > 0xFFFF { proc::a_to_w(class) } else { None };
     let title_w = if title != 0 { proc::a_to_w(title) } else { None };
     let c = class_w.as_ref().map_or(class, |b| b.addr());
@@ -528,9 +551,9 @@ fn parent_notify(hwnd: u64, event: u32) {
     }
     let id = call_e(op::QUERY, &[hwnd, nt_types::window::query::CONTROL_ID]).0 as u32;
     let wp = u64::from(event & 0xFFFF) | (u64::from(id & 0xFFFF) << 16);
-    let p = state::GetParent(hwnd);
+    let p = state::GetParent(nt_types::narrow(hwnd));
     if p != 0 {
-        SendMessageW(p, WM_PARENTNOTIFY, wp, hwnd);
+        SendMessageW(nt_types::narrow(p), WM_PARENTNOTIFY, nt_types::narrow(wp), nt_types::narrow(hwnd));
     }
 }
 
@@ -542,7 +565,7 @@ pub(crate) fn kernel_send(hwnd: u64, msg: u32, wp: u64, lp: u64) {
     if tid == k::GetCurrentThreadId() {
         let _ = notify(hwnd, msg, wp, lp);
     } else {
-        SendMessageW(hwnd, msg, wp, lp);
+        SendMessageW(nt_types::narrow(hwnd), msg, nt_types::narrow(wp), nt_types::narrow(lp));
     }
 }
 
@@ -582,11 +605,12 @@ fn ncdestroy_post(hwnd: u64) {
 /// destroyed completely; activation and focus leave it; WM_DESTROY goes to
 /// it and its descendants in pre-order, WM_NCDESTROY in post-order.
 #[unsafe(no_mangle)]
-pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
+pub extern "system" fn DestroyWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     // WH_CBT's HCBT_DESTROYWND first, for a window of this thread; a veto
     // keeps the window (M9 Task 46, D442).
     if hooks::installed(hooks::WH_CBT)
-        && state::IsWindow(hwnd) != 0
+        && state::IsWindow(nt_types::narrow(hwnd)) != 0
         && call_e(op::QUERY, &[hwnd, nt_types::window::query::THREAD]).0 as u32 == k::GetCurrentThreadId()
         && hooks::cbt(hooks::HCBT_DESTROYWND, hwnd, 0)
     {
@@ -596,7 +620,7 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
         return 0;
     }
     let style = style_of(hwnd, -16);
-    let child = style & WS_CHILD != 0 && state::GetParent(hwnd) != 0;
+    let child = style & WS_CHILD != 0 && state::GetParent(nt_types::narrow(hwnd)) != 0;
     if child {
         parent_notify(hwnd, 0x02);
     }
@@ -609,7 +633,7 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     }
     if let Some((_b, list)) = listed(hwnd, nt_types::window::relation::OWNED) {
         for h in list.iter() {
-            DestroyWindow(h);
+            DestroyWindow(nt_types::narrow(h));
         }
     }
     // Activation leaves the window before its WM_DESTROY (M9 Task 26, run
@@ -639,14 +663,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         // BeginPaint and EndPaint validate (Task 23 run r1, paint-validated).
         WM_PAINT => {
             let mut ps = [0u8; 72];
-            if BeginPaint(hwnd, ptr::addr_of(&mut ps)) != 0 {
-                EndPaint(hwnd, ptr::addr_of(&mut ps));
+            if BeginPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps))) != 0 {
+                EndPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps)));
             }
             0
         }
         // WM_CLOSE's default destroys only that window (D235).
         0x10 => {
-            DestroyWindow(hwnd);
+            DestroyWindow(nt_types::narrow(hwnd));
             0
         }
         // M9 Task 25 (D341, run r2): the client is the window less its
@@ -704,7 +728,7 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         // A press on a scroll bar is a system command first (M9 Task 28,
         // D430; r1 `C.syscmd:0xf080`), which then tracks the bar.
         0xA1 if matches!(wparam, 6 | 7) => {
-            SendMessageW(hwnd, 0x112, 0xF080 | wparam, lparam);
+            SendMessageW(nt_types::narrow(hwnd), 0x112, nt_types::narrow(0xF080 | wparam), nt_types::narrow(lparam));
             0
         }
         // A double click there is SC_VSCROLL with the hit code (0xF070 even
@@ -712,14 +736,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         // bar as a press does (M9 Task 28, D449; r5 `t-sb-win-arrow-dbl`:
         // `W.ncldbl:0x7 W.syscmd:0xf070+7 W.vscroll:1`).
         0xA3 if matches!(wparam, 6 | 7) => {
-            SendMessageW(hwnd, 0x112, 0xF070 | wparam, lparam);
+            SendMessageW(nt_types::narrow(hwnd), 0x112, nt_types::narrow(0xF070 | wparam), nt_types::narrow(lparam));
             0
         }
         // A press on the menu bar is SC_MOUSEMENU with HTMENU and the screen
         // point (M9 Task 28, D446; r4 `M.syscmd:0xf090+5`), which runs the
         // bar's loop.
         0xA1 if wparam == 5 => {
-            SendMessageW(hwnd, 0x112, 0xF090 | wparam, lparam);
+            SendMessageW(nt_types::narrow(hwnd), 0x112, nt_types::narrow(0xF090 | wparam), nt_types::narrow(lparam));
             0
         }
         // The keyboard cues' UI state (M9 Task 26, D397).
@@ -735,10 +759,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
                 return 0;
             }
             if lparam & 0x8 != 0 {
-                SendMessageW(hwnd, 0x14, wparam, 0);
+                SendMessageW(nt_types::narrow(hwnd), 0x14, nt_types::narrow(wparam), 0);
             }
             if lparam & 0x4 != 0 {
-                SendMessageW(hwnd, 0x318, wparam, lparam);
+                SendMessageW(nt_types::narrow(hwnd), 0x318, nt_types::narrow(wparam), nt_types::narrow(lparam));
             }
             0
         }
@@ -755,13 +779,31 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DefWindowProcW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn DefWindowProcW(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     default_proc(hwnd, message, wparam, lparam, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn DefWindowProcA(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     default_proc(hwnd, message, wparam, lparam, true)
+}
+
+/// `SW_SHOWDEFAULT`: what the program that started this one asked for.
+const SW_SHOWDEFAULT: i32 = 10;
+
+/// `STARTUPINFO.wShowWindow` where the creator gave one, else
+/// `SW_SHOWDEFAULT` itself (Learn's ShowWindow, D1138).
+fn default_show() -> i32 {
+    use nt_types::{abi::StartupInfoW, create_process::STARTF_USESHOWWINDOW};
+    let mut si = StartupInfoW::default();
+    imports::GetStartupInfoW(ptr::addr_of(&mut si));
+    if si.flags & STARTF_USESHOWWINDOW != 0 { i32::from(si.show_window) } else { SW_SHOWDEFAULT }
 }
 
 /// ShowWindow (M9 Task 25, run r2 sw-*): WM_SHOWWINDOW and the
@@ -769,21 +811,49 @@ pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lpar
 /// WM_ERASEBKGND before it returns (Task 24 run r1, show-trace). The value
 /// is 24 for a window that was visible, 0 otherwise.
 #[unsafe(no_mangle)]
-pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
+pub extern "system" fn ShowWindow(hwnd: SPtr, command: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let command = if command == SW_SHOWDEFAULT { default_show() } else { command };
     // WH_CBT's HCBT_MINMAX before a minimize, a maximize, or a restore of
     // a minimized or maximized window (M9 Task 46, D442): a veto leaves the
     // window as it is, and the value says whether it was visible.
-    if hooks::installed(hooks::WH_CBT) && state::IsWindow(hwnd) != 0 {
+    if hooks::installed(hooks::WH_CBT) && state::IsWindow(nt_types::narrow(hwnd)) != 0 {
         let changes = match command {
             2 | 3 | 6 | 7 | 11 => true,
-            1 | 9 => geometry::IsIconic(hwnd) != 0 || geometry::IsZoomed(hwnd) != 0,
+            1 | 9 => geometry::IsIconic(nt_types::narrow(hwnd)) != 0 || geometry::IsZoomed(nt_types::narrow(hwnd)) != 0,
             _ => false,
         };
         if changes && hooks::cbt(hooks::HCBT_MINMAX, hwnd, command as u32 as u64) {
-            return if state::IsWindowVisible(hwnd) != 0 { 24 } else { 0 };
+            return if state::IsWindowVisible(nt_types::narrow(hwnd)) != 0 { 24 } else { 0 };
         }
     }
     geometry::show_window(hwnd, command as u32, 0)
+}
+
+/// `BOOL AnimateWindow(HWND, DWORD ms, DWORD flags)`: the window is shown
+/// (activated with AW_ACTIVATE) or, with AW_HIDE, hidden, at once: no
+/// animation is played (D1139). A window that is so already fails, as Learn
+/// has it.
+#[unsafe(no_mangle)]
+pub extern "system" fn AnimateWindow(hwnd: SPtr, _ms: u32, flags: u32) -> u32 {
+    const AW_HIDE: u32 = 0x1_0000;
+    const AW_ACTIVATE: u32 = 0x2_0000;
+    let (hide, visible) = (flags & AW_HIDE != 0, state::IsWindowVisible(hwnd) != 0);
+    if state::IsWindow(hwnd) == 0 || hide != visible {
+        return 0;
+    }
+    // SW_HIDE, SW_SHOW, SW_SHOWNA.
+    ShowWindow(
+        hwnd,
+        if hide {
+            0
+        } else if flags & AW_ACTIVATE != 0 {
+            5
+        } else {
+            8
+        },
+    );
+    1
 }
 
 /// `BOOL CloseWindow(HWND hWnd)` (M11, D993): minimizes the window and does
@@ -791,12 +861,13 @@ pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
 /// window; for a handle that is no window FALSE with
 /// ERROR_INVALID_WINDOW_HANDLE (inferred: no native run observes it).
 #[unsafe(no_mangle)]
-pub extern "system" fn CloseWindow(hwnd: u64) -> u32 {
-    if state::IsWindow(hwnd) == 0 {
+pub extern "system" fn CloseWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    if state::IsWindow(nt_types::narrow(hwnd)) == 0 {
         ptr::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return 0;
     }
-    ShowWindow(hwnd, SW_MINIMIZE);
+    ShowWindow(nt_types::narrow(hwnd), SW_MINIMIZE);
     1
 }
 
@@ -804,7 +875,8 @@ const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
 const SW_MINIMIZE: i32 = 6;
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWindowUnicode(hwnd: u64) -> u32 {
+pub extern "system" fn IsWindowUnicode(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call_e(op::IS_UNICODE, &[hwnd]).0 as u32
 }
 
@@ -828,16 +900,37 @@ fn call_window_proc(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CallWindowProcW(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn CallWindowProcW(prev: Ptr, hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let prev = nt_types::wide(prev);
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     call_window_proc(prev, hwnd, message, wparam, lparam, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CallWindowProcA(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn CallWindowProcA(prev: Ptr, hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let prev = nt_types::wide(prev);
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     call_window_proc(prev, hwnd, message, wparam, lparam, true)
 }
 
 // ------------------------------------------------------------ longs
+
+/// The bytes a `Get`/`SetWindowLongPtr` or `ClassLongPtr` call moves: a
+/// pointer. The host takes 8 for every index that names a value of its own
+/// (a negative one) and the caller's pointer size for the extra bytes.
+pub(crate) fn ptr_width(index: i32) -> u64 {
+    if cfg!(target_arch = "x86") && index >= 0 { 4 } else { 8 }
+}
+
+/// The bytes a `Get`/`SetWindowLong` or `ClassLong` call moves: 4; in the
+/// 32-bit user32, where these are the only form, as [`ptr_width`].
+pub(crate) fn long_width(index: i32) -> u64 {
+    if cfg!(target_arch = "x86") { ptr_width(index) } else { 4 }
+}
 
 fn long(hwnd: u64, index: i32, set: bool, value: u64, width: u64, ansi: bool) -> u64 {
     // A style change is announced with WM_STYLECHANGING, which may alter
@@ -861,87 +954,119 @@ fn class_long(hwnd: u64, index: i32, width: u64, ansi: bool) -> u64 {
     if index == state::GCLP_MENUNAME { state::menu_name_for(value, ansi) } else { value }
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
-    long(hwnd, index, false, 0, 8, false)
+    long(hwnd, index, false, 0, ptr_width(index), false)
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetWindowLongPtrA(hwnd: u64, index: i32) -> u64 {
-    long(hwnd, index, false, 0, 8, true)
+    long(hwnd, index, false, 0, ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowLongW(hwnd: u64, index: i32) -> u32 {
-    long(hwnd, index, false, 0, 4, false) as u32
+pub extern "system" fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    long(hwnd, index, false, 0, long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowLongA(hwnd: u64, index: i32) -> u32 {
-    long(hwnd, index, false, 0, 4, true) as u32
+pub extern "system" fn GetWindowLongA(hwnd: SPtr, index: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    long(hwnd, index, false, 0, long_width(index), true) as u32
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
-    long(hwnd, index, true, value, 8, false)
+    long(hwnd, index, true, value, ptr_width(index), false)
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn SetWindowLongPtrA(hwnd: u64, index: i32, value: u64) -> u64 {
-    long(hwnd, index, true, value, 8, true)
+    long(hwnd, index, true, value, ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowLongW(hwnd: u64, index: i32, value: u32) -> u32 {
-    long(hwnd, index, true, u64::from(value), 4, false) as u32
+pub extern "system" fn SetWindowLongW(hwnd: SPtr, index: i32, value: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    long(hwnd, index, true, u64::from(value), long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowLongA(hwnd: u64, index: i32, value: u32) -> u32 {
-    long(hwnd, index, true, u64::from(value), 4, true) as u32
+pub extern "system" fn SetWindowLongA(hwnd: SPtr, index: i32, value: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    long(hwnd, index, true, u64::from(value), long_width(index), true) as u32
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetClassLongPtrW(hwnd: u64, index: i32) -> u64 {
-    class_long(hwnd, index, 8, false)
+    class_long(hwnd, index, ptr_width(index), false)
 }
 
-#[unsafe(no_mangle)]
+// The 32-bit user32 does not export it: its programs use the `Long` form.
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "system" fn GetClassLongPtrA(hwnd: u64, index: i32) -> u64 {
-    class_long(hwnd, index, 8, true)
+    class_long(hwnd, index, ptr_width(index), true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassLongW(hwnd: u64, index: i32) -> u32 {
-    class_long(hwnd, index, 4, false) as u32
+pub extern "system" fn GetClassLongW(hwnd: SPtr, index: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    class_long(hwnd, index, long_width(index), false) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassLongA(hwnd: u64, index: i32) -> u32 {
-    class_long(hwnd, index, 4, true) as u32
+pub extern "system" fn GetClassLongA(hwnd: SPtr, index: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    class_long(hwnd, index, long_width(index), true) as u32
 }
 
 // ------------------------------------------------------------ posting
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PostMessageW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+pub extern "system" fn PostMessageW(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     call(op::POST, &[hwnd, u64::from(message), wparam, lparam]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PostMessageA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+pub extern "system" fn PostMessageA(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     // Queues hold Unicode characters; GetMessageA converts back.
-    PostMessageW(hwnd, message, convert_char(message, wparam, false), lparam)
+    PostMessageW(
+        nt_types::narrow(hwnd),
+        message,
+        nt_types::narrow(convert_char(message, wparam, false)),
+        nt_types::narrow(lparam),
+    )
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PostThreadMessageW(thread: u32, message: u32, wparam: u64, lparam: u64) -> u32 {
+pub extern "system" fn PostThreadMessageW(thread: u32, message: u32, wparam: Ptr, lparam: SPtr) -> u32 {
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     call(op::POST_THREAD, &[u64::from(thread), u64::from(message), wparam, lparam]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PostThreadMessageA(thread: u32, message: u32, wparam: u64, lparam: u64) -> u32 {
-    PostThreadMessageW(thread, message, convert_char(message, wparam, false), lparam)
+pub extern "system" fn PostThreadMessageA(thread: u32, message: u32, wparam: Ptr, lparam: SPtr) -> u32 {
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
+    PostThreadMessageW(
+        thread,
+        message,
+        nt_types::narrow(convert_char(message, wparam, false)),
+        nt_types::narrow(lparam),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -1008,7 +1133,7 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
                     let p = GuestPtr::<Msg>::new(msg);
                     let m = field!(p, Msg.message).read();
                     let wp = field!(p, Msg.w_param).read();
-                    field!(p, Msg.w_param).write(convert_char(m, wp, true));
+                    field!(p, Msg.w_param).write(nt_types::narrow(convert_char(m, nt_types::wide(wp), true)));
                 }
                 return v;
             }
@@ -1027,27 +1152,36 @@ fn foreground_idle() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PeekMessageW(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32) -> u32 {
+pub extern "system" fn PeekMessageW(msg: Ptr, hwnd: SPtr, min: u32, max: u32, flags: u32) -> u32 {
+    let msg = nt_types::wide(msg);
+    let hwnd = nt_types::wide_s(hwnd);
     retrieve(msg, hwnd, min, max, flags, false, false) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PeekMessageA(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32) -> u32 {
+pub extern "system" fn PeekMessageA(msg: Ptr, hwnd: SPtr, min: u32, max: u32, flags: u32) -> u32 {
+    let msg = nt_types::wide(msg);
+    let hwnd = nt_types::wide_s(hwnd);
     retrieve(msg, hwnd, min, max, flags, false, true) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMessageW(msg: u64, hwnd: u64, min: u32, max: u32) -> i32 {
+pub extern "system" fn GetMessageW(msg: Ptr, hwnd: SPtr, min: u32, max: u32) -> i32 {
+    let msg = nt_types::wide(msg);
+    let hwnd = nt_types::wide_s(hwnd);
     retrieve(msg, hwnd, min, max, 1, true, false) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMessageA(msg: u64, hwnd: u64, min: u32, max: u32) -> i32 {
+pub extern "system" fn GetMessageA(msg: Ptr, hwnd: SPtr, min: u32, max: u32) -> i32 {
+    let msg = nt_types::wide(msg);
+    let hwnd = nt_types::wide_s(hwnd);
     retrieve(msg, hwnd, min, max, 1, true, true) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn TranslateMessage(msg: u64) -> u32 {
+pub extern "system" fn TranslateMessage(msg: Ptr) -> u32 {
+    let msg = nt_types::wide(msg);
     // A NULL or bad MSG faults in the caller, as on Windows (r2
     // `tm-null-exception`). black_box keeps the read: its value is unused.
     core::hint::black_box(field!(GuestPtr::<Msg>::new(msg), Msg.message).read());
@@ -1068,26 +1202,48 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
         field!(p, Msg.time).read(),
     );
     let mut r = Record::default();
-    let (_, e) = call_e(op::DISPATCH, &[hwnd, u64::from(message), wp, lp, ptr::addr_of(&mut r)]);
+    let (_, e) = call_e(
+        op::DISPATCH,
+        &[nt_types::wide_s(hwnd), u64::from(message), nt_types::wide(wp), nt_types::wide(lp), ptr::addr_of(&mut r)],
+    );
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
     match r.kind {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
-        rec::TIMER => proc::call4(Guard::Swallow, r.proc, hwnd, u64::from(message), wp, u64::from(time)),
-        rec::LOCAL => call_window_in(same_dpi(&r), Guard::None, r.proc, unicode_of(&r), hwnd, message, wp, lp, ansi),
+        rec::TIMER => proc::call4(
+            Guard::Swallow,
+            r.proc,
+            nt_types::wide_s(hwnd),
+            u64::from(message),
+            nt_types::wide(wp),
+            u64::from(time),
+        ),
+        rec::LOCAL => call_window_in(
+            same_dpi(&r),
+            Guard::None,
+            r.proc,
+            unicode_of(&r),
+            nt_types::wide_s(hwnd),
+            message,
+            nt_types::wide(wp),
+            nt_types::wide(lp),
+            ansi,
+        ),
         _ => 0,
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DispatchMessageW(msg: u64) -> u64 {
+pub extern "system" fn DispatchMessageW(msg: Ptr) -> u64 {
+    let msg = nt_types::wide(msg);
     dispatch(msg, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DispatchMessageA(msg: u64) -> u64 {
+pub extern "system" fn DispatchMessageA(msg: Ptr) -> u64 {
+    let msg = nt_types::wide(msg);
     dispatch(msg, true)
 }
 
@@ -1157,12 +1313,18 @@ fn wait_reply(id: u64, deadline: u64, block: u64) -> Option<u64> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SendMessageW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn SendMessageW(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     send(hwnd, message, wparam, lparam, sf::SYNC, 0, 0, 0, 0, false).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SendMessageA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+pub extern "system" fn SendMessageA(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     send(hwnd, message, wparam, lparam, sf::SYNC, 0, 0, 0, 0, true).unwrap_or(0)
 }
 
@@ -1171,13 +1333,13 @@ fn send_timeout(hwnd: u64, message: u32, wp: u64, lp: u64, flags: u32, timeout: 
     match send(hwnd, message, wp, lp, sf::TIMEOUT, flags, timeout, 0, 0, ansi) {
         Some(r) => {
             if result != 0 {
-                ptr::write_u64(result, r);
+                ptr::write_ptr(result, r);
             }
             1
         }
         None => {
             if result != 0 && flags & !0x2B == 0 {
-                ptr::write_u64(result, 0);
+                ptr::write_ptr(result, 0);
             }
             0
         }
@@ -1186,71 +1348,97 @@ fn send_timeout(hwnd: u64, message: u32, wp: u64, lp: u64, flags: u32, timeout: 
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SendMessageTimeoutW(
-    hwnd: u64,
+    hwnd: SPtr,
     message: u32,
-    wparam: u64,
-    lparam: u64,
+    wparam: Ptr,
+    lparam: SPtr,
     flags: u32,
     timeout: u32,
-    result: u64,
+    result: Ptr,
 ) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
+    let result = nt_types::wide(result);
     send_timeout(hwnd, message, wparam, lparam, flags, timeout, result, false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SendMessageTimeoutA(
-    hwnd: u64,
+    hwnd: SPtr,
     message: u32,
-    wparam: u64,
-    lparam: u64,
+    wparam: Ptr,
+    lparam: SPtr,
     flags: u32,
     timeout: u32,
-    result: u64,
+    result: Ptr,
 ) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
+    let result = nt_types::wide(result);
     send_timeout(hwnd, message, wparam, lparam, flags, timeout, result, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SendNotifyMessageW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+pub extern "system" fn SendNotifyMessageW(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     u32::from(send(hwnd, message, wparam, lparam, sf::NOTIFY, 0, 0, 0, 0, false).is_some())
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SendNotifyMessageA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+pub extern "system" fn SendNotifyMessageA(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
     u32::from(send(hwnd, message, wparam, lparam, sf::NOTIFY, 0, 0, 0, 0, true).is_some())
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SendMessageCallbackW(
-    hwnd: u64,
+    hwnd: SPtr,
     message: u32,
-    wparam: u64,
-    lparam: u64,
-    callback: u64,
-    data: u64,
+    wparam: Ptr,
+    lparam: SPtr,
+    callback: Ptr,
+    data: Ptr,
 ) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
+    let callback = nt_types::wide(callback);
+    let data = nt_types::wide(data);
     u32::from(send(hwnd, message, wparam, lparam, sf::CALLBACK, 0, 0, callback, data, false).is_some())
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SendMessageCallbackA(
-    hwnd: u64,
+    hwnd: SPtr,
     message: u32,
-    wparam: u64,
-    lparam: u64,
-    callback: u64,
-    data: u64,
+    wparam: Ptr,
+    lparam: SPtr,
+    callback: Ptr,
+    data: Ptr,
 ) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wparam = nt_types::wide(wparam);
+    let lparam = nt_types::wide_s(lparam);
+    let callback = nt_types::wide(callback);
+    let data = nt_types::wide(data);
     u32::from(send(hwnd, message, wparam, lparam, sf::CALLBACK, 0, 0, callback, data, true).is_some())
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ReplyMessage(result: u64) -> u32 {
+pub extern "system" fn ReplyMessage(result: SPtr) -> u32 {
+    let result = nt_types::wide_s(result);
     call_e(op::REPLY, &[result]).0 as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn InSendMessageEx(_reserved: u64) -> u32 {
+pub extern "system" fn InSendMessageEx(_reserved: Ptr) -> u32 {
+    let _reserved = nt_types::wide(_reserved);
     call_e(op::IN_SEND, &[]).0 as u32
 }
 
@@ -1269,7 +1457,8 @@ const STATUS_ALERTED: u32 = 0x101;
 const STATUS_TIMEOUT: u32 = 0x102;
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MsgWaitForMultipleObjectsEx(count: u32, handles: u64, ms: u32, mask: u32, flags: u32) -> u32 {
+pub extern "system" fn MsgWaitForMultipleObjectsEx(count: u32, handles: Ptr, ms: u32, mask: u32, flags: u32) -> u32 {
+    let handles = nt_types::wide(handles);
     let (v, e) = call_e(op::MSGWAIT, &[u64::from(count), handles, u64::from(ms), u64::from(mask), u64::from(flags)]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -1294,8 +1483,9 @@ pub extern "system" fn MsgWaitForMultipleObjectsEx(count: u32, handles: u64, ms:
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MsgWaitForMultipleObjects(count: u32, handles: u64, all: u32, ms: u32, mask: u32) -> u32 {
-    MsgWaitForMultipleObjectsEx(count, handles, ms, mask, if all != 0 { 1 } else { 0 })
+pub extern "system" fn MsgWaitForMultipleObjects(count: u32, handles: Ptr, all: u32, ms: u32, mask: u32) -> u32 {
+    let handles = nt_types::wide(handles);
+    MsgWaitForMultipleObjectsEx(count, nt_types::narrow(handles), ms, mask, if all != 0 { 1 } else { 0 })
 }
 
 /// Wait for new input (any `QS_ALLINPUT` kind).
@@ -1332,12 +1522,17 @@ pub extern "system" fn GetMessageExtraInfo() -> u64 {
 // ------------------------------------------------------------ timers
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetTimer(hwnd: u64, id: u64, elapse: u32, proc: u64) -> u64 {
+pub extern "system" fn SetTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let id = nt_types::wide(id);
+    let proc = nt_types::wide(proc);
     call(op::SET_TIMER, &[hwnd, id, u64::from(elapse), proc])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn KillTimer(hwnd: u64, id: u64) -> u32 {
+pub extern "system" fn KillTimer(hwnd: SPtr, id: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let id = nt_types::wide(id);
     call(op::KILL_TIMER, &[hwnd, id]) as u32
 }
 
@@ -1345,7 +1540,9 @@ guest_common::dll_entry!(dll_main);
 
 /// user32's DllMain: at process attach it registers its system classes
 /// (M9 Task 26, D371, D386).
-extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+    let instance = nt_types::wide(instance);
+    let _reserved = nt_types::wide(_reserved);
     if reason == 1 {
         state::set_module(instance);
         menu::register_system_classes(instance);
@@ -1363,6 +1560,9 @@ const WM_NCPAINT: u32 = 0x85;
 const RDW_INVALIDATE: u32 = 0x1;
 const RDW_ERASE: u32 = 0x4;
 const RDW_VALIDATE: u32 = 0x8;
+const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+const RDW_NOCHILDREN: u32 = 0x40;
+const RDW_ALLCHILDREN: u32 = 0x80;
 const RDW_UPDATENOW: u32 = 0x100;
 const RDW_ERASENOW: u32 = 0x200;
 
@@ -1384,20 +1584,24 @@ fn erase_now(hwnd: u64) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClientRect(hwnd: u64, rect: u64) -> u32 {
+pub extern "system" fn GetClientRect(hwnd: SPtr, rect: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
     call(op::CLIENT_RECT, &[hwnd, rect]) as u32
 }
 
 /// GetDC: GetDCEx's client DC with the clipping the window's styles and
 /// its class's CS_PARENTDC give (M9 Task 46, D443).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDC(hwnd: u64) -> u64 {
+pub extern "system" fn GetDC(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::GET_DC, &[hwnd, 0, 0, 1])
 }
 
 /// GetWindowDC: GetDCEx's window DC (DCX_WINDOW) with the styles' clipping.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowDC(hwnd: u64) -> u64 {
+pub extern "system" fn GetWindowDC(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::GET_DC, &[hwnd, DCX_WINDOW, 0, 1])
 }
 
@@ -1405,14 +1609,18 @@ pub extern "system" fn GetWindowDC(hwnd: u64) -> u64 {
 /// DCX_INTERSECTRGN or DCX_EXCLUDERGN the system owns `hrgn` once the call
 /// succeeds and deletes it when the DC is released.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDCEx(hwnd: u64, hrgn: u64, flags: u32) -> u64 {
+pub extern "system" fn GetDCEx(hwnd: SPtr, hrgn: SPtr, flags: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hrgn = nt_types::wide_s(hrgn);
     call(op::GET_DC, &[hwnd, u64::from(flags), hrgn, 0])
 }
 
 const DCX_WINDOW: u64 = 0x1;
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
+pub extern "system" fn ReleaseDC(hwnd: SPtr, hdc: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hdc = nt_types::wide_s(hdc);
     call(op::RELEASE_DC, &[hwnd, hdc]) as i32
 }
 
@@ -1420,7 +1628,9 @@ pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
 /// it; WM_NCPAINT (after RDW_FRAME) and WM_ERASEBKGND follow here, and a
 /// background nobody erased sets fErase (run r1, nobrush-ps).
 #[unsafe(no_mangle)]
-pub extern "system" fn BeginPaint(hwnd: u64, ps: u64) -> u64 {
+pub extern "system" fn BeginPaint(hwnd: SPtr, ps: Ptr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let ps = nt_types::wide(ps);
     // The caret is erased before its window paints (D369).
     cursor::caret_before_paint(hwnd);
     let mut r = PaintRecord::default();
@@ -1440,7 +1650,9 @@ pub extern "system" fn BeginPaint(hwnd: u64, ps: u64) -> u64 {
 /// EndPaint answers TRUE; a DC it cannot release leaves the error (run r1,
 /// endpaint-zero-ps: ERROR_DC_NOT_FOUND).
 #[unsafe(no_mangle)]
-pub extern "system" fn EndPaint(hwnd: u64, ps: u64) -> u32 {
+pub extern "system" fn EndPaint(hwnd: SPtr, ps: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let ps = nt_types::wide(ps);
     let (_, e) = call_e(op::END_PAINT, &[hwnd, ps]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -1451,7 +1663,9 @@ pub extern "system" fn EndPaint(hwnd: u64, ps: u64) -> u32 {
 /// InvalidateRect answers TRUE even for a window that does not exist,
 /// with ERROR_INVALID_WINDOW_HANDLE (run r1, invalidate-invalid-hwnd).
 #[unsafe(no_mangle)]
-pub extern "system" fn InvalidateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
+pub extern "system" fn InvalidateRect(hwnd: SPtr, rect: Ptr, erase: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
     let flags = RDW_INVALIDATE | if erase != 0 { RDW_ERASE } else { 0 };
     let (v, e) = call_e(op::INVALIDATE, &[hwnd, rect, 0, u64::from(flags)]);
     if e != 0 {
@@ -1462,7 +1676,9 @@ pub extern "system" fn InvalidateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ValidateRect(hwnd: u64, rect: u64) -> u32 {
+pub extern "system" fn ValidateRect(hwnd: SPtr, rect: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
     call(op::INVALIDATE, &[hwnd, rect, 0, u64::from(RDW_VALIDATE)]) as u32
 }
 
@@ -1471,7 +1687,9 @@ pub extern "system" fn ValidateRect(hwnd: u64, rect: u64) -> u32 {
 /// takes them; the answer is always nonzero (Learn), an error is only the
 /// last error.
 #[unsafe(no_mangle)]
-pub extern "system" fn InvalidateRgn(hwnd: u64, hrgn: u64, erase: u32) -> u32 {
+pub extern "system" fn InvalidateRgn(hwnd: SPtr, hrgn: SPtr, erase: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hrgn = nt_types::wide_s(hrgn);
     let flags = RDW_INVALIDATE | if erase != 0 { RDW_ERASE } else { 0 };
     let (_, e) = call_e(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(flags)]);
     if e != 0 {
@@ -1483,44 +1701,66 @@ pub extern "system" fn InvalidateRgn(hwnd: u64, hrgn: u64, erase: u32) -> u32 {
 /// ValidateRgn (D443): `hrgn` in client coordinates leaves the update
 /// region (NULL: all of it).
 #[unsafe(no_mangle)]
-pub extern "system" fn ValidateRgn(hwnd: u64, hrgn: u64) -> u32 {
+pub extern "system" fn ValidateRgn(hwnd: SPtr, hrgn: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hrgn = nt_types::wide_s(hrgn);
     call(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(RDW_VALIDATE)]) as u32
 }
 
-/// UpdateWindow sends WM_PAINT now if the update region is not empty.
+/// The messages RDW_ERASENOW and RDW_UPDATENOW (`flags`) are for, sent now
+/// to `hwnd` and then to its children in z-order: with RDW_ALLCHILDREN,
+/// without RDW_NOCHILDREN if the window does not clip its children (Learn,
+/// RedrawWindow; D1141).
+fn update_now(hwnd: u64, flags: u32) {
+    if flags & RDW_ERASENOW != 0 {
+        erase_now(hwnd);
+    }
+    if flags & RDW_UPDATENOW != 0 && call_e(op::PAINT_PENDING, &[hwnd]).0 != 0 {
+        SendMessageW(nt_types::narrow(hwnd), WM_PAINT, 0, 0);
+    }
+    let children = flags & RDW_ALLCHILDREN != 0
+        || flags & RDW_NOCHILDREN == 0 && GetWindowLongW(nt_types::narrow(hwnd), -16) & WS_CLIPCHILDREN == 0;
+    if children {
+        focus::own_children(hwnd, |child| update_now(child, flags));
+    }
+}
+
+/// UpdateWindow sends WM_PAINT now if the update region is not empty, and
+/// to the children that have one (D1141: not documented; Wine and ReactOS
+/// agree on it).
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateWindow(hwnd: u64) -> u32 {
-    let (v, e) = call_e(op::PAINT_PENDING, &[hwnd]);
+pub extern "system" fn UpdateWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let (_, e) = call_e(op::PAINT_PENDING, &[hwnd]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
-    if v != 0 {
-        SendMessageW(hwnd, WM_PAINT, 0, 0);
-    }
+    update_now(hwnd, RDW_UPDATENOW | RDW_ALLCHILDREN);
     1
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RedrawWindow(hwnd: u64, rect: u64, region: u64, flags: u32) -> u32 {
+pub extern "system" fn RedrawWindow(hwnd: SPtr, rect: Ptr, region: SPtr, flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
+    let region = nt_types::wide_s(region);
     let (_, e) = call_e(op::INVALIDATE, &[hwnd, rect, region, u64::from(flags)]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
-    if hwnd != 0 {
-        if flags & (RDW_ERASENOW | RDW_UPDATENOW) != 0 {
-            erase_now(hwnd);
-        }
-        if flags & RDW_UPDATENOW != 0 {
-            UpdateWindow(hwnd);
-        }
+    if hwnd != 0 && flags & (RDW_ERASENOW | RDW_UPDATENOW) != 0 {
+        // An update erases too.
+        update_now(hwnd, flags | RDW_ERASENOW);
     }
     1
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUpdateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
+pub extern "system" fn GetUpdateRect(hwnd: SPtr, rect: Ptr, erase: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
     if erase != 0 {
         erase_now(hwnd);
     }
@@ -1528,7 +1768,9 @@ pub extern "system" fn GetUpdateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUpdateRgn(hwnd: u64, region: u64, erase: u32) -> i32 {
+pub extern "system" fn GetUpdateRgn(hwnd: SPtr, region: SPtr, erase: u32) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let region = nt_types::wide_s(region);
     if erase != 0 {
         erase_now(hwnd);
     }
@@ -1538,6 +1780,9 @@ pub extern "system" fn GetUpdateRgn(hwnd: u64, region: u64, erase: u32) -> i32 {
 /// FillRect: user32's, drawn by the host's GDI (a brush handle or
 /// `COLOR_* + 1`).
 #[unsafe(no_mangle)]
-pub extern "system" fn FillRect(hdc: u64, rect: u64, brush: u64) -> i32 {
+pub extern "system" fn FillRect(hdc: SPtr, rect: Ptr, brush: SPtr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rect = nt_types::wide(rect);
+    let brush = nt_types::wide_s(brush);
     call(op::GDI_FILL_RECT, &[hdc, rect, brush]) as i32
 }

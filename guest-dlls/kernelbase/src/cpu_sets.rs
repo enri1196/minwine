@@ -16,6 +16,7 @@
 //! nonzero reserved word and masks that name no processor there is.
 
 use core::mem::size_of;
+use nt_types::{Ptr, SPtr};
 
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of, write_u16, write_u32};
@@ -96,7 +97,7 @@ fn mask_of_groups(masks: u64, count: u16) -> Result<u64, u32> {
         if field!(a, GroupAffinity.group).read() != 0 || reserved != 0 {
             return Err(fail(err::INVALID_PARAMETER));
         }
-        mask |= field!(a, GroupAffinity.mask).read();
+        mask |= nt_types::wide(field!(a, GroupAffinity.mask).read());
     }
     let known = set_ids().map_err(bool_of)?;
     let there = (0..MAX_SETS).filter(|&p| known[p] != 0).fold(0, |m, p| m | 1u64 << p);
@@ -136,15 +137,15 @@ fn give_groups(mask: u64, masks: u64, count: u16, required: u64) -> u32 {
     if count == 0 {
         return fail(err::INSUFFICIENT_BUFFER);
     }
-    give_affinity(masks, mask);
+    give_affinity(masks, mask, 0);
     TRUE
 }
 
-/// Group 0's `mask` into the `GROUP_AFFINITY` at `at`, field by field.
-fn give_affinity(at: u64, mask: u64) {
+/// `mask` of `group` into the `GROUP_AFFINITY` at `at`, field by field.
+pub(crate) fn give_affinity(at: u64, mask: u64, group: u16) {
     let p = GuestPtr::<GroupAffinity>::new(at);
-    field!(p, GroupAffinity.mask).write(mask);
-    field!(p, GroupAffinity.group).write(0);
+    field!(p, GroupAffinity.mask).write(nt_types::narrow(mask));
+    field!(p, GroupAffinity.group).write(group);
     field!(p, GroupAffinity.reserved0).write(0);
     field!(p, GroupAffinity.reserved1).write(0);
     field!(p, GroupAffinity.reserved2).write(0);
@@ -184,42 +185,56 @@ enum Of {
 /// `BOOL SetThreadSelectedCpuSets(HANDLE Thread, const ULONG *CpuSetIds,
 /// ULONG CpuSetIdCount)`: each id one of `GetSystemCpuSetInformation`'s.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadSelectedCpuSets(thread: u64, ids: u64, count: u32) -> u32 {
+pub extern "system" fn SetThreadSelectedCpuSets(thread: SPtr, ids: Ptr, count: u32) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let ids = nt_types::wide(ids);
     select(Of::Thread(thread), mask_of_ids(ids, count))
 }
 
 /// `BOOL SetThreadSelectedCpuSetMasks(HANDLE Thread, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadSelectedCpuSetMasks(thread: u64, masks: u64, count: u16) -> u32 {
+pub extern "system" fn SetThreadSelectedCpuSetMasks(thread: SPtr, masks: Ptr, count: u16) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let masks = nt_types::wide(masks);
     select(Of::Thread(thread), mask_of_groups(masks, count))
 }
 
 /// `BOOL SetProcessDefaultCpuSets(HANDLE Process, const ULONG *CpuSetIds,
 /// ULONG CpuSetIdCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDefaultCpuSets(process: u64, ids: u64, count: u32) -> u32 {
+pub extern "system" fn SetProcessDefaultCpuSets(process: SPtr, ids: Ptr, count: u32) -> u32 {
+    let process = nt_types::wide_s(process);
+    let ids = nt_types::wide(ids);
     select(Of::Process(process), mask_of_ids(ids, count))
 }
 
 /// `BOOL SetProcessDefaultCpuSetMasks(HANDLE Process, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDefaultCpuSetMasks(process: u64, masks: u64, count: u16) -> u32 {
+pub extern "system" fn SetProcessDefaultCpuSetMasks(process: SPtr, masks: Ptr, count: u16) -> u32 {
+    let process = nt_types::wide_s(process);
+    let masks = nt_types::wide(masks);
     select(Of::Process(process), mask_of_groups(masks, count))
 }
 
 /// `BOOL GetThreadSelectedCpuSets(HANDLE Thread, PULONG CpuSetIds, ULONG
 /// CpuSetIdCount, PULONG RequiredIdCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadSelectedCpuSets(thread: u64, ids: u64, count: u32, required: u64) -> u32 {
+pub extern "system" fn GetThreadSelectedCpuSets(thread: SPtr, ids: Ptr, count: u32, required: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let ids = nt_types::wide(ids);
+    let required = nt_types::wide(required);
     selection(Of::Thread(thread), ids, count, required).map_or_else(|f| f, |m| give_ids(m, ids, count, required))
 }
 
 /// `BOOL GetThreadSelectedCpuSetMasks(HANDLE Thread, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount, PUSHORT RequiredMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadSelectedCpuSetMasks(thread: u64, masks: u64, count: u16, required: u64) -> u32 {
+pub extern "system" fn GetThreadSelectedCpuSetMasks(thread: SPtr, masks: Ptr, count: u16, required: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let masks = nt_types::wide(masks);
+    let required = nt_types::wide(required);
     let m = selection(Of::Thread(thread), masks, u32::from(count), required);
     m.map_or_else(|f| f, |m| give_groups(m, masks, count, required))
 }
@@ -227,14 +242,20 @@ pub extern "system" fn GetThreadSelectedCpuSetMasks(thread: u64, masks: u64, cou
 /// `BOOL GetProcessDefaultCpuSets(HANDLE Process, PULONG CpuSetIds, ULONG
 /// CpuSetIdCount, PULONG RequiredIdCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDefaultCpuSets(process: u64, ids: u64, count: u32, required: u64) -> u32 {
+pub extern "system" fn GetProcessDefaultCpuSets(process: SPtr, ids: Ptr, count: u32, required: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let ids = nt_types::wide(ids);
+    let required = nt_types::wide(required);
     selection(Of::Process(process), ids, count, required).map_or_else(|f| f, |m| give_ids(m, ids, count, required))
 }
 
 /// `BOOL GetProcessDefaultCpuSetMasks(HANDLE Process, PGROUP_AFFINITY
 /// CpuSetMasks, USHORT CpuSetMaskCount, PUSHORT RequiredMaskCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDefaultCpuSetMasks(process: u64, masks: u64, count: u16, required: u64) -> u32 {
+pub extern "system" fn GetProcessDefaultCpuSetMasks(process: SPtr, masks: Ptr, count: u16, required: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let masks = nt_types::wide(masks);
+    let required = nt_types::wide(required);
     let m = selection(Of::Process(process), masks, u32::from(count), required);
     m.map_or_else(|f| f, |m| give_groups(m, masks, count, required))
 }
@@ -244,13 +265,15 @@ pub extern "system" fn GetProcessDefaultCpuSetMasks(process: u64, masks: u64, co
 /// `SetThreadGroupAffinity` recorded. NULL is `ERROR_NOACCESS` (inferred, as
 /// `SetThreadGroupAffinity`'s).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadGroupAffinity(thread: u64, affinity: u64) -> u32 {
+pub extern "system" fn GetThreadGroupAffinity(thread: SPtr, affinity: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let affinity = nt_types::wide(affinity);
     if affinity == 0 {
         return fail(err::NOACCESS);
     }
     match crate::thread::basic(thread) {
         Ok(b) => {
-            give_affinity(affinity, b.affinity_mask);
+            give_affinity(affinity, nt_types::wide(b.affinity_mask), 0);
             TRUE
         }
         Err(_) => FALSE,
@@ -262,7 +285,10 @@ pub extern "system" fn GetThreadGroupAffinity(thread: u64, affinity: u64) -> u32
 /// on output, also when the array is short (`ERROR_INSUFFICIENT_BUFFER`,
 /// Learn). NULL pointers are `ERROR_INVALID_PARAMETER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessGroupAffinity(process: u64, count: u64, groups: u64) -> u32 {
+pub extern "system" fn GetProcessGroupAffinity(process: SPtr, count: Ptr, groups: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let count = nt_types::wide(count);
+    let groups = nt_types::wide(groups);
     let count = GuestPtr::<u16>::new(count);
     if count.is_null() || (groups == 0 && count.read() != 0) {
         return fail(err::INVALID_PARAMETER);
@@ -284,7 +310,9 @@ pub extern "system" fn GetProcessGroupAffinity(process: u64, count: u64, groups:
 /// `BOOL QueryProcessAffinityUpdateMode(HANDLE hProcess, PDWORD
 /// lpdwFlags)`: `PROCESS_AFFINITY_ENABLE_AUTO_UPDATE` or 0, the default.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryProcessAffinityUpdateMode(process: u64, flags: u64) -> u32 {
+pub extern "system" fn QueryProcessAffinityUpdateMode(process: SPtr, flags: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let flags = nt_types::wide(flags);
     if flags == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -301,7 +329,8 @@ pub extern "system" fn QueryProcessAffinityUpdateMode(process: u64, flags: u64) 
 /// Learn: the update cannot be turned on again once it was turned off
 /// (`ERROR_ACCESS_DENIED`, inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessAffinityUpdateMode(process: u64, flags: u32) -> u32 {
+pub extern "system" fn SetProcessAffinityUpdateMode(process: SPtr, flags: u32) -> u32 {
+    let process = nt_types::wide_s(process);
     let mut mode = flags;
     bool_of(imports::NtSetInformationProcess(process, PROCESS_AFFINITY_UPDATE_MODE, addr_of(&mut mode), 4))
 }

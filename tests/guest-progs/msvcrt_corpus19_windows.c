@@ -14,9 +14,9 @@
 
 #include "k32.h"
 
-__declspec(dllimport) char *__cdecl m_strerror(int) __asm__("strerror");
-__declspec(dllimport) void *__cdecl m_signal(int, void *) __asm__("signal");
-__declspec(dllimport) int *__cdecl m_errno(void) __asm__("_errno");
+__declspec(dllimport) char *__cdecl m_strerror(int) __asm__(CSYM("strerror"));
+__declspec(dllimport) void *__cdecl m_signal(int, void *) __asm__(CSYM("signal"));
+__declspec(dllimport) int *__cdecl m_errno(void) __asm__(CSYM("_errno"));
 
 static int failures;
 static void expect(const char *what, int ok) {

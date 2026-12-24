@@ -62,6 +62,7 @@ pub mod inherit;
 pub mod jobs;
 pub mod keyed;
 pub mod locks;
+mod marks;
 mod msi;
 pub mod named;
 pub mod objdir;
@@ -388,6 +389,8 @@ pub struct NtLayer {
     /// The main image's path as the guest sees it (D543), for
     /// `ProcessImageFileNameWin32`.
     image_path: Vec<u16>,
+    /// This process's PEB32 (D1152); 0 when it is a 64-bit one.
+    wow64_peb: u32,
     diagnostics: Diagnostics,
     /// `\Device\CNG`'s random bytes (D575 item 7), and whether the
     /// process's first failure was reported.
@@ -442,6 +445,8 @@ pub struct NtLayer {
     children: Vec<std::sync::Weak<process::ChildProcess>>,
     /// The process token's privileges (D798).
     pub(crate) privileges: tokens::Privileges,
+    /// The process token is an elevated one (D1138).
+    elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
     pub(crate) own_job: Option<Arc<jobs::JobCore>>,
     /// What the program set on itself (D1112).
@@ -544,6 +549,7 @@ impl NtLayer {
             started: false,
             cookie: 0,
             image_path: Vec::new(),
+            wow64_peb: 0,
             diagnostics: Diagnostics::stderr(),
             entropy: Arc::new(cng::HostEntropy),
             entropy_reported: Arc::default(),
@@ -572,6 +578,7 @@ impl NtLayer {
             serving: Arc::default(),
             children: Vec::new(),
             privileges: tokens::Privileges::default(),
+            elevated: false,
             own_job: None,
             settings: procinfo::Settings::default(),
             members: Vec::new(),
@@ -800,6 +807,17 @@ impl NtLayer {
         self.cookie = cookie;
     }
 
+    /// Process setup: whether the process token is an elevated one (D1138).
+    /// Not reachable from guest calls.
+    pub fn set_elevated(&mut self, elevated: bool) {
+        self.elevated = elevated;
+    }
+
+    /// Whether the process token is an elevated one (D1138).
+    pub fn elevated(&self) -> bool {
+        self.elevated
+    }
+
     /// Process setup: the main image's path as the guest sees it (D543),
     /// also written to the family's member table for other processes. Not
     /// reachable from guest calls.
@@ -807,6 +825,16 @@ impl NtLayer {
         self.image_path = path.encode_utf16().collect();
         if let Some(f) = self.engine.family() {
             f.set_image_path(&self.image_path);
+        }
+    }
+
+    /// Process setup of a 32-bit process: its PEB32, for
+    /// `ProcessWow64Information` here and in other processes (D1152). Not
+    /// reachable from guest calls.
+    pub fn set_wow64_peb(&mut self, peb32: u32) {
+        self.wow64_peb = peb32;
+        if let Some(f) = self.engine.family() {
+            f.set_wow64_peb(peb32);
         }
     }
 

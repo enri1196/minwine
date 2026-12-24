@@ -267,7 +267,9 @@ impl<H: Host> Runtime<H> {
         }
         let b: Vec<u8> = devs
             .iter()
-            .flat_map(|k| to_bytes(&RawInputDeviceList { device: k.handle(), ty: k.rim(), _pad0: 0 }))
+            .flat_map(|k| {
+                to_bytes(&RawInputDeviceList { device: k.handle(), ty: k.rim(), ..RawInputDeviceList::default() })
+            })
             .collect();
         self.mem.write(list, &b).map_err(|_| ERROR_NOACCESS)?;
         Ok(devs.len() as u64)

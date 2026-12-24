@@ -10,6 +10,7 @@ use crate::{call, call_e, ptr};
 use nt_types::abi::{IoStatusBlock, Mat2, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, info_class, options, share};
 use nt_types::window::{self as op, gdi_text as t};
+use nt_types::{Ptr, SPtr};
 
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
 /// The largest font file read (the host takes no more).
@@ -68,7 +69,7 @@ fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
         if st != 0 || iosb.information == 0 {
             return None;
         }
-        done += iosb.information;
+        done += nt_types::wide(iosb.information);
     }
     Some((pages, len))
 }
@@ -80,7 +81,9 @@ fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
 /// from EnumFontFamilies; FR_PRIVATE and a public add alike last as long
 /// as the process. `res` is not checked (Wine 11.22 the same).
 #[unsafe(no_mangle)]
-pub extern "system" fn AddFontResourceExW(name: u64, fl: u32, _res: u64) -> i32 {
+pub extern "system" fn AddFontResourceExW(name: Ptr, fl: u32, _res: Ptr) -> i32 {
+    let name = nt_types::wide(name);
+    let _res = nt_types::wide(_res);
     if name == 0 {
         return 0;
     }
@@ -95,12 +98,22 @@ pub extern "system" fn AddFontResourceExW(name: u64, fl: u32, _res: u64) -> i32 
     n as i32
 }
 
+/// `int AddFontResourceW(LPCWSTR name)`: AddFontResourceExW's public add,
+/// which lasts as long as the process here as well.
+#[unsafe(no_mangle)]
+pub extern "system" fn AddFontResourceW(name: Ptr) -> i32 {
+    AddFontResourceExW(name, 0, nt_types::narrow(0))
+}
+
 /// `DWORD GetGlyphIndicesW(HDC, LPCWSTR, int c, LPWORD pgi, DWORD fl)`: each
 /// of the `c` units' glyph in the DC's font; GGI_MARK_NONEXISTING_GLYPHS
 /// marks a missing one 0xFFFF, else it gets the default glyph. The count,
 /// or GDI_ERROR.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetGlyphIndicesW(hdc: u64, text: u64, count: i32, out: u64, fl: u32) -> u32 {
+pub extern "system" fn GetGlyphIndicesW(hdc: SPtr, text: Ptr, count: i32, out: Ptr, fl: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let out = nt_types::wide(out);
     if count < 0 {
         return GDI_ERROR;
     }
@@ -118,7 +131,19 @@ pub extern "system" fn GetGlyphIndicesW(hdc: u64, text: u64, count: i32, out: u6
 /// GDI_ERROR, as Wine 11.22 answers; the MAT2 is read here, so a bad one
 /// faults in the caller.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetGlyphOutlineW(hdc: u64, ch: u32, format: u32, gm: u64, size: u32, buf: u64, mat: u64) -> u32 {
+pub extern "system" fn GetGlyphOutlineW(
+    hdc: SPtr,
+    ch: u32,
+    format: u32,
+    gm: Ptr,
+    size: u32,
+    buf: Ptr,
+    mat: Ptr,
+) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let gm = nt_types::wide(gm);
+    let buf = nt_types::wide(buf);
+    let mat = nt_types::wide(mat);
     if mat == 0 {
         return GDI_ERROR;
     }
@@ -141,7 +166,15 @@ pub extern "system" fn GetGlyphOutlineW(hdc: u64, ch: u32, format: u32, gm: u64,
 /// (inferred: Learn says only that the A form takes a character of the code
 /// page; a UTF-8 lead byte is U+FFFD).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetGlyphOutlineA(hdc: u64, ch: u32, format: u32, gm: u64, size: u32, buf: u64, mat: u64) -> u32 {
+pub extern "system" fn GetGlyphOutlineA(
+    hdc: SPtr,
+    ch: u32,
+    format: u32,
+    gm: Ptr,
+    size: u32,
+    buf: Ptr,
+    mat: Ptr,
+) -> u32 {
     const GGO_GLYPH_INDEX: u32 = 0x80;
     let mut unit = ch;
     if format & GGO_GLYPH_INDEX == 0 {
@@ -157,6 +190,8 @@ pub extern "system" fn GetGlyphOutlineA(hdc: u64, ch: u32, format: u32, gm: u64,
 /// buffer, else the bytes copied (a smaller buffer gets the first
 /// `cjCopy`); 0 for a font without outlines or a bad DC.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOutlineTextMetricsW(hdc: u64, size: u32, out: u64) -> u32 {
+pub extern "system" fn GetOutlineTextMetricsW(hdc: SPtr, size: u32, out: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let out = nt_types::wide(out);
     call(op::GDI_TEXT, &[t::OUTLINE_METRICS, hdc, u64::from(size), out]) as u32
 }

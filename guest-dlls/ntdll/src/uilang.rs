@@ -35,8 +35,9 @@ use rtl::uilang::{self, Form, Ids};
 
 use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u16, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_ptr, write_u16, write_u32};
 use crate::stubs;
+use nt_types::Ptr;
 
 const SUCCESS: u32 = 0;
 const UNSUCCESSFUL: u32 = 0xC000_0001;
@@ -124,19 +125,19 @@ fn free_block(p: u64) {
 
 /// Put a new block of `N` LANGIDs holding `ids` (none when empty) in TEB
 /// slot `slot`, then free the old one unless `keep_old`; the old block.
-fn replace<const N: usize>(slot: GuestPtr<u64>, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
+fn replace<const N: usize>(slot: GuestPtr<nt_types::Ptr>, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
     let new = if ids.is_empty() { None } else { Some(new_block::<N>(ids).ok_or(NO_MEMORY)?) };
     let old = slot.read();
     // The thread's (its TEB's) until replaced or cleaned up.
-    slot.write(new.map_or(0, HeapBlock::into_raw));
+    slot.write(nt_types::narrow(new.map_or(0, HeapBlock::into_raw)));
     if !keep_old {
-        free_block(old);
+        free_block(nt_types::wide(old));
     }
-    Ok(old)
+    Ok(nt_types::wide(old))
 }
 
 fn thread_list() -> Ids {
-    read_block(field!(teb(), Teb.preferred_languages).read())
+    read_block(nt_types::wide(field!(teb(), Teb.preferred_languages).read()))
 }
 
 // ------------------------------------------------------------ the registry
@@ -179,7 +180,7 @@ fn open(p: &mut Path) -> Option<u64> {
     let mut name = unicode(&p.units, p.len);
     let mut oa = ObjectAttributes::new(addr_of(&mut name), OBJ_CASE_INSENSITIVE);
     let mut h = 0u64;
-    let s = stubs::NtOpenKey(addr_of(&mut h), KEY_READ, addr_of(&mut oa));
+    let s = stubs::NtOpenKey(nt_types::narrow(addr_of(&mut h)), KEY_READ, nt_types::narrow(addr_of(&mut oa)));
     (s == SUCCESS).then_some(h)
 }
 
@@ -197,14 +198,14 @@ fn first_language(p: &mut Path, name: &str, form: Form) -> Option<u16> {
     let mut answer = ValueAnswer { info: KeyValuePartialInformation::default(), data: [0; 122] };
     let mut got = 0u32;
     let s = stubs::NtQueryValueKey(
-        h,
-        addr_of(&mut us),
+        nt_types::narrow(h),
+        nt_types::narrow(addr_of(&mut us)),
         value_class::PARTIAL,
-        addr_of(&mut answer),
+        nt_types::narrow(addr_of(&mut answer)),
         size_of::<ValueAnswer>() as u32,
-        addr_of(&mut got),
+        nt_types::narrow(addr_of(&mut got)),
     );
-    stubs::NtClose(h);
+    stubs::NtClose(nt_types::narrow(h));
     // REG_SZ or REG_MULTI_SZ.
     if s != SUCCESS || !(answer.info.type_ == 1 || answer.info.type_ == 7) {
         return None;
@@ -244,7 +245,15 @@ fn user_root() -> Option<Path> {
         let mut answer = KeyAnswer { info: KeyBasicInformation::default(), name: [0; 152] };
         let mut got = 0u32;
         let (class, len) = (key_class::BASIC, size_of::<KeyAnswer>() as u32);
-        if stubs::NtEnumerateKey(h, i, class, addr_of(&mut answer), len, addr_of(&mut got)) != SUCCESS {
+        if stubs::NtEnumerateKey(
+            nt_types::narrow(h),
+            i,
+            class,
+            nt_types::narrow(addr_of(&mut answer)),
+            len,
+            nt_types::narrow(addr_of(&mut got)),
+        ) != SUCCESS
+        {
             break;
         }
         let n = (answer.info.name_length as usize / 2).min(140);
@@ -261,7 +270,7 @@ fn user_root() -> Option<Path> {
             break;
         }
     }
-    stubs::NtClose(h);
+    stubs::NtClose(nt_types::narrow(h));
     found
 }
 
@@ -410,12 +419,14 @@ fn resolved(merged: bool) -> Result<Ids, u32> {
 /// `NTSTATUS NtQueryDefaultUILanguage(LANGID *DefaultUILanguageId)`: the
 /// user's UI language (handled in ntdll, D667 item 2).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryDefaultUILanguage(out: u64) -> u32 {
+pub extern "system" fn NtQueryDefaultUILanguage(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     body_NtQueryDefaultUILanguage(out)
 }
 
 /// `NtQueryDefaultUILanguage` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtQueryDefaultUILanguage(out: u64) -> u32 {
@@ -437,12 +448,14 @@ extern "system" fn body_NtQueryDefaultUILanguage(out: u64) -> u32 {
 
 /// `NTSTATUS NtQueryInstallUILanguage(LANGID *InstallUILanguageId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInstallUILanguage(out: u64) -> u32 {
+pub extern "system" fn NtQueryInstallUILanguage(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     body_NtQueryInstallUILanguage(out)
 }
 
 /// `NtQueryInstallUILanguage` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtQueryInstallUILanguage(out: u64) -> u32 {
@@ -472,6 +485,7 @@ pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> u32 {
 
 /// `NtSetDefaultUILanguage` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtSetDefaultUILanguage(id: u32) -> u32 {
@@ -497,6 +511,7 @@ pub extern "system" fn NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u3
 
 /// `NtFlushInstallUILanguage` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
@@ -520,6 +535,7 @@ pub extern "system" fn NtIsUILanguageComitted() -> u32 {
 
 /// `NtIsUILanguageComitted` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtIsUILanguageComitted() -> u32 {
@@ -540,7 +556,10 @@ extern "system" fn body_NtIsUILanguageComitted() -> u32 {
 /// `MUI_THREAD_LANGUAGES` gives the thread's own list; otherwise the
 /// resolved list, merged with `MUI_MERGE_*`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetThreadPreferredUILanguages(flags: u32, num: u64, buf: u64, len: u64) -> u32 {
+pub extern "system" fn RtlGetThreadPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     let allowed = MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME | MUI_MERGE | MUI_THREAD_LANGUAGES;
     if bad_flags(flags, allowed) || flags & MUI_THREAD_LANGUAGES != 0 && flags & MUI_MERGE != 0 || num == 0 || len == 0
     {
@@ -561,7 +580,10 @@ pub extern "system" fn RtlGetThreadPreferredUILanguages(flags: u32, num: u64, bu
 /// NumberOfLanguages, PZZWSTR Languages, PULONG ReturnLength)`: an empty
 /// list leaves the count alone (r1 `n=3435973836`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetProcessPreferredUILanguages(flags: u32, num: u64, buf: u64, len: u64) -> u32 {
+pub extern "system" fn RtlGetProcessPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || num == 0 || len == 0 {
         return INVALID_PARAMETER;
     }
@@ -573,7 +595,11 @@ pub extern "system" fn RtlGetProcessPreferredUILanguages(flags: u32, num: u64, b
 /// LocaleName, PULONG NumberOfLanguages, PZZWSTR Languages, PULONG
 /// ReturnLength)`: the install language. `LocaleName` is not read.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetSystemPreferredUILanguages(flags: u32, _locale: u64, num: u64, buf: u64, len: u64) -> u32 {
+pub extern "system" fn RtlGetSystemPreferredUILanguages(flags: u32, _locale: Ptr, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
+    let _locale = nt_types::wide(_locale);
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME | MUI_MACHINE_LANGUAGE_SETTINGS) || num == 0 || len == 0 {
         return INVALID_PARAMETER;
     }
@@ -584,7 +610,11 @@ pub extern "system" fn RtlGetSystemPreferredUILanguages(flags: u32, _locale: u64
 /// LocaleName, PULONG NumberOfLanguages, PZZWSTR Languages, PULONG
 /// ReturnLength)`: the user's language.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetUserPreferredUILanguages(flags: u32, _locale: u64, num: u64, buf: u64, len: u64) -> u32 {
+pub extern "system" fn RtlGetUserPreferredUILanguages(flags: u32, _locale: Ptr, num: Ptr, buf: Ptr, len: Ptr) -> u32 {
+    let _locale = nt_types::wide(_locale);
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
     if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || num == 0 || len == 0 {
         return INVALID_PARAMETER;
     }
@@ -599,7 +629,11 @@ pub extern "system" fn RtlGetUserPreferredUILanguages(flags: u32, _locale: u64, 
 /// attrs=0x0`); a language not in the table is `STATUS_INVALID_PARAMETER`,
 /// one not installed `STATUS_OBJECT_NAME_NOT_FOUND`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: u64, fallback: u64, num: u64, attrs: u64) -> u32 {
+pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: Ptr, fallback: Ptr, num: Ptr, attrs: Ptr) -> u32 {
+    let langs = nt_types::wide(langs);
+    let fallback = nt_types::wide(fallback);
+    let num = nt_types::wide(num);
+    let attrs = nt_types::wide(attrs);
     if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || langs == 0 || read_u16(langs) == 0 || num == 0 {
         return INVALID_PARAMETER;
     }
@@ -652,7 +686,7 @@ pub extern "system" fn RtlCleanUpTEBLangLists() {
         let p = slot.read();
         if p != 0 {
             slot.write(0);
-            free_block(p);
+            free_block(nt_types::wide(p));
         }
     }
     field!(t, Teb.mui_impersonation).write(0);
@@ -707,7 +741,7 @@ fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
         // block, so a snapshot is never NULL (r1 `set2-null`: snap=set).
         // The caller's, for `RtlRestoreThreadPreferredUILanguages`.
         let snap = if old != 0 { old } else { new_block::<THREAD_IDS>(&[]).map_or(0, HeapBlock::into_raw) };
-        write_u64(snapshot, snap);
+        write_ptr(snapshot, snap);
     }
     if num != 0 && !ids.is_empty() {
         write_u32(num, ids.len() as u32);
@@ -718,7 +752,9 @@ fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
 /// `NTSTATUS RtlSetThreadPreferredUILanguages(ULONG Flags, PCZZWSTR
 /// Languages, PULONG NumLanguages)` (D668 item 4)
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32 {
+pub extern "system" fn RtlSetThreadPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let num = nt_types::wide(num);
     set_thread(flags, list, num, 0)
 }
 
@@ -726,7 +762,10 @@ pub extern "system" fn RtlSetThreadPreferredUILanguages(flags: u32, list: u64, n
 /// Languages, PULONG NumLanguages, PHSAVEDUILANGUAGES Snapshot)` (D668
 /// item 4)
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadPreferredUILanguages2(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
+pub extern "system" fn RtlSetThreadPreferredUILanguages2(flags: u32, list: Ptr, num: Ptr, snapshot: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let num = nt_types::wide(num);
+    let snapshot = nt_types::wide(snapshot);
     set_thread(flags, list, num, snapshot)
 }
 
@@ -735,19 +774,20 @@ pub extern "system" fn RtlSetThreadPreferredUILanguages2(flags: u32, list: u64, 
 /// `rtlset-guess-restore ret=0x1`, D668 item 4). A NULL snapshot changes
 /// nothing (FALSE).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: u64) -> u8 {
+pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: Ptr) -> u8 {
+    let snapshot = nt_types::wide(snapshot);
     if snapshot == 0 {
         return 0;
     }
     let slot = field!(teb(), Teb.preferred_languages);
     let old = slot.read();
     let keep = !read_block(snapshot).is_empty();
-    slot.write(if keep { snapshot } else { 0 });
+    slot.write(if keep { nt_types::narrow(snapshot) } else { 0 });
     if !keep {
         free_block(snapshot);
     }
-    if old != snapshot {
-        free_block(old);
+    if old != nt_types::narrow(snapshot) {
+        free_block(nt_types::wide(old));
     }
     1
 }
@@ -756,7 +796,9 @@ pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: u64) -> u8
 /// Languages, PULONG NumLanguages)`: as the thread setter, for the process
 /// list (r1 `set-proc-*`, r2 `rtlset-guess-setprocess-*`; D668 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetProcessPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32 {
+pub extern "system" fn RtlSetProcessPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let num = nt_types::wide(num);
     if bad_flags(flags, MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) {
         return INVALID_PARAMETER;
     }
@@ -785,7 +827,9 @@ const NOT_FOUND: u32 = 0xC000_0225;
 /// written as 32 bits (r2 `rtlset-guess-byindex-*`: the slot's low four
 /// bytes). `Flags` is not checked (r2 passed 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetThreadLangIdByIndex(_flags: u32, index: u32, langid: u64, count: u64) -> u32 {
+pub extern "system" fn RtlGetThreadLangIdByIndex(_flags: u32, index: u32, langid: Ptr, count: Ptr) -> u32 {
+    let langid = nt_types::wide(langid);
+    let count = nt_types::wide(count);
     if langid == 0 {
         return INVALID_PARAMETER;
     }

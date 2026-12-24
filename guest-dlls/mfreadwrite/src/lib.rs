@@ -105,11 +105,7 @@ fn get_u32(o: u64, key: &Guid) -> Option<u32> {
 /// `IMFAttributes::GetUnknown(key, IID_IUnknown)`: a referenced pointer.
 fn get_unknown(o: u64, key: &Guid) -> u64 {
     let (mut k_, mut iid, mut v) = (*key, IID_IUNKNOWN, 0u64);
-    if call4(method(o, 17), o, addr_of(&mut k_), addr_of(&mut iid), addr_of(&mut v)) as u32 == hr::S_OK {
-        v
-    } else {
-        0
-    }
+    if call4(method(o, 17), o, addr_of(&mut k_), addr_of(&mut iid), addr_of(&mut v)) as u32 == hr::S_OK { v } else { 0 }
 }
 
 fn set_guid(o: u64, key: &Guid, v: &Guid) {
@@ -244,7 +240,13 @@ fn unlock(o: u64) {
 
 /// Run a bridge operation to its end, answering each NEED from the byte
 /// stream. `read` is the READ's buffer and capacity, when it is one.
-fn drive(o: u64, operation: u64, args: &[u64], read: (u64, u64), reply: &mut [u64; bridge::REPLY_SLOTS]) -> Result<u64, NtStatus> {
+fn drive(
+    o: u64,
+    operation: u64,
+    args: &[u64],
+    read: (u64, u64),
+    reply: &mut [u64; bridge::REPLY_SLOTS],
+) -> Result<u64, NtStatus> {
     let session = field!(at(o), Reader.session).read();
     let mut r = bridge_call(operation, args, reply)?;
     let mut chunk: Option<HeapBlock> = None;
@@ -300,7 +302,10 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(stream: u64, attribute
     k::RtlInitializeCriticalSection(field!(at(o), Reader.cs).addr());
     let probed = drive(o, op::PROBE, &[session], (0, 0), &mut reply);
     if probed != Ok(bridge::DONE) {
-        once(3, &[b"mfreadwrite: the host cannot read this stream's container (D1005); MF_E_UNSUPPORTED_BYTESTREAM_TYPE"]);
+        once(
+            3,
+            &[b"mfreadwrite: the host cannot read this stream's container (D1005); MF_E_UNSUPPORTED_BYTESTREAM_TYPE"],
+        );
         reader_release(o);
         return hr::MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
     }
@@ -677,7 +682,10 @@ fn pitch(format: u64, w: u32) -> u32 {
 fn texture_sample(device: u64, format: u64, w: u32, h: u32, data: u64, len: u32) -> u64 {
     let fmt = dxgi_format(format);
     if fmt == 0 {
-        once(7, &[b"mfreadwrite: a D3D reader's output format has no texture format; I420 frames stay in memory (D1006)"]);
+        once(
+            7,
+            &[b"mfreadwrite: a D3D reader's output format has no texture format; I420 frames stay in memory (D1006)"],
+        );
         return 0;
     }
     // D3D11_TEXTURE2D_DESC: Width, Height, MipLevels, ArraySize, Format,
@@ -733,7 +741,10 @@ fn read_one(this: u64, index: u32) -> Result<(u32, u32, i64, u64), u32> {
     }
     let format = u64::from(field!(s, Stream.format).read());
     if format == 0 {
-        once(6, &[b"mfreadwrite: ReadSample on a stream whose output is still compressed; no compressed samples (D1005)"]);
+        once(
+            6,
+            &[b"mfreadwrite: ReadSample on a stream whose output is still compressed; no compressed samples (D1005)"],
+        );
         return Ok((i as u32, READERF_ERROR, 0, 0));
     }
     let st = s.read();
@@ -748,7 +759,13 @@ fn read_one(this: u64, index: u32) -> Result<(u32, u32, i64, u64), u32> {
         let mut data = 0u64;
         call4(method(buffer, 3), buffer, addr_of(&mut data), 0, 0);
         call1(method(buffer, 4), buffer);
-        let r = drive(this, op::READ, &[session, i as u64, format, data, u64::from(cap)], (data, u64::from(cap)), &mut reply);
+        let r = drive(
+            this,
+            op::READ,
+            &[session, i as u64, format, data, u64::from(cap)],
+            (data, u64::from(cap)),
+            &mut reply,
+        );
         match r {
             Ok(bridge::SMALL) => {
                 release(buffer);

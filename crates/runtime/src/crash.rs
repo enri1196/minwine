@@ -19,7 +19,7 @@
 use std::ffi::OsStr;
 
 use nt_types::abi::KuserSharedDataPage;
-use rtl::stackwalk::{self, Process};
+use rtl::stackwalk::{self, Process, x86};
 use rtl::unwind::{Context, Memory};
 use sys::guest_copy::GuestAccess;
 
@@ -45,6 +45,14 @@ pub(crate) fn install() {
 fn report(f: &sys::signals::FatalContext) {
     let Ok(access) = GuestAccess::new() else { return };
     let m = Guest(access);
+    if f.code32 && f.teb != 0 {
+        let teb32 = f.teb + u64::from(loader::process::x86::TEB32_OFFSET);
+        let (stack_base, ldr) = x86::thread_of(&m, teb32);
+        let gpr = std::array::from_fn(|n| f.gpr[n] as u32);
+        let regs = x86::Regs { gpr, eip: f.rip as u32, eflags: f.eflags as u32 };
+        let module = |addr: u64| x86::module_at(&m, ldr, addr);
+        return x86::report(&m, &module, stack_base, &regs, &mut |line| sys::signals::fatal_line(line));
+    }
     let (stack_base, ldr) = stackwalk::thread_of(&m, f.teb);
     let mut ctx = Context { rip: f.rip, eflags: f.eflags as u32, ..Context::default() };
     for (n, &v) in f.gpr.iter().enumerate() {

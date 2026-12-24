@@ -4,47 +4,61 @@
 //! to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
-    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
-    fn RtlUnwindEx(frame: u64, ip: u64, record: u64, value: u64, context: u64, history: u64) -> ();
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn NtTestAlert() -> u32;
-    fn NtTerminateProcess(process: u64, status: u32) -> u32;
+    fn NtTerminateProcess(process: SPtr, status: u32) -> u32;
+}
+
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_ntdll", raw_ntdll_x64;
+    fn RtlUnwindEx(frame: u64, ip: u64, record: u64, value: u64, context: u64, history: u64) -> ();
+}
+
+// x86 has no RtlUnwindEx (D1131).
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_ntdll", raw_ntdll_x86;
+    fn RtlUnwind(frame: Ptr, ip: Ptr, record: Ptr, value: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
+    fn GetStartupInfoW(info: Ptr) -> ();
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
-    fn CloseHandle(h: u64) -> u32;
-    fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
-    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
-    fn ReadFile(h: u64, buffer: u64, size: u32, read: u64, overlapped: u64) -> u32;
-    fn GetFileSizeEx(h: u64, size: u64) -> u32;
+    fn CloseHandle(h: SPtr) -> u32;
+    fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
+    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
+    fn ReadFile(h: SPtr, buffer: Ptr, size: u32, read: Ptr, overlapped: Ptr) -> u32;
+    fn GetFileSizeEx(h: SPtr, size: Ptr) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn GetCurrentThreadId() -> u32;
     fn GetTickCount() -> u32;
-    fn FindResourceW(module: u64, name: u64, ty: u64) -> u64;
-    fn LoadResource(module: u64, res: u64) -> u64;
-    fn LockResource(data: u64) -> u64;
-    fn SizeofResource(module: u64, res: u64) -> u32;
-    fn GlobalAlloc(flags: u32, size: u64) -> u64;
-    fn GlobalLock(h: u64) -> u64;
-    fn GlobalUnlock(h: u64) -> u32;
-    fn GlobalFree(h: u64) -> u64;
-    fn GlobalSize(h: u64) -> u64;
-    fn GlobalFlags(h: u64) -> u32;
-    fn LocalAlloc(flags: u32, size: u64) -> u64;
-    fn LocalReAlloc(h: u64, size: u64, flags: u32) -> u64;
-    fn LocalLock(h: u64) -> u64;
-    fn LocalUnlock(h: u64) -> u32;
-    fn LocalFree(h: u64) -> u64;
-    fn LocalSize(h: u64) -> u64;
-    fn CompareStringW(locale: u32, flags: u32, a: u64, na: i32, b: u64, nb: i32) -> i32;
-    fn GetCPInfo(cp: u32, info: u64) -> u32;
-    fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u32;
+    fn FindResourceW(module: Ptr, name: Ptr, ty: Ptr) -> u64;
+    fn EnumResourceNamesW(module: Ptr, ty: Ptr, each: Ptr, param: SPtr) -> u32;
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn FreeLibrary(module: Ptr) -> u32;
+    fn LoadResource(module: Ptr, res: Ptr) -> u64;
+    fn LockResource(data: Ptr) -> u64;
+    fn SizeofResource(module: Ptr, res: Ptr) -> u32;
+    fn GlobalAlloc(flags: u32, size: Ptr) -> u64;
+    fn GlobalLock(h: Ptr) -> u64;
+    fn GlobalUnlock(h: Ptr) -> u32;
+    fn GlobalFree(h: Ptr) -> u64;
+    fn GlobalSize(h: Ptr) -> u64;
+    fn GlobalFlags(h: Ptr) -> u32;
+    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
+    fn LocalReAlloc(h: Ptr, size: Ptr, flags: u32) -> u64;
+    fn LocalLock(h: Ptr) -> u64;
+    fn LocalUnlock(h: Ptr) -> u32;
+    fn LocalFree(h: Ptr) -> u64;
+    fn LocalSize(h: Ptr) -> u64;
+    fn CompareStringW(locale: u32, flags: u32, a: Ptr, na: i32, b: Ptr, nb: i32) -> i32;
+    fn GetCPInfo(cp: u32, info: Ptr) -> u32;
+    fn GetModuleFileNameW(module: Ptr, out: Ptr, size: u32) -> u32;
     fn GetUserDefaultLCID() -> u32;
-    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
-    fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32, def: u64, used: u64) -> i32;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
+    fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32, def: Ptr, used: Ptr) -> i32;
 }
 
 // user32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap,

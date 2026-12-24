@@ -15,6 +15,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 use crate::errno::{self, EINVAL, Ptd, State};
 use crate::imports::{CloseHandle, CreateThread, ExitThread, GetLastError, ResumeThread};
@@ -46,7 +47,8 @@ fn new_block(st: State, func: u64, arg: u64) -> u64 {
     b.addr()
 }
 
-extern "system" fn start_ex(block: u64) -> u32 {
+extern "system" fn start_ex(block: Ptr) -> u32 {
+    let block = nt_types::wide(block);
     let b = GuestPtr::<ThreadStart>::new(block);
     let (func, arg) = (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read());
     heap::release(block);
@@ -55,13 +57,14 @@ extern "system" fn start_ex(block: u64) -> u32 {
     _endthreadex(code)
 }
 
-extern "system" fn start_plain(block: u64) -> u32 {
+extern "system" fn start_plain(block: Ptr) -> u32 {
+    let block = nt_types::wide(block);
     let b = GuestPtr::<ThreadStart>::new(block);
     let (func, arg, h) =
         (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read(), field!(b, ThreadStart.handle).read());
     heap::release(block);
     field!(errno::ptd(), Ptd.thread_handle).write(h);
-    ptr::call1(func, arg);
+    ptr::cdecl::call1(func, arg);
     _endthread()
 }
 
@@ -71,26 +74,34 @@ extern "system" fn start_plain(block: u64) -> u32 {
 /// `_doserrno`) set.
 #[unsafe(no_mangle)]
 pub extern "C" fn _beginthreadex(
-    security: u64,
+    security: Ptr,
     stack_size: u32,
-    start: u64,
-    arg: u64,
+    start: Ptr,
+    arg: Ptr,
     initflag: u32,
-    thrdaddr: u64,
+    thrdaddr: Ptr,
 ) -> u64 {
+    let security = nt_types::wide(security);
+    let start = nt_types::wide(start);
+    let arg = nt_types::wide(arg);
+    let thrdaddr = nt_types::wide(thrdaddr);
     beginthreadex_in(State::App, security, stack_size, start, arg, initflag, thrdaddr)
 }
 
 /// `_beginthreadex`'s OS-mode twin (D154, D887).
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__beginthreadex(
-    security: u64,
+    security: Ptr,
     stack_size: u32,
-    start: u64,
-    arg: u64,
+    start: Ptr,
+    arg: Ptr,
     initflag: u32,
-    thrdaddr: u64,
+    thrdaddr: Ptr,
 ) -> u64 {
+    let security = nt_types::wide(security);
+    let start = nt_types::wide(start);
+    let arg = nt_types::wide(arg);
+    let thrdaddr = nt_types::wide(thrdaddr);
     beginthreadex_in(State::Os, security, stack_size, start, arg, initflag, thrdaddr)
 }
 
@@ -151,13 +162,17 @@ pub extern "C" fn _o__endthreadex(code: u32) -> ! {
 /// set. The handle is closed when the thread ends, so it may already be
 /// invalid when this returns, as Microsoft documents.
 #[unsafe(no_mangle)]
-pub extern "C" fn _beginthread(start: u64, stack_size: u32, arg: u64) -> u64 {
+pub extern "C" fn _beginthread(start: Ptr, stack_size: u32, arg: Ptr) -> u64 {
+    let start = nt_types::wide(start);
+    let arg = nt_types::wide(arg);
     beginthread_in(State::App, start, stack_size, arg)
 }
 
 /// `_beginthread`'s OS-mode twin (D154, D887).
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__beginthread(start: u64, stack_size: u32, arg: u64) -> u64 {
+pub extern "C" fn _o__beginthread(start: Ptr, stack_size: u32, arg: Ptr) -> u64 {
+    let start = nt_types::wide(start);
+    let arg = nt_types::wide(arg);
     beginthread_in(State::Os, start, stack_size, arg)
 }
 

@@ -82,8 +82,16 @@ pub const VT_VECTOR: u16 = 0x1000;
 pub const VT_ARRAY: u16 = 0x2000;
 pub const VT_BYREF: u16 = 0x4000;
 
-/// The size of a PROPVARIANT on x64 (`nt_types::abi::PropVariant`, 24).
+/// The size of a PROPVARIANT (`nt_types::abi::PropVariant`: 24 on x64, 16
+/// on x86).
 pub const SIZE: u64 = core::mem::size_of::<nt_types::abi::PropVariant>() as u64;
+
+/// A pointer vector element (`VT_BSTR`, `VT_LPSTR`, `VT_LPWSTR`).
+const POINTER: u64 = core::mem::size_of::<nt_types::Ptr>() as u64;
+
+/// A `CLIPDATA` vector element (`nt_types::abi::ClipData`: 16 on x64, 12 on
+/// x86).
+const CLIPDATA: u64 = core::mem::size_of::<nt_types::abi::ClipData>() as u64;
 
 /// The bytes of one value of a scalar type a vector may hold.
 fn scalar_size(t: u16) -> Option<u64> {
@@ -138,9 +146,9 @@ pub fn plan(vt: u16) -> Option<Plan> {
     if vt & VT_VECTOR != 0 {
         let base = vt & !VT_VECTOR;
         let (size, each) = match base {
-            VT_BSTR => (8, Element::Bstr),
-            VT_LPSTR | VT_LPWSTR => (8, Element::CoTask),
-            VT_CF => (16, Element::ClipData),
+            VT_BSTR => (POINTER, Element::Bstr),
+            VT_LPSTR | VT_LPWSTR => (POINTER, Element::CoTask),
+            VT_CF => (CLIPDATA, Element::ClipData),
             VT_VARIANT => (SIZE, Element::PropVariant),
             t => (scalar_size(t)?, Element::Nothing),
         };

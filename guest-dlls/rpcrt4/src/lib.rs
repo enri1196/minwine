@@ -10,7 +10,10 @@
 //!   calls to the stubs.
 //! - [`stub`]: `NdrClientCall2`/`3`, `NdrServerCall2`, `NdrServerCallAll`
 //!   over the `rpc` crate's interpreter.
-//! - [`ptr`]: the variadic entry stubs and the guarded call (D967).
+//!   Its `ptr.rs` has the variadic entry stubs and the guarded call (D967).
+//!
+//! The i686 build has the UUID, string and binding functions only (D1148):
+//! the interpreter knows the x64 argument area and layouts alone.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -21,10 +24,26 @@ mod abi;
 mod binding;
 mod imports;
 mod ptr;
+#[cfg(not(target_arch = "x86"))]
 mod server;
+#[cfg(not(target_arch = "x86"))]
 mod stub;
 
+/// What the 32-bit build has of the server runtime (D1148): nothing listens
+/// and no call is active. The `RpcServer*` functions are left out.
+#[cfg(target_arch = "x86")]
+mod server {
+    pub fn current_call() -> u64 {
+        0
+    }
+
+    pub fn listening() -> bool {
+        false
+    }
+}
+
 use alloc::vec::Vec;
+use nt_types::Ptr;
 
 use guest_common::ptr::{GuestPtr, GuestSlice, read_bytes_into, write_bytes};
 use imports::HeapBlock;
@@ -155,7 +174,8 @@ pub(crate) fn put_uuid(p: u64, u: Uuid) {
 /// version 4 is inferred from the UUIDs it hands out, not observed here).
 /// The random bytes are bcryptprimitives' `ProcessPrng`.
 #[unsafe(no_mangle)]
-pub extern "system" fn UuidCreate(uuid: u64) -> u32 {
+pub extern "system" fn UuidCreate(uuid: Ptr) -> u32 {
+    let uuid = nt_types::wide(uuid);
     if uuid == 0 {
         return RPC_S_INVALID_ARG;
     }
@@ -177,20 +197,24 @@ fn uuid_to_string(uuid: u64, out: u64, ansi: bool) -> u32 {
         *d = u16::from(s);
     }
     let p = string_out(&u, ansi);
-    guest_common::ptr::write_u64(out, p);
+    guest_common::ptr::store_ptr(out, p);
     if p == 0 { RPC_S_OUT_OF_MEMORY } else { RPC_S_OK }
 }
 
 /// `RPC_STATUS UuidToStringA(const UUID *Uuid, RPC_CSTR *StringUuid)`:
 /// the lower-case text form in a new string (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn UuidToStringA(uuid: u64, out: u64) -> u32 {
+pub extern "system" fn UuidToStringA(uuid: Ptr, out: Ptr) -> u32 {
+    let uuid = nt_types::wide(uuid);
+    let out = nt_types::wide(out);
     uuid_to_string(uuid, out, true)
 }
 
 /// `RPC_STATUS UuidToStringW(const UUID *Uuid, RPC_WSTR *StringUuid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UuidToStringW(uuid: u64, out: u64) -> u32 {
+pub extern "system" fn UuidToStringW(uuid: Ptr, out: Ptr) -> u32 {
+    let uuid = nt_types::wide(uuid);
+    let out = nt_types::wide(out);
     uuid_to_string(uuid, out, false)
 }
 
@@ -214,13 +238,17 @@ fn uuid_from_string(text: u64, uuid: u64, ansi: bool) -> u32 {
 
 /// `RPC_STATUS UuidFromStringA(RPC_CSTR StringUuid, UUID *Uuid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UuidFromStringA(text: u64, uuid: u64) -> u32 {
+pub extern "system" fn UuidFromStringA(text: Ptr, uuid: Ptr) -> u32 {
+    let text = nt_types::wide(text);
+    let uuid = nt_types::wide(uuid);
     uuid_from_string(text, uuid, true)
 }
 
 /// `RPC_STATUS UuidFromStringW(RPC_WSTR StringUuid, UUID *Uuid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UuidFromStringW(text: u64, uuid: u64) -> u32 {
+pub extern "system" fn UuidFromStringW(text: Ptr, uuid: Ptr) -> u32 {
+    let text = nt_types::wide(text);
+    let uuid = nt_types::wide(uuid);
     uuid_from_string(text, uuid, false)
 }
 
@@ -228,23 +256,24 @@ fn string_free(p: u64) -> u32 {
     if p == 0 {
         return RPC_S_OK;
     }
-    let slot = GuestPtr::<u64>::new(p);
     // The string this DLL handed out, freed as it drops.
-    drop(HeapBlock::from_raw(slot.read()));
-    slot.write(0);
+    drop(HeapBlock::from_raw(guest_common::ptr::load_ptr(p)));
+    guest_common::ptr::store_ptr(p, 0);
     RPC_S_OK
 }
 
 /// `RPC_STATUS RpcStringFreeA(RPC_CSTR *String)`: frees a string this DLL
 /// returned and sets the pointer to NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcStringFreeA(p: u64) -> u32 {
+pub extern "system" fn RpcStringFreeA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     string_free(p)
 }
 
 /// `RPC_STATUS RpcStringFreeW(RPC_WSTR *String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcStringFreeW(p: u64) -> u32 {
+pub extern "system" fn RpcStringFreeW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     string_free(p)
 }
 
@@ -257,7 +286,7 @@ fn compose(obj: u64, protseq: u64, addr: u64, ep: u64, opts: u64, out: u64, ansi
         return RPC_S_OK;
     }
     let p = string_out(&s, ansi);
-    guest_common::ptr::write_u64(out, p);
+    guest_common::ptr::store_ptr(out, p);
     if p == 0 { RPC_S_OUT_OF_MEMORY } else { RPC_S_OK }
 }
 
@@ -265,26 +294,38 @@ fn compose(obj: u64, protseq: u64, addr: u64, ep: u64, opts: u64, out: u64, ansi
 /// RPC_CSTR NetworkAddr, RPC_CSTR Endpoint, RPC_CSTR Options, RPC_CSTR *StringBinding)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RpcStringBindingComposeA(
-    obj: u64,
-    protseq: u64,
-    addr: u64,
-    ep: u64,
-    opts: u64,
-    out: u64,
+    obj: Ptr,
+    protseq: Ptr,
+    addr: Ptr,
+    ep: Ptr,
+    opts: Ptr,
+    out: Ptr,
 ) -> u32 {
+    let obj = nt_types::wide(obj);
+    let protseq = nt_types::wide(protseq);
+    let addr = nt_types::wide(addr);
+    let ep = nt_types::wide(ep);
+    let opts = nt_types::wide(opts);
+    let out = nt_types::wide(out);
     compose(obj, protseq, addr, ep, opts, out, true)
 }
 
 /// `RPC_STATUS RpcStringBindingComposeW(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RpcStringBindingComposeW(
-    obj: u64,
-    protseq: u64,
-    addr: u64,
-    ep: u64,
-    opts: u64,
-    out: u64,
+    obj: Ptr,
+    protseq: Ptr,
+    addr: Ptr,
+    ep: Ptr,
+    opts: Ptr,
+    out: Ptr,
 ) -> u32 {
+    let obj = nt_types::wide(obj);
+    let protseq = nt_types::wide(protseq);
+    let addr = nt_types::wide(addr);
+    let ep = nt_types::wide(ep);
+    let opts = nt_types::wide(opts);
+    let out = nt_types::wide(out);
     compose(obj, protseq, addr, ep, opts, out, false)
 }
 
@@ -313,7 +354,7 @@ fn binding_parse(text: u64, obj: u64, protseq: u64, addr: u64, ep: u64, opts: u6
     }
     for (block, (out, _)) in done.into_iter().zip(&outs) {
         if let Some(b) = block {
-            GuestPtr::<u64>::new(*out).write(b.into_raw());
+            guest_common::ptr::store_ptr(*out, b.into_raw());
         }
     }
     RPC_S_OK
@@ -322,13 +363,25 @@ fn binding_parse(text: u64, obj: u64, protseq: u64, addr: u64, ep: u64, opts: u6
 /// `RPC_STATUS RpcStringBindingParseA(RPC_CSTR StringBinding, RPC_CSTR *ObjUuid,
 /// RPC_CSTR *Protseq, RPC_CSTR *NetworkAddr, RPC_CSTR *Endpoint, RPC_CSTR *NetworkOptions)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcStringBindingParseA(text: u64, obj: u64, protseq: u64, addr: u64, ep: u64, opts: u64) -> u32 {
+pub extern "system" fn RpcStringBindingParseA(text: Ptr, obj: Ptr, protseq: Ptr, addr: Ptr, ep: Ptr, opts: Ptr) -> u32 {
+    let text = nt_types::wide(text);
+    let obj = nt_types::wide(obj);
+    let protseq = nt_types::wide(protseq);
+    let addr = nt_types::wide(addr);
+    let ep = nt_types::wide(ep);
+    let opts = nt_types::wide(opts);
     binding_parse(text, obj, protseq, addr, ep, opts, true)
 }
 
 /// `RPC_STATUS RpcStringBindingParseW(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RpcStringBindingParseW(text: u64, obj: u64, protseq: u64, addr: u64, ep: u64, opts: u64) -> u32 {
+pub extern "system" fn RpcStringBindingParseW(text: Ptr, obj: Ptr, protseq: Ptr, addr: Ptr, ep: Ptr, opts: Ptr) -> u32 {
+    let text = nt_types::wide(text);
+    let obj = nt_types::wide(obj);
+    let protseq = nt_types::wide(protseq);
+    let addr = nt_types::wide(addr);
+    let ep = nt_types::wide(ep);
+    let opts = nt_types::wide(opts);
     binding_parse(text, obj, protseq, addr, ep, opts, false)
 }
 

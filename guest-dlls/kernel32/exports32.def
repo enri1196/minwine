@@ -1,0 +1,9 @@
+; The names only the 32-bit kernel32 exports (D1136), besides exports.def's.
+; `cargo xtask check-guest-binaries` checks that it does, and that the 64-bit
+; one does not.
+InterlockedCompareExchange
+InterlockedCompareExchange64
+InterlockedDecrement
+InterlockedExchange
+InterlockedExchangeAdd
+InterlockedIncrement

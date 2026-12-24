@@ -725,3 +725,47 @@ mod raw_syscalls {
         assert_eq!(run_stepped(&entry_code(), &caller), GuestReturn::Returned(0x77));
     }
 }
+
+#[test]
+fn the_x86_frame_has_windows_layout() {
+    // D1131: the pointers, then EXCEPTION_RECORD (x86) and CONTEXT (x86) at
+    // winnt.h's offsets.
+    let mut g = regs();
+    g[reg::EFL] = 0x246 | Context::EFLAGS_TF as u64;
+    g[reg::RSP] = 0x0012_FF00;
+    let e = Exception { code: 0xC000_0005, address: 0x0040_1000, params: [1, 0x10, 0], nparams: 2, clear_tf: true };
+    let mut fx = [0u8; FXSAVE_SIZE];
+    for (i, b) in fx.iter_mut().enumerate() {
+        *b = i as u8;
+    }
+    let at = frame_address32(0x0012_FF00).expect("a frame below 4 GiB");
+    assert_eq!(at % 16, 0);
+    assert!(at + FRAME32_SIZE as u64 <= 0x0012_FF00);
+    assert_eq!(frame_address32(0x1_0000_1000), None, "above 4 GiB");
+    let mut f = [0u8; FRAME32_SIZE];
+    build_frame32(&e, &g, Some(&fx), at as u32, &mut f);
+    assert_eq!(get32(&f, 0), at as u32 + 8);
+    assert_eq!(get32(&f, 4), at as u32 + 8 + 0x50);
+    let r = &f[8..8 + 0x50];
+    assert_eq!(
+        [get32(r, 0), get32(r, 4), get32(r, 8), get32(r, 12), get32(r, 16)],
+        [0xC000_0005, 0, 0, 0x0040_1000, 2]
+    );
+    assert_eq!([get32(r, 20), get32(r, 24)], [1, 0x10]);
+    let c = &f[8 + 0x50..];
+    assert_eq!(c.len(), 0x2CC);
+    assert_eq!(get32(c, 0), 0x1_003F);
+    assert_eq!(get32(c, 0x9C), 0x1000 + reg::RDI as u32);
+    assert_eq!(get32(c, 0xB0), 0x1000 + reg::RAX as u32);
+    assert_eq!(get32(c, 0xB4), 0x1000 + reg::RBP as u32);
+    assert_eq!(
+        [get32(c, 0xB8), get32(c, 0xBC), get32(c, 0xC0), get32(c, 0xC4), get32(c, 0xC8)],
+        [0x0040_1000, 0x23, 0x246, 0x0012_FF00, 0x2B]
+    );
+    assert_eq!(get32(c, 0x90), 0x53);
+    // FloatSave: control and status words, then ST0 from the image.
+    assert_eq!(get32(c, 0x1C) & 0xFFFF, u32::from(u16::from_le_bytes([0, 1])));
+    assert_eq!(&c[0x1C + 28..0x1C + 38], &fx[32..42]);
+    // ExtendedRegisters: the FXSAVE image.
+    assert_eq!(&c[0xCC..0x2CC], &fx[..]);
+}
