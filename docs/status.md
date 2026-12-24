@@ -863,7 +863,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   lookup-miss log, D745). ws2_32 left the list with Task 46's Winsock
   (D749), winhttp with its HTTP client (D750), usp10 with Uniscribe
   (D752), comdlg32 and winspool.drv with the common dialogs (D753),
-  opengl32 with Mesa's (D1087).
+  opengl32 with Mesa's (D1087). A DLL that an installer puts into
+  `C:\Windows\System32` is used even where minwine only has an empty
+  stand-in for that name, such as DirectX's `x3daudio1_7.dll` and
+  `xapofx1_5.dll` (D1215).
+- A DLL named without a path is also searched in the directories of `PATH`,
+  last, as Microsoft documents (D1210).
+- With `--steam`, 32-bit games of the time before `steam_api.dll` get the
+  `Steam.dll` of the user's own Steam client, unmodified and only with
+  Valve's signature (D1184).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),

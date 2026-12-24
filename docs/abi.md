@@ -3900,7 +3900,8 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   preferred base `0x3FF8_F000_0000`. A static import from one binds to a
   fail-closed thunk (D54); `LdrGetProcedureAddress` on one fails as for
   any missing export and the runtime logs `<dll>!<name> was looked up in an
-  absent DLL (D735): not found`.
+  absent DLL (D735): not found`. A file of the same name in the prefix's
+  System32 goes before the image (D1215).
 - **Guest DLLs** msimg32 (forwarders to gdi32's `GdiAlphaBlend`,
   `GdiTransparentBlt`, `GdiGradientFill`), sensapi, wininet, userenv and
   bcryptprimitives, at the bases in the table above. wininet imports
@@ -7045,6 +7046,9 @@ the gate directly, as winhttp does with `MinwineHttp`.
   empty string sets none) and `NTSTATUS LdrGetDllDirectory(PUNICODE_STRING)`
   (the string and a NUL; `STATUS_BUFFER_TOO_SMALL` with `Length` the bytes
   needed without the NUL when they do not fit).
+- **D1210**: the string now ends with the directories of `PATH`:
+  `;<current directory>;<PATH>` with no DLL directory set,
+  `<directory>;;<PATH>` with one, `;<PATH>` after `SetDllDirectory("")`.
 
 ## M11 HID collections (D940 to D944)
 
