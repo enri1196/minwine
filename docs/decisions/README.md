@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1088 entries: 1075 active, 13 superseded.
+1089 entries: 1076 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -99,7 +99,7 @@ is in `claude.md`, section "Decisions".
 | D72 | Process exit with threads running (decided before M6) | active | — | — | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
 | D73 | Locking inside the guest process (decided before M6) | active | — | D791 | — | [D73-locking-inside-the-guest-process-decided-before-m6.md](D73-locking-inside-the-guest-process-decided-before-m6.md) |
 | D74 | Smaller M6 defaults (decided before M6) | active | — | — | — | [D74-smaller-m6-defaults-decided-before-m6.md](D74-smaller-m6-defaults-decided-before-m6.md) |
-| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978, D1018 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
+| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978, D1018, D1107 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
 | D76 | Host signals become guest exceptions (decided before M7) | active | — | — | — | [D76-host-signals-become-guest-exceptions-decided-before-m7.md](D76-host-signals-become-guest-exceptions-decided-before-m7.md) |
 | D77 | The unwinder and function lookup (decided before M7) | active | — | — | — | [D77-the-unwinder-and-function-lookup-decided-before-m7.md](D77-the-unwinder-and-function-lookup-decided-before-m7.md) |
 | D78 | No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7) | active | — | D792 | — | [D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md](D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md) |
@@ -789,7 +789,7 @@ is in `claude.md`, section "Decisions".
 | D774 | M10: dbghelp's symbol handler for a crash reporter, from exports and x64 unwind data | active | M10 | D778, D782 | — | [D774-m10-dbghelp-s-symbol-handler-for-a-crash-reporter-exports-and-x64-unwind-data.md](D774-m10-dbghelp-s-symbol-handler-for-a-crash-reporter-exports-and-x64-unwind-data.md) |
 | D775 | M10: witcher3.exe's user32 calls: ghosting, the ANSI layout name and device notifications | active | M10 | D781 | — | [D775-m10-witcher3-s-user32-calls-ghosting-the-ansi-layout-name-and-device-notifications.md](D775-m10-witcher3-s-user32-calls-ghosting-the-ansi-layout-name-and-device-notifications.md) |
 | D776 | M10: shell32's SHCreateDirectoryExW | active | M10 | D781 | — | [D776-m10-shell32-s-shcreatedirectoryexw.md](D776-m10-shell32-s-shcreatedirectoryexw.md) |
-| D777 | M10: the processors' layout from the host's sysfs: GetLogicalProcessorInformationEx and the CPU sets | active | M10 | D781, D1072 | — | [D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md](D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md) |
+| D777 | M10: the processors' layout from the host's sysfs: GetLogicalProcessorInformationEx and the CPU sets | active | M10 | D781, D1072, D1107 | — | [D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md](D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md) |
 | D778 | M10: what Witcher 3's native run 48516471360 observed (amends D769, D770, D771, D774) | active | M10 | D781, D942, D1072 | — | [D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md](D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md) |
 | D779 | M10: secur32 as a guest DLL whose SSPI tables have no security packages (amends D735) | active | M10 | D784, D786 | — | [D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md](D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md) |
 | D780 | M10: what Witcher 3's launches 16 to 22 stopped on | active | M10 | D784 | — | [D780-m10-what-witcher-3-s-launches-16-to-22-stopped-on.md](D780-m10-what-witcher-3-s-launches-16-to-22-stopped-on.md) |
@@ -1112,6 +1112,7 @@ is in `claude.md`, section "Decisions".
 | D1103 | Class information is given in the caller's character set and for the instance asked (amends D332, D344, D366) | active | M10 | — | — | [D1103-class-information-in-the-callers-character-set.md](D1103-class-information-in-the-callers-character-set.md) |
 | D1104 | Edit control text is converted both ways, and control messages with pointers are not posted (amends D329, D332, D394, D1093, D1098) | active | M10 | — | — | [D1104-edit-control-text-and-posted-pointers.md](D1104-edit-control-text-and-posted-pointers.md) |
 | D1105 | SDL ends a window's tiled state when it hides it, a third patch to the pinned SDL (amends D497) | active | M10 | — | — | [D1105-sdl-ends-a-window-s-tiled-state-when-it-hides-it.md](D1105-sdl-ends-a-window-s-tiled-state-when-it-hides-it.md) |
+| D1107 | M11: CPU sets, processor groups, thread information and cycle times (amends D75, D777) | active | M11 | — | — | [D1107-m11-cpu-sets-processor-groups-thread-information-and-cycle-times.md](D1107-m11-cpu-sets-processor-groups-thread-information-and-cycle-times.md) |
 | D1123 | minwine is under the MIT licence (amends D823, D1055) | active | M11 | — | — | [D1123-minwine-is-under-the-mit-licence.md](D1123-minwine-is-under-the-mit-licence.md) |
 
 <!-- index:end -->

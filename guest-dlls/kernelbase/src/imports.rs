@@ -159,6 +159,7 @@ guest_common::imports! {
     fn NtOpenThread(handle: u64, access: u32, oa: u64, client_id: u64) -> u32;
     fn NtOpenProcess(handle: u64, access: u32, oa: u64, client_id: u64) -> u32;
     fn NtQueryInformationProcess(process: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
+    fn NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32;
     fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32;
     fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtAdjustPrivilegesToken(token: u64, disable_all: u8, new_state: u64, length: u32, previous: u64, ret: u64) -> u32;

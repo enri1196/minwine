@@ -2357,21 +2357,26 @@ fn decode_set_information_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits
 /// alignment to 8 first (`STATUS_DATATYPE_MISALIGNMENT`, a 4-byte buffer
 /// gave it), then the length (8 or 16, else `STATUS_INFO_LENGTH_MISMATCH`,
 /// inferred), then the copy (`STATUS_ACCESS_VIOLATION` for NULL,
-/// observed); the handle is the layer's, after that. Other classes copy
-/// nothing: the layer refuses them.
+/// observed); the handle is the layer's, after that.
+/// `ProcessAffinityUpdateMode` and `ProcessDefaultCpuSetsInformation` (D1107)
+/// are probed in the same order, a `ULONG` and a `KAFFINITY` (inferred).
+/// Other classes copy nothing: the layer refuses them.
 fn decode_set_information_process(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtStatus> {
     let (process, class, buffer, length) = (Handle(a[0]), a[1] as u32, a[2], a[3] as u32 as usize);
-    let data = if class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
-        if !buffer.is_multiple_of(8) {
-            return Err(NtStatus::DATATYPE_MISALIGNMENT);
-        }
-        if length != 8 && length != 16 {
-            return Err(NtStatus::INFO_LENGTH_MISMATCH);
-        }
-        mem.read_vec(buffer, length)?
-    } else {
-        Vec::new()
+    use nt_types::memory as m;
+    let (align, sizes): (u64, &[usize]) = match class {
+        m::PROCESS_INSTRUMENTATION_CALLBACK => (8, &[8, 16]),
+        m::PROCESS_AFFINITY_UPDATE_MODE => (4, &[4]),
+        m::PROCESS_DEFAULT_CPU_SETS => (8, &[8]),
+        _ => return Ok(NtRequest::SetInformationProcess { process, class, data: Vec::new() }),
     };
+    if !buffer.is_multiple_of(align) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    if !sizes.contains(&length) {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let data = mem.read_vec(buffer, length)?;
     Ok(NtRequest::SetInformationProcess { process, class, data })
 }
 

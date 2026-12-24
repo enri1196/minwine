@@ -408,6 +408,9 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll|api-ms-win-core-p
 plan dbghelp.dll MiniDumpWriteDump M10
 plan advapi32.dll GetUserNameA|GetUserNameW M10
 
+# D1107: thread and process CPU sets, processor groups and cycle times, pulled forward (user, 2026-12-24).
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-processthreads-*.dll|api-ms-win-core-processtopology-*.dll|api-ms-win-core-realtime-*.dll|api-ms-win-core-sysinfo-*.dll GetThreadGroupAffinity|GetThreadInformation|GetThreadSelectedCpuSets|GetThreadSelectedCpuSetMasks|SetThreadSelectedCpuSetMasks|GetProcessDefaultCpuSets|GetProcessDefaultCpuSetMasks|SetProcessDefaultCpuSets|SetProcessDefaultCpuSetMasks|GetProcessGroupAffinity|GetActiveProcessorGroupCount|GetProcessorSystemCycleTime|QueryIdleProcessorCycleTime|QueryIdleProcessorCycleTimeEx|QueryProcessCycleTime|QueryThreadCycleTime|EnableProcessOptionalXStateFeatures M11
+
 # ------------------------------------------------------- M11 a target program
 # D795: the fiber family the game's kernel32!CreateFiber stopped on (D791),
 # with ntdll's RtlUserFiberStart, where a new fiber starts.

@@ -2133,6 +2133,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m10_box_text_selfcheck`.
 - A global hook whose module is not loaded is refused with 126 (M10, D1097), as a native
   run shows.
+- CPU sets, processor groups and cycle times (M11, D1107): the CPU sets of a
+  thread and of the process are recorded and read back; threads stay where Linux
+  puts them. `QueryThreadCycleTime` and its relatives count CPU time at the
+  time-stamp counter's rate. Cases `m11_k32_cpu_sets` and `m11_k32_cycles`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

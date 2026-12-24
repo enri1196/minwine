@@ -315,3 +315,10 @@ pub extern "system" fn GetMaximumProcessorCount(group: u32) -> u32 {
 pub extern "system" fn GetMaximumProcessorGroupCount() -> u16 {
     1
 }
+
+/// `WORD GetActiveProcessorGroupCount(void)` (D1107): one group, as
+/// [`GetMaximumProcessorGroupCount`].
+#[unsafe(no_mangle)]
+pub extern "system" fn GetActiveProcessorGroupCount() -> u16 {
+    1
+}

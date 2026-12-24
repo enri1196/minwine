@@ -265,7 +265,11 @@ buffer is `STATUS_INFO_LENGTH_MISMATCH` with the length needed; an
 unknown relationship or a wrong input length `STATUS_INVALID_PARAMETER`.
 The records' layout is `nt_types::abi`'s `ProcessorRelationship`,
 `NumaNodeRelationship`, `CacheRelationship`, `GroupRelationship` and
-`SystemCpuSetInformation`.
+`SystemCpuSetInformation`. Two more classes (D1107, phnt's numbers) take a
+2-byte processor group and give a `ULONG64` per processor:
+`SystemProcessorIdleCycleTimeInformation` (83) and
+`SystemProcessorCycleTimeInformation` (108, interrupts and DPCs). A group
+other than 0 is `STATUS_INVALID_PARAMETER`.
 
 `NtFlushProcessWriteBuffers()` (171, D832) takes no arguments and returns
 `STATUS_SUCCESS` once every thread of the process has passed a memory
@@ -326,6 +330,20 @@ the caller created (another family member is `STATUS_NOT_SUPPORTED`).
 `KERNEL_USER_TIMES` with the thread's creation time, its exit time (0
 while it runs) and its kernel and user time, read from the host thread's
 `/proc` entry; another length is `STATUS_INFO_LENGTH_MISMATCH`.
+
+The scheduling classes of D1107 (phnt's numbers, statuses inferred). All
+are recorded, none is applied to the host:
+
+| class | call | information |
+|---|---|---|
+| thread 23 `ThreadCycleTime` | query, limited right | accumulated cycles, the counter now (16 bytes) |
+| thread 24 `ThreadPagePriority` | query, set | `ULONG` 1 to 5, 5 at first |
+| thread 39 `ThreadSelectedCpuSets` | query, set, limited rights | a processor mask (8 bytes), 0 for none |
+| thread 42 `ThreadDynamicCodePolicyInfo` | query | `ULONG` 0 |
+| process 38 `ProcessCycleTime` | query, limited right | as thread 23; a child's too |
+| process 45 `ProcessAffinityUpdateMode` | query, set | `ULONG` 0 or 1; 1 after a 0 was set is `STATUS_ACCESS_DENIED` |
+| process 47 `ProcessGroupInformation` | query, limited right | a `USHORT` 0; a child's too; no room is `STATUS_BUFFER_TOO_SMALL` with the length needed |
+| process 66 `ProcessDefaultCpuSetsInformation` | query, set, limited rights | as thread 39 |
 
 Keyed events (183 to 186, D978), as native run 50316184658 shows them on
 Windows 26100. `NtWaitForKeyedEvent(Handle, Key, Alertable, Timeout)` and
@@ -397,8 +415,10 @@ The packer's four calls (191 to 194, D988 to D991), as native run
   - ntdll then returns every `Nt*` stub call and every raw `syscall`
     through the callback, with RAX the status, RCX the callback and R10
     the return address;
-  - other classes are `STATUS_NOT_IMPLEMENTED`, and a query of class 40
-    is `STATUS_INVALID_INFO_CLASS`.
+  - a query of class 40 is `STATUS_INVALID_INFO_CLASS`.
+
+  It also serves classes 45 and 66 (D1107, above). Other classes are
+  `STATUS_NOT_IMPLEMENTED`.
 - `NtCreateUserProcess` (194, `Local`) takes the image from
   `PS_ATTRIBUTE_IMAGE_NAME` (a `\??\` path) and normalized parameters, and
   starts the child the way `MinwineCreateProcess` does. The image may be a

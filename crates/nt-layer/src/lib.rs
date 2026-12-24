@@ -42,6 +42,8 @@ use nt_types::{Handle, NtStatus};
 
 pub mod cng;
 pub mod console;
+mod cpu_sets;
+mod cycles;
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
@@ -366,6 +368,10 @@ pub struct NtLayer {
     /// The processors' layout (D777): the host's, read at the first
     /// query and kept for the process (D1072).
     topology: topology::Layout,
+    /// Cycles per nanosecond of CPU time (D1107).
+    cycles: cycles::CycleClock,
+    /// The default CPU sets and the affinity update mode (D1107).
+    cpu_sets: cpu_sets::ProcessCpuSets,
     exit_status: Option<u32>,
     process_id: u64,
     main_thread_id: u64,
@@ -522,6 +528,8 @@ impl NtLayer {
             vfs: Arc::new(vfs),
             system,
             topology: topology::Layout::default(),
+            cycles: cycles::CycleClock::new(),
+            cpu_sets: cpu_sets::ProcessCpuSets::default(),
             exit_status: None,
             process_id,
             main_thread_id,
@@ -1620,6 +1628,11 @@ impl NtLayer {
                 if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 =>
             {
                 process::image_name(self, process, length, buffer.addr(), return_length)
+            }
+            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
+                if cpu_sets::has_class(class) =>
+            {
+                cpu_sets::query_process(self, process, class, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 process::query(self, process, class, length, buffer.addr())

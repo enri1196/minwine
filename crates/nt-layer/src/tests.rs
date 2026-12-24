@@ -910,6 +910,7 @@ fn unknown_and_local_calls_fail_closed() {
 mod inherit;
 mod m11_gpushare;
 mod m11_hid;
+mod m11_k32_cpu;
 mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;

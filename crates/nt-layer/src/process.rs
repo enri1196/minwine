@@ -277,7 +277,7 @@ impl ChildProcess {
     }
 
     /// `KERNEL_USER_TIMES`: creation, exit, kernel and user time.
-    fn times(&self) -> [u64; 4] {
+    pub(crate) fn times(&self) -> [u64; 4] {
         let st = lock(&self.state);
         let (user, kernel) = match st.times {
             Some(t) => t,

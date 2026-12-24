@@ -13,9 +13,9 @@
 //!   to exit ends the process with its code.
 //!   Another thread can be terminated or suspended only before it runs
 //!   guest code; one that runs gets `STATUS_NOT_IMPLEMENTED` (plan §1).
-//! - Priority, affinity, ideal processor, priority boost and the
-//!   description are recorded and reported back, never applied to the host
-//!   (D75).
+//! - Priority, affinity, ideal processor, priority boost, the description,
+//!   the selected CPU sets and the memory priority (D1107) are recorded and
+//!   reported back, never applied to the host (D75).
 //! - User APCs (D245) queue FIFO on their thread. Queueing, taking and
 //!   dropping them hold the thread's state lock and set or take the
 //!   engine's alert for that thread in the same step, so the alert is
@@ -42,6 +42,9 @@ use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
 
 /// `MAXIMUM_SUSPEND_COUNT`.
 const MAX_SUSPEND: u32 = 0x7F;
+/// `MEMORY_PRIORITY_VERY_LOW` and `MEMORY_PRIORITY_NORMAL`, the default.
+const MEMORY_PRIORITY_VERY_LOW: u32 = 1;
+const MEMORY_PRIORITY_NORMAL: u32 = 5;
 
 /// A queued user APC (D245): `routine(context, argument1, argument2)`
 /// runs on the target thread at a delivery point. Guest values only: the
@@ -107,6 +110,12 @@ struct ThreadState {
     host_tid: u32,
     /// Its exit time, kernel and user time, kept when it ended.
     end_times: Option<(u64, u64, u64)>,
+    /// Its CPU time in nanoseconds, kept with `end_times` (D1107).
+    end_cpu_ns: u64,
+    /// The selected CPU sets, a bit per processor, and the memory priority
+    /// (`None`: normal), both recorded, not applied (D1107).
+    cpu_sets: u64,
+    memory_priority: Option<u32>,
     /// Alerted by `NtAlertResumeThread` and not yet taken (D349): an
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
@@ -545,6 +554,7 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
         // The caller is the thread: its own host thread's times.
         let (user, kernel) = sys::process::thread_times(sys::thread::gettid()).unwrap_or((0, 0));
         st.end_times = Some((nt_now(), kernel, user));
+        st.end_cpu_ns = sys::cputime::this_thread_ns();
         drop_apcs(&b.engine, t, &mut st);
     }
     let _ = b.engine.set_event(&t.exited);
@@ -873,6 +883,9 @@ pub(crate) fn query(
         th::AM_I_LAST_THREAD | th::PRIORITY_BOOST | th::IS_IO_PENDING | th::IS_TERMINATED | th::SUSPEND_COUNT => {
             (4, th::QUERY_LIMITED_INFORMATION)
         }
+        th::CYCLE_TIME => (16, th::QUERY_LIMITED_INFORMATION),
+        th::SELECTED_CPU_SETS => (8, th::QUERY_LIMITED_INFORMATION),
+        th::PAGE_PRIORITY | th::DYNAMIC_CODE_POLICY => (4, th::QUERY_INFORMATION),
         th::HIDE_FROM_DEBUGGER_CLASS => (1, th::QUERY_INFORMATION),
         th::NAME_INFORMATION => (0, th::QUERY_LIMITED_INFORMATION),
         th::TIMES => (KernelUserTimes::SIZE, th::QUERY_LIMITED_INFORMATION),
@@ -907,6 +920,12 @@ pub(crate) fn query(
         th::SUSPEND_COUNT => u32_data(st.suspend),
         th::HIDE_FROM_DEBUGGER_CLASS => vec![st.hidden as u8],
         th::TIMES => to_bytes(&thread_times(b, ctx, &t, &st)),
+        th::CYCLE_TIME => b.cycles.information(b, cpu_ns(ctx, &t, &st)),
+        th::SELECTED_CPU_SETS => st.cpu_sets.to_le_bytes().to_vec(),
+        th::PAGE_PRIORITY => u32_data(st.memory_priority.unwrap_or(MEMORY_PRIORITY_NORMAL)),
+        // minwine has no arbitrary-code guard, so no thread has an
+        // exemption from one.
+        th::DYNAMIC_CODE_POLICY => u32_data(0),
         _ => {
             // THREAD_NAME_INFORMATION: a UNICODE_STRING, then the text (no
             // NUL).
@@ -953,6 +972,17 @@ fn thread_times(b: &NtLayer, ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) 
     }
 }
 
+/// The CPU time of a thread's host thread in nanoseconds (D1107), as
+/// [`thread_times`] finds it: 0 before it started, kept at its end.
+fn cpu_ns(ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> u64 {
+    match st.end_times {
+        Some(_) => st.end_cpu_ns,
+        None if t.tid == ctx.tid => sys::cputime::this_thread_ns(),
+        None if st.host_tid == 0 => 0,
+        None => sys::cputime::thread_ns(st.host_tid).unwrap_or(0),
+    }
+}
+
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
@@ -980,6 +1010,8 @@ pub(crate) fn set(
         th::AFFINITY_MASK | th::QUERY_SET_WIN32_START_ADDRESS => (8, th::SET_INFORMATION),
         th::HIDE_FROM_DEBUGGER_CLASS => (0, th::SET_INFORMATION),
         th::NAME_INFORMATION => (16, th::SET_LIMITED_INFORMATION),
+        th::SELECTED_CPU_SETS => (8, th::SET_LIMITED_INFORMATION),
+        th::PAGE_PRIORITY => (4, th::SET_INFORMATION),
         // Zeroing a TLS cell in every thread is done in the guest (D75).
         c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
@@ -1028,6 +1060,18 @@ pub(crate) fn set(
         }
         th::PRIORITY_BOOST => st.boost_disabled = u32_value() != 0,
         th::HIDE_FROM_DEBUGGER_CLASS => st.hidden = true,
+        th::SELECTED_CPU_SETS => {
+            // 0 clears the selection; a processor there is not has no set.
+            let m = u64_value();
+            if m & !process_affinity(processors) != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            st.cpu_sets = m;
+        }
+        th::PAGE_PRIORITY => match u32_value() {
+            p @ MEMORY_PRIORITY_VERY_LOW..=MEMORY_PRIORITY_NORMAL => st.memory_priority = Some(p),
+            _ => return Err(NtStatus::INVALID_PARAMETER),
+        },
         _ => st.name = name.ok_or(NtStatus::INVALID_PARAMETER)?.to_vec(),
     }
     Ok(NtStatus::SUCCESS)

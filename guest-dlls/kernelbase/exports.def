@@ -988,3 +988,23 @@ WerRegisterRuntimeExceptionModule
 OpenThreadToken
 AccessCheck
 GetFileSecurityW
+; D1107: thread and process CPU sets, processor groups, thread information
+; and cycle times (cpu.rs, cpu_sets.rs, cycles.rs).
+GetThreadInformation
+GetThreadGroupAffinity
+GetProcessGroupAffinity
+GetThreadSelectedCpuSets
+GetThreadSelectedCpuSetMasks
+SetThreadSelectedCpuSetMasks
+GetProcessDefaultCpuSets
+GetProcessDefaultCpuSetMasks
+SetProcessDefaultCpuSets
+SetProcessDefaultCpuSetMasks
+QueryProcessAffinityUpdateMode
+SetProcessAffinityUpdateMode
+QueryThreadCycleTime
+QueryProcessCycleTime
+QueryIdleProcessorCycleTime
+QueryIdleProcessorCycleTimeEx
+GetProcessorSystemCycleTime
+EnableProcessOptionalXStateFeatures

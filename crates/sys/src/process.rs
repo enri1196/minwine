@@ -368,7 +368,7 @@ pub fn read_status(fd: BorrowedFd<'_>) -> Option<(u32, u32)> {
 }
 
 /// Clock ticks per second of `/proc/<pid>/stat` times (`AT_CLKTCK`).
-fn clock_ticks() -> u64 {
+pub(crate) fn clock_ticks() -> u64 {
     match rustix::param::clock_ticks_per_second() {
         0 => 100,
         t => t,

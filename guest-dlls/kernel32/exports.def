@@ -993,3 +993,25 @@ WerRegisterRuntimeExceptionModule = k32_WerRegisterRuntimeExceptionModule
 GetMaximumProcessorCount
 GetMaximumProcessorGroupCount
 OpenThreadToken = kernelbase.OpenThreadToken
+; M11 (D1107): as Windows' kernel32 (run 49113584341): code that jumps to
+; kernelbase's, then forwarders (to api-ms-win-core-processthreads-l1-1-3,
+; -l1-1-6 and api-ms-win-core-sysinfo-l1-2-2 there), then its own code.
+EnableProcessOptionalXStateFeatures = k32_EnableProcessOptionalXStateFeatures
+GetProcessGroupAffinity = k32_GetProcessGroupAffinity
+GetThreadGroupAffinity = k32_GetThreadGroupAffinity
+GetThreadInformation = k32_GetThreadInformation
+QueryIdleProcessorCycleTime = k32_QueryIdleProcessorCycleTime
+QueryIdleProcessorCycleTimeEx = k32_QueryIdleProcessorCycleTimeEx
+QueryProcessAffinityUpdateMode = k32_QueryProcessAffinityUpdateMode
+QueryProcessCycleTime = k32_QueryProcessCycleTime
+QueryThreadCycleTime = k32_QueryThreadCycleTime
+SetProcessAffinityUpdateMode = k32_SetProcessAffinityUpdateMode
+GetProcessDefaultCpuSetMasks = kernelbase.GetProcessDefaultCpuSetMasks
+GetProcessDefaultCpuSets = kernelbase.GetProcessDefaultCpuSets
+GetProcessorSystemCycleTime = kernelbase.GetProcessorSystemCycleTime
+GetThreadSelectedCpuSetMasks = kernelbase.GetThreadSelectedCpuSetMasks
+GetThreadSelectedCpuSets = kernelbase.GetThreadSelectedCpuSets
+SetProcessDefaultCpuSetMasks = kernelbase.SetProcessDefaultCpuSetMasks
+SetProcessDefaultCpuSets = kernelbase.SetProcessDefaultCpuSets
+SetThreadSelectedCpuSetMasks = kernelbase.SetThreadSelectedCpuSetMasks
+GetActiveProcessorGroupCount
