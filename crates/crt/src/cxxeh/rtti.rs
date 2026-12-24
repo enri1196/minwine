@@ -138,6 +138,15 @@ pub fn type_info_compare<M: Mem + ?Sized>(m: &M, arch: Arch, lhs: u64, rhs: u64)
     Err(Error::Table("type_info name too long"))
 }
 
+/// `void *__AdjustPointer(void *this, const PMD &pmd)` (D1178): the
+/// sub-object of `object` that the program's `PMD` at `pmd` places, for a
+/// conversion to a base class: `mdisp` bytes on, and with `pdisp >= 0` also
+/// by the vbtable's entry.
+pub fn adjust_pointer<M: Mem + ?Sized>(m: &M, arch: Arch, object: u64, pmd: u64) -> Result<u64> {
+    let pmd: Pmd = read_value(m, pmd)?;
+    Image { arch, base: 0 }.adjust(m, object, pmd)
+}
+
 /// One base class: its type descriptor's address and its record.
 #[derive(Clone, Copy)]
 struct Base {
@@ -382,6 +391,51 @@ mod tests {
         assert_eq!(type_info_compare(&m, Arch::X64, b, a), Ok(1));
         assert_eq!(type_info_compare(&m, Arch::X64, a, a), Ok(0));
         assert!(type_info_hash(&m, Arch::X64, 0x10).is_err());
+    }
+
+    /// A base at an offset, and a virtual one: the vbtable pointer is
+    /// `pdisp` bytes into the object, and `vdisp` bytes into the table is the
+    /// base's offset from that pointer.
+    #[test]
+    fn adjust_pointer_follows_the_programs_pmd() {
+        let mut m = Img::new();
+        let (object, pmd, vbtable) = (BASE + 0x3000, BASE + 0x100, BASE + 0x200);
+        let mut set = |mdisp: i32, pdisp: i32, vdisp: i32| {
+            m.i32(pmd, mdisp);
+            m.i32(pmd + 4, pdisp);
+            m.i32(pmd + 8, vdisp);
+            m.u64(object + 8, vbtable);
+            m.i32(vbtable + 4, 0x18);
+            m.i32(vbtable + 8, -0x20);
+            adjust_pointer(&m, Arch::X64, object, pmd)
+        };
+        assert_eq!(set(0, -1, 0), Ok(object));
+        assert_eq!(set(0x10, -1, 4), Ok(object + 0x10), "no virtual base: vdisp is not read");
+        assert_eq!(set(-8, -1, 0), Ok(object - 8));
+        assert_eq!(set(0, 8, 4), Ok(object + 8 + 0x18));
+        assert_eq!(set(4, 8, 8), Ok(object + 4 + 8 - 0x20));
+        assert!(adjust_pointer(&m, Arch::X64, object, 0x10).is_err(), "a PMD outside memory");
+        assert!(adjust_pointer(&m, Arch::X64, 0x10, pmd).is_err(), "a virtual base of an object outside it");
+    }
+
+    #[test]
+    fn x86_adjust_pointer_reads_a_4_byte_vbtable_pointer() {
+        /// The object at 0x40_0000: a vfptr, then the vbtable pointer, with
+        /// other bytes after it that an 8-byte read would take in.
+        struct Img32([u8; 0x40]);
+        impl Mem for Img32 {
+            fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+                let Some(o) = addr.checked_sub(0x40_0000).map(|o| o as usize) else { return false };
+                let Some(src) = self.0.get(o..o + buf.len()) else { return false };
+                buf.copy_from_slice(src);
+                true
+            }
+        }
+        let mut m = Img32([0; 0x40]);
+        for (at, v) in [(4, 0x40_0020u32), (8, 0xFFFF_FFFF), (0x24, 0xC), (0x30, 0), (0x34, 4), (0x38, 4)] {
+            m.0[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(adjust_pointer(&m, Arch::X86, 0x40_0000, 0x40_0030), Ok(0x40_0000 + 4 + 0xC));
     }
 
     /// class Base { virtual ~Base(); }; class Derived : public Base {};

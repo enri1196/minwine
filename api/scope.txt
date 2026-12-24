@@ -482,6 +482,11 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _recalloc|_expand|_resetstkoflw|_wcsrev|_
 # imports through api-ms-win-crt-private, OVRLipSync's math and tmpfile,
 # the Vorbis DLLs' telemetry hooks).
 plan ucrtbase.dll|api-ms-win-crt-*.dll _CxxThrowException|__CxxFrameHandler3|__uncaught_exception|__unDName|__unDNameEx|nexttoward|nexttowardf|tmpfile M11
+# D1178: what Microsoft's own msvcp140.dll imports beside those.
+plan ucrtbase.dll|api-ms-win-crt-*.dll __strncnt|lgammal M11
+# Microsoft's msvcp140.dll imports it from api-ms-win-crt-math-l1-1-0.dll.
+ref ucrtbase.dll lgammal
+plan vcruntime140.dll __AdjustPointer M11
 plan vcruntime140.dll __telemetry_main_invoke_trigger|__telemetry_main_return_trigger M11
 # ------------------------------------------------------- M11 CRT environment
 # D883: the narrow _wputenv_s a program's launcher unsets variables with.
@@ -1687,7 +1692,6 @@ plan ucrtbase.dll __report_gsfailure later
 plan ucrtbase.dll __std_terminate later
 plan ucrtbase.dll __std_type_info_compare later
 plan ucrtbase.dll __std_type_info_hash later
-plan ucrtbase.dll __strncnt later
 plan ucrtbase.dll __threadhandle later
 plan ucrtbase.dll __threadid later
 plan ucrtbase.dll __toascii later
@@ -1856,7 +1860,6 @@ plan vcruntime140.dll _CreateFrameInfo later
 plan vcruntime140.dll _FindAndUnlinkFrame later
 plan vcruntime140.dll _IsExceptionObjectToBeDestroyed later
 plan vcruntime140.dll _SetWinRTOutOfMemoryExceptionCallback later
-plan vcruntime140.dll __AdjustPointer later
 plan vcruntime140.dll __BuildCatchObject later
 plan vcruntime140.dll __BuildCatchObjectHelper later
 plan vcruntime140.dll __C_specific_handler_noexcept later

@@ -533,6 +533,20 @@ pub extern "C" fn strnlen(s: Ptr, n: Ptr) -> u64 {
     bounded(s, n).len() as u64
 }
 
+/// `size_t __strncnt(const char *str, size_t count)` (D1178), `tchar.h`'s
+/// `_strncnt`: the characters before the terminator, at most `count`. NULL
+/// is an invalid parameter unless `count` is 0, as `_mbsnbcnt` of the same
+/// page of Learn (inferred for this one).
+#[unsafe(no_mangle)]
+pub extern "C" fn __strncnt(s: Ptr, count: Ptr) -> u64 {
+    let s = nt_types::wide(s);
+    let count = nt_types::wide(count);
+    if s == 0 && count != 0 {
+        return invalid::fail(0);
+    }
+    bounded(s, count).len() as u64
+}
+
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcpy(dst: Ptr, src: Ptr) -> u64 {

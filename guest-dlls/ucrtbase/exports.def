@@ -2425,3 +2425,7 @@ __unDNameEx
 nexttoward
 nexttowardf
 tmpfile
+; D1178: what Microsoft's msvcp140.dll imports beside the rest (src/string.rs,
+; src/math.rs).
+__strncnt
+lgammal

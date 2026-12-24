@@ -7451,3 +7451,7 @@ uxtheme.dll OpenThemeDataForDpi                      implemented # as OpenThemeD
 # D1142: what NSIS installers ask for by ordinal.
 shell32.dll IsUserAnAdmin                            tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # #680 too; Administrators in the process token, when elevated (D1142)
 shlwapi.dll IsOS                                     partial  tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # #437 too; questions about logon and server features are FALSE (D1142)
+# D1178: the three functions Microsoft's msvcp140.dll imports that minwine lacked.
+vcruntime140.dll __AdjustPointer                         tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports,crt::cxxeh::rtti::tests   # the base sub-object a PMD places, virtual bases through the vbtable (D1178)
+ucrtbase.dll __strncnt                                   tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # characters before the terminator, at most count (Learn); NULL with count > 0 EINVAL and the handler (inferred) (D1178)
+ucrtbase.dll lgammal                                     partial  tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # long double is double: lgamma's core under its own name, partial as lgamma is (D137, D1178)

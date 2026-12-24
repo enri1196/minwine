@@ -1,6 +1,6 @@
 //! RTTI at run time (D772): `__std_type_info_hash`, `__std_type_info_compare`,
-//! `__std_type_info_destroy_list`, `__std_type_info_name` (D897) and
-//! `__RTDynamicCast`, over `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
+//! `__std_type_info_destroy_list`, `__std_type_info_name` (D897),
+//! `__RTDynamicCast` and `__AdjustPointer` (D1178), over `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
 //! contract (D14): a bad record faults in the caller, as on Windows.
 
 use crt::cxxeh::rtti::Arch;
@@ -80,6 +80,16 @@ pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: P
         None if is_reference != 0 => guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED),
         None => 0,
     }
+}
+
+/// `void *__AdjustPointer(void *this, const PMD &pmd)` (D1178): the base
+/// sub-object `pmd` places in `this`. msvcp140's `exception_ptr` calls it to
+/// copy a thrown object.
+#[unsafe(no_mangle)]
+pub extern "C" fn __AdjustPointer(this: Ptr, pmd: Ptr) -> u64 {
+    let this = nt_types::wide(this);
+    let pmd = nt_types::wide(pmd);
+    rtti::adjust_pointer(&Guest, Arch::OWN, this, pmd).unwrap_or_else(vcruntime_eh::bad)
 }
 
 /// `PVOID __RTtypeid(PVOID inptr)` (D907): `typeid` of a polymorphic
