@@ -26,6 +26,9 @@
 //! - M11: the DLL directory of `SetDllDirectory` ([`dlldir`], D908), and
 //!   raw `syscall` instructions, which the runtime resumes in [`rawsys`]
 //!   (D953).
+//! - M11: SIDs and access masks ([`sid`]), access control lists ([`acl`]),
+//!   security descriptors ([`secdesc`], [`objsec`]), tokens and privileges
+//!   ([`token`]) and boundary descriptors ([`boundary`]), D1163.
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -37,7 +40,9 @@
 
 extern crate alloc;
 
+pub mod acl;
 pub mod actctx;
+pub mod boundary;
 pub mod convert;
 pub mod critsec;
 pub mod crtstr;
@@ -62,6 +67,7 @@ pub mod math;
 pub mod message;
 pub mod misc;
 pub mod normalize;
+pub mod objsec;
 pub mod path;
 pub mod pool;
 pub mod process;
@@ -71,8 +77,11 @@ mod ptr;
 pub mod rawsys;
 pub mod resource;
 
+pub mod secabi;
+pub mod secdesc;
 #[cfg(target_arch = "x86")]
 mod seh32;
+pub mod sid;
 
 #[cfg_attr(target_arch = "x86", path = "slist32.rs")]
 pub mod slist;
@@ -81,6 +90,7 @@ pub mod stubs;
 pub mod sync;
 pub mod thread;
 pub mod time;
+pub mod token;
 pub mod tqueue;
 pub mod uilang;
 pub mod wow64;

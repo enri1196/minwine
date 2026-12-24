@@ -2312,6 +2312,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
+- ntdll's security functions (M11, D1163), in both widths: SIDs, access control lists,
+  security descriptors in both forms, the descriptors of a program's own objects
+  (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
+  token membership. An impersonation token's privileges cannot be changed, so
+  `RtlAcquirePrivilege` enables them for the whole process.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
