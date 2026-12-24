@@ -40,7 +40,7 @@ fn end(t: &Translated, s: NtStatus, m: &VecMemory) -> NtStatus {
 }
 
 fn words<const N: usize>(m: &VecMemory, at: u64) -> [u32; N] {
-    std::array::from_fn(|i| m.read_u32(at + 4 * i as u64).unwrap())
+    m.read_pod(GuestPtr::new(at)).unwrap()
 }
 
 fn wide(s: &str) -> Vec<u8> {
@@ -66,9 +66,8 @@ fn a_timers_information_is_widened() {
     let m = mem();
     // DueTime -10000, routine, context, no wake context, period 20, delay 5,
     // PreviousState.
-    for (i, v) in [-10_000i32 as u32, u32::MAX, 0x40_1000, 0x8000_0001, 0, 20, 5, M as u32 + 0x80].iter().enumerate() {
-        m.write_u32(M + 4 * i as u64, *v).unwrap();
-    }
+    let info = [-10_000i32 as u32, u32::MAX, 0x40_1000, 0x8000_0001, 0, 20, 5, M as u32 + 0x80];
+    m.write_pod(GuestPtr::new(M), &info).unwrap();
     let t = tr(Sysno::NtSetTimerEx, &[8, 0, M, 32], &m);
     let r = local::decode(&t.call, &m).unwrap();
     let LocalRequest::SetTimerEx { timer, due, routine, context, wake, period, previous } = r else { panic!("{r:?}") };
@@ -172,7 +171,7 @@ fn open_subkeys_narrow_with_their_names() {
     };
     assert_eq!(ask(36, NtStatus::SUCCESS), (NtStatus::SUCCESS, 36));
     assert_eq!(words::<3>(&m, buf), [2, 0x44, 0x4_0004]);
-    assert_eq!(m.read_u32(buf + 16).unwrap(), 0x45);
+    assert_eq!(words::<1>(&m, buf + 16), [0x45]);
     assert_eq!([8, 20].map(|o| text32(&m, buf + o)), ["ab", "cd"]);
     assert_eq!(ask(35, NtStatus::SUCCESS), (NtStatus::BUFFER_TOO_SMALL, 36));
     assert_eq!(words::<1>(&m, buf), [0xCCCC_CCCC]);
@@ -240,7 +239,7 @@ fn a_user_process_is_created_from_x86_structures() {
     // What the runtime writes on success.
     m.write_u64(r.process_out.addr(), 0x50).unwrap();
     m.write_u64(r.thread_out.addr(), 0x54).unwrap();
-    m.write_u32(r.create_info + user::STATE_OFFSET, user::STATE_SUCCESS).unwrap();
+    m.write(r.create_info + user::STATE_OFFSET, &user::STATE_SUCCESS.to_le_bytes()).unwrap();
     let cid = r.client_id.unwrap();
     m.write_pod(GuestPtr::new(cid), &ClientId { unique_process: 0x60, unique_thread: 0x64 }).unwrap();
     assert_eq!(end(&t, NtStatus::SUCCESS, &m), NtStatus::SUCCESS);
@@ -248,13 +247,13 @@ fn a_user_process_is_created_from_x86_structures() {
     assert_eq!(words::<2>(&m, M + 0x20), [0x60, 0x64]);
     assert_eq!(words::<2>(&m, INFO), [user::CREATE_INFO_SIZE_X86 as u32, user::STATE_SUCCESS]);
     assert_eq!(m.read_vec(INFO + 8, 0x40).unwrap(), [0; 0x40]);
-    assert_eq!(m.read_u32(INFO + 0x48).unwrap(), 0, "not past the structure");
+    assert_eq!(words::<1>(&m, INFO + 0x48), [0], "not past the structure");
 
     // A refusal leaves the create info as it was.
-    m.write_u32(INFO + 4, 0).unwrap();
+    m.write(INFO + 4, &[0; 4]).unwrap();
     let t = tr(Sysno::NtCreateUserProcess, &args, &m);
     assert_eq!(end(&t, NtStatus::NOT_SUPPORTED, &m), NtStatus::NOT_SUPPORTED);
-    assert_eq!(m.read_u32(INFO + 4).unwrap(), 0);
+    assert_eq!(words::<1>(&m, INFO + 4), [0]);
 
     // As 64-bit code is refused.
     let refused = |args: &[u64]| {

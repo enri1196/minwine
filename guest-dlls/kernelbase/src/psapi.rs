@@ -67,20 +67,20 @@ fn entry(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
 #[unsafe(no_mangle)]
 pub extern "system" fn K32EnumProcesses(ids: Ptr, cb: u32, needed: Ptr) -> u32 {
     use nt_types::abi::SystemProcessInformation;
-    let ids = nt_types::wide(ids);
+    let ids = GuestPtr::<u32>::new(nt_types::wide(ids));
     let needed = nt_types::wide(needed);
     let Some(list) = process_list() else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let (mut at, mut written) = (list.addr(), 0);
-    while cb - written >= 4 {
+    let (mut at, mut count) = (list.addr(), 0);
+    while count < cb / 4 {
         let p = GuestPtr::<SystemProcessInformation>::new(at).read();
-        write_u32(ids + u64::from(written), nt_types::wide_s(p.unique_process_id) as u32);
-        written += 4;
+        ids.add(count as usize).write(nt_types::wide_s(p.unique_process_id) as u32);
+        count += 1;
         if p.next_entry_offset == 0 {
             break;
         }
         at += u64::from(p.next_entry_offset);
     }
-    write_u32(needed, written);
+    write_u32(needed, 4 * count);
     TRUE
 }
 

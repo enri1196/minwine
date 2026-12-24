@@ -94,12 +94,16 @@ impl Native {
                 // The state, and the success state's union: `OutputFlags`,
                 // then handles and addresses that minwine reports as 0
                 // (D991).
-                let state = mem.read_u32(scratch + user::STATE_OFFSET).map_err(av)?;
-                let output_flags = mem.read_u32(scratch + user::UNION_OFFSET).map_err(av)?;
-                let mut union = vec![0u8; (user::CREATE_INFO_SIZE_X86 - user::UNION_OFFSET_X86) as usize];
-                output_flags.write_to(&mut union);
-                mem.write_u32(guest + user::STATE_OFFSET_X86, state).map_err(av)?;
-                mem.write(guest + user::UNION_OFFSET_X86, &union).map_err(av)
+                const fn word(offset: u64) -> usize {
+                    offset as usize / 4
+                }
+                let done: [u32; word(user::CREATE_INFO_SIZE)] = mem.read_pod(GuestPtr::new(*scratch)).map_err(av)?;
+                let guest = GuestPtr::<[u32; word(user::CREATE_INFO_SIZE_X86)]>::new(*guest);
+                let mut info = mem.read_pod(guest).map_err(av)?;
+                info[word(user::STATE_OFFSET_X86)] = done[word(user::STATE_OFFSET)];
+                info[word(user::UNION_OFFSET_X86)..].fill(0);
+                info[word(user::UNION_OFFSET_X86)] = done[word(user::UNION_OFFSET)];
+                mem.write_pod(guest, &info).map_err(av)
             }
         }
     }
