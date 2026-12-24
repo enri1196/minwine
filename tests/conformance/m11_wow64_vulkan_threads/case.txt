@@ -1,0 +1,10 @@
+# M11, D1106, D1154 and D1165, self-checking
+# (tests/guest-progs/m11_wow64_vulkan_threads.c): SuspendThread and
+# TerminateThread on a thread of a 32-bit program that is in a call of the
+# Vulkan driver. The host needs a Vulkan driver, lavapipe included. No native
+# run: lines marked "(rule)" are minwine's rules.
+exe = m11_wow64_vulkan_threads.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
