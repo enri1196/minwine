@@ -48,6 +48,9 @@ pub const BRIDGE_DLL_32: &str = "minwine_steamclient.dll";
 /// The two clients, 64-bit first: the client DLL's name and its bridge's
 /// beside Valve's copy.
 pub const CLIENTS: [(&str, &str); 2] = [(CLIENT_DLL, BRIDGE_DLL), (CLIENT_DLL_32, BRIDGE_DLL_32)];
+/// Valve's 32-bit library of the time before `steam_api.dll`, in [`CLIENT_DIR`] as the
+/// Windows client has it: the user's own copy (D1184).
+pub const STEAM_DLL: &str = "Steam.dll";
 /// The helper's file name in [`CLIENT_DIR`] (D837).
 pub const HELPER_EXE: &str = "steam.exe";
 
@@ -882,6 +885,13 @@ pub mod helper {
     pub const RUNNING: &str = "Running";
     pub const UPDATING: &str = "Updating";
 
+    /// Whether the client starts app `id` with its own folder in front of `PATH`
+    /// (D1184, read in the Windows client's code): the apps of the years in which a
+    /// game loaded [`STEAM_DLL`](super::STEAM_DLL) by its name alone.
+    pub fn has_client_on_path(id: u32) -> bool {
+        id > 1000 && id < 80_000
+    }
+
     /// `v` in decimal, in `out`: the name of an app's key under
     /// [`APPS_KEY`].
     pub fn decimal(v: u32, out: &mut [u8; 10]) -> &str {
@@ -1048,6 +1058,15 @@ mod tests {
         assert!(spelled(CLIENT_DIR, "c:/program files (x86)/steam"));
         assert!(spelled(r"C:\Program Files (x86)\Steam\steam.exe", "c:/program files (x86)/steam/steam.exe"));
         assert_eq!(helper::client_path_unit(0xC9), 0xC9, "only ASCII letters fold");
+    }
+
+    /// D1184: BioShock (7670) finds Steam.dll by name, Spacewar (480) does not.
+    #[test]
+    fn only_the_older_apps_have_the_client_on_their_path() {
+        for (id, on) in [(0, false), (480, false), (1000, false), (1001, true), (7670, true), (79_999, true)] {
+            assert_eq!(helper::has_client_on_path(id), on, "{id}");
+        }
+        assert!(!helper::has_client_on_path(80_000) && !helper::has_client_on_path(u32::MAX));
     }
 
     /// D900: an app's key under `Apps` is its id in decimal.

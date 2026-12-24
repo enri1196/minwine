@@ -1730,3 +1730,58 @@ takes, the addresses of `nFilters` structs or the address of one pointer to an a
 
 So the game's `ppchFilters` is the address of one pointer, to `nFilters`
 `MatchMakingKeyValuePair_t` of 512 bytes one after another.
+
+## Steam.dll (D1184)
+
+Read and run on 2026-12-24. The file is the one of the Linux client's `legacycompat`:
+385312 bytes, PE32, linked in 2017, sha256 beginning `b2000e57`, signed by "Valve"
+through DigiCert SHA2 Assured ID Code Signing CA and DigiCert Assured ID Root CA.
+
+- **What it is.** A layer over `steamclient.dll`. `SteamStartup` reads `pid` and
+  `SteamClientDll` under `HKCU\Software\Valve\Steam\ActiveProcess`, loads that client and
+  asks its `CreateInterface` for `SteamClient017`. It then calls `CreateSteamPipe`,
+  `ConnectToGlobalUser`, `GetISteamUtils` (SteamUtils009), `GetISteamUser` (SteamUser019)
+  and `GetISteamApps` (STEAMAPPS_INTERFACE_VERSION008).
+- **Which app.** `ISteamUtils::GetAppID`, and the variable `SteamGameId` when that is 0.
+- **Ownership.** `SteamIsAppSubscribed` and `SteamCheckAppOwnership` ask
+  `ISteamApps::BIsSubscribedApp`. `SteamGetUser` uses `ISteamUser::GetSteamID` and the
+  variable `SteamUser`.
+- **Files.** Its file functions work on the current directory and the folder of
+  `GetAppInstallDir`, with `steam_vpks.vdf` and `vpks\depot_*` when they are there.
+- **Its C++ objects** (Steam003 to Steam006) come from the export `_f`, not from
+  `CreateInterface`, which answers NULL for them.
+- **The rest** of its functions only report "Wrapper not implemented".
+
+**The `PATH` of a game on Windows** (Valve's 32-bit `steamclient.dll`, sha256
+`60af67757a081fd4`, `0x388F4BF8` to `0x388F4C6F`): for an app id above 1000 and below
+80000 the client gives the child `<install folder>;<PATH>`. The folder is quoted when it
+has a `;`. Another part (`0x38463FD0`) copies `steam.dll` into each library folder, where
+a game that looks in the folders above its own finds it. Neither was seen in a Windows
+run.
+
+**The run** (`cargo xtask steam-check --x86 --steam-dll`, `m11_wow64_steam_dll.c`). As app
+480, with the user's own client answering:
+
+```
+by-name: not-found
+load: ok
+startup: ok
+client-module: yes
+version: ok
+logged-in: yes
+app-id-is-480: yes
+subscribed: yes
+user: ok
+owned: yes
+owned-by-another: no-answer
+interface: yes
+cleanup: ok
+```
+
+With an app id of the old range only the search is asked, and no function of the DLL is
+called:
+
+```
+path: client-first
+by-name: found
+```

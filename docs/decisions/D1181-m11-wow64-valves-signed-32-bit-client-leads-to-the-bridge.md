@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1183
+- **Amended by:** D1183, D1184
 - **Superseded by:** —
 
 **Decision.** Under `--steam` the prefix's Steam folder gets both client DLLs, and

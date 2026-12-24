@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use shell::known::{self, Fixed};
-use steam_abi::{CLIENTS, HELPER_EXE};
+use steam_abi::{CLIENTS, HELPER_EXE, STEAM_DLL};
 
 pub struct Prefix {
     pub drive_c: PathBuf,
@@ -482,6 +482,21 @@ impl Prefix {
         Ok(SteamClient { signed, no_32_bit })
     }
 
+    /// D1184: the user's own `Steam.dll` beside the client, unchanged, when `genuine`
+    /// says it is Valve's: whether it is there. A copy that is the same already was
+    /// checked when it was made.
+    pub fn install_steam_dll(&self, theirs: &[u8], genuine: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
+        let dir = ensure_dir(&self.drive_c, "Program Files (x86)/Steam")?;
+        if fs::read(dir.join(STEAM_DLL)).is_ok_and(|ours| ours == theirs) {
+            return Ok(true);
+        }
+        if !genuine(theirs) {
+            return Ok(false);
+        }
+        keep_equal(&dir, STEAM_DLL, theirs)?;
+        Ok(true)
+    }
+
     /// D859: the DLLs `redist::vc::MFC` names, Microsoft's own, taken from
     /// the Visual C++ redistributable `bundle` the user's Steam downloaded,
     /// into the prefix's `C:\Windows\System32`, where Microsoft's installer
@@ -721,6 +736,14 @@ mod tests {
         assert_eq!(p.install_steam_client(&source, [None, Some(b"v32")]).unwrap().signed, [false, true]);
         assert_eq!(fs::read(&dll).unwrap(), b"v32");
         assert_eq!(fs::read(dir.join("minwine_steamclient.dll")).unwrap(), b"three");
+        // D1184: Steam.dll as the user has it, checked once for each copy.
+        assert!(!p.install_steam_dll(b"another's", |_| false).unwrap() && !present(&dir, "steam.dll").unwrap());
+        assert!(p.install_steam_dll(b"old", |b| b == b"old").unwrap());
+        assert!(p.install_steam_dll(b"old", |_| panic!("checked again")).unwrap());
+        assert_eq!(fs::read(dir.join("Steam.dll")).unwrap(), b"old");
+        assert!(p.install_steam_dll(b"new", |_| true).unwrap(), "a Steam update");
+        assert!(!p.install_steam_dll(b"changed", |_| false).unwrap());
+        assert_eq!(fs::read(dir.join("Steam.dll")).unwrap(), b"new", "the last good one stays");
         // D1183: a later build without the bridge leaves no Valve DLL behind, whose
         // code would run; a link goes, not the file it names.
         fs::remove_file(syswow64.join("steamclient.dll")).unwrap();

@@ -123,6 +123,18 @@ pub const SEARCH_PATH_ORDER: [SearchDir; 5] =
 pub const STANDARD_SEARCH_ORDER: [SearchDir; 5] =
     [SearchDir::Application, SearchDir::System, SearchDir::Windows, SearchDir::Current, SearchDir::Path];
 
+/// The whole `;`-separated entries of `list` that fit `room` units: all of
+/// it, or what comes before the last `;` inside the room (the DLL search
+/// string's end, D1210).
+pub fn list_within(list: &[u16], room: usize) -> &[u16] {
+    if list.len() <= room {
+        return list;
+    }
+    // A `;` right after the room still ends an entry inside it.
+    let end = list[..=room].iter().rposition(|&c| c == b';' as u16).unwrap_or(0);
+    &list[..end]
+}
+
 fn ascii_upper(c: u16) -> u16 {
     if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
 }
@@ -437,6 +449,19 @@ mod tests {
         ] {
             assert_eq!(path_type(&w(p)), t, "{p}");
         }
+    }
+
+    #[test]
+    fn a_long_list_keeps_whole_entries() {
+        let list = w(r"C:\a;C:\bb;C:\c");
+        assert_eq!(list_within(&list, 100), list);
+        assert_eq!(list_within(&list, list.len()), list);
+        assert_eq!(list_within(&list, list.len() - 1), w(r"C:\a;C:\bb"));
+        assert_eq!(list_within(&list, 10), w(r"C:\a;C:\bb"));
+        assert_eq!(list_within(&list, 9), w(r"C:\a"));
+        assert_eq!(list_within(&list, 3), w(""));
+        assert_eq!(list_within(&list, 0), w(""));
+        assert_eq!(list_within(&[], 0), w(""));
     }
 
     #[test]

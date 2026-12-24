@@ -6,6 +6,7 @@ mod game_log;
 mod host_roots;
 mod prefix;
 mod shared_profile;
+mod valve;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -465,6 +466,20 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
                  minwine's bridge at the client path, which a SteamStub-wrapped game rejects (D790)"
             );
         }
+        // D1184: Valve's Steam.dll of the oldest 32-bit games, from the same client.
+        let theirs = valve_steam_client(&format!("legacycompat/{}", steam_abi::STEAM_DLL), prefix::is_pe32_dll);
+        match theirs.map(|dll| prefix.install_steam_dll(&dll, valve::signed)) {
+            Some(Ok(true)) => {}
+            Some(Ok(false)) => eprintln!(
+                "minwine: steam: the Steam client's legacycompat/Steam.dll does not have Valve's signature: it is not \
+                 used (D1184)"
+            ),
+            Some(Err(e)) => eprintln!("minwine: steam: Steam.dll: {e} (D1184)"),
+            None => eprintln!(
+                "minwine: steam: no Valve Steam.dll (PE32) in the Steam client's legacycompat folder; a game of its time \
+                 that loads it does not start (D1184)"
+            ),
+        }
         // D859: MFC from the Visual C++ redistributable the user's Steam
         // downloaded. Without one, MFC stays missing and the loader says so.
         if let Some(bundle) = steam::common_redist::find_vc_redist_x64() {
@@ -555,7 +570,7 @@ fn steam_host(signed_client: [bool; 2]) -> runtime::extension::HostSetup {
 }
 
 /// D790: the bytes of the user's Valve-signed client DLL `name`, in the
-/// Steam root `~/.steam/root`, when `right` says it is a DLL of its kind.
+/// Steam root `~/.steam/root`, or in a folder of it, when `right` says it is a DLL of its kind.
 /// Read only.
 fn valve_steam_client(name: &str, right: fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
