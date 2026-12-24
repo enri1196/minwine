@@ -123,6 +123,7 @@ mod tests {
 }
 
 pub mod audio;
+mod bars;
 mod drawn;
 mod frame_pace;
 mod gamepad;
@@ -169,6 +170,8 @@ pub struct Owner {
     wsi_doomed: std::collections::BTreeSet<u64>,
     /// GDI frames on Wayland, in minwine's own `wl_shm` buffers (D1031).
     shm: shm_present::Presenter<shm_present::wayland::Wayland>,
+    /// The black around the pictures of smaller modes (D1228).
+    bars: bars::Bars,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -199,6 +202,7 @@ impl Owner {
             wsi: Default::default(),
             wsi_doomed: Default::default(),
             shm: Default::default(),
+            bars: Default::default(),
             _thread: std::marker::PhantomData,
         })
     }
@@ -284,7 +288,9 @@ impl Owner {
     }
     /// A hidden popup window of `parent` (a popup menu, or a tooltip with
     /// `tooltip`) at `r` = (x, y, width, height), the position from the
-    /// parent's origin in logical units (M9 Task 26, D370, D386).
+    /// parent's origin in logical units (M9 Task 26, D370, D386). Over the
+    /// picture of a smaller mode it opens at the same place of the picture,
+    /// in its own size (D1228).
     pub fn create_popup(
         &mut self,
         id: u64,
@@ -299,6 +305,13 @@ impl Owner {
             return Err("invalid window request".into());
         }
         let parent_p = *self.windows.get(&parent).ok_or("unknown parent window")?;
+        let (x, y) = match self.shown_in_mode(parent_p) {
+            Some((mode, p)) => {
+                let ((x, y), corner) = (p.place((x, y), mode), self.bars.corner(parent));
+                (x + corner.0, y + corner.1)
+            }
+            None => (x, y),
+        };
         // Not focusable: the parent toplevel keeps SDL's keyboard focus, so
         // showing a menu is no focus change for the owner (D386).
         let mut flags = sdl3_sys::video::SDL_WINDOW_HIDDEN
@@ -345,6 +358,7 @@ impl Owner {
         } else {
             // A hidden window keeps one free buffer (D1031).
             self.shm.hide(id);
+            self.bars.hide(id);
             frame_pace::cancel(id);
             let changing = changes();
             if changing.is_some() {
@@ -462,6 +476,7 @@ impl Owner {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         // SAFETY: live SDL window, current original-main owner.
         if unsafe { sdl3_sys::video::SDL_SetWindowSize(p, width.max(1), height.max(1)) } {
+            self.place_picture(id, None);
             Ok(())
         } else {
             Err(last_error())
@@ -802,6 +817,7 @@ impl Owner {
             let shown = unsafe { shown.as_ref() }.map(|m| (m.w, m.h));
             let reshaped = shown.is_some_and(|s| mode.as_ref().is_none_or(|m| !same_shape(s, (m.w, m.h))));
             if elsewhere || reshaped {
+                self.place_picture(id, Some(None));
                 // SAFETY: as above.
                 unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, false) };
                 // The compositor applies the change before the next one, or
@@ -825,12 +841,73 @@ impl Owner {
         if !unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, on) } {
             return Err(last_error());
         }
-        if mode.is_some()
-            && let Ok((_, _, lw, lh, pw, ph)) = self.window_place(id)
-        {
-            self.events.push(WindowEvent::Size(id, lw, lh, pw, ph));
+        if let Some(mode) = &mode {
+            // Asked after the request and before the compositor's answer: a
+            // commit in between already belongs to the fullscreen window, whose
+            // size is the output's (sway answers another one with that size).
+            let picture = output_size(p, display).map(|output| bars::Picture::new(output, (mode.w, mode.h)));
+            self.place_picture(id, Some(picture));
+            if let Ok((_, _, lw, lh, pw, ph)) = self.window_place(id) {
+                self.events.push(WindowEvent::Size(id, lw, lh, pw, ph));
+            }
+        } else {
+            if self.bars.corner(id) != (0, 0) {
+                // Until the compositor's answer the window has the output's
+                // size: a frame of it would be larger than the picture was,
+                // which sway takes for the size a floating window wants.
+                // SAFETY: as above.
+                unsafe { sdl3_sys::video::SDL_SyncWindow(p) };
+            }
+            self.place_picture(id, None);
         }
         Ok(())
+    }
+
+    /// The mode window `p` is fullscreen in and its picture on the output;
+    /// `None` for a window that shows its own size.
+    fn shown_in_mode(&self, p: *mut sdl3_sys::video::SDL_Window) -> Option<((i32, i32), bars::Picture)> {
+        // SAFETY: live SDL window, current owner.
+        let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+        if flags & sdl3_sys::video::SDL_WINDOW_FULLSCREEN == 0 {
+            return None;
+        }
+        // SAFETY: as above.
+        let mode = unsafe { sdl3_sys::video::SDL_GetWindowFullscreenMode(p) };
+        // SAFETY: SDL's mode of the window or null, read at once.
+        let mode = unsafe { mode.as_ref() }.map(|m| (m.w, m.h))?;
+        Some((mode, bars::Picture::new(output_size(p, 0)?, mode)))
+    }
+
+    /// Put window `id`'s picture in the middle of the output, on black, when
+    /// it is a smaller mode's of another shape (D1228); after each change of
+    /// its size or state, or with `asked` for a state just asked for: a
+    /// mode's picture, or the window's own size.
+    fn place_picture(&mut self, id: u64, asked: Option<Option<bars::Picture>>) {
+        let Some(&p) = self.windows.get(&id) else { return };
+        if self.popups.contains_key(&id) {
+            return;
+        }
+        let picture = asked.unwrap_or_else(|| self.shown_in_mode(p).map(|(_, picture)| picture));
+        // SAFETY: as above; the properties live as long as the window.
+        let props = unsafe { sdl3_sys::video::SDL_GetWindowProperties(p) };
+        let pointer = |name: *const std::ffi::c_char| {
+            // SAFETY: a valid properties id and SDL's static property name.
+            std::ptr::NonNull::new(unsafe {
+                sdl3_sys::properties::SDL_GetPointerProperty(props, name, std::ptr::null_mut())
+            })
+        };
+        let (Some(display), Some(surface)) = (
+            pointer(sdl3_sys::video::SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER),
+            pointer(sdl3_sys::video::SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER),
+        ) else {
+            // Another video driver.
+            return;
+        };
+        // SAFETY: SDL's live objects of the window; `destroy_window` and
+        // `shutdown` tell the bars before SDL destroys them.
+        if let Err(e) = unsafe { self.bars.show(id, bars::Objects { display, surface }, picture) } {
+            self.events.push(WindowEvent::Error(id, e));
+        }
     }
 
     /// Decorations on or off (D824): a Windows window without a caption
@@ -1024,6 +1101,7 @@ impl Owner {
             if let Some(m) = self.shm.forget(*k) {
                 self.events.push(WindowEvent::Error(*k, m));
             }
+            self.bars.forget(*k);
         }
         if let Some(p) = self.windows.remove(&id) {
             // SAFETY: uniquely owned live window removed before destruction.
@@ -1241,6 +1319,12 @@ impl Owner {
                     self.events.push(WindowEvent::Clipboard { own: c.owner, mimes });
                     continue;
                 }
+                if kind == SDL_EVENT_WINDOW_ENTER_FULLSCREEN.0 || kind == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN.0 {
+                    // SAFETY: the type above identifies an SDL_WindowEvent.
+                    let w = unsafe { event.window };
+                    self.place_picture(self.window_of(w.windowID), None);
+                    continue;
+                }
                 if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0
                     || kind == SDL_EVENT_WINDOW_EXPOSED.0
                     || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0
@@ -1267,6 +1351,7 @@ impl Owner {
                             if let Ok((_, _, lw, lh, pw, ph)) = self.window_place(id) {
                                 self.events.push(WindowEvent::Size(id, lw, lh, pw, ph));
                             }
+                            self.place_picture(id, None);
                             if kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0 {
                                 self.events.push(WindowEvent::Exposed(id));
                             }
@@ -1304,6 +1389,7 @@ impl Owner {
             // The releases this pump read for the presenter's queue (D1031);
             // a broken connection is reported by each window's next present.
             let _ = self.shm.dispatch();
+            self.bars.dispatch();
             self.gamepads_polled();
             self.audio_polled();
             // The display list as it is now, read here on the owner thread.
@@ -1416,6 +1502,7 @@ impl Owner {
         self.events.clear();
         // Before SDL disconnects the display (D1031).
         let _ = self.shm.teardown();
+        self.bars.teardown();
         if self.video {
             // SAFETY: quit exactly the subsystem this owner initialized.
             unsafe { SDL_QuitSubSystem(SDL_INIT_VIDEO) };
@@ -1636,6 +1723,21 @@ pub struct WsiWindow {
     /// The window's own `wl_surface`.
     pub surface: u64,
     pub size: WsiSize,
+}
+
+/// The logical size of `display` (0: window `p`'s own) in its own mode.
+fn output_size(p: *mut sdl3_sys::video::SDL_Window, display: u32) -> Option<(i32, i32)> {
+    let display = if display != 0 {
+        sdl3_sys::video::SDL_DisplayID(display)
+    } else {
+        // SAFETY: live SDL window, current owner.
+        unsafe { sdl3_sys::video::SDL_GetDisplayForWindow(p) }
+    };
+    // SAFETY: SDL refuses an id it does not know; the mode is SDL's, read at
+    // once.
+    let mode = unsafe { sdl3_sys::video::SDL_GetDesktopDisplayMode(display) };
+    // SAFETY: null, or a mode SDL keeps for the display's lifetime.
+    unsafe { mode.as_ref() }.map(|m| (m.w, m.h))
 }
 
 /// SDL's fullscreen mode for a program's mode of `size` on `display` (0: the

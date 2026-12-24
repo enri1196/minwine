@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1228
 - **Superseded by:** —
 
 A window that covers its monitor while the process runs in an emulated mode
