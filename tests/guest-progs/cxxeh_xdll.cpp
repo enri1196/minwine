@@ -40,8 +40,8 @@ struct ExceptionData {
 typedef struct {
     DWORD code, flags;
     void *record, *address;
-    DWORD count, pad;
-    unsigned long long info[15];
+    DWORD count;
+    __UINTPTR_TYPE__ info[15];
 } Record;
 
 extern "C" {
@@ -108,7 +108,7 @@ static void run_all(void) {
         lib_throw(10);
     } catch (const LibBase &b) {
         Record *r = *__current_exception();
-        current = r && r->code == 0xE06D7363u && r->count == 4 && (const void *)r->info[1] == (const void *)&b;
+        current = r && r->code == 0xE06D7363u && r->count == CXX_PARAMETERS && (const void *)r->info[1] == (const void *)&b;
     }
     check("__current_exception is the caught exception", current);
     check("  and NULL after the catch", *__current_exception() == 0);
@@ -130,7 +130,7 @@ static void run_all(void) {
     check("  for a borrowed message too", copy.what == 0 && !copy.do_free);
 }
 
-static DWORD thread_main(void *) {
+static DWORD __stdcall thread_main(void *) {
     out("thread\n");
     run_all();
     return 0;

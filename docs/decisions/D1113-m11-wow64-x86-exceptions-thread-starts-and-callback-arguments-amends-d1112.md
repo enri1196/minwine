@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1125
+- **Amended by:** D1125, D1132
 - **Superseded by:** —
 
 **Decision.** 32-bit code gets Windows' x86 exception model:

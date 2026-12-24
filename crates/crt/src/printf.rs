@@ -6,7 +6,7 @@
 //! narrow functions, `u16` for the wide ones. Format specifications are
 //! Windows': the `h`, `hh`, `l`, `ll`, `L`, `w`, `I`, `I32`, `I64`, `j`,
 //! `z` and `t` sizes, UCRT's `T` with `s` and `c` (D864), `%Z`, `%p` as 16
-//! uppercase digits, `%n` only when enabled, and `long double` as `double`.
+//! uppercase digits (8 for 32-bit code), `%n` only when enabled, and `long double` as `double`.
 //!
 //! Padding follows UCRT: spaces before the prefix unless `-` or `0`, the
 //! prefix (sign, `0x`), zeros if `0` and not `-`, the text, then spaces if
@@ -43,9 +43,19 @@ impl Unit for u16 {
 }
 
 /// What the engine needs from its caller.
+///
+/// A `va_list` is a run of slots: 8 bytes each on Win64, where every argument
+/// takes one, and 4 bytes on x86, where a `long long` or a `double` takes two
+/// (D1132).
 pub trait Env {
-    /// The next 8-byte slot of the `va_list`.
+    /// The caller is 32-bit code: 4-byte slots, pointers and `size_t`.
+    const X86: bool = false;
+    /// The next slot of the `va_list`, zero-extended.
     fn arg(&mut self) -> u64;
+    /// The next 8-byte argument: two slots on x86.
+    fn arg64(&mut self) -> u64 {
+        self.arg()
+    }
     fn byte(&self, addr: u64) -> u8;
     /// The UTF-16 unit at `addr`, which may be unaligned.
     fn unit(&self, addr: u64) -> u16;
@@ -58,8 +68,7 @@ pub trait Env {
     /// Code point `c` in the locale's code page, or `None`.
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)>;
     /// Make slot `slot` (from 0) of the `va_list` the next [`Env::arg`]
-    /// (the positional `_p` functions, D182). Every Win64 variadic argument
-    /// takes one 8-byte slot, so a position is a slot.
+    /// (the positional `_p` functions, D182).
     fn seek(&mut self, _slot: usize) {}
 }
 
@@ -155,7 +164,7 @@ enum Size {
     Short,
     Long,
     LongLong,
-    /// `I`, `j`, `z`, `t`: pointer-sized.
+    /// `I`, `z`, `t`: pointer-sized.
     Ptr,
     /// `L`.
     LongDouble,
@@ -285,7 +294,7 @@ fn digits_of(mut v: u64, base: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
 
 /// Format into `out`. Returns the number of units written.
 pub fn format<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, out: &mut O, cfg: &Config) -> Result<usize, Error> {
-    let positional = cfg.positional && plan::<C, E>(fmt, env)?;
+    let positional = if cfg.positional { plan::<C, E>(fmt, env)? } else { None };
     let mut w = W { out, buf: [C::default(); 128], n: 0, count: 0 };
     let r = run(fmt, env, &mut w, cfg, positional);
     w.flush();
@@ -317,13 +326,15 @@ fn position<C: Unit, E: Env>(env: &E, p: &mut u64) -> Option<usize> {
 }
 
 /// Check a `_p` format before anything is written ("printf_p Positional
-/// Parameters", Learn): true if it uses positions. Positional and ordinary
+/// Parameters", Learn): the slots of its positions if it uses them. Positional
+/// and ordinary
 /// specifications may not be mixed, every parameter from 1 to the highest
 /// used must be used, and positions run from 1 to [`ARGMAX`].
-fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<bool, Error> {
+fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<Option<Slots>, Error> {
     let step = if C::WIDE { 2 } else { 1 };
     let at = |a: u64| if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) };
     let mut used = [false; ARGMAX];
+    let mut wide = [false; ARGMAX];
     let (mut positional, mut ordinary, mut highest) = (false, false, 0usize);
     let mut mark = |n: usize, used: &mut [bool; ARGMAX]| -> Result<(), Error> {
         if n == 0 || n > ARGMAX {
@@ -373,8 +384,14 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<bool, Error> {
                 }
             }
         }
+        // The size's units, read no further than the conversion.
+        let (mut size, mut k) = ([0u8; 3], 0);
         while matches!(at(p), 0x68 | 0x6c | 0x4c | 0x77 | 0x6a | 0x7a | 0x74 | 0x54 | 0x49 | 0x33 | 0x32 | 0x36 | 0x34)
         {
+            if k < size.len() {
+                size[k] = at(p) as u8;
+            }
+            k += 1;
             p += step;
         }
         let conv = at(p);
@@ -389,6 +406,13 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<bool, Error> {
             Some(n) => {
                 positional = true;
                 mark(n, &mut used)?;
+                wide[n - 1] = match conv as u8 {
+                    b'd' | b'i' | b'u' | b'o' | b'x' | b'X' => {
+                        matches!(size, [b'j', ..] | [b'l', b'l', _] | [b'I', b'6', b'4'])
+                    }
+                    b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => true,
+                    _ => false,
+                };
             }
             None => ordinary = true,
         }
@@ -396,15 +420,24 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<bool, Error> {
     if positional && (ordinary || used[..highest].iter().any(|u| !u)) {
         return Err(Error::Invalid);
     }
-    Ok(positional)
+    // The slot of a position: on x86, past the two slots of each earlier
+    // 8-byte argument.
+    let mut slots = [0u8; ARGMAX];
+    for n in 1..ARGMAX {
+        slots[n] = slots[n - 1] + 1 + u8::from(E::X86 && wide[n - 1]);
+    }
+    Ok(positional.then_some(slots))
 }
+
+/// The `va_list` slot of each position, from 0; two slots a position at most.
+type Slots = [u8; ARGMAX];
 
 fn run<C: Unit, E: Env, O: Out<C>>(
     fmt: u64,
     env: &mut E,
     w: &mut W<'_, C, O>,
     cfg: &Config,
-    positional: bool,
+    positional: Option<Slots>,
 ) -> Result<(), Error> {
     let step = if C::WIDE { 2 } else { 1 };
     let mut p = fmt;
@@ -423,7 +456,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             continue;
         }
         // The position of a `_p` specification.
-        let index = if positional { position::<C, E>(env, &mut p) } else { None };
+        let index = if positional.is_some() { position::<C, E>(env, &mut p) } else { None };
         // Flags.
         let mut flags = Flags::default();
         let mut c = next(env, &mut p);
@@ -441,8 +474,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         // Width.
         let mut width = 0usize;
         if c == u32::from(b'*') {
-            if positional && let Some(k) = position::<C, E>(env, &mut p) {
-                env.seek(k - 1);
+            if let Some(slots) = &positional
+                && let Some(k) = position::<C, E>(env, &mut p)
+            {
+                env.seek(slots[k - 1].into());
             }
             let v = env.arg() as i32;
             if v < 0 {
@@ -465,8 +500,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         if c == u32::from(b'.') {
             c = next(env, &mut p);
             if c == u32::from(b'*') {
-                if positional && let Some(k) = position::<C, E>(env, &mut p) {
-                    env.seek(k - 1);
+                if let Some(slots) = &positional
+                    && let Some(k) = position::<C, E>(env, &mut p)
+                {
+                    env.seek(slots[k - 1].into());
                 }
                 let v = env.arg() as i32;
                 prec = if v < 0 { None } else { Some(v as usize) };
@@ -513,7 +550,8 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                     c = next(env, &mut p);
                 }
                 b'j' | b'z' | b't' => {
-                    size = Size::Ptr;
+                    // `intmax_t` has 64 bits on x86 too.
+                    size = if c == u32::from(b'j') { Size::LongLong } else { Size::Ptr };
                     c = next(env, &mut p);
                 }
                 b'T' if cfg.t_size => {
@@ -544,8 +582,8 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         if size == Size::Same && !matches!(conv, b's' | b'c') {
             return Err(Error::Invalid);
         }
-        if let Some(n) = index {
-            env.seek(n - 1);
+        if let (Some(n), Some(slots)) = (index, &positional) {
+            env.seek(slots[n - 1].into());
         }
         match conv {
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
@@ -570,8 +608,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                     // ANSI_STRING / UNICODE_STRING: Length in bytes, then the buffer.
                     let bytes = usize::from(u16::from(env.byte(addr)) | (u16::from(env.byte(addr + 1)) << 8));
                     let mut buf = 0u64;
-                    for k in 0..8 {
-                        buf |= u64::from(env.byte(addr + 8 + k)) << (8 * k);
+                    let ptr = pointer_size::<E>() as u64;
+                    for k in 0..ptr {
+                        buf |= u64::from(env.byte(addr + ptr + k)) << (8 * k);
                     }
                     src = Src { addr: buf, wide, counted: Some(if wide { bytes / 2 } else { bytes }) };
                 }
@@ -590,7 +629,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 }
             }
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => {
-                floating(w, env.arg(), conv, flags, width, prec, cfg)?;
+                floating(w, env.arg64(), conv, flags, width, prec, cfg)?;
             }
             b'n' => {
                 if !cfg.count_output {
@@ -600,7 +639,8 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 let n = match size {
                     Size::Char => 1,
                     Size::Short => 2,
-                    Size::LongLong | Size::Ptr => 8,
+                    Size::LongLong => 8,
+                    Size::Ptr => pointer_size::<E>(),
                     _ => 4,
                 };
                 env.store(addr, w.count as u64, n);
@@ -608,6 +648,11 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             _ => return Err(Error::Invalid),
         }
     }
+}
+
+/// The size of the caller's pointers and `size_t`.
+const fn pointer_size<E: Env>() -> usize {
+    if E::X86 { 4 } else { 8 }
 }
 
 /// Whether a `%c`/`%s` argument is wide. `upper` is `%C`/`%S`, which
@@ -659,7 +704,9 @@ fn integer<C: Unit, E: Env, O: Out<C>>(
     prec: Option<usize>,
     size: Size,
 ) -> Result<(), Error> {
-    let raw = env.arg();
+    let raw = if size == Size::LongLong && conv != b'p' { env.arg64() } else { env.arg() };
+    // `size_t` has 32 bits on x86.
+    let size = if E::X86 && size == Size::Ptr { Size::Long } else { size };
     let signed = matches!(conv, b'd' | b'i');
     let (neg, mag) = if conv == b'p' {
         (false, raw)
@@ -688,7 +735,7 @@ fn integer<C: Unit, E: Env, O: Out<C>>(
     };
     let mut buf = [0u8; 24];
     let n = digits_of(mag, base, upper, &mut buf);
-    let mut min_digits = if conv == b'p' { 16 } else { prec.unwrap_or(1) };
+    let mut min_digits = if conv == b'p' { 2 * pointer_size::<E>() } else { prec.unwrap_or(1) };
     if prec.is_some() && conv != b'p' {
         flags.zero = false;
     }
@@ -798,6 +845,7 @@ mod tests {
     extern crate std;
     use super::*;
     use std::string::String;
+    use std::vec;
     use std::vec::Vec;
 
     /// Guest memory at address 0x1000 onwards, arguments as slots.
@@ -1102,5 +1150,80 @@ mod tests {
         // Without the option (msvcrt, ntdll) `T` is not a size.
         let off = Config { t_size: false, ..CFG };
         assert_eq!(run8("%Ts", &[S("a")], off), Err(Error::Invalid));
+    }
+
+    /// 32-bit code's `va_list`: 4-byte slots.
+    struct Mem86 {
+        m: Mem,
+    }
+
+    impl Env for Mem86 {
+        const X86: bool = true;
+        fn arg(&mut self) -> u64 {
+            self.m.arg() & 0xffff_ffff
+        }
+        fn arg64(&mut self) -> u64 {
+            self.arg() | self.arg() << 32
+        }
+        fn byte(&self, addr: u64) -> u8 {
+            self.m.byte(addr)
+        }
+        fn unit(&self, addr: u64) -> u16 {
+            self.m.unit(addr)
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            self.m.store(addr, value, size)
+        }
+        fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+            self.m.mb_to_wide(bytes)
+        }
+        fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
+            self.m.wide_to_mb(c)
+        }
+        fn seek(&mut self, slot: usize) {
+            self.m.seek(slot)
+        }
+    }
+
+    fn p86(fmt: &str, slots: &[u32], cfg: Config) -> Result<String, Error> {
+        let mut m = Mem::new();
+        let f = m.str8(fmt);
+        m.args = slots.iter().map(|&s| s.into()).collect();
+        let mut out: Vec<u8> = Vec::new();
+        format(f, &mut Mem86 { m }, &mut out, &cfg)?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    /// D1132: on x86 a `long long` and a `double` take two slots, `size_t`
+    /// and pointers one, by position too.
+    #[test]
+    fn a_32_bit_caller_s_arguments() {
+        let (lo, hi) = ((-5i64) as u32, u32::MAX);
+        let d = 1.5f64.to_bits();
+        let half = [d as u32, (d >> 32) as u32];
+        assert_eq!(p86("%lld %d", &[lo, hi, 7], CFG).unwrap(), "-5 7");
+        assert_eq!(p86("%I64u|%jd|%d", &[1, 1, lo, hi, 9], CFG).unwrap(), "4294967297|-5|9");
+        assert_eq!(p86("%zd %Id %zu %Ix", &[lo, lo, lo, 0x10], CFG).unwrap(), "-5 -5 4294967291 10");
+        assert_eq!(p86("%p %p", &[0x12ab, 0], CFG).unwrap(), "000012AB 00000000");
+        assert_eq!(p86("%.1f %d", &[half[0], half[1], 3], CFG).unwrap(), "1.5 3");
+        assert_eq!(p86("%*d|%.*f", &[4, 1, 2, half[0], half[1]], CFG).unwrap(), "   1|1.50");
+        let cfg = Config { positional: true, ..CFG };
+        assert_eq!(p86("%3$d %1$.1f %2$lld", &[half[0], half[1], lo, hi, 8], cfg).unwrap(), "8 1.5 -5");
+        assert_eq!(p86("%2$*1$d", &[4, 6], cfg).unwrap(), "   6");
+    }
+
+    /// `ANSI_STRING`'s buffer is at offset 4 in 32-bit code.
+    #[test]
+    fn a_32_bit_counted_string() {
+        let mut m = Mem::new();
+        let text = m.str8("counted");
+        let at = BASE + m.mem.len() as u64;
+        m.mem.extend_from_slice(&[5, 0, 8, 0]);
+        m.mem.extend_from_slice(&(text as u32).to_le_bytes());
+        let f = m.str8("[%Z]");
+        m.args = vec![at];
+        let mut out: Vec<u8> = Vec::new();
+        format(f, &mut Mem86 { m }, &mut out, &CFG).unwrap();
+        assert_eq!(out, b"[count]");
     }
 }

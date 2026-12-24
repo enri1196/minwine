@@ -6,6 +6,7 @@
 
 use core::cmp::Ordering as Order;
 use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crt::sort;
 use guest_common::field;
@@ -56,13 +57,17 @@ fn swap(a: u64, b: u64, width: u64) {
 }
 
 fn compare(f: u64, a: u64, b: u64) -> Order {
-    (ptr::call2(f, a, b) as i32).cmp(&0)
+    (ptr::cdecl::call2(f, a, b) as i32).cmp(&0)
 }
 
 /// `void qsort(void *base, size_t number, size_t width, int (__cdecl
 /// *compare)(const void *, const void *))`
 #[unsafe(no_mangle)]
-pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
+pub extern "C" fn qsort(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) {
+    let base = nt_types::wide(base);
+    let number = nt_types::wide(number);
+    let width = nt_types::wide(width);
+    let cmp = nt_types::wide(cmp);
     if number == 0 {
         return;
     }
@@ -77,7 +82,12 @@ pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
 /// `void *bsearch(const void *key, const void *base, size_t number, size_t
 /// width, int (__cdecl *compare)(const void *, const void *))`
 #[unsafe(no_mangle)]
-pub extern "C" fn bsearch(key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
+pub extern "C" fn bsearch(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) -> u64 {
+    let key = nt_types::wide(key);
+    let base = nt_types::wide(base);
+    let number = nt_types::wide(number);
+    let width = nt_types::wide(width);
+    let cmp = nt_types::wide(cmp);
     if number == 0 {
         return 0;
     }
@@ -144,7 +154,8 @@ fn slot(sig: i32) -> Option<&'static AtomicU64> {
 /// recorded; `SIGINT` and `SIGBREAK` are not yet wired to console control
 /// events, and faults reach them through no filter yet (D178).
 #[unsafe(no_mangle)]
-pub extern "C" fn signal(sig: i32, handler: u64) -> u64 {
+pub extern "C" fn signal(sig: i32, handler: Ptr) -> u64 {
+    let handler = nt_types::wide(handler);
     let Some(s) = slot(sig) else {
         errno::set(EINVAL);
         return SIG_ERR;
@@ -164,7 +175,7 @@ pub extern "C" fn abort() -> ! {
     let s = &HANDLERS[6];
     let h = s.swap(SIG_DFL, Ordering::AcqRel);
     if h != SIG_DFL && h != SIG_IGN {
-        ptr::call1(h, SIGABRT as u64);
+        ptr::cdecl::call1(h, SIGABRT as u64);
     }
     crate::exit::_exit(3)
 }
@@ -173,7 +184,9 @@ pub extern "C" fn abort() -> ! {
 /// "Assertion failed: message, file file, line line" on stderr, then
 /// `abort` ("_assert, _wassert", Microsoft Learn).
 #[unsafe(no_mangle)]
-pub extern "C" fn _assert(message: u64, file: u64, line: u32) -> ! {
+pub extern "C" fn _assert(message: Ptr, file: Ptr, line: u32) -> ! {
+    let message = nt_types::wide(message);
+    let file = nt_types::wide(file);
     let err = crate::stdio::stderr();
     crate::stdio::with(err, (), |s| {
         let put = |t: &[u8]| {
@@ -210,21 +223,22 @@ pub extern "C" fn _assert(message: u64, file: u64, line: u32) -> ! {
 
 nt_types::abi_struct! {
     // Today's offsets (`block`, `block + 8`).
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, x86 = 8, no_padding)]
     /// The start block `_beginthreadex` hands its start routine, which frees
     /// it: a 16-byte heap block (D688 rule 3).
     #[repr(C)]
     struct ThreadStart {
-        func: u64 = 0,
-        arg: u64 = 8,
+        func: Ptr = 0 | 0,
+        arg: Ptr = 8 | 4,
     }
 }
 
-extern "system" fn start(block: u64) -> u32 {
+extern "system" fn start(block: Ptr) -> u32 {
+    let block = nt_types::wide(block);
     let b = GuestPtr::<ThreadStart>::new(block);
     let (func, arg) = (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read());
     heap::release(block);
-    let code = ptr::call1(func, arg) as u32;
+    let code = ptr::call1(nt_types::wide(func), nt_types::wide(arg)) as u32;
     ExitThread(code)
 }
 
@@ -234,13 +248,17 @@ extern "system" fn start(block: u64) -> u32 {
 /// per-thread block is msvcrt's FLS block, freed when it ends.
 #[unsafe(no_mangle)]
 pub extern "C" fn _beginthreadex(
-    security: u64,
+    security: Ptr,
     stack_size: u32,
-    func: u64,
-    arg: u64,
+    func: Ptr,
+    arg: Ptr,
     initflag: u32,
-    thrdaddr: u64,
+    thrdaddr: Ptr,
 ) -> u64 {
+    let security = nt_types::wide(security);
+    let func = nt_types::wide(func);
+    let arg = nt_types::wide(arg);
+    let thrdaddr = nt_types::wide(thrdaddr);
     if func == 0 {
         errno::set(EINVAL);
         return 0;
@@ -251,8 +269,8 @@ pub extern "C" fn _beginthreadex(
         return 0;
     }
     let b = GuestPtr::<ThreadStart>::new(block);
-    field!(b, ThreadStart.func).write(func);
-    field!(b, ThreadStart.arg).write(arg);
+    field!(b, ThreadStart.func).write(nt_types::narrow(func));
+    field!(b, ThreadStart.arg).write(nt_types::narrow(arg));
     let h = CreateThread(security, u64::from(stack_size), start as *const () as u64, block, initflag, thrdaddr);
     if h == 0 {
         errno::set_os_error(GetLastError());

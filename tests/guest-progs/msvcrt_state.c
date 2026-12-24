@@ -56,7 +56,7 @@ __declspec(dllimport) void __cdecl _cexit(void);
 __declspec(dllimport) void __cdecl _c_exit(void);
 
 #define ENOMEM 12
-#define HUGE_SIZE 0x7fffffffffff0000ull
+#define HUGE_SIZE ((size_t)-1 / 2 - 0xFFFF)
 #define EXIT_LOCK1 8
 #define OTHER_LOCK 13
 
@@ -250,7 +250,7 @@ static void allocation(void) {
     dec(*_errno());
     out("\n");
     *_errno() = 0;
-    check("calloc with an overflowing product fails", calloc(1ull << 33, 1ull << 33) == 0);
+    check("calloc with an overflowing product fails", calloc((size_t)1 << (4 * sizeof(size_t) + 1), (size_t)1 << (4 * sizeof(size_t) + 1)) == 0);
     out("calloc overflow errno ");
     dec(*_errno());
     out("\n");

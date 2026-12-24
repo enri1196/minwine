@@ -376,6 +376,12 @@ fn raw_call32(entry: u32, stack_top: u32, args: &[u32], rearm: bool) -> Result<G
     let ret32 = u64::from(page + RETURN32_OFFSET);
     crate::park::park_if_requested();
     let was_host = crate::park::set_in_host(false);
+    // A thread starts with Windows' x87 control word: a 32-bit program
+    // computes on that unit. A callback keeps what the program set.
+    let host_cw = crate::fp::x87_control();
+    if !rearm {
+        crate::fp::load_x87_control(nt_types::abi::Context::DEFAULT_FPU_CW);
+    }
     // SAFETY: `entry` and the stack lie in the guest range below 4 GiB
     // (checked), where no Rust object lives; `args` is a live slice of
     // `args.len()` words. The guest code is trusted to honour the 32-bit
@@ -386,6 +392,9 @@ fn raw_call32(entry: u32, stack_top: u32, args: &[u32], rearm: bool) -> Result<G
     let v = unsafe {
         minwine_call_entry32(u64::from(entry), u64::from(stack_top), args.as_ptr(), args.len() as u64, fs, ret32)
     };
+    if !rearm {
+        crate::fp::load_x87_control(host_cw);
+    }
     crate::park::set_in_host(was_host);
     Ok(GuestReturn::from_raw(v))
 }

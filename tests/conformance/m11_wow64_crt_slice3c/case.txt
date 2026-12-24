@@ -1,0 +1,8 @@
+# D1132: m11_crt_slice3c in a 32-bit process, over the i686 ucrtbase.dll and
+# vcruntime140.dll (tests/guest-progs/m11_wow64_crt_slice3c.c).
+exe = m11_wow64_crt_slice3c.exe
+stdin = stdin.txt
+since = M11
+golden-of = m11_crt_slice3c
+timeout-seconds = 60
+profiles = no-display

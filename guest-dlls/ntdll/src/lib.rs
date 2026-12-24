@@ -69,6 +69,9 @@ mod ptr;
 pub mod rawsys;
 pub mod resource;
 
+#[cfg(target_arch = "x86")]
+mod seh32;
+
 #[cfg_attr(target_arch = "x86", path = "slist32.rs")]
 pub mod slist;
 pub mod strings;

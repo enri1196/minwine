@@ -63,8 +63,8 @@ fn polynomial(format: Format, bits: u64, table: u64, degree: i32, name: &[u8], s
 macro_rules! polynomial_exports {
     ($name:ident, $ordinary:ident, $ty:ty, $format:ident, $state:ident) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(x: $ty, table: u64, degree: i32) -> $ty {
-            <$ty>::from_bits(polynomial(Format::$format, x.to_bits() as u64, table, degree,
+        pub extern "C" fn $name(x: $ty, table: Ptr, degree: i32) -> $ty {
+            <$ty>::from_bits(polynomial(Format::$format, x.to_bits() as u64, nt_types::wide(table), degree,
                 concat!(stringify!($ordinary), "\0").as_bytes(), State::$state) as _)
         }
     };

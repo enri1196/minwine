@@ -1,0 +1,8 @@
+first line
+second
+wide line
+w2
+ABCDEF
+toolongline
+
+last

@@ -7090,7 +7090,8 @@ low 16 bits of the thread id, then of the recursion level (D1125).
 `KiUserExceptionDispatcher` with ESP at the `EXCEPTION_POINTERS` words, then
 the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 `DS`/`ES`/`SS`/`GS 0x2B`), below the faulting ESP. Threads start in the
-32-bit `RtlUserThreadStart(start, argument)`. User APCs run in the 32-bit
+32-bit `RtlUserThreadStart(start, argument)`, with the x87 control word 0x27F
+(D1132). User APCs run in the 32-bit
 ntdll under a registration at `fs:[0]` (D1125).
 
 **Process blocks** (D1110, D1112):
@@ -7105,13 +7106,14 @@ ntdll under a registration at `fs:[0]` (D1125).
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
 **DLLs.** The 32-bit set (D1116, D1118, D1119, D1126, D1128,
-D1129, D1130: ntdll, kernelbase, kernel32,
+D1129, D1130, D1132: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
 mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
-mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4) is built for
+mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
+vcruntime140) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Under
@@ -7120,7 +7122,8 @@ application's. Under
 `libgallium_wgl.dll` (D1131). A path under `System32` names `SysWOW64`'s file, for the loader
 as for file calls (D1118), and for the program `CreateProcess` starts, where
 System32's stands in for one SysWOW64 lacks (D1121). `exports32.def` in a DLL's crate lists the names
-only its 32-bit build exports: kernel32's Interlocked functions. The DLLs'
+only its 32-bit build exports, as kernel32's Interlocked functions, with
+forwarders and aliases where they are another function's (D1132). The DLLs'
 preferred bases follow D1111's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
 `0x7080_0000`. A missing export binds to a fail-closed thunk; a missing DLL

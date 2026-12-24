@@ -1,0 +1,5 @@
+# D1132: msvcrt_legacy_float in a 32-bit process, over the i686 msvcrt.dll
+# (tests/guest-progs/m11_wow64_msvcrt_legacy_float.c).
+exe = m11_wow64_msvcrt_legacy_float.exe
+since = M11
+golden-of = msvcrt_legacy_float

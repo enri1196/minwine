@@ -7,6 +7,7 @@
 
 use crt::secure::{self, Outcome};
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 use crate::errno::State;
 use crate::{errno, invalid};
@@ -88,14 +89,14 @@ macro_rules! bounded_s {
     ($($name:ident, $o_name:ident => $core:ident($($a:ident),*), $unit:expr;)*) => {$(
         #[doc = concat!("`errno_t ", stringify!($name), "`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: u64),*) -> i32 {
-            $core(State::App, $($a,)* $unit)
+        pub extern "C" fn $name($($a: nt_types::Ptr),*) -> i32 {
+            $core(State::App, $(nt_types::wide($a),)* $unit)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D154, D887).")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $o_name($($a: u64),*) -> i32 {
-            $core(State::Os, $($a,)* $unit)
+        pub extern "C" fn $o_name($($a: nt_types::Ptr),*) -> i32 {
+            $core(State::Os, $(nt_types::wide($a),)* $unit)
         }
     )*};
 }
@@ -146,7 +147,7 @@ fn wide_case_s(st: State, s: u64, size: u64, upper: bool, locale: u64) -> i32 {
 // The twins map in the OS state's locale and report through it (D889).
 twin! {
     /// `errno_t _wcslwr_s(wchar_t *str, size_t numberOfElements)` (D865)
-    _wcslwr_s, _o__wcslwr_s => wcslwr_s_in(s: u64, size: u64) -> i32
+    _wcslwr_s, _o__wcslwr_s => wcslwr_s_in(s: Ptr, size: Ptr) -> i32
 }
 
 fn wcslwr_s_in(st: State, s: u64, size: u64) -> i32 {
@@ -156,7 +157,7 @@ fn wcslwr_s_in(st: State, s: u64, size: u64) -> i32 {
 twin! {
     /// `errno_t _wcslwr_s_l(wchar_t *str, size_t numberOfElements, _locale_t
     /// locale)` (D895)
-    _wcslwr_s_l, _o__wcslwr_s_l => wcslwr_s_l_in(s: u64, size: u64, locale: u64) -> i32
+    _wcslwr_s_l, _o__wcslwr_s_l => wcslwr_s_l_in(s: Ptr, size: Ptr, locale: Ptr) -> i32
 }
 
 fn wcslwr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
@@ -165,7 +166,7 @@ fn wcslwr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
 
 twin! {
     /// `errno_t _wcsupr_s(wchar_t *str, size_t numberOfElements)` (D865)
-    _wcsupr_s, _o__wcsupr_s => wcsupr_s_in(s: u64, size: u64) -> i32
+    _wcsupr_s, _o__wcsupr_s => wcsupr_s_in(s: Ptr, size: Ptr) -> i32
 }
 
 fn wcsupr_s_in(st: State, s: u64, size: u64) -> i32 {
@@ -175,7 +176,7 @@ fn wcsupr_s_in(st: State, s: u64, size: u64) -> i32 {
 twin! {
     /// `errno_t _wcsupr_s_l(wchar_t *str, size_t numberOfElements, _locale_t
     /// locale)` (D895)
-    _wcsupr_s_l, _o__wcsupr_s_l => wcsupr_s_l_in(s: u64, size: u64, locale: u64) -> i32
+    _wcsupr_s_l, _o__wcsupr_s_l => wcsupr_s_l_in(s: Ptr, size: Ptr, locale: Ptr) -> i32
 }
 
 fn wcsupr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
@@ -187,7 +188,7 @@ twin! {
     /// size_t count)` (D865): `crt::secure::mem_copy`'s reading of Learn's
     /// table, in `wchar_t` units; a rejected destination is zeroed over its
     /// `destSize` units when Learn says so.
-    wmemcpy_s, _o_wmemcpy_s => wmemcpy_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    wmemcpy_s, _o_wmemcpy_s => wmemcpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 fn wmemcpy_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
@@ -231,7 +232,7 @@ twin! {
     /// count)` (D894): `wmemcpy_s`'s rules in bytes (Learn "memcpy_s,
     /// wmemcpy_s": a NULL source or a destination too small zeroes the
     /// destination's `destSize` bytes).
-    memcpy_s, _o_memcpy_s => memcpy_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    memcpy_s, _o_memcpy_s => memcpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 fn wmemmove_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
@@ -256,17 +257,17 @@ twin! {
     /// the ranges may overlap; a NULL buffer is `EINVAL`, a count above the
     /// size `ERANGE`, each with the handler and the destination left alone.
     /// A count of 0 does nothing (inferred, as `wmemcpy_s`).
-    wmemmove_s, _o_wmemmove_s => wmemmove_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+    wmemmove_s, _o_wmemmove_s => wmemmove_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32
 }
 
 twin! {
     /// `wchar_t *wcstok_s(wchar_t *str, const wchar_t *delimiters, wchar_t **context)`:
     /// `strtok_s`'s error table, over UTF-16 units.
-    wcstok_s, _o_wcstok_s => wcstok_s_in(s: u64, delim: u64, context: u64) -> u64
+    wcstok_s, _o_wcstok_s => wcstok_s_in(s: Ptr, delim: Ptr, context: Ptr) -> u64
 }
 
 fn wcstok_s_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
-    if delim == 0 || context == 0 || (s == 0 && ptr::read_u64(context) == 0) {
+    if delim == 0 || context == 0 || (s == 0 && ptr::read_ptr(context) == 0) {
         return invalid::fail_in(st, 0);
     }
     wide_token(s, delim, context)
@@ -285,7 +286,7 @@ fn wcstok_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
         return invalid::fail_in(st, 0);
     }
     let context = if context != 0 { context } else { st.wcstok().addr() };
-    if s == 0 && GuestPtr::<u64>::new(context).read() == 0 {
+    if s == 0 && ptr::read_ptr(context) == 0 {
         return 0;
     }
     wide_token(s, delim, context)
@@ -294,7 +295,7 @@ fn wcstok_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
 twin! {
     /// `wchar_t *wcstok(wchar_t *str, const wchar_t *delimiters, wchar_t
     /// **context)`: see [`wcstok_in`].
-    wcstok, _o_wcstok => wcstok_in(s: u64, delim: u64, context: u64) -> u64
+    wcstok, _o_wcstok => wcstok_in(s: Ptr, delim: Ptr, context: Ptr) -> u64
 }
 
 /// The next token from `s`, or from the position saved at `context`; the
@@ -314,14 +315,13 @@ fn wide_token(s: u64, delim: u64, context: u64) -> u64 {
             i += 1;
         }
     };
-    let ctx = GuestPtr::<u64>::new(context);
-    let base = GuestPtr::<u16>::new(if s != 0 { s } else { ctx.read() });
+    let base = GuestPtr::<u16>::new(if s != 0 { s } else { ptr::read_ptr(context) });
     let mut i = 0usize;
     while base.add(i).read() != 0 && is_delim(base.add(i).read()) {
         i += 1;
     }
     if base.add(i).read() == 0 {
-        ctx.write(base.add(i).addr());
+        ptr::write_ptr(context, base.add(i).addr());
         return 0;
     }
     let start = base.add(i).addr();
@@ -332,6 +332,6 @@ fn wide_token(s: u64, delim: u64, context: u64) -> u64 {
         base.add(i).write(0);
         i += 1;
     }
-    ctx.write(base.add(i).addr());
+    ptr::write_ptr(context, base.add(i).addr());
     start
 }

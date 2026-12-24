@@ -12,7 +12,7 @@ pub fn lconv(at: u64, state: State, unsigned_char: bool) -> u64 {
     let p = GuestPtr::<Lconv>::new(at);
     let narrow = GuestSlice::from(field!(p, Lconv.narrow));
     for (i, &s) in strings.iter().enumerate() {
-        narrow.set(i, locale::NARROW[s].as_ptr() as u64);
+        narrow.set(i, nt_types::narrow(locale::NARROW[s].as_ptr() as u64));
     }
     let out = GuestSlice::from(field!(p, Lconv.chars));
     for (i, &value) in chars.iter().enumerate() {
@@ -20,7 +20,7 @@ pub fn lconv(at: u64, state: State, unsigned_char: bool) -> u64 {
     }
     let wide = GuestSlice::from(field!(p, Lconv.wide));
     for (i, &field) in locale::WIDE_FIELDS.iter().enumerate() {
-        wide.set(i, locale::WIDE[strings[field]].as_ptr() as u64);
+        wide.set(i, nt_types::narrow(locale::WIDE[strings[field]].as_ptr() as u64));
     }
     at
 }

@@ -37,8 +37,10 @@
 //! D676 item 3). The module helpers touch no CRT state, so their twins are
 //! `exports.def` aliases.
 
+use guest_common::ptr::PTR_BYTES;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{SecurityAttributes, StartupInfoW};
+use nt_types::abi::{ProcessInformation, SecurityAttributes, StartupInfoW};
+use nt_types::{Ptr, SPtr};
 
 use crate::errno::{self, EBADF, ECHILD, EMFILE, ENOMEM, State};
 use crate::imports::{
@@ -156,9 +158,9 @@ impl Drop for WideList {
             return;
         }
         // The copies, then the table itself (the field).
-        while let Some(copy) = HeapBlock::from_raw(ptr::read_u64(at)) {
+        while let Some(copy) = HeapBlock::from_raw(ptr::read_ptr(at)) {
             drop(copy);
-            at += 8;
+            at += PTR_BYTES;
         }
     }
 }
@@ -170,7 +172,7 @@ fn widen_list(state: State, list: u64) -> Option<WideList> {
         return Some(WideList(None));
     }
     let n = count(list) as u64;
-    let wide = WideList(Some(alloc(state, 8 * (n + 1))?));
+    let wide = WideList(Some(alloc(state, PTR_BYTES * (n + 1))?));
     let table = wide.addr();
     for i in 0..n {
         let Some(w) = widen(state, startup::table_slot(list, i).read()) else {
@@ -284,17 +286,17 @@ fn create(
     let mut si = StartupInfoW {
         cb: size_of::<StartupInfoW>() as u32,
         cb_reserved2: table.1,
-        reserved2: table.0,
+        reserved2: nt_types::narrow(table.0),
         ..StartupInfoW::default()
     };
     if let Some(&[input, output, error]) = std {
         si.flags = STARTF_USESTDHANDLES;
-        si.std_input = input;
-        si.std_output = output;
-        si.std_error = error;
+        si.std_input = nt_types::narrow(input);
+        si.std_output = nt_types::narrow(output);
+        si.std_error = nt_types::narrow(error);
     }
     let s = ptr::addr_of(&mut si);
-    let mut pi = [0u64; 3];
+    let mut pi = ProcessInformation::default();
     let mut flags = 0;
     if block != 0 {
         flags |= CREATE_UNICODE_ENVIRONMENT;
@@ -305,7 +307,7 @@ fn create(
     if CreateProcessW(app.as_ptr() as u64, line, 0, 0, 1, flags, block, 0, s, ptr::addr_of(&mut pi)) == 0 {
         return Err(GetLastError());
     }
-    Ok((pi[0], pi[1]))
+    Ok((nt_types::wide_s(pi.process), nt_types::wide_s(pi.thread)))
 }
 
 /// The wide core of every spawn and exec form, after the argument checks.
@@ -412,7 +414,7 @@ fn spawn_w(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path: b
     if name == 0 || ptr::read_u16(name) == 0 || argv == 0 {
         return invalid::fail_in(state, -1);
     }
-    let a0 = ptr::read_u64(argv);
+    let a0 = ptr::read_ptr(argv);
     if a0 == 0 || ptr::read_u16(a0) == 0 {
         return invalid::fail_in(state, -1);
     }
@@ -424,7 +426,7 @@ fn spawn_a(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path: b
     if name == 0 || ptr::read_u8(name) == 0 || argv == 0 {
         return invalid::fail_in(state, -1);
     }
-    let a0 = ptr::read_u64(argv);
+    let a0 = ptr::read_ptr(argv);
     if a0 == 0 || ptr::read_u8(a0) == 0 {
         return invalid::fail_in(state, -1);
     }
@@ -452,13 +454,13 @@ macro_rules! spawn_v {
     ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(int mode, name, argv)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(mode: i32, name: u64, argv: u64) -> i64 {
-            $core(State::App, mode, name, argv, 0, $path)
+        pub extern "C" fn $name(mode: i32, name: Ptr, argv: Ptr) -> i64 {
+            $core(State::App, mode, nt_types::wide(name), nt_types::wide(argv), 0, $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(mode: i32, name: u64, argv: u64) -> i64 {
-            $core(State::Os, mode, name, argv, 0, $path)
+        pub extern "C" fn $twin(mode: i32, name: Ptr, argv: Ptr) -> i64 {
+            $core(State::Os, mode, nt_types::wide(name), nt_types::wide(argv), 0, $path)
         }
     )*};
 }
@@ -467,13 +469,13 @@ macro_rules! spawn_ve {
     ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(int mode, name, argv, envp)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(mode: i32, name: u64, argv: u64, envp: u64) -> i64 {
-            $core(State::App, mode, name, argv, envp, $path)
+        pub extern "C" fn $name(mode: i32, name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
+            $core(State::App, mode, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(mode: i32, name: u64, argv: u64, envp: u64) -> i64 {
-            $core(State::Os, mode, name, argv, envp, $path)
+        pub extern "C" fn $twin(mode: i32, name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
+            $core(State::Os, mode, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
         }
     )*};
 }
@@ -483,13 +485,13 @@ macro_rules! exec_v {
     ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(name, argv)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(name: u64, argv: u64) -> i64 {
-            $core(State::App, P_OVERLAY, name, argv, 0, $path)
+        pub extern "C" fn $name(name: Ptr, argv: Ptr) -> i64 {
+            $core(State::App, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), 0, $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(name: u64, argv: u64) -> i64 {
-            $core(State::Os, P_OVERLAY, name, argv, 0, $path)
+        pub extern "C" fn $twin(name: Ptr, argv: Ptr) -> i64 {
+            $core(State::Os, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), 0, $path)
         }
     )*};
 }
@@ -498,13 +500,13 @@ macro_rules! exec_ve {
     ($($name:ident, $twin:ident, $core:ident, $path:literal;)*) => {$(
         #[doc = concat!("`intptr_t ", stringify!($name), "(name, argv, envp)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(name: u64, argv: u64, envp: u64) -> i64 {
-            $core(State::App, P_OVERLAY, name, argv, envp, $path)
+        pub extern "C" fn $name(name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
+            $core(State::App, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
         }
         #[doc = concat!("`", stringify!($name), "` with the OS CRT state (D154)")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $twin(name: u64, argv: u64, envp: u64) -> i64 {
-            $core(State::Os, P_OVERLAY, name, argv, envp, $path)
+        pub extern "C" fn $twin(name: Ptr, argv: Ptr, envp: Ptr) -> i64 {
+            $core(State::Os, P_OVERLAY, nt_types::wide(name), nt_types::wide(argv), nt_types::wide(envp), $path)
         }
     )*};
 }
@@ -540,52 +542,84 @@ exec_ve! {
 // The variadic forms: `ptr.rs`'s entry thunks pass the address of the
 // list (the slot of `arg0`) as `va` (D103). They have no `_o_` twins.
 
-pub extern "C" fn spawnl_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn spawnl_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, mode, name, va, 0, false)
 }
-pub extern "C" fn spawnle_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn spawnle_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, mode, name, va, envp_after(va), false)
 }
-pub extern "C" fn spawnlp_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn spawnlp_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, mode, name, va, 0, true)
 }
-pub extern "C" fn spawnlpe_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn spawnlpe_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, mode, name, va, envp_after(va), true)
 }
-pub extern "C" fn wspawnl_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn wspawnl_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, mode, name, va, 0, false)
 }
-pub extern "C" fn wspawnle_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn wspawnle_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, mode, name, va, envp_after(va), false)
 }
-pub extern "C" fn wspawnlp_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn wspawnlp_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, mode, name, va, 0, true)
 }
-pub extern "C" fn wspawnlpe_va(mode: i32, name: u64, va: u64) -> i64 {
+pub extern "C" fn wspawnlpe_va(mode: i32, name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, mode, name, va, envp_after(va), true)
 }
-pub extern "C" fn execl_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn execl_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, P_OVERLAY, name, va, 0, false)
 }
-pub extern "C" fn execle_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn execle_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, P_OVERLAY, name, va, envp_after(va), false)
 }
-pub extern "C" fn execlp_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn execlp_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, P_OVERLAY, name, va, 0, true)
 }
-pub extern "C" fn execlpe_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn execlpe_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_a(State::App, P_OVERLAY, name, va, envp_after(va), true)
 }
-pub extern "C" fn wexecl_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn wexecl_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, P_OVERLAY, name, va, 0, false)
 }
-pub extern "C" fn wexecle_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn wexecle_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, P_OVERLAY, name, va, envp_after(va), false)
 }
-pub extern "C" fn wexeclp_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn wexeclp_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, P_OVERLAY, name, va, 0, true)
 }
-pub extern "C" fn wexeclpe_va(name: u64, va: u64) -> i64 {
+pub extern "C" fn wexeclpe_va(name: Ptr, va: Ptr) -> i64 {
+    let name = nt_types::wide(name);
+    let va = nt_types::wide(va);
     spawn_w(State::App, P_OVERLAY, name, va, envp_after(va), true)
 }
 
@@ -620,13 +654,17 @@ fn cwait(state: State, termstat: u64, h: u64) -> i64 {
 
 /// `intptr_t _cwait(int *termstat, intptr_t handle, int action)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _cwait(termstat: u64, h: u64, _action: i32) -> i64 {
+pub extern "C" fn _cwait(termstat: Ptr, h: Ptr, _action: i32) -> i64 {
+    let termstat = nt_types::wide(termstat);
+    let h = nt_types::wide(h);
     cwait(State::App, termstat, h)
 }
 
 /// `_cwait` with the OS CRT state (D154)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cwait(termstat: u64, h: u64, _action: i32) -> i64 {
+pub extern "C" fn _o__cwait(termstat: Ptr, h: Ptr, _action: i32) -> i64 {
+    let termstat = nt_types::wide(termstat);
+    let h = nt_types::wide(h);
     cwait(State::Os, termstat, h)
 }
 
@@ -684,13 +722,15 @@ fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
 
 /// `int _pipe(int *pfds, unsigned size, int textmode)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _pipe(pfds: u64, size: u32, textmode: i32) -> i32 {
+pub extern "C" fn _pipe(pfds: Ptr, size: u32, textmode: i32) -> i32 {
+    let pfds = nt_types::wide(pfds);
     pipe(State::App, pfds, size, textmode)
 }
 
 /// `_pipe` with the OS CRT state (D154)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__pipe(pfds: u64, size: u32, textmode: i32) -> i32 {
+pub extern "C" fn _o__pipe(pfds: Ptr, size: u32, textmode: i32) -> i32 {
+    let pfds = nt_types::wide(pfds);
     pipe(State::Os, pfds, size, textmode)
 }
 
@@ -720,7 +760,7 @@ fn run_interpreter(
     narrow: bool,
     std: Option<&[u64; 3]>,
 ) -> Option<i64> {
-    let mut argv = [interp, SWITCH.as_ptr() as u64, command, 0];
+    let mut argv = [interp, SWITCH.as_ptr() as u64, command, 0].map(nt_types::narrow);
     launch(state, mode, interp, ptr::addr_of(&mut argv), 0, use_path, narrow, std)
 }
 
@@ -786,26 +826,30 @@ fn run_system(state: State, command: u64, wide: bool) -> i32 {
 
 /// `int system(const char *command)`
 #[unsafe(no_mangle)]
-pub extern "C" fn system(command: u64) -> i32 {
+pub extern "C" fn system(command: Ptr) -> i32 {
+    let command = nt_types::wide(command);
     run_system(State::App, command, false)
 }
 
 /// `int _wsystem(const wchar_t *command)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _wsystem(command: u64) -> i32 {
+pub extern "C" fn _wsystem(command: Ptr) -> i32 {
+    let command = nt_types::wide(command);
     run_system(State::App, command, true)
 }
 
 /// `system` with the OS CRT state: its errno and its environment tables,
 /// whose narrow one is the startup snapshot (D154, D676 item 3)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_system(command: u64) -> i32 {
+pub extern "C" fn _o_system(command: Ptr) -> i32 {
+    let command = nt_types::wide(command);
     run_system(State::Os, command, false)
 }
 
 /// `_wsystem` with the OS CRT state (D154, D676 item 3)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__wsystem(command: u64) -> i32 {
+pub extern "C" fn _o__wsystem(command: Ptr) -> i32 {
+    let command = nt_types::wide(command);
     run_system(State::Os, command, true)
 }
 
@@ -941,7 +985,7 @@ fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool)
             file
         }
         None => {
-            stdio::fclose(file);
+            stdio::fclose(nt_types::narrow(file));
             no_interpreter(state)
         }
     }
@@ -949,25 +993,33 @@ fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool)
 
 /// `FILE *_popen(const char *command, const char *mode)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _popen(command: u64, mode: u64) -> u64 {
+pub extern "C" fn _popen(command: Ptr, mode: Ptr) -> u64 {
+    let command = nt_types::wide(command);
+    let mode = nt_types::wide(mode);
     popen(State::App, command, mode, false)
 }
 
 /// `FILE *_wpopen(const wchar_t *command, const wchar_t *mode)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _wpopen(command: u64, mode: u64) -> u64 {
+pub extern "C" fn _wpopen(command: Ptr, mode: Ptr) -> u64 {
+    let command = nt_types::wide(command);
+    let mode = nt_types::wide(mode);
     popen(State::App, command, mode, true)
 }
 
 /// `_popen` with the OS CRT state (D154, D676 item 3)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__popen(command: u64, mode: u64) -> u64 {
+pub extern "C" fn _o__popen(command: Ptr, mode: Ptr) -> u64 {
+    let command = nt_types::wide(command);
+    let mode = nt_types::wide(mode);
     popen(State::Os, command, mode, false)
 }
 
 /// `_wpopen` with the OS CRT state (D154, D676 item 3)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__wpopen(command: u64, mode: u64) -> u64 {
+pub extern "C" fn _o__wpopen(command: Ptr, mode: Ptr) -> u64 {
+    let command = nt_types::wide(command);
+    let mode = nt_types::wide(mode);
     popen(State::Os, command, mode, true)
 }
 
@@ -992,13 +1044,15 @@ fn pclose(state: State, file: u64) -> i32 {
 
 /// `int _pclose(FILE *stream)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _pclose(file: u64) -> i32 {
+pub extern "C" fn _pclose(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     pclose(State::App, file)
 }
 
 /// `_pclose` with the OS CRT state (D154)
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__pclose(file: u64) -> i32 {
+pub extern "C" fn _o__pclose(file: Ptr) -> i32 {
+    let file = nt_types::wide(file);
     pclose(State::Os, file)
 }
 
@@ -1007,14 +1061,16 @@ pub extern "C" fn _o__pclose(file: u64) -> i32 {
 /// `intptr_t _loaddll(char *name)`: `LoadLibraryA`; `errno` untouched
 /// (D675 item 8).
 #[unsafe(no_mangle)]
-pub extern "C" fn _loaddll(name: u64) -> u64 {
+pub extern "C" fn _loaddll(name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     LoadLibraryA(name)
 }
 
 /// `int _unloaddll(intptr_t handle)`: 0, or `GetLastError` when
 /// `FreeLibrary` fails (r2: 126 for a bad handle).
 #[unsafe(no_mangle)]
-pub extern "C" fn _unloaddll(h: u64) -> i32 {
+pub extern "C" fn _unloaddll(h: Ptr) -> i32 {
+    let h = nt_types::wide(h);
     if FreeLibrary(h) != 0 { 0 } else { GetLastError() as i32 }
 }
 
@@ -1022,7 +1078,10 @@ pub extern "C" fn _unloaddll(h: u64) -> i32 {
 /// ordinal))(void)`: a name with ordinal -1, or an ordinal (0 to 65,535)
 /// with a NULL name; any other combination is NULL (D675 item 8).
 #[unsafe(no_mangle)]
-pub extern "C" fn _getdllprocaddr(h: u64, name: u64, ordinal: i64) -> u64 {
+pub extern "C" fn _getdllprocaddr(h: Ptr, name: Ptr, ordinal: SPtr) -> u64 {
+    let h = nt_types::wide(h);
+    let name = nt_types::wide(name);
+    let ordinal = nt_types::wide_s(ordinal) as i64;
     match (name, ordinal) {
         (0, 0..=0xFFFF) => GetProcAddress(h, ordinal as u64),
         (0, _) => 0,

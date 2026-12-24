@@ -1,0 +1,53 @@
+; The names only the 32-bit msvcrt exports, besides exports.def's (D1132):
+; the x86 compilers' exception handling and setjmp, which are in ntdll (D80).
+_except_handler2 = ntdll._except_handler2
+_except_handler3 = ntdll._except_handler3
+_except_handler4_common = ntdll._except_handler4_common
+_global_unwind2 = ntdll._global_unwind2
+_local_unwind2 = ntdll._local_unwind2
+_local_unwind4 = ntdll._local_unwind4
+_seh_longjmp_unwind4@4 = ntdll._seh_longjmp_unwind4
+_seh_longjmp_unwind@4 = ntdll._seh_longjmp_unwind
+_setjmp3 = ntdll._setjmp3
+; C++ exceptions, `new`, and `type_info` (vc6.rs; D1132).
+_EH_prolog
+__CxxFrameHandler = ucrtbase.__CxxFrameHandler
+__CxxLongjmpUnwind = ucrtbase.__CxxLongjmpUnwind
+__CxxLongjmpUnwind@4 = ucrtbase.__CxxLongjmpUnwind
+_CxxThrowException = ucrtbase._CxxThrowException
+_CxxThrowException@8 = ucrtbase._CxxThrowException
+_purecall = ucrtbase._purecall
+??1type_info@@UAE@XZ = minwine_type_info_dtor
+??2@YAPAXI@Z = malloc
+??3@YAXPAX@Z = free
+??_7type_info@@6B@ = minwine_type_info_vftable
+?terminate@@YAXXZ = ucrtbase.terminate
+; What Visual C++ 6's startup code imports.
+__p__commode
+__p__fmode
+_adjust_fdiv
+_XcptFilter = ucrtbase._seh_filter_exe
+; Floating point: the control word and the compiler's entries into the math
+; functions.
+_clearfp = ucrtbase._clearfp
+_control87 = ucrtbase._control87
+_controlfp = ucrtbase._controlfp
+_fpreset = ucrtbase._fpreset
+_statusfp = ucrtbase._statusfp
+_ftol = ucrtbase._ftol
+_CIacos = ucrtbase._CIacos
+_CIasin = ucrtbase._CIasin
+_CIatan = ucrtbase._CIatan
+_CIcos = ucrtbase._CIcos
+_CIcosh = ucrtbase._CIcosh
+_CIexp = ucrtbase._CIexp
+_CIlog = ucrtbase._CIlog
+_CIlog10 = ucrtbase._CIlog10
+_CIsin = ucrtbase._CIsin
+_CIsinh = ucrtbase._CIsinh
+_CIsqrt = ucrtbase._CIsqrt
+_CItan = ucrtbase._CItan
+_CItanh = ucrtbase._CItanh
+_CIatan2 = ucrtbase._CIatan2
+_CIfmod = ucrtbase._CIfmod
+_CIpow = ucrtbase._CIpow

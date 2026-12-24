@@ -2,9 +2,9 @@
 //! (D674 item 7, D675 item 8), without guest memory.
 //!
 //! The bytes are a `u32` count, then one flag byte per descriptor, then one
-//! handle per descriptor (8 bytes, little-endian, unaligned). A UCRT parent
-//! passes the count of its table's first block, 64, so `cbReserved2` is
-//! 580. A descriptor that is closed, or opened `_O_NOINHERIT`, is passed as
+//! handle per descriptor (little-endian, unaligned, as wide as the parent's
+//! own: 8 bytes, or 4 from a 32-bit one, D1132). A UCRT parent passes the
+//! count of its table's first block, 64, so `cbReserved2` is 580, or 324. A descriptor that is closed, or opened `_O_NOINHERIT`, is passed as
 //! flag 0 and handle -1; every other one with its `_osfile` flags as they
 //! are (0x89 `FOPEN|FPIPE|FTEXT`, 0x81, 0xA1 with `FAPPEND`, 0x09 in run
 //! r2) and its handle.
@@ -21,10 +21,14 @@ pub const FOPEN: u8 = 0x01;
 pub const KEPT: u8 = 0x01 | 0x02 | 0x08 | 0x20 | 0x40 | 0x80;
 /// The count a UCRT parent passes: its table's first block.
 pub const NATIVE_COUNT: usize = 64;
+/// The bytes of a handle in the table this program passes, its own width.
+const HANDLE: usize = size_of::<usize>();
+/// Those of a program of the other width.
+const OTHER: usize = 12 - HANDLE;
 /// The longest table: `cbReserved2` is a WORD.
 pub const MAX_BYTES: usize = 65_535;
 /// The most descriptors a table of [`MAX_BYTES`] holds.
-pub const MAX_COUNT: usize = (MAX_BYTES - 4) / 9;
+pub const MAX_COUNT: usize = (MAX_BYTES - 4) / (1 + HANDLE);
 /// `INVALID_HANDLE_VALUE`, a passed descriptor's "none".
 pub const INVALID: u64 = u64::MAX;
 
@@ -38,7 +42,7 @@ pub struct Entry {
 /// The bytes a table of `count` descriptors takes, or `None` past
 /// [`MAX_BYTES`].
 pub fn encoded_len(count: usize) -> Option<usize> {
-    if count > MAX_COUNT { None } else { Some(4 + 9 * count) }
+    if count > MAX_COUNT { None } else { Some(4 + (1 + HANDLE) * count) }
 }
 
 /// Write the table of `count` descriptors to the start of `out`: `entry(i)`
@@ -53,8 +57,8 @@ pub fn encode(count: usize, entry: impl Fn(usize) -> Option<Entry>, out: &mut [u
     for i in 0..count {
         let e = entry(i).filter(|e| e.flags & FOPEN != 0).unwrap_or(Entry { flags: 0, handle: INVALID });
         out[4 + i] = e.flags;
-        let at = 4 + count + 8 * i;
-        out[at..at + 8].copy_from_slice(&e.handle.to_le_bytes());
+        let at = 4 + count + HANDLE * i;
+        out[at..at + HANDLE].copy_from_slice(&e.handle.to_le_bytes()[..HANDLE]);
     }
     Some(len)
 }
@@ -64,20 +68,24 @@ pub fn encode(count: usize, entry: impl Fn(usize) -> Option<Entry>, out: &mut [u
 pub struct Table<'a> {
     bytes: &'a [u8],
     count: usize,
+    /// The bytes of a handle.
+    width: usize,
 }
 
 impl<'a> Table<'a> {
     /// The table in `bytes` (`cbReserved2` of them), or `None` when they
     /// are not one: fewer than 4 bytes, or a count whose flags and handles
     /// do not fit. A table longer than its count says is accepted (the
-    /// rest is not read).
+    /// rest is not read), but one of exactly the length a program of the
+    /// other width passes is read as that (D1132).
     pub fn parse(bytes: &'a [u8]) -> Option<Table<'a>> {
         let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
-        let need = count.checked_mul(9)?.checked_add(4)?;
-        if need > bytes.len() {
+        let need = |width: usize| count.checked_mul(1 + width)?.checked_add(4);
+        let width = if count != 0 && need(OTHER) == Some(bytes.len()) { OTHER } else { HANDLE };
+        if need(width)? > bytes.len() {
             return None;
         }
-        Some(Table { bytes, count })
+        Some(Table { bytes, count, width })
     }
 
     /// The descriptors the table describes.
@@ -91,8 +99,13 @@ impl<'a> Table<'a> {
         if i >= self.count {
             return None;
         }
-        let at = 4 + self.count + 8 * i;
-        let handle = u64::from_le_bytes(self.bytes[at..at + 8].try_into().ok()?);
+        let bytes = &self.bytes[4 + self.count + self.width * i..];
+        let handle = if self.width == 8 {
+            u64::from_le_bytes(bytes[..8].try_into().ok()?)
+        } else {
+            // With its sign: -1 stays "none".
+            i64::from(i32::from_le_bytes(bytes[..4].try_into().ok()?)) as u64
+        };
         Some(Entry { flags: self.bytes[4 + i], handle })
     }
 

@@ -69,9 +69,7 @@ impl Thrown {
         let at = image.at((info - image.base) as u32, len::<ThrowInfo>())?;
         let ti: ThrowInfo = read_value(m, at)?;
         let attributes = ti.attributes;
-        if attributes & (attribute::PURE | attribute::WINRT) != 0 || attributes & !0x1F != 0 {
-            return Err(Error::Table("ThrowInfo attributes (pure, WinRT or unknown)"));
-        }
+        Thrown::check_attributes(attributes)?;
         let destructor = match ti.p_mfn_unwind {
             0 => 0,
             r => image.code(m, r)?,
@@ -86,6 +84,14 @@ impl Thrown {
         Ok(Thrown { object, info, image, attributes, destructor, array, count: count as u32 })
     }
 
+    /// Refuse the attributes D165 does not support.
+    pub(super) fn check_attributes(attributes: u32) -> Result<()> {
+        if attributes & (attribute::PURE | attribute::WINRT) != 0 || attributes & !0x1F != 0 {
+            return Err(Error::Table("ThrowInfo attributes (pure, WinRT or unknown)"));
+        }
+        Ok(())
+    }
+
     pub fn catchable<M: Mem + ?Sized>(&self, m: &M, i: u32) -> Result<CatchableType> {
         if i >= self.count {
             return Err(Error::Table("catchable type index"));
@@ -95,9 +101,7 @@ impl Thrown {
         let at = self.image.at(rva, len::<abi::CatchableType>())?;
         let ct: abi::CatchableType = read_value(m, at)?;
         let properties = ct.properties;
-        if properties & property::WINRT != 0 || properties & !0x1F != 0 {
-            return Err(Error::Table("CatchableType properties"));
-        }
+        CatchableType::check_properties(properties)?;
         let type_descriptor = self.image.at(ct.p_type, len::<TypeDescriptor>())?;
         let pmd = ct.this_displacement;
         let size = ct.size_or_offset;
@@ -113,24 +117,39 @@ impl Thrown {
     pub fn find<M: Mem + ?Sized>(&self, m: &M, h: &Handler) -> Result<Option<CatchableType>> {
         for i in 0..self.count {
             let ct = self.catchable(m, i)?;
-            if !same_type(m, ct.type_descriptor, h.type_descriptor)? {
-                continue;
+            if same_type(m, ct.type_descriptor, h.type_descriptor)?
+                && compatible(self.attributes, ct.properties, h.adjectives)
+            {
+                return Ok(Some(ct));
             }
-            if ct.properties & property::BY_REFERENCE_ONLY != 0 && h.adjectives & adjective::REFERENCE == 0 {
-                continue;
-            }
-            let quals = [
-                (attribute::CONST, adjective::CONST),
-                (attribute::VOLATILE, adjective::VOLATILE),
-                (attribute::UNALIGNED, adjective::UNALIGNED),
-            ];
-            if quals.iter().any(|&(a, q)| self.attributes & a != 0 && h.adjectives & q == 0) {
-                continue;
-            }
-            return Ok(Some(ct));
         }
         Ok(None)
     }
+}
+
+impl CatchableType {
+    /// Refuse the properties D165 does not support.
+    pub(super) fn check_properties(properties: u32) -> Result<()> {
+        if properties & property::WINRT != 0 || properties & !0x1F != 0 {
+            return Err(Error::Table("CatchableType properties"));
+        }
+        Ok(())
+    }
+}
+
+/// May a handler with `adjectives` catch a type with `properties` of an
+/// object thrown with `attributes`? One caught by reference only needs a
+/// reference, and the handler needs every qualifier of the thrown object.
+pub(super) fn compatible(attributes: u32, properties: u32, adjectives: u32) -> bool {
+    if properties & property::BY_REFERENCE_ONLY != 0 && adjectives & adjective::REFERENCE == 0 {
+        return false;
+    }
+    let quals = [
+        (attribute::CONST, adjective::CONST),
+        (attribute::VOLATILE, adjective::VOLATILE),
+        (attribute::UNALIGNED, adjective::UNALIGNED),
+    ];
+    quals.iter().all(|&(a, q)| attributes & a == 0 || adjectives & q != 0)
 }
 
 /// Two TypeDescriptors are the same type if they are the same address or

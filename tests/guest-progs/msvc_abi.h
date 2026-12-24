@@ -1,6 +1,7 @@
 // Shared by the `// abi: msvc` test programs (M8b Task 13, D167): programs
 // built for the Microsoft C++ ABI by `cargo xtask guest-progs` with clang
-// `--target=x86_64-pc-windows-msvc` and lld-link. There are no MSVC or
+// `--target=x86_64-pc-windows-msvc` and lld-link, or i686's with
+// `// arch: x86` (D1132). There are no MSVC or
 // mingw headers and no CRT: this file declares the few kernel32 functions
 // the programs use and gives them D49 self-check output over WriteFile.
 // The same sources compile unchanged with Microsoft's cl (D167), which is
@@ -19,17 +20,32 @@ typedef unsigned long DWORD;
 typedef void *HANDLE;
 
 extern "C" {
-__declspec(dllimport) HANDLE GetStdHandle(DWORD);
-__declspec(dllimport) int WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
-__declspec(dllimport) __declspec(noreturn) void ExitProcess(unsigned);
-__declspec(dllimport) HANDLE CreateThread(void *, unsigned long long, DWORD (*)(void *), void *, DWORD, DWORD *);
-__declspec(dllimport) DWORD WaitForSingleObject(HANDLE, DWORD);
-__declspec(dllimport) int CloseHandle(HANDLE);
-__declspec(dllimport) DWORD GetCurrentThreadId(void);
+__declspec(dllimport) HANDLE __stdcall GetStdHandle(DWORD);
+__declspec(dllimport) int __stdcall WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
+__declspec(dllimport) __declspec(noreturn) void __stdcall ExitProcess(unsigned);
+__declspec(dllimport) HANDLE __stdcall CreateThread(void *, __SIZE_TYPE__, DWORD(__stdcall *)(void *), void *, DWORD, DWORD *);
+__declspec(dllimport) DWORD __stdcall WaitForSingleObject(HANDLE, DWORD);
+__declspec(dllimport) int __stdcall CloseHandle(HANDLE);
+__declspec(dllimport) DWORD __stdcall GetCurrentThreadId(void);
 }
 
+/// The parameters of a C++ exception's record: the image base is the fourth,
+/// which x86, whose tables hold addresses, has no use for.
+#ifdef __i386__
+#define CXX_PARAMETERS 3
+#else
+#define CXX_PARAMETERS 4
+#endif
+
 extern "C" const void *const msvc_type_info_vftable[2] = {0, 0};
+#ifdef __i386__
+#pragma comment(linker, "/alternatename:??_7type_info@@6B@=_msvc_type_info_vftable")
+// The compiler calls the throw function by its __stdcall symbol; the DLL
+// exports the plain name (D1132).
+#pragma comment(linker, "/alternatename:__CxxThrowException@8=__CxxThrowException")
+#else
 #pragma comment(linker, "/alternatename:??_7type_info@@6B@=msvc_type_info_vftable")
+#endif
 
 static void out_n(const char *s, DWORD n) {
     DWORD written;

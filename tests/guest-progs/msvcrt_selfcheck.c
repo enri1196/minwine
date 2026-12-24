@@ -86,7 +86,7 @@ static void realloc_failure(void) {
     expect("block allocated", p != 0);
     p[0] = 'x';
     *_errno() = 0;
-    expect("realloc to a huge size fails", realloc(p, 0x7fffffffffff0000ull) == 0);
+    expect("realloc to a huge size fails", realloc(p, ((size_t)-1 / 2 - 0xFFFF)) == 0);
     expect("realloc failure sets ENOMEM", *_errno() == ENOMEM);
     expect("realloc failure leaves the block", p[0] == 'x');
     free(p);

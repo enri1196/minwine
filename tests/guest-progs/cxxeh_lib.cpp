@@ -12,7 +12,12 @@
 // itself (the TypeDescriptors are separate copies: matching is by name).
 
 extern "C" const void *const msvc_type_info_vftable[2] = {0, 0};
+#ifdef __i386__
+#pragma comment(linker, "/alternatename:??_7type_info@@6B@=_msvc_type_info_vftable")
+#pragma comment(linker, "/alternatename:__CxxThrowException@8=__CxxThrowException")
+#else
 #pragma comment(linker, "/alternatename:??_7type_info@@6B@=msvc_type_info_vftable")
+#endif
 
 struct LibBase {
     int code;
@@ -68,6 +73,6 @@ extern "C" __declspec(dllexport) __declspec(noinline) int lib_catch(void (*cb)(v
     return -1;
 }
 
-extern "C" int DllMain(void *, unsigned long, void *) {
+extern "C" int __stdcall DllMain(void *, unsigned long, void *) {
     return 1;
 }

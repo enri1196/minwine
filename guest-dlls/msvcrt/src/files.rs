@@ -9,6 +9,7 @@ use crt::abi::{Stat64, Utimbuf64};
 use crt::fileinfo::{self, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use nt_types::Ptr;
 use nt_types::abi::Win32FileAttributeData;
 
 use crate::errno::{self, EINVAL, ENOENT, ERANGE};
@@ -68,14 +69,16 @@ fn os(ok: u32) -> i32 {
 
 /// `int _unlink(const char *path)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _unlink(path: u64) -> i32 {
+pub extern "C" fn _unlink(path: Ptr) -> i32 {
+    let path = nt_types::wide(path);
     with_wide(path, |w| os(DeleteFileW(w)))
 }
 
 /// `int remove(const char *path)`
 #[unsafe(no_mangle)]
-pub extern "C" fn remove(path: u64) -> i32 {
-    _unlink(path)
+pub extern "C" fn remove(path: Ptr) -> i32 {
+    let path = nt_types::wide(path);
+    _unlink(nt_types::narrow(path))
 }
 
 const MOVEFILE_COPY_ALLOWED: u32 = 2;
@@ -83,25 +86,30 @@ const MOVEFILE_COPY_ALLOWED: u32 = 2;
 /// `int rename(const char *old, const char *new)`: a file may move to
 /// another volume; an existing target is an error.
 #[unsafe(no_mangle)]
-pub extern "C" fn rename(old: u64, new: u64) -> i32 {
+pub extern "C" fn rename(old: Ptr, new: Ptr) -> i32 {
+    let old = nt_types::wide(old);
+    let new = nt_types::wide(new);
     with_wide(old, |wo| with_wide(new, |wn| os(MoveFileExW(wo, wn, MOVEFILE_COPY_ALLOWED))))
 }
 
 /// `int _mkdir(const char *path)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _mkdir(path: u64) -> i32 {
+pub extern "C" fn _mkdir(path: Ptr) -> i32 {
+    let path = nt_types::wide(path);
     with_wide(path, |w| os(CreateDirectoryW(w, 0)))
 }
 
 /// `int _rmdir(const char *path)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _rmdir(path: u64) -> i32 {
+pub extern "C" fn _rmdir(path: Ptr) -> i32 {
+    let path = nt_types::wide(path);
     with_wide(path, |w| os(RemoveDirectoryW(w)))
 }
 
 /// `int _chdir(const char *path)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _chdir(path: u64) -> i32 {
+pub extern "C" fn _chdir(path: Ptr) -> i32 {
+    let path = nt_types::wide(path);
     with_wide(path, |w| os(SetCurrentDirectoryW(w)))
 }
 
@@ -109,7 +117,8 @@ pub extern "C" fn _chdir(path: u64) -> i32 {
 /// with bit 2 of `mode`, is writable (a read-only file is `EACCES`;
 /// directories are always writable).
 #[unsafe(no_mangle)]
-pub extern "C" fn _access(path: u64, mode: i32) -> i32 {
+pub extern "C" fn _access(path: Ptr, mode: i32) -> i32 {
+    let path = nt_types::wide(path);
     with_wide(path, |w| {
         let a = GetFileAttributesW(w);
         if a == INVALID_ATTRIBUTES {
@@ -127,7 +136,8 @@ pub extern "C" fn _access(path: u64, mode: i32) -> i32 {
 /// `int _chmod(const char *path, int mode)`: `_S_IWRITE` clears the
 /// read-only attribute, its absence sets it.
 #[unsafe(no_mangle)]
-pub extern "C" fn _chmod(path: u64, mode: i32) -> i32 {
+pub extern "C" fn _chmod(path: Ptr, mode: i32) -> i32 {
+    let path = nt_types::wide(path);
     with_wide(path, |w| {
         let a = GetFileAttributesW(w);
         if a == INVALID_ATTRIBUTES {
@@ -192,7 +202,8 @@ pub(crate) fn wide_result(get: impl Fn(u32, u64) -> u32) -> Option<u64> {
 /// `char *_getcwd(char *buffer, int maxlen)`: with a NULL buffer, a new
 /// block of at least `maxlen` bytes the caller frees.
 #[unsafe(no_mangle)]
-pub extern "C" fn _getcwd(buffer: u64, maxlen: i32) -> u64 {
+pub extern "C" fn _getcwd(buffer: Ptr, maxlen: i32) -> u64 {
+    let buffer = nt_types::wide(buffer);
     if buffer != 0 && maxlen <= 0 {
         errno::set(EINVAL);
         return 0;
@@ -207,9 +218,15 @@ pub extern "C" fn _getcwd(buffer: u64, maxlen: i32) -> u64 {
 /// with a NULL buffer, a new block of `MAX_PATH` bytes or more; an empty
 /// or NULL `relPath` is the current directory.
 #[unsafe(no_mangle)]
-pub extern "C" fn _fullpath(abs: u64, rel: u64, max: u64) -> u64 {
+pub extern "C" fn _fullpath(abs: Ptr, rel: Ptr, max: Ptr) -> u64 {
+    let abs = nt_types::wide(abs);
+    let rel = nt_types::wide(rel);
+    let max = nt_types::wide(max);
     if rel == 0 || ptr::read_u8(rel) == 0 {
-        return _getcwd(abs, if abs == 0 { MAX_PATH as i32 } else { max.min(i32::MAX as u64) as i32 });
+        return _getcwd(
+            nt_types::narrow(abs),
+            if abs == 0 { MAX_PATH as i32 } else { max.min(i32::MAX as u64) as i32 },
+        );
     }
     let Some(wrel) = widen(rel) else { return 0 };
     let full = wide_result(|n, b| GetFullPathNameW(wrel, n, b, 0));
@@ -259,7 +276,9 @@ fn drive_of(w: u64) -> u32 {
 /// wildcards does not exist; a failure sets `errno` (`ENOENT`) and leaves
 /// `_doserrno` alone.
 #[unsafe(no_mangle)]
-pub extern "C" fn _stat64(path: u64, buffer: u64) -> i32 {
+pub extern "C" fn _stat64(path: Ptr, buffer: Ptr) -> i32 {
+    let path = nt_types::wide(path);
+    let buffer = nt_types::wide(buffer);
     if buffer == 0 {
         errno::set(EINVAL);
         return -1;
@@ -318,7 +337,9 @@ fn filetime(t: i64) -> u64 {
 /// and modification times (`actime`, `modtime`), or now if `times` is
 /// NULL.
 #[unsafe(no_mangle)]
-pub extern "C" fn _utime64(path: u64, times: u64) -> i32 {
+pub extern "C" fn _utime64(path: Ptr, times: Ptr) -> i32 {
+    let path = nt_types::wide(path);
+    let times = nt_types::wide(times);
     let (mut access, mut write) = if times == 0 {
         let mut now = 0u64;
         GetSystemTimeAsFileTime(ptr::addr_of(&mut now));

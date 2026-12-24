@@ -329,6 +329,11 @@ fn configure_dll(dll: Dll, with_syscall_stubs: bool) {
     let def = std::fs::read_to_string(&def_path).unwrap_or_else(|e| panic!("{}: {e}", def_path.display()));
     let (mut fwds, mut ords) = (forwarders(&def), ordinals(&def));
     if is_x86() {
+        // `exports32.def`'s own forwarders (D1132): the x86-only names the C
+        // runtimes forward to ntdll.
+        let def32 = manifest.join("exports32.def");
+        println!("cargo:rerun-if-changed={}", def32.display());
+        fwds.extend(forwarders(&format!("EXPORTS\n{}", std::fs::read_to_string(def32).unwrap_or_default())));
         // An alias or ordinal export of a function the i686 build leaves
         // out would be an undefined symbol; the export is simply missing
         // from the 32-bit DLL instead (D1109). So is an import entry
@@ -339,8 +344,11 @@ fn configure_dll(dll: Dll, with_syscall_stubs: bool) {
             dll.imports.iter().flat_map(|dep| x86_absent(&manifest.join("..").join(dep))).collect();
         fwds.retain(|(name, target)| {
             let target = target.split(',').next().unwrap_or("");
-            if target.contains('.') {
-                return true;
+            if let Some((dll, name)) = target.split_once('.') {
+                // A forwarder to what our other DLL's i686 build leaves out,
+                // as x64's `__C_specific_handler` (D1132).
+                let dep = manifest.join("..").join(dll);
+                return !dep.is_dir() || !x86_absent_of(dll, &dep).contains(name);
             }
             let entry = target.strip_suffix(name.as_str()).is_some_and(|p| p.ends_with('_'));
             !gated.contains(target) && !(entry && dep_gated.contains(name))
@@ -373,6 +381,14 @@ fn configure_dll(dll: Dll, with_syscall_stubs: bool) {
     ] {
         println!("cargo:rustc-cdylib-link-arg={arg}");
     }
+}
+
+/// [`x86_absent`] of the guest DLL `dll` at `dir`, computed once: a DLL's
+/// forwarders name few others, many times.
+fn x86_absent_of(dll: &str, dir: &Path) -> BTreeSet<String> {
+    static KNOWN: std::sync::Mutex<BTreeMap<String, BTreeSet<String>>> = std::sync::Mutex::new(BTreeMap::new());
+    let mut known = KNOWN.lock().unwrap();
+    known.entry(dll.to_string()).or_insert_with(|| x86_absent(dir)).clone()
 }
 
 /// The marker that compiles a module out of the i686 build (D1109).

@@ -5,6 +5,7 @@
 //! default does. If a handler returns, the function fails with `EINVAL`.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use guest_common::ptr;
 
@@ -15,7 +16,7 @@ pub const FAST_FAIL_INVALID_ARG: u32 = 5;
 
 static GLOBAL: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-extern "C" fn os_default(_expression: u64, _function: u64, _file: u64, _line: u32, _reserved: u64) {}
+extern "C" fn os_default(_expression: Ptr, _function: Ptr, _file: Ptr, _line: u32, _reserved: Ptr) {}
 
 /// Microsoft's OS CRT installs a returning default handler for compatibility.
 pub fn init() {
@@ -30,7 +31,7 @@ fn report(state: State, expression: u64, function: u64, file: u64, line: u64) {
     if h == 0 {
         crate::ptr::fastfail(FAST_FAIL_INVALID_ARG);
     }
-    ptr::call5(h, expression, function, file, line, 0);
+    ptr::cdecl::call5(h, expression, function, file, line, 0);
 }
 
 /// Report an invalid parameter without details. Returns if a handler
@@ -41,7 +42,8 @@ pub fn parameter() {
 
 /// `_invalid_parameter_handler _set_invalid_parameter_handler(h)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _set_invalid_parameter_handler(h: u64) -> u64 {
+pub extern "C" fn _set_invalid_parameter_handler(h: Ptr) -> u64 {
+    let h = nt_types::wide(h);
     GLOBAL[0].swap(h, Ordering::AcqRel)
 }
 
@@ -53,7 +55,8 @@ pub extern "C" fn _get_invalid_parameter_handler() -> u64 {
 
 /// `_invalid_parameter_handler _set_thread_local_invalid_parameter_handler(h)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _set_thread_local_invalid_parameter_handler(h: u64) -> u64 {
+pub extern "C" fn _set_thread_local_invalid_parameter_handler(h: Ptr) -> u64 {
+    let h = nt_types::wide(h);
     let slot = State::App.invalid_handler();
     let old = slot.read();
     slot.write(h);
@@ -97,7 +100,7 @@ pub extern "C" fn _o__invalid_parameter_noinfo_noreturn() -> ! {
 
 /// `void _invoke_watson(expression, function, file, line, reserved)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _invoke_watson(_e: u64, _f: u64, _file: u64, _line: u32, _r: u64) -> ! {
+pub extern "C" fn _invoke_watson(_e: Ptr, _f: Ptr, _file: Ptr, _line: u32, _r: Ptr) -> ! {
     crate::ptr::fastfail(FAST_FAIL_INVALID_ARG)
 }
 
@@ -119,7 +122,8 @@ pub fn parameter_for(state: State) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__set_invalid_parameter_handler(handler: u64) -> u64 {
+pub extern "C" fn _o__set_invalid_parameter_handler(handler: Ptr) -> u64 {
+    let handler = nt_types::wide(handler);
     GLOBAL[1].swap(handler, Ordering::AcqRel)
 }
 
@@ -129,7 +133,8 @@ pub extern "C" fn _o__get_invalid_parameter_handler() -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__set_thread_local_invalid_parameter_handler(handler: u64) -> u64 {
+pub extern "C" fn _o__set_thread_local_invalid_parameter_handler(handler: Ptr) -> u64 {
+    let handler = nt_types::wide(handler);
     let slot = State::Os.invalid_handler();
     let old = slot.read();
     slot.write(handler);

@@ -859,9 +859,10 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
         // Native outputs against the Wine goldens: a difference is a
         // Windows/Wine disagreement to record, and fails here. File effects
         // are not part of a recording.
-        let expected = case.dir.join("expected");
+        let expected = case.expected_dir();
         for what in &case.compare {
             let golden = std::fs::read(expected.join(what)).map_err(|e| format!("expected/{what}: {e}"))?;
+            let golden = if what == "stdout" { case.golden_stdout(golden)? } else { golden };
             let got = match what.as_str() {
                 "exit" => format!("{exit}\n").into_bytes(),
                 "stdout" => stdout.clone(),
@@ -2024,6 +2025,8 @@ mod tests {
             stdin: None,
             compare: ["exit", "stdout", "stderr"].map(String::from).to_vec(),
             oracle,
+            golden_of: None,
+            golden_lines: Vec::new(),
             files: Vec::new(),
             source: Source::GuestProgs,
             inputs: Vec::new(),

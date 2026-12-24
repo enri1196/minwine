@@ -3,6 +3,7 @@ use crate::errno::{self, Ptd};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use crt::locale::{LconvGeneration, Locale, State};
 use guest_common::{field, ptr};
+use nt_types::Ptr;
 
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
@@ -18,7 +19,8 @@ pub fn file_codepage() -> u32 {
     if state().get(2) == Locale::Utf8 { 65001 } else { 0 }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
+pub extern "C" fn setlocale(category: i32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if !(0..=5).contains(&category) {
         errno::set(errno::EINVAL);
         return 0;

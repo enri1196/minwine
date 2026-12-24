@@ -10,7 +10,7 @@
 use crt::printf::{self, Config, Env, LEGACY_WIDE_SPECIFIERS, Out};
 use rtl::message::{self, Error, Insert, Options};
 
-use crate::ptr::{GuestPtr, read_ptr, read_u8, read_u16, write_u32};
+use crate::ptr::{GuestPtr, read_ptr, read_u8, read_u16, read_u64, write_u32};
 use nt_types::Ptr;
 
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
@@ -22,9 +22,15 @@ struct Slots {
 }
 
 impl Env for Slots {
+    const X86: bool = cfg!(target_arch = "x86");
     fn arg(&mut self) -> u64 {
         let v = read_ptr(self.next);
         self.next += crate::ptr::PTR_BYTES;
+        v
+    }
+    fn arg64(&mut self) -> u64 {
+        let v = read_u64(self.next);
+        self.next += 8;
         v
     }
     fn byte(&self, addr: u64) -> u8 {
@@ -142,7 +148,7 @@ fn format_message(
         let mut f = [0u16; message::MAX_SPEC + 2];
         f[0] = u16::from(b'%');
         f[1..=spec.len()].copy_from_slice(spec);
-        let mut env = Slots { next: base + 8 * ins.slot as u64 };
+        let mut env = Slots { next: base + crate::ptr::PTR_BYTES * ins.slot as u64 };
         printf::format::<u16, _, _>(f.as_ptr() as u64, &mut env, &mut Put { f: put }, &cfg)
             .map(|_| ())
             .map_err(|_| Error::Invalid)
@@ -211,14 +217,12 @@ pub extern "system" fn RtlFormatMessageEx(
 
 /// The caller's buffer of `_snwprintf_s`: at most `cap` units stored,
 /// every one counted.
-#[cfg(not(target_arch = "x86"))]
 struct Capped {
     buf: GuestPtr<u16>,
     cap: u64,
     n: u64,
 }
 
-#[cfg(not(target_arch = "x86"))]
 impl Out<u16> for Capped {
     fn put(&mut self, s: &[u16]) {
         for &u in s {
@@ -239,10 +243,11 @@ impl Out<u16> for Capped {
 /// that does not fit otherwise empties the buffer and is -1. ntdll has no
 /// invalid parameter handler or `errno` to report through (inferred: its
 /// CRT is the kernel-mode one). `%s` is wide, as in every Windows wide
-/// printf without `_CRT_STDIO_ISO_WIDE_SPECIFIERS`. Not yet on x86, whose
-/// variadic arguments are not 8-byte slots (the 32-bit CRT, D1115).
-#[cfg(not(target_arch = "x86"))]
-pub extern "system" fn snwprintf_s_va(buf: u64, size: u64, count: u64, format: u64, va: u64) -> i32 {
+/// printf without `_CRT_STDIO_ISO_WIDE_SPECIFIERS`.
+pub extern "C" fn snwprintf_s_va(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let truncate = count == crt::secure::TRUNCATE as Ptr;
+    let (buf, size, count) = (nt_types::wide(buf), nt_types::wide(size), nt_types::wide(count));
+    let (format, va) = (nt_types::wide(format), nt_types::wide(va));
     if format == 0 {
         return -1;
     }
@@ -258,7 +263,6 @@ pub extern "system" fn snwprintf_s_va(buf: u64, size: u64, count: u64, format: u
         terminate(0);
         return -1;
     }
-    let truncate = count == crt::secure::TRUNCATE;
     // What may be stored before the terminator.
     let cap = if truncate || count >= size { size - 1 } else { count };
     let cfg = Config {

@@ -22,13 +22,22 @@
 /// tokens.
 #[macro_export]
 macro_rules! imports {
-    ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:ty; )*) => {
+    ($lib:literal, $raw:ident; $($fns:tt)*) => {
+        $crate::imports!(@emit "system", $lib, $raw; $($fns)*);
+    };
+    // The C runtimes' functions, `__cdecl` (D1132): the same convention as
+    // the others' but on x86.
+    (cdecl $lib:literal, $raw:ident; $($fns:tt)*) => {
+        $crate::imports!(@emit "C", $lib, $raw; $($fns)*);
+    };
+    (@emit $abi:literal, $lib:literal, $raw:ident;
+        $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:ty; )*) => {
         #[cfg(windows)]
         mod $raw {
             #[allow(unused_imports)]
             use $crate::nt_types::{Ptr, SPtr};
             #[link(name = $lib, kind = "dylib")]
-            unsafe extern "system" {
+            unsafe extern $abi {
                 $( pub fn $name($($arg: $ty),*) -> $ret; )*
             }
         }

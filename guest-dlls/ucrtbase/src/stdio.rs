@@ -13,6 +13,8 @@
 //! plain methods are those with the application's state.
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use guest_common::sync::AtomicPointer;
+use nt_types::Ptr;
 
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
@@ -63,7 +65,7 @@ pub struct Stream {
     ready: AtomicU32,
     /// What `_get_stream_buffer_pointers` hands out: a base, a next
     /// pointer and a count that describe an empty buffer (D178).
-    public: [AtomicU64; 2],
+    public: [AtomicPointer; 2],
     public_cnt: AtomicU32,
     /// The child process of a `_popen` stream, which `_pclose` waits for
     /// (0 for any other stream).
@@ -81,7 +83,7 @@ static STREAMS: [Stream; MAX_STREAMS] = [const {
         fd: AtomicI32::new(-1),
         pushback: AtomicU32::new(0),
         ready: AtomicU32::new(0),
-        public: [const { AtomicU64::new(0) }; 2],
+        public: [const { AtomicPointer::new(0) }; 2],
         public_cnt: AtomicU32::new(0),
         child: AtomicU64::new(0),
     }
@@ -638,7 +640,7 @@ fn fwrite_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
 
 twin! {
     /// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`
-    fwrite, _o_fwrite => fwrite_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+    fwrite, _o_fwrite => fwrite_in(buffer: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64
 }
 
 fn fread_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
@@ -654,7 +656,7 @@ fn fread_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
 
 twin! {
     /// `size_t fread(void *buffer, size_t size, size_t count, FILE *stream)`
-    fread, _o_fread => fread_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+    fread, _o_fread => fread_in(buffer: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64
 }
 
 fn fputs_in(st: State, text: u64, file: u64) -> i32 {
@@ -667,7 +669,7 @@ fn fputs_in(st: State, text: u64, file: u64) -> i32 {
 
 twin! {
     /// `int fputs(const char *str, FILE *stream)`
-    fputs, _o_fputs => fputs_in(text: u64, file: u64) -> i32
+    fputs, _o_fputs => fputs_in(text: Ptr, file: Ptr) -> i32
 }
 
 // `stdout` and `stdin` below are the one stream table's (D888): the twins
@@ -685,7 +687,7 @@ fn puts_in(st: State, text: u64) -> i32 {
 
 twin! {
     /// `int puts(const char *str)`
-    puts, _o_puts => puts_in(text: u64) -> i32
+    puts, _o_puts => puts_in(text: Ptr) -> i32
 }
 
 fn fputc_in(st: State, c: i32, file: u64) -> i32 {
@@ -694,12 +696,12 @@ fn fputc_in(st: State, c: i32, file: u64) -> i32 {
 
 twin! {
     /// `int fputc(int c, FILE *stream)`
-    fputc, _o_fputc => fputc_in(c: i32, file: u64) -> i32
+    fputc, _o_fputc => fputc_in(c: i32, file: Ptr) -> i32
 }
 
 twin! {
     /// `int putc(int c, FILE *stream)`
-    putc, _o_putc => fputc_in(c: i32, file: u64) -> i32
+    putc, _o_putc => fputc_in(c: i32, file: Ptr) -> i32
 }
 
 fn fputc_nolock_in(st: State, c: i32, file: u64) -> i32 {
@@ -711,7 +713,7 @@ fn fputc_nolock_in(st: State, c: i32, file: u64) -> i32 {
 
 twin! {
     /// `int _fputc_nolock(int c, FILE *stream)`
-    _fputc_nolock, _o__fputc_nolock => fputc_nolock_in(c: i32, file: u64) -> i32
+    _fputc_nolock, _o__fputc_nolock => fputc_nolock_in(c: i32, file: Ptr) -> i32
 }
 
 fn putchar_in(st: State, c: i32) -> i32 {
@@ -729,12 +731,12 @@ fn fgetc_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int fgetc(FILE *stream)`
-    fgetc, _o_fgetc => fgetc_in(file: u64) -> i32
+    fgetc, _o_fgetc => fgetc_in(file: Ptr) -> i32
 }
 
 twin! {
     /// `int getc(FILE *stream)`
-    getc, _o_getc => fgetc_in(file: u64) -> i32
+    getc, _o_getc => fgetc_in(file: Ptr) -> i32
 }
 
 fn fgetc_nolock_in(st: State, file: u64) -> i32 {
@@ -743,7 +745,7 @@ fn fgetc_nolock_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int _fgetc_nolock(FILE *stream)`
-    _fgetc_nolock, _o__fgetc_nolock => fgetc_nolock_in(file: u64) -> i32
+    _fgetc_nolock, _o__fgetc_nolock => fgetc_nolock_in(file: Ptr) -> i32
 }
 
 fn getchar_in(st: State) -> i32 {
@@ -758,7 +760,7 @@ twin! {
 twin! {
     /// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
     /// through the first newline; NULL if nothing was read.
-    fgets, _o_fgets => fgets_in(buffer: u64, n: i32, file: u64) -> u64
+    fgets, _o_fgets => fgets_in(buffer: Ptr, n: i32, file: Ptr) -> u64
 }
 
 fn fgets_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
@@ -790,7 +792,7 @@ fn fgets_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
 
 twin! {
     /// `int ungetc(int c, FILE *stream)`
-    ungetc, _o_ungetc => ungetc_in(c: i32, file: u64) -> i32
+    ungetc, _o_ungetc => ungetc_in(c: i32, file: Ptr) -> i32
 }
 
 fn ungetc_in(st: State, c: i32, file: u64) -> i32 {
@@ -829,7 +831,7 @@ twin! {
     /// 48496565596). A stream in ANSI text mode (minwine has no Unicode stream
     /// modes, D105) takes the character in the locale's code page, as `wctomb`
     /// converts it; one that does not map is `EILSEQ` and `WEOF` (D764).
-    fputwc, _o_fputwc => fputwc_in(c: u16, file: u64) -> u16
+    fputwc, _o_fputwc => fputwc_in(c: u16, file: Ptr) -> u16
 }
 
 /// `fputwc`'s write of `c` to the locked stream `s` in state `st`: `c`, or
@@ -871,12 +873,12 @@ twin! {
     /// fputws"): each unit as `fputwc` writes it, under one lock; 0, or `EOF`
     /// at the first unit that fails. A NULL string or stream is an invalid
     /// parameter (`EINVAL`, `EOF`).
-    fputws, _o_fputws => fputws_in(text: u64, file: u64) -> i32
+    fputws, _o_fputws => fputws_in(text: Ptr, file: Ptr) -> i32
 }
 
 twin! {
     /// `wint_t putwc(wchar_t c, FILE *stream)`: `fputwc`.
-    putwc, _o_putwc => fputwc_in(c: u16, file: u64) -> u16
+    putwc, _o_putwc => fputwc_in(c: u16, file: Ptr) -> u16
 }
 
 fn getwc_in(st: State, file: u64) -> u16 {
@@ -890,7 +892,7 @@ twin! {
     /// mode gives one character of the locale's code page (a UTF-8 locale's
     /// whole sequence), converted as `mbtowc` does; `WEOF` at the end, and a
     /// sequence that does not convert is `EILSEQ` and `WEOF` (D764).
-    getwc, _o_getwc => getwc_in(file: u64) -> u16
+    getwc, _o_getwc => getwc_in(file: Ptr) -> u16
 }
 
 /// `getwc`'s read from the locked stream `s` in state `st`: a character, or
@@ -965,12 +967,12 @@ twin! {
     /// through the first newline, under one lock; NULL when nothing was read.
     /// A NULL string or stream, or `numChars <= 0`, is an invalid parameter
     /// (`EINVAL`, NULL).
-    fgetws, _o_fgetws => fgetws_in(buffer: u64, n: i32, file: u64) -> u64
+    fgetws, _o_fgetws => fgetws_in(buffer: Ptr, n: i32, file: Ptr) -> u64
 }
 
 twin! {
     /// `wint_t fgetwc(FILE *stream)`: `getwc` (mingw's `getwc` is this call).
-    fgetwc, _o_fgetwc => getwc_in(file: u64) -> u16
+    fgetwc, _o_fgetwc => getwc_in(file: Ptr) -> u16
 }
 
 fn ungetwc_in(st: State, c: u16, file: u64) -> u16 {
@@ -995,7 +997,7 @@ twin! {
     /// ANSI text mode the character's bytes in the locale's code page go back;
     /// minwine keeps one pushed-back byte there, so a character of more than
     /// one byte is `WEOF` (D764).
-    ungetwc, _o_ungetwc => ungetwc_in(c: u16, file: u64) -> u16
+    ungetwc, _o_ungetwc => ungetwc_in(c: u16, file: Ptr) -> u16
 }
 
 fn fflush_in(st: State, file: u64) -> i32 {
@@ -1008,7 +1010,7 @@ fn fflush_in(st: State, file: u64) -> i32 {
 twin! {
     /// `int fflush(FILE *stream)`: NULL flushes every stream of the one
     /// table (D888).
-    fflush, _o_fflush => fflush_in(file: u64) -> i32
+    fflush, _o_fflush => fflush_in(file: Ptr) -> i32
 }
 
 fn flushall_in(st: State) -> i32 {
@@ -1027,7 +1029,7 @@ const IONBF: i32 = 0x0004;
 
 twin! {
     /// `int setvbuf(FILE *stream, char *buffer, int mode, size_t size)`
-    setvbuf, _o_setvbuf => setvbuf_in(file: u64, buffer: u64, mode: i32, size: u64) -> i32
+    setvbuf, _o_setvbuf => setvbuf_in(file: Ptr, buffer: Ptr, mode: i32, size: Ptr) -> i32
 }
 
 fn setvbuf_in(st: State, file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
@@ -1073,7 +1075,7 @@ fn setbuf_in(st: State, file: u64, buffer: u64) {
 
 twin! {
     /// `void setbuf(FILE *stream, char *buffer)`
-    setbuf, _o_setbuf => setbuf_in(file: u64, buffer: u64)
+    setbuf, _o_setbuf => setbuf_in(file: Ptr, buffer: Ptr)
 }
 
 fn fclose_in(st: State, file: u64) -> i32 {
@@ -1086,7 +1088,7 @@ fn fclose_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int fclose(FILE *stream)`: either state's stream (D888).
-    fclose, _o_fclose => fclose_in(file: u64) -> i32
+    fclose, _o_fclose => fclose_in(file: Ptr) -> i32
 }
 
 fn fcloseall_in(st: State) -> i32 {
@@ -1114,7 +1116,7 @@ fn fileno_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int _fileno(FILE *stream)`
-    _fileno, _o__fileno => fileno_in(file: u64) -> i32
+    _fileno, _o__fileno => fileno_in(file: Ptr) -> i32
 }
 
 fn feof_in(st: State, file: u64) -> i32 {
@@ -1124,7 +1126,7 @@ fn feof_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int feof(FILE *stream)`
-    feof, _o_feof => feof_in(file: u64) -> i32
+    feof, _o_feof => feof_in(file: Ptr) -> i32
 }
 
 fn ferror_in(st: State, file: u64) -> i32 {
@@ -1133,7 +1135,7 @@ fn ferror_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int ferror(FILE *stream)`
-    ferror, _o_ferror => ferror_in(file: u64) -> i32
+    ferror, _o_ferror => ferror_in(file: Ptr) -> i32
 }
 
 fn clearerr_in(st: State, file: u64) {
@@ -1146,7 +1148,7 @@ fn clearerr_in(st: State, file: u64) {
 
 twin! {
     /// `void clearerr(FILE *stream)`
-    clearerr, _o_clearerr => clearerr_in(file: u64)
+    clearerr, _o_clearerr => clearerr_in(file: Ptr)
 }
 
 fn clearerr_s_in(st: State, file: u64) -> i32 {
@@ -1160,7 +1162,7 @@ fn clearerr_s_in(st: State, file: u64) -> i32 {
 twin! {
     /// `errno_t clearerr_s(FILE *stream)` (D865, Learn "clearerr_s"):
     /// `clearerr`, 0; a NULL stream is an invalid parameter (`EINVAL`).
-    clearerr_s, _o_clearerr_s => clearerr_s_in(file: u64) -> i32
+    clearerr_s, _o_clearerr_s => clearerr_s_in(file: Ptr) -> i32
 }
 
 fn lock_file_in(st: State, file: u64) {
@@ -1171,7 +1173,7 @@ fn lock_file_in(st: State, file: u64) {
 
 twin! {
     /// `void _lock_file(FILE *stream)`
-    _lock_file, _o__lock_file => lock_file_in(file: u64)
+    _lock_file, _o__lock_file => lock_file_in(file: Ptr)
 }
 
 fn unlock_file_in(st: State, file: u64) {
@@ -1182,12 +1184,12 @@ fn unlock_file_in(st: State, file: u64) {
 
 twin! {
     /// `void _unlock_file(FILE *stream)`
-    _unlock_file, _o__unlock_file => unlock_file_in(file: u64)
+    _unlock_file, _o__unlock_file => unlock_file_in(file: Ptr)
 }
 
 twin! {
     /// `int _fseeki64(FILE *stream, __int64 offset, int origin)`
-    _fseeki64, _o__fseeki64 => fseeki64_in(file: u64, offset: i64, origin: i32) -> i32
+    _fseeki64, _o__fseeki64 => fseeki64_in(file: Ptr, offset: i64, origin: i32) -> i32
 }
 
 fn fseeki64_in(st: State, file: u64, offset: i64, origin: i32) -> i32 {
@@ -1223,14 +1225,14 @@ fn fseek_in(st: State, file: u64, offset: i32, origin: i32) -> i32 {
 
 twin! {
     /// `int fseek(FILE *stream, long offset, int origin)`
-    fseek, _o_fseek => fseek_in(file: u64, offset: i32, origin: i32) -> i32
+    fseek, _o_fseek => fseek_in(file: Ptr, offset: i32, origin: i32) -> i32
 }
 
 twin! {
     /// `__int64 _ftelli64(FILE *stream)`: in text mode the position is the
     /// file's, so a read buffer holding translated line ends is counted in
     /// bytes delivered, not bytes read (partial).
-    _ftelli64, _o__ftelli64 => ftelli64_in(file: u64) -> i64
+    _ftelli64, _o__ftelli64 => ftelli64_in(file: Ptr) -> i64
 }
 
 fn ftelli64_in(st: State, file: u64) -> i64 {
@@ -1269,7 +1271,7 @@ fn ftell32(st: State, p: i64) -> i32 {
 
 twin! {
     /// `long ftell(FILE *stream)`
-    ftell, _o_ftell => ftell_in(file: u64) -> i32
+    ftell, _o_ftell => ftell_in(file: Ptr) -> i32
 }
 
 fn fgetpos_in(st: State, file: u64, pos: u64) -> i32 {
@@ -1287,7 +1289,7 @@ fn fgetpos_in(st: State, file: u64, pos: u64) -> i32 {
 twin! {
     /// `int fgetpos(FILE *stream, fpos_t *pos)`: `fpos_t` is a 64-bit file
     /// position, as `_ftelli64` gives it.
-    fgetpos, _o_fgetpos => fgetpos_in(file: u64, pos: u64) -> i32
+    fgetpos, _o_fgetpos => fgetpos_in(file: Ptr, pos: Ptr) -> i32
 }
 
 fn fsetpos_in(st: State, file: u64, pos: u64) -> i32 {
@@ -1299,7 +1301,7 @@ fn fsetpos_in(st: State, file: u64, pos: u64) -> i32 {
 
 twin! {
     /// `int fsetpos(FILE *stream, const fpos_t *pos)`
-    fsetpos, _o_fsetpos => fsetpos_in(file: u64, pos: u64) -> i32
+    fsetpos, _o_fsetpos => fsetpos_in(file: Ptr, pos: Ptr) -> i32
 }
 
 /// `errno_t _get_stream_buffer_pointers(FILE *stream, char ***base,
@@ -1311,13 +1313,13 @@ twin! {
 fn stream_buffer_pointers_in(st: State, file: u64, base: u64, next: u64, count: u64) -> i32 {
     let Some(s) = checked_in(st, file) else { return EINVAL };
     if base != 0 {
-        ptr::write_u64(base, s.public[0].as_ptr() as u64);
+        ptr::write_ptr(base, s.public[0].addr());
     }
     if next != 0 {
-        ptr::write_u64(next, s.public[1].as_ptr() as u64);
+        ptr::write_ptr(next, s.public[1].addr());
     }
     if count != 0 {
-        ptr::write_u64(count, s.public_cnt.as_ptr() as u64);
+        ptr::write_ptr(count, s.public_cnt.as_ptr() as u64);
     }
     0
 }
@@ -1326,7 +1328,7 @@ twin! {
     /// `errno_t _get_stream_buffer_pointers(FILE *stream, char ***base,
     /// char ***ptr, int **count)`: see [`stream_buffer_pointers_in`].
     _get_stream_buffer_pointers, _o__get_stream_buffer_pointers =>
-        stream_buffer_pointers_in(file: u64, base: u64, next: u64, count: u64) -> i32
+        stream_buffer_pointers_in(file: Ptr, base: Ptr, next: Ptr, count: Ptr) -> i32
 }
 
 fn rewind_in(st: State, file: u64) {
@@ -1339,7 +1341,7 @@ fn rewind_in(st: State, file: u64) {
 
 twin! {
     /// `void rewind(FILE *stream)`
-    rewind, _o_rewind => rewind_in(file: u64)
+    rewind, _o_rewind => rewind_in(file: Ptr)
 }
 
 // ------------------------------------------------------ D894: the `_nolock`
@@ -1361,7 +1363,7 @@ fn fwrite_nolock_in(st: State, buffer: u64, size: u64, count: u64, file: u64) ->
 twin! {
     /// `size_t _fwrite_nolock(const void *buffer, size_t size, size_t count,
     /// FILE *stream)` (D894)
-    _fwrite_nolock, _o__fwrite_nolock => fwrite_nolock_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+    _fwrite_nolock, _o__fwrite_nolock => fwrite_nolock_in(buffer: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64
 }
 
 fn fread_nolock_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
@@ -1378,7 +1380,7 @@ fn fread_nolock_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> 
 twin! {
     /// `size_t _fread_nolock(void *buffer, size_t size, size_t count, FILE
     /// *stream)` (D894)
-    _fread_nolock, _o__fread_nolock => fread_nolock_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+    _fread_nolock, _o__fread_nolock => fread_nolock_in(buffer: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64
 }
 
 /// `fread_s` and `_fread_nolock_s` (D894, Learn "fread_s"): a size or count
@@ -1413,7 +1415,7 @@ fn fread_s_in(st: State, buffer: u64, buffer_size: u64, size: u64, count: u64, f
 twin! {
     /// `size_t fread_s(void *buffer, size_t bufferSize, size_t elementSize,
     /// size_t count, FILE *stream)` (D894)
-    fread_s, _o_fread_s => fread_s_in(buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64
+    fread_s, _o_fread_s => fread_s_in(buffer: Ptr, buffer_size: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64
 }
 
 fn fread_nolock_s_in(st: State, buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64 {
@@ -1424,7 +1426,7 @@ twin! {
     /// `size_t _fread_nolock_s(void *buffer, size_t bufferSize, size_t
     /// elementSize, size_t count, FILE *stream)` (D894)
     _fread_nolock_s, _o__fread_nolock_s =>
-        fread_nolock_s_in(buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64
+        fread_nolock_s_in(buffer: Ptr, buffer_size: Ptr, size: Ptr, count: Ptr, file: Ptr) -> u64
 }
 
 fn fclose_nolock_in(st: State, file: u64) -> i32 {
@@ -1434,7 +1436,7 @@ fn fclose_nolock_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int _fclose_nolock(FILE *stream)` (D894)
-    _fclose_nolock, _o__fclose_nolock => fclose_nolock_in(file: u64) -> i32
+    _fclose_nolock, _o__fclose_nolock => fclose_nolock_in(file: Ptr) -> i32
 }
 
 fn fflush_nolock_in(st: State, file: u64) -> i32 {
@@ -1447,7 +1449,7 @@ fn fflush_nolock_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `int _fflush_nolock(FILE *stream)` (D894)
-    _fflush_nolock, _o__fflush_nolock => fflush_nolock_in(file: u64) -> i32
+    _fflush_nolock, _o__fflush_nolock => fflush_nolock_in(file: Ptr) -> i32
 }
 
 fn fseek_nolock_in(st: State, file: u64, offset: i32, origin: i32) -> i32 {
@@ -1456,7 +1458,7 @@ fn fseek_nolock_in(st: State, file: u64, offset: i32, origin: i32) -> i32 {
 
 twin! {
     /// `int _fseek_nolock(FILE *stream, long offset, int origin)` (D894)
-    _fseek_nolock, _o__fseek_nolock => fseek_nolock_in(file: u64, offset: i32, origin: i32) -> i32
+    _fseek_nolock, _o__fseek_nolock => fseek_nolock_in(file: Ptr, offset: i32, origin: i32) -> i32
 }
 
 fn fseeki64_nolock_in(st: State, file: u64, offset: i64, origin: i32) -> i32 {
@@ -1465,7 +1467,7 @@ fn fseeki64_nolock_in(st: State, file: u64, offset: i64, origin: i32) -> i32 {
 
 twin! {
     /// `int _fseeki64_nolock(FILE *stream, __int64 offset, int origin)` (D894)
-    _fseeki64_nolock, _o__fseeki64_nolock => fseeki64_nolock_in(file: u64, offset: i64, origin: i32) -> i32
+    _fseeki64_nolock, _o__fseeki64_nolock => fseeki64_nolock_in(file: Ptr, offset: i64, origin: i32) -> i32
 }
 
 fn ftell_nolock_in(st: State, file: u64) -> i32 {
@@ -1474,7 +1476,7 @@ fn ftell_nolock_in(st: State, file: u64) -> i32 {
 
 twin! {
     /// `long _ftell_nolock(FILE *stream)` (D894)
-    _ftell_nolock, _o__ftell_nolock => ftell_nolock_in(file: u64) -> i32
+    _ftell_nolock, _o__ftell_nolock => ftell_nolock_in(file: Ptr) -> i32
 }
 
 fn ftelli64_nolock_in(st: State, file: u64) -> i64 {
@@ -1483,17 +1485,17 @@ fn ftelli64_nolock_in(st: State, file: u64) -> i64 {
 
 twin! {
     /// `__int64 _ftelli64_nolock(FILE *stream)` (D894)
-    _ftelli64_nolock, _o__ftelli64_nolock => ftelli64_nolock_in(file: u64) -> i64
+    _ftelli64_nolock, _o__ftelli64_nolock => ftelli64_nolock_in(file: Ptr) -> i64
 }
 
 twin! {
     /// `int _getc_nolock(FILE *stream)` (D894): `_fgetc_nolock`.
-    _getc_nolock, _o__getc_nolock => fgetc_nolock_in(file: u64) -> i32
+    _getc_nolock, _o__getc_nolock => fgetc_nolock_in(file: Ptr) -> i32
 }
 
 twin! {
     /// `int _putc_nolock(int c, FILE *stream)` (D894): `_fputc_nolock`.
-    _putc_nolock, _o__putc_nolock => fputc_nolock_in(c: i32, file: u64) -> i32
+    _putc_nolock, _o__putc_nolock => fputc_nolock_in(c: i32, file: Ptr) -> i32
 }
 
 fn ungetc_nolock_in(st: State, c: i32, file: u64) -> i32 {
@@ -1502,7 +1504,7 @@ fn ungetc_nolock_in(st: State, c: i32, file: u64) -> i32 {
 
 twin! {
     /// `int _ungetc_nolock(int c, FILE *stream)` (D894)
-    _ungetc_nolock, _o__ungetc_nolock => ungetc_nolock_in(c: i32, file: u64) -> i32
+    _ungetc_nolock, _o__ungetc_nolock => ungetc_nolock_in(c: i32, file: Ptr) -> i32
 }
 
 fn ungetwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
@@ -1511,7 +1513,7 @@ fn ungetwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
 
 twin! {
     /// `wint_t _ungetwc_nolock(wint_t c, FILE *stream)` (D894)
-    _ungetwc_nolock, _o__ungetwc_nolock => ungetwc_nolock_in(c: u16, file: u64) -> u16
+    _ungetwc_nolock, _o__ungetwc_nolock => ungetwc_nolock_in(c: u16, file: Ptr) -> u16
 }
 
 fn getwc_nolock_in(st: State, file: u64) -> u16 {
@@ -1520,12 +1522,12 @@ fn getwc_nolock_in(st: State, file: u64) -> u16 {
 
 twin! {
     /// `wint_t _fgetwc_nolock(FILE *stream)` (D894): `getwc`'s read.
-    _fgetwc_nolock, _o__fgetwc_nolock => getwc_nolock_in(file: u64) -> u16
+    _fgetwc_nolock, _o__fgetwc_nolock => getwc_nolock_in(file: Ptr) -> u16
 }
 
 twin! {
     /// `wint_t _getwc_nolock(FILE *stream)` (D894)
-    _getwc_nolock, _o__getwc_nolock => getwc_nolock_in(file: u64) -> u16
+    _getwc_nolock, _o__getwc_nolock => getwc_nolock_in(file: Ptr) -> u16
 }
 
 fn putwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
@@ -1535,12 +1537,12 @@ fn putwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
 twin! {
     /// `wint_t _fputwc_nolock(wchar_t c, FILE *stream)` (D894): `fputwc`'s
     /// write.
-    _fputwc_nolock, _o__fputwc_nolock => putwc_nolock_in(c: u16, file: u64) -> u16
+    _fputwc_nolock, _o__fputwc_nolock => putwc_nolock_in(c: u16, file: Ptr) -> u16
 }
 
 twin! {
     /// `wint_t _putwc_nolock(wchar_t c, FILE *stream)` (D894)
-    _putwc_nolock, _o__putwc_nolock => putwc_nolock_in(c: u16, file: u64) -> u16
+    _putwc_nolock, _o__putwc_nolock => putwc_nolock_in(c: u16, file: Ptr) -> u16
 }
 
 // `stdin` and `stdout` of the one stream table (D888), as `getchar`.
@@ -1594,7 +1596,7 @@ twin! {
     /// `int _getw(FILE *stream)` (D894, Learn "_getw"): the next `int`'s four
     /// bytes, unconverted; `EOF` at the end or after an error (`feof` and
     /// `ferror` tell them from a stored -1).
-    _getw, _o__getw => getw_in(file: u64) -> i32
+    _getw, _o__getw => getw_in(file: Ptr) -> i32
 }
 
 fn putw_in(st: State, value: i32, file: u64) -> i32 {
@@ -1607,7 +1609,7 @@ fn putw_in(st: State, value: i32, file: u64) -> i32 {
 twin! {
     /// `int _putw(int binint, FILE *stream)` (D894, Learn "_putw"): its four
     /// bytes, unconverted; `binint`, or `EOF` after an error.
-    _putw, _o__putw => putw_in(value: i32, file: u64) -> i32
+    _putw, _o__putw => putw_in(value: i32, file: Ptr) -> i32
 }
 
 fn putws_in(st: State, text: u64) -> i32 {
@@ -1636,7 +1638,7 @@ twin! {
     /// string and a newline on `stdout`, each unit as `fputwc` writes it;
     /// 0, or `WEOF` after an error. A NULL string is an invalid parameter
     /// (`EINVAL`, `WEOF`).
-    _putws, _o__putws => putws_in(text: u64) -> i32
+    _putws, _o__putws => putws_in(text: Ptr) -> i32
 }
 
 /// Read a line of `stdin` into `buffer` (`unit`-byte units, at most `room`
@@ -1715,7 +1717,7 @@ fn gets_in(st: State, buffer: u64) -> u64 {
 
 twin! {
     /// `char *gets(char *buffer)` (D894)
-    gets, _o_gets => gets_in(buffer: u64) -> u64
+    gets, _o_gets => gets_in(buffer: Ptr) -> u64
 }
 
 fn getws_in(st: State, buffer: u64) -> u64 {
@@ -1724,7 +1726,7 @@ fn getws_in(st: State, buffer: u64) -> u64 {
 
 twin! {
     /// `wchar_t *_getws(wchar_t *buffer)` (D894)
-    _getws, _o__getws => getws_in(buffer: u64) -> u64
+    _getws, _o__getws => getws_in(buffer: Ptr) -> u64
 }
 
 /// `gets_s` and `_getws_s` (D894, Learn "gets_s, _getws_s"): a NULL buffer,
@@ -1763,7 +1765,7 @@ fn gets_s_in(st: State, buffer: u64, size: u64) -> u64 {
 
 twin! {
     /// `char *gets_s(char *buffer, size_t sizeInCharacters)` (D894)
-    gets_s, _o_gets_s => gets_s_in(buffer: u64, size: u64) -> u64
+    gets_s, _o_gets_s => gets_s_in(buffer: Ptr, size: Ptr) -> u64
 }
 
 fn getws_s_in(st: State, buffer: u64, size: u64) -> u64 {
@@ -1772,7 +1774,7 @@ fn getws_s_in(st: State, buffer: u64, size: u64) -> u64 {
 
 twin! {
     /// `wchar_t *_getws_s(wchar_t *buffer, size_t sizeInCharacters)` (D894)
-    _getws_s, _o__getws_s => getws_s_in(buffer: u64, size: u64) -> u64
+    _getws_s, _o__getws_s => getws_s_in(buffer: Ptr, size: Ptr) -> u64
 }
 
 // ------------------------------------------------------------- opening
@@ -1921,7 +1923,7 @@ fn wfopen_in(st: State, path: u64, mode: u64) -> u64 {
 twin! {
     /// `FILE *_wfopen(const wchar_t *path, const wchar_t *mode)`: the twin
     /// opens in the OS state's `_fmode` (D888) into the one stream table.
-    _wfopen, _o__wfopen => wfopen_in(path: u64, mode: u64) -> u64
+    _wfopen, _o__wfopen => wfopen_in(path: Ptr, mode: Ptr) -> u64
 }
 
 // The narrow-name opens and their OS-mode twins (D888, D890): the twin
@@ -1944,7 +1946,7 @@ fn fopen_in(st: State, path: u64, mode: u64) -> u64 {
 
 twin! {
     /// `FILE *fopen(const char *path, const char *mode)`
-    fopen, _o_fopen => fopen_in(path: u64, mode: u64) -> u64
+    fopen, _o_fopen => fopen_in(path: Ptr, mode: Ptr) -> u64
 }
 
 fn fopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
@@ -1952,13 +1954,13 @@ fn fopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
         return invalid::fail_in(st, EINVAL);
     }
     let f = fopen_in(st, path, mode);
-    ptr::write_u64(result, f);
+    ptr::write_ptr(result, f);
     if f == 0 { errno::get_in(st) } else { 0 }
 }
 
 twin! {
     /// `errno_t fopen_s(FILE **result, const char *path, const char *mode)`
-    fopen_s, _o_fopen_s => fopen_s_in(result: u64, path: u64, mode: u64) -> i32
+    fopen_s, _o_fopen_s => fopen_s_in(result: Ptr, path: Ptr, mode: Ptr) -> i32
 }
 
 fn wfopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
@@ -1966,7 +1968,7 @@ fn wfopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
         return invalid::fail_in(st, EINVAL);
     }
     let f = wfopen_in(st, path, mode);
-    ptr::write_u64(result, f);
+    ptr::write_ptr(result, f);
     if f == 0 { errno::get_in(st) } else { 0 }
 }
 
@@ -1974,7 +1976,7 @@ twin! {
     /// `errno_t _wfopen_s(FILE **result, const wchar_t *path, const wchar_t
     /// *mode)` (D764): `_wfopen`, the stream in `*result`. The twin was an
     /// alias; it is `_o__wfopen`'s now (D888).
-    _wfopen_s, _o__wfopen_s => wfopen_s_in(result: u64, path: u64, mode: u64) -> i32
+    _wfopen_s, _o__wfopen_s => wfopen_s_in(result: Ptr, path: Ptr, mode: Ptr) -> i32
 }
 
 /// The `CreateFileW` sharing for a `_fsopen` share flag (`_SH_DENYRW`,
@@ -2007,7 +2009,7 @@ fn fsopen_in(st: State, path: u64, mode: u64, shflag: i32) -> u64 {
 twin! {
     /// `FILE *_fsopen(const char *path, const char *mode, int shflag)`: `fopen`
     /// with the sharing `shflag` asks for (D182).
-    _fsopen, _o__fsopen => fsopen_in(path: u64, mode: u64, shflag: i32) -> u64
+    _fsopen, _o__fsopen => fsopen_in(path: Ptr, mode: Ptr, shflag: i32) -> u64
 }
 
 fn wfsopen_in(st: State, path: u64, mode: u64, shflag: i32) -> u64 {
@@ -2023,7 +2025,7 @@ twin! {
     /// `FILE *_wfsopen(const wchar_t *filename, const wchar_t *mode, int
     /// shflag)` (D772): `_fsopen` with a wide name and mode. The twin was an
     /// alias; it opens in the OS state's `_fmode` now (D888).
-    _wfsopen, _o__wfsopen => wfsopen_in(path: u64, mode: u64, shflag: i32) -> u64
+    _wfsopen, _o__wfsopen => wfsopen_in(path: Ptr, mode: Ptr, shflag: i32) -> u64
 }
 
 /// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
@@ -2035,10 +2037,10 @@ fn freopen_s_in(st: State, result: u64, path: u64, mode: u64, file: u64) -> i32 
     if result == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    ptr::write_u64(result, 0);
+    ptr::write_ptr(result, 0);
     let e = reopen(st, path, mode, file, false);
     if e == 0 {
-        ptr::write_u64(result, file);
+        ptr::write_ptr(result, file);
     }
     e
 }
@@ -2046,7 +2048,7 @@ fn freopen_s_in(st: State, result: u64, path: u64, mode: u64, file: u64) -> i32 
 twin! {
     /// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
     /// FILE *stream)`: see [`freopen_s_in`].
-    freopen_s, _o_freopen_s => freopen_s_in(result: u64, path: u64, mode: u64, file: u64) -> i32
+    freopen_s, _o_freopen_s => freopen_s_in(result: Ptr, path: Ptr, mode: Ptr, file: Ptr) -> i32
 }
 
 /// `freopen_s` after `result`: 0 or the error in `st`, with a narrow or
@@ -2115,7 +2117,7 @@ fn freopen_in(st: State, path: u64, mode: u64, file: u64) -> u64 {
 twin! {
     /// `FILE *freopen(const char *path, const char *mode, FILE *stream)`: the
     /// twin reopens in the OS state's `_fmode` and file code page (D888, D890).
-    freopen, _o_freopen => freopen_in(path: u64, mode: u64, file: u64) -> u64
+    freopen, _o_freopen => freopen_in(path: Ptr, mode: Ptr, file: Ptr) -> u64
 }
 
 fn wfreopen_in(st: State, path: u64, mode: u64, file: u64) -> u64 {
@@ -2125,7 +2127,7 @@ fn wfreopen_in(st: State, path: u64, mode: u64, file: u64) -> u64 {
 twin! {
     /// `FILE *_wfreopen(const wchar_t *path, const wchar_t *mode, FILE
     /// *stream)`: the twin reopens in the OS state's `_fmode` (D888).
-    _wfreopen, _o__wfreopen => wfreopen_in(path: u64, mode: u64, file: u64) -> u64
+    _wfreopen, _o__wfreopen => wfreopen_in(path: Ptr, mode: Ptr, file: Ptr) -> u64
 }
 
 fn fdopen_in(st: State, fd: i32, mode: u64) -> u64 {
@@ -2142,7 +2144,7 @@ fn fdopen_in(st: State, fd: i32, mode: u64) -> u64 {
 twin! {
     /// `FILE *_fdopen(int fd, const char *mode)`: a stream over `fd`, in the
     /// one stream table (D888); the twin reports in the OS state.
-    _fdopen, _o__fdopen => fdopen_in(fd: i32, mode: u64) -> u64
+    _fdopen, _o__fdopen => fdopen_in(fd: i32, mode: Ptr) -> u64
 }
 
 /// `_wfdopen` (D893, Learn "_fdopen, _wfdopen"): `_fdopen` with a wide
@@ -2161,7 +2163,7 @@ fn wfdopen_in(st: State, fd: i32, mode: u64) -> u64 {
 twin! {
     /// `FILE *_wfdopen(int fd, const wchar_t *mode)`: see [`wfdopen_in`]; the
     /// twin parses the mode with the OS state's `_fmode` (D888).
-    _wfdopen, _o__wfdopen => wfdopen_in(fd: i32, mode: u64) -> u64
+    _wfdopen, _o__wfdopen => wfdopen_in(fd: i32, mode: Ptr) -> u64
 }
 
 /// `_wfreopen_s` (D893): `freopen_s` with a wide name and mode.
@@ -2169,10 +2171,10 @@ fn wfreopen_s_in(st: State, result: u64, path: u64, mode: u64, file: u64) -> i32
     if result == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    ptr::write_u64(result, 0);
+    ptr::write_ptr(result, 0);
     let e = reopen(st, path, mode, file, true);
     if e == 0 {
-        ptr::write_u64(result, file);
+        ptr::write_ptr(result, file);
     }
     e
 }
@@ -2181,7 +2183,7 @@ twin! {
     /// `errno_t _wfreopen_s(FILE **result, const wchar_t *path, const wchar_t
     /// *mode, FILE *stream)`: see [`wfreopen_s_in`]; the twin reopens in the
     /// OS state's `_fmode` (D888).
-    _wfreopen_s, _o__wfreopen_s => wfreopen_s_in(result: u64, path: u64, mode: u64, file: u64) -> i32
+    _wfreopen_s, _o__wfreopen_s => wfreopen_s_in(result: Ptr, path: Ptr, mode: Ptr, file: Ptr) -> i32
 }
 
 /// The length of the root of the wide path `p`: `X:` or `\\server\share`
@@ -2282,14 +2284,14 @@ fn tmpfile_s_in(st: State, out: u64) -> i32 {
         return invalid::fail_in(st, EINVAL);
     }
     let f = open_temp(st);
-    ptr::write_u64(out, f);
+    ptr::write_ptr(out, f);
     if f == 0 { errno::get_in(st) } else { 0 }
 }
 
 twin! {
     /// `errno_t tmpfile_s(FILE **pFilePtr)`: see [`tmpfile_s_in`]; the twin's
     /// stream is in the one stream table (D888), its errors in the OS state.
-    tmpfile_s, _o_tmpfile_s => tmpfile_s_in(out: u64) -> i32
+    tmpfile_s, _o_tmpfile_s => tmpfile_s_in(out: Ptr) -> i32
 }
 
 /// `FILE *tmpfile(void)` (D913, Learn "tmpfile"): `tmpfile_s`'s stream, or
@@ -2421,13 +2423,13 @@ fn wtmpnam_s_in(st: State, str: u64, size: u64) -> i32 {
 twin! {
     /// `errno_t tmpnam_s(char *str, size_t sizeInChars)`: see
     /// [`tmpnam_s_at`].
-    tmpnam_s, _o_tmpnam_s => tmpnam_s_in(str: u64, size: u64) -> i32
+    tmpnam_s, _o_tmpnam_s => tmpnam_s_in(str: Ptr, size: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _wtmpnam_s(wchar_t *str, size_t sizeInChars)`: see
     /// [`tmpnam_s_at`].
-    _wtmpnam_s, _o__wtmpnam_s => wtmpnam_s_in(str: u64, size: u64) -> i32
+    _wtmpnam_s, _o__wtmpnam_s => wtmpnam_s_in(str: Ptr, size: Ptr) -> i32
 }
 
 /// `int _set_printf_count_output(int enable)`: returns the old setting.

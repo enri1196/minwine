@@ -1092,7 +1092,9 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         // Names only the 32-bit DLL has (D1118); it has them all.
         let own32 =
             std::fs::read_to_string(root.join("guest-dlls").join(lib).join("exports32.def")).unwrap_or_default();
-        for name in own32.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')) {
+        for line in own32.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')) {
+            // `Name = ntdll.Name`: a forwarder (D1132).
+            let name = line.split('=').next().unwrap_or(line).trim();
             if !built.contains(name) {
                 errs.push(format!("syswow64: {dll} does not export {name}, but its exports32.def lists it"));
             }

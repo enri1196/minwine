@@ -6,6 +6,7 @@
 
 use crt::strto;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 use crate::errno::{self, EINVAL, ERANGE};
 
@@ -15,7 +16,7 @@ fn at8(s: u64) -> impl Fn(usize) -> u32 {
 
 fn integer(s: u64, end: u64, base: i32, signed: bool, bits: u32) -> u64 {
     if end != 0 {
-        ptr::write_u64(end, s);
+        ptr::write_ptr(end, s);
     }
     if s == 0 || base == 1 || !(0..=36).contains(&base) {
         errno::set(EINVAL);
@@ -23,7 +24,7 @@ fn integer(s: u64, end: u64, base: i32, signed: bool, bits: u32) -> u64 {
     }
     let r = strto::int(at8(s), base as u32, signed, bits);
     if end != 0 && r.end > 0 {
-        ptr::write_u64(end, s + r.end as u64);
+        ptr::write_ptr(end, s + r.end as u64);
     }
     if r.overflow {
         errno::set(ERANGE);
@@ -50,13 +51,15 @@ strtoi! {
 
 /// `int atoi(const char *s)`
 #[unsafe(no_mangle)]
-pub extern "C" fn atoi(s: u64) -> i32 {
+pub extern "C" fn atoi(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     integer(s, 0, 10, true, 32) as i32
 }
 
 /// `double atof(const char *s)`
 #[unsafe(no_mangle)]
-pub extern "C" fn atof(s: u64) -> f64 {
+pub extern "C" fn atof(s: Ptr) -> f64 {
+    let s = nt_types::wide(s);
     if s == 0 {
         errno::set(EINVAL);
         return 0.0;

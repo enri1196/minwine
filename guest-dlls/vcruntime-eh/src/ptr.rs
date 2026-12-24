@@ -13,7 +13,39 @@
 #[macro_export]
 macro_rules! assembly {
     ($rt:ty) => {
-        #[cfg(windows)]
+        // `__CxxFrameHandler3(record, frame, context, dc)` (cdecl), the x86
+        // one (D1132): the function's `FuncInfo` is in EAX and goes to the
+        // handler as its fifth argument. Tables of every version have the
+        // same reader, so the two older names are the same function.
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!(
+            r#"
+    .text
+    .globl ___CxxFrameHandler
+    .globl ___CxxFrameHandler2
+    .globl ___CxxFrameHandler3
+    .p2align 4
+___CxxFrameHandler:
+___CxxFrameHandler2:
+___CxxFrameHandler3:
+    push eax
+    push dword ptr [esp + 20]
+    push dword ptr [esp + 20]
+    push dword ptr [esp + 20]
+    push dword ptr [esp + 20]
+    call {handler}
+    add esp, 20
+    ret
+
+    .section .drectve,"yni"
+    .ascii " -export:__CxxFrameHandler"
+    .ascii " -export:__CxxFrameHandler2"
+    .ascii " -export:__CxxFrameHandler3"
+    .text
+"#,
+            handler = sym $crate::eh32::frame_handler::<$rt>,
+        );
+        #[cfg(all(windows, target_arch = "x86_64"))]
         core::arch::global_asm!(
             r#"
     .text
@@ -81,7 +113,7 @@ minwine_vcr_catch:
     };
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 unsafe extern "system" {
     fn minwine_vcr_guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64;
     fn minwine_vcr_catch(record: u64) -> u64;
@@ -89,6 +121,7 @@ unsafe extern "system" {
 
 /// Call guest code `f(a, b, c)` in a frame that terminates the process if
 /// a C++ exception leaves it (D165).
+#[cfg(not(target_arch = "x86"))]
 pub fn guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64 {
     #[cfg(windows)]
     {
@@ -106,6 +139,7 @@ pub fn guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64 {
 }
 
 /// The address of the consolidation callback.
+#[cfg(not(target_arch = "x86"))]
 pub fn catch_callback() -> u64 {
     #[cfg(windows)]
     {

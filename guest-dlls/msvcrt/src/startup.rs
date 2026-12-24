@@ -10,9 +10,11 @@
 //! `GetCommandLineA` by `crt::argv` on the first `__getmainargs`.
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crt::argv::{self, ArgSink};
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, PTR_BYTES};
+use guest_common::sync::AtomicPointer;
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::heap;
@@ -29,7 +31,7 @@ const CP_ACP: u32 = 0;
 /// `__getmainargs`.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static __initenv: AtomicU64 = AtomicU64::new(0);
+pub static __initenv: AtomicPointer = AtomicPointer::new(0);
 
 /// `_commode` (`int`): the default commit mode of new streams, 0 (no
 /// `_IOCOMMIT`). Startup code may overwrite it.
@@ -41,13 +43,13 @@ pub static _commode: AtomicI32 = AtomicI32::new(0);
 /// builds it, as on Windows, whose msvcrt builds argv there too.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static __argv: AtomicU64 = AtomicU64::new(0);
+pub static __argv: AtomicPointer = AtomicPointer::new(0);
 
 /// `_acmdln` (`char *`): the command line, `GetCommandLineA`'s string
 /// itself, stored at process attach as Windows' msvcrt does.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static _acmdln: AtomicU64 = AtomicU64::new(0);
+pub static _acmdln: AtomicPointer = AtomicPointer::new(0);
 
 /// `_UNKNOWN_APP` until the startup code says `_CONSOLE_APP` (1) or
 /// `_GUI_APP` (2).
@@ -63,7 +65,7 @@ static ARGV: AtomicU64 = AtomicU64::new(0);
 /// (which `__getmainargs` hands to `main`) and its strings stay valid.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static _environ: AtomicU64 = AtomicU64::new(0);
+pub static _environ: AtomicPointer = AtomicPointer::new(0);
 /// The table built at process attach.
 static INITIAL_ENVIRON: AtomicU64 = AtomicU64::new(0);
 /// `_ENV_LOCK`, the lock-table entry around the environment.
@@ -105,7 +107,7 @@ impl ArgSink for Count {
 
 /// Entry `k` of the NULL-terminated pointer table at `table` (`argv`,
 /// `environ`).
-fn table_slot(table: u64, k: u64) -> GuestPtr<u64> {
+fn table_slot(table: u64, k: u64) -> GuestPtr<Ptr> {
     GuestPtr::new(table).add(k as usize)
 }
 
@@ -123,7 +125,7 @@ impl ArgSink for Fill {
     }
     fn end(&mut self) {
         self.unit(0);
-        table_slot(self.table, self.index).write(self.start);
+        table_slot(self.table, self.index).write(nt_types::narrow(self.start));
         self.index += 1;
         self.start = self.pos;
     }
@@ -136,7 +138,7 @@ fn build_argv() -> Option<(u64, u64)> {
     let at = |i: usize| u32::from(GuestPtr::<u8>::new(line).add(i).read());
     let mut count = Count::default();
     argv::split(at, &mut count);
-    let table_size = 8 * (count.args + 1);
+    let table_size = PTR_BYTES * (count.args + 1);
     let block = heap::alloc(table_size + count.bytes, false);
     if block == 0 {
         return None;
@@ -170,14 +172,18 @@ fn argv_table() -> Option<u64> {
 /// allocated. `doWildCard` is accepted; wildcard expansion is not done
 /// yet (Task 19), so the arguments are always unexpanded.
 #[unsafe(no_mangle)]
-pub extern "C" fn __getmainargs(pargc: u64, pargv: u64, penvp: u64, _do_wildcard: i32, startinfo: u64) -> i32 {
+pub extern "C" fn __getmainargs(pargc: Ptr, pargv: Ptr, penvp: Ptr, _do_wildcard: i32, startinfo: Ptr) -> i32 {
+    let pargc = nt_types::wide(pargc);
+    let pargv = nt_types::wide(pargv);
+    let penvp = nt_types::wide(penvp);
+    let startinfo = nt_types::wide(startinfo);
     let built = argv_table();
     if let Some(table) = built {
         __argv.store(table, Ordering::Release);
     }
     ptr::write_u32(pargc, ARGC.load(Ordering::Acquire) as u32);
-    ptr::write_u64(pargv, built.unwrap_or(0));
-    ptr::write_u64(penvp, INITIAL_ENVIRON.load(Ordering::Acquire));
+    ptr::write_ptr(pargv, built.unwrap_or(0));
+    ptr::write_ptr(penvp, INITIAL_ENVIRON.load(Ordering::Acquire));
     if built.is_none() {
         return -1;
     }
@@ -195,14 +201,16 @@ pub extern "C" fn __getmainargs(pargc: u64, pargv: u64, penvp: u64, _do_wildcard
 /// `void _initterm(_PVFV *first, _PVFV *last)`: each non-NULL entry of
 /// `first..last`, in order.
 #[unsafe(no_mangle)]
-pub extern "C" fn _initterm(first: u64, last: u64) {
+pub extern "C" fn _initterm(first: Ptr, last: Ptr) {
+    let first = nt_types::wide(first);
+    let last = nt_types::wide(last);
     let mut p = first;
     while p < last {
-        let f = ptr::read_u64(p);
+        let f = ptr::read_ptr(p);
         if f != 0 {
-            ptr::call0(f);
+            ptr::cdecl::call0(f);
         }
-        p += 8;
+        p += PTR_BYTES;
     }
 }
 
@@ -216,7 +224,7 @@ fn free_table(table: u64) {
         if s == 0 {
             break;
         }
-        heap::release(s);
+        heap::release(nt_types::wide(s));
         k += 1;
     }
     heap::release(table);
@@ -250,7 +258,7 @@ fn build_environment() -> Option<u64> {
         n += 1;
         true
     });
-    let table = heap::alloc(8 * (n + 1), true);
+    let table = heap::alloc(PTR_BYTES * (n + 1), true);
     if table == 0 {
         FreeEnvironmentStringsW(block);
         return None;
@@ -263,7 +271,7 @@ fn build_environment() -> Option<u64> {
             return false;
         }
         WideCharToMultiByte(CP_ACP, 0, s, -1, copy, size, 0, 0);
-        table_slot(table, i).write(copy);
+        table_slot(table, i).write(nt_types::narrow(copy));
         i += 1;
         true
     });
@@ -298,7 +306,7 @@ fn find(table: u64, name: u64, len: u64) -> (u64, bool) {
         if entry == 0 {
             return (k, false);
         }
-        let (e, n) = (GuestPtr::<u8>::new(entry), GuestPtr::<u8>::new(name));
+        let (e, n) = (GuestPtr::<u8>::new(nt_types::wide(entry)), GuestPtr::<u8>::new(name));
         let same = (0..len as usize).all(|i| e.add(i).read().eq_ignore_ascii_case(&n.add(i).read()));
         if same && e.add(len as usize).read() == b'=' {
             return (k, true);
@@ -310,7 +318,8 @@ fn find(table: u64, name: u64, len: u64) -> (u64, bool) {
 /// `char *getenv(const char *name)`: the value in msvcrt's copy, the
 /// name compared without ASCII case; NULL if there is none.
 #[unsafe(no_mangle)]
-pub extern "C" fn getenv(name: u64) -> u64 {
+pub extern "C" fn getenv(name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         errno::set(EINVAL);
         return 0;
@@ -319,17 +328,17 @@ pub extern "C" fn getenv(name: u64) -> u64 {
     lock::_lock(ENV_LOCK);
     let table = _environ.load(Ordering::Acquire);
     let r = match find(table, name, len) {
-        (k, true) if table != 0 => table_slot(table, k).read() + len + 1,
+        (k, true) if table != 0 => table_slot(table, k).read() + nt_types::narrow(len) + 1,
         _ => 0,
     };
     lock::_unlock(ENV_LOCK);
-    r
+    nt_types::wide(r)
 }
 
 /// Whether `s` is one of the strings of the table built at attach.
 fn initial_string(s: u64) -> bool {
     let initial = INITIAL_ENVIRON.load(Ordering::Acquire);
-    (0..).map(|k| table_slot(initial, k).read()).take_while(|&e| e != 0).any(|e| e == s)
+    (0..).map(|k| table_slot(initial, k).read()).take_while(|&e| e != 0).any(|e| e == nt_types::narrow(s))
 }
 
 /// Set (or with an empty value, remove) the OS variable `NAME=value` at
@@ -354,7 +363,8 @@ fn set_os_variable(entry: u64, len: u64) {
 /// in msvcrt's copy and the OS environment; `NAME=` removes it. 0, or -1
 /// for a string without a name or an `=`, or when memory runs out.
 #[unsafe(no_mangle)]
-pub extern "C" fn _putenv(text: u64) -> i32 {
+pub extern "C" fn _putenv(text: Ptr) -> i32 {
+    let text = nt_types::wide(text);
     if text == 0 {
         errno::set(EINVAL);
         return -1;
@@ -377,7 +387,7 @@ pub extern "C" fn _putenv(text: u64) -> i32 {
     let count = (k..).take_while(|&i| table_slot(old, i).read() != 0).count() as u64 + k;
     // A new table each time, so the one at attach stays as main saw it.
     let size = count + if found || remove { 1 } else { 2 };
-    let table = heap::alloc(8 * size, true);
+    let table = heap::alloc(PTR_BYTES * size, true);
     if table == 0 {
         lock::_unlock(ENV_LOCK);
         heap::release(copy);
@@ -388,20 +398,20 @@ pub extern "C" fn _putenv(text: u64) -> i32 {
     for i in 0..count {
         let e = table_slot(old, i).read();
         if found && i == k {
-            if !initial_string(e) {
-                heap::release(e);
+            if !initial_string(nt_types::wide(e)) {
+                heap::release(nt_types::wide(e));
             }
             if remove {
                 continue;
             }
-            table_slot(table, j).write(copy);
+            table_slot(table, j).write(nt_types::narrow(copy));
         } else {
             table_slot(table, j).write(e);
         }
         j += 1;
     }
     if !found && !remove {
-        table_slot(table, j).write(copy);
+        table_slot(table, j).write(nt_types::narrow(copy));
     }
     _environ.store(table, Ordering::Release);
     if old != INITIAL_ENVIRON.load(Ordering::Acquire) {

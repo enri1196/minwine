@@ -3,8 +3,10 @@
 //! `__RTDynamicCast`, over `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
 //! contract (D14): a bad record faults in the caller, as on Windows.
 
+use crt::cxxeh::rtti::Arch;
 use crt::cxxeh::{Mem, rtti};
-use guest_common::ptr::{copy, read_u64};
+use guest_common::ptr::{copy, read_ptr};
+use nt_types::Ptr;
 
 use crate::imports;
 
@@ -20,25 +22,29 @@ impl Mem for Guest {
 
 /// `size_t __std_type_info_hash(const __std_type_info_data *data)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_hash(data: u64) -> u64 {
-    rtti::type_info_hash(&Guest, data).unwrap_or_else(vcruntime_eh::eh::bad)
+pub extern "C" fn __std_type_info_hash(data: Ptr) -> u64 {
+    let data = nt_types::wide(data);
+    rtti::type_info_hash(&Guest, Arch::OWN, data).unwrap_or_else(vcruntime_eh::bad)
 }
 
 /// `int __std_type_info_compare(const __std_type_info_data *lhs, const
 /// __std_type_info_data *rhs)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_compare(lhs: u64, rhs: u64) -> i32 {
-    rtti::type_info_compare(&Guest, lhs, rhs).unwrap_or_else(vcruntime_eh::eh::bad)
+pub extern "C" fn __std_type_info_compare(lhs: Ptr, rhs: Ptr) -> i32 {
+    let lhs = nt_types::wide(lhs);
+    let rhs = nt_types::wide(rhs);
+    rtti::type_info_compare(&Guest, Arch::OWN, lhs, rhs).unwrap_or_else(vcruntime_eh::bad)
 }
 
 /// `void __std_type_info_destroy_list(__type_info_node *root)`: free the
 /// cached names on the list, an `SLIST_HEADER` flushed at once. The nodes
 /// are `malloc`'s (`__std_type_info_name` allocates them).
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_destroy_list(root: u64) {
+pub extern "C" fn __std_type_info_destroy_list(root: Ptr) {
+    let root = nt_types::wide(root);
     let mut node = imports::RtlInterlockedFlushSList(root);
     while node != 0 {
-        let next = read_u64(node);
+        let next = read_ptr(node);
         imports::free(node);
         node = next;
     }
@@ -48,7 +54,9 @@ pub extern "C" fn __std_type_info_destroy_list(root: u64) {
 /// __type_info_node *root)` (D897): guest-common's core with `malloc`'s
 /// nodes, as ucrtbase's export.
 #[unsafe(no_mangle)]
-pub extern "C" fn __std_type_info_name(data: u64, root: u64) -> u64 {
+pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
+    let data = nt_types::wide(data);
+    let root = nt_types::wide(root);
     guest_common::typeinfo::name(data, root, imports::malloc, imports::free, |h, e| {
         imports::RtlInterlockedPushEntrySList(h, e);
     })
@@ -60,11 +68,14 @@ pub extern "C" fn __std_type_info_name(data: u64, root: u64) -> u64 {
 /// vcruntime140 cannot raise yet: it ends the process visibly
 /// (`STATUS_NOT_IMPLEMENTED`).
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTDynamicCast(inptr: u64, vf_delta: i32, src: u64, target: u64, is_reference: i32) -> u64 {
+pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: Ptr, is_reference: i32) -> u64 {
+    let inptr = nt_types::wide(inptr);
+    let src = nt_types::wide(src);
+    let target = nt_types::wide(target);
     if inptr == 0 {
         return 0;
     }
-    match rtti::dynamic_cast(&Guest, inptr, vf_delta, src, target).unwrap_or_else(vcruntime_eh::eh::bad) {
+    match rtti::dynamic_cast(&Guest, Arch::OWN, inptr, vf_delta, src, target).unwrap_or_else(vcruntime_eh::bad) {
         Some(p) => p,
         None if is_reference != 0 => guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED),
         None => 0,
@@ -80,9 +91,10 @@ pub extern "C" fn __RTDynamicCast(inptr: u64, vf_delta: i32, src: u64, target: u
 /// reference cast) and a bad locator as `__RTDynamicCast`'s does (`limit
 /// rtti-throw`).
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTtypeid(inptr: u64) -> u64 {
+pub extern "C" fn __RTtypeid(inptr: Ptr) -> u64 {
+    let inptr = nt_types::wide(inptr);
     if inptr == 0 {
         guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED);
     }
-    rtti::type_id(&Guest, inptr).unwrap_or_else(vcruntime_eh::eh::bad)
+    rtti::type_id(&Guest, Arch::OWN, inptr).unwrap_or_else(vcruntime_eh::bad)
 }

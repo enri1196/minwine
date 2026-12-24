@@ -48,6 +48,11 @@
 #include <wctype.h>
 #include <windows.h>
 
+// This program's file name; its 32-bit twin has another.
+#ifndef SELF
+#define SELF "m11_crt_slice3c.exe"
+#endif
+
 // The names mingw-w64 supplies itself or as macros, called in ucrtbase.
 static void *crt(const char *name) {
     return (void *)GetProcAddress(GetModuleHandleA("ucrtbase.dll"), name);
@@ -438,7 +443,7 @@ static int ends_with(const char *s, const char *tail) {
 
 static void test_startup(void) {
     char *p = NULL;
-    check(_get_pgmptr(&p) == 0 && p && ends_with(p, "m11_crt_slice3c.exe"), "_get_pgmptr: the executable");
+    check(_get_pgmptr(&p) == 0 && p && ends_with(p, SELF), "_get_pgmptr: the executable");
     check(*__p__pgmptr() == p, "__p__pgmptr: _pgmptr");
     char full[MAX_PATH];
     GetModuleFileNameA(NULL, full, MAX_PATH);

@@ -4,8 +4,8 @@
 #include "k32.h"
 #include <locale.h>
 #include <stddef.h>
-_Static_assert(sizeof(struct lconv)==152,"Windows 7+ legacy lconv wide tail");
-_Static_assert(offsetof(struct lconv,_W_negative_sign)==144,"wide tail offset");
+_Static_assert(sizeof(struct lconv)==(sizeof(void*)==8?152:80),"Windows 7+ legacy lconv wide tail");
+_Static_assert(offsetof(struct lconv,_W_negative_sign)==(sizeof(void*)==8?144:76),"wide tail offset");
 typedef char *(__cdecl *set_fn)(int,const char *);
 typedef struct lconv *(__cdecl *conv_fn)(void);
 typedef LONGLONG (__cdecl *time_fn)(LONGLONG *);

@@ -238,6 +238,7 @@ mod x86 {
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
+        fn RtlUnwind(target: u32, target_ip: u32, record: u32, value: u32);
         fn DbgUiRemoteBreakin(context: u32) -> !;
     }
 
@@ -278,6 +279,16 @@ mod x86 {
         unsafe { minwine_load_context32(context as u32) }
     }
 
+    /// `RtlUnwind(target, NULL, NULL, 0)` through the export, which continues
+    /// at this caller: every frame inside `target` unwound, and `target` at
+    /// the head of the chain (D1132).
+    pub fn rtl_unwind32(target: u32) {
+        // SAFETY: the export takes four stdcall arguments and comes back as a
+        // call does, its registers restored; the handlers it calls are guest
+        // code under the guest-pointer contract.
+        unsafe { RtlUnwind(target, 0, 0, 0) }
+    }
+
     /// `RtlRaiseException(record)` through the export, which captures this
     /// caller's context and returns if a handler continues execution.
     pub fn raise_exception32(record: u32) {
@@ -315,6 +326,30 @@ core::arch::global_asm!(
     "    add rsp, 56",
     "    ret",
     "    .seh_endproc",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:_snwprintf_s\"",
+    "    .text",
+    target = sym crate::message::snwprintf_s_va,
+);
+
+// The same on x86 (cdecl), where the arguments are on the stack already:
+// the four fixed ones again, then the address of the fifth slot (D1132).
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl __snwprintf_s",
+    "    .def __snwprintf_s; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "__snwprintf_s:",
+    "    lea eax, [esp + 20]",
+    "    push eax",
+    "    push dword ptr [esp + 20]",
+    "    push dword ptr [esp + 20]",
+    "    push dword ptr [esp + 20]",
+    "    push dword ptr [esp + 20]",
+    "    call {target}",
+    "    add esp, 20",
+    "    ret",
     "    .section .drectve,\"yni\"",
     "    .ascii \" -export:_snwprintf_s\"",
     "    .text",

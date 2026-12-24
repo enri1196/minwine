@@ -4,17 +4,17 @@
 
 use crt::cxxeh::undname;
 
-use crate::ptr::{GuestPtr, compare_exchange_u64, strlen};
+use crate::ptr::{GuestPtr, compare_exchange_ptr, strlen};
 
 /// The bytes before the text in a list node: its `SLIST_ENTRY` (D897, r3
-/// `typeinfo-*-node-offset=16`).
-const NODE_HEAD: u64 = 16;
+/// `typeinfo-*-node-offset=16`), one pointer on x86 (D1132).
+const NODE_HEAD: u64 = nt_types::pick(16, 4) as u64;
 
 /// `const char *__std_type_info_name(__std_type_info_data *data,
 /// __type_info_node *root)` (D897): `data->_UndecoratedName` when it is
 /// set (r3 `typeinfo-*-preset-field returned=field depth-change=0`); else
 /// the undecorated name ([`undname::type_info_name`]) in a node `alloc`
-/// gives, the text 16 bytes in, stored in `_UndecoratedName` and the node
+/// gives, the text after its [`NODE_HEAD`], stored in `_UndecoratedName` and the node
 /// pushed on `root` (r3 `filled=yes field=same depth-change=1`). A thread
 /// that loses the race for the field frees its node and returns the
 /// winner's (inferred). NULL when the node cannot be allocated (inferred).
@@ -66,7 +66,7 @@ pub fn name(
             dst.add(len - skip).write(0);
         }
     }
-    let prev = compare_exchange_u64(data, 0, text);
+    let prev = compare_exchange_ptr(data, 0, text);
     if prev != 0 {
         free(node);
         return prev;

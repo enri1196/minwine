@@ -16,7 +16,7 @@ fn data_at(addr: u64) -> GuestPtr<StdExceptionData> {
 
 /// Store `{what, do_free}` at `to`, `_What` first.
 fn store(to: u64, what: u64, do_free: u8) {
-    field!(data_at(to), StdExceptionData.what).write(what);
+    field!(data_at(to), StdExceptionData.what).write(nt_types::narrow(what));
     field!(data_at(to), StdExceptionData.do_free).write(do_free);
 }
 
@@ -27,16 +27,16 @@ fn store(to: u64, what: u64, do_free: u8) {
 pub fn copy(from: u64, to: u64, alloc: impl FnOnce(u64) -> u64) {
     let what = field!(data_at(from), StdExceptionData.what).read();
     if field!(data_at(from), StdExceptionData.do_free).read() == 0 || what == 0 {
-        store(to, what, 0);
+        store(to, nt_types::wide(what), 0);
         return;
     }
-    let n = strlen(what) as u64 + 1;
+    let n = strlen(nt_types::wide(what)) as u64 + 1;
     let p = alloc(n);
     if p == 0 {
         store(to, 0, 0);
         return;
     }
-    copy_bytes(p, what, n);
+    copy_bytes(p, nt_types::wide(what), n);
     store(to, p, 1);
 }
 
@@ -44,7 +44,7 @@ pub fn copy(from: u64, to: u64, alloc: impl FnOnce(u64) -> u64) {
 /// message goes to `free`, then `{NULL, false}`.
 pub fn destroy(data: u64, free: impl FnOnce(u64)) {
     if field!(data_at(data), StdExceptionData.do_free).read() != 0 {
-        free(field!(data_at(data), StdExceptionData.what).read());
+        free(nt_types::wide(field!(data_at(data), StdExceptionData.what).read()));
     }
     store(data, 0, 0);
 }

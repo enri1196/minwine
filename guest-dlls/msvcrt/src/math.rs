@@ -2,6 +2,7 @@
 
 use crt::math::{Error, Format, Function};
 use guest_common::{intrinsics, ptr};
+use nt_types::Ptr;
 
 fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
     let mut out = guest_common::math::evaluate(format, function, args, exponent);
@@ -18,12 +19,12 @@ fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: 
             };
             let mut exception = guest_common::math::Exception {
                 kind: guest_common::math::error_kind(out.error),
-                name: name.as_ptr() as u64,
+                name: nt_types::narrow(name.as_ptr() as u64),
                 arg1: number(args[0]),
                 arg2: if function == Function::Ldexp { f64::from(exponent) } else { number(args[1]) },
                 retval: number(out.bits),
             };
-            handled = ptr::call1(handler, &mut exception as *mut _ as u64) as i32 != 0;
+            handled = ptr::cdecl::call1(handler, &mut exception as *mut _ as u64) as i32 != 0;
             if handled {
                 out.bits = if format == Format::Binary32 {
                     let converted = crt::math::convert(
@@ -49,12 +50,14 @@ fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: 
 
 static USER_MATHERR: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 #[unsafe(no_mangle)]
-pub extern "C" fn __setusermatherr(handler: u64) {
+pub extern "C" fn __setusermatherr(handler: Ptr) {
+    let handler = nt_types::wide(handler);
     USER_MATHERR.store(handler, core::sync::atomic::Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn frexp(x: f64, output: u64) -> f64 {
+pub extern "C" fn frexp(x: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     if output == 0 {
         crate::errno::set(crate::errno::EINVAL);
         return 0.0;

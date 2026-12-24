@@ -1,0 +1,10 @@
+; The 32-bit msvcrt.dll names Visual C++ 6 programs import for C++ (D1132),
+; for m11_wow64_msvcrt_cxxeh.cpp and m11_wow64_vc6.c.
+LIBRARY msvcrt.dll
+EXPORTS
+__CxxFrameHandler
+_CxxThrowException
+?terminate@@YAXXZ
+??_7type_info@@6B@ DATA
+memcpy
+memset

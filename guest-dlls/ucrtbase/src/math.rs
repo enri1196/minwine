@@ -3,6 +3,7 @@
 use crate::errno::{Ptd, State};
 use crt::math::{Error, Format, Function};
 use guest_common::{intrinsics, ptr};
+use nt_types::Ptr;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scalbn(x: f64, exponent: i32) -> f64 {
@@ -161,7 +162,7 @@ fn finish_outcome_for(
             };
             let mut exception = guest_common::math::Exception {
                 kind: guest_common::math::error_kind(out.error),
-                name: name.as_ptr() as u64,
+                name: nt_types::narrow(name.as_ptr() as u64),
                 arg1: number(args[0]),
                 arg2,
                 retval: if function.integer_width().is_some() {
@@ -170,7 +171,7 @@ fn finish_outcome_for(
                     number(out.bits)
                 },
             };
-            handled = ptr::call1(handler, &mut exception as *mut _ as u64) as i32 != 0;
+            handled = ptr::cdecl::call1(handler, &mut exception as *mut _ as u64) as i32 != 0;
             if handled {
                 out.bits = if let Some(width) = function.integer_width() {
                     let converted = crt::math::integer_from_double(
@@ -321,7 +322,8 @@ pub extern "C" fn remainderf(x: f32, y: f32) -> f32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn frexp(x: f64, output: u64) -> f64 {
+pub extern "C" fn frexp(x: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     if output == 0 {
         crate::invalid::parameter();
         crate::errno::set(crate::errno::EINVAL);
@@ -339,7 +341,8 @@ pub extern "C" fn ldexp(x: f64, exponent: i32) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn modf(x: f64, output: u64) -> f64 {
+pub extern "C" fn modf(x: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     if output == 0 {
         crate::invalid::parameter();
         crate::errno::set(crate::errno::EINVAL);
@@ -352,7 +355,8 @@ pub extern "C" fn modf(x: f64, output: u64) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn modff(x: f32, output: u64) -> f32 {
+pub extern "C" fn modff(x: f32, output: Ptr) -> f32 {
+    let output = nt_types::wide(output);
     if output == 0 {
         crate::invalid::parameter();
         crate::errno::set(crate::errno::EINVAL);
@@ -641,7 +645,8 @@ pub extern "C" fn _fpclassf(x: f32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn remquo(x: f64, y: f64, output: u64) -> f64 {
+pub extern "C" fn remquo(x: f64, y: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     if output == 0 {
         crate::invalid::parameter();
         crate::errno::set(crate::errno::EINVAL);
@@ -653,7 +658,8 @@ pub extern "C" fn remquo(x: f64, y: f64, output: u64) -> f64 {
     f64::from_bits(run(Format::Binary64, Function::Remquo, [x.to_bits(), y.to_bits(), 0], 0, b"remquo\0"))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn remquof(x: f32, y: f32, output: u64) -> f32 {
+pub extern "C" fn remquof(x: f32, y: f32, output: Ptr) -> f32 {
+    let output = nt_types::wide(output);
     if output == 0 {
         crate::invalid::parameter();
         crate::errno::set(crate::errno::EINVAL);
@@ -670,11 +676,13 @@ fn construct_nan(format: Format, tag: u64) -> u64 {
     crt::math::nan_payload(format, token)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn nan(tag: u64) -> f64 {
+pub extern "C" fn nan(tag: Ptr) -> f64 {
+    let tag = nt_types::wide(tag);
     f64::from_bits(construct_nan(Format::Binary64, tag))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn nanf(tag: u64) -> f32 {
+pub extern "C" fn nanf(tag: Ptr) -> f32 {
+    let tag = nt_types::wide(tag);
     f32::from_bits(construct_nan(Format::Binary32, tag) as u32)
 }
 

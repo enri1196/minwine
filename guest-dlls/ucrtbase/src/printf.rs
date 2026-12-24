@@ -9,6 +9,8 @@
 //! twin over the same core (D154, D888, D890).
 
 use core::sync::atomic::Ordering;
+use guest_common::ptr::{PTR_BYTES, VaList};
+use nt_types::Ptr;
 
 use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR, Unit};
 use guest_common::ptr::{self, GuestPtr};
@@ -18,7 +20,7 @@ use crate::stdio::{self, COUNT_OUTPUT, Stream};
 use crate::{invalid, locale};
 
 pub(crate) struct GuestEnv {
-    va: u64,
+    args: VaList,
     /// The `va_list`'s first slot, for positional parameters (D182).
     base: u64,
     /// The CRT state whose locale converts `%ls`, `%S` and `%C` (D888, D890).
@@ -32,18 +34,22 @@ impl GuestEnv {
 
     /// The arguments at `va`, converted in CRT state `st`'s locale.
     pub(crate) fn new_in(st: State, va: u64) -> GuestEnv {
-        GuestEnv { va, base: va, st }
+        GuestEnv { args: VaList::new(va), base: va, st }
     }
 }
 
 impl Env for GuestEnv {
     fn seek(&mut self, slot: usize) {
-        self.va = self.base + 8 * slot as u64;
+        self.args = VaList::new(self.base + PTR_BYTES * slot as u64);
     }
+    // A `va_list` slot is a pointer's size (D1132).
+    const X86: bool = cfg!(target_arch = "x86");
+
     fn arg(&mut self) -> u64 {
-        let v = ptr::read_u64(self.va);
-        self.va += 8;
-        v
+        self.args.arg()
+    }
+    fn arg64(&mut self) -> u64 {
+        self.args.arg64()
     }
     fn byte(&self, addr: u64) -> u8 {
         ptr::read_u8(addr)
@@ -168,7 +174,7 @@ twin! {
     /// `int __stdio_common_vfprintf(unsigned __int64 options, FILE *stream,
     /// const char *format, _locale_t locale, va_list args)`
     __stdio_common_vfprintf, _o___stdio_common_vfprintf =>
-        vfprintf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vfprintf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -191,7 +197,7 @@ twin! {
     /// `int __stdio_common_vfwprintf(unsigned __int64 options, FILE *stream,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vfwprintf, _o___stdio_common_vfwprintf =>
-        vfwprintf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfwprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vfwprintf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -263,7 +269,7 @@ twin! {
     /// `int __stdio_common_vsprintf(unsigned __int64 options, char *buffer,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsprintf, _o___stdio_common_vsprintf =>
-        vsprintf_in(options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vsprintf_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vswprintf_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -274,7 +280,7 @@ twin! {
     /// `int __stdio_common_vswprintf(unsigned __int64 options, wchar_t *buffer,
     /// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswprintf, _o___stdio_common_vswprintf =>
-        vswprintf_in(options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vswprintf_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 /// The `_s` buffer functions: the buffer and format must be given and the
@@ -324,7 +330,7 @@ twin! {
     /// `int __stdio_common_vsprintf_s(unsigned __int64 options, char *buffer,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsprintf_s, _o___stdio_common_vsprintf_s =>
-        vsprintf_s_in(options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vsprintf_s_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vswprintf_s_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -335,7 +341,7 @@ twin! {
     /// `int __stdio_common_vswprintf_s(unsigned __int64 options, wchar_t *buffer,
     /// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswprintf_s, _o___stdio_common_vswprintf_s =>
-        vswprintf_s_in(options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vswprintf_s_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 // ------------------------------------------------ positional and secure forms (D182)
@@ -348,7 +354,7 @@ twin! {
     /// `int __stdio_common_vfprintf_p(options, FILE *stream, const char *format,
     /// _locale_t locale, va_list args)`: `%n$` and `*n$` positions.
     __stdio_common_vfprintf_p, _o___stdio_common_vfprintf_p =>
-        vfprintf_p_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfprintf_p_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vfwprintf_p_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -359,7 +365,7 @@ twin! {
     /// `int __stdio_common_vfwprintf_p(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_p, _o___stdio_common_vfwprintf_p =>
-        vfwprintf_p_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfwprintf_p_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vsprintf_p_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -371,7 +377,7 @@ twin! {
     /// const char *format, _locale_t locale, va_list args)`: the buffer rules
     /// of `__stdio_common_vsprintf`, with positions.
     __stdio_common_vsprintf_p, _o___stdio_common_vsprintf_p =>
-        vsprintf_p_in(options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vsprintf_p_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 fn vswprintf_p_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
@@ -382,7 +388,7 @@ twin! {
     /// `int __stdio_common_vswprintf_p(options, wchar_t *buffer, size_t count,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswprintf_p, _o___stdio_common_vswprintf_p =>
-        vswprintf_p_in(options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vswprintf_p_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 twin! {
@@ -391,14 +397,14 @@ twin! {
     /// for valid specifications (handler, -1, `EINVAL`), which the engine
     /// already does for every UCRT printf; positions are not accepted.
     __stdio_common_vfprintf_s, _o___stdio_common_vfprintf_s =>
-        vfprintf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwprintf_s(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_s, _o___stdio_common_vfwprintf_s =>
-        vfwprintf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+        vfwprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 /// Learn's `_vsnprintf_s` behaviour summary: `count` limits the
@@ -461,7 +467,7 @@ twin! {
     /// `int __stdio_common_vsnprintf_s(options, char *buffer, size_t size,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsnprintf_s, _o___stdio_common_vsnprintf_s =>
-        vsnprintf_s_in(options: u64, buf: u64, size: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vsnprintf_s_in(options: u64, buf: Ptr, size: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -482,5 +488,5 @@ twin! {
     /// `int __stdio_common_vsnwprintf_s(options, wchar_t *buffer, size_t size,
     /// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vsnwprintf_s, _o___stdio_common_vsnwprintf_s =>
-        vsnwprintf_s_in(options: u64, buf: u64, size: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+        vsnwprintf_s_in(options: u64, buf: Ptr, size: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }

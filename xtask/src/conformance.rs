@@ -380,8 +380,11 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
             vec![format!("exit {} (expected {want}), stdout: {}", out.exit, show(&out.stdout))]
         });
     }
-    let expected = case.dir.join("expected");
-    let golden = |f: &str| std::fs::read(expected.join(f)).map_err(|e| format!("{}/expected/{f}: {e}", case.name));
+    let expected = case.expected_dir();
+    let golden = |f: &str| {
+        let text = std::fs::read(expected.join(f)).map_err(|e| format!("{}: {e}", expected.join(f).display()))?;
+        if f == "stdout" { case.golden_stdout(text) } else { Ok(text) }
+    };
     let mut diffs = Vec::new();
     for what in &case.compare {
         match what.as_str() {
@@ -461,7 +464,7 @@ pub(crate) fn missing_goldens(case: &Case) -> Vec<String> {
     }
     let mut wanted: BTreeSet<&str> = case.compare.iter().map(String::as_str).collect();
     wanted.insert("exit");
-    let expected = case.dir.join("expected");
+    let expected = case.expected_dir();
     wanted.into_iter().filter(|f| !expected.join(f).is_file()).map(String::from).collect()
 }
 
@@ -608,6 +611,8 @@ mod tests {
             stdin: None,
             compare: ["exit", "stdout", "stderr"].map(String::from).to_vec(),
             oracle,
+            golden_of: None,
+            golden_lines: Vec::new(),
             files: Vec::new(),
             source,
             inputs: Vec::new(),

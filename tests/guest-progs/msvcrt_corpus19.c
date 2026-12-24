@@ -18,9 +18,9 @@ typedef unsigned long long jmp_t[32] __attribute__((aligned(16)));
 
 // Each import under a private name (asm label), so the UCRT-targeting
 // headers' own declarations and macros cannot interfere.
-#define IMP(ret, name, args) __declspec(dllimport) ret __cdecl m_##name args __asm__(#name)
+#define IMP(ret, name, args) __declspec(dllimport) ret __cdecl m_##name args __asm__(CSYM(#name))
 IMP(int, _setjmp, (jmp_t, void *));
-__declspec(dllimport) __attribute__((noreturn)) void __cdecl m_longjmp(jmp_t, int) __asm__("longjmp");
+__declspec(dllimport) __attribute__((noreturn)) void __cdecl m_longjmp(jmp_t, int) __asm__(CSYM("longjmp"));
 IMP(void *, memchr, (const void *, int, size_t));
 IMP(int, memcmp, (const void *, const void *, size_t));
 IMP(char *, strcpy, (char *, const char *));
@@ -65,7 +65,7 @@ IMP(long long, _mktime64, (tm_t *));
 IMP(size_t, strftime, (char *, size_t, const char *, const tm_t *));
 IMP(void, _tzset, (void));
 IMP(int *, _errno, (void));
-__declspec(dllimport) extern long m_timezone __asm__("_timezone");
+__declspec(dllimport) extern long m_timezone __asm__(CSYM("_timezone"));
 
 static jmp_t env;
 static int depth;

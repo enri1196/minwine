@@ -12,12 +12,13 @@
 //! twin converts the name in the OS locale (D888, D890).
 
 use core::sync::atomic::{AtomicI32, Ordering};
+use nt_types::Ptr;
 
 use crt::abi::{Stat32, Stat32i64, Stat64, Stat64i32, Utimbuf32, Utimbuf64};
 use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
-use nt_types::abi::{ByHandleFileInformation, FileTime, Win32FileAttributeData};
+use nt_types::abi::{ByHandleFileInformation, FileTime, SecurityAttributes, Win32FileAttributeData};
 
 use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE, State};
 use crate::imports::{
@@ -67,14 +68,6 @@ fn os(st: State, ok: u32) -> i32 {
 
 // ------------------------------------------------------------- opening
 
-/// `SECURITY_ATTRIBUTES` with `bInheritHandle`.
-#[repr(C)]
-struct Security {
-    length: u32,
-    descriptor: u64,
-    inherit: u32,
-}
-
 /// Open the wide name `path`: the new descriptor, or -1 with `errno`.
 fn open_wide(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
     open_wide_in(State::App, path, oflags, shflag, pmode)
@@ -91,7 +84,11 @@ fn open_wide_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i
     let Some(args) = fileinfo::create_args(oflags, shflag, pmode & !UMASK.load(Ordering::Relaxed)) else {
         return invalid::fail_in(st, -1);
     };
-    let mut sa = Security { length: 24, descriptor: 0, inherit: u32::from(args.inherit) };
+    let mut sa = SecurityAttributes {
+        length: size_of::<SecurityAttributes>() as u32,
+        inherit_handle: u32::from(args.inherit),
+        ..SecurityAttributes::default()
+    };
     let h = CreateFileW(path, args.access, args.share, ptr::addr_of(&mut sa), args.disposition, args.attributes, 0);
     if h == INVALID_HANDLE {
         lowio::set_os_error_in(st, GetLastError());
@@ -117,7 +114,8 @@ fn open_wide_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i
 /// `int _open(const char *path, int oflag, ...)`: the optional `pmode` is
 /// in its register either way (D103). Shared for reading and writing.
 #[unsafe(no_mangle)]
-pub extern "C" fn _open(path: u64, oflags: i32, pmode: i32) -> i32 {
+pub extern "C" fn _open(path: Ptr, oflags: i32, pmode: i32) -> i32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return invalid::fail(-1);
     }
@@ -126,7 +124,8 @@ pub extern "C" fn _open(path: u64, oflags: i32, pmode: i32) -> i32 {
 
 /// `int _wopen(const wchar_t *path, int oflag, ...)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _wopen(path: u64, oflags: i32, pmode: i32) -> i32 {
+pub extern "C" fn _wopen(path: Ptr, oflags: i32, pmode: i32) -> i32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         return invalid::fail(-1);
     }
@@ -160,7 +159,7 @@ twin! {
     /// `errno_t _sopen_s(int *pfh, const char *path, int oflag, int shflag,
     /// int pmode)`: the twin takes the OS state's `_fmode` and file code page
     /// (D888, D890).
-    _sopen_s, _o__sopen_s => sopen_s_in(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
+    _sopen_s, _o__sopen_s => sopen_s_in(fd: Ptr, path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
 fn wsopen_s_in(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
@@ -170,7 +169,7 @@ fn wsopen_s_in(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i
 twin! {
     /// `errno_t _wsopen_s(int *pfh, const wchar_t *path, int oflag, int
     /// shflag, int pmode)`: the twin takes the OS state's `_fmode` (D888).
-    _wsopen_s, _o__wsopen_s => wsopen_s_in(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
+    _wsopen_s, _o__wsopen_s => wsopen_s_in(fd: Ptr, path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
 /// `_wsopen_dispatch` (D892): the function the SDK's inline `_wsopen` and
@@ -186,7 +185,7 @@ twin! {
     /// int pmode, int *pfh, int secure)`: see [`wsopen_dispatch_in`]; the
     /// twin takes the OS state's `_fmode` (D888).
     _wsopen_dispatch, _o__wsopen_dispatch =>
-        wsopen_dispatch_in(path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, secure: i32) -> i32
+        wsopen_dispatch_in(path: Ptr, oflags: i32, shflag: i32, pmode: i32, fd: Ptr, secure: i32) -> i32
 }
 
 /// `_creat` (D892): `_open(path, _O_CREAT | _O_TRUNC | _O_RDWR, pmode)`
@@ -203,7 +202,7 @@ fn creat_in(st: State, path: u64, pmode: i32) -> i32 {
 twin! {
     /// `int _creat(const char *path, int pmode)`: see [`creat_in`]; the twin
     /// takes the OS state's `_fmode` and file code page (D888, D890).
-    _creat, _o__creat => creat_in(path: u64, pmode: i32) -> i32
+    _creat, _o__creat => creat_in(path: Ptr, pmode: i32) -> i32
 }
 
 /// `_wcreat` (D893): `_creat` with a wide name (Learn "_creat, _wcreat").
@@ -217,7 +216,7 @@ fn wcreat_in(st: State, path: u64, pmode: i32) -> i32 {
 twin! {
     /// `int _wcreat(const wchar_t *path, int pmode)`: see [`wcreat_in`]; the
     /// twin takes the OS state's `_fmode` (D888).
-    _wcreat, _o__wcreat => wcreat_in(path: u64, pmode: i32) -> i32
+    _wcreat, _o__wcreat => wcreat_in(path: Ptr, pmode: i32) -> i32
 }
 
 /// `_sopen` (D893): `_open` with the sharing `shflag` (Learn "_sopen,
@@ -234,7 +233,7 @@ twin! {
     /// `int _sopen(const char *path, int oflag, int shflag, ...)`: see
     /// [`sopen_in`]; the optional `pmode` is in its register either way
     /// (D103). The twin takes the OS state's `_fmode` and file code page.
-    _sopen, _o__sopen => sopen_in(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
+    _sopen, _o__sopen => sopen_in(path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
 /// `_sopen_dispatch` (D893): the narrow [`wsopen_dispatch_in`], what the
@@ -247,7 +246,7 @@ twin! {
     /// `errno_t _sopen_dispatch(const char *path, int oflag, int shflag, int
     /// pmode, int *pfh, int secure)`: see [`sopen_dispatch_in`].
     _sopen_dispatch, _o__sopen_dispatch =>
-        sopen_dispatch_in(path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, secure: i32) -> i32
+        sopen_dispatch_in(path: Ptr, oflags: i32, shflag: i32, pmode: i32, fd: Ptr, secure: i32) -> i32
 }
 
 /// `int _umask(int pmode)`: the previous mask.
@@ -270,7 +269,7 @@ fn umask_s_in(st: State, mode: i32, old: u64) -> i32 {
 
 twin! {
     /// `errno_t _umask_s(int mode, int *pOldMode)`: see [`umask_s_in`].
-    _umask_s, _o__umask_s => umask_s_in(mode: i32, old: u64) -> i32
+    _umask_s, _o__umask_s => umask_s_in(mode: i32, old: Ptr) -> i32
 }
 
 // ------------------------------------------------------------- stat
@@ -288,7 +287,7 @@ fn size(high: u32, low: u32) -> i64 {
 twin! {
     /// `int _fstat64(int fd, struct _stat64 *buffer)`: a device or pipe has
     /// the descriptor as `st_dev` and `st_rdev`, a disk file 0.
-    _fstat64, _o__fstat64 => fstat64_in(fd: i32, buffer: u64) -> i32
+    _fstat64, _o__fstat64 => fstat64_in(fd: i32, buffer: Ptr) -> i32
 }
 
 fn fstat64_in(st: State, fd: i32, buffer: u64) -> i32 {
@@ -364,7 +363,7 @@ const EOVERFLOW: i32 = 132;
 twin! {
     /// `int _fstat64i32(int fd, struct _stat64i32 *buffer)`: see
     /// [`fstat64i32_in`].
-    _fstat64i32, _o__fstat64i32 => fstat64i32_in(fd: i32, buffer: u64) -> i32
+    _fstat64i32, _o__fstat64i32 => fstat64i32_in(fd: i32, buffer: Ptr) -> i32
 }
 
 /// `full` as a `_stat32i64`: each time past 2038 -1 (D892's rule).
@@ -442,7 +441,7 @@ fn fstat32_in(st: State, fd: i32, buffer: u64) -> i32 {
 
 twin! {
     /// `int _fstat32(int fd, struct _stat32 *buffer)`: see [`fstat32_in`].
-    _fstat32, _o__fstat32 => fstat32_in(fd: i32, buffer: u64) -> i32
+    _fstat32, _o__fstat32 => fstat32_in(fd: i32, buffer: Ptr) -> i32
 }
 
 /// `_fstat32i64` (D893): `_fstat64` with 32-bit times.
@@ -460,7 +459,7 @@ fn fstat32i64_in(st: State, fd: i32, buffer: u64) -> i32 {
 twin! {
     /// `int _fstat32i64(int fd, struct _stat32i64 *buffer)`: see
     /// [`fstat32i64_in`].
-    _fstat32i64, _o__fstat32i64 => fstat32i64_in(fd: i32, buffer: u64) -> i32
+    _fstat32i64, _o__fstat32i64 => fstat32i64_in(fd: i32, buffer: Ptr) -> i32
 }
 
 /// The drive number (A: is 0) a wide path names, or the current drive's;
@@ -549,12 +548,12 @@ fn stat64_in(st: State, path: u64, buffer: u64) -> i32 {
 
 twin! {
     /// `int _stat64(const char *path, struct _stat64 *buffer)`
-    _stat64, _o__stat64 => stat64_in(path: u64, buffer: u64) -> i32
+    _stat64, _o__stat64 => stat64_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 twin! {
     /// `int _wstat64(const wchar_t *path, struct _stat64 *buffer)`
-    _wstat64, _o__wstat64 => wstat64_in(path: u64, buffer: u64) -> i32
+    _wstat64, _o__wstat64 => wstat64_in(path: Ptr, buffer: Ptr) -> i32
 }
 
 fn wstat64_in(st: State, path: u64, buffer: u64) -> i32 {
@@ -568,7 +567,7 @@ twin! {
     /// `int _futime64(int fd, struct __utimbuf64 *times)`: the access and
     /// modification times (`actime`, `modtime`), or now when `times` is NULL.
     /// A time before 1970 or past year 3000 is `EINVAL`.
-    _futime64, _o__futime64 => futime64_in(fd: i32, times: u64) -> i32
+    _futime64, _o__futime64 => futime64_in(fd: i32, times: Ptr) -> i32
 }
 
 fn futime64_in(st: State, fd: i32, times: u64) -> i32 {
@@ -663,30 +662,30 @@ fn futime32_in(st: State, fd: i32, times: u64) -> i32 {
 twin! {
     /// `int _utime32(const char *filename, struct __utimbuf32 *times)` (D893):
     /// `_utime64` with 32-bit times; the twin converts in the OS locale.
-    _utime32, _o__utime32 => utime32_in(path: u64, times: u64) -> i32
+    _utime32, _o__utime32 => utime32_in(path: Ptr, times: Ptr) -> i32
 }
 
 twin! {
     /// `int _wutime64(const wchar_t *filename, struct __utimbuf64 *times)`
     /// (D893): `_utime64` with a wide name.
-    _wutime64, _o__wutime64 => wutime64_in(path: u64, times: u64) -> i32
+    _wutime64, _o__wutime64 => wutime64_in(path: Ptr, times: Ptr) -> i32
 }
 
 twin! {
     /// `int _wutime32(const wchar_t *filename, struct __utimbuf32 *times)`
-    _wutime32, _o__wutime32 => wutime32_in(path: u64, times: u64) -> i32
+    _wutime32, _o__wutime32 => wutime32_in(path: Ptr, times: Ptr) -> i32
 }
 
 twin! {
     /// `int _futime32(int fd, struct __utimbuf32 *times)` (D893): see
     /// [`futime_at`].
-    _futime32, _o__futime32 => futime32_in(fd: i32, times: u64) -> i32
+    _futime32, _o__futime32 => futime32_in(fd: i32, times: Ptr) -> i32
 }
 
 twin! {
     /// `int _utime64(const char *filename, struct __utimbuf64 *times)`: see
     /// [`utime64_in`].
-    _utime64, _o__utime64 => utime64_in(path: u64, times: u64) -> i32
+    _utime64, _o__utime64 => utime64_in(path: Ptr, times: Ptr) -> i32
 }
 
 /// `EEXIST`.
@@ -768,7 +767,7 @@ fn wmktemp_s_in(st: State, template: u64, size: u64) -> i32 {
 twin! {
     /// `errno_t _wmktemp_s(wchar_t *nameTemplate, size_t sizeInChars)`
     /// (D893): see [`mktemp_at`].
-    _wmktemp_s, _o__wmktemp_s => wmktemp_s_in(template: u64, size: u64) -> i32
+    _wmktemp_s, _o__wmktemp_s => wmktemp_s_in(template: Ptr, size: Ptr) -> i32
 }
 
 /// `_mktemp` and `_wmktemp` (D893, Learn "_mktemp, _wmktemp"): the `_s`
@@ -796,18 +795,18 @@ fn wmktemp_in(st: State, template: u64) -> u64 {
 twin! {
     /// `char *_mktemp(char *nameTemplate)`: see [`mktemp_plain`]; the twin
     /// converts the name in the OS locale.
-    _mktemp, _o__mktemp => mktemp_in(template: u64) -> u64
+    _mktemp, _o__mktemp => mktemp_in(template: Ptr) -> u64
 }
 
 twin! {
     /// `wchar_t *_wmktemp(wchar_t *nameTemplate)`: see [`mktemp_plain`].
-    _wmktemp, _o__wmktemp => wmktemp_in(template: u64) -> u64
+    _wmktemp, _o__wmktemp => wmktemp_in(template: Ptr) -> u64
 }
 
 twin! {
     /// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)`: see
     /// [`mktemp_s_in`].
-    _mktemp_s, _o__mktemp_s => mktemp_s_in(template: u64, size: u64) -> i32
+    _mktemp_s, _o__mktemp_s => mktemp_s_in(template: Ptr, size: Ptr) -> i32
 }
 
 twin! {
@@ -862,7 +861,7 @@ fn unlink_in(st: State, path: u64) -> i32 {
 
 twin! {
     /// `int _unlink(const char *path)`
-    _unlink, _o__unlink => unlink_in(path: u64) -> i32
+    _unlink, _o__unlink => unlink_in(path: Ptr) -> i32
 }
 
 fn wunlink_in(st: State, path: u64) -> i32 {
@@ -874,17 +873,17 @@ fn wunlink_in(st: State, path: u64) -> i32 {
 
 twin! {
     /// `int _wunlink(const wchar_t *path)`
-    _wunlink, _o__wunlink => wunlink_in(path: u64) -> i32
+    _wunlink, _o__wunlink => wunlink_in(path: Ptr) -> i32
 }
 
 twin! {
     /// `int remove(const char *path)`: `_unlink`.
-    remove, _o_remove => unlink_in(path: u64) -> i32
+    remove, _o_remove => unlink_in(path: Ptr) -> i32
 }
 
 twin! {
     /// `int _wremove(const wchar_t *path)`
-    _wremove, _o__wremove => wunlink_in(path: u64) -> i32
+    _wremove, _o__wremove => wunlink_in(path: Ptr) -> i32
 }
 
 /// `MoveFileExW`'s `MOVEFILE_COPY_ALLOWED`.
@@ -901,7 +900,7 @@ fn wrename_in(st: State, old: u64, new: u64) -> i32 {
 twin! {
     /// `int _wrename(const wchar_t *oldname, const wchar_t *newname)`: see
     /// [`wrename_in`].
-    _wrename, _o__wrename => wrename_in(old: u64, new: u64) -> i32
+    _wrename, _o__wrename => wrename_in(old: Ptr, new: Ptr) -> i32
 }
 
 /// `rename` (D892): `_wrename` of the two names converted as every narrow
@@ -914,7 +913,7 @@ fn rename_in(st: State, old: u64, new: u64) -> i32 {
 twin! {
     /// `int rename(const char *oldname, const char *newname)`: see
     /// [`rename_in`]; the twin converts in the OS locale.
-    rename, _o_rename => rename_in(old: u64, new: u64) -> i32
+    rename, _o_rename => rename_in(old: Ptr, new: Ptr) -> i32
 }
 
 fn access_wide(st: State, w: u64, mode: i32) -> i32 {
@@ -943,7 +942,7 @@ fn access_in(st: State, path: u64, mode: i32) -> i32 {
 twin! {
     /// `int _access(const char *path, int mode)`: 0 (existence), 2 (write), 4
     /// (read) or 6; a read-only file is not writable, a directory always is.
-    _access, _o__access => access_in(path: u64, mode: i32) -> i32
+    _access, _o__access => access_in(path: Ptr, mode: i32) -> i32
 }
 
 fn waccess_in(st: State, path: u64, mode: i32) -> i32 {
@@ -955,7 +954,7 @@ fn waccess_in(st: State, path: u64, mode: i32) -> i32 {
 
 twin! {
     /// `int _waccess(const wchar_t *path, int mode)`
-    _waccess, _o__waccess => waccess_in(path: u64, mode: i32) -> i32
+    _waccess, _o__waccess => waccess_in(path: Ptr, mode: i32) -> i32
 }
 
 /// `_access_s` and `_waccess_s` (D893, Learn "_access_s, _waccess_s"): 0,
@@ -972,12 +971,12 @@ fn waccess_s_in(st: State, path: u64, mode: i32) -> i32 {
 twin! {
     /// `errno_t _access_s(const char *path, int mode)`: see [`access_s_in`];
     /// the twin converts in the OS locale.
-    _access_s, _o__access_s => access_s_in(path: u64, mode: i32) -> i32
+    _access_s, _o__access_s => access_s_in(path: Ptr, mode: i32) -> i32
 }
 
 twin! {
     /// `errno_t _waccess_s(const wchar_t *path, int mode)`
-    _waccess_s, _o__waccess_s => waccess_s_in(path: u64, mode: i32) -> i32
+    _waccess_s, _o__waccess_s => waccess_s_in(path: Ptr, mode: i32) -> i32
 }
 
 /// A wide string from `get(n, buffer)`, a Win32 "fill this buffer or say
@@ -1040,13 +1039,13 @@ fn fullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {
 twin! {
     /// `char *_fullpath(char *absPath, const char *relPath, size_t
     /// maxLength)`: see [`fullpath_in`].
-    _fullpath, _o__fullpath => fullpath_in(abs: u64, rel: u64, max: u64) -> u64
+    _fullpath, _o__fullpath => fullpath_in(abs: Ptr, rel: Ptr, max: Ptr) -> u64
 }
 
 twin! {
     /// `wchar_t *_wfullpath(wchar_t *absPath, const wchar_t *relPath, size_t
     /// maxLength)`: `maxLength` counts wide characters.
-    _wfullpath, _o__wfullpath => wfullpath_in(abs: u64, rel: u64, max: u64) -> u64
+    _wfullpath, _o__wfullpath => wfullpath_in(abs: Ptr, rel: Ptr, max: Ptr) -> u64
 }
 
 fn wfullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {

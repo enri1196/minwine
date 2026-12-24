@@ -6,6 +6,7 @@
 //! calls must not disturb `GetLastError`.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crt::abi::{Lconv, ThreadExceptionBlock, Tm};
 use guest_common::field;
@@ -26,8 +27,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 4832, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 4832-byte process-heap block a heap walk or `HeapSize`
+    #[layout(size = 4832, x86 = 4688, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 4832-byte (4688 on x86) process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -37,93 +38,93 @@ nt_types::abi_struct! {
     /// The buffers from 1208 on are D894's.
     #[repr(C)]
     pub struct Ptd {
-        pub errno: i32 = 0,
-        pub doserrno: u32 = 4,
+        pub errno: i32 = 0 | 0,
+        pub doserrno: u32 = 4 | 4,
         /// `strtok`'s and `wcstok`'s saved positions.
-        pub strtok: u64 = 8,
-        pub wcstok: u64 = 16,
+        pub strtok: u64 = 8 | 8,
+        pub wcstok: u64 = 16 | 16,
         /// `rand`'s state (per thread in UCRT).
-        pub rand: u32 = 24,
+        pub rand: u32 = 24 | 24,
         /// The hole before `invalid_handler`; zero.
-        pub _pad0: u32 = 28,
+        pub _pad0: u32 = 28 | 28,
         /// The thread's invalid-parameter handler.
-        pub invalid_handler: u64 = 32,
+        pub invalid_handler: u64 = 32 | 32,
         /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
-        pub locale_mode: u32 = 40,
+        pub locale_mode: u32 = 40 | 40,
         /// Last floating-point signal code, independently writable per thread.
-        pub fpecode: i32 = 44,
-        pub os_errno: i32 = 48,
-        pub os_doserrno: u32 = 52,
-        pub os_invalid_handler: u64 = 56,
+        pub fpecode: i32 = 44 | 44,
+        pub os_errno: i32 = 48 | 48,
+        pub os_doserrno: u32 = 52 | 52,
+        pub os_invalid_handler: u64 = 56 | 56,
         /// D157 checked large polynomial workspaces, including interrupted calls.
-        pub polynomial_allocations: u64 = 64,
-        pub locale_state: u32 = 72,
+        pub polynomial_allocations: u64 = 64 | 64,
+        pub locale_state: u32 = 72 | 72,
         /// D192: generation of the public lconv object; zero means never built.
-        pub lconv_generation: u32 = 76,
+        pub lconv_generation: u32 = 76 | 76,
         /// guest-common's `lconv` writes all of it.
-        pub lconv: Lconv = 80,
-        pub locale_query: [u8; 256] = 232,
+        pub lconv: Lconv = 80 | 80,
+        pub locale_query: [u8; 256] = 232 | 160,
         /// The handle `_endthread` closes for a `_beginthread` thread (D178).
-        pub thread_handle: u64 = 488,
+        pub thread_handle: u64 = 488 | 416,
         /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
-        pub tm: Tm = 496,
+        pub tm: Tm = 496 | 424,
         /// The hole before `asctime`; zero.
-        pub _pad1: u32 = 532,
-        pub asctime: [u8; 32] = 536,
-        pub wasctime: [u16; 28] = 568,
+        pub _pad1: u32 = 532 | 460,
+        pub asctime: [u8; 32] = 536 | 464,
+        pub wasctime: [u16; 28] = 568 | 496,
         /// The thread's terminate handler (`set_terminate`, D790); 0 none.
-        pub terminate: u64 = 624,
+        pub terminate: u64 = 624 | 552,
         /// The OS state's `strtok` and `wcstok` positions (r1 `token-*`).
-        pub os_strtok: u64 = 632,
-        pub os_wcstok: u64 = 640,
+        pub os_strtok: u64 = 632 | 560,
+        pub os_wcstok: u64 = 640 | 568,
         /// The OS state's terminate handler (r1 `terminate-*`); 0 none. It
         /// starts NULL as the application's does here, where Windows
         /// starts both set (D888, the plain function's open defect).
-        pub os_terminate: u64 = 648,
+        pub os_terminate: u64 = 648 | 576,
         /// The OS state's `rand` state, seed 1 (r1 `rand-*`).
-        pub os_rand: u32 = 656,
+        pub os_rand: u32 = 656 | 584,
         /// The OS state's `gmtime` result and `asctime` texts (r1
         /// `buffers-*`).
-        pub os_tm: Tm = 660,
-        pub os_asctime: [u8; 32] = 696,
-        pub os_wasctime: [u16; 28] = 728,
+        pub os_tm: Tm = 660 | 588,
+        pub os_asctime: [u8; 32] = 696 | 624,
+        pub os_wasctime: [u16; 28] = 728 | 656,
         /// The OS state's public `lconv`, its generation and its
         /// `setlocale(LC_ALL, NULL)` text (r1 `locale-*`: the OS locale is
         /// its own copy, D889).
-        pub os_lconv_generation: u32 = 784,
+        pub os_lconv_generation: u32 = 784 | 712,
         /// The hole before `os_lconv`; zero.
-        pub _pad2: u32 = 788,
-        pub os_lconv: Lconv = 792,
-        pub os_locale_query: [u8; 256] = 944,
+        pub _pad2: u32 = 788 | 716,
+        pub os_lconv: Lconv = 792 | 720,
+        pub os_locale_query: [u8; 256] = 944 | 800,
         /// The OS state's own `_configthreadlocale` setting and per-thread
         /// locale, as `locale_mode` and `locale_state` are the
         /// application's (D891, r2 `threadlocale-w-os-*`).
-        pub os_locale_mode: u32 = 1200,
-        pub os_locale_state: u32 = 1204,
+        pub os_locale_mode: u32 = 1200 | 1056,
+        pub os_locale_state: u32 = 1204 | 1060,
         /// `_strerror`'s text and the `_wcserror`/`__wcserror` text, each
         /// state's own: Learn's "Global state in the CRT" lists the
         /// `strerror` buffers, and r1 `buffers-strerror-*` shows the OS
         /// state's apart (D888, D894).
-        pub strerror_buf: [u8; 136] = 1208,
-        pub os_strerror_buf: [u8; 136] = 1344,
-        pub wcserror_buf: [u16; 136] = 1480,
-        pub os_wcserror_buf: [u16; 136] = 1752,
+        pub strerror_buf: [u8; 136] = 1208 | 1064,
+        pub os_strerror_buf: [u8; 136] = 1344 | 1200,
+        pub wcserror_buf: [u16; 136] = 1480 | 1336,
+        pub os_wcserror_buf: [u16; 136] = 1752 | 1608,
         /// `_ecvt`'s and `_fcvt`'s digits (`_CVTBUFSIZE` 349 and padding),
         /// each state's own (Learn's page lists them, D894).
-        pub cvt_buf: [u8; 352] = 2024,
-        pub os_cvt_buf: [u8; 352] = 2376,
+        pub cvt_buf: [u8; 352] = 2024 | 1880,
+        pub os_cvt_buf: [u8; 352] = 2376 | 2232,
         /// `_wsetlocale`'s result text, each state's own (D894).
-        pub wlocale: [u16; 512] = 2728,
-        pub os_wlocale: [u16; 512] = 3752,
+        pub wlocale: [u16; 512] = 2728 | 2584,
+        pub os_wlocale: [u16; 512] = 3752 | 3608,
         /// `_mbstok`'s saved positions, each state's own, apart from
         /// `strtok`'s (D896).
-        pub mbstok: u64 = 4776,
-        pub os_mbstok: u64 = 4784,
+        pub mbstok: u64 = 4776 | 4632,
+        pub os_mbstok: u64 = 4784 | 4640,
         /// ucrtbase's own C++ exception block (D913), vcruntime140's layout:
         /// the current exception of a `_CxxThrowException` ucrtbase's
         /// `__CxxFrameHandler3` caught, its catch-record chain and its
         /// unwinding count (`__uncaught_exception`).
-        pub cxx: ThreadExceptionBlock = 4792,
+        pub cxx: ThreadExceptionBlock = 4792 | 4648,
     }
 }
 
@@ -141,7 +142,8 @@ const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Ptd>());
 
 /// The FLS callback: the thread's block (`ptd`) and the polynomial
 /// workspaces it still owns.
-extern "system" fn free_block(block: u64) {
+extern "system" fn free_block(block: Ptr) {
+    let block = nt_types::wide(block);
     if block == fallback().addr() {
         return;
     }
@@ -328,7 +330,8 @@ pub extern "C" fn __doserrno() -> u64 {
 
 /// `errno_t _get_errno(int *value)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_errno(value: u64) -> i32 {
+pub extern "C" fn _get_errno(value: Ptr) -> i32 {
+    let value = nt_types::wide(value);
     if value == 0 {
         crate::invalid::parameter();
         return EINVAL;
@@ -346,7 +349,8 @@ pub extern "C" fn _set_errno(value: i32) -> i32 {
 
 /// `errno_t _get_doserrno(unsigned long *value)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_doserrno(value: u64) -> i32 {
+pub extern "C" fn _get_doserrno(value: Ptr) -> i32 {
+    let value = nt_types::wide(value);
     if value == 0 {
         crate::invalid::parameter();
         return EINVAL;
@@ -380,7 +384,8 @@ fn os_get(value: u64, read: impl FnOnce() -> u32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__get_errno(value: u64) -> i32 {
+pub extern "C" fn _o__get_errno(value: Ptr) -> i32 {
+    let value = nt_types::wide(value);
     os_get(value, || State::Os.errno().read() as u32)
 }
 
@@ -391,7 +396,8 @@ pub extern "C" fn _o__set_errno(value: i32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__get_doserrno(value: u64) -> i32 {
+pub extern "C" fn _o__get_doserrno(value: Ptr) -> i32 {
+    let value = nt_types::wide(value);
     os_get(value, || State::Os.doserrno().read())
 }
 

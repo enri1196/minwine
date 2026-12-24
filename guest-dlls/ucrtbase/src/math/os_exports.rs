@@ -57,29 +57,40 @@ fn os_pointer(format: Format, function: Function, args: [u64; 3], output: u64, n
     finish_outcome_in(format, function, args, 0, name, out, State::Os)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_frexp(x: f64, output: u64) -> f64 {
+pub extern "C" fn _o_frexp(x: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     f64::from_bits(os_pointer(Format::Binary64, Function::Frexp, [x.to_bits(), 0, 0], output, b"frexp\0"))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_modf(x: f64, output: u64) -> f64 {
+pub extern "C" fn _o_modf(x: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     f64::from_bits(os_pointer(Format::Binary64, Function::Modf, [x.to_bits(), 0, 0], output, b"modf\0"))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_modff(x: f32, output: u64) -> f32 {
+pub extern "C" fn _o_modff(x: f32, output: Ptr) -> f32 {
+    let output = nt_types::wide(output);
     f32::from_bits(os_pointer(Format::Binary32, Function::Modf, [u64::from(x.to_bits()), 0, 0], output, b"modff\0") as u32)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_remquo(x: f64, y: f64, output: u64) -> f64 {
+pub extern "C" fn _o_remquo(x: f64, y: f64, output: Ptr) -> f64 {
+    let output = nt_types::wide(output);
     f64::from_bits(os_pointer(Format::Binary64, Function::Remquo, [x.to_bits(), y.to_bits(), 0], output, b"remquo\0"))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_remquof(x: f32, y: f32, output: u64) -> f32 {
+pub extern "C" fn _o_remquof(x: f32, y: f32, output: Ptr) -> f32 {
+    let output = nt_types::wide(output);
     f32::from_bits(os_pointer(Format::Binary32, Function::Remquo, [u64::from(x.to_bits()), u64::from(y.to_bits()), 0], output, b"remquof\0") as u32)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_nan(tag: u64) -> f64 { f64::from_bits(construct_nan(Format::Binary64, tag)) }
+pub extern "C" fn _o_nan(tag: Ptr) -> f64 {
+    let tag = nt_types::wide(tag);
+    f64::from_bits(construct_nan(Format::Binary64, tag))
+}
 #[unsafe(no_mangle)]
-pub extern "C" fn _o_nanf(tag: u64) -> f32 { f32::from_bits(construct_nan(Format::Binary32, tag) as u32) }
+pub extern "C" fn _o_nanf(tag: Ptr) -> f32 {
+    let tag = nt_types::wide(tag);
+    f32::from_bits(construct_nan(Format::Binary32, tag) as u32)
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__cabs(value: Complex64) -> f64 {
     f64::from_bits(run_in(Format::Binary64, Function::Hypot, [value.bits()[0], value.bits()[1], 0], 0, b"_cabs\0", State::Os))

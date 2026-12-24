@@ -56,9 +56,15 @@ pub fn rdrand32() -> Option<u32> {
     // saved and restored around it because LLVM reserves it.
     unsafe {
         core::arch::asm!(
+            #[cfg(not(target_arch = "x86"))]
             "mov {save}, rbx",
+            #[cfg(target_arch = "x86")]
+            "mov {save}, ebx",
             "cpuid",
+            #[cfg(not(target_arch = "x86"))]
             "mov rbx, {save}",
+            #[cfg(target_arch = "x86")]
+            "mov ebx, {save}",
             save = out(reg) _,
             inout("eax") 1u32 => _,
             out("ecx") ecx,
@@ -93,10 +99,14 @@ pub fn rdrand32() -> Option<u32> {
 /// of slot `FIRST`: the NULL-terminated list itself (`arg0, arg1, ...,
 /// NULL[, envp]`). The stack stays 16-byte aligned at the call, and no
 /// callee-saved register is touched. rustc exports only Rust items, so the
-/// `.drectve` section exports the thunk (D12).
+/// `.drectve` section exports the thunk (D12). On x86 the arguments are one
+/// run of 4-byte slots already, and the thunk only passes them on with the
+/// list's address (D1132).
 macro_rules! variadic_list {
-    ($name:literal, $va_reg:literal, $slot:literal, $target:path) => {
-        #[cfg(windows)]
+    ($name:literal, $va_reg:tt, $slot:literal, $target:path) => {
+        #[cfg(all(windows, target_arch = "x86"))]
+        variadic_list!(@x86 $va_reg, $name, $target);
+        #[cfg(all(windows, target_arch = "x86_64"))]
         core::arch::global_asm!(
             concat!(
                 "    .text\n",
@@ -121,6 +131,39 @@ macro_rules! variadic_list {
                 "    .seh_endproc\n",
                 "    .section .drectve,\"yni\"\n",
                 "    .ascii \" -export:", $name, "\"\n",
+            ),
+            target = sym $target,
+        );
+    };
+    (@x86 "r8", $name:literal, $target:path) => {
+        variadic_list!(
+            @x86 $name, $target,
+            "    lea eax, [esp + 12]\n    push eax\n    push dword ptr [esp + 12]\n    push dword ptr [esp + 12]\n",
+            "12"
+        );
+    };
+    (@x86 "rdx", $name:literal, $target:path) => {
+        variadic_list!(
+            @x86 $name, $target,
+            "    lea eax, [esp + 8]\n    push eax\n    push dword ptr [esp + 8]\n",
+            "8"
+        );
+    };
+    (@x86 $name:literal, $target:path, $push:literal, $pop:literal) => {
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl _", $name, "\n",
+                "    .def _", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                "_", $name, ":\n",
+                $push,
+                "    call {target}\n",
+                "    add esp, ", $pop, "\n",
+                "    ret\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
             ),
             target = sym $target,
         );

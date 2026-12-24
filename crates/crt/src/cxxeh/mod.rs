@@ -13,6 +13,7 @@
 //! - [`fh4`]: FuncInfo4 and its compressed maps;
 //! - [`throw`]: the ThrowInfo graph, catch matching and the PMD adjustment;
 //! - [`frame`]: the search and unwind phases of one frame;
+//! - [`x86`]: the tables, matching and search of 32-bit code (D1132);
 //! - [`chain`]: the per-thread chain of catch records (D168);
 //! - [`rtti`]: `type_info` hashing and ordering, and `dynamic_cast` (D772);
 //! - [`undname`]: the undecorated type names `__std_type_info_name` stores (D897).
@@ -24,6 +25,7 @@ pub mod frame;
 pub mod rtti;
 pub mod throw;
 pub mod undname;
+pub mod x86;
 
 use crate::abi::Decode;
 use pe_core::image::{

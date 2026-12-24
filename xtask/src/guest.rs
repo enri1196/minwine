@@ -214,7 +214,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111)
 /// and slice 4's (D1115), then D1119's, D1126's, D1128's, D1129's and D1130's. The others
 /// follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 50] = [
+pub const WOW64_DLLS: [&str; 53] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -265,6 +265,9 @@ pub const WOW64_DLLS: [&str; 50] = [
     "winhttp",
     "gdiplus",
     "rpcrt4",
+    "msvcrt",
+    "ucrtbase",
+    "vcruntime140",
 ];
 
 /// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
@@ -716,9 +719,9 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// `// arch: x86` builds a 32-bit (i386) program with the toolchain's
 /// `i686-w64-mingw32-clang` (`$MINGW_CC_X86` overrides) and its own import
 /// libraries (D1108); no header, or `// arch: x64`, is the default x86-64.
-/// A 32-bit `// abi: msvc` program and a 32-bit program that links one of
-/// the `.def` import libraries (built for x86-64 only) are refused for now,
-/// and a 32-bit DLL gets no import library.
+/// Its import libraries, of the `.def` files and of 32-bit test DLLs, are
+/// in `x86/` below the output directory; a `.def` name is a cdecl function
+/// or data there, as the CRT's are (D1132).
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -731,7 +734,8 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         None => toolchain_bin(&cc)?.join("x86_64-w64-mingw32-dlltool"),
     };
     let out = root.join("target/guest-progs");
-    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let lib32 = out.join("x86");
+    std::fs::create_dir_all(&lib32).map_err(|e| e.to_string())?;
     let mut built = Vec::new();
     let mut defs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
         .map_err(|e| e.to_string())?
@@ -744,6 +748,8 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         let lib = out.join(format!("lib{}.a", def.file_stem().unwrap().to_string_lossy()));
         util::run(Command::new(&dlltool).args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&lib))?;
         println!("built {}", lib.display());
+        let lib = lib32.join(lib.file_name().unwrap());
+        util::run(Command::new(&dlltool).args(["-m", "i386", "-d"]).arg(&def).arg("-l").arg(&lib))?;
     }
     let mut srcs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
         .map_err(|e| e.to_string())?
@@ -772,7 +778,8 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         match header_value(&text, "abi") {
             None => {}
             Some("msvc") => {
-                build_msvc(&cc, &out, &src, &text, &exe, dll, level).map_err(|e| format!("{}: {e}", src.display()))?;
+                build_msvc(&cc, &out, &src, &text, &exe, dll, level, false)
+                    .map_err(|e| format!("{}: {e}", src.display()))?;
                 println!("built {}", exe.display());
                 built.push(exe);
                 continue;
@@ -827,12 +834,14 @@ fn arch_is_x86(src: &str) -> Result<bool> {
 
 /// Build one `// arch: x86` program with the toolchain's i686 clang, next
 /// to `$MINGW_CC` (`$MINGW_CC_X86` overrides), the same way as an x86-64
-/// one: the same levels, `// link:` (the toolchain's i686 libraries only),
+/// one: the same levels, `// link:` (searched in `x86/` below `out` first),
 /// `// cflags:`, `// rc:`, entry point `entry` for the levels below `crt`, and DLLs
 /// (`// output: dll`, D1121) entered at `DllMain`.
 fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
-    if header_value(text, "abi").is_some() {
-        return Err("`// abi:` is not supported with `// arch: x86`".into());
+    match header_value(text, "abi") {
+        None => {}
+        Some("msvc") => return build_msvc(cc, out, src, text, image, dll, level, true),
+        Some(o) => return Err(format!("unknown abi {o:?}")),
     }
     let cpp = src.extension().is_some_and(|e| e == "cpp");
     let var = if cpp { "MINGW_CXX_X86" } else { "MINGW_CC_X86" };
@@ -840,25 +849,21 @@ fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bo
         Some(c) => PathBuf::from(c),
         None => toolchain_bin(cc)?.join(if cpp { "i686-w64-mingw32-clang++" } else { "i686-w64-mingw32-clang" }),
     };
+    let lib32 = out.join("x86");
     let mut cmd = Command::new(compiler);
     cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(image).arg(src);
     if level != Level::Crt {
         cmd.arg("-nostdlib");
     }
     if dll {
-        // No import library: `out`'s are x86-64 ones, so a program loads a
-        // 32-bit DLL at run time.
-        cmd.args(["-shared", "-Wl,--entry,DllMain"]);
+        let implib = lib32.join(format!("lib{}.a", src.file_stem().unwrap().to_string_lossy()));
+        cmd.args(["-shared", "-Wl,--entry,DllMain"]).arg(format!("-Wl,--out-implib,{}", implib.display()));
     } else if level != Level::Crt {
         cmd.args(["-e", "entry", "-Wl,--subsystem,console"]);
     }
     if let Some(libs) = header_value(text, "link") {
-        for l in libs.split_whitespace() {
-            if out.join(format!("lib{l}.a")).exists() {
-                return Err(format!("`// link: {l}` is an x86-64 import library from a .def file"));
-            }
-            cmd.arg(format!("-l{l}"));
-        }
+        cmd.arg(format!("-L{}", lib32.display()));
+        cmd.args(libs.split_whitespace().map(|l| format!("-l{l}")));
     }
     match level {
         Level::NtdllOnly => {
@@ -917,7 +922,7 @@ pub(crate) fn toolchain_bin(cc: &str) -> Result<PathBuf> {
 }
 
 /// Build one `// abi: msvc` program or DLL for the Microsoft C++ ABI (D167):
-/// clang with `--target=x86_64-pc-windows-msvc`, which emits FH3 metadata
+/// clang with `--target=x86_64-pc-windows-msvc` (i686 for `x86`), which emits FH3 metadata
 /// (`__CxxFrameHandler3`, `_CxxThrowException`), then lld-link. Both come
 /// from the pinned llvm-mingw toolchain next to `$MINGW_CC` (override with
 /// `$MSVC_CC` and `$LLD_LINK`). There are no MSVC headers, libraries or
@@ -928,20 +933,30 @@ pub(crate) fn toolchain_bin(cc: &str) -> Result<PathBuf> {
 /// is refused. lld-link writes `<name>.map` next to the image (the
 /// ThrowInfo symbols `tools/cxxeh/inspect.py --map` reads) and `/brepro`
 /// makes the image reproducible. clang cannot emit FH4 metadata at all.
-fn build_msvc(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
+///
+/// With `x86` it is a 32-bit image (D1132), its handlers in no SafeSEH table:
+/// the import libraries' objects have none to go with.
+#[allow(clippy::too_many_arguments)]
+fn build_msvc(
+    cc: &str,
+    out: &Path,
+    src: &Path,
+    text: &str,
+    image: &Path,
+    dll: bool,
+    level: Level,
+    x86: bool,
+) -> Result<()> {
+    let arch = if x86 { "i686" } else { "x86_64" };
+    let libs_dir = if x86 { out.join("x86") } else { out.to_path_buf() };
     let bin = toolchain_bin(cc)?;
     let clang = std::env::var_os("MSVC_CC").map(PathBuf::from).unwrap_or_else(|| bin.join("clang"));
     let lld = std::env::var_os("LLD_LINK").map(PathBuf::from).unwrap_or_else(|| bin.join("lld-link"));
     let stem = src.file_stem().unwrap().to_string_lossy().into_owned();
     let obj = out.join(format!("{stem}.obj"));
     let mut cmd = Command::new(&clang);
-    cmd.args([
-        "--target=x86_64-pc-windows-msvc",
-        "-fms-compatibility",
-        "-fms-extensions",
-        "-ffreestanding",
-        "-nostdlibinc",
-    ]);
+    cmd.arg(format!("--target={arch}-pc-windows-msvc"));
+    cmd.args(["-fms-compatibility", "-fms-extensions", "-ffreestanding", "-nostdlibinc"]);
     if src.extension().is_some_and(|e| e == "cpp") {
         cmd.args(["-fexceptions", "-fcxx-exceptions"]);
     }
@@ -952,17 +967,22 @@ fn build_msvc(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: b
     util::run(&mut cmd)?;
     let mut link = Command::new(&lld);
     link.args(["/nologo", "/nodefaultlib", "/brepro", "/subsystem:console"]);
+    if x86 {
+        link.arg("/safeseh:no");
+    }
     link.arg(format!("/out:{}", image.display())).arg(format!("/map:{}", image.with_extension("map").display()));
     if dll {
-        link.args(["/dll", "/entry:DllMain"]).arg(format!("/implib:{}", out.join(format!("lib{stem}.a")).display()));
+        link.args(["/dll", "/entry:DllMain"])
+            .arg(format!("/implib:{}", libs_dir.join(format!("lib{stem}.a")).display()));
     } else {
         link.arg("/entry:entry");
     }
     link.arg(&obj);
     if let Some(libs) = header_value(text, "link") {
-        link.args(libs.split_whitespace().map(|l| out.join(format!("lib{l}.a"))));
+        link.args(libs.split_whitespace().map(|l| libs_dir.join(format!("lib{l}.a"))));
     }
-    let sysroot_lib = bin.parent().map(|p| p.join("x86_64-w64-mingw32/lib")).ok_or("toolchain has no sysroot")?;
+    let sysroot_lib =
+        bin.parent().map(|p| p.join(format!("{arch}-w64-mingw32/lib"))).ok_or("toolchain has no sysroot")?;
     match level {
         Level::Kernel32Only => {
             link.arg(sysroot_lib.join("libkernel32.a"));

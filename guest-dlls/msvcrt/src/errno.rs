@@ -8,6 +8,7 @@
 //! `GetLastError`.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crt::abi::{Lconv, Tm};
 use guest_common::field;
@@ -29,8 +30,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 488, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 488-byte process-heap block a heap walk or
+    #[layout(size = 488, x86 = 408, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed process-heap block (488 bytes on x64) a heap walk or
     /// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
     /// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
     /// `setlocale`'s query) and writes through them, so it is reached only
@@ -38,23 +39,23 @@ nt_types::abi_struct! {
     /// (rule 1).
     #[repr(C)]
     pub struct Ptd {
-        pub errno: i32 = 0,
-        pub doserrno: u32 = 4,
+        pub errno: i32 = 0 | 0,
+        pub doserrno: u32 = 4 | 4,
         /// `strtok`'s and `wcstok`'s saved positions.
-        pub strtok: u64 = 8,
-        pub wcstok: u64 = 16,
+        pub strtok: Ptr = 8 | 8,
+        pub wcstok: Ptr = 16 | 12,
         /// guest-common's `lconv` writes all of it.
-        pub lconv: Lconv = 24,
-        pub locale_query: [u8; 256] = 176,
-        pub rand: RandState = 432,
+        pub lconv: Lconv = 24 | 16,
+        pub locale_query: [u8; 256] = 176 | 96,
+        pub rand: RandState = 432 | 352,
         /// The `tm` the time conversions share (D178).
-        pub tm: Tm = 440,
+        pub tm: Tm = 440 | 360,
         /// The hole before `lconv_generation`; zero.
-        pub _pad0: u32 = 476,
+        pub _pad0: u32 = 476 | 396,
         /// D192: generation of the public lconv object; zero means never built.
-        pub lconv_generation: u32 = 480,
+        pub lconv_generation: u32 = 480 | 400,
         /// The tail to the block's size; zero.
-        pub _pad1: u32 = 484,
+        pub _pad1: u32 = 484 | 404,
     }
 }
 
@@ -82,7 +83,8 @@ const FALLBACK_WORDS: usize = size_of::<Ptd>() / 8;
 const _: () = assert!(size_of::<[AtomicU64; FALLBACK_WORDS]>() == size_of::<Ptd>());
 const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Ptd>());
 
-extern "system" fn free_block(block: u64) {
+extern "system" fn free_block(block: Ptr) {
+    let block = nt_types::wide(block);
     if block != fallback().addr() {
         heap::release(block);
     }

@@ -5,7 +5,7 @@
 //! infinities and NaNs spelled `1.#INF`, `1.#QNAN`, `1.#IND` and `1.#SNAN`
 //! (rounded as digits, so `%.2f` of infinity is `1.#J`), exact ties
 //! rounded away from zero, `hh` read as `h`, and `%n` allowed. A `va_list` is a pointer to
-//! 8-byte slots (Win64). `fprintf`, `sprintf` and `sscanf` are variadic:
+//! 8-byte slots on Win64, 4-byte ones on x86. `fprintf`, `sprintf` and `sscanf` are variadic:
 //! their exports are the thunks in [`crate::ptr`], which call the `*_va`
 //! functions here with the address of the first variadic slot. A stream
 //! is locked for the whole call.
@@ -19,7 +19,8 @@ use crt::printf::{
     self, Config, Env, Error, LEGACY_MSVCRT_COMPATIBILITY, LEGACY_THREE_DIGIT_EXPONENTS, LEGACY_WIDE_SPECIFIERS, Out,
 };
 use crt::scanf::{self, Scan};
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, VaList};
+use nt_types::Ptr;
 
 use crate::errno::{self, EILSEQ, EINVAL};
 use crate::stdio::{self, Stream};
@@ -39,14 +40,16 @@ fn config() -> Config {
 }
 
 struct GuestEnv {
-    va: u64,
+    va: VaList,
 }
 
 impl Env for GuestEnv {
+    const X86: bool = cfg!(target_arch = "x86");
     fn arg(&mut self) -> u64 {
-        let v = ptr::read_u64(self.va);
-        self.va += 8;
-        v
+        self.va.arg()
+    }
+    fn arg64(&mut self) -> u64 {
+        self.va.arg64()
     }
     fn byte(&self, addr: u64) -> u8 {
         ptr::read_u8(addr)
@@ -115,29 +118,36 @@ fn to_result(r: Result<usize, Error>) -> i32 {
 
 /// `int vfprintf(FILE *stream, const char *format, va_list args)`
 #[unsafe(no_mangle)]
-pub extern "C" fn vfprintf(file: u64, format: u64, va: u64) -> i32 {
+pub extern "C" fn vfprintf(file: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     if format == 0 {
         errno::set(EINVAL);
         return -1;
     }
     stdio::with(file, -1, |s| {
         let failed = s.failed();
-        let r = printf::format::<u8, _, _>(format, &mut GuestEnv { va }, &mut StreamOut { s }, &config());
+        let r =
+            printf::format::<u8, _, _>(format, &mut GuestEnv { va: VaList::new(va) }, &mut StreamOut { s }, &config());
         let n = to_result(r);
         if n >= 0 && s.failed() && !failed { -1 } else { n }
     })
 }
 
 /// `fprintf`'s body: `int fprintf(FILE *stream, const char *format, ...)`.
-pub extern "C" fn fprintf_va(file: u64, format: u64, va: u64) -> i32 {
-    vfprintf(file, format, va)
+pub extern "C" fn fprintf_va(file: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let file = nt_types::wide(file);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
+    vfprintf(nt_types::narrow(file), nt_types::narrow(format), nt_types::narrow(va))
 }
 
 /// Format into `count` bytes at `buf`: the length of the whole output, or
 /// the error's -1.
 fn format_into(buf: u64, count: u64, format: u64, va: u64) -> Result<u64, i32> {
     let mut out = BufOut { buf, cap: count, n: 0 };
-    match printf::format::<u8, _, _>(format, &mut GuestEnv { va }, &mut out, &config()) {
+    match printf::format::<u8, _, _>(format, &mut GuestEnv { va: VaList::new(va) }, &mut out, &config()) {
         Ok(n) => Ok(n as u64),
         Err(e) => Err(to_result(Err(e))),
     }
@@ -148,7 +158,11 @@ fn format_into(buf: u64, count: u64, format: u64, va: u64) -> Result<u64, i32> {
 /// there is room; the result is its length, or -1 if it did not fit. A
 /// NULL buffer with `count` 0 gives the length the output needs.
 #[unsafe(no_mangle)]
-pub extern "C" fn _vsnprintf(buf: u64, count: u64, format: u64, va: u64) -> i32 {
+pub extern "C" fn _vsnprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let count = nt_types::wide(count);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     if format == 0 || (buf == 0 && count != 0) {
         errno::set(EINVAL);
         return -1;
@@ -170,7 +184,9 @@ pub extern "C" fn _vsnprintf(buf: u64, count: u64, format: u64, va: u64) -> i32 
 /// `int _vscprintf(const char *format, va_list args)`: the length of the
 /// output, without the terminating NUL.
 #[unsafe(no_mangle)]
-pub extern "C" fn _vscprintf(format: u64, va: u64) -> i32 {
+pub extern "C" fn _vscprintf(format: Ptr, va: Ptr) -> i32 {
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     if format == 0 {
         errno::set(EINVAL);
         return -1;
@@ -183,7 +199,10 @@ pub extern "C" fn _vscprintf(format: u64, va: u64) -> i32 {
 
 /// `sprintf`'s body: `int sprintf(char *buffer, const char *format, ...)`,
 /// with no bound on the buffer.
-pub extern "C" fn sprintf_va(buf: u64, format: u64, va: u64) -> i32 {
+pub extern "C" fn sprintf_va(buf: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     if buf == 0 || format == 0 {
         errno::set(EINVAL);
         return -1;
@@ -200,8 +219,11 @@ pub extern "C" fn sprintf_va(buf: u64, format: u64, va: u64) -> i32 {
 /// `int vsprintf(char *buffer, const char *format, va_list args)`:
 /// `sprintf` with a `va_list`.
 #[unsafe(no_mangle)]
-pub extern "C" fn vsprintf(buf: u64, format: u64, va: u64) -> i32 {
-    sprintf_va(buf, format, va)
+pub extern "C" fn vsprintf(buf: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
+    sprintf_va(nt_types::narrow(buf), nt_types::narrow(format), nt_types::narrow(va))
 }
 
 /// The input string and format of `sscanf` in guest memory, read no
@@ -211,10 +233,11 @@ struct GuestScan {
     input_len: usize,
     format: u64,
     format_len: usize,
-    va: u64,
+    va: VaList,
 }
 
 impl Scan for GuestScan {
+    const X86: bool = cfg!(target_arch = "x86");
     fn fmt(&self, i: usize) -> u32 {
         if i < self.format_len { u32::from(GuestPtr::<u8>::new(self.format).add(i).read()) } else { 0 }
     }
@@ -222,9 +245,7 @@ impl Scan for GuestScan {
         (i < self.input_len).then(|| u32::from(GuestPtr::<u8>::new(self.input).add(i).read()))
     }
     fn arg(&mut self) -> u64 {
-        let v = ptr::read_u64(self.va);
-        self.va += 8;
-        v
+        self.va.arg()
     }
     fn store(&mut self, addr: u64, value: u64, size: usize) {
         match size {
@@ -239,11 +260,20 @@ impl Scan for GuestScan {
 /// `sscanf`'s body: `int sscanf(const char *input, const char *format,
 /// ...)`: the number of fields assigned, or `EOF` if the input ended
 /// before the first conversion.
-pub extern "C" fn sscanf_va(input: u64, format: u64, va: u64) -> i32 {
+pub extern "C" fn sscanf_va(input: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let input = nt_types::wide(input);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     if input == 0 || format == 0 {
         errno::set(EINVAL);
         return scanf::EOF;
     }
-    let mut s = GuestScan { input, input_len: ptr::strlen(input), format, format_len: ptr::strlen(format), va };
+    let mut s = GuestScan {
+        input,
+        input_len: ptr::strlen(input),
+        format,
+        format_len: ptr::strlen(format),
+        va: VaList::new(va),
+    };
     scanf::scan(&mut s)
 }

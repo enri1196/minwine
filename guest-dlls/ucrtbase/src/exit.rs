@@ -16,6 +16,7 @@
 //! straight to `ExitProcess`.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use nt_types::Ptr;
 
 use guest_common::ptr;
 use guest_common::sync::CriticalSectionStorage;
@@ -80,11 +81,11 @@ fn terminate_c_in(st: State, cleanup: Cleanup) {
             if cb != 0 {
                 ptr::call3(cb, 0, 0, 0);
             }
-            crate::startup::_execute_onexit_table(table_addr(&EXE_ATEXIT));
+            crate::startup::_execute_onexit_table(nt_types::narrow(table_addr(&EXE_ATEXIT)));
             stdio::flush_all_in(st);
         }
         Cleanup::Quick => {
-            crate::startup::_execute_onexit_table(table_addr(&EXE_QUICK_EXIT));
+            crate::startup::_execute_onexit_table(nt_types::narrow(table_addr(&EXE_QUICK_EXIT)));
         }
         Cleanup::None => {}
     }
@@ -206,7 +207,7 @@ twin! {
 fn terminate_in(st: State) -> ! {
     let handler = st.terminate().read();
     if handler != 0 {
-        ptr::call0(handler);
+        ptr::cdecl::call0(handler);
     }
     abort_in(st)
 }
@@ -238,7 +239,7 @@ twin! {
     /// `terminate_handler set_terminate(terminate_handler func)`: see
     /// [`set_terminate_in`]. The two states' handlers are separate (D888,
     /// r1 `terminate-*`).
-    set_terminate, _o_set_terminate => set_terminate_in(func: u64) -> u64
+    set_terminate, _o_set_terminate => set_terminate_in(func: Ptr) -> u64
 }
 
 fn get_terminate_in(st: State) -> u64 {

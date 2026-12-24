@@ -1,0 +1,5 @@
+# D1132: math_smoke in a 32-bit process, over the i686 ucrtbase.dll and
+# vcruntime140.dll (tests/guest-progs/m11_wow64_math_smoke.c).
+exe = m11_wow64_math_smoke.exe
+since = M11
+golden-of = math_smoke

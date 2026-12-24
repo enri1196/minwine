@@ -28,7 +28,7 @@ pub fn evaluate(format: Format, function: Function, args: [u64; 3], integer: i32
 #[derive(Debug)]
 pub struct Exception {
     pub kind: i32,
-    pub name: u64,
+    pub name: nt_types::Ptr,
     pub arg1: f64,
     pub arg2: f64,
     pub retval: f64,

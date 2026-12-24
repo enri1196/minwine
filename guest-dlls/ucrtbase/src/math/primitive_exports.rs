@@ -20,29 +20,34 @@ fn construct_pointer(format: Format, out: u64, y: u64, exponent: i32, name: &[u8
 
 /// `short _dexp(double *px, double y, long exp)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _dexp(out: u64, y: f64, exponent: i32) -> i16 {
+pub extern "C" fn _dexp(out: Ptr, y: f64, exponent: i32) -> i16 {
+    let out = nt_types::wide(out);
     construct_pointer(Format::Binary64, out, y.to_bits(), exponent, b"_dexp\0", State::App)
 }
 
 /// `short _ldexp(long double *px, long double y, long exp)`: MSVC long double is binary64.
 #[unsafe(no_mangle)]
-pub extern "C" fn _ldexp(out: u64, y: f64, exponent: i32) -> i16 {
+pub extern "C" fn _ldexp(out: Ptr, y: f64, exponent: i32) -> i16 {
+    let out = nt_types::wide(out);
     construct_pointer(Format::Binary64, out, y.to_bits(), exponent, b"_ldexp\0", State::App)
 }
 
 /// `short _fdexp(float *px, float y, long exp)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _fdexp(out: u64, y: f32, exponent: i32) -> i16 {
+pub extern "C" fn _fdexp(out: Ptr, y: f32, exponent: i32) -> i16 {
+    let out = nt_types::wide(out);
     construct_pointer(Format::Binary32, out, u64::from(y.to_bits()), exponent, b"_fdexp\0", State::App)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__ldexp(out: u64, y: f64, exponent: i32) -> i16 {
+pub extern "C" fn _o__ldexp(out: Ptr, y: f64, exponent: i32) -> i16 {
+    let out = nt_types::wide(out);
     construct_pointer(Format::Binary64, out, y.to_bits(), exponent, b"_ldexp\0", State::Os)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__fdexp(out: u64, y: f32, exponent: i32) -> i16 {
+pub extern "C" fn _o__fdexp(out: Ptr, y: f32, exponent: i32) -> i16 {
+    let out = nt_types::wide(out);
     construct_pointer(Format::Binary32, out, u64::from(y.to_bits()), exponent, b"_fdexp\0", State::Os)
 }
 
@@ -66,19 +71,22 @@ fn normalize_words(format: Format, words: u64) -> i16 {
 
 /// `short _dnorm(unsigned short *ps)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _dnorm(words: u64) -> i16 {
+pub extern "C" fn _dnorm(words: Ptr) -> i16 {
+    let words = nt_types::wide(words);
     normalize_words(Format::Binary64, words)
 }
 
 /// `short _fdnorm(unsigned short *ps)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _fdnorm(words: u64) -> i16 {
+pub extern "C" fn _fdnorm(words: Ptr) -> i16 {
+    let words = nt_types::wide(words);
     normalize_words(Format::Binary32, words)
 }
 
 /// No CRT state is involved, so the OS twin is the same operation (D154).
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__dnorm(words: u64) -> i16 {
+pub extern "C" fn _o__dnorm(words: Ptr) -> i16 {
+    let words = nt_types::wide(words);
     normalize_words(Format::Binary64, words)
 }
 
@@ -92,7 +100,7 @@ fn load_mxcsr_image(target: u32) {
 /// unsigned long cw, void *unknown)`: D187 pins native errno and op-20
 /// callback behaviour; combined-flag dispatch/records remain candidates.
 #[unsafe(no_mangle)]
-pub extern "C" fn _except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: u64) -> f64 {
+pub extern "C" fn _except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: Ptr) -> f64 {
     except1_in(flags, op, arg, result, cw, State::App)
 }
 
@@ -100,8 +108,8 @@ fn except1_report(flags: u32, op: i32, arg: f64, result: f64, state: State) -> f
     let Some((kind, error)) = crt::math::except_support::error_report(flags) else { return result };
     let handler = if state == State::App && op == 20 { crate::startup::user_matherr() } else { 0 };
     if handler != 0 {
-        let mut exception = guest_common::math::Exception { kind, name: c"exp".as_ptr() as u64, arg1: arg, arg2: 0.0, retval: result };
-        if ptr::call1(handler, &mut exception as *mut _ as u64) as i32 != 0 {
+        let mut exception = guest_common::math::Exception { kind, name: nt_types::narrow(c"exp".as_ptr() as u64), arg1: arg, arg2: 0.0, retval: result };
+        if ptr::cdecl::call1(handler, &mut exception as *mut _ as u64) as i32 != 0 {
             return exception.retval;
         }
     }
@@ -130,11 +138,14 @@ fn except1_in(flags: u32, op: i32, arg: f64, result: f64, cw: u32, state: State)
             // A native software-origin record has flag0x80 (artifact857).
             // The public RaiseException adapter masks caller flags; build the
             // bounded EXCEPTION_RECORD and use ntdll to preserve this flag.
-            let mut exception = [0u64; 20];
-            exception[0] = u64::from(code) | (0x80 << 32);
-            exception[3] = 1;
-            exception[4] = &record as *const crt::abi::FpieeeRecord as u64;
-            crate::imports::RtlRaiseException(exception.as_mut_ptr() as u64);
+            let mut exception = nt_types::abi::ExceptionRecord {
+                exception_code: code,
+                exception_flags: nt_types::abi::ExceptionRecord::SOFTWARE,
+                number_parameters: 1,
+                ..Default::default()
+            };
+            exception.exception_information[0] = nt_types::narrow(&record as *const crt::abi::FpieeeRecord as u64);
+            crate::imports::RtlRaiseException(ptr::addr_of(&mut exception));
             // Continued: return the result under cw's controls (the oracle's behaviour).
             load_mxcsr_image((cw & 0xffc0) | (intrinsics::mxcsr() & 0x3f));
             except1_report(flags, op, arg, result, state)
@@ -143,47 +154,107 @@ fn except1_in(flags: u32, op: i32, arg: f64, result: f64, cw: u32, state: State)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: u64) -> f64 {
+pub extern "C" fn _o__except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: Ptr) -> f64 {
     except1_in(flags, op, arg, result, cw, State::Os)
 }
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 
+/// Where `_fpieee_flt` finds the faulting thread's registers in its
+/// `CONTEXT`.
+struct FpContext {
+    /// The instruction pointer, `usize` wide.
+    ip: u64,
+    /// The general registers in encoding order.
+    gpr: [u64; 16],
+    mxcsr: ptr::GuestPtr<u32>,
+    /// The other copy of MXCSR a `CONTEXT` has on x64.
+    saved_mxcsr: ptr::GuestPtr<u32>,
+    /// `Xmm0`, the others following at 16 bytes each.
+    xmm: u64,
+}
+
+#[cfg(not(target_arch = "x86"))]
+impl FpContext {
+    fn at(context: u64) -> FpContext {
+        use guest_common::field;
+        use nt_types::abi::{Context, XmmSaveArea32};
+        let context = ptr::GuestPtr::<Context>::new(context);
+        // Rax to R15, consecutive in `CONTEXT`.
+        let rax = field!(context, Context.rax);
+        let flt_save = field!(context, Context.flt_save);
+        FpContext {
+            ip: field!(context, Context.rip).addr(),
+            gpr: core::array::from_fn(|n| rax.add(n).read()),
+            mxcsr: field!(context, Context.mx_csr),
+            saved_mxcsr: field!(flt_save, XmmSaveArea32.mx_csr),
+            xmm: field!(flt_save, XmmSaveArea32.xmm_registers).addr(),
+        }
+    }
+}
+
+/// The SSE state of an x86 `CONTEXT` is the FXSAVE image in
+/// `ExtendedRegisters` (D1132).
+#[cfg(target_arch = "x86")]
+impl FpContext {
+    fn at(context: u64) -> FpContext {
+        use guest_common::field;
+        use nt_types::abi::{Context32, XmmSaveArea32};
+        let context = ptr::GuestPtr::<Context32>::new(context);
+        let r = |p: ptr::GuestPtr<u32>| u64::from(p.read());
+        let mut gpr = [0u64; 16];
+        gpr[..8].copy_from_slice(&[
+            r(field!(context, Context32.eax)),
+            r(field!(context, Context32.ecx)),
+            r(field!(context, Context32.edx)),
+            r(field!(context, Context32.ebx)),
+            r(field!(context, Context32.esp)),
+            r(field!(context, Context32.ebp)),
+            r(field!(context, Context32.esi)),
+            r(field!(context, Context32.edi)),
+        ]);
+        let image = field!(context, Context32.extended_registers).addr();
+        let mxcsr = ptr::GuestPtr::new(image + core::mem::offset_of!(XmmSaveArea32, mx_csr) as u64);
+        FpContext {
+            ip: field!(context, Context32.eip).addr(),
+            gpr,
+            mxcsr,
+            saved_mxcsr: mxcsr,
+            xmm: image + core::mem::offset_of!(XmmSaveArea32, xmm_registers) as u64,
+        }
+    }
+}
+
 /// `int _fpieee_flt(unsigned long code, EXCEPTION_POINTERS *info,
-/// int (*handler)(_FPIEEE_RECORD *))`, the D184 x64 subset.
+/// int (*handler)(_FPIEEE_RECORD *))`, the D184 subset: scalar SSE
+/// instructions, on x86 as on x64 (D1132).
 #[unsafe(no_mangle)]
-pub extern "C" fn _fpieee_flt(code: u32, info: u64, handler: u64) -> i32 {
+pub extern "C" fn _fpieee_flt(code: u32, info: Ptr, handler: Ptr) -> i32 {
+    let info = nt_types::wide(info);
+    let handler = nt_types::wide(handler);
     use crt::math::fpieee::{self, FORMAT_FP32, Source};
-    use guest_common::field;
-    use guest_common::ptr::GuestPtr;
-    use nt_types::abi::{Context, ExceptionPointers, M128A, XmmSaveArea32};
     if info == 0 || handler == 0 {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    let context = GuestPtr::<Context>::new(field!(GuestPtr::<ExceptionPointers>::new(info), ExceptionPointers.context_record).read());
-    if context.is_null() {
+    // `EXCEPTION_POINTERS.ContextRecord`, its second pointer.
+    let context = ptr::read_ptr(info + ptr::PTR_BYTES);
+    if context == 0 {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    let mxcsr = field!(context, Context.mx_csr).read();
+    let context = FpContext::at(context);
+    let mxcsr = context.mxcsr.read();
     let Some(cause) = fpieee::cause(code, mxcsr) else { return EXCEPTION_CONTINUE_SEARCH };
-    let rip = field!(context, Context.rip).read();
-    // Rax to R15, consecutive in `CONTEXT`.
-    let rax = field!(context, Context.rax);
-    let mut gpr = [0u64; 16];
-    for (n, value) in gpr.iter_mut().enumerate() {
-        *value = rax.add(n).read();
-    }
+    let ip = ptr::read_ptr(context.ip);
     let mut fetch = |address: u64| Some(ptr::read_u8(address));
-    let Some(instruction) = fpieee::decode(&mut fetch, rip, &gpr) else { return EXCEPTION_CONTINUE_SEARCH };
-    let flt_save = field!(context, Context.flt_save);
-    // `Xmm<register>`'s low lane.
-    let xmm = |register: u8| -> GuestPtr<M128A> {
-        field!(flt_save, XmmSaveArea32.xmm_registers).cast::<M128A>().add(usize::from(register))
+    let x86 = cfg!(target_arch = "x86");
+    let Some(instruction) = fpieee::decode(&mut fetch, ip, &context.gpr, x86) else {
+        return EXCEPTION_CONTINUE_SEARCH;
     };
+    // `Xmm<register>`'s low lane.
     let lane = |register: u8, format: u32| {
-        let at = xmm(register);
-        if format == FORMAT_FP32 { u64::from(at.cast::<u32>().read()) } else { at.cast::<u64>().read() }
+        let at = context.xmm + 16 * u64::from(register);
+        if format == FORMAT_FP32 { u64::from(ptr::read_u32(at)) } else { ptr::read_u64(at) }
     };
     let destination = lane(instruction.dest, instruction.source_format);
     let source = match instruction.source {
@@ -192,21 +263,21 @@ pub extern "C" fn _fpieee_flt(code: u32, info: u64, handler: u64) -> i32 {
         Source::Memory(address) => ptr::read_u64(address),
     };
     let mut record = fpieee::record(&instruction, mxcsr, cause, destination, source);
-    let answer = ptr::call1(handler, &mut record as *mut crt::abi::FpieeeRecord as u64) as i32;
+    let answer = ptr::cdecl::call1(handler, ptr::addr_of(&mut record)) as i32;
     if answer == EXCEPTION_CONTINUE_EXECUTION {
         let value = fpieee::result(&instruction, &record);
-        let at = xmm(instruction.dest);
+        let at = context.xmm + 16 * u64::from(instruction.dest);
         if instruction.result_format == FORMAT_FP32 {
-            at.cast::<u32>().write(value as u32)
+            ptr::write_u32(at, value as u32)
         } else {
-            at.cast::<u64>().write(value)
+            ptr::write_u64(at, value)
         };
         let clear = !fpieee::to_mxcsr(cause);
-        let mx_csr = field!(context, Context.mx_csr);
-        mx_csr.write(mx_csr.read() & clear);
-        let flt_mx_csr = field!(flt_save, XmmSaveArea32.mx_csr);
-        flt_mx_csr.write(flt_mx_csr.read() & clear);
-        field!(context, Context.rip).write(rip.wrapping_add(instruction.length));
+        context.mxcsr.write(mxcsr & clear);
+        if context.saved_mxcsr.addr() != context.mxcsr.addr() {
+            context.saved_mxcsr.write(context.saved_mxcsr.read() & clear);
+        }
+        ptr::write_ptr(context.ip, ip.wrapping_add(instruction.length));
     }
     answer
 }

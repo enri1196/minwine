@@ -11,7 +11,7 @@ pub fn allocation(size: u64, alignment: u64, offset: u64) -> Result<u64, Error> 
     }
     size.checked_add(HEADER)
         .and_then(|n| n.checked_add(alignment - 1))
-        .filter(|n| *n <= i64::MAX as u64)
+        .filter(|n| *n <= isize::MAX as u64)
         .ok_or(Error::Overflow)
 }
 pub fn address(base: u64, alignment: u64, offset: u64) -> Option<u64> {

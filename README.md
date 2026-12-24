@@ -102,14 +102,8 @@ it off for a run).
 Everything else that works, feature by feature, is in
 [`docs/status.md`](docs/status.md).
 
-32-bit (i686) programs run their kernel32 layer (WoW64, D875, D1106 to D1114):
-an i386 exe runs in the same process as minwine, its code under the 32-bit
-code selector, with minwine's ntdll, kernelbase and kernel32 built for i686
-and installed in the prefix's `Windows\SysWOW64`. Threads, the thread pool,
-structured exceptions, static TLS, 32-bit child processes, System32
-redirection and the registry's 32-bit view work (cases `m11_wow64_hello`,
-`m11_wow64_kernel32`); APCs, I/O that pends and the other DLLs' 32-bit builds
-are not there yet, and fail visibly (D1114).
+32-bit (i386) programs run in the same process, with minwine's DLLs built for
+i686 in the prefix's `Windows\SysWOW64`; `docs/status.md` says what they lack.
 
 The initial directory is the executable's real directory.
 `minwine desktop-entry app.exe` prints a `.desktop` file for a program;

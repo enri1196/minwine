@@ -1,0 +1,7 @@
+# D1132: msvcrt_stdio in a 32-bit process, over the i686 msvcrt.dll
+# (tests/guest-progs/m11_wow64_msvcrt_stdio.c).
+exe = m11_wow64_msvcrt_stdio.exe
+since = M11
+golden-of = msvcrt_stdio
+golden-line = stride 48 => stride 32
+golden-line = sizeof FILE 48 => sizeof FILE 32

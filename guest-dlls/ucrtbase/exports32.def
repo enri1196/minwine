@@ -1,0 +1,120 @@
+; The names only the 32-bit ucrtbase exports, besides exports.def's (D1132).
+; The x86 compilers' exception handling and setjmp are in ntdll (D80).
+_except_handler2 = ntdll._except_handler2
+_except_handler3 = ntdll._except_handler3
+_except_handler4_common = ntdll._except_handler4_common
+_global_unwind2 = ntdll._global_unwind2
+_local_unwind2 = ntdll._local_unwind2
+_local_unwind4 = ntdll._local_unwind4
+_seh_longjmp_unwind4@4 = ntdll._seh_longjmp_unwind4
+_seh_longjmp_unwind@4 = ntdll._seh_longjmp_unwind
+_setjmp3 = ntdll._setjmp3
+; C++ exceptions (vcruntime-eh).
+__CxxFrameHandler
+__CxxFrameHandler2
+__CxxLongjmpUnwind
+__CxxLongjmpUnwind@4 = __CxxLongjmpUnwind
+_CxxThrowException@8 = _CxxThrowException
+; The two floating-point units.
+__control87_2
+_set_SSE2_enable
+_statusfp2
+; The compiler's entries into the math functions (ci32.rs), and their OS-mode
+; twins.
+_ftol
+_CIacos
+_CIasin
+_CIatan
+_CIcos
+_CIcosh
+_CIexp
+_CIlog
+_CIlog10
+_CIsin
+_CIsinh
+_CIsqrt
+_CItan
+_CItanh
+_CIatan2
+_CIfmod
+_CIpow
+_libm_sse2_acos_precise
+_libm_sse2_asin_precise
+_libm_sse2_atan_precise
+_libm_sse2_cos_precise
+_libm_sse2_exp_precise
+_libm_sse2_log10_precise
+_libm_sse2_log_precise
+_libm_sse2_pow_precise
+_libm_sse2_sin_precise
+_libm_sse2_sqrt_precise
+_libm_sse2_tan_precise
+__libm_sse2_acos
+__libm_sse2_asin
+__libm_sse2_atan
+__libm_sse2_atan2
+__libm_sse2_cos
+__libm_sse2_exp
+__libm_sse2_log
+__libm_sse2_log10
+__libm_sse2_pow
+__libm_sse2_sin
+__libm_sse2_tan
+__libm_sse2_acosf
+__libm_sse2_asinf
+__libm_sse2_atanf
+__libm_sse2_cosf
+__libm_sse2_expf
+__libm_sse2_log10f
+__libm_sse2_logf
+__libm_sse2_powf
+__libm_sse2_sinf
+__libm_sse2_tanf
+_o__CIacos = _CIacos
+_o__CIasin = _CIasin
+_o__CIatan = _CIatan
+_o__CIcos = _CIcos
+_o__CIcosh = _CIcosh
+_o__CIexp = _CIexp
+_o__CIlog = _CIlog
+_o__CIlog10 = _CIlog10
+_o__CIsin = _CIsin
+_o__CIsinh = _CIsinh
+_o__CIsqrt = _CIsqrt
+_o__CItan = _CItan
+_o__CItanh = _CItanh
+_o__CIatan2 = _CIatan2
+_o__CIfmod = _CIfmod
+_o__CIpow = _CIpow
+_o__libm_sse2_acos_precise = _libm_sse2_acos_precise
+_o__libm_sse2_asin_precise = _libm_sse2_asin_precise
+_o__libm_sse2_atan_precise = _libm_sse2_atan_precise
+_o__libm_sse2_cos_precise = _libm_sse2_cos_precise
+_o__libm_sse2_exp_precise = _libm_sse2_exp_precise
+_o__libm_sse2_log10_precise = _libm_sse2_log10_precise
+_o__libm_sse2_log_precise = _libm_sse2_log_precise
+_o__libm_sse2_pow_precise = _libm_sse2_pow_precise
+_o__libm_sse2_sin_precise = _libm_sse2_sin_precise
+_o__libm_sse2_sqrt_precise = _libm_sse2_sqrt_precise
+_o__libm_sse2_tan_precise = _libm_sse2_tan_precise
+_o___libm_sse2_acos = __libm_sse2_acos
+_o___libm_sse2_asin = __libm_sse2_asin
+_o___libm_sse2_atan = __libm_sse2_atan
+_o___libm_sse2_atan2 = __libm_sse2_atan2
+_o___libm_sse2_cos = __libm_sse2_cos
+_o___libm_sse2_exp = __libm_sse2_exp
+_o___libm_sse2_log = __libm_sse2_log
+_o___libm_sse2_log10 = __libm_sse2_log10
+_o___libm_sse2_pow = __libm_sse2_pow
+_o___libm_sse2_sin = __libm_sse2_sin
+_o___libm_sse2_tan = __libm_sse2_tan
+_o___libm_sse2_acosf = __libm_sse2_acosf
+_o___libm_sse2_asinf = __libm_sse2_asinf
+_o___libm_sse2_atanf = __libm_sse2_atanf
+_o___libm_sse2_cosf = __libm_sse2_cosf
+_o___libm_sse2_expf = __libm_sse2_expf
+_o___libm_sse2_log10f = __libm_sse2_log10f
+_o___libm_sse2_logf = __libm_sse2_logf
+_o___libm_sse2_powf = __libm_sse2_powf
+_o___libm_sse2_sinf = __libm_sse2_sinf
+_o___libm_sse2_tanf = __libm_sse2_tanf

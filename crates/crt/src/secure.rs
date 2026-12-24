@@ -11,7 +11,7 @@ pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
 pub const STRUNCATE: i32 = 80;
 /// `_TRUNCATE`: `(size_t)-1`.
-pub const TRUNCATE: u64 = u64::MAX;
+pub const TRUNCATE: u64 = usize::MAX as u64;
 
 /// What a bounded copy does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

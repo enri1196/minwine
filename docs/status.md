@@ -2165,7 +2165,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
   calls convert the x86 structures. user32 also exports `GetClassInfoA/W`,
   `wsprintfA` and `wvsprintfA` in both widths. Case `m11_wow64_user32`. Not
-  yet: a 32-bit CRT, msi, cabinet, rpcrt4 and gdiplus.
+  yet: msi.
 - 32-bit programs, overlapped I/O and real installers' stubs (M11, D1117): a
   request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
   `CancelIoEx` finds it, job limits and the processor records have their x86
@@ -2242,6 +2242,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Steam compatibility tool hold the 32-bit DLLs. A child of the other width
   gets its own `PROCESSOR_ARCHITECTURE` and `ProgramFiles`. Cases
   `m11_wow64_gl*` and `m11_environment_width`.
+- 32-bit programs, the C runtimes (M11, D1132): `ucrtbase.dll`,
+  `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
+  programs import. The x86 compilers' `__try` and C++ exceptions, the x87
+  control word and `_CI*` functions, and descriptors inherited by a 32-bit
+  child work. `msvcp140.dll` is still 64-bit only. Cases `m11_wow64_crt_*`,
+  `_msvcrt_*`, `_cxxeh*`, `_seh`, `_seh4` and `_math_smoke`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

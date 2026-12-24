@@ -27,6 +27,7 @@
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use nt_types::Ptr;
 
 use crt::conio::{self as logic, EOF, Fifo, LineCall, Lines, NARROW_DEPTH, WEOF, WIDE_DEPTH};
 use crt::printf::{self, Config, Error, Out, Unit};
@@ -543,23 +544,27 @@ fn cputws_in(state: State, s: u64) -> i32 {
 
 /// `int _cputs(const char *s)`: 0, or -1.
 #[unsafe(no_mangle)]
-pub extern "C" fn _cputs(s: u64) -> i32 {
+pub extern "C" fn _cputs(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     cputs_in(State::App, s)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cputs(s: u64) -> i32 {
+pub extern "C" fn _o__cputs(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     cputs_in(State::Os, s)
 }
 
 /// `int _cputws(const wchar_t *s)`: 0, or -1.
 #[unsafe(no_mangle)]
-pub extern "C" fn _cputws(s: u64) -> i32 {
+pub extern "C" fn _cputws(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     cputws_in(State::App, s)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cputws(s: u64) -> i32 {
+pub extern "C" fn _o__cputws(s: Ptr) -> i32 {
+    let s = nt_types::wide(s);
     cputws_in(State::Os, s)
 }
 
@@ -608,13 +613,13 @@ macro_rules! vcprintf_entries {
             /// _locale_t locale, va_list args)`: the count of characters
             /// written, or -1.
             #[unsafe(no_mangle)]
-            pub extern "C" fn $name(options: u64, format: u64, _locale: u64, va: u64) -> i32 {
-                vcprintf_with::<$unit>(State::App, format, va, &$cfg(options))
+            pub extern "C" fn $name(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
+                vcprintf_with::<$unit>(State::App, nt_types::wide(format), nt_types::wide(va), &$cfg(options))
             }
 
             #[unsafe(no_mangle)]
-            pub extern "C" fn $o_name(options: u64, format: u64, _locale: u64, va: u64) -> i32 {
-                vcprintf_with::<$unit>(State::Os, format, va, &$cfg(options))
+            pub extern "C" fn $o_name(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
+                vcprintf_with::<$unit>(State::Os, nt_types::wide(format), nt_types::wide(va), &$cfg(options))
             }
         )*
     };
@@ -683,6 +688,8 @@ impl ConioScan {
 }
 
 impl Scan for ConioScan {
+    const X86: bool = cfg!(target_arch = "x86");
+
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)
     }
@@ -729,7 +736,7 @@ fn vcscanf_in(state: State, options: u64, format: u64, va: u64, wide: bool) -> i
         let mut s = ConioScan {
             fmt: Format { addr: format, wide },
             fmt_end: Cell::new(usize::MAX),
-            args: Args { va },
+            args: Args::new(va),
             window: [const { Cell::new(0) }; WINDOW],
             start: Cell::new(0),
             len: Cell::new(0),
@@ -744,24 +751,32 @@ fn vcscanf_in(state: State, options: u64, format: u64, va: u64, wide: bool) -> i
 /// `int __conio_common_vcscanf(unsigned __int64 options, const char
 /// *format, _locale_t locale, va_list args)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __conio_common_vcscanf(options: u64, format: u64, _locale: u64, va: u64) -> i32 {
+pub extern "C" fn __conio_common_vcscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     vcscanf_in(State::App, options, format, va, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o___conio_common_vcscanf(options: u64, format: u64, _locale: u64, va: u64) -> i32 {
+pub extern "C" fn _o___conio_common_vcscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     vcscanf_in(State::Os, options, format, va, false)
 }
 
 /// `int __conio_common_vcwscanf(unsigned __int64 options, const wchar_t
 /// *format, _locale_t locale, va_list args)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __conio_common_vcwscanf(options: u64, format: u64, _locale: u64, va: u64) -> i32 {
+pub extern "C" fn __conio_common_vcwscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     vcscanf_in(State::App, options, format, va, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o___conio_common_vcwscanf(options: u64, format: u64, _locale: u64, va: u64) -> i32 {
+pub extern "C" fn _o___conio_common_vcwscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
     vcscanf_in(State::Os, options, format, va, true)
 }
 
@@ -803,7 +818,7 @@ fn cgets_in(state: State, buf: u64, size: u64, size_read: u64, wide: bool) -> i3
     if size_read == 0 {
         return fail_in(state, EINVAL);
     }
-    ptr::write_u64(size_read, 0);
+    ptr::write_ptr(size_read, 0);
     locked(|| {
         let mut lines = Lines::from_bits(LINE_FEED.load(R));
         let r = match logic::line_count(usize::try_from(size).unwrap_or(usize::MAX), wide) {
@@ -833,7 +848,7 @@ fn cgets_in(state: State, buf: u64, size: u64, size_read: u64, wide: bool) -> i3
                                 if wide { u32::from(ptr::read_u16(a)) } else { u32::from(ptr::read_u8(a)) }
                             });
                             put(keep as u64, 0);
-                            ptr::write_u64(size_read, keep as u64);
+                            ptr::write_ptr(size_read, keep as u64);
                             0
                         }
                         Err(e) => {
@@ -855,23 +870,35 @@ fn cgets_in(state: State, buf: u64, size: u64, size_read: u64, wide: bool) -> i3
 
 /// `errno_t _cgets_s(char *buffer, size_t size, size_t *read)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _cgets_s(buf: u64, size: u64, size_read: u64) -> i32 {
+pub extern "C" fn _cgets_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let size_read = nt_types::wide(size_read);
     cgets_in(State::App, buf, size, size_read, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cgets_s(buf: u64, size: u64, size_read: u64) -> i32 {
+pub extern "C" fn _o__cgets_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let size_read = nt_types::wide(size_read);
     cgets_in(State::Os, buf, size, size_read, false)
 }
 
 /// `errno_t _cgetws_s(wchar_t *buffer, size_t size, size_t *read)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _cgetws_s(buf: u64, size: u64, size_read: u64) -> i32 {
+pub extern "C" fn _cgetws_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let size_read = nt_types::wide(size_read);
     cgets_in(State::App, buf, size, size_read, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cgetws_s(buf: u64, size: u64, size_read: u64) -> i32 {
+pub extern "C" fn _o__cgetws_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let size_read = nt_types::wide(size_read);
     cgets_in(State::Os, buf, size, size_read, true)
 }
 
@@ -897,23 +924,27 @@ fn cgets_legacy(state: State, buf: u64, wide: bool) -> u64 {
 
 /// `char *_cgets(char *buffer)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _cgets(buf: u64) -> u64 {
+pub extern "C" fn _cgets(buf: Ptr) -> u64 {
+    let buf = nt_types::wide(buf);
     cgets_legacy(State::App, buf, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cgets(buf: u64) -> u64 {
+pub extern "C" fn _o__cgets(buf: Ptr) -> u64 {
+    let buf = nt_types::wide(buf);
     cgets_legacy(State::Os, buf, false)
 }
 
 /// `wchar_t *_cgetws(wchar_t *buffer)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _cgetws(buf: u64) -> u64 {
+pub extern "C" fn _cgetws(buf: Ptr) -> u64 {
+    let buf = nt_types::wide(buf);
     cgets_legacy(State::App, buf, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cgetws(buf: u64) -> u64 {
+pub extern "C" fn _o__cgetws(buf: Ptr) -> u64 {
+    let buf = nt_types::wide(buf);
     cgets_legacy(State::Os, buf, true)
 }
 

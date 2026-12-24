@@ -11,7 +11,7 @@
 
 use core::fmt;
 use core::marker::PhantomData;
-use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
 
 use core::mem::offset_of;
 
@@ -316,6 +316,15 @@ pub fn compare_exchange_u64(addr: u64, old: u64, new: u64) -> u64 {
     let a = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
     match a.compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire) {
         Ok(v) | Err(v) => v,
+    }
+}
+
+/// [`compare_exchange_u64`] of a pointer-size field.
+pub fn compare_exchange_ptr(addr: u64, old: u64, new: u64) -> u64 {
+    // SAFETY: as for `atomic_add_i32`.
+    let a = unsafe { AtomicUsize::from_ptr(addr as *mut usize) };
+    match a.compare_exchange(old as usize, new as usize, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(v) | Err(v) => v as u64,
     }
 }
 
@@ -1754,8 +1763,9 @@ pub fn fence() {
 
 // ------------------------------------------------------------ guest calls
 
-/// An `extern "system" fn` pointer type, of up to ten arguments, that code
-/// at a guest address can have (D682 item 9).
+/// An `extern "system" fn` or `extern "C" fn` pointer type, of up to ten
+/// arguments, that code at a guest address can have (D682 item 9). The two are
+/// one convention on x64, and `stdcall` and `cdecl` on x86 (D1132).
 pub trait Signature: Copy {
     /// The arguments, as a tuple.
     type Args;
@@ -1801,17 +1811,22 @@ impl Arg32 for () {}
 #[repr(transparent)]
 pub struct Arg64(pub u64);
 
-/// Implements [`Signature`] for `extern "system" fn` of each argument
-/// count. The one place a guest address becomes a function pointer.
+/// Implements [`Signature`] for `extern "system" fn` and `extern "C" fn` of
+/// each argument count. The one place a guest address becomes a function
+/// pointer.
 macro_rules! signature {
     ($($t:ident $v:ident),*) => {
-        impl<R: Arg32, $($t: Arg32),*> Signature for extern "system" fn($($t),*) -> R {
+        signature!(@abi "system" $($t $v),*);
+        signature!(@abi "C" $($t $v),*);
+    };
+    (@abi $abi:literal $($t:ident $v:ident),*) => {
+        impl<R: Arg32, $($t: Arg32),*> Signature for extern $abi fn($($t),*) -> R {
             type Args = ($($t,)*);
             type Output = R;
             fn call_at(addr: u64, ($($v,)*): ($($t,)*)) -> R {
                 // SAFETY: `addr` is code the program (or the runtime, or an
                 // image the DLL loaded) gave for this signature, and calling
-                // it with the Win64 convention is what Windows does, under
+                // it with its convention is what Windows does, under
                 // the guest-pointer contract: a bad address faults in the
                 // guest, as it would on Windows. A function pointer is an
                 // address whatever its signature, so the sizes match.
@@ -1889,13 +1904,12 @@ pub fn call1(f: u64, a: u64) -> u64 {
     nt_types::wide(GuestFn::<extern "system" fn(Ptr) -> Ptr>::new(f).call((narrow(a),)))
 }
 
-/// As [`call1`], with no argument: `_initterm`'s `void (*)(void)` and
-/// `int (*)(void)` entries (the result is RAX).
+/// As [`call1`], with no argument.
 pub fn call0(f: u64) -> u64 {
     nt_types::wide(GuestFn::<extern "system" fn() -> Ptr>::new(f).call(()))
 }
 
-/// As [`call1`], with five arguments: the CRT's invalid-parameter handler.
+/// As [`call1`], with five arguments.
 pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
     nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
         narrow(a),
@@ -1945,6 +1959,74 @@ pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
         narrow(c),
         narrow(d),
     )))
+}
+
+/// The calls above for `__cdecl` callbacks, the C runtime's (D1132): one
+/// convention with them on x64, not on x86.
+pub mod cdecl {
+    use super::{GuestFn, Ptr, narrow};
+    use nt_types::wide;
+
+    /// `_initterm`'s `void (*)(void)` and `int (*)(void)` entries (the result
+    /// is RAX or EAX).
+    pub fn call0(f: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn() -> Ptr>::new(f).call(()))
+    }
+
+    /// With one argument.
+    pub fn call1(f: u64, a: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn(Ptr) -> Ptr>::new(f).call((narrow(a),)))
+    }
+
+    /// With two arguments: `qsort`'s comparison.
+    pub fn call2(f: u64, a: u64, b: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn(Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b))))
+    }
+
+    /// With three arguments.
+    pub fn call3(f: u64, a: u64, b: u64, c: u64) -> u64 {
+        wide(GuestFn::<extern "C" fn(Ptr, Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b), narrow(c))))
+    }
+
+    /// With five arguments: the invalid-parameter handler.
+    pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
+        type Five = extern "C" fn(Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr;
+        wide(GuestFn::<Five>::new(f).call((narrow(a), narrow(b), narrow(c), narrow(d), narrow(e))))
+    }
+}
+
+/// A `va_list`: the slots of a variadic call's arguments, 8 bytes each on
+/// Win64 and 4 on x86, where a `long long` or a `double` takes two (D1132).
+#[derive(Clone, Copy, Debug)]
+pub struct VaList {
+    /// The next slot.
+    pub at: u64,
+}
+
+impl VaList {
+    /// The slots from the address `at` on.
+    pub const fn new(at: u64) -> VaList {
+        VaList { at }
+    }
+
+    /// The next slot, zero-extended.
+    pub fn arg(&mut self) -> u64 {
+        let v = read_ptr(self.at);
+        self.at += PTR_BYTES;
+        v
+    }
+
+    /// The next 8-byte argument.
+    pub fn arg64(&mut self) -> u64 {
+        let v = read_u64(self.at);
+        self.at += 8;
+        v
+    }
+
+    /// The list `slot` slots on.
+    pub const fn skip(self, slot: usize) -> VaList {
+        VaList { at: self.at + PTR_BYTES * slot as u64 }
+    }
 }
 
 // ------------------------------------------------------------ guarded calls (x86)
@@ -2068,5 +2150,134 @@ pub fn guarded_caught32(frame: u64, code: u32) -> ! {
     {
         let _ = (frame, code);
         crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}
+
+// ------------------------------------------------------------ frames (x86)
+
+/// Code that runs in another function's frame: the filters, handlers and
+/// funclets the x86 compilers emit, which take that function's EBP and no
+/// argument (D1132).
+#[cfg(target_arch = "x86")]
+pub mod frame32 {
+    #[cfg(windows)]
+    core::arch::global_asm!(
+        r#"
+    .text
+    // u32 minwine_call_frame32(code, ebp) (cdecl): the code's EAX.
+    .globl _minwine_call_frame32
+    .p2align 4
+_minwine_call_frame32:
+    push ebp
+    push ebx
+    push esi
+    push edi
+    mov eax, [esp + 20]
+    mov ebp, [esp + 24]
+    call eax
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+    // minwine_enter_frame32(code, ebp, esp) (cdecl): go to the code, which
+    // does not return; ESP stays below this call when `esp` is 0, for code
+    // that reloads its own.
+    .globl _minwine_enter_frame32
+    .p2align 4
+_minwine_enter_frame32:
+    mov eax, [esp + 4]
+    mov ebp, [esp + 8]
+    mov ecx, [esp + 12]
+    test ecx, ecx
+    je 1f
+    mov esp, ecx
+1:
+    xor ebx, ebx
+    xor ecx, ecx
+    xor edx, edx
+    xor esi, esi
+    xor edi, edi
+    jmp eax
+
+    // u32 minwine_call_this32(method, this, count, args) (cdecl): a thiscall
+    // method, `this` in ECX; ESP comes back from EBP.
+    .globl _minwine_call_this32
+    .p2align 4
+_minwine_call_this32:
+    push ebp
+    mov ebp, esp
+    mov ecx, [ebp + 16]
+    mov edx, [ebp + 20]
+1:
+    dec ecx
+    js 2f
+    push dword ptr [edx + 4 * ecx]
+    jmp 1b
+2:
+    mov ecx, [ebp + 12]
+    call dword ptr [ebp + 8]
+    mov esp, ebp
+    pop ebp
+    ret
+"#
+    );
+
+    #[cfg(windows)]
+    unsafe extern "C" {
+        fn minwine_call_frame32(code: u32, ebp: u32) -> u32;
+        fn minwine_enter_frame32(code: u32, ebp: u32, esp: u32) -> !;
+        fn minwine_call_this32(method: u32, this: u32, count: u32, args: *const u32) -> u32;
+    }
+
+    /// Call the code at `code` with `ebp`: a filter's or a `__finally`
+    /// block's, which returns; its EAX.
+    pub fn call(code: u32, ebp: u32) -> u32 {
+        #[cfg(windows)]
+        {
+            // SAFETY: the stub keeps the registers cdecl keeps, EBP among
+            // them; the code is guest code its function's tables name, called
+            // under the guest-pointer contract with that function's EBP.
+            unsafe { minwine_call_frame32(code, ebp) }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (code, ebp);
+            crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+        }
+    }
+
+    /// Go on at `code` with `ebp`, and `esp` unless that is 0 (the code
+    /// reloads its own): an `__except` block's, or the code after a `catch`.
+    pub fn enter(code: u32, ebp: u32, esp: u32) -> ! {
+        #[cfg(windows)]
+        {
+            // SAFETY: the stack below the function's frame is unwound (the
+            // caller's part), and the code is guest code its tables name,
+            // entered as the compiler expects.
+            unsafe { minwine_enter_frame32(code, ebp, esp) }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (code, ebp, esp);
+            crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+        }
+    }
+
+    /// Call the `__thiscall` method at `method` on `this`.
+    pub fn call_this(method: u32, this: u32, args: &[u32]) -> u32 {
+        #[cfg(windows)]
+        {
+            // SAFETY: the stub reads `args.len()` words of `args` and takes
+            // ESP back from EBP; the method is guest code, called under the
+            // guest-pointer contract.
+            unsafe { minwine_call_this32(method, this, args.len() as u32, args.as_ptr()) }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (method, this, args);
+            crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+        }
     }
 }

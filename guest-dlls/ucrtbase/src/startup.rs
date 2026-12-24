@@ -3,6 +3,9 @@
 //! the default modes, and the onexit tables `exit` runs.
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use guest_common::ptr::PTR_BYTES;
+use guest_common::sync::AtomicPointer;
+use nt_types::Ptr;
 
 use crt::abi::OnexitTable;
 use crt::argv::{self, ArgSink};
@@ -30,10 +33,10 @@ static COMMODE: AtomicI32 = AtomicI32::new(0);
 static USER_MATHERR: AtomicU64 = AtomicU64::new(0);
 
 static ARGC: AtomicI32 = AtomicI32::new(0);
-static ARGV: AtomicU64 = AtomicU64::new(0);
-static WARGV: AtomicU64 = AtomicU64::new(0);
-static ENVIRON: AtomicU64 = AtomicU64::new(0);
-static WENVIRON: AtomicU64 = AtomicU64::new(0);
+static ARGV: AtomicPointer = AtomicPointer::new(0);
+static WARGV: AtomicPointer = AtomicPointer::new(0);
+static ENVIRON: AtomicPointer = AtomicPointer::new(0);
+static WENVIRON: AtomicPointer = AtomicPointer::new(0);
 
 /// The application's `_fmode` default for new descriptors and streams.
 pub fn fmode() -> i32 {
@@ -47,8 +50,22 @@ pub fn fmode_in(st: errno::State) -> i32 {
 
 /// Entry `k` of the NULL-terminated pointer table at `table` (`argv`,
 /// `environ`).
-pub(crate) fn table_slot(table: u64, k: u64) -> GuestPtr<u64> {
-    GuestPtr::new(table).add(k as usize)
+pub(crate) fn table_slot(table: u64, k: u64) -> Slot {
+    Slot(table + PTR_BYTES * k)
+}
+
+/// One pointer of a table a program can see: as wide as its own (D1132).
+#[derive(Clone, Copy)]
+pub(crate) struct Slot(u64);
+
+impl Slot {
+    pub(crate) fn read(self) -> u64 {
+        ptr::read_ptr(self.0)
+    }
+
+    pub(crate) fn write(self, v: u64) {
+        ptr::write_ptr(self.0, v);
+    }
 }
 
 fn addr<T>(v: &T) -> u64 {
@@ -107,12 +124,13 @@ fn get_fmode_in(st: errno::State, mode: u64) -> i32 {
 
 twin! {
     /// `errno_t _get_fmode(int *mode)`: the state's own `_fmode` (D888).
-    _get_fmode, _o__get_fmode => get_fmode_in(mode: u64) -> i32
+    _get_fmode, _o__get_fmode => get_fmode_in(mode: Ptr) -> i32
 }
 
 /// `void __setusermatherr(_UserMathErrorFunctionPointer f)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __setusermatherr(f: u64) {
+pub extern "C" fn __setusermatherr(f: Ptr) {
+    let f = nt_types::wide(f);
     USER_MATHERR.store(f, Ordering::Relaxed);
 }
 
@@ -170,7 +188,7 @@ fn build_argv(st: errno::State, line: u64, unit: u64) -> Option<(usize, u64)> {
     let at = |i: usize| unit_at(line, i as u64, unit);
     let mut count = Count::default();
     argv::split(at, &mut count);
-    let table_size = 8 * (count.args as u64 + 1);
+    let table_size = PTR_BYTES * (count.args as u64 + 1);
     let block = heap::alloc_in(st, table_size + unit * count.units as u64, false);
     if block == 0 {
         return None;
@@ -199,9 +217,9 @@ impl List {
         if self.len == self.cap {
             let cap = (self.cap * 2).max(16);
             let p = if self.p == 0 {
-                heap::alloc_in(self.st, 8 * cap, false)
+                heap::alloc_in(self.st, PTR_BYTES * cap, false)
             } else {
-                heap::realloc_in(self.st, self.p, 8 * cap)
+                heap::realloc_in(self.st, self.p, PTR_BYTES * cap)
             };
             if p == 0 {
                 return false;
@@ -404,19 +422,19 @@ pub extern "C" fn __p___argc() -> u64 {
 /// `char ***__p___argv(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __p___argv() -> u64 {
-    addr(&ARGV)
+    ARGV.addr()
 }
 
 /// `wchar_t ***__p___wargv(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __p___wargv() -> u64 {
-    addr(&WARGV)
+    WARGV.addr()
 }
 
 /// `_acmdln`: the narrow command line, kernelbase's `GetCommandLineA`
 /// buffer, set at the first `__p__acmdln` (UCRT sets it at startup; the
 /// value is the same, and a program's own store into it is kept).
-static ACMDLN: AtomicU64 = AtomicU64::new(0);
+static ACMDLN: AtomicPointer = AtomicPointer::new(0);
 
 /// `char **__p__acmdln(void)` (D435)
 #[unsafe(no_mangle)]
@@ -424,12 +442,12 @@ pub extern "C" fn __p__acmdln() -> u64 {
     if ACMDLN.load(Ordering::Acquire) == 0 {
         let _ = ACMDLN.compare_exchange(0, GetCommandLineA(), Ordering::AcqRel, Ordering::Acquire);
     }
-    addr(&ACMDLN)
+    ACMDLN.addr()
 }
 
 /// `_wcmdln`: the wide command line, `GetCommandLineW`'s buffer, set at the
 /// first `__p__wcmdln` as `_acmdln` (D894).
-static WCMDLN: AtomicU64 = AtomicU64::new(0);
+static WCMDLN: AtomicPointer = AtomicPointer::new(0);
 
 /// `wchar_t **__p__wcmdln(void)` (D894): `_wcmdln`'s address. Its twin is
 /// an alias: the OS state shares the startup data (D888).
@@ -438,15 +456,15 @@ pub extern "C" fn __p__wcmdln() -> u64 {
     if WCMDLN.load(Ordering::Acquire) == 0 {
         let _ = WCMDLN.compare_exchange(0, GetCommandLineW(), Ordering::AcqRel, Ordering::Acquire);
     }
-    addr(&WCMDLN)
+    WCMDLN.addr()
 }
 
 /// `_pgmptr` and `_wpgmptr` (D894): the executable's full path,
 /// `GetModuleFileNameW(NULL)`'s, and its ANSI form; built at the first use.
 /// Inferred: Windows' UCRT sets one of them while it configures argv, and a
 /// program with the other entry point may see NULL; ours are both set.
-static PGMPTR: AtomicU64 = AtomicU64::new(0);
-static WPGMPTR: AtomicU64 = AtomicU64::new(0);
+static PGMPTR: AtomicPointer = AtomicPointer::new(0);
+static WPGMPTR: AtomicPointer = AtomicPointer::new(0);
 
 /// The wide path in a block of its own, or 0.
 fn module_path() -> u64 {
@@ -473,7 +491,7 @@ fn module_path() -> u64 {
 }
 
 /// Store `value` in `slot` unless another thread did first; the slot's value.
-fn publish_path(slot: &AtomicU64, value: u64) -> u64 {
+fn publish_path(slot: &AtomicPointer, value: u64) -> u64 {
     match slot.compare_exchange(0, value, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => value,
         Err(other) => {
@@ -515,14 +533,14 @@ fn pgmptr() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __p__pgmptr() -> u64 {
     pgmptr();
-    addr(&PGMPTR)
+    PGMPTR.addr()
 }
 
 /// `wchar_t **__p__wpgmptr(void)` (D894): `_wpgmptr`'s address.
 #[unsafe(no_mangle)]
 pub extern "C" fn __p__wpgmptr() -> u64 {
     wpgmptr();
-    addr(&WPGMPTR)
+    WPGMPTR.addr()
 }
 
 fn get_pgmptr_in(st: errno::State, out: u64) -> i32 {
@@ -530,14 +548,14 @@ fn get_pgmptr_in(st: errno::State, out: u64) -> i32 {
         return invalid::fail_in(st, EINVAL);
     }
     pgmptr();
-    ptr::write_u64(out, PGMPTR.load(Ordering::Acquire));
+    ptr::write_ptr(out, PGMPTR.load(Ordering::Acquire));
     0
 }
 
 twin! {
     /// `errno_t _get_pgmptr(char **pValue)` (D894, Learn "_get_pgmptr"): a
     /// NULL `pValue` is an invalid parameter, `EINVAL`.
-    _get_pgmptr, _o__get_pgmptr => get_pgmptr_in(out: u64) -> i32
+    _get_pgmptr, _o__get_pgmptr => get_pgmptr_in(out: Ptr) -> i32
 }
 
 fn get_wpgmptr_in(st: errno::State, out: u64) -> i32 {
@@ -545,13 +563,13 @@ fn get_wpgmptr_in(st: errno::State, out: u64) -> i32 {
         return invalid::fail_in(st, EINVAL);
     }
     wpgmptr();
-    ptr::write_u64(out, WPGMPTR.load(Ordering::Acquire));
+    ptr::write_ptr(out, WPGMPTR.load(Ordering::Acquire));
     0
 }
 
 twin! {
     /// `errno_t _get_wpgmptr(wchar_t **pValue)` (D894): as `_get_pgmptr`.
-    _get_wpgmptr, _o__get_wpgmptr => get_wpgmptr_in(out: u64) -> i32
+    _get_wpgmptr, _o__get_wpgmptr => get_wpgmptr_in(out: Ptr) -> i32
 }
 
 /// `char *_get_narrow_winmain_command_line(void)` (D790): `_acmdln` past
@@ -559,7 +577,7 @@ twin! {
 /// (`crt::argv::winmain_start`).
 #[unsafe(no_mangle)]
 pub extern "C" fn _get_narrow_winmain_command_line() -> u64 {
-    let line = ptr::read_u64(__p__acmdln());
+    let line = ptr::read_ptr(__p__acmdln());
     if line == 0 {
         return 0;
     }
@@ -617,7 +635,7 @@ fn build_environment_from(block: u64, wide: bool) -> Option<u64> {
         n += 1;
         true
     });
-    let table = heap::alloc(8 * (n + 1), true);
+    let table = heap::alloc(PTR_BYTES * (n + 1), true);
     if table == 0 {
         return None;
     }
@@ -678,7 +696,7 @@ fn initialize_environment(wide: bool) -> i32 {
 
 /// `st`'s narrow (`wide == false`) or wide environment table slot: the
 /// application's, or the OS state's own (D888, r1 `env-environ-twin-vs-plain`).
-fn env_slot(st: errno::State, wide: bool) -> &'static AtomicU64 {
+fn env_slot(st: errno::State, wide: bool) -> &'static AtomicPointer {
     match (st, wide) {
         (errno::State::App, false) => &ENVIRON,
         (errno::State::App, true) => &WENVIRON,
@@ -783,8 +801,8 @@ twin! {
 /// (D888): `_o__putenv` reaches them and the process environment, never the
 /// application's tables (r1 `env-after-os-putenv`).
 static OS_SNAPSHOT: AtomicU64 = AtomicU64::new(0);
-static OS_ENVIRON: AtomicU64 = AtomicU64::new(0);
-static OS_WENVIRON: AtomicU64 = AtomicU64::new(0);
+static OS_ENVIRON: AtomicPointer = AtomicPointer::new(0);
+static OS_WENVIRON: AtomicPointer = AtomicPointer::new(0);
 
 /// Called from `DLL_PROCESS_ATTACH`, after the heap: copy the OS block for
 /// the OS state's narrow table (its strings as they are at startup).
@@ -809,7 +827,7 @@ pub fn init() {
     FreeEnvironmentStringsW(block);
 }
 
-fn publish(slot: &AtomicU64, table: Option<u64>) -> u64 {
+fn publish(slot: &AtomicPointer, table: Option<u64>) -> u64 {
     let Some(t) = table else { return slot.load(Ordering::Acquire) };
     match slot.compare_exchange(0, t, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => t,
@@ -923,21 +941,21 @@ fn wgetenv_in(st: errno::State, name: u64) -> u64 {
 twin! {
     /// `char *getenv(const char *name)`: the twin reads the OS state's
     /// narrow table, a copy of the environment at startup (D676, D888).
-    getenv, _o_getenv => getenv_in(name: u64) -> u64
+    getenv, _o_getenv => getenv_in(name: Ptr) -> u64
 }
 
 twin! {
     /// `wchar_t *_wgetenv(const wchar_t *name)`: the twin reads the OS
     /// state's wide table, made from the process environment on first use
     /// (D676 item 3, r3 `osenv-getenv-*`).
-    _wgetenv, _o__wgetenv => wgetenv_in(name: u64) -> u64
+    _wgetenv, _o__wgetenv => wgetenv_in(name: Ptr) -> u64
 }
 
 fn getenv_s_impl(st: errno::State, required: u64, buffer: u64, size: u64, name: u64, wide: bool) -> i32 {
     if required == 0 || name == 0 || (buffer == 0 && size != 0) {
         return invalid::fail_in(st, EINVAL);
     }
-    ptr::write_u64(required, 0);
+    ptr::write_ptr(required, 0);
     if buffer != 0 && size > 0 {
         if wide { ptr::write_u16(buffer, 0) } else { ptr::write_u8(buffer, 0) }
     }
@@ -947,7 +965,7 @@ fn getenv_s_impl(st: errno::State, required: u64, buffer: u64, size: u64, name: 
     }
     let unit = if wide { 2 } else { 1 };
     let need = if wide { ptr::wcslen(v) } else { ptr::strlen(v) } as u64 + 1;
-    ptr::write_u64(required, need);
+    ptr::write_ptr(required, need);
     if buffer == 0 {
         return 0;
     }
@@ -970,7 +988,7 @@ fn wgetenv_s_in(st: errno::State, required: u64, buffer: u64, size: u64, name: u
 twin! {
     /// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const
     /// char *name)`: the twin reads the OS state's table (D888).
-    getenv_s, _o_getenv_s => getenv_s_in(required: u64, buffer: u64, size: u64, name: u64) -> i32
+    getenv_s, _o_getenv_s => getenv_s_in(required: Ptr, buffer: Ptr, size: Ptr, name: Ptr) -> i32
 }
 
 twin! {
@@ -978,7 +996,7 @@ twin! {
     /// const wchar_t *name)` (M10, D780): `getenv_s` in UTF-16 units;
     /// `required` and `size` count wide characters (Learn). The twin reads
     /// the OS state's table (D888).
-    _wgetenv_s, _o__wgetenv_s => wgetenv_s_in(required: u64, buffer: u64, size: u64, name: u64) -> i32
+    _wgetenv_s, _o__wgetenv_s => wgetenv_s_in(required: Ptr, buffer: Ptr, size: Ptr, name: Ptr) -> i32
 }
 
 /// `_dupenv_s` and `_wdupenv_s` (M10, D780): the value copied into a
@@ -992,10 +1010,10 @@ twin! {
 fn dupenv(st: errno::State, buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
     let put = |p: u64, n: u64| {
         if buffer != 0 {
-            ptr::write_u64(buffer, p);
+            ptr::write_ptr(buffer, p);
         }
         if count != 0 {
-            ptr::write_u64(count, n);
+            ptr::write_ptr(count, n);
         }
     };
     put(0, 0);
@@ -1029,44 +1047,48 @@ fn wdupenv_s_in(st: errno::State, buffer: u64, count: u64, name: u64) -> i32 {
 twin! {
     /// `errno_t _dupenv_s(char **buffer, size_t *numberOfElements, const
     /// char *varname)`: the twin reads the OS state's table (D888).
-    _dupenv_s, _o__dupenv_s => dupenv_s_in(buffer: u64, count: u64, name: u64) -> i32
+    _dupenv_s, _o__dupenv_s => dupenv_s_in(buffer: Ptr, count: Ptr, name: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _wdupenv_s(wchar_t **buffer, size_t *numberOfElements, const
     /// wchar_t *varname)`: the twin reads the OS state's table (D888).
-    _wdupenv_s, _o__wdupenv_s => wdupenv_s_in(buffer: u64, count: u64, name: u64) -> i32
+    _wdupenv_s, _o__wdupenv_s => wdupenv_s_in(buffer: Ptr, count: Ptr, name: Ptr) -> i32
 }
 
 // ------------------------------------------------------------ initializers
 
 /// `void _initterm(_PVFV *first, _PVFV *last)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _initterm(first: u64, last: u64) {
+pub extern "C" fn _initterm(first: Ptr, last: Ptr) {
+    let first = nt_types::wide(first);
+    let last = nt_types::wide(last);
     let mut p = first;
     while p < last {
-        let f = ptr::read_u64(p);
+        let f = ptr::read_ptr(p);
         if f != 0 {
-            ptr::call0(f);
+            ptr::cdecl::call0(f);
         }
-        p += 8;
+        p += PTR_BYTES;
     }
 }
 
 /// `int _initterm_e(_PIFV *first, _PIFV *last)`: stops at the first
 /// non-zero result and returns it.
 #[unsafe(no_mangle)]
-pub extern "C" fn _initterm_e(first: u64, last: u64) -> i32 {
+pub extern "C" fn _initterm_e(first: Ptr, last: Ptr) -> i32 {
+    let first = nt_types::wide(first);
+    let last = nt_types::wide(last);
     let mut p = first;
     while p < last {
-        let f = ptr::read_u64(p);
+        let f = ptr::read_ptr(p);
         if f != 0 {
-            let r = ptr::call0(f) as i32;
+            let r = ptr::cdecl::call0(f) as i32;
             if r != 0 {
                 return r;
             }
         }
-        p += 8;
+        p += PTR_BYTES;
     }
     0
 }
@@ -1078,8 +1100,8 @@ pub extern "C" fn _initterm_e(first: u64, last: u64) -> i32 {
 pub static EXE_ATEXIT: [AtomicU64; ONEXIT_WORDS] = [const { AtomicU64::new(0) }; ONEXIT_WORDS];
 pub static EXE_QUICK_EXIT: [AtomicU64; ONEXIT_WORDS] = [const { AtomicU64::new(0) }; ONEXIT_WORDS];
 pub static TLS_EXIT_CALLBACK: AtomicU64 = AtomicU64::new(0);
-const ONEXIT_WORDS: usize = size_of::<OnexitTable>() / 8;
-const _: () = assert!(size_of::<[AtomicU64; ONEXIT_WORDS]>() == size_of::<OnexitTable>());
+const ONEXIT_WORDS: usize = size_of::<OnexitTable>().div_ceil(8);
+const _: () = assert!(size_of::<[AtomicU64; ONEXIT_WORDS]>() >= size_of::<OnexitTable>());
 const _: () = assert!(align_of::<AtomicU64>() >= align_of::<OnexitTable>());
 
 pub fn table_addr(t: &[AtomicU64; ONEXIT_WORDS]) -> u64 {
@@ -1088,7 +1110,8 @@ pub fn table_addr(t: &[AtomicU64; ONEXIT_WORDS]) -> u64 {
 
 /// `int _initialize_onexit_table(_onexit_table_t *table)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _initialize_onexit_table(table: u64) -> i32 {
+pub extern "C" fn _initialize_onexit_table(table: Ptr) -> i32 {
+    let table = nt_types::wide(table);
     if table == 0 {
         return -1;
     }
@@ -1103,14 +1126,18 @@ pub extern "C" fn _initialize_onexit_table(table: u64) -> i32 {
 
 /// `int _register_onexit_function(_onexit_table_t *table, _onexit_t f)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _register_onexit_function(table: u64, f: u64) -> i32 {
+pub extern "C" fn _register_onexit_function(table: Ptr, f: Ptr) -> i32 {
+    let table = nt_types::wide(table);
+    let f = nt_types::wide(f);
     register_onexit_in(errno::State::App, table, f)
 }
 
 /// `_register_onexit_function`'s OS-mode twin (D154, D886): the table's
 /// growth reports `ENOMEM` in the OS `errno`.
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__register_onexit_function(table: u64, f: u64) -> i32 {
+pub extern "C" fn _o__register_onexit_function(table: Ptr, f: Ptr) -> i32 {
+    let table = nt_types::wide(table);
+    let f = nt_types::wide(f);
     register_onexit_in(errno::State::Os, table, f)
 }
 
@@ -1122,28 +1149,27 @@ fn register_onexit_in(state: errno::State, table: u64, f: u64) -> i32 {
     }
     crate::exit::lock();
     let t = GuestPtr::<OnexitTable>::new(table);
-    let first = field!(t, OnexitTable.first).read();
-    let mut last = field!(t, OnexitTable.last).read();
-    let end = field!(t, OnexitTable.end).read();
+    let first = nt_types::wide(field!(t, OnexitTable.first).read());
+    let mut last = nt_types::wide(field!(t, OnexitTable.last).read());
+    let end = nt_types::wide(field!(t, OnexitTable.end).read());
     if last == end {
-        let count = (last - first) / 8;
+        let count = (last - first) / PTR_BYTES;
         let grown = (count * 2).max(32);
         let block = if first == 0 {
-            heap::alloc_in(state, 8 * grown, false)
+            heap::alloc_in(state, PTR_BYTES * grown, false)
         } else {
-            heap::realloc_in(state, first, 8 * grown)
+            heap::realloc_in(state, first, PTR_BYTES * grown)
         };
         if block == 0 {
             crate::exit::unlock();
             return -1;
         }
-        last = block + 8 * count;
-        field!(t, OnexitTable.first).write(block);
-        field!(t, OnexitTable.end).write(block + 8 * grown);
+        last = block + PTR_BYTES * count;
+        field!(t, OnexitTable.first).write(nt_types::narrow(block));
+        field!(t, OnexitTable.end).write(nt_types::narrow(block + PTR_BYTES * grown));
     }
-    let slot = GuestPtr::<u64>::new(last);
-    slot.write(f);
-    field!(t, OnexitTable.last).write(slot.add(1).addr());
+    ptr::write_ptr(last, f);
+    field!(t, OnexitTable.last).write(nt_types::narrow(last + PTR_BYTES));
     crate::exit::unlock();
     0
 }
@@ -1151,15 +1177,16 @@ fn register_onexit_in(state: errno::State, table: u64, f: u64) -> i32 {
 /// `int _execute_onexit_table(_onexit_table_t *table)`: last registered
 /// first. Functions registered while it runs run too.
 #[unsafe(no_mangle)]
-pub extern "C" fn _execute_onexit_table(table: u64) -> i32 {
+pub extern "C" fn _execute_onexit_table(table: Ptr) -> i32 {
+    let table = nt_types::wide(table);
     if table == 0 {
         return -1;
     }
     let t = GuestPtr::<OnexitTable>::new(table);
     loop {
         crate::exit::lock();
-        let first = field!(t, OnexitTable.first).read();
-        let last = field!(t, OnexitTable.last).read();
+        let first = nt_types::wide(field!(t, OnexitTable.first).read());
+        let last = nt_types::wide(field!(t, OnexitTable.last).read());
         if last <= first {
             field!(t, OnexitTable.first).write(0);
             field!(t, OnexitTable.last).write(0);
@@ -1169,12 +1196,12 @@ pub extern "C" fn _execute_onexit_table(table: u64) -> i32 {
             return 0;
         }
         // The entry before `last`.
-        let slot = GuestPtr::<u64>::new(last - size_of::<u64>() as u64);
-        let f = slot.read();
-        field!(t, OnexitTable.last).write(slot.addr());
+        let slot = last - PTR_BYTES;
+        let f = ptr::read_ptr(slot);
+        field!(t, OnexitTable.last).write(nt_types::narrow(slot));
         crate::exit::unlock();
         if f != 0 {
-            ptr::call0(f);
+            ptr::cdecl::call0(f);
         }
     }
 }
@@ -1186,20 +1213,22 @@ fn crt_atexit_in(st: errno::State, f: u64) -> i32 {
 twin! {
     /// `int _crt_atexit(_PVFV f)`: the one table `exit` runs for both CRT
     /// states (D888); the twin's growth reports in the OS `errno` (D886).
-    _crt_atexit, _o__crt_atexit => crt_atexit_in(f: u64) -> i32
+    _crt_atexit, _o__crt_atexit => crt_atexit_in(f: Ptr) -> i32
 }
 
 /// `int _crt_at_quick_exit(_PVFV f)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _crt_at_quick_exit(f: u64) -> i32 {
-    _register_onexit_function(table_addr(&EXE_QUICK_EXIT), f)
+pub extern "C" fn _crt_at_quick_exit(f: Ptr) -> i32 {
+    let f = nt_types::wide(f);
+    register_onexit_in(errno::State::App, table_addr(&EXE_QUICK_EXIT), f)
 }
 
 /// `void _register_thread_local_exe_atexit_callback(_tls_callback_type cb)`:
 /// the exe's TLS destructor callback, called as `cb(0, DLL_PROCESS_DETACH,
 /// 0)` when `exit` starts.
 #[unsafe(no_mangle)]
-pub extern "C" fn _register_thread_local_exe_atexit_callback(cb: u64) {
+pub extern "C" fn _register_thread_local_exe_atexit_callback(cb: Ptr) {
+    let cb = nt_types::wide(cb);
     TLS_EXIT_CALLBACK.store(cb, Ordering::Release);
 }
 
@@ -1216,7 +1245,7 @@ fn update_environment(st: errno::State, old: u64, text: u64, name_len: usize, wi
     while old != 0 && table_slot(old, count).read() != 0 {
         count += 1;
     }
-    let table = heap::alloc_in(st, 8 * (count + 2), true);
+    let table = heap::alloc_in(st, PTR_BYTES * (count + 2), true);
     if table == 0 {
         return None;
     }
@@ -1369,13 +1398,13 @@ fn wputenv_in(st: errno::State, text: u64) -> i32 {
 twin! {
     /// `int _putenv(const char *envstring)`: the twin changes the OS
     /// state's tables and the process environment (D888).
-    _putenv, _o__putenv => putenv_in(text: u64) -> i32
+    _putenv, _o__putenv => putenv_in(text: Ptr) -> i32
 }
 
 twin! {
     /// `int _wputenv(const wchar_t *envstring)`: the twin changes the OS
     /// state's tables and the process environment (D888).
-    _wputenv, _o__wputenv => wputenv_in(text: u64) -> i32
+    _wputenv, _o__wputenv => wputenv_in(text: Ptr) -> i32
 }
 
 /// `_putenv_s` and `_wputenv_s` (D883): a NULL `varname` or `value_string`
@@ -1439,14 +1468,14 @@ twin! {
     /// `errno_t _putenv_s(const char *varname, const char *value_string)`:
     /// the twin changes the OS state's tables and the process environment
     /// (D888).
-    _putenv_s, _o__putenv_s => putenv_s_in(name: u64, value: u64) -> i32
+    _putenv_s, _o__putenv_s => putenv_s_in(name: Ptr, value: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _wputenv_s(const wchar_t *varname, const wchar_t
     /// *value_string)`: the twin changes the OS state's tables and the
     /// process environment (D888).
-    _wputenv_s, _o__wputenv_s => wputenv_s_in(name: u64, value: u64) -> i32
+    _wputenv_s, _o__wputenv_s => wputenv_s_in(name: Ptr, value: Ptr) -> i32
 }
 
 // ------------------------------------------------------------- _searchenv
@@ -1591,13 +1620,13 @@ fn wsearchenv_s_in(st: errno::State, file: u64, var: u64, path: u64, size: u64) 
 twin! {
     /// `errno_t _searchenv_s(const char *filename, const char *varname, char
     /// *pathname, size_t numberOfElements)`: see [`searchenv_s_at`].
-    _searchenv_s, _o__searchenv_s => searchenv_s_in(file: u64, var: u64, path: u64, size: u64) -> i32
+    _searchenv_s, _o__searchenv_s => searchenv_s_in(file: Ptr, var: Ptr, path: Ptr, size: Ptr) -> i32
 }
 
 twin! {
     /// `errno_t _wsearchenv_s(const wchar_t *filename, const wchar_t
     /// *varname, wchar_t *pathname, size_t numberOfElements)`
-    _wsearchenv_s, _o__wsearchenv_s => wsearchenv_s_in(file: u64, var: u64, path: u64, size: u64) -> i32
+    _wsearchenv_s, _o__wsearchenv_s => wsearchenv_s_in(file: Ptr, var: Ptr, path: Ptr, size: Ptr) -> i32
 }
 
 /// `_searchenv` and `_wsearchenv` (D893, Learn "_searchenv, _wsearchenv"):
@@ -1613,11 +1642,11 @@ fn wsearchenv_in(st: errno::State, file: u64, var: u64, path: u64) {
 twin! {
     /// `void _searchenv(const char *filename, const char *varname, char
     /// *pathname)`: see [`searchenv_in`].
-    _searchenv, _o__searchenv => searchenv_in(file: u64, var: u64, path: u64)
+    _searchenv, _o__searchenv => searchenv_in(file: Ptr, var: Ptr, path: Ptr)
 }
 
 twin! {
     /// `void _wsearchenv(const wchar_t *filename, const wchar_t *varname,
     /// wchar_t *pathname)`
-    _wsearchenv, _o__wsearchenv => wsearchenv_in(file: u64, var: u64, path: u64)
+    _wsearchenv, _o__wsearchenv => wsearchenv_in(file: Ptr, var: Ptr, path: Ptr)
 }

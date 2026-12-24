@@ -14,6 +14,7 @@
 //! not end the process.
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use nt_types::{Ptr, SPtr};
 
 use crt::abi::Stat64;
 use crt::fileinfo::{self, stat};
@@ -77,16 +78,16 @@ static UMASK: AtomicI32 = AtomicI32::new(0);
 
 nt_types::abi_struct! {
     // Today's offsets (the former `HANDLE`, `FLAGS`, `LOOKAHEAD` and `ENTRY`).
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, x86 = 12, no_padding)]
     /// A descriptor's entry, minwine's own layout (`__pioinfo` is not
     /// exported, so no program sees it).
     #[repr(C)]
     struct FdEntry {
-        handle: u64 = 0,
+        handle: SPtr = 0 | 0,
         /// The `_osfile` bits.
-        flags: u32 = 8,
+        flags: u32 = 8 | 4,
         /// A byte read ahead from a pipe or device after a CR, plus 0x100.
-        lookahead: u32 = 12,
+        lookahead: u32 = 12 | 8,
     }
 }
 
@@ -147,7 +148,7 @@ pub fn init() -> bool {
         let h = GetStdHandle(which as u32);
         if h != 0 && h != INVALID_HANDLE {
             let e = entry(table, fd);
-            field!(e, FdEntry.handle).write(h);
+            field!(e, FdEntry.handle).write(nt_types::narrow(h));
             field!(e, FdEntry.flags).write(FOPEN | FTEXT | type_flags(h));
         }
     }
@@ -163,7 +164,7 @@ pub fn rollback() {
 
 /// `fd`'s handle and flags if it is open.
 pub fn info(fd: i32) -> Option<(u64, u32)> {
-    with_entry(fd, |e| (field!(e, FdEntry.handle).read(), field!(e, FdEntry.flags).read()))
+    with_entry(fd, |e| (nt_types::wide_s(field!(e, FdEntry.handle).read()), field!(e, FdEntry.flags).read()))
         .filter(|&(_, f)| f & FOPEN != 0)
 }
 
@@ -216,7 +217,7 @@ fn grow(want: u32) -> bool {
 
 fn fill(fd: i32, h: u64, f: u32) {
     let e = entry(TABLE.load(R), fd as u32);
-    field!(e, FdEntry.handle).write(h);
+    field!(e, FdEntry.handle).write(nt_types::narrow(h));
     field!(e, FdEntry.lookahead).write(0);
     field!(e, FdEntry.flags).write(FOPEN | f);
 }
@@ -345,7 +346,8 @@ pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
 
 /// `int _write(int fd, const void *buffer, unsigned count)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _write(fd: i32, buffer: u64, count: u32) -> i32 {
+pub extern "C" fn _write(fd: i32, buffer: Ptr, count: u32) -> i32 {
+    let buffer = nt_types::wide(buffer);
     if check(fd).is_none() {
         return -1;
     }
@@ -480,7 +482,8 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
 
 /// `int _read(int fd, void *buffer, unsigned count)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _read(fd: i32, buffer: u64, count: u32) -> i32 {
+pub extern "C" fn _read(fd: i32, buffer: Ptr, count: u32) -> i32 {
+    let buffer = nt_types::wide(buffer);
     if check(fd).is_none() {
         return -1;
     }
@@ -562,7 +565,8 @@ pub extern "C" fn _get_osfhandle(fd: i32) -> u64 {
 /// `_O_TEXT` and `_O_BINARY` count; the handle now belongs to the
 /// descriptor.
 #[unsafe(no_mangle)]
-pub extern "C" fn _open_osfhandle(h: u64, oflag: i32) -> i32 {
+pub extern "C" fn _open_osfhandle(h: Ptr, oflag: i32) -> i32 {
+    let h = nt_types::wide(h);
     allocate(h, new_flags(h, oflag))
 }
 
@@ -720,7 +724,8 @@ pub fn open_wide(path: u64, oflag: i32, pmode: i32) -> i32 {
 /// `int _open(const char *path, int oflag, ...)`: the optional `pmode` is
 /// in its register either way (D103).
 #[unsafe(no_mangle)]
-pub extern "C" fn _open(path: u64, oflag: i32, pmode: i32) -> i32 {
+pub extern "C" fn _open(path: Ptr, oflag: i32, pmode: i32) -> i32 {
+    let path = nt_types::wide(path);
     if path == 0 {
         errno::set(EINVAL);
         return -1;
@@ -734,8 +739,9 @@ pub extern "C" fn _open(path: u64, oflag: i32, pmode: i32) -> i32 {
 /// `int _creat(const char *path, int pmode)`: create or truncate, for
 /// reading and writing.
 #[unsafe(no_mangle)]
-pub extern "C" fn _creat(path: u64, pmode: i32) -> i32 {
-    _open(path, O_CREAT | O_TRUNC | O_RDWR, pmode)
+pub extern "C" fn _creat(path: Ptr, pmode: i32) -> i32 {
+    let path = nt_types::wide(path);
+    _open(nt_types::narrow(path), O_CREAT | O_TRUNC | O_RDWR, pmode)
 }
 
 /// Flush `fd`'s data to the disk, for streams in commit mode (`_IOCOMMIT`);
@@ -764,7 +770,8 @@ pub fn file_size(high: u32, low: u32) -> i64 {
 
 /// `int _fstat64(int fd, struct _stat64 *buffer)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _fstat64(fd: i32, buffer: u64) -> i32 {
+pub extern "C" fn _fstat64(fd: i32, buffer: Ptr) -> i32 {
+    let buffer = nt_types::wide(buffer);
     let Some((h, f)) = check(fd) else { return -1 };
     if buffer == 0 {
         errno::set(EINVAL);

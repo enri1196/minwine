@@ -369,7 +369,85 @@ fn load_mxcsr(value: u32) {
     unsafe { core::arch::asm!("ldmxcsr [{}]", in(reg) &value, options(nostack, preserves_flags)) };
 }
 
+/// The x87 unit's control and status words, which 32-bit code uses beside
+/// the SSE ones (D1132).
+#[cfg(target_arch = "x86")]
+pub mod x87 {
+    pub fn control() -> u16 {
+        let mut word = 0u16;
+        // SAFETY: FNSTCW writes two bytes to a live local.
+        unsafe { core::arch::asm!("fnstcw word ptr [{}]", in(reg) &mut word, options(nostack, preserves_flags)) };
+        word
+    }
+
+    pub fn load_control(word: u16) {
+        // SAFETY: FLDCW reads two bytes of a live local.
+        unsafe { core::arch::asm!("fldcw word ptr [{}]", in(reg) &word, options(nostack, preserves_flags)) };
+    }
+
+    pub fn status() -> u16 {
+        let word: u16;
+        // SAFETY: FNSTSW writes AX only.
+        unsafe { core::arch::asm!("fnstsw ax", out("ax") word, options(nomem, nostack, preserves_flags)) };
+        word
+    }
+
+    /// Clear the exception flags. The register stack is left alone.
+    pub fn clear() {
+        // SAFETY: FNCLEX changes only the status word's exception flags.
+        unsafe { core::arch::asm!("fnclex", options(nomem, nostack, preserves_flags)) };
+    }
+
+    /// Replace the exception flags by the six low bits of `flags`, through
+    /// the environment: no instruction writes the status word alone.
+    pub fn set_flags(flags: u16) {
+        let mut environment = [0u32; 7];
+        // SAFETY: FNSTENV writes the 28-byte 32-bit environment to a live
+        // local and masks the exceptions, which the FLDENV below undoes.
+        unsafe {
+            core::arch::asm!("fnstenv [{}]", in(reg) environment.as_mut_ptr(), options(nostack, preserves_flags))
+        };
+        environment[1] = environment[1] & !0x80BF | u32::from(flags & 0x3F);
+        // SAFETY: FLDENV reads the same local, a valid environment.
+        unsafe { core::arch::asm!("fldenv [{}]", in(reg) environment.as_ptr(), options(nostack, preserves_flags)) };
+    }
+}
+
+/// The calling thread's Windows control word: the SSE unit's, on x86 with
+/// the x87 unit's (D1132).
+pub fn control_word() -> u32 {
+    let sse = crt::math::control::word(mxcsr());
+    #[cfg(target_arch = "x86")]
+    let sse = crt::math::control::x87::combined(crt::math::control::x87::word(x87::control()), sse);
+    sse
+}
+
+/// The calling thread's Windows status flags, of both units on x86.
+pub fn status_word() -> u32 {
+    let sse = crt::math::control::status(mxcsr());
+    #[cfg(target_arch = "x86")]
+    let sse = sse | crt::math::control::status(x87::status().into());
+    sse
+}
+
+/// [`control_fp`] on x86, over both units: a bit that is no control is
+/// ignored, and the precision control is the x87 unit's.
+#[cfg(target_arch = "x86")]
+pub fn control_fp(value: u32, mask: u32, preserve_denormal_exception: bool) -> Option<u32> {
+    use crt::math::control;
+    let mask = mask & control::x87::ALL & if preserve_denormal_exception { !0x80000 } else { !0 };
+    let sse = mask & (control::EXCEPTIONS | control::ROUNDING | control::DENORMALS);
+    let desired = control::update(mxcsr(), value, sse, false)?;
+    if desired & !supported_mxcsr_mask() != 0 {
+        return None;
+    }
+    x87::load_control(control::x87::update(x87::control(), value, mask));
+    load_mxcsr(desired);
+    Some(control_word())
+}
+
 /// Apply validated portable Windows x64 controls to the current thread.
+#[cfg(not(target_arch = "x86"))]
 pub fn control_fp(value: u32, mask: u32, preserve_denormal_exception: bool) -> Option<u32> {
     let old = mxcsr();
     let desired = crt::math::control::update(old, value, mask, preserve_denormal_exception)?;
@@ -406,6 +484,13 @@ pub fn restore_fp_environment(control: u32, status: u32) -> bool {
     if desired & !supported_mxcsr_mask() != 0 {
         return false;
     }
+    #[cfg(target_arch = "x86")]
+    {
+        // The status first: an exception it leaves unmasked waits for the
+        // program's next x87 instruction, as Windows' does.
+        x87::set_flags(control::exception_bits(status) as u16);
+        x87::load_control(control::x87::update(x87::control(), control, EXCEPTIONS | ROUNDING));
+    }
     load_mxcsr(desired);
     true
 }
@@ -424,19 +509,27 @@ pub fn set_exception_flags(flags: u32, mask: u32) {
 pub fn reset_fp() {
     // SAFETY: FNINIT takes no operands and only reinitializes the x87 environment.
     unsafe { core::arch::asm!("fninit", options(nostack)) };
+    // Windows' own default is the 53-bit precision, not FNINIT's 64.
+    #[cfg(target_arch = "x86")]
+    x87::load_control(0x27F);
     load_mxcsr(0x1f80);
 }
 
-/// Clear only SSE exception flags; return the previous portable status.
+/// Clear only the exception flags, the x87 unit's too on x86; return the
+/// previous portable status.
 pub fn clear_fp() -> u32 {
-    let old = mxcsr();
-    load_mxcsr(old & !0x3f);
-    crt::math::control::status(old)
+    let status = status_word();
+    #[cfg(target_arch = "x86")]
+    x87::clear();
+    load_mxcsr(mxcsr() & !0x3f);
+    status
 }
 
 /// Clear only the requested standard Windows FE_* exception status flags.
 pub fn clear_exceptions(flags: u32) {
     let mask = crt::math::control::exception_bits(flags & 0x1f);
+    #[cfg(target_arch = "x86")]
+    x87::set_flags(x87::status() & !(mask as u16));
     load_mxcsr(mxcsr() & !mask);
 }
 

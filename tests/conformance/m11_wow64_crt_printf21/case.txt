@@ -1,0 +1,5 @@
+# D1132: crt_printf21 in a 32-bit process, over the i686 ucrtbase.dll and
+# vcruntime140.dll (tests/guest-progs/m11_wow64_crt_printf21.c).
+exe = m11_wow64_crt_printf21.exe
+since = M11
+golden-of = crt_printf21
