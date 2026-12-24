@@ -508,7 +508,7 @@ fn a_32_bit_instrumentation_callback_has_its_own_forms() {
     let i: InstrumentationCallback = m.read_pod(GuestPtr::new(set(OUT, 12).args[2])).unwrap();
     assert_eq!(i.version, 2, "the handler refuses another version");
     // The x64 lengths are no form here.
-    assert_eq!([8, 16, 5].map(|n| set(OUT, n).args[3]), [0, 0, 5]);
+    assert_eq!([0, 8, 16, 5].map(|n| set(OUT + 4, n).args[2..4] == [0, 0]), [true; 4]);
     for n in [4, 12] {
         let bad = tr(Sysno::NtSetInformationProcess, &[u64::MAX, class, 0x10, n], &m);
         assert_eq!(bad.err(), Some(NtStatus::ACCESS_VIOLATION));
@@ -793,7 +793,7 @@ fn a_thread_context_is_widened_and_only_the_asked_parts_come_back() {
 fn a_set_context_has_both_floating_point_forms() {
     use nt_types::abi::{Context, Context32};
     let m = mem();
-    let mut c = Context32 { context_flags: Context32::ALL, eip: 0x40_1000, ..Context32::default() };
+    let mut c = Context32 { context_flags: Context32::ALL, eip: 0x40_1000, eflags: u32::MAX, ..Context32::default() };
     c.float_save.control_word = 0x37F;
     c.float_save.tag_word = 0xFFFF_FFFF;
     c.extended_registers[0][..2].copy_from_slice(&0x27Fu16.to_le_bytes());
@@ -803,4 +803,5 @@ fn a_set_context_has_both_floating_point_forms() {
     assert!(t.fixups.is_empty());
     let w = m.read_pod(GuestPtr::<Context>::new(t.call.args[1])).unwrap();
     assert_eq!((w.rip, w.mx_csr, w.flt_save.control_word), (0x40_1000, 0x1F80, 0x37F), "x87 from FloatSave");
+    assert_eq!(w.eflags, 0x0024_0FD7, "the flags 32-bit code may set");
 }

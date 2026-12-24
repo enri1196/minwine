@@ -29,10 +29,15 @@ fn selects_extended(flags: u32) -> bool {
     flags & Context32::EXTENDED_REGISTERS == Context32::EXTENDED_REGISTERS
 }
 
-/// Argument 1 of the call, in the thunk area; `get` writes it back.
+/// Argument 1 of the call, in the thunk area; `get` writes it back. A set's
+/// EFLAGS are cut here, so that a get before the thread runs shows what it
+/// will have.
 pub(super) fn context(t: &mut Thunk<'_>, get: bool) -> Result<(), NtStatus> {
     let guest = t.call.args[1];
-    let given = read(t.mem, guest)?;
+    let mut given = read(t.mem, guest)?;
+    if !get {
+        given.eflags = Context32::user_eflags(given.eflags);
+    }
     let scratch = t.put(&to_bytes(&given.to_wide()))?;
     t.call.args[1] = scratch;
     if get {

@@ -35,7 +35,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::cell::Cell;
 use std::io;
 
-use nt_types::abi::{Context, XmmSaveArea32};
+use nt_types::abi::{Context, Context32, XmmSaveArea32};
 
 use crate::entry::{EntryError, GuestReturn, RawReturn, StartReturn};
 
@@ -375,10 +375,6 @@ struct Registers32 {
     general: [u32; 8],
 }
 
-/// The flags 32-bit code may give itself: the status flags, TF, DF, AC and
-/// ID.
-const EFLAGS32: u32 = 0x0024_0DD5;
-
 impl Registers32 {
     /// The registers of `c` ([`Context::X86`]) for the calling thread.
     fn new(c: &Context) -> Registers32 {
@@ -389,7 +385,7 @@ impl Registers32 {
             m => m,
         };
         let fx = XmmSaveArea32 { mx_csr: c.mx_csr & mask, mx_csr_mask: mask, reserved4: [0; 96], ..c.flt_save };
-        let flags = c.eflags & EFLAGS32 | 0x200 | Context::EFLAGS_RESERVED;
+        let flags = Context32::user_eflags(c.eflags);
         let low = |v: u64| v & 0xFFFF_FFFF;
         Registers32 {
             fx,

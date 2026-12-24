@@ -12,16 +12,20 @@ use super::{Thunk, info};
 /// `Version` of a 32-bit callback, as public write-ups give it (inferred).
 const VERSION_X86: u32 = 1;
 
-/// Arguments 2 and 3 of the call. An x64 form's length passes as 0, which
-/// the handler refuses as it refuses any other length; memory that cannot be
-/// read fails here, before a 4 or a 12 could reach the handler as a length.
+/// Arguments 2 and 3 of the call. Any other length passes as 0 without the
+/// buffer, which the handler refuses for its length, whatever the buffer's
+/// alignment is; memory that cannot be read fails here, before a 4 or a 12
+/// could reach the handler as a length.
 pub(super) fn set(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     let len = t.call.args[3] as u32;
-    if matches!(len, 4 | 12) && t.mem.read_vec(t.call.args[2], len as usize).is_err() {
+    if !matches!(len, 4 | 12) {
+        (t.call.args[2], t.call.args[3]) = (0, 0);
+        return Ok(());
+    }
+    if t.mem.read_vec(t.call.args[2], len as usize).is_err() {
         return Err(NtStatus::ACCESS_VIOLATION);
     }
     match len {
-        8 | 16 => t.call.args[3] = 0,
         12 => {
             info::widen_struct::<InstrumentationCallback>(t, [2, 3])?;
             let at = guest_mem::GuestPtr::<InstrumentationCallback>::new(t.call.args[2]);

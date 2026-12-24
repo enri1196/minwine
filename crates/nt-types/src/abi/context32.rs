@@ -153,6 +153,16 @@ impl Context32 {
     /// have room for only when `CONTEXT_EXTENDED_REGISTERS` asks for them.
     pub const LEGACY_SIZE: usize = 0xCC;
 
+    /// The flags 32-bit code may give itself: the status flags, TF, DF, AC
+    /// and ID.
+    const EFLAGS_USER: u32 = 0x0024_0DD5;
+
+    /// EFLAGS as a thread takes them from a context: what 32-bit code may
+    /// not set is cut, and IF and the reserved bit 1 are set.
+    pub const fn user_eflags(flags: u32) -> u32 {
+        flags & Self::EFLAGS_USER | 0x200 | Context::EFLAGS_RESERVED
+    }
+
     /// The host's form of these registers, with this flags word. The x87
     /// state is `FloatSave`'s if the flags select it, else
     /// `ExtendedRegisters`'.
@@ -361,6 +371,12 @@ mod tests {
         assert_eq!(c.to_wide().context_flags, Context::X86 | Context32::CONTROL);
         c.context_flags = 1;
         assert!(!Context::is_x86(c.to_wide().context_flags), "no part without CONTEXT_i386");
+    }
+
+    #[test]
+    fn flags_a_program_may_not_set_are_cut() {
+        assert_eq!(Context32::user_eflags(u32::MAX), 0x0024_0FD7);
+        assert_eq!(Context32::user_eflags(0), 0x202);
     }
 
     #[test]
