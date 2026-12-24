@@ -824,9 +824,9 @@ kernelbase.dll Sleep                                    tested   tests=conforman
 kernelbase.dll SleepConditionVariableCS                 tested   tests=conformance:k32_locks
 kernelbase.dll SleepConditionVariableSRW                tested   tests=conformance:k32_locks
 kernelbase.dll SleepEx                                  tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
-kernelbase.dll SuspendThread                            partial  tests=conformance:k32_threads,conformance:m6_selfcheck   # only a thread that has not run yet (plan §1)
+kernelbase.dll SuspendThread                                partial  tests=conformance:k32_threads,conformance:m6_selfcheck,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process: in guest code where it is, in a call before its next guest instruction; another process's thread NOT_SUPPORTED (D278) (D1106)
 kernelbase.dll SwitchToThread                           tested   tests=conformance:k32_threads
-kernelbase.dll TerminateThread                          partial  tests=conformance:k32_threads,conformance:m6_selfcheck   # only a thread that has not run yet (plan §1)
+kernelbase.dll TerminateThread                              partial  tests=conformance:k32_threads,conformance:m6_selfcheck,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; in a driver call, CreateProcess, getaddrinfo or a wait for the loader lock only once that returns; the loader lock is released, unlike Windows (inferred) (D1106)
 kernelbase.dll TrySubmitThreadpoolCallback              tested   tests=conformance:k32_pool
 kernelbase.dll UnregisterWait                           tested   tests=conformance:k32_pool
 kernelbase.dll UnregisterWaitEx                         tested   tests=conformance:k32_pool
@@ -862,8 +862,8 @@ ntdll.dll NtSetEvent                                    tested   tests=conforman
 ntdll.dll NtSetEventBoostPriority                       tested   tests=nt_layer::tests::m6,nt_abi::tests
 ntdll.dll NtSetInformationThread                        partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,nt_layer::tests::m11_k32_cpu   # priority, base priority, affinity, start address, ideal processor, priority boost, hide from debugger, name: recorded, not applied (D75); others NOT_IMPLEMENTED; but ThreadPagePriority and ThreadSelectedCpuSets are recorded, not applied (D1107)
 ntdll.dll NtSignalAndWaitForSingleObject                tested   tests=conformance:ntdll_sync,conformance:k32_threads,nt_layer::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled
-ntdll.dll NtSuspendThread                               partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,nt_layer::tests::m9_process   # only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED; a child's started initial thread NOT_SUPPORTED (D278)
-ntdll.dll NtTerminateThread                             partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6   # only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED
+ntdll.dll NtSuspendThread                              partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,nt_layer::tests::m9_process,conformance:m11_k32_suspend,nt_layer::sync,sys::park   # any thread of the process: in guest code where it is, in a call before its next guest instruction; another process's thread NOT_SUPPORTED (D278) (D1106)
+ntdll.dll NtTerminateThread                            partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,conformance:m11_k32_suspend,nt_layer::sync,sys::park   # any thread of the process; in a driver call, CreateProcess, getaddrinfo or a wait for the loader lock only once that returns; the loader lock is released, unlike Windows (inferred) (D1106)
 ntdll.dll NtWaitForAlertByThreadId                      tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,runtime::threads::tests
 ntdll.dll NtWaitForMultipleObjects                      tested   tests=conformance:ntdll_sync,conformance:k32_threads,nt_layer::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m6_selfcheck
 ntdll.dll NtWaitForSingleObject                         tested   tests=conformance:ntdll_sync,conformance:k32_threads,nt_layer::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
@@ -974,8 +974,8 @@ ntdll.dll ZwSetEvent                                    tested   tests=conforman
 ntdll.dll ZwSetEventBoostPriority                       tested   tests=nt_layer::tests::m6,nt_abi::tests   # (alias of NtSetEventBoostPriority)
 ntdll.dll ZwSetInformationThread                        partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,nt_layer::tests::m11_k32_cpu   # (alias of NtSetInformationThread); priority, base priority, affinity, start address, ideal processor, priority boost, hide from debugger, name: recorded, not applied (D75); others NOT_IMPLEMENTED; but ThreadPagePriority and ThreadSelectedCpuSets are recorded, not applied (D1107)
 ntdll.dll ZwSignalAndWaitForSingleObject                tested   tests=conformance:ntdll_sync,conformance:k32_threads,nt_layer::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled   # (alias of NtSignalAndWaitForSingleObject)
-ntdll.dll ZwSuspendThread                               partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6   # (alias of NtSuspendThread); only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED
-ntdll.dll ZwTerminateThread                             partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6   # (alias of NtTerminateThread); only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED
+ntdll.dll ZwSuspendThread                              partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,conformance:m11_k32_suspend,nt_layer::sync,sys::park   # (alias of NtSuspendThread); any thread of the process: in guest code where it is, in a call before its next guest instruction; another process's thread NOT_SUPPORTED (D278) (D1106)
+ntdll.dll ZwTerminateThread                            partial  tests=conformance:k32_threads,conformance:m6_selfcheck,nt_layer::tests::m6,conformance:m11_k32_suspend,nt_layer::sync,sys::park   # (alias of NtTerminateThread); any thread of the process; in a driver call, CreateProcess, getaddrinfo or a wait for the loader lock only once that returns; the loader lock is released, unlike Windows (inferred) (D1106)
 ntdll.dll ZwWaitForAlertByThreadId                      tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,runtime::threads::tests   # (alias of NtWaitForAlertByThreadId)
 ntdll.dll ZwWaitForMultipleObjects                      tested   tests=conformance:ntdll_sync,conformance:k32_threads,nt_layer::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m6_selfcheck   # (alias of NtWaitForMultipleObjects)
 ntdll.dll ZwWaitForSingleObject                         tested   tests=conformance:ntdll_sync,conformance:k32_threads,nt_layer::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled   # (alias of NtWaitForSingleObject)
@@ -1002,9 +1002,9 @@ ntdll.dll KiUserExceptionDispatcher                      tested   tests=conforma
 ntdll.dll KiUserInvertedFunctionTable                    tested   tests=runtime::modules::tests,conformance:k32_context,conformance:k32_cxx   # data; the runtime keeps it (D77)
 ntdll.dll NtContinue                                     implemented   # guest-side (D78); the alert argument does nothing: no APCs
 ntdll.dll NtContinueEx                                   implemented   # guest-side (D78); the alert argument does nothing: no APCs
-ntdll.dll NtGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread (D78), or one that has not started: the context it will start with (D792); a running one is NOT_IMPLEMENTED; debug registers read as zero
+ntdll.dll NtGetContextThread                           partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; one in a call has its nonvolatile registers, RIP and RSP, the volatile ones 0 (Windows' values not observed); no AVX state; debug registers read as zero (D78, D792, D1106)
 ntdll.dll NtRaiseException                               implemented   # guest-side (D78); a second chance ends the process with the code
-ntdll.dll NtSetContextThread                             partial  tests=conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread (D78), or one that has not started, which starts with it (D792); a running one is NOT_IMPLEMENTED; a nonzero debug register NOT_SUPPORTED
+ntdll.dll NtSetContextThread                           partial  tests=conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; one in a call goes on with them when it returns (inferred); no AVX state; a nonzero debug register NOT_SUPPORTED (D78, D792, D1106)
 ntdll.dll RtlAddFunctionTable                            tested   tests=conformance:k32_dyntable
 ntdll.dll RtlAddGrowableFunctionTable                    implemented
 ntdll.dll RtlAddVectoredContinueHandler                  tested   tests=conformance:k32_veh,conformance:m7_selfcheck   # at most 64 per list
@@ -1054,9 +1054,9 @@ ntdll.dll RtlVirtualUnwind2                              implemented
 ntdll.dll RtlWalkFrameChain                              implemented
 ntdll.dll ZwContinue                                     implemented   # (alias of NtContinue)
 ntdll.dll ZwContinueEx                                   implemented   # (alias of NtContinueEx)
-ntdll.dll ZwGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # (alias of NtGetContextThread); the calling thread, or one not started (D78, D792)
+ntdll.dll ZwGetContextThread                           partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # (alias of NtGetContextThread); any thread of the process; one in a call has its nonvolatile registers, RIP and RSP, the volatile ones 0 (Windows' values not observed); no AVX state; debug registers read as zero (D78, D792, D1106)
 ntdll.dll ZwRaiseException                               implemented   # (alias of NtRaiseException)
-ntdll.dll ZwSetContextThread                             partial  tests=conformance:m7_selfcheck,conformance:m11_start_context   # (alias of NtSetContextThread); the calling thread, or one not started (D78, D792)
+ntdll.dll ZwSetContextThread                           partial  tests=conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # (alias of NtSetContextThread); any thread of the process; one in a call goes on with them when it returns (inferred); no AVX state; a nonzero debug register NOT_SUPPORTED (D78, D792, D1106)
 ntdll.dll __C_specific_handler                           tested   tests=conformance:k32_seh,conformance:k32_jmp,rtl::except::tests
 ntdll.dll _local_unwind                                  implemented
 ntdll.dll _setjmp                                        tested   tests=conformance:k32_jmp
@@ -1064,7 +1064,7 @@ ntdll.dll _setjmpex                                      implemented   # the sam
 ntdll.dll longjmp                                        tested   tests=conformance:k32_jmp
 kernelbase.dll CopyContext                               partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 kernelbase.dll GetEnabledXStateFeatures                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-kernelbase.dll GetThreadContext                          partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread, or one not started (D78, D792)
+kernelbase.dll GetThreadContext                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; one in a call has its nonvolatile registers, RIP and RSP, the volatile ones 0 (Windows' values not observed); no AVX state; debug registers read as zero (D78, D792, D1106)
 kernelbase.dll GetThreadEnabledXStateFeatures            partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 kernelbase.dll GetXStateFeaturesMask                     tested   tests=conformance:k32_context
 kernelbase.dll InitializeContext                         partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
@@ -1072,7 +1072,7 @@ kernelbase.dll InitializeContext2                        partial    # legacy sta
 kernelbase.dll LocateXStateFeature                       tested   tests=conformance:k32_context
 kernelbase.dll RaiseException                            tested   tests=conformance:k32_seh,conformance:k32_cxx
 kernelbase.dll RaiseFailFastException                    tested   tests=conformance:k32_failfast_raise,conformance:k32_failfast_record
-kernelbase.dll SetThreadContext                          partial  tests=conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread, or one not started (D78, D792)
+kernelbase.dll SetThreadContext                             partial  tests=conformance:m7_selfcheck,conformance:m11_start_context,conformance:m11_k32_suspend,nt_layer::tests::m6,nt_layer::sync,sys::park   # any thread of the process; one in a call goes on with them when it returns (inferred); no AVX state; a nonzero debug register NOT_SUPPORTED (D78, D792, D1106)
 kernelbase.dll SetUnhandledExceptionFilter               tested   tests=conformance:k32_seh
 kernelbase.dll SetXStateFeaturesMask                     tested   tests=conformance:k32_context
 kernelbase.dll UnhandledExceptionFilter                  tested   tests=conformance:k32_seh   # no debugger and no error reporting: the default action ends the process (D79)

@@ -99,6 +99,7 @@ fn table() -> SecurityFunctionTable {
 
 /// The address of `slots`, filled with [`table`] once for the process.
 fn filled(slots: &'static [AtomicU64; 32]) -> u64 {
+    let _whole = guest_common::sync::NoStop::new();
     loop {
         match FILLED.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => {

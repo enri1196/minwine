@@ -420,6 +420,18 @@ pub extern "system" fn RtlLockHeap(h: u64) -> u8 {
     1
 }
 
+/// [`RtlLockHeap`] of the process heap if that needs no waiting. True too
+/// if there is nothing to lock.
+pub(crate) fn try_lock_process_heap() -> bool {
+    let heap = Heap(process_heap());
+    !heap.valid(&Guest) || !heap.serialized(&Guest, 0) || sync::try_lock_recursive(lock_of(heap))
+}
+
+/// The thread that holds the process heap's lock, 0 for none.
+pub(crate) fn process_heap_owner() -> u64 {
+    sync::recursive_owner(lock_of(Heap(process_heap())))
+}
+
 /// `BOOLEAN RtlUnlockHeap(PVOID HeapHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUnlockHeap(h: u64) -> u8 {

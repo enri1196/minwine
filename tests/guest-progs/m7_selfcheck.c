@@ -8,8 +8,8 @@
 // calls them). A division fault with a nonzero divisor (INT_MIN / -1, a
 // quotient too large) is STATUS_INTEGER_OVERFLOW, a zero divisor
 // STATUS_INTEGER_DIVIDE_BY_ZERO (Wine reports the latter for both, D85).
-// Also the non-goals, which fail closed (D78): another thread's context,
-// and debug registers. Also RtlVirtualUnwind's context pointers (the step
+// Also debug registers, which fail closed (D78), and another running
+// thread's context (D1106). Also RtlVirtualUnwind's context pointers (the step
 // 7 audit's §D unit 7: the winnt.h layout, not a native observation). Also
 // the dynamic function tables a program sees through
 // RtlGetFunctionTableListHead (the step 7 audit's §D unit 8: phnt's
@@ -328,19 +328,18 @@ int entry(void) {
 
     dynamic_function_tables();
 
-    // Another running thread's context is a non-goal (plan §1, D78); one
-    // that has not started is not (D792, m11_start_context).
+    // Another running thread's context (D1106, m11_k32_suspend); one that has
+    // not started is m11_start_context's (D792).
     HANDLE go = CreateEventW(0, TRUE, FALSE, 0);
     HANDLE t = CreateThread(0, 0, idle, go, 0, 0);
     while (!idle_started)
         Sleep(1);
     CONTEXT ctx;
     ctx.ContextFlags = CONTEXT_FULL;
-    SetLastError(0);
-    expect("another thread's context fails closed", !GetThreadContext(t, &ctx) && GetLastError() == ERROR_INVALID_FUNCTION);
-    expect("setting another thread's context fails closed", !SetThreadContext(t, &ctx) && GetLastError() == ERROR_INVALID_FUNCTION);
+    expect("another thread's context", SuspendThread(t) == 0 && GetThreadContext(t, &ctx) && ctx.Rip && ctx.Rsp);
+    expect("setting another thread's context", SetThreadContext(t, &ctx) && ResumeThread(t) == 1);
     SetEvent(go);
-    WaitForSingleObject(t, INFINITE);
+    expect("the thread ends", WaitForSingleObject(t, 10000) == WAIT_OBJECT_0);
     CloseHandle(t);
     CloseHandle(go);
 

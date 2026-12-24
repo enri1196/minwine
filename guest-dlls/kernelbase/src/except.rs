@@ -122,14 +122,15 @@ pub extern "system" fn RaiseFailFastException(record: u64, _context: u64, _flags
 
 // ------------------------------------------------------------ thread contexts
 
-/// `BOOL GetThreadContext(HANDLE hThread, LPCONTEXT lpContext)`: the calling
-/// thread's only (D78).
+/// `BOOL GetThreadContext(HANDLE hThread, LPCONTEXT lpContext)`: of any
+/// thread of this process (D78, D792, D1106).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadContext(thread: u64, context: u64) -> u32 {
     base::bool_of(imports::NtGetContextThread(thread, context))
 }
 
-/// `BOOL SetThreadContext(HANDLE hThread, const CONTEXT *lpContext)`
+/// `BOOL SetThreadContext(HANDLE hThread, const CONTEXT *lpContext)`: of any
+/// thread of this process, except debug registers.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadContext(thread: u64, context: u64) -> u32 {
     base::bool_of(imports::NtSetContextThread(thread, context))

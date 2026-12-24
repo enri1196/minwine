@@ -12,6 +12,16 @@ pub fn mxcsr() -> u32 {
     value
 }
 
+/// This thread's x87 and SSE state (`FXSAVE`), unchanged.
+pub(crate) fn save() -> XmmSaveArea32 {
+    let mut save = XmmSaveArea32::default();
+    // SAFETY: FXSAVE is part of the x86-64 baseline and writes exactly 512
+    // bytes (`XMM_SAVE_AREA32`, 16-byte aligned, any bytes a value) to this
+    // live local without modifying FP state.
+    unsafe { core::arch::asm!("fxsave [{}]", in(reg) &raw mut save, options(nostack, preserves_flags)) };
+    save
+}
+
 fn load_mxcsr(value: u32) {
     // SAFETY: private callers use captured MXCSR values or the baseline
     // control word with only architectural rounding/status fields changed.
@@ -94,12 +104,7 @@ pub struct TestEnvironment {
 }
 
 pub fn supports_daz() -> bool {
-    let mut save = XmmSaveArea32::default();
-    // SAFETY: FXSAVE is part of the x86-64 baseline and writes exactly 512
-    // bytes (`XMM_SAVE_AREA32`, 16-byte aligned, any bytes a value) to this
-    // live local without modifying FP state.
-    unsafe { core::arch::asm!("fxsave [{}]", in(reg) &raw mut save, options(nostack, preserves_flags)) };
-    save.mx_csr_mask & 0x40 != 0
+    save().mx_csr_mask & 0x40 != 0
 }
 
 impl TestEnvironment {

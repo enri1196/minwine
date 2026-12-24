@@ -54,6 +54,8 @@ use nt_types::layout::{GUEST_END, GUEST_START};
 
 use crate::mm::HostStack;
 
+pub(crate) mod frame;
+
 const SIGILL: i32 = libc::SIGILL;
 const SIGTRAP: i32 = libc::SIGTRAP;
 const SIGBUS: i32 = libc::SIGBUS;
@@ -657,40 +659,12 @@ fn classify(
 /// faulting registers and the FXSAVE image, if any. Every byte no field
 /// below sets is zero: the frame is written whole.
 fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>) -> ExceptionFrame {
-    let mut c = Context {
-        context_flags: Context::ALL,
-        seg_cs: Context::USER_CS,
-        seg_ds: Context::USER_SS,
-        seg_es: Context::USER_SS,
-        seg_fs: 0x53,
-        seg_gs: Context::USER_SS,
-        seg_ss: Context::USER_SS,
-        ..Context::default()
-    };
-    let mut eflags = g[reg::EFL] as u32;
+    let mut c = context_of(g, fx);
     if e.clear_tf {
-        eflags &= !Context::EFLAGS_TF;
+        c.eflags &= !Context::EFLAGS_TF;
     }
-    c.eflags = eflags;
-    // The general registers in Win64 order, which is the encoding's.
-    for (n, r) in GPR.into_iter().enumerate() {
-        c.set_reg(n, g[r]);
-    }
+    let eflags = c.eflags;
     c.rip = e.address;
-    match fx.and_then(|fx| XmmSaveArea32::read_from(fx)) {
-        Some(save) => {
-            // What the guest sees of the FXSAVE image: Windows'
-            // `XMM_SAVE_AREA32` keeps the rest (Linux's software area)
-            // reserved.
-            c.flt_save = XmmSaveArea32 { reserved4: [0; 96], ..save };
-            c.mx_csr = save.mx_csr;
-        }
-        None => {
-            c.mx_csr = Context::DEFAULT_MXCSR;
-            c.flt_save.control_word = Context::DEFAULT_FPU_CW;
-            c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
-        }
-    }
 
     let mut record = ExceptionRecord {
         exception_code: e.code,
@@ -708,6 +682,42 @@ fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZ
         seg_ss: Context::USER_SS as u64,
     };
     ExceptionFrame { context: c, record, machine_frame, ..ExceptionFrame::default() }
+}
+
+/// The `CONTEXT` of code interrupted with registers `g` and the FXSAVE
+/// image `fx`, if any. Every byte no field below sets is zero.
+fn context_of(g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>) -> Context {
+    let mut c = Context {
+        context_flags: Context::ALL,
+        seg_cs: Context::USER_CS,
+        seg_ds: Context::USER_SS,
+        seg_es: Context::USER_SS,
+        seg_fs: 0x53,
+        seg_gs: Context::USER_SS,
+        seg_ss: Context::USER_SS,
+        ..Context::default()
+    };
+    c.eflags = g[reg::EFL] as u32;
+    // The general registers in Win64 order, which is the encoding's.
+    for (n, r) in GPR.into_iter().enumerate() {
+        c.set_reg(n, g[r]);
+    }
+    c.rip = g[reg::RIP];
+    match fx.and_then(|fx| XmmSaveArea32::read_from(fx)) {
+        Some(save) => {
+            // What the guest sees of the FXSAVE image: Windows'
+            // `XMM_SAVE_AREA32` keeps the rest (Linux's software area)
+            // reserved.
+            c.flt_save = XmmSaveArea32 { reserved4: [0; 96], ..save };
+            c.mx_csr = save.mx_csr;
+        }
+        None => {
+            c.mx_csr = Context::DEFAULT_MXCSR;
+            c.flt_save.control_word = Context::DEFAULT_FPU_CW;
+            c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
+        }
+    }
+    c
 }
 
 /// Is a fault at `rip` the guest's by where it happened? RIP in the guest
@@ -939,6 +949,15 @@ impl Drop for AltStack {
     }
 }
 
+/// The park signal waits while the handler `act` installs runs (D1106): a
+/// thread is stopped where the handler returns to, the guest's exception
+/// dispatcher, never in the middle of writing a frame.
+fn mask_park_signal(act: &mut libc::sigaction) {
+    // SAFETY: `sa_mask` is a valid signal set (empty: all zero bytes), and
+    // the signal number is in range; sigaddset only sets its bit.
+    unsafe { libc::sigaddset(&mut act.sa_mask, crate::park::park_signal()) };
+}
+
 /// Give the current thread an alternate signal stack and install the fault
 /// handlers for the process. Keep the returned [`AltStack`] alive while
 /// guest code or guarded guest-memory copies run on this thread. The guard
@@ -974,6 +993,7 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
     act.sa_sigaction = handler as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
+    mask_park_signal(&mut act);
     for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
         // SAFETY: `act` is a valid `struct sigaction` whose handler is an
         // async-signal-safe `extern "C"` function with the SA_SIGINFO
@@ -1066,6 +1086,7 @@ pub fn dispatch_raw_syscalls(entry: u64) -> io::Result<RawSyscalls> {
         let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
         act.sa_sigaction = handler as libc::sighandler_t;
         act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+        mask_park_signal(&mut act);
         // SAFETY: `act` is a valid `struct sigaction` whose handler is an
         // async-signal-safe `extern "C"` function with the SA_SIGINFO
         // signature.

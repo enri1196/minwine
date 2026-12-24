@@ -1012,7 +1012,6 @@ fn devices_queues_and_command_buffers() {
     // Without a Win32 external-handle extension (D938) every direct one.
     let all = [
         "vkQueueSubmit",
-        "vkQueueWaitIdle",
         "vkAllocateMemory",
         "vkFreeMemory",
         "vkCreateSemaphore",
@@ -1547,12 +1546,6 @@ fn direct_commands() {
         "vkResetFences",
         "vkUpdateDescriptorSets",
         "vkGetBufferDeviceAddress",
-        // Blocking: the gate defers a park the same way (D72).
-        "vkWaitForFences",
-        "vkWaitSemaphores",
-        "vkDeviceWaitIdle",
-        "vkQueueWaitIdle",
-        "vkGetQueryPoolResults",
         // Labels, where the host has the extension (D1086).
         "vkCmdBeginDebugUtilsLabelEXT",
         "vkCmdEndDebugUtilsLabelEXT",
@@ -1613,6 +1606,14 @@ fn direct_commands() {
         ("vkCopyMicromapEXT", Gated::DriverWork),
         ("vkCopyMicromapToMemoryEXT", Gated::DriverWork),
         ("vkCopyMemoryToMicromapEXT", Gated::DriverWork),
+        // Waits for the GPU: another thread can stop them in the gate (D1106).
+        ("vkWaitForFences", Gated::Waits),
+        ("vkWaitSemaphores", Gated::Waits),
+        ("vkWaitSemaphoresKHR", Gated::Waits),
+        ("vkQueueWaitIdle", Gated::Waits),
+        ("vkDeviceWaitIdle", Gated::Waits),
+        ("vkGetQueryPoolResults", Gated::Waits),
+        ("vkAntiLagUpdateAMD", Gated::Waits),
     ] {
         assert_eq!(path(n), Path::Gate(why), "{n}");
     }
@@ -2238,7 +2239,7 @@ fn the_win32_extensions_are_the_hosts_fd_ones() {
         ["VK_KHR_swapchain", "VK_KHR_external_memory_fd", "VK_KHR_external_semaphore_fd"]
     );
     // The commands whose structures carry handle types take the gate.
-    assert_eq!(h.seen.borrow().published, [(DEVICE, vec!["vkQueueWaitIdle", "vkCmdSetDepthBias"])]);
+    assert_eq!(h.seen.borrow().published, [(DEVICE, vec!["vkCmdSetDepthBias"])]);
     let idx = |n: &str| u64::from(command_index(n).unwrap()) + 1;
     let gdpa = |name: &str| call(&e, &h, "vkGetDeviceProcAddr", &[DEVICE, m.cstr(name)]);
     assert_eq!(gdpa("vkGetMemoryWin32HandleKHR"), Ok(idx("vkGetMemoryWin32HandleKHR")));

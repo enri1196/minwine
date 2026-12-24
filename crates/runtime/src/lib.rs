@@ -835,6 +835,14 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let _armed = rt.arm_faults(p.deallocation_stack);
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
     let info = ThreadInfo::new(identity.main_thread.tid, p.teb);
+    // Its registers while it starts, and how other threads stop it (D1106).
+    let start = thread_start.map(|at| spawn::initial_context(at, p.entry, p.peb, p.stack_base));
+    if let Some(c) = &start {
+        info.park.set_start(c);
+    }
+    if let Some(g) = &rt.in_process {
+        g.with_nt_layer(|nt| nt.set_thread_park(info.tid, info.park.clone()));
+    }
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());
     info.set_host_tid(sys::thread::gettid());
@@ -844,7 +852,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     match rt.thread_started(p.teb) {
         Completion::Return(s) if s.is_success() => {}
         Completion::ExitProcess(code) => return Ok(Ended::Process(code)),
-        Completion::Park => sys::park::park_now(),
+        Completion::Park => {
+            sys::park::killed_or_park();
+        }
         other => {
             return Err(RunError::Host { what: "starting the main thread", err: format!("{other:?}") });
         }
@@ -853,6 +863,23 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if let Some(sock) = &startup.resume {
         wait_for_resume(sock);
     }
+    let ended = main_thread_started(rt, file_name, &p, start);
+    // Another thread ended it (D1106).
+    match rt.finish_killed_thread(identity.main_thread.tid) {
+        Some(code) => Ok(Ended::Process(code)),
+        None if sys::park::killed().is_some() => Ok(Ended::Thread),
+        None => ended,
+    }
+}
+
+/// The guest main thread's run once it has passed its start gate: ntdll's
+/// process initialization, the DLLs, then the exe, as `start` says.
+fn main_thread_started(
+    rt: &Arc<Runtime<LinuxHost>>,
+    file_name: &str,
+    p: &process::Process,
+    start: Option<nt_types::abi::Context>,
+) -> Result<Ended, RunError> {
     let enter = |entry, args| {
         sys::entry::enter_guest(entry, p.stack_base, args)
             .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
@@ -877,14 +904,20 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if let Some(code) = rt.start_process(file_name)? {
         return Ok(Ended::Process(code));
     }
-    match thread_start {
+    match start {
         // The Windows rule (D75): the main thread starts like any other.
-        Some(start) => match enter(start, [p.entry, p.peb, 0])? {
-            GuestReturn::Returned(code) => Ok(match rt.exit_thread_from_host(sys::entry::IntegerReturn(code).u32()) {
-                Some(code) => Ended::Process(code),
-                None => Ended::Thread,
-            }),
-            r => Ok(Ended::of(r).expect("not Returned")),
+        Some(start) => match rt
+            .enter_start(start, None)
+            .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })?
+        {
+            None => Ok(Ended::Thread),
+            Some(GuestReturn::Returned(code)) => {
+                Ok(match rt.exit_thread_from_host(sys::entry::IntegerReturn(code).u32()) {
+                    Some(code) => Ended::Process(code),
+                    None => Ended::Thread,
+                })
+            }
+            Some(r) => Ok(Ended::of(r).expect("not Returned")),
         },
         // An ntdll without RtlUserThreadStart: returning from the entry
         // point ends the process as ExitProcess does, the DLLs detached

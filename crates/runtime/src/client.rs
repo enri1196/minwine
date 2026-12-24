@@ -89,8 +89,12 @@ impl Client<'_> {
             Completion::Return(s) => s,
             // The runtime never asks the broker to exit.
             Completion::ExitProcess(_) | Completion::ExitThread(_) => NtStatus::INTERNAL_ERROR,
-            // The process is exiting: this thread goes no further (D72).
-            Completion::Park => sys::park::park_now(),
+            // The process is exiting: this thread goes no further (D72); or
+            // another thread ends it, once it leaves host code (D1106).
+            Completion::Park => {
+                sys::park::killed_or_park();
+                NtStatus::THREAD_IS_TERMINATING
+            }
         }
     }
 

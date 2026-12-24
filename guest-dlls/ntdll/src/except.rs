@@ -1739,7 +1739,7 @@ pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
 /// `NTSTATUS NtGetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// the calling thread's registers as of the return, the parts
 /// `ContextFlags` asks for; debug registers read as zero. Another thread's
-/// come from the broker (D792): only one that has not started yet.
+/// come from the broker (D792, D1106).
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
@@ -1781,8 +1781,7 @@ extern "system" fn body_NtGetContextThread(thread: u64, context: u64) -> u32 {
 /// `NTSTATUS NtSetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// for the calling thread, continue with the parts `ContextFlags` gives
 /// and the rest as of the return; a nonzero debug register is
-/// `STATUS_NOT_SUPPORTED`. Another thread's go to the broker (D792): only
-/// one that has not started yet, which starts with them.
+/// `STATUS_NOT_SUPPORTED`. Another thread's go to the broker (D792, D1106).
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {

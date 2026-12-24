@@ -17,6 +17,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
+use guest_common::sync::{no_kill_enter, no_kill_leave, no_stop_enter, no_stop_leave, stop_pending};
 use nt_types::NtStatus;
 use nt_types::abi::{ClientId, Peb, Teb};
 use rtl::heap::RecursiveLock;
@@ -45,7 +46,8 @@ fn backoff(n: &mut u32) {
 // ------------------------------------------------------------ the wait table
 
 /// A bucket of the wait table: a spin lock (held only to link and unlink
-/// nodes) and the first waiter's node address.
+/// nodes) and the first waiter's node address. A thread that holds the lock
+/// is not suspended or ended by another one before it lets go (D1106).
 struct Bucket {
     lock: AtomicU32,
     head: AtomicU64,
@@ -61,6 +63,7 @@ impl Bucket {
     }
 
     fn lock(&self) {
+        no_stop_enter();
         let mut n = 0;
         while self.lock.compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
             backoff(&mut n);
@@ -69,6 +72,7 @@ impl Bucket {
 
     fn unlock(&self) {
         self.lock.store(0, Ordering::Release);
+        no_stop_leave();
     }
 }
 
@@ -177,6 +181,9 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
     store_u64(field!(n, WaitNode.tid).addr(), thread_id());
     store_u64(woken_at, 0);
     link(b, n);
+    // The node is on this stack: a thread that another one ends unlinks it
+    // first (D1106).
+    no_kill_enter();
     b.unlock();
     // An alert already pending on the thread's word needs no gateway call
     // (D423).
@@ -185,15 +192,22 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
     } else {
         stubs::NtWaitForAlertByThreadId(address, timeout)
     };
-    if load_u64(woken_at) != 0 {
-        return NtStatus::SUCCESS.to_raw();
-    }
-    b.lock();
-    let woken = load_u64(woken_at) != 0;
+    let mut woken = load_u64(woken_at) != 0;
     if !woken {
-        unlink(b, n);
+        b.lock();
+        woken = load_u64(woken_at) != 0;
+        if !woken {
+            unlink(b, n);
+        }
+        b.unlock();
     }
-    b.unlock();
+    if woken && stop_pending() {
+        // Another thread ends this one, which will not use its wake-up: the
+        // next waiter gets it.
+        wake_one(address);
+    }
+    // Does not return in a thread that another one ends.
+    no_kill_leave();
     if !woken && s == NtStatus::TIMEOUT.to_raw() { NtStatus::TIMEOUT.to_raw() } else { NtStatus::SUCCESS.to_raw() }
 }
 
@@ -328,10 +342,32 @@ pub(crate) fn lock_recursive(lock: GuestPtr<RecursiveLock>) {
             if v & 1 == 0 && !cas_u64(word, v, v | 1) {
                 continue;
             }
+            // At the process's exit its owner is gone (D1106).
+            crate::exit::about_to_wait();
             wait_u64(word, v | 1);
         }
     }
     store_u64_release(count, 1);
+}
+
+/// [`lock_recursive`] if that needs no waiting.
+pub(crate) fn try_lock_recursive(lock: GuestPtr<RecursiveLock>) -> bool {
+    let word = field!(lock, RecursiveLock.owner).addr();
+    let v = load_u64(word);
+    if v != 0 && v & !3 != thread_id() {
+        return false;
+    }
+    if v == 0 && !cas_u64(word, 0, thread_id()) {
+        return false;
+    }
+    let count = field!(lock, RecursiveLock.count).addr();
+    store_u64_release(count, if v == 0 { 1 } else { load_u64(count) + 1 });
+    true
+}
+
+/// The thread that holds `lock`, 0 for none.
+pub(crate) fn recursive_owner(lock: GuestPtr<RecursiveLock>) -> u64 {
+    load_u64(field!(lock, RecursiveLock.owner).addr()) & !3
 }
 
 /// Release one level of [`lock_recursive`]. False if the caller does not

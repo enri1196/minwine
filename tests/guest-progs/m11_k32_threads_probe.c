@@ -1,7 +1,7 @@
 // level: crt
 // cflags: -D_WIN32_WINNT=0x0A00
 //
-// Observation only (M11, D1107): what Windows answers where D1107 infers.
+// Observation only (M11, D1106, D1107): what Windows answers where they infer.
 // Every line is "observe <question>: <result> <last error>[ ...]"; nothing is
 // checked. No ids, masks, counts, addresses or pids.
 #include <stdio.h>
@@ -205,11 +205,210 @@ static void classes(void) {
     NT("system-83-group-99", qs(83, &group, 2, v, sizeof v, &n));
 }
 
-int main(void) {
+// ---- D1106: threads that run, wait, or hold a lock
+
+static volatile LONG probe_ready, probe_count, probe_stop;
+static HANDLE probe_event;
+
+static DWORD WINAPI probe_spin(void *arg) {
+    (void)arg;
+    probe_ready = 1;
+    while (!probe_stop)
+        probe_count++;
+    return 1;
+}
+
+static DWORD WINAPI probe_wait(void *arg) {
+    (void)arg;
+    probe_ready = 1;
+    return 100 + WaitForSingleObject(probe_event, INFINITE);
+}
+
+static void probe_landed(ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d) {
+    // Which of the volatile registers set during a call arrive.
+    printf("observe set-in-call-arrives rcx=%d rdx=%d r8=%d r9=%d\n", a == 11, b == 12, c == 13, d == 14);
+    fflush(stdout);
+    ExitThread(7);
+}
+
+static HANDLE probe_start(LPTHREAD_START_ROUTINE f) {
+    probe_ready = probe_stop = 0;
+    HANDLE t = CreateThread(NULL, 0, f, NULL, 0, NULL);
+    while (!probe_ready)
+        Sleep(1);
+    Sleep(50);
+    return t;
+}
+
+#define ZERO(r) printf(" " #r "=%s", c.r ? "set" : "0")
+
+static void stops(void) {
+    typedef LONG(NTAPI * suspend_t)(HANDLE, ULONG *);
+    typedef LONG(NTAPI * end_t)(HANDLE, LONG);
+    HMODULE nt = GetModuleHandleA("ntdll");
+    suspend_t suspend = (suspend_t)(void *)GetProcAddress(nt, "NtSuspendThread");
+    suspend_t resume = (suspend_t)(void *)GetProcAddress(nt, "NtResumeThread");
+    end_t end = (end_t)(void *)GetProcAddress(nt, "NtTerminateThread");
+    static CONTEXT c;
+    ULONG n = 99;
+    probe_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+
+    // The registers of a thread in a call.
+    HANDLE t = probe_start(probe_wait);
+    NT("suspend-waiter", suspend(t, &n));
+    memset(&c, 0, sizeof c);
+    c.ContextFlags = CONTEXT_ALL | CONTEXT_EXCEPTION_REQUEST;
+    SEE("get-waiter", GetThreadContext(t, &c));
+    printf("observe waiter-flags: reporting=%d service=%d exception=%d\n", !!(c.ContextFlags & CONTEXT_EXCEPTION_REPORTING),
+           !!(c.ContextFlags & CONTEXT_SERVICE_ACTIVE), !!(c.ContextFlags & CONTEXT_EXCEPTION_ACTIVE));
+    printf("observe waiter-volatile:");
+    ZERO(Rax), ZERO(Rcx), ZERO(Rdx), ZERO(R8), ZERO(R9), ZERO(R10), ZERO(R11);
+    printf(" xmm0=%s\n", c.Xmm0.Low || c.Xmm0.High ? "set" : "0");
+    printf("observe waiter-rcx-is-rip: %d\n", c.Rcx == c.Rip);
+    printf("observe waiter-rip-after-syscall: %d\n", *(USHORT *)(c.Rip - 2) == 0x050F);
+    SetEvent(probe_event);
+    Sleep(50);
+    printf("observe suspended-waiter-took-the-signal: %d\n", WaitForSingleObject(probe_event, 0) == WAIT_TIMEOUT);
+    // Set during the wait.
+    c.ContextFlags = CONTEXT_FULL;
+    c.Rsp = ((c.Rsp - 256) & ~15ull) - 8;
+    c.Rip = (ULONG64)probe_landed;
+    c.Rcx = 11, c.Rdx = 12, c.R8 = 13, c.R9 = 14;
+    SEE("set-waiter", SetThreadContext(t, &c));
+    resume(t, &n);
+    printf("observe set-ends-the-wait: %d\n", WaitForSingleObject(t, 200) == WAIT_OBJECT_0);
+    SetEvent(probe_event);
+    WaitForSingleObject(t, 5000);
+
+    // An ended thread.
+    NT("suspend-ended", suspend(t, &n));
+    NT("resume-ended", resume(t, &n));
+    NT("terminate-ended", end(t, 9));
+    DWORD code = 0;
+    GetExitCodeThread(t, &code);
+    printf("observe ended-code-kept: %d\n", code == 7);
+    SEE("get-ended", GetThreadContext(t, &c));
+    SEE("set-ended", SetThreadContext(t, &c));
+    CloseHandle(t);
+
+    // One that runs.
+    t = probe_start(probe_spin);
+    c.ContextFlags = CONTEXT_FULL | CONTEXT_EXCEPTION_REQUEST;
+    SEE("get-running-not-suspended", GetThreadContext(t, &c));
+    suspend(t, &n);
+    SEE("get-running", GetThreadContext(t, &c));
+    printf("observe running-flags: reporting=%d service=%d\n", !!(c.ContextFlags & CONTEXT_EXCEPTION_REPORTING),
+           !!(c.ContextFlags & CONTEXT_SERVICE_ACTIVE));
+    c.ContextFlags = CONTEXT_CONTROL;
+    ULONG64 rip = c.Rip;
+    c.Rip = 0xFFFF800000000000ull;
+    SEE("set-kernel-rip", SetThreadContext(t, &c));
+    c.Rip = 0x0000800000000000ull;
+    SEE("set-noncanonical-rip", SetThreadContext(t, &c));
+    c.Rip = rip;
+    SEE("set-back", SetThreadContext(t, &c));
+    int i = 1;
+    while (i < 200 && suspend(t, &n) == 0)
+        i++;
+    printf("observe suspend-levels: %d\n", i);
+    NT("suspend-too-often", suspend(t, &n));
+    // Two terminates in a row while it is suspended.
+    NT("terminate-suspended", end(t, 21));
+    NT("terminate-again", end(t, 22));
+    WaitForSingleObject(t, 5000);
+    GetExitCodeThread(t, &code);
+    printf("observe first-code-kept: %d\n", code == 21);
+    CloseHandle(t);
+    CloseHandle(probe_event);
+}
+
+static DWORD WINAPI hold(void *arg) {
+    const char *how = arg;
+    typedef LONG(NTAPI * lock_t)(ULONG, ULONG *, ULONG_PTR *);
+    ULONG_PTR cookie;
+    if (strstr(how, "heap"))
+        HeapLock(GetProcessHeap());
+    else if (strstr(how, "load"))
+        ((lock_t)(void *)GetProcAddress(GetModuleHandleA("ntdll"), "LdrLockLoaderLock"))(0, NULL, &cookie);
+    probe_ready = 1;
+    Sleep(INFINITE);
+    return 0;
+}
+
+static DWORD WINAPI load(void *arg) {
+    (void)arg;
+    return LoadLibraryA("version.dll") != NULL;
+}
+
+static HANDLE detach_seen;
+
+static void NTAPI tls_callback(void *module, DWORD reason, void *reserved) {
+    (void)module, (void)reserved;
+    if (reason == DLL_PROCESS_DETACH && detach_seen)
+        SetEvent(detach_seen);
+}
+
+// Between the CRT's __xl_a and __xl_z; the reference to _tls_used links the
+// CRT's TLS directory.
+__attribute__((section(".CRT$XLM"), used)) static const PIMAGE_TLS_CALLBACK probe_callback = tls_callback;
+extern const IMAGE_TLS_DIRECTORY _tls_used;
+__attribute__((used)) static const void *const tls_directory_ref = &_tls_used;
+
+// Exits after a thread with a lock was ended or suspended. The parent sees
+// whether the exit happened, its code, and whether detach calls ran.
+static int lock_child(char *how, char *event) {
+    detach_seen = OpenEventA(EVENT_MODIFY_STATE, FALSE, event);
+    HANDLE t = CreateThread(NULL, 0, hold, how, 0, NULL);
+    while (!probe_ready)
+        Sleep(1);
+    if (strstr(how, "suspended")) {
+        SuspendThread(t);
+    } else {
+        TerminateThread(t, 0);
+        WaitForSingleObject(t, 5000);
+    }
+    if (!strncmp(how, "load-", 5)) {
+        HANDLE l = CreateThread(NULL, 0, load, NULL, 0, NULL);
+        TerminateProcess(GetCurrentProcess(), WaitForSingleObject(l, 3000) == WAIT_OBJECT_0 ? 71 : 72);
+    }
+    ExitProcess(70);
+}
+
+static void locks(void) {
+    static const char *const how[] = {"no-lock-ended", "heap-ended", "heap-suspended", "loader-ended", "loader-suspended", "load-after-ended"};
+    char self[MAX_PATH], line[MAX_PATH + 80], name[64];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    for (int i = 0; i < 6; i++) {
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        DWORD code = 0;
+        snprintf(name, sizeof name, "m11_k32_threads_probe-%lu-%d", (unsigned long)GetCurrentProcessId(), i);
+        HANDLE seen = CreateEventA(NULL, TRUE, FALSE, name);
+        snprintf(line, sizeof line, "\"%s\" %s %s", self, how[i], name);
+        if (!CreateProcessA(NULL, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+            continue;
+        int hung = WaitForSingleObject(pi.hProcess, 10000) != WAIT_OBJECT_0;
+        if (hung)
+            TerminateProcess(pi.hProcess, 99);
+        WaitForSingleObject(pi.hProcess, 5000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        printf("observe exit-%s: hung=%d code=0x%lX detach=%d\n", how[i], hung, (unsigned long)code,
+               WaitForSingleObject(seen, 0) == WAIT_OBJECT_0);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(seen);
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3)
+        return lock_child(argv[1], argv[2]);
     cycle_times();
     cpu_sets();
     information();
     classes();
+    stops();
+    locks();
     printf("observe end\n");
     return 0;
 }

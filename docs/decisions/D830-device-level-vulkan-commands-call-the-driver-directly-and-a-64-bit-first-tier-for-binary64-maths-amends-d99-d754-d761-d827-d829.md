@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** D1086
+- **Amended by:** D1086, D1106
 - **Superseded by:** —
 
 **Decision.** D827's direct path is now the default for device-level

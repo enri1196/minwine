@@ -814,7 +814,24 @@ entries, addresses in and attributes out); the other classes below 16 are
   objects are signaled with `status`) and parks them at a safe point with
   glibc's `SIGRTMIN` (D72, D75); `RtlExitUserProcess` takes the loader
   lock, the PEB lock and the process heap's lock first. After it, and
-  before the DLLs' detach, no heap releases memory any more (D1079).
+  before the DLLs' detach, no heap releases memory any more (D1079). A
+  lock whose owner has ended or stays suspended is not waited for: the
+  exit then skips the DLLs' detach (D1106).
+- `NtSuspendThread`, `NtGetContextThread`, `NtSetContextThread` and
+  `NtTerminateThread` take any thread of the process (D1106). The same
+  signal stops a thread in guest code where it is; one in host code stops
+  as its call returns, and its registers are those of the call:
+  - RIP after the stub's `call` to the gate, RSP, RBX, RBP, RSI, RDI, R12
+    to R15 and XMM6 to XMM15 as the program had them, the others 0.
+    `CONTEXT_EXCEPTION_REQUEST` answers `CONTEXT_EXCEPTION_REPORTING`,
+    with `CONTEXT_SERVICE_ACTIVE` in a call;
+  - registers set meanwhile take effect as the call returns; they do not
+    end a wait.
+- A guest DLL that takes one of minwine's own spin locks raises the TEB's
+  no-stop count (0x1928) first. The signal handler then sets 0x1930 and lets
+  the thread go on; the code that brings the count back to 0 calls the gate
+  if 0x1930 is set. 0x192C does the same for ending the thread only, around
+  a node of the wait table on its stack.
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
@@ -1418,7 +1435,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977) |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106) |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |

@@ -200,6 +200,9 @@ pub enum Gated {
     /// thread ([`driver_work`]): it needs the gate's 8 MiB host stack
     /// (D761 §1), not a guest thread's, whose reserve the program chooses.
     DriverWork,
+    /// It may wait for the GPU, for ever ([`waits`]): in the gate another
+    /// thread can suspend it and read its registers meanwhile (D1106).
+    Waits,
 }
 
 /// The path of command `index`, derived from the command table alone. A
@@ -214,7 +217,8 @@ pub enum Gated {
 ///   by the thunk ([`Path::DirectWithoutAllocator`]);
 /// - is not a window-system command, whose rules stay in the gate;
 /// - does no driver work deeper than a guest stack may hold
-///   ([`driver_work`]).
+///   ([`driver_work`]);
+/// - does not wait for the GPU ([`waits`]).
 ///
 /// Its arguments, pointers included, reach the driver as the gate would
 /// pass them (D754 "Handles and memory"): Vulkan's types have the same
@@ -233,6 +237,8 @@ pub fn path(index: u16) -> Path {
         Gated::WindowSystem
     } else if driver_work(c) {
         Gated::DriverWork
+    } else if waits(c) {
+        Gated::Waits
     } else if c.allocator != 0 {
         return Path::DirectWithoutAllocator;
     } else {
@@ -284,6 +290,24 @@ fn driver_work(c: &Command) -> bool {
         && (n.starts_with("Build") || n.starts_with("Copy"))
         && (n.contains("AccelerationStructure") || n.contains("Micromap"));
     pipelines || host_build || COMPILES.iter().any(|p| n.starts_with(p))
+}
+
+/// A device-level command that may wait for the GPU (D1106): a thread stopped
+/// in a direct call has not stopped before the driver returns, and the wait
+/// may need the thread that asks. `vkGetQueryPoolResults` waits only with
+/// `VK_QUERY_RESULT_WAIT_BIT`, which the table cannot tell;
+/// `vkAntiLagUpdateAMD` may sleep to pace the frames (inferred).
+fn waits(c: &Command) -> bool {
+    const WAITS: [&str; 7] = [
+        "vkWaitForFences",
+        "vkWaitSemaphores",
+        "vkWaitSemaphoresKHR",
+        "vkQueueWaitIdle",
+        "vkDeviceWaitIdle",
+        "vkGetQueryPoolResults",
+        "vkAntiLagUpdateAMD",
+    ];
+    WAITS.contains(&c.name)
 }
 
 /// A command of a window-system extension (D754 §1 keeps them in the gate).

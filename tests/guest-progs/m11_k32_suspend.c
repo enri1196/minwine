@@ -1,0 +1,493 @@
+// level: crt
+// link: ws2_32
+//
+// M11 (D1106): SuspendThread, GetThreadContext, SetThreadContext and
+// TerminateThread on threads that run, wait, or hold a lock. Self-checking
+// (oracle = no); it checks the documented contract, except the lines marked
+// "(rule)", which D1106 infers or decides for minwine. No addresses or ids.
+// "stress <rounds>" suspends and resumes threads that allocate; the other
+// arguments are the children of the exit cases.
+#include <winsock2.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+#define MARK 0x5AFEC0DE12345678ull
+#define LIMIT 20000
+
+static int fails;
+
+static void check(const char *what, int ok) {
+    printf("%s: %s\n", what, ok ? "ok" : "FAIL");
+    fflush(stdout);
+    fails += !ok;
+}
+
+static int ended(HANDLE t, DWORD code) {
+    DWORD got = 0;
+    return WaitForSingleObject(t, LIMIT) == WAIT_OBJECT_0 && GetExitCodeThread(t, &got) && got == code;
+}
+
+static HANDLE start(LPTHREAD_START_ROUTINE f, void *arg) {
+    HANDLE t = CreateThread(NULL, 0, f, arg, 0, NULL);
+    if (!t)
+        check("a thread starts", 0);
+    return t;
+}
+
+typedef struct {
+    volatile LONG64 count;
+    volatile LONG stop, ready;
+    HANDLE object;
+    NT_TIB *tib;
+} work;
+
+// Count until told to stop, with the mark in RBX only.
+static DWORD WINAPI spin(void *arg) {
+    work *w = arg;
+    w->tib = (NT_TIB *)NtCurrentTeb();
+    w->ready = 1;
+    __asm__ volatile("1: incq (%0)\n\tcmpl $0, (%1)\n\tje 1b" : : "r"(&w->count), "r"(&w->stop), "b"(MARK) : "memory", "cc");
+    return 3;
+}
+
+// Wait for the object, with the mark on the stack only.
+static DWORD WINAPI wait_object(void *arg) {
+    work *w = arg;
+    volatile ULONG64 mark = MARK;
+    w->tib = (NT_TIB *)NtCurrentTeb();
+    w->ready = 1;
+    DWORD r = WaitForSingleObject(w->object, INFINITE);
+    return mark == MARK ? 100 + r : 0;
+}
+
+static void landed(ULONG64 code) {
+    ExitThread((DWORD)code);
+}
+
+static void wait_ready(work *w) {
+    for (int i = 0; !w->ready && i < LIMIT; i++)
+        Sleep(1);
+}
+
+static int in_module(const char *name, ULONG64 at) {
+    BYTE *base = (BYTE *)GetModuleHandleA(name);
+    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    return at >= (ULONG64)base && at < (ULONG64)base + nt->OptionalHeader.SizeOfImage;
+}
+
+// What a collector does: every word between RSP and the stack's base.
+static int scan(work *w, const CONTEXT *c) {
+    ULONG64 *p = (ULONG64 *)c->Rsp, *end = (ULONG64 *)w->tib->StackBase;
+    if (c->Rsp < (ULONG64)w->tib->StackLimit || p >= end)
+        return 0;
+    for (; p < end; p++)
+        if (*p == MARK)
+            return 1;
+    return 0;
+}
+
+// Continue at landed(code) on the same stack.
+static void redirect(CONTEXT *c, ULONG64 code) {
+    c->Rsp = ((c->Rsp - 256) & ~15ull) - 8;
+    c->Rip = (ULONG64)landed;
+    c->Rcx = code;
+}
+
+static void running(void) {
+    printf("-- a thread that runs\n");
+    work w = {0};
+    CONTEXT c = {0}, d = {0};
+    HANDLE t = start(spin, &w);
+    wait_ready(&w);
+    while (!w.count)
+        Sleep(0);
+    check("suspends", SuspendThread(t) == 0);
+    c.ContextFlags = CONTEXT_FULL;
+    check("its context", GetThreadContext(t, &c));
+    check("has its registers", c.Rbx == MARK && in_module(NULL, c.Rip));
+    check("and its stack", c.Rsp > (ULONG64)w.tib->StackLimit && c.Rsp < (ULONG64)w.tib->StackBase);
+    LONG64 n = w.count;
+    Sleep(30);
+    check("does not run", w.count == n);
+    check("counts", SuspendThread(t) == 1 && ResumeThread(t) == 2 && ResumeThread(t) == 1);
+    for (int i = 0; w.count == n && i < LIMIT; i++)
+        Sleep(1);
+    check("runs again", w.count != n);
+    SuspendThread(t);
+    GetThreadContext(t, &c);
+    redirect(&c, 41);
+    check("another context", SetThreadContext(t, &c));
+    d.ContextFlags = CONTEXT_FULL;
+    check("reads back", GetThreadContext(t, &d) && d.Rip == c.Rip && d.Rsp == c.Rsp && d.Rcx == 41 && d.Rbx == MARK);
+    ResumeThread(t);
+    check("continues there", ended(t, 41));
+    SetLastError(0);
+    check("an ended thread does not suspend", SuspendThread(t) == (DWORD)-1 && GetLastError() == ERROR_ACCESS_DENIED);
+    check("and has no context", !GetThreadContext(t, &c));
+    CloseHandle(t);
+}
+
+static void waiting(void) {
+    printf("-- a thread that waits\n");
+    work w = {0};
+    CONTEXT c = {0};
+    w.object = CreateEventA(NULL, FALSE, FALSE, NULL);
+    HANDLE t = start(wait_object, &w);
+    wait_ready(&w);
+    Sleep(30);
+    check("suspends", SuspendThread(t) == 0);
+    c.ContextFlags = CONTEXT_FULL;
+    check("its context", GetThreadContext(t, &c));
+    check("is in ntdll", in_module("ntdll", c.Rip));
+    check("and its stack has the mark", scan(&w, &c));
+    SetEvent(w.object);
+    Sleep(30);
+    check("takes no signal while suspended (rule)", WaitForSingleObject(w.object, 0) == WAIT_OBJECT_0);
+    ResumeThread(t);
+    check("still waits", WaitForSingleObject(t, 30) == WAIT_TIMEOUT);
+    SetEvent(w.object);
+    check("and gets the next one", ended(t, 100));
+    CloseHandle(t);
+
+    w.ready = 0;
+    t = start(wait_object, &w);
+    wait_ready(&w);
+    Sleep(30);
+    SuspendThread(t);
+    GetThreadContext(t, &c);
+    redirect(&c, 42);
+    check("another context", SetThreadContext(t, &c));
+    ResumeThread(t);
+    check("does not end the wait (rule)", WaitForSingleObject(t, 30) == WAIT_TIMEOUT);
+    SetEvent(w.object);
+    check("applies after it", ended(t, 42));
+    CloseHandle(t);
+    CloseHandle(w.object);
+}
+
+static DWORD WINAPI suspend_self(void *arg) {
+    (void)arg;
+    return 10 + SuspendThread(GetCurrentThread());
+}
+
+static volatile LONG mutual_done;
+static HANDLE pair[2];
+
+static DWORD WINAPI suspend_other(void *arg) {
+    int me = (int)(INT_PTR)arg;
+    for (int i = 0; i < 500; i++) {
+        SuspendThread(pair[!me]);
+        ResumeThread(pair[!me]);
+    }
+    InterlockedIncrement(&mutual_done);
+    return 0;
+}
+
+static void counts(void) {
+    printf("-- counts\n");
+    HANDLE t = start(suspend_self, NULL);
+    DWORD n = 0;
+    for (int i = 0; !n && i < LIMIT; i++) {
+        Sleep(1);
+        n = ResumeThread(t);
+    }
+    check("a thread suspends itself", n == 1 && ended(t, 10));
+    CloseHandle(t);
+
+    for (int i = 0; i < 2; i++)
+        pair[i] = CreateThread(NULL, 0, suspend_other, (void *)(INT_PTR)i, CREATE_SUSPENDED, NULL);
+    // Each may stop the other; this thread keeps both going.
+    for (int i = 0; mutual_done < 2 && i < LIMIT; i++) {
+        ResumeThread(pair[0]);
+        ResumeThread(pair[1]);
+        Sleep(i > 100);
+    }
+    ResumeThread(pair[0]);
+    ResumeThread(pair[1]);
+    check("two threads suspend each other", WaitForMultipleObjects(2, pair, TRUE, LIMIT) == WAIT_OBJECT_0);
+
+    work w = {0};
+    t = start(spin, &w);
+    int ok = 1;
+    for (DWORD i = 0; i < 127; i++)
+        ok &= SuspendThread(t) == i;
+    check("127 levels", ok);
+    SetLastError(0);
+    check("and no more", SuspendThread(t) == (DWORD)-1 && GetLastError() == ERROR_SIGNAL_REFUSED);
+    w.stop = 1;
+    while (ResumeThread(t) > 1)
+        ;
+    check("are undone", ended(t, 3));
+    CloseHandle(t);
+}
+
+static DWORD WINAPI hold_mutex(void *arg) {
+    work *w = arg;
+    WaitForSingleObject(w->object, INFINITE);
+    w->ready = 1;
+    Sleep(INFINITE);
+    return 0;
+}
+
+static CRITICAL_SECTION section;
+static volatile LONG entered;
+
+static DWORD WINAPI enter(void *arg) {
+    InterlockedIncrement((volatile LONG *)arg);
+    EnterCriticalSection(&section);
+    entered++;
+    LeaveCriticalSection(&section);
+    return 5;
+}
+
+static void killed(void) {
+    printf("-- a thread that is ended\n");
+    work w = {0};
+    HANDLE t = start(spin, &w);
+    wait_ready(&w);
+    check("while it runs", TerminateThread(t, 21) && ended(t, 21));
+    CloseHandle(t);
+
+    memset(&w, 0, sizeof w);
+    t = start(spin, &w);
+    wait_ready(&w);
+    SuspendThread(t);
+    LONG64 n = w.count;
+    check("while it is suspended", TerminateThread(t, 22) && ended(t, 22) && w.count == n);
+    CloseHandle(t);
+
+    memset(&w, 0, sizeof w);
+    w.object = CreateMutexA(NULL, FALSE, NULL);
+    t = start(hold_mutex, &w);
+    wait_ready(&w);
+    Sleep(10);
+    check("while it sleeps", TerminateThread(t, 23) && ended(t, 23));
+    check("abandons its mutex", WaitForSingleObject(w.object, LIMIT) == WAIT_ABANDONED);
+    CloseHandle(t);
+    w.ready = 0;
+    t = start(wait_object, &w);
+    wait_ready(&w);
+    Sleep(10);
+    check("while it waits", TerminateThread(t, 24) && ended(t, 24));
+    ReleaseMutex(w.object);
+    check("and takes nothing afterwards", WaitForSingleObject(w.object, 0) == WAIT_OBJECT_0);
+    CloseHandle(t);
+    CloseHandle(w.object);
+
+    // Waiters of one critical section: the others get it.
+    HANDLE many[6];
+    volatile LONG arrived = 0;
+    InitializeCriticalSection(&section);
+    EnterCriticalSection(&section);
+    for (int i = 0; i < 6; i++)
+        many[i] = start(enter, (void *)&arrived);
+    while (arrived < 6)
+        Sleep(1);
+    Sleep(50);
+    int ok = 1;
+    for (int i = 0; i < 6; i += 2)
+        ok &= TerminateThread(many[i], 25) && ended(many[i], 25);
+    LeaveCriticalSection(&section);
+    for (int i = 1; i < 6; i += 2)
+        ok &= ended(many[i], 5);
+    check("while it waits for a critical section", ok && entered == 3);
+    check("which stays usable", TryEnterCriticalSection(&section));
+    LeaveCriticalSection(&section);
+    for (int i = 0; i < 6; i++)
+        CloseHandle(many[i]);
+}
+
+static DWORD WINAPI call_accept(void *arg) {
+    accept((SOCKET)arg, NULL, NULL);
+    return 0;
+}
+
+static DWORD WINAPI call_recv(void *arg) {
+    char b[16];
+    recv((SOCKET)arg, b, sizeof b, 0);
+    return 0;
+}
+
+static void sockets(void) {
+    printf("-- a thread in a socket call\n");
+    WSADATA d;
+    WSAStartup(MAKEWORD(2, 2), &d);
+    struct sockaddr_in a = {0};
+    int len = sizeof a;
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0), c = socket(AF_INET, SOCK_STREAM, 0);
+    bind(l, (struct sockaddr *)&a, sizeof a);
+    listen(l, 1);
+    getsockname(l, (struct sockaddr *)&a, &len);
+    HANDLE t = start(call_accept, (void *)l);
+    Sleep(50);
+    check("ends in accept", TerminateThread(t, 31) && ended(t, 31));
+    CloseHandle(t);
+    connect(c, (struct sockaddr *)&a, sizeof a);
+    SOCKET s = accept(l, NULL, NULL);
+    check("the listener still accepts", s != INVALID_SOCKET);
+    t = start(call_recv, (void *)s);
+    Sleep(50);
+    check("ends in recv", TerminateThread(t, 32) && ended(t, 32));
+    CloseHandle(t);
+    char b[4] = {0};
+    send(c, "abc", 3, 0);
+    check("the socket still receives", recv(s, b, 3, 0) == 3 && !memcmp(b, "abc", 3));
+    closesocket(s);
+    closesocket(c);
+    closesocket(l);
+}
+
+// Threads that allocate, take locks and wait, while this one stops them.
+static SRWLOCK shared = SRWLOCK_INIT;
+static volatile LONG stress_stop;
+
+static DWORD WINAPI churn(void *arg) {
+    unsigned seed = (unsigned)(UINT_PTR)arg;
+    void *kept[16] = {0};
+    HANDLE event = CreateEventA(NULL, FALSE, FALSE, NULL);
+    while (!stress_stop) {
+        seed = seed * 1103515245 + 12345;
+        void **slot = &kept[seed >> 16 & 15];
+        HeapFree(GetProcessHeap(), 0, *slot);
+        *slot = HeapAlloc(GetProcessHeap(), 0, seed >> 20 & 1023);
+        EnterCriticalSection(&section);
+        entered++;
+        LeaveCriticalSection(&section);
+        AcquireSRWLockExclusive(&shared);
+        entered--;
+        ReleaseSRWLockExclusive(&shared);
+        SetEvent(event);
+        WaitForSingleObject(event, INFINITE);
+        if (!(seed >> 16 & 255))
+            WaitForSingleObject(event, 1);
+    }
+    CloseHandle(event);
+    for (int i = 0; i < 16; i++)
+        HeapFree(GetProcessHeap(), 0, kept[i]);
+    return 6;
+}
+
+static void stress(int rounds) {
+    HANDLE t[4];
+    CONTEXT c;
+    int ok = 1;
+    for (int i = 0; i < 4; i++)
+        t[i] = start(churn, (void *)(UINT_PTR)(i + 1));
+    for (int i = 0; i < rounds; i++) {
+        HANDLE h = t[i & 3];
+        ok &= SuspendThread(h) == 0;
+        c.ContextFlags = CONTEXT_FULL;
+        ok &= GetThreadContext(h, &c) && c.Rsp && c.Rip;
+        ok &= ResumeThread(h) == 1;
+    }
+    stress_stop = 1;
+    for (int i = 0; i < 4; i++) {
+        ok &= ended(t[i], 6);
+        CloseHandle(t[i]);
+    }
+    check("stopped and resumed while they allocate", ok);
+}
+
+static DWORD WINAPI lock_heap(void *arg) {
+    HeapLock(GetProcessHeap());
+    *(volatile LONG *)arg = 1;
+    Sleep(INFINITE);
+    return 0;
+}
+
+static DWORD WINAPI lock_loader(void *arg) {
+    typedef LONG(NTAPI * lock_t)(ULONG, ULONG *, ULONG_PTR *);
+    ULONG_PTR cookie;
+    ((lock_t)(void *)GetProcAddress(GetModuleHandleA("ntdll"), "LdrLockLoaderLock"))(0, NULL, &cookie);
+    *(volatile LONG *)arg = 1;
+    Sleep(INFINITE);
+    return 0;
+}
+
+static DWORD WINAPI end_main(void *arg) {
+    TerminateThread((HANDLE)arg, 50);
+    WaitForSingleObject((HANDLE)arg, INFINITE);
+    ExitThread(64);
+}
+
+// A child: the exit code tells the parent that the exit happened.
+static int child(const char *how) {
+    volatile LONG held = 0;
+    HANDLE t, me;
+    if (!strcmp(how, "main")) {
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE,
+                        DUPLICATE_SAME_ACCESS);
+        CreateThread(NULL, 0, end_main, me, 0, NULL);
+        Sleep(INFINITE);
+    }
+    t = CreateThread(NULL, 0, strcmp(how, "loader") ? lock_heap : lock_loader, (void *)&held, 0, NULL);
+    while (!held)
+        Sleep(1);
+    if (!strcmp(how, "suspended")) {
+        SuspendThread(t);
+        ExitProcess(63);
+    }
+    TerminateThread(t, 0);
+    WaitForSingleObject(t, INFINITE);
+    if (!strcmp(how, "loader"))
+        ExitProcess(LoadLibraryA("version.dll") ? 62 : 1);
+    ExitProcess(61);
+}
+
+static void exits(void) {
+    printf("-- exits\n");
+    static const struct {
+        const char *how, *what;
+        DWORD code;
+    } cases[] = {
+        {"heap", "after a thread ended with the heap's lock (rule)", 61},
+        {"loader", "after one ended with the loader's lock, and a load (rule)", 62},
+        {"suspended", "while a suspended thread has the heap's lock (rule)", 63},
+        {"main", "by the last thread, after the first was ended", 64},
+    };
+    char self[MAX_PATH], line[MAX_PATH + 32];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    for (int i = 0; i < 4; i++) {
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        DWORD code = 0;
+        snprintf(line, sizeof line, "\"%s\" %s", self, cases[i].how);
+        if (!CreateProcessA(NULL, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            check("a child starts", 0);
+            return;
+        }
+        if (WaitForSingleObject(pi.hProcess, LIMIT) != WAIT_OBJECT_0)
+            TerminateProcess(pi.hProcess, 99);
+        WaitForSingleObject(pi.hProcess, LIMIT);
+        GetExitCodeProcess(pi.hProcess, &code);
+        if (code != cases[i].code)
+            printf("  exit code %lu\n", (unsigned long)code);
+        check(cases[i].what, code == cases[i].code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2)
+        return child(argv[1]);
+    if (argc == 3) {
+        InitializeCriticalSection(&section);
+        stress(atoi(argv[2]));
+        return fails != 0;
+    }
+    running();
+    waiting();
+    counts();
+    killed();
+    sockets();
+    printf("-- threads that allocate\n");
+    stress(2000);
+    exits();
+    printf("done: %s\n", fails ? "FAIL" : "ok");
+    return fails != 0;
+}

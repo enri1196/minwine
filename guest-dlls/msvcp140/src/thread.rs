@@ -331,6 +331,7 @@ mod at_exit {
     static LOCK: AtomicBool = AtomicBool::new(false);
 
     pub fn lock() {
+        guest_common::sync::no_stop_enter();
         while LOCK.swap(true, Ordering::Acquire) {
             core::hint::spin_loop();
         }
@@ -338,6 +339,7 @@ mod at_exit {
 
     pub fn unlock() {
         LOCK.store(false, Ordering::Release);
+        guest_common::sync::no_stop_leave();
     }
 }
 

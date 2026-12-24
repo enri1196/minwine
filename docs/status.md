@@ -2177,6 +2177,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   host's page map, `K32GetMappedFileNameA/W` and `K32GetProcessImageFileNameA/W` as device
   paths, `Toolhelp32ReadProcessMemory`. No drivers, page files or working-set watch: those
   functions say so with an error, or list nothing.
+- Threads stopped from outside (M11, D1106): `SuspendThread`, `TerminateThread`,
+  `GetThreadContext` and `SetThreadContext` work on running threads. A thread in host code
+  stops before its next guest instruction, never inside a host lock. The Vulkan commands
+  that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
+  was ended or is suspended; it then skips the DLLs' detach.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

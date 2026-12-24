@@ -1,30 +1,51 @@
-//! Parking guest threads at process exit (M6, D72, D75).
+//! Stopping guest threads: parked at process exit (M6, D72, D75), and
+//! suspended, ended, read and changed by another thread (D1106).
 //!
-//! `ExitProcess` must stop every other thread before `DLL_PROCESS_DETACH`
-//! runs, but a thread may only stop where it holds no runtime lock. The
-//! runtime sends each other thread [`park_signal`]. Its handler, on the
-//! alternate signal stack:
-//! - parks the thread for good if it runs guest code or gate assembly;
-//! - otherwise does nothing: the thread runs host Rust code, which may hold
-//!   a lock, and parks when it next leaves that code ([`park_if_requested`],
-//!   called by the gate and before entering guest code).
+//! A thread is only ever stopped where it holds no lock of the runtime's or
+//! of a host library's. One signal, [`park_signal`], and one word per
+//! thread, [`ParkState`]'s `request`, serve every purpose: the word says
+//! what is wanted, the signal makes the thread look at it. The handler,
+//! [`on_park`], runs on the alternate signal stack:
+//! - in guest code it acts at once, on the registers in the signal frame:
+//!   the thread is parked for good, sleeps in the handler until it is
+//!   resumed, is sent to the entry frame to end, or publishes or takes a
+//!   `CONTEXT`;
+//! - in host Rust code it only acknowledges, publishing the guest registers
+//!   of the gate call. The thread runs on and stops as it leaves host code
+//!   ([`leave`], called by the gate and before entering guest code): it
+//!   cannot run a guest instruction before that, so to the program it is
+//!   suspended;
+//! - in the few instructions between the two (the gate's assembly) it
+//!   answers "again", and the requester signals once more;
+//! - in a direct Vulkan call (D827), or while the guest holds one of
+//!   minwine's own spin locks (the TEB block's `no_stop`), it leaves a mark
+//!   the guest acts on by entering the gate.
 //!
 //! "Runs host Rust code" is tracked per thread by the gate and the entry
-//! path. A parked thread reports [`PARKED`] in its [`ParkState`] and sleeps
-//! in `pause` until the process exits.
+//! path. A thread parked for good reports [`PARKED`] in its [`ParkState`]
+//! and sleeps in `pause` until the process exits.
 //!
-//! The handler only reads thread-locals and stores atomics: it is
-//! async-signal-safe.
+//! The handler reads thread-locals and the thread's TEB, loads and stores
+//! atomics, and makes futex, `tgkill`, `pause` and `arch_prctl` calls that
+//! leave `errno` alone: it is async-signal-safe.
 //!
-//! `getpid` and `pause` come from `rustix`. Installing a handler
-//! (`sigaction`) is glibc's to do, and `rustix` 1.1.6 has no `tgkill`, so
-//! those two go through `libc` (D724).
+//! `getpid`, `pause` and the futex calls come from `rustix`. Installing a
+//! handler (`sigaction`) is glibc's to do, and `rustix` 1.1.6 has no
+//! `tgkill`, so those two go through `libc` (D724).
 
 use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, compiler_fence};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use core::mem::{offset_of, size_of};
+
+use nt_types::abi::{Context, Plain, TebBlock, XmmSaveArea32};
+use nt_types::layout::{GUEST_END, GUEST_START};
+
+use crate::futex;
+use crate::signals::frame::SignalFrame;
 
 /// The thread runs (guest code or the runtime).
 pub const RUNNING: u32 = 0;
@@ -33,16 +54,117 @@ pub const RUNNING: u32 = 0;
 pub const IN_BROKER: u32 = 1;
 /// The thread is parked for good.
 pub const PARKED: u32 = 2;
+/// The thread is suspended and asleep.
+pub const STOPPED: u32 = 3;
+/// The thread has unregistered ([`ParkGuard`]): it runs no more guest code.
+pub const GONE: u32 = 4;
 
-/// One thread's park state, shared with the thread that parks it.
-#[derive(Debug, Default)]
+// The request word's bits. The first three stay until they are carried out
+// or withdrawn.
+/// Park for good.
+const EXIT: u32 = 1;
+/// Stay stopped while it is set.
+const SUSPEND: u32 = 2;
+/// End with the exit code in `code`.
+const KILL: u32 = 4;
+/// `pending` holds a `CONTEXT` for the gate call `pending_frame`.
+const EDITED: u32 = 8;
+/// Acknowledge: the thread runs no more guest code (with `SUSPEND`), or is
+/// certain to end (with `KILL`). The thread clears it.
+const SYNC: u32 = 0x10;
+/// Publish the guest registers in `snap`. The thread clears it.
+const CAPTURE: u32 = 0x20;
+/// Take the parts `edit_flags` of `edit`. The thread clears it.
+const EDIT: u32 = 0x40;
+/// The thread's answer: signal me again.
+const AGAIN: u32 = 0x80;
+/// The thread's answer to a `CAPTURE` or `EDIT` it cannot carry out.
+const REFUSED: u32 = 0x100;
+/// The thread has gone or is parked: nothing will be answered any more.
+const LEFT: u32 = 0x200;
+
+/// A `CONTEXT` another thread reads or writes, a word at a time. The word
+/// `request` orders the accesses: the side that sets or clears the bit has
+/// finished with the image.
+struct Image([AtomicU64; Image::WORDS]);
+
+impl Image {
+    const WORDS: usize = size_of::<Context>() / 8;
+
+    fn store(&self, c: &Context) {
+        let mut bytes = [0u8; size_of::<Context>()];
+        c.write_to(&mut bytes);
+        for (w, b) in self.0.iter().zip(bytes.as_chunks::<8>().0) {
+            w.store(u64::from_ne_bytes(*b), Ordering::Relaxed);
+        }
+    }
+
+    fn load(&self) -> Context {
+        let mut bytes = [0u8; size_of::<Context>()];
+        for (w, b) in self.0.iter().zip(bytes.as_chunks_mut::<8>().0) {
+            *b = w.load(Ordering::Relaxed).to_ne_bytes();
+        }
+        Context::read_from(&bytes).unwrap_or_default()
+    }
+}
+
+impl Default for Image {
+    fn default() -> Image {
+        Image([const { AtomicU64::new(0) }; Image::WORDS])
+    }
+}
+
+/// Why a request to a thread was not carried out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopError {
+    /// The thread runs no more guest code.
+    Gone,
+    /// The thread has no guest registers to give or change now (it has not
+    /// entered guest code or has left it), or a change made in an outer
+    /// call still waits.
+    Refused,
+}
+
+/// One thread's park state, shared with the threads that stop it.
+#[derive(Default)]
 pub struct ParkState {
     state: AtomicU32,
-    requested: AtomicBool,
+    request: AtomicU32,
+    /// The host thread to signal, 0 before [`register`].
+    tid: AtomicU32,
+    /// The exit code of a `KILL`.
+    code: AtomicU32,
+    snap: Image,
+    edit: Image,
+    edit_flags: AtomicU32,
+    /// What `EDIT`s asked of the gate call at `pending_frame`, or of the
+    /// thread's start (0), applied as the thread leaves host code. Only the
+    /// thread itself touches the three.
+    pending: Image,
+    pending_flags: AtomicU32,
+    pending_frame: AtomicU64,
+    /// The registers the thread starts with ([`ParkState::set_start`]).
+    start: Image,
+    /// The start registers may still be changed.
+    starting: AtomicBool,
+    /// One reader or writer of a `CONTEXT` at a time.
+    control: Mutex<()>,
+    /// Ends the thread's sleeps the request word does not ([`ParkState::on_kill`]).
+    waker: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for ParkState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ParkState")
+            .field("state", &self.state)
+            .field("request", &self.request)
+            .field("tid", &self.tid)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ParkState {
-    /// [`RUNNING`], [`IN_BROKER`] or [`PARKED`].
+    /// [`RUNNING`], [`IN_BROKER`], [`PARKED`], [`STOPPED`] or [`GONE`].
     pub fn state(&self) -> u32 {
         self.state.load(Ordering::Acquire)
     }
@@ -54,14 +176,250 @@ impl ParkState {
         let _ = self.state.compare_exchange(from, to, Ordering::AcqRel, Ordering::Acquire);
     }
 
-    /// Ask the thread to park (before signalling it).
+    /// Ask the thread to park (before signalling it). A suspended thread
+    /// wakes and parks.
     pub fn request(&self) {
-        self.requested.store(true, Ordering::Release);
+        self.request.fetch_or(EXIT, Ordering::SeqCst);
+        futex::wake(&self.request, u32::MAX);
     }
 
     pub fn requested(&self) -> bool {
-        self.requested.load(Ordering::Acquire)
+        self.request.load(Ordering::Acquire) & EXIT != 0
     }
+
+    /// The registers the thread starts guest code with, which another
+    /// thread may read, and change until the thread is there.
+    pub fn set_start(&self, c: &Context) {
+        self.start.store(c);
+        self.starting.store(true, Ordering::Release);
+    }
+
+    /// `wake` ends a sleep of the thread's on a word other than its own
+    /// request word; [`ParkState::kill`] calls it. The first one stays.
+    pub fn on_kill(&self, wake: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.waker.set(wake);
+    }
+
+    /// Ask the thread to stop. It has once [`ParkState::sync`] returns. The
+    /// caller orders this against [`ParkState::resume`] under its own lock.
+    pub fn suspend(&self) {
+        self.request.fetch_or(SUSPEND | SYNC, Ordering::SeqCst);
+    }
+
+    /// The calling thread stops as it leaves host code.
+    pub fn suspend_self(&self) {
+        self.request.fetch_or(SUSPEND, Ordering::SeqCst);
+    }
+
+    /// Withdraw a suspension and wake the thread.
+    pub fn resume(&self) {
+        self.request.fetch_and(!SUSPEND, Ordering::SeqCst);
+        futex::wake(&self.request, u32::MAX);
+    }
+
+    /// Ask the thread to end with `code`, wherever it is; the first code
+    /// stays. The caller lets no two of these run at once.
+    pub fn kill(&self, code: u32) {
+        if self.killed().is_none() {
+            self.code.store(code, Ordering::Release);
+        }
+        self.request.fetch_or(KILL | SYNC, Ordering::SeqCst);
+        futex::wake(&self.request, u32::MAX);
+        if let Some(wake) = self.waker.get() {
+            wake();
+        }
+    }
+
+    /// The exit code of a [`ParkState::kill`], if one came.
+    pub fn killed(&self) -> Option<u32> {
+        (self.request.load(Ordering::Acquire) & KILL != 0).then(|| self.code.load(Ordering::Acquire))
+    }
+
+    /// Wait until the thread has acknowledged [`ParkState::suspend`] (it
+    /// runs no more guest code until it is resumed) or [`ParkState::kill`]
+    /// (it ends as soon as it leaves host code). `Err` if it is gone. The
+    /// caller holds no lock the thread may take in host code.
+    pub fn sync(&self) -> Result<(), StopError> {
+        self.wait_clear(SYNC)
+    }
+
+    /// The thread's guest registers now: of a thread in a gate call, those
+    /// at the call. `context_flags` has [`Context::SERVICE_ACTIVE`] then.
+    pub fn capture(&self) -> Result<Context, StopError> {
+        let _turn = self.control.lock().unwrap_or_else(|p| p.into_inner());
+        self.ask(CAPTURE)?;
+        Ok(self.snap.load())
+    }
+
+    /// Change the parts `flags` of the thread's guest registers to `c`'s:
+    /// at once in guest code, else as the thread leaves host code.
+    pub fn change(&self, c: &Context, flags: u32) -> Result<(), StopError> {
+        let _turn = self.control.lock().unwrap_or_else(|p| p.into_inner());
+        self.edit.store(c);
+        self.edit_flags.store(flags, Ordering::Relaxed);
+        self.ask(EDIT)
+    }
+
+    fn ask(&self, bit: u32) -> Result<(), StopError> {
+        self.request.fetch_and(!REFUSED, Ordering::SeqCst);
+        self.request.fetch_or(bit, Ordering::SeqCst);
+        self.wait_clear(bit)?;
+        if self.request.load(Ordering::SeqCst) & REFUSED != 0 { Err(StopError::Refused) } else { Ok(()) }
+    }
+
+    /// Make the thread look at its request word. The bits were set before
+    /// (`SeqCst`): a thread seen [`STOPPED`] re-reads the word after it has
+    /// left that state, so none is missed.
+    fn kick(&self) {
+        if self.state.load(Ordering::SeqCst) == STOPPED {
+            futex::wake(&self.request, u32::MAX);
+            return;
+        }
+        // The signal queue may be full for a moment (`EAGAIN`).
+        while signal_thread(self.tid.load(Ordering::Acquire)).is_err_and(|e| e.raw_os_error() == Some(libc::EAGAIN)) {
+            rustix::thread::sched_yield();
+        }
+    }
+
+    fn wait_clear(&self, bit: u32) -> Result<(), StopError> {
+        self.kick();
+        loop {
+            let r = self.request.load(Ordering::SeqCst);
+            if r & bit == 0 {
+                return Ok(());
+            }
+            if r & LEFT != 0 {
+                return Err(StopError::Gone);
+            }
+            if r & AGAIN != 0 {
+                if self.request.fetch_and(!AGAIN, Ordering::SeqCst) & AGAIN != 0 {
+                    rustix::thread::sched_yield();
+                    self.kick();
+                }
+                continue;
+            }
+            futex::wait(&self.request, r, None);
+        }
+    }
+
+    // ---- the thread's own side
+
+    /// Clear `done`, set `answer`, and tell the requesters.
+    fn answer(&self, done: u32, answer: u32) {
+        self.request.fetch_or(answer, Ordering::SeqCst);
+        self.request.fetch_and(!done, Ordering::SeqCst);
+        futex::wake(&self.request, u32::MAX);
+    }
+
+    /// The thread is in state `state` and answers no request again.
+    fn left(&self, state: u32) {
+        self.state.store(state, Ordering::SeqCst);
+        self.request.fetch_or(LEFT, Ordering::SeqCst);
+        futex::wake(&self.request, u32::MAX);
+    }
+
+    /// Sleep while the thread is suspended, and `serve` the requests that
+    /// come meanwhile. The caller reads the request word again afterwards.
+    fn stop(&self, mut serve: impl FnMut(u32)) {
+        self.state.store(STOPPED, Ordering::SeqCst);
+        loop {
+            let r = self.request.load(Ordering::SeqCst);
+            if r & (EXIT | KILL) != 0 || r & SUSPEND == 0 {
+                break;
+            }
+            if r & (SYNC | CAPTURE | EDIT) != 0 {
+                serve(r);
+                if r & SYNC != 0 {
+                    self.answer(SYNC, 0);
+                }
+                continue;
+            }
+            futex::wait(&self.request, r, None);
+        }
+        self.state.store(RUNNING, Ordering::SeqCst);
+    }
+
+    /// Serve a `CAPTURE` or `EDIT` for the gate call in progress, or for
+    /// the thread's start outside one. `fx` is the live x87 and SSE state.
+    fn serve_in_host(&self, r: u32, fx: impl FnOnce() -> XmmSaveArea32) {
+        let frame = crate::gate::frame_address();
+        if r & EDIT != 0 {
+            let free = self.request.load(Ordering::SeqCst) & EDITED == 0;
+            if (free || self.pending_frame.load(Ordering::Relaxed) == frame)
+                && (frame != 0 || self.starting.load(Ordering::Acquire))
+            {
+                let flags = self.edit_flags.load(Ordering::Relaxed);
+                let (mut c, old) = if free {
+                    (Context::default(), 0)
+                } else {
+                    (self.pending.load(), self.pending_flags.load(Ordering::Relaxed))
+                };
+                c.copy_parts(&self.edit.load(), flags);
+                self.pending.store(&c);
+                self.pending_flags.store(old | flags, Ordering::Relaxed);
+                self.pending_frame.store(frame, Ordering::Relaxed);
+                self.answer(EDIT, EDITED);
+            } else {
+                self.answer(EDIT, REFUSED);
+            }
+        }
+        if r & CAPTURE != 0 {
+            let base = if frame != 0 {
+                crate::gate::call_context(&fx())
+            } else {
+                Some(self.start.load()).filter(|c| c.context_flags != 0)
+            };
+            match base {
+                Some(mut c) => {
+                    if self.request.load(Ordering::SeqCst) & EDITED != 0
+                        && self.pending_frame.load(Ordering::Relaxed) == frame
+                    {
+                        c.copy_parts(&self.pending.load(), self.pending_flags.load(Ordering::Relaxed));
+                    }
+                    self.snap.store(&c);
+                    self.answer(CAPTURE, 0);
+                }
+                None => self.answer(CAPTURE, REFUSED),
+            }
+        }
+    }
+
+    /// Serve a `CAPTURE` or `EDIT` in guest code, on the signal frame.
+    fn serve_in_guest(&self, r: u32, f: &mut SignalFrame) {
+        if r & EDIT != 0 {
+            let mut c = f.context();
+            c.copy_parts(&self.edit.load(), self.edit_flags.load(Ordering::Relaxed));
+            f.set_context(&c);
+            self.answer(EDIT, 0);
+        }
+        if r & CAPTURE != 0 {
+            self.snap.store(&f.context());
+            self.answer(CAPTURE, 0);
+        }
+    }
+
+    /// Does a change wait for the gate call at `frame` (0: the start)?
+    fn change_waits(&self, r: u32, frame: u64) -> bool {
+        r & EDITED != 0 && self.pending_frame.load(Ordering::Relaxed) == frame
+    }
+
+    /// Take the change that waits.
+    fn take_change(&self) -> (Context, u32) {
+        let c = (self.pending.load(), self.pending_flags.load(Ordering::Relaxed));
+        self.request.fetch_and(!EDITED, Ordering::SeqCst);
+        c
+    }
+}
+
+/// The registers a thread goes on with instead of returning from its gate
+/// call: [`on_park`] puts them in the signal frame of the signal the thread
+/// sends itself.
+struct Apply {
+    context: Context,
+    /// The gate stack's top and the outer gate call's frame, as the gate's
+    /// assembly and the dispatcher put them back.
+    stack_top: u64,
+    outer: u64,
 }
 
 thread_local! {
@@ -69,6 +427,22 @@ thread_local! {
     static PARK: Cell<*const ParkState> = const { Cell::new(core::ptr::null()) };
     /// This thread runs host Rust code (the default for every host thread).
     static IN_HOST: Cell<bool> = const { Cell::new(true) };
+    /// [`settle`] is at work: the handler leaves the request word to it.
+    static SETTLING: Cell<bool> = const { Cell::new(false) };
+    /// What the handler puts in the signal frame (NULL: nothing).
+    static APPLY: Cell<*const Apply> = const { Cell::new(core::ptr::null()) };
+}
+
+/// The current thread's park state, if it is registered.
+fn current() -> Option<&'static ParkState> {
+    let p = PARK.with(Cell::get);
+    if p.is_null() {
+        return None;
+    }
+    // SAFETY: `p` was registered by `register` from an `Arc` the guard
+    // keeps alive; the guard clears `PARK` on this thread before it lets go
+    // of it, and no caller keeps the reference beyond its own frame.
+    Some(unsafe { &*p })
 }
 
 /// Mark the thread as running guest code (false) or host Rust code (true);
@@ -86,27 +460,70 @@ pub(crate) fn in_host() -> bool {
 /// Was the current thread asked to park (a fault then parks instead of
 /// dispatching, D76)?
 pub(crate) fn park_requested() -> bool {
-    let p = PARK.with(Cell::get);
-    // SAFETY: as in `park_now`: `p` stays valid while it is registered.
-    !p.is_null() && unsafe { &*p }.requested()
+    current().is_some_and(ParkState::requested)
+}
+
+/// The exit code another thread ends this one with, if it does (D1106).
+/// Host code that would wait again returns instead: the thread ends as it
+/// leaves host code.
+pub fn killed() -> Option<u32> {
+    current().and_then(ParkState::killed)
+}
+
+/// The calling thread's request will not be answered: its exit code, if
+/// another thread ends it (D1106); otherwise the process exits, and the
+/// thread parks for good.
+pub fn killed_or_park() -> u32 {
+    match current() {
+        Some(p) if !p.requested() => p.killed().unwrap_or_else(|| park_now()),
+        _ => park_now(),
+    }
+}
+
+/// Sleep for `timeout`, or for good, as a thread that waits for nothing but
+/// its end. True once [`killed`] says so.
+pub fn sleep_unless_killed(timeout: Option<std::time::Duration>) -> bool {
+    let Some(p) = current() else {
+        match timeout {
+            Some(t) => std::thread::sleep(t),
+            None => loop {
+                std::thread::park();
+            },
+        }
+        return false;
+    };
+    let end = timeout.and_then(|t| std::time::Instant::now().checked_add(t));
+    loop {
+        let r = p.request.load(Ordering::SeqCst);
+        if r & KILL != 0 {
+            return true;
+        }
+        let left = end.map(|e| e.saturating_duration_since(std::time::Instant::now()));
+        if left.is_some_and(|l| l.is_zero()) {
+            return false;
+        }
+        futex::wait(&p.request, r, left);
+    }
 }
 
 /// The current thread's registration. Dropping it unregisters the thread.
 #[derive(Debug)]
 pub struct ParkGuard {
-    _state: Arc<ParkState>,
+    state: Arc<ParkState>,
     _not_send: PhantomData<*const ()>,
 }
 
 /// Register the current thread's park state.
 pub fn register(state: Arc<ParkState>) -> ParkGuard {
+    state.tid.store(crate::thread::gettid(), Ordering::Release);
     PARK.with(|p| p.set(Arc::as_ptr(&state)));
-    ParkGuard { _state: state, _not_send: PhantomData }
+    ParkGuard { state, _not_send: PhantomData }
 }
 
 impl Drop for ParkGuard {
     fn drop(&mut self) {
         PARK.with(|p| p.set(core::ptr::null()));
+        self.state.left(GONE);
     }
 }
 
@@ -117,32 +534,272 @@ pub fn park_signal() -> i32 {
 
 /// Park the current thread for good.
 pub fn park_now() -> ! {
-    let p = PARK.with(Cell::get);
-    if !p.is_null() {
-        // SAFETY: `p` was registered by `register` from an `Arc` the guard
-        // keeps alive, and the guard is never dropped: this never returns.
-        unsafe { &*p }.state.store(PARKED, Ordering::Release);
+    if let Some(p) = current() {
+        p.left(PARKED);
     }
     loop {
         rustix::event::pause();
     }
 }
 
-/// Park now if another thread asked this one to (from host code that holds
-/// no lock).
-pub fn park_if_requested() {
-    let p = PARK.with(Cell::get);
-    // SAFETY: as in `park_now`: `p` stays valid while it is registered.
-    if !p.is_null() && unsafe { &*p }.requested() {
-        park_now();
+/// Where a thread leaves host code.
+#[derive(Clone, Copy)]
+pub(crate) enum Place {
+    /// At the end of its gate call, which returns `status` in RAX; `outer`
+    /// is the outer call's frame.
+    Gate { status: u32, outer: u64 },
+    /// At the end of a gate call that leaves guest code: it only parks.
+    Exit,
+    /// To call guest code.
+    Enter,
+    /// To call the thread's start, whose registers may still be changed.
+    Start,
+}
+
+/// How [`leave`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leave {
+    /// The thread is marked as `to` said.
+    Go,
+    /// The thread is to end with this code; it is still marked as in host
+    /// code.
+    End(u32),
+    /// [`Place::Start`]: the start registers were changed
+    /// ([`take_start_change`]); still marked as in host code.
+    Changed,
+}
+
+/// Leave host code: mark the thread as running guest code (`to` false), or
+/// as it was, unless another thread wants something of it, which is done
+/// first. The caller holds no lock.
+///
+/// The mark comes before the check: a request that comes after the check
+/// finds the thread outside host code, so its signal is acted on or
+/// answered with "again", never only noted.
+#[inline]
+pub(crate) fn leave(to: bool, place: Place) -> Leave {
+    IN_HOST.with(|h| h.set(to));
+    compiler_fence(Ordering::SeqCst);
+    match current() {
+        // An answer nobody has taken back asks for nothing.
+        Some(p) if p.request.load(Ordering::Relaxed) & !(AGAIN | REFUSED) != 0 => settle(p, to, place),
+        _ => Leave::Go,
     }
 }
 
-extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core::ffi::c_void) {
+/// The TEB block's `no_stop` and `no_kill` (D1106), 0 on a thread without a
+/// TEB.
+fn guest_counts() -> (u32, u32) {
+    const { assert!(offset_of!(TebBlock, no_kill) == offset_of!(TebBlock, no_stop) + 4) };
+    let w = crate::vulkan::teb_word(offset_of!(TebBlock, no_stop)).map_or(0, |w| w.load(Ordering::Relaxed));
+    (w as u32, (w >> 32) as u32)
+}
+
+/// Have the guest enter the gate as it gives up the count that put a stop
+/// off.
+fn put_off() {
+    if let Some(w) = crate::vulkan::teb_word(offset_of!(TebBlock, stop_pending)) {
+        w.store(1, Ordering::Relaxed);
+    }
+}
+
+/// [`leave`] with something in the request word.
+#[cold]
+fn settle(p: &'static ParkState, to: bool, place: Place) -> Leave {
+    loop {
+        SETTLING.with(|s| s.set(true));
+        IN_HOST.with(|h| h.set(true));
+        compiler_fence(Ordering::SeqCst);
+        let mut r = p.request.load(Ordering::SeqCst);
+        let (no_stop, no_kill) = guest_counts();
+        if r & EXIT != 0 {
+            if no_stop == 0 {
+                park_now();
+            }
+            put_off();
+        }
+        if r & (CAPTURE | EDIT) != 0 {
+            p.serve_in_host(r, crate::fp::save);
+            r = p.request.load(Ordering::SeqCst);
+        }
+        let stays = matches!(place, Place::Exit);
+        if r & KILL != 0 && !stays {
+            if r & SYNC != 0 {
+                p.answer(SYNC, 0);
+                r &= !SYNC;
+            }
+            if no_stop == 0 && no_kill == 0 {
+                SETTLING.with(|s| s.set(false));
+                return Leave::End(p.code.load(Ordering::Acquire));
+            }
+            put_off();
+        } else if r & SUSPEND != 0 && !stays {
+            if no_stop == 0 {
+                p.stop(|r| p.serve_in_host(r, crate::fp::save));
+                continue;
+            }
+            put_off();
+        } else if r & SYNC != 0 {
+            p.answer(SYNC, 0);
+            r &= !SYNC;
+        }
+        match place {
+            Place::Gate { status, outer } if p.change_waits(r, crate::gate::frame_address()) => {
+                go_on_changed(p, status, outer)
+            }
+            Place::Start if p.change_waits(r, 0) => {
+                SETTLING.with(|s| s.set(false));
+                return Leave::Changed;
+            }
+            Place::Start => p.starting.store(false, Ordering::SeqCst),
+            _ => {}
+        }
+        SETTLING.with(|s| s.set(false));
+        IN_HOST.with(|h| h.set(to));
+        compiler_fence(Ordering::SeqCst);
+        // Whatever came since `r` was read was left to this function, or
+        // answered by the handler.
+        if p.request.load(Ordering::SeqCst) == r {
+            return Leave::Go;
+        }
+    }
+}
+
+/// The change made to the current thread's start registers and its parts,
+/// after [`Leave::Changed`].
+pub(crate) fn take_start_change() -> Option<(Context, u32)> {
+    let p = current()?;
+    p.change_waits(p.request.load(Ordering::SeqCst), 0).then(|| p.take_change())
+}
+
+/// Leave the gate call in progress with the registers a change left it,
+/// through a signal frame: `sigreturn` loads every one of them.
+fn go_on_changed(p: &ParkState, status: u32, outer: u64) -> ! {
+    let mut context = crate::gate::call_context(&crate::fp::save()).unwrap_or_default();
+    context.rax = u64::from(status);
+    let (change, flags) = p.take_change();
+    context.copy_parts(&change, flags);
+    let apply = Apply { context, stack_top: crate::gate::frame_stack_top(), outer };
+    APPLY.with(|a| a.set(&apply));
+    SETTLING.with(|s| s.set(false));
+    compiler_fence(Ordering::SeqCst);
+    loop {
+        // The handler does not come back here.
+        if signal_thread(crate::thread::gettid()).is_err() {
+            rustix::thread::sched_yield();
+        }
+    }
+}
+
+/// The park signal's handler. The kernel hands it its signal frame's
+/// `ucontext_t`, which is this thread's alone until `sigreturn`.
+extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, uc: *mut core::ffi::c_void) {
+    let Some(p) = current() else { return };
+    // SAFETY: `uc` is the kernel's `ucontext_t` for the signal this very
+    // call handles, and `f` ends with it.
+    let mut f = unsafe { SignalFrame::new(uc) };
+    let apply = APPLY.with(|a| a.replace(core::ptr::null()));
+    if !apply.is_null() {
+        // SAFETY: `go_on_changed`'s local on this thread's gate stack; that
+        // frame waits for this handler and is abandoned after it.
+        let apply = unsafe { &*apply };
+        f.set_context(&apply.context);
+        crate::gate::abandon_call(apply.stack_top, apply.outer);
+        IN_HOST.with(|h| h.set(false));
+    }
+    if SETTLING.with(Cell::get) {
+        return;
+    }
+    if IN_HOST.with(Cell::get) {
+        in_host_code(p, &f);
+        return;
+    }
+    if p.request.load(Ordering::SeqCst) & (EXIT | SUSPEND | KILL | SYNC | CAPTURE | EDIT) == 0 {
+        return;
+    }
     // A direct Vulkan call (D827) runs the host's driver without the gate:
-    // the thread parks as the call returns, through the gate.
-    if !IN_HOST.with(Cell::get) && !crate::vulkan::defer_park() {
-        park_now();
+    // the thread stops as the call returns, through the gate.
+    if crate::vulkan::defer_park() {
+        let r = p.request.load(Ordering::SeqCst);
+        if r & SYNC != 0 && (r & KILL != 0 || r & SUSPEND == 0) {
+            p.answer(SYNC, 0);
+        }
+        return;
+    }
+    if !(GUEST_START..GUEST_END).contains(&f.rip()) {
+        // The gate's or the entry's assembly.
+        let r = p.request.load(Ordering::SeqCst);
+        if r & EXIT != 0 {
+            park_now();
+        }
+        if r & (SYNC | CAPTURE | EDIT) != 0 {
+            p.answer(0, AGAIN);
+        }
+        return;
+    }
+    in_guest_code(p, &mut f);
+}
+
+/// The handler's part in host Rust code, which may hold any lock: answer,
+/// and leave the rest to [`leave`].
+fn in_host_code(p: &ParkState, f: &SignalFrame) {
+    let r = p.request.load(Ordering::SeqCst);
+    if r & (CAPTURE | EDIT) != 0 {
+        p.serve_in_host(r, || f.context().flt_save);
+    }
+    if r & SYNC != 0 {
+        // Inside one of the guest's own spin locks the thread still has
+        // guest code to run before it can stop.
+        if r & KILL == 0 && r & SUSPEND != 0 && guest_counts().0 != 0 {
+            put_off();
+        } else {
+            p.answer(SYNC, 0);
+        }
+    }
+}
+
+/// The handler's part in guest code: do what the request word asks.
+fn in_guest_code(p: &ParkState, f: &mut SignalFrame) {
+    loop {
+        let r = p.request.load(Ordering::SeqCst);
+        let (no_stop, no_kill) = guest_counts();
+        if no_stop != 0 {
+            if r & CAPTURE != 0 {
+                p.serve_in_guest(CAPTURE, f);
+            }
+            if r & (EXIT | SUSPEND | KILL | EDIT) != 0 {
+                put_off();
+            }
+            if r & SYNC != 0 && (r & KILL != 0 || r & SUSPEND == 0) {
+                p.answer(SYNC, 0);
+            }
+            return;
+        }
+        if r & EXIT != 0 {
+            park_now();
+        }
+        if r & KILL != 0 {
+            if r & SYNC != 0 {
+                p.answer(SYNC, 0);
+            }
+            if no_kill == 0 {
+                f.redirect(crate::entry::exit_address(), u64::from(p.code.load(Ordering::Acquire)) | 3 << 32);
+                return;
+            }
+            put_off();
+        }
+        if r & (CAPTURE | EDIT) != 0 {
+            p.serve_in_guest(r, f);
+            continue;
+        }
+        if r & SUSPEND != 0 && r & KILL == 0 {
+            p.stop(|r| p.serve_in_guest(r, f));
+            continue;
+        }
+        if r & SYNC != 0 && r & KILL == 0 {
+            p.answer(SYNC, 0);
+        }
+        return;
     }
 }
 
@@ -170,69 +827,4 @@ pub fn signal_thread(tid: u32) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{Duration, Instant};
-
-    fn wait_for(s: &ParkState, want: u32) -> bool {
-        let t = Instant::now();
-        while s.state() != want {
-            if t.elapsed() > Duration::from_secs(2) {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        true
-    }
-
-    #[test]
-    fn host_code_parks_when_it_leaves() {
-        install_handler().unwrap();
-        let s = Arc::new(ParkState::default());
-        let s2 = s.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        // Detached: a parked thread never ends.
-        std::thread::spawn(move || {
-            let _alt = crate::signals::install_fault_handlers().unwrap();
-            let _g = register(s2.clone());
-            tx.send(crate::thread::gettid()).unwrap();
-            // Host code: the signal only flags it.
-            while !s2.requested() {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-            assert_eq!(s2.state(), RUNNING);
-            park_if_requested();
-            unreachable!();
-        });
-        let tid = rx.recv().unwrap();
-        s.request();
-        signal_thread(tid).unwrap();
-        assert!(wait_for(&s, PARKED));
-    }
-
-    #[test]
-    fn code_outside_host_rust_parks_in_the_handler() {
-        install_handler().unwrap();
-        let s = Arc::new(ParkState::default());
-        let s2 = s.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _alt = crate::signals::install_fault_handlers().unwrap();
-            let _g = register(s2);
-            set_in_host(false);
-            tx.send(crate::thread::gettid()).unwrap();
-            // Stands in for guest code: a loop the signal interrupts.
-            loop {
-                std::hint::spin_loop();
-            }
-        });
-        let tid = rx.recv().unwrap();
-        s.request();
-        signal_thread(tid).unwrap();
-        assert!(wait_for(&s, PARKED));
-        // The broker state never overrides a park.
-        s.set_in_broker(false);
-        assert_eq!(s.state(), PARKED);
-    }
-}
+mod tests;

@@ -47,7 +47,7 @@ pub struct ThreadInfo {
 
 impl ThreadInfo {
     pub fn new(tid: u32, teb: u64) -> Arc<ThreadInfo> {
-        Arc::new(ThreadInfo {
+        let t = Arc::new(ThreadInfo {
             tid,
             teb,
             callbacks_attached: AtomicBool::new(true),
@@ -55,7 +55,15 @@ impl ThreadInfo {
             park: Arc::new(ParkState::default()),
             alert: AtomicU32::new(0),
             fast_alert: OnceLock::new(),
-        })
+        });
+        // A thread that another one ends wakes from an alert wait (D1106).
+        let me = Arc::downgrade(&t);
+        t.park.on_kill(Box::new(move || {
+            if let Some(t) = me.upgrade() {
+                t.alert();
+            }
+        }));
+        t
     }
 
     /// The host thread now running this guest thread.
@@ -110,8 +118,13 @@ impl ThreadInfo {
     }
 
     /// `NtWaitForAlertByThreadId`: consume an alert, waiting for one until
-    /// `deadline`. True if alerted, false on timeout.
+    /// `deadline`. True if alerted, false on timeout. A thread that another
+    /// one ends does not wait (D1106); the alert its end sends covers the
+    /// time after this check.
     pub fn wait_for_alert(&self, deadline: Option<Instant>) -> bool {
+        if self.park.killed().is_some() {
+            return true;
+        }
         if let Some((arena, i)) = self.fast_alert.get() {
             return Self::wait_for_fast_alert(arena, *i, deadline);
         }
@@ -418,6 +431,12 @@ impl LoaderLock {
         true
     }
 
+    /// Free the lock if `tid`, which another thread ended, holds it (D1106).
+    /// On Windows it stays locked, and every later load hangs.
+    pub fn release_all(&self, tid: u32) {
+        while self.release(tid) {}
+    }
+
     /// Does `tid` hold the lock at recursion level `count` or deeper?
     pub fn held_at(&self, tid: u32, count: u32) -> bool {
         let s = lock(&self.state);
@@ -524,6 +543,30 @@ mod tests {
         assert!(fs::take_alert(&*arena, 8));
         t.remove(8);
         assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 0, "given back");
+    }
+
+    /// D1106: a thread that another one ends wakes from an alert wait and does
+    /// not begin another, and the loader lock it holds is freed at any depth.
+    #[test]
+    fn a_killed_thread_leaves_alert_waits_and_the_loader_lock() {
+        let (t, arena) = table_with_arena();
+        t.add(ThreadInfo::new(8, 0));
+        let me = t.get(8).unwrap();
+        let waiter = me.clone();
+        let sleeper = std::thread::spawn(move || waiter.wait_for_alert(None));
+        while arena.alert_word(fs::alert_index(8)).load(Ordering::SeqCst) & SLEEPING == 0 {
+            std::thread::yield_now();
+        }
+        me.park.kill(5);
+        assert!(sleeper.join().unwrap());
+        assert!(me.wait_for_alert(None), "a later wait returns at once");
+
+        let l = LoaderLock::default();
+        assert_eq!((l.try_acquire(8), l.try_acquire(8)), (Some(1), Some(2)));
+        l.release_all(12);
+        assert_eq!(l.try_acquire(12), None, "another thread's");
+        l.release_all(8);
+        assert_eq!(l.try_acquire(12), Some(1));
     }
 
     /// An alert through the host that lands after its thread left the

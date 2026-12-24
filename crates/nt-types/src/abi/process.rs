@@ -227,7 +227,20 @@ crate::abi_struct! {
         /// `minwine_raw_syscall`'s scratch word: the resume address, held
         /// for the few instructions before it is on the raw-syscall stack.
         pub raw_syscall_resume: u64 = 0x1920,
-        pub _r1: [u8; 0x6D8] = 0x1928,
+        /// How many of minwine's own guest-side spin locks the thread holds
+        /// (D1106): while it is not 0 the thread is neither stopped nor
+        /// ended, or the lock's other users would spin for good. Written by
+        /// the thread alone; its signal handler and gate exit read it.
+        pub no_stop: u32 = 0x1928,
+        /// Not 0 while a node on the thread's stack is linked in ntdll's
+        /// wait table (D1106): the thread can be suspended, but is ended
+        /// only once it has unlinked the node.
+        pub no_kill: u32 = 0x192C,
+        /// Nonzero when a stop or an end was put off for one of the two
+        /// counts above: the thread clears it as the count returns to 0 and
+        /// enters the gate, where it stops or ends.
+        pub stop_pending: u64 = 0x1930,
+        pub _r1: [u8; 0x6C8] = 0x1938,
     }
 }
 

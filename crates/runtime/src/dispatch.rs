@@ -284,8 +284,9 @@ pub(crate) fn completion(c: Completion) -> GateResult {
         Completion::Return(s) => status(s),
         Completion::ExitProcess(code) => GateResult::Exit(code),
         Completion::ExitThread(code) => GateResult::ExitThread(code),
-        // The call was cancelled or is not served: the process exits.
-        Completion::Park => sys::park::park_now(),
+        // The call was cancelled or is not served: the process exits, or
+        // another thread ends this one (D1106).
+        Completion::Park => GateResult::ExitThread(sys::park::killed_or_park()),
     }
 }
 
@@ -693,6 +694,11 @@ impl<H: Host> Runtime<H> {
             cur.info.park.set_in_broker(false);
         }
         c
+    }
+
+    /// The NT layer recorded the process's exit without a gateway call.
+    pub(crate) fn note_exit_recorded(&self) {
+        self.exit_recorded.store(true, Ordering::Release);
     }
 
     /// The process ends with `code`. Every orderly exit goes through the
@@ -1223,11 +1229,10 @@ impl<H: Host> Runtime<H> {
                             (e, b)
                         })
                     });
-                    blocked(|| {
-                        while let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
-                            std::thread::sleep(left);
-                        }
-                    });
+                    let left = until.saturating_duration_since(Instant::now());
+                    // True if another thread ends this one meanwhile
+                    // (D1106): it does as it leaves the gate.
+                    blocked(|| sys::park::sleep_unless_killed(Some(left)));
                     if let Some((e, b)) = port {
                         e.end_blocking(b);
                     }
@@ -1660,7 +1665,7 @@ impl<H: Host> Runtime<H> {
         let call = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code.to_raw() as u64]);
         match self.gw_call(&call) {
             Completion::ExitProcess(c) => GateResult::Exit(c),
-            Completion::Park => sys::park::park_now(),
+            Completion::Park => GateResult::ExitThread(sys::park::killed_or_park()),
             _ => GateResult::Exit(code.to_raw()),
         }
     }

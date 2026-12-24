@@ -178,6 +178,8 @@ pub extern "system" fn RtlpWaitForCriticalSection(c: u64) -> u32 {
             }
             continue;
         }
+        // At the process's exit its owner is gone (D1106).
+        crate::exit::about_to_wait();
         // Count ourselves asleep in the same word the token arrives in, so
         // a `Leave` either sees us or we see its token (D108).
         if ptr::fetch_add_u64(sem, SLEEPER) as u32 == 0 {
@@ -218,6 +220,16 @@ pub extern "system" fn RtlTryEnterCriticalSection(c: u64) -> u32 {
     if read_u64(owning_thread(c)) == me {
         ptr::atomic_add_i32(lock_count(c), 1);
         write_u32(recursion_count(c), read_u32(recursion_count(c)) + 1);
+        return 1;
+    }
+    // Free, but kept for a waiter: a token nobody has taken yet. The caller
+    // takes it, and its own `Leave` hands out the next one. A waiter that
+    // was ended while it slept (D1106) never takes its token, and without
+    // this no try would ever succeed again.
+    let v = ptr::load_u64(lock_semaphore(c));
+    if v as u32 != 0 && ptr::cas_u64(lock_semaphore(c), v, v - TOKEN) {
+        ptr::atomic_add_i32(lock_count(c), 1);
+        own(c, me);
         return 1;
     }
     0

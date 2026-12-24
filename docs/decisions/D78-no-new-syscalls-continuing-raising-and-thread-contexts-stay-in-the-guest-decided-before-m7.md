@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** D792
+- **Amended by:** D792, D1106
 - **Superseded by:** —
 
 Answered by the user. These calls change only the calling thread's own registers, which guest code controls anyway, so none is a `Local` or `Broker` call. M7 adds no syscall numbers and no `nt-abi` decoders.

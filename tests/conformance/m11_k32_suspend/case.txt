@@ -1,0 +1,8 @@
+# M11, D1106, self-checking (tests/guest-progs/m11_k32_suspend.c):
+# SuspendThread, GetThreadContext, SetThreadContext and TerminateThread on
+# threads that run, wait or hold a lock, and the exits after them. No golden:
+# lines marked "(rule)" are minwine's rules, not Windows' observed ones.
+exe = m11_k32_suspend.exe
+since = M11
+oracle = no
+timeout-seconds = 120

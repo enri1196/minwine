@@ -61,11 +61,12 @@ pub(crate) fn direct_command() -> Option<&'static str> {
     nt_types::vulkan::command(index).map(|c| c.name)
 }
 
-/// For the park handler (D72): if the thread is inside a direct call, mark
-/// the park as pending in its TEB block (`vulkan_park`), which the guest's
-/// thunk acts on as the call returns by entering the gate (which parks),
-/// and answer true. The driver may hold locks of its own, so the thread is
-/// not parked inside it. Async-signal-safe.
+/// For the park handler (D72, D1106): if the thread is inside a direct
+/// call, mark the stop as pending in its TEB block (`vulkan_park`), which
+/// the guest's thunk acts on as the call returns by entering the gate
+/// (which parks, stops or ends the thread), and answer true. The driver may
+/// hold locks of its own, so the thread is not stopped inside it.
+/// Async-signal-safe.
 pub(crate) fn defer_park() -> bool {
     let (Some(call), Some(park)) =
         (teb_word(offset_of!(TebBlock, vulkan_call)), teb_word(offset_of!(TebBlock, vulkan_park)))
@@ -84,7 +85,7 @@ pub(crate) fn defer_park() -> bool {
 
 /// A word at `offset` in the current guest thread's TEB block, `None` on a
 /// thread whose GS base is not a TEB in the guest range.
-fn teb_word(offset: usize) -> Option<&'static AtomicU64> {
+pub(crate) fn teb_word(offset: usize) -> Option<&'static AtomicU64> {
     let teb = crate::thread::gs_base().ok()?;
     let at = teb.checked_add(offset as u64)?;
     if teb == 0 || !(GUEST_START..GUEST_END).contains(&teb) || at.checked_add(8)? > GUEST_END {

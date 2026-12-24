@@ -46,6 +46,7 @@ pub mod dlldir;
 pub mod env;
 pub mod etw;
 pub mod except;
+mod exit;
 pub mod fls;
 pub mod functable;
 pub mod heap;

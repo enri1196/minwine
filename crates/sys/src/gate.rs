@@ -8,8 +8,10 @@
 //!    clears the slot, so a nested gate call fails instead of reusing the
 //!    stack;
 //! 2. switches to it, saves RDI, RSI and XMM6 to XMM15 there (callee-saved
-//!    under Win64 but not under SysV), and calls the dispatcher;
-//! 3. restores them and the slot, switches back and returns the status in
+//!    under Win64 but not under SysV), and the other callee-saved registers
+//!    beside them, so that another thread can read the guest's registers at
+//!    the call ([`GateFrame`], D1106), and calls the dispatcher;
+//! 3. restores the first and the slot, switches back and returns the status in
 //!    EAX, or, if the dispatcher asked the process to exit, leaves through
 //!    the entry frame ([`crate::entry`]) without returning to guest code.
 //!
@@ -23,13 +25,18 @@
 //! dispatcher's host frame, so its own gate calls work. Nesting is bounded
 //! by [`MAX_NESTING`] and by the host stack left (D52).
 
+use core::mem::{offset_of, size_of};
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+use nt_types::abi::{Context, M128A, XmmSaveArea32};
+use nt_types::layout::{GUEST_END, GUEST_START};
+
 use crate::entry::{EntryError, GuestReturn, Win64CallFrame};
 use crate::mm::HostStack;
+use crate::park::{self, Leave, Place};
 
 /// `STATUS_INTERNAL_ERROR`: a gate call on a thread without a gate, or a
 /// panic in the dispatcher.
@@ -89,8 +96,10 @@ macro_rules! gate_entry_fn {
         pub extern "win64" fn $name(call: u64) -> u32 {
             // Entry: RCX = the RawCall's address, RSP = the guest stack.
             // Host stack layout from its top: the stack top (to restore the slot),
-            // the guest RSP, RDI, RSI, then XMM6 to XMM15 (160 bytes). The top is
-            // 16-byte aligned, so RSP is 16-byte aligned at the `call`.
+            // the guest RSP, RDI, RSI, RBX, RBP, R12 to R15, then XMM6 to XMM15
+            // (160 bytes): a `GateFrame`. The top is 16-byte aligned, so RSP is
+            // 16-byte aligned at the `call`. SysV code keeps the six registers
+            // from RBX on, so they are not loaded again.
             core::arch::naked_asm!(
                 "mov rax, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
                 "mov r10, qword ptr fs:[rax]",
@@ -103,6 +112,12 @@ macro_rules! gate_entry_fn {
                 "push r11",
                 "push rdi",
                 "push rsi",
+                "push rbx",
+                "push rbp",
+                "push r12",
+                "push r13",
+                "push r14",
+                "push r15",
                 "sub rsp, 160",
                 "movaps [rsp], xmm6",
                 "movaps [rsp + 16], xmm7",
@@ -116,7 +131,7 @@ macro_rules! gate_entry_fn {
                 "movaps [rsp + 144], xmm15",
                 "cld",
                 "mov rdi, rcx",
-                "mov rsi, r11",
+                "mov rsi, rsp",
                 "call {dispatch}",
                 "movaps xmm6, [rsp]",
                 "movaps xmm7, [rsp + 16]",
@@ -128,7 +143,7 @@ macro_rules! gate_entry_fn {
                 "movaps xmm13, [rsp + 112]",
                 "movaps xmm14, [rsp + 128]",
                 "movaps xmm15, [rsp + 144]",
-                "add rsp, 160",
+                "add rsp, 208",
                 "pop rsi",
                 "pop rdi",
                 "pop r11",
@@ -178,6 +193,31 @@ gate_entry_fn!(
     "ret"
 );
 
+/// What a gate entry leaves on the host stack, from the RSP it calls the
+/// dispatcher with: the guest's registers at the call.
+#[repr(C, align(16))]
+struct GateFrame {
+    xmm6_to_15: [M128A; 10],
+    r15: u64,
+    r14: u64,
+    r13: u64,
+    r12: u64,
+    rbp: u64,
+    rbx: u64,
+    rsi: u64,
+    rdi: u64,
+    /// The guest's RSP, where the `call` left the return address.
+    guest_rsp: u64,
+    /// The gate stack's top.
+    stack_top: u64,
+}
+
+const _: () = {
+    assert!(size_of::<GateFrame>() == 240);
+    assert!(offset_of!(GateFrame, r15) == 160);
+    assert!(offset_of!(GateFrame, rsi) == 208);
+};
+
 /// The address to store in the gate page's entry slot.
 pub fn gate_entry_address() -> u64 {
     gate_entry as extern "win64" fn(u64) -> u32 as usize as u64
@@ -190,8 +230,8 @@ pub(crate) fn gate_entry_stepped_address() -> u64 {
 
 thread_local! {
     static DISPATCH: RefCell<Option<Dispatch>> = const { RefCell::new(None) };
-    /// The guest RSP of the gate call in progress (0 outside one).
-    static GUEST_RSP: Cell<u64> = const { Cell::new(0) };
+    /// The [`GateFrame`] of the gate call in progress (0 outside one).
+    static FRAME: Cell<u64> = const { Cell::new(0) };
     /// Nested calls in progress ([`call_nested`]).
     static DEPTH: Cell<u32> = const { Cell::new(0) };
     /// The lowest usable address of this thread's host gate stack.
@@ -231,7 +271,79 @@ impl std::error::Error for NestError {}
 /// Is a gate call in progress on this thread (are we inside the
 /// dispatcher)? Then guest code must be called with [`call_nested`].
 pub fn in_gate_call() -> bool {
-    GUEST_RSP.with(Cell::get) != 0
+    frame_address() != 0
+}
+
+/// The address of the frame of the gate call in progress, 0 outside one: it
+/// tells one call from another while both are in progress.
+pub(crate) fn frame_address() -> u64 {
+    FRAME.with(Cell::get)
+}
+
+/// The frame of the gate call in progress.
+fn frame() -> Option<&'static GateFrame> {
+    let at = frame_address();
+    // SAFETY: a nonzero `FRAME` is the frame `gate_entry` built on this
+    // thread's gate stack for a call that has not returned: the dispatcher
+    // sets and resets it, and nothing writes the frame meanwhile. No caller
+    // keeps the reference beyond its own frame.
+    (at != 0).then(|| unsafe { &*(at as *const GateFrame) })
+}
+
+/// The gate stack's top, which the call in progress gives back.
+pub(crate) fn frame_stack_top() -> u64 {
+    frame().map_or(0, |f| f.stack_top)
+}
+
+/// The guest's registers at the gate call in progress (D1106), with `fx`
+/// the thread's x87 and SSE state now: RIP is the address the call returns
+/// to, RSP the stack pointer after the return. The registers Win64 lets a
+/// call change (RAX, RCX, RDX, R8 to R11, XMM0 to XMM5) are gone, and read
+/// as zero; the flags are those after a call.
+pub(crate) fn call_context(fx: &XmmSaveArea32) -> Option<Context> {
+    let f = frame()?;
+    if !(GUEST_START..GUEST_END - 8).contains(&f.guest_rsp) {
+        return None;
+    }
+    // SAFETY: the guest's `call` into the gate wrote its return address
+    // there, in the guest range; it returns through it.
+    let rip = unsafe { (f.guest_rsp as *const u64).read_volatile() };
+    let mut save = XmmSaveArea32 { reserved4: [0; 96], ..*fx };
+    save.xmm_registers[..6].fill(M128A::default());
+    save.xmm_registers[6..].copy_from_slice(&f.xmm6_to_15);
+    Some(Context {
+        context_flags: Context::ALL | Context::SERVICE_ACTIVE,
+        mx_csr: fx.mx_csr,
+        seg_cs: Context::USER_CS,
+        seg_ds: Context::USER_SS,
+        seg_es: Context::USER_SS,
+        seg_fs: 0x53,
+        seg_gs: Context::USER_SS,
+        seg_ss: Context::USER_SS,
+        eflags: 0x200 | Context::EFLAGS_RESERVED,
+        rbx: f.rbx,
+        rsp: f.guest_rsp + 8,
+        rbp: f.rbp,
+        rsi: f.rsi,
+        rdi: f.rdi,
+        r12: f.r12,
+        r13: f.r13,
+        r14: f.r14,
+        r15: f.r15,
+        rip,
+        flt_save: save,
+        ..Context::default()
+    })
+}
+
+/// The gate call in progress will not return through [`gate_entry`]: put
+/// back the stack slot and the outer call's frame as it would have.
+pub(crate) fn abandon_call(stack_top: u64, outer: u64) {
+    // SAFETY: `stack_top` is the value the call took from this thread's
+    // slot; no gate call uses the stack any more once the caller, the
+    // signal handler, has returned to guest code.
+    unsafe { minwine_gate_set_stack(stack_top) };
+    FRAME.with(|g| g.set(outer));
 }
 
 /// From inside the dispatcher, call guest code at `entry` as
@@ -246,10 +358,9 @@ pub fn call_nested(entry: u64, args: [u64; 3]) -> Result<GuestReturn, NestError>
 
 /// Call an explicit Win64 frame on this registered thread's guest stack.
 pub fn call_nested_frame(entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, NestError> {
-    let guest_rsp = GUEST_RSP.with(Cell::get);
-    if guest_rsp == 0 {
+    let Some(guest_rsp) = self::frame().map(|f| f.guest_rsp) else {
         return Err(NestError::NotInGateCall);
-    }
+    };
     let depth = DEPTH.with(Cell::get);
     let marker = 0u8;
     let sp = &marker as *const u8 as u64;
@@ -282,30 +393,38 @@ fn encode(r: GateResult) -> u64 {
     }
 }
 
-/// Called by [`gate_entry`] on the host gate stack, with the guest's RSP at
-/// the gate call.
-extern "sysv64" fn minwine_gate_dispatch(call: u64, guest_rsp: u64) -> u64 {
+/// Called by [`gate_entry`] on the host gate stack, with the address of its
+/// [`GateFrame`].
+extern "sysv64" fn minwine_gate_dispatch(call: u64, frame: u64) -> u64 {
     let Some(f) = DISPATCH.with(|d| d.borrow().clone()) else {
         return STATUS_INTERNAL_ERROR as u64;
     };
-    let outer = GUEST_RSP.with(|g| g.replace(guest_rsp));
-    let was_host = crate::park::set_in_host(true);
-    let r = catch_unwind(AssertUnwindSafe(|| f(call)));
-    GUEST_RSP.with(|g| g.set(outer));
-    // The dispatcher holds nothing now: a thread asked to park does so
-    // here rather than going back to guest code (D72).
-    crate::park::park_if_requested();
-    crate::park::set_in_host(was_host);
-    match r {
-        Ok(r) => encode(r),
-        Err(_) => {
-            let code = crate::terminal::select(crate::terminal::Kind::Panic, STATUS_INTERNAL_ERROR);
-            // The panic hook has printed the message. Guest code never
-            // resumes after a panic (plan §4.2).
-            eprintln!("minwine: internal error: a panic in the gate terminates the guest with 0xC00000E5");
-            encode(GateResult::Exit(code))
+    let outer = FRAME.with(|g| g.replace(frame));
+    let was_host = park::set_in_host(true);
+    let r = catch_unwind(AssertUnwindSafe(|| f(call))).unwrap_or_else(|_| {
+        // The panic hook has printed the message. Guest code never
+        // resumes after a panic (plan §4.2).
+        eprintln!("minwine: internal error: a panic in the gate terminates the guest with 0xC00000E5");
+        GateResult::Exit(crate::terminal::select(crate::terminal::Kind::Panic, STATUS_INTERNAL_ERROR))
+    });
+    // Nothing of this function's may be left to drop: the thread may go on
+    // elsewhere from `leave`.
+    drop(f);
+    // The dispatcher holds nothing now: a thread asked to park, stop or end
+    // does so here rather than going back to guest code (D72, D1106).
+    let place = match r {
+        GateResult::Return(status) => Place::Gate { status, outer },
+        _ => Place::Exit,
+    };
+    let r = match park::leave(was_host, place) {
+        Leave::End(code) => {
+            park::set_in_host(was_host);
+            GateResult::ExitThread(code)
         }
-    }
+        _ => r,
+    };
+    FRAME.with(|g| g.set(outer));
+    encode(r)
 }
 
 /// The current thread's gate. Dropping it removes the gate from the thread.

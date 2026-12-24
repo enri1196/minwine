@@ -219,6 +219,9 @@ pub enum Blocking {
     Diagnostic(diag::DiagnosticWrite),
     Wait(waits::WaitOp),
     Start(threads::StartOp),
+    /// Another thread's answer to a suspension, an end, or a read or change
+    /// of its context (D1106).
+    Thread(Box<threads::control::ControlOp>),
     /// `NtLockFile`'s attempt; a conflict waits for a release, then the
     /// call is dispatched again (D289).
     Lock(locks::LockOp),
@@ -317,6 +320,7 @@ impl Blocking {
             Blocking::Keyed(k) => k.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
             Blocking::Start(s) => s.run(),
+            Blocking::Thread(op) => return Unblocked::Reply(op.run()),
             Blocking::Lock(op) => return op.run(),
             Blocking::Section(op) => {
                 return match op.run() {
@@ -890,6 +894,19 @@ impl NtLayer {
         self.started = true;
         self.peb = peb;
         Ok(())
+    }
+
+    /// How other threads stop thread `tid` (D1106): its park state, with its
+    /// start registers, before it starts.
+    pub fn set_thread_park(&mut self, tid: u32, park: Arc<sys::park::ParkState>) {
+        threads::set_park(self, tid, park);
+    }
+
+    /// Thread `tid`, which another thread ended (D1106), has left guest code
+    /// for good; called on its own host thread. `None` if it had exited, or
+    /// nobody ended it.
+    pub fn finish_killed_thread(&mut self, tid: u32) -> Option<NtReply> {
+        threads::control::finish_killed(self, tid)
     }
 
     /// The registered thread `tid`'s initial context (D792), which
@@ -1692,11 +1709,21 @@ impl NtLayer {
                 waits::query(self, ctx, kind, handle, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
-            NtRequest::TerminateThread { thread, exit_status } => threads::terminate(self, ctx, thread, exit_status),
+            NtRequest::TerminateThread { thread, exit_status } => {
+                match threads::control::split(threads::terminate(self, ctx, thread, exit_status)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
+            }
             NtRequest::AlertThread { thread } => {
                 threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
-            NtRequest::AlertResumeThread { thread, previous } => threads::alert_resume(self, ctx, thread, previous),
+            NtRequest::AlertResumeThread { thread, previous } => {
+                match threads::control::split(threads::alert_resume(self, ctx, thread, previous)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
+            }
             NtRequest::QueryTimerResolution { minimum, maximum, current } => Ok(NtReply::Out {
                 status: NtStatus::SUCCESS,
                 outputs: vec![
@@ -1707,9 +1734,17 @@ impl NtLayer {
             }),
 
             NtRequest::GetContextThread { thread, context, given } => {
-                threads::get_context(self, ctx, thread, context, &given)
+                match threads::control::split(threads::get_context(self, ctx, thread, context, &given)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
             }
-            NtRequest::SetContextThread { thread, given } => threads::set_context(self, ctx, thread, &given),
+            NtRequest::SetContextThread { thread, given } => {
+                match threads::control::split(threads::set_context(self, ctx, thread, &given)) {
+                    Ok(r) => r,
+                    Err(op) => return Handled::Block(Blocking::Thread(op)),
+                }
+            }
             NtRequest::AdjustPrivilegesToken { token, disable_all, new_state, length, previous, return_length } => {
                 tokens::adjust(
                     self,
@@ -1764,8 +1799,14 @@ impl NtLayer {
                 jobs::query_information(self, job, class, buffer, length, return_length)
             }
             NtRequest::SuspendResume { thread, resume, previous } => {
-                process::suspend_resume(self, thread, resume, previous)
-                    .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))
+                if let Some(r) = process::suspend_resume(self, thread, resume, previous) {
+                    r
+                } else {
+                    match threads::control::split(threads::suspend_resume(self, ctx, thread, resume, previous)) {
+                        Ok(r) => r,
+                        Err(op) => return Handled::Block(Blocking::Thread(op)),
+                    }
+                }
             }
             NtRequest::OpenProcess { handle_out, access, object, client_id } => {
                 process::open(self, handle_out, access, &object, client_id)

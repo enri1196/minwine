@@ -118,8 +118,8 @@ fn after_wait(status: u32) -> u32 {
     status
 }
 
-/// `NtGetContextThread`/`NtSetContextThread` on another thread (D792):
-/// the broker answers for a thread that has not started yet.
+/// `NtGetContextThread`/`NtSetContextThread` on another thread (D792,
+/// D1106): the broker answers.
 pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
     call(nr, &[thread, context])
 }

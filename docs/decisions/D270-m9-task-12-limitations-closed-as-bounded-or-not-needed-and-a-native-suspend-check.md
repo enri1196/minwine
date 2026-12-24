@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1106
 - **Superseded by:** —
 
 Task 12 closed on 2026-11-12 with its three completion items ticked (D267,
