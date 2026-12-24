@@ -9,7 +9,8 @@
 //! ShellExecuteW, which start nothing, are in [`execute`] (D789).
 //! SHFileOperation is in [`fileop`] and SHGetFileInfo in [`fileinfo`]
 //! (D1136). The icons of files are in [`icons`] and the shell link object
-//! in [`link`] (D1139). Everything else of Windows'
+//! in [`link`] (D1139), and SHGetDesktopFolder's `IShellFolder` in
+//! [`folder`] (D1204). Everything else of Windows'
 //! shell32 is a missing export.
 
 #![no_std]
@@ -20,6 +21,7 @@ mod drop;
 mod execute;
 mod fileinfo;
 mod fileop;
+mod folder;
 mod icons;
 mod idl;
 mod imports;

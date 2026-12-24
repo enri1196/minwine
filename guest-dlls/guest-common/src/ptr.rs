@@ -396,6 +396,8 @@ pod!(
 );
 // dbghelp's records and OpenFile's (D1202).
 pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
+// The shell folder's (D1204).
+pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,

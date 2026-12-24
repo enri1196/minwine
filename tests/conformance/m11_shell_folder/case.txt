@@ -1,0 +1,7 @@
+# M11, D1204, self-checking (tests/guest-progs/m11_shell_folder.c):
+# SHGetDesktopFolder's IShellFolder and its enumerator.
+# No goldens: it must exit 0 (D49).
+exe = m11_shell_folder.exe
+since = M11
+oracle = no
+profiles = no-display

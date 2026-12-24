@@ -39,6 +39,7 @@ mod dsound;
 mod except;
 mod file;
 mod firmware;
+mod folder;
 mod gdi;
 mod gdiplus;
 mod imm;
@@ -103,6 +104,7 @@ pub use commctrl::{
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
+pub use folder::{IEnumIdListVtbl, IShellFolderVtbl, StrRetWstr};
 pub use legacy::{NOTIFY_ICON_DATA_A_SIZES, NOTIFY_ICON_DATA_W_SIZES, OfStruct};
 pub use listview::{
     HdHitTestInfo, HdItemW, HdLayout, LvColumnW, LvFindInfoW, LvHitTestInfo, LvItemW, NmHeaderW, NmItemActivate,

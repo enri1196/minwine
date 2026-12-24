@@ -7633,3 +7633,6 @@ ws2_32.dll WSAAsyncGetHostByName                    tested   tests=conformance:m
 ws2_32.dll WSACancelAsyncRequest                    tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # (D1203)
 ws2_32.dll WSASendDisconnect                        tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # shutdown(SD_SEND); any disconnect data is WSAENOPROTOOPT (D1203)
 advapi32.dll TraceMessage                             partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # no trace session exists: ERROR_INVALID_HANDLE (D1203)
+
+# D1204 (M11, WoW64): SHGetDesktopFolder.
+shell32.dll SHGetDesktopFolder                       partial  tests=conformance:m11_shell_folder,conformance:m11_wow64_shell_folder   # IShellFolder over ID lists for the desktop, This PC and directories, with IEnumIDList; no view, context menu, icon handler or rename (D1204)
