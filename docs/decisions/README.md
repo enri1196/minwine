@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1228 entries: 1215 active, 13 superseded.
+1229 entries: 1216 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1253,5 +1253,6 @@ is in `claude.md`, section "Decisions".
 | D1265 | M11: _Mbrtowc keeps no part of a character and __strncnt reads through NULL | active | M11 | — | — | [D1265-m11-mbrtowc-keeps-no-part-of-a-character-and-strncnt-reads-null.md](D1265-m11-mbrtowc-keeps-no-part-of-a-character-and-strncnt-reads-null.md) |
 | D1266 | M11: Windows keeps a pool wait's object after its handle is closed, and minwine does not yet | active | M11 | — | — | [D1266-m11-windows-keeps-a-pool-wait-s-object-after-its-handle-is-closed-and-minwine-does-not-yet.md](D1266-m11-windows-keeps-a-pool-wait-s-object-after-its-handle-is-closed-and-minwine-does-not-yet.md) |
 | D1267 | M11: a 32-bit process gets mfplat's observed answers, and the probe goes on after a fault | active | M11 | — | — | [D1267-m11-a-32-bit-process-gets-mfplat-s-observed-answers-and-the-probe-goes-on-after-a-fault.md](D1267-m11-a-32-bit-process-gets-mfplat-s-observed-answers-and-the-probe-goes-on-after-a-fault.md) |
+| D1268 | M11: a certificate is never returned as its own issuer | active | M11 | — | — | [D1268-m11-a-certificate-is-never-returned-as-its-own-issuer.md](D1268-m11-a-certificate-is-never-returned-as-its-own-issuer.md) |
 
 <!-- index:end -->

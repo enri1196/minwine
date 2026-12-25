@@ -1721,6 +1721,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - The five Streamline plug-ins the game ships pass Streamline's checks
     in the host test `streamline_plugins_verify_with_their_nested_nvidia_key`;
     the game itself was not run for this change.
+  - `CertGetIssuerCertificateFromStore` finds a certificate's issuer in a
+    store, with the signature and time checks; it looks for no CRL. A
+    certificate is never its own issuer (D1268).
   - Self-checking case `m11_nested_signature`.
 - Authenticode checks of a `WIN_CERTIFICATE` blob (M11, D1027), for
   Hogwarts Legacy's check of `steam_api64.dll`:

@@ -86,8 +86,7 @@ const CERT_STORE_TIME_VALIDITY_FLAG: u32 = 0x2;
 const CERT_STORE_REVOCATION_FLAG: u32 = 0x4;
 const CERT_STORE_NO_CRL_FLAG: u32 = 0x1_0000;
 const CERT_STORE_NO_ISSUER_FLAG: u32 = 0x2_0000;
-const ISSUER_CHECK_FLAGS: u32 =
-    CERT_STORE_SIGNATURE_FLAG | CERT_STORE_TIME_VALIDITY_FLAG | CERT_STORE_REVOCATION_FLAG;
+const ISSUER_CHECK_FLAGS: u32 = CERT_STORE_SIGNATURE_FLAG | CERT_STORE_TIME_VALIDITY_FLAG | CERT_STORE_REVOCATION_FLAG;
 const CERT_CLOSE_STORE_FORCE_FLAG: u32 = 1;
 const CERT_CLOSE_STORE_CHECK_FLAG: u32 = 2;
 const NTE_FAIL: u32 = 0x8009_0020;
@@ -724,16 +723,12 @@ fn now_unix() -> i64 {
 /// DWORD *pdwFlags)` (Learn): the first or next certificate in `hCertStore`
 /// whose subject matches `pSubjectContext`'s issuer, with optional
 /// signature and time-validity checks. `pPrevIssuerContext`, when non-NULL,
-/// is always freed even on error. Revocation is offline (`limit
-/// crypt32-revocation`): `CERT_STORE_REVOCATION_FLAG` keeps its bit and
-/// sets `CERT_STORE_NO_CRL_FLAG`.
+/// is always freed even on error. A subject that signed itself, or that is
+/// itself the first match, is `CRYPT_E_SELF_SIGNED` (D1268). Revocation is
+/// offline (`limit crypt32-revocation`): `CERT_STORE_REVOCATION_FLAG` keeps
+/// its bit and sets `CERT_STORE_NO_CRL_FLAG`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertGetIssuerCertificateFromStore(
-    store: Ptr,
-    subject: Ptr,
-    prev: Ptr,
-    flags_ptr: Ptr,
-) -> u64 {
+pub extern "system" fn CertGetIssuerCertificateFromStore(store: Ptr, subject: Ptr, prev: Ptr, flags_ptr: Ptr) -> u64 {
     let store = nt_types::wide(store);
     let subject = nt_types::wide(subject);
     let prev = nt_types::wide(prev);
@@ -784,6 +779,11 @@ pub extern "system" fn CertGetIssuerCertificateFromStore(
         }) else {
             return Ok(None);
         };
+        // The subject itself, its own signature wrong or of an algorithm
+        // minwine does not verify: a caller walking up would never end (D1268).
+        if s.certs[i].cert[..] == sub_der[..] {
+            return Err(status::CRYPT_E_SELF_SIGNED);
+        }
         let der = if requested & CERT_STORE_SIGNATURE_FLAG != 0 {
             Some(copy_slice(&s.certs[i].cert).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?)
         } else {
@@ -795,6 +795,18 @@ pub extern "system" fn CertGetIssuerCertificateFromStore(
     });
     match found {
         None => fail(status::E_INVALIDARG, 0),
+        Some(Err(status::CRYPT_E_SELF_SIGNED)) => {
+            // The signature check failed, so its flag stays.
+            let mut out = requested;
+            if out & CERT_STORE_TIME_VALIDITY_FLAG != 0 && sub.valid_at(now_unix()) {
+                out &= !CERT_STORE_TIME_VALIDITY_FLAG;
+            }
+            if out & CERT_STORE_REVOCATION_FLAG != 0 {
+                out |= CERT_STORE_NO_CRL_FLAG;
+            }
+            ptr::write_u32(flags_ptr, out);
+            fail(status::CRYPT_E_SELF_SIGNED, 0)
+        }
         Some(Err(e)) => fail(e, 0),
         Some(Ok(None)) => {
             let mut out = requested;
