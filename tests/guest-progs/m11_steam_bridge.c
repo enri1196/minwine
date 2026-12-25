@@ -4,6 +4,8 @@
 // by `cargo xtask steam-check --bridge` as Spacewar (app 480), not by
 // conformance: it needs a running, signed-in Steam client, so there are no
 // goldens. The lines a good run prints are in xtask/src/steamcheck.rs.
+// m11_wow64_steam_bridge.c is the same program for a 32-bit process and its
+// steamclient.dll, with the same lines (`--x86`, D1180).
 //
 // No steam_api64.dll takes part. The program loads the client DLL where
 // `minwine run --steam` puts it and does what a steam_api64.dll does (D787,
@@ -88,11 +90,23 @@
 #include <string.h>
 #include <windows.h>
 
+// The client DLL of this process's kind, and the convention of a C++ method: MSVC's
+// __thiscall on x86.
+#ifdef _WIN64
 #define CLIENT_DLL "C:\\Program Files (x86)\\Steam\\steamclient64.dll"
+#define METHOD
+#define X64_OR_X86(x64, x86) (x64)
+#else
+#define CLIENT_DLL "C:\\Program Files (x86)\\Steam\\steamclient.dll"
+#define METHOD __attribute__((thiscall))
+#define X64_OR_X86(x64, x86) (x86)
+#endif
 #define APP 480
 
-// Method `n` of an interface object, as the function type `type`.
-#define SLOT(object, n, type) ((type)(*(void ***)(object))[n])
+// Method `n` of an interface object, as the function type `type`: a pointer to a
+// function, which becomes one to a method. A typedef whose type is given to a variable
+// has METHOD itself.
+#define SLOT(object, n, type) ((__typeof__(type) METHOD)(*(void ***)(object))[n])
 
 // CallbackMsg_t in the Windows layout (D788).
 typedef struct {
@@ -101,7 +115,7 @@ typedef struct {
     void *param;
     int32_t size;
 } CallbackMsg;
-_Static_assert(sizeof(CallbackMsg) == 24, "CallbackMsg_t is 24 bytes on Windows");
+_Static_assert(sizeof(CallbackMsg) == X64_OR_X86(24, 16), "CallbackMsg_t on Windows");
 
 static void *(*create_interface)(const char *version, int *code);
 static uint8_t (*get_callback)(int pipe, CallbackMsg *msg, void **unused);
@@ -251,9 +265,9 @@ static const char *p2p_session_state(void) {
 // the request on this thread.
 typedef struct ListResponse ListResponse;
 typedef struct {
-    void (*responded)(ListResponse *self, void *request, int server);
-    void (*failed)(ListResponse *self, void *request, int server);
-    void (*complete)(ListResponse *self, void *request, int response);
+    void(METHOD *responded)(ListResponse *self, void *request, int server);
+    void(METHOD *failed)(ListResponse *self, void *request, int server);
+    void(METHOD *complete)(ListResponse *self, void *request, int response);
 } ListResponseVtbl;
 struct ListResponse {
     const ListResponseVtbl *vtbl;
@@ -261,8 +275,8 @@ struct ListResponse {
     DWORD thread;
     int completed;
 };
-static void list_server(ListResponse *self, void *request, int server) { (void)self, (void)request, (void)server; }
-static void list_complete(ListResponse *self, void *request, int response) {
+static void METHOD list_server(ListResponse *self, void *request, int server) { (void)self, (void)request, (void)server; }
+static void METHOD list_complete(ListResponse *self, void *request, int response) {
     (void)response;
     self->completed = request == self->request && GetCurrentThreadId() == self->thread ? 1 : -1;
 }
@@ -390,14 +404,14 @@ static const char *battery(void) {
 
 // An int16 argument and return: SteamFriends018 12, GetFriendsGroupIDByIndex,
 // past the end is k_FriendsGroupID_Invalid, -1; 13, GetFriendsGroupName, of
-// that group is NULL, whatever the register's upper bits hold.
+// that group is NULL, whatever the register's or the stack word's upper bits hold.
 static const char *friends_group(void) {
     void *f = interface_of("SteamFriends018");
     if (!f) {
         return "null";
     }
     int id = SLOT(f, 12, int (*)(void *, int))(f, 100000);
-    const char *name = SLOT(f, 13, const char *(*)(void *, uint64_t))(f, 0xEEEEEEEEEEEEFFFF);
+    const char *name = SLOT(f, 13, const char *(*)(void *, uintptr_t))(f, (uintptr_t)0xEEEEEEEEEEEEFFFF);
     return id != -1 ? "not-invalid" : name ? "named" : "invalid";
 }
 
@@ -634,8 +648,8 @@ static const char *set_float(void) {
                  {"STEAMUSERSTATS_INTERFACE_VERSION012", 1, 3},
                  {"STEAMUSERSTATS_INTERFACE_VERSION013", 0, 2}};
     enum { VERSIONS = sizeof STATS / sizeof *STATS };
-    typedef uint8_t (*Get)(void *, const char *, float *);
-    typedef uint8_t (*Set)(void *, const char *, float);
+    typedef uint8_t(METHOD *Get)(void *, const char *, float *);
+    typedef uint8_t(METHOD *Set)(void *, const char *, float);
     void *stats[VERSIONS];
     for (int i = 0; i < VERSIONS; i++) {
         stats[i] = interface_of(STATS[i].version);
@@ -836,7 +850,7 @@ static const char *leaderboard(void) {
                  {"STEAMUSERSTATS_INTERFACE_VERSION012", 30},
                  {"STEAMUSERSTATS_INTERFACE_VERSION013", 29}};
     enum { VERSIONS = sizeof STATS / sizeof *STATS, ASKED = 3, DETAILS = 64 };
-    typedef uint8_t (*GetEntry)(void *, uint64_t, int, void *, int32_t *, int);
+    typedef uint8_t(METHOD *GetEntry)(void *, uint64_t, int, void *, int32_t *, int);
     void *last = interface_of("STEAMUSERSTATS_INTERFACE_VERSION013");
     if (!last) {
         return "null";
@@ -1305,7 +1319,8 @@ static const char *http_get(void) {
 // never printed, and nothing is subscribed to, downloaded, voted on or made.
 //
 // SteamUGCDetails_t in the Windows layout, and room behind it: the struct of
-// 010, 015 and 016 ends at 0x2630, that of 020 and 021 eight bytes later.
+// 010, 015, 016 and 018 ends at 0x2630, that of 020 and 021 eight bytes later, and
+// that of 001 eight bytes before, without `children` (D1182).
 typedef struct {
     uint64_t id;
     int32_t result, type;
@@ -1327,7 +1342,7 @@ typedef struct {
 } Details;
 _Static_assert(offsetof(Details, owner) == 8160 && offsetof(Details, tags) == 8187 && offsetof(Details, guard) == 0x262C,
                "the Windows layout");
-enum { OLD_DETAILS = 0x2630, NEW_DETAILS = 0x2638 };
+enum { FIRST_DETAILS = 0x2628, OLD_DETAILS = 0x2630, NEW_DETAILS = 0x2638 };
 
 // SteamUGCQueryCompleted_t (3401). The page ends at `cached`; the client's own
 // struct goes on for 256 bytes, which hold the cursor of the next page.
@@ -1342,14 +1357,16 @@ _Static_assert(offsetof(QueryDone, next) == 21 && sizeof(QueryDone) == 280, "the
 
 static const struct {
     const char *version;
-    int cursor, page, send, result, release, subscribed, state; // slots
+    int cursor, page, send, result, release, subscribed, state; // slots, -1 for none
     int size;                                                   // of SteamUGCDetails_t
 } UGC[] = {{"STEAMUGC_INTERFACE_VERSION010", -1, 1, 3, 4, 13, 57, 59, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION001", -1, 1, 2, 3, 4, -1, -1, FIRST_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION015", 1, 2, 4, 5, 18, 65, 67, OLD_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION016", 1, 2, 4, 5, 18, 67, 69, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION018", 1, 2, 4, 5, 19, 70, 72, OLD_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION020", 1, 2, 4, 5, 21, 74, 76, NEW_DETAILS},
            {"STEAMUGC_INTERFACE_VERSION021", 1, 2, 4, 5, 21, 74, 76, NEW_DETAILS}};
-enum { UGC_VERSIONS = sizeof UGC / sizeof *UGC };
+enum { UGC_VERSIONS = sizeof UGC / sizeof *UGC, TWENTY = UGC_VERSIONS - 2 };
 static void *ugc[UGC_VERSIONS];
 static uint64_t ugc_item; // one the query found, with its details
 static int ugc_objects(void) {
@@ -1364,7 +1381,7 @@ static int ugc_objects(void) {
 
 // CreateQueryAllUGCRequest(by publication date, every kind, creator, consumer,
 // page or cursor) of Spacewar's public items. An invalid handle is all ones.
-typedef uint64_t (*QueryPage)(void *, int, int, uint32_t, uint32_t, uint32_t);
+typedef uint64_t(METHOD *QueryPage)(void *, int, int, uint32_t, uint32_t, uint32_t);
 typedef uint64_t (*QueryCursor)(void *, int, int, uint32_t, uint32_t, const char *);
 
 // One item of a query, through version `i`: written to the end of its own
@@ -1397,12 +1414,14 @@ static const char *read_details(int i, uint64_t query, uint32_t index, Details *
 }
 
 // Whether two answers about an item agree. Behind a string's end the client
-// leaves whatever its memory held, which another answer need not repeat.
-static int same_details(const Details *a, const Details *b) {
+// leaves whatever its memory held, which another answer need not repeat. `size` is
+// the shorter answer's.
+static int same_details(const Details *a, const Details *b, int size) {
 #define TO(from, end) !memcmp(&a->from, &b->from, offsetof(Details, end) - offsetof(Details, from))
     return TO(id, title) && !strcmp(a->title, b->title) && !strcmp(a->description, b->description) && TO(owner, tags) &&
            !strcmp(a->tags, b->tags) && TO(file, file_name) && !strcmp(a->file_name, b->file_name) && TO(file_size, url) &&
-           !strcmp(a->url, b->url) && TO(up, guard);
+           !strcmp(a->url, b->url) && TO(up, children) &&
+           (size == FIRST_DETAILS || a->children == b->children);
 #undef TO
 }
 
@@ -1427,7 +1446,7 @@ static const char *run_query(int i, uint64_t query, QueryDone *done) {
             if (wrong) {
                 return wrong;
             }
-            if (!same_details(&d[0], &d[1])) {
+            if (!same_details(&d[0], &d[1], UGC[v].size)) {
                 return "versions-differ";
             }
             if (d[0].result == 1) {
@@ -1458,7 +1477,7 @@ static const char *ugc_query(void) {
     // A page query through each version, which releases it. Page 0 is no page
     // (the reference), and tells the page's form from the cursor's.
     for (int i = 0; i < UGC_VERSIONS && !wrong; i++) {
-        typedef uint8_t (*Release)(void *, uint64_t);
+        typedef uint8_t(METHOD *Release)(void *, uint64_t);
         QueryPage page = SLOT(ugc[i], UGC[i].page, QueryPage);
         Release release = SLOT(ugc[i], UGC[i].release, Release);
         if (page(ugc[i], 1, -1, APP, APP, 0) != INVALID) {
@@ -1509,7 +1528,7 @@ static const char *ugc_old_result(void) {
     memset(guard, 0xEE, sizeof guard);
     for (int i = 0; i < 2; i++) {
         // The client's own size is asked of 703, whatever the game's is.
-        uint64_t call = SLOT(ugc[3], 43, uint64_t(*)(void *, uint64_t, uint32_t))(ugc[3], ugc_item, 0);
+        uint64_t call = SLOT(ugc[TWENTY], 43, uint64_t(*)(void *, uint64_t, uint32_t))(ugc[TWENTY], ugc_item, 0);
         const char *r = wait_completed(call, 3402, NEW);
         if (strcmp(r, CALL_OK)) {
             return r;
@@ -1524,7 +1543,7 @@ static const char *ugc_old_result(void) {
     }
     const Details *a = (Details *)old, *b = (Details *)now;
     // This old method may not know (9) an item the query described.
-    int good = a->id == ugc_item && a->result && same_details(a, b) && now[NEW_DETAILS] <= 1 &&
+    int good = a->id == ugc_item && a->result && same_details(a, b, OLD_DETAILS) && now[NEW_DETAILS] <= 1 &&
                !memcmp(old + OLD_DETAILS, now + OLD_DETAILS, 8) && (a->result == 1 || a->file == UINT64_MAX);
     return good ? "cut-to-its-size" : "not-the-windows-layout";
 }
@@ -1539,15 +1558,24 @@ static const char *ugc_subscribed(void) {
     static uint64_t ids[256 + 1];
     uint32_t count = 0;
     for (int i = 0; i < UGC_VERSIONS; i++) {
-        uint32_t n = SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *, uint8_t))(ugc[i], 0);
+        // The last version's two have a `bool bIncludeLocallyDisabled` more: a
+        // 32-bit method takes its arguments off the stack, so each is called as it is.
+        int last = i == UGC_VERSIONS - 1;
+        if (UGC[i].subscribed < 0) {
+            continue;
+        }
+        uint32_t n = last ? SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *, uint8_t))(ugc[i], 0)
+                          : SLOT(ugc[i], UGC[i].subscribed, uint32_t(*)(void *))(ugc[i]);
         if (i && n != count) {
             return "versions-differ";
         }
         count = n;
         uint32_t room = n < 256 ? n : 256;
         memset(ids, 0xEE, sizeof ids);
-        typedef uint32_t (*Subscribed)(void *, uint64_t *, uint32_t, uint8_t);
-        uint32_t written = SLOT(ugc[i], UGC[i].subscribed + 1, Subscribed)(ugc[i], ids, room, 0);
+        typedef uint32_t (*Subscribed)(void *, uint64_t *, uint32_t);
+        typedef uint32_t (*WithDisabled)(void *, uint64_t *, uint32_t, uint8_t);
+        uint32_t written = last ? SLOT(ugc[i], UGC[i].subscribed + 1, WithDisabled)(ugc[i], ids, room, 0)
+                                : SLOT(ugc[i], UGC[i].subscribed + 1, Subscribed)(ugc[i], ids, room);
         if (written != room || ids[room] != 0xEEEEEEEEEEEEEEEE) {
             return "wrong-count";
         }
@@ -1615,7 +1643,7 @@ static void on_ready(const CallbackMsg *msg, void *context) {
 #define MAX_ITEMS 4096
 static const char *read_items(int32_t handle, int *none) {
     static Item items[INVENTORY_VERSIONS][MAX_ITEMS + 1];
-    typedef uint8_t (*Items)(void *, int32_t, Item *, Guarded *);
+    typedef uint8_t(METHOD *Items)(void *, int32_t, Item *, Guarded *);
     int32_t count = -1;
     uint32_t stamp = 0;
     uint64_t me = own_id();
@@ -1661,7 +1689,7 @@ static const char *read_items(int32_t handle, int *none) {
             return "versions-differ";
         }
         stamp = t;
-        typedef uint8_t (*CheckId)(void *, int32_t, uint64_t);
+        typedef uint8_t(METHOD *CheckId)(void *, int32_t, uint64_t);
         CheckId check = SLOT(i, 4, CheckId);
         if (!check(i, handle, me) || check(i, handle, me ^ 1)) {
             return "not-the-users";
@@ -1986,11 +2014,11 @@ static const char *net_identities(void) {
 enum { NET_GLOBAL = 1, NET_INT32 = 1, NET_FLOAT = 3, NET_STRING = 4, NET_FUNCTION = 5 };
 typedef struct {
     int32_t type;
-    uint64_t size;
+    size_t size;
     uint8_t data[40];
 } Value;
 static int net_get(void *n, int value, size_t room, Value *v) {
-    typedef int (*Get)(void *, int, int, intptr_t, int32_t *, void *, uint64_t *);
+    typedef int (*Get)(void *, int, int, intptr_t, int32_t *, void *, size_t *);
     memset(v, 0xEE, sizeof *v);
     v->size = room;
     return SLOT(n, 17, Get)(n, value, NET_GLOBAL, 0, &v->type, v->data, &v->size);
@@ -2076,6 +2104,7 @@ static const char *net_functions(void) {
         int value;
         Function function;
     } STEPS[] = {{201, never_run}, {203, never_run}, {201, never_run_either}, {203, never_run_either}};
+    enum { SIZE = sizeof(Function) };
     void *n = netutils();
     if (!n) {
         return "null";
@@ -2085,16 +2114,16 @@ static const char *net_functions(void) {
     for (int s = 0; s < 4 && !wrong; s++) {
         if (!net_set(n, STEPS[s].value, NET_FUNCTION, &STEPS[s].function)) {
             wrong = "not-set";
-        } else if (net_get(n, STEPS[s].value, 8, &v) != 1 || v.type != NET_FUNCTION || v.size != 8) {
+        } else if (net_get(n, STEPS[s].value, SIZE, &v) != 1 || v.type != NET_FUNCTION || v.size != SIZE) {
             wrong = "not-read";
-        } else if (memcmp(v.data, &STEPS[s].function, 8) || !untouched(v.data + 8, 32)) {
+        } else if (memcmp(v.data, &STEPS[s].function, SIZE) || !untouched(v.data + SIZE, sizeof v.data - SIZE)) {
             wrong = "another-function";
         }
     }
     // NULL for the data resets a global value.
     for (int value = 201; value <= 203; value += 2) {
         static const uint64_t ZERO;
-        if ((!net_set(n, value, NET_FUNCTION, NULL) || net_get(n, value, 8, &v) != 1 || memcmp(v.data, &ZERO, 8)) &&
+        if ((!net_set(n, value, NET_FUNCTION, NULL) || net_get(n, value, SIZE, &v) != 1 || memcmp(v.data, &ZERO, SIZE)) &&
             !wrong) {
             wrong = "not-cleared";
         }
@@ -2127,12 +2156,14 @@ struct Message {
     int64_t user_data;
     uint16_t lane, unused;
 };
-_Static_assert(offsetof(Message, free_data) == 0xB0 && offsetof(Message, user_data) == 0xC8, "as in the clients");
-_Static_assert(sizeof(Message) == 216, "SteamNetworkingMessage_t is 216 bytes on Windows");
+_Static_assert(offsetof(Message, free_data) == 0xB0 && offsetof(Message, user_data) == X64_OR_X86(0xC8, 0xC0),
+               "as in the clients");
+_Static_assert(sizeof(Message) == X64_OR_X86(216, 208), "SteamNetworkingMessage_t on Windows");
 typedef struct {
     int32_t value, type;
     union {
         int32_t number;
+        int64_t long_number;
         void (*function)(void *);
     } data;
 } Option;
@@ -2808,9 +2839,14 @@ static const char *gs_start(void) {
         return "the-clients-pipe";
     }
     static const char *const VERSIONS[] = {"SteamGameServer012", "SteamGameServer014", "SteamGameServer015",
-                                           "SteamGameServerStats001", "SteamUtils010"};
-    void *objects[5];
-    for (int i = 0; i < 5; i++) {
+                                           "SteamGameServerStats001", "SteamUtils010",
+                                           // D1182: the versions before them.
+                                           "SteamGameServer005", "SteamGameServer008", "SteamGameServer009",
+                                           "SteamGameServer010", "SteamGameServer011", "SteamGameServer013",
+                                           "SteamMasterServerUpdater001"};
+    enum { COUNT = sizeof VERSIONS / sizeof *VERSIONS };
+    void *objects[COUNT];
+    for (int i = 0; i < COUNT; i++) {
         objects[i] = server_interface(VERSIONS[i]);
         for (int j = 0; j < i; j++) {
             if (objects[i] == objects[j]) {
@@ -2958,7 +2994,7 @@ typedef struct { // HTML_NeedsPaint_t (4502)
     float scale;
     uint32_t serial;
 } Paint;
-_Static_assert(sizeof(Paint) == 56 && offsetof(Paint, pixels) == 8, "in the Windows layout");
+_Static_assert(sizeof(Paint) == X64_OR_X86(56, 48), "in the Windows layout");
 typedef struct { // HTML_URLChanged_t (4505)
     uint32_t browser;
     const char *url, *post;
@@ -2966,12 +3002,12 @@ typedef struct { // HTML_URLChanged_t (4505)
     const char *title;
     uint8_t new_navigation;
 } Changed;
-_Static_assert(sizeof(Changed) == 48 && offsetof(Changed, title) == 32, "in the Windows layout");
+_Static_assert(sizeof(Changed) == X64_OR_X86(48, 24), "in the Windows layout");
 typedef struct { // HTML_FinishedRequest_t (4506)
     uint32_t browser;
     const char *url, *title;
 } Finished;
-_Static_assert(sizeof(Finished) == 24, "in the Windows layout");
+_Static_assert(sizeof(Finished) == X64_OR_X86(24, 12), "in the Windows layout");
 
 enum { PAGE_WIDE = 200, PAGE_TALL = 120 };
 static struct {
@@ -3181,6 +3217,94 @@ static const char *remote_sessions(void) {
     return count[0] > 100 ? "too-many" : "same-in-every-version";
 }
 
+// D1182: the versions games of 2007 to 2015 ask for. A read or two of each old
+// version whose methods read something gives today's answer: its methods are where
+// the description has them. Names and IDs are compared, never printed.
+enum { NUMBER, YES_NO, TEXT, STEAM_ID, USER };
+static const struct {
+    const char *name, *versions; // the interface, and the old versions
+    int slot;                    // of the method in each of them
+    const char *today;           // a version of today, and the slot there
+    int today_slot, kind;
+} OLD[] = {
+    {"SteamUser", "006 007 008 009 010 011 012 013 014 015 016 018 020 022", 0, "023", 0, NUMBER}, // GetHSteamUser
+    {"SteamUser", "008 009 010 011 012 013 014 015 016 018 020 022", 1, "023", 1, YES_NO}, // BLoggedOn
+    {"SteamUser", "006 007", 3, "023", 1, YES_NO}, // BLoggedOn
+    {"SteamUser", "008 009 010 011 012 013 014 015 016 018 020 022", 2, "023", 2, STEAM_ID}, // GetSteamID
+    {"SteamUser", "006 007", 4, "023", 2, STEAM_ID}, // GetSteamID
+    {"SteamFriends", "003 004 005 006 007 008 009 010 011 012 013 014", 0, "018", 0, TEXT}, // GetPersonaName
+    {"SteamFriends", "003 004 005 006 007 008 009 010 011 012 013 014", 2, "018", 1, NUMBER}, // GetPersonaState
+    {"SteamUtils", "002 004 005 006 008", 2, "010", 2, NUMBER}, // GetConnectedUniverse
+    {"SteamUtils", "002 004 005 006 008", 9, "010", 9, NUMBER}, // GetAppID
+    {"STEAMAPPS_INTERFACE_VERSION", "002 003 004 005 007", 0, "009", 0, YES_NO}, // BIsSubscribed
+    {"STEAMAPPS_INTERFACE_VERSION", "002 003 004 005 007", 4, "009", 4, TEXT}, // GetCurrentGameLanguage
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "002", 4, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "001", 5, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "003", 9, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "004 005 006 007", 11, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "008 009 010 011 012", 15, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "013", 18, "016", 18, NUMBER}, // GetFileCount
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "003", 13, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "004 005 006 007", 15, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "008 009 010 011 012", 19, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"STEAMREMOTESTORAGE_INTERFACE_VERSION", "013", 22, "016", 22, YES_NO}, // IsCloudEnabledForApp
+    {"SteamMatchMaking", "002 003 004 005 006 007 008", 0, "009", 0, NUMBER}, // GetFavoriteGameCount
+    {"STEAMUGC_INTERFACE_VERSION", "002 003 004", 27, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "005", 40, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "006", 44, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "007", 50, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "008", 55, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "009", 56, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "012", 59, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "013", 61, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "014", 62, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"STEAMUGC_INTERFACE_VERSION", "017 018", 70, "020", 74, NUMBER}, // GetNumSubscribedItems
+    {"SteamClient", "007 008 009 010 011 012 013 016 018 019", 5, "", 0, USER}, // GetISteamUser
+    {"SteamClient", "006", 6, "", 0, USER}, // GetISteamUser
+};
+static int same_answer(void *a, int slot_a, void *b, int slot_b, int kind) {
+    if (kind == NUMBER) {
+        return SLOT(a, slot_a, int (*)(void *))(a) == SLOT(b, slot_b, int (*)(void *))(b);
+    }
+    if (kind == YES_NO) {
+        return SLOT(a, slot_a, uint8_t(*)(void *))(a) == SLOT(b, slot_b, uint8_t(*)(void *))(b);
+    }
+    if (kind == TEXT) {
+        const char *s = SLOT(a, slot_a, const char *(*)(void *))(a), *t = SLOT(b, slot_b, const char *(*)(void *))(b);
+        return s && t && *s && !strcmp(s, t);
+    }
+    uint64_t id[2] = {0, 0};
+    SLOT(a, slot_a, uint64_t * (*)(void *, uint64_t *))(a, &id[0]);
+    SLOT(b, slot_b, uint64_t * (*)(void *, uint64_t *))(b, &id[1]);
+    return id[0] && id[0] == id[1];
+}
+static const char *old_versions(void) {
+    static char wrong[96];
+    for (size_t i = 0; i < sizeof OLD / sizeof *OLD; i++) {
+        for (const char *v = OLD[i].versions; *v; v += v[3] ? 4 : 3) {
+            char version[64], today[64];
+            snprintf(version, sizeof version, "%s%.3s", OLD[i].name, v);
+            snprintf(today, sizeof today, "%s%s", OLD[i].name, OLD[i].today);
+            int same;
+            if (OLD[i].kind == USER) {
+                // GetISteamUser(user, pipe, version): the object there is already. Not
+                // GetISteamUtils, for which 006 and 007 have another (observed).
+                typedef void *(METHOD *GetUser)(void *, int, int, const char *);
+                void *old = create_interface(version, NULL), *user = interface_of("SteamUser023");
+                same = old && user && SLOT(old, OLD[i].slot, GetUser)(old, user_handle, pipe_handle, "SteamUser023") == user;
+            } else {
+                void *old = interface_of(version), *now = interface_of(today);
+                same = old && now && same_answer(old, OLD[i].slot, now, OLD[i].today_slot, OLD[i].kind);
+            }
+            if (!same) {
+                snprintf(wrong, sizeof wrong, "differs-in-%s-slot-%d", version, OLD[i].slot);
+                return wrong;
+            }
+        }
+    }
+    return "answer-as-todays";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -3252,6 +3376,7 @@ static const struct {
     {"html.shutdown", "yes", html_end},
     {"parties.read", "counted", parties_read},
     {"remoteplay.sessions", "same-in-every-version", remote_sessions},
+    {"versions.old", "answer-as-todays", old_versions},
     {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };

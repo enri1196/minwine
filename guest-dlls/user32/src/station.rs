@@ -1,5 +1,5 @@
-//! The process's window station, touch registration, window display
-//! affinity and SendInput (D905, Clair Obscur's imports).
+//! The process's window station, touch registration and window display
+//! affinity (D905, Clair Obscur's imports).
 //!
 //! - minwine has one interactive window station, `WinSta0`, visible
 //!   (`WSF_VISIBLE`), as a desktop session on Windows has. It is not an NT
@@ -11,8 +11,6 @@
 //! - A window's display affinity is kept and read back; minwine has no
 //!   capture path another program could be kept from, so the value has
 //!   nothing to act on.
-//! - SendInput fails closed: synthetic input stays out of minwine (D405,
-//!   D428).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
@@ -257,42 +255,4 @@ pub extern "system" fn GetWindowDisplayAffinity(hwnd: SPtr, affinity: Ptr) -> u3
     let v = slot_of(hwnd).map_or(WDA_NONE, |i| AFFINITY_VALUE[i].load(Ordering::Acquire));
     ptr::write_u32(affinity, v);
     1
-}
-
-// ------------------------------------------------------------ SendInput
-
-/// `sizeof(INPUT)`: 40 on x64, 28 on x86.
-const INPUT_SIZE: i32 = nt_types::pick(40, 28) as i32;
-
-static SEND_INPUT_LOGGED: AtomicU32 = AtomicU32::new(0);
-
-/// `UINT SendInput(UINT cInputs, LPINPUT pInputs, int cbSize)` (D905):
-/// fails closed. Synthetic input is left out of minwine (D405, D428): no
-/// event is inserted, and the answer is 0 with ERROR_NOT_SUPPORTED, logged
-/// once. A `cbSize` other than `sizeof(INPUT)` is ERROR_INVALID_PARAMETER
-/// first (inferred, as Windows checks the size before the inputs).
-#[unsafe(no_mangle)]
-pub extern "system" fn SendInput(count: u32, _inputs: Ptr, size: i32) -> u32 {
-    if size != INPUT_SIZE {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    if SEND_INPUT_LOGGED.swap(1, Ordering::Relaxed) == 0 {
-        let mut n = [0u8; 10];
-        let mut i = n.len();
-        let mut v = count;
-        loop {
-            i -= 1;
-            n[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        guest_common::log::log(&[
-            b"user32: SendInput of ",
-            &n[i..],
-            b" inputs refused: synthetic input is not implemented (D405, D428, D905)",
-        ]);
-    }
-    fail(ERROR_NOT_SUPPORTED)
 }

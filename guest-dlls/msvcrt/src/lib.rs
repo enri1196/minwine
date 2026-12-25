@@ -20,6 +20,7 @@
 //! - [`string`]: the stateless string and memory functions; `memset` and
 //!   `strlen` are guest-common's assembly, exported by `exports.def`
 //!   aliases;
+//! - [`exception`]: the C++ class of that name;
 //! - [`text`]: the rest of the strings, the character classes, the multibyte
 //!   and number-text functions, over the crate `crt-text` ucrtbase shares
 //!   (D1322);
@@ -33,6 +34,9 @@
 
 pub mod convert;
 pub mod errno;
+pub mod exception;
+#[cfg(not(target_arch = "x86"))]
+mod exception64;
 pub mod exit;
 pub mod files;
 pub mod heap;

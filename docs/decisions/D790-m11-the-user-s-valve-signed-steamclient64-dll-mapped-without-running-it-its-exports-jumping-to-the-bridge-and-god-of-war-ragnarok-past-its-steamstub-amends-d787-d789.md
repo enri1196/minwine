@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D791, D837, D1028, D1042, D1045, D1046
+- **Amended by:** D791, D837, D1028, D1042, D1045, D1046, D1181, D1184
 - **Superseded by:** —
 
 **Decision.** Slice 4 of the Steam client bridge takes the route the user

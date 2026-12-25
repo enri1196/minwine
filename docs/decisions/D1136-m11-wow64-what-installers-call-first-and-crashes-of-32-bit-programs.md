@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1279
 - **Superseded by:** —
 
 **Decision.** The functions the Notepad++ 8.9.9 (NSIS) and WinMerge 2.16.44 (Inno Setup) installers import and minwine lacked are added in both widths. Three loader and exception rules change with them:

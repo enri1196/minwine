@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** D1021
+- **Amended by:** D1021, D1171
 - **Superseded by:** —
 
 On a host with an AMD card, minwine presents AMD's D3D12 user-mode driver

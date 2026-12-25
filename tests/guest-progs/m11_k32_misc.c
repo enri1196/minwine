@@ -7,8 +7,10 @@
 // SetEnvironmentStringsA, the Toolhelp heap lists and Module32First/Next,
 // ReleasePseudoConsole and Beep's argument errors (no sound is played).
 // Documented (Learn): the atom, environment, heap-list and Beep lines; the
-// rest follows the SDK's prototypes, its errors inferred. Self-checking
-// (D49): Wine lacks most of these.
+// rest follows the SDK's prototypes, its errors those of native runs
+// 51620172278 (D1158) and 51756426351 (D1261), or inferred. A wait on a bad
+// handle ends the program: it is a child.
+// Self-checking (D49): Wine lacks most of these.
 
 #include "k32.h"
 #include <tlhelp32.h>
@@ -58,6 +60,33 @@ static void timers(void) {
     SetEvent(object);
     verify("RegisterWaitForSingleObjectEx", w != 0 && WaitForSingleObject(e, 10000) == WAIT_OBJECT_0);
     UnregisterWaitEx(w, INVALID_HANDLE_VALUE);
+    // No handle and the process's pseudo handle are refused.
+    fails_with("  a wait on NULL", wait(0, signalled, e, 10, WT_EXECUTEONLYONCE) != 0, ERROR_INVALID_PARAMETER);
+    fails_with("  a wait on this process", wait(GetCurrentProcess(), signalled, e, 10, WT_EXECUTEONLYONCE) != 0,
+               ERROR_INVALID_PARAMETER);
+}
+
+static VOID CALLBACK ignored(PVOID p, BOOLEAN timeout) {
+    (void)p, (void)timeout;
+}
+
+/// This program again with a word: it registers a wait on a bad handle.
+static void bad_wait(void) {
+    static WCHAR line[MAX_PATH + 8];
+    static STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    line[0] = L'"';
+    DWORD n = 1 + GetModuleFileNameW(0, line + 1, MAX_PATH), code = 0;
+    line[n++] = L'"';
+    line[n++] = L' ';
+    line[n++] = L'w';
+    si.cb = sizeof si;
+    verify("a wait on a bad handle", CreateProcessW(0, line, 0, 0, FALSE, 0, 0, 0, &si, &pi));
+    WaitForSingleObject(pi.hProcess, 20000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    verify("  ends the program", code == 0xC000070A); // STATUS_THREADPOOL_HANDLE_EXCEPTION
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
 }
 
 static void pipes(void) {
@@ -77,8 +106,18 @@ static void pipes(void) {
     fails_with("  no such attribute", attribute(s, 1, "None", &pid, &n), ERROR_NOT_FOUND);
     fails_with("  no such type", attribute(s, 7, "ClientProcessId", &pid, &n), ERROR_INVALID_PARAMETER);
     fails_with("  no pipe", attribute((HANDLE)0x1234, 1, "ClientProcessId", &pid, &n), ERROR_INVALID_HANDLE);
-    fails_with("SetNamedPipeAttribute", set(s, 0, "Name", "x", 1), ERROR_ACCESS_DENIED);
-    fails_with("  of the handle", set(s, 2, "Name", "x", 1), ERROR_NOT_SUPPORTED);
+    pid = 0, n = sizeof pid;
+    verify("  the server of the pipe", attribute(s, 0, "ServerProcessId", &pid, &n) && n == 4 &&
+                                           pid == GetCurrentProcessId());
+    verify("SetNamedPipeAttribute", set(s, 0, "Name", "x", 1) && set(s, 1, "Name", "y", 1) && set(s, 2, "Name", "z", 1));
+    // That they are read back is inferred.
+    char v[3] = {0};
+    int back = 1;
+    for (int i = 0; i < 3; i++) {
+        n = 1;
+        back = back && attribute(s, i, "Name", v + i, &n) && n == 1;
+    }
+    verify("  read back", back && v[0] == 'x' && v[1] == 'y' && v[2] == 'z');
     fails_with("  no such type", set(s, 7, "Name", "x", 1), ERROR_INVALID_PARAMETER);
     CloseHandle(c);
     CloseHandle(s);
@@ -138,7 +177,8 @@ static void toolhelp(void) {
     }
     fails_with("  the blocks' end", 0, ERROR_NO_MORE_FILES);
     verify("  both blocks once", found_a == 1 && found_b == 1);
-    fails_with("  no heap", Heap32First(&e, me, 0x12340), ERROR_NO_MORE_FILES);
+    SetLastError(4660);
+    fails_with("  no heap, last error kept", Heap32First(&e, me, 0x12340), 4660);
     fails_with("  no process", Heap32First(&e, 0x7FFFFFF0, (ULONG_PTR)heap), ERROR_INVALID_PARAMETER);
 
     // The walk goes on after the block it stands at is freed.
@@ -190,7 +230,17 @@ static void consoles(void) {
 }
 
 void entry(void) {
+    const WCHAR *c = GetCommandLineW();
+    while (c[0] && c[1])
+        c++;
+    if (*c == L'w') {
+        HANDLE(WINAPI * wait)(HANDLE, WAITORTIMERCALLBACK, PVOID, ULONG, ULONG) =
+            (void *)get("RegisterWaitForSingleObjectEx");
+        wait((HANDLE)0x1234, ignored, 0, 10, WT_EXECUTEONLYONCE);
+        ExitProcess(1);
+    }
     timers();
+    bad_wait();
     pipes();
     atoms();
     toolhelp();

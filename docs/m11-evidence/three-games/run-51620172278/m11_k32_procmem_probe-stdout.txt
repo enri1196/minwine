@@ -1,0 +1,320 @@
+section locks
+observe lock-most-default 44
+observe lock-ws-100 1 0
+observe lock-most-100 94
+observe lock-reserved 0 998
+observe lock-null 0 998
+observe lock-size-0 0 87
+observe lock-wraps 0 87
+observe unlock-size-0 0 87
+observe unlock-reserved 0 158
+observe lock-into-noaccess 0 998
+observe lock-into-noaccess-first-is-locked 0 158
+observe lock-guard 0 2147483649
+observe lock-guard-protect-after 0x4
+observe unlock-partly-locked 0 158
+observe unlock-partly-locked-first-still 1 0
+observe lock-decommit 1 0
+observe nt-lock-type-1 0x00000000
+observe nt-lock-rounded 1 2
+observe nt-lock-again 0x40000019
+observe nt-lock-type-0 0xc000000d
+observe nt-lock-type-2 0xc0000061
+observe nt-lock-type-4 0xc000000d
+observe nt-lock-bad-handle 0xc0000008
+observe nt-lock-null-size 0xc0000005
+observe nt-unlock 0x00000000
+observe nt-unlock-again 0xc000002a
+section locks exit 0x0
+section writes
+observe wpm-readonly 0 998
+observe wpm-readonly-count 99 protect 0x2
+observe wpm-into-readonly 0 299
+observe wpm-into-readonly-count 1 first-written 1
+observe nt-write-into-readonly 0x8000000d
+observe nt-write-into-readonly-count 1 first-written 1
+observe wpm-noaccess 0 998
+observe wpm-noaccess-count 99 protect 0x1
+observe wpm-into-noaccess 0 299
+observe wpm-into-noaccess-count 1 first-written 1
+observe nt-write-into-noaccess 0x8000000d
+observe nt-write-into-noaccess-count 1 first-written 1
+observe wpm-guard 0 299
+observe wpm-guard-count 0 protect 0x4
+observe wpm-into-guard 1 0
+observe wpm-into-guard-count 2 first-written 1
+observe nt-write-into-guard 0x00000000
+observe nt-write-into-guard-count 2 first-written 1
+observe wpm-execute 1 0
+observe wpm-execute-count 2 protect 0x10
+observe wpm-into-execute 0 299
+observe wpm-into-execute-count 1 first-written 1
+observe nt-write-into-execute 0x8000000d
+observe nt-write-into-execute-count 1 first-written 1
+observe wpm-execute-read 1 0
+observe wpm-execute-read-count 2 protect 0x20
+observe wpm-into-execute-read 0 299
+observe wpm-into-execute-read-count 1 first-written 1
+observe nt-write-into-execute-read 0x8000000d
+observe nt-write-into-execute-read-count 1 first-written 1
+observe wpm-execute-readwrite 1 0
+observe wpm-execute-readwrite-count 2 protect 0x40
+observe wpm-into-execute-readwrite 1 0
+observe wpm-into-execute-readwrite-count 2 first-written 1
+observe nt-write-into-execute-readwrite 0x00000000
+observe nt-write-into-execute-readwrite-count 2 first-written 1
+observe wpm-size-0 1 0
+observe wpm-null-source 0 299
+observe wpm-freed 0 998
+observe wpm-null 0 998
+observe wpm-image-rdata 0 998
+observe wpm-vm-write-only 0 5
+section writes exit 0x0
+section advice
+observe discard 0 158
+observe discard-reads 0 protect 0x4
+observe discard-size-0 87 0
+observe discard-unaligned-size 87 0
+observe discard-reserved 87 0
+observe discard-locked 0 0
+observe discard-locked-reads 0
+observe discard-readonly 87 0
+observe offer-readonly 87 0
+observe reclaim-readonly 87 0
+observe discard-execute-readwrite 87 0
+observe discard-view 0 158
+observe offer-view 0 0
+observe offer-priority-0 87 0
+observe offer-then-reclaim 87 0
+observe offer-priority-1 0 0
+observe offer-then-reclaim 0 0
+observe offer-priority-2 0 0
+observe offer-then-reclaim 0 0
+observe offer-priority-3 0 0
+observe offer-then-reclaim 0 0
+observe offer-priority-4 0 0
+observe offer-then-reclaim 0 0
+observe offer-priority-5 87 0
+observe offer-then-reclaim 87 0
+observe offered-state 0x1000 protect 0x1
+observe offered-read 0 299
+observe offer-twice 87 0
+observe discard-offered 87 0
+observe lock-offered 0 998
+observe reclaim-offered 0 0
+observe reclaim-not-offered 87 0
+observe reclaim-unaligned 87 0
+observe offer-unaligned 87 0
+observe offer-reserved 87 0
+observe prefetch 1 0
+observe prefetch-none 0 87
+observe prefetch-null 0 998
+observe prefetch-reserved 1 0
+observe prefetch-size-0 0 87
+observe prefetch-flags 1 0
+observe prefetch-access 0 5
+observe nt-prefetch-length-0 0xc00000f4
+observe nt-prefetch-length-8 0xc00000f4
+observe nt-class-99 0xc00000f0
+section advice exit 0x0
+section mappings
+observe numa-section-node-63 0 87
+observe numa-section-node-4000 0 87
+observe numa-view-node-63 0 87
+observe numa-view-node-4000 0 87
+observe unmap-placeholder 0 487
+observe unmap-flag-4 0 87
+observe from-app-execute-readwrite 1 0
+observe from-app-execute-read 1 0
+observe from-app-view-execute 0 5
+section mappings exit 0x0
+section information
+observe info-get-0-size-4 1 0
+observe info-get-1-size-4 0 87
+observe info-get-2-size-4 0 24
+observe info-get-2-size-32 1 0
+observe info-get-3-size-4 0 24
+observe info-get-4-size-4 0 24
+observe info-get-4-size-12 1 0
+observe info-get-5-size-4 0 87
+observe info-get-6-size-4 0 87
+observe info-get-7-size-4 1 0
+observe info-get-8-size-4 0 24
+observe info-get-8-size-8 1 0
+observe info-get-9-size-4 0 24
+observe info-get-9-size-8 1 0
+observe info-get-10-size-4 0 87
+observe info-get-11-size-4 1 0
+observe info-get-12-size-4 0 87
+observe info-get-null 0 998
+observe throttling-get-version-0 0 87
+observe throttling-get-version-2 0 87
+observe throttling-set-control-0x80 0 87
+observe throttling-set-state-outside 0 87
+observe throttling-set-timer 1 0
+observe memory-priority-set-0 0 87
+observe memory-exhaustion-set 1 0
+observe leap-second-set 1 0
+observe info-set-2-size-4 0 87
+observe info-set-3-size-4 0 87
+observe info-set-4-size-4 0 24
+observe info-set-5-size-4 0 87
+observe info-set-6-size-4 0 24
+observe info-set-7-size-4 0 87
+observe info-set-8-size-4 0 24
+observe info-set-9-size-4 0 87
+observe info-set-10-size-4 0 50
+observe info-set-11-size-4 0 87
+observe info-set-12-size-4 0 87
+section information exit 0x0
+section settings
+observe ws-min-above-max 0 87
+observe ws-max-13 1 0
+observe ws-min-1 1 0
+observe ws-min-1-gives 20 400 10
+observe ws-zero 0 87
+observe ws-huge 0 1450
+observe ws-both-min-flags 0 87
+observe ws-flag-16 1 0
+observe ws-hard-min 1 0
+observe ws-hard-min-flags 9
+observe shutdown-level-0x4ff 1 0
+observe shutdown-level-0x500 1 0
+observe shutdown-flags-2 0 641
+observe debugger-null-out 0 87
+observe debugger-null-handle 0 87
+observe debugger-limited 0 5
+observe boost-limited 1 0
+observe dep-get 1 0
+observe dep-set 0 50
+observe dep-system 3 0
+observe version-none 0 87
+section settings exit 0xc0000005
+section system
+observe file-cache 1 0
+observe file-cache-pages 256 4294967296 flags 0
+observe file-cache-set 0 5
+observe registry-quota 1 0
+observe registry-quota-allowed 0xffffffff
+observe machine-0x0 0x00000000 0
+observe machine-0x14c 0x00000000 5
+observe machine-0x1c4 0x00000000 0
+observe machine-0x8664 0x00000000 3
+observe machine-0xaa64 0x00000000 0
+observe machine-0xa641 0x00000000 0
+observe machine-0xa64e 0x00000000 0
+observe proximity-ex-0 1 0
+observe proximity-ex-node 0
+observe proximity-0 1 0
+observe proximity-node 0
+observe proximity-ex-12345 0 1168
+observe proximity-ex-node 0
+observe proximity-12345 0 1168
+observe proximity-node 0
+observe numa-available-node-4000 0 87
+observe numa-of-file 1 0
+observe numa-of-file-node 0
+observe numa-of-event 0 6
+observe numa-of-null 0 6
+section system exit 0x0
+section attributes
+observe attr-first 1 0
+observe attr-twice 0 31
+observe attr-past-count 0 31
+observe attr-flags-1 0 87
+observe attr-null-value 1 0
+observe attr-sizes-0x20000 8 else 24
+observe attr-sizes-0x20002 8 16 24 32 64 else 24
+observe attr-sizes-0x30003 16 else 24
+observe attr-sizes-0x20004 2 else 24
+observe attr-sizes-0x30005 4 else 24
+observe attr-sizes-0x30006 else 50
+observe attr-sizes-0x20007 4 8 16 else 24
+observe attr-sizes-0x20009 24 else 87
+observe attr-sizes-0x2000b 4 else 24
+observe attr-sizes-0x2000d 8 16 24 32 64 else 24
+observe attr-sizes-0x2000e 4 else 24
+observe attr-sizes-0x2000f 4 else 24
+observe attr-sizes-0x20010 8 else 24
+observe attr-sizes-0x20012 4 else 24
+observe attr-sizes-0x20016 8 else 24
+observe attr-sizes-0x20018 4 8 16 else 24
+observe attr-sizes-0x20019 2 else 24
+observe attr-sizes-0x2001a 4 else 24
+observe attr-sizes-0x3001b 8 else 24
+observe attr-sizes-0x2001d 1 2 4 8 12 16 24 32 64 else 24
+observe attr-sizes-0x203ff else 50
+observe attr-node-4000 create 0 87
+observe attr-group-mask-0 create 0 87
+observe attr-group-99 create 0 87
+observe attr-ideal-255 create 0 87
+observe attr-machine-0x0 create 1 exit 0x7
+observe attr-machine-0x14c create 0 216
+observe attr-machine-0x8664 create 1 exit 0x7
+observe attr-machine-0xaa64 create 0 216
+observe attr-machine-0x1234 create 0 216
+observe attr-parent-null create 0 6
+observe attr-parent-self create 1 exit 0x7
+observe attr-parent-self-inherit create 1 exit 0x7
+observe attr-parent-access create 0 5
+observe attr-job-null create 0 6
+observe attr-job-event create 0 6
+observe attr-job create 1 exit 0x7
+observe attr-mitigation-all-bits create 0 87
+observe attr-mitigation-dep create 1 exit 0x7
+observe attr-audit-1 create 0 87
+observe attr-child-policy-0x80 create 1 exit 0x7
+observe attr-desktop-app-0x80 create 1 exit 0x7
+observe attr-all-app-packages-0x80 create 1 exit 0x7
+observe attr-component-filter-1 create 1 exit 0x7
+observe attr-protection-same create 0 87
+observe attr-protection-0 create 0 87
+observe attr-xstate-0 create 0 87
+observe attr-xstate-amx create 0 87
+observe attr-security-capabilities-empty create 0 87
+section attributes exit 0x0
+section jobs
+observe job-set-0 0 50
+observe job-set-1 0 50
+observe job-set-2 0 50
+observe job-set-flags 0 50
+observe io-rate-query 0 24
+observe io-rate-set 1 0
+observe job-terminate-null 0 6
+observe job-terminate-empty 1 0
+observe nt-job-terminate-empty 0x00000000
+observe nt-job-terminate-process 0xc0000024
+observe job-assign-after-terminate 1 0
+observe job-terminate 1 0
+observe job-terminate-waits 0 0
+observe job-terminate-code 0x55
+observe job-assign-ended 0 5
+observe winexec 33 0
+observe winexec-missing 2 2
+observe winexec-missing-directory 2 2
+observe winexec-empty 0 87
+observe winexec-not-a-program 0 216
+section jobs exit 0x0
+section policies
+observe policy-aslr-force set-0x2 0 5 then 0x5
+observe policy-aslr-none set-0x0 0 5 then 0x5
+observe policy-strict-handles set-0x3 1 0 then 0x3
+observe policy-strict-handles-none set-0x0 0 5 then 0x3
+observe policy-extension-points set-0x1 1 0 then 0x1
+observe policy-fonts set-0x1 1 0 then 0x1
+observe policy-fonts-reserved-bits set-0x80 0 87 then 0x1
+observe policy-image-load set-0x5 1 0 then 0x5
+observe policy-side-channel set-0x1 1 0 then 0x1
+observe policy-shadow-stack set-0x1 0 5 then 0x100
+observe policy-redirection-trust set-0x1 1 0 then 0x1
+observe policy-pointer-auth set-0x1 0 87 then 0x0
+observe policy-sehop set-0x1 0 87 then 0x1
+observe policy-options-mask set-0x1 0 87 then 0x0
+observe policy-payload set-0x1 0 87 then 0x0
+observe policy-syscall-filter set-0x1 0 87 then 0x0
+observe policy-control-flow-guard set-0x1 0 5 then 0x0
+observe policy-child-process set-0x1 1 0 then 0x1
+observe policy-unknown-99 set-0x1 0 87 then 0x0
+observe policy-dep-off 0 50
+observe policy-dep-on 0 50
+section policies exit 0xc0000005

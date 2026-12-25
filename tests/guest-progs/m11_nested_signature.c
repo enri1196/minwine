@@ -13,11 +13,13 @@
 //   (WSS_GET_SECONDARY_SIG_COUNT, WSS_VERIFY_SPECIFIC, the
 //   szOID_CERT_STRONG_SIGN_OS_1 policy): the secondary count, each index's
 //   verdict, dwVerifiedSigIndex, the state of a secondary signature.
-// - crypt32: the ten functions Streamline resolves with GetProcAddress, then
+// - crypt32: the functions Streamline resolves with GetProcAddress, then
 //   its walk: CryptQueryObject, the signer's unauthenticated attribute,
 //   CryptMsgOpenToDecode and CryptMsgUpdate on its value, CryptMsgGetParam,
 //   CertOpenStore(CERT_STORE_PROV_PKCS7), CertFindCertificateInStore,
 //   CryptDecodeObjectEx(CNG_RSA_PUBLIC_KEY_BLOB, CRYPT_DECODE_ALLOC_FLAG).
+// - issuer: CertGetIssuerCertificateFromStore (D1268), which NVIDIA's loaders
+//   resolve too.
 //
 // Self-checking (D49): "FAIL <name> got <value> want <value>" for each
 // difference and the failure count as the exit code. Learn's rules; the
@@ -178,8 +180,8 @@ static void wintrust(void) {
 static void resolved(void) {
     static const char *const names[] = {
         "CryptMsgClose",     "CertOpenStore",       "CertCloseStore",   "CertFreeCertificateContext",
-        "CertFindCertificateInStore", "CryptMsgGetParam", "CryptMsgUpdate", "CryptMsgOpenToDecode",
-        "CryptQueryObject",  "CryptDecodeObjectEx",
+        "CertFindCertificateInStore", "CertGetIssuerCertificateFromStore", "CryptMsgGetParam", "CryptMsgUpdate",
+        "CryptMsgOpenToDecode", "CryptQueryObject", "CryptDecodeObjectEx",
     };
     HMODULE m = LoadLibraryExW(L"crypt32.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
     expect("crypt32", m != 0, 1);
@@ -281,11 +283,111 @@ static void crypt32(void) {
         expect("decode-buffer", CryptDecodeObjectEx(ENC, CNG_RSA_PUBLIC_KEY_BLOB, key->pbData, key->cbData, 0, 0, buf, &len),
                1);
         expect("decode-buffer-same", len == want_len && buf[0] == 'R' && buf[3] == '1', 1);
+        // Self-signed certificate: CertGetIssuerCertificateFromStore reports CRYPT_E_SELF_SIGNED.
+        DWORD iflags = CERT_STORE_SIGNATURE_FLAG;
+        SetLastError(0);
+        expect("issuer-self", CertGetIssuerCertificateFromStore(store, ctx, 0, &iflags) == 0, 1);
+        expect("issuer-self-error", GetLastError(), CRYPT_E_SELF_SIGNED);
+        expect("issuer-self-flags", iflags, 0);
         CertFreeCertificateContext(ctx);
     }
     if (store)
         CertCloseStore(store, 0);
     expect("msg-close", CryptMsgClose(msg), 1);
+
+    // CertGetIssuerCertificateFromStore on the primary leaf against root.cer.
+    {
+        HCERTSTORE pstore = 0;
+        HCRYPTMSG pmsg = 0;
+        DWORD enc = 0, ct = 0, fmt = 0;
+        BOOL pok = CryptQueryObject(CERT_QUERY_OBJECT_FILE, L"nested.exe", CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+                                    CERT_QUERY_FORMAT_FLAG_BINARY, 0, &enc, &ct, &fmt, &pstore, &pmsg, 0);
+        expect("issuer-query", pok, 1);
+        CERT_INFO pci = {0};
+        pci.Issuer = si->Issuer;
+        pci.SerialNumber = si->SerialNumber;
+        PCCERT_CONTEXT leaf = pstore ? CertFindCertificateInStore(pstore, ENC, 0, CERT_FIND_SUBJECT_CERT, &pci, 0) : 0;
+        expect("issuer-leaf", leaf != 0, 1);
+        HCERTSTORE mem = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, 0);
+        expect("issuer-mem", mem != 0, 1);
+        static BYTE root_der[4096];
+        DWORD root_n = read_all("root.cer", root_der, sizeof root_der);
+        PCCERT_CONTEXT root_ctx = CertCreateContext(CERT_STORE_CERTIFICATE_CONTEXT, X509_ASN_ENCODING, root_der, root_n, 0, 0);
+        expect("issuer-root-ctx", root_ctx != 0, 1);
+        if (leaf && mem && root_ctx) {
+            // Empty store: CRYPT_E_NOT_FOUND with CERT_STORE_NO_ISSUER_FLAG.
+            DWORD fl = CERT_STORE_SIGNATURE_FLAG | CERT_STORE_REVOCATION_FLAG;
+            SetLastError(0);
+            expect("issuer-empty", CertGetIssuerCertificateFromStore(mem, leaf, 0, &fl) == 0, 1);
+            expect("issuer-empty-error", GetLastError(), CRYPT_E_NOT_FOUND);
+            expect("issuer-empty-no-issuer", (fl & CERT_STORE_NO_ISSUER_FLAG) != 0, 1);
+
+            expect("issuer-add-root", CertAddCertificateContextToStore(mem, root_ctx, CERT_STORE_ADD_ALWAYS, 0), 1);
+            fl = CERT_STORE_SIGNATURE_FLAG;
+            PCCERT_CONTEXT iss = CertGetIssuerCertificateFromStore(mem, leaf, 0, &fl);
+            expect("issuer-found", iss != 0, 1);
+            expect("issuer-sig-cleared", fl, 0);
+            // Next call frees `iss` and reports CRYPT_E_NOT_FOUND.
+            fl = CERT_STORE_SIGNATURE_FLAG;
+            SetLastError(0);
+            expect("issuer-next", CertGetIssuerCertificateFromStore(mem, leaf, iss, &fl) == 0, 1);
+            expect("issuer-next-error", GetLastError(), CRYPT_E_NOT_FOUND);
+            expect("issuer-next-no-issuer", (fl & CERT_STORE_NO_ISSUER_FLAG) != 0, 1);
+
+            // Offline revocation keeps CERT_STORE_REVOCATION_FLAG and sets CERT_STORE_NO_CRL_FLAG.
+            fl = CERT_STORE_REVOCATION_FLAG;
+            iss = CertGetIssuerCertificateFromStore(mem, leaf, 0, &fl);
+            expect("issuer-rev", iss != 0, 1);
+            expect("issuer-rev-flags", fl, CERT_STORE_REVOCATION_FLAG | CERT_STORE_NO_CRL_FLAG);
+
+            // Bad arguments (frees `iss` on error).
+            fl = 0x100;
+            SetLastError(0);
+            expect("issuer-bad-flag", CertGetIssuerCertificateFromStore(mem, leaf, iss, &fl) == 0, 1);
+            expect("issuer-bad-flag-error", GetLastError(), E_INVALIDARG);
+            // A previous context of another store.
+            fl = 0;
+            SetLastError(0);
+            expect("issuer-foreign-prev", CertGetIssuerCertificateFromStore(mem, leaf, CertDuplicateCertificateContext(leaf), &fl) == 0, 1);
+            expect("issuer-foreign-prev-error", GetLastError(), E_INVALIDARG);
+            // The time check agrees with CertVerifyTimeValidity.
+            fl = CERT_STORE_TIME_VALIDITY_FLAG;
+            iss = CertGetIssuerCertificateFromStore(mem, leaf, 0, &fl);
+            expect("issuer-time", iss != 0, 1);
+            expect("issuer-time-flags", fl, CertVerifyTimeValidity(0, leaf->pCertInfo) == 0 ? 0 : CERT_STORE_TIME_VALIDITY_FLAG);
+            if (iss)
+                CertFreeCertificateContext(iss);
+            SetLastError(0);
+            expect("issuer-null-flags", CertGetIssuerCertificateFromStore(mem, leaf, 0, 0) == 0, 1);
+            expect("issuer-null-flags-error", GetLastError(), E_INVALIDARG);
+        }
+        // A root whose own signature does not verify is not its own issuer
+        // (D1268): the walk up the chain ends, with the signature flag set.
+        if (root_n) {
+            root_der[root_n - 1] ^= 1;
+            HCERTSTORE bad = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, 0);
+            PCCERT_CONTEXT bad_ctx = CertCreateContext(CERT_STORE_CERTIFICATE_CONTEXT, X509_ASN_ENCODING, root_der, root_n, 0, 0);
+            expect("issuer-bad-root-add", CertAddCertificateContextToStore(bad, bad_ctx, CERT_STORE_ADD_ALWAYS, 0), 1);
+            DWORD fl = CERT_STORE_SIGNATURE_FLAG;
+            SetLastError(0);
+            expect("issuer-bad-root", CertGetIssuerCertificateFromStore(bad, bad_ctx, 0, &fl) == 0, 1);
+            expect("issuer-bad-root-error", GetLastError(), CRYPT_E_SELF_SIGNED);
+            expect("issuer-bad-root-flags", fl, CERT_STORE_SIGNATURE_FLAG);
+            if (bad_ctx)
+                CertFreeCertificateContext(bad_ctx);
+            expect("issuer-bad-root-close", CertCloseStore(bad, CERT_CLOSE_STORE_CHECK_FLAG), 1);
+        }
+        if (root_ctx)
+            CertFreeCertificateContext(root_ctx);
+        if (mem)
+            expect("issuer-mem-close", CertCloseStore(mem, CERT_CLOSE_STORE_CHECK_FLAG), 1);
+        if (leaf)
+            CertFreeCertificateContext(leaf);
+        if (pmsg)
+            CryptMsgClose(pmsg);
+        if (pstore)
+            CertCloseStore(pstore, 0);
+    }
 
     // Bad arguments (inferred: E_INVALIDARG).
     SetLastError(0);

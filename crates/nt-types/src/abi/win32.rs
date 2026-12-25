@@ -206,7 +206,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 8, no_padding, plain)]
     /// `EXCEPTION_POINTERS` (`winnt.h`). Checked against ucrtbase
     /// `primitive_exports.rs` `_fpieee_flt`'s former `info + 8`
     /// (`ContextRecord`), which reads it through this struct now (step 7
@@ -214,8 +214,8 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExceptionPointers {
-        pub exception_record: u64 = 0,
-        pub context_record: u64 = 8,
+        pub exception_record: crate::Ptr = 0 | 0,
+        pub context_record: crate::Ptr = 8 | 4,
     }
 }
 
@@ -532,7 +532,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x1C, no_padding, plain)]
     /// `MEMORY_REGION_INFORMATION` (`NtQueryVirtualMemory` class 3, D997):
     /// the first 32 bytes are Learn's `WIN32_MEMORY_REGION_INFORMATION`;
     /// `PartitionId` and `NodePreference` follow (phnt, inferred). Runtime
@@ -540,14 +540,30 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MemoryRegionInformation {
-        pub allocation_base: u64 = 0,
-        pub allocation_protect: u32 = 8,
+        pub allocation_base: crate::Ptr = 0 | 0x0,
+        pub allocation_protect: u32 = 8 | 0x4,
         /// The `REGION_*` bits (`nt_types::memory`).
-        pub region_type: u32 = 12,
-        pub region_size: u64 = 16,
-        pub commit_size: u64 = 24,
-        pub partition_id: u64 = 32,
-        pub node_preference: u64 = 40,
+        pub region_type: u32 = 12 | 0x8,
+        pub region_size: crate::Ptr = 16 | 0xC,
+        pub commit_size: crate::Ptr = 24 | 0x10,
+        pub partition_id: crate::Ptr = 32 | 0x14,
+        pub node_preference: crate::Ptr = 40 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
+    /// `WIN32_MEMORY_REGION_INFORMATION` (Learn): the first fields of
+    /// [`MemoryRegionInformation`], all that a buffer too short for the rest
+    /// is given (D997). nt-abi narrows it for 32-bit code (D1222).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Win32MemoryRegionInformation {
+        pub allocation_base: crate::Ptr = 0 | 0x0,
+        pub allocation_protect: u32 = 8 | 0x4,
+        pub region_type: u32 = 12 | 0x8,
+        pub region_size: crate::Ptr = 16 | 0xC,
+        pub commit_size: crate::Ptr = 24 | 0x10,
     }
 }
 
@@ -852,6 +868,21 @@ crate::abi_struct! {
         pub daylight_name: [u16; 32] = 88 | 0x58,
         pub daylight_date: SystemTime = 152 | 0x98,
         pub daylight_bias: i32 = 168 | 0xA8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 44, x86 = 0x2C, no_padding, plain)]
+    /// `REG_TZI_FORMAT`: a time zone's `TZI` value in the registry (Learn,
+    /// `TIME_ZONE_INFORMATION`). kernelbase `timezones.rs` reads it (D1281).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RegTziFormat {
+        pub bias: i32 = 0 | 0x0,
+        pub standard_bias: i32 = 4 | 0x4,
+        pub daylight_bias: i32 = 8 | 0x8,
+        pub standard_date: SystemTime = 12 | 0xC,
+        pub daylight_date: SystemTime = 28 | 0x1C,
     }
 }
 

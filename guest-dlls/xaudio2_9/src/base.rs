@@ -4,26 +4,28 @@
 use guest_common::field;
 use nt_types::abi::{Guid as AbiGuid, IUnknownVtbl};
 use nt_types::window::{self as op};
-use nt_types::{NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, RawCall, Sysno, narrow, wide};
 use xaudio2::guid::Guid;
 
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, Pod, vtbl};
+use crate::ptr::{self, GuestPtr, PTR_BYTES, Pod, read_ptr, vtbl, write_ptr};
 
 /// A vtable on the heap holding `fns`, built once, at attach, for the
 /// rest of the process; 0 without memory. For the interfaces whose vtable
 /// `nt_types::abi` does not define (XAudio2's voices, IXAudio2, IXAPO);
 /// the others are [`vtable_of`]'s.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
+    HeapBlock::new_zeroed(PTR_BYTES * fns.len() as u64).map_or(0, |v| {
+        for (i, &f) in fns.iter().enumerate() {
+            write_ptr(v.addr() + PTR_BYTES * i as u64, f);
+        }
         v.into_raw()
     })
 }
 
 /// The vtable `v`, one of `nt_types::abi`'s SDK vtable structs (its slots
-/// by name), on the heap as [`vtable`] makes one: the same block of 8
-/// bytes a method, written whole before anyone has its address.
+/// by name), on the heap as [`vtable`] makes one: the same block of a
+/// pointer a method, written whole before anyone has its address.
 pub fn vtable_of<V: Pod>(v: V) -> u64 {
     HeapBlock::new_zeroed(size_of::<V>() as u64).map_or(0, |b| {
         GuestPtr::<V>::new(b.addr()).write(v);
@@ -33,7 +35,7 @@ pub fn vtable_of<V: Pod>(v: V) -> u64 {
 
 /// The IUnknown part of a vtable of this DLL's.
 pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl {
-    IUnknownVtbl { query_interface, add_ref, release }
+    IUnknownVtbl { query_interface: narrow(query_interface), add_ref: narrow(add_ref), release: narrow(release) }
 }
 
 /// Method `slot` of the object `o`: element `slot` of its vtable's
@@ -42,13 +44,13 @@ pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl
 /// IXAudio2EngineCallback have no IUnknown); the COM interfaces this DLL
 /// calls are reached through their `nt_types::abi` vtables.
 pub fn method(o: u64, slot: usize) -> u64 {
-    GuestPtr::<u64>::new(GuestPtr::<u64>::new(o).read()).add(slot).read()
+    read_ptr(read_ptr(o) + PTR_BYTES * slot as u64)
 }
 
 /// `IUnknown::Release` on `o` (0: nothing).
 pub fn release(o: u64) {
     if o != 0 {
-        ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
+        ptr::call1(wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
     }
 }
 

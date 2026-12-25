@@ -19,9 +19,12 @@ mod focus;
 mod geometry;
 mod hooks;
 mod iconfile;
+mod idle;
 mod imports;
+mod inject;
 mod keyboard;
 mod listbox;
+mod mdi;
 mod menu;
 mod mouse;
 mod msgbox;
@@ -1082,7 +1085,8 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
     let operation = if get { op::GET } else { op::PEEK };
     let remove = get || flags & 1 != 0;
     // GetMessage tells WH_FOREGROUNDIDLE before it waits (D442).
-    let idle_hook = || get && hooks::installed(hooks::WH_FOREGROUNDIDLE);
+    // The first wait also ends WaitForInputIdle (D1201).
+    let idle_hook = || get && (hooks::installed(hooks::WH_FOREGROUNDIDLE) || idle::untold());
     let mut idle = idle_hook();
     let mut receipt = NO_RECEIPT;
     loop {
@@ -1113,7 +1117,10 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
             }
             rec::IDLE => {
                 idle = false;
-                foreground_idle();
+                idle::tell();
+                if hooks::installed(hooks::WH_FOREGROUNDIDLE) {
+                    foreground_idle();
+                }
             }
             // The caret's blink: user32's own timer (M9 Task 26, D369).
             rec::CARET => cursor::caret_blink(),
@@ -1137,7 +1144,12 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
                 }
                 return v;
             }
-            _ => return v,
+            _ => {
+                if v == 0 && !get {
+                    idle::tell();
+                }
+                return v;
+            }
         }
     }
 }

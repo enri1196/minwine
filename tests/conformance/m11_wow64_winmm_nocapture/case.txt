@@ -1,0 +1,7 @@
+# D1189, self-checking (tests/guest-progs/m11_wow64_winmm_nocapture.c): waveIn without a
+# recording device and mciSendCommand without an MCI driver. Nothing is
+# recorded or played.
+exe = m11_wow64_winmm_nocapture.exe
+since = M11
+oracle = no
+profiles = no-display

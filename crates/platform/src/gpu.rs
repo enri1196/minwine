@@ -151,6 +151,21 @@ pub fn nvidia_version(root: &Path) -> Option<String> {
         .map(|v| v.to_string())
 }
 
+/// Candidate directories below `root` where NVIDIA's Linux driver installs
+/// its Windows PE NGX libraries (`_nvngx.dll`, `nvngx.dll`).
+const NVIDIA_NGX_DIRS: [&str; 4] = [
+    "usr/lib/nvidia/wine",
+    "usr/lib64/nvidia/wine",
+    "usr/lib/x86_64-linux-gnu/nvidia/wine",
+    "run/opengl-driver/lib/nvidia/wine",
+];
+
+/// Directory holding the host NVIDIA driver's Windows PE NGX libraries
+/// (`_nvngx.dll`), below `root` (`/` on the host, a faked tree in tests).
+pub fn nvidia_ngx_dir(root: &Path) -> Option<PathBuf> {
+    NVIDIA_NGX_DIRS.into_iter().map(|rel| root.join(rel)).find(|dir| dir.join("_nvngx.dll").is_file())
+}
+
 /// The test variable naming a file that stands for the host's cards
 /// (tests only, as `MINWINE_TEST_GAMEPADS`): conformance cases describe an
 /// AMD or NVIDIA host on any machine with it.
@@ -366,6 +381,18 @@ mod tests {
         fs::create_dir_all(root.join("sys/module/nvidia")).unwrap();
         fs::write(root.join("sys/module/nvidia/version"), "570.124.04\n").unwrap();
         assert_eq!(nvidia_version(&root).as_deref(), Some("570.124.04"), "sysfs first");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nvidia_ngx_dir_finds_driver_wine_folder() {
+        let root = tmp("ngx");
+        assert_eq!(nvidia_ngx_dir(&root), None);
+        let dir = root.join("usr/lib/nvidia/wine");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(nvidia_ngx_dir(&root), None, "directory without _nvngx.dll is skipped");
+        fs::write(dir.join("_nvngx.dll"), b"MZ").unwrap();
+        assert_eq!(nvidia_ngx_dir(&root), Some(dir));
         let _ = fs::remove_dir_all(&root);
     }
 

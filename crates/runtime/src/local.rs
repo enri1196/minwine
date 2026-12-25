@@ -760,6 +760,8 @@ pub fn map_image_view<H: Host>(
 pub fn unmap_view<H: Host>(vm: &mut Vm<H>, process: Handle, base: u64) -> Result<View<H::Source>, NtStatus> {
     current(process)?;
     match vm.region_at(base) {
+        // Mapped device memory (D1167) is no section's view.
+        Some((rb, _, MemType::Mapped)) if vm.view_at(rb).is_none() => Err(NtStatus::NOT_MAPPED_VIEW),
         Some((rb, _, MemType::Mapped)) => vm.unmap_view(rb, None).map_err(|_| NtStatus::NO_MEMORY),
         Some((rb, _, MemType::Image)) if vm.view_at(rb).is_some() => {
             vm.unmap_view(rb, None).map_err(|_| NtStatus::NO_MEMORY)

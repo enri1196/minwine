@@ -1,0 +1,9 @@
+# m10_gl_pixel_formats in a 32-bit process (D1173,
+# tests/guest-progs/m11_wow64_gl_pixel_formats.c): gdi32's pixel-format functions.
+# Needs `cargo xtask mesa-stage` and a Wayland display.
+# No goldens: it must exit 0 (D49).
+exe = m11_wow64_gl_pixel_formats.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

@@ -326,3 +326,11 @@ pub extern "C" fn _wcsnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
 pub extern "C" fn strtok(s: Ptr, delim: Ptr) -> u64 {
     strtok_in(Vc, nt_types::wide(s), nt_types::wide(delim))
 }
+
+/// `int wctomb(char *dst, wchar_t c)`: the bytes of `c` in msvcrt's own
+/// `LC_CTYPE`; 0 for a NULL `dst` (no shift states); -1 and `EILSEQ` for a
+/// character the locale has not (D1196).
+#[unsafe(no_mangle)]
+pub extern "C" fn wctomb(dst: Ptr, c: u16) -> i32 {
+    crt_text::locale::wctomb_in(Vc, nt_types::wide(dst), c)
+}

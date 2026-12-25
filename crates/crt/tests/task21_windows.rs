@@ -152,10 +152,9 @@ fn native_time_pictures() {
         let mut out = Vec::new();
         crt::nls::format_time(
             |i| pic.get(i).copied().unwrap_or(0),
-            f[2].parse().unwrap(),
-            f[3].parse().unwrap(),
-            f[4].parse().unwrap(),
+            [2, 3, 4].map(|i: usize| f[i].parse().unwrap()),
             u32::from_str_radix(f[1], 16).unwrap(),
+            crt::nls::MARKS,
             &mut |c| out.push(c),
         );
         if out != units(f[6]) {

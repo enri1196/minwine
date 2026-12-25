@@ -8,8 +8,11 @@
 //! changes: a newer registry appends.
 
 #[rustfmt::skip]
-mod table;
+mod layouts;
 pub mod shader_cache;
+#[rustfmt::skip]
+mod table;
+pub mod x86;
 
 pub use table::{BY_NAME, COMMANDS, EXTENSIONS, HEADER_VERSION, REGISTRY, STRUCTURES};
 

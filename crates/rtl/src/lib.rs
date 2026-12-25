@@ -52,12 +52,21 @@
 //!   [`splay`] and [`balanced`], with [`generic_table`], [`avl_table`] and
 //!   [`prefix`] on them; [`hash_table`], [`atom_table`], [`handle_table`],
 //!   [`rw_resource`] and [`zone`]; and [`compress`].
+//! - P04 (D1277): [`codepage`], code page tables; [`localename`]; 8.3 and
+//!   computer names in [`shortname`]; [`strbuf`], growing strings;
+//!   [`regquery`], the registry helpers.
+//! - P08 (D1281): [`aclinfo`], what an ACL says to advapi32;
+//!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
+//!   `IsTextUnicode`.
 
 #![no_std]
 
 pub mod access;
 pub mod account;
 pub mod acl;
+pub mod aclinfo;
+pub mod apiset;
+mod apiset_table;
 pub mod atom;
 pub mod atom_table;
 pub mod avl_table;
@@ -67,7 +76,9 @@ pub mod boundary;
 pub mod bytechar;
 pub mod case;
 pub mod claims;
+pub mod codepage;
 pub mod compress;
+pub mod condition;
 pub mod console;
 pub mod cp1252;
 pub mod cp437;
@@ -86,6 +97,8 @@ pub mod hash;
 pub mod hash_table;
 pub mod heap;
 pub mod idn;
+pub mod image_sum;
+pub mod localename;
 pub mod md4;
 pub mod md5;
 pub mod mem;
@@ -96,23 +109,32 @@ pub mod normalize;
 pub mod number;
 pub mod object_security;
 pub mod path;
+pub mod pathtext;
 pub mod prefix;
 pub mod privilege;
 pub mod procparams;
 pub mod profile;
 pub mod protection;
 pub mod rawsys;
+pub mod regquery;
+pub mod reloc;
 pub mod rw_resource;
+#[rustfmt::skip]
+mod script_data;
+pub mod scripts;
 pub mod sddl;
 pub mod secdesc;
 pub mod secerror;
 pub mod sha1;
+pub mod shortname;
 pub mod sid;
 pub mod sidstr;
 pub mod splay;
 // x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
+pub mod strbuf;
+pub mod textuni;
 pub mod time;
 pub mod tone;
 pub mod uilang;

@@ -20,7 +20,7 @@ pub trait Calls {
     fn import_key(alg: u64, blob_type: &[u16], blob: &[u8]) -> Option<u64>;
     /// `BCryptVerifySignature(key, padding, digest, signature, flags)`,
     /// with a `BCRYPT_PKCS1_PADDING_INFO` naming `pkcs1` when it is given.
-    fn verify(key: u64, pkcs1: Option<&[u16]>, digest: &[u8], signature: &[u8]) -> bool;
+    fn verify(key: u64, pkcs1: Option<&[u16]>, flags: u32, digest: &[u8], signature: &[u8]) -> bool;
     fn destroy_key(key: u64);
 }
 
@@ -40,6 +40,11 @@ const RSA1: u32 = 0x3141_5352;
 const ECS1: u32 = 0x3153_4345;
 const ECS3: u32 = 0x3353_4345;
 const ECS5: u32 = 0x3553_4345;
+
+const BCRYPT_PAD_PKCS1: u32 = 0x2;
+/// With `BCRYPT_PAD_PKCS1`: the `DigestInfo` may be missing (Windows runs'
+/// `rsasign-optional-oid`, D624).
+const BCRYPT_PAD_PKCS1_OPTIONAL_HASH_OID: u32 = 0x10;
 
 const fn wide<const N: usize>(s: &str) -> [u16; N] {
     let b = s.as_bytes();
@@ -205,12 +210,18 @@ impl<C: Calls> Crypto for Cng<C> {
         Some(CngHasher { handle, len: alg.output_len(), ok: true, _c: core::marker::PhantomData })
     }
 
-    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8]) -> bool {
+    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8], bare: bool) -> bool {
         let mut buf = [0u8; BLOB_MAX];
         let Some((handle, blob_type, blob)) = key_blob(key, &mut buf) else { return false };
         let Some(k) = C::import_key(handle, blob_type, blob) else { return false };
-        let pkcs1 = matches!(key, PublicKey::Rsa { .. }).then(|| padding_name(alg));
-        let ok = C::verify(k, pkcs1, digest, signature);
+        let (pkcs1, flags) = match key {
+            PublicKey::Rsa { .. } if bare => {
+                (Some(padding_name(alg)), BCRYPT_PAD_PKCS1 | BCRYPT_PAD_PKCS1_OPTIONAL_HASH_OID)
+            }
+            PublicKey::Rsa { .. } => (Some(padding_name(alg)), BCRYPT_PAD_PKCS1),
+            PublicKey::Ec { .. } => (None, 0),
+        };
+        let ok = C::verify(k, pkcs1, flags, digest, signature);
         C::destroy_key(k);
         ok
     }

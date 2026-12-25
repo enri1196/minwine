@@ -60,6 +60,14 @@ is flagged for review in the pull request.
 - **`_isnanf` is in the 64-bit msvcrt.dll only** (Learn). The export list in
   `api/reference` is of the 64-bit DLL and has it; there is none of the 32-bit one.
 
+- **D1196's 16 functions** are msvcrt's own bodies over `crt-text` now, in place
+  of its forwards to ucrtbase and its own code: `_isnan`, `_itoa`, `_mbstrlen`,
+  `_strdate`, `_strlwr`, `_strtime`, `_strupr`, `_ultoa`, `atol`, `isleadbyte`,
+  `iswalpha`, `iswdigit`, `iswpunct`, `iswspace`, `strtod` and `wcstombs`. No
+  native run had shown any of them. What changes is `strtod`'s grammar (D1322),
+  the wide classes, NULL (`EINVAL` in msvcrt's own `errno`), and `_strlwr` and
+  `_strupr` in a 1252 `LC_CTYPE`. `wctomb` runs on the shared body as well.
+
 ## Choices where Learn and Wine differ, or say nothing
 
 - `strtol` and its kin read "0x" without a digit as the number 0 and stop at the

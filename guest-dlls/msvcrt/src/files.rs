@@ -1,9 +1,11 @@
 //! The file system by name (D119): `_unlink`, `remove`, `rename`,
 //! `_access`, `_chmod`, `_mkdir`, `_rmdir`, `_chdir`, `_getcwd`,
-//! `_fullpath`, `_stat64` and `_utime64`, over kernelbase's wide
+//! `_fullpath`, `_tempnam`, `_stat64` and `_utime64`, over kernelbase's wide
 //! functions. Narrow names are converted with the ANSI code page, as
 //! msvcrt does. An OS error is reported through `_doserrno` and `errno`
 //! (Windows' table); the result is -1, or NULL for the string functions.
+
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use crt::abi::{Stat64, Utimbuf64};
 use crt::fileinfo::{self, stat};
@@ -15,9 +17,9 @@ use nt_types::abi::Win32FileAttributeData;
 use crate::errno::{self, EINVAL, ENOENT, ERANGE};
 use crate::heap;
 use crate::imports::{
-    CloseHandle, CreateDirectoryW, CreateFileW, DeleteFileW, GetCurrentDirectoryW, GetFileAttributesExW,
-    GetFileAttributesW, GetFullPathNameW, GetLastError, GetSystemTimeAsFileTime, MoveFileExW, MultiByteToWideChar,
-    RemoveDirectoryW, SetCurrentDirectoryW, SetFileAttributesW, SetFileTime, WideCharToMultiByte,
+    CloseHandle, CreateDirectoryW, CreateFileW, DeleteFileW, GetCurrentDirectoryW, GetCurrentProcessId,
+    GetFileAttributesExW, GetFileAttributesW, GetFullPathNameW, GetLastError, GetSystemTimeAsFileTime, MoveFileExW,
+    MultiByteToWideChar, RemoveDirectoryW, SetCurrentDirectoryW, SetFileAttributesW, SetFileTime, WideCharToMultiByte,
 };
 use crate::lowio::{self, S_IWRITE};
 
@@ -146,6 +148,58 @@ pub extern "C" fn _chmod(path: Ptr, mode: i32) -> i32 {
         let a = if mode & S_IWRITE != 0 { a & !FILE_ATTRIBUTE_READONLY } else { a | FILE_ATTRIBUTE_READONLY };
         os(SetFileAttributesW(w, a))
     })
+}
+
+/// The attributes of the file named by the narrow string `path`;
+/// `INVALID_ATTRIBUTES` when there is none.
+fn attributes(path: u64) -> u32 {
+    let Some(w) = widen(path) else { return INVALID_ATTRIBUTES };
+    let a = GetFileAttributesW(w);
+    heap::release(w);
+    a
+}
+
+/// `char *_tempnam(const char *dir, const char *prefix)`: a name nothing has
+/// yet, in the directory `TMP` names, else `dir`, else `P_tmpdir` (the root of
+/// the current drive), whichever is there first (Learn). The number after the
+/// prefix counts from the process id (inferred). The caller frees the block.
+#[unsafe(no_mangle)]
+pub extern "C" fn _tempnam(dir: Ptr, prefix: Ptr) -> u64 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let is_dir = |p: &u64| {
+        let a = if *p == 0 { INVALID_ATTRIBUTES } else { attributes(*p) };
+        a != INVALID_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY != 0
+    };
+    let tmp = crate::startup::getenv(nt_types::narrow(c"TMP".as_ptr() as u64));
+    let dir = [tmp, nt_types::wide(dir)].into_iter().find(is_dir).unwrap_or(c"".as_ptr() as u64);
+    let prefix = if prefix == 0 { c"".as_ptr() as u64 } else { nt_types::wide(prefix) };
+    let mut n = ptr::strlen(dir) as u64;
+    if n > 0 && GuestPtr::<u8>::new(dir + n - 1).read() == b'\\' {
+        n -= 1;
+    }
+    let p = ptr::strlen(prefix) as u64;
+    // The backslash, ten digits and the terminator.
+    let name = heap::alloc(n + p + 12, false);
+    if name == 0 {
+        errno::set(errno::ENOMEM);
+        return 0;
+    }
+    ptr::copy(name, dir, n);
+    GuestPtr::<u8>::new(name + n).write(b'\\');
+    ptr::copy(name + n + 1, prefix, p);
+    let digits = GuestPtr::<u8>::new(name + n + 1 + p);
+    let first = GetCurrentProcessId();
+    loop {
+        let v = first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
+        let len = v.checked_ilog10().unwrap_or(0) as usize + 1;
+        for i in 0..len {
+            digits.add(i).write(b'0' + (v / 10u32.pow((len - 1 - i) as u32) % 10) as u8);
+        }
+        digits.add(len).write(0);
+        if attributes(name) == INVALID_ATTRIBUTES {
+            return name;
+        }
+    }
 }
 
 /// Copy the wide string `w` to `buf` of `size` bytes in the ANSI code

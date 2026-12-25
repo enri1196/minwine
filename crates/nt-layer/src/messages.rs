@@ -71,7 +71,20 @@ pub struct Message {
     /// A pointer record not yet completed (D430): `x` and `y` then wait
     /// for the hit test.
     pub pointer: Option<crate::mouse::Pointer>,
+    /// An injected key's (D1208): what its message does not carry.
+    pub injected: Option<InjectedKey>,
 }
+
+/// What an injected key message leaves out (D1208).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InjectedKey {
+    /// The virtual key, the left or right one for Shift, Ctrl and Alt.
+    pub vk: u8,
+    /// The UTF-16 unit of a KEYEVENTF_UNICODE key (VK_PACKET), for
+    /// TranslateMessage.
+    pub unit: u16,
+}
+
 impl Message {
     /// The program's `MSG`: the hole at 12 and `lPrivate` zero.
     pub fn bytes(&self) -> [u8; Msg::SIZE] {
@@ -501,7 +514,11 @@ impl Queues {
     /// `si-repeat-b`: three downs, one WM_KEYDOWN 0x00300003).
     pub fn input(&mut self, tid: u32, m: Message, now: u64) -> Result<(), u32> {
         let q = self.q(tid).ok_or(1444u32)?;
-        let repeat = m.lparam & (1 << 30) != 0 && matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        // Two units of KEYEVENTF_UNICODE are never one message (r1
+        // `si-unicode-surrogates`).
+        let repeat = m.lparam & (1 << 30) != 0
+            && matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+            && m.wparam != u64::from(keyboard::layout::VK_PACKET);
         if let Some(last) = q.input.back_mut()
             && repeat
             && last.message == m.message

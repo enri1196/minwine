@@ -17,8 +17,8 @@
 //! - `Node` and `LargePage` are 0: the host's huge pages are not the
 //!   program's.
 //!
-//! The class numbers, the statuses and the check order are inferred, not
-//! observed.
+//! A native run shows the statuses for short lengths and for memory without
+//! a file (D1159); the check order is inferred.
 
 use std::sync::Mutex;
 
@@ -130,7 +130,7 @@ impl Answer {
 /// `MemoryWorkingSetInformation`: the number of pages, then a block for
 /// each, ascending. A buffer too short gets the number alone, with
 /// `STATUS_INFO_LENGTH_MISMATCH` (`QueryWorkingSet`'s `ERROR_BAD_LENGTH`,
-/// Learn).
+/// Learn) and no `ReturnLength` (D1159).
 pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle, w: Width, a: Answer) -> NtStatus {
     let word = w.word() as u64;
     let run = || -> Result<NtStatus, NtStatus> {
@@ -153,8 +153,10 @@ pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle,
             })
             .map_err(host_status)?;
         let status = if count <= room { NtStatus::SUCCESS } else { NtStatus::INFO_LENGTH_MISMATCH };
+        let mut a = a;
         if !status.is_success() {
             blocks.clear();
+            a.return_length = None;
         }
         let words = std::iter::once(count).chain(blocks);
         let data = words.flat_map(|v| v.to_le_bytes().into_iter().take(w.word())).collect();
@@ -165,19 +167,21 @@ pub fn query<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle,
 
 /// `MemoryWorkingSetExInformation`: the attributes of the page holding each
 /// entry's address, 0 (not valid) for one that is not in the working set.
-/// The length is a whole number of entries, at least one.
+/// The length is of one entry at least, and what is left of it after the last
+/// whole one is not used (D1159).
 pub fn query_ex<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Handle, w: Width, a: Answer) -> NtStatus {
     // The address and the attributes.
     let entry = 2 * w.word() as u64;
     let run = || -> Result<NtStatus, NtStatus> {
         current(process)?;
-        if a.length == 0 || !a.length.is_multiple_of(entry) {
+        if a.length < entry {
             return Err(NtStatus::INFO_LENGTH_MISMATCH);
         }
+        let length = a.length - a.length % entry;
         if !a.buffer.is_multiple_of(w.word() as u64) {
             return Err(NtStatus::DATATYPE_MISALIGNMENT);
         }
-        let end = a.buffer.checked_add(a.length).ok_or(NtStatus::ACCESS_VIOLATION)?;
+        let end = a.buffer.checked_add(length).ok_or(NtStatus::ACCESS_VIOLATION)?;
         let mut at = a.buffer;
         let mut chunk = Vec::new();
         while at < end {
@@ -204,7 +208,7 @@ pub fn query_ex<H: Host>(vm: &Mutex<Vm<H>>, mem: &dyn GuestMemory, process: Hand
             at += chunk.len() as u64;
         }
         if let Some(rl) = a.return_length {
-            mem.write_u64(rl.addr(), a.length)?;
+            mem.write_u64(rl.addr(), length)?;
         }
         Ok(NtStatus::SUCCESS)
     };
@@ -239,7 +243,7 @@ pub fn mapped<H: Host>(vm: &Vm<H>, address: u64) -> Result<Mapped, NtStatus> {
 /// `MemoryMappedFilenameInformation`: `name`'s DOS path in device form, as a
 /// `UNICODE_STRING` with its text, NUL-terminated, after it. A buffer short
 /// of the structure is `STATUS_INFO_LENGTH_MISMATCH`, one short of the name
-/// `STATUS_BUFFER_OVERFLOW`, both with nothing but the size written.
+/// `STATUS_BUFFER_OVERFLOW`, both with nothing but the size written (D1159).
 pub fn file_name<H: Host>(
     vm: &Mutex<Vm<H>>,
     mem: &dyn GuestMemory,
@@ -249,10 +253,7 @@ pub fn file_name<H: Host>(
 ) -> NtStatus {
     let run = || -> Result<NtStatus, NtStatus> {
         current(process)?;
-        if a.length < UNICODE_STRING {
-            return Err(NtStatus::INFO_LENGTH_MISMATCH);
-        }
-        if !a.buffer.is_multiple_of(8) {
+        if a.length >= UNICODE_STRING && !a.buffer.is_multiple_of(8) {
             return Err(NtStatus::DATATYPE_MISALIGNMENT);
         }
         let what = mapped(&lock(vm), address)?;
@@ -261,12 +262,11 @@ pub fn file_name<H: Host>(
         let bytes = u16::try_from(2 * units.len()).ok().filter(|n| *n < u16::MAX - 1).ok_or(NtStatus::NAME_TOO_LONG)?;
         let needed = UNICODE_STRING + u64::from(bytes) + 2;
         if a.length < needed {
-            return Ok(match a.return_length {
-                Some(rl) => {
-                    mem.write_u64(rl.addr(), needed).map_or(NtStatus::ACCESS_VIOLATION, |()| NtStatus::BUFFER_OVERFLOW)
-                }
-                None => NtStatus::BUFFER_OVERFLOW,
-            });
+            if let Some(rl) = a.return_length {
+                mem.write_u64(rl.addr(), needed)?;
+            }
+            let short = a.length < UNICODE_STRING;
+            return Err(if short { NtStatus::INFO_LENGTH_MISMATCH } else { NtStatus::BUFFER_OVERFLOW });
         }
         let mut data = to_bytes(&UnicodeString {
             length: bytes,
@@ -330,6 +330,7 @@ mod tests {
         // Short of one page: the number alone.
         m.write(BUF + 8, &[0xAB; 8]).unwrap();
         assert_eq!(query(&vm, &m, ME, Width::X64, answer(BUF, 23)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(m.read_pod(LEN).unwrap(), 24, "not written");
         assert_eq!((word(&m, 0), word(&m, 1)), (2, 0xABAB_ABAB_ABAB_ABAB));
     }
 
@@ -400,7 +401,9 @@ mod tests {
         assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(AT.addr(), 24)), NtStatus::SUCCESS);
         assert_eq!(u32s(6), [at as u32 + 5, 1 | 4 << 4, next, 1 | 2 << 1 | 2 << 4 | 1 << 15, u32::MAX, 0]);
         assert_eq!(m.read_pod(LEN).unwrap(), 24);
-        assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(BUF, 12)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(BUF, 7)), NtStatus::INFO_LENGTH_MISMATCH);
+        assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(BUF, 12)), NtStatus::SUCCESS);
+        assert_eq!(m.read_pod(LEN).unwrap(), 8);
         assert_eq!(query_ex(&vm, &m, ME, Width::X86, answer(BUF + 1, 8)), NtStatus::DATATYPE_MISALIGNMENT);
     }
 
@@ -409,8 +412,13 @@ mod tests {
         let (vm, m, _) = setup();
         let q = |h, b, l| query_ex(&vm, &m, h, Width::X64, answer(b, l));
         assert_eq!(q(Handle(4), BUF, 16), NtStatus::INVALID_HANDLE);
-        for l in [0, 8, 17] {
+        for l in [0, 1, 8, 15] {
             assert_eq!(q(ME, BUF, l), NtStatus::INFO_LENGTH_MISMATCH, "{l}");
+        }
+        m.write(BUF, &[0xAB; 40]).unwrap();
+        for l in [16, 17, 24, 31] {
+            assert_eq!(q(ME, BUF, l), NtStatus::SUCCESS, "{l}");
+            assert_eq!((word(&m, 1), word(&m, 3)), (0, 0xABAB_ABAB_ABAB_ABAB), "one entry");
         }
         assert_eq!(q(ME, BUF + 1, 16), NtStatus::DATATYPE_MISALIGNMENT);
         assert_eq!(q(ME, 0, 16), NtStatus::ACCESS_VIOLATION);
@@ -454,7 +462,11 @@ mod tests {
         assert_eq!(q(ME, paged, BUF, 0x200), NtStatus::FILE_INVALID);
         // Bad arguments.
         assert_eq!(q(Handle(0), image, BUF, 0x200), NtStatus::INVALID_HANDLE);
-        assert_eq!(q(ME, image, BUF, 15), NtStatus::INFO_LENGTH_MISMATCH);
+        for l in [0, 15] {
+            m.write(LEN.addr(), &[0; 8]).unwrap();
+            assert_eq!(q(ME, image, BUF, l), NtStatus::INFO_LENGTH_MISMATCH);
+            assert_eq!(m.read_pod(LEN).unwrap(), 16 + 54);
+        }
         m.write(LEN.addr(), &[0; 8]).unwrap();
         assert_eq!(q(ME, image, BUF, 16 + 53), NtStatus::BUFFER_OVERFLOW);
         assert_eq!(m.read_pod(LEN).unwrap(), 16 + 54);

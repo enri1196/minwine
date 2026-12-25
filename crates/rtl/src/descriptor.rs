@@ -260,6 +260,49 @@ pub fn of_aces<'a>(
     Ok(at)
 }
 
+/// The rights a holder needs to query (`READ_CONTROL`) or set (`WRITE_DAC`,
+/// `WRITE_OWNER`) parts of a descriptor, and for the system ACL
+/// (`ACCESS_SYSTEM_SECURITY`).
+const READ_CONTROL: u32 = 0x0002_0000;
+const WRITE_DAC: u32 = 0x0004_0000;
+const WRITE_OWNER: u32 = 0x0008_0000;
+const SYSTEM_SECURITY: u32 = 0x0100_0000;
+/// `PROTECTED_DACL_SECURITY_INFORMATION` and its three relatives.
+pub const PROTECTED_DACL: u32 = 0x8000_0000;
+pub const PROTECTED_SACL: u32 = 0x4000_0000;
+pub const UNPROTECTED_DACL: u32 = 0x2000_0000;
+pub const UNPROTECTED_SACL: u32 = 0x1000_0000;
+
+/// `QuerySecurityAccessMask`: what querying the parts `info` names takes, by
+/// the table of Learn's `SECURITY_INFORMATION`. That table lacks the trust
+/// label and the access filter: they are taken as the label (inferred).
+pub const fn query_access(info: u32) -> u32 {
+    let mut access = 0;
+    if info & (OWNER | GROUP | DACL | LABEL | ATTRIBUTE | SCOPE | TRUST_LABEL | ACCESS_FILTER | BACKUP) != 0 {
+        access |= READ_CONTROL;
+    }
+    if info & (SACL | BACKUP) != 0 {
+        access |= SYSTEM_SECURITY;
+    }
+    access
+}
+
+/// `SetSecurityAccessMask`: what setting them takes, by the same table; the
+/// trust label and the access filter are taken as the DACL (inferred).
+pub const fn set_access(info: u32) -> u32 {
+    let mut access = 0;
+    if info & (OWNER | GROUP | LABEL | BACKUP) != 0 {
+        access |= WRITE_OWNER;
+    }
+    if info & (DACL | ATTRIBUTE | PROTECTED_DACL | UNPROTECTED_DACL | TRUST_LABEL | ACCESS_FILTER | BACKUP) != 0 {
+        access |= WRITE_DAC;
+    }
+    if info & (SACL | SCOPE | PROTECTED_SACL | UNPROTECTED_SACL | BACKUP) != 0 {
+        access |= SYSTEM_SECURITY;
+    }
+    access
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -364,5 +407,21 @@ mod tests {
         assert_eq!(run(&[e(0, 0x40)], &mut |_, _| {}), Err(NtStatus::INVALID_PARAMETER));
         let bad = AceData { sid: &[2; 12], ..e(0, 0) };
         assert_eq!(run(&[bad], &mut |_, _| {}), Err(NtStatus::INVALID_SID));
+    }
+
+    #[test]
+    fn access_masks() {
+        assert_eq!((query_access(0), set_access(0)), (0, 0));
+        assert_eq!(query_access(OWNER | DACL), 0x2_0000);
+        assert_eq!(query_access(SACL), 0x100_0000);
+        assert_eq!(query_access(LABEL | SACL), 0x102_0000);
+        assert_eq!(query_access(PROTECTED_DACL), 0);
+        assert_eq!(set_access(OWNER), 0x8_0000);
+        assert_eq!(set_access(LABEL), 0x8_0000);
+        assert_eq!(set_access(DACL | PROTECTED_DACL), 0x4_0000);
+        assert_eq!(set_access(ATTRIBUTE), 0x4_0000);
+        assert_eq!(set_access(SCOPE), 0x100_0000);
+        assert_eq!(set_access(BACKUP), 0x10C_0000);
+        assert_eq!(query_access(BACKUP), 0x102_0000);
     }
 }

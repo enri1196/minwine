@@ -680,3 +680,33 @@ fn image_views_of_other_machines_and_stripped_images() {
     assert_eq!(t.map(h, 0x7000_0000, 0, PAGE_READONLY), NtStatus::CONFLICTING_ADDRESSES);
     assert_eq!(t.views(), 2);
 }
+
+/// D1167: the ranges Vulkan's mapped memory takes in a 32-bit process.
+#[test]
+fn mapped_device_memory_is_an_allocation_below_the_limit() {
+    use vulkan::low_memory::Space;
+    let t = S::new("device-memory");
+    t.rt.with_vm(|vm| vm.set_limit32(0x7FFF_0000));
+    let space = crate::vulkan::x86::ProcessSpace(&*t.rt);
+    assert_eq!((space.limit(), space.granularity()), (0x7FFF_0000, 0x1_0000));
+    let base = space.take(0x3000).unwrap();
+    assert!(base + 0x3000 <= 0x7FFF_0000 && base.is_multiple_of(0x1_0000));
+    assert_eq!(t.query(base + 0x1000), (base, PAGE_READWRITE, 0x2000, MEM_COMMIT, PAGE_READWRITE, MEM_MAPPED));
+    // The program neither frees it nor places anything over it.
+    assert_eq!(t.free(base, 0, MEM_RELEASE), NtStatus::UNABLE_TO_DELETE_SECTION);
+    assert_eq!(t.unmap(base), NtStatus::NOT_MAPPED_VIEW);
+    assert_eq!(t.alloc(base, 0x1000, MEM_RESERVE, PAGE_READWRITE), NtStatus::CONFLICTING_ADDRESSES);
+    assert_eq!(t.query(base).3, MEM_COMMIT);
+    assert_eq!(space.take(0x8000_0000), None, "no room below the limit");
+    space.give_back(base);
+    assert_eq!(t.query(base).3, MEM_FREE);
+    // 10,000 maps leave the address space as it was.
+    let regions = || t.rt.with_vm(|vm| vm.regions().collect::<Vec<_>>());
+    let before = regions();
+    for _ in 0..10_000 {
+        let at = space.take(0x8_0000).unwrap();
+        assert_eq!(at, base);
+        space.give_back(at);
+    }
+    assert_eq!(regions(), before);
+}

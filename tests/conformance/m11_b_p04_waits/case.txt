@@ -1,0 +1,5 @@
+# M11, D1277 (tests/guest-progs/m11_b_p04_waits.c): registered waits and work items.
+exe = m11_b_p04_waits.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

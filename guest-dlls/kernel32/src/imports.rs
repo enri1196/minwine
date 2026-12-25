@@ -62,6 +62,13 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64;
     fn UnmapViewOfFile(address: Ptr) -> u32;
     fn CreateFileA(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
+    fn SearchPathA(path: Ptr, name: Ptr, ext: Ptr, n: u32, buf: Ptr, part: Ptr) -> u32;
+    fn GetFullPathNameA(name: Ptr, n: u32, buf: Ptr, part: Ptr) -> u32;
+    fn DeleteFileA(name: Ptr) -> u32;
+    fn GetDriveTypeA(root: Ptr) -> u32;
+    fn GetFileTime(file: SPtr, created: Ptr, accessed: Ptr, written: Ptr) -> u32;
+    fn FileTimeToLocalFileTime(from: Ptr, to: Ptr) -> u32;
+    fn FileTimeToDosDateTime(time: Ptr, date: Ptr, dos_time: Ptr) -> u32;
     fn CreateTimerQueueTimer(
         out: Ptr,
         queue: Ptr,
@@ -99,9 +106,23 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         pi: Ptr,
     ) -> u32;
     fn GetFileType(file: SPtr) -> u32;
+    fn GetProcessMitigationPolicy(process: SPtr, policy: u32, buffer: Ptr, length: Ptr) -> u32;
     fn GetNumaHighestNodeNumber(highest: Ptr) -> u32;
     fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32;
     fn GlobalMemoryStatusEx(status: Ptr) -> u32;
+    fn GetLocaleInfoW(lcid: u32, lctype: u32, buf: Ptr, cch: i32) -> i32;
+    fn LocaleNameToLCID(name: Ptr, flags: u32) -> u32;
+    fn LCIDToLocaleName(lcid: u32, name: Ptr, cch: i32, flags: u32) -> i32;
+    fn EnumCalendarInfoExEx(callback: Ptr, name: Ptr, calendar: u32, reserved: Ptr, kind: u32, lparam: SPtr) -> u32;
+    fn EnumDateFormatsExEx(callback: Ptr, name: Ptr, flags: u32, lparam: SPtr) -> u32;
+    fn EnumTimeFormatsEx(callback: Ptr, name: Ptr, flags: u32, lparam: SPtr) -> u32;
+    fn GetCalendarInfoW(lcid: u32, calendar: u32, kind: u32, buf: Ptr, cch: i32, value: Ptr) -> i32;
+    fn SetCalendarInfoW(lcid: u32, calendar: u32, kind: u32, data: Ptr) -> u32;
+    fn SetLocaleInfoW(lcid: u32, lctype: u32, data: Ptr) -> u32;
+    fn GetGeoInfoW(location: i32, kind: u32, buf: Ptr, cch: i32, langid: u16) -> i32;
+    fn GetNumberFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn GetDurationFormatEx(name: Ptr, flags: u32, time: Ptr, total: u64, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
 }
 
 // kernel32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

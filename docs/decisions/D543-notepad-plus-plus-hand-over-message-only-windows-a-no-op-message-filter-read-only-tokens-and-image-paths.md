@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M10
-- **Amended by:** D544, D738, D794, D798, D1138
+- **Amended by:** D544, D738, D794, D798, D1138, D1220
 - **Superseded by:** —
 
 **Decision.** The user accepted the launcher plan's Draft E on 2026-11-28.

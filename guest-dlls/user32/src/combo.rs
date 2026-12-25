@@ -22,7 +22,8 @@ use controls::boxtext::{
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{
-    ComboBoxInfo, CompareItemStruct, CreateStructW, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, TextMetricW,
+    ComboBoxInfo, CompareItemStruct, CreateStructW, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, Msg,
+    TextMetricW,
 };
 use nt_types::window as op;
 use nt_types::{Ptr, SPtr};
@@ -129,6 +130,7 @@ const ES_AUTOHSCROLL: u32 = 0x80;
 const ES_OEMCONVERT: u32 = 0x400;
 const ES_UPPERCASE: u32 = 0x8;
 const ES_LOWERCASE: u32 = 0x10;
+const DLGC_WANTMESSAGE: u64 = 0x4;
 const CB_ERR: u64 = u64::MAX;
 const INVALID_COMBOBOX_MESSAGE: u32 = 1422;
 const INVALID_PARAMETER: u32 = 87;
@@ -821,9 +823,10 @@ fn child_command(h: u64, wp: u64, lp: u64) {
                 notify(h, CBN_SETFOCUS);
             }
             0x200 => {
+                // Not for a simple combo box (Learn, CBN_SELENDCANCEL).
                 if st.flags & DROPPED != 0 {
                     close_up(h, false, false);
-                } else {
+                } else if kind(style_of(h)) != CBS_SIMPLE {
                     notify(h, CBN_SELENDCANCEL);
                 }
                 if let Some(mut st) = load(h) {
@@ -842,8 +845,7 @@ fn child_command(h: u64, wp: u64, lp: u64) {
                 // dropped list's choice waits for its close.
                 if st.flags & DROPPED == 0 {
                     if kind(style_of(h)) == CBS_SIMPLE {
-                        selection_shown(h);
-                        notify(h, CBN_SELCHANGE);
+                        closed_change(h);
                     }
                 } else if st.edit != 0 && st.flags & CHOOSING == 0 {
                     edit_from_item(&st, cursel(&st));
@@ -857,8 +859,9 @@ fn child_command(h: u64, wp: u64, lp: u64) {
 
 // ------------------------------------------------------------ keys and mouse
 
-/// A key changed a closed drop-down's selection: CBN_SELENDOK, then
-/// CBN_SELCHANGE (M9 Task 27 r3 cc-combo-down-closed, cc-combo-type-d).
+/// The user changed the selection of a list that is not dropped down:
+/// CBN_SELENDOK, then CBN_SELCHANGE (M9 Task 27 r3 cc-combo-down-closed,
+/// cc-combo-type-d; Learn, CBN_SELENDOK, for a simple combo box, D1235).
 fn closed_change(h: u64) {
     selection_shown(h);
     notify(h, CBN_SELENDOK);
@@ -876,55 +879,96 @@ fn dropped_change(h: u64) {
     notify(h, CBN_SELCHANGE);
 }
 
-fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
-    let Some(st) = load(h) else { return 0 };
-    let dropped = st.flags & DROPPED != 0;
-    match wp {
-        // F4 drops or closes; closing so accepts (r3 cc-combo-f4-again:
-        // CBN_SELENDOK, CBN_CLOSEUP).
-        0x73 => {
-            if dropped {
-                close_up(h, true, false);
-            } else {
-                drop_down(h, true);
-            }
-            0
-        }
-        0x0D if dropped => {
-            close_up(h, true, false);
-            0
-        }
-        0x1B if dropped => {
-            close_up(h, false, false);
-            0
-        }
-        0x21..=0x28 => {
-            if dropped || st.edit == 0 || kind(style_of(h)) == CBS_SIMPLE {
-                let before = cursel(&st);
-                send(st.list, WM_KEYDOWN, wp, lp);
-                if cursel(&st) != before {
-                    if dropped {
-                        dropped_change(h);
-                    } else if kind(style_of(h)) == CBS_SIMPLE {
-                        selection_shown(h);
-                        notify(h, CBN_SELCHANGE);
-                    } else {
-                        closed_change(h);
-                    }
-                }
-            } else {
-                // The edit's own keys, the list moved by Up and Down.
-                let before = cursel(&st);
-                send(st.list, WM_KEYDOWN, wp, lp);
-                if cursel(&st) != before {
-                    selection_shown(h);
-                    notify(h, CBN_SELCHANGE);
-                }
-            }
-            0
-        }
-        _ => crate::DefWindowProcW(nt_types::narrow(h), WM_KEYDOWN, nt_types::narrow(wp), nt_types::narrow(lp)),
+/// F4, Alt+Up and Alt+Down drop the list or close it; closing so accepts (r3
+/// cc-combo-f4-again, cc-combo-alt-up: CBN_SELENDOK, CBN_CLOSEUP).
+fn toggle(h: u64) {
+    if load(h).is_some_and(|s| s.flags & DROPPED != 0) {
+        close_up(h, true, false);
+    } else {
+        drop_down(h, true);
     }
+}
+
+/// A key moves the list's selection. A simple combo box hears of it from its
+/// list, as of the mouse ([`child_command`]).
+fn list_key(h: u64, wp: u64, lp: u64) {
+    let Some(st) = load(h) else { return };
+    let before = cursel(&st);
+    send(st.list, WM_KEYDOWN, wp, lp);
+    if cursel(&st) == before || kind(style_of(h)) == CBS_SIMPLE {
+        return;
+    }
+    if st.flags & DROPPED != 0 {
+        dropped_change(h);
+    } else {
+        closed_change(h);
+    }
+}
+
+/// The combo box's keys, whether it has the focus or its edit control; false
+/// for a key that is not its own (now).
+fn on_key(h: u64, wp: u64, lp: u64) -> bool {
+    let Some(st) = load(h) else { return false };
+    let dropped = st.flags & DROPPED != 0;
+    let extended = st.flags & EXTENDED_UI != 0;
+    match wp {
+        // The extended user interface has no F4, and Down drops the list
+        // (Learn, CB_SETEXTENDEDUI).
+        0x73 if extended => {}
+        0x73 => toggle(h),
+        0x28 if extended && !dropped => drop_down(h, true),
+        0x0D | 0x1B if dropped => close_up(h, wp == 0x0D, false),
+        // Page Up, Page Down, Up and Down.
+        0x21 | 0x22 | 0x26 | 0x28 => list_key(h, wp, lp),
+        // End, Home, Left and Right move an edit control's caret (inferred).
+        0x23..=0x25 | 0x27 if st.edit == 0 => list_key(h, wp, lp),
+        _ => return false,
+    }
+    true
+}
+
+/// The combo box whose edit control `edit` is: its parent, if that says so (a
+/// program may have moved the edit control away).
+fn of_edit(edit: u64) -> Option<u64> {
+    let h = crate::state::GetParent(nt_types::narrow(edit));
+    let mut info = ComboBoxInfo { cb_size: size_of::<ComboBoxInfo>() as u32, ..ComboBoxInfo::default() };
+    let p = GuestPtr::of(&mut info);
+    let ok = h != 0 && send(h, CB_GETCOMBOBOXINFO, 0, p.addr()) != 0;
+    (ok && field!(p, ComboBoxInfo.hwnd_item).read() == nt_types::narrow(edit)).then_some(h)
+}
+
+/// WM_KEYDOWN or WM_SYSKEYDOWN (`m`) of a combo box's edit control, which
+/// passes certain keys on (Learn, "Default Combo Box Behavior": such as Up,
+/// Down and F4); false for a key that stays with it (D1235).
+pub(crate) fn edit_key(edit: u64, m: u32, wp: u64, lp: u64) -> bool {
+    match (m, wp) {
+        (WM_KEYDOWN, 0x0D | 0x1B | 0x21 | 0x22 | 0x26 | 0x28 | 0x73) => {
+            of_edit(edit).is_some_and(|h| on_key(h, wp, lp))
+        }
+        (WM_SYSKEYDOWN, 0x26 | 0x28) => of_edit(edit).map(toggle).is_some(),
+        _ => false,
+    }
+}
+
+/// What WM_GETDLGCODE adds for the message at `msg`: RETURN and ESC are the
+/// combo box's while its list is dropped, not the dialog's default button's
+/// and Cancel's (DLGC_WANTMESSAGE; inferred, D1235).
+fn dlgcode(h: u64, msg: u64) -> u64 {
+    let own = returns_or_escapes(msg) && load(h).is_some_and(|s| s.flags & DROPPED != 0);
+    if own { DLGC_WANTMESSAGE } else { 0 }
+}
+
+fn returns_or_escapes(msg: u64) -> bool {
+    let p = GuestPtr::<Msg>::new(msg);
+    msg != 0 && field!(p, Msg.message).read() == WM_KEYDOWN && matches!(field!(p, Msg.w_param).read(), 0x0D | 0x1B)
+}
+
+/// [`dlgcode`] for a combo box's edit control.
+pub(crate) fn edit_dlgcode(edit: u64, msg: u64) -> u64 {
+    if !returns_or_escapes(msg) {
+        return 0;
+    }
+    of_edit(edit).map_or(0, |h| dlgcode(h, msg))
 }
 
 fn mouse_xy(lp: u64) -> (i32, i32) {
@@ -961,7 +1005,7 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         // DLGC_WANTCHARS | DLGC_WANTARROWS (run r3 ctl-dlgcode-combo-* 0x81).
-        WM_GETDLGCODE => 0x81,
+        WM_GETDLGCODE => 0x81 | dlgcode(h, lp),
         WM_PAINT => {
             paint(h);
             0
@@ -1038,24 +1082,31 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             if parent != 0 { send(parent, m, wp, lp) } else { crate::draw::default_ctlcolor(m, wp) }
         }
         WM_DRAWITEM | WM_MEASUREITEM | WM_DELETEITEM | WM_COMPAREITEM => forward_owner_draw(h, m, lp),
-        WM_KEYDOWN => on_key(h, wp, lp),
+        // The edit control's (Learn, "Default Combo Box Behavior"), which
+        // gives back the combo box's own keys.
+        WM_KEYDOWN | WM_CHAR if load(h).is_some_and(|s| s.edit != 0) => send(load(h).map_or(0, |s| s.edit), m, wp, lp),
+        WM_KEYDOWN => {
+            if on_key(h, wp, lp) {
+                0
+            } else {
+                crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+            }
+        }
         // Alt+Down and Alt+Up toggle the list as F4 does (M9 Task 27,
         // D412: r3 cc-combo-alt-down, cc-combo-alt-up).
-        WM_SYSKEYDOWN if matches!(wp, 0x26 | 0x28) => on_key(h, 0x73, lp),
+        WM_SYSKEYDOWN if matches!(wp, 0x26 | 0x28) => {
+            toggle(h);
+            0
+        }
         WM_CHAR => {
             let Some(st) = load(h) else { return 0 };
-            if st.edit == 0 {
-                let before = cursel(&st);
-                send(st.list, WM_CHAR, wp, lp);
-                if cursel(&st) != before {
-                    if st.flags & DROPPED != 0 {
-                        dropped_change(h);
-                    } else if kind(style_of(h)) == CBS_SIMPLE {
-                        selection_shown(h);
-                        notify(h, CBN_SELCHANGE);
-                    } else {
-                        closed_change(h);
-                    }
+            let before = cursel(&st);
+            send(st.list, WM_CHAR, wp, lp);
+            if cursel(&st) != before {
+                if st.flags & DROPPED != 0 {
+                    dropped_change(h);
+                } else {
+                    closed_change(h);
                 }
             }
             0
@@ -1135,8 +1186,10 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         WM_MOUSEWHEEL => {
             let Some(st) = load(h) else { return 0 };
             if st.flags & DROPPED == 0 {
-                let key = if (wp >> 16) as u16 as i16 > 0 { 0x26 } else { 0x28 };
-                on_key(h, key, 0);
+                // Nothing under the extended user interface (Learn).
+                if st.flags & EXTENDED_UI == 0 {
+                    list_key(h, if (wp >> 16) as u16 as i16 > 0 { 0x26 } else { 0x28 }, 0);
+                }
             } else {
                 send(st.list, m, wp, lp);
             }
@@ -1259,6 +1312,9 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         }
         CB_SETEXTENDEDUI => {
             let Some(mut st) = load(h) else { return CB_ERR };
+            if kind(style_of(h)) == CBS_SIMPLE {
+                return CB_ERR;
+            }
             if wp != 0 {
                 st.flags |= EXTENDED_UI;
             } else {

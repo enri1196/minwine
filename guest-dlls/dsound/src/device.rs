@@ -12,7 +12,10 @@
 //! inferred: `SetCooperativeLevel` takes `DSSCL_NORMAL` to
 //! `DSSCL_WRITEPRIMARY` (the window is not checked, inferred); `Compact`
 //! needs `DSSCL_PRIORITY`; `Initialize` on an object `DirectSoundCreate`
-//! made is `DSERR_ALREADYINITIALIZED`; `SetSpeakerConfig` changes nothing
+//! made is `DSERR_ALREADYINITIALIZED`, and on one from `CoCreateInstance`
+//! ([`crate::factory`], D1188) it picks the device and starts the thread,
+//! every other method answering `DSERR_UNINITIALIZED` before it;
+//! `SetSpeakerConfig` changes nothing
 //! and answers `DS_OK` (inferred: since Vista the speaker setup is the
 //! endpoint's); `VerifyCertification` answers `DS_UNCERTIFIED` (inferred).
 //! A call on an object whose last reference went answers
@@ -88,10 +91,44 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
     if outer != 0 {
         return DSERR_NOAGGREGATION;
     }
-    let g = (guid != 0).then(|| read_guid(guid));
-    if dg::device(g.as_ref()) != dg::Device::Default {
+    if !known_device(guid) {
         return DSERR_NODRIVER;
     }
+    let (slot, obj) = match make(ds8, true) {
+        Ok(m) => m,
+        Err(h) => return h,
+    };
+    let h = start(slot);
+    if h != DS_OK {
+        drop_device(slot);
+        return h;
+    }
+    write_ptr(out, obj);
+    DS_OK
+}
+
+/// Whether the device `guid` (0 for NULL) names is one of minwine's.
+fn known_device(guid: u64) -> bool {
+    let g = (guid != 0).then(|| read_guid(guid));
+    dg::device(g.as_ref()) == dg::Device::Default
+}
+
+/// `CoCreateInstance`'s object: no device yet, its mixing thread not started
+/// ([`initialize`]). Its pointer for `iid` at `out`.
+pub fn create_uninitialized(ds8: bool, iid: u64, out: u64) -> u32 {
+    match make(ds8, false) {
+        Ok((_, obj)) => {
+            let h = qi(nt_types::narrow(obj), nt_types::narrow(iid), nt_types::narrow(out));
+            release(nt_types::narrow(obj));
+            h
+        }
+        Err(h) => h,
+    }
+}
+
+/// A device object with one reference and no thread: its slot and its COM
+/// block.
+fn make(ds8: bool, initialized: bool) -> Result<(usize, u64), u32> {
     let wake = k::CreateEventW(0, 0, 0, 0);
     let buf_event = k::CreateEventW(0, 0, 0, 0);
     let ready_event = k::CreateEventW(0, 1, 0, 0);
@@ -99,7 +136,7 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
         for h in [wake, buf_event, ready_event] {
             close(h);
         }
-        return DSERR_OUTOFMEMORY;
+        return Err(DSERR_OUTOFMEMORY);
     }
     let vt = VTBL.load(Ordering::Acquire);
     let made = with(|st| {
@@ -112,6 +149,7 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
             obj,
             refs: 1,
             ds8,
+            initialized,
             buffers: 0,
             level: 0,
             primary: None,
@@ -149,17 +187,24 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
             }
         }
     });
-    let Some((slot, obj)) = made else {
+    made.ok_or_else(|| {
         base::once(4, &[b"dsound: 16 device objects exist, or no memory; DirectSoundCreate refused (D818)"]);
         for h in [wake, buf_event, ready_event] {
             close(h);
         }
-        return DSERR_OUTOFMEMORY;
+        DSERR_OUTOFMEMORY
+    })
+}
+
+/// Start the mixing thread of slot `slot` and wait until its client is up.
+/// On a failure the thread is gone and the entry is as before.
+fn start(slot: usize) -> u32 {
+    let Some(ready_event) = with(|st| st.devices[slot].as_deref().map(|d| d.ready_event)) else {
+        return DSERR_UNINITIALIZED;
     };
     let thread = k::CreateThread(0, 0, f!(mixer::thread), slot as u64, CREATE_SUSPENDED, 0);
     if thread == 0 {
         base::once(1, &[b"dsound: the mixing thread could not start; DirectSoundCreate failed (D818)"]);
-        drop_device(slot, 0);
         return DSERR_OUTOFMEMORY;
     }
     let mut module = 0u64;
@@ -176,24 +221,27 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
     if ready != 1 {
         // The thread ended on its own.
         k::WaitForSingleObject(thread, QUIT_WAIT_MS);
-        drop_device(slot, thread);
+        with(|st| {
+            if let Some(d) = st.devices[slot].as_deref_mut() {
+                (d.thread, d.ready) = (0, 0);
+            }
+        });
+        close(thread);
+        k::ResetEvent(ready_event);
         return DSERR_NODRIVER;
     }
-    write_ptr(out, obj);
     DS_OK
 }
 
-/// Undo a creation that failed: the thread (ended) and the entry.
-fn drop_device(slot: usize, thread: u64) {
+/// Undo a creation that failed: the entry, its thread already gone.
+fn drop_device(slot: usize) {
     let handles = with(|st| {
         let d = st.devices[slot].as_deref_mut()?;
         d.refs = 0;
-        d.thread = 0;
         let h = [d.wake, d.buf_event, d.ready_event];
         st.reap_device(slot);
         Some(h)
     });
-    close(thread);
     for h in handles.into_iter().flatten() {
         close(h);
     }
@@ -201,9 +249,14 @@ fn drop_device(slot: usize, thread: u64) {
 
 // ------------------------------------------------------------ IUnknown
 
+/// [`any`] for the methods a device object has only once it is initialized.
+fn on<R>(this: u64, f: impl FnOnce(&mut Device) -> Result<R, u32>) -> Result<R, u32> {
+    any(this, |d| if d.initialized { f(d) } else { Err(DSERR_UNINITIALIZED) })
+}
+
 /// Run `f` on the device `this` is under the lock; `DSERR_UNINITIALIZED`
 /// when it is not a live one.
-fn on<R>(this: u64, f: impl FnOnce(&mut Device) -> Result<R, u32>) -> Result<R, u32> {
+fn any<R>(this: u64, f: impl FnOnce(&mut Device) -> Result<R, u32>) -> Result<R, u32> {
     with(|st| match st.device(this) {
         Some(d) => f(d),
         None => Err(DSERR_UNINITIALIZED),
@@ -222,7 +275,7 @@ extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
         return E_POINTER;
     }
     let want = read_guid(iid);
-    let r = on(this, |d| {
+    let r = any(this, |d| {
         let known =
             want == dg::IID_IUNKNOWN || want == dg::IID_IDIRECTSOUND || (d.ds8 && want == dg::IID_IDIRECTSOUND8);
         if known {
@@ -238,7 +291,7 @@ extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
 
 extern "system" fn add_ref(this: Ptr) -> u32 {
     let this = nt_types::wide(this);
-    on(this, |d| {
+    any(this, |d| {
         d.refs += 1;
         Ok(d.refs)
     })
@@ -247,7 +300,7 @@ extern "system" fn add_ref(this: Ptr) -> u32 {
 
 extern "system" fn release(this: Ptr) -> u32 {
     let this = nt_types::wide(this);
-    let r = on(this, |d| {
+    let r = any(this, |d| {
         d.refs -= 1;
         if d.refs == 0 {
             d.quit = true;
@@ -296,6 +349,9 @@ extern "system" fn create_sound_buffer(this: Ptr, desc: Ptr, out: Ptr, outer: Pt
     if outer != 0 {
         return DSERR_NOAGGREGATION;
     }
+    if let Err(h) = on(this, |_| Ok(())) {
+        return h;
+    }
     match buffer::create(this, desc) {
         Ok(obj) => {
             write_ptr(out, obj);
@@ -331,6 +387,9 @@ extern "system" fn duplicate_sound_buffer(this: Ptr, original: Ptr, out: Ptr) ->
     let out = nt_types::wide(out);
     if original == 0 || out == 0 {
         return DSERR_INVALIDPARAM;
+    }
+    if let Err(h) = on(this, |_| Ok(())) {
+        return h;
     }
     match buffer::duplicate(this, original) {
         Ok(obj) => {
@@ -379,9 +438,30 @@ extern "system" fn set_speaker_config(this: Ptr, _config: u32) -> u32 {
     answer(on(this, |_| Ok(())))
 }
 
-extern "system" fn initialize(this: Ptr, _guid: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |_| Err(DSERR_ALREADYINITIALIZED)))
+/// `Initialize(LPCGUID)`: once, on an object from `CoCreateInstance`. A
+/// failed one leaves the object uninitialized, to be tried again.
+extern "system" fn initialize(this: Ptr, guid: Ptr) -> u32 {
+    let (this, guid) = (nt_types::wide(this), nt_types::wide(guid));
+    let known = known_device(guid);
+    let r = any(this, |d| {
+        if d.initialized {
+            return Err(DSERR_ALREADYINITIALIZED);
+        }
+        // A second thread's call meanwhile finds it initialized.
+        d.initialized = known;
+        if known { Ok(()) } else { Err(DSERR_NODRIVER) }
+    });
+    if r.is_err() {
+        return answer(r);
+    }
+    let h = start(state::slot_of(this));
+    if h != DS_OK {
+        let _ = any(this, |d| {
+            d.initialized = false;
+            Ok(())
+        });
+    }
+    h
 }
 
 extern "system" fn verify_certification(this: Ptr, out: Ptr) -> u32 {

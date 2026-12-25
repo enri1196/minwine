@@ -1,0 +1,5 @@
+# M11, D1281: m11_b_p08_acl built for x86.
+exe = m11_b_p08_wow64_acl.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

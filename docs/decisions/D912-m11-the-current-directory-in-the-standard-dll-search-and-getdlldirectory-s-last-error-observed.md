@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1210
 - **Superseded by:** —
 
 The current directory joins minwine's standard DLL search order. It is

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** D414, D427, D429, D442
+- **Amended by:** D414, D427, D429, D442, D1263
 - **Superseded by:** —
 
 **Decision.** Physical keys travel from SDL's key events to an input queue

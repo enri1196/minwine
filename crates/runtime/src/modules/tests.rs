@@ -387,6 +387,33 @@ fn loads_by_path_and_with_search_flags() {
     assert!(m.get("comctl32.dll").is_none());
 }
 
+/// D1198: a static import that an assembly of the exe's manifest has comes
+/// from the assembly, before the application directory.
+#[test]
+fn a_side_by_side_assembly_comes_before_every_directory() {
+    const LIB: &str = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\
+        <assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"1.2.0.0\"/><file name=\"fixdll.dll\"/></assembly>";
+    let files = |p: &str| match p {
+        r"\??\C:\app\fixexe.exe.manifest" => Ok(b"<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" \
+            manifestVersion=\"1.0\"><dependency><dependentAssembly><assemblyIdentity type=\"win32\" \
+            name=\"Vendor.Lib\" version=\"1.2.0.0\"/></dependentAssembly></dependency></assembly>"
+            .to_vec()),
+        r"\??\C:\app\Vendor.Lib\Vendor.Lib.manifest" => Ok(LIB.as_bytes().to_vec()),
+        _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+    };
+    let context = crate::actctx::process_context(&files, r"C:\app\fixexe.exe", b"no resource", false).unwrap();
+    assert!(context.is_some());
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    e.app("fixdll.dll", fixture("fixdll.dll"));
+    e.app(r"Vendor.Lib\fixdll.dll", fixture("fixdll.dll"));
+    m.set_activation_context(context);
+    m.load_exe(&mut e, r"C:\app\fixexe.exe", &fixture("fixexe.exe")).unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\app\Vendor.Lib\fixdll.dll");
+    assert!(!e.reads.contains(&format!("{APP}fixdll.dll")), "{:?}", e.reads);
+}
+
 #[test]
 fn a_failed_load_leaves_nothing_behind() {
     let (mut e, mut m) = (env(), modules());
@@ -645,6 +672,26 @@ fn a_missing_known_dll_is_synthesized_for_static_imports() {
     assert_eq!((s.entry, s.callbacks), (None, None));
 }
 
+/// D1172: a 32-bit process gets a PE32 one, for a static import only: a
+/// program that asks for Direct3D 12 finds none.
+#[test]
+fn a_32_bit_process_synthesizes_a_32_bit_module() {
+    let (mut e, mut m) = (env(), modules());
+    e.vm = Vm::new(MockHost::default(), GUEST_START, 0x7FFF_0000);
+    m.set_wow64();
+    let req = Request::Name("d3d12.dll".into());
+    let mut added = Vec::new();
+    let missing = m.load_dll_inner(&mut e, &req, "", Search::DEFAULT, 0, false, &mut added).unwrap_err();
+    assert_eq!(status_of(&missing), NtStatus::DLL_NOT_FOUND);
+    let base = m.load_dll_inner(&mut e, &req, "nvapi.dll", Search::DEFAULT, 1, true, &mut added).unwrap();
+    assert!(m.get("d3d12.dll").unwrap().synthetic);
+    assert_eq!(e.vm.host().peek(base + 0x44, 2), 0x14Cu16.to_le_bytes(), "i386");
+    assert_eq!(e.u32(base + 0x44 + 20 + 28), base as u32, "ImageBase of a PE32");
+    assert!(e.logs.iter().any(|l| l == "d3d12.dll is not available; its functions fail closed"), "{:?}", e.logs);
+    let create = m.procedure(&mut e, base, &Symbol::Name("D3D12CreateDevice".into())).map(|r| r.0);
+    assert_eq!(create, Err(NtStatus::PROCEDURE_NOT_FOUND));
+}
+
 /// D735: an absent DLL is a file with no exports. A static import of it
 /// binds to named thunks (by name and by ordinal) and the module is an
 /// ordinary one; LoadLibrary of another absent DLL succeeds; a lookup in
@@ -688,6 +735,14 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     assert_eq!(m.procedure(&mut e, k32, &Symbol::Ordinal(9)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
     assert_eq!(e.misses[2..], ["kernel32.dll!Nope", "kernel32.dll!#9"]);
     assert_eq!(e.logs.len(), n);
+    // A real DLL that a program installed under a listed name is no absent
+    // one (D1215).
+    let (mut e2, mut m2) = (env(), modules());
+    e2.sys("mf.dll", fixture("fixdll.dll"));
+    let d = m2.load_dynamic(&mut e2, &Request::Name("mf.dll".into()), Search::DEFAULT).unwrap();
+    assert!(m2.procedure(&mut e2, d.base, &Symbol::Name("fix_add".into())).is_ok());
+    assert!(m2.procedure(&mut e2, d.base, &Symbol::Name("Nope".into())).is_err());
+    assert_eq!(e2.misses, ["mf.dll!Nope"]);
     // A lookup in no module names nothing.
     assert_eq!(m.procedure(&mut e, 0x1234_0000, &Symbol::Name("X".into())).map(|r| r.0), Err(NtStatus::DLL_NOT_FOUND));
     assert_eq!(e.misses.len(), 4);
@@ -881,6 +936,21 @@ fn export_jumps_must_fit_in_code_and_not_overlap() {
     assert_eq!(export_jump_sites(&image, vec![(0x100e, 8), (0x1000, 7)]), Ok(vec![(0x1000, 7), (0x100e, 8)]));
     assert!(export_jump_sites(&image, vec![(0x1013, 7)]).is_err(), "runs past .text's 0x20 bytes");
     assert!(export_jump_sites(&image, vec![(0x2000, 7)]).is_err(), ".rdata is not code");
+}
+
+/// D1181: an i386 image's exports get `jmp rel32`, five bytes, which reaches
+/// everything a 32-bit process has.
+#[test]
+fn export_jumps_of_an_i386_image_are_relative() {
+    let mut image = pe::parse(&signed_client_like()).unwrap();
+    image.pe32plus = false;
+    assert_eq!(export_jump_x86(0x1000_0000, 0x1000_0105), [0xe9, 0, 1, 0, 0]);
+    assert_eq!(export_jump_x86(0x7000_0000, 0x1000_0005), [0xe9, 0, 0, 0, 0xa0], "backwards");
+    assert_eq!(export_jump_x86(0x1000_0000, 0xf000_0005), [0xe9, 0, 0, 0, 0xe0], "over 2 GiB: wraps");
+    assert_eq!(export_jump_sites(&image, vec![(0x1005, 8), (0x1000, 7)]), Ok(vec![(0x1000, 7), (0x1005, 8)]));
+    assert!(export_jump_sites(&image, vec![(0x1000, 7), (0x1004, 8)]).is_err(), "4 bytes apart");
+    assert_eq!(export_jump_sites(&image, vec![(0x101b, 7)]), Ok(vec![(0x101b, 7)]));
+    assert!(export_jump_sites(&image, vec![(0x101c, 7)]).is_err(), "runs past .text's 0x20 bytes");
 }
 
 fn redirect(module: &str, target: &str) -> ExportRedirect {

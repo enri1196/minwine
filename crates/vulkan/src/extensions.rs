@@ -1,6 +1,7 @@
 //! What a Windows program sees of the host's extensions, and the enabled
 //! lists rewritten for the host (D754 "Filtering", minwine's rules).
 
+use nt_types::vulkan::x86::{UNCONVERTED, Unconverted, Why};
 use nt_types::vulkan::{self, Command, ExtKind, Origin, result};
 
 use crate::external;
@@ -45,6 +46,23 @@ const HIDDEN_DEPENDENTS: [&str; 1] = ["VK_EXT_debug_marker"];
 pub fn visible(name: &str) -> bool {
     let Some(ext) = vulkan::extension(name) else { return false };
     ext.platform.is_none() && !HIDDEN.contains(&name) && !HIDDEN_DEPENDENTS.contains(&name)
+}
+
+/// True when what `name` brings is converted for a 32-bit program (D1168):
+/// not for the video extensions, whose structures lead to `StdVideo` ones, and
+/// not for work graphs. The parts of video that would convert, its queues
+/// among them, do nothing without a codec's extension: they go too.
+pub fn converted(name: &str) -> bool {
+    let refused = |u: &Unconverted| matches!(u.why, Why::Video | Why::WorkGraph) && u.extensions.contains(&name);
+    !name.contains("_video_") && !UNCONVERTED.iter().any(refused)
+}
+
+/// Whether a 32-bit program may look `command` up, if a 64-bit one may.
+pub fn converted_command(command: &Command) -> bool {
+    match command.origin {
+        Origin::Core(_) => true,
+        Origin::Extensions(list) => list.iter().any(|&i| converted(vulkan::EXTENSIONS[usize::from(i)].name)),
+    }
 }
 
 /// The instance extensions advertised, from the host's, in the host's
@@ -225,6 +243,27 @@ mod tests {
         // From the 1.4.363 registry (D763): DXVK 3.2.1 needs the first two.
         let host = ["VK_KHR_load_store_op_none", "VK_KHR_maintenance6", "VK_NV_external_compute_queue"];
         assert_eq!(device_extensions(&host), ["VK_KHR_load_store_op_none", "VK_KHR_maintenance6"]);
+    }
+
+    /// Nothing a 32-bit program is offered lacks a conversion (D1168).
+    #[test]
+    fn a_32_bit_program_sees_no_extension_without_a_conversion() {
+        let offered = |name: &str| (visible(name) || external::host_extension(name).is_some()) && converted(name);
+        for u in UNCONVERTED {
+            assert!(!u.extensions.iter().any(|e| offered(e)), "{} of {:?}", u.name, u.extensions);
+        }
+        let hidden: Vec<&str> =
+            vulkan::EXTENSIONS.iter().map(|e| e.name).filter(|n| visible(n) && !converted(n)).collect();
+        assert_eq!(hidden.len(), 16, "{hidden:?}");
+        for name in ["VK_KHR_video_queue", "VK_KHR_video_decode_h264", "VK_KHR_video_maintenance1"] {
+            assert!(hidden.contains(&name), "{name}");
+        }
+        for name in ["VK_KHR_swapchain", "VK_KHR_win32_surface", "VK_KHR_external_memory_win32", "VK_EXT_debug_utils"] {
+            assert!(converted(name), "{name}");
+        }
+        assert!(!converted_command(cmd("vkCreateVideoSessionKHR")));
+        assert!(!converted_command(cmd("vkCmdDispatchGraphAMDX")));
+        assert!(converted_command(cmd("vkCreateSwapchainKHR")) && converted_command(cmd("vkCreateDevice")));
     }
 
     #[test]

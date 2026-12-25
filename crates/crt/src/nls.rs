@@ -77,9 +77,12 @@ const TABLE: &[(u32, &str, u32)] = &[
     (0x59, "en", 0),                      // LOCALE_SISO639LANGNAME
     (0x5a, "US", 0),                      // LOCALE_SISO3166CTRYNAME
     (0x5c, "en-US", 0),                   // LOCALE_SNAME
+    (0x5d, "h:mm:ss", 0),                 // LOCALE_SDURATION (D1279)
     (0x67, "eng", 0),                     // LOCALE_SISO639LANGNAME2
     (0x68, "USA", 0),                     // LOCALE_SISO3166CTRYNAME2
+    (0x6c, "Latn;", 0),                   // LOCALE_SSCRIPTS (D1279)
     (0x6d, "en", 0),                      // LOCALE_SPARENT
+    (0x78, "MMMM d", 0),                  // LOCALE_SMONTHDAY (D1279)
     (0x79, "h:mm tt", 0),                 // LOCALE_SSHORTTIME
     (0x1001, "English", 0),               // LOCALE_SENGLISHLANGUAGENAME
     (0x1002, "United States", 0),         // LOCALE_SENGLISHCOUNTRYNAME
@@ -97,11 +100,14 @@ const TABLE: &[(u32, &str, u32)] = &[
     (0x100f, "", 0),                      // LOCALE_SABBREVMONTHNAME13
     (0x1010, "1", 10),                    // LOCALE_INEGNUMBER
     (0x1011, "10000", 10),                // LOCALE_IDEFAULTMACCODEPAGE
+    (0x1014, "1", 10),                    // LOCALE_IDIGITSUBSTITUTION (D1279)
 ];
 
 /// LOCALE_SDAYNAME1..7 (Monday first) and the abbreviations.
 pub const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 pub const ABBREV_DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/// LOCALE_SSHORTESTDAYNAME1..7 (D1279).
+pub const SHORTEST_DAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 /// LOCALE_SMONTHNAME1..12 and the abbreviations.
 pub const MONTHS: [&str; 12] = [
     "January",
@@ -135,6 +141,7 @@ pub fn info(lctype: u32) -> Info {
         0x2a..=0x30 => Some((DAYS[(lctype - 0x2a) as usize], 0)),
         0x31..=0x37 => Some((ABBREV_DAYS[(lctype - 0x31) as usize], 0)),
         0x38..=0x43 => Some((MONTHS[(lctype - 0x38) as usize], 0)),
+        0x60..=0x66 => Some((SHORTEST_DAYS[(lctype - 0x60) as usize], 0)),
         0x44..=0x4f => Some((ABBREV_MONTHS[(lctype - 0x44) as usize], 0)),
         _ => TABLE.iter().find(|e| e.0 == lctype).map(|e| (e.1, e.2)),
     };
@@ -184,7 +191,7 @@ fn put_str(out: &mut impl FnMut(u16), s: &str) {
     s.encode_utf16().for_each(&mut *out);
 }
 
-fn put_num(out: &mut impl FnMut(u16), v: u32, min_digits: usize) {
+pub(crate) fn put_num(out: &mut impl FnMut(u16), v: u32, min_digits: usize) {
     let mut d = [0u16; 10];
     let mut n = 0;
     let mut x = v;
@@ -202,11 +209,11 @@ fn put_num(out: &mut impl FnMut(u16), v: u32, min_digits: usize) {
     }
 }
 
-const QUOTE: u16 = b'\'' as u16;
+pub(crate) const QUOTE: u16 = b'\'' as u16;
 
 /// Copy quoted text starting after its opening quote at `i`: `''` inside
 /// is a quote; returns the index after the closing quote (or the end).
-fn quoted(pic: &impl Fn(usize) -> u16, mut i: usize, out: &mut impl FnMut(u16)) -> usize {
+pub(crate) fn quoted(pic: &impl Fn(usize) -> u16, mut i: usize, out: &mut impl FnMut(u16)) -> usize {
     loop {
         match pic(i) {
             0 => return i,
@@ -224,7 +231,7 @@ fn quoted(pic: &impl Fn(usize) -> u16, mut i: usize, out: &mut impl FnMut(u16)) 
 }
 
 /// How many times the unit at `i` repeats.
-fn run(pic: &impl Fn(usize) -> u16, i: usize) -> usize {
+pub(crate) fn run(pic: &impl Fn(usize) -> u16, i: usize) -> usize {
     let c = pic(i);
     let mut n = 1;
     while pic(i + n) == c {
@@ -233,11 +240,43 @@ fn run(pic: &impl Fn(usize) -> u16, i: usize) -> usize {
     n
 }
 
+/// What a date picture prints: a date of any calendar with its names
+/// ([`crate::calsys`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parts<'a> {
+    pub year: u32,
+    /// The fewest digits `yyyy` prints.
+    pub year_digits: usize,
+    pub month: u32,
+    pub day: u32,
+    /// 0 = Sunday, as SYSTEMTIME.
+    pub weekday: u16,
+    pub month_name: &'a str,
+    pub month_abbrev: &'a str,
+    pub era: &'a str,
+}
+
+/// Format the Gregorian date `d` by the date picture `pic`.
+pub fn format_date(pic: impl Fn(usize) -> u16, d: &Date, out: &mut impl FnMut(u16)) {
+    let month = usize::from(d.month - 1);
+    let parts = Parts {
+        year: u32::from(d.year),
+        year_digits: 1,
+        month: u32::from(d.month),
+        day: u32::from(d.day),
+        weekday: d.weekday,
+        month_name: MONTHS[month],
+        month_abbrev: ABBREV_MONTHS[month],
+        era: ERA,
+    };
+    format_parts(pic, &parts, out);
+}
+
 /// Format `d` by the date picture `pic` (read until a 0 unit). Learn's
 /// "Day, Month, Year, and Era Format Pictures" and GetDateFormatEx's
 /// remarks: more than four `d`/`M` mean four, `y` means `yy`, three or
 /// more `y` mean `yyyy`. D187 corrects a single `y` to unpadded yy.
-pub fn format_date(pic: impl Fn(usize) -> u16, d: &Date, out: &mut impl FnMut(u16)) {
+pub fn format_parts(pic: impl Fn(usize) -> u16, d: &Parts, out: &mut impl FnMut(u16)) {
     let mut i = 0;
     loop {
         let c = pic(i);
@@ -251,30 +290,33 @@ pub fn format_date(pic: impl Fn(usize) -> u16, d: &Date, out: &mut impl FnMut(u1
         let n = run(&pic, i);
         match u8::try_from(c).unwrap_or(0) {
             b'd' => match n {
-                1 => put_num(out, u32::from(d.day), 1),
-                2 => put_num(out, u32::from(d.day), 2),
+                1 => put_num(out, d.day, 1),
+                2 => put_num(out, d.day, 2),
                 3 => put_str(out, ABBREV_DAYS[usize::from((d.weekday + 6) % 7)]),
                 _ => put_str(out, DAYS[usize::from((d.weekday + 6) % 7)]),
             },
             b'M' => match n {
-                1 => put_num(out, u32::from(d.month), 1),
-                2 => put_num(out, u32::from(d.month), 2),
-                3 => put_str(out, ABBREV_MONTHS[usize::from(d.month - 1)]),
-                _ => put_str(out, MONTHS[usize::from(d.month - 1)]),
+                1 => put_num(out, d.month, 1),
+                2 => put_num(out, d.month, 2),
+                3 => put_str(out, d.month_abbrev),
+                _ => put_str(out, d.month_name),
             },
             b'y' => {
                 if n <= 2 {
-                    put_num(out, u32::from(d.year % 100), n);
+                    put_num(out, d.year % 100, n);
                 } else {
-                    put_num(out, u32::from(d.year), 1);
+                    put_num(out, d.year, d.year_digits);
                 }
             }
-            b'g' => put_str(out, ERA),
+            b'g' => put_str(out, d.era),
             _ => (0..n).for_each(|_| out(c)),
         }
         i += n;
     }
 }
+
+/// LOCALE_S1159 and LOCALE_S2359 of both locales.
+pub const MARKS: [&[u16]; 2] = [&[b'A' as u16, b'M' as u16], &[b'P' as u16, b'M' as u16]];
 
 pub const TIME_NOMINUTESORSECONDS: u32 = 0x1;
 pub const TIME_NOSECONDS: u32 = 0x2;
@@ -300,7 +342,15 @@ fn picture_is(pic: &impl Fn(usize) -> u16, text: &str) -> bool {
 /// (the oracle's reading of "removes the separators following the
 /// minutes and/or seconds", unverified); a dropped time marker takes the
 /// separators before and after it.
-pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u32, out: &mut impl FnMut(u16)) {
+///
+/// `marks` are the texts before and after noon (LOCALE_S1159, LOCALE_S2359).
+pub fn format_time(
+    pic: impl Fn(usize) -> u16,
+    [h, m, s]: [u16; 3],
+    flags: u32,
+    marks: [&[u16]; 2],
+    out: &mut impl FnMut(u16),
+) {
     let mut pieces = [Piece::Literal(0, 0); 64];
     let mut count = 0;
     let mut i = 0;
@@ -339,7 +389,6 @@ pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u3
                     continue;
                 }
                 let hour12 = if h.is_multiple_of(12) { 12 } else { h % 12 };
-                let am = h < 12;
                 match letter {
                     b'h' if flags & TIME_FORCE24HOURFORMAT != 0 => put_num(out, u32::from(h), n),
                     b'h' => put_num(out, u32::from(hour12), n),
@@ -347,11 +396,11 @@ pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u3
                     b'm' => put_num(out, u32::from(m), n),
                     b's' => put_num(out, u32::from(s), n),
                     _ => {
-                        let text = if am { "AM" } else { "PM" };
+                        let text = marks[usize::from(h >= 12)];
                         // Native ttt is lowercase p for this en-US PM
                         // input (probe_nls-stdout.txt:806/830). Other long
                         // marker runs/builds remain unverified (D188).
-                        if n == 3 && h == 13 {
+                        if n == 3 && h == 13 && text == MARKS[1] {
                             put_str(out, "p");
                         } else if n == 1
                             || (flags & TIME_NOSECONDS != 0
@@ -361,9 +410,9 @@ pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u3
                         {
                             // Captured quoted-seconds truncation: lines815,
                             // 1003,1129. Do not generalize it to other pictures.
-                            put_str(out, &text[..1]);
+                            put_units(out, &text[..text.len().min(1)]);
                         } else {
-                            put_str(out, text);
+                            put_units(out, text);
                         }
                     }
                 }
@@ -483,21 +532,27 @@ pub struct NumberFormat<'a> {
     pub grouping: u32,
     pub decimal: &'a [u16],
     pub thousand: &'a [u16],
+    /// LOCALE_SNEGATIVESIGN: neither structure has it (D1280).
+    pub sign: &'a [u16],
 }
 
 /// Both locales' NUMBERFMT: 2 digits, a leading zero, groups of three,
 /// "." and "," (LOCALE_IDIGITS, LOCALE_ILZERO, LOCALE_SGROUPING "3;0").
 pub const DECIMAL: [u16; 1] = [b'.' as u16];
 pub const THOUSAND: [u16; 1] = [b',' as u16];
+/// LOCALE_SNEGATIVESIGN of both locales.
+pub const MINUS: [u16; 1] = [b'-' as u16];
 pub const LOCALE_NUMBER: NumberFormat<'static> =
-    NumberFormat { digits: 2, leading_zero: 1, grouping: 3, decimal: &DECIMAL, thousand: &THOUSAND };
+    NumberFormat { digits: 2, leading_zero: 1, grouping: 3, decimal: &DECIMAL, thousand: &THOUSAND, sign: &MINUS };
 /// LOCALE_INEGNUMBER, LOCALE_ICURRENCY and LOCALE_INEGCURR of both locales.
 pub const LOCALE_NEGATIVE_NUMBER: u32 = 1;
 pub const LOCALE_POSITIVE_CURRENCY: u32 = 0;
 pub const LOCALE_NEGATIVE_CURRENCY: u32 = 0;
 
 /// Whether a caller's format is one Windows takes (run 48995863837): at
-/// most 9 digits, LeadingZero 0 or 1, separators of 1 to 3 units.
+/// most 9 digits, LeadingZero 0 or 1, separators of 1 to 3 units. The user's
+/// own values have other limits (`crate::nls_user::valid`): an empty
+/// separator of groups is one of them.
 pub fn valid_number_format(f: &NumberFormat) -> bool {
     f.digits <= 9 && f.leading_zero <= 1 && (1..=3).contains(&f.decimal.len()) && (1..=3).contains(&f.thousand.len())
 }
@@ -515,6 +570,13 @@ pub struct Rounded {
     start: usize,
     int_len: usize,
     frac: usize,
+}
+
+impl Rounded {
+    /// Whether a sign, or what stands for it, is printed.
+    pub fn is_negative(&self) -> bool {
+        self.negative
+    }
 }
 
 fn digit(c: u16) -> Option<u8> {
@@ -657,6 +719,7 @@ fn put_pattern(pattern: &str, r: &Rounded, f: &NumberFormat, symbol: &[u16], out
         match b {
             b'n' => put_magnitude(r, f, out),
             b'$' => put_units(out, symbol),
+            b'-' => put_units(out, f.sign),
             c => out(u16::from(c)),
         }
     }
@@ -671,6 +734,12 @@ const CURRENCY_NEGATIVE: [&str; 16] = [
     "($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-", "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)",
     "(n $)",
 ];
+
+/// The pattern of a currency order: `n` the amount, `$` the symbol.
+pub(crate) fn currency_pattern(negative: bool, order: u32) -> &'static str {
+    let patterns: &[&str] = if negative { &CURRENCY_NEGATIVE } else { &CURRENCY_POSITIVE };
+    patterns[order as usize % patterns.len()]
+}
 
 /// Whether NUMBERFMT's NegativeOrder is valid.
 pub fn valid_number_order(negative: u32) -> bool {
@@ -697,11 +766,7 @@ pub fn put_currency(
     symbol: &[u16],
     out: &mut impl FnMut(u16),
 ) {
-    let pattern = if r.negative {
-        CURRENCY_NEGATIVE[negative as usize % CURRENCY_NEGATIVE.len()]
-    } else {
-        CURRENCY_POSITIVE[positive as usize % CURRENCY_POSITIVE.len()]
-    };
+    let pattern = currency_pattern(r.negative, if r.negative { negative } else { positive });
     put_pattern(pattern, r, f, symbol, out);
 }
 
@@ -726,7 +791,7 @@ mod tests {
     fn time_str(pic: &str, h: u16, m: u16, s: u16, flags: u32) -> String {
         let p = units(pic);
         let mut out = Vec::new();
-        format_time(|i| p.get(i).copied().unwrap_or(0), h, m, s, flags, &mut |c| out.push(c));
+        format_time(|i| p.get(i).copied().unwrap_or(0), [h, m, s], flags, MARKS, &mut |c| out.push(c));
         String::from_utf16(&out).unwrap()
     }
 
@@ -836,6 +901,14 @@ mod tests {
             assert_eq!(number_str("-1234.5", &f, o as u32).as_deref(), Some(*want));
         }
         assert!(valid_number_order(4) && !valid_number_order(5));
+        // A sign and separators only the user can choose (D1280).
+        let sign = units("neg");
+        let own = NumberFormat { thousand: &[], sign: &sign, ..f };
+        let orders = ["(1234.50)", "neg1234.50", "neg 1234.50", "1234.50neg", "1234.50 neg"];
+        for (o, want) in orders.iter().enumerate() {
+            assert_eq!(number_str("-1234.5", &own, o as u32).as_deref(), Some(*want));
+        }
+        assert_eq!(number_str("1234.5", &own, 1).as_deref(), Some("1234.50"));
         let grouping = [
             (0, "12345678901.50"),
             (3, "12,345,678,901.50"),
@@ -892,6 +965,9 @@ mod tests {
         for (o, want) in negative.iter().enumerate() {
             assert_eq!(c("-1234.5", 0, o as u32), *want);
         }
+        let sign = units("~");
+        let own = NumberFormat { sign: &sign, ..f };
+        assert_eq!([1, 13].map(|o| currency_str("-1234.5", &own, 0, o, "$")), ["~$1,234.50", "1,234.50~ $"]);
         assert!(valid_currency_orders(3, 15) && !valid_currency_orders(4, 0) && !valid_currency_orders(0, 16));
         assert_eq!(currency_str("1234.5", &f, 3, 0, "EUR"), "1,234.50 EUR");
         assert_eq!(currency_str("1234.5", &f, 3, 0, ""), "1,234.50 ");

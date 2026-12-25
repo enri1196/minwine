@@ -869,7 +869,6 @@ fn thread_information_is_recorded_not_applied() {
         (th::AFFINITY_MASK, vec![0; 4], NtStatus::INFO_LENGTH_MISMATCH),
         (th::HIDE_FROM_DEBUGGER_CLASS, vec![1], NtStatus::INFO_LENGTH_MISMATCH),
         (th::NAME_INFORMATION, vec![0; 8], NtStatus::INFO_LENGTH_MISMATCH),
-        (th::ZERO_TLS_CELL, vec![0; 4], NtStatus::NOT_IMPLEMENTED),
         (th::MAX_CLASS, vec![0; 4], NtStatus::INVALID_INFO_CLASS),
         (u32::MAX, vec![0; 4], NtStatus::INVALID_INFO_CLASS),
     ] {
@@ -906,6 +905,52 @@ fn thread_information_is_recorded_not_applied() {
     // A thread's handle opened for limited queries cannot set.
     let l = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 8, 12));
     assert_eq!(t.set_thread(l, th::PRIORITY, &10u32.to_le_bytes()), NtStatus::ACCESS_DENIED);
+}
+
+/// `ThreadZeroTlsCell` (D1216): the cell goes to the runtime's hook, once the
+/// arguments hold.
+#[test]
+fn zeroing_a_tls_cell_reaches_the_runtime_and_checks_its_arguments() {
+    #[derive(Debug, Default)]
+    struct Cells(std::sync::Mutex<Vec<u32>>);
+    impl crate::threads::TlsCells for Cells {
+        fn zero(&self, cell: u32) -> Result<(), NtStatus> {
+            self.0.lock().unwrap().push(cell);
+            if cell == 9 { Err(NtStatus::ACCESS_VIOLATION) } else { Ok(()) }
+        }
+    }
+    let mut t = T::new("tlscell");
+    let me = Handle::CURRENT_THREAD;
+    let set = |t: &mut T, h, cell: u32| t.set_thread(h, th::ZERO_TLS_CELL, &cell.to_le_bytes());
+    assert_eq!(set(&mut t, me, 3), NtStatus::NOT_IMPLEMENTED, "no runtime: not done, and not claimed");
+    let cells = std::sync::Arc::new(Cells::default());
+    t.b.set_tls_cells(cells.clone());
+    assert_eq!(set(&mut t, me, 0), NtStatus::SUCCESS);
+    assert_eq!(set(&mut t, me, 64 + 1023), NtStatus::SUCCESS);
+    let own = ok(t.open_thread(th::SET_INFORMATION, 8, 12));
+    assert_eq!(set(&mut t, own, 63), NtStatus::SUCCESS, "a real handle to the calling thread");
+    assert_eq!(set(&mut t, me, 9), NtStatus::ACCESS_VIOLATION, "the hook's failure");
+    assert_eq!(std::mem::take(&mut *cells.0.lock().unwrap()), [0, 1087, 63, 9]);
+
+    // Cells nobody has (native run 51756426351, D1252).
+    assert_eq!(set(&mut t, me, 64 + 1024), NtStatus::SUCCESS);
+    assert_eq!(set(&mut t, me, u32::MAX), NtStatus::SUCCESS);
+    for len in [0, 3, 5, 8] {
+        let s = t.set_thread(me, th::ZERO_TLS_CELL, &vec![0; len]);
+        assert_eq!(s, NtStatus::INFO_LENGTH_MISMATCH, "length {len}");
+    }
+    let (other, _) = t.running_thread();
+    assert_eq!(set(&mut t, other, 3), NtStatus::INVALID_PARAMETER, "another thread's handle");
+    assert_eq!(set(&mut t, other, u32::MAX), NtStatus::INVALID_PARAMETER, "whatever the cell");
+    assert_eq!(set(&mut t, Handle::CURRENT_PROCESS, 3), NtStatus::OBJECT_TYPE_MISMATCH);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(set(&mut t, e, 3), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(set(&mut t, Handle(0x9998), 3), NtStatus::INVALID_HANDLE);
+    let weak = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 8, 12));
+    assert_eq!(set(&mut t, weak, 3), NtStatus::ACCESS_DENIED);
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::ZERO_TLS_CELL as u64, 0, 4]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    assert!(cells.0.lock().unwrap().is_empty(), "nothing was zeroed");
 }
 
 #[test]
@@ -1547,6 +1592,27 @@ fn an_elevated_process_has_an_elevated_token() {
     assert_eq!(t.call(q(INFO, 3)), NtStatus::BUFFER_TOO_SMALL);
     assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
     assert_eq!(t.call(q(0xdead_0000, 4)), NtStatus::ACCESS_VIOLATION);
+}
+
+/// D1281: no token has restricting SIDs, an empty `TOKEN_GROUPS`.
+#[test]
+fn a_process_token_has_no_restricting_sids() {
+    const INFO: u64 = QBUF;
+    const LEN: u64 = QBUF + 0x40;
+    let mut t = T::new("restricted-sids");
+    let tok = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    let q = |tok: Handle, buffer: u64, size: u64| {
+        RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 11, buffer, size, LEN])
+    };
+    assert_eq!(t.call(q(tok, 0, 0)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
+    t.m.write(INFO, &[0xAA; 8]).unwrap();
+    assert_eq!(t.call(q(tok, INFO, 8)), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(INFO, 8).unwrap(), [0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
+    assert_eq!(t.call(q(tok, 0xdead_0000, 8)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(Handle(0x7770), INFO, 8)), NtStatus::INVALID_HANDLE);
+    let event = ok(t.event(0, true, false));
+    assert_eq!(t.call(q(event, INFO, 8)), NtStatus::OBJECT_TYPE_MISMATCH);
 }
 
 #[test]

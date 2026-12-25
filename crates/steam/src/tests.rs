@@ -61,6 +61,10 @@ struct FakeHost {
     no_memory: Cell<bool>,
     /// D1057: what the host's function was told of the game's handlers.
     handled: RefCell<Vec<u64>>,
+    /// D1180: the client's own memory, which the guest's does not reach.
+    theirs: FakeMem,
+    /// D1183: what another thread does while the next method runs.
+    meanwhile: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 impl FakeHost {
@@ -93,6 +97,10 @@ impl Host for FakeHost {
         self.calls.borrow_mut().push((object, slot, args.to_vec()));
         if self.real == Some(object) {
             return crate::host::SysHost.call(name, object, slot, args);
+        }
+        let meanwhile = self.meanwhile.borrow_mut().take();
+        if let Some(f) = meanwhile {
+            f();
         }
         *self.rax.borrow()
     }
@@ -148,6 +156,12 @@ impl Host for FakeHost {
         let (raw, bytes) = c.iter().find(|(raw, _)| raw.param == param).expect("a callback is out");
         assert_eq!((raw.param, raw.size), (param, size));
         bytes.clone()
+    }
+    fn read_client(&self, from: u64, to: &mut [u8]) -> bool {
+        self.theirs.read(from, to).is_ok()
+    }
+    fn write_client(&self, to: u64, from: &[u8]) -> bool {
+        self.theirs.write(to, from).is_ok()
     }
     fn free_last_callback(&self, pipe: i32) -> bool {
         self.freed.borrow_mut().push(pipe);
@@ -301,7 +315,7 @@ fn mem() -> FakeMem {
     let mut m = FakeMem::default();
     m.put(CLIENT, b"SteamClient023\0");
     m.put(USER, b"SteamUser023\0");
-    m.put(UNKNOWN, b"SteamFriends014\0");
+    m.put(UNKNOWN, b"SteamFriends999\0");
     m.put(UNTERMINATED, &[b'x'; 80]);
     m.put(UTILS, b"SteamUtils010\0");
     m
@@ -427,7 +441,7 @@ fn interfaces_are_kept_by_number_and_version() {
     // A version the description lacks: NULL without asking the client.
     assert_eq!(r.call(op::CREATE_INTERFACE, &[UNKNOWN]), Ok(0));
     assert_eq!(*r.h.next.borrow(), 1);
-    assert!(r.lines.borrow()[0].contains("SteamFriends014 is not bridged"));
+    assert!(r.lines.borrow()[0].contains("SteamFriends999 is not bridged"));
     assert_eq!(r.call(op::CREATE_INTERFACE, &[UNTERMINATED]), Err(CallError::Fault));
     assert_eq!(r.call(op::CREATE_INTERFACE, &[0xdead]), Err(CallError::Fault));
     // GetISteamUser(user, pipe, "SteamUser023"): forwarded, then wrapped.
@@ -603,6 +617,15 @@ fn callbacks_are_converted_by_id_and_kept_until_freed() {
     r.call(op::FREE_LAST_CALLBACK, &[1]).unwrap();
     assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
     assert_eq!(r.lines.borrow().iter().filter(|l| l.contains("1040044 has no layout")).count(), 1);
+    // The client's own in the size it has on Windows passes too, and the log says
+    // that nothing is missing (D1211).
+    r.call(op::FREE_LAST_CALLBACK, &[1]).unwrap();
+    let raw = RawCallback { user: 1, id: 1_270_025, param: 0xCCCC, size: 4 };
+    r.h.callbacks.borrow_mut().push((raw, vec![1, 2, 3, 4]));
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
+    assert_eq!((msg.id, msg.size), (1_270_025, 4));
+    assert!(r.lines.borrow().iter().any(|l| l.contains("callback 1270025 is the Steam client's own")));
     // A message the guest cannot take is released at once.
     let freed = r.h.freed.borrow().len();
     assert_eq!(r.call(op::BGET_CALLBACK, &[2, 0x100]), Err(CallError::Fault));
@@ -3271,9 +3294,9 @@ fn the_interfaces_of_d1052_are_bridged() {
     }
     assert_eq!(forwarded, 22);
     assert!(r.h.calls.borrow().is_empty() && r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
-    for slot in [25, 26] {
-        assert_eq!(r.call(op::METHOD, &[utils, slot, 0, 0]), Err(CallError::NotBridged), "{slot}");
-    }
+    assert_eq!(r.call(op::METHOD, &[utils, 26, 0, 0]), Err(CallError::NotBridged));
+    assert_eq!(r.call(op::METHOD, &[utils, 25, 0, 0]), Ok(0), "the destructor is refused (D1180)");
+    assert!(r.h.calls.borrow().is_empty() && r.lines.borrow_mut().drain(..).count() == 1);
 
     for version in ["014", "016"] {
         r.m.put(0xE40, format!("STEAMREMOTESTORAGE_INTERFACE_VERSION{version}\0").as_bytes());
@@ -4453,4 +4476,74 @@ fn the_new_callbacks_are_converted() {
     let w = r.m.get(OUT, 24);
     assert_eq!(&w[..8], &0x55u64.to_le_bytes());
     assert_eq!(&w[8..20], &[1, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0]);
+}
+
+/// D1183: the client may give the address of a request it releases to another
+/// thread's before ReleaseRequest is back: that one keeps its response object. The
+/// same with the number of a query.
+#[test]
+fn a_released_request_is_forgotten_before_the_client_is_asked() {
+    let r: &'static Run = Box::leak(Box::new(with_d915()));
+    let servers = r.call(op::CREATE_INTERFACE, &[SERVERS]).unwrap();
+    // RequestLANServerList and ReleaseRequest; ServerRules and CancelServerQuery.
+    for (ask, release, answer) in [([1, 480, 0x5000, 0], 6, 0x7_0000_BEEF), ([15, 1, 2, 0x5000], 16, 7)] {
+        *r.h.rax.borrow_mut() = answer;
+        let request = move || r.call(op::METHOD, &[&[servers][..], &ask].concat());
+        assert_eq!(request(), Ok(answer));
+        let old = r.h.responders.borrow().len() as u64;
+        *r.h.meanwhile.borrow_mut() = Some(Box::new(move || {
+            assert_ne!(r.h.released.borrow().last(), Some(&old), "the client still has the object");
+            assert_eq!(request(), Ok(answer));
+        }));
+        assert_eq!(r.call(op::METHOD, &[servers, release, answer]), Ok(0));
+        assert_eq!(r.h.released.borrow().last(), Some(&old));
+        assert_eq!(r.call(op::METHOD, &[servers, release, answer]), Ok(0));
+        assert_eq!(r.h.released.borrow().last(), Some(&(old + 1)), "the new one is still known");
+    }
+}
+
+/// D1180: a 32-bit game's DLL copies what the client answers with pointers to.
+#[test]
+fn a_32_bit_game_gets_copies_of_the_clients_memory() {
+    const THEIRS: u64 = 0x7F00_0000_1000;
+    let mut r = Run::new();
+    let bitmap: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    r.h.theirs.put(THEIRS, &bitmap);
+    assert_eq!(r.call(op::CLIENT_READ, &[THEIRS, OUT, bitmap.len() as u64]), Ok(1));
+    assert_eq!(r.m.get(OUT, bitmap.len()), bitmap);
+    assert_eq!(r.call(op::CLIENT_READ, &[THEIRS, OUT, 0]), Ok(1));
+    for (from, to, len) in
+        [(0, OUT, 1), (THEIRS + 199_999, OUT, 2), (THEIRS, WRITABLE - 1, 1), (u64::MAX - 70_000, OUT, 1 << 20)]
+    {
+        assert_eq!(r.call(op::CLIENT_READ, &[from, to, len]), Err(CallError::Fault), "{from:#x}");
+    }
+
+    assert_eq!(r.call(op::CLIENT_WRITE, &[THEIRS + 5, CLIENT, 6]), Ok(1));
+    assert_eq!(r.h.theirs.get(THEIRS + 4, 8), b"\x04SteamC\x0b");
+    for (theirs, game) in [(THEIRS, 0xDEAD_0000), (WRITABLE - 1, CLIENT)] {
+        assert_eq!(r.call(op::CLIENT_WRITE, &[theirs, game, 6]), Err(CallError::Fault), "{theirs:#x}");
+    }
+
+    // A text ends where the client's memory may end: at a page's end, here in the
+    // second page it reaches.
+    let text = THEIRS + 0x5_0000 - 8;
+    r.h.theirs.put(text, b"persona\0");
+    r.m.put(OUT, &[0x55; 16]);
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, OUT, 7]), Ok(8), "its length, and nothing written");
+    assert_eq!(r.m.get(OUT, 1), [0x55]);
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, OUT, 8]), Ok(8));
+    assert_eq!(r.m.get(OUT, 9), b"persona\0\x55");
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, 0, 0]), Ok(8));
+    assert_eq!(r.call(op::CLIENT_TEXT, &[0, OUT, 16]), Err(CallError::Fault));
+    assert_eq!(r.call(op::CLIENT_TEXT, &[text, 0, 8]), Err(CallError::Fault));
+    let long: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8 + 1).chain([0]).collect();
+    let at = text + 8 - long.len() as u64;
+    r.h.theirs.put(at, &long);
+    assert_eq!(r.call(op::CLIENT_TEXT, &[at, OUT, 20_000]), Ok(10_001));
+    assert_eq!(r.m.get(OUT, long.len()), long);
+    // D1183: an address that is not there, and a text without an end, are errors.
+    r.h.theirs.put(text, b"no end..");
+    for gone in [text + 8, text, at, u64::MAX - 8] {
+        assert_eq!(r.call(op::CLIENT_TEXT, &[gone, OUT, 20_000]), Err(CallError::Fault), "{gone:#x}");
+    }
 }

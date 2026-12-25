@@ -99,7 +99,7 @@ pub const PROCESS_CYCLE_TIME: u32 = 38;
 /// `ProcessInstrumentationCallback` (native run 50495258775, D990): set
 /// only, with the callback's address (8 bytes) or a
 /// `PROCESS_INSTRUMENTATION_CALLBACK_INFORMATION` (Version, Reserved,
-/// Callback: 16 bytes).
+/// Callback: 16 bytes); from 32-bit code 4 and 12 bytes (D1192).
 pub const PROCESS_INSTRUMENTATION_CALLBACK: u32 = 40;
 /// `ProcessImageFileNameWin32` (D543): the image path as a UNICODE_STRING.
 pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;

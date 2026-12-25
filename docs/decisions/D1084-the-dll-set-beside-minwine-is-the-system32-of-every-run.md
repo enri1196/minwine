@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1215
 - **Superseded by:** —
 
 **Decision.** When `--system32` is not given and `../guest/system32` beside the

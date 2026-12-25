@@ -6,7 +6,13 @@
 //! an interface's index is its position, so a new version is appended.
 //! Callback structs (D788) and the structs of `struct` lines (D1045) get both
 //! layouts: 8-byte packing (Windows) and 4-byte packing (Linux). `--report` counts the slots per interface and per
-//! class of the `why=` tags (D1038); it writes nothing.
+//! class of the `why=` tags (D1038); it writes nothing. `--layouts` compares
+//! every layout with what a compiler makes of the same struct (D1180).
+//!
+//! The same description gives the 32-bit DLL's thunks (D1180, [`x86`]): an
+//! argument's own word says how many stack words it takes there.
+
+mod x86;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -17,6 +23,8 @@ use crate::util::{self, Result};
 pub const INPUT: &str = "api/steam/interfaces.txt";
 pub const TABLE: &str = "crates/steam-abi/src/table.rs";
 pub const THUNKS: &str = "guest-dlls/steamclient64/src/thunks.rs";
+/// The 32-bit DLL's thunks (D1180).
+pub const THUNKS_X86: &str = "guest-dlls/steamclient64/src/thunks_x86.rs";
 pub const DEF: &str = "guest-dlls/steamclient64/exports.def";
 
 /// The most arguments after `this` (`steam_abi::MAX_METHOD_ARGS`).
@@ -32,21 +40,29 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         [] => (false, false),
         [flag] if flag == "--check" => (true, false),
         [flag] if flag == "--report" => (false, true),
-        _ => return Err(format!("usage: steam-gen [--check|--report], not {args:?}")),
+        [flag] if flag == "--layouts" => {
+            return x86::check_layouts(&root.join("target/steam-gen"), &parse(&util::read(&root.join(INPUT))?)?);
+        }
+        _ => return Err(format!("usage: steam-gen [--check|--report|--layouts], not {args:?}")),
     };
     let desc = parse(&util::read(&root.join(INPUT))?)?;
     if report {
         print!("{}", render_report(&desc));
         return Ok(());
     }
-    let outputs = [(TABLE, render_table(&desc)), (THUNKS, render_thunks(&desc)), (DEF, render_def(&desc))];
+    let outputs = [
+        (TABLE, render_table(&desc)),
+        (THUNKS, render_thunks(&desc)),
+        (THUNKS_X86, x86::render_thunks(&desc)),
+        (DEF, render_def(&desc)),
+    ];
     if check {
         for (path, text) in &outputs {
             if util::read(&root.join(path)).unwrap_or_default() != *text {
                 return Err(format!("{path} is stale: run `cargo xtask steam-gen`"));
             }
         }
-        println!("steam-gen: {TABLE}, {THUNKS} and {DEF} up to date");
+        println!("steam-gen: {TABLE}, {THUNKS}, {THUNKS_X86} and {DEF} up to date");
         return Ok(());
     }
     for (path, text) in &outputs {
@@ -84,6 +100,11 @@ struct Layout {
     unaligned: bool,
     /// Windows offset, Linux offset, size, role.
     fields: Vec<(u16, u16, u16, &'static str)>,
+    /// The members and their kinds, as the line has them.
+    members: Vec<String>,
+    /// The 32-bit Windows layout of a callback with pointers (D1180); every
+    /// other struct is laid out there as on x64.
+    x86: Option<x86::Layout>,
 }
 
 /// A member kind's element size, natural alignment and converter role. A
@@ -93,7 +114,7 @@ fn member(kind: &str) -> Option<(u16, u16, &'static str)> {
         "u8" | "bool" => (1, 1, "Plain"),
         "i16" | "u16" => (2, 2, "Plain"),
         "i32" | "u32" | "enum" | "f32" => (4, 4, "Plain"),
-        "u64" | "i64" | "f64" | "ptr" => (8, 8, "Plain"),
+        "u64" | "i64" | "f64" | "text" | "bgra" => (8, 8, "Plain"),
         "steamid" => (8, 1, "Plain"),
         "callback-id" => (4, 4, "CallbackId"),
         "callback-size" => (4, 4, "CallbackSize"),
@@ -156,7 +177,9 @@ fn layout(name: &str, members: &[&str], structs: &[Layout]) -> std::result::Resu
     }
     let (windows_size, linux_size) =
         if fields.is_empty() { (1, 1) } else { (align(w, max.min(8)), align(l, max.min(4))) };
-    Ok(Layout { name: name.into(), windows_size, linux_size, align: max, unaligned, fields })
+    let x86 = x86::layout(members, structs)?;
+    let members = members.iter().map(ToString::to_string).collect();
+    Ok(Layout { name: name.into(), windows_size, linux_size, align: max, unaligned, fields, members, x86 })
 }
 
 #[derive(Debug, PartialEq)]
@@ -166,7 +189,7 @@ struct Iface {
     methods: Vec<Method>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Method {
     slot: u16,
     linux: u16,
@@ -174,6 +197,9 @@ struct Method {
     conv: &'static str,
     ret: String,
     args: Vec<String>,
+    /// The return word and the argument words themselves: what the 32-bit
+    /// thunks go by (D1180).
+    words: (String, Vec<String>),
     /// The `why=` tag: on every `unbridged` and `refuse` method, on no other
     /// (D1038).
     why: Option<String>,
@@ -278,8 +304,9 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
         return passed.then(|| u8::try_from(n).ok().map(|n| format!("MemStruct({n})")))?;
     }
     Some(match word {
-        "int" => "Int".into(),
-        "ptr" => "Ptr".into(),
+        // One word or two on x86's stack, one register on x64 (D1180).
+        "int" | "i64" | "handle" => "Int".into(),
+        "ptr" | "strings" | "text-out" | "pointer-in" => "Ptr".into(),
         "str" => "Str".into(),
         "fnptr" => "FnPtr".into(),
         "path-in" => "PathIn".into(),
@@ -362,7 +389,11 @@ fn ret(word: &str, interfaces: &[Iface]) -> Option<String> {
         "i16" => "I16".into(),
         "i32" => "I32".into(),
         "u32" => "U32".into(),
-        "u64" => "U64".into(),
+        "u64" | "text" | "handle" => "U64".into(),
+        w if w.starts_with("data-") => {
+            w["data-".len()..].parse::<u16>().ok().filter(|&n| n > 0)?;
+            "U64".into()
+        }
         "f32" => "F32".into(),
         "sret-u64" => "SretU64".into(),
         "host-path" => "HostPath".into(),
@@ -372,6 +403,32 @@ fn ret(word: &str, interfaces: &[Iface]) -> Option<String> {
         }
         _ => format!("Interface({})", word.strip_prefix("interface:")?.parse::<u8>().ok()?),
     })
+}
+
+/// A `<first>[-<last>] same <version> <slot>` line (D1182): the last interface
+/// gets the methods of an earlier one, from its `slot` on, at its own slots.
+fn same(words: &[&str], interfaces: &mut [Iface]) -> std::result::Result<(), &'static str> {
+    let shape = "<first>[-<last>] same <version> <slot>";
+    let [slots, _, version, from] = words[..] else { return Err(shape) };
+    let (first, last) = slots.split_once('-').unwrap_or((slots, slots));
+    let number = |n: &str| n.parse::<u16>().map_err(|_| shape);
+    let (first, last, from) = (number(first)?, number(last)?, number(from)?);
+    let (iface, earlier) = interfaces.split_last_mut().ok_or("a slot before any interface")?;
+    let source = earlier.iter().find(|i| i.version == version).ok_or("no interface of that version above")?;
+    if first > last || last >= iface.slots || iface.methods.last().is_some_and(|m| m.slot >= first) {
+        return Err("slot out of range or out of order");
+    }
+    for slot in first..=last {
+        let there = u32::from(from) + u32::from(slot - first);
+        let method = source.methods.iter().find(|m| u32::from(m.slot) == there);
+        let mut m = method.ok_or("the other version does not name every one of these slots")?.clone();
+        // An overload's Linux slot lies as far from its Windows one as there.
+        let linux = i32::from(m.linux) - i32::from(m.slot) + i32::from(slot);
+        m.linux = u16::try_from(linux).map_err(|_| "a linux slot below 0")?;
+        m.slot = slot;
+        iface.methods.push(m);
+    }
+    Ok(())
 }
 
 fn parse(text: &str) -> Result<Desc> {
@@ -414,8 +471,8 @@ fn parse(text: &str) -> Result<Desc> {
                     return Err(bad("struct listed twice"));
                 }
                 let s = layout(name, members, &desc.structs).map_err(bad)?;
-                if s.fields.iter().any(|f| f.3 != "Plain") {
-                    return Err(bad("callback-id and callback-size belong to a callback"));
+                if s.fields.iter().any(|f| f.3 != "Plain") || s.x86.is_some() {
+                    return Err(bad("callback-id, callback-size, text and bgra belong to a callback"));
                 }
                 desc.structs.push(s);
             }
@@ -427,6 +484,7 @@ fn parse(text: &str) -> Result<Desc> {
                 }
                 desc.interfaces.push(Iface { version: version.into(), slots, methods: Vec::new() });
             }
+            _ if words.get(1) == Some(&"same") => same(&words, &mut desc.interfaces).map_err(bad)?,
             _ => {
                 let [slot, name, c, r, rest @ ..] = &words[..] else { return Err(bad("<slot> <Name> <conv> <ret>")) };
                 let ret = ret(r, &desc.interfaces).ok_or_else(|| bad("unknown return kind"))?;
@@ -439,6 +497,7 @@ fn parse(text: &str) -> Result<Desc> {
                 let conv = conv(c).ok_or_else(|| bad("unknown conversion"))?;
                 let mut linux = slot;
                 let mut args = Vec::new();
+                let mut arg_words = Vec::new();
                 let mut why = None;
                 let mut pumped = None;
                 let mut social = false;
@@ -461,6 +520,7 @@ fn parse(text: &str) -> Result<Desc> {
                         }
                     } else {
                         args.push(arg(w, &desc.structs).ok_or_else(|| bad("unknown argument kind"))?);
+                        arg_words.push(w.to_string());
                     }
                 }
                 if why.is_some() != matches!(conv, "Unbridged" | "Refuse") {
@@ -592,6 +652,8 @@ fn parse(text: &str) -> Result<Desc> {
                 if social && conv != "Forward" {
                     return Err(bad("social goes on a forwarded method"));
                 }
+                let words = (r.to_string(), arg_words);
+                x86::fits(c, &words, paths > 0 || pumped.is_some()).map_err(bad)?;
                 iface.methods.push(Method {
                     slot,
                     linux,
@@ -599,6 +661,7 @@ fn parse(text: &str) -> Result<Desc> {
                     conv,
                     ret,
                     args,
+                    words,
                     why,
                     pump: pumped,
                     social,
@@ -635,7 +698,7 @@ fn render_table(d: &Desc) -> String {
     let mut s = format!("// {HEADER}\n");
     s.push_str("//! The interfaces, exports, structs and callbacks of\n//! `api/steam/interfaces.txt` (D787, D788, D1045).\n\n");
     s.push_str(
-        "use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Layout, Method, Responder, Ret, Role};\n\n",
+        "use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Layout, Method, Responder, Ret, Role, x86};\n\n",
     );
     s.push_str("pub static EXPORTS: &[Export] = &[\n");
     for (name, kind) in &d.exports {
@@ -674,6 +737,7 @@ fn render_table(d: &Desc) -> String {
         let _ = writeln!(s, "    Callback {{ id: {id}, layout: {} }},", render_layout(l));
     }
     s.push_str("];\n");
+    s.push_str(&x86::render_callbacks(d));
     s
 }
 
@@ -827,20 +891,36 @@ fn render_thunks(d: &Desc) -> String {
             s.push_str("\n\n");
         }
     }
-    s.push_str("/// The thunk of `slot` of interface `index`, or 0.\npub fn thunk(index: u16, slot: u16) -> u64 {\n    match (index, slot) {\n");
+    s.push_str(&render_thunk_table(d));
+    s.push_str(&render_exports(d));
+    s
+}
+
+/// The lookup of a thunk.
+fn render_thunk_table(d: &Desc) -> String {
+    let mut s = String::from(
+        "/// The thunk of `slot` of interface `index`, or 0.\npub fn thunk(index: u16, slot: u16) -> u64 {\n    match (index, slot) {\n",
+    );
     for (n, i) in d.interfaces.iter().enumerate() {
         for slot in 0..i.slots {
             let _ = writeln!(s, "        ({n}, {slot}) => guest_common::fn_addr!(s{n}_{slot}),");
         }
     }
     s.push_str("        _ => 0,\n    }\n}\n");
+    s
+}
+
+/// The exports without a body of their own: cdecl, which is x64's one
+/// convention.
+fn render_exports(d: &Desc) -> String {
+    let mut s = String::new();
     for (e, (name, kind)) in d.exports.iter().enumerate() {
         let call = match *kind {
             "Stub" => "stub_export",
             "Unbridged" => "unbridged_export",
             _ => continue,
         };
-        let _ = write!(s, "\n#[unsafe(no_mangle)]\npub extern \"system\" fn {name}() -> u64 {{\n    {call}({e})\n}}\n");
+        let _ = write!(s, "\n#[unsafe(no_mangle)]\npub extern \"C\" fn {name}() -> u64 {{\n    {call}({e})\n}}\n");
     }
     s
 }
@@ -889,7 +969,7 @@ callback 11 Empty_t
         assert!(thunks.contains("pub extern \"system\" fn s0_1(_this: u64) -> u64 {\n    unbridged(0, 1)\n}"));
         assert!(thunks.contains("interface(0, 2, this, &[a0, a1])"));
         assert!(thunks.contains("    callback_check(0, 3, this, &[a0])"), "the DLL keeps the function (D1057)");
-        assert!(thunks.contains("pub extern \"system\" fn beta() -> u64 {\n    stub_export(1)\n}"));
+        assert!(thunks.contains("pub extern \"C\" fn beta() -> u64 {\n    stub_export(1)\n}"));
         assert!(!thunks.contains("fn Alpha"), "a bridged export is hand-written");
         let table = render_table(&d);
         assert!(table.contains("Method { slot: 3, linux: 3, name: \"Hook\", conv: Conv::CallbackCheck, ret: Ret::Void, args: &[Arg::FnPtr] },"));
@@ -918,7 +998,7 @@ callback 11 Empty_t
         let d = parse(
             "interface Net001 4\n\
              0 Listen forward u32 int mem-20 u16 bool\n\
-             1 List forward u64 int ptr int list-response\n\
+             1 List forward handle int pointer-in int list-response\n\
              2 Release release-request void int\n\
              3 Change local-file-change u64 int ptr ptr\n\
              callback 7 Fail_t a:steamid b:u8\n\
@@ -1188,9 +1268,11 @@ callback 11 Empty_t
     fn the_run_frames_pump() {
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         for i in &d.interfaces {
+            // Versions 001 and 002 have no action events to give (D1182).
+            let events = i.methods.iter().any(|m| m.name == "EnableActionEventCallbacks");
             for m in &i.methods {
                 let want = match i.version.trim_end_matches(|c: char| c.is_ascii_digit()) {
-                    "SteamInput" if m.name == "RunFrame" => pump("pump=action-event"),
+                    "SteamInput" if m.name == "RunFrame" && events => pump("pump=action-event"),
                     "SteamUtils" | "SteamClient" if m.name == "RunFrame" => pump("pump"),
                     "SteamNetworkingSockets" if m.name == "RunCallbacks" => pump("pump=net-callbacks"),
                     _ => None,
@@ -1199,7 +1281,7 @@ callback 11 Empty_t
                 assert_ne!(m.why.as_deref(), Some("needs-c7"), "{} {}", i.version, m.name);
             }
         }
-        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 4 + 6 + 3);
+        assert_eq!(d.interfaces.iter().flat_map(|i| &i.methods).filter(|m| m.pump.is_some()).count(), 3 + 8 + 17 + 4);
     }
 
     /// D1046: the flag of the calls that reach other people, in a list of its
@@ -1242,7 +1324,10 @@ callback 11 Empty_t
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
         let tags: BTreeSet<&str> = methods().filter_map(|m| m.why.as_deref()).collect();
-        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call", "windows-answer"]));
+        // Two of the oldest versions' (D1182) need a conversion no game has asked
+        // for: a struct of pointers by value, and another response object.
+        let known = ["bridge-objects", "deprecated", "needs-c4", "needs-c9", "sync-guest-call", "windows-answer"];
+        assert!(tags.into_iter().eq(known));
         let refused: BTreeSet<&str> =
             methods().filter(|m| m.conv == "Refuse").filter_map(|m| m.why.as_deref()).collect();
         assert!(refused.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call"]));
@@ -1537,6 +1622,36 @@ callback 11 Empty_t
         }
     }
 
+    /// D1182: an old version's methods are an earlier described one's, at their own
+    /// slots, with the overloads as far apart.
+    #[test]
+    fn a_version_takes_methods_of_another() {
+        let start = "interface New 5\n0 A forward void\n1 B forward i32 int linux=2\n2 C forward f32 linux=1\n\
+                     3 D refuse void int why=deprecated\ninterface Old 4\n";
+        let d = parse(&format!("{start}0 Own forward void\n1-3 same New 1\n")).unwrap();
+        let [new, old] = &d.interfaces[..] else { panic!("two interfaces") };
+        assert_eq!(old.methods[0].name, "Own");
+        assert_eq!(old.methods[1..], new.methods[1..]);
+        let d = parse(&format!("{start}0-1 same New 1\n3 same New 3\n")).unwrap();
+        let slots: Vec<_> = d.interfaces[1].methods.iter().map(|m| (m.slot, m.linux, m.name.as_str())).collect();
+        assert_eq!(slots, [(0, 1, "B"), (1, 0, "C"), (3, 3, "D")]);
+        for bad in [
+            "0-1 same New",
+            "0-1 same New 1 2",
+            "0-x same New 1",
+            "1-0 same New 1",
+            "0-4 same New 0",
+            "0 same Old 0",
+            "0 same Newer 0",
+            "0-1 same New 3",
+            "0 same New 2",
+            "1 same New 1\n1 same New 1",
+        ] {
+            assert!(parse(&format!("{start}{bad}\n")).is_err(), "{bad}");
+        }
+        assert!(parse("0 same New 0").is_err());
+    }
+
     #[test]
     fn bad_descriptions_are_refused() {
         for bad in [
@@ -1567,6 +1682,7 @@ callback 11 Empty_t
         let d = parse(&util::read(&root.join(INPUT)).unwrap()).unwrap();
         assert_eq!(util::read(&root.join(TABLE)).unwrap(), render_table(&d), "run `cargo xtask steam-gen`");
         assert_eq!(util::read(&root.join(THUNKS)).unwrap(), render_thunks(&d));
+        assert_eq!(util::read(&root.join(THUNKS_X86)).unwrap(), x86::render_thunks(&d));
         assert_eq!(util::read(&root.join(DEF)).unwrap(), render_def(&d));
     }
 

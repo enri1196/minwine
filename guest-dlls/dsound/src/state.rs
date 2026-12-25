@@ -72,6 +72,9 @@ pub struct Device {
     /// Made by `DirectSoundCreate8`: it answers `IDirectSound8`, and its
     /// buffers `IDirectSoundBuffer8`.
     pub ds8: bool,
+    /// `DirectSoundCreate` made it, or `Initialize` was called on it: until
+    /// then its methods answer `DSERR_UNINITIALIZED` (D1188).
+    pub initialized: bool,
     /// The buffers that name it.
     pub buffers: u32,
     /// The cooperative level (0 before any `SetCooperativeLevel`).

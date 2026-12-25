@@ -42,6 +42,12 @@ pub extern "system" fn RtlValidAcl(p: Ptr) -> u8 {
     acl::valid(at(wide(p))).into()
 }
 
+/// `BOOLEAN RtlOwnerAcesPresent(PACL pAcl)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlOwnerAcesPresent(p: Ptr) -> u8 {
+    acl::has_owner_rights(at(wide(p))).into()
+}
+
 /// Append `ace` to the ACL at `p`.
 fn append(p: Ptr, revision: u32, ace: &Ace) -> Result<(), Error> {
     let p = wide(p);

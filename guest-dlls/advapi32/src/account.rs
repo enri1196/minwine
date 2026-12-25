@@ -117,6 +117,24 @@ fn account_of_sid(s: &Sid) -> Option<Found> {
     None
 }
 
+/// Room for `DOMAIN\name` and its NUL.
+pub(crate) const FULL_NAME: usize = 2 * MAX_NAME + 2;
+
+/// The name of SID `s` as a trustee's: `DOMAIN\name`, or the name alone of
+/// an account without a domain (`Everyone`), and its length (D1281).
+pub(crate) fn full_name(s: &Sid) -> Option<([u16; FULL_NAME], usize)> {
+    let a = account_of_sid(s)?;
+    let mut out = [0; FULL_NAME];
+    let slash = (a.domain.len != 0).then_some(u16::from(b'\\'));
+    let units = a.domain.as_slice().iter().copied().chain(slash).chain(a.name.as_slice().iter().copied());
+    let mut n = 0;
+    for (o, u) in out.iter_mut().zip(units) {
+        *o = u;
+        n += 1;
+    }
+    Some((out, n))
+}
+
 /// ASCII case ignored.
 fn same(a: &[u16], b: &[u16]) -> bool {
     let fold = |c: u16| if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c };

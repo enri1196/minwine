@@ -4,6 +4,11 @@
 // Observation only (M11, D1106, D1107): what Windows answers where they infer.
 // Every line is "observe <question>: <result> <last error>[ ...]"; nothing is
 // checked. No ids, masks, counts, addresses or pids.
+//
+// Run 51620172278 ended with an access violation, and its lines were lost in
+// the CRT's buffer. So nothing is buffered now, each section runs in a child of
+// its own, and each call that a NULL pointer could end runs in one more. A
+// child that crashes says after which question, and the others go on.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -12,20 +17,34 @@ typedef LONG(NTAPI *query_t)(HANDLE, int, void *, ULONG, ULONG *);
 typedef LONG(NTAPI *set_t)(HANDLE, int, void *, ULONG);
 typedef LONG(NTAPI *query_ex_t)(int, void *, ULONG, void *, ULONG, ULONG *);
 
+static char self[MAX_PATH];
+/// The question being asked, for the line of a child that crashes.
+static const char *volatile asked = "none";
+
+/// kernel32's export; a section cannot go on without it.
 static FARPROC k32(const char *name) {
     FARPROC p = GetProcAddress(GetModuleHandleA("kernel32"), name);
-    if (!p)
+    if (!p) {
         printf("observe missing-export-%s\n", name);
+        ExitProcess(3);
+    }
     return p;
+}
+
+static LONG WINAPI crashed(EXCEPTION_POINTERS *e) {
+    printf("observe crashed-at %s: 0x%08lx\n", asked, (unsigned long)e->ExceptionRecord->ExceptionCode);
+    TerminateProcess(GetCurrentProcess(), e->ExceptionRecord->ExceptionCode);
+    return EXCEPTION_EXECUTE_HANDLER;
 }
 
 #define SEE(what, call)                                                     \
     do {                                                                    \
+        asked = what;                                                       \
         SetLastError(0);                                                    \
         long long r_ = (long long)(call);                                   \
         printf("observe %s: %lld %lu\n", what, r_, (unsigned long)GetLastError()); \
     } while (0)
-#define NT(what, call) printf("observe nt-%s: 0x%08lX\n", what, (unsigned long)(call))
+#define NT(what, call) (asked = what, printf("observe nt-%s: 0x%08lX\n", what, (unsigned long)(call)))
 #define FN(type, name) type name##_ = (type)(void *)k32(#name)
 
 typedef BOOL(WINAPI *get_ids_t)(HANDLE, ULONG *, ULONG, ULONG *);
@@ -70,8 +89,6 @@ static void cycle_times(void) {
     SEE("idle-short-buffer", QueryIdleProcessorCycleTime_(&n, v));
     printf("observe idle-short-unit: %s\n", unit(n, cpus));
     n = sizeof v;
-    SEE("idle-null-buffer-with-length", QueryIdleProcessorCycleTime_(&n, NULL));
-    n = sizeof v;
     SEE("idle-group-99", QueryIdleProcessorCycleTimeEx_(99, &n, v));
     DWORD size = sizeof v;
     SEE("system-large-buffer", GetProcessorSystemCycleTime_(0, v, &size));
@@ -102,9 +119,6 @@ static void cpu_sets(void) {
     USHORT masks_need = 99;
     GROUP_AFFINITY m;
     memset(&m, 0, sizeof m);
-    SEE("sets-null-ids-with-count", SetThreadSelectedCpuSets_(me, NULL, 1));
-    SEE("get-sets-null-buffer-none-selected", GetThreadSelectedCpuSets_(me, NULL, 4, &need));
-    SEE("masks-null-with-count", SetThreadSelectedCpuSetMasks_(me, NULL, 1));
     SEE("masks-all-zero", SetThreadSelectedCpuSetMasks_(me, &m, 1));
     m.Mask = (KAFFINITY)1 << 63;
     SEE("masks-no-processor", SetThreadSelectedCpuSetMasks_(me, &m, 1));
@@ -120,7 +134,6 @@ static void cpu_sets(void) {
     SEE("masks-reserved", SetThreadSelectedCpuSetMasks_(me, &m, 1));
     m.Reserved[1] = 0;
     SEE("masks-one", SetThreadSelectedCpuSetMasks_(me, &m, 1));
-    SEE("get-sets-null-buffer-one-selected", GetThreadSelectedCpuSets_(me, NULL, 4, &need));
     SEE("get-sets-short", GetThreadSelectedCpuSets_(me, ids, 0, &need));
     SEE("get-masks-short", GetThreadSelectedCpuSetMasks_(me, NULL, 0, &masks_need));
     SEE("clear", SetThreadSelectedCpuSets_(me, NULL, 0));
@@ -132,8 +145,6 @@ static void cpu_sets(void) {
 static void information(void) {
     FN(thread_info_t, GetThreadInformation);
     FN(thread_info_t, SetThreadInformation);
-    FN(thread_affinity_t, GetThreadGroupAffinity);
-    FN(process_affinity_t, GetProcessGroupAffinity);
     FN(query_mode_t, QueryProcessAffinityUpdateMode);
     FN(set_mode_t, SetProcessAffinityUpdateMode);
     FN(xstate_t, EnableProcessOptionalXStateFeatures);
@@ -154,12 +165,6 @@ static void information(void) {
     HANDLE limited = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
     SEE("absolute-priority-limited-handle", GetThreadInformation_(limited, 1, &absolute, 4));
     CloseHandle(limited);
-    SEE("thread-group-affinity-null", GetThreadGroupAffinity_(me, NULL));
-    USHORT n = 0;
-    SEE("process-groups-null-array", GetProcessGroupAffinity_(GetCurrentProcess(), &n, NULL));
-    n = 4;
-    SEE("process-groups-null-array-with-count", GetProcessGroupAffinity_(GetCurrentProcess(), &n, NULL));
-
     HANDLE p = GetCurrentProcess();
     DWORD mode = 99;
     SEE("update-mode-default", QueryProcessAffinityUpdateMode_(p, &mode));
@@ -175,6 +180,58 @@ static void information(void) {
     SEE("xstate-none", EnableProcessOptionalXStateFeatures_(0));
     SEE("xstate-enabled-ones", EnableProcessOptionalXStateFeatures_(GetEnabledXStateFeatures()));
     SEE("xstate-bit-62", EnableProcessOptionalXStateFeatures_(1ull << 62));
+}
+
+// ---- one call each, in a child of its own
+
+static void null_idle(void) {
+    FN(idle_t, QueryIdleProcessorCycleTime);
+    ULONG n = 8192;
+    SEE("idle-null-buffer-with-length", QueryIdleProcessorCycleTime_(&n, NULL));
+}
+
+static void null_ids(void) {
+    FN(set_ids_t, SetThreadSelectedCpuSets);
+    SEE("sets-null-ids-with-count", SetThreadSelectedCpuSets_(GetCurrentThread(), NULL, 1));
+}
+
+static void null_get_none(void) {
+    FN(get_ids_t, GetThreadSelectedCpuSets);
+    ULONG need = 99;
+    SEE("get-sets-null-buffer-none-selected", GetThreadSelectedCpuSets_(GetCurrentThread(), NULL, 4, &need));
+}
+
+static void null_get_one(void) {
+    FN(get_ids_t, GetThreadSelectedCpuSets);
+    FN(set_masks_t, SetThreadSelectedCpuSetMasks);
+    ULONG need = 99;
+    GROUP_AFFINITY m;
+    memset(&m, 0, sizeof m);
+    m.Mask = 1;
+    SetThreadSelectedCpuSetMasks_(GetCurrentThread(), &m, 1);
+    SEE("get-sets-null-buffer-one-selected", GetThreadSelectedCpuSets_(GetCurrentThread(), NULL, 4, &need));
+}
+
+static void null_masks(void) {
+    FN(set_masks_t, SetThreadSelectedCpuSetMasks);
+    SEE("masks-null-with-count", SetThreadSelectedCpuSetMasks_(GetCurrentThread(), NULL, 1));
+}
+
+static void null_affinity(void) {
+    FN(thread_affinity_t, GetThreadGroupAffinity);
+    SEE("thread-group-affinity-null", GetThreadGroupAffinity_(GetCurrentThread(), NULL));
+}
+
+static void null_groups(void) {
+    FN(process_affinity_t, GetProcessGroupAffinity);
+    USHORT n = 0;
+    SEE("process-groups-null-array", GetProcessGroupAffinity_(GetCurrentProcess(), &n, NULL));
+}
+
+static void null_groups_counted(void) {
+    FN(process_affinity_t, GetProcessGroupAffinity);
+    USHORT n = 4;
+    SEE("process-groups-null-array-with-count", GetProcessGroupAffinity_(GetCurrentProcess(), &n, NULL));
 }
 
 static void classes(void) {
@@ -259,6 +316,11 @@ static void stops(void) {
     memset(&c, 0, sizeof c);
     c.ContextFlags = CONTEXT_ALL | CONTEXT_EXCEPTION_REQUEST;
     SEE("get-waiter", GetThreadContext(t, &c));
+    // The rest reads what the context says.
+    if (!c.Rip || !c.Rsp) {
+        printf("observe waiter-context: none\n");
+        return;
+    }
     printf("observe waiter-flags: reporting=%d service=%d exception=%d\n", !!(c.ContextFlags & CONTEXT_EXCEPTION_REPORTING),
            !!(c.ContextFlags & CONTEXT_SERVICE_ACTIVE), !!(c.ContextFlags & CONTEXT_EXCEPTION_ACTIVE));
     printf("observe waiter-volatile:");
@@ -376,8 +438,7 @@ static int lock_child(char *how, char *event) {
 
 static void locks(void) {
     static const char *const how[] = {"no-lock-ended", "heap-ended", "heap-suspended", "loader-ended", "loader-suspended", "load-after-ended"};
-    char self[MAX_PATH], line[MAX_PATH + 80], name[64];
-    GetModuleFileNameA(NULL, self, MAX_PATH);
+    char line[MAX_PATH + 80], name[64];
     for (int i = 0; i < 6; i++) {
         STARTUPINFOA si = {sizeof si};
         PROCESS_INFORMATION pi;
@@ -400,15 +461,65 @@ static void locks(void) {
     }
 }
 
+static const struct {
+    const char *name;
+    void (*run)(void);
+} SECTIONS[] = {{"cycle-times", cycle_times},
+                {"cpu-sets", cpu_sets},
+                {"information", information},
+                {"classes", classes},
+                {"stops", stops},
+                {"locks", locks},
+                {"null-idle-buffer", null_idle},
+                {"null-set-ids", null_ids},
+                {"null-get-none", null_get_none},
+                {"null-get-one", null_get_one},
+                {"null-masks", null_masks},
+                {"null-thread-affinity", null_affinity},
+                {"null-process-groups", null_groups},
+                {"null-process-groups-counted", null_groups_counted}};
+
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    GetModuleFileNameA(NULL, self, MAX_PATH);
     if (argc == 3)
         return lock_child(argv[1], argv[2]);
-    cycle_times();
-    cpu_sets();
-    information();
-    classes();
-    stops();
-    locks();
+    if (argc == 2) {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        SetUnhandledExceptionFilter(crashed);
+    }
+    for (int i = 0; i < (int)(sizeof SECTIONS / sizeof *SECTIONS); i++) {
+        if (argc == 2) {
+            if (!strcmp(argv[1], SECTIONS[i].name)) {
+                SECTIONS[i].run();
+                return 0;
+            }
+            continue;
+        }
+        char line[MAX_PATH + 48];
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        snprintf(line, sizeof line, "\"%s\" %s", self, SECTIONS[i].name);
+        if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+            printf("section %s did not start: %lu\n", SECTIONS[i].name, GetLastError());
+            continue;
+        }
+        DWORD code = 0;
+        if (WaitForSingleObject(pi.hProcess, 120000) != WAIT_OBJECT_0)
+            TerminateProcess(pi.hProcess, 0xDEAD);
+        WaitForSingleObject(pi.hProcess, 10000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        printf("section %s exit 0x%lx\n", SECTIONS[i].name, code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
     printf("observe end\n");
     return 0;
 }

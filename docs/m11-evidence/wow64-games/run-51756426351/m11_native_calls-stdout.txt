@@ -1,0 +1,54 @@
+create info size: ok
+timer set: ok
+timer previous state: ok
+timer signalled: ok
+timer set with a routine: ok
+timer was signalled: ok
+timer routine ran once with its context: ok
+timer set periodic: ok
+timer fires again: ok
+timer length: ok
+timer class: ok
+timer negative period: ok
+timer null: ok
+directory open: ok
+directory whole: ok
+directory entries: ok
+directory one by one: ok
+directory end: ok
+directory in parts: ok
+directory too small: ok
+directory just right: ok
+directory length: ok
+directory a byte short: ok
+directory no context: ok
+directory bad handle: ok
+observe subkeys: 0xC0000061
+region: ok
+region values: ok
+region documented part: ok
+region documented values: ok
+region too short: FAIL 0x00000000, not 0xC0000004
+memory class: ok
+section original base: ok
+section original base value: ok
+section class: ok
+process create: ok
+process state: ok
+process handles: ok
+process client id: ok
+process width: ok
+process exit code: ok
+process inherits what the list names: ok
+process create suspended: ok
+process waits: ok
+process resumes: ok
+process of a dll: ok
+process of a dll width: ok
+observe process of a dll: ended
+process no create info: ok
+process create info size: ok
+process create info untouched: ok
+process no image name: ok
+process not normalized: ok
+fails: 1

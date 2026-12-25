@@ -9,11 +9,10 @@
 use guest_common::ptr::{GuestPtr, wcslen, write_u8, write_u16, write_u32};
 use nt_types::Ptr;
 use rtl::idn::{self, Target};
-use rtl::normalize::{self, Form, Wide, encode, first_invalid};
+use rtl::normalize::{self, Form, Wide, encode, estimate, first_invalid, retry};
 
 const INVALID_PARAMETER: u32 = 0xC000_000D;
 const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
-const NOT_SUPPORTED: u32 = 0xC000_00BB;
 /// `STATUS_INVALID_IDN_NORMALIZATION` and `STATUS_NO_UNICODE_TRANSLATION`.
 const INVALID_IDN: u32 = 0xC000_0716;
 const NO_UNICODE: u32 = 0xC000_0717;
@@ -67,8 +66,9 @@ fn deliver(dst: u64, dst_len: u64, make: impl Fn(&mut dyn FnMut(u16)) -> Result<
 
 /// `NTSTATUS RtlNormalizeString(ULONG NormForm, PCWSTR SourceString, LONG
 /// SourceStringLength, PWSTR DestinationString, PLONG
-/// DestinationStringLength)`: for text that is not Unicode, the length is the
-/// index of the unit at fault.
+/// DestinationStringLength)`: with no room the length is an estimate, given
+/// for text that is not Unicode too; with too little, the one to try next.
+/// For text that is not Unicode it is where that was noticed (D1159).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNormalizeString(form: u32, src: Ptr, len: i32, dst: Ptr, dst_len: Ptr) -> u32 {
     let src = nt_types::wide(src);
@@ -79,14 +79,27 @@ pub extern "system" fn RtlNormalizeString(form: u32, src: Ptr, len: i32, dst: Pt
         return INVALID_PARAMETER;
     }
     let unit = reader(src);
-    if let Some(at) = first_invalid(&unit, n) {
+    let room = GuestPtr::<i32>::new(dst_len).read();
+    if room == 0 {
+        write_u32(dst_len, estimate(form, &unit, n) as u32);
+        return 0;
+    }
+    if room > 0
+        && dst != 0
+        && let Some(at) = first_invalid(&unit, n)
+    {
         write_u32(dst_len, at as u32);
         return NO_UNICODE;
     }
-    deliver(dst, dst_len, |mut emit| {
+    let status = deliver(dst, dst_len, |mut emit| {
         normalize::normalize(form, Wide::new(&unit, n), |c| encode(c, &mut emit));
         Ok(())
-    })
+    });
+    if status == BUFFER_TOO_SMALL {
+        let need = GuestPtr::<i32>::new(dst_len).read() as usize;
+        write_u32(dst_len, retry(form, &unit, n, room as usize, need) as u32);
+    }
+    status
 }
 
 /// `NTSTATUS RtlIsNormalizedString(ULONG NormForm, PCWSTR SourceString, LONG
@@ -117,7 +130,6 @@ fn convert(target: Target, flags: u32, src: u64, len: i32, dst: u64, dst_len: u6
             idn::Error::Flags => INVALID_PARAMETER,
             idn::Error::Name => INVALID_IDN,
             idn::Error::Unicode => NO_UNICODE,
-            idn::Error::Unsupported => NOT_SUPPORTED,
         })
     })
 }

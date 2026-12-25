@@ -76,6 +76,9 @@ struct State {
     /// The failed connect's error, until `SO_ERROR` reads it.
     connect_error: Option<u32>,
     bound: bool,
+    /// The sending side was shut down here: a send is `WSAESHUTDOWN`
+    /// (D1203), not the reset that the host's `EPIPE` means otherwise.
+    shut_send: bool,
     rcvtimeo: u32,
     sndtimeo: u32,
     exclusive: bool,
@@ -119,6 +122,7 @@ impl Socket {
                 failed: false,
                 connect_error: None,
                 bound: false,
+                shut_send: false,
                 rcvtimeo: 0,
                 sndtimeo: 0,
                 exclusive: false,
@@ -313,20 +317,16 @@ pub(crate) fn request(
             ok()
         }
         op::ACCEPT => {
-            let (nonblocking, timeout) = {
-                let mut st = lock(&s.st);
+            let (nonblocking, timeout, selected) = {
+                let st = lock(&s.st);
                 if st.phase != Phase::Listening {
                     return Err(wsa(we::WSAEINVAL));
                 }
-                if let Some(sel) = st.select.as_mut() {
-                    sel.record.accepted();
-                }
-                (st.nonblocking, st.rcvtimeo)
+                (st.nonblocking, st.rcvtimeo, st.select.is_some())
             };
-            arm(&s);
             Ok(Done::Block(Wait {
                 ctx: waits(b),
-                kind: WaitKind::Accept(AcceptOp { sock: s, nonblocking, deadline: deadline(timeout) }),
+                kind: WaitKind::Accept(AcceptOp { sock: s, nonblocking, selected, deadline: deadline(timeout) }),
                 output,
                 output_length,
                 return_length,
@@ -343,7 +343,11 @@ pub(crate) fn request(
             }))
         }
         op::SHUTDOWN => {
-            sys::ip::shutdown(s.fd.as_fd(), record(&input)?).map_err(host)?;
+            let how: u32 = record(&input)?;
+            sys::ip::shutdown(s.fd.as_fd(), how).map_err(host)?;
+            if how != ns::SHUT_RECV {
+                lock(&s.st).shut_send = true;
+            }
             ok()
         }
         op::SEND => {
@@ -375,18 +379,14 @@ pub(crate) fn request(
         op::RECV => {
             let hdr = ns::RecvHeader::decode(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             let len = hdr.len.min(output_length);
-            let (nonblocking, timeout) = {
-                let mut st = lock(&s.st);
+            let (nonblocking, timeout, selected) = {
+                let st = lock(&s.st);
                 if s.kind == kind::STREAM && st.phase != Phase::Connected {
                     return Err(wsa(we::WSAENOTCONN));
                 }
-                if let Some(sel) = st.select.as_mut() {
-                    sel.record.received(hdr.flags & ns::msg::OOB != 0);
-                }
                 // `DONTWAIT` (D914): an overlapped receive's attempt.
-                (st.nonblocking || hdr.flags & ns::msg::DONTWAIT != 0, st.rcvtimeo)
+                (st.nonblocking || hdr.flags & ns::msg::DONTWAIT != 0, st.rcvtimeo, st.select.is_some())
             };
-            arm(&s);
             let w = RecvOp {
                 sock: s,
                 flags: hdr.flags & !ns::msg::DONTWAIT,
@@ -394,6 +394,7 @@ pub(crate) fn request(
                 addr_out: hdr.addr_out,
                 have: Vec::new(),
                 nonblocking,
+                selected,
                 deadline: deadline(timeout),
             };
             Ok(Done::Block(Wait { ctx: waits(b), kind: WaitKind::Recv(w), output, output_length, return_length }))
@@ -913,10 +914,22 @@ fn gone(s: &Socket) -> bool {
     lock(&s.st).closed
 }
 
+/// A `recv` or an `accept` ended: its event is enabled again and posted if
+/// there is more. Only after the host call (D1203): what that call takes is
+/// not news, and must not post.
+fn again(s: &Arc<Socket>, enable: impl FnOnce(&mut Record)) {
+    if let Some(sel) = lock(&s.st).select.as_mut() {
+        enable(&mut sel.record);
+    }
+    arm(s);
+}
+
 #[derive(Debug)]
 struct AcceptOp {
     sock: Arc<Socket>,
     nonblocking: bool,
+    /// The socket has an event selection, to enable again (`again`).
+    selected: bool,
     deadline: Option<Instant>,
 }
 
@@ -1057,6 +1070,9 @@ impl SendOp {
                 Err(e) if e == we::errno::EDESTADDRREQ && self.to.is_none() => {
                     return Step::Done(Err(wsa(we::WSAENOTCONN)));
                 }
+                Err(e) if e == we::errno::EPIPE && lock(&self.sock.st).shut_send => {
+                    return Step::Done(Err(wsa(we::WSAESHUTDOWN)));
+                }
                 Err(e) => return Step::Done(Err(host(e))),
             }
         }
@@ -1071,6 +1087,8 @@ struct RecvOp {
     addr_out: u64,
     have: Vec<u8>,
     nonblocking: bool,
+    /// As [`AcceptOp::selected`].
+    selected: bool,
     deadline: Option<Instant>,
 }
 
@@ -1177,7 +1195,11 @@ impl Wait {
                     return interrupted();
                 }
                 loop {
-                    match w.attempt() {
+                    let step = w.attempt();
+                    if w.selected && matches!(step, Step::Done(_)) {
+                        again(&w.sock, Record::accepted);
+                    }
+                    match step {
                         Step::Done(Ok((fd, peer))) => {
                             return Unblocked::Finish(crate::Finish::Accept(Accepted {
                                 listener: w.sock,
@@ -1232,6 +1254,9 @@ impl Wait {
                 let interest = if w.flags & ns::msg::OOB != 0 { ready::OOB } else { ready::READ };
                 loop {
                     if let Step::Done(r) = w.attempt() {
+                        if w.selected {
+                            again(&w.sock, |rec| rec.received(w.flags & ns::msg::OOB != 0));
+                        }
                         return reply(r.and_then(|g| g.reply(output, output_length, return_length)));
                     }
                     if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, true) {

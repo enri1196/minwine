@@ -1,0 +1,9 @@
+# m10_gl_zink_lavapipe in a 32-bit process (D1173,
+# tests/guest-progs/m11_wow64_gl.c): Zink on a software Vulkan driver. Needs a
+# Wayland display and lavapipe, which may be beside a hardware driver.
+exe = m11_wow64_gl.exe
+arg = set-lavapipe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

@@ -9,9 +9,10 @@
 # 0, 0, NULL) is 0 (Learn), and the NULL and non-window arguments are
 # E_INVALIDARG (inferred). Two lines check minwine's limits, not Windows'
 # answers: uia-host-window-limit (E_NOTIMPL, Windows makes a host provider)
-# and uia-return-root-limit (0, Windows returns a client key). mfplat.dll,
-# mf.dll and mfreadwrite.dll are absent DLLs (D735). No golden (D49): Wine's
-# wtsapi32 accepts any window and flags, and no native run has been made.
+# and uia-return-root-limit (0, Windows returns a client key). mf.dll is
+# an absent DLL (D735); mfplat.dll and mfreadwrite.dll were, and only their
+# static imports are checked here. No golden (D49): Wine's wtsapi32 accepts
+# any window and flags, and no native run has been made.
 exe = m11_hogwarts_dlls.exe
 since = M11
 oracle = no

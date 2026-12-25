@@ -11,7 +11,8 @@
 //!    under Win64 but not under SysV), and the other callee-saved registers
 //!    beside them, so that another thread can read the guest's registers at
 //!    the call ([`GateFrame`], D1106), and calls the dispatcher;
-//! 3. restores the first and the slot, switches back and returns the status in
+//! 3. restores the first and the slot, switches back, sets again the flags of
+//!    the program it took away (D1219) and returns the status in
 //!    EAX, or, if the dispatcher asked the process to exit, leaves through
 //!    the entry frame ([`crate::entry`]) without returning to guest code.
 //!
@@ -86,9 +87,14 @@ unsafe extern "sysv64" {
     fn minwine_gate_set_stack(top: u64);
 }
 
+/// The flags a program may set that host code must not run with (D1219): AC,
+/// with which its unaligned accesses fault, and NT, with which `iretq` does.
+/// Nothing clears them when code enters the host other than by a system call.
+pub(crate) const FOREIGN_FLAGS: u32 = 0x4_0000 | 0x4000;
+
 /// A gate entry, `extern "win64" fn(call: *const RawCall) -> NTSTATUS`,
-/// whose return to the guest is the instructions `$ret` (they end in `ret`,
-/// with RSP the guest's at the call).
+/// whose return to the guest is the instructions `$ret` (they end in `ret` or
+/// jump to `6`), with RSP the guest's at the call and EDX its flags then.
 macro_rules! gate_entry_fn {
     ($(#[$doc:meta])* $name:ident, $($ret:literal),+) => {
         $(#[$doc])*
@@ -96,8 +102,8 @@ macro_rules! gate_entry_fn {
         pub extern "win64" fn $name(call: u64) -> u32 {
             // Entry: RCX = the RawCall's address, RSP = the guest stack.
             // Host stack layout from its top: the stack top (to restore the slot),
-            // the guest RSP, RDI, RSI, RBX, RBP, R12 to R15, then XMM6 to XMM15
-            // (160 bytes): a `GateFrame`. The top is 16-byte aligned, so RSP is
+            // the guest RSP, its flags, eight bytes, RDI, RSI, RBX, RBP, R12 to
+            // R15, then XMM6 to XMM15 (160 bytes): a `GateFrame`. The top is 16-byte aligned, so RSP is
             // 16-byte aligned at the `call`. SysV code keeps the six registers
             // from RBX on, so they are not loaded again.
             core::arch::naked_asm!(
@@ -109,6 +115,11 @@ macro_rules! gate_entry_fn {
                 "mov r11, rsp",
                 "mov rsp, r10",
                 "push r10",
+                "push r11",
+                "pushfq",
+                "test dword ptr [rsp], {foreign}",
+                "jnz 4f",
+                "5:",
                 "push r11",
                 "push rdi",
                 "push rsi",
@@ -147,6 +158,8 @@ macro_rules! gate_entry_fn {
                 "pop rsi",
                 "pop rdi",
                 "pop r11",
+                "pop rdx",
+                "pop r11",
                 "pop r10",
                 "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
                 "mov qword ptr fs:[rcx], r10",
@@ -161,7 +174,23 @@ macro_rules! gate_entry_fn {
                 // No gate on this thread, or a nested call.
                 "3:",
                 "mov eax, {internal_error}",
+                "xor edx, edx",
                 $($ret,)+
+                "4:",
+                "push 2",
+                "popfq",
+                "jmp 5b",
+                // Set the flags in EDX, which take effect after the `ret`:
+                // the word is in the eight bytes below the return address,
+                // which the guest's `call` has left free (Win64 has no red
+                // zone).
+                "6:",
+                "and edx, {foreign} | 0x100",
+                "pushfq",
+                "or dword ptr [rsp], edx",
+                "popfq",
+                "ret",
+                foreign = const FOREIGN_FLAGS,
                 dispatch = sym minwine_gate_dispatch,
                 internal_error = const STATUS_INTERNAL_ERROR,
             )
@@ -172,6 +201,15 @@ macro_rules! gate_entry_fn {
 gate_entry_fn!(
     /// The gate entry. Its address goes in the gate page's entry slot.
     gate_entry,
+    "test edx, {foreign}",
+    "jnz 6f",
+    "ret"
+);
+
+gate_entry_fn!(
+    /// The gate entry for `minwine_wow64_gate`, which gives EDX's flags back
+    /// to the program itself.
+    gate_entry_32,
     "ret"
 );
 
@@ -183,14 +221,10 @@ gate_entry_fn!(
     /// return sets the flag again with `popfq` right before `ret`, so the
     /// guest's next single step is reported at the return address, the
     /// instruction after its `call`, with the status in RAX: the gate call
-    /// steps as one instruction, as a `syscall` does on Windows. The flags
-    /// word goes in the eight bytes below the return address, which the
-    /// guest's `call` has left free (Win64 has no red zone).
+    /// steps as one instruction, as a `syscall` does on Windows.
     gate_entry_stepped,
-    "pushfq",
-    "or qword ptr [rsp], 0x100",
-    "popfq",
-    "ret"
+    "or edx, 0x100",
+    "jmp 6f"
 );
 
 /// What a gate entry leaves on the host stack, from the RSP it calls the
@@ -206,14 +240,24 @@ struct GateFrame {
     rbx: u64,
     rsi: u64,
     rdi: u64,
+    _pad: u64,
+    /// The guest's flags at the call.
+    flags: u64,
     /// The guest's RSP, where the `call` left the return address.
     guest_rsp: u64,
     /// The gate stack's top.
     stack_top: u64,
 }
 
+impl GateFrame {
+    /// The flags the call leaves the guest with.
+    fn eflags(&self) -> u32 {
+        0x200 | Context::EFLAGS_RESERVED | self.flags as u32 & FOREIGN_FLAGS
+    }
+}
+
 const _: () = {
-    assert!(size_of::<GateFrame>() == 240);
+    assert!(size_of::<GateFrame>() == 256);
     assert!(offset_of!(GateFrame, r15) == 160);
     assert!(offset_of!(GateFrame, rsi) == 208);
 };
@@ -299,9 +343,13 @@ pub(crate) fn frame_stack_top() -> u64 {
 /// the thread's x87 and SSE state now: RIP is the address the call returns
 /// to, RSP the stack pointer after the return. The registers Win64 lets a
 /// call change (RAX, RCX, RDX, R8 to R11, XMM0 to XMM5) are gone, and read
-/// as zero; the flags are those after a call.
+/// as zero; the flags are those after a call, which gives back only the ones
+/// of [`FOREIGN_FLAGS`].
 pub(crate) fn call_context(fx: &XmmSaveArea32) -> Option<Context> {
     let f = frame()?;
+    if park::runs_32() {
+        return call_context_32(f, fx);
+    }
     if !(GUEST_START..GUEST_END - 8).contains(&f.guest_rsp) {
         return None;
     }
@@ -320,7 +368,7 @@ pub(crate) fn call_context(fx: &XmmSaveArea32) -> Option<Context> {
         seg_fs: 0x53,
         seg_gs: Context::USER_SS,
         seg_ss: Context::USER_SS,
-        eflags: 0x200 | Context::EFLAGS_RESERVED,
+        eflags: f.eflags(),
         rbx: f.rbx,
         rsp: f.guest_rsp + 8,
         rbp: f.rbp,
@@ -334,6 +382,41 @@ pub(crate) fn call_context(fx: &XmmSaveArea32) -> Option<Context> {
         flt_save: save,
         ..Context::default()
     })
+}
+
+/// [`call_context`] of a call from 32-bit code (D1190), as `minwine_wow64_gate`
+/// left it: R12 is the 32-bit ESP, which points at the return address, and
+/// the program's MXCSR and x87 control word are above the return address
+/// into that code. EAX, ECX, EDX and XMM0 to XMM5 read as zero.
+fn call_context_32(f: &GateFrame, fx: &XmmSaveArea32) -> Option<Context> {
+    let esp = u32::try_from(f.r12).ok().filter(|&sp| u64::from(sp) >= GUEST_START && sp < u32::MAX - 8)?;
+    // SAFETY: the 32-bit `call` of the transition page wrote its return
+    // address there, in the guest range; the gate returns through it.
+    let eip = unsafe { (f.r12 as *const u32).read_volatile() };
+    let saved = f.guest_rsp + 8;
+    if !(GUEST_START..f.r12).contains(&saved) {
+        return None;
+    }
+    // SAFETY: `minwine_wow64_gate` stored the two words there, below ESP,
+    // and reloads them as the call returns.
+    let [mx_csr, control] = unsafe { (saved as *const [u32; 2]).read_volatile() };
+    let mut save = XmmSaveArea32 { control_word: control as u16, mx_csr, reserved4: [0; 96], ..*fx };
+    save.xmm_registers[..6].fill(M128A::default());
+    save.xmm_registers[6..8].copy_from_slice(&f.xmm6_to_15[..2]);
+    let c = Context {
+        context_flags: Context::SERVICE_ACTIVE,
+        mx_csr,
+        eflags: f.eflags(),
+        rbx: f.rbx,
+        rsp: u64::from(esp) + 4,
+        rbp: f.rbp,
+        rsi: f.rsi,
+        rdi: f.rdi,
+        rip: u64::from(eip),
+        flt_save: save,
+        ..Context::default()
+    };
+    Some(c.as_x86())
 }
 
 /// The gate call in progress will not return through [`gate_entry`]: put
@@ -481,7 +564,7 @@ impl Drop for GateGuard<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::entry::{GuestReturn, enter_guest};
     use crate::mm::{Prot, map_fixed_noreplace, protect, unmap};
@@ -557,6 +640,54 @@ mod tests {
     #[test]
     fn dispatches_on_the_host_stack_and_preserves_win64_registers() {
         assert_eq!(run(0x2200_0000_0000, 0x1234, Some(on_host_stack)), GuestReturn::Returned(0x1234 ^ 0x5A5A));
+    }
+
+    /// The calling code's flags.
+    pub(crate) fn flags() -> u32 {
+        let f: u64;
+        // SAFETY: pushes the flags and pops them into a register.
+        unsafe { core::arch::asm!("pushfq", "pop {}", out(reg) f) };
+        f as u32
+    }
+
+    /// The dispatcher of the two tests of AC and NT, in 64-bit and in 32-bit
+    /// code: neither is set here, and another thread would read both.
+    pub(crate) fn sees_no_foreign_flags(call: u64) -> GateResult {
+        assert_eq!(flags() & FOREIGN_FLAGS, 0);
+        let c = call_context(&crate::fp::save()).unwrap();
+        assert_eq!(c.eflags & FOREIGN_FLAGS, call as u32);
+        GateResult::Return(1)
+    }
+
+    #[test]
+    fn host_code_never_runs_with_ac_or_nt_and_the_guest_keeps_them() {
+        // `sub rsp, 40; pushfq; or [rsp], ecx; popfq; mov rax, gate; call rax;
+        // pushfq; pop rax; add rsp, 40; ret`: it returns with the flags set.
+        let mut code = vec![0x48, 0x83, 0xEC, 0x28, 0x9C, 0x09, 0x0C, 0x24, 0x9D, 0x48, 0xB8];
+        code.extend(gate_entry_address().to_le_bytes());
+        code.extend([0xFF, 0xD0, 0x9C, 0x58, 0x48, 0x83, 0xC4, 0x28, 0xC3]);
+        crate::mm::tests::claim();
+        let (at, stack) = (0x2200_0080_0000u64, 0x2200_0081_0000u64);
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        crate::guest_copy::GuestAccess::new().unwrap().write(at, &code).unwrap();
+        protect(at, 0x1000, Prot::RX).unwrap();
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        std::thread::spawn(move || {
+            let host = HostStack::new(256 * 1024).unwrap();
+            let _gate = install(&host, Rc::new(sees_no_foreign_flags));
+            for set in [0, 0x4000, 0x4_0000, FOREIGN_FLAGS] {
+                let Ok(GuestReturn::Returned(v)) = enter_guest(at, stack + 0x1_0000, [set.into(), 0, 0]) else {
+                    panic!("the call returns");
+                };
+                assert_eq!(flags() & FOREIGN_FLAGS, 0, "nor after the guest code");
+                assert_eq!(v as u32 & FOREIGN_FLAGS, set);
+            }
+        })
+        .join()
+        .unwrap();
+        unmap(at, 0x1000).unwrap();
+        unmap(stack, 0x1_0000).unwrap();
     }
 
     #[test]

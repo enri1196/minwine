@@ -1,0 +1,6 @@
+; Exports of our faultrep.dll (D1202): ReportFault, which Batman: Arkham
+; City imports. The DLL's other names are undocumented or belong to the
+; error reporting service, and are missing.
+LIBRARY faultrep.dll
+EXPORTS
+ReportFault

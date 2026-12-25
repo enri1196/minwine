@@ -1,9 +1,9 @@
 //! Low-level I/O: msvcrt's descriptors over HANDLEs (D105, D119).
 //!
-//! The descriptor table is a process-heap array of 16-byte entries (the
-//! handle, the `_osfile` flags and a byte read ahead), grown on demand
-//! under its lock, so there is no fixed limit: `EMFILE` only when the
-//! heap cannot grow. Readers take a snapshot of an entry under the lock
+//! The descriptor table is the one Windows' msvcrt.dll exports,
+//! [`__pioinfo`]: process-heap blocks of 32 `ioinfo` entries, one more when
+//! they are all in use, up to 2048 descriptors (D1230). Programs read and
+//! write it. Readers here take a snapshot of an entry under the table's lock
 //! and do the I/O outside it. Descriptors 0 to 2 hold the standard
 //! handles from process attach. A new descriptor is the lowest free one.
 //!
@@ -13,7 +13,7 @@
 //! msvcrt reports bad arguments by `errno` and its return value; it does
 //! not end the process.
 
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use nt_types::{Ptr, SPtr};
 
 use crt::abi::Stat64;
@@ -77,23 +77,42 @@ pub static _fmode: AtomicI32 = AtomicI32::new(O_TEXT);
 static UMASK: AtomicI32 = AtomicI32::new(0);
 
 nt_types::abi_struct! {
-    // Today's offsets (the former `HANDLE`, `FLAGS`, `LOOKAHEAD` and `ENTRY`).
-    #[layout(size = 16, x86 = 12, no_padding)]
-    /// A descriptor's entry, minwine's own layout (`__pioinfo` is not
-    /// exported, so no program sees it).
+    #[layout(size = 56, x86 = 36)]
+    /// `ioinfo`: a descriptor's entry in [`__pioinfo`], as programs that
+    /// reach into it declare it (D1230).
     #[repr(C)]
-    struct FdEntry {
-        handle: SPtr = 0 | 0,
+    pub struct IoInfo {
+        osfhnd: SPtr = 0 | 0,
         /// The `_osfile` bits.
-        flags: u32 = 8 | 4,
-        /// A byte read ahead from a pipe or device after a CR, plus 0x100.
-        lookahead: u32 = 12 | 8,
+        osfile: u8 = 8 | 4,
+        /// A byte read ahead from a pipe or device after a CR; [`LF`] for
+        /// none.
+        pipech: u8 = 9 | 5,
+        /// Whether `lock` is initialized: never, the table has one lock.
+        lockinitflag: i32 = 12 | 8,
+        /// A `CRITICAL_SECTION`.
+        lock: [Ptr; nt_types::pick(5, 6)] = 16 | 12,
     }
 }
 
-const INITIAL: u32 = 32;
+/// `pipech` when there is no byte read ahead: a line feed never is one.
+const LF: u8 = b'\n';
+/// The entries of a block, and the blocks of the table.
+const BLOCK: u32 = 32;
+const BLOCKS: usize = 64;
 
-static TABLE: AtomicU64 = AtomicU64::new(0);
+/// `ioinfo *__pioinfo[64]`: the blocks of the descriptor table, NULL for
+/// one not there yet.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static __pioinfo: [AtomicUsize; BLOCKS] = [const { AtomicUsize::new(0) }; BLOCKS];
+
+/// `ioinfo __badioinfo`: what programs take for the entry of descriptor -1.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static __badioinfo: IoInfo = IoInfo { osfhnd: SPtr::MAX, osfile: 0, pipech: LF, lockinitflag: 0, lock: [0; _] };
+
+/// The descriptors [`__pioinfo`] has entries for.
 static CAPACITY: AtomicU32 = AtomicU32::new(0);
 /// `CRITICAL_SECTION` guarding the table.
 static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
@@ -108,20 +127,16 @@ fn unlock() {
     RtlLeaveCriticalSection(LOCK.addr());
 }
 
-/// Entry `fd` of the table at `table`.
-fn entry(table: u64, fd: u32) -> GuestPtr<FdEntry> {
-    GuestPtr::<FdEntry>::new(table).add(fd as usize)
-}
-
-/// The bytes of a table of `n` entries.
-fn table_size(n: u32) -> u64 {
-    size_of::<FdEntry>() as u64 * u64::from(n)
+/// Entry `fd`, below [`CAPACITY`].
+fn entry(fd: u32) -> GuestPtr<IoInfo> {
+    let block = __pioinfo[(fd / BLOCK) as usize].load(R);
+    GuestPtr::<IoInfo>::new(block as u64).add((fd % BLOCK) as usize)
 }
 
 /// Run `f` on `fd`'s entry, under the lock; `None` past the table.
-fn with_entry<T>(fd: i32, f: impl FnOnce(GuestPtr<FdEntry>) -> T) -> Option<T> {
+fn with_entry<T>(fd: i32, f: impl FnOnce(GuestPtr<IoInfo>) -> T) -> Option<T> {
     lock();
-    let r = (fd >= 0 && (fd as u32) < CAPACITY.load(R)).then(|| f(entry(TABLE.load(R), fd as u32)));
+    let r = (fd >= 0 && (fd as u32) < CAPACITY.load(R)).then(|| f(entry(fd as u32)));
     unlock();
     r
 }
@@ -137,19 +152,14 @@ fn type_flags(h: u64) -> u32 {
 /// Called from `DLL_PROCESS_ATTACH`: the table with descriptors 0 to 2,
 /// or false.
 pub fn init() -> bool {
-    let table = heap::alloc(table_size(INITIAL), true);
-    if table == 0 {
+    if !grow(BLOCK) {
         return false;
     }
     RtlInitializeCriticalSection(LOCK.addr());
-    TABLE.store(table, R);
-    CAPACITY.store(INITIAL, R);
     for (fd, which) in [(0u32, -10i32), (1, -11), (2, -12)] {
         let h = GetStdHandle(which as u32);
         if h != 0 && h != INVALID_HANDLE {
-            let e = entry(table, fd);
-            field!(e, FdEntry.handle).write(nt_types::narrow(h));
-            field!(e, FdEntry.flags).write(FOPEN | FTEXT | type_flags(h));
+            fill(fd as i32, h, FTEXT | type_flags(h));
         }
     }
     true
@@ -158,13 +168,15 @@ pub fn init() -> bool {
 /// Undo [`init`] when a later part of the attach fails.
 pub fn rollback() {
     RtlDeleteCriticalSection(LOCK.addr());
-    heap::release(TABLE.swap(0, R));
     CAPACITY.store(0, R);
+    for block in &__pioinfo {
+        heap::release(block.swap(0, R) as u64);
+    }
 }
 
 /// `fd`'s handle and flags if it is open.
 pub fn info(fd: i32) -> Option<(u64, u32)> {
-    with_entry(fd, |e| (nt_types::wide_s(field!(e, FdEntry.handle).read()), field!(e, FdEntry.flags).read()))
+    with_entry(fd, |e| (nt_types::wide_s(field!(e, IoInfo.osfhnd).read()), u32::from(field!(e, IoInfo.osfile).read())))
         .filter(|&(_, f)| f & FOPEN != 0)
 }
 
@@ -185,8 +197,8 @@ pub fn flags(fd: i32) -> u32 {
 
 fn update_flags(fd: i32, set: u32, clear: u32) {
     with_entry(fd, |e| {
-        let flags = field!(e, FdEntry.flags);
-        flags.write((flags.read() & !clear) | set);
+        let flags = field!(e, IoInfo.osfile);
+        flags.write((flags.read() & !clear as u8) | set as u8);
     });
 }
 
@@ -195,31 +207,37 @@ pub fn clear_eof(fd: i32) {
     update_flags(fd, 0, FEOFLAG);
 }
 
-/// Grow the table to at least `want` entries; false if the heap cannot.
-/// The caller holds the lock.
+/// Give the table entries for at least `want` descriptors; false past
+/// [`BLOCKS`] or if the heap has no block. The caller holds the lock.
 fn grow(want: u32) -> bool {
-    let cap = CAPACITY.load(R);
-    if want <= cap {
-        return true;
+    while CAPACITY.load(R) < want {
+        let cap = CAPACITY.load(R);
+        let Some(slot) = __pioinfo.get((cap / BLOCK) as usize) else { return false };
+        let block = heap::alloc(size_of::<IoInfo>() as u64 * u64::from(BLOCK), true);
+        if block == 0 {
+            return false;
+        }
+        for i in 0..BLOCK as usize {
+            clear(GuestPtr::<IoInfo>::new(block).add(i));
+        }
+        slot.store(block as usize, R);
+        CAPACITY.store(cap + BLOCK, R);
     }
-    let new_cap = want.max(cap.saturating_mul(2));
-    let old = TABLE.load(R);
-    let table = heap::alloc(table_size(new_cap), true);
-    if table == 0 {
-        return false;
-    }
-    ptr::copy(table, old, table_size(cap));
-    TABLE.store(table, R);
-    CAPACITY.store(new_cap, R);
-    heap::release(old);
     true
 }
 
+/// Make `e` the entry of a descriptor that is not open.
+fn clear(e: GuestPtr<IoInfo>) {
+    field!(e, IoInfo.osfhnd).write(SPtr::MAX);
+    field!(e, IoInfo.osfile).write(0);
+    field!(e, IoInfo.pipech).write(LF);
+}
+
 fn fill(fd: i32, h: u64, f: u32) {
-    let e = entry(TABLE.load(R), fd as u32);
-    field!(e, FdEntry.handle).write(nt_types::narrow(h));
-    field!(e, FdEntry.lookahead).write(0);
-    field!(e, FdEntry.flags).write(FOPEN | f);
+    let e = entry(fd as u32);
+    field!(e, IoInfo.osfhnd).write(nt_types::narrow(h));
+    field!(e, IoInfo.pipech).write(LF);
+    field!(e, IoInfo.osfile).write((FOPEN | f) as u8);
 }
 
 /// The lowest free descriptor, now holding `h` with flags `f`; or -1
@@ -227,8 +245,7 @@ fn fill(fd: i32, h: u64, f: u32) {
 pub fn allocate(h: u64, f: u32) -> i32 {
     lock();
     let cap = CAPACITY.load(R);
-    let table = TABLE.load(R);
-    let free = (0..cap).find(|&i| field!(entry(table, i), FdEntry.flags).read() & FOPEN == 0);
+    let free = (0..cap).find(|&i| u32::from(field!(entry(i), IoInfo.osfile).read()) & FOPEN == 0);
     let fd = match free {
         Some(i) => Some(i),
         None if grow(cap + 1) => Some(cap),
@@ -250,11 +267,7 @@ pub fn allocate(h: u64, f: u32) -> i32 {
 
 /// Mark `fd` free.
 fn release(fd: i32) {
-    with_entry(fd, |e| {
-        field!(e, FdEntry.handle).write(0);
-        field!(e, FdEntry.flags).write(0);
-        field!(e, FdEntry.lookahead).write(0);
-    });
+    with_entry(fd, clear);
 }
 
 /// The descriptor flags for a new descriptor over `h` with `_open` flags
@@ -387,14 +400,14 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
     }
     let mut have = 0u32;
     let la = with_entry(fd, |e| {
-        let lookahead = field!(e, FdEntry.lookahead);
-        let v = lookahead.read();
-        lookahead.write(0);
+        let pipech = field!(e, IoInfo.pipech);
+        let v = pipech.read();
+        pipech.write(LF);
         v
     })
-    .unwrap_or(0);
-    if la != 0 {
-        ptr::write_u8(buf, la as u8);
+    .unwrap_or(LF);
+    if la != LF {
+        ptr::write_u8(buf, la);
         have = 1;
     }
     if have < n {
@@ -461,7 +474,7 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
                 Some(1) => {
                     win[k] = b'\r';
                     if f & (FDEV | FPIPE) != 0 {
-                        with_entry(fd, |e| field!(e, FdEntry.lookahead).write(0x100 | u32::from(next)));
+                        with_entry(fd, |e| field!(e, IoInfo.pipech).write(next));
                     } else {
                         SetFilePointerEx(h, -1, 0, 1);
                     }
@@ -508,9 +521,9 @@ pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
         return -1;
     }
     with_entry(fd, |e| {
-        let flags = field!(e, FdEntry.flags);
-        flags.write(flags.read() & !FEOFLAG);
-        field!(e, FdEntry.lookahead).write(0);
+        let flags = field!(e, IoInfo.osfile);
+        flags.write(flags.read() & !FEOFLAG as u8);
+        field!(e, IoInfo.pipech).write(LF);
     });
     pos
 }

@@ -4,6 +4,23 @@
 
 pub use crt_text::ptr::mxcsr;
 
+#[cfg(windows)]
+unsafe extern "C" {
+    static minwine_exception_vftable: u8;
+}
+
+/// `exception::vftable` (`exception.rs`).
+pub fn exception_vftable() -> u64 {
+    #[cfg(windows)]
+    {
+        &raw const minwine_exception_vftable as u64
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
 /// A variadic export with some fixed arguments, `int name(a, b, ...)`.
 /// Stable Rust cannot define a C-variadic function, so the export is this
 /// thunk (D103): it spills RCX, RDX, R8 and R9 to the caller's home area,
@@ -115,6 +132,7 @@ macro_rules! variadic4 {
 variadic2!("fprintf", crate::printf::fprintf_va);
 variadic2!("sprintf", crate::printf::sprintf_va);
 variadic2!("sscanf", crate::printf::sscanf_va);
+variadic3!("_snprintf", crate::printf::_vsnprintf);
 
 // D1322.
 variadic2!("swprintf", crate::text::format::swprintf_va);

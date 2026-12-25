@@ -1,0 +1,11 @@
+# m9_xaudio2_stress in a 32-bit process (D1185): voices and engines made and
+# ended under load, some from their own 32-bit callbacks (calls nested in a
+# pass). Silence only.
+exe = m11_wow64_xaudio2_stress.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = audio-loopback
+release-profiles = audio-loopback
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: mmdevapi:

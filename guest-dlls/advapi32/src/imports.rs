@@ -19,6 +19,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtClose(handle: SPtr) -> u32;
     fn NtQuerySecurityObject(handle: SPtr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32;
     fn NtSetSecurityObject(handle: SPtr, info: u32, sd: Ptr) -> u32;
+    fn NtFsControlFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, code: u32, input: Ptr, input_len: u32, output: Ptr, output_len: u32) -> u32;
+    fn NtRenameKey(key: SPtr, name: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -49,6 +51,19 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileAttributesW(name: Ptr) -> u32;
     fn GetFullPathNameW(name: Ptr, size: u32, out: Ptr, file_part: Ptr) -> u32;
     fn GetLastError() -> u32;
+    fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
+    fn FindNextFileW(find: SPtr, data: Ptr) -> u32;
+    fn FindClose(find: SPtr) -> u32;
+    fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32;
+    fn SetFileSecurityW(name: Ptr, info: u32, sd: Ptr) -> u32;
+    fn AccessCheckAndAuditAlarmW(subsystem: Ptr, id: Ptr, type_name: Ptr, name: Ptr, sd: Ptr, desired: u32, mapping: Ptr, creation: u32, granted: Ptr, status: Ptr, on_close: Ptr) -> u32;
+    fn AccessCheckByTypeAndAuditAlarmW(subsystem: Ptr, id: Ptr, type_name: Ptr, name: Ptr, sd: Ptr, principal: Ptr, desired: u32, audit: u32, flags: u32, types: Ptr, count: u32, mapping: Ptr, creation: u32, granted: Ptr, status: Ptr, on_close: Ptr) -> u32;
+    fn AccessCheckByTypeResultListAndAuditAlarmW(subsystem: Ptr, id: Ptr, type_name: Ptr, name: Ptr, sd: Ptr, principal: Ptr, desired: u32, audit: u32, flags: u32, types: Ptr, count: u32, mapping: Ptr, creation: u32, granted: Ptr, status: Ptr, on_close: Ptr) -> u32;
+    fn AccessCheckByTypeResultListAndAuditAlarmByHandleW(subsystem: Ptr, id: Ptr, token: SPtr, type_name: Ptr, name: Ptr, sd: Ptr, principal: Ptr, desired: u32, audit: u32, flags: u32, types: Ptr, count: u32, mapping: Ptr, creation: u32, granted: Ptr, status: Ptr, on_close: Ptr) -> u32;
+    fn ObjectOpenAuditAlarmW(subsystem: Ptr, id: Ptr, type_name: Ptr, name: Ptr, sd: Ptr, token: SPtr, desired: u32, granted: u32, privileges: Ptr, creation: u32, allowed: u32, on_close: Ptr) -> u32;
+    fn ObjectCloseAuditAlarmW(subsystem: Ptr, id: Ptr, on_close: u32) -> u32;
+    fn ObjectDeleteAuditAlarmW(subsystem: Ptr, id: Ptr, on_close: u32) -> u32;
+    fn ObjectPrivilegeAuditAlarmW(subsystem: Ptr, id: Ptr, token: SPtr, desired: u32, privileges: Ptr, allowed: u32) -> u32;
 }
 
 // D738 item 6: the random-number part of the CryptoAPI and RtlGenRandom

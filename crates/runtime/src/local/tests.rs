@@ -1058,10 +1058,10 @@ fn an_image_view_of_a_32_bit_process_lies_below_its_limit() {
     assert_eq!(status, NtStatus::IMAGE_NOT_AT_BASE);
 }
 
-/// `NtWriteVirtualMemory` of the current process (D1111): the read's rules
-/// the other way.
+/// `NtWriteVirtualMemory` of the current process (D1111, D1156): the read's
+/// rules the other way, and what lies before the first page it may not write.
 #[test]
-fn write_virtual_memory_writes_whole_writable_ranges_only() {
+fn write_virtual_memory_writes_up_to_the_first_page_it_may_not() {
     let r = R::new();
     let write = |process, address, buffer, length, out| {
         r.m.write_u64(READ, UNTOUCHED).unwrap();
@@ -1075,16 +1075,17 @@ fn write_virtual_memory_writes_whole_writable_ranges_only() {
         (s, r.m.read_u64(READ).unwrap())
     };
     let before = r.m.read_vec(r.src, 0x2000).unwrap();
-    // A read-only or partly free target, a bad source.
-    for (what, to, from) in
-        [("read-only", r.src, r.dst), ("straddle", r.dst + 0x1000, r.src), ("null", 0, r.src), ("source", r.dst, 0)]
-    {
+    // A read-only target, a bad source.
+    for (what, to, from) in [("read-only", r.src, r.dst), ("null", 0, r.src), ("source", r.dst, 0)] {
         assert_eq!(write(Ok(()), to, from, 0x2000, READ), (NtStatus::PARTIAL_COPY, 0), "{what}");
     }
     assert!(r.dst_untouched() && r.m.read_vec(r.src, 0x2000).unwrap() == before);
     assert_eq!(write(Ok(()), r.dst, u64::MAX - 4, 8, READ), (NtStatus::ACCESS_VIOLATION, UNTOUCHED));
     assert_eq!(write(Err(NtStatus::NOT_SUPPORTED), r.dst, r.src, 8, READ), (NtStatus::NOT_SUPPORTED, UNTOUCHED));
     assert_eq!(write(Ok(()), r.dst, r.src, 8, 0xdead_0000).0, NtStatus::ACCESS_VIOLATION);
+    // A partly free target: the bytes before the free page.
+    assert_eq!(write(Ok(()), r.dst + 0x1FF0, r.src, 0x20, READ), (NtStatus::PARTIAL_COPY, 0x10));
+    assert_eq!(r.m.read_vec(r.dst + 0x1FF0, 0x10).unwrap(), before[..0x10]);
     assert_eq!(write(Ok(()), r.dst, r.src, 0x1000, READ), (NtStatus::SUCCESS, 0x1000));
     assert_eq!(r.m.read_vec(r.dst, 0x1000).unwrap(), before[..0x1000]);
     assert_eq!(write(Ok(()), r.dst + 0x1000, r.src, 1, 0).0, NtStatus::SUCCESS, "no count wanted");
@@ -1120,9 +1121,12 @@ fn lock_and_unlock_virtual_memory() {
     {
         assert_eq!(call(true, me, base, 1, map_type).0, want, "MapType {map_type}");
     }
-    assert_eq!(lock_limit(204_800), 42);
+    assert_eq!(lock_limit(204_800), 44);
     assert_eq!(lock_limit(0), 0);
     assert_eq!(advise(&mut t.vm, 9, base, 0x1000), NtStatus::INVALID_PARAMETER_1);
     let bad = Err(NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(prefetch(&mut t.vm, bad, &[]), NtStatus::OBJECT_TYPE_MISMATCH);
+    let range = |size| nt_types::procinfo::MemoryRange { address: base, size };
+    assert_eq!(prefetch(&mut t.vm, Ok(()), &[range(1), range(0)]), NtStatus::INVALID_PARAMETER);
+    assert_eq!(prefetch(&mut t.vm, Ok(()), &[range(1)]), NtStatus::SUCCESS);
 }

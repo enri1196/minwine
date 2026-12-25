@@ -16,7 +16,8 @@
 //   random   CryptGenRandom fills the buffer and nothing past it
 //   memory   GlobalMemoryStatus against GlobalMemoryStatusEx
 //   numa     GetNumaNodeProcessorMaskEx writes the whole GROUP_AFFINITY
-//   ideal    SetThreadIdealProcessor and MAXIMUM_PROCESSORS
+//   ideal    SetThreadIdealProcessor and MAXIMUM_PROCESSORS; "observe" lines
+//            print what 32-bit code gets past it
 //   apc      a user APC with its argument, and one that queues another; in
 //            32-bit code one that raises to a frame outside the wait (D252)
 //
@@ -272,13 +273,42 @@ static void test_numa(void) {
     check("numa rest", !a.g.Group && !a.g.Reserved[0] && !a.g.Reserved[1] && !a.g.Reserved[2] && a.past == 0xEEEEEEEE);
 }
 
+static void number_line(const char *name, DWORD v) {
+    char line[11] = "0x00000000";
+    for (int i = 9; i > 1; i--, v >>= 4)
+        line[i] = "0123456789ABCDEF"[v & 15];
+    put(name);
+    put(": ");
+    put(line);
+    put("\r\n");
+}
+
+// What SetThreadIdealProcessor answers in 32-bit code past MAXIMUM_PROCESSORS,
+// which is 32 there and 64 in 64-bit code: native run 51756426351 showed only
+// that 33 is no ERROR_INVALID_PARAMETER.
+static void observe_ideal(const char *name, DWORD processor) {
+    SetLastError(0xDEAD);
+    DWORD r = SetThreadIdealProcessor(GetCurrentThread(), processor), error = GetLastError();
+    put("observe ideal ");
+    put(name);
+    put(r == (DWORD)-1 ? " fails" : " answers a processor");
+    number_line(", error", error);
+}
+
 static void test_ideal(void) {
     HANDLE t = GetCurrentThread();
     check("ideal set", SetThreadIdealProcessor(t, 0) != (DWORD)-1);
     check("ideal asked", SetThreadIdealProcessor(t, MAXIMUM_PROCESSORS) == 0);
+    observe_ideal("31", 31);
+    observe_ideal("33", 33);
+    observe_ideal("63", 63);
+    observe_ideal("64", 64);
+    observe_ideal("65", 65);
     SetLastError(0);
-    check("ideal bad",
-          SetThreadIdealProcessor(t, MAXIMUM_PROCESSORS + 1) == (DWORD)-1 && GetLastError() == ERROR_INVALID_PARAMETER);
+    if (sizeof(void *) == 8)
+        check("ideal bad", SetThreadIdealProcessor(t, MAXIMUM_PROCESSORS + 1) == (DWORD)-1 &&
+                               GetLastError() == ERROR_INVALID_PARAMETER);
+    SetThreadIdealProcessor(t, 0);
 }
 
 static ULONG_PTR apc_seen[3];
@@ -299,14 +329,25 @@ static void CALLBACK queue_more(ULONG_PTR arg) {
 // unwinds and goes on after the wait, as a compiler's `__except` does.
 static DWORD caught_code;
 
+// void unwind_to(void *frame, EXCEPTION_RECORD *record): RtlUnwind, then on
+// after the frame's wait. The frame's address stays on the stack: RtlUnwind
+// need not keep EBX, ESI, EDI (inferred from the crash in native run
+// 51756426351, where the compiler had it in a register).
+void __cdecl unwind_to(void *frame, EXCEPTION_RECORD *record) __attribute__((noreturn));
+__asm__(".globl _unwind_to\n"
+        "_unwind_to:\n"
+        "  movl 4(%esp), %eax\n  movl 8(%esp), %ecx\n"
+        "  pushl %eax\n"
+        "  pushl $0\n  pushl %ecx\n  pushl $1f\n  pushl %eax\n  call *__imp__RtlUnwind@16\n"
+        "1: movl (%esp), %esp\n"
+        "  jmp _sleep_caught\n");
+
 EXCEPTION_DISPOSITION __cdecl catch_it(EXCEPTION_RECORD *record, void *frame, CONTEXT *context, void *dispatcher) {
     (void)context, (void)dispatcher;
     if (record->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND))
         return ExceptionContinueSearch;
     caught_code = record->ExceptionCode;
-    RtlUnwind(frame, NULL, record, NULL);
-    __asm__ volatile("movl %0, %%esp\n\tjmp _sleep_caught" : : "r"(frame));
-    __builtin_unreachable();
+    unwind_to(frame, record);
 }
 
 // BOOL sleep_guarded(void): SleepEx(1000, TRUE); FALSE when an exception

@@ -212,3 +212,20 @@ pub extern "system" fn LdrResolveDelayLoadsFromDll(base: Ptr, name: Ptr, flags: 
         None => NtStatus::NO_MEMORY.to_raw(),
     }
 }
+
+/// `NTSTATUS LdrQueryOptionalDelayLoadedAPI(PVOID ParentModuleBase, PCSTR
+/// DllName, PCSTR ProcedureName, ULONG Flags)`: Learn's
+/// `QueryOptionalDelayLoadedAPI`. That a DLL the image does not delay-load is
+/// `STATUS_DLL_NOT_FOUND` is inferred from `LdrResolveDelayLoadsFromDll`.
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrQueryOptionalDelayLoadedAPI(base: Ptr, name: Ptr, procedure: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let name = GuestSlice::new(GuestPtr::<u8>::new(name), ptr::strlen(name));
+    // Copied, as above.
+    match guest_common::to_vec_in!(name, ProcessHeap::new()) {
+        Some(name) => {
+            delayload::query(&mut Guest, nt_types::wide(base), &name, nt_types::wide(procedure), flags).to_raw()
+        }
+        None => NtStatus::NO_MEMORY.to_raw(),
+    }
+}

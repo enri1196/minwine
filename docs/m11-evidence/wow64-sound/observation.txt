@@ -1,0 +1,66 @@
+# Sound and video for 32-bit games (D1185 to D1188), observed 2026-12-24.
+#
+# 1. What two 32-bit games import and name, read from the installed files with llvm-readobj and a
+#    string search; neither game was started and nothing in their folders was written.
+# 2. Microsoft's 32-bit XAudio2 2.7 over minwine, into the private null sink.
+# 3. DXSETUP.exe of the same redistributable in a throwaway prefix.
+
+## 1. The games
+
+BioShock (Builds/Release/Bioshock.exe, PE32):
+  sound   FMOD Ex inside the program: DSOUND.dll #11 (DirectSoundCreate8) and WINMM.dll
+          (waveIn*, waveOut*, timers, mciSendCommandA) imported; CLSID_MMDeviceEnumerator and
+          IID_IAudioClient inside; wmvcore.dll, openal32.dll, avrt.dll named only
+          MSACM32.dll imported: acmFormatSuggest, acmStreamOpen, acmStreamSize,
+          acmStreamPrepareHeader, acmStreamConvert, acmStreamUnprepareHeader
+  video   47 .bik files; binkw32.dll, shipped (imports kernel32, user32, gdi32, winmm)
+  no XAudio2 or X3DAudio
+Batman: Arkham City GOTY (Binaries/Win32/BatmanAC.exe, PE32):
+  sound   Wwise inside the program (71 .bnk): CLSID_DirectSound8 and IID_IDirectSound8 inside,
+          no import of dsound.dll; WINMM.dll timeGetTime and timeBeginPeriod
+  video   42 .usm files (CRI Sofdec, decoded inside the program: inferred)
+  no XAudio2 class identifier
+
+## 2. XAudio2 2.7
+
+Redistributable: Steamworks Shared/_CommonRedist/DirectX/Jun2010, opened with cabextract.
+sha256 (first bytes): XAudio2_7.dll d1690b60, XAPOFX1_5.dll becfdcd6 (JUN2010_XAudio_x86.cab),
+X3DAudio1_7.dll 288c701b (Feb2010_X3DAudio_x86.cab). Copied into a new prefix's SysWOW64, then
+`regsvr32.exe /s XAudio2_7.dll` (32-bit): exit 0. m11_wow64_xaudio2_7.exe, each part exit 0:
+
+  x3daudio  a source 10 to the right: left 0.000, right 0.100, distance 10.0
+  xapofx    CreateFX(FXReverb): 00000000
+  xaudio2   CoCreateInstance(XAudio2 2.7): 00000000 ... stream end: 1, buffer end: 1
+  dsound    CoCreateInstance(DirectSound8): 00000000 ... played to its end: yes
+
+The sink's recording (one second was played each time; the first is XAudio2's, the second is minwine's
+own dsound's, whose last frames the program's Release cut):
+
+  left  at 3.57 s  47999 frames  0 gaps  440 Hz  amplitude 0.500
+  right at 3.57 s  47999 frames  0 gaps  660 Hz  amplitude 0.500
+  left  at 5.86 s  46079 frames  0 gaps  440 Hz  amplitude 0.500
+  right at 5.86 s  46079 frames  0 gaps  660 Hz  amplitude 0.500
+
+## 3. DXSETUP.exe /silent
+
+Exit code -15 (241). C:\Windows\Logs\DirectX.log:
+
+  DXSetup: CommandLine: /silent
+  DXSetup: IsAdmin(): LoadLibrary() failed, error = 126.
+  DXSetup: IsAdmin(): Unable to load advpack.dll.
+  DXSetup: WinMain(): Current logon user doesn't have the Administrator privilege.
+
+## 4. The same in 64 bits (D1189)
+
+sha256 (first bytes): XAudio2_7.dll f8636ccc, XAPOFX1_5.dll e47dcf74 (JUN2010_XAudio_x64.cab),
+X3DAudio1_7.dll 94607093 (Feb2010_X3DAudio_x64.cab). XAudio2_7.dll in a new prefix's System32 and
+registered with the 64-bit `regsvr32.exe /s` (exit 0); the other two beside the program, since the absent-DLL
+images of the same names in minwine's own DLL set (docs/absent-dlls.txt) come before the prefix's System32.
+m11_wow64_xaudio2_7.c built for x86-64, each part exit 0:
+
+  x3daudio  a source 10 to the right: left 0.000, right 0.100, distance 10.0
+  xapofx    CreateFX(FXReverb): 00000000
+  xaudio2   CoCreateInstance(XAudio2 2.7): 00000000 ... stream end: 1, buffer end: 1
+
+  left  at 3.29 s  47999 frames  0 gaps  440 Hz  amplitude 0.500
+  right at 3.29 s  47999 frames  0 gaps  660 Hz  amplitude 0.500

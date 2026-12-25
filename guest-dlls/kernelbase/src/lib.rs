@@ -18,6 +18,8 @@
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
+//! - [`secbase`]: access control lists, SIDs, security descriptors and
+//!   thread tokens; [`audit`]: the audit messages (M11, D1281);
 //! - [`symlink`]: symbolic links (M11, D833);
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);
@@ -36,6 +38,7 @@ extern crate alloc;
 
 pub mod actctx;
 pub mod ansi;
+pub mod audit;
 mod base;
 pub mod beep;
 pub mod console;
@@ -74,6 +77,7 @@ pub mod registry;
 pub mod registry_a;
 pub mod residency;
 pub mod resource;
+pub mod secbase;
 pub mod security;
 pub mod shlwapi;
 pub mod string;
@@ -81,6 +85,7 @@ pub mod symlink;
 pub mod sync;
 pub mod thread;
 pub mod time;
+pub mod timezones;
 pub mod tls;
 pub mod uilang;
 pub mod version;
@@ -95,27 +100,24 @@ guest_common::dll_entry!(dll_main);
 // Every allocation names its allocator (D682 item 3).
 guest_common::explicit_allocators_only!();
 
-/// `DLL_PROCESS_DETACH`, `_ATTACH`, `DLL_THREAD_ATTACH`, `_DETACH`.
+/// `DLL_PROCESS_DETACH`, `_ATTACH`, `DLL_THREAD_DETACH`.
 const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
-const DLL_THREAD_ATTACH: u32 = 2;
 const DLL_THREAD_DETACH: u32 = 3;
 
 /// kernelbase's entry point: `UnhandledExceptionFilter` becomes ntdll's
 /// unhandled-exception filter (D79); `CtrlRoutine` is registered for the
-/// console's control events (D654); every thread joins the list of TEBs
-/// `TlsFree` walks and leaves it when it ends; at process detach the main
-/// thread's FLS callbacks run, as they do when any thread ends.
+/// console's control events (D654); a thread that ends frees its TLS
+/// expansion slots; at process detach the main thread's FLS callbacks run,
+/// as they do when any thread ends.
 extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
             except::install_unhandled_filter();
-            thread::add_teb();
             // Console control events reach CtrlRoutine (D654 item 4).
             console::register_ctrl_routine();
         }
-        DLL_THREAD_ATTACH => thread::add_teb(),
-        DLL_THREAD_DETACH => thread::remove_teb(),
+        DLL_THREAD_DETACH => tls::free_expansion_slots(),
         DLL_PROCESS_DETACH => tls::run_fls_callbacks(),
         _ => {}
     }
@@ -124,4 +126,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
 
 pub mod nls;
 pub mod nls_a;
+pub mod nls_calendar;
+pub mod nls_scripts;
 pub mod nls_text;
+pub mod nls_user;

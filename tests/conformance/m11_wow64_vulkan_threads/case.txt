@@ -1,0 +1,15 @@
+# M11, D1106, D1154, D1165 and D1169, self-checking
+# (tests/guest-progs/m11_wow64_vulkan_threads.c): SuspendThread and
+# TerminateThread on a thread of a 32-bit program that is in a call of the
+# Vulkan driver. The host needs a Vulkan driver, lavapipe included. No native
+# run: lines marked "(rule)" are minwine's rules. The number of calls that take
+# the gate says that the thousands of short calls, and of commands of a command
+# buffer, reach the driver without it. It is the program's own number, the same
+# on every driver.
+exe = m11_wow64_vulkan_threads.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+host-env = MINWINE_VULKAN_GATE_COUNTS=1
+stderr-has = minwine[guest]: vulkan: 36 calls of 17 commands took the gate

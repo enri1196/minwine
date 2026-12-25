@@ -180,6 +180,50 @@ pub extern "system" fn PathMatchSpecA(file: SPtr, spec: Ptr) -> u32 {
     u32::from(shell::matchspec::path_match_spec(&f, &s))
 }
 
+/// A NUL-terminated string in the caller's buffer, of `T` units.
+struct InPlace<T>(guest_common::ptr::GuestPtr<T>);
+
+impl shell::text::Text for InPlace<u16> {
+    fn at(&self, i: usize) -> u16 {
+        self.0.add(i).read()
+    }
+}
+
+impl shell::text::TextMut for InPlace<u16> {
+    fn put(&mut self, i: usize, c: u16) {
+        self.0.add(i).write(c);
+    }
+}
+
+impl shell::text::Text for InPlace<u8> {
+    fn at(&self, i: usize) -> u16 {
+        self.0.add(i).read().into()
+    }
+}
+
+impl shell::text::TextMut for InPlace<u8> {
+    fn put(&mut self, i: usize, c: u16) {
+        self.0.add(i).write(c as u8);
+    }
+}
+
+/// `void PathRemoveBlanksW(LPWSTR pszPath)` (D1230): the spaces at both ends
+/// removed, in place (Learn); NULL does nothing (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn PathRemoveBlanksW(path: Ptr) {
+    if path != 0 {
+        shell::legacy::remove_blanks(&mut InPlace::<u16>(guest_common::ptr::GuestPtr::new(nt_types::wide(path))));
+    }
+}
+
+/// `void PathRemoveBlanksA(LPSTR pszPath)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn PathRemoveBlanksA(path: Ptr) {
+    if path != 0 {
+        shell::legacy::remove_blanks(&mut InPlace::<u8>(guest_common::ptr::GuestPtr::new(nt_types::wide(path))));
+    }
+}
+
 /// `HKEY_CLASSES_ROOT`.
 const HKEY_CLASSES_ROOT: u64 = 0xFFFF_FFFF_8000_0000;
 const KEY_QUERY_VALUE: u32 = 1;

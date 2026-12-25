@@ -3,7 +3,7 @@
 //! `basic_filebuf::open` uses, opened by ucrtbase.
 
 use guest_common::ptr::addr_of;
-use nt_types::NtStatus;
+use nt_types::{NtStatus, wide};
 
 use crate::imports;
 
@@ -32,7 +32,7 @@ fn base_mode(mode: i32) -> Option<&'static [u8]> {
     })
 }
 
-#[unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z"))]
 pub extern "C" fn fiopen(name: u64, mode: i32, prot: i32) -> u64 {
     if prot != SH_DENYNO {
         // Another sharing mode needs `_fsopen`, which our ucrtbase lacks.
@@ -58,13 +58,13 @@ pub extern "C" fn fiopen(name: u64, mode: i32, prot: i32) -> u64 {
     if mode & NOCREATE != 0 && base[0] != b'r' {
         // The file must exist.
         let mut r = *b"r\0";
-        let probe = imports::fopen(name, addr_of(&mut r));
+        let probe = wide(imports::fopen(name, addr_of(&mut r)));
         if probe == 0 {
             return 0;
         }
         imports::fclose(probe);
     }
-    let f = imports::fopen(name, addr_of(&mut m));
+    let f = wide(imports::fopen(name, addr_of(&mut m)));
     if f == 0 {
         return 0;
     }
@@ -78,7 +78,7 @@ pub extern "C" fn fiopen(name: u64, mode: i32, prot: i32) -> u64 {
 /// `FILE *_Fiopen(const wchar_t *name, ios_base::openmode mode, int prot)`
 /// (D773): the narrow one's rules, through `_wfsopen` with `prot` as its
 /// sharing flag.
-#[unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z"))]
 pub extern "C" fn fiopen_wide(name: u64, mode: i32, prot: i32) -> u64 {
     let Some(base) = base_mode(mode) else { return 0 };
     let mut m = [0u16; 8];
@@ -99,13 +99,13 @@ pub extern "C" fn fiopen_wide(name: u64, mode: i32, prot: i32) -> u64 {
     }
     if mode & NOCREATE != 0 && base[0] != b'r' {
         let mut r = [u16::from(b'r'), 0];
-        let probe = imports::_wfsopen(name, addr_of(&mut r), prot);
+        let probe = wide(imports::_wfsopen(name, addr_of(&mut r), prot));
         if probe == 0 {
             return 0;
         }
         imports::fclose(probe);
     }
-    let f = imports::_wfsopen(name, addr_of(&mut m), prot);
+    let f = wide(imports::_wfsopen(name, addr_of(&mut m), prot));
     if f == 0 {
         return 0;
     }

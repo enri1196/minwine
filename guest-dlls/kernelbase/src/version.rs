@@ -16,7 +16,7 @@ use nt_types::abi::{
 };
 use rtl::version::Version;
 
-use crate::base::{FALSE, TRUE, err, fail, set_error};
+use crate::base::{TRUE, err, fail, set_error};
 use crate::imports;
 use nt_types::Ptr;
 
@@ -260,20 +260,11 @@ pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> u32 {
     imports::RtlIsProcessorFeaturePresent(feature) as u32
 }
 
-/// `PRODUCT_PROFESSIONAL`, the client's (`win32-product-info result=1
-/// error=0 type=0x30`, D604; Server 2025 answers 8).
-const PRODUCT_PROFESSIONAL: u32 = 0x30;
-
 /// `BOOL GetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion,
 /// DWORD dwSpMajorVersion, DWORD dwSpMinorVersion, PDWORD pdwReturnedProductType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProductInfo(_major: u32, _minor: u32, _sp_major: u32, _sp_minor: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return FALSE;
-    }
-    write_u32(out, PRODUCT_PROFESSIONAL);
-    TRUE
+pub extern "system" fn GetProductInfo(major: u32, minor: u32, sp_major: u32, sp_minor: u32, out: Ptr) -> u32 {
+    imports::RtlGetProductInfo(major, minor, sp_major, sp_minor, nt_types::wide(out)).into()
 }
 
 /// The computer's name: the environment's `COMPUTERNAME` (D37), never the

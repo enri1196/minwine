@@ -1,0 +1,36 @@
+a 64-bit thread, not started: Wow64GetThreadContext 0 error 87 flags 0x1002f cs 0 ss 0 fs 0 eflags 0 eip!=0 0 esp!=0 0
+  ebp 0 ecx!=0 0 edx!=0 0 esi!=0 0 edi!=0 0 cw 0 mxcsr 0
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 1, rip is eip 0
+  Wow64SetThreadContext 0 error 87
+a 64-bit thread in a call: Wow64GetThreadContext 0 error 87 flags 0x1002f cs 0 ss 0 fs 0 eflags 0 eip!=0 0 esp!=0 0
+  ebp 0 ecx!=0 0 edx!=0 0 esi!=0 0 edi!=0 0 cw 0 mxcsr 0
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 1, rip is eip 0
+  Wow64SetThreadContext 0 error 87
+a bad handle: 0 error 6
+the main thread of a 32-bit process, not started: Wow64GetThreadContext 1 error 0 flags 0x1002f cs 0x23 ss 0x2b fs 0x53 eflags 0x202 eip!=0 1 esp!=0 1
+  ebp 0 ecx!=0 0 edx!=0 0 esi!=0 0 edi!=0 0 cw 0x27f mxcsr 0x1f80
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 1, rip is eip 0
+  Wow64SetThreadContext 1 error 0
+its main thread, asleep: Wow64GetThreadContext 1 error 0 flags 0x1002f cs 0x23 ss 0x2b fs 0x53 eflags 0x206 eip!=0 1 esp!=0 1
+  ebp not 0 ecx!=0 0 edx!=0 0 esi!=0 1 edi!=0 1 cw 0x37f mxcsr 0x1f80
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 0, rip is eip 0
+  Wow64SetThreadContext 1 error 0
+another of its threads: Wow64GetThreadContext 1 error 0 flags 0x1002f cs 0x23 ss 0x2b fs 0x53 eflags 0x202 eip!=0 1 esp!=0 1
+  ebp not 0 ecx!=0 0 edx!=0 0 esi!=0 1 edi!=0 1 cw 0x27f mxcsr 0x1f80
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 1, rip is eip 0
+  Wow64SetThreadContext 1 error 0
+another of its threads: Wow64GetThreadContext 1 error 0 flags 0x1002f cs 0x23 ss 0x2b fs 0x53 eflags 0x206 eip!=0 1 esp!=0 1
+  ebp not 0 ecx!=0 0 edx!=0 0 esi!=0 1 edi!=0 1 cw 0x27f mxcsr 0x1f80
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 1, rip is eip 0
+  Wow64SetThreadContext 1 error 0
+another of its threads: Wow64GetThreadContext 1 error 0 flags 0x1002f cs 0x23 ss 0x2b fs 0x53 eflags 0x202 eip!=0 1 esp!=0 1
+  ebp not 0 ecx!=0 0 edx!=0 0 esi!=0 1 edi!=0 1 cw 0x27f mxcsr 0x1f80
+  GetThreadContext 1 error 0 cs 0x33 rip above 4 GB 1, rip is eip 0
+  Wow64SetThreadContext 1 error 0
+another of its threads: Wow64GetThreadContext 1 error 0 flags 0x1002f cs 0x23 ss 0x2b fs 0x53 eflags 0x246 eip!=0 1 esp!=0 1
+  ebp not 0 ecx!=0 1 edx!=0 1 esi!=0 1 edi!=0 1 cw 0x27f mxcsr 0x1f80
+  GetThreadContext 1 error 0 cs 0x23 rip above 4 GB 0, rip is eip 1
+  Wow64SetThreadContext 1 error 0
+-- wait
+changed while it waits: 1
+changed, then ended while suspended: TerminateThread 1, ended 1, code 9, new code ran 0

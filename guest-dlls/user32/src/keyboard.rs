@@ -310,9 +310,12 @@ const WM_KEYUP: u32 = 0x101;
 const WM_SYSKEYDOWN: u32 = 0x104;
 const WM_SYSKEYUP: u32 = 0x105;
 const WM_SYSCHAR: u32 = 0x106;
-const WM_SYSCOMMAND: u32 = 0x112;
+pub(crate) const WM_SYSCOMMAND: u32 = 0x112;
 const WM_CONTEXTMENU: u32 = 0x7B;
+const SC_MINIMIZE: u64 = 0xF020;
+const SC_MAXIMIZE: u64 = 0xF030;
 const SC_CLOSE: u64 = 0xF060;
+pub(crate) const SC_RESTORE: u64 = 0xF120;
 const SC_KEYMENU: u64 = 0xF100;
 const SC_MOUSEMENU: u64 = 0xF090;
 const CONTEXT: u64 = 1 << 29;
@@ -374,7 +377,8 @@ pub fn default_key(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<
 }
 
 /// DefWindowProc's WM_SYSCOMMAND: the menu bar's keyboard loop and the
-/// close command (D415); `None` for another command.
+/// close command (D415), and minimize, maximize and restore (D1206); `None`
+/// for another command.
 pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
     match wparam & 0xFFF0 {
         SC_KEYMENU => {
@@ -383,6 +387,15 @@ pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
         }
         SC_CLOSE => {
             SendMessageW(nt_types::narrow(hwnd), 0x10, 0, 0);
+            Some(0)
+        }
+        SC_MINIMIZE | SC_MAXIMIZE | SC_RESTORE => {
+            let show = match wparam & 0xFFF0 {
+                SC_MINIMIZE => 6,
+                SC_MAXIMIZE => 3,
+                _ => 9,
+            };
+            crate::geometry::show_window(hwnd, show, 0);
             Some(0)
         }
         // SC_MOUSEMENU: the bar's loop from a press at screen point

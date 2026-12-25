@@ -14,11 +14,14 @@
 //!   `run_guest` waits for it.
 
 use std::cell::RefCell;
+use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use gateway::{CallCtx, NtGateway};
+use guest_mem::{GuestMemory, MemError};
+use nt_types::abi::Teb;
 use sys::park::ParkState;
 
 use crate::RunError;
@@ -240,6 +243,44 @@ impl ThreadTable {
 
     pub fn get(&self, tid: u32) -> Option<Arc<ThreadInfo>> {
         lock(&self.threads).iter().find(|t| t.tid == tid).cloned()
+    }
+
+    /// Write 0 to TLS cell `cell` of every thread (D1216): in its TEB, or in
+    /// the block its `TlsExpansionSlots` points to, if it has one. In a
+    /// 32-bit process (`wow64`) the cells are those of the TEB32.
+    ///
+    /// The table's lock is held throughout, and a thread leaves the table
+    /// before its TEB is unmapped, so every TEB written to is a thread's. The
+    /// caller keeps the expansion blocks alive (kernelbase: the PEB lock); a
+    /// `TlsExpansionSlots` that leads nowhere is passed over.
+    pub(crate) fn zero_tls_cell(&self, mem: &dyn GuestMemory, wow64: bool, cell: u32) -> Result<(), MemError> {
+        let (block, slots, expansion, width) = if wow64 {
+            (
+                u64::from(loader::process::x86::TEB32_OFFSET),
+                Teb::x86_offset("tls_slots"),
+                Teb::x86_offset("tls_expansion_slots"),
+                4,
+            )
+        } else {
+            (0, offset_of!(Teb, tls_slots), offset_of!(Teb, tls_expansion_slots), 8)
+        };
+        let zero = &[0u8; 8][..width];
+        let cell = cell as usize;
+        let mut result = Ok(());
+        for t in lock(&self.threads).iter() {
+            let teb = t.teb + block;
+            if cell < Teb::TLS_SLOT_COUNT {
+                result = result.and(mem.write(teb + (slots + cell * width) as u64, zero));
+                continue;
+            }
+            let mut p = [0u8; 8];
+            result = result.and(mem.read(teb + expansion as u64, &mut p[..width]));
+            let p = u64::from_le_bytes(p);
+            if p != 0 {
+                let _ = mem.write(p.wrapping_add(((cell - Teb::TLS_SLOT_COUNT) * width) as u64), zero);
+            }
+        }
+        result
     }
 
     /// Ask every thread but `me` to park, signal them, and wait at most
@@ -631,6 +672,57 @@ mod tests {
         other.join().unwrap();
         for tid in [8, 12] {
             assert_eq!(arena.alert_word(fs::alert_index(tid)).load(Ordering::SeqCst), tid as u64);
+        }
+    }
+
+    /// D1216: the cell becomes 0 in every thread of the table and nothing else
+    /// does, in both widths, in the TEB and behind `TlsExpansionSlots`.
+    #[test]
+    fn a_tls_cell_is_zeroed_in_every_thread() {
+        use guest_mem::GuestMemoryExt;
+        let teb32 = u64::from(loader::process::x86::TEB32_OFFSET);
+        for wow64 in [false, true] {
+            let mem = guest_mem::VecMemory::new();
+            let t = ThreadTable::default();
+            let tebs = [0x10_0000u64, 0x20_0000, 0x30_0000, 0x40_0000];
+            for (i, &teb) in tebs.iter().enumerate() {
+                mem.map_bytes(teb, &[0xEE; 0x4000]);
+                // The last one has left the table.
+                t.add(ThreadInfo::new(8 + 4 * i as u32, teb));
+            }
+            t.remove(20);
+            let (at, slots, expansion, width) =
+                if wow64 { (teb32, 0xE10, 0xF94, 4) } else { (0, 0x1480, 0x1780, 8usize) };
+            // The first thread has expansion slots, the second none, the
+            // third a pointer to nothing.
+            let block = 0x50_0000u64;
+            mem.map_bytes(block, &[0xEE; 0x2000]);
+            for (teb, p) in tebs.iter().zip([block, 0, 0x7000_0000, block]) {
+                mem.write(teb + at + expansion, &p.to_le_bytes()[..width]).unwrap();
+            }
+            let all = || tebs.map(|teb| mem.read_vec(teb, 0x4000).unwrap());
+            let mut want = all();
+            for cell in [0u32, 7, 63] {
+                t.zero_tls_cell(&mem, wow64, cell).unwrap();
+                for teb in &mut want[..3] {
+                    let from = (at + slots) as usize + cell as usize * width;
+                    teb[from..from + width].fill(0);
+                }
+                assert!(all() == want, "wow64 {wow64}, cell {cell}");
+            }
+            let mut behind = vec![0xEE; 0x2000];
+            for cell in [64u32, 100, 64 + 1023] {
+                t.zero_tls_cell(&mem, wow64, cell).unwrap();
+                let from = (cell as usize - 64) * width;
+                behind[from..from + width].fill(0);
+                assert!(mem.read_vec(block, 0x2000).unwrap() == behind, "wow64 {wow64}, cell {cell}");
+                assert!(all() == want, "the TEBs are untouched");
+            }
+            // A TEB that cannot be written is an error, after the others.
+            t.add(ThreadInfo::new(40, 0x90_0000));
+            t.add(ThreadInfo::new(44, tebs[3]));
+            assert!(t.zero_tls_cell(&mem, wow64, 1).is_err());
+            assert_eq!(mem.read_vec(tebs[3] + at + slots + width as u64, width).unwrap(), [0u8; 8][..width]);
         }
     }
 

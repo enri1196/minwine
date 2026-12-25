@@ -352,6 +352,22 @@ fn family_section(
     }
 }
 
+/// Another member's section `id`, whose reference for this member the core
+/// takes over: its file in `dir` is opened (D532).
+fn family_core(dir: OwnedFd, fam: Arc<Family>, id: ObjId, info: SectionInfo) -> Result<Arc<SectionCore>, NtStatus> {
+    use sys::fs::flags::{O_CLOEXEC, O_RDWR};
+    let opened = sys::fs::open_at(dir.as_fd(), section_file_name(info.file_id).as_bytes(), O_RDWR | O_CLOEXEC, 0)
+        .map(std::fs::File::from)
+        .and_then(|f| Backing::of_file(&f));
+    let Ok(backing) = opened else {
+        fam.release(id);
+        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+    };
+    let core = SectionCore::new(Arc::new(backing), info.size, info.protection, false);
+    *core.shared() = Some(SectionFile { id: info.file_id, dir, family: Some((fam, id)) });
+    Ok(Arc::new(core))
+}
+
 /// A duplicate of the prefix's `run/sections/` directory (D532).
 fn sections_dir(b: &NtLayer) -> Option<OwnedFd> {
     b.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok())
@@ -657,23 +673,8 @@ impl SectionOp {
     pub fn run(self) -> Result<Prepared, NtStatus> {
         use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_EXCL, O_RDWR};
         if let Some((fam, id, info)) = self.open {
-            // Another member's section: its file, with this member's
-            // reference, which the core now holds (D532).
-            let dir = self.dir.expect("checked in phase 1");
-            let name = section_file_name(info.file_id);
-            let opened = sys::fs::open_at(dir.as_fd(), name.as_bytes(), O_RDWR | O_CLOEXEC, 0)
-                .map(std::fs::File::from)
-                .and_then(|f| Backing::of_file(&f));
-            let backing = match opened {
-                Ok(b) => b,
-                Err(_) => {
-                    fam.release(id);
-                    return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
-                }
-            };
-            let core = SectionCore::new(Arc::new(backing), info.size, info.protection, false);
-            *core.shared() = Some(SectionFile { id: info.file_id, dir, family: Some((fam, id)) });
-            return Ok(Prepared { core: Arc::new(core), pending: self.pending });
+            let core = family_core(self.dir.expect("checked in phase 1"), fam, id, info)?;
+            return Ok(Prepared { core, pending: self.pending });
         }
         if let (Some(req), Some(f)) = (&self.image, &self.file) {
             let core = image_core(f, req, self.protection, &self.registry)?;
@@ -738,7 +739,7 @@ impl SectionOp {
 /// `NtCreateSection`, phase 3 (under the NT-layer lock again): check the
 /// name once more, then insert the handle and the name.
 pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
-    let Prepared { core, pending: p } = prepared;
+    let Prepared { mut core, pending: mut p } = prepared;
     // A known DLL's section (D984): the process keeps the first one made;
     // a racing open's is dropped.
     if let Some(i) = p.known {
@@ -765,9 +766,22 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
         && let Some(fam) = b.engine.family().cloned()
     {
         let units: Vec<u16> = n.encode_utf16().collect();
-        if let Err(s) = core.enter_family(&fam, &units) {
-            // Another member made the name since phase 1: ours is dropped.
-            return NtReply::Status(s);
+        while let Err(s) = core.enter_family(&fam, &units) {
+            // Another member made the name since phase 1. Theirs is opened
+            // with OBJ_OPENIF (D1257), and ours is dropped.
+            if s != NtStatus::OBJECT_NAME_COLLISION || p.attributes & nt_types::sync::OBJ_OPENIF == 0 {
+                return NtReply::Status(s);
+            }
+            match other_members(b, n, p.attributes & OBJ_CASE_INSENSITIVE != 0) {
+                Ok(Some(theirs)) => {
+                    core = theirs;
+                    p.status = NtStatus::OBJECT_NAME_EXISTS;
+                    break;
+                }
+                // Gone again: ours is entered after all.
+                Ok(None) => {}
+                Err(s) => return NtReply::Status(s),
+            }
         }
     }
     let object = Arc::new(SectionObject { core, name: p.name.clone() });
@@ -782,6 +796,17 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
         return NtReply::Status(s);
     }
     NtReply::Handle { status: p.status, handle, handle_out: p.handle_out, extra: Vec::new() }
+}
+
+/// Another member's section named `name`, opened at once: for the rare create
+/// that met it only in phase 3.
+fn other_members(b: &NtLayer, name: &str, case_insensitive: bool) -> Result<Option<Arc<SectionCore>>, NtStatus> {
+    let Some((fam, id, info)) = family_section(b, name, case_insensitive)? else { return Ok(None) };
+    let Some(dir) = sections_dir(b) else {
+        fam.release(id);
+        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+    };
+    family_core(dir, fam, id, info).map(Some)
 }
 
 /// The family object of the local section named `name`, if it has one.

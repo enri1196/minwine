@@ -6,3 +6,5 @@ EXPORTS
 __telemetry_main_invoke_trigger
 __telemetry_main_return_trigger
 __std_terminate
+; Microsoft's exception_ptr calls it (m11_msvcp_imports.cpp, D1178).
+__AdjustPointer

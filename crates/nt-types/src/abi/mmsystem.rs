@@ -4,7 +4,7 @@
 //! `TIMECAPS` (`timeapi.h`), on x64, which winmm's answers build
 //! (`crates/winmm`) and our winmm.dll reads and writes in the program's
 //! memory. `mmsystem.h` includes them under `#pragma pack(1)`, so they are
-//! packed: a plain `#[repr(C)]` would put `MIDIHDR` at 120 bytes, its
+//! packed (`msacm.h` packs `ACMSTREAMHEADER` the same way, D1189): a plain `#[repr(C)]` would put `MIDIHDR` at 120 bytes, its
 //! `lpNext` at 32 instead of 28. The others have no hole either way.
 //! Fields are copied out by value, never borrowed.
 //!
@@ -161,6 +161,148 @@ crate::abi_struct! {
     }
 }
 
+// The multimedia file, chunk, ACM and MCI blocks (D1189). Offsets checked
+// with `offsetof` against mingw-w64's headers for both architectures.
+crate::abi_struct! {
+    #[layout(size = 100, x86 = 0x48, no_padding, plain)]
+    /// `MMIOINFO` (`mmiscapi.h`, packed 1): an open multimedia file as its
+    /// I/O procedure and a program that works on the buffer itself see it.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MmioInfo {
+        /// `dwFlags` (`MMIO_*`).
+        pub flags: u32 = 0 | 0x0,
+        /// `fccIOProc`.
+        pub proc_code: u32 = 4 | 0x4,
+        /// `pIOProc`.
+        pub proc: crate::Ptr = 8 | 0x8,
+        /// `wErrorRet`.
+        pub error: u32 = 16 | 0xC,
+        /// `htask`.
+        pub task: crate::Ptr = 20 | 0x10,
+        /// `cchBuffer`.
+        pub buffer_len: i32 = 28 | 0x14,
+        /// `pchBuffer`.
+        pub buffer: crate::Ptr = 32 | 0x18,
+        /// `pchNext`.
+        pub next: crate::Ptr = 40 | 0x1C,
+        /// `pchEndRead`.
+        pub end_read: crate::Ptr = 48 | 0x20,
+        /// `pchEndWrite`.
+        pub end_write: crate::Ptr = 56 | 0x24,
+        /// `lBufOffset`: the file position of the buffer's first byte.
+        pub buffer_offset: i32 = 64 | 0x28,
+        /// `lDiskOffset`: the I/O procedure's position.
+        pub disk_offset: i32 = 68 | 0x2C,
+        /// `adwInfo`: the I/O procedure's own words.
+        pub info: [u32; 3] = 72 | 0x30,
+        /// `dwReserved1`.
+        pub reserved1: u32 = 84 | 0x3C,
+        /// `dwReserved2`.
+        pub reserved2: u32 = 88 | 0x40,
+        /// `hmmio`.
+        pub handle: crate::Ptr = 92 | 0x44,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `MMCKINFO` (`mmiscapi.h`, packed 1): a RIFF chunk.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MmCkInfo {
+        /// `ckid`.
+        pub id: u32 = 0,
+        /// `cksize`.
+        pub size: u32 = 4,
+        /// `fccType`.
+        pub kind: u32 = 8,
+        /// `dwDataOffset`: the file position of the chunk's data.
+        pub data_offset: u32 = 12,
+        /// `dwFlags`: 0 or `MMIO_DIRTY`.
+        pub flags: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 36, x86 = 0x14, no_padding, plain)]
+    /// `MCI_OPEN_PARMSA`/`W` (`mciapi.h`, packed 1).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MciOpenParms {
+        /// `dwCallback`.
+        pub callback: crate::Ptr = 0 | 0x0,
+        /// `wDeviceID`, returned.
+        pub device_id: u32 = 8 | 0x4,
+        /// `lpstrDeviceType`: a name, or with `MCI_OPEN_TYPE_ID` a number.
+        pub device_type: crate::Ptr = 12 | 0x8,
+        /// `lpstrElementName`.
+        pub element: crate::Ptr = 20 | 0xC,
+        /// `lpstrAlias`.
+        pub alias: crate::Ptr = 28 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, x86 = 0x14, no_padding, plain)]
+    /// `MCI_SYSINFO_PARMSA`/`W` (`mciapi.h`, packed 1).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MciSysinfoParms {
+        /// `dwCallback`.
+        pub callback: crate::Ptr = 0 | 0x0,
+        /// `lpstrReturn`.
+        pub ret: crate::Ptr = 8 | 0x4,
+        /// `dwRetSize`.
+        pub ret_size: u32 = 16 | 0x8,
+        /// `dwNumber`.
+        pub number: u32 = 20 | 0xC,
+        /// `wDeviceType`.
+        pub device_type: u32 = 24 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 124, x86 = 0x54, no_padding, plain)]
+    /// `ACMSTREAMHEADER` (`msacm.h`, packed 1): one conversion's buffers.
+    /// Its driver's part is 15 `DWORD`s on x64 and 10 on x86; the first
+    /// ten are enough for msacm32.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AcmStreamHeader {
+        /// `cbStruct`.
+        pub size: u32 = 0 | 0x0,
+        /// `fdwStatus` (`ACMSTREAMHEADER_STATUSF_*`).
+        pub status: u32 = 4 | 0x4,
+        /// `dwUser`.
+        pub user: crate::Ptr = 8 | 0x8,
+        /// `pbSrc`.
+        pub src: crate::Ptr = 16 | 0xC,
+        /// `cbSrcLength`.
+        pub src_len: u32 = 24 | 0x10,
+        /// `cbSrcLengthUsed`.
+        pub src_used: u32 = 28 | 0x14,
+        /// `dwSrcUser`.
+        pub src_user: crate::Ptr = 32 | 0x18,
+        /// `pbDst`.
+        pub dst: crate::Ptr = 40 | 0x1C,
+        /// `cbDstLength`.
+        pub dst_len: u32 = 48 | 0x20,
+        /// `cbDstLengthUsed`.
+        pub dst_used: u32 = 52 | 0x24,
+        /// `dwDstUser`.
+        pub dst_user: crate::Ptr = 56 | 0x28,
+        /// `dwReservedDriver`.
+        pub driver: AcmDriverWords = 64 | 0x2C,
+    }
+}
+
+/// `ACMSTREAMHEADER::dwReservedDriver`: 15 words on x64, 10 on x86.
+#[cfg(target_pointer_width = "64")]
+pub type AcmDriverWords = [u32; 15];
+#[cfg(target_pointer_width = "32")]
+pub type AcmDriverWords = [u32; 10];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +340,16 @@ mod tests {
         assert_eq!(b[28], 0x55, "lpNext right after dwFlags");
         assert_eq!(b[36], 0x66);
         assert_eq!(b[44], 9);
+    }
+
+    #[test]
+    fn a_multimedia_file_has_mmiscapis_bytes() {
+        let i =
+            MmioInfo { error: 7, task: 0x11, buffer_len: 8192, disk_offset: -1, handle: 0x22, ..Default::default() };
+        let mut b = [0u8; 100];
+        i.write_to(&mut b);
+        assert_eq!((b[16], b[20], b[92]), (7, 0x11, 0x22));
+        assert_eq!(&b[28..32], &[0, 0x20, 0, 0]);
+        assert_eq!(&b[68..72], &[0xFF; 4]);
     }
 }

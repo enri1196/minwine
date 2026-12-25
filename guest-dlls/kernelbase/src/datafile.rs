@@ -11,23 +11,25 @@
 //! kinds of handle (`ntdll/src/resource.rs`), so `FindResource`,
 //! `LoadResource`, `SizeofResource` and `EnumResource*` work on them.
 //!
-//! Inferred: the error of a file that is not found
-//! (`ERROR_FILE_NOT_FOUND`) and of one that is no PE file
-//! (`ERROR_BAD_EXE_FORMAT`); a plain data file is opened with all sharing;
+//! Seen on Windows (run 51620172278, D1158): a file that is not found is
+//! `ERROR_FILE_NOT_FOUND`, one that is no PE file `ERROR_BAD_EXE_FORMAT` for
+//! both kinds, as is a second `FreeLibrary` of a handle, and a load that
+//! succeeds leaves the last error alone.
+//!
+//! Inferred: a plain data file is opened with all sharing;
 //! a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
 //! falls back to a data file ("the loader chooses", Learn).
 
-use guest_common::ptr::{GuestPtr, addr_of, read_u16};
+use guest_common::ptr::{self, GuestPtr, addr_of, last_error, read_u16};
 use guest_common::sync::SpinLock;
+use nt_types::NtStatus;
 use nt_types::file::{access, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
-use rtl::path::{STANDARD_SEARCH_ORDER, SearchDir};
 
 use crate::base::{self, CURRENT_PROCESS, NtPath, err};
-use crate::fileops::{TryDir, search_order, search_with};
+use crate::fileops::{TryDir, search_with};
 use crate::imports::{self, HeapBlock};
-use crate::module::{USER_DIR_SLOTS, dll_directory, user_dir};
 
 /// The handle's tags: a data file, an image resource
 /// (`LDR_IS_DATAFILE`, `LDR_IS_IMAGEMAPPING`).
@@ -52,6 +54,9 @@ pub(crate) struct Kind {
 const EXCLUSIVE_SLOTS: usize = 64;
 static EXCLUSIVE: SpinLock<[(u64, u64); EXCLUSIVE_SLOTS]> = SpinLock::new([(0, 0); EXCLUSIVE_SLOTS]);
 
+/// `ERROR_EXE_MACHINE_TYPE_MISMATCH`.
+const ERROR_EXE_MACHINE_TYPE_MISMATCH: u32 = 216;
+
 /// The units of a path buffer.
 const PATH_UNITS: u32 = 32800;
 
@@ -69,15 +74,18 @@ pub(crate) fn load(name: u64, kind: Kind, search: u32) -> Result<u64, u32> {
     {
         return Ok(module);
     }
+    // The search leaves the error of each directory without the file.
+    let before = last_error();
     let path = HeapBlock::new(2 * u64::from(PATH_UNITS)).ok_or(err::NOT_ENOUGH_MEMORY)?;
     let mut dll = [b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0];
     let relative = is_relative(name);
     let n = search_with(name, addr_of(&mut dll), PATH_UNITS, path.addr(), 0, |try_dir| {
-        if relative { search_dirs(search, try_dir) } else { try_dir(name, 0) }
+        if relative { search_dirs(name, search, try_dir) } else { try_dir(name, 0) }
     });
     if n == 0 || n >= PATH_UNITS {
         return Err(err::FILE_NOT_FOUND);
     }
+    base::set_error(before);
     let file = open(path.addr(), kind.exclusive)?;
     let made = map(file, kind);
     let keep = match made {
@@ -117,51 +125,26 @@ fn is_relative(name: u64) -> bool {
     dots == 0 || !sep(at(dots))
 }
 
-/// Try the directories a load with `search` looks in, in the loader's order
-/// (D902, D908, D912). `SetDllDirectory("")` is not told from no DLL
-/// directory here, so the current directory stays.
-fn search_dirs(search: u32, try_dir: TryDir<'_>) -> Option<u32> {
-    /// `LOAD_LIBRARY_SEARCH_*`.
-    const APPLICATION_DIR: u32 = 0x200;
-    const USER_DIRS: u32 = 0x400;
-    const SYSTEM32: u32 = 0x800;
-    const DEFAULT_DIRS: u32 = 0x1000;
-
-    let Some(dir) = HeapBlock::new(2 * u64::from(PATH_UNITS)) else {
-        return Some(base::fail(err::NOT_ENOUGH_MEMORY));
-    };
-    let dll_dir = || match dll_directory(0x7FFF, dir.addr()) {
-        Ok(n) if n > 0 => Some(n as usize),
-        _ => None,
-    };
-    if search == 0 {
-        if let Some(r) = search_order(&[SearchDir::Application], try_dir) {
-            return Some(r);
-        }
-        let Some(n) = dll_dir() else { return search_order(&STANDARD_SEARCH_ORDER[1..], try_dir) };
-        return try_dir(dir.addr(), n)
-            .or_else(|| search_order(&[SearchDir::System, SearchDir::Windows, SearchDir::Path], try_dir));
+/// Try the directories a load of `name` with `search` looks in, which ntdll
+/// knows (D1277).
+fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
+    let mut dirs = 0u64;
+    let s = imports::minwine_dll_directories(name, search, addr_of(&mut dirs));
+    if s != 0 {
+        base::nt_error(s);
+        return Some(0);
     }
-    if search & (APPLICATION_DIR | DEFAULT_DIRS) != 0
-        && let Some(r) = search_order(&[SearchDir::Application], try_dir)
-    {
-        return Some(r);
+    // Strings one after another, an empty one at the end: each a directory,
+    // whatever is in its name.
+    let mut found = None;
+    let mut dir = GuestPtr::<u16>::new(dirs);
+    while found.is_none() && dir.read() != 0 {
+        let n = ptr::wcslen(dir.addr());
+        found = try_dir(dir.addr(), n);
+        dir = dir.add(n + 1);
     }
-    if search & (USER_DIRS | DEFAULT_DIRS) != 0 {
-        for slot in 0..USER_DIR_SLOTS {
-            if let Some(n) = user_dir(slot, dir.addr())
-                && let Some(r) = try_dir(dir.addr(), n)
-            {
-                return Some(r);
-            }
-        }
-        if let Some(n) = dll_dir()
-            && let Some(r) = try_dir(dir.addr(), n)
-        {
-            return Some(r);
-        }
-    }
-    if search & (SYSTEM32 | DEFAULT_DIRS) != 0 { search_order(&[SearchDir::System], try_dir) } else { None }
+    imports::RtlReleasePath(dirs);
+    found
 }
 
 fn open(path: u64, exclusive: bool) -> Result<u64, u32> {
@@ -181,7 +164,11 @@ fn map(file: u64, kind: Kind) -> Result<u64, u32> {
     if kind.image {
         let r = view(file, sec::IMAGE);
         if r.is_ok() || !kind.data {
-            return r.map(|(base, _)| base | IMAGE);
+            // Whatever the section call finds wrong with the image.
+            return r.map(|(base, _)| base | IMAGE).map_err(|e| match e {
+                ERROR_EXE_MACHINE_TYPE_MISMATCH => err::BAD_EXE_FORMAT,
+                e => e,
+            });
         }
     }
     let (base, size) = view(file, sec::COMMIT)?;
@@ -231,7 +218,8 @@ fn unmap(h: u64) -> u32 {
     imports::NtUnmapViewOfSection(CURRENT_PROCESS, h & !TAGS)
 }
 
-/// `FreeLibrary` of the tagged handle `h`: the NTSTATUS.
+/// `FreeLibrary` of the tagged handle `h`: the NTSTATUS. A handle that maps
+/// nothing is no image (seen: `ERROR_BAD_EXE_FORMAT`).
 pub(crate) fn free(h: u64) -> u32 {
     let file = EXCLUSIVE.with(|slots| {
         let slot = slots.iter_mut().find(|s| s.0 == h & !TAGS)?;
@@ -241,5 +229,5 @@ pub(crate) fn free(h: u64) -> u32 {
     if let Some(file) = file {
         base::close(file);
     }
-    s
+    if s == 0 { s } else { NtStatus::INVALID_IMAGE_FORMAT.to_raw() }
 }

@@ -31,11 +31,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use dxbc::{Container, Rdef, Signature, Which};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{
     D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
     D3d11SignatureParameterDesc, Guid,
 };
+use nt_types::{Ptr, narrow, wide};
 
 use imports::{HeapBlock, ProcessHeap};
 
@@ -76,6 +77,7 @@ nt_types::abi_struct! {
     /// program holds as its `ID3D11ShaderReflection`.
     #[repr(C)]
     pub struct Reflector {
+        /// The vtable: in a 32-bit program its pointer is the low half.
         pub vtbl: u64 = 0,
         /// The reference count, changed atomically.
         pub refs: u64 = 8,
@@ -190,14 +192,20 @@ macro_rules! f {
     };
 }
 
+/// The size of a vtable's entry, a pointer of this build's width.
+const SLOT: usize = size_of::<Ptr>();
+
 /// A vtable of `fns` on the heap for the rest of the process, made once.
 fn vtable(slot: &AtomicU64, fns: &[u64]) -> u64 {
     let v = slot.load(Ordering::Acquire);
     if v != 0 {
         return v;
     }
-    let Some(b) = HeapBlock::new_zeroed(8 * fns.len() as u64) else { return 0 };
-    GuestSlice::new(GuestPtr::<u64>::new(b.addr()), fns.len()).copy_from(fns);
+    let Some(b) = HeapBlock::new_zeroed((SLOT * fns.len()) as u64) else { return 0 };
+    let slots = GuestPtr::<Ptr>::new(b.addr());
+    for (i, f) in fns.iter().enumerate() {
+        slots.add(i).write(narrow(*f));
+    }
     let a = b.into_raw();
     match slot.compare_exchange(0, a, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => a,
@@ -389,11 +397,12 @@ fn plan(c: &Container<'_>) -> Option<(Vec<Init, ProcessHeap>, u32)> {
 /// `ID3D12ShaderReflection`) is `E_NOINTERFACE` here; a buffer that is
 /// not a container is `E_FAIL` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DReflect(src: u64, size: u64, iid: u64, out: u64) -> u32 {
+pub extern "system" fn D3DReflect(src: Ptr, size: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let (src, size, iid, out) = (wide(src), wide(size), wide(iid), wide(out));
     if out == 0 {
         return E_INVALIDARG;
     }
-    ptr::write_u64(out, 0);
+    ptr::write_ptr(out, 0);
     if src == 0 || size == 0 {
         return E_INVALIDARG;
     }
@@ -438,7 +447,7 @@ pub extern "system" fn D3DReflect(src: u64, size: u64, iid: u64, out: u64) -> u3
     if let Some(b) = subs {
         let _ = b.into_raw();
     }
-    ptr::write_u64(out, obj.into_raw());
+    ptr::write_ptr(out, obj.into_raw());
     S_OK
 }
 
@@ -479,29 +488,32 @@ fn owner_view(this: u64) -> Option<(View, SubFields)> {
     (s.owner != 0).then(|| (view(s.owner), s))
 }
 
-extern "system" fn r_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn r_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let (this, iid, out) = (wide(this), wide(iid), wide(out));
     if out == 0 {
         return E_INVALIDARG;
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_ID3D11_SHADER_REFLECTION => {
-            r_add_ref(this);
-            ptr::write_u64(out, this);
+            r_add_ref(narrow(this));
+            ptr::write_ptr(out, this);
             S_OK
         }
         _ => {
-            ptr::write_u64(out, 0);
+            ptr::write_ptr(out, 0);
             E_NOINTERFACE
         }
     }
 }
 
-extern "system" fn r_add_ref(this: u64) -> u32 {
+extern "system" fn r_add_ref(this: Ptr) -> u32 {
+    let this = wide(this);
     let refs = field!(GuestPtr::<Reflector>::new(this), Reflector.refs);
     (ptr::fetch_add_u64(refs.addr(), 1) + 1) as u32
 }
 
-extern "system" fn r_release(this: u64) -> u32 {
+extern "system" fn r_release(this: Ptr) -> u32 {
+    let this = wide(this);
     let refs = field!(GuestPtr::<Reflector>::new(this), Reflector.refs);
     let left = ptr::fetch_add_u64(refs.addr(), u64::MAX).wrapping_sub(1);
     if left == 0 {
@@ -524,7 +536,8 @@ fn min_level(major: u32, minor: u32) -> u32 {
     }
 }
 
-extern "system" fn r_get_desc(this: u64, desc: u64) -> u32 {
+extern "system" fn r_get_desc(this: Ptr, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     if desc == 0 {
         return E_FAIL;
     }
@@ -537,8 +550,8 @@ extern "system" fn r_get_desc(this: u64, desc: u64) -> u32 {
     let (s4, s5) = (st.sm4, st.sm5);
     GuestPtr::<D3d11ShaderDesc>::new(desc).write(D3d11ShaderDesc {
         version: code.version,
-        pad0: 0,
-        creator: v.name(rdef.and_then(|r| r.creator())),
+        pad0: Default::default(),
+        creator: narrow(v.name(rdef.and_then(|r| r.creator()))),
         flags: rdef.map_or(0, |r| r.header.flags),
         constant_buffers: rdef.map_or(0, |r| r.header.cb_count),
         bound_resources: rdef.map_or(0, |r| r.header.binding_count),
@@ -579,7 +592,8 @@ extern "system" fn r_get_desc(this: u64, desc: u64) -> u32 {
     S_OK
 }
 
-extern "system" fn r_get_constant_buffer_by_index(this: u64, index: u32) -> u64 {
+extern "system" fn r_get_constant_buffer_by_index(this: Ptr, index: u32) -> u64 {
+    let this = wide(this);
     let v = view(this);
     let n = v.container().and_then(|c| Rdef::new(&c)).map_or(0, |r| r.header.cb_count);
     if u64::from(index) >= u64::from(n).min(v.var_base) {
@@ -588,7 +602,8 @@ extern "system" fn r_get_constant_buffer_by_index(this: u64, index: u32) -> u64 
     v.sub(index).unwrap_or_else(null_buffer)
 }
 
-extern "system" fn r_get_constant_buffer_by_name(this: u64, name: u64) -> u64 {
+extern "system" fn r_get_constant_buffer_by_name(this: Ptr, name: Ptr) -> u64 {
+    let (this, name) = (wide(this), wide(name));
     if name == 0 {
         return null_buffer();
     }
@@ -603,7 +618,7 @@ extern "system" fn r_get_constant_buffer_by_name(this: u64, name: u64) -> u64 {
 fn write_binding(v: &View, r: &Rdef<'_>, i: u32, desc: u64) -> u32 {
     let Some(b) = r.binding(i) else { return E_INVALIDARG };
     GuestPtr::<D3d11ShaderInputBindDesc>::new(desc).write(D3d11ShaderInputBindDesc {
-        name: v.name(r.chunk.string(b.name_offset)),
+        name: narrow(v.name(r.chunk.string(b.name_offset))),
         kind: b.kind,
         bind_point: b.bind_point,
         bind_count: b.bind_count,
@@ -611,12 +626,13 @@ fn write_binding(v: &View, r: &Rdef<'_>, i: u32, desc: u64) -> u32 {
         return_type: b.return_type,
         dimension: b.dimension,
         samples: b.samples,
-        pad0: 0,
+        pad0: Default::default(),
     });
     S_OK
 }
 
-extern "system" fn r_get_resource_binding_desc(this: u64, index: u32, desc: u64) -> u32 {
+extern "system" fn r_get_resource_binding_desc(this: Ptr, index: u32, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     if desc == 0 {
         return E_INVALIDARG;
     }
@@ -626,7 +642,8 @@ extern "system" fn r_get_resource_binding_desc(this: u64, index: u32, desc: u64)
     write_binding(&v, &r, index, desc)
 }
 
-extern "system" fn r_get_resource_binding_desc_by_name(this: u64, name: u64, desc: u64) -> u32 {
+extern "system" fn r_get_resource_binding_desc_by_name(this: Ptr, name: Ptr, desc: Ptr) -> u32 {
+    let (this, name, desc) = (wide(this), wide(name), wide(desc));
     if desc == 0 || name == 0 {
         return E_INVALIDARG;
     }
@@ -646,34 +663,38 @@ fn parameter(this: u64, which: Which, index: u32, desc: u64) -> u32 {
     let Some(p) = Signature::new(&c, which).and_then(|s| s.parameter(index)) else { return E_INVALIDARG };
     let e = p.element;
     GuestPtr::<D3d11SignatureParameterDesc>::new(desc).write(D3d11SignatureParameterDesc {
-        semantic_name: v.name(Some(p.name)),
+        semantic_name: narrow(v.name(Some(p.name))),
         semantic_index: e.semantic_index,
         register: e.register,
         system_value_type: e.system_value,
         component_type: e.component_type,
         mask: e.mask,
         read_write_mask: e.rw_mask,
-        pad0: 0,
+        pad0: Default::default(),
         stream: p.stream,
         min_precision: p.min_precision,
-        pad1: 0,
+        pad1: Default::default(),
     });
     S_OK
 }
 
-extern "system" fn r_get_input_parameter_desc(this: u64, index: u32, desc: u64) -> u32 {
+extern "system" fn r_get_input_parameter_desc(this: Ptr, index: u32, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     parameter(this, Which::Input, index, desc)
 }
 
-extern "system" fn r_get_output_parameter_desc(this: u64, index: u32, desc: u64) -> u32 {
+extern "system" fn r_get_output_parameter_desc(this: Ptr, index: u32, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     parameter(this, Which::Output, index, desc)
 }
 
-extern "system" fn r_get_patch_constant_parameter_desc(this: u64, index: u32, desc: u64) -> u32 {
+extern "system" fn r_get_patch_constant_parameter_desc(this: Ptr, index: u32, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     parameter(this, Which::PatchConstant, index, desc)
 }
 
-extern "system" fn r_get_variable_by_name(this: u64, name: u64) -> u64 {
+extern "system" fn r_get_variable_by_name(this: Ptr, name: Ptr) -> u64 {
+    let (this, name) = (wide(this), wide(name));
     if name == 0 {
         return null_variable();
     }
@@ -695,37 +716,44 @@ fn stat(this: u64) -> dxbc::Stat {
     v.container().map(|c| dxbc::stat(&c)).unwrap_or_default()
 }
 
-extern "system" fn r_get_mov_instruction_count(this: u64) -> u32 {
+extern "system" fn r_get_mov_instruction_count(this: Ptr) -> u32 {
+    let this = wide(this);
     stat(this).sm4.mov_instruction_count
 }
 
-extern "system" fn r_get_movc_instruction_count(this: u64) -> u32 {
+extern "system" fn r_get_movc_instruction_count(this: Ptr) -> u32 {
+    let this = wide(this);
     stat(this).sm4.movc_instruction_count
 }
 
-extern "system" fn r_get_conversion_instruction_count(this: u64) -> u32 {
+extern "system" fn r_get_conversion_instruction_count(this: Ptr) -> u32 {
+    let this = wide(this);
     stat(this).sm4.conversion_instruction_count
 }
 
-extern "system" fn r_get_bitwise_instruction_count(_this: u64) -> u32 {
+extern "system" fn r_get_bitwise_instruction_count(_this: Ptr) -> u32 {
     0
 }
 
-extern "system" fn r_get_gs_input_primitive(this: u64) -> u32 {
+extern "system" fn r_get_gs_input_primitive(this: Ptr) -> u32 {
+    let this = wide(this);
     stat(this).sm4.input_primitive
 }
 
-extern "system" fn r_is_sample_frequency_shader(this: u64) -> u32 {
+extern "system" fn r_is_sample_frequency_shader(this: Ptr) -> u32 {
+    let this = wide(this);
     let v = view(this);
     u32::from(v.container().and_then(|c| dxbc::code(&c)).is_some_and(|k| k.sample_frequency))
 }
 
-extern "system" fn r_get_num_interface_slots(this: u64) -> u32 {
+extern "system" fn r_get_num_interface_slots(this: Ptr) -> u32 {
+    let this = wide(this);
     let v = view(this);
     v.container().and_then(|c| Rdef::new(&c)).map_or(0, |r| r.interface_slots())
 }
 
-extern "system" fn r_get_min_feature_level(this: u64, level: u64) -> u32 {
+extern "system" fn r_get_min_feature_level(this: Ptr, level: Ptr) -> u32 {
+    let (this, level) = (wide(this), wide(level));
     if level == 0 {
         return E_INVALIDARG;
     }
@@ -735,7 +763,8 @@ extern "system" fn r_get_min_feature_level(this: u64, level: u64) -> u32 {
     S_OK
 }
 
-extern "system" fn r_get_thread_group_size(this: u64, x: u64, y: u64, z: u64) -> u32 {
+extern "system" fn r_get_thread_group_size(this: Ptr, x: Ptr, y: Ptr, z: Ptr) -> u32 {
+    let (this, x, y, z) = (wide(this), wide(x), wide(y), wide(z));
     let v = view(this);
     let g = v.container().and_then(|c| dxbc::code(&c)).and_then(|k| k.thread_group).unwrap_or([0; 3]);
     for (p, n) in [(x, g[0]), (y, g[1]), (z, g[2])] {
@@ -748,14 +777,16 @@ extern "system" fn r_get_thread_group_size(this: u64, x: u64, y: u64, z: u64) ->
 
 /// `GetRequiresFlags`: the SFI0 chunk's flags, which name the same
 /// requirements as `D3D_SHADER_REQUIRES_*` (inferred), 0 without one.
-extern "system" fn r_get_requires_flags(this: u64) -> u64 {
+extern "system" fn r_get_requires_flags(this: Ptr) -> u64 {
+    let this = wide(this);
     let v = view(this);
     v.container().and_then(|c| c.chunk(b"SFI0")).and_then(|ch| ch.read::<u64>(0)).unwrap_or(0)
 }
 
 // ------------------------------------------------------------ constant buffers
 
-extern "system" fn cb_get_desc(this: u64, desc: u64) -> u32 {
+extern "system" fn cb_get_desc(this: Ptr, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     let Some((v, s)) = owner_view(this) else { return E_FAIL };
     if desc == 0 {
         return E_FAIL;
@@ -764,7 +795,7 @@ extern "system" fn cb_get_desc(this: u64, desc: u64) -> u32 {
     let Some(r) = Rdef::new(&c) else { return E_FAIL };
     let Some(cb) = r.constant_buffer(s.a) else { return E_FAIL };
     GuestPtr::<D3d11ShaderBufferDesc>::new(desc).write(D3d11ShaderBufferDesc {
-        name: v.name(r.chunk.string(cb.name_offset)),
+        name: narrow(v.name(r.chunk.string(cb.name_offset))),
         kind: cb.kind,
         variables: cb.variable_count,
         size: cb.size,
@@ -773,7 +804,8 @@ extern "system" fn cb_get_desc(this: u64, desc: u64) -> u32 {
     S_OK
 }
 
-extern "system" fn cb_get_variable_by_index(this: u64, index: u32) -> u64 {
+extern "system" fn cb_get_variable_by_index(this: Ptr, index: u32) -> u64 {
+    let this = wide(this);
     let Some((v, s)) = owner_view(this) else { return null_variable() };
     let n = v.container().and_then(|c| Rdef::new(&c)?.constant_buffer(s.a)).map_or(0, |cb| cb.variable_count);
     if index >= n {
@@ -782,7 +814,8 @@ extern "system" fn cb_get_variable_by_index(this: u64, index: u32) -> u64 {
     s.b.checked_add(index).and_then(|i| v.sub(i)).unwrap_or_else(null_variable)
 }
 
-extern "system" fn cb_get_variable_by_name(this: u64, name: u64) -> u64 {
+extern "system" fn cb_get_variable_by_name(this: Ptr, name: Ptr) -> u64 {
+    let (this, name) = (wide(this), wide(name));
     let Some((v, s)) = owner_view(this) else { return null_variable() };
     if name == 0 {
         return null_variable();
@@ -798,7 +831,8 @@ extern "system" fn cb_get_variable_by_name(this: u64, name: u64) -> u64 {
 
 // ------------------------------------------------------------ variables
 
-extern "system" fn v_get_desc(this: u64, desc: u64) -> u32 {
+extern "system" fn v_get_desc(this: Ptr, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     let Some((v, s)) = owner_view(this) else { return E_FAIL };
     if desc == 0 {
         return E_FAIL;
@@ -820,12 +854,12 @@ extern "system" fn v_get_desc(this: u64, desc: u64) -> u32 {
         nt_types::abi::RdefVariable5 { start_texture: NONE, texture_size: 0, start_sampler: NONE, sampler_size: 0 }
     };
     GuestPtr::<D3d11ShaderVariableDesc>::new(desc).write(D3d11ShaderVariableDesc {
-        name: v.name(r.chunk.string(b.name_offset)),
+        name: narrow(v.name(r.chunk.string(b.name_offset))),
         start_offset: b.start_offset,
         size: b.size,
         flags: b.flags,
-        pad0: 0,
-        default_value,
+        pad0: Default::default(),
+        default_value: narrow(default_value),
         start_texture: sm5.start_texture,
         texture_size: sm5.texture_size,
         start_sampler: sm5.start_sampler,
@@ -834,7 +868,8 @@ extern "system" fn v_get_desc(this: u64, desc: u64) -> u32 {
     S_OK
 }
 
-extern "system" fn v_get_type(this: u64) -> u64 {
+extern "system" fn v_get_type(this: Ptr) -> u64 {
+    let this = wide(this);
     let Some((v, s)) = owner_view(this) else { return null_type() };
     if s.c == NONE {
         return null_type();
@@ -842,20 +877,22 @@ extern "system" fn v_get_type(this: u64) -> u64 {
     v.sub(s.c).unwrap_or_else(null_type)
 }
 
-extern "system" fn v_get_buffer(this: u64) -> u64 {
+extern "system" fn v_get_buffer(this: Ptr) -> u64 {
+    let this = wide(this);
     let Some((v, s)) = owner_view(this) else { return null_buffer() };
     v.sub(s.d).unwrap_or_else(null_buffer)
 }
 
 /// `GetInterfaceSlot`: no variable of a shader minwine reflects is an
 /// interface: -1 (inferred).
-extern "system" fn v_get_interface_slot(_this: u64, _index: u32) -> u32 {
+extern "system" fn v_get_interface_slot(_this: Ptr, _index: u32) -> u32 {
     NONE
 }
 
 // ------------------------------------------------------------ types
 
-extern "system" fn t_get_desc(this: u64, desc: u64) -> u32 {
+extern "system" fn t_get_desc(this: Ptr, desc: Ptr) -> u32 {
+    let (this, desc) = (wide(this), wide(desc));
     let Some((v, s)) = owner_view(this) else { return E_FAIL };
     if desc == 0 {
         return E_FAIL;
@@ -871,8 +908,8 @@ extern "system" fn t_get_desc(this: u64, desc: u64) -> u32 {
         elements: u32::from(t.elements),
         members: u32::from(t.members),
         offset: s.b,
-        pad0: 0,
-        name: v.name(name),
+        pad0: Default::default(),
+        name: narrow(v.name(name)),
     });
     S_OK
 }
@@ -882,7 +919,8 @@ fn members(v: &View, s: &SubFields) -> u32 {
     v.container().and_then(|c| Rdef::new(&c)?.type_at(s.a)).map_or(0, |(t, _)| u32::from(t.members))
 }
 
-extern "system" fn t_get_member_type_by_index(this: u64, index: u32) -> u64 {
+extern "system" fn t_get_member_type_by_index(this: Ptr, index: u32) -> u64 {
+    let this = wide(this);
     let Some((v, s)) = owner_view(this) else { return null_type() };
     if s.c == NONE || index >= members(&v, &s) {
         return null_type();
@@ -898,7 +936,8 @@ fn member_named(v: &View, s: &SubFields, name: &[u8]) -> Option<u32> {
     (0..u32::from(t.members)).find(|&i| r.member(&t, i).and_then(|m| r.chunk.text(m.name_offset)) == Some(name))
 }
 
-extern "system" fn t_get_member_type_by_name(this: u64, name: u64) -> u64 {
+extern "system" fn t_get_member_type_by_name(this: Ptr, name: Ptr) -> u64 {
+    let (this, name) = (wide(this), wide(name));
     let Some((v, s)) = owner_view(this) else { return null_type() };
     if name == 0 || s.c == NONE {
         return null_type();
@@ -906,7 +945,8 @@ extern "system" fn t_get_member_type_by_name(this: u64, name: u64) -> u64 {
     member_named(&v, &s, c_string(name)).and_then(|i| v.sub(s.c.checked_add(i)?)).unwrap_or_else(null_type)
 }
 
-extern "system" fn t_get_member_type_name(this: u64, index: u32) -> u64 {
+extern "system" fn t_get_member_type_name(this: Ptr, index: u32) -> u64 {
+    let this = wide(this);
     let Some((v, s)) = owner_view(this) else { return 0 };
     let Some(c) = v.container() else { return 0 };
     let Some(r) = Rdef::new(&c) else { return 0 };
@@ -916,7 +956,8 @@ extern "system" fn t_get_member_type_name(this: u64, index: u32) -> u64 {
 
 /// `IsEqual`: the same type of the same reflection, S_OK; another,
 /// S_FALSE; none, E_INVALIDARG (inferred).
-extern "system" fn t_is_equal(this: u64, other: u64) -> u32 {
+extern "system" fn t_is_equal(this: Ptr, other: Ptr) -> u32 {
+    let (this, other) = (wide(this), wide(other));
     if other == 0 {
         return E_INVALIDARG;
     }
@@ -924,26 +965,27 @@ extern "system" fn t_is_equal(this: u64, other: u64) -> u32 {
     if a.owner != 0 && a.owner == b.owner && a.a == b.a { S_OK } else { S_FALSE }
 }
 
-extern "system" fn t_get_sub_type(_this: u64) -> u64 {
+extern "system" fn t_get_sub_type(_this: Ptr) -> u64 {
     null_type()
 }
 
-extern "system" fn t_get_base_class(_this: u64) -> u64 {
+extern "system" fn t_get_base_class(_this: Ptr) -> u64 {
     null_type()
 }
 
-extern "system" fn t_get_num_interfaces(_this: u64) -> u32 {
+extern "system" fn t_get_num_interfaces(_this: Ptr) -> u32 {
     0
 }
 
-extern "system" fn t_get_interface_by_index(_this: u64, _index: u32) -> u64 {
+extern "system" fn t_get_interface_by_index(_this: Ptr, _index: u32) -> u64 {
     null_type()
 }
 
-extern "system" fn t_is_of_type(this: u64, other: u64) -> u32 {
+extern "system" fn t_is_of_type(this: Ptr, other: Ptr) -> u32 {
     t_is_equal(this, other)
 }
 
-extern "system" fn t_implements_interface(_this: u64, base: u64) -> u32 {
+extern "system" fn t_implements_interface(_this: Ptr, base: Ptr) -> u32 {
+    let base = wide(base);
     if base == 0 { E_INVALIDARG } else { S_FALSE }
 }

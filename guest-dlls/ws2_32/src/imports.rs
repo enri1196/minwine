@@ -34,6 +34,11 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
     fn QueueUserAPC(routine: Ptr, thread: SPtr, data: Ptr) -> u32;
     fn WaitForSingleObject(handle: SPtr, ms: u32) -> u32;
+    // D1203: user32's functions for the window messages, and the DLL kept
+    // loaded while its threads run.
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn GetModuleHandleExW(flags: u32, name: Ptr, module: Ptr) -> u32;
 }
 
 // ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above
