@@ -55,7 +55,7 @@ const BY_MOUSE: u64 = 1;
 const BY_KEY: u64 = 2;
 
 nt_types::abi_struct! {
-    #[layout(size = 128, no_padding)]
+    #[layout(size = 120, no_padding)]
     /// The control's block (`ctl.rs`), reached as the trackbar's is. The range
     /// and the position are `i32`s in their slots' low halves.
     #[repr(C)]
@@ -66,18 +66,16 @@ nt_types::abi_struct! {
         pos: u64 = 48,
         /// UDM_SETBUDDY's window.
         buddy: u64 = 56,
-        /// How much narrower UDS_ALIGNLEFT or UDS_ALIGNRIGHT made it.
-        taken: u64 = 64,
         /// 10 or 16.
-        base: u64 = 72,
+        base: u64 = 64,
         /// UDM_SETACCEL's entries ([`UdAccel`]).
-        accel: ItemSlots = 80,
+        accel: ItemSlots = 72,
         /// `BY_*`, 0 with no arrow held.
-        how: u64 = 104,
+        how: u64 = 96,
         /// 1: the up arrow is held, and with 2 the cursor is off it.
-        arrow: u64 = 112,
+        arrow: u64 = 104,
         /// The tick count since when.
-        since: u64 = 120,
+        since: u64 = 112,
     }
 }
 
@@ -232,27 +230,16 @@ fn place(h: u64, r: Rect) {
 }
 
 /// UDM_SETBUDDY: the buddy before. Under UDS_ALIGNLEFT or UDS_ALIGNRIGHT the
-/// control goes to the buddy's edge, and the one before gets its room back
-/// while it is still where the control put it (inferred), so that naming the
-/// same buddy twice changes nothing.
+/// control goes to the buddy's edge and the buddy gets narrower (Learn). It
+/// does so each time it is named, and one that is replaced stays narrow (run
+/// 51756426351, `room given back -32`, D1232).
 fn set_buddy(h: u64, w: u64) -> u64 {
     let b = block(h);
     let old = get!(b, buddy);
     let before = buddy(b);
     if before != 0 {
         subclass::RemoveWindowSubclass(nt_types::narrow(before), nt_types::narrow(key_fn()), nt_types::narrow(h));
-        let (taken, mut r, own) = (get!(b, taken) as i32, placed(before), placed(h));
-        if taken != 0 && (r.r == own.l || r.l == own.r) {
-            if r.r == own.l {
-                r.r += taken;
-            } else {
-                r.l -= taken;
-            }
-            place(before, r);
-        }
     }
-    let b = block(h);
-    set!(b, taken, 0);
     set!(b, buddy, w);
     let w = buddy(b);
     if w == 0 {
@@ -272,11 +259,23 @@ fn set_buddy(h: u64, w: u64) -> u64 {
         // SM_CXVSCROLL for a control without a width (inferred).
         let width = if own.width() > 0 { own.width() } else { im::GetSystemMetrics(2) };
         let (narrowed, beside) = ud::place(r, width, style & ud::UDS_ALIGNLEFT != 0);
-        set!(b, taken, (r.width() - narrowed.width()) as u64);
         place(w, narrowed);
         place(h, beside);
     }
+    // A caption that is no number becomes the position (run 51756426351, `text
+    // before a position 48`); that a number stays is inferred, and so is the
+    // selection of a list box (D1232).
+    if style & ud::UDS_SETBUDDYINT != 0 && !is_class(w, "listbox") && !numbered(h, w) {
+        show(h);
+    }
     old
+}
+
+/// Does the caption of the buddy `w` say a number?
+fn numbered(h: u64, w: u64) -> bool {
+    let (text, n) = caption(w);
+    let (sep, seps) = separator(h);
+    ud::parse(&text[..n], get!(block(h), base) as u32, &sep[..seps]).is_some()
 }
 
 /// UDS_ARROWKEYS: the buddy's UP and DOWN keys are the control's.
@@ -372,8 +371,9 @@ fn begin(h: u64, how: u64, up: bool) {
     ctl::redraw(h);
 }
 
-/// The arrow held by `how` is up: SB_ENDSCROLL, and after the mouse
-/// NM_RELEASEDCAPTURE (Learn).
+/// The arrow held by `how` is up: after the mouse SB_ENDSCROLL and
+/// NM_RELEASEDCAPTURE (Learn), after a key neither (run 51756426351, `ends of a
+/// key 0`, D1232).
 fn end(h: u64, how: u64) {
     let b = block(h);
     if get!(b, how) != how {
@@ -388,8 +388,8 @@ fn end(h: u64, how: u64) {
         }
     }
     ctl::redraw(h);
-    scroll(h, SB_ENDSCROLL);
     if how == BY_MOUSE {
+        scroll(h, SB_ENDSCROLL);
         ctl::notify_code(h, NM_RELEASEDCAPTURE);
     }
 }

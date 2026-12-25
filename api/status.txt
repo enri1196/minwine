@@ -7381,7 +7381,7 @@ shell32.dll ILCreateFromPathW                          partial  tests=conformanc
 shell32.dll ILCreateFromPathA                          partial  tests=conformance:m11_browse,conformance:m11_wow64_browse   # as ILCreateFromPathW (D1145)
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
-comctl32.dll CreateUpDownControl                      tested   tests=conformance:m11_updown,conformance:m11_wow64_updown   # D1223; by name: Windows' ordinal is not known here
+comctl32.dll CreateUpDownControl                      tested   tests=conformance:m11_updown,conformance:m11_wow64_updown   # D1223, D1232; by name: Windows' ordinal is not known here
 comctl32.dll InitializeFlatSB                         tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE, as Learn has it with visual styles: no window gets flat scroll bars (D1139)
 comctl32.dll UninitializeFlatSB                       tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # S_OK (D1139)
 comctl32.dll FlatSB_GetScrollProp                     tested   tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # FALSE, the value untouched, without flat scroll bars (D1139)
