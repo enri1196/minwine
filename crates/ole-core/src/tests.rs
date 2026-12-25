@@ -2,6 +2,7 @@
 
 mod cfb;
 mod doc;
+mod moniker;
 mod names;
 mod oleds;
 mod path;

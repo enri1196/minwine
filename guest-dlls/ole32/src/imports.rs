@@ -50,6 +50,15 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetLastError(e: u32) -> ();
     fn GetCurrentThreadId() -> u32;
     fn GetTickCount() -> u32;
+    fn GetThreadLocale() -> u32;
+    fn GetFileAttributesW(name: Ptr) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, security: Ptr, out: Ptr, how: Ptr) -> u32;
+    fn RegDeleteTreeW(key: SPtr, sub: Ptr) -> u32;
+    fn RegEnumKeyExW(key: SPtr, i: u32, name: Ptr, n: Ptr, reserved: Ptr, class: Ptr, class_n: Ptr, time: Ptr) -> u32;
+    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, access: u32, out: Ptr) -> u32;
+    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, n: Ptr) -> u32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, n: u32) -> u32;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
@@ -61,6 +70,13 @@ guest_common::imports! { "minwine_combase", raw_combase;
     fn PropVariantClear(v: Ptr) -> u32;
     fn ProgIDFromCLSID(clsid: Ptr, out: Ptr) -> u32;
     fn CoGetApartmentType(ty: Ptr, qualifier: Ptr) -> u32;
+    fn CLSIDFromString(s: Ptr, out: Ptr) -> u32;
+    fn CoCreateInstance(clsid: Ptr, outer: Ptr, context: u32, iid: Ptr, out: Ptr) -> u32;
+    fn CoCreateInstanceEx(clsid: Ptr, outer: Ptr, context: u32, server: Ptr, n: u32, results: Ptr) -> u32;
+    fn CoGetClassObject(clsid: Ptr, context: u32, server: Ptr, iid: Ptr, out: Ptr) -> u32;
+    fn CoMarshalInterface(stream: Ptr, iid: Ptr, object: Ptr, context: u32, reserved: Ptr, flags: u32) -> u32;
+    fn CoUnmarshalInterface(stream: Ptr, iid: Ptr, out: Ptr) -> u32;
+    fn CreateStreamOnHGlobal(h: Ptr, free: u32, out: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;

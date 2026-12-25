@@ -477,7 +477,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, x86 = 0x14, no_padding)]
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
     /// `FORMATETC` (`objidl.h`): a clipboard format, its target device, its
     /// aspect, its page and the media it may come in. Before: ole32
     /// `dragdrop.rs` `ask_formats`, a zeroed `[u8; 32]` (`cfFormat` at 0,

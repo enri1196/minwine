@@ -423,6 +423,7 @@ pod!(
     nt_types::abi::ObjectDescriptor,
     nt_types::abi::OleVerb,
     nt_types::abi::PropSpec,
+    nt_types::abi::FormatEtc,
     nt_types::abi::StatData,
     nt_types::abi::StatPropSetStg,
     nt_types::abi::StatPropStg,

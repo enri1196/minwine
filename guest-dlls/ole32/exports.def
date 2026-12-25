@@ -47,6 +47,36 @@ StgConvertVariantToProperty
 StgCreatePropSetStg
 StgCreatePropStg
 StgOpenPropStg
+; Monikers, bind contexts and the running objects (P14, D1319).
+BindMoniker
+CoGetInstanceFromFile
+CoGetInstanceFromIStorage
+CoGetObject
+CreateAntiMoniker
+CreateBindCtx
+CreateClassMoniker
+CreateFileMoniker
+CreateGenericComposite
+CreateItemMoniker
+CreateObjrefMoniker
+CreatePointerMoniker
+GetClassFile
+GetRunningObjectTable
+MkParseDisplayName
+MonikerCommonPrefixWith
+MonikerRelativePathTo
+Ole32DllGetClassObject
+OleLoadFromStream
+OleSaveToStream
+; What the registry says of OLE classes (P14, D1319).
+CoGetTreatAsClass
+CoTreatAsClass
+OleGetAutoConvert
+OleRegEnumFormatEtc
+OleRegEnumVerbs
+OleRegGetMiscStatus
+OleRegGetUserType
+OleSetAutoConvert
 CLSIDFromProgID = combase.CLSIDFromProgID
 CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
 CLSIDFromString = combase.CLSIDFromString

@@ -10,6 +10,7 @@
 //! - [`propset`]: property set streams ([MS-OLEPS]);
 //! - [`oleds`]: the streams of an OLE object's storage ([MS-OLEDS]);
 //! - [`names`]: element names, and the names of property sets;
+//! - [`moniker`]: what monikers save, and their display names;
 //! - [`path`]: what file monikers do with paths;
 //! - [`dosdate`]: MS-DOS dates and times.
 //!
@@ -26,6 +27,7 @@ extern crate std;
 pub mod cfb;
 pub mod doc;
 pub mod dosdate;
+pub mod moniker;
 pub mod names;
 pub mod oleds;
 pub mod path;

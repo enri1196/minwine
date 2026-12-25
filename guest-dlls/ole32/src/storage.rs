@@ -800,6 +800,21 @@ fn open_file(name: &[u16], mode: u32, exclude: u64, unbuffered: bool, out: u64) 
     open_source(placed(disk, mode)?, mode, exclude, out)
 }
 
+/// The file's root storage, for a mode of a bind context's: without any
+/// sharing, which a direct opening must have, it gets the strictest that
+/// fits (inferred).
+pub fn open_storage(name: &[u16], mode: u32) -> Result<Com, u32> {
+    let writes = mode & 3 != doc::STGM_READ;
+    let share = match mode & (0x70 | doc::STGM_TRANSACTED) {
+        0 if writes => doc::STGM_SHARE_EXCLUSIVE,
+        0 => doc::STGM_SHARE_DENY_WRITE,
+        _ => 0,
+    };
+    let mode = mode | share;
+    doc::check_root(mode, false)?;
+    received(|p| open_file(name, mode, 0, false, p))
+}
+
 fn open_source(source: Source, mode: u32, exclude: u64, out: u64) -> object::Answer {
     let names = excluded(exclude)?;
     let made = root(cfb::File::open(source, HEAP)?, mode)?;
@@ -1032,7 +1047,7 @@ pub extern "system" fn StgOpenStorageOnILockBytes(
     object::code(open())
 }
 
-fn is_storage(b: &mut dyn Bytes) -> object::Answer {
+pub fn is_storage(b: &mut dyn Bytes) -> object::Answer {
     let mut first = [0u8; 8];
     let n = b.read_at(0, &mut first)?;
     if n == 8 && cfb::is_compound(&first) { OK } else { FALSE }

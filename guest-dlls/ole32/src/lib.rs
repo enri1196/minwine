@@ -12,11 +12,17 @@ extern crate alloc;
 guest_common::explicit_allocators_only!();
 
 mod base;
+mod bind;
+mod classes;
 mod dragdrop;
+mod enums;
 mod imports;
 mod lockbytes;
+mod moniker;
+mod parse;
 mod propset;
 mod ptr;
+mod reg;
 mod source;
 mod stamps;
 mod storage;

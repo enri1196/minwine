@@ -12,7 +12,7 @@ use crate::names::{FMTID_DOC_SUMMARY, FMTID_SUMMARY, FMTID_USER_DEFINED, from_fm
 use crate::propset::*;
 
 /// Latin-1 for every code page: enough to see that text is converted.
-struct Latin;
+pub struct Latin;
 impl Text<System> for Latin {
     fn wide(&self, _: u16, b: &[u8]) -> Result<Vec<u16, System>> {
         let mut v = Vec::new_in(System);
@@ -29,7 +29,7 @@ impl Text<System> for Latin {
 
 type V = Value<System>;
 
-fn sys<T: Clone>(s: &[T]) -> Vec<T, System> {
+pub fn sys<T: Clone>(s: &[T]) -> Vec<T, System> {
     let mut v = Vec::new_in(System);
     v.extend_from_slice(s);
     v

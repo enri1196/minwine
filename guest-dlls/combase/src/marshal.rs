@@ -364,21 +364,25 @@ pub fn unmarshal_bytes(b: &[u8; objref::SIZE], iid: &[u8; 16]) -> Result<u64, u3
         PEND_STUB[p].store(stub as u32, Ordering::Release);
         stub_addref(stub);
     }
+    let home = STUB_APT[stub].load(Ordering::Acquire) as usize;
     {
         let _g = lock();
         if kind == P_NORMAL {
             PEND_STATE[p].store(P_FREE, Ordering::Release);
-        } else {
+        } else if home != here {
             // Table data: the unmarshaled reference is a new one.
             stub_addref(stub);
         }
     }
-    let home = STUB_APT[stub].load(Ordering::Acquire) as usize;
     if home == here {
-        // The object itself (run r3).
+        // The object itself (run r3). It takes no reference of the stub's,
+        // so table-weak data, which has none either, can be used again
+        // (P14, D1319).
         let obj = STUB_OBJ[stub].load(Ordering::Acquire);
         let r = base::qi(obj, iid);
-        stub_release(stub);
+        if kind == P_NORMAL {
+            stub_release(stub);
+        }
         return r;
     }
     // A proxy: this reference is the proxy's.

@@ -74,7 +74,7 @@ pub struct How {
     pub unbuffered: bool,
 }
 
-fn full_path(name: &[u16]) -> Result<Vector<u16>, u32> {
+pub fn full_path(name: &[u16]) -> Result<Vector<u16>, u32> {
     let name = with_nul(name)?;
     let mut n = 260u32;
     loop {
