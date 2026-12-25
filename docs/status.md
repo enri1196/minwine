@@ -2550,6 +2550,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   entries, access lists set over a tree of files or keys, conditional entries (stored; the
   access check does not evaluate them, so they deny but never grant), privilege and account names in ANSI, impersonation of a
   named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
-  `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
-  `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
-  `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+  `ERROR_PRIVILEGE_NOT_HELD`. Tokens are copied, changed, restricted and checked
+  (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,
+  `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType(ResultList)`)
+  over P05's token objects (D1301).

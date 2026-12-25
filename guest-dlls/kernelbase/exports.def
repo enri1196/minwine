@@ -1209,3 +1209,13 @@ SetLocaleInfoW
 SetUserGeoID
 SetUserGeoName
 VerifyScripts
+; D1301: tokens (tokens.rs).
+AccessCheckByType
+AccessCheckByTypeResultList
+AdjustTokenGroups
+CreateRestrictedToken
+DuplicateToken
+DuplicateTokenEx
+ImpersonateAnonymousToken
+PrivilegeCheck
+SetTokenInformation

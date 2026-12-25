@@ -189,6 +189,13 @@ guest_common::imports! {
     fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtAdjustPrivilegesToken(token: SPtr, disable_all: u8, new_state: Ptr, length: u32, previous: Ptr, ret: Ptr) -> u32;
     fn NtPrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32;
+    fn NtDuplicateToken(token: SPtr, access: u32, attributes: Ptr, effective_only: u8, kind: u32, new: Ptr) -> u32;
+    fn NtSetInformationToken(token: SPtr, class: u32, info: Ptr, length: u32) -> u32;
+    fn NtAdjustGroupsToken(token: SPtr, reset: u8, new: Ptr, length: u32, previous: Ptr, need: Ptr) -> u32;
+    fn NtFilterToken(token: SPtr, flags: u32, disable: Ptr, delete: Ptr, restrict: Ptr, new: Ptr) -> u32;
+    fn NtImpersonateAnonymousToken(thread: SPtr) -> u32;
+    fn NtAccessCheckByType(sd: Ptr, principal: Ptr, token: SPtr, desired: u32, types: Ptr, count: u32, mapping: Ptr, privileges: Ptr, length: Ptr, granted: Ptr, status: Ptr) -> u32;
+    fn NtAccessCheckByTypeResultList(sd: Ptr, principal: Ptr, token: SPtr, desired: u32, types: Ptr, count: u32, mapping: Ptr, privileges: Ptr, length: Ptr, granted: Ptr, status: Ptr) -> u32;
     fn NtQueryInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtSetInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32) -> u32;
     fn NtIsProcessInJob(process: SPtr, job: SPtr) -> u32;

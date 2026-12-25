@@ -39,10 +39,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| advapi32.dll | 879 | 86 | 7 | 192 | 16 | 578 | 0 | 9.8% |
+| advapi32.dll | 879 | 90 | 7 | 197 | 16 | 569 | 0 | 10.2% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
-| api-ms-win-downlevel-* | 595 | 102 | 6 | 124 | 8 | 355 | 0 | 17.1% |
+| api-ms-win-downlevel-* | 595 | 106 | 6 | 129 | 8 | 346 | 0 | 17.8% |
 | api-ms-win-eventing-* | 64 | 3 | 0 | 4 | 0 | 57 | 0 | 4.7% |
 | api-ms-win-eventlog-* | 3 | 1 | 0 | 2 | 0 | 0 | 0 | 33.3% |
 | api-ms-win-gaming-* | 30 | 0 | 0 | 0 | 0 | 30 | 0 | 0.0% |
@@ -53,7 +53,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-perf-* | 9 | 0 | 0 | 0 | 0 | 9 | 0 | 0.0% |
 | api-ms-win-power-* | 25 | 0 | 0 | 1 | 0 | 24 | 0 | 0.0% |
 | api-ms-win-ro-* | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| api-ms-win-security-* | 223 | 59 | 4 | 43 | 8 | 109 | 0 | 26.5% |
+| api-ms-win-security-* | 223 | 63 | 4 | 48 | 8 | 100 | 0 | 28.3% |
 | api-ms-win-service-* | 45 | 0 | 0 | 0 | 0 | 45 | 0 | 0.0% |
 | api-ms-win-shcore-* | 71 | 1 | 0 | 5 | 0 | 65 | 0 | 1.4% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
@@ -128,7 +128,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14690 | 947 | 161 | 1577 | 58 | 11947 | 666 | 6.4% |
+| **total** | 14690 | 959 | 161 | 1592 | 58 | 11920 | 666 | 6.5% |
 
 ### Later tier by target milestone
 
@@ -137,8 +137,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 3318 | 341 | 21 | 415 | 27 | 2514 |
-| later | 9088 | 133 | 23 | 155 | 16 | 8761 |
+| M11 | 3318 | 345 | 21 | 420 | 27 | 2505 |
+| later | 9088 | 141 | 23 | 165 | 16 | 8743 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 

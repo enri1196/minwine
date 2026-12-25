@@ -8436,9 +8436,9 @@ kernelbase.dll GetSecurityDescriptorSacl                 tested   tests=conforma
 kernelbase.dll GetSidIdentifierAuthority                 tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,rtl::sid   # D1281
 kernelbase.dll GetSidLengthRequired                      tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,rtl::sid   # D1281
 kernelbase.dll GetWindowsAccountDomainSid                tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,rtl::sid   # D1281: every error is inferred, as Learn lists none (D1282)
-kernelbase.dll ImpersonateLoggedOnUser                   partial  tests=conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security   # D1281: impersonation tokens; a primary token needs a TOKEN_DUPLICATE handle, which is not granted (D798)
+kernelbase.dll ImpersonateLoggedOnUser                   tested   tests=conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1281, D1301: a primary token is duplicated
 kernelbase.dll InitializeSid                             tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,rtl::sid   # D1281
-kernelbase.dll IsTokenRestricted                         tested   tests=conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,nt_layer::tests::m6   # D1281: no token here has restricting SIDs
+kernelbase.dll IsTokenRestricted                         tested   tests=conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi,nt_layer::tests::m6   # D1281; a restricted token (D1300, D1301)
 kernelbase.dll IsValidAcl                                tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,rtl::acl   # D1281
 kernelbase.dll IsValidSecurityDescriptor                 tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,rtl::descriptor,conformance:m11_old_setup,conformance:m11_wow64_old_setup   # D1281
 kernelbase.dll IsWellKnownSid                            tested   tests=conformance:m11_b_p08_acl,conformance:m11_b_p08_wow64_acl,conformance:m11_b_p08_security,conformance:m11_b_p08_wow64_security,rtl::sid   # D1281: the account of any domain matches (inferred)
@@ -8754,3 +8754,14 @@ advapi32.dll InitiateSystemShutdownA                partial  tests=conformance:m
 advapi32.dll InitiateSystemShutdownExA              partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
 advapi32.dll InitiateSystemShutdownExW              partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
 advapi32.dll InitiateSystemShutdownW                partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
+
+# P05 (D1301): advapi32's token functions, which D1281 left out
+kernelbase.dll DuplicateToken                        tested   tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtDuplicateToken
+kernelbase.dll DuplicateTokenEx                      partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtDuplicateToken; a descriptor in the attributes is not kept (D1300)
+kernelbase.dll SetTokenInformation                   partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtSetInformationToken's classes and refusals (D1300)
+kernelbase.dll PrivilegeCheck                        tested   tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtPrivilegeCheck
+kernelbase.dll AdjustTokenGroups                     tested   tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtAdjustGroupsToken; the last error on success is inferred
+kernelbase.dll CreateRestrictedToken                 partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtFilterToken; what a write-restricted token checks twice is inferred (D1300)
+kernelbase.dll ImpersonateAnonymousToken             partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtImpersonateAnonymousToken; what the token holds beside its user is inferred
+kernelbase.dll AccessCheckByType                     partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtAccessCheckByType; conditional entries deny and never grant (D1282)
+kernelbase.dll AccessCheckByTypeResultList           partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: as AccessCheckByType; the statuses as Win32 errors are inferred

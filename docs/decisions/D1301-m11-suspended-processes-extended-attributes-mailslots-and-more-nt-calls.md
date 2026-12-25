@@ -8,8 +8,8 @@
 
 The second half of package P05 of the base API plan: NT calls 238 to 251, and
 the calls ntdll makes of others without a number. Decided by the agent building
-the package, and flagged for review in the pull request. It amends D1300, D347
-and D349.
+the package, and flagged for review in the pull request. It amends D274, D347, D349,
+D1257, D1281, D1282 and D1300.
 
 ## Sources
 
@@ -94,6 +94,22 @@ lines, for a native run.
   `STATUS_INSUFFICIENT_RESOURCES` (`limit mailslot-queue`). A client's query
   succeeds (known only from Wine) with what the server's gives (inferred); it
   cannot set the timeout (inferred).
+- **advapi32's token functions** (amends D1281, which left them to this package).
+  `DuplicateToken`, `DuplicateTokenEx`, `SetTokenInformation`, `PrivilegeCheck`,
+  `AdjustTokenGroups`, `CreateRestrictedToken`, `ImpersonateAnonymousToken`,
+  `AccessCheckByType` and `AccessCheckByTypeResultList` are in kernelbase
+  (`tokens.rs`) over D1300's calls, and advapi32 forwards them. Inferred:
+  `AdjustTokenGroups` leaves the last error `ERROR_NOT_ALL_ASSIGNED` or 0 on
+  success, as Learn says of `AdjustTokenPrivileges`; the statuses in
+  `AccessStatusList` are Win32 errors; `RtlNtStatusToDosError`'s answers for
+  `STATUS_CANT_DISABLE_MANDATORY`, `STATUS_CANT_ENABLE_DENY_ONLY` and
+  `STATUS_INVALID_LABEL` are the errors of the same names.
+- **What else D1281 left open.** `ImpersonateLoggedOnUser` duplicates a primary
+  token, so a restricted one stays restricted. D1300 grants a program
+  `TOKEN_ALL_ACCESS` to its own token. `ImpersonateNamedPipeClient` gives a copy
+  of the user's token, not of the client thread's (`limit pipe-client-token`).
+- **`TokenGroupsAndPrivileges`** is translated for a 32-bit program (amends
+  D1282, which refused it).
 - **Refusals.** The audit calls, `NtCreateToken` and `NtLockRegistryKey` answer
   `STATUS_PRIVILEGE_NOT_HELD`, since no user's token has the privilege; the
   transacted opens fail as no transaction can exist (D307).
