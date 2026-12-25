@@ -67,6 +67,46 @@ static const char *errname(void) {
 }
 
 static wchar_t before[MAX_PATH], here[MAX_PATH + 32];
+static int made; // whether this process created `here`
+
+// Remove the directory `dir` with what is in it; links are not followed.
+static void wipe(const wchar_t *dir) {
+    wchar_t at[2 * MAX_PATH];
+    WIN32_FIND_DATAW d;
+    swprintf(at, 2 * MAX_PATH, L"%ls\\*", dir);
+    HANDLE h = FindFirstFileW(at, &d);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(d.cFileName, L".") || !wcscmp(d.cFileName, L"..")) continue;
+            swprintf(at, 2 * MAX_PATH, L"%ls\\%ls", dir, d.cFileName);
+            SetFileAttributesW(at, FILE_ATTRIBUTE_NORMAL);
+            if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW(at);
+            else if (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) RemoveDirectoryW(at);
+            else wipe(at);
+        } while (FindNextFileW(h, &d));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir);
+}
+
+// Leave no directory behind when the program does not get to `end`.
+static void give_up(const char *why) {
+    printf("%s\n", why);
+    SetCurrentDirectoryW(before);
+    if (made) wipe(here);
+}
+static LONG CALLBACK crashed(EXCEPTION_POINTERS *e) {
+    (void)e;
+    give_up("crashed");
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+// Before the 60 seconds after which `cargo xtask conformance` kills a case.
+static DWORD CALLBACK watch(void *unused) {
+    (void)unused;
+    Sleep(50000);
+    give_up("still running after 50 seconds");
+    ExitProcess(97);
+}
 
 // Load the functions and go to a new, empty directory named after `topic`.
 static int begin(const wchar_t *topic) {
@@ -78,7 +118,10 @@ static int begin(const wchar_t *topic) {
     GetCurrentDirectoryW(MAX_PATH, before);
     GetTempPathW(MAX_PATH, here);
     swprintf(here + wcslen(here), 32, L"p19a_%ls_%lu", topic, GetCurrentProcessId());
-    if (!CreateDirectoryW(here, NULL) || !SetCurrentDirectoryW(here)) {
+    made = CreateDirectoryW(here, NULL);
+    SetUnhandledExceptionFilter(crashed);
+    CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL));
+    if (!made || !SetCurrentDirectoryW(here)) {
         printf("no directory: %lu\n", GetLastError());
         missing++;
     }
@@ -86,10 +129,12 @@ static int begin(const wchar_t *topic) {
     return missing == 0;
 }
 
-// Leave the directory and remove it; what is still in it is a mistake.
+// Leave the directory and remove it; what is still in it is a mistake, and
+// goes too.
 static int end(int r) {
     SetCurrentDirectoryW(before);
     if (!RemoveDirectoryW(here)) printf("the directory is still there: %lu\n", GetLastError()), r = 1;
+    if (made) wipe(here);
     fclose(report);
     return r;
 }
