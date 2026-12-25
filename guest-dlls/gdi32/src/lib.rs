@@ -7,17 +7,28 @@
 //! alpha blending, palettes and the display DC (`dc`); D439 private fonts
 //! and glyph data (`font`). D764 the D3DKMT thunks DXVK imports (`d3dkmt`).
 //! D905 the pixel-format functions, which call opengl32's WGL as D546 has
-//! it (`pixel_format`), and PtInRegion (`dc`).
+//! it (`pixel_format`), and PtInRegion (`dc`). P11 (D1312) metafiles: every
+//! call to the host goes by the recorder of a metafile's DC (`record`).
 #![no_std]
 #![allow(non_snake_case)]
+extern crate alloc;
+guest_common::explicit_allocators_only!();
+
+mod color;
+mod convert;
 mod d3dkmt;
 mod dc;
 mod ext;
 mod ext_font;
 mod font;
 mod imports;
+mod meta;
+mod picture;
 mod pixel_format;
+mod play;
+mod print;
 mod ptr;
+mod record;
 mod swap;
 mod text;
 
@@ -27,8 +38,14 @@ use nt_types::{RawCall, Sysno, window as op};
 
 guest_common::dll_entry!();
 
-/// One bridge call: the value and the Win32 error (0 for none).
+/// One bridge call: the value and the Win32 error (0 for none). On a
+/// metafile's DC it is recorded.
 fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
+    record::call(operation, args)
+}
+
+/// The bridge call itself.
+fn raw(operation: u32, args: &[u64]) -> (u64, u32) {
     let mut request = op::WindowCall::default();
     request.args[..args.len()].copy_from_slice(args);
     let mut result = op::WindowResult::default();
@@ -298,6 +315,10 @@ pub extern "system" fn DeleteDC(hdc: SPtr) -> u32 {
     let mut free = op::FreeBits::default();
     let v = call(op::GDI_DELETE_DC, &[hdc, ptr::addr_of(&mut free)]);
     free_bits(&free);
+    if v != 0 && record::is_meta(hdc) {
+        // A metafile that was not closed goes with its DC (inferred).
+        meta::forget(hdc);
+    }
     v as u32
 }
 

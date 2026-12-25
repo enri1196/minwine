@@ -17,7 +17,7 @@ const GDI_ERROR: u32 = 0xFFFF_FFFF;
 const MAX_FONT_FILE: u64 = 256 << 20;
 
 /// An open file handle, closed when dropped.
-struct File(u64);
+pub(crate) struct File(pub(crate) u64);
 
 impl Drop for File {
     fn drop(&mut self) {
@@ -26,7 +26,7 @@ impl Drop for File {
 }
 
 /// The NT path of a DOS path.
-pub(crate) struct NtPath(UnicodeString);
+pub(crate) struct NtPath(pub(crate) UnicodeString);
 
 impl NtPath {
     pub(crate) fn of(name: u64) -> Option<NtPath> {
@@ -45,7 +45,7 @@ impl NtPath {
     }
 
     /// The file opened for reading.
-    fn open(&mut self) -> Option<File> {
+    pub(crate) fn open(&mut self) -> Option<File> {
         let mut attrs = ObjectAttributes::new(ptr::addr_of(&mut self.0), OBJ_CASE_INSENSITIVE);
         let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
         let st = k::NtOpenFile(
@@ -66,8 +66,9 @@ impl Drop for NtPath {
     }
 }
 
-/// The whole of `file` in fresh pages, and its size.
-fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
+/// The whole of `file` in fresh pages, and its size; `None` for an empty file
+/// and one larger than a font.
+pub(crate) fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
     // FILE_STANDARD_INFORMATION: AllocationSize, EndOfFile, ...
     let (mut info, mut iosb) = ([0u64; 3], IoStatusBlock::default());
     let st = k::NtQueryInformationFile(

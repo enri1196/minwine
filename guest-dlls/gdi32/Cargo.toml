@@ -14,6 +14,7 @@ nt-types.workspace = true
 guest-common.workspace = true
 gpu-driver.workspace = true
 display-class.workspace = true
+metafile.workspace = true
 [build-dependencies]
 guest-build.workspace = true
 [lints]

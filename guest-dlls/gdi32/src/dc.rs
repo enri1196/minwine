@@ -823,22 +823,6 @@ pub extern "system" fn CreateDCA(driver: Ptr, device: Ptr, _output: Ptr, _mode: 
     dc(d::DISPLAY_DC, &[at(&driver), at(&device)])
 }
 
-/// `int ExtEscape(HDC, int escape, int, LPCSTR, int, LPSTR)`: 0, Learn's
-/// answer for an escape the driver does not implement, which is every one
-/// here, QUERYESCSUPPORT's question about any included; SP_ERROR without a
-/// DC (D1200).
-#[unsafe(no_mangle)]
-pub extern "system" fn ExtEscape(hdc: SPtr, _escape: i32, _cin: i32, _in: Ptr, _cout: i32, _out: Ptr) -> i32 {
-    const SP_ERROR: i32 = -1;
-    if state(nt_types::wide_s(hdc), 0, None).is_some() { 0 } else { SP_ERROR }
-}
-
-/// `int Escape(HDC, int escape, int, LPCSTR, LPVOID)`: as ExtEscape.
-#[unsafe(no_mangle)]
-pub extern "system" fn Escape(hdc: SPtr, escape: i32, cin: i32, input: Ptr, output: Ptr) -> i32 {
-    ExtEscape(hdc, escape, cin, input, 0, output)
-}
-
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDeviceGammaRamp(hdc: SPtr, ramp: Ptr) -> u32 {
     let hdc = nt_types::wide_s(hdc);

@@ -1525,6 +1525,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "metafile"
+version = "0.0.1"
+
+[[package]]
 name = "mfcore"
 version = "0.0.1"
 

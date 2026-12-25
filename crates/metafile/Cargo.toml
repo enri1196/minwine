@@ -1,0 +1,12 @@
+[package]
+name = "metafile"
+description = "Windows metafiles (WMF, MS-WMF) and enhanced metafiles (EMF, MS-EMF) as bytes (M11, D1312): the record writers, the checks a metafile passes before it becomes a handle, and the bounded decoding of each record into the drawing operation it stands for. no_std with alloc, generic over the allocator; used by guest-dlls/gdi32, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

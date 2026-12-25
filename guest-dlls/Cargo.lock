@@ -769,6 +769,7 @@ dependencies = [
  "gpu-driver",
  "guest-build",
  "guest-common",
+ "metafile",
  "nt-types",
 ]
 
@@ -1041,6 +1042,10 @@ checksum = "bd76fb0fd6b2e4be62a73f8e0858ca97f81babcb1af322dcaca196f735f17f80"
 dependencies = [
  "digest",
 ]
+
+[[package]]
+name = "metafile"
+version = "0.0.1"
 
 [[package]]
 name = "mfcore"

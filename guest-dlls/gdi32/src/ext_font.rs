@@ -23,7 +23,7 @@ fn fail(error: u32) -> u32 {
 }
 
 /// A NUL-terminated ANSI string as UTF-16, its NUL with it.
-fn widen_z(text: Ptr) -> Option<HeapBlock> {
+pub(crate) fn widen_z(text: Ptr) -> Option<HeapBlock> {
     let at = wide(text);
     if at == 0 {
         fail(ERROR_INVALID_PARAMETER);

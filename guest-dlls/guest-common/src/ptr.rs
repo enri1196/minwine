@@ -549,6 +549,9 @@ pod!(
     nt_types::abi::D3dkmtEnumAdapters2,
     nt_types::abi::D3dkmtQueryAdapterInfo,
     nt_types::window::AdapterRecord,
+    // D1312: gdi32 reads back what goes through its metafile recorder.
+    nt_types::window::PatternHead,
+    nt_types::window::StretchDibits,
     nt_types::abi::DisplayConfigDeviceInfoHeader,
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
@@ -1078,7 +1081,9 @@ pod!(
     nt_types::window::AdapterRecord,
     nt_types::window::GpString,
     nt_types::window::GpTarget,
+    nt_types::window::PatternHead,
     nt_types::window::PropEntry,
+    nt_types::window::StretchDibits,
     pe_core::image::ImageDosHeader,
     pe_core::image::ImageNtHeaders32,
     pe_core::image::ImageNtHeaders64,
