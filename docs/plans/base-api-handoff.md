@@ -92,8 +92,18 @@ merges them into the package's new worktree. Each package still goes to the pull
     `lpDx`, divide metrics back, and only when the scale is not 1, so that today's pixels stay.
   - New DC state goes in one field of `Dc`, built in `new_dc`. Order: mapping, regions, paths and curves, object queries,
     fonts and metrics, ANSI forms, palettes and bitmaps.
-- **P05 (NT calls):** the token slice is written. `rtl::access`'s `entries` yields an effect since P08 (D1176), which
-  P05's `NtAccessCheckByType*` work meets when it is rebased.
+- **P05 (NT calls), 49 of 176 names written** (D1169): tokens (calls 220 to 228), object directories, links, private
+  namespaces and `NtCompareObjects` (229 to 237), eleven kernel32 functions.
+  - No P05 guest program or case has run yet. Its `tested` lines, and the P02 lines it raised to `tested`, claim more than is
+    shown until these pass: `m11_b_p05_token`, `m11_b_p05_names`, their `wow64` twins, `m11_b_p02_token`,
+    `m11_b_p02_sd_checks`, and every case that opens tokens or named objects. Run them before the review.
+  - Rebuild xtask in the worktree first: an older one reports the new call numbers as unknown.
+  - Atoms, `NtSuspendProcess`, `NtResumeProcess` and state change objects (238 to 243) were begun on `wp/P05-wip`, if it was pushed:
+    no ntdll stubs, tests, status lines or D1170 yet. Otherwise write them anew.
+  - Then EA files, mailslots, reserve objects, `NtExtendSection`, sessions and the activity reference (numbers from 244 on), the
+    calls that ntdll can do without a number, and `AddResourceAttributeAce`.
+  - It opens the own token with `TOKEN_ALL_ACCESS` (amends D798), so that limit of P02 and P08 goes with it.
+  - `rtl::access`'s `entries` changed in P08 (D1176, D1200): expect a conflict there.
 - **P16 (msvcrt):** ucrtbase's text functions moved to a shared crate, `guest-dlls/crt-text`; the msvcrt side is begun.
 
 ## Left for later packages and the close-out
@@ -101,7 +111,6 @@ merges them into the package's new worktree. Each package still goes to the pull
 - **After P05:** nine functions of P08 wait for it: `DuplicateToken`, `DuplicateTokenEx`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType`,
   `AccessCheckByTypeResultList`. P02's gaps too: query-only tokens, and `RtlNewInstanceSecurityObject` (D1163, D1164).
-  `TOKEN_ALL_ACCESS` on the own token is still refused (D798).
 - **For the user to decide:** the Um Al Qura calendar (P06) needs a month-length table, from ICU or .NET.
 - **For the pull request:** `CLAUDE.md`'s list of generated files should name `crates/rtl/src/script_data.rs`
   (`cargo xtask unicode-tables`).
