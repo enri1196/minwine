@@ -1,8 +1,9 @@
 # m11_mfplat in a 32-bit process (D1186): m11_wow64_mfplat_probe.exe's first
 # 394 lines are those of native run 50537807182 of the 64-bit
 # m11_mfplat_probe (docs/m11-evidence/mfplat/run-50537807182/): the lines
-# hold no size or address. That a 32-bit process answers the same on Windows
-# is inferred; no 32-bit native run is filed.
+# hold no size or address. A 32-bit process answers the same on Windows: the
+# 394 lines of native run 51756426351's m11_wow64_mfplat_probe are identical
+# (docs/m11-evidence/wow64-games/run-51756426351/, D1267).
 exe = m11_wow64_mfplat.exe
 files = m11_wow64_mfplat_probe.exe
 since = M11

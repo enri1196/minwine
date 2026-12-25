@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1266
 - **Superseded by:** —
 
 **Decision.** When a program closes a handle on which a thread-pool wait is armed, that wait is lost: ntdll's wait thread waits for the handle no more, and only the wait's own timeout still ends it. The thread's other waits go on.

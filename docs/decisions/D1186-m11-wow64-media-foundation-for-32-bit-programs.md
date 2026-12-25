@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1267
 - **Superseded by:** —
 
 **Decision.** `mfplat.dll` (`0x6D40_0000`) and `mfreadwrite.dll`

@@ -5,7 +5,9 @@
 // leaves the wait undefined; the process must not burn a processor over it,
 // and the pool's other waits, the wait's own timeout, arming it again and
 // closing it must go on working. Self-checking (D49, oracle = no); what
-// becomes of the wait itself is an "observe" line, which never fails.
+// becomes of the wait itself is "observe" lines, which never fail. Windows
+// runs the callback when the object is signaled later (run 51756426351,
+// signaled-after-close-runs 1); minwine does not (D1266).
 #include <stdio.h>
 #include <windows.h>
 
@@ -103,6 +105,36 @@ int main(void) {
     SetThreadpoolWait(wb, eb, NULL);
     check("registered-no-spin", calm());
     check("unregistered", UnregisterWaitEx(reg, INVALID_HANDLE_VALUE) && d.runs == 0);
+
+    // What Windows' reference to the object holds: its name, once the last
+    // handle has gone, and whether a new object at the same handle value is
+    // taken for it.
+    static seen e;
+    e.ran = event();
+    PTP_WAIT we = CreateThreadpoolWait(waited, &e, NULL);
+    HANDLE named = CreateEventA(NULL, FALSE, FALSE, "minwine-pool-closed-named");
+    SetThreadpoolWait(we, named, NULL);
+    Sleep(100);
+    CloseHandle(named);
+    HANDLE opened = OpenEventA(EVENT_ALL_ACCESS, FALSE, "minwine-pool-closed-named");
+    printf("observe named-opens-after-close: %d\n", opened != NULL);
+    if (opened)
+        CloseHandle(opened);
+    HANDLE made[64];
+    int n = 0;
+    while (n < 64 && (made[n] = event()) != named)
+        n++;
+    int reused = n < 64;
+    SetThreadpoolWait(wb, eb, NULL); // the pool looks at its handles again
+    Sleep(50);
+    if (reused)
+        SetEvent(made[n]);
+    printf("observe handle-value-given-again-runs: %d %d\n", reused, reused && WaitForSingleObject(e.ran, 500) == 0);
+    SetThreadpoolWait(we, NULL, NULL);
+    WaitForThreadpoolWaitCallbacks(we, TRUE);
+    CloseThreadpoolWait(we);
+    for (int i = 0; i < n + reused; i++)
+        CloseHandle(made[i]);
 
     // The waits close, one of them armed on a closed handle.
     SetThreadpoolWait(wa, again, NULL);
