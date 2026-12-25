@@ -104,6 +104,17 @@ pub struct PipeState {
     /// named client end the server's (read at the connection) and its own.
     /// 0 is unknown (an end received from another process).
     pub ids: PipeIds,
+    /// The attributes a program set through this end (D1261).
+    pub attributes: Mutex<Vec<PipeAttribute>>,
+}
+
+/// One of [`PipeState::attributes`]: what it belongs to (0 the pipe, 1 the
+/// connection, 2 the handle: `PIPE_ATTRIBUTE_TYPE`), its name and its value.
+#[derive(Debug)]
+pub struct PipeAttribute {
+    pub kind: u32,
+    pub name: Vec<u8>,
+    pub value: Vec<u8>,
 }
 
 /// [`PipeState::ids`] (D347).

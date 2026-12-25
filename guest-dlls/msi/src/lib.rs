@@ -6,8 +6,9 @@
 //! SQL is parsed, checked and run on the host (D923); this DLL keeps the
 //! handles, the records and the view states, and copies strings out with
 //! the documented `ERROR_MORE_DATA` protocol. The install API (`install`)
-//! runs msi-install over the same package reads (D925, D926, D927); every
-//! other export is absent (D54).
+//! runs msi-install over the same package reads (D925, D926, D927), and a
+//! program can drive a session itself (`driven`, D1198); every other export
+//! is absent (D54).
 //!
 //! An `MSIHANDLE` is 32 bits, so the handles are small integers of this
 //! DLL's own table (one table for databases, views, records and summary
@@ -19,6 +20,7 @@
 
 extern crate alloc;
 
+mod driven;
 mod host;
 mod imports;
 mod install;
@@ -50,6 +52,7 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 // Rust function, and `exports.def`'s `name @N` line exports that label
 // (as oleaut32 does, D321). Custom action DLLs import msi.dll by ordinal.
 guest_common::own_entry! {
+    DllGetVersion => DllGetVersion,
     MsiCloseAllHandles => MsiCloseAllHandles,
     MsiCloseHandle => MsiCloseHandle,
     MsiConfigureProductA => install::MsiConfigureProductA,
@@ -63,6 +66,8 @@ guest_common::own_entry! {
     MsiDatabaseIsTablePersistentW => MsiDatabaseIsTablePersistentW,
     MsiDatabaseOpenViewA => MsiDatabaseOpenViewA,
     MsiDatabaseOpenViewW => MsiDatabaseOpenViewW,
+    MsiDoActionA => driven::MsiDoActionA,
+    MsiDoActionW => driven::MsiDoActionW,
     MsiEnableLogA => install::MsiEnableLogA,
     MsiEnableLogW => install::MsiEnableLogW,
     MsiEnumProductsA => install::MsiEnumProductsA,
@@ -80,6 +85,7 @@ guest_common::own_entry! {
     MsiGetFeatureStateA => session::MsiGetFeatureStateA,
     MsiGetFeatureStateW => session::MsiGetFeatureStateW,
     MsiGetLanguage => session::MsiGetLanguage,
+    MsiGetLastErrorRecord => MsiGetLastErrorRecord,
     MsiGetMode => session::MsiGetMode,
     minwine_custom_action => server::minwine_custom_action,
     MsiGetProductInfoA => install::MsiGetProductInfoA,
@@ -88,10 +94,14 @@ guest_common::own_entry! {
     MsiGetPropertyW => session::MsiGetPropertyW,
     MsiGetSummaryInformationA => MsiGetSummaryInformationA,
     MsiGetSummaryInformationW => MsiGetSummaryInformationW,
+    MsiGetTargetPathA => session::MsiGetTargetPathA,
+    MsiGetTargetPathW => session::MsiGetTargetPathW,
     MsiInstallProductA => install::MsiInstallProductA,
     MsiInstallProductW => install::MsiInstallProductW,
     MsiOpenDatabaseA => MsiOpenDatabaseA,
     MsiOpenDatabaseW => MsiOpenDatabaseW,
+    MsiOpenPackageA => driven::MsiOpenPackageA,
+    MsiOpenPackageW => driven::MsiOpenPackageW,
     MsiProcessMessage => session::MsiProcessMessage,
     MsiQueryProductStateA => install::MsiQueryProductStateA,
     MsiQueryProductStateW => install::MsiQueryProductStateW,
@@ -106,9 +116,17 @@ guest_common::own_entry! {
     MsiRecordSetInteger => MsiRecordSetInteger,
     MsiRecordSetStringA => MsiRecordSetStringA,
     MsiRecordSetStringW => MsiRecordSetStringW,
+    MsiSequenceA => driven::MsiSequenceA,
+    MsiSequenceW => driven::MsiSequenceW,
+    MsiSetExternalUIA => install::MsiSetExternalUIA,
+    MsiSetExternalUIW => install::MsiSetExternalUIW,
+    MsiSetFeatureStateA => session::MsiSetFeatureStateA,
+    MsiSetFeatureStateW => session::MsiSetFeatureStateW,
     MsiSetInternalUI => install::MsiSetInternalUI,
     MsiSetPropertyA => session::MsiSetPropertyA,
     MsiSetPropertyW => session::MsiSetPropertyW,
+    MsiSetTargetPathA => session::MsiSetTargetPathA,
+    MsiSetTargetPathW => session::MsiSetTargetPathW,
     MsiSummaryInfoGetPropertyA => MsiSummaryInfoGetPropertyA,
     MsiSummaryInfoGetPropertyCount => MsiSummaryInfoGetPropertyCount,
     MsiSummaryInfoGetPropertyW => MsiSummaryInfoGetPropertyW,
@@ -116,6 +134,7 @@ guest_common::own_entry! {
     MsiViewExecute => MsiViewExecute,
     MsiViewFetch => MsiViewFetch,
     MsiViewGetColumnInfo => MsiViewGetColumnInfo,
+    MsiViewModify => MsiViewModify,
 }
 
 guest_common::dll_entry!();
@@ -139,6 +158,14 @@ const ERROR_FUNCTION_FAILED: u32 = 1627;
 const ERROR_INVALID_TABLE: u32 = 1628;
 const ERROR_INVALID_DATATYPE: u32 = 1804;
 
+/// `HRESULT DllGetVersion(DLLVERSIONINFO *)`: Windows Installer 5.0, as the
+/// `VersionMsi` property says (run 49606840429), of build 26100 (inferred:
+/// Learn, "Released Versions of Windows Installer", gives each release its
+/// Windows' build). 2008's setup programs ask it before they install (D1198).
+pub extern "system" fn DllGetVersion(info: Ptr) -> u32 {
+    guest_common::dllversion::answer(info, (5, 0, 26100))
+}
+
 /// `MsiRecordGetInteger`'s answer for a null or non-integer field.
 const MSI_NULL_INTEGER: i32 = i32::MIN;
 /// `MSICONDITION`.
@@ -148,6 +175,10 @@ const MSICONDITION_ERROR: u32 = 3;
 /// `MSIDBSTATE`.
 const MSIDBSTATE_ERROR: i32 = -1;
 const MSIDBSTATE_READ: i32 = 0;
+/// `MSIMODIFY_INSERT_TEMPORARY`, and the first and last `MSIMODIFY`.
+const MSIMODIFY_INSERT_TEMPORARY: i32 = 7;
+const MSIMODIFY_SEEK: i32 = -1;
+const MSIMODIFY_VALIDATE_DELETE: i32 = 11;
 /// `MSICOLINFO`.
 const MSICOLINFO_NAMES: u32 = 0;
 const MSICOLINFO_TYPES: u32 = 1;
@@ -207,11 +238,14 @@ enum Object {
     },
     /// A DLL custom action's `hInstall` (D930): the install's package and,
     /// while the action runs, its state; in a custom action server the
-    /// link to the process that has it (D1151).
+    /// link to the process that has it (D1151). Or a session a program
+    /// opened (D1198), with its state except while an action runs.
     Session {
         package: u64,
         state: Option<session::Install>,
         link: Option<server::Link>,
+        /// The package's path, for a session of `MsiOpenPackage`.
+        opened: Option<Bytes>,
     },
 }
 
@@ -279,8 +313,11 @@ fn close(h: u32) -> bool {
     let Some(i) = (h as usize).checked_sub(1) else { return false };
     let (object, orphan) = {
         let mut slots = OBJECTS.lock();
-        // A session closes when its action returns, not by handle (D930).
-        if let Some(Some(Object::Session { .. })) = slots.get(i) {
+        // A session closes when its action returns, not by handle (D930);
+        // one a program opened, by handle, when no action runs in it.
+        if let Some(Some(Object::Session { state, opened, .. })) = slots.get(i)
+            && (opened.is_none() || state.is_none())
+        {
             return true;
         }
         let Some(object) = slots.get_mut(i).and_then(Option::take) else { return false };
@@ -624,6 +661,37 @@ fn set_state(h: u32, state: ViewState) {
     });
 }
 
+/// `EXECUTE`'s or `INSERT`'s input for `view`: fields 1 to `count` of
+/// `record`, or `count` nulls for no record. A field the record lacks is
+/// null; a stream field is `ERROR_FUNCTION_FAILED`.
+fn values_input(view: u32, record: u32, count: u32) -> Result<Bytes, u32> {
+    let mut input = host::bytes();
+    if input.try_reserve(ExecuteRequest::SIZE).is_err() {
+        return Err(ERROR_NOT_ENOUGH_MEMORY);
+    }
+    input.resize(ExecuteRequest::SIZE, 0);
+    ExecuteRequest { view, count }.write_to(&mut input);
+    let mut push = |field: Option<&Field>| {
+        let ok = match field {
+            None | Some(Field::Null) => host::push_value(&mut input, value_tag::NULL, 0, &[]),
+            Some(Field::Int(i)) => host::push_value(&mut input, value_tag::INT, *i as u32, &[]),
+            Some(Field::Str(w)) => match text::utf8_of(w) {
+                Some(s) => host::push_value(&mut input, value_tag::STRING, s.len() as u32, &s),
+                None => false,
+            },
+            Some(Field::Stream { .. }) => return Err(ERROR_FUNCTION_FAILED),
+        };
+        if ok { Ok(()) } else { Err(ERROR_NOT_ENOUGH_MEMORY) }
+    };
+    if record == 0 {
+        (0..count).try_for_each(|_| push(None))?;
+    } else {
+        with_record(record, |r| (1..=count as usize).try_for_each(|n| push(r.fields.get(n))))
+            .ok_or(ERROR_INVALID_HANDLE)??;
+    }
+    Ok(input)
+}
+
 /// `UINT MsiViewExecute(MSIHANDLE hView, MSIHANDLE hRecord)`: field `n` of
 /// `hRecord` is the `n`th `?`'s value (Learn). A field the record lacks,
 /// or no record, is null (inferred, as `MsiRecordIsNull` answers for a
@@ -638,42 +706,10 @@ pub extern "system" fn MsiViewExecute(h: u32, record: u32) -> u32 {
     {
         return ERROR_FUNCTION_FAILED;
     }
-    let mut input = host::bytes();
-    if input.try_reserve(ExecuteRequest::SIZE).is_err() {
-        return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    input.resize(ExecuteRequest::SIZE, 0);
-    ExecuteRequest { view: id, count: markers }.write_to(&mut input);
-    if record != 0 {
-        let encoded = with_record(record, |r| {
-            for n in 1..=markers as usize {
-                let ok = match r.fields.get(n) {
-                    None | Some(Field::Null) => host::push_value(&mut input, value_tag::NULL, 0, &[]),
-                    Some(Field::Int(i)) => host::push_value(&mut input, value_tag::INT, *i as u32, &[]),
-                    Some(Field::Str(w)) => match text::utf8_of(w) {
-                        Some(s) => host::push_value(&mut input, value_tag::STRING, s.len() as u32, &s),
-                        None => false,
-                    },
-                    Some(Field::Stream { .. }) => return Err(ERROR_FUNCTION_FAILED),
-                };
-                if !ok {
-                    return Err(ERROR_NOT_ENOUGH_MEMORY);
-                }
-            }
-            Ok(())
-        });
-        match encoded {
-            None => return ERROR_INVALID_HANDLE,
-            Some(Err(e)) => return e,
-            Some(Ok(())) => {}
-        }
-    } else {
-        for _ in 0..markers {
-            if !host::push_value(&mut input, value_tag::NULL, 0, &[]) {
-                return ERROR_NOT_ENOUGH_MEMORY;
-            }
-        }
-    }
+    let input = match values_input(id, record, markers) {
+        Ok(input) => input,
+        Err(e) => return e,
+    };
     let (outcome, rest) = match host::call(package, op::EXECUTE, &input, host::OUTCOME_ONLY + 4) {
         Ok(r) => r,
         Err(e) => return e,
@@ -760,6 +796,42 @@ pub extern "system" fn MsiViewClose(h: u32) -> u32 {
     }
     set_state(h, ViewState::Prepared);
     ERROR_SUCCESS
+}
+
+/// `UINT MsiViewModify(MSIHANDLE hView, MSIMODIFY eModifyMode, MSIHANDLE
+/// hRecord)`: `MSIMODIFY_INSERT_TEMPORARY` only (D1197), a row that is in the
+/// table until the database closes. The view need not have been executed,
+/// as Microsoft's own custom actions expect. A row the table does not take
+/// (its primary key is there already, Learn) is `ERROR_FUNCTION_FAILED`; the
+/// other modes write the database, or read it back, and are
+/// `ERROR_CALL_NOT_IMPLEMENTED` (D924).
+pub extern "system" fn MsiViewModify(h: u32, mode: i32, record: u32) -> u32 {
+    let Some((package, id, _, _)) = view_of(h) else { return ERROR_INVALID_HANDLE };
+    if !(MSIMODIFY_SEEK..=MSIMODIFY_VALIDATE_DELETE).contains(&mode) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if mode != MSIMODIFY_INSERT_TEMPORARY {
+        guest_common::log::log(&[b"msi: MsiViewModify adds temporary rows only (D1197); another mode was asked"]);
+        return ERROR_CALL_NOT_IMPLEMENTED;
+    }
+    let Some(count) = with_record(record, |r| r.fields.len() as u32 - 1) else { return ERROR_INVALID_HANDLE };
+    let input = match values_input(id, record, count) {
+        Ok(input) => input,
+        Err(e) => return e,
+    };
+    match host::call(package, op::INSERT, &input, host::OUTCOME_ONLY) {
+        Ok((outcome, _)) if outcome.reason == reason::OK => ERROR_SUCCESS,
+        Ok(_) => ERROR_FUNCTION_FAILED,
+        Err(e) => e,
+    }
+}
+
+/// `MSIHANDLE MsiGetLastErrorRecord()`: always 0, which Learn gives for no
+/// error to report: minwine keeps no error record, so a program that asks
+/// after a failure learns nothing more (D1197).
+pub extern "system" fn MsiGetLastErrorRecord() -> u32 {
+    guest_common::log::log(&[b"msi: MsiGetLastErrorRecord has no record to give (D1197)"]);
+    0
 }
 
 /// A column's `MSICOLINFO_TYPES` text: its type letter, upper case when

@@ -54,6 +54,13 @@ pub const PINNED: &[Pinned] = &[
         der: include_bytes!("../roots/entrust-net-certification-authority-2048.cer"),
         usages: &[CLIENT_AUTH, oid::CODE_SIGNING, EMAIL, oid::TIME_STAMPING],
     },
+    // Mozilla's list, and so a host's bundle, no longer has it (D1207).
+    Pinned {
+        der: include_bytes!("../roots/digicert-assured-id-root-ca.cer"),
+        usages: &[CLIENT_AUTH, oid::CODE_SIGNING, EMAIL, SERVER_AUTH, oid::TIME_STAMPING],
+    },
+    // Expired at the end of 2020: it answers for the time stamps before (D1207).
+    Pinned { der: include_bytes!("../roots/thawte-timestamping-ca.cer"), usages: &[oid::TIME_STAMPING] },
 ];
 
 /// What an anchor may be used for.

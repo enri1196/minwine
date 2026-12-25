@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1154
+- **Amended by:** D1154, D1190, D1192, D1194, D1218
 - **Superseded by:** —
 
 **Decision.** `NtSuspendThread`, `NtTerminateThread`, `NtGetContextThread` and

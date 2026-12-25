@@ -30,6 +30,9 @@
 //! `EncryptMessage` and `DecryptMessage` do (what Windows' do is
 //! inferred). The A and W tables share the functions: none reads a
 //! string.
+//!
+//! `GetComputerObjectNameW` and `A` (D1196) answer for a computer that is in
+//! no domain, which minwine's always is.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -133,6 +136,24 @@ pub extern "system" fn InitSecurityInterfaceW() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn InitSecurityInterfaceA() -> u64 {
     filled(&TABLE_A)
+}
+
+/// `BOOLEAN GetComputerObjectNameW(EXTENDED_NAME_FORMAT NameFormat, LPWSTR
+/// lpNameBuffer, PULONG nSize)`: the computer's name in its domain. It is in
+/// none: FALSE with `ERROR_CANT_ACCESS_DOMAIN_INFO` (the error Learn lists
+/// for a domain that cannot be asked; that a computer without one gives it is
+/// inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetComputerObjectNameW(_format: u32, _name: Ptr, _size: Ptr) -> u32 {
+    const ERROR_CANT_ACCESS_DOMAIN_INFO: u32 = 1351;
+    ptr::set_last_error(ERROR_CANT_ACCESS_DOMAIN_INFO);
+    0
+}
+
+/// `GetComputerObjectNameA`: as [`GetComputerObjectNameW`].
+#[unsafe(no_mangle)]
+pub extern "system" fn GetComputerObjectNameA(format: u32, name: Ptr, size: Ptr) -> u32 {
+    GetComputerObjectNameW(format, name, size)
 }
 
 /// `EnumerateSecurityPackages(unsigned long *pcPackages, PSecPkgInfo

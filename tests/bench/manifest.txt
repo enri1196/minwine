@@ -65,6 +65,12 @@ file-open-close               ready     guest   bench_file_open_close.exe 50000
 vk-set-viewport               ready     guest   bench_vk_viewport.exe     200000
 vk-bind-descriptor-sets       ready     guest   bench_vk_bind_sets.exe    200000
 vk-dispatch                   ready     guest   bench_vk_dispatch.exe     200000
+vk-draws                      ready     guest   bench_vk_draws.exe        100000
+# The same in 32-bit programs (D1165, D1169).
+vk-set-viewport-x86           ready     guest   bench_vk32_viewport.exe   200000
+vk-bind-descriptor-sets-x86   ready     guest   bench_vk32_bind_sets.exe  200000
+vk-dispatch-x86               ready     guest   bench_vk32_dispatch.exe   200000
+vk-draws-x86                  ready     guest   bench_vk32_draws.exe      100000
 # Device commands called straight from vulkan-1.dll when the gate is not
 # needed: one that does not block, a create/destroy pair with a NULL
 # pAllocator, and VK_EXT_descriptor_heap's descriptor write ("unsupported"

@@ -31,6 +31,9 @@
 //!   [`spawn`]: the command line, environment block, program search and
 //!   `_pipe` modes of the spawn and exec family (D675, D676);
 //!   [`dosmap`]: the Win32 error to `errno` table (D104, D675 item 7);
+//! - [`calsys`]: the calendars of kernel32's CALDATETIME functions, and
+//!   [`duration`]: its duration pictures; [`nls_user`]: what `SetLocaleInfo`
+//!   changes (D1279);
 //! - [`cstring`]: the string and memory functions of `string.h` over a
 //!   caller's memory, [`ntcrt`] and [`ntprintf`]: the character classes,
 //!   numbers and formatted output of ntdll's own C runtime (D1271);
@@ -44,8 +47,10 @@ pub mod aligned;
 pub mod allocation;
 pub mod argv;
 pub mod calendar;
+pub mod calsys;
 pub mod cxxeh;
 pub mod dosmap;
+pub mod duration;
 pub mod errtext;
 pub mod float;
 pub mod iostream;
@@ -70,6 +75,7 @@ pub mod fileinfo;
 pub mod find;
 pub mod locale;
 pub mod nls;
+pub mod nls_user;
 pub mod ntcrt;
 pub mod ntprintf;
 pub mod sort;

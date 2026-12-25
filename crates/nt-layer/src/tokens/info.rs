@@ -73,8 +73,11 @@ impl Image {
     }
 }
 
-/// `TOKEN_GROUPS`.
+/// `TOKEN_GROUPS`; of none, its count alone (inferred; D1281).
 pub(super) fn token_groups(at: u64, groups: &[Group]) -> Vec<u8> {
+    if groups.is_empty() {
+        return vec![0; 4];
+    }
     let mut image = Image::new(at, 8 + SidAndAttributes::SIZE * groups.len());
     let list = image.list(groups);
     let mut head = u64::from(groups.len() as u32).to_le_bytes().to_vec();

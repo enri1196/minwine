@@ -2,7 +2,7 @@
 //!
 //! The mapping is Windows' for the statuses this project returns, plus
 //! the common ones programs test for; every entry is compared with the
-//! oracle by `ntdll_rtl` and `k32_file_mapping_probe` (the latter also
+//! oracle by `ntdll_rtl`, `m11_b_p08_acl` and `k32_file_mapping_probe` (the latter also
 //! checked against the recorded Windows probe, D174). Customer statuses (bit 29)
 //! come back unchanged, and statuses not in the table give
 //! `ERROR_MR_MID_NOT_FOUND`, as on Windows.
@@ -70,9 +70,12 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0054, 33),          // FILE_LOCK_CONFLICT -> ERROR_LOCK_VIOLATION
     (0xC000_0055, 33),          // LOCK_NOT_GRANTED -> ERROR_LOCK_VIOLATION
     (0xC000_0056, 5),           // DELETE_PENDING -> ERROR_ACCESS_DENIED
+    (0xC000_0058, 1305),        // UNKNOWN_REVISION (D1281)
     (0xC000_0059, 1306),        // REVISION_MISMATCH
     (0xC000_005A, 1307),        // INVALID_OWNER -> ERROR_INVALID_OWNER (D844)
+    (0xC000_005B, 1308),        // INVALID_PRIMARY_GROUP (D1281)
     (0xC000_005C, 1309),        // NO_IMPERSONATION_TOKEN (D909)
+    (0xC000_0060, 1313),        // NO_SUCH_PRIVILEGE (D1281)
     (0xC000_0061, 1314),        // PRIVILEGE_NOT_HELD
     (0xC000_0077, 1336),        // INVALID_ACL -> ERROR_INVALID_ACL (D307)
     (0xC000_0078, 1337),        // INVALID_SID -> ERROR_INVALID_SID (D307)
@@ -80,6 +83,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_007A, 127),         // PROCEDURE_NOT_FOUND -> ERROR_PROC_NOT_FOUND
     (0xC000_007B, 193),         // INVALID_IMAGE_FORMAT -> ERROR_BAD_EXE_FORMAT
     (0xC000_007C, 1008),        // NO_TOKEN -> ERROR_NO_TOKEN (D909)
+    (0xC000_007D, 1340),        // BAD_INHERITANCE_ACL (D1281)
     (0xC000_007E, 158),         // RANGE_NOT_LOCKED -> ERROR_NOT_LOCKED
     (0xC000_007F, 112),         // DISK_FULL
     (0xC000_0088, 487),         // NOT_MAPPED_DATA -> ERROR_INVALID_ADDRESS
@@ -88,11 +92,13 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_008B, 1814),        // RESOURCE_NAME_NOT_FOUND
     (0xC000_0094, 0xC000_0094), // INTEGER_DIVIDE_BY_ZERO: unchanged
     (0xC000_0098, 1006),        // FILE_INVALID -> ERROR_FILE_INVALID (D313)
+    (0xC000_0099, 1344),        // ALLOTTED_SPACE_EXCEEDED (D1281)
     (0xC000_009A, 1450),        // INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
     (0xC000_009F, 487),         // FREE_VM_NOT_AT_BASE -> ERROR_INVALID_ADDRESS
     (0xC000_00A0, 487),         // MEMORY_NOT_ALLOCATED -> ERROR_INVALID_ADDRESS
     (0xC000_00A1, 1453),        // WORKING_SET_QUOTA -> ERROR_WORKING_SET_QUOTA
     (0xC000_00A3, 21),          // DEVICE_NOT_READY -> ERROR_NOT_READY (D294)
+    (0xC000_00A4, 1345),        // INVALID_GROUP_ATTRIBUTES (D1281)
     (0xC000_00A5, 1346),        // BAD_IMPERSONATION_LEVEL (D909)
     (0xC000_00A6, 1347),        // CANT_OPEN_ANONYMOUS (D909)
     (0xC000_00A8, 1349),        // BAD_TOKEN_TYPE (D909)
@@ -113,6 +119,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_00DB, 555),         // CANT_TERMINATE_SELF -> ERROR_CANT_TERMINATE_SELF
     (0xC000_00E5, 1359),        // INTERNAL_ERROR
     (0xC000_00E6, 1360),        // GENERIC_NOT_MAPPED (D909)
+    (0xC000_00E7, 1361),        // BAD_DESCRIPTOR_FORMAT (D1281)
     (0xC000_00EF, 87),          // INVALID_PARAMETER_1
     (0xC000_00F0, 87),
     (0xC000_00F1, 87),
@@ -131,6 +138,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0103, 267),   // NOT_A_DIRECTORY -> ERROR_DIRECTORY
     (0xC000_0106, 206),   // NAME_TOO_LONG -> ERROR_FILENAME_EXCED_RANGE
     (0xC000_010A, 5),     // PROCESS_IS_TERMINATING -> ERROR_ACCESS_DENIED
+    (0xC000_010D, 1368),  // CANNOT_IMPERSONATE -> ERROR_CANNOT_IMPERSONATE (D1281)
     (0xC000_011E, 1006),  // MAPPED_FILE_SIZE_ZERO -> ERROR_FILE_INVALID
     (0xC000_011F, 4),     // TOO_MANY_OPENED_FILES
     (0xC000_0120, 995),   // CANCELLED -> ERROR_OPERATION_ABORTED

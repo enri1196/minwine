@@ -72,12 +72,10 @@ lines, for a native run.
   GPU handles did before. The child bootstrap is version 9.
 - **`PEB.SessionId`** is 1, the session every other answer gives, and so are a
   named pipe's session ids (amends D347, which had 0 for both).
-- **A create that loses a race** for a name to another process, with `OBJ_OPENIF`,
-  opens the winner's section, event, mutant, semaphore, directory or link, as a
-  later one does. `CreateEvent` and the like failed with `ERROR_ALREADY_EXISTS`
-  before. It takes its reference under the lock that shows the name is taken, so
-  the winner cannot close it in between; looking again instead, even 64 times,
-  still failed when processes ran in step.
+- **A create that loses a race** for a name to another process (amends D1257). What
+  D1257 decided for events, mutants, semaphores and sections holds for
+  directories and links as well. A section takes its reference to the winner's
+  under the lock that shows the name is taken, so it does not look again.
 - **`NtExtendSection`** makes a file's section, and the file, larger. What the
   disk has no room for is `STATUS_DISK_FULL`, as for a file made longer. The
   pagefile's is `STATUS_SECTION_NOT_EXTENDED` (inferred). A child that inherited

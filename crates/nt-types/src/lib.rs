@@ -11,6 +11,7 @@
 #![cfg_attr(target_pointer_width = "32", allow(dead_code, unused_imports))]
 
 pub mod abi;
+pub mod charset;
 pub mod console;
 pub mod create_process;
 pub mod extension;

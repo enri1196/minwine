@@ -1,0 +1,5 @@
+#!/bin/bash
+# The optimised xtask of the checkout this is run in: xtask has its checkout's path compiled in.
+top=$(git rev-parse --show-toplevel) || exit 1; x=$top/target/release/xtask
+[ -x "$x" ] || { echo "bin-xtask: $x is missing: run 'cd $top && cargo build --release -p xtask'" >&2; exit 1; }
+cd "$top" && exec "$x" "$@"

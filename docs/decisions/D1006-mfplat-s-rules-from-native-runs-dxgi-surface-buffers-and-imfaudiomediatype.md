@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1267
 - **Superseded by:** —
 
 **Decision.** mfplat follows what native runs 50536350875 and 50537807182 of

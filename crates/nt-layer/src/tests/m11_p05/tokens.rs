@@ -336,7 +336,7 @@ fn groups_are_adjusted() {
     assert_eq!(t.nt(nr, &[own, 0, IN, 0, 0, 0]), NtStatus::CANT_DISABLE_MANDATORY);
     t.put_groups(IN, &[(&USERS, group::ENABLED), (&STRANGER, group::ENABLED)]);
     assert_eq!(t.nt(nr, &[own, 0, IN, 0x1000, INFO, LEN]), NtStatus::NOT_ALL_ASSIGNED);
-    assert_eq!((t.word(INFO), t.word(LEN)), (0, 8), "nothing changed");
+    assert_eq!((t.word(INFO), t.word(LEN)), (0, 4), "nothing changed");
     assert_eq!(t.nt(nr, &[own, 1, 0, 0, 0, 0]), NtStatus::SUCCESS);
     // A deny-only group cannot be enabled.
     let (_, r) = t.filter(own, 0, IN, 0, 0);
@@ -355,8 +355,8 @@ fn groups_are_adjusted() {
     ] {
         assert_eq!(t.nt(nr, &[h, 0, IN, 0x100, previous, LEN]), want, "{h:#x}");
     }
-    assert_eq!(t.nt(nr, &[own, 0, IN, 4, INFO, LEN]), NtStatus::BUFFER_TOO_SMALL);
-    assert_eq!(t.word(LEN), 8);
+    assert_eq!(t.nt(nr, &[own, 0, IN, 3, INFO, LEN]), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.word(LEN), 4);
     for (new, want) in [
         (0, NtStatus::INVALID_PARAMETER),
         (UNMAPPED, NtStatus::ACCESS_VIOLATION),

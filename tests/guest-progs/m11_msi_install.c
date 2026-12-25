@@ -20,6 +20,9 @@
 //   repeat   the same call on the installed product
 //   remove   MsiConfigureProduct(INSTALLSTATE_ABSENT): what goes and what
 //            stays
+//   driven   a session of the program's own (MsiOpenPackage): costing, the
+//            features' states, a folder moved, an action the package lacks,
+//            and MsiDoAction("INSTALL") (Learn; no Windows run, D1198)
 //   msiexec  msiexec /i ADDLOCAL=ALL /qn /l*v and /x of the package; /i
 //            and /x with /quiet, D921's exit command; /x of a product that
 //            is not installed, /i of a missing package and an option
@@ -30,6 +33,7 @@
 // printed.
 #include <windows.h>
 #include <msi.h>
+#include <msiquery.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -293,6 +297,54 @@ static void remove_tests(void) {
     check_code(MsiGetProductInfoW(PRODUCT, L"ProductName", NULL, NULL), ERROR_UNKNOWN_PRODUCT, "remove-info");
 }
 
+static void feature_is(MSIHANDLE h, const WCHAR *name, INSTALLSTATE installed, INSTALLSTATE action, const char *id) {
+    INSTALLSTATE i = 99, a = 99;
+    UINT r = MsiGetFeatureStateW(h, name, &i, &a);
+    check(r == ERROR_SUCCESS && i == installed && a == action, id);
+}
+
+static void driven_tests(void) {
+    MSIHANDLE h = 0, second = 0;
+    WCHAR missing[MAX_PATH * 2], path[MAX_PATH * 2], want[MAX_PATH * 2];
+    DWORD n = MAX_PATH * 2;
+    wjoin(missing, MAX_PATH * 2, folder, L"missing.msi");
+    check_code(MsiOpenPackageW(missing, &h), ERROR_FILE_NOT_FOUND, "driven-missing-package");
+    check_code(MsiOpenPackageW(package, NULL), ERROR_INVALID_PARAMETER, "driven-no-handle");
+    check_code(MsiOpenPackageW(package, &h), ERROR_SUCCESS, "driven-open");
+    check(MsiGetPropertyW(h, L"ProductName", path, &n) == ERROR_SUCCESS && wsame(path, L"Minwine Fixture"),
+          "driven-property");
+    second = MsiGetActiveDatabase(h);
+    check(second != 0 && MsiCloseHandle(second) == ERROR_SUCCESS, "driven-database");
+    check_code(MsiSetFeatureStateW(h, L"Extra", INSTALLSTATE_LOCAL), ERROR_UNKNOWN_FEATURE, "driven-before-costing");
+    check_code(MsiDoActionW(h, L"CostInitialize"), ERROR_SUCCESS, "driven-cost-initialize");
+    check_code(MsiDoActionA(h, "FileCost"), ERROR_SUCCESS, "driven-file-cost");
+    check_code(MsiDoActionW(h, L"CostFinalize"), ERROR_SUCCESS, "driven-cost-finalize");
+    check_code(MsiDoActionW(h, L"NoSuchAction"), ERROR_FUNCTION_NOT_CALLED, "driven-no-such-action");
+    check_code(MsiSequenceW(h, L"NoSuchTable", 0), ERROR_INSTALL_FAILURE, "driven-no-such-sequence");
+    feature_is(h, L"Extra", INSTALLSTATE_ABSENT, INSTALLSTATE_UNKNOWN, "driven-extra-not-selected");
+    check_code(MsiSetFeatureStateW(h, L"Extra", INSTALLSTATE_LOCAL), ERROR_SUCCESS, "driven-select-extra");
+    feature_is(h, L"Extra", INSTALLSTATE_ABSENT, INSTALLSTATE_LOCAL, "driven-extra-selected");
+    check_code(MsiSetFeatureStateA(h, "NoSuchFeature", INSTALLSTATE_LOCAL), ERROR_UNKNOWN_FEATURE,
+               "driven-unknown-feature");
+    check_code(MsiSetTargetPathW(h, L"NoSuchFolder", L"C:\\x"), ERROR_DIRECTORY, "driven-unknown-folder");
+    wjoin(want, MAX_PATH * 2, install_dir, L"\\Moved");
+    check_code(MsiSetTargetPathW(h, L"DATADIR", want), ERROR_SUCCESS, "driven-move-folder");
+    wcat(want, MAX_PATH * 2, L"\\");
+    n = MAX_PATH * 2;
+    check(MsiGetTargetPathW(h, L"DATADIR", path, &n) == ERROR_SUCCESS && wsame(path, want), "driven-moved-folder");
+    nothing_installed("driven");
+    // The install costs again, so the features come from ADDLOCAL.
+    MsiSetPropertyW(h, L"ADDLOCAL", L"ALL");
+    check_code(MsiDoActionW(h, L"INSTALL"), ERROR_SUCCESS, "driven-install");
+    check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "driven-install-state");
+    check(file_size(in_dir(L"extra.txt")) > 0, "driven-install-extra");
+    check_code(MsiCloseHandle(h), ERROR_SUCCESS, "driven-close");
+    check_code(MsiDoActionW(h, L"CostInitialize"), ERROR_INVALID_HANDLE, "driven-closed");
+    check_code(MsiConfigureProductW(PRODUCT, INSTALLLEVEL_DEFAULT, INSTALLSTATE_ABSENT), ERROR_SUCCESS,
+               "driven-remove");
+    nothing_installed("driven-removed");
+}
+
 /// Run `msiexec <args>` and wait: its exit code, or ~0u.
 static DWORD msiexec(const WCHAR *args) {
     WCHAR line[1024];
@@ -372,6 +424,7 @@ int main(void) {
     install_tests(log);
     repeat_tests();
     remove_tests();
+    driven_tests();
     msiexec_tests();
     MsiEnableLogW(0, NULL, 0);
     DeleteFileW(log);

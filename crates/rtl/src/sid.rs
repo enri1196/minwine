@@ -363,6 +363,45 @@ pub fn hash_slot(sid: &[u8]) -> usize {
     }
 }
 
+/// `SECURITY_NT_NON_UNIQUE` and `SECURITY_BUILTIN_DOMAIN_RID`.
+const ACCOUNT_DOMAIN: u32 = 21;
+const BUILTIN_DOMAIN: u32 = 32;
+/// `SECURITY_LOGON_IDS_RID`, and `WinLogonIdsSid`.
+const LOGON_IDS: u32 = 5;
+const WIN_LOGON_IDS_SID: u32 = 21;
+
+/// `GetWindowsAccountDomainSid`: the domain's SID, S-1-5-21-a-b-c, of an
+/// account's SID or of the domain's own; `None` for any other SID.
+pub fn account_domain(sid: &[u8]) -> Option<([u8; length(MAX_SUB_AUTHORITIES)], usize)> {
+    let (authority, subs, n) = decode(sid)?;
+    (authority == NT_AUTHORITY && n >= 4 && subs[0] == ACCOUNT_DOMAIN).then(|| encode(authority, &subs[..4]))
+}
+
+/// `EqualDomainSid`: are two SIDs of one domain? An account's domain is
+/// [`account_domain`], a BUILTIN one's S-1-5-32. `None` when either is
+/// neither.
+pub fn equal_domain(a: &[u8], b: &[u8]) -> Option<bool> {
+    let domain = |s: &[u8]| {
+        account_domain(s).or_else(|| {
+            let (authority, subs, n) = decode(s)?;
+            (authority == NT_AUTHORITY && n >= 1 && subs[0] == BUILTIN_DOMAIN).then(|| encode(authority, &subs[..1]))
+        })
+    };
+    Some(domain(a)? == domain(b)?)
+}
+
+/// `IsWellKnownSid`: is `sid` the one of the `WELL_KNOWN_SID_TYPE` `ty`? A
+/// domain's account matches in every domain, and `WinLogonIdsSid` any logon
+/// session's S-1-5-5-x-y (both inferred: the caller names no domain).
+pub fn is_well_known(sid: &[u8], ty: u32) -> bool {
+    let Some((authority, subs, n)) = decode(sid) else { return false };
+    match well_known(ty) {
+        Some(WellKnown::Fixed(a, s)) => authority == [0, 0, 0, 0, 0, a] && subs[..n] == *s,
+        Some(WellKnown::Domain(rid)) => n == 5 && subs[4] == rid && account_domain(sid).is_some(),
+        None => ty == WIN_LOGON_IDS_SID && authority == NT_AUTHORITY && n == 3 && subs[0] == LOGON_IDS,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -498,5 +537,46 @@ mod tests {
             crate::sidstr::format(s, &mut |u| t.push(char::from(u as u8))).unwrap();
             assert_eq!(t, h);
         }
+    }
+
+    fn sid(authority: u8, subs: &[u32]) -> std::vec::Vec<u8> {
+        let (b, n) = encode([0, 0, 0, 0, 0, authority], subs);
+        b[..n].to_vec()
+    }
+
+    #[test]
+    fn account_domains() {
+        let account = sid(5, &[21, 7, 8, 9, 1005]);
+        let domain = sid(5, &[21, 7, 8, 9]);
+        let of = |s: &[u8]| account_domain(s).map(|(b, n)| b[..n].to_vec());
+        assert_eq!(of(&account), Some(domain.clone()));
+        assert_eq!(of(&domain), Some(domain.clone()));
+        assert_eq!(of(&sid(5, &[21, 7, 8])), None);
+        assert_eq!(of(&sid(5, &[32, 544])), None);
+        assert_eq!(of(&sid(1, &[21, 7, 8, 9])), None);
+        assert_eq!(of(&account[..20]), None, "short");
+
+        assert_eq!(equal_domain(&account, &domain), Some(true));
+        assert_eq!(equal_domain(&account, &sid(5, &[21, 7, 8, 10, 1005])), Some(false));
+        assert_eq!(equal_domain(&sid(5, &[32, 544]), &sid(5, &[32, 545])), Some(true));
+        assert_eq!(equal_domain(&sid(5, &[32, 544]), &account), Some(false));
+        assert_eq!(equal_domain(&account, &EVERYONE), None);
+        assert_eq!(equal_domain(&LOCAL_SYSTEM, &account), None);
+    }
+
+    #[test]
+    fn well_known_types_recognised() {
+        assert!(is_well_known(&EVERYONE, 1));
+        assert!(!is_well_known(&EVERYONE, 22));
+        assert!(is_well_known(&LOCAL_SYSTEM, 22));
+        assert!(is_well_known(&BUILTIN_ADMINISTRATORS, 26));
+        // WinAccountAdministratorSid, of any domain.
+        assert!(is_well_known(&sid(5, &[21, 7, 8, 9, 500]), 38));
+        assert!(!is_well_known(&sid(5, &[21, 7, 8, 9, 501]), 38));
+        assert!(!is_well_known(&sid(5, &[21, 7, 8, 500]), 38));
+        assert!(is_well_known(&sid(5, &[5, 0, 99]), 21));
+        assert!(!is_well_known(&sid(5, &[5, 0]), 21));
+        assert!(!is_well_known(&EVERYONE, 5000));
+        assert!(!is_well_known(&[9, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], 1));
     }
 }

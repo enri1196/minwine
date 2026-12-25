@@ -404,6 +404,7 @@ name = "cli"
 version = "0.0.1"
 dependencies = [
  "certs",
+ "crypto-bigint",
  "gateway",
  "guest-mem",
  "http-client",
@@ -418,6 +419,7 @@ dependencies = [
  "platform",
  "redist",
  "registry",
+ "rsa",
  "runtime",
  "sha1",
  "sha2",
@@ -1576,6 +1578,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "msacm"
+version = "0.0.1"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
 name = "msi"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1595,6 +1604,7 @@ version = "0.0.1"
 name = "msi-install"
 version = "0.0.1"
 dependencies = [
+ "manifest",
  "msi-engine",
  "msi-package",
 ]
@@ -2108,6 +2118,7 @@ dependencies = [
  "pe-core",
  "sha1",
  "unicode-normalization",
+ "unicode-script",
 ]
 
 [[package]]
@@ -3177,6 +3188,7 @@ dependencies = [
  "serde",
  "toml",
  "unicode-normalization",
+ "unicode-script",
  "xmlparser",
 ]
 

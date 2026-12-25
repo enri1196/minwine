@@ -39,7 +39,7 @@ pub fn leave(kind: u32) {
 }
 
 /// `_Lockit::_Lockit(int kind)`: lock `kind` and remember it.
-#[unsafe(export_name = "??0_Lockit@std@@QEAA@H@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0_Lockit@std@@QEAA@H@Z"))]
 pub extern "C" fn lockit_ctor(this: u64, kind: u32) -> u64 {
     enter(kind);
     field!(GuestPtr::<Lockit>::new(this), Lockit.locktype).write(kind as i32);
@@ -47,7 +47,7 @@ pub extern "C" fn lockit_ctor(this: u64, kind: u32) -> u64 {
 }
 
 /// `_Lockit::~_Lockit()`: unlock the remembered kind.
-#[unsafe(export_name = "??1_Lockit@std@@QEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1_Lockit@std@@QEAA@XZ"))]
 pub extern "C" fn lockit_dtor(this: u64) {
     leave(field!(GuestPtr::<Lockit>::new(this), Lockit.locktype).read() as u32);
 }

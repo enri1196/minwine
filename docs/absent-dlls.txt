@@ -4,10 +4,12 @@
 # loads: a static import binds to a fail-closed thunk that logs
 # `dll!Function` and terminates with STATUS_NOT_IMPLEMENTED if called;
 # LoadLibrary succeeds; GetProcAddress returns NULL (ERROR_PROC_NOT_FOUND)
-# and the runtime logs the name looked up. No per-DLL code is written for an
-# entry. An entry leaves this list when minwine implements its DLL. Each
-# entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv, but for
-# msvcp140_2, whose exports no reference list has (D852).
+# and the runtime logs the name looked up. It is a last resort: a file of
+# the name in the prefix's own System32 goes before it (D1215). No per-DLL
+# code is written for an entry. An entry leaves this list when minwine
+# implements its DLL. Each entry has its own `absent-<name>` rule in
+# docs/m9-scope-rules.tsv, but for msvcp140_2, whose exports no reference
+# list has (D852).
 # One lowercase file name per line, sorted.
 mf.dll
 normaliz.dll

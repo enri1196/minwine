@@ -89,7 +89,7 @@ impl Crypto for Rc {
         })
     }
 
-    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8]) -> bool {
+    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8], bare: bool) -> bool {
         match *key {
             PublicKey::Rsa { n, e } => {
                 let n = BoxedUint::from_be_slice_vartime(n);
@@ -97,6 +97,7 @@ impl Crypto for Rc {
                 let Ok(k) = RsaPublicKey::new(n, e) else { return false };
                 let scheme = Pkcs1v15Sign { hash_len: Some(alg.output_len()), prefix: digest_info_prefix(alg).into() };
                 k.verify(scheme, digest, signature).is_ok()
+                    || bare && k.verify(Pkcs1v15Sign::new_unprefixed(), digest, signature).is_ok()
             }
             PublicKey::Ec { curve: Curve::P256, x, y } => {
                 use p256::ecdsa::signature::hazmat::PrehashVerifier;

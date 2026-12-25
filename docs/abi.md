@@ -520,6 +520,10 @@ by a `u32` id. The runtime knows no extension by name.
   - A misaligned or unwritable `Result`: the pointer checks' status.
   - The extension's own failure status passes through unchanged, and
     `Result` is not written.
+- **32-bit callers** (D1180, D1186). The five arguments are 64-bit values in both
+  widths, and a block's fields have the same fixed widths, so one block
+  layout serves both. Of the 32-bit DLLs the media ones and the Steam bridge
+  call it.
 - **What an extension is given** (`runtime::extension::Call`): the
   operation, the block, the guest's memory, the log, and `paths` (D1043), which
   converts file names over the process's namespace. `host_path` takes an
@@ -539,6 +543,11 @@ by a `u32` id. The runtime knows no extension by name.
   `steam.exe` helper's: slot 0 a buffer of UTF-16 units, slot 1 its
   length. The result is 1 with the client DLL's Windows path written there,
   NUL-terminated, or 0 when no Linux Steam client runs.
+  - Three operations serve the 32-bit bridge, whose game cannot name the
+    client's memory (D1180): 14 `CLIENT_READ` (client address, game address,
+    length; result 1), 15 `CLIENT_TEXT` (client address, game buffer, size;
+    result the length with its NUL, written only when it fits) and 16
+    `CLIENT_WRITE` (client address, game address, length; result 1).
   - A block of another size: `STATUS_INVALID_PARAMETER`.
   - A fault in the block's strings: `STATUS_ACCESS_VIOLATION`.
   - No client library: `STATUS_DLL_NOT_FOUND`.
@@ -564,8 +573,10 @@ by a `u32` id. The runtime knows no extension by name.
   module path is mapped without running it, and each export jumps to the
   target's export of the same name, or to a fail-closed thunk (D790's
   rule, now generic). Under `--steam` with the user's Valve-signed client,
-  the one redirect is `C:\Program Files (x86)\Steam\steamclient64.dll` to
-  `minwine_steamclient64.dll` beside it.
+  there are two redirects under `C:\Program Files (x86)\Steam\`:
+  `steamclient64.dll` to `minwine_steamclient64.dll`, and `steamclient.dll` to
+  `minwine_steamclient.dll` (D1181). The jump written over an export is 14 bytes
+  in a PE32+ image and 5 (`E9`, relative) in a PE32 one.
 
 `MinwinePowerInformation(level, output, length)` (161, D778) is
 powrprof's `CallNtPowerInformation` (ntdll's `NtPowerInformation`
@@ -829,6 +840,11 @@ entries, addresses in and attributes out); the other classes below 16 are
   not handle unwinds to the end of that call, one `MinwineLog` line names
   the code, and the next callback runs. Without the export the runtime
   calls the callback directly.
+- The runtime tells ntdll's private export `VOID
+  minwine_dll_notification(Base, Reason, NULL)` (D1277), found the same way in
+  either width, of each DLL a load of the program brings (`Reason` 1, all of
+  them before the first `DllMain`) and an unload frees (2, after the last): it
+  calls the functions of `LdrRegisterDllNotification`.
 - Until the first thread enters `RtlUserThreadStart` (the main thread,
   after process initialization), ntdll's function lookup
   (`RtlLookupFunctionEntry`, `RtlLookupFunctionTable`,
@@ -862,9 +878,17 @@ entries, addresses in and attributes out); the other classes below 16 are
 - A guest DLL that takes one of minwine's own spin locks raises the TEB's
   no-stop count (0x1928) first. The signal handler then sets 0x1930 and lets
   the thread go on; the code that brings the count back to 0 calls the gate
-  if 0x1930 is set. 0x192C does the same for ending the thread only, around
-  a node of the wait table on its stack. 32-bit code keeps the three in its
-  TEB32, at 0x1068, 0x106C and 0x1070 (D1154).
+  if 0x1930 is set. 0x192C is 1 while the thread is in an address wait of
+  ntdll's, and only puts off its end; the host sets it to 0 when it sends the
+  thread somewhere else. 0x1940 is the address of the thread's node in ntdll's
+  wait table (`WaitNode`, 64 bytes), which is never freed: the host writes 1 to
+  its `ended` (`+0x24`) once the thread has left guest code (D1218). 32-bit
+  code keeps them in its TEB32, at 0x1068, 0x106C, 0x1070 and 0x1080 (D1154).
+- A gate call never runs host code with the program's AC or NT flag, and gives
+  them back as it returns (D1219).
+- `NtSetInformationThread(ThreadZeroTlsCell)` takes a `ULONG` cell and writes 0 to
+  it in every thread of the process; from 64 + 1024 on it does nothing and
+  succeeds (D1216, D1252).
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
@@ -1091,6 +1115,9 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | mpr.dll (M11, D1137) | `0x3FF8_4C00_0000` |
 | riched20.dll (M11, D1144) | `0x3FF8_4D00_0000` |
 | msftedit.dll (M11, D1144) | `0x3FF8_4E00_0000` |
+| msacm32.dll (M11, D1189) | `0x3FF8_5800_0000` |
+| faultrep.dll (M11, D1202) | `0x3FF8_5A00_0000` |
+| gameux.dll (M11, D1209) | `0x3FF8_5B00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -1472,7 +1499,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1940 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, and that `errno` at 0x1080 |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, and that `errno` at 0x1088 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -1505,8 +1532,15 @@ api-ms-win-core-io-l1-1-1       kernel32.dll kernel32.dll=kernelbase.dll
   looked up. One the schema doesn't list is treated as an ordinary DLL name.
 
 The loader doesn't read `api/apiset.txt` at runtime. `cargo xtask
-apiset-table` compiles it into `crates/loader/src/apiset_table.rs`, and CI
+apiset-table` compiles it into `crates/rtl/src/apiset_table.rs`, and CI
 checks that the table is up to date (D21).
+
+## msvcrt's descriptor table (M11, D1230)
+
+`msvcrt.dll!__pioinfo` is 64 pointers to blocks of 32 `ioinfo`, 56 bytes on x64
+and 36 on x86 (inferred): `osfhnd` at 0; `osfile` u8 at 8 (x86 4); `pipech` u8 at 9
+(5), a line feed for none; `lockinitflag` i32 at 12 (8), always 0; a
+CRITICAL_SECTION, never initialized, at 16 (12). `__badioinfo` is a free entry.
 
 ## CRT locale structures (M8b Task 18, D177)
 
@@ -2177,7 +2211,9 @@ guests.
   protection of its `run/sections/` file, which goes with the last
   reference. Ports and timers stay in the creating process. Since D537
   every process of the prefix is a member, so independent root launches
-  share these names too.
+  share these names too. A create looks the name up and makes it in one
+  step, so with `OBJ_OPENIF` it never collides with another process's create
+  of the same name (D1257).
 
 ## M9 anonymous pipes (D282)
 
@@ -2338,6 +2374,17 @@ guests.
   `STATUS_INVALID_DEVICE_REQUEST`, after which kernelbase copies with
   `NtReadFile`/`NtWriteFile`. Neither handle's file position moves. On
   Windows the code is an unused function (`ERROR_INVALID_FUNCTION`).
+- **`FSCTL_MINWINE_OWN_NAME` = 0x93404**
+  (`CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 0xD01, METHOD_BUFFERED, FILE_ANY_ACCESS)`),
+  private to minwine's advapi32 (the tree calls, D1282, D1284): the input is an
+  8-byte handle to a directory, in both widths. The 4-byte output is 1 when the
+  last part of the name the file was opened by is, in that open directory, the
+  file itself. It is 0 when it is another file, a symbolic link, a host symlink
+  that programs cannot see (D833), or a folder of the prefix kept elsewhere
+  (`System32`), and for a root. Another input length is
+  `STATUS_INVALID_PARAMETER`, a handle to no directory `STATUS_NOT_A_DIRECTORY`,
+  a device `STATUS_INVALID_DEVICE_REQUEST`, a shorter output
+  `STATUS_BUFFER_TOO_SMALL`; a host error is the call's status.
 - **`FileValidDataLengthInformation` (39, 8 bytes)** in
   `NtSetInformationFile`: `STATUS_ACCESS_DENIED` without `FILE_WRITE_DATA`,
   else `STATUS_PRIVILEGE_NOT_HELD` (`SetFileValidData`).
@@ -2619,6 +2666,13 @@ manifests (D316), for amd64 and for x86 (D1153); their files resolve to
 `C:\Windows\System32`. In a 32-bit process the PEB32 names the contexts too
 (0x1F8 and 0x200), and a cookie is
 `0x10000000 | (stack id & 0xFFF) << 16 | sequence & 0xFFFF` (D1153).
+
+Windows Installer packages add shared assemblies to that store (D1195): an entry
+`<arch>_<name>_<token>_<a.b.c.d>_none_<16 hex digits>` holds its files,
+`Manifests\<entry>.manifest` its manifest and `Catalogs\<entry>.cat` its catalog. A
+publisher policy is an entry of its own named `policy.<a>.<b>.<name>`. A static import
+takes its DLL from the assemblies of the program's manifest first, before the
+application directory (D1198).
 
 ## M9 COM (D318 to D322)
 
@@ -3343,7 +3397,8 @@ realized by `crates/text` (cosmic-text) in the host.
   runs under an activated context of the program's own.
 - **Window classes** (D440). `SysTabControl32`, `ToolbarWindow32`,
   `tooltips_class32`, `msctls_statusbar32` and `ReBarWindow32` are
-  registered by InitCommonControls and InitCommonControlsEx (by family) as
+  registered as the DLL loads, before any InitCommonControlsEx, and
+  unregistered when FreeLibrary unloads it (D1231), as
   CS_GLOBALCLASS classes of comctl32's instance with 8 window extra bytes:
   the address of the control's heap block of state. No bridge operation is
   added; the controls draw through gdi32 and user32.
@@ -3432,11 +3487,12 @@ No new call. `NtFsControlFile` on a pipe end answers
 `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` (0x00110030; names `ClientProcessId`,
 `ClientSessionId`), `FSCTL_PIPE_SET_PIPE_ATTRIBUTE` (0x0011002C) and
 `FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does,
-`FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x00110028) with no name known,
-`FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE` (0x00110034) and
-`FSCTL_PIPE_SET_HANDLE_ATTRIBUTE` (0x0011003C) with
-`STATUS_NOT_SUPPORTED` (D1121), and minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
-with the names `ServerProcessId` and `ServerSessionId`: the input is the
+`FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x00110028; names `ServerProcessId`,
+`ServerSessionId`), `FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE` (0x00110034) and
+`FSCTL_PIPE_SET_HANDLE_ATTRIBUTE` (0x0011003C) (D1121). A SET with a value
+keeps an attribute of the program's own, which the matching GET through the
+same end gives back (D1261). It also answers minwine's private
+**`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)** with the names `ServerProcessId` and `ServerSessionId`: the input is the
 name with its NUL, the output a 4-byte value. A named pipe's slot record
 (the pipe directory's `lock` file, D284) holds the server's Windows process
 id at offset 20 and the connected client's at offset 24 (0 for none).
@@ -3511,7 +3567,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     state, 0x80 down and 0x01 toggled; 0 for a value outside 0 to 255.
     user32's GetKeyState turns it into the SHORT (down -128, toggled 1).
   - `GET_ASYNC` (1) `[vk]`: 0x8000 for a key the process saw go down and
-    not up while it held the keyboard, else 0.
+    not up while it held the keyboard, with 1 for a key or button that went
+    down since this was last asked for it (D1263).
   - `GET_STATE` (2) `[buffer*]` and `SET_STATE` (3) `[buffer*]`: the 256
     bytes; a bad buffer is ERROR_NOACCESS (998).
   - `GET_LAYOUT` (4) `[thread]`, `LAYOUT_LIST` (5) `[count, buffer*]`
@@ -3710,6 +3767,16 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     - **RAW_BUFFER** (15) `[RAWINPUT*, size*, cbSizeHeader]`:
       GetRawInputBuffer: the thread's queued records, oldest first, each
       block at the next 8-byte boundary; their WM_INPUT messages go.
+  - **SEND_INPUT** (17) `[InjectedInput*, count]` (D1208) inserts `count` (at most
+    16, `SEND_MAX`) events in order. The value has the number inserted in bits 0
+    to 15, `SEND_HELD` (bit 16) when it stopped after an event a low-level hook
+    has to see first, and the Win32 error that stopped it in the high 32 bits.
+    An `InjectedInput` has 32 bytes in both widths: `extra` u64 at 0, `kind` u32
+    at 8 (0 mouse, 1 key), `flags` u32 at 12, `time` u32 at 16, `data` u32 at 20
+    (mouseData or wVk), `x` i32 at 24 (dx or wScan), `y` i32 at 28 (dy, 0 for a
+    key).
+  - **HELD** (18): 1 while input is held for a low-level hook, else 0. After
+    `SEND_HELD` the caller asks until it is 0, then sends the rest.
   - Another selector is ERROR_INVALID_PARAMETER (87).
 - **WM_INPUT** (0xFF, D431) is an input-list entry (QS_RAWINPUT, 0x400)
   queued before the legacy message of the same SDL event, wParam
@@ -3923,7 +3990,8 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   preferred base `0x3FF8_F000_0000`. A static import from one binds to a
   fail-closed thunk (D54); `LdrGetProcedureAddress` on one fails as for
   any missing export and the runtime logs `<dll>!<name> was looked up in an
-  absent DLL (D735): not found`.
+  absent DLL (D735): not found`. A file of the same name in the prefix's
+  System32 goes before the image (D1215).
 - **Guest DLLs** msimg32 (forwarders to gdi32's `GdiAlphaBlend`,
   `GdiTransparentBlt`, `GdiGradientFill`), sensapi, wininet, userenv and
   bcryptprimitives, at the bases in the table above. wininet imports
@@ -5122,6 +5190,12 @@ wasapi-session-channel-volume absent: ...` once.
 
 ## M9 winmm.dll (D499 to D518)
 
+Since D1189 `winmm.dll` also exports `mciSendCommandA/W` (@44, @45), the 21
+`mmio*` functions (@113 to @133) and the 16 `waveIn*` functions (@144 to @159).
+An `HMMIO` is the address of the file's own `MMIOINFO`. `msacm32.dll` imports
+ntdll only and exports `acmFormatSuggest`, `acmStreamOpen`, `Close`, `Convert`,
+`PrepareHeader`, `Reset`, `Size` and `UnprepareHeader`.
+
 M9 Task 33 adds the guest DLL **`winmm.dll`** (`0x3FF8_1A00_0000`). Slice 2
 gives it the time functions and `mmsystemGetVersion`; slice 3 settles them
 against native runs r1 to r3 (D509) and adds D499's 19 midiOut and
@@ -5347,6 +5421,7 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS` (ChannelCount above 0) and gets the last pass's peak and RMS levels in the program's arrays, ChannelCount of each (at most 64), those past the meter's channels 0 (D560 item 5, D561, D563) |
 | 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
 | 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
+| 46 `EFFECT_KIND` | voice, index | high half the effect's kind (34's code), `XAUDIO2_E_INVALID_CALL` past the chain; the 32-bit DLLs ask it to widen the meter's level pointers (D1185) |
 
 **Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
 struct in `nt_types::window::xaudio2` that xaudio2_9 and the runtime both
@@ -5417,9 +5492,9 @@ one more shared-mode stream.
 
 **Exports**, at Windows' ordinals (not yet confirmed by a native export
 dump, D818): `DirectSoundCreate` 1, `DirectSoundEnumerateA` 2,
-`DirectSoundEnumerateW` 3, `DirectSoundCreate8` 11. Windows' other eight
-exports (`DllCanUnloadNow` 4, `DllGetClassObject` 5, the capture and
-full-duplex functions 6 to 8, 10 and 12, `GetDeviceID` 9) are absent
+`DirectSoundEnumerateW` 3, `DllCanUnloadNow` 4, `DllGetClassObject` 5
+(D1188), `DirectSoundCreate8` 11. Windows' other six exports (the capture
+and full-duplex functions 6 to 8, 10 and 12, `GetDeviceID` 9) are absent
 (GetProcAddress NULL, D735's rule).
 
 **Objects.** Each COM object the program holds is a zeroed 16-byte
@@ -6864,6 +6939,15 @@ Two diagnostics, off unless minwine's host environment sets them.
     `System32`, D859) only on a host with an AMD card, and hidden on any
     host when the run's environment has `MINWINE_FSR_UPGRADE=0` or `off`
     (`runtime::display_devices::FSR_UPGRADE_VAR`).
+  - `D3DKMTQueryAdapterInfo` type 70 (`KMTQAITYPE_WDDM_2_7_CAPS`) on an
+    NVIDIA adapter answers a u32 of 7 (hardware scheduling supported, enabled,
+    enabled by default); on another vendor's it is `STATUS_NOT_SUPPORTED`
+    (D1269).
+  - `nvofapi64.dll`, `_nvngx.dll` and `nvngx.dll` are shown in `System32`, and
+    `HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\NGXCore` exists
+    (`NGXPath` and `FullPath`, `REG_SZ`, `C:\Windows\System32`), only with an
+    NVIDIA card under NVIDIA's own driver, and not when the run's environment
+    has `MINWINE_DLSS=0` or `off` (`runtime::display_devices::DLSS_VAR`, D1269).
   - The test file of `MINWINE_TEST_GPUS` takes `amdgpu-info MINOR FAMILY
     EXTERNAL_REV` (hex) after a card's line.
 
@@ -7001,8 +7085,9 @@ the gate directly, as winhttp does with `MinwineHttp`.
 - **`NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
   NumberOfBytesToWrite, NumberOfBytesWritten)`, 200.** `NtReadVirtualMemory`
   (191, D988) the other way, with its checks in its order: the current process
-  only (another one `STATUS_NOT_SUPPORTED`), the whole range or nothing,
-  `STATUS_PARTIAL_COPY` with 0 written when a page is not writable.
+  only (another one `STATUS_NOT_SUPPORTED`). It writes what comes before the
+  first page that is not writable and counts it, with `STATUS_PARTIAL_COPY`
+  (D1156).
 - **`NtLockVirtualMemory` (201) and `NtUnlockVirtualMemory` (202)
   `(ProcessHandle, *BaseAddress, *RegionSize, MapType)`.** `MapType` 1
   (`MAP_PROCESS`); 2 (`MAP_SYSTEM`) is `STATUS_PRIVILEGE_NOT_HELD`, 0 or
@@ -7012,13 +7097,20 @@ the gate directly, as winhttp does with `MinwineHttp`.
   `STATUS_WORKING_SET_QUOTA` past the limit, `STATUS_NOT_LOCKED`.
 - **`NtSetInformationVirtualMemory(ProcessHandle, Class, NumberOfEntries,
   VirtualAddresses, VmInformation, VmInformationLength)`, 203.** Class 0
-  (`VmPrefetchInformation`) with a 4-byte flags word of 0 and 16-byte
-  ranges (address, size); the other known classes
+  (`VmPrefetchInformation`) with a 4-byte flags word, whose value is not
+  checked, and 16-byte ranges (address, size), an empty one
+  `STATUS_INVALID_PARAMETER` (D1156); the other known classes
   `STATUS_NOT_SUPPORTED`.
 - **`NtTerminateJobObject(JobHandle, ExitStatus)`, 204** (D1113).
 - **`MinwineAdviseVirtualMemory(Operation, BaseAddress, Size)`, 205.**
   Private: kernelbase's `DiscardVirtualMemory` (1), `OfferVirtualMemory` (2)
-  and `ReclaimVirtualMemory` (3), over whole committed pages (D1111).
+  and `ReclaimVirtualMemory` (3), over whole committed pages (D1111). A
+  discard of pages that are all locked is `STATUS_WAS_LOCKED`, a success.
+  Offered pages are `PAGE_NOACCESS` until reclaimed, and a reclaim of pages
+  not offered is `STATUS_INVALID_PARAMETER` (D1156).
+- **`NtQueryVirtualMemory`** writes no return length on a length mismatch for
+  class 1, and does for class 2; class 4 ignores what is left after the last
+  whole entry (D1159).
 - **`NtQueryInformationProcess` and `NtSetInformationProcess`** also take
   (D1112) `ProcessQuotaLimits` (1, 48 or 88 bytes), `ProcessPriorityBoost`
   (22), `ProcessPagePriority` (39) and `ProcessPowerThrottlingState` (77, 12
@@ -7053,6 +7145,9 @@ the gate directly, as winhttp does with `MinwineHttp`.
   empty string sets none) and `NTSTATUS LdrGetDllDirectory(PUNICODE_STRING)`
   (the string and a NUL; `STATUS_BUFFER_TOO_SMALL` with `Length` the bytes
   needed without the NUL when they do not fit).
+- **D1210**: the string now ends with the directories of `PATH`:
+  `;<current directory>;<PATH>` with no DLL directory set,
+  `<directory>;;<PATH>` with one, `;<PATH>` after `SetDllDirectory("")`.
 
 ## M11 HID collections (D940 to D944)
 
@@ -7196,15 +7291,28 @@ The exe and DLLs go at their preferred bases when free.
 | offset | contents |
 |---|---|
 | `+0x00` | `ULONG`: the 32-bit entry's address (`page + 0x40`) |
+| `+0x04` | `ULONG`: the Vulkan entry's address (`page + 0xC0`, D1169) |
 | `+0x40` | 32-bit entry: `jmp far 0x33:page+0x50` |
 | `+0x50` | 64-bit stub to the host's 32-bit gate |
 | `+0x80` | "back to 64": `jmp far 0x33:page+0x90`, the return address of every host call into 32-bit code |
 | `+0x90` | 64-bit stub to the host's return path |
+| `+0xC0` | Vulkan entry: `jmp far 0x33:page+0xD0` (D1169) |
+| `+0xD0` | 64-bit stub to the host's direct Vulkan call |
 
 The rest of the page is `int3`. A 32-bit ntdll stub passes the address of
 a `RawCall` (u64 arguments, handles sign-extended) in `ECX` and calls the
 entry (D1125). FS holds a per-thread LDT selector whose base is the TEB32;
 the transition restores the host's FS base from `TebBlock.wow64_host_fs`.
+
+The Vulkan entry (D1169) is for `vulkan-1.dll`'s thunks only: ECX is the address
+of the command's 64-bit argument slots, EDX its number. EDX:EAX is the result; ECX
+has bit 0 when the driver ran the command (otherwise the thunk makes its
+`MinwineVulkan` call) and bit 1 when the thread must enter the gate now. EBX, ESI,
+EDI, EBP and FS are kept.
+
+Where device memory is imported (a driver without `VK_EXT_map_memory_placed`,
+D1167), a 32-bit program finds no sparse feature, queue or format, and a device or
+resource that asks for one is refused (D1179).
 
 **System calls from 32-bit code** (D1132): nt-abi's `wow64` thunks widen
 each call's structures (`OBJECT_ATTRIBUTES32`, `UNICODE_STRING32`,
@@ -7217,9 +7325,13 @@ get `KEY_WOW64_32KEY` when the name is absolute; a name relative to an open key
 keeps that key's view (D1151). An `IO_STATUS_BLOCK32` is passed
 on by its own address, marked in the upper half, and written in place in its
 8-byte layout, by a request that pends too (D1135); `NtGetWriteWatch`'s
-address array is marked the same way and gets 4-byte addresses (D1152). Another thread's x86
-`CONTEXT` and the classes not converted return `STATUS_NOT_IMPLEMENTED` with
-a log line. `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
+address array is marked the same way and gets 4-byte addresses (D1152). Every call has
+its conversion (D1190, D1222); an information class that has none returns
+`STATUS_NOT_IMPLEMENTED` with a log line, and one that no caller is served gets the
+handler's own status, as 64-bit code does. Lists whose records point to strings behind them
+(`NtQueryDirectoryObject`, `NtQueryOpenSubKeysEx`) are built in the thunk area, and as
+many records as fit are given in their x86 form. `NtCreateUserProcess` takes the x86
+process parameters, attribute list and `PS_CREATE_INFO` (0x48 bytes, inferred). `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
 low 16 bits of the thread id, then of the recursion level (D1143).
 
 **Which processes are 32-bit** (D1152): `ProcessWow64Information` (class 26,
@@ -7236,6 +7348,20 @@ the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 (D1150). User APCs run in the 32-bit
 ntdll under a registration at `fs:[0]` (D1143).
 
+**Thread contexts** (D1190 to D1193, D1250, D1251): `NtGetContextThread` and
+`NtSetContextThread` take the x86 `CONTEXT` (0x2CC bytes) for every 32-bit thread of
+the process, in the same states as a 64-bit one (D1106). It is 4-byte aligned, and its flags need
+no `CONTEXT_i386`; bits that name no part are dropped, and 0x40 is `STATUS_INVALID_PARAMETER`. In a call the registers are
+those the call returns with: EIP the return address, EAX, ECX and EDX 0. A set takes
+effect once, as the call leaves, for EBX, ESI, EDI, EBP, ESP, EIP and EFLAGS; EAX, ECX, EDX,
+the x87 and the SSE state are the call's.
+Selectors and the EFLAGS bits 32-bit code may not set are cut as they are set. A thread
+that has not run is at the 32-bit `RtlUserThreadStart` with its routine in EAX, the
+argument in EBX (the first thread: the exe's entry point and the PEB32) and ESP
+`StackBase - 0x10` (inferred). A process instrumentation callback set by 32-bit code
+(the first 4 bytes of any length from 4 on, D1253) is entered with EAX the status, ECX the address to
+go on at and EDX its own address, which is minwine's own convention.
+
 **Process blocks** (D1128, D1130):
 
 | block | where | notes |
@@ -7244,19 +7370,20 @@ ntdll under a registration at `fs:[0]` (D1143).
 | `TebBlock.wow64_host_fs` | TEB64 `+0x1938` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
 | thunk area | TEB64 `+0x4000`, `0x4_0000` bytes, in the same allocation (`TEB_BLOCK_SIZE`) | written only by the host's call thunks (D1132) |
 | static TLS | TEB32 `ThreadLocalStoragePointer` (`+0x2C`) | the same per-thread array as the TEB64's, 4-byte elements (D1132) |
-| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1128), and `GALLIUM_DRIVER=llvmpipe` for `zink`; a 64-bit child gets the 64-bit values back (D1149) |
+| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1128); a 64-bit child gets the 64-bit values back (D1149). `GALLIUM_DRIVER` is the same in both widths (D1173) |
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
 
 **DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
-D1147, D1148, D1150, D1151: ntdll, kernelbase, kernel32,
+D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1180, D1185, D1186, D1189: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
-wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp,
+wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp, faultrep,
 mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, and the programs `regsvr32.exe` and
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, steamclient64 (as `steamclient.dll`, installed by `--steam`),
+and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
 installed in the prefix's `Windows\SysWOW64`, the search directory after the
@@ -7270,10 +7397,33 @@ only its 32-bit build exports, as kernel32's Interlocked functions, with
 forwarders and aliases where they are another function's (D1150). The DLLs'
 preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
-`0x7080_0000`. A missing export binds to a fail-closed thunk; a missing DLL
+`0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
+msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, msacm32 `0x6980_0000`, faultrep `0x6900_0000`, gameux `0x68C0_0000`, mfplat `0x6D40_0000`,
+mfreadwrite `0x6D00_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
+processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
+`nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL
 fails the load (D1135). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`
 and `RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED`
 in a 64-bit process (D1132).
+
+**Vulkan** (D1160 to D1164): a 32-bit caller's `MinwineVulkan` block has the same
+16 slots, one per Vulkan parameter: a 64-bit parameter joined from its two stack
+words, a `float` as its bits, anything narrower zero-extended. Structures behind
+the pointers have the Windows x86 layout. A dispatchable handle is a value of
+minwine's, `generation << 24 | (slot + 1) << 3`: a multiple of 8, never 0, below
+2 GiB. All other Vulkan handles are the driver's 64-bit ones. Mapped device memory
+lies below the program's limit, in ranges `VirtualQuery` shows as `MEM_MAPPED`,
+committed, read and write (D1165 to D1169).
+
+**The C++ library** (D1175, D1176): in a 32-bit program msvcp140's objects have
+Microsoft's x86 layouts (offsets in `guest-dlls/msvcp140/src/layout.rs`). Sizes,
+x64 then x86: `ios_base` 0x48, 0x38; `basic_ios` 0x60, 0x48; `basic_streambuf`
+0x68, 0x38; `basic_filebuf` 0x98, 0x58; `basic_ostream` 0x70, 0x50;
+`basic_istream` 0x78, 0x60; `basic_iostream` 0x80, 0x68; `locale` 0x10, 8;
+`_Locimp` 0x38, 0x20; `_Locinfo` 0x68, 0x34; `std::string` 0x20, 0x18;
+`_Mtx_internal_imp_t` 0x50, 0x30; `_Cnd_internal_imp_t` 0x48, 0x28;
+`std::function` 0x40, 0x28; `system_error` 0x28, 0x14. Members are `__thiscall`;
+the x86 names are computed from the x64 ones.
 
 **Window system** (D1134): `MinwineWindow`'s structures are x86's in 32-bit
 code and converted per operation, but for `GetRawInputBuffer`'s records, which
@@ -7303,6 +7453,17 @@ image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
 functions (`LdrFindResource_U`, `LdrAccessResource`,
 `LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.
 
+## M11 token and pipe additions (D1281)
+
+No new call. The access check's treatment of entries it cannot evaluate, and
+symbolic links in the security calls, are D1282's.
+
+- **`TokenRestrictedSids`** (`NtQueryInformationToken` class 11):
+  `TOKEN_GROUPS` with no entry, as no token here has restricting SIDs.
+- **`FSCTL_PIPE_IMPERSONATE`** (0x0011001C, `NtFsControlFile`) on the server's
+  end of a pipe: the calling thread impersonates the client with a token of the
+  level `SecurityImpersonation`. Before the server has read from the pipe it is
+  `STATUS_CANNOT_IMPERSONATE` (0xC000010D, Win32 error 1368).
 ## P01 (D1271, D1272): the thread's `errno` in ntdll
 
 `TebBlock.crt_errno`, at 0x1940 from the TEB (0x1080 from a TEB32), is the

@@ -1,0 +1,43 @@
+MM_TEXT has unit extents: ok
+MM_TEXT ignores new extents: ok
+MM_ANISOTROPIC takes any extents: ok
+the extents scale: ok
+drawing is scaled: ok
+ScaleViewportExtEx: ok
+ScaleWindowExtEx: ok
+MM_ISOTROPIC keeps the units square: ok
+MM_TEXT resets the extents: ok
+OffsetViewportOrgEx: ok
+no DC: ok
+CreateDCA of the display: ok
+no escape is implemented: ok
+an escape needs a DC: FAILED
+CreateDCA of no printer: ok
+PtVisible: ok
+PtVisible asks the clip region: ok
+GetCurrentObject: ok
+GetCurrentObject of no such type: ok
+CreateFontIndirectA: ok
+CreateFontIndirectA ends a long name: ok
+CreateFontA: ok
+CreateFontA without a face: ok
+GetTextMetricsA: ok
+GetOutlineTextMetricsA's size: ok
+GetOutlineTextMetricsA's numbers and names: ok
+GetOutlineTextMetricsA fills a short buffer: FAILED
+TranslateCharsetInfo from a character set: ok
+TranslateCharsetInfo from a code page: ok
+TranslateCharsetInfo from a signature: ok
+TranslateCharsetInfo of nothing: ok
+GetCharacterPlacementA measures as GetTextExtentPoint32A: ok
+GetCharacterPlacementA's arrays: FAILED
+GetCharacterPlacementA's glyphs: ok
+GCP_MAXEXTENT stops the string: FAILED
+GetCharacterPlacementW fills what is asked for: ok
+GetCharacterPlacement without a DC: ok
+GetFontLanguageInfo of a Latin font: ok
+GetFontLanguageInfo without a DC: ok
+text is measured in logical units: FAILED
+text is drawn at the DC's scale: FAILED
+text is stretched along one axis: FAILED
+FAILED

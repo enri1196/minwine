@@ -18,18 +18,33 @@
 //! and forwarders to kernelbase's absolute descriptor and ACL functions.
 //! D951 adds the account lookups and SID strings (`account.rs`) and
 //! `ConvertSecurityDescriptorToStringSecurityDescriptorW` (`security.rs`).
-//! advapi32's other families (the rest of security, the rest of services
-//! and the event log, the rest of cryptography) are not exported (D307).
+//! D1281 adds the rest of security: the ANSI forms (`ansi.rs`), privilege
+//! names (`privname.rs`), trustees (`trustee.rs`), what an ACL says
+//! (`aclentries.rs`), the source of inherited entries (`inheritance.rs`),
+//! descriptors set over a tree (`tree.rs`) and conditional entries
+//! (`condition.rs`); and `RegRenameKey` (`regkey.rs`) and `IsTextUnicode`
+//! (`text.rs`). Token functions that need NT calls minwine lacks are left.
+//! advapi32's other families (the rest of services and the event log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod account;
+mod aclentries;
+mod ansi;
+mod condition;
 mod eventlog;
 mod imports;
+mod inheritance;
+mod privname;
+mod regkey;
 mod secinfo;
 mod security;
 mod services;
+mod shutdown;
+mod text;
+mod tree;
+mod trustee;
 mod user;
 
 use cng::capi;

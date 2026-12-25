@@ -5,12 +5,12 @@
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, read_u64, write_u16, write_u32, write_u64};
-use nt_types::abi::{DynamicTimeZoneInformation, KSystemTime, KuserSharedData, SystemTime, TimeZoneInformation};
+use nt_types::abi::{KSystemTime, KuserSharedData, SystemTime, TimeZoneInformation};
 use rtl::time::{self as rt, TimeFields};
 
-use crate::base::{FALSE, TRUE, err, fail};
+use crate::base::{FALSE, TRUE, bool_of, err, fail};
 use crate::imports;
-use nt_types::Ptr;
+use nt_types::{Ptr, wide};
 
 /// A `KSYSTEM_TIME` of `KUSER_SHARED_DATA`: `High1Time`, `LowPart`,
 /// `High2Time`, until the two highs agree.
@@ -115,11 +115,9 @@ pub extern "system" fn QueryPerformanceFrequency(frequency: Ptr) -> u32 {
 /// `BOOL QueryUnbiasedInterruptTime(PULONGLONG UnbiasedTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryUnbiasedInterruptTime(t: Ptr) -> u32 {
-    let t = nt_types::wide(t);
-    if t == 0 {
+    if imports::RtlQueryUnbiasedInterruptTime(wide(t)) == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    write_u64(t, ksystem_time(field!(ptr::kuser_shared_data(), KuserSharedData.interrupt_time)));
     TRUE
 }
 
@@ -253,34 +251,14 @@ pub extern "system" fn FileTimeToDosDateTime(ft: Ptr, date: Ptr, time: Ptr) -> u
     TRUE
 }
 
-/// "Coordinated Universal Time", the standard and daylight name of UTC,
-/// zero after it.
-fn utc_name() -> [u16; 32] {
-    let mut name = [0; 32];
-    for (d, c) in name.iter_mut().zip("Coordinated Universal Time".encode_utf16()) {
-        *d = c;
-    }
-    name
-}
-
-/// `TIME_ZONE_INFORMATION` for UTC: bias 0, no daylight time.
-fn utc() -> TimeZoneInformation {
-    TimeZoneInformation { standard_name: utc_name(), daylight_name: utc_name(), ..Default::default() }
-}
-
-/// UTC's `TIME_ZONE_INFORMATION` at `tz`: all 172 bytes.
-fn fill_tz(tz: u64) {
-    GuestPtr::<TimeZoneInformation>::new(tz).write(utc());
-}
-
 /// `TIME_ZONE_ID_UNKNOWN`: no daylight saving time.
 const TIME_ZONE_ID_UNKNOWN: u32 = 0;
 
-/// `DWORD GetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZoneInformation)`
+/// `DWORD GetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZoneInformation)`:
+/// ntdll's, which is always UTC.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTimeZoneInformation(tz: Ptr) -> u32 {
-    let tz = nt_types::wide(tz);
-    fill_tz(tz);
+    imports::RtlQueryTimeZoneInformation(wide(tz));
     TIME_ZONE_ID_UNKNOWN
 }
 
@@ -288,19 +266,7 @@ pub extern "system" fn GetTimeZoneInformation(tz: Ptr) -> u32 {
 /// key `UTC`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDynamicTimeZoneInformation(dtz: Ptr) -> u32 {
-    let dtz = nt_types::wide(dtz);
-    // All 432 bytes: UTC, the key name, the flag and the hole after it
-    // zero.
-    let mut key = [0u16; 128];
-    for (d, c) in key.iter_mut().zip("UTC".encode_utf16()) {
-        *d = c;
-    }
-    GuestPtr::<DynamicTimeZoneInformation>::new(dtz).write(DynamicTimeZoneInformation {
-        time_zone: utc(),
-        time_zone_key_name: key,
-        dynamic_daylight_time_disabled: 0,
-        _pad0: [0; 3],
-    });
+    imports::RtlQueryDynamicTimeZoneInformation(wide(dtz));
     TIME_ZONE_ID_UNKNOWN
 }
 
@@ -308,24 +274,19 @@ pub extern "system" fn GetDynamicTimeZoneInformation(dtz: Ptr) -> u32 {
 /// LPTIME_ZONE_INFORMATION ptzi)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTimeZoneInformationForYear(_year: u16, _dtz: Ptr, tz: Ptr) -> u32 {
-    let _dtz = nt_types::wide(_dtz);
-    let tz = nt_types::wide(tz);
-    fill_tz(tz);
-    TRUE
+    bool_of(imports::RtlQueryTimeZoneInformation(wide(tz)))
 }
 
 /// `BOOL SetTimeZoneInformation(const TIME_ZONE_INFORMATION *lpTimeZoneInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetTimeZoneInformation(_tz: Ptr) -> u32 {
-    let _tz = nt_types::wide(_tz);
-    fail(err::PRIVILEGE_NOT_HELD)
+pub extern "system" fn SetTimeZoneInformation(tz: Ptr) -> u32 {
+    bool_of(imports::RtlSetTimeZoneInformation(wide(tz)))
 }
 
 /// `BOOL SetDynamicTimeZoneInformation(const DYNAMIC_TIME_ZONE_INFORMATION *lpTimeZoneInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetDynamicTimeZoneInformation(_tz: Ptr) -> u32 {
-    let _tz = nt_types::wide(_tz);
-    fail(err::PRIVILEGE_NOT_HELD)
+pub extern "system" fn SetDynamicTimeZoneInformation(tz: Ptr) -> u32 {
+    bool_of(imports::RtlSetDynamicTimeZoneInformation(wide(tz)))
 }
 
 /// Shift a `SYSTEMTIME` by `minutes`.

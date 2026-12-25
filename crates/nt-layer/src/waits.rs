@@ -176,25 +176,25 @@ impl Names {
     }
 }
 
-/// A name in the family catalog (D273), as a local named object: imported
-/// with a reference for this member, and entered in this process's table so
-/// that later lookups find the same object. `None` without a family or the
-/// name; `STATUS_OBJECT_TYPE_MISMATCH` for another kind of object.
+/// A name in the family catalog (D273), as a local named object. `None` without
+/// a family or the name; `STATUS_OBJECT_TYPE_MISMATCH` for another kind of
+/// object.
 fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, NtStatus> {
     let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
     let units = catalog_name(name);
-    let there = {
+    let h = {
         let g = fam.lock();
         let Some(fid) = fam.lookup_name(&g, &units, ci) else { return Ok(None) };
-        referenced(&fam, &g, fid, name)?
+        take(b, &fam, &g, fid, name)?
     };
-    imported(b, there).map(Some)
+    entered(b, h).map(Some)
 }
 
-/// The family's event, mutex or semaphore `fid`, which was looked up as `name`,
-/// with a reference for this member, under the lock `g` it was found with: its
-/// type, and the name it was given, which may differ in case.
-fn referenced(fam: &Family, g: &Guard<'_>, fid: ObjId, name: &str) -> Result<(ObjId, SyncKind, String), NtStatus> {
+/// The family's event, mutex or semaphore `fid`, which was looked up as `name`
+/// under the lock `g`: imported with a reference for this member under the same
+/// hold, so that it cannot go away between being found and being referenced
+/// (D1257). [`entered`] is to follow, without the lock.
+fn take(b: &NtLayer, fam: &Family, g: &Guard<'_>, fid: ObjId, name: &str) -> Result<Arc<SyncHandle>, NtStatus> {
     let kind = match fam.state(g, fid) {
         Ok(ObjState::Event { .. }) if fam.mark(g, fid) == 0 => SyncKind::Event,
         Ok(ObjState::Mutex { .. }) => SyncKind::Mutant,
@@ -204,14 +204,17 @@ fn referenced(fam: &Family, g: &Guard<'_>, fid: ObjId, name: &str) -> Result<(Ob
         Ok(_) | Err(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
     fam.add_ref(g, fid, fam.member());
-    Ok((fid, kind, full_name(name, &fam.name_and_text(g, fid).0)))
+    // The name it was given, which may differ in case.
+    let name = full_name(name, &fam.name_and_text(g, fid).0);
+    let obj = b.engine.import_with(g, fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+    Ok(Arc::new(SyncHandle { kind, obj, name: Some(name), timer: None }))
 }
 
-/// What [`referenced`] found, entered in this process's names.
-fn imported(b: &mut NtLayer, (fid, kind, name): (ObjId, SyncKind, String)) -> Result<Named, NtStatus> {
-    let obj = b.engine.import(fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-    let h = Arc::new(SyncHandle { kind, obj, name: Some(name.clone()), timer: None });
-    b.names.insert(&name, Named::Sync(h.clone()))?;
+/// Enter `h` in this process's table, so that later lookups find the same object.
+fn entered(b: &mut NtLayer, h: Arc<SyncHandle>) -> Result<Named, NtStatus> {
+    if let Some(name) = &h.name {
+        b.names.insert(name, Named::Sync(h.clone()))?;
+    }
     Ok(Named::Sync(h))
 }
 
@@ -367,17 +370,16 @@ fn try_create(
         let g = fam.lock();
         if let Some(fid) = fam.lookup_name(&g, &units, ci) {
             // Created by another member since the lookup above: open it, if
-            // that will do (D1300), under this lock, so that it cannot go
-            // before.
+            // that will do (D1257), under this lock.
             if attributes & sync::OBJ_OPENIF == 0 {
                 return Err(NtStatus::OBJECT_NAME_COLLISION);
             }
             if fam.mark(&g, fid) != 0 {
                 return Ok(None);
             }
-            let there = referenced(&fam, &g, fid, n)?;
+            let h = take(b, &fam, &g, fid, n)?;
             drop(g);
-            let existing = imported(b, there)?;
+            let existing = entered(b, h)?;
             return exists(b, existing);
         }
         if let Some(state) = state {

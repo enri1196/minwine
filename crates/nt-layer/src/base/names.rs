@@ -400,46 +400,44 @@ pub(super) fn find_shared(b: &mut NtLayer, path: &str, ci: bool) -> Result<Optio
     let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
     let there = {
         let g = fam.lock();
-        fam.lookup_name(&g, &catalog_name(path), ci).and_then(|id| shared(b, &fam, &g, id, path))
+        let Some(id) = fam.lookup_name(&g, &catalog_name(path), ci) else { return Ok(None) };
+        shared(b, &fam, &g, id, path)?
     };
     there.map(|s| opened(b, s)).transpose()
 }
 
-/// A directory or link the family's catalog has.
+/// The directory or link `id` of the family's catalog, which was looked up as
+/// `path` under the lock `g`, taken with a reference for this process under the
+/// same hold (D1257); [`opened`] is to follow. `None` for another type.
 enum Shared {
     /// This process has it already.
     Own(Arc<BaseObject>),
-    /// Another process's, with a reference for this one.
-    Other { id: ObjId, mark: u64, name: String, target: Vec<u16> },
+    New(BaseObject),
 }
 
-/// The directory or link `id`, which was looked up as `path`, under the lock `g`
-/// it was found with; [`opened`] is to follow. `None` for another type.
-fn shared(b: &NtLayer, fam: &Family, g: &Guard<'_>, id: ObjId, path: &str) -> Option<Shared> {
+fn shared(b: &NtLayer, fam: &Family, g: &Guard<'_>, id: ObjId, path: &str) -> Result<Option<Shared>, NtStatus> {
     let (mark, (name, target)) = (fam.mark(g, id), fam.name_and_text(g, id));
     if mark == 0 {
-        return None;
+        return Ok(None);
     }
     let name = full_name(path, &name);
     let own = b.names.find(&if mark == LINK { name.clone() } else { inside(&name, mark) }, false);
     if let Some(Named::Base(o)) = own {
-        return Some(Shared::Own(o));
+        return Ok(Some(Shared::Own(o)));
     }
     fam.add_ref(g, id, fam.member());
-    Some(Shared::Other { id, mark, name, target })
+    let marker = Some(b.engine.import_with(g, id).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?);
+    Ok(Some(Shared::New(match mark {
+        LINK => BaseObject::Link(Link { path: Some(name), target, marker }),
+        instance => BaseObject::Directory(Directory { path: name, instance, marker }),
+    })))
 }
 
 fn opened(b: &mut NtLayer, there: Shared) -> Result<Arc<BaseObject>, NtStatus> {
-    let (id, mark, name, target) = match there {
-        Shared::Own(o) => return Ok(o),
-        Shared::Other { id, mark, name, target } => (id, mark, name, target),
-    };
-    let marker = Some(b.engine.import(id).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?);
-    let o = match mark {
-        LINK => BaseObject::Link(Link { path: Some(name), target, marker }),
-        instance => BaseObject::Directory(Directory { path: name, instance, marker }),
-    };
-    known(b, o)
+    match there {
+        Shared::Own(o) => Ok(o),
+        Shared::New(o) => known(b, o),
+    }
 }
 
 /// Enter `o` in this process's names.
@@ -490,19 +488,15 @@ pub(super) type Made = (NtStatus, Arc<BaseObject>);
 fn make(b: &mut NtLayer, o: BaseObject, ci: bool, open: bool) -> Result<Option<Made>, NtStatus> {
     let link = matches!(o, BaseObject::Link(_));
     let path = o.path().unwrap_or_default();
-    let taken =
-        enter(
-            b,
-            &o,
-            ci,
-            |fam, g, id| {
-                if open && (fam.mark(g, id) == LINK) == link { shared(b, fam, g, id, path) } else { None }
-            },
-        )?;
+    let taken = enter(b, &o, ci, |fam, g, id| {
+        if open && (fam.mark(g, id) == LINK) == link { shared(b, fam, g, id, path) } else { Ok(None) }
+    })?;
     match taken {
         None => Ok(Some((NtStatus::SUCCESS, known(b, o)?))),
-        Some(Some(theirs)) => Ok(Some((NtStatus::OBJECT_NAME_EXISTS, opened(b, theirs)?))),
-        Some(None) => Ok(None),
+        Some(theirs) => {
+            let Some(theirs) = theirs? else { return Ok(None) };
+            Ok(Some((NtStatus::OBJECT_NAME_EXISTS, opened(b, theirs)?)))
+        }
     }
 }
 

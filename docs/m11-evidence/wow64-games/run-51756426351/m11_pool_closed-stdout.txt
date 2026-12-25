@@ -1,0 +1,11 @@
+no-spin: ok
+other-wait-runs: ok
+own-timeout: ok
+no-spin-after: ok
+observe signaled-after-close-runs: 1
+armed-again: ok
+registered: ok
+registered-no-spin: ok
+unregistered: ok
+closed-no-spin: ok
+fails: 0

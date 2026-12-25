@@ -27,6 +27,10 @@
 //   amd       m11_gpu_driver_amd's identity (one invented AMD card):
 //             atiadlxx.dll only.
 //
+// A 32-bit build (m11_wow64_gpu_driver.c, D1171, D1172) looks for nvapi.dll,
+// NVAPI's 32-bit name. minwine has no 32-bit ADL (atiadlxy.dll) and no 32-bit
+// Direct3D 12 driver, so neither is there and no UMDRIVERNAME is answered.
+//
 // D856: DXVK_ENABLE_NVAPI is 1 in the environment exactly when nvapi64.dll
 // is in System32 (injected), and absent otherwise (absent, amd).
 //
@@ -38,6 +42,14 @@
 // the failure count. Prints no address or host path.
 
 #include "k32.h"
+
+#ifdef _WIN64
+#define NVAPI_DLL "nvapi64.dll"
+#define HAS_ADL 1
+#else
+#define NVAPI_DLL "nvapi.dll"
+#define HAS_ADL 0
+#endif
 
 static int failures;
 static int checking;
@@ -426,10 +438,10 @@ typedef void *(*QueryInterface)(unsigned);
 typedef int (*Initialize)(void);
 
 static void nvapi(void) {
-    HMODULE m = LoadLibraryA("nvapi64.dll");
+    HMODULE m = LoadLibraryA(NVAPI_DLL);
     DWORD e = GetLastError();
     check("nvapi-loaded", m != 0);
-    fail_if((m != 0) != (nvidia_keys > 0), "nvapi64.dll presence and the NVIDIA class keys disagree");
+    fail_if((m != 0) != (nvidia_keys > 0), NVAPI_DLL " presence and the NVIDIA class keys disagree");
     if (!m) {
         num("nvapi-load-error", e);
         fail_if(e != ERROR_MOD_NOT_FOUND, "LoadLibrary error");
@@ -447,6 +459,14 @@ static void nvapi(void) {
     fail_if(!init, "NvAPI_Initialize");
     if (!init)
         return;
+#ifndef _WIN64
+    // DXVK asks the host's Vulkan driver, and without vulkan-1.dll it calls a
+    // null function (its 64-bit build too).
+    if (!LoadLibraryA("vulkan-1.dll")) {
+        out("initialize-skipped no 32-bit vulkan-1.dll\n");
+        return;
+    }
+#endif
     int r = init();
     check("initialize-known-status", r == 0 || r == -6);
     fail_if(r != 0 && r != -6, "NvAPI_Initialize: NVAPI_OK or NVAPI_NVIDIA_DEVICE_NOT_FOUND");
@@ -523,6 +543,8 @@ static void kmt_adapter(int i, const AdapterInfo *a) {
     LONG s_seg = qai(a->handle, 3, seg, sizeof seg);
     LONG s_umd = qai(a->handle, 18, &umd, 8);
     LONG s_reg = qai(a->handle, 8, registry_info, sizeof registry_info);
+    unsigned wddm27 = 0;
+    LONG s_wddm27 = qai(a->handle, 70, &wddm27, 4);
     char name[128];
     int n = 0;
     for (; n < 127 && registry_info[2 * n]; n++)
@@ -564,6 +586,9 @@ static void kmt_adapter(int i, const AdapterInfo *a) {
     out(name);
     out("\"\n");
     fail_if(st_addr || s_type || s_wddm || s_count || s_ids || s_seg || s_umd || s_reg, "a listed adapter's answers");
+    // Hardware scheduling: an NVIDIA card's only (D1269).
+    int nvidia = ids[1] == 0x10DE;
+    fail_if(s_wddm27 != (nvidia ? 0 : STATUS_NOT_SUPPORTED_) || wddm27 != (nvidia ? 7u : 0u), "the WDDM 2.7 caps");
     fail_if(a->handle == 0 || a->precise != 0, "the record's handle and flag");
     fail_if(a->luid_high != 0 || a->luid_low != 0x1000u + (unsigned)i, "the LUIDs in order from ADAPTER_LUID (D825)");
     fail_if(count != 1 || wddm != 3200 || !(type & 1), "one physical adapter, WDDM 3.2, renders");
@@ -641,6 +666,10 @@ static void kmt(void) {
         // UMDRIVERNAME is answered (D857, m11_amdxc64), in a
         // D3DKMT_UMDFILENAMEINFO of 524 bytes only.
         fail_if(qai(h, 1, big, 64) != STATUS_INVALID_PARAMETER_, "UMDRIVERNAME in a buffer of another size");
+#ifndef _WIN64
+        static unsigned umd[131] = {3}; // KMTUMDVERSION_DX12
+        fail_if(qai(h, 1, umd, 524) != STATUS_NOT_SUPPORTED_, "no 32-bit Direct3D 12 driver");
+#endif
         fail_if(qai(h, 24, &v, 4) != STATUS_NOT_SUPPORTED_ || qai(h, 999, &v, 4) != STATUS_NOT_SUPPORTED_,
                 "the WDDM 2.0 caps and an unknown type are not supported");
         unsigned ids[7] = {1, 0, 0, 0, 0, 0, 0};
@@ -708,9 +737,9 @@ static void expect_injected(void) {
 
 // The mode word on the command line, "host" without one.
 static const char *mode_word(void) {
-    static const char *const modes[] = {"injected", "absent", "amd"};
+    static const char *const modes[] = {"injected", "absent", "amd", "dlss-off"};
     const WCHAR *cl = GetCommandLineW();
-    for (unsigned m = 0; m < 3; m++)
+    for (unsigned m = 0; m < 4; m++)
         for (unsigned i = 1; cl[i]; i++) {
             unsigned j = 0;
             while (modes[m][j] && cl[i + j] == (WCHAR)modes[m][j])
@@ -726,23 +755,47 @@ void entry(void) {
     checking = !eq(mode, "host");
     line("mode", mode);
     read_class_keys();
-    int ati = in_system32("atiadlxx.dll"), nv = in_system32("nvapi64.dll"), aty = in_system32("atiadlxy.dll");
+    int ati = in_system32("atiadlxx.dll"), nv = in_system32(NVAPI_DLL), aty = in_system32("atiadlxy.dll");
     check("system32-atiadlxx", ati == 1);
     check("system32-nvapi64", nv == 1);
     check("system32-atiadlxy", aty == 1);
     fail_if(aty == 1, "atiadlxy.dll (the 32-bit name) is not provided");
-    adl();
+    // DLSS (D1269): with nvapi64.dll, unless MINWINE_DLSS=0 turned it off.
+    int dlss = nv == 1 && !eq(mode, "dlss-off");
+#ifdef _WIN64
+    int nvof = in_system32("nvofapi64.dll");
+    check("system32-nvofapi64", nvof == 1);
+    fail_if(nvof != dlss, "nvofapi64.dll is present exactly with DLSS");
+#endif
+    // Services\nvlddmkm\NGXCore, in memory.
+    HKEY ngx_k = 0;
+    LONG ngx_open = RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\NGXCore", 0,
+                                  KEY_READ, &ngx_k);
+    int ngx_ok = 0;
+    if (ngx_open == 0) {
+        char fp[64], np[64];
+        DWORD fpn = sizeof fp, npn = sizeof np, ft = 0, nt = 0;
+        if (RegQueryValueExA(ngx_k, "FullPath", 0, &ft, (BYTE *)fp, &fpn) == 0 && ft == REG_SZ &&
+            RegQueryValueExA(ngx_k, "NGXPath", 0, &nt, (BYTE *)np, &npn) == 0 && nt == REG_SZ &&
+            eq(fp, "C:\\Windows\\System32") && eq(np, "C:\\Windows\\System32"))
+            ngx_ok = 1;
+        RegCloseKey(ngx_k);
+    }
+    check("ngx-core-key", ngx_ok);
+    fail_if(ngx_ok != dlss || (!dlss && ngx_open != ERROR_FILE_NOT_FOUND), "Services\\nvlddmkm\\NGXCore is there exactly with DLSS");
+    if (HAS_ADL)
+        adl();
     nvapi();
     kmt();
     power();
-    if (eq(mode, "injected")) {
+    if (eq(mode, "injected") || eq(mode, "dlss-off")) {
         expect_injected();
-        fail_if(ati != 1 || nv != 1, "both DLLs present");
+        fail_if(ati != HAS_ADL || nv != 1, "both DLLs present");
     }
     if (eq(mode, "absent"))
         fail_if(ati != 0 || nv != 0 || nkeys != 0, "no DLL and no class key");
     if (eq(mode, "amd"))
-        fail_if(ati != 1 || nv != 0 || nkeys != 1 || amd_keys != 1, "atiadlxx.dll and one AMD class key, no nvapi64.dll");
+        fail_if(ati != HAS_ADL || nv != 0 || nkeys != 1 || amd_keys != 1, "atiadlxx.dll and one AMD class key, no nvapi64.dll");
     // DXVK reports an NVIDIA card as NVIDIA when nvapi64.dll is there (D856).
     char nvapi_env[16];
     DWORD n = GetEnvironmentVariableA("DXVK_ENABLE_NVAPI", nvapi_env, sizeof nvapi_env);

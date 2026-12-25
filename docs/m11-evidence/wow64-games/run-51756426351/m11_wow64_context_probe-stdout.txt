@@ -1,0 +1,207 @@
+-- start
+get 1 error 0
+base-esp 124 ebp 0 ecx 0 edx 0 esi 0 edi 0
+eip is RtlUserThreadStart 1, eax the routine 1, ebx the argument 1
+start: flags 0x1003f eflags 0x202 cs 0x23 ss 0x2b ds 0x2b es 0x2b fs 0x53 gs 0x2b
+x87 cw 0x27f sw 0 tag 0xffff data-selector 0, fxsave cw 0x27f mxcsr 0x1f80 mask 0xffff
+dr 0 0 0
+-- start ended with 0
+-- parts
+get 0: 1 error 0 flags after 0x10000, eip 0 ebp 0 eax 0 fs 0 cw 0 ext 0 dr7 0
+get 0x1: 1 error 0 flags after 0x10001, eip 1 ebp 1 eax 0 fs 0 cw 0 ext 0 dr7 0
+get 0x2: 1 error 0 flags after 0x10002, eip 0 ebp 0 eax 1 fs 0 cw 0 ext 0 dr7 0
+get 0x10000: 1 error 0 flags after 0x10000, eip 0 ebp 0 eax 0 fs 0 cw 0 ext 0 dr7 0
+get 0x10001: 1 error 0 flags after 0x10001, eip 1 ebp 1 eax 0 fs 0 cw 0 ext 0 dr7 0
+get 0x10002: 1 error 0 flags after 0x10002, eip 0 ebp 0 eax 1 fs 0 cw 0 ext 0 dr7 0
+get 0x10008: 1 error 0 flags after 0x10008, eip 0 ebp 0 eax 0 fs 0 cw 1 ext 0 dr7 0
+get 0x10020: 1 error 0 flags after 0x10020, eip 0 ebp 0 eax 0 fs 0 cw 0 ext 1 dr7 0
+get 0x10010: 1 error 0 flags after 0x10010, eip 0 ebp 0 eax 0 fs 0 cw 0 ext 0 dr7 1
+get 0x100003: 1 error 0 flags after 0x10003, eip 1 ebp 1 eax 1 fs 0 cw 0 ext 0 dr7 0
+get 0x110003: 1 error 0 flags after 0x10003, eip 1 ebp 1 eax 1 fs 0 cw 0 ext 0 dr7 0
+get 0x10040: 0 error 87 flags after 0x10040, eip 0 ebp 0 eax 0 fs 0 cw 0 ext 0 dr7 0
+get 0x10080: 1 error 0 flags after 0x10000, eip 0 ebp 0 eax 0 fs 0 cw 0 ext 0 dr7 0
+get 0x40010003: 1 error 0 flags after 0xc0010003, eip 1 ebp 1 eax 1 fs 0 cw 0 ext 0 dr7 0
+get 0x80010003: 1 error 0 flags after 0x10003, eip 1 ebp 1 eax 1 fs 0 cw 0 ext 0 dr7 0
+set 0x10028: 1, cw 0x37f (FloatSave 0x37f, ExtendedRegisters 0x77f), fxsave cw 0x37f mxcsr 0x9f80
+set 0x10008: 1, cw 0x37f (FloatSave 0x37f, ExtendedRegisters 0x77f), fxsave cw 0x37f mxcsr 0x9f80
+set 0x10020: 1, cw 0x77f (FloatSave 0x37f, ExtendedRegisters 0x77f), fxsave cw 0x77f mxcsr 0x9f80
+set eflags 0xfffffeff: 1 error 0, reads 0x210ed5
+set cs 0x33 ss 0: 1 error 0, reads 0x23 0x2b
+set dr0 dr7 0x10001: 1 error 0, dr0 kept 1 dr6 0 dr7 0x10001
+set dr0 in kernel addresses: 1 error 0
+-- parts ended with 0
+-- running
+not suspended: 1 error 0, esi 1
+suspended: flags 0x1003f eflags 0x246 cs 0x23 ss 0x2b ds 0x2b es 0x2b fs 0x53 gs 0x2b
+esi 1 ebx 1 x87 tag 0xffff cw 0x27f
+-- running ended with 0
+-- call
+untouched: eax 0x102 ecx 0x1 edx 0 ebx 0x22222222 esi 0x33333333 edi 0x44444444 ebp 0x55555555 mxcsr 0x1f80 cw 0x27f xmm0 0 xmm7 0xa0a0a0a landed 0
+exit code 0
+in the call: flags 0x1002f eflags 0x212 cs 0x23 ss 0x2b ds 0x2b es 0x2b fs 0x53 gs 0x2b
+get 1: eip in ntdll 1, eip-stub 12, eax 0x6f3670 ecx!=0 0 edx!=0 0 ebx 0x22222222 esi 0x33333333 edi 0x44444444 ebp 0x55555555
+cw 0x27f mxcsr 0x1f80 xmm0 0 xmm7 0xa0a0a0a
+exception request: 1 flags after 0xd0010007
+set 1, reads eax 0x6f3670 ebx 0x22222222 eip kept 1
+ended after the wait
+read and written back: eax 0x102 ecx 0x1 edx 0 ebx 0x22222222 esi 0x33333333 edi 0x44444444 ebp 0x55555555 mxcsr 0x1f80 cw 0x27f xmm0 0 xmm7 0xa0a0a0a landed 0
+exit code 0
+set 1, reads eax 0xa1a1a1a1 ebx 0xb1b1b1b1 eip kept 1
+ended after the wait
+other registers, same eip: eax 0x102 ecx 0x1 edx 0 ebx 0xb1b1b1b1 esi 0x51515151 edi 0xd2d2d2d2 ebp 0x55555555 mxcsr 0x1f80 cw 0x27f xmm0 0 xmm7 0xa0a0a0a landed 0
+exit code 0
+set 1, reads eax 0x1234 ebx 0x22222222 eip kept 1
+ended after the wait
+eax only: eax 0x102 ecx 0x1 edx 0 ebx 0x22222222 esi 0x33333333 edi 0x44444444 ebp 0x55555555 mxcsr 0x1f80 cw 0x27f xmm0 0 xmm7 0xa0a0a0a landed 0
+exit code 0
+set 1, reads eax 0xa1a1a1a1 ebx 0xb1b1b1b1 eip kept 1
+ended after the wait
+another eip: eax 0x102 ecx 0x1 edx 0 ebx 0xb1b1b1b1 esi 0x51515151 edi 0xd2d2d2d2 ebp 0x55555555 mxcsr 0x1f80 cw 0x27f xmm0 0 xmm7 0xa0a0a0a landed 1
+exit code 9
+set 1, reads eax 0xa1a1a1a1 ebx 0xb1b1b1b1 eip kept 1
+ended at once
+another eip, signalled: eax 0 ecx 0x1 edx 0 ebx 0xb1b1b1b1 esi 0x51515151 edi 0xd2d2d2d2 ebp 0x55555555 mxcsr 0x1f80 cw 0x27f xmm0 0 xmm7 0xa0a0a0a landed 1
+exit code 9
+-- call ended with 0
+-- direct
+aligned+0: get 0 set 0
+aligned+1: get 0x80000002 set 0x80000002
+aligned+2: get 0x80000002 set 0x80000002
+aligned+3: get 0x80000002 set 0x80000002
+null: get 0xc0000005 set 0xc0000005
+without ExtendedRegisters, not asked: get 0 set 0
+without ExtendedRegisters, asked: get 0xc0000005 set 0xc0000005
+current thread: get 0 eip in ntdll 1
+Wow64GetThreadContext 1 error 0
+ended: get 0xc0000001 set 0xc000004b
+-- direct ended with 0
+-- xstate
+enabled 0xe7
+length 0x10001: 0 error 122 length 0x2ef
+  +0: context at 0 length 0x2ef flags 0x10001, all -716 0x2ec legacy -716 0xcc xstate 33 0
+  mask 1 0 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at -1 size 0
+  feature 3: at -1 size 0
+  set mask 7: 0, flags 0x10021 mask 0x3
+  +1: context at 3 length 0x2ef flags 0x10001, all -716 0x2ec legacy -716 0xcc xstate 33 0
+  mask 1 0 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at -1 size 0
+  feature 3: at -1 size 0
+  set mask 7: 0, flags 0x10021 mask 0x3
+  +2: context at 2 length 0x2ef flags 0x10001, all -716 0x2ec legacy -716 0xcc xstate 33 0
+  mask 1 0 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at -1 size 0
+  feature 3: at -1 size 0
+  set mask 7: 0, flags 0x10021 mask 0x3
+  +3: context at 1 length 0x2ef flags 0x10001, all -716 0x2ec legacy -716 0xcc xstate 33 0
+  mask 1 0 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at -1 size 0
+  feature 3: at -1 size 0
+  set mask 7: 0, flags 0x10021 mask 0x3
+length 0x10007: 0 error 122 length 0x2ef
+  +0: context at 0 length 0x2ef flags 0x10007, all -716 0x2ec legacy -716 0xcc xstate 33 0
+  mask 1 0 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at -1 size 0
+  feature 3: at -1 size 0
+  set mask 7: 0, flags 0x10027 mask 0x3
+length 0x1003f: 0 error 122 length 0x2ef
+  +0: context at 0 length 0x2ef flags 0x1003f, all -716 0x2ec legacy -716 0x2cc xstate 33 0
+  mask 1 0x3 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at -1 size 0
+  feature 3: at -1 size 0
+  set mask 7: 0, flags 0x1003f mask 0x3
+length 0x1007f: 0 error 122 length 0xaab
+  +0: context at 0 length 0xaab flags 0x1007f, all -716 0xa80 legacy -716 0x2cc xstate 52 0x780
+  mask 1 0x3 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at 832 size 0x100
+  feature 3: at -1 size 0
+  set mask 7: 1, flags 0x1007f mask 0x7
+length 0x100001: 0 error 122 length 0x4ff
+  +0: context at 0 length 0x4ff flags 0x1007f, all -716 0xa80 legacy -716 0x2cc xstate 52 0x780
+  mask 1 0x7 error 0
+  feature 0: at 204 size 0xa0
+  feature 1: at 364 size 0x80
+  feature 2: at 832 size 0x100
+  feature 3: at -1 size 0
+  set mask 7: 1, flags 0x1007f mask 0x7
+length 0: 0 error 87 length 0
+  +0: error 87
+InitializeContext2 compaction 0: length 0x36b error 122
+InitializeContext2 compaction 1: length 0x36b error 122
+InitializeContext2 compaction 2: length 0x36b error 122
+InitializeContext2 compaction 3: length 0x36b error 122
+InitializeContext2 compaction 4: length 0x46b error 122
+InitializeContext2 compaction 7: length 0x46b error 122
+RtlInitializeContext exported 1
+-- xstate ended with 0
+-- icb
+clear, length 0: 0xc0000004
+clear, length 4: 0
+clear, length 8: 0
+clear, length 12: 0
+clear, length 16: 0
+clear, length 20: 0
+clear, length 24: 0
+clear, version 0: length 12 0, length 16 0
+-- icb ended with 0xc0000005
+-- icb-regs-4
+-- icb-regs-4 ended with 0xc00000fd
+-- icb-regs-12
+-- icb-regs-12 ended with 0xc0000005
+-- icb-regs-12-version-0
+form 2: set 0, NtClose 0xc0000008 ran the callback 0 times
+-- icb-regs-12-version-0 ended with 0
+-- icb-regs-16
+-- icb-regs-16 ended with 0xc0000005
+-- dump
+written 1
+sizeof MINIDUMP_EXCEPTION_INFORMATION 12
+stream 3 size 0xf4
+  thread the writer: context 0x2cc bytes, flags 0x1003f, suspended 0, teb is the 32-bit one 1
+  thread another: context 0x2cc bytes, flags 0x1003f, suspended 0, teb is the 32-bit one 1
+  thread another: context 0x2cc bytes, flags 0x1003f, suspended 0, teb is the 32-bit one 1
+  thread another: context 0x2cc bytes, flags 0x1003f, suspended 0, teb is the 32-bit one 1
+  thread another: context 0x2cc bytes, flags 0x1003f, suspended 0, teb is the 32-bit one 1
+stream 4 size 0
+stream 5 size 0
+stream 6 size 0xa8
+  exception 0xe0000001, address zero-extended 1, information[0] 0xffffffff80000001, context 0x2cc bytes
+stream 7 size 0x38
+  architecture 0 level 6
+stream 15 size 0x554
+stream 21 size 0
+stream 22 size 0
+stream 0 size 0
+stream 0 size 0
+stream 0 size 0
+stream 0 size 0
+-- dump ended with 0
+-- wait
+changed while it waits: 1
+changed, then ended while suspended: TerminateThread 1, ended 1, code 9, new code ran 0
+-- wait ended with 0xc0000005
+-- flags
+eflags 0x4000: after a call 0x4000, a get in one 1 0x4000
+-- flags ended with 0xc0000005
+-- odd
+get with flags 0xffffffff: 0 error 87, flags after 0xffffffff, same ip 0 sp 0
+get with flags 0xffffffbf: 1 error 0, flags after 0xd001003f, same ip 1 sp 1
+get with flags 0x810007: 1 error 0, flags after 0x10007, same ip 1 sp 1
+get with flags 0x810007: 1 error 0, flags after 0x10007, same ip 1 sp 1
+set cs 0x10 and the others 0 in a call: 1 error 0, reads cs 0x10 ss 0 ds 0 es 0 fs 0 gs 0
+that thread: TerminateThread 1, ended 1, code 9, new code ran 0
+-- odd ended with 0

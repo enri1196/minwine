@@ -22,6 +22,12 @@ guest_common::imports! {
     fn RtlQueryInformationActivationContext(flags: u32, h: Ptr, sub: Ptr, class: u32, buf: Ptr, len: Ptr, ret: Ptr) -> u32;
     fn RtlReleaseActivationContext(h: Ptr) -> ();
     fn RtlZombifyActivationContext(h: Ptr) -> u32;
+    fn RtlQueryTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlQueryDynamicTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlSetTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlSetDynamicTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlQueryUnbiasedInterruptTime(t: Ptr) -> u8;
+    fn RtlGetProductInfo(major: u32, minor: u32, sp_major: u32, sp_minor: u32, out: Ptr) -> u8;
     fn LdrFindResource_U(base: Ptr, info: Ptr, level: u32, out: Ptr) -> u32;
     fn LdrEnumResources(base: Ptr, info: Ptr, level: u32, count: Ptr, out: Ptr) -> u32;
 
@@ -76,6 +82,15 @@ guest_common::imports! {
     fn LdrLoadDll(path: Ptr, chars: Ptr, name: Ptr, handle: Ptr) -> u32;
     fn LdrSetDllDirectory(dir: Ptr) -> u32;
     fn LdrGetDllDirectory(dir: Ptr) -> u32;
+    fn LdrAddDllDirectory(dir: Ptr, cookie: Ptr) -> u32;
+    fn LdrRemoveDllDirectory(cookie: Ptr) -> u32;
+    fn LdrSetDefaultDllDirectories(flags: u32) -> u32;
+    fn RtlCompactHeap(h: SPtr, flags: u32) -> u64;
+    fn minwine_dll_directories(name: Ptr, flags: u32, out: Ptr) -> u32;
+    fn LdrGetDllPath(name: Ptr, flags: u32, path: Ptr, rest: Ptr) -> u32;
+    fn RtlGetSearchPath(path: Ptr) -> u32;
+    fn RtlSetSearchPathMode(flags: u32) -> u32;
+    fn RtlReleasePath(path: Ptr) -> ();
     fn LdrUnloadDll(handle: Ptr) -> u32;
     fn LdrGetDllHandle(path: Ptr, chars: Ptr, name: Ptr, handle: Ptr) -> u32;
     fn LdrGetProcedureAddress(module: Ptr, name: Ptr, ordinal: u32, address: Ptr) -> u32;
@@ -173,6 +188,7 @@ guest_common::imports! {
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
     fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtAdjustPrivilegesToken(token: SPtr, disable_all: u8, new_state: Ptr, length: u32, previous: Ptr, ret: Ptr) -> u32;
+    fn NtPrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32;
     fn NtQueryInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtSetInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32) -> u32;
     fn NtIsProcessInJob(process: SPtr, job: SPtr) -> u32;
@@ -216,6 +232,10 @@ guest_common::imports! {
     fn RtlCreateTimer(queue: SPtr, out: Ptr, callback: Ptr, context: Ptr, due: u32, period: u32, flags: u32) -> u32;
     fn RtlUpdateTimer(queue: SPtr, timer: SPtr, due: u32, period: u32) -> u32;
     fn RtlDeleteTimer(queue: SPtr, timer: SPtr, event: SPtr) -> u32;
+    fn RtlRegisterWait(out: Ptr, handle: SPtr, callback: Ptr, context: Ptr, ms: u32, flags: u32) -> u32;
+    fn RtlDeregisterWait(wait: SPtr) -> u32;
+    fn RtlDeregisterWaitEx(wait: SPtr, event: SPtr) -> u32;
+    fn RtlQueueWorkItem(function: Ptr, context: Ptr, flags: u32) -> u32;
     fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32;
     fn TpCallbackMayRunLong(instance: Ptr) -> u32;
     fn TpSetWait(wait: Ptr, handle: SPtr, timeout: Ptr) -> ();
@@ -249,6 +269,7 @@ guest_common::imports! {
     fn NtQueryMultipleValueKey(key: SPtr, entries: Ptr, count: u32, buffer: Ptr, length: Ptr, required: Ptr) -> u32;
     fn NtNotifyChangeKey(key: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, filter: u32, tree: u8, buffer: Ptr, size: u32, asynchronous: u8) -> u32;
     fn NtLoadKey(target: Ptr, file: Ptr) -> u32;
+    fn NtUnloadKey(target: Ptr) -> u32;
     fn NtLoadKeyEx(target: Ptr, file: Ptr, flags: u32, trust: SPtr, event: SPtr, access: u32, root: Ptr, iosb: Ptr) -> u32;
     fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32;
     fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32;
@@ -266,6 +287,52 @@ guest_common::imports! {
     fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
     fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
     fn NtSetInformationVirtualMemory(process: SPtr, class: u32, count: Ptr, ranges: Ptr, info: Ptr, length: u32) -> u32;
+    // M11 (D1281): access control, security descriptors, private objects.
+    fn RtlAddAccessAllowedAceEx(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr) -> u32;
+    fn RtlAddAccessDeniedAce(acl: Ptr, revision: u32, mask: u32, sid: Ptr) -> u32;
+    fn RtlAddAccessDeniedAceEx(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr) -> u32;
+    fn RtlAddAuditAccessAce(acl: Ptr, revision: u32, mask: u32, sid: Ptr, success: u8, failure: u8) -> u32;
+    fn RtlAddAuditAccessAceEx(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr, success: u8, failure: u8) -> u32;
+    fn RtlAddAccessAllowedObjectAce(acl: Ptr, revision: u32, flags: u32, mask: u32, ty: Ptr, inherited: Ptr, sid: Ptr) -> u32;
+    fn RtlAddAccessDeniedObjectAce(acl: Ptr, revision: u32, flags: u32, mask: u32, ty: Ptr, inherited: Ptr, sid: Ptr) -> u32;
+    fn RtlAddAuditAccessObjectAce(acl: Ptr, revision: u32, flags: u32, mask: u32, ty: Ptr, inherited: Ptr, sid: Ptr, success: u8, failure: u8) -> u32;
+    fn RtlAddMandatoryAce(acl: Ptr, revision: u32, flags: u32, sid: Ptr, ty: u8, mask: u32) -> u32;
+    fn RtlAddAce(acl: Ptr, revision: u32, index: u32, list: Ptr, length: u32) -> u32;
+    fn RtlDeleteAce(acl: Ptr, index: u32) -> u32;
+    fn RtlGetAce(acl: Ptr, index: u32, out: Ptr) -> u32;
+    fn RtlFirstFreeAce(acl: Ptr, out: Ptr) -> u8;
+    fn RtlQueryInformationAcl(acl: Ptr, out: Ptr, length: u32, class: u32) -> u32;
+    fn RtlSetInformationAcl(acl: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn RtlValidAcl(acl: Ptr) -> u8;
+    fn RtlAreAllAccessesGranted(granted: u32, desired: u32) -> u8;
+    fn RtlAreAnyAccessesGranted(granted: u32, desired: u32) -> u8;
+    fn RtlEqualPrefixSid(a: Ptr, b: Ptr) -> u8;
+    fn RtlInitializeSid(sid: Ptr, authority: Ptr, count: u8) -> u32;
+    fn RtlGetOwnerSecurityDescriptor(sd: Ptr, owner: Ptr, defaulted: Ptr) -> u32;
+    fn RtlGetGroupSecurityDescriptor(sd: Ptr, group: Ptr, defaulted: Ptr) -> u32;
+    fn RtlGetDaclSecurityDescriptor(sd: Ptr, present: Ptr, dacl: Ptr, defaulted: Ptr) -> u32;
+    fn RtlGetSaclSecurityDescriptor(sd: Ptr, present: Ptr, sacl: Ptr, defaulted: Ptr) -> u32;
+    fn RtlSetSaclSecurityDescriptor(sd: Ptr, present: u8, sacl: Ptr, defaulted: u8) -> u32;
+    fn RtlGetControlSecurityDescriptor(sd: Ptr, control: Ptr, revision: Ptr) -> u32;
+    fn RtlSetControlSecurityDescriptor(sd: Ptr, of_interest: u16, bits: u16) -> u32;
+    fn RtlGetSecurityDescriptorRMControl(sd: Ptr, byte: Ptr) -> u8;
+    fn RtlSetSecurityDescriptorRMControl(sd: Ptr, byte: Ptr) -> ();
+    fn RtlValidSecurityDescriptor(sd: Ptr) -> u8;
+    fn RtlLengthSecurityDescriptor(sd: Ptr) -> u32;
+    fn RtlAbsoluteToSelfRelativeSD(sd: Ptr, out: Ptr, length: Ptr) -> u32;
+    fn RtlSelfRelativeToAbsoluteSD2(sd: Ptr, size: Ptr) -> u32;
+    fn RtlValidRelativeSecurityDescriptor(sd: Ptr, length: u32, required: u32) -> u8;
+    fn RtlCheckSandboxedToken(token: Ptr, sandboxed: Ptr) -> u32;
+    fn RtlSelfRelativeToAbsoluteSD(sd: Ptr, out: Ptr, size: Ptr, dacl: Ptr, dacl_size: Ptr, sacl: Ptr, sacl_size: Ptr, owner: Ptr, owner_size: Ptr, group: Ptr, group_size: Ptr) -> u32;
+    fn RtlNewSecurityObject(parent: Ptr, creator: Ptr, out: Ptr, container: u8, token: Ptr, mapping: Ptr) -> u32;
+    fn RtlNewSecurityObjectEx(parent: Ptr, creator: Ptr, out: Ptr, ty: Ptr, container: u8, flags: u32, token: Ptr, mapping: Ptr) -> u32;
+    fn RtlNewSecurityObjectWithMultipleInheritance(parent: Ptr, creator: Ptr, out: Ptr, types: Ptr, count: u32, container: u8, flags: u32, token: Ptr, mapping: Ptr) -> u32;
+    fn RtlConvertToAutoInheritSecurityObject(parent: Ptr, current: Ptr, out: Ptr, ty: Ptr, container: u8, mapping: Ptr) -> u32;
+    fn RtlDeleteSecurityObject(object: Ptr) -> u32;
+    fn RtlQuerySecurityObject(object: Ptr, info: u32, out: Ptr, length: u32, needed: Ptr) -> u32;
+    fn RtlSetSecurityObject(info: u32, change: Ptr, object: Ptr, mapping: Ptr, token: Ptr) -> u32;
+    fn RtlSetSecurityObjectEx(info: u32, change: Ptr, object: Ptr, flags: u32, mapping: Ptr, token: Ptr) -> u32;
+    fn NtSetSecurityObject(handle: SPtr, info: u32, sd: Ptr) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

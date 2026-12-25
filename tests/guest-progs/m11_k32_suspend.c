@@ -1,10 +1,12 @@
 // level: crt
-// link: ws2_32
+// link: ws2_32 synchronization
 //
 // M11 (D1106): SuspendThread, GetThreadContext, SetThreadContext and
-// TerminateThread on threads that run, wait, or hold a lock. Self-checking
+// TerminateThread on threads that run, wait, hold a lock, or were sent away
+// from a wait (D1218), and flags host code must not see (D1219). Self-checking
 // (oracle = no); it checks the documented contract, except the lines marked
 // "(rule)", which D1106 infers or decides for minwine. No addresses or ids.
+// m11_wow64_k32_suspend.c builds it for x86 (D1190).
 // "stress <rounds>" suspends and resumes threads that allocate; the other
 // arguments are the children of the exit cases.
 #include <winsock2.h>
@@ -13,7 +15,21 @@
 #include <string.h>
 #include <windows.h>
 
+#ifdef _WIN64
 #define MARK 0x5AFEC0DE12345678ull
+#define IP Rip
+#define SP Rsp
+#define BX Rbx
+#define CX Rcx
+#define SP_NAME "rsp"
+#else
+#define MARK 0x5AFEC0DEu
+#define IP Eip
+#define SP Esp
+#define BX Ebx
+#define CX Ecx
+#define SP_NAME "esp"
+#endif
 #define LIMIT 20000
 
 static int fails;
@@ -37,32 +53,35 @@ static HANDLE start(LPTHREAD_START_ROUTINE f, void *arg) {
 }
 
 typedef struct {
-    volatile LONG64 count;
+    volatile LONG_PTR count;
     volatile LONG stop, ready;
     HANDLE object;
     NT_TIB *tib;
 } work;
 
-// Count until told to stop, with the mark in RBX only.
+// Count until told to stop, with the mark in RBX (EBX) only.
 static DWORD WINAPI spin(void *arg) {
     work *w = arg;
     w->tib = (NT_TIB *)NtCurrentTeb();
     w->ready = 1;
-    __asm__ volatile("1: incq (%0)\n\tcmpl $0, (%1)\n\tje 1b" : : "r"(&w->count), "r"(&w->stop), "b"(MARK) : "memory", "cc");
+    __asm__ volatile("1: add %3, (%0)\n\tcmpl $0, (%1)\n\tje 1b"
+                     :
+                     : "r"(&w->count), "r"(&w->stop), "b"(MARK), "r"((LONG_PTR)1)
+                     : "memory", "cc");
     return 3;
 }
 
 // Wait for the object, with the mark on the stack only.
 static DWORD WINAPI wait_object(void *arg) {
     work *w = arg;
-    volatile ULONG64 mark = MARK;
+    volatile ULONG_PTR mark = MARK;
     w->tib = (NT_TIB *)NtCurrentTeb();
     w->ready = 1;
     DWORD r = WaitForSingleObject(w->object, INFINITE);
     return mark == MARK ? 100 + r : 0;
 }
 
-static void landed(ULONG64 code) {
+static void __cdecl landed(ULONG_PTR code) {
     ExitThread((DWORD)code);
 }
 
@@ -71,16 +90,16 @@ static void wait_ready(work *w) {
         Sleep(1);
 }
 
-static int in_module(const char *name, ULONG64 at) {
+static int in_module(const char *name, ULONG_PTR at) {
     BYTE *base = (BYTE *)GetModuleHandleA(name);
-    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    return at >= (ULONG64)base && at < (ULONG64)base + nt->OptionalHeader.SizeOfImage;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    return at >= (ULONG_PTR)base && at < (ULONG_PTR)base + nt->OptionalHeader.SizeOfImage;
 }
 
-// What a collector does: every word between RSP and the stack's base.
+// What a collector does: every word between RSP (ESP) and the stack's base.
 static int scan(work *w, const CONTEXT *c) {
-    ULONG64 *p = (ULONG64 *)c->Rsp, *end = (ULONG64 *)w->tib->StackBase;
-    if (c->Rsp < (ULONG64)w->tib->StackLimit || p >= end)
+    ULONG_PTR *p = (ULONG_PTR *)c->SP, *end = (ULONG_PTR *)w->tib->StackBase;
+    if (c->SP < (ULONG_PTR)w->tib->StackLimit || p >= end)
         return 0;
     for (; p < end; p++)
         if (*p == MARK)
@@ -89,10 +108,13 @@ static int scan(work *w, const CONTEXT *c) {
 }
 
 // Continue at landed(code) on the same stack.
-static void redirect(CONTEXT *c, ULONG64 code) {
-    c->Rsp = ((c->Rsp - 256) & ~15ull) - 8;
-    c->Rip = (ULONG64)landed;
-    c->Rcx = code;
+static void redirect(CONTEXT *c, ULONG_PTR code) {
+    c->SP = ((c->SP - 256) & ~(ULONG_PTR)15) - sizeof(void *);
+    c->IP = (ULONG_PTR)landed;
+    c->CX = code;
+#ifndef _WIN64
+    ((ULONG_PTR *)c->SP)[1] = code;
+#endif
 }
 
 static void running(void) {
@@ -106,9 +128,9 @@ static void running(void) {
     check("suspends", SuspendThread(t) == 0);
     c.ContextFlags = CONTEXT_FULL;
     check("its context", GetThreadContext(t, &c));
-    check("has its registers", c.Rbx == MARK && in_module(NULL, c.Rip));
-    check("and its stack", c.Rsp > (ULONG64)w.tib->StackLimit && c.Rsp < (ULONG64)w.tib->StackBase);
-    LONG64 n = w.count;
+    check("has its registers", c.BX == MARK && in_module(NULL, c.IP));
+    check("and its stack", c.SP > (ULONG_PTR)w.tib->StackLimit && c.SP < (ULONG_PTR)w.tib->StackBase);
+    LONG_PTR n = w.count;
     Sleep(30);
     check("does not run", w.count == n);
     check("counts", SuspendThread(t) == 1 && ResumeThread(t) == 2 && ResumeThread(t) == 1);
@@ -120,7 +142,7 @@ static void running(void) {
     redirect(&c, 41);
     check("another context", SetThreadContext(t, &c));
     d.ContextFlags = CONTEXT_FULL;
-    check("reads back", GetThreadContext(t, &d) && d.Rip == c.Rip && d.Rsp == c.Rsp && d.Rcx == 41 && d.Rbx == MARK);
+    check("reads back", GetThreadContext(t, &d) && d.IP == c.IP && d.SP == c.SP && d.CX == 41 && d.BX == MARK);
     ResumeThread(t);
     check("continues there", ended(t, 41));
     SetLastError(0);
@@ -140,7 +162,7 @@ static void waiting(void) {
     check("suspends", SuspendThread(t) == 0);
     c.ContextFlags = CONTEXT_FULL;
     check("its context", GetThreadContext(t, &c));
-    check("is in ntdll", in_module("ntdll", c.Rip));
+    check("is in ntdll", in_module("ntdll", c.IP));
     check("and its stack has the mark", scan(&w, &c));
     SetEvent(w.object);
     Sleep(30);
@@ -254,7 +276,7 @@ static void killed(void) {
     t = start(spin, &w);
     wait_ready(&w);
     SuspendThread(t);
-    LONG64 n = w.count;
+    LONG_PTR n = w.count;
     check("while it is suspended", TerminateThread(t, 22) && ended(t, 22) && w.count == n);
     CloseHandle(t);
 
@@ -299,6 +321,232 @@ static void killed(void) {
         CloseHandle(many[i]);
 }
 
+// Threads sent away from a wait on an address (D1218).
+static volatile LONG place, other, detours, new_code;
+
+static DWORD WINAPI wait_place(void *arg) {
+    work *w = arg;
+    LONG zero = 0;
+    w->ready = 1;
+    WaitOnAddress(&place, &zero, sizeof zero, INFINITE);
+    w->count = 1;
+    while (!w->stop)
+        ;
+    return 7;
+}
+
+// What a stub that comes back runs: a wait of its own, on the same address
+// or on another one, inside the one the thread was sent away from.
+static void __cdecl __attribute__((used)) detour(void) {
+    LONG zero = 0;
+    detours++;
+    WaitOnAddress(&other, &zero, sizeof zero, 20);
+    WaitOnAddress(&place, &zero, sizeof zero, 20);
+}
+
+// Entered with the address to go back to on the stack, as if the code there
+// had called it.
+void come_back(void);
+#ifdef _WIN64
+__asm__(".globl come_back\ncome_back:\n\tsubq $136, %rsp\n\tcall detour\n\txorl %eax, %eax\n\taddq $136, %rsp\n\tret");
+#else
+__asm__(".globl _come_back\n_come_back:\n\tcall _detour\n\txorl %eax, %eax\n\tret");
+#endif
+
+static void __cdecl __attribute__((used)) stay(void) {
+    LONG zero = 0;
+    new_code = 1;
+    WaitOnAddress(&other, &zero, sizeof zero, INFINITE);
+    ExitThread(8);
+}
+
+static void __cdecl __attribute__((used)) only_run(void) {
+    for (;;)
+        new_code = 1;
+}
+
+static HANDLE start_waiting(work *w) {
+    memset(w, 0, sizeof *w);
+    HANDLE t = start(wait_place, w);
+    wait_ready(w);
+    Sleep(30);
+    return t;
+}
+
+static int send_to(HANDLE t, void (*f)(void)) {
+    CONTEXT c = {.ContextFlags = CONTEXT_FULL};
+    int ok = SuspendThread(t) == 0 && GetThreadContext(t, &c);
+    if (f == come_back) {
+        c.SP -= sizeof(void *);
+        *(ULONG_PTR *)c.SP = c.IP;
+    } else {
+        c.SP = ((c.SP - 256) & ~(ULONG_PTR)15) - sizeof(void *);
+    }
+    c.IP = (ULONG_PTR)f;
+    return ok && SetThreadContext(t, &c);
+}
+
+static void sent_away(void) {
+    printf("-- a thread sent away from its wait\n");
+    LONG zero = 0;
+    work w, x;
+    HANDLE t = start_waiting(&w), u;
+    int ok = send_to(t, come_back) && ResumeThread(t) == 1;
+    place = 1;
+    WakeByAddressAll((void *)&place);
+    for (int i = 0; !w.count && i < LIMIT; i++)
+        Sleep(1);
+    check("comes back to it after waits of its own", ok && w.count && detours == 1);
+    check("and can be ended", TerminateThread(t, 26) && ended(t, 26));
+    CloseHandle(t);
+
+    place = 0;
+    t = start_waiting(&w);
+    ok = send_to(t, only_run);
+    check("ends instead of running the new code (rule)", ok && TerminateThread(t, 27) && ended(t, 27) && !new_code);
+    CloseHandle(t);
+
+    // Ended while the change waits for the end of its wait, which no wake-up
+    // ended: its stack is gone, and the next wait here must not look there.
+    t = start_waiting(&w);
+    ok = send_to(t, stay) && ResumeThread(t) == 1;
+    Sleep(30);
+    check("ends in the wait it is sent from", TerminateThread(t, 30) && ended(t, 30) && ok);
+    CloseHandle(t);
+    Sleep(50);
+    SetLastError(0);
+    check("which leaves nothing in the address's list",
+          !WaitOnAddress(&place, &zero, sizeof zero, 50) && GetLastError() == ERROR_TIMEOUT);
+    new_code = 0;
+
+    t = start_waiting(&w);
+    ok = send_to(t, stay) && ResumeThread(t) == 1;
+    place = 1;
+    WakeByAddressAll((void *)&place);
+    for (int i = 0; !new_code && i < LIMIT; i++)
+        Sleep(1);
+    Sleep(30);
+    place = 0;
+    // It waits elsewhere: the one wake-up is for the thread that waits here.
+    u = start_waiting(&x);
+    x.stop = 1;
+    place = 1;
+    WakeByAddressSingle((void *)&place);
+    check("leaves the address to others", ok && new_code && ended(u, 7));
+    CloseHandle(u);
+    check("and ends elsewhere", TerminateThread(t, 28) && ended(t, 28));
+    CloseHandle(t);
+
+    // Ended before it waits again, with its stack freed.
+    place = 0;
+    new_code = 0;
+    t = start_waiting(&w);
+    ok = send_to(t, only_run);
+    ok &= ResumeThread(t) == 1;
+    place = 1;
+    WakeByAddressAll((void *)&place);
+    for (int i = 0; !new_code && i < LIMIT; i++)
+        Sleep(1);
+    check("runs the new code", ok && new_code);
+    check("ends there", TerminateThread(t, 29) && ended(t, 29));
+    CloseHandle(t);
+    place = 0;
+    Sleep(50);
+    SetLastError(0);
+    check("and leaves nothing in the address's list",
+          !WaitOnAddress(&place, &zero, sizeof zero, 50) && GetLastError() == ERROR_TIMEOUT);
+}
+
+// AC (alignment checks) and NT, set by the program: host code runs without
+// them, and the program keeps them (D1219).
+static DWORD WINAPI set_flags(void *arg) {
+    work *w = arg;
+    ULONG_PTR got;
+    __asm__ volatile("pushf\n\tor %0, (%%" SP_NAME ")\n\tpopf" : : "r"((ULONG_PTR)w->object) : "memory", "cc");
+    Sleep(1);
+    __asm__ volatile("pushf\n\tpop %0" : "=r"(got));
+    w->count = (LONG_PTR)got;
+    w->ready = 1;
+    for (;;)
+        Sleep(1);
+}
+
+static void program_flags(void) {
+    printf("-- the program's flags\n");
+    static const struct {
+        ULONG_PTR bits;
+        const char *kept, *stops;
+    } cases[] = {
+        {0x40000, "AC outlives a call", "its thread stops, changes and ends (rule)"},
+        {0x4000, "NT outlives a call", "its thread stops, changes and ends (rule)"},
+        {0x44000, "both do", "their thread stops, changes and ends (rule)"},
+    };
+    for (int i = 0; i < 3; i++) {
+        work w = {0};
+        CONTEXT c = {.ContextFlags = CONTEXT_FULL};
+        w.object = (HANDLE)cases[i].bits;
+        HANDLE t = start(set_flags, &w);
+        wait_ready(&w);
+        check(cases[i].kept, (w.count & 0x44000) == (LONG_PTR)cases[i].bits);
+        int ok = 1;
+        for (int n = 0; n < 20; n++) {
+            ok &= SuspendThread(t) == 0 && GetThreadContext(t, &c);
+            if (n < 19)
+                ok &= ResumeThread(t) == 1;
+        }
+        redirect(&c, 44);
+        c.EFlags = 0x202;
+        ok &= SetThreadContext(t, &c) && ResumeThread(t) == 1;
+        check(cases[i].stops, ok && ended(t, 44));
+        CloseHandle(t);
+    }
+}
+
+// What a caller may pass besides the documented values.
+static void odd_contexts(void) {
+    printf("-- odd contexts\n");
+    work w = {0};
+    HANDLE t = start(spin, &w);
+    wait_ready(&w);
+    SuspendThread(t);
+    CONTEXT c = {.ContextFlags = CONTEXT_FULL}, d;
+    GetThreadContext(t, &c);
+#ifdef _WIN64
+    // Every flag, minwine's own mark of a 32-bit context included (D1190).
+    memset(&d, 0, sizeof d);
+    d.ContextFlags = 0xFFFFFFFF;
+    check("every flag gives whole registers (rule)", GetThreadContext(t, &d) && d.Rip == c.Rip && d.Rsp == c.Rsp);
+    d.ContextFlags = 0xFFFFFFFF;
+    d.Rbx = 0x123456789ABCull;
+    check("and sets whole registers (rule)", SetThreadContext(t, &d) && GetThreadContext(t, &c) && c.Rip == d.Rip &&
+                                                 c.Rsp == d.Rsp && c.Rbx == 0x123456789ABCull);
+    memset(&d, 0, sizeof d);
+    d.ContextFlags = 0xFFFFFFFF;
+    check("the calling thread's too (rule)",
+          GetThreadContext(GetCurrentThread(), &d) && in_module("ntdll", d.Rip) | in_module("kernelbase", d.Rip) |
+                                                          in_module("kernel32", d.Rip) | in_module(NULL, d.Rip));
+#else
+    // Of a thread that runs, and of one in a call.
+    work v;
+    HANDLE both[2] = {t, start_waiting(&v)};
+    int ok = SuspendThread(both[1]) == 0;
+    for (int i = 0; i < 2; i++) {
+        memset(&d, 0, sizeof d);
+        c.ContextFlags = d.ContextFlags = CONTEXT_FULL | CONTEXT_SEGMENTS;
+        ok &= GetThreadContext(both[i], &c);
+        c.SegCs = 0x33;
+        c.SegSs = c.SegFs = c.SegGs = c.SegDs = c.SegEs = 0;
+        ok &= SetThreadContext(both[i], &c) && GetThreadContext(both[i], &d) && d.SegCs == 0x23 && d.SegSs == 0x2B &&
+              d.SegDs == 0x2B && d.SegEs == 0x2B && d.SegFs == 0x53 && d.SegGs == 0x2B;
+    }
+    check("the selectors of 32-bit code stay (rule)", ok);
+    TerminateThread(both[1], 46);
+    CloseHandle(both[1]);
+#endif
+    check("and the thread ends", TerminateThread(t, 45) && ended(t, 45));
+    CloseHandle(t);
+}
+
 static DWORD WINAPI call_accept(void *arg) {
     accept((SOCKET)arg, NULL, NULL);
     return 0;
@@ -326,7 +574,12 @@ static void sockets(void) {
     Sleep(50);
     check("ends in accept", TerminateThread(t, 31) && ended(t, 31));
     CloseHandle(t);
-    connect(c, (struct sockaddr *)&a, sizeof a);
+    // Without a connection the accept below would wait for good.
+    if (connect(c, (struct sockaddr *)&a, sizeof a)) {
+        printf("connect: error %d\n", WSAGetLastError());
+        check("a client connects", 0);
+        return;
+    }
     SOCKET s = accept(l, NULL, NULL);
     check("the listener still accepts", s != INVALID_SOCKET);
     t = start(call_recv, (void *)s);
@@ -381,7 +634,7 @@ static void stress(int rounds) {
         HANDLE h = t[i & 3];
         ok &= SuspendThread(h) == 0;
         c.ContextFlags = CONTEXT_FULL;
-        ok &= GetThreadContext(h, &c) && c.Rsp && c.Rip;
+        ok &= GetThreadContext(h, &c) && c.SP && c.IP;
         ok &= ResumeThread(h) == 1;
     }
     stress_stop = 1;
@@ -484,6 +737,9 @@ int main(int argc, char **argv) {
     waiting();
     counts();
     killed();
+    sent_away();
+    program_flags();
+    odd_contexts();
     sockets();
     printf("-- threads that allocate\n");
     stress(2000);

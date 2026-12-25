@@ -159,6 +159,10 @@ fn opens_take_any_case_and_access_zero_and_refuse_system_collections() {
     // An access-0 handle reads nothing but answers the information codes.
     assert_eq!(t.read(h, 4, None).0, NtStatus::ACCESS_DENIED);
     assert_eq!(t.hid_ioctl(h, ioctl::GET_COLLECTION_INFORMATION, &[], &[], 12), NtStatus::SUCCESS);
+    // No directory holds it (D1284).
+    let work = t.attributes_handle(r"\??\C:\work", SYNC).0.to_le_bytes();
+    let own_name = nt_types::file::fsctl::MINWINE_OWN_NAME;
+    assert_eq!(t.reparse_ctl(h, own_name, &work, 4), NtStatus::INVALID_DEVICE_REQUEST);
     t.close(h);
     // The keyboard: access 0 only (Learn: the system opens it).
     assert_eq!(t.hid_open(1, READ).0, NtStatus::ACCESS_DENIED);

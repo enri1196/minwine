@@ -1,6 +1,7 @@
 //! Retained NLS/classification subset, with explicit unsupported inputs (D177).
 use crate::base::{FALSE, TRUE, err, fail};
 use crate::imports::HeapBlock;
+use crate::nls_user::{self, Text, User};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{CurrencyFmtW, NumberFmtW, SystemTime};
@@ -276,87 +277,6 @@ pub extern "system" fn GetSystemDefaultLangID() -> u16 {
     GetUserDefaultLCID() as u16
 }
 
-/// The locale item (`LCTYPE`) that holds the Gregorian calendar's `CALTYPE`
-/// (Learn, "Calendar Type Information"): its date formats and names.
-fn calendar_item(cal_type: u32) -> Option<u32> {
-    Some(match cal_type {
-        CAL_SSHORTDATE => 0x1f,
-        CAL_SLONGDATE => 0x20,
-        // CAL_SDAYNAME1 to 7, CAL_SABBREVDAYNAME1 to 7.
-        0x07..=0x0d => 0x2a + cal_type - 0x07,
-        0x0e..=0x14 => 0x31 + cal_type - 0x0e,
-        // CAL_SMONTHNAME1 to 12, CAL_SABBREVMONTHNAME1 to 12.
-        0x15..=0x20 => 0x38 + cal_type - 0x15,
-        0x22..=0x2d => 0x44 + cal_type - 0x22,
-        CAL_SYEARMONTH => 0x1006,
-        _ => return None,
-    })
-}
-
-const CAL_ICALINTVALUE: u32 = 0x01;
-const CAL_SCALNAME: u32 = 0x02;
-const CAL_SERASTRING: u32 = 0x04;
-const CAL_SSHORTDATE: u32 = 0x05;
-const CAL_SLONGDATE: u32 = 0x06;
-const CAL_SYEARMONTH: u32 = 0x2f;
-/// `CAL_GREGORIAN`, English (United States)'s only calendar, and
-/// `ENUM_ALL_CALENDARS`.
-const CAL_GREGORIAN: u32 = 1;
-const ENUM_ALL_CALENDARS: u32 = u32::MAX;
-/// `CAL_NOUSEROVERRIDE`, `CAL_USE_CP_ACP`: nothing here has either.
-const CAL_FLAGS: u32 = 0xc000_0000;
-
-/// `EnumCalendarInfoW` and `ExW` (D1136): one call of `callback` with the
-/// Gregorian calendar's text for `cal_type`. A calendar the locale does not
-/// have is ERROR_INVALID_PARAMETER, a type not kept here
-/// ERROR_INVALID_FLAGS, as an unknown one.
-fn enum_calendar(callback: u64, lcid: u32, calendar: u32, cal_type: u32, with_id: bool) -> u32 {
-    if callback == 0 || !matches!(which_lcid(lcid), Which::EnUs) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    if calendar != ENUM_ALL_CALENDARS && calendar != CAL_GREGORIAN {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let mut text = [0u16; 80];
-    let cal_type = cal_type & !CAL_FLAGS;
-    let fixed = match cal_type {
-        CAL_ICALINTVALUE => "1",
-        CAL_SCALNAME => "Gregorian Calendar",
-        CAL_SERASTRING => "A.D.",
-        _ => {
-            let Some(item) = calendar_item(cal_type) else { return fail(err::INVALID_FLAGS) };
-            let (at, cap) = (text.as_mut_ptr() as u64, text.len() as i32);
-            if locale_info(which_lcid(lcid), item, at, cap, 2) == 0 {
-                return 0;
-            }
-            ""
-        }
-    };
-    for (to, c) in text.iter_mut().zip(fixed.encode_utf16()) {
-        *to = c;
-    }
-    let text = text.as_mut_ptr() as u64;
-    if with_id {
-        ptr::call2(callback, text, u64::from(CAL_GREGORIAN));
-    } else {
-        ptr::call1(callback, text);
-    }
-    TRUE
-}
-
-/// `BOOL EnumCalendarInfoW(CALINFO_ENUMPROCW, LCID, CALID, CALTYPE)`.
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumCalendarInfoW(callback: Ptr, lcid: u32, calendar: u32, cal_type: u32) -> u32 {
-    enum_calendar(nt_types::wide(callback), lcid, calendar, cal_type, false)
-}
-
-/// `BOOL EnumCalendarInfoExW(CALINFO_ENUMPROCEXW, LCID, CALID, CALTYPE)`:
-/// the callback gets the calendar's number too.
-#[unsafe(no_mangle)]
-pub extern "system" fn EnumCalendarInfoExW(callback: Ptr, lcid: u32, calendar: u32, cal_type: u32) -> u32 {
-    enum_calendar(nt_types::wide(callback), lcid, calendar, cal_type, true)
-}
-
 /// `BOOL IsValidLocale(LCID locale, DWORD flags)`: `LCID_INSTALLED` (1) or
 /// `LCID_SUPPORTED` (2); only English (United States) is installed and
 /// supported here. Other flags fail with `ERROR_INVALID_FLAGS`
@@ -408,6 +328,7 @@ const LOCALE_INVARIANT: u32 = 0x7f;
 
 /// How a locale argument resolves (D183): English (United States), the
 /// invariant locale (whose different data is not retained), or neither.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Which {
     EnUs,
     Invariant,
@@ -564,6 +485,32 @@ pub extern "system" fn IsValidLocaleName(name: Ptr) -> u32 {
     }
 }
 
+/// The text of an LCTYPE without its flags: the user's, else the locale's.
+/// Of the invariant locale's only what differs from English (United States)
+/// among the formats is kept (`GetLocaleInfo` does not answer for it); the
+/// names of its days and months are English.
+pub(crate) fn locale_text(which: Which, user: &User, lctype: u32, out: &mut Text) -> Option<usize> {
+    if let Some(n) = user.text(lctype, out) {
+        return Some(n);
+    }
+    let text = match (which, lctype) {
+        (Which::Invariant, 0x1f) => nls::INVARIANT_SHORT_DATE,
+        (Which::Invariant, 0x20) => nls::INVARIANT_LONG_DATE,
+        (Which::Invariant, 0x1006) => nls::INVARIANT_YEAR_MONTH,
+        (Which::Invariant, 0x78) => "MMMM dd",
+        _ => match nls::info(lctype) {
+            Info::Value(t, _) => t,
+            _ => return None,
+        },
+    };
+    let mut n = 0;
+    for (to, c) in out.iter_mut().zip(text.encode_utf16()) {
+        *to = c;
+        n += 1;
+    }
+    Some(n)
+}
+
 /// The shared body of `GetLocaleInfo*`: `unit` is 2 for W/Ex, 1 for A.
 fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 {
     if cch < 0 || (buf == 0 && cch > 0) {
@@ -599,13 +546,16 @@ fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 
         fail(err::INVALID_FLAGS);
         return 0;
     }
-    // LOCALE_NOUSEROVERRIDE, LOCALE_USE_CP_ACP and LOCALE_ALLOW_NEUTRAL_NAMES
-    // change nothing here: no user overrides, ASCII data, one locale.
+    // LOCALE_ALLOW_NEUTRAL_NAMES changes nothing here: one locale. The
+    // locale's own data is ASCII; the user's may not be (D1279).
+    let mut changed = [0; crt::nls_user::MAX];
+    let changed = User::for_item(which, flags, base).text(base, &mut changed).map(|n| &changed[..n]);
     if flags & LOCALE_RETURN_NUMBER != 0 {
         let Some(v) = number else {
             fail(err::INVALID_FLAGS);
             return 0;
         };
+        let v = changed.and_then(crt::nls_user::number).unwrap_or(v);
         // A DWORD: 2 wide characters or 4 bytes (Learn).
         let need = (4 / unit) as i32;
         if cch == 0 {
@@ -617,6 +567,14 @@ fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 
         }
         ptr::write_u32(buf, v);
         return need;
+    }
+    if let Some(units) = changed {
+        if unit == 2 {
+            return emit_into(buf, cch, |out| units.iter().for_each(|&c| out(c)));
+        }
+        let mut whole = [0u16; crt::nls_user::MAX + 1];
+        whole[..units.len()].copy_from_slice(units);
+        return crate::nls_a::narrow(crate::nls_a::utf8(flags), ptr::addr_of(&mut whole), units.len() + 1, buf, cch);
     }
     let need = text.len() as i32 + 1;
     if cch == 0 {
@@ -662,7 +620,7 @@ pub extern "system" fn GetLocaleInfoEx(name: Ptr, lctype: u32, buf: Ptr, cch: i3
 /// Measure, then write, the units `emit` produces, with the buffer rules
 /// of GetDateFormat/GetTimeFormat (Learn): size 0 returns the length with
 /// the terminator, too small is `ERROR_INSUFFICIENT_BUFFER`.
-fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) -> i32 {
+pub(crate) fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) -> i32 {
     let mut n = 0usize;
     emit(&mut |_| n += 1);
     let need = n as i32 + 1;
@@ -694,15 +652,9 @@ fn system_time(st: u64) -> SystemTime {
     }
 }
 
-/// A picture: the caller's wide string or one of ours.
-fn picture(fmt: u64, default: &'static str) -> impl Fn(usize) -> u16 {
-    move |i| {
-        if fmt != 0 {
-            GuestPtr::<u16>::new(fmt).add(i).read()
-        } else {
-            default.as_bytes().get(i).map_or(0, |&b| u16::from(b))
-        }
-    }
+/// A picture: the caller's wide string or the locale's.
+fn picture(fmt: u64, default: &[u16]) -> impl Fn(usize) -> u16 {
+    move |i| if fmt != 0 { GuestPtr::<u16>::new(fmt).add(i).read() } else { default.get(i).copied().unwrap_or(0) }
 }
 
 const DATE_SHORTDATE: u32 = 0x1;
@@ -762,16 +714,18 @@ fn date_format(which: Which, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) 
         fail(err::INVALID_PARAMETER);
         return 0;
     };
-    let invariant = matches!(which, Which::Invariant);
-    let default = match (kind, invariant) {
-        (DATE_LONGDATE, false) => nls::LONG_DATE,
-        (DATE_LONGDATE, true) => nls::INVARIANT_LONG_DATE,
-        (DATE_YEARMONTH, false) => nls::YEAR_MONTH,
-        (DATE_YEARMONTH, true) => nls::INVARIANT_YEAR_MONTH,
-        (_, false) => nls::SHORT_DATE,
-        (_, true) => nls::INVARIANT_SHORT_DATE,
-    };
-    let pic = picture(fmt, default);
+    let mut own = [0; crt::nls_user::MAX];
+    let mut n = 0;
+    if fmt == 0 {
+        // LOCALE_SLONGDATE, LOCALE_SYEARMONTH, LOCALE_SSHORTDATE.
+        let item = match kind {
+            DATE_LONGDATE => 0x20,
+            DATE_YEARMONTH => 0x1006,
+            _ => 0x1f,
+        };
+        n = locale_text(which, &User::of(which, flags), item, &mut own).unwrap_or(0);
+    }
+    let pic = picture(fmt, &own[..n]);
     emit_into(buf, cch, |out| nls::format_date(&pic, &d, &mut |c| out(c)))
 }
 
@@ -837,9 +791,23 @@ fn time_format(which: Which, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) 
         fail(err::INVALID_PARAMETER);
         return 0;
     }
-    let default = if matches!(which, Which::Invariant) { nls::INVARIANT_TIME_FORMAT } else { nls::TIME_FORMAT };
-    let pic = picture(fmt, default);
-    emit_into(buf, cch, |out| nls::format_time(&pic, t.hour, t.minute, t.second, flags, &mut |c| out(c)))
+    let mut own = [0; crt::nls_user::MAX];
+    let mut n = 0;
+    // A caller's picture without `t` needs nothing of the user's.
+    let marked = fmt == 0 || (0..ptr::wcslen(fmt)).any(|i| GuestPtr::<u16>::new(fmt).add(i).read() == u16::from(b't'));
+    let user = User::of(which, if marked { flags } else { LOCALE_NOUSEROVERRIDE });
+    if fmt == 0 {
+        // LOCALE_STIMEFORMAT.
+        n = match which {
+            Which::Invariant => nls::INVARIANT_TIME_FORMAT.encode_utf16().zip(&mut own).map(|(c, to)| *to = c).count(),
+            _ => locale_text(which, &user, 0x1003, &mut own).unwrap_or(0),
+        };
+    }
+    let pic = picture(fmt, &own[..n]);
+    // LOCALE_S1159 and LOCALE_S2359.
+    let (am, pm) = (user.short::<14>(0x28, nls::MARKS[0]), user.short::<14>(0x29, nls::MARKS[1]));
+    let marks = [&am.0[..am.1], &pm.0[..pm.1]];
+    emit_into(buf, cch, |out| nls::format_time(&pic, [t.hour, t.minute, t.second], flags, marks, &mut |c| out(c)))
 }
 
 /// `int GetTimeFormatW(LCID Locale, DWORD dwFlags, const SYSTEMTIME *lpTime,
@@ -982,6 +950,27 @@ struct Caller {
     negative: u32,
 }
 
+/// The user's numbers (or amounts of money, `money`) and negative order,
+/// each the locale's where not changed (D1279).
+fn user_format(user: &User, money: bool) -> Caller {
+    let own = nls::LOCALE_NUMBER;
+    // LOCALE_SDECIMAL, STHOUSAND, SGROUPING, IDIGITS and INEGNUMBER;
+    // LOCALE_SMONDECIMALSEP, SMONTHOUSANDSEP, SMONGROUPING, ICURRDIGITS and
+    // INEGCURR.
+    let [decimal, thousand, grouping, digits, order] =
+        if money { [0x16, 0x17, 0x18, 0x19, 0x1c] } else { [0xe, 0xf, 0x10, 0x11, 0x1010] };
+    let negative = if money { nls::LOCALE_NEGATIVE_CURRENCY } else { nls::LOCALE_NEGATIVE_NUMBER };
+    Caller {
+        digits: user.number(digits, own.digits),
+        // LOCALE_ILZERO.
+        leading_zero: user.number(0x12, own.leading_zero),
+        grouping: user.grouping(grouping, own.grouping),
+        decimal: user.short(decimal, own.decimal),
+        thousand: user.short(thousand, own.thousand),
+        negative: user.number(order, negative),
+    }
+}
+
 /// Read a caller's NUMBERFMTW/CURRENCYFMTW head; a NULL, empty or longer
 /// than 3 units separator is `None` (run 48995863837).
 fn caller_format(fmt: u64) -> Option<Caller> {
@@ -1006,8 +995,19 @@ impl Caller {
             grouping: self.grouping,
             decimal: &self.decimal.0[..self.decimal.1],
             thousand: &self.thousand.0[..self.thousand.1],
+            sign: &nls::MINUS,
         }
     }
+}
+
+/// The sign of a negative `r`: the user's, whoever gave the format. Learn has
+/// a CURRENCYFMT leave "the string value for the negative sign" to the
+/// locale; that a NUMBERFMT does too, and that the user's change counts
+/// there, is inferred (D1280). `user` is what the format was read from.
+fn negative_sign(r: &nls::Rounded, user: Option<User>, which: Which, flags: u32) -> ([u16; 4], usize) {
+    let user = if r.is_negative() { user.or_else(|| Some(User::of(which, flags))) } else { None };
+    // LOCALE_SNEGATIVESIGN.
+    user.map_or(([0; 4], 0), |u| u.short(0x51, &nls::MINUS))
 }
 
 /// The checks GetNumberFormat and GetCurrencyFormat share before their
@@ -1035,30 +1035,25 @@ fn number_format(which: Which, flags: u32, value: u64, fmt: u64, buf: u64, cch: 
     if !number_checks(&which, flags, value, fmt, buf, cch) {
         return 0;
     }
-    let caller = if fmt != 0 {
-        match caller_format(fmt) {
-            Some(c) => Some(c),
-            None => {
-                fail(err::INVALID_PARAMETER);
-                return 0;
-            }
+    let user = if fmt == 0 { Some(User::of(which, flags)) } else { None };
+    let caller = match &user {
+        Some(user) => Some(user_format(user, false)),
+        None => {
+            caller_format(fmt).filter(|c| nls::valid_number_format(&c.number()) && nls::valid_number_order(c.negative))
         }
-    } else {
-        None
     };
-    let (f, order) = match &caller {
-        Some(c) => (c.number(), c.negative),
-        None => (nls::LOCALE_NUMBER, nls::LOCALE_NEGATIVE_NUMBER),
-    };
-    if !nls::valid_number_format(&f) || !nls::valid_number_order(order) {
+    let Some(caller) = caller else {
         fail(err::INVALID_PARAMETER);
         return 0;
-    }
+    };
+    let (f, order) = (caller.number(), caller.negative);
     let at = |i: usize| GuestPtr::<u16>::new(value).add(i).read();
     let Some(r) = nls::parse_number(at, ptr::wcslen(value), f.digits as usize) else {
         fail(err::INVALID_PARAMETER);
         return 0;
     };
+    let sign = negative_sign(&r, user, which, flags);
+    let f = nls::NumberFormat { sign: &sign.0[..sign.1], ..f };
     emit_into(buf, cch, |out| nls::put_number(&r, &f, order, &mut |c| out(c)))
 }
 
@@ -1096,45 +1091,35 @@ fn currency_format(which: Which, flags: u32, value: u64, fmt: u64, buf: u64, cch
     if !number_checks(&which, flags, value, fmt, buf, cch) {
         return 0;
     }
-    let mut symbol = [0u16; SYMBOL_MAX];
-    let mut symbol_len = 0;
-    let caller = if fmt != 0 {
-        let head = caller_format(fmt);
-        let f = GuestPtr::<CurrencyFmtW>::new(fmt);
-        let sym = short_string::<SYMBOL_MAX>(nt_types::wide(field!(f, CurrencyFmtW.currency_symbol).read()), 0);
-        match (head, sym) {
-            (Some(c), Some((s, n))) => {
-                symbol = s;
-                symbol_len = n;
-                Some((c, field!(f, CurrencyFmtW.positive_order).read()))
-            }
-            _ => {
-                fail(err::INVALID_PARAMETER);
-                return 0;
-            }
-        }
-    } else {
+    let user = if fmt == 0 { Some(User::of(which, flags)) } else { None };
+    let (caller, positive, (symbol, symbol_len)) = if let Some(user) = &user {
         let s = if matches!(which, Which::Invariant) { nls::INVARIANT_CURRENCY } else { nls::EN_US_CURRENCY };
-        for u in s.encode_utf16() {
-            symbol[symbol_len] = u;
-            symbol_len += 1;
-        }
-        None
+        let mut own = [0; 1];
+        s.encode_utf16().zip(&mut own).for_each(|(c, to)| *to = c);
+        // LOCALE_SCURRENCY, LOCALE_ICURRENCY.
+        let symbol = user.short::<SYMBOL_MAX>(0x14, &own);
+        (user_format(user, true), user.number(0x1b, nls::LOCALE_POSITIVE_CURRENCY), symbol)
+    } else {
+        let f = GuestPtr::<CurrencyFmtW>::new(fmt);
+        let positive = field!(f, CurrencyFmtW.positive_order).read();
+        let head = caller_format(fmt)
+            .filter(|c| nls::valid_number_format(&c.number()) && nls::valid_currency_orders(positive, c.negative));
+        let sym = short_string::<SYMBOL_MAX>(nt_types::wide(field!(f, CurrencyFmtW.currency_symbol).read()), 0);
+        let (Some(head), Some(sym)) = (head, sym) else {
+            fail(err::INVALID_PARAMETER);
+            return 0;
+        };
+        (head, positive, sym)
     };
-    let (f, positive, negative) = match &caller {
-        Some((c, positive)) => (c.number(), *positive, c.negative),
-        None => (nls::LOCALE_NUMBER, nls::LOCALE_POSITIVE_CURRENCY, nls::LOCALE_NEGATIVE_CURRENCY),
-    };
-    if !nls::valid_number_format(&f) || !nls::valid_currency_orders(positive, negative) {
-        fail(err::INVALID_PARAMETER);
-        return 0;
-    }
+    let (f, negative) = (caller.number(), caller.negative);
     let at = |i: usize| GuestPtr::<u16>::new(value).add(i).read();
     let Some(r) = nls::parse_number(at, ptr::wcslen(value), f.digits as usize) else {
         fail(err::INVALID_PARAMETER);
         return 0;
     };
     let symbol = &symbol[..symbol_len];
+    let sign = negative_sign(&r, user, which, flags);
+    let f = nls::NumberFormat { sign: &sign.0[..sign.1], ..f };
     emit_into(buf, cch, |out| nls::put_currency(&r, &f, positive, negative, symbol, &mut |c| out(c)))
 }
 
@@ -1434,20 +1419,51 @@ fn world_captured(geo_type: u32) -> bool {
     matches!(geo_type, 4 | 5 | 8 | 13 | 15 | 17 | 18)
 }
 
-/// `GEOID GetUserGeoID(GEOCLASS GeoClass)` (D838): the nation 244 and the
-/// region 39070; any other class `GEOID_NOT_AVAILABLE`, the last error
+/// The nation the user set (D1279), else the United States (D838).
+fn user_nation() -> &'static Geo {
+    let set = nls_user::geo("Nation").and_then(|(v, n)| crt::nls_user::number(&v[..n]));
+    let id = set.map_or(USER_NATION, |id| id as i32);
+    let of = |id: i32| GEOS.iter().find(move |g| g.id == id && id != USER_REGION);
+    of(id).or_else(|| of(USER_NATION)).unwrap_or(&GEOS[0])
+}
+
+/// `BOOL SetUserGeoID(GEOID GeoId)` (Learn; D1279): a nation minwine knows,
+/// for the user; another is `ERROR_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserGeoID(id: i32) -> u32 {
+    match GEOS.iter().find(|g| g.id == id && id != USER_REGION) {
+        Some(g) => nls_user::set_geo(g.id as u32, g.names[0]),
+        None => nls_user::no_geo(),
+    }
+}
+
+/// `BOOL SetUserGeoName(PWSTR geoName)` (Learn; D1279): the same by the ISO
+/// 3166 or UN M.49 code. The World (001) is a region, which minwine does not
+/// take (`ERROR_INVALID_PARAMETER`).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserGeoName(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let known = |g: &&Geo| g.id != USER_REGION && g.names.iter().any(|n| name_is(name, n));
+    match GEOS.iter().find(|g| name != 0 && known(g)) {
+        Some(g) => nls_user::set_geo(g.id as u32, g.names[0]),
+        None => nls_user::no_geo(),
+    }
+}
+
+/// `GEOID GetUserGeoID(GEOCLASS GeoClass)` (D838): the nation, 244 unless
+/// the user set one (D1279), and the region 39070; any other class `GEOID_NOT_AVAILABLE`, the last error
 /// untouched (run 48995863837).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserGeoID(class: u32) -> i32 {
     match class {
-        GEOCLASS_NATION => USER_NATION,
+        GEOCLASS_NATION => user_nation().id,
         GEOCLASS_REGION => USER_REGION,
         _ => GEOID_NOT_AVAILABLE,
     }
 }
 
 /// `int GetUserDefaultGeoName(LPWSTR geoName, int geoNameCount)` (D838):
-/// the user nation's ISO 3166 code "US"; the size protocol of run
+/// the user nation's ISO 3166 code, "US" unless set (D1279); the size protocol of run
 /// 48995863837 (a buffer too small untouched).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserDefaultGeoName(buf: Ptr, cch: i32) -> i32 {
@@ -1456,7 +1472,8 @@ pub extern "system" fn GetUserDefaultGeoName(buf: Ptr, cch: i32) -> i32 {
         fail(err::INVALID_PARAMETER);
         return 0;
     }
-    emit_into(buf, cch, |out| "US".encode_utf16().for_each(&mut *out))
+    let name = user_nation().names[0];
+    emit_into(buf, cch, |out| name.encode_utf16().for_each(&mut *out))
 }
 
 /// The answer of one GEO_* type for a location, in `buf`: types 1 to 18

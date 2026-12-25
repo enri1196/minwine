@@ -1640,3 +1640,174 @@ Spacewar (app 480). Relations and sizes only.
 
 - **`DestroyAllInterfaces`** is called by none of the shutdown paths in
   `steam_api64.dll` of God of War Ragnarök, The Last of Us and The Witcher 3.
+
+## The 32-bit client (D1180, D1181)
+
+Read on 2026-12-24 from `steamclient.dll` in the Linux client's `legacycompat`
+folder: 23238808 bytes, sha256 `60af67757a081fd4`, not committed.
+
+- **Exports.** The 41 names of the 64-bit DLL, no forwarder, and at least 16 bytes
+  from one to the next.
+- **`steamclient32-pops.txt`** has the bytes each interface method takes off the
+  stack. The vtables were found through their run-time type information, one
+  adapter class for each interface version, and each method was followed to its
+  `ret n`. The file says which slots gave none.
+- **What the pops show.** A CSteamID, a SteamAPICall_t and every other 64-bit
+  number by value takes 8 bytes. A `bool`, a `uint8` and a `uint16` take 4. A
+  method that returns a CSteamID or a struct takes 4 more, for the hidden pointer.
+- **The networking message.** The function that makes one (`0x38993c20` and on)
+  stores the data's address at 0, its size at 4, zero at 8 (the connection), 12 and
+  16 (the identity's kind and size), 0x98, 0xA0 and 0xA8 (three 64-bit numbers),
+  the two functions at 0xB0 and 0xB4, -1 at 0xB8 (the channel), zero at 0xBC (the
+  flags) and 16 bits of zero at 0xC8 (the lane). So the identity follows the
+  connection at once, with no gap in front of it.
+- **Struct layouts.** `cargo xtask steam-gen --layouts` compiled every struct of
+  the description for `x86_64-w64-mingw32`, `i686-w64-mingw32` and
+  `x86_64-unknown-linux-gnu` with an assertion for each size and offset: all hold.
+- **The live runs.** `cargo xtask steam-check --bridge` and `--x86 --bridge`, one
+  after the other as app 480 against the same client: 133 equal lines each.
+
+## How a 32-bit game finds the client (D1180, D1181)
+
+Read on 2026-12-24 in the code of Batman: Arkham City's `steam_api.dll` (2012, 124296
+bytes, sha256 `fa91d03d2a73939b`, not committed), and then observed by running it.
+
+- **`SteamAPI_IsSteamRunning`** reads the DWORD `pid` of
+  `HKCU\Software\Valve\Steam\ActiveProcess`, opens that process with
+  `PROCESS_QUERY_INFORMATION` and wants the exit code 259 (still active). No window,
+  event or process name is looked at.
+- **`SteamAPI_GetSteamInstallPath`** makes the same check, then gives the folder of
+  the text `SteamClientDll` in the same key.
+- **`SteamAPI_Init`** loads the file `SteamClientDll` names, by its whole path, once
+  the check above passed. It calls its `CreateInterface` for `SteamClient011`, makes
+  a pipe, connects to the global user and reads the app ID through `SteamUtils005`. It
+  sets `SteamAppId` and `SteamGameId` when they are missing. Then it asks for eleven
+  interfaces: SteamUser016, SteamFriends009, SteamUtils005, SteamMatchMaking008,
+  SteamMatchMakingServers002, STEAMUSERSTATS 010, STEAMAPPS 004, SteamNetworking005,
+  STEAMREMOTESTORAGE 004, STEAMSCREENSHOTS 001 and STEAMHTTP 001. One that is NULL
+  fails it.
+- **`SteamAPI_RestartAppIfNecessary`** answers no at once when `SteamAppId` is set or
+  `steam_appid.txt` names an app. Otherwise it reads `InstallPath` of
+  `HKLM\Software\Valve\Steam`, and also answers no when there is none.
+- **`SteamAPI_RunCallbacks`** gets its callbacks from `Steam_BGetCallback`,
+  `Steam_FreeLastCallback` and `Steam_GetAPICallResult` of the client DLL. A
+  callback object has its flags at 4 and its id at 8. Its vtable has the call-result
+  `Run`, the callback `Run` and the size, in that order: the two overloads are
+  reversed, as on x64.
+- **`steam-check --x86`** runs that DLL against the running client, as app 480 in the
+  throwaway prefix: 15 lines, all good. In minwine's log Valve's signed
+  `steamclient.dll` is mapped and leads to `minwine_steamclient.dll`.
+- **BioShock** has no `steam_api.dll`. Its program and Batman's both have a `.bind`
+  section, Valve's wrapper; it was not decoded, so which versions it asks for is not
+  known.
+
+## The interface versions of old games (D1182)
+
+- **Linux slots.** The slot every described method names was compared with the one the
+  function of that version and method calls in Proton 11.0's `lsteamclient.so`: 6034 of
+  6034 agree. 33 showed no call to compare.
+- **x86 pops.** `steamclient32-pops.txt` now covers the old versions: 4248 of 6048
+  slots gave a number, and the thunks agree with all of them.
+- **Another object.** SteamClient006 and 007 give another object for
+  `GetISteamUtils` than SteamClient008 and later do, so the probe compares their
+  `GetISteamUser`.
+- **The live runs** of `steam-check --bridge` and `--x86 --bridge` on 2026-12-24: 248
+  equal lines each, 179 of them objects, none of them NULL.
+
+## The filters of a server list (D1183)
+
+Read on 2026-12-24 in the clients' code: which form of `ppchFilters` the client
+takes, the addresses of `nFilters` structs or the address of one pointer to an array.
+
+- **Valve's 32-bit `steamclient.dll`** (sha256 `60af67757a081fd4`), slot 0 of its
+  adapter for SteamMatchMakingServers002, at `0x3865FD10`: for a `ppchFilters` that is
+  not NULL it reads one pointer there and passes that and `nFilters` on. For NULL it
+  passes NULL. It reads no second pointer.
+- **The Linux client's `steamclient.so`** (64-bit, 54919112 bytes), the same slot of
+  the same adapter, at `0x1487320`: the same.
+- SteamMatchMakingServers004 has the pointer itself as its argument, and its adapter
+  passes it on as it is.
+
+So the game's `ppchFilters` is the address of one pointer, to `nFilters`
+`MatchMakingKeyValuePair_t` of 512 bytes one after another.
+
+## Steam.dll (D1184)
+
+Read and run on 2026-12-24. The file is the one of the Linux client's `legacycompat`:
+385312 bytes, PE32, linked in 2017, sha256 beginning `b2000e57`, signed by "Valve"
+through DigiCert SHA2 Assured ID Code Signing CA and DigiCert Assured ID Root CA.
+
+- **What it is.** A layer over `steamclient.dll`. `SteamStartup` reads `pid` and
+  `SteamClientDll` under `HKCU\Software\Valve\Steam\ActiveProcess`, loads that client and
+  asks its `CreateInterface` for `SteamClient017`. It then calls `CreateSteamPipe`,
+  `ConnectToGlobalUser`, `GetISteamUtils` (SteamUtils009), `GetISteamUser` (SteamUser019)
+  and `GetISteamApps` (STEAMAPPS_INTERFACE_VERSION008).
+- **Which app.** `ISteamUtils::GetAppID`, and the variable `SteamGameId` when that is 0.
+- **Ownership.** `SteamIsAppSubscribed` and `SteamCheckAppOwnership` ask
+  `ISteamApps::BIsSubscribedApp`. `SteamGetUser` uses `ISteamUser::GetSteamID` and the
+  variable `SteamUser`.
+- **Files.** Its file functions work on the current directory and the folder of
+  `GetAppInstallDir`, with `steam_vpks.vdf` and `vpks\depot_*` when they are there.
+- **Its C++ objects** (Steam003 to Steam006) come from the export `_f`, not from
+  `CreateInterface`, which answers NULL for them.
+- **The rest** of its functions only report "Wrapper not implemented".
+
+**The `PATH` of a game on Windows** (Valve's 32-bit `steamclient.dll`, sha256
+`60af67757a081fd4`, `0x388F4BF8` to `0x388F4C6F`): for an app id above 1000 and below
+80000 the client gives the child `<install folder>;<PATH>`. The folder is quoted when it
+has a `;`. Another part (`0x38463FD0`) copies `steam.dll` into each library folder, where
+a game that looks in the folders above its own finds it. Neither was seen in a Windows
+run.
+
+**The run** (`cargo xtask steam-check --x86 --steam-dll`, `m11_wow64_steam_dll.c`). As app
+480, with the user's own client answering:
+
+```
+by-name: not-found
+load: ok
+startup: ok
+client-module: yes
+version: ok
+logged-in: yes
+app-id-is-480: yes
+subscribed: yes
+user: ok
+owned: yes
+owned-by-another: no-answer
+interface: yes
+cleanup: ok
+```
+
+With an app id of the old range only the search is asked, and no function of the DLL is
+called:
+
+```
+path: client-first
+by-name: found
+```
+
+## The client's own callbacks (D1211)
+
+Read on 2026-12-24 in the four clients of one Steam installation: `steamclient.dll`
+(23238808 bytes), `steamclient64.dll` (29461656), `linux32/steamclient.so` (56453568) and
+`linux64/steamclient.so` (54919112). Every place with one of the ids as a number was found
+by a byte search. It is a send, a check of the id before one, or the registration of one of
+the client's own handlers.
+
+| id | size at the sends | read at, 32-bit Windows | read at, 64-bit Linux |
+|---|---|---|---|
+| 1040011 | 260 | `0x38541d45` | `0x1253a1f` |
+| 1040044 | 784 | `0x388a4152` | `0x18a37b0` |
+| 1100035 | 4 | `0x3884e36c` | `0x181ca94` |
+| 1100038 | 4 | `0x3884e48f` | `0x181cc44` |
+| 1200002 | 1 | `0x384ebdef` | `0x1199cd4` |
+| 1270003 | 12 | `0x3889fed0` | `0x18a3560` |
+| 1270006 | 16 | `0x384742a0` | `0x10d2316` |
+| 1270025 | 4 | `0x3846e2d7` | `0x10db0a1` |
+
+- 1270003 is three 32-bit values and 1270006 four. The byte of 1200002 is never written:
+  it stands for a struct without members.
+- 1040044 was read in `steamclient64.dll` (`0x138a816e2`) and in the 32-bit Linux client
+  (`0x19ee6a0`) too: the same offsets.
+- `SteamAPI_ManualDispatch_GetNextCallback` of a current `steam_api64.dll` (319128 bytes,
+  `0x13b407d40`) goes straight to `Steam_BGetCallback`, without a look at the id.

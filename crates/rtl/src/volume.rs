@@ -65,6 +65,18 @@ pub fn guid_path(drive: u8) -> [u16; GUID_PATH_LEN] {
     p
 }
 
+/// The device a drive's symbolic link `\??\X:` names, as the namespace
+/// maps it (`nt-layer`'s `Root::device_prefix`), without the NUL.
+pub fn device(drive: u8) -> &'static [u8] {
+    if drive == b'C' { b"\\Device\\HarddiskVolume1" } else { b"\\Device\\HarddiskVolume2" }
+}
+
+/// The drive a DOS device name (no NUL) is: `X:`, without the backslash.
+pub fn drive_of_device_name(mut units: impl Iterator<Item = u16>) -> Option<u8> {
+    let drive = mapped(units.next()?)?;
+    (units.next() == Some(u16::from(b':')) && units.next().is_none()).then_some(drive)
+}
+
 /// The drive whose volume GUID path `units` (no NUL) is: Learn's form with
 /// its trailing backslash. `Volume` and the hex digits compare without
 /// regard to ASCII case, as object names do (inferred).
@@ -158,6 +170,18 @@ mod tests {
     }
 
     extern crate std;
+
+    #[test]
+    fn a_dos_device_name_is_a_drive_without_a_backslash() {
+        let of = |s: &str| drive_of_device_name(s.encode_utf16());
+        assert_eq!(of("C:"), Some(b'C'));
+        assert_eq!(of("z:"), Some(b'Z'));
+        for bad in ["", "C", "C:\\", "D:", ":C"] {
+            assert_eq!(of(bad), None, "{bad}");
+        }
+        assert_eq!(device(b'C'), b"\\Device\\HarddiskVolume1");
+        assert_eq!(device(b'Z'), b"\\Device\\HarddiskVolume2");
+    }
 
     #[test]
     fn each_drive_has_a_fixed_version_4_guid_path() {

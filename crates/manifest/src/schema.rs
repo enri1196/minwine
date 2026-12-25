@@ -125,6 +125,11 @@ pub trait Visitor<'a> {
     fn dependency(&mut self, _id: &Identity<'a>, _optional: bool) -> Result<(), Error> {
         Ok(())
     }
+    /// A `bindingRedirect` of the dependency `id`, its versions as text
+    /// (publisher policies, D1195).
+    fn binding_redirect(&mut self, _id: &Identity<'a>, _old: &'a str, _new: &'a str) -> Result<(), Error> {
+        Ok(())
+    }
     fn file(&mut self, _name: &'a str) -> Result<(), Error> {
         Ok(())
     }
@@ -195,7 +200,8 @@ struct Schema<'a, 'v, V: Visitor<'a>> {
     clsid: [u8; 16],
     setting: (&'a str, &'a str),
     text: Option<&'a str>,
-    dependent_identity_seen: bool,
+    /// The `assemblyIdentity` of the `dependentAssembly` being read.
+    dependent: Option<Identity<'a>>,
     versioned: bool,
 }
 
@@ -233,13 +239,21 @@ impl<'a, V: Visitor<'a>> Handler<'a> for Schema<'a, '_, V> {
                     Ctx::Dependency
                 }
                 (Ctx::Dependency, true, "dependentAssembly") => {
-                    self.dependent_identity_seen = false;
+                    self.dependent = None;
                     Ctx::DependentAssembly
                 }
                 (Ctx::DependentAssembly, true, "assemblyIdentity") => {
-                    if !self.dependent_identity_seen {
-                        self.dependent_identity_seen = true;
-                        self.v.dependency(&Identity::of(attrs), self.dependency_optional)?;
+                    if self.dependent.is_none() {
+                        let id = Identity::of(attrs);
+                        self.dependent = Some(id);
+                        self.v.dependency(&id, self.dependency_optional)?;
+                    }
+                    Ctx::Other
+                }
+                (Ctx::DependentAssembly, true, "bindingRedirect") => {
+                    if let Some(id) = &self.dependent {
+                        let g = |n| attrs.get(n).unwrap_or("");
+                        self.v.binding_redirect(id, g("oldVersion"), g("newVersion"))?;
                     }
                     Ctx::Other
                 }
@@ -358,7 +372,7 @@ pub fn parse<'a>(doc: &'a str, v: &mut impl Visitor<'a>) -> Result<(), Error> {
         clsid: [0; 16],
         setting: ("", ""),
         text: None,
-        dependent_identity_seen: false,
+        dependent: None,
         versioned: true,
     };
     xml::walk(doc, &mut s)

@@ -8,6 +8,7 @@
 
 use crt::math::{Format, Function};
 use guest_common::ptr::GuestPtr;
+use nt_types::wide;
 
 use crate::imports;
 
@@ -105,12 +106,12 @@ fn exp_scaled(x: f64, y: f64, eoff: i16) -> (f64, i16) {
 }
 
 fn set_erange() {
-    GuestPtr::<i32>::new(imports::_errno()).write(ERANGE);
+    GuestPtr::<i32>::new(wide(imports::_errno())).write(ERANGE);
 }
 
 /// `short _Exp(double *px, double y, short eoff)`: `*px = y * e^*px *
 /// 2^eoff`, and its code.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Exp(px: u64, y: f64, eoff: u64) -> i16 {
     let p = GuestPtr::<f64>::new(px);
     let (v, code) = exp_scaled(p.read(), y, eoff as i16);
@@ -120,7 +121,7 @@ pub extern "C" fn _Exp(px: u64, y: f64, eoff: u64) -> i16 {
 
 /// `short _FExp(float *px, float y, short eoff)`: as [`_Exp`] in `float`,
 /// computed in `double` and rounded once.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _FExp(px: u64, y: f32, eoff: u64) -> i16 {
     let p = GuestPtr::<f32>::new(px);
     let x = p.read();
@@ -172,7 +173,7 @@ fn cosh_of(x: f64, y: f64, big: f64) -> (f64, bool) {
 /// `double _Cosh(double x, double y)`: `y * cosh(x)` for `|y| <= 1`; a NaN
 /// or infinite `x` comes back as it is, a zero `x` gives `y`; `ERANGE`
 /// when the result overflows or underflows.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cosh(x: f64, y: f64) -> f64 {
     let (v, range) = cosh_of(x, y, XBIG);
     if range {
@@ -183,7 +184,7 @@ pub extern "C" fn _Cosh(x: f64, y: f64) -> f64 {
 
 /// `float _FCosh(float x, float y)`: as [`_Cosh`], computed in `double` and
 /// rounded once.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _FCosh(x: f32, y: f32) -> f32 {
     let (v, _) = cosh_of(f64::from(x), f64::from(y), f64::from(FXBIG));
     let v = v as f32;
@@ -232,7 +233,7 @@ fn sinh_of(x: f64, y: f64, big: f64, tiny: f64) -> (f64, bool) {
 /// `double _Sinh(double x, double y)`: `y * sinh(x)` for `|y| <= 1`; a NaN
 /// `x` comes back, an infinite one too unless `y` is 0 (then `y` with
 /// `x`'s sign), a zero `x` gives `x * y`; `ERANGE` as [`_Cosh`].
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Sinh(x: f64, y: f64) -> f64 {
     let (v, range) = sinh_of(x, y, XBIG, f64::from_bits(0x3E40_0000_0000_0000));
     if range {
@@ -243,7 +244,7 @@ pub extern "C" fn _Sinh(x: f64, y: f64) -> f64 {
 
 /// `float _FSinh(float x, float y)`: as [`_Sinh`], computed in `double`
 /// and rounded once.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _FSinh(x: f32, y: f32) -> f32 {
     let (v, _) = sinh_of(f64::from(x), f64::from(y), f64::from(FXBIG), 1.0 / 4096.0);
     let v = v as f32;
@@ -254,13 +255,13 @@ pub extern "C" fn _FSinh(x: f32, y: f32) -> f32 {
 }
 
 /// `short _Dtest(double *px)`: `fpclassify(*px)`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Dtest(px: u64) -> i16 {
     classify64(GuestPtr::<f64>::new(px).read())
 }
 
 /// `short _FDtest(float *px)`: `fpclassify(*px)`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _FDtest(px: u64) -> i16 {
     classify32(GuestPtr::<f32>::new(px).read())
 }

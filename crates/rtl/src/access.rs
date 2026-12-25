@@ -68,7 +68,7 @@ const SE_DACL_PRESENT: u16 = 0x0004;
 const SE_SACL_PRESENT: u16 = 0x0010;
 const SE_SELF_RELATIVE: u16 = 0x8000;
 /// `INHERIT_ONLY_ACE`.
-const INHERIT_ONLY: u8 = 0x08;
+pub(crate) const INHERIT_ONLY: u8 = 0x08;
 /// `ACCESS_DENIED_CALLBACK_ACE_TYPE`, `ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE`.
 const DENIED_CALLBACK: u8 = 0x0A;
 const DENIED_CALLBACK_OBJECT: u8 = 0x0C;
@@ -81,7 +81,7 @@ const MEDIUM: u32 = 0x2000;
 /// The bytes of a `GUID`.
 const GUID: usize = 16;
 /// S-1-3-4, `OWNER RIGHTS`.
-const OWNER_RIGHTS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
+pub(crate) const OWNER_RIGHTS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
 /// S-1-5-10, `PRINCIPAL_SELF`.
 const PRINCIPAL_SELF: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 10, 0, 0, 0];
 
@@ -507,6 +507,47 @@ mod tests {
         let d = sd(&SYSTEM, Some(&[(ALLOWED, 0, 0x1F01FF, &SYSTEM), (ALLOWED, INHERIT_ONLY, 0x1F01FF, &USER)]));
         assert_eq!(check_of(&d, FILE_READ_DATA), Ok(Err(ACCESS_DENIED)));
         assert_eq!(check_of(&d, MAXIMUM_ALLOWED), Ok(Err(ACCESS_DENIED)));
+    }
+
+    #[test]
+    fn what_is_not_worked_out_denies_and_never_grants() {
+        let all = 0x1F01FF;
+        let after = |ty: u8, who: &[u8]| {
+            let d = sd(&SYSTEM, Some(&[(ty, 0, FILE_WRITE_DATA, who), (ALLOWED, 0, all, &USER)]));
+            (check_of(&d, FILE_WRITE_DATA), check_of(&d, MAXIMUM_ALLOWED))
+        };
+        let denied = (Ok(Err(ACCESS_DENIED)), Ok(Ok(all & !FILE_WRITE_DATA)));
+        let granted = (Ok(Ok(FILE_WRITE_DATA)), Ok(Ok(all)));
+        // The flags word of an object entry, its object type, then the SID.
+        let typed = [&[1, 0, 0, 0][..], &[0xAB; 16], &EVERYONE].concat();
+        let inheriting = [&[2, 0, 0, 0][..], &[0xAB; 16], &EVERYONE].concat();
+        let untyped = [&[0, 0, 0, 0][..], &EVERYONE].concat();
+        assert_eq!(after(DENIED_CALLBACK, &EVERYONE), denied);
+        assert_eq!(after(DENIED_CALLBACK, &SYSTEM), granted, "someone else's");
+        for ty in [acl::DENIED_OBJECT, DENIED_CALLBACK_OBJECT] {
+            for who in [&typed, &inheriting, &untyped] {
+                assert_eq!(after(ty, who), denied, "{ty}");
+            }
+        }
+        let alone = |ty: u8, who: &[u8]| check_of(&sd(&SYSTEM, Some(&[(ty, 0, all, who)])), FILE_READ_DATA);
+        assert_eq!(alone(acl::ALLOWED_OBJECT, &untyped), Ok(Ok(FILE_READ_DATA)));
+        assert_eq!(alone(acl::ALLOWED_OBJECT, &typed), Ok(Err(ACCESS_DENIED)));
+        for (ty, who) in [(0x09, &EVERYONE[..]), (0x0B, &untyped), (acl::MANDATORY_LABEL, &EVERYONE)] {
+            assert_eq!(alone(ty, who), Ok(Err(ACCESS_DENIED)), "{ty}");
+        }
+    }
+
+    #[test]
+    fn an_entry_whose_sid_cannot_be_read_spoils_the_list() {
+        let mut wrong = EVERYONE;
+        wrong[0] = 9; // the SID's revision
+        for ty in [DENIED, ALLOWED, DENIED_CALLBACK] {
+            let d = sd(&SYSTEM, Some(&[(ty, 0, FILE_WRITE_DATA, &wrong), (ALLOWED, 0, 0x1F01FF, &USER)]));
+            assert_eq!(check_of(&d, FILE_WRITE_DATA), Err(Error::InvalidAcl), "{ty}");
+        }
+        // A label or an audit has no part in the check.
+        let d = sd(&SYSTEM, Some(&[(acl::MANDATORY_LABEL, 0, 1, &wrong), (ALLOWED, 0, 0x1F01FF, &USER)]));
+        assert_eq!(check_of(&d, FILE_WRITE_DATA), Ok(Ok(FILE_WRITE_DATA)));
     }
 
     #[test]

@@ -175,12 +175,6 @@ const NATIVE_ENVIRONMENT: [(&str, &str); 3] = [
     ("CommonProgramFiles", r"C:\Program Files\Common Files"),
 ];
 
-/// Mesa's driver choice (D1087), and where 32-bit code's environment keeps
-/// what 64-bit code's says: Zink needs Vulkan, which 32-bit programs do not
-/// have (D1149).
-const GALLIUM: &str = "GALLIUM_DRIVER";
-const GALLIUM64: &str = "GALLIUM_DRIVERW6432";
-
 /// An environment block's strings, each `NAME=value` in UTF-16 without its
 /// NUL. The block is a program's: any string is kept as it is.
 struct Block(Vec<Vec<u16>>);
@@ -205,10 +199,6 @@ impl Block {
 
     fn position(&self, name: &str) -> Option<usize> {
         self.0.iter().position(|s| Self::is(s, name))
-    }
-
-    fn get(&self, name: &str) -> Option<String> {
-        self.position(name).map(|i| String::from_utf16_lossy(&self.0[i][name.len() + 1..]))
     }
 
     /// Set `name`, a new one before the first name after it in the block's
@@ -236,15 +226,12 @@ impl Block {
 }
 
 /// The environment block of a 32-bit process whose creator gave `block`:
-/// with [`WOW64_ENVIRONMENT`] set, and OpenGL on llvmpipe instead of Zink.
+/// with [`WOW64_ENVIRONMENT`] set. `GALLIUM_DRIVER` (D1087) stays: OpenGL is
+/// Zink in both widths (D1173).
 pub fn environment32(block: &[u8]) -> Vec<u8> {
     let mut b = Block::new(block);
     for (k, v) in WOW64_ENVIRONMENT {
         b.set(k, v);
-    }
-    if b.get(GALLIUM).is_some_and(|v| v == "zink") {
-        b.set(GALLIUM, "llvmpipe");
-        b.set(GALLIUM64, "zink");
     }
     b.bytes()
 }
@@ -260,13 +247,6 @@ pub fn environment64(block: Vec<u8>) -> Vec<u8> {
     for (k, v) in NATIVE_ENVIRONMENT {
         if b.position(k).is_some() {
             b.set(k, v);
-        }
-    }
-    if let Some(native) = b.get(GALLIUM64) {
-        b.remove(GALLIUM64);
-        // Another value is the program's own.
-        if b.get(GALLIUM).is_some_and(|v| v == "llvmpipe") {
-            b.set(GALLIUM, &native);
         }
     }
     b.bytes()

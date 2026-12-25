@@ -13,10 +13,10 @@ use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use crt::abi::StdExceptionData;
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, call3, copy, strlen};
-use nt_types::NtStatus;
+use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, copy, strlen, write_ptr};
+use nt_types::{NtStatus, narrow, wide};
 
-use crate::layout::{CategorySlot, ErrorCategory, ErrorCode, Exception, RegexError, StdString, SystemError, vfn};
+use crate::layout::{CategorySlot, ErrorCategory, ErrorCode, Exception, RegexError, Slot, StdString, SystemError, vfn};
 use crate::{imports, ptr};
 
 static BAD_ALLOCATION: &[u8] = b"bad allocation\0";
@@ -54,11 +54,11 @@ static TEXT_AT: [AtomicU64; ERRC_MAX] = [const { AtomicU64::new(0) }; ERRC_MAX];
 /// Build the category objects and the texts (process attach).
 pub fn attach() {
     let g = category(GENERIC_CATEGORY.as_ptr() as u64);
-    field!(g, ErrorCategory.vfptr).write(ptr::vt_generic_category());
-    field!(g, ErrorCategory.addr).write(GENERIC_ADDR);
+    field!(g, ErrorCategory.vfptr).put(ptr::vt_generic_category());
+    field!(g, ErrorCategory.addr).put(GENERIC_ADDR);
     let i = category(IOSTREAM_CATEGORY.as_ptr() as u64);
-    field!(i, ErrorCategory.vfptr).write(ptr::vt_iostream_category());
-    field!(i, ErrorCategory.addr).write(IOSTREAM_ADDR);
+    field!(i, ErrorCategory.vfptr).put(ptr::vt_iostream_category());
+    field!(i, ErrorCategory.addr).put(IOSTREAM_ADDR);
     let base = TEXTS.as_ptr() as u64;
     let mut at = 0usize;
     for &(v, name) in crt::syserr::ERRC {
@@ -80,7 +80,7 @@ fn sz(s: &'static [u8]) -> u64 {
 }
 
 /// `const char *_Syserror_map(int)`: the generic category's text (D169).
-#[unsafe(export_name = "?_Syserror_map@std@@YAPEBDH@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Syserror_map@std@@YAPEBDH@Z"))]
 pub extern "C" fn syserror_map(e: i32) -> u64 {
     if e > 0 && (e as usize) < ERRC_MAX {
         let a = TEXT_AT[e as usize].load(Ordering::Relaxed);
@@ -93,7 +93,7 @@ pub extern "C" fn syserror_map(e: i32) -> u64 {
 
 /// `int _Winerror_map(int)`: the generic condition of a Win32 error, or 0
 /// (D169).
-#[unsafe(export_name = "?_Winerror_map@std@@YAHH@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Winerror_map@std@@YAHH@Z"))]
 pub extern "C" fn winerror_map(e: i32) -> i32 {
     crt::syserr::winerror_to_errc(e)
 }
@@ -114,19 +114,24 @@ pub fn rethrow() -> ! {
 
 /// `__std_exception_data` `{what, do_free}`, its hole zero.
 fn data(what: u64, do_free: u8) -> StdExceptionData {
-    StdExceptionData { what, do_free, _pad0: [0; 7] }
+    StdExceptionData { what: narrow(what), do_free, _pad0: [0; _] }
 }
 
 /// An `exception` (or a class of its layout) with vftable `vt` and no
 /// message yet.
 fn exception(vt: u64) -> Exception {
-    Exception { vfptr: vt, data: data(0, 0) }
+    Exception { vfptr: narrow(vt), data: data(0, 0) }
+}
+
+/// `{value, category}`, its hole zero.
+fn error_code(value: i32, category: u64) -> ErrorCode {
+    ErrorCode { myval: value, _pad0: [0; _], mycat: narrow(category) }
 }
 
 /// A `system_error` with vftable `vt`, code `e` of `category`, and no
 /// message yet.
 fn system_error(vt: u64, e: i32, category: u64) -> SystemError {
-    SystemError { exception: exception(vt), code: ErrorCode { myval: e, _pad0: 0, mycat: category } }
+    SystemError { exception: exception(vt), code: error_code(e, category) }
 }
 
 /// `exception(const char *msg)`: an owned copy of `msg`
@@ -139,18 +144,18 @@ fn owned_message(obj: &mut Exception, msg: u64) {
 
 /// `throw bad_alloc()`, which internal allocation failures use too.
 pub fn bad_alloc() -> ! {
-    let mut obj = Exception { vfptr: ptr::vt_bad_alloc(), data: data(sz(BAD_ALLOCATION), 0) };
+    let mut obj = Exception { vfptr: narrow(ptr::vt_bad_alloc()), data: data(sz(BAD_ALLOCATION), 0) };
     throw(&mut obj, ptr::ti_bad_alloc())
 }
 
 /// `[[noreturn]] void _Xbad_alloc()`.
-#[unsafe(export_name = "?_Xbad_alloc@std@@YAXXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xbad_alloc@std@@YAXXZ"))]
 pub extern "C" fn x_bad_alloc() -> ! {
     bad_alloc()
 }
 
 /// `[[noreturn]] void _Xlength_error(const char*)`: `length_error(msg)`.
-#[unsafe(export_name = "?_Xlength_error@std@@YAXPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xlength_error@std@@YAXPEBD@Z"))]
 pub extern "C" fn x_length_error(msg: u64) -> ! {
     let mut obj = exception(ptr::vt_length_error());
     owned_message(&mut obj, msg);
@@ -158,7 +163,7 @@ pub extern "C" fn x_length_error(msg: u64) -> ! {
 }
 
 /// `[[noreturn]] void _Xout_of_range(const char*)`: `out_of_range(msg)`.
-#[unsafe(export_name = "?_Xout_of_range@std@@YAXPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xout_of_range@std@@YAXPEBD@Z"))]
 pub extern "C" fn x_out_of_range(msg: u64) -> ! {
     let mut obj = exception(ptr::vt_out_of_range());
     owned_message(&mut obj, msg);
@@ -167,7 +172,7 @@ pub extern "C" fn x_out_of_range(msg: u64) -> ! {
 
 /// `[[noreturn]] void _Xinvalid_argument(const char*)` (D881):
 /// `invalid_argument(msg)`, a `logic_error`.
-#[unsafe(export_name = "?_Xinvalid_argument@std@@YAXPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xinvalid_argument@std@@YAXPEBD@Z"))]
 pub extern "C" fn x_invalid_argument(msg: u64) -> ! {
     let mut obj = exception(ptr::vt_invalid_argument());
     owned_message(&mut obj, msg);
@@ -182,39 +187,44 @@ pub fn runtime_error(msg: &'static [u8]) -> ! {
 }
 
 /// `[[noreturn]] void _Xbad_function_call()`: `bad_function_call()`.
-#[unsafe(export_name = "?_Xbad_function_call@std@@YAXXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xbad_function_call@std@@YAXXZ"))]
 pub extern "C" fn x_bad_function_call() -> ! {
     let mut obj = exception(ptr::vt_bad_function_call());
     throw(&mut obj, ptr::ti_bad_function_call())
 }
 
 /// `[[noreturn]] void _Throw_Cpp_error(int)`: `system_error` with the
-/// generic condition `xthreads.h`'s code names; what() is the category's
-/// message (`_System_error(error_code)`).
-#[unsafe(export_name = "?_Throw_Cpp_error@std@@YAXH@Z")]
+/// generic condition `xthreads.h`'s code names; what() is the condition's
+/// message twice, as `system_error(error_code, const char *)` joins the
+/// two (D1177).
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Throw_Cpp_error@std@@YAXH@Z"))]
 pub extern "C" fn throw_cpp_error(code: i32) -> ! {
     // _DEVICE_OR_RESOURCE_BUSY .. _RESOURCE_UNAVAILABLE_TRY_AGAIN.
     const ERRC: [i32; 7] = [16, 22, 3, 12, 1, 36, 11];
     let Some(&e) = ERRC.get(code as usize) else { guest_common::rt::fail_fast(NtStatus::NOT_IMPLEMENTED) };
     let mut obj = system_error(ptr::vt_system_error(), e, GENERIC_CATEGORY.as_ptr() as u64);
-    owned_message(&mut obj.exception, syserror_map(e));
+    let mut text = [0u8; crt::syserr::MESSAGE_MAX];
+    let n = crt::syserr::errc_message(e, &mut text);
+    described(&mut obj.exception, &text[..n], &text[..n]);
     throw(&mut obj, ptr::ti_system_error())
+}
+
+/// `_System_error`'s what(): `msg + ": " + message`.
+fn described(obj: &mut Exception, msg: &[u8], message: &[u8]) {
+    let mut text = [0u8; 2 * crt::syserr::MESSAGE_MAX + 3];
+    let end = text.len() - 1;
+    for (to, &c) in text[..end].iter_mut().zip(msg.iter().chain(b": ").chain(message)) {
+        *to = c;
+    }
+    owned_message(obj, addr_of(&mut text));
 }
 
 /// `throw ios_base::failure(msg)`: `system_error(io_errc::stream, msg)`,
 /// whose what() is `msg + ": " + "iostream stream error"`.
 pub fn failure(msg: &[u8]) -> ! {
     let tail = &IOSTREAM_STREAM_ERROR[..IOSTREAM_STREAM_ERROR.len() - 1];
-    let mut text = [0u8; 64];
-    let mut n = 0;
-    for &c in msg.iter().chain(b": ".iter()).chain(tail.iter()) {
-        if n + 1 < text.len() {
-            text[n] = c;
-            n += 1;
-        }
-    }
     let mut obj = system_error(ptr::vt_failure(), IO_ERRC_STREAM, IOSTREAM_CATEGORY.as_ptr() as u64);
-    owned_message(&mut obj.exception, addr_of(&mut text));
+    described(&mut obj.exception, msg, tail);
     throw(&mut obj, ptr::ti_failure())
 }
 
@@ -236,7 +246,7 @@ pub extern "C" fn exc_del(this: u64, flags: u32) -> u64 {
 
 /// `exception::what()`: the message, or "Unknown exception".
 pub extern "C" fn exc_what(this: u64) -> u64 {
-    let w = field!(field!(GuestPtr::<Exception>::new(this), Exception.data), StdExceptionData.what).read();
+    let w = field!(field!(GuestPtr::<Exception>::new(this), Exception.data), StdExceptionData.what).get();
     if w != 0 { w } else { sz(UNKNOWN_EXCEPTION) }
 }
 
@@ -247,7 +257,7 @@ pub extern "C" fn bfc_what(_this: u64) -> u64 {
 
 fn copy_into(dst: u64, src: u64, vt: u64, system: bool) -> u64 {
     let (d, s) = (GuestPtr::<Exception>::new(dst), GuestPtr::<Exception>::new(src));
-    field!(d, Exception.vfptr).write(vt);
+    field!(d, Exception.vfptr).put(vt);
     // Both words of `__std_exception_data`, the hole included, as before.
     field!(d, Exception.data).write(data(0, 0));
     imports::__std_exception_copy(field!(s, Exception.data).addr(), field!(d, Exception.data).addr());
@@ -308,21 +318,21 @@ fn make_string(ret: u64, s: u64, n: u64) -> u64 {
     if n < 16 {
         copy(bx.addr(), s, n);
         GuestSlice::from(bx).set(n as usize, 0);
-        field!(r, StdString.mysize).write(n);
-        field!(r, StdString.myres).write(15);
+        field!(r, StdString.mysize).put(n);
+        field!(r, StdString.myres).put(15);
         return ret;
     }
     let cap = n | 15;
-    let p = imports::malloc(cap + 1);
+    let p = wide(imports::malloc(cap + 1));
     if p == 0 {
         bad_alloc();
     }
     copy(p, s, n);
     GuestPtr::<u8>::new(p).add(n as usize).write(0);
     // `_Bx` holds the pointer.
-    bx.cast::<u64>().write(p);
-    field!(r, StdString.mysize).write(n);
-    field!(r, StdString.myres).write(cap);
+    write_ptr(bx.addr(), p);
+    field!(r, StdString.mysize).put(n);
+    field!(r, StdString.myres).put(cap);
     ret
 }
 
@@ -358,28 +368,29 @@ pub extern "C" fn iostream_message(_this: u64, ret: u64, e: i32) -> u64 {
 /// `error_condition default_error_condition(int) const`: `{e, *this}`.
 pub extern "C" fn cat_condition(this: u64, ret: u64, e: i32) -> u64 {
     // The whole `error_condition`, its hole zero, as before.
-    GuestPtr::<ErrorCode>::new(ret).write(ErrorCode { myval: e, _pad0: 0, mycat: this });
+    GuestPtr::<ErrorCode>::new(ret).write(error_code(e, this));
     ret
 }
 
 fn same_category(a: u64, b: u64) -> bool {
-    field!(category(a), ErrorCategory.addr).read() == field!(category(b), ErrorCategory.addr).read()
+    field!(category(a), ErrorCategory.addr).get() == field!(category(b), ErrorCategory.addr).get()
 }
 
 /// `bool equivalent(const error_code&, int) const`.
 pub extern "C" fn cat_equiv_code(this: u64, code: u64, e: i32) -> u8 {
     let code = GuestPtr::<ErrorCode>::new(code);
-    u8::from(same_category(this, field!(code, ErrorCode.mycat).read()) && field!(code, ErrorCode.myval).read() == e)
+    u8::from(same_category(this, field!(code, ErrorCode.mycat).get()) && field!(code, ErrorCode.myval).read() == e)
 }
 
 /// `bool equivalent(int, const error_condition&) const`:
 /// `default_error_condition(e) == cond`.
 pub extern "C" fn cat_equiv_cond(this: u64, e: i32, cond: u64) -> u8 {
     let mut c = ErrorCode::default();
-    call3(vfn(this, CategorySlot::DefaultErrorCondition), this, addr_of(&mut c), e as u32 as u64);
+    ptr::member_ret_int(vfn(this, CategorySlot::DefaultErrorCondition), this, narrow(addr_of(&mut c)), e);
     let cond = GuestPtr::<ErrorCode>::new(cond);
     u8::from(
-        c.myval == field!(cond, ErrorCode.myval).read() && same_category(c.mycat, field!(cond, ErrorCode.mycat).read()),
+        c.myval == field!(cond, ErrorCode.myval).read()
+            && same_category(wide(c.mycat), field!(cond, ErrorCode.mycat).get()),
     )
 }
 
@@ -390,7 +401,7 @@ pub extern "C" fn cat_equiv_cond(this: u64, e: i32, cond: u64) -> u8 {
 static NEW_HANDLER: AtomicU64 = AtomicU64::new(0);
 
 /// `new_handler get_new_handler() noexcept` (D796).
-#[unsafe(export_name = "?get_new_handler@std@@YAP6AXXZXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?get_new_handler@std@@YAP6AXXZXZ"))]
 pub extern "C" fn get_new_handler() -> u64 {
     NEW_HANDLER.load(Ordering::Acquire)
 }
@@ -398,7 +409,7 @@ pub extern "C" fn get_new_handler() -> u64 {
 /// `bool uncaught_exception() noexcept` (D796), Learn "uncaught_exception":
 /// true only while a thrown exception is being processed; vcruntime140's
 /// `__uncaught_exception()`.
-#[unsafe(export_name = "?uncaught_exception@std@@YA_NXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?uncaught_exception@std@@YA_NXZ"))]
 pub extern "C" fn uncaught_exception() -> u8 {
     u8::from(imports::__uncaught_exception() != 0)
 }
@@ -407,7 +418,7 @@ pub extern "C" fn uncaught_exception() -> u8 {
 /// being processed. minwine's frame handler tells only whether one is
 /// (`__uncaught_exception`), so this answers 0 or 1; a second exception
 /// thrown while another unwinds is not counted.
-#[unsafe(export_name = "?uncaught_exceptions@std@@YAHXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?uncaught_exceptions@std@@YAHXZ"))]
 pub extern "C" fn uncaught_exceptions() -> i32 {
     i32::from(imports::__uncaught_exception() != 0)
 }
@@ -447,9 +458,9 @@ static SYSTEM_CATEGORY: [AtomicU64; CATEGORY_WORDS] = [const { AtomicU64::new(0)
 /// The system category's object, built on first use (its vftable is ours).
 fn system_category() -> u64 {
     let s = category(SYSTEM_CATEGORY.as_ptr() as u64);
-    if field!(s, ErrorCategory.vfptr).read() == 0 {
-        field!(s, ErrorCategory.addr).write(SYSTEM_ADDR);
-        field!(s, ErrorCategory.vfptr).write(ptr::vt_system_category());
+    if field!(s, ErrorCategory.vfptr).get() == 0 {
+        field!(s, ErrorCategory.addr).put(SYSTEM_ADDR);
+        field!(s, ErrorCategory.vfptr).put(ptr::vt_system_category());
     }
     s.addr()
 }
@@ -489,11 +500,7 @@ pub extern "C" fn system_message(_this: u64, ret: u64, e: i32) -> u64 {
 /// `_Winerror_map` names, else `{e, system_category()}`.
 pub extern "C" fn system_condition(this: u64, ret: u64, e: i32) -> u64 {
     let g = winerror_map(e);
-    let c = if g != 0 {
-        ErrorCode { myval: g, _pad0: 0, mycat: GENERIC_CATEGORY.as_ptr() as u64 }
-    } else {
-        ErrorCode { myval: e, _pad0: 0, mycat: this }
-    };
+    let c = if g != 0 { error_code(g, GENERIC_CATEGORY.as_ptr() as u64) } else { error_code(e, this) };
     GuestPtr::<ErrorCode>::new(ret).write(c);
     ret
 }
@@ -501,7 +508,7 @@ pub extern "C" fn system_condition(this: u64, ret: u64, e: i32) -> u64 {
 /// `[[noreturn]] void _XGetLastError()`: `system_error(error_code(
 /// GetLastError(), system_category()))`, whose `what()` is the
 /// category's message (the STL's `xonce.cpp`).
-#[unsafe(export_name = "?_XGetLastError@std@@YAXXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_XGetLastError@std@@YAXXZ"))]
 pub extern "C" fn x_get_last_error() -> ! {
     let e = imports::RtlGetLastWin32Error() as i32;
     let mut obj = system_error(ptr::vt_system_error(), e, system_category());
@@ -515,30 +522,31 @@ pub extern "C" fn x_get_last_error() -> ! {
 /// `[[noreturn]] void _Throw_future_error(const error_code &)`:
 /// `future_error(code)`, a `logic_error` whose `what()` is
 /// `_Future_error_map`'s text for the code's value (empty for another).
-#[unsafe(export_name = "?_Throw_future_error@std@@YAXAEBVerror_code@1@@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Throw_future_error@std@@YAXAEBVerror_code@1@@Z"))]
 pub extern "C" fn throw_future_error(code: u64) -> ! {
     let code = GuestPtr::<ErrorCode>::new(code).read();
     let text = match code.myval {
         v @ 1..=4 => sz(FUTURE_TEXTS[v as usize - 1]),
         _ => sz(EMPTY),
     };
-    let mut obj = SystemError { exception: Exception { vfptr: ptr::vt_future_error(), data: data(text, 0) }, code };
+    let mut obj =
+        SystemError { exception: Exception { vfptr: narrow(ptr::vt_future_error()), data: data(text, 0) }, code };
     throw(&mut obj, ptr::ti_future_error())
 }
 
 /// `[[noreturn]] void _Xregex_error(regex_constants::error_type)`:
 /// `regex_error(code)`, a `runtime_error` with `_Stringify(code)`'s text.
-#[unsafe(export_name = "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z"))]
 pub extern "C" fn x_regex_error(code: i32) -> ! {
     let text = REGEX_TEXTS.get(code as u32 as usize).copied().unwrap_or(REGEX_DEFAULT);
-    let mut obj = RegexError { exception: exception(ptr::vt_regex_error()), err: code, _pad0: 0 };
+    let mut obj = RegexError { exception: exception(ptr::vt_regex_error()), err: code, _pad0: [0; _] };
     owned_message(&mut obj.exception, sz(text));
     throw(&mut obj, ptr::ti_regex_error())
 }
 
 /// `throw bad_exception()` (`rethrow_exception` of a null pointer).
 pub fn bad_exception() -> ! {
-    let mut obj = Exception { vfptr: ptr::vt_bad_exception(), data: data(sz(BAD_EXCEPTION), 0) };
+    let mut obj = Exception { vfptr: narrow(ptr::vt_bad_exception()), data: data(sz(BAD_EXCEPTION), 0) };
     throw(&mut obj, ptr::ti_bad_exception())
 }
 
@@ -554,7 +562,7 @@ pub extern "C" fn copy_regex_error(dst: u64, src: u64) -> u64 {
     copy_into(dst, src, ptr::vt_regex_error(), false);
     let (d, s) = (GuestPtr::<RegexError>::new(dst), GuestPtr::<RegexError>::new(src));
     field!(d, RegexError.err).write(field!(s, RegexError.err).read());
-    field!(d, RegexError._pad0).write(0);
+    field!(d, RegexError._pad0).write([0; _]);
     dst
 }
 
@@ -568,7 +576,7 @@ pub fn bad_allocation_text() -> u64 {
 
 /// `[[noreturn]] void _Xoverflow_error(const char *)`:
 /// `overflow_error(msg)`, a `runtime_error`.
-#[unsafe(export_name = "?_Xoverflow_error@std@@YAXPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Xoverflow_error@std@@YAXPEBD@Z"))]
 pub extern "C" fn x_overflow_error(msg: u64) -> ! {
     let mut obj = exception(ptr::vt_overflow_error());
     owned_message(&mut obj, msg);

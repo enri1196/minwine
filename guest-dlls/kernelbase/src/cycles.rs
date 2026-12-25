@@ -136,9 +136,7 @@ pub extern "system" fn GetProcessorSystemCycleTime(group: u16, buffer: Ptr, retu
 /// features that must be enabled before use (Learn: AMX's `XTILEDATA`).
 /// minwine enables none (its contexts carry no such state), so this is TRUE
 /// only for features `GetEnabledXStateFeatures` already names, else
-/// `ERROR_NOT_SUPPORTED` (inferred). x64 only: 32-bit programs have none of
-/// the `XSTATE` functions yet (D1143).
-#[cfg(not(target_arch = "x86"))]
+/// `ERROR_NOT_SUPPORTED` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnableProcessOptionalXStateFeatures(features: u64) -> u32 {
     if features & !crate::except::GetEnabledXStateFeatures() != 0 {

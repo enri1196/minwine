@@ -49,6 +49,22 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegQueryValueExW(key: Ptr, name: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, size: Ptr) -> u32;
     fn RegCloseKey(key: Ptr) -> u32;
     fn ExpandEnvironmentStringsW(src: Ptr, dst: Ptr, units: u32) -> u32;
+    fn WideCharToMultiByte(page: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, bytes: i32, default: Ptr, used: Ptr) -> i32;
+    fn WriteFile(file: Ptr, buffer: Ptr, n: u32, written: Ptr, overlapped: Ptr) -> u32;
+    fn SetFilePointer(file: Ptr, distance: i32, high: Ptr, method: u32) -> u32;
+    fn DeleteFileW(name: Ptr) -> u32;
+    fn MoveFileW(old: Ptr, new: Ptr) -> u32;
+    fn GetFileAttributesW(name: Ptr) -> u32;
+    fn GetFullPathNameW(name: Ptr, units: u32, buffer: Ptr, part: Ptr) -> u32;
+    fn GetTempPathW(units: u32, buffer: Ptr) -> u32;
+    fn GetTempFileNameW(path: Ptr, prefix: Ptr, unique: u32, buffer: Ptr) -> u32;
+    fn GlobalAlloc(flags: u32, bytes: Ptr) -> u64;
+    fn GlobalReAlloc(block: Ptr, bytes: Ptr, flags: u32) -> u64;
+    fn GlobalFree(block: Ptr) -> u64;
+    fn GlobalHandle(address: Ptr) -> u64;
+    fn GlobalLock(block: Ptr) -> u64;
+    fn GlobalUnlock(block: Ptr) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::global_mem!(GlobalAlloc, GlobalReAlloc, GlobalFree);

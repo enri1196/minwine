@@ -8,7 +8,7 @@ use crate::blob::{self, Blob};
 use crate::compile::{self, Ident, Source};
 use crate::policy::{self, Os};
 use crate::schema::{self, Visitor};
-use crate::{Error, store, text, xml};
+use crate::{Error, installed, store, text, xml};
 use std::string::{String, ToString};
 use std::vec::Vec;
 
@@ -521,4 +521,76 @@ fn compiled_records_keep_their_bytes() {
     // structs (FNV-1a over the blob).
     let fnv = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x100_0000_01b3));
     assert_eq!((b.len(), fnv), (6028, 0x9e35_2091_974c_d3e2));
+}
+
+/// The store's files in memory, for [`installed::resolve`].
+struct Files(Vec<(String, String)>);
+
+impl installed::Store for Files {
+    fn list(&mut self, _prefix: &str, f: &mut dyn FnMut(&str)) {
+        self.0.iter().for_each(|(n, _)| f(n));
+    }
+    fn text(&mut self, name: &str, f: &mut dyn FnMut(&str) -> Result<(), Error>) -> Result<(), Error> {
+        let (_, t) = self.0.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).ok_or(Error::MissingDependency)?;
+        f(t)
+    }
+}
+
+/// D1195: an entry's name, and which entry a request gets.
+#[test]
+fn installed_assemblies_and_publisher_policies() {
+    const TOKEN: &str = "1fc8b3b9a1e18e3b";
+    let entry = |arch: &str, name: &str, v: [u16; 4]| installed::entry_name(arch, name, TOKEN, v).unwrap();
+    let crt = entry("x86", "Microsoft.VC90.CRT", [9, 0, 30729, 1]);
+    let (head, hash) = crt.as_str().split_at(crt.as_str().len() - 16);
+    assert_eq!(head, "x86_microsoft.vc90.crt_1fc8b3b9a1e18e3b_9.0.30729.1_none_");
+    assert!(hash.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+    for (arch, name, token) in [("x86", "", TOKEN), ("x86", "A", ""), ("x86", r"..\A", TOKEN), ("x86", "A*", TOKEN)] {
+        assert!(installed::entry_name(arch, name, token, [1, 0, 0, 0]).is_none(), "{name}");
+    }
+    assert!(installed::entry_name("x86", &"n".repeat(210), TOKEN, [1, 0, 0, 0]).is_none(), "no room for the suffix");
+
+    let policy = |ranges: &[(&str, &str)]| {
+        let mut b = String::new();
+        for (old, new) in ranges {
+            b += &std::format!("<bindingRedirect oldVersion=\"{old}\" newVersion=\"{new}\"/>");
+        }
+        std::format!(
+            "{OPEN}<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"Microsoft.VC90.CRT\" \
+             processorArchitecture=\"x86\" publicKeyToken=\"{TOKEN}\"/>{b}</dependentAssembly></dependency></assembly>"
+        )
+    };
+    let file = |n: &installed::Name| std::format!("{}.manifest", n.as_str());
+    let mut s = Files(std::vec![
+        // Windows' own names, whose hash is not ours, are found too.
+        ("X86_Microsoft.VC90.CRT_1fc8b3b9a1e18e3b_9.0.21022.8_none_bcb86ed6ac711f91.manifest".into(), String::new()),
+        (file(&crt), String::new()),
+        (file(&entry("amd64", "Microsoft.VC90.CRT", [9, 0, 40000, 0])), String::new()),
+        (
+            file(&entry("x86", "policy.9.0.Microsoft.VC90.CRT", [9, 0, 21022, 8])),
+            policy(&[("9.0.0.0-9.0.65535.65535", "9.0.21022.8")]),
+        ),
+        (
+            file(&entry("x86", "policy.9.0.Microsoft.VC90.CRT", [9, 0, 30729, 1])),
+            policy(&[("9.0.20718.0-9.0.21022.8", "9.0.30729.1"), ("9.0.30201.0", "9.0.30729.1")]),
+        ),
+    ]);
+    let mut ask = |v: &str, arch: &str| {
+        let id = schema::Identity {
+            name: "Microsoft.VC90.CRT",
+            kind: "win32",
+            version: v,
+            arch: "x86",
+            token: "1FC8B3B9A1E18E3B",
+            language: "",
+        };
+        installed::resolve(&mut s, &Ident::of(&id, false).unwrap(), arch).unwrap().map(|n| n.as_str().to_string())
+    };
+    for v in ["9.0.20718.0", "9.0.21022.8", "9.0.30201.0", "9.0.30729.1"] {
+        assert_eq!(ask(v, "x86"), Some(file(&crt)), "{v}: the newest policy's");
+    }
+    assert_eq!(ask("9.0.25000.0", "x86"), None, "between the ranges, and not installed");
+    assert_eq!(ask("9.0.21022.8", "amd64"), None);
+    assert_eq!(ask("", "x86"), None);
+    assert_eq!(installed::entry_of(&file(&crt)), crt.as_str());
 }

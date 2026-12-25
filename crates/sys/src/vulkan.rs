@@ -28,6 +28,9 @@ use nt_types::abi::TebBlock;
 use nt_types::layout::{GUEST_END, GUEST_START};
 use nt_types::vulkan::{FAST_SLOTS, FastDevices};
 
+pub(crate) mod x86;
+pub use x86::{Resolve, direct_from_32};
+
 thread_local! {
     /// The `vulkan-1.dll` command this thread's gate call runs, plus 1; 0
     /// outside one. Read by the fault handler (a const-initialized cell:

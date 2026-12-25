@@ -209,139 +209,139 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 160, no_padding, plain)]
+    #[layout(size = 160, x86 = 152, no_padding, plain)]
     /// `D3D11_SHADER_DESC` (`d3d11shader.h`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3d11ShaderDesc {
-        pub version: u32 = 0,
-        pub pad0: u32 = 4,
-        pub creator: u64 = 8,
-        pub flags: u32 = 16,
-        pub constant_buffers: u32 = 20,
-        pub bound_resources: u32 = 24,
-        pub input_parameters: u32 = 28,
-        pub output_parameters: u32 = 32,
-        pub instruction_count: u32 = 36,
-        pub temp_register_count: u32 = 40,
-        pub temp_array_count: u32 = 44,
-        pub def_count: u32 = 48,
-        pub dcl_count: u32 = 52,
-        pub texture_normal_instructions: u32 = 56,
-        pub texture_load_instructions: u32 = 60,
-        pub texture_comp_instructions: u32 = 64,
-        pub texture_bias_instructions: u32 = 68,
-        pub texture_gradient_instructions: u32 = 72,
-        pub float_instruction_count: u32 = 76,
-        pub int_instruction_count: u32 = 80,
-        pub uint_instruction_count: u32 = 84,
-        pub static_flow_control_count: u32 = 88,
-        pub dynamic_flow_control_count: u32 = 92,
-        pub macro_instruction_count: u32 = 96,
-        pub array_instruction_count: u32 = 100,
-        pub cut_instruction_count: u32 = 104,
-        pub emit_instruction_count: u32 = 108,
-        pub gs_output_topology: u32 = 112,
-        pub gs_max_output_vertex_count: u32 = 116,
-        pub input_primitive: u32 = 120,
-        pub patch_constant_parameters: u32 = 124,
-        pub gs_instance_count: u32 = 128,
-        pub control_points: u32 = 132,
-        pub hs_output_primitive: u32 = 136,
-        pub hs_partitioning: u32 = 140,
-        pub tessellator_domain: u32 = 144,
-        pub barrier_instructions: u32 = 148,
-        pub interlocked_instructions: u32 = 152,
-        pub texture_store_instructions: u32 = 156,
+        pub version: u32 = 0 | 0,
+        pub pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub creator: crate::Ptr = 8 | 4,
+        pub flags: u32 = 16 | 8,
+        pub constant_buffers: u32 = 20 | 12,
+        pub bound_resources: u32 = 24 | 16,
+        pub input_parameters: u32 = 28 | 20,
+        pub output_parameters: u32 = 32 | 24,
+        pub instruction_count: u32 = 36 | 28,
+        pub temp_register_count: u32 = 40 | 32,
+        pub temp_array_count: u32 = 44 | 36,
+        pub def_count: u32 = 48 | 40,
+        pub dcl_count: u32 = 52 | 44,
+        pub texture_normal_instructions: u32 = 56 | 48,
+        pub texture_load_instructions: u32 = 60 | 52,
+        pub texture_comp_instructions: u32 = 64 | 56,
+        pub texture_bias_instructions: u32 = 68 | 60,
+        pub texture_gradient_instructions: u32 = 72 | 64,
+        pub float_instruction_count: u32 = 76 | 68,
+        pub int_instruction_count: u32 = 80 | 72,
+        pub uint_instruction_count: u32 = 84 | 76,
+        pub static_flow_control_count: u32 = 88 | 80,
+        pub dynamic_flow_control_count: u32 = 92 | 84,
+        pub macro_instruction_count: u32 = 96 | 88,
+        pub array_instruction_count: u32 = 100 | 92,
+        pub cut_instruction_count: u32 = 104 | 96,
+        pub emit_instruction_count: u32 = 108 | 100,
+        pub gs_output_topology: u32 = 112 | 104,
+        pub gs_max_output_vertex_count: u32 = 116 | 108,
+        pub input_primitive: u32 = 120 | 112,
+        pub patch_constant_parameters: u32 = 124 | 116,
+        pub gs_instance_count: u32 = 128 | 120,
+        pub control_points: u32 = 132 | 124,
+        pub hs_output_primitive: u32 = 136 | 128,
+        pub hs_partitioning: u32 = 140 | 132,
+        pub tessellator_domain: u32 = 144 | 136,
+        pub barrier_instructions: u32 = 148 | 140,
+        pub interlocked_instructions: u32 = 152 | 144,
+        pub texture_store_instructions: u32 = 156 | 148,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 20, no_padding, plain)]
     /// `D3D11_SHADER_BUFFER_DESC`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3d11ShaderBufferDesc {
-        pub name: u64 = 0,
-        pub kind: u32 = 8,
-        pub variables: u32 = 12,
-        pub size: u32 = 16,
-        pub flags: u32 = 20,
+        pub name: crate::Ptr = 0 | 0,
+        pub kind: u32 = 8 | 4,
+        pub variables: u32 = 12 | 8,
+        pub size: u32 = 16 | 12,
+        pub flags: u32 = 20 | 16,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 36, no_padding, plain)]
     /// `D3D11_SHADER_VARIABLE_DESC`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3d11ShaderVariableDesc {
-        pub name: u64 = 0,
-        pub start_offset: u32 = 8,
-        pub size: u32 = 12,
-        pub flags: u32 = 16,
-        pub pad0: u32 = 20,
-        pub default_value: u64 = 24,
-        pub start_texture: u32 = 32,
-        pub texture_size: u32 = 36,
-        pub start_sampler: u32 = 40,
-        pub sampler_size: u32 = 44,
+        pub name: crate::Ptr = 0 | 0,
+        pub start_offset: u32 = 8 | 4,
+        pub size: u32 = 12 | 8,
+        pub flags: u32 = 16 | 12,
+        pub pad0: [u8; crate::pick(4, 0)] = 20 | 16,
+        pub default_value: crate::Ptr = 24 | 16,
+        pub start_texture: u32 = 32 | 20,
+        pub texture_size: u32 = 36 | 24,
+        pub start_sampler: u32 = 40 | 28,
+        pub sampler_size: u32 = 44 | 32,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 32, no_padding, plain)]
     /// `D3D11_SHADER_TYPE_DESC`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3d11ShaderTypeDesc {
-        pub class: u32 = 0,
-        pub kind: u32 = 4,
-        pub rows: u32 = 8,
-        pub columns: u32 = 12,
-        pub elements: u32 = 16,
-        pub members: u32 = 20,
-        pub offset: u32 = 24,
-        pub pad0: u32 = 28,
-        pub name: u64 = 32,
+        pub class: u32 = 0 | 0,
+        pub kind: u32 = 4 | 4,
+        pub rows: u32 = 8 | 8,
+        pub columns: u32 = 12 | 12,
+        pub elements: u32 = 16 | 16,
+        pub members: u32 = 20 | 20,
+        pub offset: u32 = 24 | 24,
+        pub pad0: [u8; crate::pick(4, 0)] = 28 | 28,
+        pub name: crate::Ptr = 32 | 28,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 32, no_padding, plain)]
     /// `D3D11_SHADER_INPUT_BIND_DESC`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3d11ShaderInputBindDesc {
-        pub name: u64 = 0,
-        pub kind: u32 = 8,
-        pub bind_point: u32 = 12,
-        pub bind_count: u32 = 16,
-        pub flags: u32 = 20,
-        pub return_type: u32 = 24,
-        pub dimension: u32 = 28,
-        pub samples: u32 = 32,
-        pub pad0: u32 = 36,
+        pub name: crate::Ptr = 0 | 0,
+        pub kind: u32 = 8 | 4,
+        pub bind_point: u32 = 12 | 8,
+        pub bind_count: u32 = 16 | 12,
+        pub flags: u32 = 20 | 16,
+        pub return_type: u32 = 24 | 20,
+        pub dimension: u32 = 28 | 24,
+        pub samples: u32 = 32 | 28,
+        pub pad0: [u8; crate::pick(4, 0)] = 36 | 32,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 32, no_padding, plain)]
     /// `D3D11_SIGNATURE_PARAMETER_DESC`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct D3d11SignatureParameterDesc {
-        pub semantic_name: u64 = 0,
-        pub semantic_index: u32 = 8,
-        pub register: u32 = 12,
-        pub system_value_type: u32 = 16,
-        pub component_type: u32 = 20,
-        pub mask: u8 = 24,
-        pub read_write_mask: u8 = 25,
-        pub pad0: u16 = 26,
-        pub stream: u32 = 28,
-        pub min_precision: u32 = 32,
-        pub pad1: u32 = 36,
+        pub semantic_name: crate::Ptr = 0 | 0,
+        pub semantic_index: u32 = 8 | 4,
+        pub register: u32 = 12 | 8,
+        pub system_value_type: u32 = 16 | 12,
+        pub component_type: u32 = 20 | 16,
+        pub mask: u8 = 24 | 20,
+        pub read_write_mask: u8 = 25 | 21,
+        pub pad0: u16 = 26 | 22,
+        pub stream: u32 = 28 | 24,
+        pub min_precision: u32 = 32 | 28,
+        pub pad1: [u8; crate::pick(4, 0)] = 36 | 32,
     }
 }
 

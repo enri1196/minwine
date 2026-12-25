@@ -3,7 +3,7 @@
 # on package.msi, which `MSI_WRITE_FIXTURES=1 cargo test -p msi-package
 # fixtures` writes (a plain `cargo test -p msi-package` fails if it is
 # stale): MsiOpenDatabase, views (constants, ? markers, ORDER BY, a join,
-# DISTINCT, IS NULL, bad queries), column info, records and their string
+# DISTINCT, IS NULL, bad queries), temporary rows (D1197), column info, records and their string
 # protocol, a Binary stream read in parts, primary keys, summary
 # information, and handle lifetimes. FAIL lines are where minwine differs
 # from Learn or from Microsoft's SQL form; "observe" lines are D924's

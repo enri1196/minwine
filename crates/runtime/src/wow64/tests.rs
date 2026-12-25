@@ -85,3 +85,26 @@ fn a_64_bit_process_keeps_its_one_page_teb() {
     let p = build(&mut vm, &spec(), &ExeInfo { wow64: false, ..exe() }).unwrap();
     assert_eq!(vm.query(p.teb).map(|q| q.region_size), Ok(0x2000));
 }
+
+/// D1199: a readable page gets the host's execute permission too, a page
+/// without access never does, and a host that refuses it (a file on a
+/// `noexec` mount) is asked again for what the page's own protection says.
+#[test]
+fn data_pages_run_when_the_host_allows_it() {
+    use crate::with_prot;
+    use std::cell::RefCell;
+    use sys::mm::Prot;
+    let asked = |data_runs, p, refuse: bool| {
+        let seen = RefCell::new(Vec::new());
+        let r = with_prot(data_runs, p, |own| {
+            seen.borrow_mut().push(own);
+            if refuse && own.exec { Err(std::io::Error::from_raw_os_error(13)) } else { Ok(()) }
+        });
+        (seen.into_inner(), r.is_ok())
+    };
+    assert_eq!(asked(false, Protect::ReadWrite, false), (vec![Prot::RW], true));
+    assert_eq!(asked(true, Protect::ReadWrite, false), (vec![Prot::RWX], true));
+    assert_eq!(asked(true, Protect::ReadOnly, true), (vec![Prot::RX, Prot::R], true));
+    assert_eq!(asked(true, Protect::NoAccess, false), (vec![Prot::NONE], true));
+    assert_eq!(asked(true, Protect::ExecuteRead, true), (vec![Prot::RX], false));
+}

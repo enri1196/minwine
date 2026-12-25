@@ -183,7 +183,7 @@ impl Thrown32 {
     }
 
     /// Catchable type `i`, its addresses absolute.
-    fn catchable<M: Mem + ?Sized>(&self, m: &M, i: u32) -> Result<CatchableType> {
+    pub fn catchable<M: Mem + ?Sized>(&self, m: &M, i: u32) -> Result<CatchableType> {
         let address = at(read_u32(m, at(self.array, 4 + 4 * u64::from(i)))?, 0);
         let ct: abi::CatchableType = read_value(m, address)?;
         CatchableType::check_properties(ct.properties)?;

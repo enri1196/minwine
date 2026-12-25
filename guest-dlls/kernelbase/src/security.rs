@@ -59,7 +59,7 @@ pub extern "system" fn GetSidSubAuthorityCount(sid: Ptr) -> u64 {
 }
 
 /// The SID at `p` as bytes, when its header is valid (D794).
-fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
+pub(crate) fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
     let mut header = [0u8; 8];
     ptr::read_bytes_into(GuestPtr::new(p), &mut header);
     if !rtl::sid::valid_header(&header) {
@@ -401,6 +401,9 @@ pub extern "system" fn AccessCheck(
 /// with `READ_CONTROL` (and `ACCESS_SYSTEM_SECURITY` for the SACL), then
 /// `NtQuerySecurityObject` (D844), self-relative. A buffer too short is
 /// `ERROR_INSUFFICIENT_BUFFER` with the size in `*lpnLengthNeeded` (Learn).
+/// A symbolic link's own descriptor is read (Learn, "Symbolic Link Effects
+/// on File Systems Functions"; D1282): the one it inherits, as it can hold
+/// none.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {
     let name = nt_types::wide(name);
@@ -416,7 +419,8 @@ pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u
     if info & SACL != 0 {
         access |= ACCESS_SYSTEM_SECURITY;
     }
-    let h = match crate::base::open_dos(name, access, nt_types::file::options::FILE_OPEN_FOR_BACKUP_INTENT) {
+    use nt_types::file::options::{FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT};
+    let h = match crate::base::open_dos(name, access, FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT) {
         Ok(h) => h,
         Err(s) => return bool_of(s),
     };

@@ -1,0 +1,27 @@
+create info size: ok
+timer set: ok
+timer previous state: ok
+timer signalled: ok
+timer set with a routine: ok
+timer was signalled: ok
+timer routine ran once with its context: ok
+timer set periodic: ok
+timer fires again: ok
+timer length: ok
+timer class: ok
+timer negative period: ok
+timer null: ok
+directory open: ok
+directory whole: ok
+directory entries: ok
+directory one by one: ok
+directory end: ok
+directory in parts: ok
+directory too small: ok
+directory just right: ok
+directory length: ok
+directory a byte short: ok
+directory no context: ok
+directory bad handle: ok
+subkeys length asked: ok
+subkeys given: FAIL 0xC0000023, not 0x00000000

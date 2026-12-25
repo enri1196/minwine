@@ -1,0 +1,11 @@
+# M11, D1281, D1282 (tests/guest-progs/m11_b_p08_security.c):
+# the errors of advapi32's security functions, private objects' descriptors,
+# file and kernel object security, thread tokens, access entries that are not
+# evaluated and the audit functions, by Learn's contracts and [MS-DTYP]
+# 2.4.4.17.3.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p08_security.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

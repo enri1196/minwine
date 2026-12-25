@@ -388,6 +388,36 @@ fn the_prefix_region_is_made_joined_and_recovered_only_when_unused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A root that takes the slot of a 32-bit process is not one itself (D1220).
+#[test]
+fn a_roots_slot_does_not_keep_the_last_members_32_bit_mark() {
+    let dir = std::env::temp_dir().join(format!("minwine-region-mark-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let join = || Family::join_prefix(OwnedFd::from(std::fs::File::open(&dir).unwrap()).as_fd(), None).unwrap();
+    let (a, pid_a, _) = join();
+    let (b, pid_b, _) = join();
+    b.set_wow64_peb(0x7FFD_E000);
+    assert_eq!(a.wow64_peb_of_pid(pid_b), 0x7FFD_E000);
+    let slot = b.member();
+    drop(b);
+    // As above, `b` can seem alive for a moment more: then another slot is
+    // taken, and tried again.
+    let start = Instant::now();
+    let (c, pid_c) = loop {
+        let (c, pid, _) = join();
+        if c.member() == slot || start.elapsed() > Duration::from_secs(5) {
+            break (c, pid);
+        }
+        drop(c);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(c.member(), slot);
+    assert_eq!((a.wow64_peb_of_pid(pid_c), a.wow64_peb_of_pid(pid_a)), (0, 0));
+    drop((a, c));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A lock held too long is reported once, naming its holder, and the waiter
 /// still gets it when it is released (D537).
 #[test]

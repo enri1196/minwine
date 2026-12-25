@@ -7,8 +7,8 @@
 //
 // Without an argument it prints what Learn documents and Wine gives alike
 // (case m11_k32_psapi, a golden). With `selfcheck` it checks itself what
-// Learn has and Wine does not, and minwine's own limits (case
-// m11_k32_psapi_selfcheck).
+// Learn or Windows Server 2025 (run 51620172278, D1159) has and Wine does not,
+// and minwine's own limits (case m11_k32_psapi_selfcheck).
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -178,7 +178,11 @@ static int selfcheck(void) {
     check("a real handle", QueryWorkingSetEx(full, &ex, sizeof(ex)) && EmptyWorkingSet(full) &&
                                GetMappedFileNameW(full, k32, w, 1024) > 0);
     CloseHandle(full);
-    check("Ex: half an entry", FAILS(QueryWorkingSetEx(me, &ex, sizeof ex * 3 / 2), ERROR_BAD_LENGTH));
+    // What is left of the length after the last whole entry is not looked at.
+    PSAPI_WORKING_SET_EX_INFORMATION two[2] = {{p}, {p}};
+    two[1].VirtualAttributes.Flags = 0x5a;
+    check("Ex: half an entry", QueryWorkingSetEx(me, two, sizeof ex * 3 / 2) && two[1].VirtualAttributes.Flags == 0x5a);
+    check("Ex: less than an entry", FAILS(QueryWorkingSetEx(me, &ex, sizeof ex - 1), ERROR_BAD_LENGTH));
     check("Ex: nothing asked", FAILS(QueryWorkingSetEx(me, &ex, 0), ERROR_BAD_LENGTH));
     check("Ex: NULL", FAILS(QueryWorkingSetEx(me, NULL, sizeof ex), ERROR_NOACCESS));
 
@@ -215,9 +219,28 @@ static int selfcheck(void) {
     PSAPI_WS_WATCH_INFORMATION watch;
     PSAPI_WS_WATCH_INFORMATION_EX watch_ex;
     // (mingw-w64 declares the size of GetWsChangesEx, a pointer, as a DWORD.)
+    // There is no watch, and the changes of a process without one are
+    // Windows' ERROR_GEN_FAILURE.
     check("no working-set watch", FAILS(InitializeProcessForWsWatch(me), ERROR_NOT_SUPPORTED) &&
-                                      FAILS(GetWsChanges(me, &watch, sizeof(watch)), ERROR_NOT_SUPPORTED) &&
-                                      FAILS(GetWsChangesEx(me, &watch_ex, 0), ERROR_NOT_SUPPORTED));
+                                      FAILS(GetWsChanges(me, &watch, sizeof(watch)), ERROR_GEN_FAILURE) &&
+                                      FAILS(GetWsChangesEx(me, &watch_ex, 0), ERROR_GEN_FAILURE));
+    // psapi.dll has every one of them by its own name (D832).
+    static const char *const old_names[] = {
+        "EmptyWorkingSet",          "EnumDeviceDrivers",        "EnumPageFilesA",
+        "EnumPageFilesW",           "GetDeviceDriverBaseNameA", "GetDeviceDriverBaseNameW",
+        "GetDeviceDriverFileNameA", "GetDeviceDriverFileNameW", "GetMappedFileNameA",
+        "GetMappedFileNameW",       "GetProcessImageFileNameA", "GetProcessImageFileNameW",
+        "GetWsChanges",             "GetWsChangesEx",           "InitializeProcessForWsWatch",
+        "QueryWorkingSet",          "QueryWorkingSetEx"};
+    HMODULE ps = LoadLibraryW(L"psapi.dll");
+    int have = 0;
+    for (unsigned i = 0; i < ARRAYSIZE(old_names); i++) have += GetProcAddress(ps, old_names[i]) != NULL;
+    check("psapi.dll has them", have == ARRAYSIZE(old_names));
+    typedef DWORD(WINAPI * mapped_name)(HANDLE, LPVOID, LPSTR, DWORD);
+    mapped_name mapped = (mapped_name)(void *)GetProcAddress(ps, "GetMappedFileNameA");
+    char m1[1024], m2[1024];
+    check("psapi.dll's mapped name", mapped && mapped(me, k32, m1, 1024) && GetMappedFileNameA(me, k32, m2, 1024) &&
+                                         !strcmp(m1, m2));
     printf("m11 k32 psapi: %s\n", fails ? "fail" : "pass");
     return fails;
 }

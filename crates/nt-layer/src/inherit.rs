@@ -847,6 +847,7 @@ fn import(
                         instance: crate::handles::next_pipe_instance(),
                         // Not carried by the transfer (D347): unknown here.
                         ids: crate::handles::PipeIds::default(),
+                        attributes: std::sync::Mutex::default(),
                         named: match named {
                             Some((m, r, c)) => {
                                 let flow = match flow {

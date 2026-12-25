@@ -15,6 +15,7 @@ use crate::imports::{self as k, HeapBlock};
 use crate::ptr;
 use crate::ptr::GuestPtr;
 use guest_common::field;
+use nt_types::narrow;
 
 /// A device manager, a zeroed process-heap block whose address the
 /// program holds; reached only through `GuestPtr` projections.
@@ -66,30 +67,33 @@ pub fn create(token_out: u64, out: u64) -> u32 {
         return hr::E_POINTER;
     }
     let Some(o) = HeapBlock::new_zeroed(size_of::<Mgr>() as u64) else {
-        ptr::write_u64(out, 0);
+        ptr::write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     };
     let o = o.into_raw();
     let token = TOKENS.fetch_add(0x10_0001, Ordering::AcqRel);
-    ptr::write_u64(o, VTBL.load(Ordering::Acquire));
+    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
     field!(at(o), Mgr.refs).write(1);
     field!(at(o), Mgr.token).write(token);
     field!(at(o), Mgr.generation).write(1);
     com::cs_init(field!(at(o), Mgr.cs).addr());
     ptr::write_u32(token_out, token);
-    ptr::write_u64(out, o);
+    ptr::write_ptr(out, o);
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFDXGIDEVICEMANAGER], add_ref)
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(field!(at(this), Mgr.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(at(this), Mgr.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         com::release(field!(at(this), Mgr.device).read());
@@ -118,7 +122,8 @@ fn check(this: u64, h: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn open_device_handle(this: u64, out: u64) -> u32 {
+extern "system" fn open_device_handle(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -133,12 +138,13 @@ extern "system" fn open_device_handle(this: u64, out: u64) -> u32 {
         }
         let slot = (!open).trailing_zeros() as u64;
         field!(at(this), Mgr.open).write(open | 1 << slot);
-        ptr::write_u64(out, u64::from(field!(at(this), Mgr.generation).read()) << 8 | (slot + 1));
+        ptr::write_ptr(out, u64::from(field!(at(this), Mgr.generation).read()) << 8 | (slot + 1));
         hr::S_OK
     })
 }
 
-extern "system" fn close_device_handle(this: u64, h: u64) -> u32 {
+extern "system" fn close_device_handle(this: nt_types::Ptr, h: nt_types::Ptr) -> u32 {
+    let (this, h) = (nt_types::wide(this), nt_types::wide(h));
     locked(this, || {
         let r = check(this, h);
         if r == hr::E_HANDLE {
@@ -154,7 +160,8 @@ extern "system" fn close_device_handle(this: u64, h: u64) -> u32 {
     })
 }
 
-extern "system" fn test_device(this: u64, h: u64) -> u32 {
+extern "system" fn test_device(this: nt_types::Ptr, h: nt_types::Ptr) -> u32 {
+    let (this, h) = (nt_types::wide(this), nt_types::wide(h));
     locked(this, || check(this, h))
 }
 
@@ -171,7 +178,13 @@ fn device_for(this: u64, h: u64) -> Result<u64, u32> {
     })
 }
 
-extern "system" fn get_video_service(this: u64, h: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn get_video_service(
+    this: nt_types::Ptr,
+    h: nt_types::Ptr,
+    iid: nt_types::Ptr,
+    out: nt_types::Ptr,
+) -> u32 {
+    let (this, h, iid, out) = (nt_types::wide(this), nt_types::wide(h), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -182,13 +195,20 @@ extern "system" fn get_video_service(this: u64, h: u64, iid: u64, out: u64) -> u
             r
         }
         Err(e) => {
-            ptr::write_u64(out, 0);
+            ptr::write_ptr(out, 0);
             e
         }
     }
 }
 
-extern "system" fn lock_device(this: u64, h: u64, iid: u64, out: u64, block: u32) -> u32 {
+extern "system" fn lock_device(
+    this: nt_types::Ptr,
+    h: nt_types::Ptr,
+    iid: nt_types::Ptr,
+    out: nt_types::Ptr,
+    block: u32,
+) -> u32 {
+    let (this, h, iid, out) = (nt_types::wide(this), nt_types::wide(h), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -209,20 +229,21 @@ extern "system" fn lock_device(this: u64, h: u64, iid: u64, out: u64, block: u32
         match r {
             Some(hr::S_OK) => break,
             Some(e) => {
-                ptr::write_u64(out, 0);
+                ptr::write_ptr(out, 0);
                 return e;
             }
             None => k::Sleep(1),
         }
     }
-    let r = get_video_service(this, h, iid, out);
+    let r = get_video_service(narrow(this), narrow(h), narrow(iid), narrow(out));
     if r != hr::S_OK {
-        unlock_device(this, h, 0);
+        unlock_device(narrow(this), narrow(h), 0);
     }
     r
 }
 
-extern "system" fn unlock_device(this: u64, h: u64, _save_state: u32) -> u32 {
+extern "system" fn unlock_device(this: nt_types::Ptr, h: nt_types::Ptr, _save_state: u32) -> u32 {
+    let (this, h) = (nt_types::wide(this), nt_types::wide(h));
     locked(this, || {
         if field!(at(this), Mgr.holder).read() != h || h == 0 {
             return hr::E_INVALIDARG;
@@ -238,7 +259,8 @@ extern "system" fn unlock_device(this: u64, h: u64, _save_state: u32) -> u32 {
 
 /// ResetDevice: `device` must be a Direct3D 11 device and `token` this
 /// manager's. The old handles go stale.
-extern "system" fn reset_device(this: u64, device: u64, token: u32) -> u32 {
+extern "system" fn reset_device(this: nt_types::Ptr, device: nt_types::Ptr, token: u32) -> u32 {
+    let (this, device) = (nt_types::wide(this), nt_types::wide(device));
     if device == 0 || token != field!(at(this), Mgr.token).read() {
         return hr::E_INVALIDARG;
     }

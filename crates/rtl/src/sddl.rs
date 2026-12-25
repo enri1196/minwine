@@ -653,6 +653,12 @@ fn sd_part(sd: &[u8], field: usize) -> Option<&[u8]> {
     (o != 0).then(|| sd.get(o..)).flatten()
 }
 
+/// SID `s` as the string direction writes it, its alias where it has one
+/// without a domain's help: for the SIDs of a condition (D1281).
+pub(crate) fn put_sid(s: &[u8], out: &mut dyn FnMut(u16)) -> Result<(), Error> {
+    write_sid(&mut Text { out, units: 0, extra: 0 }, s, None)
+}
+
 fn write_sid(t: &mut Text, s: &[u8], domain: Option<&[u8]>) -> Result<(), Error> {
     let header: &[u8; 8] = s.first_chunk().ok_or(Error::InvalidSid)?;
     let n = sid::length(header[1]).min(s.len());

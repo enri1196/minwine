@@ -52,6 +52,12 @@ pub(crate) fn set<S: Counted>(p: GuestPtr<S>, s: S) {
     S::store(p, s)
 }
 
+/// The counted string of the NUL-terminated text at `at`; empty for null.
+pub(crate) fn counted(at: u64) -> UnicodeString {
+    let n = if at == 0 { 0 } else { ptr::wcslen(at) };
+    UnicodeString::counted(BuffPtr::new(at), n)
+}
+
 /// `n` UTF-16 units at `addr`, read one at a time (the buffer may be
 /// unaligned).
 pub(crate) fn units(addr: u64, n: usize) -> impl Iterator<Item = u16> + Clone {
@@ -213,7 +219,7 @@ fn compare_ansi(a: GuestPtr<AnsiString>, b: GuestPtr<AnsiString>, ci: u8) -> i32
     compare(a.iter().copied(), b.iter().copied(), fold)
 }
 
-fn compare_unicode(a: impl Iterator<Item = u16>, b: impl Iterator<Item = u16>, ci: u8) -> i32 {
+pub(crate) fn compare_unicode(a: impl Iterator<Item = u16>, b: impl Iterator<Item = u16>, ci: u8) -> i32 {
     let fold = |c: u16| if ci != 0 { case::upcase(c) } else { c };
     compare(a, b, fold)
 }

@@ -12,8 +12,6 @@ bench = false
 [dependencies]
 nt-types.workspace = true
 guest-common.workspace = true
-# The D3DKMT thunks' only users; not in the 32-bit set (D1133).
-[target.'cfg(not(target_arch = "x86"))'.dependencies]
 gpu-driver.workspace = true
 display-class.workspace = true
 [build-dependencies]

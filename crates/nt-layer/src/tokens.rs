@@ -53,7 +53,7 @@ pub enum TokenKind {
 /// `SecurityDelegation`.
 const ANONYMOUS: u32 = 0;
 const IDENTIFICATION: u32 = 1;
-const IMPERSONATION: u32 = 2;
+pub(crate) const IMPERSONATION: u32 = 2;
 const DELEGATION: u32 = 3;
 
 const GENERIC_READ: u32 = 0x8000_0000;
@@ -109,7 +109,7 @@ pub struct TokenObject {
     origin: u64,
     /// The token this one was filtered from.
     parent: u64,
-    kind: TokenKind,
+    pub(crate) kind: TokenKind,
     state: Mutex<State>,
 }
 
@@ -787,6 +787,15 @@ pub(crate) fn impersonate_thread(
     let copy = change::copy_of(b, &client, TokenKind::Impersonation(level), state);
     crate::threads::set_impersonation(b, ctx, server, th::IMPERSONATE, Some(copy))?;
     Ok(NtReply::Status(NtStatus::SUCCESS))
+}
+
+/// The token a pipe's server gets of its client (D1281): the one a process of
+/// this user starts with, as a client's own token does not reach the server's
+/// process (`limit pipe-client-token`).
+pub(crate) fn of_client(b: &mut NtLayer, level: u32) -> Result<Arc<TokenObject>, NtStatus> {
+    let token = of_user(b)?;
+    let state = token.state().clone();
+    Ok(change::copy_of(b, &token, TokenKind::Impersonation(level), state))
 }
 
 /// `NtImpersonateAnonymousToken`: the thread (`THREAD_IMPERSONATE`, Learn)

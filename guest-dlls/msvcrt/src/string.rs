@@ -325,6 +325,21 @@ pub extern "C" fn tolower(c: i32) -> i32 {
     if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
 }
 
+/// `char *_strlwr(char *s)`: in place, as [`tolower`]. NULL sets `EINVAL`
+/// and returns NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _strlwr(s: Ptr) -> u64 {
+    let s = nt_types::wide(s);
+    if s == 0 {
+        crate::errno::set(crate::errno::EINVAL);
+        return 0;
+    }
+    for (i, &c) in cstr(s).iter().enumerate() {
+        GuestPtr::<u8>::new(s).add(i).write(tolower(i32::from(c)) as u8);
+    }
+    s
+}
+
 /// `int toupper(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn toupper(c: i32) -> i32 {
@@ -439,4 +454,36 @@ pub extern "C" fn strtok(s: Ptr, delim: Ptr) -> u64 {
     }
     ctx.write(nt_types::narrow(p));
     start
+}
+
+// M11 (D1196): the conversions of msvcrt's own LC_CTYPE.
+
+/// `size_t _mbstrlen(const char *s)`: the characters, or -1 for a byte that
+/// is none in the locale.
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbstrlen(s: Ptr) -> u64 {
+    let s = cstr(nt_types::wide(s));
+    let (mut i, mut n) = (0, 0u64);
+    while i < s.len() {
+        let Some((_, _, used)) = crate::locale::mb_to_wide(&s[i..]) else { return u64::MAX };
+        i += used;
+        n += 1;
+    }
+    n
+}
+
+/// `int wctomb(char *dst, wchar_t c)`: the bytes of `c`; 0 for a NULL
+/// `dst` (no shift states); -1 and `EILSEQ` for a character the locale has
+/// not.
+#[unsafe(no_mangle)]
+pub extern "C" fn wctomb(dst: Ptr, c: u16) -> i32 {
+    if dst == 0 {
+        return 0;
+    }
+    let Some((bytes, k)) = crate::locale::wide_to_mb(u32::from(c)) else {
+        crate::errno::set(crate::errno::EILSEQ);
+        return -1;
+    };
+    ptr::copy(nt_types::wide(dst), bytes.as_ptr() as u64, k as u64);
+    k as i32
 }

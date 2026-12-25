@@ -1,0 +1,3 @@
+#!/bin/bash
+# heavy <command...>: run a memory-hungry build in one of two slots shared by all agents (15 GB in all).
+while :; do for s in 1 2; do exec 9>/opt/tools/log/heavy.$s; if flock -n 9; then "$@"; exit $?; fi; done; sleep 2; done

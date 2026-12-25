@@ -13,7 +13,10 @@ use crate::safearray;
 use nt_types::Ptr;
 
 const VARIANT_ALPHABOOL: u16 = 0x2;
+const VARIANT_NOUSEROVERRIDE: u16 = 0x4;
 const VARIANT_LOCALBOOL: u16 = 0x10;
+
+const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
 
 /// The VARIANT at `v`.
 fn var(v: u64) -> GuestPtr<Variant> {
@@ -227,15 +230,22 @@ fn locale_ok(lcid: u32) -> bool {
     matches!(lcid, 0 | 0x400 | 0x800 | 0x409)
 }
 
-/// A DATE as text, through kernelbase's en-US formats.
-fn date_text(d: f64) -> Result<u64, u32> {
+/// The most units of a date or a time as text, with the terminator. A user's
+/// picture has at most 79 units, and its densest element, the 2 units `tt`
+/// and one more unit (`h`) before the next, prints at most 16 for 3.
+const PART: usize = 512;
+
+/// A DATE as text, through kernelbase's en-US formats: the user's, unless
+/// `flags` has `VARIANT_NOUSEROVERRIDE` (Learn; D1280).
+fn date_text(d: f64, flags: u16) -> Result<u64, u32> {
     let p = cv::date_parts(d).ok_or(hr::DISP_E_OVERFLOW)?;
+    let flags = if flags & VARIANT_NOUSEROVERRIDE != 0 { LOCALE_NOUSEROVERRIDE } else { 0 };
     // SYSTEMTIME: year, month, day of week, day, hour, minute, second, ms.
     let mut st = [p.year, p.month, p.day_of_week, p.day, p.hour, p.minute, p.second, 0u16];
-    let mut out = [0u16; 128];
+    let mut out = [0u16; 2 * PART];
     let mut n = 0usize;
     if p.has_date {
-        let r = k::GetDateFormatW(0x409, 0, ptr::addr_of(&mut st), 0, ptr::addr_of(&mut out), 64);
+        let r = k::GetDateFormatW(0x409, flags, ptr::addr_of(&mut st), 0, ptr::addr_of(&mut out), PART as i32);
         if r <= 0 {
             return Err(hr::E_UNEXPECTED);
         }
@@ -247,7 +257,7 @@ fn date_text(d: f64) -> Result<u64, u32> {
             n += 1;
         }
         let at = ptr::addr_of(&mut out) + 2 * n as u64;
-        let r = k::GetTimeFormatW(0x409, 0, ptr::addr_of(&mut st), 0, at, 64);
+        let r = k::GetTimeFormatW(0x409, flags, ptr::addr_of(&mut st), 0, at, PART as i32);
         if r <= 0 {
             return Err(hr::E_UNEXPECTED);
         }
@@ -302,7 +312,7 @@ fn change(src: u64, flags: u16, to: u16) -> Result<(u16, [u8; 8]), u32> {
     if target == vt::BSTR {
         return match val {
             Val::Null | Val::Error(_) => Err(hr::DISP_E_TYPEMISMATCH),
-            Val::Date(d) => Ok((vt::BSTR, date_text(d)?.to_le_bytes())),
+            Val::Date(d) => Ok((vt::BSTR, date_text(d, flags)?.to_le_bytes())),
             v => {
                 let t = cv::format(v, EN_US, flags & (VARIANT_ALPHABOOL | VARIANT_LOCALBOOL) != 0)
                     .ok_or(hr::DISP_E_TYPEMISMATCH)?;

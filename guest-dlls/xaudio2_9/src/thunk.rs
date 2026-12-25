@@ -18,7 +18,8 @@ use crate::base::method;
 use crate::engine;
 use crate::ptr::{call1, call2, call3};
 
-pub extern "system" fn thunk(kind: u64, object: u64, a: u64, b: u64) -> u64 {
+pub extern "system" fn thunk(kind: nt_types::Ptr, object: nt_types::Ptr, a: nt_types::Ptr, b: nt_types::Ptr) -> u64 {
+    let (kind, object, a, b) = (nt_types::wide(kind), nt_types::wide(object), nt_types::wide(a), nt_types::wide(b));
     if kind >= sel::ENGINE_KIND {
         engine::engine_callbacks(object, (kind - sel::ENGINE_KIND) as usize, a);
         return 0;

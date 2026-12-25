@@ -13,29 +13,40 @@ use core::mem::offset_of;
 use crt::float::Rounding;
 use crt::iostream::{self, Field, Int, Sink};
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, call1};
+use guest_common::ptr::{GuestFn, GuestPtr};
+use nt_types::{Ptr, narrow, wide};
 
 use crate::ios::{self, BADBIT, FAILBIT};
-use crate::layout::{IosBase, Ostream, OstreamPart, vbase, vtordisp};
+use crate::layout::{IosBase, Ostream, OstreamPart, Slot, vbase, vtordisp};
 use crate::{imports, ptr, streambuf};
 
 /// Where `basic_ostream`'s own layout puts its virtual base.
 pub const VBASE: u64 = offset_of!(Ostream, ios) as u64;
 
+/// Call a manipulator, `T &(*)(T &)`, on the object at `at`.
+pub fn manipulate(f: u64, at: u64) -> u64 {
+    wide(GuestFn::<extern "C" fn(Ptr) -> Ptr>::new(f).call((narrow(at),)))
+}
+
 /// Install basic_ostream's vftable in the virtual base, with its vtordisp.
 fn install(this: u64) {
     let vb = vbase(this);
-    field!(ios::base(vb), IosBase.vfptr).write(ptr::vt_ostream());
+    field!(ios::base(vb), IosBase.vfptr).put(ptr::vt_ostream());
     vtordisp(vb).write(vb.wrapping_sub(this).wrapping_sub(VBASE) as i32);
 }
 
 /// The ostream at the start of `this` whose own constructor is done:
 /// `basic_ostream(sb, isstd)` with the hidden "most derived" flag.
-#[unsafe(export_name = "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(
+        export_name = "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z"
+    )
+)]
 pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
         let os = GuestPtr::<Ostream>::new(this);
-        field!(field!(os, Ostream.part), OstreamPart.vbptr).write(ptr::vb_ostream());
+        field!(field!(os, Ostream.part), OstreamPart.vbptr).put(ptr::vb_ostream());
         ios::ctor(field!(os, Ostream.ios).addr());
     }
     install(this);
@@ -50,7 +61,7 @@ pub fn ctor_noinit(this: u64) {
 
 /// `basic_ostream::~basic_ostream()`: `this` is the virtual base as the
 /// class's own layout places it.
-#[unsafe(export_name = "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ"))]
 pub extern "C" fn dtor(p: u64) {
     install(p - VBASE);
 }
@@ -59,7 +70,7 @@ pub extern "C" fn dtor(p: u64) {
 /// subobject itself, where [`dtor`] takes the virtual base (the place
 /// [`dtor`] adds [`VBASE`] to). Passing `this` straight to [`dtor`] wrote
 /// the vtable pointers `VBASE` bytes too low and faulted (2026-12-14).
-#[unsafe(export_name = "??_D?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??_D?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ"))]
 pub extern "C" fn vbase_dtor(this: u64) {
     dtor(this + VBASE);
 }
@@ -104,7 +115,10 @@ pub fn sentry_end(os: u64) {
 }
 
 /// `basic_ostream& flush()`.
-#[unsafe(export_name = "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ")
+)]
 pub extern "C" fn flush(this: u64) -> u64 {
     let ios = vbase(this);
     let sb = ios::rdbuf_of(ios);
@@ -118,7 +132,10 @@ pub extern "C" fn flush(this: u64) -> u64 {
 }
 
 /// `void _Osfx()`: `unitbuf` flushes after an insertion.
-#[unsafe(export_name = "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ")
+)]
 pub extern "C" fn osfx(this: u64) {
     let ios = vbase(this);
     if ios::rdstate(ios) == 0
@@ -130,7 +147,10 @@ pub extern "C" fn osfx(this: u64) {
 }
 
 /// `basic_ostream& put(char)`.
-#[unsafe(export_name = "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z")
+)]
 pub extern "C" fn put(this: u64, c: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -143,7 +163,10 @@ pub extern "C" fn put(this: u64, c: u64) -> u64 {
 }
 
 /// `basic_ostream& write(const char*, streamsize)`.
-#[unsafe(export_name = "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z")
+)]
 pub extern "C" fn write(this: u64, s: u64, n: i64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -156,15 +179,21 @@ pub extern "C" fn write(this: u64, s: u64, n: i64) -> u64 {
 }
 
 /// `operator<<(basic_ostream& (*)(basic_ostream&))`.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z")
+)]
 pub extern "C" fn insert_ostream_manip(this: u64, f: u64) -> u64 {
-    call1(f, this)
+    manipulate(f, this)
 }
 
 /// `operator<<(ios_base& (*)(ios_base&))`.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")
+)]
 pub extern "C" fn insert_ios_base_manip(this: u64, f: u64) -> u64 {
-    call1(f, vbase(this));
+    manipulate(f, vbase(this));
     this
 }
 
@@ -176,7 +205,12 @@ pub extern "C" fn insert_ios_base_manip(this: u64, f: u64) -> u64 {
 /// does nothing more. `width` is left
 /// as it is, as for every unformatted output function. A C++ exception
 /// from either buffer is not caught here (D169).
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(
+        export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z"
+    )
+)]
 pub extern "C" fn insert_streambuf(this: u64, sb: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -259,53 +293,80 @@ fn insert(this: u64, v: Num) -> u64 {
     this
 }
 
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z")
+)]
 pub extern "C" fn insert_bool(this: u64, v: u64) -> u64 {
     insert(this, Num::Bool(v as u8 != 0))
 }
 
 /// `operator<<(unsigned short)`: as an `unsigned long`.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z")
+)]
 pub extern "C" fn insert_ushort(this: u64, v: u64) -> u64 {
     insert(this, Num::Int(Int::ULong(u32::from(v as u16))))
 }
 
 /// `operator<<(int)`: as a `long` (its 32-bit pattern in oct and hex).
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z")
+)]
 pub extern "C" fn insert_int(this: u64, v: i32) -> u64 {
     insert(this, Num::Int(Int::Long(v)))
 }
 
 /// `operator<<(unsigned int)`: as an `unsigned long`.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z")
+)]
 pub extern "C" fn insert_uint(this: u64, v: u32) -> u64 {
     insert(this, Num::Int(Int::ULong(v)))
 }
 
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z")
+)]
 pub extern "C" fn insert_i64(this: u64, v: i64) -> u64 {
     insert(this, Num::Int(Int::Signed(v)))
 }
 
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z")
+)]
 pub extern "C" fn insert_u64(this: u64, v: u64) -> u64 {
     insert(this, Num::Int(Int::Unsigned(v)))
 }
 
 /// `operator<<(float)`: as a `double`.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z")
+)]
 pub extern "C" fn insert_float(this: u64, v: f32) -> u64 {
     insert(this, Num::Float(f64::from(v)))
 }
 
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z")
+)]
 pub extern "C" fn insert_double(this: u64, v: f64) -> u64 {
     insert(this, Num::Float(v))
 }
 
 /// `operator<<(short)` (D881), [ostream.inserters.arithmetic]: as a `long`,
 /// through `unsigned short` when the base field is oct or hex.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z")
+)]
 pub extern "C" fn insert_short(this: u64, v: u64) -> u64 {
     let base = ios::flags_of(vbase(this)) & iostream::flags::BASEFIELD;
     let long = if base == iostream::flags::OCT || base == iostream::flags::HEX {
@@ -317,20 +378,29 @@ pub extern "C" fn insert_short(this: u64, v: u64) -> u64 {
 }
 
 /// `operator<<(long)` (D881): 32 bits on Win64.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z")
+)]
 pub extern "C" fn insert_long(this: u64, v: u64) -> u64 {
     insert(this, Num::Int(Int::Long(v as u32 as i32)))
 }
 
 /// `operator<<(unsigned long)` (D881): 32 bits on Win64.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z")
+)]
 pub extern "C" fn insert_ulong(this: u64, v: u64) -> u64 {
     insert(this, Num::Int(Int::ULong(v as u32)))
 }
 
 /// `operator<<(long double)` (D881): Microsoft's `long double` is a
 /// `double`, passed in the same register.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@O@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@O@Z")
+)]
 pub extern "C" fn insert_long_double(this: u64, v: f64) -> u64 {
     insert(this, Num::Float(v))
 }
@@ -344,7 +414,10 @@ const SEEK_CUR: i32 = 1;
 
 /// `operator<<(const void *)` ([ostream.inserters.arithmetic]):
 /// `num_put`'s `%p`, padded to `width()`, which is reset.
-#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEBX@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEBX@Z")
+)]
 pub extern "C" fn insert_ptr(this: u64, p: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
@@ -369,7 +442,10 @@ pub extern "C" fn insert_ptr(this: u64, p: u64) -> u64 {
 
 /// `pos_type tellp()` ([ostream.seeks]): `pubseekoff(0, cur, out)` unless
 /// `fail()`, else `pos_type(-1)`; through the hidden pointer.
-#[unsafe(export_name = "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")
+)]
 pub extern "C" fn tellp(this: u64, ret: u64) -> u64 {
     let ios = vbase(this);
     sentry(this);
@@ -385,7 +461,10 @@ pub extern "C" fn tellp(this: u64, ret: u64) -> u64 {
 /// `basic_ostream& seekp(pos_type)` ([ostream.seeks]): unless `fail()`,
 /// `pubseekpos(pos, out)`, and `failbit` if that gives -1. The 24-byte
 /// position arrives by reference.
-#[unsafe(export_name = "?seekp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?seekp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")
+)]
 pub extern "C" fn seekp_pos(this: u64, pos: u64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;

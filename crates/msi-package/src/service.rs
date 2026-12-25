@@ -143,6 +143,7 @@ impl Service {
                 | op::EXECUTE
                 | op::FETCH
                 | op::FINISH
+                | op::INSERT
         ) {
             return Err(invalid());
         }
@@ -190,6 +191,10 @@ impl Service {
             op::EXECUTE => {
                 let request = ExecuteRequest::read_from(input).ok_or_else(invalid)?;
                 execute(open, request, &input[ExecuteRequest::SIZE..], capacity)
+            }
+            op::INSERT => {
+                let request = ExecuteRequest::read_from(input).ok_or_else(invalid)?;
+                insert(open, request, &input[ExecuteRequest::SIZE..], capacity)
             }
             op::FETCH => {
                 let request = FetchRequest::read_from(input).ok_or_else(invalid)?;
@@ -561,7 +566,7 @@ fn prepare(open: &mut Open, sql: &str, capacity: usize) -> Result<Reply, Refused
     Ok(reply)
 }
 
-/// The marker values of `EXECUTE`: exactly `count` NULL, INT or STRING.
+/// The values of `EXECUTE` or `INSERT`: exactly `count` NULL, INT or STRING.
 fn values(input: &[u8], count: u32) -> Result<Vec<Value>, Refused> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -608,6 +613,60 @@ fn execute(open: &mut Open, request: ExecuteRequest, input: &[u8], capacity: usi
     let reply = whole(out, capacity)?;
     view.rows = Some(rows);
     Ok(reply)
+}
+
+/// Add a temporary row through a view of one table (D1197). A view's rows
+/// are row numbers, so the ones already executed stay as they are.
+fn insert(open: &mut Open, request: ExecuteRequest, input: &[u8], capacity: usize) -> Result<Reply, Refused> {
+    let view = open.views.get(&request.view).ok_or(Refused::status(NtStatus::INVALID_HANDLE))?;
+    let given = values(input, request.count)?;
+    let [name] = &view.plan.tables[..] else { return whole(outcome(reason::REFUSED_ROW), capacity) };
+    let name = name.clone();
+    if given.len() > view.plan.output.len() {
+        return whole(outcome(reason::REFUSED_ROW), capacity);
+    }
+    let columns: Vec<usize> = view.plan.output.iter().map(|r| r.column).collect();
+    if let Err(why) = load(open, &name) {
+        return whole(outcome(why), capacity);
+    }
+    let schema = &open.schema[&name];
+    let mut row = vec![Value::Null; schema.columns.len()];
+    for (value, column) in given.into_iter().zip(columns) {
+        row[column] = value;
+    }
+    for (value, (record, _)) in row.iter_mut().zip(&schema.columns) {
+        let Some(fits) = fit(std::mem::replace(value, Value::Null), record) else {
+            return whole(outcome(reason::REFUSED_ROW), capacity);
+        };
+        *value = fits;
+    }
+    let table = open.tables.get_mut(&name).expect("loaded above");
+    if table.rows.iter().any(|r| schema.keys.iter().all(|&k| r[k] == row[k])) {
+        return whole(outcome(reason::REFUSED_ROW), capacity);
+    }
+    let reply = whole(outcome(reason::OK), capacity)?;
+    table.rows.push(row);
+    Ok(reply)
+}
+
+/// `value` as `column` holds it: an integer column takes a string of
+/// digits, a string column an integer as text (both inferred, from the
+/// record functions, which read a field either way). `None` when the column
+/// does not take it.
+fn fit(value: Value, column: &ColumnRecord) -> Option<Value> {
+    let int = |i: i32| match column.kind {
+        column_kind::INT16 => i16::try_from(i).is_ok().then_some(Value::Int(i)),
+        _ => Some(Value::Int(i)),
+    };
+    match (value, column.kind) {
+        (Value::Null, _) => (column.flags & column_flags::NULLABLE != 0).then_some(Value::Null),
+        (_, column_kind::BINARY) => None,
+        (Value::Int(i), column_kind::STRING) => Some(Value::Str(i.to_string())),
+        (Value::Str(s), column_kind::STRING) => Some(Value::Str(s)),
+        (Value::Int(i), _) => int(i),
+        (Value::Str(s), _) => int(s.parse().ok()?),
+        (Value::Binary, _) => None,
+    }
 }
 
 fn fetch(open: &mut Open, request: FetchRequest, capacity: usize) -> Result<Reply, Refused> {

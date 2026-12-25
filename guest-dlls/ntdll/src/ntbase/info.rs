@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{ClientId, IoStatusBlock, Teb};
-use nt_types::file::{access, attribute, fs_class, info_class as ic, options as opt, share};
+use nt_types::file::{access, fs_class, info_class as ic, options as opt, share};
 use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno, narrow, wide, wide_s};
 
 use super::{code, put};
@@ -30,9 +30,10 @@ static UUIDS: AtomicU64 = AtomicU64::new(0);
 /// `EndOfFile`, `FileAttributes`, `ReparseTag`, `NumberOfLinks`, then what each
 /// class has of its own.
 ///
-/// Inferred: `EffectiveAccess` is every right; the `Lx*` members are 0 (no
-/// WSL metadata); a directory is not case sensitive, and a file has no such
-/// information.
+/// Seen through `GetFileInformationByName` (D1158): `EffectiveAccess` is every
+/// right, and the case sensitivity of a directory and a file alike is
+/// `STATUS_ACCESS_DENIED`. Inferred: the `Lx*` members are 0 (no WSL metadata),
+/// and a missing file's error comes before that refusal.
 fn stat(oa: u64, class: u32) -> Result<[u64; 13], NtStatus> {
     let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let options = opt::FILE_OPEN_REPARSE_POINT | opt::FILE_OPEN_FOR_BACKUP_INTENT;
@@ -56,6 +57,9 @@ fn described(h: u64, class: u32) -> Result<[u64; 13], NtStatus> {
             s => Err(NtStatus(s)),
         }
     };
+    if class == ic::FILE_CASE_SENSITIVE_INFORMATION {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
     let file = Sysno::NtQueryInformationFile;
     let pair = |low: u32, high: u32| u64::from(low) | u64::from(high) << 32;
     // FILE_ALL_INFORMATION: the four times, the attributes, the allocation,
@@ -65,9 +69,6 @@ fn described(h: u64, class: u32) -> Result<[u64; 13], NtStatus> {
     let mut tag = [0u32; 2];
     query(file, ic::FILE_ATTRIBUTE_TAG_INFORMATION, addr_of(&mut tag), 8)?;
     let mut out = [0u64; 13];
-    if class == ic::FILE_CASE_SENSITIVE_INFORMATION {
-        return if tag[0] & attribute::DIRECTORY == 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(out) };
-    }
     out[0] = all[8];
     out[1..5].copy_from_slice(&all[..4]);
     out[5..7].copy_from_slice(&all[5..7]);

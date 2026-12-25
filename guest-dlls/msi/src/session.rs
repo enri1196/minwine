@@ -25,6 +25,8 @@ use crate::{
 
 pub(crate) type Install = State<ProcessHeap>;
 
+/// `ERROR_DIRECTORY`.
+const ERROR_DIRECTORY: u32 = 267;
 /// `MSICONDITION_FALSE`.
 const MSICONDITION_FALSE: u32 = 0;
 
@@ -32,7 +34,7 @@ const MSICONDITION_FALSE: u32 = 0;
 /// state untouched) when the handle table is full.
 pub(crate) fn open(state: &mut Install) -> Option<u32> {
     let package = package_of_install();
-    let h = insert(Object::Session { package, state: None, link: None });
+    let h = insert(Object::Session { package, state: None, link: None, opened: None });
     if h == 0 {
         return None;
     }
@@ -49,7 +51,7 @@ pub(crate) fn open(state: &mut Install) -> Option<u32> {
 /// with `package` opened here: its handle, or `None` when the handle table
 /// is full.
 pub(crate) fn open_remote(link: Link, package: u64) -> Option<u32> {
-    let h = insert(Object::Session { package, state: None, link: Some(link) });
+    let h = insert(Object::Session { package, state: None, link: Some(link), opened: None });
     (h != 0).then_some(h)
 }
 
@@ -76,6 +78,12 @@ pub(crate) enum Ask<'a> {
     Feature(&'a str),
     /// A component's, the same.
     Component(&'a str),
+    /// A directory's target path.
+    TargetPath(&'a str),
+    /// Move a directory: the Windows error.
+    SetTargetPath(&'a str, &'a str),
+    /// Ask for an `INSTALLSTATE` of a feature: the Windows error.
+    SetFeature(&'a str, u32),
 }
 
 pub(crate) struct Answer {
@@ -119,7 +127,11 @@ pub(crate) fn answer(state: &mut Install, ask: Ask<'_>) -> Answer {
         }
         // An in-script action's session has no selection, as it has no
         // property or table (D935, inferred for these two).
-        Ask::Feature(_) | Ask::Component(_) if state.deferred.is_some() => ERROR_INVALID_HANDLE,
+        Ask::Feature(_) | Ask::Component(_) | Ask::TargetPath(_) | Ask::SetTargetPath(..) | Ask::SetFeature(..)
+            if state.deferred.is_some() =>
+        {
+            ERROR_INVALID_HANDLE
+        }
         Ask::Feature(key) => {
             let costed = state.costed.as_ref().filter(|c| c.finalized);
             let row = costed.and_then(|c| c.features.iter().find(|f| f.key.as_slice() == key.as_bytes()));
@@ -132,8 +144,27 @@ pub(crate) fn answer(state: &mut Install, ask: Ask<'_>) -> Answer {
             let s = row.map(|c| (c.selection.installed.value(), c.selection.action.value()));
             states(&mut text, s, ERROR_UNKNOWN_COMPONENT)
         }
+        Ask::TargetPath(key) => match state.directory_path(key).filter(|_| has_directory(state, key)) {
+            Some(path) => {
+                text.extend_from_slice(&path);
+                ERROR_SUCCESS
+            }
+            None => ERROR_DIRECTORY,
+        },
+        Ask::SetTargetPath(key, path) if has_directory(state, key) => {
+            msi_install::actions::set_target_path(state, key, path);
+            ERROR_SUCCESS
+        }
+        Ask::SetTargetPath(..) => ERROR_DIRECTORY,
+        Ask::SetFeature(key, wanted) => msi_install::driven::set_feature_state(state, key, wanted as i32),
     };
     Answer { code, text }
+}
+
+/// Whether the Directory table has `key`, after `CostFinalize`.
+fn has_directory(state: &Install, key: &str) -> bool {
+    let costed = state.costed.as_ref().filter(|c| c.finalized);
+    costed.is_some_and(|c| c.directories.iter().any(|d| d.key.as_slice() == key.as_bytes()))
 }
 
 /// A selection as an answer's text: the installed state and the action,
@@ -459,6 +490,77 @@ pub extern "system" fn MsiGetComponentStateW(h: u32, component: Ptr, installed: 
 /// `MsiGetComponentStateA`: [`MsiGetComponentStateW`] with an ANSI name.
 pub extern "system" fn MsiGetComponentStateA(h: u32, component: Ptr, installed: Ptr, action: Ptr) -> u32 {
     selection(h, text::ansi_in(nt_types::wide(component)), installed, action, |n| Ask::Component(n))
+}
+
+fn target_path(h: u32, folder: Option<Wide>, buf: u64, count: u64, ansi: bool) -> u32 {
+    let folder = match utf8(folder) {
+        Ok(n) => n,
+        Err(e) => return e,
+    };
+    if buf != 0 && count == 0 {
+        return ERROR_INVALID_PARAMETER;
+    }
+    let Some(path) = ask(h, Ask::TargetPath(as_str(&folder))) else { return ERROR_INVALID_HANDLE };
+    if path.code != ERROR_SUCCESS {
+        return path.code;
+    }
+    let Some(w) = text::wide_of_utf8(&path.text) else { return ERROR_NOT_ENOUGH_MEMORY };
+    if ansi { text::out_a(&w, buf, count) } else { text::out_w(&w, buf, count) }
+}
+
+/// `UINT MsiGetTargetPathW(MSIHANDLE hInstall, LPCWSTR szFolder, LPWSTR
+/// szPathBuf, LPDWORD pcchPathBuf)`: where a folder of the Directory table
+/// is installed, with its `\`, with the `ERROR_MORE_DATA` protocol (Learn).
+/// `ERROR_DIRECTORY` for a folder the table lacks, and before
+/// `CostFinalize` (inferred).
+pub extern "system" fn MsiGetTargetPathW(h: u32, folder: Ptr, buf: Ptr, count: Ptr) -> u32 {
+    target_path(h, text::wide_in(nt_types::wide(folder)), nt_types::wide(buf), nt_types::wide(count), false)
+}
+
+/// `MsiGetTargetPathA`: [`MsiGetTargetPathW`] with ANSI strings.
+pub extern "system" fn MsiGetTargetPathA(h: u32, folder: Ptr, buf: Ptr, count: Ptr) -> u32 {
+    target_path(h, text::ansi_in(nt_types::wide(folder)), nt_types::wide(buf), nt_types::wide(count), true)
+}
+
+fn set_target_path(h: u32, folder: Option<Wide>, path: Option<Wide>) -> u32 {
+    let (folder, path) = match (utf8(folder), utf8(path)) {
+        (Ok(f), Ok(p)) => (f, p),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    ask(h, Ask::SetTargetPath(as_str(&folder), as_str(&path))).map_or(ERROR_INVALID_HANDLE, |a| a.code)
+}
+
+/// `UINT MsiSetTargetPathW(MSIHANDLE hInstall, LPCWSTR szFolder, LPCWSTR
+/// szFolderPath)`: move a folder of the Directory table, and the ones below
+/// it (Learn). `ERROR_DIRECTORY` as for [`MsiGetTargetPathW`]. Whether the
+/// path can be written is not checked (D1198).
+pub extern "system" fn MsiSetTargetPathW(h: u32, folder: Ptr, path: Ptr) -> u32 {
+    set_target_path(h, text::wide_in(nt_types::wide(folder)), text::wide_in(nt_types::wide(path)))
+}
+
+/// `MsiSetTargetPathA`: [`MsiSetTargetPathW`] with ANSI strings.
+pub extern "system" fn MsiSetTargetPathA(h: u32, folder: Ptr, path: Ptr) -> u32 {
+    set_target_path(h, text::ansi_in(nt_types::wide(folder)), text::ansi_in(nt_types::wide(path)))
+}
+
+fn set_feature_state(h: u32, feature: Option<Wide>, state: i32) -> u32 {
+    match utf8(feature) {
+        Ok(f) => ask(h, Ask::SetFeature(as_str(&f), state as u32)).map_or(ERROR_INVALID_HANDLE, |a| a.code),
+        Err(e) => e,
+    }
+}
+
+/// `UINT MsiSetFeatureStateW(MSIHANDLE hInstall, LPCWSTR szFeature,
+/// INSTALLSTATE iState)`: ask for a state of a feature; its components and
+/// the features above and below it follow (Learn). `ERROR_UNKNOWN_FEATURE`
+/// as for [`MsiGetFeatureStateW`].
+pub extern "system" fn MsiSetFeatureStateW(h: u32, feature: Ptr, state: i32) -> u32 {
+    set_feature_state(h, text::wide_in(nt_types::wide(feature)), state)
+}
+
+/// `MsiSetFeatureStateA`: [`MsiSetFeatureStateW`] with an ANSI name.
+pub extern "system" fn MsiSetFeatureStateA(h: u32, feature: Ptr, state: i32) -> u32 {
+    set_feature_state(h, text::ansi_in(nt_types::wide(feature)), state)
 }
 
 fn evaluate(h: u32, condition: Option<Wide>) -> u32 {

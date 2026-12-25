@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1208
 - **Superseded by:** —
 
 **Context.** The fixture's first native run is r1: run 45788996679 from

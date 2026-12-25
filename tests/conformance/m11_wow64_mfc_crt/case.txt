@@ -1,0 +1,8 @@
+# D1176: m11_mfc_crt in a 32-bit process, over the i686 ucrtbase.dll
+# (tests/guest-progs/m11_wow64_mfc_crt.c); the golden is the 64-bit case's.
+exe = m11_wow64_mfc_crt.exe
+since = M11
+golden-of = m11_mfc_crt
+compare = exit stdout
+timeout-seconds = 60
+profiles = no-display
