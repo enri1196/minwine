@@ -50,3 +50,37 @@ the `FailureActions` value.
 
 `CreateServiceEx` and `EnumServiceGroupW` are left out: no header or Learn
 page gives their parameters.
+
+## The LSA
+
+The policy database is kept under `HKLM\SOFTWARE\minwine\LSA`: `Accounts`
+has a key for each SID, `Secrets` one for each private data name (the SHA-256
+of the name in upper case), `Policy` the policy's descriptor. The prototypes
+Learn does not have come from phnt's `ntlsa.h`. Names, SIDs and privileges are
+those the `Lookup*` functions already know.
+
+**Private data is encrypted by the prefix's own DPAPI (D959), whose keys lie
+in the same prefix.** Whoever can read the prefix can read it. Windows
+protects it with a key that only the system can read.
+
+| limit | what is missing |
+|---|---|
+| `lsa-accounts` | Windows' default accounts and their rights: the database starts empty |
+| `lsa-rights` | a right given to an account changes no token and no logon; a privilege's attributes are not stored |
+| `lsa-handles` | at most 256 open handles in a process |
+| `lsa-names` | no domains, no other computer |
+| `lsa-mappings` | `LsaManageSidNameMapping`: `STATUS_INVALID_PARAMETER`, its failure on Learn |
+| `lsa-classes` | the obsolete policy classes, and every change but the server role: `STATUS_NOT_IMPLEMENTED` |
+
+Inferred: another computer is `RPC_NT_SERVER_UNAVAILABLE`; a NULL pointer or
+a counted string of an odd length is `STATUS_INVALID_PARAMETER`; a domain's
+relative id is all ones; an unknown SID of this computer's domain is named by
+eight hexadecimal digits; the case of a private data name does not matter;
+`LsaDelete` closes the handle; the default descriptors; `LsaOpenPolicySce` is
+`LsaOpenPolicy`; the workgroup is `WORKGROUP`; the EFS and Kerberos policies
+are `STATUS_OBJECT_NAME_NOT_FOUND`; an undefined system access bit is refused;
+`LsaNtStatusToWinError` gives the Win32 error of the same name for the six
+statuses it did not know.
+
+`LsaProfileDeleted` and `LsaValidateProcUniqueLuid` are left out: no header or
+Learn page gives their parameters.

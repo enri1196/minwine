@@ -99,6 +99,7 @@ pub mod heap;
 pub mod idn;
 pub mod image_sum;
 pub mod localename;
+pub mod lsa;
 pub mod md4;
 pub mod md5;
 pub mod mem;

@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, PTR_BYTES, addr_of};
 
 use crate::Sub;
-use crate::imports::{self as k, ProcessHeap};
-use crate::keyset::{Part, units};
+use crate::imports::{self as k, LocalBlock, ProcessHeap};
+use crate::keyset::{self, Part};
 
 pub type Units = Vec<u16, ProcessHeap>;
 pub type Bytes = Vec<u8, ProcessHeap>;
@@ -53,6 +53,34 @@ pub fn copy_units(s: &[u16]) -> Result<Units, u32> {
     v.try_reserve_exact(s.len()).map_err(|_| NO_MEMORY)?;
     v.extend_from_slice(s);
     Ok(v)
+}
+
+/// `n` units of the program at `p`.
+pub fn units(p: u64, n: usize) -> Result<Units, u32> {
+    chars(p, false, n)
+}
+
+/// `n` characters of the program at `p`, ANSI (code page 1252) or UTF-16.
+pub fn chars(p: u64, ansi: bool, n: usize) -> Result<Units, u32> {
+    let mut v = new_units();
+    v.try_reserve_exact(n).map_err(|_| NO_MEMORY)?;
+    v.extend((0..n).map(|i| unit(p, i, ansi)));
+    Ok(v)
+}
+
+/// A registry key's name for something whose own may be too long for one or
+/// hold a `\\`: the SHA-256, in hexadecimal, of the name in upper case.
+/// `None` without memory.
+pub fn hashed(name: &[u16]) -> Option<[u16; 64]> {
+    let mut b = new_bytes();
+    b.try_reserve_exact(2 * name.len()).ok()?;
+    b.extend(name.iter().flat_map(|&u| rtl::case::upcase(u).to_le_bytes()));
+    let mut hash = [0u8; 32];
+    cng::hash::HashAlg::Sha256.digest(&[&b], &mut hash);
+    let mut text = [0; 64];
+    let digits = hash.iter().flat_map(|&h| [h >> 4, h & 15]);
+    text.iter_mut().zip(digits).for_each(|(t, d)| *t = b"0123456789abcdef"[usize::from(d)].into());
+    Some(text)
 }
 
 /// The unit at index `i` of a string of a program: ANSI (code page 1252,
@@ -132,12 +160,15 @@ impl Name {
 /// An open registry key.
 pub struct Key(Sub);
 
-const KEY_READ: u32 = 0x2_0119;
-const KEY_WRITE: u32 = 0x2_0106;
+const KEY_WOW64_64KEY: u32 = 0x100;
+/// Programs of either width share what is stored here: both have the 64-bit
+/// view.
+const KEY_READ: u32 = 0x2_0019 | KEY_WOW64_64KEY;
+const KEY_WRITE: u32 = 0x2_0006 | KEY_WOW64_64KEY;
 
 impl Key {
     pub fn open(root: u64, path: &[Part], write: bool) -> Result<Key, u32> {
-        let p = units(path).ok_or(NO_MEMORY)?;
+        let p = keyset::units(path).ok_or(NO_MEMORY)?;
         let mut h = 0u64;
         let access = KEY_READ | if write { KEY_WRITE } else { 0 };
         match k::RegOpenKeyExW(root, p.as_ptr() as u64, 0, access, addr_of(&mut h)) {
@@ -148,7 +179,7 @@ impl Key {
 
     /// The key, made when it is not there, and whether it was made.
     pub fn create(root: u64, path: &[Part]) -> Result<(Key, bool), u32> {
-        let p = units(path).ok_or(NO_MEMORY)?;
+        let p = keyset::units(path).ok_or(NO_MEMORY)?;
         let (mut h, mut disposition) = (0u64, 0u32);
         let (out, d) = (addr_of(&mut h), addr_of(&mut disposition));
         match k::RegCreateKeyExW(root, p.as_ptr() as u64, 0, 0, 0, KEY_READ | KEY_WRITE, 0, out, d) {
@@ -263,11 +294,13 @@ impl Key {
 
 /// Delete a key and all below it.
 pub fn delete_tree(root: u64, path: &[Part]) -> Result<(), u32> {
-    let p = units(path).ok_or(NO_MEMORY)?;
-    match k::RegDeleteTreeW(root, p.as_ptr() as u64) {
-        0 => Ok(()),
-        e => Err(e),
-    }
+    let ok = |e| if e == 0 { Ok(()) } else { Err(e) };
+    // `RegDeleteTreeW` with a path has no way to name the 64-bit view.
+    let k = Key::open(root, path, true)?;
+    ok(k::RegDeleteTreeW(k.0.h, 0))?;
+    drop(k);
+    let p = keyset::units(path).ok_or(NO_MEMORY)?;
+    ok(k::RegDeleteKeyExW(root, p.as_ptr() as u64, KEY_WOW64_64KEY, 0))
 }
 
 /// An answer of structures and the strings and data they point to, made
@@ -277,11 +310,21 @@ pub fn delete_tree(root: u64, path: &[Part]) -> Result<(), u32> {
 pub struct Pack {
     head: Bytes,
     tail: Bytes,
-    /// Where in `head` a pointer is, and what in `tail` it points to.
-    links: Vec<(usize, usize), ProcessHeap>,
+    /// Where in `head` a pointer is, and what it points to.
+    links: Vec<(usize, Target), ProcessHeap>,
     ansi: bool,
     failed: bool,
 }
+
+/// An offset in a [`Pack`]'s structures or in its strings.
+#[derive(Clone, Copy)]
+enum Target {
+    Head(usize),
+    Tail(usize),
+}
+
+/// A pointer in a [`Pack`] to a structure that comes later in it.
+pub struct Later(usize);
 
 /// A [`Pack`] as it was, to take back what was added since.
 #[derive(Clone, Copy)]
@@ -317,6 +360,22 @@ impl Pack {
         self
     }
 
+    pub fn u8(&mut self, v: u8) -> &mut Pack {
+        self.head(&[v]);
+        self
+    }
+
+    pub fn u16(&mut self, v: u16) -> &mut Pack {
+        self.align(2).head(&v.to_le_bytes());
+        self
+    }
+
+    /// Bytes in the structure itself.
+    pub fn raw(&mut self, b: &[u8]) -> &mut Pack {
+        self.head(b);
+        self
+    }
+
     pub fn u32(&mut self, v: u32) -> &mut Pack {
         self.align(4).head(&v.to_le_bytes());
         self
@@ -338,12 +397,47 @@ impl Pack {
         self.align(PTR_BYTES as usize);
         let gap = self.tail.len().next_multiple_of(align) - self.tail.len();
         self.tail(&[0; 8][..gap]);
+        self.point(self.head.len(), Target::Tail(self.tail.len()));
+        self.null();
+    }
+
+    fn point(&mut self, from: usize, to: Target) {
         if self.links.try_reserve(1).is_err() {
             self.failed = true;
         } else {
-            self.links.push((self.head.len(), self.tail.len()));
+            self.links.push((from, to));
         }
+    }
+
+    /// A pointer that is NULL unless [`Pack::here`] follows.
+    pub fn later(&mut self) -> Later {
+        self.align(PTR_BYTES as usize);
+        let at = Later(self.head.len());
         self.null();
+        at
+    }
+
+    /// The pointer `at` is to the structure added next.
+    pub fn here(&mut self, at: Later) {
+        self.align(PTR_BYTES as usize);
+        self.point(at.0, Target::Head(self.head.len()));
+    }
+
+    /// A `UNICODE_STRING`, whose string has a NUL that `Length` does not
+    /// count. One too long for it fails.
+    pub fn counted(&mut self, s: &[u16]) -> &mut Pack {
+        let n = u16::try_from(2 * s.len()).ok().filter(|&n| n < u16::MAX - 1);
+        self.failed |= n.is_none();
+        let n = n.unwrap_or(0);
+        self.align(PTR_BYTES as usize).u16(n).u16(n + 2).string(s)
+    }
+
+    /// The same for ASCII text.
+    pub fn counted_text(&mut self, s: &str) -> &mut Pack {
+        let mut w = [0u16; 128];
+        self.failed |= s.len() > w.len();
+        w.iter_mut().zip(s.bytes()).for_each(|(w, b)| *w = b.into());
+        self.counted(&w[..s.len().min(128)])
     }
 
     fn units(&mut self, s: &[u16]) {
@@ -398,8 +492,19 @@ impl Pack {
         GuestSlice::new(GuestPtr::<u8>::new(at), self.head.len()).copy_from(&self.head);
         GuestSlice::new(GuestPtr::<u8>::new(strings), self.tail.len()).copy_from(&self.tail);
         for &(from, to) in &self.links {
-            ptr::write_ptr(at + from as u64, strings + to as u64);
+            let to = match to {
+                Target::Head(o) => at + o as u64,
+                Target::Tail(o) => strings + o as u64,
+            };
+            ptr::write_ptr(at + from as u64, to);
         }
+    }
+
+    /// The answer in a `LocalAlloc` block of its own.
+    pub fn give(&self) -> Result<LocalBlock, u32> {
+        let b = LocalBlock::new(self.size()?.max(1) as u64).ok_or(NO_MEMORY)?;
+        self.write(b.addr());
+        Ok(b)
     }
 }
 
