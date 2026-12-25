@@ -139,11 +139,11 @@ fn what_a_token_says_of_itself() {
     // TOKEN_GROUPS_AND_PRIVILEGES: the groups, no restricting SID, five
     // privileges.
     assert_eq!(t.ask(h, tc::GROUPS_AND_PRIVILEGES), NtStatus::SUCCESS);
-    assert_eq!([0, 16, 32, 36].map(|o| t.word(INFO + o)), [groups.len() as u32, 0, 5, 60]);
-    let first = t.m.read_u64(t.m.read_u64(INFO + 8).unwrap()).unwrap();
-    assert_eq!(t.sid_at(first), groups[0].0);
-    assert_eq!(t.m.read_u64(INFO + 24).unwrap(), 0);
-    assert_eq!(t.word(t.m.read_u64(INFO + 40).unwrap()), 19);
+    let all = t.m.read_pod(GuestPtr::<nt_types::token::TokenGroupsAndPrivileges>::new(INFO)).unwrap();
+    assert_eq!((all.sid_count, all.restricted_sid_count, all.restricted_sids), (groups.len() as u32, 0, 0));
+    assert_eq!((all.privilege_count, all.privilege_length), (5, 60));
+    assert_eq!(t.sid_at(t.m.read_u64(all.sids).unwrap()), groups[0].0);
+    assert_eq!(t.word(all.privileges), 19);
 
     for (class, want) in [
         (tc::TYPE, 1),
