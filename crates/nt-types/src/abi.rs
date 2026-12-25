@@ -192,10 +192,10 @@ pub use file::{
     FileBasicInformation, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
     FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
     FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
-    FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
-    FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
-    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
-    FileZeroDataInformation, SymlinkReparseHeader,
+    FileIdInformation, FileMailslotQueryInformation, FileNameInformation, FileNamesInformation,
+    FileNetworkOpenInformation, FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation,
+    FilePipeLocalInformation, FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation,
+    FileStandardInformation, FileStreamInformation, FileZeroDataInformation, SymlinkReparseHeader,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -210,8 +210,8 @@ pub(crate) use file::{
 #[cfg(target_pointer_width = "32")]
 pub use file::{
     DuplicateExtentsData, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
-    FileFullDirInformation, FilePipeInformation, FilePipeLocalInformation, FilePipePeekBuffer, FilePipeWaitForBuffer,
-    FileRenameInformation, FileStreamInformation, SymlinkReparseHeader,
+    FileFullDirInformation, FileMailslotQueryInformation, FilePipeInformation, FilePipeLocalInformation,
+    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStreamInformation, SymlinkReparseHeader,
 };
 #[cfg(target_pointer_width = "64")]
 pub use firmware::{

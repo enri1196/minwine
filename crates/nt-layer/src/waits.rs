@@ -30,16 +30,18 @@ use nt_abi::{EventOp, NtReply, ObjectAttributes, Output, SyncKind, SyncParams};
 use nt_types::abi::{
     ClientId, EventBasicInformation, MutantBasicInformation, MutantOwnerInformation, Plain, SemaphoreBasicInformation,
 };
-use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, OBJ_VALID_ATTRIBUTES, access::SYNCHRONIZE};
+use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, access::SYNCHRONIZE};
 use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
 
-use crate::family::ObjState;
+use crate::base::names::{Known, TRIES, catalog_name, full_name, object_at};
+pub(crate) use crate::base::names::{Use, object_name};
+use crate::family::{Family, Guard, ObjId, ObjState};
 use crate::handles::Entry;
 use crate::sync::{
     Engine, MAX_WAIT_OBJECTS, ReadySource, Signal, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec, Woken,
 };
-use crate::{Access, CallCtx, NtLayer, Object, vfs};
+use crate::{Access, CallCtx, NtLayer, Object};
 
 /// An event, mutex, semaphore or timer, as handles see it.
 #[derive(Debug)]
@@ -67,6 +69,23 @@ pub(crate) enum Named {
     GpuShared(Arc<crate::gpushare::SharedGpuObject>),
     /// A keyed event (D978).
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
+    /// An object directory or symbolic link (D1300).
+    Base(Arc<crate::base::BaseObject>),
+}
+
+impl Named {
+    /// The object, as a handle has it.
+    pub(crate) fn object(self) -> Object {
+        match self {
+            Named::Sync(o) => Object::Sync(o),
+            Named::Section(o) => Object::Section(o),
+            Named::Port(o) => Object::IoCompletion(o),
+            Named::Job(o) => Object::Job(o),
+            Named::GpuShared(o) => Object::GpuShared(o),
+            Named::KeyedEvent(o) => Object::KeyedEvent(o),
+            Named::Base(o) => Object::Base(o),
+        }
+    }
 }
 
 /// A namespace entry, held weakly.
@@ -78,6 +97,7 @@ enum WeakNamed {
     Job(Weak<crate::jobs::Job>),
     GpuShared(Weak<crate::gpushare::SharedGpuObject>),
     KeyedEvent(Weak<crate::keyed::KeyedEvent>),
+    Base(Weak<crate::base::BaseObject>),
 }
 
 impl WeakNamed {
@@ -89,6 +109,7 @@ impl WeakNamed {
             WeakNamed::Job(w) => w.upgrade().map(Named::Job),
             WeakNamed::GpuShared(w) => w.upgrade().map(Named::GpuShared),
             WeakNamed::KeyedEvent(w) => w.upgrade().map(Named::KeyedEvent),
+            WeakNamed::Base(w) => w.upgrade().map(Named::Base),
         }
     }
 
@@ -100,6 +121,7 @@ impl WeakNamed {
             WeakNamed::Job(w) => w.strong_count() > 0,
             WeakNamed::GpuShared(w) => w.strong_count() > 0,
             WeakNamed::KeyedEvent(w) => w.strong_count() > 0,
+            WeakNamed::Base(w) => w.strong_count() > 0,
         }
     }
 }
@@ -137,58 +159,63 @@ impl Names {
             Named::Job(j) => WeakNamed::Job(Arc::downgrade(j)),
             Named::GpuShared(o) => WeakNamed::GpuShared(Arc::downgrade(o)),
             Named::KeyedEvent(k) => WeakNamed::KeyedEvent(Arc::downgrade(k)),
+            Named::Base(o) => WeakNamed::Base(Arc::downgrade(o)),
         };
         self.map.insert(name.to_string(), weak);
         Ok(())
     }
+
+    /// The objects there are, by full name.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (&str, Named)> {
+        self.map.iter().filter_map(|(name, w)| Some((name.as_str(), w.upgrade()?)))
+    }
+
+    /// The object stays, but not under `name`.
+    pub(crate) fn forget(&mut self, name: &str) {
+        self.map.remove(name);
+    }
 }
 
-/// The event, mutex or semaphore called `name` in the family catalog (D273),
-/// or with `make` a new one of that state when there is none; true if it was
-/// made. It is imported with a reference for this member, and entered in this
-/// process's table so that later lookups find the same object. `None` without
-/// a family, or without the name and `make`.
-///
-/// Lookup, creation and reference are one step under the arena lock (D1257):
-/// members that create one name at the same time get one object, and none can
-/// go away between being found and being referenced.
-///
-/// `STATUS_OBJECT_TYPE_MISMATCH`: the name is of another type, a section.
-fn family_named(
-    b: &mut NtLayer,
-    name: &str,
-    ci: bool,
-    make: Option<ObjState>,
-) -> Result<Option<(Arc<SyncHandle>, bool)>, NtStatus> {
+/// A name in the family catalog (D273), as a local named object. `None` without
+/// a family or the name; `STATUS_OBJECT_TYPE_MISMATCH` for another kind of
+/// object.
+fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, NtStatus> {
     let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
-    let units: Vec<u16> = name.encode_utf16().collect();
-    let g = fam.lock();
-    let (fid, state, made) = match (fam.lookup_name(&g, &units, ci), make) {
-        (Some(fid), _) => (fid, fam.state(&g, fid).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?, false),
-        (None, Some(state)) => (fam.create_object(&g, state)?, state, true),
-        (None, None) => return Ok(None),
+    let units = catalog_name(name);
+    let h = {
+        let g = fam.lock();
+        let Some(fid) = fam.lookup_name(&g, &units, ci) else { return Ok(None) };
+        take(b, &fam, &g, fid, name)?
     };
-    let kind = match state {
-        ObjState::Event { .. } => SyncKind::Event,
-        ObjState::Mutex { .. } => SyncKind::Mutant,
-        ObjState::Semaphore { .. } => SyncKind::Semaphore,
-        // Port names stay in their process (D273).
-        ObjState::Port { .. } => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    entered(b, h).map(Some)
+}
+
+/// The family's event, mutex or semaphore `fid`, which was looked up as `name`
+/// under the lock `g`: imported with a reference for this member under the same
+/// hold, so that it cannot go away between being found and being referenced
+/// (D1257). [`entered`] is to follow, without the lock.
+fn take(b: &NtLayer, fam: &Family, g: &Guard<'_>, fid: ObjId, name: &str) -> Result<Arc<SyncHandle>, NtStatus> {
+    let kind = match fam.state(g, fid) {
+        Ok(ObjState::Event { .. }) if fam.mark(g, fid) == 0 => SyncKind::Event,
+        Ok(ObjState::Mutex { .. }) => SyncKind::Mutant,
+        Ok(ObjState::Semaphore { .. }) => SyncKind::Semaphore,
+        // A section, a directory or a link; port names stay in their process
+        // (D273).
+        Ok(_) | Err(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
-    if made {
-        if let Err(s) = fam.insert_name(&g, &units, fid) {
-            fam.release_with(&g, fid);
-            return Err(s);
-        }
-    } else {
-        fam.add_ref(&g, fid, fam.member());
+    fam.add_ref(g, fid, fam.member());
+    // The name it was given, which may differ in case.
+    let name = full_name(name, &fam.name_and_text(g, fid).0);
+    let obj = b.engine.import_with(g, fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+    Ok(Arc::new(SyncHandle { kind, obj, name: Some(name), timer: None }))
+}
+
+/// Enter `h` in this process's table, so that later lookups find the same object.
+fn entered(b: &mut NtLayer, h: Arc<SyncHandle>) -> Result<Named, NtStatus> {
+    if let Some(name) = &h.name {
+        b.names.insert(name, Named::Sync(h.clone()))?;
     }
-    let obj = b.engine.import_with(&g, fid);
-    drop(g);
-    let obj = obj.map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-    let h = Arc::new(SyncHandle { kind, obj, name: Some(name.to_string()), timer: None });
-    b.names.insert(name, Named::Sync(h.clone()))?;
-    Ok(Some((h, made)))
+    Ok(Named::Sync(h))
 }
 
 /// Enter this process's live named events, mutexes and semaphores in its
@@ -206,7 +233,7 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         .collect();
     for (name, s) in named {
         let fid = b.engine.promote(&s.obj)?;
-        let units: Vec<u16> = name.encode_utf16().collect();
+        let units = catalog_name(&name);
         let g = fam.lock();
         fam.insert_name(&g, &units, fid)?;
     }
@@ -222,9 +249,20 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         })
         .collect();
     let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
+    // Object directories and links (D1300), but not a private namespace that
+    // was deleted.
+    for (name, n) in b.names.all() {
+        if let Named::Base(o) = n
+            && o.path() == Some(name)
+        {
+            crate::base::names::enter(b, &o, false, |_, _, _| ())?;
+        }
+    }
     for (name, s) in sections {
-        let units: Vec<u16> = name.encode_utf16().collect();
-        s.core.enter_family(&fam, &units)?;
+        let units = catalog_name(&name);
+        if s.core.enter_family(&fam, &units, false, |_, _| ())?.is_some() {
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
     }
     Ok(())
 }
@@ -237,44 +275,6 @@ pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
         SyncKind::Semaphore => &semaphore::MAPPING,
         SyncKind::Timer => &timer::MAPPING,
     }
-}
-
-/// The NT name of a named object: `None` for an unnamed one (no name, or
-/// an empty one).
-pub(crate) fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
-    if oa.attributes & !OBJ_VALID_ATTRIBUTES != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    if oa.root != Handle::NULL {
-        // There are no directory objects for a name to be relative to.
-        if !oa.root.is_pseudo() {
-            b.handles.get(oa.root)?;
-        }
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-    }
-    let Some(units) = oa.name.as_deref().filter(|n| !n.is_empty()) else { return Ok(None) };
-    let name = vfs::utf16_name(units)?;
-    if !name.starts_with('\\') {
-        return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
-    }
-    for dir in [sync::GLOBAL_OBJECTS, sync::SESSION_OBJECTS] {
-        let n = dir.len();
-        if name.len() >= n && name.is_char_boundary(n) && name[..n].eq_ignore_ascii_case(dir) {
-            let leaf = &name[n..];
-            if leaf.is_empty() {
-                return Err(NtStatus::OBJECT_NAME_INVALID);
-            }
-            if leaf.contains('\\') {
-                return Err(NtStatus::OBJECT_PATH_NOT_FOUND);
-            }
-            return Ok(Some(format!("{dir}{leaf}")));
-        }
-        if name.eq_ignore_ascii_case(dir.trim_end_matches('\\')) {
-            // The directory itself.
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        }
-    }
-    Err(NtStatus::OBJECT_PATH_NOT_FOUND)
 }
 
 pub(crate) fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
@@ -291,6 +291,25 @@ pub(crate) fn create(
     object: Option<&ObjectAttributes>,
     params: SyncParams,
 ) -> Result<NtReply, NtStatus> {
+    for _ in 0..TRIES {
+        if let Some(r) = try_create(b, ctx, kind, handle_out, access, object, params)? {
+            return Ok(r);
+        }
+    }
+    Err(NtStatus::OBJECT_NAME_COLLISION)
+}
+
+/// [`create`] once: `None` when another member made a directory or link of the
+/// name meanwhile.
+fn try_create(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    kind: SyncKind,
+    handle_out: guest_mem::GuestPtr<Handle>,
+    access: u32,
+    object: Option<&ObjectAttributes>,
+    params: SyncParams,
+) -> Result<Option<NtReply>, NtStatus> {
     match params {
         SyncParams::Event { event_type, .. } if event_type > event::SYNCHRONIZATION => {
             return Err(NtStatus::INVALID_PARAMETER);
@@ -301,50 +320,84 @@ pub(crate) fn create(
         _ => {}
     }
     let attributes = object.map_or(0, |o| o.attributes);
-    let name = match object {
-        Some(o) => object_name(b, o)?,
-        None => None,
+    let (name, known) = match object {
+        Some(o) => object_at(b, o, Use::Create)?.map_or((None, Known::Nothing), |(n, k)| (Some(n), k)),
+        None => (None, Known::Nothing),
     };
     let granted = mapping(kind).map(access);
     let ci = attributes & OBJ_CASE_INSENSITIVE != 0;
-    let open_if = attributes & sync::OBJ_OPENIF != 0;
-    // A named event, mutex or semaphore in a family member is a family
-    // object with a catalog entry (D273); a timer stays in this process.
-    let state = match params {
-        SyncParams::Event { event_type, signaled } => {
-            Some(ObjState::Event { manual: event_type == event::NOTIFICATION, signaled })
-        }
-        SyncParams::Mutant { initial_owner: true } => Some(ObjState::Mutex { owner: ctx.tid, count: 1, dead: false }),
-        SyncParams::Mutant { initial_owner: false } => Some(ObjState::Mutex { owner: 0, count: 0, dead: false }),
-        SyncParams::Semaphore { initial, maximum } => {
-            Some(ObjState::Semaphore { count: initial as u32, max: maximum as u32 })
-        }
-        SyncParams::Timer { .. } | SyncParams::Timer2 { .. } => None,
+    // Without OBJ_OPENIF any existing name collides; with it, only an object
+    // of the same type can be opened (the oracle).
+    if !matches!(known, Known::Nothing) && attributes & sync::OBJ_OPENIF == 0 {
+        return Err(NtStatus::OBJECT_NAME_COLLISION);
+    }
+    let found = match (known, &name) {
+        (Known::Here(o), _) => Some(o),
+        (Known::Elsewhere, Some(n)) => family_find(b, n, ci)?,
+        _ => None,
     };
-    let found = match &name {
-        Some(n) => match b.names.find(n, ci) {
-            Some(existing) => Some((existing, false)),
-            None => match family_named(b, n, ci, state) {
-                Ok(found) => found.map(|(h, made)| (Named::Sync(h), made)),
-                Err(NtStatus::OBJECT_TYPE_MISMATCH) if !open_if => return Err(NtStatus::OBJECT_NAME_COLLISION),
-                Err(s) => return Err(s),
-            },
-        },
-        None => None,
-    };
-    if let Some((object, made)) = found {
-        // Without OBJ_OPENIF any existing name collides; with it, only an
-        // object of the same type can be opened (the oracle).
-        if !made && !open_if {
-            return Err(NtStatus::OBJECT_NAME_COLLISION);
-        }
-        let object = match object {
+    let exists = |b: &mut NtLayer, existing: Named| {
+        let existing = match existing {
             Named::Sync(s) if s.kind == kind => s,
             _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
         };
-        let status = if made { NtStatus::SUCCESS } else { NtStatus::OBJECT_NAME_EXISTS };
-        let handle = b.handles.insert_entry(new_entry(Object::Sync(object), granted, attributes))?;
-        return Ok(NtReply::Handle { status, handle, handle_out, extra: Vec::new() });
+        let handle = b.handles.insert_entry(new_entry(Object::Sync(existing), granted, attributes))?;
+        let status = NtStatus::OBJECT_NAME_EXISTS;
+        Ok(Some(NtReply::Handle { status, handle, handle_out, extra: Vec::new() }))
+    };
+    if let Some(existing) = found {
+        return exists(b, existing);
+    }
+    // A named event, mutex or semaphore in a family member is a family
+    // object with a catalog entry (D273); a timer stays in this process.
+    if let Some(n) = &name
+        && let Some(fam) = b.engine.family().cloned()
+    {
+        let units = catalog_name(n);
+        let state = match params {
+            SyncParams::Event { event_type, signaled } => {
+                Some(ObjState::Event { manual: event_type == event::NOTIFICATION, signaled })
+            }
+            SyncParams::Mutant { initial_owner: true } => {
+                Some(ObjState::Mutex { owner: ctx.tid, count: 1, dead: false })
+            }
+            SyncParams::Mutant { initial_owner: false } => Some(ObjState::Mutex { owner: 0, count: 0, dead: false }),
+            SyncParams::Semaphore { initial, maximum } => {
+                Some(ObjState::Semaphore { count: initial as u32, max: maximum as u32 })
+            }
+            SyncParams::Timer { .. } | SyncParams::Timer2 { .. } => None,
+        };
+        let g = fam.lock();
+        if let Some(fid) = fam.lookup_name(&g, &units, ci) {
+            // Created by another member since the lookup above: open it, if
+            // that will do (D1257), under this lock.
+            if attributes & sync::OBJ_OPENIF == 0 {
+                return Err(NtStatus::OBJECT_NAME_COLLISION);
+            }
+            if fam.mark(&g, fid) != 0 {
+                return Ok(None);
+            }
+            let h = take(b, &fam, &g, fid, n)?;
+            drop(g);
+            let existing = entered(b, h)?;
+            return exists(b, existing);
+        }
+        if let Some(state) = state {
+            let fid = fam.create_object(&g, state)?;
+            if let Err(s) = fam.insert_name(&g, &units, fid) {
+                fam.release_with(&g, fid);
+                return Err(s);
+            }
+            drop(g);
+            let obj = b.engine.import(fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+            let h = Arc::new(SyncHandle { kind, obj, name: name.clone(), timer: None });
+            let handle = b.handles.insert_entry(new_entry(Object::Sync(h.clone()), granted, attributes))?;
+            if let Err(s) = b.names.insert(n, Named::Sync(h)) {
+                let _ = b.handles.remove(handle);
+                return Err(s);
+            }
+            return Ok(Some(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() }));
+        }
     }
     let e = &b.engine;
     // Events and semaphores of this process get the guest-side fast path
@@ -375,7 +428,7 @@ pub(crate) fn create(
         let _ = b.handles.remove(handle);
         return Err(s);
     }
-    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+    Ok(Some(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() }))
 }
 
 /// `NtOpenEvent`, `NtOpenMutant`, `NtOpenSemaphore`, `NtOpenTimer`.
@@ -386,15 +439,14 @@ pub(crate) fn open(
     access: u32,
     object: &ObjectAttributes,
 ) -> Result<NtReply, NtStatus> {
-    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let (name, known) = object_at(b, object, Use::Open)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
     let ci = object.attributes & OBJ_CASE_INSENSITIVE != 0;
-    let found = match b.names.find(&name, ci) {
-        Some(f) => f,
-        None => {
-            family_named(b, &name, ci, None)?.map(|(h, _)| Named::Sync(h)).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?
-        }
+    let found = match known {
+        Known::Here(o) => Some(o),
+        Known::Elsewhere => family_find(b, &name, ci)?,
+        Known::Nothing => None,
     };
-    let h = match found {
+    let h = match found.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)? {
         Named::Sync(h) if h.kind == kind => h,
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
@@ -573,6 +625,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
             | Object::Namespace(_)
+            | Object::Base(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -584,7 +637,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Child(c) | Object::ChildThread(c) => c.exited.clone(),
         // An asynchronous file object waits for its own event (D260).
         Object::File(f) => f.signal.clone().unwrap_or_else(|| b.always_signaled.clone()),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
             b.always_signaled.clone()
         }
         // An input handle is signalled while input is there (D652 item 4).
@@ -601,7 +654,8 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         | Object::Socket(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             unreachable!("refused above")
         }
     })
@@ -735,7 +789,9 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         Object::Process => &b.process_event,
         Object::Child(c) | Object::ChildThread(c) => &c.exited,
         Object::File(f) => f.signal.as_ref().unwrap_or(&b.always_signaled),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => &b.always_signaled,
+        Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
+            &b.always_signaled
+        }
         Object::Console(crate::console::ConsoleHandle { output: false, console: Some(c), .. }) => {
             crate::console::input::wait_object(b, c).unwrap_or(&b.always_signaled)
         }
@@ -748,7 +804,8 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         | Object::Socket(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => return None,
+        | Object::Namespace(_)
+        | Object::Base(_) => return None,
     })
 }
 

@@ -2461,6 +2461,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   [`m11-evidence/wow64-games/README.md`](m11-evidence/wow64-games/README.md) has each step.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
+- P05 (D1300): token objects and the object namespace, in both widths. A program opens
+  its own token with every right, copies, restricts and changes tokens, and runs access
+  checks by object type. It makes object directories, symbolic links and private
+  namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
+- P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
+  NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
+  change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.
 - P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without
@@ -2549,6 +2556,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   entries, access lists set over a tree of files or keys, conditional entries (stored; the
   access check does not evaluate them, so they deny but never grant), privilege and account names in ANSI, impersonation of a
   named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
-  `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
-  `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
-  `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+  `ERROR_PRIVILEGE_NOT_HELD`. Tokens are copied, changed, restricted and checked
+  (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,
+  `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType(ResultList)`)
+  over P05's token objects (D1301).

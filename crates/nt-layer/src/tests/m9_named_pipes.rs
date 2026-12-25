@@ -235,7 +235,7 @@ fn connect_disconnect_and_close_follow_the_observed_states() {
 fn a_server_impersonates_the_client_it_has_read_from() {
     let mut t = T::new("npipe-impersonate");
     let imp = pipe::FSCTL_PIPE_IMPERSONATE;
-    let level = |t: &T| crate::threads::impersonation(&t.b, &CTX, Handle::CURRENT_THREAD, 0).unwrap();
+    let level = |t: &T| crate::threads::impersonation(&t.b, &CTX, Handle::CURRENT_THREAD, 0).unwrap().map(|t| t.kind);
     let (_, s) = t.server("p", dup(1));
     assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::PIPE_LISTENING, "no client");
     let (_, c) = t.client("p", RW, SYNC);
@@ -245,7 +245,7 @@ fn a_server_impersonates_the_client_it_has_read_from() {
     assert_eq!(level(&t), None);
     assert_eq!(t.read(s, 10, None), (NtStatus::SUCCESS, b"abc".to_vec()));
     assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::SUCCESS);
-    assert_eq!(level(&t), Some(crate::tokens::IMPERSONATION));
+    assert_eq!(level(&t), Some(crate::tokens::TokenKind::Impersonation(crate::tokens::IMPERSONATION)));
     assert_eq!(t.disconnect(s), NtStatus::SUCCESS);
     assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::PIPE_DISCONNECTED);
     // A new connection has to be read from again.
@@ -532,7 +532,7 @@ fn a_full_handle_table_rolls_back_a_named_create_and_open() {
     let mut t = T::new("npipe-rollback");
     let mut fillers = Vec::new();
     while t.b.handles().len() < crate::handles::HandleTable::DEFAULT_LIMIT {
-        fillers.push(t.b.handles.insert(Object::NullDevice, Access(0)).unwrap());
+        fillers.push(t.b.handles.insert(Object::NullDevice(crate::handles::DeviceFile::default()), Access(0)).unwrap());
     }
     assert_eq!(t.server("r", dup(1)).0, NtStatus::INSUFFICIENT_RESOURCES);
     t.b.handles.remove(fillers.pop().unwrap()).unwrap();

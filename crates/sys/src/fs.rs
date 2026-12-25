@@ -491,6 +491,42 @@ pub fn set_security_xattr(fd: BorrowedFd<'_>, sd: &[u8]) -> io::Result<()> {
     Ok(rustix::fs::setxattr(path.as_str(), SECURITY_XATTR, sd, rustix::fs::XattrFlags::empty())?)
 }
 
+/// The user xattr that holds a file's extended attributes (D1301).
+pub const EA_XATTR: &str = "user.minwine.ea";
+
+/// The most bytes stored in [`EA_XATTR`]: what a Linux xattr can have.
+pub const MAX_EA_XATTR: usize = 65536;
+
+/// The extended attributes stored for the open file `fd`, `None` when it has
+/// none or the filesystem keeps no user xattrs.
+pub fn ea_xattr(fd: BorrowedFd<'_>) -> Option<Vec<u8>> {
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    // Most lists fit a page; a larger one is read again in full.
+    let mut b = vec![0u8; 4096];
+    let got = match rustix::fs::getxattr(path.as_str(), EA_XATTR, &mut b[..]) {
+        Err(rustix::io::Errno::RANGE) => {
+            b = vec![0u8; MAX_EA_XATTR];
+            rustix::fs::getxattr(path.as_str(), EA_XATTR, &mut b[..]).ok()?
+        }
+        r => r.ok()?,
+    };
+    b.truncate(got);
+    (got != 0).then_some(b)
+}
+
+/// Store `ea` for the open file `fd`; empty removes what is stored. A
+/// filesystem without user xattrs fails with `EOPNOTSUPP`.
+pub fn set_ea_xattr(fd: BorrowedFd<'_>, ea: &[u8]) -> io::Result<()> {
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    if !ea.is_empty() {
+        return Ok(rustix::fs::setxattr(path.as_str(), EA_XATTR, ea, rustix::fs::XattrFlags::empty())?);
+    }
+    match rustix::fs::removexattr(path.as_str(), EA_XATTR) {
+        Err(rustix::io::Errno::NODATA) => Ok(()),
+        r => Ok(r?),
+    }
+}
+
 /// The data extents of `file` within `[from, to)`, as `(start, end)` cut to
 /// the range, through `SEEK_DATA`/`SEEK_HOLE` on a second open file
 /// description, so no handle's file offset moves. A filesystem that cannot
