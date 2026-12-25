@@ -7,7 +7,7 @@
 //! standard handles, not the parent's other descriptors.
 
 use crt::spawn::{self, SWITCH};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{ProcessInformation, StartupInfoW};
 use nt_types::{Ptr, narrow, wide};
 
@@ -46,12 +46,12 @@ fn start(command: u64, std: [u64; 3]) -> Option<u64> {
     let line = heap::alloc(2 * len, false);
     let mut process = None;
     if line != 0 {
-        let mut at = line;
+        let mut at = GuestPtr::<u16>::new(line);
         for (i, p) in parts.into_iter().enumerate() {
-            let n = 2 * ptr::wcslen(p) as u64;
-            ptr::copy(at, p, n);
-            ptr::write_u16(at + n, if i < 2 { u16::from(b' ') } else { 0 });
-            at += n + 2;
+            let n = ptr::wcslen(p);
+            ptr::copy(at.addr(), p, 2 * n as u64);
+            at.add(n).write(if i < 2 { u16::from(b' ') } else { 0 });
+            at = at.add(n + 1);
         }
         let mut si = StartupInfoW {
             cb: size_of::<StartupInfoW>() as u32,
