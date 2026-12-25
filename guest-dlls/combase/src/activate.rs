@@ -58,7 +58,7 @@ fn free_unused() {
             continue;
         }
         let f = k::GetProcAddress(m, c"DllCanUnloadNow".as_ptr() as u64);
-        if f == 0 || ptr::call1(f, 0) as u32 != hr::S_OK {
+        if f == 0 || ptr::call0(f) as u32 != hr::S_OK {
             continue;
         }
         let ours = {
