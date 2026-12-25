@@ -7,30 +7,6 @@
 //! floating-point text has the old grammar; `wcstok` and `swprintf` have
 //! their old prototypes.
 
-/// Exports over cores that take the C runtime first: `name => core(arguments)
-/// -> result;`.
-macro_rules! text {
-    ($($name:ident => $core:ident($($a:ident: $t:tt),*) $(-> $r:ty)?;)*) => {$(
-        #[doc = concat!("`", stringify!($name), "`")]
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core(Vc $(, crt_text::arg!($t, $a))*)
-        }
-    )*};
-}
-
-/// [`text`] with a last argument `_locale_t`, which the function does not
-/// read.
-macro_rules! text_l {
-    ($($name:ident => $core:ident($($a:ident: $t:tt),*) $(-> $r:ty)?;)*) => {$(
-        #[doc = concat!("`", stringify!($name), "`")]
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name($($a: $t,)* _locale: Ptr) $(-> $r)? {
-            $core(Vc $(, crt_text::arg!($t, $a))*)
-        }
-    )*};
-}
-
 pub mod classes;
 pub mod format;
 pub mod multibyte;
@@ -153,5 +129,29 @@ impl crt_text::runtime::Runtime for Msvcrt {
 
     fn doserrno(self) -> GuestPtr<u32> {
         field!(errno::ptd(), Ptd.doserrno)
+    }
+
+    fn set_os_error(self, os: u32) {
+        errno::set_os_error(os);
+    }
+
+    fn zone_slots(self) -> crt_text::clock::ZoneSlots {
+        crate::time::slots()
+    }
+
+    fn getenv(self, name: u64) -> u64 {
+        crate::startup::getenv(nt_types::narrow(name))
+    }
+
+    fn tm_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.tm).addr()
+    }
+
+    fn asctime_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.asctime).addr()
+    }
+
+    fn wasctime_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.wasctime).addr()
     }
 }

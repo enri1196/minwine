@@ -702,3 +702,44 @@ log10f
 logf
 modff
 sinhf
+; Time and time zones.
+_Getdays
+_Getmonths
+_Gettnames
+_Strftime
+_W_Getdays
+_W_Getmonths
+_W_Gettnames
+_Wcsftime
+_ctime32
+_ctime64
+_daylight DATA
+_difftime32
+_dstbias DATA
+_ftime
+_ftime32
+_ftime32_s
+_ftime64
+_ftime64_s
+_getsystime
+_gmtime32
+_localtime32
+_mkgmtime
+_mkgmtime64
+_mktime32
+_setsystime
+_time32
+_tzname DATA
+_wasctime
+_wctime
+_wctime32
+_wctime64
+_wstrdate
+_wstrtime
+asctime
+ctime
+difftime
+gmtime
+localtime
+mktime
+time

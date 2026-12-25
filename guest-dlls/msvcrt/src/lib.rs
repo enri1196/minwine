@@ -32,6 +32,9 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+#[macro_use]
+mod macros;
+
 pub mod convert;
 pub mod errno;
 pub mod exception;
@@ -51,6 +54,7 @@ pub mod startup;
 pub mod stdio;
 pub mod string;
 pub mod text;
+pub mod time;
 pub mod utility;
 #[cfg(target_arch = "x86")]
 mod vc6;
@@ -98,6 +102,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
             stdio::init();
             utility::init();
             text::multibyte::init();
+            time::init();
             if !startup::init() {
                 stdio::rollback();
                 lowio::rollback();
@@ -119,5 +124,3 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
     }
     1
 }
-
-pub mod time;

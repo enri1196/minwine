@@ -19,7 +19,8 @@
 //!   `_strdate` and `_strtime`.
 //!
 //! D1329 added the functions beyond text that both runtimes have, over the
-//! larger trait [`runtime::Runtime`]: [`math`]'s error reports.
+//! larger trait [`runtime::Runtime`]: [`math`]'s error reports, the [`clock`]
+//! and calendar time.
 
 #![no_std]
 
@@ -42,9 +43,11 @@ macro_rules! arg {
 #[doc(hidden)]
 pub use nt_types;
 
+pub mod clock;
 pub mod convert;
 pub mod errno;
 mod heap;
+mod imports;
 pub mod invalid;
 pub mod locale;
 pub mod math;

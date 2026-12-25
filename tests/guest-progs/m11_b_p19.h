@@ -8,6 +8,9 @@
 
 static int failures;
 
+// What a program printed before a crash is not lost.
+__attribute__((constructor)) static void unbuffered(void) { setvbuf(stdout, 0, _IONBF, 0); }
+
 __attribute__((unused)) static void check(const char *name, long long got, long long want) {
     printf("%s: %lld%s\n", name, got, got == want ? "" : " WRONG");
     if (got != want) {

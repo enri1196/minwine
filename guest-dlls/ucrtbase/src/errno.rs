@@ -498,4 +498,28 @@ impl crt_text::runtime::Runtime for State {
     fn doserrno(self) -> GuestPtr<u32> {
         State::doserrno(self)
     }
+
+    fn set_os_error(self, os: u32) {
+        crate::lowio::set_os_error_in(self, os);
+    }
+
+    fn zone_slots(self) -> crt_text::clock::ZoneSlots {
+        crate::time::slots(self)
+    }
+
+    fn getenv(self, name: u64) -> u64 {
+        crate::startup::getenv_in(self, name)
+    }
+
+    fn tm_buf(self) -> u64 {
+        self.tm()
+    }
+
+    fn asctime_buf(self) -> u64 {
+        self.asctime()
+    }
+
+    fn wasctime_buf(self) -> u64 {
+        self.wasctime()
+    }
 }
