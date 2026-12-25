@@ -16,7 +16,7 @@ use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+pub(crate) const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
 const ERROR_INVALID_INDEX: u32 = 1413;
 
 const GWL_STYLE: i32 = -16;

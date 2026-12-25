@@ -1054,6 +1054,17 @@ impl<H: Host> Runtime<H> {
 
     fn create_window(&self, a: [u64; 12]) -> Result<u64> {
         let made = self.make_window(a);
+        if let Ok(h) = made {
+            // The window keeps its thread's hosting behaviour (Learn, D1314).
+            let tid = self.caller_tid();
+            let mut ui = lock(&self.windows);
+            let hosting = ui.display.hosting.get(&tid).copied().unwrap_or(0);
+            if hosting != 0
+                && let Ok(w) = ui.windows.get_mut(h)
+            {
+                w.notes[op::note::DPI_HOSTING as usize] = hosting;
+            }
+        }
         // A window that is not a top-level one of its own has no other line.
         crate::window_trace::trace_window!("CreateWindowEx {} is {made:x?}", self.asked_window(a[0]));
         made
@@ -2424,6 +2435,15 @@ impl<H: Host> Runtime<H> {
             op::MESSAGE_INFO if a[0] == 5 => {
                 let now = self.now_ms();
                 Ok(u64::from(lock(&self.windows).queues.hung(a[1] as u32, now)))
+            }
+            op::MESSAGE_INFO if a[0] == 8 => {
+                // RegisterPowerSettingNotification's first notification
+                // (D1314).
+                let now = self.now_ms();
+                let mut ui = lock(&self.windows);
+                ui.windows.get(a[1])?;
+                crate::geometry::queue_private(&mut ui, a[1], op::private::POWER, a[2], 0, now);
+                Ok(1)
             }
             op::MESSAGE_INFO => {
                 let ui = lock(&self.windows);

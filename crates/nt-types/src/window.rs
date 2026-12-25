@@ -53,7 +53,8 @@ pub const POST_THREAD: u32 = 28;
 /// a queue has not looked for messages for five seconds. `[6]`: the last
 /// message's source, INPUT_MESSAGE_DEVICE_TYPE and, from bit 32,
 /// INPUT_MESSAGE_ORIGIN_ID. `[7, thread]`: the window whose answer the
-/// thread's SendMessage waits for, or 0.
+/// thread's SendMessage waits for, or 0. `[8, hwnd, setting]`: the thread of
+/// window `hwnd`, one of this process, gets [`private::POWER`].
 pub const MESSAGE_INFO: u32 = 29;
 pub const IS_UNICODE: u32 = 30;
 /// `[value, record*]`: the procedure behind a procedure handle.
@@ -2209,6 +2210,15 @@ pub mod cursor {
     pub const BITMAP: u64 = 19;
     /// GetCursorInfo's display state (D798): ShowCursor's count.
     pub const SHOW_COUNT: u64 = 20;
+    /// Where an icon or cursor was loaded from (D1314): `[handle, 0, module,
+    /// name]` sets it (`name` an integer resource's id or a UTF-16 string);
+    /// `[handle, 1, units*]` answers the module (0: the system's, or none) and
+    /// writes the name, 260 units with its end; `[handle, 2]` answers the id,
+    /// with bit 32 for a system image.
+    pub const ORIGIN: u64 = 21;
+    /// `[id, handle]`: SetSystemCursor: the system cursor `id` looks like
+    /// `handle` from now on, which is destroyed (D1314).
+    pub const REPLACE: u64 = 22;
 }
 
 crate::abi_struct! {
@@ -2360,6 +2370,11 @@ pub mod dpi {
     /// `[set, value]`: the caller's DPI_HOSTING_BEHAVIOR; with `set`, it
     /// becomes `value`, and the one before is the answer (D1314).
     pub const HOSTING: u64 = 18;
+    /// The process's own DPI_AWARENESS_CONTEXT, whatever its threads set
+    /// (D1314).
+    pub const PROCESS_CONTEXT: u64 = 19;
+    /// The system DPI at that context: 96 for an unaware process.
+    pub const PROCESS_DPI: u64 = 20;
 }
 
 /// SetWindowPos steps ([`POS_BEGIN`] to [`POS_DEFAULT`]).
@@ -2570,6 +2585,9 @@ pub mod private {
     /// thread ([`super::hook::FORWARD`]): wParam the block in the sender's
     /// memory.
     pub const HOOK_FORWARD: u32 = 0x7FFF_000C;
+    /// D1314: a power setting registered for this window (`wparam`: its place
+    /// in user32's list): user32 sends its value in a WM_POWERBROADCAST.
+    pub const POWER: u32 = 0x7FFF_000D;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }

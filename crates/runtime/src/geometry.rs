@@ -814,7 +814,7 @@ impl<H: Host> Runtime<H> {
         lock(&self.windows).display.process.from_manifest(a, gdi);
     }
 
-    fn caller_tid(&self) -> u32 {
+    pub(crate) fn caller_tid(&self) -> u32 {
         self.tid()
     }
 
@@ -919,6 +919,8 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(u64::from(old))
             }
+            sel::PROCESS_CONTEXT => Ok(ds.process.context().value()),
+            sel::PROCESS_DPI => Ok(u64::from(context_dpi(ds, ds.process.context()))),
             sel::SET_PROCESS => {
                 ds.process.set_context(a[1])?;
                 ds.threads.clear();

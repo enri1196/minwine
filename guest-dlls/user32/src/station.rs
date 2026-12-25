@@ -12,13 +12,14 @@
 //!   capture path another program could be kept from, so the value has
 //!   nothing to act on.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 use nt_types::SPtr;
 
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
 use crate::state::{GetWindowThreadProcessId, IsWindow};
+use guest_common::sync::SpinLock;
 use nt_types::abi::Plain;
 
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -94,6 +95,16 @@ nt_types::abi_struct! {
 /// desktop-only and unknown indexes ERROR_INVALID_PARAMETER (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
+    information(h, index, info, length, needed, false)
+}
+
+/// GetUserObjectInformationA (D1314): the names in bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserObjectInformationA(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
+    information(h, index, info, length, needed, true)
+}
+
+fn information(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr, ansi: bool) -> u32 {
     let h = nt_types::wide_s(h);
     let info = nt_types::wide(info);
     let needed = nt_types::wide(needed);
@@ -104,15 +115,19 @@ pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr,
     let mut data = [0u8; 28];
     let size = match index as u32 {
         UOI_FLAGS => {
-            UserObjectFlags { flags: WSF_VISIBLE, ..UserObjectFlags::default() }.write_to(&mut data);
+            let mut flags = 0u32;
+            k::GetHandleInformation(h, ptr::addr_of(&mut flags));
+            let inherit = flags & HANDLE_FLAG_INHERIT;
+            UserObjectFlags { inherit, flags: WSF_VISIBLE, ..UserObjectFlags::default() }.write_to(&mut data);
             UserObjectFlags::SIZE
         }
         UOI_NAME | UOI_TYPE => {
             let s: &[u8] = if index as u32 == UOI_NAME { b"WinSta0" } else { b"WindowStation" };
+            let unit = if ansi { 1 } else { 2 };
             for (i, &c) in s.iter().enumerate() {
-                data[2 * i] = c;
+                data[unit * i] = c;
             }
-            2 * (s.len() + 1)
+            unit * (s.len() + 1)
         }
         UOI_USER_SID => return fail(ERROR_NOT_SUPPORTED),
         _ => return fail(ERROR_INVALID_PARAMETER),
@@ -127,6 +142,122 @@ pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr,
     1
 }
 
+const HANDLE_FLAG_INHERIT: u32 = 1;
+/// `UOI_TIMERPROC_EXCEPTION_SUPPRESSION`: of the process, not a station.
+const UOI_TIMERPROC: u32 = 7;
+
+/// A TIMERPROC's exceptions are discarded (Learn: the default).
+static SUPPRESS: AtomicBool = AtomicBool::new(true);
+
+/// What guards the call of a TIMERPROC.
+pub(crate) fn timer_guard() -> crate::proc::Guard {
+    if SUPPRESS.load(Ordering::Relaxed) { crate::proc::Guard::Swallow } else { crate::proc::Guard::None }
+}
+
+/// `BOOL SetUserObjectInformationW(HANDLE, int index, PVOID info, DWORD
+/// length)` (D1314): UOI_FLAGS sets whether a child process inherits the
+/// window station's handle; its visibility is not a program's to change
+/// (inferred). UOI_TIMERPROC_EXCEPTION_SUPPRESSION takes the current process's
+/// pseudo handle. Another index is ERROR_INVALID_PARAMETER, a short buffer
+/// ERROR_INSUFFICIENT_BUFFER (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32) -> u32 {
+    let (h, info) = (nt_types::wide_s(h), nt_types::wide(info));
+    let index = index as u32;
+    let size = match index {
+        UOI_FLAGS => UserObjectFlags::SIZE,
+        UOI_TIMERPROC => 4,
+        _ => return fail(ERROR_INVALID_PARAMETER),
+    };
+    let known = if index == UOI_TIMERPROC { u64::MAX } else { STATION.load(Ordering::Acquire) };
+    if h == 0 || h != known {
+        return fail(ERROR_INVALID_HANDLE);
+    }
+    if info == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    if (length as usize) < size {
+        return fail(ERROR_INSUFFICIENT_BUFFER);
+    }
+    // USEROBJECTFLAGS starts with fInherit.
+    let first = GuestPtr::<u32>::new(info).read();
+    if index == UOI_TIMERPROC {
+        SUPPRESS.store(first != 0, Ordering::Relaxed);
+        return 1;
+    }
+    k::SetHandleInformation(h, HANDLE_FLAG_INHERIT, if first != 0 { HANDLE_FLAG_INHERIT } else { 0 })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserObjectInformationA(h: SPtr, index: i32, info: Ptr, length: u32) -> u32 {
+    SetUserObjectInformationW(h, index, info, length)
+}
+
+/// The window station's security descriptor, a block of ntdll's (0: not made
+/// yet). It is this process's: no other one can open the station (D1314).
+static SECURITY: SpinLock<u64> = SpinLock::new(0);
+
+/// What the generic rights mean for the interactive window station (Learn,
+/// "Window Station Security and Access Rights"): read, write, execute, all.
+const RIGHTS: [u32; 4] = [0x2_0303, 0x2_001C, 0x2_0060, 0xF_037F];
+
+/// Work on the station's descriptor, as the user in `f`'s second argument, a
+/// token; the error of an NTSTATUS. The first use makes it, with the token's
+/// owner, group and default DACL.
+fn with_security(h: u64, f: impl FnOnce(&mut u64, u64) -> u32) -> u32 {
+    if h == 0 || h != STATION.load(Ordering::Acquire) {
+        return fail(ERROR_INVALID_HANDLE);
+    }
+    const TOKEN_QUERY: u32 = 8;
+    let mut token = 0u64;
+    let mut status = k::NtOpenProcessToken(u64::MAX, TOKEN_QUERY, ptr::addr_of(&mut token));
+    if status == 0 {
+        let mut object = SECURITY.lock();
+        if *object == 0 {
+            let mut rights = RIGHTS;
+            status = k::RtlNewSecurityObject(0, 0, ptr::addr_of(&mut *object), 0, token, ptr::addr_of(&mut rights));
+        }
+        if status == 0 {
+            status = f(&mut object, token);
+        }
+        drop(object);
+        k::NtClose(token);
+    }
+    if status == 0 { 1 } else { fail(k::RtlNtStatusToDosError(status)) }
+}
+
+/// The SECURITY_INFORMATION at `which`.
+fn asked(which: Ptr) -> Option<u32> {
+    let which = nt_types::wide(which);
+    (which != 0).then(|| GuestPtr::<u32>::new(which).read())
+}
+
+/// `BOOL GetUserObjectSecurity(HANDLE, PSECURITY_INFORMATION,
+/// PSECURITY_DESCRIPTOR out, DWORD length, LPDWORD needed)` (D1314): of the
+/// window station; no other user object has a descriptor here.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserObjectSecurity(h: SPtr, which: Ptr, out: Ptr, length: u32, needed: Ptr) -> u32 {
+    let Some(which) = asked(which) else { return fail(ERROR_INVALID_PARAMETER) };
+    let mut unused = 0u32;
+    let needed = if needed == 0 { ptr::addr_of(&mut unused) } else { nt_types::wide(needed) };
+    with_security(nt_types::wide_s(h), |object, _| {
+        k::RtlQuerySecurityObject(*object, which, nt_types::wide(out), length, needed)
+    })
+}
+
+/// `BOOL SetUserObjectSecurity(HANDLE, PSECURITY_INFORMATION,
+/// PSECURITY_DESCRIPTOR)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserObjectSecurity(h: SPtr, which: Ptr, descriptor: Ptr) -> u32 {
+    let descriptor = nt_types::wide(descriptor);
+    let Some(which) = asked(which).filter(|_| descriptor != 0) else { return fail(ERROR_INVALID_PARAMETER) };
+    let mut rights = RIGHTS;
+    let rights = ptr::addr_of(&mut rights);
+    with_security(nt_types::wide_s(h), |object, token| {
+        k::RtlSetSecurityObject(which, descriptor, ptr::addr_of(object), rights, token)
+    })
+}
+
 // ------------------------------------------------------------ touch
 
 /// `TWF_FINETOUCH`, `TWF_WANTPALM`.
@@ -135,7 +266,7 @@ const TWF_ALL: u32 = 0x1 | 0x2;
 /// A window of this process, else the error: ERROR_INVALID_WINDOW_HANDLE
 /// for no window (GetWindowThreadProcessId's), ERROR_ACCESS_DENIED for
 /// another process's (inferred).
-fn own_window(hwnd: u64) -> Result<(), u32> {
+pub(crate) fn own_window(hwnd: u64) -> Result<(), u32> {
     let mut pid = 0u32;
     if GetWindowThreadProcessId(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut pid))) == 0 {
         return Err(ptr::last_error());

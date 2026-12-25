@@ -1068,6 +1068,10 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
             crate::focus::send_steps(wp);
             0
         }
+        private::POWER => {
+            crate::devnotify::tell_setting(hwnd, wp);
+            0
+        }
         private::IME => {
             crate::keyboard::send_compositions();
             0

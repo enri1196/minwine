@@ -437,7 +437,7 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSl
     Some((b, list))
 }
 
-/// This process's top-level windows in z-order.
+/// The top-level windows of all processes of the prefix in z-order.
 pub(crate) fn top_level() -> Option<(HeapBlock, GuestSlice<u64>)> {
     snapshot(0, rel::TOP_LEVEL, 0)
 }

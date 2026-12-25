@@ -37,7 +37,7 @@ static void begin(void) { out = GetStdHandle(STD_OUTPUT_HANDLE); }
 static void end(void) { ExitProcess(fails != 0); }
 
 __attribute__((unused)) static ATOM reg(const WCHAR *name, WNDPROC f) {
-    WNDCLASSW c = {0};
+    static WNDCLASSW c;
     c.hInstance = GetModuleHandleW(NULL);
     c.lpfnWndProc = f;
     c.lpszClassName = name;

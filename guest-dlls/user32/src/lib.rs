@@ -5,6 +5,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 mod accel;
+mod broadcast;
 mod caption;
 mod clipboard;
 mod combo;
@@ -14,6 +15,7 @@ mod devnotify;
 mod dialog;
 mod dirlist;
 mod display_config;
+mod dpihost;
 mod draw;
 mod drawstate;
 mod edit;
@@ -21,10 +23,12 @@ mod focus;
 mod geometry;
 mod hooks;
 mod iconfile;
+mod iconinfo;
 mod idle;
 mod imports;
 mod inject;
 mod keyboard;
+mod layered;
 mod listbox;
 mod mask;
 mod mdi;
@@ -42,6 +46,7 @@ mod shape;
 mod shutdown;
 mod state;
 mod station;
+mod surface;
 mod tabbed;
 mod text;
 
@@ -1250,7 +1255,7 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
     match r.kind {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
         rec::TIMER => proc::call4(
-            Guard::Swallow,
+            station::timer_guard(),
             r.proc,
             nt_types::wide_s(hwnd),
             u64::from(message),
@@ -1578,6 +1583,25 @@ pub extern "system" fn SetTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr) -> 
     let id = nt_types::wide(id);
     let proc = nt_types::wide(proc);
     call(op::SET_TIMER, &[hwnd, id, u64::from(elapse), proc])
+}
+
+/// `UINT_PTR SetCoalescableTimer(HWND, UINT_PTR id, UINT elapse, TIMERPROC,
+/// ULONG tolerance)` (D1314): SetTimer, which may fire up to `tolerance` later
+/// to save power. Here it fires on time, which every tolerance allows. Learn:
+/// a tolerance past 0x7FFFFFF5 other than TIMERV_NO_COALESCING, or a sum past
+/// 0x7FFFFFFF, is ERROR_INVALID_PARAMETER.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetCoalescableTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr, tolerance: u32) -> u64 {
+    const NO_COALESCING: u32 = u32::MAX;
+    const LONGEST: u32 = 0x7FFF_FFFF;
+    let most = LONGEST - 10;
+    if tolerance != NO_COALESCING
+        && (tolerance > most || elapse.checked_add(tolerance).is_none_or(|t| tolerance != 0 && t > LONGEST))
+    {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    SetTimer(hwnd, id, elapse, proc)
 }
 
 #[unsafe(no_mangle)]

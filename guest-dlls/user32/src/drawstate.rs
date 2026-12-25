@@ -50,7 +50,7 @@ fn text_state(hdc: u64, which: u64, v: u32) -> u32 {
 
 /// GetObjectW's answer for `object` as a `T` (a BITMAP), if
 /// it is one.
-fn object<T: Default>(object: u64) -> Option<T> {
+pub(crate) fn object<T: Default>(object: u64) -> Option<T> {
     let mut v = T::default();
     let size = core::mem::size_of::<T>();
     let (n, _) = call_e(op::GDI_OBJECT, &[object, size as u64, ptr::addr_of(&mut v), 0]);

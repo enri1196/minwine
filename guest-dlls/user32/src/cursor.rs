@@ -26,7 +26,7 @@ const RT_GROUP_ICON: u64 = 14;
 const DEFAULT_SIZE: i32 = 32;
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 
-fn cur(selector: u64, args: &[u64]) -> u64 {
+pub(crate) fn cur(selector: u64, args: &[u64]) -> u64 {
     let mut v = [0u64; 8];
     v[0] = selector;
     v[1..1 + args.len()].copy_from_slice(args);
@@ -136,7 +136,12 @@ pub(crate) fn from_module(module: u64, name: u64, icon: bool, cx: i32, cy: i32) 
     }
     let size = k::SizeofResource(module, image);
     let bits = k::LockResource(k::LoadResource(module, image));
-    CreateIconFromResourceEx(nt_types::narrow(bits), size, u32::from(icon), 0x0003_0000, cx, cy, 0)
+    let h = CreateIconFromResourceEx(nt_types::narrow(bits), size, u32::from(icon), 0x0003_0000, cx, cy, 0);
+    if h != 0 {
+        // For GetIconInfoEx (D1314).
+        call_e(op::CURSOR, &[c::ORIGIN, h, 0, module, name]);
+    }
+    h
 }
 
 fn load(module: u64, name: u64, icon: bool, ansi: bool) -> u64 {

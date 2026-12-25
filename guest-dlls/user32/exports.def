@@ -496,11 +496,17 @@ wvsprintfW
 ; P12 (D1314): MDI, layered windows, dialog lists, window queries, input and hosts of small state calls
 AnyPopup
 ArrangeIconicWindows
+BroadcastSystemMessage = BroadcastSystemMessageA
+BroadcastSystemMessageA
+BroadcastSystemMessageExA
+BroadcastSystemMessageExW
+BroadcastSystemMessageW
 CascadeChildWindows
 CascadeWindows
 ChangeMenuA
 ChangeMenuW
 CheckDBCSEnabledExt
+CopyIcon
 CreateDialogIndirectParamAorW
 CreateMDIWindowA
 CreateMDIWindowW
@@ -520,21 +526,33 @@ DrawCaption
 DrawStateA
 EndTask
 EnumDisplaySettingsExA
+ExcludeUpdateRgn
 GetAltTabInfo = GetAltTabInfoA
 GetAltTabInfoA
 GetAltTabInfoW
 GetClassWord
 GetCurrentInputMessageSource
+GetCursorFrameInfo
+GetDialogControlDpiChangeBehavior
+GetDialogDpiChangeBehavior
+GetDpiAwarenessContextForProcess
 GetGUIThreadInfo
+GetIconInfoExA
+GetIconInfoExW
 GetMenuContextHelpId
 GetPriorityClipboardFormat
 GetSendMessageReceiver
+GetSystemDpiForProcess
 GetTabbedTextExtentA
 GetTabbedTextExtentW
+GetThreadDpiHostingBehavior
 GetTitleBarInfo
 GetTopLevelWindow
 GetUnpredictedMessagePos
 GetUpdatedClipboardFormats
+GetUserObjectInformationA
+GetUserObjectSecurity
+GetWindowDpiHostingBehavior
 GetWindowModuleFileName = GetWindowModuleFileNameA
 GetWindowModuleFileNameA
 GetWindowModuleFileNameW
@@ -561,19 +579,37 @@ LoadCursorFromFileA
 LoadKeyboardLayoutEx
 LoadMenuIndirectA
 LoadMenuIndirectW
+LogicalToPhysicalPoint
+MessageBoxTimeoutA
+MessageBoxTimeoutW
 OemKeyScan
 OemToCharBuffW
 OpenIcon
+PhysicalToLogicalPoint
+PrintWindow
+PrivateExtractIconExA
+PrivateExtractIconExW
 RealChildWindowFromPoint
 RealGetWindowClass = RealGetWindowClassA
 RealGetWindowClassA
 RealGetWindowClassW
 RegisterDeviceNotificationA
+RegisterPowerSettingNotification
+RegisterSuspendResumeNotification
 ScrollChildren
+ScrollDC
 SetClassWord
+SetCoalescableTimer
+SetDialogControlDpiChangeBehavior
+SetDialogDpiChangeBehavior
 SetLastErrorEx
 SetMenuContextHelpId
 SetMessageExtraInfo
+SetSystemCursor
+SetThreadDpiHostingBehavior
+SetUserObjectInformationA
+SetUserObjectInformationW
+SetUserObjectSecurity
 SetWindowRgnEx
 SetWindowWord
 SwitchToThisWindow
@@ -584,4 +620,9 @@ TileWindows
 ToAsciiEx
 TranslateAccelerator = TranslateAcceleratorA
 TranslateMDISysAccel
+UnregisterPowerSettingNotification
+UnregisterSuspendResumeNotification
+UpdateLayeredWindow
+UpdateLayeredWindowIndirect
 VkKeyScanExA
+WindowFromPhysicalPoint

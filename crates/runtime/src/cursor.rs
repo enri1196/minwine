@@ -5,7 +5,7 @@
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::{GuestMemoryExt, GuestPtr};
-use nt_layer::cursors::{Image, from_planes, mono_stride};
+use nt_layer::cursors::{Image, Origin, from_planes, mono_stride};
 use nt_types::abi::{IconInfo, Point};
 use nt_types::window::{CaretRecord, cursor as sel};
 use platform::video::Command as Video;
@@ -34,6 +34,8 @@ fn sdl_system_cursor(id: u32) -> Option<i32> {
 
 type R = std::result::Result<u64, u32>;
 
+/// `ICONINFOEX`'s names, with their end (MAX_PATH units).
+const ORIGIN_NAME: usize = 260;
 const BAD_POINTER: u32 = 998;
 const INVALID_PARAMETER: u32 = 87;
 const NOT_SUPPORTED: u32 = 50;
@@ -88,6 +90,42 @@ impl<H: Host> Runtime<H> {
                     }
                     return Err(BAD_POINTER);
                 }
+                Ok(1)
+            }
+            sel::ORIGIN if a[2] == 0 => {
+                // An integer resource, or its name as far as GetIconInfoEx
+                // tells it.
+                let origin = if a[4] <= 0xFFFF {
+                    Origin { module: a[3], id: a[4] as u16, name: Vec::new() }
+                } else {
+                    let name = nt_layer::windows::wide(&*self.mem, a[4])?;
+                    let mut name: Vec<u16> = name.encode_utf16().collect();
+                    name.truncate(ORIGIN_NAME - 1);
+                    Origin { module: a[3], id: 0, name }
+                };
+                lock(&self.windows).cursors.set_origin(a[1], origin)?;
+                Ok(1)
+            }
+            sel::ORIGIN => {
+                let ui = lock(&self.windows);
+                let origin = ui.cursors.origin(a[1])?.cloned();
+                drop(ui);
+                let system = origin.as_ref().is_some_and(|o| o.module == 0);
+                let origin = origin.unwrap_or_default();
+                if a[2] == 2 {
+                    return Ok(u64::from(origin.id) | u64::from(system) << 32);
+                }
+                let mut units = origin.name;
+                units.push(0);
+                let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                self.mem.write(a[3], &bytes).map_err(|_| BAD_POINTER)?;
+                Ok(origin.module)
+            }
+            sel::REPLACE => {
+                let to = lock(&self.windows).cursors.replace_system(a[1] as u32, a[2])?;
+                self.video(Video::FreeCursor { key: to });
+                self.video(Video::FreeCursor { key: a[2] });
+                self.native_cursor();
                 Ok(1)
             }
             sel::DESTROY => {
