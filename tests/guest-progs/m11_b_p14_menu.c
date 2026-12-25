@@ -119,6 +119,8 @@ int main(void) {
     check("beyond the count", !IsAccelerator(table, 1, &m, &cmd));
     m = key(WM_CHAR, 'K');
     check("a character that is only a key", !IsAccelerator(table, 3, &m, &cmd));
+    m = key(WM_SYSCHAR, 'q');
+    check("a character with Alt (D409)", !IsAccelerator(table, 3, &m, &cmd));
     m = key(WM_KEYUP, 'K');
     check("a key let go", !IsAccelerator(table, 3, &m, &cmd));
     m = key(WM_KEYDOWN, 'J');

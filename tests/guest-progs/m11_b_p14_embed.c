@@ -4,7 +4,8 @@
 // M11, `m11_b_p14_embed` (P14, D1319): the default handler, objects made
 // new, from files and from data, static pictures, and loading and saving
 // them. Self-checking: each value is Microsoft Learn's or the SDK headers',
-// or a rule the decision marks as inferred, checked as minwine's own.
+// or a rule the decision marks as inferred, checked as minwine's own. That an
+// unregistered class is refused is known from Wine only.
 #include "m11_b_p14_source.h"
 #include "m11_b_p14_thing.h"
 
@@ -190,6 +191,90 @@ static void handler(void) {
     IMoniker_Release(named);
 }
 
+/// A sink whose code takes the program's last reference to the object that
+/// tells it something, and takes the sink's connection away.
+typedef struct {
+    IAdviseSink sink;
+    LONG refs;
+    IOleObject *object;
+    DWORD number;
+    int told;
+} Ender;
+static HRESULT WINAPI ender_qi(IAdviseSink *i, REFIID iid, void **out) {
+    if (!IsEqualIID(iid, &IID_IUnknown) && !IsEqualIID(iid, &IID_IAdviseSink))
+        return *out = NULL, E_NOINTERFACE;
+    ((Ender *)i)->refs++;
+    return *out = i, S_OK;
+}
+static ULONG WINAPI ender_add(IAdviseSink *i) { return (ULONG)++((Ender *)i)->refs; }
+static ULONG WINAPI ender_release(IAdviseSink *i) { return (ULONG)--((Ender *)i)->refs; }
+static void ender_end(IAdviseSink *i) {
+    Ender *e = (Ender *)i;
+    IOleObject *o = e->object;
+    e->told++;
+    e->object = NULL;
+    if (o) {
+        IOleObject_Unadvise(o, e->number);
+        IOleObject_Release(o);
+    }
+}
+static void WINAPI ender_rename(IAdviseSink *i, IMoniker *m) { ender_end(i); }
+static void WINAPI ender_view(IAdviseSink *i, DWORD a, LONG x) { ender_end(i); }
+static void WINAPI ender_plain(IAdviseSink *i) {}
+static void WINAPI ender_data(IAdviseSink *i, FORMATETC *f, STGMEDIUM *m) {}
+static IAdviseSinkVtbl ender_vt = {ender_qi, ender_add, ender_release, ender_data, ender_view, ender_rename, ender_plain, ender_plain};
+
+/// Objects that go while one of their own methods calls the program.
+static void ending(void) {
+    Ender e = {{&ender_vt}, 1, NULL, 0, 0};
+    IMoniker *m = NULL;
+    IOleCache *c = NULL;
+    IViewObject *v = NULL;
+    CreateItemMoniker(L"!", L"last", &m);
+    OleCreateDefaultHandler(&class_source, NULL, &IID_IOleObject, (void **)&e.object);
+    IOleObject_Advise(e.object, &e.sink, &e.number);
+    result("renamed for the last time", IOleObject_SetMoniker(e.object, OLEWHICHMK_OBJFULL, m), S_OK);
+    check("the sink ended it", e.told == 1 && !e.object && e.refs == 1);
+    IMoniker_Release(m);
+
+    // The view's sink, called by the cache inside the handler.
+    IOleObject *o = NULL;
+    FORMATETC f = etc(CF_DIB, TYMED_HGLOBAL);
+    Picture p = picture_of(5);
+    STGMEDIUM s = {TYMED_HGLOBAL, {.hGlobal = block_of(&p, sizeof p)}, NULL};
+    OleCreateDefaultHandler(&class_source, NULL, &IID_IOleObject, (void **)&o);
+    IOleObject_QueryInterface(o, &IID_IOleCache, (void **)&c);
+    IOleObject_QueryInterface(o, &IID_IViewObject, (void **)&v);
+    IViewObject_SetAdvise(v, DVASPECT_CONTENT, 0, &e.sink);
+    IViewObject_Release(v);
+    IOleCache_Cache(c, &f, 0, NULL);
+    // One reference is the cache interface's, which the sink gives back.
+    IOleObject_Release(o);
+    IOleCache_QueryInterface(c, &IID_IOleObject, (void **)&e.object);
+    IOleCache_Release(c);
+    result("painted for the last time", IOleCache_SetData(c, &f, &s, FALSE), S_OK);
+    check("the view's sink ended it", e.told == 2 && !e.object && e.refs == 1);
+    ReleaseStgMedium(&s);
+}
+
+/// New objects of a class nobody registered: refused, and the storage stays
+/// as it was. No page of Microsoft's says so; it is known from Wine only.
+static void unregistered(void) {
+    IOleObject *o = (IOleObject *)-1;
+    IStorage *s = memory_storage();
+    CLSID c;
+    result("create of an unregistered class", OleCreate(&class_source, &IID_IOleObject, OLERENDER_NONE, NULL, NULL, s, (void **)&o), REGDB_E_CLASSNOTREG);
+    check("no object of it", !o);
+    result("create for two of an unregistered class", OleCreateEx(&class_source, &IID_IOleObject, 0, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, s, (void **)&o), REGDB_E_CLASSNOTREG);
+    c = class_in(s);
+    IEnumSTATSTG *l = NULL;
+    STATSTG st;
+    IStorage_EnumElements(s, 0, NULL, 0, &l);
+    check("its storage is empty", IsEqualCLSID(&c, &zero_guid) && IEnumSTATSTG_Next(l, 1, &st, NULL) == S_FALSE);
+    IEnumSTATSTG_Release(l);
+    IStorage_Release(s);
+}
+
 /// New objects, saved and loaded.
 static void creating(void) {
     IOleObject *o = NULL;
@@ -218,7 +303,17 @@ static void creating(void) {
     check("save copies all", IsEqualCLSID(&c, &class_source) && stream_size(t, L"native") == 14 &&
                                  stream_size(t, L"\1Ole") >= 20 && stream_size(t, L"\2OlePres000") > 76);
     result("save clean", IPersistStorage_IsDirty(p), S_FALSE);
+    paint(o, 71);
+    IStorage *copy = memory_storage();
+    result("save a copy", OleSave(p, copy, FALSE), S_OK);
+    result("a copy completed", IPersistStorage_SaveCompleted(p, NULL), S_OK);
+    result("a copy leaves it dirty", IPersistStorage_IsDirty(p), S_OK);
+    result("completed without a save", IPersistStorage_SaveCompleted(p, NULL), E_UNEXPECTED);
+    IStorage_Release(copy);
+    paint(o, 70);
+    result("save again", OleSave(p, t, TRUE), S_OK);
     result("hands off", IPersistStorage_HandsOffStorage(p), S_OK);
+    result("completed without a storage", IPersistStorage_SaveCompleted(p, NULL), E_INVALIDARG);
     IPersistStorage_Release(p);
     check("created gone", IOleObject_Release(o) == 0 && site.refs == 1);
     result("load", OleLoad(t, &IID_IOleObject, &site.site, (void **)&o), S_OK);
@@ -390,7 +485,9 @@ int main(void) {
     source_formats();
     drop_key(SOURCE_KEY);
     drop_key(THING_KEY);
+    unregistered();
     handler();
+    ending();
     creating();
     from();
     pictures();

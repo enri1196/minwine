@@ -405,6 +405,19 @@ impl Medium {
         Ok(Medium::of(ISTORAGE, s.into_raw()))
     }
 
+    /// The same data of format `cf` on one of the media `tymed`: a storage's
+    /// as its compound file, a flat medium's as they are.
+    pub fn on(self, cf: u32, tymed: u32) -> Result<Medium, u32> {
+        if self.kind() & tymed != 0 {
+            return Ok(self);
+        }
+        if natural(cf) != HGLOBAL || self.kind() & (HGLOBAL | ISTREAM | ISTORAGE) == 0 {
+            return Err(hr::DV_E_TYMED);
+        }
+        let h = GlobalBlock::from_raw(self.into_handle(cf)?).ok_or(hr::E_OUTOFMEMORY)?;
+        Medium::copy_of(h.addr(), cf, tymed)
+    }
+
     /// Put the data where the program's medium at `out` already is
     /// (`IDataObject::GetDataHere`): a global block, a stream or a storage.
     pub fn fill(&self, out: u64) -> Result<(), u32> {

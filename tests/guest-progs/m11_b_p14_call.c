@@ -332,6 +332,56 @@ static void cancellation(void) {
     result("disable-all", CoDisableCallCancellation(NULL), S_OK);
 }
 
+// More threads than any table of a fixed size would hold, without an
+// apartment and at the same time.
+enum { MANY = 200 };
+static HANDLE all_in, go_on;
+static LONG in_count, many_bad;
+static DWORD many_tid[MANY];
+static ICancelMethodCalls many_object = {(ICancelMethodCallsVtbl *)&cancel_vt};
+
+static DWORD WINAPI one_of_many(void *arg) {
+    many_tid[(UINT_PTR)arg] = GetCurrentThreadId();
+    if (CoEnableCallCancellation(NULL) != S_OK) InterlockedIncrement(&many_bad);
+    if (InterlockedIncrement(&in_count) == MANY) SetEvent(all_in);
+    WaitForSingleObject(go_on, 30000);
+    return 0;
+}
+/// Leaves with its cancel object set and cancellation enabled.
+static DWORD WINAPI leaves_object(void *arg) {
+    (void)arg;
+    if (CoEnableCallCancellation(NULL) != S_OK || CoSetCancelObject((IUnknown *)&many_object) != S_OK)
+        InterlockedIncrement(&many_bad);
+    return 0;
+}
+
+static void many_threads(void) {
+    static HANDLE t[MANY];
+    ICancelMethodCalls *got;
+    int found = 0, ended_ones = 0;
+    all_in = CreateEventW(NULL, TRUE, FALSE, NULL);
+    go_on = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (UINT_PTR i = 0; i < MANY; i++) t[i] = CreateThread(NULL, 65536, one_of_many, (void *)i, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    check("many-in", WaitForSingleObject(all_in, 30000) == WAIT_OBJECT_0);
+    check("many-enabled", !many_bad);
+    for (int i = 0; i < MANY; i++) found += CoGetCancelObject(many_tid[i], &IID_ICancelMethodCalls, (void **)&got) == E_NOINTERFACE;
+    check("many-each-its-own", found == MANY);
+    SetEvent(go_on);
+    for (int i = 0; i < MANY; i++) WaitForSingleObject(t[i], 30000), CloseHandle(t[i]);
+    for (int i = 0; i < MANY; i++) ended_ones += CoGetCancelObject(many_tid[i], &IID_ICancelMethodCalls, (void **)&got) == CO_E_CANCEL_DISABLED;
+    check("many-ended", ended_ones == MANY);
+    // One after another: what an ended thread had is free again.
+    cancel_refs = 1;
+    for (int i = 0; i < 2 * MANY; i++) {
+        HANDLE one = CreateThread(NULL, 65536, leaves_object, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+        WaitForSingleObject(one, 30000);
+        CloseHandle(one);
+    }
+    check("one-after-another", !many_bad);
+    check("objects-released", cancel_refs == 1);
+    CloseHandle(all_in), CloseHandle(go_on);
+}
+
 // ---- marshaling
 
 static void marshaling(void) {
@@ -453,6 +503,7 @@ int main(void) {
     contexts();
     calls();
     cancellation();
+    many_threads();
     marshaling();
     small();
     CoUninitialize();

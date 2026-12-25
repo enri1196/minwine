@@ -2561,5 +2561,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   process's running object table; the clipboard with delayed data, shared menus and accelerators;
   OLE's registry functions; call contexts, cancellation and message filters; advise holders, the
   data cache, the default handler, links, static bitmaps and `OleCreate*`, `OleLoad` and `OleSave`.
-  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), and metafile pictures
+  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
+  clipboard and running objects are seen within their process only, and metafile pictures
   are kept but not drawn until gdi32 has metafiles.

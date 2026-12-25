@@ -2,7 +2,9 @@
 //!
 //! [`Set::parse`] reads a whole stream, [`Set::write`] makes one. A count or
 //! length in the stream is checked against the bytes that are left before
-//! anything is made from it.
+//! anything is made from it, and the values of a set together may not have
+//! more bytes than the set: several entries at one value, which would take
+//! its memory many times, are damage.
 
 use alloc::vec::Vec;
 
@@ -171,6 +173,13 @@ fn cut<T: Default + PartialEq, A: Alloc>(mut v: Vec<T, A>) -> Vec<T, A> {
     v
 }
 
+/// `v` without the NUL at its end, if there is one: what a `VT_BSTR` has
+/// inside is its own ([MS-OAUT] 2.2.23).
+fn unterminated<T: Default + PartialEq, A: Alloc>(mut v: Vec<T, A>) -> Vec<T, A> {
+    v.pop_if(|c| *c == T::default());
+    v
+}
+
 /// How values are read and written: the allocator, the set's code page and
 /// the program's.
 #[derive(Debug)]
@@ -183,28 +192,31 @@ pub struct Codec<'a, A: Alloc, T> {
 type Names<A> = Vec<(u32, Vec<u16, A>), A>;
 
 impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
-    /// A string of the set in UTF-16 (`CodePageString`, [MS-OLEPS] 2.5).
-    fn read_wide(&self, r: &mut Reader) -> Result<Vec<u16, A>> {
+    /// A string of the set in UTF-16 (`CodePageString`, [MS-OLEPS] 2.5), up
+    /// to its first NUL, or `whole` but for the last one.
+    fn read_wide(&self, r: &mut Reader, whole: bool) -> Result<Vec<u16, A>> {
         let n = r.count(1)?;
         let b = r.take(n)?;
         if self.codepage == CP_UNICODE {
-            return Ok(cut(units(self.a, b)?));
+            let w = units(self.a, b)?;
+            return Ok(if whole { unterminated(w) } else { cut(w) });
         }
-        self.text.wide(self.codepage, &cut(copied(self.a, b)?))
+        let b = copied(self.a, b)?;
+        self.text.wide(self.codepage, &if whole { unterminated(b) } else { cut(b) })
     }
 
     fn read_element(&self, r: &mut Reader, t: u16, aligned: bool) -> Result<Value<A>> {
         let v = match t {
             vt::EMPTY | vt::NULL => Value::None(t),
             vt::LPSTR if self.codepage == CP_UNICODE => {
-                let w = self.read_wide(r)?;
+                let w = self.read_wide(r, false)?;
                 Value::Ansi(self.text.bytes(self.text.ansi(), &w)?)
             }
             vt::LPSTR => {
                 let n = r.count(1)?;
                 Value::Ansi(cut(copied(self.a, r.take(n)?)?))
             }
-            vt::BSTR => Value::Wide(t, self.read_wide(r)?),
+            vt::BSTR => Value::Wide(t, self.read_wide(r, true)?),
             vt::LPWSTR => {
                 let n = r.count(2)?;
                 Value::Wide(t, cut(units(self.a, r.take(2 * n)?)?))
@@ -220,11 +232,11 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
                 Value::Clip(tag, copied(self.a, r.take(n)?)?)
             }
             vt::STREAM | vt::STORAGE | vt::STREAMED_OBJECT | vt::STORED_OBJECT => {
-                Value::Element(t, [0; 16], self.read_wide(r)?)
+                Value::Element(t, [0; 16], self.read_wide(r, false)?)
             }
             vt::VERSIONED_STREAM => {
                 let guid = r.take(16)?.try_into().map_err(|_| CORRUPT)?;
-                Value::Element(t, guid, self.read_wide(r)?)
+                Value::Element(t, guid, self.read_wide(r, false)?)
             }
             _ => {
                 let n = width(t).ok_or(UNSUPPORTED)?;
@@ -414,9 +426,9 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
         self.pad(out)
     }
 
-    /// The dictionary ([MS-OLEPS] 2.17): UTF-16 names are padded, others
-    /// are not.
-    fn read_dictionary(&self, b: &[u8]) -> Result<Names<A>> {
+    /// The dictionary ([MS-OLEPS] 2.17) and its size: UTF-16 names are
+    /// padded, others are not.
+    fn read_dictionary(&self, b: &[u8]) -> Result<(Names<A>, usize)> {
         let mut r = Reader { b, at: 0 };
         let n = r.count(8)?;
         let mut names = Vec::new_in(self.a.clone());
@@ -433,7 +445,7 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
             };
             push(&mut names, (id, name))?;
         }
-        Ok(names)
+        Ok((names, r.at))
     }
 
     fn write_dictionary(&self, out: &mut Vec<u8, A>, names: &[(u32, Vec<u16, A>)]) -> Result<()> {
@@ -571,22 +583,30 @@ impl<A: Alloc> Section<A> {
             return Err(CORRUPT);
         }
         let at = |id: u32| list.iter().find(|p| p.0 == id).map(|p| p.1);
-        let from = |at: usize| r.b.get(at..).filter(|b| !b.is_empty()).ok_or(CORRUPT);
+        // What the values may still have together. Nothing past it is read.
+        let mut left = size;
+        let from = |at: usize, left: usize| -> Result<&[u8]> {
+            let b = r.b.get(at..).filter(|b| !b.is_empty()).ok_or(CORRUPT)?;
+            Ok(&b[..b.len().min(left)])
+        };
         // Without a code page property it is taken as 1252 (inferred).
         let mut s = Section::new(a, fmtid, 1252, None);
         if let Some(p) = at(PID_CODEPAGE) {
             let plain = Codec { a, text, codepage: 1252 };
-            s.codepage = plain.read(from(p)?)?.0.low().ok_or(CORRUPT)? as u16;
+            s.codepage = plain.read(from(p, left)?)?.0.low().ok_or(CORRUPT)? as u16;
         }
         let codec = Codec { a, text, codepage: s.codepage };
         if let Some(p) = at(PID_DICTIONARY) {
-            s.names = codec.read_dictionary(from(p)?)?;
+            let (names, n) = codec.read_dictionary(from(p, left)?)?;
+            s.names = names;
+            left = left.saturating_sub(n);
         }
         for &(id, p) in &list {
             if id == PID_DICTIONARY || id == PID_CODEPAGE {
                 continue;
             }
-            let (value, _) = codec.read(from(p)?)?;
+            let (value, n) = codec.read(from(p, left)?)?;
+            left = left.saturating_sub(n);
             match id {
                 PID_LOCALE => s.locale = value.low(),
                 PID_BEHAVIOR => s.behavior = value.low().unwrap_or(0),

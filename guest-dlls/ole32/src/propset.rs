@@ -27,6 +27,8 @@ use ole_core::propset::{
     Value, vt,
 };
 
+use core::cell::RefCell;
+
 use crate::base::{self, HEAP, Vector, give, push, task_text, text, with_nul};
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
@@ -78,9 +80,101 @@ fn is_storage(t: u16) -> bool {
     matches!(t, vt::STORAGE | vt::STORED_OBJECT)
 }
 
+/// An element made, and what the one it replaces is called now.
+type Made = (Vector<u16>, Option<Vector<u16>>);
+
+/// Elements made in a storage by a call that may yet fail. What had the name
+/// of one waits under another name, and gets its own back with
+/// [`Making::undo`]. An element that is open has no other name (Learn,
+/// `RenameElement`): it is replaced at once.
+struct Making<'a> {
+    storage: &'a Com,
+    made: RefCell<Vector<Made>>,
+}
+
+impl<'a> Making<'a> {
+    fn new(storage: &'a Com) -> Self {
+        Making { storage, made: RefCell::new(Vector::new_in(HEAP)) }
+    }
+
+    fn rename(&self, from: &[u16], to: &[u16]) -> Result<(), u32> {
+        let (from, to) = (from.as_ptr() as u64, to.as_ptr() as u64);
+        invoke!(self.storage.addr(), IStorageVtbl.rename_element(from, to)).map(|_| ())
+    }
+
+    fn destroy(&self, name: &[u16]) {
+        // Of what is not there, or of no use whether this works or not.
+        let _ = invoke!(self.storage.addr(), IStorageVtbl.destroy_element(name.as_ptr() as u64));
+    }
+
+    /// Give the old element `name` another name.
+    fn put_aside(&self, name: &[u16]) -> Result<Option<Vector<u16>>, u32> {
+        for i in 0..10u16 {
+            let mut other = named("~replaced0")?;
+            let at = other.len() - 2;
+            other[at] += i;
+            match self.rename(name, &other) {
+                Ok(()) => return Ok(Some(other)),
+                Err(hr::STG_E_FILEALREADYEXISTS) => {}
+                Err(_) => break,
+            }
+        }
+        Ok(None)
+    }
+
+    /// The new stream or storage `name`, which ends in a NUL.
+    fn create(&self, name: &[u16], is_storage: bool, mode: u32) -> Result<Com, u32> {
+        self.made.borrow_mut().try_reserve(1).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
+        let own = base::copied(name)?;
+        let old = if mode & doc::STGM_CREATE != 0 { self.put_aside(name)? } else { None };
+        let (z, s) = (name.as_ptr() as u64, self.storage.addr());
+        let r = received(|p| {
+            if is_storage {
+                invoke!(s, IStorageVtbl.create_storage(z, mode, 0u32, 0u32, p))
+            } else {
+                invoke!(s, IStorageVtbl.create_stream(z, mode, 0u32, 0u32, p))
+            }
+        });
+        match (&r, old) {
+            (Ok(_), old) => self.made.borrow_mut().push((own, old)),
+            (Err(_), Some(old)) => {
+                let _ = self.rename(&old, name);
+            }
+            _ => {}
+        }
+        r
+    }
+
+    /// The call failed: the storage has what it had.
+    fn undo(self) {
+        while let Some((name, old)) = self.made.borrow_mut().pop() {
+            self.destroy(&name);
+            if let Some(old) = old {
+                let _ = self.rename(&old, &name);
+            }
+        }
+    }
+
+    fn done(self) {
+        self.made.borrow().iter().filter_map(|(_, old)| old.as_ref()).for_each(|old| self.destroy(old));
+    }
+
+    /// End with what `r` says.
+    fn end<R>(self, r: Result<R, u32>) -> Result<R, u32> {
+        if r.is_ok() {
+            self.done()
+        } else {
+            self.undo()
+        }
+        r
+    }
+}
+
 /// The streams and storages of a set, in its storage.
 struct Beside<'a> {
     storage: &'a Com,
+    /// Where a value is written.
+    making: Option<&'a Making<'a>>,
     /// The property whose value is read or written.
     id: u32,
     mode: u32,
@@ -89,17 +183,12 @@ struct Beside<'a> {
 impl Elements for Beside<'_> {
     fn keep(&self, t: u16, from: u64) -> Result<Vector<u16>, u32> {
         let name = element_name(self.id)?;
-        let z = with_nul(&name)?;
-        let (z, s) = (z.as_ptr() as u64, self.storage.addr());
-        let mode = CHANGE | doc::STGM_CREATE;
-        if is_storage(t) {
-            let to = received(|p| invoke!(s, IStorageVtbl.create_storage(z, mode, 0u32, 0u32, p)))?;
-            if from != 0 {
+        let making = self.making.ok_or(hr::STG_E_PROPSETMISMATCHED)?;
+        let to = making.create(&with_nul(&name)?, is_storage(t), CHANGE | doc::STGM_CREATE)?;
+        if from != 0 {
+            if is_storage(t) {
                 invoke!(from, IStorageVtbl.copy_to(0u32, 0u64, 0u64, &to))?;
-            }
-        } else {
-            let to = received(|p| invoke!(s, IStorageVtbl.create_stream(z, mode, 0u32, 0u32, p)))?;
-            if from != 0 {
+            } else {
                 invoke!(from, IStreamVtbl.copy_to(&to, Arg64(u64::MAX), 0u64, 0u64))?;
             }
         }
@@ -133,14 +222,30 @@ impl State {
     }
 
     fn save(&mut self) -> Result<(), u32> {
-        let b = self.set.write(&HEAP, &System)?;
-        let s = self.stream.addr();
-        invoke!(s, IStreamVtbl.set_size(Arg64(b.len() as u64)))?;
-        invoke!(s, IStreamVtbl.seek(Arg64(0), 0u32, 0u64))?;
-        write_all(s, &b)?;
+        store(&self.stream, &self.set.write(&HEAP, &System)?)?;
         self.dirty = false;
         Ok(())
     }
+}
+
+/// Make `b` all that `stream` holds. A failure leaves what it held, as far
+/// as that can be written back over itself.
+fn store(stream: &Com, b: &[u8]) -> Result<(), u32> {
+    let s = stream.addr();
+    let start = || invoke!(s, IStreamVtbl.seek(Arg64(0), 0u32, 0u64));
+    let size = |n: usize| invoke!(s, IStreamVtbl.set_size(Arg64(n as u64)));
+    start()?;
+    let old = read_rest(s)?;
+    // The room first: without it nothing has been changed.
+    if b.len() > old.len() {
+        size(b.len())?;
+    }
+    let write = |b: &[u8]| start().and_then(|_| write_all(s, b));
+    let r = write(b).and_then(|_| if b.len() < old.len() { size(b.len()) } else { OK });
+    if r.is_err() {
+        let _ = write(&old).and_then(|_| size(old.len()));
+    }
+    r.map(|_| ())
 }
 
 #[derive(Debug)]
@@ -162,10 +267,7 @@ impl Class for Sheet {
     fn find(&self, iid: &[u8; 16]) -> Option<usize> {
         (*iid == IID_IPROPERTYSTORAGE).then_some(0)
     }
-}
-
-impl Drop for Sheet {
-    fn drop(&mut self) {
+    fn end(&self) {
         if self.mode & doc::STGM_TRANSACTED == 0 {
             // A failure here has nobody to tell.
             let _ = self.state.with(|s| if s.dirty { s.save() } else { Ok(()) });
@@ -246,20 +348,22 @@ impl Sheet {
             let mut set = s.set.clone();
             let r = f(&mut set.sections[s.at])?;
             // What cannot be written is refused here, not at the release.
-            if set.write(&HEAP, &System)?.len() > MAX_SET {
+            let b = set.write(&HEAP, &System)?;
+            if b.len() > MAX_SET {
                 return Err(hr::STG_E_MEDIUMFULL);
             }
-            (s.set, s.dirty) = (set, true);
-            if self.flags & UNBUFFERED != 0 {
-                s.save()?;
+            let now = self.flags & UNBUFFERED != 0;
+            if now {
+                store(&s.stream, &b)?;
             }
+            (s.set, s.dirty) = (set, !now);
             Ok(r)
         })
     }
 
-    fn put(&self, id: u32, var: u64) -> Result<Value<ProcessHeap>, u32> {
-        match &self.storage {
-            Some(storage) => variant::value_of(var, &Beside { storage, id, mode: 0 }, 0),
+    fn put(&self, id: u32, var: u64, making: Option<&Making>) -> Result<Value<ProcessHeap>, u32> {
+        match making {
+            Some(m) => variant::value_of(var, &Beside { storage: m.storage, making, id, mode: 0 }, 0),
             None => variant::value_of(var, &NoElements, 0),
         }
     }
@@ -296,7 +400,10 @@ interface! {
                 let Some((id, v)) = found else { continue };
                 let to = out + i as u64 * variant::SIZE;
                 let r = match &s.storage {
-                    Some(storage) => variant::give(&v, to, &Beside { storage, id, mode: s.mode & 3 | doc::STGM_SHARE_EXCLUSIVE }),
+                    Some(storage) => {
+                        let mode = s.mode & 3 | doc::STGM_SHARE_EXCLUSIVE;
+                        variant::give(&v, to, &Beside { storage, making: None, id, mode })
+                    }
                     None => variant::give(&v, to, &NoElements),
                 };
                 if let Err(e) = r {
@@ -340,14 +447,16 @@ interface! {
                 }
                 Ok(ids)
             })?;
-            let mut values = Vector::new_in(HEAP);
-            for (i, &id) in ids.iter().enumerate() {
-                if id != PID_ILLEGAL {
-                    push(&mut values, (i, id, s.put(id, vars + i as u64 * variant::SIZE)?))?;
-                }
-            }
+            let making = s.storage.as_ref().map(Making::new);
             let mut old = Vector::new_in(HEAP);
-            s.change(|c| {
+            let mut write = || {
+                let mut values = Vector::new_in(HEAP);
+                for (i, &id) in ids.iter().enumerate() {
+                    if id != PID_ILLEGAL {
+                        push(&mut values, (i, id, s.put(id, vars + i as u64 * variant::SIZE, making.as_ref())?))?;
+                    }
+                }
+                s.change(|c| {
                 for (i, id, v) in values {
                     if id == PID_DICTIONARY || id == PID_CODEPAGE || id >= PID_LOCALE {
                         set_special(c, id, &v)?;
@@ -367,7 +476,13 @@ interface! {
                     c.set(id, v)?;
                 }
                 Ok(())
-            })?;
+                })
+            };
+            let r = write();
+            match making {
+                Some(m) => m.end(r),
+                None => r,
+            }?;
             old.into_iter().for_each(|o| s.forget(Some(o)));
             OK
         }
@@ -694,22 +809,32 @@ pub fn create(s: u64, fmtid: u64, clsid: u64, flags: u32, mode: u32, out: u64) -
     if fmtid == 0 {
         return Err(hr::STG_E_INVALIDPARAMETER);
     }
-    if flags & !(NONSIMPLE | ANSI | CASE_SENSITIVE) != 0 {
+    // Learn asks for STGM_READWRITE (a set is read to be written, and one
+    // that cannot be written cannot be made). That other modes are this
+    // error is known only from Wine.
+    if flags & !(NONSIMPLE | ANSI | CASE_SENSITIVE) != 0 || mode & 3 != doc::STGM_READWRITE {
         return Err(hr::STG_E_INVALIDFLAG);
     }
     let fmtid = read_guid(fmtid);
     let name = with_nul(names::from_fmtid(&fmtid).units())?;
     let z = name.as_ptr() as u64;
+    let parent = Com::of(s).ok_or(hr::STG_E_INVALIDPOINTER)?;
     if flags & NONSIMPLE != 0 {
         if fmtid == FMTID_USER_DEFINED {
             return Err(hr::STG_E_INVALIDFLAG);
         }
-        let storage = received(|p| invoke!(s, IStorageVtbl.create_storage(z, mode, 0u32, 0u32, p)))?;
-        let n = named(CONTENTS)?;
-        let inner = CHANGE | doc::STGM_CREATE;
-        let stream =
-            received(|p| invoke!(storage.addr(), IStorageVtbl.create_stream(n.as_ptr() as u64, inner, 0u32, 0u32, p)))?;
-        return give(made(fmtid, clsid, flags, mode, (Some(storage), stream), None), out);
+        let making = Making::new(&parent);
+        let make = || {
+            let storage = making.create(&name, true, mode)?;
+            let n = named(CONTENTS)?;
+            let inner = CHANGE | doc::STGM_CREATE;
+            let stream = received(|p| {
+                invoke!(storage.addr(), IStorageVtbl.create_stream(n.as_ptr() as u64, inner, 0u32, 0u32, p))
+            })?;
+            made(fmtid, clsid, flags, mode, (Some(storage), stream), None)
+        };
+        let r = make();
+        return give(making.end(r), out);
     }
     if fmtid == FMTID_USER_DEFINED {
         // The second set of the document summary's stream.
@@ -725,8 +850,9 @@ pub fn create(s: u64, fmtid: u64, clsid: u64, flags: u32, mode: u32, out: u64) -
             }
         }
     }
-    let stream = received(|p| invoke!(s, IStorageVtbl.create_stream(z, mode, 0u32, 0u32, p)))?;
-    give(made(fmtid, clsid, flags, mode, (None, stream), None), out)
+    let making = Making::new(&parent);
+    let r = making.create(&name, false, mode).and_then(|stream| made(fmtid, clsid, flags, mode, (None, stream), None));
+    give(making.end(r), out)
 }
 
 /// `IPropertySetStorage::Open`.
@@ -737,6 +863,10 @@ pub fn open(s: u64, fmtid: u64, mode: u32, out: u64) -> Answer {
     ptr::write_ptr(out, 0);
     if fmtid == 0 {
         return Err(hr::STG_E_INVALIDPARAMETER);
+    }
+    if mode & 3 == doc::STGM_WRITE {
+        // Not supported (Learn); the error as for `create`.
+        return Err(hr::STG_E_INVALIDFLAG);
     }
     let fmtid = read_guid(fmtid);
     let name = with_nul(names::from_fmtid(&fmtid).units())?;

@@ -149,7 +149,18 @@ pub fn write_item<A: Alloc, T: Text<A>>(a: &A, text: &T, delimiter: &[u16], item
     Ok(out)
 }
 
-/// The count an anti-moniker or a composite begins with.
+/// The most monikers an anti-moniker of a stream may remove (\[MS-OSHARED\]
+/// 2.3.7.4: "This value MUST be less than or equal to 1048576").
+const MAX_ANTI: u32 = 1 << 20;
+
+/// An anti-moniker: how many monikers it removes. Its name has three
+/// characters for each, so a count is not taken as it comes.
+pub fn read_anti(from: Input) -> Result<u32> {
+    let n = number(from)?;
+    if n <= MAX_ANTI { Ok(n) } else { Err(CORRUPT) }
+}
+
+/// The count a composite begins with.
 pub fn read_count(from: Input) -> Result<u32> {
     number(from)
 }

@@ -13,6 +13,24 @@
 //!   vtable structure when the DLL is compiled.
 //! - [`Enum`]: `IEnumXXX` over a list, by an [`Item`]'s rules.
 //!
+//! The rules that make a Rust reference to such a block sound (D1319, an
+//! exception to D688's rule 1):
+//!
+//! 1. The heads are the program's to overwrite: they are in a cell
+//!    ([`ptr::Heads`]) that Rust never reads. The reference count is an
+//!    atomic, and a class is `Sync`: what changes in it is behind a lock or
+//!    an atomic, what is not does not change.
+//! 2. There is no `&mut` to a block. What a class does at the end, it does
+//!    in [`Class::end`], with a `&self`; its fields are dropped after that,
+//!    when nobody can reach the block any more.
+//! 3. A `&Object` is borrowed from a [`Shared`], a counted reference: a
+//!    method holds one from its first line to its last ([`at`], which
+//!    [`interface!`](crate::interface) calls), so the object outlives what
+//!    the program does in a callback, the release of its last pointer
+//!    included.
+//! 4. What only knows an object, without a reference, has a [`Weak`], which
+//!    `end` clears: never an address.
+//!
 //! An object can be aggregated: its class then answers `outer`, and its
 //! first interface is [`inner_vtable`], the `IUnknown` that does not
 //! delegate. The object that aggregates it gives its interfaces out in
@@ -28,7 +46,8 @@ use core::{fmt, mem};
 use nt_types::abi::IUnknownVtbl;
 use nt_types::{Ptr, narrow, wide};
 
-use crate::ptr::{self, Arg32, Arg64, GuestFn, GuestPtr, VTable, vtbl};
+use crate::ptr::{self, Arg32, Arg64, GuestFn, GuestPtr, Heads, VTable, vtbl};
+use crate::sync::SpinLock;
 
 /// A method's answer: a success code, or a failed `HRESULT`.
 pub type Answer = Result<u32, u32>;
@@ -234,7 +253,8 @@ pub trait Class: Sync + Sized + 'static {
     fn heads() -> Self::Heads;
     /// Which interface `iid` is; `IUnknown`, the first, is known already.
     fn find(&self, iid: &[u8; 16]) -> Option<usize>;
-    /// The controlling `IUnknown` of an aggregated object, or 0.
+    /// The controlling `IUnknown` of an aggregated object, or 0. It calls
+    /// nothing of the program's: `AddRef` and `Release` ask it.
     fn outer(&self) -> u64 {
         0
     }
@@ -242,18 +262,31 @@ pub trait Class: Sync + Sized + 'static {
     fn part(&self, _iid: &[u8; 16]) -> Option<Com> {
         None
     }
+    /// The last reference is gone: what the object still has to do, instead
+    /// of a `Drop`, which would have a `&mut` while the program's code runs.
+    /// It clears every [`Weak`] to the object. The fields are dropped after
+    /// it.
+    fn end(&self) {}
 }
 
 /// An object's block: the program's interface pointers are the addresses of
 /// its heads.
 #[repr(C)]
 pub struct Object<T: Class> {
-    heads: T::Heads,
+    heads: Heads<T::Heads>,
     refs: AtomicU32,
     state: T,
 }
 
 const HEAD: u64 = mem::size_of::<Ptr>() as u64;
+/// The count while [`Class::end`] runs: what it calls may take and release
+/// references, and no [`Weak`] gives one.
+const ENDING: u32 = 1 << 30;
+
+/// The address of the reference count of the block at `addr`.
+fn refs_of<T: Class>(addr: u64) -> u64 {
+    addr + mem::offset_of!(Object<T>, refs) as u64
+}
 
 impl<T: Class> Object<T> {
     /// Interface `i` of the object, without a new reference.
@@ -302,7 +335,7 @@ impl<T: Class> Shared<T> {
 impl<T: Class> Deref for Shared<T> {
     type Target = Object<T>;
     fn deref(&self) -> &Object<T> {
-        ptr::object_at(self.addr)
+        ptr::object_at(&self.addr)
     }
 }
 
@@ -326,14 +359,85 @@ impl<T: Class> fmt::Debug for Shared<T> {
 
 /// A new object with one reference.
 pub fn create<T: Class>(state: T) -> Result<Shared<T>, u32> {
-    let o = Object { heads: T::heads(), refs: AtomicU32::new(1), state };
-    let addr = ptr::object_new(o, &T::Heap::default()).ok_or(E_OUTOFMEMORY)?;
-    Ok(Shared { addr, _class: PhantomData })
+    let o = Object { heads: Heads::new(T::heads()), refs: AtomicU32::new(1), state };
+    match ptr::object_new(o, &T::Heap::default()) {
+        Ok(addr) => Ok(Shared { addr, _class: PhantomData }),
+        Err(o) => {
+            o.state.end();
+            Err(E_OUTOFMEMORY)
+        }
+    }
 }
 
-/// The object whose interface `I` is `this`: what a method is called with.
-pub fn at<'a, T: Class, const I: usize>(this: Ptr) -> &'a Object<T> {
-    ptr::object_at(wide(this) - HEAD * I as u64)
+/// The object whose interface `I` is `this`, with a reference of its own:
+/// what a method is called with. `this` is a pointer the caller holds.
+pub fn at<T: Class, const I: usize>(this: Ptr) -> Shared<T> {
+    let addr = wide(this) - HEAD * I as u64;
+    ptr::fetch_add_u32(refs_of::<T>(addr), 1);
+    Shared { addr, _class: PhantomData }
+}
+
+/// The controlling `IUnknown` of the object whose interface `I` is `this`,
+/// or 0, and the address of its block. It takes no reference, so that the
+/// counts `AddRef` and `Release` answer are the program's own.
+fn controller<T: Class, const I: usize>(this: Ptr) -> (u64, Ptr) {
+    let addr = wide(this) - HEAD * I as u64;
+    // The caller's reference keeps the block for these lines, which call
+    // nothing of the program's.
+    (ptr::object_at::<Object<T>>(&addr).outer(), narrow(addr))
+}
+
+/// A pointer to an object that does not keep it: what a sink has of the
+/// object that listens with it. The object's [`Class::end`] clears it.
+pub struct Weak<T: Class> {
+    addr: SpinLock<u64>,
+    _class: PhantomData<fn() -> T>,
+}
+
+impl<T: Class> Weak<T> {
+    /// One that points at nothing yet.
+    pub const fn new() -> Weak<T> {
+        Weak { addr: SpinLock::new(0), _class: PhantomData }
+    }
+
+    pub fn set(&self, o: &Shared<T>) {
+        self.addr.with(|a| *a = o.addr);
+    }
+
+    /// The object is about to go; after this the pointer is not used again.
+    pub fn clear(&self) {
+        self.addr.with(|a| *a = 0);
+    }
+
+    /// The object, unless its last reference is gone.
+    pub fn get(&self) -> Option<Shared<T>> {
+        // The block is there while the lock is held: `clear`, which the
+        // object's end calls, waits for it.
+        self.addr.with(|a| {
+            let refs = (*a != 0).then(|| refs_of::<T>(*a))?;
+            loop {
+                let n = ptr::load_u32(refs);
+                if n == 0 || n >= ENDING {
+                    return None;
+                }
+                if ptr::cas_u32(refs, n, n + 1) {
+                    return Some(Shared { addr: *a, _class: PhantomData });
+                }
+            }
+        })
+    }
+}
+
+impl<T: Class> Default for Weak<T> {
+    fn default() -> Weak<T> {
+        Weak::new()
+    }
+}
+
+impl<T: Class> fmt::Debug for Weak<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Weak")
+    }
 }
 
 extern "system" fn inner_query<T: Class>(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
@@ -363,15 +467,18 @@ extern "system" fn inner_query<T: Class>(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
 }
 
 extern "system" fn inner_add_ref<T: Class>(this: Ptr) -> u32 {
-    at::<T, 0>(this).refs.fetch_add(1, Ordering::Relaxed) + 1
+    ptr::fetch_add_u32(refs_of::<T>(wide(this)), 1) + 1
 }
 
 extern "system" fn inner_release<T: Class>(this: Ptr) -> u32 {
-    let o = at::<T, 0>(this);
-    let n = o.refs.fetch_sub(1, Ordering::AcqRel) - 1;
+    // By its address: with the count goes the right to a reference.
+    let refs = refs_of::<T>(wide(this));
+    let n = ptr::fetch_add_u32(refs, u32::MAX) - 1;
     if n == 0 {
-        // What the state's drop calls may take and release references.
-        o.refs.store(1 << 30, Ordering::Relaxed);
+        ptr::store_u32(refs, ENDING);
+        // Not dropped: it stands for the count above.
+        let last = mem::ManuallyDrop::new(Shared::<T> { addr: wide(this), _class: PhantomData });
+        last.end();
         ptr::object_free::<Object<T>, T::Heap>(wide(this), &T::Heap::default());
     }
     n
@@ -379,10 +486,9 @@ extern "system" fn inner_release<T: Class>(this: Ptr) -> u32 {
 
 /// `QueryInterface` of interface `I`.
 pub extern "system" fn query_interface<T: Class, const I: usize>(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let o = at::<T, I>(this);
-    match o.outer() {
-        0 => inner_query::<T>(narrow(o.head(0)), iid, out),
-        outer => match crate::invoke!(outer, IUnknownVtbl.query_interface(wide(iid), wide(out))) {
+    match controller::<T, I>(this) {
+        (0, own) => inner_query::<T>(own, iid, out),
+        (outer, _) => match crate::invoke!(outer, IUnknownVtbl.query_interface(wide(iid), wide(out))) {
             Ok(c) | Err(c) => c,
         },
     }
@@ -390,19 +496,17 @@ pub extern "system" fn query_interface<T: Class, const I: usize>(this: Ptr, iid:
 
 /// `AddRef` of interface `I`.
 pub extern "system" fn add_reference<T: Class, const I: usize>(this: Ptr) -> u32 {
-    let o = at::<T, I>(this);
-    match o.outer() {
-        0 => inner_add_ref::<T>(narrow(o.head(0))),
-        outer => add_ref(outer),
+    match controller::<T, I>(this) {
+        (0, own) => inner_add_ref::<T>(own),
+        (outer, _) => add_ref(outer),
     }
 }
 
 /// `Release` of interface `I`.
 pub extern "system" fn release_reference<T: Class, const I: usize>(this: Ptr) -> u32 {
-    let o = at::<T, I>(this);
-    match o.outer() {
-        0 => inner_release::<T>(narrow(o.head(0))),
-        outer => release(outer),
+    match controller::<T, I>(this) {
+        (0, own) => inner_release::<T>(own),
+        (outer, _) => release(outer),
     }
 }
 
@@ -430,7 +534,8 @@ pub fn inner_vtable<T: Class>() -> Ptr {
 /// }
 /// ```
 ///
-/// Each method is `s` (the [`Object`]) and its arguments: `P` is a pointer,
+/// Each method is `s` (the [`Object`], which it holds a reference to while
+/// it runs) and its arguments: `P` is a pointer,
 /// which the body gets as a `u64`, and `H` a handle; any other type is as
 /// written. The body is an [`Answer`]. The methods after `IUnknown`'s must be
 /// all of the structure's, in its order (`fn read = sequential.read(...)` for
@@ -448,8 +553,9 @@ macro_rules! interface {
                 $(#[$fm])*
                 #[allow(clippy::too_many_arguments)]
                 extern "system" fn $f(this: $crate::nt_types::Ptr $(, $a: $crate::interface!(@raw $t))*) -> u32 {
+                    let own = $crate::object::at::<$class, $i>(this);
                     #[allow(unused_variables)]
-                    let $s = $crate::object::at::<$class, $i>(this);
+                    let $s: &$crate::object::Object<$class> = &own;
                     $(let $a = $crate::interface!(@arg $t $a);)*
                     #[allow(clippy::redundant_closure_call)]
                     $crate::object::code((|| -> $crate::object::Answer { $body })())

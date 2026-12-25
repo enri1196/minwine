@@ -3,8 +3,8 @@
 //! `no_std` with `alloc`, generic over the allocator: the guest ole32.dll
 //! passes its process heap (D682), the host tests `std`'s `System`.
 //!
-//! - [`cfb`]: a compound file ([MS-CFB]) read and written in place over any
-//!   byte array ([`Bytes`]);
+//! - [`cfb`]: a compound file ([MS-CFB]) read and written over any byte
+//!   array ([`Bytes`]), each save whole or not at all;
 //! - [`doc`]: the storages and streams a program opens in one, with their
 //!   access modes and transactions;
 //! - [`propset`]: property set streams ([MS-OLEPS]);
@@ -62,7 +62,46 @@ pub trait Bytes {
     fn write_at(&mut self, at: u64, data: &[u8]) -> Result<()>;
     fn size(&mut self) -> Result<u64>;
     fn set_size(&mut self, size: u64) -> Result<()>;
+    /// Everything written so far is on the disk, before what follows.
     fn flush(&mut self) -> Result<()>;
+    /// Keep others who have the array open from saving to it until
+    /// [`Bytes::unlock`], and with `alone` from reading a state of it too.
+    /// Waits for them. An array nobody else has open needs nothing.
+    fn lock(&mut self, alone: bool) -> Result<()> {
+        let _ = alone;
+        Ok(())
+    }
+    fn unlock(&mut self) {}
+}
+
+impl<T: Bytes + ?Sized> Bytes for &mut T {
+    fn read_at(&mut self, at: u64, buf: &mut [u8]) -> Result<usize> {
+        (**self).read_at(at, buf)
+    }
+
+    fn write_at(&mut self, at: u64, data: &[u8]) -> Result<()> {
+        (**self).write_at(at, data)
+    }
+
+    fn size(&mut self) -> Result<u64> {
+        (**self).size()
+    }
+
+    fn set_size(&mut self, size: u64) -> Result<()> {
+        (**self).set_size(size)
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        (**self).flush()
+    }
+
+    fn lock(&mut self, alone: bool) -> Result<()> {
+        (**self).lock(alone)
+    }
+
+    fn unlock(&mut self) {
+        (**self).unlock();
+    }
 }
 
 /// `v.push(t)`, without memory `STG_E_INSUFFICIENTMEMORY`.

@@ -14,14 +14,14 @@ use nt_types::abi::{
     StatStg, StgOptions,
 };
 use ole_core::Bytes;
-use ole_core::cfb::{self, Kind, Meta};
+use ole_core::cfb::{self, Kind, Make};
 use ole_core::doc::{self, Doc, ROOT, Stat};
 use ole_core::names::Name;
 
 use crate::base::{self, HEAP, Vector, give, is_ours, push, task_text, text};
 use crate::imports::{CoTaskBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
-use crate::source::{self, Disk, How, Image, Program, Source};
+use crate::source::{self, Disk, How, Program, Source};
 use crate::{counted, propset};
 
 const STGTY_STORAGE: u32 = 1;
@@ -50,14 +50,10 @@ pub struct Element {
     file: Shared<Document>,
     id: usize,
 }
-counted!(Element);
-
-impl Drop for Element {
-    fn drop(&mut self) {
-        // A failure here has nobody to tell (Learn, `IStorage::Commit`).
-        let _ = self.file.doc.with(|d| d.release(self.id));
-    }
-}
+counted!(Element, |e| {
+    // A failure here has nobody to tell (Learn, `IStorage::Commit`).
+    let _ = e.file.doc.with(|d| d.release(e.id));
+});
 
 impl Element {
     /// Run `f` on the document and this element's number. A call from
@@ -463,7 +459,10 @@ interface! {
             if is_ours(to, StorageVt::vtable()) {
                 let other = object::at::<Storage, 0>(nt_types::narrow(to));
                 let same = other.el.file.head(0) == s.el.file.head(0);
-                if same && s.el.with(|d, i| Ok(d.is_within(other.el.id, i)))? {
+                // Into a part of itself without end, unless no storages are
+                // copied: then a child gets its parent's streams.
+                let below = |d: &mut Core, i| Ok(other.el.id == i || what.storages && d.is_within(other.el.id, i));
+                if same && s.el.with(below)? {
                     return Err(hr::STG_E_ACCESSDENIED);
                 }
             }
@@ -490,27 +489,27 @@ interface! {
             let st = s.el.with(|d, _| d.stat(id))?;
             let named = base::with_nul(new.units())?;
             let named = named.as_ptr() as u64;
-            if st.meta.kind == Kind::Stream {
+            // It is new, or this fails.
+            let r = if st.meta.kind == Kind::Stream {
                 let made = received(|p| invoke!(to, IStorageVtbl.create_stream(named, COPY_MODE, 0u32, 0u32, p)))?;
-                copy_stream(&el, made.addr())?;
+                copy_stream(&el, made.addr())
             } else {
                 let made = received(|p| invoke!(to, IStorageVtbl.create_storage(named, COPY_MODE, 0u32, 0u32, p)))?;
-                copy_storage(&el, made, What { storages: true, streams: true }, &[])?;
-            }
+                copy_storage(&el, made, What { storages: true, streams: true }, &[])
+            };
             drop(el);
+            if let Err(e) = r {
+                // Half a copy is of no use to anybody.
+                let _ = invoke!(to, IStorageVtbl.destroy_element(named));
+                return Err(e);
+            }
             if flags & STGMOVE_COPY == 0 {
                 s.el.with(|d, i| d.destroy(i, old.units(), base::now()))?;
             }
             OK
         }
         fn commit(s, flags: u32) {
-            s.el.with(|d, i| {
-                if i == ROOT && flags & doc::STGC_ONLYIFCURRENT != 0 {
-                    d.check(i)?;
-                    d.bytes().is_current()?;
-                }
-                d.commit(i, flags)
-            })?;
+            s.el.with(|d, i| d.commit(i, flags))?;
             OK
         }
         fn revert(s) {
@@ -593,14 +592,17 @@ interface! {
 interface! {
     RootVt: IRootStorageVtbl for Storage[2] {
         fn switch_to_file(s, name: P) {
-            if name == 0 {
-                return Err(hr::STG_E_INVALIDPOINTER);
-            }
-            let name = text(name)?;
-            s.el.with(|d, i| {
-                d.check(i)?;
-                d.bytes().switch_to(&name)
-            })?;
+            let mode = s.el.with(|d, i| d.mode(i))?;
+            let (name, disposition) = if name == 0 {
+                // A temporary file with a name of its own (Learn).
+                (source::temporary()?, source::OPEN_EXISTING)
+            } else {
+                (text(name)?, source::CREATE_NEW)
+            };
+            let access = source::GENERIC_READ | source::GENERIC_WRITE;
+            let disk = Disk::open(&name, How { access, share: sharing(mode), disposition, delete: false, unbuffered: false })?;
+            let path = base::copied(&disk.path)?;
+            s.el.with(|d, _| d.switch_to(Source::Disk(disk))).inspect_err(|_| source::remove(&path))?;
             OK
         }
     }
@@ -721,18 +723,18 @@ fn root(file: cfb::File<Source, ProcessHeap>, mode: u32) -> Result<Com, u32> {
     new_storage(create(Element { file, id: ROOT }).map_err(grown)?)
 }
 
-/// A new compound file in `source`, with the `old` bytes in its stream
-/// "CONTENTS" for `STGM_CONVERT`.
-fn root_of_new(source: Source, mode: u32, old: Option<&[u8]>, big: bool) -> Result<Com, u32> {
-    const TOP: u32 = 0;
-    let mut file = cfb::File::create(source, HEAP, big, base::now())?;
-    if let Some(old) = old {
-        let id = file.add(TOP, Meta::new(Name::ascii("CONTENTS"), Kind::Stream, 0))?;
-        file.write(id, 0, old)?;
-        file.flush()?;
-    }
-    file.bytes().made();
-    root(file, mode)
+/// The root storage of a new compound file in `source`, in place of what is
+/// there, or around it for `STGM_CONVERT`.
+///
+/// Direct: the file is there at once. Transacted: what is not `new` is not
+/// altered before the first commit; what is gets a valid, empty storage, so
+/// that a release without a commit leaves one.
+fn root_of_new(source: Source, mode: u32, new: bool, big: bool) -> Result<Com, u32> {
+    let transacted = mode & doc::STGM_TRANSACTED != 0;
+    let convert = !new && mode & doc::STGM_CONVERT != 0;
+    let save = new || !transacted;
+    let copy = transacted && (is_shared(mode) || convert);
+    root(cfb::File::make(source, HEAP, Make { big, copy, convert, save, now: base::now() })?, mode)
 }
 
 /// The sharing a mode asks for, as `CreateFile`'s. A transacted mode
@@ -748,11 +750,9 @@ fn sharing(mode: u32) -> u32 {
     }
 }
 
-/// The file as an opening in `mode` works on it: a transacted one that lets
-/// others write it begins with what the file is now.
-fn placed(disk: Disk, mode: u32) -> Result<Source, u32> {
-    let snapshot = mode & doc::STGM_TRANSACTED != 0 && sharing(mode) & 2 != 0;
-    Ok(if snapshot { Source::Image(Image::of(disk)?) } else { Source::Disk(disk) })
+/// Whether others may write what is open in `mode`.
+fn is_shared(mode: u32) -> bool {
+    sharing(mode) & 2 != 0
 }
 
 fn make_file(name: u64, mode: u32, big: bool, unbuffered: bool, out: u64) -> object::Answer {
@@ -761,30 +761,32 @@ fn make_file(name: u64, mode: u32, big: bool, unbuffered: bool, out: u64) -> obj
     let given = if name == 0 { None } else { Some(text(name)?) };
     let temporary = given.is_none();
     let name = given.map_or_else(source::temporary, Ok)?;
-    let convert = mode & doc::STGM_CONVERT != 0;
     let transacted = mode & doc::STGM_TRANSACTED != 0;
-    let replace = temporary || mode & doc::STGM_CREATE != 0;
-    let disposition = if convert || replace && transacted {
-        source::OPEN_ALWAYS
-    } else if replace {
-        source::CREATE_ALWAYS
-    } else {
-        source::CREATE_NEW
+    let open = |disposition, access| {
+        let (share, delete) = (sharing(mode), mode & doc::STGM_DELETEONRELEASE != 0);
+        Disk::open(&name, How { access, share, disposition, delete, unbuffered })
     };
-    let writes = !transacted || mode & 3 != doc::STGM_READ;
-    let how = How {
-        access: source::GENERIC_READ | if writes { source::GENERIC_WRITE } else { 0 },
-        share: sharing(mode),
-        disposition,
-        delete: mode & doc::STGM_DELETEONRELEASE != 0,
-        unbuffered,
+    const ALL: u32 = source::GENERIC_READ | source::GENERIC_WRITE;
+    let first = if temporary { source::OPEN_EXISTING } else { source::CREATE_NEW };
+    let (mut disk, new) = match open(first, ALL) {
+        Err(hr::STG_E_FILEALREADYEXISTS) if mode & (doc::STGM_CREATE | doc::STGM_CONVERT) != 0 => {
+            // A direct creation destroys the old file first (Learn); what is
+            // in a transacted one is there until a commit.
+            let how =
+                if transacted || mode & doc::STGM_CONVERT != 0 { source::OPEN_EXISTING } else { source::CREATE_ALWAYS };
+            let writes = !transacted || mode & 3 != doc::STGM_READ;
+            (open(how, if writes { ALL } else { source::GENERIC_READ })?, false)
+        }
+        r => (r?, true),
     };
-    let mut disk = Disk::open(&name, how)?;
-    let old = if convert && disk.size()? != 0 { Some(source::read_all(&mut disk)?) } else { None };
-    // An old file is not altered before the first commit (Learn).
-    let source = if transacted { Source::Image(Image::replacing(disk)?) } else { Source::Disk(disk) };
-    root_of_new(source, mode, old.as_deref(), big)?.give(out);
-    Ok(if old.is_some() { hr::STG_S_CONVERTED } else { 0 })
+    let converts = mode & doc::STGM_CONVERT != 0 && disk.size()? != 0;
+    let path = base::copied(&disk.path)?;
+    let made = root_of_new(Source::Disk(disk), mode, new, big);
+    if new && made.is_err() {
+        source::remove(&path);
+    }
+    made?.give(out);
+    Ok(if converts { hr::STG_S_CONVERTED } else { 0 })
 }
 
 fn open_file(name: &[u16], mode: u32, exclude: u64, unbuffered: bool, out: u64) -> object::Answer {
@@ -797,7 +799,10 @@ fn open_file(name: &[u16], mode: u32, exclude: u64, unbuffered: bool, out: u64) 
         unbuffered,
     };
     let disk = Disk::open(name, how)?;
-    open_source(placed(disk, mode)?, mode, exclude, out)
+    if mode & doc::STGM_PRIORITY != 0 {
+        disk.keep()?;
+    }
+    open_source(Source::Disk(disk), mode, exclude, out)
 }
 
 /// The file's root storage, for a mode of a bind context's: without any
@@ -815,9 +820,13 @@ pub fn open_storage(name: &[u16], mode: u32) -> Result<Com, u32> {
     received(|p| open_file(name, mode, 0, false, p))
 }
 
+/// The root storage of what is in `source`. A transacted opening that lets
+/// others write works on a copy: it begins with what the file is now.
 fn open_source(source: Source, mode: u32, exclude: u64, out: u64) -> object::Answer {
     let names = excluded(exclude)?;
-    let made = root(cfb::File::open(source, HEAP)?, mode)?;
+    let copy = mode & doc::STGM_TRANSACTED != 0 && is_shared(mode);
+    let file = if copy { cfb::File::open_copy(source, HEAP) } else { cfb::File::open(source, HEAP) };
+    let made = root(file?, mode)?;
     let s = object::at::<Storage, 0>(nt_types::narrow(made.addr()));
     for n in &names {
         s.el.with(|d, i| d.empty(i, n.units()))?;
@@ -1000,19 +1009,22 @@ pub extern "system" fn StgCreateDocfileOnILockBytes(bytes: Ptr, mode: u32, reser
             return Err(hr::STG_E_INVALIDPARAMETER);
         }
         doc::check_root(mode, true)?;
-        let mut array = Source::Program(Program(Com::of(bytes).ok_or(hr::STG_E_INVALIDPOINTER)?));
+        let bytes = Com::of(bytes).ok_or(hr::STG_E_INVALIDPOINTER)?;
+        let mut array = Program::new(bytes, is_shared(mode));
         if mode & doc::STGM_DELETEONRELEASE != 0 {
             return Err(hr::STG_E_INVALIDFLAG);
         }
         // A byte array always "exists" (Learn): the mode must say what to
         // do with it.
-        let old = match mode & (doc::STGM_CREATE | doc::STGM_CONVERT) {
-            doc::STGM_CREATE => None,
-            doc::STGM_CONVERT => Some(source::read_all(&mut array)?),
-            _ => return Err(hr::STG_E_FILEALREADYEXISTS),
-        };
-        root_of_new(array, mode, old.as_deref(), false)?.give(out);
-        Ok(if old.is_some() { hr::STG_S_CONVERTED } else { 0 })
+        if mode & (doc::STGM_CREATE | doc::STGM_CONVERT) == 0 {
+            return Err(hr::STG_E_FILEALREADYEXISTS);
+        }
+        if mode & doc::STGM_CONVERT == 0 && mode & doc::STGM_TRANSACTED == 0 {
+            array.set_size(0)?;
+        }
+        let new = array.size()? == 0;
+        root_of_new(Source::Program(array), mode, new, false)?.give(out);
+        Ok(if mode & doc::STGM_CONVERT != 0 && !new { hr::STG_S_CONVERTED } else { 0 })
     };
     object::code(make())
 }
@@ -1038,7 +1050,8 @@ pub extern "system" fn StgOpenStorageOnILockBytes(
             return Err(hr::STG_E_INVALIDPARAMETER);
         }
         doc::check_root(mode, false)?;
-        let source = Source::Program(Program(Com::of(bytes).ok_or(hr::STG_E_INVALIDPOINTER)?));
+        let bytes = Com::of(bytes).ok_or(hr::STG_E_INVALIDPOINTER)?;
+        let source = Source::Program(Program::new(bytes, is_shared(mode)));
         if priority != 0 {
             object::release(priority);
         }
@@ -1077,7 +1090,7 @@ pub extern "system" fn StgIsStorageFile(name: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn StgIsStorageILockBytes(bytes: Ptr) -> u32 {
     let Some(b) = Com::of(nt_types::wide(bytes)) else { return hr::STG_E_INVALIDPOINTER };
-    object::code(is_storage(&mut Program(b)))
+    object::code(is_storage(&mut Program::new(b, false)))
 }
 
 /// `HRESULT StgSetTimes(const WCHAR *lpszName, const FILETIME *pctime, const

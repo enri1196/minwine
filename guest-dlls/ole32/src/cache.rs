@@ -12,7 +12,7 @@ use com::guid::{
     IID_IPERSISTSTORAGE, IID_IVIEWOBJECT, IID_IVIEWOBJECT2,
 };
 use com::hr;
-use guest_common::object::{self, Answer, Class, Com, FALSE, OK, Shared, at, code, create, read_guid, write_guid};
+use guest_common::object::{self, Answer, Class, Com, FALSE, OK, Shared, Weak, code, create, read_guid, write_guid};
 use guest_common::{interface, invoke};
 use nt_types::abi::{
     FormatEtc, IAdviseSinkVtbl, IDataObjectVtbl, IOleCache2Vtbl, IOleCacheControlVtbl, IPersistStorageVtbl,
@@ -30,6 +30,7 @@ use crate::base::{HEAP, Vector, copied, enumerate, give, push, to_bytes};
 use crate::clipboard::{DATA_S_SAMEFORMATETC, asked};
 use crate::enums::Format;
 use crate::imports::{CoTaskBlock, ProcessHeap};
+use crate::keep::Kept;
 use crate::medium::{
     self, CF_BITMAP, CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, GDI, HGLOBAL, ISTORAGE, ISTREAM, Medium,
 };
@@ -57,7 +58,8 @@ struct Node {
     frozen: bool,
     /// What came while it was frozen.
     later: Option<Vector<u8>>,
-    /// Which stream of the storage has its data.
+    /// Which stream of the object's own storage has data of it: what is
+    /// there when the data in memory are discarded.
     stream: Option<u32>,
 }
 
@@ -93,7 +95,7 @@ impl Node {
         if self.view {
             self.format.etc = FormatEtc { cf_format: CF_DIB as u16, tymed: HGLOBAL, ..self.format.etc };
         }
-        (self.data, self.size, self.stream) = (Some(data), size, None);
+        (self.data, self.size) = (Some(data), size);
     }
 }
 
@@ -104,13 +106,15 @@ struct Sink {
     sink: Option<Com>,
 }
 
+/// Entries and streams.
+type Laid = Vector<(u32, u32)>;
+
 struct State {
     next: u32,
     nodes: Vector<Node>,
-    storage: Option<Com>,
-    dirty: bool,
-    /// Which entry the last `Save` put in which stream.
-    laid: Vector<u32>,
+    kept: Kept,
+    /// The entries whose data were written last, with their streams.
+    laid: Laid,
     /// The running object's `IDataObject`, whose life its owner sees to.
     source: u64,
     view: Sink,
@@ -160,6 +164,10 @@ impl Class for Cache {
     fn outer(&self) -> u64 {
         self.outer.load(Ordering::Acquire)
     }
+    fn end(&self) {
+        // The running object may keep the sink.
+        self.ear.cache.clear();
+    }
 }
 
 /// How many of [`Cache::find`]'s interfaces are the cache's alone, and not
@@ -171,23 +179,15 @@ pub fn new(clsid: [u8; 16], fixed: bool) -> Result<Shared<Cache>, u32> {
     let state = State {
         next: 0,
         nodes: Vector::new_in(HEAP),
-        storage: None,
-        dirty: false,
+        kept: Kept::default(),
         laid: Vector::new_in(HEAP),
         source: 0,
         view: Sink::default(),
     };
-    let ear = create(Ear { cache: AtomicU64::new(0) })?;
+    let ear = create(Ear { cache: Weak::new() })?;
     let c = create(Cache { outer: AtomicU64::new(0), clsid, fixed, state: Monitor::new(state), ear })?;
-    c.ear.cache.store(c.head(0), Ordering::Release);
+    c.ear.cache.set(&c);
     Ok(c)
-}
-
-impl Drop for Cache {
-    fn drop(&mut self) {
-        // The running object may keep the sink.
-        self.ear.cache.store(0, Ordering::Release);
-    }
 }
 
 /// What an update did.
@@ -295,7 +295,7 @@ impl Cache {
                 return Err(hr::OLE_E_STATIC);
             }
             s.next += 1;
-            s.dirty = true;
+            s.kept.touch();
             push(
                 &mut s.nodes,
                 Node {
@@ -313,8 +313,10 @@ impl Cache {
             )?;
             Ok((s.next, hr::S_OK))
         })??;
-        let source = self.state(|s| s.source)?;
-        if code == hr::S_OK && source != 0 && !self.connect(source, id)? {
+        let source = self.state(|s| Com::of(s.source).filter(|_| code == hr::S_OK))?;
+        if let Some(source) = source
+            && !self.connect(source.addr(), id)?
+        {
             return Ok((id, hr::CACHE_S_FORMATETC_NOTSUPPORTED));
         }
         Ok((id, code))
@@ -363,7 +365,7 @@ impl Cache {
             n.put(data, size);
             (n.is_picture() && !n.frozen).then_some(n.format.etc.aspect)
         })?;
-        self.state(|s| s.dirty = true)?;
+        self.state(|s| s.kept.touch())?;
         if let Some(Some(aspect)) = aspect {
             self.view_changed(aspect)?;
         }
@@ -398,10 +400,10 @@ impl Cache {
     /// `UpdateCache`.
     pub fn update(&self, object: u64, flags: u32) -> Answer {
         let object = match object {
-            0 => self.state(|s| s.source)?,
-            o => o,
+            0 => self.state(|s| Com::of(s.source))?,
+            o => Com::of(o),
         };
-        let object = Com::of(object).ok_or(hr::OLE_E_NOTRUNNING)?.query(&IID_IDATAOBJECT)?;
+        let object = object.ok_or(hr::OLE_E_NOTRUNNING)?.query(&IID_IDATAOBJECT)?;
         let chosen = self.ids(|n| {
             let blank = n.data.is_none() && n.stream.is_none();
             let kind = flags & kind_of(n.advf) != 0 || blank && flags & UPDFCACHE_IFBLANK != 0;
@@ -436,8 +438,16 @@ impl Cache {
             invoke!(source, IDataObjectVtbl.d_advise(addr_of(etc), kept, &ear, addr_of(&mut there)))?;
             Ok(there)
         })?;
-        self.node(id, |n| n.there = there.unwrap_or(0))?;
-        Ok(there.is_some())
+        // The object's code ran: it may have stopped, or the entry be gone.
+        let there = there.unwrap_or(0);
+        let kept = self.state(|s| {
+            let n = s.nodes.iter_mut().find(|n| n.id == id && s.source == source);
+            n.map(|n| n.there = there).is_some()
+        })?;
+        if !kept && there != 0 {
+            let _gone = invoke!(source, IDataObjectVtbl.d_unadvise(there));
+        }
+        Ok(there != 0)
     }
 
     /// `OnRun`: `source` is the running object's `IDataObject`.
@@ -469,13 +479,15 @@ impl Cache {
     fn with_data<R>(&self, id: u32, f: impl FnOnce(&Node, &[u8]) -> R) -> Result<Option<R>, u32> {
         let gone = self.node(id, |n| n.stream.filter(|_| n.data.is_none()))?.flatten();
         if let Some(i) = gone {
-            let storage = self.state(|s| s.storage.clone())?.ok_or(hr::OLE_E_BLANK)?;
-            let data = if self.fixed {
-                read_contents(storage.addr())?
+            let storage = self.state(|s| s.kept.storage())?.ok_or(hr::OLE_E_BLANK)?;
+            let (data, size) = if self.fixed {
+                (read_contents(storage.addr())?, None)
             } else {
-                copied(Presentation::parse(&read_picture(storage.addr(), i)?.ok_or(hr::OLE_E_BLANK)?)?.data)?
+                let b = read_picture(storage.addr(), i)?.ok_or(hr::OLE_E_BLANK)?;
+                let p = Presentation::parse(&b)?;
+                (copied(p.data)?, Some(p.extent))
             };
-            self.node(id, |n| n.data = Some(data))?;
+            self.node(id, |n| (n.data, n.size) = (Some(data), size.unwrap_or(n.size)))?;
         }
         Ok(self.node(id, |n| n.data.as_deref().map(|d| f(n, d)))?.flatten())
     }
@@ -531,17 +543,17 @@ impl Cache {
     pub fn init_new(&self, storage: u64) -> Answer {
         let storage = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
         self.state(|s| {
-            if s.storage.is_some() {
+            if s.kept.has_storage() {
                 return Err(hr::CO_E_ALREADYINITIALIZED);
             }
-            (s.storage, s.dirty) = (Some(storage), true);
+            s.kept.begin(storage, true);
             OK
         })?
     }
 
     pub fn load(&self, storage: u64) -> Answer {
         let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
-        if self.state(|s| s.storage.is_some())? {
+        if self.state(|s| s.kept.has_storage())? {
             return Err(hr::CO_E_ALREADYINITIALIZED);
         }
         let mut nodes = Vector::new_in(HEAP);
@@ -559,15 +571,34 @@ impl Cache {
         }
         self.state(|s| {
             s.next = nodes.len() as u32;
-            (s.storage, s.nodes, s.dirty) = (Some(own), nodes, false);
+            s.kept.begin(own, false);
+            s.nodes = nodes;
         })?;
         OK
     }
 
+    /// `IPersistStorage::Save`. To another storage it writes a copy, which
+    /// the entries' streams have nothing to do with unless `SaveCompleted`
+    /// makes that storage the object's own.
     pub fn save(&self, storage: u64, same: bool) -> Answer {
         if storage == 0 {
             return Err(hr::E_INVALIDARG);
         }
+        self.state(|s| s.kept.may_save())??;
+        let laid = self.write(storage)?;
+        self.state(|s| {
+            s.kept.saved(same);
+            s.laid = laid;
+            if same {
+                s.settle();
+            }
+        })?;
+        OK
+    }
+
+    /// Write all entries; those with data and their streams.
+    fn write(&self, storage: u64) -> Result<Laid, u32> {
+        let mut laid = Vector::new_in(HEAP);
         let ids = self.ids(|_| true)?;
         // What is only in the old streams, before they are written over.
         for id in &ids {
@@ -577,51 +608,62 @@ impl Cache {
             let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
             let file = self.with_data(id, |_, d| dib::to_file(&HEAP, d))?.ok_or(hr::OLE_E_BLANK)??;
             stamps::put_stream(storage, CONTENTS, &file)?;
+            push(&mut laid, (id, 0))?;
         } else {
-            for (i, id) in ids.iter().enumerate() {
-                if let Some(b) = self.node(*id, saved)? {
-                    stamps::put_named(storage, &mut picture_name(i as u32), &b?)?;
+            let mut n = 0;
+            for id in &ids {
+                // One that is gone meanwhile leaves no gap: they are read up
+                // to the first stream that is not there.
+                let Some((b, full)) = self.node(*id, |n| (saved(n), n.data.is_some()))? else { continue };
+                stamps::put_named(storage, &mut picture_name(n), &b?)?;
+                if full {
+                    push(&mut laid, (*id, n))?;
                 }
+                n += 1;
             }
-            for i in ids.len() as u32..MAX_STREAMS {
+            for i in n..MAX_STREAMS {
                 let mut name = picture_name(i);
                 if invoke!(storage, IStorageVtbl.destroy_element(addr_of(&mut name))).is_err() {
                     break;
                 }
             }
         }
-        self.state(|s| {
-            s.laid = ids;
-            if same {
-                s.settle();
-            }
-        })?;
-        OK
+        Ok(laid)
     }
 
     pub fn save_completed(&self, storage: u64) -> Answer {
         let new = Com::of(storage);
-        let _old = self.state(|s| {
-            s.settle();
-            if new.is_some() { core::mem::replace(&mut s.storage, new) } else { None }
-        })?;
+        let old = self.state(|s| {
+            let (moved, old) = s.kept.completed(new)?;
+            if moved {
+                s.settle();
+            }
+            Ok::<_, u32>(old)
+        })??;
+        drop(old);
         OK
     }
 
     pub fn hands_off(&self) -> Answer {
-        let _old = self.state(|s| s.storage.take())?;
+        let _old = self.state(|s| s.kept.hands_off())?;
         OK
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.state(|s| s.dirty).unwrap_or(false)
+        self.state(|s| s.kept.is_dirty()).unwrap_or(false)
     }
 
-    /// `DiscardCache`.
+    /// `DiscardCache`. While the object must not write to its storage, it has
+    /// none to save in (inferred).
     fn discard(&self, no_save: bool) -> Answer {
         if !no_save && self.is_dirty() {
-            let storage = self.state(|s| s.storage.clone())?.ok_or(hr::OLE_E_BLANK)?;
-            self.save(storage.addr(), true)?;
+            let storage = self.state(|s| s.kept.writable())?.ok_or(hr::OLE_E_NOSTORAGE)?;
+            let laid = self.write(storage.addr())?;
+            self.state(|s| {
+                s.kept.stored();
+                s.laid = laid;
+                s.settle();
+            })?;
         }
         self.state(|s| s.nodes.iter_mut().for_each(|n| n.data = None))?;
         OK
@@ -636,13 +678,11 @@ impl Cache {
 }
 
 impl State {
-    /// The last `Save` is the storage's state now.
+    /// The object's own storage is what was written last.
     fn settle(&mut self) {
-        self.dirty = false;
-        for (i, id) in core::mem::replace(&mut self.laid, Vector::new_in(HEAP)).iter().enumerate() {
-            if let Some(n) = self.nodes.iter_mut().find(|n| n.id == *id && n.data.is_some()) {
-                n.stream = Some(i as u32);
-            }
+        let laid = core::mem::replace(&mut self.laid, Vector::new_in(HEAP));
+        for n in &mut self.nodes {
+            n.stream = laid.iter().find(|(id, _)| *id == n.id).map(|(_, i)| *i);
         }
     }
 }
@@ -733,12 +773,12 @@ interface! {
         fn uncache(s, connection: u32) {
             let gone = s.state(|s| {
                 let i = s.nodes.iter().position(|n| n.id == connection)?;
-                s.dirty = true;
-                Some((s.nodes.remove(i), s.source))
+                s.kept.touch();
+                Some((s.nodes.remove(i), Com::of(s.source)))
             })?;
             let (n, source) = gone.ok_or(hr::OLE_E_NOCONNECTION)?;
-            if n.there != 0 && source != 0 {
-                let _gone = invoke!(source, IDataObjectVtbl.d_unadvise(n.there));
+            if n.there != 0 && let Some(o) = source {
+                let _gone = invoke!(o.addr(), IDataObjectVtbl.d_unadvise(n.there));
             }
             OK
         }
@@ -1009,7 +1049,7 @@ interface! {
 /// The sink of a cache's connections. It may outlive the cache.
 #[derive(Debug)]
 struct Ear {
-    cache: AtomicU64,
+    cache: Weak<Cache>,
 }
 
 impl Class for Ear {
@@ -1026,13 +1066,9 @@ impl Class for Ear {
 interface! {
     EarVt: IAdviseSinkVtbl for Ear[0] {
         fn on_data_change(s, etc: P, m: P) {
-            let cache = s.cache.load(Ordering::Acquire);
-            if cache == 0 || etc == 0 || m == 0 {
-                return OK;
-            }
+            let Some(cache) = s.cache.get().filter(|_| etc != 0 && m != 0) else { return OK };
             let (e, m) = (GuestPtr::<FormatEtc>::new(etc).read(), GuestPtr::<StgMedium>::new(m).read());
             if m.tymed != 0 {
-                let cache = at::<Cache, 0>(narrow(cache)).shared();
                 let cf = u32::from(e.cf_format);
                 let data = medium::bytes_on(&m, cf)?;
                 // The first data come before the connection has its number.
