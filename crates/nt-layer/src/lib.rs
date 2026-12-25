@@ -2081,6 +2081,8 @@ impl NtLayer {
             }
             // A named pipe end stops serving at once (D284).
             named::closing(f);
+            // And a mailslot (D1301).
+            base::mailslot::closing(self, f);
             // A watched directory's waiting requests end with
             // STATUS_NOTIFY_CLEANUP (D297).
             dirnotify::closing(f);
@@ -2261,7 +2263,8 @@ impl NtLayer {
         let ea = if cf.ea.is_empty() { None } else { Some(base::ea::list(&cf.ea).map_err(|(s, _)| s)?) };
         if ea.is_some() {
             let object = &cf.object;
-            let pipe = named::absolute_pipe_name(object.name.as_deref().unwrap_or_default()).is_some();
+            let name = object.name.as_deref().unwrap_or_default();
+            let pipe = named::absolute_pipe_name(name).is_some() || base::mailslot::absolute_name(name).is_some();
             let under = object.root == Handle::NULL
                 || matches!(&self.handles.get(object.root)?.object, Object::File(f) if f.is_dir);
             if pipe || !under {
@@ -2284,6 +2287,14 @@ impl NtLayer {
         {
             let name = name.to_vec();
             return named::open_client(self, &cf, &name, access);
+        }
+        // The client end of a mailslot (D1301).
+        if by_id.is_none()
+            && cf.object.root == Handle::NULL
+            && let Some(name) = cf.object.name.as_deref().and_then(base::mailslot::absolute_name)
+        {
+            let name = name.to_vec();
+            return base::mailslot::open(self, &cf, &name, access);
         }
         // A file reopened through its own handle (ReOpenFile, D833): its
         // current name, and the identity the new open must find there.

@@ -512,6 +512,8 @@ impl NtLayer {
             || f.hid.is_some()
             // And a TPM handle's (D955).
             || f.tpm.is_some()
+            // And a mailslot's (D1301).
+            || f.mailslot.is_some()
         {
             return Err(unsupported());
         }

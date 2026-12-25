@@ -180,6 +180,7 @@ impl NtStatus {
     /// M9 Task 14 (D278): the exit code of a child ended by `SIGINT`.
     pub const CONTROL_C_EXIT: Self = Self(0xC000_013A);
     pub const RESOURCE_NOT_OWNED: Self = Self(0xC000_0264);
+    pub const FILE_CLOSED: Self = Self(0xC000_0128);
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
@@ -428,6 +429,7 @@ impl NtStatus {
             0xC000_010A => "STATUS_PROCESS_IS_TERMINATING",
             0xC000_013A => "STATUS_CONTROL_C_EXIT",
             0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
+            0xC000_0128 => "STATUS_FILE_CLOSED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",

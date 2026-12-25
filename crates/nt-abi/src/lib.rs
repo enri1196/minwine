@@ -2204,6 +2204,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         | Sysno::NtChangeThreadState
         | Sysno::NtQueryEaFile
         | Sysno::NtSetEaFile
+        | Sysno::NtCreateMailslotFile
         | Sysno::NtAllocateReserveObject
         | Sysno::NtExtendSection
         | Sysno::NtOpenSession
@@ -2449,8 +2450,14 @@ fn decode_set_information_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits
     if buffer == 0 && length != 0 {
         return Err(NtStatus::ACCESS_VIOLATION);
     }
-    let data = mem.read_vec(buffer, length)?;
-    Ok(NtRequest::SetInformationFile { file, io_status, data, class: a[4] as u32 })
+    let mut data = mem.read_vec(buffer, length)?;
+    let class = a[4] as u32;
+    // Its one member points at the time (D1301).
+    if class == nt_types::file::info_class::FILE_MAILSLOT_SET_INFORMATION {
+        let at = u64::read_from(&data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+        data = mem.read_vec(at, size_of::<i64>())?;
+    }
+    Ok(NtRequest::SetInformationFile { file, io_status, data, class })
 }
 
 /// `NtSetInformationProcess` (D990). `ProcessInstrumentationCallback`'s

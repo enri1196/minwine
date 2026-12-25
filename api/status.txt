@@ -8128,3 +8128,5 @@ ntdll.dll NtNotifyChangeSession              stub     tests=nt_layer::base,confo
 ntdll.dll ZwNotifyChangeSession              stub     tests=nt_layer::base,conformance:m11_b_p05_objects,conformance:m11_b_p05_wow64_objects   # (alias of NtNotifyChangeSession)
 ntdll.dll NtAcquireProcessActivityReference  partial  tests=nt_layer::base,conformance:m11_b_p05_objects,conformance:m11_b_p05_wow64_objects   # the reference holds nothing: minwine suspends no process for its lack of activity (D1301)
 ntdll.dll ZwAcquireProcessActivityReference  partial  tests=nt_layer::base,conformance:m11_b_p05_objects,conformance:m11_b_p05_wow64_objects   # (alias of NtAcquireProcessActivityReference)
+ntdll.dll NtCreateMailslotFile               partial  tests=nt_layer::base,conformance:m11_b_p05_mailslot,conformance:m11_b_p05_wow64_mailslot   # local mailslots; the host bounds how many messages wait (a write past that INSUFFICIENT_RESOURCES); a child inherits no end; no FSCTL_MAILSLOT_PEEK (D1301)
+ntdll.dll ZwCreateMailslotFile               partial  tests=nt_layer::base,conformance:m11_b_p05_mailslot,conformance:m11_b_p05_wow64_mailslot   # (alias of NtCreateMailslotFile)

@@ -270,6 +270,7 @@ fn plan(nr: Sysno) -> Plan {
         S::NtChangeProcessState | S::NtChangeThreadState => &[V, V, V, V, V, V],
         S::NtQueryEaFile => &[V, Io, V, V, V, V, V, V, V],
         S::NtSetEaFile => &[V, Io, V, V],
+        S::NtCreateMailslotFile => &[H, V, Oa, Io, V, V, V, V],
         S::NtAllocateReserveObject => &[H, Oa, V],
         S::NtExtendSection => &[V, V],
         S::NtOpenSession => &[H, V, Oa],

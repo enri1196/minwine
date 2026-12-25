@@ -791,6 +791,10 @@ pub(crate) fn ready(f: &FileObject, length: usize) -> bool {
     if f.hid.is_some() {
         return crate::hid::ready(f);
     }
+    // A mailslot's message, or a read that does not wait for one (D1301).
+    if f.mailslot.is_some() {
+        return crate::base::mailslot::ready(f);
+    }
     let Some(p) = &f.pipe else { return false };
     if let Some(ne) = &p.named {
         if !matches!(ne.settle(f), None | Some(crate::named::ServerState::Connected)) {
@@ -849,8 +853,9 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
     if let crate::pending::Operation::Notify { length } = op {
         return Some(PollOp::Notify(*length));
     }
-    // A HID collection's read waits for a report (D942).
-    if f.hid.is_some() {
+    // A HID collection's read waits for a report (D942), a mailslot's for a
+    // message (D1301).
+    if f.hid.is_some() || f.mailslot.is_some() {
         return match op {
             crate::pending::Operation::Read { length, .. } => Some(PollOp::Read(*length)),
             _ => None,
@@ -866,6 +871,12 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
     }
 }
 
+/// How long a readiness request of `f` waits before it ends with
+/// `STATUS_IO_TIMEOUT`: a mailslot's read has a bound (D1301).
+pub fn poll_bound(f: &FileObject, op: PollOp) -> Option<std::time::Duration> {
+    matches!(op, PollOp::Read(_)).then(|| crate::base::mailslot::bound(f)).flatten()
+}
+
 /// The outcome of a readiness request once its descriptor is ready, or
 /// `None` to wait again. Never blocks; called on the reactor thread
 /// without the NT-layer lock.
@@ -875,6 +886,10 @@ pub fn poll_ready(f: &FileObject, op: PollOp) -> Option<(crate::pending::IoResul
         PollOp::Notify(length) => crate::dirnotify::poll_ready(f, length),
         PollOp::Read(length) if f.hid.is_some() => match crate::hid::read_now(f, length)? {
             Ok((s, data)) => Some((Ok((s, data.len() as u64)), data)),
+            Err(e) => Some((Err(e), Vec::new())),
+        },
+        PollOp::Read(length) if f.mailslot.is_some() => match crate::base::mailslot::read_now(f, length)? {
+            Ok(data) => Some((Ok((NtStatus::SUCCESS, data.len() as u64)), data)),
             Err(e) => Some((Err(e), Vec::new())),
         },
         PollOp::Read(length) => match read_now(f, f.pipe.as_ref()?, length)? {

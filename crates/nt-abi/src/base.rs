@@ -89,6 +89,7 @@ pub enum BaseRequest {
         io_status: GuestPtr<IoStatusBlock>,
         list: Vec<u8>,
     },
+    CreateMailslot(CreateMailslot),
     /// `NtAllocateReserveObject`.
     CreateReserve {
         handle_out: GuestPtr<Handle>,
@@ -117,6 +118,20 @@ pub enum BaseRequest {
         process: Handle,
         kind: u32,
     },
+}
+
+/// `NtCreateMailslotFile`, decoded.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CreateMailslot {
+    pub handle_out: GuestPtr<Handle>,
+    pub access: u32,
+    pub object: ObjectAttributes,
+    pub io_status: GuestPtr<IoStatusBlock>,
+    pub options: u32,
+    pub quota: u32,
+    pub max_message: u32,
+    /// `None` when the pointer is NULL.
+    pub read_timeout: Option<i64>,
 }
 
 /// `NtQueryEaFile`, decoded.
@@ -245,6 +260,19 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
             io_status: io_status_ptr(a[1])?,
             list: ea_list(mem, a[2], a[3] as u32)?,
         },
+        Sysno::NtCreateMailslotFile => BaseRequest::CreateMailslot(CreateMailslot {
+            handle_out: out_ptr(a[0], 8)?,
+            access: a[1] as u32,
+            object: read_object_attributes(mem, a[2])?,
+            io_status: io_status_ptr(a[3])?,
+            options: a[4] as u32,
+            quota: a[5] as u32,
+            max_message: a[6] as u32,
+            read_timeout: match a[7] {
+                0 => None,
+                p => Some(mem.read_u64(p)? as i64),
+            },
+        }),
         Sysno::NtAllocateReserveObject => BaseRequest::CreateReserve {
             handle_out: out_ptr(a[0], 8)?,
             object: opt_attributes(mem, a[1])?,

@@ -4,6 +4,7 @@
 use super::*;
 
 mod ea;
+mod mailslot;
 mod names;
 mod objects;
 mod suspend;

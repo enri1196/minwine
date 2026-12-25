@@ -413,6 +413,7 @@ syscalls! {
     // The extended attributes of a file.
     244 NtQueryEaFile               Broker  9;
     245 NtSetEaFile                 Broker  4;
+    246 NtCreateMailslotFile        Broker  8;
     // Reserve objects, a section made larger, sessions and activity
     // references.
     247 NtAllocateReserveObject     Broker  3;

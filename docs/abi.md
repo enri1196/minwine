@@ -280,6 +280,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 243 | NtChangeThreadState | Broker | 6 |
 | 244 | NtQueryEaFile | Broker | 9 |
 | 245 | NtSetEaFile | Broker | 4 |
+| 246 | NtCreateMailslotFile | Broker | 8 |
 | 247 | NtAllocateReserveObject | Broker | 3 |
 | 248 | NtExtendSection | Broker | 2 |
 | 249 | NtOpenSession | Broker | 3 |
@@ -7361,3 +7362,13 @@ Calls 220 to 237. Numbers 206 to 219 are kept for another package.
 - **Atoms** have no number: `NtAddAtom`, `NtAddAtomEx`, `NtFindAtom`,
   `NtDeleteAtom` and `NtQueryInformationAtom` go to the global atom table's
   operation of `MinwineWindow`.
+- **Files** (244 to 246, 248): `NtQueryEaFile`, `NtSetEaFile`,
+  `NtCreateMailslotFile` and `NtExtendSection`. `NtCreateFile` takes a
+  `FILE_FULL_EA_INFORMATION` list in its last two arguments and opens a
+  mailslot's client by `\??\MAILSLOT\<name>`. `FileMailslotQueryInformation`
+  (26) and `FileMailslotSetInformation` (27) are answered for a mailslot.
+- **Objects** (247, 249 to 251): `NtAllocateReserveObject`, whose handles
+  `NtQueueApcThreadEx` and `NtSetIoCompletionEx` take, `NtOpenSession`,
+  `NtNotifyChangeSession` and `NtAcquireProcessActivityReference`.
+- 37 more calls have no number: ntdll makes them of others
+  (`guest-dlls/ntdll/src/ntbase`), or answers a refusal itself.

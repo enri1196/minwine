@@ -1406,3 +1406,5 @@ NtNotifyChangeSession
 ZwNotifyChangeSession = NtNotifyChangeSession
 NtAcquireProcessActivityReference
 ZwAcquireProcessActivityReference = NtAcquireProcessActivityReference
+NtCreateMailslotFile
+ZwCreateMailslotFile = NtCreateMailslotFile

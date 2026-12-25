@@ -2323,6 +2323,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its own token with every right, copies, restricts and changes tokens, and runs access
   checks by object type. It makes object directories, symbolic links and private
   namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
+- P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
+  NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
+  change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.
 - P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without

@@ -18,6 +18,7 @@ use crate::waits::new_entry;
 use crate::{CallCtx, NtLayer, Object};
 
 pub(crate) mod ea;
+pub(crate) mod mailslot;
 pub(crate) mod names;
 mod private;
 pub(crate) mod reserve;
@@ -105,6 +106,7 @@ fn check_attributes(attributes: u32) -> Result<(), NtStatus> {
 pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result<Done, NtStatus> {
     let reply = match r {
         BaseRequest::QueryEa(q) => ea::query(b, &q),
+        BaseRequest::CreateMailslot(m) => mailslot::create(b, &m),
         BaseRequest::CreateReserve { handle_out, object, kind } => {
             reserve::create(b, handle_out, object.as_ref(), kind)
         }

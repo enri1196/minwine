@@ -775,6 +775,14 @@ pub(super) fn set_file(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             t.call.args[3] = x64.len() as u64;
             t.call.args[2] = t.put(&x64)?;
         }
+        c::FILE_MAILSLOT_SET_INFORMATION => {
+            if len32 < size_of::<u32>() {
+                return Ok(());
+            }
+            let Some(at) = t.read::<[u8; 4]>(p) else { return Ok(()) };
+            t.call.args[3] = size_of::<u64>() as u64;
+            t.call.args[2] = t.put(&u64::from(u32::from_le_bytes(at)).to_le_bytes())?;
+        }
         c::FILE_COMPLETION_INFORMATION | 61 => {
             const X86: usize = FileCompletionInformation::X86_SIZE;
             if len32 != X86 {

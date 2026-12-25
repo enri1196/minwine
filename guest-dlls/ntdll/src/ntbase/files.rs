@@ -1,5 +1,5 @@
-//! The extended attributes of a file (D1301): `ntioapi.h`'s prototypes over
-//! the gate.
+//! The extended attributes of a file and mailslots (D1301): `ntioapi.h`'s
+//! prototypes over the gate.
 
 use nt_types::{Ptr, SPtr, Sysno, wide, wide_s};
 
@@ -40,4 +40,33 @@ pub extern "system" fn NtQueryEaFile(
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetEaFile(file: SPtr, io_status: Ptr, buffer: Ptr, length: u32) -> u32 {
     call(Sysno::NtSetEaFile, &[wide_s(file), wide(io_status), wide(buffer), length.into()])
+}
+
+/// `NTSTATUS NtCreateMailslotFile(PHANDLE FileHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK
+/// IoStatusBlock, ULONG CreateOptions, ULONG MailslotQuota, ULONG
+/// MaximumMessageSize, PLARGE_INTEGER ReadTimeout)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtCreateMailslotFile(
+    file: Ptr,
+    access: u32,
+    oa: Ptr,
+    io_status: Ptr,
+    options: u32,
+    quota: u32,
+    max_message: u32,
+    timeout: Ptr,
+) -> u32 {
+    let args = [
+        wide(file),
+        access.into(),
+        wide(oa),
+        wide(io_status),
+        options.into(),
+        quota.into(),
+        max_message.into(),
+        wide(timeout),
+    ];
+    call(Sysno::NtCreateMailslotFile, &args)
 }
