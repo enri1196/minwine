@@ -2,19 +2,19 @@
 //! reads the endpoint at each call.
 
 use core::sync::atomic::{AtomicU64, Ordering};
-use nt_types::Ptr;
 
+use guest_common::com::{IPropertyStore, IUnknown};
 use guest_common::field;
-use nt_types::abi::{Guid as AbiGuid, IPropertyStoreVtbl, PropVariant, PropertyKey};
+use nt_types::abi::{IPropertyStoreVtbl, PropVariant, PropertyKey};
 use wasapi::device::Flow;
 use wasapi::guid::{Guid, IID_IPROPERTYSTORE, IID_IUNKNOWN};
 use wasapi::props::{self, Prop};
 use wasapi::{format, hr};
 
-use crate::base::{self, read_guid};
+use crate::base;
 use crate::f;
 use crate::imports::{CoTaskBlock, HeapBlock};
-use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
+use crate::ptr::{self, GuestPtr};
 use crate::table::Table;
 
 nt_types::abi_struct! {
@@ -31,70 +31,64 @@ nt_types::abi_struct! {
         /// The endpoint's `EDataFlow`.
         pub flow: u32 = 12,
         /// The endpoint's GUID.
-        pub guid: AbiGuid = 16,
+        pub guid: Guid = 16,
     }
 }
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
-/// Store `o`'s fields.
-fn at(o: u64) -> GuestPtr<PropertyStore> {
-    GuestPtr::new(o)
-}
-
 /// The reference count's address, for its atomic updates.
-fn refs(o: u64) -> u64 {
-    field!(at(o), PropertyStore.refs).addr()
+fn refs(o: GuestPtr<PropertyStore>) -> u64 {
+    field!(o, PropertyStore.refs).addr()
 }
 
 /// A new store for endpoint `guid` of `flow`, into `out`.
-pub fn create(flow: Flow, guid: &Guid, out: u64) -> u32 {
+pub fn create(flow: Flow, guid: &Guid, out: GuestPtr<GuestPtr<IPropertyStore>>) -> u32 {
     let Some(object) = HeapBlock::new_zeroed(size_of::<PropertyStore>() as u64) else {
         return hr::E_OUTOFMEMORY;
     };
-    let o = at(object.addr());
+    let o = GuestPtr::<PropertyStore>::new(object.addr());
     field!(o, PropertyStore.vtbl).write(VTABLE.load(Ordering::Acquire));
     field!(o, PropertyStore.refs).write(1);
     field!(o, PropertyStore.flow).write(flow.edataflow());
-    field!(o, PropertyStore.guid).write(AbiGuid::from_bytes(*guid));
-    write_ptr(out, base::counted(object));
+    field!(o, PropertyStore.guid).write(*guid);
+    out.write(base::counted(object));
     hr::S_OK
 }
 
 /// The endpoint store `o` reads: its flow and GUID.
-fn endpoint(o: u64) -> (Flow, Guid) {
-    let flow = Flow::from_direction(field!(at(o), PropertyStore.flow).read()).unwrap_or(Flow::Render);
-    (flow, field!(at(o), PropertyStore.guid).read().to_bytes())
+fn endpoint(o: GuestPtr<PropertyStore>) -> (Flow, Guid) {
+    let flow = Flow::from_direction(field!(o, PropertyStore.flow).read()).unwrap_or(Flow::Render);
+    (flow, field!(o, PropertyStore.guid).read())
 }
 
-extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn query_interface(
+    this: GuestPtr<PropertyStore>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    if iid == 0 {
-        write_ptr(out, 0);
+    if iid.is_null() {
+        out.write(GuestPtr::null());
         return hr::E_POINTER;
     }
-    let g = read_guid(iid);
+    let g = iid.read();
     if g != IID_IUNKNOWN && g != IID_IPROPERTYSTORE {
-        write_ptr(out, 0);
+        out.write(GuestPtr::null());
         return hr::E_NOINTERFACE;
     }
-    add_ref(nt_types::narrow(this));
-    write_ptr(out, this);
+    add_ref(this);
+    out.write(this.cast());
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn add_ref(this: GuestPtr<PropertyStore>) -> u32 {
     ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn release(this: GuestPtr<PropertyStore>) -> u32 {
     let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         base::free_object(this);
@@ -103,24 +97,22 @@ extern "system" fn release(this: Ptr) -> u32 {
 }
 
 /// `HRESULT GetCount(DWORD *cProps)`.
-extern "system" fn get_count(_this: Ptr, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn get_count(_this: GuestPtr<PropertyStore>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    write_u32(out, props::count());
+    out.write(props::count());
     hr::S_OK
 }
 
 /// `HRESULT GetAt(DWORD iProp, PROPERTYKEY *pkey)`.
-extern "system" fn get_at(_this: Ptr, i: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn get_at(_this: GuestPtr<PropertyStore>, i: u32, out: GuestPtr<PropertyKey>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     match props::key_at(i) {
         Ok(k) => {
-            GuestPtr::<PropertyKey>::new(out).write(k);
+            out.write(k);
             hr::S_OK
         }
         Err(h) => h,
@@ -130,17 +122,17 @@ extern "system" fn get_at(_this: Ptr, i: u32, out: Ptr) -> u32 {
 /// `HRESULT GetValue(REFPROPERTYKEY key, PROPVARIANT *pv)`: a key the
 /// store lacks is S_OK with VT_EMPTY; a string is a CoTaskMem block, which
 /// PropVariantClear frees.
-extern "system" fn get_value(this: Ptr, key: Ptr, pv: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let key = nt_types::wide(key);
-    let pv = nt_types::wide(pv);
-    if key == 0 || pv == 0 {
+extern "system" fn get_value(
+    this: GuestPtr<PropertyStore>,
+    key: GuestPtr<PropertyKey>,
+    pv: GuestPtr<PropVariant>,
+) -> u32 {
+    if key.is_null() || pv.is_null() {
         return hr::E_POINTER;
     }
     // VT_EMPTY first: all 24 bytes zero.
-    let pv = GuestPtr::<PropVariant>::new(pv);
     pv.write(PropVariant::default());
-    let k = GuestPtr::<PropertyKey>::new(key).read();
+    let k = key.read();
     let Some(prop) = props::lookup(&k) else { return hr::S_OK };
     match prop {
         Prop::FriendlyName => {
@@ -175,12 +167,16 @@ extern "system" fn get_value(this: Ptr, key: Ptr, pv: Ptr) -> u32 {
 }
 
 /// `HRESULT SetValue(REFPROPERTYKEY, REFPROPVARIANT)`: read-only (D516).
-extern "system" fn set_value(_this: Ptr, _key: Ptr, _pv: Ptr) -> u32 {
+extern "system" fn set_value(
+    _this: GuestPtr<PropertyStore>,
+    _key: GuestPtr<PropertyKey>,
+    _pv: GuestPtr<PropVariant>,
+) -> u32 {
     props::SET_VALUE
 }
 
 /// `HRESULT Commit(void)`: nothing to write (D516).
-extern "system" fn commit(_this: Ptr) -> u32 {
+extern "system" fn commit(_this: GuestPtr<PropertyStore>) -> u32 {
     props::COMMIT
 }
 

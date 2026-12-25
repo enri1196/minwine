@@ -12,12 +12,14 @@
 //! interface has [`IUnknown`]'s methods too, and `base()` gives the interface
 //! that it derives from: a sample's attributes are `sample.base()`.
 
-use nt_types::abi::IUnknownVtbl;
+use nt_types::abi::{IUnknownVtbl, PropertyKey};
 
 use crate::field;
 use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr};
 
+mod audio;
 mod mf;
+pub use audio::*;
 pub use mf::*;
 
 /// A GUID in its in-memory byte order.
@@ -66,6 +68,22 @@ impl Arg for i64 {
     type Passed = Arg64;
     fn pass(self) -> Arg64 {
         Arg64(self as u64)
+    }
+}
+
+impl Arg for f32 {
+    type Passed = f32;
+    fn pass(self) -> f32 {
+        self
+    }
+}
+
+/// By value: 20 bytes on the stack on x86, the address of a copy on x64, as
+/// the calling conventions have it.
+impl Arg for PropertyKey {
+    type Passed = PropertyKey;
+    fn pass(self) -> PropertyKey {
+        self
     }
 }
 

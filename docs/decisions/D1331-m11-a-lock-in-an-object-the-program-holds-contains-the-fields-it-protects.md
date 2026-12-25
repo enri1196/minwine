@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1333
+- **Amended by:** D1333, D1335
 - **Superseded by:** —
 
 **Decision.** When an object the program holds has a lock, the fields that need the lock are inside it: `GuestMutex<T>` in guest-common's `sync.rs`, a field of the object's struct. The only way to those fields is to lock it. The fields outside need no lock, and the struct's comment says why. The user asked for this on 2026-12-25, starting with mfreadwrite.

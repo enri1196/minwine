@@ -11,20 +11,21 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
 use alloc::vec::Vec;
+use guest_common::com::IMMNotificationClient;
 use nt_types::window::audio as sel;
+use wasapi::hr;
 use wasapi::id;
 use wasapi::notify::{self as list, Callback, Formats, MAX_CLIENTS};
 use wasapi::props;
 use wasapi::table::{self, Note};
 
-use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{self, call2, call3, call4};
+use crate::imports::{self as k, ProcessHeap, RwLock};
+use crate::ptr::GuestPtr;
 use crate::table::Table;
 use crate::{base, session};
 
-/// The SRW lock over [`CLIENTS`] (SRWLOCK_INIT is 0).
-static LOCK: AtomicU64 = AtomicU64::new(0);
-static CLIENTS: [AtomicU64; MAX_CLIENTS] = [const { AtomicU64::new(0) }; MAX_CLIENTS];
+/// The clients' addresses, 0 for a free slot, as `wasapi::notify` keeps them.
+static CLIENTS: RwLock<[u64; MAX_CLIENTS]> = RwLock::new([0; MAX_CLIENTS]);
 /// 0 no worker, 1 the worker was started.
 static WORKER: AtomicU32 = AtomicU32::new(0);
 /// The worker's event (0 until it made it).
@@ -43,40 +44,26 @@ pub fn wake() {
     }
 }
 
-fn lock() -> u64 {
-    core::ptr::from_ref(&LOCK) as u64
-}
-
-/// Run `f` on a copy of the list under the exclusive lock, and store the
-/// copy back.
-fn with_list(f: impl FnOnce(&mut [u64; MAX_CLIENTS]) -> u32) -> u32 {
-    k::RtlAcquireSRWLockExclusive(lock());
-    let mut slots = [0u64; MAX_CLIENTS];
-    for (s, c) in slots.iter_mut().zip(CLIENTS.iter()) {
-        *s = c.load(Ordering::Acquire);
-    }
-    let h = f(&mut slots);
-    for (s, c) in slots.iter().zip(CLIENTS.iter()) {
-        c.store(*s, Ordering::Release);
-    }
-    k::RtlReleaseSRWLockExclusive(lock());
-    h
-}
-
 /// `RegisterEndpointNotificationCallback`: no AddRef; the worker starts at
 /// the first success.
-pub fn register(client: u64) -> u32 {
-    let h = with_list(|s| list::register(s, client).map_or_else(|e| e, |_| wasapi::hr::S_OK));
-    if h == wasapi::hr::S_OK {
-        start_worker();
+pub fn register(client: GuestPtr<IMMNotificationClient>) -> u32 {
+    let mut clients = CLIENTS.write();
+    let r = list::register(&mut clients, client.addr());
+    drop(clients);
+    match r {
+        Ok(_) => {
+            start_worker();
+            hr::S_OK
+        }
+        Err(e) => e,
     }
-    h
 }
 
 /// `UnregisterEndpointNotificationCallback`: no Release; returns after any
 /// callback running on the worker.
-pub fn unregister(client: u64) -> u32 {
-    with_list(|s| list::unregister(s, client).map_or_else(|e| e, |_| wasapi::hr::S_OK))
+pub fn unregister(client: GuestPtr<IMMNotificationClient>) -> u32 {
+    let mut clients = CLIENTS.write();
+    list::unregister(&mut clients, client.addr()).map_or_else(|e| e, |_| hr::S_OK)
 }
 
 /// `GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
@@ -92,8 +79,8 @@ pub fn start_worker() {
     }
     // Pinned: the worker runs the DLL's code for the rest of the process
     // (D481); the pin is not counted by DllCanUnloadNow (D512).
-    let mut module = 0u64;
-    k::GetModuleHandleExW(PIN_FROM_ADDRESS, crate::f!(worker), ptr::addr_of(&mut module));
+    let mut module: Ptr = 0;
+    k::GetModuleHandleExW(PIN_FROM_ADDRESS, crate::f!(worker), GuestPtr::of(&mut module));
     let t = k::CreateThread(0, 0, crate::f!(worker), 0, 0, 0);
     if t == 0 {
         base::once(8, &[b"mmdevapi: the notification worker could not start; no device notifications (D481)"]);
@@ -200,34 +187,24 @@ fn deliver_one(note: &Note, formats: &mut Formats) {
     }
     let key = props::PKEY_AUDIOENGINE_DEVICEFORMAT;
     let text = id::format(note.flow, &note.guid);
-    let id_ptr = if note.no_endpoint() { 0 } else { text.as_ptr() as u64 };
-    if id_ptr == 0 && !matches!(calls.iter().next(), Some(Callback::DefaultChanged { .. })) {
+    let id_ptr = if note.no_endpoint() { GuestPtr::null() } else { GuestPtr::<u16>::new(text.as_ptr() as u64) };
+    if id_ptr.is_null() && !matches!(calls.iter().next(), Some(Callback::DefaultChanged { .. })) {
         return;
     }
-    k::RtlAcquireSRWLockShared(lock());
-    for c in CLIENTS.iter() {
-        let client = c.load(Ordering::Acquire);
-        if client == 0 {
-            continue;
-        }
+    // Held while the clients are called, so none is called after its
+    // Unregister returned.
+    let clients = CLIENTS.read();
+    for &client in clients.iter().filter(|&&c| c != 0) {
+        let client = GuestPtr::<IMMNotificationClient>::new(client);
         for call in calls.iter() {
-            let m = base::method(client, call.slot());
             match call {
-                Callback::StateChanged(state) => {
-                    call3(m, client, id_ptr, u64::from(state));
-                }
-                Callback::Added => {
-                    call2(m, client, id_ptr);
-                }
-                Callback::DefaultChanged { flow, role } => {
-                    call4(m, client, u64::from(flow), u64::from(role), id_ptr);
-                }
-                Callback::PropertyChanged => {
-                    ptr::property_changed(m, client, id_ptr, &key);
-                }
-            }
+                Callback::StateChanged(state) => client.on_device_state_changed(id_ptr, state),
+                Callback::Added => client.on_device_added(id_ptr),
+                Callback::DefaultChanged { flow, role } => client.on_default_device_changed(flow, role, id_ptr),
+                Callback::PropertyChanged => client.on_property_value_changed(id_ptr, key),
+            };
         }
     }
-    k::RtlReleaseSRWLockShared(lock());
+    drop(clients);
     core::hint::black_box(&text);
 }

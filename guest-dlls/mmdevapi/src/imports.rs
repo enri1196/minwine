@@ -19,22 +19,28 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
     fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
     fn WaitForSingleObject(handle: Ptr, ms: u32) -> u32;
-    fn GetModuleHandleExW(flags: u32, name: Ptr, out: Ptr) -> u32;
+    fn GetModuleHandleExW(flags: u32, name: Ptr, out: (crate::ptr::GuestPtr<nt_types::Ptr>)) -> u32;
     fn CloseHandle(handle: Ptr) -> u32;
     fn SetEvent(handle: Ptr) -> u32;
-    fn GetModuleFileNameW(module: Ptr, buffer: Ptr, size: u32) -> u32;
+    fn GetModuleFileNameW(module: Ptr, buffer: (crate::ptr::GuestPtr<u16>), size: u32) -> u32;
     fn GetCurrentProcessId() -> u32;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
     fn CoTaskMemAlloc(size: Ptr) -> u64;
     fn CoTaskMemFree(ptr: Ptr) -> ();
-    fn CoCreateFreeThreadedMarshaler(outer: Ptr, out: Ptr) -> u32;
+    fn CoCreateFreeThreadedMarshaler(outer: (crate::Unknown), out: (crate::ptr::GuestPtr<crate::Unknown>)) -> u32;
     fn CoInitializeEx(reserved: Ptr, coinit: u32) -> u32;
     fn CoUninitialize() -> ();
     fn minwine_com_internal_thread() -> ();
-    fn CoCreateGuid(guid: Ptr) -> u32;
+    fn CoCreateGuid(guid: (crate::ptr::GuestPtr<crate::Guid>)) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
 guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemFree);
+guest_common::srw_locks!(
+    RtlAcquireSRWLockExclusive,
+    RtlReleaseSRWLockExclusive,
+    RtlAcquireSRWLockShared,
+    RtlReleaseSRWLockShared
+);

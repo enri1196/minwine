@@ -173,19 +173,6 @@ pub enum EventKind {
 }
 
 impl EventKind {
-    /// The method's slot in IAudioSessionEvents' vtable.
-    pub fn slot(&self) -> usize {
-        match self {
-            EventKind::DisplayName { .. } => 3,
-            EventKind::IconPath { .. } => 4,
-            EventKind::SimpleVolume { .. } => 5,
-            EventKind::ChannelVolume { .. } => 6,
-            EventKind::Grouping { .. } => 7,
-            EventKind::State(_) => 8,
-            EventKind::Disconnected(_) => 9,
-        }
-    }
-
     /// The text the event owns, which the DLL frees after delivering it.
     pub fn text(&self) -> Option<u64> {
         match *self {

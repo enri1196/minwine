@@ -29,7 +29,15 @@
 
 extern crate alloc;
 
+use guest_common::com::{IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler, IUnknown};
 use nt_types::Ptr;
+use nt_types::abi::PropVariant;
+use wasapi::guid::Guid;
+
+use crate::ptr::GuestPtr;
+
+/// The `IUnknown` of any object.
+type Unknown = GuestPtr<IUnknown>;
 
 guest_common::explicit_allocators_only!();
 
@@ -85,10 +93,7 @@ guest_common::own_entry! { ActivateAudioInterfaceAsync, DllCanUnloadNow, DllGetC
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`:
 /// CLSID_MMDeviceEnumerator.
-pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let clsid = nt_types::wide(clsid);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
+pub extern "system" fn DllGetClassObject(clsid: GuestPtr<Guid>, iid: GuestPtr<Guid>, out: GuestPtr<Unknown>) -> u32 {
     factory::get_class_object(clsid, iid, out)
 }
 
@@ -96,12 +101,13 @@ pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 
 /// REFIID riid, PROPVARIANT *activationParams,
 /// IActivateAudioInterfaceCompletionHandler *completionHandler,
 /// IActivateAudioInterfaceAsyncOperation **activationOperation)` (D493).
-pub extern "system" fn ActivateAudioInterfaceAsync(path: Ptr, iid: Ptr, params: Ptr, handler: Ptr, out: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let iid = nt_types::wide(iid);
-    let params = nt_types::wide(params);
-    let handler = nt_types::wide(handler);
-    let out = nt_types::wide(out);
+pub extern "system" fn ActivateAudioInterfaceAsync(
+    path: GuestPtr<u16>,
+    iid: GuestPtr<Guid>,
+    params: GuestPtr<PropVariant>,
+    handler: GuestPtr<IActivateAudioInterfaceCompletionHandler>,
+    out: GuestPtr<GuestPtr<IActivateAudioInterfaceAsyncOperation>>,
+) -> u32 {
     activate::call(path, iid, params, handler, out)
 }
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1335
 - **Superseded by:** —
 
 **Decision.** A pointer to a COM object has the interface in its type: `GuestPtr<IMFMediaBuffer>`. Its methods are called by name with typed arguments: `buffer.set_current_length(len)`. mfplat and mfreadwrite use this for every COM argument they take, every COM object they keep and every method they call. The user asked for it on 2026-12-25.

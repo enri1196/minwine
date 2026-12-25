@@ -381,8 +381,4 @@ fn each_record_gives_d481s_callbacks() {
     let format: Vec<Callback> =
         notify::callbacks(&note(table::KIND_FORMAT_CHANGED, Flow::Render, G), true).iter().collect();
     assert_eq!(format, [Callback::PropertyChanged], "D490 item 2");
-    assert_eq!(Callback::PropertyChanged.slot(), 7);
-    assert_eq!(Callback::StateChanged(1).slot(), 3);
-    assert_eq!(Callback::Added.slot(), 4);
-    assert_eq!(Callback::DefaultChanged { flow: 0, role: 0 }.slot(), 6);
 }

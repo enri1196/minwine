@@ -211,52 +211,73 @@ impl Drop for BusyWord {
 
 // ------------------------------------------------------------ mutexes in guest objects (D1331)
 
+/// One kind of Windows lock, through the functions that one DLL imports for
+/// it: a critical section ([`SectionImports`]) or an SRW lock
+/// ([`SrwImports`]). The functions take the lock's address.
+pub trait Lock: 'static {
+    /// Its room in an object, the same in both widths.
+    type Room: Copy;
+    /// Take the lock for this thread alone.
+    fn enter(lock: u64);
+    fn leave(lock: u64);
+}
+
 /// ntdll's critical section functions, as one DLL imports them:
-/// [`guest_mutex!`](crate::guest_mutex) names them. Each takes the section's
-/// address.
-pub trait SectionImports: 'static {
+/// [`guest_mutex!`](crate::guest_mutex) names them. The thread that holds a
+/// section may take it again.
+pub trait SectionImports: Lock<Room = SectionRoom> {
     fn initialize(section: u64);
-    fn enter(section: u64);
-    fn leave(section: u64);
     fn delete(section: u64);
+}
+
+/// ntdll's SRW lock functions, as one DLL imports them:
+/// [`srw_locks!`](crate::srw_locks) names them. Zero is an SRW lock that
+/// nobody holds, so it is neither made nor ended. A thread that takes one it
+/// already holds waits for ever (D1335).
+pub trait SrwImports: Lock<Room = u64> {
+    fn enter_shared(lock: u64);
+    fn leave_shared(lock: u64);
 }
 
 /// Room for a critical section: 40 bytes in both widths (a 32-bit one uses
 /// the first 24), so an object's size does not depend on it.
-type SectionRoom = [u64; 5];
+pub type SectionRoom = [u64; 5];
 const _: () = assert!(size_of::<RtlCriticalSection>() <= size_of::<SectionRoom>());
 
 /// The fields `T` of an object the program holds that change under a lock,
-/// with that lock, a critical section (D1331). It is a field of the object's
-/// struct. `T` is private here, so [`field!`](crate::field) cannot name it:
+/// with that lock: a critical section (D1331) or an SRW lock (D1335), as `I`
+/// says. It is a field of the object's struct. `T` is private here, so [`field!`](crate::field) cannot name it:
 /// the way to it is `lock`, whose [`GuestMutexGuard`]
 /// [`locked_field!`](crate::locked_field) takes.
 ///
 /// The object's other fields need no lock, and their comments say why: set
 /// before the program has the object, or changed by one atomic operation.
 #[repr(C)]
-pub struct GuestMutex<T, I> {
-    section: SectionRoom,
+pub struct GuestMutex<T, I: Lock> {
+    room: I::Room,
     value: T,
     imports: PhantomData<I>,
 }
 
-impl<T, I: SectionImports> GuestPtr<GuestMutex<T, I>> {
-    fn section(self) -> u64 {
-        self.project(offset_of!(GuestMutex<T, I>, section), |m| m.section).addr()
-    }
-
-    /// Make the lock, once, before anything locks it. The fields keep the
-    /// bytes they have.
-    pub fn init(self) {
-        I::initialize(self.section());
+impl<T, I: Lock> GuestPtr<GuestMutex<T, I>> {
+    fn room(self) -> u64 {
+        self.project(offset_of!(GuestMutex<T, I>, room), |m| m.room).addr()
     }
 
     /// Take the lock, waiting while another thread holds it. The thread that
-    /// holds it may take it again; the guards are then of the same fields.
+    /// holds a critical section may take it again; the guards are then of the
+    /// same fields.
     pub fn lock(self) -> GuestMutexGuard<T, I> {
-        I::enter(self.section());
+        I::enter(self.room());
         GuestMutexGuard { mutex: self, thread: PhantomData }
+    }
+}
+
+impl<T, I: SectionImports> GuestPtr<GuestMutex<T, I>> {
+    /// Make the lock, once, before anything locks it. The fields keep the
+    /// bytes they have.
+    pub fn init(self) {
+        I::initialize(self.room());
     }
 
     /// Take the lock for the program, which holds it after this call returns
@@ -269,26 +290,26 @@ impl<T, I: SectionImports> GuestPtr<GuestMutex<T, I>> {
     /// [`lock_for_program`](Self::lock_for_program), which only the program
     /// can match with its start.
     pub fn unlock_for_program(self) {
-        I::leave(self.section());
+        I::leave(self.room());
     }
 
     /// End the lock, once nothing can take it any more.
     pub fn delete(self) {
-        I::delete(self.section());
+        I::delete(self.room());
     }
 }
 
 /// A held [`GuestMutex`]. Dropping it lets go of the lock, on every path;
 /// `let _ = m.lock()` does so at once. It stays on its thread, which owns
-/// the section.
+/// the lock.
 #[must_use = "the lock is released when the guard drops"]
-pub struct GuestMutexGuard<T, I: SectionImports> {
+pub struct GuestMutexGuard<T, I: Lock> {
     mutex: GuestPtr<GuestMutex<T, I>>,
     /// Not `Send`.
     thread: PhantomData<*const ()>,
 }
 
-impl<T, I: SectionImports> GuestMutexGuard<T, I> {
+impl<T, I: Lock> GuestMutexGuard<T, I> {
     /// The locked fields.
     pub fn fields(&self) -> LockedPtr<'_, T> {
         let value = self.mutex.project(offset_of!(GuestMutex<T, I>, value), |m| m.value);
@@ -362,15 +383,15 @@ macro_rules! locked_field {
     };
 }
 
-impl<T, I: SectionImports> fmt::Debug for GuestMutexGuard<T, I> {
+impl<T, I: Lock> fmt::Debug for GuestMutexGuard<T, I> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "GuestMutexGuard({:#x})", self.mutex.addr())
     }
 }
 
-impl<T, I: SectionImports> Drop for GuestMutexGuard<T, I> {
+impl<T, I: Lock> Drop for GuestMutexGuard<T, I> {
     fn drop(&mut self) {
-        I::leave(self.mutex.section());
+        I::leave(self.mutex.room());
     }
 }
 
@@ -385,15 +406,19 @@ macro_rules! guest_mutex {
         #[derive(Clone, Copy, Debug)]
         pub struct Sections;
 
-        impl $crate::sync::SectionImports for Sections {
-            fn initialize(section: u64) {
-                let _ = $initialize(section);
-            }
+        impl $crate::sync::Lock for Sections {
+            type Room = $crate::sync::SectionRoom;
             fn enter(section: u64) {
                 let _ = $enter(section);
             }
             fn leave(section: u64) {
                 let _ = $leave(section);
+            }
+        }
+
+        impl $crate::sync::SectionImports for Sections {
+            fn initialize(section: u64) {
+                let _ = $initialize(section);
             }
             fn delete(section: u64) {
                 let _ = $delete(section);
@@ -402,6 +427,158 @@ macro_rules! guest_mutex {
 
         pub type GuestMutex<T> = $crate::sync::GuestMutex<T, Sections>;
         pub type GuestMutexGuard<T> = $crate::sync::GuestMutexGuard<T, Sections>;
+    };
+}
+
+// ------------------------------------------------------------ the DLL's own data (D1335)
+
+/// A `T` of the DLL's own behind an SRW lock, as std's `RwLock`: any number of
+/// threads read it at once, or one changes it. The program never has its
+/// address, so the guards give references. It is for a `static` whose lock is
+/// held across a wait or a call into the program, which a [`SpinLock`] must
+/// not be.
+///
+/// A thread that holds it either way and asks to change it waits for ever.
+pub struct RwLock<T, I> {
+    /// The SRW lock: a pointer-sized word, 0 when free.
+    lock: AtomicPointer,
+    value: UnsafeCell<T>,
+    imports: PhantomData<fn() -> I>,
+}
+
+// SAFETY: the value is reached only through the guards. A `WriteGuard` holds
+// the lock alone, and `ReadGuard`s only exist together with other
+// `ReadGuard`s, so `&mut T` moves between threads one at a time (`T: Send`)
+// and `&T` is shared (`T: Sync`).
+unsafe impl<T: Send + Sync, I> Sync for RwLock<T, I> {}
+
+impl<T, I> RwLock<T, I> {
+    pub const fn new(value: T) -> RwLock<T, I> {
+        RwLock { lock: AtomicPointer::new(0), value: UnsafeCell::new(value), imports: PhantomData }
+    }
+}
+
+impl<T, I: SrwImports> RwLock<T, I> {
+    /// Take the lock to read, waiting while a thread changes the value.
+    pub fn read(&self) -> ReadGuard<'_, T, I> {
+        I::enter_shared(self.lock.addr());
+        ReadGuard { lock: self, thread: PhantomData }
+    }
+
+    /// Take the lock to change the value, waiting while any other thread has
+    /// it.
+    pub fn write(&self) -> WriteGuard<'_, T, I> {
+        I::enter(self.lock.addr());
+        WriteGuard { lock: self, thread: PhantomData }
+    }
+}
+
+impl<T, I> fmt::Debug for RwLock<T, I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RwLock")
+    }
+}
+
+/// An [`RwLock`] held to read; dropping it lets go.
+#[must_use = "the lock is released when the guard drops"]
+pub struct ReadGuard<'a, T, I: SrwImports> {
+    lock: &'a RwLock<T, I>,
+    /// Not `Send`.
+    thread: PhantomData<*const ()>,
+}
+
+impl<T, I: SrwImports> Deref for ReadGuard<'_, T, I> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: this guard holds the lock shared, so no `WriteGuard`, the
+        // only way to a `&mut T`, exists while the borrow lives.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T, I: SrwImports> Drop for ReadGuard<'_, T, I> {
+    fn drop(&mut self) {
+        I::leave_shared(self.lock.lock.addr());
+    }
+}
+
+impl<T, I: SrwImports> fmt::Debug for ReadGuard<'_, T, I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ReadGuard")
+    }
+}
+
+/// An [`RwLock`] held to change its value; dropping it lets go.
+#[must_use = "the lock is released when the guard drops"]
+pub struct WriteGuard<'a, T, I: SrwImports> {
+    lock: &'a RwLock<T, I>,
+    /// Not `Send`.
+    thread: PhantomData<*const ()>,
+}
+
+impl<T, I: SrwImports> Deref for WriteGuard<'_, T, I> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: this guard holds the lock alone, so no other guard exists
+        // while the borrow lives.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T, I: SrwImports> DerefMut for WriteGuard<'_, T, I> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as for `deref`; `&mut self` makes this view the only one
+        // from this guard.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T, I: SrwImports> Drop for WriteGuard<'_, T, I> {
+    fn drop(&mut self) {
+        I::leave(self.lock.lock.addr());
+    }
+}
+
+impl<T, I: SrwImports> fmt::Debug for WriteGuard<'_, T, I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("WriteGuard")
+    }
+}
+
+/// This DLL's SRW locks, over the functions its `imports.rs` declares:
+/// [`GuestMutex`](crate::sync::GuestMutex) for the fields of an object the
+/// program holds, and [`RwLock`](crate::sync::RwLock) for the DLL's own data.
+/// `srw_locks!(RtlAcquireSRWLockExclusive, RtlReleaseSRWLockExclusive,
+/// RtlAcquireSRWLockShared, RtlReleaseSRWLockShared);`
+#[macro_export]
+macro_rules! srw_locks {
+    ($enter:path, $leave:path, $enter_shared:path, $leave_shared:path) => {
+        /// This DLL's SRW lock imports (D1335).
+        #[derive(Clone, Copy, Debug)]
+        pub struct SrwLocks;
+
+        impl $crate::sync::Lock for SrwLocks {
+            type Room = u64;
+            fn enter(lock: u64) {
+                let _ = $enter(lock);
+            }
+            fn leave(lock: u64) {
+                let _ = $leave(lock);
+            }
+        }
+
+        impl $crate::sync::SrwImports for SrwLocks {
+            fn enter_shared(lock: u64) {
+                let _ = $enter_shared(lock);
+            }
+            fn leave_shared(lock: u64) {
+                let _ = $leave_shared(lock);
+            }
+        }
+
+        pub type GuestMutex<T> = $crate::sync::GuestMutex<T, SrwLocks>;
+        pub type GuestMutexGuard<T> = $crate::sync::GuestMutexGuard<T, SrwLocks>;
+        pub type RwLock<T> = $crate::sync::RwLock<T, SrwLocks>;
     };
 }
 
