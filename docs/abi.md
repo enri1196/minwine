@@ -849,8 +849,9 @@ entries, addresses in and attributes out); the other classes below 16 are
   code keeps them in its TEB32, at 0x1068, 0x106C, 0x1070 and 0x1080 (D1154).
 - A gate call never runs host code with the program's AC or NT flag, and gives
   them back as it returns (D1219).
-- `NtSetInformationThread(ThreadZeroTlsCell)` takes a `ULONG` cell, below
-  64 + 1024, and writes 0 to it in every thread of the process (D1216).
+- `NtSetInformationThread(ThreadZeroTlsCell)` takes a `ULONG` cell and writes 0 to
+  it in every thread of the process; from 64 + 1024 on it does nothing and
+  succeeds (D1216, D1252).
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
@@ -7283,17 +7284,19 @@ the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 (D1150). User APCs run in the 32-bit
 ntdll under a registration at `fs:[0]` (D1143).
 
-**Thread contexts** (D1190 to D1193): `NtGetContextThread` and
+**Thread contexts** (D1190 to D1193, D1250, D1251): `NtGetContextThread` and
 `NtSetContextThread` take the x86 `CONTEXT` (0x2CC bytes) for every 32-bit thread of
-the process, in the same states as a 64-bit one (D1106). In a call the registers are
+the process, in the same states as a 64-bit one (D1106). It is 4-byte aligned, and its flags need
+no `CONTEXT_i386`; bits that name no part are dropped, and 0x40 is `STATUS_INVALID_PARAMETER`. In a call the registers are
 those the call returns with: EIP the return address, EAX, ECX and EDX 0. A set takes
-effect once, as the call leaves; the call's result stays in EAX unless EIP moves too.
+effect once, as the call leaves, for EBX, ESI, EDI, EBP, ESP, EIP and EFLAGS; EAX, ECX, EDX,
+the x87 and the SSE state are the call's.
 Selectors and the EFLAGS bits 32-bit code may not set are cut as they are set. A thread
 that has not run is at the 32-bit `RtlUserThreadStart` with its routine in EAX, the
 argument in EBX (the first thread: the exe's entry point and the PEB32) and ESP
 `StackBase - 0x10` (inferred). A process instrumentation callback set by 32-bit code
-(4 bytes, or 12 with version 0 or 1) is entered with EAX the status, ECX the address to
-go on at and EDX its own address (inferred).
+(the first 4 bytes of any length from 4 on, D1253) is entered with EAX the status, ECX the address to
+go on at and EDX its own address, which is minwine's own convention.
 
 **Process blocks** (D1128, D1130):
 

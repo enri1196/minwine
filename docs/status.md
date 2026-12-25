@@ -2407,12 +2407,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The report of a fault in 32-bit code has the registers, the callers and the stack's words
   that point into a module, and in both widths what an access violation did and where
   (M11, D1227).
-- The registers of other 32-bit threads (M11, D1190 to D1194): `GetThreadContext` and
+- The registers of other 32-bit threads (M11, D1190 to D1194, D1250 to D1254): `GetThreadContext` and
   `SetThreadContext` on a thread that runs, waits or has not started,
   `Wow64GetThreadContext` and `Wow64SetThreadContext`, extended contexts, the process
   instrumentation callback, stack walks of other threads, and `MiniDumpWriteDump` in the
   32-bit dbghelp.dll. In both widths a thread changed while it is in a call keeps the
-  call's result.
+  call's result, and a minidump has every thread of the process.
 - Threads that others end or send elsewhere (M11, D1216, D1218, D1219), in both widths:
   `TlsFree` after `TerminateThread`, a thread sent out of an address wait, and programs
   that set the alignment-check or nested-task flag no longer crash or hang.
