@@ -8,6 +8,7 @@ use crate::keyboard::{SC_RESTORE, WM_SYSCOMMAND};
 use crate::ptr::{GuestFn, GuestPtr, GuestSlice};
 use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
+use guest_common::hwnd::Hwnd;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
 use nt_types::window::{self as op, FocusStep, focus as f, relation as rel};
 use nt_types::{Ptr, SPtr};
@@ -18,6 +19,10 @@ const WM_WINDOWPOSCHANGED: u32 = 0x47;
 /// act-setforeground-a-trace: SWP_NOSIZE | SWP_NOMOVE | SWP_NOCLIENTSIZE |
 /// SWP_NOCLIENTMOVE).
 const ZTOP_CHANGED: u32 = 0x1803;
+
+/// `WNDENUMPROC`: two arguments. In 32-bit code the procedure pops exactly
+/// its own (stdcall).
+type WndEnumProc = extern "system" fn(Hwnd, SPtr) -> i32;
 
 /// Send plan `id`'s steps. An activation or focus change leaves the last
 /// error 0 (run r3: act-setfocus-b, act-show-a, act-minimize-active);
@@ -437,19 +442,20 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSl
     Some((b, list))
 }
 
-/// `WNDENUMPROC`: two arguments. In 32-bit code the procedure pops exactly
-/// its own (stdcall).
-type WndEnumProc = extern "system" fn(SPtr, SPtr) -> i32;
-
 /// Call `proc(hwnd, lparam)` for each window of the snapshot that still
 /// exists; false when it answered FALSE.
-fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
-    let proc = GuestFn::<WndEnumProc>::new(proc);
+fn each(
+    list: &(HeapBlock, GuestSlice<u64>),
+    proc: GuestFn<WndEnumProc>,
+    lparam: SPtr,
+    mut also: impl FnMut(Hwnd) -> bool,
+) -> bool {
     for h in list.1.iter() {
-        if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
+        let h = Hwnd::from_wide(h);
+        if crate::state::IsWindow(h.raw()) == 0 {
             continue;
         }
-        if proc.call((nt_types::narrow(h), nt_types::narrow(lparam))) == 0 {
+        if proc.call((h, lparam)) == 0 {
             return false;
         }
         if !also(h) {
@@ -463,8 +469,7 @@ fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: i
 /// clients' windows are not windows here, D334).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumWindows(proc: Ptr, lparam: SPtr) -> u32 {
-    let proc = nt_types::wide(proc);
-    let lparam = nt_types::wide_s(lparam);
+    let proc = GuestFn::new(nt_types::wide(proc));
     let Some(list) = snapshot(0, rel::TOP_LEVEL, 0) else { return 0 };
     u32::from(each(&list, proc, lparam, |_| true))
 }
@@ -474,8 +479,7 @@ pub extern "system" fn EnumWindows(proc: Ptr, lparam: SPtr) -> u32 {
 /// (run r3 own-enumthread-garbage).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumThreadWindows(thread: u32, proc: Ptr, lparam: SPtr) -> u32 {
-    let proc = nt_types::wide(proc);
-    let lparam = nt_types::wide_s(lparam);
+    let proc = GuestFn::new(nt_types::wide(proc));
     let Some(list) = snapshot(0, rel::TOP_LEVEL, u64::from(thread)) else { return 1 };
     u32::from(each(&list, proc, lparam, |_| true))
 }
@@ -514,8 +518,8 @@ pub(crate) fn own_children(parent: u64, mut f: impl FnMut(u64)) {
     }
 }
 
-fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
-    let Some(list) = snapshot(parent, rel::CHILDREN, 0) else { return true };
+fn enum_children(parent: Hwnd, proc: GuestFn<WndEnumProc>, lparam: SPtr, seen: &mut bool) -> bool {
+    let Some(list) = snapshot(parent.wide(), rel::CHILDREN, 0) else { return true };
     each(&list, proc, lparam, |h| {
         *seen = true;
         enum_children(h, proc, lparam, seen)
@@ -526,10 +530,8 @@ fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
 /// FALSE with no error when there are no children (own-enumchild-c2).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumChildWindows(parent: SPtr, proc: Ptr, lparam: SPtr) -> u32 {
-    let parent = nt_types::wide_s(parent);
-    let proc = nt_types::wide(proc);
-    let lparam = nt_types::wide_s(lparam);
-    let parent = if parent == 0 { crate::geometry::GetDesktopWindow() } else { parent };
+    let proc = GuestFn::new(nt_types::wide(proc));
+    let parent = if parent == 0 { Hwnd::from_wide(crate::geometry::GetDesktopWindow()) } else { Hwnd::new(parent) };
     let mut seen = false;
     let done = enum_children(parent, proc, lparam, &mut seen);
     u32::from(seen && done)
