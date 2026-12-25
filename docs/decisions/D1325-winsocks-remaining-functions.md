@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-Package P17 of the broad API work (D1270) adds 53 functions of ws2_32 over the
+Package P17 of the broad API work (D1270) adds 58 functions of ws2_32 over the
 socket calls minwine has (D749): no new NT call.
 Decided by the agent building the package and flagged for review in the pull
 request.
@@ -33,7 +33,9 @@ print more on `observe` lines, for a native run.
   negative time limit are `WSAEINVAL`, and an address buffer that is too small is
   `WSAEFAULT` before anything is connected. For a second attempt on one socket the
   NT layer now asks Linux once more after `ECONNABORTED`, which is Linux's late
-  answer for the attempt that failed; `connect` gains by this too.
+  answer for the attempt that failed; `connect` gains by this too. It asks only
+  after an attempt known to have failed, and only once, so that a second refusal
+  reaches the program.
 - *`WSARecvFrom`, `WSASendTo`, `WSASendMsg`* are the overlapped calls of D914 with
   an address. The sender is written when the receive completes. A stream socket
   ignores both addresses (Learn). `WSASendMsg` with control data is
@@ -80,10 +82,16 @@ print more on `observe` lines, for a native run.
   mean success on Windows; minwine refuses rather than report a service published
   that is not.
 
-## Left out
+## Lookups that answer by a message
 
 `WSAAsyncGetHostByAddr`, `WSAAsyncGetProtoByName`, `WSAAsyncGetProtoByNumber`,
-`WSAAsyncGetServByName` and `WSAAsyncGetServByPort` belong beside
-`WSAAsyncGetHostByName`, which master has and this branch does not: they are for
-the time after the merge. Master also has `WSAAsyncSelect`,
-`WSACancelAsyncRequest` and `WSASendDisconnect`.
+`WSAAsyncGetServByName` and `WSAAsyncGetServByPort` are requests like D1203's
+`WSAAsyncGetHostByName`: a thread each, the entry with all it points to in the
+program's buffer, 64 requests at once, `WSACancelAsyncRequest`. A buffer that is
+too small is `WSAENOBUFS` with the size needed. D1203 left them missing because
+nothing imported them; the broad API work (D1270) adds them.
+
+Learn has the message bring the error of an address that cannot be read. The same
+is inferred for a NULL name, an address too short and an unknown address type, and
+what D1255 infers for a NULL window and a NULL buffer holds here too. wsock32 does
+not forward the five: they are not in the package's rows.

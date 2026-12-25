@@ -2599,5 +2599,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   function, `WSAConnectByList` and `WSAConnectByName`, `WSARecvFrom`, `WSASendTo` and
   `WSASendMsg` in overlapped form, the protocol and provider lists, `GetAddrInfoEx`
   with asynchronous lookups that can be cancelled, and `WSALookupService` for host
-  names, addresses and ports. Registering a service, multipoint sockets and the
+  names, addresses and ports, and the lookups that answer by a window message
+  (`WSAAsyncGetServByName` and the rest). Registering a service, multipoint sockets and the
   blocking hooks are refused.

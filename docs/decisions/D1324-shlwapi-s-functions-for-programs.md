@@ -36,8 +36,8 @@ lines ("For a native run" below).
   its name. Learn states these, agreed with the lead: `SHCreateMemStream` 12,
   `GetAcceptLanguagesA/W` 14 and 15, `IsCharSpaceW` 29, `StrCmpNCA/W` 151 and
   152, `StrCmpNICA/W` 153 and 154, `StrCmpCA/W` 155 and 156, `StrCmpICA/W` 157
-  and 158, `QISearch` 219, `SHRegGetIntW` 280, `SHSendMessageBroadcastA/W` 432 and
-  433, `SHCreateThreadWithHandle` 615. An ordinal known only from Wine or
+  and 158, `QISearch` 219, `SHRegGetIntW` 280, `GUIDFromStringA/W` 269 and 270,
+  `SHSendMessageBroadcastA/W` 432 and 433, `SHCreateThreadWithHandle` 615. An ordinal known only from Wine or
   ReactOS is not added: the repository's reference data has none for shlwapi.
 
 ## Strings
@@ -277,9 +277,9 @@ This replaces D740 item 5, which had `AssocQueryStringW` for
   the shell's DLLs follow the system since Windows Vista).
 - *`SHAutoComplete`* is `E_NOTIMPL`. minwine has no AutoComplete object, and a
   success would promise suggestions that never come.
-- *`GUIDFromStringW`* is exported by name alone. Learn also states its ordinal,
-  270, and 269 for the A form. Neither is among the ordinals agreed with the lead,
-  so both wait for the lead's answer.
+- *`GUIDFromString`* has the ordinals Learn states, 269 for the A form and 270 for
+  the W form. The A form has no name (Learn); the reference data names the W form.
+  Both take the text in braces alone, and NULL is FALSE (inferred).
 
 ## For a native run
 

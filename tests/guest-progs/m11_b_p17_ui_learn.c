@@ -200,6 +200,13 @@ static void others(void) {
     check("guid", pGUIDFromStringW(L"{0000010C-0000-0000-C000-000000000046}", &id) && IsEqualGUID(&id, &IID_IPersist));
     check("guid-bad", !pGUIDFromStringW(L"0000010C-0000-0000-C000-000000000046", &id)
         && !pGUIDFromStringW(L"{0000010C-0000-0000-C000-00000000004}", &id) && !pGUIDFromStringW(L"", &id));
+    // Learn: by ordinal, 269 for the A form and 270 for the W form.
+    HMODULE shl = GetModuleHandleA("shlwapi.dll");
+    BOOL(WINAPI * from_a)(LPCSTR, GUID *) = (void *)GetProcAddress(shl, (LPCSTR)269);
+    check("guid-ordinal", GetProcAddress(shl, (LPCSTR)270) == (FARPROC)(void *)pGUIDFromStringW);
+    id.Data1 = 17;
+    check("guid-a", from_a && from_a("{0000010C-0000-0000-C000-000000000046}", &id) && IsEqualGUID(&id, &IID_IPersist)
+        && !from_a("{0000010C-0000-0000-C000-00000000004}", &id) && !from_a("", &id));
 }
 
 int main(void) {

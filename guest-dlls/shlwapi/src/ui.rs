@@ -56,6 +56,19 @@ fn connection_point(target: u64, iid: u64) -> Result<u64, u32> {
     check(r, point)
 }
 
+fn guid_from_string(text: u64, out: u64, wide: bool) -> u32 {
+    if text == 0 || out == 0 {
+        return 0;
+    }
+    let s = g(text, wide);
+    let mut id = [0u8; 16];
+    let r = guid::iid_from_string(|i| shell::text::Text::at(&s, i), shell::text::Text::len(&s), &mut id);
+    if r == hr::S_OK {
+        GuestPtr::<[u8; 16]>::new(out).write(id);
+    }
+    u32::from(r == hr::S_OK)
+}
+
 exports! {
     /// `HRESULT ConnectToConnectionPoint(IUnknown *punk, REFIID riidEvent, BOOL
     /// fConnect, IUnknown *punkTarget, DWORD *pdwCookie, IConnectionPoint
@@ -116,16 +129,13 @@ exports! {
     /// `BOOL GUIDFromStringW(LPCWSTR psz, LPGUID pguid)`: the form in braces
     /// alone. NULL is FALSE (inferred).
     fn GUIDFromStringW(text: Ptr, out: Ptr) -> u32 {
-        if text == 0 || out == 0 {
-            return 0;
-        }
-        let s = g(text, true);
-        let mut id = [0u8; 16];
-        let r = guid::iid_from_string(|i| shell::text::Text::at(&s, i), shell::text::Text::len(&s), &mut id);
-        if r == hr::S_OK {
-            GuestPtr::<[u8; 16]>::new(out).write(id);
-        }
-        u32::from(r == hr::S_OK)
+        guid_from_string(text, out, true)
+    }
+
+    /// `BOOL GUIDFromStringA(LPCSTR psz, LPGUID pguid)`, by its ordinal alone
+    /// (Learn).
+    fn GUIDFromStringA(text: Ptr, out: Ptr) -> u32 {
+        guid_from_string(text, out, false)
     }
 
     /// `HRESULT SHAutoComplete(HWND hwndEdit, DWORD dwFlags)`: minwine has no

@@ -346,7 +346,8 @@ AssocQueryStringByKeyW
 ConnectToConnectionPoint
 DllGetVersion
 GetMenuPosFromID
-GUIDFromStringW
+GUIDFromStringA @269 NONAME
+GUIDFromStringW @270
 SHAutoComplete
 ShellMessageBoxA
 ShellMessageBoxW
