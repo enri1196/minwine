@@ -1,0 +1,6 @@
+# M11, D1167 (tests/guest-progs/m11_b_p04_contexts.c): activation contexts in a program's own frames,
+# whether one is active and what the active one is
+exe = m11_b_p04_contexts.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

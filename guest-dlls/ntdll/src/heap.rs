@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{Peb, RtlHeapWalkEntry, TebBlock};
+use nt_types::layout::PAGE_SIZE;
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
@@ -139,6 +140,44 @@ pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
             0
         }
     }
+}
+
+/// `reserve` bytes for a thread's stack, all committed but the lowest page
+/// (userproc.rs, D795): where they are.
+pub(crate) fn commit_stack(reserve: u64, zero_bits: Ptr) -> Result<u64, u32> {
+    let allocate = |mut base: u64, mut size: u64, kind: u32| {
+        let s = stubs::NtAllocateVirtualMemory(
+            nt_types::narrow(Handle::CURRENT_PROCESS.0),
+            nt_types::narrow(addr_of(&mut base)),
+            zero_bits,
+            nt_types::narrow(addr_of(&mut size)),
+            kind,
+            PAGE_READWRITE,
+        );
+        if s == 0 { Ok(base) } else { Err(s) }
+    };
+    let base = allocate(0, reserve, MEM_RESERVE)?;
+    allocate(base + PAGE_SIZE, reserve - PAGE_SIZE, MEM_COMMIT).inspect_err(|_| {
+        free_stack(base);
+    })?;
+    Ok(base)
+}
+
+/// Release the stack at `base`.
+pub(crate) fn free_stack(mut base: u64) -> u32 {
+    let mut size = 0u64;
+    stubs::NtFreeVirtualMemory(
+        nt_types::narrow(Handle::CURRENT_PROCESS.0),
+        nt_types::narrow(addr_of(&mut base)),
+        nt_types::narrow(addr_of(&mut size)),
+        MEM_RELEASE,
+    )
+}
+
+/// Is `p` a block of the process heap? Read only as far as it can be one.
+pub(crate) fn is_heap_block(p: u64) -> bool {
+    let h = process_heap();
+    p != 0 && locked(h, 0, || Heap(h).validate(&Guest, p))
 }
 
 /// The heaps of the process.

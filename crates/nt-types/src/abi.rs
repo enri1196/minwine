@@ -265,15 +265,16 @@ pub use info::{
 #[cfg(target_pointer_width = "32")]
 pub(crate) use info::{
     CountedReasonContextHead, FileIoCompletionInformation, IoCompletionBasicInformation, MutantBasicInformation,
-    MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation, SectionImageInformation,
-    SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
-    TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup,
+    MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation, SemaphoreBasicInformation, Sid,
+    SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel,
+    TokenOwner, TokenPrimaryGroup,
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
-    ObjectHandleFlagInformation, ProcessBasicInformation, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
+    ObjectHandleFlagInformation, ProcessBasicInformation, SectionImageInformation, SecurityDescriptor,
+    SecurityDescriptorRelative, Trustee,
 };
 #[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};

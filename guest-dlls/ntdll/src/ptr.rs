@@ -54,6 +54,20 @@ mod security {
     unsafe impl Pod for TokenStatistics {}
 }
 
+/// The `Pod` impls of userproc.rs's structures (D1167).
+mod processes {
+    use super::Pod;
+    use crate::userproc::*;
+
+    // SAFETY: `#[repr(C)]`, integer fields only and no padding, which
+    // `abi_struct!` asserts; every bit pattern of each field is a value.
+    unsafe impl Pod for InitialTeb {}
+    // SAFETY: as above, `SectionImageInformation` being such a structure too.
+    unsafe impl Pod for UserProcessInformation {}
+    // SAFETY: as above.
+    unsafe impl Pod for ExtendedParameters {}
+}
+
 /// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
 mod boxes {
     use super::*;

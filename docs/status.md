@@ -2349,7 +2349,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   session; the time zone, elapsed and cutover times, and what the system, the
   session and the calling process and thread are; many heap blocks at once, how
   full a heap is, zeroed and read-only heaps; secure memory callbacks, sections
-  of images locked in memory, and the trace of the last 64 unloaded DLLs.
+  of images locked in memory, and the trace of the last 64 unloaded DLLs;
+  activation contexts in a program's own stack frames, user stacks, and
+  `RtlCreateUserProcess` for 64-bit programs.
 
 ## Open
 

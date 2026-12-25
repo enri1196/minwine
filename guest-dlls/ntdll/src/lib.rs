@@ -134,6 +134,7 @@ pub mod trees;
 pub mod twait;
 pub mod uilang;
 pub mod unloadtrace;
+pub mod userproc;
 pub mod wow64;
 
 // x64 function tables and extended state; not part of x86 (D1131).
